@@ -55,12 +55,21 @@ it useful:
   matches `git tag v1.2.0`, not `git tagx`. Write single spaces between tokens.
   Only the leading tokens of the command line are compared, so
   `cd repo && git tag v1` and `env X=1 git tag v1` do not match `git tag`.
+- `notBefore`: optional, an RFC 3339 time. Before it, the obligation is not
+  due on any cue: `cortex due` leaves it out and counts it as `notYetDue`
+  (in text, "not due until a later date and not shown"). From that time on it
+  fires like any other. It is not a cue by itself, so it needs `wake`, `paths`
+  or `commands` beside it. Use it for "on or after a date" work, such as
+  "retire the example lane at the first wake on or after 2030-01-11", instead
+  of deferring: a deferral is capped, and an obligation that is not yet due
+  spends none.
 
 `fireOn` is accepted only on `lane_obligation` and `person_decision` records,
 on schema version 1 and 2, with no new schema version, like `appliesTo`. On any
 other kind, with no entry at all (`{}` or only `"wake": false`), with an empty
-or oversized list, a duplicate entry or an invalid pattern, validation refuses
-the whole input with `invalid_field`.
+or oversized list, a duplicate entry, an invalid pattern, or a `notBefore`
+that is not an RFC 3339 time, validation refuses the whole input with
+`invalid_field`.
 
 **Warning, not refusal.** `cortex records` reports
 `open_obligation_without_cue` for each active lane obligation that has neither
@@ -74,6 +83,12 @@ directory, for `cortex records`, packets and `cortex recall` alike. Do not
 write a `fireOn` record into a live memory directory until a build that reads
 it is installed for every loop that uses that directory. Until then keep
 `fireOn` records in fictional fixtures and test directories.
+
+`fireOn.notBefore` came later than `fireOn`, on the same schema versions and
+with no new schema version. A build that reads `fireOn` but not `notBefore`
+refuses a record that has it as `unknown_field`, with the same effect on the
+whole directory. Do not write `notBefore` into a live memory directory until a
+build that reads it is installed for every loop that uses that directory.
 
 ## `looptender cortex due`
 
@@ -89,14 +104,16 @@ walk as [`cortex recall`](cortex-recall.md), keeps the Markdown files that
 contain a `cortex-record` block, and validates them as one set. If any file
 cannot be read or a bound cuts the walk short, it fails with
 `memory_scan_incomplete`; if the set fails validation, it prints
-`{"code":"records_refused","refusal":"<code>","recordId":"<id>"}`. In both
+`{"code":"records_refused","refusal":"<code>","recordId":"<id>","field":"<field>"}`,
+with `field` the schema path of the refused field when one field is at fault. In both
 cases it lists nothing: it never fires part of a set.
 
 It takes exactly one cue: `--at wake`, `--path` or `--command`. `--scope`,
 repeatable, keeps only obligations whose scope or an `appliesTo` entry matches.
 It lists the **open** obligations (status `active`, `unknown` or `needs_review`,
 with no record superseding them) whose cue matched, oldest `observedAt` first,
-eight by default (`--limit`, up to 256). For each it prints the ID, kind,
+eight by default (`--limit`, up to 256). An obligation whose
+`fireOn.notBefore` is later than the current time is left out and counted. For each it prints the ID, kind,
 scope, the cue that matched, the full claim, and ready-to-run commands to
 resolve it, escalate it to a person, or defer it, with the ID filled in. A
 person decision gets no escalate command, because escalating means the agent

@@ -28,10 +28,14 @@ Private summary is JSON, and private handoff is one JSON-quoted record per line;
 stderr code (usage exit); validated `--json` requests produce a fixed JSON failure
 code. When one specific, already-validated record is at fault (a relation, scope,
 supersession or feedback binding refusal), `--private` adds that record's ID:
-`{"code":"stale_feedback_binding","recordId":"evaluation-1"}` with `--json`, or
-`cortex records: stale_feedback_binding (record evaluation-1)` on stderr. Without
+`{"code":"stale_feedback_binding","recordId":"evaluation-1","field":"feedback.proposalBinding"}` with `--json`, or
+`cortex records: stale_feedback_binding (field feedback.proposalBinding, record evaluation-1)` on stderr. Without
 `--private` the ID is never printed; file-level refusals (bounds, fences,
-malformed JSON) carry none. No raw parser or filesystem error is printed. Exit 0 means structural
+malformed JSON) carry none. A refusal of one field (`invalid_field`,
+`invalid_feedback`, `missing_verbatim_statement`, a feedback reference or
+binding) names it in `field`, with or without `--private`: a schema path such
+as `provenance.kind`, `fireOn.paths` or `feedback.coverage`, never a value or a
+key from the input. `unknown_field` names at most the object it was found in. No raw parser or filesystem error is printed. Exit 0 means structural
 validation completed, including zero records; exit 1 means input/output refusal;
 usage errors use the CLI's usage exit code. Success does not establish correctness,
 completeness of the selected corpus, or acceptance of any claim.
@@ -78,7 +82,7 @@ wrong types, unsupported schemas and trailing JSON are refused.
 | `verification` | Optional opaque `ref`; no hash field or comparison |
 | `supersedes`, `conflictsWith` | Optional arrays of exact record IDs from this invocation |
 | `appliesTo` | Optional nonempty array of other scopes the record also applies to: an exact scope, or a prefix pattern ending in `/*` ([packets](#cross-scope-records-appliesto)) |
-| `fireOn` | Optional cue on `lane_obligation` and `person_decision` records: `wake`, `paths`, `commands` ([obligations that fire](cortex-obligations.md)) |
+| `fireOn` | Optional cue on `lane_obligation` and `person_decision` records: `wake`, `paths`, `commands`, and an optional `notBefore` time ([obligations that fire](cortex-obligations.md)) |
 
 `person_decision` and `recorded_person_statement` require a nonempty
 `verbatimStatement`. This is a recording convention, not authentication: any file

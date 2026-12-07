@@ -65,6 +65,16 @@ incomplete. `observedEntries` counts retained directory entries, excluding an
 oversized directory that could not be listed within the remaining budget.
 `complete_selected_scope` never means complete harness coverage or verified use.
 
+## In Looptender Studio
+
+Studio's Skills page reads the same inventory through
+[`GET api/v2/skills`](studio-api.md#skills-read-only), grouped by name. That
+projection adds two things this command leaves out: each skill's frontmatter
+`description`, cut to one plain line, and a 12-digit SHA-256 `digest` of its
+`SKILL.md`, so differing copies can be told apart without showing either body.
+Paths and link targets are identifiers there and are sent only when the
+reader asks for them. It is read-only like this command.
+
 ## Acquisition boundary
 
 Native acquisition is implemented for Darwin and Linux only. Other platforms

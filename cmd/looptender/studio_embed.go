@@ -27,6 +27,7 @@ type studioBackend struct {
 func (s *studioAPI) mount(h *panelHandler) {
 	s.memory = newStudioMemory(s.reader.directory, s.reader.clock)
 	s.ask = newStudioAsk(s, s.reader.accountsDir, s.reader.panelDir, s.reader.clock)
+	s.work = newStudioWorkReader(s.reader.directory, s.reader.clock)
 	s.touch = h.state.touch
 	refresh := s.refresh
 	if refresh <= 0 {
@@ -37,6 +38,11 @@ func (s *studioAPI) mount(h *panelHandler) {
 
 func (b studioBackend) Info(_ context.Context, session string) (json.RawMessage, error) {
 	return json.Marshal(studioInfoFor(b.handler, session))
+}
+
+func (b studioBackend) Skills(ctx context.Context, identifiers bool) (json.RawMessage, error) {
+	body, err := b.api.skillsBody(ctx, identifiers)
+	return json.RawMessage(body), err
 }
 
 func (b studioBackend) Snapshot(ctx context.Context) (json.RawMessage, error) {

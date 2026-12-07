@@ -34,9 +34,9 @@ People who run coding agents for long stretches and step away from them:
 - **Bounds unattended work.** Deadlines, send limits, a no-progress timeout based on Git activity, and spacing between idle wakes limit how much an agent does while you are away. [Operations](docs/operations.md).
 - **Holds for a person.** A provider refusal, a policy block, an error it cannot classify or an outcome it cannot confirm never moves work to another route. The loop holds and says why.
 - **Supports a coordinator and its lanes.** For a BB coordinator it tracks lanes by count and state, leaves an idle coordinator alone while lanes are working, retries a failed lane when you opt in, and can record what was assigned and handed back. [Coordinating lanes](docs/coordinating-lanes.md).
-- **Shows every loop in one panel.** A local page lists each loop with its state, the reason for any hold, its routes, lanes and history. Pause, stop and resume from the page after a review; arrange routes and manage accounts there too. [Panel](docs/dock.md).
+- **Shows every loop in one panel.** A local page lists each loop with its state, the reason for any hold, its routes, lanes and history. Pause, stop and resume from the page after a review; arrange routes and manage accounts there too. The same local page serves Looptender Studio, a fuller view of loops and project memory. [Panel](docs/dock.md).
 - **Keeps account usage current.** For signed-in accounts whose provider offers a reading that uses no model request (Codex, Antigravity, and Claude Code on Apple silicon Macs), it reads quota and reset times and refreshes them about every 15 minutes while the panel or menu is running. [Accounts](docs/accounts.md).
-- **Carries project memory across sessions.** Cortex keeps a project's memory, decisions and standing rules in one directory outside any single tool. Every full wake and handoff brief points the agent there first, so a successor on another provider starts from the same record. Supervision never reads these files to make a decision. [Project memory](docs/project-work.md#where-cortex-lives).
+- **Carries project memory across sessions.** Cortex keeps a project's memory, decisions and standing rules in one directory outside any single tool. Every full wake and handoff brief points the agent there first, so a successor on another provider starts from the same record. Agents read a short index and search the rest; obligations can name when they come due, and an optional check flags a promise or a correction that never reached memory. Supervision never reads these files to make a decision. [Project memory](docs/project-work.md#where-cortex-lives).
 - **Reaches you where you are.** Alerts go to Telegram, Slack, Discord, ntfy or Pushover, and a Telegram bot can show status and pause, stop or resume a loop from your phone. A BB plugin shows loop state in the thread, and a macOS menu-bar app (developer build) lists your loops. [Integrations](docs/integrations.md).
 - **Updates without dropping loops.** On macOS and Linux a running daemon moves to a newly installed build after checking it, keeping state, holds and counts as they were.
 
@@ -67,7 +67,7 @@ Every decision comes from structured signals: exit codes, JSON fields, HTTP stat
 ## What it never does
 
 - Edit, commit to or merge a repository.
-- Read your conversation to make a decision.
+- Read your conversation to make a supervision decision. The optional Cortex turn checks read recent turns only when you run them or add their hook.
 - Log in, create accounts or copy credentials during supervision.
 - Call a model through a connection of its own. It runs your installed agent tool with the logins and permissions you already set up.
 - Work around a provider's safeguards. A refusal or an account restriction is not a limit, and the loop holds for a person.
@@ -102,7 +102,7 @@ brew install looptender/tap/looptender
 looptender version
 ```
 
-Or download an archive for macOS, Linux or Windows from the [latest release](https://github.com/looptender/looptender/releases/latest) and check it against the published `checksums.txt`. The archives are not signed or notarized, and the executable inside them is named `keepgoing`. Or build the current source with Go 1.24 or newer:
+Or download an archive for macOS, Linux or Windows from the [latest release](https://github.com/looptender/looptender/releases/latest) and check it against the published `checksums.txt`. The archives are not signed or notarized, and the executable inside them is named `keepgoing`. Or build the current source with Go 1.26.6 or newer:
 
 ```sh
 go install github.com/looptender/looptender/cmd/looptender@main

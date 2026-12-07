@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://looptender.com/schema/studio-api/v2/schema-1.json",
-  "title": "Looptender Studio API, version 2, schema 1",
+  "$id": "https://looptender.com/schema/studio-api/v2/schema-2.json",
+  "title": "Looptender Studio API, version 2, schema 2",
   "description": "Bodies of the local Studio API. See docs/studio-api.md. Clients ignore fields they do not know; within version 2 fields are only added.",
   "$defs": {
     "time": {
@@ -70,7 +70,7 @@
       ],
       "properties": {
         "schemaVersion": {
-          "const": 1
+          "const": 2
         },
         "build": {
           "type": "string"
@@ -241,7 +241,12 @@
           "type": "string"
         },
         "title": {
-          "type": "string"
+          "type": "string",
+          "description": "The lane conversation's recorded title; only on a read with identifiers shown, so absent from Studio's snapshot today."
+        },
+        "reason": {
+          "type": "string",
+          "description": "A short fixed sentence for a failed, waiting, unrecognised or stale lane; absent for a working lane on a current list."
         }
       }
     },
@@ -281,6 +286,10 @@
         },
         "provider": {
           "type": "string"
+        },
+        "providerName": {
+          "type": "string",
+          "description": "The provider's display name, absent with provider."
         },
         "model": {
           "type": "string"
@@ -329,13 +338,14 @@
           "properties": {
             "availability": {
               "type": "string",
-              "examples": [
+              "enum": [
                 "available",
                 "partial",
                 "stale",
                 "unavailable",
                 "none"
-              ]
+              ],
+              "description": "available: from the loop's last check. stale: recorded before the loop was held. unavailable: could not be read. none: no lanes."
             },
             "items": {
               "type": "array",
@@ -411,6 +421,7 @@
       "required": [
         "label",
         "provider",
+        "providerName",
         "state",
         "windows",
         "loops"
@@ -424,6 +435,10 @@
         },
         "provider": {
           "type": "string"
+        },
+        "providerName": {
+          "type": "string",
+          "description": "The provider's display name: Claude Code, Codex, Antigravity or Grok Build."
         },
         "state": {
           "type": "string",
@@ -469,11 +484,12 @@
         "summary",
         "needsYou",
         "loops",
-        "accounts"
+        "accounts",
+        "work"
       ],
       "properties": {
         "schemaVersion": {
-          "const": 1
+          "const": 2
         },
         "readAt": {
           "$ref": "#/$defs/time"
@@ -524,6 +540,9 @@
               "minimum": 0
             }
           }
+        },
+        "work": {
+          "$ref": "#/$defs/work"
         }
       }
     },
@@ -616,7 +635,7 @@
       ],
       "properties": {
         "schemaVersion": {
-          "const": 1
+          "const": 2
         },
         "preview": {
           "$ref": "#/$defs/preview"
@@ -713,7 +732,7 @@
       ],
       "properties": {
         "schemaVersion": {
-          "const": 1
+          "const": 2
         },
         "readAt": {
           "$ref": "#/$defs/time"
@@ -799,7 +818,7 @@
       ],
       "properties": {
         "schemaVersion": {
-          "const": 1
+          "const": 2
         },
         "query": {
           "type": "string"
@@ -873,7 +892,7 @@
       ],
       "properties": {
         "schemaVersion": {
-          "const": 1
+          "const": 2
         },
         "readAt": {
           "$ref": "#/$defs/time"
@@ -919,7 +938,7 @@
       ],
       "properties": {
         "schemaVersion": {
-          "const": 1
+          "const": 2
         },
         "items": {
           "type": "array",
@@ -996,7 +1015,7 @@
       ],
       "properties": {
         "schemaVersion": {
-          "const": 1
+          "const": 2
         },
         "id": {
           "$ref": "#/$defs/memoryRecordId"
@@ -1044,6 +1063,393 @@
       "type": "string",
       "description": "A record id: a letter or digit, then up to 127 letters, digits, dots, underscores or hyphens. A request for any other id is a 404.",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+    },
+    "workLane": {
+      "type": "object",
+      "description": "One lane under a coordinator. kind native is a Looptender lane from its own lane record; kind bb is a BB child conversation, known by number and state only.",
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "harness",
+        "state",
+        "phrase"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^(bb-[0-9]+|[a-z0-9][a-z0-9-]{0,39})$"
+        },
+        "kind": {
+          "enum": [
+            "native",
+            "bb"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "harness": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "description": "native: running, settled, no_handoff, error or unknown; bb: the panel's lane states. Unknown future values are shown as their phrase."
+        },
+        "phrase": {
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "complete",
+            "unfinished",
+            "waiting",
+            "superseded"
+          ]
+        },
+        "errorClass": {
+          "type": "string"
+        },
+        "startedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "settledAt": {
+          "$ref": "#/$defs/time"
+        }
+      }
+    },
+    "workItem": {
+      "type": "object",
+      "required": [
+        "loop",
+        "lanes",
+        "omitted"
+      ],
+      "properties": {
+        "loop": {
+          "type": "string"
+        },
+        "lanes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/workLane"
+          }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "work": {
+      "type": "object",
+      "description": "Coordinators and their lanes, read-only. One item per loop that is not archived; loop is a loops[].key.",
+      "required": [
+        "availability",
+        "usage",
+        "pullRequests",
+        "items"
+      ],
+      "properties": {
+        "availability": {
+          "enum": [
+            "available",
+            "partial",
+            "unavailable"
+          ]
+        },
+        "usage": {
+          "enum": [
+            "not_reported"
+          ]
+        },
+        "pullRequests": {
+          "enum": [
+            "not_looked_up"
+          ]
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/workItem"
+          }
+        }
+      }
+    },
+    "laneFile": {
+      "type": "object",
+      "required": [
+        "state",
+        "file"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "available",
+            "missing",
+            "unreadable"
+          ]
+        },
+        "file": {
+          "enum": [
+            "prompt.md",
+            "report.md"
+          ]
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      }
+    },
+    "laneDoc": {
+      "type": "object",
+      "description": "GET work/<loop>/lanes/<lane>: one Looptender lane, read-only. The brief is described by name, size and digest, never by its text.",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "loop",
+        "lane",
+        "brief",
+        "report"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "loop": {
+          "type": "string"
+        },
+        "lane": {
+          "$ref": "#/$defs/workLane"
+        },
+        "brief": {
+          "$ref": "#/$defs/laneFile"
+        },
+        "report": {
+          "$ref": "#/$defs/laneFile"
+        }
+      }
+    },
+    "laneReport": {
+      "type": "object",
+      "description": "GET work/<loop>/lanes/<lane>/report: the lane's own report.md, on request only, read-only.",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "loop",
+        "lane",
+        "file",
+        "bytes",
+        "truncated",
+        "text"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "loop": {
+          "type": "string"
+        },
+        "lane": {
+          "type": "string",
+          "pattern": "^(bb-[0-9]+|[a-z0-9][a-z0-9-]{0,39})$"
+        },
+        "file": {
+          "const": "report.md"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "skillGroup": {
+      "type": "object",
+      "required": [
+        "name",
+        "nameDeclared",
+        "installations",
+        "duplicate",
+        "conflict",
+        "broken"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "nameDeclared": {
+          "type": "boolean"
+        },
+        "installations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/skillInstallation"
+          }
+        },
+        "duplicate": {
+          "type": "boolean"
+        },
+        "conflict": {
+          "type": "boolean",
+          "description": "Installations' SKILL.md bytes differ."
+        },
+        "broken": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "skillInstallation": {
+      "type": "object",
+      "required": [
+        "harness",
+        "scope",
+        "state"
+      ],
+      "properties": {
+        "harness": {
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "user",
+            "project"
+          ]
+        },
+        "project": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string",
+          "description": "Only with identifiers=1; the home directory is written ~."
+        },
+        "state": {
+          "type": "string",
+          "examples": [
+            "observed",
+            "broken_link",
+            "link_chain_unknown",
+            "external_link_unknown",
+            "unreadable"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "description": "The frontmatter description as one plain line of at most 280 characters (plus an ellipsis when cut); never the body."
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{12}$"
+        },
+        "linkTarget": {
+          "type": "string",
+          "description": "Only with identifiers=1."
+        }
+      }
+    },
+    "skillRoot": {
+      "type": "object",
+      "required": [
+        "harness",
+        "scope",
+        "state"
+      ],
+      "properties": {
+        "harness": {
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "user",
+            "project"
+          ]
+        },
+        "project": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string",
+          "description": "Only with identifiers=1."
+        },
+        "state": {
+          "type": "string"
+        }
+      }
+    },
+    "skills": {
+      "type": "object",
+      "description": "GET skills: the read-only skill inventory, grouped by name; no skill bodies.",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "coverage",
+        "discovery",
+        "ownership",
+        "comparison",
+        "identifiers",
+        "roots",
+        "skills",
+        "omitted"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "coverage": {
+          "enum": [
+            "complete_selected_scope",
+            "incomplete"
+          ]
+        },
+        "discovery": {
+          "const": "not_verified"
+        },
+        "ownership": {
+          "const": "unknown"
+        },
+        "comparison": {
+          "const": "skill_md_bytes_only"
+        },
+        "identifiers": {
+          "type": "boolean"
+        },
+        "roots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/skillRoot"
+          }
+        },
+        "skills": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/skillGroup"
+          }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
     }
   }
 }

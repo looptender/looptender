@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"os"
 	"path"
@@ -159,12 +160,17 @@ func readStudioMemory(directory string, now time.Time) (*studioMemoryStore, erro
 	if err != nil {
 		return nil, errStudioMemoryUnread
 	}
+	return buildStudioMemoryStore(dir, files, now), nil
+}
+
+func buildStudioMemoryStore(dir string, files []cortexrecall.File, now time.Time) *studioMemoryStore {
 	s := &studioMemoryStore{name: studioMemoryName(dir), readAt: now, files: files,
 		notePaths: map[string]int{}, noteIDs: map[string]int{}, recordIDs: map[string]int{}, digests: map[string]string{}}
+	var naturalIDs []string
 	for _, f := range files {
 		sum := sha256.Sum256(f.Content)
 		s.digests[f.Path] = "sha256:" + hex.EncodeToString(sum[:])
-		if strings.Contains(string(f.Content), "cortex-record") {
+		if cortexrecords.HasRecordFence(f.Content) {
 			if len(s.recFiles) < cortexrecords.MaxFiles {
 				s.recFiles = append(s.recFiles, cortexrecords.MarkdownFile{RelativePath: f.Path, Content: f.Content})
 			}
@@ -177,23 +183,8 @@ func readStudioMemory(directory string, now time.Time) (*studioMemoryStore, erro
 		if id == "" {
 			continue
 		}
-		fm, body := cortexrecall.ParseFrontMatter(f.Content)
-		n := studioMemoryNote{id: id, path: f.Path, title: fm.Name, kind: fm.Type, summary: fm.Description, body: strings.TrimSpace(body)}
-		if n.title == "" {
-			n.title = strings.TrimSuffix(path.Base(f.Path), path.Ext(f.Path))
-		}
-		if n.kind == "" {
-			n.kind = studioMemoryKindNote
-		}
-		if n.summary == "" {
-			n.summary = studioFirstLine(n.body)
-		}
-		if info, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(f.Path))); err == nil {
-			n.at = info.ModTime().UTC().Truncate(time.Second)
-		}
-		s.notePaths[f.Path] = len(s.notes)
-		s.noteIDs[id] = len(s.notes)
-		s.notes = append(s.notes, n)
+		s.notes = append(s.notes, readStudioNote(dir, f, id))
+		naturalIDs = append(naturalIDs, id)
 	}
 	if len(s.recFiles) > 0 {
 		result, err := cortexrecords.Evaluate(s.recFiles)
@@ -206,7 +197,64 @@ func readStudioMemory(directory string, now time.Time) (*studioMemoryStore, erro
 			}
 		}
 	}
-	return s, nil
+	s.assignNoteIDs(naturalIDs)
+	return s
+}
+
+func readStudioNote(dir string, f cortexrecall.File, id string) studioMemoryNote {
+	fm, body := cortexrecall.ParseFrontMatter(f.Content)
+	n := studioMemoryNote{id: id, path: f.Path, title: fm.Name, kind: fm.Type, summary: fm.Description, body: strings.TrimSpace(body)}
+	if n.title == "" {
+		n.title = strings.TrimSuffix(path.Base(f.Path), path.Ext(f.Path))
+	}
+	if n.kind == "" {
+		n.kind = studioMemoryKindNote
+	}
+	if n.summary == "" {
+		n.summary = studioFirstLine(n.body)
+	}
+	if info, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(f.Path))); err == nil {
+		n.at = info.ModTime().UTC().Truncate(time.Second)
+	}
+	return n
+}
+
+func (s *studioMemoryStore) assignNoteIDs(naturalIDs []string) {
+	taken := func(id string) bool {
+		_, record := s.recordIDs[id]
+		_, note := s.noteIDs[id]
+		return record || note
+	}
+	pending := []int{}
+	for i, id := range naturalIDs {
+		if taken(id) {
+			pending = append(pending, i)
+			continue
+		}
+		s.noteIDs[id] = i
+	}
+	for _, i := range pending {
+		s.notes[i].id = ""
+		for n := 2; n <= len(naturalIDs)+len(s.records)+1; n++ {
+			id := fmt.Sprintf("%s-%d", naturalIDs[i], n)
+			if studioMemoryRecordID.MatchString(id) && !taken(id) {
+				s.notes[i].id = id
+				s.noteIDs[id] = i
+				break
+			}
+		}
+	}
+	kept := s.notes[:0]
+	s.noteIDs = map[string]int{}
+	for _, n := range s.notes {
+		if n.id == "" {
+			continue
+		}
+		s.noteIDs[n.id] = len(kept)
+		s.notePaths[n.path] = len(kept)
+		kept = append(kept, n)
+	}
+	s.notes = kept
 }
 
 func studioFirstLine(body string) string {
@@ -366,7 +414,7 @@ func (s *studioMemoryStore) due() (studio.MemoryDue, error) {
 	if len(s.recFiles) == 0 {
 		return out, nil
 	}
-	due, err := cortexrecords.Due(s.recFiles, cortexrecords.DueRequest{Wake: true})
+	due, err := cortexrecords.Due(s.recFiles, cortexrecords.DueRequest{Wake: true, Now: s.readAt})
 	if err != nil {
 		return out, errStudioMemoryUnread
 	}

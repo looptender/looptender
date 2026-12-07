@@ -90,6 +90,49 @@ func TestStudioSnapshotProjection(t *testing.T) {
 	}
 }
 
+func TestStudioSnapshotNamesProvidersAndLanes(t *testing.T) {
+	r := dockReport{ReadAt: dockNow, Complete: true,
+		Loops: []dockLoop{
+			{Key: "l000000000001", Name: "example-held", State: "paused", Provider: "cursor",
+				Lanes: dockLanes{Availability: "before_hold", Lanes: []dockLane{{Number: 1, State: "failed", Phrase: "Had failed", TitleEvidence: "withheld"}}}},
+			{Key: "l000000000002", Name: "example-live", State: "supervising", Provider: "antigravity",
+				Lanes: dockLanes{Availability: "current", Lanes: []dockLane{{Number: 1, State: "working", Phrase: "Working"}}}},
+			{Key: "l000000000003", Name: "example-unread", State: "supervising", Lanes: dockLanes{Availability: "unknown"}},
+		},
+		AccountUse: []accountuse.AccountUse{
+			{Label: "Cursor", Provider: "cursor", QuotaState: "unavailable", Loops: []accountuse.LoopUse{{Loop: "example-held", Basis: "stated"}}},
+			{Label: "example-razor", Provider: "antigravity", QuotaState: "unavailable"},
+			{Label: "Cursor work", Provider: "cursor", QuotaState: "unavailable"},
+		},
+	}
+	s := buildStudioSnapshot(r, "")
+	names := []string{}
+	for _, a := range s.Accounts.Items {
+		names = append(names, a.Label+"/"+a.ProviderName)
+	}
+	if got := strings.Join(names, ","); got != "Grok Build/Grok Build,example-razor/Antigravity,Cursor work/Grok Build" {
+		t.Errorf("accounts: %s", got)
+	}
+	held, live, unread := s.Loops[0], s.Loops[1], s.Loops[2]
+	if held.Account != "Grok Build" || held.ProviderName != "Grok Build" || live.ProviderName != "Antigravity" {
+		t.Errorf("loop names: %+v %+v", held, live)
+	}
+	if held.Lanes.Availability != "stale" || live.Lanes.Availability != "available" || unread.Lanes.Availability != "unavailable" {
+		t.Errorf("availability: %q %q %q", held.Lanes.Availability, live.Lanes.Availability, unread.Lanes.Availability)
+	}
+	lane := held.Lanes.Items[0]
+	if lane.Title != "" || !strings.Contains(lane.Reason, "before this loop was held") {
+		t.Errorf("held lane: %+v", lane)
+	}
+	if w := live.Lanes.Items[0]; w.Reason != "" || w.Title != "" {
+		t.Errorf("working lane: %+v", w)
+	}
+	body, _ := json.Marshal(s)
+	if strings.Contains(string(body), "withheld") {
+		t.Errorf("title evidence leaked: %s", body)
+	}
+}
+
 type studioWorld struct {
 	h       *panelHandler
 	session string
@@ -150,7 +193,7 @@ func TestStudioAPIGuardsAndChanges(t *testing.T) {
 	}
 	rec = w.request(http.MethodGet, studioSnapshotPath, "", nil)
 	var snap studioSnapshot
-	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &snap) != nil || snap.SchemaVersion != 1 || len(snap.Loops) == 0 {
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &snap) != nil || snap.SchemaVersion != studioSchemaVersion || len(snap.Loops) == 0 {
 		t.Fatalf("snapshot: %d %s", rec.Code, rec.Body)
 	}
 	for name, mutate := range map[string]func(*http.Request){
@@ -267,7 +310,7 @@ func TestStudioEventsSendTheSnapshotFirst(t *testing.T) {
 	}()
 	<-done
 	var snap studioSnapshot
-	if event != "snapshot" || json.Unmarshal([]byte(data), &snap) != nil || snap.SchemaVersion != 1 {
+	if event != "snapshot" || json.Unmarshal([]byte(data), &snap) != nil || snap.SchemaVersion != studioSchemaVersion {
 		t.Fatalf("first frame: %q %q", event, data)
 	}
 	if got := rec.Header().Get("Content-Type"); got != "text/event-stream" {

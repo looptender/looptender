@@ -80,12 +80,13 @@ type cortexFailure struct {
 	Code     string `json:"code"`
 	Refusal  string `json:"refusal,omitempty"`
 	RecordID string `json:"recordId,omitempty"`
+	Field    string `json:"field,omitempty"`
 }
 
 func refusalFailure(err error, fallback string) cortexFailure {
 	var r *cortexrecords.RefusalError
 	if errors.As(err, &r) {
-		return cortexFailure{Code: fallback, Refusal: string(r.Code), RecordID: r.RecordID}
+		return cortexFailure{Code: fallback, Refusal: string(r.Code), RecordID: r.RecordID, Field: r.Field}
 	}
 	return cortexFailure{Code: fallback}
 }
@@ -111,6 +112,7 @@ type cortexDueOutput struct {
 	Items               []cortexDueOutputItem `json:"items"`
 	More                int                   `json:"more"`
 	DeferredHidden      int                   `json:"deferredHidden"`
+	NotYetDue           int                   `json:"notYetDue"`
 	DeferralsNotApplied bool                  `json:"deferralsNotApplied,omitempty"`
 }
 
@@ -150,7 +152,7 @@ func cortexDueRun(cfgPath string, req cortexDueRequest, now time.Time) ([]byte, 
 	}
 	due, err := cortexrecords.Due(m.files, cortexrecords.DueRequest{
 		Wake: req.At == "wake", Path: req.Path, Command: req.Command, Scopes: req.Scopes,
-		Deferred: cortexrecords.DeferredIDs(deferrals, now, lastWake),
+		Deferred: cortexrecords.DeferredIDs(deferrals, now, lastWake), Now: now,
 	})
 	if err != nil {
 		var r *cortexrecords.RefusalError
@@ -165,7 +167,7 @@ func cortexDueRun(cfgPath string, req cortexDueRequest, now time.Time) ([]byte, 
 		counts[d.ID]++
 	}
 	out := cortexDueOutput{Cue: cueLabel(req), TrustBoundary: cortexrecords.TrustBoundary, Items: []cortexDueOutputItem{},
-		DeferredHidden: due.DeferredHidden, DeferralsNotApplied: notApplied}
+		DeferredHidden: due.DeferredHidden, NotYetDue: due.NotYetDue, DeferralsNotApplied: notApplied}
 	for i, it := range due.Items {
 		if i == req.Limit {
 			out.More = len(due.Items) - req.Limit
@@ -249,6 +251,9 @@ func dueText(out cortexDueOutput, req cortexDueRequest) string {
 	}
 	if out.DeferredHidden > 0 {
 		fmt.Fprintf(&b, "%d matching obligation(s) deferred and not shown.\n", out.DeferredHidden)
+	}
+	if out.NotYetDue > 0 {
+		fmt.Fprintf(&b, "%d matching obligation(s) not due until a later date and not shown.\n", out.NotYetDue)
 	}
 	if out.DeferralsNotApplied {
 		b.WriteString("The deferral file could not be read; deferrals were not applied.\n")

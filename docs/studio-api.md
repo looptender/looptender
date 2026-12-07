@@ -6,7 +6,7 @@ Studio's remote path all use. Bodies are JSON and described by
 surface gets a resource, field or word the others cannot get. The core
 produces every label and value; surfaces lay them out.
 
-Status: version 2, schema 1. Served by the panel process (`looptender panel`)
+Status: version 2, schema 2. Served by the panel process (`looptender panel`)
 on `127.0.0.1` only. The older `api/v1/*` endpoints and `panel list --json`
 are unchanged.
 
@@ -23,6 +23,8 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/loops/<key>/prepare` | `POST`: prepare a change, returns a review |
 | `/s/<segment>/api/v2/loops/<key>/confirm` | `POST`: carry out a reviewed change, once |
 | `/s/<segment>/api/v2/memory/…` | read-only memory documents ([below](#memory-read-only)) |
+| `/s/<segment>/api/v2/work/<key>/lanes/<lane>` | one Looptender lane, read-only ([below](#work-read-only)) |
+| `/s/<segment>/api/v2/work/<key>/lanes/<lane>/report` | the lane's own `report.md`, on request |
 | `/s/<segment>/studio/` | Looptender Studio (below) |
 
 Studio's pages call the API with relative URLs (`../api/v2/snapshot` from
@@ -45,7 +47,7 @@ scoped to `/s/<segment>/`, obtained once from the one-time opening address.
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "build": "v0.5.0",
   "changes": "controls",
   "person": true,
@@ -69,11 +71,11 @@ scoped to `/s/<segment>/`, obtained once from the one-time opening address.
 
 ## Snapshot
 
-`GET api/v2/snapshot` returns one read of everything slice 1 shows:
+`GET api/v2/snapshot` returns one read of everything Studio shows:
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "readAt": "2026-12-07T09:00:00Z",
   "complete": true,
   "build": "v0.5.0",
@@ -87,14 +89,17 @@ scoped to `/s/<segment>/`, obtained once from the one-time opening address.
   "loops": [
     { "key": "k1", "name": "example-api", "state": "waiting_for_you",
       "phrase": "Waiting for you", "reason": "…", "needsYou": true,
-      "provider": "claude-code", "model": "claude-opus-5-5",
+      "provider": "claude-code", "providerName": "Claude Code",
+      "model": "claude-opus-5-5",
       "checkedAt": "2026-12-07T08:59:00Z", "supervisor": "answering",
       "can": ["resume", "stop"],
       "sends": { "used": 141, "max": 200 },
       "lanes": { "availability": "available", "omitted": 0,
                  "usage": "not_reported",
                  "items": [ { "number": 1, "state": "working", "phrase": "Working",
-                              "title": "docs page" } ] },
+                              "title": "docs page" },
+                            { "number": 2, "state": "failed", "phrase": "Failed",
+                              "reason": "Its conversation reported an error at the loop's last check." } ] },
       "account": "claude-a",
       "usageBurn": "At this rate the weekly window is used up in about 4 h, before it resets.",
       "inactive": false, "archived": false }
@@ -103,6 +108,7 @@ scoped to `/s/<segment>/`, obtained once from the one-time opening address.
     "state": "available", "complete": true,
     "items": [
       { "id": "a1", "label": "claude-a", "provider": "claude-code",
+        "providerName": "Claude Code",
         "state": "reported", "text": "…", "freshness": "fresh",
         "observedAt": "2026-12-07T08:58:00Z",
         "loops": ["example-api"],
@@ -116,6 +122,20 @@ scoped to `/s/<segment>/`, obtained once from the one-time opening address.
             "resetsAt": "2026-12-10T00:00:00Z",
             "burn": { "state": "projected", "percentPerHour": 1.2,
                       "exhaustsAt": "2026-12-09T12:00:00Z", "beforeReset": true } } ] }
+    ]
+  },
+  "work": {
+    "availability": "available", "usage": "not_reported",
+    "pullRequests": "not_looked_up",
+    "items": [
+      { "loop": "k1", "omitted": 0,
+        "lanes": [
+          { "id": "docs-page", "kind": "native", "name": "docs-page",
+            "harness": "claude-code",
+            "state": "settled", "phrase": "Settled", "outcome": "complete",
+            "startedAt": "2026-12-07T08:00:00Z", "settledAt": "2026-12-07T08:40:00Z" },
+          { "id": "bb-1", "kind": "bb", "name": "#1 docs page", "harness": "bb",
+            "state": "working", "phrase": "Working" } ] }
     ]
   }
 }
@@ -146,8 +166,34 @@ Rules:
   carries `usageBurn`. `lanes.usage` is `not_reported` while no harness reports
   a lane's own use in a structured form; a later schema adds per-lane figures
   where one does, never estimated ones.
+- **Names.** `provider` is the identifier (`claude-code`, `codex`,
+  `antigravity`, `cursor`); `providerName` is what a surface shows ("Claude
+  Code", "Codex", "Antigravity", "Grok Build"). Every saved account is listed,
+  with or without a reading. An account of `cursor` whose label is the old
+  default name ("Cursor") is labelled "Grok Build"; any other label is the
+  person's own and is shown as saved.
+- **Lanes.** `lanes.availability` is `available` for the loop's last check,
+  `stale` when the list was recorded before the loop was held (its lanes may
+  have finished since), `unavailable` when it could not be read and `none`
+  without lanes. A lane's `title` is its conversation's recorded title, sent
+  only on a read with identifiers shown, as on the panel. Studio cannot show
+  identifiers yet, so its snapshot withholds titles. `reason` is a short fixed
+  sentence for a lane that failed, waits for an answer, has an unrecognised status or comes from a stale list.
+  Surfaces may fold failed lanes and lanes of a `stale` list behind a count.
 - No paths, transcript text, prompt text, thread IDs or hold notes.
 - Lists are capped; `omitted` says how many were left out.
+
+- **Work.** `work.items` has one entry per loop that is not archived, with
+  `loop` set to its `loops[].key`. Its lanes are the loop's Looptender lanes
+  from its lane record (`kind` `native`, `state` `running`, `settled`,
+  `no_handoff`, `error` or `unknown`, `outcome` from a valid handoff,
+  `errorClass` for an error) and its BB child lanes (`kind` `bb`, known by
+  number and state only). A lane's route, repository and branch names are
+  withheld, as route names and lane titles are while identifiers are off
+  ([dock](dock.md)); branch names can carry conversation IDs. `availability` is `partial` when some loop's lane record could not be
+  read and `unavailable` when the registry could not. `usage` stays
+  `not_reported` and `pullRequests` stays `not_looked_up` until later schemas
+  add structured figures; surfaces show a dash, never a zero.
 
 ## Events
 
@@ -170,11 +216,11 @@ Two steps, the same review and rules as the panel's existing changes.
 
 1. `POST api/v2/loops/<key>/prepare` with header `X-Keepgoing-Form: <Info.form>`
    and body `{"action": "pause"}` (`pause`, `stop` or `resume`). Returns
-   `{"schemaVersion": 1, "preview": Preview}` or, when refused,
-   `{"schemaVersion": 1, "result": Result}`.
+   `{"schemaVersion": 2, "preview": Preview}` or, when refused,
+   `{"schemaVersion": 2, "result": Result}`.
 2. `POST api/v2/loops/<key>/confirm` with header
    `X-Keepgoing-Form: <Preview.form>` and the same body. Returns
-   `{"schemaVersion": 1, "result": Result}`.
+   `{"schemaVersion": 2, "result": Result}`.
 
 `Preview` has `action`, `key`, `title`, `lines` (each line a list of parts:
 `{ "t": "text" }`, or a time `{ "at": "…", "f": "clock" }` that the page formats),
@@ -193,10 +239,10 @@ Who may do what:
 A resume is refused, as `client resume` refuses it, for a loop whose own
 conversation, or anything its supervisor started, asks to clear its hold. The
 confirm is refused if the loop's control record changed since the review.
-Grants (raising authority) are not in version 2 schema 1; they keep failing
+Grants (raising authority) are not in version 2 schema 2; they keep failing
 closed until the presence helper is wired in.
 
-Remote devices (planned, not in schema 1): `prepare` adds a `challenge`
+Remote devices (planned, not in schema 2): `prepare` adds a `challenge`
 bound to the review's digest, session, loop key and action, and `confirm`
 must carry a user-verified WebAuthn assertion over it from a passkey
 registered in a local session. See
@@ -231,15 +277,19 @@ system, so `..` cannot name a file outside the store.
 | --- | --- | --- |
 | `/s/<segment>/api/v2/memory/index` | `memoryIndex` | the store's name, record count and reach, and the `MEMORY.md` index lines |
 | `/s/<segment>/api/v2/memory/recall?q=…` | `memoryRecall` | records ranked as `cortex recall` ranks them, with kind, status (`current` or `superseded`), summary, file and time |
-| `/s/<segment>/api/v2/memory/due` | `memoryDue` | obligations as `cortex due` lists them: `state` `due` or `upcoming`, a short `label`, the `trigger` in words, `firedAt`, and the `actions` a person could confirm |
+| `/s/<segment>/api/v2/memory/due` | `memoryDue` | obligations as `cortex due` lists them: `state` `due` or `upcoming`, a short `label`, the `trigger` in words, and the `actions` a person could confirm; `firedAt` is in the schema but this build never sends it, because the core records no fire time |
 | `/s/<segment>/api/v2/memory/decisions` | `memoryDecisions` | the most recent current decisions, newest first |
 | `/s/<segment>/api/v2/memory/record/<id>` | `memoryRecord` | one record: claim, the person's words, provenance (source, time, author, file, digest), what it supersedes, what supersedes it, and related records |
 
-What the store holds: each Markdown note without typed records is one record,
-with the id of its path inside the store (`/` becomes `.`, `.md` dropped, so
-`notes/preferred-routes.md` is `notes.preferred-routes`), its front matter
-`name`, `description` and `type` as title, summary and kind (`note` when
-there is no type), and its file's modification time. Each typed
+What the store holds: each Markdown note without a `cortex-record` fence is
+one record (a note that only mentions the word stays a note), with the id of
+its path inside the store (`/` becomes `.`, `.md` dropped, so
+`notes/preferred-routes.md` is `notes.preferred-routes`). When that id is
+already a typed record's id or an earlier note's (`a.b.md` and `a/b.md`), the
+later note gets the first free `-2`, `-3`, … suffix, in path order, so no note
+or record hides another. Its front matter `name`, `description` and `type`
+give its title, summary and kind (`note` when there is no type), and its
+file's modification time gives its time. Each typed
 `cortex-record` is one record with its own id; a `person_decision` is shown
 with kind `decision`, and a record is `superseded` when its status says so or
 a later record supersedes it. `decisions` lists current `person_decision`
@@ -252,7 +302,7 @@ Example `memory/index`:
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "readAt": "2026-12-07T09:00:00Z",
   "store": { "name": "example-project", "records": 7, "reach": "loopback" },
   "file": "MEMORY.md",
@@ -276,6 +326,92 @@ Example `memory/index`:
 In-process, a core that serves these also implements Studio's optional
 `MemoryBackend` interface (`MemoryIndex`, `MemoryRecall(q)`, `MemoryDue`,
 `MemoryDecisions`, `MemoryRecord(id)`), each returning the document's JSON.
+
+## Work (read-only)
+
+The documents behind a lane's detail on Studio's Work page. Both are `GET`
+only, behind the same guard and session as the rest of `api/v2`; a `POST` is
+a `405`. Only Looptender lanes (`kind` `native`) have them; any other lane,
+an unknown loop key or lane id, or a malformed one is a `404` with
+"No such lane.", and never reaches the file system. Files are opened inside
+the lanes directory only, and a symbolic link is not followed.
+
+| Path | Document | What |
+| --- | --- | --- |
+| `work/<key>/lanes/<lane>` | `laneDoc` | the lane as in the snapshot, its brief (`prompt.md`) by state, size and `sha256` digest, never its text, and whether `report.md` exists |
+| `work/<key>/lanes/<lane>/report` | `laneReport` | the lane's own `report.md`, read-only, up to 64 KiB; `truncated` says when it was cut on a character boundary. A missing report is a `404` |
+
+The report is shown only when a person asks for it. It is never in the
+snapshot, and Looptender never decides anything from it (Work design,
+decision 5). There is no action here: launching, messaging, holding and
+stopping lanes are later slices of the Work design.
+
+In-process, the core also implements Studio's optional `WorkBackend`
+interface (`WorkLane(loop, lane)`, `WorkReport(loop, lane)`), each returning
+the document's JSON.
+
+## Skills (read-only)
+
+`GET api/v2/skills` is the document behind Studio's Skills page: the agent
+skills installed in each harness's skill folder, grouped by name. The panel
+reads them with the [skill inventory](cortex-skills.md) code that `looptender
+cortex skills inventory` uses, over the five user layouts (`~/.claude/skills`,
+`~/.codex/skills`, `~/.gemini/skills`, `~/.gemini/antigravity-cli/skills`,
+`~/.agents/skills`) and the same layouts in up to four projects from the Cortex
+project registry, in slug order.
+
+```json
+{
+  "schemaVersion": 2, "readAt": "2026-12-07T09:00:00Z",
+  "coverage": "complete_selected_scope", "discovery": "not_verified",
+  "ownership": "unknown", "comparison": "skill_md_bytes_only",
+  "identifiers": false,
+  "roots": [ { "harness": "Claude Code", "scope": "user", "state": "observed" },
+             { "harness": "Codex", "scope": "project", "project": "example-app",
+               "state": "missing" } ],
+  "skills": [
+    { "name": "deploy", "nameDeclared": true, "duplicate": true,
+      "conflict": true, "broken": 0,
+      "installations": [
+        { "harness": "Claude Code", "scope": "user", "state": "observed",
+          "description": "Ship the example app to staging.",
+          "digest": "sha256:3f2a9c0d41be" },
+        { "harness": "Agents", "scope": "user", "state": "observed",
+          "description": "Ship the example app to staging.",
+          "digest": "sha256:91c4e07a2d55" } ] }
+  ],
+  "omitted": 0
+}
+```
+
+Rules:
+
+- **Never a body.** Each installation's `SKILL.md` is untrusted text. The
+  document carries its frontmatter `name`, its `description` as one plain line
+  of at most 280 characters, and `digest`, the first 12 hex digits of the
+  SHA-256 of its `SKILL.md` bytes, which is enough to tell two copies apart.
+  Nothing else from a skill's files is returned.
+- **Groups.** Installations are grouped by the declared `name`. One without a
+  readable name is grouped by its folder name with `nameDeclared: false`.
+  `duplicate` means more than one installation; `conflict` means their
+  `SKILL.md` bytes differ (it proves nothing about behaviour); `broken` counts
+  installations whose link points at nothing (`state` `broken_link`). A link
+  that leaves the selected folders (`external_link_unknown`) or was not
+  followed (`link_chain_unknown`) is not counted: its target may well exist.
+- **Paths are identifiers.** `path` (with the home directory written `~`) and
+  `linkTarget` are sent only for `?identifiers=1`, the same rule as lane
+  titles and the panel's data; Studio asks for them once it can show
+  identifiers (roadmap S6). Without them, `harness`, `scope` and `project`
+  say where a skill lives.
+- `discovery: not_verified` and `ownership: unknown` hold for every entry:
+  being in a folder does not prove a harness loads the skill.
+- Read-only: a `POST` is refused. Nothing here installs, moves, copies, syncs,
+  deletes or enables a skill.
+- At most 200 groups; `omitted` counts the rest.
+
+In-process, a core that serves this also implements Studio's optional
+`SkillsBackend` interface, `Skills(ctx, identifiers bool)`, returning the
+same JSON.
 
 ## Ask
 

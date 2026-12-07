@@ -73,6 +73,9 @@ func TestFireOnRefusals(t *testing.T) {
 		"double-spaced command": {"lane_obligation", `,"fireOn":{"commands":["git  tag"]}`, RefusalInvalidField},
 		"padded command":        {"lane_obligation", `,"fireOn":{"commands":[" git tag"]}`, RefusalInvalidField},
 		"duplicate fireOn key":  {"lane_obligation", `,"fireOn":{"wake":true},"fireOn":{"wake":true}`, RefusalDuplicateKey},
+		"notBefore only":        {"lane_obligation", `,"fireOn":{"notBefore":"2030-01-11T00:00:00Z"}`, RefusalInvalidField},
+		"notBefore a date":      {"lane_obligation", `,"fireOn":{"wake":true,"notBefore":"2030-01-11"}`, RefusalInvalidField},
+		"notBefore a number":    {"lane_obligation", `,"fireOn":{"wake":true,"notBefore":20300111}`, RefusalInvalidField},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -201,6 +204,59 @@ func TestDueLeavesOutDeferredAndCountsThem(t *testing.T) {
 	r, err := Due(invoiceMemory(), DueRequest{Wake: true, Deferred: map[string]bool{"example-older-ack": true}})
 	if err != nil || len(r.Items) != 1 || r.Items[0].ID != "example-run-reconcile" || r.DeferredHidden != 1 {
 		t.Fatalf("%+v %v", r, err)
+	}
+}
+
+func TestDueHoldsNotBeforeUntilItsTimeWithoutSpendingDeferrals(t *testing.T) {
+	gated := obl("example-retire-later", "lane_obligation", "example/ops", "active", "2030-01-03T00:00:00Z",
+		"At the first wake on or after 2030-01-11, retire the fictional example lane.", `,"fireOn":{"wake":true,"notBefore":"2030-01-11T09:00:00+01:00"}`)
+	files := invoiceMemory(gated)
+	ev, err := Evaluate(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := time.Date(2030, 1, 11, 8, 0, 0, 0, time.UTC)
+	if nb := ev.Records[3].FireOn.NotBefore; nb == nil || !nb.Equal(want) || nb.Location() != time.UTC {
+		t.Fatalf("notBefore = %v", nb)
+	}
+	cases := []struct {
+		name      string
+		now       time.Time
+		listed    bool
+		notYetDue int
+	}{
+		{"a day before", want.Add(-24 * time.Hour), false, 1},
+		{"one nanosecond before", want.Add(-time.Nanosecond), false, 1},
+		{"no time given", time.Time{}, false, 1},
+		{"exactly at", want, true, 0},
+		{"after", want.Add(time.Hour), true, 0},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r, err := Due(files, DueRequest{Wake: true, Now: c.now})
+			if err != nil {
+				t.Fatal(err)
+			}
+			listed := false
+			for _, it := range r.Items {
+				listed = listed || it.ID == "example-retire-later"
+			}
+			if listed != c.listed || r.NotYetDue != c.notYetDue || r.DeferredHidden != 0 || len(r.Items) != 2+map[bool]int{true: 1}[c.listed] {
+				t.Fatalf("%+v", r)
+			}
+		})
+	}
+	r, err := Due(files, DueRequest{Wake: true, Now: want.Add(-time.Hour), Deferred: map[string]bool{"example-retire-later": true}})
+	if err != nil || r.NotYetDue != 1 || r.DeferredHidden != 0 {
+		t.Fatalf("a not-yet-due obligation counted as deferred: %+v %v", r, err)
+	}
+	block, err := appendRecordBlock(nil, ev.Records[3].Record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := Evaluate([]MarkdownFile{{"again.md", block}})
+	if err != nil || again.Records[0].FireOn.NotBefore == nil || !again.Records[0].FireOn.NotBefore.Equal(want) {
+		t.Fatalf("round trip: %v %+v", err, again.Records)
 	}
 }
 

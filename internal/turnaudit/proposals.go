@@ -12,25 +12,30 @@ import (
 )
 
 type Summary struct {
-	RanAt           string  `json:"ranAt"`
-	Since           string  `json:"since"`
-	TurnsScanned    int     `json:"turnsScanned"`
-	TurnsUnchanged  int     `json:"turnsWithoutMemoryChange"`
-	TurnsSelected   int     `json:"turnsSelected"`
-	BytesSelected   int     `json:"bytesSelected"`
-	TurnsSent       int     `json:"turnsSent"`
-	ModelCalls      int     `json:"modelCalls"`
-	FailedCalls     int     `json:"failedCalls"`
-	Findings        int     `json:"findings"`
-	Commitments     int     `json:"commitments"`
-	Corrections     int     `json:"corrections"`
-	CaughtByCheck   int     `json:"caughtByCheckTurn"`
-	Misses          int     `json:"misses"`
-	CostUSD         float64 `json:"costUsd"`
-	MaxCostUSD      float64 `json:"maxCostUsd"`
-	StoppedAtCap    bool    `json:"stoppedAtCap"`
-	ProposalsNew    int     `json:"proposalsWritten"`
-	ProposalsExists int     `json:"proposalsAlreadyPresent"`
+	RanAt             string   `json:"ranAt"`
+	Since             string   `json:"since"`
+	TurnsScanned      int      `json:"turnsScanned"`
+	TurnsUnchanged    int      `json:"turnsWithoutMemoryChange"`
+	TurnsSelected     int      `json:"turnsSelected"`
+	BytesSelected     int      `json:"bytesSelected"`
+	TurnsSent         int      `json:"turnsSent"`
+	ModelCalls        int      `json:"modelCalls"`
+	FailedCalls       int      `json:"failedCalls"`
+	Findings          int      `json:"findings"`
+	Commitments       int      `json:"commitments"`
+	Corrections       int      `json:"corrections"`
+	OneOff            int      `json:"oneOff"`
+	Covered           int      `json:"coveredByMemory"`
+	Unsaved           int      `json:"unsaved"`
+	CaughtByCheck     int      `json:"caughtByCheckTurn"`
+	Misses            int      `json:"misses"`
+	MissRate          *float64 `json:"missRate,omitempty"`
+	CostUSD           float64  `json:"costUsd"`
+	MaxCostUSD        float64  `json:"maxCostUsd"`
+	StoppedAtCap      bool     `json:"stoppedAtCap"`
+	MemoryCheckFailed bool     `json:"memoryCheckFailed,omitempty"`
+	ProposalsNew      int      `json:"proposalsWritten"`
+	ProposalsExists   int      `json:"proposalsAlreadyPresent"`
 }
 
 func Summarize(ranAt, since time.Time, sel Selection, out Outcome, maxCost float64) Summary {
@@ -55,20 +60,38 @@ func Summarize(ranAt, since time.Time, sel Selection, out Outcome, maxCost float
 		} else {
 			s.Corrections++
 		}
-		if f.CaughtByCheckTurn {
+		switch {
+		case !f.Standing:
+			s.OneOff++
+		case f.Covered:
+			s.Covered++
+		case f.CaughtByCheckTurn:
+			s.Unsaved++
 			s.CaughtByCheck++
-		} else {
+		default:
+			s.Unsaved++
 			s.Misses++
 		}
+	}
+	if s.Unsaved > 0 {
+		rate := float64(s.Misses) / float64(s.Unsaved)
+		s.MissRate = &rate
 	}
 	return s
 }
 
 func (s Summary) Line() string {
-	line := fmt.Sprintf("turn audit since %s: scanned %d turns, %d without a memory change, sent %d to the model in %d calls; %d findings (%d commitments, %d corrections), %d caught by check-turn, misses %d; cost $%.4f of $%.2f",
-		s.Since, s.TurnsScanned, s.TurnsUnchanged, s.TurnsSent, s.ModelCalls, s.Findings, s.Commitments, s.Corrections, s.CaughtByCheck, s.Misses, s.CostUSD, s.MaxCostUSD)
+	rate := "n/a"
+	if s.MissRate != nil {
+		rate = fmt.Sprintf("%.0f%%", *s.MissRate*100)
+	}
+	line := fmt.Sprintf("turn audit since %s: scanned %d turns, %d without a memory change, sent %d to the model in %d calls; %d findings (%d commitments, %d corrections), %d one-off, %d already in memory, %d unsaved: %d caught by check-turn, misses %d, miss rate %s; cost $%.4f of $%.2f",
+		s.Since, s.TurnsScanned, s.TurnsUnchanged, s.TurnsSent, s.ModelCalls, s.Findings, s.Commitments, s.Corrections, s.OneOff, s.Covered, s.Unsaved, s.CaughtByCheck, s.Misses, rate, s.CostUSD, s.MaxCostUSD)
 	if s.StoppedAtCap {
 		line += fmt.Sprintf("; stopped at the cost cap with %d selected turns unsent", s.TurnsSelected-s.TurnsSent)
+	}
+	if s.MemoryCheckFailed {
+		line += "; the memory check failed, so every standing finding counts as unsaved"
 	}
 	if s.FailedCalls > 0 {
 		line += fmt.Sprintf("; %d model calls failed", s.FailedCalls)
@@ -87,6 +110,9 @@ func WriteProposals(memoryDir string, findings []Finding) (written, existing int
 	}
 	for i := range findings {
 		f := &findings[i]
+		if !f.Standing || f.Covered {
+			continue
+		}
 		name := fmt.Sprintf("%s-%s.md", f.TurnID, f.Kind)
 		path := filepath.Join(root, name)
 		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)

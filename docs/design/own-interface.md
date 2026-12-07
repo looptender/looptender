@@ -131,30 +131,42 @@ evaluations, handoffs, schedules, IDE add-ons, a desktop shell.
 The owner approved retiring the panel on 2026-12-07. From now on the panel
 gets no new features; fixes only. It is removed in one final pull request
 once every row below has a shipped Studio replacement, checked against the
-panel on the same fictional fixtures.
+panel on the same fictional fixtures. The "Studio now" column says what
+Studio has in source today; each open row is a roadmap item under
+[Looptender Studio](../roadmap.md#looptender-studio-replacing-the-panel-planned).
 
-| Panel job today | Studio replacement | Slice |
-| --- | --- | --- |
-| Overview: loops, states, counts | the one screen's tiles and Loops table | 1 |
-| Needs you | the Needs-you list | 1 |
-| Pause, stop, resume (and pause/stop all) | Needs-you and loop actions through `api/v2` prepare/confirm | 1 |
-| Lanes of each loop | lane rows under each loop | 1 |
-| Account quotas and usage | the Accounts table with usage burn | 1 |
-| Accounts: add, sign in, review selection, check, remove, order | Accounts screen | 2 |
-| Routes: standard routes, switch thresholds, per-loop route arrangement (the reviewed route forms from #344) | Routes screen | 2 |
-| Send allowance and timing (switch, reserve) | Routes screen, per loop | 2 |
-| Handoff and local claim approvals | Needs-you list, as approvals | 2 |
-| Build replacement (Versions) | a CLI step; Studio shows the build in its header | 2 |
-| Notification choices | Studio settings, one row each | 2 |
-| Opening from the CLI (`looptender panel`) | `looptender panel --studio`, later `looptender studio` | 1 |
-| Loop page: detail, limits, last check, build freshness | a loop detail drawer from the Loops table (state, limits, last check, build) | 2 |
-| Loop page: PR delivery (`api/v1/pr-delivery`) | dropped: the PR list lives on GitHub; Studio links to the loop's repository | — |
-| Usage page (`api/v1/usage`): wakes withheld, messages sent, context readings | dropped from Studio: the diagnostic counts stay in `looptender status`; Studio's Accounts table carries usage | — |
-| Route plan preview (`api/v1/routes/plan`) | the Routes screen's "what if" view, from the same planner | 2 |
-| Account usage updates on and off (`api/v1/account-usage-updates`) | a switch on each Accounts row | 2 |
-| Saved-accounts snapshot (`api/v1/accounts`) | the Accounts screen reads it through the Studio API | 2 |
-| Host load and disk notices | one notice line in the screen's header, from the snapshot | 2 |
-| A person's panel taking over one an agent started | kept as is: the same process, renamed, keeps its takeover rule | 1 |
+| Panel job today | Studio replacement | Slice | Studio now |
+| --- | --- | --- | --- |
+| Overview: loops, states, counts | the Overview screen's counts and Loops table | 1 | shipped |
+| Needs you | the Needs-you list | 1 | shipped |
+| Pause, stop, resume (and pause/stop all) | Needs-you and loop actions through `api/v2` prepare/confirm | 1 | shipped for one loop; pause all and stop all missing |
+| Lanes of each loop | lane rows under each loop with a reason, finished and failed lanes folded behind a count; titles only once identifiers can be shown (S6) | 1 | shipped without titles |
+| Account quotas and usage | the Accounts screen with usage burn; every account listed with its provider, "no reading" when there is none | 1 | shipped |
+| Opening from the menu | the menu's first item, **Open Studio**; **Open Classic Panel** until removal | 1 | shipped |
+| Opening from the CLI (`looptender panel`) | `looptender panel --studio`, later `looptender studio` | 1 | `--studio` shipped; rename open |
+| Accounts: add, sign in, review selection, check, remove, order | Accounts screen | 2 | missing (read-only today) |
+| Account usage updates on and off (`api/v1/account-usage-updates`) | a switch on each Accounts row | 2 | missing |
+| Saved-accounts snapshot (`api/v1/accounts`) | the Accounts screen reads it through the Studio API | 2 | partial: usage only, not connection or selection state |
+| Routes: standard routes, switch thresholds, per-loop route arrangement (the reviewed route forms from #344) | Routes screen | 2 | missing |
+| Route plan preview (`api/v1/routes/plan`) | the Routes screen's "what if" view, from the same planner | 2 | missing |
+| Send allowance and timing (switch, reserve) | Routes screen, per loop | 2 | missing (wakes used are shown) |
+| Handoff and local claim approvals (`api/v1/handoff-requests`, `api/v1/local-enrollment`) | Needs-you list, as approvals | 2 | missing |
+| Enrollment grants (enroll, advance, re-enroll) | the same approvals, each with the OS presence check; withdraw never prompts | 2 | missing; grants fail closed until the presence helper exists |
+| Ignoring a loop (`api/v1/loops/ignored`) | a loop action in the detail drawer | 2 | missing |
+| Showing identifiers on request | a per-session switch in Studio settings | 2 | missing |
+| Build replacement (Versions) | a CLI step; Studio shows the build in its header | 2 | header shows the build; CLI step to document |
+| Notification choices | Studio settings, one row each | 2 | missing |
+| Loop page: detail, limits, last check, build freshness | a loop detail drawer from the Loops table (state, limits, last check, build) | 2 | partial: state, reason, route, lanes, wakes, last check; limits and build freshness missing |
+| Loop page: assignments | the detail drawer | 2 | missing |
+| Loop page: PR delivery (`api/v1/pr-delivery`) | dropped: the PR list lives on GitHub; Studio links to the loop's repository | — | link missing |
+| Usage page (`api/v1/usage`): wakes withheld, messages sent, context readings | dropped from Studio: the diagnostic counts stay in `looptender status`; Studio's Accounts table carries usage | — | — |
+| Host load and disk notices | one notice line in the screen's header, from the snapshot | 2 | missing |
+| A person's panel taking over one an agent started | kept as is: the same process, renamed, keeps its takeover rule | 1 | kept |
+
+Not panel jobs, but wanted in Studio before or soon after the removal:
+schedules (the [owned schedules](../schedules.md) and their next runs),
+Cortex memory (the Memory screen, shipped read-only) and a read-only Skills
+inventory.
 
 **Slice 2 is Accounts and Routes**, the configuration the panel does today.
 The macOS menu-bar app becomes presence (a needs-you count) plus one **Open
@@ -167,6 +179,9 @@ Studio is the remote path. Telegram is reduced to optional redacted alerts (a
 fixed notice with no task, note, path or identifier, and a link to Studio):
 its chats are not end-to-end encrypted, so its controls are candidates to
 retire and its planned chat mode (TG5) is superseded.
+
+The first slice, over a private network with passkeys, is proposed in
+[Studio remote access, slice 1](remote.md).
 
 ### Presence-bound approvals
 
@@ -185,7 +200,8 @@ another device. It is the same wherever the request travels:
    action, valid for the review's two minutes.
 3. **Confirm.** `confirm` must carry a WebAuthn assertion over that challenge
    with the user-verified flag set, from a registered passkey, with a
-   signature counter that has moved forward. The core verifies the assertion,
+   signature counter that has moved forward when the authenticator reports
+   one (synced passkeys report 0). The core verifies the assertion,
    the RP ID (the configured public host) and that the review is unchanged,
    then applies it once. The session cookie alone never confirms an approval
    from a remote device.
@@ -205,10 +221,11 @@ role for grants.
 
 ### Reach, in order
 
-1. **Private network: `tailscale serve`.** Free, no infrastructure from us,
-   end-to-end encrypted. The core stays on loopback; a public-URL setting
-   names the HTTPS address, forwarded headers are trusted only from the local
-   proxy, and that host is the passkey RP ID.
+1. **Private network.** Free, no infrastructure from us, end-to-end
+   encrypted. The core joins the person's tailnet as its own node and serves
+   HTTPS there, with `tailscale serve` to a loopback port as the fallback; the
+   node's tailnet name is the passkey RP ID. See
+   [the transport in slice 1](remote.md#transport).
 2. **A Looptender relay**, the "just works" option: the core keeps an outbound
    connection, a device pairs once by scanning a QR code shown in local
    Studio, and the two ends share an end-to-end encrypted channel the relay

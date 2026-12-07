@@ -1,0 +1,147 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/looptender/looptender/internal/nativelane"
+	"github.com/looptender/looptender/internal/registry"
+)
+
+func writeStudioLanes(t *testing.T, stateDir string, lanes []nativelane.Lane) {
+	t.Helper()
+	dir := nativelane.Dir(stateDir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(nativelane.File{Version: nativelane.Version, Enabled: true, MaxActive: 2, MaxPerDay: 6, Lanes: lanes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "lanes.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range lanes {
+		if err := os.MkdirAll(nativelane.LaneDir(stateDir, l.ID), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func writeStudioLaneFile(t *testing.T, stateDir, id, name, text string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(nativelane.LaneDir(stateDir, id), name), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStudioWorkListsLanesAndReadsReportsOnRequest(t *testing.T) {
+	isolateTestUserDir(t, t.TempDir())
+	root := t.TempDir()
+	registryDir := dockScratch(t, root, dockNow)
+	f, err := registry.Load(registryDir)
+	if err != nil || len(f.Entries) < 2 {
+		t.Fatalf("registry: %v", err)
+	}
+	entry := f.Entries[0]
+	settled := dockNow.Add(-10 * time.Minute)
+	writeStudioLanes(t, entry.StateDir, []nativelane.Lane{
+		{ID: "docs-page", Loop: entry.Loop, Route: "claude-b", Adapter: "claude-code", Backend: nativelane.BackendHeadless,
+			Repo: "/private/example/app", Base: "origin/main", Branch: "bb/docs-page-thr_example0001", Worktree: "/private/example/wt",
+			SpawnedAt: dockNow.Add(-time.Hour), State: nativelane.Settled, Outcome: "complete", SettledAt: &settled},
+		{ID: "flaky-test", Loop: entry.Loop, Route: "codex-a", Adapter: "codex", Backend: nativelane.BackendHeadless,
+			Repo: "/private/example/app", Base: "origin/main", Branch: "lt/flaky-test", Worktree: "/private/example/wt2",
+			SpawnedAt: dockNow.Add(-30 * time.Minute), State: nativelane.Errored, ErrorClass: "auth"},
+	})
+	writeStudioLaneFile(t, entry.StateDir, "docs-page", nativelane.PromptName, "Fictional brief for the docs page.\n")
+	writeStudioLaneFile(t, entry.StateDir, "docs-page", nativelane.ReportName, "Opened a fictional pull request.\n")
+	if err := os.Symlink(filepath.Join(root, "outside.md"), filepath.Join(nativelane.LaneDir(entry.StateDir, "flaky-test"), nativelane.ReportName)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "outside.md"), []byte("outside the lane"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	key := dockKey(entry.ID)
+
+	native := readStudioNativeLanes(registryDir)
+	report := dockReport{Loops: []dockLoop{
+		{Key: key, Name: entry.Loop, Lanes: dockLanes{Availability: "available", Lanes: []dockLane{{Number: 3, State: "working", Phrase: "Working", Title: "usage reading"}}}},
+		{Key: "l000000000009", Name: "example-gone", Archived: &archiveView{}},
+	}}
+	work := buildStudioWork(report, native)
+	if work.Availability != "available" || work.Usage != "not_reported" || work.PullRequests != "not_looked_up" || len(work.Items) != 1 {
+		t.Fatalf("work: %+v", work)
+	}
+	lanes := work.Items[0].Lanes
+	if work.Items[0].Loop != key || len(lanes) != 3 {
+		t.Fatalf("lanes: %+v", work.Items[0])
+	}
+	if d := lanes[0]; d.Kind != "native" || d.Harness != "claude-code" ||
+		d.State != "settled" || d.Phrase != "Settled" || d.Outcome != "complete" || d.SettledAt == nil || d.StartedAt == nil {
+		t.Errorf("native lane: %+v", d)
+	}
+	if e := lanes[1]; e.State != "error" || e.Phrase != "Error" || e.ErrorClass != "auth" || e.SettledAt != nil {
+		t.Errorf("errored lane: %+v", e)
+	}
+	if c := lanes[2]; c.Kind != "bb" || c.ID != "bb-3" || c.Name != "#3 usage reading" || c.Harness != "bb" {
+		t.Errorf("BB child: %+v", c)
+	}
+	body, _ := json.Marshal(work)
+	for _, bad := range []string{"/private", "Fictional brief", "fictional pull request", "worktree", "thr_", "claude-b", "codex-a", "docs-page-thr", "origin/main", `"app"`} {
+		if strings.Contains(string(body), bad) {
+			t.Errorf("work section carries %q: %s", bad, body)
+		}
+	}
+	if unread := buildStudioWork(report, studioNativeLanes{}); unread.Availability != "unavailable" || len(unread.Items[0].Lanes) != 1 {
+		t.Errorf("unread lane records: %+v", unread)
+	}
+
+	reader := newStudioWorkReader(registryDir, func() time.Time { return dockNow })
+	raw, err := reader.Lane(key, "docs-page")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc studioLaneDoc
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.SchemaVersion != 2 || doc.Brief.State != "available" || !strings.HasPrefix(doc.Brief.Digest, "sha256:") || doc.Brief.File != "prompt.md" ||
+		doc.Report.State != "available" || doc.Report.Digest != "" || strings.Contains(string(raw), "Fictional brief") ||
+		strings.Contains(string(raw), "thr_") || strings.Contains(string(raw), "claude-b") {
+		t.Errorf("lane document: %s", raw)
+	}
+	raw, err = reader.Report(key, "docs-page")
+	var rep studioLaneReport
+	if err != nil || json.Unmarshal(raw, &rep) != nil || rep.Text != "Opened a fictional pull request.\n" || rep.Truncated || rep.File != "report.md" {
+		t.Errorf("report: %v %s", err, raw)
+	}
+	raw, _ = reader.Lane(key, "flaky-test")
+	if err := json.Unmarshal(raw, &doc); err != nil || doc.Brief.State != "missing" || doc.Report.State != "unreadable" {
+		t.Errorf("a symlinked report is not read: %s", raw)
+	}
+	if _, err := reader.Report(key, "flaky-test"); err != errStudioNoReport {
+		t.Errorf("symlinked report: %v", err)
+	}
+	writeStudioLaneFile(t, entry.StateDir, "docs-page", nativelane.ReportName, strings.Repeat("é", studioReportMax))
+	raw, _ = reader.Report(key, "docs-page")
+	if json.Unmarshal(raw, &rep) != nil || !rep.Truncated || len(rep.Text) > studioReportMax || strings.ContainsRune(rep.Text, '�') {
+		t.Errorf("long report: truncated=%v len=%d", rep.Truncated, len(rep.Text))
+	}
+	for _, c := range []struct{ key, id string }{{key, "missing"}, {key, "../docs-page"}, {key, ".hidden"}, {"l000000000009", "docs-page"}, {"../x", "docs-page"}} {
+		if _, err := reader.Lane(c.key, c.id); err != errStudioNoLane {
+			t.Errorf("%s/%s: %v", c.key, c.id, err)
+		}
+	}
+	for _, rest := range []string{"api/v2/work/" + key + "/lanes/docs-page/brief", "api/v2/work/" + key, "api/v2/work/" + key + "/lanes/docs-page/report/x"} {
+		if _, handled, err := reader.serve(rest); !handled || err == nil {
+			t.Errorf("%s: handled=%v err=%v", rest, handled, err)
+		}
+	}
+	if _, handled, _ := reader.serve("api/v2/snapshot"); handled {
+		t.Error("work handled another path")
+	}
+}

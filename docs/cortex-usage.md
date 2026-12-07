@@ -22,9 +22,12 @@ One line per observed event, in a private, versioned JSON Lines file:
 | `history_read` | The agent reads conversation history with `bb thread show`, `get`, `log`, `messages`, `output`, `search` or `history`. | nothing else |
 
 A record ID is the file's path relative to the memory directory, the same
-path `cortex recall` prints. The session key is a one-way hash of the host's
-session ID. Nothing else from the tool call is kept: no file contents, no
-recall excerpts, no command output, no other commands.
+path `cortex recall` prints. Every event also keeps the time (UTC, to the
+second), the session key and the agent host's name (`claude-code`, not a
+machine name). The session key is a one-way hash of the host's session ID,
+cut to 16 hexadecimal characters. Query text is cut at 512 bytes, and an event
+keeps at most 64 record IDs. Nothing else from the tool call is kept: no file
+contents, no recall excerpts, no command output, no other commands.
 
 For `cortex due` the hook reads the obligation IDs and the cue from either
 output form: the `--json` object (`cue`, `items[].id`, `more`) or the text
