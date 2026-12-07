@@ -342,6 +342,69 @@ In-process, the core also implements Studio's optional `WorkBackend`
 interface (`WorkLane(loop, lane)`, `WorkReport(loop, lane)`), each returning
 the document's JSON.
 
+## Skills (read-only)
+
+`GET api/v2/skills` is the document behind Studio's Skills page: the agent
+skills installed in each harness's skill folder, grouped by name. The panel
+reads them with the [skill inventory](cortex-skills.md) code that `looptender
+cortex skills inventory` uses, over the five user layouts (`~/.claude/skills`,
+`~/.codex/skills`, `~/.gemini/skills`, `~/.gemini/antigravity-cli/skills`,
+`~/.agents/skills`) and the same layouts in up to four projects from the Cortex
+project registry, in slug order.
+
+```json
+{
+  "schemaVersion": 2, "readAt": "2026-12-07T09:00:00Z",
+  "coverage": "complete_selected_scope", "discovery": "not_verified",
+  "ownership": "unknown", "comparison": "skill_md_bytes_only",
+  "identifiers": false,
+  "roots": [ { "harness": "Claude Code", "scope": "user", "state": "observed" },
+             { "harness": "Codex", "scope": "project", "project": "example-app",
+               "state": "missing" } ],
+  "skills": [
+    { "name": "deploy", "nameDeclared": true, "duplicate": true,
+      "conflict": true, "broken": 0,
+      "installations": [
+        { "harness": "Claude Code", "scope": "user", "state": "observed",
+          "description": "Ship the example app to staging.",
+          "digest": "sha256:3f2a9c0d41be" },
+        { "harness": "Agents", "scope": "user", "state": "observed",
+          "description": "Ship the example app to staging.",
+          "digest": "sha256:91c4e07a2d55" } ] }
+  ],
+  "omitted": 0
+}
+```
+
+Rules:
+
+- **Never a body.** Each installation's `SKILL.md` is untrusted text. The
+  document carries its frontmatter `name`, its `description` as one plain line
+  of at most 280 characters, and `digest`, the first 12 hex digits of the
+  SHA-256 of its `SKILL.md` bytes, which is enough to tell two copies apart.
+  Nothing else from a skill's files is returned.
+- **Groups.** Installations are grouped by the declared `name`. One without a
+  readable name is grouped by its folder name with `nameDeclared: false`.
+  `duplicate` means more than one installation; `conflict` means their
+  `SKILL.md` bytes differ (it proves nothing about behaviour); `broken` counts
+  installations whose link points at nothing (`state` `broken_link`). A link
+  that leaves the selected folders (`external_link_unknown`) or was not
+  followed (`link_chain_unknown`) is not counted: its target may well exist.
+- **Paths are identifiers.** `path` (with the home directory written `~`) and
+  `linkTarget` are sent only for `?identifiers=1`, the same rule as lane
+  titles and the panel's data; Studio asks for them once it can show
+  identifiers (roadmap S6). Without them, `harness`, `scope` and `project`
+  say where a skill lives.
+- `discovery: not_verified` and `ownership: unknown` hold for every entry:
+  being in a folder does not prove a harness loads the skill.
+- Read-only: a `POST` is refused. Nothing here installs, moves, copies, syncs,
+  deletes or enables a skill.
+- At most 200 groups; `omitted` counts the rest.
+
+In-process, a core that serves this also implements Studio's optional
+`SkillsBackend` interface, `Skills(ctx, identifiers bool)`, returning the
+same JSON.
+
 ## Errors
 
 A refused request is `403` with a short plain-text body; an unknown path is

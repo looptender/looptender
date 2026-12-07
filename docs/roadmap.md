@@ -989,7 +989,7 @@ Reviewer execution and interpretation belong in a BB workflow or other external 
 - [ ] **S4 — Approvals in Needs you.** Handoff and local claim approvals, and enrollment grants (enroll, advance, re-enroll) each behind the OS presence check; withdrawing never prompts. Waits for the presence helper; until then grants keep failing closed.
 - [ ] **S5 — Loop detail.** Limits, build freshness, assignments, ignoring a loop and a link to the loop's repository in the detail drawer; pause all and stop all from the Overview.
 - [ ] **S6 — Settings and notices.** Notification choices, showing identifiers on request (which also brings lane titles, withheld by default as on the panel), and the host load and disk notice line.
-- [ ] **S7 — Schedules and Skills.** Owned schedules with their next runs, and a read-only Skills inventory (no install, move, copy, sync, delete or enable).
+- [ ] **S7 — Schedules and Skills (partial).** Owned schedules with their next runs, and a read-only Skills inventory (no install, move, copy, sync, delete or enable). In source, unreleased: the read-only Skills page and `api/v2/skills`, fixture and browser tested only; Schedules are open. Not verified on an installed build or against a live read.
 - [ ] **S8 — Retire the panel.** Rename the process to `looptender studio`, keep the takeover rule, drop the menu's classic item and its per-loop controls, document the CLI build step, and remove the panel page in one pull request.
 
 #### Dock: a local page for every loop (planned)

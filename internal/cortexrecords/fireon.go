@@ -3,6 +3,7 @@ package cortexrecords
 import (
 	"fmt"
 	"strings"
+	"time"
 )
 
 const (
@@ -11,12 +12,13 @@ const (
 )
 
 type FireOn struct {
-	Wake     bool     `json:"wake,omitempty"`
-	Paths    []string `json:"paths,omitempty"`
-	Commands []string `json:"commands,omitempty"`
+	Wake      bool       `json:"wake,omitempty"`
+	Paths     []string   `json:"paths,omitempty"`
+	Commands  []string   `json:"commands,omitempty"`
+	NotBefore *time.Time `json:"notBefore,omitempty"`
 }
 
-var allowedFireOnKeys = map[string]struct{}{"wake": {}, "paths": {}, "commands": {}}
+var allowedFireOnKeys = map[string]struct{}{"wake": {}, "paths": {}, "commands": {}, "notBefore": {}}
 
 func decodeFireOn(v any, relPath string, blockIndex int) (*FireOn, error) {
 	obj, ok := v.(map[string]any)
@@ -43,7 +45,33 @@ func decodeFireOn(v any, relPath string, blockIndex int) (*FireOn, error) {
 	if f.Commands, err = optionalStringSliceField(obj, "commands", relPath, blockIndex); err != nil {
 		return nil, err
 	}
+	if f.NotBefore, err = decodeNotBefore(obj, relPath, blockIndex); err != nil {
+		return nil, err
+	}
 	return f, nil
+}
+
+func decodeNotBefore(obj map[string]any, relPath string, blockIndex int) (*time.Time, error) {
+	v, has := obj["notBefore"]
+	if !has {
+		return nil, nil
+	}
+	s, ok := v.(string)
+	if !ok {
+		return nil, refuse(RefusalInvalidField, "fireOn.notBefore must be an RFC 3339 timestamp",
+			fmt.Sprintf("%s block %d fireOn.notBefore is not a string", relPath, blockIndex))
+	}
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return nil, refuse(RefusalInvalidField, "fireOn.notBefore must be an RFC 3339 timestamp",
+			fmt.Sprintf("%s block %d fireOn.notBefore is not an RFC 3339 timestamp", relPath, blockIndex))
+	}
+	t = t.UTC()
+	return &t, nil
+}
+
+func (f FireOn) heldUntilLater(now time.Time) bool {
+	return f.NotBefore != nil && (now.IsZero() || now.Before(*f.NotBefore))
 }
 
 func validFireOn(f FireOn, kind RecordKind) bool {

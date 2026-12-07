@@ -366,7 +366,7 @@ func (s *studioMemoryStore) due() (studio.MemoryDue, error) {
 	if len(s.recFiles) == 0 {
 		return out, nil
 	}
-	due, err := cortexrecords.Due(s.recFiles, cortexrecords.DueRequest{Wake: true})
+	due, err := cortexrecords.Due(s.recFiles, cortexrecords.DueRequest{Wake: true, Now: s.readAt})
 	if err != nil {
 		return out, errStudioMemoryUnread
 	}
