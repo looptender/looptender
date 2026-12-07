@@ -1,5 +1,3 @@
-// Package registry stores explicit local loop references for optional clients.
-// Registration is discovery metadata, never authority to run or control a loop.
 package registry
 
 import (
@@ -21,8 +19,6 @@ import (
 
 const FileName = "registry.json"
 
-// LockName is the registry's lock. It is listed in migrateLockNames
-// (cmd/looptender/migrate.go); so must any new lock file here.
 const LockName = "registry"
 const MaxEntries = 128
 const maxBytes = 1 << 20
@@ -42,8 +38,6 @@ type File struct {
 	Entries       []Entry `json:"entries"`
 }
 
-// CheckDirectory does not create a missing directory or change existing modes.
-// The caller must resolve ancestors and reject checkout destinations first.
 func CheckDirectory(dir string) error {
 	info, err := os.Lstat(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -71,8 +65,6 @@ func validEntry(e Entry) bool {
 	return idPattern.MatchString(e.ID) && loopPattern.MatchString(e.Loop) && validText(e.ConfigPath) && validText(e.StateDir) && filepath.IsAbs(e.ConfigPath) && filepath.IsAbs(e.StateDir) && filepath.Clean(e.ConfigPath) == e.ConfigPath && filepath.Clean(e.StateDir) == e.StateDir
 }
 
-// Load reads a bounded snapshot; a missing registry is empty, not an error.
-// It does not inspect registered configs, lock, create directories or write.
 func Load(dir string) (File, error) {
 	empty := File{SchemaVersion: 1, Entries: []Entry{}}
 	if CheckDirectory(dir) != nil {
@@ -101,8 +93,6 @@ func Load(dir string) (File, error) {
 	return Parse(b)
 }
 
-// Parse validates one captured registry document without acquiring any files.
-// It preserves Load's schema policy, including its existing JSON key semantics.
 func Parse(b []byte) (File, error) {
 	if len(b) > maxBytes {
 		return File{}, ErrInvalid
@@ -123,8 +113,6 @@ func Parse(b []byte) (File, error) {
 	return result, nil
 }
 
-// update serializes registry writers. It never writes loop files itself. The
-// directory must have been verified by the command layer.
 func update(dir string, fn func(*File) (bool, error)) error {
 	if CheckDirectory(dir) != nil {
 		return ErrInvalid
@@ -178,15 +166,10 @@ func update(dir string, fn func(*File) (bool, error)) error {
 	return nil
 }
 
-// Add returns the existing ID for an identical registration. A changed binding
-// or another config for the same runtime directory requires explicit removal.
 func Add(dir, loop, configPath, stateDir string) (Entry, error) {
 	return AddChecked(dir, loop, configPath, stateDir, nil)
 }
 
-// AddChecked revalidates a caller's local binding under the registry lock,
-// including idempotent repeats. check must not wait, query providers or change
-// loop controls. A lost reply is repaired by repeating the same reference.
 func AddChecked(dir, loop, configPath, stateDir string, check func() error) (Entry, error) {
 	entry := Entry{ID: "loop_00000000000000000000000000000000", Loop: loop, ConfigPath: configPath, StateDir: stateDir}
 	if !validEntry(entry) {
@@ -199,8 +182,6 @@ func AddChecked(dir, loop, configPath, stateDir string, check func() error) (Ent
 			}
 		}
 		for _, current := range f.Entries {
-			// The same files under another spelling, as through the link a
-			// renamed directory leaves, are the same registration.
 			if current.ConfigPath != configPath && sameFile(current.ConfigPath, configPath) && sameFile(current.StateDir, stateDir) && current.Loop == loop {
 				entry = current
 				return false, nil
@@ -233,7 +214,6 @@ func AddChecked(dir, loop, configPath, stateDir string, check func() error) (Ent
 	return entry, nil
 }
 
-// Remove forgets a reference even if its config is gone. It never stops a loop.
 func Remove(dir, id string) error {
 	if !idPattern.MatchString(id) {
 		return errors.New("invalid registration ID")
@@ -249,11 +229,6 @@ func Remove(dir, id string) error {
 	})
 }
 
-// WithEntry pins an existing registration against cooperating add/remove calls
-// during a short local operation. It never rewrites the registry. The callback
-// may take nonblocking tick/control locks, but must not wait for a tick, query a
-// provider or start a supervisor. External filesystem writers remain outside
-// this advisory lock. A missing registration creates no directory or lock.
 func WithEntry(dir, id string, fn func(Entry) error) error {
 	if !idPattern.MatchString(id) {
 		return ErrInvalid
@@ -282,11 +257,6 @@ func WithEntry(dir, id string, fn func(Entry) error) error {
 	})
 }
 
-// Rebase rewrites the paths of every reference with rewrite, which returns
-// a path unchanged when it is not to move, and returns how many references
-// changed. It is for a directory that has been renamed as a whole. It is
-// safe to repeat: a second run finds nothing left to rewrite. A registry that
-// does not exist is left absent. With dryRun it only counts.
 func Rebase(dir string, rewrite func(string) string, dryRun bool) (int, error) {
 	if _, err := snapshot.LstatRecord(filepath.Join(dir, FileName)); errors.Is(err, os.ErrNotExist) {
 		return 0, nil
@@ -329,7 +299,6 @@ func Rebase(dir string, rewrite func(string) string, dryRun bool) (int, error) {
 	return changed, nil
 }
 
-// sameFile reports whether two paths lead to one existing file.
 func sameFile(a, b string) bool {
 	ia, err := os.Stat(a)
 	if err != nil {

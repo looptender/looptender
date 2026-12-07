@@ -13,7 +13,7 @@ import (
 const sha = "0123456789abcdef0123456789abcdef01234567"
 
 type fakeGH struct {
-	lists []string // successive `gh run list` responses
+	lists []string
 	n     int
 	jobs  map[string]string
 }

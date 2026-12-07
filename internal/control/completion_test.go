@@ -66,7 +66,6 @@ func TestCompletionComparison(t *testing.T) {
 			}
 		})
 	}
-	// Existing control records do not acquire invented provenance.
 	for _, raw := range []string{`{}`, `{"completed":true}`, `{"completed":false}`} {
 		var f File
 		if err := json.Unmarshal([]byte(raw), &f); err != nil || f.Completion != nil {

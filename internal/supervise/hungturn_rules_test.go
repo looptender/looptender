@@ -15,8 +15,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// holdOffset runs checks every ten minutes from `from` until the loop is
-// held, and returns how long after `from` that was.
 func holdOffset(t *testing.T, run func(time.Duration, bool, string) Result, from time.Duration) time.Duration {
 	t.Helper()
 	for after := time.Duration(0); after <= 12*time.Hour; after += 10 * time.Minute {
@@ -28,9 +26,6 @@ func holdOffset(t *testing.T, run func(time.Duration, bool, string) Result, from
 	return 0
 }
 
-// A check that cannot read the turn decides nothing and keeps the watch: the
-// next check that can read it waits on it again, without a nudge or a second
-// report.
 func TestHungTurnWatchSurvivesAFailedLogRead(t *testing.T) {
 	w, p, run, back := hungJourney(t, 4*time.Hour)
 	waitFrom(t, run, back)
@@ -51,9 +46,6 @@ func TestHungTurnWatchSurvivesAFailedLogRead(t *testing.T) {
 	}
 }
 
-// Without Git tracking the stall rule never acts on an active turn, and
-// neither does the watch: no wait, no report, no hold, as before. With
-// tracking the same journey is waited on and held.
 func TestHungTurnNeedsGitTracking(t *testing.T) {
 	for _, tracked := range []bool{false, true} {
 		untrack := func(l *config.Loop) {
@@ -75,10 +67,6 @@ func TestHungTurnNeedsGitTracking(t *testing.T) {
 	}
 }
 
-// ledgerReporter checks, as each report is sent, that a hung_turn report has
-// already been recorded in sends.json.
-// It keeps sends.json as it was on disk at that moment: what a supervisor
-// killed while delivering it would leave.
 type ledgerReporter struct {
 	w      *world
 	t      *testing.T
@@ -101,9 +89,6 @@ func (r ledgerReporter) Report(ctx context.Context, e report.Event) error {
 	return r.w.Report(ctx, e)
 }
 
-// The hung_turn report is recorded in sends.json before it is sent. A
-// supervisor killed after sending it, before state.json was saved, does not
-// send it again: the next check finds the record and counts it as sent.
 func TestHungTurnReportIsRecordedBeforeItIsSent(t *testing.T) {
 	w, p, _, back := hungJourney(t, 4*time.Hour)
 	var atSend []byte
@@ -129,7 +114,6 @@ func TestHungTurnReportIsRecordedBeforeItIsSent(t *testing.T) {
 	if r := check(back + 30*time.Minute); !watched(r) || !strings.Contains(w.reportTypes(), "hung_turn") {
 		t.Fatalf("the wait did not begin: %s (%s) %s", r.Action, r.Reason, w.reportTypes())
 	}
-	// Killed after the report went out, before state.json was saved.
 	if len(atSend) == 0 {
 		t.Fatal("sends.json was not captured when the report was sent")
 	}
@@ -149,15 +133,10 @@ func TestHungTurnReportIsRecordedBeforeItIsSent(t *testing.T) {
 	}
 }
 
-// watched says the check left the turn to the watch: waited on it, or held
-// back a nudge.
 func watched(r Result) bool {
 	return r.Reason == decide.HungTurnReason || r.Reason == decide.HungTurnNudgeReason
 }
 
-// With a min_wake_interval so long the stall rule would not hold within a
-// year, the hung_turn report says no time is set instead of a date
-// centuries away.
 func TestHungTurnReportSetsNoFarAwayTime(t *testing.T) {
 	huge := func(l *config.Loop) { l.Progress.MinWakeInterval = config.Duration{Duration: 1000000 * time.Hour} }
 	w, _, run, back := hungJourney(t, 4*time.Hour, huge)
@@ -175,9 +154,6 @@ func TestHungTurnReportSetsNoFarAwayTime(t *testing.T) {
 	}
 }
 
-// The count of held-back nudges outlives a hand-back: a turn whose three
-// nudges were held back and which then logs once is held by the stall rule
-// with a reason that says they were, and nothing was sent.
 func TestHeldNudgesAreCountedThroughAHandBack(t *testing.T) {
 	w, p, run, back := hungJourney(t, 4*time.Hour)
 	for after := time.Duration(0); after <= 150*time.Minute; after += 10 * time.Minute {
@@ -186,7 +162,6 @@ func TestHeldNudgesAreCountedThroughAHandBack(t *testing.T) {
 	if st, _ := state.Load(w.dir); st.HeldNudges != 3 || st.Nudges != 3 || !st.LastSentAt.IsZero() || st.LastHeldNudgeAt.IsZero() {
 		t.Fatalf("after three held-back nudges: held %d, nudges %d, last sent %v", st.HeldNudges, st.Nudges, st.LastSentAt)
 	}
-	// The turn logs once: it is handed back to the stall rule.
 	p.obs.Turn = &decide.TurnActivity{ID: "turn-example-1", LastActivityAt: t0.Add(back + 155*time.Minute)}
 	var r Result
 	for after := 160 * time.Minute; after <= 210*time.Minute; after += 10 * time.Minute {

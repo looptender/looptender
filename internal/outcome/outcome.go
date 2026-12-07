@@ -1,11 +1,3 @@
-// Package outcome says how far one pull request's change has travelled:
-// implemented, reviewed, checked, merged, installed and verified. Each stage
-// is judged only from its own evidence and names the commit it applies to.
-// No stage implies another: a green pull request is not merged, a merge is not
-// installed, and an install is not verified.
-//
-// Assess is a pure function. Reading GitHub, an install directory, git and a
-// verification file happens in the command layer, which hands the results in.
 package outcome
 
 import (
@@ -15,7 +7,6 @@ import (
 	"time"
 )
 
-// Stages, in delivery order.
 const (
 	Implemented = "implemented"
 	Reviewed    = "reviewed"
@@ -25,15 +16,12 @@ const (
 	Verified    = "verified"
 )
 
-// Stage states. Unknown means the evidence was missing or could not be read;
-// it is never treated as yes or as no.
 const (
 	Yes     = "yes"
 	No      = "no"
 	Unknown = "unknown"
 )
 
-// Ancestry answers whether the installed build contains the merge commit.
 const (
 	Contains    = "yes"
 	NotContains = "no"
@@ -45,74 +33,59 @@ var (
 	prefixRE = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
 )
 
-// Commit reports whether s is a full lower-case commit id.
 func Commit(s string) bool { return shaRE.MatchString(s) }
 
-// CommitPrefix reports whether s is an abbreviated or full commit id.
 func CommitPrefix(s string) bool { return prefixRE.MatchString(s) }
 
-// PR is the GitHub evidence for one pull request.
 type PR struct {
 	Number      int
-	State       string // OPEN, CLOSED or MERGED
+	State       string
 	Draft       bool
 	Head        string
 	MergeCommit string
 
-	// Latest review state per reviewer, with the commit each was given on.
 	Reviews         []Review
 	ReviewsComplete bool
 	OpenThreads     int
 	ThreadsComplete bool
 
-	// Checks reported on ChecksCommit (the head when read).
 	Checks         []Check
 	ChecksCommit   string
 	ChecksComplete bool
 }
 
 type Review struct {
-	State  string // APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED, PENDING
+	State  string
 	Commit string
 }
 
 type Check struct {
 	Name   string
-	Result string // passed, failed or running
+	Result string
 }
 
-// Check results.
 const (
-	CheckPassed  = "passed"
-	CheckFailed  = "failed"
-	CheckRunning = "running"
-	// CheckCancelled is a cancelled attempt. It counts against the stage
-	// only when no attempt of the same check passed on the same commit,
-	// as when a newer run supersedes it.
+	CheckPassed    = "passed"
+	CheckFailed    = "failed"
+	CheckRunning   = "running"
 	CheckCancelled = "cancelled"
 )
 
-// Install is what an install directory says is installed.
 type Install struct {
-	Pointer string // the build the install pointer names, e.g. builds/1a2b3c4d5e6f
-	Commit  string // that build's commit, full when the switch log names it, else the pointer's prefix
-	Since   time.Time
-	// ContainsMerge is the answer of an ancestry check of the merge commit
-	// against Commit: Contains, NotContains or NotChecked.
+	Pointer       string
+	Commit        string
+	Since         time.Time
 	ContainsMerge string
-	Problem       string // set when the directory could not be read as an install
+	Problem       string
 }
 
-// Verification is one recorded check of a build, written by whoever ran it.
 type Verification struct {
 	Commit string    `json:"commit"`
-	Result string    `json:"result"` // pass or fail
+	Result string    `json:"result"`
 	At     time.Time `json:"at"`
 	Scope  string    `json:"scope"`
 }
 
-// Evidence is everything Assess judges from. A nil PR or Install means that
-// evidence was not available; PRProblem and the Problem fields say why.
 type Evidence struct {
 	Repo                string
 	Number              int
@@ -124,10 +97,6 @@ type Evidence struct {
 	VerificationProblem string
 }
 
-// Stage is the judgement of one stage. Label is a short dashboard label;
-// Scope names the full commit, or for verified the build and the record's
-// own scope, it applies to; Caveat says what it does not
-// show, for a tooltip.
 type Stage struct {
 	Stage  string `json:"stage"`
 	State  string `json:"state"`
@@ -168,7 +137,6 @@ func short(s string) string {
 	return s
 }
 
-// Assess judges every stage from its own evidence.
 func Assess(e Evidence) Report {
 	r := Report{Version: 1, Repo: e.Repo, PR: e.Number}
 	impl, rev, chk, mrg := prStages(e)
@@ -268,12 +236,9 @@ func checked(p *PR, s Stage) Stage {
 		return s
 	}
 	if len(p.Checks) == 0 {
-		// An empty list is not proof that nothing is required.
 		s.State, s.Label = Unknown, "no checks reported"
 		return s
 	}
-	// One verdict per check name: a failure anywhere fails it, a pass
-	// excuses only cancelled attempts, and anything else is running.
 	type tally struct{ passed, failed, cancelled, running bool }
 	byName := map[string]*tally{}
 	var names []string
@@ -354,8 +319,6 @@ func installed(e Evidence, mrg Stage) Stage {
 	return s
 }
 
-// samePrefix reports whether two commit ids name the same commit, allowing
-// either to be abbreviated to at least seven characters.
 func samePrefix(a, b string) bool {
 	if !CommitPrefix(a) || !CommitPrefix(b) {
 		return false
@@ -392,7 +355,6 @@ func verified(e Evidence, inst Stage) Stage {
 			other = true
 			continue
 		}
-		// On a tie, a fail wins, so file order never changes the answer.
 		if latest == nil || v.At.After(latest.At) || (v.At.Equal(latest.At) && v.Result != "pass") {
 			latest = v
 		}

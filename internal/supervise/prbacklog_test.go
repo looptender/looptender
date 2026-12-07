@@ -211,7 +211,6 @@ func TestPRBacklogOptionalBudgetAndStaleInvalidEvidence(t *testing.T) {
 	if !allowed || n == nil || !strings.Contains(m.Text, "status=unknown") || tk.st.PRBacklog.Failure != "budget_unavailable" || tk.left() != 0 {
 		t.Fatalf("%s %+v %v", m.Text, n, allowed)
 	}
-	// A policy copied from another repo must never lend its previous zero count.
 	changed := w.cfg.Loop.PRBacklog
 	changed.Repo = "other/project"
 	tk.loop.PRBacklog = changed

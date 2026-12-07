@@ -6,8 +6,6 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-// A held-back nudge, the wait on a hung turn and the stall rule's hold after
-// held-back nudges each have a cause of their own in the timeline.
 func TestHungTurnCauses(t *testing.T) {
 	for reason, want := range map[string]string{
 		decide.HungTurnNudgeReason: "nudge_held",

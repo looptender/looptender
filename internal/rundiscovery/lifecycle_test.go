@@ -175,7 +175,6 @@ func TestAttemptCompletionIsNotRunCompletion(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// An in-flight return may be recorded after run completion, without reopening.
 		returned, err := FinishAttempt(a, outcome, recorded.Add(2*time.Minute))
 		if err != nil || returned.Outcome != outcome || returned.RunID != s.Current.ID {
 			t.Fatalf("return: %#v %v", returned, err)
@@ -282,8 +281,6 @@ func TestDryRunValidatesProspectiveTransition(t *testing.T) {
 	}
 }
 
-// A re-prompt may be a retry of the failed turn by reference, which has no
-// prompt. No other action may claim that mode.
 func TestTurnRetryIsAReprompAttemptOnly(t *testing.T) {
 	a := intent()
 	a.Action, a.Mode = "reprompt", "turn_retry"
@@ -306,8 +303,6 @@ func TestTurnRetryIsAReprompAttemptOnly(t *testing.T) {
 	}
 }
 
-// A lane's failed turn retried by reference is its own action: always the
-// turn_retry mode, never with a goal.
 func TestChildRetryAttemptHasNoPromptAndNoGoal(t *testing.T) {
 	a := intent()
 	a.Goal = GoalRef{}

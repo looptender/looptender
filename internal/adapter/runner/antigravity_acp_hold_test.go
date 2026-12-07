@@ -15,7 +15,6 @@ const acpFixtureTurn = "turn-café-项目/1"
 
 func acpHoldLoad(t *testing.T, dir string) AntigravityACPHold {
 	t.Helper()
-	// A fresh Dir value per read: nothing is cached between "restarts".
 	h, ok, err := Dir(dir).AntigravityACPHold()
 	if err != nil || !ok {
 		t.Fatalf("hold record: ok=%t err=%v", ok, err)
@@ -23,8 +22,6 @@ func acpHoldLoad(t *testing.T, dir string) AntigravityACPHold {
 	return h
 }
 
-// acpHoldSnapshot returns every file's name and bytes, temporary files
-// included, so a sequential test can assert that a call changed nothing.
 func acpHoldSnapshot(t *testing.T, dir string) string {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
@@ -43,9 +40,6 @@ func acpHoldSnapshot(t *testing.T, dir string) string {
 	return strings.Join(files, "|")
 }
 
-// acpHoldRecords lists published records. A temporary file may legitimately
-// remain on Windows when a concurrent reader blocked its removal; anywhere
-// else, with no process killed, one is a defect.
 func acpHoldRecords(t *testing.T, dir string) []string {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
@@ -116,8 +110,6 @@ func TestAntigravityACPHoldExchangeSavesBeforeCancellationAndSurvivesRestart(t *
 		}
 	}
 
-	// Restart: a new exchange cannot reserve a second prompt, for the same turn,
-	// another turn or another session, and the evidence is not replaced.
 	for _, tc := range []struct{ name, turn, session string }{
 		{"same_turn", acpFixtureTurn, acpFixtureSession},
 		{"other_turn", "turn-2", acpFixtureSession},
@@ -144,8 +136,6 @@ func TestAntigravityACPHoldExchangeSavesBeforeCancellationAndSurvivesRestart(t *
 		})
 	}
 
-	// Adoption is bound to the turn, idempotent, kept across restart, and never
-	// rewrites the evidence. Later requests in the same turn add nothing.
 	if err := Dir(dir).AdoptAntigravityACPHold("turn-2"); err == nil {
 		t.Fatal("adopted another turn")
 	}
@@ -176,7 +166,7 @@ func TestAntigravityACPHoldExchangeSavesBeforeCancellationAndSurvivesRestart(t *
 func TestAntigravityACPHoldCheckpointOnlyAccumulates(t *testing.T) {
 	attempt := AntigravityACPCheckpoint{SessionID: acpFixtureSession, BeforePrompt: true}
 	needs := AntigravityACPCheckpoint{SessionID: acpFixtureSession, NeedsUser: true}
-	long := strings.Repeat("<", 256) // six bytes each once JSON-escaped
+	long := strings.Repeat("<", 256)
 	type step struct {
 		turn string
 		c    AntigravityACPCheckpoint
@@ -271,7 +261,6 @@ func TestAntigravityACPHoldCheckpointOnlyAccumulates(t *testing.T) {
 		if err := Dir(dir).AntigravityACPHoldCheckpoint(acpFixtureTurn)(context.Background(), attempt); err != nil {
 			t.Fatal(err)
 		}
-		// A reservation alone is not human-input evidence and cannot be pre-cleared.
 		if err := Dir(dir).AdoptAntigravityACPHold(acpFixtureTurn); err == nil {
 			t.Fatal("adopted a prompt reservation")
 		}
@@ -284,7 +273,6 @@ func TestAntigravityACPHoldCheckpointOnlyAccumulates(t *testing.T) {
 	})
 
 	t.Run("unwritable_target_fails_without_private_detail", func(t *testing.T) {
-		// The target path is a file, so no record can be created under it.
 		dir := filepath.Join(t.TempDir(), "fictional-private-target")
 		if err := os.WriteFile(dir, nil, 0o600); err != nil {
 			t.Fatal(err)
@@ -301,8 +289,6 @@ func TestAntigravityACPHoldCheckpointOnlyAccumulates(t *testing.T) {
 	})
 }
 
-// A restarted worker may overlap one that is still alive. Exactly one exchange
-// may be told to write a prompt, however the checkpoints interleave.
 func TestAntigravityACPHoldConcurrentReservationsAdmitOnePrompt(t *testing.T) {
 	for round := 0; round < 20; round++ {
 		dir := filepath.Join(t.TempDir(), "target")
@@ -338,8 +324,6 @@ func TestAntigravityACPHoldConcurrentReservationsAdmitOnePrompt(t *testing.T) {
 	}
 }
 
-// Human-input evidence for one identity racing a reservation for another must
-// not leave a pair of records that disagree, which nothing could later repair.
 func TestAntigravityACPHoldEvidenceRequiresItsOwnReservation(t *testing.T) {
 	for round := 0; round < 50; round++ {
 		dir := filepath.Join(t.TempDir(), "target")
@@ -372,9 +356,6 @@ func TestAntigravityACPHoldEvidenceRequiresItsOwnReservation(t *testing.T) {
 	}
 }
 
-// A supervisor reading the records must never make the worker's checkpoint
-// fail. Records are never replaced, so open readers do not block a save; this
-// runs natively on Windows, where an open handle blocks replacement.
 func TestAntigravityACPHoldOpenReadersDoNotBlockEvidence(t *testing.T) {
 	dir := t.TempDir()
 	checkpoint := Dir(dir).AntigravityACPHoldCheckpoint(acpFixtureTurn)
@@ -431,8 +412,6 @@ func TestAntigravityACPHoldUnreadableRecordsFailClosed(t *testing.T) {
 		{"trailing_data", valid + "\n" + valid},
 		{"oversized", valid + strings.Repeat(" ", antigravityACPHoldLimit)},
 	}
-	// Every record is read on every operation, so one unreadable file blocks
-	// all of them, whichever file it is.
 	for _, name := range []string{antigravityACPReservedName, antigravityACPNeedsUserName, antigravityACPAdoptedName} {
 		for _, tc := range malformed {
 			t.Run(name+"/"+tc.name, func(t *testing.T) {
@@ -465,10 +444,6 @@ func TestAntigravityACPHoldUnreadableRecordsFailClosed(t *testing.T) {
 		}
 	}
 
-	// Readable files that disagree, evidence without its reservation, or an
-	// adoption without the evidence it names are never trusted, extended or
-	// repaired. The checkpoint applies the same rule as the reader, so no frame
-	// is released on top of records the supervisor could not read.
 	for _, tc := range []struct {
 		name  string
 		files map[string]string

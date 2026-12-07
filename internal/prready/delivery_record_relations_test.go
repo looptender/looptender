@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-// Marshal directly: the decoder must refuse contradictory persisted bytes,
-// independently of the encoder's validation of newly created records.
 func TestDeliveryCacheRejectsContradictoryRelations(t *testing.T) {
 	cases := []struct {
 		name string

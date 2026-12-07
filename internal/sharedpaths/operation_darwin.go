@@ -94,8 +94,6 @@ func runObservedOperation(ctx context.Context, r Request, value map[string]any, 
 			q := paths[j]
 			relationship := "independent"
 			var count any = 0
-			// Native association and its closing bracket authenticated these exact
-			// worktree roots; supplied request string equality alone never reaches here.
 			if p.repo == q.repo && p.work == q.work {
 				relationship = "same_worktree"
 				count = nil

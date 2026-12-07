@@ -60,9 +60,6 @@ func TestCompletionSingleAttemptForFailureAndRedirect(t *testing.T) {
 	}
 }
 
-// A limit_wait report is requested once per wait, so like a completion it
-// makes one attempt and follows no redirect: an uncertain delivery must not
-// reach a person twice.
 func TestLimitWaitSingleAttemptForFailureAndRedirect(t *testing.T) {
 	t.Setenv("KG_TEST_URL", "https://example.com/hook")
 	t.Setenv("KG_TEST_SECRET", secret)
@@ -77,7 +74,6 @@ func TestLimitWaitSingleAttemptForFailureAndRedirect(t *testing.T) {
 	if err := w.Report(context.Background(), Event{Type: "limit_wait"}); err == nil || tr.calls.Load() != 1 {
 		t.Fatalf("err=%v attempts=%d", err, tr.calls.Load())
 	}
-	// The ordinary policy is unchanged for other events.
 	tr.calls.Store(0)
 	if err := w.Report(context.Background(), Event{Type: "await_user"}); err == nil || tr.calls.Load() != 2 {
 		t.Fatalf("await_user: err=%v attempts=%d", err, tr.calls.Load())
@@ -102,7 +98,6 @@ func TestLimitWaitSingleAttemptForFailureAndRedirect(t *testing.T) {
 			t.Fatalf("%d: err=%v calls=%d redirected=%d", status, err, calls.Load(), redirected.Load())
 		}
 	}
-	// An unsubscribed limit_wait sends nothing.
 	c.Events = []string{"await_user"}
 	if w, err = New(c); err != nil {
 		t.Fatal(err)
@@ -114,8 +109,6 @@ func TestLimitWaitSingleAttemptForFailureAndRedirect(t *testing.T) {
 	}
 }
 
-// A child_error report is requested once per newly failed child, so like a
-// completion it makes one attempt and follows no redirect.
 func TestChildErrorSingleAttemptForFailureAndRedirect(t *testing.T) {
 	t.Setenv("KG_TEST_URL", "https://example.com/hook")
 	t.Setenv("KG_TEST_SECRET", secret)
@@ -151,7 +144,6 @@ func TestChildErrorSingleAttemptForFailureAndRedirect(t *testing.T) {
 		}
 	}
 	t.Setenv("KG_TEST_URL", "https://example.com/hook")
-	// An unsubscribed child_error sends nothing.
 	c.Events = []string{"await_user"}
 	w, _ = New(c)
 	tr.calls.Store(0)
@@ -161,8 +153,6 @@ func TestChildErrorSingleAttemptForFailureAndRedirect(t *testing.T) {
 	}
 }
 
-// check_gap is sent once per gap, so it makes one attempt: an uncertain
-// delivery must not tell a person twice.
 func TestCheckGapSingleAttempt(t *testing.T) {
 	t.Setenv("KG_TEST_URL", "https://example.com/hook")
 	t.Setenv("KG_TEST_SECRET", secret)

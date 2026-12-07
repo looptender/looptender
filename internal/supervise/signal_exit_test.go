@@ -9,8 +9,6 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-// A factory may return the same adapter on later checks. Its cumulative
-// count must never attribute earlier exits to the current observation.
 type signalExitAdapter struct {
 	adapter.Adapter
 	exits int

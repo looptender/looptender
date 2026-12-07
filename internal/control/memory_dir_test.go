@@ -128,7 +128,6 @@ func TestMemoryDirUnderCortexMemoryRejectsSymlinkSlugAndMemory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Real non-symlink <projectsBase>/<slug>/memory and child file are allowed.
 	realMem := filepath.Join(projectsBase, "good-app", "memory")
 	if err := os.MkdirAll(realMem, 0o700); err != nil {
 		t.Fatal(err)
@@ -140,7 +139,6 @@ func TestMemoryDirUnderCortexMemoryRejectsSymlinkSlugAndMemory(t *testing.T) {
 		t.Fatalf("expected file under %s to be allowed", realMem)
 	}
 
-	// Regular file at <slug>/memory must be refused.
 	fileMemSlug := filepath.Join(projectsBase, "file-mem")
 	if err := os.MkdirAll(fileMemSlug, 0o700); err != nil {
 		t.Fatal(err)
@@ -153,7 +151,6 @@ func TestMemoryDirUnderCortexMemoryRejectsSymlinkSlugAndMemory(t *testing.T) {
 		t.Fatalf("expected non-dir %s to be refused", fileMem)
 	}
 
-	// Symlink at <slug>/memory and symlink at <slug> must both be refused.
 	symMemSlug := filepath.Join(projectsBase, "sym-mem")
 	if err := os.MkdirAll(symMemSlug, 0o700); err != nil {
 		t.Fatal(err)

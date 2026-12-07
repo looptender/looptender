@@ -18,7 +18,6 @@ func dur(n float64) config.Duration {
 	return config.Duration{Duration: time.Duration(n * float64(time.Hour))}
 }
 
-// steps cheapest to strongest: example-small, primary, example-large.
 func cfg() config.Timing {
 	return config.Timing{Enabled: true, Windows: []string{"seven_day", "five_hour"}, NearReset: dur(6), ProbeEvery: dur(12),
 		Steps: []string{"example-small", "primary", "example-large"}, Ceiling: "example-large", UnusedAtLeast: 0.25, DownAt: 0.95, MinOnStep: dur(2)}
@@ -27,7 +26,7 @@ func cfg() config.Timing {
 type win struct {
 	key    string
 	used   float64
-	resets float64 // hours from now
+	resets float64
 }
 
 func reading(age float64, ws ...win) *probe.Usage {
@@ -39,8 +38,6 @@ func reading(age float64, ws ...win) *probe.Usage {
 	return u
 }
 
-// history is one series: readings (hours from now, used) of the window
-// instance resetting at resets hours from now.
 func history(key string, resets float64, points ...[2]float64) *allowance.History {
 	s := allowance.Series{Key: key, ResetsAt: h(resets)}
 	for _, p := range points {
@@ -55,20 +52,15 @@ func base() Input {
 
 func with(f func(*Input)) Input { in := base(); f(&in); return in }
 
-// A seven-day window resetting in 72 h, read at 40% just now, rising 1% an
-// hour over the last 24 h: projected 112% at reset.
 func risingWeek(in *Input) {
 	in.Usage = reading(0, win{"seven_day", 0.40, 72})
 	in.History = history("seven_day", 72, [2]float64{-24, 0.16}, [2]float64{-12, 0.28}, [2]float64{0, 0.40})
 }
 
-// A seven-day window resetting in 2 h, read 20 min ago at 60%: 40% unused.
 func nearWeek(in *Input) {
 	in.Usage = reading(1.0/3, win{"seven_day", 0.60, 2})
 }
 
-// decideRow is one row of U4's decision table. The preview's tests share
-// these fixtures, so the preview is shown to agree with Decide on them.
 type decideRow struct {
 	name         string
 	in           Input
@@ -78,7 +70,6 @@ type decideRow struct {
 
 func decideRows() []decideRow {
 	return []decideRow{
-		// 1. Gates: the check's outcome rules timing out, before any reading is read.
 		{"no steps", with(func(in *Input) { nearWeek(in); in.Timing.Steps = nil }), Stay, "", RuleGate, NoSteps},
 		{"held", with(func(in *Input) { nearWeek(in); in.Held = true }), Stay, "", RuleGate, Held},
 		{"in error", with(func(in *Input) { nearWeek(in); in.InError = true }), Stay, "", RuleGate, InError},
@@ -104,7 +95,6 @@ func decideRows() []decideRow {
 		}), Up, "example-large", RuleStepUp, NearResetUnused},
 		{"not on a step", with(func(in *Input) { nearWeek(in); in.Current = "codex-main" }), Stay, "", RuleGate, NotOnStep},
 
-		// 2. Return at the reset, whatever the time on the step.
 		{"stepped up, reset passed", with(func(in *Input) {
 			nearWeek(in)
 			in.Current = "example-large"
@@ -115,7 +105,6 @@ func decideRows() []decideRow {
 			in.LastMove = &Move{At: h(-50), From: First, To: "example-small", Action: Down, Window: "seven_day", ResetsAt: h(-0.5)}
 		}), Back, First, RuleReturnAtReset, ResetPassed},
 
-		// 3. Stepped up, and the readings since then run out before the reset.
 		{"stepped up, now runs out", with(func(in *Input) {
 			in.Current = "example-large"
 			in.LastMove = &Move{At: h(-6.5), From: First, To: "example-large", Action: Up, Window: "seven_day", ResetsAt: h(1)}
@@ -136,7 +125,6 @@ func decideRows() []decideRow {
 			in.History = history("seven_day", 1, [2]float64{-12, 0.40}, [2]float64{-6, 0.70}, [2]float64{-0.1, 0.97})
 		}), Stay, "", RuleNothingDue, CannotProject},
 
-		// 4. Step down: projected at or over down_at with more than near_reset left.
 		{"projected to run out", with(risingWeek), Down, "example-small", RuleStepDown, ProjectedOverDownAt},
 		{"projected exactly at down_at", with(func(in *Input) {
 			in.Usage = reading(0, win{"seven_day", 0.47, 48})
@@ -164,7 +152,6 @@ func decideRows() []decideRow {
 			in.History = history("seven_day", 72, [2]float64{-31, 0.16}, [2]float64{-19, 0.28}, [2]float64{-7, 0.40})
 		}), Stay, "", RuleNothingDue, CannotProject},
 
-		// 5. Step up: near a reset, enough unused, a fresh reading.
 		{"near the reset with 40% unused", with(nearWeek), Up, "example-large", RuleStepUp, NearResetUnused},
 		{"reset exactly near_reset away", with(func(in *Input) { in.Usage = reading(0.1, win{"seven_day", 0.60, 6}) }), Up, "example-large", RuleStepUp, NearResetUnused},
 		{"reset just beyond near_reset", with(func(in *Input) { in.Usage = reading(0.1, win{"seven_day", 0.60, 6.02}) }), Stay, "", RuleNothingDue, CannotProject},
@@ -195,8 +182,6 @@ func decideRows() []decideRow {
 			in.LastMove = &Move{At: h(-1), From: First, To: "example-small", Action: Down, Window: "seven_day", ResetsAt: h(2)}
 		}), Stay, "", RuleStepUp, TooSoon},
 
-		// A handoff from a step, then switch-back to primary: no second step
-		// up for the same window instance, and one for the next instance.
 		{"on the fallback a handoff from a step chose", with(func(in *Input) {
 			nearWeek(in)
 			in.Current, in.MovedByFailover = "claude-other", true
@@ -225,7 +210,6 @@ func decideRows() []decideRow {
 			in.GaveUp = &Move{To: "example-large", Action: Up, Window: "seven_day", ResetsAt: h(-166)}
 		}), Up, "example-large", RuleStepUp, NearResetUnused},
 
-		// 6. Nothing applies.
 		{"no reading", base(), Stay, "", RuleNothingDue, NoReading},
 		{"no named window in the reading", with(func(in *Input) { in.Usage = reading(0.1, win{"example_window", 0.5, 30}) }), Stay, "", RuleNothingDue, NoNamedWindow},
 		{"projected under", with(func(in *Input) {
@@ -250,7 +234,6 @@ func TestDecideTable(t *testing.T) {
 		if d.Action == Stay && d.To != "" || d.Action != Stay && d.To == "" {
 			t.Errorf("%s: action %s with target %q", c.name, d.Action, d.To)
 		}
-		// No row may move a loop the failover rules put where it is.
 		in := c.in
 		in.MovedByFailover = true
 		if f := Decide(in); f.Action != Stay || f.Rule != RuleGate {
@@ -259,7 +242,6 @@ func TestDecideTable(t *testing.T) {
 	}
 }
 
-// The sentences status shows, word for word.
 func TestDecisionText(t *testing.T) {
 	span := func(d time.Duration) string { return fmt.Sprintf("%dm", int(d.Round(time.Minute).Minutes())) }
 	for _, c := range []struct {

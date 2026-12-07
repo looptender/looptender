@@ -17,8 +17,6 @@ import (
 	"github.com/looptender/looptender/internal/lock"
 )
 
-// Fictional receiver uses the published HTTP.md discovery/202 examples. No
-// external service, real prompts, accounts or Sessionpipe installation is used.
 func pipeReceiver(t *testing.T, ack string, receive func(*http.Request, pipeBatch)) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -300,8 +298,6 @@ func TestSessionpipeConcurrentReportersAndDuplicateAck(t *testing.T) {
 			seen[seq] = true
 		}
 	}
-	// A later instance must reserve beyond every concurrent sender, even if
-	// diagnostic history writes contended independently of the POST.
 	s, err := reservePipe(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -375,8 +371,6 @@ func TestSessionpipeTotalTimeout(t *testing.T) {
 	}
 }
 
-// Once an identity has sent, missing/null required fields must never reset its
-// sequence. A corrupt snapshot is evidence to inspect, not defaults to repair.
 func TestSessionpipeMissingStateFieldsPreserveBytesAndPreventPOST(t *testing.T) {
 	for _, fields := range []string{`"version":1`, `"version":1,"next":null`, `"next":9`, `"version":null,"next":9`, `"version":1,"next":9,"id":null`, `"version":1,"next":9`} {
 		t.Run(fields, func(t *testing.T) {
@@ -389,7 +383,6 @@ func TestSessionpipeMissingStateFieldsPreserveBytesAndPreventPOST(t *testing.T) 
 				t.Fatal(err)
 			}
 			bad := []byte(`{"id":"` + initial.ID + `",` + fields + `}`)
-			// The final case omits identity; the preceding case explicitly nulls it.
 			if fields == `"version":1,"next":9` {
 				bad = []byte(`{` + fields + `}`)
 			}
@@ -430,8 +423,6 @@ func TestSessionpipeAcceptedPOSTWithUnavailableHistoryForbidsRetry(t *testing.T)
 	}
 }
 
-// A reservation, not an acknowledged delivery, consumes the sole announcement.
-// This is loss under the existing best-effort contract, never a synthetic resume.
 func TestSessionpipeInitialAnnouncementLossBoundary(t *testing.T) {
 	for _, mode := range []string{"discovery", "transport", "partial-ack", "malformed-ack", "reserved-before-crash"} {
 		t.Run(mode, func(t *testing.T) {

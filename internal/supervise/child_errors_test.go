@@ -30,10 +30,6 @@ func notes(f *fakeAdapter) []int {
 	return at
 }
 
-// An outage puts every child into error. The idle parent is told once, with
-// the count, in a wake it would have received anyway. It is told again only
-// when a child newly enters error: never because the set shrank, and not when
-// a child that just recovered fails again inside min_wake_interval (one hour).
 func TestErroredChildrenAreAnnouncedOnlyWhenOneNewlyFails(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Idle})
@@ -43,7 +39,7 @@ func TestErroredChildrenAreAnnouncedOnlyWhenOneNewlyFails(t *testing.T) {
 		name     string
 		at       time.Duration
 		errored  []string
-		wantNote int // count announced on this check, 0 for none
+		wantNote int
 	}{
 		{"no children in error", 0, nil, 0},
 		{"outage: five in error", 1 * m, all, 5},
@@ -67,7 +63,6 @@ func TestErroredChildrenAreAnnouncedOnlyWhenOneNewlyFails(t *testing.T) {
 		p.obs.ErroredChildren = step.errored
 		before := len(p.sent)
 		res := runTick(t, w, t0.Add(step.at))
-		// Exactly the ordinary idle wake, one per check: errored children add no sends.
 		if res.Action != "wake" || res.Reason != "idle" || len(p.sent) != before+1 || res.ErroredChildren != len(step.errored) || res.ChildErrorNote != (step.wantNote > 0) {
 			t.Fatalf("%s: %+v sends=%d", step.name, res, len(p.sent)-before)
 		}
@@ -106,8 +101,6 @@ func TestErroredChildrenAreAnnouncedOnlyWhenOneNewlyFails(t *testing.T) {
 	}
 }
 
-// The notice follows the wake. Whatever defers or forbids the wake defers or
-// forbids the notice, and it is delivered on the next wake that happens.
 func TestChildErrorNoticeFollowsTheWakeRules(t *testing.T) {
 	errored := children("thr_child_a", "thr_child_b")
 	cases := []struct {
@@ -135,7 +128,6 @@ func TestChildErrorNoticeFollowsTheWakeRules(t *testing.T) {
 			if len(notes(p)) != 0 {
 				t.Fatalf("notice sent while blocked: %q", p.sent)
 			}
-			// The block lifts: the next wake carries the notice, once.
 			control.Update(w.dir, func(f *control.File) { f.Paused, f.AwaitingUser = false, false })
 			p.obs = decide.Observation{State: decide.Idle, ErroredChildren: errored}
 			sent := len(p.sent)
@@ -149,9 +141,6 @@ func TestChildErrorNoticeFollowsTheWakeRules(t *testing.T) {
 	}
 }
 
-// A parent that is itself in error is re-prompted, not woken. The re-prompt
-// carries the same count-only notice, once: a parent with a child in error
-// used to be re-prompted three times without ever being told.
 func TestChildErrorNoticeRidesOnAReprompt(t *testing.T) {
 	w := newWorld(t, true, false)
 	w.cfg.Loop.Errors.MaxReprompts = 3
@@ -172,8 +161,6 @@ func TestChildErrorNoticeRidesOnAReprompt(t *testing.T) {
 	}
 }
 
-// A child waiting on a person and a stop request keep their precedence, and
-// neither sends anything to the parent.
 func TestChildInputAndStopWinOverErroredChildren(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Idle, ErroredChildren: children("thr_child_a", "thr_child_b"), AwaitingChildren: children("thr_child_a")})
@@ -190,8 +177,6 @@ func TestChildInputAndStopWinOverErroredChildren(t *testing.T) {
 	}
 }
 
-// A notice that was not delivered is not marked as announced, the loop-wide
-// send limit still applies, and a dry run changes nothing.
 func TestChildErrorNoticeDeliveryLimitsAndDryRun(t *testing.T) {
 	errored := children("thr_child_a", "thr_child_b")
 	for name, sendErr := range map[string]error{"failed": errors.New("uncertain delivery"), "unsupported": adapter.ErrUnsupported{Op: "send"}} {
@@ -236,20 +221,16 @@ func TestChildErrorNoticeDeliveryLimitsAndDryRun(t *testing.T) {
 	})
 }
 
-// The record of what was announced survives a restart and an older state
-// file, and an incomplete child listing does not forget it.
 func TestChildErrorNoticeStatePersists(t *testing.T) {
 	errored := children("thr_child_a", "thr_child_b")
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Idle, ErroredChildren: errored})
 	runTick(t, w, t0)
-	// A restart keeps nothing in memory.
 	p = w.primary(decide.Observation{State: decide.Idle, ErroredChildren: errored})
 	runTick(t, w, t0.Add(time.Minute))
 	if len(notes(p)) != 0 {
 		t.Fatal("announced again after a restart")
 	}
-	// A check that could not list children completely neither wakes nor forgets.
 	p.obs = decide.Observation{State: decide.Idle, ChildrenUnverified: true}
 	runTick(t, w, t0.Add(2*time.Minute))
 	p.obs = decide.Observation{State: decide.Idle, ErroredChildren: errored}
@@ -259,12 +240,8 @@ func TestChildErrorNoticeStatePersists(t *testing.T) {
 	}
 }
 
-// The one wake errored children cause: the parent is idle and would be left
-// alone because another child is still running. It is woken once when a child
-// newly fails, with the notice alone and no task prompt, then left alone
-// again. A set that only shrinks never wakes it.
 func TestErroredChildrenWakeAParentWaitingOnOtherChildrenOnce(t *testing.T) {
-	w := newWorld(t, true, false) // min_wake_interval 1h
+	w := newWorld(t, true, false)
 	w.cfg.Loop.Limits.MaxSends = 10
 	p := w.primary(decide.Observation{State: decide.Idle, ActiveChildren: 1})
 	steps := []struct {
@@ -284,7 +261,6 @@ func TestErroredChildrenWakeAParentWaitingOnOtherChildrenOnce(t *testing.T) {
 		{"a fourth fails inside the wake interval: waits", 80 * time.Minute, children("thr_child_a", "thr_child_b", "thr_child_c", "thr_child_d"), 1, "none", "child work running", false},
 		{"still waiting just before the interval ends", 130 * time.Minute, children("thr_child_a", "thr_child_b", "thr_child_c", "thr_child_d"), 1, "none", "child work running", false},
 		{"the interval has passed", 131 * time.Minute, children("thr_child_a", "thr_child_b", "thr_child_c", "thr_child_d"), 1, "wake", decide.ChildErrorWakeReason, true},
-		// The parent retries one child, which runs again; the errored set shrank.
 		{"one is retried and runs again", 200 * time.Minute, children("thr_child_b", "thr_child_c", "thr_child_d"), 2, "none", "child work running", false},
 		{"another is archived", 300 * time.Minute, children("thr_child_c", "thr_child_d"), 2, "none", "child work running", false},
 		{"still shrunk hours later", 600 * time.Minute, children("thr_child_c", "thr_child_d"), 2, "none", "child work running", false},
@@ -305,7 +281,6 @@ func TestErroredChildrenWakeAParentWaitingOnOtherChildrenOnce(t *testing.T) {
 			t.Fatalf("%s: sends=%d want %d", step.name, len(p.sent), sends)
 		}
 		if step.wantNote {
-			// Notice only, with both counts; never the "keep going" task prompt.
 			want := fmt.Sprintf("[keepgoing:child-errors count=%d running=%d]\n", len(step.errored), step.active)
 			if text := p.sent[len(p.sent)-1]; !strings.HasPrefix(text, want) || strings.Contains(text, "keep going") || strings.Contains(text, "thr_child") {
 				t.Fatalf("%s: %q", step.name, text)
@@ -315,14 +290,12 @@ func TestErroredChildrenWakeAParentWaitingOnOtherChildrenOnce(t *testing.T) {
 	if last := p.sent[len(p.sent)-1]; last != "keep going" {
 		t.Fatalf("ordinary wake: %q", last)
 	}
-	// Each of those wakes was reserved against the loop-wide send limit.
 	sendsUsed(t, w, 5)
 	if got := notes(p); len(got) != 4 {
 		t.Fatalf("notices at %v", got)
 	}
 }
 
-// Holds, limits and a notice that fails to deliver bound that wake too.
 func TestChildErrorWakeRespectsHoldsLimitsAndFailedSends(t *testing.T) {
 	errored := children("thr_child_a", "thr_child_b")
 	obs := decide.Observation{State: decide.Idle, ActiveChildren: 1, ErroredChildren: errored}
@@ -367,7 +340,7 @@ func TestChildErrorWakeRespectsHoldsLimitsAndFailedSends(t *testing.T) {
 	})
 	for name, sendErr := range map[string]error{"failed": errors.New("uncertain delivery"), "unsupported": adapter.ErrUnsupported{Op: "send"}} {
 		t.Run(name+" send is spaced, capped, then given up", func(t *testing.T) {
-			w := newWorld(t, true, false) // max_reprompts 2, min_wake_interval 1h
+			w := newWorld(t, true, false)
 			p := w.primary(obs)
 			p.sendErr = sendErr
 			var attempts []int
@@ -389,7 +362,6 @@ func TestChildErrorWakeRespectsHoldsLimitsAndFailedSends(t *testing.T) {
 			if ctl, _ := control.Load(w.dir); ctl.AwaitingUser {
 				t.Fatal("a given-up notice raised a hold")
 			}
-			// A different child failing is a new announcement with its own attempts.
 			p.obs.ErroredChildren = children("thr_child_a", "thr_child_b", "thr_child_c")
 			p.sendErr = nil
 			res := runTick(t, w, t0.Add(800*time.Minute))
@@ -400,10 +372,8 @@ func TestChildErrorWakeRespectsHoldsLimitsAndFailedSends(t *testing.T) {
 	}
 }
 
-// The notice on ordinary idle wakes is capped too: a send the adapter keeps
-// rejecting may still be arriving, so after the cap later wakes go without it.
 func TestRejectedNoticeOnOrdinaryWakesIsGivenUp(t *testing.T) {
-	w := newWorld(t, true, false) // max_reprompts 2
+	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Idle, ErroredChildren: children("thr_child_a", "thr_child_b")})
 	p.sendErr = errors.New("uncertain delivery")
 	var last Result
@@ -415,8 +385,6 @@ func TestRejectedNoticeOnOrdinaryWakesIsGivenUp(t *testing.T) {
 	}
 }
 
-// Children belong to one thread. A handoff or switch-back moves the loop to
-// another, so what was announced is forgotten, as on retarget and transfer.
 func TestChildAnnouncementsAreForgottenWhenTheTargetMoves(t *testing.T) {
 	errored := children("thr_child_a", "thr_child_b")
 	seed := func(dir string, target string) {
@@ -455,7 +423,6 @@ func TestChildAnnouncementsAreForgottenWhenTheTargetMoves(t *testing.T) {
 	})
 }
 
-// A count from an incomplete child listing is marked as a lower bound.
 func TestPartialChildScanIsMarked(t *testing.T) {
 	w := newWorld(t, true, false)
 	w.primary(decide.Observation{State: decide.Idle, ChildrenUnverified: true, ErroredChildren: children("thr_child_a")})
@@ -466,8 +433,6 @@ func TestPartialChildScanIsMarked(t *testing.T) {
 	}
 }
 
-// A child that flaps between error and a provider retry is announced to the
-// parent once, as it is reported to the owner once: both use one rule.
 func TestFlappingChildIsAnnouncedToTheParentOnce(t *testing.T) {
 	t.Run("ordinary idle wakes", func(t *testing.T) {
 		w := newWorld(t, true, false)
@@ -480,17 +445,13 @@ func TestFlappingChildIsAnnouncedToTheParentOnce(t *testing.T) {
 			}
 			runTick(t, w, t0.Add(time.Duration(i)*time.Minute))
 		}
-		// One notice to the parent and one report to the owner for the same flapping child.
 		if got := notes(p); len(got) != 1 || len(p.sent) != 20 || len(childReports(w)) != 1 {
 			t.Fatalf("notices at %v over %d wakes, %d owner reports", got, len(p.sent), len(childReports(w)))
 		}
 	})
 	t.Run("the wake while other children run", func(t *testing.T) {
-		w := newWorld(t, true, false) // min_wake_interval 1h
+		w := newWorld(t, true, false)
 		p := w.primary(decide.Observation{State: decide.Idle})
-		// The child fails, is retried and runs, fails again, every 70 minutes:
-		// long enough for the spacing of that wake, never long enough out of
-		// error to be forgotten.
 		for i := 0; i < 12; i++ {
 			at := t0.Add(time.Duration(i) * 70 * time.Minute)
 			p.obs = decide.Observation{State: decide.Idle, ActiveChildren: 1, ErroredChildren: children("thr_child_a")}
@@ -519,9 +480,6 @@ func TestFlappingChildIsAnnouncedToTheParentOnce(t *testing.T) {
 	})
 }
 
-// The announced record follows incomplete listings the way the owner report
-// does: a child the listing does not show is kept, one it shows as healthy
-// ages out, and the notice itself still waits for a complete listing.
 func TestAnnouncedRecordThroughIncompleteListings(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Idle, ErroredChildren: children("thr_child_a", "thr_child_b")})
@@ -530,20 +488,17 @@ func TestAnnouncedRecordThroughIncompleteListings(t *testing.T) {
 		st, _ := state.Load(w.dir)
 		return len(st.ChildErrorsAnnounced)
 	}
-	// Hours of listings that show neither child prove nothing.
 	p.obs = decide.Observation{State: decide.Idle, ChildrenUnverified: true}
 	runTick(t, w, t0.Add(5*time.Hour))
 	if announced() != 2 {
 		t.Fatalf("an incomplete listing forgot %d children", 2-announced())
 	}
-	// One is shown healthy through incomplete listings for over an hour: forgotten.
 	p.obs = decide.Observation{State: decide.Idle, ChildrenUnverified: true, HealthyChildren: children("thr_child_a")}
 	runTick(t, w, t0.Add(6*time.Hour))
 	runTick(t, w, t0.Add(7*time.Hour+time.Minute))
 	if announced() != 1 {
 		t.Fatalf("%d children still announced", announced())
 	}
-	// It fails again and the listing completes: one notice, counting both.
 	p.obs = decide.Observation{State: decide.Idle, ErroredChildren: children("thr_child_a", "thr_child_b")}
 	runTick(t, w, t0.Add(8*time.Hour))
 	if got := notes(p); len(got) != 2 || !strings.Contains(p.sent[len(p.sent)-1], "[keepgoing:child-errors count=2]") {
@@ -551,8 +506,6 @@ func TestAnnouncedRecordThroughIncompleteListings(t *testing.T) {
 	}
 }
 
-// A state file from an earlier unreleased build holds the announced children
-// as plain hashes. They are carried over, not announced a second time.
 func TestEarlierAnnouncedRecordIsCarriedOver(t *testing.T) {
 	w := newWorld(t, true, false)
 	errored := children("thr_child_a", "thr_child_b")
@@ -569,7 +522,6 @@ func TestEarlierAnnouncedRecordIsCarriedOver(t *testing.T) {
 	if len(notes(p)) != 0 || len(st.ChildErrorsAnnounced) != 2 || len(st.ChildErrorsAnnouncedV1) != 0 || strings.Contains(string(raw), `"childErrorsAnnounced"`) {
 		t.Fatalf("notices %v, record %+v, file %s", notes(p), st.ChildErrorsAnnounced, raw)
 	}
-	// A third child is new.
 	p.obs.ErroredChildren = children("thr_child_a", "thr_child_b", "thr_child_c")
 	runTick(t, w, t0.Add(2*time.Minute))
 	if got := notes(p); len(got) != 1 {

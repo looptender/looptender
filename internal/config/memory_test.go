@@ -41,7 +41,6 @@ func TestCapturedConfigMemoryPureShape(t *testing.T) {
 			}
 		})
 	}
-	// No acquisition: both original configuration and every resource are absent.
 	base := filepath.Join(t.TempDir(), "not-created", "loop.yaml")
 	got, err := parseResolvedConfig(base, []byte(valid+memoryYAML))
 	if err != nil || got.Loop.Memory.WorkFile != filepath.Join(filepath.Dir(base), "notes", "WORK.md") {
@@ -80,7 +79,6 @@ func TestCapturedConfigMemoryPathAndIDBounds(t *testing.T) {
 	if (&Memory{Version: 1, WorkFile: "WORK.md", WorkID: strings.Repeat("a", 64)}).Validate() != nil {
 		t.Fatal("exact id boundary refused")
 	}
-	// Raw path is valid, but resolution expands it beyond the same byte budget.
 	raw := valid + fmt.Sprintf("  memory: {version: 1, work_file: %q, work_id: example}\n", strings.Repeat("x", 4096))
 	if _, err := Parse([]byte(raw)); err != nil {
 		t.Fatal(err)
@@ -113,8 +111,6 @@ func TestCapturedConfigMemoryOriginalSpellingAndLoaderParity(t *testing.T) {
 	if m.WorkFile != filepath.Clean(filepath.Join(dir, "..", "WORK.md")) || *m.PreviousFile != filepath.Join(dir, "notes", "HANDOFF.md") {
 		t.Fatal("relative resolution changed")
 	}
-	// Inject a differently spelled source without creating it: resolve against
-	// this spelling, never against a target or the process working directory.
 	alias := filepath.Join(dir, "alias", "loop.yaml")
 	aliased, err := loadCaptured(alias, CaptureOptions{}, func(SourceKind, string, int64) ([]byte, error) { return []byte(raw), nil })
 	if err != nil || aliased.Config.Loop.Memory.WorkFile != filepath.Join(dir, "WORK.md") {

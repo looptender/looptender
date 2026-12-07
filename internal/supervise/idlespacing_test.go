@@ -15,14 +15,10 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// idleSpacingInput's facts, one row each. An idle wake is recorded at t0 on
-// a session whose log holds 3 turn requests and 3 turn starts; the check 5
-// minutes later sees what the row changed. Unchanged is 1 when the wake
-// counts as having changed nothing, and 0 when the spacing starts over.
 func TestIdleSpacingInputFacts(t *testing.T) {
 	m := time.Minute
 	before := &decide.TurnCounts{Requests: 3, Starts: 3}
-	ended := &decide.TurnCounts{Requests: 4, Starts: 4} // the wake's own request and turn
+	ended := &decide.TurnCounts{Requests: 4, Starts: 4}
 	type world struct {
 		tk  *tick
 		obs decide.Observation
@@ -33,7 +29,7 @@ func TestIdleSpacingInputFacts(t *testing.T) {
 		mut     func(t *testing.T, w *world)
 		want    int
 		cleared bool
-		noTurns bool // an adapter that cannot count turns, at the wake and after
+		noTurns bool
 	}{
 		{"an adapter that cannot count turns: a later idle check counts", func(*testing.T, *world) {}, 1, false, true},
 		{"nothing changed and the wake's turn ended: unchanged", func(*testing.T, *world) {}, 1, false, false},
@@ -93,10 +89,6 @@ func TestIdleSpacingInputFacts(t *testing.T) {
 	}
 }
 
-// A failed idle wake is not recorded: it started no turn, so it is not a
-// wake that changed nothing, and the next check wakes again rather than
-// waiting a growing interval. The send still counts toward max_sends as
-// every other attempt does.
 func TestIdleSpacingIgnoresFailedWakes(t *testing.T) {
 	w := newWorld(t, true, false)
 	w.cfg.Loop.Progress.IdleSpacing = &config.IdleSpacing{First: config.Duration{Duration: 10 * time.Minute}, Max: config.Duration{Duration: 2 * time.Hour}}
@@ -104,7 +96,7 @@ func TestIdleSpacingIgnoresFailedWakes(t *testing.T) {
 	p.sendErr = errors.New("uncertain delivery")
 	for i := range 3 {
 		before := len(p.sent)
-		_, _ = Tick(context.Background(), w.cfg, w.opts(t0.Add(time.Duration(i)*5*time.Minute))) // the send's error is returned
+		_, _ = Tick(context.Background(), w.cfg, w.opts(t0.Add(time.Duration(i)*5*time.Minute)))
 		if len(p.sent) != before+1 {
 			t.Fatalf("check %d sent nothing", i)
 		}
@@ -127,14 +119,6 @@ func idleRepeatRecord(t *testing.T, dir string) *state.IdleRepeatRecord {
 	return r
 }
 
-// A loop with idle spacing off is woken at every check, exactly as before,
-// and keeps a record for status of the wakes that followed one which changed
-// nothing, with what the rule at its defaults would have done with each. The
-// fake counts each wake's request and turn, as BB's log does. Checks run
-// every 5 minutes for 50 minutes; a person's message arrives before the
-// seventh. The rule would have let the wakes at 0 and 10 minutes through,
-// then the one at 30 that follows the message, then the one at 40; the
-// other seven wait. state.json gains nothing.
 func TestIdleRepeatRecordsUnchangedWakesWhileOff(t *testing.T) {
 	w := newWorld(t, true, false)
 	turns := &decide.TurnCounts{}
@@ -142,7 +126,7 @@ func TestIdleRepeatRecordsUnchangedWakesWhileOff(t *testing.T) {
 	p.onSend = func() { turns.Requests++; turns.Starts++ }
 	for i := range 11 {
 		if i == 6 {
-			turns.Requests++ // a turn looptender did not ask for
+			turns.Requests++
 			turns.Starts++
 		}
 		before := len(p.sent)
@@ -168,7 +152,6 @@ func TestIdleRepeatRecordsUnchangedWakesWhileOff(t *testing.T) {
 	}
 }
 
-// A failed wake and a dry-run check count nothing.
 func TestIdleRepeatIgnoresFailedAndDryRunWakes(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Idle, Turns: &decide.TurnCounts{}})
@@ -185,8 +168,6 @@ func TestIdleRepeatIgnoresFailedAndDryRunWakes(t *testing.T) {
 	}
 }
 
-// What ends a run of unchanged wakes under the rule ends it here too, and
-// with the rule on nothing is counted and the history stays.
 func TestIdleRepeatRecordBoundaries(t *testing.T) {
 	m := time.Minute
 	ended := &decide.TurnCounts{Requests: 1, Starts: 1}
@@ -282,8 +263,6 @@ func TestIdleRepeatRecordBoundaries(t *testing.T) {
 	})
 }
 
-// The record changes no decision: with the rule off, the input Decide gets is
-// the zero input whatever the record holds.
 func TestIdleRepeatFeedsNoDecision(t *testing.T) {
 	tk := &tick{loop: config.Loop{Name: "example-loop", StateDir: t.TempDir()}, now: t0}
 	rec := &state.IdleRepeatRecord{Last: &state.IdleRepeat{Facts: "example", ReplayWakeAt: t0.Add(-time.Minute), ReplayUnchanged: 9}}
@@ -295,8 +274,6 @@ func TestIdleRepeatFeedsNoDecision(t *testing.T) {
 	}
 }
 
-// holdAfterWorld is a loop with idle spacing, hold_after and one tracked
-// repository, whose fingerprint is w's fp: a test changes it to commit.
 type holdWorld struct {
 	*world
 	fp string
@@ -338,8 +315,6 @@ func (w *holdWorld) run(t *testing.T, steps []holdStep) {
 	}
 }
 
-// countingPrimary is an idle session whose log counts each wake's request and
-// turn, as BB's does.
 func (w *holdWorld) countingPrimary() (*fakeAdapter, *decide.TurnCounts) {
 	turns := &decide.TurnCounts{}
 	p := w.primary(decide.Observation{State: decide.Idle, Turns: turns})
@@ -347,11 +322,6 @@ func (w *holdWorld) countingPrimary() (*fakeAdapter, *decide.TurnCounts) {
 	return p, turns
 }
 
-// idle_spacing.hold_after: 2, on a loop that tracks a repository. Wakes go at
-// 0 and 10 minutes; both change nothing, so at 30 minutes, when the third
-// would be sent, the loop is held for a person instead, with the reason.
-// Nothing more is sent while it is held. A resume is a control change: the
-// next check wakes and the count starts over.
 func TestIdleHoldAfterHoldsInPlaceOfTheNextWake(t *testing.T) {
 	w := holdAfterWorld(t, 2)
 	p, _ := w.countingPrimary()
@@ -363,7 +333,6 @@ func TestIdleHoldAfterHoldsInPlaceOfTheNextWake(t *testing.T) {
 	if err != nil || !ctl.AwaitingUser || ctl.EpisodeHold || ctl.Note != "2"+decide.IdleHoldReason {
 		t.Fatalf("control %+v %v", ctl, err)
 	}
-	// What resume does to the control record, without the command.
 	if _, err := control.Update(w.cfg.Loop.StateDir, func(f *control.File) { f.AwaitingUser, f.Note = false, "" }); err != nil {
 		t.Fatal(err)
 	}
@@ -379,11 +348,6 @@ func TestIdleHoldAfterHoldsInPlaceOfTheNextWake(t *testing.T) {
 	}
 }
 
-// A comparison with a fact missing never holds: the loop is spaced exactly as
-// without the key and woken when the wait has passed. A loop with no
-// progress.repositories is such a loop: looptender cannot see a commit, so a
-// session that commits on every wake would look unchanged. (validate refuses
-// that configuration; the check does not rely on it.)
 func TestIdleHoldAfterNeverHoldsOnAnIncompleteComparison(t *testing.T) {
 	for name, mut := range map[string]func(t *testing.T, w *holdWorld, p *fakeAdapter){
 		"no repositories tracked":            func(_ *testing.T, w *holdWorld, _ *fakeAdapter) { w.cfg.Loop.Progress.Repositories = nil },
@@ -407,8 +371,6 @@ func TestIdleHoldAfterNeverHoldsOnAnIncompleteComparison(t *testing.T) {
 	}
 }
 
-// A session that commits on every wake is never held, and is woken at every
-// check as without spacing: verified Git progress starts the count over.
 func TestIdleHoldAfterNeverHoldsASessionThatCommits(t *testing.T) {
 	w := holdAfterWorld(t, 1)
 	p, _ := w.countingPrimary()
@@ -423,10 +385,6 @@ func TestIdleHoldAfterNeverHoldsASessionThatCommits(t *testing.T) {
 	}
 }
 
-// Wakes from before the key was set, or before its value changed, are not
-// counted toward a hold: a loop that had spaced four unchanged wakes and is
-// then given hold_after: 2 is woken at its next check, and held only after
-// two more unchanged wakes.
 func TestIdleHoldAfterCountsFromWhenTheKeyIsSet(t *testing.T) {
 	w := holdAfterWorld(t, 0)
 	p, _ := w.countingPrimary()
@@ -439,7 +397,6 @@ func TestIdleHoldAfterCountsFromWhenTheKeyIsSet(t *testing.T) {
 	if ctl, err := control.Load(w.cfg.Loop.StateDir); err != nil || ctl.Note != "2"+decide.IdleHoldReason || len(p.sent) != 7 {
 		t.Fatalf("hold: %+v sent %d %v", ctl, len(p.sent), err)
 	}
-	// A loop without the key has the digest it had before the key existed.
 	plain := holdAfterWorld(t, 0)
 	a, _ := plain.tickFacts(t)
 	plain.cfg.Loop.Progress.IdleSpacing.HoldAfter = 3
@@ -457,7 +414,6 @@ func (w *holdWorld) tickFacts(t *testing.T) (now, after string) {
 	return tk.idleFacts(decide.Observation{State: decide.Idle, Turns: &decide.TurnCounts{}}, control.File{})
 }
 
-// A dry-run check says it would hold and holds nothing.
 func TestIdleHoldAfterDryRunHoldsNothing(t *testing.T) {
 	w := holdAfterWorld(t, 1)
 	w.countingPrimary()
@@ -473,10 +429,6 @@ func TestIdleHoldAfterDryRunHoldsNothing(t *testing.T) {
 	}
 }
 
-// Which direct lanes are in error is a watched fact. An idle wake is recorded
-// at t0 with the lanes in at, and the check 5 minutes later sees after. The
-// same lanes still in error are not news once the session has been woken
-// with them; any lane entering or leaving error is.
 func TestIdleSpacingErroredLanesAreAWatchedFact(t *testing.T) {
 	m := time.Minute
 	a, b := "thr_example_lane_a", "thr_example_lane_b"
@@ -511,7 +463,6 @@ func TestIdleSpacingErroredLanesAreAWatchedFact(t *testing.T) {
 			if got.Unchanged != c.want || tk.st.IdleSpacing == nil {
 				t.Fatalf("Unchanged %d, want %d; record %+v", got.Unchanged, c.want, tk.st.IdleSpacing)
 			}
-			// hold_after never holds while a lane is in error.
 			if wantHold := map[bool]int{true: 0, false: 1}[len(c.after) > 0]; got.HoldAfter != wantHold {
 				t.Fatalf("HoldAfter %d, want %d", got.HoldAfter, wantHold)
 			}
@@ -519,13 +470,6 @@ func TestIdleSpacingErroredLanesAreAWatchedFact(t *testing.T) {
 	}
 }
 
-// Before: a direct lane left in error after the session was told about it
-// turned the spacing off, so an idle coordinator was woken at every check
-// for as long as that lane stayed in error. After: the session is told once,
-// with the child-error notice, and later idle wakes are spaced as for any
-// session whose wakes changed nothing. A lane newly entering error still
-// wakes at once with the notice, a lane recovering is a change, and a
-// person's message still starts the spacing over.
 func TestIdleSpacingSpacesWakesWhileAnAnnouncedLaneStaysInError(t *testing.T) {
 	w := holdAfterWorld(t, 0)
 	p, turns := w.countingPrimary()
@@ -534,7 +478,7 @@ func TestIdleSpacingSpacesWakesWhileAnAnnouncedLaneStaysInError(t *testing.T) {
 	steps := []struct {
 		min     int
 		errored []string
-		message bool // a person's message started and ended a turn before this check
+		message bool
 		want    decide.Action
 		notice  bool
 	}{
@@ -545,11 +489,11 @@ func TestIdleSpacingSpacesWakesWhileAnAnnouncedLaneStaysInError(t *testing.T) {
 		{25, []string{a}, false, decide.None, false},
 		{30, []string{a}, false, decide.Wake, false},
 		{35, []string{a}, false, decide.None, false},
-		{40, []string{a, b}, false, decide.Wake, true}, // a lane newly in error: told at once
+		{40, []string{a, b}, false, decide.Wake, true},
 		{45, []string{a, b}, false, decide.None, false},
-		{47, []string{a}, false, decide.Wake, false}, // a lane recovered: a change, before the wait is up
+		{47, []string{a}, false, decide.Wake, false},
 		{52, []string{a}, false, decide.None, false},
-		{60, []string{a}, true, decide.Wake, false}, // a person's message: a change
+		{60, []string{a}, true, decide.Wake, false},
 		{65, []string{a}, false, decide.None, false},
 	}
 	for _, s := range steps {
@@ -572,9 +516,6 @@ func TestIdleSpacingSpacesWakesWhileAnAnnouncedLaneStaysInError(t *testing.T) {
 	}
 }
 
-// hold_after never holds a loop while a direct lane is in error: the spacing
-// goes on as without the key. Without the lane in error the same wakes hold
-// at minute 30 (TestIdleHoldAfterHoldsInPlaceOfTheNextWake).
 func TestIdleHoldAfterNeverHoldsWhileALaneIsInError(t *testing.T) {
 	w := holdAfterWorld(t, 2)
 	p, _ := w.countingPrimary()

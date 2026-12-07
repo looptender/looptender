@@ -33,7 +33,6 @@ func TestProgressLedgerContinuity(t *testing.T) {
 	if !p.Reached(now.Add(time.Hour), time.Hour) || p.Reached(now.Add(time.Hour-time.Nanosecond), time.Hour) {
 		t.Fatal("cutoff boundary")
 	}
-	// A configured source change is not evidence of progress.
 	p, err = ObserveProgress(dir, &p, "new-source", "b", now.Add(2*time.Hour), false)
 	if err != nil || !p.ChangedAt.Equal(now) {
 		t.Fatal("source change replenished time")

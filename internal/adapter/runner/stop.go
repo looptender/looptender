@@ -12,9 +12,6 @@ import (
 	"time"
 )
 
-// Private cooperative channel, not authentication against a writer with access
-// to runtime state. Each wrapper knows only its own unpredictable per-turn key.
-// A fresh request ID prevents a stale acknowledgement from confirming a stop.
 type stopMessage struct {
 	Key     string `json:"key"`
 	Request string `json:"request"`
@@ -102,10 +99,6 @@ func (d Dir) requestStop(key string) error {
 	}
 }
 
-// startStopWatcher returns an idempotent cancellation-and-join operation,
-// which reports whether the watcher accepted a stop and terminated the turn.
-// The watcher never acquires turn.lock or waits for exit publication. Joining
-// it under that lock therefore cannot create a lock/publication dependency.
 func startStopWatcher(d Dir, key string, terminate func() error) func() bool {
 	done, exited := make(chan struct{}), make(chan struct{})
 	var stopped bool
@@ -114,8 +107,6 @@ func startStopWatcher(d Dir, key string, terminate func() error) func() bool {
 	return func() bool { once.Do(func() { close(done) }); <-exited; return stopped }
 }
 
-// watchStop reports true once it has acknowledged a stop and terminated the
-// turn's process group or job, and false when it was cancelled first.
 func watchStop(d Dir, key string, terminate func() error, done <-chan struct{}) bool {
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
@@ -126,13 +117,10 @@ func watchStop(d Dir, key string, terminate func() error, done <-chan struct{}) 
 		default:
 		}
 		if m, err := readStopMessage(d.path("stop-request.json")); err == nil && m.Key == key {
-			// Acknowledgement means accepted by the owned wrapper, not proof of exit.
-			// Persist it before the wrapper terminates its own group/job.
 			if writeStopMessage(d.path("stop-ack.json"), m) == nil {
 				if terminate() == nil {
 					return true
 				}
-				// A failed termination must not remain positively acknowledged.
 				_ = os.Remove(d.path("stop-ack.json"))
 			}
 		}

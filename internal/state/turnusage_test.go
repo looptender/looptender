@@ -7,8 +7,6 @@ import (
 
 func i64(n int64) *int64 { return &n }
 
-// A turn is counted once however many checks see it; each UTC day sums the
-// turns recorded on it, with how many turns reported each count.
 func TestNoteTurnUsageCountsEachTurnOnce(t *testing.T) {
 	day := time.Date(2026, 11, 16, 9, 0, 0, 0, time.UTC)
 	var f File
@@ -17,7 +15,7 @@ func TestNoteTurnUsageCountsEachTurnOnce(t *testing.T) {
 		t.Fatal("the first turn was not recorded")
 	}
 	again := a
-	again.At = day.Add(time.Hour) // a later check reading the same result file
+	again.At = day.Add(time.Hour)
 	if f.NoteTurnUsage(Primary, again) {
 		t.Fatal("the same turn was counted twice")
 	}
@@ -40,8 +38,6 @@ func TestNoteTurnUsageCountsEachTurnOnce(t *testing.T) {
 	}
 }
 
-// At most TurnUsageDaysKept days are kept, oldest dropped first, and a
-// record of another target is replaced, not merged.
 func TestNoteTurnUsageIsBounded(t *testing.T) {
 	start := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 	var f File
@@ -57,8 +53,6 @@ func TestNoteTurnUsageIsBounded(t *testing.T) {
 	}
 }
 
-// The record belongs to the target it was taken from: a change of target
-// clears it with the other observations.
 func TestTargetChangeClearsTurnUsage(t *testing.T) {
 	var f File
 	f.NoteTurnUsage(Primary, TurnUsageReading{Turn: "turn-a", At: time.Now(), Output: i64(1)})

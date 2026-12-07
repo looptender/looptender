@@ -15,7 +15,7 @@ func TestPromptSendReloadAndMalformedEvidence(t *testing.T) {
 		func(p *PromptSend) { p.Bytes = -1 },
 		func(p *PromptSend) { p.Bytes = MaxPromptBytes + 1 },
 		func(p *PromptSend) { p.GoalForm = "partial" },
-		func(p *PromptSend) { p.GoalID, p.GoalRevision = "", 0 }, // a form without a goal
+		func(p *PromptSend) { p.GoalID, p.GoalRevision = "", 0 },
 		func(p *PromptSend) { p.Version = 2 },
 		func(p *PromptSend) { p.GoalID = "private-content" },
 		func(p *PromptSend) { p.GoalRevision = 0 },

@@ -10,35 +10,28 @@ import (
 	"time"
 )
 
-// The runner re-runs the current executable as the turn wrapper;
-// under go test that executable is the test binary.
 func TestMain(m *testing.M) {
-	// Faults for a process started as a turn wrapper. The agent it starts does
-	// not get the wrapper's variables, so these never apply to the agent.
-	// Probe faults include an older wrapper contract and an unknown question.
 	if os.Getenv(envTurnProbe) != "" {
 		switch os.Getenv("KEEPGOING_TEST_WRAPPER") {
-		case "protocol-2": // old completion contract, valid probe response
+		case "protocol-2":
 			os.Stdout.WriteString("keepgoing-turn-wrapper 2\n")
 			os.Exit(0)
 		case "other-build":
 			os.Stdout.WriteString("usage: keepgoing <command>\n")
 			os.Exit(2)
-		case "silent": // never answers
+		case "silent":
 			time.Sleep(20 * time.Second)
 			os.Exit(0)
 		}
 	}
 	if os.Getenv(envTurnDir) != "" {
 		switch fault := os.Getenv("KEEPGOING_TEST_WRAPPER"); fault {
-		case "dead": // ends before it takes the turn lock
+		case "dead":
 			os.Exit(3)
-		case "late": // takes the turn lock long after Start stopped waiting
+		case "late":
 			time.Sleep(1500 * time.Millisecond)
 			onDecline = func() { os.WriteFile(os.Getenv("KEEPGOING_TEST_DECLINED"), nil, 0o600) }
 		case "cursor-stop-barrier":
-			// Only this owned test wrapper installs the barrier. watchStop has
-			// persisted its acknowledgement before killOwnedChild invokes it.
 			registerOwnedChildTerminator(func() {
 				ready := os.Getenv("KEEPGOING_TEST_STOP_BARRIER")
 				if err := os.WriteFile(ready, nil, 0600); err != nil {
@@ -51,9 +44,9 @@ func TestMain(m *testing.M) {
 					}
 					time.Sleep(10 * time.Millisecond)
 				}
-				return // bounded fallback; never leave an indefinitely blocked watcher
+				return
 			})
-		case "linger": // stays alive after its exit code can be seen
+		case "linger":
 			afterPublish = func() { time.Sleep(3 * time.Second) }
 		}
 	}
@@ -75,8 +68,6 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	case "cursor-crash":
-		// The fixture exits on release or its own deadline even if the wrapper
-		// dies. No surviving child writes to a later turn's stdout file.
 		_, _ = io.ReadAll(os.Stdin)
 		_, _ = os.Stdout.WriteString(cursorInit + "\n")
 		ready := os.Getenv("KEEPGOING_TEST_RESULT")
@@ -92,8 +83,6 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(3)
 	case "cursor":
-		// The version query is not a turn and reads no prompt. An optional
-		// receipt lets admission tests prove a refusal did not even query it.
 		if len(os.Args) == 2 && os.Args[1] == "--version" {
 			if receipt := os.Getenv("KEEPGOING_CURSOR_FIXTURE_VERSION_RECEIPT"); receipt != "" {
 				if err := os.WriteFile(receipt, []byte("version queried"), 0600); err != nil {
@@ -117,7 +106,7 @@ func TestMain(m *testing.M) {
 					}
 				}
 			case "block":
-				time.Sleep(30 * time.Second) // caller cancels this owned fixture
+				time.Sleep(30 * time.Second)
 			default:
 				_, _ = os.Stdout.WriteString(v + "\n")
 			}
@@ -177,10 +166,6 @@ func TestMain(m *testing.M) {
 		_ = os.WriteFile(path, nil, 0600)
 		os.Exit(0)
 	}
-	// Wrappers and stand-in agents are this binary again, and inherit this
-	// environment. Built with the race detector, each would wait a second at
-	// exit by default; this process read GORACE when it started, so only they
-	// are affected.
 	if os.Getenv("GORACE") == "" {
 		os.Setenv("GORACE", "atexit_sleep_ms=0")
 	}

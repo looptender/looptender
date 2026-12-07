@@ -15,27 +15,15 @@ import (
 	"github.com/looptender/looptender/internal/adapter/runner"
 )
 
-// The test binary doubles as the stand-in agent, so the suite runs natively
-// on every platform with no shell. CONFORMANCE_STANDIN names the part to
-// play and CONFORMANCE_DIR the rig's directory, which holds:
-//
-//	situation   what the stand-in should do next
-//	sent.jsonl  every prompt it received
-//	stops       one line per stop command it received
-//	live        "begin" and "finish" lines of agents that run one turn each
-//	quit        tells an agent that is waiting to end
-
 const (
-	envPart = "CONFORMANCE_STANDIN"
-	envDir  = "CONFORMANCE_DIR"
-	// standInSession is the session every stand-in turn reports.
+	envPart        = "CONFORMANCE_STANDIN"
+	envDir         = "CONFORMANCE_DIR"
 	standInSession = "00000000-0000-4000-8000-0000000000c0"
-	// oversize is far more than any real status or turn result.
-	oversize = 12 << 20
+	oversize       = 12 << 20
 )
 
 func TestMain(m *testing.M) {
-	runner.MaybeRunTurn() // headless turns run through a copy of this binary
+	runner.MaybeRunTurn()
 	if part := os.Getenv(envPart); part != "" {
 		os.Exit(standIn(part, os.Getenv(envDir), os.Args[1:]))
 	}
@@ -69,7 +57,6 @@ func mark(dir, line string) {
 	}
 }
 
-// work is an agent that keeps working until it is stopped or told to quit.
 func work(dir, generation string) {
 	for deadline := time.Now().Add(10 * time.Minute); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		if b, err := os.ReadFile(filepath.Join(dir, "quit")); err == nil && string(b) == fmt.Sprintf("%s %d", generation, os.Getpid()) {
@@ -105,8 +92,6 @@ func standIn(part, dir string, args []string) int {
 	case "bb":
 		return standInBB(dir, situation, args)
 	case "claude", "codex", "antigravity", "cursor", "example-agent":
-		// Version inspection is not a turn: it must work without a generation
-		// and never record stdin, an agent identity or begin/finish markers.
 		if part == "cursor" && len(args) == 1 && args[0] == "--version" {
 			fmt.Println(cursorFixtureVersion)
 			return 0
@@ -152,7 +137,6 @@ func standIn(part, dir string, args []string) int {
 	return 97
 }
 
-// standInProcess plays the three commands of a process-adapter wrapper.
 func standInProcess(dir string, situation Situation, args []string) int {
 	if len(args) == 0 {
 		return 97
@@ -205,7 +189,6 @@ func standInProcess(dir string, situation Situation, args []string) int {
 	return 0
 }
 
-// standInClaude plays `claude -p --output-format json`.
 func standInClaude(dir string, situation Situation, args []string, generation string) int {
 	session := ""
 	for i, a := range args {
@@ -247,9 +230,6 @@ func standInClaude(dir string, situation Situation, args []string, generation st
 	return 0
 }
 
-// codexLimitStream is the shape of a real Codex usage-limit failure, as
-// recorded in internal/adapter/runner's fixtures: the limit is only prose.
-// What tells a limit from any other failure is the app-server's answer.
 func codexLimitStream() {
 	fmt.Println(`{"type":"thread.started","thread_id":"` + standInSession + `"}`)
 	fmt.Println(`{"type":"turn.started"}`)
@@ -257,8 +237,6 @@ func codexLimitStream() {
 	fmt.Println(`{"type":"turn.failed","error":{"message":"Example usage limit message, try again later."}}`)
 }
 
-// codexAppServer answers the initialize handshake and account/rateLimits/read
-// over stdio. Only in the coded-failure situation does it report a limit.
 func codexAppServer(situation Situation) int {
 	sc := bufio.NewScanner(os.Stdin)
 	for sc.Scan() {
@@ -280,7 +258,6 @@ func codexAppServer(situation Situation) int {
 	return 0
 }
 
-// standInCodex plays `codex exec --json`.
 func standInCodex(dir string, situation Situation, args []string, generation string) int {
 	session := ""
 	if len(args) > 2 && args[1] == "resume" {

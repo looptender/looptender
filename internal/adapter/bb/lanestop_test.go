@@ -11,8 +11,6 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// fakeLanes answers bb for a stop that covers the lanes. Its answers are
-// keyed by the command line; a missing answer fails the command.
 func fakeLanes(t *testing.T, answers map[string]string) (*Adapter, *[]string) {
 	t.Helper()
 	a := New(config.BB{Thread: "thr_example123"})
@@ -44,9 +42,9 @@ func TestLaneChildrenVerifiesEachChild(t *testing.T) {
 	a, calls := fakeLanes(t, map[string]string{
 		"thread list --parent-thread thr_example123 --include-hidden --json": list,
 		"thread show thr_lane_a --json":                                      show("thr_lane_a", "thr_example123", "active", ""),
-		"thread show thr_lane_b --json":                                      show("thr_lane_b", "thr_other", "active", ""),                                 // another parent
-		"thread show thr_lane_c --json":                                      show("thr_lane_c", "thr_example123", "error", `,"queuedMessageCount":1`),      // a retry waits
-		"thread show thr_lane_d --json":                                      show("thr_lane_d", "thr_example123", "active", `,"archivedAt":1700000000000`), // archived
+		"thread show thr_lane_b --json":                                      show("thr_lane_b", "thr_other", "active", ""),
+		"thread show thr_lane_c --json":                                      show("thr_lane_c", "thr_example123", "error", `,"queuedMessageCount":1`),
+		"thread show thr_lane_d --json":                                      show("thr_lane_d", "thr_example123", "active", `,"archivedAt":1700000000000`),
 		"thread show thr_lane_e --json":                                      `{"ok":false,"error":{"code":"thread_not_found"}}`,
 	})
 	kids, notChecked, err := a.LaneChildren(context.Background(), "thr_example123", 50)
@@ -57,8 +55,6 @@ func TestLaneChildrenVerifiesEachChild(t *testing.T) {
 	for _, k := range kids {
 		got = append(got, fmt.Sprintf("%s:%v:%s:%d", k.ID, k.Verified, k.Status, k.Queued))
 	}
-	// Gone threads (under another parent, archived, not found) are left out,
-	// as child discovery leaves them out; one that cannot be read is not.
 	want := "thr_lane_a:true:active:0 thr_lane_c:true:error:1 not a thread:false::0"
 	if strings.Join(got, " ") != want {
 		t.Fatalf("%s", strings.Join(got, " "))
@@ -68,7 +64,6 @@ func TestLaneChildrenVerifiesEachChild(t *testing.T) {
 			t.Fatalf("ran %q", c)
 		}
 	}
-	// At most max are read; the rest are counted.
 	a, calls = fakeLanes(t, map[string]string{
 		"thread list --parent-thread thr_example123 --include-hidden --json": list,
 		"thread show thr_lane_a --json":                                      show("thr_lane_a", "thr_example123", "active", ""),
@@ -78,7 +73,6 @@ func TestLaneChildrenVerifiesEachChild(t *testing.T) {
 	if err != nil || len(kids) != 2 || notChecked != 4 || len(*calls) != 3 {
 		t.Fatalf("%v %d %d %v", err, len(kids), notChecked, *calls)
 	}
-	// A listing that fails or is not a bounded array is an error, by class.
 	for _, out := range []string{"", `{"ok":false,"error":{"code":"thread_host_offline"}}`, `null`, `{"not":"an array"}`} {
 		answers := map[string]string{}
 		if out != "" {
@@ -128,8 +122,6 @@ func TestStopLaneAndCancelLaneRetry(t *testing.T) {
 	if ok, err := a.CancelLaneRetry(ctx, "thr_lane_d"); ok || err == nil {
 		t.Fatalf("another thread's answer was believed: %v %v", ok, err)
 	}
-	// The supervised thread and anything that is not a thread ID are refused
-	// without a command.
 	before := len(*calls)
 	for _, id := range []string{"thr_example123", "", "thr_x --json; rm"} {
 		if a.StopLane(ctx, id) == nil {
@@ -149,8 +141,6 @@ func TestStopLaneAndCancelLaneRetry(t *testing.T) {
 	}
 }
 
-// S4. Finished lanes that have since been archived, deleted or moved use none
-// of the bound, so an active lane listed after fifty of them is still found.
 func TestGoneLanesUseNoneOfTheBound(t *testing.T) {
 	answers := map[string]string{}
 	var list []string
@@ -176,8 +166,6 @@ func TestGoneLanesUseNoneOfTheBound(t *testing.T) {
 	}
 }
 
-// A lane's queued messages are listed, and deleted one by one, reading only
-// each row's id and thread: never what it says.
 func TestDeleteLaneQueueReadsOnlyIDs(t *testing.T) {
 	a, calls := fakeLanes(t, map[string]string{
 		"thread queue list thr_lane_p --json":               `[{"id":"qm_example1","threadId":"thr_lane_p","text":"PRIVATE"},{"id":"qm_example2","threadId":"thr_lane_p","input":[{"text":"PRIVATE"}]}]`,

@@ -18,9 +18,6 @@ import (
 
 func laneModelHash(id string) string { return decide.ChildHashes([]string{id})[0] }
 
-// Which lanes a check reads: those with no entry first, then those whose
-// model was not reported and were read long enough ago, never more than the
-// limit, never a lane already on record with a model.
 func TestLaneModelsDue(t *testing.T) {
 	now := t0
 	entry := func(model string, age time.Duration) state.LaneModel {
@@ -81,16 +78,10 @@ func readLaneModelRecord(t *testing.T, w *world) *state.LaneModels {
 	return f
 }
 
-// Six direct lanes: four are read at the first check and two at the second;
-// after that no lane is read again within the hour. One reports no model and
-// one cannot be read: both are on record as not reported, so both are
-// counted, and each is read again an hour after its read, not at every
-// check. A lane that leaves the listing leaves the record. The decisions are
-// those of a loop with no record at all.
 func TestLaneModelsAreRecordedAFewLanesACheck(t *testing.T) {
 	w, p, ids := laneModelWorld(t, 6)
-	p.laneModels[ids[1]] = adapter.LaneModel{Provider: "example-provider"} // an older BB: no model
-	delete(p.laneModels, ids[2])                                           // cannot be read
+	p.laneModels[ids[1]] = adapter.LaneModel{Provider: "example-provider"}
+	delete(p.laneModels, ids[2])
 	plain := newWorld(t, true, false)
 	plain.primary(decide.Observation{State: decide.Idle})
 
@@ -104,8 +95,6 @@ func TestLaneModelsAreRecordedAFewLanesACheck(t *testing.T) {
 			t.Fatalf("first check read %d lanes", len(p.laneReads))
 		}
 	}
-	// Each lane was read exactly once in those four checks: the one that
-	// cannot be read is not asked again at every check.
 	if len(p.laneReads) != 6 {
 		t.Fatalf("reads %v", p.laneReads)
 	}
@@ -126,13 +115,10 @@ func TestLaneModelsAreRecordedAFewLanesACheck(t *testing.T) {
 	if l := by[laneModelHash(ids[2])]; l.Reported() || l.Effort != "" || l.Provider != "example-provider" || !l.ReadAt.Equal(t0) {
 		t.Fatalf("lane 2 (could not be read): on record as not reported, with its read time: %+v", l)
 	}
-	// Within the hour nothing more is read.
 	runTick(t, w, t0.Add(30*time.Minute))
 	if len(p.laneReads) != 6 {
 		t.Fatalf("read again: %v", p.laneReads[6:])
 	}
-	// An hour after their reads, the two lanes with no model are read once
-	// more; the one that can now be read gets its model.
 	p.laneModels[ids[2]] = adapter.LaneModel{Provider: "example-provider", Model: "example-model-small", Effort: "low"}
 	runTick(t, w, t0.Add(70*time.Minute))
 	again := append([]string(nil), p.laneReads[6:]...)
@@ -146,7 +132,6 @@ func TestLaneModelsAreRecordedAFewLanesACheck(t *testing.T) {
 			t.Fatalf("lane 2 after its retry: %+v", l)
 		}
 	}
-	// A lane that is no longer a direct lane leaves the record.
 	delete(p.obs.DirectChildren.States, ids[5])
 	runTick(t, w, t0.Add(75*time.Minute))
 	if f := readLaneModelRecord(t, w); len(f.Lanes) != 5 {
@@ -154,9 +139,6 @@ func TestLaneModelsAreRecordedAFewLanesACheck(t *testing.T) {
 	}
 }
 
-// Four lanes that can never be read do not take every read of every check:
-// each is asked once, recorded as not reported, and a fifth lane is read at
-// the next check.
 func TestLaneModelsUnreadableLanesDoNotStarveTheRest(t *testing.T) {
 	w, p, ids := laneModelWorld(t, 5)
 	keys := map[string]string{}
@@ -166,7 +148,7 @@ func TestLaneModelsUnreadableLanesDoNotStarveTheRest(t *testing.T) {
 		order = append(order, laneModelHash(id))
 	}
 	sort.Strings(order)
-	for _, k := range order[:4] { // the four read first, in key order
+	for _, k := range order[:4] {
 		delete(p.laneModels, keys[k])
 	}
 	runTick(t, w, t0)
@@ -184,17 +166,12 @@ func TestLaneModelsUnreadableLanesDoNotStarveTheRest(t *testing.T) {
 	}
 }
 
-// laneModelTick is a check at the point where it reads lane models, with
-// its own clock and a hard limit that leaves spare time beyond what the
-// reports still to come have reserved.
 func laneModelTick(t *testing.T, w *world, p *fakeAdapter, clock *time.Time, spare time.Duration) *tick {
 	t.Helper()
 	return &tick{ctx: context.Background(), cfg: w.cfg, loop: w.cfg.Loop, now: t0, res: &Result{},
 		opts: Options{Clock: func() time.Time { return *clock }}, deadline: clock.Add(minReportTime + spare)}
 }
 
-// With less time left than a read is worth, no lane is read and nothing is
-// recorded: the lanes wait for a later check.
 func TestLaneModelsReadNothingWithTooLittleTimeLeft(t *testing.T) {
 	for _, spare := range []time.Duration{-time.Hour, 0, minContextTime - time.Millisecond} {
 		w, p, _ := laneModelWorld(t, 3)
@@ -205,7 +182,6 @@ func TestLaneModelsReadNothingWithTooLittleTimeLeft(t *testing.T) {
 			t.Fatalf("spare %v: reads %v, record %+v", spare, p.laneReads, f)
 		}
 	}
-	// With just enough, lanes are read.
 	w, p, _ := laneModelWorld(t, 3)
 	clock := t0
 	tk := laneModelTick(t, w, p, &clock, minContextTime)
@@ -215,10 +191,6 @@ func TestLaneModelsReadNothingWithTooLittleTimeLeft(t *testing.T) {
 	}
 }
 
-// A slow BB: the read of a lane blocks until its time runs out. It is given
-// only the time the check has left, never more than laneModelTimeout; the
-// lane is recorded as not reported; and with the time gone no second lane is
-// started.
 func TestLaneModelsSlowReadIsBoundedByTheTimeLeft(t *testing.T) {
 	w, p, _ := laneModelWorld(t, 4)
 	clock := t0
@@ -234,7 +206,7 @@ func TestLaneModelsSlowReadIsBoundedByTheTimeLeft(t *testing.T) {
 		given = append(given, time.Until(deadline))
 		started := time.Now()
 		<-ctx.Done()
-		clock = clock.Add(time.Since(started)) // the check's clock moves with the wait
+		clock = clock.Add(time.Since(started))
 	}
 	started := time.Now()
 	tk.readLaneModels(p, state.Primary, p.obs)
@@ -246,7 +218,6 @@ func TestLaneModelsSlowReadIsBoundedByTheTimeLeft(t *testing.T) {
 	if f == nil || len(f.Lanes) != 1 || f.Lanes[0].Reported() || !f.Lanes[0].ReadAt.Equal(t0) {
 		t.Fatalf("record %+v", f)
 	}
-	// With plenty of time left a read still gets no more than laneModelTimeout.
 	w, p, _ = laneModelWorld(t, 1)
 	clock = t0
 	tk = laneModelTick(t, w, p, &clock, time.Hour)
@@ -258,12 +229,10 @@ func TestLaneModelsSlowReadIsBoundedByTheTimeLeft(t *testing.T) {
 	tk.readLaneModels(p, state.Primary, p.obs)
 }
 
-// A whole check whose time is used up before the lane reads still sends,
-// saves its state and reads no lane.
 func TestLaneModelsNeverHoldUpACheckThatIsOutOfTime(t *testing.T) {
 	w, p, _ := laneModelWorld(t, 3)
 	clock := time.Now()
-	p.onSend = func() { clock = clock.Add(24 * time.Hour) } // the send used the check's time up
+	p.onSend = func() { clock = clock.Add(24 * time.Hour) }
 	o := w.opts(t0)
 	o.Clock = func() time.Time { return clock }
 	res, err := Tick(context.Background(), w.cfg, o)
@@ -279,9 +248,6 @@ func TestLaneModelsNeverHoldUpACheckThatIsOutOfTime(t *testing.T) {
 	}
 }
 
-// What must leave the record alone and read no lane: a dry run, an
-// incomplete or unverified listing, a record that cannot be read, and an
-// adapter with no listing at all.
 func TestLaneModelsAreNotReadOrWritten(t *testing.T) {
 	for name, mut := range map[string]func(w *world, p *fakeAdapter, o *Options){
 		"the key off, the default": func(w *world, _ *fakeAdapter, _ *Options) { w.cfg.Loop.Agent.BB.Children = nil },
@@ -311,7 +277,6 @@ func TestLaneModelsAreNotReadOrWritten(t *testing.T) {
 	}
 }
 
-// An incomplete listing never drops what a complete one recorded.
 func TestLaneModelsSurviveAnIncompleteListing(t *testing.T) {
 	w, p, _ := laneModelWorld(t, 2)
 	runTick(t, w, t0)

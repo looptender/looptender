@@ -23,11 +23,6 @@ import (
 
 var contextTag = prompt.ContextTag(loopcontext.SchemaVersion)
 
-// The journey of TestPromptContextOffSendsMainBytes with the key on: the
-// context goes with each loop's first send and with every brief, and
-// nothing else. On the goal wake it comes after the goal context. The
-// notice-only wake never carries it. On a BB thread the wake header stays
-// the first line and the context comes after the whole message.
 func TestPromptContextOnlyWhereDue(t *testing.T) {
 	got := sentJourney(t, func(l *config.Loop) { l.PromptContext = true })
 	sends := regexp.MustCompile(`(?m)^=== `).Split(got, -1)[1:]
@@ -65,7 +60,6 @@ func TestPromptContextOnlyWhereDue(t *testing.T) {
 			t.Errorf("%s: the wake header is not first:\n%s", key, text)
 		}
 		if i := strings.Index(text, contextTag); i >= 0 {
-			// Everything the message had comes first, then the block.
 			if !strings.Contains(text[:i], "keep going") || strings.Contains(text[i:], "keep going") {
 				t.Errorf("%s: the block is not after the message:\n%s", key, text)
 			}
@@ -76,7 +70,6 @@ func TestPromptContextOnlyWhereDue(t *testing.T) {
 	}
 }
 
-// promptContextWorld is one BB loop with the key on and a primary that is idle.
 func promptContextWorld(t *testing.T) (*world, *fakeAdapter, func(time.Duration) string) {
 	t.Helper()
 	w := newWorld(t, true, false)
@@ -99,9 +92,6 @@ func promptContextWorld(t *testing.T) (*world, *fakeAdapter, func(time.Duration)
 
 func carries(text string) bool { return strings.Contains(text, contextTag) }
 
-// The context goes again after a control save (resume, a change of owner),
-// a change of its content, a failed send, and the key being turned off and
-// on; not for the figures that move with every send.
 func TestPromptContextResendRules(t *testing.T) {
 	w, p, wake := promptContextWorld(t)
 	w.cfg.Loop.Limits.MaxSends = 40
@@ -154,10 +144,6 @@ func TestPromptContextResendRules(t *testing.T) {
 	step("key on again", true)
 }
 
-// A send that carries the context records its length with the send's
-// provenance: the last prompt send, the run graph's attempt and the check's
-// incident record. A send without it records nothing. state.json keeps a
-// digest, never the text.
 func TestPromptContextBytesAreRecordedWithTheSend(t *testing.T) {
 	w, _, wake := promptContextWorld(t)
 	text := wake(0)
@@ -192,9 +178,6 @@ func TestPromptContextBytesAreRecordedWithTheSend(t *testing.T) {
 	}
 }
 
-// A headless target whose session has been reset starts a new conversation
-// on its next turn, so that turn carries the context again; the fence the
-// reset leaves is what says so.
 func TestPromptContextAfterASessionReset(t *testing.T) {
 	w := newWorld(t, true, false)
 	w.cfg.Loop.PromptContext = true
@@ -225,16 +208,12 @@ func TestPromptContextAfterASessionReset(t *testing.T) {
 	if !carries(wake(4 * time.Hour)) {
 		t.Fatal("not sent into the conversation the reset starts")
 	}
-	os.Remove(fence) // the runner consumes it when that turn starts
+	os.Remove(fence)
 	if carries(wake(6 * time.Hour)) {
 		t.Fatal("repeated after the new conversation got it")
 	}
 }
 
-// The first message of a BB thread looptender creates for a handoff carries
-// the context last, after the ownership note, and records its length. The
-// thread's identity is not known yet, so the context says so; the first wake
-// in the thread, once it is recorded, carries the context again.
 func TestPromptContextInANewThreadsFirstMessage(t *testing.T) {
 	w, _, f := newThreadWorld(t)
 	w.cfg.Loop.PromptContext = true
@@ -265,21 +244,18 @@ func TestPromptContextInANewThreadsFirstMessage(t *testing.T) {
 	}
 }
 
-// The operating window closing and opening again between two wakes does
-// not send the context again: whether the window is open now, and the text
-// that names the day's span, are left out of the comparison.
 func TestPromptContextNotResentWhenTheWindowOpens(t *testing.T) {
 	w, p, wake := promptContextWorld(t)
 	w.cfg.Loop.Window = &config.Window{TZ: "UTC", Days: map[string][]string{"Mon": {"09:00", "17:00"}, "Tue": {"09:00", "17:00"}}}
-	if !carries(wake(0)) { // Monday 12:00, inside Monday's span
+	if !carries(wake(0)) {
 		t.Fatal("first send")
 	}
-	o := w.opts(t0.Add(6 * time.Hour)) // Monday 18:00: the window is closed
+	o := w.opts(t0.Add(6 * time.Hour))
 	o.NewAdapter = func(config.Agent, string, string) (adapter.Adapter, error) { return bbNamedAdapter{p}, nil }
 	if res, err := Tick(context.Background(), w.cfg, o); err != nil || res.Action == "wake" {
 		t.Fatalf("outside the window: %+v %v", res, err)
 	}
-	if carries(wake(22 * time.Hour)) { // Tuesday 10:00, inside Tuesday's span
+	if carries(wake(22 * time.Hour)) {
 		t.Fatal("resent when the window opened again")
 	}
 }

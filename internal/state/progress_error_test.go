@@ -8,9 +8,6 @@ import (
 	"time"
 )
 
-// What status and the panel show is rebuilt from the code and positions:
-// words stored in the record are never shown, and a record with an unknown
-// code, positions out of range or another check's time shows nothing.
 func TestProgressUnavailableIsRebuiltFromItsCode(t *testing.T) {
 	dir := t.TempDir()
 	at := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -26,8 +23,6 @@ func TestProgressUnavailableIsRebuiltFromItsCode(t *testing.T) {
 		!strings.Contains(u.Fix, "git worktree repair <the worktree's path>` in the repository") {
 		t.Fatalf("%+v", u)
 	}
-	// Reading that did not finish is kept as its own code and read back
-	// with its own words.
 	write(`{"at":"2030-01-02T03:04:05Z","code":"reading_unfinished","repository":1,"repositories":1,"worktree":298,"text":"INJECTED","fix":"INJECTED"}`)
 	if u := LoadProgressUnavailable(dir, at); u == nil || u.Text != "Git did not finish reading the repository's worktrees in time (it had reached worktree 298 of `git worktree list`)" {
 		t.Fatalf("reading_unfinished: %+v", u)
@@ -44,7 +39,6 @@ func TestProgressUnavailableIsRebuiltFromItsCode(t *testing.T) {
 			t.Fatalf("%s: shown %+v", name, u)
 		}
 	}
-	// Saved and loaded round trip; nil removes the record.
 	g := &GitProgressError{Code: GitTimedOut, Repository: 1, Repositories: 1}
 	saved := ProgressUnavailableOf(g)
 	saved.At = at

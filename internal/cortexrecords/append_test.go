@@ -9,7 +9,6 @@ import (
 	"testing"
 )
 
-// Frozen digests of the fictional fixture; see docs/cortex-records.md.
 const (
 	fixtureProposalBinding   = "sha256:7701b5f19d02683847271ba9ed9c127af5ccea72b7c0facc44733c8635d5cafe"
 	fixtureEvaluationBinding = "sha256:ea64cc056ea4a225bf37cf14aa4a0e111c4c3bc1266af06b55030ca79732be8d"
@@ -19,7 +18,6 @@ func fixtureProposal() *Feedback {
 	return &Feedback{Stage: "proposal", ObservationID: "observation", SourceIDs: []string{"source-v1"}, Change: "Retain all exact-scope exception records.", Acceptance: "Baseline loses the exception; candidate retains exception and hold."}
 }
 
-// unbound is the record as a caller supplies it: the binding key left out.
 func unbound(t *testing.T, r Record) []byte {
 	t.Helper()
 	raw, err := json.Marshal(r)
@@ -73,8 +71,6 @@ func requireAppendCode(t *testing.T, files []MarkdownFile, record []byte, want R
 	}
 }
 
-// The sequential lifecycle from the fixture, written by AppendFeedback alone:
-// the filled bindings must equal the frozen fixture digests.
 func TestAppendFeedbackSequentialLifecycle(t *testing.T) {
 	files := []MarkdownFile{{"feedback.md", []byte("# Fictional feedback\n")}}
 	steps := []struct {
@@ -88,7 +84,6 @@ func TestAppendFeedbackSequentialLifecycle(t *testing.T) {
 		{unbound(t, fixtureEvaluation("")), "evaluation", "proposed", fixtureEvaluationBinding},
 		{unbound(t, fixtureDisposition("")), "disposition", "accepted", ""},
 	}
-	// A plain record cannot be appended: the writer is for feedback only.
 	requireAppendCode(t, files, steps[0].record, RefusalFeedback)
 	files[0].Content = append(files[0].Content, []byte("\n"+fence(string(steps[0].record)))...)
 	for _, s := range steps[1:] {
@@ -183,10 +178,6 @@ func TestAppendFeedbackRefusesOutOfOrderAndDangling(t *testing.T) {
 	}
 }
 
-// The binding control: a receipt pinned to another proposal's revision. A
-// writer that only concatenates (the hand-written scripts this replaces)
-// produces a file the reader refuses; AppendFeedback refuses before returning
-// content, and the same receipt with the binding left out is filled and kept.
 func TestAppendFeedbackBindingControl(t *testing.T) {
 	files := lifecycleFiles(t, 3)
 	f2 := fixtureProposal()
@@ -216,8 +207,6 @@ func TestAppendFeedbackBindingControl(t *testing.T) {
 	}
 }
 
-// A dependency edited after its receipt makes the existing set stale; append
-// refuses the whole set rather than adding to it.
 func TestAppendFeedbackRefusesStaleExistingSet(t *testing.T) {
 	files := lifecycleFiles(t, 4)
 	files[0].Content = bytes.Replace(files[0].Content, []byte("Retain all exact-scope exception records."), []byte("Retain some exception records."), 1)
@@ -236,7 +225,6 @@ func TestAppendFeedbackRefusesHiddenBlockAndBadInput(t *testing.T) {
 	}
 }
 
-// Context files are validated with the target but never returned or changed.
 func TestAppendFeedbackUsesContextFiles(t *testing.T) {
 	src := []MarkdownFile{{"feedback.md", []byte(feedbackText([]Record{feedbackRecord("observation", &Feedback{Stage: "observation"})}))}, {"memory.md", []byte(feedbackText([]Record{feedbackRecord("source-v1", nil)}))}}
 	keep := string(src[1].Content)
@@ -314,7 +302,6 @@ func TestFeedbackQueue(t *testing.T) {
 	}
 }
 
-// Text with < > & is written unescaped, and the record still validates.
 func TestAppendFeedbackKeepsHTMLCharactersReadable(t *testing.T) {
 	files := lifecycleFiles(t, 1)
 	obs := feedbackRecord("observation", &Feedback{Stage: "observation"})

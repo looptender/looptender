@@ -8,7 +8,6 @@ import (
 	"time"
 )
 
-// The live PID belongs to a disposable fixture, never an arbitrary host process.
 func TestStopRefusesLegacyLivePID(t *testing.T) {
 	root := t.TempDir()
 	owned := Dir(filepath.Join(root, "owned"))
@@ -68,7 +67,6 @@ func TestStopUsesOwnedChannelDespiteChangedSavedPID(t *testing.T) {
 	if err := owned.Stop(); err != nil {
 		t.Fatal(err)
 	}
-	// Restore the advisory PID only so the existing status API can observe exit.
 	saveStopRecord(t, owned, original.Record)
 	waitFor(t, owned, Crashed)
 	if st, err := unrelated.Status(); err != nil || st.Phase != Running {
@@ -96,8 +94,6 @@ func TestStopRejectsMismatchedKeyAndStaleAcknowledgement(t *testing.T) {
 }
 
 func TestStopAfterWrapperCrashNeverTargetsReusedPID(t *testing.T) {
-	// Retain the process returned by Start, and do not reap it until Kill. The
-	// crash injection never obtains a process handle from a persisted PID.
 	root := t.TempDir()
 	key, _ := randomStopID()
 	self, err := os.Executable()
@@ -108,7 +104,6 @@ func TestStopAfterWrapperCrashNeverTargetsReusedPID(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "prompt"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	// A wrapper runs only the turn its record names.
 	saveStopRecord(t, Dir(root), Record{StopKey: key, Liveness: livenessLock})
 	cmd, err := wrapperCommand([]string{self}, root, root, []string{envTurnKey + "=" + key, "KEEPGOING_TEST_HELPER=leaf", "KEEPGOING_TEST_RESULT=" + result}, "")
 	if err != nil {
@@ -129,8 +124,6 @@ func TestStopAfterWrapperCrashNeverTargetsReusedPID(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	// The disposable child self-exits after two seconds if wrapper death leaves
-	// it behind. No arbitrary PID or persistent provider is involved.
 	_ = cmd.Process.Kill()
 	_ = cmd.Wait()
 	unrelated := startStopFixture(t)

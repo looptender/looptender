@@ -18,7 +18,6 @@ func TestLimitWindowWords(t *testing.T) {
 			t.Errorf("%+v: kind %q model %q words %q", c, w.Kind(), w.Model(), w.Words())
 		}
 	}
-	// Anything outside the expected shape is dropped, never passed on.
 	if w := CleanLimitWindow("Seven Day!", "see https://example.com/x", "a b"); w.Known() {
 		t.Errorf("kept %+v", w)
 	}

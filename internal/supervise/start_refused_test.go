@@ -11,10 +11,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// An adapter that refuses to start a turn, because of something on this
-// machine, has sent nothing. The check spends nothing on it: no send, no
-// re-prompt and no hold however long it lasts. It is reported once, stands
-// in the state for status and doctor, and ends with the first accepted send.
 func TestARefusedStartSpendsNothingAndIsReportedOnce(t *testing.T) {
 	const reason = "the fictional binary on disk is not the one that is running: restart the daemon"
 	w := newWorld(t, true, false)
@@ -41,7 +37,6 @@ func TestARefusedStartSpendsNothingAndIsReportedOnce(t *testing.T) {
 		}
 		return n
 	}
-	// Far more checks than there are sends or re-prompts to spend.
 	for i := 0; i < 8; i++ {
 		res := check()
 		if res.Action != string(decide.Reprompt) || !strings.Contains(res.Reason, reason) || !strings.Contains(res.Reason, "nothing was sent") {
@@ -73,8 +68,6 @@ func TestARefusedStartSpendsNothingAndIsReportedOnce(t *testing.T) {
 			t.Fatalf("a refused start ended in a hold: %+v", e)
 		}
 	}
-	// The adapter starts turns again: the send is made and counted, and the
-	// refusal no longer stands.
 	p.sendErr = nil
 	if res := check(); res.Action != string(decide.Reprompt) || strings.Contains(res.Reason, "nothing was sent") {
 		t.Fatalf("%+v", res)
@@ -84,7 +77,6 @@ func TestARefusedStartSpendsNothingAndIsReportedOnce(t *testing.T) {
 	if st.StartRefused != nil || used != 1 || st.Reprompts != 1 {
 		t.Fatalf("after an accepted send: refused=%+v sends=%d re-prompts=%d", st.StartRefused, used, st.Reprompts)
 	}
-	// A second refusal later is a new one, and is reported again.
 	p.sendErr = adapter.ErrNotStarted{Reason: reason}
 	check()
 	if got := started(); got != 2 {

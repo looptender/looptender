@@ -1,7 +1,3 @@
-// Package accountuse summarizes which loops draw on each saved account, its
-// retained quota windows, projected time to limit, and shared-account warnings.
-// It is pure and read-only: it makes no provider calls, reads no files, and
-// changes no loop controls or configuration.
 package accountuse
 
 import (
@@ -18,43 +14,26 @@ import (
 )
 
 const (
-	// ObservedMaxAge is how old a route-account.json observation may be and
-	// still place a loop on an account (matching cmd/looptender/route_observed.go).
-	ObservedMaxAge = 24 * time.Hour
-	// ObservedClockSlack matches state.routeAccountClockSlack.
+	ObservedMaxAge     = 24 * time.Hour
 	ObservedClockSlack = time.Minute
 
-	// FiveHourDurationMinutes is the duration of a 5-hour quota window.
 	FiveHourDurationMinutes = int64(5 * time.Hour / time.Minute)
-	// WeeklyDurationMinutes is the duration of a 7-day quota window.
-	WeeklyDurationMinutes = int64(7 * 24 * time.Hour / time.Minute)
+	WeeklyDurationMinutes   = int64(7 * 24 * time.Hour / time.Minute)
 
-	// FiveHourSlopeWindow is the minimum trailing reading window over which the
-	// 5-hour burn slope is computed when enough history is present.
-	FiveHourSlopeWindow = 30 * time.Minute
-	// FiveHourMinSeparation is the minimum time span between the oldest and
-	// newest reading required to project a 5-hour window.
+	FiveHourSlopeWindow   = 30 * time.Minute
 	FiveHourMinSeparation = 10 * time.Minute
 
-	// SharedWarningMinLoops is the minimum number of loops drawing on one
-	// account required to raise a shared-account warning.
-	SharedWarningMinLoops = 2
-	// SharedWarningRemainingThreshold triggers a warning when remaining percent
-	// in any active window falls strictly below 15%.
+	SharedWarningMinLoops           = 2
 	SharedWarningRemainingThreshold = 15.0
-	// SharedWarningRunOutHorizon triggers a warning when a window is projected
-	// to run out before reset within 2 hours.
-	SharedWarningRunOutHorizon = 2 * time.Hour
+	SharedWarningRunOutHorizon      = 2 * time.Hour
 )
 
-// Attribution bases for placing a loop on an account.
 const (
 	BasisStated   = "stated"
 	BasisObserved = "observed"
 	BasisUnknown  = "unknown"
 )
 
-// Projection states for a quota window.
 const (
 	ProjectionProjected         = "projected"
 	ProjectionExhausted         = "exhausted"
@@ -63,22 +42,13 @@ const (
 	ProjectionUnavailable       = "unavailable"
 )
 
-// QuotaCache holds the read-only saved quota evidence, login fingerprints, and
-// optional reading history fed into Summarize.
 type QuotaCache struct {
-	// Views maps catalog entry ID -> accounts.QuotaView (as produced by
-	// accounts.QuotaViews).
-	Views map[string]accounts.QuotaView
-	// History maps catalog entry ID -> historical readings for rate projection.
-	History map[string][]WindowSample
-	// Logins maps catalog entry ID -> accounts.LoginEntry (from accounts.LoadLogins).
-	Logins map[string]accounts.LoginEntry
-	// PollingGranted maps catalog entry ID -> whether automatic usage reads are
-	// granted (display-only; never starts or authorizes reads).
+	Views          map[string]accounts.QuotaView
+	History        map[string][]WindowSample
+	Logins         map[string]accounts.LoginEntry
 	PollingGranted map[string]bool
 }
 
-// WindowSample is one timestamped usage reading of a quota window.
 type WindowSample struct {
 	Window          string
 	DurationMinutes int64
@@ -87,38 +57,27 @@ type WindowSample struct {
 	ResetsAt        *time.Time
 }
 
-// LoopObservation describes one loop's stated config account and/or observed
-// route-account.json evidence.
 type LoopObservation struct {
-	Loop             string
-	ActiveProvider   string
-	ActiveIsBB       bool
-	StatedAccountID  string
-	StatedRouteValid bool
-	// Observed is the loop's state/route-account.json record (nil when absent).
-	Observed    *state.RouteAccount
-	ObservedErr error
-	// ObservedMatchID optionally carries a pre-matched catalog entry ID from an
-	// already-validated route-account observation (useful when a caller already
-	// resolved Observed). When empty and Observed != nil, Summarize matches
-	// Observed against catalog entries using state.RouteDirectoryDigest.
+	Loop                string
+	ActiveProvider      string
+	ActiveIsBB          bool
+	StatedAccountID     string
+	StatedRouteValid    bool
+	Observed            *state.RouteAccount
+	ObservedErr         error
 	ObservedMatchID     string
 	ObservedMatchAt     *time.Time
 	ObservedMatchSource string
 }
 
-// AccountRef identifies a catalog entry without exposing its raw catalog ID or
-// filesystem directory.
 type AccountRef struct {
 	Handle string `json:"handle"`
 	Label  string `json:"label"`
 }
 
-// LoopUse describes one loop placed on an account (or unplaced with unknown
-// attribution).
 type LoopUse struct {
 	Loop           string     `json:"loop"`
-	Basis          string     `json:"basis"` // stated, observed, unknown
+	Basis          string     `json:"basis"`
 	Reason         string     `json:"reason,omitempty"`
 	Provider       string     `json:"provider,omitempty"`
 	BBThread       bool       `json:"bbThread,omitempty"`
@@ -126,9 +85,8 @@ type LoopUse struct {
 	ObservedSource string     `json:"observedSource,omitempty"`
 }
 
-// WindowProjection is the projected time to limit for one quota window.
 type WindowProjection struct {
-	State              string     `json:"state"` // projected, exhausted, stable, not_enough_readings, unavailable
+	State              string     `json:"state"`
 	Method             string     `json:"method,omitempty"`
 	Text               string     `json:"text"`
 	PercentPerHour     *float64   `json:"percentPerHour,omitempty"`
@@ -137,11 +95,10 @@ type WindowProjection struct {
 	BeforeReset        bool       `json:"beforeReset,omitempty"`
 }
 
-// WindowUse is one quota window's remaining percent, reset time, and projection.
 type WindowUse struct {
 	Bucket           string           `json:"bucket,omitempty"`
 	Name             string           `json:"name"`
-	Kind             string           `json:"kind"` // five_hour, weekly, other
+	Kind             string           `json:"kind"`
 	UsedPercent      float64          `json:"usedPercent"`
 	RemainingPercent float64          `json:"remainingPercent"`
 	DurationMinutes  *int64           `json:"durationMinutes,omitempty"`
@@ -150,8 +107,6 @@ type WindowUse struct {
 	Projection       WindowProjection `json:"projection"`
 }
 
-// AlternativeAccount names another saved account of the same provider that has
-// recorded quota headroom.
 type AlternativeAccount struct {
 	Handle           string     `json:"handle"`
 	Label            string     `json:"label"`
@@ -161,20 +116,16 @@ type AlternativeAccount struct {
 	Freshness        string     `json:"freshness"`
 }
 
-// SharedWarning is raised when >=2 loops draw on one account and either
-// remaining <15% in any active window or a window is projected to run out
-// before reset within 2h.
 type SharedWarning struct {
-	Code         string               `json:"code"` // shared_near_limit
+	Code         string               `json:"code"`
 	Loops        int                  `json:"loops"`
-	Trigger      string               `json:"trigger"` // low_remaining, run_out_soon, both
+	Trigger      string               `json:"trigger"`
 	Window       string               `json:"window"`
 	Text         string               `json:"text"`
 	Note         string               `json:"note,omitempty"`
 	Alternatives []AlternativeAccount `json:"alternatives,omitempty"`
 }
 
-// AccountUse is the cross-loop summary for one shared login / account group.
 type AccountUse struct {
 	Handle         string                    `json:"handle"`
 	Label          string                    `json:"label"`
@@ -182,7 +133,7 @@ type AccountUse struct {
 	LoginGroup     string                    `json:"loginGroup,omitempty"`
 	Entries        []AccountRef              `json:"entries"`
 	Loops          []LoopUse                 `json:"loops"`
-	QuotaState     string                    `json:"quotaState"` // reported, unavailable
+	QuotaState     string                    `json:"quotaState"`
 	QuotaReason    string                    `json:"quotaReason,omitempty"`
 	QuotaText      string                    `json:"quotaText,omitempty"`
 	Source         string                    `json:"source,omitempty"`
@@ -195,21 +146,15 @@ type AccountUse struct {
 	Warning        *SharedWarning            `json:"warning,omitempty"`
 }
 
-// Summary holds both the per-account summaries and loops whose account is
-// unknown (never placed by guess).
 type Summary struct {
 	Accounts     []AccountUse `json:"accounts"`
 	UnknownLoops []LoopUse    `json:"unknownLoops,omitempty"`
 }
 
-// Summarize builds the pure cross-loop account-use list for catalog.
 func Summarize(catalog accounts.File, caches QuotaCache, loops []LoopObservation, now time.Time) []AccountUse {
 	return SummarizeAll(catalog, caches, loops, now).Accounts
 }
 
-// SummarizeAll returns both the per-account summaries and any loops whose
-// account could not be established from stated config or valid observed
-// route-account.json.
 func SummarizeAll(catalog accounts.File, caches QuotaCache, loops []LoopObservation, now time.Time) Summary {
 	now = now.UTC()
 	type group struct {
@@ -304,8 +249,6 @@ func SummarizeAll(catalog accounts.File, caches QuotaCache, loops []LoopObservat
 				}
 				continue
 			}
-			// Prefer a "reported" view over "unavailable", and among reported
-			// views prefer the most recent retrieval time.
 			if qv.State == "reported" {
 				rt := quotaReadTime(qv)
 				if bestQV.State != "reported" || (rt != nil && rt.After(bestReadAt)) {
@@ -368,8 +311,6 @@ func SummarizeAll(catalog accounts.File, caches QuotaCache, loops []LoopObservat
 		out = append(out, au)
 	}
 
-	// Second pass: evaluate shared-account warnings and name same-provider
-	// alternatives with room.
 	for i := range out {
 		out[i].Warning = evaluateSharedWarning(i, out, now)
 	}
@@ -386,7 +327,6 @@ type loopPlacement[G any] struct {
 }
 
 func placeLoop[G comparable](lo LoopObservation, catalog accounts.File, groupByEntryID map[string]G, now time.Time) loopPlacement[G] {
-	// 1. Stated config (`account:`): valid binding wins directly.
 	if lo.StatedAccountID != "" {
 		if !lo.StatedRouteValid {
 			return loopPlacement[G]{unknownReason: "stated_route_invalid"}
@@ -405,7 +345,6 @@ func placeLoop[G comparable](lo LoopObservation, catalog accounts.File, groupByE
 		return loopPlacement[G]{unknownReason: "stated_account_missing"}
 	}
 
-	// 2. Pre-matched valid observation (if caller already resolved it).
 	if lo.ObservedMatchID != "" && lo.ObservedMatchAt != nil {
 		at := lo.ObservedMatchAt.UTC()
 		if now.Sub(at) > ObservedMaxAge || at.Sub(now) > ObservedClockSlack {
@@ -427,7 +366,6 @@ func placeLoop[G comparable](lo LoopObservation, catalog accounts.File, groupByE
 		return loopPlacement[G]{unknownReason: "no_entry", observedAt: &at, observedSource: lo.ObservedMatchSource}
 	}
 
-	// 3. Raw route-account.json observation matched against catalog entries.
 	if lo.ObservedErr != nil {
 		return loopPlacement[G]{unknownReason: "record_unreadable"}
 	}
@@ -633,7 +571,6 @@ func projectFiveHour(w WindowUse, readAt *time.Time, history []WindowSample, now
 		return WindowProjection{State: ProjectionNotEnoughReadings, Method: "five_hour_slope", Text: "not enough readings"}
 	}
 	sort.Slice(samples, func(i, j int) bool { return samples[i].At.Before(samples[j].At) })
-	// Deduplicate identical timestamps, keeping the latest entry for that timestamp.
 	dedup := samples[:0]
 	for _, s := range samples {
 		if len(dedup) > 0 && dedup[len(dedup)-1].At.Equal(s.At) {
@@ -647,7 +584,6 @@ func projectFiveHour(w WindowUse, readAt *time.Time, history []WindowSample, now
 		return WindowProjection{State: ProjectionNotEnoughReadings, Method: "five_hour_slope", Text: "not enough readings"}
 	}
 
-	// Select trailing readings covering at least the last 30 min (when available).
 	last := samples[len(samples)-1]
 	cutoff := last.At.Add(-FiveHourSlopeWindow)
 	startIdx := 0
@@ -662,7 +598,6 @@ func projectFiveHour(w WindowUse, readAt *time.Time, history []WindowSample, now
 		return WindowProjection{State: ProjectionNotEnoughReadings, Method: "five_hour_slope", Text: "not enough readings"}
 	}
 
-	// Compute linear slope (% per hour) via ordinary least squares over recent.
 	rate := olsSlopePerHour(recent)
 	if rate <= 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
 		return WindowProjection{State: ProjectionStable, Method: "five_hour_slope", Text: "not increasing"}
@@ -671,8 +606,6 @@ func projectFiveHour(w WindowUse, readAt *time.Time, history []WindowSample, now
 	if remaining < 0 {
 		remaining = 0
 	}
-	// Guard against tiny positive slopes whose remaining/rate overflows int64
-	// time.Duration (max ~2.56e6 hours) and wraps negative.
 	const maxProjectHours = 24.0 * 365.0
 	hoursLeft := remaining / rate
 	if math.IsNaN(hoursLeft) || math.IsInf(hoursLeft, 0) || hoursLeft > maxProjectHours {
@@ -807,8 +740,6 @@ func evaluateSharedWarning(idx int, all []AccountUse, now time.Time) *SharedWarn
 		trigger = "run_out_soon"
 	}
 
-	// Collect other accounts of the same provider that have room (>=15% left
-	// across active windows and not projecting run-out within 2h).
 	var alts []AlternativeAccount
 	for j, other := range all {
 		if j == idx || other.Provider != a.Provider || other.QuotaState != "reported" {

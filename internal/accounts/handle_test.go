@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-// A handle has the shape of a catalog ID, differs from it, is stable for one
-// catalog and differs across catalogs, and only its own catalog resolves it.
 func TestHandleNamesAnAccountWithoutItsID(t *testing.T) {
 	id := strings.Repeat("a", 32)
 	f := File{Salt: strings.Repeat("1", 64), Entries: []Entry{{ID: id, Label: "Example Codex", Provider: "codex"}}}

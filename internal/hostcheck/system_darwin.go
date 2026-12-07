@@ -15,9 +15,6 @@ import (
 
 func systemReaders() Readers {
 	return Readers{
-		// Listing the user's keychains asks the security daemon of the
-		// caller's session; outside a session it fails. It reads no secret
-		// and never prompts.
 		Keychain: func(ctx context.Context) error {
 			return exec.CommandContext(ctx, "/usr/bin/security", "list-keychains", "-d", "user").Run()
 		},
@@ -41,8 +38,6 @@ func systemReaders() Readers {
 	}
 }
 
-// consoleOwner: /dev/console belongs to the user logged in at the console,
-// and to root when no one is.
 func consoleOwner() (bool, bool) {
 	info, err := os.Stat("/dev/console")
 	if err != nil {
@@ -55,7 +50,6 @@ func consoleOwner() (bool, bool) {
 	return st.Uid != 0, true
 }
 
-// loadAverage reads vm.loadavg: three fixed-point loads and their scale.
 func loadAverage() (float64, error) {
 	b, err := unix.SysctlRaw("vm.loadavg")
 	if err != nil {

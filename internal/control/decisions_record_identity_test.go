@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-// fakeIdentity is a FileInfo whose identity is a name chosen by the test.
 type fakeIdentity struct{ id string }
 
 func (f fakeIdentity) Name() string       { return f.id }
@@ -19,9 +18,6 @@ func (f fakeIdentity) ModTime() time.Time { return time.Time{} }
 func (f fakeIdentity) IsDir() bool        { return true }
 func (f fakeIdentity) Sys() any           { return f.id }
 
-// TestDecisionsRecordUnderIdentity models a case-insensitive volume without
-// depending on the one the test runs on: every spelling of a folder has the
-// same identity, and only the folders listed exist.
 func TestDecisionsRecordUnderIdentity(t *testing.T) {
 	sep := string(filepath.Separator)
 	root := filepath.Join(sep+"fictional", "Config", "looptender")
@@ -61,8 +57,6 @@ func TestDecisionsRecordUnderIdentity(t *testing.T) {
 	}
 }
 
-// TestDecisionsRecordUnderCaseVariantOnDisk runs where the test's temporary
-// volume is case-insensitive, such as the default macOS volume.
 func TestDecisionsRecordUnderCaseVariantOnDisk(t *testing.T) {
 	dir := resolvedTemp(t)
 	root := filepath.Join(dir, "looptender")

@@ -11,7 +11,6 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// All events below are fictional. Reset times are arbitrary epoch seconds.
 const (
 	resultLine = `{"type":"result","subtype":"success","is_error":false,"session_id":"s","result":"OK"}`
 	eventA     = `{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1900000000,"rateLimitType":"seven_day","unifiedWindows":{"seven_day":{"utilization":0.22,"resetsAt":1900000000,"status":"allowed"}}}}`
@@ -54,13 +53,11 @@ func TestClaudeUsage(t *testing.T) {
 		{"window is not an object", `{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":0.2}}}`, nil},
 		{"missing utilization", `{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"resetsAt":1900000000,"status":"allowed"}}}}`, nil},
 		{"utilization as text", `{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"utilization":"0.2"}}}}`, nil},
-		// A percentage scale would exceed 1; it must not be read as a fraction.
 		{"utilization above one", `{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"utilization":22}}}}`, nil},
 		{"negative utilization", `{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"utilization":-0.1}}}}`, nil},
 		{"bounds are inclusive", `{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"a":{"utilization":0},"b":{"utilization":1}}}}`,
 			[]UsageWindow{{Key: "a", Used: 0}, {Key: "b", Used: 1}}},
 		{"null utilization", `{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"utilization":null,"status":"allowed"}}}}`, nil},
-		// Only utilization is required; other fields of another type are left out.
 		{"mistyped reset and status keep the window", `{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"utilization":0.4,"resetsAt":"soon","status":7}}}}`,
 			[]UsageWindow{{Key: "seven_day", Used: 0.4}}},
 		{"mistyped reset keeps a valid status", `{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"utilization":0.4,"resetsAt":{"at":1},"status":"allowed"}}}}`,
@@ -136,8 +133,6 @@ func TestStoredUsageLoadsDefensively(t *testing.T) {
 	}
 }
 
-// The identity changes with anything that decides which account a probe
-// reads, and with nothing else. It never contains the values themselves.
 func TestUsageIdentity(t *testing.T) {
 	base := func() config.Candidate {
 		c := config.Candidate{ID: "example", Probe: config.Probe{Kind: "claude", CLI: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": "/example/account-a", "EXAMPLE": "1"}}}
@@ -183,8 +178,6 @@ func TestUsageIdentity(t *testing.T) {
 	}
 }
 
-// A failure capture keeps the end of the output, where the result or error
-// event is, and never the Claude initialization message.
 func TestCaptureKeepsTheTailAndOmitsClaudeInit(t *testing.T) {
 	init := `{"type":"system","subtype":"init","cwd":"/example/private/workdir","session_id":"example-session","tools":["Example"]}`
 	retry := `{"type":"system","subtype":"api_retry","attempt":1}`
@@ -199,7 +192,6 @@ func TestCaptureKeepsTheTailAndOmitsClaudeInit(t *testing.T) {
 	if small != retry+"\n"+result {
 		t.Fatalf("small claude capture: %q", small)
 	}
-	// Other kinds keep every line; only the size is bounded, from the end.
 	if got := string(capture("codex", []byte(init+"\n"+result))); got != init+"\n"+result {
 		t.Fatalf("codex capture: %q", got)
 	}

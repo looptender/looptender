@@ -17,11 +17,6 @@ func proposeAt(n int64) *config.ContextWindow {
 	return &config.ContextWindow{ProposeHandoffAtTokens: &v}
 }
 
-// loop.context_window.propose_handoff_at_tokens is shown by status only. A
-// check decides, sends and reads exactly the same with it set or unset, on
-// an estimated reading above the threshold, as BB marks a Claude thread's
-// readings; the only difference in what it
-// saves is the proposal on the context record.
 func TestHandoffThresholdChangesNoCheck(t *testing.T) {
 	steps := []decide.Observation{
 		{State: decide.Idle},
@@ -51,7 +46,7 @@ func TestHandoffThresholdChangesNoCheck(t *testing.T) {
 			results = append(results, res)
 		}
 		st := loadState(t, w)
-		st.CheckFinishedAt = time.Time{} // wall time
+		st.CheckFinishedAt = time.Time{}
 		if st.Context == nil {
 			t.Fatal("no reading was recorded, so the comparison proves nothing")
 		}
@@ -74,9 +69,6 @@ func TestHandoffThresholdChangesNoCheck(t *testing.T) {
 	}
 }
 
-// The record keeps one proposal per crossing: the first reading at or
-// above the threshold, until a reading falls to 10% under it. A loop
-// without the key keeps none, and a new target starts with none.
 func TestHandoffProposalOnTheContextRecord(t *testing.T) {
 	threshold := int64(350_000)
 	st := state.File{}
@@ -123,11 +115,6 @@ func TestHandoffProposalOnTheContextRecord(t *testing.T) {
 	}
 }
 
-// Unsetting propose_handoff_at_tokens and setting it again to the same
-// value keeps a crossing when no check took a reading in between: no
-// reading has fallen to the re-arm level, so the crossing was already
-// proposed. A check that takes a reading while the key is unset drops it,
-// and the next crossing proposes again.
 func TestHandoffProposalWhenTheKeyIsSetAgain(t *testing.T) {
 	threshold := int64(350_000)
 	st := state.File{}
@@ -138,12 +125,9 @@ func TestHandoffProposalWhenTheKeyIsSetAgain(t *testing.T) {
 		return st.Context.HandoffProposed
 	}
 	note(0, 360_000, &threshold)
-	// Unset, then set again, with no reading taken: the next reading keeps
-	// the crossing of minute 0.
 	if h := note(1, 370_000, &threshold); h == nil || !h.At.Equal(at(0)) {
 		t.Fatalf("the key set again without a reading in between: %+v", h)
 	}
-	// A reading taken while the key is unset drops it.
 	if h := note(2, 370_000, nil); h != nil {
 		t.Fatalf("a reading with the key unset kept the crossing: %+v", h)
 	}

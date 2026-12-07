@@ -15,12 +15,11 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// contextFake is a fake adapter that can also read its context size.
 type contextFake struct {
 	*fakeAdapter
 	reading adapter.ContextReading
 	err     error
-	block   bool // wait for the check to give up
+	block   bool
 	calls   int
 }
 
@@ -35,7 +34,6 @@ func (f *contextFake) ReadContext(ctx context.Context) (adapter.ContextReading, 
 
 var sampleReading = adapter.ContextReading{UsedTokens: 48_000, WindowTokens: 200_000, Estimated: true}
 
-// contextWorld is a world whose primary can read its context size.
 func contextWorld(t *testing.T, obs decide.Observation) (*world, *contextFake) {
 	t.Helper()
 	w := newWorld(t, true, false)
@@ -49,7 +47,6 @@ func (w *world) contextOpts(now time.Time, f *contextFake) Options {
 	return o
 }
 
-// The rule for when a check reads the context, one row per case.
 func TestContextReadDue(t *testing.T) {
 	idle := decide.Observation{State: decide.Idle}
 	active := decide.Observation{State: decide.Active}
@@ -86,9 +83,6 @@ func TestContextReadDue(t *testing.T) {
 	}
 }
 
-// A send's turn that started and ended between two checks: the next idle
-// check that sends nothing reads, once, when the latest reading is not after
-// the latest send. One row per case.
 func TestContextReadDueAfterAnUnseenTurn(t *testing.T) {
 	idle := decide.Observation{State: decide.Idle}
 	act := func(a decide.Action) decide.Decision { return decide.Decision{Action: a} }
@@ -133,14 +127,11 @@ func TestContextReadDueAfterAnUnseenTurn(t *testing.T) {
 	}
 }
 
-// A wake whose turn ends before the next check: that check, idle and sending
-// nothing, reads once; the check after it does not read again.
 func TestUnseenTurnIsReadOnce(t *testing.T) {
 	w, f := contextWorld(t, decide.Observation{State: decide.Idle})
 	if res, err := Tick(context.Background(), w.cfg, w.contextOpts(t0, f)); err != nil || res.Action != "wake" || f.calls != 1 {
 		t.Fatalf("wake: %+v %v, %d reads", res, err, f.calls)
 	}
-	// Idle with a lane working: the checks below send nothing.
 	f.obs = decide.Observation{State: decide.Idle, ActiveChildren: 1, ActiveChildIDs: []string{"thr_examplelane"}}
 	for i, want := range []int{2, 2} {
 		res, err := Tick(context.Background(), w.cfg, w.contextOpts(t0.Add(time.Duration(i+1)*time.Minute), f))
@@ -172,8 +163,6 @@ func TestWakeRecordsTheContextReadingOnce(t *testing.T) {
 	}
 }
 
-// A paused, stopped or held check queries no provider, and so reads no
-// context; nor does a dry run.
 func TestHeldAndDryRunChecksReadNoContext(t *testing.T) {
 	for name, hold := range map[string]func(*control.File){
 		"paused":        func(f *control.File) { f.Paused = true },
@@ -199,8 +188,6 @@ func TestHeldAndDryRunChecksReadNoContext(t *testing.T) {
 	}
 }
 
-// An unavailable reading (older bb, a malformed answer) fails nothing, warns
-// nothing, and leaves the last reading with its own time.
 func TestUnavailableContextReadingIsQuiet(t *testing.T) {
 	w, f := contextWorld(t, decide.Observation{State: decide.Idle})
 	if _, err := Tick(context.Background(), w.cfg, w.contextOpts(t0, f)); err != nil {
@@ -217,12 +204,10 @@ func TestUnavailableContextReadingIsQuiet(t *testing.T) {
 	}
 }
 
-// A check with no room left in its budget does not start a reading, and a
-// reading that does not answer is given up within what is left.
 func TestContextReadingStaysInsideTheBudget(t *testing.T) {
 	w, f := contextWorld(t, decide.Observation{State: decide.Idle})
 	o := w.contextOpts(t0, f)
-	o.Deadline = time.Now().Add(reserveReports + minReportTime) // room for a report, none for a reading
+	o.Deadline = time.Now().Add(reserveReports + minReportTime)
 	res, err := Tick(context.Background(), w.cfg, o)
 	if err != nil || res.Action != "wake" || f.calls != 0 {
 		t.Fatalf("no room: %+v %v, %d reads", res, err, f.calls)
@@ -245,8 +230,6 @@ func TestContextReadingStaysInsideTheBudget(t *testing.T) {
 	}
 }
 
-// A check decides and acts identically whether or not a context reading
-// exists, is recorded, or is unavailable: the reading is an input to nothing.
 func TestContextReadingChangesNoDecision(t *testing.T) {
 	steps := []decide.Observation{
 		{State: decide.Idle},
@@ -284,7 +267,7 @@ func TestContextReadingChangesNoDecision(t *testing.T) {
 		}
 		out.sent = p.sent
 		out.state = loadState(t, w)
-		out.state.Context, out.state.CheckFinishedAt = nil, time.Time{} // the latter is wall time
+		out.state.Context, out.state.CheckFinishedAt = nil, time.Time{}
 		return out
 	}
 	without := run(func(p *fakeAdapter) adapter.Adapter { return p })
@@ -316,8 +299,6 @@ func jsonString(v any) string {
 	return string(b)
 }
 
-// The reading belongs to the conversation it was taken from: a change of
-// target clears it with the thread's other observations.
 func TestTargetChangeClearsTheContextReading(t *testing.T) {
 	st := state.File{}
 	st.NoteContext(state.Primary, state.ContextReading{UsedTokens: 1, WindowTokens: 2, At: t0})

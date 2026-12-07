@@ -7,9 +7,6 @@ import (
 	"strings"
 )
 
-// /proc/locks is a structured kernel interface. Match device/inode only, never
-// a name or PID. Negative results cannot prove absence across PID namespaces or
-// remote filesystems, so only a positive held result is reported on Linux.
 func inspectLinuxTable(r io.Reader, deviceMajor, deviceMinor, inode uint64) (string, string) {
 	const maxTable = 1 << 20
 	limited := &io.LimitedReader{R: r, N: maxTable + 1}
@@ -22,7 +19,7 @@ func inspectLinuxTable(r io.Reader, deviceMajor, deviceMinor, inode uint64) (str
 		fields := strings.Fields(scanner.Text())
 		if len(fields) > 1 && fields[1] == "->" {
 			continue
-		} // waiting requests hold nothing
+		}
 		if len(fields) != 8 {
 			return "unavailable", "lock_query_unknown"
 		}
@@ -52,6 +49,3 @@ func inspectLinuxTable(r io.Reader, deviceMajor, deviceMinor, inode uint64) (str
 	}
 	return "unavailable", "no_visible_lock"
 }
-
-// Keep format documentation adjacent to the reader without exposing identities
-// in its output: https://man7.org/linux/man-pages/man5/proc_locks.5.html

@@ -9,10 +9,6 @@ import (
 
 var errBBPushCLI = errors.New("BB notification executable is unavailable or conflicts with BB_CLI")
 
-// resolveBBPushCLI performs metadata-only resolution. It never probes the CLI
-// and never removes BB caller, connection or authentication environment values.
-// Resolve again immediately before launch: this is a configured-runtime check,
-// not immutable executable admission. Interpreters and wrappers remain trusted.
 func resolveBBPushCLI(selected, inherited string) (string, error) {
 	resolve := func(path string) (string, error) {
 		if !filepath.IsAbs(path) {
@@ -32,9 +28,6 @@ func resolveBBPushCLI(selected, inherited string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// Match the entrypoint's JavaScript String.trim, not Go's larger/different
-	// Unicode whitespace set. Only the comparison value changes; the literal
-	// selected path and inherited environment remain untouched.
 	inherited = strings.TrimFunc(inherited, func(r rune) bool {
 		return (r >= '\t' && r <= '\r') || r == ' ' || r == '\u00a0' ||
 			r == '\u1680' || (r >= '\u2000' && r <= '\u200a') ||

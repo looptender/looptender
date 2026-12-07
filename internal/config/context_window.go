@@ -7,23 +7,11 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// ContextWindow holds a loop's context window settings: the
-// context-threshold reset preview and the handoff proposal threshold. This
-// build acts on neither: status says what each would do, and nothing reads
-// them to decide, send or hold. Neither has a default: each is off when
-// absent, and the block needs at least one.
 type ContextWindow struct {
-	// ResetAt is the share of the conversation's context window at or above
-	// which a reset would be due, for example 0.8.
-	ResetAt *float64 `yaml:"reset_at,omitempty"`
-	// ProposeHandoffAtTokens is the context size, in tokens, at or above
-	// which status proposes handing the conversation off, for example
-	// 350000.
-	ProposeHandoffAtTokens *Tokens `yaml:"propose_handoff_at_tokens,omitempty"`
+	ResetAt                *float64 `yaml:"reset_at,omitempty"`
+	ProposeHandoffAtTokens *Tokens  `yaml:"propose_handoff_at_tokens,omitempty"`
 }
 
-// Tokens is a whole number of tokens. YAML would otherwise read 350000.5
-// as 350000 without saying so; anything but an integer is refused.
 type Tokens int64
 
 func (t *Tokens) UnmarshalYAML(n *yaml.Node) error {
@@ -38,24 +26,16 @@ func (t *Tokens) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
-// Bounds of loop.context_window.reset_at. Below half a reset gives up a
-// conversation with room left in it; above 95% the provider's own
-// compaction or limit is likely to act first.
 const (
 	ContextWindowResetAtMin = 0.5
 	ContextWindowResetAtMax = 0.95
 )
 
-// Bounds of loop.context_window.propose_handoff_at_tokens. Below 20,000 a
-// conversation has hardly started; the top is the largest window the BB
-// adapter accepts in a reading.
 const (
 	ContextWindowProposeAtMin = 20_000
 	ContextWindowProposeAtMax = 100_000_000
 )
 
-// ContextWindowProposeAt is the loop's handoff proposal threshold in
-// tokens, nil when it is not set.
 func (l Loop) ContextWindowProposeAt() *int64 {
 	if l.ContextWindow == nil || l.ContextWindow.ProposeHandoffAtTokens == nil {
 		return nil
@@ -64,7 +44,6 @@ func (l Loop) ContextWindowProposeAt() *int64 {
 	return &v
 }
 
-// ContextWindowResetAt is the loop's threshold, nil when it is not set.
 func (l Loop) ContextWindowResetAt() *float64 {
 	if l.ContextWindow == nil {
 		return nil
@@ -72,8 +51,6 @@ func (l Loop) ContextWindowResetAt() *float64 {
 	return l.ContextWindow.ResetAt
 }
 
-// contextWindowErrors checks loop.context_window. Only a loop whose agent
-// reports a context window reading may set it: BB, today.
 func (l Loop) contextWindowErrors() []error {
 	cw := l.ContextWindow
 	if cw == nil {

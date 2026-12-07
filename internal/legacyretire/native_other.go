@@ -13,7 +13,6 @@ type Process struct {
 func Inspect(int) (Process, error)                         { return Process{}, ErrUnavailable }
 func ArmNative(context.Context, Binding) (Observer, error) { return nil, ErrUnavailable }
 
-// Supported reports whether this build includes the Darwin native backend.
 func Supported() bool { return false }
 
 func ArmExitObservation(context.Context, int, [8]uint32) (ExitObservation, error) {

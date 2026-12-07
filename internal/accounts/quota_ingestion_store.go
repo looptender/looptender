@@ -10,9 +10,6 @@ import (
 	"time"
 )
 
-// No implementation exists outside fixtures. A future backend must serialize
-// with accounts.lock, bound snapshot reads, flush the replacement and establish
-// the supported filesystem's durability barrier. Injection is not certification.
 type ingestionBackend interface {
 	WithLock(func() error) error
 	ReadBounded(int) ([]byte, error)
@@ -27,8 +24,6 @@ type quotaIngestionStore struct {
 	begun   map[string]*ingestionOperation
 }
 
-// Ticket association is process-local, not reconstructed from a disk/session ID.
-// These tickets authorize only synthetic store transitions, never acquisition.
 type ingestionTicket struct {
 	owner                             *quotaIngestionStore
 	storeID, intentID, epoch, session string
@@ -65,8 +60,6 @@ type ingestionAck struct {
 }
 
 func (s *quotaIngestionStore) prepare(in ingestionInput, ticket *ingestionTicket) *ingestionOperation {
-	// Marshal now owns all nested pointers/bytes; later caller mutation cannot
-	// alter either the request identity or a retry's original publication tuple.
 	in.SessionID = s.session
 	return &ingestionOperation{owner: s, input: ingestionJSON(in), digest: ingestionHash("quota-ingestion/input/v1", ingestionJSON(in)), ticket: ticket}
 }
@@ -192,7 +185,6 @@ func (s *quotaIngestionStore) applyChecked(op *ingestionOperation, check Ingesti
 		if f.StoreID != in.StoreID {
 			return ingestionError("storeConflict")
 		}
-		// Exact applied retries are historical, never a new mutation/CAS rebase.
 		for _, m := range f.Mutations {
 			if m.OperationID == in.OperationID {
 				if m.InputSHA256 != op.digest {
@@ -322,8 +314,6 @@ func (s *quotaIngestionStore) applyChecked(op *ingestionOperation, check Ingesti
 		if e != nil {
 			return e
 		}
-		// The candidate is validated local memory, not acknowledged state. A new
-		// check must precede even process-local Begin recovery registration.
 		if check != nil {
 			epoch := in.Epoch
 			if op.ticket != nil {
@@ -333,8 +323,6 @@ func (s *quotaIngestionStore) applyChecked(op *ingestionOperation, check Ingesti
 				return err
 			}
 		}
-		// Replace may have made the entire new state visible even when it errors.
-		// No ticket/ref/failure-release acknowledgement escapes either uncertainty.
 		if in.Kind == "begin" {
 			if s.begun == nil {
 				s.begun = map[string]*ingestionOperation{}
@@ -360,10 +348,8 @@ func (s *quotaIngestionStore) applyChecked(op *ingestionOperation, check Ingesti
 	return
 }
 
-// Backend-independent copies only; no disk/transport work in this helper.
 func bytesReaderIngestion(b []byte) *bytes.Reader { return bytes.NewReader(b) }
 
-// Include tombstoned receipts in the history-derived latest-success anchor.
 func ingestionLatestReceipts(f ingestionFile) map[string]string {
 	canonical := map[string]string{}
 	for _, e := range f.Epochs {

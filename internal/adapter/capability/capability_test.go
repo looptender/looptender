@@ -25,7 +25,6 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-// root is the repository root, three directories above this package.
 const root = "../../.."
 
 func sorted(m map[string]bool) []string {
@@ -46,7 +45,6 @@ func parse(t *testing.T, rel string) *ast.File {
 	return f
 }
 
-// A new decision input must be listed here before any adapter can set it.
 func TestEveryObservationFieldIsListed(t *testing.T) {
 	fields := map[string]bool{}
 	typ := reflect.TypeOf(decide.Observation{})
@@ -60,9 +58,6 @@ func TestEveryObservationFieldIsListed(t *testing.T) {
 	}
 }
 
-// The decision engine can only act on what an adapter reports. This reads
-// each registered adapter's source and compares the Observation fields it
-// refers to, as a selector or a composite-literal key, with its Inputs.
 func TestAdapterInputsMatchTheirCode(t *testing.T) {
 	known := map[string]bool{}
 	for _, f := range ObservationFields {
@@ -76,9 +71,6 @@ func TestAdapterInputsMatchTheirCode(t *testing.T) {
 			continue
 		}
 		if spec, ok := runner.SpecFor(a.ID); ok {
-			// On the runner contract one shared runner sets the fields for
-			// every agent. Which of them an agent can produce follows from
-			// its specification, not from which file mentions a field.
 			want := append([]string{}, a.Inputs...)
 			sort.Strings(want)
 			if got := spec.ObservationInputs(); !reflect.DeepEqual(got, want) {
@@ -110,8 +102,6 @@ func TestAdapterInputsMatchTheirCode(t *testing.T) {
 	}
 }
 
-// caseStrings collects the string literals of every case clause inside the
-// named function.
 func caseStrings(t *testing.T, rel, function string) []string {
 	t.Helper()
 	found := map[string]bool{}
@@ -145,8 +135,6 @@ func TestRegisteredAdaptersMatchTheFactory(t *testing.T) {
 			want[a.ID] = true
 		}
 	}
-	// The factory names some adapters and takes the rest from the runner
-	// contract's registry.
 	built := map[string]bool{}
 	for _, name := range caseStrings(t, "internal/adapter/factory/factory.go", "New") {
 		built[name] = true
@@ -154,7 +142,6 @@ func TestRegisteredAdaptersMatchTheFactory(t *testing.T) {
 	for _, spec := range runner.Specs() {
 		built[spec.Name] = true
 	}
-	// And an agent defined in configuration, through the same runner.
 	if a, err := factory.New(definedAgent(t, ""), t.TempDir(), "primary"); err == nil && a.Name() == config.CustomAdapter {
 		built[config.CustomAdapter] = true
 	}
@@ -170,8 +157,6 @@ func TestSessionEvidenceMatchesTheCheck(t *testing.T) {
 			want[a.ID] = true
 		}
 	}
-	// The check names BB and asks the runner package which other adapters
-	// keep a saved session.
 	recorded := map[string]bool{}
 	for _, name := range caseStrings(t, "internal/supervise/graph.go", "graphSessionOf") {
 		recorded[name] = true
@@ -229,35 +214,28 @@ func TestOptionalInterfacesMatchTheAdapters(t *testing.T) {
 		if activates != a.Activator || polls != a.WakePoller {
 			t.Errorf("%s: Activator=%v WakePoller=%v; the capability table says %v and %v", a.ID, activates, polls, a.Activator, a.WakePoller)
 		}
-		// The turn_retry row must agree with what the adapter can actually do.
 		_, retries := impl.(adapter.TurnRetrier)
 		if listed := byID("turn_retry").Cells[a.ID].Status == Yes; retries != a.TurnRetrier || retries != listed {
 			t.Errorf("%s: TurnRetrier=%v; the capability table says %v and the turn_retry row says %v", a.ID, retries, a.TurnRetrier, listed)
 		}
-		// And the child_recovery row with whether it can act on a lane at all.
 		_, lanes := impl.(adapter.LaneRecoverer)
 		if listed := byID("child_recovery").Cells[a.ID].Status == Yes; lanes != a.LaneRecoverer || lanes != listed {
 			t.Errorf("%s: LaneRecoverer=%v; the capability table says %v and the child_recovery row says %v", a.ID, lanes, a.LaneRecoverer, listed)
 		}
-		// And the context row with whether it can read a context size.
 		_, reads := impl.(adapter.ContextReader)
 		if listed := byID("context").Cells[a.ID].Status == Yes; reads != a.ContextReader || reads != listed {
 			t.Errorf("%s: ContextReader=%v; the capability table says %v and the context row says %v", a.ID, reads, a.ContextReader, listed)
 		}
-		// And the stop_lanes row with whether it can stop lanes at all.
 		_, stops := impl.(adapter.LaneStopper)
 		if listed := byID("stop_lanes").Cells[a.ID].Status == Yes; stops != a.LaneStopper || stops != listed {
 			t.Errorf("%s: LaneStopper=%v; the capability table says %v and the stop_lanes row says %v", a.ID, stops, a.LaneStopper, listed)
 		}
 	}
-	// A process loop can stop only through a configured command.
 	if _, unsupported := process.New(config.Process{}).Stop(t.Context()).(adapter.ErrUnsupported); !unsupported || byID("stop").Cells["process"].Status != Partial {
 		t.Error("process stop without a stop command should be unsupported and listed as partial")
 	}
 }
 
-// Every cell is filled in, says why when it does not apply, and points at a
-// test or document that exists.
 func TestCellsAreCompleteAndTheirReferencesExist(t *testing.T) {
 	seen := map[string]bool{}
 	for _, row := range Matrix {
@@ -309,8 +287,6 @@ func TestCellsAreCompleteAndTheirReferencesExist(t *testing.T) {
 	}
 }
 
-// docs/adapters.md carries the matrix between two markers. It must be exactly
-// what the table renders.
 func TestDocumentMatchesTheTable(t *testing.T) {
 	const begin, end = "<!-- capability-matrix:begin -->\n", "<!-- capability-matrix:end -->"
 	body, err := os.ReadFile(filepath.Join(root, "docs/adapters.md"))
@@ -333,9 +309,6 @@ func TestDocumentMatchesTheTable(t *testing.T) {
 	}
 }
 
-// The shared runner refers to exactly the Observation fields a specification
-// can declare. A field added to it must be added to Spec.ObservationInputs,
-// so that it reaches the table for the agents that can produce it.
 func TestSharedRunnerInputsAreAllDeclarable(t *testing.T) {
 	known := map[string]bool{}
 	for _, f := range ObservationFields {
@@ -360,10 +333,6 @@ func TestSharedRunnerInputsAreAllDeclarable(t *testing.T) {
 	}
 }
 
-// turns are finished turns for each agent on the runner contract: a healthy
-// one, a failure with a structured code, and a failure with nothing
-// structured. With the never-run and unreadable cases they are every kind of
-// output its reader distinguishes.
 var turns = map[string][]struct {
 	out  string
 	exit string
@@ -382,13 +351,6 @@ var turns = map[string][]struct {
 	},
 }
 
-// An agent's Inputs are what its reader actually sets. Each ported agent's
-// real runner observes its turns, with the account-limit lookup answering
-// "blocked, with a reset time" for any agent that asks, and the Observation
-// fields that came back non-zero are compared with the table. So an agent
-// that starts producing a field (a reader that reports waiting, a limit
-// lookup added to a specification) fails here, and so does a table entry
-// the agent cannot produce.
 func TestPortedAgentsSetExactlyTheirInputs(t *testing.T) {
 	lookup := runner.ReadCodexLimits
 	defer func() { runner.ReadCodexLimits = lookup }()
@@ -430,7 +392,7 @@ func TestPortedAgentsSetExactlyTheirInputs(t *testing.T) {
 				}
 			}
 		}
-		observe(t.TempDir()) // never run
+		observe(t.TempDir())
 		for _, turn := range samples {
 			dir := t.TempDir()
 			for name, content := range map[string]string{"run.json": `{"pid":1,"startedAt":"2026-01-01T00:00:00Z","argv0":"absent"}`, "exit": turn.exit + "\n", "stdout": turn.out} {
@@ -439,9 +401,6 @@ func TestPortedAgentsSetExactlyTheirInputs(t *testing.T) {
 				}
 			}
 			observe(dir)
-			// Missing identity holds before an optional limit query. Retain
-			// separate coverage for the same error in a known session,
-			// where the structured lookup still supplies the reset time.
 			if err := os.WriteFile(filepath.Join(dir, "session"), []byte("00000000-0000-4000-8000-0000000000aa\n"), 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -450,36 +409,29 @@ func TestPortedAgentsSetExactlyTheirInputs(t *testing.T) {
 		if got := sorted(set); !reflect.DeepEqual(got, listed) {
 			t.Errorf("%s: its runner set Observation fields %v; the capability table lists %v", spec.Name, got, listed)
 		}
-		// An agent has child work exactly when the matrix gives it child rows.
 		for _, row := range []string{"child_awareness", "child_notice"} {
 			if has := byID(row).Cells[spec.Name].Status != NA; has != spec.Capabilities.ChildWork {
 				t.Errorf("%s: ChildWork=%v but the %s row is %s", spec.Name, spec.Capabilities.ChildWork, row, byID(row).Cells[spec.Name].Status)
 			}
 		}
-		// It can be stopped exactly when the matrix says so.
 		if listed := byID("stop").Cells[spec.Name].Status == Yes; listed != spec.Capabilities.Stoppable {
 			t.Errorf("%s: Stoppable=%v but the stop row is %s", spec.Name, spec.Capabilities.Stoppable, byID("stop").Cells[spec.Name].Status)
 		}
-		// Exact resume and structured errors likewise.
 		if listed := byID("session_resume").Cells[spec.Name].Status == Yes; listed != spec.Capabilities.ExactResume {
 			t.Errorf("%s: ExactResume=%v but the session_resume row is %s", spec.Name, spec.Capabilities.ExactResume, byID("session_resume").Cells[spec.Name].Status)
 		}
 		if listed := byID("error_classes").Cells[spec.Name].Status == Yes; listed != spec.Capabilities.StructuredErrors {
 			t.Errorf("%s: StructuredErrors=%v but the error_classes row is %s", spec.Name, spec.Capabilities.StructuredErrors, byID("error_classes").Cells[spec.Name].Status)
 		}
-		// It reports per-turn usage exactly when the matrix says so.
 		if listed := byID("turn_usage").Cells[spec.Name].Status == Yes; listed != spec.Capabilities.TurnUsage {
 			t.Errorf("%s: TurnUsage=%v but the turn_usage row is %s", spec.Name, spec.Capabilities.TurnUsage, byID("turn_usage").Cells[spec.Name].Status)
 		}
-		// Waiting on a person is structured exactly when permissions are.
 		if listed := byID("permissions").Cells[spec.Name].Status == Yes; listed != spec.Capabilities.StructuredWaiting {
 			t.Errorf("%s: StructuredWaiting=%v but the permissions row is %s", spec.Name, spec.Capabilities.StructuredWaiting, byID("permissions").Cells[spec.Name].Status)
 		}
 	}
 }
 
-// definedYAML is a loop whose agent is defined in configuration. %s is extra
-// definition text.
 const definedYAML = `version: 1
 loop:
   name: example-loop
@@ -494,7 +446,6 @@ loop:
       output: {format: json}
 %s`
 
-// definedFull declares everything a definition can: the most it can produce.
 const definedFull = `      resume: [absent-example-agent, run, --json, --session, "{session}"]
       session: {field: session}
       finished: {exit_codes: [0], field: status, equals: [ok]}
@@ -524,10 +475,6 @@ func definedRunner(t *testing.T, extra, dir string) *runner.Headless {
 	return h
 }
 
-// The custom column covers every agent defined in configuration. Its Inputs
-// are what a definition that declares everything can produce, and a
-// definition that declares less produces less: what a definition declares,
-// and nothing else, decides which fields its runner sets.
 func TestDefinedAgentsSetOnlyWhatTheyDeclare(t *testing.T) {
 	var listed []string
 	for _, a := range Adapters {
@@ -540,11 +487,6 @@ func TestDefinedAgentsSetOnlyWhatTheyDeclare(t *testing.T) {
 	if got := full.ObservationInputs(); !reflect.DeepEqual(got, listed) {
 		t.Fatalf("a full definition can produce %v; the capability table lists %v", got, listed)
 	}
-	// The same turns, read by a definition that declares everything and by
-	// one that declares nothing. The limit lookup's command does not exist,
-	// so no reset time is produced here; the runner's own fixture covers it.
-	// The last turn's saved session file is damaged and the turn reported
-	// none, so the conversation to continue cannot be named.
 	turns := []struct{ out, exit, session string }{
 		{`{"status":"ok","session":"sess_example_1"}`, "0", ""},
 		{`{"status":"needs_input","session":"sess_example_1"}`, "2", ""},
@@ -587,7 +529,6 @@ func TestDefinedAgentsSetOnlyWhatTheyDeclare(t *testing.T) {
 	if got := bare.ObservationInputs(); !reflect.DeepEqual(got, []string{"ErrorClass", "Evidence", "State"}) {
 		t.Errorf("a bare definition declares %v", got)
 	}
-	// The partial cells are the ones a declaration decides.
 	for row, declared := range map[string]bool{
 		"session_resume": full.Capabilities.ExactResume && !bare.Capabilities.ExactResume,
 		"stop":           full.Capabilities.Stoppable && !bare.Capabilities.Stoppable,

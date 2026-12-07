@@ -175,7 +175,6 @@ func TestAntigravityIgnoresModelAndToolProseForClassification(t *testing.T) {
 			t.Fatal("unverified quota text classified")
 		}
 	}
-	// A large response inside the bound is ignored, not treated as a status source.
 	result := strings.TrimSuffix(agyResult("SUCCESS"), "}}\n") + `,"response":"` + strings.Repeat("x", 128*1024) + `"}}`
 	if _, err := ParseAntigravityEvents([]byte(agyInit+result), ""); err != nil {
 		t.Fatalf("bounded ignored field rejected: %v", err)

@@ -47,24 +47,19 @@ func TestUsageRefreshRecord(t *testing.T) {
 	if _, ok := f.StoppedFor(b, usageToken("d")); ok {
 		t.Fatal("a stop for another grant matched")
 	}
-	// Bounded: the newest reads are kept.
 	if len(f.Reads) != MaxUsageReads || !f.Reads[0].At.Equal(at.Add(9*time.Minute)) {
 		t.Fatalf("reads %d from %v", len(f.Reads), f.Reads[0].At)
 	}
-	// Private, and it holds no path, label or provider text.
 	raw, err := os.ReadFile(filepath.Join(dir, UsageRefreshName))
 	st, _ := os.Stat(filepath.Join(dir, UsageRefreshName))
 	if err != nil || !config.PrivateFile(st) || strings.Contains(string(raw), "/") {
 		t.Fatalf("file %v %s", st.Mode(), raw)
 	}
-	// The polling record is not touched by any of this.
 	if _, err := os.Stat(filepath.Join(dir, UsagePollingName)); !os.IsNotExist(err) {
 		t.Fatalf("usage-polling.json written: %v", err)
 	}
 }
 
-// A record this build cannot use is refused whole, so nothing is granted or
-// read by default while it is there.
 func TestUsageRefreshRecordValidation(t *testing.T) {
 	a, g := usageToken("a"), usageToken("c")
 	head := `{"schemaVersion":1,"accountsOff":[],"granted":[],"stopped":[],"reads":[]}`
@@ -110,7 +105,6 @@ func TestUsageRefreshRecordValidation(t *testing.T) {
 			if (err == nil) != c.ok {
 				t.Fatalf("loaded %+v, error %v, want ok=%v", f, err, c.ok)
 			}
-			// A refused record is never rewritten by an update.
 			if !c.ok {
 				if err := UpdateUsageRefresh(dir, func(f *UsageRefresh) error { f.Off = true; return nil }); err == nil {
 					t.Fatal("updated over a refused record")
@@ -123,9 +117,6 @@ func TestUsageRefreshRecordValidation(t *testing.T) {
 	}
 }
 
-// ReplaceUsageRefreshOff writes "off" over a record that cannot be read, and
-// over one that can; it waits for nobody and refuses while the record is
-// being written.
 func TestReplaceUsageRefreshOff(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0o700); err != nil {

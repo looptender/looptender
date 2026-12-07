@@ -16,19 +16,15 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// fakeSuccessors stands in for bb when replacing blocked child lanes. It
-// shares the children of a fakeThreads, so moved children are seen.
 type fakeSuccessors struct {
 	*fakeThreads
-	provider   map[string]string
-	permission map[string]string
-	facts      map[string]decide.LaneFacts
-	// spawnErr fails spawns; createdAnyway still creates the thread.
+	provider      map[string]string
+	permission    map[string]string
+	facts         map[string]decide.LaneFacts
 	spawnErr      error
 	createdAnyway bool
 	successors    []bb.SpawnRequest
-	// spawnHook runs after each spawn.
-	spawnHook func()
+	spawnHook     func()
 }
 
 func (s *fakeSuccessors) InfoOf(_ context.Context, id string) (bb.ThreadInfo, error) {
@@ -62,9 +58,6 @@ func (s *fakeSuccessors) Spawn(_ context.Context, r bb.SpawnRequest) (string, er
 
 var limitedLane = decide.LaneFacts{Verified: true, Errored: true, InputKnown: true, ClassKnown: true, Class: decide.ErrRateLimit}
 
-// successorWorld: the primary (claude-code) hits its limit and hands off to
-// a thread created on codex that opts in to replacing blocked lanes. The
-// primary has lanes, some blocked on claude-code's limit.
 func successorWorld(t *testing.T, lanes int, blocked int) (*world, *fakeThreads, *fakeSuccessors) {
 	t.Helper()
 	w, _, f := newThreadWorld(t)
@@ -105,8 +98,6 @@ func successorTick(t *testing.T, w *world, f *fakeThreads, s *fakeSuccessors, at
 	return res
 }
 
-// The successor prompt puts Cortex before the earlier thread only when the
-// loop names a memory directory, and is otherwise unchanged.
 func TestSuccessorPromptCortexFirst(t *testing.T) {
 	plain := successorPrompt("example-loop", "thr_child_00", "")
 	if strings.Contains(plain, "Cortex") || !strings.HasSuffix(plain, "Continue from @thread:thr_child_00.\n") {
@@ -120,8 +111,6 @@ func TestSuccessorPromptCortexFirst(t *testing.T) {
 	}
 }
 
-// The check that replaces lanes after a handoff passes the loop's memory
-// directory to the successors' prompts.
 func TestHandoffSuccessorsPointAtCortexFirst(t *testing.T) {
 	w, f, s := successorWorld(t, 2, 2)
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -148,12 +137,9 @@ func TestHandoffSuccessorsPointAtCortexFirst(t *testing.T) {
 	}
 }
 
-// After the handoff and the child move, the next check replaces the lanes
-// blocked on the old provider's limit, and only those: one spawn each on the
-// new provider, parented to the created thread, with the fixed prompt.
 func TestBlockedLanesAreReplacedAfterAHandoff(t *testing.T) {
 	w, f, s := successorWorld(t, 4, 2)
-	successorTick(t, w, f, s, t0) // handoff and child move
+	successorTick(t, w, f, s, t0)
 	if len(s.successors) != 0 {
 		t.Fatal("replaced in the handoff check")
 	}
@@ -180,7 +166,6 @@ func TestBlockedLanesAreReplacedAfterAHandoff(t *testing.T) {
 	if st.ChildSuccessorsCreated != 2 || !st.Replaced("thr_child_00") || !st.Replaced("thr_child_01") || st.Replaced("thr_child_02") || st.ChildSuccessors.Intent != nil {
 		t.Fatalf("%+v %d", st.ChildSuccessors, st.ChildSuccessorsCreated)
 	}
-	// Nothing more on later checks, and the report says counts only.
 	successorTick(t, w, f, s, t0.Add(2*time.Minute))
 	if len(s.successors) != 2 {
 		t.Fatal("replaced twice")
@@ -192,7 +177,6 @@ func TestBlockedLanesAreReplacedAfterAHandoff(t *testing.T) {
 	}
 }
 
-// Opted out, nothing is replaced; a dry run counts and creates none.
 func TestBlockedLanesAreNotReplacedWhenOptedOutOrInADryRun(t *testing.T) {
 	w, f, s := successorWorld(t, 3, 3)
 	no := false
@@ -226,8 +210,6 @@ func TestBlockedLanesAreNotReplacedWhenOptedOutOrInADryRun(t *testing.T) {
 	}
 }
 
-// At most config.ChildSuccessorsPerRun per coordinator, and the loop's
-// lifetime limit; both are counted.
 func TestSuccessorCaps(t *testing.T) {
 	w, f, s := successorWorld(t, 8, 8)
 	successorTick(t, w, f, s, t0)
@@ -249,9 +231,6 @@ func TestSuccessorCaps(t *testing.T) {
 	}
 }
 
-// A creation whose outcome cannot be proven holds the loop for a person
-// and nothing else is created; resume looks again. A refusal proven by the
-// listing is not counted.
 func TestUnprovenSuccessorHoldsAndIsSettledByTitle(t *testing.T) {
 	w, f, s := successorWorld(t, 3, 3)
 	successorTick(t, w, f, s, t0)
@@ -264,12 +243,10 @@ func TestUnprovenSuccessorHoldsAndIsSettledByTitle(t *testing.T) {
 	if res.Action != "await_user" || !c.AwaitingUser || len(s.successors) != 1 || st.ChildSuccessors.Intent == nil || st.ChildSuccessorsCreated != 1 || !strings.Contains(res.Reason, "lane (continued, ") {
 		t.Fatalf("%+v %+v", res, st.ChildSuccessors)
 	}
-	// Held: nothing more is asked.
 	successorTick(t, w, f, s, t0.Add(2*time.Minute))
 	if len(s.successors) != 1 {
 		t.Fatal("created while held")
 	}
-	// The thread turns up under its title; resume settles it and carries on.
 	f.titles[st.ChildSuccessors.Intent.Title] = []string{"thr_found"}
 	s.spawnErr = nil
 	control.Update(w.dir, func(c *control.File) { c.AwaitingUser = false })
@@ -278,7 +255,6 @@ func TestUnprovenSuccessorHoldsAndIsSettledByTitle(t *testing.T) {
 	if st.ChildSuccessors.Replaced["thr_child_00"].Thread != "thr_found" || len(s.successors) != 3 || st.ChildSuccessorsCreated != 3 {
 		t.Fatalf("%+v %d", st.ChildSuccessors, len(s.successors))
 	}
-	// A proven refusal is uncounted.
 	r, g, z := successorWorld(t, 1, 1)
 	successorTick(t, r, g, z, t0)
 	r.adapters["claude-other"] = &fakeAdapter{obs: decide.Observation{State: decide.Idle}}
@@ -290,8 +266,6 @@ func TestUnprovenSuccessorHoldsAndIsSettledByTitle(t *testing.T) {
 	}
 }
 
-// Only lanes on another provider that are blocked on a usage limit; never
-// one waiting for a person, queued or retrying, or on the new provider.
 func TestOnlyBlockedLanesOnTheOldProviderAreReplaced(t *testing.T) {
 	w, f, s := successorWorld(t, 5, 5)
 	waiting, queued, retrying := limitedLane, limitedLane, limitedLane
@@ -305,7 +279,6 @@ func TestOnlyBlockedLanesOnTheOldProviderAreReplaced(t *testing.T) {
 	}
 }
 
-// A hold saved before the check: nothing is listed or created.
 func TestHeldLoopCreatesNoSuccessor(t *testing.T) {
 	w, f, s := successorWorld(t, 2, 2)
 	successorTick(t, w, f, s, t0)
@@ -316,8 +289,6 @@ func TestHeldLoopCreatesNoSuccessor(t *testing.T) {
 	}
 }
 
-// Lane recovery leaves a replaced lane alone: retrying it would put two
-// threads on the same work.
 func TestLaneRecoveryLeavesAReplacedLaneAlone(t *testing.T) {
 	w := newLaneWorld(t)
 	ids := laneIDs(2)
@@ -332,8 +303,6 @@ func TestLaneRecoveryLeavesAReplacedLaneAlone(t *testing.T) {
 	}
 }
 
-// noSuccessors is bb with no child lanes, for worlds that do not test
-// successors: the real bb is never run from a test.
 type noSuccessors struct{}
 
 func (noSuccessors) ListChildren(context.Context, string) ([]bb.ListedChild, error) {
@@ -350,10 +319,6 @@ func (noSuccessors) Spawn(context.Context, bb.SpawnRequest) (string, error) {
 	return "", fmt.Errorf("no spawn in this world")
 }
 
-// On by default with the candidate's own model when no child model is set;
-// a successor never gets more permission than the lane it replaces had, and
-// accept-edits when that is not reported. The created thread's first prompt
-// says what will happen to blocked and idle lanes.
 func TestSuccessorDefaultsAndPermission(t *testing.T) {
 	w, f, s := successorWorld(t, 3, 3)
 	obs := limited
@@ -384,7 +349,6 @@ func TestSuccessorDefaultsAndPermission(t *testing.T) {
 	}
 }
 
-// status-facing counts: lanes skipped at a cap are recorded.
 func TestSuccessorSkipsAtTheCapAreRecorded(t *testing.T) {
 	w, f, s := successorWorld(t, 7, 7)
 	successorTick(t, w, f, s, t0)
@@ -396,8 +360,6 @@ func TestSuccessorSkipsAtTheCapAreRecorded(t *testing.T) {
 	}
 }
 
-// Unless configured, successors run with accept-edits, whatever the
-// candidate's own permission mode.
 func TestSuccessorPermissionDefaultsToAcceptEdits(t *testing.T) {
 	w, f, s := successorWorld(t, 1, 1)
 	for i := range w.cfg.FallbackSet.Candidates {
@@ -414,11 +376,9 @@ func TestSuccessorPermissionDefaultsToAcceptEdits(t *testing.T) {
 	}
 }
 
-// Each successor is a send against loop.limits.max_sends; at the limit the
-// rest are left, uncounted, and said so.
 func TestSuccessorsCountAgainstMaxSends(t *testing.T) {
 	w, f, s := successorWorld(t, 3, 3)
-	w.cfg.Loop.Limits.MaxSends = 2 // the handoff's own thread takes one
+	w.cfg.Loop.Limits.MaxSends = 2
 	successorTick(t, w, f, s, t0)
 	w.adapters["claude-other"] = &fakeAdapter{obs: decide.Observation{State: decide.Idle}}
 	res := successorTick(t, w, f, s, t0.Add(time.Minute))
@@ -429,7 +389,6 @@ func TestSuccessorsCountAgainstMaxSends(t *testing.T) {
 	sendsUsed(t, w, 2)
 }
 
-// Review P3: never above the coordinator's own permission mode either.
 func TestSuccessorPermissionIsCappedByTheCoordinator(t *testing.T) {
 	w, f, s := successorWorld(t, 1, 1)
 	for i := range w.cfg.FallbackSet.Candidates {
@@ -446,9 +405,6 @@ func TestSuccessorPermissionIsCappedByTheCoordinator(t *testing.T) {
 	}
 }
 
-// Review P2-1: only the children the handoff moved, in one pass. A lane
-// started later under the new coordinator on the old provider that hits a
-// limit hours later gets no successor, and later checks do not look again.
 func TestSuccessorsOnlyForMovedChildrenAndOnce(t *testing.T) {
 	w, f, s := successorWorld(t, 2, 1)
 	successorTick(t, w, f, s, t0)
@@ -458,10 +414,8 @@ func TestSuccessorsOnlyForMovedChildrenAndOnce(t *testing.T) {
 	if len(s.successors) != 1 || !st.ChildSuccessors.Done {
 		t.Fatalf("%d %+v", len(s.successors), st.ChildSuccessors)
 	}
-	// A later lane under the new coordinator, on the old provider, blocked.
 	f.children["thr_created_1"] = append(f.children["thr_created_1"], bb.ListedChild{ID: "thr_later_lane"})
 	s.provider["thr_later_lane"], s.facts["thr_later_lane"] = "claude-code", limitedLane
-	// And the moved lane that was idle is now blocked too.
 	s.facts["thr_child_01"] = limitedLane
 	lists := f.childLists
 	res := successorTick(t, w, f, s, t0.Add(5*time.Hour))
@@ -470,7 +424,6 @@ func TestSuccessorsOnlyForMovedChildrenAndOnce(t *testing.T) {
 	}
 }
 
-// A pass cut short by a hold continues on a later check, then ends.
 func TestSuccessorPassCutShortContinues(t *testing.T) {
 	w, f, s := successorWorld(t, 2, 2)
 	successorTick(t, w, f, s, t0)
@@ -491,10 +444,6 @@ func TestSuccessorPassCutShortContinues(t *testing.T) {
 	}
 }
 
-// Review P2-2: a creation that provably never happened does not hold the
-// loop for good. An intent saved but never asked (the process ended before
-// bb was run), and one whose bb CLI could not start, with no thread under
-// the title, are cleared and not counted.
 func TestNeverMadeSuccessorIsCleared(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -520,7 +469,6 @@ func TestNeverMadeSuccessorIsCleared(t *testing.T) {
 			}
 		})
 	}
-	// Asked, and not found: still held for a person, as before.
 	w, f, s := successorWorld(t, 1, 1)
 	successorTick(t, w, f, s, t0)
 	st, _ := state.Load(w.dir)
@@ -532,13 +480,10 @@ func TestNeverMadeSuccessorIsCleared(t *testing.T) {
 	}
 }
 
-// Review P3: a lane in error with another class is not replaced, nor one
-// whose limit has already reset.
 func TestOnlyCurrentRateLimitsAreReplaced(t *testing.T) {
 	w, f, s := successorWorld(t, 3, 0)
 	auth, reset, current := limitedLane, limitedLane, limitedLane
 	auth.Class = decide.ErrAuth
-	// Judged by the check's time, not the wall clock.
 	reset.ResetsAt = t0.Add(-time.Hour)
 	current.ResetsAt = t0.Add(time.Hour)
 	s.facts["thr_child_00"], s.facts["thr_child_01"], s.facts["thr_child_02"] = auth, reset, current
@@ -550,9 +495,6 @@ func TestOnlyCurrentRateLimitsAreReplaced(t *testing.T) {
 	}
 }
 
-// Item 1: bb is never asked unless the save marking the intent asked
-// succeeded. A failed save ends the pass for that child; the next pass
-// clears the unasked intent (uncounted) and creates the successor once.
 func TestNoSpawnUnlessTheAskedMarkIsSaved(t *testing.T) {
 	_, f, s := successorWorld(t, 1, 1)
 	f.children["thr_coord"] = []bb.ListedChild{{ID: "thr_child_00"}}
@@ -578,8 +520,6 @@ func TestNoSpawnUnlessTheAskedMarkIsSaved(t *testing.T) {
 	}
 }
 
-// Item 2: a lane present under the created thread during the first pass
-// that the handoff did not move gets no successor.
 func TestUnmovedLaneGetsNoSuccessorInTheFirstPass(t *testing.T) {
 	w, f, s := successorWorld(t, 1, 1)
 	successorTick(t, w, f, s, t0)
@@ -592,8 +532,6 @@ func TestUnmovedLaneGetsNoSuccessorInTheFirstPass(t *testing.T) {
 	}
 }
 
-// Item 3: bb was asked and nothing is listed under the title: the intent
-// stays unsettled and every resume holds again.
 func TestAskedSuccessorNotFoundStaysUnsettled(t *testing.T) {
 	w, f, s := successorWorld(t, 1, 1)
 	successorTick(t, w, f, s, t0)
@@ -613,12 +551,9 @@ func TestAskedSuccessorNotFoundStaysUnsettled(t *testing.T) {
 	}
 }
 
-// Item 4: a moved lane that can never be inspected keeps the pass open for
-// state.MaxSuccessorInspectFailures checks, then is skipped and counted, and
-// the pass completes.
 func TestUninspectableLaneIsSkippedAfterThreeChecks(t *testing.T) {
 	w, f, s := successorWorld(t, 2, 2)
-	delete(s.provider, "thr_child_01") // thread show always fails for it
+	delete(s.provider, "thr_child_01")
 	successorTick(t, w, f, s, t0)
 	w.adapters["claude-other"] = &fakeAdapter{obs: decide.Observation{State: decide.Idle}}
 	for i := 1; i <= state.MaxSuccessorInspectFailures; i++ {
@@ -658,10 +593,6 @@ func TestLaneSuccessorCarriesSourceTitleOnce(t *testing.T) {
 	}
 }
 
-// A lane in error whose log could not be read to its end, or whose pending
-// input could not be checked, may be blocked on a limit: it is counted as
-// not inspected, never silently left out, and every lane on another provider
-// that is not counted is named with the reason.
 func TestUncountedOldProviderLanesAreNamedWithTheReason(t *testing.T) {
 	_, _, s := successorWorld(t, 7, 7)
 	unread, noInput, idle, waiting, auth, reset := limitedLane, limitedLane, decide.LaneFacts{Verified: true, InputKnown: true}, limitedLane, limitedLane, limitedLane
@@ -692,8 +623,6 @@ func TestUncountedOldProviderLanesAreNamedWithTheReason(t *testing.T) {
 	}
 }
 
-// A check's default successor maker reads whole lane logs and keeps their
-// summaries in the loop's state directory.
 func TestDefaultSuccessorsReadWholeLogsAndKeepProgress(t *testing.T) {
 	dir := t.TempDir()
 	a, ok := defaultSuccessors(dir)("bb", "thr_coordinator").(*bb.Adapter)
@@ -702,7 +631,6 @@ func TestDefaultSuccessorsReadWholeLogsAndKeepProgress(t *testing.T) {
 	}
 }
 
-// keepingSuccessors records the lanes whose summaries a pass keeps.
 type keepingSuccessors struct {
 	*fakeSuccessors
 	kept [][]string
@@ -710,8 +638,6 @@ type keepingSuccessors struct {
 
 func (k *keepingSuccessors) KeepLanes(ids []string) { k.kept = append(k.kept, ids) }
 
-// A pass keeps lane summaries only for children it may still replace: not
-// for one replaced in it, nor for one that is no longer a child.
 func TestSuccessorPassKeepsOnlyLiveLaneSummaries(t *testing.T) {
 	_, _, s := successorWorld(t, 3, 1)
 	k := &keepingSuccessors{fakeSuccessors: s}

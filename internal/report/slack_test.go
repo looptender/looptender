@@ -99,7 +99,7 @@ func TestSlackCredentialURLRefusal(t *testing.T) {
 		c.SecretEnv = ""
 		if _, err := New(c); err != nil {
 			t.Fatal(err)
-		} // no HTTP invocation
+		}
 	}
 }
 

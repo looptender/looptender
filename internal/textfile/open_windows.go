@@ -45,8 +45,6 @@ func openWindowsMode(path string, calls windowsCalls, noFollow bool) (inputFile,
 	if err != nil {
 		return nil, ErrOpen
 	}
-	// No creation, inheritance, WaitNamedPipe, retry or second pathname open.
-	// Follow symlinks; allow normal replacement while retaining this handle.
 	flags := uint32(windows.FILE_ATTRIBUTE_NORMAL)
 	if noFollow {
 		flags |= windows.FILE_FLAG_OPEN_REPARSE_POINT
@@ -81,12 +79,9 @@ func openWindowsMode(path string, calls windowsCalls, noFollow bool) (inputFile,
 			return nil, refusal
 		}
 	}
-	// Disk type alone is insufficient. readRegular checks this same handle's
-	// metadata for a regular non-directory file before any content read.
 	return calls.wrap(h, path), nil
 }
 
-// Match os.Open's long-path support before calling the native API directly.
 func windowsPath(path string) (*uint16, error) {
 	absolute, err := filepath.Abs(path)
 	if err != nil {

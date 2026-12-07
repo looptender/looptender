@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-// StatusMessage is the small, validated ordinary-message subset used only by
-// status cards. Invalid refresh evidence never rejects an unrelated update.
 type StatusMessage struct {
 	MessageID, ChatID, AuthorID, Date, ThreadID int64
 	AuthorBot                                   bool
@@ -47,8 +45,6 @@ func RefreshKeyboard(data string) []InlineKeyboardButton {
 	return []InlineKeyboardButton{{Text: "Refresh", CallbackData: data}}
 }
 
-// strictObject detects duplicate fields without retaining unknown fields after
-// validation. All inputs already fall under the transport response byte cap.
 func strictObject(raw []byte) (map[string]json.RawMessage, bool) {
 	if len(raw) == 0 || len(raw) > MaxResponseBytes {
 		return nil, false
@@ -86,7 +82,6 @@ func strictObject(raw []byte) (map[string]json.RawMessage, bool) {
 	return m, true
 }
 
-// Canonical fields must not have aliases that the legacy struct decoder folds.
 func canonicalFields(m map[string]json.RawMessage, names ...string) bool {
 	for key := range m {
 		for _, name := range names {
@@ -108,8 +103,6 @@ func optionalField(m map[string]json.RawMessage, key string, out any) bool {
 	return requiredField(m, key, out)
 }
 
-// ParseStatusMessage refuses unsupported contexts, malformed identity and
-// oversized keyboards locally. It never inspects human message text.
 func ParseStatusMessage(raw []byte) *StatusMessage {
 	m, ok := strictObject(raw)
 	if !ok {
@@ -209,8 +202,6 @@ func statusKeyboard(raw []byte) (string, bool) {
 	return data, true
 }
 
-// UnmarshalJSON preserves legacy decoding for controls. Additional strict
-// evidence is advisory to the status path only, never a batch-wide parser gate.
 func (u *Update) UnmarshalJSON(raw []byte) error {
 	type plain Update
 	var p plain
@@ -254,7 +245,6 @@ func (u *Update) UnmarshalJSON(raw []byte) error {
 		if _, exists := c["game_short_name"]; exists {
 			return nil
 		}
-		// Require canonical callback identity, including duplicate-free sender.
 		var id, data string
 		if !requiredField(c, "id", &id) || len(id) == 0 || len(id) > 256 || !requiredField(c, "data", &data) {
 			return nil

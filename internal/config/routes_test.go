@@ -92,7 +92,7 @@ func skips(s []RouteSkip) map[string]string {
 func TestStandardRoutesResolvePerLoop(t *testing.T) {
 	for _, tc := range []struct {
 		name, loop, want string
-		skipped          map[string]string // id -> a word the reason must contain
+		skipped          map[string]string
 		check            func(*testing.T, *Fallbacks)
 	}{
 		{"bb_thread", bbLoop, "large-same",
@@ -163,9 +163,6 @@ func TestStandardRoutesResolvePerLoop(t *testing.T) {
 	}
 }
 
-// A following loop must keep loading whatever state the standard list is in:
-// a failed load makes a check exit non-zero, and repeated failures make an
-// external scheduler disable itself.
 func TestStandardRoutesUnusableListNeverFailsTheLoad(t *testing.T) {
 	for _, tc := range []struct{ name, content string }{
 		{"missing", ""},
@@ -187,8 +184,6 @@ func TestStandardRoutesUnusableListNeverFailsTheLoad(t *testing.T) {
 			if err := cfg.CheckSources(); err != nil {
 				t.Fatalf("unchanged sources reported stale: %v", err)
 			}
-			// When the list becomes usable, the loaded configuration is stale, so
-			// the next check reloads it and picks the routes up.
 			if err := os.WriteFile(path, []byte(standardList), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -199,7 +194,6 @@ func TestStandardRoutesUnusableListNeverFailsTheLoad(t *testing.T) {
 			if err != nil || ids(fresh.FallbackSet) != "large-same" || fresh.RouteList.Unreadable {
 				t.Fatalf("%v %+v", err, fresh.RouteList)
 			}
-			// And a later edit or removal is noticed the same way.
 			if err := os.Remove(path); err != nil {
 				t.Fatal(err)
 			}
@@ -253,12 +247,10 @@ func TestStandardRoutesLoopKeysAreValidated(t *testing.T) {
 			}
 		})
 	}
-	// Switch-back needs a route list, and following the standard list is one.
 	cfg, err := Load(loopFile(t, bbLoop+"  switch_back: {enabled: true}\n"))
 	if err != nil || !cfg.Loop.HasRouteList() {
 		t.Fatalf("%v", err)
 	}
-	// A loop that does not follow the list never reads it.
 	t.Setenv(RoutesFileEnv, filepath.Join(t.TempDir(), "absent", RoutesFileName))
 	cfg, err = Load(loopFile(t, strings.Replace(bbLoop, "  routes: standard\n", "", 1)))
 	if err != nil || cfg.RouteList.Source != "" || cfg.RouteList.Unreadable || cfg.CheckSources() != nil {
@@ -309,8 +301,6 @@ func TestStandardRoutesFileIsValidated(t *testing.T) {
 	}
 }
 
-// A headless route on the loop's own tool keeps the loop's execution
-// settings; on the other tool only what means the same thing carries over.
 func TestHeadlessRoutesCarryTheLoopsSettings(t *testing.T) {
 	list := `version: 1
 routes:
@@ -335,8 +325,6 @@ routes:
 			t.Fatalf("same-tool settings not carried: %+v", c)
 		}
 		reasons := skips(cfg.RouteList.Skipped)
-		// The loop's budget cannot be kept on Codex, so that route is left out
-		// rather than run without it.
 		if !strings.Contains(reasons["codex-plain"], "max_budget_usd") || !strings.Contains(reasons["codex-effort"], "effort") {
 			t.Fatalf("skips: %v", reasons)
 		}
@@ -386,8 +374,6 @@ routes:
 		if c.Claude.Env["CLAUDE_CONFIG_DIR"] != "/fictional/second" {
 			t.Fatalf("%+v", c.Claude.Env)
 		}
-		// The template read back from a resolved route holds the route only,
-		// not the loop's environment, and resolves to the same route again.
 		rt, ok := RouteOf(cfg.Loop, c)
 		if !ok || rt.AccountDir != "/fictional/second" || rt.Model != "example-large" || rt.Enter != EnterHeadless {
 			t.Fatalf("%+v %t", rt, ok)
@@ -402,8 +388,6 @@ routes:
 		if !ok || string(a) != string(b) {
 			t.Fatalf("resolved again differently:\n%s\n%s", a, b)
 		}
-		// Switched off and new-conversation templates resolve, since the loop
-		// is already on them; one that no longer fits the loop does not.
 		rt.Disabled = true
 		if _, ok := ResolveSaved(cfg.Loop, rt, cfg.FallbackSet); !ok {
 			t.Fatal("a switched-off saved route was refused")
@@ -513,9 +497,6 @@ func TestStandardRoutesFileChecks(t *testing.T) {
 	})
 }
 
-// A loop that follows the list cannot be prepared for a transfer even while
-// the list is unreadable and it has no routes: when the list comes back it
-// would have a route list a transfer does not cover.
 func TestTransferRefusesAFollowingLoopWhateverTheListsState(t *testing.T) {
 	for _, content := range []string{standardList, ""} {
 		writeRoutes(t, content)
@@ -529,10 +510,6 @@ func TestTransferRefusesAFollowingLoopWhateverTheListsState(t *testing.T) {
 	}
 }
 
-// The list's location is still read under the variable's earlier name. The
-// two names set to different files are refused with their own reason, which
-// names both variables and neither file; the loop keeps its own target and
-// has no other routes, as for any unusable list.
 func TestStandardRoutesPathReadsTheEarlierName(t *testing.T) {
 	const earlier = "KEEPGOING_ROUTES_FILE"
 	old, current := filepath.Join(t.TempDir(), "user", RoutesFileName), filepath.Join(t.TempDir(), "user", RoutesFileName)
@@ -561,9 +538,6 @@ func TestStandardRoutesPathReadsTheEarlierName(t *testing.T) {
 	}
 }
 
-// The list's default place: routes.yaml in looptender/ under the user
-// configuration directory on a computer with no earlier files, and in
-// keepgoing/ once that directory exists.
 func TestStandardRoutesPathDefault(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv(RoutesFileEnv, "")
@@ -581,7 +555,6 @@ func TestStandardRoutesPathDefault(t *testing.T) {
 	if p, err := StandardRoutesPath(); err != nil || p != filepath.Join(base, "looptender", RoutesFileName) {
 		t.Fatalf("a new install: %q %v", p, err)
 	}
-	// A loop's own files in a directory of the earlier name decide nothing.
 	if err := os.MkdirAll(filepath.Join(base, "keepgoing", "example-loop"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -599,8 +572,6 @@ func TestStandardRoutesPathDefault(t *testing.T) {
 	}
 }
 
-// A stated account travels from the standard list to the resolved route and
-// back to the saved template unchanged; a route without one gains none.
 func TestStandardRoutesCarryTheStatedAccount(t *testing.T) {
 	const work = "0123456789abcdef0123456789abcdef"
 	writeRoutes(t, `version: 1
@@ -632,8 +603,6 @@ routes:
 	}
 }
 
-// A loop's first route and a fallback may each state an account by its
-// catalog ID. Leaving it out is always valid; only a malformed ID is refused.
 func TestAgentAccountIsACatalogIDWhenSet(t *testing.T) {
 	const work = "0123456789abcdef0123456789abcdef"
 	agent := "  adapter: claude\n  provider: claude-code\n  claude: {workdir: ./project}\n"

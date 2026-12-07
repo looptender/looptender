@@ -1,4 +1,3 @@
-// A fictional process command: receiving input never claims completed work.
 package main
 
 import (
@@ -17,7 +16,6 @@ func main() {
 	if len(os.Args) != 4 {
 		os.Exit(2)
 	}
-	// Bound even stdin receipt if the caller never closes its input pipe.
 	watchdog := time.AfterFunc(25*time.Second, func() { os.Exit(6) })
 	defer watchdog.Stop()
 	dir, op, address := os.Args[1], os.Args[2], os.Args[3]
@@ -36,7 +34,6 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	// Only record byte count, not input contents. This means received, not done.
 	fmt.Fprintln(f, len(input))
 	if err = f.Close(); err != nil {
 		panic(err)

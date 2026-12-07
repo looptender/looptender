@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-// A v1 end_turn response goes through the real stream gate and durable
-// checkpoint. The assignment reader exposes only reservation identity.
 func TestAntigravityAssignmentFromV1Checkpoint(t *testing.T) {
 	d, td, turn, key := inspectionFixture(t)
 	root := string(d)
@@ -136,9 +134,6 @@ func permissionRecordsFixture(t *testing.T) (Dir, Dir, string) {
 	return d, td, turn
 }
 
-// A record published or replaced while the inspection reads, after its first
-// pass, makes that read unavailable. Each change except the turn directory
-// leaves records that would read as an observed permission on their own.
 func TestHistoricalPermissionChangeDuringRead(t *testing.T) {
 	for _, change := range []string{"none", "outcome_published", "adoption_published", "session_published", "run_replaced", "turn_dir_replaced"} {
 		t.Run(change, func(t *testing.T) {
@@ -193,7 +188,6 @@ func TestHistoricalPermissionChangeDuringRead(t *testing.T) {
 			if err == nil || observed {
 				t.Fatalf("change during read accepted: observed=%t", observed)
 			}
-			// The same records, read again without a change, are observed.
 			inspectionBeforeRecheck = original
 			if observed, err := d.InspectAntigravityPermission(""); err != nil || !observed {
 				t.Fatal("settled records not observed", err)
@@ -202,10 +196,6 @@ func TestHistoricalPermissionChangeDuringRead(t *testing.T) {
 	}
 }
 
-// A turn with no confirmed start, and a directory with no current turn, read
-// as a valid absence only if the second pass finds the same records. Each
-// change publishes a confirmed start and a recorded permission interruption
-// after the first pass; read again once settled, the records are observed.
 func TestHistoricalPermissionRecheckWithoutConfirmedStart(t *testing.T) {
 	for _, state := range []string{"no_current_turn", "start_unconfirmed", "never_started"} {
 		t.Run(state, func(t *testing.T) {
@@ -259,14 +249,6 @@ func TestHistoricalPermissionRecheckWithoutConfirmedStart(t *testing.T) {
 	}
 }
 
-// A turn recorded as never started, and one whose start is not yet confirmed,
-// have no permission history while no exchange record exists: the field is
-// omitted. Once the same turn's start is confirmed and an interruption is
-// recorded, the interruption is observed and assignment review finds its
-// session, so the omission comes from the start state. Anything beside an
-// unconfirmed start, a cleared start, and run records that cannot be bound
-// (an older build's record without liveness, an abandoned run) stay
-// unavailable.
 func TestHistoricalPermissionStartStates(t *testing.T) {
 	for _, c := range []struct {
 		name  string

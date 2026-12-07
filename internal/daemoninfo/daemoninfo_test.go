@@ -187,8 +187,6 @@ func TestOptionalProcessIdentityIsAuthenticatedAndRedacted(t *testing.T) {
 	if strings.Contains(string(b), id) || strings.Contains(string(b), "processID") {
 		t.Fatal("identity persisted in endpoint")
 	}
-	// A newer client still accepts responsiveness from an older responder, and
-	// invalid optional values cannot verify a service identity.
 	for _, bad := range []string{"", "PRIVATE", strings.Repeat("0", 32)} {
 		s.mu.Lock()
 		s.snapshot.ProcessID = 0
@@ -210,10 +208,6 @@ func TestOptionalProcessIdentityIsAuthenticatedAndRedacted(t *testing.T) {
 	}
 }
 
-// A daemon that switched to a new build in place is the same process: it
-// reports the process's start and the earlier build's last pass, with the
-// switch as BuildStartedAt. Nothing later than its own start, or out of
-// order, is taken.
 func TestContinueKeepsTheProcessStartAcrossABuildSwitch(t *testing.T) {
 	dir := t.TempDir()
 	s, err := Start(dir, "example-build", false)
@@ -223,7 +217,7 @@ func TestContinueKeepsTheProcessStartAcrossABuildSwitch(t *testing.T) {
 	defer s.Close()
 	own := s.StartedAt()
 	started, passBegan, passEnded := own.Add(-6*time.Hour), own.Add(-10*time.Minute), own.Add(-9*time.Minute)
-	s.Continue(own.Add(time.Minute), time.Time{}, time.Time{}) // later than its own: ignored
+	s.Continue(own.Add(time.Minute), time.Time{}, time.Time{})
 	if !s.StartedAt().Equal(own) {
 		t.Fatal("a later start was taken")
 	}
@@ -236,13 +230,11 @@ func TestContinueKeepsTheProcessStartAcrossABuildSwitch(t *testing.T) {
 		got.LastPassStartedAt == nil || !got.LastPassStartedAt.Equal(passBegan) || got.LastPassAt == nil || !got.LastPassAt.Equal(passEnded) {
 		t.Fatalf("%+v", got)
 	}
-	// A pass of this build replaces the earlier build's.
 	s.Update("checking", nil)
 	s.Update("waiting", nil)
 	if !s.LastPassStartedAt().After(passBegan) || !s.StartedAt().Equal(started) {
 		t.Fatalf("after a pass: %v %v", s.LastPassStartedAt(), s.StartedAt())
 	}
-	// A pass that ends before the process started is not taken.
 	other, err := Start(t.TempDir(), "example-build", false)
 	if err != nil {
 		t.Fatal(err)

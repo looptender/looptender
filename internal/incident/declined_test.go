@@ -7,10 +7,6 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-// A hold for a restricted turn, the one re-prompt a person asks for by
-// resuming, the continue and the wait after a refused turn, and the question a
-// refusal streak raises each have a cause of their own in the journal, not
-// "other", and each survives the journal's allowlist.
 func TestDeclinedCauses(t *testing.T) {
 	for reason, want := range map[string]string{
 		decide.RestrictedReason:          "restricted",

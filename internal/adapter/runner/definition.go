@@ -21,14 +21,6 @@ import (
 	"github.com/looptender/looptender/internal/evidence"
 )
 
-// An agent defined in configuration becomes a Spec like a built-in one, and
-// runs through the same shared runner. Everything here reads structured
-// output only: a JSON field is compared for equality with codes the
-// definition declares, and anything else is unknown. No text is matched, no
-// shell is used, and the prompt is never an argument.
-
-// sessionToken is the shape a session identity must have to be saved and
-// passed back as an argument. It cannot begin with a hyphen.
 var sessionToken = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 
 const (
@@ -37,8 +29,6 @@ const (
 	customSessionFile   = 256
 )
 
-// specFromDefinition builds the specification and settings of a defined
-// agent. The configuration has been validated.
 func specFromDefinition(c config.Custom) (*Spec, Settings) {
 	d := c.Definition
 	set := Settings{Workdir: c.Workdir, Model: c.Values["model"], Env: c.Env, Options: c.Values}
@@ -77,7 +67,6 @@ func specFromDefinition(c config.Custom) (*Spec, Settings) {
 				for k, v := range c.Values {
 					values[k] = v
 				}
-				// A probe may use a cheaper model than the turns do.
 				if _, declared := values["model"]; declared || containsString(d.Settings, "model") {
 					values["model"] = r.Model
 				}
@@ -126,9 +115,6 @@ func containsString(list []string, s string) bool {
 
 var placeholder = regexp.MustCompile(`\{([^{}]*)\}`)
 
-// expandArgv replaces {name} with the value of that setting, {session} and
-// {prompt_file}. An optional group is left out when anything it refers to
-// has no value. Each element stays one argument: a value cannot add any.
 func expandArgv(argv config.Argv, values map[string]string, session, promptFile string) []string {
 	lookup := func(name string) string {
 		switch name {
@@ -159,8 +145,6 @@ func expandArgv(argv config.Argv, values map[string]string, session, promptFile 
 	return out
 }
 
-// jsonObjects returns the JSON objects in the output: one for the json
-// format, one per parsable line for jsonl.
 func jsonObjects(format string, stdout []byte) []map[string]any {
 	var objects []map[string]any
 	add := func(b []byte) {
@@ -179,9 +163,6 @@ func jsonObjects(format string, stdout []byte) []map[string]any {
 	return objects
 }
 
-// fieldCode reads a field by its dotted path as a code: a string shaped like
-// one, a whole number or a boolean. Anything else, including free text, is
-// absent.
 func fieldCode(o map[string]any, path string) (string, bool) {
 	var cur any = o
 	for _, name := range strings.Split(path, ".") {
@@ -208,8 +189,6 @@ func fieldCode(o map[string]any, path string) (string, bool) {
 	return "", false
 }
 
-// selectObject returns the last object the selector matches, or the last
-// object when there is no selector.
 func selectObject(objects []map[string]any, s *config.Selector) map[string]any {
 	for i := len(objects) - 1; i >= 0; i-- {
 		if s == nil {
@@ -222,8 +201,6 @@ func selectObject(objects []map[string]any, s *config.Selector) map[string]any {
 	return nil
 }
 
-// matches applies a rule: the exit code is listed, when any are, and the
-// field has one of the values, when a field is named.
 func matches(m config.Match, o map[string]any, code int, codeKnown bool) bool {
 	if len(m.ExitCodes) > 0 {
 		listed := false
@@ -241,7 +218,6 @@ func matches(m config.Match, o map[string]any, code int, codeKnown bool) bool {
 	return ok && containsString(m.Equals, v)
 }
 
-// readDefined interprets a finished turn of a defined agent.
 func readDefined(d config.Definition, workdir string, stdout []byte, code int, codeKnown bool) Reading {
 	objects := jsonObjects(d.Output.Format, stdout)
 	result := selectObject(objects, d.Output.Select)
@@ -267,9 +243,6 @@ func readDefined(d config.Definition, workdir string, stdout []byte, code int, c
 		r.Waiting = true
 		return r
 	}
-	// A refusal or a restriction the definition declares is read before the
-	// finished rule, so a turn the agent reports as finished but declined is
-	// not counted as done.
 	class, detail, classified := definedErrorClass(d, result, code, codeKnown)
 	if matches(d.Finished, result, code, codeKnown) && !(classified && config.DeclinedClass(string(class))) {
 		r.Completed = true
@@ -282,8 +255,6 @@ func readDefined(d config.Definition, workdir string, stdout []byte, code int, c
 	return r
 }
 
-// definedErrorClass reads the definition's declared error fields. Its last
-// result is false when the definition declares no structured errors.
 func definedErrorClass(d config.Definition, result map[string]any, code int, codeKnown bool) (decide.ErrorClass, evidence.Detail, bool) {
 	e := d.Errors
 	if e == nil || !d.Capabilities.StructuredErrors {
@@ -293,10 +264,6 @@ func definedErrorClass(d config.Definition, result map[string]any, code int, cod
 	if codeKnown {
 		detail.ExitCode = evidence.Number(code)
 	}
-	// The declared code decides first, then the HTTP status, then the exit
-	// code, as before; except that a restriction or a refusal in any of the
-	// three outranks whatever the others say, so no mapping of one field can
-	// turn a declined turn into a limit.
 	byCode, byStatus, byExit := decide.ErrUnknown, decide.ErrUnknown, decide.ErrUnknown
 	if e.Field != "" {
 		if v, ok := fieldCode(result, e.Field); ok {
@@ -320,8 +287,6 @@ func definedErrorClass(d config.Definition, result map[string]any, code int, cod
 	return adapter.Prefer(byCode, byStatus, byExit), evidence.Clean(detail), true
 }
 
-// readSessionFile reads a session identity the agent wrote: a small regular
-// file holding one token.
 func readSessionFile(path string) string {
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > customSessionFile {
@@ -339,8 +304,6 @@ func readSessionFile(path string) string {
 	return strings.TrimSpace(string(b))
 }
 
-// readDefinedLimits runs the definition's limit lookup and reads one JSON
-// object from it.
 func readDefinedLimits(ctx context.Context, l config.CustomLimits, c config.Custom, env []string) (Limits, error) {
 	argv := expandArgv(l.Argv, c.Values, "", "")
 	if len(argv) == 0 {
@@ -350,8 +313,6 @@ func readDefinedLimits(ctx context.Context, l config.CustomLimits, c config.Cust
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = c.Workdir
-	// A configured program: not the session the supervisor was started from;
-	// the definition's own entries come after, so they win.
 	cmd.Env = append(envvar.WithoutSupervisorSession(os.Environ()), env...)
 	cmd.Stdin = strings.NewReader("")
 	out := &boundedBuffer{limit: customLimitsOutput}
@@ -374,8 +335,6 @@ func readDefinedLimits(ctx context.Context, l config.CustomLimits, c config.Cust
 	return limits, nil
 }
 
-// fieldTime reads an RFC 3339 time or Unix seconds; zero when it is neither
-// or not a plausible time.
 func fieldTime(o map[string]any, path string) time.Time {
 	var cur any = o
 	for _, name := range strings.Split(path, ".") {
@@ -398,7 +357,6 @@ func fieldTime(o map[string]any, path string) time.Time {
 	return time.Time{}
 }
 
-// boundedBuffer keeps at most limit bytes and notes when more was written.
 type boundedBuffer struct {
 	buf   bytes.Buffer
 	limit int

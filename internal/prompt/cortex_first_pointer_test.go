@@ -11,8 +11,6 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
-// cortexFixture is a fictional loop state with a goal and, when named, a
-// project memory directory holding text looptender must never open.
 func cortexFixture(t *testing.T, named bool) (stateDir, memDir string) {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -52,15 +50,13 @@ func TestCortexFirstPointerIsBoundedAndEmptyWithoutDirectory(t *testing.T) {
 	}
 }
 
-// Every supervised wake shape carries Cortex-first exactly once when the
-// loop names a memory directory, and none does without one.
 func TestEveryWakeShapeCarriesCortexFirstOnce(t *testing.T) {
 	for _, named := range []bool{true, false} {
 		for _, c := range []struct {
 			name             string
 			promptGoal, diff bool
 			short            bool
-			wantPointer      bool // the line naming the directory, not the context-block line
+			wantPointer      bool
 		}{
 			{name: "without prompt_goal", wantPointer: true},
 			{name: "full prompt_goal", promptGoal: true},

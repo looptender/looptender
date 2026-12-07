@@ -14,12 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-// OrderFileName holds the order a person chose for showing catalog entries.
-// It is its own private file beside the catalog, not a catalog field: the
-// catalog refuses unknown fields, so an older build would stop reading a
-// catalog that carried it, and changing the order must not touch an entry's
-// revision or binding. Display order is presentation only: no route order,
-// loop or preference reads it.
 const OrderFileName = "display-order.json"
 
 const maxOrderBytes = 64 << 10
@@ -29,9 +23,6 @@ type orderFile struct {
 	IDs           []string `json:"ids"`
 }
 
-// LoadOrder returns the saved display order, or nil when none is saved. IDs
-// no longer in the catalog stay in the file until the next save and are
-// ignored by Ordered.
 func LoadOrder(dir string) ([]string, error) {
 	if checkDir(dir) != nil {
 		return nil, ErrInvalid
@@ -73,9 +64,6 @@ func LoadOrder(dir string) ([]string, error) {
 	return o.IDs, nil
 }
 
-// Ordered lists every catalog entry's ID in display order: the saved IDs
-// still in the catalog first, in their saved order, then the rest in catalog
-// order, so a new entry appears last.
 func Ordered(f File, saved []string) []string {
 	in := map[string]bool{}
 	for _, e := range f.Entries {
@@ -97,10 +85,6 @@ func Ordered(f File, saved []string) []string {
 	return out
 }
 
-// SetOrder saves ids, which must name each catalog entry at most once, as the
-// display order; entries it leaves out keep their current relative order
-// after it. It reads the catalog but never writes it, so no entry's revision,
-// binding or evidence changes. It returns the full order saved.
 func SetOrder(dir string, ids []string) ([]string, error) {
 	if checkDir(dir) != nil || len(ids) > MaxEntries {
 		return nil, ErrInvalid
@@ -119,7 +103,6 @@ func SetOrder(dir string, ids []string) ([]string, error) {
 	}
 	saved, err := LoadOrder(dir)
 	if err != nil {
-		// An unreadable order is replaced, never merged.
 		saved = nil
 	}
 	seen := map[string]bool{}
@@ -146,7 +129,6 @@ func SetOrder(dir string, ids []string) ([]string, error) {
 	return out, nil
 }
 
-// ResetOrder removes the saved order, so entries show in catalog order.
 func ResetOrder(dir string) error {
 	if checkDir(dir) != nil {
 		return ErrInvalid
@@ -159,16 +141,12 @@ func ResetOrder(dir string) error {
 		return err
 	}
 	defer held.Release()
-	// snapshot.Remove also removes the record marker WritePrivateFile leaves
-	// on Windows; with it left behind, LoadOrder reads the order as unreadable.
 	if err := snapshot.Remove(filepath.Join(dir, OrderFileName)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return ErrInvalid
 	}
 	return nil
 }
 
-// SortCards puts v's cards in display order. A card whose ID the order does
-// not name keeps its place relative to the others after the named ones.
 func SortCards(v *View, order []string) {
 	if v == nil || len(order) == 0 || len(v.Cards) < 2 {
 		return

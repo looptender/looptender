@@ -13,17 +13,11 @@ import (
 	"github.com/looptender/looptender/internal/window"
 )
 
-// PollWake asks whether a new notification warrants an early idle check. The
-// caller holds the tick lock and bounds ctx. No sends, probes, target changes,
-// reports, or progress/budget updates occur here. Tick rechecks all gates before
-// acting; a notification does not authorize an action by itself.
 func PollWake(ctx context.Context, cfg *config.Config, newAdapter factory.Func) bool {
 	ctl, err := control.Load(cfg.Loop.StateDir)
 	if err != nil || !ctl.Gate().Enabled || ctl.Stop || ctl.Paused || ctl.Completed || ctl.AwaitingUser {
 		return false
 	}
-	// Leave the deadline hold to the next ordinary tick without consuming child
-	// notices or querying a provider. Do not spin early ticks in dry-run mode.
 	if cfg.Loop.Limits.DeadlineReached(time.Now()) {
 		return false
 	}
@@ -53,11 +47,11 @@ func PollWake(ctx context.Context, cfg *config.Config, newAdapter factory.Func) 
 		fb, _ := EffectiveRoutes(cfg, st)
 		c, ok := fb.Find(st.Target())
 		if !ok || c.Disabled {
-			return false // Let the next ordinary tick resolve removed targets.
+			return false
 		}
 		var known bool
 		if agent, known = st.CandidateAgent(c); !known {
-			return false // No created thread on record; the next tick resolves it.
+			return false
 		}
 	}
 	if newAdapter == nil {
@@ -76,7 +70,5 @@ func PollWake(ctx context.Context, cfg *config.Config, newAdapter factory.Func) 
 		return false
 	}
 	d := decide.Decide(decide.Input{Control: ctl.Gate(), Obs: obs, InWindow: inWindow, ObservedOnly: config.ObservedOnly(agent.Adapter), ObservedWake: agent.WakesObserved()})
-	// Child input wins over a completion wake; let the next tick persist and
-	// report the hold rather than waiting for the normal interval.
 	return d.Action == decide.Wake || (d.Action == decide.AwaitUser && len(obs.AwaitingChildren) > 0)
 }

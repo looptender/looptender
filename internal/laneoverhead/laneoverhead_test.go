@@ -15,9 +15,6 @@ func att(id, assignment string, rev int, lane, assigned, kind, outcome string, s
 	return Attempt{ID: id, Assignment: assignment, Revision: rev, Lane: lane, AssignedLane: assigned, Kind: kind, Outcome: outcome, Started: at(start), Ended: at(end), Tokens: Tokens{Input: n(in), Output: n(out)}}
 }
 
-// fixture is a fictional workload: a docs assignment whose first revision is
-// rejected in review and reworked, and a preview assignment with a redundant
-// retry, repeated work after acceptance and a lane working it uninvited.
 func fixture() Export {
 	retry := att("w-preview-2", "preview", 1, "lane-preview", "lane-preview", "work", "accepted", 50, 60, 300, 30)
 	retry.RetryOf = "w-preview-1"
@@ -91,8 +88,6 @@ func TestAttributeQualityAndRework(t *testing.T) {
 	if !docs.Accepted || docs.LatestRevision != 2 || docs.Rejected != 1 || docs.ReworkAttempts != 1 || docs.ReworkTokens != 880 || docs.Unknown != 0 {
 		t.Fatalf("docs %+v", docs)
 	}
-	// Acceptance of revision 1 work does not count: only the latest
-	// revision's acceptance sets latency, from the first attempt's start.
 	if docs.LatencySeconds == nil || *docs.LatencySeconds != 45*60 {
 		t.Fatalf("docs latency %v", docs.LatencySeconds)
 	}
@@ -102,12 +97,8 @@ func TestAttributeQualityAndRework(t *testing.T) {
 	}
 }
 
-// The structured evidence cannot always tell waste from useful work; those
-// attempts stay unresolved rather than being counted as avoidable.
 func TestAttributeLeavesAmbiguityUnresolved(t *testing.T) {
 	x := fixture()
-	// Retry of an unknown outcome: the earlier attempt may or may not have
-	// finished, so the retry is neither redundant nor necessary.
 	x.Attempts[6].Outcome = "unknown"
 	r := Attribute(x)
 	if got := r.CategoryOf("w-preview-2"); got != UnresolvedRetry {
@@ -117,8 +108,6 @@ func TestAttributeLeavesAmbiguityUnresolved(t *testing.T) {
 		t.Fatal("unknown outcome not counted")
 	}
 
-	// No recorded owner and two lanes on one revision: unresolved, not
-	// duplicate.
 	x = fixture()
 	for i := range x.Attempts {
 		if x.Attempts[i].Assignment == "preview" {
@@ -133,15 +122,12 @@ func TestAttributeLeavesAmbiguityUnresolved(t *testing.T) {
 		t.Fatalf("unrecorded owner, owner lane: %q", got)
 	}
 
-	// A coordinator's explicit parallel declaration is not a duplicate.
 	x = fixture()
 	x.Attempts[9].DeclaredParallel = true
 	if got := Attribute(x).CategoryOf("w-preview-x"); got != DeclaredParallel {
 		t.Fatalf("declared parallel: %q", got)
 	}
 
-	// Work accepted by its lane but rejected in review is reopened: a retry
-	// of it is rework, not a redundant retry, and neither is further work.
 	x = fixture()
 	again := att("w-docs-1b", "docs", 1, "lane-docs", "lane-docs", "work", "accepted", 25, 26, 10, 1)
 	again.RetryOf = "w-docs-1"
@@ -154,7 +140,6 @@ func TestAttributeLeavesAmbiguityUnresolved(t *testing.T) {
 		t.Fatalf("work after rejected review: %q", got)
 	}
 
-	// A retry of a failed attempt is necessary rework, not redundant.
 	x = fixture()
 	x.Attempts[6].Outcome = "failed"
 	r = Attribute(x)
@@ -219,7 +204,6 @@ func TestAttributeRefusesInvalidExports(t *testing.T) {
 	}
 }
 
-// without returns the fixture with the named attempts removed.
 func without(ids ...string) Export {
 	x := fixture()
 	drop := map[string]bool{}
@@ -242,20 +226,16 @@ func TestCompare(t *testing.T) {
 		t.Fatalf("same %+v", same)
 	}
 
-	// Dropping the repeated and misassigned work keeps both acceptances.
 	c := Compare(fixture(), without("w-preview-2", "w-preview-3", "w-preview-x"))
 	if c.Status != "difference recorded" || c.RecordedTokenDelta == nil || *c.RecordedTokenDelta != -(330+550+1210) || c.AcceptedDelta != 0 {
 		t.Fatalf("trimmed %+v", c)
 	}
 
-	// Fewer tokens with lost work is not an improvement: the docs
-	// assignment loses its accepted second revision.
 	lost := Compare(fixture(), without("w-docs-2", "r-docs-2"))
 	if lost.Status != "useful work lost" || lost.RecordedTokenDelta != nil || lost.AcceptedDelta != -1 {
 		t.Fatalf("lost %+v", lost)
 	}
 
-	// More rework is a quality regression even when acceptance holds.
 	worse := fixture()
 	worse.Attempts[6].Outcome = "failed"
 	q := Compare(fixture(), worse)
@@ -287,13 +267,11 @@ func TestCompare(t *testing.T) {
 }
 
 func TestReviewDecidesAcceptance(t *testing.T) {
-	// A later rejecting review overrides an earlier accepting one.
 	x := fixture()
 	x.Attempts = append(x.Attempts, att("r-docs-3", "docs", 2, "lane-review", "lane-docs", "review", "rejected", 46, 47, 1, 1))
 	if d := assignment(Attribute(x), "docs"); d.Accepted || d.LatencySeconds != nil {
 		t.Fatalf("rejected last review: %+v", d)
 	}
-	// And a later accepting review settles it again, timed from its end.
 	x.Attempts = append(x.Attempts, att("r-docs-4", "docs", 2, "lane-review", "lane-docs", "review", "accepted", 48, 50, 1, 1))
 	if d := assignment(Attribute(x), "docs"); !d.Accepted || d.LatencySeconds == nil || *d.LatencySeconds != 50*60 {
 		t.Fatalf("accepted last review: %+v", d)
@@ -310,8 +288,6 @@ func TestZeroLengthWorkIsNotItsOwnRepeat(t *testing.T) {
 }
 
 func TestCompareGatesEachAssignmentAndUnknowns(t *testing.T) {
-	// The baseline accepts preview only; the candidate accepts docs only.
-	// The count of acceptances matches, but preview's work was lost.
 	base := without("r-docs-2")
 	base.Attempts = append(base.Attempts, att("r-docs-2", "docs", 2, "lane-review", "lane-docs", "review", "rejected", 41, 45, 400, 40))
 	cand := fixture()
@@ -325,7 +301,6 @@ func TestCompareGatesEachAssignmentAndUnknowns(t *testing.T) {
 		t.Fatalf("moved acceptance: %+v", c.Status)
 	}
 
-	// A failure relabelled unknown is not a pass.
 	b := fixture()
 	b.Attempts = append(b.Attempts, att("w-extra", "docs", 1, "lane-docs", "lane-docs", "work", "failed", 3, 4, 1, 1))
 	u := fixture()
@@ -347,7 +322,6 @@ func TestCompareWithholdsWhenReviewIsDropped(t *testing.T) {
 	if a := assignment(c.Candidate, "docs"); !a.Accepted || a.AcceptedBy != "work" {
 		t.Fatalf("candidate %+v", a)
 	}
-	// Unreviewed in both is comparable.
 	if c := Compare(cand, cand); c.Status != "difference recorded" {
 		t.Fatalf("unreviewed both: %s", c.Status)
 	}

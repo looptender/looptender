@@ -101,7 +101,6 @@ func TestLeaseRevokeDoesNotWaitForShutdown(t *testing.T) {
 		}
 	}()
 	s.EnableShutdown(func(ShutdownRequest) error { close(entered); <-unblock; return nil })
-	// Exercise the actual blocking handler on a separately owned in-memory connection.
 	c, peer := net.Pipe()
 	defer c.Close()
 	defer peer.Close()
@@ -121,7 +120,6 @@ func TestLeaseRevokeDoesNotWaitForShutdown(t *testing.T) {
 	if _, ok := l.DiagnosticLease().Sample(); ok {
 		t.Fatal("blocked callback kept lease eligible")
 	}
-	// Let the existing handler finish without changing its callback side effects.
 	close(unblock)
 	peer.Close()
 	<-done
@@ -146,8 +144,6 @@ func TestLeaseStrictDocuments(t *testing.T) {
 	}
 }
 
-// Fake responder signs deliberately adversarial private replies. No real daemon,
-// shutdown transport, process data or provider is consulted.
 func TestLeaseQueryAdversarialResponses(t *testing.T) {
 	for _, kind := range []string{"good", "wrong_directory", "wrong_lock", "replay", "oversized", "trailing", "duplicate", "endpoint_replaced", "lock_replaced", "directory_replaced", "delayed_sample"} {
 		t.Run(kind, func(t *testing.T) {

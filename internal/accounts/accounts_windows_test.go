@@ -11,9 +11,6 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-// Deterministic regression for the 8de59438 reader: os.Lstat says missing
-// after the primary is removed, while strict replacement's marker says that
-// its absence is unavailable. Before correction Load returns a new empty file.
 func TestWindowsAccountsMarkedMissingNeverResetsCatalog(t *testing.T) {
 	dir, _ := fixture(t)
 	path := filepath.Join(dir, FileName)
@@ -22,7 +19,7 @@ func TestWindowsAccountsMarkedMissingNeverResetsCatalog(t *testing.T) {
 	}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
-	} // deliberately retain marker
+	}
 	if f, err := Load(dir); err == nil {
 		t.Fatalf("marked-missing catalog became empty: %+v", f)
 	}

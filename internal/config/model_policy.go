@@ -10,51 +10,32 @@ import (
 	"strings"
 )
 
-// ModelPolicy is the person's model and effort policy for one loop: which
-// provider, model and effort levels the loop's own conversation may run on,
-// and which the conversations started under it may. It is configuration a
-// person writes. looptender reports against it and never acts on it: no
-// route, thread, lane or wake changes because of it, and nothing ranks
-// models. See docs/design/model-effort-policy.md.
 type ModelPolicy struct {
-	// Label is the person's own name for this revision of the policy.
-	Label string `yaml:"label,omitempty"`
-	// Loop covers the loop's own conversation, on whichever route it is.
-	Loop []ModelAllow `yaml:"loop,omitempty"`
-	// Lanes covers conversations started under the loop.
+	Label string       `yaml:"label,omitempty"`
+	Loop  []ModelAllow `yaml:"loop,omitempty"`
 	Lanes []ModelAllow `yaml:"lanes,omitempty"`
 }
 
-// ModelAllow is one allowed provider and model. An empty Effort allows
-// every effort level.
 type ModelAllow struct {
 	Provider string   `yaml:"provider"`
 	Model    string   `yaml:"model"`
 	Effort   []string `yaml:"effort,omitempty"`
 }
 
-// Policy roles.
 const (
 	PolicyRoleLoop  = "loop"
 	PolicyRoleLanes = "lanes"
 )
 
-// PolicyVerdict is how a provider, model and effort stand against a role.
 type PolicyVerdict string
 
 const (
-	// PolicyInside: an entry allows the provider, model and effort.
-	PolicyInside PolicyVerdict = "inside"
-	// PolicyOutside: no entry allows them.
-	PolicyOutside PolicyVerdict = "outside"
-	// PolicyNotStated: the model, or an effort an entry restricts, is not
-	// configured or not reported, so it cannot be compared.
-	PolicyNotStated PolicyVerdict = "not_stated"
-	// PolicyUnconstrained: the policy lists nothing for this role.
+	PolicyInside        PolicyVerdict = "inside"
+	PolicyOutside       PolicyVerdict = "outside"
+	PolicyNotStated     PolicyVerdict = "not_stated"
 	PolicyUnconstrained PolicyVerdict = "unconstrained"
 )
 
-// MaxModelPolicyEntries bounds the entries of one role.
 const MaxModelPolicyEntries = 32
 
 var (
@@ -104,11 +85,6 @@ func (p *ModelPolicy) validate(add func(string, ...any)) {
 	}
 }
 
-// Digest is the policy's revision: a short hash of its normalized content,
-// computed when read and stored nowhere. Entries are sorted by provider and
-// model and efforts sorted, and an empty effort list counts as none, so two
-// sections that allow the same things have the same revision. The label
-// counts.
 func (p *ModelPolicy) Digest() string {
 	norm := func(in []ModelAllow) []ModelAllow {
 		out := make([]ModelAllow, 0, len(in))
@@ -133,7 +109,6 @@ func (p *ModelPolicy) Digest() string {
 	return hex.EncodeToString(sum[:6])
 }
 
-// Entries returns the role's entries.
 func (p *ModelPolicy) Entries(role string) []ModelAllow {
 	if role == PolicyRoleLanes {
 		return p.Lanes
@@ -141,9 +116,6 @@ func (p *ModelPolicy) Entries(role string) []ModelAllow {
 	return p.Loop
 }
 
-// Check says how a provider, model and effort stand against a role. An
-// empty model cannot be compared. An empty effort cannot be compared with
-// an entry that restricts effort.
 func (p *ModelPolicy) Check(role, provider, model, effort string) PolicyVerdict {
 	entries := p.Entries(role)
 	if len(entries) == 0 {
@@ -166,7 +138,6 @@ func (p *ModelPolicy) Check(role, provider, model, effort string) PolicyVerdict 
 	return PolicyOutside
 }
 
-// Effort returns the effort level this agent targets, if configured.
 func (a Agent) Effort() string {
 	switch {
 	case a.BB != nil:
@@ -179,13 +150,8 @@ func (a Agent) Effort() string {
 	return ""
 }
 
-// PolicyRoute is one configured route, or the lanes one starts, checked
-// against the policy.
 type PolicyRoute struct {
-	// ID is the route's ID: primary or a fallback's.
-	ID string
-	// Role is loop for the conversation a route runs, or lanes for the
-	// successor lanes a new-conversation route starts for blocked lanes.
+	ID       string
 	Role     string
 	Provider string
 	Model    string
@@ -194,10 +160,6 @@ type PolicyRoute struct {
 	Verdict  PolicyVerdict
 }
 
-// ModelPolicyRoutes checks the first route, every route in the loop's list
-// (its own fallbacks or the standard list it follows, switched off or not)
-// and the successor lanes a new-conversation route starts. It is nil when
-// the loop has no policy. It reads configuration only.
 func (c *Config) ModelPolicyRoutes() []PolicyRoute {
 	p := c.Loop.ModelPolicy
 	if p == nil {
@@ -217,9 +179,6 @@ func (c *Config) ModelPolicyRoutes() []PolicyRoute {
 	return out
 }
 
-// CandidateRoutes checks one route: the conversation it runs and, for a
-// new-conversation route that replaces blocked lanes, the successor lanes
-// it starts.
 func (p *ModelPolicy) CandidateRoutes(f Candidate) []PolicyRoute {
 	check := func(role, model, effort string) PolicyRoute {
 		return PolicyRoute{ID: f.ID, Role: role, Provider: f.Provider, Model: model, Effort: effort, Disabled: f.Disabled, Verdict: p.Check(role, f.Provider, model, effort)}
@@ -232,9 +191,6 @@ func (p *ModelPolicy) CandidateRoutes(f Candidate) []PolicyRoute {
 	return out
 }
 
-// Outside keeps the routes the policy does not allow. A route whose model
-// or effort is not stated cannot be compared and is not kept: status and
-// doctor report it.
 func Outside(routes []PolicyRoute) []PolicyRoute {
 	var out []PolicyRoute
 	for _, r := range routes {

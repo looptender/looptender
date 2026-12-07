@@ -9,8 +9,6 @@ import (
 
 const maxTopicNameRunes = 128
 
-// TopicNameForLoop returns a sanitized, bounded private-chat topic title for
-// a registered loop. Pure function.
 func TopicNameForLoop(loopName string) string {
 	clean := RedactLoopName(strings.Join(strings.Fields(sanitizeInline(loopName)), " "))
 	if clean == "" {
@@ -19,10 +17,6 @@ func TopicNameForLoop(loopName string) string {
 	return TruncateRunes(clean, maxTopicNameRunes)
 }
 
-// LookupLoopByThreadID returns the mapped loop name for a private-chat topic
-// thread ID, or ("", false) when threadID is unmapped or topics are disabled.
-// If multiple names ever share a thread ID, the lexicographically first name
-// is returned deterministically. Pure function.
 func LookupLoopByThreadID(rec PairingRecord, threadID int64) (string, bool) {
 	if !rec.TopicsEnabled || threadID <= 0 || len(rec.LoopTopics) == 0 {
 		return "", false
@@ -36,8 +30,6 @@ func LookupLoopByThreadID(rec PairingRecord, threadID int64) (string, bool) {
 	return matched, matched != ""
 }
 
-// TopicSyncResult reports the outcome of syncing registered loops to
-// private-chat forum topics.
 type TopicSyncResult struct {
 	Created  map[string]int64
 	Existing map[string]int64
@@ -45,13 +37,6 @@ type TopicSyncResult struct {
 	Skipped  bool
 }
 
-// EnsureLoopTopics creates private-chat forum topics for any registered loop
-// names not already mapped in rec.LoopTopics when rec.TopicsEnabled is true.
-// When rec.TopicsEnabled is false, it makes no API calls and returns Skipped=true
-// so callers cleanly fall back to a single private DM.
-//
-// Each newly created topic is persisted atomically to dir via SavePairing
-// outside the network call so a partial failure never loses earlier mappings.
 func EnsureLoopTopics(ctx context.Context, client *Client, dir string, rec PairingRecord, loopNames []string, now time.Time) (PairingRecord, TopicSyncResult, error) {
 	res := TopicSyncResult{
 		Created:  map[string]int64{},

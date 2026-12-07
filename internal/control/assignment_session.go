@@ -7,8 +7,6 @@ import (
 	"unicode/utf8"
 )
 
-// AssignmentSession describes the evidence source, never control capabilities.
-// BB v1/v2 store the same reference in Lane and bind its parent in Binding.
 type AssignmentSession struct {
 	Backend        string `json:"backend"`
 	Reference      string `json:"reference"`
@@ -19,7 +17,7 @@ type AssignmentSession struct {
 
 type AssignmentSelection struct {
 	Lane    string             `json:"lane"`
-	State   string             `json:"state"` // observed or unavailable
+	State   string             `json:"state"`
 	Session *AssignmentSession `json:"session,omitempty"`
 }
 
@@ -97,9 +95,6 @@ func validReviewedSessions(r AssignmentRevision) bool {
 	return d == nil || d.Selected == nil || d.Selected.State != "observed" || matched
 }
 
-// An unavailable or omitted source may retain its existing obligation. Only a
-// matching observation can introduce a binding or replace it. Apply this rule
-// both when saving a review and when validating the persisted history.
 func validSessionTransitions(history []AssignmentRevision, next AssignmentRevision) bool {
 	prior := map[string]AssignmentSpec{}
 	if len(history) > 0 {
@@ -129,7 +124,6 @@ func validSessionTransitions(history []AssignmentRevision, next AssignmentRevisi
 			}
 			continue
 		}
-		// A retired ID cannot restart at revision one and accept an old handoff.
 		if !exists {
 			for _, rev := range history {
 				for _, previous := range rev.Rows {

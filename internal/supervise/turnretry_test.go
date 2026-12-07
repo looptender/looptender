@@ -17,14 +17,11 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// retryingAdapter is a fake provider that can re-run a failed turn by
-// reference. answer decides each retry; the default accepts it.
 type retryingAdapter struct {
 	*fakeAdapter
-	retries  int
-	rechecks int
-	answer   func(n int) (adapter.TurnRetry, error)
-	// stillFailed answers the status re-read; the default is still in error.
+	retries     int
+	rechecks    int
+	answer      func(n int) (adapter.TurnRetry, error)
 	stillFailed func() (bool, error)
 }
 
@@ -44,9 +41,6 @@ func (r *retryingAdapter) RetryFailedTurn(context.Context) (adapter.TurnRetry, e
 	return adapter.TurnRetry{Outcome: adapter.TurnRetried, Attempt: r.retries + 1}, nil
 }
 
-// retryWorld is a loop whose primary ended its turn in error and can retry it.
-// The world's adapter map holds *fakeAdapter, so the retrying one is supplied
-// through the tick options.
 type retryWorld struct {
 	*world
 	a *retryingAdapter
@@ -54,7 +48,7 @@ type retryWorld struct {
 
 func newRetryWorld(t *testing.T, class decide.ErrorClass) *retryWorld {
 	t.Helper()
-	w := newWorld(t, true, false) // max_reprompts 2, backoff 10m
+	w := newWorld(t, true, false)
 	w.cfg.Loop.Report = &config.Report{Events: []string{"all"}}
 	f := w.primary(decide.Observation{State: decide.Error, ErrorClass: class})
 	return &retryWorld{world: w, a: &retryingAdapter{fakeAdapter: f}}
@@ -89,10 +83,6 @@ func savedState(t *testing.T, dir string) state.File {
 	return st
 }
 
-// The stacked-prompt regression: a session that keeps failing used to receive
-// a copy of the task prompt for every recovery attempt, and all of them ran
-// when it came back. A failed turn is now retried by reference, and a loop
-// that never recovers ends in the same hold without one prompt sent.
 func TestFailedTurnIsRetriedByReferenceNotPromptedAgain(t *testing.T) {
 	for _, class := range []decide.ErrorClass{decide.ErrNetwork, decide.ErrOverloaded, decide.ErrUnknown} {
 		w := newRetryWorld(t, class)
@@ -101,7 +91,6 @@ func TestFailedTurnIsRetriedByReferenceNotPromptedAgain(t *testing.T) {
 			res := w.mustTick(t, t0.Add(time.Duration(i)*11*time.Minute))
 			actions = append(actions, res.Action+"/"+res.Recovery)
 		}
-		// Two attempts spaced by the backoff, then the ordinary hold.
 		if got := strings.Join(actions, " "); got != "reprompt/turn_retry reprompt/turn_retry await_user/ none/ none/" {
 			t.Fatalf("%s: %s", class, got)
 		}
@@ -126,8 +115,6 @@ func TestFailedTurnIsRetriedByReferenceNotPromptedAgain(t *testing.T) {
 	}
 }
 
-// Counters persist with each check, so the spacing and the cap hold across
-// restarts: every tick here loads its state from disk.
 func TestTurnRetryHonoursBackoffAcrossRestarts(t *testing.T) {
 	w := newRetryWorld(t, decide.ErrNetwork)
 	for minute := 0; minute < 10; minute++ {
@@ -151,7 +138,7 @@ func TestTurnRetryOutcomes(t *testing.T) {
 		err         error
 		stillFailed func() (bool, error)
 		prompts     int
-		counted     int // re-prompt attempts and sends spent
+		counted     int
 		tickFails   bool
 		recovery    string
 		marker      string
@@ -174,13 +161,10 @@ func TestTurnRetryOutcomes(t *testing.T) {
 			t.Fatalf("%s: %+v %v", name, res, err)
 		}
 		st := savedState(t, w.dir)
-		// One recovery attempt and one send at most. An answer that says BB did
-		// nothing for this request spends neither.
 		used, _ := state.LoadSends(w.dir)
 		if w.a.retries != 1 || len(w.a.sent) != tc.prompts || st.Reprompts != tc.counted || used != int64(tc.counted) || (tc.counted == 1) != st.LastRepromptAt.Equal(t0) {
 			t.Fatalf("%s: retries %d prompts %d reprompts %d sends used %d", name, w.a.retries, len(w.a.sent), st.Reprompts, used)
 		}
-		// The status is re-read only when BB says there is no failed turn.
 		if (w.a.rechecks == 1) != (tc.answer.Outcome == adapter.TurnRetryNothing) {
 			t.Fatalf("%s: %d status re-reads", name, w.a.rechecks)
 		}
@@ -193,7 +177,6 @@ func TestTurnRetryOutcomes(t *testing.T) {
 		if j, _ := incident.Load(w.dir); j.Records[0].TurnRetry != tc.marker {
 			t.Fatalf("%s: incident marker %s", name, j.Records[0].TurnRetry)
 		}
-		// A counted attempt starts the backoff: nothing more is asked or sent inside it.
 		if tc.counted == 1 {
 			w.mustTick(t, t0.Add(5*time.Minute))
 			if w.a.retries != 1 || len(w.a.sent) != tc.prompts {
@@ -201,7 +184,6 @@ func TestTurnRetryOutcomes(t *testing.T) {
 			}
 		}
 	}
-	// A provider that refuses every retry still ends in the hold, never a prompt.
 	w := newRetryWorld(t, decide.ErrUnknown)
 	w.a.answer = func(int) (adapter.TurnRetry, error) { return adapter.TurnRetry{}, refused }
 	var last Result
@@ -214,10 +196,6 @@ func TestTurnRetryOutcomes(t *testing.T) {
 	}
 }
 
-// BB answers "no failed turn" for a thread that is no longer in error. If
-// BB's own retry or a person restarted it between the observation and the
-// call, the prompt would steer a live turn. The status is read again, and a
-// session that recovered is left alone, at no cost, however often it happens.
 func TestNoFailedTurnOnARecoveredSessionSendsNothing(t *testing.T) {
 	w := newRetryWorld(t, decide.ErrNetwork)
 	w.cfg.Loop.Limits.MaxSends = 3
@@ -237,10 +215,6 @@ func TestNoFailedTurnOnARecoveredSessionSendsNothing(t *testing.T) {
 	}
 }
 
-// A turn retry has no text to carry the errored-children notice. A re-prompt
-// carries it when a direct child has newly entered error, so the retry is
-// followed by the short notice-only message, never by the task prompt, and
-// the notice is recorded as announced exactly as when a prompt carries it.
 func TestTurnRetryIsFollowedByTheChildErrorNotice(t *testing.T) {
 	errored := decide.Observation{State: decide.Error, ErrorClass: decide.ErrNetwork, ErroredChildren: []string{"thr_child_one", "thr_child_two"}}
 
@@ -261,7 +235,6 @@ func TestTurnRetryIsFollowedByTheChildErrorNotice(t *testing.T) {
 		t.Fatalf("announced %v attempts %d reprompts %d", st.ChildErrorsAnnounced, st.ChildErrorNoticeAttempts, st.Reprompts)
 	}
 
-	// A notice the adapter rejects is counted for a later wake, not marked announced.
 	w = newRetryWorld(t, decide.ErrNetwork)
 	w.a.obs = errored
 	w.a.sendErr = errors.New("send failed")
@@ -272,8 +245,6 @@ func TestTurnRetryIsFollowedByTheChildErrorNotice(t *testing.T) {
 		t.Fatalf("announced %v attempts %d", st.ChildErrorsAnnounced, st.ChildErrorNoticeAttempts)
 	}
 
-	// Nothing was retried, so nothing is announced: a refusal, a queued retry
-	// of someone else's, and a recovered session send no notice either.
 	for name, answer := range map[string]func(int) (adapter.TurnRetry, error){
 		"refused": func(int) (adapter.TurnRetry, error) { return adapter.TurnRetry{}, errors.New("refused") },
 		"already queued": func(int) (adapter.TurnRetry, error) {
@@ -287,7 +258,6 @@ func TestTurnRetryIsFollowedByTheChildErrorNotice(t *testing.T) {
 			t.Fatalf("%s: sent %v", name, w.a.sent)
 		}
 	}
-	// With no allowance left for it, the notice waits and the retry stands.
 	w = newRetryWorld(t, decide.ErrNetwork)
 	w.cfg.Loop.Limits.MaxSends = 1
 	w.a.obs = errored
@@ -295,8 +265,6 @@ func TestTurnRetryIsFollowedByTheChildErrorNotice(t *testing.T) {
 		t.Fatalf("%+v retries %d sent %d", res, w.a.retries, len(w.a.sent))
 	}
 
-	// Children already announced are not announced again: the next retry,
-	// after the backoff, is followed by nothing.
 	w = newRetryWorld(t, decide.ErrNetwork)
 	w.cfg.Loop.Limits.MaxSends = 5
 	w.a.obs = errored
@@ -304,14 +272,12 @@ func TestTurnRetryIsFollowedByTheChildErrorNotice(t *testing.T) {
 	if res := w.mustTick(t, t0.Add(11*time.Minute)); res.Action != "reprompt" || w.a.retries != 2 || len(w.a.sent) != 1 || res.ChildErrorNote {
 		t.Fatalf("%+v retries %d sent %v", res, w.a.retries, w.a.sent)
 	}
-	// With no errored child the retry stands alone.
 	w = newRetryWorld(t, decide.ErrNetwork)
 	if res := w.mustTick(t, t0); w.a.retries != 1 || len(w.a.sent) != 0 || res.ChildErrorNote {
 		t.Fatalf("%+v sent %v", res, w.a.sent)
 	}
 }
 
-// The send graph shows a turn retry as a re-prompt attempt with no prompt.
 func TestTurnRetryIsRecordedInTheRunGraph(t *testing.T) {
 	w := newRetryWorld(t, decide.ErrNetwork)
 	w.mustTick(t, t0)
@@ -331,24 +297,20 @@ func TestTurnRetryIsRecordedInTheRunGraph(t *testing.T) {
 }
 
 func TestTurnRetryIsNotUsedWhereItCannotHelp(t *testing.T) {
-	// A rate limit with no reported reset is re-prompted as before.
 	w := newRetryWorld(t, decide.ErrRateLimit)
 	w.cfg.Loop.Errors.FailoverOn = []string{}
 	if res := w.mustTick(t, t0); res.Action != "reprompt" || res.Recovery != "prompt" || w.a.retries != 0 || len(w.a.sent) != 1 {
 		t.Fatalf("rate limit: %+v retries %d prompts %d", res, w.a.retries, len(w.a.sent))
 	}
-	// An auth error needs a person: no retry, no prompt.
 	w = newRetryWorld(t, decide.ErrAuth)
 	if res := w.mustTick(t, t0); res.Action != "await_user" || w.a.retries != 0 || len(w.a.sent) != 0 {
 		t.Fatalf("auth: %+v", res)
 	}
-	// An idle session is woken with the prompt; there is no failed turn.
 	w = newRetryWorld(t, decide.ErrNetwork)
 	w.a.obs = decide.Observation{State: decide.Idle}
 	if res := w.mustTick(t, t0); res.Action != "wake" || res.Recovery != "" || w.a.retries != 0 || len(w.a.sent) != 1 {
 		t.Fatalf("idle: %+v", res)
 	}
-	// An adapter that cannot retry a turn keeps the prompt path.
 	plain := newWorld(t, true, false)
 	p := plain.primary(decide.Observation{State: decide.Error, ErrorClass: decide.ErrNetwork})
 	if res := runTick(t, plain, t0); res.Action != "reprompt" || res.Recovery != "prompt" || len(p.sent) != 1 {
@@ -387,7 +349,6 @@ func TestStopHoldsDryRunAndSendLimitWinOverTurnRetry(t *testing.T) {
 	if res := w.mustTick(t, t0); w.a.retries != 0 || len(w.a.sent) != 0 || !strings.HasPrefix(res.Reason, "stop") {
 		t.Fatalf("stop: %+v retries %d", res, w.a.retries)
 	}
-	// A dry run previews the method and asks the provider for nothing.
 	w = newRetryWorld(t, decide.ErrNetwork)
 	opts := w.options(t0)
 	opts.DryRun = true
@@ -395,7 +356,6 @@ func TestStopHoldsDryRunAndSendLimitWinOverTurnRetry(t *testing.T) {
 	if err != nil || res.Action != "reprompt" || res.Recovery != "turn_retry" || w.a.retries != 0 || len(w.a.sent) != 0 || savedState(t, w.dir).Reprompts != 0 {
 		t.Fatalf("dry run: %+v %v", res, err)
 	}
-	// A spent send allowance holds the loop before any retry.
 	w = newRetryWorld(t, decide.ErrNetwork)
 	w.cfg.Loop.Limits.MaxSends = 1
 	if err := spendSends(w.dir, 1); err != nil {
@@ -406,10 +366,6 @@ func TestStopHoldsDryRunAndSendLimitWinOverTurnRetry(t *testing.T) {
 	}
 }
 
-// Recovery must not depend on how long the session sat failed. The host was
-// asleep for the whole gap, so no check ran; the first check afterwards makes
-// exactly one recovery attempt, spends nothing else and raises no hold. This
-// holds whatever the provider then says about a turn that old.
 func TestTurnRetryAfterAnOutageOfAnyLength(t *testing.T) {
 	for _, gap := range []time.Duration{20 * time.Minute, 4 * time.Hour, 72 * time.Hour, 21 * 24 * time.Hour} {
 		for name, tc := range map[string]struct {
@@ -424,10 +380,8 @@ func TestTurnRetryAfterAnOutageOfAnyLength(t *testing.T) {
 			label := fmt.Sprintf("%s after %s", name, gap)
 			w := newRetryWorld(t, decide.ErrUnknown)
 			w.cfg.Loop.Limits.MaxSends = 10
-			// Before the outage the session was working; that check is the last one recorded.
 			w.a.obs = decide.Observation{State: decide.Active}
 			w.mustTick(t, t0)
-			// The turn failed and the host slept. No check ran during the gap.
 			w.a.obs = decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown}
 			w.a.answer = func(int) (adapter.TurnRetry, error) { return tc.answer, nil }
 			back := t0.Add(gap)
@@ -438,18 +392,15 @@ func TestTurnRetryAfterAnOutageOfAnyLength(t *testing.T) {
 			if res.Action != "reprompt" || w.a.retries != 1 || len(w.a.sent) != tc.prompts || st.Reprompts != 1 || used != 1 || ctl.AwaitingUser || st.LastTurnRetry.Outcome != tc.marker || !st.LastTurnRetry.CheckAt.Equal(back) {
 				t.Fatalf("%s: %+v retries %d prompts %d reprompts %d used %d held %t", label, res, w.a.retries, len(w.a.sent), st.Reprompts, used, ctl.AwaitingUser)
 			}
-			// The next check, a minute later, adds nothing.
 			w.mustTick(t, back.Add(time.Minute))
 			if w.a.retries != 1 || len(w.a.sent) != tc.prompts {
 				t.Fatalf("%s: a second action followed", label)
 			}
-			// The retried turn is running: still the same episode, nothing more to do.
 			w.a.obs = decide.Observation{State: decide.Active}
 			w.mustTick(t, back.Add(2*time.Minute))
 			if w.a.retries != 1 || len(w.a.sent) != tc.prompts {
 				t.Fatalf("%s: acted on a running turn", label)
 			}
-			// It finishes without an error: the episode is over and its count clears.
 			w.a.obs = decide.Observation{State: decide.Idle}
 			w.mustTick(t, back.Add(3*time.Minute))
 			if st = savedState(t, w.dir); st.Reprompts != 0 {
@@ -459,10 +410,6 @@ func TestTurnRetryAfterAnOutageOfAnyLength(t *testing.T) {
 	}
 }
 
-// BB answers "a retry is already queued" while reporting nothing queued. A
-// queued retry is a queued message, so the two contradict each other. A few
-// such checks cost nothing; after that the answer is treated as unknown and
-// the ordinary error rules apply, so the loop still ends in the hold.
 func TestRepeatedAlreadyQueuedWithNothingQueuedFallsBackToTheErrorRules(t *testing.T) {
 	w := newRetryWorld(t, decide.ErrUnknown)
 	w.cfg.Loop.Limits.MaxSends = 10
@@ -479,7 +426,6 @@ func TestRepeatedAlreadyQueuedWithNothingQueuedFallsBackToTheErrorRules(t *testi
 		}
 		got = append(got, fmt.Sprintf("%s/%s/%d", res.Action, marker, st.Reprompts))
 	}
-	// Three no-ops, then a counted prompt; three more, a second prompt; then the hold.
 	want := "reprompt/already_queued/0 reprompt/already_queued/0 reprompt/already_queued/0 reprompt/queue_unconfirmed/1 " +
 		"reprompt/already_queued/1 reprompt/already_queued/1 reprompt/already_queued/1 reprompt/queue_unconfirmed/2 " +
 		"await_user//2 none//2 none//2 none//2 none//2 none//2"
@@ -499,7 +445,6 @@ func TestRepeatedAlreadyQueuedWithNothingQueuedFallsBackToTheErrorRules(t *testi
 		t.Fatal("the fallback is not in the incident history")
 	}
 
-	// Any other answer in between starts the count again.
 	w = newRetryWorld(t, decide.ErrUnknown)
 	answers := []adapter.TurnRetryOutcome{adapter.TurnRetryAlreadyQueued, adapter.TurnRetryAlreadyQueued, adapter.TurnRetryAlreadyQueued, adapter.TurnRetryQueued}
 	w.a.answer = func(n int) (adapter.TurnRetry, error) {
@@ -514,14 +459,11 @@ func TestRepeatedAlreadyQueuedWithNothingQueuedFallsBackToTheErrorRules(t *testi
 	if st := savedState(t, w.dir); st.TurnRetryNoOps != 0 || st.Reprompts != 1 || len(w.a.sent) != 0 {
 		t.Fatalf("%+v prompts %d", st.TurnRetryNoOps, len(w.a.sent))
 	}
-	// State written before the counter existed starts from zero.
 	if st := (state.File{}); st.TurnRetryNoOps != 0 {
 		t.Fatal(st.TurnRetryNoOps)
 	}
 }
 
-// A check that saw BB decline the retry says so, in the result, in saved
-// state and in the incident history, and then recovers as for any error.
 func TestDeclinedRetryNoticeIsReportedAndRecovered(t *testing.T) {
 	w := newRetryWorld(t, decide.ErrUnknown)
 	w.a.obs = decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown, RetryExpired: true, RetryDeclined: true, RetryKnown: true}
@@ -534,7 +476,6 @@ func TestDeclinedRetryNoticeIsReportedAndRecovered(t *testing.T) {
 	if err != nil || st.LastCheck.RetrySignal != "declined" || j.Records[0].Observation.Retry != "declined" {
 		t.Fatalf("%+v %v", st.LastCheck, err)
 	}
-	// An aged-out notice still reads as expired.
 	w = newRetryWorld(t, decide.ErrUnknown)
 	w.a.obs = decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown, RetryExpired: true, RetryKnown: true}
 	if res = w.mustTick(t, t0); res.RetrySignal != "expired" {
@@ -543,7 +484,6 @@ func TestDeclinedRetryNoticeIsReportedAndRecovered(t *testing.T) {
 	if j, _ = incident.Load(w.dir); j.Records[0].Observation.Retry != "expired" {
 		t.Fatal(j.Records[0].Observation.Retry)
 	}
-	// A notice still honoured waits, whatever the hold state says later.
 	w = newRetryWorld(t, decide.ErrUnknown)
 	w.a.obs = decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown, Retrying: true, RetryKnown: true}
 	if res = w.mustTick(t, t0); res.Action != "none" || res.RetrySignal != "" || w.a.retries != 0 {
@@ -551,11 +491,6 @@ func TestDeclinedRetryNoticeIsReportedAndRecovered(t *testing.T) {
 	}
 }
 
-// The count is of consecutive checks. BB may queue its own retry between the
-// observation and the call: that check is answered "already queued", and the
-// next one sees the queued message and never asks. Any number of those, with
-// other checks between them, must never add up to a prompt beside a retry
-// that really is waiting.
 func TestAlreadyQueuedCountIsBrokenByAnyOtherCheck(t *testing.T) {
 	queued := func(int) (adapter.TurnRetry, error) {
 		return adapter.TurnRetry{Outcome: adapter.TurnRetryAlreadyQueued}, nil
@@ -577,7 +512,6 @@ func TestAlreadyQueuedCountIsBrokenByAnyOtherCheck(t *testing.T) {
 		w.a.answer = queued
 		minute := 0
 		for i := 0; i < 8; i++ {
-			// A check answered "already queued"...
 			w.a.obs, w.a.obsErr = errored, nil
 			if _, err := control.Update(w.dir, func(f *control.File) { f.Paused = false }); err != nil {
 				t.Fatal(err)
@@ -587,7 +521,6 @@ func TestAlreadyQueuedCountIsBrokenByAnyOtherCheck(t *testing.T) {
 			if st := savedState(t, w.dir); st.TurnRetryNoOps != 1 || st.LastTurnRetry.Outcome != "already_queued" {
 				t.Fatalf("%s, round %d: count %d outcome %s", name, i, st.TurnRetryNoOps, st.LastTurnRetry.Outcome)
 			}
-			// ...then one that ends some other way.
 			between(w)
 			w.tick(t, t0.Add(time.Duration(minute)*time.Minute))
 			minute++
@@ -599,7 +532,6 @@ func TestAlreadyQueuedCountIsBrokenByAnyOtherCheck(t *testing.T) {
 			t.Fatalf("%s: prompts %d reprompts %d retries %d", name, len(w.a.sent), st.Reprompts, w.a.retries)
 		}
 	}
-	// A dry run decides and records, but does not break or advance the count.
 	w := newRetryWorld(t, decide.ErrUnknown)
 	w.a.answer = queued
 	w.mustTick(t, t0)
@@ -613,9 +545,6 @@ func TestAlreadyQueuedCountIsBrokenByAnyOtherCheck(t *testing.T) {
 	}
 }
 
-// Past the bound the prompt is still sent only to a thread that is in error
-// with nothing queued. If the retry turns out to be waiting, or the thread
-// is running again, nothing is sent and nothing is counted.
 func TestQueueUnconfirmedFallbackRereadsTheStatus(t *testing.T) {
 	for name, still := range map[string]func() (bool, error){
 		"a retry is queued after all, or the thread recovered": func() (bool, error) { return false, nil },
@@ -632,12 +561,10 @@ func TestQueueUnconfirmedFallbackRereadsTheStatus(t *testing.T) {
 		}
 		st := savedState(t, w.dir)
 		used, _ := state.LoadSends(w.dir)
-		// The status is read on the fourth and each later check, never before.
 		if len(w.a.sent) != 0 || st.Reprompts != 0 || used != 0 || st.LastTurnRetry.Outcome != "already_queued" || w.a.rechecks != 4 {
 			t.Fatalf("%s: prompts %d reprompts %d used %d outcome %s re-reads %d", name, len(w.a.sent), st.Reprompts, used, st.LastTurnRetry.Outcome, w.a.rechecks)
 		}
 	}
-	// Still in error with nothing queued: the fourth check prompts, once.
 	w := newRetryWorld(t, decide.ErrUnknown)
 	w.a.answer = func(int) (adapter.TurnRetry, error) {
 		return adapter.TurnRetry{Outcome: adapter.TurnRetryAlreadyQueued}, nil
@@ -650,10 +577,6 @@ func TestQueueUnconfirmedFallbackRereadsTheStatus(t *testing.T) {
 	}
 }
 
-// The turn retry sits behind the connectivity check. While the network is
-// down an errored thread waits: BB is not asked to retry, nothing is counted
-// and no hold is raised, whether the retry notice aged out or BB declined it.
-// The first check after the network returns retries the turn once.
 func TestTurnRetryWaitsForTheNetwork(t *testing.T) {
 	for name, obs := range map[string]decide.Observation{
 		"the notice aged out":   {State: decide.Error, ErrorClass: decide.ErrUnknown, RetryExpired: true, RetryKnown: true},
@@ -675,7 +598,6 @@ func TestTurnRetryWaitsForTheNetwork(t *testing.T) {
 				}
 				return res
 			}
-			// Checks during the outage, spread across it.
 			for i := 0; i < 6; i++ {
 				res := tick(t0.Add(gap * time.Duration(i) / 6))
 				if res.Action != "none" || res.Reason != decide.NetworkDownReason {

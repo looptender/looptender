@@ -12,8 +12,6 @@ var remoteKey = regexp.MustCompile(`^remote\.([A-Za-z0-9][A-Za-z0-9_-]{0,63})\.(
 var branchKey = regexp.MustCompile(`^branch\.([A-Za-z0-9][A-Za-z0-9_./-]{0,127})\.(remote|pushremote|merge)$`)
 var remoteName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
-// configPolicy consumes Git's isolated --null --list output, not INI. Git
-// normalizes section/key case; case-sensitive subsection bytes remain exact.
 func configPolicy(raw []byte) error {
 	if len(raw) > maxOutput || !utf8.Valid(raw) {
 		return errUnavailable

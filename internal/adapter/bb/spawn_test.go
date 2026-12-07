@@ -30,13 +30,11 @@ func TestSpawnRunsOneCommandWithThePromptOnStdin(t *testing.T) {
 	if got := (*calls)[0]; !reflect.DeepEqual(got.args, want) || got.stdin != r.Prompt {
 		t.Fatalf("args %v stdin %q", got.args, got.stdin)
 	}
-	// The prompt never appears in argv, and no parent, fork or new environment is asked for.
 	for _, arg := range (*calls)[0].args {
 		if strings.Contains(arg, "fictional brief") || arg == "--parent-thread" || arg == "--parent-self" || arg == "--origin-kind" || arg == "--new-environment" || arg == "--source-thread" {
 			t.Fatalf("unexpected argument %q", arg)
 		}
 	}
-	// Model and reasoning are optional.
 	r.Model, r.Reasoning = "", ""
 	a.Spawn(context.Background(), r)
 	if got := (*calls)[1].args; len(got) != 15 {
@@ -56,10 +54,8 @@ func TestSpawnOutcomes(t *testing.T) {
 		runs   int
 	}{
 		{"created", ok, `{"id":"thr_new_example"}`, false, nil, "thr_new_example", 1},
-		// Only the bb CLI's own invocation-mistake codes prove nothing was sent.
 		{"the CLI rejected the invocation", ok, `{"ok":false,"error":{"code":"unknown_option","message":"private fixture text"}}`, true, ErrSpawnRefused, "", 1},
 		{"the CLI rejected a value", ok, `{"ok":false,"error":{"code":"invalid_value"}}`, true, ErrSpawnRefused, "", 1},
-		// A server error says nothing about whether the thread was created first.
 		{"a server error", ok, `{"ok":false,"error":{"code":"provider_unavailable","message":"private fixture text"}}`, true, ErrSpawnUncertain, "", 1},
 		{"a server error with exit 0", ok, `{"ok":false,"error":{"code":"http_500"}}`, false, ErrSpawnUncertain, "", 1},
 		{"an error with no known code", ok, `{"ok":false,"error":{"code":"error"}}`, true, ErrSpawnUncertain, "", 1},
@@ -176,9 +172,6 @@ func TestFindByTitleMatchesTheWholeTitleOnly(t *testing.T) {
 	}
 }
 
-// A refusal is believed only from a bb that ended on its own. The same
-// invocation-mistake envelope from a command that was killed, timed out or
-// cancelled is an unknown outcome, and so is a bb that could not be started.
 func TestSpawnRefusalNeedsACommandThatEndedOnItsOwn(t *testing.T) {
 	req := SpawnRequest{Place: Place{Project: "proj_example", Environment: "env_example"}, Provider: "codex", Permission: "accept-edits", Title: "t", Prompt: "p"}
 	const refusal = `{"ok":false,"error":{"code":"invalid_value"}}`
@@ -206,7 +199,6 @@ func TestSpawnRefusalNeedsACommandThatEndedOnItsOwn(t *testing.T) {
 			t.Errorf("%s: %v, want %v", tc.name, err, tc.want)
 		}
 	}
-	// The real runner with a bb that does not exist.
 	missing := New(config.BB{CLI: filepath.Join(t.TempDir(), "no-such-bb")})
 	if _, err := missing.Spawn(context.Background(), req); !errors.Is(err, ErrSpawnNotStarted) || !errors.Is(err, ErrSpawnUncertain) {
 		t.Fatalf("missing bb: %v", err)

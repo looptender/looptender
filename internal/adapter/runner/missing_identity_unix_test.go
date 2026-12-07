@@ -37,7 +37,6 @@ func TestHeadlessMissingIdentityRefusesFreshReplay(t *testing.T) {
 				t.Fatalf("direct replay: %v", e)
 			}
 			for i := 0; i < 3; i++ {
-				// Reconstruct as after restart; no in-memory flag grants permission.
 				h = &Headless{spec: spec, set: h.set, dir: h.dir}
 				if o, e := h.Observe(ctx); e != nil || !o.SessionLost {
 					t.Fatalf("finished: %+v %v", o, e)
@@ -66,8 +65,6 @@ func TestHeadlessMissingIdentityRefusesFreshReplay(t *testing.T) {
 			if b, _ := os.ReadFile(filepath.Join(root, "calls")); string(b) != "turn\nturn\n" {
 				t.Fatalf("reset replayed: %q", b)
 			}
-			// An existing verified identifier still selects exact resume, even when
-			// the last failure has no usable output. No replacement ID is invented.
 			id := "00000000-0000-4000-8000-0000000000aa"
 			if e := h.dir.SaveSession(id); e != nil {
 				t.Fatal(e)
@@ -164,8 +161,6 @@ func TestHeadlessMissingIdentityHoldsBeforeAvailableFallback(t *testing.T) {
 			if got := decide.Decide(in); got.Action != decide.AwaitUser || got.Reason != decide.SessionLostReason {
 				t.Fatalf("identity did not hold: %+v", got)
 			}
-			// The same structured limit could hand off if identity were known.
-			// This guards ordering, not just an input that could never move anyway.
 			in.Obs.SessionLost = false
 			if got := decide.Decide(in); got.Action != decide.Handoff {
 				t.Fatalf("negative control: %+v", got)
@@ -174,9 +169,6 @@ func TestHeadlessMissingIdentityHoldsBeforeAvailableFallback(t *testing.T) {
 	}
 }
 
-// An active first turn can be interrupted before any identity is published.
-// This remains a recovery hold after reconstructing the adapter; the normal
-// initialized-session conformance journey must not conceal this edge case.
 func TestHeadlessMissingIdentityAfterInterruptedFirstTurn(t *testing.T) {
 	for _, spec := range []*Spec{claudeSpec, codexSpec} {
 		t.Run(spec.Name, func(t *testing.T) {
@@ -225,7 +217,6 @@ func TestHeadlessMissingIdentityAfterInterruptedFirstTurn(t *testing.T) {
 	}
 }
 
-// Termination does not establish whether the provider completed any work.
 func waitIdentityTurnTerminated(t *testing.T, d Dir) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)

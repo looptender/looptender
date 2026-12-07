@@ -7,34 +7,15 @@ import (
 )
 
 const (
-	// RefusalStageOrder refuses a feedback record whose predecessor exists but
-	// is not the stage this one must follow (an evaluation of an observation,
-	// a disposition of a proposal, a proposal of a proposal).
-	RefusalStageOrder RefusalCode = "feedback_stage_out_of_order"
-	// RefusalAppendNotRecognized refuses an append whose block the reader would
-	// not see, for example after an unclosed ordinary fence in the target file.
+	RefusalStageOrder          RefusalCode = "feedback_stage_out_of_order"
 	RefusalAppendNotRecognized RefusalCode = "append_not_recognized"
 )
 
-// AppendResult is the complete replacement content of the target file and the
-// appended record's derived feedback row. Both are PRIVATE supplied text.
 type AppendResult struct {
 	Content []byte
 	Item    FeedbackItem
 }
 
-// AppendFeedback validates files as a whole, completes the next feedback
-// record and returns the target file's content with that record appended.
-// It performs no I/O; the caller writes Content.
-//
-// The record is one JSON object with schemaVersion 2 and a feedback stage.
-// An evaluation may omit feedback.proposalBinding and a disposition may omit
-// feedback.evaluationBinding: they are filled from the current revision of
-// the referenced record. A supplied binding is kept, so a stale one refuses.
-// The predecessor (observation, proposal or evaluation) must already be in
-// files; a missing one refuses as dangling and one of the wrong stage as out
-// of order. The whole set, with the new record, is validated again before any
-// content is returned, so nothing that the reader would refuse is produced.
 func AppendFeedback(files []MarkdownFile, target int, record []byte) (AppendResult, error) {
 	if target < 0 || target >= len(files) {
 		return AppendResult{}, failure(RefusalInvalidPath)
@@ -79,8 +60,6 @@ func AppendFeedback(files []MarkdownFile, target int, record []byte) (AppendResu
 	if ids[id] {
 		return AppendResult{}, recordFailure(RefusalDuplicateID, id)
 	}
-	// predecessor checks the typed edge before the generic validator, so the
-	// refusal says which ordering rule failed rather than invalid_feedback.
 	predecessor := func(key, want string) (FeedbackItem, error) {
 		ref, ok := fb[key].(string)
 		if !ok {
@@ -145,10 +124,6 @@ func AppendFeedback(files []MarkdownFile, target int, record []byte) (AppendResu
 	if err := validate(rec); err != nil {
 		return AppendResult{}, err
 	}
-	// The block is the normalized record, so the file holds the same fields
-	// in the documented order whatever order the caller supplied.
-	// HTML escaping is off so < > & stay readable in the Markdown file; the
-	// binding is over normalized parsed records, so it is unaffected.
 	var encoded bytes.Buffer
 	enc := json.NewEncoder(&encoded)
 	enc.SetEscapeHTML(false)

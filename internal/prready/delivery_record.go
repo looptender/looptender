@@ -17,8 +17,6 @@ const DeliveryFile = "pr-delivery.json"
 var digestRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var ErrDeliveryRecord = errors.New("delivery_record_unavailable")
 
-// DeliveryRecord is a private diagnostic cache. Stamps bind cooperating local
-// operations, not authenticated acquisition, a person, or remote currentness.
 type DeliveryRecord struct {
 	Schema     int              `json:"schema"`
 	Loop       string           `json:"loop"`
@@ -359,8 +357,6 @@ func (o Observation) Validate() error {
 			if s.Count == 0 && s.Completeness == "complete" {
 				want = "none_observed"
 			}
-			// The projector also uses present_unsupported for an empty partial
-			// page: its nonzero total is not retained as an attributed count.
 			if s.Result != want {
 				return bad
 			}
@@ -389,7 +385,6 @@ func (o Observation) Validate() error {
 			return bad
 		}
 	case "invalid":
-		// A malformed later rule may leave earlier classifications retained.
 		if o.Policy.Completeness != "unknown" || o.Policy.QueueRequirement != "unknown" {
 			return bad
 		}
@@ -412,8 +407,6 @@ func (o Observation) Validate() error {
 	return nil
 }
 
-// DisplayFreshness never refreshes the captured timestamp. Boundary equality
-// is fresh by the five-minute display policy, not remote-current evidence.
 func (o Observation) DisplayFreshness(asOf time.Time) string {
 	if o.Validate() != nil || !validTime(asOf) || o.Finished.After(asOf) {
 		return "unknown"

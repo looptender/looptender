@@ -1,7 +1,3 @@
-// Package telegram provides an outbound-only Telegram Bot API client,
-// one-time deep-link pairing primitives, atomic private pairing state, and
-// redacted alert formatting. It uses only the Go standard library and never
-// embeds bot tokens in errors or logs.
 package telegram
 
 import (
@@ -18,30 +14,21 @@ import (
 )
 
 const (
-	// DefaultBaseURL is the official Telegram Bot API origin.
 	DefaultBaseURL = "https://api.telegram.org"
 
-	// MaxResponseBytes caps any Telegram Bot API response body read into memory.
 	MaxResponseBytes = 1 << 20
 
-	// MaxMessageRunes is Telegram's per-message text limit.
 	MaxMessageRunes = 4096
 
-	// DefaultTimeout is used when a ClientConfig omits Timeout.
 	DefaultTimeout = 15 * time.Second
 )
 
 var (
-	// ErrInvalidConfig reports malformed client configuration without echoing tokens.
 	ErrInvalidConfig = errors.New("telegram: invalid configuration")
-	// ErrTransport reports an HTTP transport failure without echoing URLs or tokens.
-	ErrTransport = errors.New("telegram: transport request failed")
-	// ErrProtocol reports a redirect, oversized body, or malformed API envelope.
-	ErrProtocol = errors.New("telegram: unexpected API response")
+	ErrTransport     = errors.New("telegram: transport request failed")
+	ErrProtocol      = errors.New("telegram: unexpected API response")
 )
 
-// APIError is a structured Telegram Bot API rejection. It deliberately omits
-// request URLs, bot tokens, and arbitrary server prose from its error string.
 type APIError struct {
 	Method     string
 	HTTPStatus int
@@ -56,7 +43,6 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("telegram: %s rejected (http %d, code %d)", e.Method, e.HTTPStatus, e.ErrorCode)
 }
 
-// ClientConfig configures a Telegram Bot API client.
 type ClientConfig struct {
 	Token      string
 	BaseURL    string
@@ -64,15 +50,12 @@ type ClientConfig struct {
 	HTTPClient *http.Client
 }
 
-// Client calls the Telegram Bot API over outbound HTTPS without following redirects.
 type Client struct {
 	token   string
 	baseURL string
 	http    *http.Client
 }
 
-// NewClient validates token and baseURL and returns an outbound-only Client.
-// Plain HTTP is allowed only for loopback addresses (for offline test stand-ins).
 func NewClient(cfg ClientConfig) (*Client, error) {
 	if err := validateToken(cfg.Token); err != nil {
 		return nil, err
@@ -102,7 +85,6 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	if hc.Timeout <= 0 {
 		hc.Timeout = timeout
 	}
-	// Never follow redirects: the bot token lives in the request URL path.
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}
@@ -137,7 +119,6 @@ func isLoopbackHost(h string) bool {
 	return h == "localhost" || h == "127.0.0.1" || h == "::1"
 }
 
-// BotInfo is the subset of Telegram's User object returned by getMe.
 type BotInfo struct {
 	ID                        int64  `json:"id"`
 	IsBot                     bool   `json:"is_bot"`
@@ -148,7 +129,6 @@ type BotInfo struct {
 	CanManageBots             bool   `json:"can_manage_bots,omitempty"`
 }
 
-// User is a Telegram sender.
 type User struct {
 	ID        int64  `json:"id"`
 	IsBot     bool   `json:"is_bot"`
@@ -156,16 +136,12 @@ type User struct {
 	Username  string `json:"username,omitempty"`
 }
 
-// Chat is a Telegram chat container.
 type Chat struct {
 	ID      int64  `json:"id"`
 	Type    string `json:"type"`
 	IsForum bool   `json:"is_forum,omitempty"`
 }
 
-// topicMessageFlag is deliberately non-failing in legacy message decoding.
-// Refresh validates the original presence/type separately; unrelated controls
-// must not fail a whole update batch because of this newly retained field.
 type topicMessageFlag bool
 
 func (f *topicMessageFlag) UnmarshalJSON(raw []byte) error {
@@ -176,7 +152,6 @@ func (f *topicMessageFlag) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
-// Message is the subset of a Telegram Message needed for pairing and controls.
 type Message struct {
 	IsTopicMessage  topicMessageFlag `json:"is_topic_message,omitempty"`
 	MessageID       int64            `json:"message_id"`
@@ -187,7 +162,6 @@ type Message struct {
 	Text            string           `json:"text,omitempty"`
 }
 
-// CallbackQuery is an inline keyboard button press.
 type CallbackQuery struct {
 	ID      string   `json:"id"`
 	From    User     `json:"from"`
@@ -195,7 +169,6 @@ type CallbackQuery struct {
 	Data    string   `json:"data,omitempty"`
 }
 
-// Update is one item returned by getUpdates.
 type Update struct {
 	StatusMessage  *StatusMessage `json:"-"`
 	CallbackStatus *StatusMessage `json:"-"`
@@ -204,23 +177,19 @@ type Update struct {
 	CallbackQuery  *CallbackQuery `json:"callback_query,omitempty"`
 }
 
-// InlineKeyboardButton is one button in an inline keyboard row.
 type InlineKeyboardButton struct {
 	Text         string `json:"text"`
 	CallbackData string `json:"callback_data,omitempty"`
 }
 
-// InlineKeyboardMarkup renders interactive buttons beneath a message.
 type InlineKeyboardMarkup struct {
 	InlineKeyboard [][]InlineKeyboardButton `json:"inline_keyboard"`
 }
 
-// LinkPreviewOptions controls URL previews on outbound messages.
 type LinkPreviewOptions struct {
 	IsDisabled bool `json:"is_disabled"`
 }
 
-// SendMessageRequest sends a plain text message to a paired chat or private-chat topic.
 type SendMessageRequest struct {
 	ChatID             int64                 `json:"chat_id"`
 	MessageThreadID    int64                 `json:"message_thread_id,omitempty"`
@@ -229,14 +198,12 @@ type SendMessageRequest struct {
 	ReplyMarkup        *InlineKeyboardMarkup `json:"reply_markup,omitempty"`
 }
 
-// SentMessage is the subset of Message returned by sendMessage.
 type SentMessage struct {
 	MessageID       int64 `json:"message_id"`
 	MessageThreadID int64 `json:"message_thread_id,omitempty"`
 	Date            int64 `json:"date"`
 }
 
-// GetUpdatesRequest configures outbound long polling.
 type GetUpdatesRequest struct {
 	Offset         int64    `json:"offset,omitempty"`
 	Limit          int      `json:"limit,omitempty"`
@@ -244,20 +211,17 @@ type GetUpdatesRequest struct {
 	AllowedUpdates []string `json:"allowed_updates,omitempty"`
 }
 
-// AnswerCallbackQueryRequest acknowledges an inline button tap.
 type AnswerCallbackQueryRequest struct {
 	CallbackQueryID string `json:"callback_query_id"`
 	Text            string `json:"text,omitempty"`
 	ShowAlert       bool   `json:"show_alert,omitempty"`
 }
 
-// BotCommand registers one slash command in Telegram's command menu.
 type BotCommand struct {
 	Command     string `json:"command"`
 	Description string `json:"description"`
 }
 
-// ForumTopic is returned by createForumTopic (including Bot API 9.4 private-chat topics).
 type ForumTopic struct {
 	MessageThreadID int64  `json:"message_thread_id"`
 	Name            string `json:"name"`
@@ -273,7 +237,6 @@ type apiEnvelope struct {
 	} `json:"parameters"`
 }
 
-// GetMe validates the bot token and inspects bot capabilities.
 func (c *Client) GetMe(ctx context.Context) (BotInfo, error) {
 	var info BotInfo
 	if err := c.call(ctx, "getMe", nil, &info); err != nil {
@@ -285,7 +248,6 @@ func (c *Client) GetMe(ctx context.Context) (BotInfo, error) {
 	return info, nil
 }
 
-// SendMessage sends a bounded text message to chat_id (and optional topic thread).
 func (c *Client) SendMessage(ctx context.Context, req SendMessageRequest) (SentMessage, error) {
 	if req.ChatID == 0 || strings.TrimSpace(req.Text) == "" {
 		return SentMessage{}, fmt.Errorf("%w: chat_id and non-empty text are required", ErrInvalidConfig)
@@ -301,7 +263,6 @@ func (c *Client) SendMessage(ctx context.Context, req SendMessageRequest) (SentM
 	return out, nil
 }
 
-// GetUpdates pulls updates over outbound HTTPS long polling.
 func (c *Client) GetUpdates(ctx context.Context, req GetUpdatesRequest) ([]Update, error) {
 	if req.TimeoutSeconds < 0 {
 		return nil, fmt.Errorf("%w: negative poll timeout", ErrInvalidConfig)
@@ -319,7 +280,6 @@ func (c *Client) GetUpdates(ctx context.Context, req GetUpdatesRequest) ([]Updat
 	return updates, nil
 }
 
-// AnswerCallbackQuery clears the loading indicator on an inline keyboard button.
 func (c *Client) AnswerCallbackQuery(ctx context.Context, req AnswerCallbackQueryRequest) error {
 	if strings.TrimSpace(req.CallbackQueryID) == "" {
 		return fmt.Errorf("%w: callback_query_id is required", ErrInvalidConfig)
@@ -328,7 +288,6 @@ func (c *Client) AnswerCallbackQuery(ctx context.Context, req AnswerCallbackQuer
 	return c.call(ctx, "answerCallbackQuery", req, &ok)
 }
 
-// SetMyCommands sets the bot's slash-command menu.
 func (c *Client) SetMyCommands(ctx context.Context, commands []BotCommand) error {
 	payload := struct {
 		Commands []BotCommand `json:"commands"`
@@ -337,7 +296,6 @@ func (c *Client) SetMyCommands(ctx context.Context, commands []BotCommand) error
 	return c.call(ctx, "setMyCommands", payload, &ok)
 }
 
-// CreateForumTopic creates a topic in a forum-enabled chat or private bot chat.
 func (c *Client) CreateForumTopic(ctx context.Context, chatID int64, name string) (ForumTopic, error) {
 	name = strings.TrimSpace(TruncateRunes(name, 128))
 	if chatID == 0 || name == "" {
@@ -369,7 +327,6 @@ func (c *Client) call(ctx context.Context, method string, payload any, out any) 
 	endpoint := c.baseURL + "/bot" + c.token + "/" + method
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, body)
 	if err != nil {
-		// Never return the raw error from NewRequestWithContext: it can contain the URL/token.
 		return fmt.Errorf("%w: build %s request", ErrTransport, method)
 	}
 	if payload != nil {
@@ -377,7 +334,6 @@ func (c *Client) call(ctx context.Context, method string, payload any, out any) 
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		// Preserve context cancellation/deadline while stripping url.Error (which embeds the token path).
 		if errors.Is(err, context.Canceled) {
 			return fmt.Errorf("%w: %s: %w", ErrTransport, method, context.Canceled)
 		}

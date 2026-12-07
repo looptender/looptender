@@ -12,8 +12,6 @@ func openRegular(path string) (inputFile, error) {
 }
 
 func openUnix(path string, acquire func(string, int, uint32) (int, error)) (inputFile, error) {
-	// Follow regular-target symlinks as task imports historically have. The
-	// acquired descriptor, not a prior path stat, is validated before reading.
 	return openUnixFlags(path, acquire, 0)
 }
 

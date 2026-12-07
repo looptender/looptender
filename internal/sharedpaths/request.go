@@ -2,8 +2,6 @@ package sharedpaths
 
 import "strconv"
 
-// Request is supplied protocol data, not proof of host enrollment, current
-// sources, ownership or a permitted native profile. Those checks follow parsing.
 type Request struct {
 	Mode, Attempt, Executable, Host          string
 	Record                                   Reference
@@ -15,13 +13,8 @@ type Request struct {
 	digest                                   string
 }
 
-// Digest binds the complete admitted request, including its remaining budget.
 func (r Request) Digest() string { return r.digest }
 
-// Reference preserves the saved reference fields used by the frozen contract.
-// Optional strings are nonempty when present, and optional booleans allow only
-// true. The request digest retains original absence rather than marshaling these
-// zero-valued Go fields back into the protocol.
 type Reference struct {
 	ID, ThreadID, EnvironmentID, ProjectID, HostID string
 	Project, Provider, ConfigPath, Loop            string
@@ -48,9 +41,6 @@ type ExcludedMember struct {
 	ArchivedAt, DeletedAt               *uint64
 }
 
-// ParseRequest performs raw, exact-field and supplied-data relationship checks
-// without IO. It does not validate the descriptor against live host state.
-// Every failure returns an empty request and the same opaque protocol error.
 func ParseRequest(mode string, raw []byte) (Request, error) {
 	value, err := parseBindingValue(raw)
 	if err != nil {

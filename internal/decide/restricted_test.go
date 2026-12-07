@@ -5,8 +5,6 @@ import (
 	"time"
 )
 
-// A restricted turn is the provider denying permission: it holds for a
-// person at once and never moves, however the loop is configured.
 func TestRestrictedHoldsAndNeverMoves(t *testing.T) {
 	m := time.Minute
 	for _, tc := range []struct {
@@ -38,9 +36,6 @@ func TestRestrictedHoldsAndNeverMoves(t *testing.T) {
 	}
 }
 
-// A refused turn gets a plain continue in the same session, spaced by the
-// streak, with no per-episode cap; never a handoff, a switch-back or a turn
-// retry. At refusal.ask_after in a row it asks a person instead.
 func TestRefusedContinuesWithSpacingAndNeverMoves(t *testing.T) {
 	m := time.Minute
 	for _, tc := range []struct {
@@ -69,7 +64,6 @@ func TestRefusedContinuesWithSpacingAndNeverMoves(t *testing.T) {
 			t.Errorf("streak %d after %s: reason %q", tc.streak, tc.since, d.Reason)
 		}
 	}
-	// Whatever else is true, it never moves, and the re-prompt cap does not stop it.
 	for _, eligible := range []bool{false, true} {
 		for _, available := range []bool{false, true} {
 			for _, reprompts := range []int{0, 3, 300} {
@@ -86,7 +80,6 @@ func TestRefusedContinuesWithSpacingAndNeverMoves(t *testing.T) {
 	if got := RecoverBy(Decision{Action: Reprompt, Reason: RefusedContinueReason}, Observation{State: Error, ErrorClass: ErrRefused}, true); got != RecoverByPrompt {
 		t.Fatalf("a refused turn is continued with the prompt, never retried by reference: %s", got)
 	}
-	// The threshold that asks a person; 0 never asks.
 	for _, tc := range []struct {
 		askAfter, streak int
 		want             Action
@@ -101,7 +94,6 @@ func TestRefusedContinuesWithSpacingAndNeverMoves(t *testing.T) {
 	}
 }
 
-// Controls and loop-wide limits come before a continue.
 func TestRefusedContinueYieldsToControlsAndLimits(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -129,8 +121,6 @@ func TestRefusedContinueYieldsToControlsAndLimits(t *testing.T) {
 	}
 }
 
-// A person's resume is narrow: it outranks nothing else, and means nothing
-// for any other class.
 func TestDeclineAcknowledgementIsNarrow(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -152,10 +142,6 @@ func TestDeclineAcknowledgementIsNarrow(t *testing.T) {
 	}
 }
 
-// While a refusal on this route is unrecovered, no error moves the work: a
-// limit with a reported reset is waited out in place, and any other error
-// gets the in-place rules. With no refusal outstanding the same inputs hand
-// off as before.
 func TestNothingMovesWhileARefusalIsUnrecovered(t *testing.T) {
 	m := time.Minute
 	for _, tc := range []struct {

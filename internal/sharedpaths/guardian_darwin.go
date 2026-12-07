@@ -11,8 +11,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// guardianCommand has no executable/argv/environment input. It reconstructs
-// only the fixed admitted operation using the collector's shared profile.
 func guardianCommand(d guardianDescriptor) (*exec.Cmd, error) {
 	if _, e := marshalGuardianDescriptor(d); e != nil {
 		return nil, e
@@ -42,12 +40,9 @@ func guardianCommand(d guardianDescriptor) (*exec.Cmd, error) {
 	c := exec.Command("/usr/bin/git", gitArgs(s, r, args...)...)
 	c.Dir = d.Scratch
 	c.Env = protectedEnv(s, d.Index)
-	// nil stdin means an explicitly opened null device in os/exec. No ExtraFiles
-	// or SysProcAttr: the worker inherits this guardian's group, not its IPC.
 	return c, nil
 }
 
-// RunGuardian is only the narrowly hidden command entry. No package init runs it.
 func RunGuardian() int {
 	if len(os.Args) != 2 || os.Args[1] != "__shared-paths-guardian" {
 		return 2
@@ -156,7 +151,6 @@ func guardianWrite(fd int, b []byte, end time.Time) error {
 	return nil
 }
 
-// After GO the only valid control condition is an open, empty pipe.
 func guardianControlOpen() bool {
 	var b [1]byte
 	for {
@@ -168,8 +162,6 @@ func guardianControlOpen() bool {
 	}
 }
 func guardianEmergency() {
-	// This process itself is the still-live identity, not a stored PID. A failed
-	// signal causes early guardian exit/refusal; it is never converted to success.
 	if os.Getpid() == unix.Getpgrp() {
 		if e := unix.Kill(-os.Getpid(), unix.SIGKILL); e != nil {
 			os.Exit(2)
@@ -178,8 +170,6 @@ func guardianEmergency() {
 	os.Exit(2)
 }
 
-// The command constructor is an internal test seam only; RunGuardian always
-// supplies guardianCommand. No environment or protocol field selects it.
 func runGuardian(command func(guardianDescriptor) (*exec.Cmd, error)) int {
 	started := time.Now()
 	end := started.Add(5 * time.Second)
@@ -223,8 +213,6 @@ func runGuardian(command func(guardianDescriptor) (*exec.Cmd, error)) int {
 	if guardianRead(3, goByte[:], end) != nil || goByte[0] != guardianGo || !guardianControlOpen() {
 		return 2
 	}
-	// From admission through Start, Wait, terminal write and the final hold, a
-	// separate watchdog observes both deadline and parent/control loss.
 	go func() {
 		for {
 			if !time.Now().Before(end) || !guardianControlOpen() {
@@ -256,8 +244,6 @@ func runGuardian(command func(guardianDescriptor) (*exec.Cmd, error)) int {
 	if e != nil || guardianWrite(4, encoded[:], end) != nil {
 		guardianEmergency()
 	}
-	// No normal completion exit: keep group ownership alive for the parent's
-	// final destructive signal. The watchdog handles abandonment and timeout.
 	select {}
 }
 func guardianWorkerStatus(state *os.ProcessState, err error) guardianStatus {

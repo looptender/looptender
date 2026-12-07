@@ -6,11 +6,6 @@ import (
 	"time"
 )
 
-// A supervised session that is itself in error cannot take its children's
-// results, so child work must not hold back its recovery. Every error rule
-// gives the same decision whatever the children are doing, and whether or not
-// the child scan completed. The one exception is a child waiting on a person,
-// which holds the loop as it always has.
 func TestErroredParentIsRecoveredWhateverItsChildrenDo(t *testing.T) {
 	classes := []ErrorClass{ErrRateLimit, ErrAuth, ErrNetwork, ErrUnknown}
 	type want struct {
@@ -23,7 +18,6 @@ func TestErroredParentIsRecoveredWhateverItsChildrenDo(t *testing.T) {
 	}
 	reprompt := func(c ErrorClass) want { return want{Reprompt, "error: " + string(c), ""} }
 	authHold := want{AwaitUser, "auth error", ""}
-	// failoverOn says which classes the loop is configured to hand off on.
 	eligible := func(i *Input, failoverOn ...ErrorClass) {
 		for _, c := range failoverOn {
 			if i.Obs.ErrorClass == c {
@@ -40,7 +34,7 @@ func TestErroredParentIsRecoveredWhateverItsChildrenDo(t *testing.T) {
 			ErrRateLimit: {Handoff, "error: rate_limit", ""}, ErrAuth: authHold, ErrNetwork: reprompt(ErrNetwork), ErrUnknown: reprompt(ErrUnknown)}},
 		{"confirmed fallback, failover on every class", func(i *Input) { eligible(i, classes...); i.Failover.Available = true }, map[ErrorClass]want{
 			ErrRateLimit: {Handoff, "error: rate_limit", ""}, ErrAuth: {Handoff, "error: auth", ""}, ErrNetwork: {Handoff, "error: network", ""},
-			ErrUnknown: reprompt(ErrUnknown)}}, // an unknown error never hands off
+			ErrUnknown: reprompt(ErrUnknown)}},
 		{"limit resets soon", func(i *Input) {
 			eligible(i, ErrRateLimit)
 			i.Failover.Available, i.Failover.ResetIn, i.Failover.WaitIfResetWithin = true, 5*time.Minute, 30*time.Minute
@@ -60,14 +54,11 @@ func TestErroredParentIsRecoveredWhateverItsChildrenDo(t *testing.T) {
 			ErrNetwork: {AwaitUser, "error persisted after re-prompts", ""}, ErrUnknown: {AwaitUser, "error persisted after re-prompts", ""}}},
 		{"backing off between re-prompts", func(i *Input) { i.Reprompts, i.SinceLastReprompt = 1, time.Minute }, map[ErrorClass]want{
 			ErrRateLimit: {None, "backing off after error", ""}, ErrAuth: authHold, ErrNetwork: {None, "backing off after error", ""}, ErrUnknown: {None, "backing off after error", ""}}},
-		// The network gate is one of the error rules: a session in error with
-		// children reaches it and waits while the network is down.
 		{"network down", func(i *Input) { i.NetworkDown = true }, same(want{None, NetworkDownReason, ""})},
 		{"network down, confirmed fallback", func(i *Input) {
 			eligible(i, classes...)
 			i.NetworkDown, i.Failover.Available = true, true
 		}, same(want{None, NetworkDownReason, ""})},
-		// Gates that come before the error rules keep their place.
 		{"outside the window", func(i *Input) { i.InWindow = false }, same(want{None, "outside window", ""})},
 		{"provider retry state unverified", func(i *Input) { i.Obs.RetryUnverified = true }, same(want{None, "provider retry state unverified", ""})},
 		{"provider is retrying the turn", func(i *Input) { i.Obs.Retrying = true }, same(want{None, "provider is retrying the turn", ""})},
@@ -118,13 +109,10 @@ func TestErroredParentIsRecoveredWhateverItsChildrenDo(t *testing.T) {
 				if strings.Contains(got.Reason, "child") {
 					t.Errorf("%s, %s, children %s: recovery held back by child work: %+v", class, rule.name, child.name, got)
 				}
-				// How a re-prompt is carried out does not depend on children either.
 				if RecoverBy(got, in.Obs, true) != RecoverBy(alone, build().Obs, true) {
 					t.Errorf("%s, %s, children %s: recovery method changed", class, rule.name, child.name)
 				}
 			}
-			// A child waiting on a person holds the loop, as before, unless a
-			// control already holds or stops it.
 			for name, mut := range map[string]func(*Input){
 				"awaiting input":                      func(i *Input) { i.Obs.AwaitingChildren = []string{"thr_example_d"} },
 				"awaiting input beside an active one": func(i *Input) { i.Obs.AwaitingChildren, i.Obs.ActiveChildren = []string{"thr_example_d"}, 1 },
@@ -145,8 +133,6 @@ func TestErroredParentIsRecoveredWhateverItsChildrenDo(t *testing.T) {
 	}
 }
 
-// For a parent that is not in error nothing changes: child work and an
-// incomplete scan still suppress every wake, nudge and switch-back.
 func TestChildWorkStillHoldsAParentThatIsNotInError(t *testing.T) {
 	for _, state := range []State{Idle, Active, Pending, Stopping, Unknown} {
 		for name, tc := range map[string]struct {
@@ -158,7 +144,6 @@ func TestChildWorkStillHoldsAParentThatIsNotInError(t *testing.T) {
 			"active, scan incomplete":   {func(i *Input) { i.Obs.ActiveChildren, i.Obs.ChildrenUnverified = 1, true }, "child work running"},
 			"active, stalled long ago":  {func(i *Input) { i.Obs.ActiveChildren, i.UnchangedFor, i.Nudges, i.MaxNudges = 1, 9*time.Hour, 3, 3 }, "child work running"},
 			"active, switch-back ready": {func(i *Input) { i.Obs.ActiveChildren, i.SwitchBackReady = 1, true }, "child work running"},
-			// An error class left on a session that is not in the error state is not an error.
 			"active, stale error class": {func(i *Input) {
 				i.Obs.ActiveChildren, i.Obs.ErrorClass = 1, ErrRateLimit
 				i.Failover = Failover{Eligible: true, Available: true}

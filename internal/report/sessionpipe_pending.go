@@ -19,8 +19,6 @@ import (
 
 var errPendingProtocol = errors.New("Sessionpipe discovery protocol unavailable")
 
-// FlushSessionpipe performs at most one bounded attempt on an existing batch.
-// The command layer owns tick/owner/transfer fences. There is no worker spawn.
 func FlushSessionpipe(ctx context.Context, cfg config.Report, dir string) error {
 	if cfg.Format != "sessionpipe" || cfg.Delivery != "pending" {
 		return ErrSessionpipePending
@@ -54,7 +52,6 @@ func FlushSessionpipe(ctx context.Context, cfg config.Report, dir string) error 
 	return e
 }
 
-// reportPipe never calls this for default best-effort configurations.
 func (w *Webhook) pendingReport(ctx context.Context, event *Event, observe func(Delivery)) (result error) {
 	if !pendingSupported() {
 		return ErrSessionpipePlatform
@@ -99,8 +96,6 @@ func (w *Webhook) pendingReport(ctx context.Context, event *Event, observe func(
 	if event != nil && r.journal.Pending != nil {
 		return pendingResult(ErrSessionpipePending)
 	}
-	// Accepted is terminal for network, irrespective of age/attempt/auth or a
-	// restrictive gate. Its local clear never changes that gate.
 	if event == nil && r.journal.Pending != nil && r.journal.Pending.Phase == "accepted" {
 		receiverAccepted = true
 		j := r.journal
@@ -201,8 +196,6 @@ func (w *Webhook) pendingReport(ctx context.Context, event *Event, observe func(
 		_, e = publishPending(w.stateDir, r, r.journal, ops)
 		return pendingResult(errors.Join(ErrSessionpipePending, e))
 	}
-	// Admission persisted before Do; an unrecorded response is unknown across
-	// restart, including an observed401 whose block publication subsequently fails.
 	p.Attempts++
 	p.LastAttempt = now.UnixMilli()
 	p.NotBefore = now.Add(pendingDelay(p.Attempts)).UnixMilli()
@@ -392,7 +385,6 @@ func (w *Webhook) pendingDiscovery(ctx context.Context, client *http.Client) (st
 	return u.String(), events, size, nil
 }
 
-// ResumeSessionpipePending never falls back to missing-as-ready legacy loads.
 func ResumeSessionpipePending(dir string) (result error) {
 	if !pendingSupported() {
 		return ErrSessionpipePlatform

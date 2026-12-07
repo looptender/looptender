@@ -21,8 +21,6 @@ func fullGoalInput(fill string) GoalSpec {
 }
 
 func TestGoalInputMaximumEncoding(t *testing.T) {
-	// A one-byte character can require six JSON bytes. All six arrays and both
-	// text fields are full; syntax adds 715 bytes to 394496 * 6 content bytes.
 	spec := fullGoalInput("<")
 	compact, _ := json.Marshal(spec)
 	if len(compact) != 2367691 {
@@ -38,8 +36,6 @@ func TestGoalInputMaximumEncoding(t *testing.T) {
 			t.Fatalf("valid full specification refused or changed: %v", err)
 		}
 	}
-	// Input capacity is separate from retained history: even a valid spec may
-	// expand past 1 MiB when stored. Refuse without creating or replacing history.
 	dir := t.TempDir()
 	if _, err := WriteGoal(dir, "fictional", "", spec, "", 0); err == nil {
 		t.Fatal("escape-heavy store overflow accepted")
@@ -97,7 +93,6 @@ func TestGoalInputFieldLimitsAndDecoderCompatibility(t *testing.T) {
 			}
 		})
 	}
-	// This size-only change retains encoding/json's existing last-value behavior.
 	duplicate := []byte(`{"title":"first","title":"last","objectiveRefs":["x"],"acceptanceRefs":["y"]}`)
 	got, err := ParseGoalSpec(duplicate)
 	if err != nil || got.Title != "last" {

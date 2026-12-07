@@ -30,14 +30,12 @@ func TestTimingDefaultsAndOffByDefault(t *testing.T) {
 	if !cfg.Loop.TimingOn() || tm.NearReset.Duration != 6*time.Hour || tm.ProbeEvery.Duration != 12*time.Hour {
 		t.Fatalf("defaults: %+v", tm)
 	}
-	// Present but not enabled needs nothing else and does nothing.
 	off := valid + "  timing:\n    enabled: false\n"
 	if cfg, err := Parse([]byte(off)); err != nil || cfg.Loop.TimingOn() {
 		t.Fatalf("%v %+v", err, cfg)
 	}
 }
 
-// Timing refuses what it cannot run, naming what is missing.
 func TestTimingRejects(t *testing.T) {
 	for name, c := range map[string]struct{ yaml, want string }{
 		"no fallbacks":          {strings.Replace(timingValid, "  fallbacks: fallbacks.yaml\n", "", 1), "loop.timing needs loop.fallbacks"},
@@ -57,7 +55,6 @@ func TestTimingRejects(t *testing.T) {
 	}
 }
 
-// What validate, doctor, status and the probe plan say, word for word.
 func TestTimingSummaryWords(t *testing.T) {
 	cfg, err := Parse([]byte(strings.Replace(timingValid, "    thread: thr_example123\n", "    thread: thr_example123\n    model: example-large\n", 1)))
 	if err != nil {
@@ -81,12 +78,10 @@ func TestTimingSummaryWords(t *testing.T) {
 	if len(s.Warnings) != 1 || s.Warnings[0] != "timing: readings come from this computer's CLI sign-in, which may not be the account BB uses for this thread" {
 		t.Errorf("warnings: %q", s.Warnings)
 	}
-	// The probe on the route's own model reads its model's window too.
 	cfg.Loop.Probe.Model = ""
 	if s := cfg.TimingSummary(); !strings.HasSuffix(s.Cost, "; on example-large, the route's own model, so a window for that model alone is read too") || s.ProbesPerWeek != 14 {
 		t.Errorf("own model: %q", s.Cost)
 	}
-	// Every 6 h is 28 a week; scheduled probes switched off is said.
 	cfg.Loop.Timing.ProbeEvery = Duration{Duration: 6 * time.Hour}
 	cfg.FallbackSet.Probe.Disabled = true
 	if s := cfg.TimingSummary(); !strings.Contains(s.Cost, "about 28 small paid probes a week") || !strings.Contains(s.Cost, "at a 6h cadence") || len(s.Warnings) != 2 ||
@@ -95,8 +90,6 @@ func TestTimingSummaryWords(t *testing.T) {
 	}
 }
 
-// Steps are routes on the first route's allowance, checked against the
-// fallbacks once both files are read.
 func TestTimingSteps(t *testing.T) {
 	dir := t.TempDir()
 	fallbacks := `version: 1
@@ -182,8 +175,6 @@ candidates:
 	}
 }
 
-// A step must never start a new conversation, and primary must name what a
-// return sets the thread back to.
 func TestTimingStepsNeedTheLoopsOwnBBThread(t *testing.T) {
 	dir := t.TempDir()
 	fb := "version: 1\ncandidates:\n  - id: example-large\n    adapter: bb\n    provider: claude-code\n    group: claude-account-a\n    bb: {thread: thr_example123, model: example-large}\n"
@@ -205,8 +196,6 @@ func TestTimingStepsNeedTheLoopsOwnBBThread(t *testing.T) {
 	}
 }
 
-// A standard list is external data. Losing a referenced route must not make
-// the loop's own controls unloadable, while malformed timing stays invalid.
 func TestTimingStepsWithChangingStandardRoutes(t *testing.T) {
 	list := standardList
 	path := writeRoutes(t, list)
@@ -241,9 +230,6 @@ func TestTimingStepsWithChangingStandardRoutes(t *testing.T) {
 			}
 		})
 	}
-	// Standard routes intentionally exclude the primary's quota group, so a
-	// non-primary timing step cannot resolve there. Removing that reference
-	// is a change in external route data, not an unloadable loop.
 	for _, routes := range []string{list, "version: 1\nroutes: []\n"} {
 		if err := os.WriteFile(path, []byte(routes), 0o600); err != nil {
 			t.Fatal(err)
@@ -257,13 +243,10 @@ func TestTimingStepsWithChangingStandardRoutes(t *testing.T) {
 	if _, err := Load(loopFile(t, strings.Replace(body, ", model: example-medium", "", 1))); err != nil {
 		t.Fatalf("primary-only configuration needs no model change: %v", err)
 	}
-	// Explicit inability to restore a multi-step loop remains invalid even
-	// when the external list cannot resolve the reference.
 	multi := strings.Replace(strings.Replace(body, ", model: example-medium", "", 1), "steps: [primary]", "steps: [primary, large-same]", 1)
 	if _, err := Load(loopFile(t, multi)); err == nil || !strings.Contains(err.Error(), "loop.bb.model") {
 		t.Fatalf("missing primary model accepted: %v", err)
 	}
-	// Invalid explicit configuration still fails before resolving any list.
 	for _, extra := range []string{"    steps: [primary, primary]\n", "    down_at: 2\n", "    ceiling: missing\n", "    min_on_step: -1h\n"} {
 		bad := strings.Replace(body, "    steps: [primary]\n", extra, 1)
 		if _, err := Load(loopFile(t, bad)); err == nil {

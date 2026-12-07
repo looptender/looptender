@@ -17,63 +17,37 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-// AntigravityConfig is what the runner needs to start one ACP turn. Command is
-// the provider's ACP server command with its arguments. No default is assumed:
-// no installed Antigravity CLI has been examined, so the command, its flags
-// and its supported versions are unverified.
 type AntigravityConfig struct {
-	Command []string
-	Workdir string
-	Env     map[string]string
-	// HandshakeTimeout bounds initialization and session setup inside the
-	// detached worker; ExitTimeout bounds the wait for the agent process to
-	// exit after its turn; CancelTimeout bounds draining after a permission
-	// cancellation; WriteTimeout bounds each stdin frame write. Zero selects
-	// the defaults.
+	Command          []string
+	Workdir          string
+	Env              map[string]string
 	HandshakeTimeout time.Duration
 	ExitTimeout      time.Duration
 	CancelTimeout    time.Duration
 	WriteTimeout     time.Duration
 }
 
-// Antigravity is a detached, primary-only runner for one ACP conversation.
-// Each Send starts one owned worker that performs one checkpointed prompt
-// exchange and exits. It is deliberately not registered with configuration,
-// the adapter factory or guided setup: the permission contract (roadmap A2)
-// is unresolved, so nothing can select it for unattended looping. It has no
-// probe, limit, reset-time or fallback role.
-//
-// Only transport evidence decides an observation: the worker's exit status,
-// the saved hold records and the worker's outcome record. Message, tool and
-// error text never do, and every failure is unknown.
 type Antigravity struct {
 	cfg AntigravityConfig
 	dir Dir
 }
 
-// NewAntigravity returns the runner for one target directory.
 func NewAntigravity(cfg AntigravityConfig, dir string) *Antigravity {
 	return &Antigravity{cfg: cfg, dir: Dir(dir)}
 }
 
-// Name implements adapter.Adapter.
 func (a *Antigravity) Name() string { return "antigravity" }
 
 const (
-	antigravityTurnName    = "acp-turn.json"
-	antigravitySessionName = "acp-session.json"
-	antigravityOutcomeName = "acp-outcome.json"
-	// Pending holds the stop key written before spawn so an unconfirmed worker
-	// can still be stopped and cleared without signalling a saved PID.
-	antigravityPendingName = "acp-pending.json"
-	// Published by Send once the worker it started is recorded, with that
-	// worker's stop key; or instead, when no process could be created.
+	antigravityTurnName       = "acp-turn.json"
+	antigravitySessionName    = "acp-session.json"
+	antigravityOutcomeName    = "acp-outcome.json"
+	antigravityPendingName    = "acp-pending.json"
 	antigravityStartedName    = "acp-started.json"
 	antigravityNotStartedName = "acp-not-started.json"
 	antigravityClearedName    = "acp-cleared.json"
 	antigravityTurnsDir       = "acp-turns"
-	// The worker stores no protocol output. A stdout file here is not ours.
-	antigravityStdoutLimit = 1024
+	antigravityStdoutLimit    = 1024
 
 	antigravityDefaultHandshake = 2 * time.Minute
 	antigravityDefaultExit      = 10 * time.Second
@@ -84,13 +58,8 @@ const (
 
 var errAntigravityRecords = errors.New("antigravity: saved turn records are unavailable or inconsistent; inspect the private target directory")
 
-// A turn was recorded but Send never confirmed the worker it started, for
-// example because the supervisor died in between. A worker may be running
-// that no record identifies, so nothing may be sent beside it.
 var errAntigravityUnconfirmed = errors.New("antigravity: a turn was recorded without a confirmed worker, which may still be running; inspect the private target directory")
 
-// antigravityOutcome is what the worker saw the exchange end with. It holds
-// identities and three facts, never prompt, response or error text.
 type antigravityOutcome struct {
 	turn, session               string
 	returned, needsUser, failed bool
@@ -100,19 +69,14 @@ func (d Dir) antigravityTurnDir(turn string) Dir {
 	return Dir(filepath.Join(string(d), antigravityTurnsDir, turn))
 }
 
-// readAntigravityObject requires a bounded regular file holding one JSON
-// object with exactly n keys and version 1. A missing file is (nil, nil).
 func (d Dir) readAntigravityObject(name string, n int) (map[string]json.RawMessage, error) {
 	return d.readAntigravityObjectOpened(name, n, nil)
 }
 
-// afterOpen is a per-call test seam for holding the actual reader during
-// publication; production callers leave it nil.
 func (d Dir) readAntigravityObjectOpened(name string, n int, afterOpen func()) (map[string]json.RawMessage, error) {
 	p := d.path(name)
 	stat, open := snapshot.Lstat, snapshot.Open
 	if name == antigravityTurnName {
-		// False absence here can make a target appear eligible for a new send.
 		stat, open = snapshot.LstatRecord, snapshot.OpenRecord
 	}
 	info, err := stat(p)
@@ -147,8 +111,6 @@ func parseAntigravityObject(b []byte, n int) (map[string]json.RawMessage, error)
 	return fields, nil
 }
 
-// antigravityTurn reads which turn is current. Turn identities are the
-// runner's own random values, so anything else is refused.
 func (d Dir) antigravityTurn() (string, bool, error) {
 	return acpObjects(d.readAntigravityObject).antigravityTurn()
 }
@@ -165,8 +127,6 @@ func (read acpObjects) antigravityTurn() (string, bool, error) {
 	return turn, true, nil
 }
 
-// saveAntigravityTurn replaces the pointer to the current turn. Only Send
-// writes it, before the worker exists.
 func (d Dir) saveAntigravityTurn(turn string) error {
 	b, _ := json.Marshal(struct {
 		Version int    `json:"version"`
@@ -189,8 +149,6 @@ func (d Dir) saveAntigravityTurn(turn string) error {
 	return snapshot.Replace(f.Name(), d.path(antigravityTurnName))
 }
 
-// antigravitySession reads the conversation this target resumes. Empty means
-// none is saved. The identity is opaque and kept exactly.
 func (d Dir) antigravitySession() (string, error) {
 	return acpObjects(d.readAntigravityObject).antigravitySession()
 }
@@ -207,8 +165,6 @@ func (read acpObjects) antigravitySession() (string, error) {
 	return session, nil
 }
 
-// rememberAntigravitySession saves the conversation once and never replaces
-// it: a target has one conversation, and a turn that names another is refused.
 func (d Dir) rememberAntigravitySession(session string) error {
 	saved, err := d.antigravitySession()
 	if err != nil {
@@ -260,7 +216,6 @@ func (read acpObjects) antigravityOutcome() (antigravityOutcome, bool, error) {
 	return out, true, nil
 }
 
-// saveAntigravityOutcome is called once by the worker, after the exchange.
 func (d Dir) saveAntigravityOutcome(out antigravityOutcome) error {
 	b, err := json.Marshal(struct {
 		Version   int    `json:"version"`
@@ -280,10 +235,6 @@ func (d Dir) saveAntigravityOutcome(out antigravityOutcome) error {
 	return err
 }
 
-// antigravityStart reads how the current turn's start ended: pending stop key
-// recorded before spawn, confirmed with the worker's stop key, known not to
-// have created a process, explicitly cleared after verifying no worker is
-// running, or none of the terminal states.
 func (d Dir) antigravityStart(turn string) (key, pendingKey string, started, notStarted, cleared bool, err error) {
 	return acpObjects(d.readAntigravityObject).antigravityStart(turn)
 }
@@ -335,28 +286,19 @@ func (read acpObjects) antigravityStart(turn string) (key, pendingKey string, st
 	return key, pendingKey, started, notStarted, cleared, nil
 }
 
-// antigravityView is everything saved about the latest turn, already checked
-// for agreement between the records.
 type antigravityView struct {
-	// noWorker means the current turn is known never to have had a process;
-	// st then describes an earlier turn and is not this turn's status.
 	noWorker bool
-	// cleared means an unconfirmed turn was explicitly stopped/verified dead
-	// and cleared so a later send can roll over without discarding saved holds.
-	cleared bool
-	st      Status
-	turn    string
-	turnDir Dir
-	hasTurn bool
-	hold    AntigravityACPHold
-	hasHold bool
-	out     antigravityOutcome
-	hasOut  bool
+	cleared  bool
+	st       Status
+	turn     string
+	turnDir  Dir
+	hasTurn  bool
+	hold     AntigravityACPHold
+	hasHold  bool
+	out      antigravityOutcome
+	hasOut   bool
 }
 
-// view reads the saved records and refuses any disagreement between them, so
-// neither an observation nor a send is ever built on evidence that names
-// another turn or another conversation.
 func (a *Antigravity) view() (antigravityView, error) {
 	var v antigravityView
 	var err error
@@ -376,8 +318,6 @@ func (a *Antigravity) view() (antigravityView, error) {
 		return v, nil
 	}
 	v.turnDir = a.dir.antigravityTurnDir(v.turn)
-	// The run record must be this turn's. Without Send's confirmation it could
-	// be an earlier turn's, or missing, while this turn's worker is alive.
 	key, _, started, notStarted, cleared, err := v.turnDir.antigravityStart(v.turn)
 	if err != nil {
 		return v, err
@@ -405,8 +345,6 @@ func (a *Antigravity) view() (antigravityView, error) {
 		return v, errAntigravityRecords
 	}
 	if v.hasOut {
-		// A returned turn or a cancelled interaction is impossible without the
-		// reservation that precedes the prompt, and all records name one session.
 		if v.out.turn != v.turn || ((v.out.returned || v.out.needsUser) && !v.hasHold) ||
 			(v.hasHold && v.out.session != "" && v.out.session != v.hold.SessionID) ||
 			(v.out.returned && (v.out.needsUser || v.out.failed)) {
@@ -414,8 +352,6 @@ func (a *Antigravity) view() (antigravityView, error) {
 		}
 	}
 	if v.hasHold {
-		// The reservation is written before the prompt, so the conversation is
-		// known even when the worker died right after it.
 		if err := a.dir.rememberAntigravitySession(v.hold.SessionID); err != nil {
 			return v, err
 		}
@@ -425,7 +361,6 @@ func (a *Antigravity) view() (antigravityView, error) {
 	return v, nil
 }
 
-// Observe reports the latest turn from saved transport evidence only.
 func (a *Antigravity) Observe(ctx context.Context) (decide.Observation, error) {
 	unknown := decide.Observation{State: decide.Unknown, ErrorClass: decide.ErrUnknown}
 	if err := ctx.Err(); err != nil {
@@ -439,7 +374,6 @@ func (a *Antigravity) Observe(ctx context.Context) (decide.Observation, error) {
 	}
 	failed := decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown, Evidence: detail}
 	if v.noWorker {
-		// The send failed before any process existed; nothing left this machine.
 		if v.hasHold || v.hasOut {
 			return unknown, errAntigravityRecords
 		}
@@ -455,11 +389,9 @@ func (a *Antigravity) Observe(ctx context.Context) (decide.Observation, error) {
 		return failed, nil
 	}
 	switch v.st.Phase {
-	case NeverRun: // no turn has ever been recorded
+	case NeverRun:
 		return decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone, Evidence: detail}, nil
 	case Running:
-		// Also while a cancelled turn drains: its evidence is reported once the
-		// worker has exited, so no send can overlap it.
 		return decide.Observation{State: decide.Active, ErrorClass: decide.ErrNone, Evidence: detail}, nil
 	}
 	detail.Source = "antigravity_acp"
@@ -490,9 +422,6 @@ func (a *Antigravity) limits() (handshake, exit, cancel, write time.Duration) {
 		clamp(a.cfg.WriteTimeout, antigravityDefaultWrite)
 }
 
-// pruneAntigravityTurns removes older per-turn directories under acp-turns/,
-// keeping at most the current turn and the immediately preceding turn so
-// directory count stays bounded without touching the just-superseded record.
 func (d Dir) pruneAntigravityTurns(keep ...string) {
 	retained := map[string]bool{}
 	for _, k := range keep {
@@ -514,12 +443,6 @@ func (d Dir) pruneAntigravityTurns(keep ...string) {
 	}
 }
 
-// Send starts one worker for one prompt. The prompt reaches the agent only as
-// a framed message on its private stdin, never in arguments. A running turn,
-// unadopted human-input evidence and unreadable records all refuse the send.
-// A finished or dead earlier turn is rolled over to a new turn directory; when
-// that turn reserved a prompt, the new one resumes exactly its conversation.
-// It never falls back from a saved conversation to a new one.
 func (a *Antigravity) Send(ctx context.Context, prompt string, mode adapter.Mode) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -544,7 +467,6 @@ func (a *Antigravity) Send(ctx context.Context, prompt string, mode adapter.Mode
 	if err != nil {
 		return err
 	}
-	// Fail before a worker exists on anything the exchange would refuse.
 	workdir, err := filepath.Abs(a.cfg.Workdir)
 	if err != nil || a.cfg.Workdir == "" {
 		return errors.New("antigravity: a working directory is required")
@@ -554,7 +476,7 @@ func (a *Antigravity) Send(ctx context.Context, prompt string, mode adapter.Mode
 	}
 	promptSession := session
 	if promptSession == "" {
-		promptSession = strings.Repeat("<", 256) // the largest identity the exchange reserves for
+		promptSession = strings.Repeat("<", 256)
 	}
 	if _, err := acpPromptFrame(promptSession, prompt); err != nil {
 		return errors.New("antigravity: the prompt exceeds the supported message format")
@@ -578,9 +500,6 @@ func (a *Antigravity) Send(ctx context.Context, prompt string, mode adapter.Mode
 		}
 		return nil
 	}
-	// Record the stop key before recording the turn or spawning the worker, so
-	// an interrupted start can still be stopped and cleared through its owned
-	// channel.
 	if err := record(antigravityPendingName, struct {
 		Version int    `json:"version"`
 		Turn    string `json:"turn"`
@@ -605,7 +524,6 @@ func (a *Antigravity) Send(ctx context.Context, prompt string, mode adapter.Mode
 	if err != nil {
 		var none notSpawned
 		if errors.As(err, &none) {
-			// No process exists for this turn, so a later send need not fear one.
 			_ = record(antigravityNotStartedName, struct {
 				Version int    `json:"version"`
 				Turn    string `json:"turn"`
@@ -614,8 +532,6 @@ func (a *Antigravity) Send(ctx context.Context, prompt string, mode adapter.Mode
 		}
 		return err
 	}
-	// Confirm which worker belongs to this turn. Until this record exists the
-	// turn is unconfirmed and everything fails closed.
 	err = record(antigravityStartedName, struct {
 		Version int    `json:"version"`
 		Turn    string `json:"turn"`
@@ -627,9 +543,6 @@ func (a *Antigravity) Send(ctx context.Context, prompt string, mode adapter.Mode
 	return err
 }
 
-// Stop asks the live worker to end its own turn through the owned channel,
-// including an unconfirmed worker whose stop key was recorded before spawn.
-// A saved process ID is never signalled.
 func (a *Antigravity) Stop(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -647,10 +560,6 @@ func (a *Antigravity) Stop(ctx context.Context) error {
 	return a.dir.requestStop(st.Record.StopKey)
 }
 
-// ClearUnconfirmed stops any still-running unconfirmed worker through its
-// owned stop channel, waits for it to exit, preserves any recorded session or
-// unadopted hold, and records that the unconfirmed turn has been cleared so a
-// later send may roll over.
 func (a *Antigravity) ClearUnconfirmed(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -722,7 +631,6 @@ func (a *Antigravity) ClearUnconfirmed(ctx context.Context) error {
 	return nil
 }
 
-// AdoptInteraction implements adapter.InteractionAdopter for the current turn.
 func (a *Antigravity) AdoptInteraction(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err

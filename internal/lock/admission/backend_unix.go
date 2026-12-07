@@ -19,5 +19,4 @@ func openFile(path string, write, create bool) (*os.File, error) {
 }
 func safeLeaf(*os.File) error { return nil }
 
-// Unix Lstat snapshots inode identity eagerly.
 func leafInfo(path string) (os.FileInfo, error) { return os.Lstat(path) }

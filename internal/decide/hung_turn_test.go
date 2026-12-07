@@ -6,11 +6,6 @@ import (
 	"time"
 )
 
-// The hung-turn watch, in the engine. The stall rule decides as always for
-// an active session found hung; a nudge it would send is held back (counted,
-// not sent), its hold after the nudges says why they were, and controls,
-// loop-wide limits, children, a person asked, a provider retry and the
-// network gate all come first, as without the watch.
 func TestHungTurnInTheEngine(t *testing.T) {
 	hung := func() Input {
 		in := base()
@@ -46,7 +41,6 @@ func TestHungTurnInTheEngine(t *testing.T) {
 			t.Errorf("%s: %+v", name, d)
 		}
 	}
-	// The hold keeps the stall rule's fields.
 	in := hung()
 	in.Nudges = 3
 	if d := Decide(in); !d.StallHold || !d.EpisodeSpent {
@@ -54,10 +48,6 @@ func TestHungTurnInTheEngine(t *testing.T) {
 	}
 }
 
-// The opt-in stop of a hung turn (progress.stop_hung_turn), in the engine:
-// due, it replaces the first held-back nudge; made, it is never asked for
-// again and the wait and hold say so. Everything that comes before the watch
-// still comes first, and a turn that is not hung is never stopped.
 func TestHungTurnStopInTheEngine(t *testing.T) {
 	hung := func(stop HungStop) Input {
 		in := base()
@@ -96,9 +86,6 @@ func TestHungTurnStopInTheEngine(t *testing.T) {
 	}
 }
 
-// When the stall rule would hold, if every check comes on time: the nudges
-// it has left at the first moment each may be sent, then one more interval.
-// Never within a year is no time.
 func TestStallHoldAt(t *testing.T) {
 	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
 	in := base()

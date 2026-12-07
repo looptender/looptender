@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// The context-threshold reset has no default: a loop without the key has
-// none, and a set key is read as written.
 func TestContextWindowOffByDefault(t *testing.T) {
 	cfg, err := Parse([]byte(valid))
 	if err != nil {
@@ -24,8 +22,6 @@ func TestContextWindowOffByDefault(t *testing.T) {
 	}
 }
 
-// It refuses an out-of-range value, an empty block, and a loop whose agent
-// reports no reading, naming the rule.
 func TestContextWindowRejects(t *testing.T) {
 	headless := strings.Replace(strings.Replace(valid, "adapter: bb", "adapter: claude", 1), "  bb:\n    thread: thr_example123\n", "  claude: {workdir: /fictional/example-app, model: sonnet}\n", 1)
 	for name, c := range map[string]struct{ yaml, want string }{
@@ -49,8 +45,6 @@ func TestContextWindowRejects(t *testing.T) {
 	}
 }
 
-// propose_handoff_at_tokens is off by default, may be set alone, and is read
-// as written.
 func TestContextWindowProposeAtOffByDefault(t *testing.T) {
 	cfg, err := Parse([]byte(valid))
 	if err != nil {
@@ -75,8 +69,6 @@ func TestContextWindowProposeAtOffByDefault(t *testing.T) {
 	}
 }
 
-// It refuses a value out of bounds or not a whole number, and a loop whose
-// agent reports no reading, naming the rule.
 func TestContextWindowProposeAtRejects(t *testing.T) {
 	codex := strings.Replace(strings.Replace(valid, "adapter: bb", "adapter: codex", 1), "  bb:\n    thread: thr_example123\n", "  codex: {workdir: /fictional/example-app}\n", 1)
 	for name, c := range map[string]struct{ yaml, want string }{

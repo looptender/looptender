@@ -12,7 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/session"
 )
 
-// No test takes a claim in the person's own session directory.
 func TestMain(m *testing.M) {
 	runner.MaybeRunTurn()
 	if receipt := os.Getenv("KEEPGOING_SUPERVISE_CURSOR_RECEIPT"); receipt != "" {
@@ -30,13 +29,11 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	os.Setenv(session.DirEnv, filepath.Join(private, "sessions"))
-	// A loaded test machine decides nothing, and no test reads this
-	// computer's admission settings: a light load, the default level.
 	fixed, r := hostcheck.Fixed(), hostcheck.System
 	r.LoadAverage, r.Cores, r.MemoryFreePercent = fixed.LoadAverage, fixed.Cores, fixed.MemoryFreePercent
 	hostcheck.PinForTests(r)
 	admission.PinForTests(admission.Default())
-	os.Unsetenv(envvar.SessionDir.Legacy()) // the earlier name is still read
+	os.Unsetenv(envvar.SessionDir.Legacy())
 	code := m.Run()
 	os.RemoveAll(private)
 	os.Exit(code)

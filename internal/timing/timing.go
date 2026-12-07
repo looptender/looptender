@@ -1,9 +1,3 @@
-// Package timing decides, from recorded facts only, whether a loop would move
-// between the steps a person listed on its first route's allowance: up to the
-// ceiling near a reset that would otherwise leave much unused, down a step
-// when the readings project the allowance running out before its reset, and
-// back to the first route when the reason passes. It is a pure function: it
-// reads its input and nothing else, changes nothing and keeps no state.
 package timing
 
 import (
@@ -16,13 +10,10 @@ import (
 	"github.com/looptender/looptender/internal/probe"
 )
 
-// First is the loop's first route, the step timing returns to.
 const First = "primary"
 
-// FreshForStepUp is how old the reading behind a step up may be.
 const FreshForStepUp = time.Hour
 
-// Actions.
 const (
 	Stay = "stay"
 	Up   = "up"
@@ -30,120 +21,86 @@ const (
 	Back = "back"
 )
 
-// Rules, in the order they are tried. The first that applies decides, even
-// when it decides to stay. These names are stable.
 const (
-	RuleGate          = "gate"            // the check's outcome rules timing out
-	RuleReturnAtReset = "return_at_reset" // the reset a step was for has passed
-	RuleStepBackEarly = "step_back_early" // stepped up, and now projected to run out
-	RuleStepDown      = "step_down"       // projected to run out before the reset
-	RuleStepUp        = "step_up"         // near a reset with much unused
-	RuleNothingDue    = "nothing_due"     // no rule applies
+	RuleGate          = "gate"
+	RuleReturnAtReset = "return_at_reset"
+	RuleStepBackEarly = "step_back_early"
+	RuleStepDown      = "step_down"
+	RuleStepUp        = "step_up"
+	RuleNothingDue    = "nothing_due"
 )
 
-// Reason codes. These are stable.
 const (
-	// RuleGate.
-	NoSteps              = "no_steps"
-	Held                 = "held"
-	InError              = "in_error"
-	OtherMove            = "other_move"
-	TurnNotEnded         = "turn_not_ended"
-	RefusalOrUnknown     = "refusal_or_unknown"
-	OnFallbackByFailover = "on_fallback_by_failover"
-	Retargeted           = "retargeted"
-	NotOnStep            = "not_on_step"
-	// RuleReturnAtReset.
-	ResetPassed = "reset_passed"
-	// RuleStepBackEarly.
+	NoSteps                = "no_steps"
+	Held                   = "held"
+	InError                = "in_error"
+	OtherMove              = "other_move"
+	TurnNotEnded           = "turn_not_ended"
+	RefusalOrUnknown       = "refusal_or_unknown"
+	OnFallbackByFailover   = "on_fallback_by_failover"
+	Retargeted             = "retargeted"
+	NotOnStep              = "not_on_step"
+	ResetPassed            = "reset_passed"
 	RunsOutSinceStepUp     = "runs_out_since_step_up"
-	IntoReserveSinceStepUp = "into_reserve_since_step_up" // the readings since stepping up reach into the reserve
-	// RuleStepDown.
-	ProjectedOverDownAt  = "projected_over_down_at"
-	ProjectedIntoReserve = "projected_into_reserve" // projected to reach into the reserve before the reset
-	AtFloor              = "at_floor"
-	// RuleStepUp.
-	NearResetUnused  = "near_reset_unused"
-	AtCeiling        = "at_ceiling"
-	AlreadySteppedUp = "already_stepped_up"
-	OtherWindowHigh  = "other_window_high"
-	GaveUp           = "gave_up"         // timing stopped trying this step up for the window instance
-	ReserveReached   = "reserve_reached" // no more than the reserve would remain
-	// Several rules.
-	TooSoon = "too_soon" // less than min_on_step since the last timing move
-	// RuleNothingDue.
-	NoReading      = "no_reading"
-	ReadingTooOld  = "reading_too_old"
-	ProjectedUnder = "projected_under_down_at"
-	CannotProject  = "cannot_project"
-	NoNamedWindow  = "no_named_window"
+	IntoReserveSinceStepUp = "into_reserve_since_step_up"
+	ProjectedOverDownAt    = "projected_over_down_at"
+	ProjectedIntoReserve   = "projected_into_reserve"
+	AtFloor                = "at_floor"
+	NearResetUnused        = "near_reset_unused"
+	AtCeiling              = "at_ceiling"
+	AlreadySteppedUp       = "already_stepped_up"
+	OtherWindowHigh        = "other_window_high"
+	GaveUp                 = "gave_up"
+	ReserveReached         = "reserve_reached"
+	TooSoon                = "too_soon"
+	NoReading              = "no_reading"
+	ReadingTooOld          = "reading_too_old"
+	ProjectedUnder         = "projected_under_down_at"
+	CannotProject          = "cannot_project"
+	NoNamedWindow          = "no_named_window"
 )
 
-// MoveReasons are the reasons a decision to move can carry. The incident
-// record keeps a timing move's reason only when it is one of these, so a new
-// reason for a move is added here and to that record's list together.
 var MoveReasons = []string{NearResetUnused, ProjectedOverDownAt, ProjectedIntoReserve, ResetPassed, RunsOutSinceStepUp, IntoReserveSinceStepUp}
 
-// Move is a move timing made, as state records it.
 type Move struct {
 	At       time.Time
 	From, To string
-	Action   string // Up or Down
+	Action   string
 	Window   string
 	ResetsAt time.Time
 }
 
-// Retarget is a person's move of the loop since the last timing move. Timing
-// waits until ResetsAt, the reset of the named window current when it
-// happened; with none known it waits until a person changes it again.
 type Retarget struct {
 	At       time.Time
 	ResetsAt *time.Time
 }
 
-// Input is everything the decision reads.
 type Input struct {
-	Now    time.Time
-	Timing config.Timing
-	// ProbeTTL is how old the newest reading behind a step down may be.
-	ProbeTTL time.Duration
-	// Current is the route the loop is on.
-	Current string
-	// MovedByFailover: a handoff on a usage limit or another error put the
-	// loop on Current. Timing never moves a loop off such a route.
-	MovedByFailover bool
-	Retarget        *Retarget
-	LastMove        *Move
-	// LastStepUp is the last step up timing made, kept apart from LastMove
-	// so a step back in between does not allow a second step up for the same
-	// window instance.
-	LastStepUp *Move
-	// GaveUp is a step up timing stopped trying after repeated failures, for
-	// its window instance.
-	GaveUp *Move
-	// Usage and History are the latest reading and the recorded readings of
-	// the first route's account, nil when none is recorded for it.
-	Usage   *probe.Usage
-	History *allowance.History
-	// The check's outcome.
-	Held      bool
-	InError   bool
-	OtherMove bool
-	TurnEnded bool
-	// RefusalOrUnknown: the session's last observed state is unknown.
+	Now              time.Time
+	Timing           config.Timing
+	ProbeTTL         time.Duration
+	Current          string
+	MovedByFailover  bool
+	Retarget         *Retarget
+	LastMove         *Move
+	LastStepUp       *Move
+	GaveUp           *Move
+	Usage            *probe.Usage
+	History          *allowance.History
+	Held             bool
+	InError          bool
+	OtherMove        bool
+	TurnEnded        bool
 	RefusalOrUnknown bool
 }
 
-// Decision is what timing would do, and why.
 type Decision struct {
-	Action string
-	To     string // the step it moves to, for a move
-	Rule   string
-	Reason string
-	// Window and ResetsAt are the window and its reset the decision is about.
-	Window   string
-	ResetsAt *time.Time
-	// Facts the sentence is built from.
+	Action     string
+	To         string
+	Rule       string
+	Reason     string
+	Window     string
+	ResetsAt   *time.Time
 	Current    string
 	ResetsIn   time.Duration
 	Unused     float64
@@ -151,10 +108,9 @@ type Decision struct {
 	Projection *allowance.Projection
 	SinceMove  time.Duration
 	MinOnStep  time.Duration
-	Reserve    float64 // loop.timing.reserve
+	Reserve    float64
 }
 
-// Decide returns what timing would do now.
 func Decide(in Input) Decision {
 	t := timingConfig{in.Timing}
 	d := Decision{Action: Stay, Current: in.Current, MinOnStep: t.MinOnStep.Duration, Reserve: t.Reserve}
@@ -183,20 +139,18 @@ func Decide(in Input) Decision {
 	cur := t.StepIndex(in.Current)
 	m := in.LastMove
 	if m != nil && m.To != in.Current {
-		m = nil // the loop has left the step timing moved it to
+		m = nil
 	}
 	if m != nil {
 		d.SinceMove = in.Now.Sub(m.At)
 	}
 	tooSoon := m != nil && d.SinceMove < t.MinOnStep.Duration
 
-	// 2. The reset a step was for has passed: back to the first route.
 	if m != nil && in.Current != First && !in.Now.Before(m.ResetsAt) {
 		at := m.ResetsAt
 		d.Rule, d.Reason, d.Action, d.To, d.Window, d.ResetsAt = RuleReturnAtReset, ResetPassed, Back, First, m.Window, &at
 		return d
 	}
-	// 3. Stepped up, and the readings since then say it runs out first.
 	if m != nil && m.Action == Up {
 		if p := in.project(m.Window, m.At); p != nil && (p.RunsOutAt != nil || p.UsedUpSince != nil || t.intoReserve(p.UsedAtReset)) {
 			at := m.ResetsAt
@@ -212,8 +166,6 @@ func Decide(in Input) Decision {
 			return d
 		}
 	}
-	// 4. Projected to reach down_at, or into the reserve, with more than
-	// near_reset left.
 	for _, key := range t.Windows {
 		w := in.window(key)
 		if w == nil || w.ResetsAt == nil || w.ResetsAt.Sub(in.Now) <= t.NearReset.Duration {
@@ -241,8 +193,6 @@ func Decide(in Input) Decision {
 		}
 		return d
 	}
-	// 5. Near a reset with at least unused_at_least unused, on a fresh
-	// reading, and more than the reserve left after it.
 	for _, key := range t.Windows {
 		w := in.window(key)
 		if w == nil || w.ResetsAt == nil || !w.ResetsAt.After(in.Now) || w.ResetsAt.Sub(in.Now) > t.NearReset.Duration {
@@ -273,7 +223,6 @@ func Decide(in Input) Decision {
 		}
 		return d
 	}
-	// 6. Nothing applies; say what the readings show for the first named window.
 	d.Rule = RuleNothingDue
 	if in.Usage == nil {
 		d.Reason = NoReading
@@ -310,7 +259,6 @@ func Decide(in Input) Decision {
 	return d
 }
 
-// window is the named window in the latest reading.
 func (in Input) window(key string) *probe.UsageWindow {
 	if in.Usage == nil {
 		return nil
@@ -323,9 +271,6 @@ func (in Input) window(key string) *probe.UsageWindow {
 	return nil
 }
 
-// projection projects the window's current instance from the readings taken
-// at or after since, as the display does, with the newest no older than the
-// probe TTL.
 func (in Input) projection(key string, since time.Time) allowance.Projection {
 	w := in.window(key)
 	if w == nil || w.ResetsAt == nil {
@@ -344,7 +289,6 @@ func (in Input) projection(key string, since time.Time) allowance.Projection {
 	return allowance.Project(&kept, in.Now, allowance.DisplayRules(in.ProbeTTL))
 }
 
-// project is projection when one is made, otherwise nil.
 func (in Input) project(key string, since time.Time) *allowance.Projection {
 	p := in.projection(key, since)
 	if !p.Projected {
@@ -353,24 +297,14 @@ func (in Input) project(key string, since time.Time) *allowance.Projection {
 	return &p
 }
 
-// reserveEpsilon absorbs float rounding at the reserve's edge, so a reserve of
-// 0.15 and a reading of 0.85 count as touching.
 const reserveEpsilon = 1e-9
 
-// intoReserve: used, a share of the window, leaves no more than the reserve.
-// With no reserve (the default) nothing is in it, so every rule behaves as it
-// did before the reserve existed.
 func (t timingConfig) intoReserve(used float64) bool {
 	return t.Reserve > 0 && used >= 1-t.Reserve-reserveEpsilon
 }
 
-// timingConfig carries the reserve rules on the loop's timing settings.
 type timingConfig struct{ config.Timing }
 
-// reserveReached: with a reserve, the window has no more than the reserve
-// unused now, or its readings (since the last move, as the step down rule
-// reads them) project it reaching into the reserve by its reset. A step up
-// waits then: it would spend what the person keeps.
 func (in Input) reserveReached(key string, used float64, m *Move) bool {
 	t := timingConfig{in.Timing}
 	if t.Reserve <= 0 {
@@ -387,8 +321,6 @@ func (in Input) reserveReached(key string, used float64, m *Move) bool {
 	return p != nil && (p.RunsOutAt != nil || p.UsedUpSince != nil || t.intoReserve(p.UsedAtReset))
 }
 
-// otherWindowHigh: another named window is at or projected at down_at, or
-// into the reserve.
 func (in Input) otherWindowHigh(key string) bool {
 	t := timingConfig{in.Timing}
 	for _, k := range in.Timing.Windows {
@@ -409,7 +341,6 @@ func (in Input) otherWindowHigh(key string) bool {
 	return false
 }
 
-// steppedUpFor reports whether m is a step up for the window instance.
 func steppedUpFor(m *Move, key string, at time.Time) bool {
 	return m != nil && m.Action == Up && m.Window == key && sameReset(m.ResetsAt, at)
 }
@@ -419,7 +350,6 @@ func sameReset(a, b time.Time) bool {
 	return d <= allowance.SameReset && d >= -allowance.SameReset
 }
 
-// Text is the decision in words, with lengths of time as duration gives them.
 func (d Decision) Text(duration func(time.Duration) string) string {
 	pct := func(f float64) int { return int(math.Floor(f*100 + 1e-9)) }
 	switch d.Reason {
@@ -487,7 +417,6 @@ func (d Decision) Text(duration func(time.Duration) string) string {
 	return "stay"
 }
 
-// projectionWhy says why a window cannot be projected, briefly.
 var projectionWhy = map[string]string{
 	allowance.NoHistory:      "no earlier reading of it is recorded",
 	allowance.NoResetTime:    "no reset time was reported",

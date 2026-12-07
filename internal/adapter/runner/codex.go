@@ -14,9 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/evidence"
 )
 
-// codexSpec is `codex exec --json` headless, one turn per process, resuming
-// the same session. Status comes from the event stream's event types and any
-// structured error code, plus the exit code.
 var codexSpec = &Spec{
 	Name:         "codex",
 	Provider:     "codex",
@@ -24,7 +21,7 @@ var codexSpec = &Spec{
 	AccountEnv:   "CODEX_HOME",
 	SettingNames: []string{"cli", "workdir", "model", "sandbox", "skip_git_repo_check", "extra_args", "env"},
 	Prompt:       PromptStdin,
-	MaxOutput:    8 << 20, // Bound observation memory; the private output file is unchanged.
+	MaxOutput:    8 << 20,
 	Capabilities: Capabilities{ExactResume: true, Stoppable: true, StructuredErrors: true, TurnUsage: true},
 	Argv:         func(set Settings, session, _ string) []string { return codexArgv(set, session) },
 	Read: func(turn Status) Reading {
@@ -34,8 +31,6 @@ var codexSpec = &Spec{
 		}
 		return Reading{Session: o.ThreadID, Completed: o.Completed && !o.Failed && turn.ExitCode == 0, Class: o.Class, Evidence: o.Evidence, Usage: o.Usage}
 	},
-	// Codex's event stream reports a usage limit only as prose. Its
-	// app-server has the structured snapshot.
 	Limits: &LimitLookup{
 		UsageSource: "codex_rate_limits_read",
 		Read: func(ctx context.Context, cli string, env []string) (Limits, error) {
@@ -65,25 +60,20 @@ var codexSpec = &Spec{
 	},
 }
 
-// NewCodex returns a headless Codex adapter storing turn files in dir.
 func NewCodex(cfg config.Codex, dir string) *Headless {
 	h, _ := New(config.Agent{Adapter: codexSpec.Name, Codex: &cfg}, dir)
 	return h
 }
 
-// CodexOutcome summarises a `codex exec --json` event stream.
 type CodexOutcome struct {
 	Evidence  evidence.Detail
 	ThreadID  string
 	Completed bool
 	Failed    bool
 	Class     decide.ErrorClass
-	// Usage is the token counts of the last turn.completed event's usage
-	// object, or nil when it had none or no count in it was usable.
-	Usage *adapter.TurnUsage
+	Usage     *adapter.TurnUsage
 }
 
-// ParseCodexEvents reads the JSONL event stream.
 func ParseCodexEvents(stdout []byte) CodexOutcome {
 	out := CodexOutcome{Class: decide.ErrUnknown}
 	sc := bufio.NewScanner(bytes.NewReader(stdout))
@@ -128,10 +118,6 @@ func ParseCodexEvents(stdout []byte) CodexOutcome {
 			if out.Class == decide.ErrUnknown {
 				out.Evidence = evidence.Clean(detail)
 			}
-			// A later event's class replaces an earlier one, as before, except
-			// that nothing replaces a refusal or restriction: in any field of
-			// any event of the turn, it outranks every other class, and a
-			// restriction outranks a refusal.
 			if cl := adapter.Classify(codes...); cl != decide.ErrUnknown && (!decide.Declined(out.Class) || cl != out.Class && adapter.Prefer(out.Class, cl) == cl) {
 				out.Class = cl
 				out.Evidence = evidence.Clean(detail)
@@ -141,11 +127,6 @@ func ParseCodexEvents(stdout []byte) CodexOutcome {
 	return out
 }
 
-// codexUsage reads the typed usage object of turn.completed. A count is kept
-// only when it is a plain JSON integer in a sane range; anything else is
-// absent, and a usage object with no usable count is no reading at all.
-// It is decoded apart from the event, so a malformed usage value can never
-// make turn.completed itself unreadable.
 func codexUsage(raw json.RawMessage) *adapter.TurnUsage {
 	var u map[string]json.RawMessage
 	if json.Unmarshal(raw, &u) != nil {
@@ -167,12 +148,8 @@ func codexUsage(raw json.RawMessage) *adapter.TurnUsage {
 	return &out
 }
 
-// MaxTurnTokens is the largest token count a turn reading keeps. A larger
-// figure is not a sane count for one turn, and is treated as absent.
 const MaxTurnTokens = 10_000_000_000
 
-// tokenCount reads one count: digits only (no sign, fraction, exponent,
-// string or null), at most MaxTurnTokens. Otherwise nil.
 func tokenCount(raw json.RawMessage) *int64 {
 	if len(raw) == 0 || len(raw) > 11 {
 		return nil
@@ -192,7 +169,6 @@ func tokenCount(raw json.RawMessage) *int64 {
 	return &n
 }
 
-// codexSettings reads the loop's codex settings.
 func codexSettings(a config.Agent) (Settings, bool) {
 	c := a.Codex
 	if c == nil {
@@ -208,7 +184,6 @@ func codexSettings(a config.Agent) (Settings, bool) {
 	return set, true
 }
 
-// codexArgv builds the codex argv for one turn. The prompt is read from stdin.
 func codexArgv(set Settings, session string) []string {
 	args := []string{set.CLI, "exec"}
 	if session != "" {
@@ -223,7 +198,6 @@ func codexArgv(set Settings, session string) []string {
 	}
 	if sandbox := set.Options["sandbox"]; sandbox != "" {
 		if session != "" {
-			// resume has no --sandbox flag; set it as a config override.
 			args = append(args, "-c", fmt.Sprintf("sandbox_mode=%q", sandbox))
 		} else {
 			args = append(args, "-s", sandbox)

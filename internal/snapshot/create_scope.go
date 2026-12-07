@@ -1,7 +1,5 @@
 package snapshot
 
-// Opt-in new-setup publication. Existing replacement writers do not use this
-// interface. The command owns the finite plan and cooperative identity checks.
 import (
 	"crypto/sha256"
 	"errors"
@@ -30,7 +28,6 @@ type CreationGuard interface {
 	RetainUnknown(...string)
 }
 
-// ErrCreation contains no supplied path or underlying filesystem diagnostic.
 var ErrCreation = errors.New("setup outcome is partial or unknown; this invocation did not enable or start supervision")
 
 func creationSupported() bool { return runtime.GOOS == "darwin" || runtime.GOOS == "linux" }
@@ -54,7 +51,6 @@ func recordCreated(f *os.File, g CreationGuard) (*os.File, error) {
 	return f, nil
 }
 
-// CreateFileScoped never adopts an existing leaf or creates a parent.
 func CreateFileScoped(path string, flag int, g CreationGuard) (*os.File, error) {
 	if g == nil || !creationSupported() || (flag != os.O_WRONLY && flag != os.O_RDWR) {
 		return nil, ErrCreation
@@ -83,7 +79,6 @@ func CreateTempScoped(parent, pattern string, g CreationGuard) (*os.File, error)
 	return recordCreated(f, g)
 }
 
-// Private per-call seams permit ordinary-file error tests without global hooks.
 type creationIO struct {
 	write func(*os.File, []byte) error
 	close func(*os.File) error
@@ -92,9 +87,6 @@ type creationIO struct {
 
 func normalCreationIO() creationIO { return creationIO{Write, (*os.File).Close, os.Link} }
 
-// WriteFileNewScoped publishes complete bytes at an absent name, with no
-// replacement fallback. Link support is filesystem-specific. Path checks are
-// cooperative; this is not a hostile-ancestor or power-loss transaction.
 func WriteFileNewScoped(path, pattern string, data []byte, perm os.FileMode, flush func(*os.File) error, g CreationGuard) error {
 	return writeFileNewScoped(path, pattern, data, perm, flush, g, normalCreationIO())
 }
@@ -152,7 +144,6 @@ func writeFileNewScoped(path, pattern string, data []byte, perm os.FileMode, flu
 		return ErrCreation
 	}
 	if ops.link(name, path) != nil {
-		// Even an unusual filesystem's uncertain result must not trigger replay.
 		g.RetainUnknown(name, path)
 		return ErrCreation
 	}

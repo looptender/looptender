@@ -9,8 +9,6 @@ import (
 	"github.com/looptender/looptender/internal/snapshot/snapshottest"
 )
 
-// status reads the send and progress allowances while a tick replaces them. A
-// blocked reservation fails the tick before it sends.
 func TestStateLedgerSnapshotSavesWhileReadersPoll(t *testing.T) {
 	dir := t.TempDir()
 	start := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)

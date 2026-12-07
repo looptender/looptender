@@ -11,10 +11,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// FromRecords builds the decision's input from a loop's records: its route
-// and how it got there, timing's own record, and the first route's latest
-// reading and history. The check's outcome (held, in error, another move, a
-// turn ended, a refusal or unknown) is the caller's to set.
 func FromRecords(cfg *config.Config, st state.File, reg *health.Registry, now time.Time) Input {
 	l := cfg.Loop
 	in := Input{Now: now, Current: st.Target(), History: &allowance.History{}}
@@ -29,8 +25,6 @@ func FromRecords(cfg *config.Config, st state.File, reg *health.Registry, now ti
 		case state.SetByHandoff, state.SetByNewThread:
 			in.MovedByFailover = true
 		case "":
-			// State written before the record existed: a handoff on record
-			// is taken as the cause, so timing never moves the loop off it.
 			in.MovedByFailover = !st.LastHandoffAt.IsZero()
 			if !in.MovedByFailover {
 				in.Retarget = &Retarget{At: now}
@@ -51,8 +45,6 @@ func FromRecords(cfg *config.Config, st state.File, reg *health.Registry, now ti
 		in.GaveUp = move(tr.GaveUp)
 	}
 	if in.Retarget == nil && in.Current != First && st.TargetSetBy == state.SetByRetarget {
-		// A retarget with no record of its own: timing waits as for one made
-		// now, and a check saves it so the wait is not moved again.
 		in.Retarget = &Retarget{At: now}
 	}
 	if reg != nil {
@@ -68,9 +60,6 @@ func FromRecords(cfg *config.Config, st state.File, reg *health.Registry, now ti
 	return in
 }
 
-// RetargetReset is the reset a retarget with none known waits for: the first
-// named window's reset in a reading taken after the retarget. Nil until such
-// a reading exists.
 func RetargetReset(in Input) *time.Time {
 	r := in.Retarget
 	if r == nil || r.ResetsAt != nil || in.Usage == nil || in.Usage.At.Before(r.At) {
@@ -85,17 +74,11 @@ func RetargetReset(in Input) *time.Time {
 	return nil
 }
 
-// LeftConfiguration: the loop is on a step timing chose that is no longer a
-// step, because timing was turned off (in the loop's own setting or by the
-// owner's device-wide switch) or the step was dropped from steps. The next
-// turn boundary returns it to the first route.
 func LeftConfiguration(l config.Loop, st state.File) bool {
 	target := st.Target()
 	return st.TargetSetBy == state.SetByTiming && target != First && (!l.TimingActive() || l.Timing.StepIndex(target) < 0)
 }
 
-// LeftText says why a loop on a step timing chose returns to the first route
-// when that step left the configuration.
 func LeftText(l config.Loop, from string) string {
 	if l.TimingOwnerOff() {
 		return fmt.Sprintf("return to %s: timing is off on this device by the owner's switch", First)

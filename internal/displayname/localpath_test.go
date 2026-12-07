@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// All paths below are fictional.
 func TestMaskLocalPaths(t *testing.T) {
 	cases := []struct{ in, want string }{
 		{"open /Users/example-user/.config/looptender/example-loop/looptender.yaml: permission denied",

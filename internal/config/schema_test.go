@@ -9,9 +9,6 @@ import (
 	"testing"
 )
 
-// The JSON schemas are hand-written for editor support. This test fails
-// when a config field is added or renamed without updating them.
-
 type node map[string]any
 
 func load(t *testing.T, path string) node {
@@ -107,11 +104,6 @@ func TestSchemasMatchConfigTypes(t *testing.T) {
 	compare(t, "routes", reflect.TypeOf(Routes{}), rt, rt)
 }
 
-// The schema's earlier file name is kept as an alias of the current one,
-// so editor settings that name it keep working. The alias has no $id: its
-// reference is resolved beside wherever the file was read, never at an
-// address of its own. The other schemas keep their $id on the current
-// repository until it moves.
 func TestTheEarlierSchemaNameIsAnAlias(t *testing.T) {
 	alias := load(t, "../../schema/keepgoing.schema.json")
 	if alias["$ref"] != "looptender.schema.json" || alias["$id"] != nil || len(alias) != 4 {

@@ -50,7 +50,6 @@ func (a *acquisition) scanAttributes(r repository, roots []string) (counts scanC
 			if len(names) > 0 {
 				name := names[0]
 				counts.entries++
-				// The overflow name may be returned, but is not statted/opened/retained.
 				if counts.entries > maxEntries || len(name) > 255 || counts.names+len(name) > maxNames || !utf8.ValidString(name) {
 					return errUnavailable
 				}
@@ -88,7 +87,7 @@ func (a *acquisition) scanAttributes(r repository, roots []string) (counts scanC
 					if e = visit(child, rel, depth+1); e != nil {
 						return e
 					}
-				case unix.S_IFREG, unix.S_IFLNK: // Ordinary symlink leaves are never followed.
+				case unix.S_IFREG, unix.S_IFLNK:
 				default:
 					return errUnavailable
 				}
@@ -110,9 +109,6 @@ func (a *acquisition) scanAttributes(r repository, roots []string) (counts scanC
 	return counts, err
 }
 
-// scanPackNames checks only the bounded admitted objects/pack directory, without
-// opening pack contents or following any entry. Git's object reader handles
-// qualified pack storage; promisor/alternate layouts remain unavailable.
 func (a *acquisition) scanPackNames(common string) (err error) {
 	p := filepath.Join(common, "objects", "pack")
 	if _, err = a.directory(p); err != nil {
@@ -139,7 +135,6 @@ func (a *acquisition) scanPackNames(common string) (err error) {
 			if count > 1024 || len(n) != 50 && len(n) != 49 {
 				return errUnavailable
 			}
-			// Only pack-<40 lowercase hex>.pack or .idx.
 			ext := filepath.Ext(n)
 			if len(n) < 46 || n[:5] != "pack-" || !oid(n[5:45]) || (ext != ".pack" && ext != ".idx") {
 				return errUnavailable

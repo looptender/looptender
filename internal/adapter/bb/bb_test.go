@@ -54,8 +54,6 @@ func newFakeWithInteractions(show, log, interactions string, fail bool) (*Adapte
 	return a, &calls
 }
 
-// pageLog behaves like bb: events oldest first, numbered from 1 when the
-// fixture leaves seq out, filtered by --after-seq, and capped by --limit.
 func pageLog(log string, args []string) []byte {
 	var events []map[string]any
 	if json.Unmarshal([]byte(log), &events) != nil {
@@ -98,7 +96,6 @@ func TestObserveIdle(t *testing.T) {
 	}
 }
 
-// Fixtures below are synthetic and follow the field shapes of real bb events.
 const turnStarted = `{"type":"turn/started","data":{"providerThreadId":"p1"}}`
 
 func providerError(category string, status any, code string, willRetry any) string {
@@ -142,7 +139,6 @@ func TestObserveClaudeCodeWeeklyLimitSequence(t *testing.T) {
 		if obs.State != decide.Error || obs.ErrorClass != decide.ErrRateLimit || obs.Retrying || !obs.ResetsAt.Equal(reset) || obs.LimitWindow != wantWindow {
 			t.Fatalf("unexpected observation: %+v", obs)
 		}
-		// With failover eligible and a confirmed fallback, the weekly limit triggers handoff.
 		d := decide.Decide(decide.Input{
 			Obs:          obs,
 			Control:      decide.Control{Enabled: true},
@@ -158,7 +154,6 @@ func TestObserveClaudeCodeWeeklyLimitSequence(t *testing.T) {
 		if d.Action != decide.Handoff {
 			t.Fatalf("with fallback: got %+v, want handoff", d)
 		}
-		// With failover disabled, the loop waits with an explicit failover-disabled reason.
 		dOff := decide.Decide(decide.Input{
 			Obs:          obs,
 			Control:      decide.Control{Enabled: true},
@@ -169,7 +164,6 @@ func TestObserveClaudeCodeWeeklyLimitSequence(t *testing.T) {
 		if dOff.Action != decide.None || dOff.LimitWait != decide.WaitFailoverDisabled || !strings.Contains(dOff.Reason, "failover disabled") {
 			t.Fatalf("failover disabled: got %+v", dOff)
 		}
-		// With failover eligible but no confirmed fallback, the loop surfaces WaitNoFallback.
 		dNoFB := decide.Decide(decide.Input{
 			Obs:          obs,
 			Control:      decide.Control{Enabled: true},
@@ -209,18 +203,11 @@ func TestObserveClaudeCodeWeeklyLimitSequence(t *testing.T) {
 	})
 }
 
-// A forbidden provider error is the provider's decision about the account or
-// the work. It is its own class, so it can never be treated as a login to
-// fail over from.
 func TestObserveForbiddenIsRestricted(t *testing.T) {
 	for _, tc := range []struct {
 		event string
 		want  decide.ErrorClass
 	}{
-		// The shapes BB's bundled Claude Code provider (BB 0.48.1) produces:
-		// it gives HTTP 401 and 403 the same category, "unauthorized", and
-		// the code "unknown" when it classified from the status alone. Read
-		// from BB's provider code, not captured from a live thread.
 		{providerError("unauthorized", 403, "unknown", nil), decide.ErrRestricted},
 		{providerError("unauthorized", 403, "authentication_failed", nil), decide.ErrRestricted},
 		{providerError("unauthorized", nil, "oauth_org_not_allowed", nil), decide.ErrRestricted},
@@ -228,7 +215,6 @@ func TestObserveForbiddenIsRestricted(t *testing.T) {
 		{providerError("unauthorized", 401, "authentication_failed", nil), decide.ErrAuth},
 		{providerError("unauthorized", nil, "authentication_failed", nil), decide.ErrAuth},
 		{providerError("unknown", nil, "permission_denied", nil), decide.ErrRestricted},
-		// A restriction outranks a limit reported beside it.
 		{providerError("rate-limit", 403, "rate_limit_event", nil), decide.ErrRestricted},
 	} {
 		a, _ := newFake(`{"thread":{"status":"error"}}`, "["+turnStarted+","+tc.event+"]", false)
@@ -239,10 +225,6 @@ func TestObserveForbiddenIsRestricted(t *testing.T) {
 	}
 }
 
-// BB's typed category for a provider's policy block, which its Codex provider
-// reports for cyberPolicy and misalignmentPolicyViolation, is a refusal.
-// An errored turn is named by its thread and the sequence of its start, so
-// the supervisor counts a refused turn once however many checks see it.
 func TestObserveNamesTheErroredTurn(t *testing.T) {
 	a, _ := newFake(`{"thread":{"status":"error"}}`, "["+turnStarted+","+providerError("policy", nil, "cyberPolicy", nil)+"]", false)
 	obs, _ := a.Observe(context.Background())
@@ -270,9 +252,6 @@ func TestObservePolicyBlockIsRefused(t *testing.T) {
 	}
 }
 
-// BB records provider/modelFallback when the provider answered with another
-// model. Only a fallback after a refusal is reported, by its position in the
-// log, and it changes nothing else about the observation.
 func TestObserveModelFallbackAfterARefusal(t *testing.T) {
 	fallback := func(reason string) string {
 		return `{"type":"provider/modelFallback","data":{"providerThreadId":"p1","originalModel":"model-a","fallbackModel":"model-b","reason":"` + reason + `","message":"PRIVATE_TEXT"}}`
@@ -294,10 +273,6 @@ func TestObserveModelFallbackAfterARefusal(t *testing.T) {
 	}
 }
 
-// The idle spacing rule's turn facts: every turn request, whoever sent it,
-// and every turn start are counted from their event types alone; a
-// provider's retry of a request is not a new request. Message text is never
-// read.
 func TestObserveCountsTurnRequestsAndStarts(t *testing.T) {
 	person := `{"type":"client/turn/requested","data":{"initiator":"user","input":[{"type":"text","text":"PRIVATE_TEXT"}]}}`
 	retry := `{"type":"client/turn/requested","data":{"retryOfRequestId":"request_example"}}`
@@ -319,11 +294,6 @@ func TestObserveCountsTurnRequestsAndStarts(t *testing.T) {
 	}
 }
 
-// A notice in which every lane completed is counted apart, among the turn
-// requests, and ChildOutcome then names the latest notice that is not one:
-// a failed or interrupted lane. A summary saved before these counts keeps
-// its ChildOutcome across the first completion it reads, so the idle
-// spacing facts read the same way after an upgrade.
 func TestObserveCountsCompletedLaneNotices(t *testing.T) {
 	notice := func(seq int, status string) string {
 		return fmt.Sprintf(`{"seq":%d,"type":"client/turn/requested","data":%s}`, seq, outcomeData(status))
@@ -356,7 +326,6 @@ func TestObserveCountsCompletedLaneNotices(t *testing.T) {
 			t.Errorf("%s: %+v %d", tc.name, obs.Turns, obs.ChildOutcome)
 		}
 	}
-	// A summary from before the counts, which had read a notice at seq 1.
 	dir := t.TempDir()
 	log := "[" + notice(1, "failed") + "," + start(2) + "]"
 	a, _ := newFake(`{"thread":{"status":"idle"}}`, log, false)
@@ -384,10 +353,6 @@ func TestObserveCountsCompletedLaneNotices(t *testing.T) {
 	}
 }
 
-// A refusal or restriction stays for the rest of its turn: a later error
-// event does not replace it, so it cannot become a limit that hands off. A
-// restriction outranks a refusal, a new turn clears both, and so does the
-// model answering again.
 func TestRefusalOrRestrictionIsStickyForTheTurn(t *testing.T) {
 	refusal := providerError("policy", nil, "cyberPolicy", nil)
 	forbidden := providerError("unauthorized", 403, "unknown", nil)
@@ -418,7 +383,7 @@ func TestRefusalOrRestrictionIsStickyForTheTurn(t *testing.T) {
 		obs, _ := a.Observe(context.Background())
 		got := obs.ErrorClass
 		if tc.want == decide.ErrNone && got == decide.ErrUnknown {
-			got = decide.ErrNone // no error left: the thread status alone says error
+			got = decide.ErrNone
 		}
 		if got != tc.want {
 			t.Errorf("%s: %s, want %s (%+v)", tc.name, obs.ErrorClass, tc.want, obs)
@@ -426,8 +391,6 @@ func TestRefusalOrRestrictionIsStickyForTheTurn(t *testing.T) {
 	}
 }
 
-// A summary saved by an earlier build keeps the class it derived then. One
-// that cached a forbidden error as auth is derived again from the log.
 func TestSummaryFromAnEarlierBuildIsDerivedAgain(t *testing.T) {
 	log := "[" + turnStarted + "," + providerError("unauthorized", 403, "unknown", nil) + "]"
 	a, _ := newFake(`{"thread":{"status":"error"}}`, log, false)
@@ -449,7 +412,6 @@ func TestObserveStreamDisconnectIsNetworkAndRetrying(t *testing.T) {
 }
 
 func TestObserveProseNeverClassifies(t *testing.T) {
-	// The message says "usage limit" but every structured field is unknown.
 	log := "[" + turnStarted + "," + providerError("unknown", nil, "unknown", true) + "]"
 	a, _ := newFake(`{"thread":{"status":"error"}}`, log, false)
 	obs, _ := a.Observe(context.Background())
@@ -464,11 +426,6 @@ func TestObserveProseNeverClassifies(t *testing.T) {
 	}
 }
 
-// Antigravity (acp-antigravity) quota errors currently arrive as agentMessage
-// prose with turn/completed status "completed" and no provider/error or
-// provider/rateLimits/updated event. Prose alone must never classify as a
-// rate limit; once BB emits structured fields, the existing BB adapter handles
-// them without reading message text.
 func TestObserveAntigravityProseQuotaRemainsFailSafe(t *testing.T) {
 	now := time.Date(2030, 11, 25, 0, 0, 0, 0, time.UTC)
 	quotaMsgStart := `{"type":"item/started","data":{"providerThreadId":"p1","item":{"type":"agentMessage","id":"item_example1","text":""}}}`
@@ -543,13 +500,11 @@ func TestObserveBlockedWindowOnIdleThread(t *testing.T) {
 	if obs.State != decide.Error || obs.ErrorClass != decide.ErrRateLimit || !obs.ResetsAt.Equal(reset) {
 		t.Errorf("%+v", obs)
 	}
-	// A blocked window that has already reset means nothing.
 	a, _ = newFake(`{"thread":{"status":"idle"}}`, "["+rateLimitsEvent("blocked", now.Add(-time.Hour))+"]", false)
 	obs, _ = a.Observe(context.Background())
 	if obs.State != decide.Idle {
 		t.Errorf("expired block: %+v", obs)
 	}
-	// An allowed window is not a limit.
 	a, _ = newFake(`{"thread":{"status":"idle"}}`, "["+rateLimitsEvent("allowed", reset)+"]", false)
 	obs, _ = a.Observe(context.Background())
 	if obs.State != decide.Idle {
@@ -573,7 +528,6 @@ func TestObserveGoneArchivedAndFailures(t *testing.T) {
 }
 
 func TestPendingInteractionMeansWaitingOnAPerson(t *testing.T) {
-	// Synthetic, following the field names bb reports.
 	a, _ := newFakeWithInteractions(`{"thread":{"status":"idle"}}`, `[]`, `[{"id":"pint_example1","status":"pending"}]`, false)
 	if obs, _ := a.Observe(context.Background()); !obs.AwaitingInput {
 		t.Errorf("idle with a pending interaction: %+v", obs)
@@ -639,8 +593,6 @@ func TestSendStopActivate(t *testing.T) {
 }
 
 func TestLongThreadReadsTheNewestEvents(t *testing.T) {
-	// 1200 old events, then a turn and a structured rate limit. The old code
-	// read the first 60 events and missed the error entirely.
 	var b strings.Builder
 	b.WriteString("[")
 	for i := 0; i < 1200; i++ {
@@ -660,7 +612,6 @@ func TestCursorPersistsAndReadsOnlyNewEvents(t *testing.T) {
 	a, calls := newFake(`{"thread":{"status":"idle"}}`, log, false)
 	a.WithStateDir(dir)
 	a.Observe(context.Background())
-	// A fresh adapter, as on the next tick, resumes after seq 2.
 	log2 := "[" + turnStarted + `,{"type":"message","data":{}},` + providerError("rate-limit", 429, "", nil) + "]"
 	b, calls2 := newFake(`{"thread":{"status":"error"}}`, log2, false)
 	b.WithStateDir(dir)

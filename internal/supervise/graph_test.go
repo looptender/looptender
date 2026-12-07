@@ -32,8 +32,6 @@ func loadGraph(t *testing.T, dir string) rungraph.Graph {
 	return g
 }
 
-// watchingAdapter reads the graph from inside Send, as a crash at that
-// moment would leave it.
 type watchingAdapter struct {
 	*fakeAdapter
 	dir    string
@@ -47,7 +45,7 @@ func (a *watchingAdapter) Send(ctx context.Context, p string, m adapter.Mode) er
 }
 
 func TestTickRecordsRunIntentBeforeSendSessionAndGoal(t *testing.T) {
-	w := newWorld(t, true, false) // enabled with no graph, as an older build leaves it
+	w := newWorld(t, true, false)
 	w.cfg.Loop.PromptGoal = true
 	goal, err := control.WriteGoal(w.dir, w.cfg.Loop.Name, "", control.GoalSpec{Title: "fictional goal", ObjectiveRefs: []string{"objective"}, AcceptanceRefs: []string{"acceptance"}}, "", 0)
 	if err != nil {
@@ -78,8 +76,6 @@ func TestTickRecordsRunIntentBeforeSendSessionAndGoal(t *testing.T) {
 	if goals := g.Follow(run, rungraph.EdgeGoalRevision); len(goals) != 1 || goals[0].Ref != rungraph.GoalRevisionRef(goal.ID, 1) || goals[0].Source != rungraph.SourceGoal {
 		t.Fatalf("%#v", goals)
 	}
-	// A later failed send is a second attempt in the same run. A revised goal
-	// adds a revision link; the unchanged chat adds nothing.
 	if _, err := control.WriteGoal(w.dir, w.cfg.Loop.Name, "", control.GoalSpec{Title: "fictional goal", ObjectiveRefs: []string{"objective"}, AcceptanceRefs: []string{"acceptance"}}, goal.ID, 1); err != nil {
 		t.Fatal(err)
 	}
@@ -151,8 +147,6 @@ func TestDryRunsAndIdleLoopsRecordNothing(t *testing.T) {
 	}
 }
 
-// An unusable or unwritable graph must leave every tick outcome identical
-// apart from one warning, and must never be rewritten.
 func TestUnusableGraphNeverChangesATick(t *testing.T) {
 	type outcome struct {
 		action, reason, state, target, control, check string
@@ -210,7 +204,6 @@ func TestUnusableGraphNeverChangesATick(t *testing.T) {
 			})
 		}
 	}
-	// The unusable record itself is left byte for byte.
 	w := newWorld(t, true, false)
 	w.primary(decide.Observation{State: decide.Idle})
 	path := filepath.Join(w.dir, rungraph.FileName)
@@ -221,8 +214,6 @@ func TestUnusableGraphNeverChangesATick(t *testing.T) {
 	}
 }
 
-// A completion that is saved and recorded after the tick starts, but before
-// the tick updates the graph, must not be read as a reopen.
 func TestTickNeverAppliesControlOlderThanTheGraph(t *testing.T) {
 	w := newWorld(t, true, false)
 	w.primary(decide.Observation{State: decide.Idle})
@@ -249,8 +240,6 @@ func TestTickNeverAppliesControlOlderThanTheGraph(t *testing.T) {
 	}
 }
 
-// A chat identifier the contract cannot store is a gap in the evidence, said
-// once per run. It is not a failed write and must not warn on every check.
 func TestUnrecordableSessionIdentifierIsNotedOnce(t *testing.T) {
 	for _, thread := range []string{"team/thread-1", "_thread", "two words"} {
 		t.Run(thread, func(t *testing.T) {
@@ -279,8 +268,6 @@ func TestUnrecordableSessionIdentifierIsNotedOnce(t *testing.T) {
 	}
 }
 
-// A headless runner has no configured chat: its reference is the resume ID it
-// saved, read from disk without running the provider.
 func TestHeadlessTargetRecordsItsSavedSession(t *testing.T) {
 	for _, kind := range []string{"claude", "codex", "cursor"} {
 		t.Run(kind, func(t *testing.T) {
@@ -308,8 +295,6 @@ func TestHeadlessTargetRecordsItsSavedSession(t *testing.T) {
 	}
 }
 
-// A scheduler identity supplied with a check is recorded as a trigger of the
-// open run and changes nothing the check does.
 func TestSuppliedRoutineIsRecordedAndNeverChangesTheCheck(t *testing.T) {
 	routine := rd.RoutineRef{Source: "example-scheduler", Routine: "nightly", Invocation: "inv-1"}
 	type outcome struct {
@@ -335,20 +320,15 @@ func TestSuppliedRoutineIsRecordedAndNeverChangesTheCheck(t *testing.T) {
 	g := loadGraph(t, w.dir)
 	current, _ := g.Current()
 	triggers := g.Follow(current, rungraph.EdgeInvocation)
-	// The run was adopted by the check, not opened by the trigger.
 	if current.Run.Origin != rd.Adopted || current.Run.Routine != nil || len(triggers) != 1 || triggers[0].Ref != rungraph.InvocationRef(routine) || triggers[0].Source != rungraph.SourceExternal {
 		t.Fatalf("%#v %#v", current.Run, triggers)
 	}
-	// A trigger for a disabled loop opens nothing and records nothing.
 	off, disabled := run(routine, false)
 	if _, availability := rungraph.Load(disabled.dir); availability != rungraph.Missing || off.sent != 0 {
 		t.Fatalf("%s %+v", availability, off)
 	}
 }
 
-// A check records which child threads its BB target was waiting on, by key.
-// The thread IDs never reach the graph, and nothing is listed unless the
-// whole picture was verified.
 func TestCheckRecordsTheVerifiedChildPictureByKeyOnly(t *testing.T) {
 	keyOf := func(id string) string { return decide.ChildHashes([]string{id})[0] }
 	w := newWorld(t, true, false)
@@ -365,7 +345,6 @@ func TestCheckRecordsTheVerifiedChildPictureByKeyOnly(t *testing.T) {
 	for _, c := range wt.Children {
 		got[c.Key] = c.Status
 	}
-	// A child that needs a person is stuck, whatever else it is.
 	if got[keyOf("thr_child_working")] != rungraph.ChildActive || got[keyOf("thr_child_both")] != rungraph.ChildAwaiting || got[keyOf("thr_child_failed")] != rungraph.ChildErrored {
 		t.Fatalf("%v", got)
 	}
@@ -373,13 +352,9 @@ func TestCheckRecordsTheVerifiedChildPictureByKeyOnly(t *testing.T) {
 	if strings.Contains(string(b), "thr_child") {
 		t.Fatal("a child thread ID reached the graph")
 	}
-	// The child waiting on a person put the loop on hold; clear it so later
-	// checks observe again.
 	if _, err := control.Update(w.dir, func(f *control.File) { f.AwaitingUser = false }); err != nil {
 		t.Fatal(err)
 	}
-	// An incomplete listing, a count that disagrees with the IDs, and a
-	// failed observation each record that the picture is unknown.
 	clock := t0
 	for name, change := range map[string]func(){
 		"incomplete listing": func() {
@@ -403,8 +378,6 @@ func TestCheckRecordsTheVerifiedChildPictureByKeyOnly(t *testing.T) {
 			t.Fatalf("%s: the next complete listing did not replace it: %#v", name, wt)
 		}
 	}
-	// A held check observes nothing and leaves the record, now older than the
-	// last check; a dry run records nothing.
 	recorded := loadGraph(t, w.dir).Waiting.CheckedAt
 	if _, err := control.Update(w.dir, func(f *control.File) { f.Paused = true }); err != nil {
 		t.Fatal(err)
@@ -423,7 +396,6 @@ func TestCheckRecordsTheVerifiedChildPictureByKeyOnly(t *testing.T) {
 	}
 }
 
-// Only a BB target has child threads. Other adapters record no listing.
 func TestHeadlessTargetRecordsNoChildListing(t *testing.T) {
 	w := newWorld(t, true, false)
 	w.cfg.Loop.Agent = config.Agent{Adapter: "claude", Provider: "claude-code"}

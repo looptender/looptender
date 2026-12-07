@@ -10,9 +10,6 @@ import (
 	"strings"
 )
 
-// Reasons an accepted proposal or one of its superseded records yields no
-// revision. They are fixed codes, safe in counts; the rows that carry them
-// are private.
 const (
 	RevisionNoSupersededRecord  = "no_superseded_record"
 	RevisionSuccessorSuperseded = "successor_superseded"
@@ -21,12 +18,8 @@ const (
 	RevisionAlreadyPlanned      = "already_planned"
 )
 
-// MinRevisionTermRunes is the shortest normalized wording a revision matches,
-// so a stray short quote such as "ok" does not match every note.
 const MinRevisionTermRunes = 6
 
-// Revision is PRIVATE: one note paragraph that still states a superseded
-// record's wording, and the supersession note proposed after it.
 type Revision struct {
 	Note          string         `json:"note"`
 	Line          int            `json:"line"`
@@ -39,23 +32,18 @@ type Revision struct {
 	ReviewReasons []ReviewReason `json:"reviewReasons,omitempty"`
 }
 
-// RevisionSkip is PRIVATE: an accepted proposal, or one record it supersedes,
-// for which no revision is proposed, with the fixed reason.
 type RevisionSkip struct {
 	ProposalID   string `json:"proposalId"`
 	SupersededID string `json:"supersededId,omitempty"`
 	Reason       string `json:"reason"`
 }
 
-// RevisedNote is PRIVATE: the note's content before and after the proposed
-// insertions. Apply writes After only while the note still holds Before.
 type RevisedNote struct {
 	Note   string `json:"note"`
 	Before []byte `json:"-"`
 	After  []byte `json:"-"`
 }
 
-// RevisionCounts is safe for default output: fixed keys and counts only.
 type RevisionCounts struct {
 	AcceptedProposals int `json:"acceptedProposals"`
 	SupersededRecords int `json:"supersededRecords"`
@@ -66,8 +54,6 @@ type RevisionCounts struct {
 	Skipped           int `json:"skipped"`
 }
 
-// RevisionPlan is the read-only result of PlanRevisions. Everything but
-// Counts is private.
 type RevisionPlan struct {
 	Counts    RevisionCounts `json:"counts"`
 	Revisions []Revision     `json:"revisions"`
@@ -78,10 +64,6 @@ type RevisionPlan struct {
 	Digest    string         `json:"digest,omitempty"`
 }
 
-// RevisionSourceRefs returns the note paths, relative to memoryRoot, that the
-// sourceRef of a record superseded through an accepted proposal names: an
-// absolute path inside memoryRoot or a relative .md path, with any #anchor
-// dropped. The caller reads those notes in addition to the top-level ones.
 func RevisionSourceRefs(r Result, memoryRoot string) []string {
 	targets, _ := revisionTargets(r)
 	seen := map[string]bool{}
@@ -105,11 +87,6 @@ type revisionTarget struct {
 	successor   EvaluatedRecord
 }
 
-// revisionTargets follows each accepted proposal to the records its source
-// records supersede (CXT1: B.supersedes [A] means B replaces A's claim, and
-// A stays as history). A proposal with no such edge, a successor that is
-// itself superseded, a target with more than one successor, or a declared
-// conflict on either side yields a skip instead of a target.
 func revisionTargets(r Result) ([]revisionTarget, []RevisionSkip) {
 	byID := map[string]EvaluatedRecord{}
 	for _, rec := range r.Records {
@@ -121,7 +98,6 @@ func revisionTargets(r Result) ([]revisionTarget, []RevisionSkip) {
 			accepted[item.ID] = true
 		}
 	}
-	// The first accepted disposition, in input order, names the review.
 	disposition := map[string]EvaluatedRecord{}
 	for _, rec := range r.Records {
 		f := rec.Feedback
@@ -157,7 +133,6 @@ func revisionTargets(r Result) ([]revisionTarget, []RevisionSkip) {
 					continue
 				}
 				if done[tid] {
-					// An earlier accepted proposal already covers this record.
 					skips = append(skips, RevisionSkip{ProposalID: rec.ID, SupersededID: tid, Reason: RevisionAlreadyPlanned})
 					continue
 				}
@@ -187,9 +162,6 @@ func revisionTargets(r Result) ([]revisionTarget, []RevisionSkip) {
 
 var quotedSpan = regexp.MustCompile("\"([^\"]+)\"|“([^”]+)”|`([^`]+)`")
 
-// revisionTerms returns the normalized wording to look for: each quoted span
-// of the superseded claim ("…", “…” or `…`) long enough to be specific, or
-// the whole claim when it quotes nothing.
 func revisionTerms(claim string) []string {
 	var out []string
 	for _, m := range quotedSpan.FindAllStringSubmatch(claim, -1) {
@@ -209,14 +181,10 @@ func revisionTerms(claim string) []string {
 
 var noteTextReplacer = strings.NewReplacer("‐", "-", "‑", "-", "–", "-", "—", "-", "’", "'", "*", "", "`", "")
 
-// normalizeNoteText case-folds, unifies dashes and apostrophes, drops
-// emphasis and code marks and collapses whitespace. It is simple matching,
-// not paraphrase detection.
 func normalizeNoteText(s string) string {
 	return strings.Join(strings.Fields(noteTextReplacer.Replace(strings.ToLower(s))), " ")
 }
 
-// noteRefs extracts the note paths a sourceRef names.
 func noteRefs(ref, memoryRoot string) []string {
 	root := strings.TrimSuffix(memoryRoot, "/")
 	var out []string
@@ -243,8 +211,6 @@ func noteRefs(ref, memoryRoot string) []string {
 	return out
 }
 
-// hiddenComponent reports a path with any component starting with ".", which
-// revise never reads, as it skips hidden entries at the top level.
 func hiddenComponent(rel string) bool {
 	for _, c := range strings.Split(rel, "/") {
 		if strings.HasPrefix(c, ".") {
@@ -255,15 +221,12 @@ func hiddenComponent(rel string) bool {
 }
 
 type noteBlock struct {
-	first, last int // zero-based line indexes
+	first, last int
 	list        bool
 	indent      string
 	text        string
 }
 
-// noteBlocks splits a note into paragraphs, headings and list items, skipping
-// front matter and fenced code (including cortex-record blocks, so a record
-// never matches its own claim).
 func noteBlocks(lines []string) []noteBlock {
 	var out []noteBlock
 	var cur *noteBlock
@@ -328,9 +291,6 @@ func noteBlocks(lines []string) []noteBlock {
 	return out
 }
 
-// revisionLine reports a line of a supersession note this planner writes.
-// Such lines are never matched themselves, so a successor claim that quotes
-// the old wording does not attract a note of its own.
 func revisionLine(trimmed string) bool {
 	return strings.HasPrefix(trimmed, "> Superseded ") || strings.HasPrefix(trimmed, "> <!-- cortex-revision ")
 }
@@ -350,14 +310,6 @@ func revisionMarker(oldID, newID string) string {
 	return fmt.Sprintf("cortex-revision old=%s new=%s", oldID, newID)
 }
 
-// PlanRevisions proposes, without writing anything, a supersession note
-// after every paragraph of the supplied notes that still states the wording
-// of a record superseded through an accepted proposal. notes are the
-// top-level notes of the memory directory plus any RevisionSourceRefs named;
-// memoryRoot only resolves absolute sourceRefs. A paragraph already followed
-// by the note's marker counts as already noted. The plan reads only the
-// supplied records and notes; it does not decide that a fact is stale, and it
-// proposes an addition, never a deletion: the old wording stays as history.
 func PlanRevisions(r Result, notes []MarkdownFile, memoryRoot string) RevisionPlan {
 	plan := RevisionPlan{Revisions: []Revision{}, Unmatched: []string{}, Skipped: []RevisionSkip{}}
 	targets, skips := revisionTargets(r)
@@ -487,9 +439,6 @@ func PlanRevisions(r Result, notes []MarkdownFile, memoryRoot string) RevisionPl
 	plan.Counts.Unmatched = len(plan.Unmatched)
 	plan.Counts.Skipped = len(plan.Skipped)
 	if plan.Diff != "" {
-		// The digest binds each revised note's whole current content as well
-		// as the diff, so a note changed anywhere after the reviewed dry run
-		// gives a different digest and --apply refuses it.
 		h := sha256.New()
 		fmt.Fprintf(h, "cortex-revise-plan-v1\n")
 		for _, n := range plan.Notes {

@@ -20,7 +20,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// otherLoopClaims holds a session's claim as another loop's check would.
 func otherLoopClaims(t *testing.T, w *world, thread string) *session.Claim {
 	t.Helper()
 	c, err := session.Take(w.sessions, session.Identity{Kind: "bb", ID: thread}, session.Holder{Loop: "example-loop-b", PID: os.Getpid(), Since: time.Now(), Until: time.Now().Add(time.Hour)})
@@ -31,8 +30,6 @@ func otherLoopClaims(t *testing.T, w *world, thread string) *session.Claim {
 	return c
 }
 
-// While another loop's check holds the session, this loop's check observes
-// nothing, sends nothing and records nothing: it is skipped as a busy check.
 func TestCheckIsSkippedWhileAnotherLoopActsOnTheSession(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Idle})
@@ -51,8 +48,6 @@ func TestCheckIsSkippedWhileAnotherLoopActsOnTheSession(t *testing.T) {
 	if st, _ := state.Load(w.dir); st.LastCheck != nil || st.Nudges != 0 || st.Reprompts != 0 {
 		t.Fatalf("the skipped check was recorded or spent something: %+v", st)
 	}
-	// Once the other loop is done, the next check acts normally, and the
-	// claim it took is released when it ends.
 	claim.Release()
 	if res := runTick(t, w, t0.Add(time.Minute)); res.Action != "wake" || len(p.sent) != 1 {
 		t.Fatalf("after release: %+v", res)
@@ -64,7 +59,6 @@ func TestCheckIsSkippedWhileAnotherLoopActsOnTheSession(t *testing.T) {
 	c.Release()
 }
 
-// A stop request is also an action on the session: it waits for the claim.
 func TestStopWaitsForTheSessionClaim(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Active})
@@ -80,8 +74,6 @@ func TestStopWaitsForTheSessionClaim(t *testing.T) {
 	}
 }
 
-// A fallback whose session another loop is acting on is not sent a brief;
-// the next one is.
 func TestHandoffSkipsAFallbackWhoseSessionIsClaimed(t *testing.T) {
 	w := newWorld(t, true, true)
 	w.cfg.FallbackSet.Redundancy.MinHealthy = 1
@@ -100,7 +92,6 @@ func TestHandoffSkipsAFallbackWhoseSessionIsClaimed(t *testing.T) {
 	}
 }
 
-// Returning to the primary waits while another loop acts on its session.
 func TestSwitchBackWaitsWhileThePrimarySessionIsClaimed(t *testing.T) {
 	w, p, fb := switchBackWorld(t)
 	w.probeOK["primary"] = true
@@ -129,9 +120,6 @@ func reportsOf(w *world, typ string) int {
 	return n
 }
 
-// A claim directory that is something else (here a file planted at its path)
-// cannot be repaired safely: the check acts on nothing and fails, naming the
-// path and the fix.
 func TestAnUnsafeClaimDirectoryActsOnNothing(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Idle})
@@ -141,7 +129,7 @@ func TestAnUnsafeClaimDirectoryActsOnNothing(t *testing.T) {
 	}
 	t.Setenv(session.DirEnv, planted)
 	opts := w.opts(t0)
-	opts.SessionDir = "" // the default, which is planted
+	opts.SessionDir = ""
 	res, err := Tick(context.Background(), w.cfg, opts)
 	if err == nil || errors.Is(err, lock.ErrHeld) || !strings.Contains(err.Error(), planted) || !strings.Contains(err.Error(), session.DirEnv) {
 		t.Fatalf("%+v %v", res, err)
@@ -154,8 +142,6 @@ func TestAnUnsafeClaimDirectoryActsOnNothing(t *testing.T) {
 	}
 }
 
-// This user's directory that is merely too open is made private, and the
-// check goes ahead protected, saying so once.
 func TestATooOpenClaimDirectoryIsMadePrivate(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("modes differ")
@@ -187,9 +173,6 @@ func TestATooOpenClaimDirectoryIsMadePrivate(t *testing.T) {
 	}
 }
 
-// With no user state directory at all (no HOME and no XDG_STATE_HOME), the
-// check acts unprotected. The start and the end of that stretch are each
-// reported once.
 func TestChecksWithoutAStateDirectoryAreUnprotectedAndReportedOnce(t *testing.T) {
 	w := newWorld(t, true, false)
 	w.cfg.Loop.Report = &config.Report{Events: []string{"all"}}
@@ -197,7 +180,7 @@ func TestChecksWithoutAStateDirectoryAreUnprotectedAndReportedOnce(t *testing.T)
 	noStateHome(t)
 	opts := func(at time.Time) Options {
 		o := w.opts(at)
-		o.SessionDir = "" // the default, which has nowhere to be
+		o.SessionDir = ""
 		return o
 	}
 	for i := 0; i < 3; i++ {
@@ -212,8 +195,6 @@ func TestChecksWithoutAStateDirectoryAreUnprotectedAndReportedOnce(t *testing.T)
 	if st, _ := state.Load(w.dir); !st.ClaimUnavailable {
 		t.Fatal("the stretch was not recorded")
 	}
-	// The directory is back: the next check is protected again, and the end
-	// is reported once.
 	for i := 3; i < 5; i++ {
 		res, err := Tick(context.Background(), w.cfg, w.opts(t0.Add(time.Duration(i)*2*time.Hour)))
 		if err != nil || strings.Contains(strings.Join(res.Warnings, ";"), unprotected) {
@@ -228,7 +209,6 @@ func TestChecksWithoutAStateDirectoryAreUnprotectedAndReportedOnce(t *testing.T)
 	}
 }
 
-// A live claim still means no action, whatever else is unavailable.
 func TestALiveClaimStillMeansNoAction(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Idle})
@@ -239,7 +219,6 @@ func TestALiveClaimStillMeansNoAction(t *testing.T) {
 	}
 }
 
-// A handoff is not stopped by there being no user state directory.
 func TestHandoffIsNotStoppedWithoutAStateDirectory(t *testing.T) {
 	w := newWorld(t, true, true)
 	w.cfg.FallbackSet.Redundancy.MinHealthy = 1
@@ -254,9 +233,6 @@ func TestHandoffIsNotStoppedWithoutAStateDirectory(t *testing.T) {
 	}
 }
 
-// Stop wins: if the claim cannot be taken for any reason other than another
-// loop's live check, the stop goes ahead without it and says so. Pause takes
-// no claim at all.
 func TestStopProceedsWithoutAnUnusableClaim(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Active})
@@ -299,7 +275,6 @@ func noStateHome(t *testing.T) {
 	}
 }
 
-// flakyReporter fails the first n session claim reports it is given.
 type flakyReporter struct {
 	w    *world
 	fail int
@@ -313,8 +288,6 @@ func (r *flakyReporter) Report(ctx context.Context, e report.Event) error {
 	return r.w.Report(ctx, e)
 }
 
-// A degraded report that is not delivered is tried again at the next check,
-// at most three times in all; it is not marked sent when delivery failed.
 func TestClaimReportsAreRetriedUntilDelivered(t *testing.T) {
 	w := newWorld(t, true, false)
 	w.cfg.Loop.Report = &config.Report{Events: []string{"all"}}
@@ -338,7 +311,6 @@ func TestClaimReportsAreRetriedUntilDelivered(t *testing.T) {
 	if reportsOf(w, "degraded") != 1 {
 		t.Fatalf("delivered %d times", reportsOf(w, "degraded"))
 	}
-	// Three failures in a row: given up, never sent more than three times.
 	w2 := newWorld(t, true, false)
 	w2.cfg.Loop.Report = &config.Report{Events: []string{"all"}}
 	w2.primary(decide.Observation{State: decide.Idle})
@@ -353,8 +325,6 @@ func TestClaimReportsAreRetriedUntilDelivered(t *testing.T) {
 	}
 }
 
-// otherLoopStuck holds a session's claim as a check that is past its own
-// time limit would.
 func otherLoopStuck(t *testing.T, w *world, thread string) {
 	t.Helper()
 	c, err := session.Take(w.sessions, session.Identity{Kind: "bb", ID: thread}, session.Holder{Loop: "example-loop-b", PID: os.Getpid(), Since: time.Now().Add(-time.Hour), Until: time.Now().Add(-time.Minute)})
@@ -364,8 +334,6 @@ func otherLoopStuck(t *testing.T, w *world, thread string) {
 	t.Cleanup(c.Release)
 }
 
-// A stop does not wait for a holder past its own time limit: that holder is
-// stuck, and a second stop is harmless. The stuck holder is reported once.
 func TestStopProceedsPastAStuckClaim(t *testing.T) {
 	w := newWorld(t, true, false)
 	w.cfg.Loop.Report = &config.Report{Events: []string{"all"}}
@@ -383,8 +351,6 @@ func TestStopProceedsPastAStuckClaim(t *testing.T) {
 	}
 }
 
-// An ordinary check meeting a stuck holder still does nothing, but the
-// check is recorded and the stuck holder reported, once.
 func TestAStuckClaimIsRecordedAndReportedOnce(t *testing.T) {
 	w := newWorld(t, true, false)
 	w.cfg.Loop.Report = &config.Report{Events: []string{"all"}}
@@ -404,8 +370,6 @@ func TestAStuckClaimIsRecordedAndReportedOnce(t *testing.T) {
 	}
 }
 
-// claimWatcher fails the test if the session's claim is free while it
-// observes or sends: it tries to take the claim as another loop would.
 type claimWatcher struct {
 	*fakeAdapter
 	t        *testing.T
@@ -431,8 +395,6 @@ func (c *claimWatcher) Send(ctx context.Context, p string, m adapter.Mode) error
 	return c.fakeAdapter.Send(ctx, p, m)
 }
 
-// The claim is held from before the observation until after the send: a
-// claim released in between would let another loop act at that moment.
 func TestTheClaimIsHeldFromObservingToSending(t *testing.T) {
 	w := newWorld(t, true, false)
 	fake := w.primary(decide.Observation{State: decide.Idle})
@@ -445,9 +407,6 @@ func TestTheClaimIsHeldFromObservingToSending(t *testing.T) {
 	}
 }
 
-// A stop with a brief hold in force stops each briefed conversation under
-// the same claim rule as the loop's own stop: it waits only while another
-// loop's live check holds that session, and the next check stops it then.
 func TestBriefStopWaitsForALiveClaimAndRetries(t *testing.T) {
 	w, p, fallbacks := rejectingWorld(t, false)
 	if _, err := control.Update(w.dir, func(f *control.File) {
@@ -472,9 +431,6 @@ func TestBriefStopWaitsForALiveClaimAndRetries(t *testing.T) {
 	}
 }
 
-// The claim directory named twice, differently, by the variable's current
-// and earlier names: the check acts on nothing and fails, naming both
-// variables and what to do. Choosing either would hide the other's claims.
 func TestAClaimDirectoryNamedTwiceActsOnNothing(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Idle})
@@ -482,7 +438,7 @@ func TestAClaimDirectoryNamedTwiceActsOnNothing(t *testing.T) {
 	t.Setenv(session.DirEnv, filepath.Join(t.TempDir(), "sessions"))
 	t.Setenv(earlier, filepath.Join(t.TempDir(), "sessions"))
 	opts := w.opts(t0)
-	opts.SessionDir = "" // the default, which the variables name
+	opts.SessionDir = ""
 	res, err := Tick(context.Background(), w.cfg, opts)
 	if err == nil || errors.Is(err, lock.ErrHeld) || !strings.Contains(err.Error(), session.DirEnv) || !strings.Contains(err.Error(), earlier) || !strings.Contains(err.Error(), "unset one of them") {
 		t.Fatalf("%+v %v", res, err)

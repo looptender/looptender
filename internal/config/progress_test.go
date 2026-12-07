@@ -81,8 +81,6 @@ func TestIdleSpacingHoldAfterConfig(t *testing.T) {
 		{"{" + repos + "idle_spacing: {hold_after: -1}}", false, 0},
 		{"{" + repos + "idle_spacing: {hold_after: 2.5}}", false, 0},
 		{"{" + repos + "idle_spacing: {hold_after: yes}}", false, 0},
-		// Without repositories looptender cannot see a commit: refused,
-		// with the key and what it needs named.
 		{"{idle_spacing: {hold_after: 3}}", false, 0},
 		{"{repositories: [], idle_spacing: {hold_after: 3}}", false, 0},
 	} {

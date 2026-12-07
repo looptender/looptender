@@ -242,7 +242,6 @@ func TestQuotaSwitchAccountQuotaBridge(t *testing.T) {
 	t.Run("fresher account quota supersedes older probe usage and fresher probe wins over older account quota", func(t *testing.T) {
 		reset := t0.Add(4 * time.Hour)
 
-		// 1. Account quota (-5m, 92%) is fresher than probe usage (-2h, 40%) -> Handoff.
 		w1 := setupWorld(t, 0.85, exampleAccountID)
 		reg1, err := health.Load(w1.cfg.Loop.StateDir)
 		if err != nil {
@@ -274,7 +273,6 @@ func TestQuotaSwitchAccountQuotaBridge(t *testing.T) {
 			t.Fatalf("expected fresher account quota to trigger handoff, got %+v", res1)
 		}
 
-		// 2. Probe usage (-2m, 40%) is fresher than account quota (-30m, 92%) -> stays Wake.
 		w2 := setupWorld(t, 0.85, exampleAccountID)
 		reg2, err := health.Load(w2.cfg.Loop.StateDir)
 		if err != nil {
@@ -322,7 +320,6 @@ func TestQuotaSwitchAccountQuotaBridge(t *testing.T) {
 			t.Fatal("claude-other candidate not found in fixture")
 		}
 
-		// Place loop on fallback "claude-other" and seed confirmed health on "codex-main".
 		st, err := state.Load(w.cfg.Loop.StateDir)
 		if err != nil {
 			t.Fatal(err)

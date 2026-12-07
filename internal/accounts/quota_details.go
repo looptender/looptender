@@ -84,8 +84,6 @@ func ValidQuotaDetails(d *QuotaDetails) bool {
 	return true
 }
 
-// QuotaSummary is the same bounded saved-evidence projection for web and native.
-// Rows never combine buckets, account selections, route evidence or units.
 type QuotaSummary struct {
 	Provenance        *QuotaProvenance  `json:"provenance,omitempty"`
 	State             string            `json:"state"`
@@ -101,11 +99,6 @@ type QuotaSummary struct {
 	FailedRefreshText string            `json:"failedRefreshText,omitempty"`
 }
 
-// QuotaProvenance distinguishes local successful retrieval completion from a
-// provider measurement. Legacy Codex observedAt and fresh/stale describe local
-// read recency, not provider attestation. No current reader supplies provider
-// observation time; v1 therefore requires an explicit null providerObservedAt.
-// This projection is not persisted into the quota cache.
 type QuotaProvenance struct {
 	Version            int        `json:"version"`
 	RetrievedAt        time.Time  `json:"retrievedAt"`
@@ -183,7 +176,7 @@ func SummarizeQuota(v QuotaView, now time.Time) QuotaSummary {
 	s.RetrievedAt = v.RetrievedAt
 	at := v.RetrievedAt
 	if codex {
-		at = v.ObservedAt // legacy name for the collector's post-RPC/parse clock
+		at = v.ObservedAt
 	}
 	s.Provenance = &QuotaProvenance{Version: 1, RetrievedAt: *at}
 	s.Text = "Saved selected-context quota; provider observation time is unavailable. Collection time does not verify provider freshness. Account identity and live thread binding are not verified."
@@ -191,7 +184,7 @@ func SummarizeQuota(v QuotaView, now time.Time) QuotaSummary {
 		s.Text = "Saved selected-context quota; provider freshness unknown. Retrieval may return cached or seeded data. Account identity and live thread binding are not verified."
 	}
 	d := v.Details
-	if d == nil { // Legacy evidence says nothing about additional provider buckets.
+	if d == nil {
 		d = &QuotaDetails{Partial: true, Buckets: []QuotaBucket{{Key: "codex", Windows: []QuotaMeter{}}}}
 		for _, w := range v.Windows {
 			d.Buckets[0].Windows = append(d.Buckets[0].Windows, QuotaMeter{Name: w.Name, UsedPercent: float64(w.UsedPercent), DurationMinutes: w.DurationMinutes, ResetsAt: w.ResetsAt})
@@ -285,8 +278,6 @@ func SummarizeQuota(v QuotaView, now time.Time) QuotaSummary {
 	return s
 }
 
-// Required numeric/boolean fields must survive storage as explicit values;
-// missing or null is never a reported zero/false.
 func quotaDecodeRequired(raw []byte, value any, required ...string) error {
 	if !quotaCanonicalFields(raw, reflect.TypeOf(value)) {
 		return ErrInvalid
@@ -320,8 +311,6 @@ func (i *QuotaIndividual) UnmarshalJSON(raw []byte) error {
 	return quotaDecodeRequired(raw, (*plain)(i), "limit", "used", "remainingPercent", "resetsAt")
 }
 
-// encoding/json accepts case-insensitive field aliases. Persisted evidence must
-// use the exact schema spelling, including optional fields at every depth.
 func quotaCanonicalFields(raw []byte, typ reflect.Type) bool {
 	for typ.Kind() == reflect.Pointer {
 		typ = typ.Elem()
@@ -366,17 +355,10 @@ func quotaCanonicalFields(raw []byte, typ reflect.Type) bool {
 	return true
 }
 
-// QuotaRemaining is 100 minus used, without the binary floating-point error
-// the subtraction leaves (100 - 95.4 is 4.599999999999994): rounded at the
-// ninth decimal, which keeps every digit a provider reports.
 func QuotaRemaining(used float64) float64 {
 	return math.Round((100-used)*1e9) / 1e9
 }
 
-// QuotaPercentText is a saved percentage for display: at most one decimal,
-// none when it is whole ("90%", "4.6%"). Rounding never reaches an end the
-// reading is not at: a non-zero amount under 0.05 is "<0.1%" and anything
-// short of 100 is at most "99.9%". The same rule as the menu's.
 func QuotaPercentText(v float64) string {
 	switch {
 	case v > 0 && v < 0.05:

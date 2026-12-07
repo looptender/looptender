@@ -11,7 +11,6 @@ type usage struct {
 	known    bool
 }
 
-// fileUsage is the apparent size where allocation and links are not read.
 func fileUsage(info fs.FileInfo) usage {
 	return usage{bytes: info.Size(), links: 1}
 }

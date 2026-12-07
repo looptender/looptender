@@ -7,9 +7,6 @@ import (
 	"time"
 )
 
-// Match exact JSON tags recursively rather than approximating encoding/json's
-// Unicode case folding. Null is legitimate only for nullable pointer/slice
-// fields emitted by existing controls; scalar null must not erase a hold.
 func ExactJSONShape(d *json.Decoder, typ reflect.Type) bool {
 	return exactJSONShape(d, typ, 0, false)
 }

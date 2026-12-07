@@ -1,20 +1,3 @@
-// Package sessionpipe observes one agent session that sessionpipe reports. It
-// reads a tier-0 events file the person told sessionpipe to write (a file
-// sink): no sessionpipe command runs to observe, and its outbox is never read.
-//
-// The target is observed. By default it is never woken: Send and Stop return
-// adapter.ErrUnsupported, and the decision engine never asks for either on
-// this kind of target (config.ObservedOnly). A loop that opts in with
-// sessionpipe.send: wake_only lets the engine wake an idle session; Send then
-// delivers the wake through `sessionpipe ask` (send.go). Stop stays
-// unsupported: observation grants no stop authority.
-//
-// Only an allowlist of event types and data keys is used, and each value
-// must be one of the words the protocol defines. Everything else in a line,
-// the session's title, folder, branch and any text, is decoded into nothing
-// and never stored, logged or shown. A line above tier 0 makes the whole
-// file unreadable for this adapter until it is replaced: a sink at a higher
-// tier carries words and paths, and looptender does not read them.
 package sessionpipe
 
 import (
@@ -37,55 +20,34 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-// Limits on one check's read.
 const (
-	// MaxReadPerCheck is the most of the events file one check reads. A
-	// longer backlog is read over several checks, and the state is unknown
-	// until the reader has caught up.
 	MaxReadPerCheck = 4 << 20
-	// MaxLine is the longest line used. A tier-0 event is a few hundred
-	// bytes; a longer line is skipped unread.
-	MaxLine = 64 << 10
-	// maxAttentions bounds the open attention ids kept.
-	maxAttentions = 16
-	// prefixLen is how much of the file's start identifies it, so a file
-	// that was replaced or truncated is read again from its start.
-	prefixLen = 256
-	// ReadStateFile is the reader's record in the target's state directory.
-	ReadStateFile = "sessionpipe-read.json"
-	// EvidenceSource names this adapter's observations.
-	EvidenceSource = "sessionpipe_events"
+	MaxLine         = 64 << 10
+	maxAttentions   = 16
+	prefixLen       = 256
+	ReadStateFile   = "sessionpipe-read.json"
+	EvidenceSource  = "sessionpipe_events"
 )
 
-// ErrNotTierZero is returned while the events file holds a line that is not
-// a tier-0 protocol-1 event. Nothing past that line is read.
 var (
-	// ErrNotRegular: the events file is a FIFO, device, directory or other
-	// non-regular file, after following a link. It is never opened.
-	ErrNotRegular = errors.New("the sessionpipe events file is not a regular file; point sessionpipe.events_file at the file sink's file")
-	// ErrWritableByOthers: a user other than the owner can write the file,
-	// and so could make the session look waiting, ended or idle.
+	ErrNotRegular       = errors.New("the sessionpipe events file is not a regular file; point sessionpipe.events_file at the file sink's file")
 	ErrWritableByOthers = errors.New("other users can write the sessionpipe events file, so it is not read; remove group and other write access (chmod go-w)")
 )
 
 var ErrNotTierZero = errors.New("the sessionpipe events file holds an event above tier 0 or of another protocol; looptender reads only a tier-0 file sink (sessionpipe sink add file:PATH --tier 0); replace the file")
 
-// Adapter observes one session.
 type Adapter struct {
 	harness, id string
 	file        string
 	staleAfter  time.Duration
 	dir         string
 	now         func() time.Time
-	// cli runs `sessionpipe ask` for a wake; wake says the loop opted in.
-	cli       string
-	wake      bool
-	ackWindow time.Duration
-	// extraEnv is added to the ask's environment; tests only.
-	extraEnv []string
+	cli         string
+	wake        bool
+	ackWindow   time.Duration
+	extraEnv    []string
 }
 
-// New returns the adapter for c. dir is the target's state directory.
 func New(c config.Sessionpipe, dir string) *Adapter {
 	harness, id, _ := config.SplitSessionpipeRef(c.Session)
 	stale := c.StaleAfter.Duration
@@ -100,69 +62,43 @@ func New(c config.Sessionpipe, dir string) *Adapter {
 		cli: cli, wake: c.Send == config.SessionpipeSendWakeOnly}
 }
 
-// CheckAt fixes the clock, for tests and for a check's single notion of now.
 func (a *Adapter) CheckAt(t time.Time) { a.now = func() time.Time { return t } }
 
-// Name identifies the adapter kind.
 func (a *Adapter) Name() string { return config.SessionpipeAdapter }
 
-// ConversationKey is the session as sessionpipe names it.
 func (a *Adapter) ConversationKey() (string, bool) { return a.harness + ":" + a.id, a.id != "" }
 
-// Stop is unsupported: looptender does not stop a session it observes.
 func (a *Adapter) Stop(context.Context) error {
 	return adapter.ErrUnsupported{Op: "stopping an observed sessionpipe session"}
 }
 
-// readState is what the reader keeps between checks. It holds no text from
-// the events file: only offsets, a hash of the file's start and words from
-// the protocol's fixed vocabulary.
 type readState struct {
-	Version int    `json:"version"`
-	Binding string `json:"binding,omitempty"`
-	invalid bool
-	// Offset is where the next read starts; Prefix the hash of the file's
-	// first PrefixLen bytes when it was last read.
-	Offset int64 `json:"offset"`
-	// Size and FileID are the file's size and identity (device and inode,
-	// or volume and file index) when it was last read. A smaller size or
-	// another identity means it was replaced.
-	Size      int64  `json:"size,omitempty"`
-	FileID    string `json:"fileId,omitempty"`
-	Prefix    string `json:"prefix,omitempty"`
-	PrefixLen int    `json:"prefixLen,omitempty"`
-	// Skipping: the read stopped inside a line longer than MaxLine, which is
-	// skipped up to its end.
-	Skipping bool `json:"skipping,omitempty"`
-	// Seen: an event of the session has been read.
-	Seen    bool  `json:"seen,omitempty"`
-	HasSeq  bool  `json:"hasSeq,omitempty"`
-	LastSeq int64 `json:"lastSeq,omitempty"`
-	// LastAt is the newest applied event's time; LastTurnAt the newest
-	// turn.started or turn.ended's.
-	LastAt     time.Time `json:"lastAt,omitzero"`
-	LastTurnAt time.Time `json:"lastTurnAt,omitzero"`
-	// Phase is idle, active, error or ended.
-	Phase      string `json:"phase,omitempty"`
-	Background int    `json:"background,omitempty"`
-	// Attention and TurnID are tokens (idToken) of the protocol's ids, never
-	// the ids a writer chose.
-	Attention []string `json:"attention,omitempty"`
-	// AttentionOverflow is the historical wire name of the uncertainty latch.
-	// Overflow or lost continuity sets it; no incoming event can clear it.
-	AttentionOverflow bool   `json:"attentionOverflow,omitempty"`
-	TurnID            string `json:"turnId,omitempty"`
-	// Skipped counts lines that were not valid JSON or too long.
-	Skipped int `json:"skipped,omitempty"`
+	Version           int    `json:"version"`
+	Binding           string `json:"binding,omitempty"`
+	invalid           bool
+	Offset            int64     `json:"offset"`
+	Size              int64     `json:"size,omitempty"`
+	FileID            string    `json:"fileId,omitempty"`
+	Prefix            string    `json:"prefix,omitempty"`
+	PrefixLen         int       `json:"prefixLen,omitempty"`
+	Skipping          bool      `json:"skipping,omitempty"`
+	Seen              bool      `json:"seen,omitempty"`
+	HasSeq            bool      `json:"hasSeq,omitempty"`
+	LastSeq           int64     `json:"lastSeq,omitempty"`
+	LastAt            time.Time `json:"lastAt,omitzero"`
+	LastTurnAt        time.Time `json:"lastTurnAt,omitzero"`
+	Phase             string    `json:"phase,omitempty"`
+	Background        int       `json:"background,omitempty"`
+	Attention         []string  `json:"attention,omitempty"`
+	AttentionOverflow bool      `json:"attentionOverflow,omitempty"`
+	TurnID            string    `json:"turnId,omitempty"`
+	Skipped           int       `json:"skipped,omitempty"`
 }
 
-// Version 4 binds state to a target and makes uncertainty irreversible in-band.
 const readStateVersion = 4
 
 func (a *Adapter) statePath() string { return filepath.Join(a.dir, ReadStateFile) }
 
-// Binding associates state with configured identity, not a sender or authority.
-// JSON array encoding distinguishes separators and field boundaries.
 func (a *Adapter) binding() string {
 	b, _ := json.Marshal([2]string{a.harness, a.id})
 	h := sha256.Sum256(b)
@@ -198,8 +134,6 @@ func (a *Adapter) load() readState {
 		}
 	}
 	if s.Version < readStateVersion || s.Binding == "" {
-		// Legacy identity and summary are unproven. A sequence can only serve as
-		// a conservative replay barrier, never as evidence of this target's state.
 		fresh.AttentionOverflow = true
 		fresh.HasSeq, fresh.LastSeq = s.HasSeq, s.LastSeq
 		return fresh
@@ -228,9 +162,6 @@ func unknown() decide.Observation {
 	return decide.Observation{State: decide.Unknown, ErrorClass: decide.ErrNone, Evidence: evidence.Detail{Source: EvidenceSource, Category: "unavailable", Code: "unavailable"}}
 }
 
-// Observe reads what the events file gained since the last check and reports
-// the session's state. A session that has said nothing for stale_after is
-// unknown, never idle.
 func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 	if err := ctx.Err(); err != nil {
 		return unknown(), err
@@ -239,8 +170,6 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 	if s.invalid {
 		return unknown(), errors.New("the sessionpipe reader record cannot be interpreted")
 	}
-	// Stat first, following a link: only a regular file is opened, so a
-	// FIFO or device in its place is refused rather than waited on.
 	before, err := os.Stat(a.file)
 	if err != nil {
 		return unknown(), fmt.Errorf("the sessionpipe events file cannot be read: %w", pathless(err))
@@ -266,14 +195,11 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 	size, id := info.Size(), fileIdentity(f, info)
 	replaced := s.Offset > size || size < s.Size || (s.FileID != "" && id != "" && id != s.FileID) || !a.samePrefix(f, s)
 	if replaced {
-		// Re-read bytes without forgetting known history or certifying continuity.
 		s.AttentionOverflow = s.AttentionOverflow || s.Seen || s.HasSeq
 		s.rewind()
 	}
 	caughtUp, rerr := a.read(f, size, &s)
 	if rerr != nil {
-		// Fail closed, and keep the offset so it stays failed until the file
-		// is replaced.
 		return unknown(), rerr
 	}
 	if err := a.remember(f, size, &s); err != nil {
@@ -286,7 +212,6 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 	return a.observation(s, caughtUp), nil
 }
 
-// samePrefix reports whether the file still starts as it did.
 func (a *Adapter) samePrefix(f *os.File, s readState) bool {
 	if s.PrefixLen == 0 {
 		return true
@@ -298,7 +223,6 @@ func (a *Adapter) samePrefix(f *os.File, s readState) bool {
 	return hash(b) == s.Prefix
 }
 
-// remember records the hash of the file's start, growing it to prefixLen.
 func (a *Adapter) remember(f *os.File, size int64, s *readState) error {
 	n := int64(prefixLen)
 	if size < n {
@@ -320,14 +244,11 @@ func hash(b []byte) string {
 	return hex.EncodeToString(h[:])
 }
 
-// read applies the complete lines between s.Offset and at most
-// MaxReadPerCheck further. caughtUp: no complete line is left unread.
 func (a *Adapter) read(f *os.File, size int64, s *readState) (caughtUp bool, err error) {
 	want := size - s.Offset
 	if want <= 0 {
 		return true, nil
 	}
-	// Whatever a read to the end leaves is at most one incomplete line.
 	caughtUp = true
 	if want > MaxReadPerCheck {
 		want, caughtUp = MaxReadPerCheck, false
@@ -344,7 +265,6 @@ func (a *Adapter) read(f *os.File, size int64, s *readState) (caughtUp bool, err
 		if nl < 0 {
 			rest := len(buf) - pos
 			if s.Skipping || rest > MaxLine {
-				// Inside a line that is too long: skip what was read of it.
 				s.Skipping = true
 				s.Offset += int64(rest)
 				pos = len(buf)
@@ -368,9 +288,6 @@ func (a *Adapter) read(f *os.File, size int64, s *readState) (caughtUp bool, err
 	return caughtUp && n == int(want), nil
 }
 
-// event is everything this adapter takes from a line. Fields not named here,
-// the session's title, folder, repository, branch, model and account, and
-// every other data key, are never decoded.
 type event struct {
 	Protocol *int   `json:"protocol"`
 	Type     string `json:"type"`
@@ -392,8 +309,6 @@ type event struct {
 	} `json:"data"`
 }
 
-// idWord accepts an id from the protocol's character set only, so no free
-// text is ever kept in its place.
 func idWord(s string) bool {
 	if s == "" || len(s) > 128 {
 		return false
@@ -408,8 +323,6 @@ func idWord(s string) bool {
 	return true
 }
 
-// idToken stands for an id from the file: a short digest, so nothing a
-// writer of the file chose is kept or returned as it was written.
 func idToken(id string) string {
 	h := sha256.Sum256([]byte("sessionpipe-id\x00" + id))
 	return hex.EncodeToString(h[:8])
@@ -427,9 +340,6 @@ func (a *Adapter) apply(line []byte, s *readState) error {
 	if e.Harness.Name != a.harness || e.Session.ID != a.id {
 		return nil
 	}
-	// Protocol v1 requires a nonnegative sequence, representable exactly as a
-	// JSON integer. Missing/invalid sequences cannot establish fresh visibility
-	// or bypass the cursor's replay guard. Check tier/protocol first above.
 	if e.Session.Seq == nil || *e.Session.Seq < 0 || *e.Session.Seq > (1<<53)-1 {
 		s.Skipped++
 		return nil
@@ -439,11 +349,11 @@ func (a *Adapter) apply(line []byte, s *readState) error {
 		return nil
 	}
 	if now := a.now(); at.After(now.Add(5 * time.Minute)) {
-		at = now // a clock far ahead does not keep the session fresh
+		at = now
 	}
 	if e.Session.Seq != nil {
 		if s.HasSeq && *e.Session.Seq <= s.LastSeq {
-			return nil // already applied, or older than what was
+			return nil
 		}
 	}
 	if !a.applyType(e, s) {
@@ -462,15 +372,10 @@ func (a *Adapter) apply(line []byte, s *readState) error {
 	return nil
 }
 
-// applyType changes the state for one allowlisted event; false when the type
-// or a value is not one the protocol defines at tier 0.
 func (a *Adapter) applyType(e event, s *readState) bool {
 	d := e.Data
 	switch e.Type {
 	case "session.started":
-		// A start/resume hook proves no answer to an open question. Tier-0
-		// settlement is a matching clear, a turn event or a session end
-		// (upstream CONTROL.md §7), not another session start.
 		s.Phase, s.Background, s.TurnID = "idle", 0, ""
 	case "session.heartbeat":
 		if s.Phase != "ended" && s.Phase != "error" {
@@ -554,7 +459,7 @@ func (a *Adapter) observation(s readState, caughtUp bool) decide.Observation {
 		return o
 	}
 	if a.now().Sub(s.LastAt) > a.staleAfter {
-		return o // silence is not idle
+		return o
 	}
 	o.Background = s.Background
 	switch {
@@ -565,13 +470,11 @@ func (a *Adapter) observation(s readState, caughtUp bool) decide.Observation {
 	case s.Phase == "idle":
 		o.State = decide.Idle
 	case s.Phase == "error":
-		// Tier 0 says that a turn ended in error, not why.
 		o.State, o.ErrorClass, o.ErrorTurn = decide.Error, decide.ErrUnknown, s.TurnID
 	}
 	return o
 }
 
-// pathless drops the path from a file error, so no error text carries it.
 func pathless(err error) error {
 	var pe *os.PathError
 	if errors.As(err, &pe) {

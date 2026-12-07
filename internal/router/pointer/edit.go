@@ -6,17 +6,12 @@ import (
 	"errors"
 )
 
-// A settings file is a person's own, with their own layout. These helpers
-// change one member of one JSON object in its text and leave every other
-// byte as it was: the file is never decoded and written out again.
-
 var errJSON = errors.New("not a JSON object")
 
-// member is one "key": value pair of an object, as positions in the text.
 type member struct {
 	key              string
-	keyStart         int // the key's opening quote
-	valStart, valEnd int // the value, end exclusive
+	keyStart         int
+	valStart, valEnd int
 }
 
 func skipSpace(b []byte, i int) int {
@@ -26,7 +21,6 @@ func skipSpace(b []byte, i int) int {
 	return i
 }
 
-// skipString returns the position after the string that starts at i.
 func skipString(b []byte, i int) (int, error) {
 	for j := i + 1; j < len(b); j++ {
 		switch b[j] {
@@ -39,7 +33,6 @@ func skipString(b []byte, i int) (int, error) {
 	return 0, errJSON
 }
 
-// skipValue returns the position after the JSON value that starts at i.
 func skipValue(b []byte, i int) (int, error) {
 	if i >= len(b) {
 		return 0, errJSON
@@ -77,8 +70,6 @@ func skipValue(b []byte, i int) (int, error) {
 	return j, nil
 }
 
-// members lists the members of the object that starts at b[start] and
-// returns the position of its closing brace.
 func members(b []byte, start int) (list []member, end int, err error) {
 	if start >= len(b) || b[start] != '{' {
 		return nil, 0, errJSON
@@ -120,9 +111,6 @@ func members(b []byte, start int) (list []member, end int, err error) {
 	}
 }
 
-// find returns the member named key of the object at start; ok is false
-// when there is none. A key given twice is an error: which one a reader
-// takes is not ours to guess.
 func find(b []byte, start int, key string) (m member, ok bool, err error) {
 	list, _, err := members(b, start)
 	if err != nil {
@@ -139,7 +127,6 @@ func find(b []byte, start int, key string) (m member, ok bool, err error) {
 	return m, ok, nil
 }
 
-// splice returns b with b[from:to] replaced by with.
 func splice(b []byte, from, to int, with []byte) []byte {
 	out := make([]byte, 0, len(b)-(to-from)+len(with))
 	out = append(out, b[:from]...)
@@ -147,7 +134,6 @@ func splice(b []byte, from, to int, with []byte) []byte {
 	return append(out, b[to:]...)
 }
 
-// lineStart returns the white space that begins the line holding position i.
 func indentOf(b []byte, i int) []byte {
 	start := bytes.LastIndexByte(b[:i], '\n') + 1
 	end := start
@@ -164,9 +150,6 @@ func newline(b []byte) []byte {
 	return []byte("\n")
 }
 
-// set gives the object at start a member key with the JSON text value,
-// replacing the value when the member exists and adding it after the last
-// member otherwise, laid out as the object's other members are.
 func set(b []byte, start int, key string, value []byte) ([]byte, error) {
 	m, ok, err := find(b, start, key)
 	if err != nil {
@@ -183,9 +166,6 @@ func set(b []byte, start int, key string, value []byte) ([]byte, error) {
 	pair := append(append(name, ':', ' '), value...)
 	if len(list) > 0 {
 		last := list[len(list)-1]
-		// The same separation as between the members already there: what
-		// stands between the object's start, or the comma before the last
-		// member, and that member's key.
 		from := start + 1
 		if len(list) > 1 {
 			from = bytes.IndexByte(b[list[len(list)-2].valEnd:], ',') + list[len(list)-2].valEnd + 1
@@ -193,8 +173,6 @@ func set(b []byte, start int, key string, value []byte) ([]byte, error) {
 		sep := b[from:last.keyStart]
 		return splice(b, last.valEnd, last.valEnd, append(append([]byte{','}, sep...), pair...)), nil
 	}
-	// An empty object. On one line when the text has no line breaks at all;
-	// otherwise one member a level in from the object's own line.
 	if !bytes.ContainsAny(b, "\n") {
 		return splice(b, start+1, end, pair), nil
 	}
@@ -213,8 +191,6 @@ func set(b []byte, start int, key string, value []byte) ([]byte, error) {
 	return splice(b, start+1, end, body), nil
 }
 
-// remove takes the member key out of the object at start, with the comma
-// and white space that went with it. Nothing changes when there is none.
 func remove(b []byte, start int, key string) ([]byte, error) {
 	list, end, err := members(b, start)
 	if err != nil {

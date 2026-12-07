@@ -21,7 +21,6 @@ type assignmentDelivery struct {
 	expiresAt   time.Time
 }
 
-// No opt-in means no assignment read or added acquisition in supervision.
 func (t *tick) assignmentObservation(a adapter.Adapter, obs decide.Observation) int {
 	p := t.loop.AssignmentCoordination
 	if p == nil || !p.Enabled || t.res.Target != state.Primary || t.loop.BB == nil {
@@ -43,8 +42,6 @@ func (t *tick) assignmentObservation(a adapter.Adapter, obs decide.Observation) 
 	if r == nil || len(r.Revisions) == 0 {
 		return 0
 	}
-	// A valid current-binding grant can be retired by an ordinary wake without
-	// treating its stale/missing readiness evidence as authority for that wake.
 	if !control.AssignmentWakeRetirable(r, b) {
 		return 0
 	}
@@ -102,8 +99,6 @@ func assignmentChildrenMatch(r *control.AssignmentRecord, s *decide.DirectChildr
 	return true
 }
 
-// prepareAssignment only performs the approved bounded optional scan. It never
-// consumes a grant or borrows the mandatory send/report/cleanup reserve.
 func (t *tick) prepareAssignment(a adapter.Adapter, d decide.Decision, m prompt.Message) (prompt.Message, bool) {
 	if t.assignment == nil || !d.IdleWake {
 		return m, true
@@ -141,8 +136,6 @@ func (t *tick) prepareAssignment(a adapter.Adapter, d decide.Decision, m prompt.
 			m.Text += note
 		}
 	}
-	// An ordinary wake proceeds without a current-assignment claim if optional
-	// evidence failed. A still-valid local grant is retired conservatively below.
 	return m, true
 }
 
@@ -166,8 +159,6 @@ func (t *tick) consumeAssignment() error {
 	return control.ConsumeAssignmentWake(t.loop.StateDir, t.opts.CallerThread, b, r.ID, uint64(len(r.Revisions)), r.Revisions[len(r.Revisions)-1].Wake.ID, x.disposition, t.assignmentNow(), t.loop.AssignmentCoordination.MaxEvidenceAge.Duration)
 }
 
-// All acquisition time counts toward freshness, including the initial Observe
-// before assignment eligibility. Clock is monotonic elapsed, Now is check time.
 func (t *tick) assignmentNow() time.Time {
 	return t.now.Add(max(0, t.opts.Clock().Sub(t.startClock)))
 }

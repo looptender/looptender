@@ -76,7 +76,6 @@ func TestComposeGoalCarriesMemoryDirAndLoopMemoryPointers(t *testing.T) {
 		t.Fatal("ComposeGoal leaked file contents")
 	}
 
-	// Unsupported memoryDir (symlink) is withheld and flagged as unusable.
 	symDir := filepath.Join(root, "sym-memory")
 	if err := os.Symlink(memDir, symDir); err != nil {
 		if runtime.GOOS == "windows" {
@@ -127,8 +126,6 @@ func TestPromptPointerObservationNeverOpensFiles(t *testing.T) {
 	}
 }
 
-// Without a project memory directory the Cortex-first line is not sent, so a
-// loop that names none sends the same bytes as before.
 func TestComposeGoalCortexFirstOnlyWithMemoryDir(t *testing.T) {
 	stateDir := filepath.Join(t.TempDir(), "loop-state")
 	spec := control.GoalSpec{Title: "Fictional goal", ObjectiveRefs: []string{"o.md"}, AcceptanceRefs: []string{"a.md"}}

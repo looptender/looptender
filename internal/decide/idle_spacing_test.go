@@ -19,8 +19,8 @@ func TestIdleSpacingWait(t *testing.T) {
 		{10 * m, 120 * m, 4, 80 * m},
 		{10 * m, 120 * m, 5, 120 * m},
 		{10 * m, 120 * m, 1000000, 120 * m},
-		{10 * m, 0, 3, 0},           // off
-		{30 * m, 20 * m, 1, 20 * m}, // first above the cap is capped
+		{10 * m, 0, 3, 0},
+		{30 * m, 20 * m, 1, 20 * m},
 	} {
 		if got := IdleSpacingWait(c.first, c.max, c.n); got != c.want {
 			t.Errorf("IdleSpacingWait(%v, %v, %d) = %v, want %v", c.first, c.max, c.n, got, c.want)
@@ -28,8 +28,6 @@ func TestIdleSpacingWait(t *testing.T) {
 	}
 }
 
-// spaced is an idle session whose last idle wake, 5 minutes ago, was the
-// second in a row after which nothing changed: the next waits 20 minutes.
 func spaced() Input {
 	in := base()
 	in.IdleSpacing = IdleSpacing{First: 10 * time.Minute, Max: 2 * time.Hour, Unchanged: 2, SinceIdleWake: 5 * time.Minute}
@@ -45,9 +43,6 @@ func TestIdleSpacingTable(t *testing.T) {
 		wait IdleWait
 	}{
 		{"key off: woken at every check as today", func(i *Input) { i.IdleSpacing = IdleSpacing{Unchanged: 9} }, Wake, ""},
-		// The case from a live trial: a coordinator idle and waiting on CI,
-		// no lanes running, the previous wake's turn ended with nothing to
-		// do and no structured fact changed. The next wake is spaced.
 		{"idle, no lanes, previous wake's turn ended, nothing changed: spaced", func(i *Input) {
 			i.IdleSpacing.Unchanged, i.IdleSpacing.SinceIdleWake = 1, 5*m
 		}, None, IdleUnchanged},
@@ -102,7 +97,7 @@ func TestReplayIdleSpacing(t *testing.T) {
 		r          IdleReplay
 		first, max time.Duration
 		unchanged  bool
-		after      time.Duration // since the replay's last wake
+		after      time.Duration
 		want       IdleReplay
 		spaced     bool
 	}{
@@ -130,16 +125,11 @@ func TestReplayIdleSpacing(t *testing.T) {
 	}
 }
 
-// The replay agrees with the rule itself. A loop with the rule off is woken
-// at every 5-minute check and no wake changes anything, except where changed
-// says so. The same timeline is run through Decide with the rule on, keeping
-// the record the supervisor keeps: the checks at which Decide spaces the wake
-// are exactly the wakes the replay says would have waited.
 func TestReplayIdleSpacingMatchesDecide(t *testing.T) {
 	m := time.Minute
 	t0 := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	first, max := 10*m, 2*time.Hour
-	changed := map[int]bool{30: true, 31: true, 70: true} // then 130 quiet checks: the wait reaches its cap
+	changed := map[int]bool{30: true, 31: true, 70: true}
 	var replay IdleReplay
 	var ruleLast time.Time
 	ruleUnchanged := 0
@@ -174,9 +164,6 @@ func TestReplayIdleSpacingMatchesDecide(t *testing.T) {
 	}
 }
 
-// held is an idle session, no lane working, whose last three idle wakes in a
-// row changed nothing, with hold_after 3 and the wait after the third (40
-// minutes) passed: the wake now due is replaced by a hold.
 func held() Input {
 	in := base()
 	in.IdleSpacing = IdleSpacing{First: 10 * time.Minute, Max: 2 * time.Hour, Unchanged: 3, SinceIdleWake: 40 * time.Minute, HoldAfter: 3, Verified: true}
@@ -249,7 +236,6 @@ func TestIdleHoldTable(t *testing.T) {
 	}
 }
 
-// The reason says why and what resume does, with the count first.
 func TestIdleHoldReasonWording(t *testing.T) {
 	want := "3 idle wake(s) in a row changed nothing looptender watches (loop.progress.idle_spacing.hold_after); " +
 		"inspect the work, then resume: the session is woken again and the count starts over"

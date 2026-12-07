@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// The front logs nothing: what the standard library would write about a
-// connection goes nowhere.
 func TestServerLogsNowhere(t *testing.T) {
 	u, _ := url.Parse("https://provider.example.com")
 	f, err := New(Config{Upstream: u}, nil)
@@ -21,8 +19,6 @@ func TestServerLogsNowhere(t *testing.T) {
 	}
 }
 
-// An environment proxy carries only an encrypted tunnel: it is never used
-// for a plain http upstream, where it would see the login.
 func TestProxyOnlyForAnEncryptedUpstream(t *testing.T) {
 	t.Setenv("HTTP_PROXY", "http://proxy.example.com:3128")
 	t.Setenv("HTTPS_PROXY", "http://proxy.example.com:3128")
@@ -43,8 +39,6 @@ func TestProxyOnlyForAnEncryptedUpstream(t *testing.T) {
 	}
 }
 
-// The silence bound inside a stream is off unless it is set, and the
-// profile is Claude Code's unless another is given.
 func TestDefaults(t *testing.T) {
 	u, _ := url.Parse("https://provider.example.com")
 	f, err := New(Config{Upstream: u}, nil)
@@ -56,18 +50,12 @@ func TestDefaults(t *testing.T) {
 	}
 }
 
-// claudeRewrite changes the account where user_id names it and nowhere
-// else, or changes nothing.
 func TestClaudeRewrite(t *testing.T) {
 	const own, serving, session = "99999999-2222-4333-8444-555555555555", "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", "11111111-2222-4333-8444-555555555555"
-	// body builds a request whose user_id string is written as given, with
-	// prompt as the text of its one message.
 	body := func(userID, prompt string) []byte {
 		return []byte(`{"model":"model-large","messages":[{"role":"user","content":"` + prompt + `"}],"metadata":{"user_id":"` + userID + `"}}`)
 	}
 	plain := `{\"device_id\":\"abab\",\"account_uuid\":\"` + own + `\",\"session_id\":\"` + session + `\"}`
-	// The same id with its first character written as an escape: once at
-	// the level of the outer string, once at the level of the inner object.
 	outerEscape := strings.Replace(plain, `\"`+own, `\"\u0039`+own[1:], 1)
 	innerEscape := strings.Replace(plain, `\"`+own, `\"\\u0039`+own[1:], 1)
 
@@ -95,14 +83,12 @@ func TestClaudeRewrite(t *testing.T) {
 			t.Errorf("%s: rewritten to %s", name, out)
 		}
 	}
-	// The serving id must be a UUID, and another one.
 	for name, to := range map[string]string{"not a UUID": strings.Repeat("x", len(own)), "with a quote": own[:35] + `"`, "shorter": "abc", "empty": "", "the same account": own} {
 		b := body(plain, "hello")
 		if out, ok := claudeRewrite(b, to); ok || string(out) != string(b) {
 			t.Errorf("%s: rewritten", name)
 		}
 	}
-	// The input is never written to.
 	in := body(plain, "hello")
 	keep := string(in)
 	claudeRewrite(in, serving)
@@ -111,7 +97,6 @@ func TestClaudeRewrite(t *testing.T) {
 	}
 }
 
-// A path is judged in its plain form: no spelling of a refused path passes.
 func TestPathsAreJudgedPlain(t *testing.T) {
 	p := ClaudeCode()
 	for _, raw := range []string{

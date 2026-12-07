@@ -11,8 +11,6 @@ const (
 	RefusalFeedbackBinding RefusalCode = "stale_feedback_binding"
 )
 
-// Feedback is a supplied, stage-specific annotation, never control authority.
-// decodeFeedback requires exactly the keys belonging to its stage.
 type Feedback struct {
 	Stage             string   `json:"stage"`
 	ObservationID     string   `json:"observationId,omitempty"`
@@ -29,8 +27,6 @@ type Feedback struct {
 	EvaluationBinding string   `json:"evaluationBinding,omitempty"`
 }
 
-// FeedbackItem is PRIVATE derived presentation. Binding pins normalized records,
-// not file bytes, artifact contents, authenticity, freshness or consumption.
 type FeedbackItem struct {
 	ID      string `json:"id"`
 	Stage   string `json:"stage"`
@@ -104,8 +100,6 @@ func decodeFeedback(v any, path string, block int) (*Feedback, error) {
 	return &f, nil
 }
 
-// feedbackDigest uses encoding/json on this ordered struct; see the frozen
-// normalized encoding contract in docs/cortex-records.md. No ignored hash error.
 func feedbackDigest(domain string, records []Record) (string, error) {
 	b, err := json.Marshal(struct {
 		Domain  string   `json:"domain"`
@@ -121,8 +115,6 @@ func feedbackDigest(domain string, records []Record) (string, error) {
 func evaluateFeedback(records []EvaluatedRecord, byID map[string]int) ([]FeedbackItem, error) {
 	var items []FeedbackItem
 	bindings := map[string]string{}
-	// Typed edges form a fixed acyclic observation/source -> proposal ->
-	// evaluation -> disposition graph, independent of file/record ordering.
 	edge := func(from EvaluatedRecord, id, stage string) (EvaluatedRecord, error) {
 		if !identifier(id, MaxIDBytes) {
 			return EvaluatedRecord{}, recordFailure(RefusalFeedback, from.ID)
@@ -143,8 +135,6 @@ func evaluateFeedback(records []EvaluatedRecord, byID map[string]int) ([]Feedbac
 		}
 		return peer, nil
 	}
-	// Dependencies are retained for conservative conflict presentation, including
-	// incoming declared conflict edges already computed by Evaluate.
 	deps := map[string][]EvaluatedRecord{}
 	evaluations := map[string][]EvaluatedRecord{}
 	dispositions := map[string][]EvaluatedRecord{}

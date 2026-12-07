@@ -8,12 +8,6 @@ import (
 	"time"
 )
 
-// TestFaultArmedIncidentFullDisk (L): the state directory stops taking
-// writes, as on a full disk, at each external step of the armed incident.
-// bb may still do what it was asked, but nothing is created or moved
-// without its record first, nothing is created twice, and once there is
-// room the loop converges: one created thread owning the loop, the
-// children under it, one successor for each blocked lane.
 func TestFaultArmedIncidentFullDisk(t *testing.T) {
 	noRoot(t)
 	t.Parallel()
@@ -75,7 +69,6 @@ func TestFaultArmedIncidentFullDisk(t *testing.T) {
 		handedOff(w)
 		s := w.Control("pause")
 		w.Check(s, "pause", exit(s, 0))
-		// A held check runs no bb command: the disk fills before it.
 		if err := os.Chmod(w.stateDir(), 0o500); err != nil {
 			t.Fatal(err)
 		}

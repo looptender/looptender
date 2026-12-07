@@ -79,8 +79,6 @@ func standInAntigravity(dir string, situation Situation, args []string, generati
 				text = p.Prompt[0].Text
 			}
 			if situation == Active {
-				// Let the fixture hold ACP initialization after process start.
-				// A running process is not yet proof of prompt delivery.
 				for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 					if _, err := os.Stat(filepath.Join(dir, "prompt-gate")); os.IsNotExist(err) {
 						break
@@ -112,7 +110,6 @@ func standInAntigravity(dir string, situation Situation, args []string, generati
 				fmt.Println("the agent is doing fine, probably idle")
 				return 0
 			case Oversized:
-				// Exceeds the 1 MiB per-frame bound on stdout.
 				fmt.Print(`{"jsonrpc":"2.0","id":`)
 				idBytes, _ := json.Marshal(msg.ID)
 				_, _ = os.Stdout.Write(idBytes)
@@ -190,9 +187,6 @@ func antigravitySubject(t *testing.T) Subject {
 	}
 }
 
-// TestAntigravityRunnerKeepsTheContract runs the shared adapter conformance
-// suite directly against the unregistered runner.Antigravity with a stand-in
-// ACP agent, with zero known gaps.
 func TestAntigravityRunnerKeepsTheContract(t *testing.T) {
 	results := Run(context.Background(), antigravitySubject(t), Options{
 		Fresh: func() (Subject, error) { return antigravitySubject(t), nil },

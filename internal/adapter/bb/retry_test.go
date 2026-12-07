@@ -46,8 +46,6 @@ func TestActiveRetryRecoveryEvidence(t *testing.T) {
 		{"failed", `{"type":"turn/completed","data":{"providerThreadId":"p1","status":"failed"}}`, false},
 		{"interrupted", `{"type":"turn/completed","data":{"providerThreadId":"p1","status":"interrupted"}}`, false},
 		{"new_turn", turnStarted, false},
-		// A provider that recovers straight into a tool call starts a tool
-		// item and may write no message for a long time.
 		{"tool_item", `{"type":"item/started","data":{"providerThreadId":"p1","item":{"id":"item_example","type":"commandExecution"}}}`, false},
 		{"reasoning_item", `{"type":"item/started","data":{"providerThreadId":"p1","item":{"id":"item_example","type":"reasoning"}}}`, false},
 		{"user_message_item", `{"type":"item/started","data":{"providerThreadId":"p1","item":{"id":"item_example","type":"userMessage"}}}`, true},
@@ -104,7 +102,6 @@ func TestRetryScanFailureWithholdsStallAndRecovery(t *testing.T) {
 
 func TestRetryLegacyCursorRebuildDoesNotReplayChildNotice(t *testing.T) {
 	dir := t.TempDir()
-	// Old cursors could clear a retry when input was only queued.
 	legacy := Cursor{Thread: "thr_example123", LastSeq: 4, TurnSeq: 4}
 	b, _ := json.Marshal(legacy)
 	if err := os.WriteFile(filepath.Join(dir, "bb-cursor.json"), b, 0600); err != nil {

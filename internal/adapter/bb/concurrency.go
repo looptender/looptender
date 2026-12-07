@@ -16,23 +16,14 @@ const (
 
 var safeHostToken = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
-// IsSafeHostToken reports whether s is a safe, bounded host identifier or
-// status token suitable for display and command hints.
 func IsSafeHostToken(s string) bool {
 	return safeHostToken.MatchString(s)
 }
 
-// errConcurrencyLimitUnavailable carries no command output so raw BB stdout
-// never reaches logs, state records, or user-facing reports.
 var errConcurrencyLimitUnavailable = errors.New("bb concurrency limit unavailable")
 
-// ErrConcurrencyHostAmbiguous reports that `bb concurrency-limit status --json`
-// listed multiple hosts and no hostID matched or stood alone cleanly.
 var ErrConcurrencyHostAmbiguous = errors.New("bb concurrency limit host ambiguous")
 
-// ConcurrencyLimit is the read-only BB host concurrency status parsed from
-// `bb concurrency-limit status --json`. Human host names are intentionally
-// omitted.
 type ConcurrencyLimit struct {
 	CheckedAt            *time.Time `json:"checkedAt,omitempty"`
 	HostID               string     `json:"hostId,omitempty"`
@@ -44,13 +35,8 @@ type ConcurrencyLimit struct {
 	GlobalLimit          *int       `json:"globalLimit,omitempty"`
 }
 
-// ObservedHostID returns the environment hostId seen during the adapter's last
-// Observe call when it matches IsSafeHostToken, or "".
 func (a *Adapter) ObservedHostID() string { return a.hostID }
 
-// ReadConcurrencyLimit queries `bb concurrency-limit status --json` (read-only)
-// and resolves the host entry matching hostID (or the unambiguous host when
-// hostID is empty).
 func (a *Adapter) ReadConcurrencyLimit(ctx context.Context, hostID string) (ConcurrencyLimit, error) {
 	out, err := a.run(ctx, "", "concurrency-limit", "status", "--json")
 	if err != nil || len(out) == 0 || len(out) > concurrencyLimitMaxOutput {
@@ -59,8 +45,6 @@ func (a *Adapter) ReadConcurrencyLimit(ctx context.Context, hostID string) (Conc
 	return ParseConcurrencyLimit(out, hostID)
 }
 
-// ReadThreadHostID queries `bb thread show <thread> --json` (read-only) and
-// returns the thread environment's hostId when present.
 func (a *Adapter) ReadThreadHostID(ctx context.Context, thread string) (string, error) {
 	if thread == "" {
 		return "", errConcurrencyLimitUnavailable
@@ -75,8 +59,6 @@ func (a *Adapter) ReadThreadHostID(ctx context.Context, thread string) (string, 
 	return ParseThreadHostID(out), nil
 }
 
-// ParseThreadHostID extracts environment.hostId from `bb thread show --json`
-// stdout, returning "" if absent or malformed.
 func ParseThreadHostID(out []byte) string {
 	if len(out) == 0 || len(out) > concurrencyLimitMaxOutput {
 		return ""
@@ -95,10 +77,6 @@ func ParseThreadHostID(out []byte) string {
 	return resp.Environment.HostID
 }
 
-// ParseConcurrencyLimit decodes stdout from `bb concurrency-limit status --json`
-// for hostID (or the single unambiguous host when hostID is empty). Error
-// envelopes, truncated/oversized payloads, unknown shapes, ambiguous multiple
-// hosts without hostID, and out-of-range integers return errConcurrencyLimitUnavailable.
 func ParseConcurrencyLimit(out []byte, hostID string) (ConcurrencyLimit, error) {
 	if len(out) == 0 || len(out) > concurrencyLimitMaxOutput {
 		return ConcurrencyLimit{}, errConcurrencyLimitUnavailable
@@ -197,8 +175,6 @@ func ParseConcurrencyLimit(out []byte, hostID string) (ConcurrencyLimit, error) 
 	return res, nil
 }
 
-// optionalLimitInt accepts absent/null JSON values as (nil, true) or an exact
-// integer within [lo, hi] via saneInt.
 func optionalLimitInt(raw json.RawMessage, lo, hi int64) (*int, bool) {
 	s := strings.TrimSpace(string(raw))
 	if s == "" || s == "null" {

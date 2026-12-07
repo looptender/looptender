@@ -10,16 +10,10 @@ import (
 	"strings"
 )
 
-// keepFailures is how many failed-probe captures are kept per candidate.
 const keepFailures = 5
 
 var unsafeName = regexp.MustCompile(`[^a-z0-9-]`)
 
-// KeepFailure saves a failed probe's raw output under
-// <stateDir>/probe-failures/<id>/ so an error shape keepgoing does not yet
-// recognise, such as a provider's usage-limit event, can be mapped later.
-// Files are owner-only and only the newest few are kept. Nothing reads them
-// to make a decision. Passing results are not saved.
 func KeepFailure(stateDir, id string, r Result) error {
 	if r.OK {
 		return nil
@@ -44,7 +38,7 @@ func KeepFailure(stateDir, id string, r Result) error {
 			names = append(names, e.Name())
 		}
 	}
-	sort.Strings(names) // timestamp prefix sorts oldest first
+	sort.Strings(names)
 	for len(names) > keepFailures {
 		os.Remove(filepath.Join(dir, names[0]))
 		names = names[1:]

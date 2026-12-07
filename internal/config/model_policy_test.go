@@ -14,7 +14,6 @@ const policyYAML = `  model_policy:
       - {provider: example-provider, model: example-model-small}
 `
 
-// A loop without the section has no policy; one with it is read as written.
 func TestModelPolicyParse(t *testing.T) {
 	cfg, err := Parse([]byte(valid))
 	if err != nil || cfg.Loop.ModelPolicy != nil || cfg.ModelPolicyRoutes() != nil {
@@ -33,7 +32,6 @@ func TestModelPolicyParse(t *testing.T) {
 	}
 }
 
-// The revision moves with any change of content, the label included.
 func TestModelPolicyDigestFollowsContent(t *testing.T) {
 	base := ModelPolicy{Label: "a", Loop: []ModelAllow{{Provider: "example-provider", Model: "example-model-large", Effort: []string{"high"}}}}
 	changed := []ModelPolicy{
@@ -83,7 +81,7 @@ func TestModelPolicyCheck(t *testing.T) {
 		{PolicyRoleLoop, "other-provider", "example-model-large", "high", PolicyOutside},
 		{PolicyRoleLoop, "example-provider", "example-model-large", "", PolicyNotStated},
 		{PolicyRoleLoop, "example-provider", "", "high", PolicyNotStated},
-		{PolicyRoleLanes, "example-provider", "example-model-small", "", PolicyInside}, // no effort listed: every effort
+		{PolicyRoleLanes, "example-provider", "example-model-small", "", PolicyInside},
 		{PolicyRoleLanes, "example-provider", "example-model-small", "xhigh", PolicyInside},
 		{PolicyRoleLanes, "example-provider", "example-model-large", "xhigh", PolicyOutside},
 	} {
@@ -97,9 +95,6 @@ func TestModelPolicyCheck(t *testing.T) {
 	}
 }
 
-// Every configured route is checked: the first route, each fallback whether
-// switched on or not, and the successor lanes a new-conversation route
-// starts, by the lanes role.
 func TestModelPolicyRoutes(t *testing.T) {
 	src := strings.Replace(valid, "    thread: thr_example123\n", "    thread: thr_example123\n    model: example-model-large\n    reasoning: high\n", 1)
 	cfg, err := Parse([]byte(src + "  provider: example-provider\n" + policyYAML))
@@ -125,7 +120,7 @@ func TestModelPolicyRoutes(t *testing.T) {
 		"same-small/loop": PolicyOutside,
 		"off-route/loop":  PolicyInside,
 		"takeover/loop":   PolicyInside,
-		"takeover/lanes":  PolicyOutside, // the successor model, not the route's
+		"takeover/lanes":  PolicyOutside,
 		"inherit/loop":    PolicyNotStated,
 	}
 	if len(got) != len(want) {
@@ -138,8 +133,6 @@ func TestModelPolicyRoutes(t *testing.T) {
 	}
 }
 
-// Two sections that allow the same things have the same revision: entry
-// order, effort order and an empty effort list do not count.
 func TestModelPolicyDigestIsNormalized(t *testing.T) {
 	a := ModelPolicy{Label: "a",
 		Loop:  []ModelAllow{{Provider: "p", Model: "m-large", Effort: []string{"high", "xhigh"}}, {Provider: "p", Model: "m-small", Effort: []string{}}},
@@ -155,7 +148,7 @@ func TestModelPolicyDigestIsNormalized(t *testing.T) {
 	if a.Loop[0].Effort[0] != "high" || b.Loop[1].Effort[0] != "xhigh" || b.Loop[0].Model != "m-small" {
 		t.Fatal("Digest changed the section it was given")
 	}
-	moved := ModelPolicy{Label: "a", Loop: a.Lanes, Lanes: a.Loop} // the same entries under the other role
+	moved := ModelPolicy{Label: "a", Loop: a.Lanes, Lanes: a.Loop}
 	if moved.Digest() == a.Digest() {
 		t.Fatal("moving entries between roles kept the revision")
 	}

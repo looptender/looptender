@@ -16,8 +16,6 @@ func discordSnowflake(s string) bool {
 	return err == nil && n != 0 && strconv.FormatUint(n, 10) == s
 }
 
-// Accept the copied incoming webhook URL, pin its API version and request a
-// saved-message acknowledgement. No thread creation/unarchive query is allowed.
 func discordDestination(raw string) (string, string, bool) {
 	u, err := url.Parse(raw)
 	if err != nil || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawPath != "" {
@@ -48,7 +46,6 @@ func discordDestination(raw string) (string, string, bool) {
 }
 
 func discordBody(e Event, source string) ([]byte, error) {
-	// Disable mentions independently of content escaping; labels are not commands.
 	text := string(ntfyBody(e, source))
 	text = strings.NewReplacer("\\", "\\\\", "*", "\\*", "_", "\\_", "~", "\\~", "`", "\\`", "|", "\\|", ">", "\\>", "[", "\\[", "]", "\\]", "(", "\\(", ")", "\\)").Replace(text)
 	return json.Marshal(map[string]any{"content": text, "tts": false, "flags": 4, "allowed_mentions": map[string]any{"parse": []string{}}})
@@ -84,8 +81,6 @@ func validDiscordReply(body []byte, webhook string) bool {
 			}
 			fields[key] = *value
 		} else {
-			// Real message objects contain unrelated fields. Skip their bounded JSON,
-			// without projecting them or enabling case-insensitive struct matching.
 			var ignored json.RawMessage
 			if d.Decode(&ignored) != nil {
 				return false

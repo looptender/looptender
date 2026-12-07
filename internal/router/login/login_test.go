@@ -211,7 +211,6 @@ func TestClaudeKeychainStore(t *testing.T) {
 		t.Fatalf("Login() = %+v", got)
 	}
 
-	// Keychain unavailable (locked) must surface ErrUnavailable, not ErrNotFound.
 	rLocked := New(Config{
 		OS:  "darwin",
 		Now: func() time.Time { return now },
@@ -395,7 +394,6 @@ func TestCachingConcurrencyAndUnknowns(t *testing.T) {
 	}
 	wg.Wait()
 
-	// Subsequent read before expiry uses cache.
 	readsBefore := reads.Load()
 	if _, err := r.Login(context.Background(), "sub-a"); err != nil {
 		t.Fatal(err)
@@ -404,7 +402,6 @@ func TestCachingConcurrencyAndUnknowns(t *testing.T) {
 		t.Fatalf("expected cached hit, got %d -> %d reads", readsBefore, reads.Load())
 	}
 
-	// Advancing past expiry triggers a fresh read.
 	cur.Add(11 * 60)
 	if _, err := r.Login(context.Background(), "sub-a"); err != nil {
 		t.Fatal(err)

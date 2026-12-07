@@ -19,31 +19,22 @@ import (
 )
 
 const (
-	// ModeAlerts sends redacted summaries and permits /status, pause, stop, and ticketed resume.
 	ModeAlerts = "alerts"
-	// ModeChat opts in to threaded steering replies and bounded turn summaries.
-	ModeChat = "chat"
+	ModeChat   = "chat"
 
-	// PairingFile stores non-secret Telegram pairing state inside the private state directory.
-	// The bot token is never written to this file.
 	PairingFile = "pairing.json"
 
-	// PairingSchemaVersion is the current persisted schema version.
 	PairingSchemaVersion = 1
 
-	// MaxPairingBytes caps pairing.json reads.
 	MaxPairingBytes = 64 * 1024
 
-	// DefaultStalenessWindow rejects queued inbound commands older than this window.
 	DefaultStalenessWindow = 10 * time.Minute
 
 	pairPrefix = "pair_"
 )
 
-// ErrPairingUnavailable never embeds paths, tokens, or raw OS errors.
 var ErrPairingUnavailable = errors.New("telegram: pairing record unavailable; check private state storage")
 
-// NewPairingNonce returns a cryptographically random URL-safe pairing nonce.
 func NewPairingNonce() (string, error) {
 	b := make([]byte, 18)
 	if _, err := rand.Read(b); err != nil {
@@ -52,7 +43,6 @@ func NewPairingNonce() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
-// DeepLink builds the one-tap Telegram start link for local pairing.
 func DeepLink(botUsername, nonce string) (string, error) {
 	u := strings.TrimPrefix(strings.TrimSpace(botUsername), "@")
 	if !validUsername(u) {
@@ -64,7 +54,6 @@ func DeepLink(botUsername, nonce string) (string, error) {
 	return "https://t.me/" + u + "?start=" + pairPrefix + nonce, nil
 }
 
-// TopicLink builds a Bot API 10.4 private-chat topic link.
 func TopicLink(botUsername string, threadID int64) (string, error) {
 	u := strings.TrimPrefix(strings.TrimSpace(botUsername), "@")
 	if !validUsername(u) || threadID <= 0 {
@@ -101,7 +90,6 @@ func validNonce(n string) bool {
 	return true
 }
 
-// PairingMatch holds the verified Telegram identity captured from a one-time /start deep link.
 type PairingMatch struct {
 	UserID   int64
 	ChatID   int64
@@ -109,8 +97,6 @@ type PairingMatch struct {
 	UpdateID int64
 }
 
-// MatchPairingUpdate checks whether u is a valid one-time pairing message in a
-// private chat from a non-bot Telegram user before expiresAt. Pure function.
 func MatchPairingUpdate(u Update, expectedNonce string, now, expiresAt time.Time) (PairingMatch, bool) {
 	if !validNonce(expectedNonce) || now.After(expiresAt) {
 		return PairingMatch{}, false
@@ -142,8 +128,6 @@ func MatchPairingUpdate(u Update, expectedNonce string, now, expiresAt time.Time
 	}, true
 }
 
-// PairingRecord stores non-secret local pairing metadata and the persisted
-// update offset. The bot token always lives in a separate 0600 secret file.
 type PairingRecord struct {
 	SchemaVersion    int              `json:"schemaVersion"`
 	Mode             string           `json:"mode"`
@@ -159,7 +143,6 @@ type PairingRecord struct {
 	UpdatedAt        time.Time        `json:"updatedAt"`
 }
 
-// Validate checks every invariant of a PairingRecord.
 func (r PairingRecord) Validate() error {
 	if r.SchemaVersion != PairingSchemaVersion {
 		return ErrPairingUnavailable
@@ -187,8 +170,6 @@ func (r PairingRecord) Validate() error {
 	return nil
 }
 
-// AuthorizeMessage reports whether an inbound message update comes from the
-// paired user and chat, is newer than the persisted offset, and is within maxAge.
 func AuthorizeMessage(rec PairingRecord, u Update, now time.Time, maxAge time.Duration) bool {
 	if rec.Validate() != nil || u.Message == nil || u.Message.From == nil {
 		return false
@@ -214,8 +195,6 @@ func AuthorizeMessage(rec PairingRecord, u Update, now time.Time, maxAge time.Du
 	return true
 }
 
-// AuthorizeCallback reports whether an inline keyboard callback comes from the
-// paired user and chat and is newer than the persisted offset.
 func AuthorizeCallback(rec PairingRecord, u Update) bool {
 	if rec.Validate() != nil || u.CallbackQuery == nil {
 		return false
@@ -233,8 +212,6 @@ func AuthorizeCallback(rec PairingRecord, u Update) bool {
 	return true
 }
 
-// LoadPairing reads pairing.json strictly and read-only. If no pairing exists,
-// it returns (PairingRecord{}, false, nil). Corrupt files fail closed.
 func LoadPairing(dir string) (PairingRecord, bool, error) {
 	if !filepath.IsAbs(dir) {
 		return PairingRecord{}, false, ErrPairingUnavailable
@@ -272,8 +249,6 @@ func LoadPairing(dir string) (PairingRecord, bool, error) {
 	return rec, true, nil
 }
 
-// SavePairing atomically persists pairing.json with 0600 permissions under a
-// named lock. Callers must never hold this lock across network calls.
 func SavePairing(dir string, rec PairingRecord) error {
 	if !filepath.IsAbs(dir) || rec.Validate() != nil {
 		return ErrPairingUnavailable
@@ -318,7 +293,6 @@ func SavePairing(dir string, rec PairingRecord) error {
 	return nil
 }
 
-// RemovePairing deletes pairing.json and its snapshot marker under the lock.
 func RemovePairing(dir string) error {
 	if !filepath.IsAbs(dir) {
 		return ErrPairingUnavailable

@@ -84,8 +84,6 @@ func peerDaemonInfo(ctx context.Context, stateDir string) (DaemonInfo, bool) {
 	defer cancel()
 	snap, qErr := daemoninfo.Query(qCtx, stateDir)
 	if qErr != nil {
-		// daemon.lock is held by an unresponsive or pre-endpoint daemon: fail
-		// closed against raising a spurious peer_overdue alarm.
 		return DaemonInfo{}, false
 	}
 	var info DaemonInfo
@@ -114,11 +112,6 @@ func peerOverdueSummary(peerLoop string, sch state.Schedule) string {
 	}
 }
 
-// scanPeers inspects registered peer loops read-only to detect dead or stopped
-// enabled peers whose checks are overdue with no running check. Claims are
-// deduplicated atomically via user-level inbox.jsonl so N live observers emit
-// only one inbox item and one report per overdue episode. All registry and
-// inbox failures fail open so the observer loop continues uninterrupted.
 func (t *tick) scanPeers() {
 	if t.opts.DryRun || t.ctx.Err() != nil {
 		return
@@ -182,7 +175,7 @@ func (t *tick) inspectPeer(entry registry.Entry, inboxDir string) {
 	}
 	arch, archErr := control.LoadArchive(entry.StateDir)
 	if archErr != nil {
-		return // fail-closed: unreadable archive counts as archived
+		return
 	}
 	ctl, ctlErr := control.Load(entry.StateDir)
 	if ctlErr != nil {

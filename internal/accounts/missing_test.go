@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-// A value that is missing by design says why, in words, and is never shown
-// as a failure; a check that did not establish a login leaves it unavailable.
 func TestProjectionSaysWhyDataIsMissing(t *testing.T) {
 	now := time.Date(2026, 3, 4, 12, 0, 0, 0, time.UTC)
 	obs := func(auth, reason, plan string) *Observation {
@@ -41,13 +39,11 @@ func TestProjectionSaysWhyDataIsMissing(t *testing.T) {
 			if tc.missing != "" && (c.Plan.ObservedAt != nil || c.Plan.Source != "" || c.Plan.CheckAgain) {
 				t.Errorf("a plan missing by design carries an observation: %+v", c.Plan)
 			}
-			// The catalog records no model; both stay as fields, not recorded.
 			for _, m := range []Evidence{c.ConfiguredModel, c.ObservedModel} {
 				if m.Missing != MissingNotRecorded || m.Text != "Not recorded" || m.State != "unavailable" {
 					t.Errorf("model evidence %+v, want not recorded", m)
 				}
 			}
-			// Missing data never asks for a person.
 			if tc.attempt == nil || tc.attempt.Auth == "reported_present" {
 				if c.NeedsPerson {
 					t.Errorf("needsPerson for %s", tc.name)
@@ -78,7 +74,6 @@ func TestLinkRoutes(t *testing.T) {
 			}
 		})
 	}
-	// Without a comparison the field is absent, and the existing fields stay.
 	raw, _ := json.Marshal(Project(File{Entries: []Entry{{ID: a, Provider: "codex"}}}, time.Now()))
 	s := string(raw)
 	if strings.Contains(s, `"routes"`) {

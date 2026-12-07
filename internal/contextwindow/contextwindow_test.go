@@ -13,14 +13,11 @@ var (
 
 func ptr[T any](v T) *T { return &v }
 
-// ready is an input that would reset: every rule passes.
 func ready() Input {
 	return Input{
 		Now:       now,
 		ResetAt:   ptr(0.8),
 		Supported: true,
-		// Read at a turn end three hours ago, after the wake that began
-		// the turn; idle since.
 		Reading: &Reading{UsedTokens: 170_000, WindowTokens: 200_000, Estimated: ptr(true), At: readAt,
 			TurnEndsTracked: true, TurnEndSeenAt: readAt},
 		LastSentAt: readAt.Add(-40 * time.Minute),
@@ -30,9 +27,6 @@ func ready() Input {
 
 func dur(d time.Duration) string { return d.String() }
 
-// One row per rule and reason code, in the order the rules are tried. The
-// wording is part of the table: each sentence is tied to the record it
-// comes from.
 func TestDecide(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -102,8 +96,6 @@ func TestDecide(t *testing.T) {
 	}
 }
 
-// Only the would_reset rule ever says would reset, and every other reason
-// says why not.
 func TestOnlyOneReasonResets(t *testing.T) {
 	for _, code := range []string{NotConfigured, ControlsUnreadable, Stopped, Paused, Held, NotSupported, NoReading, MalformedReading,
 		EstimateFlagMissing, FreshnessUnknown, ReadingTooOld, PastSafetyLimit, NoObservation, InError, LimitWait, Retrying, Refusal, AwaitingInput, NotIdle,
@@ -115,7 +107,6 @@ func TestOnlyOneReasonResets(t *testing.T) {
 	}
 }
 
-// BB's estimated flag is carried into the wording, never dropped.
 func TestEstimatedFlagIsWorded(t *testing.T) {
 	for est, want := range map[bool]string{true: "estimated by BB", false: "reported by BB"} {
 		in := ready()

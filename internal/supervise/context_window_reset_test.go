@@ -12,9 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-// loop.context_window.reset_at is previewed by status only. A check
-// decides, sends and saves exactly the same with it set or unset, on a
-// reading far above any threshold.
 func TestContextWindowThresholdChangesNoCheck(t *testing.T) {
 	steps := []decide.Observation{
 		{State: decide.Idle},
@@ -46,7 +43,7 @@ func TestContextWindowThresholdChangesNoCheck(t *testing.T) {
 			results = append(results, res)
 		}
 		st := loadState(t, w)
-		st.CheckFinishedAt = time.Time{} // wall time
+		st.CheckFinishedAt = time.Time{}
 		if st.Context == nil {
 			t.Fatal("no reading was recorded, so the comparison proves nothing")
 		}
@@ -62,12 +59,9 @@ func TestContextWindowThresholdChangesNoCheck(t *testing.T) {
 	}
 }
 
-// The check that first sees a turn end notes it on the context record,
-// before reading: a turn-end reading is as new as the turn end, and one that
-// is unavailable leaves the turn end after the latest reading.
 func TestTurnEndIsNotedOnTheContextRecord(t *testing.T) {
 	w, f := contextWorld(t, decide.Observation{State: decide.Idle})
-	if _, err := Tick(context.Background(), w.cfg, w.contextOpts(t0, f)); err != nil { // wake, reading at t0
+	if _, err := Tick(context.Background(), w.cfg, w.contextOpts(t0, f)); err != nil {
 		t.Fatal(err)
 	}
 	f.obs = decide.Observation{State: decide.Active}

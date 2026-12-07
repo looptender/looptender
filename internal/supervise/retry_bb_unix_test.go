@@ -17,8 +17,6 @@ import (
 	"github.com/looptender/looptender/internal/testexec"
 )
 
-// A stand-in bb executable: thread status and log come from files the test
-// edits between checks, and every command is recorded.
 const fakeBBScript = `#!/bin/sh
 d="$FAKE_BB_DIR"
 echo "$*" >> "$d/calls"
@@ -33,12 +31,6 @@ case "$1 $2" in
 esac
 `
 
-// The second observed incident, through the real BB adapter and the
-// supervisor together at the default settings (stall_after 30m,
-// min_wake_interval 60m, max_nudges 3). A re-prompt goes into a dead network:
-// the new turn logs one retry notice while BB reports the thread active, then
-// nothing. Checks run every ten minutes. Each nudge is appended to the fake
-// log as queued input, as BB may do, and must not re-arm the notice.
 func TestIncidentRepromptedTurnGoesSilentWhileActive(t *testing.T) {
 	for _, tracked := range []bool{true, false} {
 		t.Run(map[bool]string{true: "git_tracked", false: "no_git_tracking"}[tracked], func(t *testing.T) {
@@ -72,7 +64,6 @@ func TestIncidentRepromptedTurnGoesSilentWhileActive(t *testing.T) {
 			add(-20, "provider/error", notice)
 			show("error", 0)
 
-			// The re-prompt is a retry of the failed turn by reference; nudges are prompts.
 			tells := func() int {
 				b, _ := os.ReadFile(filepath.Join(dir, "calls"))
 				return strings.Count(string(b), "thread tell thr_primary ")
@@ -97,12 +88,12 @@ func TestIncidentRepromptedTurnGoesSilentWhileActive(t *testing.T) {
 					got[minute] = r.Action
 				}
 				switch r.Action {
-				case "reprompt": // BB starts a turn, which logs a notice and then nothing.
+				case "reprompt":
 					add(minute, "client/turn/requested", `{}`)
 					add(minute, "turn/started", turn)
 					add(minute+1, "provider/error", notice)
 					show("active", 0)
-				case "nudge": // Queued behind the stuck turn, undelivered.
+				case "nudge":
 					queued++
 					add(minute, "client/turn/requested", `{}`)
 					show("active", queued)
@@ -120,7 +111,6 @@ func TestIncidentRepromptedTurnGoesSilentWhileActive(t *testing.T) {
 			want := map[int]string{0: "reprompt", 60: "nudge", 120: "nudge", 180: "nudge", 240: "await_user"}
 			note := "no progress after 3 nudges"
 			if !tracked {
-				// First seen expired at +20m; patience is 30m + 3 x 60m.
 				want = map[int]string{0: "reprompt", 230: "await_user"}
 				note = "provider retry went silent on an active session for 3h30m0s"
 			}
@@ -145,15 +135,6 @@ func TestIncidentRepromptedTurnGoesSilentWhileActive(t *testing.T) {
 	}
 }
 
-// A provider retry series as observed during a short outage: ten notices
-// about 145 seconds apart in total (gaps 1, 1, 2, 4, 9, 18, 36, 37, 36 s),
-// then one error without retry intent and a failed completion. The second
-// turn fails the same way, and ten more notices arrive after its failed
-// completion, the last at 00:28:30; then nothing. Checks run every ten
-// minutes from 00:30. At the defaults the notice expires at 00:43:30, so the
-// 00:30 and 00:40 checks wait and the 00:50 check sends the first re-prompt.
-// Before the fix every check up to 01:40 recorded "provider is retrying the
-// turn". Here each re-prompt fails at once, so the hold follows the cap.
 func TestIncidentRetrySeriesAfterFailedCompletion(t *testing.T) {
 	w := newWorld(t, true, false)
 	dir := t.TempDir()
@@ -212,7 +193,7 @@ func TestIncidentRetrySeriesAfterFailedCompletion(t *testing.T) {
 			t.Fatalf("%s: %+v", at.Format("15:04"), r)
 		}
 		got[at.Format("15:04")] = r.Action + ": " + r.Reason
-		if r.Action == "reprompt" { // The network is still down: the new turn fails at once.
+		if r.Action == "reprompt" {
 			add(at, "client/turn/requested", `{}`)
 			add(at.Add(time.Second), "turn/started", turn)
 			add(at.Add(2*time.Second), "provider/error", gaveUp)
@@ -222,8 +203,8 @@ func TestIncidentRetrySeriesAfterFailedCompletion(t *testing.T) {
 	want := map[string]string{
 		"00:30": "none: provider is retrying the turn",
 		"00:40": "none: provider is retrying the turn",
-		"00:50": "reprompt: error: unknown", // first re-prompt: 00:28:30 + 15m = 00:43:30 has passed
-		"01:00": "reprompt: error: unknown", // errors.backoff 10m; max_reprompts is 2 in this fixture
+		"00:50": "reprompt: error: unknown",
+		"01:00": "reprompt: error: unknown",
 		"01:10": "await_user: error persisted after re-prompts",
 		"01:20": "none: awaiting user", "01:30": "none: awaiting user", "01:40": "none: awaiting user",
 	}

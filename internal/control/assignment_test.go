@@ -64,7 +64,6 @@ func TestAssignmentLifecycleEvidenceAndGuard(t *testing.T) {
 	if err = CheckAssignmentAwaitUser(dir, b); err != nil {
 		t.Fatal(err)
 	}
-	// Availability and idle execution do not change the person-blocking declaration.
 	if s := AssignmentSummaryOf(r, b); s.Counts.PersonBlocked != 1 || s.Counts.Unknown != 0 {
 		t.Fatal(s)
 	}
@@ -124,7 +123,6 @@ func TestAssignmentLifecycleRefusalAndRetainedHistory(t *testing.T) {
 	if _, err := WriteAssignments(dir, b.Owner, b, r.ID, 1, func(x *AssignmentRevision) error { x.Rows = nil; return nil }); err == nil {
 		t.Fatal("unfinished assignment dropped")
 	}
-	// Even when the latest inventory loses the child, its obligation is retained.
 	r, err := WriteAssignments(dir, b.Owner, b, r.ID, 1, func(x *AssignmentRevision) error { x.Inventory.Lanes = []AssignmentLane{}; return nil })
 	if err != nil {
 		t.Fatal(err)
@@ -159,13 +157,11 @@ func TestAssignmentLifecycleRefusalAndRetainedHistory(t *testing.T) {
 		})
 	}
 	_ = os.WriteFile(path, good, 0600)
-	// Independent runtime binding even with identical loop/thread/goal JSON.
 	copyDir := t.TempDir()
 	_ = os.WriteFile(filepath.Join(copyDir, AssignmentName), good, 0600)
 	if _, err := LoadAssignments(copyDir); err == nil {
 		t.Fatal("copied runtime accepted")
 	}
-	// Interrupted publication leaves the previous snapshot authoritative.
 	_ = os.WriteFile(filepath.Join(dir, "assignments.json.interrupted"), []byte("broken"), 0600)
 	if _, err := LoadAssignments(dir); err != nil {
 		t.Fatal(err)
