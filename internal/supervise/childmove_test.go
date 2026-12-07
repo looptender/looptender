@@ -74,6 +74,63 @@ func TestChildMoveIsBounded(t *testing.T) {
 	}
 }
 
+func TestChildMovePrioritizesErroredAndActiveOverIdle(t *testing.T) {
+	w, _, f := newThreadWorld(t)
+	f.children = map[string][]bb.ListedChild{"thr_primary": {}}
+	for i := 0; i < 56; i++ {
+		f.children["thr_primary"] = append(f.children["thr_primary"], bb.ListedChild{ID: fmt.Sprintf("thr_a_%02d", i), Status: "idle"})
+	}
+	f.children["thr_primary"] = append(f.children["thr_primary"],
+		bb.ListedChild{ID: "thr_z_start", Status: "starting"},
+		bb.ListedChild{ID: "thr_z_run", Status: "running"},
+		bb.ListedChild{ID: "thr_z_act", Status: "active"},
+		bb.ListedChild{ID: "thr_y_err", Status: "error"},
+	)
+	res := mustThreadTick(t, w, f, t0)
+	m := childMove(t, w.dir)
+	if m.Moved != state.MaxMovedChildren || m.Skipped != 10 || !m.Done {
+		t.Fatalf("%+v", m)
+	}
+	if len(f.moves) != state.MaxMovedChildren || f.moves[0] != "thr_y_err" {
+		t.Fatalf("first move=%v len=%d", f.moves[:min(5, len(f.moves))], len(f.moves))
+	}
+	moved := map[string]bool{}
+	for _, id := range m.MovedIDs {
+		moved[id] = true
+	}
+	for _, want := range []string{"thr_y_err", "thr_z_act", "thr_z_run", "thr_z_start"} {
+		if !moved[want] {
+			t.Fatalf("priority child %s was left behind", want)
+		}
+	}
+	for _, warn := range res.Warnings {
+		if strings.Contains(warn, "beyond the") {
+			t.Fatalf("unexpected warning when only idle children skipped: %v", res.Warnings)
+		}
+	}
+}
+
+func TestChildMoveWarnsWhenErroredOrActiveSkippedBeyondCap(t *testing.T) {
+	w, _, f := newThreadWorld(t)
+	f.children = map[string][]bb.ListedChild{"thr_primary": {}}
+	for i := 0; i < 51; i++ {
+		f.children["thr_primary"] = append(f.children["thr_primary"], bb.ListedChild{ID: fmt.Sprintf("thr_err_%02d", i), Status: "error"})
+	}
+	f.children["thr_primary"] = append(f.children["thr_primary"], bb.ListedChild{ID: "thr_act_01", Status: "active"})
+	res := mustThreadTick(t, w, f, t0)
+	m := childMove(t, w.dir)
+	if m.Moved != state.MaxMovedChildren || m.Skipped != 2 || !m.Done {
+		t.Fatalf("%+v", m)
+	}
+	joined := strings.Join(res.Warnings, "\n")
+	if !strings.Contains(joined, "2 child thread(s) left on the predecessor beyond the 50-child cap include 1 in error and 1 active") {
+		t.Fatalf("warnings=%q", joined)
+	}
+	if strings.Contains(joined, "thr_err_") || strings.Contains(joined, "thr_act_") {
+		t.Fatalf("warning exposed child ID: %q", joined)
+	}
+}
+
 func TestChildMoveIsConfirmedAndRetriedBoundedly(t *testing.T) {
 	w, _, f := newThreadWorld(t)
 	childrenOf(f, "thr_primary", 4, 0)

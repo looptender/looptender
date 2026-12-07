@@ -56,6 +56,7 @@ type ReplaceResult struct {
 	Complete      bool          `json:"complete,omitempty"`
 	Title         string        `json:"title,omitempty"`
 	Listed        bool          `json:"listed"`
+	EligibleIDs   []string      `json:"-"`
 	Skipped       []SkippedLane `json:"-"`
 }
 
@@ -187,17 +188,22 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 			only[id] = true
 		}
 	}
+	allLive := []string{}
 	ids := []string{}
 	for _, c := range children {
-		if !c.Archived && !successors[c.ID] && (only == nil || only[c.ID]) {
-			ids = append(ids, c.ID)
+		if !c.Archived && !successors[c.ID] {
+			allLive = append(allLive, c.ID)
+			if only == nil || only[c.ID] {
+				ids = append(ids, c.ID)
+			}
 		}
 	}
+	sort.Strings(allLive)
 	sort.Strings(ids)
 	if k, ok := maker.(interface{ KeepLanes([]string) }); ok {
 		defer func() {
 			var live []string
-			for _, id := range ids {
+			for _, id := range allLive {
 				if _, done := r.Replaced[id]; !done {
 					live = append(live, id)
 				}
@@ -298,6 +304,12 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 		eligible = append(eligible, candidate{id, info.Place, perm})
 	}
 	res.Eligible = len(eligible)
+	if len(eligible) > 0 {
+		res.EligibleIDs = make([]string, len(eligible))
+		for i, c := range eligible {
+			res.EligibleIDs[i] = c.id
+		}
+	}
 	res.Replaced = len(r.Replaced)
 	if p.Lifetime <= 0 {
 		p.Lifetime = config.DefaultMaxChildSuccessors

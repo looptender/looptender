@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter/bb"
@@ -153,6 +154,63 @@ func (t *tick) runChildMove() {
 	t.res.ChildrenMoved, t.res.ChildrenPending = m.Moved, len(m.Remaining)
 }
 
+type ChildMoveSelection struct {
+	Move            []string
+	SkippedArchived int
+	SkippedBeyond   int
+	SkippedErrored  int
+	SkippedActive   int
+}
+
+func childMovePriority(status string) int {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "error":
+		return 0
+	case "active", "running", "starting", "pending", "stopping":
+		return 1
+	default:
+		return 2
+	}
+}
+
+func SelectChildrenForMove(children []bb.ListedChild, exclude string, limit int) ChildMoveSelection {
+	var out ChildMoveSelection
+	live := make([]bb.ListedChild, 0, len(children))
+	for _, c := range children {
+		switch {
+		case exclude != "" && c.ID == exclude:
+		case c.Archived:
+			out.SkippedArchived++
+		default:
+			live = append(live, c)
+		}
+	}
+	sort.Slice(live, func(i, j int) bool {
+		pi, pj := childMovePriority(live[i].Status), childMovePriority(live[j].Status)
+		if pi != pj {
+			return pi < pj
+		}
+		return live[i].ID < live[j].ID
+	})
+	if limit > 0 && len(live) > limit {
+		for _, c := range live[limit:] {
+			switch childMovePriority(c.Status) {
+			case 0:
+				out.SkippedErrored++
+			case 1:
+				out.SkippedActive++
+			}
+		}
+		out.SkippedBeyond = len(live) - limit
+		live = live[:limit]
+	}
+	out.Move = make([]string, len(live))
+	for i, c := range live {
+		out.Move[i] = c.ID
+	}
+	return out
+}
+
 func MoveChildren(ctx context.Context, threads ChildMover, m *state.ChildMove, env ChildMoveEnv) {
 	listOf := func(parent string) ([]bb.ListedChild, bool) {
 		if env.Left() < childListTime {
@@ -226,22 +284,12 @@ func MoveChildren(ctx context.Context, threads ChildMover, m *state.ChildMove, e
 		if !ok {
 			return
 		}
-		live := []string{}
-		for _, c := range from {
-			switch {
-			case c.ID == m.To:
-			case c.Archived:
-				m.Skipped++
-			default:
-				live = append(live, c.ID)
-			}
+		sel := SelectChildrenForMove(from, m.To, state.MaxMovedChildren)
+		m.Skipped += sel.SkippedArchived + sel.SkippedBeyond
+		if sel.SkippedErrored > 0 || sel.SkippedActive > 0 {
+			env.Warn(fmt.Sprintf("%d child thread(s) left on the predecessor beyond the %d-child cap include %d in error and %d active; move or inspect them on the predecessor", sel.SkippedBeyond, state.MaxMovedChildren, sel.SkippedErrored, sel.SkippedActive))
 		}
-		sort.Strings(live)
-		if len(live) > state.MaxMovedChildren {
-			m.Skipped += len(live) - state.MaxMovedChildren
-			live = live[:state.MaxMovedChildren]
-		}
-		m.Remaining, m.Listed = live, true
+		m.Remaining, m.Listed = sel.Move, true
 		env.Save()
 	} else if len(m.Remaining) > 0 {
 		place, ok := placeOf()

@@ -20,13 +20,14 @@ type childBB struct {
 	parent   map[string]string
 	archived map[string]bool
 	provider map[string]string
+	status   map[string]string
 	updates  []string
 	onUpdate func(child string)
 	ignore   map[string]bool
 }
 
 func newChildBB(t *testing.T, live, archived int) *childBB {
-	b := &childBB{t: t, parent: map[string]string{}, archived: map[string]bool{}, provider: map[string]string{}}
+	b := &childBB{t: t, parent: map[string]string{}, archived: map[string]bool{}, provider: map[string]string{}, status: map[string]string{}}
 	for i := 0; i < live+archived; i++ {
 		id := fmt.Sprintf("thr_lane_%02d", i)
 		b.parent[id], b.provider[id] = "thr_source", "codex"
@@ -57,6 +58,9 @@ func (b *childBB) run() doctorRun {
 			out := []map[string]any{}
 			for _, id := range b.under(args[3]) {
 				c := map[string]any{"id": id, "title": "PRIVATE-LANE-TITLE"}
+				if st := b.status[id]; st != "" {
+					c["status"] = st
+				}
 				if b.archived[id] {
 					c["archivedAt"] = 1
 				}
@@ -269,5 +273,45 @@ func TestTransferPreviewChildReadsAreBounded(t *testing.T) {
 	_, r, _ := runTransfer(t, path, b.run())
 	if r.Children == nil || !r.Children.Listed || r.Children.WouldMove != 3 || r.Children.ProviderUnknown != 3 {
 		t.Fatalf("%+v", r.Children)
+	}
+}
+
+func TestTransferApplyPrioritizesErroredAndActiveChildrenOverIdle(t *testing.T) {
+	path, dir := transferApplyFixture(t)
+	control.Update(dir, func(c *control.File) { c.Stop, c.Completed, c.Paused, c.Note = false, false, false, "" })
+	b := newChildBB(t, 52, 0)
+	for id := range b.parent {
+		b.status[id] = "idle"
+	}
+	b.parent["thr_lane_y_err"], b.provider["thr_lane_y_err"], b.status["thr_lane_y_err"] = "thr_source", "claude-code", "error"
+	b.parent["thr_lane_z_act"], b.provider["thr_lane_z_act"], b.status["thr_lane_z_act"] = "thr_source", "claude-code", "active"
+	code, out := applyWithChildren(t, path, b, nil, "apply", "--from", "thr_source", "--thread", "thr_destination")
+	if code != exitOK {
+		t.Fatal(code, out)
+	}
+	moved := map[string]bool{}
+	for _, id := range b.under("thr_destination") {
+		moved[id] = true
+	}
+	if len(moved) != state.MaxMovedChildren || !moved["thr_lane_y_err"] || !moved["thr_lane_z_act"] {
+		t.Fatalf("moved=%d err=%v act=%v", len(moved), moved["thr_lane_y_err"], moved["thr_lane_z_act"])
+	}
+}
+
+func TestTransferPreviewReportsBeyondErroredAndActiveChildren(t *testing.T) {
+	path, dir := transferFixture(t)
+	control.Save(dir, control.File{Enabled: true, Ownership: &control.Ownership{ThreadID: "thr_source", Generation: 1}})
+	state.Save(dir, state.File{ActiveTarget: state.Primary})
+	b := newChildBB(t, 52, 0)
+	for i := 0; i < 51; i++ {
+		b.status[fmt.Sprintf("thr_lane_%02d", i)] = "error"
+	}
+	b.status["thr_lane_51"] = "active"
+	_, r, out := runTransfer(t, path, b.run())
+	if r.Children == nil || r.Children.WouldMove != state.MaxMovedChildren || r.Children.Beyond != 2 || r.Children.BeyondErrored != 1 || r.Children.BeyondActive != 1 {
+		t.Fatalf("%+v", r.Children)
+	}
+	if !strings.Contains(out, "Those left behind include 1 in error and 1 active.") {
+		t.Fatalf("%s", out)
 	}
 }
