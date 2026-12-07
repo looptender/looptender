@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/cortexrecall"
 	"github.com/looptender/looptender/internal/cortexusage"
 )
 
@@ -334,13 +336,43 @@ func buildCortexUsageProjectReport(p cortexUsageProject, now time.Time, opt cort
 		out.Skip = "usage_log_unreadable"
 		return out
 	}
-	var records []string
-	if files, _, err := acquireCortexRecall(p.MemoryDir); err == nil {
-		for _, f := range files {
-			records = append(records, f.Path)
+	out.Report = cortexusage.BuildReport(events, listCortexUsageRecords(p.MemoryDir), now, opt)
+	return out
+}
+
+func listCortexUsageRecords(root string) []string {
+	var out []string
+	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if p == root {
+				return err
+			}
+			return nil
 		}
-	}
-	out.Report = cortexusage.BuildReport(events, records, now, opt)
+		if p == root {
+			return nil
+		}
+		rel, rerr := filepath.Rel(root, p)
+		if rerr != nil {
+			return rerr
+		}
+		if strings.HasPrefix(d.Name(), ".") || d.Type()&fs.ModeSymlink != 0 {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
+			if strings.Count(rel, string(filepath.Separator))+1 >= cortexrecall.MaxDepth {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if d.Type().IsRegular() && strings.ToLower(filepath.Ext(p)) == ".md" && len(out) < cortexrecall.MaxFiles {
+			out = append(out, filepath.ToSlash(rel))
+		}
+		return nil
+	})
 	return out
 }
 
