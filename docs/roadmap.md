@@ -869,6 +869,13 @@ existing loop, with definition preview and revision-bound management. Fake-clock
 restart/lost-acknowledgement, transfer/duplicate-owner and hold/cap tests precede
 runtime rollout. It adds no automatic fresh-session or background thread creation.
 
+Owned schedules, slice 1 (unreleased source, fixture-tested): `looptender
+schedule` adds disabled schedules (a standard route, a prompt file and a
+working directory on a cron or interval trigger), enables them at a reviewed
+revision, and runs them with `schedule tick` or `schedule daemon`, with durable
+occurrence history and unknown-outcome holds. See [owned schedules](schedules.md).
+Live provider runs, service registration and the panel card remain open.
+
 What exists today: an external scheduler can call
 `keepgoing tick -c <config> --routine <source>/<routine>` to record which entry
 fired ([run discovery](run-discovery.md)); [`service install`](services.md) keeps

@@ -1,0 +1,100 @@
+//go:build unix
+
+package schedule
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// fakeCLI writes a stand-in provider executable that records its argv,
+// working directory, account variable and standard input, then runs body.
+func fakeCLI(t *testing.T, body string) (cli, record string) {
+	t.Helper()
+	dir := t.TempDir()
+	record = filepath.Join(dir, "record")
+	cli = filepath.Join(dir, "fake-agent")
+	script := "#!/bin/sh\n" +
+		"{ echo \"argv=$*\"; echo \"pwd=$(pwd -P)\"; echo \"account=$CLAUDE_CONFIG_DIR\"; echo \"stdin=$(cat)\"; } > '" + record + "'\n" + body + "\n"
+	if err := os.WriteFile(cli, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return cli, record
+}
+
+func claudeJob(t *testing.T) Job {
+	work, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Job{Occurrence: "sch_00000000000a@20261207T1000Z",
+		Route:   Route{ID: "example-large", Provider: "claude-code", Model: "example-large", Effort: "high", AccountDir: "/private/example/account"},
+		Workdir: work, Prompt: []byte("Summarise the fictional example backlog."), Timeout: time.Minute}
+}
+
+func TestProcessExecutorRunsTheRouteHeadless(t *testing.T) {
+	cli, record := fakeCLI(t, `echo '{"type":"result","subtype":"success","is_error":false,"session_id":"example-session"}'`)
+	p := ProcessExecutor{Dir: t.TempDir(), cli: map[string]string{"claude-code": cli}}
+	job := claudeJob(t)
+	pid := 0
+	res := p.Run(context.Background(), job, func(n int) error { pid = n; return nil })
+	if !res.Started || !res.Completed || res.ExitCode == nil || *res.ExitCode != 0 || pid == 0 {
+		t.Fatalf("result %+v pid %d", res, pid)
+	}
+	raw, _ := os.ReadFile(record)
+	got := string(raw)
+	for _, want := range []string{"-p --output-format json --model example-large --effort high", "pwd=" + job.Workdir, "account=/private/example/account", "stdin=Summarise the fictional example backlog."} {
+		if !strings.Contains(got, want) {
+			t.Errorf("record lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "--resume") {
+		t.Error("a scheduled run resumed a session")
+	}
+}
+
+func TestProcessExecutorReadsOnlyStructuredResults(t *testing.T) {
+	cases := []struct {
+		name, body string
+		check      func(Result) bool
+	}{
+		{"refusal holds", `echo '{"type":"result","subtype":"success","is_error":false,"stop_reason":"refusal"}'`, func(r Result) bool { return r.Declined && !r.Completed && r.Class == "refused" }},
+		{"prose success is not completion", `echo 'All done, everything succeeded.'`, func(r Result) bool { return !r.Completed && r.ExitCode != nil && *r.ExitCode == 0 }},
+		{"exit code wins", `echo '{"type":"result","subtype":"success","is_error":false}'; exit 3`, func(r Result) bool { return !r.Completed && *r.ExitCode == 3 }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cli, _ := fakeCLI(t, tc.body)
+			p := ProcessExecutor{Dir: t.TempDir(), cli: map[string]string{"claude-code": cli}}
+			if res := p.Run(context.Background(), claudeJob(t), func(int) error { return nil }); !tc.check(res) {
+				t.Fatalf("result %+v", res)
+			}
+		})
+	}
+}
+
+func TestProcessExecutorTimeoutEndsTheProcessGroup(t *testing.T) {
+	cli, _ := fakeCLI(t, `sleep 30 & wait`)
+	p := ProcessExecutor{Dir: t.TempDir(), cli: map[string]string{"claude-code": cli}}
+	job := claudeJob(t)
+	job.Timeout = 300 * time.Millisecond
+	start := time.Now()
+	res := p.Run(context.Background(), job, func(int) error { return nil })
+	if !res.TimedOut || time.Since(start) > 8*time.Second {
+		t.Fatalf("result %+v after %s", res, time.Since(start))
+	}
+}
+
+func TestProcessExecutorEndsTheRunWhenItCannotRecordIt(t *testing.T) {
+	cli, _ := fakeCLI(t, `sleep 30`)
+	p := ProcessExecutor{Dir: t.TempDir(), cli: map[string]string{"claude-code": cli}}
+	start := time.Now()
+	res := p.Run(context.Background(), claudeJob(t), func(int) error { return os.ErrPermission })
+	if !res.Stopped || time.Since(start) > 8*time.Second {
+		t.Fatalf("result %+v after %s", res, time.Since(start))
+	}
+}

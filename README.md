@@ -138,7 +138,7 @@ looptender panel
 ## Documentation
 
 - [A tour of looptender](docs/overview.md): routes, the prompt, the panel, alerts and limits in more depth.
-- [Setup](docs/setup.md), [configuration](docs/configuration.md), [operations](docs/operations.md), [diagnostics](docs/diagnostics.md) and [services](docs/services.md).
+- [Setup](docs/setup.md), [configuration](docs/configuration.md), [operations](docs/operations.md), [diagnostics](docs/diagnostics.md), [services](docs/services.md) and [owned schedules](docs/schedules.md).
 - [Routes](docs/fallbacks.md), [accounts](docs/accounts.md), [the panel](docs/dock.md) and [project memory](docs/project-work.md).
 - [Coordinating lanes](docs/coordinating-lanes.md), [goals](docs/goals.md) and the [shared agent engineering workflow](integrations/bb-plugin-keepgoing/skills/keepgoing/references/agent-engineering-workflow.md).
 - [Architecture](docs/architecture.md), [glossary](docs/glossary.md) and [testing](docs/testing.md).

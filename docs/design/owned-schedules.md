@@ -1,7 +1,8 @@
 # Owned schedules: contract for the first slice
 
-Status: proposed, needs a decision. Nothing here is implemented until the
-slice-1 pull request lands, and nothing is enabled by it.
+Status: proposed, needs a decision. Slice 1 (store, commands and executor)
+implements it in unreleased source; see [owned schedules](../schedules.md).
+Nothing is installed or enabled by it.
 
 This is the concrete contract the
 [unified scheduling track](orchestration-policy.md#unified-automation-management-and-scheduling-planned)
