@@ -668,7 +668,7 @@
       ],
       "properties": {
         "id": {
-          "type": "string"
+          "$ref": "#/$defs/memoryRecordId"
         },
         "title": {
           "type": "string"
@@ -745,7 +745,7 @@
       ],
       "properties": {
         "id": {
-          "type": "string"
+          "$ref": "#/$defs/memoryRecordId"
         },
         "title": {
           "type": "string"
@@ -878,7 +878,7 @@
       ],
       "properties": {
         "id": {
-          "type": "string"
+          "$ref": "#/$defs/memoryRecordId"
         },
         "title": {
           "type": "string"
@@ -920,7 +920,7 @@
       ],
       "properties": {
         "id": {
-          "type": "string"
+          "$ref": "#/$defs/memoryRecordId"
         },
         "title": {
           "type": "string"
@@ -978,7 +978,7 @@
           "const": 1
         },
         "id": {
-          "type": "string"
+          "$ref": "#/$defs/memoryRecordId"
         },
         "kind": {
           "$ref": "#/$defs/memoryRecordKind"
@@ -1018,6 +1018,11 @@
           }
         }
       }
+    },
+    "memoryRecordId": {
+      "type": "string",
+      "description": "A record id: a letter or digit, then up to 127 letters, digits, dots, underscores or hyphens. A request for any other id is a 404.",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
     }
   }
 }

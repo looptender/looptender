@@ -206,9 +206,21 @@ no existing document. Studio's fixture core serves them so the page and these
 shapes can be reviewed together.
 
 All five are `GET` only, behind the same guard and session as the rest of
-`api/v2`, and read the loop's named Cortex memory directory. None writes, and
-none returns a path, transcript text or prompt text; `file` is a name within
-the store.
+`api/v2`. None writes, and none returns a path, transcript text or prompt
+text; `file` is a name within the store.
+
+Which store: the paths take no loop key, and a core serves one store, the
+Cortex memory directory that the loops it lists name. When every loop that
+names a directory names the same one, that is the store. When no loop names
+one, or loops name different ones, every memory path answers `404` with a
+short text saying which ("No memory store is named." or "Loops name different
+memory stores."), and Studio shows that text on its Memory page. Serving
+several stores, for example with a `store` parameter, is a later addition.
+
+Record ids follow `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` (`memoryRecordId` in
+the schema). A request for `record/<id>` with any other id, including one
+containing `/` or starting with `.`, is a `404` and never reaches the file
+system, so `..` cannot name a file outside the store.
 
 | Path | Document | What |
 | --- | --- | --- |
@@ -235,7 +247,8 @@ Example `memory/index`:
 
 - `store.reach` is `loopback` while memory can only be read on the device
   itself. A remote read would need a passkey sign-in and would say `remote`.
-- An unknown record id is a `404`. A `q` longer than 200 characters may be cut.
+- An unknown record id is a `404`. A `q` longer than 200 bytes may be cut on a
+  character boundary.
 - Lists are capped; `omitted` says how many were left out.
 - `actions` on a due item (`resolve`, `defer`) are listed, not offered: there
   is no `POST` for them. Until the core has a person-confirmed action for a
