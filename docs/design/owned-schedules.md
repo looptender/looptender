@@ -1,7 +1,8 @@
 # Owned schedules: contract for the first slice
 
-Status: proposed, needs a decision. Nothing here is implemented until the
-slice-1 pull request lands, and nothing is enabled by it.
+Status: approved by the owner on 2026-12-07 (decisions 1-3 below). Nothing
+here is implemented until the slice-1 pull request lands, and nothing is
+enabled by it.
 
 This is the concrete contract the
 [unified scheduling track](orchestration-policy.md#unified-automation-management-and-scheduling-planned)
@@ -25,7 +26,7 @@ A schedule is a person-created job definition:
 | `trigger` | Either `cron` (five fields) with a named IANA `timezone`, or `every` (a duration) with an `anchor` (a UTC instant). |
 | `missed` | `coalesce` (default) or `skip`. See [missed runs](#missed-runs-after-sleep-or-downtime). |
 | `timeout` | Wall-time limit for one attempt; default 30m, at most 4h. |
-| `revision` | `r` plus the first 16 hex characters of a SHA-256 over every field above, including the prompt file's digest. |
+| `revision` | `r` plus the first 16 hex characters of a SHA-256 over the name, prompt file path, the prompt file's SHA-256, working directory, trigger, missed policy, timeout, and the route as resolved now (provider, model, effort, account directory). Not over `id` or the revision fields. |
 | `enabled_revision` | The revision a person or coordinator enabled, or empty. |
 
 The route must be a headless-capable provider the runner already supports
@@ -63,11 +64,10 @@ looptender schedule daemon    # evaluate about once a minute until stopped
 - `disable` stops future fires. It does not cancel an attempt already running.
 - `run-now` records one manual occurrence, `requested`, bound to the given
   revision; the executor runs it at its next pass, before scheduled work. The
-  optional key makes it idempotent: the same key twice is one occurrence while that occurrence is still in
-  history. It is
-  refused while the schedule is held or already has a requested or running
-  occurrence, waits while the 15-minute spacing is not yet met, and works on a
-  disabled schedule.
+  optional key makes it idempotent: the same key twice is one occurrence
+  while that occurrence is still in history. It is refused while the schedule
+  is held or already has a requested or running occurrence, waits while the
+  15-minute spacing is not yet met, and works on a disabled schedule.
 - `reconcile` is the only way to clear an unknown outcome (below).
 - `tick` and `daemon` are the executor. `tick` lets any external scheduler that
   a person already runs drive owned schedules; `daemon` needs none. Registering
@@ -201,7 +201,7 @@ For each due occurrence, in order:
    provider's structured result only, and record the final state.
 
 Each run is a new headless agent session. This is the one new kind of
-conversation this contract creates; see [decision 1](#decisions-needed).
+conversation this contract creates; see [decision 1](#decisions-approved-by-the-owner-2026-12-07).
 
 ## Where it lives
 
@@ -230,16 +230,16 @@ external schedule; no BB thread creation; no lanes; no retries; no bounded
 catch-up; no cross-device dispatch; no service registration; no panel card.
 It installs nothing and enables nothing.
 
-## Decisions needed
+## Decisions (approved by the owner, 2026-12-07)
 
-1. **A new kind of conversation.** AGENTS.md says Looptender creates a
+1. **A new kind of conversation.** AGENTS.md said Looptender creates a
    conversation in exactly one case (an opted-in handoff). An owned schedule
    starts a fresh headless agent session on every occurrence. Proposed: amend
    that rule to add owned schedules as a second case, under the same terms it
    already sets for anything that creates a conversation: opt-in (created
    disabled, explicit enable bound to a revision), capped (96 a day, one at a
    time per device), spaced (15 minutes) and holding on an unknown outcome.
-   This PR includes that amendment; it takes effect only if approved.
+   AGENTS.md carries that amendment.
 2. **The job names a route, not a loop.** The roadmap's earlier scheduled-run
    items bind a run to an existing loop. This contract binds a job to a route
    from the standard route list plus a prompt file and a working directory, as
