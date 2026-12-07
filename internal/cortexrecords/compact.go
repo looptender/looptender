@@ -12,8 +12,7 @@ import (
 
 // CompactFormat names the compact text form of packet v3 (CXL-P in the .ctx
 // redesign): the same selected packet, one line per record, short field keys
-// and a fixed legend, for a model to read with fewer tokens than the indented
-// JSON. It is a rendering, not a second record system: it is built from the
+// and a fixed legend, in place of the indented JSON. It is a rendering, not a second record system: it is built from the
 // same evaluated records, inventories and binding as ScopePacket, and it
 // decodes back to the identical packet v3 bytes or refuses.
 const CompactFormat = "cxl-p/1"
@@ -621,6 +620,12 @@ func decodeCompact(b []byte) (scopePacket, error) {
 		p.OmittedOpen = append(p.OmittedOpen, OmittedOpen{id[0], kind, sc[0], strings.TrimPrefix(claim, " "), OmittedOpenReason})
 	}
 	if _, ok := r.take("end"); !ok || r.i != len(r.lines) {
+		return bad()
+	}
+	// Accept only the canonical spelling: what the renderer writes for this
+	// packet. Reordered fields, needless quoting and explicit fields equal to
+	// their derivation decode to the same value but are refused.
+	if canon, err := renderCompact(p); err != nil || !bytes.Equal(canon, b) {
 		return bad()
 	}
 	return p, nil

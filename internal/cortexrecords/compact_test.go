@@ -175,6 +175,15 @@ func TestCompactPacketRefusesStructuralEdits(t *testing.T) {
 		"omission dropped": func(s string) string { return strings.Replace(s, "omitted-open 2 (", "omitted-open 1 (", 1) },
 		"trailing line":    func(s string) string { return s + "extra\n" },
 		"no end":           func(s string) string { return strings.TrimSuffix(s, "end\n") },
+		"reordered fields": func(s string) string {
+			return strings.Replace(s, "t=2026-01-01T00:00:00Z p=agent src=example-source:c-2", "src=example-source:c-2 p=agent t=2026-01-01T00:00:00Z", 1)
+		},
+		"needless quoting": func(s string) string {
+			return strings.Replace(s, "src=example-source:c-2", `src="example-source:c-2"`, 1)
+		},
+		"derived state": func(s string) string {
+			return strings.Replace(s, "src=example-source:c-2", "src=example-source:c-2 state=unresolved_conflict", 1)
+		},
 		"redundant block": func(s string) string {
 			return strings.Replace(s, "src=example-source:c-1 ", "src=example-source:c-1 b=5 ", 1)
 		},
@@ -348,7 +357,8 @@ func measure(t *testing.T, name string, files []MarkdownFile, req PacketRequest)
 
 // The zero-token gate on committed fictional fixtures: the same records in
 // packet v3 text and in compact form, each decoding to the same packet. The
-// redesign's bar is a saving of at least 30%.
+// redesign's bar is at least 30% fewer approximate tokens on fictional
+// fixtures (not measured with a model).
 func TestCompactPacketZeroTokenGate(t *testing.T) {
 	rows := []gateRow{
 		measure(t, "corpus, all scopes", compactCorpus(t), PacketRequest{[]string{"example/ops", "example/shelf-loads", "example/staging", "example/rules"}, MaxPacketBytes, false}),
