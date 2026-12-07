@@ -50,6 +50,7 @@ func decisionsRecordFiles() []decisionsSource {
 		{path: filepath.Join(cmd, "init_decisions_create_windows.go")},
 		{path: filepath.Join(cmd, "memory_dir.go")},
 		{path: filepath.Join(cmd, "init_memory_dir.go")},
+		{path: filepath.Join(cmd, "cortex_check_turn_paths.go")},
 		{path: filepath.Join("..", "prompt", "prompt.go"), only: "ComposeGoal"},
 		{path: filepath.Join("..", "prompt", "prompt.go"), only: "ObserveSharedPointers"},
 		{path: filepath.Join("..", "prompt", "prompt.go"), only: "PointerLines"},
@@ -126,6 +127,7 @@ var decisionsSamePackage = map[string][]string{
 		"planInitFeedbackRecords", "initRecordFeedbackRecords", "feedbackRecordsOf", "feedbackRecordsLine", "feedbackRecordsShow",
 		// Read-only Cortex projects/registry.json lookup and safe error formatting during explicit `looptender init` (never opens files inside memory directories).
 		"lookupCortexForRepos", "formatCortexErr",
+		"pathWithin",
 	},
 	"prompt.go": {"ComposeGoal", "ObserveSharedPointers", "PointerLines", "DecisionsRecordObserver", "SharedRulesRecordObserver", "FeedbackRecordsObserver", "MemoryDirObserver", "decisionsRecordUnusable", "sharedRulesRecordUnusable", "feedbackRecordsUnusable", "memoryDirUnusable", "memoryWorkUnusable", "reviewLevelWakeLine",
 		// Copies loop.model_policy lanes entries from configuration; opens nothing.

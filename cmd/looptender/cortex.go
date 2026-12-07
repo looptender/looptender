@@ -304,7 +304,7 @@ func cortexCommand(e env, args []string) int {
 
 func cortexCommandWithClock(e env, args []string, nowFn func() time.Time) int {
 	if len(args) == 0 {
-		e.errf("usage: looptender cortex init|status|link|unlink|manifest [--project DIR] [--slug NAME] [--private] [--json]\n       looptender cortex records --file FILE [--private] [--json] [--format summary|handoff|packet] [--scope SCOPE ...] [--max-bytes N]\n       looptender cortex skills inventory [--user=false] [--project DIR] [--private] [--json]\n       looptender cortex recall [-c looptender.yaml] [--query TEXT] [--max-bytes N] [--mcp]\n       " + cortexDueUsage[len("usage: "):] + "\n       looptender cortex obligation resolve|defer [-c looptender.yaml] --id ID ...\n       looptender cortex usage enable|disable|status|report|hook|hook-settings ...")
+		e.errf("usage: looptender cortex init|status|link|unlink|manifest [--project DIR] [--slug NAME] [--private] [--json]\n       looptender cortex records --file FILE [--private] [--json] [--format summary|handoff|packet] [--scope SCOPE ...] [--max-bytes N]\n       looptender cortex skills inventory [--user=false] [--project DIR] [--private] [--json]\n       looptender cortex recall [-c looptender.yaml] [--query TEXT] [--max-bytes N] [--mcp]\n       " + cortexDueUsage[len("usage: "):] + "\n       looptender cortex obligation resolve|defer [-c looptender.yaml] --id ID ...\n       looptender cortex usage enable|disable|status|report|hook|hook-settings ...\n       looptender cortex check-turn (--text TEXT | --text-file FILE|-) --since RFC3339 [-c looptender.yaml | --project DIR | --slug NAME] [--json]\n       looptender cortex check-turn --hook claude-code-stop [-c looptender.yaml | --project DIR | --slug NAME]\n       looptender cortex hook print claude-code [-c looptender.yaml | --slug NAME]")
 		return exitUsage
 	}
 	sub, rest := args[0], args[1:]
@@ -321,6 +321,10 @@ func cortexCommandWithClock(e env, args []string, nowFn func() time.Time) int {
 		return cortexObligationCommand(e, rest)
 	case "usage":
 		return cortexUsageCommand(e, rest, nowFn)
+	case "check-turn":
+		return cortexCheckTurnCommand(e, rest)
+	case "hook":
+		return cortexHookCommand(e, rest)
 	case "init":
 		return cortexInitCommand(e, rest, nowFn)
 	case "status":
@@ -332,10 +336,10 @@ func cortexCommandWithClock(e env, args []string, nowFn func() time.Time) int {
 	case "manifest":
 		return cortexManifestCommand(e, rest, nowFn)
 	case "-h", "--help", "help":
-		fmt.Fprintln(e.stdout, "usage: looptender cortex init|status|link|unlink|manifest [--project DIR] [--slug NAME] [--private] [--json]\n       looptender cortex records --file FILE [--private] [--json] [--format summary|handoff|packet] [--scope SCOPE ...] [--max-bytes N]\n       looptender cortex skills inventory [--user=false] [--project DIR] [--private] [--json]\n       looptender cortex recall [-c looptender.yaml] [--query TEXT] [--max-bytes N] [--mcp]\n       "+cortexDueUsage[len("usage: "):]+"\n       looptender cortex obligation resolve|defer [-c looptender.yaml] --id ID ...\n       looptender cortex usage enable|disable|status|report|hook|hook-settings ...")
+		fmt.Fprintln(e.stdout, "usage: looptender cortex init|status|link|unlink|manifest [--project DIR] [--slug NAME] [--private] [--json]\n       looptender cortex records --file FILE [--private] [--json] [--format summary|handoff|packet] [--scope SCOPE ...] [--max-bytes N]\n       looptender cortex skills inventory [--user=false] [--project DIR] [--private] [--json]\n       looptender cortex recall [-c looptender.yaml] [--query TEXT] [--max-bytes N] [--mcp]\n       "+cortexDueUsage[len("usage: "):]+"\n       looptender cortex obligation resolve|defer [-c looptender.yaml] --id ID ...\n       looptender cortex usage enable|disable|status|report|hook|hook-settings ...\n       looptender cortex check-turn (--text TEXT | --text-file FILE|-) --since RFC3339 [-c looptender.yaml | --project DIR | --slug NAME] [--json]\n       looptender cortex check-turn --hook claude-code-stop [-c looptender.yaml | --project DIR | --slug NAME]\n       looptender cortex hook print claude-code [-c looptender.yaml | --slug NAME]")
 		return exitOK
 	default:
-		e.errf("cortex: unknown subcommand %q; use init, status, link, unlink, manifest, records, recall, due, obligation, usage, or skills", sub)
+		e.errf("cortex: unknown subcommand %q; use init, status, link, unlink, manifest, records, recall, due, obligation, usage, check-turn, hook, or skills", sub)
 		return exitUsage
 	}
 }
