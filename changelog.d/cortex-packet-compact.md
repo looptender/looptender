@@ -1,0 +1,1 @@
+- Cortex: `cortex records --format packet-compact` renders a scope packet in a compact text form that decodes back to packet v3 exactly. It is experimental and opt-in, never a default; no model has read it and no saving is claimed. See [compact packets](docs/cortex-records.md#compact-packets-packet-compact-unreleased-source).

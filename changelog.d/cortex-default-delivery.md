@@ -1,0 +1,1 @@
+- Cortex: the memory index plus `cortex recall --query` (or the `cortex_recall` MCP tool) is now the default delivery in full wakes, handoff briefs, successor lane prompts and dispatched lane briefs. Scope packets stay optional. See [default delivery](docs/cortex-recall.md#default-delivery-the-index-plus-search).
