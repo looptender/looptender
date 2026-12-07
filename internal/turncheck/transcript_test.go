@@ -94,24 +94,76 @@ func TestCheckCountsOnlyChangesAtOrAfterTurnStart(t *testing.T) {
 		set(p, start.Add(-time.Second))
 	}
 	text := "From now on I'll keep the example notes short."
-	if r := Check(text, "", start, []string{dir}); r.Status != StatusUnrecorded {
+	if r, err := Check(text, "", start, []string{dir}); err != nil || r.Status != StatusUnrecorded {
 		t.Fatalf("before start: %+v", r)
 	}
 	set(note, start)
-	if r := Check(text, "", start, []string{dir}); r.Status != StatusOK || r.ChangedPath != note {
+	if r, err := Check(text, "", start, []string{dir}); err != nil || r.Status != StatusOK || r.ChangedPath != note {
 		t.Fatalf("at start: %+v", r)
 	}
-	if r := Check("The example build passed.", "", start.Add(time.Hour), []string{dir}); r.Status != StatusOK || len(r.Phrases) != 0 {
+	if r, err := Check("The example build passed.", "", start.Add(time.Hour), []string{dir}); err != nil || r.Status != StatusOK || len(r.Phrases) != 0 {
 		t.Fatalf("no commitment: %+v", r)
 	}
 	correction := "why did you push to the example branch without asking"
-	if r := Check("Pushed it.", correction, start.Add(time.Hour), []string{dir}); r.Status != StatusUnrecordedCorrection || len(r.Corrections) != 1 || r.Corrections[0] != "why did you" {
+	if r, err := Check("Pushed it.", correction, start.Add(time.Hour), []string{dir}); err != nil || r.Status != StatusUnrecordedCorrection || len(r.Corrections) != 1 || r.Corrections[0] != "why did you" {
 		t.Fatalf("correction: %+v", r)
 	}
-	if r := Check(text, correction, start.Add(time.Hour), []string{dir}); r.Status != StatusUnrecorded || len(r.Corrections) != 1 {
+	if r, err := Check(text, correction, start.Add(time.Hour), []string{dir}); err != nil || r.Status != StatusUnrecorded || len(r.Corrections) != 1 {
 		t.Fatalf("commitment and correction: %+v", r)
 	}
-	if r := Check("Pushed it.", correction, start, []string{dir}); r.Status != StatusOK || r.ChangedPath != note {
+	if r, err := Check("Pushed it.", correction, start, []string{dir}); err != nil || r.Status != StatusOK || r.ChangedPath != note {
 		t.Fatalf("correction with a memory change: %+v", r)
+	}
+}
+
+func TestCheckWalkLimitIsAnError(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"a.md", "b.md", "c.md"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("fictional"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := maxEntriesChecked
+	maxEntriesChecked = 2
+	defer func() { maxEntriesChecked = old }()
+	future := time.Now().Add(time.Hour)
+	if _, err := Check("From now on I'll keep the example notes short.", "", future, []string{dir}); !errors.Is(err, ErrWalkLimit) {
+		t.Fatalf("want walk limit, got %v", err)
+	}
+}
+
+func TestClaudeCodeTurnListPrompts(t *testing.T) {
+	text := func(s string) string {
+		return `{"type":"assistant","message":{"content":[{"type":"text","text":"` + s + `"}]}}`
+	}
+	p := writeTranscript(t,
+		`{"type":"user","timestamp":"2030-01-02T03:00:00Z","message":{"content":"first fictional prompt"}}`,
+		text("before the image"),
+		`{"type":"user","timestamp":"2030-01-02T04:00:00Z","message":{"content":[{"type":"image","source":{"type":"base64","data":"AAAA"}},{"type":"text","text":"look at this example"}]}}`,
+		text("after the image"),
+		`{"type":"user","timestamp":"2030-01-02T04:05:00Z","message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]}}`,
+		text("after the interruption"),
+	)
+	turn, err := ClaudeCodeTurn(p, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !turn.Start.Equal(time.Date(2030, 1, 2, 4, 0, 0, 0, time.UTC)) || turn.Text != "after the image\n\nafter the interruption" {
+		t.Fatalf("turn %v %q", turn.Start, turn.Text)
+	}
+}
+
+func TestClaudeCodeTurnBoundsCollectedText(t *testing.T) {
+	lines := []string{`{"type":"user","timestamp":"2030-01-02T03:00:00Z","message":{"content":"fictional prompt"}}`}
+	chunk := strings.Repeat("Working on the example step. ", 100)
+	for i := 0; i < 400; i++ {
+		lines = append(lines, `{"type":"assistant","message":{"content":[{"type":"text","text":"`+chunk+`"}]}}`)
+	}
+	turn, err := ClaudeCodeTurn(writeTranscript(t, lines...), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(turn.Text) > MaxTextBytes+len(chunk)+2 || len(turn.Text) < MaxTextBytes {
+		t.Fatalf("collected %d bytes, want about %d", len(turn.Text), MaxTextBytes)
 	}
 }

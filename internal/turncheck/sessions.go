@@ -60,15 +60,13 @@ func ClaudeCodeTurns(r io.Reader) ([]RecordedTurn, error) {
 		ts, _ := time.Parse(time.RFC3339Nano, e.Timestamp)
 		switch e.Type {
 		case "user":
-			if e.IsMeta || e.IsCompactSummary || !isJSONString(e.Message.Content) || ts.IsZero() {
+			if e.IsMeta || e.IsCompactSummary || !isPrompt(e.Message.Content) || ts.IsZero() {
 				if cur != nil && !ts.IsZero() {
 					cur.End = ts
 				}
 				continue
 			}
-			var person string
-			_ = json.Unmarshal(e.Message.Content, &person)
-			turns = append(turns, RecordedTurn{SessionID: session, Cwd: cwd, Start: ts, End: ts, Person: person})
+			turns = append(turns, RecordedTurn{SessionID: session, Cwd: cwd, Start: ts, End: ts, Person: promptText(e.Message.Content)})
 			cur = &turns[len(turns)-1]
 		case "assistant":
 			if cur == nil {

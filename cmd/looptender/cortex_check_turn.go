@@ -37,74 +37,117 @@ type claudeStopPayload struct {
 	Cwd                  string `json:"cwd"`
 }
 
-func cortexCheckTurnCommand(e env, args []string) int {
+type checkTurnOptions struct {
+	text, textFile, message, messageFile, since, cfgPath, project, hook string
+	asJSON                                                              bool
+}
+
+func parseCheckTurnArgs(args []string) (checkTurnOptions, error) {
+	var o checkTurnOptions
 	fl := flag.NewFlagSet("cortex check-turn", flag.ContinueOnError)
 	fl.SetOutput(io.Discard)
-	text := fl.String("text", "", "the assistant text of the turn")
-	textFile := fl.String("text-file", "", "file holding the assistant text of the turn, or - for standard input")
-	message := fl.String("message", "", "the person's message that began the turn")
-	messageFile := fl.String("message-file", "", "file holding the person's message, or - for standard input")
-	since := fl.String("since", "", "when the turn began, RFC 3339")
-	cfgPath := fl.String("c", "", "loop configuration naming the memory directory")
-	project := fl.String("project", "", "project directory registered with cortex init (default: the working directory)")
-	asJSON := fl.Bool("json", false, "print JSON")
-	hook := fl.String("hook", "", "run as a harness hook: claude-code-stop")
+	fl.StringVar(&o.text, "text", "", "the assistant text of the turn")
+	fl.StringVar(&o.textFile, "text-file", "", "file holding the assistant text of the turn, or - for standard input")
+	fl.StringVar(&o.message, "message", "", "the person's message that began the turn")
+	fl.StringVar(&o.messageFile, "message-file", "", "file holding the person's message, or - for standard input")
+	fl.StringVar(&o.since, "since", "", "when the turn began, RFC 3339")
+	fl.StringVar(&o.cfgPath, "c", "", "loop configuration naming the memory directory")
+	fl.StringVar(&o.project, "project", "", "project directory registered with cortex init (default: the working directory)")
+	fl.BoolVar(&o.asJSON, "json", false, "print JSON")
+	fl.StringVar(&o.hook, "hook", "", "run as a harness hook: claude-code-stop")
 	if err := fl.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			fmt.Fprintln(e.stdout, cortexCheckTurnUsage)
-			return exitOK
+		return o, err
+	}
+	if fl.NArg() != 0 || (o.cfgPath != "" && o.project != "") {
+		return o, errors.New("unexpected arguments")
+	}
+	if o.hook != "" {
+		if o.hook != checkTurnHookClaudeStop || o.text != "" || o.textFile != "" || o.message != "" || o.messageFile != "" || o.since != "" || o.asJSON {
+			return o, errors.New("hook mode takes only -c or --project")
 		}
+		return o, nil
+	}
+	if o.since == "" || (o.text != "" && o.textFile != "") || (o.message != "" && o.messageFile != "") {
+		return o, errors.New("give --text or --text-file, --message or --message-file, and --since")
+	}
+	if o.text == "" && o.textFile == "" && o.message == "" && o.messageFile == "" {
+		return o, errors.New("give the turn's text, the person's message, or both")
+	}
+	if o.textFile == "-" && o.messageFile == "-" {
+		return o, errors.New("only one of --text-file and --message-file can read standard input")
+	}
+	return o, nil
+}
+
+func checkTurnHookRequested(args []string) bool {
+	for _, a := range args {
+		if a == "--hook" || a == "-hook" || strings.HasPrefix(a, "--hook=") || strings.HasPrefix(a, "-hook=") {
+			return true
+		}
+	}
+	return false
+}
+
+func cortexCheckTurnCommand(e env, args []string) int {
+	if checkTurnHookRequested(args) {
+		return checkTurnHookFailOpen(e, args)
+	}
+	o, err := parseCheckTurnArgs(args)
+	if errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintln(e.stdout, cortexCheckTurnUsage)
+		return exitOK
+	}
+	if err != nil {
 		e.errf("cortex check-turn: %v\n%s", err, cortexCheckTurnUsage)
 		return exitUsage
 	}
-	if fl.NArg() != 0 || (*cfgPath != "" && *project != "") {
-		e.errf("%s", cortexCheckTurnUsage)
-		return exitUsage
-	}
-	if *hook != "" {
-		if *hook != checkTurnHookClaudeStop || *text != "" || *textFile != "" || *message != "" || *messageFile != "" || *since != "" || *asJSON {
-			e.errf("%s", cortexCheckTurnUsage)
-			return exitUsage
-		}
-		return claudeStopHook(e, *cfgPath, *project)
-	}
-	if (*text != "" && *textFile != "") || (*message != "" && *messageFile != "") || (*textFile == "-" && *messageFile == "-") || *since == "" {
-		e.errf("%s", cortexCheckTurnUsage)
-		return exitUsage
-	}
-	if *text == "" && *textFile == "" && *message == "" && *messageFile == "" {
-		e.errf("%s", cortexCheckTurnUsage)
-		return exitUsage
-	}
-	start, err := time.Parse(time.RFC3339Nano, *since)
+	start, err := time.Parse(time.RFC3339Nano, o.since)
 	if err != nil {
 		e.errf("cortex check-turn: --since must be an RFC 3339 time")
 		return exitUsage
 	}
-	body := *text
-	if *textFile != "" {
-		if body, err = readCheckTurnText(*textFile); err != nil {
+	body := o.text
+	if o.textFile != "" {
+		if body, err = readCheckTurnText(o.textFile); err != nil {
 			e.errf("cortex check-turn: %v", err)
 			return exitFailed
 		}
 	}
-	person := *message
-	if *messageFile != "" {
-		if person, err = readCheckTurnText(*messageFile); err != nil {
+	person := o.message
+	if o.messageFile != "" {
+		if person, err = readCheckTurnText(o.messageFile); err != nil {
 			e.errf("cortex check-turn: %v", err)
 			return exitFailed
 		}
 	}
-	target, err := resolveCheckTurnTarget(*cfgPath, *project)
+	target, err := resolveCheckTurnTarget(o.cfgPath, o.project)
 	if err != nil {
 		e.errf("cortex check-turn: %v", err)
 		return exitFailed
 	}
-	result := turncheck.Check(body, person, start, target.paths)
-	writeCheckTurnResult(e, result, target, *asJSON)
+	result, err := turncheck.Check(body, person, start, target.paths)
+	if err != nil {
+		e.errf("cortex check-turn: %v", err)
+		return exitFailed
+	}
+	writeCheckTurnResult(e, result, target, o.asJSON)
 	if result.Unrecorded() {
 		return exitUnrecordedTurn
 	}
+	return exitOK
+}
+
+func checkTurnHookFailOpen(e env, args []string) (code int) {
+	defer func() {
+		if recover() != nil {
+			code = exitOK
+		}
+	}()
+	o, err := parseCheckTurnArgs(args)
+	if err != nil {
+		return exitOK
+	}
+	claudeStopHook(e, o.cfgPath, o.project)
 	return exitOK
 }
 
@@ -165,46 +208,45 @@ func quotedPhrases(phrases []string) string {
 	return strings.Join(q, ", ")
 }
 
-func claudeStopHook(e env, cfgPath, project string) int {
+func claudeStopHook(e env, cfgPath, project string) {
 	raw, err := io.ReadAll(io.LimitReader(checkTurnStdin, checkTurnMaxInputBytes))
 	if err != nil {
-		return exitOK
+		return
 	}
 	var p claudeStopPayload
 	if json.Unmarshal(raw, &p) != nil || p.StopHookActive || p.TranscriptPath == "" {
-		return exitOK
+		return
 	}
 	turn, err := turncheck.ClaudeCodeTurn(p.TranscriptPath, turncheck.DefaultMaxScanBytes)
 	if err != nil {
-		return exitOK
+		return
 	}
 	text := turn.Text
 	if last := strings.TrimSpace(p.LastAssistantMessage); last != "" && !strings.Contains(text, last) {
 		text += "\n\n" + last
 	}
 	if len(turncheck.Commitments(text)) == 0 && len(turncheck.Corrections(turn.Person)) == 0 {
-		return exitOK
+		return
 	}
 	if project == "" && cfgPath == "" {
 		project = p.Cwd
 	}
 	target, err := resolveCheckTurnTarget(cfgPath, project)
 	if err != nil {
-		return exitOK
+		return
 	}
-	result := turncheck.Check(text, turn.Person, turn.Start, target.paths)
-	if !result.Unrecorded() {
-		return exitOK
+	result, err := turncheck.Check(text, turn.Person, turn.Start, target.paths)
+	if err != nil || !result.Unrecorded() {
+		return
 	}
 	b, err := json.Marshal(struct {
 		Decision string `json:"decision"`
 		Reason   string `json:"reason"`
 	}{"block", checkTurnBlockReason(result, target.memoryDir)})
 	if err != nil {
-		return exitOK
+		return
 	}
 	fmt.Fprintln(e.stdout, string(b))
-	return exitOK
 }
 
 func checkTurnBlockReason(r turncheck.Result, memoryDir string) string {
@@ -325,6 +367,7 @@ func cortexHookCommand(e env, args []string) int {
 		}
 		command += " -c " + shellQuote(abs)
 	}
+	command += " 2>/dev/null || true"
 	snippet := map[string]any{
 		"hooks": map[string]any{
 			"Stop": []any{

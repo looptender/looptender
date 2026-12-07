@@ -20,17 +20,26 @@ For one turn, meaning the assistant text since the last real prompt:
    "from now on" and "going forward" in a sentence with "I'll", "I will",
    "I won't" or "I've … and will"; "next time, I'll"; "in (the) future, I'll";
    "I'll always", "I'll never"; "I won't … again"; "won't happen again";
-   "I'll remember"; "I'll make sure to always"; "I'll start doing … every/before/after";
+   "I'll remember that…" or "I'll remember to always"; "I'll make sure to always"; "I'll start doing … every/before/after";
    "noted for (the) future"; "lesson learned" with "I'll".
 2. It ignores text that is not the agent's own prose: fenced and indented code,
    inline code, quoted lines (starting with `>`), and text in quotation marks,
    such as the person's own words or a reply explaining this check ("phrases
    like 'from now on'").
-3. It skips promises scoped to the task at hand: "I won't push to the branch
-   again", "I won't touch it again unless you ask", or one naming `#12`.
-4. In the person's message that began the turn, it looks for corrections (see
+3. It skips sentences that are not the agent's own promise: conditional or
+   reported ones ("if I said…", "had I written…", "would", "you asked me to
+   promise I'll…"), and sentences about the check itself (mentioning phrases,
+   hooks, matches, flags or blocks).
+4. A phrase and its "I'll" must be in the same clause: a sentence is split at
+   ";" and at ", and", ", but" and ", so". "The job runs hourly from now on, and
+   I'll check the first run" does not count.
+5. It skips promises scoped to the task at hand: "I won't push to the branch
+   again", "I won't touch it again unless you ask", "I'll start reviewing #12",
+   "I'll remember to update the PR body after this push"; and idioms such as
+   "going forward with the merge" and "I'll never know".
+6. In the person's message that began the turn, it looks for corrections (see
    below).
-5. If a phrase or a correction matched and no file or folder under the
+7. If a phrase or a correction matched and no file or folder under the
    project's Cortex memory directory has a modification time at or after the
    turn start, the result is `unrecorded_commitment`, or
    `unrecorded_correction` when only a correction matched. Otherwise it is
@@ -65,6 +74,11 @@ of these cues passes.
 When a loop configuration is given with `-c`, the shared rules record, the
 decisions record and the feedback records file that the loop names count as
 memory too.
+
+Only the last 256 KiB of the turn's text is checked, so the cost is bounded
+however long the turn is. If the memory directory has more than 50,000 entries,
+the check cannot run: exit 1 in the core command, and the hook lets the stop
+through.
 
 It makes no model calls and writes nothing. The rules prefer a miss to a wrong
 block: one wrong block a day costs more than one missed promise.
@@ -109,10 +123,13 @@ looptender cortex check-turn --message "why did you push without asking" --text 
 `looptender cortex check-turn --hook claude-code-stop` reads the Stop hook
 payload on standard input (`transcript_path`, `stop_hook_active`, `cwd`, and
 `last_assistant_message` when present). It reads the transcript from the end,
-back to the last `type:"user"` entry whose content is a string and that is not
-`isMeta`, a compaction summary or a sidechain; that entry's timestamp is the
-turn start, and its content is the person's message. The project is the
-payload's `cwd` unless `-c` or `--project` is given.
+back to the last real prompt; that entry's timestamp is the turn start. A real
+prompt is a `type:"user"` entry that is not `isMeta`, a compaction summary or a
+sidechain, and whose content is a string, or a list with an image, a document
+or text other than "[Request interrupted…". Tool results are never prompts. It
+stops collecting text after 256 KiB, while still reading back to the prompt.
+The prompt's text is the person's message. The project is the payload's `cwd` unless `-c` or `--project` is
+given.
 
 It prints `{"decision":"block","reason":…}` only for an unrecorded commitment
 or correction. The reason names the matched phrases or cues and the resolved
@@ -120,8 +137,10 @@ memory directory, and says how to answer: record the commitment or the lesson
 there, or say in one line that it is not a standing commitment or not a
 correction. When `stop_hook_active` is true, it always lets the
 stop through, so the second stop after an answer is never blocked. Any error, a
-missing transcript, an unregistered project or a malformed payload lets the stop
-through too: a broken check never traps a session. Malformed transcript lines
+missing transcript, an unregistered project, a malformed payload, a usage error
+or a crash lets the stop through too: in hook mode the command always exits 0,
+because Claude Code treats exit 2 as a block. A broken check never traps a
+session. Malformed transcript lines
 are skipped.
 
 Reading stops at 256 MiB from the end of the file; a longer turn passes.
@@ -145,7 +164,7 @@ looptender cortex hook print claude-code -c /private/example-loop/looptender.yam
         "hooks": [
           {
             "type": "command",
-            "command": "looptender cortex check-turn --hook claude-code-stop",
+            "command": "looptender cortex check-turn --hook claude-code-stop 2>/dev/null || true",
             "timeout": 10
           }
         ]
@@ -155,7 +174,10 @@ looptender cortex hook print claude-code -c /private/example-loop/looptender.yam
 }
 ```
 
-To turn it off, remove that entry.
+The `2>/dev/null || true` keeps a missing or older `looptender`, one without
+`check-turn`, from blocking: it fails, and the stop goes through. A block is
+JSON on standard output with exit 0, so nothing is lost. To turn it off, remove
+that entry.
 
 ## Other harnesses
 

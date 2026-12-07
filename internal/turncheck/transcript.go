@@ -62,15 +62,17 @@ func ClaudeCodeTurn(path string, maxScanBytes int64) (Turn, error) {
 		maxScanBytes = DefaultMaxScanBytes
 	}
 	var texts []string
+	collected := 0
 	var found *Turn
 	visit := func(line []byte) bool {
-		start, text, boundary := readEntry(line)
+		start, text, boundary := readEntry(line, collected < MaxTextBytes)
 		if boundary {
 			found = &Turn{Start: start, Person: text}
 			return true
 		}
 		if text != "" {
 			texts = append(texts, text)
+			collected += len(text)
 		}
 		return false
 	}
@@ -122,8 +124,11 @@ func eachLineFromEnd(r io.ReaderAt, size, maxScan int64, visit func([]byte) bool
 	return nil
 }
 
-func readEntry(line []byte) (time.Time, string, bool) {
+func readEntry(line []byte, wantText bool) (time.Time, string, bool) {
 	isAssistant := bytes.Contains(line, assistantMarker)
+	if isAssistant && !wantText {
+		return time.Time{}, "", false
+	}
 	if isAssistant && bytes.Contains(line, toolUseMarker) && !bytes.Contains(line, textMarker) {
 		return time.Time{}, "", false
 	}
@@ -138,16 +143,14 @@ func readEntry(line []byte) (time.Time, string, bool) {
 	case "assistant":
 		return time.Time{}, assistantText(e.Message.Content), false
 	case "user":
-		if e.IsMeta || e.IsCompactSummary || !isJSONString(e.Message.Content) {
+		if e.IsMeta || e.IsCompactSummary || !isPrompt(e.Message.Content) {
 			return time.Time{}, "", false
 		}
 		ts, err := time.Parse(time.RFC3339Nano, e.Timestamp)
 		if err != nil {
 			return time.Time{}, "", false
 		}
-		var person string
-		_ = json.Unmarshal(e.Message.Content, &person)
-		return ts, person, true
+		return ts, promptText(e.Message.Content), true
 	}
 	return time.Time{}, "", false
 }
@@ -159,6 +162,47 @@ func assistantText(raw json.RawMessage) string {
 			return s
 		}
 		return ""
+	}
+	var blocks []contentBlock
+	if json.Unmarshal(raw, &blocks) != nil {
+		return ""
+	}
+	var parts []string
+	for _, b := range blocks {
+		if b.Type == "text" && b.Text != "" {
+			parts = append(parts, b.Text)
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
+func isPrompt(raw json.RawMessage) bool {
+	if isJSONString(raw) {
+		return true
+	}
+	var blocks []contentBlock
+	if json.Unmarshal(raw, &blocks) != nil {
+		return false
+	}
+	prompt := false
+	for _, b := range blocks {
+		switch {
+		case b.Type == "tool_result":
+			return false
+		case b.Type == "image", b.Type == "document":
+			prompt = true
+		case b.Type == "text" && !strings.HasPrefix(b.Text, "[Request interrupted"):
+			prompt = true
+		}
+	}
+	return prompt
+}
+
+func promptText(raw json.RawMessage) string {
+	if isJSONString(raw) {
+		var s string
+		_ = json.Unmarshal(raw, &s)
+		return s
 	}
 	var blocks []contentBlock
 	if json.Unmarshal(raw, &blocks) != nil {

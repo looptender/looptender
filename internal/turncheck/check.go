@@ -12,10 +12,14 @@ const (
 	StatusOK                   = "ok"
 	StatusUnrecorded           = "unrecorded_commitment"
 	StatusUnrecordedCorrection = "unrecorded_correction"
-	maxEntriesChecked          = 50000
 )
 
-var errStopWalk = errors.New("stop walk")
+var maxEntriesChecked = 50000
+
+var (
+	errStopWalk  = errors.New("stop walk")
+	ErrWalkLimit = errors.New("the memory directory has too many entries to check")
+)
 
 type Result struct {
 	Status       string   `json:"status"`
@@ -25,23 +29,30 @@ type Result struct {
 	ChangedPath  string   `json:"changedPath,omitempty"`
 }
 
-func Check(text, person string, turnStart time.Time, memoryPaths []string) Result {
+func Check(text, person string, turnStart time.Time, memoryPaths []string) (Result, error) {
 	r := Result{Status: StatusOK, Phrases: Commitments(text), Corrections: Corrections(person), CheckedPaths: memoryPaths}
+	if r.Phrases == nil {
+		r.Phrases = []string{}
+	}
 	if r.CheckedPaths == nil {
 		r.CheckedPaths = []string{}
 	}
 	if !r.Flagged() {
-		return r
+		return r, nil
 	}
-	if changed := ChangedSince(memoryPaths, turnStart); changed != "" {
+	changed, err := ChangedSince(memoryPaths, turnStart)
+	if err != nil {
+		return r, err
+	}
+	if changed != "" {
 		r.ChangedPath = changed
-		return r
+		return r, nil
 	}
 	r.Status = StatusUnrecordedCorrection
 	if len(r.Phrases) > 0 {
 		r.Status = StatusUnrecorded
 	}
-	return r
+	return r, nil
 }
 
 func (r Result) Flagged() bool {
@@ -52,7 +63,7 @@ func (r Result) Unrecorded() bool {
 	return r.Status == StatusUnrecorded || r.Status == StatusUnrecordedCorrection
 }
 
-func ChangedSince(paths []string, since time.Time) string {
+func ChangedSince(paths []string, since time.Time) (string, error) {
 	seen := 0
 	for _, root := range paths {
 		info, err := os.Lstat(root)
@@ -61,17 +72,19 @@ func ChangedSince(paths []string, since time.Time) string {
 		}
 		if !info.IsDir() {
 			if !info.ModTime().Before(since) {
-				return root
+				return root, nil
 			}
 			continue
 		}
 		changed := ""
+		limited := false
 		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return nil
 			}
 			seen++
 			if seen > maxEntriesChecked {
+				limited = true
 				return errStopWalk
 			}
 			fi, err := d.Info()
@@ -85,8 +98,11 @@ func ChangedSince(paths []string, since time.Time) string {
 			return nil
 		})
 		if changed != "" {
-			return changed
+			return changed, nil
+		}
+		if limited {
+			return "", ErrWalkLimit
 		}
 	}
-	return ""
+	return "", nil
 }
