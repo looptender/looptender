@@ -164,7 +164,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         notifier.onUpdateClick = { [weak self] in self?.flow?.relaunch(byRequest: true) }
         // The answer to the permission question, or a change in System Settings, is told at once.
         notifier.onPermissionChange = { [weak self] in self?.sendHeartbeat(true) }
-        notifier.onNoticeClick = { [weak self] loop in self?.run(loop.isEmpty ? .openPanel : .openLoop(key: loop)) }
+        notifier.onNoticeClick = { [weak self] loop in self?.run(loop.isEmpty ? .openStudio : .openLoop(key: loop)) }
     }
 
     // Verification aid: once the first read has finished, draw the menu bar
@@ -580,7 +580,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     // The menu has closed by now, so say it where it will be
                     // seen and heard, and leave it in the menu for the next look.
                     let stopping = command == .stopPanel
-                    let opener = command == .openPanelWithChanges ? "keepgoing panel --allow-changes" : "keepgoing panel"
+                    let opener = command == .openPanelWithChanges ? "keepgoing panel --allow-changes" : command == .openStudio ? "keepgoing panel --studio" : "keepgoing panel"
                     notice = stopping ? "The panel could not be stopped. Run keepgoing panel stop in a terminal." : "The panel could not be opened. Run \(opener) in a terminal."
                     let alert = NSAlert()
                     alert.messageText = stopping ? "The looptender panel could not be stopped" : "The looptender panel could not be opened"

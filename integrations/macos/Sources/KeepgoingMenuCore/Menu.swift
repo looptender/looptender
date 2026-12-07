@@ -243,7 +243,7 @@ public enum MenuCommand: Equatable {
     case readList
     /// Runs `keepgoing panel status --json`. Never on a row.
     case readStatus
-    /// Runs `keepgoing panel`: the page opens on what needs a person.
+    case openStudio
     case openPanel
     /// Opens this account in the panel; no sign-in or provider read.
     case openAccount(id: String)
@@ -481,8 +481,7 @@ public enum MenuBuilder {
     /// panel server's status when it was read; the row that stops it is there
     /// only while it is running.
     public static func build(_ reading: MenuReading, now: Date, notice: String? = nil, refreshing: Bool = false, panel: PanelStatus? = nil, update: UpdateOffer? = nil, notices: NoticeView? = nil, buildStamp: MenuBuildStamp? = nil) -> MenuModel {
-        // The first row is always there and always tries, whatever was read.
-        var rows = [action("Open looptender Panel", .openPanel, symbol: "macwindow", help: "Opens the looptender panel in your browser, where you can pause, stop and resume loops, each after a review.")]
+        var rows = [action("Open Studio", .openStudio, symbol: "macwindow", help: "Opens Looptender Studio in your browser: what needs you, loops, lanes and accounts. Pause, stop and resume each go through a review.")]
         if let buildStamp { rows.append(contentsOf: identityRows(buildStamp, reading: reading, update: update)) }
         var badge = ""
         var iconLabel = "looptender"
@@ -508,7 +507,7 @@ public enum MenuBuilder {
             if let needs = needsLine(held: held, unread: list.unread) {
                 // The symbol says which it is: a person is needed, or only
                 // that something could not be read.
-                rows.append(action(needs, .openPanel, symbol: held > 0 ? "exclamationmark.circle.fill" : "questionmark.circle", help: "Opens the panel on what needs you.", tone: held > 0 ? .needsYou : .quiet))
+                rows.append(action(needs, .openStudio, symbol: held > 0 ? "exclamationmark.circle.fill" : "questionmark.circle", help: "Opens Studio on what needs you.", tone: held > 0 ? .needsYou : .quiet))
                 let count = max(0, list.needsYou - stale)
                 badge = count > 99 ? "99+" : String(count)
                 iconLabel = "looptender, " + needs
@@ -564,7 +563,7 @@ public enum MenuBuilder {
             // Whenever some loops are not listed here, whether this menu cut
             // them or the CLI did.
             if total > listedLoops.count {
-                rows.append(action("All \(total) Loops in the Panel", .openPanel, symbol: "ellipsis.circle", help: "Opens the panel, which lists every loop."))
+                rows.append(action("All \(total) Loops in Studio", .openStudio, symbol: "ellipsis.circle", help: "Opens Studio, which lists every loop."))
             }
             var facts: [String] = []
             if list.registry != "available" {
@@ -581,8 +580,7 @@ public enum MenuBuilder {
             if let installed = list.installedBuild.map(Contract.text), !installed.isEmpty { line += " · looptender " + installed }
         }
         rows.append(separator)
-        // Management is distinct from the ordinary loop-controls panel.
-        // Only offer the confirmed launcher with the CLI's complete disclosure.
+        rows.append(action("Open Classic Panel", .openPanel, symbol: "rectangle.stack", help: "Opens the older looptender panel. It stays until Studio does everything it does."))
         if let exposure = panel?.exposure, Contract.panelAuthority(exposure) != nil {
             rows.append(action("Open Management Panel…", .openPanelWithChanges, symbol: "slider.horizontal.3", help: "Review account connections, usage settings and preferred routes. Opening does not sign in or run a model probe."))
         }
@@ -672,6 +670,7 @@ public enum MenuBuilder {
         switch command {
         case .readList: return ["panel", "list", "--json"]
         case .readStatus: return ["panel", "status", "--json"]
+        case .openStudio: return ["panel", "--studio"]
         case .openPanel: return ["panel"]
         case .openAccountWithChanges(let id): return id.count == 32 && id.allSatisfy { "0123456789abcdef".contains($0) } ? ["panel", "--allow-changes", "--account", id] : nil
         case .connectAccount(let id), .openAccount(let id): return id.count == 32 && id.allSatisfy { "0123456789abcdef".contains($0) } ? ["panel", "--account", id] : nil

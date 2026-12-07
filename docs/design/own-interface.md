@@ -131,30 +131,42 @@ evaluations, handoffs, schedules, IDE add-ons, a desktop shell.
 The owner approved retiring the panel on 2026-12-07. From now on the panel
 gets no new features; fixes only. It is removed in one final pull request
 once every row below has a shipped Studio replacement, checked against the
-panel on the same fictional fixtures.
+panel on the same fictional fixtures. The "Studio now" column says what
+Studio has in source today; each open row is a roadmap item under
+[Looptender Studio](../roadmap.md#looptender-studio-replacing-the-panel-planned).
 
-| Panel job today | Studio replacement | Slice |
-| --- | --- | --- |
-| Overview: loops, states, counts | the one screen's tiles and Loops table | 1 |
-| Needs you | the Needs-you list | 1 |
-| Pause, stop, resume (and pause/stop all) | Needs-you and loop actions through `api/v2` prepare/confirm | 1 |
-| Lanes of each loop | lane rows under each loop | 1 |
-| Account quotas and usage | the Accounts table with usage burn | 1 |
-| Accounts: add, sign in, review selection, check, remove, order | Accounts screen | 2 |
-| Routes: standard routes, switch thresholds, per-loop route arrangement (the reviewed route forms from #344) | Routes screen | 2 |
-| Send allowance and timing (switch, reserve) | Routes screen, per loop | 2 |
-| Handoff and local claim approvals | Needs-you list, as approvals | 2 |
-| Build replacement (Versions) | a CLI step; Studio shows the build in its header | 2 |
-| Notification choices | Studio settings, one row each | 2 |
-| Opening from the CLI (`looptender panel`) | `looptender panel --studio`, later `looptender studio` | 1 |
-| Loop page: detail, limits, last check, build freshness | a loop detail drawer from the Loops table (state, limits, last check, build) | 2 |
-| Loop page: PR delivery (`api/v1/pr-delivery`) | dropped: the PR list lives on GitHub; Studio links to the loop's repository | — |
-| Usage page (`api/v1/usage`): wakes withheld, messages sent, context readings | dropped from Studio: the diagnostic counts stay in `looptender status`; Studio's Accounts table carries usage | — |
-| Route plan preview (`api/v1/routes/plan`) | the Routes screen's "what if" view, from the same planner | 2 |
-| Account usage updates on and off (`api/v1/account-usage-updates`) | a switch on each Accounts row | 2 |
-| Saved-accounts snapshot (`api/v1/accounts`) | the Accounts screen reads it through the Studio API | 2 |
-| Host load and disk notices | one notice line in the screen's header, from the snapshot | 2 |
-| A person's panel taking over one an agent started | kept as is: the same process, renamed, keeps its takeover rule | 1 |
+| Panel job today | Studio replacement | Slice | Studio now |
+| --- | --- | --- | --- |
+| Overview: loops, states, counts | the Overview screen's counts and Loops table | 1 | shipped |
+| Needs you | the Needs-you list | 1 | shipped |
+| Pause, stop, resume (and pause/stop all) | Needs-you and loop actions through `api/v2` prepare/confirm | 1 | shipped for one loop; pause all and stop all missing |
+| Lanes of each loop | lane rows under each loop, with title and reason; finished and failed lanes folded behind a count | 1 | shipped |
+| Account quotas and usage | the Accounts screen with usage burn; every account listed with its provider, "no reading" when there is none | 1 | shipped |
+| Opening from the menu | the menu's first item, **Open Studio**; **Open Classic Panel** until removal | 1 | shipped |
+| Opening from the CLI (`looptender panel`) | `looptender panel --studio`, later `looptender studio` | 1 | `--studio` shipped; rename open |
+| Accounts: add, sign in, review selection, check, remove, order | Accounts screen | 2 | missing (read-only today) |
+| Account usage updates on and off (`api/v1/account-usage-updates`) | a switch on each Accounts row | 2 | missing |
+| Saved-accounts snapshot (`api/v1/accounts`) | the Accounts screen reads it through the Studio API | 2 | partial: usage only, not connection or selection state |
+| Routes: standard routes, switch thresholds, per-loop route arrangement (the reviewed route forms from #344) | Routes screen | 2 | missing |
+| Route plan preview (`api/v1/routes/plan`) | the Routes screen's "what if" view, from the same planner | 2 | missing |
+| Send allowance and timing (switch, reserve) | Routes screen, per loop | 2 | missing (wakes used are shown) |
+| Handoff and local claim approvals (`api/v1/handoff-requests`, `api/v1/local-enrollment`) | Needs-you list, as approvals | 2 | missing |
+| Enrollment grants (enroll, advance, re-enroll) | the same approvals, each with the OS presence check; withdraw never prompts | 2 | missing; grants fail closed until the presence helper exists |
+| Ignoring a loop (`api/v1/loops/ignored`) | a loop action in the detail drawer | 2 | missing |
+| Showing identifiers on request | a per-session switch in Studio settings | 2 | missing |
+| Build replacement (Versions) | a CLI step; Studio shows the build in its header | 2 | header shows the build; CLI step to document |
+| Notification choices | Studio settings, one row each | 2 | missing |
+| Loop page: detail, limits, last check, build freshness | a loop detail drawer from the Loops table (state, limits, last check, build) | 2 | partial: state, reason, route, lanes, wakes, last check; limits and build freshness missing |
+| Loop page: assignments | the detail drawer | 2 | missing |
+| Loop page: PR delivery (`api/v1/pr-delivery`) | dropped: the PR list lives on GitHub; Studio links to the loop's repository | — | link missing |
+| Usage page (`api/v1/usage`): wakes withheld, messages sent, context readings | dropped from Studio: the diagnostic counts stay in `looptender status`; Studio's Accounts table carries usage | — | — |
+| Host load and disk notices | one notice line in the screen's header, from the snapshot | 2 | missing |
+| A person's panel taking over one an agent started | kept as is: the same process, renamed, keeps its takeover rule | 1 | kept |
+
+Not panel jobs, but wanted in Studio before or soon after the removal:
+schedules (the [owned schedules](../schedules.md) and their next runs),
+Cortex memory (the Memory screen, shipped read-only) and a read-only Skills
+inventory.
 
 **Slice 2 is Accounts and Routes**, the configuration the panel does today.
 The macOS menu-bar app becomes presence (a needs-you count) plus one **Open

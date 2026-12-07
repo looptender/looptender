@@ -90,6 +90,49 @@ func TestStudioSnapshotProjection(t *testing.T) {
 	}
 }
 
+func TestStudioSnapshotNamesProvidersAndLanes(t *testing.T) {
+	r := dockReport{ReadAt: dockNow, Complete: true,
+		Loops: []dockLoop{
+			{Key: "l000000000001", Name: "example-held", State: "paused", Provider: "cursor",
+				Lanes: dockLanes{Availability: "before_hold", Lanes: []dockLane{{Number: 1, State: "failed", Phrase: "Had failed", studioTitle: "fix the docs build"}}}},
+			{Key: "l000000000002", Name: "example-live", State: "supervising", Provider: "antigravity",
+				Lanes: dockLanes{Availability: "current", Lanes: []dockLane{{Number: 1, State: "working", Phrase: "Working"}}}},
+			{Key: "l000000000003", Name: "example-unread", State: "supervising", Lanes: dockLanes{Availability: "unknown"}},
+		},
+		AccountUse: []accountuse.AccountUse{
+			{Label: "Cursor", Provider: "cursor", QuotaState: "unavailable", Loops: []accountuse.LoopUse{{Loop: "example-held", Basis: "stated"}}},
+			{Label: "example-razor", Provider: "antigravity", QuotaState: "unavailable"},
+			{Label: "Cursor work", Provider: "cursor", QuotaState: "unavailable"},
+		},
+	}
+	s := buildStudioSnapshot(r, "")
+	names := []string{}
+	for _, a := range s.Accounts.Items {
+		names = append(names, a.Label+"/"+a.ProviderName)
+	}
+	if got := strings.Join(names, ","); got != "Grok Build/Grok Build,example-razor/Antigravity,Cursor work/Grok Build" {
+		t.Errorf("accounts: %s", got)
+	}
+	held, live, unread := s.Loops[0], s.Loops[1], s.Loops[2]
+	if held.Account != "Grok Build" || held.ProviderName != "Grok Build" || live.ProviderName != "Antigravity" {
+		t.Errorf("loop names: %+v %+v", held, live)
+	}
+	if held.Lanes.Availability != "stale" || live.Lanes.Availability != "available" || unread.Lanes.Availability != "unavailable" {
+		t.Errorf("availability: %q %q %q", held.Lanes.Availability, live.Lanes.Availability, unread.Lanes.Availability)
+	}
+	lane := held.Lanes.Items[0]
+	if lane.Title != "fix the docs build" || !strings.Contains(lane.Reason, "before this loop was held") {
+		t.Errorf("held lane: %+v", lane)
+	}
+	if w := live.Lanes.Items[0]; w.Reason != "" || w.Title != "" {
+		t.Errorf("working lane: %+v", w)
+	}
+	body, _ := json.Marshal(s)
+	if strings.Contains(string(body), "studioTitle") {
+		t.Errorf("internal field leaked: %s", body)
+	}
+}
+
 type studioWorld struct {
 	h       *panelHandler
 	session string

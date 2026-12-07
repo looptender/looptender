@@ -972,6 +972,19 @@ Reviewer execution and interpretation belong in a BB workflow or other external 
 - [ ] Offer the companion as an entirely optional setup choice. Installation and login startup are separate explicit choices; opening the UI never starts another supervisor and quitting it leaves supervision running.
 - [ ] Verify accessibility, private metadata handling, version mismatch, unreachable/stale status, restart, signing/notarization and distribution. Defer multi-host aggregation and rich dashboards.
 
+#### Looptender Studio: replacing the panel (planned)
+
+[Studio](design/own-interface.md) is Looptender's own interface; the owner approved retiring the panel once Studio covers its jobs (2026-12-07). The panel gets fixes only. Each item below closes rows of the [retirement checklist](design/own-interface.md#retiring-the-panel); the panel is removed in one final pull request after every row is shipped and checked against the panel on the same fictional fixtures.
+
+- [ ] **S1 — One screen and opening it (partial).** Overview, Accounts and Memory screens, pause, stop and resume through `api/v2` and `looptender panel --studio` are installed (core `0cbb4380`). In source, unreleased: the menu's **Open Studio** item with **Open Classic Panel** kept beside it, provider names on every account, and lane titles and reasons in the snapshot. Fixture and browser tested only; installed menu acceptance is open.
+- [ ] **S2 — Accounts screen changes.** Add, sign in, review a selection, check, remove and order accounts, and the usage-updates switch per account, each through the existing reviewed commands.
+- [ ] **S3 — Routes screen.** Standard routes, switch thresholds, per-loop route arrangement, the "what if" plan preview, send allowance and timing (switch and reserve).
+- [ ] **S4 — Approvals in Needs you.** Handoff and local claim approvals, and enrollment grants (enroll, advance, re-enroll) each behind the OS presence check; withdrawing never prompts. Waits for the presence helper; until then grants keep failing closed.
+- [ ] **S5 — Loop detail.** Limits, build freshness, assignments, ignoring a loop and a link to the loop's repository in the detail drawer; pause all and stop all from the Overview.
+- [ ] **S6 — Settings and notices.** Notification choices, showing identifiers on request, and the host load and disk notice line.
+- [ ] **S7 — Schedules and Skills.** Owned schedules with their next runs, and a read-only Skills inventory (no install, move, copy, sync, delete or enable).
+- [ ] **S8 — Retire the panel.** Rename the process to `looptender studio`, keep the takeover rule, drop the menu's classic item and its per-loop controls, document the CLI build step, and remove the panel page in one pull request.
+
 #### Dock: a local page for every loop (planned)
 
 The supervisor's work is invisible today: a status command, a journal and a menu preview. The dock is one local page, served on this device only, that shows every registered loop and, for a selected loop, where its work is running. It is built in this order, and each step is read-only until V4. "Dock" is a working name; user-facing text says panel or page. Terms follow the [glossary](glossary.md).

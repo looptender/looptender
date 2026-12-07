@@ -220,7 +220,12 @@
           "type": "string"
         },
         "title": {
-          "type": "string"
+          "type": "string",
+          "description": "The lane conversation's recorded title, when there is one."
+        },
+        "reason": {
+          "type": "string",
+          "description": "A short fixed sentence for a failed, waiting, unrecognised or stale lane; absent for a working lane on a current list."
         }
       }
     },
@@ -260,6 +265,10 @@
         },
         "provider": {
           "type": "string"
+        },
+        "providerName": {
+          "type": "string",
+          "description": "The provider's display name, absent with provider."
         },
         "model": {
           "type": "string"
@@ -308,13 +317,14 @@
           "properties": {
             "availability": {
               "type": "string",
-              "examples": [
+              "enum": [
                 "available",
                 "partial",
                 "stale",
                 "unavailable",
                 "none"
-              ]
+              ],
+              "description": "available: from the loop's last check. stale: recorded before the loop was held. unavailable: could not be read. none: no lanes."
             },
             "items": {
               "type": "array",
@@ -390,6 +400,7 @@
       "required": [
         "label",
         "provider",
+        "providerName",
         "state",
         "windows",
         "loops"
@@ -403,6 +414,10 @@
         },
         "provider": {
           "type": "string"
+        },
+        "providerName": {
+          "type": "string",
+          "description": "The provider's display name: Claude Code, Codex, Antigravity or Grok Build."
         },
         "state": {
           "type": "string",
