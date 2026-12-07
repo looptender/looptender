@@ -50,8 +50,8 @@ def power(n, delta, base, sd_task, sd_eff, runs, alpha, sims, seed):
     return hit / sims
 
 if __name__ == "__main__":
+    import sys
+    n = int(sys.argv[1]) if len(sys.argv) > 1 else 62
     for delta in (0.10, 0.15, 0.20):
-        for n in (30, 40, 50, 60, 80):
-            p = power(n, delta, 0.45, 1.5, 0.75, 3, 0.025, 300, 20261207)
-            p1 = power(n, delta, 0.45, 1.5, 0.75, 1, 0.025, 300, 20261207)
-            print(f"delta={delta:.2f} n={n} power(3 runs)={p:.2f} power(1 run)={p1:.2f}", flush=True)
+        p = power(n, delta, 0.45, 1.5, 0.75, 3, 0.025, 400, 20261207)
+        print(f"n={n} delta={delta:.2f} power(3 runs)={p:.4f}", flush=True)

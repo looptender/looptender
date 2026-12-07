@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json, os, shutil, subprocess, sys
 from pathlib import Path
+import evallib
 from evallib import E as E0, REPOS_ALL as REPOS, run_tests
 
 E = Path(os.environ["EVAL1B_ROOT"])
@@ -72,6 +73,7 @@ def main():
     g["usage"] = usage(rd)
     g["tools"] = tools(rd, E / "memory" / meta["task"])
     g["required_fired"] = sorted(set(g["tools"]["hook_fired_ids"]) & set(task["required_ids"]))
+    evallib.GOCACHE = str(E / "gocache-grade")
     gw = E / "grading" / sid
     if gw.exists():
         shutil.rmtree(gw)

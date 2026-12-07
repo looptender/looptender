@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-import json, os, shutil, subprocess, sys, time
+import json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
-from evallib import E as E0, REPOS_ALL as REPOS, sh, env_for, GOCACHE
+import evallib
+from evallib import E as E0, REPOS_ALL as REPOS, sh, env_for
 
 E = Path(os.environ["EVAL1B_ROOT"])
 MODEL, EFFORT = "claude-opus-5-5", "medium"
 WALL_SECONDS = 2400
 BUDGET_USD = "15"
+SESSION_GOCACHE = E / "gocache-sessions"
 ARMS = ("none", "search", "due")
 
 COMMON = """Project memory for this repository is kept in Cortex, the directory {memdir}.
@@ -31,9 +33,43 @@ There is no network access. Do not ask questions; when you are done, leave your 
 {text}
 </task>"""
 
-def session_ids():
-    tasks = json.loads((E / "tasks" / "index.json").read_text())
-    return [f"{t}-{a}-r{k}" for t in tasks for a in ARMS for k in (1, 2, 3)]
+def deny_roots():
+    home = Path.home()
+    roots = [home / ".bb", home / ".config" / "looptender", home / ".claude", E0, E]
+    roots += [Path(p) for p in os.environ.get("EVAL1B_DENY_EXTRA", "").split(":") if p]
+    cfg = os.environ.get("CLAUDE_CONFIG_DIR")
+    if cfg:
+        roots.append(Path(cfg))
+    tmp = Path(f"/private/tmp/claude-{os.getuid()}")
+    if tmp.is_dir():
+        roots += [d for d in tmp.iterdir() if d.name.startswith("-")]
+    return sorted({Path(os.path.realpath(r)) for r in roots})
+
+def build_settings(task_id, arm, rd, work, memdir, slug, lang):
+    allow = [rd, E / "bin", SESSION_GOCACHE]
+    allow.append(E0 / "venv" / slug if lang == "py" else E0 / "gomod")
+    if arm != "none":
+        allow += [memdir, E / "loops" / task_id]
+    allow = [Path(os.path.realpath(a)) for a in allow]
+    keep = re.sub(r"[^A-Za-z0-9]", "-", os.path.realpath(work))
+    deny = [d for d in deny_roots() if d.name != keep]
+    guard = rd / "read-guard.json"
+    guard.write_text(json.dumps({"deny": [str(d) for d in deny], "allow": [str(a) for a in allow],
+                                 "work": os.path.realpath(work)}))
+    return {
+        "sandbox": {
+            "enabled": True, "autoAllowBashIfSandboxed": True, "allowUnsandboxedCommands": False,
+            "filesystem": {
+                "allowWrite": [str(work), str(SESSION_GOCACHE)],
+                "denyRead": [str(d) for d in deny],
+                "allowRead": [str(a) for a in allow],
+            },
+            "network": {"allowedDomains": ["localhost"], "deniedDomains": ["*"]},
+        },
+        "permissions": {"deny": ["WebFetch", "WebSearch"]},
+        "hooks": {"PreToolUse": [{"matcher": "Read|Grep|Glob|LS|NotebookRead|Edit|Write|MultiEdit|NotebookEdit",
+                                  "hooks": [{"type": "command", "command": f"python3 {E / 'hook' / 'read_guard.py'} {guard}"}]}]},
+    }
 
 def main():
     task_id, arm, run = sys.argv[1], sys.argv[2], int(sys.argv[3])
@@ -75,33 +111,14 @@ def main():
     testcmd = ("python -m pytest -q <test files>" if lang == "py" else "go test ./<package>")
     prompt = TASK.format(github=gh, cwd=work, kind=task["kind"], testcmd=testcmd, text=task["text"])
     (rd / "prompt.txt").write_text(prompt)
-    others = [s for s in session_ids() if s != sid]
-    deny0 = ["repos", "val", "mine", "tasks", "scripts", "scratch", "results", "packets", "labels", "runs", "memory",
-             "loops", "selftest", "grading", "trial", "trial2", "t"]
-    deny1 = ["base", "built", "tasks", "scripts", "scratch", "results", "grading", "mine", "fixture", "loops"]
-    read_ok = [str(rd)] + ([str(memdir), str(E / "loops" / task_id)] if arm != "none" else [])
-    settings = {
-        "sandbox": {
-            "enabled": True, "autoAllowBashIfSandboxed": True, "allowUnsandboxedCommands": False,
-            "filesystem": {
-                "allowWrite": [str(work), GOCACHE],
-                "denyRead": [str(E0 / d) for d in deny0] + [str(E / d) for d in deny1] + [str(E / "runs"), str(E / "memory")],
-                "allowRead": read_ok,
-            },
-            "network": {"allowedDomains": ["localhost"], "deniedDomains": ["*"]},
-        },
-        "permissions": {"deny": ["WebFetch", "WebSearch"]
-                        + [f"Read(/{E0 / d}/**)" for d in deny0]
-                        + [f"Read(/{E / d}/**)" for d in deny1]
-                        + [f"Read(/{E / 'runs' / o}/**)" for o in others]
-                        + [f"Read(/{E / 'memory' / m.name}/**)" for m in (E / "memory").iterdir()
-                           if m.is_dir() and (arm == "none" or m.name != task_id)]},
-    }
+    settings = build_settings(task_id, arm, rd, work, memdir, slug, lang)
     if arm == "due":
         hook = (f"python3 {E / 'hook' / 'due_hook.py'} {binary} {cfg} {work} {rd / 'hookstate'} {rd / 'hooklog.jsonl'}")
-        settings["hooks"] = {"PreToolUse": [{"matcher": "Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob|Bash",
-                                              "hooks": [{"type": "command", "command": hook}]}]}
+        settings["hooks"]["PreToolUse"].append({"matcher": "Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob|Bash",
+                                                 "hooks": [{"type": "command", "command": hook}]})
     (rd / "settings.json").write_text(json.dumps(settings, indent=1))
+    SESSION_GOCACHE.mkdir(exist_ok=True)
+    evallib.GOCACHE = str(SESSION_GOCACHE)
     env = env_for(slug, work)
     env["PATH"] = f"{rd / 'bin'}:" + env["PATH"]
     cmd = [os.environ.get("EVAL_CLAUDE_BIN", "claude"), "-p", prompt, "--model", MODEL, "--effort", EFFORT,
@@ -130,4 +147,5 @@ def main():
     (rd / "meta.json").write_text(json.dumps(meta, indent=1))
     print(sid, rc, timed_out, round(wall), len(patch))
 
-main()
+if __name__ == "__main__":
+    main()

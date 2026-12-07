@@ -9,6 +9,8 @@ SEED = 20261208
 
 def infra(g):
     u = g["usage"]
+    if g.get("timed_out"):
+        return False
     return not u.get("complete") or bool(u.get("api_error_status"))
 
 def load():

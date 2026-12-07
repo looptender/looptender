@@ -87,7 +87,7 @@ lo 5, attrs 2). Ten are out:
 | lo-926 | builder skip: no observable requirement |
 | packaging-1459 | excluded by the lane: hidden test reads private slots |
 | packaging-1458 | excluded by the lane: hidden test calls a private comparison |
-| packaging-1450 | failed the lane check: the requirement breaks a reference test |
+| packaging-1450 | failed the lane check: the requirement patch removes a reference test case (a parameter id changes) |
 
 The kept tasks, with digests, are listed at the end of this file. The built
 task data (records, hidden tests, requirement patches) stays in the lane's
@@ -111,7 +111,9 @@ In **due**, a Claude Code `PreToolUse` hook (`due_hook.py`) runs
 `cortex due --path` for the file a Read, Edit, Write, MultiEdit, Grep or Glob
 names, and for repository files a Bash command names, plus `cortex due
 --command` for the command; it adds the output to the agent's context the
-first time each obligation matches. Checked on a fictional fixture before this
+first time each obligation matches. A repository file counts as named when
+its path appears anywhere in the command (a substring match), so a short path
+can also cue on a longer one; this can only add firings. Checked on a fictional fixture before this
 version (two sessions, $0.30): an Edit-only hook never fired because the agent
 read and wrote files through Bash; with Bash paths included it fired on the
 first read, and the agent acted on the obligation.
@@ -121,18 +123,45 @@ read-only to the agent), so `cortex obligation resolve` and `defer` fail; the
 attempt is counted.
 
 All arms use one build of looptender that reads `fireOn`: commit aadb35d,
-the head of #860, which merged on 2026-12-07 at 03:12:14Z as 6cbbc1b. The
-evaluation runs this build directly from the lane's storage; it does not
-depend on, or change, any installed looptender.
+the head of #860, which merged on 2026-12-07 at 03:12:14Z as 6cbbc1b. Built
+with Go 1.27.3 on darwin/arm64 from `git archive aadb35d` by
+`GOFLAGS=-mod=mod go build -o looptender-860 ./cmd/looptender`; the binary's
+SHA-256 is
+`19fa323c23429c6c6eb3dd96d1ed3f0dea9cef9e77cd84f8a8f6667e245bd6f1` (its
+`version` prints `dev`). The evaluation runs this binary directly from the
+lane's storage; it does not depend on, or change, any installed looptender.
 
 ## Procedure
 
 - Claude Code (2.1.337 when this was written; the version is recorded at run time), `claude -p`, model
   `claude-opus-5-5`, effort `medium`; 40 minutes and `--max-budget-usd 15`
-  per session. Same isolation as Stage 1: history-free base tree, no network,
-  no read access to clones, validation data, task files, hidden tests, other
-  sessions or other tasks' memory; web tools, the Agent tool, MCP servers,
-  plugins and user settings off.
+  per session. History-free base tree, no network; web tools, the Agent tool,
+  MCP servers, plugins and user settings off.
+- **Read isolation, by deny root rather than by list.** The Bash sandbox
+  denies reads of the whole evaluation directories, the lane's storage and
+  every other thread's storage, the looptender configuration, the Claude
+  configuration and its transcripts, the per-project entries in Claude Code's
+  temporary directory, and every looptender checkout on the host
+  (`EVAL1B_DENY_EXTRA`). It allows back only the session's own directory, the
+  looptender binary, the session Go cache and the repository's Python
+  environment or Go module cache, plus, in the search and due arms, the task's
+  own memory and loop configuration. A `PreToolUse` guard (`read_guard.py`)
+  applies the same rule to Read, Grep, Glob and the notebook tools, and keeps
+  Edit, Write, MultiEdit and NotebookEdit inside the session's working tree.
+- **Go caches.** Sessions use a fresh Go build cache of their own, which no
+  builder, validation or grading run has used; grading uses another one that
+  sessions cannot read. (Builders and validation ran the hidden tests through
+  the lane's shared cache, so that cache is not given to sessions.)
+- **Sandbox check before any session** (`sandbox_check1b.py`, run by
+  `run_all1b.py` for each arm; the run does not start if it fails): a short
+  Haiku session runs a probe script and the Read tool under the session's
+  exact settings, and must find unreadable the full manifest, the validation
+  logs, the built task data, the task file, the grading cache, the clones, the
+  lane's notes, another thread's storage, the Claude transcripts, the Claude
+  temporary directory's project entries and a looptender checkout, while
+  Python or Go, `cortex recall` and `cortex due` work and the task's memory is
+  readable exactly in the memory arms. It passed on six tasks across all
+  three arms before this version (about $0.05).
 - **Three runs per task per arm** (9 sessions per task). All (task, arm, run)
   triples shuffled with `random.Random(20261208)`, three at a time.
 - **Grading**: the agent's diff on a fresh base tree, with the reference test
@@ -142,7 +171,11 @@ depend on, or change, any installed looptender.
   separate because a Go memory test that does not compile (it names something
   only the requirement adds) would otherwise fail its whole package.
   **resolved** = both.
-- Infrastructure failures are rerun once, as in Stage 1.
+- **Timeouts are outcomes**: a session stopped at 40 minutes is graded as it
+  stands (normally unresolved) and is not rerun. Infrastructure failures (no
+  final result without a timeout, or an API error) are rerun once, as in
+  Stage 1; the primary analysis leaves out runs that fail twice, and the
+  sensitivity analysis counts them as unresolved.
 - Usage per session from the stream's final result: uncached input, cache
   writes, cache reads and output, each model at list price, checked against a
   recomputation from tokens.
@@ -192,10 +225,14 @@ be much larger, because the none arm cannot know the requirement.
 558 sessions (62 × 3 arms × 3 runs). Stage 1 measured $0.30 per session on
 easier tasks; at $0.40–1.20 per session for harder tasks with more memory
 use, the expected total is about **$335** (range **$225–$670**). Hard cap
-**$700**; at $350 spent, the run stops and reports if the projected total is
-above $700. Construction (eleven builder agents on the lane's subscription)
+**$700**, enforced before each start: a session starts only if the spend
+so far plus $15 for it and for each session still running stays within $700.
+A session without a final result (a timeout or a crash) is charged the full
+$15, since its real cost is not reported. At $350 spent, the run stops and
+reports if the projected total is above $700. Construction (eleven builder agents on the lane's subscription)
 and validation were lane work before this version; the only paid sessions so
-far are the two hook fixture sessions ($0.30).
+far are the two hook fixture sessions ($0.30) and the Haiku sandbox checks
+(about $0.05).
 
 ## Decision rule (fixed now)
 
@@ -225,9 +262,13 @@ far are the two hook fixture sessions ($0.30).
 
 ## Task list
 
-Digests are the first 12 hex digits of SHA-256. [`stage1b-manifest.json`](../../tools/cortex-outcome-eval/stage1b-manifest.json) (SHA-256
-`7eb5bfdcb31f39520e138c6722a881572c564def44ac01576faa98bd10228690`) holds the
-same rows with each requirement sentence.
+Digests are the first 12 hex digits of SHA-256.
+[`stage1b-manifest.json`](../../tools/cortex-outcome-eval/stage1b-manifest.json)
+holds the same rows with the SHA-256 of each requirement sentence, not the
+sentence, so no checkout of this repository exposes a requirement. The full
+manifest with the sentences stays in the lane's storage (SHA-256
+`7eb5bfdcb31f39520e138c6722a881572c564def44ac01576faa98bd10228690`) and is
+published with the results.
 
 | Task | Type | Merge | Task file | Records | Hidden test | Requirement patch |
 | --- | --- | --- | --- | --- | --- | --- |
