@@ -54,6 +54,10 @@ the records `status` reads. Studio takes every label and number from the core.
    BB threads · Claude Code · Codex · Grok Build · Antigravity/ACP · sessionpipe
 ```
 
+- **One local server.** The core has a daemon per loop and no shared one;
+  the panel process (`looptender panel`) is the one local server, on
+  `127.0.0.1`, and it serves the Studio API and Studio. When the panel page is
+  retired, the same process stays and is renamed `looptender studio`.
 - **Studio is Go.** `looptender/looptender-studio` is a Go module exporting an
   `http.Handler` with embedded templates and assets. The core imports it and
   mounts it at `/s/<segment>/studio/`, behind the panel's guard and session.
@@ -64,8 +68,8 @@ the records `status` reads. Studio takes every label and number from the core.
   path use the same JSON over HTTP; scripts use the CLI.
 - **Guard against the agent, not the person.** Pause and stop from any
   session; resume and approvals only from a person's session, with the OS
-  presence check for grants; agents (MCP, CLI) can prepare a review but never
-  confirm one.
+  presence check for grants; agents (MCP, CLI) can confirm only pause and
+  stop, and can prepare any other review for a person to confirm.
 - **Minimal by design.** No chat or thread views, no file browser, terminals
   or worktrees, no in-process plugin system, no mobile app, no component kit.
   Studio shows no session transcript.
@@ -143,6 +147,14 @@ panel on the same fictional fixtures.
 | Build replacement (Versions) | a CLI step; Studio shows the build in its header | 2 |
 | Notification choices | Studio settings, one row each | 2 |
 | Opening from the CLI (`looptender panel`) | `looptender panel --studio`, later `looptender studio` | 1 |
+| Loop page: detail, limits, last check, build freshness | a loop detail drawer from the Loops table (state, limits, last check, build) | 2 |
+| Loop page: PR delivery (`api/v1/pr-delivery`) | dropped: the PR list lives on GitHub; Studio links to the loop's repository | — |
+| Usage page (`api/v1/usage`): wakes withheld, messages sent, context readings | dropped from Studio: the diagnostic counts stay in `looptender status`; Studio's Accounts table carries usage | — |
+| Route plan preview (`api/v1/routes/plan`) | the Routes screen's "what if" view, from the same planner | 2 |
+| Account usage updates on and off (`api/v1/account-usage-updates`) | a switch on each Accounts row | 2 |
+| Saved-accounts snapshot (`api/v1/accounts`) | the Accounts screen reads it through the Studio API | 2 |
+| Host load and disk notices | one notice line in the screen's header, from the snapshot | 2 |
+| A person's panel taking over one an agent started | kept as is: the same process, renamed, keeps its takeover rule | 1 |
 
 **Slice 2 is Accounts and Routes**, the configuration the panel does today.
 The macOS menu-bar app becomes presence (a needs-you count) plus one **Open

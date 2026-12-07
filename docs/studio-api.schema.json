@@ -360,9 +360,6 @@
         "name": {
           "type": "string"
         },
-        "text": {
-          "type": "string"
-        },
         "usedPercent": {
           "type": "number"
         },
