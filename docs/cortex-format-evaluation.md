@@ -54,6 +54,24 @@ No existing external prototype is adopted or repaired by this plan. Storage
 compression alone is not evidence of model-token savings: a host may decode or
 expand a file before presenting it to the model.
 
+## Redesign: compact packet rendering (2026-12-07)
+
+The binary/structural `.ctx` codec path for CXT2 is superseded and stopped. Its
+prototype and evidence are kept, not deleted. Storage size is not what costs:
+the model never read the binary form, and the measured cost is the selected
+packet placed in context every session. `.ctx` now means a compact, model-read
+rendering of a selected packet, built from the live `cortex-record` blocks
+through `cortexrecords`, so there is one record system.
+
+Step 1 is the [compact packet](cortex-records.md#compact-packets-packet-compact-unreleased-source)
+(`--format packet-compact`): it decodes to the exact packet v3 bytes or refuses.
+Its size was compared with packet v3 only in approximate tokens on fictional
+fixtures, not with a model, and that is no saving claim. The next step is one
+bounded, predeclared pilot comparing packet v3 with the compact form on the same
+scenarios, reporting billed usage per session and whether the agent acts
+correctly; a pilot of that size is not a finding.
+Collapsing supersession chains before rendering is not part of step 1.
+
 ## Qualify delivery independently
 
 CXT3 can proceed independently of codec development. Select one supported host

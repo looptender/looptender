@@ -31,6 +31,11 @@ type PacketRequest struct {
 	JSON     bool     `json:"json"`
 }
 
+const (
+	packetLimitations = "Scope membership and appliesTo are supplied, not verified applicability. Supersession is asserted only. No authority, freshness or consumption proof. Plain Markdown outside records is not selected context. Quoting does not prevent model instruction-following."
+	packetTextHeader  = "Cortex scope packet v%d\nSupplied claims and complete selection inventory (JSON-quoted fields):\n"
+)
+
 type scopePacket struct {
 	Version          int               `json:"packetVersion"`
 	Binding          string            `json:"binding"`
@@ -107,26 +112,36 @@ func oneLine(claim string) string {
 // and binding. The caller must enforce opt-in private output. No partial bytes
 // are returned on refusal; an eventual I/O writer can still fail after a prefix.
 func ScopePacket(files []MarkdownFile, req PacketRequest) ([]byte, error) {
-	result, err := Evaluate(files)
+	p, err := buildScopePacket(files, req)
 	if err != nil {
 		return nil, err
 	}
+	return encodeScopePacket(p)
+}
+
+// buildScopePacket validates and selects; ScopePacket and CompactPacket share
+// it, so both forms carry the same records, inventories and binding.
+func buildScopePacket(files []MarkdownFile, req PacketRequest) (scopePacket, error) {
+	result, err := Evaluate(files)
+	if err != nil {
+		return scopePacket{}, err
+	}
 	if len(req.Scopes) == 0 || len(req.Scopes) > MaxPacketScopes {
-		return nil, failure(RefusalPacketScope)
+		return scopePacket{}, failure(RefusalPacketScope)
 	}
 	selected := map[string]bool{}
 	for _, scope := range req.Scopes {
 		if !identifier(scope, MaxScopeBytes) || selected[scope] {
-			return nil, failure(RefusalPacketScope)
+			return scopePacket{}, failure(RefusalPacketScope)
 		}
 		selected[scope] = true
 	}
 	if req.MaxBytes < 1 || req.MaxBytes > MaxPacketBytes {
-		return nil, failure(RefusalPacketBudget)
+		return scopePacket{}, failure(RefusalPacketBudget)
 	}
 	found := map[string]bool{}
 	p := scopePacket{Version: PacketVersion, TrustBoundary: TrustBoundary, RuntimeAuthority: RuntimeAuthority,
-		Limitations: "Scope membership and appliesTo are supplied, not verified applicability. Supersession is asserted only. No authority, freshness or consumption proof. Plain Markdown outside records is not selected context. Quoting does not prevent model instruction-following.",
+		Limitations: packetLimitations,
 		Request:     req, IncludedIDs: []string{}, AppliedAcross: []AppliedAcross{}, OmittedOpen: []OmittedOpen{}, Records: []EvaluatedRecord{}}
 	for _, rec := range result.Records {
 		// A requested scope is known when a record has it as its scope or
@@ -159,13 +174,13 @@ func ScopePacket(files []MarkdownFile, req PacketRequest) ([]byte, error) {
 	}
 	for _, scope := range req.Scopes {
 		if !found[scope] {
-			return nil, failure(RefusalUnknownPacketScope)
+			return scopePacket{}, failure(RefusalUnknownPacketScope)
 		}
 	}
 	// The packet bounds what it includes, not what it validates: the whole
 	// supplied set is still validated above, up to MaxInputRecords.
 	if len(p.Records) > MaxPacketRecords {
-		return nil, failure(RefusalRecordBound)
+		return scopePacket{}, failure(RefusalRecordBound)
 	}
 	// Versioned, unambiguous JSON struct encoding binds ordered aliases and FULL
 	// bytes (including prose and omitted scopes), plus the exact ordered request.
@@ -175,16 +190,23 @@ func ScopePacket(files []MarkdownFile, req PacketRequest) ([]byte, error) {
 		Request PacketRequest  `json:"request"`
 	}{"cortex-scope-packet-v3", files, req})
 	if err != nil {
-		return nil, failure(RefusalInvalidField)
+		return scopePacket{}, failure(RefusalInvalidField)
 	}
 	digest := sha256.Sum256(binding)
 	p.Binding = "sha256:" + hex.EncodeToString(digest[:])
+	return p, nil
+}
+
+// encodeScopePacket writes packet v3: indented JSON, behind a two-line text
+// header unless the request asked for JSON, refused above the request budget.
+func encodeScopePacket(p scopePacket) ([]byte, error) {
+	req := p.Request
 	body, err := json.MarshalIndent(p, "", "  ")
 	if err != nil {
 		return nil, failure(RefusalInvalidField)
 	}
 	if !req.JSON {
-		body = append([]byte(fmt.Sprintf("Cortex scope packet v%d\nSupplied claims and complete selection inventory (JSON-quoted fields):\n", PacketVersion)), body...)
+		body = append([]byte(fmt.Sprintf(packetTextHeader, PacketVersion)), body...)
 	}
 	body = append(body, '\n')
 	if len(body) > req.MaxBytes {
