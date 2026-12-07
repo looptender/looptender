@@ -223,6 +223,7 @@ type Record struct {
 	Kind          RecordKind    `json:"kind"`
 	Scope         string        `json:"scope"`
 	AppliesTo     []string      `json:"appliesTo,omitempty"`
+	FireOn        *FireOn       `json:"fireOn,omitempty"`
 	Claim         string        `json:"claim"`
 	Status        RecordStatus  `json:"status"`
 	ObservedAt    time.Time     `json:"observedAt"`
@@ -294,6 +295,7 @@ type Summary struct {
 	CountsByStatus          map[RecordStatus]int   `json:"countsByStatus"`
 	CountsByProvenanceKind  map[ProvenanceKind]int `json:"countsByProvenanceKind"`
 	ReviewReasonCounts      map[ReviewReason]int   `json:"reviewReasonCounts,omitempty"`
+	WarningCounts           map[WarningCode]int    `json:"warningCounts,omitempty"`
 }
 
 // Result is the full offline evaluation result. Callers must emit Summary alone
@@ -305,4 +307,5 @@ type Result struct {
 	Conflicts     []ConflictPair    `json:"conflicts"`
 	UnknownIDs    []string          `json:"unknownIds"`
 	ReviewNeedIDs []string          `json:"reviewNeededIds"`
+	Warnings      []Warning         `json:"warnings,omitempty"`
 }
