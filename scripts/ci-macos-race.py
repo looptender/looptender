@@ -95,6 +95,7 @@ CMD_TEST_GLOBS = (
     'cmd/looptender/migrate_admission_unix_test.go',
     'cmd/looptender/cortex_records_test.go',
     'cmd/looptender/cortex_recall_test.go',
+    'cmd/looptender/cortex_lesson_test.go',
     'cmd/looptender/cortex_obligations_test.go',
     'cmd/looptender/cortex_skills_test.go',
     'cmd/looptender/memory_upgrade_test.go',
