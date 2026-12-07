@@ -32,6 +32,7 @@ type DueRequest struct {
 	Command  string
 	Scopes   []string
 	Deferred map[string]bool
+	Now      time.Time
 }
 
 type DueItem struct {
@@ -47,6 +48,7 @@ type DueItem struct {
 type DueResult struct {
 	Items          []DueItem `json:"items"`
 	DeferredHidden int       `json:"deferredHidden"`
+	NotYetDue      int       `json:"notYetDue"`
 }
 
 func Due(files []MarkdownFile, req DueRequest) (DueResult, error) {
@@ -118,6 +120,10 @@ func Due(files []MarkdownFile, req DueRequest) (DueResult, error) {
 			}
 		}
 		if matched == "" {
+			continue
+		}
+		if rec.FireOn.heldUntilLater(req.Now) {
+			out.NotYetDue++
 			continue
 		}
 		if req.Deferred[rec.ID] {

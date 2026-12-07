@@ -118,6 +118,30 @@ func TestCortexDueRefusesAnInvalidSetAndFiresNothing(t *testing.T) {
 	}
 }
 
+func TestCortexDueHidesANotBeforeObligationUntilItsTime(t *testing.T) {
+	f, records, _ := obligationsSetup(t)
+	gated := obligationsFixture + "\n```cortex-record\n" +
+		`{"schemaVersion":1,"id":"example-retire-later","kind":"lane_obligation","scope":"example/ops","claim":"At the first wake on or after 2030-01-11, retire the fictional example lane.","status":"active","observedAt":"2030-01-03T00:00:00Z","provenance":{"kind":"agent_claim","sourceRef":"example-handoff"},"fireOn":{"wake":true,"notBefore":"2030-01-11T00:00:00Z"}}` + "\n```\n"
+	if err := os.WriteFile(records, []byte(gated), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ := f.run("cortex", "due", "--at", "wake")
+	if code != exitOK || strings.Contains(out, "example-retire-later") || !strings.Contains(out, "example-run-reconcile") ||
+		!strings.Contains(out, "1 matching obligation(s) not due until a later date and not shown.\n") {
+		t.Fatalf("before notBefore:\n%s", out)
+	}
+	code, out, _ = f.run("cortex", "due", "--at", "wake", "--json")
+	var counts struct{ NotYetDue, DeferredHidden int }
+	if code != exitOK || json.Unmarshal([]byte(out), &counts) != nil || counts.NotYetDue != 1 || counts.DeferredHidden != 0 {
+		t.Fatalf("json before notBefore: %s", out)
+	}
+	cortexDueNow = func() time.Time { return time.Date(2030, 1, 11, 0, 0, 0, 0, time.UTC) }
+	code, out, _ = f.run("cortex", "due", "--at", "wake")
+	if code != exitOK || !strings.Contains(out, "example-retire-later") || strings.Contains(out, "not due until") {
+		t.Fatalf("at notBefore:\n%s", out)
+	}
+}
+
 func TestCortexObligationResolveAndDefer(t *testing.T) {
 	f, records, stateDir := obligationsSetup(t)
 
