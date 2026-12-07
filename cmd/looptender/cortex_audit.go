@@ -199,8 +199,8 @@ func writeTurnAuditReport(e env, r turnAuditReport, asJSON bool) {
 	}
 	line := r.Summary.Line()
 	if r.DryRun {
-		line = fmt.Sprintf("turn audit dry run since %s: scanned %d turns, %d without a memory change, %d would be sent to the model; no model call, nothing written",
-			r.Summary.Since, r.Summary.TurnsScanned, r.Summary.TurnsUnchanged, r.Summary.TurnsSelected)
+		line = fmt.Sprintf("turn audit dry run since %s: scanned %d turns, %d without a memory change, %d would be sent to the model (%d bytes of excerpts); no model call, nothing written",
+			r.Summary.Since, r.Summary.TurnsScanned, r.Summary.TurnsUnchanged, r.Summary.TurnsSelected, r.Summary.BytesSelected)
 	}
 	fmt.Fprintln(e.stdout, line)
 	for _, f := range r.Findings {

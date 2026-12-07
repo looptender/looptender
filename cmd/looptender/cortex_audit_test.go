@@ -76,7 +76,7 @@ func TestCortexAuditTurns(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &rep); err != nil {
 		t.Fatal(err)
 	}
-	if !rep.DryRun || rep.Summary.TurnsScanned != 4 || rep.Summary.TurnsSelected != 3 || rep.Summary.TurnsSent != 0 || len(stub.prompts) != 0 {
+	if !rep.DryRun || rep.Summary.TurnsScanned != 4 || rep.Summary.TurnsSelected != 3 || rep.Summary.BytesSelected == 0 || rep.Summary.TurnsSent != 0 || len(stub.prompts) != 0 {
 		t.Fatalf("dry run report %+v prompts %d", rep.Summary, len(stub.prompts))
 	}
 	if _, err := os.Stat(filepath.Join(f.memoryDir, ".proposals")); !os.IsNotExist(err) {

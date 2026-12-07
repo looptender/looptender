@@ -58,7 +58,8 @@ turn audit since 2030-01-01T09:00:00Z: scanned 120 turns, 70 without a memory ch
 ```
 
 `--json` prints the same summary with the findings. `--dry-run` selects turns
-and prints the counts without calling a model or writing anything.
+and prints the counts, including the bytes of excerpts that would be sent,
+without calling a model or writing anything.
 
 ## The cost cap
 
@@ -66,7 +67,7 @@ and prints the counts without calling a model or writing anything.
 gets the remaining budget as `--max-budget-usd`. Before the next call, the
 audit estimates its cost from the cost per byte reported so far, with 50%
 headroom, and stops when the estimate or the spend reaches the cap; the
-summary then says how many selected turns were not sent. A call that fails
+summary then says how many selected turns were not sent. Claude Code checks `--max-budget-usd` after a reply, so a single call can end slightly above it and the reported total can exceed the cap by that call. A call that fails
 without cost stops the run. The cost is the `total_cost_usd` that Claude Code
 reports; on a subscription it is the usage the call counts against, not money.
 

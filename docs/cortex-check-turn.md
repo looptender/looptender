@@ -53,15 +53,15 @@ typing slips such as "oyu" or "u":
 
 | Cue | Matches | Does not match |
 | --- | --- | --- |
-| `why did you` | "why did/didn't/would/are you…", "why did/didn't we…" | "why does it…", "why is the build red", "why do you think…" |
+| `why did you` | "why did/didn't/are/have you…" | "why does it…", "why is the build red", "why do you think…", "why would you use…", "why did we…" |
 | `I told you` | "I told/asked you", "I've told you", "how many times" | "I asked you about…", "how many times does it retry" |
 | `I said` | "no, I said not to…", "as I said", "like I said" | "I said yes earlier" |
-| `you forgot` | "you forgot/missed/ignored/skipped", "you keep asking…", "you should have…", "you were supposed to" | "you keep going", "you keep track of…" |
+| `you forgot` | "you forgot/missed/ignored/skipped", "you keep asking…", "you should have checked/asked/…", "you were supposed to" | "you keep going", "you keep track of…", "you should have received/access…" |
 | `stop doing` | "stop asking me…", "please stop adding…" | "stop the job" |
 | `that's wrong` | "that's wrong", "that's not what I asked", "you're wrong" | "what's wrong with…", "is it wrong?" |
 | `don't … again` | "don't/never … again / anymore / from now on / every time" | "don't worry…", "don't understand…", "don't need to…" |
 | `don't ever` | "don't ever…", "never do that" | "I never logged in" |
-| `add a rule` | "add the rule", "make that a rule", "remember that…" | "do you remember…" |
+| `add a rule` | "add the rule", "make that a rule", "remember this.", "remember … next time/from now on/always" | "do you remember…", "remember to bring the slides tomorrow" |
 
 It reads only text the person typed. It skips code, quoted text and
 blockquotes as above, tagged blocks such as `<system-reminder>…</system-reminder>`,

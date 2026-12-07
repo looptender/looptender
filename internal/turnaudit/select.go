@@ -121,6 +121,14 @@ func Select(turns []turncheck.RecordedTurn, since time.Time, memoryPaths []strin
 	return sel
 }
 
+func (s Selection) Bytes() int {
+	n := 0
+	for _, c := range s.Candidates {
+		n += len(c.Person) + len(c.Assistant)
+	}
+	return n
+}
+
 func standingSentences(text string) []string {
 	var out []string
 	for _, s := range turncheck.ProseSentences(text) {

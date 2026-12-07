@@ -17,6 +17,7 @@ type Summary struct {
 	TurnsScanned    int     `json:"turnsScanned"`
 	TurnsUnchanged  int     `json:"turnsWithoutMemoryChange"`
 	TurnsSelected   int     `json:"turnsSelected"`
+	BytesSelected   int     `json:"bytesSelected"`
 	TurnsSent       int     `json:"turnsSent"`
 	ModelCalls      int     `json:"modelCalls"`
 	FailedCalls     int     `json:"failedCalls"`
@@ -39,6 +40,7 @@ func Summarize(ranAt, since time.Time, sel Selection, out Outcome, maxCost float
 		TurnsScanned:   sel.Scanned,
 		TurnsUnchanged: sel.Unchanged,
 		TurnsSelected:  len(sel.Candidates),
+		BytesSelected:  sel.Bytes(),
 		TurnsSent:      out.TurnsSent,
 		ModelCalls:     out.Calls,
 		FailedCalls:    out.FailedCalls,
