@@ -14,8 +14,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/accountuse"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/rungraph"
+	"github.com/looptender/looptender/internal/state"
 )
 
 func studioFloat(v float64) *float64 { return &v }
@@ -483,3 +487,172 @@ type studioStreamRecorder struct {
 
 func (s *studioStreamRecorder) Write(b []byte) (int, error) { return s.out.Write(b) }
 func (s *studioStreamRecorder) Flush()                      {}
+
+func TestStudioAccountsAntigravityMultiBucketQuota(t *testing.T) {
+	now := dockNow
+	weekMin := int64(10080)
+	fiveMin := int64(300)
+	weekReset := now.Add(5 * 24 * time.Hour)
+	fiveReset := now.Add(3 * time.Hour)
+	retrieved := now.Add(-5 * time.Minute)
+	catalog := accounts.File{Entries: []accounts.Entry{{ID: "ag-example", Label: "Razorback antigravity", Provider: "antigravity"}}}
+
+	summarize := func(buckets []accounts.QuotaBucket) studioAccount {
+		qv := accounts.QuotaView{
+			State:       "reported",
+			Source:      accounts.AntigravityQuotaSource,
+			Freshness:   "provider_unknown",
+			RetrievedAt: &retrieved,
+			Details:     &accounts.QuotaDetails{Buckets: buckets},
+		}
+		uses := accountuse.Summarize(catalog, accountuse.QuotaCache{Views: map[string]accounts.QuotaView{"ag-example": qv}}, nil, now)
+		snap := buildStudioSnapshot(dockReport{ReadAt: now, Complete: true, AccountUse: uses}, "")
+		if len(snap.Accounts.Items) != 1 {
+			t.Fatalf("accounts: %+v", snap.Accounts.Items)
+		}
+		return snap.Accounts.Items[0]
+	}
+
+	standardBuckets := []accounts.QuotaBucket{
+		{Key: "gemini-weekly", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 17.2, DurationMinutes: &weekMin, ResetsAt: &weekReset}}},
+		{Key: "gemini-5h", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 1.2, DurationMinutes: &fiveMin, ResetsAt: &fiveReset}}},
+		{Key: "3p-weekly", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 0, DurationMinutes: &weekMin}}},
+		{Key: "3p-5h", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 0, DurationMinutes: &fiveMin}}},
+	}
+	reversedBuckets := []accounts.QuotaBucket{standardBuckets[3], standardBuckets[2], standardBuckets[1], standardBuckets[0]}
+
+	for _, tc := range []struct {
+		name    string
+		buckets []accounts.QuotaBucket
+	}{
+		{"standard_order", standardBuckets},
+		{"reversed_order", reversedBuckets},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			acct := summarize(tc.buckets)
+			if len(acct.Windows) != 2 {
+				t.Fatalf("windows=%+v, want 2 deduplicated windows", acct.Windows)
+			}
+			p, s := acct.Windows[0], acct.Windows[1]
+			if p.Name != "primary" || p.UsedPercent == nil || *p.UsedPercent != 17.2 || p.ResetsAt == nil || !p.ResetsAt.Equal(weekReset) {
+				t.Fatalf("primary=%+v, want 17.2%% with weekReset (must not be masked by 0%% 3p bucket)", p)
+			}
+			if s.Name != "secondary" || s.UsedPercent == nil || *s.UsedPercent != 1.2 || s.ResetsAt == nil || !s.ResetsAt.Equal(fiveReset) {
+				t.Fatalf("secondary=%+v, want 1.2%% with fiveReset", s)
+			}
+		})
+	}
+
+	fiveHigher := []accounts.QuotaBucket{
+		{Key: "gemini-weekly", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 17.2, DurationMinutes: &weekMin, ResetsAt: &weekReset}}},
+		{Key: "gemini-5h", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 45, DurationMinutes: &fiveMin, ResetsAt: &fiveReset}}},
+		{Key: "3p-weekly", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 0, DurationMinutes: &weekMin}}},
+		{Key: "3p-5h", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 0, DurationMinutes: &fiveMin}}},
+	}
+	acct := summarize(fiveHigher)
+	if len(acct.Windows) != 2 || acct.Windows[0].Name != "primary" || acct.Windows[0].UsedPercent == nil || *acct.Windows[0].UsedPercent != 45 || acct.Windows[0].ResetsAt == nil || !acct.Windows[0].ResetsAt.Equal(fiveReset) {
+		t.Fatalf("fiveHigher primary=%+v, want 45%% with fiveReset", acct.Windows)
+	}
+	if acct.Windows[1].Name != "secondary" || acct.Windows[1].UsedPercent == nil || *acct.Windows[1].UsedPercent != 17.2 {
+		t.Fatalf("fiveHigher secondary=%+v, want 17.2%%", acct.Windows[1])
+	}
+
+	fiveZero := []accounts.QuotaBucket{
+		{Key: "gemini-weekly", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 17.2, DurationMinutes: &weekMin, ResetsAt: &weekReset}}},
+		{Key: "gemini-5h", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 0, DurationMinutes: &fiveMin, ResetsAt: &fiveReset}}},
+		{Key: "3p-weekly", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 0, DurationMinutes: &weekMin}}},
+		{Key: "3p-5h", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 0, DurationMinutes: &fiveMin}}},
+	}
+	acct = summarize(fiveZero)
+	if len(acct.Windows) != 2 || acct.Windows[0].Name != "primary" || acct.Windows[0].UsedPercent == nil || *acct.Windows[0].UsedPercent != 17.2 {
+		t.Fatalf("fiveZero primary=%+v, want 17.2%%", acct.Windows)
+	}
+	if acct.Windows[1].Name != "secondary" || acct.Windows[1].UsedPercent == nil || *acct.Windows[1].UsedPercent != 0 || acct.Windows[1].ResetsAt == nil || !acct.Windows[1].ResetsAt.Equal(fiveReset) {
+		t.Fatalf("fiveZero secondary=%+v, want 0%% with fiveReset", acct.Windows[1])
+	}
+}
+
+func TestStudioLocalWorkShowsLaneTitlesWhileRedactedOmitsThem(t *testing.T) {
+	w, d := newStudioWorld(t, "")
+	f, err := registry.Load(d.directory)
+	if err != nil || len(f.Entries) == 0 {
+		t.Fatalf("registry: %v", err)
+	}
+	var entry registry.Entry
+	var checkedAt time.Time
+	var childKey string
+	for _, e := range f.Entries {
+		g, avail := rungraph.Load(e.StateDir)
+		if avail == rungraph.Available && g.Waiting != nil && len(g.Waiting.Children) > 0 {
+			entry = e
+			checkedAt = g.Waiting.CheckedAt
+			childKey = g.Waiting.Children[0].Key
+			break
+		}
+	}
+	if childKey == "" {
+		t.Fatal("fixture has no loop with waiting children")
+	}
+	if err := state.SaveLaneTitles(entry.StateDir, checkedAt, map[string]string{
+		childKey: "Fix quota bucket display",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	key := dockKey(entry.ID)
+
+	redactedRec := w.request(http.MethodGet, studioSnapshotPath, "", nil)
+	if redactedRec.Code != http.StatusOK {
+		t.Fatalf("redacted snapshot: %d %s", redactedRec.Code, redactedRec.Body)
+	}
+	if strings.Contains(redactedRec.Body.String(), "Fix quota bucket display") {
+		t.Fatalf("redacted snapshot leaked lane title: %s", redactedRec.Body)
+	}
+	var redacted studioSnapshot
+	if err := json.Unmarshal(redactedRec.Body.Bytes(), &redacted); err != nil {
+		t.Fatal(err)
+	}
+	foundRedacted := false
+	for _, it := range redacted.Work.Items {
+		if it.Loop == key {
+			if len(it.Lanes) == 0 {
+				t.Fatalf("redacted work lanes empty for %s", key)
+			}
+			for _, ln := range it.Lanes {
+				if !strings.HasPrefix(ln.Name, "#") || strings.Contains(ln.Name, " ") {
+					t.Fatalf("redacted work lane %+v leaked title/loop", ln)
+				}
+			}
+			foundRedacted = true
+		}
+	}
+	if !foundRedacted {
+		t.Fatalf("loop %s missing from redacted work items", key)
+	}
+
+	localRec := w.request(http.MethodGet, studioSnapshotPath+"?identifiers=1", "", nil)
+	if localRec.Code != http.StatusOK {
+		t.Fatalf("local snapshot: %d %s", localRec.Code, localRec.Body)
+	}
+	var local studioSnapshot
+	if err := json.Unmarshal(localRec.Body.Bytes(), &local); err != nil {
+		t.Fatal(err)
+	}
+	foundLocal := false
+	for _, it := range local.Work.Items {
+		if it.Loop == key {
+			for _, ln := range it.Lanes {
+				if strings.HasSuffix(ln.Name, " Fix quota bucket display") {
+					foundLocal = true
+				}
+			}
+		}
+	}
+	if !foundLocal {
+		t.Fatalf("local work items for %s missing lane title: %+v", key, local.Work.Items)
+	}
+
+	pageRec := w.request(http.MethodGet, "studio/work", "", nil)
+	if pageRec.Code != http.StatusOK || !strings.Contains(pageRec.Body.String(), "Fix quota bucket display") {
+		t.Fatalf("local embedded /studio/work page (%d) did not render real lane title", pageRec.Code)
+	}
+}

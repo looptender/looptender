@@ -367,22 +367,93 @@ func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRoute
 		if a.Warning != nil {
 			row.Warning = a.Warning.Text
 		}
-		for j, w := range a.Windows {
+		row.Windows = studioWindowsOf(a.Windows, a.QuotaState == "reported")
+		out.Items = append(out.Items, row)
+	}
+	return out
+}
+
+func studioWindowFrom(w accountuse.WindowUse, name string, reported bool) studioWindow {
+	sw := studioWindow{Name: name, Kind: w.Kind, ResetsAt: w.ResetsAt, Ended: w.Ended,
+		Burn: studioBurn{State: w.Projection.State, Text: w.Projection.Text, PercentPerHour: w.Projection.PercentPerHour, ExhaustsAt: w.Projection.ExhaustsAt, BeforeReset: w.Projection.BeforeReset}}
+	if reported {
+		used, remaining := w.UsedPercent, w.RemainingPercent
+		sw.UsedPercent, sw.RemainingPercent = &used, &remaining
+	}
+	if sw.Burn.State == "" {
+		sw.Burn.State = "unavailable"
+	}
+	return sw
+}
+
+func studioWindowHasDuplicateNames(windows []accountuse.WindowUse) bool {
+	seen := make(map[string]bool, len(windows))
+	for _, w := range windows {
+		if seen[w.Name] {
+			return true
+		}
+		seen[w.Name] = true
+	}
+	return false
+}
+
+func studioWindowMoreConstrained(a, b accountuse.WindowUse) bool {
+	if a.Ended != b.Ended {
+		return !a.Ended
+	}
+	if a.UsedPercent != b.UsedPercent {
+		return a.UsedPercent > b.UsedPercent
+	}
+	if (a.ResetsAt != nil) != (b.ResetsAt != nil) {
+		return a.ResetsAt != nil
+	}
+	if a.ResetsAt != nil && b.ResetsAt != nil && !a.ResetsAt.Equal(*b.ResetsAt) {
+		return a.ResetsAt.Before(*b.ResetsAt)
+	}
+	return false
+}
+
+func studioWindowsOf(windows []accountuse.WindowUse, reported bool) []studioWindow {
+	out := []studioWindow{}
+	if !studioWindowHasDuplicateNames(windows) {
+		for j, w := range windows {
 			if j >= studioMaxWindows {
 				break
 			}
-			sw := studioWindow{Name: w.Name, Kind: w.Kind, ResetsAt: w.ResetsAt, Ended: w.Ended,
-				Burn: studioBurn{State: w.Projection.State, Text: w.Projection.Text, PercentPerHour: w.Projection.PercentPerHour, ExhaustsAt: w.Projection.ExhaustsAt, BeforeReset: w.Projection.BeforeReset}}
-			if a.QuotaState == "reported" {
-				used, remaining := w.UsedPercent, w.RemainingPercent
-				sw.UsedPercent, sw.RemainingPercent = &used, &remaining
-			}
-			if sw.Burn.State == "" {
-				sw.Burn.State = "unavailable"
-			}
-			row.Windows = append(row.Windows, sw)
+			out = append(out, studioWindowFrom(w, w.Name, reported))
 		}
-		out.Items = append(out.Items, row)
+		return out
+	}
+	byKind := map[string]accountuse.WindowUse{}
+	var kinds []string
+	for _, w := range windows {
+		key := w.Kind
+		if key == "" {
+			key = w.Name
+		}
+		prev, ok := byKind[key]
+		if !ok {
+			byKind[key] = w
+			kinds = append(kinds, key)
+			continue
+		}
+		if studioWindowMoreConstrained(w, prev) {
+			byKind[key] = w
+		}
+	}
+	chosen := make([]accountuse.WindowUse, 0, len(kinds))
+	for _, key := range kinds {
+		chosen = append(chosen, byKind[key])
+	}
+	sort.SliceStable(chosen, func(i, j int) bool {
+		return studioWindowMoreConstrained(chosen[i], chosen[j])
+	})
+	names := []string{"primary", "secondary"}
+	for i, w := range chosen {
+		if i >= len(names) {
+			break
+		}
+		out = append(out, studioWindowFrom(w, names[i], reported))
 	}
 	return out
 }
