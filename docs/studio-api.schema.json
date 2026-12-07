@@ -1258,6 +1258,177 @@
           "type": "string"
         }
       }
+    },
+    "skillGroup": {
+      "type": "object",
+      "required": [
+        "name",
+        "nameDeclared",
+        "installations",
+        "duplicate",
+        "conflict",
+        "broken"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "nameDeclared": {
+          "type": "boolean"
+        },
+        "installations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/skillInstallation"
+          }
+        },
+        "duplicate": {
+          "type": "boolean"
+        },
+        "conflict": {
+          "type": "boolean",
+          "description": "Installations' SKILL.md bytes differ."
+        },
+        "broken": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "skillInstallation": {
+      "type": "object",
+      "required": [
+        "harness",
+        "scope",
+        "state"
+      ],
+      "properties": {
+        "harness": {
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "user",
+            "project"
+          ]
+        },
+        "project": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string",
+          "description": "Only with identifiers=1; the home directory is written ~."
+        },
+        "state": {
+          "type": "string",
+          "examples": [
+            "observed",
+            "broken_link",
+            "link_chain_unknown",
+            "external_link_unknown",
+            "unreadable"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "description": "The frontmatter description as one plain line of at most 280 characters (plus an ellipsis when cut); never the body."
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{12}$"
+        },
+        "linkTarget": {
+          "type": "string",
+          "description": "Only with identifiers=1."
+        }
+      }
+    },
+    "skillRoot": {
+      "type": "object",
+      "required": [
+        "harness",
+        "scope",
+        "state"
+      ],
+      "properties": {
+        "harness": {
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "user",
+            "project"
+          ]
+        },
+        "project": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string",
+          "description": "Only with identifiers=1."
+        },
+        "state": {
+          "type": "string"
+        }
+      }
+    },
+    "skills": {
+      "type": "object",
+      "description": "GET skills: the read-only skill inventory, grouped by name; no skill bodies.",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "coverage",
+        "discovery",
+        "ownership",
+        "comparison",
+        "identifiers",
+        "roots",
+        "skills",
+        "omitted"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "coverage": {
+          "enum": [
+            "complete_selected_scope",
+            "incomplete"
+          ]
+        },
+        "discovery": {
+          "const": "not_verified"
+        },
+        "ownership": {
+          "const": "unknown"
+        },
+        "comparison": {
+          "const": "skill_md_bytes_only"
+        },
+        "identifiers": {
+          "type": "boolean"
+        },
+        "roots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/skillRoot"
+          }
+        },
+        "skills": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/skillGroup"
+          }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
     }
   }
 }
