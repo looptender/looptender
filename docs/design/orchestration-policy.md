@@ -441,6 +441,10 @@ There is no reader, command, import write, adoption, batch deduplication, due-ti
 calculation or scheduler, and no operational management or installed/live acceptance.
 Opaque evidence references and copied bindings remain private declarations.
 
+The concrete contract for the first Looptender-owned slice (commands, timing,
+occurrence IDs, overlap, missed runs, unknown outcomes and execution) is
+[owned schedules](owned-schedules.md).
+
 ### Bounded first scheduling journey and acceptance
 
 First review the shared identity/occurrence/ownership/action contract and source
