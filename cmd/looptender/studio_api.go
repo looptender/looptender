@@ -147,12 +147,13 @@ type studioSnapshot struct {
 }
 
 type studioInfo struct {
-	SchemaVersion int    `json:"schemaVersion"`
-	Build         string `json:"build,omitempty"`
-	Changes       string `json:"changes"`
-	Person        bool   `json:"person"`
-	Presence      bool   `json:"presence"`
-	Form          string `json:"form,omitempty"`
+	SchemaVersion int            `json:"schemaVersion"`
+	Build         string         `json:"build,omitempty"`
+	Changes       string         `json:"changes"`
+	Person        bool           `json:"person"`
+	Presence      bool           `json:"presence"`
+	Form          string         `json:"form,omitempty"`
+	Ask           *studioAskInfo `json:"ask,omitempty"`
 }
 
 func studioLoopName(l dockLoop) string {
@@ -296,6 +297,7 @@ type studioAPI struct {
 	root    *os.Root
 
 	memory *studioMemory
+	ask    *studioAsk
 	pages  http.Handler
 	touch  func()
 
@@ -370,6 +372,9 @@ func studioInfoFor(h *panelHandler, session string) studioInfo {
 		info.Presence = info.Person && localPresence.Available() == nil
 		info.Form = c.prepareValue(session)
 	}
+	if h.studio != nil {
+		info.Ask = h.studio.ask.info(studioAskPerson(h, session))
+	}
 	return info
 }
 
@@ -394,6 +399,8 @@ func (s *studioAPI) serveGet(w http.ResponseWriter, r *http.Request, h *panelHan
 		s.serveEmbedded(w, r, rest)
 	case strings.HasPrefix(rest, studioPagePrefix):
 		s.servePage(w, r, strings.TrimPrefix(rest, studioPagePrefix))
+	case isStudioAskPath(rest):
+		s.ask.serveGet(w, r, h, rest, session)
 	case s.serveMemory(w, r, rest):
 	default:
 		return false

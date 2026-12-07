@@ -90,6 +90,27 @@
         },
         "form": {
           "type": "string"
+        },
+        "ask": {
+          "type": "object",
+          "required": [
+            "state"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "off",
+                "no_route",
+                "ready",
+                "answering",
+                "at_limit"
+              ]
+            },
+            "route": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
         }
       }
     },

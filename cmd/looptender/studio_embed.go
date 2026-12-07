@@ -26,6 +26,7 @@ type studioBackend struct {
 
 func (s *studioAPI) mount(h *panelHandler) {
 	s.memory = newStudioMemory(s.reader.directory, s.reader.clock)
+	s.ask = newStudioAsk(s, s.reader.accountsDir, s.reader.panelDir, s.reader.clock)
 	s.touch = h.state.touch
 	refresh := s.refresh
 	if refresh <= 0 {
