@@ -311,6 +311,18 @@ offline fixture does not close installed/live consumption or outcome acceptance.
 - [ ] **CXT4 — Controlled selection/application evaluation.** After CXT1 and qualified delivery, compare the same available evidence with a competent baseline, frozen hidden grading, superseded-decision/project-exception cases and one changed factor per comparison. CXT2 is additionally required for an encoding arm. Predeclare session/attempt counts and stop rules; account for preparation, maintenance, failures and provider-native usage, keeping bytes, model tokens and cost distinct. Each arm receives only its designated representation.
 - [ ] **CXT5 — Adopt, revise or stop.** Review correctness, delivery evidence, task outcomes and full accounting against predeclared criteria. Retain a standard encoding if sufficient; advance `.ctx` only with correct semantics and useful measured benefit. Tiny pilots establish neither general benefit nor noninferiority. Production adoption or migration requires a separate reviewed decision; existing holds remain intact.
 
+### Cortex memory pack (planned)
+
+An optional starter set of rules and working practices that a new project can
+take at `cortex init`, or later. Design: [Cortex memory pack](design/cortex-memory-pack.md).
+Nothing is implemented.
+
+- [ ] **Two homes.** Code conventions every contributor's agent should follow (no code comments, prove CI changes, no AI attribution, consumer copy without version status) go into a short, marked `AGENTS.md` section: committed, public, loaded by most tools. Workflow rules and practices (read memory before tool history, timestamps in UTC, author lanes stop at a green pull request) stay in Cortex: private, typed, superseded, not committed. `AGENTS.md` also gets one line pointing agents at Cortex, and stays short because it is loaded every session.
+- [ ] **Typed, versioned records.** Each entry is a Cortex record with provenance kind `pack`, a `pack:<name>@<version>#<entry>` source and a pack-namespaced ID. Adding the provenance kind and a practice kind is a record schema version change.
+- [ ] **Opt-in with a preview.** `cortex init` shows the pack's version, digest, source, every entry and the `AGENTS.md` diff, and waits for a clear yes or no; nothing is applied silently, and without a terminal no pack is taken unless named. Existing `AGENTS.md` text is never rewritten. Sources: the built-in default, a file, or a URL pinned by digest.
+- [ ] **Updates as proposals.** A newer pack version proposes each change for the person to accept or reject. Local edits win; pack records never overwrite project records and supersede one only by explicit acceptance.
+- [ ] **Later.** Shareable community and team packs; team packs in a paid edition fit the [open boundary pledge](../LICENSING.md#open-boundary-pledge).
+
 ### Delivery priorities after roadmap reassessment
 
 The project is source-available under the **Sustainable Use License 1.0**. See the [licensing guide](../LICENSING.md). Personal and internal-company use of the local supervisor stays free of charge; optional paid products or support remain business hypotheses, not prerequisites for it.
