@@ -1,0 +1,1 @@
+- Docs: the README now describes what looptender is, who it is for, what it does and how it works, without release-by-release labels. The release labels, fixture and live verification boundaries and source-only notes it carried moved to "Status detail by area" in `docs/availability.md`; nothing was dropped.
