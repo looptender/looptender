@@ -191,19 +191,24 @@ context, and its hash goes into the `observation` record:
   project. At least two, at most eight.
 - The command runs the same ranking as `cortex recall --query` over the memory
   directory with the candidate added. It passes when the candidate is within
-  `topK` for every positive probe and is not ranked first for any negative
-  probe, and when the writing rules above hold. Negatives use "not first"
-  rather than "outside `topK`": in a ten-note fixture a correctly worded
+  `topK` for every positive probe, is not ranked first for any negative
+  probe, is within `topK` for at most half of the negatives, the scan was
+  complete, and the writing rules above hold. Negatives do not require
+  "outside `topK`" for each probe: in a ten-note fixture a correctly worded
   lesson ranked second for a neighbouring task, behind the note that task was
-  about, so the stricter rule would fail every honest lesson that has a close
-  neighbour. A stuffed lesson still ranks first. It prints each probe, the candidate's
-  rank and the files ranked above it.
+  about, so that rule would fail every honest lesson that has a close
+  neighbour. "Not first" alone is too weak: a lesson stuffed with other work's
+  words sits just behind each note it borrows from and is never first. The
+  half rule catches it, while one close neighbour among two negatives still
+  passes. It prints each probe, the candidate's rank and the files ranked
+  above it.
 - **Read-only.** It writes nothing and records nothing. Its result is bound to
   the memory directory as it was scanned; the acceptance step runs it again.
 
 A probe that fails says which rule failed: the claim does not open with
-trigger words, a positive probe missed, a negative probe matched, a bound was
-exceeded, or `appliesTo` covered the whole project.
+trigger words, a positive probe missed, a negative probe ranked it first, it
+ranked high for more than half of the negatives, a bound was exceeded,
+`appliesTo` covered the whole project, or the scan was incomplete.
 
 ### Acceptance
 
@@ -461,7 +466,10 @@ notes:
 2. The same rule worded without the task's words (the shape that failed in the
    omission pilots) fails with `positive_probe_missed`.
 3. A lesson stuffed with every probe word passes its positives and fails with
-   `negative_probe_matched`.
+   `negative_probe_matched`. A lesson stuffed instead with other work's words
+   is never first, ranks within the top three for three of four negatives,
+   and fails with `negative_probe_rate`; the honest lesson on the same probes
+   passes. An incomplete scan fails with `scan_incomplete`.
 4. A project-wide `appliesTo: ["example/*"]` fails with
    `applies_to_too_broad`; a claim over
    200 bytes fails with `bound_exceeded`.
@@ -470,7 +478,8 @@ notes:
    unchanged, and the memory directory is unchanged byte for byte after every
    case.
 
-Case 3 is the discriminating control: a probe without negatives would pass it.
+Case 3 is the discriminating control: a probe without negatives, or without
+the half rule, would pass it.
 
 Later slices, each a separate decision: held-back probe drawing; the lesson
 proposal step in the same-turn feedback convention; the standing-commitment

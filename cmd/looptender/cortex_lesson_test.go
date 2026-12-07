@@ -78,3 +78,74 @@ func TestCortexLessonProbe(t *testing.T) {
 		t.Fatalf("recall found a proposal: %d %q", code, out)
 	}
 }
+
+func TestCortexLessonProbeMCPMatchesTheCommand(t *testing.T) {
+	f, memDir, _ := recallFixture(t)
+	if code, _, errs := f.run("memory-dir", "set", "--path", memDir); code != exitOK {
+		t.Fatalf("set: %s", errs)
+	}
+	proposals := filepath.Join(memDir, ".proposals")
+	if err := os.MkdirAll(proposals, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(proposals, "example-release-tag-wait.md"), []byte(exampleLesson), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(proposals, "example-release-tag-wait.probes.json"), []byte(exampleLessonProbes), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, cliOut, _ := f.run("cortex", "lesson", "probe", "--proposal", "example-release-tag-wait")
+	before := lessonContentStamp(t, memDir)
+	in := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"cortex_lesson_probe","arguments":{"proposal":"example-release-tag-wait"}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"cortex_lesson_probe","arguments":{"proposal":"example-release-tag-wait","path":"/etc/passwd"}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"cortex_lesson_probe","arguments":{"proposal":"../escape"}}}`,
+	}, "\n") + "\n"
+	previous := cortexLessonStdin
+	cortexLessonStdin = strings.NewReader(in)
+	t.Cleanup(func() { cortexLessonStdin = previous })
+	code, out, errs := f.run("cortex", "lesson", "probe", "--mcp")
+	if code != exitOK {
+		t.Fatalf("serve %d: %s", code, errs)
+	}
+	if lessonContentStamp(t, memDir) != before {
+		t.Fatal("memory directory changed")
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 5 {
+		t.Fatalf("want 5 replies, got %d:\n%s", len(lines), out)
+	}
+	var list struct {
+		Result struct {
+			Tools []struct {
+				Name        string         `json:"name"`
+				Annotations map[string]any `json:"annotations"`
+			} `json:"tools"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(lines[1]), &list); err != nil || len(list.Result.Tools) != 1 || list.Result.Tools[0].Name != "cortex_lesson_probe" || list.Result.Tools[0].Annotations["readOnlyHint"] != true {
+		t.Fatalf("tools/list = %s", lines[1])
+	}
+	type callReply struct {
+		Result struct {
+			Content []struct{ Text string } `json:"content"`
+			IsError bool                    `json:"isError"`
+		} `json:"result"`
+	}
+	var call callReply
+	if err := json.Unmarshal([]byte(lines[2]), &call); err != nil || call.Result.IsError || len(call.Result.Content) != 1 || call.Result.Content[0].Text != strings.TrimSpace(cliOut) {
+		t.Fatalf("tools/call = %s\ncli = %s", lines[2], cliOut)
+	}
+	if !strings.Contains(lines[3], `"code":-32602`) {
+		t.Fatalf("unknown argument reply = %s", lines[3])
+	}
+	var refused callReply
+	if err := json.Unmarshal([]byte(lines[4]), &refused); err != nil || !refused.Result.IsError || refused.Result.Content[0].Text != `{"code":"invalid_proposal_name"}` {
+		t.Fatalf("bad name reply = %s", lines[4])
+	}
+	if strings.Contains(out, memDir) {
+		t.Fatal("MCP output names the memory directory")
+	}
+}

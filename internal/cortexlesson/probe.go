@@ -32,6 +32,8 @@ const (
 const (
 	CodePositiveMissed    = "positive_probe_missed"
 	CodeNegativeMatched   = "negative_probe_matched"
+	CodeNegativeRate      = "negative_probe_rate"
+	CodeScanIncomplete    = "scan_incomplete"
 	CodeTriggerNotLeading = "trigger_not_leading"
 	CodeAppliesTooBroad   = "applies_to_too_broad"
 	CodeBoundExceeded     = "bound_exceeded"
@@ -128,6 +130,9 @@ func Probe(memory []cortexrecall.File, acq cortexrecall.Acquisition, c Candidate
 			failed = append(failed, code)
 		}
 	}
+	if acq.Incomplete != "" {
+		fail(CodeScanIncomplete)
+	}
 	if boundExceeded(rec, c.Content) {
 		fail(CodeBoundExceeded)
 	}
@@ -142,13 +147,20 @@ func Probe(memory []cortexrecall.File, acq cortexrecall.Acquisition, c Candidate
 		}
 		res.Positive = append(res.Positive, r)
 	}
+	inTopK := 0
 	for _, q := range p.Negative {
 		r := rankOf(files, path, q, p.TopK)
 		r.Pass = r.Rank != 1
 		if !r.Pass {
 			fail(CodeNegativeMatched)
 		}
+		if r.Rank > 0 && r.Rank <= p.TopK {
+			inTopK++
+		}
 		res.Negative = append(res.Negative, r)
+	}
+	if inTopK*2 > len(p.Negative) {
+		fail(CodeNegativeRate)
 	}
 	if !triggerLeads(rec.Claim, p.Positive) {
 		fail(CodeTriggerNotLeading)

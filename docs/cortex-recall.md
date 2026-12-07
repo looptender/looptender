@@ -166,8 +166,19 @@ exactly one `cortex-record` block of kind `person_decision` or `fact`, and
 - The command reads the memory directory with recall's scan, adds the lesson
   as `NAME.md` in memory only, and ranks each probe with recall's own search.
 - **Positive probes** (2 to 8): the lesson must rank within `topK` (default 3,
-  at most 10). **Negative probes** (2 to 8): it must not rank first. A
-  keyword-stuffed lesson passes its positives and fails here.
+  at most 10). **Negative probes** (2 to 8): it must not rank first for any
+  (`negative_probe_matched`), and it must not rank within `topK` for more than
+  half of them (`negative_probe_rate`). A lesson stuffed with the probes'
+  words ranks first and fails the first rule. A lesson stuffed with other
+  work's words can sit just behind each note it borrows from, and it fails
+  the second rule. An honest lesson ranked second behind its one close
+  neighbour passes.
+- **Short terms.** Recall matches terms as substrings, so a short word in a
+  negative phrasing can hit an honest lesson: "ci" matches "reconcile", "fix"
+  matches "fixture". Prefer negative phrasings made of longer, specific words.
+- **Incomplete scan.** If recall's scan stopped early (`incomplete` is set),
+  the probe fails with `scan_incomplete`: the notes that would outrank the
+  lesson may be among those not read.
 - **Writing rules.** One of the claim's first eight terms of four or more
   letters appears in a positive probe (`trigger_not_leading`); claim at most
   200 bytes, description 160, body outside the record block 1,500

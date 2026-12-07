@@ -119,6 +119,44 @@ func TestProbe(t *testing.T) {
 	}
 }
 
+func TestStuffedLessonBehindTheRealNotesFailsOnRate(t *testing.T) {
+	probes := Probes{V: 1, TopK: 3,
+		Positive: []string{"round invoice totals", "settlement rounding bug invoices"},
+		Negative: []string{"rename invoice template header", "update release notes", "add changelog fragment", "write test fixtures"},
+	}
+	stuffed := lesson("example-quiet-stuffed",
+		"Before changing invoice rounding or settlement, run the reconcile fixture",
+		"When changing invoice rounding or whole-unit settlement, run make reconcile first and quote its final line.",
+		"example/billing/*",
+		"When you change invoice rounding or settlement, run make reconcile first.\n\nAlso applies to template header renames, release notes, release tags, ci timeouts, test fixtures, changelog fragments, docs site, lane briefs and timestamps.")
+	res, err := Probe(exampleMemory(), cortexrecall.Acquisition{}, stuffed, probes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range res.Negative {
+		if r.Rank == 1 {
+			t.Fatalf("control assumes the stuffed lesson is never ranked first: %+v", res.Negative)
+		}
+	}
+	if res.Pass || res.Code != CodeNegativeRate {
+		t.Fatalf("pass=%v code=%q failed=%v negative=%+v", res.Pass, res.Code, res.Failed, res.Negative)
+	}
+	res, err = Probe(exampleMemory(), cortexrecall.Acquisition{}, goodLesson(), probes)
+	if err != nil || !res.Pass {
+		t.Fatalf("honest lesson on the same probes: pass=%v failed=%v err=%v negative=%+v", res.Pass, res.Failed, err, res.Negative)
+	}
+}
+
+func TestIncompleteScanDoesNotPass(t *testing.T) {
+	res, err := Probe(exampleMemory(), cortexrecall.Acquisition{Incomplete: "file_limit"}, goodLesson(), exampleProbes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Pass || res.Code != CodeScanIncomplete || res.Incomplete != "file_limit" {
+		t.Fatalf("pass=%v code=%q incomplete=%q", res.Pass, res.Code, res.Incomplete)
+	}
+}
+
 func TestStuffedLessonPassesWithoutNegativeProbes(t *testing.T) {
 	stuffed := lesson("example-stuffed",
 		"round invoice totals settlement rounding bug invoices rename template header update release notes",
