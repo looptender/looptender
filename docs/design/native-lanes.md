@@ -1,0 +1,252 @@
+# Looptender lanes (design)
+
+Status: design, needs a decision (draft pull request labelled `needs-decision`).
+Written 2026-12-07. Nothing here is built yet except where a slice says so.
+
+## Why
+
+Today Looptender has lanes only through its BB integration, where a lane is
+a child thread of the coordinator's thread. Looptender observes those children
+(count, state, errors, pending questions) and never creates one
+([what looptender does for lanes today](../coordinating-lanes.md#what-looptender-does-for-lanes-today)).
+A coordinator on any other harness has no lanes Looptender can see.
+
+The owner's direction on 2026-12-07 is that Looptender is separate from every
+coding harness and drives them through adapters. Portable lanes have been a
+priority since 2026-12-05. This design gives Looptender its own lanes: a
+worktree, a headless session on a configured route, a parent link in
+Looptender's records, completion read from structured results and the lane's
+own handoff, and a wake for the parent coordinator. The BB integration's child
+threads become one backend among several.
+
+## Design choices
+
+- **Parent link.** A lane record names its parent loop. Lanes do not spawn
+  lanes in slice 1, so nesting is one level by construction. Deeper nesting
+  stays a [coordinator convention](../coordinating-lanes.md#keep-nesting-shallow).
+- **One notice rule.** Every finished lane is announced to its parent once.
+  There is no per-lane notice setting. A coordinator that wants fewer wakes
+  batches its lanes.
+- **Fixed-field notices.** Looptender never reads transcript text, so the
+  notice carries the lane ID, its state, the handoff outcome and the command
+  that shows the rest. It never carries the lane's output.
+- **Settled from structured fields.** A finished turn is classified from the
+  runner's exit status and the agent's result JSON, then from the lane's
+  handoff document.
+- **Worktrees without deletion.** `lanes spawn` runs `git worktree add -b`.
+  Looptender never deletes a worktree or branch by itself. Removal goes
+  through the existing person-approved [`lanes cleanup`](../lane-disk.md).
+- **Refuse rather than queue.** A per-loop cap on running lanes plus the
+  existing [admission check](../coordinating-lanes.md#use-lanes-to-advance-independent-work).
+  Over the cap, spawn refuses with exit 75 and the coordinator tries again
+  later. There is no queue in slice 1.
+
+## Commands
+
+The `lanes` command already has `inventory` and `cleanup` ([lane disk](../lane-disk.md)).
+The new subcommands sit beside them, so there is one word for lanes:
+
+```sh
+looptender lanes spawn -c LOOP.yaml --id docs --route claude-b \
+  --repo /work/example-app --base origin/main --branch lt/docs \
+  --prompt-file /private/example/briefs/docs.md
+looptender lanes list  -c LOOP.yaml [--json]
+looptender lanes show  -c LOOP.yaml docs [--json]
+looptender lanes stop  -c LOOP.yaml docs
+```
+
+- `--id` is the coordinator's name for the lane, unique within the loop.
+- `--route` names a route the person already configured: `primary`, or the id
+  of a candidate in the loop's fallbacks file. Slice 1 accepts only headless
+  Claude Code (`adapter: claude`); Codex (`adapter: codex`) follows, then ACP
+  (Antigravity). The route's account, model, effort, permission mode, budget
+  and environment are used as configured. Only `workdir` is replaced by the
+  lane's worktree.
+- `--prompt-file` is copied into the lane's directory, so a later edit to the
+  brief does not change what the lane was given.
+- `list` and `show` only read. `stop` asks the running turn to stop and
+  records `stopped`; it deletes nothing.
+
+`status` gains one line per loop with lanes: running, settled, and
+announced counts.
+
+## Records
+
+Nothing goes into `state.json`. Installed state format 10 is unchanged.
+
+```text
+<state_dir>/native-lanes/lanes.json      version 1, the lane records and policy
+<state_dir>/native-lanes/<id>/           one directory per lane
+    prompt.md                            the brief as given
+    turn files                           the existing headless runner's (run.json, stdout, exit, session)
+    handoff.json                         written by the lane, read by settle
+    worktree/                            the git worktree (default location)
+```
+
+`lanes.json` is a separate versioned file. It is written atomically under the
+loop's tick lock. A reader refuses any version it does not know rather than
+rewriting it. Older builds never open it. Each lane record holds its id,
+parent loop name and config path, route id, adapter, repository, base,
+branch, worktree path, spawned-at time, state, the handoff outcome once read,
+announced-at time and notice attempts. It holds no prompt text and no output.
+
+### Assignment model
+
+The lane writes the same handoff document as any other lane
+([lane document](../assignments.md#lane-document-coordinator-import-acknowledgement)),
+with `declaredBy` set to its lane id. Looptender checks it with the existing
+handoff validator, except that `declaredBy` is the lane ID rather than a thread or ACP lane key. A coordinator
+that uses the assignment lifecycle imports and acknowledges it exactly as
+today. Slice 1 does not write `assignments.json`: putting a native lane into
+that record needs a new session backend (`looptender`) and a new record
+version, which older readers would refuse. That is a later, separately
+reviewed slice.
+
+## Lifecycle
+
+```text
+spawn -> running -> ended -> settled (complete | unfinished | waiting | superseded)
+                          -> no_handoff
+                 -> error (class from structured fields)
+                 -> stopped
+spawn failed before the wrapper confirmed it ran -> unknown (held, never retried)
+```
+
+A turn ending is not completion. `settle` reads the runner's exit status and
+Claude Code's result JSON (`is_error`, `subtype`, `api_error_status`,
+`stop_reason`), never the result text. Then it reads `handoff.json`:
+
+| Turn | Handoff | Lane state |
+| --- | --- | --- |
+| still running | n/a | `running` |
+| ended cleanly | valid, outcome X | `settled`, outcome X |
+| ended cleanly | missing or invalid | `no_handoff` (unknown outcome: the coordinator decides) |
+| ended with an error class | any | `error`, class kept |
+| stopped by `lanes stop` | any | `stopped` |
+| wrapper never confirmed | n/a | `unknown`: counts against the caps, held, never retried |
+
+A refusal (`stop_reason: refusal`) is recorded as `error` with class
+`refused`. It is never retried and never moved to another route.
+
+## Waking the parent
+
+The parent loop's ordinary check runs `settle` for its lanes under its tick
+lock. Then:
+
+1. Running native lanes count as active child work. This is the same
+   suppression a BB loop gets from its children: the coordinator is not woken
+   or nudged while its lanes work.
+2. When a lane has settled and is not yet announced, the decision engine
+   sends one wake (`lane settled`). It uses the same gates as the existing
+   child-error wake: the session is idle, inside its window, no retry or queue
+   pending, minimum wake interval kept. Every hold, pause and stop still wins.
+3. The wake prompt carries one fixed line per settled lane, for example
+   `Looptender lane docs: settled, outcome complete. Details: looptender lanes show -c LOOP.yaml docs`.
+4. When the adapter accepts the send, the lanes are marked announced in
+   `lanes.json`. A send it does not accept counts an attempt. After
+   `loop.errors.max_reprompts` attempts the notice is given up and `status`
+   says so, as for child errors.
+
+A lane waiting on a person (`waiting` with blocker `person`) is announced like
+any settled lane. Looptender never answers it. The coordinator decides, and a
+person gate stays held.
+
+This works for any parent adapter. A BB coordinator with native lanes gets the
+same wake.
+
+## Caps, disk and cleanup
+
+- **Opt-in, by a person.** Spawning creates a conversation and a worktree, so
+  it is off until a person enables it for the loop:
+  `looptender lanes enable -c LOOP.yaml --max-active 2 --max-per-day 12`.
+  This is refused from inside a supervised session (the existing supervised
+  marker check). Disabling is never refused.
+- **Caps.** Spawn refuses (exit 75) at `max-active` running lanes, at
+  `max-per-day` spawns in a rolling 24 hours, or when `admission check` says
+  the machine is overloaded. Unknown spawns count against both caps.
+- **Spacing.** None beyond the caps. A lane is a bounded task the coordinator
+  chose, not an automatic retry.
+- **Disk.** Lanes use the shared build caches
+  ([share build caches](../coordinating-lanes.md#share-build-caches-across-lanes)):
+  spawn passes `GOCACHE` and the npm/pip cache variables from the loop's
+  environment unchanged. `lanes inventory` learns native lanes in slice 3,
+  using the same reclaimable rules: idle, clean, no open pull request, a
+  merged or closed one, nothing unpushed.
+- **Cleanup.** Never without a person. `lanes cleanup --request` stays the
+  only path that removes a worktree. A settled lane's record and turn files
+  are kept as history.
+
+## A coordinator outside BB
+
+A coordinator running as a headless Claude Code loop (the loop's primary is
+`adapter: claude`) drives lanes with the same commands from its own turn:
+
+1. It writes a brief to a file it owns and runs `looptender lanes spawn ...`.
+   The command returns once the lane's wrapper holds its turn lock.
+2. It ends its turn. Looptender keeps it from being woken while the lane runs.
+3. When the lane settles, Looptender wakes it with the fixed notice. It runs
+   `looptender lanes show ... docs`, reads the handoff's evidence refs, and
+   reviews the pull request.
+
+Spawning from inside a supervised session is allowed only for that loop's own
+config (the supervised marker must match the `-c` loop). A session cannot
+spawn lanes for another loop. A person at a terminal can spawn for any loop
+they own.
+
+## BB stays an adapter
+
+A lane record has a `backend` field. Slice 1 writes only `headless`. BB
+children keep their current path: observed through `bb thread`, counted, never
+created by Looptender. A later slice can add `backend: bb` so `lanes list`
+shows BB children in the same view, and optionally `lanes spawn --backend bb`
+calling `bb thread spawn`. That would be a second conversation-creating path
+and needs its own decision. The supervisor core (decide, settle, records) does
+not know which backend a lane uses beyond that field.
+
+## Authority this asks for
+
+This changes two rules in [AGENTS.md](../../AGENTS.md) and
+[architecture](../architecture.md#rules-that-do-not-bend):
+
+1. *"It never edits, commits to, or merges repositories."* `lanes spawn`
+   creates a branch and a worktree (`git worktree add -b`). It never commits,
+   pushes, merges, rebases or deletes. The lane agent commits under its own
+   authority.
+2. *"It creates a conversation in exactly one case."* `lanes spawn` is a
+   second case. It is opt-in per loop by a person, capped, and an unknown
+   outcome holds and is never retried. Spawn runs only when the coordinator
+   or a person runs the command. No tick or daemon spawns a lane.
+
+Decisions asked:
+
+- **A.** Accept the two rule changes above, scoped to `lanes spawn`.
+- **B.** Worktrees under `<state_dir>/native-lanes/<id>/worktree` by default.
+  The alternative is next to the repository, which is easier to find but
+  mixes Looptender state into the person's project folder.
+- **C.** Enabling is a person's action, with both caps required.
+- **D.** Command names: `lanes spawn|list|show|stop|enable`.
+
+## Slices
+
+1. **Slice 1 (separate PR).** Headless Claude Code only. `spawn`, `list`,
+   `show`, `settle` inside the check, one wake per settled lane, `status`
+   counts. Tests use fake-claude stand-ins only, with no real model spend.
+   In slice 1 `enable` is a flag in `lanes.json` written by `lanes enable`.
+2. Codex route, `lanes stop`, a follow-up turn (`lanes tell`, resuming the
+   saved session) for unfinished lanes.
+3. ACP (Antigravity) route. Native lanes in `lanes inventory`, `transfer
+   inventory` and archive. Assignment import with a `looptender` session
+   backend (new record version).
+4. Panel and dock views. BB children shown through the same lane view.
+
+## Not covered and not verified
+
+- No live run: every check is a fixture. Real Claude Code behavior inside a
+  worktree, and its permission prompts in headless mode, are unverified.
+- A lane's write to `handoff.json` depends on its permission mode allowing
+  writes outside the worktree. Slice 1 passes the path in
+  `LOOPTENDER_LANE_HANDOFF`. A route with a stricter sandbox may need
+  `--add-dir`, which slice 1 does not add.
+- Moving a loop to another device does not move its native lanes yet.
+- Windows: the runner already supports it, but worktree creation and the lane
+  wrapper are tested only on Unix in slice 1.
