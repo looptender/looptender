@@ -1,7 +1,7 @@
 # Ask Looptender (design)
 
-Status: proposal. Nothing here is built. The decisions it needs are listed
-[at the end](#decisions-for-the-owner), each with a recommendation.
+Status: design decided 2026-12-07; nothing here is built yet. The owner took
+every recommendation; the [decisions](#decisions) are listed at the end.
 
 Studio's Ask panel says "Not connected yet" because there is nothing behind
 it: no part of the core answers a question. It is not an account or login
@@ -84,11 +84,11 @@ record.
 
 [AGENTS.md](../../AGENTS.md) says Looptender creates a conversation in exactly
 three cases. An Ask turn is a fourth: a headless session started by a
-person's question. Slice 1 changes that rule, in the same pull request, to
-add it on these terms: started only by a question typed in a person's local
+person's question. The AGENTS.md amendment lands with slice 1, in the pull
+request that builds Ask turns, and adds it on these terms: started only by a question typed in a person's local
 Studio session, one at a time per device, capped per day, no tools but Ask's
 read-only ones, no session kept by the provider, and an unknown outcome is
-shown and never retried. That change needs the owner's approval (decision 1).
+shown and never retried. The owner approved this case (decision 1).
 
 ## What it can read
 
@@ -294,28 +294,31 @@ review is refused.
 **Later, not designed:** Codex and other providers' routes, Ask from a remote
 device, more than one memory store.
 
-## Decisions for the owner
+## Decisions
+
+Decided 2026-12-07: the owner took every recommendation below ("as you
+recommend").
 
 1. **A fourth kind of conversation.** Allow Ask turns as a new case in
    AGENTS.md's conversation rule, on the terms [above](#a-new-kind-of-conversation).
-   *Recommend yes*; without it Ask cannot be built as designed.
-2. **Default model and route.** *Recommend* Ask off until the person picks a
+   *Decided: yes.* The AGENTS.md amendment lands with slice 1.
+2. **Default model and route.** *Decided:* Ask off until the person picks a
    route; Studio suggests the smallest model (Haiku 5.5) on the account with
    the most weekly room. No automatic escalation; a per-answer "Ask a larger
    model" button.
 3. **Stand aside for loops.** Should Ask skip an account that a loop uses when
-   its 5-hour window is nearly used? *Recommend off by default*, an adjustable
+   its 5-hour window is nearly used? *Decided: off by default*, an adjustable
    share like the usage reserve (owner 2026-12-06: reserve default 0%).
-4. **Caps.** *Recommend* 8 tool calls and 120 s per question, 60 questions a
+4. **Caps.** *Decided:* 8 tool calls and 120 s per question, 60 questions a
    day, one at a time.
-5. **Transcript retention.** *Recommend* 30 days or 500 conversations, with
-   clear and don't-keep. Alternative: 7 days, or no history.
-6. **Who may ask.** *Recommend* a person's local session only.
-7. **Lane reports.** *Recommend* Ask reads Looptender lanes' handoff outcome
+5. **Transcript retention.** *Decided:* 30 days or 500 conversations, with
+   clear and don't-keep.
+6. **Who may ask.** *Decided:* a person's local session only.
+7. **Lane reports.** *Decided:* Ask reads Looptender lanes' handoff outcome
    and summary, shown as written by the lane; BB lanes by count and state
    only.
-8. **Which changes get cards.** *Recommend* pause, stop and resume in slice 2,
+8. **Which changes get cards.** *Decided:* pause, stop and resume in slice 2,
    then handoff approval, account moves and due obligations as the core gets
    a confirm path for each. Authority, holds and grants never get a card;
    presence (Touch ID) is required where the button path requires it.
-9. **Providers.** *Recommend* Claude Code first, Codex second; others later.
+9. **Providers.** *Decided:* Claude Code first, Codex second; others later.
