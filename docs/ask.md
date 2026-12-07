@@ -2,8 +2,8 @@
 
 Ask is the question box docked on every Studio page. It explains loops,
 accounts and routes, lanes and Cortex memory from the same documents Studio
-shows, and every answer names its sources and when each was read. This is slice 1 of the Ask design (`docs/design/ask.md`, pull request #887):
-read-only questions and answers.
+shows, and every answer names its sources and when each was read. This is
+slice 1 of the [Ask design](design/ask.md): read-only questions and answers.
 It never changes anything, and it shows no action cards yet.
 
 ## Turning it on
