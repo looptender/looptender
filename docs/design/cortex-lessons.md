@@ -1,7 +1,8 @@
 # Cortex lessons: findable corrections, index upkeep and graduation to checks
 
-Status: proposal for the owner's decision. Nothing here is implemented. It
-changes no record schema, command, wake line or state file today. It works
+Status: decided by the owner on 2026-12-07 (D1–D5 below). Nothing here is
+implemented yet. The design changes no record schema, command, wake line or
+state file today; each slice does so in its own pull request. It works
 within the index-plus-search model: a short `MEMORY.md` index read first, then
 `looptender cortex recall --query` for everything else
 ([Cortex recall](../cortex-recall.md)).
@@ -65,9 +66,9 @@ A person corrects an agent: in chat, in a review, or by reverting its work.
 Today the agent appends one `observation` to the feedback records file in the
 same turn. This design adds one step: in that same turn the agent also drafts a
 **lesson proposal**. It is never written into the scanned memory directory.
-It goes to a proposals area that `cortex recall` does not scan, for example a
-hidden `.proposals/` directory in the memory directory (recall already skips
-hidden entries), or the agent's own storage. A draft is therefore never found
+It goes to the hidden `.proposals/` directory in the memory directory (D3),
+which `cortex recall` skips like every hidden entry and the index never lists.
+A draft is therefore never found
 as if it were an accepted rule.
 
 ### What a lesson looks like
@@ -147,8 +148,8 @@ fires every time its cue matches and is never resolved by acting on it. That
 needs one addition to the obligations design: `cortex due` lists a
 `person_decision` whose `fireOn` has `"standing": true` as an "applies" line,
 without resolve or defer commands, and never counts it toward the deferral
-limit. This is decision D1 below. Until it is decided and built, lessons carry
-no `fireOn` and rely on findability alone.
+limit. This is decision D1 below, decided. Until it is built, lessons carry no
+`fireOn` and rely on findability alone.
 
 ### The search probe
 
@@ -235,12 +236,14 @@ supervision's.** looptender never reads transcript text. Two layers:
    standing-commitment phrases ("from now on", "going forward", "I'll always",
    "I will never", "every time I", "next time I") and, on a match, writes the
    two proposals or withdraws the promise.
-2. **A host stop hook**, installed by the person in their own checkout. Before
-   a turn ends it matches the same fixed phrase list in the final reply. When a
-   phrase matches and no proposal was written in that turn, it blocks the turn
-   end once with a fixed message naming the phrase and the two proposals to
-   write. It runs no model and decides nothing else. The docs give a fictional
-   example; looptender registers no hook.
+2. **A host stop hook**, installed by the person in their own checkout. It is
+   the `looptender cortex check-turn` command and its stop-hook adapter,
+   designed and built in their own work; this design specifies no second
+   command and defers to that one for the phrase list, the block-once rule and
+   its log. In short: before a turn ends it matches standing-commitment
+   phrases in the final reply and, when no memory proposal was written that
+   turn, blocks the turn end once with a fixed message. It runs no model and
+   decides nothing else; looptender registers no hook.
 
 The phrase list is fixed and short on purpose. It will miss paraphrases and
 will match a quoted phrase; both are acceptable for a reminder that only asks
@@ -469,20 +472,24 @@ report; `"standing": true` in
 `cortex due` (D1); index proposals once the usage log exists; the pointer
 proposal after a graduated check is required.
 
-## Decisions for the owner
+## Decisions (decided 2026-12-07)
 
-- **D1.** Lessons as `person_decision` records with a standing `fireOn` that
-  `cortex due` lists without resolve or defer. Alternative: lessons never
-  fire and rely on search and the index alone.
-- **D2.** The starting numbers: index promotion at 5 sessions in 30 days or one
-  miss; demotion after 60 days and 50 sessions unused; a 60-line index budget;
-  `topK` of 3.
-- **D3.** Where proposals live: a hidden `.proposals/` directory in the memory
-  directory, or the proposing agent's own storage.
-- **D4.** Standing commitments: the same-turn memory and lane-rule
-  proposals, the fixed phrase list, the person-installed stop hook that blocks
-  once, and the miss rate in the usage report.
-- **D5.** Build the first slice (`cortex lesson probe`) as above.
+The owner answered "sg" to these recommendations on 2026-12-07.
+
+- **D1.** Lessons surface as `person_decision` records with a standing
+  `fireOn` (`"standing": true`) that `cortex due` lists without resolve or
+  defer commands and never counts toward the deferral limit.
+- **D2.** The starting numbers are accepted and tuned from the usage log:
+  index promotion at 5 sessions in 30 days or one miss; demotion after 60 days
+  and 50 sessions unused; a 60-line index budget; `topK` of 3.
+- **D3.** Proposals go in a hidden `.proposals/` directory inside the Cortex
+  memory directory. `cortex recall` skips it, as it skips every hidden entry,
+  and the index never carries a line for it.
+- **D4.** Standing commitments: yes. Same-turn memory and lane-rule proposals
+  and the miss rate in the usage report, with detection by
+  `looptender cortex check-turn` and its stop-hook adapter rather than a second
+  command.
+- **D5.** Build the first slice, `cortex lesson probe`, as specified above.
 
 ## What this does not establish
 
