@@ -161,7 +161,19 @@ func validAssignmentInventory(i AssignmentInventory) bool {
 	return true
 }
 func ValidAssignmentHandoff(h AssignmentHandoff) bool {
-	if !assignmentID.MatchString(h.Assignment) || h.AssignmentRevision == 0 || !validAssignmentLaneID(h.DeclaredBy) || h.DeclaredAt.IsZero() || !assignmentRefs(h.EvidenceRefs, true) || !assignmentRefs(h.RemainingRefs, false) || !assignmentRefs(h.DependencyRefs, false) {
+	return validAssignmentLaneID(h.DeclaredBy) && validHandoffBody(h)
+}
+
+func ParseLaneHandoff(b []byte, lane string) (AssignmentHandoff, error) {
+	var h AssignmentHandoff
+	if len(b) > AssignmentInputLimit || decodeGoalJSON(b, &h) != nil || lane == "" || h.DeclaredBy != lane || !validHandoffBody(h) {
+		return h, ErrAssignment
+	}
+	return h, nil
+}
+
+func validHandoffBody(h AssignmentHandoff) bool {
+	if !assignmentID.MatchString(h.Assignment) || h.AssignmentRevision == 0 || h.DeclaredAt.IsZero() || !assignmentRefs(h.EvidenceRefs, true) || !assignmentRefs(h.RemainingRefs, false) || !assignmentRefs(h.DependencyRefs, false) {
 		return false
 	}
 	switch h.Availability {

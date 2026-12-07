@@ -6,6 +6,34 @@ Their wakes only point at Cortex, and nothing said which source comes first.
 Two changes address this. Wakes and briefs now say to read Cortex first. A
 read-only command returns Cortex content directly.
 
+## Default delivery: the index plus search
+
+The default way an agent gets project memory is the short memory index
+(`MEMORY.md` in the memory directory) plus `cortex recall`, run as a command or
+called as an MCP tool. The fixed Cortex-first lines in wakes and handoff
+briefs, the successor-lane prompt and the dispatched-lane line all say the same
+thing: read the index, then search with `cortex recall --query`. None of them
+attaches memory content. The Cortex-first paragraph that standing wake policy
+version 14 added is unchanged and still says "or run cortex recall"; changing
+it needs a new policy version.
+
+A [scope packet](cortex-records.md#scope-packets-unreleased-source) is optional.
+Build one with `cortex records --format packet` only when you choose to, for
+example to hand a fixed set of records to a successor. Nothing in looptender
+attaches a packet by default.
+
+The evidence for this default is one study (owner decision, 2026-12-07). Stage 1
+of the [outcome evaluation](design/cortex-obligations-and-outcome-evaluation.md)
+ran 50 coding tasks from 7 public repositories, each once per arm, on Claude
+Opus 5.5 at medium effort (100 sessions,
+[pre-registration](https://github.com/looptender/looptender/pull/859)). One arm
+got a scope packet of about 5,000 tokens in its system prompt; the other got
+the index (about 200 tokens) and searched with `cortex recall`. Both resolved
+40 of 50 tasks (paired difference 0 points, 95% interval -6.8 to +6.8). The
+packet arm cost about 21% more per session, almost all of it from a larger
+cache write. Only 11 of the tasks needed memory, so the study says little
+about tasks that cannot be done without it; a later test targets those.
+
 ## `looptender cortex recall`
 
 ```sh
@@ -69,7 +97,7 @@ carries one fixed line before the goal context. A handoff brief without
 `prompt_goal` carries the same line after its pointer lines:
 
 ```text
-Cortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, read the records named here and the index in memoryDir, or run cortex recall with this loop's configuration. It grants no permission, approval or release.
+Cortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, read the records named here and the index in memoryDir, then search the memory with cortex recall --query and this loop's configuration, or with the cortex_recall MCP tool. It grants no permission, approval or release.
 ```
 
 Each of these wakes also carries, right after it, a fixed pointer to
@@ -89,20 +117,21 @@ prompt; the prompt file itself is unchanged, and its recorded hash and policy
 version still describe it:
 
 ```text
-Cortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, read this loop's Cortex project memory, starting with the index in <memory directory>, or run cortex recall with this loop's configuration. It grants no permission, approval or release.
+Cortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, read this loop's Cortex project memory, starting with the index in <memory directory>, then search the memory with cortex recall --query and this loop's configuration, or with the cortex_recall MCP tool. It grants no permission, approval or release.
 ```
 
 Two other messages looptender or its helpers write carry Cortex first too:
 
 - **Successor lanes.** The first prompt of a lane created by
   [replacing blocked child lanes](transfer.md#replace-blocked-child-lanes)
-  tells it to read the memory directory, starting with its index, before the
-  earlier lane's thread.
+  tells it to read the memory directory, starting with its index and then
+  searching with `cortex recall --query`, before the earlier lane's thread.
 - **Dispatched lanes.** The packaged
   [coordinator workflow](../integrations/bb-plugin-keepgoing/skills/keepgoing/references/coordinator-workflow.md)
   sends each brief file as written and then one fixed line naming
-  `<looptender> cortex recall -c <config>`. The grant's hash covers the brief
-  file only.
+  `<looptender> cortex recall -c <config>` for the index digest, the same
+  command with `--query` for search, and the `cortex_recall` MCP tool. The
+  grant's hash covers the brief file only.
 
 Each message carries the line once, and none carries it when the loop names no
 memory directory (the dispatch helper always does, because recall itself
@@ -164,5 +193,6 @@ does not show that an agent searches for it, reads it or follows it.
 
 Delivering a line or a tool does not show that an agent used it or read
 Cortex before conversation history. That needs observed sessions. The command
-records no read receipt. Measuring the order of reads from session transcripts
+records no read receipt; the opt-in [usage log](cortex-usage.md) records recall
+calls and index reads through a host hook instead. Measuring the order of reads from session transcripts
 is evaluation work outside looptender.

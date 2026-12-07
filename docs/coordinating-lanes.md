@@ -141,12 +141,15 @@ names the project's Cortex memory and asks for it first. Paste one of these,
 with the real path or configuration:
 
 ```text
-Cortex first: before searching BB threads, transcripts or session logs for context, decisions or history, read the project's Cortex memory, starting with /private/example/memory/MEMORY.md, its decisions record and the shared rules. Thread history supplements Cortex; it does not replace it.
-Cortex first: before searching conversation history, run `looptender cortex recall -c /private/example/looptender.yaml` (read-only) and read the records it names.
+Cortex first: before searching BB threads, transcripts or session logs for context, decisions or history, read the project's Cortex memory, starting with /private/example/memory/MEMORY.md, its decisions record and the shared rules, then search it with `looptender cortex recall --query TEXT` or the cortex_recall MCP tool. Thread history supplements Cortex; it does not replace it.
+Cortex first: before searching conversation history, run `looptender cortex recall -c /private/example/looptender.yaml` (read-only) for the memory index, then the same command with `--query TEXT`, or the cortex_recall MCP tool, and read the records it names.
 ```
 
 Use the first when you know the memory directory, the second when the lane
-works for a loop that names one but you do not have the path. Messages that
+works for a loop that names one but you do not have the path. The index plus
+search is the [default delivery](cortex-recall.md#default-delivery-the-index-plus-search);
+attach a scope packet only when you choose to, for example in a handoff, and
+say in the brief that it is attached. Messages that
 looptender writes itself carry an equivalent line: see
 [Cortex first in wakes](cortex-recall.md#cortex-first-in-wakes).
 
@@ -265,7 +268,9 @@ Point the coordinator at this page, or a copy of it, from its handoff file rathe
 looptender supervises the loop's own conversation. For a BB loop it also knows the loop's direct lanes by count and state, and acts on them in two cases only. The rules are in [architecture](architecture.md#rules-that-do-not-bend) and the [glossary](glossary.md); in short:
 
 - **Does:** count lanes and their states; let a working lane keep the loop from looking idle, and allow an ordinary parent wake when no child is active, without inferring completion; escalate a lane's pending question to a person; report lanes in error; retry a failed lane's turn when the loop opts in with `bb.children.retry_errored` ([lane recovery](operations.md#lane-recovery)); stop lanes when a person asks with `stop --lanes`; say in a handoff brief how many lanes were working; and, since v0.4.0 with `bb.children.record_models`, count the direct lanes in `status` by the provider, model and effort each was started with. See [BB child awareness](operations.md#bb-child-awareness).
-- **Does not:** create, message or move a lane; read a lane's message text; maintain an automatic assignment ledger or know about lanes not yet created; record or check approvals; choose a lane's model or effort; limit nesting or report size.
+- **Does not:** create, message or move a BB lane; read a lane's message text; maintain an automatic assignment ledger or know about lanes not yet created; record or check approvals; choose a lane's model or effort; limit nesting or report size.
+
+Looptender lanes are separate: when a person enables them for a loop, the loop's own session or a person can start one with `lanes spawn`, in its own worktree on a configured route. A check records how it finished and wakes the coordinator once. See [Looptender lanes](native-lanes.md).
 
 The opt-in record below adds explicit assignment evidence and an explicit awaiting-user precondition; it does not add automatic scheduling or approval authority. Remaining planned coordinator support is listed in the [roadmap](roadmap.md#coordinating-lanes-planned).
 
