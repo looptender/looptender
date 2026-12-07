@@ -118,8 +118,11 @@ func TestStudioSnapshotNamesProvidersAndLanes(t *testing.T) {
 		t.Errorf("accounts: %s", got)
 	}
 	held, live, unread := s.Loops[0], s.Loops[1], s.Loops[2]
-	if held.Account != "Grok Build" || held.ProviderName != "Grok Build" || live.ProviderName != "Antigravity" {
+	if held.Account != "Grok Build" || held.ProviderName != "Grok Build" || live.ProviderName != "Antigravity" || live.Account != "example-razor" {
 		t.Errorf("loop names: %+v %+v", held, live)
+	}
+	if got := strings.Join(s.Accounts.Items[1].Loops, ","); got != "example-live" {
+		t.Errorf("sole antigravity account loops: %q", got)
 	}
 	if held.Lanes.Availability != "stale" || live.Lanes.Availability != "available" || unread.Lanes.Availability != "unavailable" {
 		t.Errorf("availability: %q %q %q", held.Lanes.Availability, live.Lanes.Availability, unread.Lanes.Availability)
@@ -377,6 +380,101 @@ func TestStudioOpeningKey(t *testing.T) {
 	}
 	if _, _, err := state.mint("studio/../x", false); err == nil {
 		t.Error("a made-up key was accepted")
+	}
+}
+
+func TestStudioSnapshotSingleAccountProviderAttribution(t *testing.T) {
+	r := dockReport{ReadAt: dockNow, Complete: true,
+		Loops: []dockLoop{
+			{Key: "l000000000001", Name: "coord-b", State: "supervising", Provider: "acp-antigravity"},
+			{Key: "l000000000002", Name: "coord-a", State: "supervising", Provider: "acp-antigravity"},
+			{Key: "l000000000003", Name: "coord-inactive", State: "off", Provider: "acp-antigravity", Inactive: true},
+			{Key: "l000000000004", Name: "coord-archived", State: "archived", Provider: "acp-antigravity", Archived: &archiveView{}},
+			{Key: "l000000000005", Name: "coord-claude", State: "supervising", Provider: "claude-code"},
+			{Key: "l000000000006", Name: "coord-other", State: "supervising", Provider: "example-other"},
+		},
+		AccountUse: []accountuse.AccountUse{
+			{Handle: "h1", Label: "Razorback", Provider: "antigravity", QuotaState: "unavailable"},
+			{Handle: "h2", Label: "Claude Alpha", Provider: "claude-code", QuotaState: "unavailable"},
+			{Handle: "h3", Label: "Claude Beta", Provider: "claude-code", QuotaState: "unavailable"},
+		},
+	}
+	s := buildStudioSnapshot(r, "")
+	if got := strings.Join(s.Accounts.Items[0].Loops, ","); got != "coord-a,coord-b" {
+		t.Fatalf("antigravity loops: %q, want coord-a,coord-b", got)
+	}
+	if len(s.Accounts.Items[1].Loops) != 0 || len(s.Accounts.Items[2].Loops) != 0 {
+		t.Fatalf("multi-account provider must not guess: %+v %+v", s.Accounts.Items[1].Loops, s.Accounts.Items[2].Loops)
+	}
+	byName := map[string]studioLoop{}
+	for _, l := range s.Loops {
+		byName[l.Name] = l
+	}
+	if byName["coord-a"].Account != "Razorback" || byName["coord-a"].ProviderName != "Antigravity" {
+		t.Errorf("coord-a: %+v", byName["coord-a"])
+	}
+	if byName["coord-inactive"].Account != "" || byName["coord-archived"].Account != "" {
+		t.Errorf("inactive/archived must not be attributed: %+v %+v", byName["coord-inactive"], byName["coord-archived"])
+	}
+	if byName["coord-claude"].Account != "" || byName["coord-other"].Account != "" {
+		t.Errorf("ambiguous/unknown provider must not be attributed: %+v %+v", byName["coord-claude"], byName["coord-other"])
+	}
+}
+
+func TestStudioSnapshotLaneTitlesRespectIdentifiers(t *testing.T) {
+	w, d := newStudioWorld(t, "")
+	rec := w.request(http.MethodGet, studioSnapshotPath, "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("default snapshot: %d %s", rec.Code, rec.Body)
+	}
+	var redacted studioSnapshot
+	if err := json.Unmarshal(rec.Body.Bytes(), &redacted); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range redacted.Loops {
+		for _, ln := range l.Lanes.Items {
+			if ln.Title != "" {
+				t.Errorf("default api/v2/snapshot leaked lane title %q", ln.Title)
+			}
+		}
+	}
+	recIDs := w.request(http.MethodGet, studioSnapshotPath+"?identifiers=1", "", nil)
+	if recIDs.Code != http.StatusOK {
+		t.Fatalf("identifiers snapshot: %d %s", recIDs.Code, recIDs.Body)
+	}
+	var withIDs studioSnapshot
+	if err := json.Unmarshal(recIDs.Body.Bytes(), &withIDs); err != nil {
+		t.Fatal(err)
+	}
+	localRaw, err := studioBackend{api: w.h.studio, handler: w.h}.Snapshot(context.Background())
+	if err != nil {
+		t.Fatalf("local studio snapshot: %v", err)
+	}
+	var local studioSnapshot
+	if err := json.Unmarshal(localRaw, &local); err != nil {
+		t.Fatal(err)
+	}
+	_ = d
+	if len(local.Loops) != len(withIDs.Loops) {
+		t.Fatalf("local loops %d != identifiers loops %d", len(local.Loops), len(withIDs.Loops))
+	}
+	sawWithIDs, sawLocal := false, false
+	for _, l := range withIDs.Loops {
+		for _, ln := range l.Lanes.Items {
+			if ln.Title != "" {
+				sawWithIDs = true
+			}
+		}
+	}
+	for _, l := range local.Loops {
+		for _, ln := range l.Lanes.Items {
+			if ln.Title != "" {
+				sawLocal = true
+			}
+		}
+	}
+	if !sawWithIDs || !sawLocal {
+		t.Fatalf("expected non-empty lane titles with identifiers: withIDs=%v local=%v", sawWithIDs, sawLocal)
 	}
 }
 

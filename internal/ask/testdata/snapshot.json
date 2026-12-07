@@ -1,0 +1,12 @@
+{"schemaVersion":2,"readAt":"2026-12-07T09:00:00Z","complete":true,"summary":{"loops":3,"working":1,"needsYou":2,"atLimit":0,"lanes":2,"inactive":0,"archived":0},
+"needsYou":[
+{"key":"k1","loop":"example docs","kind":"awaiting_user","reason":"asks which docs page to retire first","actions":["resume"]},
+{"key":"k3","loop":"example billing","kind":"held","reason":"stopped after an unknown outcome","actions":["resume"]}],
+"loops":[
+{"key":"k1","name":"example docs","state":"awaiting_user","phrase":"waiting for you","reason":"asks which docs page to retire first","needsYou":true,"provider":"claude-code","model":"claude-opus-5-5","account":"Example A","supervisor":"running","can":["pause","stop","resume"],"lanes":{"availability":"known","usage":"","items":[],"omitted":0},"inactive":false,"archived":false},
+{"key":"k2","name":"example api","state":"working","phrase":"working","reason":"","needsYou":false,"provider":"claude-code","model":"claude-opus-5-5","account":"Example B","supervisor":"running","can":["pause","stop"],"lanes":{"availability":"known","usage":"","items":[{"number":1,"state":"working","phrase":"working","title":"example api · tests"},{"number":2,"state":"idle","phrase":"idle","title":"example api · docs"}],"omitted":0},"inactive":false,"archived":false},
+{"key":"k3","name":"example billing","state":"held","phrase":"held","reason":"stopped after an unknown outcome","needsYou":true,"provider":"codex","model":"gpt-6-sol","account":"Example C","supervisor":"running","can":["resume"],"lanes":{"availability":"known","usage":"","items":[],"omitted":0},"inactive":false,"archived":false}],
+"accounts":{"state":"known","complete":true,"items":[
+{"id":"acct-a","label":"Example A","provider":"claude-code","state":"ok","loops":["example docs"],"windows":[{"name":"5-hour","kind":"session","usedPercent":22,"remainingPercent":78,"burn":{"state":"steady"}},{"name":"weekly","kind":"weekly","usedPercent":61,"remainingPercent":39,"burn":{"state":"steady"}}]},
+{"id":"acct-b","label":"Example B","provider":"claude-code","state":"ok","loops":["example api"],"windows":[{"name":"weekly","kind":"weekly","usedPercent":18,"remainingPercent":82,"burn":{"state":"steady"}}]}]},
+"work":[{"key":"k2","lanes":[{"id":"lane-tests","state":"settled","outcome":"pr_opened","route":"example-opus"}]}]}

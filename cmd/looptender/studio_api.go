@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -159,12 +160,13 @@ type studioSnapshot struct {
 }
 
 type studioInfo struct {
-	SchemaVersion int    `json:"schemaVersion"`
-	Build         string `json:"build,omitempty"`
-	Changes       string `json:"changes"`
-	Person        bool   `json:"person"`
-	Presence      bool   `json:"presence"`
-	Form          string `json:"form,omitempty"`
+	SchemaVersion int            `json:"schemaVersion"`
+	Build         string         `json:"build,omitempty"`
+	Changes       string         `json:"changes"`
+	Person        bool           `json:"person"`
+	Presence      bool           `json:"presence"`
+	Form          string         `json:"form,omitempty"`
+	Ask           *studioAskInfo `json:"ask,omitempty"`
 }
 
 func studioLoopName(l dockLoop) string {
@@ -196,6 +198,7 @@ func studioCan(can []string) []string {
 func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	out := studioSnapshot{SchemaVersion: studioSchemaVersion, ReadAt: r.ReadAt, Complete: r.Complete, Build: build,
 		NeedsYou: []studioNeed{}, Loops: []studioLoop{}}
+	out.Accounts = studioAccountsOf(r.AccountUse, r.accountOrder, r.accountDefaultRouteOrder, r.accountReserves)
 	accountOf := map[string]string{}
 	for _, a := range r.AccountUse {
 		for _, lu := range a.Loops {
@@ -203,6 +206,31 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 				accountOf[lu.Loop] = studioAccountLabel(a.Label, a.Provider)
 			}
 		}
+	}
+	byProvider := map[string][]int{}
+	for i, a := range out.Accounts.Items {
+		if p := studioCanonicalProvider(a.Provider); p != "" {
+			byProvider[p] = append(byProvider[p], i)
+		}
+	}
+	modifiedAccounts := map[int]bool{}
+	for _, l := range r.Loops {
+		if accountOf[l.Name] != "" || l.Archived != nil || l.Inactive {
+			continue
+		}
+		p := studioCanonicalProvider(l.Provider)
+		if p == "" || len(byProvider[p]) != 1 {
+			continue
+		}
+		idx := byProvider[p][0]
+		accountOf[l.Name] = out.Accounts.Items[idx].Label
+		if !slices.Contains(out.Accounts.Items[idx].Loops, l.Name) {
+			out.Accounts.Items[idx].Loops = append(out.Accounts.Items[idx].Loops, l.Name)
+			modifiedAccounts[idx] = true
+		}
+	}
+	for idx := range modifiedAccounts {
+		sort.Strings(out.Accounts.Items[idx].Loops)
 	}
 	can := map[string][]string{}
 	needs := map[string]bool{}
@@ -257,7 +285,6 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 		out.NeedsYou = append(out.NeedsYou, studioNeed{Key: n.Key, Loop: n.Loop, Kind: n.Kind, Waiting: n.Waiting, By: n.By, Reason: n.Reason, Since: n.Since, Actions: actions})
 	}
 	out.Summary.NeedsYou = len(out.NeedsYou)
-	out.Accounts = studioAccountsOf(r.AccountUse, r.accountOrder, r.accountDefaultRouteOrder, r.accountReserves)
 	out.Work = buildStudioWork(r, studioNativeLanes{})
 	return out
 }
@@ -443,6 +470,7 @@ type studioAPI struct {
 	root    *os.Root
 
 	memory *studioMemory
+	ask    *studioAsk
 	work   *studioWorkReader
 	skills *studioSkillSource
 	pages  http.Handler
@@ -528,6 +556,9 @@ func studioInfoFor(h *panelHandler, session string) studioInfo {
 		info.Presence = info.Person && localPresence.Available() == nil
 		info.Form = c.prepareValue(session)
 	}
+	if h.studio != nil {
+		info.Ask = h.studio.ask.info(studioAskPerson(h, session))
+	}
 	return info
 }
 
@@ -552,6 +583,8 @@ func (s *studioAPI) serveGet(w http.ResponseWriter, r *http.Request, h *panelHan
 		s.serveEmbedded(w, r, rest)
 	case strings.HasPrefix(rest, studioPagePrefix):
 		s.servePage(w, r, strings.TrimPrefix(rest, studioPagePrefix))
+	case isStudioAskPath(rest):
+		s.ask.serveGet(w, r, h, rest, session)
 	case s.serveMemory(w, r, rest):
 	case s.serveWork(w, r, rest):
 	case s.serveSkills(w, r, rest):
