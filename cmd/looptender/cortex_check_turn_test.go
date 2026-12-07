@@ -63,11 +63,16 @@ func checkTurnLine(t *testing.T, entry map[string]any) string {
 
 func writeCheckTurnTranscript(t *testing.T, reply string, extra ...string) string {
 	t.Helper()
+	return writeCheckTurnTranscriptFrom(t, "Please keep the docs check in mind.", reply, extra...)
+}
+
+func writeCheckTurnTranscriptFrom(t *testing.T, person, reply string, extra ...string) string {
+	t.Helper()
 	ts := func(d time.Duration) string { return checkTurnStart.Add(d).Format(time.RFC3339Nano) }
 	lines := []string{
 		checkTurnLine(t, map[string]any{"type": "user", "timestamp": ts(-time.Hour), "message": map[string]any{"role": "user", "content": "An earlier fictional prompt."}}),
 		checkTurnLine(t, map[string]any{"type": "assistant", "timestamp": ts(-59 * time.Minute), "message": map[string]any{"content": []any{map[string]any{"type": "text", "text": "I'll always say this in the earlier turn."}}}}),
-		checkTurnLine(t, map[string]any{"type": "user", "timestamp": ts(0), "message": map[string]any{"role": "user", "content": "Please keep the docs check in mind."}}),
+		checkTurnLine(t, map[string]any{"type": "user", "timestamp": ts(0), "message": map[string]any{"role": "user", "content": person}}),
 		checkTurnLine(t, map[string]any{"type": "user", "isMeta": true, "timestamp": ts(time.Second), "message": map[string]any{"content": "a fictional meta entry"}}),
 		checkTurnLine(t, map[string]any{"type": "assistant", "timestamp": ts(2 * time.Second), "message": map[string]any{"content": []any{map[string]any{"type": "tool_use", "name": "Bash", "input": map[string]any{"command": "true"}}}}}),
 		checkTurnLine(t, map[string]any{"type": "user", "timestamp": ts(3 * time.Second), "message": map[string]any{"content": []any{map[string]any{"type": "tool_result", "content": "ok"}}}}),
@@ -183,7 +188,7 @@ func TestCortexCheckTurnCore(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &r); err != nil {
 		t.Fatalf("json: %v %q", err, out)
 	}
-	if code != exitUnrecordedCommitment || r.Status != "unrecorded_commitment" || len(r.Phrases) != 1 || r.Phrases[0] != "from now on" || len(r.CheckedPaths) != 1 || r.CheckedPaths[0] != f.memoryDir {
+	if code != exitUnrecordedTurn || r.Status != "unrecorded_commitment" || len(r.Phrases) != 1 || r.Phrases[0] != "from now on" || len(r.CheckedPaths) != 1 || r.CheckedPaths[0] != f.memoryDir {
 		t.Fatalf("unrecorded: code %d %+v", code, r)
 	}
 
@@ -248,5 +253,76 @@ func TestCortexHookPrintClaudeCode(t *testing.T) {
 	}
 	if code, _, _ := runCLIForCortexInitTest("cortex", "hook", "print", "other-harness"); code != exitUsage {
 		t.Fatalf("unknown harness: %d", code)
+	}
+}
+
+func TestCortexCheckTurnCorrections(t *testing.T) {
+	f := newCheckTurnFixture(t)
+	cases := []struct {
+		name      string
+		person    string
+		touchAt   time.Time
+		active    bool
+		wantBlock bool
+	}{
+		{name: "correction without a memory change blocks", person: "why did you open the example PR without running the linter", wantBlock: true},
+		{name: "standing don't blocks", person: "please don't squash the example branch again", wantBlock: true},
+		{name: "correction with a memory change passes", person: "I told you to keep the example notes short", touchAt: checkTurnStart.Add(3 * time.Second)},
+		{name: "plain question passes", person: "why does the example cache miss on Mondays?"},
+		{name: "don't worry passes", person: "don't worry about the example flake"},
+		{name: "quoted correction passes", person: "the example docs quote \"why did you do that\" as a sample"},
+		{name: "agent message passes", person: "[bb message from thread:thr_example] why did you skip the example step again"},
+		{name: "stop hook already active passes", person: "why did you open the example PR without running the linter", active: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f.touch(t, checkTurnStart.Add(-24*time.Hour))
+			if !tc.touchAt.IsZero() {
+				f.touch(t, tc.touchAt)
+			}
+			transcript := writeCheckTurnTranscriptFrom(t, tc.person, checkTurnPlain)
+			payload := checkTurnLine(t, map[string]any{"transcript_path": transcript, "stop_hook_active": tc.active, "cwd": f.repo})
+			code, out, errOut := runCheckTurnWithStdin(t, payload, "--hook", "claude-code-stop")
+			if code != exitOK || errOut != "" {
+				t.Fatalf("hook exit %d stderr %q", code, errOut)
+			}
+			if !tc.wantBlock {
+				if out != "" {
+					t.Fatalf("want no output, got %q", out)
+				}
+				return
+			}
+			var got struct{ Decision, Reason string }
+			if err := json.Unmarshal([]byte(out), &got); err != nil || got.Decision != "block" {
+				t.Fatalf("want block, got %q", out)
+			}
+			for _, want := range []string{"reads as a correction", f.memoryDir, ".proposals/", "If it is not a correction"} {
+				if !strings.Contains(got.Reason, want) {
+					t.Fatalf("reason %q lacks %q", got.Reason, want)
+				}
+			}
+		})
+	}
+
+	since := checkTurnStart.Format(time.RFC3339)
+	f.touch(t, checkTurnStart.Add(-24*time.Hour))
+	code, out, _ := runCheckTurnWithStdin(t, "you forgot the example changelog entry", "--message-file", "-", "--since", since, "--project", f.repo, "--json")
+	var r struct {
+		Status      string   `json:"status"`
+		Phrases     []string `json:"phrases"`
+		Corrections []string `json:"corrections"`
+	}
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		t.Fatalf("json: %v %q", err, out)
+	}
+	if code != exitUnrecordedTurn || r.Status != "unrecorded_correction" || len(r.Phrases) != 0 || len(r.Corrections) != 1 || r.Corrections[0] != "you forgot" {
+		t.Fatalf("unrecorded correction: code %d %+v", code, r)
+	}
+	code, out, _ = runCheckTurnWithStdin(t, "", "--message", "you forgot the example changelog entry", "--since", since, "--project", f.repo)
+	if code != exitUnrecordedTurn || !strings.HasPrefix(out, "unrecorded correction (\"you forgot\")") {
+		t.Fatalf("text output: %d %q", code, out)
+	}
+	if code, _, _ := runCheckTurnWithStdin(t, "", "--text-file", "-", "--message-file", "-", "--since", since); code != exitUsage {
+		t.Fatalf("two standard inputs: want usage exit, got %d", code)
 	}
 }

@@ -20,7 +20,7 @@ func TestCortexCheckTurnUsesTheLoopsMemoryDirectory(t *testing.T) {
 		t.Fatalf("set: %s", errs)
 	}
 	code, out, _ := f.run("cortex", "check-turn", "--text", checkTurnCommitted, "--since", since, "--json")
-	if code != exitUnrecordedCommitment || !strings.Contains(out, `"checkedPaths":["`+memDir+`"]`) {
+	if code != exitUnrecordedTurn || !strings.Contains(out, `"checkedPaths":["`+memDir+`"]`) {
 		t.Fatalf("unrecorded: %d %q", code, out)
 	}
 	note := filepath.Join(memDir, "coordinator", "DECISIONS.md")

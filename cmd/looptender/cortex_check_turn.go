@@ -16,11 +16,11 @@ import (
 )
 
 const (
-	exitUnrecordedCommitment = 3
-	checkTurnMaxInputBytes   = 16 << 20
-	checkTurnHookClaudeStop  = "claude-code-stop"
-	cortexCheckTurnUsage     = "usage: looptender cortex check-turn (--text TEXT | --text-file FILE|-) --since RFC3339 [-c looptender.yaml | --project DIR] [--json]\n       looptender cortex check-turn --hook claude-code-stop [-c looptender.yaml | --project DIR]"
-	cortexHookUsage          = "usage: looptender cortex hook print claude-code [-c looptender.yaml]"
+	exitUnrecordedTurn      = 3
+	checkTurnMaxInputBytes  = 16 << 20
+	checkTurnHookClaudeStop = "claude-code-stop"
+	cortexCheckTurnUsage    = "usage: looptender cortex check-turn [--text TEXT | --text-file FILE|-] [--message TEXT | --message-file FILE|-] --since RFC3339 [-c looptender.yaml | --project DIR] [--json]\n       looptender cortex check-turn --hook claude-code-stop [-c looptender.yaml | --project DIR]"
+	cortexHookUsage         = "usage: looptender cortex hook print claude-code [-c looptender.yaml]"
 )
 
 var checkTurnStdin io.Reader = os.Stdin
@@ -42,6 +42,8 @@ func cortexCheckTurnCommand(e env, args []string) int {
 	fl.SetOutput(io.Discard)
 	text := fl.String("text", "", "the assistant text of the turn")
 	textFile := fl.String("text-file", "", "file holding the assistant text of the turn, or - for standard input")
+	message := fl.String("message", "", "the person's message that began the turn")
+	messageFile := fl.String("message-file", "", "file holding the person's message, or - for standard input")
 	since := fl.String("since", "", "when the turn began, RFC 3339")
 	cfgPath := fl.String("c", "", "loop configuration naming the memory directory")
 	project := fl.String("project", "", "project directory registered with cortex init (default: the working directory)")
@@ -60,13 +62,17 @@ func cortexCheckTurnCommand(e env, args []string) int {
 		return exitUsage
 	}
 	if *hook != "" {
-		if *hook != checkTurnHookClaudeStop || *text != "" || *textFile != "" || *since != "" || *asJSON {
+		if *hook != checkTurnHookClaudeStop || *text != "" || *textFile != "" || *message != "" || *messageFile != "" || *since != "" || *asJSON {
 			e.errf("%s", cortexCheckTurnUsage)
 			return exitUsage
 		}
 		return claudeStopHook(e, *cfgPath, *project)
 	}
-	if (*text == "") == (*textFile == "") || *since == "" {
+	if (*text != "" && *textFile != "") || (*message != "" && *messageFile != "") || (*textFile == "-" && *messageFile == "-") || *since == "" {
+		e.errf("%s", cortexCheckTurnUsage)
+		return exitUsage
+	}
+	if *text == "" && *textFile == "" && *message == "" && *messageFile == "" {
 		e.errf("%s", cortexCheckTurnUsage)
 		return exitUsage
 	}
@@ -82,15 +88,22 @@ func cortexCheckTurnCommand(e env, args []string) int {
 			return exitFailed
 		}
 	}
+	person := *message
+	if *messageFile != "" {
+		if person, err = readCheckTurnText(*messageFile); err != nil {
+			e.errf("cortex check-turn: %v", err)
+			return exitFailed
+		}
+	}
 	target, err := resolveCheckTurnTarget(*cfgPath, *project)
 	if err != nil {
 		e.errf("cortex check-turn: %v", err)
 		return exitFailed
 	}
-	result := turncheck.Check(body, start, target.paths)
+	result := turncheck.Check(body, person, start, target.paths)
 	writeCheckTurnResult(e, result, target, *asJSON)
-	if result.Status == turncheck.StatusUnrecorded {
-		return exitUnrecordedCommitment
+	if result.Unrecorded() {
+		return exitUnrecordedTurn
 	}
 	return exitOK
 }
@@ -124,13 +137,24 @@ func writeCheckTurnResult(e env, r turncheck.Result, target checkTurnTarget, asJ
 		return
 	}
 	switch {
-	case len(r.Phrases) == 0:
-		fmt.Fprintln(e.stdout, "ok: no standing commitment found")
+	case !r.Flagged():
+		fmt.Fprintln(e.stdout, "ok: no standing commitment or correction found")
 	case r.Status == turncheck.StatusOK:
-		fmt.Fprintf(e.stdout, "ok: commitment (%s) with a memory change since the turn began: %s\n", quotedPhrases(r.Phrases), r.ChangedPath)
+		fmt.Fprintf(e.stdout, "ok: %s with a memory change since the turn began: %s\n", flaggedSummary(r), r.ChangedPath)
 	default:
-		fmt.Fprintf(e.stdout, "unrecorded commitment (%s): nothing in %s changed since the turn began\n", quotedPhrases(r.Phrases), target.memoryDir)
+		fmt.Fprintf(e.stdout, "unrecorded %s: nothing in %s changed since the turn began\n", flaggedSummary(r), target.memoryDir)
 	}
+}
+
+func flaggedSummary(r turncheck.Result) string {
+	var parts []string
+	if len(r.Phrases) > 0 {
+		parts = append(parts, "commitment ("+quotedPhrases(r.Phrases)+")")
+	}
+	if len(r.Corrections) > 0 {
+		parts = append(parts, "correction ("+quotedPhrases(r.Corrections)+")")
+	}
+	return strings.Join(parts, " and ")
 }
 
 func quotedPhrases(phrases []string) string {
@@ -158,7 +182,7 @@ func claudeStopHook(e env, cfgPath, project string) int {
 	if last := strings.TrimSpace(p.LastAssistantMessage); last != "" && !strings.Contains(text, last) {
 		text += "\n\n" + last
 	}
-	if len(turncheck.Commitments(text)) == 0 {
+	if len(turncheck.Commitments(text)) == 0 && len(turncheck.Corrections(turn.Person)) == 0 {
 		return exitOK
 	}
 	if project == "" && cfgPath == "" {
@@ -168,14 +192,14 @@ func claudeStopHook(e env, cfgPath, project string) int {
 	if err != nil {
 		return exitOK
 	}
-	result := turncheck.Check(text, turn.Start, target.paths)
-	if result.Status != turncheck.StatusUnrecorded {
+	result := turncheck.Check(text, turn.Person, turn.Start, target.paths)
+	if !result.Unrecorded() {
 		return exitOK
 	}
 	b, err := json.Marshal(struct {
 		Decision string `json:"decision"`
 		Reason   string `json:"reason"`
-	}{"block", checkTurnBlockReason(result.Phrases, target.memoryDir)})
+	}{"block", checkTurnBlockReason(result, target.memoryDir)})
 	if err != nil {
 		return exitOK
 	}
@@ -183,11 +207,17 @@ func claudeStopHook(e env, cfgPath, project string) int {
 	return exitOK
 }
 
-func checkTurnBlockReason(phrases []string, memoryDir string) string {
+func checkTurnBlockReason(r turncheck.Result, memoryDir string) string {
+	if len(r.Phrases) == 0 {
+		return fmt.Sprintf("Looptender Cortex check: the person's message reads as a correction (matched %s), and nothing in %s has changed since the turn began. "+
+			"If it corrects how you work, record the lesson there (a note and its line in MEMORY.md, or a proposal in .proposals/) before you stop. "+
+			"If it is not a correction (a question, a one-off fix already done, or quoted text), say so in one line; the next stop is let through.",
+			quotedPhrases(r.Corrections), memoryDir)
+	}
 	return fmt.Sprintf("Looptender Cortex check: this turn reads as a standing commitment (matched %s), and nothing in %s has changed since the turn began. "+
 		"If it is a standing commitment, record it there (a note and its line in MEMORY.md) before you stop. "+
 		"If it is not (a one-off promise, a quotation, or text about this check), say so in one line; the next stop is let through.",
-		quotedPhrases(phrases), memoryDir)
+		quotedPhrases(r.Phrases), memoryDir)
 }
 
 func resolveCheckTurnTarget(cfgPath, project string) (checkTurnTarget, error) {

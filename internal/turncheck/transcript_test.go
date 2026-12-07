@@ -94,14 +94,24 @@ func TestCheckCountsOnlyChangesAtOrAfterTurnStart(t *testing.T) {
 		set(p, start.Add(-time.Second))
 	}
 	text := "From now on I'll keep the example notes short."
-	if r := Check(text, start, []string{dir}); r.Status != StatusUnrecorded {
+	if r := Check(text, "", start, []string{dir}); r.Status != StatusUnrecorded {
 		t.Fatalf("before start: %+v", r)
 	}
 	set(note, start)
-	if r := Check(text, start, []string{dir}); r.Status != StatusOK || r.ChangedPath != note {
+	if r := Check(text, "", start, []string{dir}); r.Status != StatusOK || r.ChangedPath != note {
 		t.Fatalf("at start: %+v", r)
 	}
-	if r := Check("The example build passed.", start.Add(time.Hour), []string{dir}); r.Status != StatusOK || len(r.Phrases) != 0 {
+	if r := Check("The example build passed.", "", start.Add(time.Hour), []string{dir}); r.Status != StatusOK || len(r.Phrases) != 0 {
 		t.Fatalf("no commitment: %+v", r)
+	}
+	correction := "why did you push to the example branch without asking"
+	if r := Check("Pushed it.", correction, start.Add(time.Hour), []string{dir}); r.Status != StatusUnrecordedCorrection || len(r.Corrections) != 1 || r.Corrections[0] != "why did you" {
+		t.Fatalf("correction: %+v", r)
+	}
+	if r := Check(text, correction, start.Add(time.Hour), []string{dir}); r.Status != StatusUnrecorded || len(r.Corrections) != 1 {
+		t.Fatalf("commitment and correction: %+v", r)
+	}
+	if r := Check("Pushed it.", correction, start, []string{dir}); r.Status != StatusOK || r.ChangedPath != note {
+		t.Fatalf("correction with a memory change: %+v", r)
 	}
 }

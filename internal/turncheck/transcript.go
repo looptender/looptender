@@ -27,8 +27,9 @@ var (
 )
 
 type Turn struct {
-	Start time.Time
-	Text  string
+	Start  time.Time
+	Text   string
+	Person string
 }
 
 type transcriptEntry struct {
@@ -64,13 +65,14 @@ func ClaudeCodeTurn(path string, maxScanBytes int64) (Turn, error) {
 	var found *Turn
 	visit := func(line []byte) bool {
 		start, text, boundary := readEntry(line)
+		if boundary {
+			found = &Turn{Start: start, Person: text}
+			return true
+		}
 		if text != "" {
 			texts = append(texts, text)
 		}
-		if boundary {
-			found = &Turn{Start: start}
-		}
-		return boundary
+		return false
 	}
 	if err := eachLineFromEnd(f, info.Size(), maxScanBytes, visit); err != nil {
 		return Turn{}, err
@@ -143,7 +145,9 @@ func readEntry(line []byte) (time.Time, string, bool) {
 		if err != nil {
 			return time.Time{}, "", false
 		}
-		return ts, "", true
+		var person string
+		_ = json.Unmarshal(e.Message.Content, &person)
+		return ts, person, true
 	}
 	return time.Time{}, "", false
 }

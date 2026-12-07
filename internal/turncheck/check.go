@@ -9,9 +9,10 @@ import (
 )
 
 const (
-	StatusOK          = "ok"
-	StatusUnrecorded  = "unrecorded_commitment"
-	maxEntriesChecked = 50000
+	StatusOK                   = "ok"
+	StatusUnrecorded           = "unrecorded_commitment"
+	StatusUnrecordedCorrection = "unrecorded_correction"
+	maxEntriesChecked          = 50000
 )
 
 var errStopWalk = errors.New("stop walk")
@@ -19,27 +20,36 @@ var errStopWalk = errors.New("stop walk")
 type Result struct {
 	Status       string   `json:"status"`
 	Phrases      []string `json:"phrases"`
+	Corrections  []string `json:"corrections"`
 	CheckedPaths []string `json:"checkedPaths"`
 	ChangedPath  string   `json:"changedPath,omitempty"`
 }
 
-func Check(text string, turnStart time.Time, memoryPaths []string) Result {
-	r := Result{Status: StatusOK, Phrases: Commitments(text), CheckedPaths: memoryPaths}
-	if r.Phrases == nil {
-		r.Phrases = []string{}
-	}
+func Check(text, person string, turnStart time.Time, memoryPaths []string) Result {
+	r := Result{Status: StatusOK, Phrases: Commitments(text), Corrections: Corrections(person), CheckedPaths: memoryPaths}
 	if r.CheckedPaths == nil {
 		r.CheckedPaths = []string{}
 	}
-	if len(r.Phrases) == 0 {
+	if !r.Flagged() {
 		return r
 	}
 	if changed := ChangedSince(memoryPaths, turnStart); changed != "" {
 		r.ChangedPath = changed
 		return r
 	}
-	r.Status = StatusUnrecorded
+	r.Status = StatusUnrecordedCorrection
+	if len(r.Phrases) > 0 {
+		r.Status = StatusUnrecorded
+	}
 	return r
+}
+
+func (r Result) Flagged() bool {
+	return len(r.Phrases) > 0 || len(r.Corrections) > 0
+}
+
+func (r Result) Unrecorded() bool {
+	return r.Status == StatusUnrecorded || r.Status == StatusUnrecordedCorrection
 }
 
 func ChangedSince(paths []string, since time.Time) string {
