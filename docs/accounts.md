@@ -26,8 +26,8 @@ before you click (`Full mode`, `Controls mode`, `Read-only mode`, or
 `Read-only dock`), keeps explanatory help and manual check commands folded, and
 separates per-card secondary identity/model details behind disclosure. In
 controls or read-only modes, unavailable sign-in and selection-review actions
-offer an explicit guidance panel naming macOS menu entry (**Open Management
-Panel…** or **Manage Account in Panel…**) and terminal restart commands rather
+offer an explicit guidance panel naming the macOS account submenu entry
+(**Manage Account in Panel…**) and terminal restart commands rather
 than dead-end action buttons. Sign-in actions and non-full guidance also render
 independently alongside any retained active, ended, or rejected historical quota
 without discarding cached readings or provenance. In v0.4.0, the panel and menu can service explicitly enabled

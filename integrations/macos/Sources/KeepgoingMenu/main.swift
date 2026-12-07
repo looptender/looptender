@@ -348,9 +348,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .connectAccount(let id):
             openWithControls(accountID: id)
             return
-        case .openPanelWithChanges:
-            openWithControls()
-            return
         default:
             break
         }
@@ -463,7 +460,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    func openWithControls(accountID: String? = nil) {
+    func openWithControls(accountID: String) {
         let work = busy.begin()
         DispatchQueue.global(qos: .userInitiated).async { [self] in
             let fresh = try? client.panelStatus()
@@ -475,21 +472,21 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     busy.end(work)
                     return
                 }
-                if let confirmation = ConfirmationBuilder.openWithControls(status) {
+                if let confirmation = ConfirmationBuilder.openWithControls(status, accountID: accountID) {
                     guard ask(confirmation) != nil else { busy.end(work); return }
                 }
                 let restart = status.requiresManagementRestart
                 DispatchQueue.global(qos: .userInitiated).async { [self] in
                     if restart, (try? client.open(.stopPanel)) == nil {
                         DispatchQueue.main.async { [self] in
-                            tell("The looptender panel could not be stopped", "Run keepgoing panel stop in a terminal to see why, then keepgoing panel --allow-changes. Your loops are not affected.")
+                            tell("The looptender panel could not be stopped", "Run keepgoing panel stop in a terminal to see why, then keepgoing panel --allow-changes --account \(accountID). Your loops are not affected.")
                             busy.end(work)
                             refresh()
                         }
                         return
                     }
                     DispatchQueue.main.async { [self] in
-                        run(accountID.map { .openAccountWithChanges(id: $0) } ?? .openPanelWithChanges)
+                        run(.openAccountWithChanges(id: accountID))
                         busy.end(work)
                     }
                 }
@@ -505,7 +502,12 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 defer { busy.end(work) }
                 if failed {
                     let stopping = command == .stopPanel
-                    let opener = command == .openPanelWithChanges ? "keepgoing panel --allow-changes" : command == .openStudio ? "keepgoing panel --studio" : "keepgoing panel"
+                    let opener: String
+                    switch command {
+                    case .openAccountWithChanges(let id): opener = "keepgoing panel --allow-changes --account \(id)"
+                    case .openStudio: opener = "keepgoing panel --studio"
+                    default: opener = "keepgoing panel"
+                    }
                     notice = stopping ? "The panel could not be stopped. Run keepgoing panel stop in a terminal." : "The panel could not be opened. Run \(opener) in a terminal."
                     let alert = NSAlert()
                     alert.messageText = stopping ? "The looptender panel could not be stopped" : "The looptender panel could not be opened"

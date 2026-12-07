@@ -126,7 +126,6 @@ final class MenuTests: XCTestCase {
         XCTAssertEqual(MenuBuilder.arguments(.openStudio), ["panel", "--studio"])
         XCTAssertEqual(MenuBuilder.arguments(.openPanel), ["panel"])
         XCTAssertEqual(MenuBuilder.arguments(.openLoop(key: key)), ["panel", "--loop", key])
-        XCTAssertEqual(MenuBuilder.arguments(.openPanelWithChanges), ["panel", "--allow-changes"])
         XCTAssertEqual(MenuBuilder.arguments(.stopPanel), ["panel", "stop"])
         for action in LoopAction.allCases {
             XCTAssertEqual(MenuBuilder.arguments(.review(action, key: key)), ["client", "review", action.rawValue, "--loop", key, "--json"])
@@ -180,19 +179,13 @@ final class MenuTests: XCTestCase {
         XCTAssertFalse(MenuBuilder.sameShape(MenuBuilder.build(.read(list([loop(["pause", "stop"])]), at: now), now: now).rows, other))
     }
 
-    func testManagementEntryIsSeparateAndRequiresAuthorityDisclosure() {
-        func rows(_ status: PanelStatus?) -> [MenuCommand?] { MenuBuilder.build(.read(three, at: now), now: now, panel: status).rows.map(\.command) }
-        for s in [nil, PanelStatus(schemaVersion: 1, running: false, idleRemainingSeconds: nil)] {
-            XCTAssertFalse(rows(s).contains(.openPanelWithChanges))
-        }
+    func testTopLevelMenuOpensStudioAndOmitsManagementButton() {
         var status = PanelStatus(schemaVersion: 1, running: false, idleRemainingSeconds: nil)
         status.exposure = "While changes are allowed, anyone who can use this browser window can pause, stop and resume loops."
         let model = MenuBuilder.build(.read(three, at: now), now: now, panel: status)
         XCTAssertEqual(model.rows.first?.command, .openStudio)
-        XCTAssertEqual(model.rows.filter { $0.command == .openPanelWithChanges }.map(\.title), ["Open Management Panel…"])
+        XCTAssertFalse(model.rows.contains { $0.title.contains("Management") })
         XCTAssertEqual(model.rows.first { $0.command == .openPanel }?.accessibilityHelp, "Opens the older looptender panel. It stays until Studio does everything it does.")
-        XCTAssertEqual(MenuBuilder.arguments(.openPanelWithChanges), ["panel", "--allow-changes"])
-        XCTAssertEqual(MenuBuilder.updateMode(shown: MenuBuilder.build(.read(three, at: now), now: now).rows, next: model.rows, itemCount: model.rows.count - 1, menuOpen: true, hasHighlight: true), .deferred)
     }
 
     func testBadgeAndNeedsLine() {

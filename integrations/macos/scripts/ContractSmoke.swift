@@ -42,7 +42,8 @@ import Foundation
             fatalError("confirmation mismatch")
         }
         let status = try client.panelStatus()
-        guard !status.running, let exposure = status.exposure, ConfirmationBuilder.openWithControls(status)?.informativeText.contains(exposure) == true else {
+        guard !status.running, let exposure = status.exposure,
+              ConfirmationBuilder.openWithControls(status, accountID: "0123456789abcdef0123456789abcdef")?.informativeText.contains(exposure) == true else {
             fatalError("panel status contract mismatch")
         }
         print("Native client read the real CLI contract for a disabled fixture loop, and its stop review")
