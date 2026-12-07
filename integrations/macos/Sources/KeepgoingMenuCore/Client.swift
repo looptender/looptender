@@ -83,7 +83,7 @@ public struct LocalClient {
     }
     public func open(_ command: MenuCommand) throws {
         switch command {
-        case .openPanel, .openAccount, .openAccountWithChanges, .openLoop, .openPanelWithChanges, .stopPanel, .notifySet, .notifyHeartbeat: break
+        case .openStudio, .openPanel, .openAccount, .openAccountWithChanges, .openLoop, .openPanelWithChanges, .stopPanel, .notifySet, .notifyHeartbeat: break
         default: throw ClientFailure.unavailable
         }
         guard var arguments = MenuBuilder.arguments(command) else { throw ClientFailure.unavailable }
