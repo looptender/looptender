@@ -116,6 +116,9 @@ func (s *Service) Status() Status {
 		st.State = "no_route"
 		return st
 	}
+	s.mu.Lock()
+	s.pruneLocked(cfg, now)
+	s.mu.Unlock()
 	st.PerDay = cfg.Caps.PerDay
 	st.KeepsAll = !cfg.Retention.DontKeep
 	st.Kept = s.store.Count()

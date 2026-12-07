@@ -132,13 +132,14 @@ func (t *Toolbox) call(ctx context.Context, name string, args map[string]string)
 		t.mu.Unlock()
 		return callResult{text: fmt.Sprintf(`{"error":"tool_call_cap","detail":"Ask allows %d tool calls per question; answer from what was read and say what could not be read."}`, t.max), isErr: true}
 	}
-	id := fmt.Sprintf("call_%d", len(t.calls)+1)
+	slot := len(t.calls)
+	id := fmt.Sprintf("call_%d", slot+1)
+	t.calls = append(t.calls, Call{ID: id, Tool: name, Failed: true})
 	t.mu.Unlock()
 	body, source, err := t.read(ctx, name, args)
 	at := t.now().UTC()
-	c := Call{ID: id, Tool: name, Source: source, ReadAt: at, Failed: err != nil}
 	t.mu.Lock()
-	t.calls = append(t.calls, c)
+	t.calls[slot] = Call{ID: id, Tool: name, Source: source, ReadAt: at, Failed: err != nil}
 	t.mu.Unlock()
 	if err != nil {
 		return callResult{text: fmt.Sprintf(`{"callId":%q,"error":"unavailable","source":%q}`, id, source), isErr: true, callID: id}

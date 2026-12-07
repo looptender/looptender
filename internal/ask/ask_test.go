@@ -465,3 +465,59 @@ func TestModelLabel(t *testing.T) {
 		}
 	}
 }
+
+type slowReader struct {
+	fixtureReader
+	gate chan struct{}
+}
+
+func (r slowReader) Snapshot(ctx context.Context) (json.RawMessage, error) {
+	<-r.gate
+	return r.fixtureReader.Snapshot(ctx)
+}
+
+func TestConcurrentCallsGetDistinctIDs(t *testing.T) {
+	gate := make(chan struct{})
+	tb := NewToolbox(slowReader{gate: gate}, 8, nil)
+	var wg sync.WaitGroup
+	results := make([]callResult, 2)
+	for i := range results {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			name := "snapshot"
+			if i == 1 {
+				name = "decisions"
+			}
+			results[i] = tb.call(context.Background(), name, nil)
+		}(i)
+	}
+	for tb.Attempts() < 2 {
+		time.Sleep(time.Millisecond)
+	}
+	close(gate)
+	wg.Wait()
+	if results[0].callID == results[1].callID {
+		t.Fatalf("both calls got %s", results[0].callID)
+	}
+	for _, c := range tb.Calls() {
+		want := map[string]string{"snapshot": "snapshot", "decisions": "decisions"}[c.Tool]
+		if c.Source != want || c.Failed {
+			t.Fatalf("call %+v recorded the wrong source", c)
+		}
+	}
+}
+
+func TestStatusPrunesOldHistoryDaily(t *testing.T) {
+	f := newFixture(t, []Route{haiku}, stubTurn{answer: func([]string) string { return "x" }, result: answered("")})
+	f.ask(t, "old question", "", "")
+	convs, _ := os.ReadDir(filepath.Join(f.dir, conversationsDir))
+	path := filepath.Join(f.dir, conversationsDir, convs[0].Name())
+	old := f.now.Add(-31 * 24 * time.Hour)
+	_ = os.Chtimes(path, old, old)
+	f.now = f.now.Add(2 * time.Hour)
+	f.svc.Status()
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a transcript older than 30 days survived a status read: %v", err)
+	}
+}
