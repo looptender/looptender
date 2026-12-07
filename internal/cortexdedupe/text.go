@@ -41,13 +41,24 @@ var antonyms = map[string]string{
 	"local": "local+", "remote": "local-",
 	"public": "public+", "private": "public-",
 	"always": "always+", "sometimes": "always-",
+	"before": "before+", "after": "before-",
+	"required": "required+", "require": "required+", "mandatory": "required+", "optional": "required-",
+	"dark": "dark+", "light": "dark-",
+	"weekday": "weekday+", "weekdays": "weekday+", "weekend": "weekday-", "weekends": "weekday-",
 }
 
-var pinnedWords = setOf(
-	"hold", "holds", "approval", "approvals", "approve", "approved", "approves",
-	"authority", "authorities", "authorize", "authorized", "authorization",
-	"grant", "grants", "granted", "granting", "permission", "permissions",
-)
+var pinnedPrefixes = []string{"hold", "held", "approv", "authori", "permi", "grant", "signoff"}
+
+var signWords = setOf("sign", "signs", "signed", "signing")
+
+func pinnedWord(w string) bool {
+	for _, p := range pinnedPrefixes {
+		if strings.HasPrefix(w, p) {
+			return true
+		}
+	}
+	return false
+}
 
 func setOf(words ...string) map[string]bool {
 	m := make(map[string]bool, len(words))
@@ -75,8 +86,8 @@ func analyse(text string) features {
 	numbers := map[string]bool{}
 	signs := map[string]map[byte]bool{}
 	var f features
-	for _, w := range words {
-		if pinnedWords[w] {
+	for i, w := range words {
+		if pinnedWord(w) || (w == "off" && i > 0 && signWords[words[i-1]]) {
 			f.pinned = true
 		}
 		if negations[w] {

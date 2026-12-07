@@ -34,6 +34,8 @@ type cortexDedupeOutput struct {
 	SkippedNearMiss   int                   `json:"skippedNearMiss"`
 	SkippedScope      int                   `json:"skippedScope"`
 	SkippedFiles      int                   `json:"skippedFiles"`
+	FilesNotCompared  int                   `json:"filesNotCompared"`
+	Truncated         bool                  `json:"truncated"`
 	Written           int                   `json:"written"`
 	AlreadyProposed   int                   `json:"alreadyProposed"`
 	Capped            int                   `json:"capped"`
@@ -135,6 +137,7 @@ func cortexDedupeRun(dir string, threshold float64, top int) (cortexDedupeOutput
 	var recordFiles []cortexrecords.MarkdownFile
 	skipped, err := walkCortexMarkdown(dir, func(p, rel string) error {
 		if len(items) >= cortexdedupe.MaxItems {
+			out.Truncated = true
 			return errStopCortexWalk
 		}
 		data, rerr := readCortexRecordFile(p, cortexDedupeMaxFileBytes)
@@ -142,11 +145,16 @@ func cortexDedupeRun(dir string, threshold float64, top int) (cortexDedupeOutput
 			out.SkippedFiles++
 			return nil
 		}
-		if it, ok := cortexdedupe.NoteItem(rel, data); ok {
+		it, isNote := cortexdedupe.NoteItem(rel, data)
+		if isNote {
 			items = append(items, it)
 		}
-		if bytes.Contains(data, []byte("```cortex-record")) {
+		hasRecords := bytes.Contains(data, []byte("```cortex-record"))
+		if hasRecords {
 			recordFiles = append(recordFiles, cortexrecords.MarkdownFile{RelativePath: rel, Content: data})
+		}
+		if !isNote && !hasRecords {
+			out.FilesNotCompared++
 		}
 		return nil
 	})
@@ -198,9 +206,9 @@ func redactDedupePairs(pairs []cortexdedupe.Pair) {
 
 func writeDedupeText(w io.Writer, out cortexDedupeOutput, private bool) {
 	fmt.Fprintf(w, "%s; runtime_authority=none\n", out.TrustBoundary)
-	fmt.Fprintf(w, "dedupe items=%d pairs=%d written=%d already_proposed=%d capped=%d threshold=%.2f skipped_pinned=%d skipped_superseded=%d skipped_same_chain=%d skipped_near_miss=%d skipped_scope=%d skipped_files=%d\n",
+	fmt.Fprintf(w, "dedupe items=%d pairs=%d written=%d already_proposed=%d capped=%d threshold=%.2f skipped_pinned=%d skipped_superseded=%d skipped_same_chain=%d skipped_near_miss=%d skipped_scope=%d skipped_files=%d files_not_compared=%d truncated=%t\n",
 		out.Items, len(out.Pairs), out.Written, out.AlreadyProposed, out.Capped, out.Threshold,
-		out.SkippedPinned, out.SkippedSuperseded, out.SkippedSameChain, out.SkippedNearMiss, out.SkippedScope, out.SkippedFiles)
+		out.SkippedPinned, out.SkippedSuperseded, out.SkippedSameChain, out.SkippedNearMiss, out.SkippedScope, out.SkippedFiles, out.FilesNotCompared, out.Truncated)
 	for _, r := range out.ByKind {
 		fmt.Fprintf(w, "kind %s items=%d pairs=%d\n", r.Kind, r.Items, r.Pairs)
 	}

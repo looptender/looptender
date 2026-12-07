@@ -151,7 +151,7 @@ func (r *Report) compare(cs []candidate, threshold float64) []Pair {
 				r.SkippedSameChain++
 			case !sameScope(a.item, b.item):
 				r.SkippedScope++
-			case opposed(a.f, b.f):
+			case opposed(a.f, b.f) || substitution(len(a.f.tokens)-n, len(b.f.tokens)-n):
 				r.SkippedNearMiss++
 			default:
 				out = append(out, pairOf(a.item, b.item, score))
@@ -162,6 +162,10 @@ func (r *Report) compare(cs []candidate, threshold float64) []Pair {
 		}
 	}
 	return out
+}
+
+func substitution(onlyA, onlyB int) bool {
+	return onlyA == 1 && onlyB == 1
 }
 
 func sameScope(a, b Item) bool {

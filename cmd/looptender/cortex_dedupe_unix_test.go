@@ -97,6 +97,7 @@ func TestCortexDedupeProposesOnlyTheTrueDuplicate(t *testing.T) {
 	for _, want := range []string{
 		"runtime_authority=none",
 		"dedupe items=10 pairs=1 written=1 already_proposed=0 capped=0 threshold=0.50 skipped_pinned=4 skipped_superseded=1 skipped_same_chain=0 skipped_near_miss=1 skipped_scope=0",
+		"skipped_files=0 files_not_compared=1 truncated=false",
 		"kind note:feedback items=2 pairs=1",
 		"kind record:control_note items=2 pairs=0",
 		"top 1 score=",

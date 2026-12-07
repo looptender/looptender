@@ -38,6 +38,7 @@ func writeCortexDedupeProposals(dir string, pairs []cortexdedupe.Pair, threshold
 		_, werr := f.Write(cortexdedupe.ProposalJSON(pair, threshold))
 		cerr := f.Close()
 		if werr != nil || cerr != nil {
+			unix.Unlinkat(dfd, pair.File, 0)
 			return written, existing, errors.New("proposal_write_refused")
 		}
 		written++

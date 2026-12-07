@@ -79,6 +79,44 @@ func TestNearMissWithSameWordsAndDifferentDecisionIsNotProposed(t *testing.T) {
 	}
 }
 
+func TestPinnedWordFormsAreNeverProposed(t *testing.T) {
+	cases := []string{
+		"example lane is authorised to merge docs pull requests",
+		"example release is held until the docs page lands",
+		"example owner signed off the staging deploy",
+		"example owner gave sign-off on the staging deploy",
+		"example lane has permission to rerun failed example jobs",
+	}
+	for _, c := range cases {
+		items := []Item{
+			note("a.md", "project", "example-a", c),
+			note("b.md", "project", "example-b", c+" today"),
+		}
+		if r := Find(items, DefaultThreshold); len(r.Pairs) != 0 || r.SkippedPinned != 2 {
+			t.Fatalf("%q: pairs=%v pinned=%d", c, pairIDs(r), r.SkippedPinned)
+		}
+	}
+}
+
+func TestOneWordSwapOfTheDecidingTermIsANearMiss(t *testing.T) {
+	cases := [][2]string{
+		{"owner prefers sonnet for example docs lanes", "owner prefers opus for example docs lanes"},
+		{"run the nightly example backup on weekdays", "run the nightly example backup on weekends"},
+		{"rebase example branches before merge", "rebase example branches after merge"},
+		{"example tests are required for docs changes", "example tests are optional for docs changes"},
+		{"example panel uses the dark theme by default", "example panel uses the light theme by default"},
+	}
+	for _, c := range cases {
+		items := []Item{
+			note("a.md", "project", "example-a", c[0]),
+			note("b.md", "project", "example-b", c[1]),
+		}
+		if r := Find(items, DefaultThreshold); len(r.Pairs) != 0 || r.SkippedNearMiss != 1 {
+			t.Fatalf("%q vs %q: pairs=%v nearMiss=%d", c[0], c[1], pairIDs(r), r.SkippedNearMiss)
+		}
+	}
+}
+
 func TestPinnedKindsAreNeverProposed(t *testing.T) {
 	records := []cortexrecords.EvaluatedRecord{
 		record("hold-a", cortexrecords.KindControlNote, "example release waits for the docs page", "2030-01-01T00:00:00Z"),
