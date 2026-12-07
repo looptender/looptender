@@ -38,6 +38,11 @@ func (b studioBackend) Info(_ context.Context, session string) (json.RawMessage,
 	return json.Marshal(studioInfoFor(b.handler, session))
 }
 
+func (b studioBackend) Skills(ctx context.Context, identifiers bool) (json.RawMessage, error) {
+	body, err := b.api.skillsBody(ctx, identifiers)
+	return json.RawMessage(body), err
+}
+
 func (b studioBackend) Snapshot(ctx context.Context) (json.RawMessage, error) {
 	return b.api.snapshot(ctx)
 }
