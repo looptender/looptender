@@ -27,8 +27,9 @@ var (
 )
 
 type Turn struct {
-	Start time.Time
-	Text  string
+	Start  time.Time
+	Text   string
+	Person string
 }
 
 type transcriptEntry struct {
@@ -65,14 +66,15 @@ func ClaudeCodeTurn(path string, maxScanBytes int64) (Turn, error) {
 	var found *Turn
 	visit := func(line []byte) bool {
 		start, text, boundary := readEntry(line, collected < MaxTextBytes)
+		if boundary {
+			found = &Turn{Start: start, Person: text}
+			return true
+		}
 		if text != "" {
 			texts = append(texts, text)
 			collected += len(text)
 		}
-		if boundary {
-			found = &Turn{Start: start}
-		}
-		return boundary
+		return false
 	}
 	if err := eachLineFromEnd(f, info.Size(), maxScanBytes, visit); err != nil {
 		return Turn{}, err
@@ -148,7 +150,7 @@ func readEntry(line []byte, wantText bool) (time.Time, string, bool) {
 		if err != nil {
 			return time.Time{}, "", false
 		}
-		return ts, "", true
+		return ts, promptText(e.Message.Content), true
 	}
 	return time.Time{}, "", false
 }
@@ -194,6 +196,25 @@ func isPrompt(raw json.RawMessage) bool {
 		}
 	}
 	return prompt
+}
+
+func promptText(raw json.RawMessage) string {
+	if isJSONString(raw) {
+		var s string
+		_ = json.Unmarshal(raw, &s)
+		return s
+	}
+	var blocks []contentBlock
+	if json.Unmarshal(raw, &blocks) != nil {
+		return ""
+	}
+	var parts []string
+	for _, b := range blocks {
+		if b.Type == "text" && b.Text != "" {
+			parts = append(parts, b.Text)
+		}
+	}
+	return strings.Join(parts, "\n")
 }
 
 func isJSONString(raw json.RawMessage) bool {

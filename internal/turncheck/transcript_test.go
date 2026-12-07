@@ -94,15 +94,25 @@ func TestCheckCountsOnlyChangesAtOrAfterTurnStart(t *testing.T) {
 		set(p, start.Add(-time.Second))
 	}
 	text := "From now on I'll keep the example notes short."
-	if r, err := Check(text, start, []string{dir}); err != nil || r.Status != StatusUnrecorded {
+	if r, err := Check(text, "", start, []string{dir}); err != nil || r.Status != StatusUnrecorded {
 		t.Fatalf("before start: %+v", r)
 	}
 	set(note, start)
-	if r, err := Check(text, start, []string{dir}); err != nil || r.Status != StatusOK || r.ChangedPath != note {
+	if r, err := Check(text, "", start, []string{dir}); err != nil || r.Status != StatusOK || r.ChangedPath != note {
 		t.Fatalf("at start: %+v", r)
 	}
-	if r, err := Check("The example build passed.", start.Add(time.Hour), []string{dir}); err != nil || r.Status != StatusOK || len(r.Phrases) != 0 {
+	if r, err := Check("The example build passed.", "", start.Add(time.Hour), []string{dir}); err != nil || r.Status != StatusOK || len(r.Phrases) != 0 {
 		t.Fatalf("no commitment: %+v", r)
+	}
+	correction := "why did you push to the example branch without asking"
+	if r, err := Check("Pushed it.", correction, start.Add(time.Hour), []string{dir}); err != nil || r.Status != StatusUnrecordedCorrection || len(r.Corrections) != 1 || r.Corrections[0] != "why did you" {
+		t.Fatalf("correction: %+v", r)
+	}
+	if r, err := Check(text, correction, start.Add(time.Hour), []string{dir}); err != nil || r.Status != StatusUnrecorded || len(r.Corrections) != 1 {
+		t.Fatalf("commitment and correction: %+v", r)
+	}
+	if r, err := Check("Pushed it.", correction, start, []string{dir}); err != nil || r.Status != StatusOK || r.ChangedPath != note {
+		t.Fatalf("correction with a memory change: %+v", r)
 	}
 }
 
@@ -117,7 +127,7 @@ func TestCheckWalkLimitIsAnError(t *testing.T) {
 	maxEntriesChecked = 2
 	defer func() { maxEntriesChecked = old }()
 	future := time.Now().Add(time.Hour)
-	if _, err := Check("From now on I'll keep the example notes short.", future, []string{dir}); !errors.Is(err, ErrWalkLimit) {
+	if _, err := Check("From now on I'll keep the example notes short.", "", future, []string{dir}); !errors.Is(err, ErrWalkLimit) {
 		t.Fatalf("want walk limit, got %v", err)
 	}
 }

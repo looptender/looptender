@@ -80,7 +80,8 @@ internal/rungraph           graph.json: persisted run references, attempts and l
 internal/control            control.json, goal.json and migration-review.json: holds, BB ownership/transfer fences, private goal revisions, serialized updates
 internal/cortexskills       pure untrusted skill-header projection and observed-file/content comparisons; explicit offline command only, no IO or discovery authority
 internal/cortexrecall       pure term selection and byte bounding of supplied memory files for the agent-invoked `cortex recall`; no IO or authority
-internal/turncheck          standing-commitment phrase matching, a tail reader for Claude Code transcripts and a memory mtime check for the opt-in `cortex check-turn`; no model calls, writes nothing
+internal/turncheck          standing-commitment phrase and correction-cue matching, Claude Code transcript readers (tail and forward) and a memory mtime check for the opt-in `cortex check-turn`; no model calls, writes nothing
+internal/turnaudit          `cortex audit turns`: no-model turn selection, capped batches to a small model through the `claude -p` adapter, and proposal files under the memory directory's `.proposals/turn-audit/`
 internal/cortexrecords      pure optional Markdown record validation and conflict-preserving private preview; explicit command only, no IO or authority
 internal/cortexsync         pure metadata-only Cortex sync manifest builder and case-collision-aware diff (`BuildManifest`, `Diff`); no IO, no network, no credentials, no prose
 internal/state              state.json, sends.json, progress.json, runs.jsonl, the progress fingerprint, and read-only worktree listings

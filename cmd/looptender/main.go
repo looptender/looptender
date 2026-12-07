@@ -65,8 +65,9 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
   cortex skills inventory               Observe selected skill layouts offline (discovery/ownership deferred)
   cortex records --file FILE             Inspect optional memory records offline (private handoff/packet opt-in)
   cortex recall [--query TEXT] [--mcp]  Read the loop's memory directory, bounded and read-only (JSON, or an MCP tool)
-  cortex check-turn                     Flag a turn that promises "from now on…" without a Cortex memory change (also a Claude Code Stop hook)
+  cortex check-turn                     Flag a turn with a standing commitment or the person's correction and no Cortex memory change (also a Claude Code Stop hook)
   cortex hook print claude-code         Print the Stop hook settings snippet; writes nothing
+  cortex audit turns --since 24h        Review the day's unsaved commitments and corrections with a capped model call; writes proposals only
   cortex init|status|link|unlink|manifest  Manage canonical project memory, opt-in Claude Code links, and metadata-only sync manifests (operator-only)
   doctor                   Diagnose setup and recent checks without model calls
   runs                     Show recorded runs, sends and chat/session references offline; follow one with --id (text or --json)
