@@ -1,0 +1,200 @@
+package turncheck
+
+import (
+	"regexp"
+	"sort"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+type rule struct {
+	label      string
+	pattern    *regexp.Regexp
+	needsI     bool
+	standingOK func(sentence string) bool
+}
+
+var (
+	firstPersonFutureRE = regexp.MustCompile(`(?i:\bI)(?i:'ll| will| won't| will not| am going to|'m going to| shall)\b|\bI(?:'ve|'m)?\b[^.!?\n]{0,80}(?i:\band (?:will|won't)\b)`)
+	scopedToTaskRE      = regexp.MustCompile(`(?i)\b(?:unless|until)\b|\b(?:it|this|that) again\b|\b(?:this|that|the) (?:branch|PR|pull request|file|run)\b|#\d+`)
+	sentenceEnd         = regexp.MustCompile(`[.!?]+(?:\s|$)|\n\s*\n|\n\s*[-*+]\s|\n\s*\d+[.)]\s`)
+
+	rules = []rule{
+		{"from now on", regexp.MustCompile(`(?i)\bfrom now on\b`), true, nil},
+		{"going forward", regexp.MustCompile(`(?i)\bgoing forward\b`), true, nil},
+		{"next time", regexp.MustCompile(`(?i:\bnext time,? )(?i:\bI)(?i:'ll| will)\b`), false, nil},
+		{"in future", regexp.MustCompile(`(?i:\bin (?:the )?future,? )(?i:\bI)(?i:'ll| will)\b`), false, nil},
+		{"lesson learned", regexp.MustCompile(`(?i)\blessons? learned\b`), true, nil},
+		{"I'll always", regexp.MustCompile(`(?i:\bI)(?i:'ll| will) always\b`), false, nil},
+		{"I'll never", regexp.MustCompile(`(?i:\bI)(?i:'ll| will) never\b`), false, nil},
+		{"I won't … again", regexp.MustCompile(`(?i:\bI)(?i: won't| will not)\b[^.!?\n]{0,80}\bagain\b`), false, notScopedToTask},
+		{"won't happen again", regexp.MustCompile(`(?i)\b(?:won't|will not) happen again\b`), false, nil},
+		{"I'll remember", regexp.MustCompile(`(?i:\bI)(?i:'ll| will) remember\b`), false, nil},
+		{"I'll make sure to always", regexp.MustCompile(`(?i:\bI)(?i:'ll| will) make sure to always\b`), false, nil},
+		{"I'll start doing", regexp.MustCompile(`(?i:\bI)(?i:'ll| will) start (?:always |consistently )?\w+ing\b[^.!?\n]{0,80}\b(?:every|each|whenever|always|before|after)\b`), false, nil},
+		{"noted for the future", regexp.MustCompile(`(?i)\bnoted for (?:the )?future\b|\bnoted for next time\b`), false, nil},
+	}
+)
+
+func Commitments(text string) []string {
+	seen := map[string]bool{}
+	for _, sentence := range sentences(Prose(text)) {
+		for _, label := range sentenceCommitments(sentence) {
+			seen[label] = true
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for label := range seen {
+		out = append(out, label)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func sentenceCommitments(sentence string) []string {
+	hasI := firstPersonFutureRE.MatchString(sentence)
+	var out []string
+	for _, r := range rules {
+		if r.needsI && !hasI {
+			continue
+		}
+		if r.standingOK != nil && !r.standingOK(sentence) {
+			continue
+		}
+		if r.pattern.MatchString(sentence) {
+			out = append(out, r.label)
+		}
+	}
+	return out
+}
+
+func notScopedToTask(sentence string) bool {
+	return !scopedToTaskRE.MatchString(sentence)
+}
+
+func sentences(text string) []string {
+	var out []string
+	last := 0
+	for _, loc := range sentenceEnd.FindAllStringIndex(text, -1) {
+		out = append(out, text[last:loc[1]])
+		last = loc[1]
+	}
+	if last < len(text) {
+		out = append(out, text[last:])
+	}
+	return out
+}
+
+func Prose(text string) string {
+	text = strings.NewReplacer("\u2019", "'", "\u2018", "'", "\r\n", "\n").Replace(text)
+	var b strings.Builder
+	fence := ""
+	for _, line := range strings.Split(text, "\n") {
+		trimmed := strings.TrimLeft(line, " \t")
+		if fence != "" {
+			if strings.HasPrefix(trimmed, fence) {
+				fence = ""
+			}
+			b.WriteString("\n")
+			continue
+		}
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			fence = trimmed[:3]
+			b.WriteString("\n")
+			continue
+		}
+		if strings.HasPrefix(trimmed, ">") || strings.HasPrefix(line, "\t") || strings.HasPrefix(line, "    ") && !listItem(trimmed) {
+			b.WriteString("\n")
+			continue
+		}
+		b.WriteString(stripQuoted(stripInlineCode(line)))
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+func listItem(trimmed string) bool {
+	if strings.HasPrefix(trimmed, "- ") || strings.HasPrefix(trimmed, "* ") || strings.HasPrefix(trimmed, "+ ") {
+		return true
+	}
+	i := 0
+	for i < len(trimmed) && trimmed[i] >= '0' && trimmed[i] <= '9' {
+		i++
+	}
+	return i > 0 && i < len(trimmed) && (trimmed[i] == '.' || trimmed[i] == ')')
+}
+
+func stripInlineCode(line string) string {
+	var b strings.Builder
+	for {
+		open := strings.IndexByte(line, '`')
+		if open < 0 {
+			b.WriteString(line)
+			return b.String()
+		}
+		run := 1
+		for open+run < len(line) && line[open+run] == '`' {
+			run++
+		}
+		ticks := line[open : open+run]
+		closeAt := strings.Index(line[open+run:], ticks)
+		if closeAt < 0 {
+			b.WriteString(line)
+			return b.String()
+		}
+		b.WriteString(line[:open])
+		b.WriteString(" ")
+		line = line[open+run+closeAt+run:]
+	}
+}
+
+var quotePairs = map[rune]rune{'"': '"', '\u201c': '\u201d', '\'': '\''}
+
+func stripQuoted(line string) string {
+	runes := []rune(line)
+	var b strings.Builder
+	for i := 0; i < len(runes); i++ {
+		r := runes[i]
+		closer, ok := quotePairs[r]
+		if !ok || !opensQuote(runes, i) {
+			b.WriteRune(r)
+			continue
+		}
+		end := findCloser(runes, i+1, closer)
+		if end < 0 {
+			b.WriteRune(r)
+			continue
+		}
+		b.WriteString(" ")
+		i = end
+	}
+	return b.String()
+}
+
+func opensQuote(runes []rune, i int) bool {
+	if i > 0 && isWordRune(runes[i-1]) {
+		return false
+	}
+	return i+1 < len(runes) && !unicode.IsSpace(runes[i+1])
+}
+
+func findCloser(runes []rune, from int, closer rune) int {
+	for j := from; j < len(runes); j++ {
+		if runes[j] != closer {
+			continue
+		}
+		if closer == '\'' && j+1 < len(runes) && isWordRune(runes[j+1]) {
+			continue
+		}
+		if j > from && unicode.IsSpace(runes[j-1]) {
+			continue
+		}
+		return j
+	}
+	return -1
+}
+
+func isWordRune(r rune) bool {
+	return r != utf8.RuneError && (unicode.IsLetter(r) || unicode.IsDigit(r))
+}
