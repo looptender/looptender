@@ -11,7 +11,6 @@ import (
 	"errors"
 	"sort"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -156,7 +155,7 @@ func Recall(files []File, acq Acquisition, req Request) ([]byte, error) {
 func terms(q string) []string {
 	seen := map[string]bool{}
 	var out []string
-	for _, w := range strings.FieldsFunc(strings.ToLower(q), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+	for _, w := range words(q) {
 		if utf8.RuneCountInString(w) < 2 || seen[w] {
 			continue
 		}
@@ -222,30 +221,27 @@ func digest(files []File, maxBytes int) []Record {
 
 func search(files []File, ts []string, maxBytes int) []Record {
 	perRecord := maxBytes / 4
+	ms := matchers(ts)
 	var out []Record
 	for _, f := range files {
 		t := text(f.Content)
 		fm, body := frontMatter(t)
-		fields := strings.ToLower(f.Path + "\n" + fm.name + "\n" + fm.description)
-		lower := strings.ToLower(body)
+		fields := wordCounts(f.Path + "\n" + fm.name + "\n" + fm.description)
+		bodyWords := wordCounts(body)
 		score := 0
-		for _, term := range ts {
-			if strings.Contains(fields, term) {
+		for _, m := range ms {
+			if countMatches(m, fields) > 0 {
 				score += termHitInField
 			}
-			score += min(strings.Count(lower, term), maxBodyHits)
+			score += min(countMatches(m, bodyWords), maxBodyHits)
 		}
 		if score == 0 {
 			continue
 		}
 		var lines []string
 		for _, line := range strings.Split(body, "\n") {
-			l := strings.ToLower(line)
-			for _, term := range ts {
-				if strings.Contains(l, term) {
-					lines = append(lines, clip(strings.TrimSpace(line), maxLineBytes))
-					break
-				}
+			if lineMatchesAny(line, ms) {
+				lines = append(lines, clip(strings.TrimSpace(line), maxLineBytes))
 			}
 		}
 		ex, cut := clipLines(strings.Join(lines, "\n"), perRecord)
