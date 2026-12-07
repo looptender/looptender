@@ -4,7 +4,7 @@ A Looptender lane is a git worktree and a headless agent session that
 Looptender starts for a loop and records with that loop as its parent. It
 works for a coordinator on any harness, not only BB. The design and the
 decisions it asks for are in
-docs/design/native-lanes.md (pull request #862). This build runs
+[docs/design/native-lanes.md](design/native-lanes.md). This build runs
 headless Claude Code lanes only.
 
 ## Enable, with caps
@@ -41,6 +41,14 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
 - Exit 75 means the machine's load, `--max-active` or `--max-per-day` refused
   the spawn. Try again later. A lane whose turn could not be confirmed started
   is recorded as `unknown`. It holds its slot and is never started again.
+- This build has no command that releases an `unknown` lane: `lanes stop`
+  comes in slice 2, and `lanes disable` keeps lanes as they are. Until then,
+  a person who has checked that the lane's turn is not running (`lanes show`
+  names its directory; the runner's `run.json` and `exit` files are there)
+  raises the cap from their own terminal, for example
+  `looptender lanes enable -c CONFIG --max-active 3 --max-per-day 12`. The
+  unknown lane stays in the record as history and keeps counting toward the
+  per-day cap for 24 hours. Do not edit `lanes.json` by hand.
 - Only the loop's own session (or a person) may spawn for a loop. A lane
   cannot spawn lanes.
 
