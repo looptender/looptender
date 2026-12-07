@@ -43,7 +43,8 @@ CORTEX_FIRST_PREFIX = (
     "memory, starting with the index in "
 )
 CORTEX_FIRST_SUFFIX = (
-    ", or run cortex recall with this loop's configuration. "
+    ", then search the memory with cortex recall --query and this loop's "
+    "configuration, or with the cortex_recall MCP tool. "
     "It grants no permission, approval or release.\n"
 )
 

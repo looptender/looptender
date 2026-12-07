@@ -69,7 +69,9 @@ standing approval for bounded fictional batches of about 15.
 ## What this shows for delivery
 
 - **Packet v3 by file.** A packet written into the project and imported from
-  `CLAUDE.md` is discovered, included and applied. The import must sit on its
+  `CLAUDE.md` is discovered, included and applied. This qualifies a route; it
+  does not make packets the default. Since 2026-12-07 the default is the index
+  plus `cortex recall` ([default delivery](cortex-recall.md#default-delivery-the-index-plus-search)). The import must sit on its
   own line, outside code, and within four hops of the session-start file.
 - **Shadowing.** Claude Code does not pick one file. It loads every ancestor
   and project file, so a stale decision in a parent `CLAUDE.md` reaches the
