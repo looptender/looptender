@@ -13,9 +13,9 @@ import (
 	"github.com/looptender/looptender/internal/remote"
 	"tailscale.com/net/netns"
 	"tailscale.com/tailcfg"
+	"tailscale.com/tsnet"
 	"tailscale.com/tstest/integration"
 	"tailscale.com/tstest/integration/testcontrol"
-	"tailscale.com/tsnet"
 	"tailscale.com/types/logger"
 )
 

@@ -71,7 +71,7 @@ func (image *ExecutableImage) Record(dir, label string, at time.Time) error {
 	return SaveCheckExecutable(dir, image.Path, label, at, image.Identity)
 }
 
-const maxExecutableImage = 128 << 20
+const maxExecutableImage = 256 << 20
 
 func executableDigest(f *os.File) (string, error) {
 	h := sha256.New()

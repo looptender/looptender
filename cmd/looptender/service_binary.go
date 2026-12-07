@@ -14,7 +14,7 @@ type serviceBinary struct {
 	Message    string `json:"message"`
 }
 
-const serviceBinaryLimit = 128 << 20
+const serviceBinaryLimit = 256 << 20
 
 func inspectServiceBinary(ctx context.Context, recorded, current string) serviceBinary {
 	digest, state := serviceBinaryDigest(ctx, recorded)
