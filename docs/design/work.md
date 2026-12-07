@@ -1,9 +1,11 @@
 # Studio Work tab: start and run coordinators and lanes (design)
 
-Status: design, needs a decision. Nothing here is built. The owner's request
-on 2026-12-07 was a way to start coordinators and lanes from Looptender. This
-page proposes a **Work** tab in [Looptender Studio](own-interface.md), the
-core work behind it, its safety rules and the decisions it needs.
+Status: design, decided 2026-12-07. The owner accepted all eight decisions
+below as recommended, except decision 6, which they changed. Nothing here is
+built. The owner's request on 2026-12-07 was a way to start coordinators and
+lanes from Looptender. This page describes a **Work** tab in
+[Looptender Studio](own-interface.md), the core work behind it, its safety
+rules and the decisions taken.
 
 In short: Work has three views. **New** is a form that starts a coordinator or
 a lane. The **list** shows every coordinator with its lanes. The **detail**
@@ -164,8 +166,7 @@ depends on the slice above it.
 6. **Hold, resume, stop and hand off from Work.** These reuse the existing
    loop controls and the successor flow. Nothing new is added for coordinators.
 7. **Ask prepares launches.** Ask fills the New form or a request card, and
-   the person confirms. This depends on the Ask design, a separate
-   needs-decision pull request.
+   the person confirms. This depends on the Ask design (pull request #887).
 
 The order is set by what each slice proves. Slice 1 is useful by itself.
 Slice 3 is the first slice that creates anything, so it comes after the
@@ -212,7 +213,7 @@ than the limits above them:
 | Cap | Coordinator | Lane |
 | --- | --- | --- |
 | Running at once | One loop per session (existing). | The parent's `--max-active`. |
-| Per day | A Studio-wide cap on launches (proposed 6 a day). | The parent's `--max-per-day`. |
+| Per day | A Studio-wide cap on launches (6 a day, decision 7). | The parent's `--max-per-day`. |
 | Turns or wakes | `max_sends`, required. | Turns, default 3. A follow-up turn counts. |
 | Time | A deadline, required. | Wall time per turn (default 45m, at most 4h, like schedules). |
 | Spend | Where the route reports cost, the loop's budget. | The route's budget, or lower. |
@@ -229,52 +230,55 @@ never opens the files behind them:
 - **Decisions record:** the record named with `decisions set`.
 - **Feedback records:** where the parent names them.
 
-The lane runs on its route's model and effort and never on a stronger route
-than the parent's. The review flags a stronger route, and decision 6 says
-whether to refuse it.
+The lane runs on its route's model and effort. A route stronger than the
+parent's is allowed only when the person confirms it on the review screen
+([decision 6](#decisions-for-the-owner)).
 
 ## Decisions for the owner
 
-Each item has a recommendation. Answering "as recommended" accepts all of
-them.
+Decided 2026-12-07. The owner's words were "as you recommend", for all eight
+items except decision 6, which they changed as written below.
 
 1. **Which harnesses a launch can start, at first.**
-   - Recommended: headless Claude Code lanes, then Codex lanes (slice 2), and
+   - Decided: headless Claude Code lanes, then Codex lanes (slice 2), and
      headless coordinators on Claude Code and Codex.
    - Antigravity and Grok Build coordinators follow once their adapters gain
      fallbacks and classified errors. BB stays observed-only (see 4).
 2. **Where the route comes from.**
-   - Recommended: the standard route list for both lanes and coordinators,
+   - Decided: the standard route list for both lanes and coordinators,
      like owned schedules, so that there is one place to configure an
      account, a model and an effort. This means `lanes spawn` learns to accept
      a route-list id beside `primary` and the loop's fallbacks.
    - There is no free model picker, in keeping with the 2026-12-01 decision
      to park model choice in the menu.
 3. **What "supervision off" means for a coordinator.**
-   - Recommended: the loop is created and observed (state, usage, Needs you),
+   - Decided: the loop is created and observed (state, usage, Needs you),
      but its first turn is the only send. It never wakes the session again
      until a person turns supervision on.
    - The alternative, starting a session with no loop at all, would leave
      nothing to list, cap or stop.
 4. **BB launches.**
-   - Recommended: not now. Starting a BB thread from Studio would be a fourth
+   - Decided: not now. Starting a BB thread from Studio would be a fourth
      case in which Looptender creates a conversation (`bb thread spawn`). That
      needs its own decision, and Looptender is moving away from BB-specific
      features.
    - Messaging a BB thread from Studio waits for the same decision.
 5. **Showing a lane's report text.**
-   - Recommended: yes, on request only. The detail view renders the lane's own
+   - Decided: yes, on request only. The detail view renders the lane's own
      `report.md` read-only, like Memory documents. It is never in the
      snapshot, and Looptender never decides anything from it.
    - The list keeps fixed fields only.
 6. **A lane on a stronger route than its parent.**
-   - Recommended: refuse it in the review, with the reason. The rule that a
-     lane's model is never stronger than its coordinator's is today a
-     convention that nothing checks.
-7. **The Studio-wide daily cap on coordinator launches.** Recommended: 6 a day,
+   - Decided (changed from the recommendation, which was to refuse it): it is
+     allowed only when the person confirms it on the review screen. The review
+     says that the route is stronger than the parent's and asks for an
+     explicit confirm before the launch can be confirmed. This also covers
+     the shared rule that the strongest model is kept for work the owner
+     chooses to give it.
+7. **The Studio-wide daily cap on coordinator launches.** Decided: 6 a day,
    changeable by a person from a terminal only.
 8. **Order.**
-   - Recommended: slice 1 (read-only Work) now, alongside Ask's read-only Q&A.
+   - Decided: slice 1 (read-only Work) now, alongside Ask's read-only Q&A.
    - Then slices 2 and 3 after one real Claude Code lane has run.
    - Then message, then Ask preparing launches.
 
