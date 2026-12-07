@@ -1,0 +1,1 @@
+- Cortex: `cortex recall` matches query terms as whole words with simple English endings, so "ci" no longer matches "reconcile" and "test" matches "tests" and "testing" but not "attest".

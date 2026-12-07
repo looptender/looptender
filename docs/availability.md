@@ -45,6 +45,20 @@ The complete live setup → multiple turns → hold → restart → recovery →
 
 The [README](../README.md) describes what looptender is and does. This section keeps the release labels, the boundaries between fixture-tested and live-verified behaviour, and the source-only notes it used to carry, grouped by area. The [changelog](../CHANGELOG.md) and [release notes](releases/v0.4.0.md) remain the authority on what each release contains; the [roadmap](roadmap.md) tracks planned work.
 
+### Merged since v0.4.0: memory, lanes, schedules and Studio
+
+Everything here is merged source, fixture-tested and unreleased. None of it is in the installed build (main at `89dc46d7`, state format 10), and none has run on a live loop unless the line says so.
+
+| Surface | In source | Verification boundary |
+| --- | --- | --- |
+| Cortex delivery | The memory index plus `cortex recall --query` (or the `cortex_recall` MCP tool) is the [default delivery](cortex-recall.md#default-delivery-the-index-plus-search) in wakes and briefs ([#873](https://github.com/looptender/looptender/pull/873)); recall matches whole words with simple endings ([#883](https://github.com/looptender/looptender/pull/883)); an opt-in [compact packet form](cortex-records.md#compact-packets-packet-compact-unreleased-source) ([#857](https://github.com/looptender/looptender/pull/857)) | Fixture tests. The compact form has not been read by a model and no saving is claimed |
+| Cortex obligations | `fireOn` cues, `cortex due`, `cortex obligation resolve` and `defer` ([obligations](cortex-obligations.md), [#860](https://github.com/looptender/looptender/pull/860)) | Fixture tests. An older build refuses a memory directory holding a `fireOn` record, so the build must be installed for every loop using that directory first |
+| Cortex checks and proposals | [`cortex check-turn`](cortex-check-turn.md) and its Claude Code Stop adapter ([#876](https://github.com/looptender/looptender/pull/876), corrections in [#882](https://github.com/looptender/looptender/pull/882)); [`cortex audit turns`](cortex-audit-turns.md), which sends turn excerpts to a small model through the person's Claude Code login ([#882](https://github.com/looptender/looptender/pull/882)); [`cortex dedupe propose`](cortex-dedupe.md) ([#881](https://github.com/looptender/looptender/pull/881)); [`cortex lesson probe`](cortex-recall.md#checking-a-proposed-lesson-looptender-cortex-lesson-probe) ([#878](https://github.com/looptender/looptender/pull/878)) | Fixture tests; the turn detectors were evaluated offline over recorded transcripts and the audit over a fictional day. Nothing schedules the audit or the duplicate finder |
+| Cortex usage log | Opt-in private [usage log](cortex-usage.md) fed by a Claude Code hook, and `cortex usage report` ([#875](https://github.com/looptender/looptender/pull/875)); `cortex hook print claude-code` prints both Claude Code hooks as one settings snippet ([#884](https://github.com/looptender/looptender/pull/884)) | Fixture tests only; no live session has written a log |
+| Looptender lanes | Slice 1: `lanes enable\|disable\|spawn\|list\|show` for headless Claude Code lanes, off by default ([Looptender lanes](native-lanes.md), [#866](https://github.com/looptender/looptender/pull/866)) | Stand-in agents only; a real Claude Code lane in a worktree is still open |
+| Owned schedules | Slice 1: `looptender schedule` with a store, `tick` and `daemon` ([owned schedules](schedules.md), [#865](https://github.com/looptender/looptender/pull/865)) | Fixture tests; live provider runs, service registration and the panel card are open |
+| Studio | The panel serves [Studio API v2](studio-api.md) ([#868](https://github.com/looptender/looptender/pull/868)) and the embedded Looptender Studio with read-only memory documents ([#886](https://github.com/looptender/looptender/pull/886)), on `127.0.0.1` only | Handler and fixture tests; remote access is design work and off |
+
 ### Usage records and measurement
 
 The panel's [Usage page](dock.md#what-the-page-shows) and
