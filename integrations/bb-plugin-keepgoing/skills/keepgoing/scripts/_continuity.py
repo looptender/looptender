@@ -7,8 +7,8 @@ import sys
 from zipimport import zipimporter
 
 ARCHIVE = Path(__file__).with_name("continuity-core.zip")
-SHA256 = "f14ebbec29798349b7d4aef24da048b0a2c6509997c3f6b4e63edde791dfa49f"
-SIZE = 62487
+SHA256 = "378c0d7959ce9f905b748540f789b50ac374a0c98f07a4f0c29e40b0e34b80fc"
+SIZE = 60096
 MODULES = {'continuity': 'continuity/__init__.py', 'continuity.core': 'continuity/core/__init__.py', 'continuity.core.validation': 'continuity/core/validation.py', 'continuity.core.files': 'continuity/core/files.py', 'continuity.core.coordinator_coverage': 'continuity/core/coordinator_coverage.py', 'continuity.core.project_work': 'continuity/core/project_work.py'}
 
 
@@ -27,6 +27,8 @@ def bind(entry):
     directory = Path(entry).resolve().parent
     if directory != ARCHIVE.resolve().parent:
         unavailable()
+    # Validate the whole compatibility chain before a cached adapter or alias
+    # can bypass its own entrypoint. Never replace caller-owned modules.
     for name in ("_continuity", "project_work", "coordinator_coverage",
                  "coordinator", "coordinator_state", "compact"):
         if name not in sys.modules:
@@ -38,6 +40,7 @@ def bind(entry):
                 "continuity.core." + name, module, str(ARCHIVE.resolve())):
             continue
         unavailable()
+    # Even cached same-directory adapters must not hide missing/corrupt ZIPs.
     load("validation")
     if not sys.path or sys.path[0] != str(directory):
         sys.path.insert(0, str(directory))
@@ -69,6 +72,8 @@ def load(name):
         if len(raw) != SIZE or hashlib.sha256(raw).hexdigest() != SHA256:
             raise ValueError("archive mismatch")
         location = str(ARCHIVE.resolve())
+        # Import caches and package search paths win over sys.path. Refuse
+        # foreign state without clearing/replacing caller-owned modules.
         for loaded, module in tuple(sys.modules.items()):
             if loaded == "continuity" or loaded.startswith("continuity."):
                 if not from_archive(loaded, module, location):

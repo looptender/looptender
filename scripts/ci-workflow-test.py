@@ -228,7 +228,7 @@ class WorkflowTests(unittest.TestCase):
     def test_a_gate_that_forgets_a_job_or_tolerates_failure_is_rejected(self):
         for old, new in (('run: python3 scripts/ci-gate.py', 'run: true'),
                          ('if: ${{ !cancelled() }}', ''),
-                         ('fail-fast: false # each gate reports its own result', '')):
+                         ('fail-fast: false\n      matrix:\n        os: [ubuntu-24.04, macos-15]', 'matrix:\n        os: [ubuntu-24.04, macos-15]')):
             with self.subTest(old=old), self.assertRaises(AssertionError):
                 validate(WORKFLOW.replace(old, new, 1))
 
