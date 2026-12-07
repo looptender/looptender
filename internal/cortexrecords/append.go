@@ -63,17 +63,17 @@ func AppendFeedback(files []MarkdownFile, target int, record []byte) (AppendResu
 	predecessor := func(key, want string) (FeedbackItem, error) {
 		ref, ok := fb[key].(string)
 		if !ok {
-			return FeedbackItem{}, recordFailure(RefusalFeedback, id)
+			return FeedbackItem{}, fieldFailure(RefusalFeedback, id, "feedback."+key)
 		}
 		item, ok := items[ref]
 		if !ok {
 			if ids[ref] {
-				return FeedbackItem{}, recordFailure(RefusalStageOrder, id)
+				return FeedbackItem{}, fieldFailure(RefusalStageOrder, id, "feedback."+key)
 			}
-			return FeedbackItem{}, recordFailure(RefusalDanglingReference, id)
+			return FeedbackItem{}, fieldFailure(RefusalDanglingReference, id, "feedback."+key)
 		}
 		if item.Stage != want {
-			return FeedbackItem{}, recordFailure(RefusalStageOrder, id)
+			return FeedbackItem{}, fieldFailure(RefusalStageOrder, id, "feedback."+key)
 		}
 		return item, nil
 	}
@@ -87,10 +87,10 @@ func AppendFeedback(files []MarkdownFile, target int, record []byte) (AppendResu
 			for _, s := range srcs {
 				ref, _ := s.(string)
 				if !ids[ref] {
-					return AppendResult{}, recordFailure(RefusalDanglingReference, id)
+					return AppendResult{}, fieldFailure(RefusalDanglingReference, id, "feedback.sourceIds")
 				}
 				if _, isFeedback := items[ref]; isFeedback {
-					return AppendResult{}, recordFailure(RefusalStageOrder, id)
+					return AppendResult{}, fieldFailure(RefusalStageOrder, id, "feedback.sourceIds")
 				}
 			}
 		}
