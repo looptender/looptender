@@ -634,6 +634,390 @@
           "type": "boolean"
         }
       }
+    },
+    "memoryStore": {
+      "type": "object",
+      "required": [
+        "name",
+        "records",
+        "reach"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "records": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reach": {
+          "description": "Where memory may be read: loopback today; remote reads would need a passkey sign-in.",
+          "enum": [
+            "loopback",
+            "remote"
+          ]
+        }
+      }
+    },
+    "memoryIndexEntry": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "line"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "line": {
+          "type": "string",
+          "description": "The index line as written, without its link."
+        }
+      }
+    },
+    "memoryIndex": {
+      "type": "object",
+      "description": "GET memory/index: the store's index, read-only.",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "store",
+        "file",
+        "entries",
+        "omitted"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "store": {
+          "$ref": "#/$defs/memoryStore"
+        },
+        "file": {
+          "type": "string",
+          "description": "Name of the index file, such as MEMORY.md; never a path."
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/memoryIndexEntry"
+          }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "memoryRecordKind": {
+      "type": "string",
+      "examples": [
+        "decision",
+        "reference",
+        "feedback",
+        "project",
+        "user"
+      ]
+    },
+    "memoryStatus": {
+      "enum": [
+        "current",
+        "superseded"
+      ]
+    },
+    "memoryRecallResult": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "kind",
+        "status",
+        "summary",
+        "file",
+        "recordedAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/memoryRecordKind"
+        },
+        "status": {
+          "$ref": "#/$defs/memoryStatus"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "recordedAt": {
+          "$ref": "#/$defs/time"
+        }
+      }
+    },
+    "memoryRecall": {
+      "type": "object",
+      "description": "GET memory/recall?q=: the same ranking as cortex recall, read-only.",
+      "required": [
+        "schemaVersion",
+        "query",
+        "results",
+        "omitted"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "query": {
+          "type": "string"
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/memoryRecallResult"
+          }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "memoryDueItem": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "state",
+        "label",
+        "trigger",
+        "actions"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "due",
+            "upcoming"
+          ]
+        },
+        "label": {
+          "type": "string",
+          "description": "Short words for when, such as Due now or in 2d."
+        },
+        "trigger": {
+          "type": "string",
+          "description": "The trigger the obligation names, in words."
+        },
+        "firedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "actions": {
+          "type": "array",
+          "description": "Changes a person could confirm on their device; Studio only shows them until the core offers a person-confirmed action.",
+          "items": {
+            "enum": [
+              "resolve",
+              "defer"
+            ]
+          }
+        }
+      }
+    },
+    "memoryDue": {
+      "type": "object",
+      "description": "GET memory/due: obligations as cortex due lists them, read-only.",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "items",
+        "omitted"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/memoryDueItem"
+          }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "memoryDecision": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "decidedAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "decidedAt": {
+          "$ref": "#/$defs/time"
+        }
+      }
+    },
+    "memoryDecisions": {
+      "type": "object",
+      "description": "GET memory/decisions: the most recent current decisions, newest first.",
+      "required": [
+        "schemaVersion",
+        "items",
+        "omitted"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/memoryDecision"
+          }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "memoryRef": {
+      "type": "object",
+      "required": [
+        "id",
+        "title"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      }
+    },
+    "memoryProvenance": {
+      "type": "object",
+      "required": [
+        "source",
+        "recordedAt",
+        "by",
+        "file",
+        "digest"
+      ],
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "recordedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "by": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string",
+          "description": "File name within the store; never a path."
+        },
+        "digest": {
+          "type": "string"
+        }
+      }
+    },
+    "memoryRecord": {
+      "type": "object",
+      "description": "GET memory/record/<id>: one record with provenance and supersession, read-only.",
+      "required": [
+        "schemaVersion",
+        "id",
+        "kind",
+        "status",
+        "title",
+        "claim",
+        "provenance",
+        "supersedes",
+        "supersededBy",
+        "related"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/memoryRecordKind"
+        },
+        "status": {
+          "$ref": "#/$defs/memoryStatus"
+        },
+        "title": {
+          "type": "string"
+        },
+        "claim": {
+          "type": "string"
+        },
+        "words": {
+          "type": "string",
+          "description": "The person's words as recorded, when the record has them."
+        },
+        "provenance": {
+          "$ref": "#/$defs/memoryProvenance"
+        },
+        "supersedes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/memoryRef"
+          }
+        },
+        "supersededBy": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/memoryRef"
+          }
+        },
+        "related": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/memoryRef"
+          }
+        }
+      }
     }
   }
 }
