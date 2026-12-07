@@ -22,9 +22,11 @@ func studioSkillFixture() *studioSkillSource {
 	deployOther := studioSkillDoc("deploy", "Ship the example app to staging.", "Run other deploy steps.")
 	review := studioSkillDoc("review", "Review a pull request\n  in   two passes.", "Read the diff twice.")
 	return &studioSkillSource{
-		home:     func() (string, error) { return studioSkillHome, nil },
-		projects: func() []studioSkillProject { return []studioSkillProject{{Slug: "example-app", Path: "/work/example-app"}} },
-		now:      func() time.Time { return dockNow },
+		home: func() (string, error) { return studioSkillHome, nil },
+		projects: func() []studioSkillProject {
+			return []studioSkillProject{{Slug: "example-app", Path: "/work/example-app"}}
+		},
+		now: func() time.Time { return dockNow },
 		scan: func(roots []cortexskills.Root) ([]cortexskills.Root, []cortexskills.Observation) {
 			for i := range roots {
 				roots[i].Code = "observed"

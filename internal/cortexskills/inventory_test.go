@@ -79,10 +79,10 @@ func FuzzMetadata(f *testing.F) {
 func TestDescriptionIsOneBoundedPlainLine(t *testing.T) {
 	cases := map[string]string{
 		"---\nname: example\ndescription: Two\n  lines\tand tabs\n---\nbody text\n": "Two lines and tabs",
-		"---\nname: example\n---\nbody\n":                                         "",
-		"---\ndescription: no name\n---\n":                                         "",
-		"---\nname: example\ndescription: [not, text]\n---\n":                     "",
-		"no frontmatter description: x\n":                                          "",
+		"---\nname: example\n---\nbody\n":                                           "",
+		"---\ndescription: no name\n---\n":                                          "",
+		"---\nname: example\ndescription: [not, text]\n---\n":                       "",
+		"no frontmatter description: x\n":                                           "",
 	}
 	for in, want := range cases {
 		if got := Description([]byte(in)); got != want {
