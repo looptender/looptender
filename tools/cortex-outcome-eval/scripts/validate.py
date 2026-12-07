@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""Validate candidate tasks: fail-to-pass and pass-to-pass sets, three reference runs.
-
-Usage: validate.py SLUG PR_NUMBER MERGE_SHA
-Writes val/<slug>-<n>/result.json.
-"""
 import json, shutil, sys
 from pathlib import Path
 from evallib import E, REPOS, sh, is_test, changed_files, run_tests
@@ -26,7 +21,6 @@ def main():
         if work.exists():
             sh(["git", "worktree", "remove", "--force", str(work)], cwd=clone, check=False)
         sh(["git", "worktree", "add", "--detach", str(work), base], cwd=clone)
-        # pre: base tree with the reference test files
         for st, p in files:
             if not is_test(p):
                 continue
@@ -53,7 +47,7 @@ def main():
                    ref_fail=sorted(t for t in ids if all(r.get(t) == "fail" for r in refs)))
         res["valid"] = bool(f2p)
         res["reason"] = "ok" if res["valid"] else "no_f2p"
-    except Exception as e:  # infrastructure problem: record and drop
+    except Exception as e:
         res["valid"], res["reason"] = False, f"error: {str(e)[:300]}"
     finally:
         sh(["git", "worktree", "remove", "--force", str(work)], cwd=clone, check=False)

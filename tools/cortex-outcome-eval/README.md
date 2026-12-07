@@ -22,5 +22,23 @@ repository.
 | 8 | `scripts/run_all.py` | Runs every session in the seeded order under the spend cap and the $300 projection check. |
 | 9 | `scripts/analyze.py` | The pre-registered analysis: McNemar exact test, paired interval, Rescue and Harm, bootstrap cost per resolved task. |
 
+Notes that used to sit in the scripts:
+
+- `build_tasks.py` draws, per repository, the first 7 valid candidates in the
+  fixed order, and the 50th task from the next valid click candidate.
+- `grade.py` reads the billed split from the session's final result event,
+  for every model the session used, and recomputes the Opus cost from tokens
+  as a check: input $4.00, one-hour cache write $8.00 (the write Claude Code
+  uses), five-minute cache write $5.00, cache read $0.20, output $20.00 per
+  million tokens.
+- `run_all.py` refuses to start a session when spend plus the per-session cap
+  ($12) would pass $536, stops starting sessions at $300 when the projection
+  (mean cost per finished session x 100 x 1.10) is above $536, reruns an
+  infrastructure failure once, and on a restart counts the spend already in
+  finished sessions.
+- `run_session.py` gives the agent a history-free copy of the base tree, the
+  arm's memory block, the task text, and a sandbox with no network and no
+  read access to clones, validation data or other sessions.
+
 The memory corpora are derived from public project material and are kept out
 of this repository; the pre-registration fixes them by digest.

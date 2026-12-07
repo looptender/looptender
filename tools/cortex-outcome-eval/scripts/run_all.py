@@ -1,16 +1,4 @@
 #!/usr/bin/env python3
-"""Run all Stage 1 sessions in a seeded random order with spend controls.
-
-- Order: random.Random(20261207) shuffle of (task, arm) pairs.
-- Concurrency: 3 sessions at a time.
-- Each finished session is graded at once; its list-price cost is added to spend.
-- Hard cap $536: no session is started when spend + 12 (the per-session budget cap) would exceed it.
-- $300 check: once spend reaches $300, stop starting sessions if the projected
-  total (mean cost per finished session x 100 x 1.10) is above $536.
-- Infrastructure failure (no result event, provider/API error, or crash before any
-  model call) is rerun once; a second failure is recorded in failures.json.
-Writes results/progress.jsonl and results/stop.json.
-"""
 import json, random, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -68,7 +56,7 @@ def main():
     pairs = [(t, a) for t in tasks for a in ("packet", "search")]
     random.Random(20261207).shuffle(pairs)
     (E / "results" / "order.json").write_text(json.dumps(pairs))
-    for g in (E / "runs").glob("*/grade.json"):  # resume: count spend already incurred
+    for g in (E / "runs").glob("*/grade.json"):
         c = json.loads(g.read_text())["usage"].get("cost_usd", 0.0)
         state["spend"] += c; state["costs"].append(c)
     pairs = [p for p in pairs if not (E / "runs" / f"{p[0]}-{p[1]}" / "grade.json").exists()]

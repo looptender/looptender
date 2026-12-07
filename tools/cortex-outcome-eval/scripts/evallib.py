@@ -1,4 +1,3 @@
-"""Shared helpers for the Stage 1 outcome evaluation: repos, test running, parsing."""
 import json, os, subprocess, xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -7,7 +6,6 @@ GOCACHE = os.environ["EVAL_GOCACHE"]
 GOMODCACHE = str(E / "gomod")
 
 REPOS = {
-    # slug: (github, clone dir, language, python source root or None)
     "click": ("pallets/click", "pallets_click", "py", "src"),
     "werkzeug": ("pallets/werkzeug", "pallets_werkzeug", "py", "src"),
     "packaging": ("pypa/packaging", "pypa_packaging", "py", "src"),
@@ -53,7 +51,6 @@ def env_for(slug, work):
     return env
 
 def run_tests(slug, work, test_files, out_prefix, timeout=900):
-    """Run the tests in test_files (Python files or Go package dirs). Return {test_id: 'pass'|'fail'|'skip'}."""
     lang = REPOS[slug][2]
     env = env_for(slug, work)
     results = {}
@@ -76,7 +73,6 @@ def run_tests(slug, work, test_files, out_prefix, timeout=900):
                     st = "fail"
                 elif child.tag == "skipped":
                     st = "skip"
-            # a teardown error after a pass also counts as fail
             if results.get(tid) == "fail":
                 st = "fail"
             results[tid] = st

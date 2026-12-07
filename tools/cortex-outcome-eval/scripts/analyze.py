@@ -1,14 +1,4 @@
 #!/usr/bin/env python3
-"""Pre-registered Stage 1 analysis: Packet vs Search on paired resolve outcomes.
-
-Primary: McNemar exact two-sided test on discordant pairs (alpha 0.05, one
-comparison in Stage 1), paired difference Packet - Search with a Newcombe
-hybrid-score 95% interval (method 10). Rescue = Packet resolves, Search does not;
-Harm = Search resolves, Packet does not. Cost per resolved task per arm with a
-percentile bootstrap (10,000 resamples over tasks, seed 20261207). Secondary:
-memory-relevant / memory-neutral strata. Sensitivity: infra failures counted
-as unresolved. Writes results/analysis.json.
-"""
 import json, math, random, statistics as st
 from evallib import E
 

@@ -1,20 +1,13 @@
 #!/usr/bin/env python3
-"""Grade one session: SID. Applies the agent patch to a fresh base tree, overlays
-the reference test files, runs them once and checks every F2P and P2P test.
-Also extracts the billed usage split from the session stream. Writes runs/<sid>/grade.json.
-"""
 import json, shutil, subprocess, sys
 from pathlib import Path
 from evallib import E, REPOS, sh, run_tests
 
-# List prices per million tokens (Opus 5.5; cache write is the 1-hour write
-# Claude Code uses). Haiku 5.5 background calls are counted at their own price.
 PRICES = {
     "claude-opus-5-5": {"in": 4.0, "cw": 8.0, "cw5": 5.0, "cr": 0.20, "out": 20.0},
 }
 
 def usage(rd):
-    """Return the billed split from the final result event (all models)."""
     result = None
     calls = 0
     for line in (rd / "session.jsonl").read_text().splitlines():
@@ -36,7 +29,6 @@ def usage(rd):
         split["cache_read"] += u.get("cacheReadInputTokens", 0)
         split["output"] += u.get("outputTokens", 0)
         split["cost_usd"] += u.get("costUSD", 0.0)
-    # recompute Opus cost from tokens as an independent check of the CLI's list cost
     o = per_model.get("claude-opus-5-5", {})
     p = PRICES["claude-opus-5-5"]
     split["opus_cost_recomputed"] = (o.get("inputTokens", 0) * p["in"] + o.get("cacheCreationEphemeral1hInputTokens", 0) * p["cw"]
@@ -50,7 +42,6 @@ def usage(rd):
     return split
 
 def tool_use(rd, slug):
-    """Did the agent call cortex recall, grep or read the memory directory?"""
     recall = mem_read = 0
     memdir = str(E / "memory" / slug)
     for line in (rd / "session.jsonl").read_text().splitlines():
@@ -93,7 +84,6 @@ def main():
         r = subprocess.run(["git", "apply", "--binary", "--whitespace=nowarn", str(patch)], cwd=work, capture_output=True, text=True)
         applied = r.returncode == 0
         g["apply_error"] = r.stderr[-500:] if not applied else ""
-    # overlay the hidden reference test files
     for st, path in task["test_changes"]:
         if st == "D":
             (work / path).unlink(missing_ok=True)

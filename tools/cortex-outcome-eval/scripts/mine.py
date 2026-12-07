@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Mine candidate fail-to-pass tasks from merged PRs (metadata only).
-
-Usage: mine.py OWNER/REPO SINCE OUT.json
-Keeps PRs by non-bot authors that change at least one test file and at least
-one non-test source file, with small diffs. Uses the gh CLI.
-"""
 import json, subprocess, sys
 
 def gh(args):

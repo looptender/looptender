@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Draw the 50 Stage 1 tasks from validated candidates and write tasks/<id>.json.
-
-Draw rule (pre-registered): candidates are in the fixed seeded order of
-candidates.tsv; per repository take the first 7 valid ones; the 50th task is the
-next valid click candidate. Task text is the linked issue (first "fixes/closes/
-resolves #N" in the PR body) when there is one, else the PR title and body.
-"""
 import json, re, subprocess
 from evallib import E, REPOS, changed_files, is_test
 

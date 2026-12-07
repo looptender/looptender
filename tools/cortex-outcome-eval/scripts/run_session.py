@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Run one Stage 1 session: TASK_ID ARM (packet|search). Writes runs/<sid>/.
-
-The agent gets a history-free copy of the repository at the task's base commit,
-the arm's first-prompt memory block, the task text, and a sandbox with no
-network and no read access to clones, validation data or other sessions.
-"""
 import json, os, shutil, subprocess, sys, time
 from pathlib import Path
 from evallib import E, REPOS, sh, env_for, GOCACHE
@@ -57,7 +51,6 @@ def main():
         shutil.rmtree(rd)
     work = rd / "repo"; (rd / "bin").mkdir(parents=True)
     work.mkdir()
-    # history-free copy of the base tree
     clone = E / "repos" / clone_dir
     p = subprocess.Popen(["git", "archive", task["base"]], cwd=clone, stdout=subprocess.PIPE)
     subprocess.run(["tar", "-x", "-C", str(work)], stdin=p.stdout, check=True); p.wait()
