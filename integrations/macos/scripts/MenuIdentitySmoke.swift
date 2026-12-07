@@ -12,7 +12,7 @@ import Foundation
         precondition(MenuBuildStamp.capture([:]).text == "Menu unknown · build unknown")
         precondition(MenuBuildStamp(version: "bad\nvalue", revision: "../private").revision == nil)
         let menu = MenuBuilder.build(.read(list, at: now), now: now, notice: "Example action completed", buildStamp: stamp)
-        precondition(menu.rows.first?.command == .openPanel)
+        precondition(menu.rows.first?.command == .openStudio)
         precondition(menu.rows[1].title == stamp.text && menu.rows[1].command == nil)
         precondition(menu.rows[2].title == "CLI v0.3.0 · last read")
         precondition(menu.rows.last?.title == "Example action completed")
