@@ -41,7 +41,7 @@ func decodeFeedback(v any, path string, block int) (*Feedback, error) {
 	}
 	stage, ok := obj["stage"].(string)
 	if !ok {
-		return nil, failure(RefusalFeedback)
+		return nil, fieldFailure(RefusalFeedback, "", "stage")
 	}
 	keys := []string{"stage"}
 	switch stage {
@@ -53,7 +53,7 @@ func decodeFeedback(v any, path string, block int) (*Feedback, error) {
 	case "disposition":
 		keys = append(keys, "evaluationId", "evaluationBinding", "outcome")
 	default:
-		return nil, failure(RefusalFeedback)
+		return nil, fieldFailure(RefusalFeedback, "", "stage")
 	}
 	allowed := map[string]struct{}{}
 	for _, k := range keys {
@@ -66,19 +66,19 @@ func decodeFeedback(v any, path string, block int) (*Feedback, error) {
 		if k == "sourceIds" {
 			ids, ok := obj[k].([]any)
 			if !ok || len(ids) == 0 || len(ids) > MaxRefsPerRecord {
-				return nil, failure(RefusalFeedback)
+				return nil, fieldFailure(RefusalFeedback, "", k)
 			}
 			for _, id := range ids {
 				s, ok := id.(string)
 				if !ok || !identifier(s, MaxIDBytes) {
-					return nil, failure(RefusalFeedback)
+					return nil, fieldFailure(RefusalFeedback, "", k)
 				}
 			}
 			continue
 		}
 		s, ok := obj[k].(string)
 		if !ok || !validText(s, MaxClaimBytes, true) {
-			return nil, failure(RefusalFeedback)
+			return nil, fieldFailure(RefusalFeedback, "", k)
 		}
 	}
 	raw, err := json.Marshal(obj)
@@ -90,12 +90,15 @@ func decodeFeedback(v any, path string, block int) (*Feedback, error) {
 		return nil, failure(RefusalFeedback)
 	}
 	if stage == "evaluation" {
-		if (f.Coverage != "full" && f.Coverage != "partial") || (f.Outcome != "pass" && f.Outcome != "fail" && f.Outcome != "inconclusive") || (f.Coverage == "partial" && f.Outcome != "inconclusive") {
-			return nil, failure(RefusalFeedback)
+		if f.Coverage != "full" && f.Coverage != "partial" {
+			return nil, fieldFailure(RefusalFeedback, "", "coverage")
+		}
+		if (f.Outcome != "pass" && f.Outcome != "fail" && f.Outcome != "inconclusive") || (f.Coverage == "partial" && f.Outcome != "inconclusive") {
+			return nil, fieldFailure(RefusalFeedback, "", "outcome")
 		}
 	}
 	if stage == "disposition" && f.Outcome != "accepted" && f.Outcome != "rejected" {
-		return nil, failure(RefusalFeedback)
+		return nil, fieldFailure(RefusalFeedback, "", "outcome")
 	}
 	return &f, nil
 }
@@ -115,23 +118,24 @@ func feedbackDigest(domain string, records []Record) (string, error) {
 func evaluateFeedback(records []EvaluatedRecord, byID map[string]int) ([]FeedbackItem, error) {
 	var items []FeedbackItem
 	bindings := map[string]string{}
-	edge := func(from EvaluatedRecord, id, stage string) (EvaluatedRecord, error) {
+	edge := func(from EvaluatedRecord, field, id, stage string) (EvaluatedRecord, error) {
+		field = "feedback." + field
 		if !identifier(id, MaxIDBytes) {
-			return EvaluatedRecord{}, recordFailure(RefusalFeedback, from.ID)
+			return EvaluatedRecord{}, fieldFailure(RefusalFeedback, from.ID, field)
 		}
 		if id == from.ID {
-			return EvaluatedRecord{}, recordFailure(RefusalSelfReference, from.ID)
+			return EvaluatedRecord{}, fieldFailure(RefusalSelfReference, from.ID, field)
 		}
 		i, ok := byID[id]
 		if !ok {
-			return EvaluatedRecord{}, recordFailure(RefusalDanglingReference, from.ID)
+			return EvaluatedRecord{}, fieldFailure(RefusalDanglingReference, from.ID, field)
 		}
 		peer := records[i]
 		if peer.Scope != from.Scope {
-			return EvaluatedRecord{}, recordFailure(RefusalInvalidScope, from.ID)
+			return EvaluatedRecord{}, fieldFailure(RefusalInvalidScope, from.ID, field)
 		}
 		if (stage == "" && peer.Feedback != nil) || (stage != "" && (peer.Feedback == nil || peer.Feedback.Stage != stage)) {
-			return EvaluatedRecord{}, recordFailure(RefusalFeedback, from.ID)
+			return EvaluatedRecord{}, fieldFailure(RefusalFeedback, from.ID, field)
 		}
 		return peer, nil
 	}
@@ -145,12 +149,12 @@ func evaluateFeedback(records []EvaluatedRecord, byID map[string]int) ([]Feedbac
 			continue
 		}
 		if f.Stage == "evaluation" && (r.Verification == nil || r.Verification.Kind != EvidenceTestRun || r.Verification.Ref == "") {
-			return nil, recordFailure(RefusalFeedback, r.ID)
+			return nil, fieldFailure(RefusalFeedback, r.ID, "verification")
 		}
 		if f.Stage != "proposal" {
 			continue
 		}
-		obs, err := edge(r, f.ObservationID, "observation")
+		obs, err := edge(r, "observationId", f.ObservationID, "observation")
 		if err != nil {
 			return nil, err
 		}
@@ -159,10 +163,10 @@ func evaluateFeedback(records []EvaluatedRecord, byID map[string]int) ([]Feedbac
 		seen := map[string]bool{}
 		for _, id := range f.SourceIDs {
 			if seen[id] {
-				return nil, recordFailure(RefusalDuplicateReference, r.ID)
+				return nil, fieldFailure(RefusalDuplicateReference, r.ID, "feedback.sourceIds")
 			}
 			seen[id] = true
-			src, err := edge(r, id, "")
+			src, err := edge(r, "sourceIds", id, "")
 			if err != nil {
 				return nil, err
 			}
@@ -182,12 +186,12 @@ func evaluateFeedback(records []EvaluatedRecord, byID map[string]int) ([]Feedbac
 		if f == nil || f.Stage != "evaluation" {
 			continue
 		}
-		p, err := edge(r, f.ProposalID, "proposal")
+		p, err := edge(r, "proposalId", f.ProposalID, "proposal")
 		if err != nil {
 			return nil, err
 		}
 		if f.ProposalBinding != bindings[p.ID] {
-			return nil, recordFailure(RefusalFeedbackBinding, r.ID)
+			return nil, fieldFailure(RefusalFeedbackBinding, r.ID, "feedback.proposalBinding")
 		}
 		binding, err := feedbackDigest("cortex-feedback-evaluation-v1", []Record{r.Record})
 		if err != nil {
@@ -201,15 +205,15 @@ func evaluateFeedback(records []EvaluatedRecord, byID map[string]int) ([]Feedbac
 		if f == nil || f.Stage != "disposition" {
 			continue
 		}
-		ev, err := edge(r, f.EvaluationID, "evaluation")
+		ev, err := edge(r, "evaluationId", f.EvaluationID, "evaluation")
 		if err != nil {
 			return nil, err
 		}
 		if f.EvaluationBinding != bindings[ev.ID] {
-			return nil, recordFailure(RefusalFeedbackBinding, r.ID)
+			return nil, fieldFailure(RefusalFeedbackBinding, r.ID, "feedback.evaluationBinding")
 		}
 		if f.Outcome == "accepted" && (ev.Feedback.Coverage != "full" || ev.Feedback.Outcome != "pass") {
-			return nil, recordFailure(RefusalFeedback, r.ID)
+			return nil, fieldFailure(RefusalFeedback, r.ID, "feedback.outcome")
 		}
 		dispositions[ev.Feedback.ProposalID] = append(dispositions[ev.Feedback.ProposalID], r)
 	}

@@ -45,25 +45,42 @@ model finds as proposals. It never writes a memory record.
    afterwards, with no tools, no settings, hooks or MCP servers, and saves no
    session. The model answers
    which turns hold a standing commitment or a correction, with a one-line
-   claim and the words that signal it.
-5. **Writes proposals.** Each finding becomes one file in
-   `.proposals/turn-audit/` inside the memory directory: front matter with
-   `type: proposal`, the kind, the session, the turn start and whether
-   `check-turn` would have caught it, then the proposed claim and the cue. A
-   finding already proposed is not written again. `cortex recall` and the
-   index skip `.proposals/`, so a proposal is never read as an accepted rule.
-   Accept one by writing the memory note in your own words; delete it to
-   reject it.
-6. **Reports.** One line, and one line of JSON appended to
+   claim and the words that signal it. It also marks each one **standing**
+   (a rule for later sessions and other tasks) or **one-off** (about the
+   current task, one file, branch, pull request, run or message).
+5. **Checks memory.** A finding can be saved in a later turn of the same
+   session, so each standing finding is checked against the memory directory
+   as it is when the audit runs (`.proposals/` and other hidden entries are
+   skipped). Every record is scored by its best window of three lines (or its
+   name and description) against the claim's words, each word weighted by
+   how rare it is across the records. The top 3 records scoring at least 0.3
+   go with the claim to the same model in one more call, which answers
+   whether one of them already states the same rule. A record that only
+   shares the topic does not count. A finding with no record above 0.3 is
+   unsaved without a call. If that call fails or the budget is spent, every
+   standing finding counts as unsaved and the summary says so.
+6. **Writes proposals.** Each standing finding that no record covers becomes
+   one file in `.proposals/turn-audit/` inside the memory directory: front
+   matter with `type: proposal`, the kind, the session, the turn start and
+   whether `check-turn` would have caught it, then the proposed claim and the
+   cue. One-off and covered findings are counted but not written. A finding
+   already proposed is not written again. `cortex recall` and the index skip
+   `.proposals/`, so a proposal is never read as an accepted rule. Accept one
+   by writing the memory note in your own words; delete it to reject it.
+7. **Reports.** One line, and one line of JSON appended to
    `.proposals/turn-audit/runs.jsonl`:
 
 ```text
-turn audit since 2030-01-01T09:00:00Z: scanned 120 turns, 70 without a memory change, sent 40 to the model in 4 calls; 3 findings (1 commitments, 2 corrections), 1 caught by check-turn, misses 2; cost $0.0060 of $0.50
+turn audit since 2030-01-01T09:00:00Z: scanned 120 turns, 70 without a memory change, sent 40 to the model in 5 calls; 6 findings (3 commitments, 3 corrections), 2 one-off, 1 already in memory, 3 unsaved: 1 caught by check-turn, misses 2, miss rate 67%; cost $0.0070 of $0.50
 ```
 
-`--json` prints the same summary with the findings. `--dry-run` selects turns
-and prints the counts, including the bytes of excerpts that would be sent,
-without calling a model or writing anything.
+`--json` prints the same summary with the findings, each with `standing`,
+`coveredByMemory` and `coveredBy`. `--dry-run` selects turns and prints the
+counts, including the bytes of excerpts that would be sent, without calling a
+model or writing anything. `--no-write` calls the model and reports, but
+writes no proposal and no run log, for measuring a window again.
+`--until RFC3339` ends the window before now, so a past day can be read
+again.
 
 ## The cost cap
 
@@ -77,15 +94,17 @@ reports; on a subscription it is the usage the call counts against, not money.
 
 ## Miss rate
 
-`misses` counts findings that `check-turn` would not have caught: a commitment
-whose wording is not on its phrase list, or a correction whose wording is not
-among its cues. `caughtByCheckTurn` is the rest: turns `check-turn` matched
-but nothing was saved, for example because its hook is not installed.
-`runs.jsonl` is where the usage report is to read `misses`, for a miss rate
-of `misses` over `check-turn` detections plus `misses`. The current
-[`cortex usage report`](cortex-usage.md) does not read it yet, and a day with
-no run is unknown, not zero. A
-proposal's cue is a candidate wording for the phrase list.
+Only **unsaved** findings count toward the miss rate: standing, and not
+covered by any memory record. One-off findings and findings already in memory
+are reported but are not misses. Of the unsaved findings, `caughtByCheckTurn`
+are the ones `check-turn` matched but nothing was saved, for example because
+its hook is not installed, and `misses` are the rest: a commitment whose
+wording is not on its phrase list, or a correction whose wording is not among
+its cues. `missRate` is `misses` over unsaved findings and is left out when
+there are none. `runs.jsonl` is where the usage report is to read it. The
+current [`cortex usage report`](cortex-usage.md) does not read it yet, and a
+day with no run is unknown, not zero. A proposal's cue is a candidate wording
+for the phrase list.
 
 ## Running it daily
 
@@ -113,8 +132,12 @@ itself; a plain scheduler that runs the command directly does not.
 
 - Supervision never runs the audit. Model calls happen only when a person runs
   the command, or a schedule the person created and enabled runs it.
-- It sends turn excerpts to the model through the person's own Claude Code
-  login. It reads transcripts and the memory directory's modification times
-  locally, writes only under `.proposals/turn-audit/`, and changes no memory
+- It sends turn excerpts, and for the memory check short excerpts of the
+  nearest memory records, to the model through the person's own Claude Code
+  login. It reads transcripts, the memory records and their modification
+  times locally, writes only under `.proposals/turn-audit/`, and changes no memory
   record, settings file or hook.
 - Codex and Grok Build (formerly Cursor) transcripts are not read yet.
+- A session belongs to the project through its working directory, so a
+  session whose working directory has since been removed (a finished
+  worktree, for example) is not read.

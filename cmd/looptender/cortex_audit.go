@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	cortexAuditUsage      = "usage: looptender cortex audit turns --since DURATION|RFC3339 [-c looptender.yaml | --project DIR | --slug NAME] [--transcripts DIR ...] [--max-cost-usd N] [--model MODEL] [--dry-run] [--json]"
+	cortexAuditUsage      = "usage: looptender cortex audit turns --since DURATION|RFC3339 [-c looptender.yaml | --project DIR | --slug NAME] [--transcripts DIR ...] [--until RFC3339] [--max-cost-usd N] [--model MODEL] [--dry-run | --no-write] [--json]"
 	turnAuditDefaultModel = "claude-haiku-5-5"
 )
 
@@ -54,7 +54,9 @@ func cortexAuditCommand(e env, args []string, nowFn func() time.Time) int {
 	fl.Var(&dirs, "transcripts", "a Claude Code projects directory to read (repeatable)")
 	maxCost := fl.Float64("max-cost-usd", turnaudit.DefaultMaxCostUSD, "stop sending turns once the model cost reaches this")
 	model := fl.String("model", turnAuditDefaultModel, "the model that reviews the selected turns")
+	untilFlag := fl.String("until", "", "read turns that began before this RFC 3339 time (default: now)")
 	dryRun := fl.Bool("dry-run", false, "select turns and report counts without calling a model or writing anything")
+	noWrite := fl.Bool("no-write", false, "call the model and report, but write no proposals and no run log")
 	asJSON := fl.Bool("json", false, "print JSON")
 	if err := fl.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -68,7 +70,7 @@ func cortexAuditCommand(e env, args []string, nowFn func() time.Time) int {
 		where.projectSet = where.projectSet || f.Name == "project"
 		where.slugSet = where.slugSet || f.Name == "slug"
 	})
-	if fl.NArg() != 0 || *sinceFlag == "" || (where.cfgPath != "" && (where.projectSet || where.slugSet)) || strings.TrimSpace(*model) == "" {
+	if fl.NArg() != 0 || *sinceFlag == "" || (*dryRun && *noWrite) || (where.cfgPath != "" && (where.projectSet || where.slugSet)) || strings.TrimSpace(*model) == "" {
 		e.errf("%s", cortexAuditUsage)
 		return exitUsage
 	}
@@ -82,6 +84,13 @@ func cortexAuditCommand(e env, args []string, nowFn func() time.Time) int {
 		e.errf("cortex audit turns: %v", err)
 		return exitUsage
 	}
+	until := now
+	if *untilFlag != "" {
+		if until, err = time.Parse(time.RFC3339Nano, *untilFlag); err != nil || !until.After(since) || until.After(now) {
+			e.errf("cortex audit turns: --until must be an RFC 3339 time after --since and not in the future")
+			return exitUsage
+		}
+	}
 	target, err := resolveCheckTurnTarget(where, "")
 	if err != nil {
 		e.errf("cortex audit turns: %v", err)
@@ -90,7 +99,7 @@ func cortexAuditCommand(e env, args []string, nowFn func() time.Time) int {
 	if len(dirs) == 0 {
 		dirs = defaultClaudeProjectDirs()
 	}
-	turns := projectTurns(dirs, since, target.memoryDir)
+	turns := projectTurns(dirs, since, until, target.memoryDir)
 	sel := turnaudit.Select(turns, since, target.paths, turnaudit.ScanMemoryTimes(target.paths))
 	report := turnAuditReport{Findings: []turnaudit.Finding{}, DryRun: *dryRun}
 	if *dryRun {
@@ -98,15 +107,25 @@ func cortexAuditCommand(e env, args []string, nowFn func() time.Time) int {
 		writeTurnAuditReport(e, report, *asJSON)
 		return exitOK
 	}
-	out := turnaudit.Run(context.Background(), newTurnAuditJudge(*model), sel.Candidates, *maxCost)
-	report.Summary = turnaudit.Summarize(now, since, sel, out, *maxCost)
+	judge := newTurnAuditJudge(*model)
+	out := turnaudit.Run(context.Background(), judge, sel.Candidates, *maxCost)
+	memory, _, merr := acquireCortexRecall(target.memoryDir)
+	if merr == nil {
+		merr = turnaudit.MarkCovered(context.Background(), judge, &out, memory, *maxCost)
+	}
 	if out.Findings != nil {
 		report.Findings = out.Findings
 	}
-	written, existing, werr := turnaudit.WriteProposals(target.memoryDir, report.Findings)
-	report.Summary.ProposalsNew, report.Summary.ProposalsExists = written, existing
-	if werr == nil {
-		werr = turnaudit.AppendRunLog(target.memoryDir, report.Summary)
+	report.Summary = turnaudit.Summarize(now, since, sel, out, *maxCost)
+	report.Summary.MemoryCheckFailed = merr != nil
+	var werr error
+	if !*noWrite {
+		var written, existing int
+		written, existing, werr = turnaudit.WriteProposals(target.memoryDir, report.Findings)
+		report.Summary.ProposalsNew, report.Summary.ProposalsExists = written, existing
+		if werr == nil {
+			werr = turnaudit.AppendRunLog(target.memoryDir, report.Summary)
+		}
 	}
 	writeTurnAuditReport(e, report, *asJSON)
 	if werr != nil {
@@ -147,7 +166,7 @@ func defaultClaudeProjectDirs() []string {
 	return out
 }
 
-func projectTurns(dirs []string, since time.Time, memoryDir string) []turncheck.RecordedTurn {
+func projectTurns(dirs []string, since, until time.Time, memoryDir string) []turncheck.RecordedTurn {
 	want := filepath.Clean(memoryDir)
 	belongs := map[string]bool{}
 	matches := func(cwd string) bool {
@@ -182,7 +201,7 @@ func projectTurns(dirs []string, since time.Time, memoryDir string) []turncheck.
 			turns, _ := turncheck.ClaudeCodeTurns(fh)
 			fh.Close()
 			for _, t := range turns {
-				if !t.Start.Before(since) && matches(t.Cwd) {
+				if !t.Start.Before(since) && t.Start.Before(until) && matches(t.Cwd) {
 					out = append(out, t)
 				}
 			}
@@ -205,7 +224,12 @@ func writeTurnAuditReport(e env, r turnAuditReport, asJSON bool) {
 	fmt.Fprintln(e.stdout, line)
 	for _, f := range r.Findings {
 		status := "miss"
-		if f.CaughtByCheckTurn {
+		switch {
+		case !f.Standing:
+			status = "one-off"
+		case f.Covered:
+			status = "in memory: " + f.CoveredBy
+		case f.CaughtByCheckTurn:
 			status = "caught by check-turn"
 		}
 		fmt.Fprintf(e.stdout, "  %s %s (%s): %s\n", f.Kind, f.Start, status, f.Proposal)

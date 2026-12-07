@@ -38,6 +38,10 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
 - The session is given `LOOPTENDER_LANE_ID` and `LOOPTENDER_LANE_HANDOFF`.
   The lane writes its [handoff document](assignments.md#lane-document-coordinator-import-acknowledgement)
   to that path, with `declaredBy` set to its lane ID.
+- A lane may also write a free-text `report.md` beside the handoff document,
+  in the same directory. Looptender never reads it to decide anything. Studio's
+  Work page shows it read-only when a person asks for it
+  ([Studio API](studio-api.md#work-read-only)).
 - Exit 75 means the machine's load, `--max-active` or `--max-per-day` refused
   the spawn. Try again later. A lane whose turn could not be confirmed started
   is recorded as `unknown`. It holds its slot and is never started again.
@@ -88,5 +92,5 @@ A send the agent did not accept is tried again at later wakes, up to
 
 Codex and ACP routes, `lanes stop`, follow-up turns, native lanes in `lanes
 inventory` and `lanes cleanup`, moving lanes with a loop, and the panel are
-later slices. Every check so far uses stand-in agents. No real Claude Code run
+later slices. Studio's Work page lists native lanes read-only. Every check so far uses stand-in agents. No real Claude Code run
 in a worktree has been verified.

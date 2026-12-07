@@ -32,24 +32,10 @@ func cortexRecordsAppendCommand(e env, args []string) int {
 		e.errf("cortex records append: invalid_arguments")
 		return exitUsage
 	}
-	failRecord := func(code, recordID string) int {
-		if !*private {
-			recordID = ""
-		}
-		if *asJSON {
-			b, _ := json.Marshal(struct {
-				Code     string `json:"code"`
-				RecordID string `json:"recordId,omitempty"`
-			}{code, recordID})
-			fmt.Fprintln(e.stdout, string(b))
-		} else if recordID != "" {
-			e.errf("cortex records append: %s (record %s)", code, recordID)
-		} else {
-			e.errf("cortex records append: %s", code)
-		}
-		return 1
+	failRecord := func(f cortexRecordsFailure) int {
+		return writeCortexRecordsFailure(e, "cortex records append", *asJSON, *private, f)
 	}
-	fail := func(code string) int { return failRecord(code, "") }
+	fail := func(code string) int { return failRecord(cortexRecordsFailure{Code: code}) }
 	cleanAbs := func(p, ext string) bool {
 		return filepath.IsAbs(p) && filepath.Clean(p) == p && strings.ToLower(filepath.Ext(p)) == ext
 	}
@@ -86,7 +72,7 @@ func cortexRecordsAppendCommand(e env, args []string) int {
 	if err != nil {
 		var refusal *cortexrecords.RefusalError
 		if errors.As(err, &refusal) {
-			return failRecord(string(refusal.Code), refusal.RecordID)
+			return failRecord(cortexRecordsRefusal(refusal))
 		}
 		return fail("record_input_refused")
 	}

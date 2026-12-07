@@ -137,6 +137,7 @@ type RefusalError struct {
 	SafeMessage   string
 	PrivateDetail string
 	RecordID      string
+	Field         string
 }
 
 func (e *RefusalError) Error() string {
