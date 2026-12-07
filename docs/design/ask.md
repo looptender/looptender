@@ -1,7 +1,10 @@
 # Ask Looptender (design)
 
-Status: design decided 2026-12-07; nothing here is built yet. The owner took
-every recommendation; the [decisions](#decisions) are listed at the end.
+Status: design decided 2026-12-07. Slice 1 is built and described in
+[Ask](../ask.md). The owner took every recommendation; the
+[decisions](#decisions) are listed at the end. Decision 9 (providers) was
+changed later the same day: see [Providers and the engine
+adapter](#providers-and-the-engine-adapter).
 
 Studio's Ask panel says "Not connected yet" because there is nothing behind
 it: no part of the core answers a question. It is not an account or login
@@ -98,7 +101,8 @@ provider's built-in tools are turned off: no shell, no file reads, no web.
 Which flags achieve that for each CLI (for Claude Code, `--strict-mcp-config`,
 `--tools` and an allow list naming only Ask's tools; for Codex, a read-only
 sandbox and its MCP setting) is verified with a real run in slice 1, not
-assumed.
+assumed. The results, including why Antigravity is held, are in
+[Providers and the engine adapter](#providers-and-the-engine-adapter).
 
 Every tool is read-only and returns the JSON that [Studio API v2](../studio-api.md)
 already defines, or a new read-only document added to that schema:
@@ -274,7 +278,8 @@ session, on the Accounts page, not from Ask.
 ## Slices
 
 **Slice 1: read-only Q&A.** `ask/config.json` and the route list; one
-headless turn per question on Claude Code; the `ask-tools` MCP server with the
+headless turn per question through the provider-neutral engine adapter, with
+Claude Code as the first engine that passed the tool-restriction check; the `ask-tools` MCP server with the
 tools above; structured answers with checked cites; transcripts with
 retention, clear and don't-keep; usage records in Accounts; schema 2 endpoints;
 Studio's panel wired with the states above; the AGENTS.md change. Acceptance:
@@ -293,6 +298,66 @@ review is refused.
 
 **Later, not designed:** Codex and other providers' routes, Ask from a remote
 device, more than one memory store.
+
+## Providers and the engine adapter
+
+Later on 2026-12-07 the owner changed decision 9, relayed by the
+coordinator: Ask must support every subscription (Antigravity, Codex, Claude
+Code, Grok Build) behind one provider-neutral adapter, with Antigravity built
+first because Claude usage was running low. Restricting a turn to Ask's
+read-only tools is a safety requirement: if a provider cannot do it, its
+engine is held and reported rather than built around. The provider's CLI is
+only an engine, because a subscription can be used only through the
+provider's own tool; Studio shows the model and the account that answer (for
+example "Haiku 5.5 · Example A"), never the name of the tool.
+
+The adapter is `ask.Engine`: a route, a model, the prompt and Ask's tool
+server go in; an outcome, the answer text, the tool trace and usage come
+out. The core records the tool calls itself, so citations never depend on an
+engine's own report. A second engine is one more implementation registered
+for its provider.
+
+**Antigravity: held.** Probed on 2026-12-07 with `agy` 1.5.25 and
+`gemini-4-hydrogen-low` on a fictional workspace with one stand-in MCP
+server, in three runs:
+
+1. Deny rules for every action the permission settings name (file read and
+   write, URL read, execute and download, commands) and an allow rule for the
+   MCP server. The MCP tool worked, file reads and commands were denied, and
+   `search_web` still ran: web search, browser, subagent, scheduling and
+   messaging tools are not covered by any rule, and every run loads 60
+   built-in tools. The run exited 0 with `status: SUCCESS`.
+2. The same with strict tool permission. Every tool was refused, including
+   the MCP server; the answer was empty and the run still exited 0 with
+   `status: SUCCESS`.
+3. Strict, allowing the server as `mcp(askprobe)`, `mcp(askprobe/probe_read)`
+   and `mcp(askprobe:probe_read)`. The same as run 2.
+
+`agy` has no tool allow-list, and its MCP servers can be added for one run
+only through a workspace file. Antigravity is re-checked when `agy` offers a
+tool allow-list, or a strict mode that admits a named MCP server and reports
+a refused tool as a failure rather than a success.
+
+**Claude Code: built.** `--tools ""` turns off every built-in tool,
+`--strict-mcp-config` with `--mcp-config` loads only Ask's server,
+`--allowedTools` names only Ask's eight tools, `--permission-mode dontAsk`
+refuses anything else, `--setting-sources ""` skips settings that could add
+hooks, and `--no-session-persistence` keeps no session. The init event lists
+the tools the turn loaded; a turn that loads any tool other than Ask's is
+stopped before its answer is used. A real run on 2026-12-07 (Haiku 5.5 at low
+effort, two questions over a fictional snapshot and memory) loaded exactly
+the eight `mcp__ask__*` tools, answered both with checked citations, and cost
+$0.0015 at list price.
+
+**Codex: not verified.** `codex exec` has switches for shell, web search,
+browser, apps, plugins and image generation, a read-only sandbox,
+`--ignore-user-config` and MCP servers given as `-c` settings for one run.
+All three probe runs on 2026-12-07 ended before a model turn: two accounts
+were at their usage limits and one login could not renew its token. The
+probe is repeated after the limits reset; until it passes, Codex has no
+engine.
+
+**Grok Build:** not yet probed.
 
 ## Decisions
 
@@ -322,3 +387,7 @@ recommend").
    a confirm path for each. Authority, holds and grants never get a card;
    presence (Touch ID) is required where the button path requires it.
 9. **Providers.** *Decided:* Claude Code first, Codex second; others later.
+   *Changed later on 2026-12-07:* every subscription goes through one
+   provider-neutral engine adapter, Antigravity first; Antigravity is held
+   at the tool-restriction gate and Claude Code is built first. See
+   [Providers and the engine adapter](#providers-and-the-engine-adapter).

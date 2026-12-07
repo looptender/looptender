@@ -366,6 +366,11 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "refused", http.StatusForbidden)
 			return
 		}
+		if isStudioAskPath(rest) && h.studio != nil {
+			h.state.touch()
+			h.studio.ask.servePost(w, r, h, rest, h.state.sessionOf(r))
+			return
+		}
 		if strings.HasPrefix(rest, studioMemoryPrefix) {
 			w.Header().Set("Allow", "GET, HEAD")
 			http.Error(w, "refused: memory is read-only", http.StatusMethodNotAllowed)
