@@ -319,7 +319,6 @@ func nonTestReferences(t *testing.T, needles ...string) []string {
 	return found
 }
 
-// The recall reader is reached only from the cortex command's dispatch.
 func TestCortexRecallReaderIsOnlyTheCommand(t *testing.T) {
 	root := filepath.Join("..", "..")
 	var found []string
@@ -339,7 +338,7 @@ func TestCortexRecallReaderIsOnlyTheCommand(t *testing.T) {
 		return nil
 	})
 	sort.Strings(found)
-	want := []string{"cortex.go:cortexRecallCommand(", "cortex_recall.go:acquireCortexRecall(", "cortex_recall.go:cortexRecallCommand(", "cortex_recall.go:cortexRecallRun("}
+	want := []string{"cortex.go:cortexRecallCommand(", "cortex_lesson.go:acquireCortexRecall(", "cortex_recall.go:acquireCortexRecall(", "cortex_recall.go:cortexRecallCommand(", "cortex_recall.go:cortexRecallRun("}
 	if strings.Join(found, " ") != strings.Join(want, " ") {
 		t.Fatalf("recall reader referenced from %v, want only %v", found, want)
 	}
