@@ -102,7 +102,7 @@ brew install looptender/tap/looptender
 looptender version
 ```
 
-Or download an archive for macOS, Linux or Windows from the [latest release](https://github.com/looptender/looptender/releases/latest) and check it against the published `checksums.txt`. The archives are not signed or notarized, and the executable inside them is named `keepgoing`. Or build the current source with Go 1.24 or newer:
+Or download an archive for macOS, Linux or Windows from the [latest release](https://github.com/looptender/looptender/releases/latest) and check it against the published `checksums.txt`. The archives are not signed or notarized, and the executable inside them is named `keepgoing`. Or build the current source with Go 1.26.6 or newer:
 
 ```sh
 go install github.com/looptender/looptender/cmd/looptender@main
