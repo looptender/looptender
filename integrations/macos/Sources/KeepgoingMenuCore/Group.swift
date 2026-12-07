@@ -1,26 +1,15 @@
 import Foundation
 
-// Pause all and stop all: one review of every loop from `keepgoing client review pause
-// --all --json`, one native confirmation, then `keepgoing client apply pause
-// --all --expect KEY=VALUE…`, which changes each loop on its own, only if its
-// control record is still the one reviewed. Every sentence comes from the
-// CLI, which builds it with the code the panel page uses: a line per loop
-// (up to eight, then "And N more."), the total and what pausing does. The
-// result names each loop's outcome; a partial result never reads as success.
-
-/// One loop's expect value, passed back to `client apply --all`.
 public struct LoopExpect: Equatable {
     public let key: String
     public let expect: String
     public init(key: String, expect: String) { self.key = key; self.expect = expect }
 }
 
-/// The review `client review pause --all --json` prints.
 public struct GroupReview: Decodable, Equatable {
     public struct Loop: Decodable, Equatable {
         public let key: String
         public let name: String
-        /// Set for each loop the change is made to.
         public var expect: String? = nil
     }
     public let action: String
@@ -32,10 +21,8 @@ public struct GroupReview: Decodable, Equatable {
     public let refused: String
     public let expired: String
     public let loops: [Loop]
-    /// For a stop: the options of the whole, read as a single stop's are.
     public var stop: StopOptions? = nil
 
-    /// The loops it changes, with their own expect values.
     public var targets: [LoopExpect] { loops.compactMap { l in l.expect.map { LoopExpect(key: l.key, expect: $0) } } }
 }
 
@@ -65,7 +52,6 @@ extension Contract {
         return r
     }
 
-    /// A review of every loop for exactly this action, or a refusal.
     public static func groupReview(_ data: Data, exit: Int32, action: LoopAction) throws -> GroupReading {
         let r = try groupReply(data)
         if let g = r.group, r.result == nil, exit == 0 {
@@ -84,7 +70,6 @@ extension Contract {
         throw ClientFailure.invalidResponse
     }
 
-    /// What `client apply --all` said: a total and each loop's outcome.
     public static func groupApplied(_ data: Data) throws -> ChangeResult {
         let r = try groupReply(data)
         guard let res = r.result, r.group == nil, outcomes.contains(res.outcome), !text(res.text).isEmpty,
@@ -94,19 +79,13 @@ extension Contract {
 }
 
 extension ConfirmationBuilder {
-    /// The confirmation for a change to every loop: the loops, a line each,
-    /// as one block, then the total and what the change does. Cancel is the
-    /// default; pausing is not styled as destructive.
     public static func build(_ review: GroupReview) -> Confirmation {
         let lines = review.lines.map(Contract.text)
-        // The CLI names up to eight loops, then "And N more.": one block.
         let named = min(review.loops.count, 8) + (review.loops.count > 8 ? 1 : 0)
         let block = lines.prefix(named).joined(separator: "\n")
         let rest = lines.dropFirst(named)
         let text = ([block] + rest).filter { !$0.isEmpty }.joined(separator: "\n\n")
         var buttons = [ConfirmButton(title: "Cancel", destructive: false, command: nil)]
-        // A stop's options in keepgoing's words, those this menu fully
-        // understands; deleting queued messages is never one for every loop.
         let options = (review.stop?.offered ?? []).filter { !$0.dropsQueued }
         if let action = LoopAction(rawValue: review.action), action == .stop, !options.isEmpty {
             for option in options {

@@ -8,7 +8,6 @@ import plugin from "./server.ts";
 import { reasonLines, boundedTitle, diagnosticLines, recordsUnreadable, type StatusDetails } from "./status-details.ts";
 import { writeStandIn } from "./stand-in.ts";
 
-// A stand-in looptender that prints the given status JSON and exits with the given code.
 async function loopWith(status: object, exit = 0) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), "keepgoing-visibility-")));
   const program = join(dir, "looptender-stand-in");
@@ -48,7 +47,6 @@ test("deadline, send allowance and a low disk reach the card's details; an ok di
 
 test("a loop whose record cannot be read is shown with what status says, not as an unavailable status; the loop's own words survive", async () => {
   const unreadable = [{ file: "state.json", problem: "not_json", offset: 12, remedy: "Checks fail and send nothing until it is repaired. Stop the daemon, service or scheduler, then restore state.json from a copy." }];
-  // With state.json unreadable, status leaves out state and targetAgent and exits 1.
   const { state: _s, targetAgent: _t, ...rest } = healthy;
   const w = await loopWith({ ...rest, unreadable, sendRecord: "sends.json cannot be read, so no check sends anything; restore it from a copy. Deleting it loses the record of sends." }, 1);
   try {
@@ -59,7 +57,6 @@ test("a loop whose record cannot be read is shown with what status says, not as 
       "Send record: sends.json cannot be read, so no check sends anything; restore it from a copy.",
     ]);
   } finally { await w.dispose(); }
-  // A failure with no unreadable record is still an unavailable status.
   const broken = await loopWith({ ...healthy }, 1);
   try { const r = await broken.forThread(); assert.equal(r.loops.length, 0); assert.equal(r.errors.length, 1); } finally { await broken.dispose(); }
 });
@@ -88,14 +85,12 @@ test("a malformed optional field is named as unreadable and the loop is kept, wi
     const w = await loopWith(bad, exit);
     try {
       const r = await w.forThread();
-      // Exit 1 is accepted only when status names an unreadable list; "nope" is not one, so that stays an unavailable status.
       assert.equal(r.loops.length, kept ? 1 : 0, `exit ${exit}`);
       if (!kept) continue;
       assert.deepEqual(r.errors, []); assert.equal(r.loops[0]!.controlState, "enabled"); assert.ok(recordsUnreadable(r.loops[0]!.details));
       const d = r.loops[0]!.details as Record<string, unknown>;
       for (const key of ["disk", "sends", "unreadable", "deadline", "sendRecord", "supersededBy"]) assert.equal(d[key], undefined, key);
       assert.deepEqual(d.unparsed, ["supersededBy", "deadline", "deadlineReached", "sendAllowance", "sendRecord", "diskSpace", "unreadable"]);
-      // A malformed unreadable field still says records are unreadable, never healthy.
       assert.deepEqual(reasonLines("enabled", null, d as unknown as StatusDetails), ["status reported records it could not read, and their details could not be read", "Status could not be read for: supersededBy, deadline, deadlineReached, sendAllowance, sendRecord, diskSpace, unreadable"]);
     } finally { await w.dispose(); }
   }

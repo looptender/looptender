@@ -191,7 +191,6 @@ test("cross-loop abuse prevention: agent on supervised thread cannot rename or a
   const { deps, renames, archives } = makeDeps();
   const ctrl = createHandoffWorkflowController(deps);
 
-  // 1. Agent with no handoff session / forged ticket is strictly refused.
   for (const action of ["checkPredecessorWorktrees", "renameOldRetired", "archiveOld"] as const) {
     const noMarker = await ctrl.call({
       action,
@@ -211,7 +210,6 @@ test("cross-loop abuse prevention: agent on supervised thread cannot rename or a
     assert.equal(forged.ok, false);
   }
 
-  // 2. Agent with a real latched session for (thr_a <- thr_old_a) STILL cannot target unrelated thr_b or cfg_b!
   const ticketA = ctrl.registerLatchedHandoff({
     threadId: "thr_example_supervised_a",
     predecessorConfigPath: "/private/old-a/looptender.yaml",
@@ -238,7 +236,6 @@ test("cross-loop abuse prevention: agent on supervised thread cannot rename or a
     assert.equal(wrongPredConfig.ok, false);
     assert.match(wrongPredConfig.message, /does not match this handoff session/);
 
-    // Wrong form marker ("move" instead of "continue") also refused.
     const wrongForm = await ctrl.call({
       action,
       threadId: "thr_example_supervised_a",
@@ -282,7 +279,6 @@ test("renameNew refuses missing/forged session, mismatched threadId, and archive
   assert.equal(wrongThread.ok, false);
   assert.equal(renames.length, 0);
 
-  // Archived thread refused even with valid session.
   const archived = makeDeps({
     threadInfo: async id => ({ id, title: "Old", archivedAt: 1700000000000, deletedAt: null }),
   });
@@ -302,7 +298,6 @@ test("renameNew refuses missing/forged session, mismatched threadId, and archive
   assert.match(resArch.message, /archived or deleted/);
   assert.equal(archived.renames.length, 0);
 
-  // Deleted thread refused even with valid session.
   const deleted = makeDeps({
     threadInfo: async id => ({ id, title: "Old", archivedAt: null, deletedAt: 1700000000000 }),
   });
@@ -420,7 +415,6 @@ test("controller renames new thread, retires old thread once, and skips already-
 });
 
 test("archiveOld hard-blocks on dirty nested grandchildren, dirty archived ready children, and leaks zero paths", async () => {
-  // 1. Nested grandchild (depth 2) has dirty worktree + cycle in graph does not infinite-loop.
   const nested = makeDeps({
     directChildren: async parentId => {
       if (parentId === "thr_example_old") {
@@ -433,7 +427,6 @@ test("archiveOld hard-blocks on dirty nested grandchildren, dirty archived ready
         return {
           children: [
             { id: "thr_example_grandchild_dirty", title: "Nested Worker", environmentId: "env_gc_dirty", archivedAt: null, deletedAt: null },
-            // Deliberate cycle back to root to verify cycle protection:
             { id: "thr_example_old", title: "Cycle Root", environmentId: "env_parent", archivedAt: null, deletedAt: null },
           ],
           truncated: false,
@@ -476,7 +469,6 @@ test("archiveOld hard-blocks on dirty nested grandchildren, dirty archived ready
   ]);
   assert.ok(!JSON.stringify(resNested).includes("/private/home/secret-user"));
 
-  // 2. Archived child whose Git worktree is STILL ready & dirty MUST block archival!
   const archivedDirty = makeDeps({
     directChildren: async parentId => parentId === "thr_example_old" ? {
       children: [{ id: "thr_example_arch_dirty", title: "Archived Dirty Lane", environmentId: "env_arch_dirty", archivedAt: 1700000000000, deletedAt: null }],
@@ -661,7 +653,6 @@ test("setup controller issues bound handoffTicket on Dock approval that authoriz
   assert.equal(approved.ok, true);
   assert.ok(approved.handoffTicket, "approved Dock handoff must issue a bound handoffTicket");
 
-  // Unrelated predecessor refused even with the valid approved ticket!
   const refused = await wfCtrl.call({
     action: "archiveOld",
     threadId: target.threadId,
@@ -671,7 +662,6 @@ test("setup controller issues bound handoffTicket on Dock approval that authoriz
   assert.equal(refused.ok, false);
   assert.equal(wf.archives.length, 0);
 
-  // Exact predecessor succeeds!
   const ok = await wfCtrl.call({
     action: "archiveOld",
     threadId: target.threadId,

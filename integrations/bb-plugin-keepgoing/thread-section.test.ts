@@ -56,8 +56,6 @@ test("the section is created once when missing, an existing one is reused, and f
   assert.match(broken.reports[0]!, /its setup is unaffected/);
 });
 
-// Through the fake host: a setup the person creates places its own thread;
-// a preview, the setting turned off, or a thread already in a section does not.
 async function createThrough(opts: { thread?: Partial<ReturnType<typeof makeThreadResponse>>; setting?: boolean; preview?: boolean; sections?: { id: string; name: string; createdAt: number; updatedAt: number }[] } = {}) {
   const thread = makeThreadResponse({ id: "thr_example", environmentId: "env_example", projectId: "proj_example", providerId: "codex", ...opts.thread });
   const host = makeHostResponse({ id: "host_example", status: "connected" });

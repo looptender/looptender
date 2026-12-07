@@ -29,7 +29,6 @@ test("in BB's composer the switch opens the banner and its send carries the requ
   const banner = renderSlot({ component: c.banners![0]!.component }, {}, { rpc, composer });
   try {
     assert.equal(banner.container.textContent, "", "nothing is drawn while the switch is off");
-    // The menu row beside Send reaches the same switch, including in the compact layout.
     await act(async () => { await c.sendMenu![0]!.run({ composer: { scope: banner.inspection.composer.scope, key: banner.inspection.composer.key } as never }); });
     await banner.findByText("Sends your message, creates a looptender setup for the new thread and starts supervising it.");
     assert.ok(banner.getByText(boundsPhrase(DEFAULT_BOUNDS)));
@@ -60,10 +59,8 @@ test("the created thread's card shows the bounded, switched-off loop and one but
   try {
     await waitFor(() => assert.equal(ui.getAllByText("looptender: ready, not started").length, 1), { timeout: 3000 });
     assert.ok(ui.getByText(boundsPhrase(DEFAULT_BOUNDS)));
-    // Opening the setup panel adds diagnostics, not a second way to start.
     fireEvent.click(ui.getByRole("button", { name: "Setup" }));
     await ui.findByRole("button", { name: "Refresh diagnostics" });
-    // One Start in the card, not two: the setup panel leaves starting to the outcome's button.
     assert.equal(ui.getAllByRole("button", { name: /^Start/ }).length, 1);
     fireEvent.click(ui.getByRole("button", { name: "Start background supervision" }));
     await waitFor(() => assert.deepEqual(starts.filter(s => (s as { action: string }).action === "start"), [{ action: "start", threadId: "thr_created" }]));
@@ -72,7 +69,6 @@ test("the created thread's card shows the bounded, switched-off loop and one but
 
 test("a started thread says it is running, with one Pause and one Stop that go to the loop's own configuration", async () => {
   const controls: unknown[] = [];
-  // The plugin caches status per thread, so this thread has its own id.
   const running = { ...loop, controlState: "enabled", managedThreadId: "thr_running" };
   const ui = renderSlot(app.threadContextCardRows[0]!, { threadId: "thr_running", projectId: "proj_example", environment: null }, { rpc: {
     forThread: () => ({ loops: [running], errors: [] }),
@@ -97,7 +93,6 @@ test("the banner summary names setup that is under way or could not go ahead; an
   const failed = renderSlot({ component: segment.details! }, props("thr_failed"), { rpc: { forThread: () => ({ loops: [], errors: [] }), setup: () => ({ ok: true, message: "Enter a task and preview a new loop for this thread." }), newThread: () => ({ ok: true, message: "", outcome: { state: "failed", message: "Another loop already supervises this thread. Nothing was created or started." } }) } });
   try {
     assert.equal((await failed.findByText("Another loop already supervises this thread. Nothing was created or started.")).getAttribute("role"), "alert");
-    // Nothing was attached, so the ordinary setup offer is still there.
     assert.ok(await failed.findByRole("button", { name: "Preview setup" }));
   } finally { failed.lifecycle.unmount(); cleanup(); }
   const ordinary = renderSlot({ component: segment.summary }, props("thr_ordinary"), { rpc: { forThread: () => ({ loops: [], errors: [] }), newThread: () => ({ ok: true, message: "", outcome: { state: "none", message: "" } }) } });

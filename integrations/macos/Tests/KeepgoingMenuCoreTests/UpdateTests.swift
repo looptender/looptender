@@ -14,8 +14,6 @@ final class UpdateTests: XCTestCase {
 
     func updater(_ store: MemoryStore = MemoryStore()) -> MenuUpdater { MenuUpdater(running: running, store: store) }
 
-    // MARK: the comparison
-
     func testSameBuildOrNoInstallSaysNothing() {
         let u = updater()
         XCTAssertEqual(u.step(installed: nil, menuOpen: false, controlInFlight: false), .nothing)
@@ -28,16 +26,12 @@ final class UpdateTests: XCTestCase {
         XCTAssertEqual(updater().step(installed: replaced, menuOpen: false, controlInFlight: false), .relaunch(label: "aaa"))
     }
 
-    // MARK: automatic, held back, and one attempt for each build
-
     func testAutomaticRelaunchHappensOnlyWhenClosedAndIdle() {
         let u = updater()
         XCTAssertTrue(u.automatic, "on by default")
-        // Open, or a change in flight: held back, and nothing is said while a relaunch is coming.
         XCTAssertEqual(u.step(installed: next, menuOpen: true, controlInFlight: false), .offer(label: "bbb", notify: false))
         XCTAssertEqual(u.step(installed: next, menuOpen: false, controlInFlight: true), .offer(label: "bbb", notify: false))
         XCTAssertEqual(u.step(installed: next, menuOpen: false, controlInFlight: false), .relaunch(label: "bbb"))
-        // Being held back used nothing up: the attempt is only recorded when one begins.
         XCTAssertTrue(u.beginAttempt(next))
     }
 
@@ -49,7 +43,6 @@ final class UpdateTests: XCTestCase {
         u.postponeAttempt(next)
         XCTAssertEqual(u.step(installed: next, menuOpen: false, controlInFlight: false), .relaunch(label: "bbb"))
         XCTAssertTrue(u.beginAttempt(next))
-        // A postponed attempt leaves no "updated" claim behind.
         u.postponeAttempt(next)
         XCTAssertNil(MenuUpdater(running: next, store: store).pendingUpdate())
     }
@@ -65,7 +58,6 @@ final class UpdateTests: XCTestCase {
         let again = BuildIdentity(path: next.path, stamp: "1-99", label: next.label)
         XCTAssertEqual(u.step(installed: again, menuOpen: false, controlInFlight: false, now: start.addingTimeInterval(600)), .offer(label: "bbb", notify: true))
         XCTAssertFalse(u.beginAttempt(again, now: start.addingTimeInterval(600)))
-        // An hour after the first attempt, one is allowed again.
         XCTAssertEqual(u.step(installed: again, menuOpen: false, controlInFlight: false, now: start.addingTimeInterval(3601)), .relaunch(label: "bbb"))
     }
 
@@ -76,15 +68,11 @@ final class UpdateTests: XCTestCase {
         XCTAssertTrue(u.beginAttempt(next))
         u.attemptFailed(RelaunchFailure("the new menu program is missing or not runnable"))
         XCTAssertEqual(u.lastFailure, "the new menu program is missing or not runnable")
-        // The same build again, even from a later menu: no second attempt, an offer instead, said once.
         let again = updater(store)
         XCTAssertEqual(again.step(installed: next, menuOpen: false, controlInFlight: false), .offer(label: "bbb", notify: true))
         XCTAssertEqual(again.step(installed: next, menuOpen: false, controlInFlight: false), .offer(label: "bbb", notify: false))
-        // A newer build is a new attempt.
         XCTAssertEqual(again.step(installed: third, menuOpen: false, controlInFlight: false), .relaunch(label: "ccc"))
     }
-
-    // MARK: saying it, once for each build
 
     func testWithAutomaticOffTheOfferIsSaidOncePerBuildAndNeverRelaunches() {
         let store = MemoryStore()
@@ -93,9 +81,7 @@ final class UpdateTests: XCTestCase {
         XCTAssertEqual(store.values["updateAutomatically"], "off")
         XCTAssertEqual(u.step(installed: next, menuOpen: false, controlInFlight: false), .offer(label: "bbb", notify: true))
         for _ in 0..<5 { XCTAssertEqual(u.step(installed: next, menuOpen: false, controlInFlight: false), .offer(label: "bbb", notify: false)) }
-        // Quitting and starting the menu again does not say it again.
         XCTAssertEqual(updater(store).step(installed: next, menuOpen: true, controlInFlight: false), .offer(label: "bbb", notify: false))
-        // A newer build is said once too.
         XCTAssertEqual(u.step(installed: third, menuOpen: false, controlInFlight: false), .offer(label: "ccc", notify: true))
         XCTAssertEqual(u.step(installed: third, menuOpen: false, controlInFlight: false), .offer(label: "ccc", notify: false))
     }
@@ -106,7 +92,6 @@ final class UpdateTests: XCTestCase {
         XCTAssertEqual(old.step(installed: next, menuOpen: false, controlInFlight: false), .relaunch(label: "bbb"))
         XCTAssertTrue(old.beginAttempt(next))
         XCTAssertNil(store.values["updateNotifiedBuild"], "no 'available' was said")
-        // The new menu is the build that was installed.
         let fresh = MenuUpdater(running: next, store: store)
         XCTAssertEqual(fresh.pendingUpdate()?.text, "looptender menu updated to bbb")
         XCTAssertEqual(fresh.pendingUpdate()?.text, "looptender menu updated to bbb", "not used up until it is finished")
@@ -130,8 +115,6 @@ final class UpdateTests: XCTestCase {
     func testNoticeWords() {
         XCTAssertEqual(MenuUpdater.availableNotice("0b4e12399667"), "looptender menu: update available (0b4e12399667)")
     }
-
-    // MARK: finding the installed build
 
     func withInstall(_ body: (URL) throws -> Void) throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("menu-update-" + UUID().uuidString)
@@ -161,7 +144,6 @@ final class UpdateTests: XCTestCase {
             try FileManager.default.removeItem(at: link)
             try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "builds/bbb222")
             XCTAssertEqual(InstalledBuild.current(launchPath: launch, running: me)?.label, "bbb222")
-            // Launched by the real path, the layout still shows the move.
             let real = try XCTUnwrap(InstalledBuild.identity(of: root.appendingPathComponent("builds/aaa111/KeepgoingMenu").path))
             XCTAssertEqual(InstalledBuild.current(launchPath: real.path, running: real)?.label, "bbb222")
         }
@@ -197,9 +179,6 @@ final class UpdateTests: XCTestCase {
         }
     }
 
-    /// A build laid out as make-app.sh and the install lay it out: the app
-    /// under `app`, its program under `program`, and, for the current name,
-    /// the links that let a menu of an earlier build find it.
     func makeAppBuild(_ root: URL, _ id: String, app: String, program: String, earlierLinks: Bool = false, contents: String = "x") throws {
         let macos = root.appendingPathComponent("builds/\(id)/\(app)/Contents/MacOS")
         try FileManager.default.createDirectory(at: macos, withIntermediateDirectories: true)
@@ -222,8 +201,6 @@ final class UpdateTests: XCTestCase {
 
     func testAMenuOfEitherNameFindsABuildWhoseAppHasTheOtherName() throws {
         try withInstall { root in
-            // An earlier build's menu, launched from the build directory, and
-            // an install that moves on to a build of the current name.
             try makeAppBuild(root, "aaa111", app: "KeepgoingMenu.app", program: "KeepgoingMenu")
             try makeAppBuild(root, "bbb222", app: "LooptenderMenu.app", program: "LooptenderMenu", contents: "yy")
             try pointCurrent(root, at: "aaa111")
@@ -234,17 +211,12 @@ final class UpdateTests: XCTestCase {
             XCTAssertEqual(found.label, "bbb222")
             XCTAssertTrue(found.path.hasSuffix("/LooptenderMenu.app/Contents/MacOS/LooptenderMenu"))
             if case .newer = InstalledBuild.state(launchPath: earlier.path, running: earlier) {} else { XCTFail("should be newer, not a build without a menu") }
-            // And back: a current-name menu finds a build that has only the earlier name.
             try pointCurrent(root, at: "aaa111")
             let current = try XCTUnwrap(InstalledBuild.identity(of: root.appendingPathComponent("builds/bbb222/LooptenderMenu.app/Contents/MacOS/LooptenderMenu").path))
             XCTAssertEqual(InstalledBuild.current(launchPath: current.path, running: current)?.label, "aaa111")
         }
     }
 
-    /// What a menu of an earlier build looks for, it finds in a build of the
-    /// current name through the links beside and inside the app: a program
-    /// that runs, whose Info.plist names it and whose bundle identifier is
-    /// unchanged, so its relaunch checks pass.
     func testAnEarlierMenuFindsAndAcceptsABuildOfTheCurrentName() throws {
         try withInstall { root in
             try makeAppBuild(root, "aaa111", app: "KeepgoingMenu.app", program: "KeepgoingMenu")
@@ -257,22 +229,17 @@ final class UpdateTests: XCTestCase {
         }
     }
 
-    // MARK: quitting only when idle
-
     func testBusyWorkIsHeldFromItsStartToItsLastStepWindowsIncluded() {
         let busy = BusyCounter()
         XCTAssertFalse(busy.isBusy(menuOpen: false))
         XCTAssertTrue(busy.isBusy(menuOpen: true), "an open menu is busy")
-        // A review: read, then the confirmation window, then the apply, one token throughout.
         let review = busy.begin()
         XCTAssertTrue(busy.isBusy(menuOpen: false), "while the window is up")
-        // openWithControls hands over to run(): the second token is taken before the first is let go.
         let run = busy.begin()
         busy.end(review)
         XCTAssertTrue(busy.isBusy(menuOpen: false), "between the stop and the start of the panel")
         busy.end(run)
         XCTAssertFalse(busy.isBusy(menuOpen: false))
-        // Letting go twice, or a token never issued, changes nothing.
         let other = busy.begin()
         busy.end(run)
         busy.end(999)
@@ -289,7 +256,6 @@ final class UpdateTests: XCTestCase {
         XCTAssertEqual(RelaunchGate.beforeStart(busy: false, checked: checked, now: BuildIdentity(path: "/i/builds/ccc/KeepgoingMenu", stamp: "1-2", label: "ccc")), .changed, "the link moved on")
         XCTAssertEqual(RelaunchGate.beforeStart(busy: false, checked: checked, now: nil), .changed)
         XCTAssertEqual(RelaunchGate.beforeQuit(busy: false, newMenuRunning: true, exitStatus: 0), .quit)
-        // The person opened the menu or started a review in the moment since: keep this menu.
         XCTAssertEqual(RelaunchGate.beforeQuit(busy: true, newMenuRunning: true, exitStatus: 0), .abort)
         XCTAssertEqual(RelaunchGate.beforeQuit(busy: false, newMenuRunning: false, exitStatus: 3), .failed("the new menu exited at once (status 3)"))
         XCTAssertEqual(RelaunchGate.beforeQuit(busy: true, newMenuRunning: false, exitStatus: 3), .failed("the new menu exited at once (status 3)"))
@@ -304,8 +270,6 @@ final class UpdateTests: XCTestCase {
         XCTAssertEqual(MenuUpdater(running: next, store: store).takeTold(), "l000000000001=1893488400")
         XCTAssertNil(u.takeTold(), "once")
     }
-
-    // MARK: checks before quitting
 
     func testRelaunchChecksRefuseABrokenBundleAndLeaveThisMenuRunning() throws {
         try withInstall { root in
@@ -330,15 +294,12 @@ final class UpdateTests: XCTestCase {
             XCTAssertNotNil(RelaunchCheck.verify(try bundle("other", plist: info("someone.else")), runningPath: mine.path, verifySignature: { _ in nil }))
             XCTAssertNotNil(RelaunchCheck.verify(try bundle("wrongexec", plist: info("local.keepgoing.menu-preview", exec: "Other")), runningPath: mine.path, verifySignature: { _ in nil }))
             XCTAssertNotNil(RelaunchCheck.verify(try bundle("noexec", plist: info("local.keepgoing.menu-preview"), runnable: false), runningPath: mine.path, verifySignature: { _ in nil }))
-            // A bare executable (no bundle) has no signature to check.
             let bare = root.appendingPathComponent("bare")
             try "x".write(to: bare, atomically: true, encoding: .utf8)
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bare.path)
             XCTAssertNil(RelaunchCheck.verify(BuildIdentity(path: bare.path, stamp: "1-1", label: "bare"), runningPath: bare.path, verifySignature: { _ in "never asked" }))
         }
     }
-
-    // MARK: the menu's rows
 
     func testTheMenuOffersTheUpdateAndTheSettingAndNothingElse() {
         let none = MenuBuilder.build(.unavailable, now: Date(), update: nil)
@@ -353,7 +314,6 @@ final class UpdateTests: XCTestCase {
         XCTAssertTrue(none2.rows.contains { $0.title == "The installed build (bbb222) has no menu app, so this menu cannot update to it." })
         XCTAssertFalse(none2.rows.contains { $0.command == .relaunchMenu })
         XCTAssertTrue(offer.rows.contains { $0.title == "The last automatic relaunch did not happen: the new app has no readable Info.plist." })
-        // Neither runs a CLI command.
         XCTAssertNil(MenuBuilder.arguments(.relaunchMenu))
         XCTAssertNil(MenuBuilder.arguments(.toggleAutoUpdate))
     }

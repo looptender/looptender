@@ -1,8 +1,5 @@
 import Foundation
 
-/// One event from `panel list --json` `notices`: the list the panel page
-/// reads too, derived once in Go. The words are the CLI's; this app writes
-/// none of them except the group sentence's count.
 public struct PanelNotice: Decodable, Equatable {
     public let id: String
     public let kind: String
@@ -21,8 +18,6 @@ public struct PanelNotice: Decodable, Equatable {
     }
 }
 
-/// What the person is told about: a kind each can be switched on or off, with
-/// defaults for the ones that are pushed.
 public enum NoticeKinds {
     public static let all: [(kind: String, label: String)] = [
         ("needs_you", "A loop needs you"),
@@ -39,9 +34,6 @@ public enum NoticeKinds {
     public static let defaultOn: Set<String> = ["needs_you", "limit", "supervisor_gone", "host"]
 }
 
-/// The notification settings the CLI keeps in one place, shared by the menu,
-/// the panel and push: which kinds are on, whether the panel's person chose
-/// browser notifications, and whether the menu is notifying now.
 public struct PanelNotify: Decodable, Equatable {
     public var kinds: [String: Bool] = [:]
     public var browser: Bool = false
@@ -50,14 +42,10 @@ public struct PanelNotify: Decodable, Equatable {
 }
 public struct PanelNotifyMenu: Decodable, Equatable {
     public var notifying: Bool = false
-    /// When the menu last said it was running: what a menu starting up reads to
-    /// find what began while it was down.
     public var lastRunningAt: String? = nil
     public init(notifying: Bool = false, lastRunningAt: String? = nil) { self.notifying = notifying; self.lastRunningAt = lastRunningAt }
 }
 
-/// Whether a kind is pushed: the CLI's shared setting, else the default (a CLI
-/// that predates the setting).
 public enum NoticeSettings {
     public static func isOn(_ kind: String, _ notify: PanelNotify?) -> Bool {
         notify?.kinds[kind] ?? NoticeKinds.defaultOn.contains(kind)
@@ -67,26 +55,17 @@ public enum NoticeSettings {
     }
 }
 
-/// A notification to post.
 public struct PostedNotice: Equatable {
     public let identifier: String
     public let body: String
-    /// The loop to open when it is clicked; nil for several loops (the panel opens).
     public let loop: String?
 }
 
-/// One line of the menu's Recent section.
 public struct RecentNotice: Equatable {
     public let text: String
     public let at: Date
 }
 
-/// Turns the list into notifications, once for each event: the first read is
-/// a baseline and says nothing; a later read posts each id it has not seen;
-/// an id that disappears from a complete read has ended. Many that begin
-/// together and share a group are one notification. Everything is listed in
-/// Recent, pushed or not; settings decide only what is pushed. Kept in
-/// memory: a restart baselines again, so it never replays what was open.
 public struct NoticeTracker {
     public static let maxRecent = 10
     private var seen: [String: PanelNotice] = [:]
@@ -96,17 +75,12 @@ public struct NoticeTracker {
 
     public mutating func next(_ reading: MenuReading, now: Date, isOn: (String) -> Bool) -> [PostedNotice] {
         var catchUp: [PanelNotice] = []
-        // A CLI that sends no list, or a read that failed, changes nothing.
         guard case .read(let list, _) = reading, let notices = list.notices else { return [] }
         let current = Dictionary(notices.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         defer {
             baselined = true
-            // A cut-off read cannot say what ended, so it only adds.
             seen = list.complete ? current : seen.merging(current) { _, new in new }
         }
-        // Started after being down: an urgent question that began since the
-        // menu last ran is still news. Only that, only on the first read, so it
-        // is never a storm.
         var fresh = notices.filter { seen[$0.id] == nil }
         if !baselined {
             guard let last = list.notify?.menu.lastRunningAt.flatMap(Contract.date) else { return [] }
@@ -128,10 +102,7 @@ public struct NoticeTracker {
             if groups[n.group] == nil { order.append(n.group) }
             groups[n.group, default: []].append(n)
         }
-        // A group's count is its real total in this list, not only the members
-        // that are new (a kind that is off never forms a group with one that is on).
         var total: [String: Int] = [:]
-        // (After being down, only what began since the menu last ran is told, so only that is counted.)
         for n in (catchUp.isEmpty && baselined ? notices : fresh) { total[n.group, default: 0] += 1 }
         for g in order {
             let members = groups[g]!

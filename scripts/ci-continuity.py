@@ -11,8 +11,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools/coordinator-workflow'))
 from fixture_environment import isolated_environment
 
-# Separate interpreters keep the source package and archive compatibility imports
-# isolated. Reuse the original tests, including the extraction/source parity cases.
 SUITES = (
     ('tools/continuity/tests', 'test_*.py'),
     ('tools/cortex-continuity-pilot', 'test_*.py'),

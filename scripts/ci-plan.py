@@ -35,9 +35,6 @@ import os
 import subprocess
 import sys
 
-# The macOS leg runs on macos-26: its /usr/bin/git is the Apple Git-155 build
-# that internal/sharedpaths admits. macos-15 ships Apple Git-154, which the
-# collector refuses. The required gate keeps the name "Build and test (macos-15)".
 FULL = ['ubuntu-24.04', 'macos-26']
 UBUNTU_ONLY = ['ubuntu-24.04']
 MACOS_MENU_PREFIX = 'integrations/macos/'
@@ -50,8 +47,6 @@ DOC_NOT_PREFIXES = ('.github/', 'cmd/', 'internal/', 'scripts/', 'schema/', 'exa
 DOC_NOT_SEGMENTS = ('/testdata/', '/fixtures/', '/__fixtures__/', '/node_modules/')
 DOC_ROOT_NAMES = ('LICENSE', 'LICENSING', 'NOTICE', 'COPYING', 'AUTHORS')
 
-# Exact opt-in new-setup publication paths; other control/prompt changes keep
-# their existing selection. The macOS runner selects named tests, not packages.
 MACOS_SENSITIVE_FILES = (
     'cmd/looptender/goal.go', 'cmd/looptender/goal_duplicates.go',
     'cmd/looptender/goal_duplicates_test.go', 'internal/control/goal_record_parse_test.go',
@@ -61,7 +56,6 @@ MACOS_SENSITIVE_FILES = (
     'internal/control/goal.go', 'internal/control/goal_create_test.go',
 )
 
-# internal/ packages that hold darwin/unix OS-specific code or process fixtures.
 MACOS_SENSITIVE_INTERNAL = (
     'internal/hostcheck/',
     'internal/servicebudget/',
@@ -91,7 +85,6 @@ MACOS_SENSITIVE_INTERNAL = (
     'internal/netretry/',
 )
 
-# Paths outside internal/ whose changes select the macOS race suite.
 MACOS_RACE_PREFIXES = (
     'cmd/looptender/shared_paths',
     'cmd/looptender/accounts_quota_provenance',

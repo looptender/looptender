@@ -51,7 +51,6 @@ final class ContractTests: XCTestCase {
         let base: [String: Any] = ["state": "recorded_active", "source": "last_check", "freshness": "recent"]
         XCTAssertTrue(try lines(base.merging(["binaryComparison": "different", "recordedBuild": "v0.1.0", "installedBuild": "v0.2.0"]) { $1 }).contains("Build: last check ran v0.1.0 · installed v0.2.0"))
         XCTAssertTrue(try lines(base.merging(["binaryComparison": "match", "recordedBuild": "v0.2.0", "installedBuild": "v0.2.0"]) { $1 }).contains("Build: last check ran v0.2.0\n"))
-        // A CLI that sends no labels, or a build with no version.
         XCTAssertTrue(try lines(base.merging(["binaryComparison": "unknown"]) { $1 }).contains("Build: version unknown"))
     }
     func testMovedAndProviderLinesAndTheirAbsence() throws {
@@ -114,7 +113,6 @@ final class ContractTests: XCTestCase {
         XCTAssertTrue(lines.contains("Loop status: unknown")); XCTAssertFalse(lines.contains("fictional-private-provider-output"))
         XCTAssertEqual(Contract.text("one\n\t\u{1b}two"), "onetwo")
         XCTAssertLessThanOrEqual(Contract.text(String(repeating: "a", count: 500)).count, 180)
-        // A cut ends in an ellipsis; a text that fits is whole.
         XCTAssertEqual(Contract.text(String(repeating: "a", count: 181)), String(repeating: "a", count: 179) + "…")
         XCTAssertEqual(Contract.text(String(repeating: "a", count: 180)), String(repeating: "a", count: 180))
     }
@@ -143,7 +141,6 @@ final class ContractTests: XCTestCase {
         XCTAssertTrue(lines.contains("Controls: unavailable"))
         XCTAssertFalse(lines.contains { $0.hasPrefix("Configured supervision:") })
         XCTAssertFalse(lines.contains("Ordinary wakes are suppressed by the completion declaration."))
-        // Native client v1 requires explicit booleans; it never treats missing fields as false.
         snapshot["controls"] = ["enabled": true]; r["snapshot"] = snapshot
         XCTAssertThrowsError(try Contract.status(data(r), exit: 1, entry: entry))
     }

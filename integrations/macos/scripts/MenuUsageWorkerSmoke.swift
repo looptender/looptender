@@ -19,7 +19,7 @@ private final class FakeWorker: UsageWorkerChild {
             let child = try LocalClient(executable: URL(fileURLWithPath: args[2])).startUsageWorker()
             wait(args[3] + "/started")
             guard child.isRunning else { fatalError("child exited before parent") }
-            exit(0) // bypass stop/deinit/applicationWillTerminate, simulating app death
+            exit(0)
         }
         guard args.count == 3 else { fatalError("Expected fictional child executable and private fixture directory") }
         let now = Date(), first = FakeWorker(), second = FakeWorker()

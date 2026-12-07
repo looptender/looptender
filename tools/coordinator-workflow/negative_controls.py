@@ -36,7 +36,6 @@ for label, filename, old, new, test in CASES:
         p.write_text(source.replace(old, new))
         result = subprocess.run([sys.executable, '-B', '-m', 'unittest', test], cwd=root / TESTS,
                                 env=isolated_environment(root / 'environment'), capture_output=True, text=True, timeout=25)
-        # A syntax/import/infrastructure error is not evidence of a useful test.
         if result.returncode == 0 or 'FAIL:' not in result.stderr or 'AssertionError' not in result.stderr:
             print(result.stdout + result.stderr)
             raise SystemExit('negative control did not fail behaviorally: ' + label)

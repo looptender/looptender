@@ -1,4 +1,3 @@
-// DevBrowser check: run only on server.py's marked, fictional page.
 const p=await browser.getPage('main');
 if(!await p.$eval('body',e=>e.dataset.fictionalCaveatsFixture==='true'))throw new Error('Not the fictional caveats fixture');
 const origin=await p.$eval('body',()=>location.origin),results=[];
@@ -17,7 +16,6 @@ for(const site of ['before','after'])for(const theme of ['light','dark'])for(con
  results.push({site,theme,view,width,ok,...r});if(!ok)throw new Error(JSON.stringify(results.at(-1)));
 }
 console.log(JSON.stringify(results));
-// G8: full labels survive mouse, keyboard, touch-style opening and feature loss.
 for(const width of [390,1440]){
  await p.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'no-preference'}]);await p.setViewport({width,height:900});await p.goto(origin+'/after/normal/#/');await p.reload();await p.waitForSelector('.work-tree');
  const measure=()=>p.$eval('.pick-list .pick',e=>{const s=e.querySelector('.pick-state'),n=s.firstElementChild;return {height:e.getBoundingClientRect().height,right:n.getBoundingClientRect().right,box:s.getBoundingClientRect().right,chevron:e.querySelector('svg.go').getBoundingClientRect().left,focus:e.matches(':focus-visible'),translate:getComputedStyle(n).translate,overflow:getComputedStyle(s).textOverflow};});

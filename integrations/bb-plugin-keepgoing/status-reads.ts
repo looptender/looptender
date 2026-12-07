@@ -1,4 +1,3 @@
-/** Read-only work pool. A report deadline never releases unsettled physical work. */
 export function createStatusReads(concurrency = 4, maxWork = 64, deadlineMs = 8_000) {
   let active = 0, disposed = false;
   const batches = new Set<AbortController>();
@@ -25,10 +24,9 @@ export function createStatusReads(concurrency = 4, maxWork = 64, deadlineMs = 8_
             if (!finished) { if (settled === tasks.length) stop(); else pump(); }
           });
         }
-        // Other batches own the physical slots. Refuse rather than queue unbounded work.
         if (!finished && cursor === 0 && active >= concurrency) { unavailable += tasks.length; tasks = []; stop(); }
       };
-      active++; // Inventory acquisition also retains a physical permit until settlement.
+      active++;
       Promise.resolve().then(() => { signal.throwIfAborted(); return discover(signal); }).then(found => {
         active--;
         if (finished) return;
@@ -37,7 +35,6 @@ export function createStatusReads(concurrency = 4, maxWork = 64, deadlineMs = 8_
       }, () => { active--; if (!finished) { unavailable++; stop(); } });
       await done;
       clearTimeout(timer); signal.removeEventListener("abort", stop); batches.delete(controller);
-      // Discovery can itself fail to settle; unknown inventory is not zero.
       if (signal.aborted) unavailable += Math.max(1, tasks.length - settled);
       return { values: values.filter((v): v is T => v !== undefined && v !== null), unavailable };
     },

@@ -57,8 +57,6 @@ class Generator(unittest.TestCase):
                 p.write_bytes(raw)
 
     def test_real_git_autocrlf_checkout_preserves_bound_bytes(self):
-        # Use the committed artifacts, not freshly generated substitutes. Git's
-        # real checkout must preserve their exact binding to canonical sources.
         names = ['tools/' + name for name in g.NAMES]
         for name in ('continuity.zip', 'manifest.json', 'resources_generated.go'):
             name = 'internal/memoryresources/' + name
@@ -69,8 +67,6 @@ class Generator(unittest.TestCase):
         sentinel = 'fictional-checkout.txt'
         (self.root / sentinel).write_bytes(b'fictional checkout\n')
         names += ['.gitattributes', sentinel, 'scripts/generate-memory-resources.py']
-        # Ignore caller Git configuration, attributes and templates. This is a
-        # new private index with no commit, hook, remote or contributor identity.
         env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
         env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
         template = self.root / 'empty-template'

@@ -44,7 +44,6 @@ class HeldRestartTest(unittest.TestCase):
 
                     def append(kind):
                         record = {"kind": kind, "controlBefore": {flag: True}, "outcome": "held"}
-                        # Successive identical checks may collapse into one record.
                         if kind == "tick" and journal["records"][-1]["kind"] == "tick":
                             last = journal["records"][-1]
                             last["collapsed"] = {"count": last.get("collapsed", {}).get("count", 0) + 1}

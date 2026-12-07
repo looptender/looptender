@@ -19,8 +19,6 @@ class PolicyError extends Error {}
 function samePlace(a: SetupTarget, b: SetupTarget) { return a.hostId === b.hostId && a.projectId === b.projectId && a.environmentId === b.environmentId && a.project === b.project; }
 const identity = (s: AttachSnapshot) => ({ entry: s.entry, digest: s.digest, generation: s.generation });
 
-/** Called inside the plugin's shared registration mutation queue. Inspection
- * after an uncertain response only reads; it never repeats a registration save. */
 export function createAttachController(d: AttachDependencies) {
   const tickets = new Map<string, { target: SetupTarget; bin: string; snapshot: AttachSnapshot; record?: SetupRecord; expires: number }>();
   const recordFor = (records: SetupRecord[], t: SetupTarget, s: AttachSnapshot) => {
@@ -61,8 +59,6 @@ export function createAttachController(d: AttachDependencies) {
       if (registered) return { ok: true, attached: true, record: old, state: snapshot.state, message: "Plugin attachment already verified; no registration changed. " + attachmentEvidence(snapshot.state) };
       const p = tickets.get(input.ticket ?? ""); tickets.delete(input.ticket ?? "");
       if (!p || p.expires <= Date.now() || p.bin !== bin || !equal(p.target, target) || !equal(identity(p.snapshot), identity(snapshot)) || !equal(p.record, old)) throw new PolicyError("Attachment preview expired or identity/configuration/ownership changed. Check attachment status, then preview again if needed.");
-      // Re-read within the serialized registration write boundary, including
-      // after guard awaits. Preserve all unrelated registrations/settings.
       await guard(target, snapshot, old);
       const fresh = await current(bin, target, input.registryId);
       if (!equal(identity(fresh), identity(p.snapshot))) throw new PolicyError("Loop identity, configuration or ownership changed before saving. Preview again.");

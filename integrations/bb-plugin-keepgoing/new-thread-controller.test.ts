@@ -15,11 +15,8 @@ function fixture() {
     supervision: "none" as "none" | "supervised" | "unverified", used: 3,
     setups: [] as { action: string; threadId: string; name?: string; task?: string; bounds: unknown }[],
     previewOk: true, createOk: true, canStart: true, start: "started" as "started" | "declined" | "failed", changed: 0,
-    // What the host's plan reports as loop-wide limits: those asked for, unless a test says otherwise.
     planLimits: undefined as undefined | ((bounds: { maxSends: number; noProgressTimeout: string }) => { maxSends?: number; noProgressTimeout?: string }),
     during: undefined as undefined | ((action: string) => Promise<void> | void),
-    // The name the CLI gives the configuration file: keepgoing.yaml up to
-    // v0.2.0, looptender.yaml after.
     configName: "keepgoing.yaml",
   };
   const d: NewThreadDependencies = {
@@ -36,7 +33,6 @@ function fixture() {
       if (input.action === "preview") return w.previewOk ? { ok: true, message: "Preview only.", ticket: `ticket-${w.setups.length}`, plan } : { ok: false, message: "Setup could not complete." };
       if (input.action === "create") return w.createOk ? { ok: true, message: "Review the diagnostics.", record, canStart: w.canStart } : { ok: false, message: "Setup result changed." };
       if (w.start === "started") return { ok: true, started: true, message: "Background supervision started." };
-      // Setup answers ok without starting when its own re-check declines.
       if (w.start === "declined") return { ok: true, canStart: false, message: "Existing holds, a responding daemon, or diagnostic failures prevent another start here." };
       return { ok: false, started: false, message: "Start could not be confirmed." };
     },
@@ -52,7 +48,6 @@ function fixture() {
     senderThreadId: null, parentThreadId: null, sourceThreadId: null, queued: 0, text: TASK, threadStatus: "pending", ...over,
   });
   const plain = (over: Partial<Dispatch> = {}): Dispatch => dispatch("", { data: null, text: "", ...over });
-  // Reading asks for a pass without waiting for it; wait for passes, then read.
   const outcome = async (threadId = "thr_new") => { await c.call({ action: "outcome", threadId }); await c.whenIdle(); return (await c.call({ action: "outcome", threadId })).outcome!; };
   return { w, c, d, arm, dispatch, plain, outcome };
 }
@@ -74,7 +69,6 @@ test("a marked send creates a switched-off, bounded setup for the thread it crea
   assert.ok(!JSON.stringify(o).includes("Fictional"), "the task never appears in what the browser is told");
   assert.equal(o.configPath, undefined, "a path is shown only when something may have been left behind");
   assert.equal(f.c.held().taskBytes, 0, "the task is dropped once setup has been asked to create the loop");
-  // Later lifecycle events and status reads repeat nothing.
   await f.c.advance("thr_new"); await f.outcome();
   assert.equal(f.w.setups.length, 2);
 });
@@ -104,7 +98,6 @@ test("automatic start needs the mode shown at the press, the setting still on, a
   turnedOff.c.dispatched(turnedOff.dispatch(intent)); await turnedOff.c.advance("thr_new");
   assert.ok(!turnedOff.w.setups.some(s => s.action === "start"));
 
-  // The banner showed review-first; the setting became automatic before the press reached the server.
   const shown = fixture(); shown.w.mode = "automatic";
   const reviewFirst = await shown.c.call({ action: "arm", draftKey: "draft-a", projectId: "proj_a", bounds: DEFAULT_BOUNDS, shownMode: "manual" });
   assert.equal(reviewFirst.mode, "manual");
@@ -160,14 +153,12 @@ test("pressing again for the same draft replaces the earlier request, and at mos
 });
 
 test("a send BB did not deliver never leads to supervision", async () => {
-  // Withdrawn before BB reported a thread.
   const before = fixture();
   const early = await before.arm();
   await before.c.call({ action: "cancel", intent: early });
   before.c.dispatched(before.dispatch(early)); await before.c.advance("thr_new");
   assert.equal(before.w.setups.length, 0); assert.equal((await before.outcome()).state, "failed");
 
-  // Withdrawn after the hook ran: BB rejected the send afterwards.
   const after = fixture(); after.w.mode = "automatic";
   const late = await after.arm();
   after.c.dispatched(after.dispatch(late));
@@ -177,7 +168,6 @@ test("a send BB did not deliver never leads to supervision", async () => {
   assert.equal(after.w.setups.length, 0, "no setup and no start after a withdrawn send");
   assert.equal(o.state, "failed"); assert.match(o.message, /may not have been sent/);
 
-  // Withdrawn while the preview was running: nothing is created.
   const during = fixture(); during.w.mode = "automatic";
   const mid = await during.arm();
   during.c.dispatched(during.dispatch(mid));
@@ -185,7 +175,6 @@ test("a send BB did not deliver never leads to supervision", async () => {
   await during.c.advance("thr_new");
   assert.deepEqual(during.w.setups.map(s => s.action), ["preview"]);
 
-  // The thread never starts its first turn: the request expires with its task.
   const never = fixture(); never.w.ready = null;
   never.c.dispatched(never.dispatch(await never.arm()));
   await never.c.advance("thr_new"); assert.equal((await never.outcome()).state, "waiting");
@@ -194,20 +183,17 @@ test("a send BB did not deliver never leads to supervision", async () => {
   assert.equal(expired.state, "failed"); assert.match(expired.message, /did not start in time/);
   assert.equal(never.w.setups.length, 0); assert.equal(never.c.held().taskBytes, 0);
 
-  // A different message starts the thread's first turn instead.
   const other = fixture();
   other.c.dispatched(other.dispatch(await other.arm()));
   other.c.dispatched(other.plain());
   await other.c.advance("thr_new");
   assert.equal(other.w.setups.length, 0); assert.equal((await other.outcome()).state, "failed"); assert.equal(other.c.held().taskBytes, 0);
-  // A message joining the running first turn, or a drained re-attempt, does not end the request.
   for (const over of [{ attempt: "join-turn" }, { queued: 1 }]) {
     const f = fixture();
     f.c.dispatched(f.dispatch(await f.arm())); f.c.dispatched(f.plain(over));
     await f.c.advance("thr_new");
     assert.equal((await f.outcome()).state, "ready", JSON.stringify(over));
   }
-  // A plain message on a thread with no request records nothing.
   const none = fixture(); none.c.dispatched(none.plain());
   assert.deepEqual(none.c.held(), { requests: 0, threads: 0, taskBytes: 0 });
 });
@@ -229,11 +215,9 @@ test("a thread from the CLI, another plugin or an agent at the same moment is ne
     f.c.dispatched(f.dispatch(intent, over)); await f.c.advance("thr_new");
     assert.equal(f.w.setups.length, 0, name);
     assert.equal((await f.outcome()).state, "failed", name);
-    // Single use: the same marker cannot be tried again on the right thread.
     f.c.dispatched(f.dispatch(intent, { threadId: "thr_right" })); await f.c.advance("thr_right");
     assert.equal(f.w.setups.length, 0, `${name}: replay`);
   }
-  // A malformed marker records nothing at all.
   const f = fixture(); await f.arm();
   for (const data of ["k1f9-example", { v: 2, intent: "k1f9-example" }, { v: 1, intent: "k1f9-example", extra: true }, { v: 1 }]) {
     f.c.dispatched(f.dispatch("k1f9-example", { data })); await f.c.advance("thr_new");
@@ -245,7 +229,7 @@ test("a marker is single use: the same message seen again changes nothing, anoth
   const f = fixture();
   const intent = await f.arm();
   f.c.dispatched(f.dispatch(intent));
-  f.c.dispatched(f.dispatch(intent)); // BB re-runs the hook after a restart or drain
+  f.c.dispatched(f.dispatch(intent));
   f.c.dispatched(f.dispatch(intent, { threadId: "thr_other" }));
   await f.c.advance("thr_new"); await f.c.advance("thr_other");
   assert.deepEqual(f.w.setups.map(s => s.threadId), ["thr_new", "thr_new"]);
@@ -254,13 +238,13 @@ test("a marker is single use: the same message seen again changes nothing, anoth
 
 test("a browser reload between send and creation changes nothing; a plugin reload or an expired request creates nothing", async () => {
   const reloadedBrowser = fixture();
-  const intent = await reloadedBrowser.arm(); // the browser is gone after this; the request lives on the server
+  const intent = await reloadedBrowser.arm();
   reloadedBrowser.w.now += 30_000;
   reloadedBrowser.c.dispatched(reloadedBrowser.dispatch(intent, { threadCreatedAt: reloadedBrowser.w.now })); await reloadedBrowser.c.advance("thr_new");
   assert.equal((await reloadedBrowser.outcome()).state, "ready");
 
   const before = fixture(); const lost = await before.arm();
-  const after = fixture(); // a reloaded plugin has no memory of the request
+  const after = fixture();
   after.c.dispatched(after.dispatch(lost)); await after.c.advance("thr_new");
   assert.equal(after.w.setups.length, 0); assert.equal((await after.outcome()).state, "failed");
 
@@ -276,7 +260,6 @@ test("setup waits for the first turn, one pass at a time, and a deleted thread f
   await f.c.advance("thr_new");
   assert.equal(f.w.setups.length, 0); assert.equal((await f.outcome()).state, "waiting");
   f.w.ready = { project: "/projects/Example App" };
-  // BB reports the turn starting and the thread view asks at the same moment.
   let running = 0, overlapped = false;
   f.w.during = async () => { running++; overlapped ||= running > 1; await new Promise(r => setTimeout(r, 5)); running--; };
   await Promise.all([f.c.advance("thr_new"), f.c.advance("thr_new"), f.outcome(), f.c.advance("thr_new")]);
@@ -309,13 +292,11 @@ test("an existing loop, an unverified status, a missing program and a full plugi
     assert.equal(r.ok, false); assert.equal(r.message, "The keepgoing program was not found."); assert.equal(r.intent, undefined);
   }
 
-  // The limit is checked before the send is armed, and says the count.
   const full = fixture(); full.w.used = 32;
   for (const action of ["check", "arm"] as const) {
     const r = await full.c.call(action === "check" ? { action } : { action, draftKey: "d", projectId: "p", bounds: DEFAULT_BOUNDS, shownMode: "manual" });
     assert.equal(r.ok, false); assert.match(r.message, /already holds 32 of 32 setups/); assert.deepEqual(r.setups, { used: 32, max: 32 }); assert.equal(r.intent, undefined);
   }
-  // It filled up between the press and the thread being ready.
   const filled = fixture();
   filled.c.dispatched(filled.dispatch(await filled.arm())); filled.w.used = 32;
   await filled.c.advance("thr_new");
@@ -399,7 +380,6 @@ test("the limits a thread shows are the ones keepgoing's plan reports, and a pla
     assert.deepEqual(f.w.setups.map(s => s.action), ["preview"], `${name}: nothing created or started`);
     assert.equal(o.bounds, undefined, `${name}: no limits are claimed`);
   }
-  // Equal limits printed another way are the same limits, and the thread shows them.
   const f = fixture(); f.w.planLimits = (b) => ({ maxSends: b.maxSends, noProgressTimeout: "1440m" });
   f.c.dispatched(f.dispatch(await f.arm())); await f.c.advance("thr_new");
   const o = await f.outcome();
@@ -407,8 +387,6 @@ test("the limits a thread shows are the ones keepgoing's plan reports, and a pla
 });
 
 test("an unmarked message ends the request only while the thread is still pending", async () => {
-  // A: the first turn started (the marked message was delivered), then a quick
-  // follow-up started the next turn before setup ran: setup still runs.
   const a = fixture(); a.w.ready = null;
   a.c.dispatched(a.dispatch(await a.arm()));
   a.c.dispatched(a.plain({ threadStatus: "idle" }));
@@ -417,8 +395,6 @@ test("an unmarked message ends the request only while the thread is still pendin
   await a.c.advance("thr_new");
   assert.equal((await a.outcome()).state, "ready"); assert.deepEqual(a.w.setups.map(s => s.action), ["preview", "create"]);
 
-  // B: a message that does end the request while setup is running stops the
-  // pass at its next step: nothing is created, or what was created is not started.
   for (const at of ["preview", "create"] as const) {
     const b = fixture(); b.w.mode = "automatic";
     b.c.dispatched(b.dispatch(await b.arm()));
@@ -429,7 +405,6 @@ test("an unmarked message ends the request only while the thread is still pendin
     if (at === "preview") { assert.equal(o.state, "failed"); assert.ok(!b.w.setups.some(s => s.action === "create")); }
     else { assert.equal(o.state, "ready"); assert.equal(o.startedAutomatically, false); assert.equal(o.message, "Created from this thread's first message, then the request was withdrawn while it was being set up, so it was left switched off and not started. Start it here if you still want it."); }
   }
-  // The same for a send the browser withdraws between creation and start.
   const c = fixture(); c.w.mode = "automatic";
   const intent = await c.arm();
   c.c.dispatched(c.dispatch(intent));
@@ -438,9 +413,6 @@ test("an unmarked message ends the request only while the thread is still pendin
   assert.ok(!c.w.setups.some(s => s.action === "start"));
   assert.match((await c.outcome()).message, /then the request was withdrawn while it was being set up, so it was left switched off and not started/);
 
-  // D: withdrawn while the pass reads whether the thread is ready, and the
-  // thread turns out ready: nothing is previewed, and the thread shows the
-  // withdrawal's reason, not a complaint about the task.
   const r = fixture();
   const rIntent = await r.arm();
   r.c.dispatched(r.dispatch(rIntent));
@@ -485,7 +457,6 @@ test("new thread setup works with a CLI that names the configuration looptender.
   for (const name of ["looptender.yaml", "keepgoing.yaml"]) {
     const f = fixture(); f.w.configName = name; f.w.createOk = false;
     f.c.dispatched(f.dispatch(await f.arm())); await f.c.advance("thr_new");
-    // A creation that could not be confirmed names the file it may have left, under the CLI's own name.
     const failed = await f.outcome();
     assert.equal(failed.state, "failed"); assert.equal(failed.configPath, `/private/${failed.loop}/${name}`);
     const ok = fixture(); ok.w.configName = name;

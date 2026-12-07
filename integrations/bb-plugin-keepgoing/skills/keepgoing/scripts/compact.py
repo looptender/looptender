@@ -11,7 +11,6 @@ import time
 import uuid
 
 sys.dont_write_bytecode = True
-# Select the neighboring bootstrap by filename, without changing module caches.
 import importlib.util as _continuity_util
 import json as _continuity_json
 from pathlib import Path as _ContinuityPath
@@ -177,8 +176,6 @@ class CompactCommands(Commands):
     def snapshot(self):
         self.status()
         b = self.grant["binding"]
-        # Assignment inventory supplies explicit coverage, unlike a truncated
-        # bare thread listing. No assignment is written or inferred from text.
         v = self.cli(["assignment", "inventory"], timeout=20)
         require(isinstance(v, dict) and v.get("coverage") == "observed_direct_children" and isinstance(v.get("lanes"), list) and len(v["lanes"]) <= 32, "child_coverage_unavailable")
         ids = []
@@ -203,8 +200,6 @@ class CompactCommands(Commands):
         return c["lastSeq"]
 
     def events(self, after):
-        # Read at most 2,000 new events from the supervisor's existing cursor,
-        # never rebuild a whole transcript. Only lifecycle fields are inspected.
         out, seq = [], after
         for _ in range(20):
             rows = self.call("bb", ["thread", "log", self.grant["binding"]["thread"], "--json", "--after-seq", str(seq), "--limit", "100"])
@@ -252,7 +247,6 @@ def advance(g, journal, commands, execute=False, receipt=None, now=None):
     check_sources(g)
     before_children = commands.snapshot()
     seq, events = commands.events(commands.cursor())
-    # Do not add a compact on top of an unconsumed compact observation.
     require(not events, "recent_compaction_reconcile_first")
     require(commands.snapshot() == before_children, "child_roster_changed")
     seq, changed = commands.events(seq)
@@ -264,14 +258,10 @@ def advance(g, journal, commands, execute=False, receipt=None, now=None):
     if not execute: return {"action": "eligible_manual_request", "dryRun": True, "measurementFreshness": "provider_timestamp_unavailable"}
     a = {"id": uuid.uuid4().hex, "request": g["request"], "at": clock(), "dispatchedAt": None, "seq": seq, "before": before, "continuity": g["continuity"], "state": "unknown", "completion": None, "after": None, "receipt": None}
     s["attempts"].append(a); journal.save(s)
-    # Narrow the local race after durable reservation. This still is not an
-    # atomic transaction with BB, controls or another host request.
     check_sources(g)
     require(commands.snapshot() == before_children, "child_roster_changed")
     _, changed = commands.events(seq)
     require(not changed, "recent_compaction_reconcile_first")
-    # Durable dispatch fence excludes reservations refused before submission.
-    # Its timestamp also excludes preparation and admission from cooldown.
     a["dispatchedAt"] = clock(); journal.save(s)
     try:
         reply = commands.call("bb", ["thread", "compact", g["binding"]["thread"], "--json"], timeout=20, limit=64 * 1024)
@@ -279,7 +269,6 @@ def advance(g, journal, commands, execute=False, receipt=None, now=None):
         a["dispatchedAt"] = max(a["dispatchedAt"], clock())
         a["state"] = "accepted"; journal.save(s)
     except (Refused, OSError):
-        # Include elapsed command time even when its result is uncertain.
         a["dispatchedAt"] = max(a["dispatchedAt"], clock()); journal.save(s)
         return {"action": "hold_pending_attempt", "state": "unknown"}
     return {"action": "request_accepted_not_completed", "state": "accepted"}
@@ -301,7 +290,6 @@ def main():
         if re.fullmatch(r"[a-z_]{1,80}", reason) is None: reason = "compact_workflow_refused"
         print(json.dumps({"action": "refused", "reason": reason})); return 1
     except (OSError, ValueError, TypeError, KeyError):
-        # Never return command output, paths, transcript text or source content.
         print(json.dumps({"action": "refused", "reason": "compact_workflow_unavailable_or_changed"})); return 1
 
 

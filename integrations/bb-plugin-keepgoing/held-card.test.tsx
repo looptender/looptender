@@ -31,7 +31,6 @@ test("a held loop says it once, in its own state's words, with the same structur
       const section = within(await ui.findByRole("region", { name: "Loop example-loop" }));
       assert.ok(section.getByText(sentence), controlState);
       assert.equal(ui.container.textContent?.includes("A person resumes this from an ordinary terminal"), false);
-      // Never a Resume button; the command sits in Details, not in the sentence.
       assert.equal(ui.queryByRole("button", { name: /resume/i }), null);
       const command = ui.container.querySelector("details code") as HTMLElement;
       assert.equal(command.textContent, 'looptender resume -c "/private/example/looptender.yaml"');
@@ -116,7 +115,6 @@ test("a wait is not held for a person: its own sentence, the state said as a wai
     assert.equal(ui.container.textContent?.includes("Held for you"), false);
     assert.equal(ui.container.querySelector("code"), null, "nothing to run");
   } finally { ui.lifecycle.unmount(); cleanup(); }
-  // Without a wait record the same control state is a hold for a person.
   assert.match(heldSentence(loop({ controlState: "awaiting user" }) as never)!, /^Held for you\./);
 });
 
@@ -160,7 +158,6 @@ test("an explicitly reached deadline replaces futile resume guidance without cha
       assert.equal(value.controlState, controlState);
     } finally { ui.lifecycle.unmount(); cleanup(); }
   }
-  // Neither an old timestamp alone nor an unknown flag invents a current hold.
   for (const reached of [false, null, undefined]) {
     assert.match(heldSentence(loop({ controlState: "paused" }, { deadline: { at: "2000-01-01T00:00:00Z", reached } }) as never)!, /^Paused\. Resume/);
   }

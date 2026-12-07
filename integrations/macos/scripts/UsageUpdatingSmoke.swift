@@ -1,6 +1,5 @@
 import Foundation
 
-/// Fictional scheduler evidence; runs without XCTest and never executes a CLI.
 @main struct UsageUpdatingSmoke {
     static func main() throws {
         let base: [String: Any] = ["schemaVersion": 1, "registry": "available", "complete": true, "allClear": true, "needsYou": 0, "unread": 0, "omitted": 0, "loops": []]
@@ -26,8 +25,6 @@ import Foundation
                   (!["waiting", "paused"].contains(state) || row.detail.contains("updates paused")),
                   (state != "backoff" || row.detail.contains("fetch failed")) else { fatalError("Scheduler evidence hid saved time or introduced authority") }
         }
-        // Collection/failure facts must be above quota history, including when
-        // a reset passes; countdowns advance without rewriting successful time.
         let pending = try Contract.panelList(payload(["state": "off", "text": "Keep usage updated: off", "nextAttemptAt": "2030-03-04T14:00:00Z"]), exit: 0)
         let account = pending.accountQuotas!.accounts[0]
         let first = MenuBuilder.quotaAccountRow(account, now: fixtureNow)
@@ -41,8 +38,6 @@ import Foundation
         precondition(first.submenu.filter { $0.accessibilityLabel == "Last successful fetch 2030-03-04T12:00:00Z (local retrieval time)" }.count == 1)
         precondition(later.submenu.contains { $0.accessibilityLabel == "Last successful fetch 2030-03-04T12:00:00Z (local retrieval time)" })
         precondition(first.detail.contains("updates off"))
-        // Provider retrieval is a successful fetch, never evidence of a fresh
-        // provider observation. Match the same user-visible contract as XCTest.
         for (provider, source) in [("claude-code", "claude:get_usage"), ("antigravity", "agy:/usage")] {
             var root = base
             var retrieved = summary

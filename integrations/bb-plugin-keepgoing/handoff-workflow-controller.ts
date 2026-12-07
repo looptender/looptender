@@ -48,26 +48,11 @@ interface StoredHandoffSession {
 }
 
 export interface HandoffWorkflowDependencies {
-  /**
-   * True only when `threadId` currently has a saved/attached/active Looptender
-   * loop (Step 2 latched). Predecessor mutations refuse when false.
-   */
   isLatched(threadId: string): Promise<boolean>;
-  /**
-   * Verifies live structured succession metadata tying `predecessorThreadId`
-   * specifically to `threadId` (e.g. fork lineage, successor's continuedFrom,
-   * or predecessor's successorThread / archived.continuedIn). Never accepts
-   * mere host-wide candidate/moved membership.
-   */
   verifyPredecessor?(threadId: string, predecessorThreadId: string, predecessorConfigPath?: string): Promise<boolean>;
   threadInfo(threadId: string): Promise<WorkflowThreadMeta>;
   renameThread(threadId: string, title: string): Promise<void>;
   archiveThread(threadId: string): Promise<void>;
-  /**
-   * Direct children of `parentThreadId` (both non-archived AND archived,
-   * up to `CHILD_LIST_LIMIT`). Used in a bounded BFS to inspect all
-   * descendants (children, grandchildren, etc.).
-   */
   directChildren(parentThreadId: string): Promise<{ children: WorkflowThreadMeta[]; truncated: boolean }>;
   environment(environmentId: string): Promise<WorkflowEnvironmentMeta>;
   checkWorktrees(hostId: string, paths: string[]): Promise<Array<{ path: string; status: "clean" | "dirty" | "unverified"; changedFiles: number }>>;
@@ -78,17 +63,6 @@ function safeTitle(t: WorkflowThreadMeta): string | undefined {
   return cleaned ? cleaned.slice(0, 120) : undefined;
 }
 
-/**
- * Server-side controller for the End-to-End Looptender Handoff Workflow steps:
- *   1. renameNew: rename the new thread (only with an active latched handoff
- *      session + cooperative appForm marker, and never on archived/deleted threads)
- *   4. renameOldRetired: append "(retired)" to the predecessor thread (strictly
- *      bound to the latched handoff session + verified succession link)
- *   5. checkPredecessorWorktrees / archiveOld: hard-gated on latched handoff
- *      session + verified succession link + zero dirty/unverified descendant
- *      worktrees (bounded BFS across children & grandchildren, active & archived;
- *      fails closed on any unreadable/truncated/errored check).
- */
 export function createHandoffWorkflowController(d: HandoffWorkflowDependencies) {
   const sessions = new Map<string, StoredHandoffSession>();
 
@@ -139,8 +113,6 @@ export function createHandoffWorkflowController(d: HandoffWorkflowDependencies) 
   };
 
   const inspectChildWorktrees = async (predecessorThreadId: string): Promise<WorktreeCheckResult> => {
-    // Bounded BFS over all descendants (children, grandchildren, etc.),
-    // covering both non-archived and archived threads with cycle detection.
     const visited = new Set<string>([predecessorThreadId]);
     const queue: string[] = [predecessorThreadId];
     const descendants: WorkflowThreadMeta[] = [];
@@ -187,7 +159,6 @@ export function createHandoffWorkflowController(d: HandoffWorkflowDependencies) 
       return { verdict: "clean", checkedWorktrees: 0, dirtyChildren: [] };
     }
 
-    // Group non-deleted descendant Git worktrees by hostId so each host runs one bounded check.
     const byHost = new Map<string, Array<{ child: WorkflowThreadMeta; path: string }>>();
     for (const child of withEnv) {
       let env: WorkflowEnvironmentMeta;
@@ -203,7 +174,6 @@ export function createHandoffWorkflowController(d: HandoffWorkflowDependencies) 
       }
       if (!env.isGitRepo) continue;
       if (!env.path || !env.hostId || env.status !== "ready") {
-        // An already-archived descendant whose environment was cleaned up is not a live worktree.
         if (child.archivedAt) continue;
         return {
           verdict: "unverified",
@@ -314,7 +284,6 @@ export function createHandoffWorkflowController(d: HandoffWorkflowDependencies) 
       });
     }
 
-    // Bind predecessor target strictly to the latched handoff session.
     if (input.predecessorConfigPath !== undefined && input.predecessorConfigPath !== session.predecessorConfigPath) {
       return handoffWorkflowResult.parse({
         ok: false,
@@ -328,8 +297,6 @@ export function createHandoffWorkflowController(d: HandoffWorkflowDependencies) 
       });
     }
 
-    // Hard server-side latch gate: NEVER inspect/modify/archive the predecessor
-    // unless the new thread actually has a latched Looptender loop!
     let latched = false;
     try {
       latched = await d.isLatched(input.threadId);
@@ -411,7 +378,6 @@ export function createHandoffWorkflowController(d: HandoffWorkflowDependencies) 
       }
     }
 
-    // action === "archiveOld": hard-gated on session + latch + verified link + clean descendant worktrees!
     const check = await inspectChildWorktrees(input.predecessorThreadId);
     if (check.verdict !== "clean") {
       const msg = check.verdict === "dirty"

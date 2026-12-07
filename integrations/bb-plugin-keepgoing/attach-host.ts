@@ -55,7 +55,6 @@ async function digest(path: string) {
     return createHash("sha256").update(data.subarray(0, size)).digest("hex");
   } finally { await file.close(); }
 }
-/** Reads only explicitly registered references. No provider, probe, lane or lifecycle command. */
 export async function attachmentOnHost(raw: z.infer<typeof attachHostInput>, signal?: AbortSignal, run: Execute = execute): Promise<z.infer<typeof attachHostResult>> {
   const { bin, target, registryId, matchThread, excludeConfigPaths } = attachHostInput.parse(raw);
   const list = async () => {
@@ -86,7 +85,7 @@ export async function attachmentOnHost(raw: z.infer<typeof attachHostInput>, sig
             if (c.registrationId === entry.id && c.snapshot.loop === entry.loop && c.snapshot.target.bbThread === target.threadId) {
               matchedEntries.push(entry);
             }
-          } catch { /* unreadable registration is skipped during discovery */ }
+          } catch { }
         }
       };
       await Promise.all(Array.from({ length: Math.min(4, entries.length) }, worker));
@@ -123,8 +122,6 @@ export async function attachmentOnHost(raw: z.infer<typeof attachHostInput>, sig
   await privatePath(entry.configPath, project, true);
   const stateDir = await privatePath(entry.stateDir, project, false);
   const before = await digest(entry.configPath);
-  // Client status verifies the registry/name/runtime binding and pending/stale
-  // target fences. Ordinary status adds provider, owner and check evidence.
   const client = await run(bin, ["client", "status", "--id", registryId, "--offline", "--json"], "", target.threadId, signal);
   const c = clientStatus.parse(client.data);
   if (client.code !== 0 || c.registrationId !== registryId || c.snapshot.loop !== entry.loop || c.snapshot.target.bbThread !== target.threadId) throw bad();

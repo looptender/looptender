@@ -26,7 +26,6 @@ final class NoticeTrackerTests: XCTestCase {
         let first = t.next(read([n]), now: t0, isOn: on)
         XCTAssertEqual(first, [PostedNotice(identifier: "keepgoing.notice.a", body: "example-api is held for you.", loop: "l000000000001")])
         for i in 1...5 { XCTAssertEqual(t.next(read([n]), now: t0.addingTimeInterval(Double(i) * 60), isOn: on), []) }
-        // A failed or older-CLI read changes nothing, and does not re-baseline.
         XCTAssertEqual(t.next(.unavailable, now: t0, isOn: on), [])
         XCTAssertEqual(t.next(read(nil), now: t0, isOn: on), [])
         XCTAssertEqual(t.next(read([n]), now: t0, isOn: on), [])
@@ -128,12 +127,10 @@ final class NoticeTrackerTests: XCTestCase {
         let first = t.next(list([ask, before, held], lastRunning: down), now: t0, isOn: on)
         XCTAssertEqual(first.map(\.body), ["example-api is asking you a question."], "only what began since the menu last ran, only urgent")
         XCTAssertEqual(t.next(list([ask, before, held], lastRunning: down), now: t0.addingTimeInterval(60), isOn: on), [], "once")
-        // Two such questions are one notification, never a storm.
         var u = NoticeTracker()
         let two = PanelNotice(id: "c", kind: "needs_you", severity: "urgent", loop: "l000000000003", name: "example-site", text: "example-site is asking you a question.",
                               since: ISO8601DateFormatter().string(from: t0.addingTimeInterval(-300)), group: "needs_you.asked", groupText: "{n} loops are asking you a question.")
         XCTAssertEqual(u.next(list([ask, two], lastRunning: down), now: t0, isOn: on).map(\.body), ["2 loops are asking you a question."])
-        // No record of an earlier run: a baseline, nothing told. A kind that is off is not told.
         var v = NoticeTracker()
         XCTAssertEqual(v.next(list([ask], lastRunning: nil), now: t0, isOn: on), [])
         var w = NoticeTracker()
@@ -144,7 +141,6 @@ final class NoticeTrackerTests: XCTestCase {
         let now = t0.addingTimeInterval(600)
         let view = NoticeView(recent: [RecentNotice(text: "example-api is asking you a question.", at: t0.addingTimeInterval(300))], on: ["needs_you": true, "disk": false])
         let rows = MenuBuilder.build(.unavailable, now: now, notices: view).rows
-        // Recent is one item with a submenu; the events and their age are inside it.
         let recent = rows.first { $0.title == "Recent" }
         XCTAssertEqual(recent?.submenu.map(\.title), ["example-api is asking you a question. · 5 min ago"])
         XCTAssertFalse(rows.contains { $0.title.hasSuffix("5 min ago") }, "not listed at the top level")
@@ -153,7 +149,6 @@ final class NoticeTrackerTests: XCTestCase {
         XCTAssertEqual(parent?.submenu.first { $0.title == "A loop needs you" }?.detail, "on")
         XCTAssertEqual(parent?.submenu.first { $0.title == "The disk is low" }?.detail, "off")
         XCTAssertNil(MenuBuilder.arguments(.toggleNoticeKind("disk")))
-        // No events yet: no Recent section, but the settings are there.
         let empty = MenuBuilder.build(.unavailable, now: now, notices: NoticeView(recent: [], on: [:])).rows
         XCTAssertFalse(empty.contains { $0.title == "Recent" }, "no events, no Recent")
         XCTAssertTrue(empty.contains { $0.title == "Notify me when…" })
@@ -171,12 +166,10 @@ final class NoticeTrackerTests: XCTestCase {
     }
 
     func testTheMenuSaysItIsNotifyingOnlyWhenTheyHaveAllowedNotifications() {
-        // Declined, still being asked, or not read yet: not notifying, so the panel keeps its own banners.
         for p in [NotificationPermission.denied, .notDetermined, .unknown] {
             XCTAssertFalse(HeartbeatPolicy.notifying(running: true, canPost: true, permission: p), "\(p)")
         }
         XCTAssertTrue(HeartbeatPolicy.notifying(running: true, canPost: true, permission: .authorized))
-        // Not an app bundle (or turned off), or quitting: not notifying, whatever the permission says.
         XCTAssertFalse(HeartbeatPolicy.notifying(running: true, canPost: false, permission: .authorized))
         XCTAssertFalse(HeartbeatPolicy.notifying(running: false, canPost: true, permission: .authorized))
     }

@@ -21,11 +21,9 @@ final class NoticesTests: XCTestCase {
         let first = rule.next(read([loop(1, "example-api", overdueSince: gap), loop(2, "example-docs")]), format: format)
         XCTAssertEqual(first, [OverdueNotice(identifier: "keepgoing.overdue.l000000000001.1893488400", title: "Checks have stopped: example-api",
                                              body: "No check has run since 2030-01-01T09:00:00Z. The computer may have slept, or the scheduler that runs this loop may have stopped. Open the looptender panel to see what to do.")])
-        // The next reads of the same gap, and a failed read, tell nothing.
         XCTAssertEqual(rule.next(read([loop(1, "example-api", overdueSince: gap), loop(2, "example-docs")]), format: format), [])
         XCTAssertEqual(rule.next(.unavailable, format: format), [])
         XCTAssertEqual(rule.next(read([loop(1, "example-api", overdueSince: gap)]), format: format), [])
-        // Checks ran again, then stopped again: a new gap is told.
         XCTAssertEqual(rule.next(read([loop(1, "example-api")]), format: format), [])
         let second = rule.next(read([loop(1, "example-api", overdueSince: "2030-01-02T09:00:00Z")]), format: format)
         XCTAssertEqual(second.map(\.identifier), ["keepgoing.overdue.l000000000001.1893574800"])
@@ -35,11 +33,9 @@ final class NoticesTests: XCTestCase {
         var rule = OverdueNotices()
         let gap = "2030-01-01T09:00:00Z"
         XCTAssertEqual(rule.next(read([loop(1, "example-api", overdueSince: gap)]), format: format).count, 1)
-        // The new menu starts with what the old one had told.
         var next = OverdueNotices()
         next.restoreTold(rule.exportTold())
         XCTAssertEqual(next.next(read([loop(1, "example-api", overdueSince: gap)]), format: format), [])
-        // A new gap is still told, and unreadable or foreign entries are ignored.
         XCTAssertEqual(next.next(read([loop(1, "example-api", overdueSince: "2030-01-02T09:00:00Z")]), format: format).count, 1)
         var junk = OverdueNotices()
         junk.restoreTold("../../x=1;l000000000001=notanumber;l000000000001=1=2;")

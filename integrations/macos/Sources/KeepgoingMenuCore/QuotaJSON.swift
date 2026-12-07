@@ -1,9 +1,5 @@
 import Foundation
 
-/// Inspect raw object keys before JSONDecoder discards duplicate occurrences.
-/// Only quota provenance and its enclosing path are guarded; legacy unrelated
-/// fields keep their existing decoding behavior. JSONDecoder still validates
-/// values and the complete schema after this bounded structural pass.
 enum QuotaJSON {
     static func validateProvenanceKeys(_ data: Data) throws {
         var scan = Scanner(bytes: Array(data))
@@ -64,15 +60,13 @@ enum QuotaJSON {
             whitespace()
             guard offset < bytes.count else { throw ClientFailure.invalidResponse }
             switch bytes[offset] {
-            case 123: // object
+            case 123:
                 offset += 1
                 whitespace()
                 if offset < bytes.count, bytes[offset] == 125 { offset += 1; return }
                 var seen = Set<String>()
                 while true {
                     let range = try string()
-                    // Decode the individual string, never an object/dictionary:
-                    // escaped-equivalent spellings must count as the same key.
                     let key = context == .other ? "" : try JSONDecoder().decode(String.self, from: Data(bytes[range]))
                     if context.guarded(key), !seen.insert(key).inserted { throw ClientFailure.invalidResponse }
                     try take(58)
@@ -82,7 +76,7 @@ enum QuotaJSON {
                     if bytes[offset] == 125 { offset += 1; return }
                     try take(44)
                 }
-            case 91: // array
+            case 91:
                 offset += 1
                 whitespace()
                 if offset < bytes.count, bytes[offset] == 93 { offset += 1; return }

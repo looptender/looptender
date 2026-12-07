@@ -86,7 +86,6 @@ test("stale missing Loop configs path emits a non-blocking warning instead of po
     try {
       await plugin(bb);
 
-      // Healthy thread still loads cleanly, with no errors and no raw private path in RPC output.
       const healthy = rpcContract.forThread.output.parse(await harness.behavior.callRpc("forThread", { threadId: "thr_healthy" }));
       assert.equal(healthy.errors.length, 0);
       assert.equal(healthy.loops.length, 1);
@@ -95,13 +94,11 @@ test("stale missing Loop configs path emits a non-blocking warning instead of po
       assert.match(healthy.warnings![0]!, /1 path in the Loop configs setting no longer exists/);
       assert.ok(!JSON.stringify(healthy).includes(missingPath), "RPC output must never expose private paths");
 
-      // Unsupervised thread can still run Add to Looptender preview.
       const preview = setupResult.parse(await harness.behavior.callRpc("setup", {
         action: "preview", threadId: "thr_fresh", name: "fresh-loop", task: "Fictional task", withGoal: true,
       }));
       assert.equal(preview.ok, true, preview.message);
 
-      // CLI status succeeds with healthy loop on stdout and stale path count remediation on stderr (never leaking paths).
       const cliStatus = await harness.behavior.runCli(["status"]);
       assert.equal(cliStatus.exitCode, 0, JSON.stringify(cliStatus));
       assert.match(String(cliStatus.stdout), /healthy-loop/);
@@ -110,7 +107,6 @@ test("stale missing Loop configs path emits a non-blocking warning instead of po
       assert.ok(!JSON.stringify(cliStatus).includes(missingPath), "CLI status must never expose private missing paths");
       assert.ok(!String(cliStatus.stderr).includes("deleted-thread"), "CLI status stderr must never expose private path segments");
 
-      // CLI pause succeeds for the uniquely matched healthy loop while surfacing the stale warning (without leaking paths).
       const cliPause = await harness.behavior.runCli(["pause", "healthy-loop"]);
       assert.equal(cliPause.exitCode, 0, JSON.stringify(cliPause));
       assert.match(String(cliPause.stdout), /pause done/);
@@ -227,14 +223,12 @@ test("discoverAttachable runs via non-blocking RPC without delaying forThread, r
         },
       ]);
 
-      // forThread never calls attachment discovery and remains fast regardless of registry scan cost.
       const forThreadRes = rpcContract.forThread.output.parse(await harness.behavior.callRpc("forThread", { threadId: "thr_cli_loop" }));
       assert.equal(forThreadRes.loops.length, 0);
       assert.equal(forThreadRes.errors.length, 0);
       assert.equal(forThreadRes.attachable, undefined);
       assert.equal(seenAttachInputs.length, 0);
 
-      // discoverAttachable discovers the loop, preserves stale configured paths and same-host saved paths, excludes other-host saved paths.
       const discovered = rpcContract.discoverAttachable.output.parse(await harness.behavior.callRpc("discoverAttachable", { threadId: "thr_cli_loop" }));
       assert.deepEqual(discovered.attachable, {
         registryId: "loop_0123456789abcdef0123456789abcdef",
@@ -247,12 +241,10 @@ test("discoverAttachable runs via non-blocking RPC without delaying forThread, r
       assert.equal(firstCall.matchThread, true);
       assert.deepEqual(firstCall.excludeConfigPaths, [knownPath, stalePath, sameHostSavedPath]);
 
-      // Cached short-TTL call reuses result without spawning another host scan.
       const cached = rpcContract.discoverAttachable.output.parse(await harness.behavior.callRpc("discoverAttachable", { threadId: "thr_cli_loop" }));
       assert.deepEqual(cached, discovered);
       assert.equal(seenAttachInputs.length, 1);
 
-      // Child lanes and threads with pending move intents skip discovery completely.
       const child = rpcContract.discoverAttachable.output.parse(await harness.behavior.callRpc("discoverAttachable", { threadId: "thr_child_lane" }));
       assert.equal(child.attachable, undefined);
       const movingDst = rpcContract.discoverAttachable.output.parse(await harness.behavior.callRpc("discoverAttachable", { threadId: "thr_moving_dst" }));
@@ -273,7 +265,6 @@ test("broken symlink, EACCES parent dir, and missing binary + missing config all
     const healthyPath = join(root, "healthy-loop.yaml");
     await writeFile(healthyPath, statusJson("healthy-loop", "thr_healthy"), "utf8");
 
-    // (a) Broken symlink in Loop configs -> lstat succeeds on symlink -> fail closed.
     const brokenLink = join(root, "broken-link.yaml");
     await symlink(join(root, "does-not-exist.yaml"), brokenLink);
     {
@@ -290,7 +281,6 @@ test("broken symlink, EACCES parent dir, and missing binary + missing config all
       }
     }
 
-    // (b) EACCES unreadable parent directory -> lstat fails with EACCES -> fail closed.
     if (process.getuid?.() !== 0) {
       const restrictedDir = join(root, "no-access");
       const hiddenPath = join(restrictedDir, "looptender.yaml");
@@ -314,7 +304,6 @@ test("broken symlink, EACCES parent dir, and missing binary + missing config all
       }
     }
 
-    // (c) Missing binary + missing config path -> spawnFailed -> fail closed.
     {
       const missingBin = join(root, "no-such-looptender");
       const missingCfg = join(root, "missing-dir", "looptender.yaml");

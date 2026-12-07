@@ -30,25 +30,13 @@ function formatThreadSetup(meta: ThreadSetupMeta | undefined): string | undefine
   return meta.reasoningLevel ? `${base} (${meta.reasoningLevel})` : base;
 }
 
-/** Under Create, in plain words: what it does, and that the earlier loop is not changed. */
 function continueLine(p: { loop: string; displayName?: string }): string {
   const name = p.displayName ?? p.loop;
   return `Create setup saves this setup and starts this loop. ${name} holds itself and is left as it is; it is archived after this loop's first completed check.`;
 }
 
-// `hideStart` leaves starting to another control on the same thread, so a
-// thread never shows two buttons that start the same loop. `continueFrom` is a
-// loop's configuration path: when this host lists it as continuable, the panel
-// opens on Continue existing with it chosen. Nothing more: the person still
-// previews and creates, and may switch to New loop.
-// What the form says about idle spacing while it is being filled in.
 export const IDLE_SPACING_HELP_ON = "A wake that changed nothing is followed by a longer wait: 10 minutes, doubling to 50 minutes at most. The cap sits under an assumed one-hour prompt-cache lifetime; the saving is unmeasured.";
 export const IDLE_SPACING_HELP_OFF = "Left out: an idle thread is woken at every check.";
-/**
- * The review's line for idle spacing, from the plan looptender itself
- * reported: what it will write, or why it writes none. Fixed wording; only
- * the two durations come from the plan.
- */
 export function idleSpacingReview(s: SetupPlan["idleSpacing"]): string {
   if (!s) return "Not written: this looptender does not set up idle spacing. An idle thread is woken at every check.";
   if (s.written) return `Spaced when the last wake changed nothing: the next waits ${s.first ?? "a set time"}, doubling to ${s.max ?? "a set cap"} at most (progress.idle_spacing, no hold). The cap sits under an assumed one-hour prompt-cache lifetime; the saving is unmeasured. Clear "Space idle wakes that change nothing" to leave it out.`;
@@ -63,7 +51,6 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
   const [threadMeta, setThreadMeta] = useState<ThreadSetupMeta | undefined>();
   const [candidates, setCandidates] = useState<ContinuationCandidate[]>([]);
   const [succeedsPath, setSucceedsPath] = useState("");
-  // End-to-End Looptender Handoff Workflow state (used when intent === "continue").
   const [renameNewChecked, setRenameNewChecked] = useState(false);
   const [renameNewTouched, setRenameNewTouched] = useState(false);
   const [renameOldChecked, setRenameOldChecked] = useState(true);
@@ -76,11 +63,6 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
   const [latchedPredecessor, setLatchedPredecessor] = useState<{ threadId?: string; configPath: string; label: string } | undefined>();
   const [latchedPlan, setLatchedPlan] = useState<SetupPlan | undefined>();
   const [handoffTicket, setHandoffTicket] = useState<string | undefined>();
-  // Set when the form was opened to continue a loop that a fresh check no longer names.
-  // Continue existing: the repositories the new loop will track. The plan
-  // reports them (from the earlier loop by default); the person may edit the
-  // list, one path per line, and preview again to use it. `sentRepos` is the
-  // list the current preview was made with, sent again on create.
   const [repoText, setRepoText] = useState<string | undefined>();
   const [sentRepos, setSentRepos] = useState<string[] | undefined>();
   const [continueGone, setContinueGone] = useState<"gone" | "unconfirmed" | undefined>();
@@ -93,37 +75,23 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
   const [nameEdited, setNameEdited] = useState(false);
   const [customSlug, setCustomSlug] = useState("");
   const [withGoal, setWithGoal] = useState(true);
-  // Idle spacing is written into a new setup unless the person clears this.
   const [spaceIdle, setSpaceIdle] = useState(true);
-  // The decisions record. Off unless chosen: use a file the person types
-  // the path of, created empty unless they say it already exists. When
-  // continuing a loop, its record is carried over unless declined, and a
-  // file chosen here replaces it.
   const [decisionsOn, setDecisionsOn] = useState(false);
   const [decisionsPath, setDecisionsPath] = useState("");
   const [decisionsCreate, setDecisionsCreate] = useState(true);
   const [carryOver, setCarryOver] = useState(true);
-  // Off unless chosen: following the list also turns on handoff.
   const [followStandard, setFollowStandard] = useState(false);
   const [standardRoutes, setStandardRoutes] = useState(false);
-  // Opt-in cross-provider takeover ("off" by default so non-Claude threads
-  // never default to Claude/Fable/Opus). Remembered once offered so it can
-  // be toggled in Options.
   const [takeover, setTakeover] = useState<"on" | "off">("off");
   const [offer, setOffer] = useState<{ provider: string; model: string }>();
   const [takeoverNone, setTakeoverNone] = useState(false);
   const [task, setTask] = useState("");
-  // "Keep this conversation going" sends a fixed task; "own" sends the typed
-  // one. Undecided until the thread's metadata is read: a thread with nothing
-  // to continue starts on "own".
   const [conversation, setConversation] = useState<"none" | "unknown">("unknown");
   const [chosen, setChosen] = useState<"conversation" | "own" | undefined>();
   const [note, setNote] = useState("");
   const [result, setResult] = useState<SetupResult>();
   const [busy, setBusy] = useState(true);
   const [pending, setPending] = useState<Action>("inspect");
-  // True from a create that saved a record until the panel is left: what was
-  // just made is said as made and switched off, not as an existing setup.
   const [created, setCreated] = useState(false);
   const [startMode, setStartMode] = useState<"service" | "background" | null>(null);
   const previewRef = useRef<HTMLDivElement>(null);
@@ -154,8 +122,6 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
       if (r.threadTitle || existingLoops.length > 0) {
         setNameState(prev => prev.value === fallbackSlug(threadId) ? { value: freshSuggested, fromPredecessor: false } : prev);
       }
-      // The caller's choice may be stale: preselect only what this fresh
-      // inspect still names as the loop this thread takes over.
       const preselected = continueFrom && r.predecessor?.configPath === continueFrom ? (r.continuationCandidates ?? []).find(c => c.configPath === continueFrom) : undefined;
       if (continueFrom && !preselected) setContinueGone(r.predecessorChecked === true ? "gone" : "unconfirmed");
       if (preselected) {
@@ -403,9 +369,6 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
       const succeeds = intent === "continue" && succeedsPath ? succeedsPath : undefined;
       const typedRepos = (repoText ?? "").split("\n").map(l => l.trim()).filter(Boolean);
       const repositories = !succeeds ? undefined : action === "create" ? sentRepos : repoText !== undefined && typedRepos.length ? typedRepos : undefined;
-      // BB's RPC layer refuses an input with an undefined value anywhere in it
-      // ("is not a JSON value"), before the request leaves the browser; so a
-      // key with nothing to say is left out, never set to undefined.
       const r = await call({
         action,
         threadId,
@@ -422,7 +385,6 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
               ...(repositories ? { repositories } : {}),
               ...(decisionsChoice !== undefined && (decisionsChoice !== "decline" || succeeds) ? { decisionsRecord: decisionsChoice } : {}),
               ...(action !== "requestApproval" && result?.ticket ? { ticket: result.ticket } : {}),
-              // The app form's cooperative marker (app-form.ts): not proof of a person.
               ...(succeeds ? { appForm: { form: "continue", ...(action === "create" && result?.ticket ? { ticket: result.ticket } : {}) } } : {}),
               ...(follow ? { followStandard: true } : { takeover: effectiveTakeover }),
             }
@@ -471,8 +433,6 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
         setTask(""); setNote("");
         if (action === "create") setCreated(true);
         onChanged();
-        // Run Step 1 (rename new thread) and Steps 4-5 strictly AFTER Step 2 latches,
-        // so a failed or refused create never mutates the thread title.
         if (intent === "continue" && predInfo && handoffCall) {
           if (renameNewState.status === "pending") {
             await runRenameNewStep(workflowOptsRef.current.cleanedName, freshTicket);
@@ -498,8 +458,6 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
     }, APPROVAL_POLL_MS);
     return () => clearTimeout(timer);
   }, [pendingApprovalId, busy]);
-  // Moving the preview or the finished card into view for a keyboard or
-  // screen-reader user: focus follows the step that just appeared.
   useEffect(() => { if (result?.ticket && !busy) previewRef.current?.focus(); }, [result?.ticket, busy]);
   useEffect(() => { if (created && result?.record) doneRef.current?.focus(); }, [created, result?.record]);
   const edit = () => { setResult(undefined); setStartMode(null); };

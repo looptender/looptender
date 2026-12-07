@@ -40,8 +40,6 @@ def validate_strict_admission_selection(subsets, cmd_globs):
 
 class MacOSRaceTests(unittest.TestCase):
     def test_shared_paths_native_package_and_portable_command_selection(self):
-        # A portable collector change still needs Darwin execution. A portable
-        # command fixture is not covered by the general *_darwin* glob.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             package = root / 'internal/sharedpaths'
@@ -159,8 +157,6 @@ class MacOSRaceTests(unittest.TestCase):
                 macos_race.verify_coverage()
         for source in ('backend_darwin.go', 'backend_unix.go'):
             self.assertIn('internal/lock/admission/' + source, str(failure.exception))
-        # The exact whole package also includes portable admission/process tests;
-        # its parent is deliberately insufficient coverage.
         for source in ('admission.go', 'admission_test.go', 'process_test.go',
                        'backend_darwin.go', 'backend_unix.go'):
             self.assertTrue(ci_plan.needs_macos_race(['internal/lock/admission/' + source]))
@@ -259,7 +255,6 @@ class MacOSRaceTests(unittest.TestCase):
             self.assertLessEqual(names, selected)
             omitted = tuple(p for p in patterns if p != source)
             self.assertFalse(names & set(macos_race.collect_tests(macos_race.ROOT, omitted)))
-        # Both prefixes are already selected by the native Windows tasks and setup job.
         workflow = (macos_race.ROOT / '.github/workflows/checks.yml').read_text()
         self.assertIn('^(TestCapturedConfig|TestMemoryInventory)', workflow)
         for source in ('cmd/looptender/memory_config.go', 'internal/config/memory.go'):
@@ -275,7 +270,6 @@ class MacOSRaceTests(unittest.TestCase):
             macos_race.ROOT, macos_race.CMD_TEST_GLOBS)))
         omitted = tuple(p for p in macos_race.CMD_TEST_GLOBS if p != source)
         self.assertFalse(names & set(macos_race.collect_tests(macos_race.ROOT, omitted)))
-        # The existing native Windows tasks and setup step already selects these names.
         workflow = (macos_race.ROOT / '.github/workflows/checks.yml').read_text()
         self.assertIn('^(TestCapturedConfig|TestMemoryInventory)', workflow)
 
@@ -350,7 +344,6 @@ class MacOSRaceTests(unittest.TestCase):
         covered = set(macos_race.PLATFORM_PACKAGES) | set(macos_race.UNIX_TEST_GLOBS)
         for pkg in sorted(covered):
             prefix = pkg.removeprefix('./') + '/'
-            # Planner prefixes cover descendants; execution packages are exact.
             if not prefix.startswith(ci_plan.MACOS_SENSITIVE_INTERNAL):
                 self.assertNotIn(pkg, macos_race.PLATFORM_PACKAGES)
                 patterns = macos_race.UNIX_TEST_GLOBS[pkg]

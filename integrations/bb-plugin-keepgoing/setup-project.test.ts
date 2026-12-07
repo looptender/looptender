@@ -75,7 +75,6 @@ test("legacy CLI missing-initial-commit refusal still travels as bounded exit di
   } });
   assert.match(result.message, /exited with status 2/); assert.match(result.message, /initial commit/);
   assert.match(result.message, /Nothing was created/); assert.ok(!result.message.includes("BB reports"));
-  // Existing legacy flag fallback is retained, not replaced by classification of stderr.
   assert.deepEqual(calls, ["init"]); assert.equal(commands, 2);
 });
 

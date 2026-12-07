@@ -26,7 +26,6 @@ final class SectionsTests: XCTestCase {
         let other = m.rows.first { $0.title.hasPrefix("Other loops") }!
         XCTAssertEqual(other.submenu.map(\.title), ["paused-one", "off-one", "done", "stopped-one", "old"])
         XCTAssertEqual(other.submenu.map(\.detail), ["Paused", "Off", "Finished", "Stopped", "Archived"])
-        // Only the first two groups are listed at the top level.
         XCTAssertEqual(m.rows.filter { $0.kind == .loop }.map(\.title), ["docs", "ci-watch", "api"])
     }
 
@@ -34,23 +33,18 @@ final class SectionsTests: XCTestCase {
         let stale = loop(1, "retired-coordinator", "waiting_for_you", "Waiting for you", needs: true, superseded: true)
         let archived = loop(2, "archived-one", "waiting_for_you", "Waiting for you", needs: true, archived: true)
         let live = loop(3, "live", "waiting_for_you", "Waiting for you", needs: true)
-        // Display phrase "Superseded" alone without structured superseded field is not retired.
         let phraseOnly = loop(4, "phrase-only", "waiting_for_you", "Superseded", needs: true)
         XCTAssertEqual(MenuBuilder.group(phraseOnly), .needsYou)
-        // The CLI's own count (3) includes the stale holds: the menu does not.
         let m = build(list([stale, archived, live], needsYou: 3))
         XCTAssertEqual(m.rows[1].title, "1 loop needs you")
         XCTAssertEqual(m.badge, "1")
         XCTAssertEqual(m.iconAccessibilityLabel, "looptender, 1 loop needs you")
         XCTAssertEqual(m.rows.filter { $0.kind == .loop }.map(\.title), ["live"], "never in the top two groups")
         XCTAssertEqual(m.rows.first { $0.title.hasPrefix("Other loops") }?.submenu.map(\.detail), ["Replaced", "Archived"])
-        // With nothing but stale holds, nothing needs a person.
         let none = build(list([stale, archived], needsYou: 2))
         XCTAssertEqual(none.badge, "")
         XCTAssertFalse(titles(none).contains { $0.contains("need") })
-        // A paused loop that still waits for a person is in Needs you.
         XCTAssertEqual(MenuBuilder.group(loop(5, "p", "paused", "Paused", needs: true)), .needsYou)
-        // A 3-day inactive loop is folded into Other loops and excluded from needs-you count.
         var folded = loop(6, "inactive-old", "waiting_for_you", "Waiting for you", needs: true)
         folded.inactive = true
         XCTAssertEqual(MenuBuilder.group(folded), .other)
@@ -152,7 +146,6 @@ final class SectionsTests: XCTestCase {
         XCTAssertEqual(top, ["At Limit", "Third Full"], "top two by highest usage window descending")
         let accounts = try XCTUnwrap(m.rows.first { $0.title == "Accounts" })
         XCTAssertEqual(accounts.submenu.filter { $0.symbol == "gauge.with.dots.needle.33percent" }.count, 5, "all of them are in the submenu")
-        // An account whose first window is low but weekly window is 95% is promoted, and ties keep list order.
         let weekly = #"{"label":"Weekly High","provider":"codex","summary":{"state":"reported","text":"Saved selected context; identity not verified.","source":"codex account/rateLimits/read","observedAt":"2030-03-04T12:00:00Z","freshness":"fresh","rows":[{"name":"Codex · 5-hour","text":"10% used · 90% remaining","usedPercent":10,"remainingPercent":90},{"name":"Codex · Weekly","text":"95% used · 5% remaining","usedPercent":95,"remainingPercent":5}]}}"#
         let ended = #"{"label":"Ended High","provider":"codex","summary":{"state":"reported","text":"Saved selected context; identity not verified.","source":"codex account/rateLimits/read","observedAt":"2030-03-04T12:00:00Z","freshness":"fresh","rows":[{"name":"Codex · 5-hour","text":"100% used · 0% remaining","usedPercent":100,"remainingPercent":0,"ended":true}]}}"#
         let tieA = quota("Tie A", 95)
@@ -160,7 +153,6 @@ final class SectionsTests: XCTestCase {
         let rankedTop = ranked.rows.filter { $0.symbol == "gauge.with.dots.needle.33percent" }
         XCTAssertEqual(rankedTop.map(\.title), ["Tie A", "Weekly High"], "ties keep list order; ended windows are ignored")
         XCTAssertTrue(rankedTop[1].detail.contains("5% left"))
-        // With none near a limit, nothing but the one item.
         let calm = quotaBuild(try Contract.panelList(doc([quota("Quiet One", 10), quota("Quiet Two", 30), quota("Half", 79)]), exit: 0))
         XCTAssertEqual(calm.rows.filter { $0.symbol == "gauge.with.dots.needle.33percent" }.count, 0)
         XCTAssertNotNil(calm.rows.first { $0.title == "Accounts" })
@@ -187,7 +179,6 @@ final class SectionsTests: XCTestCase {
         XCTAssertEqual(Array(bottom), ["Pause All Loops…", "Stop All Loops…", "Open Management Panel…", "Stop the Panel Page", "Recent", "Notify me when…", "Update the menu automatically", "Quit looptender Menu", "Read just now"])
         XCTAssertEqual(m.rows.first { $0.title == "Open Management Panel…" }?.command, .openPanelWithChanges)
         XCTAssertEqual(m.rows.first { $0.title == "Recent" }?.submenu.map(\.title), ["a stopped. · 1 min ago"])
-        // Every bottom row that can be chosen has an icon.
         XCTAssertTrue(m.rows.filter { $0.isEnabled && $0.kind == .action }.allSatisfy { !$0.symbol.isEmpty })
     }
 
@@ -202,8 +193,8 @@ final class SectionsTests: XCTestCase {
 extension SectionsTests {
     func testLoopsUseMeaningfulActivityWithinExistingSections() {
         var old = loop(1, "old", needs: true)
-        old.activityAt = "2020-01-01T00:00:00Z" // stale is known, not unknown
-        old.checkedAt = "2030-01-02T12:00:00Z" // polling must not lift it
+        old.activityAt = "2020-01-01T00:00:00Z"
+        old.checkedAt = "2030-01-02T12:00:00Z"
         var recent = loop(2, "recent", needs: true)
         recent.activityAt = "2030-01-01T00:00:00Z"
         var malformed = loop(3, "malformed", needs: true)
@@ -211,7 +202,7 @@ extension SectionsTests {
         var future = loop(4, "future", needs: true)
         future.activityAt = "2099-01-01T00:00:00Z"
         var tied = loop(5, "tied", needs: true)
-        tied.activityAt = "2030-01-01T01:00:00+01:00" // same instant
+        tied.activityAt = "2030-01-01T01:00:00+01:00"
         var working = loop(6, "working")
         working.activityAt = "2030-01-02T00:00:00Z"
         let unknown = loop(7, "unknown", needs: true)

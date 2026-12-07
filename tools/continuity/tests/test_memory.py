@@ -72,8 +72,6 @@ class Memory(unittest.TestCase):
             current = copy.deepcopy(current)
             current['id'] = 'replaced_register'
             return current, raw, report
-        # Same returned raw bytes: only the current canonical identity differs.
-        # Identity must refuse here, before downstream consistency validation.
         with patch.object(memory.work, 'inspect', side_effect=changed):
             with self.assertRaisesRegex(memory.Refused, 'expected_work_identity'):
                 memory.inspect_inputs(self.args)

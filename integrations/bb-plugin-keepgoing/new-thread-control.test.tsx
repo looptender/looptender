@@ -28,7 +28,6 @@ function world(over: { mode?: "manual" | "automatic"; unavailable?: string; armF
     submit: async (options?: unknown) => { if (state.submitFails) throw new Error(state.submitFails); submits.push(options); },
     onSubmitted: (listener: () => void) => { submitted.add(listener); return () => { submitted.delete(listener); }; },
   };
-  // What BB does after any successful send from this composer, such as a plain Enter.
   const plainSend = () => { for (const l of submitted) l(); };
   const ui = render(<><KeepGoingBanner composer={composer} call={call} /><KeepGoingSwitch composer={composer} /></>);
   const done = () => { ui.unmount(); cleanup(); resetDrafts(); };
@@ -78,7 +77,6 @@ test("the bound is edited in Details and travels with the request", async () => 
     fireEvent.click(w.ui.getByRole("button", { name: /^Send and (create setup|start supervising)$/ }));
     await waitFor(() => assert.equal(w.submits.length, 1));
     assert.deepEqual(w.calls.find(c => c.action === "arm"), { action: "arm", draftKey: "draft-example", projectId: "proj_example", bounds: { maxSends: 12, noProgressTimeout: "6h" }, shownMode: "manual" });
-    // Edited limits belong to that send: the next draft starts from the defaults.
     await waitFor(() => assert.equal(w.ui.getByRole("switch").getAttribute("aria-checked"), "false"));
     fireEvent.click(w.ui.getByRole("switch"));
     assert.equal((await w.ui.findByLabelText("Automatic messages before stopping") as HTMLInputElement).value, "40");
@@ -105,7 +103,6 @@ test("automatic mode says in the control that supervision starts once the thread
     assert.ok(w.ui.getByText(boundsPhrase(DEFAULT_BOUNDS)));
     const note = w.ui.getByRole("note");
     assert.equal(note.textContent, 'Click "Send and start supervising" above to add this thread — pressing Enter sends a normal thread without Looptender.');
-    // The mode on screen at the press is what the request carries.
     fireEvent.click(w.ui.getByRole("button", { name: /^Send and (create setup|start supervising)$/ }));
     await waitFor(() => assert.equal(w.submits.length, 1));
     assert.equal((w.calls.find(c => c.action === "arm") as { shownMode?: string }).shownMode, "automatic");
@@ -204,7 +201,6 @@ test("the row in the menu beside Send turns the same switch on; nothing shows ou
     assert.equal(w.ui.getByRole("switch").getAttribute("aria-checked"), "true");
   } finally { w.done(); }
   const thread = { scope: { kind: "thread" }, key: "thread-draft", isSubmittingBlocked: false, submittingBlockedReason: null, submit: async () => {} };
-  // (A thread's own composer never shows the control.)
   turnOn("thread-draft");
   const ui = render(<><KeepGoingBanner composer={thread} call={async () => ({ ok: true, message: "", mode: "manual" as const })} /><KeepGoingSwitch composer={thread} /></>);
   try { assert.equal(ui.container.textContent, ""); } finally { ui.unmount(); cleanup(); resetDrafts(); }

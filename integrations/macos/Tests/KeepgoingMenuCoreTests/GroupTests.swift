@@ -6,7 +6,6 @@ final class GroupTests: XCTestCase {
     func expect(_ i: Int) -> String { "r1.1893499320." + String(repeating: String(format: "%02x", i), count: 32) + "." + String(repeating: "d2", count: 16) }
     func key(_ i: Int) -> String { String(format: "l%012x", i) }
 
-    /// A review of `loops` loops, the first `fitting` of which it pauses.
     func reviewJSON(loops: Int, fitting: Int, action: String = "pause", stop: [String: Any]? = nil) -> Data {
         var lines: [String] = []
         for i in 0..<min(loops, 8) { lines.append(i < fitting ? "example-\(i) (Supervising) will be paused." : "example-\(i) is already paused.") }
@@ -38,13 +37,11 @@ final class GroupTests: XCTestCase {
         XCTAssertEqual(r.targets, (0..<3).map { LoopExpect(key: key($0), expect: expect($0)) })
         let c = ConfirmationBuilder.build(r)
         XCTAssertEqual(c.messageText, "Pause all loops?")
-        // The loops as one block, then the total and what pausing does.
         XCTAssertTrue(c.informativeText.hasPrefix("example-0 (Supervising) will be paused.\nexample-1 (Supervising) will be paused.\nexample-2 (Supervising) will be paused.\nexample-3 is already paused.\n\nPauses 3 of 4 loops"))
         XCTAssertEqual(c.buttons.map(\.title), ["Cancel", "Pause 3 Loops"])
         XCTAssertEqual(c.buttons.map(\.destructive), [false, false])
         XCTAssertNil(c.defaultButton.command)
         XCTAssertEqual(c.buttons[1].command, .applyAll(.pause, expects: r.targets))
-        // Many loops: eight named, then "And N more.", still one block.
         let many = ConfirmationBuilder.build(try review(loops: 30, fitting: 30))
         let block = many.informativeText.components(separatedBy: "\n\n")[0].components(separatedBy: "\n")
         XCTAssertEqual(block.count, 9)
@@ -64,7 +61,6 @@ final class GroupTests: XCTestCase {
         for (data, exit) in invalid {
             XCTAssertThrowsError(try Contract.groupReview(data, exit: exit, action: .pause))
         }
-        // A partial result is read as partial, with each loop's line.
         let partial = Data("{\"schemaVersion\":1,\"result\":{\"outcome\":\"partial\",\"text\":\"Paused 2 of 3; 1 needs a new review.\",\"retry\":true,\"lines\":[\"example-1: changed since you reviewed it, so it was not paused; review it again.\",\"example-0: paused.\",\"example-2: paused.\"]}}".utf8)
         let r = try Contract.groupApplied(partial)
         XCTAssertEqual(r.outcome, "partial")
@@ -85,7 +81,6 @@ final class GroupTests: XCTestCase {
             XCTAssertNil(MenuBuilder.arguments(.applyAll(.pause, expects: bad)), "\(bad.count)")
         }
         XCTAssertNil(MenuBuilder.arguments(.applyAll(.resume, expects: two)))
-        // --lanes for a stop alone.
         XCTAssertEqual(MenuBuilder.arguments(.applyAll(.stop, expects: two, lanes: true)),
                        ["client", "apply", "stop", "--all", "--expect", key(1) + "=" + expect(1), "--expect", key(2) + "=" + expect(2), "--lanes", "--json"])
         XCTAssertEqual(MenuBuilder.arguments(.applyAll(.stop, expects: two))?.contains("--lanes"), false)
@@ -128,16 +123,11 @@ final class GroupTests: XCTestCase {
         let args = try String(contentsOfFile: binary.path + ".args", encoding: .utf8).split(separator: "\n").map(String.init)
         XCTAssertEqual(args.filter { $0 == "apply" }.count, 1)
         XCTAssertEqual(args.filter { $0 == "--expect" }.count, 3)
-        // An unreadable reply is uncertain, in the review's words.
         try "fictional-private-bad-json".write(toFile: binary.path + ".reply", atomically: true, encoding: .utf8)
         XCTAssertEqual(client.applyAll(command, review: r), ChangeResult(outcome: "uncertain", text: "fictional lost"))
-        // Only an apply to every loop is run as one.
         XCTAssertEqual(client.applyAll(.reviewAll(.pause), review: r).outcome, "refused")
     }
 
-    // Stop all: one button per option of the whole, in keepgoing's words,
-    // destructive; --lanes only for the option that says so; an option that
-    // would delete queued messages is never offered for every loop.
     func testStopAllOffersTheGroupsOptions() throws {
         let stop: [String: Any] = ["immediately": true, "options": [
             ["label": "Stop the Conversations", "lanes": false], ["label": "Stop Them and Their Lanes", "lanes": true],
@@ -155,12 +145,10 @@ final class GroupTests: XCTestCase {
         XCTAssertEqual(MenuBuilder.arguments(c.buttons[2].command!)?.last(where: { $0.hasPrefix("--") && $0 != "--expect" && $0 != "--all" }), "--json")
         XCTAssertTrue(MenuBuilder.arguments(c.buttons[2].command!)!.contains("--lanes"))
         XCTAssertFalse(MenuBuilder.arguments(c.buttons[1].command!)!.contains("--lanes"))
-        // No options: the one stop, destructive.
         guard case .review(let plain) = try Contract.groupReview(reviewJSON(loops: 2, fitting: 2, action: "stop"), exit: 0, action: .stop) else { return XCTFail() }
         let p = ConfirmationBuilder.build(plain)
         XCTAssertEqual(p.buttons.map(\.destructive), [false, true])
         XCTAssertEqual(p.buttons[1].command, .applyAll(.stop, expects: plain.targets))
-        // The row, only when keepgoing says stop can be made to every loop.
         let loop = PanelLoop(key: key(1), name: "example-api", state: "supervising", phrase: "Supervising", needsYou: false, can: ["pause", "stop"])
         var list = PanelList(schemaVersion: 1, registry: "available", complete: true, allClear: true, needsYou: 0, unread: 0, omitted: 0, loops: [loop])
         list.canAll = ["pause", "stop"]

@@ -104,7 +104,6 @@ class Example(unittest.TestCase):
 '''), 0)
 
     def child_with_record(self, raw, exit_code=0):
-        # Exercise the actual parent subprocess/record path with fictional output.
         body = 'import pathlib, sys\n'
         if raw is not None:
             body += f'pathlib.Path(sys.argv[3]).write_bytes({raw!r})\n'

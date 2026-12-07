@@ -92,8 +92,6 @@ test("a loop nothing supervises shows the alarm, and one checked by ticks withou
   const ticked = diagnosticLines({ ...base, schedule: { overdue: false, judging: false, checkedBy: "ticks", cadence: "10m" } }, "primary", true);
   assert.ok(ticked.includes("Schedule: checked by ticks run without a daemon (an external scheduler or by hand), about every 10m"));
   assert.ok(ticked.some((line) => line.startsWith("Daemon: unavailable from this build")));
-  // A looptender that records the ticks on the daemon (client status) says
-  // so on the daemon line, once, instead of "running supervisor not confirmed".
   const recorded = diagnosticLines({ ...base, daemon: { state: "not_recorded", checkedBy: "ticks", cadence: "10m" }, schedule: { overdue: false, judging: false, checkedBy: "ticks", cadence: "10m" } }, "primary", true);
   assert.ok(recorded.includes("Daemon: not_recorded; the loop is checked by ticks run without a daemon (an external scheduler or by hand), about every 10m"), recorded.join("\n"));
   assert.ok(!recorded.some((line) => line.includes("running supervisor not confirmed") || line.startsWith("Schedule: checked by ticks")), recorded.join("\n"));
@@ -149,7 +147,6 @@ test("the build lines say what was recorded and never guess", async () => {
   assert.deepEqual(buildSummary({ ...rt, recordedBuild: "v0.2.0-dev.ccd2310", installedBuild: "v0.2.0-dev.ccd2310", binaryComparison: "match" }),
     { running: "v0.2.0-dev.ccd2310", installed: "v0.2.0-dev.ccd2310", differs: false, text: "last check ran v0.2.0-dev.ccd2310" });
   assert.equal(buildSummary({ ...rt, recordedBuild: "v0.1.0", installedBuild: "v0.2.0", binaryComparison: "different" }).text, "last check ran v0.1.0 · installed v0.2.0");
-  // An older looptender sends no labels; a dev build sends none either.
   for (const runtime of [rt, { ...rt, installedBuild: "v0.2.0" }, null, undefined]) assert.equal(buildSummary(runtime).text, "version unknown");
   assert.equal(buildSummary({ ...rt, recordedBuild: "v0.1.0", binaryComparison: "different" }).differs, false);
   const lines = diagnosticLines({ readAt: "2026-01-01T00:00:00Z", completed: false, targetThread: null, targetAdapter: "bb", targetConfigured: true,
@@ -315,13 +312,11 @@ test("status RPC forwards structured gitProgress and failedSince while withholdi
     assert.match(checkFailureLine(view.details), /Checks failing \(22 in a row since .*worktree 2 of `git worktree list`.*git worktree prune/);
     assert.ok(reasonLines(view.controlState, view.note, view.details).some(l => l.includes("worktree 2 of `git worktree list`")));
 
-    // controlState !== "enabled" or completed overrides runtime.state === "check_failed".
     const det = view.details!;
     assert.equal(isCheckFailing("paused", { ...det, runtime: { state: "check_failed", source: "last_check", freshness: "recent" } }), false);
     assert.equal(isCheckFailing("completed", { ...det, completed: true, runtime: { state: "check_failed", source: "last_check", freshness: "recent" } }), false);
     assert.equal(isCheckFailing("enabled", { ...det, completed: true, runtime: { state: "check_failed", source: "last_check", freshness: "recent" } }), false);
 
-    // Whitespace-only gitProgress is rejected by both server lenient() and detailsSchema.
     assert.equal(detailsSchema.safeParse({ ...det, gitProgress: { code: "   ", text: "   " } }).success, false);
     for (const badGP of [{ code: 42 }, { code: "   ", text: "valid text" }, { code: "worktree_unreadable", text: "\t \n" }]) {
       data = { ...data, gitProgress: badGP };
@@ -331,7 +326,6 @@ test("status RPC forwards structured gitProgress and failedSince while withholdi
       assert.equal(checkFailureChip(malformed.controlState, malformed.details), "Checks failing (22)");
     }
 
-    // Zero-year and invalid failedSince values are filtered out.
     const { gitProgress: _gp, ...baseData } = data as Record<string, unknown>;
     void _gp;
     for (const badSince of ["0001-01-01T00:00:00Z", "not-a-date", "2026-01-01T00:00:00Z".padEnd(50, "0")]) {

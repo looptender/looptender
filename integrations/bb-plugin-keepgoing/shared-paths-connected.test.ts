@@ -10,8 +10,6 @@ import plugin from "./server.ts";
 import { sharedPathsOnHost, runSharedPathsProcess } from "./shared-paths-host.ts";
 import type { SharedPathsMode } from "./shared-paths-contract.ts";
 
-// Opt-in native fixture. No installed host, RPC, project, settings or provider is used.
-// Existing plugin CI runs on Linux: this Darwin/pinned-Git case honestly skips there.
 test("registered shared paths CLI connects fictional SDK to built command and guardian", {
   skip: process.platform !== "darwin" || !process.env.KEEPGOING_TEST_BINARY,
   timeout: 90_000,

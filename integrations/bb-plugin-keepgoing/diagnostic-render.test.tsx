@@ -86,19 +86,18 @@ test("settled disk displays cross age thresholds during one pending refresh with
     await summary.findByRole("button", { name: "looptender: loop completion declared" });
     await detailView.findByText(/State-volume disk: critical/);
     await cardView.findByText(/State-volume disk: critical/);
-    // Settle lineage/effects: otherwise an unrelated initial repaint can hide the bug.
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 25)); });
     assert.equal(calls, 1); assert.equal(state(), "Disk critical");
     const metadataReads = lineageCalls;
-    now += 20_000; // 30-second-old sample; start the second read and leave it pending.
+    now += 20_000;
     await summary.behavior.emitRealtime("changed", {});
     await waitFor(() => assert.equal(calls, 2)); assert.equal(state(), "Disk critical (cached)");
-    now += 100_000; // No new read or external-store notification at this boundary.
+    now += 100_000;
     await act(async () => { for (const callback of intervals.values()) callback(); });
     assert.equal(state(), "Disk critical (stale)");
     assert.ok(intervals.size > 0, "mounted disk displays have a bounded display clock");
     for (const ui of [detailView, cardView]) assert.ok(ui.getByText(/critical \(stale\).*2m old; measured 2026-01-02T03:04:05Z.*filesystem reading/));
-    now += 120_000; // Timers can be throttled while hidden or asleep.
+    now += 120_000;
     await act(async () => { document.dispatchEvent(new dom.window.Event("visibilitychange")); });
     assert.ok(detailView.getByText(/4m old; measured 2026-01-02T03:04:05Z/));
     now += 120_000;

@@ -23,8 +23,6 @@ JOB_FLAGS = {
 
 
 def validate_admission_native_selection(text):
-    # This package's key Windows fixtures are portable, so the Windows-only
-    # function inventory cannot protect them. Require a full native invocation.
     job = re.search(r'^  windows-processes:\n(.*?)(?=^  [a-z][a-z-]*:|\Z)', text, re.M | re.S)
     assert job, 'missing native admission job'
     selected = [s for s in re.split(r'^      - ', job[1], flags=re.M)[1:]
@@ -59,8 +57,6 @@ def validate_linux_clock_qualification(text):
 
 
 def validate_checks_setup_cache(text):
-    # Only the optional cache on Other checks varies by OS. This recognizes
-    # one comparison, not a general GitHub expression language.
     jobs = re.findall(r'^  ([a-z][a-z-]*):\n(.*?)(?=^  [a-z][a-z-]*:|\Z)',
                       text.split('\njobs:\n', 1)[1], re.M | re.S)
     checks_setup = []
@@ -115,23 +111,17 @@ def validate(text):
     assert 'fail-fast: false' in gate[1], 'a failing gate must not cancel the other'
     assert 'Build and test (${{ matrix.os }})' in gate[1], 'branch protection requires this name'
     assert not re.search(r'^        run: go test -race ./cmd/looptender -run', text, re.M), 'unwrapped go test -race -run is not allowed'
-    # The gate must wait for every other job: a job it does not wait for cannot
-    # block a merge, because only the gate's names are required.
     jobs = set(re.findall(r'^  ([a-z][a-z-]*):\n', text.split('\njobs:\n', 1)[1], re.M)) - {'go'}
     needs = re.search(r'^    needs: \[([a-z, -]+)\]$', gate[1], re.M)
     assert needs and set(n.strip() for n in needs[1].split(',')) == jobs, f'the gate must need exactly {sorted(jobs)}'
     assert re.search(r'^        run: python3 scripts/ci-gate\.py$', gate[1], re.M), 'the gate must use the tested decision script'
     assert 'NEEDS: ${{ toJSON(needs) }}' in gate[1], 'the gate must read every needed job result'
-    # Every job obeys the plan: it needs it, skips on duplicate or explicit plan flag,
-    # and matrix jobs take their operating systems from it.
     body = text.split('\njobs:\n', 1)[1]
     for job in sorted(jobs - {'plan'}):
         part = re.search(r'^  ' + job + r':\n(.*?)(?=^  [a-z][a-z-]*:|\Z)', body, re.M | re.S)[1]
         flag = JOB_FLAGS[job]
         want_if = f"if: needs.plan.outputs.duplicate != 'true' && needs.plan.outputs.{flag} != 'false'"
         assert re.search(r'^    needs: plan$', part, re.M) and want_if in part, f'{job} must follow the plan ({want_if})'
-        # The gate's own table of which plan flag permits skipping each job
-        # must match the flag in the job's `if`, or a planned skip fails it.
         in_if = re.search(r"^    if: .*needs\.plan\.outputs\.(run_\w+) != 'false'", part, re.M)
         assert in_if and GATE.JOB_PLAN_FLAGS.get(job) == in_if[1], f'ci-gate.py JOB_PLAN_FLAGS must map {job} to its if flag'
     for job, output in (('race', 'os'), ('checks', 'checks_os')):
@@ -139,7 +129,6 @@ def validate(text):
         assert 'fail-fast: false' in part, f'a failing {job} leg must not cancel the others'
         assert 'os: ${{ fromJSON(needs.plan.outputs.' + output + ') }}' in part, f'{job} must take its operating systems from the plan'
     assert 'types: [opened, synchronize, reopened, ready_for_review]' in text, 'macOS must run when a draft is marked ready'
-    # A pinned -run pattern that matches nothing must fail, not pass silently.
     for step in steps:
         for line in step.splitlines():
             if re.search(r'\bgo test\b.* -run ', line) and 'go test' in line:

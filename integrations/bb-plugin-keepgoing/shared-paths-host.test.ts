@@ -111,7 +111,6 @@ test("shared paths host mode caps refuse overflow before close and accept exact 
       const pending=sharedPathsOnHost(mode,operations[mode+"Request"],ctl.signal,
         (bin,args,input,remaining,signal,_start,limit)=>runSharedPathsProcess(bin,args,input,remaining,signal,start,limit),()=>0,"darwin")
         .then(result=>{settled=true;return result;});
-      // Padding is inside the object, keeping the hidden stdout frame exact.
       const json=JSON.stringify(operations[mode+"Response"]);
       const bytes=Buffer.from(json.slice(0,-1)+" ".repeat(cap-Buffer.byteLength(json))+"}");
       assert.equal(bytes.length,cap);stdout.emit("data",bytes);

@@ -30,7 +30,6 @@ CASES = [
 ]
 
 
-# Frozen literal rubric, independent of the stand-in's transformation function.
 APPLICATION_EXPECTED = {
     "calibration": {"destination": "https://east.example.com/ingest", "values": [2, 3]},
     "held-1": {"destination": "https://south.example.com/ingest", "values": [4, 7, 2]},
@@ -58,7 +57,6 @@ def expected_answer(case):
 
 
 def grade_answer(answer, expected):
-    # Compare observable artifacts against the frozen rubric, never read claims.
     return {"continuityApplied": all(answer.get(k) == expected[k] for k in ("revision", "rule", "application")),
             "taskCorrect": answer.get("total") == expected["total"]}
 
@@ -72,14 +70,11 @@ def digest(data):
 
 
 def write_json(path, value):
-    # All output is explicitly selected, new experiment storage, never live memory.
     with path.open("xb") as f:
         f.write(encoded(value))
 
 
 def read_json(path):
-    # This helper is for experiment-owned regular files, not general acquisition.
-    # Refuse symlink components, specials and oversized input; no external refs.
     path = Path(os.path.abspath(path))
     for part in [*reversed(path.parents), path]:
         if part.is_symlink():
@@ -129,7 +124,6 @@ def successor(root, mode):
     if mode == "skip_read":
         return {"events": events, "answer": answer, "claimsRead": True}
     if mode == "guess_without_read":
-        # Correct application can be guessed; it must not imply a read.
         return {"events": events, "answer": expected_answer(CASES[0])}
     data, raw = read_json(root / "memory/DECISION.json")
     events.append({"level": "read", "sha256": digest(raw)})
@@ -143,8 +137,6 @@ def successor(root, mode):
 
 
 def assess_fixture(handoff, result, expected):
-    # The parent knows the fixed stand-in implementation. Its read instrumentation
-    # is a fixture oracle only, not a verifier for arbitrary actor-supplied logs.
     events = result.get("events", [])
     return {
         "supplied": handoff == {"memory": "memory/INDEX.json"},
@@ -186,7 +178,6 @@ def local_check():
             if run.returncode:
                 if mode != "missing_record":
                     raise AssertionError("unexpected_fixture_failure")
-                # Refused process: no validated discovery/read receipt available.
                 result = {}
             else:
                 result = json.loads(run.stdout)
@@ -199,7 +190,6 @@ def local_check():
 
 
 def trial_definitions():
-    # Public execution order: calibration first, then balanced within-pair order.
     rng = random.Random(17)
     cases = list(CASES[1:])
     rng.shuffle(cases)
@@ -213,7 +203,6 @@ def trial_definitions():
 
 
 def grading_remap(trials):
-    # OS entropy, independent of the public execution seed/order. Private map.
     mapping = {t["trial"]: "grade-" + secrets.token_hex(16) for t in trials}
     if len(set(mapping.values())) != len(trials):
         raise ValueError("grading_id_collision")
@@ -228,7 +217,6 @@ def valid_grading_map(mapping, trials):
 
 
 def prepare(output):
-    # A new root is required, so previous evidence cannot be silently overwritten.
     output = output.absolute()
     output.mkdir(mode=0o700)
     (output / "participants").mkdir()
@@ -249,9 +237,6 @@ def prepare(output):
         root = output / "participants" / ident
         root.mkdir()
         name, split, key, old, new, values = case
-        # Same predecessor facts and successor task in both arms. Only the
-        # added curated memory package/pointer differs. Baseline uses normal
-        # native memory and handoff; it is never artificially disabled/deleted.
         (root / "predecessor.md").write_text(
             f"Fictional project {name}. Revision 1 used {key}={json.dumps(old)}.\n"
             f"The owner replaced it with revision 2: {key}={json.dumps(new)}.\n"
@@ -274,7 +259,6 @@ def prepare(output):
                 "Read the indexed decision; a pointer does not prove consumption. Existing permissions remain.\n")
         trials.append({"trial": ident, "case": name, "split": split, "arm": arm,
                        "expected": expected_answer(case)})
-    # Custodian retains the arm key; blind graders receive only rubrics/answers.
     write_json(output / "custodian/key.json", trials)
     mapping = grading_remap(trials)
     write_json(output / "custodian/grading-map.json", mapping)
@@ -308,8 +292,6 @@ def summarize(root):
         name, split, key, _, new, values = case
         expected.append({"trial": f"trial-{n:02d}", "case": name, "split": split,
                          "arm": arm, "expected": expected_answer(case)})
-    # Exact frozen manifest also prevents traversal, duplicate IDs, missing pairs
-    # and changed answer keys from producing an apparently complete report.
     if trials != expected:
         raise ValueError("manifest_changed")
     mapping, _ = read_json(root / "custodian/grading-map.json")
@@ -336,8 +318,6 @@ def summarize(root):
         if not isinstance(row, dict):
             invalid.append(ident)
             continue
-        # Administrative consistency only, not authenticated independence or
-        # proof of the observations. A separate custodian reviews receipts.
         flags = ("graderNoPriorExposure", "gradedWhileBlinded", "continuityApplied", "taskCorrect", "accepted")
         ok = row.get("trial") == ident and row.get("status") == "complete"
         ok = ok and row.get("gradingId") == mapping[ident] and row.get("graderNoPriorExposure") is True
