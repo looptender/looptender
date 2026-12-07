@@ -9,6 +9,13 @@ Search). The full protocol and every later stage are separate decisions that
 wait for Stage 1's results. Part 2 runs under the standing bounded batch
 approval. Nothing here is implemented yet.
 
+Stage 1 ran on 2026-12-07 (one study: 50 tasks, one run per arm). Packet and
+Search each resolved 40 of 50; the packet cost about 21% more per session.
+Stage 2 as planned is not run. The owner made the index plus `cortex recall`
+the default memory delivery, with packets optional
+([default delivery](../cortex-recall.md#default-delivery-the-index-plus-search)).
+The next outcome test targets tasks that need memory, with repeated runs.
+
 Starting points:
 
 - [Offline Cortex records](../cortex-records.md): record kinds and statuses,

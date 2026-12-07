@@ -148,6 +148,10 @@ looptender cortex records --file /private/example/decisions.md --private \
   --format packet --scope example/project --scope example/shared --max-bytes 262144
 ```
 
+A packet is not the default way an agent gets memory; that is the index plus
+[`cortex recall`](cortex-recall.md#default-delivery-the-index-plus-search).
+Build a packet when you choose to, for example for a handoff.
+
 This opt-in mode automatically retains **all** records whose supplied scope
 exactly matches any requested scope, and every record whose
 [`appliesTo`](#cross-scope-records-appliesto) matches a requested scope. It

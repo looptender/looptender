@@ -141,12 +141,15 @@ names the project's Cortex memory and asks for it first. Paste one of these,
 with the real path or configuration:
 
 ```text
-Cortex first: before searching BB threads, transcripts or session logs for context, decisions or history, read the project's Cortex memory, starting with /private/example/memory/MEMORY.md, its decisions record and the shared rules. Thread history supplements Cortex; it does not replace it.
-Cortex first: before searching conversation history, run `looptender cortex recall -c /private/example/looptender.yaml` (read-only) and read the records it names.
+Cortex first: before searching BB threads, transcripts or session logs for context, decisions or history, read the project's Cortex memory, starting with /private/example/memory/MEMORY.md, its decisions record and the shared rules, then search it with `looptender cortex recall --query TEXT` or the cortex_recall MCP tool. Thread history supplements Cortex; it does not replace it.
+Cortex first: before searching conversation history, run `looptender cortex recall -c /private/example/looptender.yaml` (read-only) for the memory index, then the same command with `--query TEXT`, or the cortex_recall MCP tool, and read the records it names.
 ```
 
 Use the first when you know the memory directory, the second when the lane
-works for a loop that names one but you do not have the path. Messages that
+works for a loop that names one but you do not have the path. The index plus
+search is the [default delivery](cortex-recall.md#default-delivery-the-index-plus-search);
+attach a scope packet only when you choose to, for example in a handoff, and
+say in the brief that it is attached. Messages that
 looptender writes itself carry an equivalent line: see
 [Cortex first in wakes](cortex-recall.md#cortex-first-in-wakes).
 
