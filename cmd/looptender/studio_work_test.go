@@ -145,3 +145,66 @@ func TestStudioWorkListsLanesAndReadsReportsOnRequest(t *testing.T) {
 		t.Error("work handled another path")
 	}
 }
+
+func TestStudioWorkLocalIdentifiersAndRedaction(t *testing.T) {
+	key := "l000000000001"
+	native := studioNativeLanes{
+		read: true,
+		byLoop: map[string][]nativelane.Lane{
+			key: {{
+				ID:        "docs-page",
+				Loop:      "example-loop",
+				Route:     "claude-b",
+				Adapter:   "claude-code",
+				Backend:   nativelane.BackendHeadless,
+				SpawnedAt: dockNow.Add(-time.Hour),
+				State:     nativelane.Running,
+			}},
+		},
+	}
+	lanes := []dockLane{
+		{Number: 1, State: "working", Phrase: "Working", Title: "Fix quota bucket"},
+		{Number: 2, State: "working", Phrase: "Working", Loop: "example-child-loop"},
+	}
+
+	localWork := buildStudioWork(dockReport{
+		Identifiers: true,
+		Loops:       []dockLoop{{Key: key, Name: "example-loop", Lanes: dockLanes{Availability: "available", Lanes: lanes}}},
+	}, native)
+	if len(localWork.Items) != 1 || len(localWork.Items[0].Lanes) != 3 {
+		t.Fatalf("local work: %+v", localWork)
+	}
+	if got := localWork.Items[0].Lanes[0].Route; got != "claude-b" {
+		t.Errorf("local native route=%q, want claude-b", got)
+	}
+	if got := localWork.Items[0].Lanes[1].Name; got != "#1 Fix quota bucket" {
+		t.Errorf("local child 1 name=%q, want #1 Fix quota bucket", got)
+	}
+	if got := localWork.Items[0].Lanes[2].Name; got != "#2 example-child-loop" {
+		t.Errorf("local child 2 name=%q, want #2 example-child-loop", got)
+	}
+
+	redactedLanes := []dockLane{
+		{Number: 1, State: "working", Phrase: "Working"},
+		{Number: 2, State: "working", Phrase: "Working", Loop: "example-child-loop"},
+	}
+	redactedWork := buildStudioWork(dockReport{
+		Identifiers: false,
+		Loops:       []dockLoop{{Key: key, Name: "example-loop", Lanes: dockLanes{Availability: "available", Lanes: redactedLanes}}},
+	}, native)
+	if got := redactedWork.Items[0].Lanes[0].Route; got != "" {
+		t.Errorf("redacted native route=%q, want empty", got)
+	}
+	if got := redactedWork.Items[0].Lanes[1].Name; got != "#1" {
+		t.Errorf("redacted child 1 name=%q, want #1", got)
+	}
+	if got := redactedWork.Items[0].Lanes[2].Name; got != "#2" {
+		t.Errorf("redacted child 2 name=%q, want #2", got)
+	}
+	body, _ := json.Marshal(redactedWork)
+	for _, bad := range []string{"claude-b", "example-child-loop"} {
+		if strings.Contains(string(body), bad) {
+			t.Errorf("redacted work leaked %q: %s", bad, body)
+		}
+	}
+}

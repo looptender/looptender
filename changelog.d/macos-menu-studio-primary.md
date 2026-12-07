@@ -1,0 +1,1 @@
+- macOS menu bar: keeps **Open Studio** as the primary action and removes the top-level management panel button, keeping per-account full-mode management under each account's submenu.
