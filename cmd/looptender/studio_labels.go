@@ -2,11 +2,23 @@ package main
 
 import "strings"
 
+func studioCanonicalProvider(provider string) string {
+	p := strings.ToLower(strings.TrimSpace(provider))
+	p = strings.TrimPrefix(p, "acp-")
+	switch p {
+	case "claude":
+		return "claude-code"
+	default:
+		return p
+	}
+}
+
 func studioProviderName(provider string) string {
-	if provider == "cursor" {
+	canonical := studioCanonicalProvider(provider)
+	if canonical == "cursor" {
 		return grokBuildShortName
 	}
-	return accountProviderLabel(provider)
+	return accountProviderLabel(canonical)
 }
 
 func studioAccountLabel(label, provider string) string {
