@@ -45,6 +45,14 @@ func TestCommentsByLanguage(t *testing.T) {
 			[]listed{{1, "#!/usr/bin/env bash", "shebang"}, {2, "# note", ""}, {3, "# tail", ""}, {7, "# shellcheck disable=SC2086", "tool directive"}}},
 		{"yaml", ".github/workflows/w.yml", "# top\non: push\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n      - run: echo \"x # y\" # why\n        name: it's fine\n",
 			[]listed{{1, "# top", ""}, {6, "# v7.0.1", "pinned action version"}, {7, "# why", ""}}},
+		{"yaml run block is shell, heredoc text is data", ".github/workflows/s.yml",
+			"jobs:\n  a:\n    steps:\n      - name: Summary\n        run: |\n          # why\n          cat >> \"$GITHUB_STEP_SUMMARY\" <<'EOF'\n          ## Results\n          # Heading\n          EOF\n          echo done # tail\n      - run: echo next\n",
+			[]listed{{6, "# why", ""}, {11, "# tail", ""}}},
+		{"yaml non-run block scalar is data", ".github/ISSUE_TEMPLATE/bug.yml",
+			"body:\n  - type: textarea\n    attributes:\n      label: Steps # note\n      value: |\n        ### Steps\n        # first\n  - type: input\n",
+			[]listed{{4, "# note", ""}}},
+		{"shell arithmetic shift is not a heredoc", "a.sh", "echo $((x<<y))\n# after\n",
+			[]listed{{2, "# after", ""}}},
 		{"yaml outside .github is data", "examples/a.yaml", "# documents an option\nkey: 1\n", nil},
 		{"python", "a.py", "#!/usr/bin/env python3\nx = '# no'  # yes\ns = \"\"\"\n# in docstring\n\"\"\"\n# type: ignore\n",
 			[]listed{{1, "#!/usr/bin/env python3", "shebang"}, {2, "# yes", ""}, {6, "# type: ignore", "tool directive"}}},
@@ -69,8 +77,9 @@ func TestCommentsByLanguage(t *testing.T) {
 
 func TestAddedLinesReadsHunks(t *testing.T) {
 	diff := "diff --git a/x.go b/x.go\n--- a/x.go\n+++ b/x.go\n@@ -1,0 +2,3 @@\n+a\n@@ -9 +12 @@\n-b\n+c\n@@ -20,2 +24,0 @@\n-d\ndiff --git a/y b/y\n--- a/y\n+++ /dev/null\n"
+	diff += "diff --git \"a/caf\\303\\251.go\" \"b/caf\\303\\251.go\"\n--- \"a/caf\\303\\251.go\"\n+++ \"b/caf\\303\\251.go\"\n@@ -0,0 +1 @@\n+x\n"
 	got := addedLines([]byte(diff))
-	want := map[string]map[int]bool{"x.go": {2: true, 3: true, 4: true, 12: true}}
+	want := map[string]map[int]bool{"x.go": {2: true, 3: true, 4: true, 12: true}, "café.go": {1: true}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v want %v", got, want)
 	}

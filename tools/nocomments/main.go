@@ -7,14 +7,11 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 )
-
-const allowlistFile = "scripts/comment-allowlist.txt"
 
 const usage = `usage:
   nocomments check BASE HEAD   fail when BASE...HEAD adds a comment line
@@ -58,17 +55,13 @@ type finding struct {
 }
 
 func runCheck(w io.Writer, base, head string) (int, error) {
-	allow, err := readAllowlist(head)
-	if err != nil {
-		return 0, err
-	}
 	diff, err := git("diff", "-U0", "--no-color", "-M", "--diff-filter=AMR", base+"..."+head)
 	if err != nil {
 		return 0, err
 	}
 	var findings []finding
 	for name, lines := range addedLines(diff) {
-		if isExemptPath(name) || allowed(allow, name) {
+		if isExemptPath(name) {
 			continue
 		}
 		src, err := git("show", head+":"+name)
@@ -129,10 +122,7 @@ func addedLines(diff []byte) map[string]map[int]bool {
 		line := sc.Text()
 		switch {
 		case strings.HasPrefix(line, "+++ "):
-			current = ""
-			if strings.HasPrefix(line, "+++ b/") {
-				current = strings.TrimPrefix(line, "+++ b/")
-			}
+			current = diffPath(strings.TrimPrefix(line, "+++ "))
 		case strings.HasPrefix(line, "@@ ") && current != "":
 			m := hunkHeader.FindStringSubmatch(line)
 			if m == nil {
@@ -154,31 +144,18 @@ func addedLines(diff []byte) map[string]map[int]bool {
 	return out
 }
 
-func readAllowlist(head string) ([]string, error) {
-	data, err := git("show", head+":"+allowlistFile)
-	if err != nil {
-		return nil, nil
-	}
-	var out []string
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if line != "" && !strings.HasPrefix(line, "#") {
-			out = append(out, line)
+func diffPath(p string) string {
+	if strings.HasPrefix(p, `"`) {
+		u, err := strconv.Unquote(p)
+		if err != nil {
+			return ""
 		}
+		p = u
 	}
-	return out, nil
-}
-
-func allowed(patterns []string, name string) bool {
-	for _, p := range patterns {
-		if strings.HasSuffix(p, "/") && strings.HasPrefix(name, p) {
-			return true
-		}
-		if ok, _ := path.Match(p, name); ok {
-			return true
-		}
+	if !strings.HasPrefix(p, "b/") {
+		return ""
 	}
-	return false
+	return strings.TrimPrefix(p, "b/")
 }
 
 func git(args ...string) ([]byte, error) {

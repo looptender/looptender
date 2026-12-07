@@ -41,7 +41,7 @@ Never add an AI trailer, footer, or credit to anything: commits, PR bodies, comm
 
 ## No code comments
 
-Do not add comments to new or changed code: no explanations, doc comments, TODOs or headers. Use clear names; put explanations in docs/ or the pull request. Only toolchain directives and comments a tool strictly needs are allowed ([details](CONTRIBUTING.md#no-code-comments)). When you edit code with comments, remove them in the same change. CI fails a pull request that adds a comment line.
+Do not add comments to new or changed code: no explanations, doc comments, TODOs or headers. Comments go stale when code changes and then mislead the next reader. Use clear names; put explanations in docs/ or the pull request. Only toolchain directives and comments a tool strictly needs are allowed ([details](CONTRIBUTING.md#no-code-comments)). When you edit code with comments, remove them in the same change. CI fails a pull request that adds a comment line.
 
 ## Vocabulary
 

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -13,6 +14,7 @@ func shellComments(src []byte) []comment {
 	var pending []heredoc
 	i := 0
 	quote := byte(0)
+	arith := 0
 	for i < len(src) {
 		c := src[i]
 		if quote != 0 {
@@ -33,7 +35,13 @@ func shellComments(src []byte) []comment {
 		case c == '\'' || c == '"' || c == '`':
 			quote = c
 			i++
-		case c == '<' && !bytes.HasPrefix(src[i:], []byte("<<<")) && heredocStart.Match(src[i:]):
+		case c == '(' && i+1 < len(src) && src[i+1] == '(':
+			arith++
+			i += 2
+		case c == ')' && i+1 < len(src) && src[i+1] == ')' && arith > 0:
+			arith--
+			i += 2
+		case c == '<' && arith == 0 && !bytes.HasPrefix(src[i:], []byte("<<<")) && heredocStart.Match(src[i:]):
 			m := heredocStart.FindSubmatch(src[i:])
 			pending = append(pending, heredoc{word: string(m[3]), strip: len(m[1]) > 0})
 			i += len(m[0])
@@ -86,17 +94,87 @@ func startsWord(c byte) bool {
 	return strings.IndexByte(" \t\n;&|()", c) >= 0
 }
 
+var blockScalarStart = regexp.MustCompile(`^(\s*)(?:-\s+)?(?:([A-Za-z0-9_.-]+)\s*:\s*)?[|>][0-9+-]*\s*$`)
+
 func yamlComments(src []byte) []comment {
 	var out []comment
+	lines := bytes.SplitAfter(src, []byte("\n"))
 	offset := 0
-	for _, line := range bytes.SplitAfter(src, []byte("\n")) {
-		if start := yamlCommentStart(line); start >= 0 {
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
+		start := yamlCommentStart(line)
+		if start >= 0 {
 			end := len(bytes.TrimRight(line, "\r\n"))
 			out = append(out, comment{start: offset + start, end: offset + end})
 		}
+		head := line
+		if start >= 0 {
+			head = line[:start]
+		}
 		offset += len(line)
+		m := blockScalarStart.FindSubmatch(bytes.TrimRight(head, "\r\n"))
+		if m == nil {
+			continue
+		}
+		indent := len(m[1])
+		blockStart := offset
+		for i+1 < len(lines) && inBlock(lines[i+1], indent) {
+			i++
+			offset += len(lines[i])
+		}
+		if string(m[2]) == "run" {
+			out = append(out, dedentedShellComments(src[blockStart:offset], blockStart)...)
+		}
 	}
 	return withText(src, out)
+}
+
+func inBlock(line []byte, indent int) bool {
+	body := bytes.TrimRight(line, "\r\n")
+	if len(bytes.TrimSpace(body)) == 0 {
+		return true
+	}
+	return len(body)-len(bytes.TrimLeft(body, " ")) > indent
+}
+
+func dedentedShellComments(block []byte, base int) []comment {
+	lines := bytes.SplitAfter(block, []byte("\n"))
+	cut := -1
+	for _, l := range lines {
+		body := bytes.TrimRight(l, "\r\n")
+		if len(bytes.TrimSpace(body)) == 0 {
+			continue
+		}
+		n := len(body) - len(bytes.TrimLeft(body, " "))
+		if cut < 0 || n < cut {
+			cut = n
+		}
+	}
+	if cut < 0 {
+		return nil
+	}
+	var flat []byte
+	var newStarts, oldStarts []int
+	old := 0
+	for _, l := range lines {
+		drop := cut
+		if lead := len(l) - len(bytes.TrimLeft(l, " ")); lead < drop {
+			drop = lead
+		}
+		newStarts = append(newStarts, len(flat))
+		oldStarts = append(oldStarts, old+drop)
+		flat = append(flat, l[drop:]...)
+		old += len(l)
+	}
+	mapBack := func(off int) int {
+		k := sort.SearchInts(newStarts, off+1) - 1
+		return base + oldStarts[k] + off - newStarts[k]
+	}
+	var out []comment
+	for _, c := range shellComments(flat) {
+		out = append(out, comment{start: mapBack(c.start), end: mapBack(c.end)})
+	}
+	return out
 }
 
 func yamlCommentStart(line []byte) int {
