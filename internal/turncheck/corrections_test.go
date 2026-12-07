@@ -37,6 +37,8 @@ func TestCorrections(t *testing.T) {
 		{"what's wrong", "what's wrong with the example build", nil},
 		{"don't again", "make sure we dont make vague comments like that again", []string{"don't … again"}},
 		{"don't worry", "don't worry about the example flake again", nil},
+		{"any more as a quantity", "i dont thin we have any more creds than these", nil},
+		{"any more at the end", "dont do that any more.", []string{"don't … again"}},
 		{"don't understand", "i just dont understand the point of this anymore", nil},
 		{"don't once", "don't merge the example PR yet", nil},
 		{"don't ever", "don't ever push to the example main branch", []string{"don't ever"}},
