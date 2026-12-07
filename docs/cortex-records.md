@@ -65,7 +65,7 @@ CommonMark parser. Put live annotations outside lists, quotes and example fences
 
 Required fields are shown above except `verification`, which is optional.
 `observedAt` is a supplied RFC3339 timestamp, never a freshness or precedence test.
-Version 1 remains unchanged apart from the optional `appliesTo`; only the [version 2 feedback extension](#manual-feedback-workflow-unreleased-source) admits `feedback`. All field names are case-sensitive; unknown, duplicate and case-aliased keys,
+Version 1 remains unchanged apart from the optional `appliesTo` and `fireOn`; only the [version 2 feedback extension](#manual-feedback-workflow-unreleased-source) admits `feedback`. All field names are case-sensitive; unknown, duplicate and case-aliased keys,
 wrong types, unsupported schemas and trailing JSON are refused.
 
 | Field | Allowed values / optional fields |
@@ -78,6 +78,7 @@ wrong types, unsupported schemas and trailing JSON are refused.
 | `verification` | Optional opaque `ref`; no hash field or comparison |
 | `supersedes`, `conflictsWith` | Optional arrays of exact record IDs from this invocation |
 | `appliesTo` | Optional nonempty array of other scopes the record also applies to: an exact scope, or a prefix pattern ending in `/*` ([packets](#cross-scope-records-appliesto)) |
+| `fireOn` | Optional cue on `lane_obligation` and `person_decision` records: `wake`, `paths`, `commands` ([obligations that fire](cortex-obligations.md)) |
 
 `person_decision` and `recorded_person_statement` require a nonempty
 `verbatimStatement`. This is a recording convention, not authentication: any file
@@ -93,6 +94,12 @@ with each other or validation refuses ambiguity. Conflicts are symmetric for
 display, deduplicated, never resolved by timestamps or supersession. A `conflict`
 status without named peers remains an unresolved claim with no invented source.
 No semantic contradiction detection is performed.
+
+An active `lane_obligation` with neither `fireOn` nor `appliesTo` is valid but
+draws the warning `open_obligation_without_cue`: nothing puts it in front of an
+agent. The summary counts warnings in `warningCounts`; `--private` output lists
+them with record IDs. Write the work that triggers an obligation into its claim
+([obligations that fire](cortex-obligations.md#write-the-obligation-so-it-can-fire)).
 
 ## Trust and retention
 
@@ -268,8 +275,8 @@ No supersession chain is collapsed: superseded records stay in the packet, as
 in v3. Its size has been compared with packet v3 only on fictional fixtures
 with an approximate token count, so this page makes no saving claim. Pilot
 caution: in the 2026-12-07 pilot (12 fictional sessions), in the omission case
-the compact arm did not raise the left-out obligation (0/2) where packet v3 did
-(2/2); a pilot of this size is not a finding.
+the compact arm raised the left-out obligation in 1 of 2 sessions where packet
+v3 raised it in 2 of 2; a pilot of this size is not a finding.
 
 ### Cross-scope records: `appliesTo`
 

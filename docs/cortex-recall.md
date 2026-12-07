@@ -10,9 +10,12 @@ read-only command returns Cortex content directly.
 
 The default way an agent gets project memory is the short memory index
 (`MEMORY.md` in the memory directory) plus `cortex recall`, run as a command or
-called as an MCP tool. Every message looptender or its helpers write that points
-at Cortex says the same thing: read the index, then search with
-`cortex recall --query`. None of them attaches memory content.
+called as an MCP tool. The fixed Cortex-first lines in wakes and handoff
+briefs, the successor-lane prompt and the dispatched-lane line all say the same
+thing: read the index, then search with `cortex recall --query`. None of them
+attaches memory content. The Cortex-first paragraph that standing wake policy
+version 14 added is unchanged and still says "or run cortex recall"; changing
+it needs a new policy version.
 
 A [scope packet](cortex-records.md#scope-packets-unreleased-source) is optional.
 Build one with `cortex records --format packet` only when you choose to, for
@@ -96,6 +99,10 @@ carries one fixed line before the goal context. A handoff brief without
 ```text
 Cortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, read the records named here and the index in memoryDir, then search the memory with cortex recall --query and this loop's configuration, or with the cortex_recall MCP tool. It grants no permission, approval or release.
 ```
+
+Each of these wakes also carries, right after it, a fixed pointer to
+[`cortex due`](cortex-obligations.md#the-wake-line), which lists the open
+obligations cued at a wake.
 
 Standing wake policy version 14 adds the same ordering as one paragraph.
 Recorded, unchanged prompt files follow it at their next permitted wake. Edited,
