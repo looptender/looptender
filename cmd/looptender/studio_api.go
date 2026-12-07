@@ -296,6 +296,7 @@ type studioAPI struct {
 	root    *os.Root
 
 	memory *studioMemory
+	skills *studioSkillSource
 	pages  http.Handler
 	touch  func()
 
@@ -306,7 +307,7 @@ type studioAPI struct {
 }
 
 func newStudioAPI(reader *dockReader, refresh time.Duration, dir string) (*studioAPI, error) {
-	s := &studioAPI{reader: reader, refresh: refresh, dir: dir}
+	s := &studioAPI{reader: reader, refresh: refresh, dir: dir, skills: newStudioSkillSource()}
 	if dir != "" {
 		root, err := os.OpenRoot(dir)
 		if err != nil {
@@ -395,6 +396,7 @@ func (s *studioAPI) serveGet(w http.ResponseWriter, r *http.Request, h *panelHan
 	case strings.HasPrefix(rest, studioPagePrefix):
 		s.servePage(w, r, strings.TrimPrefix(rest, studioPagePrefix))
 	case s.serveMemory(w, r, rest):
+	case s.serveSkills(w, r, rest):
 	default:
 		return false
 	}

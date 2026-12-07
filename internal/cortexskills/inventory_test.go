@@ -75,3 +75,22 @@ func FuzzMetadata(f *testing.F) {
 		}
 	})
 }
+
+func TestDescriptionIsOneBoundedPlainLine(t *testing.T) {
+	cases := map[string]string{
+		"---\nname: example\ndescription: Two\n  lines\tand tabs\n---\nbody text\n": "Two lines and tabs",
+		"---\nname: example\n---\nbody\n":                                         "",
+		"---\ndescription: no name\n---\n":                                         "",
+		"---\nname: example\ndescription: [not, text]\n---\n":                     "",
+		"no frontmatter description: x\n":                                          "",
+	}
+	for in, want := range cases {
+		if got := Description([]byte(in)); got != want {
+			t.Errorf("Description(%q) = %q, want %q", in, got, want)
+		}
+	}
+	long := "---\nname: example\ndescription: " + strings.Repeat("a", 400) + "\n---\n"
+	if got := Description([]byte(long)); len([]rune(got)) != MaxDescriptionRunes+1 || !strings.HasSuffix(got, "…") {
+		t.Errorf("long description = %d runes", len([]rune(got)))
+	}
+}
