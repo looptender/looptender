@@ -57,6 +57,18 @@ looptender cortex recall -c /private/example-loop/looptender.yaml --mcp
 - **With a query** it splits the query into at most 16 terms. It returns the
   files that match any term, ranked by matches in the path and front matter
   and then in the body, with the matching lines.
+- **Whole words.** The query and each file are split into words at every
+  character that is not a letter or digit, and a term matches a whole word,
+  never part of one: "ci" does not match "reconcile", "test" does not match
+  "attest", and "pr" does not match "approval". Paths, identifiers and
+  hyphenated terms split the same way on both sides, so "check-turn",
+  "cortex_recall" and "docs/roadmap.md" still match where they appear. Simple
+  English endings count as the same word: a final "s", "es" after s, x, z, ch
+  or sh, "ies" for "y", "ed" and "ing". So "test" matches "tests", "tested"
+  and "testing", and "policy" matches "policies". There is no other stemming
+  and no prefix matching: "loop" does not match "looptender". Text written
+  without spaces between words, such as Chinese or Japanese, matches only
+  whole runs.
 - **Bounds.** The JSON result is at most `--max-bytes`: the default is 16 KiB,
   and the value must be between 2,048 and 65,536. A record that does not fit
   is counted in `omittedCount`, and up to 64 such paths are listed in
@@ -173,9 +185,11 @@ exactly one `cortex-record` block of kind `person_decision` or `fact`, and
   work's words can sit just behind each note it borrows from, and it fails
   the second rule. An honest lesson ranked second behind its one close
   neighbour passes.
-- **Short terms.** Recall matches terms as substrings, so a short word in a
-  negative phrasing can hit an honest lesson: "ci" matches "reconcile", "fix"
-  matches "fixture". Prefer negative phrasings made of longer, specific words.
+- **Short terms.** Recall matches whole words (see **Whole words** above),
+  so a short word in a negative phrasing hits only that word and its simple endings:
+  "ci" no longer matches "reconcile", nor "fix" "fixture". A common short word
+  can still match an honest lesson that uses it, so prefer negative phrasings
+  made of specific words.
 - **Incomplete scan.** If recall's scan stopped early (`incomplete` is set),
   the probe fails with `scan_incomplete`: the notes that would outrank the
   lesson may be among those not read.

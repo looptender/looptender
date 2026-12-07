@@ -345,7 +345,7 @@ decided by the owner on 2026-12-07. Every change is a proposal the person
 accepts. Target: no wrong blocks, and fewer than about 5% of the person's
 corrections missed, measured by the daily audit. Nothing is installed.
 
-- [ ] **Lesson probe.** `looptender cortex lesson probe` is a read-only check that a proposed lesson in `.proposals/` is found by recall for its work, is not ranked first for unrelated work, and is not ranked high for most unrelated work. It is the first slice, in review.
+- [x] **Lesson probe.** `looptender cortex lesson probe` is a read-only check that a proposed lesson in `.proposals/` is found by recall for its work, is not ranked first for unrelated work, and is not ranked high for most unrelated work. Merged in #878; recall matches whole words since, so short terms no longer hit unrelated lessons. Nothing is installed.
 - [ ] **Standing commitments.** A reply that makes a standing promise saves a memory proposal, and a lane-rule proposal where lanes are affected, in the same turn. It is detected by `looptender cortex check-turn` and its stop adapter (#876).
 - [ ] **Correction detector.** Fixed phrases in the person's message ("why did you…", "don't…", "I told you…", "stop…") require a memory save before the turn ends. It uses the same check-turn plumbing and makes no model call.
 - [ ] **Daily audit.** A small model reads the day's turns once a day and proposes the commitments and corrections that went unsaved. Confirmed new wordings feed the phrase lists. It is the source of the miss rate in the usage report. Per-day cost is capped by input tokens and dollars, and recorded.
