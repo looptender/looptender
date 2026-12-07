@@ -82,6 +82,8 @@ type panelForm struct {
 	handoff                        *panelHandoffReview
 	enroll                         *panelEnrollReview
 	timing                         *panelTimingReview
+	studioAccounts                 *panelStudioAccountReview
+	studioLoopRoute                *panelStudioLoopRouteReview
 }
 
 func newPanelChanges(ctx context.Context, registryDir string, reader *dockReader, since time.Time, now func() time.Time) (*panelChanges, error) {
@@ -222,7 +224,7 @@ func (c *panelChanges) personOpened(session string) bool {
 
 func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, session string) {
 	if c.controlsOnly {
-		for _, p := range []string{panelAccountUsagePrefix, panelSendAllowancePrefix, panelAccountConnectPrefix, panelRoutesPrefix, panelAccountSelectionPrefix, panelAccountQuotaPrefix, panelAccountCheckPrefix, panelAccountRemovePrefix, panelAccountOrderPrefix} {
+		for _, p := range []string{panelAccountUsagePrefix, panelSendAllowancePrefix, panelAccountConnectPrefix, panelRoutesPrefix, panelAccountSelectionPrefix, panelAccountQuotaPrefix, panelAccountCheckPrefix, panelAccountRemovePrefix, panelAccountOrderPrefix, studioAccountsPrefix, studioLoopRoutesPrefix} {
 			if strings.HasPrefix(rest, p) {
 				http.Error(w, "refused", http.StatusForbidden)
 				return
@@ -281,6 +283,14 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 	}
 	if strings.HasPrefix(rest, panelAccountOrderPrefix) {
 		c.serveAccountOrder(w, r, rest, session)
+		return
+	}
+	if strings.HasPrefix(rest, studioAccountsPrefix) {
+		c.serveStudioAccounts(w, r, rest, session)
+		return
+	}
+	if strings.HasPrefix(rest, studioLoopRoutesPrefix) {
+		c.serveStudioLoopRoute(w, r, rest, session)
 		return
 	}
 	key, step, ok := strings.Cut(strings.TrimPrefix(rest, panelChangesPrefix), "/")
