@@ -1,9 +1,10 @@
 # Looptender Studio: Looptender's own interface
 
 Status: the owner approved building Looptender Studio on 2026-12-07. This page
-records the audit behind it, the first slice and the order for remote access.
-The API is specified in [Studio API](../studio-api.md). Nothing in the current
-panel or menu is removed by this page; each removal waits for the owner.
+records the audit behind it, the first slice, the panel's retirement and the
+order for remote access. The API is specified in [Studio API](../studio-api.md).
+The owner also approved retiring the panel; nothing is removed by this page,
+and the removal is one final pull request once Studio covers every panel job.
 
 Direction (owner, 2026-12-07): Looptender has its own interface, separate from
 every coding harness. Harness adapters stay, above all because they are how
@@ -116,10 +117,36 @@ module is imported. No `state.json` change. Tests use fictional fixtures.
 **Studio side** (`looptender/looptender-studio`): the screen, built against
 the contract and recorded fixtures.
 
-Maybe later, not planned: an ask-Looptender box in Studio (backed by a
+Next, as above: slice 2, Accounts and Routes. Maybe later, not planned: an ask-Looptender box in Studio (backed by a
 configured route with Looptender's MCP tools; it can prepare reviews, only the
 person confirms), a route ladder editor, Cortex and `cortex due`,
 evaluations, handoffs, schedules, IDE add-ons, a desktop shell.
+
+## Retiring the panel
+
+The owner approved retiring the panel on 2026-12-07. From now on the panel
+gets no new features; fixes only. It is removed in one final pull request
+once every row below has a shipped Studio replacement, checked against the
+panel on the same fictional fixtures.
+
+| Panel job today | Studio replacement | Slice |
+| --- | --- | --- |
+| Overview: loops, states, counts | the one screen's tiles and Loops table | 1 |
+| Needs you | the Needs-you list | 1 |
+| Pause, stop, resume (and pause/stop all) | Needs-you and loop actions through `api/v2` prepare/confirm | 1 |
+| Lanes of each loop | lane rows under each loop | 1 |
+| Account quotas and usage | the Accounts table with usage burn | 1 |
+| Accounts: add, sign in, review selection, check, remove, order | Accounts screen | 2 |
+| Routes: standard routes, switch thresholds, per-loop route arrangement (the reviewed route forms from #344) | Routes screen | 2 |
+| Send allowance and timing (switch, reserve) | Routes screen, per loop | 2 |
+| Handoff and local claim approvals | Needs-you list, as approvals | 2 |
+| Build replacement (Versions) | a CLI step; Studio shows the build in its header | 2 |
+| Notification choices | Studio settings, one row each | 2 |
+| Opening from the CLI (`looptender panel`) | `looptender panel --studio`, later `looptender studio` | 1 |
+
+**Slice 2 is Accounts and Routes**, the configuration the panel does today.
+The macOS menu-bar app becomes presence (a needs-you count) plus one **Open
+Studio** item; its pause, stop and resume menus go with the panel.
 
 ## Remote access
 

@@ -234,4 +234,5 @@ browser side of Studio may also call `../api/v2/*` directly; both paths return
 the same bytes.
 
 Until the Studio module exists, `looptender panel --studio-dir DIR` serves a
-directory of static files at the same path, for development and fixtures.
+directory of static files at the same path, for development and fixtures, and
+`looptender panel --studio` opens a session that lands on `studio/`.
