@@ -209,10 +209,11 @@ role for grants.
 
 ### Reach, in order
 
-1. **Private network: `tailscale serve`.** Free, no infrastructure from us,
-   end-to-end encrypted. The core stays on loopback; a public-URL setting
-   names the HTTPS address, forwarded headers are trusted only from the local
-   proxy, and that host is the passkey RP ID.
+1. **Private network.** Free, no infrastructure from us, end-to-end
+   encrypted. The core joins the person's tailnet as its own node and serves
+   HTTPS there, with `tailscale serve` to a loopback port as the fallback; the
+   node's tailnet name is the passkey RP ID. See
+   [the transport in slice 1](remote.md#transport).
 2. **A Looptender relay**, the "just works" option: the core keeps an outbound
    connection, a device pairs once by scanning a QR code shown in local
    Studio, and the two ends share an end-to-end encrypted channel the relay
