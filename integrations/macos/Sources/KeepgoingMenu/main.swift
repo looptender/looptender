@@ -136,7 +136,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         super.init()
         notifier.onUpdateClick = { [weak self] in self?.flow?.relaunch(byRequest: true) }
         notifier.onPermissionChange = { [weak self] in self?.sendHeartbeat(true) }
-        notifier.onNoticeClick = { [weak self] loop in self?.run(loop.isEmpty ? .openPanel : .openLoop(key: loop)) }
+        notifier.onNoticeClick = { [weak self] loop in self?.run(loop.isEmpty ? .openStudio : .openLoop(key: loop)) }
     }
 
     func renderMenu(to path: String) {
@@ -505,7 +505,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 defer { busy.end(work) }
                 if failed {
                     let stopping = command == .stopPanel
-                    let opener = command == .openPanelWithChanges ? "keepgoing panel --allow-changes" : "keepgoing panel"
+                    let opener = command == .openPanelWithChanges ? "keepgoing panel --allow-changes" : command == .openStudio ? "keepgoing panel --studio" : "keepgoing panel"
                     notice = stopping ? "The panel could not be stopped. Run keepgoing panel stop in a terminal." : "The panel could not be opened. Run \(opener) in a terminal."
                     let alert = NSAlert()
                     alert.messageText = stopping ? "The looptender panel could not be stopped" : "The looptender panel could not be opened"

@@ -760,7 +760,7 @@ differ from a terminal; identity is not verified. No provider call, login,
 default change, route or loop-control write is part of this action. Quota read
 remains a separate review afterward; the review's result offers **Refresh
 quota now…** as that next step. The native menu points to Accounts via
-its **Open looptender Panel** item; reviewing a selection there needs a panel started with `looptender panel --allow-changes`.
+its **Open Classic Panel** item; reviewing a selection there needs a panel started with `looptender panel --allow-changes`.
 
 The additive `accountSelectionReview` served capability advertises this action.
 Session/origin-protected `api/v1/account-selections/ID/prepare` and `/confirm`
