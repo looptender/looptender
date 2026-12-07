@@ -12,8 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/looptender/looptender/internal/config"
-	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/turncheck"
 )
 
@@ -197,29 +195,6 @@ func resolveCheckTurnTarget(cfgPath, project string) (checkTurnTarget, error) {
 		return checkTurnTargetFromConfig(cfgPath)
 	}
 	return checkTurnTargetFromRegistry(project)
-}
-
-func checkTurnTargetFromConfig(cfgPath string) (checkTurnTarget, error) {
-	cfg, err := config.Load(cfgPath)
-	if err != nil {
-		return checkTurnTarget{}, errors.New("the loop configuration cannot be loaded")
-	}
-	ref, err := control.LoadMemoryDir(cfg.Loop.StateDir)
-	if err != nil || ref == nil {
-		return checkTurnTarget{}, errors.New("the loop names no memory directory; run looptender memory-dir set")
-	}
-	target := checkTurnTarget{memoryDir: ref.Path, paths: []string{ref.Path}}
-	loaders := []func(string) (*control.DecisionsRecord, error){
-		control.LoadSharedRulesRecord,
-		control.LoadDecisionsRecord,
-		control.LoadFeedbackRecords,
-	}
-	for _, load := range loaders {
-		if rec, err := load(cfg.Loop.StateDir); err == nil && rec != nil && rec.Path != "" && !pathWithin(ref.Path, rec.Path) {
-			target.paths = append(target.paths, rec.Path)
-		}
-	}
-	return target, nil
 }
 
 func checkTurnTargetFromRegistry(project string) (checkTurnTarget, error) {
