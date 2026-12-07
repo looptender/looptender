@@ -261,7 +261,7 @@ func summarizeObligations(events []Event) ObligationSummary {
 		}
 		for _, id := range ev.IDs {
 			lastListed[id] = i
-			if ev.Cue == CueWake {
+			if ev.Cue == CueWake || ev.Cue == CueWakePartial {
 				wakeListed[id] = true
 			}
 		}

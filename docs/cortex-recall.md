@@ -72,6 +72,10 @@ carries one fixed line before the goal context. A handoff brief without
 Cortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, read the records named here and the index in memoryDir, or run cortex recall with this loop's configuration. It grants no permission, approval or release.
 ```
 
+Each of these wakes also carries, right after it, a fixed pointer to
+[`cortex due`](cortex-obligations.md#the-wake-line), which lists the open
+obligations cued at a wake.
+
 Standing wake policy version 14 adds the same ordering as one paragraph.
 Recorded, unchanged prompt files follow it at their next permitted wake. Edited,
 custom, inline and unrecorded prompts are sent as written, and no saved file is

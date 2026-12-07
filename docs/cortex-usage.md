@@ -18,7 +18,7 @@ One line per observed event, in a private, versioned JSON Lines file:
 | `index_read` | The agent reads the project's `MEMORY.md`, or runs `cortex recall` with no query (the digest). | time, session key, host, how (`read`, `cli`, `mcp`) |
 | `recall` | The agent runs `cortex recall --query`, as a command or through the MCP tool. | the query text, the result count, the record IDs returned |
 | `open` | The agent reads a record file in the project's memory directory. | the record ID |
-| `due` | The agent runs `cortex due`, as a command or through an MCP tool. | the obligation IDs listed, and whether it was the `--at wake` form |
+| `due` | The agent runs `cortex due`, as a command or through the `cortex_due` MCP tool. | the obligation IDs listed, the count due, and whether it was a complete or partial `--at wake` listing |
 | `history_read` | The agent reads conversation history with `bb thread show`, `get`, `log`, `messages`, `output`, `search` or `history`. | nothing else |
 
 A record ID is the file's path relative to the memory directory, the same
@@ -26,11 +26,11 @@ path `cortex recall` prints. The session key is a one-way hash of the host's
 session ID. Nothing else from the tool call is kept: no file contents, no
 recall excerpts, no command output, no other commands.
 
-`cortex due` is designed but not built yet
-([obligations design](design/cortex-obligations-and-outcome-evaluation.md)).
-The log counts a `due` call now and reads its obligation IDs from JSON output
-of the form `{"obligations":[{"id":"…"}]}`. Any other output is counted as a
-call with an unreadable result.
+For `cortex due` the hook reads the obligation IDs and the cue from either
+output form: the `--json` object (`cue`, `items[].id`, `more`) or the text
+listing. When the call listed fewer obligations than were due (`more`, or a
+`--limit`), it is recorded as a partial wake listing. Output in neither form
+is counted as a call with an unreadable result.
 
 ## Where it is kept
 
@@ -125,9 +125,10 @@ that has a usage setting. For each project:
   when the log is shorter than the window. `--since` does not narrow this list.
 - **Obligations**: `due` calls, obligations surfaced, and how many are
   resolved. An obligation counts as resolved when a `--at wake` call listed it
-  and a later `--at wake` call did not. Obligations only ever listed by a
-  path or command cue are not counted as resolved, because those calls do not
-  list everything that is open.
+  and a later `--at wake` call that listed everything due did not. Obligations
+  only ever listed by a path or command cue are not counted as resolved,
+  because those calls do not list everything that is open; a partial wake
+  listing never counts as the later call.
 
 ## What this does not establish
 

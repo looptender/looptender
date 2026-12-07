@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -15,6 +16,7 @@ const (
 	MaxHookPayload   = 4 << 20
 	IndexFileName    = "MEMORY.md"
 	CueWake          = "wake"
+	CueWakePartial   = "wake_partial"
 	sessionHashBytes = 8
 )
 
@@ -37,16 +39,19 @@ type recallOutput struct {
 }
 
 type dueOutput struct {
-	Obligations []struct {
+	Cue   *string `json:"cue"`
+	Items []struct {
 		ID string `json:"id"`
-	} `json:"obligations"`
+	} `json:"items"`
+	More int    `json:"more"`
 	Code string `json:"code"`
 }
 
 var (
 	recallCommand  = regexp.MustCompile(`(^|[\s;&|/])looptender\s+cortex\s+recall(\s|$)`)
 	dueCommand     = regexp.MustCompile(`(^|[\s;&|/])looptender\s+cortex\s+due(\s|$)`)
-	wakeCue        = regexp.MustCompile(`--at(\s+|=)wake(\s|$)`)
+	dueTextHeader  = regexp.MustCompile(`^(?:No open obligations match|Open obligations due) \((.*?)\)(?:: (\d+))?\.`)
+	dueTextItem    = regexp.MustCompile(`^\d+\. (\S+) \(`)
 	historyCommand = regexp.MustCompile(`(^|[\s;&|/])bb\s+thread\s+(show|get|log|messages|output|search|history)(\s|$)`)
 )
 
@@ -79,9 +84,6 @@ func ParseClaudeCodeHook(payload []byte, memoryDir string, resolve Resolver, now
 		ev = recallEvent(base, ViaMCP, responseText(h.ToolResponse))
 	case strings.HasPrefix(h.ToolName, "mcp__") && strings.HasSuffix(h.ToolName, "__cortex_due"):
 		ev = dueEvent(base, ViaMCP, responseText(h.ToolResponse))
-		if mcpAtWake(h.ToolInput) {
-			ev.Cue = CueWake
-		}
 	}
 	if ev == nil {
 		return nil, nil
@@ -130,11 +132,7 @@ func bashEvent(base Event, input, response json.RawMessage) *Event {
 	case recallCommand.MatchString(in.Command):
 		return recallEvent(base, ViaCLI, responseText(response))
 	case dueCommand.MatchString(in.Command):
-		ev := dueEvent(base, ViaCLI, responseText(response))
-		if wakeCue.MatchString(in.Command) {
-			ev.Cue = CueWake
-		}
-		return ev
+		return dueEvent(base, ViaCLI, responseText(response))
 	case historyCommand.MatchString(in.Command):
 		base.Kind = KindHistoryRead
 		base.Via = ViaCLI
@@ -170,25 +168,55 @@ func recallEvent(base Event, via, out string) *Event {
 func dueEvent(base Event, via, out string) *Event {
 	base.Kind = KindDue
 	base.Via = via
+	out = strings.TrimSpace(out)
 	var d dueOutput
-	if json.Unmarshal([]byte(strings.TrimSpace(out)), &d) != nil || d.Code != "" || d.Obligations == nil {
+	if json.Unmarshal([]byte(out), &d) == nil {
+		if d.Code != "" || d.Cue == nil || d.Items == nil {
+			base.Unparsed = true
+			return &base
+		}
+		for _, it := range d.Items {
+			if it.ID != "" {
+				base.IDs = append(base.IDs, it.ID)
+			}
+		}
+		base.Hits = len(base.IDs) + max(d.More, 0)
+		base.Cue = dueCue(*d.Cue, base.Hits, len(base.IDs))
+		return &base
+	}
+	return dueTextEvent(base, out)
+}
+
+func dueTextEvent(base Event, out string) *Event {
+	lines := strings.Split(out, "\n")
+	m := dueTextHeader.FindStringSubmatch(lines[0])
+	if m == nil {
 		base.Unparsed = true
 		return &base
 	}
-	for _, o := range d.Obligations {
-		if o.ID != "" {
-			base.IDs = append(base.IDs, o.ID)
+	for _, line := range lines[1:] {
+		if it := dueTextItem.FindStringSubmatch(line); it != nil {
+			base.IDs = append(base.IDs, it[1])
 		}
 	}
 	base.Hits = len(base.IDs)
+	if m[2] != "" {
+		if n, err := strconv.Atoi(m[2]); err == nil && n >= len(base.IDs) {
+			base.Hits = n
+		}
+	}
+	base.Cue = dueCue(m[1], base.Hits, len(base.IDs))
 	return &base
 }
 
-func mcpAtWake(input json.RawMessage) bool {
-	var in struct {
-		At string `json:"at"`
+func dueCue(cue string, total, listed int) string {
+	if cue != CueWake {
+		return ""
 	}
-	return json.Unmarshal(input, &in) == nil && in.At == CueWake
+	if total > listed {
+		return CueWakePartial
+	}
+	return CueWake
 }
 
 func responseText(raw json.RawMessage) string {

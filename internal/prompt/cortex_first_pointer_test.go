@@ -80,21 +80,33 @@ func TestEveryWakeShapeCarriesCortexFirstOnce(t *testing.T) {
 				t.Fatalf("%s: wake leaked memory contents", c.name)
 			}
 			n := strings.Count(m.Text, "Cortex first:")
+			due := strings.Count(m.Text, ObligationsDueLine)
 			if !named {
-				if n != 0 {
+				if n != 0 || due != 0 {
 					t.Fatalf("%s: Cortex-first line without a memory directory\n%s", c.name, m.Text)
 				}
 				continue
 			}
-			if n != 1 {
-				t.Fatalf("%s: Cortex-first line %d times, want 1\n%s", c.name, n, m.Text)
+			if n != 1 || due != 1 {
+				t.Fatalf("%s: Cortex-first line %d times and obligations line %d times, want 1 each\n%s", c.name, n, due, m.Text)
 			}
-			if got := strings.HasSuffix(m.Text, "\n\n"+CortexFirstPointer(memDir)); got != c.wantPointer {
+			if !strings.Contains(m.Text, "Cortex first") || strings.Index(m.Text, ObligationsDueLine) < strings.Index(m.Text, "Cortex first:") {
+				t.Fatalf("%s: obligations line is not after the Cortex-first line\n%s", c.name, m.Text)
+			}
+			if got := strings.HasSuffix(m.Text, "\n\n"+CortexFirstPointer(memDir)+ObligationsDueLine); got != c.wantPointer {
 				t.Fatalf("%s: directory pointer line present=%v, want %v\n%s", c.name, got, c.wantPointer, m.Text)
 			}
 			if !c.wantPointer && !strings.Contains(m.Text, CortexFirstLine) {
 				t.Fatalf("%s: full wake lost its context-block line\n%s", c.name, m.Text)
 			}
 		}
+	}
+}
+
+func TestObligationsDueLineIsAFixedPointer(t *testing.T) {
+	l := ObligationsDueLine
+	if strings.Count(l, "\n") != 1 || !strings.HasSuffix(l, "\n") || !strings.HasPrefix(l, "Open obligations: ") ||
+		!strings.Contains(l, "cortex due --at wake") || !strings.Contains(l, "grants no permission") || strings.Contains(l, "/") {
+		t.Fatalf("obligations line = %q", l)
 	}
 }

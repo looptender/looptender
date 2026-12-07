@@ -1,0 +1,227 @@
+# Looptender Studio: Looptender's own interface
+
+Status: the owner approved building Looptender Studio on 2026-12-07. This page
+records the audit behind it, the first slice, the panel's retirement and the
+order for remote access. The API is specified in [Studio API](../studio-api.md).
+The owner also approved retiring the panel; nothing is removed by this page,
+and the removal is one final pull request once Studio covers every panel job.
+
+Direction (owner, 2026-12-07): Looptender has its own interface, separate from
+every coding harness. Harness adapters stay, above all because they are how
+Looptender reads usage and limits and routes work across accounts and
+harnesses; harnesses are sources and targets, not Looptender's home. The
+interface is minimal. Other tools (the BB plugin, IDE add-ons, MCP agents) are
+thin surfaces over the same API.
+
+## Audit of the current panel
+
+The panel was built from `main` on 2026-12-07 and served read-only against a
+registry of 29 loops; its numbers were compared with `panel list --json`,
+`status` and `doctor` read in the same minute. Nothing was changed. Findings,
+with fictional names:
+
+| # | The panel says | The CLI says |
+| --- | --- | --- |
+| W1 | A loop named `example-coordinator-antigravity-2` | It runs a Claude thread; `status` shows a different display name and the harness thread a third title. |
+| W2 | Routes: "No routes configured yet" | The Overview map on the same load shows 10 routes; each loop page shows its primary. |
+| W3 | "Sent nothing: lanes are working" above "Lanes: Unknown" | `status`: child work running. |
+| W4 | Every account (6 of 6): "Context review needed", last reading 6 days old | Confirmed by `panel list`: no account has a current usage number; the fix needs a panel started with `--allow-changes`. |
+| W5 | "Newest release seen here: v0.3.0"; "14 places need a look" and "33 places run another build" | A v0.4.0 build is installed; the two counts disagree. |
+| W6 | "Activity" opens "Usage", which points to Routes for allowances | Routes says there are none. |
+| W7 | Offline: "Scheduler did not answer" | It was not asked; `panel list`: answering. |
+| W8 | "1 needs you" | A second, inactive loop is also waiting for a person. |
+| W9 | No send budget on the loop page | `status`: 141 of 200 sends used. |
+
+Also: two sentences repeated on every account card; amber tiles for
+bookkeeping; a connector map that shows wiring but no facts; almost every
+action behind "start the panel with `--allow-changes`"; 23 retired loops
+listed beside 6 active ones; a separate macOS-only menu. Missing: usage burn
+per account and per lane, lanes outside BB, one approvals list, Cortex,
+evaluations, handoffs, schedules, and Windows support (`panel` refuses there).
+
+W1–W3, W5, W8 and W9 are projection drift: the panel words its own facts from
+the records `status` reads. Studio takes every label and number from the core.
+
+## Architecture
+
+```text
+ Looptender Studio (Go module: http.Handler,      thin surfaces: BB plugin, IDE add-ons,
+ embedded templates and assets)                    menu, MCP agents, redacted alerts
+            │ in-process Backend interface                 │ HTTP or CLI --json
+            ▼                                              ▼
+ Looptender core (Go): panel process on 127.0.0.1 · Studio API v2 · CLI · MCP
+            │ adapters: observe, send, stop, usage and limits
+   BB threads · Claude Code · Codex · Grok Build · Antigravity/ACP · sessionpipe
+```
+
+- **One local server.** The core has a daemon per loop and no shared one;
+  the panel process (`looptender panel`) is the one local server, on
+  `127.0.0.1`, and it serves the Studio API and Studio. When the panel page is
+  retired, the same process stays and is renamed `looptender studio`.
+- **Studio is Go.** `looptender/looptender-studio` is a Go module exporting an
+  `http.Handler` with embedded templates and assets. The core imports it and
+  mounts it at `/s/<segment>/studio/`, behind the panel's guard and session.
+  Studio talks to the core in-process through a `Backend` interface it
+  declares, whose payloads are the Studio API's JSON
+  ([details](../studio-api.md#looptender-studio-inside-the-core)).
+- **One API for everything else.** IDE add-ons, the MCP server and the remote
+  path use the same JSON over HTTP; scripts use the CLI.
+- **Guard against the agent, not the person.** Pause and stop from any
+  session; resume and approvals only from a person's session, with the OS
+  presence check for grants; agents (MCP, CLI) can confirm only pause and
+  stop, and can prepare any other review for a person to confirm.
+- **Minimal by design.** No chat or thread views, no file browser, terminals
+  or worktrees, no in-process plugin system, no mobile app, no component kit.
+  Studio shows no session transcript.
+
+## Slice 1: one screen
+
+Loops, lanes and accounts with state and usage burn, and a Needs-you list
+with approve (resume) and pause/stop. Nothing else.
+
+```text
+┌ Looptender Studio ──────────────────────────── v0.5.0 · read 4s ago ──┐
+│  3 loops │ 2 working │ 1 needs you │ 0 at limit │ 4 lanes            │
+├─ NEEDS YOU ───────────────────────────────────────────────────────────┤
+│  example-api    asked you     41h    Its own thread asked a person    │
+│                                      [Stop]  [Approve…]               │
+├─ ACCOUNTS ──── 5h ── week ── burn ──── runs out ── resets ── loops ───┤
+│  claude-a      64%   38%    9%/h      in 4h ⚠     2h         2        │
+│  codex-a       12%   51%    1%/h      after reset 4d         1        │
+│  grok-a         —     —      —         —           —         1  ⓘ     │
+├─ LOOPS ─── account ── model ──────── lanes ── last check ── sends ────┤
+│  example-api   claude-a  opus-5-5     2 ▸     1m          141/200     │
+│    ├ docs page        working                                         │
+│    └ review           working                                         │
+│  example-docs  codex-a   default      0       4m           20/200     │
+│  ▸ inactive (1) · archived (2)                                        │
+└───────────────────────────────────────────────────────────────────────┘
+```
+
+Usage burn is the main reason to open the screen: several lanes on one
+account can use up a weekly window without anyone noticing. Each account row
+shows its windows, the rate of use per hour from its recent readings, when the
+window runs out at that rate and whether that is before it resets, and how
+many loops use it; each loop names its account, so its lanes' share is visible
+by account. A lane's own token use is shown only where a harness reports it in
+a structured form; today none does, so lane rows carry state, not usage, and
+the API says so rather than showing zero.
+
+Numbers and short labels; a caveat goes in a tooltip; amber only in Needs-you
+and for a window that runs out before it resets; red only for errors; no
+coloured left borders. Approve opens the review the core returns and confirms
+it once.
+
+**Core side (this repository):** the Studio API v2 on the panel process
+(info, snapshot, event stream, prepare and confirm through the existing
+review and person-only checks), Studio mounted at `/s/<segment>/studio/`, and
+`--studio-dir` to serve a directory of static files there until the Studio
+module is imported. No `state.json` change. Tests use fictional fixtures.
+
+**Studio side** (`looptender/looptender-studio`): the screen, built against
+the contract and recorded fixtures.
+
+Next, as above: slice 2, Accounts and Routes. Maybe later, not planned: an ask-Looptender box in Studio (backed by a
+configured route with Looptender's MCP tools; it can prepare reviews, only the
+person confirms), a route ladder editor, Cortex and `cortex due`,
+evaluations, handoffs, schedules, IDE add-ons, a desktop shell.
+
+## Retiring the panel
+
+The owner approved retiring the panel on 2026-12-07. From now on the panel
+gets no new features; fixes only. It is removed in one final pull request
+once every row below has a shipped Studio replacement, checked against the
+panel on the same fictional fixtures.
+
+| Panel job today | Studio replacement | Slice |
+| --- | --- | --- |
+| Overview: loops, states, counts | the one screen's tiles and Loops table | 1 |
+| Needs you | the Needs-you list | 1 |
+| Pause, stop, resume (and pause/stop all) | Needs-you and loop actions through `api/v2` prepare/confirm | 1 |
+| Lanes of each loop | lane rows under each loop | 1 |
+| Account quotas and usage | the Accounts table with usage burn | 1 |
+| Accounts: add, sign in, review selection, check, remove, order | Accounts screen | 2 |
+| Routes: standard routes, switch thresholds, per-loop route arrangement (the reviewed route forms from #344) | Routes screen | 2 |
+| Send allowance and timing (switch, reserve) | Routes screen, per loop | 2 |
+| Handoff and local claim approvals | Needs-you list, as approvals | 2 |
+| Build replacement (Versions) | a CLI step; Studio shows the build in its header | 2 |
+| Notification choices | Studio settings, one row each | 2 |
+| Opening from the CLI (`looptender panel`) | `looptender panel --studio`, later `looptender studio` | 1 |
+| Loop page: detail, limits, last check, build freshness | a loop detail drawer from the Loops table (state, limits, last check, build) | 2 |
+| Loop page: PR delivery (`api/v1/pr-delivery`) | dropped: the PR list lives on GitHub; Studio links to the loop's repository | — |
+| Usage page (`api/v1/usage`): wakes withheld, messages sent, context readings | dropped from Studio: the diagnostic counts stay in `looptender status`; Studio's Accounts table carries usage | — |
+| Route plan preview (`api/v1/routes/plan`) | the Routes screen's "what if" view, from the same planner | 2 |
+| Account usage updates on and off (`api/v1/account-usage-updates`) | a switch on each Accounts row | 2 |
+| Saved-accounts snapshot (`api/v1/accounts`) | the Accounts screen reads it through the Studio API | 2 |
+| Host load and disk notices | one notice line in the screen's header, from the snapshot | 2 |
+| A person's panel taking over one an agent started | kept as is: the same process, renamed, keeps its takeover rule | 1 |
+
+**Slice 2 is Accounts and Routes**, the configuration the panel does today.
+The macOS menu-bar app becomes presence (a needs-you count) plus one **Open
+Studio** item; its pause, stop and resume menus go with the panel.
+
+## Remote access
+
+Reaching your own machine's Studio from anywhere is a first-class goal, and
+Studio is the remote path. Telegram is reduced to optional redacted alerts (a
+fixed notice with no task, note, path or identifier, and a link to Studio):
+its chats are not end-to-end encrypted, so its controls are candidates to
+retire and its planned chat mode (TG5) is superseded.
+
+### Presence-bound approvals
+
+The part of remote access that is designed now is how a person approves from
+another device. It is the same wherever the request travels:
+
+1. **Register.** In a local Studio session (a person's session on this
+   machine), the person registers a passkey (WebAuthn, platform authenticator,
+   user verification required) for each remote device. The core keeps the
+   public key, the device name and the registration time; registered devices
+   are listed and revocable locally. A device cannot register itself
+   remotely.
+2. **Prepare.** From the remote device, `prepare` returns the review as
+   today, plus a `challenge`: random bytes bound to the review's digest (the
+   exact control record and change), the session, the loop key and the
+   action, valid for the review's two minutes.
+3. **Confirm.** `confirm` must carry a WebAuthn assertion over that challenge
+   with the user-verified flag set, from a registered passkey, with a
+   signature counter that has moved forward. The core verifies the assertion,
+   the RP ID (the configured public host) and that the review is unchanged,
+   then applies it once. The session cookie alone never confirms an approval
+   from a remote device.
+4. **Record.** The control record notes the change with origin
+   `studio-remote` and the passkey's device name.
+
+What this guarantees: an agent on the machine, a stolen cookie, a relay or a
+tunnel cannot approve, because none can produce a user-verified assertion from
+a registered device. What it does not: a page that renders a different review
+from the one being signed could mislead the person, so remote control is offered
+where Studio's code reaches the device unaltered: over the private network
+(step 1 below) or from a pinned client (step 2). Through a third-party tunnel
+(step 3) the provider could alter the page, and its documentation says so. Pause and stop need a
+signed-in remote session but no fresh assertion, since they only restrict. On
+the local machine the OS presence check (Touch ID or password) plays the same
+role for grants.
+
+### Reach, in order
+
+1. **Private network: `tailscale serve`.** Free, no infrastructure from us,
+   end-to-end encrypted. The core stays on loopback; a public-URL setting
+   names the HTTPS address, forwarded headers are trusted only from the local
+   proxy, and that host is the passkey RP ID.
+2. **A Looptender relay**, the "just works" option: the core keeps an outbound
+   connection, a device pairs once by scanning a QR code shown in local
+   Studio, and the two ends share an end-to-end encrypted channel the relay
+   cannot read and holds no keys for. Studio's code must be pinned on the
+   device (an installed shell or a pinned installed web app) before the relay
+   carries control; until then it carries read-only status. Abuse limits are
+   per account: device, connection and bandwidth caps, and forwarding only
+   between a core and its own paired devices. A hosted service is Pro under
+   the licensing note unless the owner decides otherwise.
+3. **The person's own Cloudflare Tunnel or ngrok** works with the same
+   public-URL setting and passkeys, documented with its caveat that the
+   provider terminates TLS and sees plaintext.
+
+Remote access waits for real authentication, as the roadmap says: nothing is
+reachable from another device before passkey approvals work, and nothing is
+hosted in slice 1.

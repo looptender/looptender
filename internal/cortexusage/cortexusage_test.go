@@ -157,9 +157,17 @@ func TestParseClaudeCodeHook(t *testing.T) {
 			&Event{Kind: KindRecall, Via: ViaCLI, Unparsed: true}},
 		{"mcp recall zero hits", hookPayload(t, "mcp__looptender-cortex__cortex_recall", map[string]string{"query": "nothing here"}, []map[string]string{{"type": "text", "text": `{"recallVersion":1,"query":"nothing here","matchedFiles":0,"records":[]}`}}),
 			&Event{Kind: KindRecall, Via: ViaMCP, Query: "nothing here"}},
-		{"cli due at wake", hookPayload(t, "Bash", map[string]string{"command": "looptender cortex due -c x.yaml --at wake"}, map[string]any{"stdout": `{"obligations":[{"id":"obl-1"},{"id":"obl-2"}]}`}),
+		{"cli due at wake, json", hookPayload(t, "Bash", map[string]string{"command": "looptender cortex due -c x.yaml --at wake --json"}, map[string]any{"stdout": `{"cue":"wake","trustBoundary":"t","items":[{"id":"obl-1"},{"id":"obl-2"}],"more":0,"deferredHidden":0}`}),
 			&Event{Kind: KindDue, Via: ViaCLI, Cue: CueWake, Hits: 2, IDs: []string{"obl-1", "obl-2"}}},
-		{"mcp due by path, text output", hookPayload(t, "mcp__lt__cortex_due", map[string]string{"path": "a.go"}, "Open obligations: none"),
+		{"cli due at wake, json, more than listed", hookPayload(t, "Bash", map[string]string{"command": "looptender cortex due --at wake --json --limit 1"}, map[string]any{"stdout": `{"cue":"wake","items":[{"id":"obl-1"}],"more":2}`}),
+			&Event{Kind: KindDue, Via: ViaCLI, Cue: CueWakePartial, Hits: 3, IDs: []string{"obl-1"}}},
+		{"mcp due at wake, text", hookPayload(t, "mcp__lt__cortex_due", map[string]string{"at": "wake"}, []map[string]string{{"type": "text", "text": "Open obligations due (wake): 2. Act on each before your next step: resolve it, escalate it to a person, or defer it.\n\n1. obl-1 (lane_obligation, scope release, observed 2026-03-01T00:00:00Z, matched wake)\n   2. tag only after review\n   Resolve:  looptender cortex obligation resolve --id obl-1\n\n2. obl-2 (person_decision, scope docs, observed 2026-03-01T00:00:00Z, matched wake)\n   Claim.\n"}}),
+			&Event{Kind: KindDue, Via: ViaMCP, Cue: CueWake, Hits: 2, IDs: []string{"obl-1", "obl-2"}}},
+		{"cli due by path, none", hookPayload(t, "Bash", map[string]string{"command": "looptender cortex due --path a.go"}, map[string]any{"stdout": "No open obligations match (path a.go).\n"}),
+			&Event{Kind: KindDue, Via: ViaCLI}},
+		{"due failure", hookPayload(t, "Bash", map[string]string{"command": "looptender cortex due --at wake"}, map[string]any{"stdout": `{"code":"memory_dir_not_named"}`}),
+			&Event{Kind: KindDue, Via: ViaCLI, Unparsed: true}},
+		{"due unknown text", hookPayload(t, "mcp__lt__cortex_due", map[string]string{"path": "a.go"}, "something else"),
 			&Event{Kind: KindDue, Via: ViaMCP, Unparsed: true}},
 		{"history read", hookPayload(t, "Bash", map[string]string{"command": "bb thread messages thr_example_a --limit 20"}, map[string]any{"stdout": "..."}),
 			&Event{Kind: KindHistoryRead, Via: ViaCLI}},
@@ -210,6 +218,7 @@ func TestBuildReport(t *testing.T) {
 		{At: at(7), Session: "c", Kind: KindRecall, Query: "rounding", Hits: 2, IDs: []string{"rounding.md", "release.md"}},
 		{At: at(8), Kind: KindDue, Cue: CueWake, Hits: 2, IDs: []string{"obl-1", "obl-2"}},
 		{At: at(9), Kind: KindDue, Hits: 1, IDs: []string{"obl-3"}},
+		{At: at(10), Kind: KindDue, Cue: CueWakePartial, Hits: 3, IDs: []string{"obl-4"}},
 		{At: at(10), Kind: KindDue, Cue: CueWake, Hits: 1, IDs: []string{"obl-2"}},
 		{At: at(11), Kind: KindDue, Unparsed: true},
 	}
@@ -233,7 +242,7 @@ func TestBuildReport(t *testing.T) {
 	if r.NeverRetrieved.WindowCovered {
 		t.Fatal("twenty minutes of log cannot cover thirty days")
 	}
-	if r.Obligations != (ObligationSummary{DueCalls: 4, Unparsed: 1, Surfaced: 3, Resolved: 1, StillOpen: 2}) {
+	if r.Obligations != (ObligationSummary{DueCalls: 5, Unparsed: 1, Surfaced: 4, Resolved: 2, StillOpen: 2}) {
 		t.Fatalf("obligations %+v", r.Obligations)
 	}
 
