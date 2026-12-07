@@ -15,79 +15,39 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// A provider usage limit, as status, the panel and the menu say it: which
-// window is blocked and until when, which account in the accounts catalog
-// reached it, which other configured accounts there are with their last
-// quota reading, and what a person can do. Nothing here acts: looptender
-// never logs in, switches an account or arms a takeover.
-
-// usageLimitStatus is the limit the last check that observed the active
-// target found on it. Absent when there is none.
 type usageLimitStatus struct {
-	Target   string `json:"target"`
-	Provider string `json:"provider,omitempty"`
-	// Window is five_hour, weekly (all models), weekly_model (one model's
-	// weekly window, named by Model), other, or unknown. WindowKey is the
-	// provider's own key; Words the window in one phrase.
-	Window    string    `json:"window"`
-	WindowKey string    `json:"windowKey,omitempty"`
-	Model     string    `json:"model,omitempty"`
-	Words     string    `json:"words"`
-	ResetsAt  time.Time `json:"resetsAt"`
-	// ResetPassed: the reset is behind this read; the next check sees
-	// whether the limit lifted.
-	ResetPassed bool      `json:"resetPassed,omitempty"`
-	ObservedAt  time.Time `json:"observedAt"`
-	// Held names the hold in force: a held loop observes nothing, so the
-	// limit is from before it.
-	Held string `json:"held,omitempty"`
-	// Account is the accounts catalog entry that reached the limit, as far
-	// as it is known (usageAccount.Match says how). Absent when it is not:
-	// the route states no account, and no catalog entry has the directory
-	// this supervisor was started with.
-	Account *usageAccount `json:"account,omitempty"`
-	// AccountUnknown says why Account is absent: bb_directory_unknown (a BB
-	// route: BB does not say which Claude directory its threads use) or
-	// no_match; AccountUnknownText in fixed words.
-	AccountUnknown     string `json:"accountUnknown,omitempty"`
-	AccountUnknownText string `json:"accountUnknownText,omitempty"`
-	// OtherAccounts counts the other catalog entries of a supported
-	// provider. The list itself is said once per read, not per loop: in
-	// panel list's accountQuotas and the dock report's accounts.
-	OtherAccounts int `json:"otherAccounts"`
-	// Others is that list, for status's own text only.
-	Others  []usageAccount `json:"-"`
-	Actions []usageAction  `json:"actions"`
-	// configDir is the directory, for private surfaces only.
-	configDir string
+	Target             string         `json:"target"`
+	Provider           string         `json:"provider,omitempty"`
+	Window             string         `json:"window"`
+	WindowKey          string         `json:"windowKey,omitempty"`
+	Model              string         `json:"model,omitempty"`
+	Words              string         `json:"words"`
+	ResetsAt           time.Time      `json:"resetsAt"`
+	ResetPassed        bool           `json:"resetPassed,omitempty"`
+	ObservedAt         time.Time      `json:"observedAt"`
+	Held               string         `json:"held,omitempty"`
+	Account            *usageAccount  `json:"account,omitempty"`
+	AccountUnknown     string         `json:"accountUnknown,omitempty"`
+	AccountUnknownText string         `json:"accountUnknownText,omitempty"`
+	OtherAccounts      int            `json:"otherAccounts"`
+	Others             []usageAccount `json:"-"`
+	Actions            []usageAction  `json:"actions"`
+	configDir          string
 }
 
 type usageAccount struct {
-	// Handle is the account's handle, as in panel list's accountQuotas
-	// (never its catalog ID). Label is its catalog label, on private reads
-	// only (status, client status --private): a label can be an email
-	// address.
-	Handle   string `json:"handle"`
-	Label    string `json:"label,omitempty"`
-	Provider string `json:"provider"`
-	// Match is route_account (the route states it: known) or
-	// supervisor_directory (the catalog entry for the Claude directory this
-	// supervisor was started with: not known to be the thread's; Caveat
-	// says why).
-	Match        string `json:"match,omitempty"`
-	Caveat       string `json:"caveat,omitempty"`
-	SameProvider bool   `json:"sameProvider"`
-	// Quota is the last saved quota reading in one sentence, and QuotaAt
-	// when it was read, on private reads only.
-	Quota   string     `json:"quota,omitempty"`
-	QuotaAt *time.Time `json:"quotaAt,omitempty"`
+	Handle       string     `json:"handle"`
+	Label        string     `json:"label,omitempty"`
+	Provider     string     `json:"provider"`
+	Match        string     `json:"match,omitempty"`
+	Caveat       string     `json:"caveat,omitempty"`
+	SameProvider bool       `json:"sameProvider"`
+	Quota        string     `json:"quota,omitempty"`
+	QuotaAt      *time.Time `json:"quotaAt,omitempty"`
 }
 
-// usageAction is something a person can do, in fixed words. Command carries
-// real paths and belongs on private surfaces (status); PublicCommand has a
-// placeholder for them and is what the panel list and the menu show.
 type usageAction struct {
-	Kind          string `json:"kind"` // login_bb_directory or arm_takeover
+	Kind          string `json:"kind"`
 	Text          string `json:"text,omitempty"`
 	Command       string `json:"command,omitempty"`
 	PublicCommand string `json:"publicCommand,omitempty"`
@@ -106,12 +66,8 @@ func usageArmText(provider string) string {
 	return "An armed takeover would move this work, with its lanes, to a new conversation on " + provider + " at a limit like this one. Arming it is your decision: it starts a conversation on another subscription."
 }
 
-// usageSupervisorDirCaveat is why a supervisor_directory match is not known
-// to be the account that reached the limit.
 const usageSupervisorDirCaveat = "This is the catalog entry for the Claude directory this supervisor was started with, not one the thread is known to run under: BB does not say which directory its threads use, and the directory may since have been logged in to another account."
 
-// describeUsageLimit reads the catalog (never a provider) to say which
-// account reached the limit and what else is configured.
 func describeUsageLimit(u *state.UsageLimit, cfg *config.Config, held string, now time.Time) *usageLimitStatus {
 	if u == nil || u.ResetsAt.IsZero() {
 		return nil
@@ -175,8 +131,6 @@ func describeUsageLimit(u *state.UsageLimit, cfg *config.Config, held string, no
 	return out
 }
 
-// usageLimitAgent is the agent of the target the limit is on, and the
-// catalog entry its route states, if any.
 func usageLimitAgent(cfg *config.Config, target string) (config.Agent, string) {
 	if target == state.Primary || cfg.FallbackSet == nil {
 		return cfg.Loop.Agent, cfg.Loop.Agent.Account
@@ -208,15 +162,8 @@ func takeoverArmed(cfg *config.Config) bool {
 	return false
 }
 
-// usageAccountsDir is the accounts catalog a usage limit is described
-// against: "" is the default catalog; only tests set another.
 var usageAccountsDir string
 
-// usageCatalog reads the accounts catalog and its saved quota readings; an
-// unreadable catalog is empty.
-// One read (status, client status, the dock report, panel list) describes
-// every loop at the same time, so the catalog is read once for it: the
-// last result is kept for the same time and catalog.
 func usageCatalog(now time.Time) (accounts.File, map[string]accounts.QuotaView) {
 	usageMemo.Lock()
 	defer usageMemo.Unlock()
@@ -237,7 +184,6 @@ var usageMemo struct {
 	views map[string]accounts.QuotaView
 }
 
-// usageCatalogReads counts real reads, for tests.
 var usageCatalogReads int
 
 func usageCatalogRead(now time.Time) (accounts.File, map[string]accounts.QuotaView) {
@@ -270,7 +216,6 @@ func usageQuota(views map[string]accounts.QuotaView, id string, now time.Time) (
 	return text, at
 }
 
-// printUsageLimit is status's text for it.
 func printUsageLimit(w io.Writer, u *usageLimitStatus, now time.Time) {
 	if u == nil {
 		return
@@ -303,10 +248,6 @@ func printUsageLimit(w io.Writer, u *usageLimitStatus, now time.Time) {
 	}
 }
 
-// public is the limit without real paths or labels: the commands carry
-// placeholders and the account is named by its handle. It is what client
-// status, the dock and panel list get. A reader that shows labels takes
-// them from panel list's accountQuotas, which has them by the same handle.
 func (u *usageLimitStatus) public() *usageLimitStatus {
 	if u == nil {
 		return nil
@@ -315,8 +256,6 @@ func (u *usageLimitStatus) public() *usageLimitStatus {
 	c.configDir, c.Others = "", nil
 	if u.Account != nil {
 		a := *u.Account
-		// The label and the quota reading are in panel list's accountQuotas
-		// and the dock report's accounts, by the same handle.
 		a.Label, a.Quota, a.QuotaAt = "", "", nil
 		c.Account = &a
 	}
@@ -328,9 +267,6 @@ func (u *usageLimitStatus) public() *usageLimitStatus {
 	return &c
 }
 
-// compact is the limit as the dock report and panel list carry it on each
-// loop: codes only. The words are said once per read, in usageLimitWords,
-// so a read of many loops at one limit does not repeat them per loop.
 func (u *usageLimitStatus) compact() *usageLimitStatus {
 	c := u.public()
 	if c == nil {
@@ -346,10 +282,7 @@ func (u *usageLimitStatus) compact() *usageLimitStatus {
 	return c
 }
 
-// usageLimitWords are the fixed words behind compact's codes, carried once
-// at the top of the dock report and panel list when a loop has a limit.
 type usageLimitWords struct {
-	// Accounts says where the accounts the handles name are listed.
 	Accounts       string                     `json:"accounts"`
 	Match          map[string]string          `json:"match"`
 	AccountUnknown map[string]string          `json:"accountUnknown"`

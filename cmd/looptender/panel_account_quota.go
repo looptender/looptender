@@ -16,8 +16,6 @@ import (
 const panelAccountQuotaPrefix = "api/v1/accounts/"
 const panelAccountQuotaAction = "subscription_quota"
 
-// The inspected native Claude image is Darwin arm64 only. Capability is a
-// platform prerequisite; the acquisition layer still admits each exact image.
 func panelQuotaProvidersFor(goos, goarch string) []string {
 	providers := []string{"codex", "antigravity"}
 	if goos == "darwin" && goarch == "arm64" {
@@ -36,16 +34,8 @@ func panelQuotaProviderSupported(provider string) bool {
 
 var panelAccountID = regexp.MustCompile(`^[a-f0-9]{32}$`)
 
-// panelAccountsDir is the accounts catalog every panel read uses: panel
-// list and the panel server read it, and panel --account resolves a handle
-// against it, so a handle is always resolved by the catalog that made it. ""
-// is the default catalog; only tests set another.
 var panelAccountsDir string
 
-// panelAccountByIDOrHandle resolves panel --account against the catalog in
-// accountsDir (accountsDirectory's argument): a handle from panel list is
-// looked up; anything else (a catalog ID, or a value the catalog cannot
-// resolve) is used as given, as before handles.
 func panelAccountByIDOrHandle(accountsDir, value string) string {
 	dir, err := accountsDirectory(accountsDir)
 	if err != nil {
@@ -66,9 +56,6 @@ func panelAccountByIDOrHandle(accountsDir, value string) string {
 	return value
 }
 
-// This handler is reached only after the existing panel session, same-origin,
-// fetch metadata, content-type, body bound and allow-changes guards. Reviews
-// perform no RPC; confirmation spends a session-bound single-use form.
 func (c *panelChanges) serveAccountQuota(w http.ResponseWriter, r *http.Request, rest, session string) {
 	id, step, ok := strings.Cut(strings.TrimPrefix(rest, panelAccountQuotaPrefix), "/")
 	if !ok || !panelAccountID.MatchString(id) || (step != "prepare" && step != "confirm") {

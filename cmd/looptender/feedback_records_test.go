@@ -16,10 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// feedback-records set/clear/show: the decisions record's callers, one
-// reference file of its own, a status line and status --json field that
-// never carry the path, and nothing else changed. Covers acceptance 3 (status
-// side) and the plain refusals of acceptance 4.
 func TestFeedbackRecordsCommandSetsShowsAndClears(t *testing.T) {
 	f := newFixture(t)
 	dir := archiveFixtureDir(t, f)
@@ -31,7 +27,6 @@ func TestFeedbackRecordsCommandSetsShowsAndClears(t *testing.T) {
 	named := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 	os.Chtimes(file, named, named)
 
-	// Absent by default: no status line, no JSON field.
 	if _, text, _ := f.run("status"); strings.Contains(text, "feedback records") {
 		t.Fatalf("status shows a file no one named: %s", text)
 	}
@@ -39,7 +34,6 @@ func TestFeedbackRecordsCommandSetsShowsAndClears(t *testing.T) {
 		t.Fatalf("status --json shows a file no one named: %s", out)
 	}
 
-	// Refusals write nothing.
 	repo := filepath.Join(private, "repo")
 	os.MkdirAll(filepath.Join(repo, ".git"), 0o700)
 	inRepo := filepath.Join(repo, "feedback.md")
@@ -65,7 +59,6 @@ func TestFeedbackRecordsCommandSetsShowsAndClears(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, control.FeedbackRecordsFileName)); err == nil {
 		t.Fatal("a refused set wrote the reference")
 	}
-	// Another BB thread cannot name it.
 	t.Setenv("BB_THREAD_ID", "thr_unrelated")
 	if code, _, errs := f.run("feedback-records", "set", "--path", file); code != exitFailed || !strings.Contains(errs, "its feedback records file") {
 		t.Fatalf("other thread: %d %s", code, errs)
@@ -105,8 +98,6 @@ func TestFeedbackRecordsCommandSetsShowsAndClears(t *testing.T) {
 		t.Fatalf("show --private: %s", out)
 	}
 
-	// Acceptance 3, status side: a missing file shows as missing, and is
-	// never recreated.
 	os.Remove(file)
 	if _, text, _ := f.run("status"); !strings.Contains(text, "feedback records: missing") || strings.Contains(text, file) {
 		t.Fatalf("missing: %s", text)
@@ -136,19 +127,12 @@ func TestFeedbackRecordsCommandSetsShowsAndClears(t *testing.T) {
 	}
 }
 
-// Acceptance 4, own directories: a file in looptender's own config folder is
-// refused, and so is another spelling of it, by case or by Unicode
-// normalization, on a volume where that spelling names the same folder. The
-// Cortex project memory folder stays allowed. Control: the canonical
-// spelling is refused too, so a variant refusal is not an accident of the
-// fixture.
 func TestFeedbackRecordsRefusesOwnDirectoryVariants(t *testing.T) {
 	f := newFixture(t)
 	archiveFixtureDir(t, f)
 	t.Setenv("BB_THREAD_ID", "")
 	t.Setenv(control.SupervisedLoopVar, "")
 	root, _ := filepath.EvalSymlinks(t.TempDir())
-	// A composed character in the path, so a decomposed spelling exists.
 	root = filepath.Join(root, "café")
 	os.MkdirAll(root, 0o700)
 	cfgHome := isolateTestUserDir(t, root)
@@ -174,7 +158,7 @@ func TestFeedbackRecordsRefusesOwnDirectoryVariants(t *testing.T) {
 		a, errA := os.Stat(filepath.Join(cfgHome, "feedback.md"))
 		b, errB := os.Stat(v)
 		if v == filepath.Join(cfgHome, "feedback.md") || errA != nil || errB != nil || !os.SameFile(a, b) {
-			continue // this volume tells the spellings apart; nothing to refuse
+			continue
 		}
 		tried++
 		if code, _, errs := f.run("feedback-records", "set", "--path", v); code != exitFailed || !strings.Contains(errs, "looptender's own") {
@@ -193,9 +177,6 @@ func TestFeedbackRecordsRefusesOwnDirectoryVariants(t *testing.T) {
 	}
 }
 
-// Acceptance 5: a clear then set round trip leaves a reference that init
-// --succeeds carries to the next loop, which then shows it and points wakes
-// at it. Control: after a clear, init --succeeds carries nothing.
 func TestFeedbackRecordsTravelThroughSuccession(t *testing.T) {
 	f := newSetupFixture(t)
 	t.Setenv(registryDirEnv, filepath.Join(f.root, "registry"))
@@ -245,7 +226,6 @@ func TestFeedbackRecordsTravelThroughSuccession(t *testing.T) {
 		t.Fatalf("show B: %d %s", code, text)
 	}
 
-	// Control: B clears it, so C, continuing B, carries nothing.
 	if code, _, errOut := runMain("feedback-records", "clear", "-c", b); code != exitOK {
 		t.Fatal(errOut)
 	}

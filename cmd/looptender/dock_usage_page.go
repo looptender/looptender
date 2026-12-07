@@ -8,53 +8,29 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// The Usage page says, in counted sentences, what looptender did for each
-// loop over the savings period: the checks that sent nothing, the wakes it
-// withheld, the messages it sent, and what is recorded about the context
-// window. It words the savings and contextWindow values of status --json
-// (describeSavings, describeContext) and computes nothing of its own: a
-// figure those values lack is left out, never derived here. Nothing on it
-// is a warning, and it has no headline number, no money and no percentage
-// of savings.
-
-// dockUsagePath is the page's own read-only endpoint, beside dockAPIPath.
-// It is filled by the same read as the main report, so reading it starts
-// no check, probe, usage refresh or model call, and writes nothing.
 const dockUsagePath = "api/v1/usage"
 
-// dockMaxUsageResponse bounds the encoded Usage page. Every list in it is
-// capped; the largest registry with every list at its cap measured well
-// under three quarters of this (see TestDockUsagePageStaysUnderItsBound).
 const dockMaxUsageResponse = 2 << 20
 
 const (
-	dockUsageMaxReasons = 6 // reasons named in one breakdown; the rest are summed
-	dockUsageMaxResets  = 8 // session resets listed per loop; the rest are counted
+	dockUsageMaxReasons = 6
+	dockUsageMaxResets  = 8
 )
 
-// dockUsagePage is the api/v1/usage response.
 type dockUsagePage struct {
-	SchemaVersion int       `json:"schemaVersion"`
-	ReadOnly      bool      `json:"readOnly"`
-	ReadAt        time.Time `json:"readAt"`
-	Complete      bool      `json:"complete"`
-	// Lede says what the page is about, Period what "this week" means.
-	Lede   string `json:"lede"`
-	Period string `json:"period"`
-	// Total is the plain sum across loops; Mechanism how a withheld wake
-	// saves anything.
-	Total     []string `json:"total"`
-	Mechanism string   `json:"mechanism"`
-	// Context is what looptender does and does not do about the context
-	// window today; Chat the one sentence on an ordinary chat.
-	Context []string        `json:"context"`
-	Chat    string          `json:"chat"`
-	Loops   []dockUsageLoop `json:"loops"`
+	SchemaVersion int             `json:"schemaVersion"`
+	ReadOnly      bool            `json:"readOnly"`
+	ReadAt        time.Time       `json:"readAt"`
+	Complete      bool            `json:"complete"`
+	Lede          string          `json:"lede"`
+	Period        string          `json:"period"`
+	Total         []string        `json:"total"`
+	Mechanism     string          `json:"mechanism"`
+	Context       []string        `json:"context"`
+	Chat          string          `json:"chat"`
+	Loops         []dockUsageLoop `json:"loops"`
 }
 
-// dockUsageLoop is one loop's part of the page. Brief is the three or four
-// sentences its loop page shows; Did the full counted list; Window the
-// context window sentences and Days its table, oldest first.
 type dockUsageLoop struct {
 	Measurement usageMeasurement `json:"measurement"`
 	Key         string           `json:"key"`
@@ -65,7 +41,6 @@ type dockUsageLoop struct {
 	Days        []dockUsageDay   `json:"days"`
 }
 
-// dockUsageDay is one UTC day of context readings, already worded.
 type dockUsageDay struct {
 	Day       string `json:"day"`
 	Lowest    string `json:"lowest"`
@@ -81,7 +56,6 @@ const (
 	dockUsageChat      = "In an ordinary chat nobody is woken at all, so there looptender adds messages rather than withholding them."
 )
 
-// dockUsageContext is what looptender does about context today, and no more.
 var dockUsageContext = []string{
 	"Withholding a wake starts no turn at that check. Whether the conversation then grows more slowly is not measured.",
 	"With prompt_goal_on_change set, a goal that has not changed is sent as one line instead of in full.",
@@ -89,14 +63,11 @@ var dockUsageContext = []string{
 	"The automatic reset at a threshold (context_window.reset_at) is a preview only: this build never resets or compacts a conversation by itself.",
 }
 
-// dockUsageInput is what one loop's part is worded from: its projected key
-// and name, and its status, nil when that could not be read.
 type dockUsageInput struct {
 	Key, Name string
 	Status    *statusOut
 }
 
-// buildDockUsagePage words every loop's savings and context window values.
 func buildDockUsagePage(loops []dockUsageInput, now time.Time, complete bool) dockUsagePage {
 	p := dockUsagePage{SchemaVersion: dockSchemaVersion, ReadOnly: true, ReadAt: now, Complete: complete, Lede: dockUsageLede,
 		Mechanism: dockUsageMechanism, Context: dockUsageContext, Chat: dockUsageChat, Total: []string{}, Loops: []dockUsageLoop{}}
@@ -108,8 +79,6 @@ func buildDockUsagePage(loops []dockUsageInput, now time.Time, complete bool) do
 	return p
 }
 
-// dockUsagePeriod names the period from the first readable value; every
-// loop of one read shares it.
 func dockUsagePeriod(loops []dockUsageInput, now time.Time) string {
 	for _, in := range loops {
 		if in.Status != nil && in.Status.Savings.Version != 0 {
@@ -121,13 +90,10 @@ func dockUsagePeriod(loops []dockUsageInput, now time.Time) string {
 	return "This week means the last 7 UTC days, today included. Wake and message counts come from looptender's records; context readings describe occupancy. Check/context records alone do not measure consumption or subscription savings; any supplied usage export has its own period below."
 }
 
-// dockUsageReadable is a loop whose history could be counted.
 func dockUsageReadable(st *statusOut) bool {
 	return st != nil && st.Savings.Version != 0 && st.Savings.History.Availability == "recorded" && st.Savings.WithheldWakes.Total != nil
 }
 
-// dockUsagePicker is the picker row's sub-line: the week's withheld wakes
-// across loops, as a plain count.
 func dockUsagePicker(loops []dockUsageInput) string {
 	n, any, partial := 0, false, false
 	for _, in := range loops {
@@ -147,7 +113,6 @@ func dockUsagePicker(loops []dockUsageInput) string {
 	return dockUsageAtLeast(partial, true) + dockUsageCount(n, "wake", "wakes") + " withheld this week"
 }
 
-// dockUsageTotals is the plain sum of counts across loops.
 func dockUsageTotals(loops []dockUsageInput) []string {
 	if len(loops) == 0 {
 		return []string{"No loops are registered, so there is nothing to count."}
@@ -198,7 +163,6 @@ func dockUsageIsAre(n int) string {
 	return "are"
 }
 
-// dockUsageLoopOf words one loop.
 func dockUsageLoopOf(in dockUsageInput) dockUsageLoop {
 	out := dockUsageLoop{Key: in.Key, Name: in.Name, Brief: []string{}, Did: []string{}, Window: []string{}, Days: []dockUsageDay{}}
 	st := in.Status
@@ -236,7 +200,6 @@ func dockUsageLoopOf(in dockUsageInput) dockUsageLoop {
 	return out
 }
 
-// dockUsageNothing: "173 checks sent nothing: 150 because …, 23 because …".
 func dockUsageNothing(s savingsStatus) string {
 	c := s.ChecksSentNothing
 	if c.Total == nil {
@@ -252,8 +215,6 @@ func dockUsageNothing(s savingsStatus) string {
 	return least + dockUsageCount(*c.Total, "check", "checks") + " sent nothing" + dockUsageBreakdown(c.ByReason, *c.Total) + "."
 }
 
-// dockUsageWithheld: "150 wakes withheld: …" or "No wakes were withheld
-// this week."
 func dockUsageWithheld(s savingsStatus) string {
 	w := s.WithheldWakes
 	if *w.Total == 0 {
@@ -265,9 +226,6 @@ func dockUsageWithheld(s savingsStatus) string {
 	return dockUsageAtLeast(s.History.Partial, true) + dockUsageCount(*w.Total, "wake", "wakes") + " withheld" + dockUsageBreakdown(w.ByReason, *w.Total) + "."
 }
 
-// dockUsageBreakdown words the reasons of a count, largest first. Reasons
-// with the same wording are joined; past dockUsageMaxReasons the rest are
-// summed. A zero count is left out.
 func dockUsageBreakdown(rs []savingsReason, total int) string {
 	type part struct {
 		text string
@@ -311,7 +269,6 @@ func dockUsageBreakdown(rs []savingsReason, total int) string {
 	return ": " + strings.Join(words, ", ")
 }
 
-// dockUsageKinds words each kind of send.
 var dockUsageKinds = map[string][2]string{
 	"wake":        {"wake", "wakes"},
 	"nudge":       {"nudge", "nudges"},
@@ -321,8 +278,6 @@ var dockUsageKinds = map[string][2]string{
 	"switch_back": {"switch back to the first route", "switches back to the first route"},
 }
 
-// dockUsageSends: "6 messages sent: 3 wakes, 2 nudges, 1 retry. Each is a
-// turn looptender added to the conversation."
 func dockUsageSends(s savingsStatus) string {
 	m := s.Sends
 	if m.Total == nil {
@@ -356,7 +311,6 @@ func dockUsageSends(s savingsStatus) string {
 	return text + ". " + added
 }
 
-// dockUsageContextSent says how much supervision context the sends carried.
 func dockUsageContextSent(s savingsStatus) string {
 	m := s.Sends
 	if m.ContextBlocks == nil || m.ContextBytes == nil || *m.ContextBlocks == 0 {
@@ -366,7 +320,6 @@ func dockUsageContextSent(s savingsStatus) string {
 		dockUsageCountOf(*m.ContextBlocks, "check's messages", "checks' messages"), groupDigits(*m.ContextBytes))
 }
 
-// dockUsageSpaced words the spaced wakes, or why they are unavailable.
 func dockUsageSpaced(c savingsCounts) string {
 	if c.Availability != "recorded" || c.Total == nil {
 		if c.Reason == "record_unreadable" {
@@ -388,13 +341,10 @@ func dockUsageThese(n int) string {
 	return "each of those checks"
 }
 
-// dockUsageEstimate never derives consumption from context occupancy, including
-// when an older status producer still supplies the deprecated token range.
 func dockUsageEstimate(_ savingsStatus) string {
 	return "Token savings unavailable: context size and withheld checks do not measure token consumption or subscription allowance. Cache reuse and provider accounting are unknown."
 }
 
-// dockUsageHistory says why the counts are a floor.
 func dockUsageHistory(h savingsHistory) string {
 	if !h.Partial {
 		return ""
@@ -417,9 +367,6 @@ func dockUsageHistory(h savingsHistory) string {
 	return text + ", so these counts are at least the figures shown."
 }
 
-// dockUsageWindow words the context window: the latest reading and its
-// age, the week's lowest and highest, the session resets and the recent
-// readings, and the days of the period as a table.
 func dockUsageContextOf(st *statusOut) ([]string, []dockUsageDay) {
 	s, c := st.Savings, st.ContextWindow
 	out, days := []string{}, []dockUsageDay{}
@@ -469,7 +416,6 @@ func dockUsageDayOf(d state.ContextDay) dockUsageDay {
 	return dockUsageDay{Day: label, Lowest: groupDigits(d.Lowest), Highest: groupDigits(d.Highest), Last: groupDigits(d.Last), Window: groupDigits(d.WindowTokens), Estimated: d.Estimated}
 }
 
-// dockUsageResets words each session reset with the size before and after.
 func dockUsageResets(s savingsStatus) string {
 	r := s.Resets
 	if r.Availability != "recorded" {
@@ -505,7 +451,6 @@ func dockUsageBeforeAfter(before, after *state.ContextReading) string {
 	return "sizes before and after not recorded"
 }
 
-// dockUsageCount is "1 check" or "1,204 checks".
 func dockUsageCount(n int, one, many string) string {
 	if n == 1 {
 		return "1 " + one
@@ -513,7 +458,6 @@ func dockUsageCount(n int, one, many string) string {
 	return groupDigits(int64(n)) + " " + many
 }
 
-// dockUsageCountOf is dockUsageCount with an empty noun allowed.
 func dockUsageCountOf(n int, one, many string) string {
 	return strings.TrimSpace(dockUsageCount(n, one, many))
 }

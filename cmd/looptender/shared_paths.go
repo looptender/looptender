@@ -12,8 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/sharedpaths"
 )
 
-// This hidden diagnostic precedes ordinary runner/config dispatch. Supplied
-// host IDs are bindings, not enrollment. It does not consult ambient selection.
 func sharedPathsCommand(args []string, input io.Reader, output io.Writer) int {
 	started := time.Now()
 	write := func(raw []byte) int {
@@ -41,8 +39,6 @@ func sharedPathsCommand(args []string, input io.Reader, output io.Writer) int {
 		err error
 	}
 	ch := make(chan readResult, 1)
-	// A blocked transport cannot extend admission. The executable exits on refusal;
-	// this does not claim interruption of an arbitrary Reader or remote settlement.
 	go func() { raw, e := io.ReadAll(io.LimitReader(input, (256<<10)+1)); ch <- readResult{raw, e} }()
 	select {
 	case <-ctx.Done():

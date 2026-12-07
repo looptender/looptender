@@ -15,41 +15,23 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Pause all: one review for every registered loop, then one confirmation
-// that changes each loop on its own, only if its control record is still
-// the one reviewed. The page (api/v1/loops/all/...) and client review|apply
-// pause --all (the macOS menu) both use these functions, so they say the
-// same. The review names each loop with a one-line effect and a total; it
-// never repeats a loop's whole review. A partial result never reads as
-// success.
-
 const (
-	// panelGroupKey stands for every loop in a change request's path.
-	panelGroupKey = "all"
-	// panelGroupShown is how many loops a review or result names before
-	// "And N more".
+	panelGroupKey   = "all"
 	panelGroupShown = 8
 )
 
-// panelGroupActions are the changes offered for every loop at once.
 var panelGroupActions = map[string]bool{"pause": true, "stop": true}
 
-// panelGroupParallel bounds how many loops' lanes a review counts at once.
 const panelGroupParallel = 8
 
-// panelGroupItem is one loop in a group review.
 type panelGroupItem struct {
 	Key, Name, ID string
-	Fits          bool   // the change fits and the record was read
-	why           string // when not: already, busy or unreadable
-	digest        string // the controlDigest of the record reviewed
-	// stop: the loop's own stop options, from its own review (#209); nil
-	// for a loop whose agent has no lanes, whose stop is the plain one.
-	stop *stopChoices
+	Fits          bool
+	why           string
+	digest        string
+	stop          *stopChoices
 }
 
-// lanes and now say what this loop's own review offered: a stop of its
-// lanes too, and a stop carried out at once.
 func (it panelGroupItem) lanes() bool {
 	if it.stop == nil {
 		return false
@@ -63,14 +45,11 @@ func (it panelGroupItem) lanes() bool {
 }
 func (it panelGroupItem) now() bool { return it.stop != nil && it.stop.Immediately }
 
-// panelGroupReviewed is a group review and what its confirmation is bound to.
 type panelGroupReviewed struct {
 	preview panelPreview
 	items   []panelGroupItem
 }
 
-// panelGroupTarget is one loop a group confirmation changes, and, for a
-// stop, what its own review offered: its lanes too (Lanes) and at once (Now).
 type panelGroupTarget struct {
 	Key, Digest string
 	Lanes, Now  bool
@@ -83,8 +62,6 @@ func plural(n int, one, many string) string {
 	return many
 }
 
-// panelGroupReview reads every registered loop and words the review of one
-// change to all of them. refused is set when there is nothing to confirm.
 func panelGroupReview(ctx context.Context, registryDir string, reader *dockReader, action string, now time.Time) (panelGroupReviewed, *panelResult) {
 	if !panelGroupActions[action] {
 		return panelGroupReviewed{}, &panelResult{Outcome: "refused", Text: "This change cannot be made to every loop at once. Nothing was changed."}
@@ -97,7 +74,6 @@ func panelGroupReview(ctx context.Context, registryDir string, reader *dockReade
 	if err != nil {
 		return panelGroupReviewed{}, &panelResult{Outcome: "refused", Text: "The list of loops could not be read. Nothing was changed.", Retry: true}
 	}
-	// Names and order as the page shows them: loops that want attention first.
 	report := reader.read(ctx, false)
 	order := map[string]int{}
 	phrase := map[string]string{}
@@ -114,7 +90,6 @@ func panelGroupReview(ctx context.Context, registryDir string, reader *dockReade
 		case why != "":
 			it.why = "unreadable"
 		case panelGroupArchived(e.StateDir, ctl):
-			// Put out of the way by a person: a group change leaves it as is.
 			it.why = "archived"
 		case action == "pause" && ctl.Paused, action == "stop" && ctl.Stop:
 			it.why = "already"
@@ -126,7 +101,6 @@ func panelGroupReview(ctx context.Context, registryDir string, reader *dockReade
 	if len(items) == 0 {
 		return panelGroupReviewed{}, &panelResult{Outcome: "refused", Text: "No loops are registered. Nothing was changed."}
 	}
-	// Those it changes first, then the rest, each in the page's order.
 	sort.SliceStable(items, func(i, j int) bool {
 		if items[i].Fits != items[j].Fits {
 			return items[i].Fits
@@ -196,8 +170,6 @@ func panelGroupReview(ctx context.Context, registryDir string, reader *dockReade
 	return panelGroupReviewed{preview: p, items: items}, nil
 }
 
-// panelGroupItemLines is a line per loop, up to panelGroupShown, then "And N
-// more.", so a review of many loops stays short.
 func panelGroupItemLines(items []panelGroupItem, phrase map[string]string, action string) []string {
 	var out []string
 	for i, it := range items {
@@ -240,12 +212,8 @@ func panelGroupItemLine(it panelGroupItem, phrase, action string) string {
 	return it.Name + " will not be " + done + ": its control record could not be read."
 }
 
-// panelGroupHeld is how a loop that already has the hold is said to be.
 var panelGroupHeld = map[string]string{"pause": "paused", "stop": "stopped"}
 
-// panelGroupStopChoices reads each loop's own stop options, as its own
-// review would (stopChoicesFor), several loops at once and within the
-// review's time.
 func panelGroupStopChoices(ctx context.Context, entries []registry.Entry, items []panelGroupItem) {
 	byID := map[string]registry.Entry{}
 	for _, e := range entries {
@@ -272,10 +240,6 @@ func panelGroupStopChoices(ctx context.Context, entries []registry.Entry, items 
 	wg.Wait()
 }
 
-// panelGroupStopReview words what stopping every loop does, from each
-// loop's own options, and the options of the whole: the conversations
-// alone, or with the lanes of the loops that have them. Deleting queued
-// messages is never offered for every loop at once.
 func panelGroupStopReview(items []panelGroupItem) (*stopChoices, []string) {
 	fits, now, withLanes, counted, lanes, queued, atLeast := 0, 0, 0, 0, 0, 0, false
 	for _, it := range items {
@@ -343,9 +307,6 @@ func panelGroupStopReview(items []panelGroupItem) (*stopChoices, []string) {
 	return c, lines
 }
 
-// panelGroupResult is what a group change came to: one result per loop, and
-// a total. Outcome is done only when every loop was changed; partial when
-// some were; otherwise the outcome they share, or refused.
 type panelGroupResult struct {
 	Outcome string        `json:"outcome"`
 	Text    string        `json:"text"`
@@ -354,37 +315,19 @@ type panelGroupResult struct {
 	Loops   []panelLoopTo `json:"loops"`
 }
 
-// panelLoopTo is one loop's outcome in a group change.
 type panelLoopTo struct {
 	Key     string `json:"key"`
 	Name    string `json:"name"`
 	Outcome string `json:"outcome"`
 	Text    string `json:"text"`
-	// For a stop that was saved: whether it was carried out at once, why
-	// not when it was to be, what happened to its lanes, and whether it is
-	// the loop of the conversation the command runs in.
-	now   bool
-	why   string
-	lanes bool
-	laneR *state.LaneStop
-	own   bool
+	now     bool
+	why     string
+	lanes   bool
+	laneR   *state.LaneStop
+	own     bool
 }
 
-// panelGroupApply makes one reviewed change to each target, on its own:
-// each is refused, inside its control lock, if its record is not the one
-// reviewed. A refusal for one loop does not stop the others. Nothing is
-// retried.
-//
-// A stop is two passes. The first saves every reviewed stop, checked against
-// its reviewed record and not yet carried out: milliseconds a loop, so the
-// time a change is given never leaves a loop unsaved. The second carries out
-// the stops each loop's own review offered at once, in the time left; one cut
-// off is left to that loop's next check. The loop of the conversation the
-// command runs in, if any, is carried out last, so its stop cannot end the
-// command before the others are carried out.
 func panelGroupApply(ctx context.Context, registryDir, action, origin, caller string, targets []panelGroupTarget, names map[string]string, lanes bool) panelGroupResult {
-	// One loop at a time: each change takes the registry's short lock, which
-	// a second change at the same moment would find busy.
 	out := panelGroupResult{}
 	type later struct {
 		i   int
@@ -402,8 +345,6 @@ func panelGroupApply(ctx context.Context, registryDir, action, origin, caller st
 			if name == "" {
 				name = clip(entry.Loop, dockMaxText)
 			}
-			// Each loop as its own review offered it: its lanes too only if
-			// it has them. Saved only: carried out in the second pass.
 			opts := holdOptions{}
 			if action == "stop" {
 				loop.lanes = lanes && t.Lanes
@@ -423,7 +364,6 @@ func panelGroupApply(ctx context.Context, registryDir, action, origin, caller st
 		loop.Name, loop.Outcome, loop.Text = name, res.Outcome, res.Text
 		out.Loops = append(out.Loops, loop)
 	}
-	// The second pass: the caller's own loop last.
 	sort.SliceStable(carry, func(i, j int) bool { return !out.Loops[carry[i].i].own && out.Loops[carry[j].i].own })
 	for _, c := range carry {
 		r, _ := stopNow(ctx, c.cfg, stopNowWait, caller)
@@ -437,9 +377,6 @@ func panelGroupApply(ctx context.Context, registryDir, action, origin, caller st
 	return panelGroupTotal(action, out)
 }
 
-// panelGroupLoopText is one loop's line in a group result. A stop says
-// whether it was carried out now, with what happened to its lanes, or was
-// requested and left to the loop's next check, and why.
 func panelGroupLoopText(name, action string, res panelResult, l panelLoopTo) string {
 	if res.Outcome == "done" && action == "stop" {
 		own := ""
@@ -478,8 +415,6 @@ func panelGroupLoopText(name, action string, res panelResult, l panelLoopTo) str
 	return name + ": not " + panelDone[action] + ". " + res.Text
 }
 
-// panelGroupLaneText says what a stop carried out now did to the lanes it
-// was asked to stop: every running one stopped, or not all reached.
 func panelGroupLaneText(l panelLoopTo) string {
 	if !l.lanes {
 		return ""
@@ -504,8 +439,6 @@ func panelGroupLaneText(l panelLoopTo) string {
 	return "; lanes not all reached, and its next check goes on"
 }
 
-// panelGroupLanesComplete: a stop carried out now reached every lane it was
-// asked to stop (or was not asked to stop any).
 func panelGroupLanesComplete(l panelLoopTo) bool {
 	if !l.lanes || !l.now {
 		return true
@@ -521,10 +454,6 @@ func panelGroupLanesComplete(l panelLoopTo) bool {
 	return (r.Outcome == "done" || r.Outcome == "not_applicable") && failed == 0 && r.NotChecked == 0 && r.ListingsUnread == 0
 }
 
-// panelGroupTotal words the total, never as success unless every loop was
-// changed, and lists the loops that were not first. For a stop it says how
-// many were stopped now and how many requested, separately, and whether
-// every lane asked for was reached.
 func panelGroupTotal(action string, out panelGroupResult) panelGroupResult {
 	counts := map[string]int{}
 	now, requested, short := 0, 0, 0
@@ -593,8 +522,6 @@ func panelGroupTotal(action string, out panelGroupResult) panelGroupResult {
 	default:
 		out.Outcome = "refused"
 	}
-	// The caller's own loop first, then the loops that were not changed, so
-	// they are always named.
 	sorted := append([]panelLoopTo(nil), out.Loops...)
 	rank := func(l panelLoopTo) int {
 		switch {
@@ -619,8 +546,6 @@ func panelGroupTotal(action string, out panelGroupResult) panelGroupResult {
 	return out
 }
 
-// panelGroupArchived reports whether a loop is archived, from the control
-// record just read and its archive record.
 func panelGroupArchived(stateDir string, ctl control.File) bool {
 	a, _ := loopArchive(stateDir, ctl)
 	return a != nil

@@ -1,21 +1,13 @@
 package main
 
-// The setup adapter renders the complete reference composite. It owns no
-// acquisition/parser rules and supplies no upgrade target or launch authority.
 import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 )
 
-// memorySetupPaths collects a repeated path flag. Its encoded size is kept as
-// it grows, so each flag costs one string's encoding, not the whole list's
-// again: with thousands of flags the re-encoding was quadratic.
 type memorySetupPaths struct {
 	paths []string
-	// items is the encoded length of every path so far, each with the one
-	// byte before it ("[" for the first, "," for the rest). The list then
-	// encodes, as referenceFits writes it, in items + len("]\n") bytes.
 	items int
 }
 
@@ -55,8 +47,6 @@ func (s memorySetupReferenceSelection) request(req memoryInventoryRequest) memor
 	return r
 }
 
-// Binds validated selection inputs, including sources that emit no references.
-// It does not claim that producer evidence is current at publication time.
 func memorySetupReferenceDigest(req memoryReferenceRequest) (string, error) {
 	validated, _, err := referenceRequest(req)
 	if err != nil {
@@ -143,17 +133,10 @@ type memorySetupReferenceView struct {
 	Private   *memorySetupReferencePrivate   `json:"private,omitempty"`
 }
 
-// Selectors describe scope, not observed membership. Their identities use the
-// producer's original request order, never its sorted observation positions.
 func memorySetupReferenceSelectors(req memoryReferenceRequest) ([]memorySetupReferenceSelector, error) {
 	out := []memorySetupReferenceSelector{}
-	// The original registry request can be invalid on a no-acquisition refusal;
-	// validate the root-only selection independently, without reading anything.
 	rootRequest := memoryReferenceRequest{ConfigHome: req.ConfigHome, OmitDefaults: req.OmitDefaults, Roots: req.Roots}
 	_, roots, err := referenceRequest(rootRequest)
-	// Match the canonical expanded-selection bound, including service metadata.
-	// Policy refusals may have missing host or invalid registry metadata, but
-	// their complete selected scope must still be representable within this bound.
 	if err != nil || !referenceFits(struct {
 		Request memoryReferenceRequest
 		Roots   []memoryReferenceRoot
@@ -210,8 +193,6 @@ func memorySetupReferenceEnvelope(r memoryReferenceInventoryResult, req memoryIn
 	out := memorySetupEnvelope(&r.Collector, req, private, availability, "")
 	local := memorySetupReferenceSummary{r.Collector.EnumerationComplete, r.Collector.ConfigCoverageComplete, r.Collector.ReservedBytes, r.Collector.AcceptedBytes}
 	combined := memorySetupReferenceSummary{r.EnumerationComplete, r.ConfigCoverageComplete, r.ReservedBytes, r.AcceptedBytes}
-	// Only detached display summaries change. Historical Collector and rows are
-	// passed unchanged to upgrade, with its original explicit selection domain.
 	out.Inventory.EnumerationComplete = combined.EnumerationComplete
 	out.Inventory.ConfigCoverageComplete = combined.ConfigCoverageComplete
 	out.Inventory.ReservedBytes = combined.ReservedBytes

@@ -40,9 +40,6 @@ func TestDecideDecisionsCallerTable(t *testing.T) {
 	}
 }
 
-// Naming the record writes one file of its own and changes no control or
-// state record; status shows what lstat says and never the path; only
-// decisions show --private prints it; refused paths write nothing.
 func TestDecisionsCommandNamesShowsAndClearsWithoutThePath(t *testing.T) {
 	f := newFixture(t)
 	dir := archiveFixtureDir(t, f)
@@ -55,15 +52,12 @@ func TestDecisionsCommandNamesShowsAndClearsWithoutThePath(t *testing.T) {
 	named := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 	os.Chtimes(record, named, named)
 
-	// Refusals write nothing.
 	repo := filepath.Join(private, "repo")
 	os.MkdirAll(filepath.Join(repo, ".git"), 0o700)
 	inRepo := filepath.Join(repo, "decisions.md")
 	os.WriteFile(inRepo, nil, 0o600)
 	link := filepath.Join(private, "link.md")
 	os.Symlink(record, link)
-	// The reviewer's probes: a folder that is a link into a repository, a
-	// name with a newline, and another loop's control.json.
 	os.MkdirAll(filepath.Join(repo, "docs"), 0o700)
 	os.WriteFile(filepath.Join(repo, "docs", "decisions.md"), nil, 0o600)
 	os.Symlink(filepath.Join(repo, "docs"), filepath.Join(private, "private-notes"))
@@ -72,8 +66,6 @@ func TestDecisionsCommandNamesShowsAndClearsWithoutThePath(t *testing.T) {
 	other := filepath.Join(private, "other-loop")
 	os.MkdirAll(filepath.Join(other, "state"), 0o700)
 	os.WriteFile(filepath.Join(other, "state", control.FileName), []byte("{}"), 0o600)
-	// A loop registered elsewhere: its configuration folder holds no
-	// control.json, so only the registry says it is a loop's.
 	registered := filepath.Join(private, "registered-loop")
 	os.MkdirAll(filepath.Join(registered, "state"), 0o700)
 	os.WriteFile(filepath.Join(registered, "notes.md"), nil, 0o600)
@@ -84,7 +76,6 @@ func TestDecisionsCommandNamesShowsAndClearsWithoutThePath(t *testing.T) {
 	if _, err := registry.Add(regDir, "registered-loop", filepath.Join(registered, "looptender.yaml"), filepath.Join(registered, "state")); err != nil {
 		t.Fatal(err)
 	}
-	// This loop's own configuration folder.
 	cfgDir, _ := filepath.EvalSymlinks(f.dir)
 	own := filepath.Join(cfgDir, "decisions.md")
 	os.WriteFile(own, nil, 0o600)
@@ -106,7 +97,6 @@ func TestDecisionsCommandNamesShowsAndClearsWithoutThePath(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, control.DecisionsRecordFileName)); err == nil {
 		t.Fatal("a refused set wrote the reference")
 	}
-	// Another BB thread cannot name it.
 	t.Setenv("BB_THREAD_ID", "thr_unrelated")
 	if code, _, errs := f.run("decisions", "set", "--path", record); code != exitFailed || !strings.Contains(errs, "only the thread that owns the loop") {
 		t.Fatalf("other thread: %d %s", code, errs)
@@ -126,7 +116,6 @@ func TestDecisionsCommandNamesShowsAndClearsWithoutThePath(t *testing.T) {
 			t.Fatalf("%s changed", name)
 		}
 	}
-	// The hold is untouched.
 	if _, text, _ := f.run("status"); !strings.Contains(text, "decisions record: present, unchanged since it was named") || strings.Contains(text, record) {
 		t.Fatalf("status text: %s", text)
 	}
@@ -147,7 +136,6 @@ func TestDecisionsCommandNamesShowsAndClearsWithoutThePath(t *testing.T) {
 		t.Fatalf("show --private: %s", out)
 	}
 
-	// A change is seen from lstat alone; then a missing file.
 	os.WriteFile(record, []byte("2030-01-03 · scope · \"fictional words\"\n"), 0o600)
 	if _, text, _ := f.run("status"); !strings.Contains(text, "decisions record: present, changed ") {
 		t.Fatalf("changed: %s", text)
@@ -181,9 +169,6 @@ func TestDecisionsCommandNamesShowsAndClearsWithoutThePath(t *testing.T) {
 	}
 }
 
-// A loop registered after the record was named, whose configuration folder
-// holds the record, makes it unsupported at the next observation: it is
-// shown with the reason, not followed.
 func TestDecisionsRecordLocationIsCheckedAtEveryObservation(t *testing.T) {
 	f := newFixture(t)
 	private, _ := filepath.EvalSymlinks(t.TempDir())
@@ -210,8 +195,6 @@ func TestDecisionsRecordLocationIsCheckedAtEveryObservation(t *testing.T) {
 	if !strings.Contains(out, `"state": "unsupported"`) || strings.Contains(out, record) {
 		t.Fatalf("json: %s", out)
 	}
-	// The wake uses the same observation: no path, only that a record is
-	// configured and cannot be used.
 	cfg, err := config.Load(f.cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -226,8 +209,6 @@ func TestDecisionsRecordLocationIsCheckedAtEveryObservation(t *testing.T) {
 	}
 }
 
-// The commands docs/decisions-record.md shows run as written, with its
-// fictional /private/example mapped onto a temporary folder.
 func TestDecisionsRecordDocumentedExampleRuns(t *testing.T) {
 	f := newFixture(t)
 	root, _ := filepath.EvalSymlinks(t.TempDir())
@@ -270,8 +251,6 @@ func TestDecisionsRecordDocumentedExampleRuns(t *testing.T) {
 	}
 }
 
-// Retarget and transfer keep the loop's state directory, and with it the
-// reference, byte for byte.
 func TestDecisionsRecordSurvivesRetargetAndTransfer(t *testing.T) {
 	private, _ := filepath.EvalSymlinks(t.TempDir())
 	record := filepath.Join(private, "decisions.md")

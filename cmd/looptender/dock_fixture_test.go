@@ -23,18 +23,17 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// dockLoops are fictional loops, one in each state the page distinguishes.
 var dockLoops = []string{
-	"docs-site-refresh",        // supervising, with child work
-	"billing-api-migration",    // waiting for you, with a note
-	"mobile-onboarding",        // paused, with twelve lanes listed before the pause
-	"search-indexer",           // provider limit with its reset, send limit
-	"release-notes-bot",        // finished
-	"nightly-dependency-bumps", // not checked recently
-	"data-export-cleanup",      // off
-	"payments-reconciler",      // on its second route; the first is at a limit that resets in five days
-	"inventory-sync",           // on its second route; the first route's reported reset has passed
-	"report-builder",           // on its second route; no reset time was reported
+	"docs-site-refresh",
+	"billing-api-migration",
+	"mobile-onboarding",
+	"search-indexer",
+	"release-notes-bot",
+	"nightly-dependency-bumps",
+	"data-export-cleanup",
+	"payments-reconciler",
+	"inventory-sync",
+	"report-builder",
 }
 
 const dockFallbacksYAML = `version: 1
@@ -66,8 +65,6 @@ candidates:
     disabled: true
 `
 
-// dockLoopThread is the fictional BB thread a fixture loop supervises. Each
-// loop has its own, so a lane can be recognised as a registered loop.
 func dockLoopThread(name string) string {
 	for i, loop := range dockLoops {
 		if loop == name {
@@ -77,9 +74,6 @@ func dockLoopThread(name string) string {
 	return "thr_example1999"
 }
 
-// dockCodexFallbacksYAML is the route list of the two loops whose first route
-// is a Codex thread. Its last route has no model, and a tool, provider and
-// account group that are all "codex".
 const dockCodexFallbacksYAML = `version: 1
 redundancy:
   min_healthy: 1
@@ -100,7 +94,6 @@ candidates:
     codex: {workdir: ., cli: nonexistent-provider-fixture}
 `
 
-// dockOnCodex reports whether a fixture loop's first route is a Codex thread.
 func dockOnCodex(name string) bool { return name == "inventory-sync" || name == "report-builder" }
 
 func dockConfigYAML(name string, withFallbacks bool, maxSends int) string {
@@ -148,8 +141,6 @@ func dockUsageReading(c config.Candidate, at time.Time, windows ...probe.UsageWi
 
 func dockPtr(t time.Time) *time.Time { return &t }
 
-// dockScratch builds a private registry of fictional loops under root and
-// returns the registry directory. Times are relative to now.
 func dockScratch(t testing.TB, root string, now time.Time) string {
 	t.Helper()
 	regDir := filepath.Join(root, "registry")
@@ -162,13 +153,10 @@ func dockScratch(t testing.TB, root string, now time.Time) string {
 		}
 		cfgYAML, fbYAML := dockConfigYAML(name, withFallbacks, maxSends), dockFallbacksYAML
 		if name == "search-indexer" {
-			// This loop runs on another pair of accounts, so its exhausted
-			// limits are not readings of the routes the other loops use.
 			cfgYAML = strings.Replace(cfgYAML, "  provider: claude-code\n", "  provider: claude-code\n  group: team-account\n", 1)
 			fbYAML = strings.Replace(fbYAML, "group: second-account", "group: team-second-account", 1)
 		}
 		if dockOnCodex(name) {
-			// inventory-sync returns by itself; report-builder has that off.
 			back := "  switch_back: {enabled: true}\n"
 			if name == "report-builder" {
 				back = ""
@@ -178,12 +166,9 @@ func dockScratch(t testing.TB, root string, now time.Time) string {
 			fbYAML = dockCodexFallbacksYAML
 		}
 		if name == "payments-reconciler" {
-			// Its first route is on an account group of its own, so the limit
-			// it left on is not a limit on the routes other loops are using.
 			cfgYAML = strings.Replace(cfgYAML, "  provider: claude-code\n", "  provider: claude-code\n  group: payments-account\n  switch_back: {enabled: true}\n", 1)
 		}
 		if name == "nightly-dependency-bumps" || name == "docs-site-refresh" {
-			// Progress repositories, so the no-progress flag has a source.
 			cfgYAML = strings.Replace(cfgYAML, "  prompt: ", "  progress:\n    repositories: [repo]\n  prompt: ", 1)
 			if err := os.MkdirAll(filepath.Join(dir, "repo"), 0o700); err != nil {
 				t.Fatal(err)
@@ -214,16 +199,10 @@ func dockScratch(t testing.TB, root string, now time.Time) string {
 		switch name {
 		case "docs-site-refresh":
 			st.CheckedAt, st.LastCheck = recent, dockFixtureCheck(recent, "active", "none", "child work running")
-			// The build that ran its last check, for the panel's build line.
 			st.LastCheck.Version = "v0.1.5-dev.26f91db"
-			// Its repositories changed 57 minutes ago: the no-progress flag is clear.
 			st.Fingerprint, st.LastProgressAt, st.ProgressChangedAt = "fixture-fingerprint", now.Add(-57*time.Minute), now.Add(-57*time.Minute)
-			// One lane is itself a registered loop: mobile-onboarding's thread.
 			children = []rungraph.Child{{Key: childKeyOf("thr_child0001"), Status: rungraph.ChildActive}, {Key: childKeyOf(dockLoopThread("mobile-onboarding")), Status: rungraph.ChildActive},
 				{Key: childKeyOf("thr_child0003"), Status: rungraph.ChildActive}, {Key: childKeyOf("thr_child0004"), Status: rungraph.ChildErrored}}
-			// Its retained history: resumed yesterday, moved to another route
-			// on a limit, returned, woke the session, then an unbroken run of
-			// checks that sent nothing because lanes were working.
 			on := &incident.Controls{Enabled: true}
 			primaryKey, secondKey := incident.TargetKey(state.Primary), incident.TargetKey("claude-second-account")
 			history := []incident.Record{
@@ -244,8 +223,6 @@ func dockScratch(t testing.TB, root string, now time.Time) string {
 			}
 			run = 1
 		case "billing-api-migration":
-			// Held 2h14m ago by a check that found a child waiting on a
-			// person; later held checks record only "awaiting user".
 			held := now.Add(-(2*time.Hour + 14*time.Minute))
 			ctl.AwaitingUser = true
 			ctl.Note = "Needs a decision on the refund table: keep the old columns or migrate them? Answer in thr_example0101 (plan in /example/path/refunds.md), then resume."
@@ -261,8 +238,6 @@ func dockScratch(t testing.TB, root string, now time.Time) string {
 			ctl.Paused = true
 			at := now.Add(-40 * time.Minute)
 			st.CheckedAt, st.LastCheck = at, dockFixtureCheck(at, "idle", "none", "paused")
-			// Its last listing, from before the pause, has twelve lanes: more
-			// than the overview lists without folding.
 			for k := 1; k <= 12; k++ {
 				status := rungraph.ChildActive
 				if k <= 2 {
@@ -289,8 +264,6 @@ func dockScratch(t testing.TB, root string, now time.Time) string {
 		case "nightly-dependency-bumps":
 			at := now.Add(-5*time.Hour - 12*time.Minute)
 			st.CheckedAt, st.LastCheck = at, dockFixtureCheck(at, "idle", "wake", "idle")
-			// No change to its repositories in 30 hours, and a wake every three
-			// hours since: eight sends, enough to raise the no-progress flag.
 			st.Fingerprint, st.LastProgressAt, st.ProgressChangedAt = "fixture-fingerprint", now.Add(-30*time.Hour), now.Add(-30*time.Hour)
 			on := &incident.Controls{Enabled: true}
 			for k := 7; k >= 0; k-- {
@@ -303,18 +276,16 @@ func dockScratch(t testing.TB, root string, now time.Time) string {
 		case "data-export-cleanup":
 			ctl.Enabled = false
 		case "payments-reconciler", "inventory-sync", "report-builder":
-			// Each left its first route on a usage limit and is on its second.
 			st.ActiveTarget = "claude-second-account"
 			st.CheckedAt, st.LastCheck = recent, dockFixtureCheck(recent, "active", "none", "active")
 			st.LastCheck.Target, st.LastCheck.ObservedTarget = st.ActiveTarget, st.ActiveTarget
 			st.LastHandoffAt, st.Handoffs = now.Add(-32*time.Hour), 1
 			switch name {
 			case "payments-reconciler":
-				st.PrimaryResetsAt = now.Add(5 * 24 * time.Hour) // the reported reset is still ahead
+				st.PrimaryResetsAt = now.Add(5 * 24 * time.Hour)
 			case "inventory-sync":
-				st.PrimaryResetsAt = now.Add(-2 * time.Hour) // it has passed, and no return has been tried
+				st.PrimaryResetsAt = now.Add(-2 * time.Hour)
 			}
-			// report-builder: the provider reported no reset time.
 			on := &incident.Controls{Enabled: true}
 			if err := incident.Append(sd, incident.Record{Kind: "tick", CheckStartedAt: st.LastHandoffAt, Action: "handoff", Outcome: "succeeded", Cause: "other",
 				TargetKey: incident.TargetKey(state.Primary), TargetKeyAfter: incident.TargetKey(st.ActiveTarget), ControlBefore: on, ControlAfter: on,
@@ -345,8 +316,6 @@ func dockScratch(t testing.TB, root string, now time.Time) string {
 			}
 		}
 		if name == "nightly-dependency-bumps" {
-			// The same eight wakes as sends in its run graph, each returned by
-			// the adapter, which is what the no-progress flag counts.
 			at := now.Add(-5*time.Hour - 12*time.Minute)
 			if err := rungraph.Update(sd, at.Add(-24*time.Hour), func(g *rungraph.Graph) (bool, error) {
 				return g.Sync(rungraph.Boundary{Gate: rungraph.Gate{Enabled: true}, Operation: "start", At: at.Add(-24 * time.Hour), NewRunID: fmt.Sprintf("run_%032x", 9)})
@@ -374,8 +343,6 @@ func dockScratch(t testing.TB, root string, now time.Time) string {
 			reg.Candidates["primary"] = &health.Entry{Usage: dockUsageReading(primary, now.Add(-12*time.Minute),
 				probe.UsageWindow{Key: "five_hour", Used: 0.38, ResetsAt: dockPtr(now.Add(3*time.Hour + 5*time.Minute))},
 				probe.UsageWindow{Key: "seven_day", Used: 0.61, ResetsAt: dockPtr(now.Add(4 * 24 * time.Hour))})}
-			// Three readings of the weekly window over 25 hours, a point an hour,
-			// so it can be projected; the five-hour window has only the latest.
 			week := allowance.Series{Key: "seven_day", ResetsAt: now.Add(4 * 24 * time.Hour), Samples: []allowance.Sample{
 				{At: now.Add(-25*time.Hour - 12*time.Minute), Used: 0.36}, {At: now.Add(-12*time.Hour - 42*time.Minute), Used: 0.485}, {At: now.Add(-12 * time.Minute), Used: 0.61}}}
 			reg.Candidates["primary"].UsageHistory = &allowance.History{Identity: probe.UsageIdentity(primary), Windows: []allowance.Series{week}}
@@ -390,20 +357,14 @@ func dockScratch(t testing.TB, root string, now time.Time) string {
 				reg.Candidates[cands[0].ID] = &health.Entry{Last: &probe.Result{At: now.Add(-20 * time.Minute), OK: false, Kind: "bb", ErrorClass: "rate_limit"},
 					Usage: dockUsageReading(cands[0], now.Add(-20*time.Minute), probe.UsageWindow{Key: "five_hour", Used: 1, ResetsAt: dockPtr(now.Add(time.Hour))})}
 			case "payments-reconciler":
-				// Handed off 32 hours ago; the route in use is not probed since.
 				reg.Candidates[cands[0].ID] = &health.Entry{Last: &probe.Result{At: now.Add(-32 * time.Hour), OK: true, Kind: "bb"}}
-				// The reading taken when it left: the weekly window was full.
 				reg.Candidates["primary"].Usage = dockUsageReading(primary, now.Add(-32*time.Hour),
 					probe.UsageWindow{Key: "seven_day", Used: 1, ResetsAt: dockPtr(now.Add(5 * 24 * time.Hour)), Status: "rejected"})
 			case "inventory-sync", "report-builder":
-				// The first route has no reading; the route in use was last
-				// probed before the move; the last route passed a Codex probe
-				// eight hours ago, inside its twelve-hour window.
 				delete(reg.Candidates, "primary")
 				reg.Candidates[cands[0].ID] = &health.Entry{Last: &probe.Result{At: now.Add(-32 * time.Hour), OK: true, Kind: "bb"}}
 				reg.Candidates[cands[1].ID] = &health.Entry{Last: &probe.Result{At: now.Add(-8 * time.Hour), OK: true, Kind: "codex"}}
 			case "nightly-dependency-bumps":
-				// Old readings whose windows have since reset.
 				reg.Candidates["primary"].Usage = dockUsageReading(primary, now.Add(-30*time.Hour),
 					probe.UsageWindow{Key: "five_hour", Used: 0.9, ResetsAt: dockPtr(now.Add(-25 * time.Hour))})
 				reg.Candidates[cands[0].ID] = &health.Entry{Last: &probe.Result{At: now.Add(-30 * time.Hour), OK: true, Kind: "bb"}}
@@ -416,8 +377,6 @@ func dockScratch(t testing.TB, root string, now time.Time) string {
 	return regDir
 }
 
-// TestDockScratchForScreenshots builds the fictional registry into the
-// directory named by KEEPGOING_DOCK_SCRATCH, for capturing the page by hand.
 func TestDockScratchForScreenshots(t *testing.T) {
 	root := os.Getenv("KEEPGOING_DOCK_SCRATCH")
 	if root == "" {

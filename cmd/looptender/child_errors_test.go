@@ -13,9 +13,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Through the real CLI and BB adapter against a fake bb: an idle parent whose
-// children are all in error is told once, with the count only. No child is
-// sent to, stopped or has its log read, and status and timeline show the count.
 func TestEndToEndErroredChildrenAreAnnouncedOnceAndNeverTouched(t *testing.T) {
 	f := newFixture(t)
 	f.run("enable")
@@ -27,8 +24,6 @@ func TestEndToEndErroredChildrenAreAnnouncedOnceAndNeverTouched(t *testing.T) {
 	child("thr_child_b", "error")
 	child("thr_child_c", "active")
 
-	// One child still running: the parent is woken once for the two that
-	// failed, then left alone again as busy.
 	if r := f.tick(); r["action"] != "wake" || r["reason"] != "children in error while other children run" || r["erroredChildren"] != float64(2) || r["childErrorNote"] != true {
 		t.Fatalf("%v", r)
 	}
@@ -37,13 +32,9 @@ func TestEndToEndErroredChildrenAreAnnouncedOnceAndNeverTouched(t *testing.T) {
 			t.Fatalf("check %d: %v", i, r)
 		}
 	}
-	// That message is the notice alone: no task prompt for a parent that is
-	// waiting on a running child.
 	if told := f.read("thr_primary.told"); strings.Count(told, "[keepgoing:child-errors count=2 running=1]") != 1 || strings.Contains(told, "Continue the fictional loop.") {
 		t.Fatalf("told: %q", told)
 	}
-	// It fails too: the set changed, and the idle parent's ordinary wake
-	// carries the notice once.
 	child("thr_child_c", "error")
 	for i, wantNote := range []bool{true, false, false} {
 		r := f.tick()
@@ -56,10 +47,6 @@ func TestEndToEndErroredChildrenAreAnnouncedOnceAndNeverTouched(t *testing.T) {
 		strings.Contains(told, "thr_child") || strings.Contains(told, "fictional-private-title") {
 		t.Fatalf("told: %q", told)
 	}
-	// One is retried by its owner and recovers: the set only shrank, so
-	// nothing new is said. It fails again at once: the same failure, still
-	// nothing. Only after it has been out of error for min_wake_interval is a
-	// later failure announced again.
 	child("thr_child_b", "idle")
 	if r := f.tick(); r["action"] != "wake" || r["childErrorNote"] == true || r["erroredChildren"] != float64(2) {
 		t.Fatalf("%v", r)
@@ -119,7 +106,6 @@ func TestEndToEndErroredChildrenAreAnnouncedOnceAndNeverTouched(t *testing.T) {
 		t.Fatalf("errored children sent a report or raised a hold: %s", f.hooks.types())
 	}
 
-	// A retarget forgets what was announced: children belong to the old target.
 	if code, _, errs := f.run("retarget", "primary"); code != exitOK {
 		t.Fatal(errs)
 	}
@@ -127,8 +113,6 @@ func TestEndToEndErroredChildrenAreAnnouncedOnceAndNeverTouched(t *testing.T) {
 		t.Fatalf("retarget kept %v", st.ChildErrorsAnnounced)
 	}
 
-	// A listing that cannot be completed: the count is a lower bound, and both
-	// status and timeline say so.
 	write(t, filepath.Join(f.bbDir, "thr_child_c.show"), `fictional unreadable reply`, 0600)
 	if r := f.tick(); r["action"] != "none" || r["reason"] != "child status unverified" || r["erroredChildrenPartial"] != true {
 		t.Fatalf("%v", r)
@@ -140,8 +124,6 @@ func TestEndToEndErroredChildrenAreAnnouncedOnceAndNeverTouched(t *testing.T) {
 	}
 }
 
-// A notice the adapter keeps rejecting is given up, status says so, and
-// resume lets it be tried again.
 func TestStatusShowsAGivenUpChildNoticeAndResumeRetriesIt(t *testing.T) {
 	f := newFixture(t)
 	f.run("enable")

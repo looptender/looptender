@@ -12,9 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/cortexrecall"
 )
 
-// recallFixture names a fictional memory directory for the fixture's loop
-// and fills it: an index, a matching record, a hidden folder, a symlink to
-// a file outside the directory and an oversize file.
 func recallFixture(t *testing.T) (*fixture, string, string) {
 	t.Helper()
 	f := newFixture(t)
@@ -76,7 +73,6 @@ func TestCortexRecallReadsOnlyTheMemoryDirectory(t *testing.T) {
 	if !strings.Contains(out, "coordinator/DECISIONS.md") {
 		t.Fatal("nested record not recalled")
 	}
-	// Digest: index first.
 	code, out, _ = f.run("cortex", "recall")
 	if code != exitOK || !strings.Contains(out, `"path":"MEMORY.md"`) || strings.Index(out, "MEMORY.md") > strings.Index(out, "release-hold.md") {
 		t.Fatalf("digest %d %q", code, out)
@@ -145,7 +141,6 @@ func TestCortexRecallMCPServesOneReadOnlyTool(t *testing.T) {
 	}
 }
 
-// recallTreeStamp lists names, sizes and modification times under root.
 func recallTreeStamp(t *testing.T, root string) string {
 	t.Helper()
 	var b strings.Builder
@@ -162,8 +157,6 @@ func recallTreeStamp(t *testing.T, root string) string {
 	return b.String()
 }
 
-// initialize answers with the client's protocol version only when the server
-// supports it, and otherwise with the server's latest.
 func TestCortexRecallMCPNegotiatesProtocolVersion(t *testing.T) {
 	f, memDir, _ := recallFixture(t)
 	if code, _, errs := f.run("memory-dir", "set", "--path", memDir); code != exitOK {

@@ -12,8 +12,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// A target that no longer holds the validated bytes is left alone: no
-// replacement and no temporary file.
 func TestReplaceCortexRecordFileRefusesChangedTarget(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -47,7 +45,6 @@ func TestReplaceCortexRecordFileRefusesChangedTarget(t *testing.T) {
 			}
 		})
 	}
-	// Nearby permitted case: matching bytes are replaced.
 	if err := os.WriteFile(target, current, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +56,6 @@ func TestReplaceCortexRecordFileRefusesChangedTarget(t *testing.T) {
 	}
 }
 
-// lockFixture writes a fictional target and resets the seams after the test.
 func lockFixture(t *testing.T) (dir, target string, original []byte) {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -89,10 +85,6 @@ func noTempLeft(t *testing.T, dir string) {
 	}
 }
 
-// Two writers validated against the same bytes race. With the lock, the one
-// that arrives while the other holds the file is refused and the first
-// write survives; with the lock off (the control), both succeed and the
-// second write is silently overwritten.
 func TestReplaceCortexRecordFileLockRefusesConcurrentWriter(t *testing.T) {
 	for _, locked := range []bool{true, false} {
 		t.Run(map[bool]string{true: "locked", false: "control lock off"}[locked], func(t *testing.T) {
@@ -112,7 +104,6 @@ func TestReplaceCortexRecordFileLockRefusesConcurrentWriter(t *testing.T) {
 				if second == nil || second.Error() != "file_locked" {
 					t.Fatalf("want file_locked for the second writer, got %v", second)
 				}
-				// Refused, not lost: a retry from a fresh read succeeds.
 				if err := replaceCortexRecordFile(target, got, []byte("first\nsecond\n")); err != nil {
 					t.Fatal(err)
 				}
@@ -124,10 +115,6 @@ func TestReplaceCortexRecordFileLockRefusesConcurrentWriter(t *testing.T) {
 	}
 }
 
-// A writer that opened the target before another writer's rename, and locks
-// it only after that writer has released it, holds the old file. The
-// same-file check refuses it; with the check off (the control) it compares
-// the old file's unchanged bytes and overwrites the first write.
 func TestReplaceCortexRecordFileRefusesLockOnReplacedFile(t *testing.T) {
 	for _, check := range []bool{true, false} {
 		t.Run(map[bool]string{true: "same-file check", false: "control check off"}[check], func(t *testing.T) {
@@ -155,8 +142,6 @@ func TestReplaceCortexRecordFileRefusesLockOnReplacedFile(t *testing.T) {
 	}
 }
 
-// A failed directory sync after the rename is reported, and the new file is
-// in place.
 func TestReplaceCortexRecordFileSyncUnconfirmed(t *testing.T) {
 	dir, target, original := lockFixture(t)
 	cortexRecordDirSync = func(int) error { return unix.EIO }
@@ -170,10 +155,6 @@ func TestReplaceCortexRecordFileSyncUnconfirmed(t *testing.T) {
 	noTempLeft(t, dir)
 }
 
-// Two appends of different observations to one file through the command.
-// The second runs while the first holds the file. Both records end up in
-// the file or the second is refused; never two exits of 0 with one lost.
-// The control with the lock off shows the loss the lock prevents.
 func TestCortexRecordsAppendConcurrentWriters(t *testing.T) {
 	recs := appendFixture(t)
 	observation := func(dir, id string) string {
@@ -224,8 +205,6 @@ func TestCortexRecordsAppendConcurrentWriters(t *testing.T) {
 	}
 }
 
-// A sync that cannot be confirmed reaches the command's output, with the
-// record in place.
 func TestCortexRecordsAppendReportsSyncUnconfirmed(t *testing.T) {
 	recs := appendFixture(t)
 	dir, target, _ := lockFixture(t)

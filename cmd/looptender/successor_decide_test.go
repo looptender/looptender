@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// The pure decision, on every platform.
 func TestDecideSuccessor(t *testing.T) {
 	notOwner := errors.New("owned by another thread")
 	cases := []struct {

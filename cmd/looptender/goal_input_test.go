@@ -54,7 +54,6 @@ func TestGoalCLIWholeLargeInputAndHistory(t *testing.T) {
 		t.Fatal("revision lost identity/history/fields", err)
 	}
 	before, _ := os.ReadFile(filepath.Join(cfg.Loop.StateDir, control.GoalName))
-	// A third full revision exceeds the unchanged 1 MiB history cap.
 	if c, _, e := f.run("goal", "revise", "--id", id, "--revision", "2", "--file", input); c == exitOK || !strings.Contains(e, "history exceeds maximum size") {
 		t.Fatal("store cap changed", e)
 	}

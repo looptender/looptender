@@ -10,35 +10,16 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// laneModelsStatus is what the direct lanes of a BB loop were started with,
-// from lane-models.json: counts by provider, model and effort level, each as
-// BB reported it in a structured field of the lane's first turn request. It
-// is evidence for a person. Nothing reads it to decide anything, and it says
-// nothing about a model or effort changed after a lane started.
-//
-// Availability is recorded, or unavailable with Reason record_unreadable
-// when the file cannot be read or is not this build's: the counts are then
-// absent. The object is absent for a loop with no record: one that is not a
-// BB loop, has had no direct lane, or has not been checked by a build that
-// keeps the record.
 type laneModelsStatus struct {
-	Availability string `json:"availability"`
-	Reason       string `json:"reason,omitempty"`
-	// CheckedAt is the last check that reconciled the record with a
-	// complete listing of direct lanes.
-	CheckedAt *time.Time `json:"checkedAt,omitempty"`
-	// Lanes is the number of direct lanes on record. NotReported counts
-	// those whose model BB did not report; they are also the ByModel rows
-	// with an empty model.
-	Lanes       *int             `json:"lanes,omitempty"`
-	NotReported *int             `json:"notReported,omitempty"`
-	ByModel     []laneModelCount `json:"byModel,omitempty"`
-	// Source names where the values come from, in fixed words.
-	Source string `json:"source,omitempty"`
+	Availability string           `json:"availability"`
+	Reason       string           `json:"reason,omitempty"`
+	CheckedAt    *time.Time       `json:"checkedAt,omitempty"`
+	Lanes        *int             `json:"lanes,omitempty"`
+	NotReported  *int             `json:"notReported,omitempty"`
+	ByModel      []laneModelCount `json:"byModel,omitempty"`
+	Source       string           `json:"source,omitempty"`
 }
 
-// laneModelCount is the lanes started with one provider, model and effort.
-// An empty field was not reported.
 type laneModelCount struct {
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
@@ -48,8 +29,6 @@ type laneModelCount struct {
 
 const laneModelsSource = "each lane's first turn request, as BB reported it; a later change of model or effort is not seen"
 
-// describeLaneModels turns the record into counts. Rows are ordered by
-// count, largest first, then provider, model and effort.
 func describeLaneModels(f *state.LaneModels, err error) *laneModelsStatus {
 	if err != nil {
 		return &laneModelsStatus{Availability: "unavailable", Reason: "record_unreadable"}
@@ -90,8 +69,6 @@ func loadLaneModelsStatus(stateDir string) *laneModelsStatus {
 	return describeLaneModels(state.LoadLaneModels(stateDir))
 }
 
-// laneModelLabel words one row: provider, model and effort, with "not
-// reported" for each that is missing.
 func laneModelLabel(c laneModelCount) string {
 	or := func(s string) string {
 		if s == "" {

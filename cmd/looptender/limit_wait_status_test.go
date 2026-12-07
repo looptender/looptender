@@ -24,7 +24,6 @@ func TestStatusShowsARecordedLongLimitWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	// An enabled loop: a held one shows its recorded wait as from before the hold.
 	if _, err := control.Update(f.state, func(c *control.File) { c.Enabled = true }); err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +41,6 @@ func TestStatusShowsARecordedLongLimitWait(t *testing.T) {
 		}
 		return out.String(), v.LimitWait
 	}
-	// Nothing recorded: the configured threshold and subscription are still shown in JSON.
 	text, _ := run(false)
 	_, view := run(true)
 	if strings.Contains(text, "long limit wait") || view.State != "none" || view.ReportWaitAfter != "6h0m0s" || view.Target != "" {
@@ -76,7 +74,6 @@ func TestStatusShowsARecordedLongLimitWait(t *testing.T) {
 			t.Fatal("status changed state.json")
 		}
 	}
-	// A malformed record is not presented as a wait.
 	if got := describeLimitWait(&state.LimitWaitReport{Outcome: state.LimitWaitRequested}, cfg.Loop, "", now); got.State != "none" {
 		t.Fatalf("%+v", got)
 	}
@@ -92,7 +89,6 @@ func TestTimelineShowsTheLongLimitWaitReport(t *testing.T) {
 			Cause: "limit_failover_disabled", LimitWaitReport: mark, ControlBefore: on, ControlAfter: on, Observation: incident.Observation{Availability: "observed", State: "error", ErrorClass: "rate_limit"},
 			Probes: incident.Probes{Availability: "captured"}, Decisions: incident.Decisions{Availability: "captured"}})
 	}
-	// An unknown marker is not stored as a report.
 	appendTimelineRecord(t, dir, incident.Record{Kind: "tick", CheckStartedAt: now, Action: "none", Outcome: "succeeded", LimitWaitReport: "PRIVATE_MARKER", ControlBefore: on, ControlAfter: on})
 	all := timelineJSON(t, dir)
 	if all.SchemaVersion != 10 || all.Summary.LastLimitWaitReport == nil || all.Summary.LastLimitWaitReport.Sequence != 7 || all.Summary.LimitWaitChecks != 8 {
@@ -108,7 +104,6 @@ func TestTimelineShowsTheLongLimitWaitReport(t *testing.T) {
 			t.Fatalf("%v %s", e.Kinds, e.Description)
 		}
 	}
-	// The checks between the reports still collapse; a reporting check never does.
 	if !reflect.DeepEqual(timelineSequences(all), []uint64{1, 2, 4, 5, 6, 7, 8, 9}) {
 		t.Fatalf("%v", timelineSequences(all))
 	}

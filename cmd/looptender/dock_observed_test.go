@@ -16,9 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// An observed sessionpipe target is marked observed in status, the dock and
-// the panel list, and its can never offers stop: pause and resume change only
-// whether looptender checks the session.
 func TestDockSaysAnObservedTargetIsNeverWoken(t *testing.T) {
 	observed := func(s *statusOut) {
 		s.TargetAgent = refOf(config.Agent{Adapter: config.SessionpipeAdapter, Provider: config.SessionpipeAdapter,
@@ -46,7 +43,6 @@ func TestDockSaysAnObservedTargetIsNeverWoken(t *testing.T) {
 			t.Errorf("%s: panel list %+v", tc.name, list)
 		}
 	}
-	// An ordinary target keeps stop.
 	l, _ := projectDockLoop(dockEvidence{controls: &clientControls{Enabled: true}}.input(), dockNow, defaultStaleAfter, false)
 	if !reflect.DeepEqual(l.Can, []string{"pause", "stop", "archive"}) || l.Observed {
 		t.Errorf("an ordinary target: can %v observed %v", l.Can, l.Observed)
@@ -65,7 +61,6 @@ func slicesContain(s []string, v string) bool {
 	return false
 }
 
-// status prints that the target is observed and that no task is sent.
 func TestStatusSaysAnObservedTargetIsNeverWoken(t *testing.T) {
 	dir := t.TempDir()
 	cfg := filepath.Join(dir, "looptender.yaml")
@@ -91,9 +86,6 @@ func TestStatusSaysAnObservedTargetIsNeverWoken(t *testing.T) {
 	}
 }
 
-// A wake_only observed loop surfaces observedWakes and sessionpipeWake in the
-// dock and panel list, gives honest hold advice that resume does not send, and
-// titles panel reviews as "Pause checking" / "Resume checking".
 func TestDockObservedWakeHoldAdviceAndReviewWording(t *testing.T) {
 	wakeUntil := dockNow.Add(time.Hour)
 	for _, wakes := range []bool{false, true} {
@@ -139,7 +131,6 @@ func TestDockObservedWakeHoldAdviceAndReviewWording(t *testing.T) {
 			t.Fatalf("wakes=%v: panelListLoop=%+v", wakes, list.Loops)
 		}
 
-		// Panel review wording for pause and resume.
 		pl := panelLoop{dockLoop: l}
 		pausePrev := panelPreviewOf("pause", pl, control.File{Enabled: true}, dockNow.Add(2*time.Minute), dockNow)
 		if pausePrev.Title != "Pause checking "+l.Name+"?" || pausePrev.Confirm != "Pause checking "+l.Name {
@@ -162,7 +153,6 @@ func TestDockObservedWakeHoldAdviceAndReviewWording(t *testing.T) {
 		}
 	}
 
-	// Table check for other hold causes on an observed loop (input, note, generic).
 	for _, tc := range []struct {
 		name  string
 		wakes bool

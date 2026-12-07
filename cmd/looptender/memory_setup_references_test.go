@@ -17,7 +17,6 @@ import (
 	"testing"
 )
 
-// Independent documented identity encoding, not a comparison against output.
 func setupReferenceOracle(parts ...string) string {
 	b, _ := json.Marshal(parts)
 	h := sha256.Sum256(b)
@@ -139,8 +138,6 @@ func TestMemoryInventorySetupReferencesProjection(t *testing.T) {
 			}
 		}
 	}
-	// Locally complete enumeration with an unresolved selection still cannot
-	// become combined config coverage; the command copies canonical decisions.
 	r.Producer.EnumerationComplete = true
 	r.Producer.UnresolvedSelection = true
 	r.EnumerationComplete = true
@@ -369,7 +366,6 @@ func TestMemoryInventorySetupReferencesSelectionBinding(t *testing.T) {
 	if !ok {
 		t.Fatal(preview.Upgrade)
 	}
-	// Independently verify the optional layer binds the exact legacy token.
 	wrapped, _ := json.Marshal(map[string]string{"Domain": "looptender-memory-upgrade-reference-selection-v1", "Legacy": legacy.Upgrade.Private.Expect, "ReferenceSelection": digest})
 	want := sha256.Sum256(wrapped)
 	if preview.Upgrade.Private.Expect != hex.EncodeToString(want[:]) {
@@ -445,7 +441,6 @@ func TestMemoryInventorySetupReferencesSelectionBinding(t *testing.T) {
 	if _, err := memorySetupReferenceDigest(bad); err == nil {
 		t.Fatal("unvalidated selection hashed")
 	}
-	// Missing or unreadable selections emit no config references, but still bind.
 	zero := setupReferenceComposite(t, original)
 	if len(zero.Producer.References) != 0 || zero.EnumerationComplete {
 		t.Fatal("failed-source fixture invalid")
@@ -461,8 +456,6 @@ func TestMemoryInventorySetupReferencesUpgradeCommand(t *testing.T) {
 	calls := 0
 	deps.captureReferences = func(ctx context.Context, q memoryReferenceRequest) (memoryReferenceInventoryResult, error) {
 		calls++
-		// Actual composite with failed, zero-reference roots. Upgrade target is the
-		// original explicit config, captured once by the canonical strict collector.
 		a := memoryReferenceAccess()
 		a.lstat = func(string) (os.FileInfo, error) { return nil, os.ErrPermission }
 		return captureMemoryReferenceInventory(ctx, q, a)
@@ -613,8 +606,6 @@ func TestMemoryInventorySetupReferencesPartialAndAbsent(t *testing.T) {
 			}
 		}
 	}
-	// Lossless private provenance and a valid late occurrence survive partial
-	// enumeration; no invalid raw name becomes an admitted configuration path.
 	for i, raw := range [][]byte{{0xff}, {0xfe}} {
 		encoded := base64.StdEncoding.EncodeToString(raw)
 		r.Producer.Observations = append(r.Producer.Observations, memoryReferenceObservation{Ref: setupReferenceOracle("memory_reference_entry_v1", "root", encoded), Kind: "setup_entry", Status: "unavailable", Reasons: []string{"invalid_entry_name", "cancelled"}, ParentRef: "root", RawNameBase64: encoded})
@@ -646,10 +637,6 @@ func TestMemoryInventorySetupReferencesPartialAndAbsent(t *testing.T) {
 }
 
 func TestMemoryInventorySetupReferencesMetadataOverflow(t *testing.T) {
-	// Acquisition is trapped: use an uncreated fictional path of fixed byte
-	// length so repeated host fields cannot vary with the runner's TMPDIR.
-	// Verify both OS root literals remain printable ASCII and yield exact
-	// 64-byte paths (guarding against accidental control-character escapes).
 	rootLiterals := []struct {
 		root string
 		sep  string
@@ -688,8 +675,6 @@ func TestMemoryInventorySetupReferencesMetadataOverflow(t *testing.T) {
 		for i := 0; i < services; i++ {
 			selection.Services = append(selection.Services, filepath.Join(base, fmt.Sprintf("s%04d", i)))
 		}
-		// The flag lists fit separately. In the combined case each canonical
-		// selection also fits alone; only their combined metadata exceeds the bound.
 		if !referenceFits(selection.Roots, inventoryMetadataMax) || !referenceFits(selection.Services, inventoryMetadataMax) {
 			t.Fatal("fixture only exercises flag-list bounds")
 		}
@@ -835,10 +820,6 @@ func TestMemoryInventorySetupReferencesConstructionRefusal(t *testing.T) {
 	}
 }
 
-// The running size Set keeps must decide exactly as encoding the whole list
-// does: the same last path accepted, the same next one refused, and a list
-// filled to the byte still accepted. Paths carry characters JSON escapes, so
-// a size taken from the raw string instead of its encoding fails here.
 func TestMemoryInventorySetupReferencesPathBoundMatchesWholeListEncoding(t *testing.T) {
 	root := "/fictional"
 	if runtime.GOOS == "windows" {
@@ -854,14 +835,11 @@ func TestMemoryInventorySetupReferencesPathBoundMatchesWholeListEncoding(t *test
 			break
 		}
 	}
-	// Fill to exactly the limit with one ASCII path, which encodes as its
-	// length plus two quotes, after a one-byte separator. Drop paths first
-	// until there is room for one.
 	prefix := root + string(filepath.Separator)
 	room := 0
 	for {
 		whole, _ := json.Marshal(p.paths)
-		room = inventoryMetadataMax - (len(whole) + 1) - strings.Count(prefix, `\`) // a backslash encodes as two bytes
+		room = inventoryMetadataMax - (len(whole) + 1) - strings.Count(prefix, `\`)
 		if room >= 64 {
 			break
 		}

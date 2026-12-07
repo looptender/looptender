@@ -14,9 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// These run on every platform, Windows included, where a reader must never
-// block the rename that replaces the list.
-
 const routeEditPortableList = "version: 1\r\nroutes:\r\n  # First.\r\n  - {id: first, provider: codex, model: example-codex, group: codex-a, enter: headless}\r\n  - {id: second, provider: codex, model: example-codex, group: codex-b, enter: headless}\r\n"
 
 func routeEditPortable(t *testing.T) (string, func(args ...string) (int, routeChangeOut)) {
@@ -103,8 +100,6 @@ func TestRouteEditReplacesTheListWhileItIsRead(t *testing.T) {
 	}
 }
 
-// timelineOps lists the route_change events in a loop's timeline, as
-// operation/caller.
 func timelineOps(t *testing.T, cfg string) []string {
 	t.Helper()
 	var out, errb bytes.Buffer
@@ -124,8 +119,6 @@ func timelineOps(t *testing.T, cfg string) []string {
 	return ops
 }
 
-// The keepgoing.yaml edits of follow-standard and own keep a byte order mark,
-// \r\n line endings and a comment on the changed line, on every platform.
 func TestRouteEditSwitchesTheRoutesLineWithCRLFAndBOM(t *testing.T) {
 	own := "\xef\xbb\xbfversion: 1\r\nloop:\r\n  name: example-loop\r\n  fallbacks: fallbacks.yaml # mine\r\n  prompt: Continue.\r\n"
 	got, ok := setLoopRoutes([]byte(own), true, "")

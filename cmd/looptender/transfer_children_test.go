@@ -15,18 +15,14 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// childBB is a fake bb for transfer apply with child threads: thread show
-// for the two loop threads and each child, list by parent, and update.
 type childBB struct {
 	t        *testing.T
-	parent   map[string]string // child -> parent
+	parent   map[string]string
 	archived map[string]bool
 	provider map[string]string
 	updates  []string
-	// onUpdate runs before each update.
 	onUpdate func(child string)
-	// ignore makes bb answer success without moving the child.
-	ignore map[string]bool
+	ignore   map[string]bool
 }
 
 func newChildBB(t *testing.T, live, archived int) *childBB {
@@ -98,11 +94,8 @@ func applyWithChildren(t *testing.T, path string, b *childBB, step func(string) 
 	return code, out.String()
 }
 
-// Apply moves the source's live children to the destination once the
-// transfer has finished, says so in counts, and leaves the loop held.
 func TestTransferApplyMovesChildThreads(t *testing.T) {
 	path, dir := transferApplyFixture(t)
-	// A loop not stopped or completed, so the moved note shows.
 	control.Update(dir, func(c *control.File) { c.Stop, c.Completed, c.Paused, c.Note = false, false, false, "" })
 	b := newChildBB(t, 3, 1)
 	code, out := applyWithChildren(t, path, b, nil, "apply", "--from", "thr_source", "--thread", "thr_destination", "--json")
@@ -124,7 +117,6 @@ func TestTransferApplyMovesChildThreads(t *testing.T) {
 	if !c.AwaitingUser || c.BBTarget != "thr_destination" || st.ChildMove == nil || !strings.HasPrefix(st.ChildMove.Transfer, "move_") || st.ChildMove.Candidate != "" {
 		t.Fatalf("%+v %+v", c, st.ChildMove)
 	}
-	// The moved note and the status line say it, in counts.
 	m := movedOf(c, st)
 	if m == nil || !strings.Contains(m.Text, "3 child thread(s) moved to the new thread.") || m.ChildrenMoved != 3 {
 		t.Fatalf("%+v", m)
@@ -134,8 +126,6 @@ func TestTransferApplyMovesChildThreads(t *testing.T) {
 	if !strings.Contains(w.String(), "moved to the thread that took over at the transfer of") {
 		t.Fatal(w.String())
 	}
-	// Recover after it finished is idempotent: nothing more is asked of bb.
-	// It runs as a person (the old thread no longer owns the loop).
 	t.Setenv("BB_THREAD_ID", "")
 	code, out = applyWithChildren(t, path, b, nil, "recover", "--id", st.ChildMove.Transfer)
 	if code != exitOK || len(b.updates) != 3 || !strings.Contains(out, "already finished") {
@@ -143,7 +133,6 @@ func TestTransferApplyMovesChildThreads(t *testing.T) {
 	}
 }
 
-// --leave-children moves nothing, and recover keeps that choice.
 func TestTransferApplyCanLeaveChildThreads(t *testing.T) {
 	path, dir := transferApplyFixture(t)
 	b := newChildBB(t, 2, 0)
@@ -162,8 +151,6 @@ func TestTransferApplyCanLeaveChildThreads(t *testing.T) {
 	}
 }
 
-// An apply interrupted before the transfer finished moves no child; recover
-// finishes the transfer and then the children.
 func TestTransferRecoverMovesChildrenAfterAnInterruptedApply(t *testing.T) {
 	for _, boundary := range []string{"held", "state", "config"} {
 		t.Run(boundary, func(t *testing.T) {
@@ -187,9 +174,6 @@ func TestTransferRecoverMovesChildrenAfterAnInterruptedApply(t *testing.T) {
 	}
 }
 
-// A control write after the transfer (a pause, a resume) ends the moves;
-// recover continues them. A child bb said it moved but did not is retried,
-// not counted.
 func TestTransferChildMovesEndOnAControlWriteAndRecover(t *testing.T) {
 	path, dir := transferApplyFixture(t)
 	b := newChildBB(t, 4, 0)
@@ -218,8 +202,6 @@ func TestTransferChildMovesEndOnAControlWriteAndRecover(t *testing.T) {
 	}
 }
 
-// A recorded move whose destination is not the thread the loop is bound to
-// is dropped by recover, and nothing is moved.
 func TestTransferChildMoveRecordIsTiedToTheDestination(t *testing.T) {
 	path, dir := transferApplyFixture(t)
 	b := newChildBB(t, 2, 0)
@@ -239,8 +221,6 @@ func TestTransferChildMoveRecordIsTiedToTheDestination(t *testing.T) {
 	}
 }
 
-// Preview counts what apply would move and how many children are on a
-// provider other than the destination's, with no child IDs or titles.
 func TestTransferPreviewCountsChildThreads(t *testing.T) {
 	path, dir := transferFixture(t)
 	control.Save(dir, control.File{Enabled: true, Ownership: &control.Ownership{ThreadID: "thr_source", Generation: 1}})
@@ -256,20 +236,16 @@ func TestTransferPreviewCountsChildThreads(t *testing.T) {
 	}
 }
 
-// Review follow-up: once the transfer has finished, only the loop's current
-// owner (or a terminal) may continue its child move; --take-over from the
-// destination gives no authority on that path.
 func TestFinishedTransferChildMoveNeedsTheCurrentOwner(t *testing.T) {
 	path, dir := transferApplyFixture(t)
 	b := newChildBB(t, 2, 0)
-	b.onUpdate = func(string) { control.Update(dir, func(c *control.File) { c.Paused = true }) } // end the moves at once
+	b.onUpdate = func(string) { control.Update(dir, func(c *control.File) { c.Paused = true }) }
 	if code, out := applyWithChildren(t, path, b, nil, "apply", "--from", "thr_source", "--thread", "thr_destination"); code != exitOK {
 		t.Fatal(code, out)
 	}
 	b.onUpdate = nil
 	st, _ := state.Load(dir)
 	id := st.ChildMove.Transfer
-	// Someone else takes the loop over after the transfer.
 	control.Update(dir, func(c *control.File) { control.ClaimOwner(c, "thr_someone_else", true) })
 	t.Setenv("BB_THREAD_ID", "thr_destination")
 	code, out := applyWithChildren(t, path, b, nil, "recover", "--id", id, "--take-over")
@@ -282,14 +258,12 @@ func TestFinishedTransferChildMoveNeedsTheCurrentOwner(t *testing.T) {
 	}
 }
 
-// Review follow-up: the preview's child reads share one time limit; what is
-// not read in time counts as provider unknown.
 func TestTransferPreviewChildReadsAreBounded(t *testing.T) {
 	path, dir := transferFixture(t)
 	control.Save(dir, control.File{Enabled: true, Ownership: &control.Ownership{ThreadID: "thr_source", Generation: 1}})
 	state.Save(dir, state.File{ActiveTarget: state.Primary})
 	old := previewChildrenBudget
-	previewChildrenBudget = -time.Second // already spent: cancelled at once on every platform
+	previewChildrenBudget = -time.Second
 	t.Cleanup(func() { previewChildrenBudget = old })
 	b := newChildBB(t, 3, 0)
 	_, r, _ := runTransfer(t, path, b.run())

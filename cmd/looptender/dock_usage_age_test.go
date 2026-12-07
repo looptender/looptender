@@ -13,14 +13,11 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// A usage reading is old when it is older than the panel's stale-after,
-// whatever its windows say; that every window has reset since is a separate
-// state. The report names the age of the oldest old reading it shows.
 func TestDockMarksOldUsageReadingsApartFromEndedWindows(t *testing.T) {
 	type reading struct {
 		loop    string
 		age     time.Duration
-		resetIn time.Duration // from now; negative when the window has ended
+		resetIn time.Duration
 	}
 	build := func(staleAfter time.Duration, readings ...reading) dockReport {
 		var inputs []dockInput
@@ -28,7 +25,6 @@ func TestDockMarksOldUsageReadingsApartFromEndedWindows(t *testing.T) {
 			in := dockEvidence{controls: &clientControls{Enabled: true}}.input()
 			in.Entry = registry.Entry{ID: fmt.Sprintf("loop_%032x", n+1), Loop: x.loop}
 			c := config.Candidate{ID: state.Primary}
-			// A group of its own per loop, so each reading is its own route.
 			c.Adapter, c.Provider, c.Group = "bb", "example", "group-"+x.loop
 			in.Chain = &dockChainInput{Primary: c}
 			read, reset := dockNow.Add(-x.age), dockNow.Add(x.resetIn)
@@ -46,7 +42,6 @@ func TestDockMarksOldUsageReadingsApartFromEndedWindows(t *testing.T) {
 		t.Helper()
 		l := dockLoopNamed(t, r, loop)
 		u := l.Chain.Entries[0].Usage
-		// The route and the account line carry the same reading, marked the same way.
 		for _, x := range r.Routes {
 			if x.Key == l.Chain.Entries[0].Route && (x.Usage.Old != u.Old || x.Usage.Availability != u.Availability) {
 				t.Errorf("%s: route usage %+v, loop usage %+v", loop, x.Usage, u)
@@ -63,11 +58,9 @@ func TestDockMarksOldUsageReadingsApartFromEndedWindows(t *testing.T) {
 	if u := usage(r, "example-fresh"); u.Availability != "available" || u.Old {
 		t.Errorf("fresh reading: %+v", u)
 	}
-	// 27 h old, its window still current: old, still available.
 	if u := usage(r, "example-old"); u.Availability != "available" || !u.Old || u.Windows[0].Stale {
 		t.Errorf("old reading: %+v", u)
 	}
-	// Recent, but its only window has ended: stale availability, not old.
 	if u := usage(r, "example-ended"); u.Availability != "stale" || u.Old || !u.Windows[0].Stale {
 		t.Errorf("ended reading: %+v", u)
 	}
@@ -75,17 +68,13 @@ func TestDockMarksOldUsageReadingsApartFromEndedWindows(t *testing.T) {
 		t.Errorf("oldest usage age %v", r.OldestUsageAgeSeconds)
 	}
 
-	// The threshold is the panel's stale-after, not a fixed one.
 	if u := usage(build(5*time.Minute, reading{"example-fresh", 10 * time.Minute, 48 * time.Hour}), "example-fresh"); !u.Old {
 		t.Errorf("10 min reading with a 5 min stale-after: %+v", u)
 	}
-	// At exactly stale-after a reading is not yet old, as for a check.
 	if u := usage(build(time.Hour, reading{"example-edge", time.Hour, 48 * time.Hour}), "example-edge"); u.Old {
 		t.Errorf("reading at stale-after: %+v", u)
 	}
 
-	// With no old reading, the report carries no age for the header, and the
-	// field is absent from the data rather than zero.
 	fresh := build(defaultStaleAfter, reading{"example-fresh", 10 * time.Minute, 48 * time.Hour})
 	if fresh.OldestUsageAgeSeconds != nil {
 		t.Errorf("oldest usage age %d with no old reading", *fresh.OldestUsageAgeSeconds)
@@ -106,10 +95,6 @@ func TestDockMarksOldUsageReadingsApartFromEndedWindows(t *testing.T) {
 	}
 }
 
-// An old reading needs a person only when it leaves a question open: a
-// current window at 70% to 99% when read, no current window used up, and the
-// route or account it is shown on not already at a usage limit. Age alone, an
-// ended window, a used-up window or a place at a limit never does.
 func TestDockOldUsageNeedsPersonOnlyNearLimit(t *testing.T) {
 	age := func(d time.Duration) *int64 { s := int64(d / time.Second); return &s }
 	win := func(pct int, ended bool) dockUsageWindow {
@@ -119,7 +104,7 @@ func TestDockOldUsageNeedsPersonOnlyNearLimit(t *testing.T) {
 		name    string
 		age     time.Duration
 		windows []dockUsageWindow
-		limit   bool // the route carries attention "limit"
+		limit   bool
 		old     bool
 		needs   bool
 		ageNote string
@@ -164,10 +149,6 @@ func TestDockOldUsageNeedsPersonOnlyNearLimit(t *testing.T) {
 	}
 }
 
-// The header's usage age comes only from loops still in use. A reading shown
-// on an archived or stopped loop, or on a route only such loops name, is
-// marked old where it is shown but leaves the header alone: nothing reads it
-// again, so it would keep the header weeks old for as long as the loop is kept.
 func TestDockOldUsageHeaderIgnoresInactiveLoops(t *testing.T) {
 	age := func(d time.Duration) *int64 { s := int64(d / time.Second); return &s }
 	reading := func(d time.Duration) dockUsageTarget {
@@ -195,12 +176,10 @@ func TestDockOldUsageHeaderIgnoresInactiveLoops(t *testing.T) {
 		}
 		t.Fatalf("header age %d s, want the live loop's %d s", got, *age(hours))
 	}
-	// Each copy is still marked old where it is shown.
 	if !r.Loops[0].Chain.Entries[0].Usage.Old || !r.Routes[0].Usage.Old || !r.Routes[1].Usage.Old {
 		t.Errorf("inactive readings not marked old where shown")
 	}
 
-	// With only inactive loops, the header says nothing about usage age.
 	r.Loops, r.Routes, r.OldestUsageAgeSeconds = r.Loops[:2], r.Routes[:2], nil
 	dockMarkOldUsage(&r, defaultStaleAfter)
 	if r.OldestUsageAgeSeconds != nil {

@@ -21,22 +21,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Switching a loop between the standard list and a list of its own.
-//
-// follow-standard replaces loop.fallbacks with loop.routes: standard (or adds
-// it to a loop with no other routes). The loop's fallbacks file is kept and
-// no longer read. Check results and sessions recorded under the ids the
-// standard list gives the loop are cleared first, so nothing recorded for a
-// route of the loop's own can count for a standard route that shares its id.
-//
-// own copies the routes the standard list resolves to for this loop into a
-// new fallbacks file beside the configuration file, exactly as resolved, and points
-// loop.fallbacks at it. The loop's recorded check results stay: they are for
-// the same routes.
-//
-// Either way only the configuration file's routes lines change, and the loop must be
-// on its first route, or for own on a route the list still holds.
-
 const routesFollowUsage = `Switch a loop between the standard route list and a list of its own.
 
 Usage:
@@ -107,8 +91,6 @@ func routesFollow(e env, op string, args []string, input io.Reader) int {
 		printRouteSource(e, o)
 		return code
 	}
-	// A reviewed apply goes straight to the lock, where the plan is made
-	// again and compared: a no-op or a refusal there is review_again too.
 	if req.expect == "" {
 		preview, code := routeSourceChange(req, path, *file, false)
 		if preview.Outcome != "preview" || *dryRun {
@@ -150,13 +132,12 @@ func routesFollow(e env, op string, args []string, input io.Reader) int {
 	return out(done, code)
 }
 
-// sourcePlan is a planned switch. Nothing in it has been written.
 type sourcePlan struct {
 	cfg           *config.Config
 	configYAML    []byte
-	fallbacksPath string // own: the new file
+	fallbacksPath string
 	fallbacksYAML []byte
-	clear         []string // follow-standard: ids whose records are cleared
+	clear         []string
 	out           routeChangeOut
 }
 
@@ -185,7 +166,7 @@ func routeSourceChange(req routeChangeRequest, path, file string, apply bool) (r
 		if apply || !req.dryRun || !onlyNotOwner(cfg) {
 			return routeChangeRefused(req, allowedRefusal(err)), code
 		}
-		notOwner = true // a dry run writes nothing: shown, and said so
+		notOwner = true
 	}
 	p, ref := planRouteSource(req, cfg, file)
 	if ref != nil {
@@ -218,8 +199,6 @@ func routeSourceChange(req routeChangeRequest, path, file string, apply bool) (r
 		}
 		return routeReviewAgain(p.out), exitSkipped
 	}
-	// Under the lock the plan is made again from what is on disk now, and
-	// must be the one reviewed.
 	fresh, err := config.Load(cfg.Path())
 	if err != nil {
 		return routeReviewAgain(p.out), exitSkipped
@@ -294,10 +273,6 @@ func planRouteSource(req routeChangeRequest, cfg *config.Config, file string) (*
 		loop := l
 		loop.Fallbacks, loop.Routes = "", config.RoutesStandard
 		after, skipped = r.Resolve(loop)
-		// Every id in the list, not only those that apply now: a route
-		// switched off, left out for this loop, or not yet allowed can apply
-		// later (routes on, routes_allow), and must not inherit what the
-		// loop recorded for a route of its own with that id.
 		for _, rt := range r.Routes {
 			left, err := findFallbackLeftovers(cfg, rt.ID)
 			if err != nil {
@@ -311,12 +286,8 @@ func planRouteSource(req routeChangeRequest, cfg *config.Config, file string) (*
 		if !ok {
 			return nil, refuseRoute("edit_by_hand", "The configuration file's loop section cannot be changed line by line; set loop.routes: standard by hand.")
 		}
-		// Guided setup also turns handoff on for rate limits, as init does,
-		// but only when it is off: a setting of the loop's own is kept.
 		handoffOn := req.handoff && len(l.Errors.FailoverOn) == 0
 		if handoffOn {
-			// Only an inline list is changed, keeping the line; any other
-			// form is left to a person rather than re-emitting the file.
 			next, ok := setInlineFailoverOn(edited, []string{"rate_limit"})
 			if !ok {
 				return nil, refuseRoute("edit_by_hand", "The configuration file's errors.failover_on is not written as an inline list, so it cannot be changed line by line; set it to [rate_limit] by hand.")
@@ -382,9 +353,6 @@ func planRouteSource(req routeChangeRequest, cfg *config.Config, file string) (*
 			return nil, refuseRoute("edit_by_hand", "The configuration file's loop section cannot be changed line by line; set loop.fallbacks by hand.")
 		}
 		p.configYAML = edited
-		// The files as they would be must load as the loop will load them:
-		// config.Load also checks what a parse does not, such as a tick
-		// timeout too short for the copied probe timeout.
 		switch msg, ran := loadsAsWritten(cfg.Path(), edited, file, p.fallbacksYAML); {
 		case !ran:
 			return nil, refuseRoute("not_possible", "The check that the loop would load with its own copy of the routes could not run, so nothing is written: %s.", msg)
@@ -397,8 +365,6 @@ func planRouteSource(req routeChangeRequest, cfg *config.Config, file string) (*
 		return nil, refuseRoute("usage", "unknown change %q", req.op)
 	}
 	if o.Outcome == "preview" {
-		// Following the standard list may switch on routes the loop's model
-		// policy does not allow; its own routes outside it do not block.
 		if err := modelPolicyRefusal(l.ModelPolicy, policyNewlyOutside(l.ModelPolicy, cfg.FallbackSet, after)); err != nil {
 			return nil, refuseRoute("model_policy", "%v", err)
 		}
@@ -414,7 +380,6 @@ func planRouteSource(req routeChangeRequest, cfg *config.Config, file string) (*
 		}
 		v.NoRouteApplies = len(v.After) == 0
 		if after != nil {
-			// As it will be: after the planned clear.
 			v.BelowMinHealthy = belowMinHealthy(cfg, after, after.Redundancy.MinHealthy, current, req.now, p.clear...)
 		}
 		o.Loops = append(o.Loops, v)
@@ -432,8 +397,6 @@ func planRouteSource(req routeChangeRequest, cfg *config.Config, file string) (*
 	return p, nil
 }
 
-// sameLoopAfterEdit reports whether edited parses to the configuration raw
-// parses to, changed only as change says.
 func sameLoopAfterEdit(raw, edited []byte, change func(*config.Loop)) bool {
 	before, err := config.Parse(raw)
 	if err != nil {
@@ -447,10 +410,6 @@ func sameLoopAfterEdit(raw, edited []byte, change func(*config.Loop)) bool {
 	return reflect.DeepEqual(before, after)
 }
 
-// setLoopRoutes changes only the lines of keepgoing.yaml that say where the
-// loop's other routes come from. toStandard replaces loop.fallbacks with
-// loop.routes: standard, or adds that line below loop.name; otherwise
-// loop.routes becomes loop.fallbacks: file and loop.routes_allow is removed.
 func setLoopRoutes(raw []byte, toStandard bool, file string) ([]byte, bool) {
 	var doc yaml.Node
 	if yaml.Unmarshal(raw, &doc) != nil {
@@ -477,8 +436,6 @@ func setLoopRoutes(raw []byte, toStandard bool, file string) ([]byte, bool) {
 		}
 		return -1, nil, nil
 	}
-	// replace puts text in place of a key whose value is one scalar on its
-	// line, keeping the indentation and a comment after it.
 	replace := func(k, v *yaml.Node, text string) bool {
 		l := k.Line - 1
 		if v.Kind != yaml.ScalarNode || v.Line != k.Line || l < 0 || l >= len(lines) {
@@ -493,8 +450,6 @@ func setLoopRoutes(raw []byte, toStandard bool, file string) ([]byte, bool) {
 		lines[l] = indent + text + comment + eol
 		return true
 	}
-	// end is the line after a loop key's value: the next key of the loop, or
-	// of the file, less blank and comment lines.
 	end := func(at int, k *yaml.Node) int {
 		limit := len(lines)
 		if at+2 < len(loop.Content) {
@@ -538,11 +493,6 @@ func setLoopRoutes(raw []byte, toStandard bool, file string) ([]byte, bool) {
 	return []byte(strings.Join(lines, "")), true
 }
 
-// writeRouteSource runs under the tick lock. For follow-standard the
-// records under the standard ids are cleared before keepgoing.yaml changes,
-// so a failure leaves the loop as it was, only with fewer recorded results.
-// For own the new fallbacks file is written first and removed again if
-// keepgoing.yaml cannot be changed.
 func writeRouteSource(p *sourcePlan) error {
 	for _, id := range p.clear {
 		if err := clearFallbackLeftovers(p.cfg, id); err != nil {
@@ -619,19 +569,10 @@ func printRouteSource(e env, o routeChangeOut) {
 	}
 }
 
-// ownCheckPrefix names the private directories own checks its copy in.
 const ownCheckPrefix = ".routes-own-"
 
-// ownCheckStale is how old a check directory must be to count as left by an
-// own that was killed: a check takes well under a second.
 const ownCheckStale = 10 * time.Minute
 
-// removeOwnCheckLeftovers removes check directories an earlier own left
-// beside keepgoing.yaml when it was killed. They may hold copies of the
-// configuration, environment values included. Only directories this user
-// owns, last changed more than ownCheckStale ago, are removed, so a check
-// another own is running now is left alone; a link or file with the name
-// is never touched.
 func removeOwnCheckLeftovers(cfgPath string) {
 	matches, _ := filepath.Glob(filepath.Join(filepath.Dir(cfgPath), ownCheckPrefix+"*"))
 	for _, m := range matches {
@@ -641,10 +582,6 @@ func removeOwnCheckLeftovers(cfgPath string) {
 	}
 }
 
-// loadsAsWritten loads the configuration and its new fallbacks file as they
-// would be written, from a private directory beside keepgoing.yaml under
-// the same names. It returns why the load fails, naming no path, or, with
-// ran false, why the check could not run.
 func loadsAsWritten(cfgPath string, configYAML []byte, file string, fallbacksYAML []byte) (string, bool) {
 	removeOwnCheckLeftovers(cfgPath)
 	dir, err := os.MkdirTemp(filepath.Dir(cfgPath), ownCheckPrefix+"*")

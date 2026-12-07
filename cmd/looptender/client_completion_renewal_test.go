@@ -125,7 +125,6 @@ func TestCompletionRenewalLegacyAndHistoricalBindings(t *testing.T) {
 			}
 			before, _ := control.Load(f.entry.StateDir)
 			stateBefore := resumeBytes(t, filepath.Join(f.entry.StateDir, state.FileName))
-			// Sidecars must remain untouched, even when old own-question evidence exists.
 			sentinel := filepath.Join(f.entry.StateDir, "selfhold.json")
 			resumeWrite(t, sentinel, []byte("historical-sidecar"))
 			p := f.prepare(t)
@@ -490,7 +489,6 @@ func TestCompletionRenewalUnsupportedPlatform(t *testing.T) {
 	if freezeSupported() {
 		t.Skip("unsupported-platform native fixture")
 	}
-	// Refuse before opening a request or creating a registry/state directory.
 	dir := filepath.Join(t.TempDir(), "not-created")
 	r, c := completionRenewal(context.Background(), dir, "loop_example", "prepare-completion-renewal", "missing", "", "", "", false, time.Now, renewalFaults{})
 	if c == 0 || len(r.Issues) != 1 || r.Issues[0] != "unsupported_platform" {
@@ -549,8 +547,6 @@ func TestCompletionRenewalNoContainerLossAndMapAliases(t *testing.T) {
 	if r, c := f.call("prepare-completion-renewal", "", "", renewalFaults{}); c == 0 {
 		t.Fatal("accepted a representation ordinary Save would collapse", r)
 	}
-	// State's map keys are data, but duplicate/escaped-equivalent map keys are
-	// still ambiguous; the state walker cannot defer this to json.Unmarshal.
 	for _, raw := range []string{`{"exactCut":{"example":1,"\u0065xample":2}}`, `{"exactCut":{"example":null}}`, `{"exactCut":{"example":1},"EXACTCUT":{}}`} {
 		var st state.File
 		if renewalDecode([]byte(raw), &st, true) == nil {
@@ -563,8 +559,6 @@ func TestCompletionRenewalNoContainerLossAndMapAliases(t *testing.T) {
 	}
 }
 
-// A new_thread candidate has no configured BB thread: the current supervised
-// target is the created identity in the strictly loaded state snapshot.
 func renewalCreatedTargetFixture(t *testing.T, owner bool) renewalFixture {
 	t.Helper()
 	f := newRenewalFixture(t)
@@ -589,7 +583,7 @@ candidates:
 	if !ok {
 		t.Fatal("invalid created-target fixture")
 	}
-	a := activeAgent(cfg) // only for the regular-file fixture equivalence assertion
+	a := activeAgent(cfg)
 	if a.BB == nil || a.BB.Thread != "thr_created_target" {
 		t.Fatal("fixture did not establish created target")
 	}
@@ -612,8 +606,6 @@ func TestCompletionRenewalCreatedTargetActor(t *testing.T) {
 				}
 				t.Setenv("BB_THREAD_ID", "thr_created_target")
 				before := resumeBytes(t, filepath.Join(f.entry.StateDir, control.FileName))
-				// A configured route lookup is insufficient even when the owner is the
-				// caller. Assert the actual guard independently of ticket staleness.
 				cfg, _ := clientConfig(f.entry)
 				var req renewalRequest
 				_ = json.Unmarshal(resumeBytes(t, f.request), &req)

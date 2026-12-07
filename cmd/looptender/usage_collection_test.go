@@ -43,7 +43,6 @@ func TestUsageCollectionRestartReplayAndFailure(t *testing.T) {
 	if err := collectUsage(ctx, cfg, now, pageFetch(first)); err != nil {
 		t.Fatal(err)
 	}
-	// Fresh function invocation reads the committed position after a restart.
 	calls := 0
 	fetch := func(_ context.Context, _, thread, after string) ([]byte, error) {
 		calls++
@@ -67,7 +66,6 @@ func TestUsageCollectionRestartReplayAndFailure(t *testing.T) {
 	if !strings.Contains(strings.Join(view.Trend, " "), "input 60") {
 		t.Fatal(view.Trend)
 	}
-	// A repeated page is rejected without recounting and the cursor survives.
 	if err := collectUsage(ctx, cfg, later.Add(5*time.Minute), pageFetch(collectionSample(20, 999, later))); err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +138,6 @@ func TestUsageCollectionResetsGapsAndBounds(t *testing.T) {
 	if !strings.Contains(strings.Join(view.Trend, " "), "input 10") {
 		t.Fatal(view.Trend)
 	}
-	// A retention gap ages out the old baseline; it never becomes a delta.
 	later := now.Add(25 * time.Hour)
 	r, err = applyUsagePage(r, usagePage{Samples: []usageSample{collectionSample(100, 999, later)}}, later)
 	if err != nil || len(r.Export.Samples) != 1 {
@@ -160,7 +157,6 @@ func TestUsageCollectionResetsGapsAndBounds(t *testing.T) {
 	if len(r.Export.Samples) != 128 || !r.FullPage {
 		t.Fatal("unbounded record", r)
 	}
-	// Future, unordered and conflicting pages must leave the committed cursor.
 	for _, samples := range [][]usageSample{{collectionSample(r.Cursor+1, 10, later.Add(time.Second))}, {collectionSample(r.Cursor+2, 10, later), collectionSample(r.Cursor+1, 11, later)}} {
 		if _, err = applyUsagePage(r, usagePage{Samples: samples}, later); err == nil {
 			t.Fatal("bad page accepted")

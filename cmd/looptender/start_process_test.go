@@ -23,20 +23,13 @@ import (
 	"github.com/looptender/looptender/internal/testexec"
 )
 
-// Build the real entrypoint and a local process fixture. No provider CLI is
-// available to this loop. This also exercises Windows detached pipe inheritance.
 func TestStartBackgroundProcess(t *testing.T) {
 	if runtime.GOOS != "windows" && runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		t.Skip("detached process integration")
 	}
 	dir := t.TempDir()
 	t.Setenv("BB_THREAD_ID", "thr_start_fixture")
-	// The child start this test covers; start_launch_unix_test.go covers the
-	// service-manager one with stand-ins.
 	t.Setenv(backgroundLaunchEnv, "child")
-	// Both programs are built here and run by this test. testexec runs each
-	// once as it is built, so a refusal by the host of a file it has not
-	// seen is retried there and never reaches an assertion below.
 	tools, err := testexec.NewDir(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +84,7 @@ loop:
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, bin, append(args, "-c", "keepgoing.yaml")...)
-		cmd.Dir = dir // Parent passes an absolute path to the detached child.
+		cmd.Dir = dir
 		out, err := cmd.CombinedOutput()
 		if err == nil {
 			return 0, string(out)
@@ -103,8 +96,6 @@ loop:
 		t.Fatalf("invoke: %v %s", err, out)
 		return -1, ""
 	}
-	// A child-side validation failure must return its error, never claim readiness
-	// or enable the loop. Restore the valid config before testing detachment.
 	if err := os.WriteFile(cfg, []byte(strings.ReplaceAll(contents, quote(fixtureBin), quote(filepath.Join(dir, "absent")))), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +105,6 @@ loop:
 	if ctl, err := control.Load(stateDir); err != nil || ctl.Enabled || ctl.Ownership != nil {
 		t.Fatalf("failed startup changed control: %+v %v", ctl, err)
 	}
-	// With --json the same failure is one object on stdout.
 	invokeJSON := func(args ...string) (int, map[string]any, string) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -159,7 +149,6 @@ loop:
 	t.Cleanup(func() {
 		_ = proc.Kill()
 		_ = proc.Release()
-		// Let Windows release inherited files before TempDir cleanup.
 		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 			l, err := lock.AcquireNamed(stateDir, lock.Daemon)
 			if err == nil {
@@ -169,8 +158,6 @@ loop:
 		}
 		t.Error("daemon did not release its process lock")
 	})
-	// Only synthetic files created by this test are eligible for failure output.
-	// Read before killing the child so live daemon evidence is still available.
 	t.Cleanup(func() {
 		if !t.Failed() {
 			return
@@ -242,11 +229,6 @@ loop:
 	if code, out := invoke("status", "--json"); code != 0 || !strings.Contains(out, `"responsive"`) {
 		t.Fatalf("status: %d %s", code, out)
 	}
-	// The launcher's process and pipes have exited; controls still reach the
-	// daemon, and stop overrides the preserved pause within a control cycle.
-	// A live daemon can contend for the diagnostic lock after a successful
-	// control save. Force that documented partial-success path instead of
-	// requiring a race-dependent zero exit. Never replay the control command.
 	for _, operation := range []string{"pause", "stop"} {
 		var diagnosticLock *lock.Lock
 		wait(operation+" diagnostic lock", func() bool {
@@ -271,9 +253,6 @@ loop:
 			t.Fatalf("%s did not preserve the saved hold/owner: %+v %v", operation, saved, err)
 		}
 		if operation == "pause" {
-			// Settle the repeated pause before stop, so a later checking phase
-			// cannot be the earlier pause pass. The daemon's ordinary interval
-			// is one hour; no unrelated pass should start during this test.
 			wait("saved pause observed and waiting", func() bool {
 				st, err := state.Load(stateDir)
 				info, queryErr := query()
@@ -282,24 +261,15 @@ loop:
 			})
 		}
 	}
-	// Check scheduling promptly, independently of OS subprocess startup latency.
-	// A fast completed stop also proves the control was handled. No provider
-	// work runs in the earlier hold.
 	wait("stop check started", func() bool {
 		info, err := query()
 		st, stateErr := state.Load(stateDir)
 		return (err == nil && info.Phase == "checking") || (stateErr == nil && st.StopRequestedSent)
 	})
-	// Observe and stop each have the configured adapter timeout. Completion is
-	// a separate assertion from noticing control within the five-second bound.
 	waitFor("stop marker", 2*config.DefaultProcessTimeout+5*time.Second, func() bool {
 		_, err := os.Stat(filepath.Join(dir, "stop"))
 		return err == nil
 	})
-	// The marker means the stop command entered, not that it exited. Allow
-	// its configured command deadline, then a bounded five seconds for the
-	// successful result to be synced and published. The separate five-second
-	// control-response assertion above stays independent of command duration.
 	loaded, err := config.Load(cfg)
 	if err != nil {
 		t.Fatal(err)

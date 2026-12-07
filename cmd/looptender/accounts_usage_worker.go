@@ -12,9 +12,6 @@ import (
 
 const accountUsageOwnerHello = "looptender-menu-usage-v1\n"
 
-// Internal foreground child protocol. A running menu owns stdin's write end;
-// EOF (including abrupt app death), extra input or cancellation ends the worker.
-// No detachment, service registration, implicit grant or output stream is added.
 func accountsUsageWorkerCommand(e env, args []string, input io.ReadCloser) int {
 	fs := flag.NewFlagSet("accounts usage-worker", flag.ContinueOnError)
 	fs.SetOutput(e.stderr)

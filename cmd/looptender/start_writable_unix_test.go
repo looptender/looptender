@@ -25,8 +25,6 @@ func skipIfRoot(t *testing.T) {
 	}
 }
 
-// lockDir makes dir (created if missing) readable but not writable, as a
-// sandbox that allows reads but not writes there would, until the test ends.
 func lockDir(t *testing.T, dir string) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -72,9 +70,6 @@ func TestProbeWritable(t *testing.T) {
 	noProbeLeft(t, dir)
 }
 
-// Start in both modes, and the daemon itself, refuse before writing anything
-// when a directory the daemon must write later cannot be written, and name
-// it. The control: with every directory writable, start runs the daemon.
 func TestStartRefusesWhereTheDaemonCannotWrite(t *testing.T) {
 	skipIfRoot(t)
 	for _, place := range []string{"state", "sessions", "registry", "registry parent"} {
@@ -95,8 +90,6 @@ func TestStartRefusesWhereTheDaemonCannotWrite(t *testing.T) {
 				} else {
 					lockDir(t, named)
 				}
-				// Bounded, so a missing guard fails here rather than running a
-				// daemon until the test binary times out.
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
 				var errs bytes.Buffer
@@ -149,9 +142,6 @@ func TestStartRefusesWhereTheDaemonCannotWrite(t *testing.T) {
 	})
 }
 
-// Doctor names a running daemon whose checks fail on the session claim as an
-// error of its own, and says it most likely runs in a sandbox when doctor can
-// write the claim directory itself.
 func TestDoctorReportsADaemonThatCannotTakeSessionClaims(t *testing.T) {
 	skipIfRoot(t)
 	dir := filepath.Join(t.TempDir(), "sessions")
@@ -180,7 +170,6 @@ func TestDoctorReportsADaemonThatCannotTakeSessionClaims(t *testing.T) {
 	if c := line(failed, responsive); c == nil || c.Status != "error" || !strings.Contains(c.Message, "cannot be written by this command either") {
 		t.Fatalf("unwritable for doctor too: %+v", c)
 	}
-	// Controls: no daemon answering, another failure, a completed check.
 	if c := line(failed, daemonStatus{State: "unavailable"}); c != nil {
 		t.Fatalf("no daemon: %+v", c)
 	}

@@ -50,8 +50,6 @@ type duplicateGoalReport struct {
 	Warnings      []duplicateGoalPair `json:"warnings"`
 }
 
-// Seams are per inspection and used only by fictional tests. No executable,
-// runtime-control reader, publisher or provider callback exists in this path.
 type duplicateGoalIO struct {
 	read          func(string, int64) ([]byte, os.FileInfo, error)
 	stat          func(string) (os.FileInfo, error)
@@ -101,8 +99,6 @@ func goalDuplicatesPlatform(e env, args []string, platform string) int {
 		e.errf("goal duplicates: select an explicit registry and 2..16 distinct registration IDs; routes must be absolute")
 		return exitUsage
 	}
-	// Before resolving the registry or opening any selected source: POSIX mode
-	// checks are not Windows ACL privacy. There is no fallback acquisition there.
 	if platform != "darwin" && platform != "linux" {
 		e.errf("goal duplicates: private capture unsupported on this platform")
 		return exitFailed
@@ -162,9 +158,6 @@ func validDuplicateGoalSelection(ids []string) bool {
 	return true
 }
 
-// No read locks: those can create durable lock files. Every selection/source is
-// recaptured, not upgraded from a later successful read. This detects observed
-// cooperative change, not ancestor replacement fencing or undetectable ABA.
 func inspectDuplicateGoals(ctx context.Context, dir string, ids []string, options config.CaptureOptions, private bool, ops duplicateGoalIO) duplicateGoalReport {
 	first := make([]duplicateGoalCapture, len(ids))
 	for i := range first {
@@ -212,8 +205,6 @@ func inspectDuplicateGoals(ctx context.Context, dir string, ids []string, option
 			first[i].state, first[i].reason = "unavailable", "cancelled"
 		}
 	}
-	// IDs and names do not prove distinct loops. Detect physical config/runtime
-	// aliases before comparing descriptive goals, including aliased parent paths.
 	for i := range first {
 		for j := 0; j < i; j++ {
 			a, b := first[i], first[j]
@@ -347,9 +338,6 @@ func projectDuplicateGoals(captures []duplicateGoalCapture, ids []string, privat
 	return r
 }
 
-// A comparison-only shape check: exact decoded object keys and no duplicates,
-// including escapes/aliases, before canonical legacy validation. Array order and
-// nil/empty distinctions are preserved by typed comparison. Time is a scalar.
 func duplicateGoalStrictJSON(raw []byte, t reflect.Type) bool {
 	if !utf8.Valid(raw) || !duplicateGoalUnicode(raw) {
 		return false
@@ -437,8 +425,6 @@ func duplicateGoalStrictJSON(raw []byte, t reflect.Type) bool {
 	return err == io.EOF
 }
 
-// encoding/json replaces unpaired escaped surrogates with U+FFFD. A new exact
-// comparison must refuse that lossy input instead of equating distinct records.
 func duplicateGoalUnicode(raw []byte) bool {
 	for i := 0; i < len(raw); i++ {
 		if raw[i] != '\\' {

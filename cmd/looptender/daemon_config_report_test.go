@@ -47,8 +47,6 @@ func TestConfigurationErrorAttemptSurvivesPassesAndRestart(t *testing.T) {
 		t.Fatal("no first timestamp")
 	}
 	for i := 0; i < 3; i++ {
-		// No in-memory timestamp: as after a daemon restart, only the saved
-		// attempt and first timestamp can suppress another delivery.
 		got := updateDaemonConfiguration(e, cfg, false, false, nil, nil)
 		if got == nil || !got.Equal(*since) {
 			t.Fatalf("first timestamp changed: %v %v", since, got)
@@ -57,8 +55,6 @@ func TestConfigurationErrorAttemptSurvivesPassesAndRestart(t *testing.T) {
 	if got := strings.Count(f.hooks.types(), "keepgoing.error"); got != 1 {
 		t.Fatalf("%d reports", got)
 	}
-	// A claimed successful reload is not enough: changed sources under the
-	// lock must retain the original episode, even though the file is readable.
 	write(t, f.cfg, string(raw)+"# changed after load\n", 0o600)
 	if got := updateDaemonConfiguration(e, cfg, true, false, nil, since); got == nil || !got.Equal(*since) {
 		t.Fatal("unverified reload cleared the episode")
@@ -91,8 +87,6 @@ func TestConfigurationErrorCrashWindowAndFailedPersistence(t *testing.T) {
 		f, cfg, _, e := configReportFixture(t)
 		at := time.Now().UTC().Add(-time.Minute)
 		st, _ := state.Load(cfg.Loop.StateDir)
-		// Emulate a crash after persistence but before any delivery. The report
-		// is lost, rather than attempted again after the process restarts.
 		st.DaemonConfigUnavailable = &state.DaemonConfigUnavailable{Since: at, ReportAttempted: true}
 		if err := state.Save(cfg.Loop.StateDir, st); err != nil {
 			t.Fatal(err)
@@ -145,14 +139,9 @@ func TestConfigurationErrorCrashWindowAndFailedPersistence(t *testing.T) {
 func TestMissingConfigurationIsShownByStatusDoctorAndPanel(t *testing.T) {
 	f, _, raw, _ := configReportFixture(t)
 	g := startGoneDaemonFixture(t, f)
-	// Repeat publication through the CLI so its canonical runtime path matches
-	// the reference already published by enable, including macOS path aliases.
 	if code, _, errs := f.run("registry", "add"); code != exitOK {
 		t.Fatal(errs)
 	}
-	// A wake poll may run after the first check while this fixture is still
-	// enabled. Hold the tick lock while taking the baseline and pausing so
-	// those legitimate pre-pause calls cannot race this assertion.
 	held, err := acquireWithin(context.Background(), filepath.Join(f.dir, "state"), 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -172,10 +161,6 @@ func TestMissingConfigurationIsShownByStatusDoctorAndPanel(t *testing.T) {
 	if f.read("calls") != calls {
 		t.Fatal("configuration diagnostic observed or messaged an agent while paused")
 	}
-	// The attempt is persisted before delivery (see
-	// TestConfigurationReportIsBoundedAndSavedBeforeDelivery), so the diagnostic
-	// becomes visible while the webhook request is still in flight. Wait for the
-	// delivery; later steps assert that it is never repeated.
 	waitFor(t, func() bool { return configReports(f.hooks) > 0 }, "configuration report delivery")
 	if got := configReports(f.hooks); got != 1 {
 		t.Fatalf("configuration reports: %d of %s", got, f.hooks.types())
@@ -203,7 +188,6 @@ func TestMissingConfigurationIsShownByStatusDoctorAndPanel(t *testing.T) {
 	if !found {
 		t.Fatalf("panel missing cause: %+v", panel.NeedsYou)
 	}
-	// Startup at the missing path fails, and cannot repeat the persisted report.
 	g.stop()
 	before := configReports(f.hooks)
 	if code, _, _ := f.run("daemon"); code != exitUsage {
@@ -212,7 +196,6 @@ func TestMissingConfigurationIsShownByStatusDoctorAndPanel(t *testing.T) {
 	if configReports(f.hooks) != before {
 		t.Fatal("restart repeated the report")
 	}
-	// A restarted daemon with a restored, validated file clears its episode.
 	write(t, f.cfg, string(raw), 0o600)
 	g2 := startGoneDaemonFixture(t, f)
 	waitFor(t, func() bool {
@@ -263,8 +246,6 @@ func TestSavedStopPrecedesConfigurationErrorDelivery(t *testing.T) {
 	}))
 	defer srv.Close()
 	t.Setenv("KEEPGOING_WEBHOOK_URL", srv.URL)
-	// Save stop before the retained-configuration pass begins. Starting a live
-	// daemon first allows it to report the outage before stop has been saved.
 	if code, _, errs := f.run("stop"); code != 0 {
 		t.Fatal(errs)
 	}
@@ -294,9 +275,6 @@ func TestSavedStopPrecedesConfigurationErrorDelivery(t *testing.T) {
 	}
 }
 
-// A busy tick lock puts off the first persisted attempt, never the diagnostic.
-// The daemon is told so it retries at its next control poll, and the retry
-// sends exactly one report.
 func TestConfigurationReportDeferredByBusyTickLockIsRetried(t *testing.T) {
 	f, cfg, _, e := configReportFixture(t)
 	if err := os.Remove(f.cfg); err != nil {
@@ -321,8 +299,6 @@ func TestConfigurationReportDeferredByBusyTickLockIsRetried(t *testing.T) {
 	}
 }
 
-// Once the episode's report has been attempted, a busy lock during the same
-// outage must not make the daemon poll at the control rate.
 func TestConfigurationReportBusyLockAfterAttemptIsNotDeferred(t *testing.T) {
 	f, cfg, _, e := configReportFixture(t)
 	if err := os.Remove(f.cfg); err != nil {
@@ -342,10 +318,6 @@ func TestConfigurationReportBusyLockAfterAttemptIsNotDeferred(t *testing.T) {
 	}
 }
 
-// Loop level: the daemon's pass finds the tick lock held, publishes the
-// diagnostic, and must retry the deferred report at its next control poll.
-// The fixture interval is 30s, so without the retry branch in the loop the
-// report would not arrive within the wait.
 func TestDaemonRetriesDeferredConfigurationReportAtControlPoll(t *testing.T) {
 	f, _, _, _ := configReportFixture(t)
 	g := startGoneDaemonFixture(t, f)
@@ -370,10 +342,6 @@ func TestDaemonRetriesDeferredConfigurationReportAtControlPoll(t *testing.T) {
 	waitFor(t, func() bool { return configReports(f.hooks) == 1 }, "deferred report at the next control poll")
 }
 
-// configReports counts the configuration-unavailable reports only. A running
-// daemon also reports other errors of its own (a state volume with little free
-// space reports disk_space_low, and a machine below that threshold would
-// otherwise fail every test that counts "keepgoing.error" events).
 func configReports(h *hooks) int {
 	h.mu.Lock()
 	defer h.mu.Unlock()

@@ -14,7 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 )
 
-// Fictional data drives both consumers without querying installed providers.
 func TestPanelAccountQuotaClaudeConsumerFixture(t *testing.T) {
 	d, reason := accountClaudeQuotaParse([]byte(`{"rate_limits_available":true,"rate_limits":{"five_hour":{"utilization":0,"resets_at":"2030-03-04T17:00:00Z"},"seven_day":{"utilization":64.5,"resets_at":"2030-03-10T12:00:00Z"},"seven_day_oauth_apps":{"utilization":12},"seven_day_opus":{"utilization":87},"seven_day_sonnet":{"utilization":25}}}`), nil)
 	if reason != "" {

@@ -15,8 +15,6 @@ var (
 )
 
 func doctorOSAccess(path string, mode uint32) error {
-	// Keep the token guard and directory open on the same OS thread. An
-	// impersonated thread is unavailable rather than checked as the process.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	access, flags, err := windowsAccessRequest(mode)
@@ -32,16 +30,14 @@ func doctorOSAccess(path string, mode uint32) error {
 	if err != nil {
 		return err
 	}
-	// OPEN_EXISTING cannot create or truncate. Share all access so the
-	// diagnostic does not impose a new read/write/delete exclusion.
 	h, err := syscall.CreateFile(p, access,
 		syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE,
 		nil, syscall.OPEN_EXISTING, flags, 0)
 	if err != nil {
-		if err == syscall.Errno(19) { // ERROR_WRITE_PROTECT
+		if err == syscall.Errno(19) {
 			return os.ErrPermission
 		}
-		return err // Sharing violations and unknown failures remain unavailable.
+		return err
 	}
 	return syscall.CloseHandle(h)
 }
@@ -49,12 +45,9 @@ func doctorOSAccess(path string, mode uint32) error {
 func windowsAccessRequest(mode uint32) (access, flags uint32, err error) {
 	switch mode {
 	case accessWrite | accessSearch:
-		// FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | FILE_TRAVERSE.
 		return 0x2 | 0x4 | 0x20, syscall.FILE_FLAG_BACKUP_SEMANTICS, nil
 	case accessWrite:
-		// Match Go's Windows O_CREATE|O_APPEND|O_WRONLY access mask, without
-		// O_CREATE itself. In particular, do not demand FILE_WRITE_DATA.
-		return syscall.FILE_APPEND_DATA | syscall.FILE_WRITE_ATTRIBUTES | 0x10 /* FILE_WRITE_EA */ |
+		return syscall.FILE_APPEND_DATA | syscall.FILE_WRITE_ATTRIBUTES | 0x10 |
 			syscall.STANDARD_RIGHTS_WRITE | syscall.SYNCHRONIZE, 0, nil
 	case accessRead | accessWrite:
 		return syscall.GENERIC_READ | syscall.GENERIC_WRITE, 0, nil
@@ -63,9 +56,6 @@ func windowsAccessRequest(mode uint32) (access, flags uint32, err error) {
 	}
 }
 
-// FILE_FLAG_BACKUP_SEMANTICS is required to open directories, but can bypass
-// normal checks with enabled backup/restore privileges. Do not report that as
-// permission to create runtime files. No token or privilege is ever changed.
 func windowsDirectoryIdentity() error {
 	var threadToken syscall.Token
 	ok, _, err := accessOpenThreadToken.Call(^uintptr(1), syscall.TOKEN_QUERY, 1, uintptr(unsafe.Pointer(&threadToken)))
@@ -73,7 +63,7 @@ func windowsDirectoryIdentity() error {
 		threadToken.Close()
 		return errAccessUnavailable
 	}
-	if err != syscall.Errno(1008) { // ERROR_NO_TOKEN
+	if err != syscall.Errno(1008) {
 		return errAccessUnavailable
 	}
 	token, err := syscall.OpenCurrentProcessToken()
@@ -81,7 +71,6 @@ func windowsDirectoryIdentity() error {
 		return errAccessUnavailable
 	}
 	defer token.Close()
-	// Bound the native result; unknown/oversized tokens are unavailable.
 	buf := make([]byte, 64*1024)
 	var n uint32
 	if syscall.GetTokenInformation(token, syscall.TokenPrivileges, &buf[0], uint32(len(buf)), &n) != nil || n > uint32(len(buf)) {
@@ -112,7 +101,7 @@ func windowsDirectoryPrivileges(buf []byte, restricted [2]uint64) error {
 		entry := buf[4+int(i)*12:]
 		luid := binary.LittleEndian.Uint64(entry)
 		attrs := binary.LittleEndian.Uint32(entry[8:])
-		if attrs&2 != 0 && (luid == restricted[0] || luid == restricted[1]) { // SE_PRIVILEGE_ENABLED
+		if attrs&2 != 0 && (luid == restricted[0] || luid == restricted[1]) {
 			return errAccessUnavailable
 		}
 	}

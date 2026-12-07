@@ -18,9 +18,6 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
-// localCoordinator is a fictional non-BB (Antigravity, ACP-shaped)
-// coordinator whose runtime carries a tagged local claim. No provider,
-// worker or BB thread is involved.
 type localCoordinator struct {
 	cfg, runtime, inc string
 }
@@ -41,7 +38,6 @@ func localCoordinatorFixture(t *testing.T) localCoordinator {
 	return c
 }
 
-// claim writes the tagged local claim, as a future enrollment would.
 func (c localCoordinator) claim(t *testing.T, generation uint64, inc string) {
 	t.Helper()
 	cfg, err := config.Load(c.cfg)
@@ -115,8 +111,6 @@ func TestLocalClaimAssignmentJourney(t *testing.T) {
 	plan := filepath.Join(t.TempDir(), "plan.json")
 	saveJSON(t, plan, map[string]any{"assignments": []control.AssignmentSpec{spec}})
 
-	// Failing controls before any record exists: a BB caller, another
-	// incarnation, and a claim for another configuration spelling.
 	t.Setenv("BB_THREAD_ID", "thr_example_owner")
 	if code, _, _ := c.run(t, "assignment", "review", "--file", plan, "--runner-config", worker, "--owner-incarnation", c.inc); code != exitUsage {
 		t.Fatal("BB caller wrote for a local claim", code)
@@ -158,8 +152,6 @@ func TestLocalClaimAssignmentJourney(t *testing.T) {
 	mutate(true, c.inc, "acknowledge", ack)
 	mutate(true, c.inc, "handoff", handoff)
 
-	// A later generation of the same claim invalidates the pending import:
-	// acknowledgement is refused until an explicit review rebinds the row.
 	c.claim(t, 5, c.inc)
 	saveJSON(t, ack, map[string]any{"assignment": "worker", "assignmentRevision": 1, "handoffRevision": 2})
 	mutate(false, c.inc, "acknowledge", ack)
@@ -169,18 +161,13 @@ func TestLocalClaimAssignmentJourney(t *testing.T) {
 		t.Fatalf("generation rebind kept old evidence: %+v", last)
 	}
 
-	// Re-enrollment with a new incarnation: the old one no longer writes.
 	c.claim(t, 1, wrong)
 	mutate(false, c.inc, "review", plan)
 	mutate(true, wrong, "review", plan)
 
-	// A stale binding is refused under the control lock, not only by the
-	// command's earlier read.
 	cur := c.record(t)
-	// Same claim incarnation, other generation: only the generation differs.
 	stale := cur.Revisions[len(cur.Revisions)-1].Binding
 	stale.Generation++
-	// The change is a valid rebind, so only the owner check can refuse it.
 	rebind := func(next *control.AssignmentRevision) error {
 		for i := range next.Rows {
 			next.Rows[i] = control.AssignmentRow{Spec: next.Rows[i].Spec, Revision: next.Rows[i].Revision + 1}
@@ -197,20 +184,16 @@ func TestLocalClaimAssignmentJourney(t *testing.T) {
 		t.Fatal("refused writes changed history")
 	}
 
-	// A changed configuration no longer matches the claim's source digest.
 	raw, _ := os.ReadFile(c.cfg)
 	write(t, c.cfg, string(raw)+"# fictional edit\n", 0600)
 	mutate(false, wrong, "review", plan)
 
-	// Readers that do not know version 4 refuse it rather than rewrite it,
-	// and a local binding never passes as version 3.
 	path := filepath.Join(c.runtime, control.AssignmentName)
 	v4, _ := os.ReadFile(path)
 	write(t, path, strings.Replace(string(v4), `"version": 4`, `"version": 3`, 1), 0600)
 	if _, err := control.LoadAssignments(c.runtime); err == nil {
 		t.Fatal("local binding accepted as version 3")
 	}
-	// A version 4 record whose bindings name BB threads is refused too.
 	var mixed control.AssignmentRecord
 	if err := json.Unmarshal(v4, &mixed); err != nil {
 		t.Fatal(err)
@@ -249,15 +232,12 @@ func TestBBAssignmentKeepsItsFormatBesideLocalClaims(t *testing.T) {
 	if bytes.Contains(raw, []byte("localPrincipal")) || bytes.Contains(raw, []byte("localIncarnation")) {
 		t.Fatal("BB binding serialised local fields")
 	}
-	// A BB-owned record cannot be relabelled as version 4.
 	write(t, path, strings.Replace(string(raw), `"version": 1`, `"version": 4`, 1), 0600)
 	if _, err := control.LoadAssignments(cfg.Loop.StateDir); err == nil {
 		t.Fatal("BB binding accepted as version 4")
 	}
 }
 
-// localReviewed returns a local coordinator with a goal and one reviewed
-// runner assignment (record version 4).
 func localReviewed(t *testing.T) (localCoordinator, string, string) {
 	t.Helper()
 	t.Setenv("BB_THREAD_ID", "")
@@ -284,8 +264,6 @@ func localReviewed(t *testing.T) (localCoordinator, string, string) {
 	return c, worker, plan
 }
 
-// rebindRows is a valid rebind of every row, so only an owner check can
-// refuse a write that uses it.
 func rebindRows(next *control.AssignmentRevision) error {
 	for i := range next.Rows {
 		next.Rows[i] = control.AssignmentRow{Spec: next.Rows[i].Spec, Revision: next.Rows[i].Revision + 1}
@@ -293,8 +271,6 @@ func rebindRows(next *control.AssignmentRevision) error {
 	return nil
 }
 
-// A claim replaced between the command's read and the control lock is
-// refused at the lock, whichever owner field changed.
 func TestLocalClaimLockTimeOwnerCheck(t *testing.T) {
 	c, _, _ := localReviewed(t)
 	cur := c.record(t)
@@ -335,8 +311,6 @@ func TestLocalClaimLockTimeOwnerCheck(t *testing.T) {
 	}
 }
 
-// Goal writes for a local claim: a BB thread never writes them, and a
-// claim changed before the control lock refuses the write.
 func TestLocalClaimGoalGuards(t *testing.T) {
 	t.Setenv("BB_THREAD_ID", "")
 	c := localCoordinatorFixture(t)
@@ -368,8 +342,6 @@ func TestLocalClaimGoalGuards(t *testing.T) {
 	}
 }
 
-// A runtime whose record is BB-owned (an adapter changed from bb) keeps it:
-// a local review cannot rebind BB history into a version 4 record.
 func TestLocalClaimRefusesBBHistory(t *testing.T) {
 	c, worker, plan := localReviewed(t)
 	path := filepath.Join(c.runtime, control.AssignmentName)
@@ -391,15 +363,12 @@ func TestLocalClaimRefusesBBHistory(t *testing.T) {
 	}
 }
 
-// Version 4 read rules: every revision carries the domains object, and a
-// binding is either local or BB, never both.
 func TestLocalClaimVersion4ReadRules(t *testing.T) {
 	c, _, _ := localReviewed(t)
 	path := filepath.Join(c.runtime, control.AssignmentName)
 	good, _ := os.ReadFile(path)
 	for name, change := range map[string]func(*control.AssignmentRecord){
 		"no domains": func(r *control.AssignmentRecord) { r.Revisions[0].Inventory.Domains = nil },
-		// Runner rows already need domains; without rows only the v4 rule refuses.
 		"no domains or rows": func(r *control.AssignmentRecord) {
 			r.Revisions[0].Inventory.Domains, r.Revisions[0].Rows = nil, []control.AssignmentRow{}
 		},
@@ -422,7 +391,6 @@ func TestLocalClaimVersion4ReadRules(t *testing.T) {
 	}
 }
 
-// An ordinary Antigravity loop without a claim records a goal as before.
 func TestUnclaimedAntigravityGoalUnchanged(t *testing.T) {
 	t.Setenv("BB_THREAD_ID", "")
 	root, err := filepath.EvalSymlinks(t.TempDir())

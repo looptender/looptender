@@ -19,8 +19,6 @@ import (
 
 const policyFixtureTask = "Finish the fictional widget."
 
-// policyFixture is a doctor fixture whose prompt file setup wrote with the
-// first wording, as an older build did.
 func policyFixture(t *testing.T) (*doctorFixture, string) {
 	t.Helper()
 	f := newDoctorFixture(t)
@@ -78,7 +76,6 @@ func doctorWakePolicy(t *testing.T, f *doctorFixture) doctorCheck {
 func TestStatusAndDoctorSayWhereTheWakePolicyComesFrom(t *testing.T) {
 	f, file := policyFixture(t)
 	old, _ := os.ReadFile(file)
-	// An existing loop: no record. Named, not followed.
 	s, text := statusWakePolicy(t, f)
 	if s == nil || s.Source != prompt.PolicyGenerated || s.FileVersion != 1 || s.Recorded || !strings.Contains(text, "matches generated wording version 1 but is not recorded as following policy updates") || !strings.Contains(text, "prompt-policy apply -c CONFIG") {
 		t.Fatalf("%+v\n%s", s, text)
@@ -86,7 +83,6 @@ func TestStatusAndDoctorSayWhereTheWakePolicyComesFrom(t *testing.T) {
 	if c := doctorWakePolicy(t, f); c.Status != "warning" {
 		t.Fatalf("%+v", c)
 	}
-	// Recorded: followed.
 	if err := prompt.RecordPolicy(file, old); err != nil {
 		t.Fatal(err)
 	}
@@ -94,11 +90,9 @@ func TestStatusAndDoctorSayWhereTheWakePolicyComesFrom(t *testing.T) {
 	if s == nil || s.Source != prompt.PolicyFollowing || !strings.Contains(text, "Follows policy updates: the prompt file holds version 1") {
 		t.Fatalf("%+v\n%s", s, text)
 	}
-	// The fixture's commands run a program that does not exist: doctor says so.
 	if c := doctorWakePolicy(t, f); c.Status != "warning" || !strings.Contains(c.Message, "does not exist or is not executable") || !strings.Contains(c.Fix, "--refresh-prefix") {
 		t.Fatalf("%+v", c)
 	}
-	// With commands that run this program it is fine.
 	realText := strings.ReplaceAll(string(old), `'/fictional/bin/looptender'`, initCommandPrefix())
 	if err := os.WriteFile(file, []byte(realText), 0o600); err != nil {
 		t.Fatal(err)
@@ -110,7 +104,6 @@ func TestStatusAndDoctorSayWhereTheWakePolicyComesFrom(t *testing.T) {
 		t.Fatalf("%+v", c)
 	}
 	old = []byte(realText)
-	// Edited after the record: no longer followed.
 	edited := strings.Replace(string(old), policyFixtureTask, policyFixtureTask+" Carefully.", 1)
 	if err := os.WriteFile(file, []byte(edited), 0o600); err != nil {
 		t.Fatal(err)
@@ -119,7 +112,6 @@ func TestStatusAndDoctorSayWhereTheWakePolicyComesFrom(t *testing.T) {
 	if s == nil || s.Source != prompt.PolicyGenerated || !s.Recorded || !strings.Contains(text, "edited after it was recorded") {
 		t.Fatalf("%+v\n%s", s, text)
 	}
-	// Hand-edited policy part.
 	custom := strings.Replace(string(old), "Continue the authorized task below.", "Continue the task below, carefully.", 1)
 	if err := os.WriteFile(file, []byte(custom), 0o600); err != nil {
 		t.Fatal(err)
@@ -169,11 +161,9 @@ func TestPromptPolicyApplyRecordsAndKeepsTheFilesPrefix(t *testing.T) {
 	if s, _ := statusWakePolicy(t, f); s.Source != prompt.PolicyFollowing {
 		t.Fatalf("%+v", s)
 	}
-	// Again: nothing to rewrite.
 	if code, out := applyPolicy(t, f); code != exitOK || !strings.Contains(out, "The file was not changed") {
 		t.Fatalf("%d %s", code, out)
 	}
-	// A hand-edited file gets this command's path, and says so.
 	custom := "Keep the fictional widget working.\n\nTask:\n" + policyFixtureTask + "\n"
 	if err := os.WriteFile(file, []byte(custom), 0o600); err != nil {
 		t.Fatal(err)
@@ -227,7 +217,6 @@ func TestPromptPolicyApplyRefusals(t *testing.T) {
 			t.Fatalf("%d %s", code, out)
 		}
 		unchanged(t, f, file, old)
-		// The owner may.
 		t.Setenv("BB_THREAD_ID", "thr_owner00001")
 		if code, out := applyPolicy(t, f); code != exitOK {
 			t.Fatalf("owner refused: %d %s", code, out)
@@ -248,7 +237,6 @@ func TestPromptPolicyApplyRefusals(t *testing.T) {
 	})
 }
 
-// doctor warns when not every program a prompt names was looked at, even with nothing found.
 func TestDoctorWarnsWhenNotEveryNamedProgramWasLookedAt(t *testing.T) {
 	f, file := policyFixture(t)
 	dir := t.TempDir()

@@ -11,20 +11,18 @@ import (
 )
 
 type probePlan struct {
-	SchemaVersion       int                  `json:"schemaVersion"`
-	Type                string               `json:"type"`
-	Tier                probe.Tier           `json:"tier"`
-	InvocationCount     int                  `json:"invocationCount"`
-	ScheduledDailyCap   int                  `json:"scheduledDailyCapPerCandidate"`
-	ScheduledDisabled   bool                 `json:"scheduledDisabled"`
-	ScheduledCapApplies bool                 `json:"scheduledCapApplies"`
-	EstimatedCostUSD    *float64             `json:"estimatedCostUSD"`
-	CostStatus          string               `json:"costStatus"`
-	CostNote            string               `json:"costNote"`
-	Candidates          []probePlanCandidate `json:"candidates"`
-	// Timing is the scheduled timing probes of the first route, which this
-	// plan does not run; absent when timing is off.
-	Timing *config.TimingSummary `json:"timing,omitempty"`
+	SchemaVersion       int                   `json:"schemaVersion"`
+	Type                string                `json:"type"`
+	Tier                probe.Tier            `json:"tier"`
+	InvocationCount     int                   `json:"invocationCount"`
+	ScheduledDailyCap   int                   `json:"scheduledDailyCapPerCandidate"`
+	ScheduledDisabled   bool                  `json:"scheduledDisabled"`
+	ScheduledCapApplies bool                  `json:"scheduledCapApplies"`
+	EstimatedCostUSD    *float64              `json:"estimatedCostUSD"`
+	CostStatus          string                `json:"costStatus"`
+	CostNote            string                `json:"costNote"`
+	Candidates          []probePlanCandidate  `json:"candidates"`
+	Timing              *config.TimingSummary `json:"timing,omitempty"`
 }
 
 type probePlanCandidate struct {
@@ -38,8 +36,6 @@ type probePlanCandidate struct {
 	CostNote string `json:"costNote"`
 }
 
-// planProbes uses the same selected candidates as execution. It does not read
-// runtime state, resolve CLIs, or expose commands, environment values or tasks.
 func planProbes(fb *config.Fallbacks, only string, exact bool) (probePlan, []config.Candidate, error) {
 	p := probePlan{SchemaVersion: 1, Type: "probe_plan", Tier: probe.Manual, ScheduledDailyCap: fb.Probe.DailyCap, ScheduledDisabled: fb.Probe.Disabled, CostStatus: "unknown", CostNote: "Dollar cost and provider request count are unknown. Manual checks are outside the scheduled daily cap and have no keepgoing spending limit.", Candidates: []probePlanCandidate{}}
 	if exact {

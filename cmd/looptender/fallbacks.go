@@ -43,9 +43,6 @@ func needFallbacks(e env, cfg *config.Config) bool {
 	return true
 }
 
-// fallbacksCheck probes candidates now. Manual probes do not count toward
-// the scheduled daily cap. Exit 1 when the redundancy rule is not met, so a
-// scheduler or CI job can alert on it.
 func fallbacksCheck(e env, cfg *config.Config, now time.Time, only string, exact, asJSON, dryRun bool) int {
 	if !needFallbacks(e, cfg) {
 		return exitUsage
@@ -90,7 +87,6 @@ func fallbacksCheck(e env, cfg *config.Config, now time.Time, only string, exact
 		e.errf("%v", err)
 		return exitFailed
 	}
-	// The history keeps each result's hashed alias and typed class only.
 	history := incident.Record{Kind: "probe", CheckStartedAt: time.Now().UTC(), Build: version, Outcome: "probes_saved"}
 	for _, c := range selected {
 		ctx, cancel := context.WithCancel(e.ctx)
@@ -108,7 +104,6 @@ func fallbacksCheck(e env, cfg *config.Config, now time.Time, only string, exact
 	}
 	out := summarize(cfg, reg, time.Now())
 	printFallbacks(e, out, asJSON, cfg.Path())
-	// The results are already saved, so a history failure is reported, not undone.
 	if len(history.Probes.Results) > 0 {
 		if err := incident.Append(cfg.Loop.StateDir, history); err != nil {
 			e.errf("fallbacks check: probe results saved; incident history write failed; diagnostic evidence is incomplete")
@@ -223,7 +218,6 @@ func reportTest(e env, cfg *config.Config, dryRun bool) int {
 		fmt.Fprintln(e.stdout, string(body))
 		return exitOK
 	}
-	// Force delivery regardless of the subscribed events.
 	all := *r
 	all.Events = []string{"all"}
 	w, setupErr := report.NewRecorded(all, cfg.Loop.StateDir)
@@ -238,7 +232,6 @@ func reportTest(e env, cfg *config.Config, dryRun bool) int {
 	return exitOK
 }
 
-// lineContinuation is the shell's line-continuation character for printed commands.
 func lineContinuation() string {
 	if runtime.GOOS == "windows" {
 		return "`"

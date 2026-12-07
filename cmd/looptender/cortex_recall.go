@@ -17,16 +17,8 @@ import (
 	"github.com/looptender/looptender/internal/cortexrecall"
 )
 
-// `looptender cortex recall` is an explicit, agent- or person-invoked,
-// read-only command. It reads Markdown files inside the loop's named project
-// memory directory only, never follows a symbolic link, writes nothing and
-// is never run by a check, a tick or supervision, which still only lstat the
-// directory. Output is JSON with fixed failure codes; no path outside the
-// memory directory and no filesystem error text is printed.
-
 const cortexRecallUsage = "usage: looptender cortex recall [-c looptender.yaml] [--query TEXT] [--max-bytes N] [--mcp]"
 
-// cortexRecallStdin is the MCP request stream; tests replace it.
 var cortexRecallStdin io.Reader = os.Stdin
 
 func cortexRecallCommand(e env, args []string) int {
@@ -187,8 +179,6 @@ func acquireCortexRecall(root string) ([]cortexrecall.File, cortexrecall.Acquisi
 
 const cortexRecallMCPMaxLine = 1 << 20
 
-// MCP protocol versions this server speaks. initialize answers with the
-// client's version when it is one of these, and otherwise with the latest.
 const cortexRecallMCPLatest = "2025-06-18"
 
 var cortexRecallMCPVersions = map[string]bool{"2025-06-18": true, "2025-03-26": true, "2024-11-05": true}

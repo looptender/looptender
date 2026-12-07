@@ -14,12 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Through the built command against the BB stand-in: a loop with three
-// direct lanes, one from a BB that reports no model. A check records what
-// each was started with and status counts them, in text and JSON. The lanes'
-// titles and their first messages are in what BB returns and are in no
-// record and no output. A loop with no lanes shows nothing, and what a check
-// decides is the same with and without lanes on record.
 func TestStatusCountsLanesByModel(t *testing.T) {
 	f := newFixture(t)
 	if code, _, errs := f.run("enable"); code != exitOK {
@@ -31,7 +25,7 @@ func TestStatusCountsLanesByModel(t *testing.T) {
 	lanes := []struct{ id, provider, execution string }{
 		{"thr_lane_a", "example-provider", `"execution":{"model":"example-model-large","reasoningLevel":"medium"},`},
 		{"thr_lane_b", "example-provider", `"execution":{"model":"example-model-large","reasoningLevel":"medium"},`},
-		{"thr_lane_c", "other-provider", ``}, // a BB that reports no model
+		{"thr_lane_c", "other-provider", ``},
 	}
 	var list []string
 	for _, l := range lanes {
@@ -40,7 +34,6 @@ func TestStatusCountsLanesByModel(t *testing.T) {
 		write(t, filepath.Join(f.bbDir, l.id+".log"), `[{"seq":1,"type":"client/turn/requested","data":{`+l.execution+`"input":"Fictional private lane brief"}}]`, 0o600)
 	}
 	write(t, filepath.Join(f.bbDir, "thr_primary.children"), "["+strings.Join(list, ",")+"]", 0o600)
-	// Off by default: no lane's log is read, nothing is recorded or shown.
 	if r := f.tickAt("2026-11-16T11:55:00Z"); r["action"] != "wake" || r["reason"] != "idle" {
 		t.Fatalf("check with the key off: %v", r)
 	}
@@ -92,21 +85,18 @@ func TestStatusCountsLanesByModel(t *testing.T) {
 			t.Fatalf("%q in the record or in status", private)
 		}
 	}
-	// Each lane was read once, with one bounded log read from its start.
 	calls := f.read("calls")
 	for _, l := range lanes {
 		if n := strings.Count(calls, "thread log "+l.id+" --json --limit 8\n"); n != 1 {
 			t.Fatalf("%s: %d log reads\n%s", l.id, n, calls)
 		}
 	}
-	// The next check reads no lane again and decides as before.
 	if r := f.tickAt("2026-11-16T12:05:00Z"); r["action"] != "wake" {
 		t.Fatalf("second check: %v", r)
 	}
 	if n := strings.Count(f.read("calls"), "thread log thr_lane_"); n != 3 {
 		t.Fatalf("lane log reads after the second check: %d", n)
 	}
-	// A record that cannot be read is said to be unavailable, and left.
 	write(t, filepath.Join(cfg.Loop.StateDir, state.LaneModelsName), "{", 0o600)
 	f.tickAt("2026-11-16T12:10:00Z")
 	if b, _ := os.ReadFile(filepath.Join(cfg.Loop.StateDir, state.LaneModelsName)); string(b) != "{" {

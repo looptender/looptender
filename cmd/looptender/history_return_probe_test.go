@@ -9,9 +9,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// The timeline shows a return to the primary as a move, whatever the check's
-// outcome (it is recorded only once saved), and finds it by the fallback the
-// loop was on.
 func TestTimelineShowsAReturnToThePrimary(t *testing.T) {
 	dir := t.TempDir()
 	on := &incident.Controls{Enabled: true}
@@ -22,18 +19,17 @@ func TestTimelineShowsAReturnToThePrimary(t *testing.T) {
 			Action: "none", Outcome: outcome, Cause: "idle", ControlBefore: on, ControlAfter: on, Observation: incident.Observation{Availability: "observed", State: "idle"},
 			Probes: incident.Probes{Availability: "captured"}, Decisions: incident.Decisions{Availability: "captured"}}
 	}
-	appendTimelineRecord(t, dir, check(0, "succeeded")) // 1
+	appendTimelineRecord(t, dir, check(0, "succeeded"))
 	saved := check(1, "succeeded")
 	saved.Returned = &incident.Return{FromKey: incident.TargetKey("fictional-large"), Reason: incident.ReturnDisabled}
-	appendTimelineRecord(t, dir, saved) // 2
+	appendTimelineRecord(t, dir, saved)
 	failed := check(2, "failed")
 	failed.Returned = &incident.Return{FromKey: incident.TargetKey("fictional-large"), Reason: incident.ReturnRemoved}
-	appendTimelineRecord(t, dir, failed)                // 3
-	appendTimelineRecord(t, dir, check(3, "succeeded")) // 4
-	// A dry run sends nothing but saves its state, and so its return.
+	appendTimelineRecord(t, dir, failed)
+	appendTimelineRecord(t, dir, check(3, "succeeded"))
 	dry := check(4, "dry_run")
 	dry.DryRun, dry.Returned = true, &incident.Return{FromKey: incident.TargetKey("fictional-small"), Reason: incident.ReturnNoCreatedThread}
-	appendTimelineRecord(t, dir, dry) // 5
+	appendTimelineRecord(t, dir, dry)
 
 	all := timelineJSON(t, dir)
 	if all.Summary.LastTargetMove == nil || all.Summary.LastTargetMove.Sequence != 5 {
@@ -64,8 +60,6 @@ func TestTimelineShowsAReturnToThePrimary(t *testing.T) {
 	}
 }
 
-// The panel's recent history says the loop was returned, before anything else
-// the check did, and words a manual check by its results.
 func TestPanelWordsAReturnAndAManualCheck(t *testing.T) {
 	primary := incident.TargetKey(state.Primary)
 	names := dockRouteNames{primary: "Example primary"}
@@ -76,7 +70,6 @@ func TestPanelWordsAReturnAndAManualCheck(t *testing.T) {
 	if ev.Tone != "key" || ev.Detail != "Returned to Example primary, because the route it was on is no longer configured." {
 		t.Fatalf("%+v", ev)
 	}
-	// Then a handoff from the primary in the same check.
 	r.Action, r.TargetKeyAfter = "handoff", incident.TargetKey("fictional-small")
 	names[r.TargetKeyAfter] = "Example small"
 	ev = dockEvent{}
@@ -84,14 +77,12 @@ func TestPanelWordsAReturnAndAManualCheck(t *testing.T) {
 	if ev.Tone != "key" || ev.Detail != "Returned to Example primary, because the route it was on is no longer configured. Then to Example small." {
 		t.Fatalf("%+v", ev)
 	}
-	// Then a wake on the primary.
 	r.Action, r.TargetKeyAfter = "wake", primary
 	ev = dockEvent{}
 	dockWordIncident(&ev, r, names)
 	if ev.Detail != "Returned to Example primary, because the route it was on is no longer configured. Delivery is not confirmed." {
 		t.Fatalf("%+v", ev)
 	}
-	// A failed check that saved its return still moved the loop.
 	r.Action, r.TargetKeyAfter, r.Outcome = "none", primary, "failed"
 	ev = dockEvent{}
 	dockWordIncident(&ev, r, names)
@@ -112,8 +103,6 @@ func TestPanelWordsAReturnAndAManualCheck(t *testing.T) {
 	}
 }
 
-// The panel folds a run of identical idle checks into one line, but never a
-// return to the primary: the idle check after it stays a line of its own.
 func TestPanelDoesNotFoldAReturnIntoTheNextCheck(t *testing.T) {
 	dir := t.TempDir()
 	on := &incident.Controls{Enabled: true}
@@ -133,7 +122,6 @@ func TestPanelDoesNotFoldAReturnIntoTheNextCheck(t *testing.T) {
 	if len(got.Events) != 2 || got.Events[0].Folded != 0 || got.Events[1].Folded != 0 || !strings.HasPrefix(got.Events[1].Detail, "Returned to Example primary") {
 		t.Fatalf("%+v", got.Events)
 	}
-	// Two identical idle checks are still one line.
 	appendTimelineRecord(t, dir, check(2))
 	tl = readTimeline(dir, now, time.Hour, 40, timelineFilter{})
 	if got := dockRecentEvents(&tl, dockRouteNames{primary: "Example primary"}, now); len(got.Events) != 2 || got.Events[0].Folded != 1 {

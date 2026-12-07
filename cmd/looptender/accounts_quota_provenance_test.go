@@ -17,7 +17,6 @@ func TestAccountQuotaProvenanceUsesPostReadClockNotProviderTime(t *testing.T) {
 	at := started
 	run := func(context.Context, string, string, []string, string) ([]byte, error) {
 		at = started.Add(2 * time.Second)
-		// Unconsumed metadata cannot manufacture a provider measurement timestamp.
 		return []byte(strings.Replace(quotaResponse, "{", `{"providerObservedAt":"2030-03-04T11:00:00Z",`, 1)), nil
 	}
 	v, err := accountQuotaRefresh(context.Background(), dir, e.ID, nil, run, os.Environ(), func() time.Time { return at })
@@ -30,8 +29,6 @@ func TestAccountQuotaProvenanceUsesPostReadClockNotProviderTime(t *testing.T) {
 	}
 }
 
-// Exercise the actual unchanged JavaScript summary guard with producer output.
-// The optional file is only a fictional native contract fixture, never runtime state.
 func TestQuotaProvenanceOldConsumersAndNativeFixture(t *testing.T) {
 	at := dockNow
 	quotaList := &panelQuotaList{State: "available", Complete: true, Accounts: []panelQuotaAccount{}}

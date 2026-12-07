@@ -14,12 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// fallbacks arm gives an existing BB loop the takeover a new BB loop gets
-// from init: one new-thread fallback on another usable provider, with
-// handoff on for rate limits. It is the same detection and defaults, then
-// the fallbacks add path, which checks ownership and writes the fallbacks
-// file and errors.failover_on. An update never does this on its own.
-
 func fallbacksArmCommand(e env, args []string) int {
 	return fallbacksArm(e, args, os.Stdin, exec.LookPath, runBBLookup)
 }
@@ -85,7 +79,6 @@ func fallbacksArm(e env, args []string, input io.Reader, lookPath func(string) (
 		e.errf("fallbacks arm: %s", strings.NewReplacer("--new-thread-provider", "--provider", "--new-thread-model", "--model", "--new-thread-reasoning", "--reasoning", "--new-thread-permission-mode", "--permission-mode").Replace(err.Error()))
 		return exitUsage
 	}
-	// The same id and quota label init gives this fallback.
 	add := []string{"--non-interactive", "--agent", "bb", "--new-thread", "--provider", c.Provider, "--model", c.Model, "--enable-handoff",
 		"--id", "new-conversation-" + c.Provider, "--group", c.Provider, "-c", *path}
 	if c.Reasoning != "" {
@@ -110,8 +103,6 @@ func fallbacksArm(e env, args []string, input io.Reader, lookPath func(string) (
 	if *dryRun {
 		return fallbacksAdd(e, preview, input, lookPath, bb)
 	}
-	// Only the owner, or a terminal, may arm the loop: anyone else sees the
-	// preview and is told so, never asked to confirm a change it cannot make.
 	if onlyNotOwner(cfg) {
 		if code := fallbacksAdd(e, preview, input, lookPath, bb); code != exitOK {
 			return code
@@ -133,15 +124,13 @@ func fallbacksArm(e env, args []string, input io.Reader, lookPath func(string) (
 	return fallbacksAdd(e, add, input, lookPath, bb)
 }
 
-// otherFallbacksGainingHandoff counts the loop's enabled fallbacks that do
-// not take handoffs now and would once arming turns rate-limit handoff on.
 func otherFallbacksGainingHandoff(cfg *config.Config) int {
 	if cfg.FallbackSet == nil {
 		return 0
 	}
 	for _, class := range cfg.Loop.Errors.FailoverOn {
 		if class == "rate_limit" {
-			return 0 // they already take rate-limit handoffs
+			return 0
 		}
 	}
 	n := 0

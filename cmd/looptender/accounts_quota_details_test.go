@@ -79,7 +79,6 @@ func TestQuotaSummaryAndNativeFixture(t *testing.T) {
 	if reason != "" {
 		t.Fatal(reason)
 	}
-	// Reset dates relative to the fictional reading, including independent ended windows.
 	for i := range d.Buckets[0].Windows {
 		at := dockNow.Add(time.Duration(i+1) * time.Hour)
 		d.Buckets[0].Windows[i].ResetsAt = &at
@@ -247,10 +246,6 @@ func TestAccountQuotaDetailsResponseAliasesRefused(t *testing.T) {
 	}
 }
 
-// panel list --json carries, per account, exactly the documented keys: the
-// account's handle as its id (the menu opens and connects one account with it;
-// never the catalog ID), the label, the provider and the saved summary. No
-// path, directory, catalog ID or provider identity.
 func TestPanelListAccountQuotaKeysAreTheDocumentedOnes(t *testing.T) {
 	r := dockReport{Accounts: &accounts.View{State: "available", Complete: true, Cards: []accounts.Card{
 		{ID: strings.Repeat("a", 32), Handle: strings.Repeat("b", 32), Label: "Example Codex", Provider: "codex", Selection: "inherited", Quota: &accounts.QuotaView{State: "unavailable", Reason: "unsupported_provider", Freshness: "unavailable"}},

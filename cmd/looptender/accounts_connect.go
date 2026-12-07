@@ -19,39 +19,17 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// accounts connect and accounts disconnect: connecting a subscription in one
-// step from a terminal. Connect makes a new private directory, runs the
-// provider's own sign-in in it and adds it to the catalog under a label. It
-// is the panel's "Connect another account" as a command, built from the same
-// parts: the same admission of the provider executable, the same private
-// directory, the same sign-in and the same check that it worked. looptender
-// reads no credential here, asks for none and copies none.
-
-// accountConnectAntigravity describes our supported isolation, not a universal
-// limit on the provider's own authentication system.
 const accountConnectAntigravity = "Looptender does not support isolated Antigravity sign-in. Use Antigravity's own sign-in interface; changing its shared login may affect existing sessions. No sign-in was started."
 
-// The provider owns the available identity-provider choices and account policy.
-// These messages add no authentication parameters or automatic usage requests.
 const accountConnectChoices = "On the provider's page, choose Google or email sign-in if offered for your account. Looptender does not choose or change the sign-in method."
 const accountConnectUsageNote = "Sign-in does not establish available usage or a separate quota. Retrieve usage separately for the connected selection; automatic updates remain a separate opt-in."
 
-// accountConnectIdentityNote is said when the new login could not be
-// compared with the ones already connected: Codex reports nothing to compare,
-// and a Claude Code check can fail.
 const accountConnectIdentityNote = "Not checked: whether this is a different account from the ones already connected."
 
-// accountConnectPerson is the whole answer when no person is at a terminal.
 const accountConnectPerson = "Run this yourself in a terminal: it opens a sign-in on your screen, which an agent's session or a script cannot finish."
 
-// accountConnectAgentVariables mark a shell as an agent's or a supervised
-// session's, beyond envvar.SupervisorSession: Codex's own markers.
 var accountConnectAgentVariables = []string{"CODEX_SANDBOX", "CODEX_TOOL_CALL_ID", "CODEX_THREAD_ID"}
 
-// accountConnectInSession reports whether environ is an agent's or a
-// supervised session's: the variables looptender already treats as "inside a
-// session", Codex's markers, and anything Claude Code sets for its own
-// sessions.
 func accountConnectInSession(environ []string) bool {
 	for _, pair := range environ {
 		k, v, _ := strings.Cut(pair, "=")
@@ -70,20 +48,12 @@ func accountConnectInSession(environ []string) bool {
 	return false
 }
 
-// accountConnectPassed are the variables the provider's tool is given, and
-// no others: where it lives and writes, who and where the person is, what
-// opening a browser needs, and how this network is reached. Proxy and
-// certificate variables are passed on purpose: the sign-in has to reach the
-// provider from this network, as the same tool does when the person runs it
-// by hand. No token of any kind is on the list.
 var accountConnectPassed = []string{
 	"PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "LANG", "LANGUAGE", "TZ", "TMPDIR", "TMP", "TEMP",
 	"DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "BROWSER",
 	"HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS",
 }
 
-// accountConnectEnvironment keeps of environ only what accountConnectPassed
-// names, in either letter case for the proxy variables, plus LC_* and XDG_*.
 func accountConnectEnvironment(environ []string) []string {
 	var out []string
 	for _, pair := range environ {
@@ -101,20 +71,15 @@ func accountConnectEnvironment(environ []string) []string {
 	return out
 }
 
-// accountConnectDeps are the parts of a connect a test replaces.
 type accountConnectDeps struct {
 	supported func(provider string) bool
 	admit     accountConnectAdmit
 	stage     func(ctx context.Context, path, digest string) (string, func(), error)
 	run       accountConnectRun
-	// check runs the catalog's own check of one entry, which records its
-	// login fingerprint where the provider reports an identity.
-	check   func(ctx context.Context, dir, id string) error
-	environ []string
-	// terminal says whether a person is at this terminal: standard input,
-	// and standard output unless the output is JSON for a program.
-	terminal func(asJSON bool) bool
-	now      func() time.Time
+	check     func(ctx context.Context, dir, id string) error
+	environ   []string
+	terminal  func(asJSON bool) bool
+	now       func() time.Time
 }
 
 func accountConnectDefaults() accountConnectDeps {
@@ -134,33 +99,23 @@ func accountConnectDefaults() accountConnectDeps {
 	}
 }
 
-// accountConnectOptions are the command's flags.
 type accountConnectOptions struct {
 	provider, label, like, cli, workdir string
 	asJSON                              bool
 }
 
-// accountConnectResult is the command's --json output. It carries no path
-// and no address.
 type accountConnectResult struct {
-	SchemaVersion int    `json:"schemaVersion"`
-	State         string `json:"state"`
-	Reason        string `json:"reason,omitempty"`
-	ID            string `json:"id,omitempty"`
-	Label         string `json:"label,omitempty"`
-	Provider      string `json:"provider,omitempty"`
-	// SameAccount is "different", "same" or "not_checked". SameAs are the
-	// labels of the entries with the same login.
-	SameAccount string   `json:"sameAccount,omitempty"`
-	SameAs      []string `json:"sameAs,omitempty"`
-	// DirectoryKept says a private directory made for this attempt was left
-	// in place, possibly signed in. The text output names it.
-	DirectoryKept bool `json:"directoryKept,omitempty"`
+	SchemaVersion int      `json:"schemaVersion"`
+	State         string   `json:"state"`
+	Reason        string   `json:"reason,omitempty"`
+	ID            string   `json:"id,omitempty"`
+	Label         string   `json:"label,omitempty"`
+	Provider      string   `json:"provider,omitempty"`
+	SameAccount   string   `json:"sameAccount,omitempty"`
+	SameAs        []string `json:"sameAs,omitempty"`
+	DirectoryKept bool     `json:"directoryKept,omitempty"`
 }
 
-// accountConnectTemplate finds the executable and working directory for the
-// new entry: the entry named by --like, else the first of the provider that
-// has them, else --cli and --workdir as accounts add resolves them.
 func accountConnectTemplate(f accounts.File, o accountConnectOptions) (accounts.Entry, error) {
 	if o.like != "" {
 		e := accounts.Find(&f, o.like)
@@ -206,8 +161,6 @@ func accountConnectTemplate(f accounts.File, o accountConnectOptions) (accounts.
 	return accounts.Entry{Provider: o.provider, CLI: resolved, Workdir: wd}, nil
 }
 
-// accountsConnect runs one connect. Every refusal happens before a sign-in
-// starts and says that none was started.
 func accountsConnect(e env, dir string, o accountConnectOptions, d accountConnectDeps) int {
 	out := accountConnectResult{SchemaVersion: 1, State: "refused", Provider: o.provider, Label: o.label}
 	finish := func(code int, text string) int {
@@ -231,7 +184,6 @@ func accountsConnect(e env, dir string, o accountConnectOptions, d accountConnec
 	switch o.provider {
 	case "claude-code", "codex":
 	case "antigravity":
-		// Retain the historical JSON reason for existing command consumers.
 		out.Reason = "one_login_per_computer"
 		return finish(exitFailed, accountConnectAntigravity)
 	default:
@@ -287,7 +239,7 @@ func accountsConnect(e env, dir string, o accountConnectOptions, d accountConnec
 	image, cleanup, err := d.stage(staging, original, digest)
 	cancel()
 	if err != nil {
-		os.Remove(contextDir) // still empty: nothing has run in it
+		os.Remove(contextDir)
 		return refuse("unverified_cli", "The provider's executable changed while it was being checked.")
 	}
 	defer cleanup()
@@ -300,35 +252,23 @@ func accountsConnect(e env, dir string, o accountConnectOptions, d accountConnec
 		fmt.Fprintf(e.stdout, "Starting the provider's own sign-in for %q. Finish it in your browser; looptender does not see or copy the login.\n", o.label)
 		fmt.Fprintln(e.stdout, accountConnectChoices)
 		if o.provider == "claude-code" {
-			// Claude Code's sign-in output is not read, so its address
-			// cannot be shown here as Codex's is.
 			fmt.Fprintln(e.stdout, "If no browser opens within a minute, press Ctrl-C: the directory is kept and the two commands to finish by hand are shown.")
 		}
 	}
 	err = d.run(ctx, running, accountQuotaExecutionEnvironment(running, accountConnectEnvironment(d.environ)), func(address string) {
-		// The provider's own address for this one sign-in: shown to the
-		// person who started it, and kept nowhere.
 		if !o.asJSON {
 			fmt.Fprintf(e.stdout, "If no browser opened, open this address to sign in:\n%s\n", address)
 		}
 	})
-	// From here the provider may have written a login into the directory, so
-	// it is kept whatever happened: a person can inspect or remove it.
 	kept := " The private directory made for it was kept: " + contextDir
 	out.DirectoryKept = true
 	if err != nil || ctx.Err() != nil {
 		cancelled := ctx.Err() != nil && !errors.Is(ctx.Err(), context.DeadlineExceeded)
 		switch {
 		case o.provider == "claude-code" && cancelled:
-			// The person stopped a Claude Code sign-in, most likely
-			// because no browser opened: the directory stays, private, so
-			// the sign-in can be finished by hand in it.
 			kept += fmt.Sprintf("\nTo finish by hand, sign in in that directory and add it:\n  %s=%s claude auth login\n  looptender accounts add --provider claude-code --selection explicit_directory --account-dir %s --label %s",
 				accountDirectoryVariable(o.provider), shellQuote(contextDir), shellQuote(contextDir), shellQuote(o.label))
 		default:
-			// With no sign-in, what looptender itself wrote goes, and then
-			// the directory: Remove fails on anything but an empty one, so
-			// whatever the provider wrote keeps it.
 			accountConnectRemoveOwn(contextDir, o.provider)
 			if os.Remove(contextDir) == nil {
 				kept, out.DirectoryKept = "", false
@@ -369,8 +309,6 @@ func accountsConnect(e env, dir string, o accountConnectOptions, d accountConnec
 	note := accountConnectIdentityNote
 	switch {
 	case len(same) > 0:
-		// The same account under a second label is one quota, not two: the
-		// entry is taken out again. Its directory stays, signed in.
 		removeErr := accounts.Update(dir, func(f *accounts.File) error {
 			for i, x := range f.Entries {
 				if x.ID == entry.ID {
@@ -399,13 +337,8 @@ func accountsConnect(e env, dir string, o accountConnectOptions, d accountConnec
 	return finish(exitOK, fmt.Sprintf("Connected %q (%s) as account %s.\n%s\n%s\nTo check the selected login, run:\n  looptender accounts check --directory %s --id %s\nTo request its usage, run separately:\n  looptender accounts usage --directory %s --id %s\nNo route or loop was changed.", o.label, o.provider, entry.ID, note, accountConnectUsageNote, shellQuote(dir), entry.ID, shellQuote(dir), entry.ID))
 }
 
-// accountConnectCodexConfig is the one file a Codex connect writes itself
-// (accountConnectCodex), with exactly this content.
 const accountConnectCodexConfig = "cli_auth_credentials_store = \"file\"\n"
 
-// accountConnectRemoveOwn removes from dir what looptender wrote there, and
-// only that: Codex's config.toml while it still has the content it was
-// written with.
 func accountConnectRemoveOwn(dir, provider string) {
 	if provider != "codex" {
 		return
@@ -416,15 +349,8 @@ func accountConnectRemoveOwn(dir, provider string) {
 	}
 }
 
-// accountConnectCompare says whether the new entry's login is one already
-// connected, by the catalog's keyed login fingerprints: it never sees an
-// identity. It checks the new entry, and any other entry of the provider
-// that has no fingerprint yet, with the catalog's own check. same are the
-// labels with the same login; unchecked counts the other entries that could
-// not be compared; compared is false when the new entry has no fingerprint.
 func accountConnectCompare(ctx context.Context, dir string, added accounts.Entry, d accountConnectDeps) (same []string, unchecked int, compared bool) {
 	if d.check == nil || added.Provider != "claude-code" {
-		// Only Claude Code's status names an account to fingerprint.
 		return nil, 0, false
 	}
 	_ = d.check(ctx, dir, added.ID)
@@ -457,7 +383,6 @@ func accountConnectCompare(ctx context.Context, dir string, added accounts.Entry
 	return same, unchecked, true
 }
 
-// quotedList writes labels as "a", "b" and "c".
 func quotedList(labels []string) string {
 	q := make([]string, len(labels))
 	for i, l := range labels {
@@ -469,10 +394,6 @@ func quotedList(labels []string) string {
 	return strings.Join(q[:len(q)-1], ", ") + " and " + q[len(q)-1]
 }
 
-// accountUses lists what names the account with this id among the loops
-// registered on this computer: each one whose routes or usage watch name it.
-// A loop that is not registered here is not seen. complete is false when a loop
-// could not be read, so "nothing uses it" is not established.
 func accountUses(catalogDir, id string) (uses []string, complete bool) {
 	dir, err := registryDirectory("")
 	if err != nil {
@@ -481,10 +402,9 @@ func accountUses(catalogDir, id string) (uses []string, complete bool) {
 	return accountUsesIn(dir, catalogDir, id)
 }
 
-// accountUsesIn is accountUses for the loops registered in dir.
 func accountUsesIn(dir, catalogDir, id string) (uses []string, complete bool) {
 	if _, err := os.Stat(dir); os.IsNotExist(err) {
-		return nil, true // no loop was ever registered
+		return nil, true
 	}
 	reg, err := registry.Load(dir)
 	if err != nil {
@@ -510,9 +430,6 @@ func accountUsesIn(dir, catalogDir, id string) (uses []string, complete bool) {
 	return uses, complete
 }
 
-// accountsDisconnect takes one entry out of the catalog. It signs nothing
-// out and deletes nothing. It refuses an account that a loop names, or
-// whose use could not be read, unless forced.
 func accountsDisconnect(e env, dir, id, label string, force, asJSON bool, uses func(catalogDir, id string) ([]string, bool)) int {
 	if (id == "") == (label == "") {
 		e.errf("accounts disconnect: name the account with --id or with --label")
@@ -585,10 +502,6 @@ func accountsDisconnect(e env, dir, id, label string, force, asJSON bool, uses f
 	return exitOK
 }
 
-// accountSignOutCommand is the provider's own sign-out for an entry's login,
-// as a person would type it. Empty when looptender knows none, and for an
-// entry that is the computer's own login: that command would sign out every
-// session using it.
 func accountSignOutCommand(e accounts.Entry) string {
 	variable, command := "", ""
 	switch e.Provider {
@@ -605,8 +518,6 @@ func accountSignOutCommand(e accounts.Entry) string {
 	return variable + "=" + shellQuote(e.Directory) + " " + command
 }
 
-// accountDirectoryVariable is the variable that selects a provider's login
-// directory.
 func accountDirectoryVariable(provider string) string {
 	if provider == "codex" {
 		return "CODEX_HOME"

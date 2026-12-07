@@ -22,8 +22,6 @@ type dockPRWindowsPhase struct {
 	Lstat                           []treeDigestRecord
 }
 
-// Legacy enumeration remains explicit evidence, not the corrected endpoint
-// acceptance comparator. Only the observed directory-time pattern is admitted.
 func dockPRClassifyLegacy(e0, e1, e2 dockPRWindowsPhase, h0, h1 []dockPRWindowsMetadata) (string, error) {
 	bad := func() (string, error) { return "unqualified", fmt.Errorf("unexplained enumeration/handle discrepancy") }
 	if len(h0) != 2 || len(h1) != 2 || e0.Digest == "" || e1.Digest == "" || e1.Digest != e2.Digest || !reflect.DeepEqual(e1.Inventory, e2.Inventory) {

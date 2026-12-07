@@ -13,20 +13,15 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// adoptStalled is how long a recorded switch may go without a daemon
-// answering before status says no supervisor may be running.
 const adoptStalled = 2 * time.Minute
 
-// buildAdoptionStatus is the last build change of the loop's daemon, from
-// its record, read against whether a daemon answers now.
 type buildAdoptionStatus struct {
-	Outcome string    `json:"outcome"` // switching, adopted, refused, returned, failed, unreadable
-	At      time.Time `json:"at,omitempty"`
-	From    string    `json:"fromSha256,omitempty"`
-	To      string    `json:"toSha256,omitempty"`
-	// Supervised is false when the record says no daemon is running.
-	Supervised bool   `json:"supervised"`
-	Message    string `json:"message"`
+	Outcome    string    `json:"outcome"`
+	At         time.Time `json:"at,omitempty"`
+	From       string    `json:"fromSha256,omitempty"`
+	To         string    `json:"toSha256,omitempty"`
+	Supervised bool      `json:"supervised"`
+	Message    string    `json:"message"`
 }
 
 func adoptBuildName(b adoptBuildID) string {
@@ -40,8 +35,6 @@ func adoptBuildName(b adoptBuildID) string {
 	return label + " (" + shortDigest(b.SHA256) + ")"
 }
 
-// describeBuildAdoption returns nil when the loop's daemon has no recorded
-// build change.
 func describeBuildAdoption(dir string, daemon daemonStatus, now time.Time) *buildAdoptionStatus {
 	r, err := loadAdoptRecord(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -54,13 +47,6 @@ func describeBuildAdoption(dir string, daemon daemonStatus, now time.Time) *buil
 	at := r.At.UTC().Format(time.RFC3339)
 	from, to := adoptBuildName(r.From), adoptBuildName(r.To)
 	answers := daemon.State == "responsive"
-	// The build the record names never came up: a daemon is recorded but
-	// does not answer, and its record is older than the change, so no daemon
-	// started after it. A daemon that started and later stopped (a crash, a
-	// reboot) is no longer the switch's doing; one that ended on purpose
-	// removes its record and reads as not recorded.
-	// A daemon holding the loop's daemon lock is up even when it could not
-	// publish its diagnostics.
 	dead := daemon.State == "unavailable" && now.Sub(r.At) >= adoptStalled && endpointBefore(dir, r.At) && !daemonLockHeld(dir)
 	switch r.Outcome {
 	case adoptAdopted:
@@ -95,22 +81,16 @@ func describeBuildAdoption(dir string, daemon daemonStatus, now time.Time) *buil
 	return s
 }
 
-// endpointBefore says whether the loop's recorded daemon endpoint was
-// written before at; false when there is none or it cannot be read.
 func endpointBefore(dir string, at time.Time) bool {
 	info, err := os.Stat(filepath.Join(dir, daemoninfo.FileName))
 	return err == nil && info.ModTime().Before(at)
 }
 
-// daemonLockHeld says whether a process holds the loop's daemon lock.
 func daemonLockHeld(dir string) bool {
 	held, err := lock.Held(dir, lock.Daemon)
 	return err == nil && held
 }
 
-// buildNames says which builds a loop's supervision runs, from what is
-// recorded: the build that ran the last check, this command's, and the
-// build the daemon reports. "unknown" when one is not recorded.
 func buildNames(st state.File, d daemonStatus) string {
 	last := "unknown"
 	if c := st.LastCheck; c != nil && c.Version != "" {
@@ -127,9 +107,6 @@ func buildNames(st state.File, d daemonStatus) string {
 	return text
 }
 
-// followsInstalls says whether the loop's daemon will move to a new build
-// installed where it was started from, from what the daemon reports: yes,
-// no, unknown, or ticks for a loop checked by ticks with no daemon.
 func followsInstalls(d daemonStatus, sch scheduleStatus) (answer, text string) {
 	const restart = "; restart supervision to run the installed build"
 	switch mode := d.Adoption; {
@@ -138,8 +115,6 @@ func followsInstalls(d daemonStatus, sch scheduleStatus) (answer, text string) {
 	case d.State != "responsive":
 		return "unknown", "unknown: no daemon answers"
 	case mode == "":
-		// Daemons built before they could switch builds say nothing, and so
-		// do some that can; labels cannot tell which is older.
 		return "unknown", "unknown: the daemon does not report it (a daemon built before build adoption cannot switch builds; restarting supervision runs the installed build)"
 	case mode == "moved_link":
 		return "yes", "yes, after a check, when the link it was started through moves to a new build (the default)"

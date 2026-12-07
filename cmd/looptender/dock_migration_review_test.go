@@ -53,7 +53,7 @@ func TestDockMigrationReviewProjectionPrivacyAndStates(t *testing.T) {
 				want = "unavailable"
 			default:
 				st.MigrationReviewError = kind
-				st.MigrationReview = g // an error must win over a retained summary
+				st.MigrationReview = g
 			}
 			m := migrationProjection(t, st)
 			if m["availability"] != want {
@@ -185,7 +185,6 @@ func TestDockMigrationReviewDamagedRecordsStayVisible(t *testing.T) {
 	}
 }
 
-// A review is informational even on enabled, held, stopped and retired loops.
 func TestDockMigrationReviewPreservesControlProjection(t *testing.T) {
 	d, _ := dockFixtureReader(t)
 	all, err := registry.Load(d.directory)
@@ -222,7 +221,6 @@ func TestDockMigrationReviewPreservesControlProjection(t *testing.T) {
 	}
 }
 
-// Optional canned report for the loopback-only browser fixture. No live data.
 func TestDockMigrationReviewBrowserFixture(t *testing.T) {
 	path := os.Getenv("KEEPGOING_MIGRATION_BROWSER_REPORT")
 	if path == "" {

@@ -7,27 +7,12 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// The Git repositories a new loop tracks for progress (progress.repositories).
-// By default the project; for a loop that continues another (--succeeds),
-// the repositories that loop tracked, so continuing in another checkout or
-// BB project keeps watching the work where it is; --repository, repeated,
-// chooses them instead. Each must be an existing directory; the caller
-// checks each for Git metadata.
-
-// initRepository is one of them as the setup report shows it. InProject is
-// whether it lies inside the new loop's project directory: a repository
-// outside it is still tracked, and a person reviewing the setup sees which.
 type initRepository struct {
 	Path      string `json:"path"`
 	InProject bool   `json:"inProject"`
-	// From is "flag" (--repository), "predecessor" (the loop it continues)
-	// or "project".
-	From string `json:"from"`
+	From      string `json:"from"`
 }
 
-// chooseInitRepositories is the decision. predecessor is the continued
-// loop's progress.repositories, nil when there is none or it could not be
-// loaded (then the project is used, as before this rule).
 func chooseInitRepositories(project string, given, predecessor []string, resolve func(string) (string, error)) ([]initRepository, error) {
 	from, paths := "project", []string{project}
 	switch {
@@ -55,10 +40,6 @@ func chooseInitRepositories(project string, given, predecessor []string, resolve
 	return out, nil
 }
 
-// predecessorRepositories is the continued loop's progress.repositories.
-// When its configuration cannot be loaded, it returns why, so the plan says
-// that only the project is tracked instead of dropping the inheritance
-// silently (the succession itself then warns after creation, as it always has).
 func predecessorRepositories(succeeds string) ([]string, string) {
 	if succeeds == "" {
 		return nil, ""
@@ -70,7 +51,6 @@ func predecessorRepositories(succeeds string) ([]string, string) {
 	return pred.Loop.Progress.Repositories, ""
 }
 
-// repositoryFlags is --repository, repeated.
 type repositoryFlags []string
 
 func (r *repositoryFlags) String() string { return strings.Join(*r, ",") }

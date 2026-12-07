@@ -27,14 +27,10 @@ import (
 const completionSlotLimit = 64 << 10
 const completionGrantTTL = 24 * time.Hour
 
-// No rename was attempted, or exact old bytes were positively read back after
-// a failed rename. This is a known refusal, not an uncertain consumed attempt.
 var errCompletionUnpublished = errors.New("completion operation publication not performed")
 
 var completionMarkers = []string{"BB_THREAD_ID", "LOOPTENDER_SUPERVISED_LOOP", "KEEPGOING_SUPERVISED_LOOP"}
 
-// Local cooperative origin evidence, not authentication or a permission to strip
-// markers. Generic legacy commands intentionally retain their existing policy.
 type completionOriginValue struct {
 	Caller             string `json:"caller"`
 	Supervisor         string `json:"supervisor"`
@@ -178,8 +174,6 @@ type completionDelegationReport struct {
 	RecordDigest string                 `json:"recordDigest,omitempty"`
 }
 
-// Required exact fields at all object levels, in addition to duplicate, case,
-// null/type and unknown-field rejection. No successful prefix on size overflow.
 func completionDecode(raw []byte, dst any) error {
 	if len(raw) > completionSlotLimit || !utf8.Valid(raw) || renewalDecode(raw, dst, false) != nil {
 		return errRenewal
@@ -346,8 +340,6 @@ func readCompletionSlot(dir string) (completionSlotRead, error) {
 	return out, nil
 }
 
-// Caller holds registry, tick and control locks. Readback, not retry, resolves a
-// lost response. Close+rename is a process-crash boundary, not power-loss safety.
 func saveCompletionSlot(dir, expected string, s completionSlot) error {
 	if !completionSlotValid(s) {
 		return errRenewal
@@ -409,7 +401,6 @@ func completionPredecessor(r completionSlotRead, ctl control.File) (uint64, *com
 	}{s.HistoryDigest, p}), nil
 }
 
-// Faults are test-only, nil in production, and cannot grant admission.
 type completionDelegationFaults struct {
 	BeforePublish func() error
 	AfterConsume  func() error
@@ -545,8 +536,6 @@ func completionDelegation(ctx context.Context, directory, id, op, path, reviewPa
 			if slot.v2 == nil || slot.v2.ID != operationID || slot.digest != expect || slot.v2.Status != "active" || (slot.v2.Ticket != nil && slot.v2.Ticket.Consumed) {
 				return errRenewal
 			}
-			// Revocation grants no control effect and must remain possible after source
-			// or control drift; registration/config identity and exact slot still bind it.
 			if fault.BeforePublish != nil {
 				if err := fault.BeforePublish(); err != nil {
 					return err
@@ -731,8 +720,6 @@ func completionRenewalV2(ctx context.Context, directory, id, op, path, ticket, e
 			} else if !completionActiveTime(s, at) || a != s.Authority || c.requestDigest != s.RequestDigest || s.Principal != origin.Caller || (s.Origin != nil && *s.Origin != origin) {
 				return errRenewal
 			}
-			// Refresh only the ticket of this exact unconsumed operation. It cannot
-			// silently abandon an authority binding or create a terminal predecessor.
 			if s.Ticket != nil && s.Ticket.Consumed {
 				return errRenewal
 			}
@@ -857,7 +844,6 @@ func completionRenewalV2(ctx context.Context, directory, id, op, path, ticket, e
 		if saveErr != nil && !errors.Is(saveErr, errControlHistory) {
 			return saveErr
 		}
-		// Use THIS positively acknowledged result, never a later control read.
 		r.ControlSave = "confirmed"
 		r.Outcome = "consumed_unconfirmed"
 		if fault.AfterSave != nil {
@@ -902,8 +888,6 @@ func completionRenewalV2(ctx context.Context, directory, id, op, path, ticket, e
 	return r, exitOK
 }
 
-// A read-only routing hint. Every selected implementation validates its own slot
-// under locks. Legacy writers refuse a racing v2 promotion rather than erase it.
 func completionRenewalDispatch(ctx context.Context, directory, id, op, path, ticket, expect, delegation string, private bool) (renewalReport, int) {
 	if freezeSupported() {
 		dir, err := registryDirectory(directory)

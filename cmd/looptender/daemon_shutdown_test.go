@@ -197,7 +197,6 @@ func TestDaemonShutdownUnverifiedExitIsBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	// An acknowledgement alone must not certify that a daemon joined.
 	s.EnableShutdown(func(daemoninfo.ShutdownRequest) error { return nil })
 	started := time.Now()
 	code, _, msg := f.run("daemon-shutdown")

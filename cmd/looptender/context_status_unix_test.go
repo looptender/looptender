@@ -14,7 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Each record, through status, to the exact lines shown.
 func TestContextPhrasesFromTheirRecord(t *testing.T) {
 	now := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	at := now.Add(-12 * time.Minute)
@@ -82,9 +81,6 @@ func TestGroupDigits(t *testing.T) {
 	}
 }
 
-// Through the real command with a stand-in bb: a wake reads the context
-// once, for the supervised thread only; status shows it; a paused check
-// reads nothing; a malformed answer changes nothing and warns nothing.
 func TestContextReadingThroughStatus(t *testing.T) {
 	f := newFixture(t)
 	f.run("enable")
@@ -117,7 +113,7 @@ func TestContextReadingThroughStatus(t *testing.T) {
 	f.run("resume")
 
 	write(t, filepath.Join(f.bbDir, "thr_primary.context"), `{"usage":{"estimated":true,"modelContextWindow":"200000","usedTokens":1}}`, 0o600)
-	os.Remove(filepath.Join(f.bbDir, "thr_primary.show")) // idle
+	os.Remove(filepath.Join(f.bbDir, "thr_primary.show"))
 	before = strings.Count(f.read("calls"), "thread context")
 	if v := f.tick(); v["action"] != "wake" || v["warnings"] != nil || v["outcome"] == "failed" {
 		t.Fatalf("malformed reading: %v", v)

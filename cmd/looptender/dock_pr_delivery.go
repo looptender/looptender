@@ -18,8 +18,6 @@ const dockPRDeliveryMax = 256 << 10
 var dockPRDeliveryKey = regexp.MustCompile(`^l[0-9a-f]{12}$`)
 var errDockPRDelivery = errors.New("saved_observation_unavailable")
 
-// Dependencies are local to one server; production always uses the existing
-// bounded registry/config/diagnostic readers. No aggregate/remote IO or control mutations.
 type dockPRDeliveryOps struct {
 	load   func() (registry.File, error)
 	config func(registry.Entry) (*config.Config, bool)
@@ -118,8 +116,6 @@ func (s *dockServer) servePRDelivery(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(body)
 }
 
-// Encode completely before any success headers/body. Bounds are actual bytes;
-// no trimming, buffering worker or durable response cache is introduced.
 func dockPRDeliveryJSON(v any, limit int, newline bool) ([]byte, error) {
 	b, err := json.Marshal(v)
 	if err != nil {

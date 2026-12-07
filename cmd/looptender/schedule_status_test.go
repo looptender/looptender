@@ -15,10 +15,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// status and doctor say the loop's scheduler may have stopped once no check
-// has run for longer than the overdue rule allows, from the record alone.
-// They name a BB automation only when the last check said it was started by
-// one; otherwise the generic sentence.
 func TestStatusAndDoctorSayTheScheduleMayHaveStopped(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -62,8 +58,6 @@ func TestStatusAndDoctorSayTheScheduleMayHaveStopped(t *testing.T) {
 	}
 }
 
-// A disabled loop, a loop that has never run a check, and one checked
-// recently say nothing about the schedule.
 func TestStatusSaysNothingWhenTheScheduleIsNotOverdue(t *testing.T) {
 	f := newFixture(t)
 	cfg, err := config.Load(f.cfg)
@@ -88,8 +82,6 @@ func TestStatusSaysNothingWhenTheScheduleIsNotOverdue(t *testing.T) {
 	}
 }
 
-// backdateControl sets control.json's updatedAt, which control.Save always
-// stamps with the current time, as if the last change were made at at.
 func backdateControl(t *testing.T, dir string, at time.Time) {
 	t.Helper()
 	path := filepath.Join(dir, control.FileName)
@@ -110,10 +102,6 @@ func backdateControl(t *testing.T, dir string, at time.Time) {
 	}
 }
 
-// A paused loop is not judged; status --json says so and gives no usual
-// interval or threshold. A loop with fewer than three gaps is not judged
-// against a usual interval: doctor says how many it has seen, and it is
-// called stopped only after the day-long fallback.
 func TestScheduleIsNotClaimedWithoutGrounds(t *testing.T) {
 	f := newFixture(t)
 	if code, _, errs := f.run("enable"); code != 0 {

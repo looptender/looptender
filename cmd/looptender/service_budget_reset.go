@@ -16,7 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// This command never calls a manager, starts supervision or clears loop controls.
 func serviceBudgetCommand(e env, args []string, h serviceHost) (code int) {
 	if len(args) == 0 || (args[0] != "status" && args[0] != "reset") {
 		e.errf("usage: looptender service budget status|reset -c config [--expect digest]")
@@ -50,7 +49,6 @@ func serviceBudgetCommand(e env, args []string, h serviceHost) (code int) {
 		return exitFailed
 	}
 	if op == "reset" {
-		// Fixed nonwaiting order. No liveness observation substitutes for the locks.
 		var held []*lock.Lock
 		defer func() {
 			for i := len(held) - 1; i >= 0; i-- {
@@ -76,8 +74,6 @@ func serviceBudgetCommand(e env, args []string, h serviceHost) (code int) {
 		if readErr != nil || !present || servicebudget.DecodeStrict(cb, &c, false) != nil {
 			return exitFailed
 		}
-		// Keep the existing missing-state/primary convention, but never use the
-		// hold-clearer's error fallback to turn malformed state into permission.
 		sb, present, readErr := readBudgetServiceFile(filepath.Join(dir, state.FileName))
 		var st state.File
 		if readErr != nil || present && (!bytes.HasPrefix(bytes.TrimSpace(sb), []byte("{")) || json.Unmarshal(sb, &st) != nil) {

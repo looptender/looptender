@@ -5,21 +5,14 @@ import (
 	"fmt"
 )
 
-// routerSummary is a read-only, privacy-preserving snapshot of the local
-// account router state. It never starts or stops processes, reads
-// credentials, or exposes paths, tokens, secrets, or account identifiers.
 type routerSummary struct {
-	Directory    string `json:"directory"`         // missing, private, or untrusted
-	Answering    bool   `json:"answering"`         // whether the router socket answers
-	Enabled      bool   `json:"enabled"`           // whether router.json records enabled: true
-	PointedCount int    `json:"pointedCount"`      // count of pointed settings entries
-	Service      string `json:"service,omitempty"` // not_installed, loaded, absent, partial, unknown, unavailable
+	Directory    string `json:"directory"`
+	Answering    bool   `json:"answering"`
+	Enabled      bool   `json:"enabled"`
+	PointedCount int    `json:"pointedCount"`
+	Service      string `json:"service,omitempty"`
 }
 
-// doctorRouter adds read-only account router visibility to doctorReport.
-// It never fails doctor for users who have not enabled the router, and emits
-// an advisory warning only when the router is enabled or pointed while its
-// channel socket is not answering.
 func doctorRouter(ctx context.Context, r *doctorReport, dir string, offline bool) {
 	s, configured := readRouterSummary(ctx, dir, offline)
 	if !configured {

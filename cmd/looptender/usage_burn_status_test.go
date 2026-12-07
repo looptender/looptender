@@ -8,9 +8,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Status and the panel say the projection only while, from a reading of the
-// watched account that is recent enough, the weekly window runs out before
-// it resets.
 func TestUsageBurnIsSaidOnlyWhileItRunsOutFirst(t *testing.T) {
 	now := time.Date(2026, 3, 4, 12, 0, 0, 0, time.UTC)
 	dir := t.TempDir()

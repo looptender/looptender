@@ -15,7 +15,6 @@ func TestAccountsConnectProviderChoicesAndSelectedFollowThrough(t *testing.T) {
 	for _, provider := range []string{"claude-code", "codex"} {
 		t.Run(provider, func(t *testing.T) {
 			g := newConnectRig(t, provider)
-			// Follow-up commands must keep the exact catalog even with shell quoting.
 			quotedDir := g.dir + " choice's"
 			if err := os.Rename(g.dir, quotedDir); err != nil {
 				t.Fatal(err)
@@ -41,7 +40,6 @@ func TestAccountsConnectProviderChoicesAndSelectedFollowThrough(t *testing.T) {
 			if _, accepted := accounts.Bound(f, added, g.deps.environ); !accepted {
 				t.Fatal("new selection not bound to reviewed context")
 			}
-			// Guidance must not acquire usage, enable polling, or borrow old observations.
 			if added.Last != nil || added.Attempt != nil {
 				t.Fatal("fixture sign-in fabricated a catalog observation")
 			}
@@ -60,7 +58,7 @@ func TestPanelAccountConnectPreviewExplainsProviderChoices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.connectRun = nil // Preparing a review must never invoke a provider.
+	c.connectRun = nil
 	p := c.prepareAccountConnect("example-session", e.ID)
 	if p.Preview == nil {
 		t.Fatal("prepare refused")

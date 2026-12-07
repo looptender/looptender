@@ -13,40 +13,24 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// looptender effort-ceiling: the owner's effort ceiling (roadmap U8), one effort
-// level no loop on this device may be configured above.
-//
-// set LEVEL and clear change it. Lowering it, which is more restrictive, is
-// open to any caller, as a pause or timing off is; raising it, clearing it or
-// replacing a file that cannot be read is a person's, from an ordinary
-// terminal outside BB. Each change is recorded in the file with who made it,
-// how and when. validate refuses a loop above the ceiling and names the rule;
-// doctor reports it. A running loop is never moved, stopped or re-routed
-// because of the ceiling.
 const ceilingUsage = "usage: looptender effort-ceiling show [--json]\n" +
 	"       looptender effort-ceiling set LEVEL [--dry-run] [--json]\n" +
 	"       looptender effort-ceiling clear [--dry-run] [--json]\n" +
 	"LEVEL is one of " + "minimal, low, medium, high, xhigh, max"
 
-// ceilingPersonOnly is why raising or clearing is refused from an agent or a
-// supervised process.
 const ceilingPersonOnly = "only a person from an ordinary terminal outside BB, with no BB thread or supervised loop among its parent processes, can raise or clear the effort ceiling; lowering it is allowed for any caller"
 
-// ceilingRule names the rule in every refusal and report.
 const ceilingRule = "owner effort ceiling (" + config.EffortCeilingFileName + ")"
 
-// ceilingOut is the result of show, set and clear.
 type ceilingOut struct {
-	SchemaVersion int       `json:"schemaVersion"`
-	Effort        string    `json:"effort"` // a level, none or unreadable
-	By            string    `json:"by,omitempty"`
-	At            time.Time `json:"at,omitzero"`
-	Outcome       string    `json:"outcome,omitempty"` // changed, unchanged, preview
-	// Changes are the recent recorded changes, newest first. Show only.
-	Changes []ceilingChangeView `json:"changes,omitempty"`
+	SchemaVersion int                 `json:"schemaVersion"`
+	Effort        string              `json:"effort"`
+	By            string              `json:"by,omitempty"`
+	At            time.Time           `json:"at,omitzero"`
+	Outcome       string              `json:"outcome,omitempty"`
+	Changes       []ceilingChangeView `json:"changes,omitempty"`
 }
 
-// ceilingChangeView is one recorded change. It never names a thread.
 type ceilingChangeView struct {
 	From   string    `json:"from"`
 	To     string    `json:"to"`
@@ -55,13 +39,6 @@ type ceilingChangeView struct {
 	At     time.Time `json:"at"`
 }
 
-// ceilingChainAgent says whether this process or a same-user ancestor carries
-// a BB thread identity or a loop supervisor marker, as the panel's person
-// check does (#796); true too when the chain cannot be read, including on
-// platforms where it is not supported. Unsetting a variable in a child leaves
-// it in the parent, so env -u does not pass. It stays cooperative evidence: a
-// double-forked process that leaves its agent's chain is not caught. Tests
-// replace it.
 var ceilingChainAgent = func() bool { return peerChainAgent(systemPeerProcess{}, os.Getpid(), os.Getuid()) }
 
 func ceilingCommand(e env, args []string) int {
@@ -133,8 +110,6 @@ func ceilingRun(e env, args []string, lookup func(string) (string, bool), now ti
 	}
 	who, person := timingCaller(lookup)
 	if person && ceilingChainAgent() {
-		// The environment says person, the process chain does not: a lowering
-		// is recorded as an unverified session, and a raise is refused.
 		who, person = config.TimingChanger{By: "unverified session", Caller: "unverified_session", Via: "command"}, false
 	}
 	if dir == config.CeilingRaise && !person {
@@ -187,8 +162,6 @@ func ceilingPrint(e env, out ceilingOut, asJSON bool, text string) int {
 	return exitOK
 }
 
-// loadCeiling reads the owner's ceiling for validate and doctor. A location
-// that cannot be found is no ceiling: no command could have set one.
 func loadCeiling() (string, error) {
 	path, err := config.EffortCeilingPath()
 	if err != nil || path == "" {
@@ -198,7 +171,6 @@ func loadCeiling() (string, error) {
 	return c.Effort, err
 }
 
-// ceilingRouteName is a route's ID, with lanes and switched-off marked.
 func ceilingRouteName(r config.CeilingRoute) string {
 	name := r.ID
 	if r.Role == config.PolicyRoleLanes {
@@ -212,8 +184,6 @@ func ceilingRouteName(r config.CeilingRoute) string {
 	return name
 }
 
-// ceilingProblems are validate's refusals under the ceiling, each naming the
-// rule; empty when the loop is within it or there is none.
 func ceilingProblems(cfg *config.Config, ceiling string, readErr error) []string {
 	if readErr != nil {
 		if errors.Is(readErr, config.ErrEffortCeilingUnreadable) {
@@ -233,8 +203,6 @@ func ceilingProblems(cfg *config.Config, ceiling string, readErr error) []string
 	return out
 }
 
-// validateEffortCeiling prints validate's refusals and reports whether the
-// loop is within the ceiling.
 func validateEffortCeiling(e env, cfg *config.Config) bool {
 	ceiling, err := loadCeiling()
 	problems := ceilingProblems(cfg, ceiling, err)
@@ -244,7 +212,6 @@ func validateEffortCeiling(e env, cfg *config.Config) bool {
 	return len(problems) == 0
 }
 
-// doctorEffortCeiling reports the loop against the owner's ceiling.
 func doctorEffortCeiling(r *doctorReport, cfg *config.Config) {
 	ceiling, err := loadCeiling()
 	if err == nil && ceiling == "" {

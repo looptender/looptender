@@ -31,10 +31,6 @@ type sessionClearUnconfirmedReport struct {
 	Message       string   `json:"message"`
 }
 
-// sessionClearUnconfirmed clears an unconfirmed Antigravity turn record after
-// a supervisor crash so the next send can roll over while preserving any saved
-// session or unadopted hold. It sends nothing, starts nothing, and clears no
-// hold.
 func sessionClearUnconfirmed(e env, cfg *config.Config, target, note string, asJSON bool) int {
 	caller := os.Getenv("BB_THREAD_ID")
 	if err := checkHoldClearer(cfg, caller); err != nil {

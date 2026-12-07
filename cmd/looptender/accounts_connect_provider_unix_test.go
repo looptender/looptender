@@ -92,8 +92,6 @@ func TestAccountConnectAdmissionRefusesScriptsAndCancelledCopy(t *testing.T) {
 	if _, err := accountConnectDigest(ctx, accounts.Entry{Provider: "codex", CLI: script}); err == nil {
 		t.Fatal("cancelled admission")
 	}
-	// A native-looking file is only pinned to reviewed bytes, never executed by
-	// this fixture. Staging must refuse replacements after that digest admission.
 	native := filepath.Join(root, "native")
 	if err := os.WriteFile(native, append([]byte{0x7f, 'E', 'L', 'F'}, []byte("fictional-native-image")...), 0700); err != nil {
 		t.Fatal(err)
@@ -139,8 +137,6 @@ func TestAccountConnectClaudeProviderNormalizedDirectory(t *testing.T) {
 		t.Fatal("provider NFC normalization refused same directory")
 	}
 
-	// Exercise the full fictional auth command/status boundary, not just a path
-	// helper: restoring raw equality must reject this same-directory success.
 	cli := filepath.Join(root, "unicode-auth-fixture")
 	status, _ := json.Marshal(map[string]any{"loggedIn": true, "authMethod": "claude.ai", "configDirectory": reported})
 	write(t, cli, "#!/bin/sh\nshift 4\n[ \"$*\" = 'auth login --claudeai' ] && exit 0\nprintf '%s' '"+strings.ReplaceAll(string(status), "'", "'\\''")+"'\n", 0700)

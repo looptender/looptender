@@ -23,8 +23,6 @@ var deliveryDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func deliveryHash(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
 
-// Point-in-time correspondence under cooperating tick/control writers, not
-// hostile-namespace protection. No creating lock API or directory setup here.
 type deliveryLocation struct {
 	path, address string
 	info          os.FileInfo
@@ -117,8 +115,6 @@ func realDeliveryOps() deliveryOps {
 	return deliveryOps{hold: func(p string) (deliveryHandle, error) { return lock.HoldFile(p) }, before: func(string) {}, write: deliveryWrite}
 }
 
-// Surfaces primary and secondary close/remove failures. Temp ownership is local;
-// no recovery scan, parent creation, directory fsync or rollback guarantee.
 type deliveryFileOps struct {
 	write   func(*os.File, []byte) error
 	chmod   func(*os.File, os.FileMode) error

@@ -6,11 +6,6 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// Replacing blocked child lanes is on by default for a new-thread fallback,
-// so status, doctor, init and fallbacks add say beforehand what a handoff to
-// one would start, and how to turn it off.
-
-// successorPlan is what a handoff to one candidate would start.
 type successorPlan struct {
 	Candidate  string `json:"candidate"`
 	Provider   string `json:"provider"`
@@ -41,7 +36,6 @@ func (p successorPlan) Text() string {
 		p.Candidate, p.PerHandoff, p.Provider, model, p.Permission)
 }
 
-// successorPlans lists the plans for a loop's enabled fallbacks.
 func successorPlans(cfg *config.Config) []successorPlan {
 	if cfg == nil || cfg.FallbackSet == nil {
 		return nil

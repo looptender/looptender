@@ -12,8 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
-// Coarse or preserved filesystem timestamps can hide a same-size control edit.
-// Freeze the metadata explicitly rather than depending on the host's clock.
 func TestDaemonWaitDetectsControlContentWithUnchangedMetadata(t *testing.T) {
 	for _, replacement := range []bool{false, true} {
 		for _, flag := range []string{"paused", "stop"} {
@@ -27,7 +25,6 @@ func TestDaemonWaitDetectsControlContentWithUnchangedMetadata(t *testing.T) {
 					cfg.Loop.Daemon.Interval.Duration = time.Hour
 					cfg.Loop.Daemon.ControlPoll.Duration = time.Millisecond
 					path := filepath.Join(cfg.Loop.StateDir, control.FileName)
-					// Put the changed gate after more than a copy buffer of note data.
 					before := `{"note":"` + strings.Repeat("fixture", 20000) + `","enabled":true,"paused":false,"stop":false}`
 					after := strings.Replace(before, `"`+flag+`":false`, `"`+flag+`":true `, 1)
 					stamp := time.Unix(1700000000, 0)
@@ -124,11 +121,6 @@ func TestDaemonWaitDoesNotWakeForUnchangedControl(t *testing.T) {
 	}
 }
 
-// A poll can consume a one-shot wake notice, so none may run once the daemon
-// has been told to exit. Hold each poll past several control ticks, so that on
-// return both the cancelled context and a pending tick are ready and the wait
-// must choose correctly. Left to select's random choice, one round in two
-// polled again; fifty rounds make a chance pass negligible.
 func TestDaemonWaitNeverPollsAfterCancellation(t *testing.T) {
 	cfg := &config.Config{Loop: config.Loop{StateDir: t.TempDir()}}
 	cfg.Loop.Daemon.Interval.Duration = time.Hour

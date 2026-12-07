@@ -16,8 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
-// serviceStart runs the entry a launchd or systemd service runs, once, as
-// its manager would after each exit.
 func serviceStart(t *testing.T, f *fixture, stateDir string) (int, string) {
 	t.Helper()
 	canon, err := canonicalFuturePath(stateDir)
@@ -31,8 +29,6 @@ func serviceStart(t *testing.T, f *fixture, stateDir string) (int, string) {
 	return code, errs.String()
 }
 
-// superseded declares that another loop carries the work. (A loop owned by
-// a BB thread does not refuse a service: it runs with no BB_THREAD_ID.)
 func superseded(t *testing.T, stateDir string) {
 	t.Helper()
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
@@ -43,10 +39,6 @@ func superseded(t *testing.T, stateDir string) {
 	}
 }
 
-// A service refused for good (the loop is superseded) exits 0,
-// which neither launchd's KeepAlive SuccessfulExit=false nor systemd's
-// Restart=on-failure restarts after, and status, doctor and the panel say
-// so with what to do. Before this it exited 1 and was restarted every 30s.
 func TestServiceRefusedForGoodStopsAndSaysSo(t *testing.T) {
 	f := newFixture(t)
 	stateDir := filepath.Join(f.dir, "state")
@@ -63,7 +55,6 @@ func TestServiceRefusedForGoodStopsAndSaysSo(t *testing.T) {
 	if after, _ := os.ReadFile(filepath.Join(stateDir, control.FileName)); !bytes.Equal(before, after) {
 		t.Fatal("a refused service changed control")
 	}
-	// A person starting it again into the same refusal: counted on.
 	if code, _ := serviceStart(t, f, stateDir); code != exitOK || loadStartRefusal(stateDir).Count != 2 {
 		t.Fatalf("second start: %d %+v", code, loadStartRefusal(stateDir))
 	}
@@ -90,7 +81,6 @@ func TestServiceRefusedForGoodStopsAndSaysSo(t *testing.T) {
 	if cb.Kind != "service_stopped" || !strings.Contains(cb.Text, "the loop is superseded by another") {
 		t.Fatalf("panel: %+v", cb)
 	}
-	// A check recorded after it hides it; a supervisor that starts removes it.
 	if currentStartRefusal(stateDir, time.Now().Add(time.Minute), daemonStatus{}) != nil {
 		t.Fatal("shown after a later check")
 	}
@@ -100,8 +90,6 @@ func TestServiceRefusedForGoodStopsAndSaysSo(t *testing.T) {
 	}
 }
 
-// The control: the same refusal outside a service, and a refusal that may
-// clear by itself inside one, still fail, so a manager retries them.
 func TestServiceRefusalThatMayClearIsRetried(t *testing.T) {
 	f := newFixture(t)
 	stateDir := filepath.Join(f.dir, "state")
@@ -113,7 +101,6 @@ func TestServiceRefusalThatMayClearIsRetried(t *testing.T) {
 	if r := loadStartRefusal(stateDir); r == nil || r.ServiceStopped {
 		t.Fatalf("daemon: %+v", r)
 	}
-	// An ownership record that cannot be read is not a lasting refusal.
 	os.Remove(filepath.Join(stateDir, startRefusalName))
 	if err := os.WriteFile(filepath.Join(stateDir, control.FileName), []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
@@ -126,8 +113,6 @@ func TestServiceRefusalThatMayClearIsRetried(t *testing.T) {
 	}
 }
 
-// A configuration that now names another state directory stops the
-// service, and status for the configured loop says so.
 func TestServiceForAnotherStateDirectoryStops(t *testing.T) {
 	f := newFixture(t)
 	stateDir := filepath.Join(f.dir, "state")
@@ -143,8 +128,6 @@ func TestServiceForAnotherStateDirectoryStops(t *testing.T) {
 	}
 }
 
-// Only a write denied for good stops a service; a full disk or an I/O
-// error is retried.
 func TestWriteDeniedForGood(t *testing.T) {
 	place := daemonWritePlace{role: "the loop's state", dir: "/example/state"}
 	for cause, want := range map[error]bool{
@@ -171,8 +154,6 @@ func TestWriteDeniedForGood(t *testing.T) {
 			t.Errorf("%v outside a service: %d", cause, code)
 		}
 	}
-	// A directory not there yet under a parent it cannot write (a volume
-	// not mounted yet, probed at /Volumes) is retried, and nothing recorded.
 	missing := &errNotWritable{place: daemonWritePlace{role: "the loop's state", dir: "/Volumes/example-disk/state"}, dir: "/Volumes", cause: syscall.EACCES}
 	dir := t.TempDir()
 	var errs bytes.Buffer
@@ -184,8 +165,6 @@ func TestWriteDeniedForGood(t *testing.T) {
 	}
 }
 
-// Doing what the fix says, `service remove`, removes the stopped service's
-// refusal with it: status, doctor and the panel stop asking for it.
 func TestServiceRemoveClearsItsStoppedRefusal(t *testing.T) {
 	f := newServiceFixture(t)
 	if c, o, e := f.call(t, "install"); c != exitOK {
@@ -193,13 +172,10 @@ func TestServiceRemoveClearsItsStoppedRefusal(t *testing.T) {
 	}
 	dir := f.cfg.Loop.StateDir
 	superseded(t, dir)
-	// The fixture's service host is fictional, so the refusal is recorded
-	// as the service entry records it (TestServiceRefusedForGoodStopsAndSaysSo).
 	var errs bytes.Buffer
 	if code := refusedStart(env{context.Background(), &errs, &errs}, dir, "example-loop", "service", control.ErrSuperseded); code != exitOK {
 		t.Fatalf("exit %d: %s", code, &errs)
 	}
-	// Also one kept outside the directory, as for an unwritable one.
 	saveRefusalFallback(dir, *loadStartRefusal(dir))
 	if r := loadStartRefusal(dir); r == nil || !r.ServiceStopped {
 		t.Fatalf("%+v", r)
@@ -213,7 +189,6 @@ func TestServiceRemoveClearsItsStoppedRefusal(t *testing.T) {
 	if _, err := os.Stat(refusalFallbackPath(dir)); !os.IsNotExist(err) {
 		t.Fatalf("fallback kept: %v", err)
 	}
-	// A refusal of another kind is left for status.
 	noteStartRefused(dir, "example-loop", "daemon", control.ErrSuperseded, time.Now())
 	clearServiceStopped(dir)
 	if loadStartRefusal(dir) == nil {
@@ -221,8 +196,6 @@ func TestServiceRemoveClearsItsStoppedRefusal(t *testing.T) {
 	}
 }
 
-// An armed-budget service keeps its contract: its refusals still fail, so
-// the budget counts them, and nothing is recorded as a stopped service.
 func TestArmedServiceRefusalsStillFail(t *testing.T) {
 	dir := t.TempDir()
 	var errs bytes.Buffer

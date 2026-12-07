@@ -13,9 +13,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// model-step keeps its setting in the state directory: the configuration is
-// unchanged and still loads strictly. status shows the setting and a step
-// in force.
 func TestModelStepIsSetOutsideTheConfiguration(t *testing.T) {
 	f := newDoctorFixture(t)
 	before, _ := os.ReadFile(f.config)
@@ -51,7 +48,6 @@ func TestModelStepIsSetOutsideTheConfiguration(t *testing.T) {
 	if !strings.Contains(b.String(), "stepped down from claude-opus-example to claude-sonnet-example (seven_day_opus); steps back after 2026-03-06T09:00:00Z") {
 		t.Fatal(b.String())
 	}
-	// Off cancels the pending step-back and says the model stays.
 	if code, out := cmd("--off"); code != exitOK || !strings.Contains(out, "the step back is cancelled; the conversation stays on claude-sonnet-example") {
 		t.Fatalf("off: %d %q", code, out)
 	}
@@ -63,8 +59,6 @@ func TestModelStepIsSetOutsideTheConfiguration(t *testing.T) {
 	}
 }
 
-// model-step changes the owner's live conversation: refused from another
-// owner's thread and from the supervised conversation itself, as resume is.
 func TestModelStepIsTheOwnersToSet(t *testing.T) {
 	f := newDoctorFixture(t)
 	if _, err := control.Update(f.state, func(c *control.File) {
@@ -90,7 +84,6 @@ func TestModelStepIsTheOwnersToSet(t *testing.T) {
 	}
 }
 
-// A stand-down is said in the notice list for a day, then lapses.
 func TestModelStepStandDownNoticeLapses(t *testing.T) {
 	at := time.Date(2026, 3, 6, 9, 0, 0, 0, time.UTC)
 	l := dockLoop{Key: "lexample", Name: "example-loop", ModelStep: &modelStepView{InForce: &state.ModelStep{From: "opus", To: "sonnet", ResetsAt: at, At: at.Add(-time.Hour),

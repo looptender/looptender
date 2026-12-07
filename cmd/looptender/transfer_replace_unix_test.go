@@ -25,9 +25,6 @@ func TestStatusCountsSuccessors(t *testing.T) {
 	_ = dir
 }
 
-// Review P2-3: before any handoff, status and doctor say that a handoff to
-// a new-thread fallback will start successor lanes, and how to turn it off;
-// opting out removes the notice.
 func TestSuccessorPlanIsShownBeforeItActs(t *testing.T) {
 	f := newThreadFixture(t)
 	_, out, _ := f.run("status")

@@ -58,9 +58,6 @@ func TestDoctorAndNoticesSayTheSessionIsGoneNotSignedOut(t *testing.T) {
 	}
 }
 
-// The test-only variable that fixes the readings, set outside a test, is
-// said wherever the readings are: doctor warns on both checks, status
-// prints it on its host line and in JSON, and the daemon records it.
 func TestFixedHostReadingsAreSaid(t *testing.T) {
 	saved := hostFixedByEnv
 	hostFixedByEnv = func() bool { return true }
@@ -190,8 +187,6 @@ func TestStatusReadsCachedBBConcurrencyWithoutSpawningBB(t *testing.T) {
 	if err := state.Save(stateDir, state.File{CheckedAt: now}); err != nil {
 		t.Fatal(err)
 	}
-	// Configure an invalid/missing BB path (or on Unix, a trap script that fails if invoked)
-	// to prove `status` NEVER spawns BB.
 	trapCLI := filepath.Join(root, "bb-trap")
 	if runtime.GOOS != "windows" {
 		called := filepath.Join(root, "called")
@@ -259,7 +254,6 @@ func TestStatusReadsCachedBBConcurrencyWithoutSpawningBB(t *testing.T) {
 	})
 
 	t.Run("corrupt or stale cache fails open cleanly", func(t *testing.T) {
-		// Stale (>24h old) cache is omitted cleanly.
 		if err := state.SaveBBConcurrency(stateDir, &state.BBConcurrency{
 			CheckedAt:      now.Add(-bbConcurrencyMaxAge - time.Minute),
 			HostID:         "host_example123",
@@ -275,7 +269,6 @@ func TestStatusReadsCachedBBConcurrencyWithoutSpawningBB(t *testing.T) {
 			t.Fatalf("stale cache should be omitted in json:\n%s", jsOut.String())
 		}
 
-		// Corrupt cache file fails open cleanly.
 		if err := os.WriteFile(filepath.Join(stateDir, state.BBConcurrencyFileName), []byte("{corrupt"), 0o600); err != nil {
 			t.Fatal(err)
 		}

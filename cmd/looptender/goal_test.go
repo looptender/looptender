@@ -65,7 +65,6 @@ func TestGoalCLIPrivateMetadataAndRevisions(t *testing.T) {
 	if strings.Contains(string(history), "PRIVATE-") {
 		t.Fatal("private goal leaked to run history")
 	}
-	// Completion and resume retain metadata; they do not imply goal acceptance.
 	if code, _, errs := f.run("resume"); code != 0 {
 		t.Fatal(errs)
 	}
@@ -118,7 +117,6 @@ func TestGoalCLILocksOwnershipAndCorruption(t *testing.T) {
 			t.Fatal("missing status error", out, errs)
 		}
 	}
-	// Metadata corruption does not stop the ordinary control path.
 	if code, _, errs := f.run("stop"); code != 0 {
 		t.Fatal(errs)
 	}
@@ -149,7 +147,6 @@ func TestGoalCLIConfigErrorsAreRedacted(t *testing.T) {
 	f := newFixture(t)
 	input := filepath.Join(t.TempDir(), "spec.json")
 	write(t, input, `{"title":"PRIVATE-TITLE","objectiveRefs":["private"],"acceptanceRefs":["private"]}`, 0600)
-	// YAML decoder errors can contain private configuration values.
 	write(t, f.cfg, "version: 1\nloop:\n  progress:\n    stall_after: PRIVATE-CONFIG-VALUE\n", 0600)
 	for _, args := range [][]string{
 		{"goal", "create", "--file", input},
@@ -167,9 +164,6 @@ func TestGoalCLIConfigErrorsAreRedacted(t *testing.T) {
 	}
 }
 
-// A goal edit waits a short while for the loop's check lock, as the daemon
-// holds it only for a check, and, when it is still held, says who holds it
-// and that running the command again in a few seconds is the fix.
 func TestGoalEditWaitsForTheCheckLockAndSaysToRetry(t *testing.T) {
 	f := newFixture(t)
 	t.Setenv("BB_THREAD_ID", "thr_fixture_owner")
@@ -183,8 +177,6 @@ func TestGoalEditWaitsForTheCheckLockAndSaysToRetry(t *testing.T) {
 	goalLockWait = 300 * time.Millisecond
 	t.Cleanup(func() { goalLockWait = old; lockRetried = nil })
 
-	// Held for the whole wait: nothing saved, exit 75, and the message names
-	// the daemon or another command and says to retry in a few seconds.
 	held, err := lock.Acquire(cfg.Loop.StateDir)
 	if err != nil {
 		t.Fatal(err)
@@ -204,7 +196,6 @@ func TestGoalEditWaitsForTheCheckLockAndSaysToRetry(t *testing.T) {
 		t.Fatal("goal written while the lock was held")
 	}
 
-	// Released during the wait: the edit goes through.
 	held, err = lock.Acquire(cfg.Loop.StateDir)
 	if err != nil {
 		t.Fatal(err)
@@ -215,7 +206,6 @@ func TestGoalEditWaitsForTheCheckLockAndSaysToRetry(t *testing.T) {
 	}
 	lockRetried = nil
 
-	// The control lock, held by another command, gets the same message.
 	code, out, _ := f.run("goal", "show", "--json")
 	var g control.GoalSummary
 	if code != exitOK || json.Unmarshal([]byte(out), &g) != nil {

@@ -115,12 +115,11 @@ func TestBuildSecurityScopeDaemonAndAgent(t *testing.T) {
 		other.StateDir = filepath.Join(w.f.dir, "other-state")
 		os.MkdirAll(other.StateDir, 0700)
 		state.SaveCheckExecutable(other.StateDir, w.target, "v0.2.1", w.t0)
-		// The registry writer validates registrations; use its persisted schema.
 		data, _ := json.Marshal(registry.File{SchemaVersion: 1, Entries: []registry.Entry{w.entry, other}})
 		os.WriteFile(filepath.Join(dir, "registry.json"), data, 0600)
 		t.Setenv("LOOPTENDER_REGISTRY_DIR", dir)
 		t.Setenv("KEEPGOING_REGISTRY_DIR", dir)
-		w.builds.registry = "" // exercise the default registry too
+		w.builds.registry = ""
 		c, _ := w.builds.assess(w.entry, noBuildDaemon, w.t0)
 		if c.Action != "" || !strings.Contains(c.Text, other.Loop) {
 			t.Fatalf("%+v", c)

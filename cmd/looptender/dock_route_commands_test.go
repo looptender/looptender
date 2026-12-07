@@ -9,9 +9,6 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 )
 
-// The loop page builds its commands to copy from loopArg: --loop and the
-// registered name quoted for a shell, so a name with a space or a quote
-// pastes as one argument.
 func TestDockLoopArgQuotesTheNameForAShell(t *testing.T) {
 	for name, want := range map[string]string{
 		"example-loop":           "--loop example-loop",
@@ -19,8 +16,8 @@ func TestDockLoopArgQuotesTheNameForAShell(t *testing.T) {
 		"the example's loop":     `--loop 'the example'\''s loop'`,
 		"example $(loop) `x`":    "--loop 'example $(loop) `x`'",
 		"":                       "",
-		strings.Repeat("x", 121): "", // longer than the page shows in full
-		strings.Repeat("'", 120): "", // quoted, over dockMaxLoopArg bytes
+		strings.Repeat("x", 121): "",
+		strings.Repeat("'", 120): "",
 	} {
 		if got := dockLoopArg(name); got != want {
 			t.Errorf("dockLoopArg(%q) = %q, want %q", name, got, want)
@@ -31,8 +28,6 @@ func TestDockLoopArgQuotesTheNameForAShell(t *testing.T) {
 	}
 }
 
-// The projected loop carries loopArg from the registered name, and its chain
-// says when the loop follows the standard route list.
 func TestDockLoopCarriesLoopArgAndStandard(t *testing.T) {
 	in := dockEvidence{}.input()
 	in.Entry.Loop = "example loop"
@@ -52,14 +47,11 @@ func TestDockLoopCarriesLoopArgAndStandard(t *testing.T) {
 	}
 }
 
-// With the longest loopArg every one of the most loops can carry, the
-// largest report stays under three quarters of the response bound.
 func TestDockLoopArgStaysUnderTheResponseBound(t *testing.T) {
 	inputs := make([]dockInput, dockMaxLoops)
 	for i := range inputs {
 		in := dockMaximalInput(i)
 		wide := func(s string) string { return strings.Repeat("\U0001D4B3", 200) + s }
-		// 37 four-byte runes and a number: a quoted name just under the cap.
 		in.Entry.Loop = strings.Repeat("\U0001D4B3", 37) + " " + string(rune('a'+i%26))
 		for j := range in.Chain.Candidates {
 			c := &in.Chain.Candidates[j]
@@ -85,8 +77,6 @@ func TestDockLoopArgStaysUnderTheResponseBound(t *testing.T) {
 	}
 }
 
-// funcBody returns a dock.js function's source, from its declaration to the
-// next top-level function, so an assertion reads only that block.
 func funcBody(t *testing.T, js, name string) string {
 	t.Helper()
 	start := strings.Index(js, "  function "+name+"(")
@@ -100,11 +90,6 @@ func funcBody(t *testing.T, js, name string) string {
 	return rest
 }
 
-// P1: the read-only page says how to add an account, add a route and change
-// the order, with commands a person copies and runs in Terminal. These
-// assertions keep the commands to ones that exist, the placeholders and the
-// lines that come with them; the headless-browser width sweep runs outside
-// the suite.
 func TestDockHowToBlocksP1(t *testing.T) {
 	js, css := dockUIText(t, "dock.js"), dockUIText(t, "dock.css")
 	for name, wants := range map[string][]string{
@@ -130,9 +115,7 @@ func TestDockHowToBlocksP1(t *testing.T) {
 			`"looptender fallbacks move " + id + " --to PLACE " + loopArg(l)`,
 			"Show identifiers to see each route's ID",
 		},
-		// Every block ends with where to run it.
-		"howEnd": {"IN_TERMINAL"},
-		// Each copy button is described by the line saying what it is for.
+		"howEnd":  {"IN_TERMINAL"},
 		"howStep": {`copyCommand("div", command, focus, (describedBy ? describedBy + " " : "") + p.id)`},
 	} {
 		body := funcBody(t, js, name)
@@ -146,9 +129,7 @@ func TestDockHowToBlocksP1(t *testing.T) {
 		`var IN_TERMINAL = "Run in Terminal, not in a BB agent thread."`,
 		`var NAMES_ONLY = "This names the account. It does not put it in any loop. To use it, add it to a loop's order."`,
 		`var FIRST_RUN = "An account is a sign-in you already have, with a name you choose. A route is one model on one of your accounts. Each loop works down its own order of routes: it uses the first that has room, moves to the next when one runs out, and moves back up when it can."`,
-		// The loop name comes quoted from the server; never built here.
 		`function loopArg(l) { return l.loopArg || "--loop LOOP_NAME"; }`,
-		// The first-run state, open; otherwise a closed disclosure.
 		`pane.appendChild(emptyBox("No accounts selected here yet", FIRST_RUN));
       pane.appendChild(addAccountBox(true));`,
 		"pane.appendChild(addAccountBox(!cards.length));",
@@ -159,12 +140,9 @@ func TestDockHowToBlocksP1(t *testing.T) {
 			t.Errorf("dock.js lacks %q", want)
 		}
 	}
-	// "This names the account…" is said once, after the three cases, not
-	// once per case (review of #322).
 	if body := funcBody(t, js, "addAccountBox"); strings.Count(body, "NAMES_ONLY") != 1 || strings.Index(body, "NAMES_ONLY") < strings.Index(body, "cases.forEach") {
 		t.Error("addAccountBox says NAMES_ONLY other than once after the cases")
 	}
-	// Nothing here posts, fetches or runs: the blocks only show text.
 	for _, name := range []string{"addAccountBox", "addRouteBox", "reorderBox", "howStep", "howBox"} {
 		body := funcBody(t, js, name)
 		for _, banned := range []string{"post(", "fetch(", "prepareChange(", "confirmChange("} {
@@ -173,7 +151,6 @@ func TestDockHowToBlocksP1(t *testing.T) {
 			}
 		}
 	}
-	// Neutral, never a warning colour; a command wraps instead of overflowing.
 	if r := cssRule(t, css, ".how"); strings.Contains(r, "--warn") || strings.Contains(r, "--attn") {
 		t.Errorf(".how is coloured as a warning: %s", r)
 	}

@@ -18,8 +18,6 @@ const (
 	aclUnrestricted = "unrestricted"
 )
 
-// doctorACL reports metadata presence, not effective permissions. It never
-// displays ACL contents, named principals, attribute values, or raw errors.
 func doctorACL(r *doctorReport, id, path string, directory bool, inspect func(string, bool) aclMetadata) {
 	a := inspect(path, directory)
 	if a.Supported && a.Format == aclWindows {

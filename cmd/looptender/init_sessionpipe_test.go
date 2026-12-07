@@ -29,8 +29,6 @@ func TestInitSessionpipeNonInteractive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The setup directory as init canonicalised it (a temporary directory
-	// may be behind a link).
 	events := filepath.Join(filepath.Dir(cfg.Loop.StateDir), "sessionpipe-events.jsonl")
 	a := cfg.Loop.Agent
 	if a.Adapter != config.SessionpipeAdapter || a.Sessionpipe.Session != spSession || a.Sessionpipe.EventsFile != events || cfg.Loop.Prompt != "" || cfg.Loop.PromptFile != "" {
@@ -51,7 +49,6 @@ func TestInitSessionpipeNonInteractive(t *testing.T) {
 		t.Error("init created the events file; sessionpipe creates it")
 	}
 
-	// JSON, and a dry run writes nothing.
 	out.Reset()
 	dry := filepath.Join(t.TempDir(), "dry")
 	ev := filepath.Join(t.TempDir(), "events.jsonl")
@@ -100,8 +97,6 @@ func TestInitSessionpipeRefusals(t *testing.T) {
 	}
 }
 
-// doctor walks the setup in order and its last check names the first step
-// that failed, with what to do.
 func TestDoctorSessionpipeWalksTheSteps(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "events.jsonl")
@@ -118,7 +113,6 @@ func TestDoctorSessionpipeWalksTheSteps(t *testing.T) {
 		doctorSessionpipe(context.Background(), &r, "agent.primary", s, false, 0, f.run)
 		return r, r.Checks[len(r.Checks)-1]
 	}
-	// No sink yet: the sink is the step to take, before the file.
 	r, next := walk(&fakeSessionpipe{version: "0.18.2", status: sessionpipeStatusJSON("file:/elsewhere", 0, "null", "null", "current")})
 	if got := strings.Join(ids(r), ","); got != "observed,cli,version,hooks,sink,pool,events_file,limits,next" {
 		t.Fatalf("order: %s", got)
@@ -126,17 +120,14 @@ func TestDoctorSessionpipeWalksTheSteps(t *testing.T) {
 	if next.Status != "error" || !strings.Contains(next.Message, "(sink)") || !strings.Contains(next.Fix, "sessionpipe sink add") {
 		t.Fatalf("next: %+v", next)
 	}
-	// Sink added, no event yet: a warning that says to use the session.
 	_, next = walk(&fakeSessionpipe{version: "0.18.2", status: sessionpipeStatusJSON("file:"+file, 0, "null", "null", "current")})
 	if next.Status != "warning" || !strings.Contains(next.Message, "(events_file)") || !strings.Contains(next.Fix, "Send the session one message") {
 		t.Fatalf("next before the first event: %+v", next)
 	}
-	// Old sessionpipe comes first.
 	_, next = walk(&fakeSessionpipe{version: "0.17.0", status: sessionpipeStatusJSON("file:/elsewhere", 0, "null", "null", "current")})
 	if !strings.Contains(next.Message, "(version)") || !strings.Contains(next.Fix, "sessionpipe update") {
 		t.Fatalf("old version: %+v", next)
 	}
-	// All well.
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -146,8 +137,6 @@ func TestDoctorSessionpipeWalksTheSteps(t *testing.T) {
 	}
 }
 
-// Without --name, the loop is named after the session, so the shortest
-// command works.
 func TestInitSessionpipeNamesTheLoopAfterTheSession(t *testing.T) {
 	var out, errOut bytes.Buffer
 	e := env{ctx: context.Background(), stdout: &out, stderr: &errOut}
@@ -174,8 +163,6 @@ func TestInitSessionpipeNamesTheLoopAfterTheSession(t *testing.T) {
 			t.Errorf("%q: %q is not a valid loop name", session, got)
 		}
 	}
-	// Time-ordered ids of sessions started together share their first
-	// characters; their names must still differ, and carry none of the id.
 	a, b := "codex:01a10860-a43f-7ce2-b12f-a7911ae8a880", "codex:01a10860-a43f-7ce2-b12f-a7911ae8a881"
 	if na, nb := sessionpipeLoopName(a), sessionpipeLoopName(b); na == nb || strings.Contains(na, "01a10860") || na != "observed-codex-57737761" || nb != "observed-codex-3572b0c2" {
 		t.Errorf("two sessions sharing their id's start: %q and %q", na, nb)

@@ -10,18 +10,12 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// adoptSupported: a daemon can replace its own image on this platform.
 const adoptSupported = true
 
-// execImage replaces this process's image; it returns only on failure.
-// Tests replace it.
 var execImage = func(path string, argv, env []string) error { return syscall.Exec(path, argv, env) }
 
-// adoptUID is the user a build must belong to. Tests replace it.
 var adoptUID = os.Getuid
 
-// adoptFileRefusal says why a daemon does not run the opened file, or "".
-// It runs only what this user owns and no other user can change.
 func adoptFileRefusal(f *os.File) string {
 	info, err := f.Stat()
 	if err != nil {
@@ -39,14 +33,8 @@ func adoptFileRefusal(f *os.File) string {
 	return ""
 }
 
-// adoptDirsRefusal says why a daemon does not trust the directories the
-// launch path went through, or "": each, and every directory above it,
-// must belong to this user or to root and be writable by no one else, even
-// with the sticky bit, so that no other user can put a file or link there.
 func adoptDirsRefusal(dirs []string) string { return adoptDirsRefusalUpTo(dirs, "") }
 
-// adoptDirsRefusalUpTo stops below stop, for tests; "" checks up to the
-// root.
 func adoptDirsRefusalUpTo(dirs []string, stop string) string {
 	seen := map[string]bool{}
 	for _, d := range dirs {
@@ -71,7 +59,6 @@ func adoptDirsRefusalUpTo(dirs []string, stop string) string {
 	return ""
 }
 
-// keepFDAcrossExec clears close-on-exec on f, so a new image inherits it.
 func keepFDAcrossExec(f *os.File) (uintptr, error) {
 	fd := f.Fd()
 	_, err := unix.FcntlInt(fd, unix.F_SETFD, 0)

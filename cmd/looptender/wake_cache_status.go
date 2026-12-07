@@ -9,51 +9,27 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// wakeCacheStatus is how the loop's idle wakes stood to the provider's
-// prompt cache, from wake-cache.json. It is evidence for a person: nothing
-// reads it to decide anything, and no wake is withheld or moved because of
-// it.
-//
-// Availability is recorded, or unavailable with Reason record_unreadable
-// when the file cannot be read or is not this build's. The object is absent
-// for a loop with no idle wake counted. Lifetime is the cache lifetime the
-// labels were made with and LifetimeSource says where that figure comes
-// from. Warm, Cold and Unknown count idle wakes; FromTokens is how many of
-// Warm and Cold were labelled from the token counts of the wake's own turn,
-// the rest being an estimate from turn times.
 type wakeCacheStatus struct {
-	Availability   string               `json:"availability"`
-	Reason         string               `json:"reason,omitempty"`
-	Lifetime       string               `json:"lifetime,omitempty"`
-	LifetimeSource string               `json:"lifetimeSource,omitempty"`
-	Since          string               `json:"since,omitempty"` // first UTC day on record
-	Warm           *int                 `json:"warm,omitempty"`
-	Cold           *int                 `json:"cold,omitempty"`
-	Unknown        *int                 `json:"unknown,omitempty"`
-	FromTokens     *int                 `json:"fromTokens,omitempty"`
-	Days           []state.WakeCacheDay `json:"days,omitempty"`
-	// TimesLeanWarm is set when any label was made from turn times: such a
-	// label is an estimate that leans warm near the lifetime, because the
-	// cache's clock starts at the turn's last request, before the turn ends.
-	TimesLeanWarm bool `json:"timesLeanWarm"`
-	// SpacingPastLifetime is set when loop.progress.idle_spacing is on and
-	// its max is longer than the lifetime: its longest waits can then come
-	// past it. A wait runs from a wake's send and the lifetime from that
-	// wake's turn's end, so whether a given wait does depends on how long
-	// the turn ran.
-	SpacingPastLifetime bool   `json:"spacingPastLifetime"`
-	SpacingMax          string `json:"spacingMax,omitempty"`
+	Availability        string               `json:"availability"`
+	Reason              string               `json:"reason,omitempty"`
+	Lifetime            string               `json:"lifetime,omitempty"`
+	LifetimeSource      string               `json:"lifetimeSource,omitempty"`
+	Since               string               `json:"since,omitempty"`
+	Warm                *int                 `json:"warm,omitempty"`
+	Cold                *int                 `json:"cold,omitempty"`
+	Unknown             *int                 `json:"unknown,omitempty"`
+	FromTokens          *int                 `json:"fromTokens,omitempty"`
+	Days                []state.WakeCacheDay `json:"days,omitempty"`
+	TimesLeanWarm       bool                 `json:"timesLeanWarm"`
+	SpacingPastLifetime bool                 `json:"spacingPastLifetime"`
+	SpacingMax          string               `json:"spacingMax,omitempty"`
 }
 
-// Where the lifetime comes from, in fixed words.
 const (
 	wakeCacheLifetimeDefault    = "default; an assumption, not a provider guarantee"
 	wakeCacheLifetimeConfigured = "loop.progress.prompt_cache_lifetime"
 )
 
-// describeWakeCache projects the record. A record made with another
-// lifetime than the one configured now is shown with its own lifetime: its
-// labels were made with that one, and the next idle wake starts a new record.
 func describeWakeCache(f *state.WakeCache, err error, p config.Progress) *wakeCacheStatus {
 	if err != nil {
 		return &wakeCacheStatus{Availability: "unavailable", Reason: "record_unreadable"}
@@ -91,8 +67,6 @@ func printWakeCache(w io.Writer, s *wakeCacheStatus) {
 		fmt.Fprintf(w, "idle wakes and the prompt cache: unavailable; the record (%s) cannot be read or is not this build's; remove it and counting starts again\n", state.WakeCacheName)
 	default:
 		total := *s.Warm + *s.Cold + *s.Unknown
-		// What the warm and cold labels were made from; said beside them,
-		// not beside the unknown count, which has no source.
 		how := ""
 		switch labelled := *s.Warm + *s.Cold; {
 		case labelled == 0:

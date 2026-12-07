@@ -13,10 +13,6 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
-// The default panel can pause, stop and resume, each after its review, and
-// nothing more: no build replacement, route or send-allowance edits,
-// account selection review, sign-in or quota reads, which need
-// --allow-changes. The page is told which.
 func TestTheDefaultPanelPausesStopsAndResumesOnly(t *testing.T) {
 	t.Setenv("BB_THREAD_ID", "")
 	w := newPanelControlsWorld(t)
@@ -34,7 +30,6 @@ func TestTheDefaultPanelPausesStopsAndResumesOnly(t *testing.T) {
 	}
 	e := w.entry(t, "docs-site-refresh")
 	key := dockKey(e.ID)
-	// Pause, then resume, each through its review.
 	for _, action := range []string{"pause", "resume"} {
 		_, p := w.post(t, key, "prepare", w.form, `{"action":"`+action+`"}`, nil)
 		if p.Preview == nil {
@@ -48,11 +43,9 @@ func TestTheDefaultPanelPausesStopsAndResumesOnly(t *testing.T) {
 	if c := controlOf(t, e); c.Paused {
 		t.Fatalf("not resumed: %+v", c)
 	}
-	// A build replacement is refused before any review.
 	if resp, p := w.post(t, key, "prepare", w.form, `{"action":"replace_build"}`, nil); resp.StatusCode == http.StatusOK || p.Preview != nil {
 		t.Fatalf("build replacement offered: %d %+v", resp.StatusCode, p)
 	}
-	// The other changes' endpoints answer nothing.
 	for _, prefix := range []string{panelRoutesPrefix, panelAccountConnectPrefix, panelAccountSelectionPrefix, panelAccountQuotaPrefix, panelAccountCheckPrefix, panelAccountRemovePrefix, panelSendAllowancePrefix} {
 		req, _ := http.NewRequest(http.MethodPost, w.page+prefix+"x/prepare", strings.NewReader(`{}`))
 		req.Header.Set("Origin", w.origin)
@@ -71,16 +64,12 @@ func TestTheDefaultPanelPausesStopsAndResumesOnly(t *testing.T) {
 			t.Fatalf("%s: %d", prefix, resp.StatusCode)
 		}
 	}
-	// The page is never offered the build change.
 	_, page := dockRequest(t, http.MethodGet, w.page+dockAPIPath, withCookie(w.cookie))
 	if strings.Contains(page, `"action":"replace_build"`) {
 		t.Fatal("the default panel offered a build replacement")
 	}
 }
 
-// The supervised conversation, and anything its supervisor started, cannot
-// use the default panel to lift its own loop's hold: the resume is refused
-// before any review, as on the command line.
 func TestTheDefaultPanelRefusesTheSupervisedSessionsOwnResume(t *testing.T) {
 	t.Setenv("BB_THREAD_ID", "")
 	w := newPanelControlsWorld(t)
@@ -96,15 +85,12 @@ func TestTheDefaultPanelRefusesTheSupervisedSessionsOwnResume(t *testing.T) {
 	if !controlOf(t, e).Paused {
 		t.Fatal("the hold was lifted")
 	}
-	// A process its supervisor started is an agent, never a person, for the
-	// panel: it does not share a person's panel.
 	if panelCallerKind() != "agent" || panelCallerHash() == "" {
 		t.Fatalf("%s %q", panelCallerKind(), panelCallerHash())
 	}
 	if address, err := panelRequestOpening(context.Background(), w.dir, w.rec, "", false); err == nil || address != "" {
 		t.Fatalf("a supervised process opened a person's panel: %s %v", address, err)
 	}
-	// The background panel keeps the marker, so it refuses as the command does.
 	found := false
 	for _, kv := range panelServerEnvironment() {
 		found = found || kv == control.SupervisedLoopVar+"="+e.StateDir
@@ -114,11 +100,6 @@ func TestTheDefaultPanelRefusesTheSupervisedSessionsOwnResume(t *testing.T) {
 	}
 }
 
-// Opening the panel again without a flag turns a running read-only panel
-// into the default one, by stopping it and starting one (never two): a page
-// open on it ends. --allow-changes strengthens the default one the same way;
-// the default reuses a panel that allows every change; --read-only against
-// a panel that changes loops is refused.
 func TestOpeningThePanelAgainStrengthensItsMode(t *testing.T) {
 	w := newPanelProcessWorld(t)
 	w.env = append(w.env, "BB_THREAD_ID=")
@@ -167,7 +148,6 @@ func TestDefaultPanelAndClientArchiveAndUnarchiveAfterReview(t *testing.T) {
 	e := w.entry(t, "docs-site-refresh")
 	key := dockKey(e.ID)
 
-	// Supervising loop can be reviewed & archived from the default panel without deleting files.
 	_, archPrep := w.post(t, key, "prepare", w.form, `{"action":"archive"}`, nil)
 	if archPrep.Preview == nil || archPrep.Preview.Action != "archive" || archPrep.Preview.Confirm != "Archive docs-site-refresh" {
 		t.Fatalf("archive prepare: %+v", archPrep)
@@ -180,7 +160,6 @@ func TestDefaultPanelAndClientArchiveAndUnarchiveAfterReview(t *testing.T) {
 	if !strings.Contains(previewText.String(), "No files or records are deleted") || !strings.Contains(previewText.String(), "Unarchive") {
 		t.Fatalf("archive preview text missing explanation: %s", previewText.String())
 	}
-	// Group archive must still be refused.
 	if resp, gp := w.post(t, panelGroupKey, "prepare", w.form, `{"action":"archive"}`, nil); resp.StatusCode == http.StatusOK && (gp.Preview != nil || gp.Result == nil || gp.Result.Outcome != "refused") {
 		t.Fatalf("group archive not refused: %d %+v", resp.StatusCode, gp)
 	}
@@ -195,7 +174,6 @@ func TestDefaultPanelAndClientArchiveAndUnarchiveAfterReview(t *testing.T) {
 		t.Fatalf("expected supervising loop to be paused when archived: %+v", controlOf(t, e))
 	}
 
-	// Once archived, panel offers unarchive, and client review/apply unarchives cleanly without resuming.
 	regDir := filepath.Join(w.root, "registry")
 	var listJSON panelList
 	code, listOut, listErr := runWith("panel", "list", "--json", "--directory", regDir, "--offline")
@@ -212,7 +190,6 @@ func TestDefaultPanelAndClientArchiveAndUnarchiveAfterReview(t *testing.T) {
 		t.Fatalf("archived loop row: %+v", found)
 	}
 
-	// Client review + apply unarchive (path shared with macOS menu).
 	var rev clientReviewReply
 	code, revOut, revErr := runWith("client", "review", "unarchive", "--loop", key, "--directory", regDir, "--json")
 	if code != exitOK || json.Unmarshal([]byte(revOut), &rev) != nil || rev.Preview == nil || rev.Preview.Action != "unarchive" {

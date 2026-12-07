@@ -19,8 +19,6 @@ import (
 	"time"
 )
 
-// The pre-fix baseline accepted this unreviewed completion with lifecycle
-// enabled. The separate completion opt-in now refuses the same declaration.
 func TestAssignmentCompletionBaselineUnreviewed(t *testing.T) {
 	f := newFixture(t)
 	t.Setenv("BB_THREAD_ID", "thr_example_owner")
@@ -112,7 +110,6 @@ func completionHandoff(t *testing.T, f *fixture, cfg *config.Config, outcome str
 }
 func completionRefused(t *testing.T, f *fixture, cfg *config.Config, input string) {
 	t.Helper()
-	// Refusal must leave every existing runtime file byte-for-byte intact.
 	before := completionFiles(t, cfg.Loop.StateDir)
 	if c, o, e := f.run("complete", "--review-file", input); c == 0 {
 		t.Fatalf("completion accepted: %s %s", o, e)
@@ -141,17 +138,15 @@ func completionFiles(t *testing.T, dir string) map[string]string {
 }
 func TestAssignmentCompletionJourneyAndHistoricalAbsence(t *testing.T) {
 	f, cfg, plan := completionFixture(t, true)
-	completionRefused(t, f, cfg, completionInput(t, cfg)) // missing handoff
+	completionRefused(t, f, cfg, completionInput(t, cfg))
 	completionHandoff(t, f, cfg, "complete", false)
-	completionRefused(t, f, cfg, completionInput(t, cfg)) // declaration not acknowledged
+	completionRefused(t, f, cfg, completionInput(t, cfg))
 	r, _ := control.LoadAssignments(cfg.Loop.StateDir)
 	p := filepath.Join(t.TempDir(), "ack.json")
 	write(t, p, `{"assignment":"docs","handoffRevision":1}`, 0600)
 	if c, _, e := f.run("assignment", "acknowledge", "--file", p, "--id", r.ID, "--revision", strconv.Itoa(len(r.Revisions))); c != 0 {
 		t.Fatal(e)
 	}
-	// Disappearance is a changed snapshot until explicitly reviewed; a complete
-	// acknowledged retained row can then be absent without losing history.
 	old := completionInput(t, cfg)
 	write(t, filepath.Join(f.bbDir, "thr_primary.children"), `[]`, 0600)
 	completionRefused(t, f, cfg, old)
@@ -163,7 +158,7 @@ func TestAssignmentCompletionJourneyAndHistoricalAbsence(t *testing.T) {
 	if len(r.Revisions[len(r.Revisions)-1].Rows) != 1 {
 		t.Fatal("historical obligation removed")
 	}
-	completionRefused(t, f, cfg, old) // stale review input
+	completionRefused(t, f, cfg, old)
 	if c, _, e := f.run("complete", "--review-file", completionInput(t, cfg)); c != 0 {
 		t.Fatal(e)
 	}
@@ -227,8 +222,6 @@ func TestAssignmentCompletionUnknownAndLiveNegatives(t *testing.T) {
 				control.Update(cfg.Loop.StateDir, func(c *control.File) { c.AwaitingUser = true })
 				t.Setenv(control.SupervisedLoopVar, cfg.Loop.StateDir)
 			}
-			// Precreate lock files before measuring refusal, as lock creation itself
-			// is not an evidence mutation on first entry.
 			l, err := lock.Acquire(cfg.Loop.StateDir)
 			if err != nil {
 				t.Fatal(err)
@@ -281,8 +274,6 @@ func TestAssignmentCompletionPublicationRevalidation(t *testing.T) {
 				t.Fatal(err)
 			}
 			e := env{ctx: context.WithValue(context.Background(), completionKey{}, d)}
-			// Modify the relevant evidence during the structured read itself. The
-			// returned snapshot still refers to the pre-query goal/record/owner.
 			calls := 0
 			invoke := func(ctx context.Context, cli string, args []string, overrides map[string]string, workdir string) ([]byte, error) {
 				calls++

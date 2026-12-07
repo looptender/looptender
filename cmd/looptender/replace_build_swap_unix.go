@@ -142,8 +142,6 @@ func (t *buildTarget) swap(ctx context.Context, data []byte) error {
 	if e = t.verify(); e != nil {
 		return e
 	}
-	// Rename only relative to the verified, retained directory. A renamed or
-	// substituted ancestor cannot redirect this operation to a different tree.
 	if e = unix.Renameat(int(t.dir.Fd()), name, int(t.dir.Fd()), t.name); e != nil {
 		return e
 	}

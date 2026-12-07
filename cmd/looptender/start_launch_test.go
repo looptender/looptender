@@ -21,7 +21,6 @@ func TestBackgroundLaunchPerPlatform(t *testing.T) {
 		!reflect.DeepEqual(p.Argv, []string{"/example/bin/launchctl", "bootstrap", "user/501", plist}) || len(p.Files) != 2 {
 		t.Fatalf("%+v", p)
 	}
-	// The background domain, at load, not kept alive, running the script.
 	for _, want := range []string{"<key>Label</key><string>dev.looptender.loop.example</string>", "<key>LimitLoadToSessionType</key><string>Background</string>",
 		"<key>RunAtLoad</key><true/>", "<key>KeepAlive</key><false/>", "<string>/bin/sh</string><string>" + script + "</string>"} {
 		if !strings.Contains(string(p.Files[plist]), want) {
@@ -50,11 +49,8 @@ func TestBackgroundLaunchPerPlatform(t *testing.T) {
 	}
 }
 
-// The launched child takes its environment from the file the starting
-// command wrote, removes it, and keeps its job's label; started again
-// without it (a service manager restarting the job), it does not run.
 func TestLaunchedChildTakesItsEnvironmentOnce(t *testing.T) {
-	t.Setenv("PATH", t.TempDir()) // no launchctl: removing the job is a no-op here
+	t.Setenv("PATH", t.TempDir())
 	dir := t.TempDir()
 	envFile := filepath.Join(dir, "env.json")
 	if err := os.WriteFile(envFile, []byte(`["PATH=`+os.Getenv("PATH")+`","EXAMPLE_LAUNCH_VAR=kept"]`), 0o600); err != nil {
@@ -87,10 +83,6 @@ func TestLaunchedChildTakesItsEnvironmentOnce(t *testing.T) {
 	}
 }
 
-// A launched daemon gets only what it needs of the starting command's
-// environment: no token or other secret, of the thread or of looptender's
-// own reporters, except the variables this loop's own report names. The
-// looptender variables it drops are listed by name.
 func TestLaunchEnvironmentCarriesNoSecret(t *testing.T) {
 	got, dropped := launchEnvironment([]string{"PATH=/example/bin", "HOME=/example/home", "LANG=C.UTF-8", "LC_ALL=C", "CLAUDE_CONFIG_DIR=/example/claude",
 		"LOOPTENDER_SESSION_DIR=/example/sessions", "LOOPTENDER_NTFY_TOKEN=fictional-secret", "LOOPTENDER_WEBHOOK_SECRET=fictional-secret",
@@ -103,8 +95,6 @@ func TestLaunchEnvironmentCarriesNoSecret(t *testing.T) {
 	}
 }
 
-// The report's names are its url_env, secret_env and user_env, defaults
-// included, with each default's earlier KEEPGOING_ name.
 func TestReportEnvNamesAreTheReportsOwn(t *testing.T) {
 	cfg, err := config.Parse([]byte("version: 1\nloop:\n  name: example\n  state_dir: /example/state\n  adapter: bb\n  bb: {thread: thr_example}\n  prompt: Continue the fictional example.\n  report:\n    format: ntfy\n"))
 	if err != nil {
@@ -121,8 +111,6 @@ func TestReportEnvNamesAreTheReportsOwn(t *testing.T) {
 	}
 }
 
-// No test switch reaches a launched daemon, whatever its name, and its name
-// is listed with the others it did not get.
 func TestLaunchEnvironmentDropsTestSwitches(t *testing.T) {
 	got, dropped := launchEnvironment([]string{"PATH=/example/bin", "LOOPTENDER_TEST_FIXED_HOST=1", "KEEPGOING_TEST_ADAPTER_EXIT=3", "LOOPTENDER_SESSION_DIR=/example/sessions"},
 		map[string]bool{"LOOPTENDER_TEST_FIXED_HOST": true})

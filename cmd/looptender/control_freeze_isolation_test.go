@@ -18,8 +18,6 @@ import (
 	"time"
 )
 
-// Both legacy and current names are required: v0.2.0 knows only KEEPGOING_*.
-// No inherited environment is used by a frozen executable or its descendants.
 func frozenEnvironment(t *testing.T, f *fixture) []string {
 	t.Helper()
 	values := map[string]string{
@@ -42,8 +40,6 @@ func frozenEnvironment(t *testing.T, f *fixture) []string {
 			t.Fatal(err)
 		}
 	}
-	// The shell stand-ins need only these utilities. Never put a host provider,
-	// BB executable, user bin directory or inherited PATH on the child's PATH.
 	for name, target := range map[string]string{"cat": "/bin/cat", "cp": "/bin/cp", "sleep": "/bin/sleep", "touch": "/usr/bin/touch"} {
 		path := filepath.Join(f.dir, "bin", name)
 		if _, err := os.Lstat(path); os.IsNotExist(err) {
@@ -66,8 +62,6 @@ func frozenEnvironment(t *testing.T, f *fixture) []string {
 
 func newFrozenFixture(t *testing.T) *fixture {
 	t.Helper()
-	// Also confine in-process setup and testexec's script cache. These are test
-	// variables, not a production caller-identity override.
 	root := t.TempDir()
 	for _, key := range []string{"HOME", "USERPROFILE", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "APPDATA", "LOCALAPPDATA", "TMPDIR", "TMP", "TEMP"} {
 		path := filepath.Join(root, strings.ToLower(key))
@@ -91,8 +85,6 @@ func newFrozenFixture(t *testing.T) *fixture {
 	return f
 }
 
-// Logs are deliberately retained outside t.TempDir, even on success. They
-// contain only fictional command output from the allowlisted environment.
 type frozenLog struct {
 	mu        sync.Mutex
 	file      *os.File
@@ -143,7 +135,6 @@ func frozenCanonical(t *testing.T, path string) string {
 	return canonical
 }
 
-// Disjoint writable trees cannot publish replacements over pinned artifacts.
 func frozenSeparation(fixture, logs, binary, policy string) error {
 	for _, artifact := range []string{binary, policy} {
 		info, err := os.Lstat(artifact)
@@ -296,7 +287,6 @@ func frozenCommand(t *testing.T, ctx context.Context, f *fixture, args ...string
 }
 
 func TestFrozenHarnessEnvironmentIsolation(t *testing.T) {
-	// Poison the parent context; none of these values may reach the child.
 	t.Setenv("ANTHROPIC_API_KEY", "fictional-secret-sentinel")
 	t.Setenv("BB_CLI", "/fictional/unconfigured/bb")
 	t.Setenv("HTTPS_PROXY", "http://fictional.invalid")
@@ -315,8 +305,6 @@ func TestFrozenHarnessEnvironmentIsolation(t *testing.T) {
 			}
 		}
 	}
-	// This executes only /bin/sh, never a frozen binary or provider. It checks
-	// both compatibility spellings and default homes with a hostile parent env.
 	cmd := exec.Command("/bin/sh", "-c", `test -z "$ANTHROPIC_API_KEY$BB_CLI$HTTPS_PROXY" && test "$KEEPGOING_SESSION_DIR" = "$LOOPTENDER_SESSION_DIR" && test "$KEEPGOING_REGISTRY_DIR" = "$LOOPTENDER_REGISTRY_DIR" && test "$KEEPGOING_ROUTES_FILE" = "$LOOPTENDER_ROUTES_FILE" && test "$PATH" = "$PWD/bin" && test "$HOME" = "$PWD/home" && echo isolated > "$TMPDIR/fixture-proof"`)
 	cmd.Dir = f.dir
 	cmd.Env = environment

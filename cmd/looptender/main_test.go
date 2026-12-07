@@ -24,14 +24,6 @@ import (
 	"github.com/looptender/looptender/internal/testexec"
 )
 
-// fakeBB emulates the bb CLI over files in $FAKE_BB: <thread>.show and
-// <thread>.log are returned as-is (log fixtures carry seq numbers, as bb's
-// events do); tell, update, and stop are recorded. retry answers from
-// <thread>.retry when present, first replacing <thread>.show with
-// <thread>.show-after-retry if that exists, and otherwise as BB does for a failed turn it
-// dispatched again. provider-retry explain and status answer from
-// <thread>.retry-decision and <thread>.retries, and otherwise as BB's retry
-// plugin does with no decision recorded and nothing pending.
 const fakeBB = `#!/bin/sh
 d="$FAKE_BB"; t="$3"
 if [ "$1" = "concurrency-limit" ] && [ "$2" = "status" ]; then
@@ -91,8 +83,6 @@ type fixture struct {
 
 func write(t *testing.T, path, body string, mode os.FileMode) {
 	t.Helper()
-	// Executable shell stand-ins go through testexec, so the host's first-run
-	// delay is paid here and not inside a test's deadline.
 	if mode&0o111 != 0 && strings.HasPrefix(body, "#!/bin/sh\n") {
 		testexec.Script(t, path, body)
 		if err := os.Chmod(path, mode); err != nil {
@@ -107,9 +97,6 @@ func write(t *testing.T, path, body string, mode os.FileMode) {
 
 func newFixture(t *testing.T) *fixture {
 	t.Setenv("BB_THREAD_ID", "")
-	// A loaded machine can take over two seconds to start a stand-in script;
-	// an assignment inventory would then be partial and a ready declaration
-	// refused (see assignmentCallNanos).
 	previous := assignmentCallNanos.Swap(int64(30 * time.Second))
 	t.Cleanup(func() { assignmentCallNanos.Store(previous) })
 	dir := t.TempDir()
@@ -120,15 +107,8 @@ func newFixture(t *testing.T) *fixture {
 	testexec.Shared(t, filepath.Join(bin, "bb"), fakeBB)
 	testexec.Shared(t, filepath.Join(bin, "claude"), fakeClaude)
 	testexec.Shared(t, filepath.Join(bin, "codex"), fakeCodex)
-	// A route that names no CLI runs the one PATH finds: a probe of the
-	// loop's own first route, for one. Without this that is the real Claude
-	// Code or Codex wherever one is installed, signed in to the person's
-	// account, and its answer (a usage reading, a refusal) decides the test.
-	// The stand-ins come first.
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("FAKE_BB", bbDir)
-	// Each fixture has its own registry and session claims: fixtures share
-	// fictional thread IDs.
 	t.Setenv(registryDirEnv, filepath.Join(dir, "registry"))
 	t.Setenv(session.DirEnv, filepath.Join(dir, "sessions"))
 
@@ -214,13 +194,11 @@ func TestEndToEndRateLimitHandoff(t *testing.T) {
 	if code, out, errs := f.run("validate"); code != 0 || !strings.Contains(out, "2 candidates") {
 		t.Fatalf("validate: %d %s %s", code, out, errs)
 	}
-	// Disabled until enabled: nothing touches bb.
 	if v := f.tick(); v["action"] != "none" || f.read("calls") != "" {
 		t.Fatalf("disabled tick: %v calls=%q", v, f.read("calls"))
 	}
 	f.run("enable")
 
-	// Idle primary: wake it. Scheduled probes run for both candidates.
 	v := f.tick()
 	if v["action"] != "wake" || !strings.Contains(f.read("thr_primary.told"), "Continue the fictional loop.") {
 		t.Fatalf("wake: %v", v)
@@ -229,7 +207,6 @@ func TestEndToEndRateLimitHandoff(t *testing.T) {
 		t.Fatalf("scheduled probes: %q", probes)
 	}
 
-	// Primary hits a structured rate limit with a far reset.
 	write(t, filepath.Join(f.bbDir, "thr_primary.show"), `{"thread":{"status":"error"}}`, 0o600)
 	reset := time.Now().Add(4 * time.Hour).UnixMilli()
 	write(t, filepath.Join(f.bbDir, "thr_primary.log"), fmt.Sprintf(`[{"seq":1,"type":"turn/started","data":{}},
@@ -253,7 +230,6 @@ func TestEndToEndRateLimitHandoff(t *testing.T) {
 		t.Errorf("webhooks = %s", f.hooks.types())
 	}
 
-	// Status JSON names the sessions structurally, for tools that match loops to threads.
 	_, js, _ := f.run("status", "--json")
 	var st struct {
 		PrimaryAgent struct{ BBThread string } `json:"primaryAgent"`
@@ -266,7 +242,6 @@ func TestEndToEndRateLimitHandoff(t *testing.T) {
 		t.Errorf("status json agents: %+v %v", st, err)
 	}
 
-	// Status and fallbacks list reflect the move.
 	if _, out, _ := f.run("status"); !strings.Contains(out, "target:    claude-other-account (1 handoffs") {
 		t.Errorf("status:\n%s", out)
 	}
@@ -274,7 +249,6 @@ func TestEndToEndRateLimitHandoff(t *testing.T) {
 		t.Errorf("fallbacks list:\n%s", out)
 	}
 
-	// Stop: the active target is stopped once, and reported.
 	write(t, filepath.Join(f.bbDir, "thr_alt.show"), `{"thread":{"status":"active"}}`, 0o600)
 	f.run("stop", "--note", "reviewing by hand")
 	if v := f.tick(); v["action"] != "stop" || !strings.Contains(f.read("calls"), "thread stop thr_alt --json") {
@@ -287,7 +261,6 @@ func TestEndToEndRateLimitHandoff(t *testing.T) {
 		t.Errorf("webhooks = %s", f.hooks.types())
 	}
 
-	// Retarget back to the primary by hand.
 	f.run("resume")
 	if code, out, _ := f.run("retarget", "primary"); code != 0 || !strings.Contains(out, "was claude-other-account") {
 		t.Errorf("retarget: %d %s", code, out)
@@ -300,7 +273,6 @@ func TestEndToEndRateLimitHandoff(t *testing.T) {
 func TestEndToEndAgentWaitingOnAPerson(t *testing.T) {
 	f := newFixture(t)
 	f.run("enable")
-	// The agent asked the person something: an idle thread with a pending interaction.
 	write(t, filepath.Join(f.bbDir, "thr_primary.interactions"), `[{"id":"pint_example1","status":"pending"}]`, 0o600)
 	if v := f.tick(); v["action"] != "none" || f.read("thr_primary.told") != "" {
 		t.Fatalf("woke a thread that is waiting on a person: %v", v)
@@ -308,7 +280,6 @@ func TestEndToEndAgentWaitingOnAPerson(t *testing.T) {
 	if f.hooks.types() != "keepgoing.await_user" {
 		t.Errorf("webhooks = %s", f.hooks.types())
 	}
-	// Answered, but the agent then declares it needs the person for something else.
 	os.Remove(filepath.Join(f.bbDir, "thr_primary.interactions"))
 	if code, _, _ := f.run("await-user", "--note", "run the fictional probe command"); code != 0 {
 		t.Fatal("await-user failed")
@@ -319,7 +290,6 @@ func TestEndToEndAgentWaitingOnAPerson(t *testing.T) {
 	if v := f.tick(); v["action"] != "none" || f.read("thr_primary.told") != "" {
 		t.Fatalf("woke a loop marked awaiting user: %v", v)
 	}
-	// The person answers and resumes the loop: the idle thread is woken again.
 	f.run("resume")
 	if v := f.tick(); v["action"] != "wake" {
 		t.Fatalf("after resume: %v", v)
@@ -330,7 +300,6 @@ func TestEndToEndUnknownErrorNeverHandsOff(t *testing.T) {
 	f := newFixture(t)
 	f.run("enable")
 	write(t, filepath.Join(f.bbDir, "thr_primary.show"), `{"thread":{"status":"error"}}`, 0o600)
-	// Prose says "usage limit" but the structured category is unknown.
 	write(t, filepath.Join(f.bbDir, "thr_primary.log"), `[{"seq":1,"type":"turn/started","data":{}},{"seq":2,"type":"provider/error","data":{"message":"usage limit reached","willRetry":false,"errorInfo":{"category":"unknown","httpStatusCode":null,"providerCode":"unknown"}}}]`, 0o600)
 	if v := f.tick(); v["action"] != "reprompt" || v["target"] != "primary" {
 		t.Fatalf("%v", v)
@@ -346,7 +315,6 @@ func TestEndToEndLockAndDryRun(t *testing.T) {
 	if code, out, _ := f.run("tick", "--dry-run"); code != 0 || !strings.Contains(out, `"dryRun":true`) || f.read("thr_primary.told") != "" || f.read("probes") != "" {
 		t.Fatalf("dry run sent or probed: %s", out)
 	}
-	// Hold the lock from another process: flock is per open file description.
 	held := filepath.Join(f.dir, "held")
 	cmd := execHolder(t, filepath.Join(f.dir, "state", "tick.lock"), held)
 	defer cmd.Process.Kill()
@@ -364,7 +332,6 @@ func TestDaemonActsOnStopWithinOnePoll(t *testing.T) {
 	var out, errb safeBuffer
 	go func() { done <- run(ctx, []string{"daemon", "-c", f.cfg}, &out, &errb) }()
 	waitFor(t, func() bool { return strings.Count(out.String(), "\n") >= 1 }, "first tick")
-	// A second daemon refuses to start.
 	if code := run(context.Background(), []string{"daemon", "-c", f.cfg}, io.Discard, io.Discard); code != exitSkipped {
 		t.Errorf("second daemon exit = %d", code)
 	}
@@ -401,7 +368,7 @@ esac
 	if code != 0 || !strings.Contains(out.String(), "Build and test: success") {
 		t.Errorf("ci-wait: %d %s", code, out.String())
 	}
-	t.Setenv("LOOPTENDER_NET_PROBE", "true") // online: a real failure is returned at once
+	t.Setenv("LOOPTENDER_NET_PROBE", "true")
 	if code := run(context.Background(), []string{"net-retry", "--", "/bin/sh", "-c", "exit 4"}, io.Discard, io.Discard); code != 4 {
 		t.Errorf("net-retry exit = %d", code)
 	}
@@ -436,7 +403,7 @@ func TestDaemonWakesForControlChangeDuringAPass(t *testing.T) {
 	cfgLoaded := loadFixture(t, cfgPath)
 	sig := controlSignature(cfgLoaded.Loop.StateDir)
 	time.Sleep(20 * time.Millisecond)
-	f.run("stop") // written "during the pass", after the signature was taken
+	f.run("stop")
 	start := time.Now()
 	if !waitForNext(context.Background(), cfgLoaded, sig, nil) {
 		t.Fatal("waitForNext asked the daemon to exit")
@@ -448,7 +415,6 @@ func TestDaemonWakesForControlChangeDuringAPass(t *testing.T) {
 
 func TestFallbacksCheckExitsOneWhenRedundancyIsUnmet(t *testing.T) {
 	f := newFixture(t)
-	// Break the codex candidate's probe so only one provider is healthy.
 	write(t, filepath.Join(f.dir, "bin", "codex"), "#!/bin/sh\nexit 1\n", 0o755)
 	code, out, _ := f.run("fallbacks", "check")
 	if code != exitFailed || !strings.Contains(out, "handoffs refused") {
@@ -457,8 +423,6 @@ func TestFallbacksCheckExitsOneWhenRedundancyIsUnmet(t *testing.T) {
 	if code, _, _ := f.run("fallbacks", "check", "--id", "claude-other-account"); code != exitFailed {
 		t.Errorf("--id check still reports the unmet rule: %d", code)
 	}
-	// The failed Codex probe left a capture for later mapping, and its raw
-	// output stays out of health.json.
 	caps, _ := filepath.Glob(filepath.Join(f.dir, "state", "probe-failures", "codex-main", "*.out"))
 	if len(caps) != 1 {
 		t.Errorf("captures = %v", caps)
@@ -489,8 +453,6 @@ func TestEndToEndTaskCompletion(t *testing.T) {
 	if code, out, errs := f.run("complete", "--note", "Example task verified"); code != 0 || !strings.Contains(out, "completed") {
 		t.Fatalf("complete: %d %s %s", code, out, errs)
 	}
-	// Fresh command invocations reload the durable hold. Enabling an already
-	// completed loop must not reopen it, even after disable/enable.
 	for _, cmd := range []string{"status", "disable", "enable", "complete"} {
 		if code, _, errs := f.run(cmd); code != 0 {
 			t.Fatal(errs)
@@ -515,8 +477,6 @@ func TestEndToEndTaskCompletion(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &st); code != 0 || err != nil || st.ControlState != "completed" || !st.Control.Completed || st.Control.Note != "Example task verified" {
 		t.Fatalf("status: %s %s %v", out, errs, err)
 	}
-	// An explicit resume reopens the task. It remains disabled if the user
-	// disabled supervision; enable is still a separate gate.
 	f.run("disable")
 	f.run("resume")
 	if v := f.tick(); v["reason"] != "disabled" {
@@ -555,7 +515,6 @@ func TestDaemonNoticesCompletionAndKeepsItAfterRestart(t *testing.T) {
 			t.Fatal("daemon did not exit")
 		}
 		if restart == 0 {
-			// A restarted daemon must not query or stop the agent.
 			write(t, filepath.Join(f.bbDir, "calls"), "", 0o600)
 		} else if f.read("calls") != "" {
 			t.Fatalf("restarted completed loop called provider: %s", f.read("calls"))

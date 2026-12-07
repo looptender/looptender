@@ -25,7 +25,6 @@ func TestClientHoldRecordsTheRegistryReferenceItUsed(t *testing.T) {
 	if availability != rungraph.Available || len(g.Registrations) != 1 || g.Registrations[0].ID != entry.ID || g.Registrations[0].Source != rungraph.SourceRegistered {
 		t.Fatalf("%s %#v", availability, g)
 	}
-	// A held legacy loop has a durable identity and a reference, but no run.
 	n, status := g.Lookup(entry.ID)
 	if status != rungraph.Found || len(g.Follow(n, rungraph.EdgeLoop)) != 1 || g.CurrentRun != "" || len(g.Runs) != 0 {
 		t.Fatalf("%s %#v", status, g)

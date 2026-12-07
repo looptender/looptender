@@ -8,9 +8,6 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
-// Lowering scrutiny is a person's alone, whoever else may change the level;
-// raising it, or keeping it, is open to the loop's owner as well. A plausible
-// wrong rule (the owner may do anything) fails the first row.
 func TestDecideReviewLevelChange(t *testing.T) {
 	notOwner := errors.New("not the owner")
 	for _, c := range []struct {

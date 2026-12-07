@@ -13,73 +13,33 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// The no-progress flag marks a loop that keeps being prompted without a
-// recorded change to its progress repositories. It is built from recorded
-// facts only and says no more than they show:
-//   - the window starts at state's ProgressChangedAt, the uncredited time a
-//     check last saw the fingerprint change (or first recorded it, a
-//     baseline: then no change is known in "at least" that long);
-//   - messages are the run graph's send attempts in that window by their own
-//     outcome (the adapter returned), except turn retries, which the graph
-//     marks returned whatever the provider answered: those count from the
-//     incident history's outcome, only when the provider accepted them;
-//   - errors are the incident history's checks that found an error or
-//     retried the turn;
-//   - held time is the time the records cover in which the loop was held for
-//     a person.
-//
-// The transcript is never read and no quality is judged. It only informs a
-// person: it is never a need, never part of an all-clear, never sent in a
-// report, and it never pauses, moves or stops anything. status and the panel
-// both show this one value. Lanes are not flagged: keepgoing records a loop's
-// lanes only as counts and hashed keys.
-
-// noProgressView is the flag and the facts behind it.
 type noProgressView struct {
-	// Availability is flagged, clear, off (both thresholds are 0),
-	// not_enough_history (a lower bound below a threshold, with nothing
-	// raised), not_shown (the loop is off, stopped or finished) or
-	// not_available. Reason says why it is not available: no_progress_source,
-	// no_check, clock_behind, history_unavailable, or record_unreadable when
-	// status could not read control.json or state.json.
-	Availability string `json:"availability"`
-	Reason       string `json:"reason,omitempty"`
-	// Since is when the window starts: the last recorded change, or with
-	// Baseline the first recorded fingerprint, after which no change is known.
+	Availability string          `json:"availability"`
+	Reason       string          `json:"reason,omitempty"`
 	Since        *time.Time      `json:"since,omitempty"`
 	SinceSeconds *int64          `json:"sinceSeconds,omitempty"`
 	Baseline     bool            `json:"baseline,omitempty"`
 	Messages     *noProgressFact `json:"messages,omitempty"`
 	Errors       *noProgressFact `json:"errors,omitempty"`
 	Held         *noProgressHeld `json:"held,omitempty"`
-	// Text is the flag in one sentence; Lines are the facts, one sentence
-	// each.
-	Text  string   `json:"text"`
-	Lines []string `json:"lines"`
+	Text         string          `json:"text"`
+	Lines        []string        `json:"lines"`
 }
 
-// noProgressFact is a count. AtLeast: the records no longer cover the whole
-// window for this kind, or one could not be confirmed, so the count is a
-// lower bound. FlagAfter is the configured threshold (0: never raises it).
 type noProgressFact struct {
-	Count     int  `json:"count"`
-	AtLeast   bool `json:"atLeast"`
-	FlagAfter int  `json:"flagAfter"`
-	Raised    bool `json:"raised"`
-	// coveredFrom is where the records of this kind begin to cover the window.
+	Count       int  `json:"count"`
+	AtLeast     bool `json:"atLeast"`
+	FlagAfter   int  `json:"flagAfter"`
+	Raised      bool `json:"raised"`
 	coveredFrom time.Time
 }
 
-// noProgressHeld is the time held for a person within the time the records
-// cover, CoveredSeconds; AtLeast when that is less than the window.
 type noProgressHeld struct {
 	Seconds        int64 `json:"seconds"`
 	CoveredSeconds int64 `json:"coveredSeconds"`
 	AtLeast        bool  `json:"atLeast"`
 }
 
-// noProgressOf builds the flag. j is the incident journal and g the run
-// graph, nil when they could not be read; ctl is the control record now.
 func noProgressOf(cfg *config.Config, st state.File, ctl control.File, j *incident.Journal, g *rungraph.Graph, now time.Time) noProgressView {
 	v := noProgressView{Lines: []string{}}
 	p := cfg.Loop.Progress
@@ -108,8 +68,6 @@ func noProgressOf(cfg *config.Config, st state.File, ctl control.File, j *incide
 		v.Availability, v.Reason, v.Text = "not_available", "history_unavailable", "Not available: its history could not be read."
 		return v
 	case noProgressLatest(j, g).After(now):
-		// The clock stepped back past records it wrote: no count from them
-		// can be exact, and no span measured to now is.
 		v.Availability, v.Reason, v.Text = "not_available", "clock_behind", "Not available: some of its records are dated after this computer's clock."
 		return v
 	}
@@ -117,9 +75,6 @@ func noProgressOf(cfg *config.Config, st state.File, ctl control.File, j *incide
 	window := now.Sub(since)
 	in := func(t time.Time) bool { return !t.Before(since) && !t.After(now) }
 
-	// Where the incident history covers the window for records of some
-	// tiers: after the newest pruned record of each, and, for records an
-	// older writer dropped without a tier, from the oldest retained record.
 	covered := func(tiers ...string) time.Time {
 		from := since
 		for _, t := range tiers {
@@ -156,10 +111,6 @@ func noProgressOf(cfg *config.Config, st state.File, ctl control.File, j *incide
 		return from
 	}
 
-	// Messages: each send the run graph recorded in the window, by its own
-	// outcome. An attempt still at its intent (its result was never saved)
-	// may or may not have gone out, which makes the count a lower bound. A
-	// send by the check that recorded the change counts, as after it.
 	msgs := &noProgressFact{FlagAfter: p.SendsFlag(), coveredFrom: since}
 	if g.Dropped.Attempts > 0 {
 		switch {
@@ -169,12 +120,9 @@ func noProgressOf(cfg *config.Config, st state.File, ctl control.File, j *incide
 			msgs.coveredFrom = g.Attempts[0].RecordedAt
 		}
 	}
-	// The checks that made a send attempt, by the time the graph records it.
 	attempted := map[time.Time]bool{}
 	for _, a := range g.Attempts {
 		attempted[a.RecordedAt] = true
-		// A turn retry is recorded as returned whatever the provider answered;
-		// it counts below, from the check's recorded outcome.
 		if !in(a.RecordedAt) || a.Mode == "turn_retry" {
 			continue
 		}
@@ -185,9 +133,6 @@ func noProgressOf(cfg *config.Config, st state.File, ctl control.File, j *incide
 			msgs.AtLeast = true
 		}
 	}
-	// Errors, and turn retries, from the incident history. A retry is never a
-	// repeatable check, so never in the routine tier; a check that found an
-	// error and sent nothing can be.
 	errs := &noProgressFact{FlagAfter: p.ErrorsFlag(), coveredFrom: covered(incident.TierKey, incident.TierCondition, incident.TierActivity, incident.TierRoutine)}
 	if retriesFrom := covered(incident.TierKey, incident.TierCondition, incident.TierActivity); retriesFrom.After(msgs.coveredFrom) {
 		msgs.coveredFrom = retriesFrom
@@ -196,8 +141,6 @@ func noProgressOf(cfg *config.Config, st state.File, ctl control.File, j *incide
 		if r.Kind != "tick" || !in(r.CheckStartedAt) || r.DryRun || r.Outcome == "dry_run" {
 			continue
 		}
-		// A folded run of identical checks counts each one when the whole run
-		// is in the window; otherwise the record counts once, as a lower bound.
 		n, partial := 1, false
 		if c := r.Collapsed; c != nil && c.Count > 0 {
 			if in(c.FirstAt) {
@@ -210,15 +153,11 @@ func noProgressOf(cfg *config.Config, st state.File, ctl control.File, j *incide
 		if r.Action == "reprompt" {
 			switch {
 			case retried:
-				// A turn retry the provider accepted prompts the turn again.
 				msgs.Count += n
 			case r.TurnRetry == "queue_unconfirmed":
 				msgs.AtLeast = true
 			}
 		}
-		// A check that recorded a prompt being sent, with no attempt in the
-		// run graph (its write failed): that send is not counted above, so the
-		// count is a lower bound.
 		prompted := r.Action == "wake" || r.Action == "nudge" || (r.Action == "reprompt" && (r.TurnRetry == "none" || r.TurnRetry == "" || r.TurnRetry == "nothing_to_retry" || r.TurnRetry == "unsupported"))
 		if prompted && r.Outcome == "succeeded" && !attempted[r.CheckStartedAt] {
 			msgs.AtLeast = true
@@ -236,7 +175,6 @@ func noProgressOf(cfg *config.Config, st state.File, ctl control.File, j *incide
 	v.Held = noProgressHeldOf(j, ctl, covered(incident.TierKey), since, now)
 
 	span := dockSpan(window)
-	// "the last 3 h", and for a window under a minute "the last minute".
 	last := func(d time.Duration) string {
 		if d < 45*time.Second {
 			return "the last minute"
@@ -278,7 +216,6 @@ func noProgressOf(cfg *config.Config, st state.File, ctl control.File, j *incide
 		held := "Held for a person for " + dockSpan(time.Duration(h.Seconds)*time.Second) + " of "
 		tail := ""
 		if h.Seconds == 0 {
-			// A pause is a different hold, so a paused loop reads zero here.
 			held, tail = "Not held for a person in ", "; a pause is a different hold and is not counted here"
 		}
 		if h.AtLeast {
@@ -294,7 +231,6 @@ func noProgressOf(cfg *config.Config, st state.File, ctl control.File, j *incide
 	if errs.Raised {
 		raised = append(raised, count(errs, "check that found an error or retried the turn", "checks that found an error or retried the turn"))
 	}
-	// A lower bound below its threshold cannot say the flag is clear.
 	short := (msgs.AtLeast && msgs.FlagAfter > 0 && !msgs.Raised) || (errs.AtLeast && errs.FlagAfter > 0 && !errs.Raised)
 	switch {
 	case len(raised) > 0:
@@ -322,8 +258,6 @@ func noProgressOf(cfg *config.Config, st state.File, ctl control.File, j *incide
 	return v
 }
 
-// noProgressLatest is the latest time any record the flag reads is dated:
-// an incident record, a pruned tier's newest record, or a send attempt.
 func noProgressLatest(j *incident.Journal, g *rungraph.Graph) time.Time {
 	var latest time.Time
 	later := func(t time.Time) {
@@ -351,11 +285,6 @@ func noProgressLatest(j *incident.Journal, g *rungraph.Graph) time.Time {
 	return latest
 }
 
-// noProgressHeldOf is how long the loop was held for a person in the part of
-// the window the records cover: from the later of since and coveredFrom (the
-// newest pruned hold change) to now. In that span the hold's value before the
-// first change is that change's "before", and after the last change it is
-// that change's "after"; with no change it is the control record now.
 func noProgressHeldOf(j *incident.Journal, ctl control.File, coveredFrom, since, now time.Time) *noProgressHeld {
 	from := since
 	if coveredFrom.After(from) {
@@ -398,14 +327,6 @@ func noProgressHeldOf(j *incident.Journal, ctl control.File, coveredFrom, since,
 	return h
 }
 
-// explainNoCheck rewords a flag not available for no_check when other
-// records say more. The flag counts from state's ProgressChangedAt, which a
-// check writes only after it has observed the session. A check of a held
-// loop, or one that stops at a reached no_progress_timeout, ends before
-// that; the timeout keeps its own record (progress.json), written earlier
-// in the check. So a loop held since before this flag was first recorded
-// shows a time without Git progress under its limits and no flag, and the
-// flag must not say that no check has looked at its repositories.
 func (v *noProgressView) explainNoCheck(ctl control.File, a *progressAllowanceStatus) {
 	if v.Availability != "not_available" || v.Reason != "no_check" {
 		return
@@ -426,10 +347,6 @@ func (v *noProgressView) explainNoCheck(ctl control.File, a *progressAllowanceSt
 	}
 }
 
-// noProgressText is the flag's sentence as status and the panel show it. A
-// held loop is not judged and observes nothing, so a flag raised on it is
-// what the last check before the hold found: it says so, naming the hold
-// (loopHeld), instead of reading as current.
 func noProgressText(np noProgressView, held string) string {
 	if held != "" && np.Availability == "flagged" {
 		return np.Text + " (recorded before the hold; the loop is held (" + held + "), so this is not current)"

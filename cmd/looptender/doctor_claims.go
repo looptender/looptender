@@ -8,11 +8,6 @@ import (
 	"github.com/looptender/looptender/internal/supervise"
 )
 
-// doctorDaemonClaims reports, as an error, a running daemon whose checks
-// fail because it cannot take a session claim: such a daemon acts on
-// nothing and wakes nobody, and the failed-check count alone does not say
-// why. When this command can write the claim directory itself, the daemon
-// most likely inherited a sandbox from the agent shell that started it.
 func doctorDaemonClaims(r *doctorReport, st state.File, stateReadable bool, d daemonStatus) {
 	if !stateReadable || d.State != "responsive" || st.LastCheck == nil ||
 		st.LastCheck.Outcome != "failed" || st.LastCheck.Reason != supervise.ReasonClaimUnsafe {

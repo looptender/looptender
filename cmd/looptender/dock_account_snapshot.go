@@ -25,9 +25,6 @@ type dockAccountCached struct {
 	body      []byte
 }
 
-// Split only the web serialization. Native and command projections retain the
-// complete Go evidence. A reference binds one saved catalog/quota snapshot to
-// the report that advertised it; it is not an account identity or authority.
 func dockSplitAccounts(report dockReport, reference string) (dockReport, []byte, error) {
 	snapshot := dockAccountSnapshot{SchemaVersion: 1, Reference: reference, ReadAt: report.ReadAt, Accounts: report.Accounts}
 	body, err := json.Marshal(snapshot)
@@ -42,8 +39,6 @@ func dockSplitAccounts(report dockReport, reference string) (dockReport, []byte,
 	return report, body, nil
 }
 
-// No filesystem/provider read, mutation or refresh: only a bounded snapshot
-// already produced by a main read. Superseded/expired references fail closed.
 func (d *dockReader) accountsJSON(reference string) ([]byte, error) {
 	decoded, err := hex.DecodeString(reference)
 	if err != nil || len(decoded) != 16 || reference != hex.EncodeToString(decoded) {

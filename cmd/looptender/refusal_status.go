@@ -9,9 +9,7 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// refusalStatus is the refusal gauge as status and the panel show it.
 type refusalStatus struct {
-	// Text is empty when the loop has never seen a refused turn.
 	Text             string     `json:"text,omitempty"`
 	LastDay          int        `json:"lastDay"`
 	RecoveredLastDay int        `json:"recoveredLastDay"`
@@ -20,14 +18,10 @@ type refusalStatus struct {
 	Streak           int        `json:"streak"`
 	LongestStreak    int        `json:"longestStreak"`
 	LastAt           *time.Time `json:"lastAt,omitempty"`
-	// Question is the open question about refusals or a restriction, in
-	// words; QuestionKind its fixed kind.
-	Question     string `json:"question,omitempty"`
-	QuestionKind string `json:"questionKind,omitempty"`
+	Question         string     `json:"question,omitempty"`
+	QuestionKind     string     `json:"questionKind,omitempty"`
 }
 
-// comingOption marks answers the question records but no command can carry
-// out yet; they are shown, never offered as available.
 var comingOption = map[string]bool{"fresh_session": true}
 
 func describeRefusals(g state.RefusalGauge, q *control.Question, now time.Time) refusalStatus {

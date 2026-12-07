@@ -10,49 +10,20 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// idleSpacingStatus shows loop.progress.idle_spacing as the last check left
-// it. It is historical: the next check compares the facts again, and any
-// change wakes the session at once.
 type idleSpacingStatus struct {
-	Enabled bool   `json:"enabled"`
-	First   string `json:"first,omitempty"`
-	Max     string `json:"max,omitempty"`
-	// HoldAfter is idle_spacing.hold_after: the loop is held for a person
-	// in place of the idle wake that would follow that many unchanged
-	// ones. Absent when off.
-	HoldAfter int `json:"holdAfter,omitempty"`
-	// Unchanged counts consecutive idle wakes after which no watched fact
-	// changed, up to the last one.
-	Unchanged  int        `json:"unchanged,omitempty"`
-	LastWakeAt *time.Time `json:"lastIdleWakeAt,omitempty"`
-	// NextIdleWakeAt and Wait are set when the last check spaced the next
-	// idle wake: when it is due, and the fixed reason code.
-	NextIdleWakeAt *time.Time `json:"nextIdleWakeAt,omitempty"`
-	Wait           string     `json:"wait,omitempty"`
-	// SpacedTotal counts the idle wakes the rule spaced over the days kept
-	// in Days. It is history, never a decision input.
-	SpacedTotal int                   `json:"spacedTotal"`
-	Days        []state.IdleSpacedDay `json:"days,omitempty"`
-	// WhileOff is what was counted while the rule was off, from
-	// idle-repeat.json. Absent while the rule is on, and when it is off with
-	// nothing counted. It is history and an estimate, never a decision input.
-	WhileOff *idleRepeatStatus `json:"whileOff,omitempty"`
+	Enabled        bool                  `json:"enabled"`
+	First          string                `json:"first,omitempty"`
+	Max            string                `json:"max,omitempty"`
+	HoldAfter      int                   `json:"holdAfter,omitempty"`
+	Unchanged      int                   `json:"unchanged,omitempty"`
+	LastWakeAt     *time.Time            `json:"lastIdleWakeAt,omitempty"`
+	NextIdleWakeAt *time.Time            `json:"nextIdleWakeAt,omitempty"`
+	Wait           string                `json:"wait,omitempty"`
+	SpacedTotal    int                   `json:"spacedTotal"`
+	Days           []state.IdleSpacedDay `json:"days,omitempty"`
+	WhileOff       *idleRepeatStatus     `json:"whileOff,omitempty"`
 }
 
-// idleRepeatStatus is what was counted for a loop with idle spacing off.
-// Availability is recorded, or unavailable with Reason record_unreadable
-// when idle-repeat.json cannot be read, is malformed or has a version this
-// build does not know: the counts are then absent and nothing is counted
-// until the file is removed.
-//
-// The counts cover only the checks of a build that keeps the record, made
-// while the rule was off and the record readable: Wakes are ordinary idle
-// wakes the adapter accepted then; Unchanged those sent with no watched fact
-// changed since the idle wake before; WouldWait those of Unchanged the rule
-// would have made wait at ReplayFirst and ReplayMax, its defaults. Since is
-// the first UTC day with a count. WouldWait is an estimate: it takes a wake
-// that changed nothing to be one that would have changed nothing whenever it
-// was sent. No wake was withheld.
 type idleRepeatStatus struct {
 	Availability string                `json:"availability"`
 	Reason       string                `json:"reason,omitempty"`
@@ -65,7 +36,6 @@ type idleRepeatStatus struct {
 	Days         []state.IdleRepeatDay `json:"days,omitempty"`
 }
 
-// idleRepeatRead is idle-repeat.json as status read it.
 type idleRepeatRead struct {
 	Days       []state.IdleRepeatDay
 	Unreadable bool
@@ -100,7 +70,6 @@ func describeIdleSpacing(st state.File, p config.Progress, whileOff idleRepeatRe
 	out := idleSpacingStatus{SpacedTotal: st.IdleSpacedTotal(), Days: st.IdleSpacedDays}
 	first, max := p.IdleSpacingWaits()
 	if max <= 0 {
-		// Only while off: with the rule on, its own counts are the record.
 		out.WhileOff = describeIdleRepeat(whileOff)
 		return out
 	}
@@ -116,7 +85,6 @@ func describeIdleSpacing(st state.File, p config.Progress, whileOff idleRepeatRe
 	return out
 }
 
-// idleRepeatText is what status prints for WhileOff.
 func idleRepeatText(r *idleRepeatStatus) string {
 	if r.Availability != "recorded" {
 		return "the record of idle wakes (" + state.IdleRepeatFileName + ") cannot be read or is not this build's; nothing is counted until it is removed"
@@ -130,7 +98,6 @@ func idleRepeatText(r *idleRepeatStatus) string {
 
 func printIdleSpacing(w io.Writer, s idleSpacingStatus, now time.Time) {
 	if !s.Enabled {
-		// One line, whatever is on record.
 		var parts []string
 		if s.WhileOff != nil {
 			parts = append(parts, idleRepeatText(s.WhileOff))

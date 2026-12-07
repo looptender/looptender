@@ -38,10 +38,9 @@ func TestWindowsACLDescriptorsDistinguishNullEmptyAndEntries(t *testing.T) {
 			}
 		})
 	}
-	// Construct a NULL DACL in memory only. No filesystem permissions change.
 	init := aclAdvapi32.NewProc("InitializeSecurityDescriptor")
 	set := aclAdvapi32.NewProc("SetSecurityDescriptorDacl")
-	var sd [40]byte // Large enough for the absolute descriptor on 32/64-bit Windows.
+	var sd [40]byte
 	p := unsafe.Pointer(&sd[0])
 	if ok, _, err := init.Call(uintptr(p), 1); ok == 0 {
 		t.Fatal(err)

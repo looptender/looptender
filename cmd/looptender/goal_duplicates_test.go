@@ -122,7 +122,7 @@ func TestGoalDuplicatesIdentityAndTypedRevision(t *testing.T) {
 				f.saveGoal(t, 0)
 			case "next-action":
 				spec.NextAction = &control.GoalNextAction{Summary: "FICTIONAL-NEXT"}
-			case "empty-vs-nil": // Insert explicit [] later: omitempty otherwise erases this representation.
+			case "empty-vs-nil":
 			case "history":
 				f.goals[0].Revisions = append(f.goals[0].Revisions, f.goals[0].Revisions[0])
 				f.goals[0].Revisions[1].Revision = 2
@@ -155,7 +155,6 @@ func TestGoalDuplicatesPartialPrivacyAndNoWrites(t *testing.T) {
 	if e := os.Remove(filepath.Join(f.entries[2].StateDir, control.GoalName)); e != nil {
 		t.Fatal(e)
 	}
-	// Controls are not an input even when corrupt; all files must remain byte-identical.
 	for _, entry := range f.entries {
 		if e := os.WriteFile(filepath.Join(entry.StateDir, "control.json"), []byte("FICTIONAL-CORRUPT-CONTROL"), 0600); e != nil {
 			t.Fatal(e)
@@ -307,7 +306,6 @@ func TestGoalDuplicatesAliasesAndBindings(t *testing.T) {
 				}
 				f.entries[1].ConfigPath = filepath.Join(alias, "loop.yaml")
 				f.entries[1].StateDir = filepath.Join(alias, "state")
-				// The config's absolute state spelling still names the original: use a relative spelling for both aliases.
 				p := f.entries[0].ConfigPath
 				b, _ := os.ReadFile(p)
 				b = bytes.ReplaceAll(b, []byte(f.entries[0].StateDir), []byte("state"))

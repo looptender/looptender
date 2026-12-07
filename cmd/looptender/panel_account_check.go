@@ -72,8 +72,6 @@ func (c *panelChanges) runAccountCheck(id string) panelChangeReply {
 		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Account login check completed with " + checkedWith + ", found on PATH."}}
 	}
 	if e != nil && e.Provider != "claude-code" && e.Provider != "codex" && e.Provider != "cursor" {
-		// No CLI is asked for these; the check records that the selection
-		// holds in this environment (accountCheckWithEnv).
 		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Selection checked in this environment. Sign-in is not checked for this provider."}}
 	}
 	return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Account login check completed."}}

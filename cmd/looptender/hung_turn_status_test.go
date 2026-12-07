@@ -12,10 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// status tells a held-back nudge from a sent one: "last send attempt" is the
-// last attempt that was not held back (a failed send counts), and a line
-// says when a nudge was last held back. The panel's
-// hold says the nudges were held back, and how many.
 func TestHeldNudgesAreToldFromSentOnes(t *testing.T) {
 	f := newFixture(t)
 	cfg, err := config.Load(f.cfg)
@@ -43,8 +39,6 @@ func TestHeldNudgesAreToldFromSentOnes(t *testing.T) {
 	}
 }
 
-// A hold's fixed advice must not contradict its note: with a note the advice
-// points at the note first, and a stated cause keeps its own advice.
 func TestDockHoldAdviceFollowsNote(t *testing.T) {
 	noted := &statusOut{}
 	noted.Control.Note = "waiting for example-team to free a slot"

@@ -5,9 +5,6 @@ import (
 	"time"
 )
 
-// loopActivityAt is display-only sorting evidence. Check/read times, held
-// nudges and sleep/outage credits do not establish work. Old valid evidence
-// stays old; a missing record or a future timestamp never becomes "now".
 func loopActivityAt(st state.File, now time.Time) *time.Time {
 	var latest time.Time
 	note := func(at time.Time) {

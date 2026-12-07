@@ -126,7 +126,6 @@ func TestQuotaReceiptRealFakeTransportAndImmutableRetention(t *testing.T) {
 	if !bytes.Equal(r.parsedCopy(), original) || r.detailsCopy().Buckets[0].Windows[0].UsedPercent != 37.125 {
 		t.Fatal("caller mutation changed receipt")
 	}
-	// Ordinary cache projection does not contain a receipt or mint another one.
 	catalog, _ := accounts.Load(dir)
 	view := accounts.QuotaViews(dir, catalog, os.Environ(), receiptPublicationTime())[entry.ID]
 	wire, _ := json.Marshal(view)
@@ -367,7 +366,6 @@ func TestQuotaReceiptFailedWriteCannotMint(t *testing.T) {
 	trace := newUnitReceiptTrace(normalReceiptClock())
 	ctx := context.WithValue(context.Background(), quotaReceiptContextKey{}, trace)
 	ticket := beginUnitQuotaRequest(ctx, "account/rateLimits/read", map[string]bool{"excludeResetCreditDetails": true})
-	// A start alone is provisional, even if a fabricated response arrives.
 	ticket.received([]byte(receiptQuotaResult))
 	details, _ := accountQuotaDetailsParse([]byte(receiptQuotaResult), nil)
 	trace.parsedReply([]byte(receiptQuotaResult), details, "")
@@ -392,8 +390,6 @@ func TestQuotaReceiptPortableDeepCopyAndPartialMeaning(t *testing.T) {
 		t.Fatal(trace.reason)
 	}
 	saved := append([]byte(nil), trace.parsed...)
-	// Neither later parser-buffer/value mutation nor returned accessors can change
-	// the immutable parsed snapshot retained by a successful capture.
 	raw[0] = '!'
 	details.Buckets[0].Windows[0].UsedPercent = 77
 	*details.Buckets[0].Windows[0].DurationMinutes = 7
@@ -407,8 +403,6 @@ func TestQuotaReceiptPortableDeepCopyAndPartialMeaning(t *testing.T) {
 	if !bytes.Equal(trace.parsed, saved) || !bytes.Equal(receipt.parsedCopy(), saved) || receipt.detailsCopy().Buckets[0].Windows[0].UsedPercent != 37.125 || receipt.digest != sha256.Sum256(saved) {
 		t.Fatal("capture/accessor mutated immutable values")
 	}
-	// Missing optional meter/reset fields are retained as missing, not expanded
-	// into a claim that every model/window is covered. No complete flag exists.
 	one := []byte(`{"rateLimits":{"primary":{"usedPercent":0}}}`)
 	d, _ := accountQuotaDetailsParse(one, nil)
 	next := newUnitReceiptTrace(normalReceiptClock())
@@ -481,8 +475,6 @@ func TestQuotaReceiptExactParsedFloatBits(t *testing.T) {
 	}
 }
 
-// Remove the fixture's released publication lock at the final view timestamp.
-// A receipt finalization would recreate it; ordinary refresh must not do so.
 func TestQuotaReceiptOrdinaryRefreshDoesNotCaptureOrFinalize(t *testing.T) {
 	for _, capture := range []bool{false, true} {
 		t.Run(strconv.FormatBool(capture), func(t *testing.T) {
@@ -605,8 +597,6 @@ func TestQuotaPublicationRejectsCacheSignedZeroChange(t *testing.T) {
 					if math.Float64bits(cache.Entries[0].Attempt.Details.Buckets[0].Windows[0].UsedPercent) != math.Float64bits(math.Copysign(0, -1)) {
 						t.Fatal("fixture lost original negative zero")
 					}
-					// Go reflect.DeepEqual considers -0 and +0 equal. Keep original At and
-					// every other field, but change either retained record's canonical bytes.
 					if record != "success" {
 						cache.Entries[0].Attempt.Details.Buckets[0].Windows[0].UsedPercent = 0
 					}
@@ -649,8 +639,6 @@ func TestQuotaPublicationOriginalFakeRPCAndNestedCopies(t *testing.T) {
 	clock := func() quotaReceiptTick {
 		clockCalls++
 		if clockCalls == 3 {
-			// The original canonical attempt must already be published/serialized when
-			// the final confirmation tick is stamped; this is not parse completion.
 			cache, err := accounts.LoadQuota(dir)
 			if err != nil || cache.Entries[0].Success == nil {
 				t.Fatal("confirmation before cache success", err)
@@ -683,8 +671,6 @@ func TestQuotaPublicationOriginalFakeRPCAndNestedCopies(t *testing.T) {
 	if !bytes.Equal(original, r.publicationBytesCopy()) || len(proof.Windows) != 2 || proof.Details.Buckets[0].Individual == nil || proof.Details.Buckets[0].Credits.Balance == nil || proof.Details.Buckets[0].SpendControlReached == nil {
 		t.Fatal("full original tuple lost")
 	}
-	// Mutate every nested pointer/slice family on the returned copy, plus the
-	// separate public view and newly loaded cache. None may alias retained proof.
 	proof.At = time.Time{}
 	proof.Reason = "timeout"
 	proof.Windows[0].UsedPercent = 88
@@ -719,8 +705,6 @@ func TestQuotaPublicationOriginalFakeRPCAndNestedCopies(t *testing.T) {
 	if bytes.Contains(wire, []byte("publication")) || bytes.Contains(wire, []byte("confirmedAt")) {
 		t.Fatal("public wire grew proof")
 	}
-	// A genuinely later success with identical quota data must not relabel this
-	// receipt's local publication time. Failure afterward retains the same proof.
 	late := receiptPublicationTime().Add(time.Second)
 	fresh, err := accountQuotaRefreshReceipt(context.Background(), dir, e.ID, nil, run, os.Environ(), func() time.Time { return late }, func() quotaReceiptTick { return quotaReceiptTick{late, 0} })
 	if err != nil || fresh.receipt == nil {
@@ -806,8 +790,6 @@ func TestQuotaPublicationSignedZeroPositiveDefaultClockAndAbsence(t *testing.T) 
 	}
 }
 
-// A successful cache publication alone cannot connect a changed parsed snapshot
-// to the same receipt, nor can an unrepresentable confirmation time prove it.
 func TestQuotaPublicationParsedAndConfirmationCoherence(t *testing.T) {
 	for _, kind := range []string{"parsed_changed", "confirmation_out_of_range"} {
 		t.Run(kind, func(t *testing.T) {

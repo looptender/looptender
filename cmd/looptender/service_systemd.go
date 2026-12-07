@@ -41,8 +41,6 @@ func serviceDefinition(p servicePlan) ([]byte, error) {
 	return launchdDefinition(p)
 }
 
-// systemd quoting is not shell quoting. Percent specifiers are escaped in all
-// quoted directives; the ExecStart ':' prefix disables dollar/environment expansion.
 func systemdQuote(s string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, `%`, `%%`).Replace(s) + `"`
 }
@@ -52,16 +50,12 @@ func systemdDefinition(p servicePlan) []byte {
 	for i := range args {
 		args[i] = systemdQuote(args[i])
 	}
-	// WorkingDirectory takes a raw path (not a quoted word). A trailing slash
-	// prevents trailing spaces/backslashes from becoming unit-file syntax.
 	return []byte("[Unit]\nDescription=keepgoing loop supervisor\n\n[Service]\nType=exec\nExecStart=" + strings.Join(args, " ") + "\nWorkingDirectory=" + strings.ReplaceAll(filepath.Dir(p.Config)+"/", "%", "%%") + "\nEnvironment=" + systemdQuote("PATH="+p.SearchPath) + " \"BB_THREAD_ID=\"\nRestart=on-failure\nRestartSec=30s\nTimeoutStopSec=10s\nKillMode=process\nStandardOutput=null\nStandardError=null\n\n[Install]\nWantedBy=default.target\n")
 }
 
 func systemctlQuery(ctx context.Context, args ...string) ([]byte, int, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	// Absolute system executable, never a project-local command; no pager or
-	// authorization prompt. doctorExec bounds stdout at 64 KiB and drops stderr.
 	out, err := doctorExec(ctx, "/usr/bin/systemctl", append([]string{"--user", "--no-pager", "--no-ask-password"}, args...), nil, "")
 	if ctx.Err() != nil {
 		return nil, -1, errors.New("systemctl timed out or cancelled")
@@ -78,8 +72,6 @@ func systemctlQuery(ctx context.Context, args ...string) ([]byte, int, error) {
 
 type systemdState struct{ registration, active, unitFile string }
 
-// Only machine-readable show properties are interpreted. Identity, definition,
-// empty drop-ins, and known states are required before any unit is managed.
 func inspectSystemd(ctx context.Context, h serviceHost, p servicePlan) systemdState {
 	unknown := systemdState{registration: "unknown"}
 	out, code, err := h.query(ctx, "show", "--all", "--property=Id,LoadState,ActiveState,UnitFileState,FragmentPath,DropInPaths", p.Label)
@@ -111,7 +103,6 @@ func inspectSystemd(ctx context.Context, h serviceHost, p servicePlan) systemdSt
 	if code != 0 || props["LoadState"] != "loaded" {
 		return unknown
 	}
-	// systemd may canonicalize an ancestor symlink in the file name.
 	expected, e1 := canonicalFuturePath(p.Definition)
 	actual, e2 := canonicalFuturePath(props["FragmentPath"])
 	if !filepath.IsAbs(props["FragmentPath"]) || e1 != nil || e2 != nil || actual != expected {
@@ -125,8 +116,6 @@ func inspectSystemd(ctx context.Context, h serviceHost, p servicePlan) systemdSt
 	switch props["UnitFileState"] {
 	case "enabled", "disabled":
 	case "":
-		// A removed file can remain cached until daemon-reload; allow only a
-		// stopped unit so interrupted removal can finish conservatively.
 		if _, present, err := readServiceFile(p.Definition); err != nil || present || props["ActiveState"] != "inactive" {
 			return unknown
 		}
@@ -158,7 +147,6 @@ func activateSystemdService(e env, h serviceHost, p servicePlan, r serviceReport
 		return fail()
 	}
 	for _, args := range [][]string{{"enable", p.Label}, {"start", p.Label}} {
-		// Recheck identity and overrides immediately before each mutation.
 		if !systemdFilesMatch(h, p) || inspectSystemd(e.ctx, h, p).registration != "loaded" {
 			return fail()
 		}
@@ -177,8 +165,6 @@ func activateSystemdService(e env, h serviceHost, p servicePlan, r serviceReport
 	return printService(e, r, asJSON, exitOK)
 }
 
-// The record outlives definition deletion and the final daemon-reload so a
-// failed last step can be retried with --state-dir even without a config/unit.
 func removeSystemdService(e env, h serviceHost, p servicePlan, definition []byte, r serviceReport, asJSON bool) int {
 	fail := func() int {
 		e.errf("service: removal incomplete; recovery record retained; inspect service status/remove")
@@ -215,8 +201,6 @@ func removeSystemdService(e env, h serviceHost, p servicePlan, definition []byte
 	if s.registration != "absent" && (s.registration != "loaded" || s.active != "inactive" || (s.unitFile != "disabled" && s.unitFile != "")) {
 		return fail()
 	}
-	// Also rule out the managed enable link after an interrupted deletion; never
-	// follow or delete an unrelated link, including a dangling one.
 	link := filepath.Join(filepath.Dir(p.Definition), "default.target.wants", p.Label)
 	if _, err := os.Lstat(link); !errors.Is(err, os.ErrNotExist) {
 		return fail()
@@ -247,7 +231,6 @@ func removeSystemdService(e env, h serviceHost, p servicePlan, definition []byte
 	if inspectSystemd(e.ctx, h, p).registration != "absent" {
 		return fail()
 	}
-	// removeServiceFiles rechecks the recovery record and any reappearing file.
 	if err := removeServiceFiles(h, p.StateDir, p, definition); err != nil {
 		return fail()
 	}

@@ -16,17 +16,11 @@ import (
 
 const cortexReviseUsage = "usage: looptender cortex records revise --file /absolute/feedback.md [--file /absolute/other.md ...] --memory-dir /absolute/memory [--private] [--json] [--apply --plan sha256:...]"
 
-// Bounds on the notes revise reads: the top-level .md files of the memory
-// directory plus the notes a superseded record's sourceRef names.
 const (
 	cortexReviseMaxNotes      = 512
 	cortexReviseMaxTotalBytes = 32 << 20
 )
 
-// cortexRecordsReviseCommand proposes supersession notes for memory notes
-// that still state a fact an accepted feedback proposal superseded. It is a
-// dry run unless --apply is given with the --plan digest of a reviewed
-// private dry run; then it adds exactly that plan's lines, note by note.
 func cortexRecordsReviseCommand(e env, args []string) int {
 	fl := flag.NewFlagSet("cortex records revise", flag.ContinueOnError)
 	fl.SetOutput(io.Discard)
@@ -104,7 +98,6 @@ func cortexRecordsReviseCommand(e env, args []string) int {
 		}
 		for i, n := range plan.Notes {
 			if err := replaceCortexRecordFile(filepath.Join(root, filepath.FromSlash(n.Note)), n.Before, n.After); err != nil {
-				// Notes before this one are already revised; say how many.
 				e.errf("cortex records revise: %s after notes=%d", err.Error(), i)
 				return 1
 			}
@@ -173,12 +166,6 @@ func cortexRecordsReviseCommand(e env, args []string) int {
 	return 0
 }
 
-// readCortexReviseNotes reads the top-level .md notes of root and the notes
-// refs name, skipping hidden entries, symbolic links, anything not a regular
-// .md file and the records files themselves. Each note goes through the
-// no-follow reader. A named note that does not exist is left out; any other
-// refusal, or too many notes or bytes, refuses the whole run so a plan never
-// silently covers part of the directory.
 func readCortexReviseNotes(root string, refs []string, exclude map[string]bool) ([]cortexrecords.MarkdownFile, string) {
 	info, err := os.Lstat(root)
 	if err != nil || !info.IsDir() {

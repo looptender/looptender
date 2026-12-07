@@ -6,11 +6,6 @@ import (
 	"time"
 )
 
-// A loop whose last check found a lane failed was drawn as a healthy green
-// "Supervising", in neither "Needs you" nor "Worth knowing", with the fact
-// only in a grey line (design pass 2, new finding 1). A failed lane does not
-// hold the loop (a child_error is reported, not held), so it is not a need;
-// it is worth knowing, and the row, the picker and the page say it in words.
 func TestDockFailedLaneIsWorthKnowing(t *testing.T) {
 	on := &clientControls{Enabled: true}
 	failed := dockEvidence{controls: on}.input()
@@ -37,13 +32,10 @@ func TestDockFailedLaneIsWorthKnowing(t *testing.T) {
 	if len(r.Worth) != 1 || r.Worth[0].Loop != "example-coordinator" || !strings.Contains(say(r.Worth[0].Text, dockNow), "1 lane failed") {
 		t.Errorf("worth knowing: %+v", r.Worth)
 	}
-	// A loop whose lanes are all working stays quiet and unmarked.
 	if w := dockLoopNamed(t, r, "example-loop"); w.LanesFailed != "" || strings.Contains(w.PickerState, "failed") {
 		t.Errorf("%+v", w)
 	}
 
-	// Only a current listing counts: lanes kept from before a hold are not
-	// said as failed now, and a held loop is under "Needs you" already.
 	before := failed
 	before.Runs.Blocker.Availability = blockerBeforeHold
 	held := dockEvidence{controls: &clientControls{Enabled: true, AwaitingUser: true}}.input()
@@ -58,8 +50,6 @@ func TestDockFailedLaneIsWorthKnowing(t *testing.T) {
 		}
 	}
 
-	// The page draws it in words, with a dot that is not the green of a
-	// loop with nothing to say.
 	js := dockUIText(t, "dock.js")
 	for _, want := range []string{
 		`if (l.lanesFailed) status.appendChild(tag("needs", l.lanesFailed));`,

@@ -14,26 +14,13 @@ import (
 	"github.com/looptender/looptender/internal/session"
 )
 
-// context --here answers "which loop supervises this session" for the
-// session running the command. It identifies the caller from BB_THREAD_ID,
-// or from the working directory when that is not set, finds the loops in
-// that session's supervisors records (see internal/session), and keeps only
-// those whose active target, by their current configuration and state, is
-// that session. Like context, it writes nothing, takes no lock, and queries
-// neither a provider nor the daemon; unlike the claim directory's other
-// users it does not create or repair that directory.
-
-// Outcomes of context --here.
 const (
 	hereNone    = "none"
 	hereOne     = "one"
 	hereSeveral = "several"
-	// hereUnknown: the records could not be read, or a recorded loop could
-	// not be checked, so the answer may be incomplete.
 	hereUnknown = "unknown"
 )
 
-// Fixed sentences of context --here. Each must hold in every configuration.
 const (
 	hereNoLoop       = "no loop targets this session"
 	hereBBCaller     = "taken from BB_THREAD_ID, which is checked only for its form and not with BB; the working directory is not used."
@@ -42,15 +29,10 @@ const (
 	hereRecordsBasis = "Loops are found only in the session records that enable and each check write, then checked against each loop's current configuration and state; a loop that has not recorded this session is not found."
 	hereNoParent     = "Parent threads are not looked up, so a lane is not found through the loop that supervises its parent."
 	hereExactDir     = "Only this exact directory matches: a session working in a parent or a subdirectory of it is not found."
-	// hereOlderBuild: turns no longer inherit the supervisor's BB_THREAD_ID
-	// (envvar.SupervisorSession), but a supervisor still running an older
-	// build passes it on.
-	hereOlderBuild  = "Headless and process turns that looptender starts do not inherit the BB_THREAD_ID their supervisor was started with, unless the loop's configuration sets it in env. A supervisor on an older build passes it until it is restarted, and an agent in its turns is then identified as that BB thread, not as its own session."
-	hereThisSession = "this session"
+	hereOlderBuild   = "Headless and process turns that looptender starts do not inherit the BB_THREAD_ID their supervisor was started with, unless the loop's configuration sets it in env. A supervisor on an older build passes it until it is restarted, and an agent in its turns is then identified as that BB thread, not as its own session."
+	hereThisSession  = "this session"
 )
 
-// hereView is context --here's answer. Context is S1's context for each loop
-// found.
 type hereView struct {
 	SchemaVersion int        `json:"schemaVersion"`
 	Caller        hereCaller `json:"caller"`
@@ -61,14 +43,10 @@ type hereView struct {
 	Basis         []string   `json:"basis"`
 	Unavailable   string     `json:"unavailable,omitempty"`
 	ids           []session.Identity
-	// subject names the caller's session in the outcome sentence; empty is
-	// hereThisSession.
-	subject string
+	subject       string
 }
 
-// hereCaller is how the calling session was identified.
 type hereCaller struct {
-	// Source is bb_thread_id or working_directory.
 	Source   string `json:"source"`
 	BBThread string `json:"bbThread,omitempty"`
 	Workdir  string `json:"workdir,omitempty"`
@@ -81,12 +59,6 @@ type hereLoop struct {
 	Context loopcontext.View `json:"context"`
 }
 
-// hereSkip is recorded loops that are not counted, for one reason. Verified
-// is false when whether the loop targets this session could not be
-// established. A verified skip is a loop that does not target this session,
-// so it is reported only as a count and a reason, never by name: a session
-// does not learn about loops that do not target it. An unverified skip names
-// its one loop, which is what makes the answer unknown.
 type hereSkip struct {
 	Count    int    `json:"count"`
 	Reason   string `json:"reason"`
@@ -95,10 +67,6 @@ type hereSkip struct {
 	Config   string `json:"config,omitempty"`
 }
 
-// contextHereCmd prints the supervision context of the loop that targets the
-// calling session. It exits 1 when the answer may be incomplete or a found
-// loop's records could not all be read, and 2 when BB_THREAD_ID is set but
-// is not a BB thread ID.
 func contextHereCmd(e env, now time.Time, asJSON bool) int {
 	thread := os.Getenv("BB_THREAD_ID")
 	if thread != "" && control.CheckOwner(control.File{}, thread, false) != nil {
@@ -132,7 +100,6 @@ func contextHereCmd(e env, now time.Time, asJSON bool) int {
 	return exitOK
 }
 
-// hereCallerOf identifies the caller and the sessions it may be.
 func hereCallerOf(thread, cwd string) (hereCaller, []session.Identity) {
 	if thread != "" {
 		return hereCaller{Source: "bb_thread_id", BBThread: thread, Text: "BB thread " + thread + ", " + hereBBCaller},
@@ -145,8 +112,6 @@ func hereCallerOf(thread, cwd string) (hereCaller, []session.Identity) {
 	return hereCaller{Source: "working_directory", Workdir: cwd, Text: "working directory " + cwd + ". " + hereDirCaller}, ids
 }
 
-// hereFind builds the answer. It reads the session records and each recorded
-// loop's configuration and records; it changes nothing.
 func hereFind(thread, cwd string, now time.Time) hereView {
 	caller, ids := hereCallerOf(thread, cwd)
 	v := hereView{SchemaVersion: 1, Caller: caller, Loops: []hereLoop{}, NotCounted: []hereSkip{}, ids: ids}
@@ -190,9 +155,6 @@ func hereFind(thread, cwd string, now time.Time) hereView {
 	return v
 }
 
-// check revalidates one recorded loop: its configuration still loads, still
-// names the state directory it was recorded with, and its active target is
-// the caller's session.
 func (v *hereView) check(s session.Supervisor, now time.Time) {
 	skip := func(verified bool, reason string) {
 		if !verified {
@@ -249,7 +211,6 @@ func (v *hereView) matches(id session.Identity) bool {
 	return false
 }
 
-// finish sets the outcome and its sentence.
 func (v *hereView) finish() {
 	unverified := 0
 	for _, s := range v.NotCounted {
@@ -285,8 +246,6 @@ func (v *hereView) finish() {
 	}
 }
 
-// text is the answer as plain lines: the caller and outcome, then each
-// loop's context.
 func (v hereView) text() string {
 	var b strings.Builder
 	line := func(label, s string) { fmt.Fprintf(&b, "%-10s %s\n", label+":", s) }

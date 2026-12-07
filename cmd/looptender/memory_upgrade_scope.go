@@ -41,9 +41,6 @@ type upgradeScopeObservation struct {
 	StartupSHA256 string
 }
 
-// This is a retained startup-file observation, not proof of kernel-loaded code.
-// The actual parser runs in this process. Equality with selected files is useful
-// only under the operator's explicit controlled-launch/stability premise.
 func upgradeStartupObservation() (upgradeIdentity, string, error) {
 	image := processExecutableImage
 	if image == nil {
@@ -84,8 +81,6 @@ func observeUpgradeScope(ctx context.Context, path, target, standard string, ops
 	if dec.Decode(&extra) != io.EOF {
 		return out, errMemoryUpgrade
 	}
-	// encoding/json accepts case-insensitive fields. Require exact field names by
-	// round-tripping the decoded object shape, without allowing verdict extras.
 	var supplied, normalized any
 	_ = json.Unmarshal(raw, &supplied)
 	encoded, _ := json.Marshal(scope)
@@ -115,7 +110,6 @@ func observeUpgradeScope(ctx context.Context, path, target, standard string, ops
 			return out, errMemoryUpgrade
 		}
 		seen[profile.ID] = true
-		// A cwd is selection metadata, not a directory to enumerate or execute in.
 		artifact, err := inspectUpgradePath(profile.Executable, false)
 		if err != nil {
 			return out, errMemoryUpgrade

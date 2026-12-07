@@ -106,7 +106,6 @@ func TestAutomaticUsageUIRefreshAcquiresNewProviderReading(t *testing.T) {
 	}
 	clock.Add(int64(4 * time.Minute))
 	ticks <- now()
-	// No HTTP request, view opening or menu redraw drives this second fetch.
 	waitUsage(t, func() bool {
 		f, _ := accounts.Load(dir)
 		q := accounts.QuotaViews(dir, f, os.Environ(), now())[entry.ID]
@@ -299,7 +298,6 @@ func TestAutomaticUsageSettingsRefuseInvalidAndRemainPrivate(t *testing.T) {
 	if err != nil || len(settings.Entries) != 0 {
 		t.Fatal(settings, err)
 	}
-	// Missing settings produce no writes and do not opt a catalog into acquisition.
 	_ = os.Remove(filepath.Join(dir, accounts.UsagePollingName))
 	before, _ := os.ReadDir(dir)
 	accountUsagePollDue(context.Background(), dir, os.Environ(), time.Now, func(context.Context, string, string, []string, string) ([]byte, error) {
@@ -402,7 +400,6 @@ func TestAutomaticUsageOfflineListAndControlReadsRemainSavedOnly(t *testing.T) {
 	if settings.Entries[0].AttemptAt != nil {
 		t.Fatal("offline CLI list claimed a provider read")
 	}
-	// Control reviews use readers without the explicit UI acquisition capability.
 	d.accountsDir = dir
 	d.read(context.Background(), false)
 	settings, _ = accounts.LoadUsagePolling(dir)

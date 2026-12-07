@@ -9,11 +9,6 @@ import (
 	"time"
 )
 
-// Each "Needs you" card ended in "Resume the loop when ..." even on a panel
-// that cannot resume (design pass 2, new finding 2). A held loop's need now
-// carries the command that resumes it, which a read-only page shows to copy
-// with where to find the configuration; a page that allows changes keeps its
-// own controls.
 func TestDockHeldNeedGivesTheResumeCommand(t *testing.T) {
 	held := dockEvidence{controls: &clientControls{Enabled: true, AwaitingUser: true}}.input()
 	unread := dockEvidence{noSnap: true, issues: []string{"control_unavailable"}}.input()
@@ -29,16 +24,12 @@ func TestDockHeldNeedGivesTheResumeCommand(t *testing.T) {
 				t.Errorf("held: %+v", n)
 			}
 		default:
-			// Resuming is not the way out of a loop that could not be read.
 			if n.Resume != "" {
 				t.Errorf("%s: %+v", n.Kind, n)
 			}
 		}
 	}
 
-	// The command is the real CLI's: resume takes the configuration with -c.
-	// The flags parse: with a missing file the command gets as far as
-	// loading it.
 	args := strings.Fields(dockResumeCommand)
 	if args[0] != "looptender" || args[len(args)-1] != "CONFIG" {
 		t.Fatalf("%q", args)
@@ -49,12 +40,9 @@ func TestDockHeldNeedGivesTheResumeCommand(t *testing.T) {
 		t.Errorf("exit %d: %s", code, errOut.String())
 	}
 
-	// The page shows it only when it cannot resume, and says where CONFIG is.
 	js := dockUIText(t, "dock.js")
 	for _, want := range []string{
 		"if (n.resume && !changesOn()) {",
-		// One copy helper; this button names its loop, since a page can
-		// hold several copy buttons.
 		`copyCommand("p", n.resume, "copy-resume-" + n.key, "resume-where-" + n.key)`,
 		`where.id = "resume-where-" + n.key;`,
 		`"looptender registry list --private"`,

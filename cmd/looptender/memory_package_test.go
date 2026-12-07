@@ -253,7 +253,6 @@ func TestMemoryPackageOutputWaitsForCleanup(t *testing.T) {
 func TestMemoryPackageSetupAvailabilityPreservesRows(t *testing.T) {
 	isolateMemorySetupHome(t)
 	memorySupported(t)
-	// A valid path to an unexecuted stand-in is only interpreter_unverified.
 	parent := t.TempDir()
 	t.Setenv("TMPDIR", filepath.Join(parent, "missing-temp"))
 	directory := filepath.Join(parent, "registry")

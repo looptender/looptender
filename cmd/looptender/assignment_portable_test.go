@@ -18,8 +18,6 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
-// Mirror the records published by Antigravity.Send and its ACP prompt
-// checkpoint. Neither the provider nor its worker is launched by the fixture.
 func portableRunnerFixture(t *testing.T) (string, string) {
 	t.Helper()
 	root := t.TempDir()
@@ -133,7 +131,6 @@ func TestPortableAssignmentJourney(t *testing.T) {
 	mutate(false, "acknowledge", ack, worker)
 	t.Setenv("BB_THREAD_ID", "thr_example_owner")
 	mutate(true, "acknowledge", ack, worker)
-	// Returning from a later turn with the same session ID is not a handoff.
 	portableTurnFixture(t, target, "b")
 	later := inventory()
 	if later.Lane != selected.Lane || later.Session == nil || later.Session.Reference != selected.Session.Reference || later.Session.Evidence == selected.Session.Evidence {
@@ -153,7 +150,6 @@ func TestPortableAssignmentJourney(t *testing.T) {
 	save(handoff, h)
 	mutate(true, "handoff", handoff, worker)
 	mutate(false, "acknowledge", ack, worker)
-	// Loss of the source permits a partial review retaining the old obligation.
 	if err := os.Rename(worker, worker+".held"); err != nil {
 		t.Fatal(err)
 	}
@@ -177,8 +173,6 @@ func TestPortableAssignmentJourney(t *testing.T) {
 	if current().Rows[1].Acknowledged != 1 || controlBytes() != before || f.read("probes") != "" {
 		t.Fatal("reentry lost ack or changed controls/probed")
 	}
-	// All obligations now have current declarations. Coverage alone must still
-	// keep each opt-in gate closed.
 	completionHandoff(t, f, coord, "complete", true)
 	h.Outcome = "waiting"
 	h.Blocker = "person"
@@ -199,8 +193,6 @@ func TestPortableAssignmentJourney(t *testing.T) {
 	save(ack, map[string]any{"assignment": "worker", "assignmentRevision": 2, "handoffRevision": 3})
 	mutate(true, "acknowledge", ack, worker)
 	completionRefused(t, f, coord, completionInput(t, coord))
-	// Corrupt private files remain unavailable even when their summary would
-	// otherwise look actionable. Each edit starts from the same valid history.
 	file := filepath.Join(coord.Loop.StateDir, control.AssignmentName)
 	original, err := os.ReadFile(file)
 	if err != nil {
@@ -243,8 +235,6 @@ func TestPortableAssignmentRunnerEvidence(t *testing.T) {
 	if first.Session == nil {
 		t.Fatal("missing fixture evidence")
 	}
-	// Retarget a config alias to identical bytes. Selection and provider session
-	// stay the same, while the canonical configuration identity has changed.
 	raw, err := os.ReadFile(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -261,8 +251,6 @@ func TestPortableAssignmentRunnerEvidence(t *testing.T) {
 	if next.Lane != first.Lane || next.Session == nil || next.Session.Reference != first.Session.Reference || next.Session.Evidence == first.Session.Evidence {
 		t.Fatal("canonical retarget adopted old evidence")
 	}
-	// An absent target-level session is possible immediately after the prompt
-	// reservation. Inspect consumes the matching checkpoint without repairing it.
 	saved := filepath.Join(target, "acp-session.json")
 	if err := os.Remove(saved); err != nil {
 		t.Fatal(err)
@@ -345,7 +333,6 @@ func TestHistoricalPermissionStatus(t *testing.T) {
 		}
 	}
 	now := time.Now()
-	// Exercise the status acquisition used by both CLI and panel, with a fictional daemon query.
 	st, err := readStatusWithOptions(context.Background(), cfg, now, time.Minute, func(context.Context, string, string, bool) daemonStatus { return daemonStatus{} }, statusReadOptions{skipDelivery: true})
 	if err != nil || st.TargetSession == nil || st.TargetSession.PermissionHistory != "permission_observed" {
 		t.Fatal("missing historical status", err)
@@ -366,7 +353,7 @@ func TestHistoricalPermissionStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	history("unavailable")
-	portableTurnFixture(t, target, "b") // Same session, different turn; historical permission belongs to the earlier turn.
+	portableTurnFixture(t, target, "b")
 	history("")
 	write(t, filepath.Join(cfg.Loop.StateDir, "state.json"), `{"activeTarget":"fallback"}`, 0600)
 	history("unavailable")

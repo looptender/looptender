@@ -89,7 +89,6 @@ func TestMemoryInventoryUpgradeReplaceAndNoop(t *testing.T) {
 	if len(entries) != 3 {
 		t.Fatal("unexpected temp/state/WORK files", len(entries))
 	}
-	// Historical collector rows remain the exact originals, not relabeled after write.
 	if !reflect.DeepEqual(applied.Inventory.Occurrences[0].Capture, report.Occurrences[0].Capture) || applied.ObjectiveComplete || applied.ConfiguredLoopUniverse != nil {
 		t.Fatal("historical/global authority changed")
 	}
@@ -226,7 +225,6 @@ func TestMemoryInventoryUpgradePublicAndBounds(t *testing.T) {
 	if ok || out.Upgrade.Reason != "output_unavailable" {
 		t.Fatal("output bound admitted mutation")
 	}
-	// Even a caller with the exact low-budget digest cannot bypass preflight.
 	r.Expect = out.Upgrade.Private.Expect
 	if again, ok := upgradeRun(t, r, req, report, d, true, 1); ok || again.Upgrade.Reason != "output_unavailable" {
 		t.Fatal("matching token bypassed output bound")
@@ -254,7 +252,6 @@ func TestMemoryInventoryUpgradeCommandAndDelivery(t *testing.T) {
 	if json.Unmarshal(out.Bytes(), &preview) != nil || code != exitOK || preview.Upgrade.Private == nil {
 		t.Fatalf("real collector command failed: %d %s", code, out.Bytes())
 	}
-	// Independent reference formula, not counts or output self-comparison.
 	expected := inventoryRef("explicit_config", "explicit:0:"+memoryDigest(r.Target))
 	if preview.Inventory.Occurrences[0].Ref != expected || preview.Upgrade.TargetRef != expected {
 		t.Fatal("wrong explicit occurrence")
@@ -337,7 +334,6 @@ func TestMemoryInventoryUpgradePlatformAndArgumentRefusal(t *testing.T) {
 
 func TestMemoryInventoryUpgradeBoundsAndSourceSignature(t *testing.T) {
 	r, req, report, d := upgradeFixture(t)
-	// Same hash with inconsistent size must not bless an injected repeated row.
 	bad := report
 	bad.Occurrences = append([]memoryInventoryOccurrence(nil), report.Occurrences...)
 	bad.Occurrences[0].Capture.Sources = append([]config.SourceCapture(nil), report.Occurrences[0].Capture.Sources...)
@@ -383,8 +379,6 @@ func TestMemoryInventoryUpgradeKnownAliasAndStaleIdentity(t *testing.T) {
 	if ok || result.Upgrade.Reason != "expect_mismatch" {
 		t.Fatal("same bytes different original identity accepted")
 	}
-	// A known alternate spelling through a stable ancestor link is not silently
-	// used as the selected occurrence or collapsed into it.
 	aliasParent := filepath.Join(filepath.Dir(r.Target), "alias")
 	if err := os.Symlink(filepath.Dir(r.Target), aliasParent); err != nil {
 		t.Fatal(err)

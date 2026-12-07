@@ -15,9 +15,6 @@ import (
 
 const configNameLoop = "version: 1\nloop:\n  name: example-loop\n  state_dir: ./state\n  prompt: Continue the fictional task.\n  adapter: process\n  provider: example\n  group: example-main\n  process:\n    status_command: [\"/bin/sh\", \"-c\", \"true\"]\n    resume_command: [\"/bin/sh\", \"-c\", \"true\"]\n"
 
-// With no -c, commands read looptender.yaml in the working directory, or
-// keepgoing.yaml when only that is there; with both there they read
-// neither and say why.
 func TestCommandsReadTheDefaultConfigurationUnderEitherName(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -53,7 +50,6 @@ func TestCommandsReadTheDefaultConfigurationUnderEitherName(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &v); err != nil || len(v.Checks) == 0 || v.Checks[0].ID != "config" || !strings.Contains(v.Checks[0].Message, "both looptender.yaml and keepgoing.yaml") || v.Checks[0].Fix != "Pass -c with the one you mean." {
 		t.Fatalf("doctor: %v %s", err, out.String())
 	}
-	// -c chooses, as always.
 	var errOut bytes.Buffer
 	if code := run(context.Background(), []string{"validate", "-c", config.LegacyFileName}, &bytes.Buffer{}, &errOut); code != exitOK {
 		t.Fatalf("-c: %d %s", code, errOut.String())
@@ -66,7 +62,6 @@ func TestCommandsReadTheDefaultConfigurationUnderEitherName(t *testing.T) {
 	}
 }
 
-// init writes looptender.yaml, and nothing under the earlier name.
 func TestInitWritesTheConfigurationUnderTheCurrentName(t *testing.T) {
 	f := newSetupFixture(t)
 	if code, _, errOut := f.run(t, f.args(), ""); code != 0 {
@@ -80,9 +75,6 @@ func TestInitWritesTheConfigurationUnderTheCurrentName(t *testing.T) {
 	}
 }
 
-// Two different files under the two names: every command that reads the
-// default says why it reads neither, before resolving or loading anything,
-// and changes nothing. -c still chooses.
 func TestEveryCommandRefusesAnAmbiguousDefault(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -110,13 +102,11 @@ func TestEveryCommandRefusesAnAmbiguousDefault(t *testing.T) {
 			t.Errorf("%v: %d %s %s", args, code, out, errOut)
 		}
 	}
-	// start --background --json: one object, with the reason.
 	code, out, _ := runCmd("start", "--background", "--json")
 	var v startJSON
 	if err := json.Unmarshal([]byte(out), &v); err != nil || code != exitUsage || v.Outcome != "failed" || v.Reason != "ambiguous_default_config" {
 		t.Errorf("start --background --json: %d %s %v", code, out, err)
 	}
-	// Nothing was written: no state directory, no control record.
 	if _, err := os.Lstat(filepath.Join(dir, "state")); err == nil {
 		t.Error("a command wrote the loop's state")
 	}
@@ -125,11 +115,6 @@ func TestEveryCommandRefusesAnAmbiguousDefault(t *testing.T) {
 	}
 }
 
-// One file under both names is one configuration, read by the name that is
-// the file itself. keepgoing.yaml as a link to a real looptender.yaml is the
-// arrangement the guide recommends; the other way round is read as
-// keepgoing.yaml, so commands that edit the file in place and refuse a link
-// work without -c.
 func TestALinkedConfigurationIsOneConfiguration(t *testing.T) {
 	for _, tc := range []struct{ name, real, link, read string }{
 		{"keepgoing.yaml links to looptender.yaml", config.FileName, config.LegacyFileName, config.FileName},
@@ -151,7 +136,6 @@ func TestALinkedConfigurationIsOneConfiguration(t *testing.T) {
 			if code := run(context.Background(), []string{"validate"}, &out, &errOut); code != exitOK || !strings.Contains(out.String()+errOut.String(), "ok: "+tc.read) {
 				t.Fatalf("validate: %d %s %s", code, out.String(), errOut.String())
 			}
-			// An editing command with no -c is not told it was given a link.
 			out.Reset()
 			errOut.Reset()
 			run(context.Background(), []string{"fallbacks", "handoff", "on", "--dry-run"}, &out, &errOut)
@@ -162,9 +146,6 @@ func TestALinkedConfigurationIsOneConfiguration(t *testing.T) {
 	}
 }
 
-// -c given an empty value, as from an unset shell variable, is not "no -c":
-// it is refused, with exit 2 and its own sentence, and nothing is read or
-// written, even with a loop's configuration in the working directory.
 func TestAnEmptyConfigPathIsRefused(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

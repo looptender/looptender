@@ -21,9 +21,6 @@ const initCursorNotice = "Grok Build (formerly Cursor) starts a separate CLI con
 
 const initTaskBindingNotice = "Task binding: snapshot imported into prompt.md at creation. Later edits to the original task source are not tracked; supervision rereads the saved prompt.md when preparing task prompts."
 
-// Do not expose reader errors: an integration's reader may include task text in
-// them. Cancellation can return while stdin is still blocked, as in the wizard;
-// the CLI owns its process lifetime, not the supplied reader.
 func readInitTask(ctx context.Context, input io.Reader) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
@@ -57,61 +54,38 @@ func readInitTask(ctx context.Context, input io.Reader) (string, error) {
 	}
 }
 
-// Success-only integration contract. Task/prompt text, environment values,
-// account-directory paths, and raw configuration never enter this report.
-// Next commands are argv arrays, not shell strings, and are never executed here.
 type initReport struct {
-	Memory        initMemoryReport `json:"memory"`
-	SchemaVersion int              `json:"schemaVersion"`
-	Version       string           `json:"version"`
-	Outcome       string           `json:"outcome"` // preview or created
-	// StartJSON says this build's start accepts --background --json, which
-	// reports a refusal as a code and the other loop's name.
-	StartJSON   bool   `json:"startJson"`
-	Loop        string `json:"loop"`
-	DisplayName string `json:"displayName,omitempty"`
-	Project     string `json:"project"`
-	// Repositories are the Git repositories the loop tracks for progress,
-	// each with whether it lies inside Project (init_repositories.go).
-	Repositories []initRepository `json:"repositories"`
-	// RepositoriesNotCarried says why the continued loop's repositories were
-	// not carried (its configuration could not be loaded): only the project
-	// is tracked. Absent when they were carried, or none were asked for.
-	RepositoriesNotCarried string          `json:"repositoriesNotCarried,omitempty"`
-	ConfigPath             string          `json:"configPath"`
-	StateDir               string          `json:"stateDir"`
-	PromptPath             string          `json:"promptPath"`
-	TaskPath               string          `json:"taskPath,omitempty"`
-	Goal                   *initGoalReport `json:"goal,omitempty"`
-	TaskSource             string          `json:"taskSource"`  // stdin, file, inline
-	TaskBinding            string          `json:"taskBinding"` // snapshot
-	Primary                initTarget      `json:"primary"`
-	// Routes is standard for a loop that follows the standard list (its
-	// fallbacks are that list as it resolves for the loop now), own for a
-	// loop with fallbacks of its own, and none.
-	Routes    string            `json:"routes"`
-	Fallbacks []initFallbackRef `json:"fallbacks"`
-	Limits    initLimits        `json:"limits"`
-	// IdleSpacing is what setup did about loop.progress.idle_spacing: the
-	// values it wrote, or why it left the key out.
-	IdleSpacing initIdleSpacing  `json:"idleSpacing"`
-	Probes      *initProbePolicy `json:"probes,omitempty"`
-	Next        initNextCommands `json:"next"`
-	Limitations []string         `json:"limitations"`
-	// NewThreadOffer is a usable provider for a takeover that was not asked
-	// for: pass --new-thread-provider and --new-thread-model to set it up.
-	NewThreadOffer *newThreadOffer `json:"newThreadOffer,omitempty"`
-	// DecisionsRecord is the decisions record setup names (init_decisions.go).
-	DecisionsRecord *initDecisionsReport `json:"decisionsRecord,omitempty"`
-	// MemoryDir is the project memory directory setup names (init_memory_dir.go).
-	MemoryDir *initMemoryDirReport `json:"memoryDir,omitempty"`
-	// ModelPolicy is the loop.model_policy setup writes, if any.
-	ModelPolicy *initModelPolicyReport `json:"modelPolicy,omitempty"`
+	Memory                 initMemoryReport       `json:"memory"`
+	SchemaVersion          int                    `json:"schemaVersion"`
+	Version                string                 `json:"version"`
+	Outcome                string                 `json:"outcome"`
+	StartJSON              bool                   `json:"startJson"`
+	Loop                   string                 `json:"loop"`
+	DisplayName            string                 `json:"displayName,omitempty"`
+	Project                string                 `json:"project"`
+	Repositories           []initRepository       `json:"repositories"`
+	RepositoriesNotCarried string                 `json:"repositoriesNotCarried,omitempty"`
+	ConfigPath             string                 `json:"configPath"`
+	StateDir               string                 `json:"stateDir"`
+	PromptPath             string                 `json:"promptPath"`
+	TaskPath               string                 `json:"taskPath,omitempty"`
+	Goal                   *initGoalReport        `json:"goal,omitempty"`
+	TaskSource             string                 `json:"taskSource"`
+	TaskBinding            string                 `json:"taskBinding"`
+	Primary                initTarget             `json:"primary"`
+	Routes                 string                 `json:"routes"`
+	Fallbacks              []initFallbackRef      `json:"fallbacks"`
+	Limits                 initLimits             `json:"limits"`
+	IdleSpacing            initIdleSpacing        `json:"idleSpacing"`
+	Probes                 *initProbePolicy       `json:"probes,omitempty"`
+	Next                   initNextCommands       `json:"next"`
+	Limitations            []string               `json:"limitations"`
+	NewThreadOffer         *newThreadOffer        `json:"newThreadOffer,omitempty"`
+	DecisionsRecord        *initDecisionsReport   `json:"decisionsRecord,omitempty"`
+	MemoryDir              *initMemoryDirReport   `json:"memoryDir,omitempty"`
+	ModelPolicy            *initModelPolicyReport `json:"modelPolicy,omitempty"`
 }
 
-// initModelPolicyReport names the policy setup writes: from --model-policy
-// or the wizard (source named), or carried over from the continued loop
-// (source inherited, from naming it).
 type initModelPolicyReport struct {
 	Label    string `json:"label,omitempty"`
 	Revision string `json:"revision"`
@@ -120,21 +94,16 @@ type initModelPolicyReport struct {
 }
 
 type initTarget struct {
-	Agent   agentRef `json:"agent"`
-	Account string   `json:"account"` // inherited or explicit_directory
-	// CatalogAccount is the accounts catalog ID the person named for this
-	// route, written as its account; absent when none was named.
-	CatalogAccount string `json:"catalogAccount,omitempty"`
+	Agent          agentRef `json:"agent"`
+	Account        string   `json:"account"`
+	CatalogAccount string   `json:"catalogAccount,omitempty"`
 }
 type initFallbackRef struct {
-	ID     string     `json:"id"`
-	Target initTarget `json:"target"`
-	// NewThread is set for a takeover by a new conversation: on a usage
-	// limit one is started on this provider and model and owns the loop.
+	ID        string         `json:"id"`
+	Target    initTarget     `json:"target"`
 	NewThread *initNewThread `json:"newThread,omitempty"`
 }
 
-// initNewThread is what a takeover fallback starts.
 type initNewThread struct {
 	Provider       string `json:"provider"`
 	Model          string `json:"model"`
@@ -143,9 +112,7 @@ type initNewThread struct {
 	ChildrenFollow bool   `json:"childrenFollow"`
 	Successors     bool   `json:"successors"`
 	Text           string `json:"text"`
-	// Readiness says whether it can take over now, as far as the loop's
-	// records show without a model call.
-	Readiness string `json:"readiness"`
+	Readiness      string `json:"readiness"`
 }
 type initLimits struct {
 	NoProgressTimeout string   `json:"noProgressTimeout,omitempty"`
@@ -170,10 +137,7 @@ type initNextCommands struct {
 	Doctor          []string `json:"doctor"`
 	StartForeground []string `json:"startForeground"`
 	StartBackground []string `json:"startBackground"`
-	// Service is the recommended way to keep checks running, instead of
-	// start: it does not enable the loop, so `enable` comes first. On macOS and
-	// Linux: a service the operating system restarts. Absent elsewhere.
-	Service []string `json:"service,omitempty"`
+	Service         []string `json:"service,omitempty"`
 }
 
 func initTargetOf(a config.Agent) initTarget {
@@ -261,7 +225,6 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 	} else if cfg.FallbackSet != nil {
 		r.Routes = "own"
 	}
-	// What is written, whether or not any route applies yet.
 	r.Limits.FailoverOn = append([]string{}, cfg.Loop.Errors.FailoverOn...)
 	if fs := cfg.FallbackSet; fs != nil {
 		for _, c := range fs.Candidates {
@@ -284,8 +247,6 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 	return exitOK
 }
 
-// serviceInstallCommand is `keepgoing service install` for the configuration, where
-// a managed service exists (macOS and Linux).
 func serviceInstallCommand(cfgPath string) []string {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		return nil

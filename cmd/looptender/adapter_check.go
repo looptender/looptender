@@ -16,11 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// adapter check attempts one configured process status invocation. It never
-// invokes resume or stop and does not itself write loop state. The status
-// program is not sandboxed; its external behavior belongs to that program.
-// Other adapter kinds are refused before construction.
-
 type adapterCheckReport struct {
 	SchemaVersion int                  `json:"schemaVersion"`
 	Adapter       string               `json:"adapter,omitempty"`
@@ -35,7 +30,7 @@ func adapterCommand(e env, args []string) int {
 		return exitUsage
 	}
 	fs := flag.NewFlagSet("adapter check", flag.ContinueOnError)
-	fs.SetOutput(io.Discard) // Never echo parser or config values.
+	fs.SetOutput(io.Discard)
 	path := fs.String("c", "", configFlagHelp("path to the config file"))
 	target := fs.String("target", state.Primary, "primary, or the id of a fallback candidate")
 	list := fs.Bool("list", false, "print every contract without reading a configuration")
@@ -92,9 +87,6 @@ func adapterCommand(e env, args []string) int {
 	return printAdapterCheck(e, r, *asJSON, false)
 }
 
-// notReadOnly refuses adapters whose observation manages runtime state or
-// starts helpers. The process adapter keeps no observation state itself, but
-// its configured status program is not sandboxed. Unlisted kinds are refused.
 func notReadOnly(kind string) string {
 	switch kind {
 	case "process":
@@ -109,8 +101,6 @@ func notReadOnly(kind string) string {
 	return "its status read has not been shown to be free of side effects."
 }
 
-// declaredFor is what each adapter kind says about itself. An agent on the
-// runner contract carries its own declaration.
 func declaredFor(a config.Agent) conformance.Declared {
 	if spec, ok := runner.SpecFor(a.Adapter); ok {
 		c := spec.Capabilities

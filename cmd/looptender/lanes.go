@@ -19,39 +19,34 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// lanesPRLimit bounds the pull requests read per repository. A repository
-// with more is read as incomplete, so an older merged pull request is never
-// mistaken for none.
 const lanesPRLimit = 1000
 
 type lanePR struct {
 	Number int    `json:"number"`
-	State  string `json:"state"` // OPEN, MERGED or CLOSED, as GitHub reports it
+	State  string `json:"state"`
 	Head   string `json:"headRefOid"`
 }
 
 type laneDiskThread struct {
-	Thread   string `json:"thread"`
-	Status   string `json:"status,omitempty"`
-	Archived bool   `json:"archived,omitempty"`
-	// Reclaimable: idle, in a reclaimable worktree. Reason says why not.
+	Thread      string `json:"thread"`
+	Status      string `json:"status,omitempty"`
+	Archived    bool   `json:"archived,omitempty"`
 	Reclaimable bool   `json:"reclaimable"`
 	Reason      string `json:"reason,omitempty"`
 }
 
 type laneDiskWorktree struct {
-	Repository  int      `json:"repository"`
-	Path        string   `json:"path"`
-	Branch      string   `json:"branch,omitempty"`
-	Head        string   `json:"head,omitempty"`
-	Threads     []string `json:"threads"`
-	PullRequest *lanePR  `json:"pullRequest,omitempty"`
-	Bytes       int64    `json:"bytes"`
-	// Freeable leaves out files linked elsewhere, which removal keeps.
-	Freeable     int64  `json:"freeableBytes"`
-	SizeComplete bool   `json:"sizeComplete"`
-	Reclaimable  bool   `json:"reclaimable"`
-	Reason       string `json:"reason,omitempty"`
+	Repository   int      `json:"repository"`
+	Path         string   `json:"path"`
+	Branch       string   `json:"branch,omitempty"`
+	Head         string   `json:"head,omitempty"`
+	Threads      []string `json:"threads"`
+	PullRequest  *lanePR  `json:"pullRequest,omitempty"`
+	Bytes        int64    `json:"bytes"`
+	Freeable     int64    `json:"freeableBytes"`
+	SizeComplete bool     `json:"sizeComplete"`
+	Reclaimable  bool     `json:"reclaimable"`
+	Reason       string   `json:"reason,omitempty"`
 }
 
 type laneDiskCache struct {
@@ -110,12 +105,6 @@ func lanesCommand(e env, args []string, run, listRun doctorRun) int {
 	return exitUsage
 }
 
-// lanesInventoryCommand lists, read-only, the disk a loop's lanes use and
-// what of it could be freed: the worktrees of idle lanes whose pull requests
-// are merged or closed with nothing unpushed or uncommitted, and those lanes'
-// caches. It reuses transfer inventory's reading, adds one read-only GitHub
-// listing per progress repository and measures sizes. It never removes,
-// fetches, locks or writes anything.
 func lanesInventoryCommand(e env, args []string, run, listRun doctorRun) int {
 	fs := flag.NewFlagSet("lanes inventory", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -191,9 +180,6 @@ func laneStorageRoot(flagValue string) (string, bool) {
 var laneBranchName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$`)
 var laneCommitID = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 
-// lanePullRequests reads, with one bounded read-only query run in the
-// repository, every pull request's number, state, head branch and head
-// commit. ok is false for anything that is not a complete, valid listing.
 func lanePullRequests(ctx context.Context, gh, repo string, timeout time.Duration, run doctorRun) (map[string][]lanePR, bool) {
 	qctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -225,12 +211,6 @@ func lanePullRequests(ctx context.Context, gh, repo string, timeout time.Duratio
 	return out, true
 }
 
-// laneWorktreeVerdict decides, purely, whether a worktree may be freed. Every
-// thread in it must be an idle lane; it has no uncommitted or untracked work;
-// it is a branch with no open pull request and a merged or closed one; and
-// its commit is that pull request's head or is already in the base, so
-// nothing on it is unpushed. The main worktree and a configured repository
-// path never are. prs is nil when pull request state is unknown.
 func laneWorktreeVerdict(w inventoryWorktree, main bool, changed *int, idle map[string]bool, prs map[string][]lanePR) (bool, string, *lanePR) {
 	switch {
 	case main:
@@ -277,10 +257,6 @@ func laneWorktreeVerdict(w inventoryWorktree, main bool, changed *int, idle map[
 	return true, "", done
 }
 
-// buildLaneDiskInventory turns a transfer inventory and pull request
-// listings into the lane disk inventory, counting changed files and
-// measuring sizes unless measure is false. prs is keyed by 1-based
-// repository index.
 func buildLaneDiskInventory(ctx context.Context, inv transferInventory, prs map[int]map[string][]lanePR, root string, measure bool) laneDiskInventory {
 	r := laneDiskInventory{SchemaVersion: 1, Outcome: "lanes_inventory", ReadAt: inv.ReadAt, Complete: inv.Complete, Loop: inv.Loop, StorageRoot: root, Lanes: []laneDiskThread{}, Worktrees: []laneDiskWorktree{}, Caches: []laneDiskCache{}, Notes: []string{}}
 	r.Notes = append(r.Notes, inv.Notes...)
@@ -293,7 +269,6 @@ func buildLaneDiskInventory(ctx context.Context, inv transferInventory, prs map[
 		}
 		r.Notes = append(r.Notes, note)
 	}
-	// One measurer: a file linked into several trees is counted once.
 	var sizes lanedisk.Measurer
 	idle := map[string]bool{}
 	for _, l := range inv.Lanes {

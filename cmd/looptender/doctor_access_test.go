@@ -76,8 +76,6 @@ func TestDoctorAccessMatchesAppendLockAndAtomicWriteRequirements(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("access checks: %v", got)
 	}
-	// Read-only atomic records can still be replaced through the directory.
-	// Do not incorrectly demand direct write access to their existing inodes.
 	for name := range got {
 		if name == dir {
 			continue

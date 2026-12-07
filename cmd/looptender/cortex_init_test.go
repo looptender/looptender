@@ -84,7 +84,6 @@ func TestCortexInitAutoBindAndPrecedence(t *testing.T) {
 	repo := filepath.Join(root, "workspace", "example-service")
 	makeCortexTestRepo(t, repo)
 
-	// 1. Register project with `looptender cortex init`.
 	code, out, errOut := runCLIForCortexInitTest("cortex", "init", "--project", repo, "--slug", "example-svc", "--private", "--json")
 	if code != exitOK {
 		t.Fatalf("cortex init failed (%d): %s", code, errOut)
@@ -95,7 +94,6 @@ func TestCortexInitAutoBindAndPrecedence(t *testing.T) {
 	}
 	cortexMemDir := cRep.Canonical.Path
 
-	// 2. Dry-run text preview shows Cortex auto-bind and writes nothing.
 	dryDir := filepath.Join(root, "loops", "loop-dry")
 	code, out, errOut = runCLIForCortexInitTest(
 		"init", "--non-interactive", "--dry-run",
@@ -113,7 +111,6 @@ func TestCortexInitAutoBindAndPrecedence(t *testing.T) {
 		t.Fatalf("dry-run unexpectedly created loop directory: %v", err)
 	}
 
-	// 3. Text init auto-binds state/memory-dir.json and prints record confirmation.
 	textDir := filepath.Join(root, "loops", "loop-text")
 	code, out, errOut = runCLIForCortexInitTest(
 		"init", "--non-interactive",
@@ -131,7 +128,6 @@ func TestCortexInitAutoBindAndPrecedence(t *testing.T) {
 		t.Fatalf("unexpected auto-bound memory-dir.json: %+v (%v)", gotMem, err)
 	}
 
-	// 4. JSON init reports source: "cortex", from: "<slug>".
 	jsonDir := filepath.Join(root, "loops", "loop-json")
 	code, out, errOut = runCLIForCortexInitTest(
 		"init", "--non-interactive", "--json",
@@ -149,7 +145,6 @@ func TestCortexInitAutoBindAndPrecedence(t *testing.T) {
 		t.Fatalf("unexpected init JSON memoryDir: %+v (%v) raw=%s", repJSON.MemoryDir, err, out)
 	}
 
-	// 5. --no-memory-dir declines Cortex auto-bind even without --succeeds.
 	optOutDir := filepath.Join(root, "loops", "loop-optout")
 	code, out, errOut = runCLIForCortexInitTest(
 		"init", "--non-interactive", "--json",
@@ -170,7 +165,6 @@ func TestCortexInitAutoBindAndPrecedence(t *testing.T) {
 		t.Fatalf("opt-out loop should have no memory-dir.json: %+v %v", m, err)
 	}
 
-	// 6. --no-memory-dir + --memory-dir remains mutually exclusive.
 	customMemDir := filepath.Join(root, "private-custom-mem")
 	if err := os.MkdirAll(customMemDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -186,7 +180,6 @@ func TestCortexInitAutoBindAndPrecedence(t *testing.T) {
 		t.Fatalf("expected mutual-exclusion error, got code=%d stderr=%q", code, errOut)
 	}
 
-	// 7. Explicit --memory-dir overrides Cortex auto-bind (source: "named").
 	namedDir := filepath.Join(root, "loops", "loop-named")
 	code, out, errOut = runCLIForCortexInitTest(
 		"init", "--non-interactive", "--json",
@@ -205,7 +198,6 @@ func TestCortexInitAutoBindAndPrecedence(t *testing.T) {
 		t.Fatalf("expected named override, got %+v (%v) raw=%s", repNamed.MemoryDir, err, out)
 	}
 
-	// 8. --succeeds from predecessor WITH custom memory-dir preserves "inherited" precedence over Cortex.
 	namedCfgPath := filepath.Join(namedDir, config.FileName)
 	succInhDir := filepath.Join(root, "loops", "loop-succ-inh")
 	code, out, errOut = runCLIForCortexInitTest(
@@ -225,7 +217,6 @@ func TestCortexInitAutoBindAndPrecedence(t *testing.T) {
 		t.Fatalf("expected inherited memoryDir over Cortex, got %+v (%v) raw=%s", repSuccInh.MemoryDir, err, out)
 	}
 
-	// 9. --succeeds + --no-memory-dir declines both predecessor inheritance AND Cortex auto-bind.
 	succDeclineDir := filepath.Join(root, "loops", "loop-succ-decline")
 	code, out, errOut = runCLIForCortexInitTest(
 		"init", "--non-interactive", "--json",
@@ -243,7 +234,6 @@ func TestCortexInitAutoBindAndPrecedence(t *testing.T) {
 		t.Fatalf("expected nil memoryDir with --succeeds --no-memory-dir, got %+v (%v)", repSuccDec.MemoryDir, err)
 	}
 
-	// 10. --succeeds from predecessor WITHOUT memory-dir falls through to Cortex auto-bind.
 	optOutCfgPath := filepath.Join(optOutDir, config.FileName)
 	succFallthroughDir := filepath.Join(root, "loops", "loop-succ-cortex")
 	code, out, errOut = runCLIForCortexInitTest(
@@ -263,7 +253,6 @@ func TestCortexInitAutoBindAndPrecedence(t *testing.T) {
 		t.Fatalf("expected Cortex fallthrough when predecessor had no memory-dir, got %+v (%v) raw=%s", repSuccCortex.MemoryDir, err, out)
 	}
 
-	// 11. Symlinked project path resolves to the same canonical repo and auto-binds (Unix).
 	if runtime.GOOS != "windows" {
 		repoLink := filepath.Join(root, "workspace", "example-service-link")
 		if err := os.Symlink(repo, repoLink); err != nil {
@@ -304,7 +293,6 @@ func TestCortexInitAutoBindAmbiguousAndFaults(t *testing.T) {
 	makeCortexTestRepo(t, repoA)
 	makeCortexTestRepo(t, repoB)
 
-	// 1. Absent registry.json: init succeeds silently with nil memoryDir and no Cortex warning.
 	noRegDir := filepath.Join(root, "loops", "loop-noreg")
 	code, out, errOut := runCLIForCortexInitTest(
 		"init", "--non-interactive", "--json",
@@ -324,7 +312,6 @@ func TestCortexInitAutoBindAmbiguousAndFaults(t *testing.T) {
 		t.Fatalf("expected nil memoryDir without registry, got %+v (%v)", repNoReg.MemoryDir, err)
 	}
 
-	// Register both repoA (alpha) and repoB (beta).
 	if c, _, eOut := runCLIForCortexInitTest("cortex", "init", "--project", repoA, "--slug", "alpha"); c != exitOK {
 		t.Fatalf("cortex init alpha failed (%d): %s", c, eOut)
 	}
@@ -332,7 +319,6 @@ func TestCortexInitAutoBindAmbiguousAndFaults(t *testing.T) {
 		t.Fatalf("cortex init beta failed (%d): %s", c, eOut)
 	}
 
-	// 1b. Multiple repo entries pointing to the same Cortex slug deduplicate cleanly and auto-bind (Unix).
 	if runtime.GOOS != "windows" {
 		repoALink := filepath.Join(root, "workspace", "alpha-repo-link")
 		if err := os.Symlink(repoA, repoALink); err != nil {
@@ -358,7 +344,6 @@ func TestCortexInitAutoBindAmbiguousAndFaults(t *testing.T) {
 		}
 	}
 
-	// 2. Ambiguous multi-repo matching two different Cortex slugs skips auto-bind cleanly.
 	ambigDir := filepath.Join(root, "loops", "loop-ambig")
 	code, out, errOut = runCLIForCortexInitTest(
 		"init", "--non-interactive", "--json",
@@ -382,7 +367,6 @@ func TestCortexInitAutoBindAmbiguousAndFaults(t *testing.T) {
 		t.Fatalf("ambiguity warning leaked private repo paths: %q", errOut)
 	}
 
-	// 3. Missing Cortex memory dir emits calm non-fatal warning and does not break init.
 	alphaMemDir := filepath.Join(cfgHome, "projects", "alpha", "memory")
 	if err := os.RemoveAll(alphaMemDir); err != nil {
 		t.Fatal(err)
@@ -406,7 +390,6 @@ func TestCortexInitAutoBindAmbiguousAndFaults(t *testing.T) {
 		t.Fatalf("expected calm warning for missing Cortex dir, got: %q", errOut)
 	}
 
-	// 4. Tampered registry.json pointing outside canonical projects/<slug>/memory is refused cleanly.
 	elsewhere := filepath.Join(root, "outside-tampered")
 	if err := os.MkdirAll(elsewhere, 0o700); err != nil {
 		t.Fatal(err)
@@ -441,7 +424,6 @@ func TestCortexInitAutoBindAmbiguousAndFaults(t *testing.T) {
 		t.Fatalf("expected canonical-location warning, got: %q", errOut)
 	}
 
-	// 5. Corrupt registry.json never breaks init and never leaks private paths.
 	if err := os.WriteFile(regPath, []byte("{corrupt json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -464,7 +446,6 @@ func TestCortexInitAutoBindAmbiguousAndFaults(t *testing.T) {
 		t.Fatalf("expected path-free corrupt registry warning, got: %q", errOut)
 	}
 
-	// 6. Symlinked projects/ root is refused cleanly without breaking init (Unix).
 	if runtime.GOOS != "windows" {
 		projectsDir := filepath.Join(cfgHome, "projects")
 		realProjects := filepath.Join(root, "real-projects")
@@ -512,7 +493,6 @@ func TestCortexInitEndToEndPromptGoalAndHandoffStatOnly(t *testing.T) {
 	repo := filepath.Join(root, "workspace", "example-e2e")
 	makeCortexTestRepo(t, repo)
 
-	// 1. cortex init creates canonical memory directory.
 	code, out, errOut := runCLIForCortexInitTest("cortex", "init", "--project", repo, "--slug", "example-e2e", "--private", "--json")
 	if code != exitOK {
 		t.Fatalf("cortex init failed (%d): %s", code, errOut)
@@ -523,13 +503,11 @@ func TestCortexInitEndToEndPromptGoalAndHandoffStatOnly(t *testing.T) {
 	}
 	memDir := cRep.Canonical.Path
 
-	// Write a secret prose file inside the Cortex memory directory; looptender must never open or surface its contents.
 	const secretSentinel = "SECRET_CORTEX_PROSE_NEVER_OPENED_BY_LOOPTENDER"
 	if err := os.WriteFile(filepath.Join(memDir, "WORK.md"), []byte(secretSentinel+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	// 2. looptender init --with-goal auto-binds Cortex memory-dir.json.
 	loopDir := filepath.Join(root, "loops", "loop-e2e")
 	code, _, errOut = runCLIForCortexInitTest(
 		"init", "--non-interactive", "--with-goal", "--json",
@@ -545,7 +523,6 @@ func TestCortexInitEndToEndPromptGoalAndHandoffStatOnly(t *testing.T) {
 	}
 	cfg.Loop.PromptGoal = true
 
-	// 3. Turn-1 full prompt_goal wake surfaces the exact Cortex memoryDir pointer without opening any file.
 	msg, err := prompt.ComposeGoal(cfg.Loop, "Continue the fictional task.")
 	if err != nil {
 		t.Fatalf("prompt.ComposeGoal: %v", err)
@@ -558,8 +535,6 @@ func TestCortexInitEndToEndPromptGoalAndHandoffStatOnly(t *testing.T) {
 		t.Fatal("ComposeGoal leaked secret file contents from Cortex memoryDir")
 	}
 
-	// 4. Handoff brief also surfaces the exact Cortex memoryDir pointer without opening any file
-	// (JSON goal context when prompt_goal is enabled, plain pointer line when disabled).
 	briefGoal, err := handoff.ComposeBrief(cfg.Loop, handoff.Facts{
 		Loop:   cfg.Loop.Name,
 		At:     time.Now().UTC(),

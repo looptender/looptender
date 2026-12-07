@@ -15,48 +15,22 @@ import (
 	"github.com/looptender/looptender/internal/prompt"
 )
 
-// A loop's review level (review-level.json) says how its review lanes treat
-// Low and nit findings: light lists them for follow-up, standard blocks on
-// Low findings until each is fixed or answered, thorough blocks on both.
-// The wake carries one fixed line for it; looptender never reads a review,
-// checks a finding or merges. No level waives the independent review, green
-// checks, or a security, privacy or higher finding.
-//
-// Raising the level, or setting the same one, is open to whoever may name
-// the decisions record. Lowering it, clear from thorough included, is a
-// person's alone, from an ordinary terminal outside BB.
-
 const reviewLevelUsage = "usage: looptender review-level set light|standard|thorough | clear | show [-c looptender.yaml] [--json]"
 
 var errReviewLevelLowerNotPerson = errors.New("lowering the review level is a person's action: run it from an ordinary terminal outside BB, with no supervised-loop marker")
 
-// reviewLevelChain reads this process and its ancestors for the person
-// check; tests replace it with a fixed process table.
 var reviewLevelChain peerProcess = systemPeerProcess{}
 
-// reviewLevelByPerson is the person evidence for lowering: no BB thread
-// identity or supervisor marker in this process's environment
-// (enrollByPerson), nor in any same-user ancestor (peerChainAgent, the
-// panel's check), so an agent that unsets its own variables is still seen.
-// A chain that cannot be read counts as an agent's: on a system where it
-// cannot be read at all, lowering is refused. Cooperative evidence, not
-// authentication.
 func reviewLevelByPerson() bool {
 	return enrollByPerson() && !peerChainAgent(reviewLevelChain, os.Getpid(), os.Getuid())
 }
 
-// reviewLevelChange is one requested change, judged by decideReviewLevelChange.
 type reviewLevelChange struct {
 	From, To control.ReviewLevel
-	// Person is reviewLevelByPerson: cooperative evidence, not
-	// authentication.
-	Person bool
-	// Caller is the decisions record's caller check for anyone else.
-	Caller error
+	Person   bool
+	Caller   error
 }
 
-// decideReviewLevelChange is the pure decision on a change: lowering needs
-// a person; anything else needs a caller who may name the decisions record.
 func decideReviewLevelChange(c reviewLevelChange) error {
 	if control.ReviewLevelLowers(c.From, c.To) && !c.Person {
 		return errReviewLevelLowerNotPerson
@@ -70,17 +44,12 @@ func decideReviewLevelChange(c reviewLevelChange) error {
 	return nil
 }
 
-// reviewLevelView is what status, show and the panel carry.
 type reviewLevelView struct {
-	// Level is light, standard or thorough: standard when no record exists
-	// or it cannot be read.
-	Level string `json:"level"`
-	// Set says a record names the level; By and SetAt are from it.
-	Set   bool       `json:"set"`
-	By    string     `json:"by,omitempty"`
-	SetAt *time.Time `json:"setAt,omitempty"`
-	// Unreadable is set when a record exists and cannot be read.
-	Unreadable bool `json:"unreadable,omitempty"`
+	Level      string     `json:"level"`
+	Set        bool       `json:"set"`
+	By         string     `json:"by,omitempty"`
+	SetAt      *time.Time `json:"setAt,omitempty"`
+	Unreadable bool       `json:"unreadable,omitempty"`
 }
 
 func reviewLevelOf(stateDir string) reviewLevelView {
@@ -95,7 +64,6 @@ func reviewLevelOf(stateDir string) reviewLevelView {
 	return reviewLevelView{Level: string(r.Level), Set: true, By: r.By, SetAt: &at}
 }
 
-// reviewLevelLine is the status line.
 func reviewLevelLine(v reviewLevelView) string {
 	switch {
 	case v.Unreadable:
@@ -186,8 +154,6 @@ func reviewLevelCommand(e env, args []string) int {
 		e.errf("review-level: the control record could not be read; nothing written")
 		return exitFailed
 	}
-	// An unreadable record counts as thorough here, so replacing or clearing
-	// it is a person's: an agent cannot lower a level it cannot see.
 	from := control.ReviewStandard
 	current, loadErr := control.LoadReviewLevel(dir)
 	switch {

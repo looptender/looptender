@@ -21,9 +21,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Called under tick then control locks. This is a read-only binding, never a
-// control update. CheckSources verifies all loaded source bytes; SourceDigest
-// identifies the main configuration, and cfg includes the parsed fallback set.
 func shutdownBinding(cfg *config.Config, path, caller string, lease *ownerLease) (string, error) {
 	if err := checkTransferSources(cfg, false); err != nil {
 		return "", err
@@ -68,8 +65,6 @@ func shutdownBinding(cfg *config.Config, path, caller string, lease *ownerLease)
 	return hex.EncodeToString(sum[:]), nil
 }
 
-// Keep the tick lock until the loop has returned. Thus acceptance cannot race a
-// new provider check. Busy checks refuse immediately; no in-flight work is killed.
 func enableDaemonShutdown(m *daemoninfo.Server, cfg *config.Config, path string, lease *ownerLease, cancel context.CancelFunc) func() {
 	var mu sync.Mutex
 	var held *lock.Lock
@@ -131,7 +126,6 @@ func daemonShutdownCommand(e env, args []string) int {
 		e.errf("shutdown: configuration unavailable")
 		return exitFailed
 	}
-	// Challenge first; the signed request carries exactly this invocation/build.
 	expected, err := daemoninfo.Query(e.ctx, cfg.Loop.StateDir)
 	if err != nil {
 		e.errf("shutdown: no verified endpoint; use the original owned lifecycle manager for legacy daemons")
@@ -157,8 +151,6 @@ func daemonShutdownCommand(e env, args []string) int {
 		e.errf("%v", err)
 		return exitFailed
 	}
-	// Acknowledgement is cancellation intent only. Completion requires removal of
-	// the endpoint plus release of daemon.lock. Never launch or use a saved PID.
 	ctx, cancel := context.WithTimeout(e.ctx, 5*time.Second)
 	defer cancel()
 	for {

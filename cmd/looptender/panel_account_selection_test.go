@@ -32,7 +32,6 @@ func testPanelSelectionRecovery(t *testing.T, provider string) {
 	}
 	for _, mode := range modes {
 		t.Run(mode, func(t *testing.T) {
-			// A terminal credential the panel's startup environment lacks.
 			key := "CODEX_API_KEY"
 			switch provider {
 			case "claude-code":
@@ -81,7 +80,6 @@ func testPanelSelectionRecovery(t *testing.T, provider string) {
 			}
 			catalogBefore, _ := os.ReadFile(filepath.Join(dir, accounts.FileName))
 			c, _ := newPanelChanges(context.Background(), "", &dockReader{accountsDir: dir}, time.Now(), time.Now)
-			// This is the actual panel launch allowlist, not a hand-edited context.
 			c.quotaEnv = panelServerEnvironment()
 			c.quotaRun = run
 			f, _ := accounts.Load(dir)
@@ -207,7 +205,6 @@ func testPanelSelectionDrift(t *testing.T, provider string) {
 					t.Fatal(err)
 				}
 			case "workdir":
-				// The spelling stays identical, but the reviewed directory identity changes.
 				moved := e.Workdir + "-old"
 				if err := os.Rename(e.Workdir, moved); err != nil {
 					t.Fatal(err)
@@ -286,7 +283,7 @@ func TestPanelAccountSelectionUnsupportedProviderRefuses(t *testing.T) {
 func TestPanelAccountSelectionHTTPAuthorization(t *testing.T) {
 	dir, e := accountFixture(t, "codex")
 	c, _ := newPanelChanges(context.Background(), "", &dockReader{accountsDir: dir}, time.Now(), time.Now)
-	c.personSession = func(string) bool { return true } // a session a person opened
+	c.personSession = func(string) bool { return true }
 	s, _ := newPanelState(54321, time.Hour, time.Now)
 	session, _ := s.newSession()
 	h := &panelHandler{state: s, guard: newDockGuard(54321), page: newDockServer(54321, s, c.reader), changes: c}

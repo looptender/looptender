@@ -20,8 +20,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// This private review contains no provider data and never grants resume.
-// The panel form will bind it to one session, key and single-use confirmation.
 type panelSendAllowanceReview struct {
 	entry                     registry.Entry
 	edit                      *config.SendAllowanceEdit
@@ -31,11 +29,7 @@ type panelSendAllowanceReview struct {
 
 var errPanelSendAllowance = errors.New("send allowance could not be reviewed or changed; read the loop again")
 
-// sendAllowanceChange holds the same tick/control locks as runtime writers.
-// A non-nil expected review requests publication; nil only prepares a review.
 func (c *panelChanges) sendAllowanceChange(key string, proposed int64, expected *panelSendAllowanceReview) (*panelSendAllowanceReview, error) {
-	// Increasing the allowance is an operator action, not an agent's way to
-	// extend its own reach. Preserve the immutable startup caller boundary.
 	if c.caller != "" || proposed <= 0 {
 		return nil, errPanelSendAllowance
 	}
@@ -61,8 +55,6 @@ func (c *panelChanges) sendAllowanceChange(key string, proposed int64, expected 
 	if readTransferRecord(entry.StateDir, control.FileName, &ctl) != nil || control.CheckTransferReady(ctl) != nil || control.CheckOwner(ctl, c.caller, false) != nil {
 		return nil, errPanelSendAllowance
 	}
-	// A missing ledger is not presented as zero by this editor. It must have
-	// actual count evidence before promising remaining attempts.
 	ledgerPath := filepath.Join(entry.StateDir, state.SendsName)
 	info, err := snapshot.LstatRecord(ledgerPath)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
@@ -94,15 +86,10 @@ func (c *panelChanges) sendAllowanceChange(key string, proposed int64, expected 
 	if review.entry.ID != expected.entry.ID || review.entry.ConfigPath != expected.entry.ConfigPath || review.entry.StateDir != expected.entry.StateDir || review.entry.Loop != expected.entry.Loop || review.sources != expected.sources || review.controls != expected.controls || review.ledger != expected.ledger || review.current != expected.current || review.proposed != expected.proposed || review.used != expected.used {
 		return nil, errPanelSendAllowance
 	}
-	// Registration itself is not guarded by the tick lock; recheck its binding
-	// immediately before publication. Uncooperative external writers remain
-	// outside this operation's serialization guarantee.
 	fresh, _, _, ok := panelEntry(c.registry, key)
 	if !ok || fresh.ID != entry.ID || fresh.ConfigPath != entry.ConfigPath || fresh.StateDir != entry.StateDir || fresh.Loop != entry.Loop {
 		return nil, errPanelSendAllowance
 	}
-	// Commit the originally reviewed edit, retaining its eagerly captured file
-	// identity across the separate HTTP requests, even for identical bytes.
 	if expected.edit == nil || expected.edit.Commit() != nil {
 		return nil, errPanelSendAllowance
 	}
@@ -112,7 +99,6 @@ func (c *panelChanges) sendAllowanceChange(key string, proposed int64, expected 
 const panelSendAllowancePrefix = "api/v1/send-allowance/"
 const panelSendAllowanceAction = "set_send_allowance"
 
-// Exact keys and integer spelling avoid ambiguous review/confirmation bodies.
 func panelReadSendAllowance(body io.Reader, prepare bool) (int64, bool) {
 	d := json.NewDecoder(body)
 	d.UseNumber()

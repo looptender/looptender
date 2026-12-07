@@ -13,9 +13,6 @@ import (
 	"github.com/looptender/looptender/internal/incident"
 )
 
-// A move asked for through the BB plugin is recorded as such in the control
-// history, on both saves, and the timeline says it was not a verified
-// person. A move from a terminal records no origin.
 func TestTransferViaBBPluginIsRecordedAsSuch(t *testing.T) {
 	for _, tc := range []struct{ via, op, text string }{
 		{"", "transfer_finish", ""},
@@ -26,7 +23,6 @@ func TestTransferViaBBPluginIsRecordedAsSuch(t *testing.T) {
 			path, dir := transferApplyFixture(t)
 			args := []string{"apply", "--from", "thr_source", "--thread", "thr_destination"}
 			if tc.via != "" {
-				// As the plugin runs a move: as the destination, taking ownership.
 				t.Setenv("BB_THREAD_ID", "thr_destination")
 				args = append(args, "--via", tc.via, "--take-over")
 			}
@@ -59,9 +55,6 @@ func TestTransferViaBBPluginIsRecordedAsSuch(t *testing.T) {
 	}
 }
 
-// --via is the BB plugin's, which runs a move as the destination thread. Any
-// other BB thread, or a process a supervisor started, is refused, so the
-// flag never relabels a caller's own move.
 func TestTransferViaRefusesAnotherCaller(t *testing.T) {
 	for name, env := range map[string]map[string]string{
 		"source thread":     {"BB_THREAD_ID": "thr_source"},
@@ -96,10 +89,6 @@ func TestTransferViaRefusesAnUnknownValue(t *testing.T) {
 	}
 }
 
-// A succession asked for through the BB plugin is recorded as made through
-// it, never as a person's. With the app form's marker it archives the held
-// predecessor as a person's declaration would, and status says how it was
-// asked for; without it, it is no authority and is cancelled.
 func TestSuccessionViaBBPluginIsRecordedAsSuch(t *testing.T) {
 	for _, tc := range []struct {
 		via, by  string
@@ -110,7 +99,6 @@ func TestSuccessionViaBBPluginIsRecordedAsSuch(t *testing.T) {
 	} {
 		t.Run(tc.via, func(t *testing.T) {
 			f, _, oldCfg, newCfg := successionWorld(t)
-			// As the plugin runs it: no BB thread identity at all.
 			t.Setenv("BB_THREAD_ID", "")
 			os.Unsetenv("BB_THREAD_ID")
 			s, err := declareSuccession(oldCfg, newCfg, "declared", time.Now(), successionOpts{via: tc.via})
@@ -141,10 +129,6 @@ func TestSuccessionViaBBPluginIsRecordedAsSuch(t *testing.T) {
 	}
 }
 
-// A BB thread, or a process a supervisor started, cannot use --succeeds-via
-// to hide its identity: a non-owner thread that tried it got the earlier
-// loop archived, where its own declaration is cancelled. It is refused, and
-// nothing is recorded; without the flag it is recorded under its thread.
 func TestSucceedsViaIsRefusedFromAnIdentifiedCaller(t *testing.T) {
 	for name, env := range map[string]map[string]string{
 		"other thread":      {"BB_THREAD_ID": "thr_other_example"},
@@ -169,8 +153,6 @@ func TestSucceedsViaIsRefusedFromAnIdentifiedCaller(t *testing.T) {
 			}
 		})
 	}
-	// The same thread without the flag keeps its identity: refused as a
-	// non-owner, or recorded under its own thread.
 	_, _, oldCfg, newCfg := successionWorld(t)
 	t.Setenv("BB_THREAD_ID", "thr_other_example")
 	if s, err := declareSuccession(oldCfg, newCfg, "declared", time.Now(), successionOpts{}); err == nil && s.By != "thr_other_example" {
@@ -190,10 +172,6 @@ func TestInitSucceedsViaNeedsSucceedsAndAKnownValue(t *testing.T) {
 	}
 }
 
-// A person's override of the succession guard is never taken through the BB
-// plugin, which cannot tell a person from an agent: --accept-predecessor-hold
-// with --succeeds-via is refused even from a process with no BB identity,
-// and nothing is recorded.
 func TestSucceedsViaNeverTakesTheOverride(t *testing.T) {
 	_, _, oldCfg, newCfg := successionWorld(t)
 	t.Setenv("BB_THREAD_ID", "")

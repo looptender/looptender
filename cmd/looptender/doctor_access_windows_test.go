@@ -60,8 +60,6 @@ func TestWindowsAccessNativeDirectoryAndMissingState(t *testing.T) {
 	if err != nil || len(entries) != 0 {
 		t.Fatal("check created runtime state")
 	}
-	// Deny FILE_ADD_FILE on this temporary fixture only. Owner retains
-	// permission to restore the DACL and remove the fixture after the test.
 	windowsAccessFixtureDACL(t, dir, "D:P(D;;0x2;;;WD)(A;;FA;;;OW)")
 	if err := doctorOSAccess(dir, accessWrite|accessSearch); !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("directory denial was not detected: %v", err)
@@ -80,8 +78,6 @@ func TestWindowsAccessNativeAppendAndLockRights(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Deny FILE_WRITE_DATA but allow append. A GENERIC_WRITE probe would
-	// incorrectly reject a file that Go can open for history appends.
 	windowsAccessFixtureDACL(t, path, "D:P(D;;0x2;;;WD)(A;;FA;;;OW)")
 	if err := doctorOSAccess(path, accessWrite); err != nil {
 		t.Fatalf("append-only access rejected: %v", err)
@@ -90,7 +86,7 @@ func TestWindowsAccessNativeAppendAndLockRights(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fixture does not permit actual Go append open: %v", err)
 	}
-	f.Close() // Do not write, even in the fixture.
+	f.Close()
 	if err := doctorOSAccess(path, accessRead|accessWrite); !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("lock write denial was not detected: %v", err)
 	}
@@ -136,7 +132,6 @@ func TestWindowsAccessNativeReadonlySharingAndNoCreate(t *testing.T) {
 	if err := doctorOSAccess(path, accessRead|accessWrite); err != nil {
 		t.Fatal(err)
 	}
-	// Exclusive open proves the diagnostic did not leak its handle.
 	h, err = syscall.CreateFile(p, syscall.GENERIC_READ|syscall.GENERIC_WRITE, 0, nil, syscall.OPEN_EXISTING, 0, 0)
 	if err != nil {
 		t.Fatalf("diagnostic retained an open handle: %v", err)
@@ -144,7 +139,6 @@ func TestWindowsAccessNativeReadonlySharingAndNoCreate(t *testing.T) {
 	syscall.CloseHandle(h)
 }
 
-// Install a test DACL only on the temporary fixture, never a runtime path.
 func windowsAccessFixtureDACL(t *testing.T, path, sddl string) {
 	t.Helper()
 	set := func(sddl string) {

@@ -42,8 +42,6 @@ func cortexRecordsCommand(e env, args []string) int {
 		return cortexRecordsReviseCommand(e, args[1:])
 	}
 	fl := flag.NewFlagSet("cortex records", flag.ContinueOnError)
-	// flag errors echo supplied names and values. Never expose them, even when
-	// --private occurs later in an invalid argument list.
 	fl.SetOutput(io.Discard)
 	var files cortexRecordFiles
 	fl.Var(&files, "file", "absolute Markdown file; repeat for the complete relation set")
@@ -73,8 +71,6 @@ func cortexRecordsCommand(e env, args []string) int {
 		e.errf("cortex records: private_required")
 		return exitUsage
 	}
-	// failRecord names the supplied record at fault, only under --private:
-	// record IDs are supplied text and stay out of default output.
 	failRecord := func(code, recordID string) int {
 		if !*private {
 			recordID = ""
@@ -109,8 +105,6 @@ func cortexRecordsCommand(e env, args []string) int {
 		if total > cortexrecords.MaxTotalBytes {
 			return fail("input_bound_exceeded")
 		}
-		// File aliases are generated, not hashes of private names. The command
-		// never returns the selected path, even in private reports.
 		inputs = append(inputs, cortexrecords.MarkdownFile{RelativePath: fmt.Sprintf("file-%03d.md", i+1), Content: data})
 	}
 	if *format == "packet" || *format == "packet-compact" {
@@ -186,8 +180,6 @@ func cortexRecordsCommand(e env, args []string) int {
 	return 0
 }
 
-// cortexRecordsQueueOutput prints what each open feedback item needs next.
-// Without --private it prints counts only; with it, one JSON row per item.
 func cortexRecordsQueueOutput(e env, result cortexrecords.Result, private, asJSON bool) int {
 	items, counts := cortexrecords.FeedbackQueue(result)
 	var text string

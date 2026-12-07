@@ -10,8 +10,6 @@ import (
 	"testing"
 )
 
-// status and client status record a --client report and print exactly what
-// they print without it; no other command takes the flag.
 func TestClientFlagOnReadCommandsOnly(t *testing.T) {
 	base := panelShortDir(t)
 	previous := panelStateBase
@@ -20,7 +18,6 @@ func TestClientFlagOnReadCommandsOnly(t *testing.T) {
 	f := newFixture(t)
 	f.run("enable")
 	dir := panelClientsDir("")
-	// No panel directory yet: the flag records nothing and creates nothing.
 	f.run("status", "--json", "--client", "bb-plugin@0.3.1")
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatalf("status --client created the panel directory: %v", err)
@@ -40,14 +37,12 @@ func TestClientFlagOnReadCommandsOnly(t *testing.T) {
 	if err != nil || clients == nil || len(clients.Clients) != 1 || clients.Clients[0].Name != "bb-plugin" || clients.Clients[0].ClientVersion != "0.3.1" {
 		t.Fatalf("%+v %v", clients, err)
 	}
-	// An unusable value is ignored, and the command still answers.
 	if c, _, _ := f.run("status", "--json", "--client", "bb-plugin@not a version"); c != code {
 		t.Errorf("exit %d", c)
 	}
 	if c, _, errs := f.run("pause", "--client", "bb-plugin@0.3.1"); c != exitUsage || errs == "" {
 		t.Errorf("pause took --client: %d %s", c, errs)
 	}
-	// client status records the menu's report the same way.
 	regDir, entry := clientFixture(t)
 	var out, errs bytes.Buffer
 	if c := run(context.Background(), []string{"client", "status", "--directory", regDir, "--id", entry.ID, "--json", "--offline", "--client", "macos-menu@0.1.0"}, &out, &errs); c != 0 || errs.Len() != 0 {
@@ -57,8 +52,6 @@ func TestClientFlagOnReadCommandsOnly(t *testing.T) {
 	if clients == nil || len(clients.Clients) != 2 || clients.Clients[0].Name != "macos-menu" || clients.Clients[0].ClientVersion != "0.1.0" {
 		t.Fatalf("%+v", clients)
 	}
-	// panel list, the read the menu makes every minute, takes it too, and
-	// prints the same with and without it.
 	list := func(extra ...string) (int, string) {
 		var out, errs bytes.Buffer
 		c := run(context.Background(), append([]string{"panel", "list", "--json", "--offline", "--directory", regDir}, extra...), &out, &errs)
@@ -75,15 +68,13 @@ func TestClientFlagOnReadCommandsOnly(t *testing.T) {
 	}
 }
 
-// sameReply is a JSON reply without the time it was read, so two reads of
-// the same records compare equal.
 func sameReply(s string) string {
 	var m map[string]any
 	if json.Unmarshal([]byte(s), &m) != nil {
 		return "unparsed: " + s
 	}
 	delete(m, "readAt")
-	delete(m, "diskSpace") // a live reading of the volume, as readAt is of the clock
+	delete(m, "diskSpace")
 	b, _ := json.Marshal(m)
 	return string(b)
 }

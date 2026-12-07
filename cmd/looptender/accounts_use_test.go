@@ -22,9 +22,6 @@ import (
 	"github.com/looptender/looptender/internal/userdir"
 )
 
-// isolateAccountUseTestUserDir isolates HOME, USERPROFILE, XDG_*, APPDATA,
-// LOCALAPPDATA, and registry directories into root and asserts that
-// userdir.Config() and userdir.State() stay strictly inside root.
 func isolateAccountUseTestUserDir(t *testing.T, root string) (accountsDir, regDir string) {
 	t.Helper()
 	home := filepath.Join(root, "home")
@@ -103,8 +100,6 @@ func TestAccountsUseCommandAndPanelListIntegration(t *testing.T) {
 	accountsDir, regDir := isolateAccountUseTestUserDir(t, root)
 	t.Setenv("BB_THREAD_ID", "")
 
-	// Use a sentinel CLI path that does not exist (and would fail if executed)
-	// to prove `accounts use` and `panel list --offline` make zero provider calls.
 	fakeCLI := filepath.Join(root, "never-exec-claude")
 	workdir := filepath.Join(root, "workdir")
 	dirA := filepath.Join(root, "claude-alpha")
@@ -154,7 +149,6 @@ func TestAccountsUseCommandAndPanelListIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Publish saved Claude quota readings (Alpha Mirror has newer 88% used / 12% left; Beta has 29% used / 71% left).
 	reset5h := now.Add(2 * time.Hour)
 	reset7d := now.Add(5 * 24 * time.Hour)
 	dur5h := accountuse.FiveHourDurationMinutes
@@ -182,8 +176,6 @@ func TestAccountsUseCommandAndPanelListIntegration(t *testing.T) {
 	publish(eAMirror, now.Add(-4*time.Minute), 88, 38)
 	publish(eB, now.Add(-6*time.Minute), 29, 20)
 
-	// Register 4 loops:
-	// 1. loop-stated: stated account = Alpha, plus health.json UsageHistory for 5h slope.
 	cfg1, state1 := writeTestLoopConfig(t, filepath.Join(root, "loops", "loop-stated"), "loop-stated", eA.ID)
 	if _, err := registry.Add(regDir, "loop-stated", cfg1, state1); err != nil {
 		t.Fatal(err)
@@ -209,7 +201,6 @@ func TestAccountsUseCommandAndPanelListIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 2. loop-observed: no stated account, fresh observed route-account.json matching Alpha Mirror (<=24h).
 	cfg2, state2 := writeTestLoopConfig(t, filepath.Join(root, "loops", "loop-observed"), "loop-observed", "")
 	if _, err := registry.Add(regDir, "loop-observed", cfg2, state2); err != nil {
 		t.Fatal(err)
@@ -218,7 +209,6 @@ func TestAccountsUseCommandAndPanelListIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 3. loop-stale: observed route-account.json >24h old -> must stay unknown, never placed.
 	cfg3, state3 := writeTestLoopConfig(t, filepath.Join(root, "loops", "loop-stale"), "loop-stale", "")
 	if _, err := registry.Add(regDir, "loop-stale", cfg3, state3); err != nil {
 		t.Fatal(err)
@@ -227,7 +217,6 @@ func TestAccountsUseCommandAndPanelListIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 4. loop-archived: stated on Beta, but archived -> must be excluded from drawing loops.
 	cfg4, state4 := writeTestLoopConfig(t, filepath.Join(root, "loops", "loop-archived"), "loop-archived", eB.ID)
 	if _, err := registry.Add(regDir, "loop-archived", cfg4, state4); err != nil {
 		t.Fatal(err)
@@ -236,14 +225,12 @@ func TestAccountsUseCommandAndPanelListIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. Run `looptender accounts use --json` and check output.
 	var out, errs bytes.Buffer
 	code := accountsCommand(env{ctx: context.Background(), stdout: &out, stderr: &errs}, []string{"use", "--directory", accountsDir, "--registry", regDir, "--json"}, nil)
 	if code != exitOK {
 		t.Fatalf("accounts use --json failed (%d): %s", code, errs.String())
 	}
 	rawJSON := out.String()
-	// Privacy check: raw catalog IDs and filesystem paths must NEVER appear in JSON.
 	for _, secret := range []string{eA.ID, eAMirror.ID, eB.ID, dirA, dirAMirror, dirB} {
 		if strings.Contains(rawJSON, secret) {
 			t.Fatalf("accounts use --json leaked raw ID or path %q:\n%s", secret, rawJSON)
@@ -277,7 +264,6 @@ func TestAccountsUseCommandAndPanelListIntegration(t *testing.T) {
 		t.Fatalf("expected loop-stale in unknownLoops, got %+v", rep.UnknownLoops)
 	}
 
-	// 2. Run `looptender accounts use` text output.
 	out.Reset()
 	errs.Reset()
 	if code := accountsCommand(env{ctx: context.Background(), stdout: &out, stderr: &errs}, []string{"use", "--directory", accountsDir, "--registry", regDir}, nil); code != exitOK {
@@ -290,14 +276,12 @@ func TestAccountsUseCommandAndPanelListIntegration(t *testing.T) {
 		}
 	}
 
-	// 3. Reject mutating flags on `accounts use`.
 	out.Reset()
 	errs.Reset()
 	if code := accountsCommand(env{ctx: context.Background(), stdout: &out, stderr: &errs}, []string{"use", "--label", "bad"}, nil); code != exitUsage {
 		t.Fatalf("expected exitUsage for mutating flag on accounts use, got %d", code)
 	}
 
-	// 4. Verify `panel list --json --offline` includes `accountUse` with same summary and no leaked IDs/paths.
 	prevAccountsDir := panelAccountsDir
 	panelAccountsDir = accountsDir
 	t.Cleanup(func() { panelAccountsDir = prevAccountsDir })
@@ -355,7 +339,6 @@ func TestAccountsUseDefaultPollingUnreadableArchiveAndZeroResetHistory(t *testin
 		t.Fatal(err)
 	}
 
-	// Register a loop with corrupt archive.json -> must fail closed and be excluded.
 	cfg1, state1 := writeTestLoopConfig(t, filepath.Join(root, "loops", "loop-corrupt-archive"), "loop-corrupt-archive", eA.ID)
 	if _, err := registry.Add(regDir, "loop-corrupt-archive", cfg1, state1); err != nil {
 		t.Fatal(err)
@@ -364,7 +347,6 @@ func TestAccountsUseDefaultPollingUnreadableArchiveAndZeroResetHistory(t *testin
 		t.Fatal(err)
 	}
 
-	// Default state: no usage-polling.json (0 grants), no saved quota -> must report PollingGranted=false and text note.
 	var out, errs bytes.Buffer
 	if code := accountsCommand(env{ctx: context.Background(), stdout: &out, stderr: &errs}, []string{"use", "--directory", accountsDir, "--registry", regDir, "--json"}, nil); code != exitOK {
 		t.Fatalf("accounts use --json failed (%d): %s", code, errs.String())
@@ -389,7 +371,6 @@ func TestAccountsUseDefaultPollingUnreadableArchiveAndZeroResetHistory(t *testin
 		t.Fatalf("expected 'automatic usage reads not granted' in text output:\n%s", out.String())
 	}
 
-	// extractAccountUsageHistory with zero ResetsAt leaves WindowSample.ResetsAt nil.
 	cfg, err := config.Load(cfg1)
 	if err != nil {
 		t.Fatal(err)

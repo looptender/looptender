@@ -11,16 +11,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// turnUsageStatus is the token counts the active target's agent reported for
-// its finished turns, as status shows them: the latest turn and one sum per
-// UTC day, oldest first. They are the agent's own counts per turn, not a
-// context window size, not an account's usage window and not money. It is
-// diagnostic only: no decision, send, allowance or hold reads it.
-// Availability is recorded or unavailable; Reason says why a reading is
-// unavailable: not_supported (the target's agent reports no per-turn usage
-// that looptender reads) or not_recorded (no check has recorded a turn of
-// this target yet). Version is the layout of this object,
-// state.TurnUsageVersion.
 type turnUsageStatus struct {
 	Version      int                  `json:"version"`
 	Availability string               `json:"availability"`
@@ -31,8 +21,6 @@ type turnUsageStatus struct {
 	Days         []state.TurnUsageDay `json:"days"`
 }
 
-// turnUsageLatest is the latest recorded turn. A count the agent did not
-// report is left out.
 type turnUsageLatest struct {
 	Input           *int64    `json:"inputTokens,omitempty"`
 	CachedInput     *int64    `json:"cachedInputTokens,omitempty"`
@@ -44,12 +32,8 @@ type turnUsageLatest struct {
 	Age             string    `json:"age,omitempty"`
 }
 
-// turnUsageDaysShown is how many days the text output lists, newest first;
-// status --json has them all.
 const turnUsageDaysShown = 3
 
-// targetReportsTurnUsage says whether the active target's agent is one whose
-// per-turn usage looptender reads.
 func targetReportsTurnUsage(cfg *config.Config, st state.File) bool {
 	a := cfg.Loop.Agent
 	if t := st.Target(); t != state.Primary {
@@ -63,8 +47,6 @@ func targetReportsTurnUsage(cfg *config.Config, st state.File) bool {
 	return ok && spec.Capabilities.TurnUsage
 }
 
-// describeTurnUsage reads the record for the active target. A record of
-// another target is not shown as this one's.
 func describeTurnUsage(r *state.TurnUsageRecord, target string, reports bool, now time.Time) turnUsageStatus {
 	out := turnUsageStatus{Version: state.TurnUsageVersion, Availability: "unavailable", Days: []state.TurnUsageDay{}}
 	switch {
@@ -84,8 +66,6 @@ func describeTurnUsage(r *state.TurnUsageRecord, target string, reports bool, no
 	return out
 }
 
-// turnUsageFigures words the counts a turn reported, in a fixed order:
-// "input 21,000, cached input 13,000, output 5 tokens, as the agent reported".
 func turnUsageFigures(l state.TurnUsageReading) string {
 	var parts []string
 	for _, f := range []struct {
@@ -99,8 +79,6 @@ func turnUsageFigures(l state.TurnUsageReading) string {
 	return strings.Join(parts, ", ") + " tokens, as the agent reported"
 }
 
-// turnUsageDaySums words one day's sums, saying when a count covers fewer
-// turns than the day had.
 func turnUsageDaySums(d state.TurnUsageDay) string {
 	var parts []string
 	for _, f := range []struct {

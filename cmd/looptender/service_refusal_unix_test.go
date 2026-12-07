@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// A service that cannot write the loop's state directory stops, and its
-// refusal is kept outside that directory, where status still finds it.
 func TestServiceThatCannotWriteItsStateStops(t *testing.T) {
 	skipIfRoot(t)
 	f := newFixture(t)
@@ -30,7 +28,6 @@ func TestServiceThatCannotWriteItsStateStops(t *testing.T) {
 	if s := r.sentence(); !strings.Contains(s, "where the daemon keeps the loop's state") || !strings.Contains(s, "write access") || strings.Contains(s, f.dir) {
 		t.Fatal(s)
 	}
-	// Writable again: a supervisor that starts removes the kept record.
 	os.Chmod(stateDir, 0o700)
 	clearStartRefused(stateDir)
 	if loadStartRefusal(stateDir) != nil {

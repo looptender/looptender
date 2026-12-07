@@ -16,8 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// The declaration is a file of its own: it changes no control, state or
-// history record, shows in status --json, and a person clears it.
 func TestSuccessorCommandDeclaresOnlyAndShowsInStatus(t *testing.T) {
 	f := newFixture(t)
 	dir := archiveFixtureDir(t, f)
@@ -58,7 +56,6 @@ func TestSuccessorCommandDeclaresOnlyAndShowsInStatus(t *testing.T) {
 		t.Fatalf("status text: %s", text)
 	}
 
-	// Another BB thread cannot declare or clear it; the loop's own thread can.
 	t.Setenv("BB_THREAD_ID", "thr_successor")
 	if code, _, errs := f.run("successor", "--clear"); code != exitFailed || !strings.Contains(errs, "only the thread that owns the loop") {
 		t.Fatalf("clear from another thread: %d %s", code, errs)
@@ -82,7 +79,6 @@ func TestSuccessorCommandDeclaresOnlyAndShowsInStatus(t *testing.T) {
 	}
 }
 
-// An unreadable declaration declares nothing in status, and can be cleared.
 func TestUnreadableSuccessorDeclaresNothing(t *testing.T) {
 	f := newFixture(t)
 	dir := archiveFixtureDir(t, f)
@@ -110,8 +106,6 @@ func TestUnreadableSuccessorDeclaresNothing(t *testing.T) {
 	}
 }
 
-// Ownership is judged under the control lock: while another command holds
-// it, nothing is written.
 func TestSuccessorWaitsForNoOneUnderTheControlLock(t *testing.T) {
 	f := newFixture(t)
 	dir := archiveFixtureDir(t, f)
@@ -132,8 +126,6 @@ func TestSuccessorWaitsForNoOneUnderTheControlLock(t *testing.T) {
 	}
 }
 
-// A supervised session of another loop is not a person; the loop's own
-// headless session may declare, and is recorded as such.
 func TestSuccessorFromSupervisedSessions(t *testing.T) {
 	f := newFixture(t)
 	dir := archiveFixtureDir(t, f)
@@ -150,8 +142,6 @@ func TestSuccessorFromSupervisedSessions(t *testing.T) {
 	}
 }
 
-// A later, real move overtakes a declaration: status says so rather than
-// presenting it as where the work is.
 func TestSupersededSuccessorDeclaration(t *testing.T) {
 	f := newFixture(t)
 	dir := archiveFixtureDir(t, f)
@@ -184,7 +174,6 @@ func TestSupersededSuccessorDeclaration(t *testing.T) {
 		t.Fatalf("status text: %s", text)
 	}
 	os.Remove(filepath.Join(dir, control.SucceededByFileName))
-	// The loop moved onto the declared thread itself.
 	if code, _, errs := f.run("successor", "--thread", "thr_primary2"); code != exitOK {
 		t.Fatal(errs)
 	}

@@ -118,8 +118,6 @@ func TestBBPushCommandHistoryFailurePreservesHold(t *testing.T) {
 	}
 }
 
-// The script may kill only this explicitly spawned test child, never the main
-// test process. It exits immediately after the owned parent's crash.
 func TestBBPushCrashChild(t *testing.T) {
 	if os.Getenv("EXAMPLE_PUSH_CRASH_CHILD") == "" {
 		return

@@ -62,17 +62,16 @@ type renewalTicket struct {
 	Consumed      bool      `json:"consumed"`
 }
 type renewalReview struct {
-	HistoricalClass    string `json:"historicalClass"`
-	CompletionPresent  bool   `json:"completionPresent"`
-	OwnerPresent       bool   `json:"ownerPresent"`
-	CurrentGoal        string `json:"currentGoal"`
-	GoalRelationship   string `json:"goalRelationship"`
-	Coverage           string `json:"coverage"`
-	Effect             string `json:"effect"`
-	LaterChecksMayWake bool   `json:"laterChecksMayWake"`
-	// Only with explicit --private. Scope and history are independent sections.
-	Scope      *renewalRequest `json:"privateCurrentScope,omitempty"`
-	Historical *control.File   `json:"privateHistoricalControl,omitempty"`
+	HistoricalClass    string          `json:"historicalClass"`
+	CompletionPresent  bool            `json:"completionPresent"`
+	OwnerPresent       bool            `json:"ownerPresent"`
+	CurrentGoal        string          `json:"currentGoal"`
+	GoalRelationship   string          `json:"goalRelationship"`
+	Coverage           string          `json:"coverage"`
+	Effect             string          `json:"effect"`
+	LaterChecksMayWake bool            `json:"laterChecksMayWake"`
+	Scope              *renewalRequest `json:"privateCurrentScope,omitempty"`
+	Historical         *control.File   `json:"privateHistoricalControl,omitempty"`
 }
 type renewalReport struct {
 	Version        int            `json:"version"`
@@ -99,9 +98,6 @@ func validRenewalRequest(r renewalRequest) bool {
 	return true
 }
 
-// Strict exact-tag validation reuses freeze's shape validator for protocols
-// without maps. State includes string maps; the small walker below adds only
-// those maps, retaining exact tags and duplicate rejection at every level.
 func renewalShape(d *json.Decoder, typ reflect.Type, depth int) bool {
 	if depth > 64 {
 		return false
@@ -189,9 +185,6 @@ func renewalDecode(raw []byte, dst any, maps bool) error {
 	return nil
 }
 
-// No-follow + nonblocking descriptor acquisition before fstat. No arbitrary I/O
-// deadline or hostile-writer isolation is implied. Unsupported platforms never
-// reach this helper through the command.
 func renewalRead(path string, limit int64) ([]byte, error) {
 	before, err := os.Lstat(path)
 	if err != nil {
@@ -256,8 +249,6 @@ func renewalBinding(entry registry.Entry, cfg *config.Config, caller string, req
 	return b, ctl, review, err
 }
 
-// admission is operation-local: the legacy wrapper retains its original gates;
-// v2 verifies its exact canonical grant before selecting its named-caller rule.
 func renewalObservation(entry registry.Entry, cfg *config.Config, caller string, req renewalRequest, admission func(control.File, string) error) (string, string, control.File, renewalReview, error) {
 	var ctl control.File
 	var st state.File
@@ -310,8 +301,6 @@ func renewalObservation(entry registry.Entry, cfg *config.Config, caller string,
 			return "", "", ctl, review, errRenewal
 		}
 	}
-	// Renewal never reads archive contents: only verified absence is eligible.
-	// In particular, opening a FIFO here would block with all three locks held.
 	_, aerr := os.Lstat(filepath.Join(entry.StateDir, control.ArchiveFileName))
 	if !errors.Is(aerr, os.ErrNotExist) {
 		return "", "", ctl, review, errRenewal
@@ -371,8 +360,6 @@ func loadRenewalTicket(dir string) (renewalTicket, error) {
 	return t, nil
 }
 
-// Close/rename publication supports the tested process-crash boundary, NOT OS
-// crash or power-loss durability. No automatic recovery follows an uncertain save.
 func saveRenewalTicket(dir string, t renewalTicket) error {
 	if _, err := loadRenewalTicket(dir); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return errRenewal
@@ -396,8 +383,6 @@ func saveRenewalTicket(dir string, t renewalTicket) error {
 	return nil
 }
 
-// Fault seams are nil in production; they exercise each acknowledgement boundary
-// without touching a real registration or invoking an adapter.
 type renewalFaults struct {
 	AfterConsume func() error
 	BeforeSave   func() error
@@ -532,7 +517,6 @@ func completionRenewal(ctx context.Context, directory, id, op, requestPath, tick
 			if err != nil {
 				return fail("conflicting_hold")
 			}
-			// Defend the promised effect even if the pure helper is changed later.
 			restored := next
 			restored.Completed = f.Completed
 			if !reflect.DeepEqual(restored, *f) {

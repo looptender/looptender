@@ -38,8 +38,6 @@ func TestSystemdExecutionStatusReadOnly(t *testing.T) {
 	if c, o, e := f.call(t, "status"); c != 0 || !strings.Contains(o, "manager result: exit-code; main exit: exited; status: 203") {
 		t.Fatalf("human status %d %s %s", c, o, e)
 	}
-	// An unreadable diagnostic must not change the verified registration or
-	// prevent explicit removal: the mutation path uses its own identity query.
 	m.properties["Result"] = "PRIVATE_RESULT"
 	c, o, e = f.call(t, "status", "--json")
 	if c != 0 || json.Unmarshal([]byte(o), &r) != nil || r.Registration != "loaded" || r.Execution.State != "unavailable" || strings.Contains(o+e, "PRIVATE") {

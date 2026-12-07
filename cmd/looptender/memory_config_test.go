@@ -207,7 +207,6 @@ func TestMemoryInventoryConfigDefaultsAndDirectCompatibility(t *testing.T) {
 		return c, nil
 	}
 	deps.bridge = func(_ context.Context, _, _ string, args []string, _ int, _ time.Duration) ([]byte, error) {
-		// Default selection must not run again after execution.
 		if err := os.WriteFile(config.LegacyFileName, []byte("other fictional file"), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -217,7 +216,6 @@ func TestMemoryInventoryConfigDefaultsAndDirectCompatibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, _, _ := memoryConfigCall(deps, "inspect")
-	// t.Chdir can use a system temporary alias; Abs uses that original CWD spelling.
 	cwd, _ := os.Getwd()
 	want := filepath.Join(cwd, config.FileName)
 	if code != exitOK || !reflect.DeepEqual(paths, []string{want, want}) {
@@ -227,13 +225,11 @@ func TestMemoryInventoryConfigDefaultsAndDirectCompatibility(t *testing.T) {
 	if code == exitOK {
 		t.Fatal("ambiguous default admitted")
 	}
-	// Explicit override remains allowed with both default names present.
 	paths = nil
 	code, _, _ = memoryConfigCall(deps, "inspect", "-c", config.FileName)
 	if code != exitOK || len(paths) != 2 {
 		t.Fatal("explicit selection lost")
 	}
-	// Explicit WORK remains independent of config and carries no expected-ID.
 	deps = memoryConfigTrap(t)
 	work := filepath.Join(dir, "WORK.md")
 	deps.bridge = func(_ context.Context, _, _ string, args []string, _ int, _ time.Duration) ([]byte, error) {
@@ -396,7 +392,6 @@ func TestMemoryInventoryConfigAliasDefaultAndStandardUnknown(t *testing.T) {
 	if code != exitOK || calls != 1 {
 		t.Fatal("same-file default did not select regular spelling")
 	}
-	// Explicit alias is still rejected by strict acquisition.
 	code, _, _ = memoryConfigCall(deps, "inspect", "-c", config.FileName)
 	if code == exitOK || calls != 1 {
 		t.Fatal("explicit final alias admitted")

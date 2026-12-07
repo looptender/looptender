@@ -106,7 +106,6 @@ func TestClientCompletionDelegationPromotionAndSuccessors(t *testing.T) {
 	if saveRenewalTicket(f.entry.StateDir, old) != nil {
 		t.Fatal("old writer unavailable before issuance")
 	}
-	// Legacy serialization is identical; issue promotes exactly that slot.
 	issued, code := delegationCall(f, "issue-completion-delegation", path, review.ReviewDigest, "", "", time.Time{}, completionDelegationFaults{})
 	if code != 0 {
 		t.Fatal(code, issued)
@@ -129,7 +128,6 @@ func TestClientCompletionDelegationPromotionAndSuccessors(t *testing.T) {
 	if s.v2.Previous == nil || !reflect.DeepEqual(s.v2.Previous.Legacy, &old) {
 		t.Fatal("legacy receipt lost")
 	}
-	// Cancel before consumption, including after expiry. Review cannot overwrite it.
 	f.at = f.at.Add(2 * time.Hour)
 	if _, code := delegationCall(f, "review-completion-delegation", "", "", "thr_delegate", "", f.at.Add(time.Hour), completionDelegationFaults{}); code == 0 {
 		t.Fatal("expiry cancelled grant")
@@ -327,7 +325,6 @@ func TestClientCompletionDelegationDirectRefreshAndReceipt(t *testing.T) {
 	var ack control.File
 	r, code := delegationExecute(f, "apply-completion-renewal", second.Ticket, second.ReviewDigest, "", completionDelegationFaults{AfterSave: func(saved control.File) error {
 		ack = saved
-		// A later unrelated write must not be attributed to this acknowledged save.
 		later := saved
 		later.Note = "later fictional note"
 		return control.Save(f.entry.StateDir, later)
@@ -435,7 +432,6 @@ func TestClientCompletionDelegationUnknownAndStrictSlots(t *testing.T) {
 	}
 }
 
-// Actual command dispatch in separate test processes, never a provider/thread.
 func TestClientCompletionDelegationCLIProcess(t *testing.T) {
 	raw := os.Getenv("LOOPTENDER_TEST_DELEGATION_ARGS")
 	if raw != "" {
@@ -642,7 +638,6 @@ func TestClientCompletionDelegationStateAndDirectBindings(t *testing.T) {
 	}
 	t.Setenv("BB_THREAD_ID", "thr_owner")
 	prep := delegationPrepare(t, f, "")
-	// Changed current scope cannot silently abandon/replace the active operation.
 	b := resumeBytes(t, f.request)
 	resumeWrite(t, f.request, bytes.Replace(b, []byte("scope_example"), []byte("other_scope"), 1))
 	before := delegationSlot(t, f)
@@ -783,8 +778,6 @@ func TestClientCompletionDelegationKnownUnpublishedConsumption(t *testing.T) {
 	if code == 0 || r.Outcome != "refused" || r.ControlSave != "not_attempted" || delegationSlot(t, f).digest != slot.digest || !bytes.Equal(before, resumeBytes(t, filepath.Join(f.entry.StateDir, control.FileName))) {
 		t.Fatal("known refusal became uncertain/effective", code, r)
 	}
-	// A separate deliberate preparation may refresh an unchanged, known-unused
-	// operation. This is not recovery of an unknown or consumed operation.
 	refreshed := delegationPrepare(t, f, issued.Delegation)
 	if refreshed.Ticket == prep.Ticket {
 		t.Fatal("ticket not refreshed")

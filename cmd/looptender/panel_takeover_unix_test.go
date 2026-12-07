@@ -19,9 +19,6 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
-// Every test here uses a fixture registry and a private panel directory of
-// its own; none reads or changes a person's panel or live state.
-
 func takeoverState(t *testing.T) *panelState {
 	t.Helper()
 	s, err := newPanelState(1, time.Hour, func() time.Time { return dockNow })
@@ -46,9 +43,6 @@ func takeoverRec(authority string, mode int) panelRecord {
 		Controls: mode == panelControlsMode, Changes: mode == panelFullMode}
 }
 
-// The server's own rule: only an idle panel an agent started yields, and only
-// to an opener the system shows is a person's. A person's panel never yields,
-// to anyone.
 func TestPanelYieldRules(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -57,7 +51,7 @@ func TestPanelYieldRules(t *testing.T) {
 		inFlight  int64
 		busy      bool
 		noDir     bool
-		want      string // "" for a takeover
+		want      string
 	}{
 		{name: "idle agent panel, person opener", rec: takeoverRec("agent", panelControlsMode)},
 		{name: "idle agent panel with changes, person opener", rec: takeoverRec("agent", panelFullMode)},
@@ -109,8 +103,6 @@ func TestPanelYieldRules(t *testing.T) {
 			if got != want {
 				t.Fatalf("record %+v, want %+v", got, want)
 			}
-			// Once accepted, a second takeover is refused rather than
-			// recorded twice.
 			if again, _ := panelYield(s, tc.rec, false, nil, dir); again {
 				t.Fatal("a second takeover was accepted")
 			}
@@ -118,9 +110,6 @@ func TestPanelYieldRules(t *testing.T) {
 	}
 }
 
-// The ordering between a takeover and a change request: whichever comes
-// second sees the other. A request counted before the takeover makes it
-// refuse; a takeover accepted first leaves closing set for the request.
 func TestPanelYieldSeesRequestCountedFirst(t *testing.T) {
 	s := takeoverState(t)
 	dir := takeoverDir(t)
@@ -134,8 +123,6 @@ func TestPanelYieldSeesRequestCountedFirst(t *testing.T) {
 	}
 }
 
-// A running agent-started panel in this process, taken over through its real
-// socket by a person's opener: it records the takeover and stops.
 func TestPanelTakeOverStopsIdleAgentPanel(t *testing.T) {
 	t.Setenv("BB_THREAD_ID", "thr_example_agent")
 	dir, rec, _ := panelServeInProcessMode(t, time.Hour, false, true)
@@ -160,12 +147,10 @@ func TestPanelTakeOverStopsIdleAgentPanel(t *testing.T) {
 	}
 }
 
-// An agent's opener is refused, whatever it declares: the system's view of
-// the connecting process decides, and the panel keeps running.
 func TestPanelTakeOverRefusedForAgentOpener(t *testing.T) {
 	t.Setenv("BB_THREAD_ID", "thr_example_agent")
 	dir, rec, _ := panelServeInProcessMode(t, time.Hour, false, true)
-	asPerson(t) // the client declares a person
+	asPerson(t)
 	withPeer(t, true)
 	if _, err := panelTakeOverAt(env{ctx: context.Background(), stdout: io.Discard, stderr: io.Discard}, dir); err == nil || !strings.Contains(err.Error(), "only a person's opener") {
 		t.Fatalf("got %v", err)
@@ -178,8 +163,6 @@ func TestPanelTakeOverRefusedForAgentOpener(t *testing.T) {
 	}
 }
 
-// A person's panel is never taken over: not by an agent, and not by a raw
-// socket request that the system even shows as a person's.
 func TestPanelTakeOverNeverReplacesPersonPanel(t *testing.T) {
 	asPerson(t)
 	dir, rec, _ := panelServeInProcessMode(t, time.Hour, false, true)
@@ -201,8 +184,6 @@ func TestPanelTakeOverNeverReplacesPersonPanel(t *testing.T) {
 	}
 }
 
-// withoutAgentEnv is the environment of a person's terminal: no BB thread
-// or supervisor marker at all, not even empty.
 func withoutAgentEnv(in []string) []string {
 	var out []string
 	for _, kv := range in {
@@ -218,13 +199,6 @@ func withoutAgentEnv(in []string) []string {
 	return out
 }
 
-// The command, end to end with the real background process and the real
-// peer check. Whether the opener counts as a person depends on what runs
-// this test: under an agent (a BB thread) its parents carry the marker and
-// the takeover must be refused, leaving the agent's panel; elsewhere (CI) it
-// must take over. Either way an agent then never takes over the person's
-// panel. TestPanelTakeOverStopsIdleAgentPanel covers the takeover with the
-// peer check fixed.
 func TestPanelPersonOpenTakesOverIdleAgentPanel(t *testing.T) {
 	t.Setenv("BB_THREAD_ID", "thr_example_agent")
 	proc := newPanelProcessWorld(t)
@@ -267,8 +241,6 @@ func TestPanelPersonOpenTakesOverIdleAgentPanel(t *testing.T) {
 	}
 }
 
-// takeoverHandlerWorld is a person-started change handler on a fixture
-// account catalog, as the account-order tests build it, with one session.
 type takeoverHandlerWorld struct {
 	state   *panelState
 	handler *panelHandler
@@ -317,8 +289,6 @@ func (w takeoverHandlerWorld) orderBody() string {
 	return `{"action":"account_order","ids":["` + w.ids[2] + `","` + w.ids[1] + `"]}`
 }
 
-// Once a takeover is accepted the handler itself refuses a valid change,
-// and applies nothing; the same request goes through when it is not.
 func TestPanelClosingRefusesChangeRequests(t *testing.T) {
 	w := newTakeoverHandlerWorld(t)
 	w.state.closing.Store(true)
@@ -345,9 +315,6 @@ func TestPanelClosingRefusesChangeRequests(t *testing.T) {
 	}
 }
 
-// A change request held in flight (its body not yet sent) makes a takeover
-// over the real socket refuse, and the panel keeps running; once it has
-// finished, the same takeover is accepted and the panel stops.
 func TestPanelTakeoverRefusedWhileRequestInFlight(t *testing.T) {
 	w := newTakeoverHandlerWorld(t)
 	withPeer(t, false)
@@ -367,7 +334,6 @@ func TestPanelTakeoverRefusedWhileRequestInFlight(t *testing.T) {
 		_, err := panelControl(context.Background(), dir, panelRequest{Op: "takeover", CallerKind: "person"})
 		return err
 	}
-	// panelControl dials panel.sock in dir.
 	if err := os.Rename(filepath.Join(dir, "t.sock"), filepath.Join(dir, panelSocketName)); err != nil {
 		t.Fatal(err)
 	}
@@ -377,7 +343,7 @@ func TestPanelTakeoverRefusedWhileRequestInFlight(t *testing.T) {
 	go func() {
 		rr := httptest.NewRecorder()
 		req := w.orderRequest(body)
-		req.ContentLength = int64(len(w.orderBody())) // as a browser declares it
+		req.ContentLength = int64(len(w.orderBody()))
 		w.handler.ServeHTTP(rr, req)
 		done <- rr
 	}()
@@ -434,9 +400,6 @@ func TestPanelChangesConnecting(t *testing.T) {
 	}
 }
 
-// A takeover arriving between a change request being counted and closing
-// being read is refused, and the request goes on; counting after the check
-// would let both through.
 func TestPanelTakeoverInTheBeginGap(t *testing.T) {
 	s := takeoverState(t)
 	dir := takeoverDir(t)

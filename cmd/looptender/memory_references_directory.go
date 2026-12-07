@@ -13,8 +13,6 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// Ancestors are observed cooperatively, never followed or claimed immutable.
-// Missing optional roots are allowed only after all existing ancestors pass.
 func referenceAncestors(path string, uid uint32, stat func(string) (os.FileInfo, error)) (map[string]os.FileInfo, error) {
 	parts := []string{}
 	for p := filepath.Dir(path); ; p = filepath.Dir(p) {
@@ -116,8 +114,6 @@ func (b *referenceBuilder) directory(index int, root memoryReferenceRoot) {
 	}
 	count := 0
 	complete := false
-	// Retain entries as observations immediately; sorting the bounded indices does
-	// not change identity or hide entries returned with an error.
 	indices := []int{}
 	for !b.failed {
 		if reason = b.reserve(8192); reason != "" {
@@ -140,7 +136,6 @@ func (b *referenceBuilder) directory(index int, root memoryReferenceRoot) {
 			o := memoryReferenceObservation{Ref: inventoryRef("memory_reference_entry_v1", b.result.Observations[index].Ref, raw), ParentRef: b.result.Observations[index].Ref, Kind: "setup_entry", RawNameBase64: raw, Status: "unprocessed"}
 			j := b.add(o)
 			if j < 0 {
-				// Stop on whole-result failure, but still finish and close the directory.
 				break
 			}
 			indices = append(indices, j)
@@ -222,7 +217,7 @@ func (b *referenceBuilder) child(index int) {
 			unavailable = true
 			break
 		}
-		_, e := b.io.lstat(p) // existence only; strict collector owns actual file admission.
+		_, e := b.io.lstat(p)
 		if e == nil {
 			found = append(found, p)
 		} else if !errors.Is(e, os.ErrNotExist) {

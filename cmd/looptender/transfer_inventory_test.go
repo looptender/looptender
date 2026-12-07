@@ -27,15 +27,11 @@ type inventoryFixture struct {
 	root, config, repo, laneA, laneB, detached, outside string
 }
 
-// newInventoryFixture builds a repository whose recorded origin/HEAD is main,
-// with a lane worktree two commits ahead and dirty, a merged lane worktree,
-// and a detached worktree no thread uses. All of it is fictional.
 func newInventoryFixture(t *testing.T, repositories bool) *inventoryFixture {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
 	}
-	// Git reports canonical paths (macOS /private/var, Windows long names).
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +61,6 @@ func newInventoryFixture(t *testing.T, repositories bool) *inventoryFixture {
 		t.Fatal(err)
 	}
 	inventoryGit(t, f.repo, "worktree", "add", "-q", "--detach", f.detached)
-	// Untracked files are not counted; a tracked change at the base is not merged.
 	if err := os.WriteFile(filepath.Join(f.laneB, "untracked.txt"), []byte("x\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -83,8 +78,6 @@ func newInventoryFixture(t *testing.T, repositories bool) *inventoryFixture {
 	return f
 }
 
-// runner answers the child listing and thread show for fictional threads, and
-// fails the test on any other BB command.
 func (f *inventoryFixture) runner(t *testing.T, children string, mutate func(id string, v map[string]any)) (doctorRun, *[][]string) {
 	calls := &[][]string{}
 	paths := map[string]string{"thr_target": f.outside, "thr_lane_a": f.laneA, "thr_lane_b": filepath.Join(f.laneB, "sub"), "thr_lane_c": f.outside}
@@ -125,8 +118,6 @@ func (f *inventoryFixture) run(t *testing.T, runner doctorRun, extra ...string) 
 	return code, r, out.String(), errs.String()
 }
 
-// gitSnapshot records every file under the repository's Git directory, so a
-// test can show that the inventory wrote nothing there.
 func gitSnapshot(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	files := map[string]string{}
@@ -207,7 +198,6 @@ func TestTransferInventoryListsLanesAndWorktrees(t *testing.T) {
 		t.Fatal("inventory created runtime state")
 	}
 
-	// Text output names the same facts.
 	var text bytes.Buffer
 	if code := transferCommand(env{ctx: context.Background(), stdout: &text, stderr: &text}, []string{"inventory", "-c", f.config}, runner); code != exitOK {
 		t.Fatal(text.String())
@@ -288,15 +278,12 @@ func TestTransferInventoryIncompleteResults(t *testing.T) {
 		if code != exitFailed || r.Complete || r.Repositories[0].Available || r.Lanes[0].Workspace != "unavailable" {
 			t.Fatalf("%d %+v", code, r)
 		}
-		// The configured path counts even though Git cannot list it.
 		if d := r.Lanes[1]; d.Workspace != "inside" || d.Repository != 1 || d.Worktree != plain {
 			t.Fatalf("configured path not counted: %+v", d)
 		}
 	})
 	t.Run("count that fails", func(t *testing.T) {
 		g := newInventoryFixture(t, true)
-		// A worktree whose .git file is damaged is still listed, but Git
-		// cannot count its changes there.
 		if err := os.WriteFile(filepath.Join(g.laneA, ".git"), []byte("gitdir: "+filepath.Join(g.root, "nowhere")+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -325,7 +312,6 @@ func TestTransferInventoryBaseAndRepositories(t *testing.T) {
 			t.Fatalf("explicit base ignored: %+v", w)
 		}
 	}
-	// A base that does not resolve leaves ahead/merged unavailable; it is not an error.
 	code, r, _, _ = f.run(t, runner, "--base", "no-such-branch")
 	if code != exitOK || r.Repositories[0].Base != nil || r.Repositories[0].Worktrees[0].Ahead != nil || r.Repositories[0].Worktrees[0].Dirty == nil {
 		t.Fatalf("%d %+v", code, r.Repositories)
@@ -335,7 +321,6 @@ func TestTransferInventoryBaseAndRepositories(t *testing.T) {
 			t.Fatalf("base %q accepted", bad)
 		}
 	}
-	// Without progress repositories nothing is listed and no thread is called outside.
 	g := newInventoryFixture(t, false)
 	runner, _ = g.runner(t, `[{"id":"thr_lane_a"}]`, nil)
 	code, r, _, _ = g.run(t, runner)

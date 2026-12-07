@@ -60,8 +60,6 @@ func TestOutcomeCommandStages(t *testing.T) {
 		return outcome.Contains
 	}
 
-	// An open, green pull request: never merged, installed or verified,
-	// and the install is not consulted for ancestry.
 	code, out, _ := runOutcome(t, outcomeDeps{gh: outcomeGH("OPEN"), ancestor: ancestor}, "--repo", "example-org/example-app", "--pr", "42", "--install-dir", install, "--git-dir", "/example/clone", "--verification", verify, "--json")
 	var r outcome.Report
 	if code != exitOK || json.Unmarshal([]byte(out), &r) != nil {
@@ -86,13 +84,11 @@ func TestOutcomeCommandStages(t *testing.T) {
 		t.Fatalf("ancestry asked %v", asked)
 	}
 
-	// Text output: one row per stage with a short scope.
 	code, out, _ = runOutcome(t, outcomeDeps{gh: outcomeGH("MERGED"), ancestor: ancestor}, "--repo", "example-org/example-app", "--pr", "42", "--install-dir", install, "--git-dir", "/example/clone")
 	if code != exitOK || !strings.Contains(out, "example-org/example-app #42") || !strings.Contains(out, "installed    yes      in builds/444444444444  444444444444") || !strings.Contains(out, "verified     unknown  no verification file") {
 		t.Fatalf("text output:\n%s", out)
 	}
 
-	// Without --git-dir the install is read but containment stays unknown.
 	_, out, _ = runOutcome(t, outcomeDeps{gh: outcomeGH("MERGED"), ancestor: ancestor}, "--repo", "example-org/example-app", "--pr", "42", "--install-dir", install, "--json")
 	r = outcome.Report{}
 	_ = json.Unmarshal([]byte(out), &r)

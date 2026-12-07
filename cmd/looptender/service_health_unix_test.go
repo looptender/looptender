@@ -34,8 +34,6 @@ func TestServiceHealthStatusIsReadOnly(t *testing.T) {
 				t.Fatal(err)
 			}
 			f.installed(t)
-			// A local diagnostic responder is deliberately independent of the fake
-			// manager, proving that service and daemon evidence remain separate.
 			server, err := daemoninfo.Start(f.cfg.Loop.StateDir, "fixture-build", true)
 			if err != nil {
 				t.Fatal(err)
@@ -140,8 +138,6 @@ func TestServiceHealthReportsFailedSystemdUnit(t *testing.T) {
 	}
 }
 
-// A registered service and a healthy independent responder must not produce an
-// all-clear for checks macOS cannot perform. Absence/unknown stay separate.
 func TestLaunchdStatusReportsUnsupportedChecks(t *testing.T) {
 	f := newServiceFixture(t)
 	f.installed(t)

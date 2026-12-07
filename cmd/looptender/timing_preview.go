@@ -22,7 +22,6 @@ preview  what usage-aware timing would have done over the period, from the
          writes nothing.
 `
 
-// timingPreviewOut is the preview as JSON.
 type timingPreviewOut struct {
 	CantTell string              `json:"cantTell,omitempty"`
 	From     *time.Time          `json:"from,omitempty"`
@@ -48,8 +47,6 @@ type timingPreviewMove struct {
 	Text     string     `json:"text"`
 }
 
-// timingPreviewCommand is looptender timing preview; timingCommand sends it
-// here with args starting at "preview".
 func timingPreviewCommand(e env, args []string) int {
 	if len(args) == 0 || args[0] != "preview" {
 		if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
@@ -105,9 +102,6 @@ func timingPreviewCommand(e env, args []string) int {
 	return exitOK
 }
 
-// timingPreviewOf replays timing's decision over the first route's recorded
-// readings, as if the loop had been on its first route with timing on. It
-// reads the records it is given and nothing else.
 func timingPreviewOf(cfg *config.Config, reg *health.Registry, now time.Time, since time.Duration) timingPreviewOut {
 	in := timing.FromRecords(cfg, state.File{}, reg, now)
 	p := timing.Preview(timing.PreviewInput{Timing: in.Timing, ProbeTTL: in.ProbeTTL, History: in.History,

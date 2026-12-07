@@ -52,8 +52,6 @@ func incidentCount(t *testing.T, e registry.Entry) int {
 	return len(j.Records)
 }
 
-// client review prints the page's own review, word for word, and changes
-// nothing: the menu and the page can never say different things.
 func TestClientReviewIsThePanelsReview(t *testing.T) {
 	d, byName := clientReviewWorld(t)
 	now := dockNow
@@ -72,7 +70,6 @@ func TestClientReviewIsThePanelsReview(t *testing.T) {
 			t.Fatalf("%s %s: %+v %+v", x.loop, x.action, page.Result, got.Result)
 		}
 		want := []string{}
-		// The page's sentences, with each time in the zone given and named.
 		for _, l := range page.Preview.Lines {
 			want = append(want, l.renderLocal(now, time.UTC))
 		}
@@ -87,29 +84,23 @@ func TestClientReviewIsThePanelsReview(t *testing.T) {
 		if after := controlOf(t, e); !reflect.DeepEqual(after, before) || incidentCount(t, e) != records {
 			t.Errorf("%s: a review changed the loop: %+v -> %+v", x.loop, before, after)
 		}
-		// Words for one surface only are not in either, and no line is cut
-		// short where the menu shows it (Contract.text keeps 180 characters).
 		for _, l := range append([]string{p.Title, p.Confirm, p.Lost, p.Refused, p.Expired}, p.Lines...) {
 			if strings.Contains(l, "this page") || strings.Contains(l, "the panel asks") || utf8.RuneCountInString(l) > clientReviewMenuCap {
 				t.Errorf("%s: %d %q", x.loop, utf8.RuneCountInString(l), l)
 			}
 		}
 	}
-	// Through the command, with its exit code.
 	e := byName["docs-site-refresh"]
 	code, reply, _ := runClientReview(t, "review", "stop", "--loop", dockKey(e.ID), "--directory", d.directory, "--json")
 	if code != exitOK || reply.Preview == nil || reply.Preview.Title != "Stop docs-site-refresh?" || reply.Result != nil {
 		t.Fatalf("%d %+v", code, reply)
 	}
-	// A loop that is not registered is refused, in the page's words.
 	code, reply, _ = runClientReview(t, "review", "stop", "--loop", "l000000000000", "--directory", d.directory, "--json")
 	if code != exitFailed || reply.Result == nil || reply.Result.Text != "This loop is no longer registered. Nothing was changed." {
 		t.Fatalf("%d %+v", code, reply)
 	}
 }
 
-// client apply acts only on the control record that was reviewed, says what
-// happened in the page's words, and acts as no BB thread.
 func TestClientApplyActsOnlyOnTheRecordReviewed(t *testing.T) {
 	d, byName := clientReviewWorld(t)
 	t.Setenv("BB_THREAD_ID", "thr_example0001")
@@ -119,7 +110,6 @@ func TestClientApplyActsOnlyOnTheRecordReviewed(t *testing.T) {
 	if review.Preview == nil {
 		t.Fatalf("%+v", review.Result)
 	}
-	// From a terminal, between the review and the confirmation.
 	if r, code := applyClientHold(context.Background(), d.directory, e.ID, "pause"); code != 0 || r.ControlSave != "confirmed" {
 		t.Fatalf("%+v", r)
 	}
@@ -131,7 +121,6 @@ func TestClientApplyActsOnlyOnTheRecordReviewed(t *testing.T) {
 	if after := controlOf(t, e); !reflect.DeepEqual(after, before) {
 		t.Fatalf("applied to a record that was not reviewed: %+v -> %+v", before, after)
 	}
-	// Reviewed again, it is done, as a command and not from the panel.
 	_, review, _ = runClientReview(t, "review", "stop", "--loop", key, "--directory", d.directory, "--json")
 	code, reply, _ = runClientReview(t, "apply", "stop", "--loop", key, "--expect", review.Preview.Expect, "--directory", d.directory, "--json")
 	if code != exitOK || reply.Result == nil || reply.Result.Outcome != "done" || reply.Result.Text != "Stop requested: the next check carries it out." {
@@ -143,7 +132,6 @@ func TestClientApplyActsOnlyOnTheRecordReviewed(t *testing.T) {
 	if controlOf(t, e).Ownership != nil {
 		t.Fatal("apply took the caller's thread as owner")
 	}
-	// Resume: prepared and used in one apply; the ticket is never printed.
 	_, review, _ = runClientReview(t, "review", "resume", "--loop", key, "--directory", d.directory, "--json")
 	if review.Preview == nil || !strings.Contains(strings.Join(review.Preview.Lines, "\n"), "Resume clears: paused and stop requested.") {
 		t.Fatalf("%+v", review)
@@ -155,8 +143,6 @@ func TestClientApplyActsOnlyOnTheRecordReviewed(t *testing.T) {
 	}
 }
 
-// The arguments are exactly these: an action, a page key, and for apply a
-// review's expect value. Anything else is a usage error and touches nothing.
 func TestClientReviewArgumentsAreExact(t *testing.T) {
 	d, byName := clientReviewWorld(t)
 	e := byName["docs-site-refresh"]
@@ -175,7 +161,6 @@ func TestClientReviewArgumentsAreExact(t *testing.T) {
 	if after := controlOf(t, e); !reflect.DeepEqual(after, before) {
 		t.Fatal("a refused command changed the loop")
 	}
-	// Help is help, as for the other client commands.
 	for _, args := range [][]string{{"review", "--help"}, {"apply", "-h"}, {"review", "stop", "--help"}} {
 		var out, errs bytes.Buffer
 		if code := clientCommand(env{context.Background(), &out, &errs}, args); code != exitOK || !strings.Contains(out.String(), "--expect") {
@@ -184,9 +169,6 @@ func TestClientReviewArgumentsAreExact(t *testing.T) {
 	}
 }
 
-// One review is for one action on one loop, until it expires: its expect
-// value applied to another loop, as another action or too late is refused,
-// and nothing changes.
 func TestClientApplyRefusesAReviewForAnythingElse(t *testing.T) {
 	d, byName := clientReviewWorld(t)
 	alpha, beta := byName["docs-site-refresh"], byName["inventory-sync"]
@@ -203,12 +185,10 @@ func TestClientApplyRefusesAReviewForAnythingElse(t *testing.T) {
 			t.Errorf("%s %s: %d %+v", x.key, x.action, code, reply.Result)
 		}
 	}
-	// Past its time, even for the loop and action reviewed.
 	digest, expires, _ := parseClientExpect(review.Preview.Expect, dockKey(alpha.ID), "pause")
 	if reply, code := clientApply(context.Background(), d.directory, dockKey(alpha.ID), "pause", review.Preview.Expect, "", expires.Add(11*time.Second), holdOptions{}); code != exitFailed || reply.Result.Text != clientReviewExpired {
 		t.Errorf("an expired review was applied: %d %+v", code, reply.Result)
 	}
-	// A value whose expiry was moved does not check.
 	moved := clientExpectPattern.ReplaceAllString(review.Preview.Expect, "r1.9999999999.${2}.${3}")
 	if reply, code := clientApply(context.Background(), d.directory, dockKey(alpha.ID), "pause", moved, "", time.Now(), holdOptions{}); code != exitFailed || reply.Result.Text != clientReviewOther {
 		t.Errorf("a changed expiry was accepted: %d %+v", code, reply.Result)
@@ -217,7 +197,6 @@ func TestClientApplyRefusesAReviewForAnythingElse(t *testing.T) {
 		t.Fatal("a refused apply changed a loop")
 	}
 	_ = digest
-	// The text line names the registry directory, so it can be pasted.
 	var out, errs bytes.Buffer
 	clientCommand(env{context.Background(), &out, &errs}, []string{"review", "pause", "--loop", dockKey(alpha.ID), "--directory", d.directory})
 	if !strings.Contains(out.String(), "To confirm before it expires: looptender client apply pause --loop "+dockKey(alpha.ID)+" --expect r1.") || !strings.Contains(out.String(), "--directory "+shellQuote(d.directory)) {
@@ -225,9 +204,6 @@ func TestClientApplyRefusesAReviewForAnythingElse(t *testing.T) {
 	}
 }
 
-// A resume acts as the BB thread it runs in, as keepgoing resume does: a loop
-// another conversation owns is refused, and stays held. Outside BB it may be
-// resumed. Pause and stop are anyone's.
 func TestClientApplyResumeIsRefusedFromAnotherConversation(t *testing.T) {
 	d, byName := clientReviewWorld(t)
 	e := byName["docs-site-refresh"]
@@ -236,7 +212,6 @@ func TestClientApplyResumeIsRefusedFromAnotherConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("BB_THREAD_ID", "thr_example_other")
-	// Pause from the other conversation is allowed, as keepgoing pause is.
 	_, review, _ := runClientReview(t, "review", "pause", "--loop", key, "--directory", d.directory, "--json")
 	if code, reply, _ := runClientReview(t, "apply", "pause", "--loop", key, "--expect", review.Preview.Expect, "--directory", d.directory, "--json"); code != exitOK || reply.Result.Outcome != "done" {
 		t.Fatalf("%d %+v", code, reply.Result)
@@ -250,15 +225,12 @@ func TestClientApplyResumeIsRefusedFromAnotherConversation(t *testing.T) {
 	if after := controlOf(t, e); !reflect.DeepEqual(after, before) || !after.Paused {
 		t.Fatalf("the loop changed: %+v", after)
 	}
-	// keepgoing client prepare-resume refuses it the same way.
 	if r, _ := clientResume(context.Background(), d.directory, e.ID, "prepare-resume", "", false, "thr_example_other", "", "", time.Now, nil); r.Ticket != "" {
 		t.Fatal("prepare-resume allowed what client apply refused")
 	}
-	// The resume function itself refuses it too, past the plain check.
 	if r := panelApply(context.Background(), d.directory, e.ID, "resume", "", "thr_example_other", controlDigest(before), holdOptions{}); r.ControlSave == "confirmed" {
 		t.Fatalf("%+v", r)
 	}
-	// From outside BB, as a person at a terminal or the menu.
 	t.Setenv("BB_THREAD_ID", "")
 	_, review, _ = runClientReview(t, "review", "resume", "--loop", key, "--directory", d.directory, "--json")
 	if code, reply, _ := runClientReview(t, "apply", "resume", "--loop", key, "--expect", review.Preview.Expect, "--directory", d.directory, "--json"); code != exitOK || reply.Result.Outcome != "done" || controlOf(t, e).Paused {
@@ -266,8 +238,6 @@ func TestClientApplyResumeIsRefusedFromAnotherConversation(t *testing.T) {
 	}
 }
 
-// A stale resume is refused before it prepares a ticket, so a resume another
-// client prepared can still be used.
 func TestAStaleResumeLeavesAnotherClientsTicket(t *testing.T) {
 	d, byName := clientReviewWorld(t)
 	e := byName["mobile-onboarding"]
@@ -291,15 +261,13 @@ func TestAStaleResumeLeavesAnotherClientsTicket(t *testing.T) {
 	}
 }
 
-// Review times are in this computer's zone, named, not UTC: at 06:43 in
-// +07 a review says it expires at 06:45 +07.
 func TestClientReviewTimesAreLocalAndNamed(t *testing.T) {
 	d, byName := clientReviewWorld(t)
 	bangkok, err := time.LoadLocation("Asia/Bangkok")
 	if err != nil {
 		bangkok = time.FixedZone("+07", 7*3600)
 	}
-	now := time.Date(2030, 1, 1, 23, 43, 0, 0, time.UTC) // 06:43 in +07
+	now := time.Date(2030, 1, 1, 23, 43, 0, 0, time.UTC)
 	got, _ := clientReview(context.Background(), d.directory, dockKey(byName["docs-site-refresh"].ID), "pause", now, bangkok)
 	if got.Preview == nil {
 		t.Fatalf("%+v", got.Result)
@@ -316,8 +284,6 @@ func TestClientReviewTimesAreLocalAndNamed(t *testing.T) {
 	}
 }
 
-// panel list says which changes fit each loop, as the page offers them, and
-// panel status carries the footer's exposure statement.
 func TestPanelListSaysWhichChangesFitAndStatusTheExposure(t *testing.T) {
 	d, _ := dockFixtureReader(t)
 	r := d.read(context.Background(), false)

@@ -6,17 +6,11 @@ import (
 	"testing"
 )
 
-// TestDockOverviewGlossaryAndBoundaryInvariants checks vocabulary rules,
-// absence of fake Work Intensity controls, honest build revision wording,
-// forced-colors support for Overview/Accounts/Task-Flow elements, and
-// read-only guarantees on Home.
 func TestDockOverviewGlossaryAndBoundaryInvariants(t *testing.T) {
 	html := dockUIText(t, "index.html")
 	css := dockUIText(t, "dock.css")
 	js := dockUIText(t, "dock.js")
 
-	// Glossary compliance: user-facing copy and accessibility labels must never
-	// use the banned term "node" or misname looptender as a "server".
 	if re := regexp.MustCompile(`(?i)\bnodes?\b`); re.MatchString(html) {
 		t.Errorf("dockui/index.html uses banned glossary term node(s)")
 	}
@@ -29,10 +23,6 @@ func TestDockOverviewGlossaryAndBoundaryInvariants(t *testing.T) {
 		}
 	}
 
-	// No fake Work Intensity slider or policy controls shipped in live panel UI.
-	// Real range inputs are allowed exclusively inside ladderBuildRungMeter
-	// and the timing reserve slider, which saves through a reviewed change
-	// (never on Overview/index.html).
 	for _, fake := range []string{"work-intensity", "intensity-slider", "Unleashed", "Fresh measured quota"} {
 		if strings.Contains(html, fake) || strings.Contains(js, fake) {
 			t.Errorf("panel UI contains unimplemented control or disallowed provider-fresh claim %q", fake)
@@ -50,7 +40,6 @@ func TestDockOverviewGlossaryAndBoundaryInvariants(t *testing.T) {
 		t.Errorf("the timing reserve slider must save only through a reviewed change")
 	}
 
-	// Quota provenance v1 parser + raw ingestion boundary + fail-closed invariants.
 	quotaBody := jsFunction(t, js, "function accountQuotaSummary(c) {")
 	for _, want := range []string{"provenance", "providerObservedAt !== null", "parseRFC3339", "epochSec", "nanos"} {
 		if !strings.Contains(quotaBody, want) {
@@ -66,7 +55,6 @@ func TestDockOverviewGlossaryAndBoundaryInvariants(t *testing.T) {
 		}
 	}
 
-	// Header & build identity honesty invariants.
 	for _, want := range []string{
 		`id="build-pill"`,
 		`href="#/versions"`,
@@ -87,7 +75,6 @@ func TestDockOverviewGlossaryAndBoundaryInvariants(t *testing.T) {
 		}
 	}
 
-	// Guard against unemitted backend fields and enforce emitted target + partial/failed invariants.
 	for _, unemitted := range []string{"questionId", "targetRevision", "ownerRevision", "openUrl", "structuredOpenUrl"} {
 		if strings.Contains(js, unemitted) {
 			t.Errorf("dock.js references unemitted field or helper %q", unemitted)
@@ -127,7 +114,6 @@ func TestDockOverviewGlossaryAndBoundaryInvariants(t *testing.T) {
 		t.Errorf("confirmChange must guard all continuations with changeSerial and preserve supersededChangeResult")
 	}
 
-	// Home view and Setup Map must never initiate account auto-checks or quota POSTs.
 	for _, fnHead := range []string{
 		"function renderHome(d, pane) {",
 		"function setupMapPanel(d, cats) {",
@@ -142,8 +128,6 @@ func TestDockOverviewGlossaryAndBoundaryInvariants(t *testing.T) {
 		}
 	}
 
-	// Forced colors rules must cover new pressed, selected, card, and drawer states,
-	// and graph SVG non-edge primitives must reset inherited stroke.
 	for _, want := range []string{
 		`.chip-btn[aria-pressed="true"], .view-switch button[aria-pressed="true"], .cat-pill[aria-pressed="true"]`,
 		`.map-card.is-selected`,

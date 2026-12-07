@@ -18,7 +18,6 @@ import (
 	"github.com/looptender/looptender/internal/lock"
 )
 
-// Every reason a default grant is or is not issued.
 func TestUsageDefaultGrantTable(t *testing.T) {
 	ok := usageDefaultCandidate{Status: accounts.StatusSignedIn, Bound: true, Supported: true, ByDefault: true, Stamped: true}
 	with := func(change func(*usageDefaultCandidate)) usageDefaultCandidate { c := ok; change(&c); return c }
@@ -28,7 +27,7 @@ func TestUsageDefaultGrantTable(t *testing.T) {
 		c      usageDefaultCandidate
 		grant  bool
 		reason string
-		keeps  bool // an existing default grant stays
+		keeps  bool
 	}{
 		{"signed in, bound, supported, no grant: granted", false, ok, true, "", false},
 		{"the device switch off", true, ok, false, "device_off", false},
@@ -105,7 +104,6 @@ func TestUsageDefaultGrantTable(t *testing.T) {
 			if !grant && usageDefaultKeeps(reason) != c.keeps {
 				t.Fatalf("keeps an existing default grant: %v, want %v", usageDefaultKeeps(reason), c.keeps)
 			}
-			// Every reason a card can show has words.
 			if !grant && reason != usageDefaultAlready && reason != usageDefaultByPerson && reason != "example_new_state" && usageDefaultIdleText[reason] == "" {
 				t.Fatalf("no words for %q", reason)
 			}
@@ -116,7 +114,6 @@ func TestUsageDefaultGrantTable(t *testing.T) {
 func TestUsageDefaultCadenceAndStops(t *testing.T) {
 	id := strings.Repeat("a", 32)
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
-	// The jitter is never negative, never over its bound, and repeatable.
 	seen := map[time.Duration]bool{}
 	for i := range 500 {
 		j := usageDefaultJitter(id, at.Add(time.Duration(i)*time.Second))
@@ -131,8 +128,6 @@ func TestUsageDefaultCadenceAndStops(t *testing.T) {
 	if usageDefaultJitter(id, at) == usageDefaultJitter(strings.Repeat("b", 32), at) && usageDefaultJitter(id, at.Add(time.Second)) == usageDefaultJitter(strings.Repeat("b", 32), at.Add(time.Second)) {
 		t.Fatal("two accounts share their jitter")
 	}
-	// The wait is the cadence, doubled per failure up to an hour, plus the
-	// jitter: never under the cadence, never over an hour and the jitter.
 	for failures, base := range []time.Duration{15 * time.Minute, 30 * time.Minute, time.Hour, time.Hour, time.Hour} {
 		d := usageDefaultDelay(failures, id, at)
 		if d < base || d > base+accountUsageDefaultJitter || d < accountUsageDefaultCadence {
@@ -152,11 +147,11 @@ func TestUsageDefaultCadenceAndStops(t *testing.T) {
 	}{
 		{1, "timeout", false},
 		{5, "timeout", false},
-		{6, "timeout", true}, // the budget, whatever the reason
+		{6, "timeout", true},
 		{9, "status_unavailable", true},
-		{1, "status_unavailable", false}, // may be a refusal or an outage: it gets the budget, not for ever
+		{1, "status_unavailable", false},
 		{1, "cancelled", false},
-		{1, "unverified_cli", true}, // waiting cannot change these
+		{1, "unverified_cli", true},
 		{1, "isolation_unavailable", true},
 		{1, "schema_unavailable", true},
 		{1, "unsupported_provider", true},
@@ -172,8 +167,6 @@ func TestUsageDefaultCadenceAndStops(t *testing.T) {
 	}
 }
 
-// signedInFixture is a catalog with one account whose sign-in check reported
-// a login in this environment.
 func signedInFixture(t *testing.T, provider string) (string, accounts.Entry) {
 	t.Helper()
 	dir, e := accountFixture(t, provider)
@@ -192,16 +185,14 @@ type usageWorkerFixture struct {
 	dir   string
 	clock atomic.Int64
 	calls atomic.Int32
-	fail  atomic.Bool  // the reader fails
-	reply atomic.Value // string
+	fail  atomic.Bool
+	reply atomic.Value
 	ticks chan time.Time
 	stop  func()
 }
 
 func (w *usageWorkerFixture) now() time.Time { return time.Unix(0, w.clock.Load()).UTC() }
 
-// advance moves the clock and lets the worker run one pass, twice, so a pass
-// that started before the clock moved cannot be the only one.
 func (w *usageWorkerFixture) advance(d time.Duration) {
 	w.clock.Add(int64(d))
 	w.ticks <- w.now()
@@ -238,10 +229,6 @@ func usageRecords(t *testing.T, dir string) (accounts.UsagePolling, accounts.Usa
 	return p, r
 }
 
-// A signed-in account is read without anyone enabling anything: the worker
-// grants it by default, reads it with the model-free reader, records the
-// read, and reads again only after the default cadence. The saved quota then
-// carries the reading and its retrieval time.
 func TestUsageDefaultReadsASignedInAccountWithoutAGrant(t *testing.T) {
 	dir, e := signedInFixture(t, "codex")
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
@@ -251,7 +238,6 @@ func TestUsageDefaultReadsASignedInAccountWithoutAGrant(t *testing.T) {
 	if !r.DefaultGrant(e.ID, p.Entries[0].Grant) || p.Entries[0].NextAt.Before(at) || p.Entries[0].NextAt.After(at.Add(accountUsageDefaultJitter)) {
 		t.Fatalf("grant %+v %+v", p.Entries, r.Granted)
 	}
-	// Nothing is read before the grant's first time is due.
 	if w.calls.Load() != 0 && p.Entries[0].NextAt.After(at) {
 		t.Fatalf("read before due: %d", w.calls.Load())
 	}
@@ -267,19 +253,15 @@ func TestUsageDefaultReadsASignedInAccountWithoutAGrant(t *testing.T) {
 	if v.State != "reported" || len(v.Windows) == 0 {
 		t.Fatalf("saved quota %+v", v)
 	}
-	// Not again inside the cadence: five minutes, a person's cadence, is too soon.
 	w.advance(accountUsageCadence + time.Second)
 	w.advance(accountUsageCadence)
 	if w.calls.Load() != 1 {
 		t.Fatalf("read again after %v: %d calls", 2*accountUsageCadence, w.calls.Load())
 	}
-	// Again once the cadence and its jitter have passed.
 	w.advance(accountUsageDefaultCadence + accountUsageDefaultJitter)
 	waitUsage(t, func() bool { return w.calls.Load() == 2 })
 }
 
-// What the worker never grants or reads by default, each through the worker
-// itself: no provider call is made and no polling entry appears.
 func TestUsageDefaultNeverReadsAnIneligibleAccount(t *testing.T) {
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	for name, setup := range map[string]func(t *testing.T) string{
@@ -352,8 +334,6 @@ func TestUsageDefaultNeverReadsAnIneligibleAccount(t *testing.T) {
 	}
 }
 
-// An account whose context changed since it was reviewed needs review and is
-// not read: no grant is issued for it, and a default grant it had is revoked.
 func TestUsageDefaultNeverReadsAnAccountWhoseContextChanged(t *testing.T) {
 	dir, e := signedInFixture(t, "codex")
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
@@ -364,7 +344,6 @@ func TestUsageDefaultNeverReadsAnAccountWhoseContextChanged(t *testing.T) {
 	if err := grantAccountUsageDefault(dir, s, at); err != nil {
 		t.Fatal(err)
 	}
-	// The same catalog seen from an environment that selects another login.
 	other := append(os.Environ(), "CODEX_HOME="+t.TempDir())
 	_, cands, _, refresh, ok := accountUsageDefaultCandidates(dir, other, at)
 	if !ok {
@@ -379,7 +358,6 @@ func TestUsageDefaultNeverReadsAnAccountWhoseContextChanged(t *testing.T) {
 	if len(p.Entries) != 0 || len(r.Granted) != 0 {
 		t.Fatalf("default grant kept for a changed context: %+v %+v", p.Entries, r.Granted)
 	}
-	// And the poller, given the entry anyway, makes no call from there.
 	if err := grantAccountUsageDefault(dir, s, at); err != nil {
 		t.Fatal(err)
 	}
@@ -394,9 +372,6 @@ func TestUsageDefaultNeverReadsAnAccountWhoseContextChanged(t *testing.T) {
 	}
 }
 
-// A failed read shows as failed with its reason, never as a reading; it
-// backs off; and after the budget, or at once for a failure waiting cannot
-// change, default updates stop until a person turns them on again.
 func TestUsageDefaultFailuresBackOffStopAndAreNeverZero(t *testing.T) {
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	t.Run("a reader that keeps failing stops after the budget", func(t *testing.T) {
@@ -422,7 +397,6 @@ func TestUsageDefaultFailuresBackOffStopAndAreNeverZero(t *testing.T) {
 				t.Fatalf("read %+v", read)
 			}
 		}
-		// No reading was invented: the account has none, and says why.
 		f, _ := accounts.Load(dir)
 		v := accounts.QuotaViews(dir, f, os.Environ(), w.now())[e.ID]
 		if v.State == "reported" || len(v.Windows) != 0 || v.Reason == "" {
@@ -435,7 +409,6 @@ func TestUsageDefaultFailuresBackOffStopAndAreNeverZero(t *testing.T) {
 			!strings.Contains(u.Text, "six hours") || u.NextAt == nil || !u.NextAt.Equal(stopped.At.Add(accountUsageDefaultRetryAfter)) {
 			t.Fatalf("card %+v", u)
 		}
-		// A person turning it on again clears the stop and reads resume.
 		w.fail.Store(false)
 		if err := setAccountUsagePolling(dir, e.ID, true, nil, os.Environ(), w.now); err != nil {
 			t.Fatal(err)
@@ -464,15 +437,11 @@ func TestUsageDefaultFailuresBackOffStopAndAreNeverZero(t *testing.T) {
 	})
 }
 
-// The two switches, and what they leave alone: a grant a person made keeps
-// running with its own cadence when the device default is off, and turning an
-// account off outlives the next review.
 func TestUsageDefaultSwitches(t *testing.T) {
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	dir, e := signedInFixture(t, "codex")
 	w := startUsageWorker(t, dir, at)
 	waitUsage(t, func() bool { p, _ := accounts.LoadUsagePolling(dir); return len(p.Entries) == 1 })
-	// Device off: the default grant goes and stays gone.
 	if err := setAccountUsageDeviceOff(dir, true); err != nil {
 		t.Fatal(err)
 	}
@@ -482,8 +451,6 @@ func TestUsageDefaultSwitches(t *testing.T) {
 	if p, r := usageRecords(t, dir); len(p.Entries) != 0 || len(r.Granted) != 0 || !r.Off || w.calls.Load() != 0 {
 		t.Fatalf("device off: %+v %+v calls %d", p.Entries, r, w.calls.Load())
 	}
-	// A person's own grant is read while the device default is off, at its
-	// own five-minute cadence, and is recorded as theirs.
 	if err := setAccountUsagePolling(dir, e.ID, true, nil, os.Environ(), w.now); err != nil {
 		t.Fatal(err)
 	}
@@ -495,8 +462,6 @@ func TestUsageDefaultSwitches(t *testing.T) {
 	if _, r := usageRecords(t, dir); r.Reads[0].Default || r.Reads[1].Default || len(r.Granted) != 0 {
 		t.Fatalf("a person's grant recorded as default: %+v", r)
 	}
-	// Turned off for the account, with the device default back on: no grant
-	// returns, however many reviews pass.
 	if err := setAccountUsagePolling(dir, e.ID, false, nil, os.Environ(), w.now); err != nil {
 		t.Fatal(err)
 	}
@@ -512,8 +477,6 @@ func TestUsageDefaultSwitches(t *testing.T) {
 	}
 }
 
-// The device command: the setting, its counts and the reads on record, with
-// an account named by its handle and never its catalog ID.
 func TestUsagePollingDeviceCommand(t *testing.T) {
 	dir, e := signedInFixture(t, "codex")
 	run := func(args ...string) (int, string, string) {
@@ -557,9 +520,6 @@ func TestUsagePollingDeviceCommand(t *testing.T) {
 	}
 }
 
-// With only the menu running and no grant on record, its owned worker starts
-// for a signed-in account, grants it by default and reads it; with nothing
-// eligible it exits at once, as before; and it ends when its owner goes.
 func TestUsageDefaultMenuOwnedWorkerStartsWithoutAGrant(t *testing.T) {
 	t.Run("an eligible account", func(t *testing.T) {
 		dir, _ := signedInFixture(t, "codex")
@@ -602,7 +562,7 @@ func TestUsageDefaultMenuOwnedWorkerStartsWithoutAGrant(t *testing.T) {
 		}
 	})
 	t.Run("nothing eligible", func(t *testing.T) {
-		dir, _ := accountFixture(t, "codex") // never checked
+		dir, _ := accountFixture(t, "codex")
 		input, owner := io.Pipe()
 		defer owner.Close()
 		done := make(chan int, 1)
@@ -623,9 +583,6 @@ func TestUsageDefaultMenuOwnedWorkerStartsWithoutAGrant(t *testing.T) {
 	})
 }
 
-// What a card and the menu's saved read say, from local files only: the
-// default about to start, the reasons it will not, and a default grant in
-// place. The menu's worker is offered work only when there is some.
 func TestUsageDefaultCardAndMenuWording(t *testing.T) {
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	card := func(t *testing.T, dir string) (*accounts.UsageUpdating, bool) {
@@ -646,7 +603,6 @@ func TestUsageDefaultCardAndMenuWording(t *testing.T) {
 		if u.State != "default_pending" || u.Text != "Keep usage updated: on by default · starts while the menu or a non-offline panel/dock is running" || !eligible {
 			t.Fatalf("%+v eligible=%v", u, eligible)
 		}
-		// Reading the card granted nothing and wrote nothing.
 		if p, _ := accounts.LoadUsagePolling(dir); len(p.Entries) != 0 {
 			t.Fatal("a read granted")
 		}
@@ -705,9 +661,6 @@ func TestUsageDefaultCardAndMenuWording(t *testing.T) {
 	})
 }
 
-// Before the provider is called, the next read of a default grant is already
-// reserved a full default cadence away, so a crash or a lost reply waits
-// that long instead of reading again at once.
 func TestUsageDefaultReservesItsCadenceBeforeTheRead(t *testing.T) {
 	dir, e := signedInFixture(t, "codex")
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
@@ -730,9 +683,6 @@ func TestUsageDefaultReservesItsCadenceBeforeTheRead(t *testing.T) {
 	}
 }
 
-// With the refresh record unreadable nothing is read automatically, not even
-// under a grant a person made: a stop, or a switch that is off, could not be
-// seen. The polling record and the unreadable file are left as they are.
 func TestUsageDefaultUnreadableRecordReadsNothing(t *testing.T) {
 	dir, e := signedInFixture(t, "codex")
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
@@ -751,7 +701,6 @@ func TestUsageDefaultUnreadableRecordReadsNothing(t *testing.T) {
 	if p, _ := accounts.LoadUsagePolling(dir); calls != 0 || len(p.Entries) != 1 || p.Entries[0].AttemptAt != nil || string(raw) != "{" {
 		t.Fatalf("calls %d, entries %+v, file %q", calls, p.Entries, raw)
 	}
-	// Readable again, the person's grant is read as before.
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
@@ -765,11 +714,6 @@ func TestUsageDefaultUnreadableRecordReadsNothing(t *testing.T) {
 	}
 }
 
-// Antigravity verifies the binary via --version before running --print /usage
-// and has no separate sign-in check, so bound and stamped Antigravity
-// accounts (both newly added not_checked and checked unsupported) are granted
-// by default alongside Codex and Claude Code, while changed contexts and
-// explicit off switches stay off, and a person's own grant stays theirs.
 func TestUsageDefaultAntigravity(t *testing.T) {
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	for provider, want := range map[string]bool{"codex": true, "claude-code": true, "antigravity": true, "cursor": false, "": false} {
@@ -822,11 +766,6 @@ func TestUsageDefaultAntigravity(t *testing.T) {
 				t.Fatalf("unexpected read record: %+v", r.Reads[0])
 			}
 
-			// A context change puts it into needs_review and revokes the default grant.
-			// The worker may still hold the polling lock for its post-read
-			// save, and a review that finds it held changes nothing until it
-			// runs again, as the scheduler's next review does. So review until
-			// the grant goes; one that never goes still fails.
 			other := append(os.Environ(), "AGY_EXAMPLE=changed")
 			waitUsage(t, func() bool {
 				accountUsageDefaultReviewGrants(dir, other, w.now)
@@ -844,12 +783,10 @@ func TestUsageDefaultAntigravity(t *testing.T) {
 		if err := setAccountUsagePolling(dir, e.ID, true, nil, os.Environ(), w.now); err != nil {
 			t.Fatal(err)
 		}
-		// Person's matching grant stays theirs across reviews and keeps 5m cadence.
 		accountUsageDefaultReviewGrants(dir, os.Environ(), w.now)
 		if p, r := usageRecords(t, dir); len(p.Entries) != 1 || r.DefaultGrant(e.ID, p.Entries[0].Grant) {
 			t.Fatalf("person grant lost to review: %+v %+v", p.Entries, r)
 		}
-		// Account off switch stays off and revokes any grant.
 		if err := setAccountUsagePolling(dir, e.ID, false, nil, os.Environ(), w.now); err != nil {
 			t.Fatal(err)
 		}
@@ -860,10 +797,6 @@ func TestUsageDefaultAntigravity(t *testing.T) {
 	})
 }
 
-// When a CLI updates in place on an eligible account that holds an older manual
-// grant, default polling re-issues it as a default grant instead of leaving the
-// account stranded in "updates paused", while still respecting explicit
-// device/account off switches and untouched matching person grants.
 func TestUsageDefaultReissuesStaleManualGrant(t *testing.T) {
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	rewriteCLI := func(t *testing.T, cli string, content string) {
@@ -878,17 +811,14 @@ func TestUsageDefaultReissuesStaleManualGrant(t *testing.T) {
 		if err := setAccountUsagePolling(dir, e.ID, true, nil, os.Environ(), func() time.Time { return at }); err != nil {
 			t.Fatal(err)
 		}
-		// Matching person grant stays theirs across reviews.
 		accountUsageDefaultReviewGrants(dir, os.Environ(), func() time.Time { return at })
 		if p, r := usageRecords(t, dir); len(p.Entries) != 1 || r.DefaultGrant(e.ID, p.Entries[0].Grant) {
 			t.Fatalf("matching person grant replaced prematurely: %+v %+v", p.Entries, r)
 		}
 		oldGrant := func() string { p, _ := usageRecords(t, dir); return p.Entries[0].Grant }()
 
-		// Simulate an in-place CLI binary update (different size/digest, same path & context).
 		rewriteCLI(t, e.CLI, "updated codex binary v2 with longer content so size changes")
 
-		// Even before the worker reviews, projection reports default_pending instead of paused.
 		f, err := accounts.Load(dir)
 		if err != nil {
 			t.Fatal(err)
@@ -902,15 +832,12 @@ func TestUsageDefaultReissuesStaleManualGrant(t *testing.T) {
 			t.Fatal("stale manual grant eligible for default re-issue must offer work")
 		}
 
-		// Review re-issues a fresh default grant in place of the stale manual entry.
 		accountUsageDefaultReviewGrants(dir, os.Environ(), func() time.Time { return at })
 		p, r := usageRecords(t, dir)
 		if len(p.Entries) != 1 || p.Entries[0].Grant == oldGrant || !r.DefaultGrant(e.ID, p.Entries[0].Grant) {
 			t.Fatalf("expected re-issued default grant replacing %q, got %+v %+v", oldGrant, p.Entries, r)
 		}
 
-		// After review, card shows waiting (with NextAt set) until a scheduler heartbeat,
-		// and enabled ("on by default") once a scheduler is running; poll succeeds cleanly.
 		afterView := accounts.Project(f, at)
 		attachAccountUsageUpdating(&afterView, dir, os.Environ(), at)
 		if u := afterView.Cards[0].UsageUpdating; u.State != "waiting" || u.NextAt == nil {
@@ -973,10 +900,6 @@ func TestUsageDefaultReissuesStaleManualGrant(t *testing.T) {
 	})
 }
 
-// A switch turned off cannot be lost to a grant in progress. While a default
-// grant is being written a person's switch cannot get in between its two
-// writes; it lands after, and finds the grant with its note and removes it.
-// A switch that landed first is seen by the grant, which then writes nothing.
 func TestUsageDefaultGrantAndOffSwitchInterleaved(t *testing.T) {
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	capture := func(t *testing.T, dir string, e accounts.Entry) accountQuotaSelection {
@@ -989,7 +912,7 @@ func TestUsageDefaultGrantAndOffSwitchInterleaved(t *testing.T) {
 	}
 	for _, c := range []struct {
 		name string
-		off  func(dir, id string) error // one attempt, no retry
+		off  func(dir, id string) error
 		isOn func(accounts.UsageRefresh, string) bool
 	}{
 		{"device", func(dir, _ string) error { return setAccountUsageDeviceOffOnce(dir, true) }, func(r accounts.UsageRefresh, _ string) bool { return !r.Off }},
@@ -1009,11 +932,10 @@ func TestUsageDefaultGrantAndOffSwitchInterleaved(t *testing.T) {
 			if p, r := usageRecords(t, dir); len(p.Entries) != 1 || !r.DefaultGrant(e.ID, p.Entries[0].Grant) || !c.isOn(r, e.ID) {
 				t.Fatalf("after the grant: %+v %+v", p.Entries, r)
 			}
-			// The person's switch, tried again as the command does, now lands.
 			if err := c.off(dir, e.ID); err != nil {
 				t.Fatal(err)
 			}
-			if c.name == "account" { // the second half of a person's pause
+			if c.name == "account" {
 				if err := setAccountUsagePollingGrant(dir, e.ID, false, nil, os.Environ(), func() time.Time { return at }, func(string, string) bool { return false }); err != nil {
 					t.Fatal(err)
 				}
@@ -1024,7 +946,7 @@ func TestUsageDefaultGrantAndOffSwitchInterleaved(t *testing.T) {
 		})
 		t.Run(c.name+" switch before a grant decided earlier", func(t *testing.T) {
 			dir, e := signedInFixture(t, "codex")
-			s := capture(t, dir, e) // the worker looked: eligible, switch on
+			s := capture(t, dir, e)
 			if err := c.off(dir, e.ID); err != nil {
 				t.Fatal(err)
 			}
@@ -1036,9 +958,6 @@ func TestUsageDefaultGrantAndOffSwitchInterleaved(t *testing.T) {
 			}
 		})
 	}
-	// A person's pause is recorded before the grant is removed. Stopped
-	// between the two, the entry is still there and is not read, and no
-	// default grant is written over it.
 	t.Run("a pause stopped between its two writes reads nothing", func(t *testing.T) {
 		dir, e := signedInFixture(t, "codex")
 		enableUsageFixture(t, dir, e, at.Add(-time.Hour))
@@ -1056,7 +975,6 @@ func TestUsageDefaultGrantAndOffSwitchInterleaved(t *testing.T) {
 			t.Fatalf("calls %d, %+v %+v", calls, p.Entries, r)
 		}
 	})
-	// A refused turn-on leaves the account off, as it was.
 	t.Run("a refused turn-on keeps the pause", func(t *testing.T) {
 		dir, e := signedInFixture(t, "codex")
 		if err := setAccountUsagePolling(dir, e.ID, false, nil, os.Environ(), func() time.Time { return at }); err != nil {
@@ -1073,10 +991,6 @@ func TestUsageDefaultGrantAndOffSwitchInterleaved(t *testing.T) {
 	})
 }
 
-// A record that cannot be read never locks a person out of "off":
-// --default off replaces it. Nothing else does, and nothing is read while it
-// is damaged. Which grants were default ones is not known any more, so every
-// automatic grant goes with it.
 func TestUsageDefaultOffReplacesAnUnreadableRecord(t *testing.T) {
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	dir, e := signedInFixture(t, "codex")
@@ -1113,7 +1027,6 @@ func TestUsageDefaultOffReplacesAnUnreadableRecord(t *testing.T) {
 	if info, err := os.Stat(path); err != nil || !config.PrivateFile(info) {
 		t.Fatalf("%v %v", info, err)
 	}
-	// Off holds: a worker grants and reads nothing.
 	w := startUsageWorker(t, dir, at)
 	for range 2 {
 		w.advance(accountUsageDefaultCadence + accountUsageDefaultJitter)
@@ -1126,9 +1039,6 @@ func TestUsageDefaultOffReplacesAnUnreadableRecord(t *testing.T) {
 	}
 }
 
-// --default off says what happened. When the switch was saved and only the
-// removal of a default grant failed, it does not say "nothing changed": off
-// is on record, is reported, and nothing is read under it.
 func TestUsageDefaultOffSavedThoughAGrantCouldNotBeRemoved(t *testing.T) {
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	dir, e := signedInFixture(t, "codex")
@@ -1139,7 +1049,6 @@ func TestUsageDefaultOffSavedThoughAGrantCouldNotBeRemoved(t *testing.T) {
 	if err := grantAccountUsageDefault(dir, s, at.Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	// The polling settings are held by another process for the whole command.
 	held, err := lock.AcquireNamed(dir, "usage-polling")
 	if err != nil {
 		t.Fatal(err)
@@ -1160,18 +1069,12 @@ func TestUsageDefaultOffSavedThoughAGrantCouldNotBeRemoved(t *testing.T) {
 	if p, r := usageRecords(t, dir); calls != 0 || !r.Off || len(p.Entries) != 1 {
 		t.Fatalf("calls %d, %+v %+v", calls, p.Entries, r)
 	}
-	// The next review removes what the command could not.
 	accountUsageDefaultReviewGrants(dir, os.Environ(), func() time.Time { return at })
 	if p, r := usageRecords(t, dir); len(p.Entries) != 0 || len(r.Granted) != 0 {
 		t.Fatalf("after the review: %+v %+v", p.Entries, r)
 	}
 }
 
-// The macOS menu rejects a whole panel list reply that carries a
-// usage-updating state it does not know, so panel list sends only the states
-// in the menu's own source, whatever states the dock has. An account that is
-// eligible by default with no grant yet goes out as waiting, and still
-// counts as work for the menu's worker.
 func TestPanelListSendsOnlyUsageStatesTheMenuAccepts(t *testing.T) {
 	src, err := os.ReadFile(filepath.Join("..", "..", "integrations", "macos", "Sources", "KeepgoingMenuCore", "Quota.swift"))
 	if err != nil {
@@ -1188,7 +1091,6 @@ func TestPanelListSendsOnlyUsageStatesTheMenuAccepts(t *testing.T) {
 	for _, s := range menuUsageStates {
 		accepted[s] = true
 	}
-	// Every state the cards can carry, and one no build knows.
 	for _, state := range []string{"off", "unavailable", "paused", "waiting", "enabled", "backoff", "default_pending", "stopped", "example_future_state"} {
 		view := accounts.View{State: "available", Cards: []accounts.Card{{Provider: "codex", Label: "Example", UsageUpdating: &accounts.UsageUpdating{State: state, Text: "Fixture " + state}}}}
 		raw, err := json.Marshal(panelQuotaSummary(dockReport{Accounts: &view}))
@@ -1221,8 +1123,6 @@ func TestPanelListSendsOnlyUsageStatesTheMenuAccepts(t *testing.T) {
 			t.Fatalf("the dock's own card was changed to %q", view.Cards[0].UsageUpdating.State)
 		}
 	}
-	// End to end: a signed-in account with nothing granted is default_pending
-	// on the dock's card and waiting in what panel list sends.
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	dir, _ := signedInFixture(t, "codex")
 	f, err := accounts.Load(dir)
@@ -1237,10 +1137,6 @@ func TestPanelListSendsOnlyUsageStatesTheMenuAccepts(t *testing.T) {
 	}
 }
 
-// A pause records "off" before it removes the grant. With the removal
-// impossible (the polling settings are held throughout), the pause fails,
-// but the account is already marked off: its grant is not read, its card
-// says off and not enabled, and it keeps no worker running.
 func TestUsagePauseRecordsOffBeforeRemovingTheGrant(t *testing.T) {
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	dir, e := signedInFixture(t, "codex")
@@ -1279,10 +1175,6 @@ func TestUsagePauseRecordsOffBeforeRemovingTheGrant(t *testing.T) {
 	}
 }
 
-// Turning updates on makes the grant the person's own by its token, so the
-// change is real, and reported as made, even if the tidying of the default
-// note after it never happens: a default grant that had stopped is replaced,
-// is no longer a default one, and is read.
 func TestUsageEnableOverADefaultGrantIsThePersonsWithoutTheTidying(t *testing.T) {
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	dir, e := signedInFixture(t, "codex")
@@ -1301,7 +1193,6 @@ func TestUsageEnableOverADefaultGrantIsThePersonsWithoutTheTidying(t *testing.T)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// The grant step alone, as if the tidying after it failed.
 	refresh, err := accounts.LoadUsageRefresh(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -1327,7 +1218,6 @@ func TestUsageEnableOverADefaultGrantIsThePersonsWithoutTheTidying(t *testing.T)
 	if calls != 1 || len(p.Entries) != 1 || p.Entries[0].Grant == old || len(r.Reads) != 1 || r.Reads[0].Default {
 		t.Fatalf("calls %d, %+v %+v", calls, p.Entries, r)
 	}
-	// The whole switch, tidying included, leaves no default note or stop.
 	if err := setAccountUsagePolling(dir, e.ID, true, nil, os.Environ(), func() time.Time { return at }); err != nil {
 		t.Fatal(err)
 	}
@@ -1336,10 +1226,6 @@ func TestUsageEnableOverADefaultGrantIsThePersonsWithoutTheTidying(t *testing.T)
 	}
 }
 
-// Default updates that stopped after failures waiting can change are tried
-// again on their own: one read after six hours, which stops them again at
-// once if it fails and clears the stop if it works. A stop for a failure
-// waiting cannot change is never retried by waiting.
 func TestUsageDefaultStopRetriesOnItsOwn(t *testing.T) {
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	dir, e := signedInFixture(t, "codex")
@@ -1356,14 +1242,12 @@ func TestUsageDefaultStopRetriesOnItsOwn(t *testing.T) {
 	if usageReadCannotHeal(first.Reason) {
 		t.Fatalf("fixture failure should be one waiting can change: %+v", first)
 	}
-	// Nothing is read before the wait is over.
 	for w.now().Before(first.At.Add(accountUsageDefaultRetryAfter - time.Hour)) {
 		w.advance(time.Hour)
 	}
 	if n := w.calls.Load(); n != accountUsageDefaultStopAfter {
 		t.Fatalf("read during the wait: %d", n)
 	}
-	// After it, exactly one read; it fails, so they stop again at once.
 	w.advance(2*time.Hour + accountUsageDefaultJitter)
 	w.advance(accountUsageDefaultJitter + time.Second)
 	waitUsage(t, func() bool { return w.calls.Load() == accountUsageDefaultStopAfter+1 })
@@ -1383,8 +1267,6 @@ func TestUsageDefaultStopRetriesOnItsOwn(t *testing.T) {
 	if n := w.calls.Load(); n != accountUsageDefaultStopAfter+1 {
 		t.Fatalf("a failed retry read again within its wait: %d", n)
 	}
-	// The provider answers again: the next retry works, the stop is
-	// cleared and reads go on at the default cadence.
 	w.fail.Store(false)
 	w.advance(2*time.Hour + accountUsageDefaultJitter)
 	w.advance(accountUsageDefaultJitter + time.Second)
@@ -1419,10 +1301,6 @@ func TestUsageDefaultStopRetriesOnItsOwn(t *testing.T) {
 	})
 }
 
-// A card for a provider with no free usage reader says why, by provider, and
-// is never "Updates off" as though a person turned it off: Grok Build
-// (formerly Cursor) has no usage reading at all; Claude Code off macOS arm64
-// has only a paid probe.
 func TestUsageDefaultCardsSayWhyThereIsNoReader(t *testing.T) {
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	if usageDefaultReader("cursor") != usageDefaultNoReader || usageDefaultReader("bb") != usageDefaultNoReader ||
@@ -1449,7 +1327,6 @@ func TestUsageDefaultCardsSayWhyThereIsNoReader(t *testing.T) {
 	if accountUsageDefaultWork(dir, os.Environ(), at) {
 		t.Fatal("a provider with no reader is work for a worker")
 	}
-	// Every card that is not running says why.
 	for _, c := range view.Cards {
 		if c.UsageUpdating.State == "off" && c.UsageUpdating.Reason == "" {
 			t.Fatalf("off without a reason: %+v", c.UsageUpdating)
@@ -1460,8 +1337,6 @@ func TestUsageDefaultCardsSayWhyThereIsNoReader(t *testing.T) {
 	}
 }
 
-// A retry whose wait is over is shown as on by default and pending, and is
-// work for the menu's worker, so a stopped account does not wait for a person.
 func TestUsageDefaultRetryDueIsPendingWork(t *testing.T) {
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	dir, e := signedInFixture(t, "codex")
@@ -1498,7 +1373,6 @@ func TestUsageDefaultRetryDueIsPendingWork(t *testing.T) {
 	if !accountUsageDefaultWork(dir, os.Environ(), later) {
 		t.Fatal("a due retry is not work")
 	}
-	// The review issues the retry, keeping the stop on record until a read works.
 	accountUsageDefaultReviewGrants(dir, os.Environ(), func() time.Time { return later })
 	p2, r := usageRecords(t, dir)
 	if len(p2.Entries) != 1 || p2.Entries[0].Grant == p.Entries[0].Grant || !r.DefaultGrant(e.ID, p2.Entries[0].Grant) || len(r.Stopped) != 1 ||
@@ -1507,9 +1381,6 @@ func TestUsageDefaultRetryDueIsPendingWork(t *testing.T) {
 	}
 }
 
-// A stopped default grant whose program changed after the wait gets a fresh
-// grant with the full failure budget, the same as one changed before it:
-// the stop is cleared, not kept for a one-read retry.
 func TestUsageDefaultChangedSelectionAfterTheWaitIsNotARetry(t *testing.T) {
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	dir, e := signedInFixture(t, "codex")

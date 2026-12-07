@@ -16,9 +16,6 @@ import (
 	"time"
 )
 
-// withPeer fixes what the socket's peer check reports. A test process runs
-// under whatever started it (locally a BB thread), so the real check is
-// covered separately by TestPanelPeerSeesAgentProcess and TestPeerChainAgent.
 func withPeer(t *testing.T, agent bool) {
 	t.Helper()
 	old := panelPeerAgent
@@ -26,9 +23,6 @@ func withPeer(t *testing.T, agent bool) {
 	t.Cleanup(func() { panelPeerAgent = old })
 }
 
-// forgedSession opens a second session on w's person-started panel the way
-// an agent would: its client declares itself a person on the socket, but the
-// system's view of the connecting process is an agent's.
 func forgedSession(t *testing.T, w panelChangeWorld) panelChangeWorld {
 	t.Helper()
 	withPeer(t, true)
@@ -43,8 +37,6 @@ func forgedSession(t *testing.T, w panelChangeWorld) panelChangeWorld {
 	return f
 }
 
-// postRaw sends one change request under rest as the page does and returns
-// the status and body.
 func (w panelChangeWorld) postRaw(t *testing.T, rest, body string) (int, string) {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, w.page+rest, strings.NewReader(body))
@@ -71,10 +63,6 @@ func personOnlyRefused(code int, body string) bool {
 	return code == http.StatusForbidden && strings.Contains(body, "not opened by a person")
 }
 
-// The review's probe: an agent that declares itself a person on the socket
-// of a person-started panel gets a session, but every action that grants or
-// restores authority, or changes builds, routes, accounts or allowances, is
-// refused for it, while the person's own session reaches each one.
 func TestPanelForgedOpenerCannotTakePersonActions(t *testing.T) {
 	person := newPanelChangeWorld(t, true)
 	e := person.entry(t, "docs-site-refresh")
@@ -105,8 +93,6 @@ func TestPanelForgedOpenerCannotTakePersonActions(t *testing.T) {
 		if code, body := forged.postRaw(t, g.rest, g.body); !personOnlyRefused(code, body) {
 			t.Errorf("%s: forged opener got %d %q", g.name, code, body)
 		}
-		// The person's own session is not refused by this rule; whatever it
-		// gets is the endpoint's own answer.
 		if code, body := person.postRaw(t, g.rest, g.body); personOnlyRefused(code, body) {
 			t.Errorf("%s: the person's session was refused as an agent's", g.name)
 		}
@@ -116,8 +102,6 @@ func TestPanelForgedOpenerCannotTakePersonActions(t *testing.T) {
 	}
 }
 
-// Pause and stop lessen activity, and rejecting a handoff request only
-// removes it, so an agent's session keeps them; the person still resumes.
 func TestPanelForgedOpenerKeepsPauseStopAndReject(t *testing.T) {
 	person := newPanelChangeWorld(t, true)
 	e := person.entry(t, "docs-site-refresh")
@@ -148,9 +132,6 @@ func TestPanelForgedOpenerKeepsPauseStopAndReject(t *testing.T) {
 	}
 }
 
-// The real peer check: a child process carrying a BB thread identity
-// connects to a socket; the system's view of the peer marks it an agent,
-// though the child sends nothing about itself.
 func TestPanelPeerSeesAgentProcess(t *testing.T) {
 	if os.Getenv("LOOPTENDER_PEER_HELPER") != "" {
 		c, err := net.Dial("unix", os.Getenv("LOOPTENDER_PEER_HELPER"))
@@ -205,9 +186,6 @@ func containsEnv(env []string, kv string) bool {
 	return false
 }
 
-// fakeProcs stands in for the system's process table. A nil env reads as
-// an empty environment; hidden makes the environment unreadable, as the
-// kernel does for a process that changed user without exec.
 type fakeProcs map[int]struct {
 	ppid, uid int
 	env       []string
@@ -238,7 +216,6 @@ func TestPeerChainAgent(t *testing.T) {
 		broken    bool
 		hidden    bool
 	}
-	// A same-user chain with no marker, longer than the walk's limit.
 	loop := fakeProcs{}
 	for pid := 2; pid < 2+peerAncestorLimit+2; pid++ {
 		loop[pid] = proc{ppid: pid + 1, uid: me, env: []string{"PATH=/bin"}}
@@ -249,13 +226,10 @@ func TestPeerChainAgent(t *testing.T) {
 	}{
 		"person terminal": {fakeProcs{30: proc{20, me, []string{"PATH=/bin"}, false, false}, 20: proc{10, me, []string{"TERM=x"}, false, false}, 10: proc{1, root, nil, false, false}}, false},
 		"agent unset its own variable, parent still carries it": {fakeProcs{30: proc{20, me, []string{"PATH=/bin"}, false, false}, 20: proc{10, me, []string{"BB_THREAD_ID=thr_example"}, false, false}, 10: proc{1, root, nil, false, false}}, true},
-		"empty marker counts":  {fakeProcs{30: proc{1, me, []string{"LOOPTENDER_SUPERVISED_LOOP="}, false, false}}, true},
-		"legacy marker counts": {fakeProcs{30: proc{1, me, []string{"KEEPGOING_SUPERVISED_LOOP=/x"}, false, false}}, true},
-		"unreadable is agent":  {fakeProcs{30: proc{20, me, nil, false, false}, 20: proc{0, 0, nil, true, false}}, true},
-		// macOS Terminal: -zsh under login, which runs as root.
-		"another user's process ends the chain": {fakeProcs{30: proc{20, me, []string{"TERM=x"}, false, false}, 20: proc{10, root, []string{"BB_THREAD_ID=thr_example"}, false, false}, 10: proc{1, root, nil, false, false}}, false},
-		// Linux SSH: shell under the user's sshd session process, whose
-		// environment the kernel hides, under the root sshd monitor.
+		"empty marker counts":                         {fakeProcs{30: proc{1, me, []string{"LOOPTENDER_SUPERVISED_LOOP="}, false, false}}, true},
+		"legacy marker counts":                        {fakeProcs{30: proc{1, me, []string{"KEEPGOING_SUPERVISED_LOOP=/x"}, false, false}}, true},
+		"unreadable is agent":                         {fakeProcs{30: proc{20, me, nil, false, false}, 20: proc{0, 0, nil, true, false}}, true},
+		"another user's process ends the chain":       {fakeProcs{30: proc{20, me, []string{"TERM=x"}, false, false}, 20: proc{10, root, []string{"BB_THREAD_ID=thr_example"}, false, false}, 10: proc{1, root, nil, false, false}}, false},
 		"ssh session under root sshd":                 {fakeProcs{30: proc{20, me, []string{"TERM=x"}, false, false}, 20: proc{10, me, nil, false, true}, 10: proc{1, root, nil, false, false}}, false},
 		"unreadable environment started by this user": {fakeProcs{30: proc{20, me, []string{"TERM=x"}, false, false}, 20: proc{10, me, nil, false, true}, 10: proc{1, me, []string{"TERM=x"}, false, false}}, true},
 		"unreadable environment, parent unreadable":   {fakeProcs{30: proc{20, me, nil, false, true}, 20: proc{0, 0, nil, true, false}}, true},
@@ -272,7 +246,6 @@ func TestPeerChainAgent(t *testing.T) {
 	}
 }
 
-// A connection whose peer the system cannot name counts as an agent's.
 func TestPanelPeerUnknownIsAgent(t *testing.T) {
 	a, b := net.Pipe()
 	defer a.Close()

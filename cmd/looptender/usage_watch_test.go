@@ -12,10 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// usage-watch keeps its setting in the state directory, never in the
-// configuration: the file is unchanged, so an older build's strict decoder
-// still loads it. It is shown by the command, status and doctor, and
-// turned off again.
 func TestUsageWatchIsSetOutsideTheConfiguration(t *testing.T) {
 	f := newDoctorFixture(t)
 	before, err := os.ReadFile(f.config)

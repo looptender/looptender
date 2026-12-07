@@ -9,9 +9,6 @@ import (
 	"testing"
 )
 
-// envContextHereAgent makes the test binary a stand-in Claude Code agent
-// that, in its turn, runs context --here --json and writes the answer to the
-// file it names. Only the stand-in's own script sets it.
 const envContextHereAgent = "LOOPTENDER_TEST_CONTEXT_HERE_AGENT"
 
 func contextHereAgentHelper() {
@@ -28,9 +25,6 @@ func contextHereAgentHelper() {
 	os.Exit(0)
 }
 
-// The outcome sentence for each combination of counted and unchecked loops.
-// "no loop targets this session" is said only when every recorded loop was
-// checked.
 func TestContextHereOutcome(t *testing.T) {
 	loop := func(name string) hereLoop { return hereLoop{Loop: name} }
 	checked := hereSkip{Count: 2, Reason: "its configuration file no longer exists", Verified: true}
@@ -67,8 +61,6 @@ func TestContextHereOutcome(t *testing.T) {
 	}
 }
 
-// The caller sentences say how the caller was identified, and the basis
-// sentences what the search does not cover.
 func TestContextHereFixedSentences(t *testing.T) {
 	for got, want := range map[string]string{
 		hereBBCaller:     "taken from BB_THREAD_ID, which is checked only for its form and not with BB; the working directory is not used.",

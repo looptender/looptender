@@ -24,8 +24,6 @@ import (
 	"github.com/looptender/looptender/internal/userdir"
 )
 
-// isolateRoutePlanEnv isolates every userdir, routes, accounts, and registry
-// path across macOS, Linux, and Windows so tests never touch live user files.
 func isolateRoutePlanEnv(t *testing.T) (root, routesFile, accountsDir, regDir string) {
 	t.Helper()
 	var err error
@@ -132,7 +130,6 @@ func newRoutePlanTestFixture(t *testing.T) *routePlanTestFixture {
 		t.Fatal(err)
 	}
 
-	// Write standard routes.yaml linking to acct1 and acct2.
 	routesYAML := `version: 1
 routes:
   - id: claude-opus
@@ -161,13 +158,11 @@ routes:
 		t.Fatal(err)
 	}
 
-	// Create two registered loops: one following standard routes, one with a custom fallbacks file.
 	projectDir := filepath.Join(root, "example-project")
 	if err := os.MkdirAll(projectDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 
-	// Loop 1: follows standard routes, with confirmed probes in health.json.
 	stdLoopDir := filepath.Join(root, "loops", "alpha")
 	stdStateDir := filepath.Join(stdLoopDir, "state")
 	if err := os.MkdirAll(stdStateDir, 0o700); err != nil {
@@ -219,7 +214,6 @@ loop:
 		t.Fatal(err)
 	}
 
-	// Loop 2: custom fallbacks, primary currently restricted (decline held).
 	ownLoopDir := filepath.Join(root, "loops", "beta")
 	ownStateDir := filepath.Join(ownLoopDir, "state")
 	if err := os.MkdirAll(ownStateDir, 0o700); err != nil {
@@ -330,7 +324,6 @@ loop:
 func TestDockRoutePlanEndpointStandardLoopAndPrivacy(t *testing.T) {
 	fx := newRoutePlanTestFixture(t)
 
-	// 1. GET /api/routes/plan?scope=standard&limited=1
 	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9090/"+fx.token+"/api/routes/plan?scope=standard&limited=1", nil)
 	req.Host = "127.0.0.1:9090"
 	rec := httptest.NewRecorder()
@@ -359,7 +352,6 @@ func TestDockRoutePlanEndpointStandardLoopAndPrivacy(t *testing.T) {
 		t.Fatalf("expected non-empty revision")
 	}
 
-	// Verify opaque handles (32 hex chars, not raw catalog ID) and ZERO private leakage.
 	handleRe := regexp.MustCompile(`^[0-9a-f]{32}$`)
 	if !handleRe.MatchString(plan.Ladder[0].AccountHandle) || plan.Ladder[0].AccountHandle == fx.acct1.ID {
 		t.Fatalf("expected opaque handle, got %q (raw ID %q)", plan.Ladder[0].AccountHandle, fx.acct1.ID)
@@ -374,7 +366,6 @@ func TestDockRoutePlanEndpointStandardLoopAndPrivacy(t *testing.T) {
 		}
 	}
 
-	// 2. GET /api/v1/routes/plan?scope=loop&loop=<beta>&limited=1 -> restricted primary STOPS instead of failing over!
 	reqBeta := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9090/"+fx.token+"/api/v1/routes/plan?scope=loop&loop="+fx.ownLoopKey+"&limited=1", nil)
 	reqBeta.Host = "127.0.0.1:9090"
 	recBeta := httptest.NewRecorder()
@@ -396,7 +387,6 @@ func TestDockRoutePlanEndpointStandardLoopAndPrivacy(t *testing.T) {
 		t.Fatalf("expected restricted primary to stop refusal, got %+v", betaPlan.Simulation)
 	}
 
-	// 3. GET /api/v1/dock includes routeLadder summary matching the planner.
 	reqDock := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9090/"+fx.token+"/"+dockAPIPath, nil)
 	reqDock.Host = "127.0.0.1:9090"
 	recDock := httptest.NewRecorder()
@@ -433,7 +423,6 @@ func TestDockRoutePlanPostDraftReadOnlyAndValidation(t *testing.T) {
 		return r
 	}
 
-	// 1. Valid unsaved draft reorder + disable preview succeeds and NEVER writes routes.yaml.
 	body := `{"scope":"standard","limited":[1],"draft":{"order":["codex-high","claude-opus","claude-headless"],"disabled":["claude-opus"],"newThreadsEnabled":true}}`
 	rec := httptest.NewRecorder()
 	fx.server.ServeHTTP(rec, makePost(body, true))
@@ -458,7 +447,6 @@ func TestDockRoutePlanPostDraftReadOnlyAndValidation(t *testing.T) {
 		t.Fatalf("read-only draft preview mutated routes.yaml on disk!")
 	}
 
-	// 2. Read-only panelHandler (changes == nil) ALSO allows read-only POST /api/routes/plan behind session + panelAllowPost.
 	pState, err := newPanelState(9090, time.Minute, func() time.Time { return fx.now })
 	if err != nil {
 		t.Fatal(err)
@@ -479,7 +467,6 @@ func TestDockRoutePlanPostDraftReadOnlyAndValidation(t *testing.T) {
 		state: pState,
 		guard: newDockGuard(9090),
 		page:  fx.server,
-		// changes intentionally nil (read-only panel)
 	}
 	panelPost := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9090"+pState.pagePath()+"api/routes/plan", strings.NewReader(body))
 	panelPost.Host = "127.0.0.1:9090"
@@ -495,7 +482,6 @@ func TestDockRoutePlanPostDraftReadOnlyAndValidation(t *testing.T) {
 		t.Fatalf("read-only panel POST route plan status = %d, body = %s", panelRec.Code, panelRec.Body.String())
 	}
 
-	// 3. Reject missing fetch metadata / cross-origin POST and oversized Content-Length upfront (403).
 	badOriginRec := httptest.NewRecorder()
 	fx.server.ServeHTTP(badOriginRec, makePost(body, false))
 	if badOriginRec.Code != http.StatusForbidden {
@@ -507,7 +493,6 @@ func TestDockRoutePlanPostDraftReadOnlyAndValidation(t *testing.T) {
 	if overCLRec.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 for oversized Content-Length, got %d", overCLRec.Code)
 	}
-	// Chunked oversized body (ContentLength == -1) is rejected by http.MaxBytesReader (400).
 	chunkedReq := makePost(oversized, true)
 	chunkedReq.ContentLength = -1
 	chunkedRec := httptest.NewRecorder()
@@ -516,7 +501,6 @@ func TestDockRoutePlanPostDraftReadOnlyAndValidation(t *testing.T) {
 		t.Fatalf("expected 400 for oversized chunked body, got %d", chunkedRec.Code)
 	}
 
-	// 4. Reject partial draft orders, loop primary move/disable, malformed drafts, unknown/duplicate keys, and out-of-range ranks (400).
 	badBodies := []string{
 		`{"scope":"standard","draft":{"order":["codex-high"]}}`,
 		`{"scope":"standard","draft":{"order":["injected-unknown-route","claude-opus","claude-headless"]}}`,
@@ -537,7 +521,6 @@ func TestDockRoutePlanPostDraftReadOnlyAndValidation(t *testing.T) {
 		}
 	}
 
-	// 5. Reject unknown loop handle with 404 and bad query params with 400.
 	notFoundReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9090/"+fx.token+"/api/routes/plan?scope=loop&loop=l000000000000", nil)
 	notFoundReq.Host = "127.0.0.1:9090"
 	nfRec := httptest.NewRecorder()
@@ -559,8 +542,6 @@ func TestDockRoutePlanFailClosedArchiveAndProbeFreshness(t *testing.T) {
 	fx := newRoutePlanTestFixture(t)
 	stdStateDir := filepath.Join(fx.root, "loops", "alpha", "state")
 
-	// 1. Future-skewed probe (+10m), stale ProbeOK (-7h > 6h default TTL),
-	//    and stale unknown-reset rate_limit (-7h) are all ignored/expired cleanly.
 	staleHealth := &health.Registry{
 		Candidates: map[string]*health.Entry{
 			"claude-opus":     {Last: &probe.Result{At: fx.now.Add(10 * time.Minute), OK: true}},
@@ -587,7 +568,6 @@ func TestDockRoutePlanFailClosedArchiveAndProbeFreshness(t *testing.T) {
 		}
 	}
 
-	// Fresh unknown-reset rate_limit (-10m) stays active as limit_unknown.
 	freshRL := &health.Registry{
 		Candidates: map[string]*health.Entry{
 			"claude-opus":     {Last: &probe.Result{At: fx.now.Add(-5 * time.Minute), OK: true}},
@@ -606,8 +586,6 @@ func TestDockRoutePlanFailClosedArchiveAndProbeFreshness(t *testing.T) {
 		t.Fatalf("expected fresh unknown-reset rate_limit active as limit_unknown, got %+v", planFresh.Ladder[2])
 	}
 
-	// 2. Corrupt archive.json on the standard-following loop fails closed:
-	//    the loop is excluded from standard Usage.Loops and probe aggregation.
 	if err := os.WriteFile(filepath.Join(stdStateDir, control.ArchiveFileName), []byte("{corrupt-json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -626,7 +604,6 @@ func TestDockRoutePlanFailClosedArchiveAndProbeFreshness(t *testing.T) {
 func TestDockRoutePlanSwitchAtAndAccountQuota(t *testing.T) {
 	fx := newRoutePlanTestFixture(t)
 
-	// Re-write standard routes.yaml with switch_at on claude-opus (0.85) and codex-high (0.90).
 	routesYAML := `version: 1
 routes:
   - id: claude-opus
@@ -656,7 +633,6 @@ routes:
 		t.Fatal(err)
 	}
 
-	// Publish fresh Claude quota (88% used) for acct1 and fresh Codex quota (42% used) for acct2.
 	f, err := accounts.Load(fx.accountsDir)
 	if err != nil {
 		t.Fatal(err)
@@ -691,7 +667,6 @@ routes:
 		t.Fatalf("PublishQuota: %v", err)
 	}
 
-	// 1. GET /api/routes/plan exposes switchAt and live usedPercent from saved caches.
 	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9090/"+fx.token+"/api/routes/plan?scope=standard&limited=1", nil)
 	req.Host = "127.0.0.1:9090"
 	rec := httptest.NewRecorder()
@@ -716,7 +691,6 @@ routes:
 		t.Fatalf("unexpected threshold simulation: %+v", plan.Simulation)
 	}
 
-	// 2. POST /api/routes/plan with draft.switchAt previews lowering codex-high threshold below its 42% live usage.
 	post := func(body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9090/"+fx.token+"/api/routes/plan", strings.NewReader(body))
 		r.Host = "127.0.0.1:9090"
@@ -744,7 +718,6 @@ routes:
 		t.Fatalf("expected codex-high skipped at 42%% >= 40%% switch_at and claude-headless to win, got %+v", draftPlan.Simulation)
 	}
 
-	// Reject malformed draft.switchAt payloads (null, non-number, out-of-range, unknown ID, duplicate keys).
 	for _, bad := range []string{
 		`{"scope":"standard","draft":{"switchAt":{"claude-opus":null}}}`,
 		`{"scope":"standard","draft":{"switchAt":{"claude-opus":"0.85"}}}`,
@@ -761,8 +734,6 @@ routes:
 		}
 	}
 
-	// 3. tickAccountQuota reads the saved local caches read-only without spawning CLIs,
-	//    and fails closed when readings become stale or provider is unsupported (antigravity).
 	oldDir, oldNow := usageWatchAccountsDir, accountQuotaNow
 	usageWatchAccountsDir = fx.accountsDir
 	accountQuotaNow = func() time.Time { return fx.now }
@@ -782,7 +753,6 @@ routes:
 	if _, okBad := tickAccountQuota("not-a-valid-id"); okBad {
 		t.Fatal("expected invalid account ID to fail closed")
 	}
-	// Antigravity quota views must fail closed in quotaViewToProbeUsage.
 	agAt := fx.now.Add(-5 * time.Minute)
 	agQV := accounts.QuotaView{
 		State:       "reported",
@@ -800,7 +770,6 @@ routes:
 	if _, okAG := quotaViewToProbeUsage("antigravity", agQV, fx.now); okAG {
 		t.Fatal("expected quotaViewToProbeUsage to fail closed for antigravity")
 	}
-	// Antigravity usedPercent in routeplan filters by model family (never mixes 3p and gemini).
 	agEntry := accounts.Entry{ID: "ag111111111111111111111111111111", Label: "AG", Provider: "antigravity"}
 	agCat := &accounts.File{Entries: []accounts.Entry{agEntry}}
 	agMap := buildRoutePlanAccountMap(agCat, accounts.View{}, map[string]accounts.QuotaView{agEntry.ID: agQV}, nil, fx.now)
@@ -820,12 +789,10 @@ routes:
 	if unknownRung.UsedPercent != nil {
 		t.Fatalf("expected unknown antigravity model family to omit usedPercent, got %v", *unknownRung.UsedPercent)
 	}
-	// Advance past Codex 30m freshness -> Codex reading becomes stale and fails closed.
 	accountQuotaNow = func() time.Time { return fx.now.Add(40 * time.Minute) }
 	if _, okStale := tickAccountQuota(fx.acct2.ID); okStale {
 		t.Fatal("expected stale Codex quota reading (>30m) to fail closed")
 	}
-	// Advance past window reset -> both Claude and Codex windows ended -> fail closed.
 	accountQuotaNow = func() time.Time { return fx.now.Add(3 * time.Hour) }
 	if _, okEnded := tickAccountQuota(fx.acct1.ID); okEnded {
 		t.Fatal("expected ended Claude window to fail closed")

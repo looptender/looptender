@@ -20,33 +20,18 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
-// presenceChecker is the operating system's user-presence check (on macOS,
-// LocalAuthentication's device-owner check: Touch ID, or the login password
-// where Touch ID is unavailable). Granting a local claim asks it: in the
-// dock, in addition to the person's click; a terminal never grants.
-// Removing authority never asks it.
-//
-// The checker only carries a challenge to the check and its reply back.
-// Whether a reply counts is decided by confirmPresence, which issues the
-// challenge and verifies the reply; a checker cannot approve by itself.
 type presenceChecker interface {
-	// Available says why this machine and build cannot ask, or nil.
 	Available() error
-	// Ask puts the challenge to the person and returns the check's reply.
 	Ask(ctx context.Context, ch presenceRequest) (presenceReply, error)
 }
 
-// Protocol looptender-presence-v1, shared with the macOS helper in
-// integrations/macos/Sources/LooptenderPresence. The key is one-time and is
-// sent only after the helper's code signature was verified.
 const (
 	presenceProtocol  = "looptender-presence-v1"
 	presenceConfirmed = "confirmed"
-	presenceTTL       = 2 * time.Minute // room for the system prompt
+	presenceTTL       = 2 * time.Minute
 	presenceReasonMax = 512
 )
 
-// presenceRequest is what the helper reads.
 type presenceRequest struct {
 	V      int    `json:"v"`
 	Digest string `json:"digest"`
@@ -55,7 +40,6 @@ type presenceRequest struct {
 	Reason string `json:"reason"`
 }
 
-// presenceReply is what the helper writes.
 type presenceReply struct {
 	V       int    `json:"v"`
 	Digest  string `json:"digest"`
@@ -64,15 +48,12 @@ type presenceReply struct {
 	MAC     string `json:"mac"`
 }
 
-// presenceMAC binds an outcome to one request digest and one challenge.
 func presenceMAC(key []byte, digest, nonce, outcome string) string {
 	m := hmac.New(sha256.New, key)
 	m.Write([]byte(presenceProtocol + "\n" + digest + "\n" + nonce + "\n" + outcome))
 	return hex.EncodeToString(m.Sum(nil))
 }
 
-// presenceChallenge is one question to the check, for one request digest.
-// It verifies one reply, once, before it expires.
 type presenceChallenge struct {
 	req     presenceRequest
 	key     []byte
@@ -110,10 +91,6 @@ var (
 	errPresenceMalformed = errors.New("presence reply is malformed")
 )
 
-// verify accepts r only when it answers this challenge (same digest, same
-// nonce, a MAC under this challenge's key), says confirmed, arrives before
-// the challenge expires and is the first reply verified. The challenge is
-// spent by the first call, whatever its result.
 func (c *presenceChallenge) verify(r presenceReply, now time.Time) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -146,22 +123,16 @@ func decodePresenceReply(b []byte) (presenceReply, error) {
 	return r, nil
 }
 
-// presenceUnavailable says why no check can be asked here.
 type presenceUnavailable struct{ why string }
 
 func (e *presenceUnavailable) Error() string { return e.why }
 
 var errNoPresence error = &presenceUnavailable{"this platform has no presence helper"}
 
-// errNoPresenceGrant refuses every grant in the dock
-// while no presence check can be asked. Granting fails closed.
 func errNoPresenceGrant(why error) string {
 	return fmt.Sprintf("Granting a local claim needs the operating system's Touch ID or password check, and its helper is not installed or not usable here (%v). Nothing was changed. Withdrawing and rejecting still work without it.", why)
 }
 
-// confirmPresence asks the check about the request with this digest and
-// returns nil only for a fresh, single-use, verified confirmation of that
-// digest. Any other result, including an unavailable check, is a refusal.
 func confirmPresence(ctx context.Context, p presenceChecker, digest string, q control.LocalEnrollRequest, now func() time.Time) error {
 	if err := p.Available(); err != nil {
 		return &presenceUnavailable{err.Error()}
@@ -179,8 +150,6 @@ func confirmPresence(ctx context.Context, p presenceChecker, digest string, q co
 	return ch.verify(r, now())
 }
 
-// noPresence is every platform without a helper, and a darwin build that
-// pins none. Every grant is refused (fail closed).
 type noPresence struct{ why error }
 
 func (n noPresence) Available() error {
@@ -193,16 +162,8 @@ func (n noPresence) Ask(context.Context, presenceRequest) (presenceReply, error)
 	return presenceReply{}, n.Available()
 }
 
-// localPresence is the platform's check (presence_helper_darwin.go,
-// presence_helper_other.go). It is replaced only by tests, with a fake
-// defined in a _test.go file. No flag, environment variable or
-// configuration selects it.
 var localPresence presenceChecker = platformPresence()
 
-// presenceReason is shown in the system prompt: what is granted, to whom,
-// the start of the digest the dock showed, and the loop's runtime. The
-// digest comes before the runtime, and a long runtime keeps its end (the
-// loop's own directories), so the prompt always names the request.
 func presenceReason(q control.LocalEnrollRequest, digest string) string {
 	who := cutRunes(q.Principal, 128)
 	if who == "" {
@@ -211,7 +172,6 @@ func presenceReason(q control.LocalEnrollRequest, digest string) string {
 	return "looptender: " + q.Action + " " + who + " (request " + digest[:16] + ") as local owner of " + tailRunes(q.Coordinator.Runtime, 200)
 }
 
-// cutRunes keeps at most max bytes of s from its start, on a rune boundary.
 func cutRunes(s string, max int) string {
 	if len(s) <= max {
 		return s
@@ -222,8 +182,6 @@ func cutRunes(s string, max int) string {
 	return s[:max]
 }
 
-// tailRunes keeps at most max bytes of s from its end, on a rune boundary,
-// marking the cut with a leading ellipsis.
 func tailRunes(s string, max int) string {
 	if len(s) <= max {
 		return s
@@ -235,8 +193,6 @@ func tailRunes(s string, max int) string {
 	return "…" + s[i:]
 }
 
-// parsePresencePins reads the build's pinned helper code hashes. Anything
-// malformed pins nothing, so a bad build trusts no helper.
 func parsePresencePins(s string) []string {
 	if s == "" {
 		return nil

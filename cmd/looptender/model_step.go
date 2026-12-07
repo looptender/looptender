@@ -15,9 +15,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// model-step turns the model step-down on or off for a loop, or shows it.
-// Like usage-watch, the setting is a record in the state directory, never
-// a key of the configuration.
 func modelStepCommand(e env, args []string) int {
 	fs := flag.NewFlagSet("model-step", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -54,9 +51,6 @@ func modelStepCommand(e env, args []string) int {
 		}
 	}
 	if *off || setting != nil {
-		// It changes the owner's live conversation: the owner's check, under
-		// the control lock, and never from the supervised conversation or
-		// anything its supervisor started, as for resume.
 		caller := os.Getenv("BB_THREAD_ID")
 		if err := checkHoldClearer(cfg, caller); err != nil {
 			e.errf("model-step refused: %v", err)
@@ -75,8 +69,6 @@ func modelStepCommand(e env, args []string) int {
 				return err
 			}
 			if setting == nil {
-				// Off cancels a pending step-back: the conversation stays on
-				// the model it is on.
 				if rec, _ := state.LoadModelStep(dir); rec != nil && !rec.Failed {
 					stayed = rec.To
 				}
@@ -113,11 +105,8 @@ func modelStepCommand(e env, args []string) int {
 	return exitOK
 }
 
-// errModelStepNoControlChange ends the control update without writing it:
-// the setting is its own record; the lock is held only for the owner check.
 var errModelStepNoControlChange = errors.New("no control change")
 
-// modelStepView is the setting and any step in force, as status says them.
 type modelStepView struct {
 	Models     []string         `json:"models,omitempty"`
 	Unreadable bool             `json:"unreadable,omitempty"`

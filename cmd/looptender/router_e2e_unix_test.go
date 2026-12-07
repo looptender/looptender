@@ -225,7 +225,6 @@ func TestRouterEndToEndCLIAndStandin(t *testing.T) {
 		t.Fatalf("unexpected upstream records (secret header must be stripped): %+v", recs)
 	}
 
-	// Verify router status reports enabled, answering, pointed=1, hasFrontCert=true.
 	code, stdout, stderr = runRouterCLI(t, "status", "--dir", routerDir, "--json")
 	if code != exitOK {
 		t.Fatalf("router status failed: %d %s", code, stderr)
@@ -238,7 +237,6 @@ func TestRouterEndToEndCLIAndStandin(t *testing.T) {
 		t.Fatalf("unexpected router status: %+v", st)
 	}
 
-	// Turn router off and confirm fixture settings file is restored cleanly.
 	code, stdout, stderr = runRouterCLI(t, "off", "--dir", routerDir)
 	if code != exitOK || !strings.Contains(stdout, "router: off") {
 		t.Fatalf("router off failed: %d %q %q", code, stdout, stderr)

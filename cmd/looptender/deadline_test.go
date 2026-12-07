@@ -26,8 +26,6 @@ func TestDeadlineCLIHoldResumeAndStatus(t *testing.T) {
 	if got := f.tick(); got["action"] != "await_user" {
 		t.Fatalf("deadline did not hold: %v", got)
 	}
-	// Enable still cannot bypass the deadline. Resume now refuses before
-	// clearing the hold, including when the caller would retain stop.
 	if code, _, err := f.run("enable"); code != 0 {
 		t.Fatal(err)
 	}
@@ -55,7 +53,6 @@ func TestDeadlineCLIHoldResumeAndStatus(t *testing.T) {
 	if f.read("calls") != "" || f.read("probes") != "" {
 		t.Fatal("expired loop called providers")
 	}
-	// A config edit alone retains the hold; explicit resume is still needed.
 	write(t, f.cfg, string(original), 0600)
 	if got := f.tick(); got["reason"] != "awaiting user" {
 		t.Fatalf("edit reopened: %v", got)

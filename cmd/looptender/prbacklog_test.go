@@ -52,8 +52,6 @@ func TestPRBacklogCLIValidationAndHelp(t *testing.T) {
 	if !strings.Contains(out.String(), "pr-backlog") {
 		t.Fatal("tool not discoverable")
 	}
-	// Use an explicitly injected bounded response; dispatch validation must not
-	// load a loop configuration or invoke gh for missing required options.
 	out.Reset()
 	if run(context.Background(), []string{"pr-backlog"}, &out, &out) != exitUsage || !strings.Contains(out.String(), "pr-backlog:") {
 		t.Fatal(out.String())

@@ -65,7 +65,6 @@ func TestStatusSharedAccountWarningAndPrivacy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Shared login fingerprint for Alpha and Alpha Mirror.
 	sharedFP := accounts.LoginFingerprint(cat, "claude-code", "shared@example.com")
 	otherFP := accounts.LoginFingerprint(cat, "claude-code", "other@example.com")
 	if err := accounts.RecordLogin(accountsDir, eA.ID, sharedFP, now.Add(-30*time.Minute)); err != nil {
@@ -104,7 +103,6 @@ func TestStatusSharedAccountWarningAndPrivacy(t *testing.T) {
 	publish(eA, now.Add(-3*time.Minute), 88, 35)
 	publish(eB, now.Add(-5*time.Minute), 22, 20)
 
-	// Loop 1 alone on Alpha.
 	cfgPath1, state1 := writeTestLoopConfig(t, filepath.Join(root, "loops", "loop-alpha-1"), "loop-alpha-1", eA.ID)
 	if _, err := registry.Add(regDir, "loop-alpha-1", cfgPath1, state1); err != nil {
 		t.Fatal(err)
@@ -139,8 +137,6 @@ func TestStatusSharedAccountWarningAndPrivacy(t *testing.T) {
 		t.Fatalf("single-loop status should not warn about sharing:\n%s", txtOut)
 	}
 
-	// Add loop-alpha-2 (observed on Alpha Mirror via shared login fingerprint),
-	// loop-alpha-3 (stated Alpha), and loop-alpha-archived (archived; must not count).
 	cfgPath2, state2 := writeTestLoopConfig(t, filepath.Join(root, "loops", "loop-alpha-2"), "loop-alpha-2", "")
 	if _, err := registry.Add(regDir, "loop-alpha-2", cfgPath2, state2); err != nil {
 		t.Fatal(err)
@@ -159,8 +155,6 @@ func TestStatusSharedAccountWarningAndPrivacy(t *testing.T) {
 	if _, _, err := control.ArchiveLoop(stateArch, "retired", now.Add(-time.Hour), nil); err != nil {
 		t.Fatal(err)
 	}
-	// Corrupt archive.json (with valid control.json) and existing archive.json +
-	// corrupt control.json must BOTH fail closed and be excluded from active sharing.
 	cfgCorruptArch, stateCorruptArch := writeTestLoopConfig(t, filepath.Join(root, "loops", "loop-corrupt-arch"), "loop-corrupt-arch", eA.ID)
 	if _, err := registry.Add(regDir, "loop-corrupt-arch", cfgCorruptArch, stateCorruptArch); err != nil {
 		t.Fatal(err)
@@ -182,9 +176,6 @@ func TestStatusSharedAccountWarningAndPrivacy(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Verify symlink normalization and duplicate-match prevention against regDir:
-	// passing cfg1 with a symlinked state_dir must resolve to the same loop and
-	// never double-count loop-alpha-1.
 	t.Run("symlink_normalization", func(t *testing.T) {
 		symlinkRoot := filepath.Join(root, "symlink-loops")
 		if err := os.Symlink(filepath.Join(root, "loops"), symlinkRoot); err != nil {
@@ -212,8 +203,6 @@ func TestStatusSharedAccountWarningAndPrivacy(t *testing.T) {
 		}
 	})
 
-	// Verify unregistered ad-hoc loop (`looptender status -c ...`) sharing Alpha
-	// sees the 3 registered active loops without erroring.
 	adhocCfgPath, _ := writeTestLoopConfig(t, filepath.Join(root, "adhoc-loop"), "loop-adhoc", eA.ID)
 	adhocCfg, err := config.Load(adhocCfgPath)
 	if err != nil {
@@ -291,7 +280,6 @@ func TestStatusSharedAccountWarningAndPrivacy(t *testing.T) {
 		}
 	}
 
-	// Fail open when catalog or registry is unreadable: status succeeds with nil AccountShare.
 	catPath := filepath.Join(accountsDir, accounts.FileName)
 	origCat, err := os.ReadFile(catPath)
 	if err != nil {
@@ -395,7 +383,6 @@ func TestDockSharedAccountNeedsDeduplicatedPerAccount(t *testing.T) {
 	publish(eA, now.Add(-2*time.Minute), 91)
 	publish(eB, now.Add(-4*time.Minute), 18)
 
-	// Register 3 active loops on Shared Claude (eA) + 1 archived loop.
 	for _, name := range []string{"loop-one", "loop-two", "loop-three"} {
 		cfgPath, stDir := writeTestLoopConfig(t, filepath.Join(root, "loops", name), name, eA.ID)
 		if _, err := registry.Add(regDir, name, cfgPath, stDir); err != nil {
@@ -424,7 +411,6 @@ func TestDockSharedAccountNeedsDeduplicatedPerAccount(t *testing.T) {
 	if len(report.AccountUse) != 2 {
 		t.Fatalf("expected 2 AccountUse entries, got %d (%+v)", len(report.AccountUse), report.AccountUse)
 	}
-	// Strictly ONE deduplicated SharedAccountNeeds entry for 3 loops on one account.
 	if len(report.SharedAccountNeeds) != 1 {
 		t.Fatalf("expected strictly 1 deduplicated SharedAccountNeed, got %d (%+v)", len(report.SharedAccountNeeds), report.SharedAccountNeeds)
 	}
@@ -432,7 +418,6 @@ func TestDockSharedAccountNeedsDeduplicatedPerAccount(t *testing.T) {
 	if sh.Code != "shared_near_limit" || sh.Label != "Shared Claude" || len(sh.Loops) != 3 {
 		t.Fatalf("unexpected SharedAccountNeed: %+v", sh)
 	}
-	// Privacy: AccountUse and SharedAccountNeeds JSON never carry raw catalog IDs or dirs.
 	privBytes, err := json.Marshal(struct {
 		AccountUse         any `json:"accountUse"`
 		SharedAccountNeeds any `json:"sharedAccountNeeds"`

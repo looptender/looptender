@@ -17,10 +17,6 @@ const (
 	accessSearch uint32 = 1
 )
 
-// doctorStateAccess asks the OS about permissions without writing data,
-// creating a directory, acquiring locks, or altering control holds.
-// Atomic records need directory access; only append/lock files need direct
-// file access. An access check is not a guarantee that a later write succeeds.
 func doctorStateAccess(r *doctorReport, dir string, check func(string, uint32) error) {
 	const id = "state.write_access"
 	p, err := filepath.Abs(dir)
@@ -42,8 +38,6 @@ func doctorStateAccess(r *doctorReport, dir string, check func(string, uint32) e
 			doctorAccessResult(r, id, err, "")
 			return
 		}
-		// Do not climb past a dangling symlink and claim its parent can
-		// create the configured directory through that broken link.
 		if _, linkErr := os.Lstat(p); linkErr == nil {
 			r.add(id, "error", "Runtime directory path contains an unresolved symbolic link.", "Review the configured state directory and its symlink targets.")
 			return
@@ -73,7 +67,7 @@ func doctorStateAccess(r *doctorReport, dir string, check func(string, uint32) e
 		path := filepath.Join(p, file.name)
 		info, err := os.Lstat(path)
 		if errors.Is(err, os.ErrNotExist) {
-			continue // Creating these files is covered by the directory check.
+			continue
 		}
 		fileID := "state." + file.name + ".write_access"
 		if err != nil {

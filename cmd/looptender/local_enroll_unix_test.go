@@ -17,8 +17,6 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
-// asPerson removes every caller identity, as an ordinary terminal has none.
-// Setting a variable to "" is not removing it: present-but-empty counts.
 func asPerson(t *testing.T) {
 	t.Helper()
 	for _, name := range completionMarkers {
@@ -27,8 +25,6 @@ func asPerson(t *testing.T) {
 	}
 }
 
-// fakePresence stands in for the OS user-presence check: a person who
-// confirms (ok) or cancels, answering the challenge it is given.
 type fakePresence struct {
 	available, ok bool
 	asked         *int
@@ -59,14 +55,9 @@ func withPresence(t *testing.T, p presenceChecker) {
 	t.Cleanup(func() { localPresence = old })
 }
 
-// unenrolledCoordinator is the fictional Antigravity coordinator of
-// assignment_local_test.go before any claim exists: a disabled loop with an
-// ownerless control record that already carries a person's pause and note.
 func unenrolledCoordinator(t *testing.T) localCoordinator {
 	t.Helper()
 	asPerson(t)
-	// A grant (through the dock, see approve) needs the OS presence check;
-	// these tests model a machine that has one and a person who confirms.
 	withPresence(t, fakePresence{available: true, ok: true})
 	c := localCoordinatorFixture(t)
 	c.inc = ""
@@ -86,8 +77,6 @@ func (c localCoordinator) control(t *testing.T) []byte {
 var requestDigest = regexp.MustCompile(`digest:  ([0-9a-f]{64})`)
 var printedInc = regexp.MustCompile(`Incarnation .*: ([0-9a-f]{32})`)
 
-// file files a request as the coordinator agent would (from a BB thread) and
-// returns the digest a person approves.
 func (c localCoordinator) file(t *testing.T, args ...string) string {
 	t.Helper()
 	t.Setenv("BB_THREAD_ID", "thr_example_coordinator")
@@ -100,9 +89,6 @@ func (c localCoordinator) file(t *testing.T, args ...string) string {
 	return m[1]
 }
 
-// approve approves as a person: a withdrawal at an ordinary terminal, and
-// a grant the way the dock applies it after a person's click on this
-// digest (panelGrant), since a terminal never grants.
 func (c localCoordinator) approve(t *testing.T, digest string, want int) string {
 	t.Helper()
 	var code int
@@ -154,7 +140,6 @@ func TestLocalEnrollAgentCannotApprove(t *testing.T) {
 	c := unenrolledCoordinator(t)
 	digest := c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
 	before := c.control(t)
-	// Present counts, even empty, and the legacy marker counts too.
 	for _, kv := range [][2]string{
 		{"BB_THREAD_ID", "thr_example_coordinator"}, {"BB_THREAD_ID", ""},
 		{control.SupervisedLoopVar, "example-coordinator"}, {control.SupervisedLoopVar, ""},
@@ -172,7 +157,6 @@ func TestLocalEnrollAgentCannotApprove(t *testing.T) {
 			t.Fatalf("%s=%q: refused approval changed state", kv[0], kv[1])
 		}
 	}
-	// The request is still there for the person.
 	out := c.approve(t, digest, exitOK)
 	m := printedInc.FindStringSubmatch(out)
 	o := c.owner(t)
@@ -185,13 +169,10 @@ func TestLocalEnrollAgentCannotApprove(t *testing.T) {
 	if c.pending() != 0 {
 		t.Fatal("approved request not consumed")
 	}
-	// Replay of a consumed request is refused.
 	c.approve(t, digest, exitFailed)
 	c.stopWorks(t, o.Incarnation)
 }
 
-// The reviewer's rewrite probe: the person is shown an advance; the agent
-// rewrites the file under the same id; the shown digest no longer approves.
 func TestLocalEnrollApprovalBindsShownContent(t *testing.T) {
 	c := unenrolledCoordinator(t)
 	first := c.enroll(t)
@@ -214,7 +195,6 @@ func TestLocalEnrollApprovalBindsShownContent(t *testing.T) {
 	if string(c.control(t)) != string(before) {
 		t.Fatal("swapped request was applied")
 	}
-	// The swapped content has its own digest, which the person never saw.
 	_, shown, _ = c.run(t, "local", "enroll", "--show")
 	if strings.Contains(shown, digest) || !strings.Contains(shown, "example-intruder") {
 		t.Fatalf("show after swap: %s", shown)
@@ -224,7 +204,6 @@ func TestLocalEnrollApprovalBindsShownContent(t *testing.T) {
 func TestLocalEnrollStaleRequest(t *testing.T) {
 	c := unenrolledCoordinator(t)
 
-	// A configuration edit after filing.
 	digest := c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
 	raw, _ := os.ReadFile(c.cfg)
 	write(t, c.cfg, string(raw)+"# fictional edit\n", 0600)
@@ -234,7 +213,6 @@ func TestLocalEnrollStaleRequest(t *testing.T) {
 		t.Fatal("stale request changed control")
 	}
 
-	// A control write after filing.
 	digest = c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
 	write(t, filepath.Join(c.runtime, control.FileName), strings.Replace(string(before), `"stop":false`, `"stop":true`, 1), 0600)
 	c.approve(t, digest, exitFailed)
@@ -242,7 +220,6 @@ func TestLocalEnrollStaleRequest(t *testing.T) {
 		t.Fatal("stale approval enrolled")
 	}
 
-	// Approving one request makes every other pending one stale.
 	a := c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
 	b := c.file(t, "--principal", "example-other", "--enrollment-ref", "example:decision")
 	c.approve(t, b, exitOK)
@@ -252,7 +229,6 @@ func TestLocalEnrollStaleRequest(t *testing.T) {
 	c.approve(t, a, exitFailed)
 }
 
-// A later filing never replaces a pending request a person is looking at.
 func TestLocalEnrollRequestsAreImmutable(t *testing.T) {
 	c := unenrolledCoordinator(t)
 	c.enroll(t)
@@ -265,8 +241,6 @@ func TestLocalEnrollRequestsAreImmutable(t *testing.T) {
 	if _, err := control.DecodeLocalControl(c.control(t)); err == nil {
 		t.Fatal("withdrawal not applied")
 	}
-	// Bounded: at the limit, grant filing is refused and nothing is
-	// replaced, but a withdrawal is never blocked by an agent's filings.
 	c.enroll(t)
 	for i := 0; i < control.LocalEnrollPendingLimit; i++ {
 		c.file(t, "--advance")
@@ -280,7 +254,6 @@ func TestLocalEnrollRequestsAreImmutable(t *testing.T) {
 	if again := c.file(t, "--withdraw"); again != wd || c.pending() != control.LocalEnrollPendingLimit+1 {
 		t.Fatal("an identical withdrawal was filed twice", c.pending())
 	}
-	// A person frees a grant slot by rejecting one.
 	var first pendingEnroll
 	for _, p := range pendingEnrollRequests(c.runtime) {
 		if p.Action == control.LocalAdvance {
@@ -318,15 +291,12 @@ func TestLocalEnrollWithdrawThenWriteRefused(t *testing.T) {
 	if g, _ := control.LoadGoal(c.runtime); g != nil {
 		t.Fatal("refused goal write saved a goal")
 	}
-	// Withdrawn, there is no claim to advance; a new enrollment is needed.
 	t.Setenv("BB_THREAD_ID", "thr_example_coordinator")
 	if code, _, _ := c.run(t, "local", "enroll", "--request", "--advance"); code == exitOK {
 		t.Fatal("advance filed without a claim")
 	}
 }
 
-// Withdrawal only removes authority, so a person can always do it: after
-// the adapter changed, and with no loadable configuration at all.
 func TestLocalEnrollWithdrawNeedsNoBinding(t *testing.T) {
 	c := unenrolledCoordinator(t)
 	c.enroll(t)
@@ -339,7 +309,6 @@ func TestLocalEnrollWithdrawNeedsNoBinding(t *testing.T) {
 		}
 	}
 	write(t, c.cfg, strings.Join(keep, "\n"), 0600)
-	// An advance needs the binding and is refused; a withdrawal is not.
 	t.Setenv("BB_THREAD_ID", "thr_example_coordinator")
 	if code, _, _ := c.run(t, "local", "enroll", "--request", "--advance"); code == exitOK {
 		t.Fatal("advance filed for a non-antigravity loop")
@@ -350,7 +319,6 @@ func TestLocalEnrollWithdrawNeedsNoBinding(t *testing.T) {
 		t.Fatal("withdrawal after an adapter change not applied")
 	}
 
-	// No configuration at all: the runtime alone.
 	d := unenrolledCoordinator(t)
 	d.enroll(t)
 	if err := os.Remove(d.cfg); err != nil {
@@ -395,7 +363,6 @@ func TestLocalEnrollAdvanceAndReenrollRaiseGeneration(t *testing.T) {
 	if m == nil || re.Incarnation != m[1] || re.Incarnation == first.Incarnation || re.Generation != 3 || re.Principal != "example-coordinator" {
 		t.Fatalf("re-enroll: %+v out=%s", re, out)
 	}
-	// The old incarnation no longer saves a hold or binds a write; the new one does.
 	var sink strings.Builder
 	if code := localRuntimeCommand(env{ctx: t.Context(), stdout: &sink, stderr: &sink}, []string{"stop", "--local-runtime", c.runtime, "--incarnation", first.Incarnation}); code == exitOK {
 		t.Fatal("old incarnation still holds the claim")
@@ -431,7 +398,6 @@ func TestLocalEnrollPreconditions(t *testing.T) {
 			}
 		})
 	}
-	// Only an antigravity loop can be enrolled.
 	t.Run("process adapter", func(t *testing.T) {
 		c := unenrolledCoordinator(t)
 		raw, _ := os.ReadFile(c.cfg)
@@ -448,7 +414,6 @@ func TestLocalEnrollPreconditions(t *testing.T) {
 			t.Fatalf("process-adapter enrollment: %d %s", code, e)
 		}
 	})
-	// A loop that becomes enabled between filing and approval is refused under the lock.
 	c := unenrolledCoordinator(t)
 	digest := c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
 	raw := strings.Replace(string(c.control(t)), `"enabled":false`, `"enabled":true`, 1)
@@ -479,11 +444,6 @@ func TestEnrollLocalCopiesGatesVerbatim(t *testing.T) {
 	}
 }
 
-// A terminal never grants (the coordinator's decision of 2026-12-06, from the
-// owner's words "dock plus touch id"): enroll,
-// advance and re-enroll are refused with a pointer to the dock, without
-// asking the presence check even where one would confirm, and change
-// nothing. Withdraw and reject still work there and ask nothing.
 func TestLocalEnrollTerminalNeverGrants(t *testing.T) {
 	c := unenrolledCoordinator(t)
 	asked := 0
@@ -501,18 +461,15 @@ func TestLocalEnrollTerminalNeverGrants(t *testing.T) {
 		withPresence(t, p)
 		refused(c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision"))
 	}
-	// An existing claim: advance and re-enroll are refused at the terminal too.
 	withPresence(t, fakePresence{available: true, ok: true})
 	c.enroll(t)
 	withPresence(t, fakePresence{available: true, ok: true, asked: &asked})
 	refused(c.file(t, "--advance"))
 	refused(c.file(t, "--reenroll", "--enrollment-ref", "example:decision-2"))
-	// Even a grant that got past the early refusal is refused.
 	if err := refuseTerminalGrant(exampleDigest, examplePresenceRequest()); err == nil || asked != 0 {
 		t.Fatal("terminal grant function granted", err)
 	}
 
-	// Withdraw and reject: at the terminal, no prompt, even when the check denies.
 	for _, p := range []presenceChecker{noPresence{}, fakePresence{available: true, ok: false, asked: &asked}} {
 		withPresence(t, p)
 		if code, _, e := c.run(t, "local", "enroll", "--reject", c.file(t, "--advance")); code != exitOK {
@@ -528,7 +485,6 @@ func TestLocalEnrollTerminalNeverGrants(t *testing.T) {
 	}
 }
 
-// dockGrant applies a grant as the panel does after a person's click.
 func (c localCoordinator) dockGrant(t *testing.T, digest string) (int, string, string) {
 	t.Helper()
 	var o, errs bytes.Buffer
@@ -542,10 +498,6 @@ func (c localCoordinator) dockGrant(t *testing.T, digest string) (int, string, s
 	return code, o.String(), errs.String()
 }
 
-// A grant goes through only on a verified confirmation of the digest being
-// approved: a genuine confirmation of another request, a reply replayed
-// from an earlier challenge, a cancellation or a missing helper each leave
-// the control record and the pending request as they were.
 func TestLocalEnrollGrantNeedsAConfirmationOfThatDigest(t *testing.T) {
 	c := unenrolledCoordinator(t)
 	digest := c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
@@ -584,8 +536,6 @@ func TestLocalEnrollGrantNeedsAConfirmationOfThatDigest(t *testing.T) {
 	c.approve(t, digest, exitOK)
 }
 
-// The panel grants only the digest the person clicked, whatever the
-// presence check would say about another.
 func TestPanelGrantRefusesADigestOtherThanTheClickedOne(t *testing.T) {
 	asked := 0
 	withPresence(t, fakePresence{available: true, ok: true, asked: &asked})

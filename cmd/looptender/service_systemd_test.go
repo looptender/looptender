@@ -54,7 +54,6 @@ func (f *fakeSystemd) query(ctx context.Context, args ...string) ([]byte, int, e
 		if f.raw != nil {
 			return []byte(*f.raw), 0, nil
 		}
-		// A show by exact name may load a definition even before daemon-reload.
 		f.loaded = f.loaded || present
 		props := map[string]string{"Id": f.p.Label, "LoadState": "not-found", "ActiveState": "inactive", "UnitFileState": "", "FragmentPath": "", "DropInPaths": ""}
 		props["MainPID"], props["InvocationID"] = "0", ""
@@ -268,8 +267,6 @@ func TestSystemdMalformedProperties(t *testing.T) {
 		}
 	}
 	m.raw = nil
-	// Structured absence alone is sufficient only with a successful
-	// exit; a failed bus connection or other nonzero code remains unknown.
 	for _, code := range []int{0, 4, 1, 5} {
 		f.host.query = func(ctx context.Context, args ...string) ([]byte, int, error) {
 			b, _, _ := m.query(ctx, args...)

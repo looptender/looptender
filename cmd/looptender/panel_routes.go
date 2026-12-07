@@ -20,9 +20,6 @@ import (
 
 const panelRoutesPrefix = "api/v1/routes/"
 
-// Route forms use the panel's session, anti-forgery guard, bounded expiring
-// reviews and immutable startup caller. They call the CLI's in-process
-// planners/writers, never a shell or a command assembled by the browser.
 type panelRouteInput struct {
 	Op               string `json:"op"`
 	Loop             string `json:"loop,omitempty"`
@@ -111,8 +108,6 @@ func (c *panelChanges) routeEditor() panelRouteEditor {
 		}
 	}
 
-	// These labels come only from an explicitly stated catalog ID, never
-	// provider/model/directory resemblance. An absent association stays unknown.
 	if path, err := config.StandardRoutesPath(); err == nil {
 		if routes, err := config.LoadRoutes(path); err == nil {
 			for _, rt := range routes.Routes {
@@ -142,8 +137,6 @@ func (c *panelChanges) routeEditor() panelRouteEditor {
 	return out
 }
 
-// Strict decoding rejects duplicate/case-folded/unknown fields as well as
-// values of the wrong type. IDs and paths are never accepted as authority.
 func panelReadRoute(body io.Reader) (panelRouteInput, bool) {
 	var in panelRouteInput
 	raw, err := io.ReadAll(body)
@@ -242,8 +235,6 @@ func (c *panelChanges) serveRoutes(w http.ResponseWriter, r *http.Request, rest,
 			http.Error(w, "refused", http.StatusBadRequest)
 			return
 		}
-		// Explicit read-only listing, only after a person presses Load models.
-		// Fixed executable/arguments use the existing bounded structured reader.
 		models, err := bbModels(c.ctx, runBBLookup, "bb", in.Provider)
 		if err != nil {
 			reply.Text = "The model list is unavailable. Enter a model and effort from your provider's supported settings; access has not been checked."
@@ -322,8 +313,6 @@ func (c *panelChanges) currentRouteRevision(loopKey string) (string, bool) {
 	return loopRoutesRevision(fb), true
 }
 
-// Core writers resolve a loop by name. An opaque-key review must therefore
-// refuse ambiguous names and stale config/state bindings before using them.
 func panelRouteEntry(registryDir, key string) (registry.Entry, bool) {
 	entry, entries, _, ok := panelEntry(registryDir, key)
 	if !ok {
@@ -406,7 +395,6 @@ func (c *panelChanges) prepareRoutes(session string, in panelRouteInput) panelRo
 			return panelRouteFailure("A route could not be prepared. Nothing was changed.")
 		}
 		base.id = "route-" + strings.ToLower(id)
-		// panelRandom is hexadecimal; IDs are opaque and never derived identities.
 		base.route = config.Route{ID: base.id, Provider: a.Provider, Model: in.Model, Effort: in.Effort, Group: in.Limit, Account: a.ID, Enter: in.Behavior}
 		if in.Behavior == config.EnterHeadless && a.Mode == "explicit_directory" {
 			base.route.AccountDir = a.Directory
@@ -527,8 +515,6 @@ func panelRouteChange(req routeChangeRequest, apply bool) (routeChangeOut, int) 
 	return routeChange(req, apply)
 }
 
-// Refusal details from CLI planners can name private paths. The browser gets
-// the stable code and safe recovery text, never filesystem error strings.
 func panelSafeRouteOut(out routeChangeOut) routeChangeOut {
 	if out.Refusal != nil {
 		out.Refusal = &routeRefusal{Code: out.Refusal.Code, Text: "The route change was refused (" + out.Refusal.Code + "). Review the current list and account selection before trying again."}
@@ -541,9 +527,6 @@ func (c *panelChanges) confirmRoutes(session, value, op, loopKey string) panelRo
 		return panelRouteReply{Outcome: "review_again", Text: "This review expired, was already used, or belongs to another page. Review again; nothing was changed."}
 	}
 	review := f.route
-	// A loop name alone is not a registration identity. Keep the registry
-	// writer lock through the core write so cooperative replacement cannot
-	// redirect a reviewed key between validation and name resolution.
 	if reviewed := review.entry; reviewed != nil {
 		dir, err := registryDirectory(c.registry)
 		if err != nil {
@@ -559,8 +542,6 @@ func (c *panelChanges) confirmRoutes(session, value, op, loopKey string) panelRo
 			return panelRouteReply{Outcome: "review_again", Text: "The selected registration changed. Nothing was changed. Review again."}
 		}
 	}
-	// Bind the account selection to the review, including its exact revision.
-	// Hold the catalog writer lock until the route writer finishes.
 	if a := review.account; a != nil {
 		dir, err := c.routeAccountDirectory()
 		if err != nil {
@@ -585,7 +566,6 @@ func (c *panelChanges) confirmRoutes(session, value, op, loopKey string) panelRo
 		}
 	}
 	if review.add != nil {
-		// Catalog and registry locks above stay held through the tick write.
 		if !c.loopRouteAccountCurrent(review.account) {
 			return panelRouteReply{Outcome: "review_again", Text: "The selected account context changed. Review again; nothing was changed."}
 		}
@@ -597,8 +577,6 @@ func (c *panelChanges) confirmRoutes(session, value, op, loopKey string) panelRo
 			reply.Text = "A fallback file may remain without the configuration update; no rollback is claimed. Inspect both files before reviewing again. Nothing is retried automatically."
 		}
 
-		// An orphan first file is not a configured route. Only describe an
-		// after-list when the loop actually references the published addition.
 		if p != nil && p.written {
 			change := panelLoopAddOut(p)
 			change.Outcome = result.Outcome
@@ -613,8 +591,6 @@ func (c *panelChanges) confirmRoutes(session, value, op, loopKey string) panelRo
 		c.reader.forget()
 		return reply
 	}
-	// Preflight all selected loops before any writes. This reduces partial
-	// completion but is not atomic: each core writer rechecks under its lock.
 	if op == "ladder" && review.expectedRevision != "" {
 		if curRev, revOK := c.currentRouteRevision(loopKey); !revOK || curRev != review.expectedRevision {
 			return panelRouteConflict(curRev)
@@ -666,8 +642,6 @@ func (c *panelChanges) confirmRoutes(session, value, op, loopKey string) panelRo
 	return reply
 }
 
-// Each request commits under its own core-writer lock. A later refusal must
-// never be described as rollback, nor hide the unattempted loop results.
 func panelApplyReviewedRoutes(requests []routeChangeRequest, apply func(int, routeChangeRequest) routeChangeOut) panelRouteReply {
 	reply := panelRouteReply{Outcome: "changed", Text: "Saved the reviewed change.", Changes: []routeChangeOut{}}
 	for i, req := range requests {
@@ -690,8 +664,6 @@ func panelApplyReviewedRoutes(requests []routeChangeRequest, apply func(int, rou
 	return reply
 }
 
-// loopRouteAccountCurrent checks the saved invocation context, not credentials
-// or live provider identity. Observation-only Last/Attempt updates do not stale it.
 func (c *panelChanges) loopRouteAccountCurrent(a *accounts.Entry) bool {
 	if a == nil {
 		return false
@@ -790,15 +762,12 @@ func (c *panelChanges) prepareLoopRouteAdd(session string, in panelRouteInput, r
 	if a.Provider == "claude-code" {
 		kind = "claude"
 	}
-	// Internal defaults are NOT user-supplied flags; in particular setting
-	// probe-daily-cap would cause the existing-list planner to refuse.
 	o := fallbackAddOptions{cfgPath: cfg.Path(), agent: kind, accountID: a.ID, accountEntry: a, model: in.Model, group: in.Limit, id: "route-" + strings.ToLower(id), position: in.At, probeCap: 2, set: map[string]bool{}, panelReviewed: true, panelScheduledDisabled: true}
 	p, digest, err := planReviewedFallbackAdd(cfg, o, exec.LookPath)
 	if err != nil || !panelLoopAddContext(p, *a) {
 		return refuse()
 	}
 	o.position = p.position
-	// Recompute with normalized positive options, so append is frozen.
 	p, digest, err = planReviewedFallbackAdd(cfg, o, exec.LookPath)
 	if err != nil || !panelLoopAddContext(p, *a) || !c.loopRouteAccountCurrent(a) {
 		return refuse()

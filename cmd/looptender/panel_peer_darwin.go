@@ -45,8 +45,6 @@ func (systemPeerProcess) environ(pid int) ([]string, error) {
 	return parseProcargs2(raw)
 }
 
-// parseProcargs2 reads KERN_PROCARGS2: argc, the executable path, padding,
-// argc arguments, then the environment up to an empty string.
 func parseProcargs2(raw []byte) ([]string, error) {
 	if len(raw) < 4 {
 		return nil, errors.New("short procargs")

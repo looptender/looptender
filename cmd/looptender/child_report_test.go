@@ -14,10 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Through the real CLI, BB adapter and signed webhook against a fake bb and a
-// local receiver: the owner gets one child_error report when children fail,
-// with counts only, and status shows it. An explicit events list that does not
-// name the event gets nothing.
 func TestEndToEndChildErrorReport(t *testing.T) {
 	for _, events := range []string{"default", "explicit with child_error", "explicit without child_error"} {
 		t.Run(events, func(t *testing.T) {
@@ -78,13 +74,10 @@ func TestEndToEndChildErrorReport(t *testing.T) {
 				t.Fatalf("%+v", r)
 			}
 
-			// Every child recovers. The episode is kept until they have stayed out
-			// of error for min_wake_interval, then the record clears.
 			child("thr_child_a", "idle")
 			child("thr_child_b", "idle")
 			child("thr_child_c", "idle")
 			f.tick()
-			// With nothing reported there is no episode to keep.
 			if _, out, _ := f.run("status"); strings.Contains(out, "child errors:") != (wantSent == 1) {
 				t.Fatalf("status right after recovery: %s", out)
 			}
@@ -103,14 +96,11 @@ func TestEndToEndChildErrorReport(t *testing.T) {
 	}
 }
 
-// Status says why nothing was sent without pointing at a setting the loop
-// does not have, and does not claim nothing was sent when earlier reports of
-// the same episode went out.
 func TestChildErrorReportStatusWording(t *testing.T) {
 	at := time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)
 	cases := []struct {
 		name   string
-		report string // replaces the fixture's report line
+		report string
 		rec    state.ChildErrorReport
 		want   string
 	}{

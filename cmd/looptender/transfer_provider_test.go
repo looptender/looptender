@@ -92,8 +92,6 @@ func TestTransferProviderRecoveryAndPreservation(t *testing.T) {
 				if checkTransferSources(cfg, false) == nil || checkTransferSources(cfg, true) != nil {
 					t.Fatal("pending fence failed")
 				}
-				// A changed provider at either end must not be accepted on recovery,
-				// including after the config has already been replaced.
 				code, _ = callProviderTransfer(t, path, crossProviderRunner(t, func(id string, v map[string]any) {
 					if id == "thr_source" {
 						v["thread"].(map[string]any)["providerId"] = "codex"
@@ -132,8 +130,6 @@ func TestTransferProviderRecoveryAndPreservation(t *testing.T) {
 					t.Fatal(name, "changed")
 				}
 			}
-			// No automatic work: even an identity-free caller cannot clear the hold
-			// through a tick. The runner above accepts only thread show queries.
 			if !ctl.AwaitingUser {
 				t.Fatal("transfer resumed")
 			}
@@ -198,7 +194,6 @@ func TestTransferProviderRefusesBeforeMutation(t *testing.T) {
 				t.Fatal("invalid intent persisted")
 			}
 			if kind != "stale_config" {
-				// tick.lock is the only permitted new local artifact for metadata refusals.
 				delete(before, filepath.Join(dir, "tick.lock"))
 				after := transferFiles(t, filepath.Dir(path))
 				delete(after, filepath.Join(dir, "tick.lock"))

@@ -12,8 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/loopcontext"
 )
 
-// context reads the loop's records and nothing else: it starts no provider
-// command, changes no file, and says what it could not read.
 func TestContextCommandReadsOnly(t *testing.T) {
 	f := newFixture(t)
 	t.Setenv("BB_THREAD_ID", "thr_owner1")
@@ -102,8 +100,6 @@ func TestContextCommandRefusesArguments(t *testing.T) {
 	}
 }
 
-// A route that starts a new BB thread and has none recorded yet is reported
-// as such, not as missing from the configuration.
 func TestContextCommandNamesANewThreadNotRecordedYet(t *testing.T) {
 	f := newFixture(t)
 	fallbacks, _ := os.ReadFile(filepath.Join(f.dir, "fallbacks.yaml"))

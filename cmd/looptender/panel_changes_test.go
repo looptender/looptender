@@ -20,8 +20,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// panelChangeWorld is a panel server started with --allow-changes over the
-// fictional registry, with one session.
 type panelChangeWorld struct {
 	dir, root, page, origin, form string
 	rec                           panelRecord
@@ -57,7 +55,6 @@ func (w panelChangeWorld) entry(t *testing.T, loop string) registry.Entry {
 	return registry.Entry{}
 }
 
-// post sends a change request as the page does; edit may spoil it.
 func (w panelChangeWorld) post(t *testing.T, key, step, form, body string, edit func(*http.Request)) (*http.Response, panelChangeReply) {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, w.page+"api/v1/loops/"+key+"/"+step, strings.NewReader(body))
@@ -105,8 +102,6 @@ func lastOperation(t *testing.T, e registry.Entry) string {
 	return ""
 }
 
-// Without --allow-changes, and on keepgoing dock always, no change request is
-// routed: a request the page could send is refused, and nothing is saved.
 func TestPanelChangesExistOnlyWhenAllowed(t *testing.T) {
 	w := newPanelChangeWorld(t, false)
 	e := w.entry(t, "docs-site-refresh")
@@ -131,17 +126,11 @@ func TestPanelChangesExistOnlyWhenAllowed(t *testing.T) {
 	}
 }
 
-// Every check on a change request: each spoiled request is refused, and only
-// the request the page sends is answered. The same on the default panel
-// (pause, stop and resume) as on one started with --allow-changes: making
-// controls the default loosens none of the page's guards.
 func TestPanelChangeRequestsPassEveryCheck(t *testing.T) {
 	t.Run("all changes", func(t *testing.T) { panelChangeRequestsPassEveryCheck(t, newPanelChangeWorld(t, true)) })
 	t.Run("default controls", func(t *testing.T) { panelChangeRequestsPassEveryCheck(t, newPanelControlsWorld(t)) })
 }
 
-// newPanelControlsWorld is a panel served in this process in the default
-// mode: pause, stop and resume only.
 func newPanelControlsWorld(t *testing.T) panelChangeWorld {
 	t.Helper()
 	dir, rec, root := panelServeInProcessMode(t, time.Hour, false, true)
@@ -194,14 +183,12 @@ func panelChangeRequestsPassEveryCheck(t *testing.T, w panelChangeWorld) {
 			t.Errorf("%s: %d %+v", name, resp.StatusCode, reply)
 		}
 	}
-	// A GET to a change path changes nothing.
 	if resp, _ := dockRequest(t, http.MethodGet, w.page+"api/v1/loops/"+key+"/confirm", withCookie(w.cookie)); resp.StatusCode == http.StatusOK {
 		t.Errorf("GET confirm: %d", resp.StatusCode)
 	}
 	if after := controlOf(t, e); !reflect.DeepEqual(after, before) {
 		t.Fatal("a refused request changed the loop")
 	}
-	// The page's own request is answered with a review, not a change.
 	resp, reply := w.post(t, key, "prepare", w.form, `{"action":"pause"}`, nil)
 	if resp.StatusCode != http.StatusOK || reply.Preview == nil || reply.Preview.Form == "" || reply.Preview.Form == w.form {
 		t.Fatalf("%d %+v", resp.StatusCode, reply)
@@ -209,8 +196,6 @@ func panelChangeRequestsPassEveryCheck(t *testing.T, w panelChangeWorld) {
 	if after := controlOf(t, e); !reflect.DeepEqual(after, before) {
 		t.Fatal("preparing a pause changed the loop")
 	}
-	// Its confirmation value is bound to this session: another session's
-	// request carrying it is refused, and the value is then spent.
 	_, otherCookie := panelSession(t, w.dir, w.rec)
 	theirs := w
 	theirs.cookie = otherCookie
@@ -227,14 +212,10 @@ func panelChangeRequestsPassEveryCheck(t *testing.T, w panelChangeWorld) {
 
 var panelTicketPattern = regexp.MustCompile(`resume_[0-9a-f]{32}`)
 
-// Pause, then resume, as the page does them: each reviewed with sentences
-// from a fresh read, saved through the client commands' own functions,
-// recorded as from the panel, and never answered with a resume ticket.
 func TestPanelPauseAndResumeThroughThePage(t *testing.T) {
 	w := newPanelChangeWorld(t, true)
 	e := w.entry(t, "docs-site-refresh")
 	key := dockKey(e.ID)
-	// A read just before the change, which the reader caches.
 	dockRequest(t, http.MethodGet, w.page+dockAPIPath, withCookie(w.cookie))
 	_, p := w.post(t, key, "prepare", w.form, `{"action":"pause"}`, nil)
 	if p.Preview == nil || p.Preview.Title != "Pause docs-site-refresh?" || p.Preview.Confirm != "Pause docs-site-refresh" || len(p.Preview.Lines) < 3 {
@@ -255,13 +236,11 @@ func TestPanelPauseAndResumeThroughThePage(t *testing.T) {
 	if !controlOf(t, e).Paused || lastOperation(t, e) != "panel_pause" {
 		t.Fatalf("not saved as a panel pause: %+v %q", controlOf(t, e), lastOperation(t, e))
 	}
-	// The next read shows it at once, from the loop's own records.
 	_, body := dockRequest(t, http.MethodGet, w.page+dockAPIPath, withCookie(w.cookie))
 	var r dockReport
 	if err := json.Unmarshal([]byte(body), &r); err != nil || dockLoopNamed(t, r, "docs-site-refresh").State != "paused" {
 		t.Fatalf("read after the change: %v", err)
 	}
-	// Resume lists exactly what it clears and keeps its ticket on the server.
 	resp, prep := w.post(t, key, "prepare", w.form, `{"action":"resume"}`, nil)
 	raw, _ := json.Marshal(prep)
 	if resp.StatusCode != http.StatusOK || prep.Preview == nil || panelTicketPattern.Match(raw) {
@@ -283,15 +262,12 @@ func TestPanelPauseAndResumeThroughThePage(t *testing.T) {
 	if done.Result == nil || done.Result.Outcome != "done" || controlOf(t, e).Paused || lastOperation(t, e) != "panel_resume" {
 		t.Fatalf("%+v %+v", done, controlOf(t, e))
 	}
-	// A confirmation for another action than the one reviewed is refused.
 	_, p = w.post(t, key, "prepare", w.form, `{"action":"stop"}`, nil)
 	if _, r := w.post(t, key, "confirm", p.Preview.Form, `{"action":"pause"}`, nil); r.Result == nil || r.Result.Outcome != "review_again" || controlOf(t, e).Stop || controlOf(t, e).Paused {
 		t.Errorf("%+v", r)
 	}
 }
 
-// A loop with an owner recorded says so in its stop and resume reviews, from
-// the fact alone, never naming the owner.
 func TestPanelReviewsSayWhenAConversationOwnsTheLoop(t *testing.T) {
 	w := newPanelChangeWorld(t, true)
 	e := w.entry(t, "mobile-onboarding")
@@ -314,8 +290,6 @@ func TestPanelReviewsSayWhenAConversationOwnsTheLoop(t *testing.T) {
 	}
 }
 
-// The change functions retain the startup thread; a busy loop is refused,
-// nothing is retried, and an expired review is refused.
 func TestPanelChangesRetainCallerAndRetryNothing(t *testing.T) {
 	d, _ := dockFixtureReader(t)
 	t.Setenv("BB_THREAD_ID", "thr_example_owner")
@@ -335,7 +309,6 @@ func TestPanelChangesRetainCallerAndRetryNothing(t *testing.T) {
 		}
 	}
 	key := dockKey(held.ID)
-	// Another thread owns the loop: review refuses before making a ticket.
 	if _, err := control.Update(held.StateDir, func(f *control.File) { f.Ownership = &control.Ownership{ThreadID: "thr_example_other", Generation: 1} }); err != nil {
 		t.Fatal(err)
 	}
@@ -346,8 +319,6 @@ func TestPanelChangesRetainCallerAndRetryNothing(t *testing.T) {
 	if p.Preview != nil || p.Result == nil || p.Result.Outcome != "refused" || !controlOf(t, held).AwaitingUser {
 		t.Fatalf("%+v", p)
 	}
-	// A new owner matching the startup caller may resume. Changing the ambient
-	// environment after startup must not grant a different caller's authority.
 	if _, err := control.Update(held.StateDir, func(f *control.File) { f.Ownership.ThreadID = "thr_example_owner" }); err != nil {
 		t.Fatal(err)
 	}
@@ -359,7 +330,6 @@ func TestPanelChangesRetainCallerAndRetryNothing(t *testing.T) {
 	if r := c.confirm("session-a", key, "resume", p.Preview.Form, holdOptions{}); r.Result == nil || r.Result.Outcome != "done" || controlOf(t, held).AwaitingUser {
 		t.Fatalf("%+v", r.Result)
 	}
-	// A loop in the middle of a check: refused, offered again, nothing saved.
 	p = c.prepare("session-a", key, "pause")
 	lk, err := lock.AcquireNamed(held.StateDir, lock.Control)
 	if err != nil {
@@ -370,17 +340,14 @@ func TestPanelChangesRetainCallerAndRetryNothing(t *testing.T) {
 	if r.Result == nil || r.Result.Outcome != "refused" || !r.Result.Retry || r.Result.Text != "looptender is in the middle of a check on this loop. Nothing was changed." || controlOf(t, held).Paused {
 		t.Fatalf("%+v", r.Result)
 	}
-	// The value is spent by that attempt: a second confirmation is refused.
 	if r := c.confirm("session-a", key, "pause", p.Preview.Form, holdOptions{}); r.Result == nil || r.Result.Outcome != "review_again" || controlOf(t, held).Paused {
 		t.Fatalf("%+v", r.Result)
 	}
-	// An expired review.
 	p = c.prepare("session-a", key, "pause")
 	now = now.Add(panelHoldFormTTL)
 	if r := c.confirm("session-a", key, "pause", p.Preview.Form, holdOptions{}); r.Result == nil || r.Result.Outcome != "review_again" || r.Result.Text != "This review expired. Nothing was changed. Review it again." || controlOf(t, held).Paused {
 		t.Fatalf("%+v", r.Result)
 	}
-	// Every save evidence mapped to its words.
 	for _, c := range []struct {
 		report  clientHoldReport
 		outcome string
@@ -399,10 +366,6 @@ func TestPanelChangesRetainCallerAndRetryNothing(t *testing.T) {
 	}
 }
 
-// A panel that allows every change is opened as it is by the default
-// command (which needs only pause, stop and resume); --read-only against it
-// is refused, never a silent weakening; status says how long changes have
-// been allowed and how to turn them off.
 func TestPanelModeIsFixedAndStatusSaysIt(t *testing.T) {
 	w := newPanelChangeWorld(t, true)
 	var out, errs bytes.Buffer
@@ -437,8 +400,6 @@ func TestPanelModeIsFixedAndStatusSaysIt(t *testing.T) {
 	}
 }
 
-// A panel resume of a hold keepgoing raised for a spent allowance starts a new
-// episode exactly as client resume does, and is recorded as from the panel.
 func TestPanelResumeOfASpentCapHoldStartsANewEpisode(t *testing.T) {
 	d, _ := dockFixtureReader(t)
 	now := time.Now()
@@ -490,9 +451,6 @@ func TestPanelResumeOfASpentCapHoldStartsANewEpisode(t *testing.T) {
 	}
 }
 
-// A confirmation acts only on the control record the person reviewed: a
-// change made from a terminal in between makes all three actions "review
-// again", with nothing changed by the panel.
 func TestPanelConfirmRefusesAChangedRecord(t *testing.T) {
 	d, _ := dockFixtureReader(t)
 	now := time.Now()
@@ -518,7 +476,6 @@ func TestPanelConfirmRefusesAChangedRecord(t *testing.T) {
 		if p.Preview == nil {
 			t.Fatalf("%s: %+v", x.loop, p.Result)
 		}
-		// From a terminal, between the review and the confirmation.
 		if r, code := applyClientHold(context.Background(), d.directory, e.ID, x.between); code != 0 || r.ControlSave != "confirmed" {
 			t.Fatalf("%s: %+v", x.loop, r)
 		}
@@ -533,9 +490,6 @@ func TestPanelConfirmRefusesAChangedRecord(t *testing.T) {
 	}
 }
 
-// The resume review says everything the resume does, from the same function
-// the resume saves with: the holds, the note, the open question and a new
-// error episode, each only when it applies.
 func TestPanelResumeReviewSaysWhatResumeDoes(t *testing.T) {
 	d, _ := dockFixtureReader(t)
 	now := time.Now()
@@ -574,7 +528,6 @@ func TestPanelResumeReviewSaysWhatResumeDoes(t *testing.T) {
 	if !strings.Contains(text, episode) || !strings.Contains(text, question) || !strings.Contains(text, "Resume clears: waiting for you, finished and the note left with the hold.") {
 		t.Errorf("spent-cap hold with an open question:\n%s", text)
 	}
-	// What the review lists is what the resume clears.
 	ctl := controlOf(t, e)
 	after := ctl
 	got := clearForResume(&after)
@@ -583,9 +536,6 @@ func TestPanelResumeReviewSaysWhatResumeDoes(t *testing.T) {
 	}
 }
 
-// Each check on a change request on its own: a request that fails only that
-// check is refused. (The table in TestPanelChangeRequestsPassEveryCheck
-// varies several headers at once for some cases.)
 func TestPanelChangeRequestChecksEachHoldAlone(t *testing.T) {
 	w := newPanelChangeWorld(t, true)
 	e := w.entry(t, "docs-site-refresh")
@@ -597,7 +547,6 @@ func TestPanelChangeRequestChecksEachHoldAlone(t *testing.T) {
 		body string
 		edit func(*http.Request)
 	}{
-		// The Origin matches the foreign Host, so only the Host check stands.
 		"a foreign Host with its own Origin": {`{"action":"pause"}`, func(r *http.Request) { r.Host = foreign; r.Header.Set("Origin", "http://"+foreign) }},
 		"localhost, though loopback": {`{"action":"pause"}`, func(r *http.Request) {
 			r.Host = "localhost:" + strconv.Itoa(w.rec.Port)
@@ -616,7 +565,6 @@ func TestPanelChangeRequestChecksEachHoldAlone(t *testing.T) {
 			t.Errorf("%s: %d %+v", name, resp.StatusCode, reply)
 		}
 	}
-	// A confirmation value for one loop does not confirm on another.
 	_, p := w.post(t, key, "prepare", w.form, `{"action":"pause"}`, nil)
 	if p.Preview == nil {
 		t.Fatal("no review")
@@ -627,7 +575,6 @@ func TestPanelChangeRequestChecksEachHoldAlone(t *testing.T) {
 	if controlOf(t, e).Paused || controlOf(t, other).Paused {
 		t.Fatal("a confirmation for one loop changed a loop")
 	}
-	// The exposure is said where changes are turned on.
 	_, body := dockRequest(t, http.MethodGet, w.page+dockServerPath, withCookie(w.cookie))
 	if !strings.Contains(body, panelExposure) {
 		t.Errorf("footer: %s", body)
@@ -638,8 +585,6 @@ func TestPanelChangeRequestChecksEachHoldAlone(t *testing.T) {
 	}
 }
 
-// A review reads the control record under its lock: while a check or a
-// command holds it, the review is refused as busy, with nothing prepared.
 func TestPanelReviewReadsTheRecordUnderItsLock(t *testing.T) {
 	d, _ := dockFixtureReader(t)
 	now := time.Now()

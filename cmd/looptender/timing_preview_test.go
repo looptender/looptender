@@ -19,7 +19,6 @@ import (
 	"github.com/looptender/looptender/internal/probe"
 )
 
-// treeOf is every file under dir with its mode, time and contents' digest.
 func treeOf(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
@@ -39,15 +38,10 @@ func treeOf(t *testing.T, dir string) map[string]string {
 	return out
 }
 
-// The preview runs before timing is turned on, from the recorded readings
-// alone: it runs no probe or other command and writes nothing, says what
-// timing would have done, and says "can't tell" with the reason when no
-// reading is recorded.
 func TestTimingPreviewCommand(t *testing.T) {
 	f := newFixture(t)
 	original, _ := os.ReadFile(f.cfg)
 	write(t, f.cfg, string(original)+"  timing:\n    enabled: false\n    windows: [seven_day]\n    steps: [primary, example-large]\n", 0o600)
-	// Any command the preview started would leave this marker.
 	marker := filepath.Join(f.dir, "ran")
 	for _, name := range []string{"bb", "claude", "codex"} {
 		write(t, filepath.Join(f.dir, "bin", name), "#!/bin/sh\necho \"$0\" >> '"+marker+"'\nexit 1\n", 0o700)
@@ -82,8 +76,6 @@ func TestTimingPreviewCommand(t *testing.T) {
 	}
 	unchanged("a preview with no readings", before)
 
-	// Fictional readings: the seven-day window resets in 2 h, read at 60%
-	// used 30 min ago, so with timing on it would have stepped up then.
 	now := time.Now().UTC()
 	resets := now.Add(2 * time.Hour)
 	id := probe.UsageIdentity(cfg.Loop.PrimaryCandidate())
@@ -112,7 +104,6 @@ func TestTimingPreviewCommand(t *testing.T) {
 		got.Moves[0].Reason != "near_reset_unused" || got.End != "example-large" || got.Now == nil || got.CantTell != "" {
 		t.Fatalf("json: %s", out)
 	}
-	// A day back leaves out the reading 30 h ago; the move is the same.
 	if code, out, _ = f.run("timing", "preview", "--since", "24h"); code != exitOK || !strings.Contains(out, "step up to example-large") {
 		t.Fatalf("since: %d %q", code, out)
 	}

@@ -10,8 +10,6 @@ import (
 	"github.com/looptender/looptender/internal/registry"
 )
 
-// A running page retains its reader, not its original registry membership.
-// Exercise the encoded refresh path and the native menu's projection together.
 func TestDockDiscoveryRefreshPreservesExplicitRegistryAuthority(t *testing.T) {
 	d, root := dockFixtureReader(t)
 	d.accountsDir = filepath.Join(root, "accounts")
@@ -65,7 +63,6 @@ func TestDockDiscoveryRefreshPreservesExplicitRegistryAuthority(t *testing.T) {
 		}
 		return false
 	}
-	// The config still exists, but reads must not discover it without registration.
 	if r := read(false); contains(r) || len(r.Loops) != len(f.Entries)-1 {
 		t.Fatal("unregistered config was discovered")
 	}

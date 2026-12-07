@@ -15,21 +15,13 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// hostStatus is what status, doctor and the panel say about the computer
-// the supervisor runs on.
 type hostStatus struct {
-	Session hostcheck.Session `json:"session"`
-	Load    hostcheck.Load    `json:"load"`
-	// BBConcurrency is BB's effective host concurrency limit for BB-backed
-	// loops when readable; nil for non-BB loops or when unavailable.
+	Session       hostcheck.Session    `json:"session"`
+	Load          hostcheck.Load       `json:"load"`
 	BBConcurrency *bb.ConcurrencyLimit `json:"bbConcurrency,omitempty"`
-	// Fixed: the readings are fixed by the test-only environment variable,
-	// so they say nothing about this computer.
-	Fixed string `json:"fixed,omitempty"`
+	Fixed         string               `json:"fixed,omitempty"`
 }
 
-// readHost reads the computer, at most once in hostCacheFor within one
-// process: status and the panel read it for every loop.
 func readHost(ctx context.Context) hostStatus {
 	hostCache.Lock()
 	defer hostCache.Unlock()
@@ -51,7 +43,6 @@ var hostCache struct {
 	h  hostStatus
 }
 
-// hostLoadSentence is the load in one sentence.
 func hostLoadSentence(l hostcheck.Load) string {
 	s := fmt.Sprintf("load %.1f on %d cores (%.1f per core)", l.Load1, l.Cores, l.PerCore)
 	if l.MemoryFreePercent >= 0 {
@@ -60,13 +51,8 @@ func hostLoadSentence(l hostcheck.Load) string {
 	return s
 }
 
-// hostFixedByEnv: the test-only variable fixed this program's readings. A
-// test binary pins them on purpose (PinForTests clears FixedByEnv) and is
-// not told. No call into the testing package: the built binary must not
-// link it.
 var hostFixedByEnv = func() bool { return hostcheck.FixedByEnv }
 
-// doctorHost adds host.session and host.load.
 func doctorHost(r *doctorReport, h hostStatus) {
 	if h.Fixed != "" {
 		r.add("host.session", "warning", capitalize(h.Fixed)+".", "Unset "+hostcheck.FixedEnv+" in this program's environment.")
@@ -97,7 +83,6 @@ func doctorHost(r *doctorReport, h hostStatus) {
 	}
 }
 
-// printHost writes status's host lines, only when there is something to say.
 func printHost(w interface{ Write([]byte) (int, error) }, h *hostStatus) {
 	if h == nil {
 		return
@@ -164,9 +149,6 @@ func bbConcurrencyHint(c *bb.ConcurrencyLimit) string {
 
 const bbConcurrencyMaxAge = 24 * time.Hour
 
-// cachedBBConcurrency returns the last recorded BB host concurrency limit for
-// a BB-backed loop when present and within bbConcurrencyMaxAge, without
-// executing any subprocess.
 func cachedBBConcurrency(cfg *config.Config, target string, now time.Time) *bb.ConcurrencyLimit {
 	if !loopHasBB(cfg, target) {
 		return nil
@@ -209,11 +191,8 @@ func loopHasBB(cfg *config.Config, target string) bool {
 	return false
 }
 
-// Notice kind for the computer itself.
 const noticeHost = "host"
 
-// hostNotices are the computer's notices: one for a session unavailable to
-// background processes, one for an overload. They belong to no loop.
 func hostNotices(h *hostStatus, now time.Time) []panelNotice {
 	if h == nil {
 		return nil

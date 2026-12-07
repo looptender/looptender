@@ -11,8 +11,6 @@ import (
 	"github.com/looptender/looptender/internal/legacyretire"
 )
 
-// The production path never injects native evidence. Tests of this command
-// parser may provide a backend that has no process/filesystem operations.
 type retirementCommandBackend interface {
 	Supported() bool
 	ReadSelection(string) (legacyretire.Selection, error)

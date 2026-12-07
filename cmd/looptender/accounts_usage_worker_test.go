@@ -35,7 +35,7 @@ func TestAutomaticUsageMenuOwnedPipeCancelsProviderAndReleasesOwnership(t *testi
 	case <-time.After(5 * time.Second):
 		t.Fatal("menu-only worker did not fetch with no panel or view")
 	}
-	owner.Close() // also models abrupt menu process death: the OS closes its pipe
+	owner.Close()
 	select {
 	case <-canceled:
 	case <-time.After(time.Second):
@@ -190,8 +190,6 @@ func TestAutomaticUsageMenuTakesOverWhenPanelStopsWithoutViewReads(t *testing.T)
 
 func TestAutomaticUsageMenuWorkerCommandHasNoImplicitAuthority(t *testing.T) {
 	dir, entry := accountFixture(t, "codex")
-	// Production command/runner, with a valid grant not due for an hour: no
-	// stand-in provider can be launched while proving the actual lease protocol.
 	enableUsageFixture(t, dir, entry, time.Now().Add(time.Hour))
 	input, owner := io.Pipe()
 	defer owner.Close()

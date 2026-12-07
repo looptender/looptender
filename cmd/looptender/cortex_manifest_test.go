@@ -34,14 +34,11 @@ func TestCortexManifestJSONTextRedactionAndExclusions(t *testing.T) {
 		return code, out.String(), errBuf.String()
 	}
 
-	// Missing canonical dir fails cleanly without leaking paths.
 	code, _, errOut := runCortex("manifest", "--project", repo)
 	if code != exitFailed || !strings.Contains(errOut, "missing") || strings.Contains(errOut, root) {
 		t.Fatalf("expected missing canonical refusal without path leak: code=%d err=%q", code, errOut)
 	}
 
-	// Initialize and populate canonical memory dir, including migration-manifest.json
-	// (which must be excluded from sync entries).
 	if code, _, errOut := runCortex("init", "--project", repo); code != exitOK {
 		t.Fatalf("init failed (%d): %s", code, errOut)
 	}
@@ -51,7 +48,6 @@ func TestCortexManifestJSONTextRedactionAndExclusions(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(canonDir, "notes", "plan.md"), []byte("PRIVATE_PLAN_PROSE\n"), 0o600)
 	_ = os.WriteFile(filepath.Join(canonDir, memoryMigrateManifestFile), []byte(`{"schemaVersion":1}`+"\n"), 0o600)
 
-	// 1. JSON output without --private redacts host paths, excludes migration-manifest.json, and carries zero prose.
 	code, out, errOut := runCortex("manifest", "--project", repo, "--json")
 	if code != exitOK {
 		t.Fatalf("manifest --json failed (%d): %s", code, errOut)
@@ -75,7 +71,6 @@ func TestCortexManifestJSONTextRedactionAndExclusions(t *testing.T) {
 		t.Fatalf("unexpected sorted entries: %+v", rep.Manifest.Entries)
 	}
 
-	// 2. Text output without --private shows calm summary and redacts paths.
 	code, out, errOut = runCortex("manifest", "--project", repo)
 	if code != exitOK {
 		t.Fatalf("manifest text failed (%d): %s", code, errOut)
@@ -89,7 +84,6 @@ func TestCortexManifestJSONTextRedactionAndExclusions(t *testing.T) {
 		}
 	}
 
-	// 3. --private includes canonical paths in JSON and text.
 	code, out, errOut = runCortex("manifest", "--project", repo, "--private", "--json")
 	if code != exitOK {
 		t.Fatalf("manifest --private --json failed (%d): %s", code, errOut)
@@ -99,7 +93,6 @@ func TestCortexManifestJSONTextRedactionAndExclusions(t *testing.T) {
 		t.Fatalf("manifest --private missing paths: %+v (%v)", privRep, err)
 	}
 
-	// 4. Symlink inside canonical memory directory is refused without leaking host paths.
 	outside := filepath.Join(root, "outside.md")
 	_ = os.WriteFile(outside, []byte("OUTSIDE\n"), 0o600)
 	if err := os.Symlink(outside, filepath.Join(canonDir, "escape.md")); err == nil {

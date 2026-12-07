@@ -23,23 +23,13 @@ import (
 	"github.com/looptender/looptender/internal/userdir"
 )
 
-// Explicit, operator-invoked `looptender cortex` commands (`init`, `status`,
-// `link`, `unlink`). These commands are NEVER invoked by ticks, daemons, or
-// supervision. Supervision continues to read only lstat metadata on a loop's
-// `memory-dir.json` pointer and never opens memory files or reads
-// `projects/registry.json`.
-
 const (
 	cortexSchemaVersion    = 1
 	cortexRegistryFileName = "registry.json"
 	cortexRegistryMaxBytes = 1 << 20
-	// cortexProjectsLock serializes load-modify-save updates to
-	// projects/registry.json. Listed in migrateLockNames (migrate.go).
-	cortexProjectsLock = "cortex-projects"
+	cortexProjectsLock     = "cortex-projects"
 )
 
-// cortexSafeError carries a fixed, path-free message safe to display even when
-// --private is not set.
 type cortexSafeError struct {
 	msg string
 }
@@ -166,7 +156,7 @@ type cortexLoop struct {
 	ConfigPath     string
 	StateDir       string
 	Config         *config.Config
-	MemoryDirState string // bound, bound_other, unbound, unavailable
+	MemoryDirState string
 }
 
 type cortexLoopView struct {
@@ -180,7 +170,7 @@ type cortexLoopView struct {
 type cortexInitReport struct {
 	SchemaVersion int                 `json:"schemaVersion"`
 	Operation     string              `json:"operation"`
-	Outcome       string              `json:"outcome"` // initialized, already_initialized
+	Outcome       string              `json:"outcome"`
 	Slug          string              `json:"slug"`
 	Canonical     cortexCanonicalView `json:"canonical"`
 	RepoPath      string              `json:"repoPath,omitempty"`
@@ -206,12 +196,12 @@ type cortexLinkFileEntry struct {
 	SHA256        string    `json:"sha256"`
 	Bytes         int64     `json:"bytes"`
 	SourceModTime time.Time `json:"sourceModTime"`
-	Action        string    `json:"action"` // copy, already_present, skip_conflict
+	Action        string    `json:"action"`
 }
 
 type cortexLinkConflict struct {
 	RelativePath  string    `json:"relativePath"`
-	Kind          string    `json:"kind"` // source_conflict, destination_conflict
+	Kind          string    `json:"kind"`
 	FirstSource   string    `json:"firstSource"`
 	FirstPath     string    `json:"firstPath,omitempty"`
 	FirstSHA256   string    `json:"firstSha256"`
@@ -230,7 +220,7 @@ type cortexLinkTargetAction struct {
 	Label         string `json:"label"`
 	AccountID     string `json:"accountId,omitempty"`
 	PriorState    string `json:"priorState"`
-	Action        string `json:"action"` // link, backup_and_link, already_linked, skip_missing_root, skip_diverged, skip_unsupported, failed
+	Action        string `json:"action"`
 	Reason        string `json:"reason,omitempty"`
 	BackupName    string `json:"backupName,omitempty"`
 	Path          string `json:"path,omitempty"`
@@ -242,7 +232,7 @@ type cortexLinkLoopAction struct {
 	ID         string `json:"id"`
 	Loop       string `json:"loop"`
 	PriorState string `json:"priorState"`
-	Action     string `json:"action"` // bind, bound, already_bound, skip_bound_other, skip_unavailable, locked, refused, failed
+	Action     string `json:"action"`
 	Reason     string `json:"reason,omitempty"`
 }
 
@@ -250,7 +240,7 @@ type cortexLinkReport struct {
 	SchemaVersion  int                      `json:"schemaVersion"`
 	Operation      string                   `json:"operation"`
 	DryRun         bool                     `json:"dryRun"`
-	Outcome        string                   `json:"outcome"` // preview, conflicts, linked, partial, failed
+	Outcome        string                   `json:"outcome"`
 	Slug           string                   `json:"slug"`
 	WillInit       bool                     `json:"willInit,omitempty"`
 	Initialized    bool                     `json:"initialized,omitempty"`
@@ -271,7 +261,7 @@ type cortexUnlinkTargetAction struct {
 	Label      string `json:"label"`
 	AccountID  string `json:"accountId,omitempty"`
 	PriorState string `json:"priorState"`
-	Action     string `json:"action"` // unlink, unlinked, skip, failed
+	Action     string `json:"action"`
 	Reason     string `json:"reason,omitempty"`
 	Files      int    `json:"files,omitempty"`
 	Path       string `json:"path,omitempty"`
@@ -281,7 +271,7 @@ type cortexUnlinkReport struct {
 	SchemaVersion int                        `json:"schemaVersion"`
 	Operation     string                     `json:"operation"`
 	DryRun        bool                       `json:"dryRun"`
-	Outcome       string                     `json:"outcome"` // preview, unlinked, partial, failed, nothing_to_do
+	Outcome       string                     `json:"outcome"`
 	Slug          string                     `json:"slug"`
 	FileCount     int                        `json:"fileCount"`
 	Targets       []cortexUnlinkTargetAction `json:"targets"`
@@ -350,8 +340,6 @@ func cortexCommandWithClock(e env, args []string, nowFn func() time.Time) int {
 	}
 }
 
-// encodeClaudeProjectPath encodes an absolute project path using Claude Code's
-// directory naming rule: every character outside [A-Za-z0-9] maps 1-to-1 to '-'.
 func encodeClaudeProjectPath(repoPath string) string {
 	var b strings.Builder
 	b.Grow(len(repoPath))
@@ -365,9 +353,6 @@ func encodeClaudeProjectPath(repoPath string) string {
 	return b.String()
 }
 
-// resolveDirNoLeafSymlink resolves only the parent of p (so system prefix
-// symlinks like /var -> /private/var resolve cleanly) while checking p itself
-// with os.Lstat so a symbolic link at p is never silently followed.
 func resolveDirNoLeafSymlink(p string) (string, error) {
 	abs, err := filepath.Abs(p)
 	if err != nil {
@@ -406,9 +391,6 @@ func resolveDirNoLeafSymlink(p string) (string, error) {
 	return resolved, nil
 }
 
-// resolvePathKeepLeaf resolves only the parent of rawPath so leaf symlinks
-// (such as a symlinked ~/.claude) are preserved for os.Lstat inspection rather
-// than silently followed.
 func resolvePathKeepLeaf(rawPath string) (string, error) {
 	abs, err := filepath.Abs(rawPath)
 	if err != nil {
@@ -426,9 +408,6 @@ func resolvePathKeepLeaf(rawPath string) (string, error) {
 	return filepath.Join(resolvedParent, filepath.Base(abs)), nil
 }
 
-// cortexProjectsRoot is the Cortex root in effect (see chooseCortexRoot),
-// validated: neither it nor its parent may be a symbolic link, and it must
-// be outside every Git checkout.
 func cortexProjectsRoot() (string, error) {
 	choice, err := chooseCortexRoot()
 	if err != nil {
@@ -624,7 +603,6 @@ func resolveCortexRepoPath(raw string) (string, error) {
 	if control.MemoryDirPathText(resolved) != resolved {
 		return "", safeErr("project path must contain only graphic UTF-8 characters (max 1024 bytes)")
 	}
-	// Refuse project paths inside looptender's own config/state directories.
 	if cfgDir, err := userdir.Config(); err == nil {
 		if c, cerr := canonicalFuturePath(cfgDir); cerr == nil {
 			if pathWithin(c, resolved) {
@@ -654,19 +632,6 @@ func resolveCortexRepoPath(raw string) (string, error) {
 	return resolved, nil
 }
 
-// lookupCortexForRepos performs a read-only lookup in the user's Cortex
-// projects registry matching any tracked repository path against registered
-// projects. It refuses symlinked config/projects roots via cortexProjectsRoot.
-//
-// Return values:
-//   - matched != nil, nil: exactly one Cortex project matched (even if multiple
-//     repo entries resolve to the same slug); projectsBase is the validated
-//     projects root directory.
-//   - matched == nil, len(ambiguousSlugs) > 1, nil: tracked repos matched more
-//     than one distinct Cortex slug (sorted for deterministic reporting).
-//   - matched == nil, nil, nil: no registry exists or no tracked repo matched.
-//   - err != nil: the projects root or registry.json exists but is unreadable,
-//     corrupt, or symlinked (always safe/path-free via cortexSafeError).
 func lookupCortexForRepos(repos []string) (matched *cortexProjectEntry, projectsBase string, ambiguousSlugs []string, err error) {
 	if len(repos) == 0 {
 		return nil, "", nil, nil
@@ -711,9 +676,6 @@ func lookupCortexForRepos(repos []string) (matched *cortexProjectEntry, projects
 	return nil, projectsBase, nil, nil
 }
 
-// canonicalizeRepoForCortexMatch resolves a tracked repository path the same
-// way resolveCortexRepoPath does (cleaning and resolving symlinks) without
-// mutating anything on disk.
 func canonicalizeRepoForCortexMatch(raw string) (string, bool) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -744,9 +706,6 @@ func resolveCortexProject(projectFlag string, projectVisited bool, slugFlag stri
 		return cortexResolvedProject{}, safeErr("--slug must match [a-z0-9][a-z0-9-]{0,47}")
 	}
 
-	// If --slug is specified without --project and is already registered,
-	// resolve the registered project directly so operators can query or manage
-	// a project by slug from any directory.
 	if !projectVisited && slugVisited {
 		for _, ent := range reg.Projects {
 			if ent.Slug == trimmedSlug {
@@ -860,7 +819,6 @@ func inspectCortexTarget(id, label, accountID, configRoot, encoded, canonicalDir
 	}
 	t.ConfigRootExists = true
 
-	// Verify intermediate directories (projects/ and projects/<encoded>/) are not symlinks or non-dirs.
 	for _, parent := range []string{filepath.Join(configRoot, "projects"), projDir} {
 		pinfo, perr := os.Lstat(parent)
 		if errors.Is(perr, fs.ErrNotExist) {
@@ -965,12 +923,10 @@ func discoverCortexTargetsWithAccountsDir(repoPath, canonicalDir, accountsDir st
 		targets = append(targets, inspectCortexTarget(id, label, accountID, rootPath, encoded, canonicalDir))
 	}
 
-	// 1. Default Claude Code config directory (<home>/.claude).
 	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
 		add("claude-default", "Claude Code (default)", "", filepath.Join(home, ".claude"))
 	}
 
-	// 2. Configured claude-code accounts with Mode == "explicit_directory".
 	if accDir, err := accountsDirectory(accountsDir); err == nil {
 		if file, lerr := accounts.Load(accDir); lerr == nil {
 			for _, ent := range file.Entries {
@@ -1119,7 +1075,6 @@ func registerCortexProject(proj cortexResolvedProject, slugVisited bool, explici
 	}
 	defer held.Release()
 
-	// Reload registry fresh under the lock and re-verify slug ownership / collisions.
 	reg, err := loadCortexRegistry(proj.ProjectsBase)
 	if err != nil {
 		return "", false, err
@@ -1174,8 +1129,6 @@ func registerCortexProject(proj cortexResolvedProject, slugVisited bool, explici
 	}
 	return memDir, true, nil
 }
-
-// --- cortex init ---
 
 func cortexInitCommand(e env, args []string, nowFn func() time.Time) int {
 	fl := flag.NewFlagSet("cortex init", flag.ContinueOnError)
@@ -1249,8 +1202,6 @@ func cortexInitCommand(e env, args []string, nowFn func() time.Time) int {
 	}
 	return exitOK
 }
-
-// --- cortex status ---
 
 func cortexStatusCommand(e env, args []string) int {
 	fl := flag.NewFlagSet("cortex status", flag.ContinueOnError)
@@ -1375,8 +1326,6 @@ func cortexStatusCommand(e env, args []string) int {
 	return exitOK
 }
 
-// --- cortex link ---
-
 func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 	fl := flag.NewFlagSet("cortex link", flag.ContinueOnError)
 	fl.SetOutput(io.Discard)
@@ -1418,7 +1367,6 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 		return exitUsage
 	}
 
-	// Verify canonical memory dir is either missing (will be created) or valid present.
 	canonObs := observeMemoryDir(proj.MemoryDir, memoryDirForbiddenRootsFor("", ""))
 	if canonObs.State != control.MemoryDirPresent && canonObs.State != control.MemoryDirMissing {
 		e.errf("cortex link: canonical memory directory is %s: %s", canonObs.State, canonObs.Reason)
@@ -1427,7 +1375,6 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 
 	targets := discoverCortexTargets(proj.RepoPath, proj.MemoryDir)
 
-	// Scan all unlinked_data targets BEFORE any mutation.
 	type scannedSourceItem struct {
 		item     scannedMigrateFile
 		sourceID string
@@ -1479,7 +1426,6 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 		}
 	}
 
-	// Scan existing canonical directory for symlinks and case-folded collisions.
 	destByFold, derr := scanExistingDestEntries(proj.MemoryDir, defaultMigrateBounds.Depth)
 	if derr != nil {
 		e.errf("cortex link: canonical memory directory check failed: %s", formatCortexErr(derr, *private, "canonical memory directory scan failed"))
@@ -1593,7 +1539,6 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 		toWrite = append(toWrite, si)
 	}
 
-	// Build target plan.
 	targetActions := make([]cortexLinkTargetAction, 0, len(targets))
 	for _, t := range targets {
 		ta := cortexLinkTargetAction{
@@ -1628,7 +1573,6 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 		targetActions = append(targetActions, ta)
 	}
 
-	// Build loop plan if --bind-loops.
 	var matchedLoops []cortexLoop
 	var loopActions []cortexLinkLoopAction
 	if *bindLoops {
@@ -1676,7 +1620,6 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 		rep.MemoryDir = proj.MemoryDir
 	}
 
-	// Conflict gate: refuse with ZERO writes on fail policy.
 	if len(conflicts) > 0 && *conflictPolicy == "fail" {
 		rep.Outcome = "conflicts"
 		writeCortexLinkOutput(e, rep, *private, *asJSON)
@@ -1691,7 +1634,6 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 		return exitOK
 	}
 
-	// Apply mode.
 	now := nowFn()
 	memDir, newlyRegistered, err := registerCortexProject(proj, visited["slug"], strings.TrimSpace(*slug), now)
 	if err != nil {
@@ -1722,7 +1664,6 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 		}
 	}
 
-	// 1. Copy non-conflicting unique files atomically into canonical Cortex dir.
 	for _, si := range toWrite {
 		item := si.item
 		if err := ensureNoSymlinkParentDir(memDir, item.rel); err != nil {
@@ -1747,7 +1688,6 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 		}
 	}
 
-	// Record metadata-only migration-manifest.json when files were merged.
 	if len(toWrite) > 0 {
 		manifestEntries := make([]memoryMigrateFileEntry, 0, len(fileEntries))
 		for _, fe := range fileEntries {
@@ -1802,7 +1742,6 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 		}
 	}
 
-	// 2 & 3. Link unlinked_data (rename to backup first) and unlinked_empty targets.
 	anyFailed := false
 	anySucceeded := rep.Initialized || len(toWrite) > 0
 	for i, t := range targets {
@@ -1904,7 +1843,6 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 		}
 	}
 
-	// 4. Optionally bind unbound registered loops.
 	if *bindLoops {
 		for i, l := range matchedLoops {
 			if rep.Loops[i].Action != "bind" {
@@ -1999,8 +1937,6 @@ func writeCortexLinkOutput(e env, r cortexLinkReport, private, asJSON bool) {
 		fmt.Fprintf(e.stdout, "  manifest: %s\n", control.MemoryDirPathText(r.ManifestPath))
 	}
 }
-
-// --- cortex unlink ---
 
 func cortexUnlinkCommand(e env, args []string) int {
 	fl := flag.NewFlagSet("cortex unlink", flag.ContinueOnError)
@@ -2225,8 +2161,6 @@ func writeCortexUnlinkOutput(e env, r cortexUnlinkReport, private, asJSON bool) 
 	}
 }
 
-// --- cortex manifest ---
-
 func cortexManifestCommand(e env, args []string, nowFn func() time.Time) int {
 	fl := flag.NewFlagSet("cortex manifest", flag.ContinueOnError)
 	fl.SetOutput(io.Discard)
@@ -2325,12 +2259,6 @@ func cortexManifestCommand(e env, args []string, nowFn func() time.Time) int {
 	return exitOK
 }
 
-// --- Read-only panel projection (stat-only, zero paths) ---
-
-// dockCortexOf computes a stat-only Cortex status summary for the local panel's
-// loop detail view. It never opens or reads files inside any memory directory,
-// never exposes filesystem paths, and returns nil when the loop has neither a
-// memory-dir binding nor a matching registered Cortex project.
 func dockCortexOf(cfg *config.Config, accountsDir string) *dockCortexView {
 	if cfg == nil {
 		return nil

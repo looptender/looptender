@@ -43,7 +43,6 @@ func TestRouterVisibilitySummaryDoctorAndDock(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Untrusted router dir exposes directory state "untrusted" with no paths or secrets.
 	untrusted := filepath.Join(t.TempDir(), "open-router")
 	if err := os.MkdirAll(untrusted, 0o755); err != nil {
 		t.Fatal(err)
@@ -54,7 +53,6 @@ func TestRouterVisibilitySummaryDoctorAndDock(t *testing.T) {
 		t.Fatalf("unexpected untrusted summary: ok=%v %+v", ok, s)
 	}
 
-	// Enabled and pointed while socket is NOT answering -> advisory warning in doctor (not error).
 	if code, _, stderr := runRouterCLI(t, "on", "--allow-unstarted", "--dir", routerDir,
 		"--front-url", "http://127.0.0.1:43124", "--settings", settingsPath); code != exitOK {
 		t.Fatalf("router on --allow-unstarted failed: %d %s", code, stderr)
@@ -70,7 +68,6 @@ func TestRouterVisibilitySummaryDoctorAndDock(t *testing.T) {
 		t.Fatalf("expected single advisory warning check, got %+v", rWarn.Checks)
 	}
 
-	// Dock snapshot includes router summary without leaking paths, secrets, or client IDs.
 	d, _ := dockFixtureReader(t)
 	d.routerDir = routerDir
 	d.routerOffline = true
@@ -94,7 +91,6 @@ func TestRouterVisibilitySummaryDoctorAndDock(t *testing.T) {
 		t.Fatalf("unexpected dock router summary: %+v", decoded.Router)
 	}
 
-	// Socket answering -> answering=true and doctor reports "ok".
 	srv, err := channel.Listen(routerDir)
 	if err != nil {
 		t.Fatalf("channel listen: %v", err)
@@ -125,7 +121,6 @@ func TestRouterVisibilitySummaryDoctorAndDock(t *testing.T) {
 		t.Fatalf("expected router ok check, got %+v", rOK.Checks)
 	}
 
-	// Turn router off -> no checks added even though dir exists.
 	if code, _, stderr := runRouterCLI(t, "off", "--dir", routerDir); code != exitOK {
 		t.Fatalf("router off failed: %d %s", code, stderr)
 	}

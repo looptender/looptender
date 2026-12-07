@@ -10,8 +10,6 @@ import (
 	"github.com/looptender/looptender/internal/envvar"
 )
 
-// Doctor as a whole does not also say a registry is in use when the
-// variable's two names disagree: none is.
 func TestDoctorNamesNoRegistryWhenItsNamesDisagree(t *testing.T) {
 	for _, v := range envvar.Set {
 		t.Setenv(v.Name(), "")

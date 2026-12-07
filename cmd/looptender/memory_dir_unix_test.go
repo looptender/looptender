@@ -27,7 +27,6 @@ func TestMemoryDirCommandSetShowClearAndStatus(t *testing.T) {
 	if err := os.MkdirAll(memDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// Refusals write nothing.
 	repo := filepath.Join(private, "repo")
 	_ = os.MkdirAll(filepath.Join(repo, ".git"), 0o700)
 	inRepo := filepath.Join(repo, "mem")
@@ -42,7 +41,6 @@ func TestMemoryDirCommandSetShowClearAndStatus(t *testing.T) {
 		}
 	}
 
-	// Set, show (redacted), show --private, status (redacted), clear.
 	t.Setenv("BB_THREAD_ID", "")
 	if code, _, errs := f.run("memory-dir", "set", "--path", memDir); code != exitOK {
 		t.Fatalf("set failed (%d): %s", code, errs)
@@ -70,9 +68,6 @@ func TestMemoryDirCommandSetShowClearAndStatus(t *testing.T) {
 	}
 }
 
-// F2 regression: userdir.Config()/State() remain fully forbidden (protecting
-// routes.yaml, admission.yaml, and arbitrary sibling folders), with ONLY
-// userdir.Config("project-memory", <slug>) allowed.
 func TestForbiddenUserdirRefusesRoutesAdmissionAndSiblings(t *testing.T) {
 	f := newFixture(t)
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -98,8 +93,6 @@ func TestForbiddenUserdirRefusesRoutesAdmissionAndSiblings(t *testing.T) {
 		_ = os.WriteFile(p, []byte("example\n"), 0o600)
 	}
 
-	// decisions set must refuse routes.yaml, admission.yaml, and sibling folders,
-	// while allowing files strictly under project-memory/<slug>.
 	for _, bad := range []string{routesFile, admissionFile, otherFile} {
 		if code, _, errs := f.run("decisions", "set", "--path", bad); code != exitFailed {
 			t.Fatalf("decisions set unexpectedly accepted %s (code=%d errs=%q)", bad, code, errs)
@@ -109,8 +102,6 @@ func TestForbiddenUserdirRefusesRoutesAdmissionAndSiblings(t *testing.T) {
 		t.Fatalf("decisions set refused valid project-memory file %s: code=%d errs=%q", pmDecisions, code, errs)
 	}
 
-	// memory-dir set must refuse cfgHome, sibling folders, and project-memory root,
-	// while allowing project-memory/<slug>.
 	for _, bad := range []string{cfgHome, otherDir, pmRoot} {
 		if code, _, errs := f.run("memory-dir", "set", "--path", bad); code != exitFailed {
 			t.Fatalf("memory-dir set unexpectedly accepted %s (code=%d errs=%q)", bad, code, errs)
@@ -120,8 +111,6 @@ func TestForbiddenUserdirRefusesRoutesAdmissionAndSiblings(t *testing.T) {
 		t.Fatalf("memory-dir set refused valid project-memory/<slug> %s: code=%d errs=%q", pmSlug, code, errs)
 	}
 
-	// memory migrate --to must refuse cfgHome, other-internal, and project-memory root,
-	// while allowing project-memory/<slug>.
 	src := filepath.Join(root, "mig-src")
 	_ = os.MkdirAll(src, 0o700)
 	_ = os.WriteFile(filepath.Join(src, "note.md"), []byte("hello\n"), 0o600)
@@ -140,12 +129,6 @@ func TestForbiddenUserdirRefusesRoutesAdmissionAndSiblings(t *testing.T) {
 	}
 }
 
-// A computer that kept the tool's files under the earlier name keeps them
-// there (userdir.NameIn), and Cortex records each project's memory folder
-// as <config>/keepgoing/projects/<slug>/memory. That folder is allowed as a
-// loop's memory directory, by memory-dir set and in status; the rest of the
-// earlier-named home (registry, sessions, a loop's own folders, the Cortex
-// registry file and a project folder outside memory/) stays refused.
 func TestMemoryDirAcceptsCortexMemoryUnderLegacyHome(t *testing.T) {
 	f := newFixture(t)
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -179,8 +162,6 @@ func TestMemoryDirAcceptsCortexMemoryUnderLegacyHome(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Controls: looptender's own folders under the earlier name are refused
-	// as internal, and nothing is written.
 	for _, bad := range []string{
 		legacy,
 		filepath.Join(legacy, "registry"),

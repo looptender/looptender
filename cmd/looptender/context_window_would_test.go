@@ -25,16 +25,10 @@ func cwConfig(resetAt *float64) *config.Config {
 	return cfg
 }
 
-// cwRecords are records on which the preview would reset: a fresh reading
-// at 85%, an idle observation of the primary and a complete lane listing
-// with only an errored lane, all from the same check.
 func cwRecords() (state.File, control.File, *rungraph.Graph) {
-	// The turn began with a wake five hours ago and ended at a check three
-	// hours ago, which read the context; the session has been idle since,
-	// with a quiet check a minute ago.
 	readAt, checked := cwNow.Add(-3*time.Hour), cwNow.Add(-time.Minute)
 	st := state.File{LastSentAt: cwNow.Add(-5 * time.Hour)}
-	st.NoteTurnEnd(state.Primary, readAt) // no record yet: nothing to note
+	st.NoteTurnEnd(state.Primary, readAt)
 	st.NoteContext(state.Primary, state.ContextReading{UsedTokens: 170_000, WindowTokens: 200_000, Estimated: true, At: readAt})
 	st.NoteTurnEnd(state.Primary, readAt)
 	st.LastCheck = &state.Check{At: checked, Target: state.Primary, ObservedState: "idle", Action: "none", Outcome: "succeeded"}
@@ -43,7 +37,6 @@ func cwRecords() (state.File, control.File, *rungraph.Graph) {
 	return st, control.File{Enabled: true}, g
 }
 
-// Each row changes one record and names the code and words status shows.
 func TestContextWindowWouldFromRecords(t *testing.T) {
 	threshold := 0.8
 	cases := []struct {
@@ -129,8 +122,6 @@ func TestContextWindowWouldFromRecords(t *testing.T) {
 	}
 }
 
-// A loop without the key shows nothing new in text, and a fixed value in
-// JSON.
 func TestContextWindowWouldNotConfigured(t *testing.T) {
 	st, ctl, g := cwRecords()
 	got := contextWindowWouldOf(cwConfig(nil), st, ctl, false, g, cwNow)

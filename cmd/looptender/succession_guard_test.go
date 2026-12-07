@@ -21,13 +21,8 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// exampleOldOwner is the earlier loop's owner thread in these fixtures:
-// the coordinator that hands off.
 const exampleOldOwner = "thr_example_old_owner"
 
-// handOff enables the loop at path from its owner thread and has that
-// thread set an await-user on it, as a coordinator that handed off does:
-// the one hold its own thread could take back.
 func handOff(t *testing.T, path string) {
 	t.Helper()
 	t.Setenv("BB_THREAD_ID", exampleOldOwner)
@@ -39,9 +34,6 @@ func handOff(t *testing.T, path string) {
 	t.Setenv("BB_THREAD_ID", "")
 }
 
-// guardWorld is successionWorld with the predecessor's configuration
-// edited: an enabled predecessor its owner thread holds with its own
-// await-user, and the fixture's loop as successor.
 func guardWorld(t *testing.T, edit func(string) string) (*fixture, string, *config.Config) {
 	t.Helper()
 	f := newFixture(t)
@@ -85,8 +77,6 @@ func writeProgress(t *testing.T, dir string, changed, observed time.Time) {
 	write(t, filepath.Join(dir, state.ProgressName), string(b), 0o600)
 }
 
-// Every hold kind and recorded cause, set through the loop's real records,
-// and whether archive --succeeded-by may continue the loop without a person.
 func TestSuccessionGuardOverEveryHold(t *testing.T) {
 	const progress = "  progress: {repositories: [.]}\n  limits: {no_progress_timeout: 1h}\n"
 	now := time.Now()
@@ -94,10 +84,8 @@ func TestSuccessionGuardOverEveryHold(t *testing.T) {
 		name  string
 		edit  func(string) string
 		setup func(t *testing.T, dir string)
-		hold  string // "" allowed
+		hold  string
 	}{
-		// Allowed: the owner thread's own await-user, which it could take
-		// back, is the world's state (a coordinator that handed off).
 		{name: "own await-user set by the owner thread (handed off)"},
 		{name: "not held: still supervising (the archive waits for a hold)", setup: func(t *testing.T, dir string) {
 			control.Update(dir, func(c *control.File) { c.AwaitingUser = false })
@@ -109,7 +97,6 @@ func TestSuccessionGuardOverEveryHold(t *testing.T) {
 			editState(t, dir, func(s *state.File) { s.LastState, s.Nudges = "idle", 3 })
 		}},
 
-		// Refused: holds the earlier loop's own thread could not clear.
 		{name: "paused: a person's or the thread's own; only a resume clears it", setup: func(t *testing.T, dir string) {
 			control.Update(dir, func(c *control.File) { c.AwaitingUser, c.Paused = false, true })
 		}, hold: control.SuccessionHoldPaused},
@@ -121,8 +108,6 @@ func TestSuccessionGuardOverEveryHold(t *testing.T) {
 				t.Fatal(errs)
 			}
 			t.Setenv("BB_THREAD_ID", "")
-			// The record says it is the thread's own question; what is under
-			// it is not, so it is refused.
 			if h, _ := control.LoadSelfHold(dir, control.OwnQuestionFileName); h == nil || !h.Before.AwaitingUser {
 				t.Fatalf("own question not recorded over the earlier await-user: %+v", h)
 			}
@@ -183,7 +168,6 @@ func TestSuccessionGuardOverEveryHold(t *testing.T) {
 			editState(t, dir, func(s *state.File) { s.Refusals.Total, s.Refusals.Recovered = 3, 3 })
 		}},
 		{name: "progress timeout not reached at the last observation", edit: func(b string) string { return b + progress }, setup: func(t *testing.T, dir string) {
-			// Held for days since: time in which nothing was checked does not count.
 			writeProgress(t, dir, now.Add(-72*time.Hour), now.Add(-72*time.Hour+30*time.Minute))
 		}},
 		{name: "deadline in the future", edit: func(b string) string { return b + "  limits: {deadline: '2099-01-01T00:00:00Z'}\n" }},
@@ -256,10 +240,6 @@ func TestSuccessionGuardOverEveryHold(t *testing.T) {
 	}
 }
 
-// Only a person overrides: a caller with no BB identity and no supervisor
-// marker. Every BB thread is refused, whatever it is, and so is a process a
-// loop's supervisor started. The override is recorded, shown in status and
-// in the timeline, and changes nothing on the earlier loop.
 func TestSuccessionGuardOverride(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -281,9 +261,6 @@ func TestSuccessionGuardOverride(t *testing.T) {
 			}
 			code, _, errs := runWith("archive", "-c", old, "--succeeded-by", succ, "--accept-predecessor-hold")
 			succCfg, _ := config.Load(succ)
-			// The owner thread passes the ownership check and meets the
-			// override rule; other threads are already refused as callers
-			// that do not own the loop. Either way nothing is written.
 			want := "different thread from the predecessor's owner"
 			if tc.env["BB_THREAD_ID"] == exampleOldOwner || tc.env["BB_THREAD_ID"] == "" {
 				want = "is a person's: it is accepted only from an ordinary terminal outside BB"
@@ -309,11 +286,9 @@ func TestSuccessionGuardOverride(t *testing.T) {
 	if !strings.Contains(string(runs), `"action":"succession_override"`) || !strings.Contains(string(runs), `"by":"person"`) {
 		t.Fatalf("runs: %s", runs)
 	}
-	// The predecessor's hold and question stay where they are.
 	if ctl, _ := control.Load(oldCfg.Loop.StateDir); !ctl.AwaitingUser || ctl.Question == nil {
 		t.Fatalf("predecessor changed: %+v", ctl)
 	}
-	// Status and the timeline show it.
 	_, text, _ := runWith("status", "-c", succ)
 	if !strings.Contains(text, "continued despite: restricted") || !strings.Contains(text, "accepted by a person") {
 		t.Fatalf("status: %s", text)
@@ -328,16 +303,12 @@ func TestSuccessionGuardOverride(t *testing.T) {
 	if _, tl, errs := runWith("timeline", "-c", succ); !strings.Contains(tl, "succession override: a person continued an earlier loop") {
 		t.Fatalf("timeline: %s %s", tl, errs)
 	}
-	// Without a succession the flag is a usage error.
 	g := newFixture(t)
 	if code, _, _ := g.run("archive", "--accept-predecessor-hold"); code != exitUsage {
 		t.Fatalf("archive without --succeeded-by: %d", code)
 	}
 }
 
-// The guard is judged, and the record saved, under the earlier loop's tick
-// and control locks: while either is held nothing is written and the
-// command says to try again (exit 75).
 func TestSuccessionGuardTakesThePredecessorsLocks(t *testing.T) {
 	for _, name := range []string{lock.Tick, lock.Control} {
 		t.Run(name, func(t *testing.T) {
@@ -359,8 +330,6 @@ func TestSuccessionGuardTakesThePredecessorsLocks(t *testing.T) {
 	}
 }
 
-// transfer supersede still fences the predecessor, but does not link a
-// successor loop past the guard; it says so.
 func TestSupersedeDoesNotLinkPastTheGuard(t *testing.T) {
 	f, old, oldCfg := guardWorld(t, nil)
 	setQuestion(t, oldCfg.Loop.StateDir, control.QuestionRestricted)
@@ -378,9 +347,6 @@ func TestSupersedeDoesNotLinkPastTheGuard(t *testing.T) {
 	}
 }
 
-// A fresh loop (no --succeeds) on a BB thread a held loop declared as its
-// successor is refused, naming that loop; with that loop not held, or the
-// declaration cleared, it is set up as before.
 func TestInitOnADeclaredSuccessorThreadNeedsTheGuard(t *testing.T) {
 	f := newSetupFixture(t)
 	t.Setenv(registryDirEnv, filepath.Join(f.root, "registry"))
@@ -410,7 +376,6 @@ func TestInitOnADeclaredSuccessorThreadNeedsTheGuard(t *testing.T) {
 	if code != exitFailed || !strings.Contains(errOut, "BB thread thr_next_example is declared as where loop example-loop's work continues") || !strings.Contains(out, `"code":"predecessor_held"`) || !strings.Contains(out, `"successionHold":"refused"`) {
 		t.Fatalf("held: %d %s %s", code, out, errOut)
 	}
-	// Another thread is not affected.
 	other := append([]string{}, fresh...)
 	other[6] = "thr_unrelated_example"
 	if code, _, errOut := f.run(t, other, ""); code != 0 {
@@ -424,11 +389,6 @@ func TestInitOnADeclaredSuccessorThreadNeedsTheGuard(t *testing.T) {
 	}
 }
 
-// A succession declared while the earlier loop was clear is judged again
-// when the new loop is turned on and at the archive step: a refusal raised
-// on the earlier loop since then refuses enable and start, and a new loop
-// already running has its succession cancelled with the reason, the
-// earlier loop left unarchived, and is itself held for a person.
 func TestSuccessionGuardIsJudgedAgainAtStartAndArchive(t *testing.T) {
 	t.Run("enable and start", func(t *testing.T) {
 		f, old, oldCfg := guardWorld(t, nil)
@@ -451,8 +411,6 @@ func TestSuccessionGuardIsJudgedAgainAtStartAndArchive(t *testing.T) {
 		t.Run(fmt.Sprintf("archive step held at declaration %v", heldAtDeclaration), func(t *testing.T) {
 			f, old, oldCfg := guardWorld(t, nil)
 			if !heldAtDeclaration {
-				// Supervising when declared: the archive waits for a hold, and
-				// the hold that comes is a refusal.
 				if code, _, errs := runWith("resume", "-c", old); code != exitOK {
 					t.Fatal(errs)
 				}
@@ -495,10 +453,6 @@ func TestSuccessionGuardIsJudgedAgainAtStartAndArchive(t *testing.T) {
 	})
 }
 
-// A check of a running new loop judges the earlier loop before it sends
-// anything: enabled while the earlier loop was clear, then the earlier loop
-// is refused; the next tick sends nothing, cancels the succession and
-// holds the new loop.
 func TestSuccessionGuardRunsBeforeTheFirstSend(t *testing.T) {
 	f, old, oldCfg := guardWorld(t, nil)
 	if code, _, errs := runWith("archive", "-c", old, "--succeeded-by", f.cfg); code != exitOK {
@@ -529,10 +483,6 @@ func TestSuccessionGuardRunsBeforeTheFirstSend(t *testing.T) {
 	}
 }
 
-// The handoff that must keep working: the earlier coordinator's own thread
-// set await-user on its loop; a person continues it the way the plugin does
-// (init --succeeds with no BB thread identity and no override), starts the
-// new loop, and its first check archives the earlier loop.
 func TestSuccessionOfAnOwnAwaitUserThroughThePluginPath(t *testing.T) {
 	f, old, oldCfg := guardWorld(t, nil)
 	project := t.TempDir()
@@ -570,11 +520,6 @@ func TestSuccessionOfAnOwnAwaitUserThroughThePluginPath(t *testing.T) {
 	}
 }
 
-// When a person accepted a predecessor's hold (--accept-predecessor-hold),
-// adding a further restrictive hold (pause or await-user/note) without ever
-// resuming or enabling the predecessor does not cancel archival. Resuming,
-// raising a new unaccepted hold (such as stop or restricted), or losing
-// history still cancels archival.
 func TestAcceptedPredecessorRestrictiveHoldDoesNotCancelArchival(t *testing.T) {
 	t.Run("pause with note on accepted error predecessor still archives", func(t *testing.T) {
 		f, old, oldCfg := guardWorld(t, nil)
@@ -585,7 +530,6 @@ func TestAcceptedPredecessorRestrictiveHoldDoesNotCancelArchival(t *testing.T) {
 		if code, _, errs := f.run("enable", "--allow-second-loop"); code != exitOK {
 			t.Fatal(errs)
 		}
-		// Operator adds a restrictive pause + note while retiring the old loop.
 		if code, _, errs := runWith("pause", "-c", old, "--note", "retiring after handoff"); code != exitOK {
 			t.Fatal(errs)
 		}
@@ -691,7 +635,6 @@ func TestAcceptedPredecessorRestrictiveHoldDoesNotCancelArchival(t *testing.T) {
 		if code, _, errs := runWith("pause", "-c", old, "--note", "recorded pause"); code != exitOK {
 			t.Fatal(errs)
 		}
-		// Out-of-band edit changes UpdatedAt/Note while keeping f.Gate() identical.
 		if _, err := control.Update(oldCfg.Loop.StateDir, func(c *control.File) { c.Note = "unrecorded note" }); err != nil {
 			t.Fatal(err)
 		}
@@ -715,7 +658,6 @@ func TestAcceptedPredecessorRestrictiveHoldDoesNotCancelArchival(t *testing.T) {
 		if code, _, errs := runWith("await-user", "-c", old, "--note", "recorded hold"); code != exitOK {
 			t.Fatal(errs)
 		}
-		// Simulate resume whose incident.Append failed, followed by a supervisor tick re-holding.
 		if _, err := control.Update(oldCfg.Loop.StateDir, func(c *control.File) { c.AwaitingUser = false }); err != nil {
 			t.Fatal(err)
 		}

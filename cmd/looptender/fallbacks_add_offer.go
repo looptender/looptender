@@ -9,15 +9,6 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// offerStandardList is the first question of guided fallbacks add for a
-// loop with no other routes, when a standard route list gives it routes:
-// follow that list, and hand off to it on a rate limit, instead of adding a
-// fallback of its own. It shows the change first. Only a typed yes makes it,
-// through routes follow-standard, and ends the wizard; a blank line, the end
-// of input or any other answer is no, changes nothing, and the wizard goes
-// on. Under --dry-run it says what yes would do and asks nothing. It is not
-// offered when the command line already describes a fallback. It reports
-// whether the wizard is done, and with what exit code.
 func (w *fallbackAddWizard) offerStandardList() (bool, int) {
 	cfg := w.cfg
 	l := cfg.Loop
@@ -39,14 +30,13 @@ func (w *fallbackAddWizard) offerStandardList() (bool, int) {
 	req := routeChangeRequest{op: "follow_standard", handoff: true, caller: os.Getenv("BB_THREAD_ID"), source: "cli", now: time.Now().UTC()}
 	preview, _ := routeSourceChange(req, cfg.Path(), "", false)
 	if preview.Outcome != "preview" {
-		// Said only when it is the one thing in the way.
 		if preview.Refusal != nil && preview.Refusal.Code == "edit_by_hand" && strings.Contains(preview.Refusal.Text, "failover_on") {
 			fmt.Fprintln(w.e.stdout, "Your standard route list is not offered here: this loop's errors.failover_on is not written as an inline list ([...]), so it cannot be turned on line by line.")
 		}
 		return false, exitOK
 	}
 	if len(preview.After) == 0 {
-		return false, exitOK // the list gives this loop nothing
+		return false, exitOK
 	}
 	fmt.Fprintln(w.e.stdout, "This loop has no other routes, and your standard route list has routes for it.")
 	printRouteSource(w.e, preview)
@@ -87,8 +77,6 @@ func (w *fallbackAddWizard) offerStandardList() (bool, int) {
 	return true, code
 }
 
-// askYesOnly asks once, with no as the default: only a typed yes (or y)
-// counts. A blank line, the end of input or anything else is no.
 func (w *fallbackAddWizard) askYesOnly(label string) bool {
 	if w.e.ctx.Err() != nil {
 		return false
@@ -106,8 +94,6 @@ func (w *fallbackAddWizard) askYesOnly(label string) bool {
 	return false
 }
 
-// describesFallback reports whether the command line already says what
-// fallback to add, so the person has chosen.
 func describesFallback(set map[string]bool) bool {
 	for name := range set {
 		switch name {
@@ -119,7 +105,6 @@ func describesFallback(set map[string]bool) bool {
 	return false
 }
 
-// switchedOn counts the routes of the list that are switched on.
 func switchedOn(r *config.Routes) int {
 	n := 0
 	for _, rt := range r.Routes {

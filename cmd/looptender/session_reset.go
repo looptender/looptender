@@ -16,32 +16,22 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Operations recorded for a session reset. The incident history holds no
-// identities, so who ran it is recorded as its kind of caller; the thread ID,
-// when there is one, is in runs.jsonl.
 const (
 	sessionResetByThread   = "session_reset_by_thread"
 	sessionResetByTerminal = "session_reset_by_terminal"
 )
 
 type sessionResetReport struct {
-	SchemaVersion int    `json:"schemaVersion"`
-	Type          string `json:"type"`
-	Loop          string `json:"loop"`
-	Target        string `json:"target"`
-	// HadSession says a session was saved before the reset.
-	HadSession bool `json:"hadSession"`
-	// By is "thread" when a BB thread ran it, "terminal" otherwise.
-	By string `json:"by"`
-	// Holds are the holds still in force; the reset clears none of them.
-	Holds   []string `json:"holds"`
-	Message string   `json:"message"`
+	SchemaVersion int      `json:"schemaVersion"`
+	Type          string   `json:"type"`
+	Loop          string   `json:"loop"`
+	Target        string   `json:"target"`
+	HadSession    bool     `json:"hadSession"`
+	By            string   `json:"by"`
+	Holds         []string `json:"holds"`
+	Message       string   `json:"message"`
 }
 
-// sessionReset forgets a headless target's saved session so that its next
-// turn starts a new conversation. It is a person's deliberate decision: no
-// check does this by itself. It sends nothing, starts nothing and clears no
-// hold.
 func sessionReset(e env, cfg *config.Config, target, note string, asJSON bool) int {
 	l, err := lock.Acquire(cfg.Loop.StateDir)
 	if errors.Is(err, lock.ErrHeld) {
@@ -137,7 +127,6 @@ func sessionReset(e env, cfg *config.Config, target, note string, asJSON bool) i
 	} else {
 		fmt.Fprintf(e.stdout, "%s: session reset; %s\n", cfg.Loop.Name, report.Message)
 	}
-	// The session is already reset, so a history failure is reported, not undone.
 	gate := incident.Gate(ctl.Gate())
 	if err := incident.Append(cfg.Loop.StateDir, incident.Record{Kind: "control", CheckStartedAt: time.Now().UTC(), Build: version,
 		ControlBefore: gate, ControlAfter: gate,

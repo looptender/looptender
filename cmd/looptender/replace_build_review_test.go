@@ -45,7 +45,6 @@ func TestBuildReviewCustomRegistryChecksDefaultSibling(t *testing.T) {
 	if e = os.WriteFile(filepath.Join(defaults, registry.FileName), data, 0600); e != nil {
 		t.Fatal(e)
 	}
-	// A duplicate reference in both registries is reported once.
 	if e = os.WriteFile(filepath.Join(custom, registry.FileName), data, 0600); e != nil {
 		t.Fatal(e)
 	}
@@ -60,7 +59,6 @@ func TestBuildReviewCustomRegistryChecksDefaultSibling(t *testing.T) {
 	if c.Action != "" || !strings.Contains(c.Text, "could not be checked") {
 		t.Fatalf("%+v", c)
 	}
-	// Restore isolated shared test default registry for later tests.
 
 }
 
@@ -127,8 +125,6 @@ func TestBuildReviewRunningOldImageCannotRecordNewPath(t *testing.T) {
 	}
 	buildBinary(old, "v0.2.1")
 	buildBinary(next, "v9.5.0")
-	// Block the real check in a disposable bb adapter after process startup,
-	// then atomically replace its executable pathname before its final save.
 	bb := filepath.Join(f.dir, "blocking-bb")
 	testexec.Script(t, bb, `#!/bin/sh
 if [ "$1 $2" = "thread show" ]; then
@@ -157,7 +153,6 @@ fi
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	// Install a real newer binary while the old image is still checking.
 	if e := os.Rename(next, old); e != nil {
 		t.Fatal(e)
 	}

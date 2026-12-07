@@ -11,9 +11,6 @@ import (
 	"testing"
 )
 
-// customAgentFixture is a loop and one fallback, both agents defined in
-// configuration. The definition maps codes to classes, some of which the
-// loop fails over on. Nothing is run: the executables do not exist.
 func customAgentFixture(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -58,8 +55,6 @@ candidates:
 	return filepath.Join(dir, "keepgoing.yaml")
 }
 
-// validate says, in words, every declared code that will move work to a
-// fallback, for the primary and for each defined fallback.
 func TestValidateSaysWhatADefinedAgentFailsOverOn(t *testing.T) {
 	path := customAgentFixture(t)
 	var out, errOut bytes.Buffer
@@ -76,15 +71,11 @@ func TestValidateSaysWhatADefinedAgentFailsOverOn(t *testing.T) {
 			t.Errorf("validate does not say %q:\n%s", want, out.String())
 		}
 	}
-	// A class the loop does not fail over on is not announced as a move.
 	if strings.Contains(out.String(), "unauthorized") {
 		t.Errorf("auth is not a failover class here:\n%s", out.String())
 	}
 }
 
-// doctor checks a defined agent's working directory and executable against
-// the configuration file's directory, the same place a turn runs them from,
-// and discloses what its probe may cost and what it fails over on.
 func TestDoctorOnADefinedAgent(t *testing.T) {
 	path := customAgentFixture(t)
 	doctor := func() map[string]doctorCheck {
@@ -107,8 +98,6 @@ func TestDoctorOnADefinedAgent(t *testing.T) {
 	if got := c["agent.primary.cli"]; got.Status != "error" {
 		t.Errorf("a missing executable: %+v", got)
 	}
-	// Each command's executable is checked; one shared with start is not
-	// reported twice.
 	if got := c["agent.primary.cli.limits"]; got.Status != "error" || !strings.Contains(got.Message, "limits executable") {
 		t.Errorf("a missing limits executable: %+v", got)
 	}
@@ -128,8 +117,6 @@ func TestDoctorOnADefinedAgent(t *testing.T) {
 	if got := c["agent.example-fallback.failover"]; got.Status != "warning" {
 		t.Errorf("fallback failover: %+v", got)
 	}
-	// What the definition lets keepgoing do, and what it does not: the
-	// fixture declares structured errors only.
 	if got := c["agent.primary.capabilities"]; got.Status != "ok" || !strings.Contains(got.Message, "keepgoing can: ") ||
 		!strings.Contains(got.Message, "classify a failed turn from its declared codes") ||
 		strings.Contains(got.Message, "continue the same session") {
@@ -144,10 +131,8 @@ func TestDoctorOnADefinedAgent(t *testing.T) {
 	}
 
 	if runtime.GOOS == "windows" {
-		return // the stand-in below is a script
+		return
 	}
-	// The executable is found beside the configuration file, whatever
-	// directory doctor is run from; it is not run.
 	dir := filepath.Dir(path)
 	if err := os.Mkdir(filepath.Join(dir, "bin"), 0o700); err != nil {
 		t.Fatal(err)
@@ -173,7 +158,6 @@ func TestDoctorOnADefinedAgent(t *testing.T) {
 	}
 }
 
-// The probe plan says a defined agent's probe may be a full paid turn.
 func TestProbePlanDisclosesADefinedAgentsProbe(t *testing.T) {
 	path := customAgentFixture(t)
 	var out, errOut bytes.Buffer

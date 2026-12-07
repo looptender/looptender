@@ -22,20 +22,9 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Replacing the file that runs a loop's checks with this panel's own build
-// (Versions phase 2a). Offered only by a panel started with
-// --allow-changes, through a review and a confirmation, with an Undo. The
-// source is always this panel's own file; nothing is downloaded. Nothing is
-// restarted: the next scheduled check runs the new file. Refused whenever a
-// daemon or service of the loop runs the file (a restart, which is 2b), on
-// Windows, and for a file that is a symlink, not the user's, this panel's
-// own, or inside a package manager's tree.
-
 const (
 	buildReplaceAction = "replace_build"
 	buildUndoAction    = "undo_replace_build"
-	// buildUpdateName is the private record of the last replacement, for
-	// the page's "waiting for the next check" and for Undo.
 	buildUpdateName    = "build-update.json"
 	buildBackupsDir    = "upgrade-backups"
 	buildBackupState   = "state"
@@ -44,20 +33,13 @@ const (
 	buildChangeTimeout = 25 * time.Second
 )
 
-// The state directory's cap for a backup, and how long a running check is
-// waited for. The wait fits in one request to the panel, whose replies are
-// cut off after 30 seconds. Tests shorten both.
 var (
 	buildBackupLimit int64 = 64 << 20
 	buildLockWait          = 10 * time.Second
 )
 
-// panelBuildActions are the build changes. They are taken only by the
-// panel's own change endpoint, for one loop: never by client review or apply,
-// and never for every loop at once.
 var panelBuildActions = map[string]string{buildReplaceAction: "Replace the build", buildUndoAction: "Undo the replacement"}
 
-// Stand-ins for tests: this panel's own file, and the file system's owner check.
 var (
 	buildSource = func() (string, error) {
 		if checkExecutable() == "" {
@@ -69,29 +51,20 @@ var (
 	buildOwnedByUser = fileOwnedByUser
 )
 
-// dockBuildChange is what the page offers for a loop's build. It never
-// carries a path; the review names paths, only under --allow-changes.
 type dockBuildChange struct {
-	// Action is replace_build or undo_replace_build when one is offered.
-	Action string `json:"action,omitempty"`
-	Label  string `json:"label,omitempty"` // the button
-	// Kind says how the builds compare: newer (this panel's release is
-	// newer), unordered (which is newer is not known), or empty.
-	Kind string `json:"kind,omitempty"`
-	// Text is one sentence: why it is offered, why not, or where a
-	// replacement stands.
-	Text string `json:"text,omitempty"`
-	// Pending: replaced, and no check has run the new file yet.
-	Pending bool `json:"pending,omitempty"`
+	Action  string `json:"action,omitempty"`
+	Label   string `json:"label,omitempty"`
+	Kind    string `json:"kind,omitempty"`
+	Text    string `json:"text,omitempty"`
+	Pending bool   `json:"pending,omitempty"`
 
-	updatedAt time.Time // when this panel replaced the file; zero if it has not
+	updatedAt time.Time
 }
 
-// buildUpdate is the private record of the last replacement.
 type buildUpdate struct {
 	Version   int                `json:"version"`
 	At        time.Time          `json:"at"`
-	Backup    string             `json:"backup"` // the backup directory's name
+	Backup    string             `json:"backup"`
 	Target    string             `json:"target"`
 	Mode      uint32             `json:"mode"`
 	FromLabel string             `json:"fromLabel"`
@@ -101,7 +74,6 @@ type buildUpdate struct {
 	Identity  state.FileIdentity `json:"identity"`
 }
 
-// buildPackageTree names the package manager whose tree holds path, or "".
 func buildPackageTree(path string) string {
 	p := strings.ToLower(filepath.ToSlash(filepath.Clean(path)))
 	p = strings.TrimPrefix(p, "/system/volumes/data")
@@ -140,7 +112,6 @@ func buildPackageTree(path string) string {
 	return ""
 }
 
-// buildTilde shows a path with the home directory as ~.
 func buildTilde(p string) string {
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		if resolved, e := filepath.EvalSymlinks(home); e == nil {
@@ -156,8 +127,6 @@ func buildTilde(p string) string {
 	return p
 }
 
-// buildOrder says how this panel's build compares with the file's, for a
-// replacement: newer, unordered, or a reason none is offered.
 func buildOrder(panel, file string) (kind, why string) {
 	panel, file = dockBuildLabel(panel), dockBuildLabel(file)
 	switch {
@@ -177,7 +146,6 @@ func buildOrder(panel, file string) (kind, why string) {
 	return "unordered", ""
 }
 
-// buildAssess reads only private metadata. Read-only readers carry no action.
 func (b *buildSession) assess(entry registry.Entry, daemon daemonStatus, now time.Time) (dockBuildChange, *state.CheckExecutable) {
 	c := dockBuildChange{}
 	rec, err := state.LoadCheckExecutable(entry.StateDir)
@@ -431,14 +399,11 @@ func (b *buildSession) apply(ctx context.Context, entry registry.Entry, action, 
 		return panelResult{Outcome: "refused", Text: "A check is running; try again when it finishes. Nothing was changed.", Retry: true}
 	}
 	defer lk.Release()
-	// Hold the daemon lock through the swap, preventing a daemon from starting
-	// between the fail-closed probe and rename, including with --offline.
 	dl, e := lock.AcquireNamed(entry.StateDir, lock.Daemon)
 	if e != nil {
 		return panelResult{Outcome: "refused", Text: "A daemon is running or its lock cannot be held. Nothing was changed."}
 	}
 	defer dl.Release()
-	// Our own daemon lock must not trip the review's external-holder probe.
 	b2 := *b
 	b2.daemonHeld = true
 	ctl, why = panelReadControl(entry.StateDir)
@@ -488,8 +453,6 @@ func (b *buildSession) replace(ctx context.Context, entry registry.Entry, now ti
 	if e != nil {
 		return panelResult{Outcome: "refused", Text: "The retained source is unavailable. Nothing was changed."}
 	}
-	// Open and verify the target directory and target before backing up. Both
-	// backup and swap use this descriptor, never a later pathname resolution.
 	target, e := openBuildTarget(rec.Path, rec.Identity, entry.ConfigPath)
 	if e != nil {
 		return panelResult{Outcome: "refused", Text: "The target changed. Nothing was changed."}
@@ -548,9 +511,6 @@ func (b *buildSession) undo(ctx context.Context, entry registry.Entry, now time.
 	if e = target.swap(ctx, old); e != nil {
 		return panelResult{Outcome: "refused", Text: "The file could not be restored. Nothing was changed."}
 	}
-	// No loop record is written, removed or restored by Undo. Invalidate only
-	// the panel's private receipt. A failed removal is safe: identity mismatch
-	// makes a later attempt refuse rather than overwriting another change.
 	_ = snapshot.Remove(filepath.Join(b.recordDir(entry), buildUpdateName))
 	return panelResult{Outcome: "done", Text: "Restored only the file backed up at " + u.At.UTC().Format(time.RFC3339) + ". Nothing was restarted."}
 }
@@ -558,8 +518,6 @@ func buildHistory(stateDir, operation string) {
 	_, _ = updateControlFromAnnotated(stateDir, operation, panelChangeOrigin, func(*control.File) error { return nil }, nil)
 }
 
-// buildBackUp copies the file, the configuration and the state directory into
-// a new private backup directory. It returns the directory, or why not.
 func (b *buildSession) backUp(entry registry.Entry, old []byte, now time.Time) (string, string) {
 	root := filepath.Join(b.recordDir(entry), buildBackupsDir)
 	if err := os.MkdirAll(root, 0o700); err != nil {
@@ -610,8 +568,6 @@ func (b *buildSession) backUp(entry registry.Entry, old []byte, now time.Time) (
 
 var errBuildTooLarge = errors.New("state too large")
 
-// buildSkipState excludes locks, legacy receipts and backup trees from manual
-// recovery snapshots. Undo never restores this tree.
 func buildSkipState(name string) bool {
 	return strings.HasSuffix(name, ".lock") || name == buildUpdateName || name == buildUpdateName+".present" || name == buildBackupsDir
 }
@@ -640,8 +596,6 @@ func buildWriteFile(dst string, b []byte, mode os.FileMode) error {
 	return f.Close()
 }
 
-// buildCopyTree copies a state directory's regular files and folders, skipping
-// skip (the backups) and what buildSkipState names.
 func buildCopyTree(src, dst, skip string) error {
 	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -661,11 +615,10 @@ func buildCopyTree(src, dst, skip string) error {
 		case d.Type().IsRegular():
 			return buildCopyFile(path, to, 0o600)
 		}
-		return nil // sockets and links are not state
+		return nil
 	})
 }
 
-// buildPrune keeps the newest backups.
 func buildPrune(root string, protected ...string) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
@@ -677,7 +630,7 @@ func buildPrune(root string, protected ...string) {
 			names = append(names, e.Name())
 		}
 	}
-	sort.Strings(names) // the names are times
+	sort.Strings(names)
 	for len(names) > buildKeepBackups {
 		if len(protected) == 0 || names[0] != protected[0] {
 			os.RemoveAll(filepath.Join(root, names[0]))

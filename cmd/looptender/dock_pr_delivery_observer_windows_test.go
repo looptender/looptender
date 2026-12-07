@@ -16,8 +16,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Only endpoint-test directories change acquisition. Enumeration continues to
-// determine names/order; regular-file metadata/content retain the legacy path.
 func dockPRObservedInfo(path string, d fs.DirEntry) (os.FileInfo, error) {
 	return dockPRWindowsInfo(path, d, dockPRFreshDirectoryOpen)
 }
@@ -55,8 +53,6 @@ func dockPRFreshDirectoryOpen(path string) (dockPRDirectoryFile, error) {
 	return f, nil
 }
 
-// These fixtures hold no diagnostic directory handle across the operation.
-// Each metadata acquisition is a new read-only open, stat and checked close.
 func TestDockPRDeliveryWindowsFreshObserver(t *testing.T) {
 	for _, operation := range []string{"no-handler", "guarded-GET", "directory-mtime-mutation"} {
 		t.Run(operation, func(t *testing.T) {
@@ -162,8 +158,6 @@ func TestDockPRDeliveryWindowsFreshObserver(t *testing.T) {
 			if before.RegistryDigest != after.RegistryDigest || calls != 6 {
 				t.Error("registry or query changed")
 			}
-			// Every directory in both traversals must be freshly opened/stat'ed/closed,
-			// in that order, before any subsequent directory acquisition.
 			var want []string
 			for _, phase := range []dockPRWindowsPhase{before, after} {
 				for _, r := range phase.Inventory {
@@ -202,8 +196,6 @@ func TestDockPRDeliveryWindowsFreshByteParity(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "fictional", "bytes"), []byte("λ\n\x00\xff"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	// Independent static-tree oracle: assemble original byte schema directly,
-	// using a fresh child handle for directory info, without the common walker.
 	var expected, actual bytes.Buffer
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {

@@ -7,9 +7,6 @@ import (
 	"time"
 )
 
-// panel list gives the last check's time for a loop whose checks have
-// stopped, and only for such a loop, so a client can tell a person once per
-// gap. It carries nothing else from the need: no reason, no identifiers.
 func TestPanelListGivesTheLastCheckOfAnOverdueLoop(t *testing.T) {
 	last := time.Date(2030, 1, 1, 9, 0, 0, 0, time.UTC)
 	held := time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC)
@@ -36,8 +33,6 @@ func TestPanelListGivesTheLastCheckOfAnOverdueLoop(t *testing.T) {
 	}
 }
 
-// panel list carries each loop's recorded build and the installed one as
-// short labels, and says plainly when they differ; an unknown build is absent.
 func TestPanelListCarriesBuilds(t *testing.T) {
 	old := version
 	defer func() { version = old }()

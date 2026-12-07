@@ -59,8 +59,6 @@ func TestPanelSendAllowanceTypingPreservationBoundary(t *testing.T) {
 	}
 	js := strings.ReplaceAll(string(b), "\r\n", "\n")
 	source := "const assert=require('node:assert/strict');\n" + jsFunction(t, js, "function editingAllowanceInput(r, pane) {") + "\n}\n"
-	// Exercise the real rendering decision through the point where the page
-	// would be rebuilt; no DOM replacement is allowed while typing.
 	render := jsFunction(t, js, "function render(navigated, force) {")
 	at := strings.Index(render, "var top = navigated")
 	if at < 0 {

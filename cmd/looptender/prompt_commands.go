@@ -9,25 +9,12 @@ import (
 	"time"
 )
 
-// A prompt, generated or hand-edited, tells its agent which program runs the
-// loop's control commands. A prompt written for another copy of the program,
-// or one that no longer exists, sends the agent to a build that does not read
-// this loop's state directory safely. This finds those programs in any prompt
-// text by reading it; it never runs them and never rewrites the prompt.
-
-// promptCommandFinding is one program a prompt names, and how it compares
-// with the program running now.
 type promptCommandFinding struct {
-	Path    string `json:"path"`
-	Verdict string `json:"verdict"` // other_build or missing; an installed program is not listed
-	Count   int    `json:"count"`
-	// LastChanged is how long ago the file last changed, for a file that exists.
+	Path        string `json:"path"`
+	Verdict     string `json:"verdict"`
+	Count       int    `json:"count"`
 	LastChanged string `json:"lastChanged,omitempty"`
-	// Source says where the program was found: policy_prefix (the command
-	// prefix of a generated prompt's policy part, which prompt-policy apply
-	// --refresh-prefix can rewrite) or prompt_text (anywhere else in the
-	// prompt, changed by hand).
-	Source string `json:"source"`
+	Source      string `json:"source"`
 }
 
 const (
@@ -35,16 +22,11 @@ const (
 	findingPromptText   = "prompt_text"
 )
 
-// controlSubcommands are the commands a prompt gives its agent to run on the
-// loop; a program followed by one of them and "-c <this loop's config>" is a
-// looptender program whatever it is called.
 var controlSubcommands = map[string]bool{
 	"complete": true, "await-user": true, "resume": true, "status": true, "pause": true, "stop": true,
 	"enable": true, "tick": true, "context": true, "doctor": true, "validate": true, "runs": true, "timeline": true,
 }
 
-// promptProgramNames are the file names that clearly name a looptender
-// program, the current one and the old one.
 func promptProgramName(base string) bool {
 	switch strings.ToLower(strings.TrimSuffix(base, ".exe")) {
 	case "looptender", "keepgoing":
@@ -53,9 +35,6 @@ func promptProgramName(base string) bool {
 	return false
 }
 
-// promptTokens splits text into shell-like words: single and double quotes
-// group, backslash escapes nothing, and a word is cut at white space. Markdown
-// backticks, brackets and trailing punctuation are trimmed from each word.
 func promptTokens(text string) [][]string {
 	var lines [][]string
 	for _, line := range strings.Split(text, "\n") {
@@ -102,21 +81,13 @@ func promptExpand(p string) string {
 	return p
 }
 
-// promptPathLike says a word is a path to a program: absolute, or under the
-// home directory. A relative word is not resolved: there is no directory to
-// resolve it against.
 func promptPathLike(w string) bool {
 	if strings.HasPrefix(w, "/") || strings.HasPrefix(w, "~/") {
 		return true
 	}
-	// A drive path means nothing off Windows: it is not looked up.
 	return runtime.GOOS == "windows" && len(w) > 2 && w[1] == ':' && (w[2] == '\\' || w[2] == '/')
 }
 
-// scanPromptPrograms returns the programs text names, in order of first
-// appearance, with how often. cfgPath is the loop's configuration path; with
-// it, any program followed by a control command and "-c cfgPath" counts, not
-// only one named looptender or keepgoing.
 func scanPromptPrograms(text, cfgPath string) (paths []string, counts map[string]int, dropped int) {
 	counts = map[string]int{}
 	add := func(w string) {
@@ -148,9 +119,6 @@ func scanPromptPrograms(text, cfgPath string) (paths []string, counts map[string
 	return paths, counts, dropped
 }
 
-// Bounds on one scan: how much of the prompt is read, how many distinct
-// programs are looked at, how many findings are listed, how many files may be
-// hashed, and how long the file system may take.
 const (
 	promptReadLimit   = 1 << 20
 	promptMaxPrograms = 64
@@ -159,26 +127,13 @@ const (
 	promptScanTimeout = 3 * time.Second
 )
 
-// promptCommandResult is what a scan found, within the bounds.
 type promptCommandResult struct {
-	Findings []promptCommandFinding
-	// More counts findings past the cap of 16, found but not listed.
-	More int
-	// NotLooked counts programs the prompt names that were not looked at or
-	// could not be compared: past the 64 examined, or a same-size file the
-	// hashing budget did not allow comparing. The result is then not an
-	// unqualified all-clear.
+	Findings  []promptCommandFinding
+	More      int
 	NotLooked int
-	// Unchecked is set when the file system did not answer in time or the
-	// prompt was longer than was read: what is listed may be incomplete.
 	Unchecked bool
 }
 
-// promptCommandFindings compares each program a prompt names with the program
-// running now, and lists those that are another file or missing. prefix is the
-// program of a generated prompt's policy prefix, which is listed too and marked
-// as coming from there.
-// Only the first promptReadLimit bytes of text are read.
 func promptCommandFindings(text, cfgPath, prefix string) promptCommandResult {
 	var res promptCommandResult
 	if len(text) > promptReadLimit {
@@ -220,17 +175,12 @@ func promptCommandFindings(text, cfgPath, prefix string) promptCommandResult {
 	case out := <-done:
 		return out
 	case <-time.After(promptScanTimeout):
-		// A path that does not answer (a hung mount) must not hold status.
 		res.Unchecked = true
 		return res
 	}
 }
 
-// promptCommandsSentence says what is wrong and what to change by hand. The
-// named programs were not run to ask their version: they are files named in
-// a prompt that anyone with access to it could have edited.
 func promptCommandsSentence(r promptCommandResult, generated bool) string {
-	// The policy prefix's program is said once already, by the prefix note.
 	var fs []promptCommandFinding
 	for _, f := range r.Findings {
 		if f.Source != findingPolicyPrefix {

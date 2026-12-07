@@ -22,9 +22,6 @@ import (
 func routePanelFixture(t *testing.T) (*routesFixture, *panelChanges, accounts.Entry) {
 	t.Helper()
 	r := newRoutesFixture(t)
-	// newRoutesFixture calls registry.Add directly; the CLI canonicalizes
-	// runtime paths first. Match that contract for exact panel bindings on
-	// macOS, where the temporary directory can have a /var alias.
 	registered, err := registry.Load(r.registry)
 	if err != nil {
 		t.Fatal(err)
@@ -283,8 +280,6 @@ func TestPanelRouteEndpointUsesExistingNetworkAndSessionGuards(t *testing.T) {
 	}
 }
 
-// A feature integration must advertise both capabilities and preserve the
-// complete authority statement consumed by the native confirmation.
 func TestPanelRoutesAndQuotaServedTogether(t *testing.T) {
 	for _, caller := range []string{"", "thr_example_owner"} {
 		t.Run(caller, func(t *testing.T) {
@@ -330,7 +325,6 @@ func TestPanelRouteLadderBatchPrepareConfirmUndoAndConflict(t *testing.T) {
 		t.Fatalf("expected non-empty standard revision, got ok=%v rev=%q", ok, initRev)
 	}
 
-	// Prepare atomic batch reorder + enable/disable (move codex-new to #1, enable switched-off, disable large-same) without removing yet.
 	prep := c.prepareRoutes("page", panelRouteInput{
 		Op:               "ladder",
 		Order:            []string{"codex-new", "switched-off", "large-same", "codex-headless"},
@@ -341,12 +335,10 @@ func TestPanelRouteLadderBatchPrepareConfirmUndoAndConflict(t *testing.T) {
 	if prep.Outcome != "preview" || prep.Form == "" || len(prep.Changes) != 1 {
 		t.Fatalf("unexpected ladder prepare: %+v", prep)
 	}
-	// Prepare must not write routes.yaml.
 	if r.read() != routesStandardList {
 		t.Fatalf("prepare wrote standard routes")
 	}
 
-	// Apply via confirmRoutes and verify atomic update + new revision.
 	done := c.confirmRoutes("page", prep.Form, "ladder", "")
 	if done.Outcome != "changed" || done.Revision == "" || done.Revision == initRev {
 		t.Fatalf("unexpected ladder confirm: %+v (initRev=%s)", done, initRev)
@@ -368,7 +360,6 @@ func TestPanelRouteLadderBatchPrepareConfirmUndoAndConflict(t *testing.T) {
 		}
 	}
 
-	// Undo restoration: restore prior saved order + disabled flags bound to new revision.
 	undoPrep := c.prepareRoutes("page", panelRouteInput{
 		Op:               "ladder",
 		Order:            []string{"large-same", "codex-new", "codex-headless", "switched-off"},
@@ -384,7 +375,6 @@ func TestPanelRouteLadderBatchPrepareConfirmUndoAndConflict(t *testing.T) {
 		t.Fatalf("undo confirm did not restore initial revision: %+v want=%s", undoDone, initRev)
 	}
 
-	// Batch remove in HTTP prepare+confirm removes omitted route and updates revision.
 	remPrep := c.prepareRoutes("page", panelRouteInput{
 		Op:               "ladder",
 		Order:            []string{"codex-new", "large-same"},
@@ -404,7 +394,6 @@ func TestPanelRouteLadderBatchPrepareConfirmUndoAndConflict(t *testing.T) {
 		t.Fatalf("unexpected routes after batch remove: %+v err=%v", afterRem, err)
 	}
 
-	// Optimistic concurrency: stale expectedRevision returns HTTP 409 conflict on prepare and between prepare/confirm.
 	prepareBody := `{"op":"ladder","order":["large-same","codex-new"],"disabled":[],"expectedRevision":"r-stale-0000"}`
 	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(prepareBody))
 	req.Header.Set(panelFormHeader, c.prepareValue("page"))
@@ -418,7 +407,6 @@ func TestPanelRouteLadderBatchPrepareConfirmUndoAndConflict(t *testing.T) {
 		t.Fatalf("unexpected 409 reply: %+v err=%v", conflictReply, err)
 	}
 
-	// Prepare at current revision, mutate disk, then HTTP confirm returns 409 Conflict.
 	midPrep := c.prepareRoutes("page", panelRouteInput{
 		Op:               "ladder",
 		Order:            []string{"large-same", "codex-new"},
@@ -443,7 +431,6 @@ func TestPanelRouteLadderValidationLoopPrimaryPinAndCallerRefusal(t *testing.T) 
 	r, c, _ := routePanelFixture(t)
 	write(t, r.list, routesStandardList, 0600)
 
-	// BB thread caller cannot prepare standard ladder edits.
 	c.caller = "thr_fictional_owner"
 	callerRef := c.prepareRoutes("page", panelRouteInput{
 		Op:       "ladder",
@@ -455,7 +442,6 @@ func TestPanelRouteLadderValidationLoopPrimaryPinAndCallerRefusal(t *testing.T) 
 	}
 	c.caller = ""
 
-	// Unknown, duplicate, empty, and extra-field batch inputs are rejected without writing.
 	for _, bad := range []panelRouteInput{
 		{Op: "ladder", Order: []string{}, supplied: map[string]bool{"op": true, "order": true}},
 		{Op: "ladder", Order: []string{"does-not-exist"}, supplied: map[string]bool{"op": true, "order": true}},
@@ -469,7 +455,6 @@ func TestPanelRouteLadderValidationLoopPrimaryPinAndCallerRefusal(t *testing.T) 
 		}
 	}
 
-	// Unexpected zero-valued keys in JSON (e.g. "to":0, "newConversation":false, "at":0, "id":"") must be rejected.
 	for _, rawZero := range []string{
 		`{"op":"ladder","order":["large-same"],"to":0}`,
 		`{"op":"ladder","order":["large-same"],"at":0}`,
@@ -486,7 +471,6 @@ func TestPanelRouteLadderValidationLoopPrimaryPinAndCallerRefusal(t *testing.T) 
 		}
 	}
 
-	// Custom loop ladder keeps "primary" pinned at rank 1 and non-disableable/non-removable.
 	ed := c.routeEditor()
 	ownKey := ""
 	var ownCands []string
@@ -512,7 +496,6 @@ func TestPanelRouteLadderValidationLoopPrimaryPinAndCallerRefusal(t *testing.T) 
 		}
 	}
 
-	// Valid loop custom ladder reorder + disable (preserving primary at rank 1).
 	reversed := []string{"primary"}
 	for i := len(ownCands) - 1; i >= 0; i-- {
 		reversed = append(reversed, ownCands[i])
@@ -547,7 +530,6 @@ func TestPanelRouteLadderValidationLoopPrimaryPinAndCallerRefusal(t *testing.T) 
 
 func TestPanelRouteLadderSwitchAtBatchAndValidation(t *testing.T) {
 	r, c, _ := routePanelFixture(t)
-	// Block-style standard routes with a comment we must preserve.
 	blockRoutes := `# preserved standard header comment
 version: 1
 routes:
@@ -566,7 +548,6 @@ routes:
 		t.Fatalf("expected initial revision, got ok=%v rev=%q", ok, rev0)
 	}
 
-	// 1. Omitting switchAt entirely preserves existing switch_at (0.9 on codex-new).
 	prepReorderOnly := c.prepareRoutes("page", panelRouteInput{
 		Op:               "ladder",
 		Order:            []string{"codex-new", "large-same"},
@@ -589,7 +570,6 @@ routes:
 		t.Fatalf("omitting switchAt must preserve existing values: %+v", afterReorder.Routes)
 	}
 
-	// 2. Atomically set switch_at on block entry (0.85) and update flow entry (0.9 -> 0.75) via HTTP JSON.
 	rev1, _ := c.currentRouteRevision("")
 	prepHTTP := func(body string) (*httptest.ResponseRecorder, panelRouteReply) {
 		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
@@ -620,7 +600,6 @@ routes:
 		t.Fatalf("unexpected saved switch_at values: %+v", parsedSet.Routes)
 	}
 
-	// 3. Clear switch_at via 1.0 (flow entry) and 0 (block entry), verifying switch_at is removed cleanly.
 	rev2 := setDone.Revision
 	recClear, clearPrep := prepHTTP(`{"op":"ladder","order":["codex-new","large-same"],"disabled":[],"switchAt":{"codex-new":1.0,"large-same":0},"expectedRevision":"` + rev2 + `"}`)
 	if recClear.Code != http.StatusOK || clearPrep.Outcome != "preview" || clearPrep.Form == "" {
@@ -642,13 +621,11 @@ routes:
 		t.Fatalf("expected 0 switch_at after clear, got %+v", parsedClear.Routes)
 	}
 
-	// 4. Stale expectedRevision returns 409 Conflict.
 	recStale, staleReply := prepHTTP(`{"op":"ladder","order":["codex-new","large-same"],"disabled":[],"switchAt":{"large-same":0.8},"expectedRevision":"` + rev1 + `"}`)
 	if recStale.Code != http.StatusConflict || staleReply.Outcome != "conflict" {
 		t.Fatalf("expected 409 conflict for stale revision, got code=%d reply=%+v", recStale.Code, staleReply)
 	}
 
-	// 5. Reject malformed/invalid switchAt payloads (400 or refused), including null and non-numeric values.
 	for _, badBody := range []string{
 		`{"op":"move","id":"large-same","to":1,"switchAt":{"large-same":0.8}}`,
 		`{"op":"ladder","order":["codex-new","large-same"],"switchAt":null}`,
@@ -672,7 +649,6 @@ routes:
 		}
 	}
 
-	// 6. Custom loop fallbacks.yaml: set/update/clear candidate switch_at, accept unchanged primary, refuse changing primary.
 	ed := c.routeEditor()
 	ownKey := ""
 	var ownCands []string
@@ -685,7 +661,6 @@ routes:
 		}
 	}
 	ownOrder := append([]string{"primary"}, ownCands...)
-	// Refuses attempting to change primary's switch_at via fallbacks ladder edit.
 	refPrimary := c.prepareRoutes("page", panelRouteInput{
 		Op:       "ladder",
 		Loop:     ownKey,
@@ -696,7 +671,6 @@ routes:
 	if refPrimary.Outcome != "refused" || refPrimary.Form != "" {
 		t.Fatalf("expected refusal when trying to modify primary switch_at in fallbacks ladder, got %+v", refPrimary)
 	}
-	// Accepts unchanged primary (0) + sets candidate switch_at.
 	ownRev, _ := c.currentRouteRevision(ownKey)
 	ownPrep := c.prepareRoutes("page", panelRouteInput{
 		Op:               "ladder",
@@ -720,7 +694,6 @@ routes:
 	if ownCfg.FallbackSet.Candidates[0].SwitchAt != 0.82 {
 		t.Fatalf("expected candidate[0].SwitchAt == 0.82, got %+v", ownCfg.FallbackSet.Candidates[0])
 	}
-	// Clearing via omitted key in supplied switchAt map removes switch_at cleanly.
 	ownPrepClear := c.prepareRoutes("page", panelRouteInput{
 		Op:               "ladder",
 		Loop:             ownKey,
@@ -744,7 +717,6 @@ routes:
 		t.Fatalf("expected candidate[0].SwitchAt == 0 after clear, got %+v", ownCfgCleared.FallbackSet.Candidates[0])
 	}
 
-	// 7. yamlListFile.setSwitchAt skips a multi-line block scalar as the first field and inserts cleanly after a plain scalar.
 	multilineYAML := `version: 1
 routes:
   - model: |
@@ -766,7 +738,6 @@ routes:
 	if !strings.Contains(editedRaw, "    id: multi-first\n    switch_at: 0.85\n") {
 		t.Fatalf("unexpected insertion after skipping multi-line scalar:\n%s", editedRaw)
 	}
-	// Verify block scalar remains intact and valid YAML.
 	ylf2, err := listSpans([]byte(editedRaw), "routes", "by-hand", "invalid")
 	if err != nil || len(ylf2.items) != 1 {
 		t.Fatalf("edited YAML with block scalar failed to re-parse: err=%v\n%s", err, editedRaw)

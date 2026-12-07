@@ -9,8 +9,6 @@ import (
 	qr "github.com/piglig/go-qr/v2"
 )
 
-// The caller supplies the validated DeepLink, never the bot token. Rendering is
-// local and the text link remains available even if QR encoding fails.
 func printTelegramPairingLink(out io.Writer, link string, lifetime time.Duration, showQR bool) {
 	fmt.Fprintf(out, "Open this one-tap link in Telegram and press Start (expires in %s):\n  %s\n", lifetime, link)
 	if !showQR {
@@ -30,9 +28,6 @@ func telegramTerminalQR(link string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// A four-module white quiet zone surrounds the symbol. Half blocks draw
-	// two square modules per character cell, keeping pairing links narrow.
-	// Explicit black/white ANSI colors avoid depending on the terminal theme.
 	const border = 4
 	var out strings.Builder
 	for y := -border; y < code.Size()+border; y += 2 {

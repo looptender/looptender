@@ -72,7 +72,6 @@ func TestRegistryReconcileLostReplyAndControls(t *testing.T) {
 	if err != nil || len(f.Entries) != 1 {
 		t.Fatal(f, err)
 	}
-	// Status/list never repairs references or starts a provider.
 	before, _ := os.ReadFile(filepath.Join(dir, registry.FileName))
 	registryRun(t, dir, "list")
 	after, _ := os.ReadFile(filepath.Join(dir, registry.FileName))
@@ -178,7 +177,6 @@ func TestRegistryReconcileConcurrentIdentityAndUnrelatedReferences(t *testing.T)
 	if len(f.Entries) != 2 || f.Entries[0] != other {
 		t.Fatal("unrelated registration changed", f)
 	}
-	// A cancelled explicit request cannot publish.
 	var out, errs bytes.Buffer
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -274,8 +272,6 @@ func TestRegistryReconcilePreviewPinsRegistryDestination(t *testing.T) {
 	}
 }
 
-// Storage publishes after the binding callback returns. Releasing the runtime
-// locks at callback return would let a transfer overtake the reference save.
 func TestRegistryReconcileKeepsLocksThroughPublicationAndReleasesOnFailure(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		path := registryConfig(t)
@@ -467,8 +463,6 @@ func TestRegistryReconcileHardlinkCannotReturnDifferentSourceReference(t *testin
 	if err != nil || len(f.Entries) != 1 || f.Entries[0] != old {
 		t.Fatal("existing identity changed", f, err)
 	}
-	// The existing original spelling remains usable when its own current target
-	// is explicitly selected. Never silently rewrite it to the requested alias.
 	original, err := captureRegistryBinding(first, "thr_first", "thr_second")
 	if err != nil {
 		t.Fatal(err)

@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// The create follows no link in any component: a folder swapped for a link
-// after the checks makes it fail, and nothing appears behind the link.
 func TestCreateDecisionsRecordEmptyFollowsNoLink(t *testing.T) {
 	root, _ := filepath.EvalSymlinks(t.TempDir())
 	real := filepath.Join(root, "real")
@@ -27,7 +25,6 @@ func TestCreateDecisionsRecordEmptyFollowsNoLink(t *testing.T) {
 	if createDecisionsRecordEmpty(ok) == nil {
 		t.Fatal("an existing file was created over")
 	}
-	// A middle folder swapped for a link.
 	os.Rename(filepath.Join(real, "inner"), filepath.Join(real, "moved"))
 	os.Symlink(target, filepath.Join(real, "inner"))
 	if createDecisionsRecordEmpty(filepath.Join(real, "inner", "swapped.md")) == nil {
@@ -36,7 +33,6 @@ func TestCreateDecisionsRecordEmptyFollowsNoLink(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(target, "swapped.md")); err == nil {
 		t.Fatal("a file appeared behind the link")
 	}
-	// A link at the final name.
 	os.Symlink(filepath.Join(target, "final.md"), filepath.Join(real, "final.md"))
 	if createDecisionsRecordEmpty(filepath.Join(real, "final.md")) == nil {
 		t.Fatal("created through a link at the final name")

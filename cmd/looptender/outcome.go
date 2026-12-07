@@ -18,15 +18,11 @@ import (
 	"github.com/looptender/looptender/internal/prready"
 )
 
-// outcomeDeps are the command's only reads, replaceable in tests.
 type outcomeDeps struct {
 	gh       prready.Query
 	ancestor func(ctx context.Context, gitDir, merge, installed string) string
 }
 
-// outcomeCommand reports, for one pull request, which delivery stages its
-// evidence supports. It only reads: one GitHub query, an install directory,
-// one git ancestry check and a verification file, each only when given.
 func outcomeCommand(e env, args []string, d outcomeDeps) int {
 	fs := flag.NewFlagSet("outcome", flag.ContinueOnError)
 	fs.SetOutput(e.stderr)
@@ -99,8 +95,6 @@ func writeOutcome(w io.Writer, r outcome.Report) error {
 	return tw.Flush()
 }
 
-// readInstall reads an install directory: the `current` link's target, or
-// else current.txt, and switch-log.md when present. Nothing is written.
 func readInstall(dir string) outcome.Install {
 	pointer, err := os.Readlink(filepath.Join(dir, "current"))
 	if err != nil {
@@ -135,9 +129,6 @@ func readBounded(path string) ([]byte, error) {
 	return b, nil
 }
 
-// gitAncestor asks git whether merge is an ancestor of (or is) installed.
-// Exit 0 is yes and exit 1 is no; anything else, including a commit missing
-// from the clone, is not checked.
 func gitAncestor(ctx context.Context, gitDir, merge, installed string) string {
 	if !outcome.Commit(merge) || !outcome.CommitPrefix(installed) {
 		return outcome.NotChecked

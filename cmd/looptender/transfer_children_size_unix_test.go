@@ -18,8 +18,6 @@ import (
 	"github.com/looptender/looptender/internal/testexec"
 )
 
-// Exercise actual command dispatch and subprocess output limits, rather than
-// an injected runner that bypasses the byte limit. All children are fictional.
 type largeChildFixture struct {
 	path, dir, listing, calls string
 	payload                   []byte
@@ -42,9 +40,6 @@ func newLargeChildFixture(t *testing.T) largeChildFixture {
 		t.Fatal(err)
 	}
 	cli := filepath.Join(root, "bb")
-	// The fake accepts only the transfer's existing show/list/parent-update
-	// commands. Confirmation exposes all children under the destination only
-	// after all 46 parent updates were actually recorded.
 	testexec.Script(t, cli, `#!/bin/sh
 printf '%s\n' "$*" >> '`+calls+`'
 case "$*" in
@@ -134,7 +129,6 @@ func TestTransferRecoverLargeChildrenAfterUnknownListing(t *testing.T) {
 				t.Fatal(err)
 			}
 			code, r := f.command(t, "apply", "--from", "thr_source", "--thread", "thr_destination")
-			// Transfer itself finishes held; unknown child listing authorizes no update.
 			if code != exitOK || r.Listed || r.Done || r.Moved != 0 || f.updateCount(t) != 0 {
 				t.Fatalf("unknown listing: %d %+v", code, r)
 			}
@@ -158,7 +152,6 @@ func TestTransferRecoverLargeChildrenAfterUnknownListing(t *testing.T) {
 			if err != nil || !after.UpdatedAt.Equal(ctl.UpdatedAt) || after.Gate() != ctl.Gate() {
 				t.Fatal("child recovery changed controls", err)
 			}
-			// A completed recovery cannot replay the parent updates.
 			code, r = f.command(t, "recover", "--id", st.ChildMove.Transfer)
 			if code != exitOK || !r.Done || f.updateCount(t) != 46 {
 				t.Fatalf("replayed recovery: %d %+v", code, r)
@@ -167,8 +160,6 @@ func TestTransferRecoverLargeChildrenAfterUnknownListing(t *testing.T) {
 	}
 }
 
-// Larger reads must not silently widen show/update or unrelated listing
-// response limits. Above the new cap, even the exact child read is refused.
 func TestTransferExecBoundsOnlyDirectChildListings(t *testing.T) {
 	root := t.TempDir()
 	payload := filepath.Join(root, "output")
@@ -215,8 +206,6 @@ func TestTransferChildConfirmationAboveLimitStaysPending(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, r := f.command(t, "apply", "--from", "thr_source", "--thread", "thr_destination")
-	// Discovery allowed the parent updates, but unavailable destination evidence
-	// cannot establish success or spend retry attempts on invented results.
 	if code != exitOK || !r.Listed || r.Done || r.Moved != 0 || r.Pending != 46 || f.updateCount(t) != 46 {
 		t.Fatalf("confirmation: %d %+v", code, r)
 	}

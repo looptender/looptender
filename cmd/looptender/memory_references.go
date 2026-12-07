@@ -1,7 +1,5 @@
 package main
 
-// Reference production is an unwired observation API, not enrollment, upgrade
-// eligibility or a configured-loop census. All identities are occurrence-local.
 import (
 	"context"
 	"encoding/json"
@@ -88,8 +86,6 @@ func memoryReferenceAccess() memoryReferenceIO {
 		memoryInventoryIO{func(p string) ([]byte, error) { return readInventoryRegistryAdmission(p, true) }, config.LoadCaptured}}
 }
 
-// Metadata uses an explicit private projection. The ordinary collector JSON
-// omits private fields; that public projection is never a metadata budget proof.
 func referenceFits(v any, limit int) bool {
 	return json.NewEncoder(&inventoryCountWriter{limit}).Encode(v) == nil
 }
@@ -221,7 +217,6 @@ func referenceRequest(req memoryReferenceRequest) (memoryReferenceRequest, []mem
 			return req, nil, errMemoryReferences
 		}
 	}
-	// Include derived roots and escaping before any acquisition.
 	if !referenceFits(struct {
 		Request memoryReferenceRequest
 		Roots   []memoryReferenceRoot
@@ -236,8 +231,6 @@ func captureMemoryReferences(ctx context.Context, req memoryReferenceRequest, ac
 		return memoryReferenceResult{}, errMemoryReferences
 	}
 	b := referenceBuilder{ctx: ctx, req: req, io: access, metadata: referenceCounter{inventoryMetadataMax}, result: memoryReferenceResult{Selection: req, Observations: []memoryReferenceObservation{}, References: []memoryInventoryExplicit{}, EnumerationComplete: true, Limitations: []string{"selected_sources_only", "external_configurations_unknown", "cooperative_observation_not_atomic", "runtime_unavailable", "no_write_authority"}}}
-	// Reserve metadata for original selectors too; duplicate copies are charged in
-	// the final composite projection, never discarded for capacity.
 	if !b.metadata.charge(req) {
 		return memoryReferenceResult{}, errMemoryReferences
 	}
@@ -315,12 +308,8 @@ func captureMemoryReferenceInventory(ctx context.Context, req memoryReferenceReq
 	noAcquisition := left == 0 || p.NoAcquisition
 	if left == 0 || p.NoAcquisition {
 		left = 1
-	} // 0 would restore the collector's 12 MiB default.
+	}
 	req.Inventory.MaxAcquireBytes = left
-	// Charge acquired private metadata before allowing the shared collector to
-	// retain it. A metadata refusal is whole-result failure, not a source error
-	// disguised as a successful partial report. The final projection also counts
-	// collector-created public rows and grouping relationships.
 	metadata := referenceCounter{req.Inventory.MaxOutputBytes}
 	if !metadata.charge(p) || !metadata.charge(p.Selection) || !metadata.charge(original) || !metadata.charge(p.References) {
 		return memoryReferenceInventoryResult{}, errMemoryReferences

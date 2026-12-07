@@ -19,8 +19,6 @@ import (
 	"github.com/looptender/looptender/internal/userdir"
 )
 
-// A session owns the startup executable handle for the lifetime of one panel.
-// The path is display-only: no replacement ever reopens it.
 type buildSession struct {
 	dir, registry, path, label, sha string
 	source                          interface {
@@ -128,8 +126,6 @@ func buildHashBytes(path string) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-// Compare the schema markers in every JSON record, including records added or
-// removed since replacement. Ambiguous or malformed JSON fails closed.
 func buildSchemasMatch(backup, current string) error {
 	read := func(root string) (map[string]map[string]json.RawMessage, error) {
 		out := map[string]map[string]json.RawMessage{}
@@ -185,9 +181,6 @@ func buildSchemasMatch(backup, current string) error {
 	return nil
 }
 
-// Include custom and default registries, including both on-disk tool names.
-// Resolve and validate every candidate; an unreadable relevant registry is a
-// refusal rather than evidence that no sibling exists.
 func buildRelevantRegistries(custom string) ([]string, error) {
 	var dirs []string
 	seen := map[string]bool{}

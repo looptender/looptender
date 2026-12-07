@@ -47,7 +47,6 @@ func TestTimelineExplainsProcessFailureHoldAndRejectedAlert(t *testing.T) {
 	write(t, filepath.Join(f.bbDir, "status"), `{"state":"error","errorClass":"network","message":"PRIVATE_JOURNEY_CONTENT"}`, 0600)
 	journeyTick(t, f, 1)
 	journeyTick(t, f, 2)
-	// Later healthy provider data cannot clear an already-saved hold.
 	write(t, filepath.Join(f.bbDir, "status"), `{"state":"active","errorClass":"none"}`, 0600)
 	journeyTick(t, f, 3)
 	journeyTick(t, f, 4)
@@ -90,8 +89,6 @@ func TestTimelineExplainsProcessFailureHoldAndRejectedAlert(t *testing.T) {
 	if !reflect.DeepEqual(before, timelineFiles(t, dir)) || requests.Load() != 2 {
 		t.Fatal("diagnosis mutated state or replayed alert")
 	}
-	// Isolated copies prove the view needs only keepgoing-owned typed history and
-	// control flags. No provider, config, scheduler, logs or daemon are consulted.
 	isolated := t.TempDir()
 	for _, name := range []string{control.FileName, incident.FileName, report.DeliveryFile} {
 		data, err := os.ReadFile(filepath.Join(dir, name))
@@ -109,8 +106,6 @@ func TestTimelineExplainsProcessFailureHoldAndRejectedAlert(t *testing.T) {
 			t.Fatalf("missing %s: %s", want, text)
 		}
 	}
-	// An explicit recovery produces new evidence without erasing the old failed
-	// notification or attributing the previous hold to current enabled flags.
 	journeyCommand(t, f, "resume")
 	journeyTick(t, f, 5)
 	code, out, errs = f.run("timeline", "--json")

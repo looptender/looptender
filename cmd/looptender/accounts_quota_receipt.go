@@ -14,8 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/lock"
 )
 
-// This is invocation-local transport evidence, never identity, provider freshness,
-// durable consumption or admission authority. No receipt is encoded or persisted.
 type accountQuotaReceipt struct {
 	id                     [16]byte
 	reader                 string
@@ -27,9 +25,6 @@ type accountQuotaReceipt struct {
 	publication            accountQuotaPublicationProof
 }
 
-// Only the original invocation's tuple is snapshotted, while its confirmed
-// cache publication is locked. No view/cache reread can fill this proof later.
-// confirmedAt is local confirmation time, distinct from request/parse completion.
 type accountQuotaPublicationProof struct {
 	attempt     []byte
 	confirmedAt time.Time
@@ -73,13 +68,12 @@ func (r *accountQuotaReceipt) parsedCopy() []byte {
 	return append([]byte(nil), r.parsed...)
 }
 
-// Current readers never supply a provider measurement timestamp.
 func (r *accountQuotaReceipt) providerObservedAt() *time.Time { return nil }
 
 type accountQuotaRefreshResult struct {
 	view          accounts.QuotaView
 	receipt       *accountQuotaReceipt
-	receiptReason string // internal fixed diagnostic; never changes public QuotaView
+	receiptReason string
 }
 type quotaReceiptTick struct {
 	wall      time.Time
@@ -102,8 +96,6 @@ type quotaReceiptExecution struct {
 }
 type quotaRequestTicket struct{ trace *quotaReceiptTrace }
 
-// One carrier belongs to exactly one refresh. Mutex-protected single claim
-// makes reuse/concurrent RPCs invalidate the carrier rather than mix evidence.
 type quotaReceiptTrace struct {
 	mu                                      sync.Mutex
 	expected                                *quotaReceiptExecution
@@ -143,8 +135,6 @@ func beginQuotaRequest(ctx context.Context, cli string, environment []string, wo
 		t.reason = "transport_binding_mismatch"
 		return nil
 	}
-	// Immediately before the write. A successful write and correlated response
-	// are both required before this provisional timestamp can yield a receipt.
 	t.start = t.clock()
 	return &quotaRequestTicket{trace: t}
 }
@@ -210,8 +200,6 @@ func (t *quotaReceiptTrace) parsedReply(raw []byte, details *accounts.QuotaDetai
 		t.reason = "parsed_detail_unavailable"
 		return
 	}
-	// Completion includes the correlated response's strict parse and immutable
-	// parsed-value copy. This says nothing about exhaustive model applicability.
 	t.finish = t.clock()
 	wall := t.finish.wall.Sub(t.start.wall)
 	elapsed := t.finish.monotonic - t.start.monotonic
@@ -219,7 +207,7 @@ func (t *quotaReceiptTrace) parsedReply(raw []byte, details *accounts.QuotaDetai
 		t.reason = "clock_unavailable"
 		return
 	}
-	t.parsed = data // json.Marshal already made an owned deep snapshot before finish
+	t.parsed = data
 }
 func (t *quotaReceiptTrace) publish(dir string, selected accountQuotaSelection, attempt accounts.QuotaAttempt, env []string) (*accountQuotaReceipt, string) {
 	t.mu.Lock()
@@ -234,8 +222,6 @@ func (t *quotaReceiptTrace) publish(dir string, selected accountQuotaSelection, 
 	if len(t.parsed) == 0 {
 		return nil, "transport_or_parse_unconfirmed"
 	}
-	// Publication already succeeded. Recheck its exact retained success/attempt
-	// under the same catalog lock as cooperating publishers, never provider IO.
 	g, err := lock.AcquireNamed(dir, "accounts")
 	if err != nil {
 		return nil, "publication_unconfirmed"
@@ -249,8 +235,6 @@ func (t *quotaReceiptTrace) publish(dir string, selected accountQuotaSelection, 
 	if err != nil {
 		return nil, "publication_unconfirmed"
 	}
-	// Freeze the ORIGINAL invocation argument, never the latest cache record.
-	// Canonical bytes preserve -0 and optional values that Go equality can lose.
 	details, err := json.Marshal(attempt.Details)
 	if err != nil || attempt.Reason != "" || attempt.Details == nil || !bytes.Equal(details, t.parsed) {
 		return nil, "publication_unconfirmed"
