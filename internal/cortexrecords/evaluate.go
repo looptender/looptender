@@ -227,6 +227,13 @@ func evaluate(files []MarkdownFile) (Result, error) {
 		r.Summary.CountsByStatus[rec.Status]++
 		r.Summary.CountsByProvenanceKind[rec.Provenance.Kind]++
 	}
+	r.Warnings = obligationWarnings(r.Records)
+	if len(r.Warnings) > 0 {
+		r.Summary.WarningCounts = map[WarningCode]int{}
+		for _, w := range r.Warnings {
+			r.Summary.WarningCounts[w.Code]++
+		}
+	}
 	var err error
 	r.Feedback, err = evaluateFeedback(r.Records, byID)
 	if err != nil {
@@ -295,6 +302,9 @@ func validate(r Record) error {
 		return failure(RefusalMissingVerbatim)
 	}
 	if !validAppliesTo(r.AppliesTo, r.Scope) {
+		return failure(RefusalInvalidField)
+	}
+	if r.FireOn != nil && !validFireOn(*r.FireOn, r.Kind) {
 		return failure(RefusalInvalidField)
 	}
 	for _, refs := range [][]string{r.Supersedes, r.ConflictsWith} {

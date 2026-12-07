@@ -281,12 +281,53 @@ func TestDecisionsRecordLoadedOnlyInCheckedFiles(t *testing.T) {
 // LoadMemoryDir, which yields the path, is called only from the files
 // the static check covers.
 //
-// One named exception: cortex_recall.go, the agent-invoked read-only
-// `cortex recall` command, opens Markdown files inside the memory directory
-// by design. No check, tick or supervision path calls it; see
-// TestCortexRecallReaderIsOnlyTheCommand.
+// Two named exceptions: cortex_recall.go, the agent-invoked read-only
+// `cortex recall` command, and cortex_obligations.go, the agent-invoked
+// `cortex due` and `cortex obligation` commands, open Markdown files inside
+// the memory directory by design. No check, tick or supervision path calls
+// them; see TestCortexRecallReaderIsOnlyTheCommand and
+// TestCortexObligationsReaderIsOnlyTheCommand.
 func TestMemoryDirLoadedOnlyInCheckedFiles(t *testing.T) {
-	assertLoaderOnlyInCheckedFiles(t, "LoadMemoryDir(", filepath.Join("..", "..", "cmd", "looptender", "cortex_recall.go"))
+	assertLoaderOnlyInCheckedFiles(t, "LoadMemoryDir(",
+		filepath.Join("..", "..", "cmd", "looptender", "cortex_recall.go"),
+		filepath.Join("..", "..", "cmd", "looptender", "cortex_obligations.go"))
+}
+
+// The obligations reader and the shared memory walk are reached only from
+// the cortex command's dispatch.
+func TestCortexObligationsReaderIsOnlyTheCommand(t *testing.T) {
+	found := nonTestReferences(t, "loadCortexObligations(", "walkCortexMarkdown(", "cortexDueCommand(", "cortexObligationCommand(", "cortexDueRun(")
+	want := []string{
+		"cortex.go:cortexDueCommand(", "cortex.go:cortexObligationCommand(",
+		"cortex_obligations.go:cortexDueCommand(", "cortex_obligations.go:cortexDueRun(", "cortex_obligations.go:cortexObligationCommand(",
+		"cortex_obligations.go:loadCortexObligations(", "cortex_obligations.go:walkCortexMarkdown(",
+		"cortex_recall.go:walkCortexMarkdown(",
+	}
+	if strings.Join(found, " ") != strings.Join(want, " ") {
+		t.Fatalf("obligations reader referenced from %v, want only %v", found, want)
+	}
+}
+
+func nonTestReferences(t *testing.T, needles ...string) []string {
+	t.Helper()
+	var found []string
+	filepath.WalkDir(filepath.Join("..", ".."), func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return nil
+		}
+		for _, needle := range needles {
+			if strings.Contains(string(b), needle) {
+				found = append(found, filepath.Base(path)+":"+needle)
+			}
+		}
+		return nil
+	})
+	sort.Strings(found)
+	return found
 }
 
 // The recall reader is reached only from the cortex command's dispatch.

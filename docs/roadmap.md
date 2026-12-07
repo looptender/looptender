@@ -42,7 +42,11 @@ create per-project policies or new supervisor authority.
   without `prompt_goal` and on short goal wakes, in replaced child lanes'
   first prompts and after briefs dispatched by the coordinator workflow is in
   source and fixture-tested, not installed; it adds no tick and no read of
-  memory files.
+  memory files. [Obligations that fire](cortex-obligations.md) (`fireOn`
+  cues, the read-only `cortex due` with `--mcp`, `cortex obligation resolve`
+  and `defer` with a separate versioned deferral file, and the fixed
+  obligations pointer line in wakes) are in source and fixture-tested, not
+  installed; whether agents act on them is the design's follow-up pilot.
 - [ ] Demonstrate useful repeated application with accepted code quality and
   measured recurrence, preparation, review, rework and maintenance effort.
   Reuse existing work/Cortex records and bounded authorized evaluations; output

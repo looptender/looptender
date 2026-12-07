@@ -105,22 +105,21 @@ func cortexRecallRun(cfgPath, query string, maxBytes int) ([]byte, string) {
 	return out, ""
 }
 
-// acquireCortexRecall walks root without following symbolic links, skipping
-// hidden entries and anything that is not a regular .md file, to MaxDepth.
-// Each file is read with the no-follow reader; an oversize or refused file
-// is counted as skipped. The walk stops at MaxFiles or MaxTotalBytes and
-// says so.
-func acquireCortexRecall(root string) ([]cortexrecall.File, cortexrecall.Acquisition, error) {
-	var files []cortexrecall.File
-	var acq cortexrecall.Acquisition
-	total := 0
-	stop := errors.New("stop")
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+// errStopCortexWalk ends walkCortexMarkdown early without an error.
+var errStopCortexWalk = errors.New("stop")
+
+// walkCortexMarkdown visits each regular, non-hidden .md file under root,
+// without following symbolic links, to cortexrecall.MaxDepth, passing its
+// path and its slash-separated path relative to root. Hidden entries and
+// symbolic links are left out; an entry that cannot be listed is counted
+// as skipped. visit returns errStopCortexWalk to stop.
+func walkCortexMarkdown(root string, visit func(p, rel string) error) (skipped int, err error) {
+	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if p == root {
 				return err
 			}
-			acq.Skipped++
+			skipped++
 			if d != nil && d.IsDir() {
 				return fs.SkipDir
 			}
@@ -149,9 +148,25 @@ func acquireCortexRecall(root string) ([]cortexrecall.File, cortexrecall.Acquisi
 		if !d.Type().IsRegular() || strings.ToLower(filepath.Ext(p)) != ".md" {
 			return nil
 		}
+		return visit(p, filepath.ToSlash(rel))
+	})
+	if errors.Is(err, errStopCortexWalk) {
+		err = nil
+	}
+	return skipped, err
+}
+
+// acquireCortexRecall reads each Markdown file walkCortexMarkdown finds
+// with the no-follow reader; an oversize or refused file is counted as
+// skipped. The walk stops at MaxFiles or MaxTotalBytes and says so.
+func acquireCortexRecall(root string) ([]cortexrecall.File, cortexrecall.Acquisition, error) {
+	var files []cortexrecall.File
+	var acq cortexrecall.Acquisition
+	total := 0
+	skipped, err := walkCortexMarkdown(root, func(p, rel string) error {
 		if len(files) == cortexrecall.MaxFiles {
 			acq.Incomplete = "file_limit"
-			return stop
+			return errStopCortexWalk
 		}
 		data, rerr := readCortexRecordFile(p, cortexrecall.MaxFileBytes)
 		if rerr != nil {
@@ -160,13 +175,14 @@ func acquireCortexRecall(root string) ([]cortexrecall.File, cortexrecall.Acquisi
 		}
 		if total+len(data) > cortexrecall.MaxTotalBytes {
 			acq.Incomplete = "byte_limit"
-			return stop
+			return errStopCortexWalk
 		}
 		total += len(data)
-		files = append(files, cortexrecall.File{Path: filepath.ToSlash(rel), Content: data})
+		files = append(files, cortexrecall.File{Path: rel, Content: data})
 		return nil
 	})
-	if err != nil && !errors.Is(err, stop) {
+	acq.Skipped += skipped
+	if err != nil {
 		return nil, acq, err
 	}
 	return files, acq, nil
@@ -225,6 +241,12 @@ func cortexRecallTool() map[string]any {
 }
 
 func cortexRecallServe(e env, cfgPath string, in io.Reader) int {
+	return serveCortexMCP(e, in, cortexRecallTool(), func(raw json.RawMessage) (any, *mcpError) { return cortexRecallCall(cfgPath, raw) })
+}
+
+// serveCortexMCP answers initialize, ping, tools/list with the one tool, and
+// tools/call through call, until in ends.
+func serveCortexMCP(e env, in io.Reader, tool map[string]any, call func(json.RawMessage) (any, *mcpError)) int {
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 64<<10), cortexRecallMCPMaxLine)
 	enc := json.NewEncoder(e.stdout)
@@ -261,9 +283,9 @@ func cortexRecallServe(e env, cfgPath string, in io.Reader) int {
 		case "ping":
 			resp.Result = map[string]any{}
 		case "tools/list":
-			resp.Result = map[string]any{"tools": []any{cortexRecallTool()}}
+			resp.Result = map[string]any{"tools": []any{tool}}
 		case "tools/call":
-			resp.Result, resp.Error = cortexRecallCall(cfgPath, req.Params)
+			resp.Result, resp.Error = call(req.Params)
 		default:
 			resp.Error = &mcpError{-32601, "method not found"}
 		}
