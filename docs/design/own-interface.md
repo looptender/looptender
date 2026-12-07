@@ -168,6 +168,9 @@ fixed notice with no task, note, path or identifier, and a link to Studio):
 its chats are not end-to-end encrypted, so its controls are candidates to
 retire and its planned chat mode (TG5) is superseded.
 
+The first slice, over a private network with passkeys, is proposed in
+[Studio remote access, slice 1](remote.md).
+
 ### Presence-bound approvals
 
 The part of remote access that is designed now is how a person approves from
@@ -185,7 +188,8 @@ another device. It is the same wherever the request travels:
    action, valid for the review's two minutes.
 3. **Confirm.** `confirm` must carry a WebAuthn assertion over that challenge
    with the user-verified flag set, from a registered passkey, with a
-   signature counter that has moved forward. The core verifies the assertion,
+   signature counter that has moved forward when the authenticator reports
+   one (synced passkeys report 0). The core verifies the assertion,
    the RP ID (the configured public host) and that the review is unchanged,
    then applies it once. The session cookie alone never confirms an approval
    from a remote device.
