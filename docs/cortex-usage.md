@@ -81,7 +81,10 @@ looptender cortex usage hook-settings --slug example-svc
 
 `looptender cortex hook print claude-code --slug example-svc` prints this hook
 together with the [check-turn](cortex-check-turn.md) `Stop` hook as one
-snippet.
+snippet. The command calls `looptender` from the `PATH` of the shell Claude
+Code runs hooks in; replace it with an absolute path if that shell does not
+find it. The trailing `2>/dev/null || true` keeps a missing or older binary
+from reporting a hook error after every tool call.
 
 ```json
 {
@@ -89,7 +92,7 @@ snippet.
     "PostToolUse": [
       {
         "hooks": [
-          { "command": "looptender cortex usage hook --slug example-svc", "timeout": 10, "type": "command" }
+          { "command": "looptender cortex usage hook --slug example-svc 2>/dev/null || true", "timeout": 10, "type": "command" }
         ],
         "matcher": "Read|Bash|mcp__.*__cortex_recall|mcp__.*__cortex_due"
       }

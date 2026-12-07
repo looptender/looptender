@@ -395,13 +395,13 @@ func cortexHookCommand(e env, args []string) int {
 	command += " 2>/dev/null || true"
 	settings := claudeCodeHookSettings("Stop", "", command)
 	usageSlug := *slug
-	if usageSlug == "" {
+	if usageSlug == "" && *cfgPath == "" {
 		if t, err := checkTurnTargetFromRegistry(""); err == nil {
 			usageSlug = t.slug
 		}
 	}
 	if usageSlug == "" {
-		e.errf("cortex hook print: no registered project here, so the Cortex usage hook is left out; pass --slug to include it")
+		e.errf("cortex hook print: no --slug and no registered project here (or -c given), so the Cortex usage hook is left out; pass --slug to include it")
 		return writeClaudeCodeHookSettings(e, settings)
 	}
 	return writeClaudeCodeHookSettings(e, mergeClaudeCodeHookSettings(settings, cortexUsageHookSettings(usageSlug)))

@@ -156,9 +156,13 @@ and the [usage log](cortex-usage.md) `PostToolUse` hook for the project named
 by `--slug`, or else the registered project of the working directory. With no
 registered project and no `--slug`, it prints the `Stop` hook alone and says
 so on standard error. With `-c`, the `Stop` hook uses the loop's memory
-directory, and `--slug` names the project for the usage hook. The usage hook
-records nothing until `cortex usage enable` is run. The command only prints;
-it never writes settings.
+directory, and the usage hook is included only when `--slug` names its
+project, so the two never point at different projects by accident. The usage
+hook records nothing until `cortex usage enable` is run. The command only
+prints; it never writes settings. Both commands call `looptender` from the
+`PATH` of the shell Claude Code runs hooks in; replace it with an absolute
+path if that shell does not find it. Both end in `2>/dev/null || true`, so a
+missing or older binary lets the tool call or the stop through.
 
 ```sh
 looptender cortex hook print claude-code
