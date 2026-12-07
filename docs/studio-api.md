@@ -22,6 +22,7 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/events` | server-sent events (below) |
 | `/s/<segment>/api/v2/loops/<key>/prepare` | `POST`: prepare a change, returns a review |
 | `/s/<segment>/api/v2/loops/<key>/confirm` | `POST`: carry out a reviewed change, once |
+| `/s/<segment>/api/v2/memory/…` | proposed read-only memory documents ([below](#memory-proposed-read-only)) |
 | `/s/<segment>/studio/` | Looptender Studio (below) |
 
 Studio's pages call the API with relative URLs (`../api/v2/snapshot` from
@@ -196,6 +197,67 @@ bound to the review's digest, session, loop key and action, and `confirm`
 must carry a user-verified WebAuthn assertion over it from a passkey
 registered in a local session. See
 [presence-bound approvals](design/own-interface.md#presence-bound-approvals).
+
+## Memory (proposed, read-only)
+
+Proposed additions for the Memory page of Looptender Studio. Nothing here is
+served yet: the core implements none of these paths, and this section changes
+no existing document. Studio's fixture core serves them so the page and these
+shapes can be reviewed together.
+
+All five are `GET` only, behind the same guard and session as the rest of
+`api/v2`. None writes, and none returns a path, transcript text or prompt
+text; `file` is a name within the store.
+
+Which store: the paths take no loop key, and a core serves one store, the
+Cortex memory directory that the loops it lists name. When every loop that
+names a directory names the same one, that is the store. When no loop names
+one, or loops name different ones, every memory path answers `404` with a
+short text saying which ("No memory store is named." or "Loops name different
+memory stores."), and Studio shows that text on its Memory page. Serving
+several stores, for example with a `store` parameter, is a later addition.
+
+Record ids follow `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` (`memoryRecordId` in
+the schema). A request for `record/<id>` with any other id, including one
+containing `/` or starting with `.`, is a `404` and never reaches the file
+system, so `..` cannot name a file outside the store.
+
+| Path | Document | What |
+| --- | --- | --- |
+| `/s/<segment>/api/v2/memory/index` | `memoryIndex` | the store's name, record count and reach, and the `MEMORY.md` index lines |
+| `/s/<segment>/api/v2/memory/recall?q=…` | `memoryRecall` | records ranked as `cortex recall` ranks them, with kind, status (`current` or `superseded`), summary, file and time |
+| `/s/<segment>/api/v2/memory/due` | `memoryDue` | obligations as `cortex due` lists them: `state` `due` or `upcoming`, a short `label`, the `trigger` in words, `firedAt`, and the `actions` a person could confirm |
+| `/s/<segment>/api/v2/memory/decisions` | `memoryDecisions` | the most recent current decisions, newest first |
+| `/s/<segment>/api/v2/memory/record/<id>` | `memoryRecord` | one record: claim, the person's words, provenance (source, time, author, file, digest), what it supersedes, what supersedes it, and related records |
+
+Example `memory/index`:
+
+```json
+{
+  "schemaVersion": 1,
+  "readAt": "2026-12-07T09:00:00Z",
+  "store": { "name": "example-project", "records": 7, "reach": "loopback" },
+  "file": "MEMORY.md",
+  "entries": [
+    { "id": "calm-by-default", "title": "Calm by default", "line": "owner 2026-12-01: brand blue for facts; amber only when you must act" }
+  ],
+  "omitted": 0
+}
+```
+
+- `store.reach` is `loopback` while memory can only be read on the device
+  itself. A remote read would need a passkey sign-in and would say `remote`.
+- An unknown record id is a `404`. A `q` longer than 200 bytes may be cut on a
+  character boundary.
+- Lists are capped; `omitted` says how many were left out.
+- `actions` on a due item (`resolve`, `defer`) are listed, not offered: there
+  is no `POST` for them. Until the core has a person-confirmed action for a
+  memory change, Studio shows them as "confirm on your device" and changes
+  nothing.
+
+In-process, a core that serves these also implements Studio's optional
+`MemoryBackend` interface (`MemoryIndex`, `MemoryRecall(q)`, `MemoryDue`,
+`MemoryDecisions`, `MemoryRecord(id)`), each returning the document's JSON.
 
 ## Errors
 
