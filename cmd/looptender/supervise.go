@@ -171,7 +171,7 @@ func daemonOf(ctx context.Context) supervise.DaemonInfo {
 func tickOptions(e env, cfg *config.Config, dryRun bool) supervise.Options {
 	return supervise.Options{Version: version, DryRun: dryRun, Reporter: reporter(e, cfg), Routine: suppliedRoutine(e.ctx),
 		RoutineIgnored: e.ctx.Value(routineIgnoredKey{}) != nil, Daemon: daemonOf(e.ctx), Executable: checkExecutable(), ExecutableImage: processExecutableImage,
-		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, AccountQuota: tickAccountQuota, AccountCheck: tickAccountCheck}
+		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, AccountQuota: tickAccountQuota, AccountReserve: tickAccountReserve, AccountCheck: tickAccountCheck}
 }
 
 var processExecutableImage = state.CaptureExecutableImage()

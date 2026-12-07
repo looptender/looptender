@@ -134,7 +134,8 @@ type Input struct {
 
 	IdleSpacing IdleSpacing
 
-	QuotaSwitch QuotaSwitch
+	QuotaSwitch     QuotaSwitch
+	PersonalReserve PersonalReserve
 }
 
 type IdleSpacing struct {
@@ -251,6 +252,7 @@ type Decision struct {
 	IdleWait            IdleWait
 	IdleHold            bool
 	QuotaSwitch         bool
+	ReserveSwitch       bool
 }
 
 const SessionLostReason = "the saved session cannot be used, so looptender cannot tell which conversation to continue and will not start a new one by itself; run looptender session reset to start a new conversation on purpose, then resume"
@@ -459,6 +461,9 @@ func decideRules(in Input) Decision {
 		}
 		if qs, ok := decideQuotaSwitch(in); ok {
 			return qs
+		}
+		if rs, ok := decideReserveSwitch(in); ok {
+			return rs
 		}
 		if o.ActiveChildren == 0 && laneSettledWake(in) {
 			return Decision{Action: Wake, Reason: LaneSettledWakeReason, LaneSettledWake: true}

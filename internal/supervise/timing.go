@@ -88,6 +88,39 @@ func atTurnBoundary(d decide.Decision, obs decide.Observation) bool {
 	return timingIdleKnown(obs) && d.Action == decide.Wake && !d.ChildErrorWake
 }
 
+func (t *tick) buildTimingInput(obs decide.Observation, gate decide.Control, boundary bool) timing.Input {
+	in := timing.FromRecords(t.cfg, t.st, t.reg, t.now)
+	if pct, ok := t.accountReservePercent(t.loop.Account); ok {
+		if ar := float64(pct) / 100.0; ar > in.Timing.Reserve && ar <= decide.MaxPersonalReserve {
+			in.Timing.Reserve = ar
+		}
+	}
+	if u := t.candidateUsage(state.Primary, t.loop.PrimaryCandidate(), nil); u != nil && (in.Usage == nil || u.At.After(in.Usage.At)) {
+		in.Usage = u
+	}
+	in.Held = !gate.Enabled || gate.Paused || gate.Stop || gate.AwaitingUser || gate.Completed
+	in.InError = obs.State == decide.Error
+	in.RefusalOrUnknown = obs.State == decide.Unknown
+	in.TurnEnded = boundary
+	in.OtherMove = t.resolvedMove
+	return in
+}
+
+func (t *tick) timingStepDownDue(obs decide.Observation, gate decide.Control) bool {
+	if t.routeNeedsRepair() || t.cfg.RouteList.Unreadable || t.cfg.TimingStepsUnavailable != "" {
+		return false
+	}
+	if !t.loop.TimingActive() || len(t.loop.Timing.Steps) == 0 || !timingIdleKnown(obs) {
+		return false
+	}
+	in := t.buildTimingInput(obs, gate, true)
+	if at := timing.RetargetReset(in); at != nil && in.Retarget != nil {
+		in.Retarget.ResetsAt = at
+	}
+	dec := timing.Decide(in)
+	return dec.Action == timing.Down || dec.Action == timing.Back
+}
+
 func (t *tick) timingStep(a adapter.Adapter, d decide.Decision, obs decide.Observation, gate decide.Control) adapter.Adapter {
 	l := t.loop
 	if t.routeNeedsRepair() || t.cfg.RouteList.Unreadable || t.cfg.TimingStepsUnavailable != "" {
@@ -100,12 +133,8 @@ func (t *tick) timingStep(a adapter.Adapter, d decide.Decision, obs decide.Obser
 	if !l.TimingActive() || len(l.Timing.Steps) == 0 {
 		return a
 	}
-	in := timing.FromRecords(t.cfg, t.st, t.reg, t.now)
-	in.Held = !gate.Enabled || gate.Paused || gate.Stop || gate.AwaitingUser || gate.Completed || d.Action == decide.AwaitUser || d.Action == decide.Stop
-	in.InError = obs.State == decide.Error
-	in.RefusalOrUnknown = obs.State == decide.Unknown
-	in.TurnEnded = boundary
-	in.OtherMove = t.resolvedMove
+	in := t.buildTimingInput(obs, gate, boundary)
+	in.Held = in.Held || d.Action == decide.AwaitUser || d.Action == decide.Stop
 	if !t.opts.DryRun && in.Retarget != nil && (t.st.Timing == nil || t.st.Timing.Retarget == nil) {
 		t.timingRecord().Retarget = &state.TimingRetarget{At: in.Retarget.At}
 	}

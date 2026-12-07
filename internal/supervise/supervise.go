@@ -56,6 +56,7 @@ type Options struct {
 	BacklogQuery     prbacklog.Query
 	UsageRead        UsageReadFunc
 	AccountQuota     func(accountID string) (probe.Usage, bool)
+	AccountReserve   func(accountID string) (int, bool)
 	AccountCheck     func(ctx context.Context, account string)
 	Fingerprint      func([]string) (string, error)
 	NewAdapter       factory.Func
@@ -230,6 +231,7 @@ type tick struct {
 	reserve                  time.Duration
 	probesDeferred           bool
 	switchBackDeferred       bool
+	switchBackReserveBlocked bool
 	returnTo                 string
 	budgetWarned             bool
 	networkChecked           bool
@@ -864,6 +866,7 @@ func (t *tick) run() error {
 		failover.ResetIn = obs.ResetsAt.Sub(t.now)
 	}
 	qsInput, qsResetsAt := t.quotaSwitchInput(target)
+	prInput, prResetsAt := t.personalReserveInput(target, obs, gate)
 	in := decide.Input{
 		Obs: obs, Control: gate, InWindow: inWindow,
 		UnchangedFor: unchangedFor, SinceWake: sinceWake,
@@ -876,6 +879,7 @@ func (t *tick) run() error {
 		SinceLastReprompt: sinceReprompt, Backoff: loop.Errors.Backoff.Duration,
 		SwitchBackReady: t.switchBackReady(target),
 		QuotaSwitch:     qsInput,
+		PersonalReserve: prInput,
 		ObservedOnly:    t.observedOnly(),
 		ObservedWake:    t.observedWake(),
 	}
@@ -982,6 +986,9 @@ func (t *tick) run() error {
 			d = t.decide("switch_back_failed", in)
 			res.ChildErrorNote = decide.ChildErrorNote(in, d) > 0
 			why := " (" + to + " failed its probe; staying on the fallback)"
+			if t.switchBackReserveBlocked {
+				why = " (" + to + " is still within its personal usage reserve +5% hysteresis; staying on the fallback)"
+			}
 			if t.switchBackDeferred {
 				why = " (no time left in this check to confirm " + to + "; staying on the fallback)"
 			}
@@ -996,12 +1003,16 @@ func (t *tick) run() error {
 		handoffReason := string(obs.ErrorClass)
 		if d.QuotaSwitch {
 			handoffReason = "quota_threshold"
+		} else if d.ReserveSwitch {
+			handoffReason = "personal_reserve"
 		}
 		moved, err := t.handoff(target, agent, obs, summary, handoffReason)
 		if moved && err == nil && !t.opts.DryRun {
 			left, resets := target, obs.ResetsAt
 			if d.QuotaSwitch && qsResetsAt != nil {
 				resets = *qsResetsAt
+			} else if d.ReserveSwitch && prResetsAt != nil {
+				resets = *prResetsAt
 			}
 			if setBy == state.SetByTiming {
 				left = state.Primary
@@ -1340,7 +1351,14 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 				note.Skipped = append(note.Skipped, id+": "+string(v))
 				continue
 			}
-			if c, _ := t.fb.Find(id); isNewThread(c) {
+			c, _ := t.fb.Find(id)
+			if reason == "personal_reserve" {
+				if why := t.reserveTargetSkip(from, c, nil, false); why != "" {
+					note.Skipped = append(note.Skipped, id+": "+why)
+					continue
+				}
+			}
+			if isNewThread(c) {
 				if why := t.newThreadGate(c); why != "" {
 					note.Skipped = append(note.Skipped, id+": "+why)
 					continue
@@ -1367,6 +1385,12 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 			continue
 		}
 		c, _ := t.fb.Find(id)
+		if reason == "personal_reserve" {
+			if why := t.reserveTargetSkip(from, c, nil, false); why != "" {
+				note.Skipped = append(note.Skipped, id+": "+why)
+				continue
+			}
+		}
 		if why := t.newThreadGate(c); why != "" {
 			note.Skipped = append(note.Skipped, id+": "+why)
 			continue
@@ -1401,6 +1425,12 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 		note.Tried = append(note.Tried, id)
 		if !r.OK {
 			continue
+		}
+		if reason == "personal_reserve" {
+			if why := t.reserveTargetSkip(from, c, r.Usage, true); why != "" {
+				note.Skipped = append(note.Skipped, id+": "+why)
+				continue
+			}
 		}
 		if isNewThread(c) {
 			thread, err := t.createThread(from, fromAgent, c, brief, reason)
@@ -1660,6 +1690,7 @@ func (t *tick) returnRoute(id string) decide.ReturnRoute {
 			r.Failed = max(r.Failed, 1)
 		}
 	}
+	r.Reserve = t.returnReserveFor(id)
 	return r
 }
 
@@ -1715,6 +1746,11 @@ func (t *tick) switchBack(from string) (bool, error) {
 			t.report("switch_back", fmt.Sprintf("%s: switch-back stopped: the provider refused or restricted the probe of %s (%s); staying on %s until resume, retarget or the next handoff", t.loop.Name, to, r.ErrorClass, from),
 				map[string]any{"from": from, "to": to, "stopped": true, "declined": r.ErrorClass})
 		}
+		return false, nil
+	}
+	if t.switchBackBlockedByProbeReserve(to, c, r.Usage) {
+		t.switchBackReserveBlocked = true
+		t.warn("switch-back waits: %s is still within its personal usage reserve +5%% hysteresis; staying on %s", to, from)
 		return false, nil
 	}
 	brief, err := handoff.ComposeBrief(t.loop, handoff.Facts{Loop: t.loop.Name, At: t.now, From: t.label(from), To: toLabel, SwitchBack: true, ToFallback: to != state.Primary})
