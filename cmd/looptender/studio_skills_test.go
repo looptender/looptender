@@ -118,3 +118,29 @@ func TestStudioSkillsEndpointIsReadOnly(t *testing.T) {
 		t.Fatalf("no session: %d", rec.Code)
 	}
 }
+
+func TestStudioSkillsCountOnlyDeadLinksAsBroken(t *testing.T) {
+	src := studioSkillFixture()
+	src.scan = func(roots []cortexskills.Root) ([]cortexskills.Root, []cortexskills.Observation) {
+		for i := range roots {
+			roots[i].Code = "observed"
+		}
+		path := func(root int, dir string) string { return filepath.Join(roots[root].Path, dir) }
+		return roots, []cortexskills.Observation{
+			{Root: 0, Path: path(0, "deploy"), DirectoryID: "deploy", LinkTarget: "/src/skills/deploy", Code: "external_link_unknown"},
+			{Root: 1, Path: path(1, "chain"), DirectoryID: "chain", LinkTarget: "/src/skills/chain", Code: "link_chain_unknown"},
+		}
+	}
+	out, err := src.build(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Skills) != 2 {
+		t.Fatalf("groups: %+v", out.Skills)
+	}
+	for _, g := range out.Skills {
+		if g.Broken != 0 {
+			t.Errorf("%s counted as broken: %+v", g.Name, g)
+		}
+	}
+}

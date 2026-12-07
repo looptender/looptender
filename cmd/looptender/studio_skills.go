@@ -205,7 +205,7 @@ func (s *studioSkillSource) build(identifiers bool) (studioSkills, error) {
 			in.Digest = studioSkillDigest(obs[i].Data)
 			contentOf[key] = append(contentOf[key], sk.Content)
 		}
-		if strings.Contains(sk.State, "link") {
+		if sk.State == "broken_link" {
 			g.Broken++
 		}
 		g.Installations = append(g.Installations, in)

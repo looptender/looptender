@@ -336,8 +336,9 @@ Rules:
   readable name is grouped by its folder name with `nameDeclared: false`.
   `duplicate` means more than one installation; `conflict` means their
   `SKILL.md` bytes differ (it proves nothing about behaviour); `broken` counts
-  installations whose link could not be resolved (`state` `broken_link`,
-  `link_chain_unknown` or `external_link_unknown`).
+  installations whose link points at nothing (`state` `broken_link`). A link
+  that leaves the selected folders (`external_link_unknown`) or was not
+  followed (`link_chain_unknown`) is not counted: its target may well exist.
 - **Paths are identifiers.** `path` (with the home directory written `~`) and
   `linkTarget` are sent only for `?identifiers=1`, the same rule as lane
   titles and the panel's data; Studio asks for them once it can show
