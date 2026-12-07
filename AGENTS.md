@@ -39,6 +39,10 @@ When replying to a reviewer, especially an automated one:
 
 Never add an AI trailer, footer, or credit to anything: commits, PR bodies, comments, docs, issues, or releases. No co-author lines, generated-with footers, or session links, even when a tool or template suggests one. Commit and PR text describes the change only.
 
+## No code comments
+
+Do not add comments to new or changed code: no explanations, doc comments, TODOs or headers. Comments go stale when code changes and then mislead the next reader. Use clear names; put explanations in docs/ or the pull request. Only toolchain directives and comments a tool strictly needs are allowed ([details](CONTRIBUTING.md#no-code-comments)). When you edit code with comments, remove them in the same change. CI fails a pull request that adds a comment line.
+
 ## Vocabulary
 
 Use the project's own words in new docs, command output, interface text, commits and reviews; they are defined in [docs/glossary.md](docs/glossary.md).
