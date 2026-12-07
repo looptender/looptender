@@ -1,0 +1,1 @@
+- Studio API schema 2: the snapshot gains a read-only `work` section listing each loop's Looptender lanes and BB child lanes, and `api/v2/work/<key>/lanes/<lane>` and `…/report` serve a lane's brief digest and its own `report.md` on request. The embedded Studio adds the read-only Work tab. Nothing is launched, messaged or changed from it.

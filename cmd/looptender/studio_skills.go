@@ -171,7 +171,7 @@ func (s *studioSkillSource) build(identifiers bool) (studioSkills, error) {
 	}
 	scanned, obs := s.scan(roots)
 	report := cortexskills.Build(scanned, obs, true)
-	out := studioSkills{SchemaVersion: 1, ReadAt: s.now().UTC(), Coverage: report.Coverage, Discovery: report.Discovery,
+	out := studioSkills{SchemaVersion: studioSchemaVersion, ReadAt: s.now().UTC(), Coverage: report.Coverage, Discovery: report.Discovery,
 		Ownership: report.Ownership, Comparison: report.ComparisonScope, Identifiers: identifiers, Roots: []studioSkillRoot{}, Skills: []studioSkillGroup{}}
 	if len(roots) == 0 {
 		out.Coverage = "incomplete"

@@ -25,7 +25,8 @@ const (
 	fileName     = "lanes.json"
 	lockName     = "lanes"
 	handoffName  = "handoff.json"
-	promptName   = "prompt.md"
+	PromptName   = "prompt.md"
+	ReportName   = "report.md"
 	turnDirName  = "turn"
 	worktreeName = "worktree"
 )

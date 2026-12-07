@@ -6,7 +6,7 @@ Studio's remote path all use. Bodies are JSON and described by
 surface gets a resource, field or word the others cannot get. The core
 produces every label and value; surfaces lay them out.
 
-Status: version 2, schema 1. Served by the panel process (`looptender panel`)
+Status: version 2, schema 2. Served by the panel process (`looptender panel`)
 on `127.0.0.1` only. The older `api/v1/*` endpoints and `panel list --json`
 are unchanged.
 
@@ -23,6 +23,8 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/loops/<key>/prepare` | `POST`: prepare a change, returns a review |
 | `/s/<segment>/api/v2/loops/<key>/confirm` | `POST`: carry out a reviewed change, once |
 | `/s/<segment>/api/v2/memory/…` | read-only memory documents ([below](#memory-read-only)) |
+| `/s/<segment>/api/v2/work/<key>/lanes/<lane>` | one Looptender lane, read-only ([below](#work-read-only)) |
+| `/s/<segment>/api/v2/work/<key>/lanes/<lane>/report` | the lane's own `report.md`, on request |
 | `/s/<segment>/studio/` | Looptender Studio (below) |
 
 Studio's pages call the API with relative URLs (`../api/v2/snapshot` from
@@ -45,7 +47,7 @@ scoped to `/s/<segment>/`, obtained once from the one-time opening address.
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "build": "v0.5.0",
   "changes": "controls",
   "person": true,
@@ -65,11 +67,11 @@ scoped to `/s/<segment>/`, obtained once from the one-time opening address.
 
 ## Snapshot
 
-`GET api/v2/snapshot` returns one read of everything slice 1 shows:
+`GET api/v2/snapshot` returns one read of everything Studio shows:
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "readAt": "2026-12-07T09:00:00Z",
   "complete": true,
   "build": "v0.5.0",
@@ -117,6 +119,20 @@ scoped to `/s/<segment>/`, obtained once from the one-time opening address.
             "burn": { "state": "projected", "percentPerHour": 1.2,
                       "exhaustsAt": "2026-12-09T12:00:00Z", "beforeReset": true } } ] }
     ]
+  },
+  "work": {
+    "availability": "available", "usage": "not_reported",
+    "pullRequests": "not_looked_up",
+    "items": [
+      { "loop": "k1", "omitted": 0,
+        "lanes": [
+          { "id": "docs-page", "kind": "native", "name": "docs-page",
+            "harness": "claude-code",
+            "state": "settled", "phrase": "Settled", "outcome": "complete",
+            "startedAt": "2026-12-07T08:00:00Z", "settledAt": "2026-12-07T08:40:00Z" },
+          { "id": "bb-1", "kind": "bb", "name": "#1 docs page", "harness": "bb",
+            "state": "working", "phrase": "Working" } ] }
+    ]
   }
 }
 ```
@@ -163,6 +179,18 @@ Rules:
 - No paths, transcript text, prompt text, thread IDs or hold notes.
 - Lists are capped; `omitted` says how many were left out.
 
+- **Work.** `work.items` has one entry per loop that is not archived, with
+  `loop` set to its `loops[].key`. Its lanes are the loop's Looptender lanes
+  from its lane record (`kind` `native`, `state` `running`, `settled`,
+  `no_handoff`, `error` or `unknown`, `outcome` from a valid handoff,
+  `errorClass` for an error) and its BB child lanes (`kind` `bb`, known by
+  number and state only). A lane's route, repository and branch names are
+  withheld, as route names and lane titles are while identifiers are off
+  ([dock](dock.md)); branch names can carry conversation IDs. `availability` is `partial` when some loop's lane record could not be
+  read and `unavailable` when the registry could not. `usage` stays
+  `not_reported` and `pullRequests` stays `not_looked_up` until later schemas
+  add structured figures; surfaces show a dash, never a zero.
+
 ## Events
 
 `GET api/v2/events` is a server-sent event stream:
@@ -184,11 +212,11 @@ Two steps, the same review and rules as the panel's existing changes.
 
 1. `POST api/v2/loops/<key>/prepare` with header `X-Keepgoing-Form: <Info.form>`
    and body `{"action": "pause"}` (`pause`, `stop` or `resume`). Returns
-   `{"schemaVersion": 1, "preview": Preview}` or, when refused,
-   `{"schemaVersion": 1, "result": Result}`.
+   `{"schemaVersion": 2, "preview": Preview}` or, when refused,
+   `{"schemaVersion": 2, "result": Result}`.
 2. `POST api/v2/loops/<key>/confirm` with header
    `X-Keepgoing-Form: <Preview.form>` and the same body. Returns
-   `{"schemaVersion": 1, "result": Result}`.
+   `{"schemaVersion": 2, "result": Result}`.
 
 `Preview` has `action`, `key`, `title`, `lines` (each line a list of parts:
 `{ "t": "text" }`, or a time `{ "at": "…", "f": "clock" }` that the page formats),
@@ -207,10 +235,10 @@ Who may do what:
 A resume is refused, as `client resume` refuses it, for a loop whose own
 conversation, or anything its supervisor started, asks to clear its hold. The
 confirm is refused if the loop's control record changed since the review.
-Grants (raising authority) are not in version 2 schema 1; they keep failing
+Grants (raising authority) are not in version 2 schema 2; they keep failing
 closed until the presence helper is wired in.
 
-Remote devices (planned, not in schema 1): `prepare` adds a `challenge`
+Remote devices (planned, not in schema 2): `prepare` adds a `challenge`
 bound to the review's digest, session, loop key and action, and `confirm`
 must carry a user-verified WebAuthn assertion over it from a passkey
 registered in a local session. See
@@ -270,7 +298,7 @@ Example `memory/index`:
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "readAt": "2026-12-07T09:00:00Z",
   "store": { "name": "example-project", "records": 7, "reach": "loopback" },
   "file": "MEMORY.md",
@@ -295,6 +323,29 @@ In-process, a core that serves these also implements Studio's optional
 `MemoryBackend` interface (`MemoryIndex`, `MemoryRecall(q)`, `MemoryDue`,
 `MemoryDecisions`, `MemoryRecord(id)`), each returning the document's JSON.
 
+## Work (read-only)
+
+The documents behind a lane's detail on Studio's Work page. Both are `GET`
+only, behind the same guard and session as the rest of `api/v2`; a `POST` is
+a `405`. Only Looptender lanes (`kind` `native`) have them; any other lane,
+an unknown loop key or lane id, or a malformed one is a `404` with
+"No such lane.", and never reaches the file system. Files are opened inside
+the lanes directory only, and a symbolic link is not followed.
+
+| Path | Document | What |
+| --- | --- | --- |
+| `work/<key>/lanes/<lane>` | `laneDoc` | the lane as in the snapshot, its brief (`prompt.md`) by state, size and `sha256` digest, never its text, and whether `report.md` exists |
+| `work/<key>/lanes/<lane>/report` | `laneReport` | the lane's own `report.md`, read-only, up to 64 KiB; `truncated` says when it was cut on a character boundary. A missing report is a `404` |
+
+The report is shown only when a person asks for it. It is never in the
+snapshot, and Looptender never decides anything from it (Work design,
+decision 5). There is no action here: launching, messaging, holding and
+stopping lanes are later slices of the Work design.
+
+In-process, the core also implements Studio's optional `WorkBackend`
+interface (`WorkLane(loop, lane)`, `WorkReport(loop, lane)`), each returning
+the document's JSON.
+
 ## Skills (read-only)
 
 `GET api/v2/skills` is the document behind Studio's Skills page: the agent
@@ -307,7 +358,7 @@ project registry, in slug order.
 
 ```json
 {
-  "schemaVersion": 1, "readAt": "2026-12-07T09:00:00Z",
+  "schemaVersion": 2, "readAt": "2026-12-07T09:00:00Z",
   "coverage": "complete_selected_scope", "discovery": "not_verified",
   "ownership": "unknown", "comparison": "skill_md_bytes_only",
   "identifiers": false,

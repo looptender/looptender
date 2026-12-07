@@ -26,7 +26,7 @@ const (
 	studioLoopsPrefix   = "api/v2/loops/"
 	studioPagePrefix    = "studio/"
 	studioOpenKey       = "studio"
-	studioSchemaVersion = 1
+	studioSchemaVersion = 2
 	studioMaxStreams    = 8
 	studioKeepAlive     = 25 * time.Second
 	studioCacheFor      = 2 * time.Second
@@ -147,6 +147,7 @@ type studioSnapshot struct {
 	NeedsYou      []studioNeed   `json:"needsYou"`
 	Loops         []studioLoop   `json:"loops"`
 	Accounts      studioAccounts `json:"accounts"`
+	Work          studioWork     `json:"work"`
 }
 
 type studioInfo struct {
@@ -245,6 +246,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	}
 	out.Summary.NeedsYou = len(out.NeedsYou)
 	out.Accounts = studioAccountsOf(r.AccountUse)
+	out.Work = buildStudioWork(r, studioNativeLanes{})
 	return out
 }
 
@@ -296,6 +298,7 @@ type studioAPI struct {
 	root    *os.Root
 
 	memory *studioMemory
+	work   *studioWorkReader
 	skills *studioSkillSource
 	pages  http.Handler
 	touch  func()
@@ -337,7 +340,9 @@ func (s *studioAPI) snapshot(ctx context.Context) ([]byte, error) {
 		return nil, ctx.Err()
 	}
 	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(buildStudioSnapshot(report, dockBuildLabel(version))); err != nil {
+	snap := buildStudioSnapshot(report, dockBuildLabel(version))
+	snap.Work = buildStudioWork(report, readStudioNativeLanes(s.reader.directory))
+	if err := json.NewEncoder(&buf).Encode(snap); err != nil {
 		return nil, err
 	}
 	if buf.Len() > dockMaxResponse {
@@ -396,6 +401,7 @@ func (s *studioAPI) serveGet(w http.ResponseWriter, r *http.Request, h *panelHan
 	case strings.HasPrefix(rest, studioPagePrefix):
 		s.servePage(w, r, strings.TrimPrefix(rest, studioPagePrefix))
 	case s.serveMemory(w, r, rest):
+	case s.serveWork(w, r, rest):
 	case s.serveSkills(w, r, rest):
 	default:
 		return false
