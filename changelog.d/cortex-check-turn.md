@@ -1,0 +1,1 @@
+- Cortex: `looptender cortex check-turn` flags a standing commitment made in chat ("from now on I'll…") when nothing under the project's memory directory changed during the turn, with no model call; its Claude Code Stop adapter can block that turn end once. Opt-in: a person adds the hook. See [check-turn](docs/cortex-check-turn.md).

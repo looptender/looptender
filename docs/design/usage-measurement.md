@@ -1,6 +1,8 @@
 # Usage measurement and comparable savings
 
-Status: source-only diagnostic slice, stacked on the usage/compact draft. An opt-in collector is
+Status: source-only diagnostic slice. It was first stacked on the compact
+lifecycle proposal, which is still a draft
+([#855](https://github.com/looptender/looptender/pull/855)). An opt-in collector is
 implemented below; no runtime installation or live control change is implied.
 The Panel reads a bounded explicit `usage-evidence.json` export from each loop's
 state directory during its existing status read. Missing evidence is unavailable.
