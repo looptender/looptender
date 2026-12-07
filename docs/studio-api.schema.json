@@ -1,0 +1,639 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://looptender.com/schema/studio-api/v2/schema-1.json",
+  "title": "Looptender Studio API, version 2, schema 1",
+  "description": "Bodies of the local Studio API. See docs/studio-api.md. Clients ignore fields they do not know; within version 2 fields are only added.",
+  "$defs": {
+    "time": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "action": {
+      "enum": [
+        "pause",
+        "stop",
+        "resume"
+      ]
+    },
+    "loopState": {
+      "description": "Grouped for colour: attention = waiting_for_you; problem = unknown, checks_failing, not_checked_recently; waiting = waiting_on_limit, waiting_on_network, waiting_on_condition; working = supervising; resting = outside_hours, paused, off, stopped, finished, archived. Unknown future values are shown as their phrase.",
+      "type": "string",
+      "examples": [
+        "waiting_for_you",
+        "unknown",
+        "checks_failing",
+        "not_checked_recently",
+        "waiting_on_limit",
+        "waiting_on_network",
+        "waiting_on_condition",
+        "supervising",
+        "outside_hours",
+        "paused",
+        "off",
+        "stopped",
+        "finished",
+        "archived"
+      ]
+    },
+    "textPart": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string"
+        },
+        "at": {
+          "$ref": "#/$defs/time"
+        },
+        "f": {
+          "enum": [
+            "date",
+            "datetime",
+            "clock"
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "line": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/textPart"
+      }
+    },
+    "info": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "changes",
+        "person",
+        "presence"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "build": {
+          "type": "string"
+        },
+        "changes": {
+          "enum": [
+            "off",
+            "controls",
+            "all"
+          ]
+        },
+        "person": {
+          "type": "boolean"
+        },
+        "presence": {
+          "type": "boolean"
+        },
+        "form": {
+          "type": "string"
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": [
+        "loops",
+        "working",
+        "needsYou",
+        "atLimit",
+        "lanes",
+        "inactive",
+        "archived"
+      ],
+      "properties": {
+        "loops": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Loops neither archived nor inactive."
+        },
+        "working": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Of those, state supervising."
+        },
+        "needsYou": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "atLimit": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lanes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Lanes listed across the counted loops."
+        },
+        "inactive": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "archived": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "need": {
+      "type": "object",
+      "required": [
+        "key",
+        "loop",
+        "kind",
+        "reason",
+        "actions"
+      ],
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "loop": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "examples": [
+            "waiting",
+            "overdue",
+            "unread",
+            "failing"
+          ]
+        },
+        "waiting": {
+          "type": "string",
+          "examples": [
+            "asked",
+            "held",
+            "limit",
+            "checks",
+            "unknown"
+          ]
+        },
+        "by": {
+          "type": "string",
+          "examples": [
+            "agent",
+            "person",
+            "other_thread",
+            "check",
+            "unknown"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "since": {
+          "$ref": "#/$defs/time"
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/action"
+          }
+        }
+      }
+    },
+    "lane": {
+      "type": "object",
+      "required": [
+        "number",
+        "state",
+        "phrase"
+      ],
+      "properties": {
+        "number": {
+          "type": "integer"
+        },
+        "state": {
+          "type": "string",
+          "examples": [
+            "working",
+            "waiting",
+            "failed"
+          ]
+        },
+        "phrase": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      }
+    },
+    "loop": {
+      "type": "object",
+      "required": [
+        "key",
+        "name",
+        "state",
+        "phrase",
+        "reason",
+        "needsYou",
+        "supervisor",
+        "can",
+        "lanes",
+        "inactive",
+        "archived"
+      ],
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/loopState"
+        },
+        "phrase": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "needsYou": {
+          "type": "boolean"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "checkedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "supervisor": {
+          "type": "string",
+          "examples": [
+            "answering",
+            "not_answering",
+            "none_recorded",
+            "not_asked"
+          ]
+        },
+        "can": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/action"
+          }
+        },
+        "sends": {
+          "type": "object",
+          "required": [
+            "used",
+            "max"
+          ],
+          "properties": {
+            "used": {
+              "type": "integer"
+            },
+            "max": {
+              "type": "integer"
+            }
+          }
+        },
+        "lanes": {
+          "type": "object",
+          "required": [
+            "availability",
+            "items",
+            "omitted",
+            "usage"
+          ],
+          "properties": {
+            "availability": {
+              "type": "string",
+              "examples": [
+                "available",
+                "partial",
+                "stale",
+                "unavailable",
+                "none"
+              ]
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/lane"
+              }
+            },
+            "omitted": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "usage": {
+              "enum": [
+                "not_reported",
+                "reported"
+              ],
+              "description": "not_reported: no harness reports a lane's own use in a structured form; no per-lane figures are given."
+            }
+          }
+        },
+        "inactive": {
+          "type": "boolean"
+        },
+        "archived": {
+          "type": "boolean"
+        },
+        "account": {
+          "type": "string",
+          "description": "Label of the account the loop's current route uses; absent when unknown."
+        },
+        "usageBurn": {
+          "type": "string",
+          "description": "The usage watch's words while the weekly window runs out before it resets."
+        }
+      }
+    },
+    "window": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "usedPercent": {
+          "type": "number"
+        },
+        "resetsAt": {
+          "$ref": "#/$defs/time"
+        },
+        "ended": {
+          "type": "boolean"
+        },
+        "kind": {
+          "type": "string",
+          "examples": [
+            "five_hour",
+            "weekly",
+            "other"
+          ]
+        },
+        "remainingPercent": {
+          "type": "number"
+        },
+        "burn": {
+          "$ref": "#/$defs/burn"
+        }
+      }
+    },
+    "account": {
+      "type": "object",
+      "required": [
+        "label",
+        "provider",
+        "state",
+        "windows",
+        "loops"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "examples": [
+            "reported",
+            "unavailable"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "freshness": {
+          "type": "string"
+        },
+        "observedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "windows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/window"
+          }
+        },
+        "loops": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Loops that use this account, by display name."
+        },
+        "warning": {
+          "type": "string",
+          "description": "Set when several loops share a window that is running out."
+        }
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "complete",
+        "summary",
+        "needsYou",
+        "loops",
+        "accounts"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "build": {
+          "type": "string"
+        },
+        "summary": {
+          "$ref": "#/$defs/summary"
+        },
+        "needsYou": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/need"
+          }
+        },
+        "loops": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/loop"
+          }
+        },
+        "accounts": {
+          "type": "object",
+          "required": [
+            "state",
+            "complete",
+            "items"
+          ],
+          "properties": {
+            "state": {
+              "type": "string"
+            },
+            "complete": {
+              "type": "boolean"
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/account"
+              }
+            },
+            "omitted": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "actionRequest": {
+      "type": "object",
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/action"
+        }
+      }
+    },
+    "preview": {
+      "type": "object",
+      "required": [
+        "action",
+        "key",
+        "title",
+        "lines",
+        "confirm",
+        "form",
+        "expiresAt"
+      ],
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/action"
+        },
+        "key": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/line"
+          }
+        },
+        "confirm": {
+          "type": "string"
+        },
+        "form": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/time"
+        }
+      }
+    },
+    "result": {
+      "type": "object",
+      "required": [
+        "outcome",
+        "text"
+      ],
+      "properties": {
+        "outcome": {
+          "type": "string",
+          "examples": [
+            "done",
+            "refused",
+            "review_again",
+            "succeeded",
+            "failed",
+            "unavailable",
+            "uncertain"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "retry": {
+          "type": "boolean"
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "changeReply": {
+      "type": "object",
+      "required": [
+        "schemaVersion"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "preview": {
+          "$ref": "#/$defs/preview"
+        },
+        "result": {
+          "$ref": "#/$defs/result"
+        }
+      }
+    },
+    "burn": {
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "examples": [
+            "projected",
+            "exhausted",
+            "stable",
+            "not_enough_readings",
+            "unavailable"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "percentPerHour": {
+          "type": "number"
+        },
+        "exhaustsAt": {
+          "$ref": "#/$defs/time"
+        },
+        "beforeReset": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}
