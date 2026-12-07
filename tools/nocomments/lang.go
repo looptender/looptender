@@ -117,3 +117,5 @@ func isGeneratedSource(src []byte) bool {
 	}
 	return false
 }
+
+func controlProbe() int { return 1 } // failing control for the comment check

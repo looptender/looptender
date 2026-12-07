@@ -54,3 +54,4 @@ else
 	say "**This job was cancelled after ${took}, before its limit of ${limit} minutes**, for example by a newer push to the same pull request. It was running the step \"${step}\". It did not run out of time."
 fi
 exit 0
+# failing control for the comment check
