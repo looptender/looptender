@@ -225,8 +225,9 @@ looptender cortex records --file /private/example/decisions.md --private \
   --format packet-compact --scope example/project --max-bytes 262144
 ```
 
-The same packet as compact text: one line per record with short field keys
-(CXL-P in the `.ctx` redesign, form `cxl-p/1`). Selection, validation, the
+Experimental and opt-in only: `--format packet-compact` is never a default.
+It writes the same packet as compact text: one line per record with short
+field keys (CXL-P in the `.ctx` redesign, form `cxl-p/1`). Selection, validation, the
 binding, the inventories and every refusal are the packet's own; only the
 rendering differs. A fixed preamble states the trust boundary, the packet's
 limitations and a one-paragraph legend. Then each record is one line,
@@ -260,10 +261,11 @@ omission count, trailing lines and any spelling the renderer would not write
 `packet`, and refuses `--json` (`packet --json` is the host-facing form).
 
 No supersession chain is collapsed: superseded records stay in the packet, as
-in v3. No model has read the compact form. Its size has been compared with
-packet v3 only on fictional fixtures with an approximate token count, not with
-a model, so this page makes no saving claim. Whether a model reads it as
-correctly as packet v3, and what it is billed for it, is a separate pilot.
+in v3. Its size has been compared with packet v3 only on fictional fixtures
+with an approximate token count, so this page makes no saving claim. Pilot
+caution: in the 2026-12-07 pilot (12 fictional sessions), in the omission case
+the compact arm did not raise the left-out obligation (0/2) where packet v3 did
+(2/2); a pilot of this size is not a finding.
 
 ### Cross-scope records: `appliesTo`
 
