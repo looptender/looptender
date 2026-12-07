@@ -99,6 +99,11 @@
     document.querySelectorAll("[data-prepare]").forEach((b) => b.addEventListener("click", run((el) => prepare(el.dataset.prepare))));
     document.querySelectorAll("[data-confirm]").forEach((b) => b.addEventListener("click", run(confirm)));
     document.querySelectorAll("[data-cancel]").forEach((b) => b.addEventListener("click", () => { pending = null; document.querySelector(".review").hidden = true; }));
+    const wanted = location.hash.slice(1);
+    if (document.body.dataset.page === "loop" && ["pause", "stop", "resume"].includes(wanted)) {
+      history.replaceState(null, "", location.pathname);
+      prepare(wanted).catch((e) => status(e.message || String(e)));
+    }
     document.querySelectorAll("[data-revoke]").forEach((b) => b.addEventListener("click", run(async (el) => { await post(`/api/devices/${encodeURIComponent(el.dataset.revoke)}/revoke`); el.closest("li").remove(); status("Revoked."); })));
   });
 })();

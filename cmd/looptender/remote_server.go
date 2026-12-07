@@ -304,6 +304,8 @@ func (s *remoteServer) get(w http.ResponseWriter, r *http.Request, sess *remote.
 	switch {
 	case path == "/":
 		http.Redirect(w, r, "/studio/", http.StatusFound)
+	case path == "/api/v2/" || path == "/api/v2":
+		remoteJSON(w, http.StatusOK, studioInfo{SchemaVersion: studioSchemaVersion, Build: dockBuildLabel(version), Changes: "remote"})
 	case path == "/devices":
 		var out []remoteDeviceView
 		for _, d := range s.svc.List() {
