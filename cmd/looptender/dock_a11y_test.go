@@ -33,7 +33,7 @@ func TestDockReducedMotionKeepsBusyCueG3(t *testing.T) {
 
 func TestDockViewChangeFocusesHeadingG5(t *testing.T) {
 	js, css := dockUIText(t, "dock.js"), dockUIText(t, "dock.css")
-	if !strings.Contains(js, "h.id = \"pane-title\";\n    // Focus lands here after a change of view or the skip link.\n    h.tabIndex = -1;") {
+	if !strings.Contains(js, "h.id = \"pane-title\";\n    h.tabIndex = -1;") {
 		t.Error("the view's heading must take programmatic focus (tabindex -1) and stay out of the tab order")
 	}
 	if !strings.Contains(js, `($("pane-title") || $("pane")).focus(`) {

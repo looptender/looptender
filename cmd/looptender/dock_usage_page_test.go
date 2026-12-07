@@ -518,7 +518,7 @@ func TestDockUsagePageScript(t *testing.T) {
 	if !strings.Contains(cssRule(t, css, ".table-wrap"), "overflow-x: auto") || !strings.Contains(cssRule(t, css, ".usage-days th, .usage-days td"), "white-space: nowrap") {
 		t.Error("the days table neither scrolls nor keeps its cells on one line")
 	}
-	page := js[strings.Index(js, "// ---- Usage: what looptender did"):strings.Index(js, "function wantsUsage(")]
+	page := js[strings.Index(js, "function usageFor(key)"):strings.Index(js, "function wantsUsage(")]
 	for _, banned := range []string{"c-warn", "tone-warn", "is-alarm", "dot-warn", "dot-attn", "notice("} {
 		if strings.Contains(page, banned) {
 			t.Errorf("the Usage page uses %q", banned)
