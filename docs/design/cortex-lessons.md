@@ -209,6 +209,62 @@ reference is the probe output, including the held-back probes
 `disposition` records their words. Only then is the file moved into the
 memory directory, by the person or by an agent acting on the recorded words.
 
+### Standing commitments the agent makes itself
+
+A correction is not the only source of a lesson. An agent also makes standing
+promises in its own replies: "from now on I'll serve the preview myself",
+"going forward I'll quote the full SHA", "I'll always check the installed
+format first". Such a promise lives only in the conversation. It is lost at
+compaction, a lane never sees it, and the next coordinator does not inherit it.
+In a real case a coordinator promised the owner in chat to change how it
+worked "from now on" and recorded it nowhere until the owner asked.
+
+**In the same turn**, a reply that makes a standing commitment also carries:
+
+- a **memory record proposal**, written as a lesson above: the claim opens with
+  the trigger work, the provenance quotes the agent's own words
+  (`agent_claim`), and the person's words are added when they confirm it;
+- a **lane-rule proposal** when the commitment changes what lanes must do: a
+  diff of the coordinator's shared lane-brief block, offered for the person's
+  yes like any other proposal, never applied by the agent alone.
+
+**Detection is the agent's, or a hook the person installs; never
+supervision's.** looptender never reads transcript text. Two layers:
+
+1. **A convention.** The agent checks its own reply before ending a turn for
+   standing-commitment phrases ("from now on", "going forward", "I'll always",
+   "I will never", "every time I", "next time I") and, on a match, writes the
+   two proposals or withdraws the promise.
+2. **A host stop hook**, installed by the person in their own checkout. Before
+   a turn ends it matches the same fixed phrase list in the final reply. When a
+   phrase matches and no proposal was written in that turn, it blocks the turn
+   end once with a fixed message naming the phrase and the two proposals to
+   write. It runs no model and decides nothing else. The docs give a fictional
+   example; looptender registers no hook.
+
+The phrase list is fixed and short on purpose. It will miss paraphrases and
+will match a quoted phrase; both are acceptable for a reminder that only asks
+for a proposal.
+
+**A commitment about authority stops at the observation.** "From now on I'll
+merge without asking" is not something an agent can grant itself. The hook's
+message and the convention both route it to the person's decisions record, as
+in [guardrails](#never-self-modified).
+
+**Measured as a miss rate.** For each session the usage report counts:
+
+- `commitments_seen`: turns where the hook matched a phrase;
+- `commitments_recorded`: of those, turns where a proposal was written in the
+  same turn, before or after a block;
+- `blocks`: turn ends the hook blocked;
+- `misses`: standing commitments found afterwards with no same-turn proposal,
+  from a person's correction ("you said you'd…") or a phrase the hook did not
+  cover. Each miss is an `observation` record naming the session.
+
+The miss rate is `misses / (commitments_seen + misses)`. Counts come from the
+hook's own log and from observation records, never from supervision reading
+replies. A missing log is unknown, not zero.
+
 ## 2. Index promotion and demotion
 
 `MEMORY.md` is read at the start of every session, so every line in it costs
@@ -407,7 +463,9 @@ notes:
 Case 3 is the discriminating control: a probe without negatives would pass it.
 
 Later slices, each a separate decision: held-back probe drawing; the lesson
-proposal step in the same-turn feedback convention; `"standing": true` in
+proposal step in the same-turn feedback convention; the standing-commitment
+convention, the stop hook example and the miss-rate counts in the usage
+report; `"standing": true` in
 `cortex due` (D1); index proposals once the usage log exists; the pointer
 proposal after a graduated check is required.
 
@@ -421,7 +479,10 @@ proposal after a graduated check is required.
   `topK` of 3.
 - **D3.** Where proposals live: a hidden `.proposals/` directory in the memory
   directory, or the proposing agent's own storage.
-- **D4.** Build the first slice (`cortex lesson probe`) as above.
+- **D4.** Standing commitments: the same-turn memory and lane-rule
+  proposals, the fixed phrase list, the person-installed stop hook that blocks
+  once, and the miss rate in the usage report.
+- **D5.** Build the first slice (`cortex lesson probe`) as above.
 
 ## What this does not establish
 
