@@ -51,7 +51,7 @@ func TestStudioWorkListsLanesAndReadsReportsOnRequest(t *testing.T) {
 	settled := dockNow.Add(-10 * time.Minute)
 	writeStudioLanes(t, entry.StateDir, []nativelane.Lane{
 		{ID: "docs-page", Loop: entry.Loop, Route: "claude-b", Adapter: "claude-code", Backend: nativelane.BackendHeadless,
-			Repo: "/private/example/app", Base: "origin/main", Branch: "lt/docs-page", Worktree: "/private/example/wt",
+			Repo: "/private/example/app", Base: "origin/main", Branch: "bb/docs-page-thr_example0001", Worktree: "/private/example/wt",
 			SpawnedAt: dockNow.Add(-time.Hour), State: nativelane.Settled, Outcome: "complete", SettledAt: &settled},
 		{ID: "flaky-test", Loop: entry.Loop, Route: "codex-a", Adapter: "codex", Backend: nativelane.BackendHeadless,
 			Repo: "/private/example/app", Base: "origin/main", Branch: "lt/flaky-test", Worktree: "/private/example/wt2",
@@ -80,18 +80,18 @@ func TestStudioWorkListsLanesAndReadsReportsOnRequest(t *testing.T) {
 	if work.Items[0].Loop != key || len(lanes) != 3 {
 		t.Fatalf("lanes: %+v", work.Items[0])
 	}
-	if d := lanes[0]; d.Kind != "native" || d.Harness != "claude-code" || d.Route != "claude-b" || d.Repo != "app" || d.Branch != "lt/docs-page" ||
+	if d := lanes[0]; d.Kind != "native" || d.Harness != "claude-code" ||
 		d.State != "settled" || d.Phrase != "Settled" || d.Outcome != "complete" || d.SettledAt == nil || d.StartedAt == nil {
 		t.Errorf("native lane: %+v", d)
 	}
 	if e := lanes[1]; e.State != "error" || e.Phrase != "Error" || e.ErrorClass != "auth" || e.SettledAt != nil {
 		t.Errorf("errored lane: %+v", e)
 	}
-	if c := lanes[2]; c.Kind != "bb" || c.ID != "bb-3" || c.Name != "#3 usage reading" || c.Harness != "bb" || c.Route != "" {
+	if c := lanes[2]; c.Kind != "bb" || c.ID != "bb-3" || c.Name != "#3 usage reading" || c.Harness != "bb" {
 		t.Errorf("BB child: %+v", c)
 	}
 	body, _ := json.Marshal(work)
-	for _, bad := range []string{"/private", "Fictional brief", "fictional pull request", "worktree"} {
+	for _, bad := range []string{"/private", "Fictional brief", "fictional pull request", "worktree", "thr_", "claude-b", "codex-a", "docs-page-thr", "origin/main", `"app"`} {
 		if strings.Contains(string(body), bad) {
 			t.Errorf("work section carries %q: %s", bad, body)
 		}
@@ -110,7 +110,8 @@ func TestStudioWorkListsLanesAndReadsReportsOnRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	if doc.SchemaVersion != 2 || doc.Brief.State != "available" || !strings.HasPrefix(doc.Brief.Digest, "sha256:") || doc.Brief.File != "prompt.md" ||
-		doc.Report.State != "available" || doc.Report.Digest != "" || strings.Contains(string(raw), "Fictional brief") {
+		doc.Report.State != "available" || doc.Report.Digest != "" || strings.Contains(string(raw), "Fictional brief") ||
+		strings.Contains(string(raw), "thr_") || strings.Contains(string(raw), "claude-b") {
 		t.Errorf("lane document: %s", raw)
 	}
 	raw, err = reader.Report(key, "docs-page")

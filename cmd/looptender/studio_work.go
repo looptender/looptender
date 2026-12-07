@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -45,10 +44,6 @@ type studioWorkLane struct {
 	Kind       string     `json:"kind"`
 	Name       string     `json:"name"`
 	Harness    string     `json:"harness"`
-	Route      string     `json:"route,omitempty"`
-	Repo       string     `json:"repo,omitempty"`
-	Base       string     `json:"base,omitempty"`
-	Branch     string     `json:"branch,omitempty"`
 	State      string     `json:"state"`
 	Phrase     string     `json:"phrase"`
 	Outcome    string     `json:"outcome,omitempty"`
@@ -142,12 +137,8 @@ func studioNativeLane(l nativelane.Lane) studioWorkLane {
 		phrase = strings.ReplaceAll(l.State, "_", " ")
 	}
 	started := l.SpawnedAt.UTC()
-	out := studioWorkLane{ID: l.ID, Kind: "native", Name: l.ID, Harness: l.Adapter, Route: l.Route,
-		Base: l.Base, Branch: l.Branch, State: l.State, Phrase: phrase,
+	out := studioWorkLane{ID: l.ID, Kind: "native", Name: l.ID, Harness: l.Adapter, State: l.State, Phrase: phrase,
 		Outcome: l.Outcome, ErrorClass: l.ErrorClass, StartedAt: &started}
-	if l.Repo != "" {
-		out.Repo = filepath.Base(l.Repo)
-	}
 	if l.SettledAt != nil {
 		settled := l.SettledAt.UTC()
 		out.SettledAt = &settled
@@ -235,32 +226,45 @@ func (w *studioWorkReader) find(key, id string) (string, nativelane.Lane, error)
 	return "", nativelane.Lane{}, errStudioNoLane
 }
 
-func studioOpenLaneFile(stateDir, id, name string, limit int64) ([]byte, int64, error) {
+func studioOpenLaneFile(stateDir, id, name string) (*os.File, int64, error) {
 	root, err := os.OpenRoot(nativelane.Dir(stateDir))
 	if err != nil {
 		return nil, 0, err
 	}
 	defer root.Close()
 	rel := path.Join(id, name)
-	fi, err := root.Lstat(rel)
+	before, err := root.Lstat(rel)
 	if err != nil {
 		return nil, 0, err
 	}
-	if !fi.Mode().IsRegular() {
+	if !before.Mode().IsRegular() {
 		return nil, 0, fs.ErrInvalid
 	}
-	f, err := root.Open(rel)
+	f, err := root.OpenFile(rel, os.O_RDONLY|studioNoFollow, 0)
+	if err != nil {
+		return nil, 0, fs.ErrInvalid
+	}
+	after, err := f.Stat()
+	if err != nil || !after.Mode().IsRegular() || !os.SameFile(before, after) {
+		_ = f.Close()
+		return nil, 0, fs.ErrInvalid
+	}
+	return f, after.Size(), nil
+}
+
+func studioReadLaneFile(stateDir, id, name string, limit int64) ([]byte, int64, error) {
+	f, size, err := studioOpenLaneFile(stateDir, id, name)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, limit+1))
-	return b, fi.Size(), err
+	return b, size, err
 }
 
 func studioLaneFileOf(stateDir, id, name string, limit int64, digest bool) studioLaneFile {
 	out := studioLaneFile{State: "missing", File: name}
-	b, size, err := studioOpenLaneFile(stateDir, id, name, limit)
+	f, size, err := studioOpenLaneFile(stateDir, id, name)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return out
@@ -268,15 +272,18 @@ func studioLaneFileOf(stateDir, id, name string, limit int64, digest bool) studi
 		out.State = "unreadable"
 		return out
 	}
+	defer f.Close()
 	out.State, out.Bytes = "available", size
-	if digest {
-		if int64(len(b)) > limit {
-			out.State = "unreadable"
-			return out
-		}
-		sum := sha256.Sum256(b)
-		out.Digest = "sha256:" + hex.EncodeToString(sum[:])
+	if !digest {
+		return out
 	}
+	h := sha256.New()
+	n, err := io.Copy(h, io.LimitReader(f, limit+1))
+	if err != nil || n > limit {
+		out.State = "unreadable"
+		return out
+	}
+	out.Digest = "sha256:" + hex.EncodeToString(h.Sum(nil))
 	return out
 }
 
@@ -300,7 +307,7 @@ func (w *studioWorkReader) Report(key, id string) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	b, size, err := studioOpenLaneFile(stateDir, l.ID, nativelane.ReportName, studioReportMax)
+	b, size, err := studioReadLaneFile(stateDir, l.ID, nativelane.ReportName, studioReportMax)
 	if err != nil {
 		return nil, errStudioNoReport
 	}

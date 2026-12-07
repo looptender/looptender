@@ -127,8 +127,7 @@ scoped to `/s/<segment>/`, obtained once from the one-time opening address.
       { "loop": "k1", "omitted": 0,
         "lanes": [
           { "id": "docs-page", "kind": "native", "name": "docs-page",
-            "harness": "claude-code", "route": "claude-b", "repo": "example-app",
-            "base": "origin/main", "branch": "lt/docs-page",
+            "harness": "claude-code",
             "state": "settled", "phrase": "Settled", "outcome": "complete",
             "startedAt": "2026-12-07T08:00:00Z", "settledAt": "2026-12-07T08:40:00Z" },
           { "id": "bb-1", "kind": "bb", "name": "#1 docs page", "harness": "bb",
@@ -185,8 +184,9 @@ Rules:
   from its lane record (`kind` `native`, `state` `running`, `settled`,
   `no_handoff`, `error` or `unknown`, `outcome` from a valid handoff,
   `errorClass` for an error) and its BB child lanes (`kind` `bb`, known by
-  number and state only). `repo` is the repository's directory name, never a
-  path. `availability` is `partial` when some loop's lane record could not be
+  number and state only). A lane's route, repository and branch names are
+  withheld, as route names and lane titles are while identifiers are off
+  ([dock](dock.md)); branch names can carry conversation IDs. `availability` is `partial` when some loop's lane record could not be
   read and `unavailable` when the registry could not. `usage` stays
   `not_reported` and `pullRequests` stays `not_looked_up` until later schemas
   add structured figures; surfaces show a dash, never a zero.

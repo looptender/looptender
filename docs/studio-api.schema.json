@@ -1071,18 +1071,6 @@
         "harness": {
           "type": "string"
         },
-        "route": {
-          "type": "string"
-        },
-        "repo": {
-          "type": "string"
-        },
-        "base": {
-          "type": "string"
-        },
-        "branch": {
-          "type": "string"
-        },
         "state": {
           "type": "string",
           "description": "native: running, settled, no_handoff, error or unknown; bb: the panel's lane states. Unknown future values are shown as their phrase."
