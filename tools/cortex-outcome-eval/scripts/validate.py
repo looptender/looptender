@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 import json, shutil, sys
 from pathlib import Path
-from evallib import E, REPOS, sh, is_test, changed_files, run_tests
+from evallib import E, REPOS_ALL as REPOS, sh, is_test, changed_files, run_tests
 
 def main():
     slug, n, merge = sys.argv[1], sys.argv[2], sys.argv[3]

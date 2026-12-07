@@ -1,4 +1,4 @@
-# Cortex outcome evaluation harness (Stage 1)
+# Cortex outcome evaluation harness (Stages 1 and 1b)
 
 The scripts that run the Stage 1 outcome evaluation pre-registered in
 [docs/design/cortex-outcome-stage1-preregistration.md](../../docs/design/cortex-outcome-stage1-preregistration.md).
@@ -42,3 +42,27 @@ Notes that used to sit in the scripts:
 
 The memory corpora are derived from public project material and are kept out
 of this repository; the pre-registration fixes them by digest.
+
+## Stage 1b
+
+The scripts for Stage 1b, pre-registered in
+[docs/design/cortex-outcome-stage1b-preregistration.md](../../docs/design/cortex-outcome-stage1b-preregistration.md).
+They use `EVAL_ROOT` (Stage 1's clones, environments and corpora) and a second
+directory, `EVAL1B_ROOT`, for the built tasks, per-task memory and sessions.
+`evallib.py` adds samber/lo and python-attrs/attrs as `REPOS_ALL`.
+
+| Step | Script | What it does |
+| --- | --- | --- |
+| 1 | `scripts/mine1b.py` | Lists merged pull requests with 30–400 changed source lines. |
+| 2 | `scripts/base1b.py` | Draws the base tasks per repository in the seeded order, validates them, and assigns requirement types by rotation. |
+| 3 | [construct-spec.md](construct-spec.md) | What the builder agents were asked to do to make each task memory-required. |
+| 4 | `scripts/assemble1b.py` | Checks each built task independently (memory test fails without the requirement, passes three times with it, reference tests still pass, records accepted), then writes task files, per-task memory and loop configs. |
+| 5 | `scripts/run_session1b.py` | Runs one sandboxed session for a task, arm (`none`, `search`, `due`) and run (1–3). |
+| 6 | `scripts/due_hook.py` | The `due` arm's `PreToolUse` hook: runs `cortex due --path` and `--command` for what a tool call touches and adds each newly matched obligation to the context once. |
+| 7 | `scripts/grade1b.py` | Grades a session in two passes (reference tests, then with the hidden memory test) and records usage, tool use and which required records the hook fired. |
+| 8 | `scripts/run_all1b.py` | Runs every session in the seeded order under the $700 cap and the $350 projection check. |
+| 9 | `scripts/analyze1b.py`, `scripts/power.py` | The pre-registered analysis (task-level sign-flip tests with Holm adjustment, bootstrap intervals, floor check) and the power simulation. |
+
+[stage1b-manifest.json](stage1b-manifest.json) lists the kept tasks, their
+requirements and digests. The built task data stays outside this repository
+until the run and is published with the results.
