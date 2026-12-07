@@ -188,7 +188,8 @@ another device. It is the same wherever the request travels:
    action, valid for the review's two minutes.
 3. **Confirm.** `confirm` must carry a WebAuthn assertion over that challenge
    with the user-verified flag set, from a registered passkey, with a
-   signature counter that has moved forward. The core verifies the assertion,
+   signature counter that has moved forward when the authenticator reports
+   one (synced passkeys report 0). The core verifies the assertion,
    the RP ID (the configured public host) and that the review is unchanged,
    then applies it once. The session cookie alone never confirms an approval
    from a remote device.

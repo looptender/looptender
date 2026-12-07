@@ -1,9 +1,9 @@
 # Studio remote access, slice 1: private network and passkeys
 
-Status: proposal. Nothing on this page is built. It refines
+Status: decided on 2026-12-07; not built yet. It refines
 [Remote access in the Studio design](own-interface.md#remote-access) into a
-first slice and lists the decisions it needs. The decisions are at the end,
-each with a recommendation.
+first slice. Every decision at the end was taken as recommended, option (a)
+in each case.
 
 Goal: a person who runs Looptender on their own machine opens Studio on their
 phone, anywhere, sees their loops and answers what needs them, with the same
@@ -242,7 +242,8 @@ or part of a paid plan is the owner's decision.
 
 ## Decisions
 
-Each needs the owner's answer; the recommendation is first.
+Decided on 2026-12-07: option (a) for all ten, as recommended. Studio has no
+button that runs `tailscale serve`.
 
 1. **Transport.** (a) `tailscale serve` in front of a second loopback
    listener, recommended: the core never binds a network interface or holds a
