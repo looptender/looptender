@@ -1,6 +1,6 @@
 # Accounts-first default routing and personal usage reserves (design)
 
-Status: **needs decision**; nothing here is built yet.
+Status: **design decided 2026-12-07**; nothing here is built yet. The owner approved all four recommendations below as written.
 
 Today a person maintains two separate lists: the [accounts catalog](accounts.md) on the Studio Accounts page (with its own display-only drag order in `display-order.json`) and the [standard route list](routes.md) in `routes.yaml`, plus per-loop `loop.timing.reserve` settings in each loop's configuration. This design makes the Studio Accounts page the single place to set the default account priority order and per-account personal usage reserves, built directly on the existing `routes`, `timing`, and Studio API v2 plumbing.
 
@@ -57,15 +57,15 @@ This design preserves every rule in `AGENTS.md` and [architecture](architecture.
   - Live `transfer apply` moves a single-primary BB loop by re-parenting direct child lanes (capped at 50 live children per transfer, 5 s per update, 3 min total; [transfer](transfer.md#child-threads-move-with-the-loop)) and refuses loops with `fallbacks` or `routes: standard`. Routine account rotation through `routes: standard` handoff and `timing` steps does not run `transfer apply` and does not re-parent lanes, so a coordinator with >50 live lanes never hits the 50-child transfer ceiling.
   - Consistent with `AGENTS.md`, a reserve step-off or handoff never stops, archives, re-parents, or messages the conversation it leaves, and never touches its checkout or managed worktree. In-flight lanes finish safely without a retired environment removing a shared worktree underneath them.
 
-## Decisions needed
+## Decisions (approved 2026-12-07)
 
-Approve as written (or adjust any item) in one reply:
+The owner approved all four recommendations as written:
 
 1. **Link Accounts drag order to `routes: standard` via an opt-in switch?**
-   - *Recommended:* Yes — add a single toggle on Studio Accounts (**Use this order as the default route order**, off until the person confirms it once). Once enabled, reordering on Accounts previews and writes both `display-order.json` and `routes.yaml` together.
+   - *Decided:* Yes — add a single toggle on Studio Accounts (**Use this order as the default route order**, off until the person confirms it once). Once enabled, reordering on Accounts previews and writes both `display-order.json` and `routes.yaml` together.
 2. **Action when an account reaches its personal usage reserve?**
-   - *Recommended:* Step down on the same account first (if `timing.steps` exist), then pre-limit handoff at the next turn boundary to the next eligible route whose account is above its own reserve (preserving exact probe, `routes_allow: [new_conversation]`, caps, and spacing). Never interrupt mid-turn.
+   - *Decided:* Step down on the same account first (if `timing.steps` exist), then pre-limit handoff at the next turn boundary to the next eligible route whose account is above its own reserve (preserving exact probe, `routes_allow: [new_conversation]`, caps, and spacing). Never interrupt mid-turn.
 3. **Which windows does the per-account 0–50% reserve slider guard?**
-   - *Recommended:* All reported windows on that account (both 5-hour and weekly where reported) via one slider per account (5% steps, default `0%` = off), with +5% return hysteresis. Missing or stale readings never trigger a move.
+   - *Decided:* All reported windows on that account (both 5-hour and weekly where reported) via one slider per account (5% steps, default `0%` = off), with +5% return hysteresis. Missing or stale readings never trigger a move.
 4. **Default for new vs existing loops?**
-   - *Recommended:* Existing loops stay unchanged (never silently enrolled). New loops default to **Follows default** (`routes: standard`, with `new_conversation` still opt-in), with one-click **Pin / use own list** (`routes own`) on any loop card.
+   - *Decided:* Existing loops stay unchanged (never silently enrolled). New loops default to **Follows default** (`routes: standard`, with `new_conversation` still opt-in), with one-click **Pin / use own list** (`routes own`) on any loop card.
