@@ -1,0 +1,20 @@
+{{template "head" "Devices"}}
+<body data-page="devices" data-form="{{.Token}}">
+<header class="bar"><a href="/studio/">Studio</a><span class="mode">Remote · {{.Device}}</span></header>
+<main class="card">
+<h1>Paired devices</h1>
+<ul class="devices">
+{{range .Devices}}<li>
+<span class="name">{{.Name}}{{if .Current}} (this device){{end}}</span>
+<span class="meta">Paired {{.Paired}}{{if .LastUsed}} · last used {{.LastUsed}}{{end}}{{if .Synced}} · synced passkey{{end}}</span>
+<button type="button" data-revoke="{{.ID}}">Revoke</button>
+</li>{{end}}
+</ul>
+<button type="button" data-action="sign-out">Sign out</button>
+<p class="status" role="status" aria-live="polite"></p>
+</main>
+<nav class="tabs" aria-label="Studio">
+<a href="/studio/">Overview</a><a href="/studio/accounts">Accounts</a><a href="/devices" aria-current="page">Devices</a>
+</nav>
+</body>
+</html>

@@ -389,7 +389,7 @@ func (g *appGuard) Verify(ctx context.Context) (Binding, error) {
 	if after.Executable != g.selection.Executable || !reflect.DeepEqual(after.Arguments, g.selection.Arguments) {
 		return b, ErrUnavailable
 	}
-	_, image, e := snapshotPath(after.Executable, 128<<20, false)
+	_, image, e := snapshotPath(after.Executable, 256<<20, false)
 	if e != nil || image.Digest != g.selection.ExecutableDigest {
 		return b, ErrUnavailable
 	}

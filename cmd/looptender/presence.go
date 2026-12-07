@@ -134,10 +134,14 @@ func errNoPresenceGrant(why error) string {
 }
 
 func confirmPresence(ctx context.Context, p presenceChecker, digest string, q control.LocalEnrollRequest, now func() time.Time) error {
+	return confirmPresenceFor(ctx, p, digest, presenceReason(q, digest), now)
+}
+
+func confirmPresenceFor(ctx context.Context, p presenceChecker, digest, reason string, now func() time.Time) error {
 	if err := p.Available(); err != nil {
 		return &presenceUnavailable{err.Error()}
 	}
-	ch, err := newPresenceChallenge(digest, presenceReason(q, digest), now())
+	ch, err := newPresenceChallenge(digest, reason, now())
 	if err != nil {
 		return err
 	}

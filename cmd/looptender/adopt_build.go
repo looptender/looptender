@@ -29,7 +29,7 @@ const (
 	adoptRecordName  = "build-adoption.json"
 	adoptProbeLimit  = 10 * time.Second
 	adoptCheckLimit  = 60 * time.Second
-	adoptImageLimit  = 128 << 20
+	adoptImageLimit  = 256 << 20
 )
 
 const (

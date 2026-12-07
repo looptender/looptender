@@ -19,7 +19,7 @@ func updateControlAnnotated(dir, operation string, fn func(*control.File) error,
 	return updateControlFromAnnotated(dir, operation, "", fn, annotate, routine...)
 }
 
-var controlOrigins = map[string]bool{"panel": true, "telegram": true, "bb_plugin_form": true, "bb_plugin": true}
+var controlOrigins = map[string]bool{"panel": true, "telegram": true, "studio_remote": true, "bb_plugin_form": true, "bb_plugin": true}
 
 func updateControlFrom(dir, operation, origin string, fn func(*control.File) error, routine ...rd.RoutineRef) (control.File, error) {
 	return updateControlFromAnnotated(dir, operation, origin, fn, nil, routine...)

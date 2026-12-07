@@ -1,0 +1,26 @@
+{{template "head" "Loop"}}
+<body data-page="loop" data-key="{{.Key}}" data-form="{{.Token}}">
+<header class="bar"><a href="/studio/">Studio</a><span class="mode">Remote · {{.Device}}</span></header>
+<main class="card">
+<h1 class="loop-name">{{.Key}}</h1>
+<div class="actions">
+<button type="button" data-prepare="pause">Pause</button>
+<button type="button" data-prepare="stop">Stop</button>
+<button type="button" data-prepare="resume">Resume…</button>
+</div>
+<section class="review" hidden aria-labelledby="review-title">
+<h2 id="review-title">Review</h2>
+<p class="review-text"></p>
+<ul class="review-lines"></ul>
+<div class="actions">
+<button type="button" class="primary" data-confirm>Confirm</button>
+<button type="button" data-cancel>Cancel</button>
+</div>
+</section>
+<p class="status" role="status" aria-live="polite"></p>
+</main>
+<nav class="tabs" aria-label="Studio">
+<a href="/studio/">Overview</a><a href="/studio/accounts">Accounts</a><a href="/devices">Devices</a>
+</nav>
+</body>
+</html>
