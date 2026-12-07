@@ -21,10 +21,6 @@ const (
 	RefusalPacketOverflow     RefusalCode = "packet_output_bound_exceeded"
 )
 
-// PacketRequest is explicit scope selection, never verified applicability. A
-// record is selected when its scope is requested or one of its supplied
-// appliesTo entries matches a requested scope.
-// Order, budget and encoding are part of the binding. MaxBytes must be explicit.
 type PacketRequest struct {
 	Scopes   []string `json:"scopes"`
 	MaxBytes int      `json:"maxBytes"`
@@ -49,25 +45,16 @@ type scopePacket struct {
 	Records          []EvaluatedRecord `json:"records"`
 }
 
-// AppliedAcross is one included record whose own scope was not requested: it
-// is in the packet because its supplied appliesTo matched requested scopes,
-// listed in request order. It is supplied, unverified applicability.
 type AppliedAcross struct {
 	ID            string   `json:"id"`
 	Scope         string   `json:"scope"`
 	MatchedScopes []string `json:"matchedScopes"`
 }
 
-// OmittedOpenReason says why an open record is not in the packet. Selection
-// has one reason: neither its scope nor any appliesTo entry matched a request.
 const OmittedOpenReason = "scope_not_requested"
 
-// MaxOmittedClaimBytes bounds the one-line claim shown for an omitted record.
 const MaxOmittedClaimBytes = 120
 
-// OmittedOpen is one omitted record that is still an open obligation or
-// decision, so a reader can see what the packet leaves out. It is supplied,
-// unverified text, never applicability.
 type OmittedOpen struct {
 	ID         string     `json:"id"`
 	Kind       RecordKind `json:"kind"`
@@ -76,9 +63,6 @@ type OmittedOpen struct {
 	WhyOmitted string     `json:"whyOmitted"`
 }
 
-// openOmission reports whether an omitted record is still an open obligation
-// or decision: a lane obligation or person decision whose declared status is
-// active, unknown or needs_review, with no asserted successor.
 func openOmission(rec EvaluatedRecord) bool {
 	if rec.Kind != KindLaneObligation && rec.Kind != KindPersonDecision {
 		return false
@@ -89,8 +73,6 @@ func openOmission(rec EvaluatedRecord) bool {
 	return len(rec.AssertedSupersededBy) == 0
 }
 
-// oneLine returns the claim's first line, cut to MaxOmittedClaimBytes on a
-// UTF-8 boundary, with an ellipsis when anything was dropped.
 func oneLine(claim string) string {
 	line, _, more := strings.Cut(claim, "\n")
 	line = strings.TrimSuffix(line, "\r")
@@ -107,10 +89,6 @@ func oneLine(claim string) string {
 	return line
 }
 
-// ScopePacket validates the complete supplied set before projecting all records
-// in requested scopes and all records whose appliesTo matches one. Returned bytes are PRIVATE, including inventories
-// and binding. The caller must enforce opt-in private output. No partial bytes
-// are returned on refusal; an eventual I/O writer can still fail after a prefix.
 func ScopePacket(files []MarkdownFile, req PacketRequest) ([]byte, error) {
 	p, err := buildScopePacket(files, req)
 	if err != nil {
@@ -119,8 +97,6 @@ func ScopePacket(files []MarkdownFile, req PacketRequest) ([]byte, error) {
 	return encodeScopePacket(p)
 }
 
-// buildScopePacket validates and selects; ScopePacket and CompactPacket share
-// it, so both forms carry the same records, inventories and binding.
 func buildScopePacket(files []MarkdownFile, req PacketRequest) (scopePacket, error) {
 	result, err := Evaluate(files)
 	if err != nil {
@@ -144,9 +120,6 @@ func buildScopePacket(files []MarkdownFile, req PacketRequest) (scopePacket, err
 		Limitations: packetLimitations,
 		Request:     req, IncludedIDs: []string{}, AppliedAcross: []AppliedAcross{}, OmittedOpen: []OmittedOpen{}, Records: []EvaluatedRecord{}}
 	for _, rec := range result.Records {
-		// A requested scope is known when a record has it as its scope or
-		// names it exactly in appliesTo; a pattern alone never makes an
-		// unknown (perhaps mistyped) scope known.
 		found[rec.Scope] = found[rec.Scope] || selected[rec.Scope]
 		for _, entry := range rec.AppliesTo {
 			found[entry] = found[entry] || selected[entry]
@@ -177,13 +150,9 @@ func buildScopePacket(files []MarkdownFile, req PacketRequest) (scopePacket, err
 			return scopePacket{}, failure(RefusalUnknownPacketScope)
 		}
 	}
-	// The packet bounds what it includes, not what it validates: the whole
-	// supplied set is still validated above, up to MaxInputRecords.
 	if len(p.Records) > MaxPacketRecords {
 		return scopePacket{}, failure(RefusalRecordBound)
 	}
-	// Versioned, unambiguous JSON struct encoding binds ordered aliases and FULL
-	// bytes (including prose and omitted scopes), plus the exact ordered request.
 	binding, err := json.Marshal(struct {
 		Domain  string         `json:"domain"`
 		Files   []MarkdownFile `json:"files"`
@@ -197,8 +166,6 @@ func buildScopePacket(files []MarkdownFile, req PacketRequest) (scopePacket, err
 	return p, nil
 }
 
-// encodeScopePacket writes packet v3: indented JSON, behind a two-line text
-// header unless the request asked for JSON, refused above the request budget.
 func encodeScopePacket(p scopePacket) ([]byte, error) {
 	req := p.Request
 	body, err := json.MarshalIndent(p, "", "  ")

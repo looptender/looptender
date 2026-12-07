@@ -7,9 +7,6 @@ import (
 	"testing"
 )
 
-// A status reader polls state.json while a daemon tick replaces it. Neither
-// may fail: a failed save loses the tick's record, and on Windows an ordinary
-// open handle used to make the replacement fail.
 func TestStateSnapshotSavesWhileReadersPoll(t *testing.T) {
 	dir := t.TempDir()
 	if err := Save(dir, File{Reprompts: 1}); err != nil {
@@ -30,7 +27,6 @@ func TestStateSnapshotSavesWhileReadersPoll(t *testing.T) {
 					readErrs <- err
 					return
 				}
-				// Replacement is atomic: never a partial or older record.
 				if f.Reprompts < last || f.Reprompts < 1 {
 					t.Errorf("read %d after %d", f.Reprompts, last)
 					return
@@ -51,7 +47,6 @@ func TestStateSnapshotSavesWhileReadersPoll(t *testing.T) {
 			}
 		}
 	}
-	// Keep readers running until each has certainly overlapped the writer.
 	for reads.Load() < 8 {
 		if len(readErrs) > 0 {
 			break

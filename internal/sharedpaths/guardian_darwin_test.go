@@ -17,7 +17,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Test-binary-only dispatch; production has no init or injectable executable.
 func init() {
 	if len(os.Args) == 2 && os.Args[1] == "__shared-paths-guardian" {
 		os.Exit(RunGuardian())
@@ -180,7 +179,6 @@ func (p *guardianFixtureProcess) reap(t *testing.T, signal bool) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("fixture did not settle")
 	}
-	// No group signalling/probing after this single reap.
 }
 func TestGuardianNativeWorkerStatus(t *testing.T) {
 	for _, tc := range []struct {
@@ -199,7 +197,6 @@ func TestGuardianNativeWorkerStatus(t *testing.T) {
 			if s := p.record(t); s != (guardianStatus{2, tc.kind, tc.code}) {
 				t.Fatal("terminal", s)
 			}
-			// A terminal receipt does not terminate guardian; it remains a live target.
 			p.reap(t, true)
 			w := p.cmd.ProcessState.Sys().(syscall.WaitStatus)
 			if !w.Signaled() || w.Signal() != syscall.SIGKILL {
@@ -319,7 +316,6 @@ func TestGuardianNativeEntryRefusal(t *testing.T) {
 	c := exec.Command(self, "__shared-paths-guardian")
 	c.Env = []string{"GORACE=atexit_sleep_ms=0"}
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	// No private descriptors: the real public entry must refuse before Git.
 	if e = c.Run(); e == nil || c.ProcessState.ExitCode() != 2 {
 		t.Fatal("missing private pipes admitted", e)
 	}

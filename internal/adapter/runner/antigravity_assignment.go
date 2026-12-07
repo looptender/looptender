@@ -12,16 +12,11 @@ import (
 	"github.com/looptender/looptender/internal/textfile"
 )
 
-// AntigravityAssignment identifies a local runner reservation. Neither field
-// identifies a live process or authenticates a worker's assignment declaration.
 type AntigravityAssignment struct {
 	Session  string
 	Revision string
 }
 
-// InspectAntigravityAssignment reads only structured files from the selected
-// primary. Unlike Observe it never records a session, queries a PID, checks
-// liveness or opens stdout. Missing or inconsistent records are unavailable.
 func (d Dir) InspectAntigravityAssignment() (AntigravityAssignment, error) {
 	s, err := d.inspectAntigravityTurn()
 	if err != nil || s.assignment.Session == "" {
@@ -30,8 +25,6 @@ func (d Dir) InspectAntigravityAssignment() (AntigravityAssignment, error) {
 	return s.assignment, nil
 }
 
-// InspectAntigravityPermission reads the same bound reservation as assignment
-// review. A missing turn or a valid checkpoint without NeedsUser has no history.
 func (d Dir) InspectAntigravityPermission(displayedSession string) (bool, error) {
 	s, err := d.inspectAntigravityTurn()
 	if s.permission && displayedSession != "" && s.assignment.Session != displayedSession {
@@ -59,8 +52,6 @@ func acquireRunnerRecord(path string) (runnerRecord, error) {
 	return runnerRecord{path: path, data: b, info: info}, err
 }
 
-// Bound the read of each structured record, including expected absences. A
-// second pass detects observed changes. Cooperating records are not a transaction.
 type inspectionRecords []runnerRecord
 
 func (r *inspectionRecords) read(path string) ([]byte, error) {
@@ -104,8 +95,6 @@ func inspectionDir(path string) (os.FileInfo, error) {
 	return info, nil
 }
 
-// inspectionBeforeRecheck runs after every record is read and before the
-// second pass. Tests replace it to change a source during the read.
 var inspectionBeforeRecheck = func() {}
 
 func (d Dir) inspectAntigravityTurn() (inspectedTurn, error) {
@@ -149,10 +138,6 @@ func (d Dir) inspectAntigravityTurn() (inspectedTurn, error) {
 		return empty, errAntigravityRecords
 	}
 	if !started && !cleared && pending != "" {
-		// Recorded as never started, or not yet confirmed. The worker is spawned
-		// before its start is confirmed, so this is a valid absence only while
-		// the turn has no exchange record. A record beside an unconfirmed start
-		// cannot be attributed and is unavailable.
 		_, held, err := readAntigravityHold(holds)
 		if err != nil || held {
 			return empty, errAntigravityRecords
@@ -202,8 +187,6 @@ func (d Dir) inspectAntigravityTurn() (inspectedTurn, error) {
 	if !hasHold {
 		return empty, nil
 	}
-	// Both inputs are fixed-length lowercase hexadecimal values. Never expose
-	// the worker's private stop key to a declaration or inventory consumer.
 	sum := sha256.Sum256([]byte(turn + key))
 	return inspectedTurn{AntigravityAssignment{Session: hold.SessionID, Revision: hex.EncodeToString(sum[:])}, hold.NeedsUser}, nil
 }

@@ -28,8 +28,6 @@ func orderFixture(t *testing.T, n int) (string, []string) {
 	return dir, ids
 }
 
-// Changing the display order never writes the catalog: every entry keeps its
-// revision, binding and evidence byte for byte.
 func TestSetOrderLeavesTheCatalogUnchanged(t *testing.T) {
 	dir, ids := orderFixture(t, 4)
 	before, err := os.ReadFile(filepath.Join(dir, FileName))
@@ -60,7 +58,6 @@ func TestSetOrderLeavesTheCatalogUnchanged(t *testing.T) {
 	if !slices.Equal(shown, got) || !slices.Equal(Ordered(f, saved), got) {
 		t.Fatalf("cards shown %v, want %v", shown, got)
 	}
-	// A later move keeps the earlier order for the rest.
 	if got, err = SetOrder(dir, []string{ids[3]}); err != nil || !slices.Equal(got, []string{ids[3], ids[2], ids[0], ids[1]}) {
 		t.Fatalf("second order = %v, %v", got, err)
 	}
@@ -88,8 +85,6 @@ func TestSetOrderRefusesUnknownAndRepeatedIDs(t *testing.T) {
 	}
 }
 
-// Entries removed after the order was saved are ignored; entries added after
-// it show last, in catalog order.
 func TestOrderedSkipsRemovedAndAppendsNew(t *testing.T) {
 	dir, ids := orderFixture(t, 3)
 	if _, err := SetOrder(dir, []string{ids[2], ids[1], ids[0]}); err != nil {
@@ -130,7 +125,6 @@ func TestLoadOrderRefusesUnsafeOrMalformedFiles(t *testing.T) {
 			if _, err := LoadOrder(dir); !errors.Is(err, ErrInvalid) {
 				t.Fatalf("err = %v", err)
 			}
-			// An unreadable order never hides cards: they show in catalog order.
 			if v := ReadView(dir, time.Now()); len(v.Cards) != 1 {
 				t.Fatalf("cards = %d", len(v.Cards))
 			}

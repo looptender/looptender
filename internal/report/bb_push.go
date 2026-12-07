@@ -60,8 +60,6 @@ func (r *bbPush) Report(ctx context.Context, e Event) error {
 		}
 		return err
 	}
-	// Unlike legacy diagnostic-only HTTP history, BB refuses before any process
-	// when its evidence cannot be persisted. Episode ownership stays with callers.
 	if err := save(); err != nil {
 		return errors.Join(err, ErrNoRetry)
 	}
@@ -83,8 +81,6 @@ func (r *bbPush) Report(ctx context.Context, e Event) error {
 	if level == "muted" || (level == "input-only" && e.Type == "complete") {
 		return fail("not_sent")
 	}
-	// Preferences and identity may change after this read. BB manual send has no
-	// conditional/mute-aware transaction; this is explicitly not atomic enforcement.
 	d.Outcome = "attempt_started"
 	d.UpdatedAt = time.Now().UTC()
 	d.Attempts = []Attempt{{StartedAt: d.UpdatedAt, Outcome: "unconfirmed"}}
@@ -109,7 +105,6 @@ func (r *bbPush) Report(ctx context.Context, e Event) error {
 	return nil
 }
 
-// Bounded writer drains excess output without retaining it. stderr is discarded.
 type bbPushOutput struct {
 	bytes.Buffer
 	max      int
@@ -135,10 +130,9 @@ func bbPushRun(ctx context.Context, selected string, max int, args ...string) ([
 		return nil, errBBPush
 	}
 	cmd := exec.CommandContext(ctx, cli, args...)
-	// Inherit identity/credentials untouched; never execute memory text or shell.
 	out := &bbPushOutput{max: max}
 	cmd.Stdout = out
-	cmd.WaitDelay = 2 * time.Second // inherited pipes cannot hold the check indefinitely
+	cmd.WaitDelay = 2 * time.Second
 	err = cmd.Run()
 	if err != nil || ctx.Err() != nil || out.overflow {
 		return nil, errBBPush
@@ -146,8 +140,6 @@ func bbPushRun(ctx context.Context, selected string, max int, args ...string) ([
 	return out.Bytes(), nil
 }
 
-// Reject duplicate keys (including consumed nested fields), trailing values and
-// excessive nesting before projection. Unknown unrelated metadata remains data.
 func bbPushJSON(raw []byte, max int) bool {
 	if len(raw) == 0 || len(raw) > max {
 		return false

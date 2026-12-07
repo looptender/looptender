@@ -24,9 +24,6 @@ import (
 	"github.com/looptender/looptender/internal/testexec"
 )
 
-// A stand-in bb with children: status per thread, a child list and a log
-// come from files the test edits; what is told to a thread is kept, and a
-// retry of its failed turn is accepted and counted.
 const offlineBBScript = `#!/bin/sh
 d="$FAKE_BB_DIR"
 case "$1 $2" in
@@ -40,7 +37,6 @@ case "$1 $2" in
 esac
 `
 
-// offlineReporter is a webhook that cannot be reached while the network is down.
 type offlineReporter struct {
 	online *bool
 	types  []string
@@ -54,26 +50,6 @@ func (r *offlineReporter) Report(_ context.Context, e report.Event) error {
 	return nil
 }
 
-// The owner's scenario, for an outage of any length: someone is working at
-// home, the network drops, the lid is closed, and hours, days or weeks later
-// the machine wakes on a new network behind a captive portal, which is then
-// cleared.
-//
-//   - Before: the supervised BB thread is mid-turn with two children working.
-//     One of three re-prompts was already used earlier.
-//   - t0: the network drops. The provider logs its retry notices for about
-//     two and a half minutes and the turn ends failed, class unknown. Both
-//     children fail too.
-//   - While offline the scheduler runs a check only now and then, at
-//     irregular intervals, with one long stretch of none at all.
-//   - Then five minutes behind a captive portal, where the check target does
-//     not answer as itself, and then a usable network.
-//
-// Required at every length: nothing that needs the network is spent while
-// offline or behind the portal; no hold is raised because of the outage; the
-// dead retry notice is not waited out again; time-based limits do not hold or
-// misreport because the clock advanced; the first check after connectivity
-// returns takes exactly one recovery action; and the record tells the story.
 func TestOfflineForAnyLengthThenRecoversOnce(t *testing.T) {
 	for _, outage := range []time.Duration{20 * time.Minute, 4 * time.Hour, 3 * 24 * time.Hour, 21 * 24 * time.Hour} {
 		t.Run(outage.String(), func(t *testing.T) {
@@ -83,7 +59,7 @@ func TestOfflineForAnyLengthThenRecoversOnce(t *testing.T) {
 			w.cfg.Loop.Progress.Repositories = []string{"/example/project"}
 			w.cfg.Loop.Limits.NoProgressTimeout = config.Duration{Duration: 2 * time.Hour}
 			w.cfg.Loop.Daemon.Interval = config.Duration{Duration: 10 * time.Minute}
-			w.cfg.Loop.Probe = config.Probe{Kind: "command", Command: []string{"x"}} // lets the provider be asked directly
+			w.cfg.Loop.Probe = config.Probe{Kind: "command", Command: []string{"x"}}
 			w.cfg.Loop.Network.VerifyAfter = config.Duration{Duration: time.Hour}
 			w.cfg.Loop.Report = &config.Report{}
 			dir := t.TempDir()
@@ -97,7 +73,7 @@ func TestOfflineForAnyLengthThenRecoversOnce(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			start := time.Date(2030, 3, 4, 9, 0, 0, 0, time.UTC) // t0
+			start := time.Date(2030, 3, 4, 9, 0, 0, 0, time.UTC)
 			var events []string
 			add := func(at time.Time, typ, data string) {
 				events = append(events, fmt.Sprintf(`{"seq":%d,"createdAt":%d,"type":%q,"data":%s}`, len(events)+1, at.UnixMilli(), typ, data))
@@ -149,8 +125,6 @@ func TestOfflineForAnyLengthThenRecoversOnce(t *testing.T) {
 				return r, st
 			}
 
-			// Before the outage: a turn is running with two children working, and
-			// the fallbacks are confirmed. One re-prompt was used earlier today.
 			const turn = `{"providerThreadId":"p1"}`
 			add(start.Add(-30*time.Minute), "turn/started", turn)
 			parent("active")
@@ -166,8 +140,6 @@ func TestOfflineForAnyLengthThenRecoversOnce(t *testing.T) {
 			}
 			fallbackProbes = 0
 
-			// t0: the network drops; the provider retries for about 145 seconds,
-			// gives up, and the turn and both children fail.
 			online = false
 			at := start
 			for _, gap := range []int{0, 1, 1, 2, 4, 9, 18, 36, 37, 36} {
@@ -179,8 +151,6 @@ func TestOfflineForAnyLengthThenRecoversOnce(t *testing.T) {
 			parent("error")
 			children("error")
 
-			// Checks while offline: a few early ones, then irregular ones, with
-			// none at all in the middle third of the outage.
 			var offsets []time.Duration
 			for _, early := range []time.Duration{3 * time.Minute, 12 * time.Minute, 19 * time.Minute, 55 * time.Minute, 130 * time.Minute, 220 * time.Minute} {
 				if early < outage {
@@ -189,11 +159,10 @@ func TestOfflineForAnyLengthThenRecoversOnce(t *testing.T) {
 			}
 			for off, step := 7*time.Hour, 0; off < outage; off, step = off+time.Duration(5+step%4*3)*time.Hour+13*time.Minute, step+1 {
 				if off > outage/3 && off < 2*outage/3 {
-					continue // the lid stays shut: no check runs at all
+					continue
 				}
 				offsets = append(offsets, off)
 			}
-			// Behind the captive portal the target does not answer as itself.
 			offsets = append(offsets, outage+time.Minute, outage+4*time.Minute)
 
 			sawRetrying, sawNetworkDown := false, false
@@ -217,13 +186,9 @@ func TestOfflineForAnyLengthThenRecoversOnce(t *testing.T) {
 						off, r, ctl.AwaitingUser, sends(), fallbackProbes, st.Reprompts, rep.types)
 				}
 			}
-			// The provider gave up before the turn failed, so its notices are not
-			// waited on at all here; either way they are dead long before the end.
 			if !sawNetworkDown {
 				t.Fatalf("retrying=%t networkDown=%t", sawRetrying, sawNetworkDown)
 			}
-			// The provider is asked directly ever less often: about nine times
-			// in three weeks.
 			if limit := min(int(outage/time.Hour)+2, 10); verifications > limit {
 				t.Fatalf("%d verification probes in %s", verifications, outage)
 			}
@@ -233,10 +198,6 @@ func TestOfflineForAnyLengthThenRecoversOnce(t *testing.T) {
 				t.Fatalf("outage recorded from %v", downSince)
 			}
 
-			// The portal is cleared. The first check takes exactly one recovery
-			// action: the failed turn is retried once, with no new prompt, and
-			// because its children are still in error the parent is told so in
-			// one notice-only message.
 			online = true
 			back := start.Add(outage + 8*time.Minute)
 			r, st := check(back)
@@ -249,7 +210,6 @@ func TestOfflineForAnyLengthThenRecoversOnce(t *testing.T) {
 			if !strings.HasPrefix(string(told), prompt.WakeHeader(w.cfg.Loop.Name)+"\n\n[keepgoing:child-errors count=2 ") || strings.Contains(string(told), "keep going") {
 				t.Fatalf("not the notice-only message about the failed children: %q", told)
 			}
-			// The thread runs again; nothing more is sent.
 			add(back, "client/turn/requested", `{}`)
 			add(back.Add(time.Second), "turn/started", turn)
 			parent("active")
@@ -257,15 +217,12 @@ func TestOfflineForAnyLengthThenRecoversOnce(t *testing.T) {
 				t.Fatalf("after recovery: %+v sends=%d retries=%d", r, sends(), retries())
 			}
 
-			// The fallbacks were not marked failed by the outage.
 			reg, _ := health.Load(w.dir)
 			for _, id := range reg.IDs() {
 				if e := reg.Candidates[id]; e.Last == nil || !e.Last.OK {
 					t.Fatalf("%s was marked failed by the outage: %+v", id, e.Last)
 				}
 			}
-			// The record tells the story: the offline period is one retained
-			// entry spanning it, however long, followed by the recovery.
 			j, err := incident.Load(w.dir)
 			if err != nil {
 				t.Fatal(err)
@@ -295,13 +252,6 @@ func TestOfflineForAnyLengthThenRecoversOnce(t *testing.T) {
 	}
 }
 
-// The same scenario with a turn that never fails: the host sleeps in the
-// middle of a request, so BB still shows the turn as active, with no error
-// and no retry notice, for as long as the network is gone. A turn that looks
-// stalled while offline is not nudged and not held, at any length; the
-// outage is recorded; no_progress_timeout does not count it; and when the
-// network is back the turn gets stall_after of active time, then is waited
-// on as a turn that may have hung, not nudged.
 func TestOfflineWithAHungTurnForAnyLength(t *testing.T) {
 	for _, outage := range []time.Duration{20 * time.Minute, 4 * time.Hour, 3 * 24 * time.Hour, 21 * 24 * time.Hour} {
 		t.Run(outage.String(), func(t *testing.T) {
@@ -348,8 +298,6 @@ func TestOfflineWithAHungTurnForAnyLength(t *testing.T) {
 			for _, c := range w.cfg.FallbackSet.Candidates {
 				w.probeOK[c.ID] = true
 			}
-			// Working, checked every ten minutes, with Git last changed twenty
-			// minutes before the network drops.
 			for _, before := range []time.Duration{-20 * time.Minute, -10 * time.Minute} {
 				if r, _ := check(start.Add(before)); r.Action != "none" || r.Reason != "active" {
 					t.Fatalf("before the outage: %+v", r)
@@ -368,7 +316,7 @@ func TestOfflineWithAHungTurnForAnyLength(t *testing.T) {
 				}
 				offsets = append(offsets, off)
 			}
-			offsets = append(offsets, outage+time.Minute, outage+4*time.Minute) // behind the portal
+			offsets = append(offsets, outage+time.Minute, outage+4*time.Minute)
 			known := false
 			for _, off := range offsets {
 				r, st := check(start.Add(off))
@@ -385,8 +333,6 @@ func TestOfflineWithAHungTurnForAnyLength(t *testing.T) {
 			if !known || connectivityChecks == 0 {
 				t.Fatalf("the outage was never noticed (%d connectivity checks)", connectivityChecks)
 			}
-			// The portal is cleared and the hung request goes through. The
-			// turn is not nudged or held for the outage.
 			online = true
 			back := start.Add(outage + 8*time.Minute)
 			r, st := check(back)
@@ -398,10 +344,6 @@ func TestOfflineWithAHungTurnForAnyLength(t *testing.T) {
 					t.Fatalf("+%s after the outage: %+v", after, r)
 				}
 			}
-			// Half an hour after the network is back, the turn has logged
-			// nothing since before the outage: it may be hung, through the real
-			// BB adapter and its log. The nudge the stall rule sends now is
-			// held back, not sent.
 			if r, _ := check(back.Add(30 * time.Minute)); r.Action != "none" || r.Reason != decide.HungTurnNudgeReason || sends() != 0 {
 				t.Fatalf("a turn silent since before the outage was not waited on: %+v sends=%d", r, sends())
 			}

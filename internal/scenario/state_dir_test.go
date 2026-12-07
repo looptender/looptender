@@ -14,12 +14,8 @@ import (
 	"time"
 )
 
-// stateDir is the loop's state directory.
 func (w *World) stateDir() string { return filepath.Join(filepath.Dir(w.Config), "state") }
 
-// noRoom runs keepgoing with a zero file-size limit: creating a file works,
-// writing data into one fails with "file too large", as on a full disk. The
-// stand-ins lift the limit for themselves.
 func (w *World) noRoom(args ...string) Result {
 	w.t.Helper()
 	cmd := exec.Command("/bin/sh", append([]string{"-c", `ulimit -S -f 0 && exec "$@"`, "sh", keepgoingBin}, args...)...)
@@ -37,7 +33,6 @@ func (w *World) noRoom(args ...string) Result {
 	return Result{Args: args, Code: code, Stdout: out.String(), Stderr: errb.String()}
 }
 
-// snapshotRecords reads the files a check and a control command replace.
 func (w *World) snapshotRecords() map[string]string {
 	w.t.Helper()
 	got := map[string]string{}
@@ -49,8 +44,6 @@ func (w *World) snapshotRecords() map[string]string {
 	return got
 }
 
-// recordsIntact: the records are byte for byte what they were, each still
-// parses, and no temporary file was left in the state directory.
 func (w *World) recordsIntact(before map[string]string) error {
 	var errs []error
 	after := w.snapshotRecords()
@@ -75,21 +68,11 @@ func (w *World) recordsIntact(before map[string]string) error {
 	return all(errs...)
 }
 
-// unknownError makes every turn of the thread fail with an unclassified
-// error, so a session in error stays in error whatever it is sent.
 func unknownError(th *Thread) {
 	th.Event("provider/error", map[string]any{"willRetry": false, "errorInfo": map[string]any{"category": "unknown", "httpStatusCode": nil, "providerCode": "unknown"}})
 	th.Set("error")
 }
 
-// TestScenarioUnwritableStateDirectory: the loop's state directory stops
-// being writable (a permission change, a read-only mount) while its session
-// is in error. Checks run and exit 1, which says they could not be recorded.
-// A check that cannot save what it did must not do it: otherwise the
-// re-prompt it sends is never counted, the next check sends another, and the
-// cap that should end in a hold is never reached. The record of a send is
-// saved before the send, with or without a send allowance, so nothing is
-// sent.
 func TestScenarioUnwritableStateDirectory(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Fatal("this scenario needs an ordinary user: root can write a read-only directory")
@@ -111,7 +94,6 @@ func TestScenarioUnwritableStateDirectory(t *testing.T) {
 			w.Advance(time.Minute)
 			s := w.Tick()
 			w.Check(s, "first wake", action(s, "wake"))
-			// From now on every turn fails with an unclassified error.
 			primary.OnSend = func(th *Thread, m Send) { th.StartTurn(); unknownError(th) }
 			unknownError(primary)
 
@@ -131,12 +113,8 @@ func TestScenarioUnwritableStateDirectory(t *testing.T) {
 				))
 				sent = append(sent, stepErr(s, nothingSent(s)))
 			}
-			// The record of a send is saved before the send, limit or no
-			// limit, so nothing is sent either way.
 			w.Check(s, "a check that cannot save the record of its send sends nothing", all(sent...))
 
-			// What a person can do: status still reads the loop; a pause fails
-			// loudly and leaves the records as they were.
 			st := w.Run("status", "-c", w.Config)
 			w.Check(s, "status still works", check(st.Code == 0, "status: exit %d %s", st.Code, st.Stderr))
 			p := w.Run("pause", "-c", w.Config)
@@ -144,13 +122,9 @@ func TestScenarioUnwritableStateDirectory(t *testing.T) {
 			w.Check(s, "pause fails loudly", all(exit(s, 1), check(strings.Contains(p.Stderr, "permission denied"), "stderr %q", p.Stderr), holds(s)))
 			w.Check(s, "records untouched", w.recordsIntact(before))
 
-			// The directory is writable again. The next check works, and its
-			// re-prompt is counted.
 			if err := os.Chmod(w.stateDir(), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			// Sends made while nothing could be saved stay missing from the
-			// run history, so its count of attempts stays short.
 			sentBefore := w.sendsTotal
 			w.Advance(15 * time.Minute)
 			s = w.Tick()
@@ -167,10 +141,6 @@ func TestScenarioUnwritableStateDirectory(t *testing.T) {
 	}
 }
 
-// TestScenarioNoRoomToWrite: the disk holding the state directory is full.
-// Every write fails. Checks exit 1 and send nothing, a pause fails loudly,
-// no record is left half-written or truncated and no temporary file is left
-// behind. When there is room again, the loop carries on.
 func TestScenarioNoRoomToWrite(t *testing.T) {
 	t.Parallel()
 	for _, session := range []string{"idle", "error"} {
@@ -206,8 +176,6 @@ func TestScenarioNoRoomToWrite(t *testing.T) {
 			w.Check(s, "status still works", check(st.Code == 0, "status: exit %d %s", st.Code, st.Stderr))
 			w.Check(s, "records untouched", w.recordsIntact(before))
 
-			// Room again. An idle session is woken; one in error has its
-			// failed turn retried.
 			w.sendsUnrecordable = false
 			w.Advance(time.Hour)
 			s = w.Tick()

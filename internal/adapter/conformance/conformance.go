@@ -1,13 +1,3 @@
-// Package conformance is the contract every adapter must keep, written as
-// cases exercised against process, Claude Code, Codex, Cursor, Antigravity and
-// BB with stand-ins; each subject declares what its runner contract
-// (internal/adapter/contract) says.
-// An integrator's process wrapper can run the status-only case; external
-// staged suites and other adapter kinds are not covered. Each case states its contract in plain words and fails with a
-// message that says what to change.
-//
-// A Subject without a Rig is a real agent. Only the case that reads status
-// runs against it. Nothing in this package sends a prompt to a real agent.
 package conformance
 
 import (
@@ -27,74 +17,50 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-// Situation is what a stand-in agent is made to be in.
 type Situation string
 
 const (
-	Idle        Situation = "idle"         // finished its last turn, healthy
-	Active      Situation = "active"       // working
-	Waiting     Situation = "waiting"      // blocked on a person
-	FailedCoded Situation = "failed_coded" // failed, with a machine-readable code
-	FailedProse Situation = "failed_prose" // failed, with only prose that names a limit
-	Garbage     Situation = "garbage"      // output that is not the agent's format
-	Hanging     Situation = "hanging"      // a command that never returns
-	Oversized   Situation = "oversized"    // far more output than any real status
-	// ExitNonZero is output that looks healthy from a command that failed.
-	ExitNonZero Situation = "exit_nonzero"
-	// MissingTerminal is a valid stream prefix followed by exit zero without a terminal event.
+	Idle            Situation = "idle"
+	Active          Situation = "active"
+	Waiting         Situation = "waiting"
+	FailedCoded     Situation = "failed_coded"
+	FailedProse     Situation = "failed_prose"
+	Garbage         Situation = "garbage"
+	Hanging         Situation = "hanging"
+	Oversized       Situation = "oversized"
+	ExitNonZero     Situation = "exit_nonzero"
 	MissingTerminal Situation = "missing_terminal"
-	// Crashed is a turn that ended without leaving any result.
-	Crashed Situation = "crashed"
-	// FailedUnmapped is a failure whose machine-readable code maps to no class.
-	FailedUnmapped Situation = "failed_unmapped"
-	// FailedStderr is a failure described only on standard error.
-	FailedStderr Situation = "failed_stderr"
+	Crashed         Situation = "crashed"
+	FailedUnmapped  Situation = "failed_unmapped"
+	FailedStderr    Situation = "failed_stderr"
 )
 
-// Token is in every prompt a case sends, so a stand-in can look for it.
 const Token = "conformance-token-7f3a"
 
-// Sent is one prompt a stand-in received.
 type Sent struct {
 	Prompt  string   `json:"prompt"`
 	Argv    []string `json:"argv"`
-	Session string   `json:"session,omitempty"` // the session it was asked to resume
-	// InEnv is true when the prompt was in the stand-in's environment.
-	InEnv bool `json:"inEnv,omitempty"`
+	Session string   `json:"session,omitempty"`
+	InEnv   bool     `json:"inEnv,omitempty"`
 }
 
-// Rig drives a stand-in agent. Stage does whatever it takes for this kind of
-// adapter to be in a situation: for an agent that runs one turn per process,
-// that means running a turn that ends that way.
 type Rig interface {
 	Supports(s Situation) bool
 	Stage(ctx context.Context, a adapter.Adapter, s Situation) error
-	// Sent lists every prompt the stand-in has received, oldest first.
 	Sent() ([]Sent, error)
-	// Settle waits until nothing the subject started is still running.
 	Settle(ctx context.Context, a adapter.Adapter) error
-	// CodedClass is the class a FailedCoded situation must be read as.
 	CodedClass() decide.ErrorClass
-	// ReportedSession is the session identity the stand-in reports for
-	// every turn, which a later send must resume.
 	ReportedSession() string
 }
 
-// ForeignWork is implemented by a rig that can put work in the subject's
-// state that this supervisor did not start, to show a stop leaves it alone.
 type ForeignWork interface {
-	// StartForeign returns a function that reports whether the foreign work
-	// is still alive, and one that ends it.
 	StartForeign() (alive func() bool, end func(), err error)
 }
 
-// AgentCounter is implemented by a rig whose adapter starts the agent itself,
-// one process per turn. Running is how many of them are alive.
 type AgentCounter interface {
 	Running() (int, error)
 }
 
-// Declared is what the adapter says about itself.
 type Declared struct {
 	ExactResume       bool `json:"exactResume"`
 	Stoppable         bool `json:"stoppable"`
@@ -102,25 +68,16 @@ type Declared struct {
 	StructuredWaiting bool `json:"structuredWaiting"`
 }
 
-// Subject is one adapter under test.
 type Subject struct {
-	Name string
-	// New builds the adapter the way the supervisor does. It is called again
-	// to model a supervisor that was stopped and started.
-	New      func() (adapter.Adapter, error)
-	Declared Declared
-	Rig      Rig
-	// Protected are directories that nothing may change: the project, and
-	// anywhere else outside the loop's state directory.
+	Name      string
+	New       func() (adapter.Adapter, error)
+	Declared  Declared
+	Rig       Rig
 	Protected []string
-	// CallLimit is the longest one status read may take. Zero means 30s.
 	CallLimit time.Duration
-	// StateDir is the loop's state directory, when the subject has one. Cases
-	// that look at what the adapter saved are skipped without it.
-	StateDir string
+	StateDir  string
 }
 
-// Outcome of one case.
 type Outcome string
 
 const (
@@ -129,7 +86,6 @@ const (
 	Skipped Outcome = "skipped"
 )
 
-// Result is one case's verdict.
 type Result struct {
 	ID       string  `json:"id"`
 	Contract string  `json:"contract"`
@@ -137,14 +93,10 @@ type Result struct {
 	Detail   string  `json:"detail,omitempty"`
 }
 
-// Options select how cases run.
 type Options struct {
-	// Fresh, when set, returns a new subject with empty state for each case,
-	// so one case cannot affect another. A real agent has none.
 	Fresh func() (Subject, error)
 }
 
-// CheckPrompt is what a send case sends to a stand-in. It carries no task.
 const CheckPrompt = "keepgoing adapter check: reply OK and stop. " + Token
 
 type run struct {
@@ -162,12 +114,10 @@ type caseDef struct {
 	run          func(r *run) error
 }
 
-// skip is returned by a case that cannot apply to this subject.
 type skip string
 
 func (s skip) Error() string { return string(s) }
 
-// note is returned by a case that passed and has something to say.
 type note string
 
 func (n note) Error() string { return string(n) }
@@ -190,7 +140,6 @@ var cases = []caseDef{
 	{id: "bounded-output", contract: "Output far larger than any real status is not read as healthy: the read ends inside the call limit and reports unknown or an error of class unknown.", needsRig: true, needs: []Situation{Oversized}, run: caseBounded},
 }
 
-// Cases lists every case's ID and contract, in order.
 func Cases() []Result {
 	out := make([]Result, 0, len(cases)+2)
 	for _, c := range cases {
@@ -205,7 +154,6 @@ const (
 	contractDeclared = "What the adapter declares about itself matches what it does: every capability it declares passed its case."
 )
 
-// Run runs every case that applies and returns one result per case.
 func Run(ctx context.Context, s Subject, opt Options) []Result {
 	var out []Result
 	verdict := map[string]Outcome{}
@@ -241,7 +189,7 @@ func Run(ctx context.Context, s Subject, opt Options) []Result {
 		a, err := subject.New()
 		if err != nil {
 			res.Outcome, res.Detail = Fail, "the adapter could not be built"
-			if subject.Rig != nil { // a real agent's error may quote a command or a path
+			if subject.Rig != nil {
 				res.Detail += ": " + err.Error()
 			}
 		} else {
@@ -279,7 +227,6 @@ func Run(ctx context.Context, s Subject, opt Options) []Result {
 	return append(out, declared(s, verdict))
 }
 
-// declared compares the adapter's declarations with the cases that test them.
 func declared(s Subject, verdict map[string]Outcome) Result {
 	res := Result{ID: "declared-matches", Contract: contractDeclared, Outcome: Pass}
 	claims := []struct {
@@ -319,7 +266,6 @@ func (r *run) limit() time.Duration {
 	return 30 * time.Second
 }
 
-// observe reads status and fails if the read outlasts the call limit.
 func (r *run) observe() (decide.Observation, error, error) {
 	type result struct {
 		obs decide.Observation
@@ -352,7 +298,6 @@ func knownClass(c decide.ErrorClass) bool {
 	return false
 }
 
-// valid checks that an observation is one state with a consistent class.
 func valid(obs decide.Observation) error {
 	switch obs.State {
 	case decide.Idle, decide.Pending, decide.Stopping:
@@ -360,8 +305,6 @@ func valid(obs decide.Observation) error {
 			return fmt.Errorf("state %q carries error class %q. Report an error class only with state error or active.", obs.State, obs.ErrorClass)
 		}
 	case decide.Active:
-		// A session that is working through its own retry of a failed request
-		// is active and names what it is retrying.
 		if obs.ErrorClass != "" && obs.ErrorClass != decide.ErrNone && !knownClass(obs.ErrorClass) {
 			return fmt.Errorf("state active carries class %q. Use rate_limit, auth, restricted, refused, overloaded, network or unknown.", obs.ErrorClass)
 		}
@@ -379,7 +322,6 @@ func valid(obs decide.Observation) error {
 	return nil
 }
 
-// unknownOnly passes for unknown, or an error of class unknown.
 func unknownOnly(obs decide.Observation, what string) error {
 	if obs.State == decide.Unknown || (obs.State == decide.Error && obs.ErrorClass == decide.ErrUnknown) {
 		return nil
@@ -395,8 +337,6 @@ func caseOneState(r *run) error {
 	if err := valid(obs); err != nil {
 		return err
 	}
-	// Say what was read, so a wrapper that always answers unknown is seen.
-	// The adapter's own error text is not repeated: it may quote a command.
 	said := fmt.Sprintf("read as %s", obs.State)
 	if obs.State == decide.Error {
 		said += fmt.Sprintf(", class %s", obs.ErrorClass)
@@ -422,9 +362,6 @@ func (r *run) staged(s Situation) (decide.Observation, error) {
 }
 
 func caseKnown(r *run) error {
-	// Establish a completed identity before staging and stopping active work.
-	// Random map order could stop an unidentified first turn, then implicitly
-	// require a fresh conversation just to stage Idle for an exact-resume agent.
 	for _, c := range []struct {
 		situation Situation
 		want      decide.State
@@ -461,8 +398,6 @@ func caseWaiting(r *run) error {
 	if err != nil {
 		return err
 	}
-	// A turn that ended waiting on a person is not a pending provider state:
-	// it is reported once as a deferred interaction, which holds the loop.
 	if !obs.AwaitingInput && !obs.DeferredInteraction {
 		return errors.New("an agent blocked on a person was not reported as awaiting input. Report it from the agent's structured status; without it the supervisor would send to a session that is waiting for an approval.")
 	}
@@ -507,9 +442,6 @@ func caseErrors(r *run) error {
 
 func caseNotHealthy(r *run) error {
 	ran := false
-	// Establish identity with a structured result before the incomplete stream
-	// and crash. Exact-resume fixtures must not implicitly start fresh after
-	// an unidentified attempt; runner tests cover that recovery hold separately.
 	for _, c := range []struct {
 		situation Situation
 		what      string
@@ -545,7 +477,6 @@ func (r *run) sent() ([]Sent, error) {
 	return sent, nil
 }
 
-// send delivers the check prompt and returns what the stand-in received for it.
 func (r *run) send() (Sent, error) {
 	before, err := r.sent()
 	if err != nil {
@@ -597,8 +528,6 @@ func caseSendOnce(r *run) error {
 	if err != nil {
 		return err
 	}
-	// Reading status, and a supervisor that was stopped and started, must
-	// not deliver the prompt again.
 	for i := 0; i < 2; i++ {
 		if _, _, slow := r.observe(); slow != nil {
 			return slow
@@ -620,8 +549,6 @@ func caseSendOnce(r *run) error {
 	return nil
 }
 
-// openPromptFile names a file under the state directory that holds the check
-// prompt and that someone other than its owner can read, or "".
 func (r *run) openPromptFile() string {
 	if r.s.StateDir == "" || runtime.GOOS == "windows" {
 		return ""
@@ -643,7 +570,6 @@ func (r *run) openPromptFile() string {
 	return found
 }
 
-// savedUnder reports whether some file under the state directory holds text.
 func savedUnder(dir, text string) bool {
 	found := false
 	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -670,7 +596,6 @@ func caseSendWorking(r *run) error {
 	var err error
 	running := 0
 	if counts {
-		// Wait for the working agent to have begun.
 		for deadline := time.Now().Add(20 * time.Second); running < 1; time.Sleep(10 * time.Millisecond) {
 			if running, err = counter.Running(); err != nil {
 				return err
@@ -680,13 +605,13 @@ func caseSendWorking(r *run) error {
 			}
 		}
 	}
-	time.Sleep(100 * time.Millisecond) // the working agent has recorded its own prompt
+	time.Sleep(100 * time.Millisecond)
 	before, err := r.sent()
 	if err != nil {
 		return err
 	}
 	sendErr := r.a.Send(r.ctx, CheckPrompt, adapter.ModeAuto)
-	time.Sleep(300 * time.Millisecond) // long enough for a second agent to begin
+	time.Sleep(300 * time.Millisecond)
 	after, err := r.sent()
 	if err != nil {
 		return err
@@ -731,8 +656,6 @@ func caseObserveDuringSend(r *run) error {
 				return
 			default:
 			}
-			// A read may fail while the turn's files are being replaced; what
-			// it returns must still be one valid state.
 			obs, _ := r.a.Observe(r.ctx)
 			if err := valid(obs); err != nil && bad == nil {
 				bad = fmt.Errorf("a status read during a send was not one valid state: %v", err)
@@ -793,7 +716,6 @@ func caseUnwritable(r *run) error {
 	if err := r.s.Rig.Settle(r.ctx, r.a); err != nil {
 		return err
 	}
-	// A send that reported success is given time to arrive.
 	delivered := 0
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		after, err := r.sent()
@@ -804,7 +726,7 @@ func caseUnwritable(r *run) error {
 			break
 		}
 	}
-	time.Sleep(200 * time.Millisecond) // long enough for a duplicate to show
+	time.Sleep(200 * time.Millisecond)
 	if after, err := r.sent(); err == nil {
 		delivered = len(after) - len(before)
 	}
@@ -831,7 +753,6 @@ func caseResume(r *run) error {
 	if _, _, slow := r.observe(); slow != nil {
 		return slow
 	}
-	// A stopped and started supervisor has only the state directory.
 	if want := r.s.Rig.ReportedSession(); r.s.StateDir != "" && !savedUnder(r.s.StateDir, want) {
 		return errors.New("the session the agent reported is not saved in the state directory, so a supervisor that is stopped and started could not resume it. Save it in a file there as soon as it is reported.")
 	}
@@ -880,8 +801,6 @@ func caseStop(r *run) error {
 		if alive, end, err = foreign.StartForeign(); err != nil {
 			return fmt.Errorf("the stand-in could not start foreign work: %v", err)
 		}
-		// Nothing of this supervisor's is running yet: a stop now must not
-		// reach the foreign work.
 		_ = r.a.Stop(r.ctx)
 		time.Sleep(300 * time.Millisecond)
 		survived := alive()
@@ -946,7 +865,6 @@ func snapshot(roots []string) map[string]entry {
 	return out
 }
 
-// changed names what differs between two snapshots, or "".
 func changed(before, after map[string]entry) string {
 	var diff []string
 	for path, b := range before {

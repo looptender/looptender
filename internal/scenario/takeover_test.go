@@ -21,18 +21,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// The takeover scenarios replay the incident that five separately reviewed
-// changes were made for, with all of them in one build: a coordinator loop on
-// a BB thread of one provider, owned by that thread, with five direct child
-// threads (two in error on the same provider), reaches a usage limit that
-// resets in 132 hours. Its only fallback starts a new BB thread on another
-// provider. Ownership follows the handoff to the created thread, the
-// coordinator's children follow it there, the created thread's first prompt
-// carries the counts, and the standing wake policy is the build's or the
-// file's. Each scenario then breaks it: a crash at each external step, a
-// hold at each point, no fallback at all, a switch-back at the reset, and a
-// prompt file that follows or does not follow policy updates.
-
 const (
 	codexCandidate = "codex-new-conversation"
 	codexModel     = "example-codex-model"
@@ -40,7 +28,6 @@ const (
 	incidentReset  = 132 * time.Hour
 )
 
-// codexNewThreadFallback starts a new BB thread on another provider.
 const codexNewThreadFallback = `  - id: codex-new-conversation
     adapter: bb
     provider: codex
@@ -49,27 +36,17 @@ const codexNewThreadFallback = `  - id: codex-new-conversation
     probe: {model: example-codex-model, cli: "%[1]s/codex"}
 `
 
-// lanes are the coordinator's five direct children: two working, one idle,
-// and two in error on the coordinator's provider.
 var lanes = []string{"thr_example_lane1", "thr_example_lane2", "thr_example_lane3", "thr_example_lane4", "thr_example_lane5"}
 
 type incident struct {
-	// fallback configures the new-thread fallback; without it the loop has
-	// a single route, as in the real incident.
 	fallback   bool
 	switchBack bool
-	// events are the report events; nil leaves the loop without a report
-	// section.
-	events []string
-	// prompt, when set, rewrites the prompt file before the loop is enabled.
-	prompt func(w *World)
+	events     []string
+	prompt     func(w *World)
 }
 
-// incidentEvents are the reports a configured incident loop subscribes to.
 var incidentEvents = []string{"handoff", "switch_back", "await_user", "limit_wait"}
 
-// setupIncident creates the loop, enables it from the coordinator's own
-// thread so that thread owns it, and wakes the coordinator once.
 func setupIncident(w *World, o incident) {
 	w.t.Helper()
 	w.Init(o.events...)
@@ -94,8 +71,6 @@ func setupIncident(w *World, o incident) {
 	w.Check(s, "first wake", all(action(s, "wake"), sentExactly(s, Send{Kind: "tell", Thread: primaryThread, Mode: "auto"})))
 }
 
-// startLanes gives the coordinator its five children while it works; the
-// last two reach the provider's limit.
 func startLanes(w *World) {
 	primary := w.Thread(primaryThread)
 	for i, id := range lanes {
@@ -110,14 +85,12 @@ func startLanes(w *World) {
 	}
 }
 
-// hitLimit puts the coordinator at a usage limit resetting in 132 hours.
 func hitLimit(w *World) time.Time {
 	reset := w.Now.Add(incidentReset)
 	w.Thread(primaryThread).RateLimited(reset)
 	return reset
 }
 
-// handoffChecked is what the check that hands off must have done.
 func handoffChecked(w *World, s *Step, reports bool) {
 	w.t.Helper()
 	want := []string{}
@@ -138,9 +111,6 @@ func handoffChecked(w *World, s *Step, reports bool) {
 	}
 }
 
-// converged is the end state of the incident: one created thread, the
-// loop on it, the loop owned by it, the coordinator's children under it,
-// and nothing sent to any child or a second time to the coordinator.
 func converged(w *World, s *Step) {
 	w.t.Helper()
 	w.Check(s, "converged", all(
@@ -151,10 +121,6 @@ func converged(w *World, s *Step) {
 	))
 }
 
-// TestScenarioIncidentTakeover is the incident end to end: one created
-// thread, ownership and children moved to it, the coordinator's commands
-// refused, and, without switch-back, nothing at all for the coordinator
-// when its limit resets.
 func TestScenarioIncidentTakeover(t *testing.T) {
 	t.Parallel()
 	w := NewWorld(t, scenarioStart)
@@ -175,15 +141,12 @@ func TestScenarioIncidentTakeover(t *testing.T) {
 
 	oldThreadRefused(w)
 
-	// The created thread works for the 132 hours; nothing goes to the
-	// coordinator or its former children, and nothing switches back.
 	for at := w.Now; w.Now.Before(reset); {
 		w.Advance(12 * time.Hour)
 		w.Commit(fmt.Sprintf("feat: fictional successor step at %s", w.Now.Sub(at)))
 		s = w.Tick()
 		w.Check(s, "successor working", all(action(s, "none"), nothingSent(s), targetIs(s, codexCandidate, successor), notProbed(s, cliDefault)))
 	}
-	// The coordinator's limit has reset; BB itself left it in error.
 	w.At(reset.Add(10 * time.Minute))
 	w.Thread(successor).FinishTurn()
 	s = w.Tick()
@@ -194,15 +157,11 @@ func TestScenarioIncidentTakeover(t *testing.T) {
 	converged(w, s)
 }
 
-// oldThreadRefused checks that the thread ownership left refuses control
-// commands and changes nothing, while a person's commands still work.
 func oldThreadRefused(w *World) {
 	w.t.Helper()
 	before := readFile(w, filepath.Join(w.runtimeDir(), control.FileName))
 	for _, cmd := range [][]string{{"resume"}, {"enable"}, {"retarget", "primary"}} {
 		r := w.RunAs(primaryThread, append([]string{cmd[0], "-c", w.Config}, cmd[1:]...)...)
-		// Under a running daemon a command can meet a check in progress
-		// (exit 75, the loop's lock is busy); it is asked again.
 		for i := 0; r.Code == 75 && i < 50; i++ {
 			time.Sleep(100 * time.Millisecond)
 			r = w.RunAs(primaryThread, append([]string{cmd[0], "-c", w.Config}, cmd[1:]...)...)
@@ -216,7 +175,6 @@ func oldThreadRefused(w *World) {
 	w.Check(w.Journal[len(w.Journal)-1], "a refused command changes nothing", check(readFile(w, filepath.Join(w.runtimeDir(), control.FileName)) == before, "control.json changed"))
 }
 
-// ownerIs compares the loop's recorded owner and generation.
 func ownerIs(w *World, thread string, generation uint64) error {
 	f, err := control.Load(w.runtimeDir())
 	if err != nil {
@@ -229,7 +187,6 @@ func ownerIs(w *World, thread string, generation uint64) error {
 		"owner %s (generation %d), want %s (generation %d)", f.Ownership.ThreadID, f.Ownership.Generation, thread, generation)
 }
 
-// childrenOf compares the children bb lists under parent, in any order.
 func childrenOf(w *World, parent string, want ...string) error {
 	var listed []struct {
 		ID string `json:"id"`
@@ -251,7 +208,6 @@ func childrenOf(w *World, parent string, want ...string) error {
 	return check(fmt.Sprint(got) == fmt.Sprint(want), "children of %s: %v, want %v", parent, got, want)
 }
 
-// childMoveIs compares the counts status gives for the child move.
 func childMoveIs(s *Step, moved, pending int) error {
 	var st struct {
 		ChildMove *struct {
@@ -268,7 +224,6 @@ func childMoveIs(s *Step, moved, pending int) error {
 		"childMove moved %d pending %d failed %d done %v, want %d/%d", m.Moved, m.Pending, m.Failed, m.Done, moved, pending)
 }
 
-// noSendsToLanes: no child is ever messaged, retried or created.
 func noSendsToLanes(w *World) error {
 	for _, id := range lanes {
 		if err := journeySends(w, id); err != nil {
@@ -278,8 +233,6 @@ func noSendsToLanes(w *World) error {
 	return nil
 }
 
-// movedOnce: over the whole journey each lane was moved from one thread to
-// the other exactly once, and never anywhere else.
 func movedOnce(w *World, from, to string) error {
 	n := map[string]int{}
 	for _, st := range w.Journal {
@@ -306,7 +259,6 @@ func readFile(w *World, path string) string {
 	return string(b)
 }
 
-// stateOf reads state.json.
 func stateOf(w *World) state.File {
 	w.t.Helper()
 	st, err := state.Load(w.runtimeDir())
@@ -316,18 +268,10 @@ func stateOf(w *World) state.File {
 	return st
 }
 
-// crashPoint is one place a supervisor can stop in the middle of the
-// incident's handoff check. Each leaves what a SIGKILL at that moment
-// leaves; the check process is the supervisor (a daemon runs the same check
-// in its own process, so killing a daemon there leaves the same files).
 type crashPoint struct {
-	name string
-	// crash runs the handoff check so that it stops at the point. It
-	// returns the step it recorded.
-	crash func(w *World) *Step
-	// owner is the owner the crash leaves on record.
-	owner string
-	// recorded: the handoff to the created thread is in state.json.
+	name     string
+	crash    func(w *World) *Step
+	owner    string
 	recorded bool
 }
 
@@ -343,7 +287,6 @@ var crashPoints = []crashPoint{
 	}, primaryThread, false},
 	{"after state.json is saved and before control.json", crashBeforeOwnerSave, primaryThread, true},
 	{"in the middle of the child moves", func(w *World) *Step {
-		// The second parent change kills the check: one child has moved.
 		if err := os.WriteFile(filepath.Join(w.world, "kill.update"), []byte("2"), 0o600); err != nil {
 			w.t.Fatal(err)
 		}
@@ -353,8 +296,6 @@ var crashPoints = []crashPoint{
 	}, primaryThread, false},
 }
 
-// killDuringReport runs one check and kills it while the report of type typ
-// arrives at the receiver.
 func killDuringReport(w *World, typ, label string) *Step {
 	w.t.Helper()
 	cmd := exec.Command(keepgoingBin, "tick", "-c", w.Config, "--now", w.stamp())
@@ -362,8 +303,6 @@ func killDuringReport(w *World, typ, label string) *Step {
 	cmd.Env = append(append([]string{}, w.env...), "BB_THREAD_ID=")
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
-	// The receiver runs on its own goroutine; it kills by pid through a
-	// Process of its own.
 	var pid atomic.Int64
 	w.Hooks.OnReport(func(got string) {
 		if got != typ || pid.Load() <= 0 {
@@ -386,12 +325,6 @@ func killDuringReport(w *World, typ, label string) *Step {
 	return s
 }
 
-// crashBeforeOwnerSave leaves what a supervisor killed between saving the
-// handoff check's state.json and changing control.json leaves: the check's
-// state with the ownership move pending, and the owner unchanged. No
-// external command runs between the two writes, so the kill cannot be
-// placed from outside; the check runs to its end and the files are put back
-// to that moment: control.json as it was, and the move pending in state.json.
 func crashBeforeOwnerSave(w *World) *Step {
 	w.t.Helper()
 	ctl := filepath.Join(w.runtimeDir(), control.FileName)
@@ -412,10 +345,6 @@ func crashBeforeOwnerSave(w *World) *Step {
 	return s
 }
 
-// TestScenarioIncidentCrash stops the supervisor at each external step of
-// the incident's handoff and checks that the next check converges on the
-// incident's end state: no second thread, no owner lost, no child moved
-// twice or anywhere else.
 func TestScenarioIncidentCrash(t *testing.T) {
 	t.Parallel()
 	for _, p := range crashPoints {
@@ -446,10 +375,6 @@ func TestScenarioIncidentCrash(t *testing.T) {
 	}
 }
 
-// TestScenarioIncidentHolds writes a stop, a pause or an await-user hold at
-// each point of the incident: before the handoff, after each crash point and
-// after the handoff. Held checks create, move and send nothing and leave the
-// owner where it is; a person's resume then converges on the end state.
 func TestScenarioIncidentHolds(t *testing.T) {
 	t.Parallel()
 	points := append([]crashPoint{
@@ -480,7 +405,6 @@ func TestScenarioIncidentHolds(t *testing.T) {
 				if p.name != "before the handoff" {
 					spawned = 1
 				}
-				// A person holds the loop.
 				w.Advance(time.Minute)
 				s := w.Control(hold, "--note", "Fictional hold by a person")
 				w.Check(s, "hold saved", exit(s, 0))
@@ -499,11 +423,8 @@ func TestScenarioIncidentHolds(t *testing.T) {
 					))
 				}
 				if hold == "stop" && spawned > 0 {
-					// The created thread is running the task: the stop
-					// reaches it, recorded or not.
 					w.Check(s, "the stop reaches the thread doing the work", check(stopped[successor], "stopped %v", stopped))
 				}
-				// Under the hold an unrecorded creation stays unsettled.
 				w.Check(s, "the creation is settled only after resume", check(s.Status.NewThreads.Pending == (spawned > 0 && !p.recorded), "newThreads.pending %v", s.Status.NewThreads.Pending))
 				s = w.Control("resume")
 				w.Check(s, "a person resumes", exit(s, 0))
@@ -519,14 +440,8 @@ func TestScenarioIncidentHolds(t *testing.T) {
 	}
 }
 
-// TestScenarioIncidentNoFallback is the incident as it happened: no
-// fallback, and no report section. The wait for the 132-hour limit is
-// recorded and shown in status, doctor and the panel with the "nobody was
-// told" wording; nothing is created, moved, sent or reported.
 func TestScenarioIncidentNoFallback(t *testing.T) {
 	t.Parallel()
-	// doctor and the panel read the wall clock, so this journey ends a few
-	// minutes before it.
 	w := NewWorld(t, time.Now().UTC().Truncate(time.Minute).Add(-4*time.Hour-30*time.Minute))
 	setupIncident(w, incident{})
 	w.Advance(5 * time.Minute)
@@ -551,8 +466,6 @@ func TestScenarioIncidentNoFallback(t *testing.T) {
 		lw := st.LimitWait
 		w.Check(s, "status --json records the wait", all(
 			check(lw.State == "not_subscribed", "state %q", lw.State),
-			// init leaves rate_limit out of errors.failover_on for a loop
-			// with no fallback, so failover is off for the limit.
 			check(lw.Reason == "limit_failover_disabled", "reason %q", lw.Reason),
 			check(lw.ReportConfigured != nil && !*lw.ReportConfigured, "reportConfigured %v", lw.ReportConfigured),
 			check(lw.ResetsAt != nil && lw.ResetsAt.Equal(reset), "resetsAt %v, want %v", lw.ResetsAt, reset),
@@ -578,7 +491,6 @@ func TestScenarioIncidentNoFallback(t *testing.T) {
 	))
 }
 
-// fmtResetIn is how status words the time left: days and hours.
 func fmtResetIn(d time.Duration) string {
 	h := int(d.Hours())
 	if h >= 24 {
@@ -587,8 +499,6 @@ func fmtResetIn(d time.Duration) string {
 	return fmt.Sprintf("%dh", h)
 }
 
-// panelJSON serves the read-only panel for this world's loops, reads its
-// JSON once and stops it.
 func (w *World) panelJSON() string {
 	w.t.Helper()
 	cmd := exec.Command(keepgoingBin, "dock", "--offline", "--port", "0")
@@ -629,11 +539,6 @@ func (w *World) panelJSON() string {
 	return string(b)
 }
 
-// TestScenarioIncidentSwitchBack is the incident with switch-back on: at
-// the reset the loop returns to the coordinator, ownership returns with it
-// as another step of the same run, every child of the created thread
-// (including one it started) moves back, and the created thread's commands
-// are refused from then on.
 func TestScenarioIncidentSwitchBack(t *testing.T) {
 	t.Parallel()
 	for _, crash := range []bool{false, true} {
@@ -656,7 +561,6 @@ func switchBackJourney(t *testing.T, crash bool) {
 	handoffChecked(w, s, true)
 	converged(w, s)
 
-	// The successor starts a lane of its own and works until the reset.
 	w.Advance(time.Hour)
 	w.Thread(successor).Child("thr_example_lane6").StartTurn()
 	for w.Now.Add(12 * time.Hour).Before(reset) {
@@ -665,18 +569,14 @@ func switchBackJourney(t *testing.T, crash bool) {
 		s = w.Tick()
 		w.Check(s, "no switch-back before the reset", all(nothingSent(s), targetIs(s, codexCandidate, successor), check(len(s.Moves) == 0, "moved %v", s.Moves)))
 	}
-	// Active children hold back a switch-back (documented); the working
-	// lanes finish before the reset.
 	for _, id := range []string{"thr_example_lane1", "thr_example_lane2", "thr_example_lane6"} {
 		w.Thread(id).FinishTurn()
 	}
 	w.At(reset.Add(10 * time.Minute))
-	w.Thread(primaryThread).FinishTurn() // BB's own retry after the reset.
+	w.Thread(primaryThread).FinishTurn()
 	w.Thread(successor).FinishTurn()
 	var moves []Move
 	if crash {
-		// The third parent change kills the check: the switch-back moves
-		// children before it briefs the coordinator or saves anything.
 		if err := os.WriteFile(filepath.Join(w.world, "kill.update"), []byte("3"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -685,9 +585,6 @@ func switchBackJourney(t *testing.T, crash bool) {
 			sentExactly(s, Send{Kind: "tell", Thread: primaryThread, Mode: "auto"}), noReports(s), ownerIs(w, successor, 2),
 			check(stateOf(w).PendingOwnerMove != nil && stateOf(w).PendingOwnerMove.To == primaryThread, "pending owner move %+v", stateOf(w).PendingOwnerMove)))
 		moves = append(moves, s.Moves...)
-		// As documented for a kill right after a switch-back brief: the
-		// next check holds for a person, who finds the coordinator took the
-		// task, retargets the loop to it and resumes.
 		w.Advance(time.Minute)
 		s = w.Tick()
 		w.Check(s, "held for a person", all(action(s, "await_user"), nothingSent(s), holds(s, "awaitingUser"), reported(s, "keepgoing.await_user")))
@@ -719,9 +616,6 @@ func switchBackJourney(t *testing.T, crash bool) {
 		w.Check(s, "moved back to the coordinator", check(m.From == successor && m.To == primaryThread, "moved %s from %s to %s", m.Child, m.From, m.To))
 	}
 
-	// The created thread's commands are refused now; the coordinator's work.
-	// After the kill the switch-back's ownership move was already saved, so
-	// the person's retarget and resume complete it too.
 	w.Check(s, "ownership returned", ownerIs(w, primaryThread, 3))
 	before := readFile(w, filepath.Join(w.runtimeDir(), control.FileName))
 	for _, cmd := range []string{"resume", "enable"} {
@@ -734,7 +628,6 @@ func switchBackJourney(t *testing.T, crash bool) {
 	s = w.record("coordinator: enable", w.RunAs(primaryThread, "enable", "-c", w.Config), nil)
 	w.Check(s, "the coordinator owns the loop again", all(exit(s, 0), ownerIs(w, primaryThread, 3)))
 
-	// Nothing more for the created thread.
 	for i := 0; i < 3; i++ {
 		w.Advance(time.Hour)
 		w.Commit("feat: fictional coordinator step")
@@ -744,8 +637,6 @@ func switchBackJourney(t *testing.T, crash bool) {
 	w.Check(s, "the successor got only its first prompt", journeySends(w, successor, "spawn"))
 }
 
-// policyV1 is the first standing wake policy setup wrote, exactly as
-// internal/prompt keeps it (version 1).
 const policyV1 = `Continue the authorized task below. Honor any newer user stop, pause, or steering first, and follow the project's instructions and permission requirements.
 
 keepgoing owns this loop. A separate loop skill is not needed. Evaluate progress and verification yourself; the supervisor uses structured status and explicit control, not transcript wording.
@@ -761,14 +652,8 @@ Then report what is needed. A blocked step does not block independent authorized
 Task:
 `
 
-// currentPolicyOnly is a sentence of the current wording that version 1
-// does not have.
 const currentPolicyOnly = "For a coordinator, reconcile existing direct children"
 
-// TestScenarioIncidentWakePolicy: a loop whose prompt file is the one
-// setup recorded sends the build's current wording, after the handoff too,
-// in the created thread's first prompt and in later wakes; a loop whose file
-// was changed after it was recorded sends that file exactly as written.
 func TestScenarioIncidentWakePolicy(t *testing.T) {
 	t.Parallel()
 	for _, follows := range []bool{true, false} {
@@ -834,11 +719,6 @@ func TestScenarioIncidentWakePolicy(t *testing.T) {
 	}
 }
 
-// TestScenarioStopFindsTheUnrecordedThread: after a crash between `bb thread
-// spawn` and the record, a person's stop looks the created thread up by its
-// title, read-only, and stops what it finds without settling the handoff.
-// Several threads under the title are all stopped; none is guessed at and a
-// person is told; a lookup that fails is looked at again by the next check.
 func TestScenarioStopFindsTheUnrecordedThread(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -862,8 +742,6 @@ func TestScenarioStopFindsTheUnrecordedThread(t *testing.T) {
 			))
 		}},
 		{"the lookup fails once", func(w *World) {
-			// The stop check lists the coordinator's children first; the
-			// second listing is the lookup by title.
 			if err := os.WriteFile(filepath.Join(w.world, "fail.list"), []byte("2"), 0o600); err != nil {
 				w.t.Fatal(err)
 			}

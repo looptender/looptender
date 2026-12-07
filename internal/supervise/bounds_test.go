@@ -12,10 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-// repeatedTurns is one round of a session that keeps finishing turns without
-// ever changing Git: it is woken, stalls, ends the turn, is woken again and then
-// errors. Each step is eligible for exactly one send, and every per-turn counter
-// is reset before it can reach its cap.
 var repeatedTurns = []struct {
 	after time.Duration
 	obs   decide.Observation
@@ -36,15 +32,12 @@ func TestRepeatedWorkAcrossCompletedTurns(t *testing.T) {
 		limits    config.Limits
 		sendFails bool
 		wantSends int
-		wantHold  string // empty: no loop-wide limit ends the repetition
+		wantHold  string
 	}{
-		// Twelve rounds of four eligible checks: per-turn caps of one never hold.
 		{name: "no loop-wide limit", wantSends: 4 * rounds},
 		{name: "max_sends", limits: config.Limits{MaxSends: 10}, wantSends: 10, wantHold: "loop.limits.max_sends"},
 		{name: "max_sends counts failed sends", limits: config.Limits{MaxSends: 10}, sendFails: true, wantSends: 10, wantHold: "loop.limits.max_sends"},
-		// Rounds start at 0h, 4h and 8h; the 9h cutoff lands inside the third.
 		{name: "deadline", limits: config.Limits{Deadline: t0.Add(9 * time.Hour).Format(time.RFC3339)}, wantSends: 9, wantHold: "loop.limits.deadline"},
-		// Git never changes after the 0h baseline, so the third round is held.
 		{name: "no_progress_timeout", limits: config.Limits{NoProgressTimeout: config.Duration{Duration: 6 * time.Hour}}, wantSends: 8, wantHold: "loop.limits.no_progress_timeout"},
 		{name: "earliest of several limits", limits: config.Limits{
 			MaxSends: 10, Deadline: t0.Add(9 * time.Hour).Format(time.RFC3339), NoProgressTimeout: config.Duration{Duration: 6 * time.Hour},
@@ -101,12 +94,10 @@ func TestRepeatedWorkAcrossCompletedTurns(t *testing.T) {
 			if !ctl.AwaitingUser || !strings.Contains(ctl.Note, tc.wantHold) || holds != 1 {
 				t.Fatalf("hold=%t note=%q await_user reports=%d", ctl.AwaitingUser, ctl.Note, holds)
 			}
-			// The hold persists: every check reloads control and state, and sends nothing.
 			runRounds(rounds, rounds+3)
 			if len(p.sent) != tc.wantSends || strings.Count(w.reportTypes(), "await_user") != 1 {
 				t.Fatalf("after hold: sends=%d reports=%s", len(p.sent), w.reportTypes())
 			}
-			// Stop still reaches a running turn after the limit hold.
 			if _, err := control.Update(w.dir, func(f *control.File) { f.Stop = true }); err != nil {
 				t.Fatal(err)
 			}
@@ -118,8 +109,6 @@ func TestRepeatedWorkAcrossCompletedTurns(t *testing.T) {
 	}
 }
 
-// Pause and stop end the repetition at the next check with no limit configured
-// and none reached.
 func TestPauseAndStopEndRepeatedWorkWithoutLimits(t *testing.T) {
 	for _, hold := range []string{"pause", "stop"} {
 		t.Run(hold, func(t *testing.T) {

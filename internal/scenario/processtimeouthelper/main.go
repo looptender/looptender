@@ -1,4 +1,3 @@
-// A fictional process adapter command. It never launches another process.
 package main
 
 import (
@@ -37,8 +36,6 @@ func main() {
 			panic(err)
 		}
 		defer conn.Close()
-		// Parent cleanup closes the connection on every failure path. This deadline
-		// also bounds the helper if the test process itself disappears.
 		conn.SetReadDeadline(time.Now().Add(20 * time.Second))
 		var b [1]byte
 		conn.Read(b[:])

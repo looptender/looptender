@@ -48,8 +48,6 @@ func TestCapturedConfigEditImmutableReplay(t *testing.T) {
 	if err != nil || calls != 2 || replay.Config.Loop.Memory.WorkFile != filepath.Join(filepath.Dir(path), "WORK.md") || replay.Config.Loop.Name == "mutated" {
 		t.Fatalf("mutable/reread replay %v", err)
 	}
-	// Changing the primary dependency selector cannot supply an arbitrary table
-	// or reread the filesystem, even when the alternate source exists elsewhere.
 	if _, err := edit.Replay(bytes.Replace(proposed, []byte("fallbacks.yaml"), []byte("other.yaml"), 1)); err == nil {
 		t.Fatal("dependency substitution accepted")
 	}

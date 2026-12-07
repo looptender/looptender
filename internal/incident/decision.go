@@ -8,8 +8,6 @@ import (
 
 const MaxEvaluations = 8
 
-// Decisions captures calls to the pure engine, not commands attempted or facts
-// independently verified. Empty captured history means the engine was bypassed.
 type Decisions struct {
 	Availability string       `json:"availability"`
 	Evaluations  []Evaluation `json:"evaluations"`
@@ -23,9 +21,6 @@ type Evaluation struct {
 	Input  DecisionInput `json:"input"`
 }
 
-// DecisionInput deliberately projects policy inputs instead of serializing
-// decide.Input: observations can contain private child IDs and provider text.
-// Durations use integer nanoseconds, preserving negative clock deltas exactly.
 type DecisionInput struct {
 	Control            Controls      `json:"control"`
 	State              string        `json:"state"`
@@ -64,7 +59,7 @@ func (h *Decisions) Add(stage string, in decide.Input, out decide.Decision) {
 	o := in.Obs
 	e := Evaluation{Stage: stage, Action: string(out.Action), Cause: DecisionCause(out), Input: DecisionInput{
 		Control: *Gate(in.Control), State: string(o.State), ErrorClass: string(o.ErrorClass),
-		Queued: o.Queued, Background: o.Background, Gone: o.Gone || o.SessionLost, Retrying: o.Retrying, // a lost session is recorded as a target that is gone
+		Queued: o.Queued, Background: o.Background, Gone: o.Gone || o.SessionLost, Retrying: o.Retrying,
 		RetryUnverified: o.RetryUnverified, AwaitingInput: o.AwaitingInput,
 		ActiveChildren: o.ActiveChildren, ChildrenUnverified: o.ChildrenUnverified, AwaitingChildren: len(o.AwaitingChildren),
 		InWindow: in.InWindow, NoProgressReached: in.NoProgressReached, SendLimitReached: in.SendLimitReached, DeadlineReached: in.DeadlineReached,
@@ -87,7 +82,6 @@ func cleanDecisions(h Decisions) Decisions {
 		h.Dropped += n
 		h.Evaluations = h.Evaluations[n:]
 	}
-	// Copy so cleaning caller-owned records does not mutate their slices.
 	evals := make([]Evaluation, len(h.Evaluations))
 	copy(evals, h.Evaluations)
 	h.Evaluations = evals
@@ -103,10 +97,6 @@ func cleanDecisions(h Decisions) Decisions {
 	return h
 }
 
-// Causes of a check in which usage-aware timing changed the thread: a step
-// up, a step down, a return to the first route, or a repair setting the
-// thread to the route on record. A record with one of these carries a timing
-// evaluation (AddTiming) with the decision's stable rule and reason codes.
 const (
 	TimingStepUp   = "timing_step_up"
 	TimingStepDown = "timing_step_down"
@@ -114,9 +104,6 @@ const (
 	TimingRepair   = "timing_repair"
 )
 
-// AddTiming records usage-aware timing's decision beside the engine's: the
-// stage is "timing_" and the rule, the action the timing cause, and the cause
-// the reason code. All are fixed vocabularies; nothing else is recorded.
 func (h *Decisions) AddTiming(rule, cause, reason string) {
 	if h.Availability != "captured" {
 		h.Availability, h.Evaluations, h.Dropped = "captured", nil, 0

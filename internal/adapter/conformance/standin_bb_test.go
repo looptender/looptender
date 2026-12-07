@@ -12,10 +12,6 @@ import (
 	"time"
 )
 
-// standInBB plays the bb command-line interface for one fictional thread.
-// Its JSON follows the field shapes of the bb adapter's own synthetic
-// fixtures. Every staging of a situation starts a new epoch, so the thread
-// log's sequence numbers only grow, as a real thread log's do.
 func standInBB(dir string, situation Situation, args []string) int {
 	if len(args) < 2 || args[0] != "thread" {
 		return unknownBBCommand()
@@ -81,7 +77,7 @@ func standInBBShow(situation Situation) int {
 	case ExitNonZero:
 		thread("idle")
 		return 3
-	default: // Idle, Waiting, and a thread that was never staged
+	default:
 		thread("idle")
 	}
 	return 0

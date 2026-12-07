@@ -13,8 +13,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// ownedBy records a BB thread as the loop's owner, as enable from that thread
-// would.
 func ownedBy(t *testing.T, dir, thread string) {
 	t.Helper()
 	if _, err := control.Update(dir, func(f *control.File) { f.Ownership = &control.Ownership{ThreadID: thread, Generation: 1} }); err != nil {
@@ -31,9 +29,6 @@ func ownership(t *testing.T, dir string) control.Ownership {
 	return *f.Ownership
 }
 
-// The loop is owned by the thread that hit its limit. The handoff to a
-// thread the supervisor created moves ownership with it, the first prompt
-// says so, and the move is in the history. Holds are kept.
 func TestOwnershipFollowsANewThreadHandoff(t *testing.T) {
 	w, _, f := newThreadWorld(t)
 	ownedBy(t, w.dir, "thr_primary")
@@ -59,7 +54,6 @@ func TestOwnershipFollowsANewThreadHandoff(t *testing.T) {
 	if !c.Enabled {
 		t.Fatal("control lost its fields")
 	}
-	// The old thread is refused, by name of what happened.
 	err := control.CheckOwner(c, "thr_primary", false)
 	if err == nil || !strings.Contains(err.Error(), "moved from this thread to BB thread thr_created_1 with the supervisor's handoff") {
 		t.Fatalf("old owner: %v", err)
@@ -79,8 +73,6 @@ func TestOwnershipFollowsANewThreadHandoff(t *testing.T) {
 	}
 }
 
-// A loop owned by another thread (a coordinator supervising a lane), or by
-// no one, keeps its owner: the first prompt says the owner is unchanged.
 func TestOwnershipStaysWhenTheLeftThreadIsNotTheOwner(t *testing.T) {
 	for _, owner := range []string{"thr_coordinator", ""} {
 		w, _, f := newThreadWorld(t)
@@ -98,7 +90,6 @@ func TestOwnershipStaysWhenTheLeftThreadIsNotTheOwner(t *testing.T) {
 	}
 }
 
-// A dry run previews the handoff and moves nothing.
 func TestOwnershipDoesNotMoveInADryRun(t *testing.T) {
 	w, _, f := newThreadWorld(t)
 	ownedBy(t, w.dir, "thr_primary")
@@ -113,17 +104,11 @@ func TestOwnershipDoesNotMoveInADryRun(t *testing.T) {
 	}
 }
 
-// The supervisor stopped after the move was saved to state.json and before
-// control.json changed: the old owner still owns the loop, and the next check
-// past the holds completes the move. A held loop leaves it pending. An
-// explicit claim made in between wins, and the pending move is dropped.
 func TestPendingOwnerMoveAfterACrash(t *testing.T) {
 	setup := func(t *testing.T) (*world, *fakeThreads) {
 		w, _, f := newThreadWorld(t)
 		ownedBy(t, w.dir, "thr_primary")
 		mustThreadTick(t, w, f, t0)
-		// Undo the control change and put the move back on record, as a
-		// crash between the two saves leaves them.
 		control.Update(w.dir, func(c *control.File) { c.Ownership = &control.Ownership{ThreadID: "thr_primary", Generation: 1} })
 		st, _ := state.Load(w.dir)
 		st.PendingOwnerMove = &state.OwnerMove{From: "thr_primary", FromGeneration: 1, To: "thr_created_1", Reason: "new_thread", At: t0}
@@ -140,7 +125,6 @@ func TestPendingOwnerMoveAfterACrash(t *testing.T) {
 		if st, _ := state.Load(w.dir); st.PendingOwnerMove != nil {
 			t.Fatal("pending move left")
 		}
-		// Completed once: a later check changes nothing.
 		mustThreadTick(t, w, f, t0.Add(2*time.Minute))
 		if o := ownership(t, w.dir); o.Generation != 2 {
 			t.Fatalf("%+v", o)
@@ -174,8 +158,6 @@ func TestPendingOwnerMoveAfterACrash(t *testing.T) {
 	})
 }
 
-// The supervisor stopped after BB created the thread and before anything was
-// recorded: the reconcile that completes the handoff moves ownership too.
 func TestOwnershipFollowsAReconciledCreation(t *testing.T) {
 	w, _, f := newThreadWorld(t)
 	ownedBy(t, w.dir, "thr_primary")
@@ -194,8 +176,6 @@ func TestOwnershipFollowsAReconciledCreation(t *testing.T) {
 	}
 }
 
-// An automatic switch-back returns ownership to the primary's thread as
-// another step of the same run; a later handoff moves it on again.
 func TestOwnershipFollowsSwitchBack(t *testing.T) {
 	w, p, f := newThreadWorld(t)
 	ownedBy(t, w.dir, "thr_primary")
@@ -214,7 +194,6 @@ func TestOwnershipFollowsSwitchBack(t *testing.T) {
 		strings.Join(o.Followed.From, ",") != "thr_created_1" || !o.Follows("thr_primary", 1) || !o.Follows("thr_created_1", 2) {
 		t.Fatalf("%+v %+v followed=%+v", res, o, o.Followed)
 	}
-	// The primary hits its limit again: the next handoff moves it on.
 	p.obs = limited
 	mustThreadTick(t, w, f, t0.Add(5*time.Hour))
 	if o := ownership(t, w.dir); o.ThreadID != "thr_created_2" || o.Generation != 4 || strings.Join(o.Followed.From, ",") != "thr_created_1,thr_primary" {
@@ -222,10 +201,6 @@ func TestOwnershipFollowsSwitchBack(t *testing.T) {
 	}
 }
 
-// Review regression: the control lock is held (a concurrent writer, or a
-// crash) through both the handoff check and the switch-back check, so the
-// pending move to the created thread is never applied. The switch-back must
-// drop it: after the lock is released the primary still owns the loop.
 func TestStalePendingOwnerMoveDoesNotOverrideSwitchBack(t *testing.T) {
 	w, p, f := newThreadWorld(t)
 	ownedBy(t, w.dir, "thr_primary")
@@ -260,10 +235,6 @@ func TestStalePendingOwnerMoveDoesNotOverrideSwitchBack(t *testing.T) {
 	}
 }
 
-// Review regression: a pending move outstanding while control.json has a
-// pending BB transfer is refused every check. A later move of the target
-// drops it, so cancelling the transfer cannot apply it. While the target is
-// unchanged it applies once the transfer is gone.
 func TestPendingOwnerMoveAcrossAPendingTransfer(t *testing.T) {
 	transfer := &control.PendingBBTransfer{Version: 1, ID: "move_" + strings.Repeat("a", 32), From: "thr_example_a", To: "thr_example_b",
 		Before: strings.Repeat("1", 64), After: strings.Repeat("2", 64)}
@@ -302,8 +273,6 @@ func TestPendingOwnerMoveAcrossAPendingTransfer(t *testing.T) {
 	}
 }
 
-// A pending move whose thread is no longer the active target (here a person
-// retargeted by hand, which records no move) is dropped, not applied.
 func TestPendingOwnerMoveForAnotherTargetIsDropped(t *testing.T) {
 	w, _, f := newThreadWorld(t)
 	ownedBy(t, w.dir, "thr_primary")
@@ -319,9 +288,6 @@ func TestPendingOwnerMoveForAnotherTargetIsDropped(t *testing.T) {
 	}
 }
 
-// Review follow-up: a pending move X->Z never applied, then a handoff Z->W
-// the supervisor makes itself, chains to X->W: ownership ends with the
-// thread the loop is on, not with X.
 func TestPendingOwnerMoveChainsThroughASecondHandoff(t *testing.T) {
 	w, _, f := newThreadWorld(t)
 	for i := range w.cfg.FallbackSet.Candidates {
@@ -334,8 +300,6 @@ func TestPendingOwnerMoveChainsThroughASecondHandoff(t *testing.T) {
 	if res := mustThreadTick(t, w, f, t0); res.Target != "claude-other" {
 		t.Fatalf("%+v", res)
 	}
-	// The created thread hits its limit too, and the loop moves to a second
-	// created thread while control.json still cannot be written.
 	w.cfg.FallbackSet.Redundancy.MinHealthy = 1
 	w.adapters["claude-other"] = &fakeAdapter{obs: limited}
 	delete(w.probeOK, "claude-other")
@@ -358,9 +322,6 @@ func TestPendingOwnerMoveChainsThroughASecondHandoff(t *testing.T) {
 	}
 }
 
-// Review follow-up: a pending BB transfer that completes to another thread
-// is an explicit move. The pending supervisor move then finds a different
-// owner and is dropped; the transfer's owner stands.
 func TestPendingOwnerMoveYieldsToACompletedTransfer(t *testing.T) {
 	w, _, f := newThreadWorld(t)
 	ownedBy(t, w.dir, "thr_primary")
@@ -372,7 +333,6 @@ func TestPendingOwnerMoveYieldsToACompletedTransfer(t *testing.T) {
 	control.Update(w.dir, func(c *control.File) { c.PendingTransfer = transfer })
 	w.adapters["claude-other"] = &fakeAdapter{obs: decide.Observation{State: decide.Idle}}
 	mustThreadTick(t, w, f, t0.Add(time.Minute))
-	// The transfer finishes as transfer apply does.
 	if _, err := control.UpdateChecked(w.dir, func(c *control.File) error {
 		c.PendingTransfer = nil
 		return control.BindBBTarget(c, "thr_transfer_dest")

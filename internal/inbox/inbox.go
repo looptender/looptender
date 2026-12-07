@@ -1,7 +1,3 @@
-// Package inbox stores the shared user-level, deduplicated cross-loop notice
-// log (<user state>/looptender/inbox.jsonl). Entries hold structured metadata
-// only (never paths, emails, credentials, or prompt/transcript text), and all
-// callers fail open if the shared file is missing or unreadable.
 package inbox
 
 import (
@@ -28,26 +24,19 @@ import (
 )
 
 const (
-	// FileName is the shared cross-loop inbox JSONL file under userdir.State().
 	FileName = "inbox.jsonl"
-	// LockName is the inbox lock file name, also listed in migrateLockNames
-	// (cmd/looptender/migrate.go).
 	LockName = "inbox"
 
-	// SchemaVersion is the schema version of each inbox JSONL line.
 	SchemaVersion = 1
 
-	// KindPeerOverdue identifies a peer loop whose checks stopped past ScheduleOf thresholds.
 	KindPeerOverdue = "peer_overdue"
 
 	SeverityInfo    = "info"
 	SeverityWarning = "warning"
 	SeverityError   = "error"
 
-	// DefaultCooldown bounds duplicate notifications for the same open episode.
 	DefaultCooldown = 24 * time.Hour
 
-	// MaxItems and MaxBytes cap the retained JSONL log on disk.
 	MaxItems = 256
 	MaxBytes = 256 * 1024
 
@@ -57,7 +46,6 @@ const (
 )
 
 var (
-	// ErrInvalid indicates an unusable inbox directory, file, or lock.
 	ErrInvalid = errors.New("shared inbox unavailable or invalid")
 
 	idPattern   = regexp.MustCompile(`^inbox_[0-9a-f]{32}$`)
@@ -67,7 +55,6 @@ var (
 	winDriveRE  = regexp.MustCompile(`(^|[\s(])[A-Za-z]:[/\\]`)
 )
 
-// Item is one inbox item or episode state projected from inbox.jsonl.
 type Item struct {
 	Version     int        `json:"version"`
 	Op          string     `json:"op,omitempty"`
@@ -85,8 +72,6 @@ type Item struct {
 	ClearedAt   *time.Time `json:"clearedAt,omitempty"`
 }
 
-// ClaimRequest describes a deduplicated cross-loop notice to record if no
-// active episode matches (Kind, Key).
 type ClaimRequest struct {
 	Kind        string
 	Key         string
@@ -97,28 +82,22 @@ type ClaimRequest struct {
 	Severity    string
 }
 
-// ClaimOptions controls time, deduplication cooldown, and whether the caller
-// intends to emit a notification report for the claimed episode.
 type ClaimOptions struct {
 	Now        time.Time
 	Cooldown   time.Duration
 	WantNotify bool
 }
 
-// ClaimOutcome reports the resulting episode item and whether this caller
-// recorded a new episode and/or won the single notification-report claim.
 type ClaimOutcome struct {
 	Item     Item
 	Recorded bool
 	Notify   bool
 }
 
-// Dir returns the default user-level state directory containing inbox.jsonl.
 func Dir() (string, error) {
 	return userdir.State()
 }
 
-// Path returns the default full path to inbox.jsonl.
 func Path() (string, error) {
 	return userdir.State(FileName)
 }
@@ -135,7 +114,6 @@ func validSummary(s string) bool {
 			return false
 		}
 	}
-	// Reject path-like strings or Windows drive paths so summaries stay fact-only.
 	if strings.Contains(s, "/") || strings.Contains(s, `\`) || winDriveRE.MatchString(s) {
 		return false
 	}
@@ -200,7 +178,6 @@ func acquireLock(dir string) (*lock.Lock, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, ErrInvalid
 	}
-	// Re-verify after MkdirAll so pre-existing symlinks or bad permissions refuse.
 	if err := checkDir(dir); err != nil {
 		return nil, err
 	}
@@ -228,8 +205,6 @@ type episodeKey struct {
 	key  string
 }
 
-// loadRaw reads valid records from inbox.jsonl, skipping any corrupt/malformed
-// lines cleanly while failing closed on symlinks, unsafe permissions, or I/O errors.
 func loadRaw(dir string) ([]Item, int64, error) {
 	if err := checkDir(dir); err != nil {
 		return nil, 0, err
@@ -248,7 +223,6 @@ func loadRaw(dir string) ([]Item, int64, error) {
 	}
 	defer f.Close()
 
-	// Re-verify the opened file descriptor matches our Lstat check (closes TOCTOU swap).
 	finfo, serr := f.Stat()
 	if serr != nil || !os.SameFile(info, finfo) || !finfo.Mode().IsRegular() || (runtime.GOOS != "windows" && finfo.Mode().Perm()&0o077 != 0) || finfo.Size() > maxReadBytes {
 		return nil, 0, ErrInvalid
@@ -284,7 +258,6 @@ func loadRaw(dir string) ([]Item, int64, error) {
 	return records, finfo.Size(), nil
 }
 
-// project folds raw item, notify, and clear records into current items (oldest first).
 func project(records []Item) []Item {
 	var items []Item
 	openIdx := map[episodeKey]int{}
@@ -306,7 +279,6 @@ func project(records []Item) []Item {
 			continue
 		}
 		if idx, ok := openIdx[ek]; ok {
-			// A newer open item supersedes the prior unclosed item on the same key.
 			items[idx].Cleared = true
 			at := r.At.UTC()
 			items[idx].ClearedAt = &at
@@ -322,8 +294,6 @@ func project(records []Item) []Item {
 	return items
 }
 
-// List returns projected inbox items (active only unless includeCleared is true).
-// Missing inbox.jsonl yields an empty slice with nil error.
 func List(dir string, includeCleared bool) ([]Item, error) {
 	records, _, err := loadRaw(dir)
 	if err != nil {
@@ -342,8 +312,6 @@ func List(dir string, includeCleared bool) ([]Item, error) {
 	return active, nil
 }
 
-// compactAndSave writes a bounded, size-capped inbox.jsonl holding compacted
-// projected items in chronological order (oldest cleared items pruned first).
 func compactAndSave(dir string, items []Item) error {
 	keep := make([]Item, len(items))
 	copy(keep, items)
@@ -405,10 +373,6 @@ func appendOrCompact(dir string, records []Item, next Item) error {
 	return compactAndSave(dir, projected)
 }
 
-// Claim atomically records a new inbox item under lock unless an active
-// un-superseded episode for (req.Kind, req.Key) already exists within opts.Cooldown.
-// If opts.WantNotify is true and an active episode was recorded without notification
-// (Notified == false), Claim atomically claims notification for that episode.
 func Claim(dir string, req ClaimRequest, opts ClaimOptions) (ClaimOutcome, error) {
 	now := opts.Now
 	if now.IsZero() {
@@ -464,12 +428,9 @@ func Claim(dir string, req ClaimRequest, opts ClaimOptions) (ClaimOutcome, error
 		if prev.Cleared {
 			break
 		}
-		// If the subject loop's evidence/check time advanced past prev.At, the
-		// earlier overdue episode recovered and a new episode begins now.
 		if !req.EpisodeFrom.IsZero() && req.EpisodeFrom.After(prev.At) && !req.EpisodeFrom.After(now) {
 			break
 		}
-		// Active overdue episode: deduplicate within cooldown (or indefinitely when cooldown < 0).
 		if cooldown < 0 || now.Before(prev.At) || now.Sub(prev.At) < cooldown {
 			if opts.WantNotify && !prev.Notified {
 				notify := Item{
@@ -503,10 +464,6 @@ func Claim(dir string, req ClaimRequest, opts ClaimOptions) (ClaimOutcome, error
 	return ClaimOutcome{Item: candidate, Recorded: true, Notify: opts.WantNotify}, nil
 }
 
-// Clear appends a clear marker for an open (kind, key) item when resumedAt is
-// zero or strictly after the open item's timestamp. If inbox.jsonl does not
-// exist or has no matching open item, Clear returns (false, nil) without
-// writing or creating locks.
 func Clear(dir, kind, key string, resumedAt time.Time, sourceLoop, subjectLoop string, now time.Time) (bool, error) {
 	if !kindPattern.MatchString(kind) || !keyPattern.MatchString(key) || !loopPattern.MatchString(sourceLoop) || !loopPattern.MatchString(subjectLoop) {
 		return false, fmt.Errorf("%w: invalid clear fields", ErrInvalid)

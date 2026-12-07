@@ -9,8 +9,6 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
-// noPolicyGoalWake is the full prompt_goal wake exactly as composed before
-// the model policy pointer existed, for a loop that names nothing else.
 func noPolicyGoalWake(t *testing.T, loop config.Loop) string {
 	t.Helper()
 	g, err := control.LoadGoal(loop.StateDir)
@@ -32,8 +30,6 @@ func noPolicyGoalWake(t *testing.T, loop config.Loop) string {
 		"Inspect the current authorized sources before selecting work; do not treat a saved next action as proof it is still unfinished.\n" + string(b) + "\n"
 }
 
-// A loop with no model policy, or a policy for its own conversation only,
-// sends the same wake byte for byte as before the pointer existed.
 func TestModelPolicyUnsetWakeIsByteIdentical(t *testing.T) {
 	loop, _, _ := sharedRulesFixture(t)
 	want := noPolicyGoalWake(t, loop)
@@ -55,10 +51,6 @@ func TestModelPolicyUnsetWakeIsByteIdentical(t *testing.T) {
 	}
 }
 
-// A policy with lanes entries puts them, its label and revision in the
-// goal context, and the one fixed line in the preamble, once. Removing the
-// section returns to the unset bytes. The short on-change line and a wake
-// without prompt_goal carry neither.
 func TestModelPolicyLanesWakeCarriesPointerAndFixedLine(t *testing.T) {
 	loop, _, _ := sharedRulesFixture(t)
 	want := noPolicyGoalWake(t, loop)
@@ -99,11 +91,9 @@ func TestModelPolicyLanesWakeCarriesPointerAndFixedLine(t *testing.T) {
 	if !strings.Contains(m.Text, block) {
 		t.Fatalf("no lanes pointer:\n%s", m.Text)
 	}
-	// Only lanes: the loop's own entries are not in the wake.
 	if strings.Count(m.Text, "example-model-large") != 1 {
 		t.Fatalf("the loop role reached the wake:\n%s", m.Text)
 	}
-	// The fixed line comes before the context object, with the other lines.
 	if strings.Index(m.Text, ModelPolicyLanesLine) > strings.Index(m.Text, "{\n") {
 		t.Fatalf("fixed line after the context:\n%s", m.Text)
 	}

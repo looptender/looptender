@@ -70,7 +70,6 @@ func TestGuardianDescriptor(t *testing.T) {
 			t.Fatal("slot", n)
 		}
 	}
-	// Whitespace is legal inside the bounded descriptor, but exact bytes bind it.
 	padded := append(bytes.Repeat([]byte(" "), guardianDescriptorLimit-len(raw)), raw...)
 	if _, e := parseGuardianDescriptor(padded); e != nil {
 		t.Fatal("equality", e)

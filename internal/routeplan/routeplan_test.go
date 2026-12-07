@@ -185,7 +185,7 @@ func TestPlanFixtureLadders(t *testing.T) {
 		wantArmed      string
 		wantOutcome    string
 		wantWinnerID   string
-		wantSkipReason string // expected reason in first skipped step if non-empty
+		wantSkipReason string
 		wantReturnsAt  *time.Time
 	}{
 		{
@@ -655,7 +655,6 @@ func TestApplyDraftReorderDisableAndRejectInvalid(t *testing.T) {
 	}
 	budget := NewThreadsBudget{Enabled: false, Max: 3, Used: 0}
 
-	// Verify RungInput itself omits internal keys when marshaled (json:"-").
 	rawInput, err := json.Marshal(saved[0])
 	if err != nil {
 		t.Fatalf("marshal RungInput: %v", err)
@@ -664,7 +663,6 @@ func TestApplyDraftReorderDisableAndRejectInvalid(t *testing.T) {
 		t.Fatalf("RungInput leaked internal keys into JSON: %s", string(rawInput))
 	}
 
-	// Reorder and enable new threads in draft preview without mutating saved slice.
 	enable := true
 	reordered, nextBudget, err := ApplyDraft(ScopeStandard, saved, budget, Draft{
 		Order:             []string{"codex-high", "claude-opus"},
@@ -692,7 +690,6 @@ func TestApplyDraftReorderDisableAndRejectInvalid(t *testing.T) {
 		t.Fatalf("unexpected draft plan: armed=%+v sim=%+v", res.Armed, res.Simulation)
 	}
 
-	// Verify sensitive comparison keys never serialize to JSON.
 	raw, err := json.Marshal(res)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
@@ -701,9 +698,8 @@ func TestApplyDraftReorderDisableAndRejectInvalid(t *testing.T) {
 		t.Fatalf("sensitive keys leaked into JSON: %s", string(raw))
 	}
 
-	// Reject partial orders (omitted rungs), unknown, duplicate, and empty draft IDs.
 	for _, bad := range []Draft{
-		{Order: []string{"claude-opus"}}, // partial order omits codex-high
+		{Order: []string{"claude-opus"}},
 		{Order: []string{"does-not-exist", "claude-opus"}},
 		{Order: []string{"claude-opus", "claude-opus"}},
 		{Order: []string{"", "claude-opus"}},
@@ -715,23 +711,20 @@ func TestApplyDraftReorderDisableAndRejectInvalid(t *testing.T) {
 		}
 	}
 
-	// Loop scope: primary is pinned to rank 1 and cannot be disabled.
 	loopSaved := []RungInput{
 		{ID: "primary", Provider: "claude-code", Takeover: TakeoverSameThread, Probe: ProbeState{Status: ProbeOK}},
 		{ID: "codex-high", Provider: "codex", Takeover: TakeoverNewThread, Probe: ProbeState{Status: ProbeOK}},
 		{ID: "claude-work", Provider: "claude-code", Takeover: TakeoverHeadless, Probe: ProbeState{Status: ProbeOK}},
 	}
-	// Reordering lower backups while keeping primary at #1 is allowed.
 	if _, _, err := ApplyDraft(ScopeLoop, loopSaved, budget, Draft{
 		Order:    []string{"primary", "claude-work", "codex-high"},
 		Disabled: []string{"codex-high"},
 	}); err != nil {
 		t.Fatalf("expected valid loop backup reorder, got %v", err)
 	}
-	// Moving primary out of #1, omitting a rung, or disabling primary is refused.
 	for _, badLoop := range []Draft{
 		{Order: []string{"codex-high", "primary", "claude-work"}},
-		{Order: []string{"primary", "codex-high"}}, // omitted claude-work
+		{Order: []string{"primary", "codex-high"}},
 		{Disabled: []string{"primary"}},
 	} {
 		if _, _, err := ApplyDraft(ScopeLoop, loopSaved, budget, badLoop); err == nil {
@@ -746,8 +739,6 @@ func TestDisabledPrimarySameLoginAndEarliestResetFiltering(t *testing.T) {
 	earliestReachable := now.Add(2 * time.Hour)
 	laterReachable := now.Add(4 * time.Hour)
 
-	// 1. Disabling #1 in a draft does NOT falsely mark enabled #2 (same login) as same_login,
-	//    and simulate never says "#1 remains active" when #1 is disabled.
 	resDisabledPrimary := Plan(PlanInput{
 		Scope:      ScopeStandard,
 		Draft:      true,
@@ -756,7 +747,7 @@ func TestDisabledPrimarySameLoginAndEarliestResetFiltering(t *testing.T) {
 			{ID: "r1", Provider: "claude-code", LoginFingerprint: "fp-shared", Takeover: TakeoverSameThread, Probe: ProbeState{Status: ProbeOK}, Limit: LimitState{Active: true, ResetsAt: &earliestUnreachable}, Disabled: true},
 			{ID: "r2", Provider: "claude-code", LoginFingerprint: "fp-shared", Takeover: TakeoverSameThread, Probe: ProbeState{Status: ProbeOK}},
 		},
-		LimitedRanks: []int{2}, // even when #1 is not in LimitedRanks, disabled #1 cannot remain active
+		LimitedRanks: []int{2},
 		Now:          now,
 	})
 	if resDisabledPrimary.Ladder[1].SameLoginAs != "" || resDisabledPrimary.Ladder[1].Badge == BadgeSameLogin {
@@ -772,7 +763,6 @@ func TestDisabledPrimarySameLoginAndEarliestResetFiltering(t *testing.T) {
 		t.Fatalf("disabled #1 reset must not leak into ReturnsAt, got %v", resDisabledPrimary.Simulation.ReturnsAt)
 	}
 
-	// 1b. Disabled #1 with healthy #2 hands off to #2 (never says #1 remains active) and has nil ReturnsAt.
 	resDisabledTakeover := Plan(PlanInput{
 		Scope:      ScopeStandard,
 		Draft:      true,
@@ -791,8 +781,6 @@ func TestDisabledPrimarySameLoginAndEarliestResetFiltering(t *testing.T) {
 		t.Fatalf("disabled #1 must not produce ReturnsAt, got %v", resDisabledTakeover.Simulation.ReturnsAt)
 	}
 
-	// 2. earliestReset ignores disabled and unreachable rungs (signed_out, needs_test) so they
-	//    cannot corrupt ArmedSummary.ResumesAt or Simulation.ReturnsAt.
 	resPaused := Plan(PlanInput{
 		Scope:      ScopeStandard,
 		HostIsChat: true,
@@ -830,7 +818,6 @@ func TestSwitchAtAndUsedPercentInPlanAndDraft(t *testing.T) {
 		{ID: "r3", Provider: "claude-code", AccountHandle: "a3", Model: "claude-sonnet", Takeover: TakeoverHeadless, Probe: ProbeState{Status: ProbeOK}, UsedPercent: &used40},
 	}
 
-	// 1. JSON serialization omits zero SwitchAt / nil UsedPercent and preserves set values.
 	plan := Plan(PlanInput{
 		Scope:      ScopeStandard,
 		HostIsChat: true,
@@ -844,7 +831,6 @@ func TestSwitchAtAndUsedPercentInPlanAndDraft(t *testing.T) {
 	if plan.Ladder[2].SwitchAt != 0 || plan.Ladder[2].UsedPercent == nil || *plan.Ladder[2].UsedPercent != 40.0 {
 		t.Fatalf("r3 switchAt/usedPercent = %+v", plan.Ladder[2])
 	}
-	// Existing 14-badge precedence stays unchanged (ready, not a new badge).
 	if plan.Ladder[0].Badge != BadgeReady || plan.Ladder[1].Badge != BadgeReady {
 		t.Fatalf("switch_at must not alter 14-badge precedence: %q, %q", plan.Ladder[0].Badge, plan.Ladder[1].Badge)
 	}
@@ -856,14 +842,12 @@ func TestSwitchAtAndUsedPercentInPlanAndDraft(t *testing.T) {
 		t.Fatalf("expected zero switchAt to be omitted in JSON, got %s", rawJSON)
 	}
 
-	// 2. Simulation triggers on #1 reaching switch_at (even when #1 is not in LimitedRanks),
-	//    skips #2 whose live usage >= its switch_at, and selects #3.
 	simPlan := Plan(PlanInput{
 		Scope:        ScopeStandard,
 		HostIsChat:   true,
 		NewThreads:   NewThreadsBudget{Enabled: true, Max: 3, Used: 0},
 		Rungs:        saved,
-		LimitedRanks: []int{3}, // #1 is NOT in LimitedRanks, yet #1 is at 88% >= 85%
+		LimitedRanks: []int{3},
 		Now:          now,
 	})
 	if simPlan.Simulation == nil || simPlan.Simulation.Outcome != OutcomePauses {
@@ -873,7 +857,6 @@ func TestSwitchAtAndUsedPercentInPlanAndDraft(t *testing.T) {
 		t.Fatalf("expected #2 skipped with ReasonSwitchAt, got %+v", simPlan.Simulation.Steps)
 	}
 
-	// With #1 at 88% >= 85%, #2 at 92% >= 90%, #3 at 40% (no limit) -> #3 wins!
 	simWin := Plan(PlanInput{
 		Scope:        ScopeStandard,
 		HostIsChat:   true,
@@ -889,7 +872,6 @@ func TestSwitchAtAndUsedPercentInPlanAndDraft(t *testing.T) {
 		t.Fatalf("expected threshold-aware verdict, got %q", simWin.Simulation.Verdict)
 	}
 
-	// 3. Refusal/restriction invariant STILL wins over switch_at.
 	restricted := append([]RungInput{}, saved...)
 	restricted[0].Health = HealthRestricted
 	simRef := Plan(PlanInput{
@@ -904,7 +886,6 @@ func TestSwitchAtAndUsedPercentInPlanAndDraft(t *testing.T) {
 		t.Fatalf("restricted primary must still stop refusal even when UsedPercent >= SwitchAt, got %+v", simRef.Simulation)
 	}
 
-	// 4. ApplyDraft updates SwitchAt cleanly and rejects invalid values / unknown IDs.
 	updated, _, err := ApplyDraft(ScopeStandard, saved, NewThreadsBudget{Enabled: true, Max: 3}, Draft{
 		SwitchAt: map[string]float64{"r1": 0.95, "r2": 0},
 	})
@@ -914,7 +895,6 @@ func TestSwitchAtAndUsedPercentInPlanAndDraft(t *testing.T) {
 	if updated[0].SwitchAt != 0.95 || updated[1].SwitchAt != 0 {
 		t.Fatalf("unexpected draft switchAt values: r1=%v r2=%v", updated[0].SwitchAt, updated[1].SwitchAt)
 	}
-	// Raising #1's switch_at to 0.95 (above 88%) and clearing #2's switch_at lets #2 win when #1 is simulated limited!
 	draftSim := Plan(PlanInput{
 		Scope:        ScopeStandard,
 		Draft:        true,
@@ -943,7 +923,6 @@ func TestSwitchAtAndUsedPercentInPlanAndDraft(t *testing.T) {
 		}
 	}
 
-	// 5. Draft switchAt == 1.0 normalizes to 0 (limit-only, matching saved behavior).
 	normRungs, _, err := ApplyDraft(ScopeStandard, saved, NewThreadsBudget{}, Draft{
 		SwitchAt: map[string]float64{"r1": 1.0},
 	})
@@ -954,7 +933,6 @@ func TestSwitchAtAndUsedPercentInPlanAndDraft(t *testing.T) {
 		t.Fatalf("expected switchAt=1.0 to normalize to 0, got %v", normRungs[0].SwitchAt)
 	}
 
-	// 6. Loop scope rejects changing primary's switchAt while allowing unchanged primary and backup edits.
 	loopSaved := []RungInput{
 		{ID: "primary", Provider: "claude-code", Model: "claude-opus", SwitchAt: 0.85, Probe: ProbeState{Status: ProbeOK}},
 		{ID: "backup-a", Provider: "codex", Model: "gpt-5.4", Probe: ProbeState{Status: ProbeOK}},

@@ -10,57 +10,38 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// CustomAdapter is the adapter name of an agent defined in configuration.
 const CustomAdapter = "custom"
 
-// Custom is an agent keepgoing has no built-in runner for, described by its
-// documented command-line interface. It runs one turn per process through
-// the shared runner, like the built-in headless agents. Anything the
-// definition does not declare is unknown to keepgoing.
 type Custom struct {
-	// Name labels the agent. It is the provider when none is set.
-	Name    string            `yaml:"name"`
-	Workdir string            `yaml:"workdir"`
-	Env     map[string]string `yaml:"env,omitempty"`
-	// Values are this loop's values for the settings the definition accepts.
+	Name       string            `yaml:"name"`
+	Workdir    string            `yaml:"workdir"`
+	Env        map[string]string `yaml:"env,omitempty"`
 	Values     map[string]string `yaml:"values,omitempty"`
 	Definition Definition        `yaml:"definition"`
 }
 
-// Definition describes the agent's interface. No command is run through a
-// shell, the prompt is never an argument, and output is read only as JSON
-// fields compared for equality with declared codes.
 type Definition struct {
-	// Settings are the setting names the commands may refer to as {name}.
-	Settings []string `yaml:"settings,omitempty"`
-	// Start and Resume are argv. Resume may refer to {session}.
-	Start  Argv `yaml:"start"`
-	Resume Argv `yaml:"resume,omitempty"`
-	// Prompt is "stdin" (the default) or "file"; with "file" the commands
-	// refer to the private prompt file as {prompt_file}.
-	Prompt   string         `yaml:"prompt,omitempty"`
-	Output   Output         `yaml:"output"`
-	Session  *SessionSource `yaml:"session,omitempty"`
-	Finished Match          `yaml:"finished,omitempty"`
-	Waiting  *Match         `yaml:"waiting,omitempty"`
-	Errors   *CustomErrors  `yaml:"errors,omitempty"`
-	Probe    *CustomProbe   `yaml:"probe,omitempty"`
-	Limits   *CustomLimits  `yaml:"limits,omitempty"`
-	// Capabilities must each be backed by a rule above.
+	Settings     []string           `yaml:"settings,omitempty"`
+	Start        Argv               `yaml:"start"`
+	Resume       Argv               `yaml:"resume,omitempty"`
+	Prompt       string             `yaml:"prompt,omitempty"`
+	Output       Output             `yaml:"output"`
+	Session      *SessionSource     `yaml:"session,omitempty"`
+	Finished     Match              `yaml:"finished,omitempty"`
+	Waiting      *Match             `yaml:"waiting,omitempty"`
+	Errors       *CustomErrors      `yaml:"errors,omitempty"`
+	Probe        *CustomProbe       `yaml:"probe,omitempty"`
+	Limits       *CustomLimits      `yaml:"limits,omitempty"`
 	Capabilities CustomCapabilities `yaml:"capabilities,omitempty"`
 }
 
-// Argv is a command. An element is one argument, or a list of arguments that
-// are left out together when a setting they refer to has no value.
 type Argv []Arg
 
-// Arg is one argument or one optional group.
 type Arg struct {
 	Parts    []string
 	Optional bool
 }
 
-// UnmarshalYAML accepts a scalar or a list of scalars.
 func (a *Arg) UnmarshalYAML(n *yaml.Node) error {
 	switch n.Kind {
 	case yaml.ScalarNode:
@@ -79,7 +60,6 @@ func (a *Arg) UnmarshalYAML(n *yaml.Node) error {
 	return fmt.Errorf("line %d: an argument is text, or a list of arguments left out together", n.Line)
 }
 
-// MarshalYAML writes the form UnmarshalYAML reads.
 func (a Arg) MarshalYAML() (any, error) {
 	if a.Optional {
 		return a.Parts, nil
@@ -90,41 +70,29 @@ func (a Arg) MarshalYAML() (any, error) {
 	return nil, fmt.Errorf("an argument has exactly one part")
 }
 
-// Output says how the agent's standard output is read.
 type Output struct {
-	// Format is "json" (one object) or "jsonl" (one object per line).
-	Format string `yaml:"format"`
-	// MaxBytes bounds the output read. Larger output is not read at all.
-	MaxBytes int64 `yaml:"max_bytes,omitempty"`
-	// Select picks the object the rules read: the last one whose field has
-	// the value. Without it the last object is read.
-	Select *Selector `yaml:"select,omitempty"`
+	Format   string    `yaml:"format"`
+	MaxBytes int64     `yaml:"max_bytes,omitempty"`
+	Select   *Selector `yaml:"select,omitempty"`
 }
 
-// Selector picks an object by one field's value.
 type Selector struct {
 	Field  string `yaml:"field"`
 	Equals string `yaml:"equals"`
 }
 
-// SessionSource is where the session identity comes from: a field of the
-// output, or a file the agent writes under its working directory.
 type SessionSource struct {
 	Field  string    `yaml:"field,omitempty"`
 	Select *Selector `yaml:"select,omitempty"`
 	File   string    `yaml:"file,omitempty"`
 }
 
-// Match is true when the exit code is listed (if any are) and the field has
-// one of the values (if a field is named).
 type Match struct {
 	ExitCodes []int    `yaml:"exit_codes,omitempty"`
 	Field     string   `yaml:"field,omitempty"`
 	Equals    []string `yaml:"equals,omitempty"`
 }
 
-// CustomErrors classify a failed turn. Classes maps the agent's own codes to
-// keepgoing's error classes; anything else is unknown.
 type CustomErrors struct {
 	Field           string            `yaml:"field,omitempty"`
 	Classes         map[string]string `yaml:"classes,omitempty"`
@@ -132,23 +100,16 @@ type CustomErrors struct {
 	ExitCodes       map[int]string    `yaml:"exit_codes,omitempty"`
 }
 
-// CustomProbe is a small real request that shows the account and model work.
-// It receives the probe prompt as a turn does and is judged by the same
-// finished and error rules.
 type CustomProbe struct {
 	Argv Argv `yaml:"argv"`
 }
 
-// CustomLimits asks the agent whether its account is blocked by a usage
-// limit. It is run only when a failure is unclassified.
 type CustomLimits struct {
-	Argv    Argv  `yaml:"argv"`
-	Blocked Match `yaml:"blocked"`
-	// ResetsAtField holds an RFC 3339 time or Unix seconds.
+	Argv          Argv   `yaml:"argv"`
+	Blocked       Match  `yaml:"blocked"`
 	ResetsAtField string `yaml:"resets_at_field,omitempty"`
 }
 
-// CustomCapabilities is the definition's capability declaration.
 type CustomCapabilities struct {
 	ExactResume       bool `yaml:"exact_resume,omitempty"`
 	CanBeStopped      bool `yaml:"can_be_stopped,omitempty"`
@@ -160,7 +121,6 @@ type CustomCapabilities struct {
 	ChildWork         bool `yaml:"child_work,omitempty"`
 }
 
-// Bounds on a definition.
 const (
 	DefaultCustomOutput = 1 << 20
 	MinCustomOutput     = 1 << 10
@@ -170,11 +130,9 @@ const (
 )
 
 var (
-	customName    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
-	customSetting = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
-	customField   = regexp.MustCompile(`^[A-Za-z0-9_]{1,64}(\.[A-Za-z0-9_]{1,64}){0,7}$`)
-	// CustomToken is the shape of a code a rule may compare a field with.
-	// Free text is never compared.
+	customName        = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+	customSetting     = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
+	customField       = regexp.MustCompile(`^[A-Za-z0-9_]{1,64}(\.[A-Za-z0-9_]{1,64}){0,7}$`)
 	CustomToken       = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,64}$`)
 	customPlaceholder = regexp.MustCompile(`\{([^{}]*)\}`)
 )
@@ -187,9 +145,6 @@ func (c *Custom) applyDefaults() {
 	if d.Output.MaxBytes == 0 {
 		d.Output.MaxBytes = DefaultCustomOutput
 	}
-	// A turn is finished, or waiting on a person, only with an exit code the
-	// definition names; without one that is exit code 0. A field alone never
-	// overrides a failing or unreadable exit record.
 	if len(d.Finished.ExitCodes) == 0 {
 		d.Finished.ExitCodes = []int{0}
 	}
@@ -198,9 +153,6 @@ func (c *Custom) applyDefaults() {
 	}
 }
 
-// resolvePaths resolves the working directory and every command's executable
-// against the directory of the configuration file, like every other command
-// in a configuration. A bare name is left for PATH.
 func (c *Custom) resolvePaths(base string) {
 	c.Workdir = resolve(base, c.Workdir)
 	d := &c.Definition
@@ -218,10 +170,6 @@ func (c *Custom) resolvePaths(base string) {
 	}
 }
 
-// customShells are command interpreters. A shell given a command string
-// would make an argument a command line. Refusing that is a guard against an
-// obvious mistake, not a security boundary: a wrapper script or another
-// interpreter can do the same and is not detected.
 var customShells = map[string]bool{"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true, "fish": true, "csh": true, "tcsh": true, "ash": true,
 	"cmd": true, "powershell": true, "pwsh": true}
 
@@ -233,8 +181,6 @@ func customShell(executable string) bool {
 	return customShells[name]
 }
 
-// commandString reports whether an argument is a flag that makes a shell run
-// the next argument as a command line.
 func commandString(argv Argv) bool {
 	for _, arg := range argv[1:] {
 		for _, part := range arg.Parts {
@@ -246,16 +192,8 @@ func commandString(argv Argv) bool {
 	return false
 }
 
-// classWords says an error class in plain words.
 var classWords = map[string]string{"rate_limit": "a rate limit", "auth": "an authentication failure", "overloaded": "an overloaded provider", "network": "a network failure"}
 
-// FailoverMappings lists, in words, everything in the definition that maps
-// the agent's own output to an error class the loop fails over on. Each is a
-// declaration that such a result is a real provider limit: it moves work to
-// a fallback. A refusal, a policy block or an account restriction must not
-// be mapped to such a class: map it to restricted or refused, which hold for
-// a person and can never be failed over on, or leave it unmapped, which is
-// unknown and never moves work either.
 func (c Custom) FailoverMappings(failoverOn []string) []string {
 	moves := func(class string) bool { return class != "" && contains(failoverOn, class) }
 	const then = " and will move work to a fallback"
@@ -291,7 +229,6 @@ func (c Custom) FailoverMappings(failoverOn []string) []string {
 	return out
 }
 
-// SettingValue returns the value of a setting, or "".
 func (c Custom) SettingValue(name string) string { return c.Values[name] }
 
 func (c Custom) validate(add func(format string, args ...any)) {
@@ -331,7 +268,6 @@ func (c Custom) validate(add func(format string, args ...any)) {
 	if d.Prompt != "stdin" && !file {
 		add("custom.definition.prompt must be stdin or file; a prompt is never passed as an argument")
 	}
-	// prompted says the command receives a prompt (a turn or the probe).
 	checkArgv := func(where string, argv Argv, session, prompted bool) (usesSession bool) {
 		if len(argv) == 0 || len(argv) > maxCustomArgs {
 			add("%s must have between 1 and %d arguments", where, maxCustomArgs)
@@ -445,10 +381,6 @@ func (c Custom) validate(add func(format string, args ...any)) {
 	}
 	if d.Waiting != nil {
 		checkMatch("custom.definition.waiting", *d.Waiting, false)
-		// Waiting is read first, so a turn both rules match is a wait. That
-		// is a fault only when it leaves finished nothing to match: every
-		// finished exit code is a waiting one, and waiting has no field, or
-		// the same field with every finished value.
 		if w, f := *d.Waiting, d.Finished; subset(intStrings(f.ExitCodes), intStrings(w.ExitCodes)) &&
 			(w.Field == "" || (w.Field == f.Field && subset(f.Equals, w.Equals))) {
 			add("custom.definition.waiting matches every turn finished matches, so no turn could finish; give them different exit codes or values")
@@ -472,9 +404,6 @@ func (c Custom) validate(add func(format string, args ...any)) {
 			if class := e.Classes[code]; !customClass(class) {
 				add("custom.definition.errors.classes[%s]: unknown error class %q (use one of %s)", code, class, strings.Join(ErrorClasses, ", "))
 			}
-			// A code keepgoing itself reads as a restriction or a refusal is
-			// one whatever the definition calls it. Mapping it to a class a
-			// loop may fail over on would be a way around the provider.
 			if declined := DeclinedCode(code); declined != "" && customClass(e.Classes[code]) && !DeclinedClass(e.Classes[code]) && e.Classes[code] != "unknown" {
 				add("custom.definition.errors.classes[%s]: %q is a restriction or a refusal, not a limit; it cannot be mapped to %s (use %s, or leave it unmapped)", code, code, e.Classes[code], declined)
 			}
@@ -519,9 +448,6 @@ func (c Custom) validate(add func(format string, args ...any)) {
 		}
 	}
 
-	// A capability is a claim keepgoing acts on, so each must be backed by a
-	// rule that lets it be observed, and a rule without its capability would
-	// be silently ignored.
 	caps := d.Capabilities
 	canResume := d.Resume != nil && d.Session != nil && resumeUsesSession
 	switch {
@@ -552,8 +478,6 @@ func (c Custom) validate(add func(format string, args ...any)) {
 	}
 }
 
-// customClass reports whether a definition may map a code to the class: a
-// real error class, not "none".
 func customClass(class string) bool { return ValidErrorClass(class) && class != "none" }
 
 func containsString(list []string, s string) bool {
@@ -565,7 +489,6 @@ func containsString(list []string, s string) bool {
 	return false
 }
 
-// subset reports whether every element of a is in b.
 func subset(a, b []string) bool {
 	for _, v := range a {
 		if !containsString(b, v) {

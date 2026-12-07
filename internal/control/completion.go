@@ -2,9 +2,6 @@ package control
 
 import "time"
 
-// Completion retains the latest explicit declaration independently of the hold.
-// References remain in the immutable goal/assignment revisions, never copied
-// into ordinary diagnostics. This is no verifier result or human acceptance.
 type Completion struct {
 	GoalID             string    `json:"goal_id,omitempty"`
 	GoalRevision       uint64    `json:"goal_revision,omitempty"`
@@ -13,8 +10,6 @@ type Completion struct {
 	AssignmentRevision uint64    `json:"assignment_revision,omitempty"`
 }
 
-// RecordCompletion requires control.lock, which also serializes goal mutations.
-// A missing goal preserves legacy completion; an invalid one cannot be bound.
 func RecordCompletion(dir, loop string, at time.Time) (*Completion, error) {
 	g, err := LoadGoal(dir)
 	if err != nil {
@@ -30,7 +25,6 @@ func RecordCompletion(dir, loop string, at time.Time) (*Completion, error) {
 	return c, nil
 }
 
-// CompareGoal compares identities only; it never infers acceptance from text.
 func (c *Completion) CompareGoal(g *GoalSummary) string {
 	if c == nil || c.GoalID == "" || c.GoalRevision == 0 {
 		return "unbound"

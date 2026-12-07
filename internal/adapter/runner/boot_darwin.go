@@ -6,8 +6,6 @@ import (
 	"time"
 )
 
-// bootTime reads when the machine started. kern.boottime is a timeval; its
-// first eight bytes are the seconds.
 func bootTime() (time.Time, bool) {
 	raw, err := syscall.Sysctl("kern.boottime")
 	if err != nil || len(raw) < 8 {

@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// The cursor keeps the turn's open tool items under a hash of their IDs:
-// no item ID is kept between checks, and a completion still closes the item
-// it names.
 func TestOpenToolsKeepNoItemID(t *testing.T) {
 	var c Cursor
 	item := json.RawMessage(`{"item":{"id":"item_private1","type":"commandExecution"}}`)

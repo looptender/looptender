@@ -18,7 +18,6 @@ import (
 func TestIncidentRecordsHandoffSwitchBackTargetsAndProbes(t *testing.T) {
 	w, p, _ := switchBackWorld(t)
 	primary, fallback := incident.TargetKey(state.Primary), incident.TargetKey("claude-other")
-	// The setup tick handed off: source and destination are both retained.
 	r := lastIncident(t, w)
 	if r.Action != "handoff" || r.TargetKey != primary || r.TargetKeyAfter != fallback || r.Probes.Availability != "captured" || len(r.Probes.Results) != 1 {
 		t.Fatalf("%+v", r)
@@ -34,8 +33,6 @@ func TestIncidentRecordsHandoffSwitchBackTargetsAndProbes(t *testing.T) {
 		}
 		return nil
 	}
-	// An ordinary check on the fallback moves nothing; a due scheduled probe of
-	// another candidate is retained as such, never as an exact handoff probe.
 	runTick(t, w, t0.Add(time.Hour))
 	if r = lastIncident(t, w); r.Action != "wake" || r.TargetKey != fallback || r.TargetKeyAfter != fallback || r.Probes.Availability != "captured" || exactPrimary(r) != nil {
 		t.Fatalf("%+v", r)
@@ -45,7 +42,6 @@ func TestIncidentRecordsHandoffSwitchBackTargetsAndProbes(t *testing.T) {
 			t.Fatalf("%+v", pr)
 		}
 	}
-	// A failed switch-back probe is retained and the target stays put.
 	runTick(t, w, t0.Add(2*time.Hour+time.Minute))
 	r = lastIncident(t, w)
 	if pr := exactPrimary(r); r.Action != "wake" || r.TargetKeyAfter != fallback || pr == nil || pr.OK || pr.ErrorClass != "rate_limit" {
@@ -98,15 +94,11 @@ func TestIncidentLabelsALongLimitWaitWithFailoverDisabled(t *testing.T) {
 	if r.Action != "none" || r.Cause != "limit_failover_disabled" || len(e) != 1 || e[0].Cause != "limit_failover_disabled" || e[0].Input.ResetIn != 72*time.Hour || e[0].Input.FailoverEligible {
 		t.Fatalf("%+v", r)
 	}
-	// Recording the wait changes nothing: no send, no hold, no report.
 	if len(p.sent) != 0 || r.ControlAfter.AwaitingUser || len(w.reports) != 0 {
 		t.Fatalf("sent=%v control=%+v reports=%s", p.sent, r.ControlAfter, w.reportTypes())
 	}
 }
 
-// With a reset beyond the short-wait window the engine first proposes a
-// handoff; when every candidate fails its probe the re-evaluation waits, and
-// the supervisor appends context to that reason.
 func TestIncidentLabelsALimitWaitAfterAFailedHandoff(t *testing.T) {
 	w := newWorld(t, true, true)
 	obs := limited
@@ -131,9 +123,6 @@ func TestIncidentLabelsALimitWaitAfterAFailedHandoff(t *testing.T) {
 	}
 }
 
-// A handoff attempt whose candidates pass their exact probes but cannot be
-// activated ends in the same wait as the checks around it. The attempt must
-// stay its own record instead of being folded into that wait.
 func TestIncidentKeepsAFailedHandoffAttemptOutOfTheCollapsedWait(t *testing.T) {
 	w := newWorld(t, true, true)
 	obs := limited
@@ -161,12 +150,10 @@ func TestIncidentKeepsAFailedHandoffAttemptOutOfTheCollapsedWait(t *testing.T) {
 			t.Fatalf("minute %d was not a plain wait: %+v", minute, res)
 		}
 	}
-	// No confirmed fallback, and no scheduled probe due: four plain waits.
 	setHealth(t0.Add(-time.Hour), false)
 	for _, minute := range []int{0, 10, 20, 30} {
 		wait(minute)
 	}
-	// Both fallbacks become healthy, pass their exact probes, and cannot be activated.
 	setHealth(t0.Add(35*time.Minute), true)
 	res := runTick(t, w, t0.Add(40*time.Minute))
 	if res.Action != "none" || !strings.HasSuffix(res.Reason, "(no fallback could take over; see probes and warnings)") || len(res.Probes) != 2 || res.Handoff == nil || res.Target != state.Primary {

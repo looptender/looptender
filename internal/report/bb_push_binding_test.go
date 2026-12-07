@@ -10,8 +10,6 @@ func TestBBPushCLIBindingWithoutExecution(t *testing.T) {
 	dir := t.TempDir()
 	selected := filepath.Join(dir, "configured-cli")
 	other := filepath.Join(dir, "other-cli")
-	// A successful invocation would fail this test's contract: this helper only
-	// resolves metadata and is safe for construction and dry-run paths.
 	for _, path := range []string{selected, other} {
 		if err := os.WriteFile(path, []byte("not an executable image\n"), 0600); err != nil {
 			t.Fatal(err)

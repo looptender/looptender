@@ -16,8 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-// QuotaName is deliberately separate from the catalog. Old catalog readers
-// ignore this display-only cache; refreshing it never promotes catalog schema.
 const QuotaName = "subscription-quota.json"
 const QuotaSource = "codex account/rateLimits/read"
 const ClaudeQuotaName = "claude-subscription-quota.json"
@@ -30,8 +28,6 @@ type QuotaWindow struct {
 	ResetsAt        *time.Time `json:"resetsAt,omitempty"`
 }
 
-// UnmarshalJSON distinguishes a reported zero from absent/null persisted data.
-// The ordinary encoder always writes usedPercent, including zero.
 func (w *QuotaWindow) UnmarshalJSON(b []byte) error {
 	var wire struct {
 		Name            string     `json:"name"`
@@ -69,9 +65,7 @@ type QuotaFile struct {
 	Entries       []QuotaEntry `json:"entries"`
 }
 type QuotaView struct {
-	Details *QuotaDetails `json:"-"` // internal evidence; shared summary is the public projection
-	// unbound is true when the reader's environment does not match the
-	// entry's binding (Bound), whatever the cache holds. Card status reads it.
+	Details             *QuotaDetails `json:"-"`
 	unbound             bool
 	Summary             *QuotaSummary `json:"summary,omitempty"`
 	State               string        `json:"state"`
@@ -144,7 +138,6 @@ func validQuota(f QuotaFile) bool {
 	return true
 }
 
-// LoadQuota never repairs damaged evidence or reads provider files.
 func LoadQuota(dir string) (QuotaFile, error) {
 	return loadQuotaFile(dir, QuotaName, decodeQuotaFile)
 }
@@ -193,8 +186,6 @@ func decodeQuotaFile(b []byte) (QuotaFile, error) {
 	return out, nil
 }
 
-// QuotaJSONUnique rejects ambiguous duplicate keys before metadata is decoded.
-// The byte bounds belong to the RPC/cache readers; nesting is bounded here.
 func QuotaJSONUnique(b []byte) bool {
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.UseNumber()
@@ -245,10 +236,6 @@ func QuotaJSONUnique(b []byte) bool {
 	return err == io.EOF
 }
 
-// PublishQuota runs after the query, under the catalog writer lock, but never
-// rewrites the catalog. The caller holds CheckGuard throughout the query, so
-// overlapping refreshes/checks cannot publish out of order. External edits are
-// caught by selection/context and executable/directory revalidation.
 func PublishQuota(dir string, selected Entry, bound string, a QuotaAttempt, env []string, verify func() error) error {
 	return publishQuotaFile(dir, QuotaName, selected, bound, a, env, verify, LoadQuota, func(q QuotaFile) ([]byte, error) { return json.Marshal(q) })
 }
@@ -281,7 +268,6 @@ func publishQuotaFile(dir, name string, selected Entry, bound string, a QuotaAtt
 	if err != nil {
 		return err
 	}
-	// Drop evidence for removed selections, without merging identities.
 	kept := q.Entries[:0]
 	for _, x := range q.Entries {
 		if Find(&f, x.ID) != nil {
@@ -362,8 +348,6 @@ func QuotaViews(dir string, catalog File, env []string, now time.Time) map[strin
 				if !ok {
 					break
 				}
-				// Evidence saved under the accepted binding stays valid while a
-				// verified definition-3 binding awaits its next check (Bound).
 				if x.Revision != e.Revision || (x.Context != bound && (x.Context != e.Context || !protectedDefinition(catalog, e.Context))) {
 					v.Reason = "context_changed"
 					if e.Context != bound {

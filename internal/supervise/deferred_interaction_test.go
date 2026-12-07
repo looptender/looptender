@@ -21,10 +21,6 @@ const (
 	acpSession = "session-example/opaque"
 )
 
-// acpHoldAdapter is a stand-in, not a runner: it reads the real saved ACP hold
-// records and otherwise reports idle, so any tick that fails to hold would send.
-// Reporting idle after adoption is supervisor mechanics for these fixtures, not
-// a statement about how a future ACP runner reconciles a cancelled turn.
 type acpHoldAdapter struct {
 	dir      runner.Dir
 	extra    *decide.Observation
@@ -68,7 +64,6 @@ func newACPHoldWorld(t *testing.T) *acpHoldWorld {
 	return w
 }
 
-// tick reconstructs the adapter every time, as a restarted process would.
 func (w *acpHoldWorld) tick(t *testing.T, at time.Time, dry bool) (Result, error) {
 	t.Helper()
 	opts := w.opts(at)
@@ -122,14 +117,11 @@ func TestDeferredInteractionSavesHoldAcrossRestartUntilExplicitResume(t *testing
 	w := newACPHoldWorld(t)
 	w.permissionCancelled(t)
 
-	// A dry run changes nothing and acknowledges nothing.
 	res, err := w.tick(t, t0, true)
 	if err != nil || res.Action != "await_user" || w.held(t).AwaitingUser || w.adopted(t) || len(w.reports) != 0 || w.sent != 0 {
 		t.Fatalf("dry run: %+v %v", res, err)
 	}
 
-	// After observation the hold is saved before the progress fingerprint. (A
-	// configured no-progress timeout fingerprints before observation instead.)
 	w.cfg.Loop.Progress.Repositories = []string{"/fictional/repo"}
 	opts := w.opts(t0.Add(time.Minute))
 	opts.Fingerprint = func([]string) (string, error) { t.Fatal("fingerprint must not block the hold"); return "", nil }
@@ -152,7 +144,6 @@ func TestDeferredInteractionSavesHoldAcrossRestartUntilExplicitResume(t *testing
 		t.Fatalf("report carries private identity: %s", text)
 	}
 
-	// Automatic restarts never observe, send or report again.
 	for i := 1; i <= 3; i++ {
 		res, err := w.tick(t, t0.Add(time.Duration(i)*time.Hour), false)
 		if err != nil || res.Action != "none" || res.Reason != "awaiting user" || res.State != "not observed" {
@@ -163,7 +154,6 @@ func TestDeferredInteractionSavesHoldAcrossRestartUntilExplicitResume(t *testing
 		t.Fatalf("held loop acted: sent=%d reports=%s", w.sent, w.reportTypes())
 	}
 
-	// Only an explicit resume releases it, and the adopted evidence is not raised again.
 	w.resume(t)
 	res, err = w.tick(t, t0.Add(5*time.Hour), false)
 	if err != nil || res.Action != "wake" || w.sent != 1 || w.held(t).AwaitingUser {
@@ -174,8 +164,6 @@ func TestDeferredInteractionSavesHoldAcrossRestartUntilExplicitResume(t *testing
 func TestDeferredInteractionFailedAdoptionHoldsAgainRatherThanLosingEvidence(t *testing.T) {
 	w := newACPHoldWorld(t)
 	w.permissionCancelled(t)
-	// A failed adoption call stands in for a supervisor that died after saving
-	// the hold; no process is killed here.
 	w.adoptErr = errors.New("fictional adoption failure")
 	if res, err := w.tick(t, t0, false); err == nil || res.Action != "await_user" {
 		t.Fatalf("%+v %v", res, err)
@@ -187,8 +175,6 @@ func TestDeferredInteractionFailedAdoptionHoldsAgainRatherThanLosingEvidence(t *
 	if res, err := w.tick(t, t0.Add(time.Hour), false); err != nil || res.Reason != "awaiting user" || w.adopted(t) {
 		t.Fatalf("restart: %+v %v", res, err)
 	}
-	// The supervisor cannot know the first hold was seen, so one more explicit
-	// resume is required. It never becomes a send.
 	w.resume(t)
 	if res, err := w.tick(t, t0.Add(2*time.Hour), false); err != nil || res.Action != "await_user" || !w.held(t).AwaitingUser || !w.adopted(t) || w.sent != 0 {
 		t.Fatalf("unadopted evidence after resume: %+v %v", res, err)
@@ -217,7 +203,6 @@ func TestDeferredInteractionYieldsToStopPauseAndOtherHolds(t *testing.T) {
 		if res, err := w.tick(t, t0.Add(time.Hour), false); err != nil || res.Reason != "paused" || w.held(t).AwaitingUser || w.adopted(t) {
 			t.Fatalf("pause: %+v %v", res, err)
 		}
-		// Evidence outlives both controls and still holds once they are lifted.
 		w.resume(t)
 		if res, err := w.tick(t, t0.Add(2*time.Hour), false); err != nil || res.Action != "await_user" || !w.held(t).AwaitingUser || !w.adopted(t) || w.sent != 0 || w.stopped != 1 {
 			t.Fatalf("after controls: %+v %v", res, err)
@@ -266,7 +251,6 @@ func TestDeferredInteractionYieldsToStopPauseAndOtherHolds(t *testing.T) {
 	t.Run("unsaved_hold_is_not_adopted", func(t *testing.T) {
 		w := newACPHoldWorld(t)
 		w.permissionCancelled(t)
-		// Control updates refuse a symlinked control file, so the hold cannot be saved.
 		real := filepath.Join(t.TempDir(), "control.json")
 		if err := os.Rename(filepath.Join(w.dir, control.FileName), real); err != nil {
 			t.Fatal(err)

@@ -1,6 +1,3 @@
-// Package config loads and validates a loop's configuration file
-// (looptender.yaml, or keepgoing.yaml from before the rename) and
-// fallbacks.yaml.
 package config
 
 import (
@@ -21,10 +18,8 @@ import (
 	"github.com/looptender/looptender/internal/wakecache"
 )
 
-// Duration is a time.Duration that unmarshals from strings such as "30m".
 type Duration struct{ time.Duration }
 
-// UnmarshalYAML parses a Go duration string.
 func (d *Duration) UnmarshalYAML(n *yaml.Node) error {
 	var s string
 	if err := n.Decode(&s); err != nil {
@@ -38,30 +33,22 @@ func (d *Duration) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
-// MarshalYAML writes the duration back as a string.
 func (d Duration) MarshalYAML() (any, error) { return d.String(), nil }
 
-// Config is the top-level document of a loop's configuration file.
 type Config struct {
 	Version int  `yaml:"version"`
 	Loop    Loop `yaml:"loop"`
 
-	// FallbackSet is loaded from Loop.Fallbacks by Load; nil when unset.
-	FallbackSet *Fallbacks `yaml:"-"`
-	// RouteList says where the loop's other routes came from. Load derives it.
-	RouteList RouteStatus `yaml:"-"`
-	// TimingStepsUnavailable describes externally followed routes that cannot
-	// currently support the configured preview; explicit timing syntax still validates.
-	TimingStepsUnavailable string `yaml:"-"`
+	FallbackSet            *Fallbacks  `yaml:"-"`
+	RouteList              RouteStatus `yaml:"-"`
+	TimingStepsUnavailable string      `yaml:"-"`
 	routesSource           sourceSnapshot
 	source                 sourceSnapshot
-	readAt                 time.Time // successful configuration load, private runtime metadata
+	readAt                 time.Time
 }
 
-// Loop describes one supervised agent loop.
 type Loop struct {
-	Memory *Memory `yaml:"memory,omitempty"`
-	// AssignmentLifecycle enables explicit coordinator assignment reconciliation and await-user checks.
+	Memory                 *Memory                 `yaml:"memory,omitempty"`
 	AssignmentLifecycle    bool                    `yaml:"assignment_lifecycle,omitempty"`
 	AssignmentCompletion   bool                    `yaml:"assignment_completion,omitempty"`
 	AssignmentCoordination *AssignmentCoordination `yaml:"assignment_coordination,omitempty"`
@@ -69,110 +56,54 @@ type Loop struct {
 	StateDir               string                  `yaml:"state_dir"`
 	Agent                  `yaml:",inline"`
 
-	Prompt     string `yaml:"prompt,omitempty"`
-	PromptFile string `yaml:"prompt_file,omitempty"`
-	PromptGoal bool   `yaml:"prompt_goal,omitempty"`
-	// PromptGoalOnChange sends the goal in full only when it may be new to
-	// the conversation, and otherwise one line naming its ID and revision.
-	// It requires PromptGoal.
-	PromptGoalOnChange bool `yaml:"prompt_goal_on_change,omitempty"`
-	// PRBacklog is opt-in GitHub evidence on ordinary wakes, never a decision gate.
-	PRBacklog *PRBacklog `yaml:"pr_backlog,omitempty"`
-	// PromptContext appends the loop's supervision context (see
-	// internal/loopcontext) to wakes, re-prompts and handoff briefs, when it
-	// is new to the conversation or has changed. Off by default.
-	PromptContext bool   `yaml:"prompt_context,omitempty"`
-	HandoffFile   string `yaml:"handoff_file,omitempty"`
+	Prompt             string     `yaml:"prompt,omitempty"`
+	PromptFile         string     `yaml:"prompt_file,omitempty"`
+	PromptGoal         bool       `yaml:"prompt_goal,omitempty"`
+	PromptGoalOnChange bool       `yaml:"prompt_goal_on_change,omitempty"`
+	PRBacklog          *PRBacklog `yaml:"pr_backlog,omitempty"`
+	PromptContext      bool       `yaml:"prompt_context,omitempty"`
+	HandoffFile        string     `yaml:"handoff_file,omitempty"`
 
-	// UsageCollection reads bounded BB token metadata after existing checks; off by default.
-	UsageCollection bool       `yaml:"usage_collection,omitempty"`
-	Progress        Progress   `yaml:"progress"`
-	Window          *Window    `yaml:"window,omitempty"`
-	Errors          ErrorRules `yaml:"errors"`
-	// Refusal sets when a streak of refused turns asks a person instead of
-	// continuing.
-	Refusal   RefusalRules `yaml:"refusal,omitempty"`
-	Fallbacks string       `yaml:"fallbacks,omitempty"`
-	// Routes is "standard" for a loop that follows the person's standard
-	// route list. It excludes Fallbacks, which is a list of the loop's own.
-	Routes string `yaml:"routes,omitempty"`
-	// RoutesAllow opts the loop in to kinds of standard route that are off by
-	// default. The only value is new_conversation.
-	RoutesAllow []string `yaml:"routes_allow,omitempty"`
-	Report      *Report  `yaml:"report,omitempty"`
-	Yield       *Yield   `yaml:"yield,omitempty"`
-	Daemon      Daemon   `yaml:"daemon"`
-	Network     Network  `yaml:"network,omitempty"`
-	// TickTimeout bounds the optional work of one check (fallback probes), so
-	// a check records its result and exits well inside an external
-	// scheduler's own timeout.
-	TickTimeout Duration `yaml:"tick_timeout,omitempty"`
-	// tickTimeoutDefaulted: the file did not set tick_timeout.
+	UsageCollection      bool         `yaml:"usage_collection,omitempty"`
+	Progress             Progress     `yaml:"progress"`
+	Window               *Window      `yaml:"window,omitempty"`
+	Errors               ErrorRules   `yaml:"errors"`
+	Refusal              RefusalRules `yaml:"refusal,omitempty"`
+	Fallbacks            string       `yaml:"fallbacks,omitempty"`
+	Routes               string       `yaml:"routes,omitempty"`
+	RoutesAllow          []string     `yaml:"routes_allow,omitempty"`
+	Report               *Report      `yaml:"report,omitempty"`
+	Yield                *Yield       `yaml:"yield,omitempty"`
+	Daemon               Daemon       `yaml:"daemon"`
+	Network              Network      `yaml:"network,omitempty"`
+	TickTimeout          Duration     `yaml:"tick_timeout,omitempty"`
 	tickTimeoutDefaulted bool
 	Limits               Limits `yaml:"limits,omitempty"`
 
-	// SwitchBack returns the loop to its primary after a handoff, once the
-	// primary's limit has reset and an exact probe of it passes. Off by default.
-	SwitchBack SwitchBack `yaml:"switch_back"`
-	// SwitchAt is the quota window share in (0, 1] at or above which the loop
-	// switches from the primary to a confirmed fallback at turn end. Zero
-	// disables it (the default).
-	SwitchAt float64 `yaml:"switch_at,omitempty"`
-	// Probe says how to confirm the primary works; used by switch-back.
-	Probe Probe `yaml:"probe"`
-	// Timing is usage-aware timing for the loop's first route. Off by
-	// default. It collects usage readings of the first route's allowance and,
-	// with steps, moves the loop between them at turn boundaries.
-	Timing *Timing `yaml:"timing,omitempty"`
-	// ContextWindow is the context-threshold reset preview and the handoff
-	// proposal threshold, both shown in status only. Each is off unless set.
+	SwitchBack    SwitchBack     `yaml:"switch_back"`
+	SwitchAt      float64        `yaml:"switch_at,omitempty"`
+	Probe         Probe          `yaml:"probe"`
+	Timing        *Timing        `yaml:"timing,omitempty"`
 	ContextWindow *ContextWindow `yaml:"context_window,omitempty"`
-	// ModelPolicy is the person's model and effort policy, reported by
-	// status and doctor. Nothing acts on it.
-	ModelPolicy *ModelPolicy `yaml:"model_policy,omitempty"`
-	// OwnerTiming is the owner's device-wide timing switch as Load read it;
-	// see TimingActive. It is not part of the configuration file.
-	OwnerTiming OwnerTiming `yaml:"-"`
+	ModelPolicy   *ModelPolicy   `yaml:"model_policy,omitempty"`
+	OwnerTiming   OwnerTiming    `yaml:"-"`
 }
 
-// Timing collects usage readings of the first route's allowance by probing
-// it on a schedule, including while the loop runs on it. Each probe is a small
-// paid request; Enabled is the owner's choice and is off by default.
 type Timing struct {
-	Enabled bool `yaml:"enabled,omitempty"`
-	// Windows names the provider's usage windows timing acts on, by their
-	// opaque keys (for example seven_day).
-	Windows []string `yaml:"windows,omitempty"`
-	// NearReset is how close to a named window's reported reset counts as
-	// near; one probe is made when that period begins.
-	NearReset Duration `yaml:"near_reset,omitempty"`
-	// ProbeEvery is the interval between timing probes of the first route.
-	ProbeEvery Duration `yaml:"probe_every,omitempty"`
-	// Steps are the routes on the first route's allowance timing may move
-	// between, cheapest to strongest, by ID: primary and fallbacks in the
-	// first route's group. The order is the person's; keepgoing never ranks
-	// models or effort levels. Without steps timing only collects readings.
-	Steps []string `yaml:"steps,omitempty"`
-	// Ceiling is the strongest step timing may use; the last step by default.
-	Ceiling string `yaml:"ceiling,omitempty"`
-	// UnusedAtLeast is the unused share near a reset that makes timing step
-	// up, and DownAt the projected use at reset that makes it step down.
-	UnusedAtLeast float64 `yaml:"unused_at_least,omitempty"`
-	DownAt        float64 `yaml:"down_at,omitempty"`
-	// MinOnStep is the least time between timing moves, except the return
-	// at a reset.
-	MinOnStep Duration `yaml:"min_on_step,omitempty"`
-	// Reserve is the share of each named window kept for the person's own
-	// use, which timing never plans to spend: it steps up only while more
-	// than the reserve would remain, and steps back or down as soon as the
-	// projection reaches into it. 0, the default, keeps none.
-	Reserve float64 `yaml:"reserve,omitempty"`
+	Enabled       bool     `yaml:"enabled,omitempty"`
+	Windows       []string `yaml:"windows,omitempty"`
+	NearReset     Duration `yaml:"near_reset,omitempty"`
+	ProbeEvery    Duration `yaml:"probe_every,omitempty"`
+	Steps         []string `yaml:"steps,omitempty"`
+	Ceiling       string   `yaml:"ceiling,omitempty"`
+	UnusedAtLeast float64  `yaml:"unused_at_least,omitempty"`
+	DownAt        float64  `yaml:"down_at,omitempty"`
+	MinOnStep     Duration `yaml:"min_on_step,omitempty"`
+	Reserve       float64  `yaml:"reserve,omitempty"`
 }
 
-// TimingOn reports whether usage-aware timing is turned on for the loop.
 func (l Loop) TimingOn() bool { return l.Timing != nil && l.Timing.Enabled }
 
-// StepIndex is the position of a route among the steps, or -1.
 func (t Timing) StepIndex(id string) int {
 	for i, s := range t.Steps {
 		if s == id {
@@ -182,9 +113,6 @@ func (t Timing) StepIndex(id string) int {
 	return -1
 }
 
-// checkTimingSteps checks each step other than primary against the loaded
-// fallbacks: it must be a fallback on the first route's allowance (its
-// group), switched on. Timing never moves a loop to another allowance.
 func (c *Config) checkTimingSteps() error {
 	l := c.Loop
 	if !l.TimingOn() {
@@ -233,34 +161,19 @@ func (l Loop) timingRouteSource() string {
 	return l.Fallbacks
 }
 
-// Limits bound future supervisor work, not the lifetime of an agent turn.
 type Limits struct {
-	NoProgressTimeout Duration `yaml:"no_progress_timeout,omitempty"`
-	Deadline          string   `yaml:"deadline,omitempty"`
-	MaxSends          int64    `yaml:"max_sends,omitempty"`
-	// MaxNewThreads caps the BB threads this loop may create for handoffs to
-	// candidates with bb.new_thread. Zero means the default. It is not a
-	// loop-wide work bound and is not listed by Configured.
-	MaxNewThreads int `yaml:"max_new_threads,omitempty"`
-	// MaxChildSuccessors caps, over the loop's life, the successor threads
-	// it may create to replace child lanes blocked on another provider
-	// (bb.replace_blocked_children and transfer replace-children). Zero
-	// means the default. Like MaxNewThreads it is not listed by Configured.
-	MaxChildSuccessors int `yaml:"max_child_successors,omitempty"`
+	NoProgressTimeout  Duration `yaml:"no_progress_timeout,omitempty"`
+	Deadline           string   `yaml:"deadline,omitempty"`
+	MaxSends           int64    `yaml:"max_sends,omitempty"`
+	MaxNewThreads      int      `yaml:"max_new_threads,omitempty"`
+	MaxChildSuccessors int      `yaml:"max_child_successors,omitempty"`
 }
 
-// DeadlineReached uses the host clock. Configuration validation rejects invalid
-// timestamps; an absent deadline preserves existing behavior.
 func (l Limits) DeadlineReached(now time.Time) bool {
 	deadline, err := time.Parse(time.RFC3339, l.Deadline)
 	return err == nil && !now.Before(deadline)
 }
 
-// Configured names the loop-wide limits that are set, in the order the decision
-// engine applies them. An empty result means nothing bounds repeated automatic
-// work across turns; the per-turn nudge and re-prompt caps are not listed
-// because they reset. It reports configuration only, not whether a limit has
-// been reached or its accounting is readable.
 func (l Limits) Configured() []string {
 	names := []string{}
 	if l.Deadline != "" {
@@ -275,62 +188,30 @@ func (l Limits) Configured() []string {
 	return names
 }
 
-// UnboundedWarning is shown by validate and status when no loop-wide limit is
-// configured. It is advice: nothing is refused and no default is applied.
 const UnboundedWarning = "no loop-wide limit is configured (loop.limits deadline, max_sends or no_progress_timeout); automatic sends repeat until complete, stop, pause or a hold"
 
-// SwitchBack controls the automatic return to the primary.
 type SwitchBack struct {
-	Enabled bool `yaml:"enabled,omitempty"`
-	// MinAfter is the earliest a switch-back is tried after a handoff when the
-	// provider reported no reset time.
-	MinAfter Duration `yaml:"min_after,omitempty"`
-	// RetryEvery is the wait after a route's first failed return probe;
-	// each further failure of that route doubles it, up to RetryMax.
-	RetryEvery Duration `yaml:"retry_every,omitempty"`
-	RetryMax   Duration `yaml:"retry_max,omitempty"`
-	// MinOnRoute: no return until the loop has been on its current route
-	// this long, so it does not move back and forth.
-	MinOnRoute Duration `yaml:"min_on_route,omitempty"`
-	// MaxProbesPerDay caps return probes over any 24 hours, across routes;
-	// probes spend usage. Unset means the default.
-	MaxProbesPerDay int `yaml:"max_probes_per_day,omitempty"`
-	// Early probes a route before its reported reset, from min_after on and
-	// backing off, so a limit lifted early is noticed. Off by default.
-	Early bool `yaml:"early,omitempty"`
+	Enabled         bool     `yaml:"enabled,omitempty"`
+	MinAfter        Duration `yaml:"min_after,omitempty"`
+	RetryEvery      Duration `yaml:"retry_every,omitempty"`
+	RetryMax        Duration `yaml:"retry_max,omitempty"`
+	MinOnRoute      Duration `yaml:"min_on_route,omitempty"`
+	MaxProbesPerDay int      `yaml:"max_probes_per_day,omitempty"`
+	Early           bool     `yaml:"early,omitempty"`
 }
 
-// Progress controls stall detection.
 type Progress struct {
-	Repositories    []string `yaml:"repositories,omitempty"`
-	StallAfter      Duration `yaml:"stall_after,omitempty"`
-	MinWakeInterval Duration `yaml:"min_wake_interval,omitempty"`
-	// MaxNudges is how many nudges a stalled session gets before the loop
-	// asks a person. Progress or ending the turn resets the count.
-	MaxNudges int `yaml:"max_nudges,omitempty"`
-	// StopHungTurn, off by default, stops a turn that shows every sign of
-	// having hung through an outage once, in place of the first nudge held
-	// back for it, so the ordinary rules recover it when it has ended. A
-	// turn is never stopped twice.
-	StopHungTurn bool `yaml:"stop_hung_turn,omitempty"`
-	// FlagAfterSends and FlagAfterErrors raise the panel's no-progress flag:
-	// at that many sends, or that many checks that found an error or retried
-	// the turn, with no recorded change to the repositories. Unset means the
-	// default; 0 turns that fact's flag off. The flag only informs a person.
-	FlagAfterSends  *FlagCount `yaml:"flag_after_sends,omitempty"`
-	FlagAfterErrors *FlagCount `yaml:"flag_after_errors,omitempty"`
-	// IdleSpacing spaces idle wakes after which no structured fact changed.
-	// Nil, the default, is off: an idle session is woken at every check.
-	IdleSpacing *IdleSpacing `yaml:"idle_spacing,omitempty"`
-	// PromptCacheLifetime is how long the provider is taken to keep the
-	// conversation's prompt cache after a turn, for the label status gives
-	// each idle wake (warm or cold). It changes no wake. Zero means
-	// wakecache.DefaultLifetime, one hour, which is an assumption and not a
-	// provider guarantee.
-	PromptCacheLifetime Duration `yaml:"prompt_cache_lifetime,omitempty"`
+	Repositories        []string     `yaml:"repositories,omitempty"`
+	StallAfter          Duration     `yaml:"stall_after,omitempty"`
+	MinWakeInterval     Duration     `yaml:"min_wake_interval,omitempty"`
+	MaxNudges           int          `yaml:"max_nudges,omitempty"`
+	StopHungTurn        bool         `yaml:"stop_hung_turn,omitempty"`
+	FlagAfterSends      *FlagCount   `yaml:"flag_after_sends,omitempty"`
+	FlagAfterErrors     *FlagCount   `yaml:"flag_after_errors,omitempty"`
+	IdleSpacing         *IdleSpacing `yaml:"idle_spacing,omitempty"`
+	PromptCacheLifetime Duration     `yaml:"prompt_cache_lifetime,omitempty"`
 }
 
-// CacheLifetime is progress.prompt_cache_lifetime, or its default.
 func (p Progress) CacheLifetime() time.Duration {
 	if d := p.PromptCacheLifetime.Duration; d > 0 {
 		return d
@@ -338,26 +219,18 @@ func (p Progress) CacheLifetime() time.Duration {
 	return wakecache.DefaultLifetime
 }
 
-// IdleSpacing is loop.progress.idle_spacing. After one idle wake that
-// changed nothing the next waits First; each further one doubles the wait,
-// up to Max. Unset fields take the defaults below.
 type IdleSpacing struct {
-	First Duration `yaml:"first,omitempty"`
-	Max   Duration `yaml:"max,omitempty"`
-	// HoldAfter, when above zero, holds the loop for a person in place of
-	// the idle wake that would follow that many idle wakes in a row which
-	// changed nothing. Zero, the default, never holds.
+	First     Duration  `yaml:"first,omitempty"`
+	Max       Duration  `yaml:"max,omitempty"`
 	HoldAfter FlagCount `yaml:"hold_after,omitempty"`
 }
 
-// Defaults and bounds of loop.progress.idle_spacing.
 const (
 	DefaultIdleSpacingFirst = 10 * time.Minute
 	DefaultIdleSpacingMax   = 2 * time.Hour
 	maxIdleSpacing          = 24 * time.Hour
 )
 
-// IdleSpacingWaits returns the first wait and the cap; both zero when off.
 func (p Progress) IdleSpacingWaits() (first, max time.Duration) {
 	if p.IdleSpacing == nil {
 		return 0, 0
@@ -365,7 +238,6 @@ func (p Progress) IdleSpacingWaits() (first, max time.Duration) {
 	return p.IdleSpacing.First.Duration, p.IdleSpacing.Max.Duration
 }
 
-// IdleSpacingHoldAfter is idle_spacing.hold_after; zero when off.
 func (p Progress) IdleSpacingHoldAfter() int {
 	if p.IdleSpacing == nil {
 		return 0
@@ -373,8 +245,6 @@ func (p Progress) IdleSpacingHoldAfter() int {
 	return int(p.IdleSpacing.HoldAfter)
 }
 
-// FlagCount is a whole number of events. YAML would otherwise read 2.5 as 2
-// without saying so; anything but an integer is refused.
 type FlagCount int
 
 func (c *FlagCount) UnmarshalYAML(n *yaml.Node) error {
@@ -389,14 +259,12 @@ func (c *FlagCount) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
-// Defaults of the no-progress flag's thresholds.
 const (
 	DefaultFlagAfterSends  = 6
 	DefaultFlagAfterErrors = 4
 	maxFlagAfter           = 1000
 )
 
-// SendsFlag is the send count that raises the no-progress flag; 0 is off.
 func (p Progress) SendsFlag() int {
 	if p.FlagAfterSends == nil {
 		return DefaultFlagAfterSends
@@ -404,8 +272,6 @@ func (p Progress) SendsFlag() int {
 	return int(*p.FlagAfterSends)
 }
 
-// ErrorsFlag is the error-or-retry count that raises the no-progress flag;
-// 0 is off.
 func (p Progress) ErrorsFlag() int {
 	if p.FlagAfterErrors == nil {
 		return DefaultFlagAfterErrors
@@ -413,74 +279,48 @@ func (p Progress) ErrorsFlag() int {
 	return int(*p.FlagAfterErrors)
 }
 
-// Window restricts when the supervisor may act. Days map a weekday
-// abbreviation (Mon..Sun) to a [start, end] pair of HH:MM times. An end
-// earlier than its start runs past midnight into the next day.
 type Window struct {
 	TZ   string              `yaml:"tz"`
 	Days map[string][]string `yaml:"days"`
 }
 
-// ErrorRules bound how the supervisor reacts to a session in error.
 type ErrorRules struct {
 	MaxReprompts      int      `yaml:"max_reprompts,omitempty"`
 	Backoff           Duration `yaml:"backoff,omitempty"`
 	FailoverOn        []string `yaml:"failover_on,omitempty"`
 	WaitIfResetWithin Duration `yaml:"wait_if_reset_within,omitempty"`
-	// ReportWaitAfter: when a limit is being waited out with no handoff
-	// possible and its reported reset is further away than this, report once
-	// that a person may be needed. It never holds the loop or changes a decision.
-	ReportWaitAfter Duration `yaml:"report_wait_after,omitempty"`
+	ReportWaitAfter   Duration `yaml:"report_wait_after,omitempty"`
 }
 
-// Report configures signed webhook reports.
 type Report struct {
 	BBPush     *BBPushReport `yaml:"bb_push,omitempty"`
-	Delivery   string        `yaml:"delivery,omitempty"` // pending: explicit Sessionpipe replay only
+	Delivery   string        `yaml:"delivery,omitempty"`
 	UserEnv    string        `yaml:"user_env,omitempty"`
 	URLEnv     string        `yaml:"url_env,omitempty"`
 	SecretEnv  string        `yaml:"secret_env,omitempty"`
 	SecretFile string        `yaml:"secret_file,omitempty"`
 	Source     string        `yaml:"source,omitempty"`
-	Scheme     string        `yaml:"scheme,omitempty"` // standard-webhooks or bearer
-	Format     string        `yaml:"format,omitempty"` // selected transport; bb-push uses BBPush identity pins
+	Scheme     string        `yaml:"scheme,omitempty"`
+	Format     string        `yaml:"format,omitempty"`
 	Events     []string      `yaml:"events,omitempty"`
 	Timeout    Duration      `yaml:"timeout,omitempty"`
 }
 
-// Yield lets a tick step aside for other work. When BusyCommand exits 0 the
-// tick does nothing and exits 75.
 type Yield struct {
 	BusyCommand []string `yaml:"busy_command"`
 	Timeout     Duration `yaml:"timeout,omitempty"`
 }
 
-// Network configures the connectivity check made before work that needs the
-// network: an error re-prompt, a handoff and fallback probes. With Check off
-// nothing is checked and that work is attempted as before.
 type Network struct {
-	// Check is "on" (the default) or "off".
-	Check string `yaml:"check,omitempty"`
-	// URL answers an HTTP GET when the network is up. Any response counts.
-	URL string `yaml:"url,omitempty"`
-	// Command exits 0 when the network is up. It replaces the URL.
-	Command []string `yaml:"command,omitempty"`
-	Timeout Duration `yaml:"timeout,omitempty"`
-	// VerifyAfter: once the check has failed this long, and again at this
-	// interval, the provider is tested directly with one probe and a report
-	// is attempted, so a check that is wrong cannot hold a loop in silence.
+	Check       string   `yaml:"check,omitempty"`
+	URL         string   `yaml:"url,omitempty"`
+	Command     []string `yaml:"command,omitempty"`
+	Timeout     Duration `yaml:"timeout,omitempty"`
 	VerifyAfter Duration `yaml:"verify_after,omitempty"`
 }
 
-// Enabled reports whether connectivity is checked. A loop built in code
-// without defaults has no check.
 func (n Network) Enabled() bool { return n.Check == "on" }
 
-// NetworkCheckTimeout is the time one connectivity check may use, or zero
-// when it is not made. The check is a mandatory step of a check's time
-// accounting, so it may use only what tick_timeout has beyond MinTickTimeout:
-// a file with the smallest tick_timeout still loads and simply has no room
-// for it.
 func (l Loop) NetworkCheckTimeout() time.Duration {
 	if !l.Network.Enabled() {
 		return 0
@@ -492,8 +332,6 @@ func (l Loop) NetworkCheckTimeout() time.Duration {
 	return min(l.Network.Timeout.Duration, room)
 }
 
-// NetworkCheckWarning is non-empty when the check is on but cannot be made,
-// or is given less time than configured.
 func (l Loop) NetworkCheckWarning() string {
 	if !l.Network.Enabled() {
 		return ""
@@ -508,44 +346,27 @@ func (l Loop) NetworkCheckWarning() string {
 	return ""
 }
 
-// DefaultNetworkTimeout bounds one connectivity check, and
-// DefaultNetworkVerifyAfter how long a failing check is waited on before the
-// provider is tested directly and a report attempted.
 const (
 	DefaultNetworkTimeout     = 8 * time.Second
 	DefaultNetworkVerifyAfter = time.Hour
 )
 
-// Daemon configures `keepgoing daemon`.
 type Daemon struct {
-	Interval    Duration `yaml:"interval,omitempty"`
-	ControlPoll Duration `yaml:"control_poll,omitempty"`
-	// AdoptInstalledBuild says whether a running daemon switches, between
-	// checks, to a different build at the path it was started from. Unset:
-	// only one installed by moving a link (such as a current link) to a new
-	// target. true: also a file overwritten in place. false: never.
-	AdoptInstalledBuild *bool `yaml:"adopt_installed_build,omitempty"`
+	Interval            Duration `yaml:"interval,omitempty"`
+	ControlPoll         Duration `yaml:"control_poll,omitempty"`
+	AdoptInstalledBuild *bool    `yaml:"adopt_installed_build,omitempty"`
 }
 
-// AdoptsInstalledBuild reports whether loop.daemon.adopt_installed_build
-// allows any switch: it does unless set to false.
 func (d Daemon) AdoptsInstalledBuild() bool {
 	return d.AdoptInstalledBuild == nil || *d.AdoptInstalledBuild
 }
 
-// Defaults applied when a field is omitted.
 const (
-	DefaultStallAfter      = 30 * time.Minute
-	DefaultMinWakeInterval = 60 * time.Minute
-	DefaultMaxReprompts    = 3
-	DefaultMaxNewThreads   = 3
-	// MaxNewThreadsCeiling is the most loop.limits.max_new_threads may be, and
-	// MinNewThreadInterval the least time between two threads a loop creates.
-	// Together: at most ten threads per loop ever, and at most one an hour.
-	MaxNewThreadsCeiling = 10
-	// DefaultMaxChildSuccessors and MaxChildSuccessorsCeiling bound
-	// loop.limits.max_child_successors; ChildSuccessorsPerRun bounds one
-	// handoff's or one command's successors.
+	DefaultStallAfter         = 30 * time.Minute
+	DefaultMinWakeInterval    = 60 * time.Minute
+	DefaultMaxReprompts       = 3
+	DefaultMaxNewThreads      = 3
+	MaxNewThreadsCeiling      = 10
 	DefaultMaxChildSuccessors = 10
 	MaxChildSuccessorsCeiling = 50
 	ChildSuccessorsPerRun     = 5
@@ -573,27 +394,20 @@ const (
 	DefaultTimingDownAt       = 0.95
 )
 
-// ReportEvents lists the events a report may subscribe to.
 var ReportEvents = []string{"wake", "nudge", "reprompt", "handoff", "degraded", "recovered", "await_user", "complete", "stop", "error", "probe_failed", "switch_back", "network_wait", "limit_wait", "child_error", "child_recovery", "check_gap", "hung_turn", "refusal_streak", "timing", "peer_overdue", "test"}
 
-// DefaultReportEvents are sent when report.events is empty. limit_wait and
-// child_error are among them because, like await_user, they say a person may
-// be needed; an explicit list must name them (or all) to receive them.
 var DefaultReportEvents = []string{"handoff", "switch_back", "timing", "degraded", "recovered", "await_user", "limit_wait", "network_wait", "child_error", "child_recovery", "refusal_streak", "peer_overdue", "complete", "stop", "error"}
 
 var (
-	nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
-	timeRE = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
-	// windowKeyRE is a provider's usage window key as readings store it.
+	nameRE      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+	timeRE      = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
 	windowKeyRE = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
 	days        = map[string]bool{"Mon": true, "Tue": true, "Wed": true, "Thu": true, "Fri": true, "Sat": true, "Sun": true}
 )
 
-// Load reads, defaults, and validates a config file and its fallbacks file.
-// Relative paths inside a file resolve against that file's directory.
 func Load(path string) (*Config, error) {
 	if abs, err := filepath.Abs(path); err == nil {
-		path = abs // so state_dir and every relative path become absolute
+		path = abs
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -628,8 +442,6 @@ func Load(path string) (*Config, error) {
 	return cfg, nil
 }
 
-// parseResolvedConfig shares parsing and original-spelling path resolution;
-// it performs no file acquisition.
 func parseResolvedConfig(path string, raw []byte) (*Config, error) {
 	cfg, err := Parse(raw)
 	if err != nil {
@@ -667,27 +479,14 @@ func parseResolvedConfig(path string, raw []byte) (*Config, error) {
 	return cfg, nil
 }
 
-// TickTimeoutProbeMargin is what a check needs besides one scheduled probe:
-// a brief observation, and the time kept back for deciding, sending and
-// reporting. tick_timeout must exceed fallbacks probe.timeout by this much,
-// or no scheduled probe could ever be started.
 const TickTimeoutProbeMargin = 90 * time.Second
 
-// MinTickTimeout is the least tick_timeout. A check's hard limit is
-// tick_timeout plus TickTail, and the steps that cannot be skipped (yield,
-// observation, fingerprint, send and three brief reports) can take 250s.
 const MinTickTimeout = 160 * time.Second
 
-// TickTail is added to tick_timeout to give a check's hard limit.
 const TickTail = 90 * time.Second
 
-// TickTimeoutSchedulerNote is the longest tick_timeout whose worst case still
-// ends inside a five-minute scheduler timeout.
 const TickTimeoutSchedulerNote = 3*time.Minute + 15*time.Second
 
-// fitTickTimeout makes room for one whole scheduled probe. An omitted
-// tick_timeout grows to fit, so an existing file with a long probe timeout
-// keeps loading; an explicit one that is too short is an error.
 func (l *Loop) fitTickTimeout(probeTimeout time.Duration) error {
 	need := probeTimeout + TickTimeoutProbeMargin
 	if l.TickTimeout.Duration >= need {
@@ -700,11 +499,6 @@ func (l *Loop) fitTickTimeout(probeTimeout time.Duration) error {
 	return nil
 }
 
-// TickTimeoutWarning is non-empty when a check's worst case may outlast a
-// five-minute scheduler timeout. The daemon and managed services have no
-// such timeout.
-// TickTimeoutGrown reports whether an omitted tick_timeout was raised above
-// its default to fit the fallback probe timeout.
 func (l Loop) TickTimeoutGrown() bool {
 	return l.tickTimeoutDefaulted && l.TickTimeout.Duration > DefaultTickTimeout
 }
@@ -716,7 +510,6 @@ func (l Loop) TickTimeoutWarning() string {
 	return fmt.Sprintf("loop.tick_timeout is %s, so a check may take up to %s; an external scheduler's own timeout must be longer than that, or a slow check is killed before it records anything", l.TickTimeout.Duration, l.TickTimeout.Duration+TickTail)
 }
 
-// Parse decodes and validates YAML bytes without touching the filesystem.
 func Parse(raw []byte) (*Config, error) {
 	var cfg Config
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
@@ -763,7 +556,6 @@ func (c *Config) applyDefaults() {
 	}
 	setDur(&l.SwitchBack.MinAfter, DefaultSwitchBackAfter)
 	setDur(&l.SwitchBack.RetryEvery, DefaultSwitchBackRetry)
-	// Unset, the cap is never below the first wait.
 	setDur(&l.SwitchBack.RetryMax, max(DefaultSwitchBackRetryMax, l.SwitchBack.RetryEvery.Duration))
 	setDur(&l.SwitchBack.MinOnRoute, DefaultSwitchBackMinOn)
 	if l.SwitchBack.MaxProbesPerDay == 0 {
@@ -858,7 +650,7 @@ func (c *Config) applyDefaults() {
 			}
 		} else {
 			if r.URLEnv == "" {
-				r.URLEnv = envvar.WebhookURL.Name() // report also reads the earlier name
+				r.URLEnv = envvar.WebhookURL.Name()
 			}
 			if r.SecretEnv == "" {
 				r.SecretEnv = envvar.WebhookSecret.Name()
@@ -895,7 +687,6 @@ func setDur(d *Duration, v time.Duration) {
 	}
 }
 
-// Validate reports every problem it can find, joined into one error.
 func (c *Config) Validate() error {
 	var errs []error
 	add := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
@@ -939,9 +730,6 @@ func (c *Config) Validate() error {
 	}
 	errs = append(errs, l.Agent.validate("loop.")...)
 	if l.TimingOn() && len(l.Timing.Steps) > 0 {
-		// A step changes the model and effort of the loop's own conversation.
-		// It must never start a new one, so only BB loops can have steps for
-		// now: headless and Codex loops keep one session per route.
 		if l.Adapter != "bb" || l.BB == nil {
 			add("loop.timing.steps needs a loop on a BB thread for now: a step must never start a new conversation, and headless and Codex loops keep a separate session per route")
 		} else if len(l.Timing.Steps) > 1 && l.BB.Model == "" {
@@ -1278,19 +1066,8 @@ func (c *Config) Validate() error {
 	return errors.Join(errs...)
 }
 
-// ErrorClasses lists the structured error classes an adapter may report.
 var ErrorClasses = []string{"none", "rate_limit", "auth", "restricted", "refused", "overloaded", "network", "unknown"}
 
-// DeclinedCode says which structured codes keepgoing itself reads as a
-// provider denying permission ("restricted") or a model or provider declining
-// the turn ("refused"), and "" for every other code. It is the one list both
-// the classifier and the validation of agent definitions use, so a
-// definition cannot relabel such a code as a limit.
-//
-// "policy" is BB's typed category for a provider's policy block, and the two
-// Codex identifiers are what BB's Codex provider maps to it.
-// "oauth_org_not_allowed" is Claude Code's code for an organisation that may
-// not use the login.
 func DeclinedCode(code string) string {
 	switch strings.ToLower(strings.TrimSpace(code)) {
 	case "403", "restricted", "permission_denied", "permission_error", "forbidden", "oauth_org_not_allowed":
@@ -1301,11 +1078,8 @@ func DeclinedCode(code string) string {
 	return ""
 }
 
-// DeclinedClass reports whether a class is a restriction or a refusal: a
-// decision against the request, which never causes a handoff.
 func DeclinedClass(class string) bool { return class == "restricted" || class == "refused" }
 
-// ValidErrorClass reports whether s is a known error class.
 func ValidErrorClass(s string) bool { return contains(ErrorClasses, s) }
 
 func contains(list []string, s string) bool {
@@ -1317,7 +1091,6 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// PromptText returns the configured prompt, reading prompt_file if set.
 func (l Loop) PromptText() (string, error) {
 	if l.PromptFile == "" {
 		return l.Prompt, nil
@@ -1329,8 +1102,6 @@ func (l Loop) PromptText() (string, error) {
 	return strings.TrimSpace(string(raw)), nil
 }
 
-// HandoffText returns the handoff file's contents, or "" when no handoff
-// file is configured or it does not exist.
 func (l Loop) HandoffText() (string, error) {
 	if l.HandoffFile == "" {
 		return "", nil
@@ -1341,7 +1112,6 @@ func (l Loop) HandoffText() (string, error) {
 	return readNonEmpty(l.HandoffFile)
 }
 
-// ReportsEvent reports whether the report subscribes to event.
 func (r *Report) ReportsEvent(event string) bool {
 	if r == nil {
 		return false
@@ -1361,8 +1131,6 @@ func readNonEmpty(path string) (string, error) {
 	return s, nil
 }
 
-// resolveExec makes a relative executable path such as ./status.sh absolute
-// against base. A bare name such as bb is left for PATH lookup.
 func resolveExec(base, p string) string {
 	if p == "" || filepath.IsAbs(p) || strings.HasPrefix(p, "~/") || !strings.ContainsAny(p, `/\`) {
 		if strings.HasPrefix(p, "~/") {
@@ -1391,19 +1159,12 @@ func resolve(base, p string) string {
 	return filepath.Join(base, p)
 }
 
-// DefaultRefusalAskAfter is how many consecutive refused turns, with no turn
-// recovered by a continue in between, make a loop ask a person how to go on.
 const DefaultRefusalAskAfter = 10
 
-// RefusalRules configures the answer to refused turns. A refused turn gets a
-// plain continue in the same session, spaced by the streak; after AskAfter
-// refusals in a row the loop stops continuing and asks a person.
 type RefusalRules struct {
-	// AskAfter: nil means DefaultRefusalAskAfter, 0 means never ask.
 	AskAfter *int `yaml:"ask_after,omitempty"`
 }
 
-// AskAfterCount is the threshold in force: 0 means never ask.
 func (r RefusalRules) AskAfterCount() int {
 	if r.AskAfter == nil {
 		return DefaultRefusalAskAfter

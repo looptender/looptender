@@ -72,7 +72,6 @@ func TestPath(t *testing.T) {
 				if !errors.Is(err, ErrDisagree) || value != "" || from != "" {
 					t.Fatalf("Path = %q from %q, %v; want a refusal and no value", value, from, err)
 				}
-				// The refusal names both variables and neither place.
 				for _, want := range []string{"LOOPTENDER_REGISTRY_DIR", "KEEPGOING_REGISTRY_DIR"} {
 					if !strings.Contains(err.Error(), want) {
 						t.Fatalf("refusal %q does not name %s", err, want)
@@ -108,10 +107,10 @@ func TestLegacyOf(t *testing.T) {
 	for name, want := range map[string]string{
 		"LOOPTENDER_WEBHOOK_URL":    "KEEPGOING_WEBHOOK_URL",
 		"LOOPTENDER_WEBHOOK_SECRET": "KEEPGOING_WEBHOOK_SECRET",
-		"KEEPGOING_WEBHOOK_URL":     "", // an earlier name has no earlier name
-		"EXAMPLE_WEBHOOK_URL":       "", // a name the configuration chose
+		"KEEPGOING_WEBHOOK_URL":     "",
+		"EXAMPLE_WEBHOOK_URL":       "",
 		"LOOPTENDER_UNKNOWN":        "",
-		"LOOPTENDER_MODE":           "", // set by the tool, never read
+		"LOOPTENDER_MODE":           "",
 		"":                          "",
 	} {
 		got, ok := LegacyOf(name)
@@ -121,7 +120,6 @@ func TestLegacyOf(t *testing.T) {
 	}
 }
 
-// Every location is also in the list doctor reports.
 func TestLocationsAreSet(t *testing.T) {
 	for _, l := range Locations {
 		found := false

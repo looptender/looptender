@@ -9,16 +9,6 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-// TestScenarioHungTurnAfterAShortOutageAndASleep is the owner's 20-minute
-// journey with a turn that never finishes. Checks run every five minutes
-// (the default daemon interval). The network drops mid-turn; one check runs
-// three minutes later, before the turn has been silent for stall_after, so
-// nothing checks connectivity; then the host sleeps until the network is
-// back. No connectivity check ever fails: the gap is the only evidence, and
-// the missed-time rule judges it missed. The nudges the stall rule sends
-// (+20m, +80m, +140m, measured with the watch switched off) are held back
-// instead, the wait is reported once, and the stall rule's own hold comes
-// at the same check, +200m, with a reason that says what happened.
 func TestScenarioHungTurnAfterAShortOutageAndASleep(t *testing.T) {
 	t.Parallel()
 	w := NewWorld(t, scenarioStart)
@@ -38,8 +28,6 @@ func TestScenarioHungTurnAfterAShortOutageAndASleep(t *testing.T) {
 		w.Check(s, "working", all(action(s, "none"), nothingSent(s)))
 	}
 
-	// The network drops; one check, then the host sleeps for the rest of
-	// the outage.
 	w.Advance(2 * time.Minute)
 	drop := w.Now
 	w.Net.Offline()
@@ -49,8 +37,6 @@ func TestScenarioHungTurnAfterAShortOutageAndASleep(t *testing.T) {
 	w.At(drop.Add(20 * time.Minute))
 	w.Net.Online()
 
-	// From the first check after the sleep, every five minutes, for as
-	// long as the stall rule would have taken to hold.
 	var hungReports, holdAt int
 	var sent []string
 	for i := 1; i <= 60 && holdAt == 0; i++ {
@@ -85,22 +71,12 @@ func TestScenarioHungTurnAfterAShortOutageAndASleep(t *testing.T) {
 	}
 	w.Check(s, "the wait is reported once", err)
 	err = nil
-	// The stall rule alone holds at +200m: so does the watch, by counting
-	// the nudges it held back.
 	if holdAt != 200 {
 		err = fmt.Errorf("held at +%dm, the stall rule alone at +200m", holdAt)
 	}
 	w.Check(s, "held at the stall rule's own check", err)
 }
 
-// TestScenarioHungTurnAfterALidClose is the usual lid-close: checks every
-// five minutes, the turn logs once more two minutes after the last of them,
-// and the computer sleeps a minute later until the network and the computer
-// are back. No connectivity check ever fails: only the gap shows what
-// happened, and the turn's last log came after the last check before it.
-// Its nudges are held back, the wait is reported once, and it is held at the
-// stall rule's own check (lidCloseStallRuleHold, measured with the watch
-// switched off).
 func TestScenarioHungTurnAfterALidClose(t *testing.T) {
 	t.Parallel()
 	w := NewWorld(t, scenarioStart)
@@ -120,7 +96,6 @@ func TestScenarioHungTurnAfterALidClose(t *testing.T) {
 		s = w.Tick()
 		w.Check(s, "working", all(action(s, "none"), nothingSent(s)))
 	}
-	// One more log, then the lid closes.
 	w.At(start.Add(23 * time.Minute))
 	primary.Event("item/completed", map[string]any{"item": map[string]any{"id": "item_example1", "type": "agentMessage"}})
 
@@ -161,7 +136,4 @@ func TestScenarioHungTurnAfterALidClose(t *testing.T) {
 	w.Check(s, "held with the hung-turn reason, at the stall rule's own check", err)
 }
 
-// lidCloseStallRuleHold is when the stall rule alone holds that journey,
-// after three nudges at +2h5m, +3h5m and +4h5m: measured with the watch
-// switched off.
 const lidCloseStallRuleHold = 5*time.Hour + 5*time.Minute

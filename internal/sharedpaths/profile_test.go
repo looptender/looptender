@@ -47,7 +47,6 @@ func TestSharedPathsConfigPolicy(t *testing.T) {
 			}
 		})
 	}
-	// A valid prefix cannot justify dropping a forbidden suffix.
 	if configPolicy([]byte(base)) != nil || configPolicy([]byte(base+"filter.x.clean\nfixture\x00")) == nil {
 		t.Fatal("truncated prefix control")
 	}
@@ -69,7 +68,6 @@ func TestSharedPathsRawPaths(t *testing.T) {
 			t.Fatal("malformed raw accepted")
 		}
 	}
-	// Deliberate line-splitting loses the exact newline-bearing filename.
 	if len(strings.Split(raw, "\n")) == 1 {
 		t.Fatal("newline sensitivity missing")
 	}

@@ -182,7 +182,6 @@ func TestDefaultSummaryPrivacyAndUnverifiedEvidence(t *testing.T) {
 }
 
 func TestExplicitConflictSurvivesSupersession(t *testing.T) {
-	// Competing successors are representable without silently choosing a winner.
 	old := basic()
 	newer := strings.ReplaceAll(old, "fictional-secret-id", "newer")
 	other := strings.ReplaceAll(old, "fictional-secret-id", "other")
@@ -202,8 +201,6 @@ func TestExplicitConflictSurvivesSupersession(t *testing.T) {
 	}
 }
 
-// Conflict pairs and peers come out in ascending input order, whatever order
-// the declarations appear in.
 func TestConflictPairOrderFollowsInput(t *testing.T) {
 	rec := func(id, conflicts string) string {
 		raw := strings.Replace(basic(), `"fictional-secret-id"`, `"`+id+`"`, 1)

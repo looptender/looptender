@@ -62,7 +62,6 @@ func TestBBTickRefreshesConcurrencyCacheOnlyWhenActiveAndRateLimited(t *testing.
 		}),
 	}
 
-	// Held (disabled) tick and --dry-run tick must never query concurrency-limit or write bb-concurrency.json.
 	if err := control.Save(cfg.Loop.StateDir, control.File{Enabled: false}); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +87,6 @@ func TestBBTickRefreshesConcurrencyCacheOnlyWhenActiveAndRateLimited(t *testing.
 		t.Fatalf("dry-run tick called concurrency-limit %d time(s)", concurrencyCalls.Load())
 	}
 
-	// Enabled non-dry-run tick observes BB and caches bb-concurrency.json.
 	if _, err := Tick(context.Background(), cfg, opts); err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +98,6 @@ func TestBBTickRefreshesConcurrencyCacheOnlyWhenActiveAndRateLimited(t *testing.
 		t.Fatalf("unexpected cached record: %+v (%v)", rec, err)
 	}
 
-	// A repeat tick within the refresh window does not re-query concurrency-limit.
 	opts.Now = t0.Add(5 * time.Minute)
 	if _, err := Tick(context.Background(), cfg, opts); err != nil {
 		t.Fatal(err)
@@ -109,7 +106,6 @@ func TestBBTickRefreshesConcurrencyCacheOnlyWhenActiveAndRateLimited(t *testing.
 		t.Fatalf("rate-limited repeat tick should not re-query, got %d calls", concurrencyCalls.Load())
 	}
 
-	// After the interval (15m), the cache refreshes again.
 	opts.Now = t0.Add(20 * time.Minute)
 	if _, err := Tick(context.Background(), cfg, opts); err != nil {
 		t.Fatal(err)

@@ -143,7 +143,6 @@ func TestCursorLifecycleOnThisPlatform(t *testing.T) {
 		t.Fatalf("resume args %v", got.Args)
 	}
 	waitFor(t, c.dir, Finished)
-	// A separate target starts a new conversation, even with the same provider.
 	other := NewCursor(c.cfg, filepath.Join(c.cfg.Workdir, "other-target"))
 	if err := os.Remove(capture); err != nil {
 		t.Fatal(err)
@@ -164,8 +163,6 @@ func TestCursorFailuresRemainUnknown(t *testing.T) {
 		name, out, exit string
 		retry           bool
 	}{
-		// Nothing on stdout and a known nonzero exit: no conversation began, so a
-		// retry may start one. A live untrusted-workspace failure has this shape.
 		{"stderr only", "", "1", true},
 		{"whitespace only", "\n", "1", false},
 		{"apparent success nonzero", cursorSuccess, "1", true},
@@ -223,7 +220,6 @@ func TestCursorSessionSafety(t *testing.T) {
 						t.Fatal(err)
 					}
 				case "unavailable parent":
-					// An inaccessible metadata parent must fail closed.
 					if err := os.RemoveAll(string(c.dir)); err != nil {
 						t.Fatal(err)
 					}
@@ -263,8 +259,6 @@ func TestCursorOwnedStopOnThisPlatform(t *testing.T) {
 	}
 }
 
-// Windows may report the same directory using an 8.3 alias, and macOS may
-// resolve a temporary-directory symlink. Compare identity, not path spelling.
 func assertCursorWorkdir(t *testing.T, got, want string) {
 	t.Helper()
 	if !filepath.IsAbs(got) {
@@ -298,7 +292,6 @@ func TestCursorRejectsAmbiguousAndOversizedEvents(t *testing.T) {
 			t.Fatalf("ambiguous stream accepted: %+v", out)
 		}
 	}
-	// Nested model-produced JSON is not a lifecycle record.
 	out := ParseCursorEvents([]byte(cursorInit + "\n" + `{"type":"assistant","session_id":"` + cursorSession + `","message":{"type":"result","is_error":false,"session_id":"different"}}`))
 	if out.Success || out.UnsafeSession || out.SessionID != cursorSession {
 		t.Fatalf("nested prose affected lifecycle: %+v", out)
@@ -342,11 +335,6 @@ func TestCursorMissingOutputIsUnknown(t *testing.T) {
 	}
 }
 
-// A fresh conversation after a turn with no session is allowed for one shape
-// only: exit code 1, an existing empty output file, and a verified CLI version
-// recorded when that turn started. Everything else keeps the refusal,
-// including a stand-in that swallowed the prompt and exited with another code,
-// and a CLI that was updated to a verified version after the turn ran.
 func TestCursorFreshStartNeedsExactShapeAndVerifiedVersion(t *testing.T) {
 	const inspected, other = "2026.09.18-9a7762b", "2030.01.02-abcdef0"
 	shape := func(exit, stdout, version string) map[string]string {
@@ -359,7 +347,7 @@ func TestCursorFreshStartNeedsExactShapeAndVerifiedVersion(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		files    map[string]string
-		current  string // what the CLI answers now; never consulted for the rule
+		current  string
 		extra    []string
 		retry    bool
 		resume   bool
@@ -379,15 +367,11 @@ func TestCursorFreshStartNeedsExactShapeAndVerifiedVersion(t *testing.T) {
 		{"unverified_version", shape("1", "", other+"\n"), "", nil, false, false, true},
 		{"unverified_version_listed", shape("1", "", other+"\n"), "", []string{"2031.01.01-0000000", other}, true, false, false},
 		{"another_version_listed", shape("1", "", other+"\n"), "", []string{"2031.01.01-0000000"}, false, false, true},
-		// The turn ran on an unverified version; the CLI has since been updated
-		// to a verified one. The turn is judged by the version that ran it.
 		{"updated_since_to_verified", shape("1", "", other+"\n"), inspected, nil, false, false, true},
-		// And the reverse: a turn that ran on the verified version stays allowed.
 		{"updated_since_to_unverified", shape("1", "", inspected+"\n"), other, nil, true, false, false},
 		{"version_not_recorded", shape("1", "", ""), inspected, []string{other}, false, false, true},
 		{"version_record_not_a_token", shape("1", "", inspected+" extra\n"), inspected, nil, false, false, true},
 		{"version_record_empty", shape("1", "", "\n"), inspected, nil, false, false, true},
-		// A verified session never needs the exception, whatever the version.
 		{"initialized_exit_1", shape("1", cursorInit+"\n", other+"\n"), other, nil, true, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -410,8 +394,6 @@ func TestCursorFreshStartNeedsExactShapeAndVerifiedVersion(t *testing.T) {
 				if _, statErr := os.Stat(capture); !os.IsNotExist(statErr) {
 					t.Fatal("refused send still started a turn")
 				}
-				// The reason names the version rule only when that is what refused it,
-				// and never the version, the path or the prompt.
 				if strings.Contains(err.Error(), "fresh_start_versions") != tc.explains || strings.Contains(err.Error(), other) || strings.Contains(err.Error(), "fixture") {
 					t.Fatalf("refusal reason: %v", err)
 				}
@@ -425,7 +407,6 @@ func TestCursorFreshStartNeedsExactShapeAndVerifiedVersion(t *testing.T) {
 			if !reflect.DeepEqual(got.Args, want) {
 				t.Fatalf("argv %q", got.Args)
 			}
-			// The new turn's record names the CLI that is running it now.
 			current := tc.current
 			if current == "" {
 				current = inspected
@@ -444,7 +425,6 @@ func TestCursorFreshStartNeedsExactShapeAndVerifiedVersion(t *testing.T) {
 			if err := os.MkdirAll(string(c.dir), 0700); err != nil {
 				t.Fatal(err)
 			}
-			// A record left by an earlier turn must not survive into this one.
 			if err := os.WriteFile(c.dir.path(cursorTurnVersionName), []byte(inspected+"\n"), 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -464,8 +444,6 @@ const cursorReconnecting = `{"type":"connection","subtype":"reconnecting","sessi
 const cursorReconnected = `{"type":"connection","subtype":"reconnected","session_id":"` + cursorSession + `","timestamp_ms":1893456001000}`
 const cursorRetry = `{"type":"retry","subtype":"starting","session_id":"` + cursorSession + `","timestamp_ms":1893456002000,"attempt":1,"is_resume":true}`
 
-// Connection and retry records are structured but unpublished. They may add
-// diagnostic evidence; they must never decide success, identity or error class.
 func TestCursorConnectionRecordsAreDiagnosticOnly(t *testing.T) {
 	other := strings.ReplaceAll(cursorReconnecting, cursorSession, "00000000-0000-4000-8000-0000000000c2")
 	quoted := `{"type":"assistant","session_id":"` + cursorSession + `","message":{"content":[{"text":"{\"type\":\"connection\",\"subtype\":\"reconnecting\"}"}]}}`
@@ -478,7 +456,6 @@ func TestCursorConnectionRecordsAreDiagnosticOnly(t *testing.T) {
 		{"recovered_then_success", cursorInit + "\n" + cursorReconnecting + "\n" + cursorReconnected + "\n" + cursorRetry + "\n" + cursorResult, true, false, cursorSession},
 		{"recovered_then_no_result", cursorInit + "\n" + cursorReconnecting + "\n" + cursorReconnected, false, false, cursorSession},
 		{"lost_again", cursorInit + "\n" + cursorReconnecting + "\n" + cursorReconnected + "\n" + cursorReconnecting, false, true, cursorSession},
-		// A success record still decides the turn; the wrapper's exit decides the rest.
 		{"lost_but_result_present", cursorInit + "\n" + cursorReconnecting + "\n" + cursorResult, true, true, cursorSession},
 		{"retry_alone", cursorInit + "\n" + cursorRetry, false, false, cursorSession},
 		{"other_session", cursorInit + "\n" + other, false, false, cursorSession},
@@ -498,10 +475,6 @@ func TestCursorConnectionRecordsAreDiagnosticOnly(t *testing.T) {
 	}
 }
 
-// What the inspected CLI does when the connection is lost mid-turn, as far as
-// its source shows: reconnecting records, then exit 1 with text on stderr and
-// no result record. The turn stays an unknown error, the session is kept, and
-// the next send resumes exactly that session with the prompt given once.
 func TestCursorConnectionLossKeepsSessionAndStaysUnknown(t *testing.T) {
 	ctx := context.Background()
 	lost := cursorInit + "\n" + `{"type":"user","session_id":"` + cursorSession + `","message":{"role":"user"}}` + "\n" + cursorReconnecting + "\n" + cursorRetry + "\n" + cursorReconnecting + "\n"
@@ -522,7 +495,6 @@ func TestCursorConnectionLossKeepsSessionAndStaysUnknown(t *testing.T) {
 	if id, err := c.dir.InspectSession(); err != nil || id != cursorSession {
 		t.Fatalf("session %q %v", id, err)
 	}
-	// A reconstructed adapter, as after a supervisor restart, resumes it.
 	if err := os.Remove(capture); err != nil {
 		t.Fatal(err)
 	}

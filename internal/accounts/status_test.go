@@ -8,7 +8,6 @@ import (
 func TestCardStatusSaysOneStateAndOneAction(t *testing.T) {
 	present := Evidence{State: "reported_present"}
 	review := &QuotaView{Reason: "selection_review_required", unbound: true}
-	// The cache could not be read, but the binding still does not hold.
 	unreadable := &QuotaView{Reason: "cache_unavailable", unbound: true}
 	matches := &QuotaView{Reason: "not_checked"}
 	unboundTrue, unboundFalse := true, false
@@ -24,17 +23,12 @@ func TestCardStatusSaysOneStateAndOneAction(t *testing.T) {
 		{"not signed in", Card{Provider: "claude-code", Auth: Evidence{State: "reported_absent"}}, StatusNotSignedIn, "sign_in"},
 		{"check failed", Card{Provider: "codex", Auth: Evidence{State: "unavailable"}, Attention: "check_failed", Reason: "timeout"}, StatusCheckFailed, "check"},
 		{"unsupported", Card{Provider: "antigravity", Reason: "unsupported"}, StatusUnsupported, ""},
-		// This reader's environment does not match the binding, although the
-		// last check (from the session that added it) reported a login.
 		{"signed in elsewhere, needs review here", Card{Provider: "claude-code", Selection: "explicit_directory", Auth: present, Quota: review}, StatusNeedsReview, "review_selection"},
 		{"cache unreadable, binding does not hold", Card{Provider: "codex", Auth: present, Quota: unreadable}, StatusNeedsReview, "review_selection"},
-		// Antigravity sign-in is not checked, but its binding and quota are.
 		{"antigravity needs review", Card{Provider: "antigravity", Selection: "inherited", Reason: "unsupported", Quota: review}, StatusNeedsReview, "review_selection"},
 		{"antigravity matches", Card{Provider: "antigravity", Selection: "inherited", Reason: "unsupported", Quota: matches}, StatusUnsupported, ""},
 		{"recorded drift, no quota yet", Card{Provider: "codex", Selection: "inherited", Attention: "context_changed"}, StatusNeedsReview, "review_selection"},
-		// Another environment's check recorded drift; this reader matches.
 		{"recorded drift, matches here", Card{Provider: "codex", Attention: "context_changed", Reason: "context_changed", Quota: matches}, StatusNotChecked, "check"},
-		// Cursor sign-in is checked externally without quota; unbound triggers review, matching check offers check.
 		{"cursor unbound before check", Card{Provider: "cursor", Selection: "externally_managed", unbound: &unboundTrue}, StatusNeedsReview, "review_selection"},
 		{"cursor recorded drift, unbound here", Card{Provider: "cursor", Selection: "externally_managed", Attention: "context_changed", Reason: "context_changed", unbound: &unboundTrue}, StatusNeedsReview, "review_selection"},
 		{"cursor recorded drift, matches here", Card{Provider: "cursor", Selection: "externally_managed", Attention: "context_changed", Reason: "context_changed", unbound: &unboundFalse}, StatusNotChecked, "check"},

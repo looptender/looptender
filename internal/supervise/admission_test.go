@@ -21,10 +21,6 @@ func pinAdmission(t *testing.T, deferAt string) {
 	t.Cleanup(func() { admission.PinForTests(admission.Default()) })
 }
 
-// A deferral says why, is recorded while it lasts and ends by itself: the
-// A deferral writes its record on load >= high, lets the single per-episode
-// overload notice through on the first overloaded check, holds ordinary wakes
-// on later deferred checks, and removes the record when load drops.
 func TestADeferralIsRecordedAndEndsByItself(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Idle})
@@ -40,12 +36,11 @@ func TestADeferralIsRecordedAndEndsByItself(t *testing.T) {
 	if err != nil || rec == nil || !rec.Since.Equal(t0) {
 		t.Fatalf("record: %+v, %v", rec, err)
 	}
-	// A subsequent check while still overloaded defers with zero sends.
 	res2 := runTick(t, w, t0.Add(2*time.Hour))
 	if res2.Action != "none" || !strings.HasPrefix(res2.Reason, "deferred: this computer is overloaded (load 150.0 on 8 cores") || !strings.HasSuffix(res2.Reason, decide.AdmissionSuffix) || len(p.sent) != 1 {
 		t.Fatalf("second overloaded check: %+v (%d sent)", res2, len(p.sent))
 	}
-	setHost(t, true, 20) // 2.5 per core: still high
+	setHost(t, true, 20)
 	runTick(t, w, t0.Add(2*time.Hour+10*time.Minute))
 	if rec, _ := state.LoadDeferral(w.dir); rec == nil || !rec.Since.Equal(t0) || rec.Level != decide.LoadHigh || len(p.sent) != 1 {
 		t.Fatalf("still deferred: %+v, %d sent", rec, len(p.sent))
@@ -59,7 +54,6 @@ func TestADeferralIsRecordedAndEndsByItself(t *testing.T) {
 	}
 }
 
-// Errors are not re-prompted and limits are not handed off while deferred.
 func TestADeferralHoldsBackRepromptsAndHandoffs(t *testing.T) {
 	w := newWorld(t, true, true)
 	p := w.primary(decide.Observation{State: decide.Error, ErrorClass: decide.ErrNetwork})
@@ -74,7 +68,6 @@ func TestADeferralHoldsBackRepromptsAndHandoffs(t *testing.T) {
 	}
 }
 
-// Admission never stands in the way of a stop or a hold for a person.
 func TestADeferralLeavesStopsAndHolds(t *testing.T) {
 	setHost(t, true, 150)
 	w := newWorld(t, true, false)
@@ -91,8 +84,6 @@ func TestADeferralLeavesStopsAndHolds(t *testing.T) {
 	}
 }
 
-// The overload notice to an idle session with lanes running still goes: it
-// is how the session learns to wait.
 func TestTheOverloadNoticeGoesWhileDeferred(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Idle, ActiveChildren: 2})
@@ -102,7 +93,6 @@ func TestTheOverloadNoticeGoesWhileDeferred(t *testing.T) {
 	}
 }
 
-// Off admits at any load and suppresses host-overload notices; overloaded admits a busy computer.
 func TestTheAdmissionLevelIsThePersons(t *testing.T) {
 	pinAdmission(t, decide.DeferAtOff)
 	w := newWorld(t, true, false)
@@ -126,9 +116,6 @@ func TestTheAdmissionLevelIsThePersons(t *testing.T) {
 	}
 }
 
-// Toggling defer_at to off suppresses overload notices while off, still clears
-// the prior episode if load recovers, and never double-tells if load stayed
-// overloaded across high -> off -> high.
 func TestTheOverloadEpisodeClearsDuringDeferAtOffWhenLoadRecovers(t *testing.T) {
 	t.Run("recovers while off then tells again when re-enabled", func(t *testing.T) {
 		pinAdmission(t, decide.DeferAtHigh)
@@ -179,7 +166,6 @@ func TestTheOverloadEpisodeClearsDuringDeferAtOffWhenLoadRecovers(t *testing.T) 
 	})
 }
 
-// A load that cannot be read admits, and the check says so.
 func TestAnUnreadableLoadAdmits(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Idle})
@@ -191,8 +177,6 @@ func TestAnUnreadableLoadAdmits(t *testing.T) {
 	}
 }
 
-// The backstop: a send that reaches reserveSend while deferred is refused
-// before anything is recorded; a stop and a report are not.
 func TestReserveSendRefusesWhileDeferred(t *testing.T) {
 	w := newWorld(t, true, false)
 	tk := &tick{ctx: context.Background(), loop: w.cfg.Loop, now: t0, res: &Result{}}
@@ -212,8 +196,6 @@ func TestReserveSendRefusesWhileDeferred(t *testing.T) {
 	}
 }
 
-// A connectivity-outage verification probe waits while admission defers new
-// provider work, and runs on the first admitted check once load falls.
 func TestAdmissionDefersOutageVerificationProbe(t *testing.T) {
 	w, _, check := probeWorld(t, func() probe.Result { return probe.Result{OK: true} })
 	if r, _ := check(0, false); r.Network != "down" || len(w.probes) != 0 {

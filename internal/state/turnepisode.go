@@ -13,32 +13,14 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-// TurnEpisodeFileName records what the supervisor needs to tell that a
-// session worked and failed again between two checks, and how often that
-// started a new error episode. Like idle-repeat.json it is its own record,
-// not a field of state.json: a build that does not know it neither reads
-// nor rewrites it, so adding it changes no state format. A build without it
-// simply never starts such an episode; when a build with it runs again, a
-// turn seen before the gap still names a turn that started after that check.
 const TurnEpisodeFileName = "turn-episode.json"
 
-// TurnEpisodeVersion is the layout this build reads and writes. A record
-// with another version is not read.
 const TurnEpisodeVersion = 1
 
 const maxTurnEpisodeBytes = 4 << 10
 
 var turnKey = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
-// TurnEpisode is the content of TurnEpisodeFileName.
-//
-// ErrorTurnSeen is a short hash of the turn the latest errored check saw an
-// error end, "" when that check could not name it or no errored check has
-// been seen since the episode ended; ErrorTurnTarget is the target that
-// check observed. Restarted: the current episode has already been started
-// over once on this evidence; it is cleared only when the episode ends on
-// recovery evidence. Episodes counts those restarts and LastAt is when the
-// latest was, for status.
 type TurnEpisode struct {
 	Version         int       `json:"version"`
 	ErrorTurnSeen   string    `json:"errorTurnSeen,omitempty"`
@@ -62,10 +44,6 @@ func (r TurnEpisode) valid() error {
 	return nil
 }
 
-// LoadTurnEpisode reads the record; an empty one when there is none. A
-// record that cannot be read, is too large, has another version or is
-// malformed is an error: the caller then has no earlier turn to compare
-// with, which keeps the current episode.
 func LoadTurnEpisode(stateDir string) (TurnEpisode, error) {
 	f, err := snapshot.OpenRecord(filepath.Join(stateDir, TurnEpisodeFileName))
 	if errors.Is(err, os.ErrNotExist) {
@@ -92,7 +70,6 @@ func LoadTurnEpisode(stateDir string) (TurnEpisode, error) {
 	return r, nil
 }
 
-// SaveTurnEpisode replaces the record atomically.
 func SaveTurnEpisode(stateDir string, r TurnEpisode) error {
 	r.Version = TurnEpisodeVersion
 	if err := r.valid(); err != nil {

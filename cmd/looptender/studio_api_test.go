@@ -118,6 +118,7 @@ func newStudioWorld(t *testing.T, studioDir string) (studioWorld, *dockReader) {
 		t.Fatal(err)
 	}
 	t.Cleanup(h.studio.close)
+	h.studio.mount(h)
 	return studioWorld{h: h, session: session, port: port}, d
 }
 
@@ -226,8 +227,8 @@ func TestStudioPageStaysInsideItsDirectory(t *testing.T) {
 		}
 	}
 	none, _ := newStudioWorld(t, "")
-	if rec := none.request(http.MethodGet, "studio/", "", nil); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "--studio-dir") {
-		t.Errorf("no Studio files: %d %s", rec.Code, rec.Body)
+	if rec := none.request(http.MethodGet, "studio/", "", nil); rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Content-Type"), "text/html") {
+		t.Errorf("embedded Studio without a directory: %d %s", rec.Code, rec.Header())
 	}
 }
 

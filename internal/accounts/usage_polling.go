@@ -16,8 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-// Usage polling is a separate, opt-in record. Old catalog readers ignore it;
-// catalog/quota reads never create it or authorize provider access.
 const UsagePollingName = "usage-polling.json"
 
 type UsagePolling struct {
@@ -29,7 +27,7 @@ type UsagePoll struct {
 	ID         string     `json:"id"`
 	Revision   string     `json:"revision"`
 	Binding    string     `json:"binding"`
-	Executable string     `json:"executableStamp"` // digest of reviewed executable metadata and directory identities, never paths
+	Executable string     `json:"executableStamp"`
 	Grant      string     `json:"grant"`
 	NextAt     time.Time  `json:"nextAttemptAt"`
 	AttemptAt  *time.Time `json:"lastAttemptAt,omitempty"`
@@ -113,8 +111,6 @@ func UpdateUsagePolling(dir string, fn func(*UsagePolling) error) error {
 	return control.WritePrivateFile(filepath.Join(dir, UsagePollingName), append(raw, '\n'))
 }
 
-// UsagePollGuard serializes automatic batches across processes. The existing
-// CheckGuard independently excludes manual quota/login checks per selection.
 func UsagePollGuard(dir string) (*lock.Lock, error) {
 	if checkDir(dir) != nil || checkFile(filepath.Join(dir, "usage-poll-run.lock")) != nil {
 		return nil, ErrInvalid
@@ -122,7 +118,6 @@ func UsagePollGuard(dir string) (*lock.Lock, error) {
 	return lock.AcquireNamed(dir, "usage-poll-run")
 }
 
-// UsageSchedulerGuard elects one long-lived panel/dock scheduler per catalog.
 func UsageSchedulerGuard(dir string) (*lock.Lock, error) {
 	if checkDir(dir) != nil || checkFile(filepath.Join(dir, "usage-scheduler.lock")) != nil {
 		return nil, ErrInvalid
@@ -130,13 +125,9 @@ func UsageSchedulerGuard(dir string) (*lock.Lock, error) {
 	return lock.AcquireNamed(dir, "usage-scheduler")
 }
 
-// UsageUpdating is minimized scheduler evidence, separate from quota freshness.
 type UsageUpdating struct {
 	State  string     `json:"state"`
 	Text   string     `json:"text"`
 	NextAt *time.Time `json:"nextAttemptAt,omitempty"`
-	// Reason is, while waiting after failed reads, the last read's fixed
-	// reason code when it says the read itself worked but the provider gave
-	// no quota (quota_unavailable); empty otherwise.
-	Reason string `json:"reason,omitempty"`
+	Reason string     `json:"reason,omitempty"`
 }

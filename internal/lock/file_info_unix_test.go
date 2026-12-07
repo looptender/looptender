@@ -20,8 +20,6 @@ func TestFileInfoUsesHeldDescriptorAfterPathReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Deliberate noncooperating replacement verifies which file is inspected;
-	// it does not claim to fence path replacement or secure a transaction.
 	if err := os.Rename(path, path+".original"); err != nil {
 		t.Fatal(err)
 	}

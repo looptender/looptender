@@ -18,17 +18,8 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-// bb returns log events oldest first and pages forward with --after-seq, so
-// the newest events are only reachable by reading everything after a known
-// position. The cursor remembers that position and a running summary of the
-// events seen so far, so each tick reads only what is new.
-
 const pageSize = 500
 
-// Cursor is the persisted scan position and summary for one thread.
-// fallbackReason decodes BB's provider/modelFallback reason, a closed enum
-// ("refusal" or "provider"), and keeps only whether it is "refusal". No text
-// of the field is kept.
 type fallbackReason bool
 
 func (r *fallbackReason) UnmarshalJSON(b []byte) error {
@@ -37,108 +28,45 @@ func (r *fallbackReason) UnmarshalJSON(b []byte) error {
 }
 
 type Cursor struct {
-	RetrySchema    int    `json:"retrySchema,omitempty"`
-	ProviderThread string `json:"providerThread,omitempty"`
-	// HashRefs makes the summary keep a hash of the provider thread reference
-	// in place of the reference. It is set for a lane's summary, which must
-	// hold no identifier of the lane.
-	HashRefs bool `json:"hashRefs,omitempty"`
-	// hashRef is the keyed hash HashRefs uses. It is set by the lane scan.
-	hashRef         func(string) string
-	ChildOutcomeSeq int64  `json:"childOutcomeSeq,omitempty"`
-	Thread          string `json:"thread"`
-	LastSeq         int64  `json:"lastSeq"`
-	// LastMark is a lane summary's keyed hash of the event at LastSeq (its
-	// ID, seq, type and time). The next read starts one event earlier and
-	// must find the same event there, or the summary is read again from the
-	// start: a log that shrank or was renumbered never passes as unchanged.
-	LastMark string `json:"lastMark,omitempty"`
-	TurnSeq  int64  `json:"turnSeq,omitempty"` // latest turn start
-	// TurnRequests counts client/turn/requested events that are not a
-	// retry of an earlier request, and TurnStarts counts turn/started
-	// events, since the scan began. Only the type and the retry field are
-	// read. They are the idle spacing rule's turn facts.
-	TurnRequests int64 `json:"turnRequests,omitempty"`
-	TurnStarts   int64 `json:"turnStarts,omitempty"`
-	// CompletedNotices counts, among TurnRequests, the child outcome
-	// notices in which every lane completed and that started a turn of
-	// their own: the next request or turn start after the notice is a turn
-	// start. OpenOutcomeSeq is the sequence of the latest child outcome
-	// notice in which a lane failed or was interrupted. The idle spacing
-	// rule reads them so that a completion BB has already delivered with its
-	// own turn is not taken for a change; one queued into another turn, or
-	// followed by a retried request, stays one. A summary from before these
-	// fields has both at zero; the first notice it reads sets OpenOutcomeSeq
-	// from ChildOutcomeSeq, so the facts read the same way across the upgrade.
-	CompletedNotices int64 `json:"completedNotices,omitempty"`
-	OpenOutcomeSeq   int64 `json:"openOutcomeSeq,omitempty"`
-	// TurnStartedMs is BB's own createdAt of the latest turn/started event, in
-	// epoch milliseconds, unbounded. It is compared only with other BB times.
-	TurnStartedMs int64 `json:"turnStartedMs,omitempty"`
-	// TurnRequestKey is a hash (requestKey) of the requestId of the latest
-	// turn request, the request BB's retry plugin names when that turn
-	// fails. Empty when that request carried no requestId, when the latest
-	// request was of an older kind without one, and for a summary made before
-	// this field: then no plugin decision can be matched to the failure.
-	TurnRequestKey string       `json:"turnRequestKey,omitempty"`
-	Error          *errorSignal `json:"error,omitempty"`   // latest error since that turn started
-	Blocked        bool         `json:"blocked,omitempty"` // latest rate-limit window blocked
-	ResetsAt       time.Time    `json:"resetsAt,omitempty"`
-	// Window is the blocked window that resets at ResetsAt.
-	Window decide.LimitWindow `json:"window,omitempty"`
-	// Model is the model of the latest turn request (client/turn/requested
-	// execution.model), when it is a plain model name.
-	Model   string            `json:"model,omitempty"`
-	Pending map[string]string `json:"pending,omitempty"` // interaction id -> "pending"
-	// LastEventAt is the bounded time of the newest event that is not
-	// requested input (client/...), and
-	// ScannedAt the local time of the last complete scan. See eventTime.
-	LastEventAt time.Time `json:"lastEventAt,omitempty"`
-	// TurnEndedAt is BB's own createdAt of the latest turn/completed event,
-	// whatever its status. Zero when that event carried no usable time or
-	// one after the scan that read it, once a later turn has started, and
-	// for a summary made before this field. Diagnostic only.
-	TurnEndedAt time.Time `json:"turnEndedAt,omitempty"`
-	ScannedAt   time.Time `json:"scannedAt,omitempty"`
-	// AnsweringRequest is set by requested input and cleared by the next
-	// event that is thread activity. While it is set, the first
-	// provider/unhandled event is BB's answer to that request and is not
-	// activity. It is saved because a scan can end between the two.
-	AnsweringRequest bool `json:"answeringRequest,omitempty"`
-	// TurnStartSeq is the sequence of the latest turn/started event, and so
-	// names the current turn. OpenTools are the tool items that turn started
-	// and has not completed, by a hash of the item ID (itemKey). ToolsUncertain says the bookkeeping
-	// cannot be trusted for this turn: an item without an ID or type, an item
-	// type not recognised, or more open items than are kept. A turn with an
-	// open or uncertain tool item is waiting on a tool, not on the model.
-	TurnStartSeq int64 `json:"turnStartSeq,omitempty"`
-	// OutputTurnSeq is TurnStartSeq when that turn has produced agent
-	// output: an agentMessage delta, or an item the model started other than
-	// a userMessage, on the turn's own provider thread. Any other value,
-	// including zero in a summary made before this field, says nothing about
-	// the current turn's output. Only event types and IDs are read.
-	OutputTurnSeq int64 `json:"outputTurnSeq,omitempty"`
-	// FallbackSeq is the sequence of the latest provider/modelFallback event
-	// whose reason is refusal: the provider answered with another model after
-	// the requested one declined. Only the sequence is kept.
-	FallbackSeq    int64           `json:"fallbackSeq,omitempty"`
-	OpenTools      map[string]bool `json:"openTools,omitempty"`
-	ToolsUncertain bool            `json:"toolsUncertain,omitempty"`
+	RetrySchema      int    `json:"retrySchema,omitempty"`
+	ProviderThread   string `json:"providerThread,omitempty"`
+	HashRefs         bool   `json:"hashRefs,omitempty"`
+	hashRef          func(string) string
+	ChildOutcomeSeq  int64              `json:"childOutcomeSeq,omitempty"`
+	Thread           string             `json:"thread"`
+	LastSeq          int64              `json:"lastSeq"`
+	LastMark         string             `json:"lastMark,omitempty"`
+	TurnSeq          int64              `json:"turnSeq,omitempty"`
+	TurnRequests     int64              `json:"turnRequests,omitempty"`
+	TurnStarts       int64              `json:"turnStarts,omitempty"`
+	CompletedNotices int64              `json:"completedNotices,omitempty"`
+	OpenOutcomeSeq   int64              `json:"openOutcomeSeq,omitempty"`
+	TurnStartedMs    int64              `json:"turnStartedMs,omitempty"`
+	TurnRequestKey   string             `json:"turnRequestKey,omitempty"`
+	Error            *errorSignal       `json:"error,omitempty"`
+	Blocked          bool               `json:"blocked,omitempty"`
+	ResetsAt         time.Time          `json:"resetsAt,omitempty"`
+	Window           decide.LimitWindow `json:"window,omitempty"`
+	Model            string             `json:"model,omitempty"`
+	Pending          map[string]string  `json:"pending,omitempty"`
+	LastEventAt      time.Time          `json:"lastEventAt,omitempty"`
+	TurnEndedAt      time.Time          `json:"turnEndedAt,omitempty"`
+	ScannedAt        time.Time          `json:"scannedAt,omitempty"`
+	AnsweringRequest bool               `json:"answeringRequest,omitempty"`
+	TurnStartSeq     int64              `json:"turnStartSeq,omitempty"`
+	OutputTurnSeq    int64              `json:"outputTurnSeq,omitempty"`
+	FallbackSeq      int64              `json:"fallbackSeq,omitempty"`
+	OpenTools        map[string]bool    `json:"openTools,omitempty"`
+	ToolsUncertain   bool               `json:"toolsUncertain,omitempty"`
 }
 
-// modelItems are items the model itself produces; an open one is the model
-// answering, or failing to. toolItems are items that run outside the model
-// and end with their own completion. The types are those a real BB 0.48 log
-// records. Any other type makes the turn's bookkeeping uncertain.
 var (
 	modelItems = map[string]bool{"reasoning": true, "agentMessage": true, "userMessage": true}
 	toolItems  = map[string]bool{"commandExecution": true, "fileRead": true, "fileChange": true, "toolCall": true, "backgroundTask": true, "webSearch": true, "mcpToolCall": true}
 )
 
-// maxOpenTools bounds the open tool items kept for one turn.
 const maxOpenTools = 64
 
-// trackItem keeps the turn's open tool items.
 func (c *Cursor) trackItem(e event) {
 	var d struct {
 		ProviderThread string `json:"providerThreadId"`
@@ -152,10 +80,10 @@ func (c *Cursor) trackItem(e event) {
 		return
 	}
 	if d.ProviderThread != "" && c.ProviderThread != "" && d.ProviderThread != c.ProviderThread {
-		return // another provider thread's item
+		return
 	}
 	if e.Type != "item/started" {
-		delete(c.OpenTools, itemKey(d.Item.ID)) // a completion of an item never seen closes nothing
+		delete(c.OpenTools, itemKey(d.Item.ID))
 		return
 	}
 	switch {
@@ -172,32 +100,21 @@ func (c *Cursor) trackItem(e event) {
 	}
 }
 
-// itemKey names an open tool item in the cursor by a hash of its ID, so no
-// item ID is kept between checks.
 func itemKey(id string) string {
 	sum := sha256.Sum256([]byte(id))
 	return hex.EncodeToString(sum[:12])
 }
 
-// ref returns a provider reference as the summary keeps it: as given, or as a
-// short hash when HashRefs is set.
 func (c *Cursor) ref(id string) string {
 	if !c.HashRefs || id == "" {
 		return id
 	}
 	if c.hashRef == nil {
-		return "h:" // no key to hash with: keep nothing rather than the reference
+		return "h:"
 	}
 	return "h:" + c.hashRef(id)
 }
 
-// eventTime bounds BB's createdAt for an event by what this supervisor knows
-// locally. It is never later than seenAt, the scan that read the event, so a
-// source clock running ahead cannot keep evidence fresh. It is never earlier
-// than the previous complete scan, which did not contain the event, so a
-// source clock running behind (a remote BB host) cannot age evidence early.
-// The first scan of a log has no earlier scan, so old events keep their own
-// time there. A missing or unusable createdAt is the scan time.
 func (c *Cursor) eventTime(e event, seenAt time.Time) time.Time {
 	t := e.time()
 	if t.IsZero() || t.After(seenAt) {
@@ -205,7 +122,7 @@ func (c *Cursor) eventTime(e event, seenAt time.Time) time.Time {
 	}
 	if !c.ScannedAt.IsZero() && t.Before(c.ScannedAt) {
 		t = c.ScannedAt
-		if t.After(seenAt) { // the local clock moved backwards between scans
+		if t.After(seenAt) {
 			t = seenAt
 		}
 	}
@@ -218,29 +135,20 @@ type errorSignal struct {
 	Class      decide.ErrorClass `json:"class"`
 	WillRetry  bool              `json:"willRetry,omitempty"`
 	RetryKnown bool              `json:"retryKnown,omitempty"`
-	// At is the bounded event time (see Cursor.eventTime). For a retry notice
-	// it is what the freshness interval is measured from. Zero only in a
-	// summary saved before signals carried a time.
-	At time.Time `json:"at,omitempty"`
+	At         time.Time         `json:"at,omitempty"`
 }
 
 type event struct {
-	// ID is BB's event ID. Only a lane summary's identity mark uses it,
-	// hashed with the seq, type and time.
-	ID   json.RawMessage `json:"id"`
-	Seq  int64           `json:"seq"`
-	Type string          `json:"type"`
-	Data json.RawMessage `json:"data"`
-	// CreatedAt is Unix milliseconds in BB. It is decoded leniently so an
-	// unexpected shape loses only the event time, never the whole scan.
+	ID        json.RawMessage `json:"id"`
+	Seq       int64           `json:"seq"`
+	Type      string          `json:"type"`
+	Data      json.RawMessage `json:"data"`
 	CreatedAt json.RawMessage `json:"createdAt"`
 }
 
-// minEventMillis and maxEventMillis reject values that are not plausible Unix
-// millisecond timestamps (seconds, microseconds, zero or negative numbers).
 const (
-	minEventMillis = int64(1_000_000_000_000) // 2001-09-09
-	maxEventMillis = int64(9_999_999_999_999) // 2286-11-20
+	minEventMillis = int64(1_000_000_000_000)
+	maxEventMillis = int64(9_999_999_999_999)
 )
 
 func (e event) time() time.Time {
@@ -251,21 +159,9 @@ func (e event) time() time.Time {
 	return time.UnixMilli(ms).UTC()
 }
 
-// apply folds one event into the summary. seenAt is the local scan time.
 func (c *Cursor) apply(e event, seenAt time.Time) {
 	c.LastSeq = e.Seq
 	when := c.eventTime(e, seenAt)
-	// Requested input (a person's message, a child notice, this supervisor's
-	// own nudge) says nothing about whether the turn is alive. Neither does
-	// BB's acknowledgement of it: every client/turn/requested is followed
-	// within milliseconds by a turn/input/accepted, which BB logs even into a
-	// turn that is dead or about to fail.
-	// A real thread logs a third event per request, provider/unhandled. That
-	// one, the first to follow a request with no thread activity in between,
-	// does not count either. Any other provider/unhandled does, as before: an
-	// event BB could not interpret is still the thread doing something, and
-	// calling a live turn silent would queue a nudge into it. It never
-	// clears a notice: it is not evidence that the turn recovered.
 	switch {
 	case strings.HasPrefix(e.Type, "client/"):
 		c.AnsweringRequest = true
@@ -290,7 +186,6 @@ func (c *Cursor) apply(e event, seenAt time.Time) {
 	}
 	switch {
 	case e.Type == "client/turn/requested":
-		// Input can be queued behind a reconnecting turn; it is not recovery.
 		c.TurnSeq = e.Seq
 		if m := requestModel(e); m != "" {
 			c.Model = m
@@ -300,21 +195,11 @@ func (c *Cursor) apply(e event, seenAt time.Time) {
 		}
 		c.TurnRequestKey = requestKey(e)
 	case e.Type == "client/thread/start" || e.Type == "client/turn/start":
-		// BB still counts these older request kinds as a turn request when
-		// they carry input. They name no requestId this code reads, so a
-		// decision after one cannot be matched to it. Their input is message
-		// text and is not read, so one without input clears the key too:
-		// that only makes the decision unknown.
 		c.TurnRequestKey = ""
 	case e.Type == "turn/started":
-		// A completed notice counts only once it has a turn of its own: this
-		// start follows it with no other request in between, retried or not.
-		// A retried request's start is not the notice's, and a notice that
-		// never gets its own turn is never counted, so it stays a change.
 		if c.TurnSeq != 0 && c.TurnSeq == c.ChildOutcomeSeq && c.ChildOutcomeSeq != c.OpenOutcomeSeq {
 			c.CompletedNotices++
 		}
-		// A new turn makes earlier errors stale.
 		c.TurnSeq, c.Error = e.Seq, nil
 		c.TurnStarts++
 		c.TurnStartSeq, c.OpenTools, c.ToolsUncertain = e.Seq, nil, false
@@ -348,23 +233,11 @@ func (c *Cursor) apply(e event, seenAt time.Time) {
 		}
 	case e.Type == "item/agentMessage/delta" || e.Type == "item/started" || e.Type == "turn/completed":
 		if e.Type == "turn/completed" {
-			// The event's own time, or none. Unlike the times above it is
-			// not bounded by the scans: a missing or implausible time, or
-			// one after this scan, would otherwise become the scan time and
-			// read as a turn that ended just now.
 			c.TurnEndedAt = time.Time{}
 			if at := e.time(); !at.IsZero() && !at.After(seenAt) {
 				c.TurnEndedAt = at
 			}
 		}
-		// Consume event metadata only. A new item the model produced is the
-		// model answering again: a provider that recovers straight into a
-		// tool call starts a tool item and may not write a message for a long
-		// time. A userMessage item is input, which BB can log as a started
-		// item, and is not the model answering.
-		// Output from a tool that was already running can continue
-		// independently of a disconnected model stream and is deliberately
-		// not a recovery signal.
 		var d struct {
 			ProviderThread string `json:"providerThreadId"`
 			ItemID         string `json:"itemId"`
@@ -392,8 +265,6 @@ func (c *Cursor) apply(e event, seenAt time.Time) {
 		case e.Type == "turn/completed" && d.Status == "completed":
 			c.Error = nil
 		case e.Type == "turn/completed" && (d.Status == "failed" || d.Status == "interrupted"):
-			// The scan may still fail on a later page. Do not mutate the cached
-			// summary through its shared pointer before the scan is committed.
 			ended := *c.Error
 			ended.WillRetry, ended.RetryKnown = false, true
 			c.Error = &ended
@@ -482,12 +353,6 @@ func (a *Adapter) saveCursor(c Cursor) bool {
 	return true
 }
 
-// setError records a later error of the current turn. A refusal or a
-// restriction stays for the rest of the turn: a later error event, such as a
-// rate limit the provider reports after declining, does not replace it, so a
-// declined turn cannot be read as a limit and handed off. A restriction also
-// outranks a refusal. A new turn clears it, and so does the model
-// answering again in this turn (see the recovery events above).
 func (c *Cursor) setError(sig *errorSignal) {
 	if c.Error != nil && adapter.Prefer(c.Error.Class, sig.Class) == c.Error.Class && decide.Declined(c.Error.Class) && c.Error.Class != sig.Class {
 		return
@@ -495,32 +360,18 @@ func (c *Cursor) setError(sig *errorSignal) {
 	c.Error = sig
 }
 
-// summarySchema versions how a summary is derived from the log. 2: a
-// forbidden or declined provider error is its own class, so a summary that
-// cached such an error as auth is derived again.
 const summarySchema = 2
 
-// scan reads every event after the cursor and returns the updated summary.
-// ok is false when the log could not be read; the summary is then stale.
 func (a *Adapter) scan(ctx context.Context) (Cursor, bool) {
 	c := a.loadCursor()
 	if c.RetrySchema != summarySchema {
-		// Rebuild old summaries once: they may have consumed recovery events or
-		// cleared errors on queued input, and they keep the error class as it
-		// was derived when the event was read. PollWake retains the old
-		// LastSeq as its delivery watermark, so this scan cannot replay old
-		// child notices.
 		c = Cursor{Thread: a.cfg.Thread, RetrySchema: summarySchema}
 	}
 	seenAt := a.now().UTC()
 	if c.LastSeq > 0 && c.LastEventAt.IsZero() {
-		// A summary saved before event times were kept: age it from this scan,
-		// so it is bounded without rereading the log.
 		c.LastEventAt = seenAt
 	}
 	if c.Error != nil && c.Error.At.IsZero() {
-		// Likewise for its error signal. Copy, because the cached summary
-		// shares this pointer and the scan may still fail.
 		aged := *c.Error
 		aged.At = seenAt
 		c.Error = &aged
@@ -546,14 +397,11 @@ func (a *Adapter) scan(ctx context.Context) (Cursor, bool) {
 			return c, a.saveCursor(c)
 		}
 	}
-	return c, false // An incomplete scan must not authorize an early check.
+	return c, false
 }
 
-// retriedRequest reports whether a turn request is a provider's retry of an
-// earlier one, from its structured retryOfRequestId field only.
 var requestModelName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$`)
 
-// requestModel is the model a turn request ran with, or "".
 func requestModel(e event) string {
 	var d struct {
 		Execution struct {
@@ -566,8 +414,6 @@ func requestModel(e event) string {
 	return d.Execution.Model
 }
 
-// requestKey is a hash of a turn request's requestId, or "" when it has
-// none. Only the hash is kept between checks.
 func requestKey(e event) string {
 	var d struct {
 		RequestID string `json:"requestId"`
@@ -578,7 +424,6 @@ func requestKey(e event) string {
 	return requestIDKey(d.RequestID)
 }
 
-// requestIDKey hashes a request ID the way the summary keeps it.
 func requestIDKey(id string) string {
 	sum := sha256.Sum256([]byte("request\x00" + id))
 	return hex.EncodeToString(sum[:12])

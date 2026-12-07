@@ -253,6 +253,9 @@ func TestCortexCheckTurnWorktreeFindsMainCheckout(t *testing.T) {
 }
 
 func TestCortexHookPrintClaudeCode(t *testing.T) {
+	root := t.TempDir()
+	isolateTestUserDir(t, root)
+	t.Chdir(root)
 	code, out, _ := runCLIForCortexInitTest("cortex", "hook", "print", "claude-code")
 	var snippet struct {
 		Hooks struct {
@@ -276,6 +279,59 @@ func TestCortexHookPrintClaudeCode(t *testing.T) {
 	}
 	if code, _, _ := runCLIForCortexInitTest("cortex", "hook", "print", "other-harness"); code != exitUsage {
 		t.Fatalf("unknown harness: %d", code)
+	}
+}
+
+func TestCortexHookPrintClaudeCodeCombined(t *testing.T) {
+	f := newCheckTurnFixture(t)
+	type hookEntry struct {
+		Matcher string `json:"matcher"`
+		Hooks   []struct {
+			Command string `json:"command"`
+		} `json:"hooks"`
+	}
+	parse := func(out string) map[string][]hookEntry {
+		var snippet struct {
+			Hooks map[string][]hookEntry `json:"hooks"`
+		}
+		if err := json.Unmarshal([]byte(out), &snippet); err != nil {
+			t.Fatalf("snippet %q: %v", out, err)
+		}
+		return snippet.Hooks
+	}
+	code, out, errOut := runCLIForCortexInitTest("cortex", "hook", "print", "claude-code", "--slug", "example-svc")
+	hooks := parse(out)
+	if code != exitOK || errOut != "" || len(hooks) != 2 || len(hooks["Stop"]) != 1 || len(hooks["PostToolUse"]) != 1 {
+		t.Fatalf("combined: %d %q %q", code, out, errOut)
+	}
+	if got := hooks["PostToolUse"][0]; got.Matcher != cortexUsageHookSettings("example-svc")["hooks"].(map[string]any)["PostToolUse"].([]any)[0].(map[string]any)["matcher"] || got.Hooks[0].Command != "looptender cortex usage hook --slug example-svc 2>/dev/null || true" {
+		t.Fatalf("usage hook %+v", got)
+	}
+
+	t.Chdir(f.repo)
+	code, out, errOut = runCLIForCortexInitTest("cortex", "hook", "print", "claude-code")
+	hooks = parse(out)
+	if code != exitOK || errOut != "" || hooks["Stop"][0].Hooks[0].Command != "looptender cortex check-turn --hook claude-code-stop 2>/dev/null || true" || len(hooks["PostToolUse"]) != 1 || hooks["PostToolUse"][0].Hooks[0].Command != "looptender cortex usage hook --slug example-svc 2>/dev/null || true" {
+		t.Fatalf("registered working directory: %d %q %q", code, out, errOut)
+	}
+
+	cfg := filepath.Join(t.TempDir(), "looptender.yaml")
+	code, out, _ = runCLIForCortexInitTest("cortex", "hook", "print", "claude-code", "-c", cfg, "--slug", "example-svc")
+	hooks = parse(out)
+	if code != exitOK || !strings.Contains(hooks["Stop"][0].Hooks[0].Command, " -c ") || strings.Contains(hooks["Stop"][0].Hooks[0].Command, "--slug") || len(hooks["PostToolUse"]) != 1 {
+		t.Fatalf("config with slug: %d %q", code, out)
+	}
+	code, out, errOut = runCLIForCortexInitTest("cortex", "hook", "print", "claude-code", "-c", cfg)
+	hooks = parse(out)
+	if code != exitOK || len(hooks) != 1 || len(hooks["Stop"]) != 1 || !strings.Contains(errOut, "usage hook is left out") {
+		t.Fatalf("config without slug, in a registered checkout: %d %q %q", code, out, errOut)
+	}
+
+	t.Chdir(t.TempDir())
+	code, out, errOut = runCLIForCortexInitTest("cortex", "hook", "print", "claude-code")
+	hooks = parse(out)
+	if code != exitOK || len(hooks) != 1 || len(hooks["Stop"]) != 1 || !strings.Contains(errOut, "usage hook is left out") {
+		t.Fatalf("unregistered working directory: %d %q %q", code, out, errOut)
 	}
 }
 

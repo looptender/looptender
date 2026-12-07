@@ -60,7 +60,7 @@ func TestNoProgressAcrossTurnsRecoveryAndTargets(t *testing.T) {
 			if len(w.probes) != probes {
 				t.Fatal("probed after no-progress limit")
 			}
-			progressTick(t, w, t0.Add(2*time.Hour), "changed") // Existing hold wins even over new Git changes.
+			progressTick(t, w, t0.Add(2*time.Hour), "changed")
 			if strings.Count(w.reportTypes(), "await_user") != 1 {
 				t.Fatal("repeated report")
 			}
@@ -91,8 +91,6 @@ func TestNoProgressEvidencePrecedesProviderAndSurvivesLostHistory(t *testing.T) 
 	if _, err := Tick(context.Background(), w.cfg, opts); err == nil {
 		t.Fatal("expected provider failure")
 	}
-	// A failed adapter build is now a recorded check. Lose the diagnostic
-	// history anyway: the allowance evidence must not depend on it.
 	st, _ := state.Load(w.dir)
 	if st.LastCheck == nil || st.LastCheck.Outcome != "failed" || st.FailedChecks != 1 {
 		t.Fatalf("failed check not recorded: %+v", st.LastCheck)
@@ -249,10 +247,6 @@ func TestNoProgressPollEvidenceGates(t *testing.T) {
 	}
 }
 
-// The no-progress flag's window starts at ProgressChangedAt: the first
-// fingerprint is a baseline, a credit for time in which nothing could make
-// progress moves the timeout's LastProgressAt but not it, and a verified
-// change sets it.
 func TestProgressChangedAtIsTheUncreditedChangeTime(t *testing.T) {
 	w := newWorld(t, true, false)
 	progressTick(t, w, t0, "same")
@@ -260,7 +254,6 @@ func TestProgressChangedAtIsTheUncreditedChangeTime(t *testing.T) {
 	if err != nil || !st.ProgressChangedAt.Equal(t0) || !st.ProgressBaseline {
 		t.Fatalf("first fingerprint: %+v %v", st, err)
 	}
-	// A credit never passes the latest observation, so observe once more.
 	progressTick(t, w, t0.Add(25*time.Minute), "same")
 	p, err := state.LoadProgress(w.dir)
 	if err != nil || p == nil {
@@ -283,8 +276,6 @@ func TestProgressChangedAtIsTheUncreditedChangeTime(t *testing.T) {
 	if st, _ = state.Load(w.dir); !st.ProgressChangedAt.Equal(t0.Add(40 * time.Minute)) {
 		t.Fatalf("an unchanged check moved it: %v", st.ProgressChangedAt)
 	}
-	// A state from before the field, with a fingerprint already recorded:
-	// the next check starts a baseline rather than claiming a change.
 	st.ProgressChangedAt, st.ProgressBaseline = time.Time{}, false
 	if err := state.Save(w.dir, st); err != nil {
 		t.Fatal(err)

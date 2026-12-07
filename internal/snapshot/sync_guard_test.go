@@ -12,21 +12,14 @@ import (
 	"github.com/looptender/looptender/internal/testexec"
 )
 
-// The packages whose tests skip the flush, each with the file that says so.
-// Adding one is a decision: a package that tests durability, or that runs
-// the built binary, must not be here. Update "Slow test packages" in
-// docs/testing.md with it.
 var skipsTheFlush = []string{
 	"cmd/looptender/sync_test.go",
 	"internal/supervise/sync_test.go",
 }
 
-// Only the listed _test.go files may call SkipSyncInTests. No file that is
-// compiled into a command may mention it.
 func TestOnlyNamedTestFilesSkipTheFlush(t *testing.T) {
 	root := filepath.Join("..", "..")
 	allowed := map[string]bool{
-		// The definition, its own tests, and the probe that shows it panics.
 		"internal/snapshot/sync.go":                     true,
 		"internal/snapshot/sync_test.go":                true,
 		"internal/snapshot/sync_guard_test.go":          true,
@@ -51,9 +44,6 @@ func TestOnlyNamedTestFilesSkipTheFlush(t *testing.T) {
 			if name := d.Name(); name == ".git" || name == "node_modules" {
 				return filepath.SkipDir
 			}
-			// Another copy of the source, such as a test bundle unpacked
-			// inside the checkout, is a module of its own and is not built
-			// from here.
 			if path != root {
 				if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
 					return filepath.SkipDir
@@ -73,8 +63,6 @@ func TestOnlyNamedTestFilesSkipTheFlush(t *testing.T) {
 		if strings.Contains(string(body), "SkipSyncInTests") {
 			found = append(found, rel)
 		}
-		// The flag itself has one writer. Naming it anywhere else, for
-		// example in a go:linkname directive, is a way round the function.
 		if strings.Contains(string(body), "skipSync") && !flagFiles[rel] {
 			t.Errorf("%s names the skipSync flag. Only internal/snapshot/sync.go may read or set it.", rel)
 		}
@@ -101,15 +89,10 @@ func TestOnlyNamedTestFilesSkipTheFlush(t *testing.T) {
 	}
 }
 
-// An ordinary build, like the keepgoing command's, cannot skip the flush:
-// the call panics, and the flush is attempted before and after it. The
-// environment and arguments a test binary would see make no difference.
 func TestFlushCannotBeSkippedOutsideATestBinary(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("not run: building an ordinary program needs the Go toolchain, which is not on PATH (as in the test bundle for machines without Go)")
 	}
-	// Built and run once through testexec, so the host's first-run check of
-	// a new file is passed before the cases below depend on it.
 	d, err := testexec.NewDir(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

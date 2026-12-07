@@ -59,8 +59,6 @@ func TestLocalControlWire(t *testing.T) {
 			t.Fatal("invalid local encoding admitted")
 		}
 	}
-	// Both the valid tagged form and local claims stripped of their outer tag
-	// refuse generic writes before their callback.
 	for _, s := range []string{wire, payload} {
 		p := filepath.Join(dir, FileName)
 		if err := os.WriteFile(p, []byte(s), 0600); err != nil {

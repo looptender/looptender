@@ -2,11 +2,6 @@ package control
 
 import "errors"
 
-// CheckAssignmentCompletion is a local evidence precondition, never proof that
-// the whole objective is complete. r must come from strict LoadAssignments;
-// caller separately supplies the whole-objective attestation.
-// Previously completed acknowledged rows may be absent after explicit review;
-// unfinished and unknown obligations must never disappear by inference.
 func CheckAssignmentCompletion(r *AssignmentRecord, b AssignmentBinding, id string, revision uint64) error {
 	if r == nil || r.ID != id || len(r.Revisions) == 0 {
 		return ErrAssignment

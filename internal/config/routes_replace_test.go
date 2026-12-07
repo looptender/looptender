@@ -10,9 +10,6 @@ import (
 	snapfile "github.com/looptender/looptender/internal/snapshot"
 )
 
-// A loop's check of its loaded sources reads the standard list while it may
-// be replaced. On Windows that read must not block the rename, nor fail
-// because a rename is in progress.
 func TestRouteEditSourceCheckDoesNotBlockReplacement(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, RoutesFileName)

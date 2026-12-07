@@ -8,8 +8,6 @@ import (
 	"syscall"
 )
 
-// VolumeID names the volume that holds dir, so readings of loops on one
-// volume can be told as one; "" when it cannot be read.
 func VolumeID(dir string) string {
 	info, err := os.Stat(dir)
 	if err != nil {

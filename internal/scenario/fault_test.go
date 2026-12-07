@@ -14,11 +14,8 @@ import (
 	"time"
 )
 
-// runtimeDir is the loop's state directory.
 func (w *World) runtimeDir() string { return filepath.Join(filepath.Dir(w.Config), "state") }
 
-// killAfter makes the stand-in bb kill the keepgoing process that runs
-// `thread <command>`, once that command has done its work and answered.
 func (w *World) killAfter(command string) {
 	w.t.Helper()
 	if err := os.WriteFile(filepath.Join(w.world, "kill."+command), nil, 0o600); err != nil {
@@ -26,8 +23,6 @@ func (w *World) killAfter(command string) {
 	}
 }
 
-// killBefore makes the stand-in bb kill the keepgoing process that runs
-// `thread <command>` next, before the command does anything.
 func (w *World) killBefore(command string) {
 	w.t.Helper()
 	if err := os.WriteFile(filepath.Join(w.world, "killbefore."+command), nil, 0o600); err != nil {
@@ -35,7 +30,6 @@ func (w *World) killBefore(command string) {
 	}
 }
 
-// failingTurns makes every turn of the thread end in an unclassified error.
 func failingTurns(th *Thread) {
 	fail := func(th *Thread) {
 		th.Event("provider/error", map[string]any{"willRetry": false, "errorInfo": map[string]any{"category": "unknown", "httpStatusCode": nil, "providerCode": "unknown"}})
@@ -45,7 +39,6 @@ func failingTurns(th *Thread) {
 	fail(th)
 }
 
-// killedTick runs one check that is expected to be killed partway.
 func (w *World) killedTick(label string) *Step {
 	w.t.Helper()
 	r := w.Run("tick", "-c", w.Config, "--now", w.stamp())
@@ -66,17 +59,6 @@ func reprompts(s *Step) int {
 	return st.State.Reprompts
 }
 
-// TestFaultKilledCheck kills the supervisor partway through a check, right
-// after it has done something outside itself and before the check is saved,
-// and restarts it one minute later. A restart must not lose a hold and must
-// not do again what the killed check did.
-//
-// The points a test can reach from outside are the ones next to an external
-// effect: the stand-in bb kills its caller after a command has answered, and
-// the webhook receiver kills it while a report is being delivered. Between a
-// send and the end of the check keepgoing saves state.json, the run graph,
-// the run log and the incident journal, in that order, so "after the send" is
-// before all of them and "during the report" is after state.json.
 func TestFaultKilledCheck(t *testing.T) {
 	t.Parallel()
 
@@ -122,7 +104,7 @@ func TestFaultKilledCheck(t *testing.T) {
 		w.Control("enable")
 		th := w.Thread(primaryThread)
 		w.Advance(time.Minute)
-		w.Tick() // wakes it; the turn is running
+		w.Tick()
 		w.Control("stop")
 		w.killAfter("stop")
 		w.Advance(time.Minute)
@@ -131,9 +113,6 @@ func TestFaultKilledCheck(t *testing.T) {
 		w.Advance(time.Minute)
 		s = w.Tick()
 		w.Check(s, "the stop hold is kept", holds(s, "stop"))
-		// The restart cannot tell a stop made from one recorded and then not
-		// made, so it sends the stop again, once: a second stop is harmless,
-		// and taking an unmade stop as made would break "stop wins".
 		w.Check(s, "the stop is sent again at most once", check(bbCommands(s, "stop") <= 1, "the restart sent the stop %d times", bbCommands(s, "stop")))
 		_ = th
 	})
@@ -144,7 +123,7 @@ func TestFaultKilledCheck(t *testing.T) {
 		w.Init("await_user", "stop")
 		w.Control("enable")
 		w.Advance(time.Minute)
-		w.Tick() // wakes it; the turn is running
+		w.Tick()
 		w.Control("stop")
 		w.killBefore("stop")
 		w.Advance(time.Minute)
@@ -152,7 +131,6 @@ func TestFaultKilledCheck(t *testing.T) {
 		w.Check(s, "the stop was recorded and not made", check(bbCommands(s, "stop") == 0, "bb thread stop ran %d times", bbCommands(s, "stop")))
 		w.Advance(time.Minute)
 		s = w.Tick()
-		// A stop is never taken as made from its record.
 		w.Check(s, "the restart makes the stop", all(holds(s, "stop"), check(bbCommands(s, "stop") == 1, "bb thread stop ran %d times", bbCommands(s, "stop"))))
 	})
 
@@ -172,8 +150,6 @@ func TestFaultKilledCheck(t *testing.T) {
 		w.Check(s, "the brief was sent", sentExactly(s, Send{Kind: "tell", Thread: altThread, Mode: "auto"}))
 		w.Advance(time.Minute)
 		s = w.Tick()
-		// The fallback may have the task: a person looks before anything
-		// else is sent to either conversation.
 		w.Check(s, "the restart holds for a person and sends nothing", all(
 			action(s, "await_user"), holds(s, "awaitingUser"), nothingSent(s),
 			reasonHas(s, "a handoff brief to "+altCandidate+" may have been delivered. Check that conversation"),
@@ -207,8 +183,6 @@ func TestFaultKilledCheck(t *testing.T) {
 		w.Check(s, "the switch-back brief was sent", sentExactly(s, Send{Kind: "tell", Thread: primaryThread, Mode: "auto"}))
 		w.Advance(time.Minute)
 		s = w.Tick()
-		// The primary may have the task now: waking the fallback, or briefing
-		// the primary again, could leave two conversations on it.
 		w.Check(s, "the restart holds for a person and sends nothing", all(
 			action(s, "await_user"), holds(s, "awaitingUser"), nothingSent(s),
 			reasonHas(s, "a switch-back brief to primary may have been delivered. Check that conversation"),
@@ -237,17 +211,12 @@ func TestFaultKilledCheck(t *testing.T) {
 		w.Check(s, "the interrupted send was counted against the allowance before it was made", check(used() == 1, "allowance used %d, want 1", used()))
 	})
 
-	// killDuringReport runs one check and kills it as a report of the given
-	// type arrives at the receiver.
 	killDuringReport := func(w *World, typ, label string) *Step {
 		cmd := exec.Command(keepgoingBin, "tick", "-c", w.Config, "--now", w.stamp())
 		cmd.Dir = w.Root
 		cmd.Env = append(append([]string{}, w.env...), "BB_THREAD_ID=")
 		var out, errb bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &errb
-		// The receiver runs on its own goroutine: it must not touch cmd,
-		// which this goroutine starts and waits on. It kills the process by
-		// its pid, through a Process of its own.
 		var pid atomic.Int64
 		w.Hooks.OnReport(func(got string) {
 			if got != typ {
@@ -283,8 +252,6 @@ func TestFaultKilledCheck(t *testing.T) {
 		w.Advance(time.Minute)
 		s := w.Tick()
 		w.Check(s, "the one re-prompt allowed", all(action(s, "reprompt"), sentExactly(s, Send{Kind: "retry", Thread: primaryThread})))
-		// The next check after the backoff holds for a person, saves the
-		// hold, and reports it; it is killed while the report arrives.
 		w.Advance(11 * time.Minute)
 		s = killDuringReport(w, "keepgoing.await_user", "killed while reporting the hold")
 		w.Check(s, "the hold was saved before its report", all(holds(s, "awaitingUser"), nothingSent(s), reported(s, "keepgoing.await_user")))
@@ -299,8 +266,6 @@ func TestFaultKilledCheck(t *testing.T) {
 		w := NewWorld(t, scenarioStart)
 		w.Init("await_user")
 		w.Control("enable")
-		// A question on the supervised thread: the check reports it and
-		// sends nothing; it raises no hold of its own.
 		w.writeJSON(primaryThread+".interactions", []map[string]any{{"id": "pint_example1", "status": "pending"}})
 		w.Advance(time.Minute)
 		s := killDuringReport(w, "keepgoing.await_user", "killed while reporting the question")
@@ -312,7 +277,6 @@ func TestFaultKilledCheck(t *testing.T) {
 	})
 }
 
-// bbCommands counts the `bb thread <command>` calls in a step.
 func bbCommands(s *Step, command string) int {
 	n := 0
 	for _, c := range s.Calls {
@@ -323,23 +287,15 @@ func bbCommands(s *Step, command string) int {
 	return n
 }
 
-// TestFaultDamagedRecord empties, truncates or overwrites one record at a
-// time and runs a check, status and pause. A record that decides whether
-// keepgoing may act fails closed: nothing is sent and the file is named. A
-// diagnostic record does not stop the work. No damaged record is rewritten.
 func TestFaultDamagedRecord(t *testing.T) {
 	t.Parallel()
 	type expect struct {
-		file string
-		// mayAct: the check still does its work (only diagnostic records).
-		mayAct bool
-		// tickExit is the check's exit code, and named what its error says.
-		tickExit int
-		named    string
-		// statusWorks and pauseWorks describe the commands a person uses.
+		file                    string
+		mayAct                  bool
+		tickExit                int
+		named                   string
 		statusWorks, pauseWorks bool
-		// known lists assertions that fail today, with what they wait on.
-		known map[string][]Waiting
+		known                   map[string][]Waiting
 	}
 	cases := []expect{
 		{file: "control.json", tickExit: 1, named: "control.json", pauseWorks: runtime.GOOS == "darwin" || runtime.GOOS == "linux", known: map[string][]Waiting{
@@ -349,9 +305,6 @@ func TestFaultDamagedRecord(t *testing.T) {
 		{file: "sends.json", tickExit: 0, named: "sends.json", statusWorks: true, pauseWorks: true},
 		{file: "progress.json", tickExit: 0, named: "progress.json", statusWorks: true, pauseWorks: true},
 		{file: "health.json", tickExit: 0, named: "health.json", statusWorks: true, pauseWorks: true},
-		// The incident journal is diagnostic, but a check that cannot append
-		// to it exits 1 after doing its work (docs/diagnostics.md), and so does
-		// a control command after saving its change.
 		{file: "incidents.json", mayAct: true, tickExit: 1, named: "incident history", statusWorks: true},
 		{file: "deliveries.json", mayAct: true, tickExit: 0, statusWorks: true, pauseWorks: true},
 		{file: "graph.json", mayAct: true, tickExit: 0, statusWorks: true, pauseWorks: true},
@@ -367,9 +320,6 @@ func TestFaultDamagedRecord(t *testing.T) {
 				t.Parallel()
 				w := NewWorld(t, scenarioStart)
 				w.Init("await_user", "error")
-				// Every record exists: a fallback (health), a send allowance
-				// and a no-progress timeout (sends, progress), a report
-				// (deliveries), and checks (state, journal, graph).
 				w.Thread(altThread)
 				w.Fallbacks(fallbacksFile(existingFallback), nil)
 				w.EditConfig(func(l map[string]any) {
@@ -459,9 +409,6 @@ const (
 	pauseStillWorks = "a person can still pause or stop the loop"
 )
 
-// statusExplains: status names the file and what to do about it, and still
-// prints the loop. It exits 1, because a record that decides could not be
-// read.
 func statusExplains(r Result, file string) error {
 	text := r.Stdout + r.Stderr
 	return all(
@@ -471,20 +418,14 @@ func statusExplains(r Result, file string) error {
 	)
 }
 
-// sendsSince counts what the stand-ins received since the last recorded step.
 func (w *World) sendsSince() int {
 	var sends []Send
 	readLines(w.t, filepath.Join(w.world, "sends.jsonl"), &sends)
 	return len(sends) - w.sendsSeen
 }
 
-// WaitStopDamagedControl: with control.json unreadable, pause and stop fail
-// too, so nothing a person can run from keepgoing holds the loop. Checks send
-// nothing, so it is held in effect, but a scheduler or daemon keeps running.
-// Reported from the fault-injection suite; not assigned yet.
 const WaitStopDamagedControl Waiting = "stop with a damaged control.json, unassigned"
 
-// secondFallback is a second BB fallback, on a third account.
 const secondFallback = `  - id: claude-third-account
     adapter: bb
     provider: claude-code
@@ -493,13 +434,6 @@ const secondFallback = `  - id: claude-third-account
     probe: {model: example-probe-model, cli: "%[1]s/claude"}
 `
 
-// TestFaultHandoffBriefKilledThenResumed: a check is killed right after the
-// handoff brief to the first of two fallbacks, before it could save that the
-// loop moved. The next check holds for a person. A person then resumes,
-// either as is (the brief was not taken) or after retargeting the loop to
-// the briefed fallback (it was). Resume names the brief it settles and the
-// route the loop continues on, and the next check briefs no fallback, so the
-// task is never put on a second conversation.
 func TestFaultHandoffBriefKilledThenResumed(t *testing.T) {
 	t.Parallel()
 	for _, follow := range []bool{false, true} {
@@ -554,16 +488,8 @@ func TestFaultHandoffBriefKilledThenResumed(t *testing.T) {
 	}
 }
 
-// setupWakeAttempts bounds how often setupWake runs its check.
 const setupWakeAttempts = 3
 
-// setupWake runs the check a scenario's setup relies on to wake thread, and
-// confirms that it did: action wake and one message to thread, nothing else.
-// A check that found the provider retry state unverified could not read
-// what the stand-in bb serves; that is the host or the harness, not the step
-// under test, so the check is run again a minute later, up to
-// setupWakeAttempts in all, and then fails as an environment failure. Any
-// other answer fails the setup at once, with what the check said.
 func (w *World) setupWake(thread string) *Step {
 	w.t.Helper()
 	for attempt := 1; ; attempt++ {
@@ -580,8 +506,6 @@ func (w *World) setupWake(thread string) *Step {
 	}
 }
 
-// setupWakeVerdict says what setupWake does after its check number attempt:
-// return it, run it again, or fail with the message.
 func setupWakeVerdict(s *Step, thread string, attempt int) (again bool, failure string) {
 	if s.action() == "wake" {
 		if err := sentExactly(s, Send{Kind: "tell", Thread: thread, Mode: "auto"}); err != nil {
@@ -598,8 +522,6 @@ func setupWakeVerdict(s *Step, thread string, attempt int) (again bool, failure 
 	return true, ""
 }
 
-// A setup check whose bb read failed is run again, and the setup goes on
-// once one wakes the session.
 func TestSetupWakeRunsAgainAfterAFailedRead(t *testing.T) {
 	t.Parallel()
 	w := NewWorld(t, scenarioStart)
@@ -617,7 +539,6 @@ func TestSetupWakeRunsAgainAfterAFailedRead(t *testing.T) {
 	}
 }
 
-// What setupWake makes of each kind of check.
 func TestSetupWakeVerdict(t *testing.T) {
 	tell := Send{Kind: "tell", Thread: primaryThread, Mode: "auto"}
 	step := func(action, reason string, sent ...Send) *Step {

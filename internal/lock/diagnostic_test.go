@@ -94,7 +94,6 @@ func TestDiagnosticReleaseSampleRace(t *testing.T) {
 			t.Fatal("revoked lease revived")
 		}
 	}
-	// Revocation is diagnostic only; exclusion remains until normal Release.
 	if x, err := AcquireNamed(filepath.Dir(l.f.Name()), Daemon); err != ErrHeld {
 		if x != nil {
 			x.Release()
@@ -125,7 +124,6 @@ func TestEvidenceReplacementAndShape(t *testing.T) {
 	if e.Unchanged() {
 		t.Fatal("replaced record accepted")
 	}
-	// Deterministic replacement between lstat and open, exercising real no-follow open.
 	_, err = openEvidenceWith(p, false, func(path string) (*os.File, error) {
 		os.Remove(path)
 		if err := os.Symlink(old, path); err != nil {

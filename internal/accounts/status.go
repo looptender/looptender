@@ -1,16 +1,8 @@
 package accounts
 
-// Status is a card's one plain line: the state of the account as this reader
-// sees it, and the one action that changes it. It is derived from the card's
-// login evidence and, once quota is attached, from whether the current
-// environment still matches the entry's binding. It never implies a quota
-// reading; quota stays on the card's Quota.
 type Status struct {
-	// State is one of the Status* values.
-	State string `json:"state"`
-	Text  string `json:"text"`
-	// Action names what fixes it: "review_selection", "sign_in", "check",
-	// or "" when nothing is needed.
+	State      string `json:"state"`
+	Text       string `json:"text"`
 	Action     string `json:"action,omitempty"`
 	ActionText string `json:"actionText,omitempty"`
 }
@@ -33,22 +25,13 @@ var checkFailedText = map[string]string{
 	"schema_unavailable":  "the status output was not recognized",
 }
 
-// cursorCheckFailedText replaces checkFailedText where Cursor's check means
-// something narrower. The reasons are the catalog's existing ones, so a build
-// that predates the Cursor check still reads the record.
 var cursorCheckFailedText = map[string]string{
 	"command_unavailable": "the agent command was not found on PATH",
 	"status_unavailable":  "Grok Build (formerly Cursor) did not confirm an account (stored credentials without an account, or the status command failed)",
 	"not_checked":         "CURSOR_API_KEY or CURSOR_AUTH_TOKEN is set, so the stored login was not checked",
 }
 
-// cardStatus says what a person needs to know about c. A binding that does
-// not hold in this reader's environment needs review, whatever an earlier
-// check from elsewhere recorded; it is said before "unsupported", since a
-// provider whose sign-in is not checked still has a binding and quota.
 func cardStatus(c Card) Status {
-	// Whether this reader's environment matches the binding: from Bound
-	// (QuotaViews) once quota is attached, else from the recorded check.
 	review := c.Attention == "context_changed"
 	if c.Quota != nil {
 		review = c.Quota.unbound
@@ -66,7 +49,6 @@ func cardStatus(c Card) Status {
 	case !SignInCheckedExternally(c.Provider) && (c.Reason == "unsupported" || !supported(c.Provider)):
 		return Status{State: StatusUnsupported, Text: "Sign-in is not checked for this provider."}
 	case c.Attention == "context_changed":
-		// Recorded by a check from another environment; this one matches.
 		return Status{State: StatusNotChecked, Text: "The last check ran in a different environment.", Action: "check", ActionText: "Check again."}
 	case c.Attention == "check_failed":
 		why := checkFailedText[c.Reason]

@@ -8,8 +8,6 @@ import (
 var ErrCompletionRenewal = errors.New("completion renewal evidence or conflicts unavailable")
 var renewalAssignmentID = regexp.MustCompile(`^assignment_[0-9a-f]{32}$`)
 
-// CompletionRenewalClass describes historical evidence, never present acceptance.
-// The caller must strictly validate wire shape/presence before using this helper.
 func CompletionRenewalClass(f File) (string, error) {
 	if err := CheckOwner(f, "", false); err != nil {
 		return "", ErrCompletionRenewal
@@ -33,8 +31,6 @@ func CompletionRenewalClass(f File) (string, error) {
 	return "bound", nil
 }
 
-// RenewCompletion projects exactly one flag. It grants no authority, changes no
-// historical evidence and does not establish whether a later check can wake.
 func RenewCompletion(f File) (File, error) {
 	if _, err := CompletionRenewalClass(f); err != nil {
 		return f, err

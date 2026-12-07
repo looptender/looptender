@@ -26,8 +26,6 @@ const (
 	laneParent = "thr_example123"
 )
 
-// laneWorld is a stand-in bb for one lane of the supervised thread. Each
-// field is what a command returns; an empty string makes it fail.
 type laneWorld struct {
 	show, interactions, log, explain, pending, retry string
 	calls                                            []string
@@ -37,8 +35,6 @@ func laneShow(status string, extra string) string {
 	return fmt.Sprintf(`{"thread":{"id":%q,"parentThreadId":%q,"status":%q%s}}`, laneID, laneParent, status, extra)
 }
 
-// newLane is a lane in error after a lost connection: its turn started ten
-// minutes ago, failed with a network error, and nothing is queued or pending.
 func newLane(t *testing.T) (*Adapter, *laneWorld) {
 	t.Helper()
 	start := now.Add(-10 * time.Minute)
@@ -90,7 +86,6 @@ func TestInspectLaneEstablishesEachFact(t *testing.T) {
 	if f != want || decide.LaneVerdictFor(f) != decide.LaneRetry {
 		t.Fatalf("%+v", f)
 	}
-	// Status, pending interactions and the log, in that order, and nothing else.
 	if got := strings.Join(w.calls, "\n"); got != "thread show "+laneID+" --json\nthread interactions list "+laneID+" --json\nthread log "+laneID+" --json --after-seq 0 --limit 500" {
 		t.Fatalf("calls:\n%s", got)
 	}
@@ -162,7 +157,6 @@ func TestInspectLaneEstablishesEachFact(t *testing.T) {
 			}
 		}
 	}
-	// IDs that are not a lane's: malformed, or the supervised thread itself.
 	for _, id := range []string{"", "not-a-thread", laneParent, "thr_x --json; rm"} {
 		a, w := newLane(t)
 		if f := a.InspectLane(context.Background(), id); f != (decide.LaneFacts{}) || len(w.calls) != 0 {
@@ -174,16 +168,10 @@ func TestInspectLaneEstablishesEachFact(t *testing.T) {
 	}
 }
 
-// A lane summary saved by a build before refusals had their own class (the
-// one at a5d0dd2 wrote retrySchema 1) holds the error class that build read.
-// The new build reads that lane's log again, so a refused lane caught in the
-// middle of recovery is not retried after the upgrade.
 func TestLaneSummaryFromAnEarlierBuildIsReadAgain(t *testing.T) {
 	a, w := newLane(t)
 	start := now.Add(-10 * time.Minute)
 	w.log = `[` + at(turnStarted, start) + `,` + at(providerError("unauthorized", 403, "unknown", false), start.Add(time.Minute)) + `,` + at(turnFailed, start.Add(2*time.Minute)) + `]`
-	// What the earlier build saved after reading that log to its end: the
-	// 403 read as auth, which lane recovery retries.
 	lanes := a.loadLanes()
 	lanes[a.laneHash(laneID)] = laneSummary{Cursor: Cursor{HashRefs: true, RetrySchema: 1, LastSeq: 3, Error: &errorSignal{Class: decide.ErrAuth, Seq: 2, At: start.Add(time.Minute)}}, Complete: true}
 	if !a.saveLanes(lanes) {
@@ -204,7 +192,6 @@ func TestLaneSummaryFromAnEarlierBuildIsReadAgain(t *testing.T) {
 	if !strings.Contains(strings.Join(w.calls, "\n"), "--after-seq 0 ") {
 		t.Fatalf("the log was not read from the start: %v", w.calls)
 	}
-	// Saved in the new form, it is not read again from the start.
 	w.calls = nil
 	reread.InspectLane(context.Background(), laneID)
 	if strings.Contains(strings.Join(w.calls, "\n"), "--after-seq 0 ") {
@@ -224,9 +211,6 @@ func TestRetryLaneRetriesThatLaneByReference(t *testing.T) {
 	var _ adapter.LaneRecoverer = a
 }
 
-// laneText is planted in every field of a lane's log that holds what was
-// said or done in the lane. None of it may be decoded into what the adapter
-// returns, or reach what it keeps between checks.
 const laneText = "PRIVATE_LANE_TEXT"
 
 func laneLogWithText(start time.Time) string {
@@ -252,12 +236,10 @@ func TestLaneMessageTextIsNeverDecodedOrStored(t *testing.T) {
 	if decide.LaneVerdictFor(f) != decide.LaneRetry {
 		t.Fatalf("%+v", f)
 	}
-	// What the adapter returns and what it holds in memory.
 	if strings.Contains(fmt.Sprintf("%+v", f), laneText) {
 		t.Fatalf("facts hold lane text: %+v", f)
 	}
 	inMemory, _ := json.Marshal(a.lanes)
-	// What it keeps between checks.
 	entries, err := os.ReadDir(a.stateDir)
 	if err != nil || len(entries) == 0 {
 		t.Fatalf("%v %v", entries, err)
@@ -275,46 +257,12 @@ func TestLaneMessageTextIsNeverDecodedOrStored(t *testing.T) {
 			t.Errorf("%q is kept between checks:\n%s", private, stored)
 		}
 	}
-	// The summary still did its job: the lane is filed under a hash.
 	if _, ok := a.lanes[a.laneHash(laneID)]; !ok || !a.lanes[a.laneHash(laneID)].Complete {
 		t.Fatalf("%+v", a.lanes)
 	}
 }
 
-// Every field the log reader, the lane inspection and the retry plugin decode
-// from BB is listed here. A new field fails this test, so decoding anything
-// that could hold what was said in a conversation cannot happen unnoticed.
-// A field that can hold text is added only with a named, display-only use
-// recorded here, and its one decoding site is pinned below.
 func TestDecodedFieldsAreAnAllowlist(t *testing.T) {
-	// One use, display only: "title" is a direct child's thread title, read
-	// from the bb thread show reply in children.go and kept in the loop's
-	// private lane-titles.json for the panel's identifier view. No decision,
-	// record, report or other file carries it.
-	// title has two display-only uses: a child's title for the panel's lane
-	// list (children.go), and the supervised thread's own title for the
-	// loop's display name (bb.go, state.ThreadTitleName). No decision reads
-	// either.
-	//
-	// One more display-only field: "label" is the provider's label for a
-	// blocked rate-limit window ("Weekly limit"), read from
-	// provider/rateLimits/updated in bb.go, kept only when it fits a short
-	// plain vocabulary (decide.CleanLimitWindow), and used only in the words
-	// status and the panel say about the limit. No decision reads it.
-	// Two fields for the opt-in lane model record (bb.children.record_models):
-	// "providerId" from a direct child's show reply (children.go) and
-	// "reasoningLevel" beside "model" in a turn request's execution object
-	// (lanemodel.go). Each is kept only when it is a short plain name; no
-	// decision reads them.
-	// "requestId" of a turn request and of the retry plugin's decision is an
-	// opaque ID, compared only through its hash, which the summary keeps as
-	// "turnRequestKey" (retry_plugin.go, cursor.go).
-	// "activity" with its "activeBackgroundCommandCount" and
-	// "activeWorkflowCount" are a direct child's listing row (children.go):
-	// counts, read to tell a lane between turns with its own background work
-	// still running.
-	// Creation naming reads only explicit source display metadata in titles.go.
-	// Those fields are copied into the saved creation title, never decisions.
 	displayOnly := map[string][]string{"title": {"bb.go", "children.go", "titles.go"}, "titleFallback": {"titles.go"}, "label": {"bb.go"}}
 	allowed := strings.Fields(`
 		archivedAt attempt category code complete count createdAt cursor data decision deletedAt delivery
@@ -330,7 +278,7 @@ func TestDecodedFieldsAreAnAllowlist(t *testing.T) {
 		want[tag] = true
 	}
 	got := map[string]bool{}
-	sites := map[string][]string{} // display-only tag -> files that decode it
+	sites := map[string][]string{}
 	fset := token.NewFileSet()
 	for _, file := range []string{"cursor.go", "lanes.go", "retry_plugin.go", "children.go", "wake.go", "bb.go", "titles.go", "lanemodel.go"} {
 		f, err := parser.ParseFile(fset, file, nil, 0)
@@ -343,8 +291,6 @@ func TestDecodedFieldsAreAnAllowlist(t *testing.T) {
 				return true
 			}
 			tag := reflect.StructTag(strings.Trim(field.Tag.Value, "`")).Get("json")
-			// BB's model fallback reason is a closed enum, decoded into a type
-			// that keeps only whether it is "refusal", never its text.
 			if id, ok := field.Type.(*ast.Ident); ok && id.Name == "fallbackReason" && tag == "reason" {
 				return true
 			}
@@ -373,12 +319,9 @@ func TestDecodedFieldsAreAnAllowlist(t *testing.T) {
 	if len(unexpected) > 0 || len(unused) > 0 {
 		t.Fatalf("the BB adapter decodes fields %v that are not in the allowlist, and the allowlist names %v that it does not decode. A field that can hold message text, a title or tool output is added only with a named, display-only use recorded here.", unexpected, unused)
 	}
-	// The one exemption above holds only while fallbackReason is a single
-	// bool: swapping in a type that can carry the field's text fails here.
 	if k := reflect.TypeFor[fallbackReason]().Kind(); k != reflect.Bool {
 		t.Fatalf("fallbackReason is a %s; it must stay a bool", k)
 	}
-	// "title" is not denied: it has the one display-only use recorded above.
 	for _, text := range []string{"text", "message", "content", "delta", "input", "output", "detail", "prompt", "body", "summary", "reason", "command", "response"} {
 		if got[text] {
 			t.Errorf("the BB adapter decodes %q", text)
@@ -393,8 +336,6 @@ func TestDecodedFieldsAreAnAllowlist(t *testing.T) {
 	}
 }
 
-// A long log is read over several checks. Until its end has been read the
-// lane's failure is unknown and it is not retried.
 func TestLongLaneLogIsReadAcrossChecks(t *testing.T) {
 	a, w := newLane(t)
 	start := now.Add(-time.Hour)
@@ -417,7 +358,6 @@ func TestLongLaneLogIsReadAcrossChecks(t *testing.T) {
 	if logCalls != lanePages {
 		t.Fatalf("%d log pages read", logCalls)
 	}
-	// A new adapter, as after a restart, continues from the saved progress.
 	b := New(config.BB{Thread: laneParent})
 	b.now, b.run = a.now, a.run
 	b.WithStateDir(a.stateDir)
@@ -431,9 +371,6 @@ func TestLongLaneLogIsReadAcrossChecks(t *testing.T) {
 	}
 }
 
-// A lane is filed under a hash keyed with a secret of this loop's own state:
-// the same lane has a different name in another loop, the unkeyed hash of its
-// ID appears nowhere, and switching lane recovery off removes the file.
 func TestLaneHashesAreKeyedPerLoopAndForgotten(t *testing.T) {
 	a, _ := newLane(t)
 	b, _ := newLane(t)
@@ -454,13 +391,11 @@ func TestLaneHashesAreKeyedPerLoopAndForgotten(t *testing.T) {
 	if !strings.Contains(string(stored), ha) || strings.Contains(string(stored), unkeyed) || strings.Contains(string(stored), hb) {
 		t.Fatalf("%s", stored)
 	}
-	// A restart reads the key back and finds the same summary.
 	again := New(config.BB{Thread: laneParent})
 	again.WithStateDir(a.stateDir)
 	if again.laneHash(laneID) != ha || !again.loadLanes()[ha].Complete {
 		t.Fatal("the key or the summary did not survive a restart")
 	}
-	// A file that is not this format is not trusted: a new key, nothing kept.
 	if err := os.WriteFile(path, []byte(`{"`+ha+`":{"cursor":{"lastSeq":3},"complete":true}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -475,8 +410,6 @@ func TestLaneHashesAreKeyedPerLoopAndForgotten(t *testing.T) {
 	}
 }
 
-// Replacing blocked lanes keeps no progress between runs, so its inspection
-// reads a long log to the end in one go and finds the usage limit there.
 func TestWholeLaneLogIsReadInOneInspection(t *testing.T) {
 	a, w := newLane(t)
 	a.WithStateDir("")
@@ -494,10 +427,6 @@ func TestWholeLaneLogIsReadInOneInspection(t *testing.T) {
 	}
 }
 
-// The successor inspector reads a lane's whole log once and keeps its
-// summary apart from the loop's own lane recovery: the next check reads only
-// what the lane logged since, one page for an unchanged lane, and finds the
-// same usage limit.
 func TestSuccessorInspectorKeepsItsProgressBetweenChecks(t *testing.T) {
 	a, w := newLane(t)
 	start := now.Add(-time.Hour)
@@ -535,16 +464,11 @@ func TestSuccessorInspectorKeepsItsProgressBetweenChecks(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "bb-lanes.json")); !os.IsNotExist(err) {
 		t.Fatalf("the loop's own lane summaries were written: %v", err)
 	}
-	// With no state directory nothing is kept.
 	if NewSuccessorInspector("", laneParent, "").LaneSummaryFile() != "" {
 		t.Fatal("summaries kept without a state directory")
 	}
 }
 
-// A saved summary is used only while the log still holds the event it ended
-// on. A log that shrank (here 4,003 events ending in a usage limit replaced by
-// 3 ending in an auth failure), or whose last event changed, is read again
-// from the start; the old usage limit never passes as current.
 func TestSuccessorInspectorRereadsALogThatShrankOrChanged(t *testing.T) {
 	limitLog := func(n int, last string, ended time.Time) string {
 		start := now.Add(-time.Hour)
@@ -555,8 +479,7 @@ func TestSuccessorInspectorRereadsALogThatShrankOrChanged(t *testing.T) {
 		return `[` + strings.Join(append(events, at(last, ended.Add(-time.Minute)), at(turnFailed, ended)), ",") + `]`
 	}
 	for name, second := range map[string]string{
-		"shrank": `[` + at(turnStarted, now.Add(-10*time.Minute)) + `,` + at(providerError("auth", nil, "unauthorized", false), now.Add(-9*time.Minute)) + `,` + at(turnFailed, now.Add(-8*time.Minute)) + `]`,
-		// As long as before, its last event logged at another time.
+		"shrank":  `[` + at(turnStarted, now.Add(-10*time.Minute)) + `,` + at(providerError("auth", nil, "unauthorized", false), now.Add(-9*time.Minute)) + `,` + at(turnFailed, now.Add(-8*time.Minute)) + `]`,
 		"changed": limitLog(4000, providerError("auth", nil, "unauthorized", false), now.Add(-5*time.Minute)),
 	} {
 		a, w := newLane(t)
@@ -577,8 +500,6 @@ func TestSuccessorInspectorRereadsALogThatShrankOrChanged(t *testing.T) {
 	}
 }
 
-// KeepLanes keeps only the named lanes' summaries, and the file is removed
-// with no temporary file left behind.
 func TestSuccessorLaneSummariesArePrunedAndForgotten(t *testing.T) {
 	a, _ := newLane(t)
 	dir := t.TempDir()

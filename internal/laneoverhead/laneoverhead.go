@@ -1,10 +1,3 @@
-// Package laneoverhead attributes recorded lane tokens to structured
-// categories: redundant retries, duplicate assignments, and lane startup,
-// review and handoff overhead. It reads only a coordinator-supplied export of
-// attempt, assignment/revision and ownership fields; it never reads
-// transcript text, and it never turns an attribution into a saving. Where the
-// structured evidence cannot tell duplicated work from useful parallel work,
-// or a retry from a necessary one, the attempt stays unresolved.
 package laneoverhead
 
 import (
@@ -14,10 +7,8 @@ import (
 	"time"
 )
 
-// MaxAttempts bounds one export.
 const MaxAttempts = 500
 
-// Categories, in report order.
 const (
 	Work                 = "work"
 	DeclaredParallel     = "declared parallel work"
@@ -34,32 +25,21 @@ const (
 
 var categoryOrder = []string{Work, DeclaredParallel, Retry, RedundantRetry, RedundantAfterAccept, DuplicateAssignment, UnresolvedRetry, UnresolvedOwnership, Startup, Review, Handoff}
 
-// avoidable marks the categories the structured evidence shows as repeated
-// or misassigned work. Attribution is not a saving: removing that work has
-// not been shown to cost less without a comparison of equivalent workloads.
 var avoidable = map[string]bool{RedundantRetry: true, RedundantAfterAccept: true, DuplicateAssignment: true}
 
 var label = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_. -]{0,79}$`)
 
-// Tokens are recorded counters for one attempt. Missing counters are unknown,
-// never zero. Cached input and reasoning are subsets and are not accepted
-// here, so they cannot be added twice.
 type Tokens struct {
 	Input  *int64 `json:"input"`
 	Output *int64 `json:"output"`
 }
 
-// Attempt is one lane turn or attempt as recorded by the coordinator.
 type Attempt struct {
-	ID         string `json:"attempt"`
-	Assignment string `json:"assignment"`
-	Revision   int    `json:"assignmentRevision"`
-	Lane       string `json:"lane"`
-	// AssignedLane is the owner the assignment record names for this
-	// revision; empty when no ownership was recorded.
-	AssignedLane string `json:"assignedLane"`
-	// DeclaredParallel is the coordinator's explicit statement that this
-	// lane works the revision alongside its owner on purpose.
+	ID               string    `json:"attempt"`
+	Assignment       string    `json:"assignment"`
+	Revision         int       `json:"assignmentRevision"`
+	Lane             string    `json:"lane"`
+	AssignedLane     string    `json:"assignedLane"`
 	DeclaredParallel bool      `json:"declaredParallel"`
 	Kind             string    `json:"kind"`
 	RetryOf          string    `json:"retryOf"`
@@ -69,7 +49,6 @@ type Attempt struct {
 	Tokens           Tokens    `json:"tokens"`
 }
 
-// Export is one workload's attempts over a declared period.
 type Export struct {
 	Version  int       `json:"version"`
 	Workload string    `json:"workload"`
@@ -78,7 +57,6 @@ type Export struct {
 	Attempts []Attempt `json:"attempts"`
 }
 
-// Category totals for one category.
 type Category struct {
 	Name               string `json:"category"`
 	Avoidable          bool   `json:"repeatedOrMisassigned"`
@@ -87,12 +65,10 @@ type Category struct {
 	RecordedTokens     int64  `json:"recordedTokens"`
 }
 
-// Assignment records quality and rework next to the assignment's tokens.
 type Assignment struct {
-	ID             string `json:"assignment"`
-	LatestRevision int    `json:"latestRevision"`
-	Accepted       bool   `json:"accepted"`
-	// AcceptedBy is "review" or "work": what decided the acceptance.
+	ID                 string   `json:"assignment"`
+	LatestRevision     int      `json:"latestRevision"`
+	Accepted           bool     `json:"accepted"`
 	AcceptedBy         string   `json:"acceptedBy,omitempty"`
 	Rejected           int      `json:"rejectedOrFailed"`
 	Unknown            int      `json:"unknownOutcomes"`
@@ -104,7 +80,6 @@ type Assignment struct {
 	LatencySeconds     *float64 `json:"latencyToAcceptanceSeconds"`
 }
 
-// Report is the attribution of one export.
 type Report struct {
 	Status      string       `json:"status"`
 	Workload    string       `json:"workload,omitempty"`
@@ -125,8 +100,6 @@ func tokens(a Attempt) (int64, bool) {
 	return *a.Tokens.Input + *a.Tokens.Output, true
 }
 
-// MaxCounter bounds one attempt's counter so that sums over MaxAttempts
-// attempts cannot overflow.
 const MaxCounter = int64(1e15)
 
 func counter(v *int64) bool { return v == nil || (*v >= 0 && *v <= MaxCounter) }
@@ -150,7 +123,6 @@ func validate(x Export) error {
 	seen := map[string]Attempt{}
 	owners := map[string]string{}
 	for _, a := range x.Attempts {
-		// One revision has one recorded owner, or none at all.
 		key := fmt.Sprintf("%s\x00%d", a.Assignment, a.Revision)
 		if o, ok := owners[key]; ok && o != a.AssignedLane {
 			return fmt.Errorf("inconsistent ownership")
@@ -182,8 +154,6 @@ func validate(x Export) error {
 			return fmt.Errorf("counter out of range")
 		}
 		if a.RetryOf != "" {
-			// A retry names an earlier attempt of the same assignment
-			// revision; anything else is not structured retry evidence.
 			p, ok := seen[a.RetryOf]
 			if !ok || p.Assignment != a.Assignment || p.Revision != a.Revision || a.Kind != "work" || p.Kind != "work" {
 				return fmt.Errorf("invalid retry reference")
@@ -194,10 +164,6 @@ func validate(x Export) error {
 	return nil
 }
 
-// settled reports whether the attempt's assignment revision had been
-// accepted, by another attempt, when this one started: an accepted review, or accepted work, ended by then with no
-// rejected or failed review ended after it and by then. A review that
-// rejects accepted work reopens the revision.
 func settled(x Export, self Attempt) bool {
 	var accepted, reopened time.Time
 	for _, b := range x.Attempts {
@@ -274,8 +240,6 @@ func classify(x Export) map[string]string {
 	return out
 }
 
-// Attribute classifies every attempt of one export. An invalid export is
-// refused whole; no partial attribution is reported.
 func Attribute(x Export) Report {
 	r := Report{Categories: []Category{}, Assignments: []Assignment{}}
 	if err := validate(x); err != nil {
@@ -318,9 +282,6 @@ func Attribute(x Export) Report {
 		if _, ok := first[a.Assignment]; !ok {
 			first[a.Assignment] = a.Started
 		}
-		// Rework: work that retries a rejected or failed attempt, or work on
-		// a later revision of an assignment whose earlier revision was
-		// rejected or failed.
 		if a.Kind == "work" {
 			rework := r.categories[a.ID] == Retry
 			if rv, ok := rejectedRevision[a.Assignment]; ok && a.Revision > rv {
@@ -336,7 +297,6 @@ func Attribute(x Export) Report {
 		if a.Kind == "startup" || a.Kind == "handoff" {
 			continue
 		}
-		// Quality counts work and review outcomes only.
 		switch a.Outcome {
 		case "rejected", "failed":
 			s.Rejected++
@@ -347,10 +307,6 @@ func Attribute(x Export) Report {
 			s.Unknown++
 		}
 	}
-	// Acceptance counts only on the assignment's latest revision. When that
-	// revision was reviewed, its last review decides; otherwise its earliest
-	// accepted work does. Latency runs from the assignment's first attempt to
-	// the deciding attempt's end.
 	decider := map[string]Attempt{}
 	for _, a := range sorted {
 		s := assignments[a.Assignment]
@@ -392,13 +348,8 @@ func Attribute(x Export) Report {
 	return r
 }
 
-// CategoryOf returns the category given to an attempt, for tests and
-// reviewers; empty when the report is invalid or the ID is unknown.
 func (r Report) CategoryOf(id string) string { return r.categories[id] }
 
-// Comparison sets two workloads side by side. It reports a recorded token
-// difference only when the workloads are equivalent and useful work and
-// quality held; it never calls the difference a saving.
 type Comparison struct {
 	Status                string   `json:"status"`
 	Reasons               []string `json:"reasons"`
@@ -430,9 +381,6 @@ func totals(r Report) (tokens int64, complete bool, latency float64, latencyComp
 	return
 }
 
-// Compare reports candidate minus baseline. Status is one of:
-// "not comparable", "useful work lost", "quality regressed",
-// "incomplete token coverage" or "difference recorded".
 func Compare(baseline, candidate Export) Comparison {
 	c := Comparison{Baseline: Attribute(baseline), Candidate: Attribute(candidate), Reasons: []string{}}
 	if c.Baseline.Status != "attributed" || c.Candidate.Status != "attributed" {
@@ -458,8 +406,6 @@ func Compare(baseline, candidate Export) Comparison {
 		if b.Accepted && !cand.Accepted {
 			lost = true
 		}
-		// Acceptance by a lane's own work outcome is weaker evidence than
-		// a review's: dropping the review is not a quality hold.
 		if b.AcceptedBy == "review" && cand.Accepted && cand.AcceptedBy != "review" {
 			unreviewed = true
 		}
@@ -479,8 +425,6 @@ func Compare(baseline, candidate Export) Comparison {
 		c.Status = "quality regressed"
 		c.Reasons = append(c.Reasons, "an assignment accepted by review in the baseline is accepted without review in the candidate")
 	case c.ReworkAttemptDelta > 0 || c.RejectedOrFailedDelta > 0 || cun > bun:
-		// An unknown outcome is not a pass: relabelling a failure as unknown
-		// must not hide it.
 		c.Status = "quality regressed"
 		c.Reasons = append(c.Reasons, "more rework, rejected/failed or unknown outcomes in the candidate")
 	case !bc || !cc:

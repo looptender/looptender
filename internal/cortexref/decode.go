@@ -11,7 +11,6 @@ import (
 	"unicode/utf8"
 )
 
-// Exact key sets. Keys are case-sensitive; any other key refuses.
 var (
 	documentKeys     = keySet("referenceVersion", "revision", "asOf", "coverage", "records", "omissions")
 	documentRequired = []string{"referenceVersion", "revision", "asOf", "coverage", "records"}
@@ -34,8 +33,6 @@ func keySet(keys ...string) map[string]bool {
 	return m
 }
 
-// Decode strictly parses and validates one reference document. It returns the
-// semantic Document value or a *RefusalError; nothing partial escapes.
 func Decode(raw []byte) (Document, error) {
 	if len(raw) > MaxDocumentBytes {
 		return Document{}, refuse(RefusalInputBound)
@@ -116,8 +113,6 @@ func Decode(raw []byte) (Document, error) {
 			return Document{}, err
 		}
 	}
-	// The tree has exact keys, no nulls and the right container shapes, so
-	// a typed decode only has scalar type mismatches left to refuse.
 	var doc Document
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return Document{}, refuse(RefusalInvalidField)
@@ -137,8 +132,6 @@ func Decode(raw []byte) (Document, error) {
 	return doc, nil
 }
 
-// strictTree decodes raw into a generic tree, refusing duplicate keys,
-// nesting beyond MaxJSONDepth, null values and trailing data.
 func strictTree(raw []byte) (any, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
@@ -203,8 +196,6 @@ func strictValue(dec *json.Decoder, depth int) (any, error) {
 		}
 		return nil, refuse(RefusalMalformedJSON)
 	case nil:
-		// Absence is the only encoding of "not supplied"; null would be a
-		// second spelling of the same value.
 		return nil, refuse(RefusalInvalidField)
 	default:
 		return t, nil
@@ -252,9 +243,6 @@ func validateFields(doc Document, rawRecords []any) error {
 				return refuseRecord(RefusalContradictoryIncomplete, r.ID)
 			}
 		}
-		// Silence never means unknown: a required facet is present or
-		// explicitly declared incomplete. validUntil may be absent (no
-		// declared expiry) or declared incomplete (expiry unknown).
 		if r.ObservedAt == nil && !declared[FacetObservedAt] || r.Provenance == nil && !declared[FacetProvenance] {
 			return refuseRecord(RefusalMissingField, r.ID)
 		}
@@ -324,8 +312,6 @@ func identifier(s string, max int) bool {
 	return true
 }
 
-// validAppliesTo mirrors the cortexrecords rule: exact scopes or "<prefix>/*"
-// patterns, nonempty, no duplicates, never the record's own scope.
 func validAppliesTo(entries []string, own string) bool {
 	seen := make(map[string]bool, len(entries))
 	for _, e := range entries {

@@ -16,7 +16,6 @@ const (
 	codexConfigFile = "config.toml"
 )
 
-// codexAuthPayload decodes only the access token and account id; refresh tokens are ignored.
 type codexAuthPayload struct {
 	Tokens *struct {
 		AccessToken string `json:"access_token"`
@@ -89,7 +88,6 @@ func parseJWTClaims(token string) (codexJWTClaims, error) {
 	return claims, nil
 }
 
-// codexCredentialStore reads cli_auth_credentials_store from config.toml if present.
 func codexCredentialStore(dir string, ownUID int) (string, error) {
 	b, err := readRegularFile(filepath.Join(dir, codexConfigFile), ownUID)
 	if err != nil {
@@ -104,8 +102,6 @@ func codexCredentialStore(dir string, ownUID int) (string, error) {
 		}
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
-			// Stop at the first TOML table header so table-scoped keys
-			// are never misread as top-level settings.
 			return "", nil
 		}
 		k, v, ok := strings.Cut(line, "=")

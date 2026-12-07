@@ -14,7 +14,7 @@ func TestRegistryParseCapturedParity(t *testing.T) {
 	dir := privateDir(t)
 	bodies := [][]byte{
 		[]byte(`{"schemaVersion":1,"entries":[]}`),
-		[]byte(`{"schemaVersion":2,"schemaVersion":1,"entries":[]}`), // preserve historic last-key policy
+		[]byte(`{"schemaVersion":2,"schemaVersion":1,"entries":[]}`),
 		[]byte(`{"schemaVersion":1,"entries":[],"unknown":true}`),
 		[]byte(`{"schemaVersion":1,"entries":null}`), []byte(`null`),
 		[]byte(`{"schemaVersion":1,"entries":[]} {}`),

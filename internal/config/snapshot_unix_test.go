@@ -24,8 +24,6 @@ func TestSourceReplacementWithFIFOIsRejected(t *testing.T) {
 	if err := syscall.Mkfifo(path, 0600); err != nil {
 		t.Fatal(err)
 	}
-	// Opening a FIFO for reading would block waiting for a writer. The
-	// source guard must reject a non-regular replacement without opening it.
 	if cfg.CheckSources() == nil {
 		t.Fatal("FIFO accepted")
 	}

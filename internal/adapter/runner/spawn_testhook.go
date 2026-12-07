@@ -5,12 +5,6 @@ import (
 	"sync"
 )
 
-// ObserveSpawnsForTest installs a fixture callback at successful wrapper spawn,
-// before cmd.Wait can release the owned process reference. It is only for tests
-// retaining native handles for cleanup, not a production ownership/join API.
-// Callbacks must finish promptly and must not wait for wrapper completion.
-// The returned function removes this observer and drains callbacks already in
-// flight. No callback or drain runs under the observer registry lock.
 func ObserveSpawnsForTest(fn func(process *os.Process, workdir string)) func() {
 	entry := &spawnTestObserver{fn: fn}
 	spawnTestObservers.Lock()

@@ -16,7 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/lock"
 )
 
-// shortStartLimit makes both of Start's waits short for one test.
 func shortStartLimit(t *testing.T) {
 	t.Helper()
 	previous := wrapperStartTimeout
@@ -29,9 +28,6 @@ func ranAgent(cli string) bool {
 	return err == nil
 }
 
-// While a turn's wrapper holds the lock, Start waits for its limit, refuses,
-// and changes nothing: the running turn's files are as they were and no
-// process was started.
 func TestStartRefusesWhileATurnHoldsTheLockAndChangesNothing(t *testing.T) {
 	shortStartLimit(t)
 	d := writeRecord(t, Record{StopKey: "earlier", StartedAt: time.Now(), Argv0: "stand-in", Liveness: livenessLock})
@@ -74,9 +70,6 @@ func TestStartRefusesWhileATurnHoldsTheLockAndChangesNothing(t *testing.T) {
 	}
 }
 
-// A wrapper that never takes the lock leaves a defined state: Start says no
-// process will run the turn, the turn reads as crashed at once and every
-// time, and the next Start runs normally.
 func TestAWrapperThatNeverStartsLeavesACrashedTurn(t *testing.T) {
 	shortStartLimit(t)
 	d := Dir(filepath.Join(t.TempDir(), "target"))
@@ -111,9 +104,6 @@ func TestAWrapperThatNeverStartsLeavesACrashedTurn(t *testing.T) {
 	}
 }
 
-// The same for the Antigravity runner: a worker that never starts is
-// recorded as not started, so the turn is an ordinary unknown failure and a
-// later send proceeds. It is not left unconfirmed, which nothing clears.
 func TestAntigravityWorkerThatNeverStartsIsNotUnconfirmed(t *testing.T) {
 	shortStartLimit(t)
 	w := newAntigravityWorld(t, "ok", false)
@@ -136,8 +126,6 @@ func TestAntigravityWorkerThatNeverStartsIsNotUnconfirmed(t *testing.T) {
 	}
 }
 
-// Something at the exit code's place that cannot be read is an error, at
-// once. It used to be retried without end.
 func TestAnUnreadableExitCodeIsAnErrorNotAnEndlessRetry(t *testing.T) {
 	d := writeRecord(t, Record{StartedAt: time.Now(), Argv0: "stand-in", Liveness: livenessLock})
 	if err := os.Mkdir(d.path("exit"), 0o700); err != nil {
@@ -155,8 +143,6 @@ func TestAnUnreadableExitCodeIsAnErrorNotAnEndlessRetry(t *testing.T) {
 	}
 }
 
-// A finishing marker left by a wrapper that died while publishing is waited
-// for once, when it is fresh. An old one costs a read nothing.
 func TestAnOldFinishingMarkerIsNotWaitedFor(t *testing.T) {
 	d := writeRecord(t, Record{StartedAt: time.Now(), Argv0: "stand-in", Liveness: livenessLock})
 	if err := os.WriteFile(d.path(finishingName), []byte("key"), 0o600); err != nil {
@@ -176,10 +162,6 @@ func TestAnOldFinishingMarkerIsNotWaitedFor(t *testing.T) {
 	}
 }
 
-// A record an older build wrote is judged by its PID, except that nothing
-// outlives a restart of the machine: one from before the machine started is
-// crashed even though a process has its PID. This frees a loop that was
-// already stuck on a reused PID when it was upgraded.
 func TestLegacyRecordFromBeforeTheMachineStartedIsCrashed(t *testing.T) {
 	previous := machineStarted
 	t.Cleanup(func() { machineStarted = previous })
@@ -199,14 +181,12 @@ func TestLegacyRecordFromBeforeTheMachineStartedIsCrashed(t *testing.T) {
 	if got := phase(boot.Add(time.Minute), true); got != Running {
 		t.Fatalf("a turn started since the machine did reads as %s", got)
 	}
-	// Close to the start, clocks are not trusted to tell the order.
 	if got := phase(boot.Add(-bootSlack/2), true); got != Running {
 		t.Fatalf("a turn started just before the machine's recorded start reads as %s", got)
 	}
 	if got := phase(boot.Add(-24*time.Hour), false); got != Running {
 		t.Fatalf("with no start time for the machine, a turn reads as %s", got)
 	}
-	// The real reading, where the platform has one.
 	switch runtime.GOOS {
 	case "linux", "darwin", "windows":
 		at, ok := bootTime()
@@ -216,12 +196,6 @@ func TestLegacyRecordFromBeforeTheMachineStartedIsCrashed(t *testing.T) {
 	}
 }
 
-// A binary on disk that does not keep this process's wrapper contract would
-// run the agent without taking the turn lock, so the daemon would see no turn
-// and start another. Start asks the binary which wrapper it is first, and
-// refuses, changing nothing and running nothing, unless the answer is its own.
-// The refusal says nothing was sent, and tells a binary that answered
-// differently from one that could not be asked.
 func TestStartRefusesABinaryThatIsNotItsOwnWrapper(t *testing.T) {
 	forget := func() {
 		agreed.Lock()
@@ -254,8 +228,6 @@ func TestStartRefusesABinaryThatIsNotItsOwnWrapper(t *testing.T) {
 		}
 	}
 	wrapperAskTimeout = previous
-	// This binary answers, and the answer is kept: a later start does not ask
-	// again, even one whose environment would make the binary answer wrongly.
 	if err := d.Start([]string{cli}, filepath.Dir(string(d)), "fictional prompt", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +236,6 @@ func TestStartRefusesABinaryThatIsNotItsOwnWrapper(t *testing.T) {
 		t.Fatalf("a kept answer was asked for again: %v", err)
 	}
 	waitFor(t, d, Finished)
-	// A different file where the binary was is asked again.
 	other, err := os.Stat(cli)
 	if err != nil {
 		t.Fatal(err)
@@ -277,8 +248,6 @@ func TestStartRefusesABinaryThatIsNotItsOwnWrapper(t *testing.T) {
 	}
 }
 
-// Protocol 2 allowed publication after releasing turn.lock. A parent requiring
-// completion and watcher drain under that lock must refuse it before setup.
 func TestStartRefusesProtocol2BeforeMutation(t *testing.T) {
 	forget := func() {
 		agreed.Lock()
@@ -291,7 +260,7 @@ func TestStartRefusesProtocol2BeforeMutation(t *testing.T) {
 	cli := helperCLI(t, "{}", 0, 0)
 	err := d.Start([]string{cli}, filepath.Dir(string(d)), "fictional prompt", []string{"KEEPGOING_TEST_WRAPPER=protocol-2"})
 	if err == nil {
-		waitFor(t, d, Finished) // Join logical completion even on the old failure.
+		waitFor(t, d, Finished)
 		t.Fatal("protocol 2 was accepted for the completion-under-lock contract")
 	}
 	var refused adapter.ErrNotStarted
@@ -311,9 +280,6 @@ func TestStartRefusesProtocol2BeforeMutation(t *testing.T) {
 	waitFor(t, d, Finished)
 }
 
-// An abandoned first turn left no conversation: no process ever ran it. The
-// Cursor runner treats it like a turn that never started, so the next send
-// starts normally. It used to refuse every later send.
 func TestCursorSendsAgainAfterAnAbandonedFirstTurn(t *testing.T) {
 	shortStartLimit(t)
 	self, err := os.Executable()
@@ -342,7 +308,6 @@ func TestCursorSendsAgainAfterAnAbandonedFirstTurn(t *testing.T) {
 	if _, err := os.Stat(capture); err != nil {
 		t.Fatal("the agent did not run")
 	}
-	// A turn that did run and left no session is still refused.
 	if err := os.WriteFile(c.dir.path("stdout"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -353,8 +318,6 @@ func TestCursorSendsAgainAfterAnAbandonedFirstTurn(t *testing.T) {
 	}
 }
 
-// A finishing marker dated in the future, after a clock step, is waited for
-// no longer than the usual limit.
 func TestAFinishingMarkerFromTheFutureIsWaitedForOnlyTheLimit(t *testing.T) {
 	previous := finishingWait
 	finishingWait = 300 * time.Millisecond

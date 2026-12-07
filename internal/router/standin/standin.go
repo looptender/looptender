@@ -1,15 +1,3 @@
-// Package standin is a stand-in for a provider's API, for testing the
-// account router's front without a provider or a real login
-// (docs/design/router.md, "What must be verified").
-//
-// It answers each request as a script says, chosen by the credential the
-// request carries, and it records what arrived. A record holds the names of
-// the request's headers and the shape of its credential: its kind, the
-// length of its prefix and its length. It never holds a header's value, a
-// body or a credential, so it stays safe to read when a real login is on
-// the wire. Scripts and counts are kept under a digest of the credential
-// they are for, keyed with a random value made for each Upstream and never
-// shown, so the digest says nothing outside the process.
 package standin
 
 import (
@@ -26,56 +14,34 @@ import (
 	"time"
 )
 
-// Step is how one request is answered.
 type Step struct {
-	// Status is the answer's status; 0 means 200.
-	Status int
-	// Header is added to the answer.
-	Header map[string]string
-	// Body answers a request whose Status is not 200.
-	Body string
-	// Events is how many stream events a 200 sends, Gap apart.
-	Events int
-	Gap    time.Duration
-	// CutAfter, when positive, drops the connection after that many events.
-	CutAfter int
-	// SilentAfter, when positive, sends that many events and then nothing,
-	// keeping the connection open until the client leaves.
+	Status      int
+	Header      map[string]string
+	Body        string
+	Events      int
+	Gap         time.Duration
+	CutAfter    int
 	SilentAfter int
-	// Hang sends no answer at all until the client leaves.
-	Hang bool
+	Hang        bool
 }
 
-// Record is what is kept of one request.
 type Record struct {
-	Method string
-	// Path is the path as it was written, escapes kept.
-	Path string
-	// Headers are the request's header names, sorted. No values.
-	Headers []string
-	Host    string
-	// Credential describes the login the request carried.
+	Method     string
+	Path       string
+	Headers    []string
+	Host       string
 	Credential Shape
 	BodyBytes  int64
 }
 
-// Shape describes a credential without holding it.
 type Shape struct {
-	// Carrier is "authorization", "x-api-key" or "" when none was sent.
-	Carrier string
-	// Scheme is "bearer" or "basic", or "other" for anything else,
-	// including a value with no scheme at all.
-	Scheme string
-	// Kind is "oauth_access", "api_key" or "other", told from the
-	// provider's public prefixes.
-	Kind string
-	// PrefixLen is the length of the leading part up to and including the
-	// third "-", 0 when there is none.
+	Carrier   string
+	Scheme    string
+	Kind      string
 	PrefixLen int
 	Len       int
 }
 
-// ShapeOf describes the credential in h.
 func ShapeOf(h http.Header) Shape {
 	s := Shape{}
 	v := ""
@@ -113,15 +79,12 @@ func ShapeOf(h http.Header) Shape {
 	return s
 }
 
-// String is one line fit for a log a person reads.
 func (r Record) String() string {
 	c := r.Credential
 	return fmt.Sprintf("%s %s host=%s body=%d credential=%s/%s/%s prefix=%d len=%d headers=%s",
 		r.Method, r.Path, r.Host, r.BodyBytes, c.Carrier, c.Scheme, c.Kind, c.PrefixLen, c.Len, strings.Join(r.Headers, ","))
 }
 
-// Upstream is the stand-in. The zero value answers every request with a
-// short stream.
 type Upstream struct {
 	mu      sync.Mutex
 	salt    []byte
@@ -130,9 +93,6 @@ type Upstream struct {
 	served  map[string]int
 }
 
-// Script sets how requests carrying credential are answered, in order; the
-// last step repeats. The credential is the value after the scheme, or ""
-// for requests that carry none or one with no script.
 func (u *Upstream) Script(credential string, steps ...Step) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -142,23 +102,18 @@ func (u *Upstream) Script(credential string, steps ...Step) {
 	u.scripts[u.digest(credential)] = steps
 }
 
-// Records returns what arrived so far.
 func (u *Upstream) Records() []Record {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	return append([]Record(nil), u.records...)
 }
 
-// Served returns how many requests carried credential.
 func (u *Upstream) Served(credential string) int {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	return u.served[u.digest(credential)]
 }
 
-// digest names a credential without keeping it. The empty credential keeps
-// the empty name: it is the script for everything else. The caller holds
-// u.mu.
 func (u *Upstream) digest(credential string) string {
 	if credential == "" {
 		return ""
@@ -174,8 +129,6 @@ func (u *Upstream) digest(credential string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// credentialOf returns the credential a request carries: what follows a
-// known scheme, else the whole value.
 func credentialOf(h http.Header) string {
 	if a := h.Get("Authorization"); a != "" {
 		if scheme, rest, ok := strings.Cut(a, " "); ok {
@@ -219,7 +172,6 @@ func (u *Upstream) next(r *http.Request, n int64) Step {
 	return steps[0]
 }
 
-// ServeHTTP answers one request by its script.
 func (u *Upstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	n, _ := io.Copy(io.Discard, r.Body)
 	step := u.next(r, n)

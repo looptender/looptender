@@ -6,11 +6,9 @@ import (
 	"time"
 )
 
-// An errored session whose queued messages are never dispatched is held for
-// a person after SilentRetryPatience, and never sent anything.
 func TestQueuedAfterErrorIsBounded(t *testing.T) {
 	m := time.Minute
-	patience := SilentRetryPatience(30*m, 60*m, 0) // base(): 30m stall, 60m wake interval, no nudges
+	patience := SilentRetryPatience(30*m, 60*m, 0)
 	for _, tc := range []struct {
 		name   string
 		mut    func(*Input)

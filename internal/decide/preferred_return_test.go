@@ -19,7 +19,7 @@ func TestReturnBackoffDoublesToTheCap(t *testing.T) {
 			t.Errorf("failed=%d: %v, want %v", failed, got, w)
 		}
 	}
-	p.RetryMax = 0 // unset: never capped, still growing
+	p.RetryMax = 0
 	if got := ReturnBackoff(p, 4); got != 4*time.Hour {
 		t.Errorf("uncapped: %v", got)
 	}
@@ -66,8 +66,6 @@ func TestChooseReturn(t *testing.T) {
 	}
 }
 
-// A wrong implementation that probed every check after a failure would spend
-// the cap within hours; the backoff keeps a day of failures well under it.
 func TestReturnProbesInADayOfFailuresStayUnderTheDefaultCap(t *testing.T) {
 	p := returnPolicy()
 	r := ReturnRoute{ID: "primary", LeftAt: rt0}

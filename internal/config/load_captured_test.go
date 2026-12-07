@@ -112,7 +112,6 @@ func TestCapturedConfigBoundariesAndPrivacy(t *testing.T) {
 	if !bytes.Equal(saved, body) {
 		t.Fatal("capture changed original")
 	}
-	// Full default admission boundary uses valid padding, not malformed YAML.
 	large := append(append([]byte{}, body...), bytes.Repeat([]byte(" "), int(CaptureMaxBytes)-len(body))...)
 	if err := os.WriteFile(path, large, 0600); err != nil {
 		t.Fatal(err)
@@ -204,7 +203,6 @@ func TestCapturedConfigStandardCompatibility(t *testing.T) {
 			}
 		})
 	}
-	// Never consult an ambient standard source when selection was omitted.
 	path := loopFile(t, bbLoop)
 	writeRoutes(t, standardList)
 	got, err := LoadCaptured(path, CaptureOptions{})
@@ -301,8 +299,6 @@ func TestCapturedConfigAllResolutionFromCapture(t *testing.T) {
 	if got.Config.CheckSourceBytes([]byte(body), []byte(fb+"#changed")) == nil {
 		t.Fatal("changed fallback accepted")
 	}
-	// A fresh bounded capture observes a replacement; no implicit later reread
-	// changes the previously returned config or digest.
 	changed := strings.Replace(body, "example-loop", "changed-loop", 1)
 	after, err := loadCaptured(path, CaptureOptions{}, func(k SourceKind, _ string, _ int64) ([]byte, error) {
 		if k == SourceConfig {
@@ -331,15 +327,12 @@ func TestCapturedConfigInvalidRequiredSources(t *testing.T) {
 	}
 }
 
-// capturedStandardList keeps the shared route fixture intact except for its
-// account path, which must be absolute on the host running the capture tests.
 func capturedStandardList(t *testing.T) string {
 	t.Helper()
 	accountDir := filepath.Join(t.TempDir(), "fictional account # é")
 	if !filepath.IsAbs(accountDir) {
 		t.Fatal("fixture account path is not native absolute")
 	}
-	// A JSON string is a YAML double-quoted scalar, including Windows backslashes.
 	quoted, err := json.Marshal(accountDir)
 	if err != nil {
 		t.Fatal(err)

@@ -15,6 +15,11 @@ REPOS = {
     "validator": ("go-playground/validator", "go-playground_validator", "go", None),
 }
 
+REPOS_ALL = {**REPOS,
+    "lo": ("samber/lo", "samber_lo", "go", None),
+    "attrs": ("python-attrs/attrs", "python-attrs_attrs", "py", "src"),
+}
+
 def sh(cmd, cwd=None, env=None, timeout=900, check=True):
     r = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout)
     if check and r.returncode != 0:
@@ -35,7 +40,7 @@ def changed_files(repo_dir, a, b):
     return res
 
 def env_for(slug, work):
-    gh, _, lang, root = REPOS[slug]
+    gh, _, lang, root = REPOS_ALL[slug]
     env = dict(os.environ)
     if lang == "py":
         venv = E / "venv" / slug
@@ -51,7 +56,7 @@ def env_for(slug, work):
     return env
 
 def run_tests(slug, work, test_files, out_prefix, timeout=900):
-    lang = REPOS[slug][2]
+    lang = REPOS_ALL[slug][2]
     env = env_for(slug, work)
     results = {}
     if lang == "py":

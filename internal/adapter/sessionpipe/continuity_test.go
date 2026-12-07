@@ -12,8 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-// Same histories as the immutable reviewer reproductions, with the approved
-// Unknown contract at setup as well as after the missing-history transition.
 func TestContinuityMissingHistory(t *testing.T) {
 	for _, version := range []int{2, 3, readStateVersion} {
 		for _, clear := range []bool{false, true} {
@@ -51,8 +49,6 @@ func TestContinuityMissingHistory(t *testing.T) {
 						t.Fatalf("lost latch/fence: %+v", got)
 					}
 				}
-				// Former higher-sequence positive is intentionally replaced: no numeric
-				// sequence proves sender continuity, even after retained history replay.
 				f.append(line("turn.ended", 100, t0, map[string]any{"reason": "stop"}))
 				assertUncertain(t, f.observe(t0))
 				if err := os.Remove(f.file); err != nil {
@@ -73,7 +69,6 @@ func TestContinuityLegacyNeverCertifiesRebuild(t *testing.T) {
 		for _, hasSeq := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%d/%v", version, hasSeq), func(t *testing.T) {
 				f := newFixture(t)
-				// Foreign unbound summary is not evidence for this configured target.
 				s := readState{Version: version, Seen: true, HasSeq: hasSeq, LastSeq: 18, Phase: "ended", LastTurnAt: t0, Attention: []string{idToken("foreign")}}
 				if err := f.a.save(s); err != nil {
 					t.Fatal(err)
@@ -84,7 +79,6 @@ func TestContinuityLegacyNeverCertifiesRebuild(t *testing.T) {
 				}
 				f.append(line("session.started", 1, t0, nil), line("turn.ended", 100, t0, map[string]any{"reason": "stop"}))
 				assertUncertain(t, f.observe(t0))
-				// Simulate old-reader downgrade output and return, not an actual old binary.
 				got = f.a.load()
 				got.Version = 2
 				got.Binding = ""
@@ -184,8 +178,6 @@ func TestContinuityUnboundWakeHoldPreservesSpacing(t *testing.T) {
 	}
 	f.append(line("turn.ended", 1, t0.Add(time.Minute), map[string]any{"reason": "stop"}))
 	f.observe(t0.Add(time.Minute))
-	// WakeHold only has a directory, not configured identity. It must not use
-	// this bound record for an early release. Existing interval still expires.
 	for _, tc := range []struct {
 		at   time.Duration
 		held bool
@@ -271,7 +263,6 @@ func TestWakeHoldRequiresQualifiedBoundIdleTurn(t *testing.T) {
 				}
 				before, _ := os.ReadFile(f.a.statePath())
 				askBefore, _ := os.ReadFile(f.a.askPath())
-				// Prove WakeHold uses saved records only: no events file exists now.
 				if err := os.Remove(f.file); err != nil {
 					t.Fatal(err)
 				}

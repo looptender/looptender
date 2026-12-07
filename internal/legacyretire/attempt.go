@@ -1,8 +1,5 @@
 //go:build darwin || linux
 
-// Package legacyretire reserves a single manual legacy-daemon retirement.
-// It has no native signal backend or command entry point. Application/native
-// evidence comes from an adapter whose locks remain held through completion.
 package legacyretire
 
 import (
@@ -28,14 +25,11 @@ import (
 var ErrUnavailable = errors.New("retirement attempt unavailable; preserve evidence")
 var ErrSpent = errors.New("retirement attempt consumed; no replay or automatic replacement")
 
-// Identity binds a reviewed file, not just its pathname.
 type Identity struct {
 	Device uint64 `json:"device"`
 	Inode  uint64 `json:"inode"`
 }
 
-// Binding is explicit application evidence, not authority derived from a PID.
-// SourceDigest binds current reviewed sources, not old in-memory configuration.
 type Binding struct {
 	StateIdentity      Identity  `json:"stateIdentity"`
 	ConfigIdentity     Identity  `json:"configIdentity"`
@@ -61,8 +55,6 @@ type Binding struct {
 	Token              [8]uint32 `json:"token"`
 }
 
-// cloneBinding prevents adapter-owned mutable buffers from changing the
-// immutable prepared expectation. Strings and native token arrays are values.
 func cloneBinding(b Binding) Binding {
 	b.Arguments = slices.Clone(b.Arguments)
 	return b
@@ -74,9 +66,6 @@ type intent struct {
 	Binding Binding `json:"binding"`
 }
 
-// Ticket is returned only after preparation is durable. Callers must retain this
-// exact reviewed ticket outside the attempt directory. Missing tickets/records
-// cannot be reconstructed from an endpoint, historical PID or supplied binding.
 type Ticket struct {
 	Root                           string
 	Directory, Intent, Lock, Ready Identity
@@ -84,9 +73,6 @@ type Ticket struct {
 	Vault, Anchor                  Identity
 }
 
-// Guard is acquired in tick->control order by the adapter. Verify returns fresh
-// authenticated application and native facts from the same held snapshots.
-// Arm must precede dispatch and bind its observer to that verified incarnation.
 type Guard interface {
 	Verify(context.Context) (Binding, error)
 	Arm(context.Context, Binding) (Observer, error)
@@ -94,10 +80,7 @@ type Guard interface {
 	Close() error
 }
 type Observer interface {
-	// Terminate requests one token-directed SIGTERM, never a raw PID fallback.
 	Terminate(context.Context) error
-	// WaitExit returns true only for the armed incarnation's native death.
-	// Exec, observer loss, timeout or ambiguity returns false/error.
 	WaitExit(context.Context) (bool, error)
 	Close() error
 }
@@ -109,7 +92,6 @@ type Evidence struct {
 }
 type Acquire func(context.Context, Binding) (Guard, error)
 
-// hooks are per-call filesystem fault seams used only by package tests.
 type hooks struct{ before func(string) error }
 
 func (h hooks) check(stage string) error {
@@ -220,8 +202,6 @@ func directorySync(fd int, stage string, h hooks) error {
 	return unix.Fsync(fd)
 }
 
-// Prepare creates one new private directory. On any failure it leaves evidence
-// in place and returns no ticket; it never repairs or reuses an existing root.
 func Prepare(path string, b Binding) (Ticket, error) { return prepare(path, b, hooks{}) }
 func prepare(path string, b Binding, h hooks) (Ticket, error) {
 	var t Ticket
@@ -304,8 +284,6 @@ func load(dir int, t Ticket) (Binding, error) {
 	if json.Unmarshal(raw, &in) != nil || in.Schema != 1 || !validHash(in.Nonce) || !in.Binding.valid() {
 		return Binding{}, ErrUnavailable
 	}
-	// Exact canonical bytes reject unknown/duplicate/case-fold keys, null required
-	// scalars and schema aliases; the digest is from preparation, not input text.
 	canonical, e := json.Marshal(in)
 	if e != nil || !bytes.Equal(raw, canonical) {
 		return Binding{}, ErrUnavailable
@@ -313,8 +291,6 @@ func load(dir int, t Ticket) (Binding, error) {
 	return in.Binding, nil
 }
 
-// Retire never launches a replacement or edits control. Any spent marker makes
-// re-entry unavailable, including a crash before dispatch or a lost reply.
 func Retire(ctx context.Context, t Ticket, acquire Acquire) error {
 	return retire(ctx, t, acquire, hooks{})
 }
@@ -413,9 +389,6 @@ func retire(ctx context.Context, t Ticket, acquire Acquire, h hooks) error {
 	if e = ctx.Err(); e != nil {
 		return e
 	}
-	// Atomic exclusive link publishes immutable consumed evidence without a
-	// missing/default intermediate or overwriting anything. Both names may exist
-	// after a crash; spent always wins. Never unlink spent or reservation.
 	if e = h.check("consume-link"); e != nil {
 		return e
 	}
@@ -431,7 +404,6 @@ func retire(ctx context.Context, t Ticket, acquire Acquire, h hooks) error {
 	if e = directorySync(dir, "consume-directory-sync", h); e != nil {
 		return e
 	}
-	// Every subsequent refusal spends the attempt, including final binding drift.
 	if e = verify(); e != nil {
 		return e
 	}

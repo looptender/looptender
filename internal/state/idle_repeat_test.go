@@ -15,14 +15,13 @@ func TestIdleRepeatRecordCount(t *testing.T) {
 	f.Count(false, false, day(16))
 	f.Count(true, true, day(16))
 	f.Count(true, false, day(16))
-	f.Count(false, true, day(16)) // would-wait without unchanged cannot be: not counted
+	f.Count(false, true, day(16))
 	f.Count(true, true, day(17))
-	f.Count(true, true, day(15)) // a clock set back counts into the newest day
+	f.Count(true, true, day(15))
 	want := []IdleRepeatDay{{Day: "2026-11-16", Wakes: 4, Unchanged: 2, WouldWait: 1}, {Day: "2026-11-17", Wakes: 2, Unchanged: 2, WouldWait: 2}}
 	if fmt.Sprint(f.Days) != fmt.Sprint(want) {
 		t.Fatalf("days %+v, want %+v", f.Days, want)
 	}
-	// The history is bounded as the spaced-wake history is.
 	var g IdleRepeatRecord
 	start := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	for i := range IdleSpacedDaysKept + 9 {
@@ -33,8 +32,6 @@ func TestIdleRepeatRecordCount(t *testing.T) {
 	}
 }
 
-// The record is its own file: absent reads as empty, it survives a save and
-// load, and state.json is neither read nor written for it.
 func TestIdleRepeatRecordFile(t *testing.T) {
 	dir := t.TempDir()
 	r, err := LoadIdleRepeat(dir)
@@ -63,8 +60,6 @@ func TestIdleRepeatRecordFile(t *testing.T) {
 	}
 }
 
-// A record that is not this build's, or that could not have been counted, is
-// not loaded: status shows it as unavailable and no check adds to it.
 func TestIdleRepeatRecordValidation(t *testing.T) {
 	days := func(n int) string {
 		var b []string
@@ -113,8 +108,6 @@ func TestIdleRepeatRecordValidation(t *testing.T) {
 	}
 }
 
-// A saved record carries this build's version, whatever it was given, and
-// what Count builds always loads again.
 func TestIdleRepeatRecordSavesItsVersion(t *testing.T) {
 	dir := t.TempDir()
 	r := &IdleRepeatRecord{}
@@ -122,7 +115,7 @@ func TestIdleRepeatRecordSavesItsVersion(t *testing.T) {
 	for i := range IdleSpacedDaysKept + 5 {
 		r.Count(true, i%2 == 0, start.AddDate(0, 0, i))
 	}
-	r.Count(true, true, start) // a clock set back
+	r.Count(true, true, start)
 	if err := SaveIdleRepeat(dir, r); err != nil {
 		t.Fatal(err)
 	}

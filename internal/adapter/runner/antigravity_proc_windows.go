@@ -18,9 +18,6 @@ func configureAgentProcess(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 }
 
-// agentTree holds an unnamed nested Job Object for the ACP agent and its
-// descendants. The process handle is opened while the worker still owns the
-// unwaited child, so the PID cannot be recycled before assignment.
 type agentTree struct {
 	mu   sync.Mutex
 	job  syscall.Handle

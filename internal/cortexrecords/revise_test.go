@@ -9,8 +9,6 @@ import (
 
 const reviseRoot = "/private/example/memory"
 
-// reviseRecords is a fictional accepted feedback chain whose source record
-// supersedes an older fact. oldClaim is the superseded fact's claim.
 func reviseRecords(t *testing.T, oldClaim, outcome string) []Record {
 	t.Helper()
 	old := feedbackRecord("old-fact", nil)
@@ -83,7 +81,6 @@ func TestPlanRevisionsProposesSupersessionNotes(t *testing.T) {
 	if !strings.HasPrefix(plan.Digest, "sha256:") {
 		t.Fatalf("digest = %q", plan.Digest)
 	}
-	// The old wording stays: the plan only adds lines.
 	for _, n := range plan.Notes {
 		if !strings.HasPrefix(string(n.After), strings.SplitN(string(n.Before), "\n", 2)[0]) || len(n.After) <= len(n.Before) {
 			t.Fatalf("note %s not an addition", n.Note)
@@ -112,8 +109,6 @@ func TestPlanRevisionsIsIdempotentAfterApply(t *testing.T) {
 	}
 }
 
-// Controls: the same notes yield nothing without the match, without an
-// accepted disposition, or without a supersession edge.
 func TestPlanRevisionsControls(t *testing.T) {
 	t.Run("wording not in any note", func(t *testing.T) {
 		plan := revisePlan(t, reviseRecords(t, "Lanes hand the work on at \"about 250k tokens of context\".", "accepted"), reviseNotes())
@@ -192,8 +187,6 @@ func TestRevisionTerms(t *testing.T) {
 	}
 }
 
-// acceptChain appends an evaluation and an accepted disposition for "prop"
-// to rs, which must end with the proposal.
 func acceptChain(t *testing.T, rs []Record) []Record {
 	t.Helper()
 	binding := feedbackItem(t, feedbackEval(t, rs), "prop").Binding
@@ -202,7 +195,7 @@ func acceptChain(t *testing.T, rs []Record) []Record {
 	rs = append(rs, ev)
 	r := feedbackEval(t, rs)
 	if item := feedbackItem(t, r, "prop"); item.Status != "proposed" {
-		return rs // inconclusive: no disposition can be accepted
+		return rs
 	}
 	binding = feedbackItem(t, r, "eval").Binding
 	return append(rs, feedbackRecord("disp", &Feedback{Stage: "disposition", EvaluationID: "eval", EvaluationBinding: binding, Outcome: "accepted"}))
@@ -219,9 +212,6 @@ func TestPlanRevisionsConflictsAndMultipleSuccessors(t *testing.T) {
 			t.Fatalf("plan = %+v", plan)
 		}
 	})
-	// Two successors must declare a conflict with each other, which makes a
-	// proposal selecting either inconclusive, so it is never accepted and no
-	// revision follows; multiple_successors guards the planner regardless.
 	t.Run("two successors", func(t *testing.T) {
 		rs := reviseRecords(t, staleClaim, "")[:4]
 		alt := feedbackRecord("alt-fact", nil)
@@ -237,7 +227,7 @@ func TestPlanRevisionsConflictsAndMultipleSuccessors(t *testing.T) {
 		r.Feedback = append([]FeedbackItem(nil), r.Feedback...)
 		for i := range r.Feedback {
 			if r.Feedback[i].ID == "prop" {
-				r.Feedback[i].Status = "accepted" // the guard, with the status forced
+				r.Feedback[i].Status = "accepted"
 			}
 		}
 		for i := range r.Records {

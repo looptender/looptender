@@ -17,8 +17,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// A fresh reporter each tick must not turn one uncertain episode into new
-// Sessionpipe events. Separate failed-check reports are genuinely new events.
 func TestSessionpipeUnknownClaimEpisodeDoesNotRetry(t *testing.T) {
 	posts := 0
 	accepted := false

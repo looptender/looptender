@@ -1,6 +1,3 @@
-// Package cortexskills projects supplied filesystem observations. It performs no
-// I/O, executes no skill instructions, and never establishes harness discovery,
-// precedence, ownership, permission or behavioral compatibility.
 package cortexskills
 
 import (
@@ -26,8 +23,6 @@ const (
 	MaxPathBytes   = 4096
 )
 
-// These are internal observations, not a serializable output contract. FileKey
-// is acquired device/inode identity; Data is SKILL.md only, never bundle assets.
 type Observation struct {
 	Root                                         int
 	Path, DirectoryID, LinkTarget, Code, FileKey string
@@ -83,10 +78,6 @@ type Report struct {
 	Groups                []Group     `json:"groups"`
 }
 
-// Metadata reads only the bounded YAML header as untrusted data. It neither
-// emits descriptions/bodies nor invokes yaml.Decode on an application object.
-// Aliases, anchors, merge keys, duplicate/case-aliased keys and deep structures
-// are refused. Unsupported headers remain observations, not invalid installs.
 func Metadata(data []byte) (name, code string) {
 	if len(data) > MaxFileBytes {
 		return "", "file_limit"
@@ -182,8 +173,6 @@ func safeName(s string) bool {
 	return true
 }
 
-// Build uses deterministic input order to assign aliases, without exposing path
-// hashes or native file identities. Equality concerns SKILL.md bytes only.
 func Build(roots []Root, obs []Observation, private bool) Report {
 	r := Report{SchemaVersion: 1, Trust: "filesystem_observations_untrusted_metadata", Discovery: "not_verified", Ownership: "unknown", ComparisonScope: "skill_md_bytes_only", Coverage: "complete_selected_scope", Redacted: !private, Roots: []RootView{}, Skills: []SkillView{}, Groups: []Group{}}
 	for i, x := range roots {
@@ -203,8 +192,6 @@ func Build(roots []Root, obs []Observation, private bool) Report {
 	names := make([]string, len(obs))
 	contentIDs := make([]string, len(obs))
 	fileIDs := make([]string, len(obs))
-	// Repeated observations of one acquired file with different bytes are drift,
-	// not stable duplicate content. Keep the paths, withhold comparison evidence.
 	changed := map[string]bool{}
 	first := map[string][]byte{}
 	for _, o := range obs {

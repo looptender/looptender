@@ -16,7 +16,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// A test-only protocol peer; production always invokes the frozen RunGuardian.
 func init() {
 	if len(os.Args) == 2 && os.Args[1] == "--guardian-residual" {
 		_, _ = unix.Write(3, []byte{1})
@@ -32,7 +31,6 @@ func init() {
 		os.Exit(2)
 	}
 	end := time.Now().Add(3 * time.Second)
-	// Fixture emergency cleanup bounds all children even under omission overlays.
 	go func() { time.Sleep(2500 * time.Millisecond); guardianEmergency() }()
 	var size [4]byte
 	if guardianRead(3, size[:], end) != nil {
@@ -265,7 +263,7 @@ func TestGuardianParentResidualChild(t *testing.T) {
 		if !observed {
 			t.Error("known remaining child not observed exiting before leader reap")
 			_ = unix.Kill(-leader, unix.SIGKILL)
-		} // explicit test cleanup, leader still unreaped
+		}
 	}
 	b := budget{end: time.Now().Add(2 * time.Second), now: time.Now}
 	res, e := withCommandBudget(context.Background(), b, func(local budget) (commandResult, error) {

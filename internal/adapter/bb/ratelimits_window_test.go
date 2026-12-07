@@ -5,8 +5,6 @@ import (
 	"time"
 )
 
-// The window BB names in its rate-limit event is kept: the provider's key,
-// its label and the reason the limit was reached.
 func TestRateLimitsKeepTheWindow(t *testing.T) {
 	raw := []byte(`{"providerThreadId":"x","rateLimits":{"kind":"subscription-window","providerId":"claude-code","reachedReason":"seven_day","status":"blocked",
 		"windows":[{"label":"5-hour limit","providerKey":"five_hour","resetsAtMs":1795000000000,"status":"blocked"},{"label":"Weekly limit","providerKey":"seven_day","resetsAtMs":1795813200000,"status":"blocked"}]}}`)

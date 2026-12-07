@@ -124,10 +124,6 @@ func TestRegistryConcurrentWritersAndLock(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			name := fmt.Sprintf("loop-%d", i)
-			// Retry for as long as another writer holds the lock. A fixed budget of
-			// two hundred short retries only measured how slow the filesystem was.
-			// The overall limit is far beyond sixteen short writes on any host and
-			// exists to name a leaked lock instead of hanging until the test timeout.
 			for {
 				_, err := Add(dir, name, filepath.Join(dir, name+".yaml"), filepath.Join(dir, name))
 				if !errors.Is(err, lock.ErrHeld) {
@@ -222,10 +218,6 @@ func TestRegistryPinnedEntry(t *testing.T) {
 	}
 }
 
-// Rebase rewrites references with the rule it is given and no others, is
-// safe to repeat, counts without writing on a dry run, refuses a rewrite
-// that would make two references name one place, and never creates a
-// registry.
 func TestRegistryRebase(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "user", "registry")
@@ -240,7 +232,6 @@ func TestRegistryRebase(t *testing.T) {
 	}
 	forward, back := rule(from, to), rule(to, from)
 
-	// No registry: none is made.
 	if n, err := Rebase(dir, forward, false); n != 0 || err != nil {
 		t.Fatalf("no registry: %d %v", n, err)
 	}
@@ -299,7 +290,6 @@ func TestRegistryRebase(t *testing.T) {
 		t.Fatalf("not as it was: %+v", f.Entries)
 	}
 
-	// A reference already at the place another would be rewritten to.
 	if _, err := Add(dir, "clash", filepath.Join(to, "loops", "inside", "keepgoing.yaml"), filepath.Join(root, "elsewhere", "clash-state")); err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +300,6 @@ func TestRegistryRebase(t *testing.T) {
 	if after, _ := os.ReadFile(filepath.Join(dir, FileName)); string(after) != string(before) {
 		t.Fatal("a refused rewrite changed the registry")
 	}
-	// A held registry lock: the rewrite does not happen, and says so.
 	held, err := lock.AcquireNamed(dir, LockName)
 	if err != nil {
 		t.Fatal(err)
@@ -321,8 +310,6 @@ func TestRegistryRebase(t *testing.T) {
 	held.Release()
 }
 
-// The same files registered under another spelling, as through the link a
-// renamed directory leaves, are the same registration: Add returns its ID.
 func TestRegistryAddThroughAnotherSpelling(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "registry")

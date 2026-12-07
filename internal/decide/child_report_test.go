@@ -32,9 +32,6 @@ func TestChildErrorReport(t *testing.T) {
 	}
 }
 
-// The episode's record reports only growth, forgets a child only after it has
-// stayed out of error for the floor, and learns nothing about a child that an
-// incomplete listing does not show.
 func TestCoveredChildren(t *testing.T) {
 	now := time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)
 	const floor = time.Hour
@@ -52,7 +49,7 @@ func TestCoveredChildren(t *testing.T) {
 		healthy        []string
 		covered        []CoveredChild
 		complete       bool
-		wantKept       map[string]string // id -> "error", "recovering" or "unchanged"
+		wantKept       map[string]string
 		wantUnreported int
 	}{
 		{"first failure", h("a", "b"), nil, nil, true, map[string]string{}, 2},
@@ -111,8 +108,6 @@ func TestCoveredChildren(t *testing.T) {
 	}
 }
 
-// The record is bounded: past the limit the children seen in error longest ago
-// are dropped, and the caller's slices are not modified.
 func TestCoverChildrenIsBounded(t *testing.T) {
 	now := time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)
 	var kept []CoveredChild
@@ -124,7 +119,6 @@ func TestCoverChildrenIsBounded(t *testing.T) {
 	for _, c := range got {
 		hashes = append(hashes, c.Hash)
 	}
-	// "a", "b" and "c" were seen in error longest ago.
 	if !reflect.DeepEqual(hashes, []string{"d", "e", "x", "y"}) || len(kept) != 5 || kept[0].Hash != "a" {
 		t.Fatalf("got %v, kept %v", hashes, kept)
 	}

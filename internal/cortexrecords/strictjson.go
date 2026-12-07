@@ -38,9 +38,6 @@ var (
 	}
 )
 
-// decodeStrictRecord parses a single JSON object into a Record, rejecting
-// duplicate keys, case-aliased or unknown fields, excess nesting depth,
-// trailing values, and unsupported schema versions.
 func decodeStrictRecord(raw []byte, relPath string, blockIndex int) (Record, error) {
 	if len(raw) > MaxBlockBytes {
 		return Record{}, refuse(
@@ -84,7 +81,6 @@ func decodeStrictRecord(raw []byte, relPath string, blockIndex int) (Record, err
 		return Record{}, err
 	}
 
-	// schemaVersion (required exact integer; v2 additionally requires feedback)
 	svRaw, hasSV := obj["schemaVersion"]
 	if !hasSV {
 		return Record{}, refuse(
@@ -155,7 +151,6 @@ func decodeStrictRecord(raw []byte, relPath string, blockIndex int) (Record, err
 	}
 	rec.ObservedAt = obsTime.UTC()
 
-	// provenance (required object)
 	provVal, hasProv := obj["provenance"]
 	if !hasProv {
 		return Record{}, refuse(
@@ -190,7 +185,6 @@ func decodeStrictRecord(raw []byte, relPath string, blockIndex int) (Record, err
 		return Record{}, rerr
 	}
 
-	// optional arrays: supersedes, conflictsWith
 	if rec.Supersedes, rerr = optionalStringSliceField(obj, "supersedes", relPath, blockIndex); rerr != nil {
 		return Record{}, rerr
 	}
@@ -198,7 +192,6 @@ func decodeStrictRecord(raw []byte, relPath string, blockIndex int) (Record, err
 		return Record{}, rerr
 	}
 
-	// optional object: verification
 	if verVal, hasVer := obj["verification"]; hasVer {
 		verObj, ok := verVal.(map[string]any)
 		if !ok {

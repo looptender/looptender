@@ -16,8 +16,6 @@ const (
 	newModel     = "example-new-model"
 )
 
-// existingFallback is a BB fallback on another account, in a thread that
-// already exists.
 const existingFallback = `  - id: claude-other-account
     adapter: bb
     provider: claude-code
@@ -26,7 +24,6 @@ const existingFallback = `  - id: claude-other-account
     probe: {model: example-probe-model, cli: "%[1]s/claude"}
 `
 
-// newThreadFallback asks BB for a new conversation on another account.
 const newThreadFallback = `  - id: claude-new-conversation
     adapter: bb
     provider: claude-code
@@ -43,8 +40,6 @@ candidates:
 ` + strings.Join(candidates, "")
 }
 
-// limitLoop sets up a BB primary on account A that hands off on a rate
-// limit and switches back after the reset.
 func limitLoop(w *World, candidates ...string) {
 	w.Thread(altThread)
 	w.Init("handoff", "switch_back", "await_user", "degraded", "recovered", "complete")
@@ -57,10 +52,6 @@ func limitLoop(w *World, candidates ...string) {
 	})
 }
 
-// TestScenarioLimitHandoffSwitchBack: a limit that resets soon is waited
-// out; a limit that resets in five hours moves the loop to a confirmed
-// fallback on another account; after the reset, when the fallback finishes a
-// turn, the loop returns to its primary.
 func TestScenarioLimitHandoffSwitchBack(t *testing.T) {
 	t.Parallel()
 	w := NewWorld(t, scenarioStart)
@@ -75,7 +66,6 @@ func TestScenarioLimitHandoffSwitchBack(t *testing.T) {
 		probedModels(s, probeModel), noReports(s), targetIs(s, "primary", primaryThread),
 	))
 
-	// A limit that resets in twenty minutes: wait, spend nothing.
 	w.Advance(9 * time.Minute)
 	primary.RateLimited(w.Now.Add(20 * time.Minute))
 	w.Advance(time.Minute)
@@ -87,14 +77,12 @@ func TestScenarioLimitHandoffSwitchBack(t *testing.T) {
 	s = w.Tick()
 	w.Check(s, "still waiting", all(action(s, "none"), nothingSent(s), holds(s)))
 
-	// At the reset BB retries the turn itself; keepgoing sent nothing.
 	w.Advance(9 * time.Minute)
 	primary.StartTurn()
 	w.Advance(5 * time.Minute)
 	s = w.Tick()
 	w.Check(s, "working after the reset", all(action(s, "none"), nothingSent(s), noReports(s), targetIs(s, "primary", primaryThread)))
 
-	// A limit that resets in five hours: hand off, after an exact probe.
 	w.Advance(20 * time.Minute)
 	reset := w.Now.Add(5 * time.Hour)
 	primary.RateLimited(reset)
@@ -108,8 +96,6 @@ func TestScenarioLimitHandoffSwitchBack(t *testing.T) {
 		targetIs(s, altCandidate, altThread),
 	))
 
-	// The fallback works and commits; the primary is left alone and not
-	// probed. With the only fallback in use, redundancy is degraded.
 	for i := 0; i < 3; i++ {
 		w.Advance(time.Hour)
 		w.Commit(fmt.Sprintf("feat: fictional fallback step %d", i+1))
@@ -121,7 +107,6 @@ func TestScenarioLimitHandoffSwitchBack(t *testing.T) {
 		w.Check(s, "fallback working", all(action(s, "none"), nothingSent(s), reported(s, want...), notProbed(s, cliDefault), targetIs(s, altCandidate, altThread)))
 	}
 
-	// Before the reset, a finished fallback turn is woken, not switched.
 	w.Commit("feat: fictional work on the fallback")
 	alt.FinishTurn()
 	w.Advance(5 * time.Minute)
@@ -130,16 +115,13 @@ func TestScenarioLimitHandoffSwitchBack(t *testing.T) {
 		action(s, "wake"), sentExactly(s, Send{Kind: "tell", Thread: altThread, Mode: "auto"}), notProbed(s, cliDefault), targetIs(s, altCandidate, altThread),
 	))
 
-	// After the reset, the next finished turn returns the loop.
 	w.At(reset.Add(10 * time.Minute))
 	w.Commit("feat: more fictional work on the fallback")
 	alt.FinishTurn()
-	primary.FinishTurn() // BB's own retry after the reset finished the old turn.
+	primary.FinishTurn()
 	w.Advance(time.Minute)
 	s = w.Tick()
 	w.Check(s, "switch-back", all(
-		// The exact probe uses the primary's own model, which this BB
-		// primary leaves to the CLI.
 		action(s, "switch_back"), probedModels(s, cliDefault),
 		sentExactly(s, Send{Kind: "tell", Thread: primaryThread, Mode: "auto"}),
 		reported(s, "keepgoing.switch_back"), holds(s), targetIs(s, "primary", primaryThread),
@@ -159,10 +141,6 @@ func TestScenarioLimitHandoffSwitchBack(t *testing.T) {
 	w.Check(s, "the fallback received only the brief and one wake", journeySends(w, altThread, "tell", "tell"))
 }
 
-// TestScenarioNewConversationHandoff hands off to a new BB conversation and
-// checks that exactly one is created per handoff, whatever bb answers, and
-// that an outcome keepgoing cannot settle holds the loop for a person
-// instead of starting a second conversation or trying another fallback.
 func TestScenarioNewConversationHandoff(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -184,19 +162,16 @@ func TestScenarioNewConversationHandoff(t *testing.T) {
 				spawns(w, 1), sentTo(s, altThread), holds(s, "awaitingUser"), reported(s, "keepgoing.await_user"),
 				targetIs(s, "primary", primaryThread), newThreads(s, 1),
 			))
-			// Held checks ask BB nothing and create nothing.
 			for i := 0; i < 2; i++ {
 				w.Advance(time.Hour)
 				s = w.Tick()
 				w.Check(s, "held", all(action(s, "none"), nothingSent(s), noCalls(s), spawns(w, 1)))
 			}
-			// resume looks again: still not listed, so it holds again.
 			s = w.Control("resume")
 			w.Check(s, "resume without the thread", all(nothingSent(s), spawns(w, 1)))
 			w.Advance(time.Minute)
 			s = w.Tick()
 			w.Check(s, "still unsettled", all(nothingSent(s), spawns(w, 1), holds(s, "awaitingUser"), sentTo(s, altThread)))
-			// A person restores the thread's title; resume settles it.
 			w.ListUnderTitle("thr_example_new1", w.spawnTitle())
 			s = w.Control("resume")
 			w.Advance(time.Minute)
@@ -220,7 +195,6 @@ func TestScenarioNewConversationHandoff(t *testing.T) {
 			w.Advance(time.Minute)
 			s = w.Tick()
 			c.check(w, s)
-			// Later checks never create a second conversation.
 			for i := 0; i < 3; i++ {
 				w.Advance(70 * time.Minute)
 				s = w.Tick()
@@ -251,13 +225,11 @@ func settledOnNewThread(w *World, s *Step) {
 			check(!strings.Contains(fmt.Sprint(r[0].Body), "thr_example_new1"), "report names the new thread"),
 		))
 	}
-	// The new conversation is supervised like any other.
 	w.Advance(5 * time.Minute)
 	s = w.Tick()
 	w.Check(s, "new conversation working", all(action(s, "none"), nothingSent(s), targetIs(s, newCandidate, "thr_example_new1")))
 }
 
-// spawnTitle is the title of the first created conversation.
 func (w *World) spawnTitle() string {
 	for _, st := range w.Journal {
 		for _, m := range st.Sent {
@@ -277,7 +249,6 @@ func check(ok bool, format string, args ...any) error {
 	return fmt.Errorf(format, args...)
 }
 
-// spawns counts conversations created over the whole journey.
 func spawns(w *World, want int) error {
 	n := 0
 	for _, st := range w.Journal {
@@ -302,10 +273,8 @@ func journeySends(w *World, thread string, kinds ...string) error {
 	return check(fmt.Sprint(got) == fmt.Sprint(kinds), "%s received %v, want %v", thread, got, kinds)
 }
 
-// cliDefault stands for a probe that names no model.
 const cliDefault = "(cli default)"
 
-// probedModels compares the models probed in the step, in order.
 func probedModels(s *Step, models ...string) error {
 	var got []string
 	for _, p := range s.Probes {

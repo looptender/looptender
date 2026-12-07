@@ -17,8 +17,6 @@ import (
 	"github.com/looptender/looptender/internal/testexec"
 )
 
-// helperCLI returns argv that re-runs this test binary as a fake agent CLI.
-// It reads the prompt from stdin, echoes a fixed result, and exits with code.
 func helperCLI(t *testing.T, stdout string, code int, sleep time.Duration) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -56,12 +54,6 @@ func itoa(n int) string {
 	return s
 }
 
-// patientStart lets a loaded machine take its time starting a wrapper. Start
-// abandons a turn whose wrapper has not taken the turn lock within
-// wrapperStartTimeout (ten seconds), and the turn then reads as crashed, which
-// is the behaviour handshake_test.go proves with a short limit. These tests
-// are about what a turn that does start does, not about that limit: on a
-// loaded Windows runner a start took 24 s and the turn read "crashed".
 func patientStart(t *testing.T) {
 	t.Helper()
 	previous := wrapperStartTimeout
@@ -82,7 +74,6 @@ func waitFor(t *testing.T, d Dir, want Phase) {
 	t.Fatalf("phase %s never reached; at %s", want, st.Phase)
 }
 
-// These run on every platform, so the Windows wrapper path is covered.
 func TestTurnLifecycleOnThisPlatform(t *testing.T) {
 	patientStart(t)
 	dir := t.TempDir()
@@ -116,10 +107,6 @@ func TestTurnErrorAndStopOnThisPlatform(t *testing.T) {
 		t.Fatalf("send: %v", err)
 	}
 	waitFor(t, slow.dir, Running)
-	// Stop waits three seconds for the wrapper to acknowledge, and says honestly
-	// "unconfirmed ... request remains pending" when a starved machine does not
-	// get there in time; the wrapper still acts on the request. What this test
-	// asserts is that the turn then ends, which the wait below checks.
 	if err := slow.Stop(context.Background()); err != nil {
 		if !strings.Contains(err.Error(), "request remains pending") {
 			t.Fatal(err)
@@ -155,10 +142,6 @@ func TestWrapperDoesNotLeakItsVariables(t *testing.T) {
 	}
 }
 
-// A turn is not the BB thread that started its supervisor, nor that
-// thread's agent session: the wrapper, and so the agent, runs without any of
-// envvar.SupervisorSession. How to reach BB and account selection are kept,
-// and an entry the loop's configuration sets wins. Names only are reported.
 func TestWrapperDropsTheSupervisorsSession(t *testing.T) {
 	for _, n := range envvar.SupervisorSession {
 		t.Setenv(n, "fictional")

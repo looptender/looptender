@@ -12,8 +12,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// BBTransferEdit retains private config bytes only in memory. Callers hold the
-// loop's tick lock, persist a recovery fence first, and never print this value.
 type BBTransferEdit struct {
 	source sourceSnapshot
 	after  []byte
@@ -30,14 +28,10 @@ func (e *BBTransferEdit) AfterDigest() string {
 	return hex.EncodeToString(h[:])
 }
 
-// PrepareBBTransfer changes only the literal primary BB thread scalar. Aliases,
-// merged mappings, multiple documents and non-regular config files are refused.
 func (c *Config) PrepareBBTransfer(thread string) (*BBTransferEdit, error) {
 	return c.PrepareBBProviderTransfer(thread, nil)
 }
 
-// BBTransferRoute contains only operator-supplied destination labels. Empty
-// model/reasoning clear the old labels; no account identity is inferred.
 type BBTransferRoute struct {
 	Provider  string `json:"provider"`
 	Group     string `json:"quotaGroup"`
@@ -45,8 +39,6 @@ type BBTransferRoute struct {
 	Reasoning string `json:"reasoning"`
 }
 
-// PrepareBBProviderTransfer additionally replaces provider-specific labels and
-// removes account, probe and timing settings when the provider changes.
 func (c *Config) PrepareBBProviderTransfer(thread string, route *BBTransferRoute) (*BBTransferEdit, error) {
 	bad := errors.New("configuration cannot be safely rewritten for transfer")
 	if c.Loop.Adapter != "bb" || c.Loop.BB == nil || c.Loop.HasRouteList() {
@@ -99,8 +91,6 @@ func (c *Config) PrepareBBProviderTransfer(thread string, route *BBTransferRoute
 	return &BBTransferEdit{source: c.source, after: after}, nil
 }
 
-// Commit atomically replaces the configuration after rechecking its source.
-// This does not promise power-loss durability or fence uncooperative writers.
 func (e *BBTransferEdit) Commit() error {
 	bad := errors.New("configuration replacement failed; transfer remains pending")
 	info, err := os.Lstat(e.source.path)
@@ -129,7 +119,6 @@ func (e *BBTransferEdit) Commit() error {
 	return nil
 }
 
-// field is the value of key in mapping n, or nil.
 func field(n *yaml.Node, key string) *yaml.Node {
 	if n == nil || n.Kind != yaml.MappingNode {
 		return nil
@@ -142,9 +131,6 @@ func field(n *yaml.Node, key string) *yaml.Node {
 	return nil
 }
 
-// sourceDoc rereads the loaded configuration file and parses it as one plain
-// YAML document. It fails when the file changed since loading, is not regular,
-// is over 1 MiB, or uses anchors, aliases or merges anywhere.
 func (c *Config) sourceDoc() (*yaml.Node, error) {
 	bad := errors.New("configuration source unavailable")
 	if c.source.path == "" || c.source.size > 1<<20 || c.CheckSources() != nil {
@@ -168,8 +154,6 @@ func (c *Config) sourceDoc() (*yaml.Node, error) {
 	if d.Decode(&doc) != nil || d.Decode(new(any)) != io.EOF || len(doc.Content) != 1 {
 		return nil, bad
 	}
-	// Refuse YAML indirection anywhere: a rewritten anchor could affect more
-	// than the one target, and retaining an alias could preserve the old target.
 	var plain func(*yaml.Node) bool
 	plain = func(n *yaml.Node) bool {
 		if n.Kind == yaml.AliasNode || n.Anchor != "" || n.Tag == "!!merge" {
@@ -188,9 +172,6 @@ func (c *Config) sourceDoc() (*yaml.Node, error) {
 	return &doc, nil
 }
 
-// WritesProbe reports whether the configuration file itself has a loop.probe
-// section, as opposed to the probe kind derived from the provider label. A
-// provider change would leave a written probe naming the old provider.
 func (c *Config) WritesProbe() (bool, error) {
 	doc, err := c.sourceDoc()
 	if err != nil {

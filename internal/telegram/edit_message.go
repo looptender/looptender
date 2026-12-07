@@ -16,7 +16,6 @@ type EditMessageTextRequest struct {
 	ReplyMarkup        *InlineKeyboardMarkup `json:"reply_markup"`
 }
 
-// EditedMessage retains exact chat/topic/context identity; SentMessage does not.
 type EditedMessage struct{ StatusMessage }
 
 func (c *Client) EditMessageText(ctx context.Context, req EditMessageTextRequest, expected StatusMessage, now time.Time) (EditedMessage, error) {

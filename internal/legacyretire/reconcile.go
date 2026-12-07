@@ -7,10 +7,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Reconcile reports retained operation evidence only, never dispatches, resets
-// or reconstructs anything. Recorded completion is NOT current process absence
-// or authority to launch: another invocation may now exist. Unknown cannot be
-// upgraded using PID absence, endpoint disappearance or daemon-lock availability.
 func Reconcile(ctx context.Context, t Ticket) (string, error) {
 	if e := ctx.Err(); e != nil {
 		return "", e
@@ -72,8 +68,6 @@ func Reconcile(ctx context.Context, t Ticket) (string, error) {
 		}
 		return report("prepared-no-dispatch-recorded")
 	}
-	// Partial consumption can leave two hard links; do not normalize or repair.
-	// A valid completed record can only have been written after observed death.
 	if !absent(dir, "ready") {
 		return report("consumed-unknown")
 	}

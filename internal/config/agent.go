@@ -7,13 +7,11 @@ import (
 	"time"
 )
 
-// Agent describes how to reach one agent session. The primary loop and
-// every fallback candidate use the same shape.
 type Agent struct {
 	Adapter     string       `yaml:"adapter"`
-	Provider    string       `yaml:"provider,omitempty"` // claude-code, codex, or any label
-	Group       string       `yaml:"group,omitempty"`    // account or quota pool; defaults to provider
-	Account     string       `yaml:"account,omitempty"`  // accounts catalog ID a person states this route uses; never derived
+	Provider    string       `yaml:"provider,omitempty"`
+	Group       string       `yaml:"group,omitempty"`
+	Account     string       `yaml:"account,omitempty"`
 	BB          *BB          `yaml:"bb,omitempty"`
 	Process     *Process     `yaml:"process,omitempty"`
 	Claude      *Claude      `yaml:"claude,omitempty"`
@@ -21,74 +19,34 @@ type Agent struct {
 	Cursor      *Cursor      `yaml:"cursor,omitempty"`
 	Antigravity *Antigravity `yaml:"antigravity,omitempty"`
 	Sessionpipe *Sessionpipe `yaml:"sessionpipe,omitempty"`
-	// Custom is an agent defined in configuration.
-	Custom *Custom `yaml:"custom,omitempty"`
+	Custom      *Custom      `yaml:"custom,omitempty"`
 }
 
-// BB configures the BB thread adapter. Model and Reasoning, when set, are
-// applied to the thread before the first message after a handoff.
 type BB struct {
-	// Thread is an existing thread. A fallback candidate may instead set
-	// NewThread, and then has no thread until a handoff creates one.
-	Thread string `yaml:"thread,omitempty"`
-	// NewThread opts a fallback candidate in to "start a new BB thread on this
-	// provider and model" at handoff. It is the only case in which keepgoing
-	// creates a thread. Project and Environment, when unset, are taken from the
-	// conversation the new thread continues.
-	NewThread   bool   `yaml:"new_thread,omitempty"`
-	Project     string `yaml:"project,omitempty"`
-	Environment string `yaml:"environment,omitempty"`
-	// PermissionMode is the permission mode of a thread created for
-	// NewThread: accept-edits (the default), auto or full. It is always
-	// passed to BB, so the new thread never inherits a project default.
-	PermissionMode string `yaml:"permission_mode,omitempty"`
-	// MoveChildren, with NewThread, says whether the direct child threads of
-	// the conversation being left are moved to the created thread after the
-	// handoff (and back on an automatic switch-back). Unset means yes.
-	MoveChildren *bool `yaml:"move_children,omitempty"`
-	// ReplaceBlockedChildren, with NewThread, says whether child lanes the
-	// handoff brought over that are blocked on a usage limit of another
-	// provider get successor threads on this candidate's provider. Unset
-	// means yes; it needs the children moved. ChildModel and ChildReasoning
-	// are the successors' settings; unset, the candidate's own.
-	ReplaceBlockedChildren *bool  `yaml:"replace_blocked_children,omitempty"`
-	ChildModel             string `yaml:"child_model,omitempty"`
-	ChildReasoning         string `yaml:"child_reasoning,omitempty"`
-	// ChildPermissionMode is the successors' permission mode: accept-edits
-	// unless set, and never above the replaced lane's own when BB reports it.
-	ChildPermissionMode string `yaml:"child_permission_mode,omitempty"`
-	CLI                 string `yaml:"cli,omitempty"`
-	Model               string `yaml:"model,omitempty"`
-	Reasoning           string `yaml:"reasoning,omitempty"`
-	// RetrySignalTTL bounds how long a provider retry notice on an errored
-	// thread suppresses error recovery. Zero uses the adapter default (15m).
-	RetrySignalTTL Duration `yaml:"retry_signal_ttl,omitempty"`
-	// Children configures what keepgoing may do about the supervised thread's
-	// lanes (its direct child threads). Nil, or retry_errored false, is the
-	// default: lanes are observed and announced, never acted on.
-	Children *BBChildren `yaml:"children,omitempty"`
+	Thread                 string      `yaml:"thread,omitempty"`
+	NewThread              bool        `yaml:"new_thread,omitempty"`
+	Project                string      `yaml:"project,omitempty"`
+	Environment            string      `yaml:"environment,omitempty"`
+	PermissionMode         string      `yaml:"permission_mode,omitempty"`
+	MoveChildren           *bool       `yaml:"move_children,omitempty"`
+	ReplaceBlockedChildren *bool       `yaml:"replace_blocked_children,omitempty"`
+	ChildModel             string      `yaml:"child_model,omitempty"`
+	ChildReasoning         string      `yaml:"child_reasoning,omitempty"`
+	ChildPermissionMode    string      `yaml:"child_permission_mode,omitempty"`
+	CLI                    string      `yaml:"cli,omitempty"`
+	Model                  string      `yaml:"model,omitempty"`
+	Reasoning              string      `yaml:"reasoning,omitempty"`
+	RetrySignalTTL         Duration    `yaml:"retry_signal_ttl,omitempty"`
+	Children               *BBChildren `yaml:"children,omitempty"`
 }
 
-// BBChildren is the opt-in recovery of failed lanes.
 type BBChildren struct {
-	// RetryErrored lets keepgoing ask BB to retry a lane's failed turn by
-	// reference. It is the only action keepgoing ever takes on a lane.
-	RetryErrored bool `yaml:"retry_errored,omitempty"`
-	// MaxPerCheck is how many lanes one check may work on. Zero means the default.
-	MaxPerCheck int `yaml:"max_per_check,omitempty"`
-	// MaxPerEpisode is how many lane retries one episode may make, where an
-	// episode lasts until every retried lane has stayed out of error for
-	// progress.min_wake_interval. Zero means the default.
-	MaxPerEpisode int `yaml:"max_per_episode,omitempty"`
-	// RecordModels lets keepgoing read the typed execution fields of each
-	// direct lane's first turn request, to record which model and effort
-	// level the lane was started with, for status. Off by default: without
-	// it (and without retry_errored) no lane's log is ever read. It acts on
-	// no lane and feeds no decision.
-	RecordModels bool `yaml:"record_models,omitempty"`
+	RetryErrored  bool `yaml:"retry_errored,omitempty"`
+	MaxPerCheck   int  `yaml:"max_per_check,omitempty"`
+	MaxPerEpisode int  `yaml:"max_per_episode,omitempty"`
+	RecordModels  bool `yaml:"record_models,omitempty"`
 }
 
-// Lane recovery defaults and ceilings.
 const (
 	DefaultLanesPerCheck   = 5
 	DefaultLanesPerEpisode = 20
@@ -96,17 +54,14 @@ const (
 	MaxLanesPerEpisode     = 100
 )
 
-// RecordLaneModels reports whether the lane model record is switched on.
 func (b *BB) RecordLaneModels() bool {
 	return b != nil && b.Children != nil && b.Children.RecordModels
 }
 
-// RetryErroredLanes reports whether lane recovery is switched on.
 func (b *BB) RetryErroredLanes() bool {
 	return b != nil && b.Children != nil && b.Children.RetryErrored
 }
 
-// LanesPerCheck is the configured or default number of lanes per check.
 func (b *BB) LanesPerCheck() int {
 	if b == nil || b.Children == nil || b.Children.MaxPerCheck <= 0 {
 		return DefaultLanesPerCheck
@@ -114,7 +69,6 @@ func (b *BB) LanesPerCheck() int {
 	return b.Children.MaxPerCheck
 }
 
-// LanesPerEpisode is the configured or default number of lane retries per episode.
 func (b *BB) LanesPerEpisode() int {
 	if b == nil || b.Children == nil || b.Children.MaxPerEpisode <= 0 {
 		return DefaultLanesPerEpisode
@@ -122,18 +76,12 @@ func (b *BB) LanesPerEpisode() int {
 	return b.Children.MaxPerEpisode
 }
 
-// DefaultNewThreadPermission is the permission mode of a thread keepgoing
-// creates when the candidate sets none: the most restrictive BB offers.
 const DefaultNewThreadPermission = "accept-edits"
 
-// NewThreadPermission is the permission mode a created thread gets.
-// ReplacesChildren reports whether a created thread gets successors for the
-// blocked child lanes it takes over.
 func (b BB) ReplacesChildren() bool {
 	return b.NewThread && b.ChildrenFollow() && (b.ReplaceBlockedChildren == nil || *b.ReplaceBlockedChildren)
 }
 
-// SuccessorModel is the model and reasoning of successor threads.
 func (b BB) SuccessorModel() (model, reasoning string) {
 	if b.ChildModel != "" {
 		return b.ChildModel, b.ChildReasoning
@@ -141,8 +89,6 @@ func (b BB) SuccessorModel() (model, reasoning string) {
 	return b.Model, b.Reasoning
 }
 
-// SuccessorPermission is the successors' permission mode before it is
-// lowered to a replaced lane's own.
 func (b BB) SuccessorPermission() string {
 	if b.ChildPermissionMode != "" {
 		return b.ChildPermissionMode
@@ -150,8 +96,6 @@ func (b BB) SuccessorPermission() string {
 	return DefaultNewThreadPermission
 }
 
-// PermissionRank orders BB permission modes from the most restrictive;
-// an unknown mode ranks as unknown (-1).
 func PermissionRank(mode string) int {
 	switch mode {
 	case "accept-edits":
@@ -164,8 +108,6 @@ func PermissionRank(mode string) int {
 	return -1
 }
 
-// ChildrenFollow reports whether a created thread takes the direct children
-// of the conversation it continues.
 func (b BB) ChildrenFollow() bool { return b.MoveChildren == nil || *b.MoveChildren }
 
 func (b BB) NewThreadPermission() string {
@@ -175,7 +117,6 @@ func (b BB) NewThreadPermission() string {
 	return b.PermissionMode
 }
 
-// Process configures the generic process adapter. Each command is argv.
 type Process struct {
 	StatusCommand []string          `yaml:"status_command"`
 	ResumeCommand []string          `yaml:"resume_command"`
@@ -185,8 +126,6 @@ type Process struct {
 	Timeout       Duration          `yaml:"timeout,omitempty"`
 }
 
-// Claude configures a headless Claude Code session that keepgoing runs
-// itself, one turn at a time, resuming the same session each turn.
 type Claude struct {
 	CLI            string            `yaml:"cli,omitempty"`
 	Workdir        string            `yaml:"workdir"`
@@ -198,7 +137,6 @@ type Claude struct {
 	Env            map[string]string `yaml:"env,omitempty"`
 }
 
-// Codex configures a headless Codex session run with `codex exec`.
 type Codex struct {
 	CLI              string            `yaml:"cli,omitempty"`
 	Workdir          string            `yaml:"workdir"`
@@ -209,26 +147,16 @@ type Codex struct {
 	Env              map[string]string `yaml:"env,omitempty"`
 }
 
-// Cursor configures a primary-only Cursor CLI print session. Permissions remain
-// those configured by the user in Cursor; no approval-bypass flags are added.
 type Cursor struct {
-	CLI     string            `yaml:"cli,omitempty"`
-	Workdir string            `yaml:"workdir"`
-	Model   string            `yaml:"model,omitempty"`
-	Env     map[string]string `yaml:"env,omitempty"`
-	// FreshStartVersions lists further CLI versions, beyond the inspected ones,
-	// for which the operator has confirmed that the CLI writes its first stream
-	// records before it submits a prompt. See docs/cursor.md.
-	FreshStartVersions []string `yaml:"fresh_start_versions,omitempty"`
+	CLI                string            `yaml:"cli,omitempty"`
+	Workdir            string            `yaml:"workdir"`
+	Model              string            `yaml:"model,omitempty"`
+	Env                map[string]string `yaml:"env,omitempty"`
+	FreshStartVersions []string          `yaml:"fresh_start_versions,omitempty"`
 }
 
-// CursorVersionPattern is the only version token shape accepted from the CLI
-// or from configuration.
 var CursorVersionPattern = regexp.MustCompile(`^[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9a-f]{7,40}$`)
 
-// Antigravity configures a primary-only Antigravity ACP stdio session
-// (`agy acp --stdio`). Permissions remain those configured by the user in
-// Antigravity; no approval-bypass flags are ever added.
 type Antigravity struct {
 	CLI     string            `yaml:"cli,omitempty"`
 	Workdir string            `yaml:"workdir"`
@@ -238,51 +166,26 @@ type Antigravity struct {
 	Env     map[string]string `yaml:"env,omitempty"`
 }
 
-// Sessionpipe configures an observed-only target: one agent session that
-// sessionpipe reports, read from a tier-0 events file the person told
-// sessionpipe to write (`sessionpipe sink add file:PATH --tier 0`).
-// looptender reads that file and nothing else. It never sends to, wakes or
-// stops the session, and it never runs sessionpipe during a check.
 type Sessionpipe struct {
-	// Session is the session as sessionpipe names it: <harness>:<id>.
-	Session string `yaml:"session"`
-	// EventsFile is the tier-0 file sink's path.
-	EventsFile string `yaml:"events_file"`
-	// StaleAfter is how long the session may be silent in the events file
-	// before its state reads unknown. Silence is never idle.
+	Session    string   `yaml:"session"`
+	EventsFile string   `yaml:"events_file"`
 	StaleAfter Duration `yaml:"stale_after,omitempty"`
-	// CLI is the sessionpipe command doctor runs to check the version and
-	// the sink, and, with Send, the one a wake runs (`sessionpipe ask`).
-	// Observing never runs it.
-	CLI string `yaml:"cli,omitempty"`
-	// Send opts the loop in to waking the session: "wake_only" lets the
-	// decision engine wake it when it is idle, through `sessionpipe ask`.
-	// Empty, the default, never sends. Nudges, re-prompts, stops and
-	// handoffs stay held either way.
-	Send string `yaml:"send,omitempty"`
+	CLI        string   `yaml:"cli,omitempty"`
+	Send       string   `yaml:"send,omitempty"`
 }
 
-// SessionpipeSendWakeOnly is the one value of sessionpipe.send.
 const SessionpipeSendWakeOnly = "wake_only"
 
-// WakesObserved reports whether an observed target of this agent may be
-// woken: a sessionpipe target with send: wake_only.
 func (a Agent) WakesObserved() bool {
 	return a.Sessionpipe != nil && a.Sessionpipe.Send == SessionpipeSendWakeOnly
 }
 
-// SessionpipeAdapter is the observed-only target kind.
 const SessionpipeAdapter = "sessionpipe"
 
-// DefaultSessionpipeStaleAfter is used when stale_after is unset. sessionpipe
-// writes a heartbeat at most once a minute while a turn runs.
 const DefaultSessionpipeStaleAfter = 10 * time.Minute
 
-// sessionpipeRefRE is <harness>:<id>: a harness name as sessionpipe's
-// protocol allows it and a session id of at most 128 characters.
 var sessionpipeRefRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}:[A-Za-z0-9._:-]{1,128}$`)
 
-// SplitSessionpipeRef splits <harness>:<id>; ok is false when s is not one.
 func SplitSessionpipeRef(s string) (harness, id string, ok bool) {
 	if !sessionpipeRefRE.MatchString(s) {
 		return "", "", false
@@ -291,12 +194,8 @@ func SplitSessionpipeRef(s string) (harness, id string, ok bool) {
 	return harness, id, true
 }
 
-// ObservedOnly reports whether a target of this adapter kind is observed and
-// never woken: looptender never sends to it, never re-prompts it and never
-// stops it, whatever its state.
 func ObservedOnly(adapter string) bool { return adapter == SessionpipeAdapter }
 
-// Adapters lists the supported adapter names.
 var Adapters = []string{"bb", "process", "claude", "codex", "cursor", "antigravity", SessionpipeAdapter, CustomAdapter}
 
 func (a *Agent) applyDefaults() {
@@ -354,11 +253,8 @@ func (a *Agent) applyDefaults() {
 
 var accountIDRE = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
-// ValidAccountID reports whether s has the form of an accounts catalog ID.
-// It says nothing about whether the catalog holds that entry.
 func ValidAccountID(s string) bool { return accountIDRE.MatchString(s) }
 
-// validate reports problems with field names prefixed by where.
 func (a Agent) validate(where string) []error {
 	var errs []error
 	add := func(format string, args ...any) {
@@ -482,7 +378,6 @@ func (a Agent) validate(where string) []error {
 	return errs
 }
 
-// Model returns the model this agent targets, if configured.
 func (a Agent) Model() string {
 	switch {
 	case a.BB != nil:
@@ -499,7 +394,6 @@ func (a Agent) Model() string {
 	return ""
 }
 
-// Describe is a short human label such as "bb thr_x (claude-fable-5-1)".
 func (a Agent) Describe() string {
 	s := a.Adapter
 	switch {
@@ -563,9 +457,6 @@ func (a *Agent) resolvePaths(base string) {
 	}
 }
 
-// RouteLabels are the labels a route carries that say which provider,
-// model, effort or account it uses: its provider, group and, for a BB
-// thread, model and reasoning. A display name leaves them out.
 func (a Agent) RouteLabels() []string {
 	out := []string{a.Provider, a.Group}
 	if a.BB != nil {
@@ -574,8 +465,6 @@ func (a Agent) RouteLabels() []string {
 	return out
 }
 
-// RouteLabels are the route labels of the loop's primary and of each of its
-// own fallbacks.
 func (c *Config) RouteLabels() []string {
 	out := c.Loop.Agent.RouteLabels()
 	if c.FallbackSet != nil {

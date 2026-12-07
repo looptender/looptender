@@ -42,8 +42,6 @@ func TestSizeCountsRegularFilesAndNeverFollowsLinks(t *testing.T) {
 	}
 }
 
-// A hard-linked file is counted once across everything one measurer reads,
-// and never as freeable: removing one tree leaves the other link's data.
 func TestMeasureCountsHardLinksOnceAndNotAsFreeable(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("links and allocation are read on unix only")
@@ -82,7 +80,7 @@ func TestCachesListsOnlyNamedDirectories(t *testing.T) {
 	write(t, filepath.Join(root, "thr_example", "gocache", "x"), 1)
 	write(t, filepath.Join(root, "thr_example", "pip-cache", "x"), 1)
 	write(t, filepath.Join(root, "thr_example", "notes", "x"), 1)
-	write(t, filepath.Join(root, "thr_example", "npm-cache"), 1) // a file, not a directory
+	write(t, filepath.Join(root, "thr_example", "npm-cache"), 1)
 	got := Caches(root, "thr_example")
 	if len(got) != 2 || got[0].Name != "gocache" || got[1].Name != "pip-cache" || got[0].Path != filepath.Join(root, "thr_example", "gocache") {
 		t.Fatalf("%+v", got)

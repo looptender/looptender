@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-// A configuration's sources are unavailable when a file it was read from can
-// no longer be read at all; a file that changed but can be read is not.
 func TestSourcesUnavailable(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "keepgoing.yaml")

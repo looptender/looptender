@@ -12,9 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/prompt"
 )
 
-// Acceptance 2, handoff side: a generated brief and a written handoff file
-// each carry the feedback records instruction exactly once, with and
-// without prompt_goal; a loop that names no file gets none.
 func TestComposeBriefCarriesFeedbackRecordsOnce(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

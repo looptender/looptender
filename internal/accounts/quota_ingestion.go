@@ -1,8 +1,5 @@
 package accounts
 
-// Offline evidence storage with an unconsumed fixture-only bridge. No runtime
-// acquisition caller, real persistence backend or admission policy is wired.
-// Stored tuples alone are not authenticated provider evidence.
 import (
 	"bytes"
 	"crypto/sha256"
@@ -175,8 +172,6 @@ func ingestionFenceKey(f ingestionFence) string {
 	return f.Lineage + "\x00" + f.Scope + "\x00" + f.Bucket + "\x00" + f.Meter
 }
 
-// Lexically bound strings/nesting before encoding/json allocates tokens. JSON
-// syntax/duplicates and per-collection counts are then checked before decoding.
 func ingestionPreflight(b []byte) error {
 	if len(b) == 0 || len(b) > ingestionMaxBytes {
 		return errIngestionInvalid
@@ -320,7 +315,6 @@ func decodeIngestion(b []byte) (ingestionFile, error) {
 	if err := validateIngestion(f); err != nil {
 		return ingestionFile{}, err
 	}
-	// Required keys/nulls and canonical field/array/time/numeric encoding are exact.
 	if !bytes.Equal(b, ingestionJSON(f)) {
 		return ingestionFile{}, errIngestionInvalid
 	}
@@ -532,8 +526,6 @@ func validateIngestion(f ingestionFile) error {
 			return bad()
 		}
 	}
-	// Latest success is defined by immutable request history, not whichever
-	// receipt bodies survived compaction. Even a sole/latest tombstone is loss.
 	for _, id := range ingestionLatestReceipts(f) {
 		body, ok := receipts[id]
 		seen := seenIDs[id]
@@ -590,8 +582,6 @@ func validateIngestion(f ingestionFile) error {
 	}
 	begins := map[string]int{}
 	ends := map[string]int{}
-	// Replay causality over revisions. Final counts alone would allow terminal
-	// events before their Begin or overlapping historical pending owners.
 	active := map[string]string{}
 	ops := map[string]bool{}
 	var prior uint64
@@ -614,8 +604,6 @@ func validateIngestion(f ingestionFile) error {
 			}
 			canonical := epochs[q.Epoch].Canonical
 			if m.Kind == "begin" {
-				// apply allocates sequences globally in Begin revision order.
-				// Retention may trust their relative order only after this check.
 				if q.Sequence <= lastBeginSequence {
 					return bad()
 				}

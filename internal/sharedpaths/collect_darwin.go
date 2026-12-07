@@ -23,15 +23,10 @@ type acquiredMember struct {
 	entries []indexEntry
 }
 
-// collectRepositories is the single native acquisition sequence. Only the
-// command's admitted descriptor may supply its roots/members. A return error
-// always discards all partial sets. Wire admission is deliberately separate.
 func collectRepositories(ctx context.Context, b budget, repos []repositoryInput, members []memberInput) ([]memberPaths, error) {
 	return collectWithProgram(ctx, b, repos, members, acquireGuardianExecutable)
 }
 
-// The production caller fixes acquisition to the held current executable. This
-// private seam permits closure-failure qualification without starting a process.
 func collectWithProgram(ctx context.Context, b budget, repos []repositoryInput, members []memberInput, acquire func() (*guardianExecutable, error)) (out []memberPaths, err error) {
 	if b.check() != nil || ctx.Err() != nil || len(repos) == 0 || len(repos) > 16 || len(members) == 0 || len(members) > 32 {
 		return nil, errUnavailable
@@ -142,7 +137,6 @@ func collectWithProgram(ctx context.Context, b budget, repos []repositoryInput, 
 				return nil, errUnavailable
 			}
 			result, pe := g.run(nil, "", "config", "--file", filepath.Join(s.path, name), "--no-includes", "--null", "--list")
-			// Source binding closes on parser failure as well as success.
 			if s.verify(name, raw) != nil || pe != nil || result.code != 0 || configPolicy(result.out) != nil {
 				return nil, errUnavailable
 			}
@@ -165,14 +159,11 @@ func collectWithProgram(ctx context.Context, b budget, repos []repositoryInput, 
 		if s.create(name, raw, &source) != nil {
 			return nil, errUnavailable
 		}
-		// Keep the copied index immutable. Git's post-result refresh cannot
-		// publish a replacement while this exclusively owned sentinel exists.
 		if s.create(name+".lock", nil, nil) != nil {
 			return nil, errUnavailable
 		}
 		m.index = filepath.Join(s.path, name)
 	}
-	// All configuration, index and association gates precede repository Git.
 	unique := map[string]memberPaths{}
 	total := 0
 	for _, m := range acquired {
@@ -213,7 +204,6 @@ func collectWithProgram(ctx context.Context, b budget, repos []repositoryInput, 
 			roots = append(roots, p)
 		}
 		sort.Strings(roots)
-		// Endpoint union: outer root excludes any nested replacement/interior.
 		compact := roots[:0]
 		for _, p := range roots {
 			if len(compact) == 0 || !below(p, compact[len(compact)-1]) {
@@ -254,9 +244,6 @@ func collectWithProgram(ctx context.Context, b budget, repos []repositoryInput, 
 	return out, nil
 }
 
-// A configured repository can be a main or standard linked worktree. The first
-// implementation requires the supplied member path to name that exact root;
-// it does not silently climb into another project from an unbound subdirectory.
 func cleanAbsolute(p string) bool {
 	return filepath.IsAbs(p) && filepath.Clean(p) == p && len(p) <= maxPathBytes && !strings.ContainsRune(p, 0)
 }

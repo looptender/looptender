@@ -295,6 +295,10 @@ type studioAPI struct {
 	dir     string
 	root    *os.Root
 
+	memory *studioMemory
+	pages  http.Handler
+	touch  func()
+
 	mu      sync.Mutex
 	at      time.Time
 	body    []byte
@@ -386,8 +390,11 @@ func (s *studioAPI) serveGet(w http.ResponseWriter, r *http.Request, h *panelHan
 		s.serveEvents(w, r, h.state.touch)
 	case rest == "studio":
 		http.Redirect(w, r, "studio/", http.StatusFound)
+	case strings.HasPrefix(rest, studioPagePrefix) && s.root == nil && s.pages != nil:
+		s.serveEmbedded(w, r, rest)
 	case strings.HasPrefix(rest, studioPagePrefix):
 		s.servePage(w, r, strings.TrimPrefix(rest, studioPagePrefix))
+	case s.serveMemory(w, r, rest):
 	default:
 		return false
 	}

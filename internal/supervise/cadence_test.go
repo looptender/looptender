@@ -12,8 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// stalledWorld is a loop whose primary stays active and never changes Git:
-// stall_after 30m, min_wake_interval 1h, three nudges, then a hold.
 func stalledWorld(t *testing.T) (*world, *fakeAdapter, func(after time.Duration, online bool) Result, *int) {
 	t.Helper()
 	w := newWorld(t, true, false)
@@ -36,16 +34,10 @@ func stalledWorld(t *testing.T) (*world, *fakeAdapter, func(after time.Duration,
 	return w, p, run, &checks
 }
 
-// A scheduler that is simply slow is not an outage. A session that is
-// genuinely stalled is nudged and then held at the same points whether checks
-// run every ten minutes, every thirty-one or every hour: each at the first
-// check on or after the time the rule gives, and no_progress_timeout holds at
-// the first check on or after its configured time.
 func TestStalledSessionIsNudgedAndHeldOnScheduleAtAnyCadence(t *testing.T) {
 	for _, every := range []time.Duration{10 * time.Minute, 31 * time.Minute, time.Hour} {
 		t.Run(every.String(), func(t *testing.T) {
 			_, p, run, _ := stalledWorld(t)
-			// The first check on or after d.
 			at := func(d time.Duration) time.Duration { return (d + every - 1) / every * every }
 			nudge1 := at(30 * time.Minute)
 			nudge2 := at(nudge1 + time.Hour)
@@ -81,14 +73,8 @@ func TestStalledSessionIsNudgedAndHeldOnScheduleAtAnyCadence(t *testing.T) {
 	}
 }
 
-// Where only a gap is known, with no evidence of an outage, the stall clock
-// is paused for the time no check ran. It is not restarted: the active time
-// before the gap still counts.
 func TestGapWithNoCheckPausesTheStallClock(t *testing.T) {
 	_, p, run, _ := stalledWorld(t)
-	// Twenty minutes with no Git change, checked every five. Then the host
-	// sleeps for three days. Of the gap one usual interval counts: 25 minutes
-	// of active time, which is not yet a stall.
 	for m := 0; m <= 20; m += 5 {
 		run(time.Duration(m)*time.Minute, true)
 	}
@@ -96,12 +82,9 @@ func TestGapWithNoCheckPausesTheStallClock(t *testing.T) {
 	if r := run(back, true); r.Action != "none" || len(p.sent) != 0 {
 		t.Fatalf("nudged for time in which nothing ran: %+v", r)
 	}
-	// Five more minutes of active time make thirty.
 	if r := run(back+5*time.Minute, true); r.Action != "nudge" || !strings.HasPrefix(r.Reason, "no progress for 30m") {
 		t.Fatalf("the active time before the gap was not counted: %+v", r)
 	}
-	// Before the loop has shown three gaps there is too little to judge by,
-	// and a gap counts in full.
 	_, _, run, _ = stalledWorld(t)
 	run(0, true)
 	run(10*time.Minute, true)
@@ -110,10 +93,6 @@ func TestGapWithNoCheckPausesTheStallClock(t *testing.T) {
 	}
 }
 
-// The owner's scenario with a turn that never fails: the host sleeps in the
-// middle of a request, so the session stays active. Offline it is not nudged
-// and not held, the outage is recorded, the stall clock is paused, and the
-// first nudge comes stall_after after the network is back.
 func TestHungActiveTurnIsNotNudgedOrHeldWhileOffline(t *testing.T) {
 	for _, length := range []time.Duration{20 * time.Minute, 4 * time.Hour, 72 * time.Hour, 21 * 24 * time.Hour} {
 		t.Run(length.String(), func(t *testing.T) {
@@ -133,7 +112,7 @@ func TestHungActiveTurnIsNotNudgedOrHeldWhileOffline(t *testing.T) {
 					t.Fatalf("+%s: the outage was forgotten while it lasted: %+v", after, r)
 				}
 				if after-drop > 2*time.Hour && after-drop < length-2*time.Hour {
-					after = drop + length - 2*time.Hour // the host sleeps through the middle
+					after = drop + length - 2*time.Hour
 				}
 			}
 			if ctl, _ := control.Load(w.dir); ctl.AwaitingUser {
@@ -148,7 +127,6 @@ func TestHungActiveTurnIsNotNudgedOrHeldWhileOffline(t *testing.T) {
 				r := run(after, true)
 				got = append(got, r.Action)
 			}
-			// The clock starts when the network is seen back.
 			want := "none,none,none,nudge,none"
 			if s := strings.Join(got, ","); s != want || len(p.sent) != 1 {
 				t.Fatalf("after the outage: %s, want %s (sends %d)", s, want, len(p.sent))
@@ -160,8 +138,6 @@ func TestHungActiveTurnIsNotNudgedOrHeldWhileOffline(t *testing.T) {
 	}
 }
 
-// Without Git tracking the stall rule is the silent-retry hold. It is gated
-// in the same way, and its clock does not count the outage.
 func TestSilentRetryHoldWaitsForTheNetwork(t *testing.T) {
 	w := newWorld(t, true, false)
 	w.cfg.Loop.Progress.MaxNudges = 3

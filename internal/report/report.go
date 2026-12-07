@@ -1,6 +1,3 @@
-// Package report posts signed webhook reports. The signature follows the
-// Standard Webhooks scheme: HMAC-SHA256 over "id.timestamp.body" with the
-// base64 secret (optionally prefixed whsec_), sent as "v1,<base64>".
 package report
 
 import (
@@ -28,7 +25,6 @@ import (
 	"github.com/looptender/looptender/internal/envvar"
 )
 
-// Event is one report.
 type Event struct {
 	Type string         `json:"type"`
 	Loop string         `json:"loop"`
@@ -37,22 +33,16 @@ type Event struct {
 	Data map[string]any `json:"data,omitempty"`
 }
 
-// ErrNoRetry marks a report outcome whose delivery must not be repeated.
-// It is transport evidence only, never a provider classification or authority.
 var ErrNoRetry = errors.New("report delivery must not be retried")
 
-// Reporter sends events.
 type Reporter interface {
 	Report(ctx context.Context, e Event) error
 }
 
-// Nop discards events.
 type Nop struct{}
 
-// Report implements Reporter.
 func (Nop) Report(context.Context, Event) error { return nil }
 
-// Webhook posts to one endpoint.
 type Webhook struct {
 	stateDir  string
 	cfg       config.Report
@@ -66,11 +56,8 @@ type Webhook struct {
 	userKey   string
 }
 
-// MaxBody caps a report's size.
 const MaxBody = 1 << 20
 
-// New resolves credentials from the environment, then the secret file.
-// Secrets are never logged or included in errors.
 func New(cfg config.Report) (*Webhook, error) {
 	if cfg.Format == "bb-push" || cfg.BBPush != nil {
 		return nil, errors.New("report: bb-push requires recorded reporter construction")
@@ -113,9 +100,6 @@ func New(cfg config.Report) (*Webhook, error) {
 		}
 		vals = v
 	}
-	// The default names are also read under their earlier, KEEPGOING_ names:
-	// the new name first within the environment, then within the file. A
-	// name the configuration chose itself is read as written.
 	get := func(name string) string {
 		names := []string{name}
 		if old, ok := envvar.LegacyOf(name); ok {
@@ -199,7 +183,6 @@ func key(secret string) ([]byte, error) {
 	return base64.StdEncoding.DecodeString(strings.TrimPrefix(secret, "whsec_"))
 }
 
-// Body renders the payload in the configured format.
 func (w *Webhook) Body(e Event) ([]byte, error) {
 	if w.cfg.Format == "pushover" {
 		return ntfyBody(e, w.cfg.Source), nil
@@ -222,9 +205,6 @@ func (w *Webhook) Body(e Event) ([]byte, error) {
 	if w.cfg.Format == "ntfy" {
 		return ntfyBody(e, w.cfg.Source), nil
 	}
-	// Local filesystem paths in the free text and in string data values
-	// (a hold's note, a local error) are masked before the body leaves this
-	// computer; a file's base name is kept.
 	text, _ := displayname.MaskLocalPaths(e.Text)
 	var v any
 	if w.cfg.Format == "text" {
@@ -249,7 +229,6 @@ func (w *Webhook) Body(e Event) ([]byte, error) {
 	return b, nil
 }
 
-// Sign returns the Standard Webhooks headers for a body.
 func Sign(secret, id string, ts time.Time, body []byte) (map[string]string, error) {
 	k, err := key(secret)
 	if err != nil {
@@ -266,15 +245,10 @@ func Sign(secret, id string, ts time.Time, body []byte) (map[string]string, erro
 	}, nil
 }
 
-// Report implements Reporter. Most events retry once on a network error or 5xx.
-// Completion declarations make one attempt without redirects: an uncertain
-// delivery must not cause a duplicate notification at a non-idempotent receiver.
 func (w *Webhook) Report(ctx context.Context, e Event) error {
 	return w.report(ctx, e, nil)
 }
 
-// observe receives only typed transport evidence, never the payload or errors.
-// It must not change sending, retry, redirect or completion semantics.
 func (w *Webhook) report(ctx context.Context, e Event, observe func(Delivery)) (result error) {
 	if !w.cfg.ReportsEvent(e.Type) {
 		return nil
@@ -305,7 +279,6 @@ func (w *Webhook) report(ctx context.Context, e Event, observe func(Delivery)) (
 	}
 	headers := map[string]string{"content-type": "application/json"}
 	if w.cfg.Format == "pushover" {
-		// Body is also printed by report test --dry-run. Add credentials only here.
 		body = []byte(url.Values{"token": {w.secret}, "user": {w.userKey}, "message": {string(body)}}.Encode())
 		headers["content-type"] = "application/x-www-form-urlencoded"
 	}
@@ -331,9 +304,6 @@ func (w *Webhook) report(ctx context.Context, e Event, observe func(Delivery)) (
 	}
 	attempts := 2
 	client := w.client
-	// A limit_wait, child_error or check_gap report is requested once and, like a
-	// completion, makes one attempt: an uncertain delivery must not page a
-	// person twice.
 	if w.cfg.Format == "ntfy" || w.cfg.Format == "slack" || w.cfg.Format == "discord" || w.cfg.Format == "pushover" || (e.Type == "error" && (e.Data["cause"] == "configuration_unavailable" || e.Data["cause"] == "disk_space_low" || e.Data["cause"] == "disk_space_critical")) || e.Type == "complete" || e.Type == "limit_wait" || e.Type == "child_error" || e.Type == "child_recovery" || e.Type == "network_wait" || e.Type == "check_gap" || e.Type == "hung_turn" || e.Type == "refusal_streak" || e.Type == "peer_overdue" {
 		attempts = 1
 		copy := *w.client
@@ -358,7 +328,7 @@ func (w *Webhook) report(ctx context.Context, e Event, observe func(Delivery)) (
 		if err != nil {
 			a.Outcome = "transport_failed"
 			snapshot("transport_failed")
-			last = errors.New("report: request failed") // the error may embed the URL; keep it out
+			last = errors.New("report: request failed")
 			continue
 		}
 		var slackReply []byte

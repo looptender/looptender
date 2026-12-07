@@ -12,21 +12,15 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-// pluginFake is an errored thread whose turn started at start, logged retry
-// notices and failed, as in outageLog. explain and status are what BB's retry
-// plugin answers; an empty string makes that command fail.
 func pluginFake(t *testing.T, status string, start time.Time, last time.Duration, explain, pending string) (*Adapter, func() []string) {
 	t.Helper()
 	return pluginFakeLog(t, status, `[`+requested(start.Add(-time.Second), "creq_example1")+`,`+outageLog(start, last)[1:], explain, pending)
 }
 
-// requested is a turn request as BB logs it, with the requestId its retry
-// plugin names when that turn fails.
 func requested(t time.Time, id string) string {
 	return at(`{"type":"client/turn/requested","data":{"requestId":"`+id+`"}}`, t)
 }
 
-// pluginFakeLog is pluginFake for a given event log.
 func pluginFakeLog(t *testing.T, status, log, explain, pending string) (*Adapter, func() []string) {
 	t.Helper()
 	a, _ := newFake(fmt.Sprintf(`{"thread":{"status":%q}}`, status), log, false)
@@ -71,13 +65,9 @@ const (
 	statusCall     = "provider-retry status thr_example123 --json"
 )
 
-// The observed case: the provider logged retry notices, the turn failed, BB's
-// retry plugin declined to retry it, and notices kept arriving afterwards.
-// Before, every check for the next fifteen minutes waited on the notice.
 func TestDeclinedRetryNoticeIsDroppedAtOnce(t *testing.T) {
 	start := now.Add(-10 * time.Minute)
-	failed := start.Add(2 * time.Minute) // when the turn failed and the plugin decided
-	// The newest notice is 4 minutes old at the check: well inside the interval.
+	failed := start.Add(2 * time.Minute)
 	a, calls := pluginFake(t, "error", start, 6*time.Minute, decision("decline", failed), nothingPending)
 	a.CheckAt(now)
 	o, err := a.Observe(context.Background())
@@ -87,18 +77,15 @@ func TestDeclinedRetryNoticeIsDroppedAtOnce(t *testing.T) {
 	if got := calls(); len(got) != 2 || got[0] != explainCall || got[1] != statusCall {
 		t.Fatalf("%v", got)
 	}
-	// A decision stamped at the very moment of the check still counts.
 	a, _ = pluginFake(t, "error", start, 6*time.Minute, decision("decline", now), nothingPending)
 	a.CheckAt(now)
 	if o, err = a.Observe(context.Background()); err != nil || !o.RetryDeclined {
 		t.Fatalf("%+v %v", o, err)
 	}
-	// The ordinary error rules now apply: a re-prompt, carried out as a turn retry.
 	d := errorDecision(o, 0, 0)
 	if d.Action != decide.Reprompt || decide.RecoverBy(d, o, true) != decide.RecoverByTurnRetry {
 		t.Fatalf("%+v", d)
 	}
-	// Without the plugin's decision the same check waits, as before.
 	a, _ = pluginFake(t, "error", start, 6*time.Minute, `{"threadId":"thr_example123","diagnostic":null}`, nothingPending)
 	a.CheckAt(now)
 	if o, _ = a.Observe(context.Background()); !o.Retrying || o.RetryExpired || o.RetryDeclined || errorDecision(o, 0, 0).Reason != "provider is retrying the turn" {
@@ -106,8 +93,6 @@ func TestDeclinedRetryNoticeIsDroppedAtOnce(t *testing.T) {
 	}
 }
 
-// Anything short of a decline, for this failure, with nothing pending, keeps
-// the notice. The plugin is optional and its answers are never guessed at.
 func TestRetryNoticeIsKeptUnlessTheDeclineIsCertain(t *testing.T) {
 	start := now.Add(-10 * time.Minute)
 	failed := start.Add(2 * time.Minute)
@@ -150,7 +135,6 @@ func TestRetryNoticeIsKeptUnlessTheDeclineIsCertain(t *testing.T) {
 			t.Errorf("%s: plugin calls %v", name, got)
 		}
 	}
-	// A turn start with no usable time cannot be compared with the decision.
 	a, _ := newFake(`{"thread":{"status":"error"}}`, `[`+turnStarted+`,`+at(turnFailed, now.Add(-5*time.Minute))+`,`+at(retryNotice, now.Add(-4*time.Minute))+`]`, false)
 	a.WithStateDir(t.TempDir())
 	inner := a.run
@@ -169,10 +153,6 @@ func TestRetryNoticeIsKeptUnlessTheDeclineIsCertain(t *testing.T) {
 	}
 }
 
-// The decision is matched to the failure by the request BB's plugin names,
-// the latest turn request in the log. A decline whose time falls inside the
-// current turn is still kept when the request is not that one: a matching
-// time alone is not enough.
 func TestDeclineIsMatchedToTheLatestTurnRequest(t *testing.T) {
 	start := now.Add(-10 * time.Minute)
 	failed := start.Add(2 * time.Minute)
@@ -204,7 +184,6 @@ func TestDeclineIsMatchedToTheLatestTurnRequest(t *testing.T) {
 	}
 }
 
-// Only a hash of the requestId is kept between checks.
 func TestCursorKeepsNoRequestID(t *testing.T) {
 	var c Cursor
 	c.apply(event{Seq: 1, Type: "client/turn/requested", Data: json.RawMessage(`{"requestId":"creq_private1"}`)}, now)
@@ -214,24 +193,19 @@ func TestCursorKeepsNoRequestID(t *testing.T) {
 	}
 }
 
-// The plugin is asked only when its answer could change the check: a fresh
-// notice on an errored thread.
 func TestRetryPluginIsAskedOnlyForAFreshNoticeOnAnErroredThread(t *testing.T) {
 	start := now.Add(-10 * time.Minute)
 	decline := decision("decline", start.Add(2*time.Minute))
-	// Active: the turn is running, so its notice is about live work.
 	a, calls := pluginFake(t, "active", start, 6*time.Minute, decline, nothingPending)
 	a.CheckAt(now)
 	if o, err := a.Observe(context.Background()); err != nil || !o.Retrying || o.RetryDeclined || len(calls()) != 0 {
 		t.Fatalf("active: %+v %v %v", o, err, calls())
 	}
-	// Idle: nothing to recover.
 	a, calls = pluginFake(t, "idle", start, 6*time.Minute, decline, nothingPending)
 	a.CheckAt(now)
 	if o, err := a.Observe(context.Background()); err != nil || o.RetryDeclined || len(calls()) != 0 {
 		t.Fatalf("idle: %+v %v %v", o, err, calls())
 	}
-	// Errored with no notice at all: ordinary handling already applies.
 	a, _ = newFake(`{"thread":{"status":"error"}}`, `[`+at(turnStarted, start)+`,`+at(turnFailed, start.Add(time.Minute))+`]`, false)
 	asked := 0
 	inner := a.run
@@ -247,11 +221,8 @@ func TestRetryPluginIsAskedOnlyForAFreshNoticeOnAnErroredThread(t *testing.T) {
 	}
 }
 
-// Outage length: the first check after the turn failed runs at each gap. A
-// declined notice is dropped whenever it is still fresh; once it has aged out
-// the plugin is not asked at all and the result is the same.
 func TestDeclinedNoticeAfterAnOutageOfAnyLength(t *testing.T) {
-	const lastNotice = 3 * time.Minute // after the turn started
+	const lastNotice = 3 * time.Minute
 	for _, gap := range []time.Duration{time.Minute, 10 * time.Minute, 20 * time.Minute, 4 * time.Hour, 72 * time.Hour, 21 * 24 * time.Hour} {
 		start := now.Add(-gap - lastNotice)
 		for _, declined := range []bool{true, false} {
@@ -277,7 +248,6 @@ func TestDeclinedNoticeAfterAnOutageOfAnyLength(t *testing.T) {
 	}
 }
 
-// The plugin's reason text is never read into an observation or an error.
 func TestRetryPluginReasonIsNotRead(t *testing.T) {
 	start := now.Add(-10 * time.Minute)
 	a, _ := pluginFake(t, "error", start, 6*time.Minute, decision("decline", start.Add(2*time.Minute)), nothingPending)
@@ -288,8 +258,6 @@ func TestRetryPluginReasonIsNotRead(t *testing.T) {
 	}
 }
 
-// A cursor saved before turn-start times were kept loads, and gives the
-// plugin's decision nothing to be compared with.
 func TestCursorWithoutTurnStartTimeLoads(t *testing.T) {
 	var c Cursor
 	if err := json.Unmarshal([]byte(`{"retrySchema":1,"thread":"thr_example123","lastSeq":9,"turnSeq":4}`), &c); err != nil || c.TurnStartedMs != 0 || c.TurnSeq != 4 || c.TurnRequestKey != "" {
@@ -299,7 +267,6 @@ func TestCursorWithoutTurnStartTimeLoads(t *testing.T) {
 	if c.TurnStartedMs != now.UnixMilli() {
 		t.Fatalf("%d", c.TurnStartedMs)
 	}
-	// A turn start without a usable time clears an earlier one.
 	c.apply(event{Seq: 11, Type: "turn/started"}, now)
 	if c.TurnStartedMs != 0 {
 		t.Fatalf("%d", c.TurnStartedMs)

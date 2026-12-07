@@ -26,7 +26,6 @@ func (a *acquisition) associate(work string) (repository, error) {
 		r.admin = git
 		r.common = git
 	case unix.S_IFREG:
-		// Upgrade the metadata-only observation to a byte-bound pointer.
 		old := a.observations[git]
 		b, readObservation, e := a.observe(git, 4096, true)
 		if e != nil || readObservation.absent || readObservation.meta != old.meta || (old.content && readObservation != old) {
@@ -73,8 +72,6 @@ func (a *acquisition) associate(work string) (repository, error) {
 		return r, e
 	}
 	for _, p := range []string{"shallow", "config.worktree", "info/attributes", "info/sparse-checkout", "objects/info/alternates", "objects/info/http-alternates", "refs/replace"} {
-		// Parent absence is handled separately: optional standard info directories
-		// are normally present; a missing parent is conservative unavailable.
 		if e = a.optionalAbsent(filepath.Join(r.common, p)); e != nil {
 			return r, e
 		}
@@ -110,7 +107,6 @@ func (a *acquisition) associate(work string) (repository, error) {
 	return r, nil
 }
 func (a *acquisition) optionalAbsent(path string) error {
-	// Inspect explicit ancestors only; no admin-directory enumeration.
 	parent := filepath.Dir(path)
 	_, o, e := a.remember(parent, 0, false)
 	if e != nil {

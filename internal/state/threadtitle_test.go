@@ -20,14 +20,12 @@ func TestThreadTitleIsCleanedAndWrittenOnlyWhenItChanges(t *testing.T) {
 	if err != nil || f.Thread != "thr_example1" || f.Title != "Fix the example" || !f.ReadAt.Equal(now) {
 		t.Fatalf("%+v %v", f, err)
 	}
-	// The same title again: not rewritten.
 	if err := NoteThreadTitle(dir, "thr_example1", "Fix the example", nil, now.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if f, _ := LoadThreadTitle(dir); !f.ReadAt.Equal(now) {
 		t.Fatalf("rewritten: %+v", f)
 	}
-	// Nothing for an empty title or an unexpected thread.
 	for _, c := range [][2]string{{"thr_example1", " \t"}, {"../x", "A title"}, {"", "A title"}} {
 		if err := NoteThreadTitle(dir, c[0], c[1], nil, now.Add(2*time.Hour)); err != nil {
 			t.Fatal(err)
@@ -79,7 +77,6 @@ func TestObservedRenameDoesNotRewriteDisplayNameProvenance(t *testing.T) {
 }
 
 func TestCleanDisplayNameIdempotentAtBoundary(t *testing.T) {
-	// 79 chars + space + more text: slicing at MaxDisplayName (80) must trim the trailing space so LoadDisplayName accepts it.
 	raw := "Example · COORDINATOR " + "012345678901234567890123456789012345678901234567890123456" + " trailing"
 	cleaned := CleanDisplayName(raw)
 	if CleanDisplayName(cleaned) != cleaned {

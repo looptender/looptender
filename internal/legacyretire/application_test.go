@@ -45,8 +45,6 @@ func (o *appObserver) Close() error                           { return nil }
 func appFixtureNew(t *testing.T) *appFixture {
 	t.Helper()
 	root := canonicalTemp(t)
-	// No subprocess or native API is used. Both resolver generations and platform
-	// defaults are fictional nevertheless; no inherited account/path selection.
 	for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "TMPDIR", "LOOPTENDER_SESSION_DIR", "KEEPGOING_SESSION_DIR", "LOOPTENDER_REGISTRY_DIR", "KEEPGOING_REGISTRY_DIR", "LOOPTENDER_ROUTES_FILE", "KEEPGOING_ROUTES_FILE", "CLAUDE_CONFIG_DIR", "CODEX_HOME"} {
 		p := filepath.Join(root, key)
 		t.Setenv(key, p)
@@ -120,11 +118,6 @@ func appFixtureNew(t *testing.T) *appFixture {
 }
 func appContext(t *testing.T) context.Context {
 	t.Helper()
-	// acquireApp refuses a context without a deadline, so every case carries
-	// one. It is a bound on a hung case, not a speed requirement: no case
-	// that uses it waits for it to pass (the drain-deadline case sets its own
-	// short one). One second failed a whole retire under the race detector on
-	// a loaded runner (1.14s), so the bound is generous.
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
 	return ctx
@@ -161,7 +154,6 @@ func TestApplicationFinalSourceOrControlDriftRefuses(t *testing.T) {
 			queries := 0
 			f.queryHook = func() {
 				queries++
-				// Acquire, initial validation, post-arm, then final consumed validation.
 				if queries != 4 {
 					return
 				}

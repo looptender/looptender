@@ -13,8 +13,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// keyedChildHashes is what the child-error records hold for ids in the loop
-// whose state directory is dir.
 func keyedChildHashes(t *testing.T, dir string, ids []string) []string {
 	t.Helper()
 	key, err := state.ReadLaneKey(dir)
@@ -42,8 +40,6 @@ func coveredHashes(c []decide.CoveredChild) []string {
 	return out
 }
 
-// The same errored child is recorded under a different name in each loop,
-// and never under the unkeyed hash that would name it alike everywhere.
 func TestChildErrorRecordsAreKeyedPerLoop(t *testing.T) {
 	errored := children("thr_child_a", "thr_child_b")
 	var got [][]string
@@ -71,10 +67,6 @@ func TestChildErrorRecordsAreKeyedPerLoop(t *testing.T) {
 	}
 }
 
-// A record written before the hashes were keyed is rewritten under the key
-// for every child the check observes, so nothing is announced or reported a
-// second time. A hash for a child not observed is kept as it was and ages
-// out by the ordinary rule. The rewrite happens once.
 func TestUnkeyedChildRecordsAreRewrittenWithoutRepeating(t *testing.T) {
 	w, p := childReportWorld(t)
 	errored := children("thr_child_a", "thr_child_b")
@@ -89,7 +81,7 @@ func TestUnkeyedChildRecordsAreRewrittenWithoutRepeating(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.obs.ErroredChildren = errored
-	p.obs.ChildrenUnverified = true // an incomplete listing: the unobserved child is kept as it is
+	p.obs.ChildrenUnverified = true
 	runTick(t, w, t0)
 	st, _ = state.Load(w.dir)
 	keyed := keyedChildHashes(t, w.dir, errored)
@@ -104,9 +96,6 @@ func TestUnkeyedChildRecordsAreRewrittenWithoutRepeating(t *testing.T) {
 	if len(childReports(w)) != 0 || len(notes(p)) != 0 {
 		t.Fatalf("told again after the rewrite: %d reports, notices %v", len(childReports(w)), notes(p))
 	}
-	// That listing was incomplete, so the rewrite is not finished. A child
-	// the incomplete listing left out, still in error, is translated by the
-	// next complete listing and not told about again.
 	p.obs.ErroredChildren, p.obs.ChildrenUnverified = children("thr_child_a", "thr_child_b", "thr_child_gone"), false
 	runTick(t, w, t0.Add(time.Minute))
 	again, _ := state.Load(w.dir)
@@ -116,8 +105,6 @@ func TestUnkeyedChildRecordsAreRewrittenWithoutRepeating(t *testing.T) {
 	}
 }
 
-// Without a readable key nothing about errored children is compared, so the
-// rejected-notice count is not reset.
 func TestUnreadableKeyKeepsTheNoticeAttempts(t *testing.T) {
 	w, p := childReportWorld(t)
 	st, _ := state.Load(w.dir)

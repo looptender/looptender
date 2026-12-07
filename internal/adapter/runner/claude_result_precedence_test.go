@@ -29,8 +29,6 @@ func TestClaudeStructuredFailureOverridesExitZero(t *testing.T) {
 	}
 }
 
-// A CLI that is not logged in never reaches the API: the result has subtype
-// "success", no status, and names the failure in api_error.
 func TestClaudeNotLoggedInIsAnAuthFailure(t *testing.T) {
 	out := []byte(`{"type":"result","subtype":"success","is_error":true,"api_error_status":null,"api_error":"no_credential","terminal_reason":"api_error","stop_reason":"stop_sequence"}`)
 	p := judgeClaudeProbe(out, 1)
@@ -41,7 +39,6 @@ func TestClaudeNotLoggedInIsAnAuthFailure(t *testing.T) {
 	if r.Completed || r.Class != decide.ErrAuth {
 		t.Errorf("reading: %+v", r)
 	}
-	// A code this build does not know stays unknown and is still shown.
 	p = judgeClaudeProbe([]byte(`{"type":"result","subtype":"success","is_error":true,"api_error":"fictional_code"}`), 1)
 	if p.OK || p.Class != decide.ErrUnknown || p.Detail != "subtype=success api_error=fictional_code" {
 		t.Errorf("unknown code: %+v", p)

@@ -23,9 +23,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// limitWaitWorld is a loop with failover off whose primary reports a limit
-// that resets in resetIn. Every tick loads state from disk, as a restarted
-// supervisor would; nothing but the fake adapters lives in memory.
 func limitWaitWorld(t *testing.T, resetIn time.Duration) (*world, *fakeAdapter) {
 	t.Helper()
 	w := newWorld(t, true, false)
@@ -47,7 +44,6 @@ func limitWaitReports(w *world) []report.Event {
 	return out
 }
 
-// waitTick runs one check and requires that the report changed nothing about it.
 func waitTick(t *testing.T, w *world, at time.Time) Result {
 	t.Helper()
 	res := runTick(t, w, at)
@@ -71,7 +67,6 @@ func savedLimitWait(t *testing.T, w *world) *state.LimitWaitReport {
 
 func TestLongLimitWaitIsReportedOncePerWait(t *testing.T) {
 	w, p := limitWaitWorld(t, 72*time.Hour)
-	// Two days of checks, each from freshly loaded state.
 	for i := 0; i < 288; i++ {
 		waitTick(t, w, t0.Add(time.Duration(i)*10*time.Minute))
 	}
@@ -90,8 +85,6 @@ func TestLongLimitWaitIsReportedOncePerWait(t *testing.T) {
 	if rec == nil || rec.Target != state.Primary || rec.Outcome != state.LimitWaitRequested || rec.Reports != 1 || !rec.DetectedAt.Equal(t0) || !rec.ResetsAt.Equal(t0.Add(72*time.Hour)) {
 		t.Fatalf("%+v", rec)
 	}
-	// History marks only the check that detected it; the rest of the wait
-	// still collapses around it.
 	j, err := incident.Load(w.dir)
 	if err != nil {
 		t.Fatal(err)
@@ -127,15 +120,12 @@ func TestLimitWaitReportThresholdAndUnknownReset(t *testing.T) {
 			t.Fatalf("%s: %d reports, saved %+v", tc.name, len(got), savedLimitWait(t, w))
 		}
 	}
-	// A configured threshold is honoured.
 	w, _ := limitWaitWorld(t, 5*time.Hour)
 	w.cfg.Loop.Errors.ReportWaitAfter = config.Duration{Duration: time.Hour}
 	waitTick(t, w, t0)
 	if len(limitWaitReports(w)) != 1 {
 		t.Fatal("configured threshold ignored")
 	}
-	// Without a reported reset the engine does not wait: it re-prompts within
-	// its bound and then holds for a person, which has its own report.
 	w, p := limitWaitWorld(t, 0)
 	p.obs.ResetsAt = time.Time{}
 	var actions []string
@@ -164,7 +154,6 @@ func TestLimitWaitReportRearmsWhenTheResetMovesOrANewWaitBegins(t *testing.T) {
 	}
 	tick()
 	want(1, "first detection")
-	// The provider restates the reset a little later, then earlier: the same wait.
 	p.obs.ResetsAt = t0.Add(24*time.Hour + 59*time.Minute)
 	tick()
 	p.obs.ResetsAt = t0.Add(20 * time.Hour)
@@ -173,8 +162,6 @@ func TestLimitWaitReportRearmsWhenTheResetMovesOrANewWaitBegins(t *testing.T) {
 	if rec := savedLimitWait(t, w); !rec.ResetsAt.Equal(t0.Add(24 * time.Hour)) {
 		t.Fatalf("the reported reset was rewritten: %+v", rec)
 	}
-	// The reset moves materially later than the one reported: a person's
-	// expectation is now wrong, so it is reported again, once.
 	p.obs.ResetsAt = t0.Add(25*time.Hour + time.Minute)
 	tick()
 	tick()
@@ -182,8 +169,6 @@ func TestLimitWaitReportRearmsWhenTheResetMovesOrANewWaitBegins(t *testing.T) {
 	if rec := savedLimitWait(t, w); !rec.ResetsAt.Equal(t0.Add(25*time.Hour+time.Minute)) || !rec.DetectedAt.Equal(t0.Add(30*time.Minute)) {
 		t.Fatalf("%+v", rec)
 	}
-	// The limit lifts early: the next observed check ends the wait and wakes
-	// the agent as it always would.
 	p.obs = decide.Observation{State: decide.Idle}
 	res := runTick(t, w, t0.Add(time.Duration(step)*10*time.Minute))
 	step++
@@ -191,14 +176,12 @@ func TestLimitWaitReportRearmsWhenTheResetMovesOrANewWaitBegins(t *testing.T) {
 		t.Fatalf("early recovery did not take effect: %+v %+v", res, savedLimitWait(t, w))
 	}
 	want(2, "recovery")
-	// A new long wait later is a new wait, even with the same reset time.
 	p.obs = limited
 	p.obs.ResetsAt = t0.Add(25*time.Hour + time.Minute)
 	p.sent = nil
 	tick()
 	tick()
 	want(3, "new wait")
-	// A wait that drops under the threshold and stays the same wait is not re-reported.
 	for i := 0; i < 3; i++ {
 		waitTick(t, w, t0.Add(20*time.Hour+time.Duration(i)*10*time.Minute))
 	}
@@ -225,14 +208,11 @@ func TestNoLimitWaitReportWhenAHandoffIsPossible(t *testing.T) {
 		obs.ResetsAt = t0.Add(72 * time.Hour)
 		return w, w.primary(obs)
 	}
-	// A confirmed fallback takes the loop: a handoff report, never a limit_wait one.
 	w, _ := setup()
 	healthy(w)
 	if res := runTick(t, w, t0); res.Action != "handoff" || len(limitWaitReports(w)) != 0 || savedLimitWait(t, w) != nil {
 		t.Fatalf("%+v %s", res, w.reportTypes())
 	}
-	// A long wait chosen over an available handoff by wait_if_reset_within is
-	// the operator's own setting, not a wait with no way out.
 	w, p := setup()
 	healthy(w)
 	w.cfg.Loop.Errors.WaitIfResetWithin = config.Duration{Duration: 8 * time.Hour}
@@ -240,7 +220,6 @@ func TestNoLimitWaitReportWhenAHandoffIsPossible(t *testing.T) {
 	if res := runTick(t, w, t0); res.Action != "none" || !strings.HasSuffix(res.Reason, "; waiting") || len(limitWaitReports(w)) != 0 || savedLimitWait(t, w) != nil {
 		t.Fatalf("%+v %s", res, w.reportTypes())
 	}
-	// Failover is on but no fallback is confirmed: no handoff is possible.
 	w, _ = setup()
 	res := waitTick(t, w, t0)
 	got := limitWaitReports(w)
@@ -254,7 +233,6 @@ func TestNoLimitWaitReportWhenAHandoffIsPossible(t *testing.T) {
 }
 
 func TestLimitWaitReportRespectsSubscriptionAndNeverRetries(t *testing.T) {
-	// Not subscribed: nothing is sent, and the wait is still recorded once.
 	w, _ := limitWaitWorld(t, 72*time.Hour)
 	w.cfg.Loop.Report = &config.Report{Events: []string{"await_user", "handoff"}}
 	waitTick(t, w, t0)
@@ -266,10 +244,8 @@ func TestLimitWaitReportRespectsSubscriptionAndNeverRetries(t *testing.T) {
 	if j.Records[0].LimitWaitReport != "not_subscribed" || j.Records[1].LimitWaitReport != "none" {
 		t.Fatalf("%s %s", j.Records[0].LimitWaitReport, j.Records[1].LimitWaitReport)
 	}
-	// No report section at all behaves the same.
 	w.cfg.Loop.Report = nil
 	waitTick(t, w, t0.Add(20*time.Minute))
-	// Subscribing during the wait sends its one report then.
 	w.cfg.Loop.Report = &config.Report{Events: []string{"all"}}
 	waitTick(t, w, t0.Add(30*time.Minute))
 	waitTick(t, w, t0.Add(40*time.Minute))
@@ -277,7 +253,6 @@ func TestLimitWaitReportRespectsSubscriptionAndNeverRetries(t *testing.T) {
 		t.Fatalf("%s %+v", w.reportTypes(), savedLimitWait(t, w))
 	}
 
-	// A failed delivery is recorded and not retried by later checks or restarts.
 	w, p := limitWaitWorld(t, 72*time.Hour)
 	failing := &countingReporter{err: errors.New("report: request failed")}
 	for i := 0; i < 5; i++ {
@@ -334,7 +309,6 @@ func TestHoldsStopAndDryRunTakePrecedenceOverTheLimitWaitReport(t *testing.T) {
 			t.Fatalf("%s: %+v %s", hold, res, w.reportTypes())
 		}
 	}
-	// A wait already reported is neither repeated nor forgotten while held.
 	w, _ := limitWaitWorld(t, 72*time.Hour)
 	waitTick(t, w, t0)
 	if _, err := control.Update(w.dir, func(f *control.File) { f.Paused = true }); err != nil {
@@ -346,7 +320,6 @@ func TestHoldsStopAndDryRunTakePrecedenceOverTheLimitWaitReport(t *testing.T) {
 	if len(limitWaitReports(w)) != 1 || savedLimitWait(t, w) == nil {
 		t.Fatalf("%s %+v", w.reportTypes(), savedLimitWait(t, w))
 	}
-	// Resuming into the same wait stays quiet.
 	if _, err := control.Update(w.dir, func(f *control.File) { f.Paused = false }); err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +327,6 @@ func TestHoldsStopAndDryRunTakePrecedenceOverTheLimitWaitReport(t *testing.T) {
 	if len(limitWaitReports(w)) != 1 {
 		t.Fatal("resume re-reported the same wait")
 	}
-	// Stop is handled before anything else and requests no limit_wait report.
 	w, _ = limitWaitWorld(t, 72*time.Hour)
 	if _, err := control.Update(w.dir, func(f *control.File) { f.Stop = true }); err != nil {
 		t.Fatal(err)
@@ -362,7 +334,6 @@ func TestHoldsStopAndDryRunTakePrecedenceOverTheLimitWaitReport(t *testing.T) {
 	if res := runTick(t, w, t0); strings.Contains(w.reportTypes(), "limit_wait") || savedLimitWait(t, w) != nil || !strings.HasPrefix(res.Reason, "stop") {
 		t.Fatalf("%+v %s", res, w.reportTypes())
 	}
-	// A dry run decides the same wait, sends nothing and records nothing.
 	w, _ = limitWaitWorld(t, 72*time.Hour)
 	opts := w.opts(t0)
 	opts.DryRun = true
@@ -375,9 +346,6 @@ func TestHoldsStopAndDryRunTakePrecedenceOverTheLimitWaitReport(t *testing.T) {
 	}
 }
 
-// The real webhook transport and delivery ledger, against a local server: one
-// request per wait whether it is accepted or rejected, and the ledger shows
-// the single attempt under the limit_wait event.
 func TestLimitWaitReportThroughTheRecordedWebhook(t *testing.T) {
 	for _, status := range []int{202, 503} {
 		var calls atomic.Int32
@@ -423,21 +391,16 @@ func TestLimitWaitReportThroughTheRecordedWebhook(t *testing.T) {
 	}
 }
 
-// A check that decides something other than the limit wait, without evidence
-// that the limit lifted, must not end the wait: each of these used to clear
-// the record and produce a second report when the wait resumed.
 func TestLimitWaitSurvivesChecksThatAreNotRecovery(t *testing.T) {
 	reset := t0.Add(72 * time.Hour)
 	for name, flip := range map[string]decide.Observation{
-		"provider retrying":      {State: decide.Active, Retrying: true},
-		"retry unverified":       {State: decide.Active, RetryUnverified: true},
-		"unknown":                {State: decide.Unknown},
-		"pending":                {State: decide.Pending},
-		"stopping":               {State: decide.Stopping},
-		"queued after the error": {State: decide.Error, ErrorClass: decide.ErrRateLimit, Queued: 1, ResetsAt: reset},
-		"pending interaction":    {State: decide.Error, ErrorClass: decide.ErrRateLimit, AwaitingInput: true, ResetsAt: reset},
-		// Child work does not hold back a limited parent, so these two checks
-		// decide the same wait again: still one report.
+		"provider retrying":                   {State: decide.Active, Retrying: true},
+		"retry unverified":                    {State: decide.Active, RetryUnverified: true},
+		"unknown":                             {State: decide.Unknown},
+		"pending":                             {State: decide.Pending},
+		"stopping":                            {State: decide.Stopping},
+		"queued after the error":              {State: decide.Error, ErrorClass: decide.ErrRateLimit, Queued: 1, ResetsAt: reset},
+		"pending interaction":                 {State: decide.Error, ErrorClass: decide.ErrRateLimit, AwaitingInput: true, ResetsAt: reset},
 		"same limit, child work running":      {State: decide.Error, ErrorClass: decide.ErrRateLimit, ActiveChildren: 1, ResetsAt: reset},
 		"same limit, child status unverified": {State: decide.Error, ErrorClass: decide.ErrRateLimit, ChildrenUnverified: true, ResetsAt: reset},
 	} {
@@ -455,7 +418,6 @@ func TestLimitWaitSurvivesChecksThatAreNotRecovery(t *testing.T) {
 			t.Errorf("%s: %d limit_wait reports, saved %+v", name, got, savedLimitWait(t, w))
 		}
 	}
-	// Positive evidence ends the wait, so a later one is reported.
 	for name, recovered := range map[string]decide.Observation{
 		"idle":                      {State: decide.Idle},
 		"working":                   {State: decide.Active},
@@ -478,8 +440,6 @@ func TestLimitWaitSurvivesChecksThatAreNotRecovery(t *testing.T) {
 	}
 }
 
-// A loop with a daily window is outside it most of the time. A multi-day wait
-// is still one wait.
 func TestLimitWaitIsReportedOnceAcrossDailyWindows(t *testing.T) {
 	w, _ := limitWaitWorld(t, 100*time.Hour)
 	hours := []string{"11:00", "13:00"}
@@ -500,9 +460,6 @@ func TestLimitWaitIsReportedOnceAcrossDailyWindows(t *testing.T) {
 	}
 }
 
-// wait_if_reset_within exempts a wait from the report only when a confirmed
-// fallback made a handoff possible. With no fallback at all, the same short
-// wait rule leaves no way out and is reported.
 func TestLongWaitInsideWaitIfResetWithinIsReportedWithoutAFallback(t *testing.T) {
 	w := newWorld(t, true, false)
 	w.cfg.Loop.Errors.ReportWaitAfter = config.Duration{Duration: 6 * time.Hour}
@@ -520,9 +477,7 @@ func TestLongWaitInsideWaitIfResetWithinIsReportedWithoutAFallback(t *testing.T)
 }
 
 func TestLimitWaitReportsWhenNoFallbackCanTakeOver(t *testing.T) {
-	// Every confirmed fallback rejects its brief until it is capped: no
-	// handoff is possible, and the wait behind it is reported once.
-	w, _, fallbacks := rejectingWorld(t, true) // reset in 5h
+	w, _, fallbacks := rejectingWorld(t, true)
 	w.cfg.Loop.Errors.ReportWaitAfter = config.Duration{Duration: 4 * time.Hour}
 	w.cfg.Loop.Report = &config.Report{Events: []string{"limit_wait"}}
 	var last Result
@@ -536,7 +491,6 @@ func TestLimitWaitReportsWhenNoFallbackCanTakeOver(t *testing.T) {
 		t.Fatalf("%d limit_wait reports: %+v", len(got), got)
 	}
 
-	// Fallbacks are configured and one is healthy, but redundancy needs two.
 	w = newWorld(t, true, true)
 	w.cfg.Loop.Errors.ReportWaitAfter = config.Duration{Duration: 6 * time.Hour}
 	w.cfg.Loop.Report = &config.Report{Events: []string{"limit_wait"}}
@@ -558,16 +512,13 @@ func TestLimitWaitReportsWhenNoFallbackCanTakeOver(t *testing.T) {
 	}
 }
 
-// After a handoff the fallback itself hits a limit and nothing else can take
-// over: the wait is on the fallback and names it.
 func TestLimitWaitOnAFallbackTargetIsReported(t *testing.T) {
-	w, _, fb := switchBackWorld(t) // handed off to claude-other
+	w, _, fb := switchBackWorld(t)
 	w.cfg.Loop.SwitchBack.Enabled = false
 	w.cfg.Loop.Errors.ReportWaitAfter = config.Duration{Duration: 6 * time.Hour}
 	w.cfg.Loop.Report = &config.Report{Events: []string{"limit_wait"}}
 	w.probeOK = map[string]bool{}
 	w.reports = nil
-	// The remaining fallback is no longer confirmed.
 	reg := &health.Registry{Candidates: map[string]*health.Entry{}}
 	reg.Record("codex-main", probe.Result{At: t0.Add(30 * time.Minute), Tier: probe.Scheduled, OK: false, ErrorClass: "auth"})
 	reg.Save(w.dir)
@@ -585,8 +536,6 @@ func TestLimitWaitOnAFallbackTargetIsReported(t *testing.T) {
 	}
 }
 
-// A provider whose reset keeps sliding forward gets a growing margin and a
-// hard cap for one wait.
 func TestSlidingResetCannotProduceAStreamOfReports(t *testing.T) {
 	w, p := limitWaitWorld(t, 24*time.Hour)
 	var at []int
@@ -598,8 +547,6 @@ func TestSlidingResetCannotProduceAStreamOfReports(t *testing.T) {
 			at = append(at, i)
 		}
 	}
-	// First detection; +90m beats the 1h margin; then the margin is 2h, so
-	// two more slides are needed; then the cap.
 	if len(at) != 3 || at[0] != 0 || at[1] != 1 || at[2] != 3 {
 		t.Fatalf("reports at checks %v", at)
 	}
@@ -627,8 +574,6 @@ func (o *orderReporter) Report(_ context.Context, e report.Event) error {
 	return nil
 }
 
-// The wait is saved before the request, so a crash during the send cannot
-// repeat it, and a state directory that cannot be written sends nothing.
 func TestLimitWaitIntentIsSavedBeforeTheSend(t *testing.T) {
 	w, _ := limitWaitWorld(t, 72*time.Hour)
 	order := &orderReporter{t: t, dir: w.dir}
@@ -637,8 +582,6 @@ func TestLimitWaitIntentIsSavedBeforeTheSend(t *testing.T) {
 	if _, err := Tick(context.Background(), w.cfg, opts); err != nil || order.called != 1 {
 		t.Fatalf("%d sends, %v", order.called, err)
 	}
-	// A supervisor killed mid-send left only the saved intent. The restarted
-	// one does not send again: at most once, and the interrupted one is lost.
 	w, _ = limitWaitWorld(t, 72*time.Hour)
 	if err := state.Save(w.dir, state.File{LimitWaitReport: &state.LimitWaitReport{Target: state.Primary, ResetsAt: t0.Add(72 * time.Hour), DetectedAt: t0, Outcome: state.LimitWaitRequested, Reports: 1}}); err != nil {
 		t.Fatal(err)
@@ -648,7 +591,7 @@ func TestLimitWaitIntentIsSavedBeforeTheSend(t *testing.T) {
 		t.Fatalf("%s", w.reportTypes())
 	}
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
-		return // directory modes do not deny writes here
+		return
 	}
 	w, _ = limitWaitWorld(t, 72*time.Hour)
 	if err := os.Chmod(w.dir, 0o500); err != nil {
@@ -656,7 +599,6 @@ func TestLimitWaitIntentIsSavedBeforeTheSend(t *testing.T) {
 	}
 	t.Cleanup(func() { os.Chmod(w.dir, 0o700) })
 	for i := 0; i < 3; i++ {
-		// The tick itself fails to save; what matters is that nothing was sent.
 		Tick(context.Background(), w.cfg, w.opts(t0.Add(time.Duration(i)*10*time.Minute)))
 	}
 	if len(w.reports) != 0 {

@@ -24,8 +24,6 @@ func mustAppend(t *testing.T, dir string, r Record) {
 	}
 }
 
-// Every allocated sequence is retained, pruned or collapsed, and the file
-// stays inside its stated bounds.
 func loadAccounted(t *testing.T, dir string) Journal {
 	t.Helper()
 	j, err := Load(dir)
@@ -102,14 +100,11 @@ func TestRetentionTiers(t *testing.T) {
 			t.Errorf("%s: tier %s repeatable %t, want %s %t", name, tc.r.Tier, repeatable(tc.r), tc.tier, tc.repeatable)
 		}
 	}
-	// A stored tier is recomputed, never trusted.
 	if r := with(func(r *Record) { r.Tier = TierKey }); r.Tier != TierRoutine {
 		t.Fatal(r.Tier)
 	}
 }
 
-// A five-day limit wait at ten-minute checks is 720 identical checks. It
-// survives as its first and latest check, and outlives later routine history.
 func TestLimitWaitSurvivesAsFirstAndLatestCheck(t *testing.T) {
 	dir := t.TempDir()
 	mustAppend(t, dir, Record{Kind: "retarget", CheckStartedAt: retentionStart.Add(-time.Hour), TargetKey: TargetKey("fictional-fallback"), TargetKeyAfter: TargetKey("primary")})
@@ -117,18 +112,14 @@ func TestLimitWaitSurvivesAsFirstAndLatestCheck(t *testing.T) {
 	for i := 0; i < checks; i++ {
 		r := retentionTick(i)
 		r.Cause, r.Observation = "limit_failover_disabled", Observation{Availability: "observed", State: "error", ErrorClass: "rate_limit"}
-		// The reset interval shrinks on every check and must not break the run.
 		r.Decisions.Evaluations = []Evaluation{{Stage: "normal", Action: "none", Cause: "limit_failover_disabled", Input: DecisionInput{ResetIn: time.Duration(checks-i) * 10 * time.Minute}}}
 		if i%24 == 12 {
 			r.Probes.Add("fictional-candidate", "scheduled", true, "")
 		}
-		// A caller cannot plant a summary.
 		r.Collapsed = &Collapsed{Count: 99, FirstAt: retentionStart, LastAt: retentionStart}
 		mustAppend(t, dir, r)
 	}
 	j := loadAccounted(t, dir)
-	// The retarget, the wait's first check, the last check before the first
-	// probe result, that first result, and the latest check.
 	if len(j.Records) != 5 || j.Dropped != 0 || j.Collapsed != checks-4 {
 		t.Fatalf("%d records, dropped %d, collapsed %d", len(j.Records), j.Dropped, j.Collapsed)
 	}
@@ -136,7 +127,6 @@ func TestLimitWaitSurvivesAsFirstAndLatestCheck(t *testing.T) {
 	if first.Sequence != 2 || first.Collapsed != nil || first.Tier != TierCondition || !first.CheckStartedAt.Equal(retentionStart) || first.Decisions.Evaluations[0].Input.ResetIn != 120*time.Hour {
 		t.Fatalf("%+v", first)
 	}
-	// A candidate's first result in the run is kept, pass or fail.
 	if j.Records[2].Sequence != 13 || j.Records[2].Collapsed.Count != 10 || probed.Sequence != 14 || probed.Collapsed != nil || len(probed.Probes.Results) != 1 || !probed.Probes.Results[0].OK {
 		t.Fatalf("%+v %+v", j.Records[2], probed)
 	}
@@ -150,8 +140,6 @@ func TestLimitWaitSurvivesAsFirstAndLatestCheck(t *testing.T) {
 	if latest.Decisions.Evaluations[0].Input.ResetIn != 10*time.Minute {
 		t.Fatalf("latest check lost its own decision input: %+v", latest.Decisions)
 	}
-	// Weeks of busy later history: alternating routine checks that cannot
-	// collapse, and a wake every third check.
 	for i := 0; i < 1000; i++ {
 		r := retentionTick(checks + i)
 		switch i % 3 {
@@ -169,12 +157,9 @@ func TestLimitWaitSurvivesAsFirstAndLatestCheck(t *testing.T) {
 	if j.Pruned.Key.Count != 0 || j.Pruned.Routine.Count == 0 || j.Pruned.Activity.Count == 0 || j.Pruned.Routine.NewestAt == nil || j.Pruned.Activity.NewestAt == nil {
 		t.Fatalf("%+v", j.Pruned)
 	}
-	// The journal is full; only tiers over their reservation gave anything up.
 	if j.Dropped != j.Pruned.Routine.Count+j.Pruned.Activity.Count || len(j.Records) != MaxRecords || j.Pruned.Condition.Count != 0 {
 		t.Fatalf("dropped %d pruned %+v retained %d", j.Dropped, j.Pruned, len(j.Records))
 	}
-	// The pruning horizon is the newest pruned record of that tier, and
-	// everything retained in the tier is newer.
 	for _, r := range j.Records {
 		if r.Tier == TierRoutine && !r.CheckStartedAt.After(*j.Pruned.Routine.NewestAt) {
 			t.Fatalf("routine record %d is older than the pruning horizon", r.Sequence)
@@ -195,20 +180,20 @@ func TestCollapseKeepsEveryChangeAndEveryRunBoundary(t *testing.T) {
 		mustAppend(t, dir, r)
 	}
 	for i := 0; i < 5; i++ {
-		add(nil) // 1-5: one run
+		add(nil)
 	}
-	add(func(r *Record) { r.Action = "nudge" }) // 6: a send is never folded
+	add(func(r *Record) { r.Action = "nudge" })
 	for i := 0; i < 4; i++ {
-		add(nil) // 7-10: a new run, although identical to the first
+		add(nil)
 	}
-	mustAppend(t, dir, Record{Kind: "control", CheckStartedAt: retentionStart, ControlBefore: on, ControlAfter: paused, ControlChange: &ControlChange{Operation: "pause", SaveObservedAt: retentionStart}}) // 11
+	mustAppend(t, dir, Record{Kind: "control", CheckStartedAt: retentionStart, ControlBefore: on, ControlAfter: paused, ControlChange: &ControlChange{Operation: "pause", SaveObservedAt: retentionStart}})
 	for i := 0; i < 3; i++ {
 		add(func(r *Record) {
 			r.ControlBefore, r.ControlAfter, r.Cause, r.Observation = paused, paused, "paused", Observation{Availability: "not_observed"}
-		}) // 12-14
+		})
 	}
-	add(func(r *Record) { r.Build = "v0.1.6" }) // 15: a new build breaks a run
-	add(func(r *Record) { r.Build = "v0.1.6" }) // 16: two checks are both kept
+	add(func(r *Record) { r.Build = "v0.1.6" })
+	add(func(r *Record) { r.Build = "v0.1.6" })
 	j := loadAccounted(t, dir)
 	var got []uint64
 	var folded []uint64
@@ -235,7 +220,6 @@ func TestCollapseKeepsEveryChangeAndEveryRunBoundary(t *testing.T) {
 }
 
 func retargetAt(i int) Record {
-	// Alternate direction: each retarget is a distinct key event.
 	from, to := "primary", "fictional-fallback"
 	if i%2 == 1 {
 		from, to = to, from
@@ -253,7 +237,6 @@ func tierCounts(j Journal) map[string]int {
 
 func TestATierPrunesItsOwnOldestOnceTheJournalIsFull(t *testing.T) {
 	dir := t.TempDir()
-	// A tier may use room nobody else needs, up to the whole journal.
 	for i := 0; i < MaxRecords+5; i++ {
 		mustAppend(t, dir, retargetAt(i))
 	}
@@ -263,14 +246,12 @@ func TestATierPrunesItsOwnOldestOnceTheJournalIsFull(t *testing.T) {
 	}
 }
 
-// Whatever order the tiers fill in, a full journal settles at each tier's
-// reservation: borrowed room is given back, reserved room is never taken.
 func TestBorrowedRoomIsReturnedAndReservedRoomIsNeverTaken(t *testing.T) {
 	m := newMemJournal()
 	n := 0
 	routine := func() {
 		r := retentionTick(n)
-		r.Observation.Queued = 1 + n%2 // cannot collapse
+		r.Observation.Queued = 1 + n%2
 		n++
 		m.add(t, r)
 	}
@@ -280,7 +261,6 @@ func TestBorrowedRoomIsReturnedAndReservedRoomIsNeverTaken(t *testing.T) {
 	if c := tierCounts(m.flush(t)); c[TierRoutine] != MaxRecords {
 		t.Fatalf("routine could not borrow free room: %v", c)
 	}
-	// Key events arrive: routine gives back what it borrowed, one for one.
 	for i := 0; i < KeyReserved; i++ {
 		m.add(t, retargetAt(i))
 	}
@@ -288,7 +268,6 @@ func TestBorrowedRoomIsReturnedAndReservedRoomIsNeverTaken(t *testing.T) {
 	if c := tierCounts(j); c[TierKey] != KeyReserved || c[TierRoutine] != MaxRecords-KeyReserved || j.Pruned.Key.Count != 0 {
 		t.Fatalf("%v %+v", c, j.Pruned)
 	}
-	// Probe noise and sends fill their own reservations and then prune only themselves.
 	for i := 0; i < 600; i++ {
 		r := retentionTick(n)
 		n++
@@ -309,9 +288,6 @@ func TestBorrowedRoomIsReturnedAndReservedRoomIsNeverTaken(t *testing.T) {
 	}
 }
 
-// Key holds 100 records, 36 of them in borrowed room. A stream of wakes then
-// fills and overflows the activity tier. Activity is over its own reservation
-// too, and it is the lower tier, so it prunes itself and key loses nothing.
 func TestLowerTierVolumeDoesNotEvictBorrowedKeyRecords(t *testing.T) {
 	m := newMemJournal()
 	for i := 0; i < 100; i++ {
@@ -341,7 +317,6 @@ func TestLowerTierVolumeDoesNotEvictBorrowedKeyRecords(t *testing.T) {
 	if c[TierKey] != 100 || j.Pruned.Key.Count != 0 || c[TierCondition] != ConditionReserved || c[TierRoutine] != 28 || c[TierActivity] != ActivityReserved || j.Pruned.Activity.Count != 500-ActivityReserved {
 		t.Fatalf("%v %+v", c, j.Pruned)
 	}
-	// Key gives up its own borrowed room only to tiers that are within their reservation.
 	for i := 0; i < RoutineReserved; i++ {
 		r := retentionTick(900 + i)
 		r.Observation.Queued = 1 + i%2
@@ -353,10 +328,6 @@ func TestLowerTierVolumeDoesNotEvictBorrowedKeyRecords(t *testing.T) {
 	}
 }
 
-// Uses only what the journal offered before retention tiers existed. With
-// oldest-first pruning at 256 records, the move at sequence 1 was gone after
-// 300 later checks; it must now still be the first retained record, and no
-// check may be unaccounted for.
 func TestAMoveOutlivesMoreChecksThanTheJournalHolds(t *testing.T) {
 	dir := t.TempDir()
 	move := sample()
@@ -367,7 +338,6 @@ func TestAMoveOutlivesMoreChecksThanTheJournalHolds(t *testing.T) {
 	for i := 0; i < 300; i++ {
 		r := sample()
 		r.CheckStartedAt = r.CheckStartedAt.Add(time.Duration(i+1) * 10 * time.Minute)
-		// Alternate so the checks cannot be summarized as one run.
 		if i%2 == 1 {
 			r.Observation.Retry = "not_retrying"
 		}
@@ -400,7 +370,6 @@ func TestLegacyJournalIsCollapsedOnUpgradeNotPrunedInBulk(t *testing.T) {
 		old.Records = append(old.Records, r)
 	}
 	b, _ := json.Marshal(old)
-	// A schema-5 writer produced none of the retention fields.
 	var raw map[string]any
 	if err := json.Unmarshal(b, &raw); err != nil {
 		t.Fatal(err)
@@ -427,7 +396,6 @@ func TestLegacyJournalIsCollapsedOnUpgradeNotPrunedInBulk(t *testing.T) {
 	r.Action = "wake"
 	mustAppend(t, dir, r)
 	j = loadAccounted(t, dir)
-	// first..latest of the active run, the hold, first..latest of the held run, the wake.
 	if j.SchemaVersion != SchemaVersion || j.Dropped != 43 || j.Pruned.total() != 0 || len(j.Records) != 6 || j.Collapsed != 98+153 || j.NextSequence != 301 {
 		t.Fatalf("schema %d dropped %d pruned %+v retained %d collapsed %d", j.SchemaVersion, j.Dropped, j.Pruned, len(j.Records), j.Collapsed)
 	}

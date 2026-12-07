@@ -6,8 +6,6 @@ import (
 	"time"
 )
 
-// Observation is diagnostic evidence, never readiness, authentication or action
-// authority. Even admitted endpoints are independent, non-atomic single reads.
 type Observation struct {
 	Version         int               `json:"version"`
 	Started         time.Time         `json:"started"`
@@ -90,9 +88,6 @@ type PolicyEvidence struct {
 	Rules            []string `json:"rules"`
 }
 
-// CaptureObservation makes at most six fixed requests, without retries. Invalid
-// PR identity cannot supply request arguments; independent admitted observations
-// survive another endpoint's error. now is a clock seam, not supplied authority.
 func CaptureObservation(ctx context.Context, gh Query, repo string, number int, now func() time.Time) Observation {
 	if now == nil {
 		now = time.Now
@@ -497,7 +492,6 @@ func projectReviews(v any, head string) ReviewEvidence {
 	return r
 }
 
-// AllAdmitted concerns acquisition only: failed CI can be fully admitted.
 func (o Observation) AllAdmitted() bool {
 	merge := o.MergeChecks.Endpoint.Outcome == "admitted" && o.MergeStatuses.Endpoint.Outcome == "admitted"
 	if o.PR.Merge == "" && o.PR.MergePresence == "null" {
@@ -506,8 +500,6 @@ func (o Observation) AllAdmitted() bool {
 	return o.PR.Endpoint.Outcome == "admitted" && o.HeadChecks.Endpoint.Outcome == "admitted" && o.HeadStatuses.Endpoint.Outcome == "admitted" && merge && o.Policy.Endpoint.Outcome == "admitted"
 }
 
-// CompleteCollection additionally refuses partial/ambiguous inventories for the
-// command exit status. It does not require successful checks or supported policy.
 func (o Observation) CompleteCollection() bool {
 	if !o.AllAdmitted() || o.PR.Reviews.Completeness != "complete" || o.PR.Threads.Completeness != "complete" || o.HeadChecks.Completeness != "complete" || o.HeadStatuses.Completeness != "complete" || o.Policy.Completeness != "complete" {
 		return false

@@ -12,9 +12,6 @@ import (
 	"time"
 )
 
-// TestHelperHoldAppendLock is another process holding a log's appenders'
-// lock until its standard input closes, as one suspended or stuck on a hung
-// file system would.
 func TestHelperHoldAppendLock(t *testing.T) {
 	path := os.Getenv("SNAPSHOT_HOLD_APPEND_LOCK")
 	if path == "" {
@@ -30,8 +27,6 @@ func TestHelperHoldAppendLock(t *testing.T) {
 	os.Exit(0)
 }
 
-// An appender waits for a lock another process holds only so long, then
-// appends without it, and says so to a caller that asks.
 func TestAppendLockWaitIsBounded(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "runs.jsonl")
 	if err := AppendLine(path, []byte(`{"n":1}`), 0o600); err != nil {
@@ -64,7 +59,6 @@ func TestAppendLockWaitIsBounded(t *testing.T) {
 	if b, _ := os.ReadFile(path); string(b) != "{\"n\":1}\n{\"n\":2}\n" {
 		t.Fatalf("%q", b)
 	}
-	// Released: the next append has the lock again.
 	stdin.Close()
 	cmd.Wait()
 	if err := AppendLineNoting(path, func(locked bool) []byte { sawLocked = &locked; return []byte(`{"n":3}`) }, 0o600); err != nil || !*sawLocked {
@@ -72,8 +66,6 @@ func TestAppendLockWaitIsBounded(t *testing.T) {
 	}
 }
 
-// holdFromAnotherProcess starts the helper holding the lock on path until
-// the returned function is called.
 func holdFromAnotherProcess(t *testing.T, path string) func() {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperHoldAppendLock$")
@@ -101,8 +93,6 @@ func shortLockWait(t *testing.T, wait, skip time.Duration) {
 	t.Cleanup(func() { AppendLockWait, AppendLockSkip = savedWait, savedSkip })
 }
 
-// Without the lock a failed write is not cut back (a cut could remove
-// another appender's line), and the next line starts on a line of its own.
 func TestNoCutBackWithoutTheLock(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "runs.jsonl")
 	if err := AppendLine(path, []byte(`{"n":1}`), 0o600); err != nil {
@@ -126,8 +116,6 @@ func TestNoCutBackWithoutTheLock(t *testing.T) {
 	}
 }
 
-// With a holder stuck, only the first append of a while waits for the lock;
-// the next ones try once and go on, until the while is over.
 func TestAStuckHolderCostsOneWait(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "runs.jsonl")
 	if err := AppendLine(path, []byte(`{"n":0}`), 0o600); err != nil {
@@ -150,11 +138,10 @@ func TestAStuckHolderCostsOneWait(t *testing.T) {
 			t.Fatalf("append %d waited again: %s", i, d)
 		}
 	}
-	time.Sleep(2100 * time.Millisecond) // the while is over: wait again
+	time.Sleep(2100 * time.Millisecond)
 	if d := timed(6); d < 400*time.Millisecond {
 		t.Fatalf("waited no more after the while: %s", d)
 	}
-	// Once the lock can be had, it is taken at once.
 	release()
 	if d := timed(7); d > 200*time.Millisecond {
 		t.Fatalf("a free lock was waited for: %s", d)

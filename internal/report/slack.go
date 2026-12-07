@@ -6,8 +6,6 @@ import (
 	"strings"
 )
 
-// The credential is the incoming webhook URL itself. No generic anonymous
-// endpoint or API method is admitted by this format.
 func validSlackURL(u *url.URL) bool {
 	if u == nil || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawPath != "" {
 		return false
@@ -33,8 +31,6 @@ func validSlackURL(u *url.URL) bool {
 }
 
 func slackBody(e Event, source string) ([]byte, error) {
-	// Keep a constant fallback for clients that do not render blocks. Configured
-	// labels are only present in a plain_text composition, never mrkdwn.
 	return json.Marshal(map[string]any{
 		"text":         "Looptender notification",
 		"unfurl_links": false, "unfurl_media": false,

@@ -21,43 +21,29 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// fakeThreads stands in for BB's thread creation and listing. Every call is
-// counted, so a test can show that nothing was asked of BB at all.
 type fakeThreads struct {
-	t        *testing.T
-	place    bb.Place
-	placeErr error
-	listErr  error
-	spawnErr error
-	// createdAnyway makes a failing spawn still create the thread, as when bb
-	// is killed after BB accepted the request.
+	t             *testing.T
+	place         bb.Place
+	placeErr      error
+	listErr       error
+	spawnErr      error
 	createdAnyway bool
-	// crash makes Spawn panic after the thread exists, standing in for the
-	// supervisor process ending before it could record anything.
-	crash bool
-	// unlisted makes a created thread missing from the title listing, as when
-	// it was renamed, retitled by BB, archived or is not visible yet.
-	unlisted bool
-	// extra, when set, is a second thread reported under every listed title.
-	extra     string
-	titles    map[string][]string
-	spawned   []bb.SpawnRequest
-	places    []string
-	nameCalls []string
-	taskTitle string
-	lists     int
-	// children are the direct children of each parent thread. Moves change
-	// them; childLists and moves count the listings and updates asked for.
-	children   map[string][]bb.ListedChild
-	childLists int
-	moves      []string
-	// childListErr fails every child listing; ignoredMoves are children bb
-	// says it moved and did not; failMoves are children whose update fails.
-	childListErr error
-	ignoredMoves map[string]bool
-	failMoves    map[string]bool
-	// onMove runs before each update, to change the world in between.
-	onMove func(child string)
+	crash         bool
+	unlisted      bool
+	extra         string
+	titles        map[string][]string
+	spawned       []bb.SpawnRequest
+	places        []string
+	nameCalls     []string
+	taskTitle     string
+	lists         int
+	children      map[string][]bb.ListedChild
+	childLists    int
+	moves         []string
+	childListErr  error
+	ignoredMoves  map[string]bool
+	failMoves     map[string]bool
+	onMove        func(child string)
 }
 
 func (f *fakeThreads) ContinuationTitle(_ context.Context, source, fallback string) string {
@@ -134,9 +120,6 @@ func (f *fakeThreads) Spawn(_ context.Context, r bb.SpawnRequest) (string, error
 	return id, nil
 }
 
-// newThreadWorld is a rate-limited BB primary whose first eligible fallback,
-// claude-other, starts a new thread at handoff. codex-main is an ordinary
-// fallback on an existing thread.
 func newThreadWorld(t *testing.T) (*world, *fakeAdapter, *fakeThreads) {
 	t.Helper()
 	w := newWorld(t, true, true)
@@ -150,7 +133,6 @@ func newThreadWorld(t *testing.T) (*world, *fakeAdapter, *fakeThreads) {
 	return w, w.primary(limited), &fakeThreads{t: t, place: bb.Place{Project: "proj_example", Environment: "env_example"}, titles: map[string][]string{}}
 }
 
-// sentTo counts messages sent to a target, zero when it was never built.
 func sentTo(w *world, target string) int {
 	if a := w.adapters[target]; a != nil {
 		return len(a.sent)
@@ -158,8 +140,6 @@ func sentTo(w *world, target string) int {
 	return 0
 }
 
-// threadTick runs one check with the fake thread creator and records which
-// agent each adapter was built for.
 func threadTick(t *testing.T, w *world, f *fakeThreads, at time.Time, built map[string]string) (Result, error) {
 	t.Helper()
 	opts := w.opts(at)
@@ -183,10 +163,6 @@ func mustThreadTick(t *testing.T, w *world, f *fakeThreads, at time.Time) Result
 	return res
 }
 
-// One handoff creates one thread: with the brief as its first prompt, in the
-// place of the conversation it continues, titled so a person can tell
-// keepgoing started it. Later checks supervise it and create nothing more,
-// and the conversation that was left is not touched.
 func TestHandoffToANewThreadCreatesItOnce(t *testing.T) {
 	w, p, f := newThreadWorld(t)
 	built := map[string]string{}
@@ -212,7 +188,6 @@ func TestHandoffToANewThreadCreatesItOnce(t *testing.T) {
 		st.NewThreadsCreated != 1 || !st.LastNewThreadAt.Equal(t0) || st.NewThreadIntent != nil || st.Handoffs != 1 || st.TargetSetBy != state.SetByNewThread {
 		t.Fatalf("state %+v", st)
 	}
-	// The conversation that was left: nothing sent, nothing stopped.
 	if len(p.sent) != 0 || p.stopped != 0 {
 		t.Fatalf("the old conversation was touched: sent=%d stopped=%d", len(p.sent), p.stopped)
 	}
@@ -228,7 +203,6 @@ func TestHandoffToANewThreadCreatesItOnce(t *testing.T) {
 	if handoffs != 1 {
 		t.Fatalf("%d handoff reports", handoffs)
 	}
-	// Later checks supervise the created thread and create nothing.
 	for i := 1; i <= 5; i++ {
 		if res, err := threadTick(t, w, f, t0.Add(time.Duration(i)*time.Minute), built); err != nil || res.Target != "claude-other" || res.Action != "wake" {
 			t.Fatalf("check %d: %+v %v", i, res, err)
@@ -239,9 +213,6 @@ func TestHandoffToANewThreadCreatesItOnce(t *testing.T) {
 	}
 }
 
-// The supervisor ends after BB created the thread and before anything was
-// recorded. The intent was on disk first, so the next check finds the thread
-// by its title, completes the handoff, and creates nothing.
 func TestCrashAfterCreationIsReconciledWithoutASecondThread(t *testing.T) {
 	w, _, f := newThreadWorld(t)
 	f.crash = true
@@ -254,7 +225,6 @@ func TestCrashAfterCreationIsReconciledWithoutASecondThread(t *testing.T) {
 		threadTick(t, w, f, t0, nil)
 	}()
 	st, _ := state.Load(w.dir)
-	// The attempt was counted with the intent, before bb was asked.
 	if st.NewThreadIntent == nil || st.NewThreadIntent.Candidate != "claude-other" || st.NewThreadIntent.Title != f.spawned[0].Title || st.Target() != state.Primary || len(st.NewThreads) != 0 || st.NewThreadsCreated != 1 {
 		t.Fatalf("after the crash: %+v", st)
 	}
@@ -265,7 +235,6 @@ func TestCrashAfterCreationIsReconciledWithoutASecondThread(t *testing.T) {
 		st.Target() != "claude-other" || st.NewThreads["claude-other"].Thread != "thr_created_1" || st.NewThreadsCreated != 1 || st.NewThreadIntent != nil {
 		t.Fatalf("spawns=%d listings=%d result=%+v state=%+v", len(f.spawned), f.lists, res, st)
 	}
-	// Restarts after that create nothing either.
 	for i := 2; i < 6; i++ {
 		mustThreadTick(t, w, f, t0.Add(time.Duration(i)*time.Minute))
 	}
@@ -274,12 +243,6 @@ func TestCrashAfterCreationIsReconciledWithoutASecondThread(t *testing.T) {
 	}
 }
 
-// bb gives no proof that nothing was created: it was killed, printed nothing
-// usable, or returned a server error. The thread is looked for by its title
-// straight away. Found, the handoff completes. Not found is not proof either
-// (it may have been renamed, archived or not listed yet): the attempt stays
-// counted, the loop is held for a person, the spawn is never retried and the
-// loop is handed to no other fallback.
 func TestUnprovenCreationIsFoundOrHeldNeverRetried(t *testing.T) {
 	t.Run("the thread was created and is listed", func(t *testing.T) {
 		w, _, f := newThreadWorld(t)
@@ -307,12 +270,9 @@ func TestUnprovenCreationIsFoundOrHeldNeverRetried(t *testing.T) {
 				strings.Count(w.reportTypes(), "await_user") != 1 {
 				t.Fatalf("%+v hold=%+v reports=%s", res, ctl, w.reportTypes())
 			}
-			// Counted, still pending, and nothing else was tried.
 			if st.NewThreadsCreated != 1 || st.NewThreadIntent == nil || st.Target() != state.Primary || sentTo(w, "codex-main") != 0 || len(p.sent) != 0 || exactProbes(w, "codex-main") != 0 {
 				t.Fatalf("state=%+v codex sends=%d primary sends=%d", st, sentTo(w, "codex-main"), len(p.sent))
 			}
-			// A person resumes, again and again over hours: the thread is looked
-			// for each time, never created again, and nothing is handed off.
 			f.spawnErr = nil
 			for i := 1; i <= 6; i++ {
 				control.Update(w.dir, func(c *control.File) { c.AwaitingUser = false })
@@ -330,7 +290,7 @@ func TestUnprovenCreationIsFoundOrHeldNeverRetried(t *testing.T) {
 		w, _, f := newThreadWorld(t)
 		f.spawnErr, f.createdAnyway, f.unlisted = bb.ErrSpawnUncertain, true, true
 		mustThreadTick(t, w, f, t0)
-		f.titles[f.spawned[0].Title] = []string{"thr_created_1"} // now visible
+		f.titles[f.spawned[0].Title] = []string{"thr_created_1"}
 		control.Update(w.dir, func(c *control.File) { c.AwaitingUser = false })
 		res := mustThreadTick(t, w, f, t0.Add(time.Minute))
 		if res.Target != "claude-other" || !res.Handoff.Reconciled || res.Handoff.NewThread != "thr_created_1" || len(f.spawned) != 1 {
@@ -341,7 +301,6 @@ func TestUnprovenCreationIsFoundOrHeldNeverRetried(t *testing.T) {
 		w, _, f := newThreadWorld(t)
 		f.spawnErr, f.createdAnyway = bb.ErrSpawnUncertain, true
 		f.titles = map[string][]string{}
-		// A second thread appears under the same title before the lookup.
 		creator := f
 		opts := w.opts(t0)
 		opts.Threads = func(string) ThreadCreator { return doubledTitle{creator} }
@@ -367,7 +326,6 @@ func TestUnprovenCreationIsFoundOrHeldNeverRetried(t *testing.T) {
 	})
 }
 
-// doubledTitle reports one more thread under every title than exist.
 type doubledTitle struct{ *fakeThreads }
 
 func (d doubledTitle) FindByTitle(ctx context.Context, p bb.Place, title string) ([]string, error) {
@@ -375,10 +333,6 @@ func (d doubledTitle) FindByTitle(ctx context.Context, p bb.Place, title string)
 	return append(ids, "thr_unrelated_copy"), err
 }
 
-// The bb CLI reported rejecting the invocation and no such thread is listed.
-// Together that is "nothing was created": it counts as a rejected brief for that
-// fallback, under its own cap and spacing, the attempt is not counted against
-// the thread cap, and the next fallback is tried.
 func TestFailedCreationCountsAsARejectedBriefAndFallsThrough(t *testing.T) {
 	w, p, f := newThreadWorld(t)
 	f.spawnErr = bb.ErrSpawnRefused
@@ -391,8 +345,6 @@ func TestFailedCreationCountsAsARejectedBriefAndFallsThrough(t *testing.T) {
 		t.Fatalf("warnings %v", res.Warnings)
 	}
 
-	// With no other fallback: two attempts a backoff apart, then that fallback
-	// is capped and the loop falls through as it does for rejected briefs.
 	w, p, f = newThreadWorld(t)
 	f.spawnErr = bb.ErrSpawnRefused
 	delete(w.probeOK, "codex-main")
@@ -409,13 +361,11 @@ func TestFailedCreationCountsAsARejectedBriefAndFallsThrough(t *testing.T) {
 		t.Fatalf("spawns=%d briefs=%+v last=%+v", len(f.spawned), st.HandoffBriefs, last)
 	}
 
-	// The place of the conversation being continued cannot be read.
 	w, _, f = newThreadWorld(t)
 	f.placeErr = errors.New("unavailable")
 	if res := mustThreadTick(t, w, f, t0); res.Target != "codex-main" || len(f.spawned) != 0 {
 		t.Fatalf("%+v", res)
 	}
-	// A configured project and environment are used as they are.
 	w, _, f = newThreadWorld(t)
 	for i := range w.cfg.FallbackSet.Candidates {
 		if c := &w.cfg.FallbackSet.Candidates[i]; c.ID == "claude-other" {
@@ -427,9 +377,6 @@ func TestFailedCreationCountsAsARejectedBriefAndFallsThrough(t *testing.T) {
 	}
 }
 
-// A loop creates at most loop.limits.max_new_threads threads. At the cap a
-// new-thread fallback is skipped unprobed; another fallback may still take
-// the loop; with none, a person is asked.
 func TestNewThreadCap(t *testing.T) {
 	t.Run("another fallback takes over", func(t *testing.T) {
 		w, _, f := newThreadWorld(t)
@@ -454,7 +401,6 @@ func TestNewThreadCap(t *testing.T) {
 		if res.Action != "await_user" || res.Reason != decide.NewThreadCapReason || !ctl.AwaitingUser || len(f.spawned) != 0 || len(p.sent) != 0 || exactProbes(w, "claude-other") != 0 {
 			t.Fatalf("%+v hold=%+v", res, ctl)
 		}
-		// Resume alone holds again; raising the cap and resuming creates the thread.
 		control.Update(w.dir, func(c *control.File) { c.AwaitingUser = false })
 		if res := mustThreadTick(t, w, f, t0.Add(time.Minute)); res.Action != "await_user" || len(f.spawned) != 0 {
 			t.Fatalf("resume alone: %+v", res)
@@ -470,8 +416,6 @@ func TestNewThreadCap(t *testing.T) {
 	})
 }
 
-// Stop and pause win. A held loop asks BB nothing, creates nothing and does
-// not settle a pending creation; stop still reaches a running turn.
 func TestStopAndPauseWinOverThreadCreation(t *testing.T) {
 	for _, hold := range []string{"pause", "stop", "disabled", "awaiting user", "completed"} {
 		for _, pending := range []bool{false, true} {
@@ -485,8 +429,6 @@ func TestStopAndPauseWinOverThreadCreation(t *testing.T) {
 					c.Paused, c.Stop, c.AwaitingUser, c.Completed = hold == "pause", hold == "stop", hold == "awaiting user", hold == "completed"
 					c.Enabled = hold != "disabled"
 				})
-				// A stop with an unrecorded creation looks the thread up by
-				// its title, once, and stops it; nothing is settled.
 				findsAndStops := hold == "stop" && pending
 				built := map[string]string{}
 				for i := 0; i < 3; i++ {
@@ -521,8 +463,6 @@ func TestStopAndPauseWinOverThreadCreation(t *testing.T) {
 	}
 }
 
-// Switch-back to the primary works from a created thread, and a later handoff
-// creates another thread for the same candidate, counted against the cap.
 func TestSwitchBackFromACreatedThreadAndASecondHandoff(t *testing.T) {
 	w, p, f := newThreadWorld(t)
 	w.cfg.Loop.SwitchBack = config.SwitchBack{Enabled: true, MinAfter: config.Duration{Duration: time.Hour}, RetryEvery: config.Duration{Duration: 30 * time.Minute}}
@@ -533,7 +473,6 @@ func TestSwitchBackFromACreatedThreadAndASecondHandoff(t *testing.T) {
 	if res := mustThreadTick(t, w, f, t0); res.Target != "claude-other" {
 		t.Fatalf("%+v", res)
 	}
-	// The handoff built no adapter for the new thread: the brief was its first prompt.
 	created := &fakeAdapter{obs: decide.Observation{State: decide.Idle}}
 	w.adapters["claude-other"] = created
 	if res := mustThreadTick(t, w, f, t0.Add(time.Hour)); res.Action != "wake" || res.Target != "claude-other" {
@@ -546,14 +485,9 @@ func TestSwitchBackFromACreatedThreadAndASecondHandoff(t *testing.T) {
 	if res.Action != "switch_back" || res.Target != state.Primary || st.Target() != state.Primary || len(p.sent) != 1 || created.stopped != 0 {
 		t.Fatalf("%+v state=%+v", res, st)
 	}
-	// The created thread is left as it was and stays on record.
 	if st.NewThreads["claude-other"].Thread != "thr_created_1" || len(f.spawned) != 1 {
 		t.Fatalf("%+v", st.NewThreads)
 	}
-	// The primary hits its limit again half an hour after the first thread was
-	// created: too soon for another, so the ordinary fallback takes the loop.
-	// (Here the first was created at t0; this check is well past the hour, so
-	// spacing is exercised separately below.)
 	p.obs = limited
 	res = mustThreadTick(t, w, f, t0.Add(5*time.Hour))
 	st, _ = state.Load(w.dir)
@@ -562,9 +496,6 @@ func TestSwitchBackFromACreatedThreadAndASecondHandoff(t *testing.T) {
 	}
 }
 
-// The move is recorded with both ends: the run graph links the run to the
-// conversation that was left and to the created thread, marked as created,
-// and the event log's check record says a thread was created.
 func TestNewThreadIsRecordedInTheRunGraphAndEventLog(t *testing.T) {
 	w, _, f := newThreadWorld(t)
 	mustThreadTick(t, w, f, t0)
@@ -589,8 +520,6 @@ func TestNewThreadIsRecordedInTheRunGraphAndEventLog(t *testing.T) {
 	}
 }
 
-// Nothing changes for a configuration that does not opt in: BB is never asked
-// to create or list a thread, and the handoff goes to the existing thread.
 func TestNoThreadIsCreatedWithoutOptIn(t *testing.T) {
 	w := newWorld(t, true, true)
 	w.probeOK = map[string]bool{"claude-other": true, "codex-main": true}
@@ -605,13 +534,9 @@ func TestNoThreadIsCreatedWithoutOptIn(t *testing.T) {
 	}
 }
 
-// The creation is one send against loop.limits.max_sends, a dry run creates
-// and records nothing, and a new-thread fallback with no thread on record is
-// not treated as a target.
 func TestNewThreadSendAllowanceDryRunAndMissingRecord(t *testing.T) {
 	w, _, f := newThreadWorld(t)
 	w.cfg.Loop.Limits.MaxSends = 5
-	// A dry run runs no probes, so the fallbacks' health is recorded first.
 	reg := &health.Registry{Candidates: map[string]*health.Entry{}}
 	for _, id := range []string{"claude-other", "codex-main"} {
 		reg.Record(id, probe.Result{At: t0.Add(-time.Hour), Tier: probe.Scheduled, OK: true})
@@ -626,7 +551,6 @@ func TestNewThreadSendAllowanceDryRunAndMissingRecord(t *testing.T) {
 	}
 	mustThreadTick(t, w, f, t0)
 	sendsUsed(t, w, 1)
-	// The send limit is reached before creation: nothing is asked of BB.
 	w, _, f = newThreadWorld(t)
 	w.cfg.Loop.Limits.MaxSends = 1
 	if err := spendSends(w.dir, 1); err != nil {
@@ -635,8 +559,6 @@ func TestNewThreadSendAllowanceDryRunAndMissingRecord(t *testing.T) {
 	if res := mustThreadTick(t, w, f, t0); res.Action != "await_user" || len(f.spawned) != 0 {
 		t.Fatalf("%+v", res)
 	}
-	// The active target is a new-thread fallback but no thread is on record
-	// (state was lost): the loop returns to its primary and says so.
 	w, _, f = newThreadWorld(t)
 	state.Save(w.dir, state.File{ActiveTarget: "claude-other"})
 	w.primary(decide.Observation{State: decide.Idle})
@@ -646,9 +568,6 @@ func TestNewThreadSendAllowanceDryRunAndMissingRecord(t *testing.T) {
 	}
 }
 
-// Two threads are never created less than an hour apart. Inside the hour the
-// new-thread fallback is skipped unprobed and another fallback may take the
-// loop; no hold is raised for spacing alone.
 func TestNewThreadsAreSpacedAnHourApart(t *testing.T) {
 	w, _, f := newThreadWorld(t)
 	state.Save(w.dir, state.File{NewThreadsCreated: 1, LastNewThreadAt: t0.Add(-59 * time.Minute)})
@@ -664,7 +583,6 @@ func TestNewThreadsAreSpacedAnHourApart(t *testing.T) {
 	if res := mustThreadTick(t, w, f, t0); res.Target != "claude-other" || len(f.spawned) != 1 {
 		t.Fatalf("an hour later: %+v", res)
 	}
-	// With no other fallback the loop falls through to its ordinary rules.
 	w, p, f := newThreadWorld(t)
 	delete(w.probeOK, "codex-main")
 	w.cfg.FallbackSet.Redundancy.MinHealthy = 1
@@ -674,8 +592,6 @@ func TestNewThreadsAreSpacedAnHourApart(t *testing.T) {
 	}
 }
 
-// hungThreads is a bb whose thread commands each run until they are stopped.
-// Each charges the fake wall clock the time its context allows.
 type hungThreads struct {
 	*fakeThreads
 	o     *outage
@@ -683,9 +599,9 @@ type hungThreads struct {
 }
 
 func (h hungThreads) hang(ctx context.Context, step string) {
-	limit := 10 * time.Minute // a command with no limit would hold the check open
+	limit := 10 * time.Minute
 	if d, ok := ctx.Deadline(); ok {
-		limit = time.Until(d).Round(time.Second) // the deadline is on the real clock; its length matters
+		limit = time.Until(d).Round(time.Second)
 	}
 	h.o.clock = h.o.clock.Add(limit)
 	h.spent[step] += limit
@@ -706,11 +622,6 @@ func (h hungThreads) FindByTitle(ctx context.Context, p bb.Place, title string) 
 	return h.fakeThreads.FindByTitle(ctx, p, title)
 }
 
-// Creating a thread, and looking for one whose creation is unsettled, fit
-// inside the check's hard limit with every other step at its maximum too:
-// reading the place, the spawn and the lookup take the time reserved for a
-// model switch and send, and the lookup at the start of a later check comes
-// out of the observation's time.
 func TestNewThreadStepsFitTheCheckTimeLimit(t *testing.T) {
 	for _, found := range []bool{true, false} {
 		t.Run(fmt.Sprintf("found=%t", found), func(t *testing.T) {
@@ -721,7 +632,7 @@ func TestNewThreadStepsFitTheCheckTimeLimit(t *testing.T) {
 			o.cfg.Loop.Progress.Repositories = []string{"/example/project"}
 			o.cfg.Loop.Yield = &config.Yield{BusyCommand: []string{"x"}}
 			o.cfg.FallbackSet.Candidates[0].BB = &config.BB{NewThread: true}
-			o.cfg.Loop.Limits.MaxNewThreads = config.DefaultMaxNewThreads // as config.Load sets it
+			o.cfg.Loop.Limits.MaxNewThreads = config.DefaultMaxNewThreads
 			o.probeUp["fallback-1"], o.probeUp["fallback-2"] = true, true
 			f := &fakeThreads{t: t, place: bb.Place{Project: "proj_example", Environment: "env_example"}, titles: map[string][]string{},
 				spawnErr: bb.ErrSpawnUncertain, createdAnyway: true, unlisted: !found}
@@ -729,12 +640,9 @@ func TestNewThreadStepsFitTheCheckTimeLimit(t *testing.T) {
 			o.threads = h
 			p := o.primary(decide.Observation{State: decide.Idle})
 			limit := config.MinTickTimeout + config.TickTail
-			// A quick first check confirms both fallbacks with scheduled probes.
 			if r, _ := o.next(t, 1); r.Redundancy == nil || !r.Redundancy.Meets {
 				t.Fatalf("first check: %+v", r)
 			}
-			// From here every step is slow. The observation leaves just enough
-			// free time for the exact probe to start.
 			p.obs = decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit}
 			o.yieldTime, o.observeTime, o.fingerprintTime = 10*time.Second, observeTimeout-minProbeTime, state.FingerprintTimeout
 			r, took := o.next(t, 2)
@@ -748,21 +656,15 @@ func TestNewThreadStepsFitTheCheckTimeLimit(t *testing.T) {
 			if found {
 				return
 			}
-			// Resumed while the thread still cannot be found: the lookup alone,
-			// then the hold and its report.
 			control.Update(o.dir, func(c *control.File) { c.AwaitingUser = false })
 			if r, took := o.next(t, 3); r.Action != "await_user" || took > limit || len(f.spawned) != 1 {
 				t.Fatalf("held again: %+v took %s", r, took)
 			}
-			// The thread shows up: the lookup, then a full observation of it
-			// and a wake, all slow.
 			f.titles[f.spawned[0].Title] = []string{"thr_created_1"}
-			o.sendTime, o.activateTime, o.observeTime = 30*time.Second, 30*time.Second, observeTimeout-newThreadFindTime // the most it is now allowed
+			o.sendTime, o.activateTime, o.observeTime = 30*time.Second, 30*time.Second, observeTimeout-newThreadFindTime
 			control.Update(o.dir, func(c *control.File) { c.AwaitingUser = false })
 			h.spent["find"] = 0
 			r, took = o.next(t, 4)
-			// Yield, lookup and observation together take what yield and
-			// observation alone may: the lookup is not extra time.
 			if r.Handoff == nil || !r.Handoff.Reconciled || took > limit || h.spent["find"] != newThreadFindTime || o.observeLimit != observeTimeout-newThreadFindTime {
 				t.Fatalf("reconciled: %+v took %s of %s (find %s, observation %s)", r, took, limit, h.spent["find"], o.observeLimit)
 			}
@@ -770,10 +672,6 @@ func TestNewThreadStepsFitTheCheckTimeLimit(t *testing.T) {
 	}
 }
 
-// A refusal is taken at its word only when the listing agrees. A thread that
-// exists despite it is adopted and counted; a listing that cannot be trusted
-// leaves the outcome unknown, so the attempt stays counted and the loop is
-// held. Nothing is refunded in either case.
 func TestRefusalIsCheckedAgainstTheListingBeforeTheRefund(t *testing.T) {
 	w, _, f := newThreadWorld(t)
 	f.spawnErr, f.createdAnyway = bb.ErrSpawnRefused, true
@@ -802,8 +700,6 @@ func TestRefusalIsCheckedAgainstTheListingBeforeTheRefund(t *testing.T) {
 	}
 }
 
-// A bb CLI that could not be started is held like any unknown outcome, and
-// the hold says what happened instead of that a thread may exist.
 func TestMissingBBHoldsWithItsOwnMessage(t *testing.T) {
 	w, _, f := newThreadWorld(t)
 	f.spawnErr, f.listErr = bb.ErrSpawnNotStarted, errors.New("bb could not be started")
@@ -821,8 +717,6 @@ func TestMissingBBHoldsWithItsOwnMessage(t *testing.T) {
 	if strings.Contains(ctl.Note, "cannot tell whether it exists") {
 		t.Errorf("hold note: %s", ctl.Note)
 	}
-	// bb is repaired and lists no such thread: still no proof, still held,
-	// with the same explanation, and nothing is created.
 	f.spawnErr, f.listErr = nil, nil
 	control.Update(w.dir, func(c *control.File) { c.AwaitingUser = false })
 	res = mustThreadTick(t, w, f, t0.Add(2*time.Hour))
@@ -831,8 +725,6 @@ func TestMissingBBHoldsWithItsOwnMessage(t *testing.T) {
 	}
 }
 
-// The persisted intent must use the useful title before creation; recovery
-// after a crash must never compute a different title from changed metadata.
 func TestUsefulContinuationTitleSurvivesUncertainCreation(t *testing.T) {
 	w, _, f := newThreadWorld(t)
 	f.taskTitle, f.crash = "Repair the example index", true

@@ -19,8 +19,6 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-// A loop on an observed sessionpipe target, with no prompt, runs its checks
-// and never sends to or stops the session, whatever the session's state.
 func TestObservedTargetNeverSendsOrStops(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -59,7 +57,6 @@ func TestObservedTargetNeverSendsOrStops(t *testing.T) {
 			}
 		})
 	}
-	// A gone session holds for a person, as any gone target does.
 	w := newWorld(t, true, false)
 	w.cfg.Loop.Prompt = ""
 	w.cfg.Loop.Agent = config.Agent{Adapter: config.SessionpipeAdapter, Sessionpipe: &config.Sessionpipe{Session: "codex:example", EventsFile: "/example/events.jsonl"}}
@@ -69,17 +66,13 @@ func TestObservedTargetNeverSendsOrStops(t *testing.T) {
 	}
 }
 
-// Every decision in this package is taken from an input that says whether
-// the target is observed: through t.decide, which sets it, or from the
-// check's own input, built with it. A new call elsewhere has to be added
-// here, where a reviewer sees it.
 func TestEveryDecisionKnowsAnObservedTarget(t *testing.T) {
 	allowed := map[string]bool{
-		"incident.go:decide":        true, // sets ObservedOnly itself
-		"wake.go:PollWake":          true, // passes ObservedOnly
-		"hungturn.go:hungTurn":      true, // the check's input
-		"hungturn.go:stallRuleActs": true, // the check's input
-		"supervise.go:run":          true, // the check's input, for lane recovery
+		"incident.go:decide":        true,
+		"wake.go:PollWake":          true,
+		"hungturn.go:hungTurn":      true,
+		"hungturn.go:stallRuleActs": true,
+		"supervise.go:run":          true,
 	}
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -113,8 +106,6 @@ func TestEveryDecisionKnowsAnObservedTarget(t *testing.T) {
 			})
 		}
 	}
-	// The check's own input, which lane recovery and the hung-turn rule
-	// decide from, is built with ObservedOnly from the target.
 	f, err := parser.ParseFile(fset, "supervise.go", nil, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -151,7 +142,6 @@ func TestEveryDecisionKnowsAnObservedTarget(t *testing.T) {
 	if !built || !wakeBuilt {
 		t.Error("supervise.go builds the check's decide.Input without ObservedOnly: t.observedOnly() and ObservedWake: t.observedWake()")
 	}
-	// And the hung-turn rule's stall check holds for an observed target.
 	in := decide.Input{Obs: decide.Observation{State: decide.Active}, Control: decide.Control{Enabled: true}, InWindow: true,
 		ProgressTracked: true, UnchangedFor: 24 * time.Hour, StallAfter: time.Hour, MaxNudges: 3}
 	if !stallRuleActs(in) {
@@ -163,9 +153,6 @@ func TestEveryDecisionKnowsAnObservedTarget(t *testing.T) {
 	}
 }
 
-// A loop that opted in (sessionpipe.send: wake_only) wakes an idle observed
-// session with its prompt, within the ordinary bounds, and never anything
-// else; while the login session is unavailable it sends nothing.
 func TestObservedTargetWakeOnly(t *testing.T) {
 	setup := func(t *testing.T, obs decide.Observation) (*world, *fakeAdapter) {
 		w := newWorld(t, true, false)
@@ -191,7 +178,6 @@ func TestObservedTargetWakeOnly(t *testing.T) {
 			t.Errorf("%s: sent %v, stopped %d", name, p.sent, p.stopped)
 		}
 	}
-	// The login session unavailable: nothing is sent.
 	w, p = setup(t, decide.Observation{State: decide.Idle})
 	o := w.opts(t0)
 	o.HostSession = func(context.Context) bool { return false }
@@ -201,10 +187,6 @@ func TestObservedTargetWakeOnly(t *testing.T) {
 	}
 }
 
-// A wake sessionpipe refused is followed by checks that still see the
-// session idle: they send nothing until the idle spacing interval has
-// passed, then exactly one attempt; the session's next turn ends the hold
-// sooner. (Before the hold, every check sent another attempt.)
 func TestRefusedWakeIsTriedOncePerInterval(t *testing.T) {
 	w := newWorld(t, true, false)
 	w.cfg.Loop.Prompt = "Fictional wake text."
@@ -213,8 +195,6 @@ func TestRefusedWakeIsTriedOncePerInterval(t *testing.T) {
 	target := filepath.Join(w.dir, "targets", "primary")
 	p := w.primary(decide.Observation{State: decide.Idle})
 	var now time.Time
-	// The fake stands in for the adapter: each attempt is refused, and the
-	// record says so, as the real one writes it.
 	p.sendErr = adapter.ErrNotStarted{Reason: "sessionpipe refused the wake (ask_off)"}
 	p.onSend = func() {
 		_ = os.MkdirAll(target, 0o700)
@@ -236,7 +216,6 @@ func TestRefusedWakeIsTriedOncePerInterval(t *testing.T) {
 			t.Fatalf("check %d: reason %q", i, res.Reason)
 		}
 	}
-	// The session's next turn ends the hold at once.
 	events := filepath.Join(t.TempDir(), "events.jsonl")
 	b, _ := json.Marshal(map[string]any{"protocol": 1, "tier": 0, "type": "turn.ended", "time": now.Add(time.Minute).Format(time.RFC3339Nano), "harness": map[string]any{"name": "claude-code"}, "session": map[string]any{"id": "example", "seq": 1}, "data": map[string]any{"reason": "stop"}})
 	if err := os.WriteFile(events, append(b, '\n'), 0600); err != nil {

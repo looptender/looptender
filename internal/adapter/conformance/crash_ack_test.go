@@ -16,7 +16,6 @@ func TestCrashStageWaitsForExactQuitConsumption(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.Remove(gate) })
-	// A receipt from a different generation/agent must not permit clearing quit.
 	if err := os.WriteFile(filepath.Join(r.dir, "quit-ack"), []byte("old-stage 999999"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -53,9 +52,6 @@ func TestCrashStageWaitsForExactQuitConsumption(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("matching consumption did not release staging")
 	}
-	// The old agent consumed its generation's quit, but that alone grants
-	// no identity for a fresh conversation. Explicitly authorize the next
-	// fictional staging attempt; the receipt assertions above remain intact.
 	if obs, err := a.Observe(context.Background()); err != nil || !obs.SessionLost {
 		t.Fatalf("crashed identity: %+v %v", obs, err)
 	}
@@ -97,8 +93,6 @@ func TestExpiredCrashReceiptCannotClearOrReuseQuit(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(r.dir, "quit-ack"), []byte("stage-1 456"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	// The expired staging deadline is retained; a later Stage cannot buy a new
-	// timeout or clear the outstanding signal based on another agent's receipt.
 	if err := r.Stage(context.Background(), nil, Idle); err == nil {
 		t.Fatal("mismatched receipt permitted reuse")
 	}

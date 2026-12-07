@@ -5,7 +5,6 @@ import (
 	"time"
 )
 
-// PRBacklog opts ordinary wakes into read-only GitHub backlog evidence.
 type PRBacklog struct {
 	Repo            string   `yaml:"repo"`
 	MaxOpen         int      `yaml:"max_open"`

@@ -12,11 +12,8 @@ import (
 	"time"
 )
 
-// quick is well inside one retry budget: a read that did not wait.
 const quick = retryBudget / 4
 
-// A record that has never been written has no marker, so the Record reads
-// believe it missing at once.
 func TestWindowsRecordReadsBelieveANeverWrittenRecordAtOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sends.json")
 	for name, read := range map[string]func() error{
@@ -34,8 +31,6 @@ func TestWindowsRecordReadsBelieveANeverWrittenRecordAtOnce(t *testing.T) {
 	}
 }
 
-// Replace and ReplaceStrict create the marker before the record's first
-// rename, and Remove deletes both, after which a read does not wait.
 func TestWindowsMarkerIsCreatedFirstAndRemovedLast(t *testing.T) {
 	for name, replace := range map[string]func(string, string) error{"Replace": Replace, "ReplaceStrict": ReplaceStrict} {
 		t.Run(name, func(t *testing.T) {
@@ -67,9 +62,6 @@ func TestWindowsMarkerIsCreatedFirstAndRemovedLast(t *testing.T) {
 	}
 }
 
-// While the marker says the record exists, "not found" is the moment of a
-// replacement: the Record reads wait it out, here for the whole budget,
-// since the record does not come back; the plain reads do not wait.
 func TestWindowsRecordReadsWaitWhileTheMarkerExists(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "control.json")
@@ -89,8 +81,6 @@ func TestWindowsRecordReadsWaitWhileTheMarkerExists(t *testing.T) {
 	}
 }
 
-// The rule itself: a refusal is retried; "not found" only with a marker,
-// which is looked at once; anything else, a missing directory included, is not.
 func TestWindowsRecordRetryRule(t *testing.T) {
 	dir := t.TempDir()
 	without, with := filepath.Join(dir, "a.json"), filepath.Join(dir, "b.json")
@@ -162,7 +152,6 @@ func TestWindowsMarkerFailureRefusesPublication(t *testing.T) {
 
 func TestWindowsRefusedRemovalKeepsTheMarker(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.json")
-	// A nonempty directory at a record path cannot be removed by os.Remove.
 	if err := os.Mkdir(path, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -180,9 +169,6 @@ func TestWindowsRefusedRemovalKeepsTheMarker(t *testing.T) {
 	}
 }
 
-// Pause a real publication while its marker is held. A simultaneous delete
-// must fail before touching the old record; it cannot strand the new record
-// without a marker. Closing the writer's guard permits deliberate removal.
 func TestWindowsDeletionCannotOvertakePublication(t *testing.T) {
 	dir := t.TempDir()
 	path, staged := filepath.Join(dir, "state.json"), filepath.Join(dir, "staged")
@@ -222,9 +208,6 @@ func TestWindowsDeletionCannotOvertakePublication(t *testing.T) {
 	}
 }
 
-// Interrupt publication after the marker exists, before rename. The old
-// bytes survive, or a first publication is unavailable; neither is empty new
-// state. This models the persistent files left by abrupt writer termination.
 func TestWindowsInterruptedPublicationRetainsControlAndCaps(t *testing.T) {
 	for _, old := range []bool{false, true} {
 		t.Run(fmt.Sprint("existing=", old), func(t *testing.T) {
@@ -276,9 +259,6 @@ func BenchmarkWindowsNeverWrittenRecordReads(b *testing.B) {
 	}
 }
 
-// The helper terminates abruptly after the marker is held but before rename.
-// Kernel handle release must leave either the prior record or an unavailable
-// first publication, and must not leave a handle that blocks recovery.
 func TestWindowsPublicationCrashHelper(t *testing.T) {
 	dir := os.Getenv("KEEPGOING_MARKER_CRASH_FIXTURE")
 	if dir == "" {
@@ -319,7 +299,6 @@ func TestWindowsWriterCrashLeavesControlAndCapsRecoverable(t *testing.T) {
 			} else if err == nil || errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("crash became empty new state: %s %v", b, err)
 			}
-			// A subsequent save proves the crashed process's guard was released.
 			if err := ReplaceStrict(filepath.Join(dir, "staged"), path); err != nil {
 				t.Fatal(err)
 			}
@@ -336,7 +315,6 @@ func TestWindowsInitialAbsenceDoesNotBecomeAnUnwaitedFailure(t *testing.T) {
 	if retry(syscall.ERROR_FILE_NOT_FOUND) {
 		t.Fatal("never-written record was retried")
 	}
-	// The first publisher starts after the reader has observed true absence.
 	if err := ensureMarker(path); err != nil {
 		t.Fatal(err)
 	}
@@ -400,8 +378,6 @@ func TestWindowsConcurrentRemovalsCannotCrossANewPublication(t *testing.T) {
 		done <- removeRecordWith(path, func(p string) error { close(entered); <-release; return os.Remove(p) })
 	}()
 	<-entered
-	// This invocation must finish refused while the first still holds its
-	// marker. It must not unlink the first marker by name after a new save.
 	secondErr := Remove(path)
 	close(release)
 	firstErr := <-done
@@ -520,8 +496,6 @@ func TestWindowsMarkerDispositionFailureLeavesUnavailableRecord(t *testing.T) {
 		if err := os.Remove(p); err != nil {
 			return err
 		}
-		// SetFileAttributes works on this owned file while its guard remains held.
-		// Read-only prevents FileDispositionInfo from deleting it after the record.
 		return os.Chmod(marker, 0400)
 	})
 	var pathErr *os.PathError

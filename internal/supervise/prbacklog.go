@@ -20,8 +20,6 @@ func (t *tick) withBacklog(a adapter.Adapter, m prompt.Message) (prompt.Message,
 	c := t.st.PRBacklog
 	if c.Due(p, t.now) {
 		r := prbacklog.Report{Failure: "budget_unavailable"}
-		// Do not borrow any of the send/report reserve or start an optional query
-		// with less than two seconds (including bounded process cleanup). A skipped attempt is throttled too.
 		if left := t.left(); left >= 2*time.Second {
 			timeout := min(left-time.Second, prbacklog.Timeout)
 			ctx, cancel := context.WithTimeout(t.ctx, timeout)
@@ -36,9 +34,6 @@ func (t *tick) withBacklog(a adapter.Adapter, m prompt.Message) (prompt.Message,
 		c = prbacklog.Update(c, p, r, t.now)
 		t.st.PRBacklog = c
 	}
-	// Optional work must not put a wake past a new stop, hold or retirement.
-	// The control writer and tick lock still define the existing concurrency
-	// boundary; this is no cancellation guarantee for an already sent wake.
 	if t.ctx.Err() != nil || !t.routeChangeAllowed() {
 		return m, nil, false
 	}

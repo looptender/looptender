@@ -13,26 +13,9 @@ import (
 	"testing"
 )
 
-// The static check of the code that handles a decisions record. It parses
-// source, so it proves only what it looks at:
-//
-//   - Every reference to a member of an imported package (a call or a
-//     function value, under any import alias) must be on decisionsAllowedRefs,
-//     or on decisionsScopedRefs for the function it is in ("" is package
-//     level). An open, a read, a copy, readlink, exec or a helper in another
-//     package that is not listed fails it.
-//   - Every call of a same-package function by name must be on
-//     decisionsSamePackage for that file, so a new local helper is reviewed.
-//   - In prompt.go only ComposeGoal is checked: the one function there that
-//     handles the record.
-//   - LoadDecisionsRecord may be called only from decisionsRecordFiles.
-//
-// It does not look at method calls on values (an *os.File can come only from
-// an open, which is covered), reflection, cgo, or what the agent does with
-// the path it is given.
 type decisionsSource struct {
 	path string
-	only string // check only this function; "" checks the whole file
+	only string
 }
 
 func decisionsRecordFiles() []decisionsSource {
@@ -79,10 +62,6 @@ func init() {
 	}
 }
 
-// decisionsScopedRefs are allowed only in one function: reading the
-// reference decisions-record.json / memory-dir.json (never the record or
-// memory files), the one place filepath.EvalSymlinks is named (package-level),
-// ComposeBrief's text composition, and createDecisionsRecordEmpty.
 var decisionsScopedRefs = map[string]map[string]bool{
 	"LoadDecisionsRecord":    {"github.com/looptender/looptender/internal/snapshot.OpenRecord": true, "io.ReadAll": true, "io.LimitReader": true},
 	"LoadMemoryDir":          {"github.com/looptender/looptender/internal/snapshot.OpenRecord": true, "io.ReadAll": true, "io.LimitReader": true},
@@ -90,9 +69,7 @@ var decisionsScopedRefs = map[string]map[string]bool{
 	"sharedRulesCommand":     {"strings.Replace": true},
 	"LoadFeedbackRecords":    {"github.com/looptender/looptender/internal/snapshot.OpenRecord": true, "io.ReadAll": true, "io.LimitReader": true},
 	"feedbackRecordsCommand": {"strings.Replace": true},
-	// Package level: EvalSymlinks, and Stat/SameFile for the identity
-	// comparison with looptender's own directories (metadata, never an open).
-	"": {"path/filepath.EvalSymlinks": true, "os.Stat": true, "os.SameFile": true},
+	"":                       {"path/filepath.EvalSymlinks": true, "os.Stat": true, "os.SameFile": true},
 	"ComposeBrief": {
 		"bytes.Buffer": true, "strings.TrimRight": true, "strings.TrimSpace": true, "strings.Join": true,
 		"github.com/looptender/looptender/internal/prompt.Message":      true,
@@ -101,10 +78,7 @@ var decisionsScopedRefs = map[string]map[string]bool{
 		"github.com/looptender/looptender/internal/prompt.ComposeWake":  true,
 	},
 	"planInitMemoryDir": {"strings.Join": true},
-	// The review level line after a prompt without prompt_goal; the level
-	// comes from review-level.json, never from a named record.
-	"ComposeGoal": {"strings.TrimRight": true},
-	// Setup creates the record empty: write-only, exclusive, closed at once.
+	"ComposeGoal":       {"strings.TrimRight": true},
 	"createDecisionsRecordEmpty": {
 		"os.OpenFile": true, "os.SameFile": true, "os.O_WRONLY": true, "os.O_CREATE": true, "os.O_EXCL": true,
 		"golang.org/x/sys/unix.Open": true, "golang.org/x/sys/unix.Openat": true, "golang.org/x/sys/unix.Close": true,
@@ -113,7 +87,6 @@ var decisionsScopedRefs = map[string]map[string]bool{
 	},
 }
 
-// decisionsSamePackage are the same-package functions each file may call.
 var decisionsSamePackage = map[string][]string{
 	"decisions_record.go":    {"writeAtomic", "decisionsLstat", "decisionsResolve", "decisionsStat", "decisionsSame", "decisionsSameUnder"},
 	"shared_rules_record.go": {"writeAtomic", "validDecisionsRecordPath"},
@@ -125,23 +98,18 @@ var decisionsSamePackage = map[string][]string{
 		"projectMemoryBaseDir", "underProjectMemory", "pathInForbiddenRoots", "checkMemoryDirPath", "memoryDirForbiddenRoots", "memoryDirForbiddenRootsFor", "observeMemoryDir",
 		"pathInForbiddenRootsExcept", "observeSharedRulesRecord", "checkSharedRulesRecordPath", "sharedMemoryBaseDir", "underSharedMemory",
 		"planInitFeedbackRecords", "initRecordFeedbackRecords", "feedbackRecordsOf", "feedbackRecordsLine", "feedbackRecordsShow",
-		// Read-only Cortex projects/registry.json lookup and safe error formatting during explicit `looptender init` (never opens files inside memory directories).
 		"lookupCortexForRepos", "formatCortexErr",
 		"pathWithin",
 	},
 	"prompt.go": {"ComposeGoal", "ObserveSharedPointers", "PointerLines", "DecisionsRecordObserver", "SharedRulesRecordObserver", "FeedbackRecordsObserver", "MemoryDirObserver", "decisionsRecordUnusable", "sharedRulesRecordUnusable", "feedbackRecordsUnusable", "memoryDirUnusable", "memoryWorkUnusable", "reviewLevelWakeLine",
-		// Copies loop.model_policy lanes entries from configuration; opens nothing.
 		"lanesPolicy"},
 	"handoff.go": {},
 }
 
-// decisionsControlOthers are the members of package control, defined outside
-// decisions_record.go and memory_dir.go, that the checked files may use.
 var decisionsControlOthers = map[string]bool{
 	"CheckOwner": true, "Load": true, "LoadGoal": true, "GoalSpec": true, "SupervisedLoopVar": true,
 }
 
-// decisionsControlOwn are the top-level names decisions_record.go and memory_dir.go declare.
 func decisionsControlOwn(t *testing.T) map[string]bool {
 	t.Helper()
 	own := map[string]bool{}
@@ -264,7 +232,6 @@ func scopeName(s string) string {
 	return s
 }
 
-// isLocalType is a conversion to a type declared in these files.
 func isLocalType(name string) bool {
 	switch name {
 	case "DecisionsRecord", "DecisionsRecordStamp", "DecisionsRecordObservation",
@@ -274,8 +241,6 @@ func isLocalType(name string) bool {
 	return false
 }
 
-// LoadDecisionsRecord, which yields the path, is called only from the files
-// the static check covers.
 func TestDecisionsRecordLoadedOnlyInCheckedFiles(t *testing.T) {
 	assertLoaderOnlyInCheckedFiles(t, "LoadDecisionsRecord(")
 }
@@ -284,7 +249,8 @@ func TestMemoryDirLoadedOnlyInCheckedFiles(t *testing.T) {
 	assertLoaderOnlyInCheckedFiles(t, "LoadMemoryDir(",
 		filepath.Join("..", "..", "cmd", "looptender", "cortex_recall.go"),
 		filepath.Join("..", "..", "cmd", "looptender", "cortex_obligations.go"),
-		filepath.Join("..", "..", "cmd", "looptender", "cortex_dedupe.go"))
+		filepath.Join("..", "..", "cmd", "looptender", "cortex_dedupe.go"),
+		filepath.Join("..", "..", "cmd", "looptender", "studio_memory.go"))
 }
 
 func TestCortexObligationsReaderIsOnlyTheCommand(t *testing.T) {
@@ -341,7 +307,7 @@ func TestCortexRecallReaderIsOnlyTheCommand(t *testing.T) {
 		return nil
 	})
 	sort.Strings(found)
-	want := []string{"cortex.go:cortexRecallCommand(", "cortex_lesson.go:acquireCortexRecall(", "cortex_recall.go:acquireCortexRecall(", "cortex_recall.go:cortexRecallCommand(", "cortex_recall.go:cortexRecallRun("}
+	want := []string{"cortex.go:cortexRecallCommand(", "cortex_lesson.go:acquireCortexRecall(", "cortex_recall.go:acquireCortexRecall(", "cortex_recall.go:cortexRecallCommand(", "cortex_recall.go:cortexRecallRun(", "studio_memory.go:acquireCortexRecall("}
 	if strings.Join(found, " ") != strings.Join(want, " ") {
 		t.Fatalf("recall reader referenced from %v, want only %v", found, want)
 	}
@@ -385,14 +351,10 @@ func assertLoaderOnlyInCheckedFiles(t *testing.T, needle string, readers ...stri
 	}
 }
 
-// LoadSharedRulesRecord, which yields the path, is called only from the
-// files the static check covers.
 func TestSharedRulesRecordLoadedOnlyInCheckedFiles(t *testing.T) {
 	assertLoaderOnlyInCheckedFiles(t, "LoadSharedRulesRecord(")
 }
 
-// LoadFeedbackRecords, which yields the path, is called only from the files
-// the static check covers: supervision never opens the feedback records file.
 func TestFeedbackRecordsLoadedOnlyInCheckedFiles(t *testing.T) {
 	assertLoaderOnlyInCheckedFiles(t, "LoadFeedbackRecords(")
 }

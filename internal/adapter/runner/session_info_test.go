@@ -23,8 +23,6 @@ func TestInspectSessionOnlyReadsBoundedMetadata(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := Dir(t.TempDir())
-			// Turn files are deliberately unreadable as files. Inspection must
-			// neither consult them nor recover an ID from provider output.
 			for _, name := range []string{"stdout", "stderr", "prompt", "run.json"} {
 				if err := os.Mkdir(d.path(name), 0o700); err != nil {
 					t.Fatal(err)

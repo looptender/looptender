@@ -1,4 +1,3 @@
-// Package factory builds the adapter for an agent definition.
 package factory
 
 import (
@@ -13,8 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// New returns the adapter for agent a. Headless runners keep their turn
-// files under stateDir/targets/<target>.
 func New(a config.Agent, stateDir, target string) (adapter.Adapter, error) {
 	dir := filepath.Join(stateDir, "targets", target)
 	switch a.Adapter {
@@ -50,7 +47,6 @@ func New(a config.Agent, stateDir, target string) (adapter.Adapter, error) {
 			Env:     a.Antigravity.Env,
 		}, dir), nil
 	}
-	// Agents on the runner contract come from its registry.
 	if h, ok := runner.New(a, dir); ok {
 		return h, nil
 	}
@@ -60,5 +56,4 @@ func New(a config.Agent, stateDir, target string) (adapter.Adapter, error) {
 	return nil, fmt.Errorf("unknown adapter %q", a.Adapter)
 }
 
-// Func is the signature supervise uses, so tests can substitute fakes.
 type Func func(a config.Agent, stateDir, target string) (adapter.Adapter, error)

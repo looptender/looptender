@@ -18,7 +18,6 @@ func TestDeadlinePersistsBeforeProviderWork(t *testing.T) {
 	w := newWorld(t, true, true)
 	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 	w.cfg.Loop.Limits.Deadline = now.Format(time.RFC3339)
-	// A deadline must not depend on healthy providers, fingerprints or registry.
 	if err := os.WriteFile(filepath.Join(w.dir, "health.json"), []byte("broken"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -44,13 +43,11 @@ func TestDeadlinePersistsBeforeProviderWork(t *testing.T) {
 	if len(w.probes) != 0 || w.reportTypes() != "await_user" {
 		t.Fatalf("probes=%v reports=%s", w.probes, w.reportTypes())
 	}
-	// A clock rollback or removing the deadline does not silently reopen a hold.
 	w.cfg.Loop.Limits.Deadline = ""
 	opts.Now = now.Add(-time.Hour)
 	if result, err := Tick(context.Background(), w.cfg, opts); err != nil || result.Reason != "awaiting user" {
 		t.Fatalf("hold lost: %+v %v", result, err)
 	}
-	// Clearing the hold with an expired deadline results in another hold, never work.
 	w.cfg.Loop.Limits.Deadline = now.Format(time.RFC3339)
 	opts.Now = now
 	if _, err := control.Update(w.dir, func(f *control.File) { f.AwaitingUser = false }); err != nil {

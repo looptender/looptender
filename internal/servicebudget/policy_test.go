@@ -37,8 +37,6 @@ func TestBudgetReservationAndLatch(t *testing.T) {
 	if e != nil || ok || !reflect.DeepEqual(later, next) {
 		t.Fatal("latch expired", later, e)
 	}
-	// A failed prepublication latch cannot persist knowledge: exact old unlatched
-	// record can age on a later explicit entry; a consumed-error latch cannot.
 	aged, ok, e := Enter(p, r, b, s)
 	if e != nil || !ok || len(aged.Entries) != 1 {
 		t.Fatal("invented failed-write durability", aged, e)
@@ -134,7 +132,6 @@ func TestBudgetEntryElementsZeroAndWindowEdges(t *testing.T) {
 			t.Fatal("window boundary changed", tc.entries, next, admit, err)
 		}
 	}
-	// Mixed valid integers retain exact zero; no null-to-zero coercion needed.
 	r.Entries = []int64{0, 1, now}
 	p.Max = 5
 	raw, _ := json.Marshal(r)

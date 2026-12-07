@@ -11,17 +11,10 @@ import (
 	"time"
 )
 
-// releases are the released versions with a state fixture, oldest first.
 var releases = []string{"v0.1.0", "v0.1.1", "v0.1.2", "v0.1.3", "v0.1.4", "v0.1.5"}
 
-// upgradeStart is after every time in the fixtures, including the wall-clock
-// times of the day they were generated.
 var upgradeStart = time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC)
 
-// Adopt sets the world up as a loop that a released version has been
-// running: that release's state directory, and the configuration it ran
-// with. The session is where the fixture's journey left it: in error after
-// an unclassified failure, with the two log events the release had read.
 func (w *World) Adopt(release string) {
 	w.t.Helper()
 	dir := filepath.Join(w.Root, "setup")
@@ -59,11 +52,6 @@ func (w *World) Adopt(release string) {
 	th.Set("error")
 }
 
-// TestScenarioUpgradeFromEachRelease runs today's build on the state each
-// released version left behind: a loop held for a person, with a send
-// history and one re-prompt spent. The upgrade must keep the hold and its
-// note, send nothing while held, keep the earlier history readable, and after
-// `resume` carry on from where the release stopped without repeating a send.
 func TestScenarioUpgradeFromEachRelease(t *testing.T) {
 	t.Parallel()
 	for _, release := range releases {
@@ -73,16 +61,12 @@ func TestScenarioUpgradeFromEachRelease(t *testing.T) {
 			w.Adopt(release)
 			primary := w.Thread(primaryThread)
 
-			// The first check by the new build honours the hold: no bb
-			// command, no send, no report.
 			s := w.Tick()
 			w.Check(s, "the hold survives the upgrade", all(
 				action(s, "none"), reasonIs(s, "awaiting user"), nothingSent(s), noCalls(s), noReports(s), holds(s, "awaitingUser"),
 				check(s.Status.Control.Note == "Fictional: choose the release name", "note %q", s.Status.Control.Note),
 				savedCounters(s, 1, "2026-03-02T09:11:00Z"),
 			))
-			// Releases from v0.1.3 kept an incident journal; its records are
-			// still in the timeline after the new build has written to it.
 			wantHistory := 1
 			if release >= "v0.1.3" {
 				wantHistory = 2
@@ -90,8 +74,6 @@ func TestScenarioUpgradeFromEachRelease(t *testing.T) {
 			w.Check(s, "earlier history is still readable", check(s.Timeline.Sources.retained("incidents.json") >= wantHistory,
 				"timeline retains %d incident records, want at least %d", s.Timeline.Sources.retained("incidents.json"), wantHistory))
 
-			// The person resumes. The session is still in error, so the next
-			// check recovers it once, by retrying the failed turn.
 			s = w.Control("resume")
 			w.Check(s, "resume", all(exit(s, 0), holds(s), nothingSent(s)))
 			w.Advance(time.Minute)
@@ -103,8 +85,6 @@ func TestScenarioUpgradeFromEachRelease(t *testing.T) {
 			s = w.Tick()
 			w.Check(s, "left to work", all(action(s, "none"), reasonIs(s, "active"), nothingSent(s)))
 
-			// The turn finishes with progress, the loop carries on, and the
-			// agent completes the task.
 			w.Commit("feat: fictional work after the upgrade")
 			primary.FinishTurn()
 			w.Advance(5 * time.Minute)
@@ -122,8 +102,6 @@ func TestScenarioUpgradeFromEachRelease(t *testing.T) {
 	}
 }
 
-// savedCounters: the re-prompt count and last send time the release saved
-// are still what status reports.
 func savedCounters(s *Step, reprompts int, lastWake string) error {
 	var st struct {
 		State struct {
@@ -139,17 +117,8 @@ func savedCounters(s *Step, reprompts int, lastWake string) error {
 		"saved counters: %d re-prompts, last send %s; want %d, %s", st.State.Reprompts, st.State.LastWakeAt.Format(time.RFC3339), reprompts, lastWake)
 }
 
-// TestScenarioFilesFromANewerBuild is the rollback direction: a state
-// directory that a newer build has written to, run under a build that does
-// not know its formats. Old releases cannot be built in CI, so this build
-// plays the older one: the files are given a schema or record kind it does
-// not know, which is what its own files become under any earlier build. The
-// messages are the ones v0.1.5 prints against today's state directory; see
-// "Upgrading and rolling back" in docs/operations.md.
 func TestScenarioFilesFromANewerBuild(t *testing.T) {
 	t.Parallel()
-	// adopted is a loop this build has taken over from v0.1.5 and resumed,
-	// with a session still in error: the next check has something to do.
 	adopted := func(t *testing.T) (*World, string) {
 		w := NewWorld(t, upgradeStart)
 		w.Adopt("v0.1.5")
@@ -173,10 +142,6 @@ func TestScenarioFilesFromANewerBuild(t *testing.T) {
 		})
 		journal, _ := os.ReadFile(filepath.Join(state, "incidents.json"))
 
-		// The check still does its work: the failed turn is retried once.
-		// But it cannot record the check in a journal it does not
-		// understand, so it exits 1, on every check, for as long as the
-		// journal stays. A scheduler that counts failures stops calling it.
 		r := w.Run("tick", "-c", w.Config, "--now", w.stamp())
 		got := sends(w)
 		if r.Code != 1 || !strings.Contains(r.Stderr, "tick: incident history unavailable; check private state storage") ||
@@ -184,11 +149,9 @@ func TestScenarioFilesFromANewerBuild(t *testing.T) {
 			!strings.Contains(r.Stdout, `"action":"reprompt"`) || len(got) != 1 || got[0].Kind != "retry" {
 			t.Fatalf("check under a newer journal: exit %d, sent %s\n%s%s", r.Code, describeSends(got), r.Stdout, r.Stderr)
 		}
-		// The newer journal is left exactly as it was.
 		if after, _ := os.ReadFile(filepath.Join(state, "incidents.json")); string(after) != string(journal) {
 			t.Fatal("the newer journal was rewritten")
 		}
-		// status still works; timeline says its source is unavailable.
 		if r := w.Run("status", "-c", w.Config, "--json", "--now", w.stamp()); r.Code != 0 {
 			t.Fatalf("status: exit %d %s", r.Code, r.Stderr)
 		}
@@ -196,8 +159,6 @@ func TestScenarioFilesFromANewerBuild(t *testing.T) {
 		if tl.Code != 1 || !strings.Contains(tl.Stdout, "source incidents.json: unavailable; schema 0; retained 0; dropped 0") {
 			t.Fatalf("timeline: exit %d\n%s", tl.Code, tl.Stdout)
 		}
-		// A hold is still saved, with a warning and exit 1, and it holds:
-		// the next check sends nothing.
 		p := w.Run("pause", "-c", w.Config)
 		if p.Code != 1 || !strings.Contains(p.Stdout, "example-loop: paused") ||
 			!strings.Contains(p.Stderr, "warning: control saved; incident history write failed; diagnostic evidence is incomplete") {
@@ -219,8 +180,6 @@ func TestScenarioFilesFromANewerBuild(t *testing.T) {
 		})
 		graph, _ := os.ReadFile(filepath.Join(state, "graph.json"))
 
-		// The graph is diagnostic only: the check does the same work, exits
-		// 0 and carries one warning. The graph is left as it was.
 		r := w.Run("tick", "-c", w.Config, "--now", w.stamp())
 		got := sends(w)
 		if r.Code != 0 || !strings.Contains(r.Stdout, `"action":"reprompt"`) || len(got) != 1 || got[0].Kind != "retry" ||
@@ -230,9 +189,6 @@ func TestScenarioFilesFromANewerBuild(t *testing.T) {
 		if after, _ := os.ReadFile(filepath.Join(state, "graph.json")); string(after) != string(graph) {
 			t.Fatal("the newer graph was rewritten")
 		}
-		// runs reads nothing from it and exits 1. It calls the graph
-		// corrupt: this build cannot tell a record kind it does not know from
-		// damage, so after a rollback "corrupt" may only mean "newer".
 		rn := w.Run("runs", "-c", w.Config, "--json")
 		var report struct {
 			Loops []struct {
@@ -254,10 +210,8 @@ func TestScenarioFilesFromANewerBuild(t *testing.T) {
 	})
 }
 
-// graphWarning is what a check says when it cannot use the run graph.
 const graphWarning = `"warnings":["run reference record unavailable; discovery evidence is incomplete"]`
 
-// rewriteJSON edits a JSON object file in place.
 func rewriteJSON(t *testing.T, path string, edit func(map[string]any)) {
 	t.Helper()
 	b, err := os.ReadFile(path)

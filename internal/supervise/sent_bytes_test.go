@@ -18,18 +18,8 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// sentBytesGolden holds every byte the journey below sends, as main sent it
-// before loop.prompt_context existed. It was written by this same test run
-// against that main with LOOPTENDER_UPDATE_SENT_BYTES=1. The test uses no
-// newer API, so it still runs there.
 const sentBytesGolden = "testdata/sent_bytes_main.golden"
 
-// sentJourney runs one loop through a wake, a nudge, a re-prompt, a
-// handoff with its brief, a wake on the fallback, a switch-back with its
-// brief, and on further loops a wake that is only a child-error notice, a
-// wake with prompt_goal, and the first message of a BB thread created for a
-// handoff. It returns every send in order: target, mode and text.
-// configure adjusts every loop before its first check.
 func sentJourney(t *testing.T, configure func(*config.Loop)) string {
 	t.Helper()
 	var out strings.Builder
@@ -98,8 +88,6 @@ func sentJourney(t *testing.T, configure func(*config.Loop)) string {
 	}
 	sent("child-error notice", map[string]*fakeAdapter{state.Primary: cp})
 
-	// A wake with prompt_goal: the goal's ID is random, so it is replaced
-	// by a fixed one in what is compared.
 	g := newWorld(t, true, false)
 	g.cfg.Loop.PromptGoal = true
 	configure(&g.cfg.Loop)
@@ -118,7 +106,6 @@ func sentJourney(t *testing.T, configure func(*config.Loop)) string {
 	}
 	sent("prompt_goal wake", map[string]*fakeAdapter{state.Primary: gp})
 
-	// The first message of a BB thread looptender creates for a handoff.
 	n, _, f := newThreadWorld(t)
 	configure(&n.cfg.Loop)
 	if res, err := threadTick(t, n, f, t0, nil); err != nil || res.Action != "handoff" || len(f.spawned) != 1 {
@@ -128,7 +115,6 @@ func sentJourney(t *testing.T, configure func(*config.Loop)) string {
 	return out.String()
 }
 
-// With loop.prompt_context off, every byte sent is what main sent.
 func TestPromptContextOffSendsMainBytes(t *testing.T) {
 	got := sentJourney(t, func(*config.Loop) {})
 	if os.Getenv("LOOPTENDER_UPDATE_SENT_BYTES") == "1" {

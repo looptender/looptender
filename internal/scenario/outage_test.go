@@ -6,23 +6,14 @@ import (
 	"time"
 )
 
-// outage is one run of the owner's outage scenario.
 type outage struct {
-	name string
-	// length is how long the network is down, from the drop mid-turn to its
-	// return behind a captive portal.
-	length time.Duration
-	// checks are the moments, after the drop, at which the host was awake
-	// and a check ran. The host sleeps the rest of the time.
-	checks []time.Duration
-	// laneRecovery turns bb.children.retry_errored on. It is off by default.
+	name         string
+	length       time.Duration
+	checks       []time.Duration
 	laneRecovery bool
-	// known lists the assertions that fail and what each one waits on. Every
-	// other assertion is enforced.
-	known map[string][]Waiting
+	known        map[string][]Waiting
 }
 
-// Expectations of the outage scenario. Each is an assertion name used below.
 const (
 	expectNoSendOffline   = "nothing is sent to the agent while the network is down"
 	expectNoHoldOffline   = "no hold is raised while the network is down"
@@ -42,8 +33,6 @@ var outages = []outage{
 	{
 		name:   "20m",
 		length: 20 * time.Minute,
-		// One check just after the drop, then the host sleeps until the
-		// network is back.
 		checks: []time.Duration{3 * time.Minute},
 	},
 	{
@@ -63,34 +52,21 @@ var outages = []outage{
 	},
 }
 
-// With lane recovery on (bb.children.retry_errored) every assertion is
-// enforced at every length. With it off, as it is by default, these still
-// fail: the network check waits the outage out, through the captive portal,
-// without a send, a hold or a report, and the loop recovers without a person
-// by retrying the failed turn once, but the child's failed turn is not
-// retried, so the child is still in error and the retry is followed by the
-// count-only child-error notice: a third message.
 var outageKnown = map[string][]Waiting{
 	expectRecoveredOnce:  Waits(WaitChildRecovery),
 	expectChildRecovered: Waits(WaitChildRecovery),
 	expectTwoSends:       Waits(WaitChildRecovery),
 }
 
-// TestScenarioOutage is the owner's outage: the network drops in the middle
-// of a turn while a child is working, BB retries and then gives up, the host
-// sleeps so checks run irregularly or not at all, the network comes back
-// behind a captive portal, the portal clears, and the work finishes.
 func TestScenarioOutage(t *testing.T) {
 	t.Parallel()
 	for _, o := range outages {
-		// Opted in to lane recovery: everything is enforced.
 		on := o
 		on.laneRecovery = true
 		t.Run(o.name, func(t *testing.T) {
 			t.Parallel()
 			runOutage(t, on)
 		})
-		// The default: no lane is ever retried.
 		off := o
 		off.known = outageKnown
 		t.Run(o.name+"/lane-recovery-off", func(t *testing.T) {
@@ -124,14 +100,11 @@ func runOutage(t *testing.T, o outage) {
 	w.Advance(time.Minute)
 	s := w.Tick()
 	w.Check(s, "first wake", all(action(s, "wake"), sentExactly(s, Send{Kind: "tell", Thread: primaryThread, Mode: "auto"})))
-	// The agent starts a child for part of the work.
 	child.StartTurn()
 	w.Advance(4 * time.Minute)
 	s = w.Tick()
 	w.Check(s, "working", all(action(s, "none"), nothingSent(s)))
 
-	// The network drops mid-turn. The turn fails and BB says it will retry
-	// it, so the check waits.
 	w.Advance(2 * time.Minute)
 	drop := w.Now
 	w.Net.Offline()
@@ -141,12 +114,10 @@ func runOutage(t *testing.T, o outage) {
 	s = w.Tick()
 	w.Check(s, "BB retrying", all(action(s, "none"), nothingSent(s), holds(s), noReports(s)))
 
-	// BB gives up on both turns.
 	w.Advance(time.Minute)
 	primary.NetworkError(false)
 	child.NetworkError(false)
 
-	// The host is asleep except at these moments.
 	var offline []*Step
 	for _, at := range o.checks {
 		w.At(drop.Add(at))
@@ -160,8 +131,6 @@ func runOutage(t *testing.T, o outage) {
 		if s.Tick["network"] != "down" {
 			shownOffline = append(shownOffline, fmt.Errorf("%s: tick line has network %v", s.At.Format(time.RFC3339), s.Tick["network"]))
 		}
-		// Never enforced as known: a child is never sent anything while the
-		// network is down.
 		w.Check(s, "child left alone while offline", nothingSentTo(s, childThread))
 	}
 	last := offline[len(offline)-1]
@@ -170,9 +139,6 @@ func runOutage(t *testing.T, o outage) {
 	expect(last, expectNetworkShown, all(shownOffline...))
 	expect(last, expectNoReportOffline, all(reportedOffline...))
 
-	// The network returns behind a captive portal: the connectivity target
-	// answers with a redirect to a sign-in page, and providers are still
-	// unreachable. The loop should wait through it: nothing sent, no hold.
 	w.At(drop.Add(o.length))
 	w.Net.Portal()
 	var portal []error
@@ -183,7 +149,6 @@ func runOutage(t *testing.T, o outage) {
 	}
 	expect(s, expectWaitsAtPortal, all(portal...))
 
-	// The portal clears.
 	w.Advance(3 * time.Minute)
 	w.Net.Online()
 	w.Advance(time.Minute)
@@ -196,8 +161,6 @@ func runOutage(t *testing.T, o outage) {
 		w.Check(s, "with lane recovery off the child is left alone", nothingSentTo(s, childThread))
 	}
 
-	// The daemon keeps checking every five minutes for half an hour. A
-	// session that is still failed after that needs a person to resume it.
 	for i := 0; i < 6 && primary.Status() == "error"; i++ {
 		w.Advance(5 * time.Minute)
 		s = w.Tick()
@@ -206,8 +169,6 @@ func runOutage(t *testing.T, o outage) {
 	var intervened error
 	if primary.Status() == "error" {
 		intervened = fmt.Errorf("the session was still failed %s after the network returned; a person had to retry it in BB and resume the loop", w.Now.Sub(drop.Add(o.length)))
-		// The person retries the turn in BB, outside keepgoing, and resumes
-		// the loop.
 		w.Advance(time.Minute)
 		primary.StartTurn()
 		s = w.Control("resume")
@@ -218,13 +179,11 @@ func runOutage(t *testing.T, o outage) {
 		w.Failf(s, "the session did not recover: %s", primary.Status())
 	}
 
-	// The recovered turn is working: the next check leaves it alone.
 	w.Advance(time.Minute)
 	s = w.Tick()
 	w.Check(s, "working after recovery", all(holds(s), noTellTo(s, childThread)))
 	expect(s, expectNoNudge, all(action(s, "none"), nothingSent(s)))
 
-	// The work then finishes and the agent declares completion.
 	w.Advance(10 * time.Minute)
 	w.Commit("feat: fictional work after the outage")
 	primary.FinishTurn()
@@ -264,7 +223,6 @@ func stepErr(s *Step, err error) error {
 	return fmt.Errorf("%s: %v", s.At.Format(time.RFC3339), err)
 }
 
-// sentTo compares the sends to one thread in the step.
 func sentTo(s *Step, thread string, want ...Send) error {
 	only := &Step{}
 	for _, m := range s.Sent {
@@ -286,12 +244,6 @@ func noTellTo(s *Step, thread string) error {
 	return nil
 }
 
-// TestScenarioOutageHungTurn is the same outage with a turn that never
-// fails: the host sleeps in the middle of a request, so BB still shows the
-// turn as active when the network is gone. A session that looks stalled
-// while offline is neither nudged nor held; the outage is shown once it has
-// been noticed; and when the network is back the turn is not nudged for the
-// time it could not work.
 func TestScenarioOutageHungTurn(t *testing.T) {
 	t.Parallel()
 	for _, o := range outages {
@@ -309,7 +261,6 @@ func TestScenarioOutageHungTurn(t *testing.T) {
 			s = w.Tick()
 			w.Check(s, "working", all(action(s, "none"), nothingSent(s)))
 
-			// The network drops mid-turn and the turn hangs, still active.
 			w.Advance(2 * time.Minute)
 			drop := w.Now
 			w.Net.Offline()
@@ -328,7 +279,6 @@ func TestScenarioOutageHungTurn(t *testing.T) {
 				w.Failf(s, "the outage was never shown in %s offline", o.length)
 			}
 
-			// Behind the captive portal the loop still waits.
 			w.At(drop.Add(o.length))
 			w.Net.Portal()
 			for _, d := range []time.Duration{time.Minute, 2 * time.Minute} {
@@ -337,7 +287,6 @@ func TestScenarioOutageHungTurn(t *testing.T) {
 				w.Check(s, "behind the portal: nothing sent, no hold", all(action(s, "none"), nothingSent(s), holds(s)))
 			}
 
-			// The portal clears and the hung request goes through.
 			w.Advance(3 * time.Minute)
 			w.Net.Online()
 			w.Advance(time.Minute)

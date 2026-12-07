@@ -21,7 +21,6 @@ const (
 	keychainExitNotFound   = 44
 )
 
-// claudePayload decodes only the access token and expiry; refresh tokens are ignored.
 type claudePayload struct {
 	ClaudeAiOauth *struct {
 		AccessToken string `json:"accessToken"`
@@ -70,8 +69,6 @@ func (r *Reader) readClaude(ctx context.Context, sub Subscription) (core.Login, 
 	}, nil
 }
 
-// claudeKeychainService returns the macOS keychain service name Claude Code uses
-// for a configuration directory.
 func claudeKeychainService(dir string) string {
 	if strings.TrimSpace(dir) == "" {
 		return claudeKeychainBase

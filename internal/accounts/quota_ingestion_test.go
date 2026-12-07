@@ -92,7 +92,6 @@ func TestIngestionCanonicalSnapshotAndSyntheticScope(t *testing.T) {
 	if len(f.Receipts) != 1 || f.Receipts[0].ID != r.ID || f.Receipts[0].ProviderObservedAt != nil || !bytes.Equal(f.Receipts[0].Parsed, r.Parsed) {
 		t.Fatal("synthetic values lost")
 	}
-	// A structural publication digest is NOT proof of genuine transport/cache.
 	if f.Receipts[0].Publication.AttemptSHA256 != ingestionTestDigest(203) {
 		t.Fatal("fixture proof changed")
 	}
@@ -204,7 +203,6 @@ func TestIngestionPendingSessionsCASAndRetirement(t *testing.T) {
 			_, ticket := ingestionTestBegin(t, a, 200)
 			before := append([]byte(nil), b.data...)
 			f := ingestionRead(t, a)
-			// New object/session cannot infer whether A is alive or crashed.
 			other := &quotaIngestionStore{backend: b, session: ingestionTestID(999)}
 			op := other.prepare(ingestionInput{Kind: "begin", OperationID: ingestionTestID(300), IntentID: ingestionTestID(301), StoreID: f.StoreID, ExpectedRevision: f.Revision, Epoch: f.Epochs[0].ID, At: f.WallHighWater}, nil)
 			ack, err := other.apply(op)
@@ -259,8 +257,6 @@ func TestIngestionEpochAndStructuralFenceReferences(t *testing.T) {
 	var d QuotaDetails
 	_ = json.Unmarshal(r.Parsed, &d)
 	fence := ingestionFence{Lineage: f.Epochs[0].ID, Allowance: f.Epochs[0].Allowance, Scope: f.Epochs[0].Scope, Bucket: "configured", Meter: "primary", Revision: 1, State: "exhausted", CauseReceipt: r.ID, KnownBoundary: d.Buckets[0].Windows[0].ResetsAt}
-	// This synthetic exhausted state deliberately has a positive quota value:
-	// structural storage does not calculate/attest B exhaustion or reset clearing.
 	op := s.prepare(ingestionInput{Kind: "commit", OperationID: ingestionTestID(202), StoreID: f.StoreID, ExpectedRevision: f.Revision, At: r.Publication.AttemptAt, Receipt: &r, Fences: []ingestionFence{fence}}, ticket)
 	if _, err := s.apply(op); err != nil {
 		t.Fatal(err)
@@ -291,8 +287,6 @@ func TestIngestionEpochAndStructuralFenceReferences(t *testing.T) {
 	if !bytes.Equal(wire, b.data) {
 		t.Fatal("validation rewrote store")
 	}
-	// Valid predecessor chain; fork and duplicate current epoch are refused even
-	// when each independently recomputed epoch digest has the right shape.
 	original := ingestionTestInitial()
 	root := original.Epochs[0]
 	root.Retired = true
@@ -373,8 +367,6 @@ func TestIngestionRetentionTombstonesAndBounds(t *testing.T) {
 			}
 		})
 	}
-	// Saturation cannot evict pending/tombstones to make room. Fill failed request
-	// history with valid begin/end pairs; the next Begin must leave bytes intact.
 	full := ingestionTestInitial()
 	full.Revision = 1
 	full.Mutations = []ingestionMutation{{OperationID: ingestionTestID(10000), Kind: "initialize", InputSHA256: ingestionTestDigest(1), AppliedRevision: 1}}
@@ -447,8 +439,6 @@ func TestIngestionPinnedFenceAndClearReferencesSurviveCompaction(t *testing.T) {
 	if f.Fences[1].CauseReceipt != r.ID || *f.Fences[1].ClearedBy != clear.ID || !f.Fences[1].KnownBoundary.Equal(*fence.KnownBoundary) {
 		t.Fatal("history rewritten")
 	}
-	// Structural append, NOT B policy: the fictional clearing request is before
-	// the known boundary. Retention does not authenticate or admit that policy.
 	if !clear.StartedAt.Before(*fence.KnownBoundary) {
 		t.Fatal("fixture stopped testing structural-only boundary")
 	}
@@ -497,7 +487,6 @@ func TestIngestionAllCollectionCapsBeforeDecode(t *testing.T) {
 	}
 }
 
-// Independent review regressions retained verbatim.
 func TestIndependentIngestionRejectImpossibleHistory(t *testing.T) {
 	s, _ := ingestionTestStore(t)
 	_, ticket := ingestionTestBegin(t, s, 200)
@@ -506,7 +495,6 @@ func TestIndependentIngestionRejectImpossibleHistory(t *testing.T) {
 	if _, err := decodeIngestion(ingestionJSON(f)); err != nil {
 		t.Fatal("valid control", err)
 	}
-	// A commit at revision 2 followed by its Begin at revision 3 is impossible.
 	f.Mutations[1], f.Mutations[2] = f.Mutations[2], f.Mutations[1]
 	f.Mutations[1].AppliedRevision = 2
 	f.Mutations[2].AppliedRevision = 3
@@ -523,7 +511,6 @@ func TestIndependentIngestionRetainsLatestBody(t *testing.T) {
 	if _, err := decodeIngestion(ingestionJSON(f)); err != nil {
 		t.Fatal("valid control", err)
 	}
-	// The sole and latest success cannot legitimately have been compacted.
 	f.Receipts = []ingestionReceipt{}
 	f.Seen[0].Retired = true
 	if _, err := decodeIngestion(ingestionJSON(f)); err == nil {
@@ -541,8 +528,6 @@ func TestIndependentIngestionRejectHistoricalPendingOverlap(t *testing.T) {
 	if _, err := decodeIngestion(ingestionJSON(f)); err != nil {
 		t.Fatal("valid serialized control", err)
 	}
-	// init, Begin(A), Begin(B), Commit(A), Commit(B): both terminal now,
-	// but B began while A still owned this same canonical selection.
 	f.Mutations[2], f.Mutations[3] = f.Mutations[3], f.Mutations[2]
 	f.Mutations[2].AppliedRevision = 3
 	f.Mutations[3].AppliedRevision = 4
@@ -568,8 +553,6 @@ func TestIngestionHistoricalFailureCausalityAndReadBoundary(t *testing.T) {
 				}
 			}
 			good := ingestionRead(t, s)
-			// Both serialized success and serialized failure release the original
-			// pending owner. Their historical order must be preserved on every read.
 			for _, terminalBeforeBegin := range []bool{false, true} {
 				f := cloneIngestion(good)
 				a, z := 2, 3
@@ -629,8 +612,6 @@ func TestIngestionHistoricalPendingOnDifferentSelections(t *testing.T) {
 	if len(f.Receipts) != 2 {
 		t.Fatal("lost independent selection history")
 	}
-	// Each selection needs its own latest body, even though the other has a
-	// globally newer sequence and a fully retained receipt.
 	for _, r := range f.Receipts {
 		mutated := cloneIngestion(f)
 		bodies := mutated.Receipts[:0]
@@ -671,7 +652,6 @@ func TestIngestionLatestBodyAfterFailureRetirementAndOlderTombstone(t *testing.T
 			}
 			f = ingestionRead(t, s)
 			if !laterFailure {
-				// Legitimate older tombstone survives strict decode; latest remains intact.
 				older := cloneIngestion(f)
 				older.Receipts = older.Receipts[1:]
 				older.Seen[0].Retired = true
@@ -704,7 +684,6 @@ func TestIngestionLatestBodyAfterFailureRetirementAndOlderTombstone(t *testing.T
 	}
 }
 
-// Independent sequence-link regression retained verbatim.
 func TestIndependentFixReviewSequenceHistoryAndLatest(t *testing.T) {
 	s, _ := ingestionTestStore(t)
 	for _, n := range []int{200, 204} {
@@ -715,8 +694,6 @@ func TestIndependentFixReviewSequenceHistoryAndLatest(t *testing.T) {
 	if _, err := decodeIngestion(ingestionJSON(f)); err != nil {
 		t.Fatal("valid original control", err)
 	}
-	// Mutation revisions still say Begin(A), Commit(A), Begin(B), Commit(B),
-	// but persisted request sequences now claim A=2 and B=1.
 	for i := range f.Requests {
 		f.Requests[i].Sequence = 3 - f.Requests[i].Sequence
 	}
@@ -730,8 +707,6 @@ func TestIndependentFixReviewSequenceHistoryAndLatest(t *testing.T) {
 		}
 	}
 	sortIngestion(&f)
-	// The actual later success B is now incorrectly considered old; dropping it
-	// must not pass the new latest-success protection.
 	latestID := ingestionTestID(207)
 	kept := []ingestionReceipt{}
 	for _, r := range f.Receipts {
@@ -767,8 +742,6 @@ func TestIngestionBeginSequenceOrderWithoutBodyLoss(t *testing.T) {
 				}
 			}
 			f := ingestionRead(t, s)
-			// Keep ALL receipt bodies, references, operation revisions and terminal
-			// ordering. Recomputed local hashes do not justify reversed Begin sequences.
 			for i := range f.Requests {
 				f.Requests[i].Sequence = 3 - f.Requests[i].Sequence
 			}
@@ -796,8 +769,6 @@ func TestIngestionBeginSequenceOrderWithoutBodyLoss(t *testing.T) {
 }
 
 func TestIngestionBeginSequenceNonzeroInitialCounter(t *testing.T) {
-	// Fictional explicit initialization permits a nonzero starting counter.
-	// Validate strict chronological increase, not an invented mandatory start=1.
 	b := &ingestionMemory{durable: true}
 	s := &quotaIngestionStore{backend: b, session: ingestionTestID(100)}
 	initial := ingestionTestInitial()

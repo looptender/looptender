@@ -8,8 +8,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Only a stop-only check may run from the last configuration a daemon read:
-// any other is refused before it observes or sends anything.
 func TestOnlyAStopMayUseTheLastConfiguration(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Idle})
@@ -24,8 +22,6 @@ func TestOnlyAStopMayUseTheLastConfiguration(t *testing.T) {
 	if st, _ := state.Load(w.dir); st.LastCheck != nil {
 		t.Fatalf("a refused check was recorded: %+v", st.LastCheck)
 	}
-	// A stop-only check with no stop saved does nothing and records that it
-	// came from the last configuration.
 	o.StopOnly = true
 	if _, err := Tick(t.Context(), w.cfg, o); err != nil {
 		t.Fatal(err)

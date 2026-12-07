@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// home gives the test a user of its own on every platform: the variables
-// each platform's configuration and state directories are read from.
 func home(t *testing.T) (config, state string) {
 	t.Helper()
 	root := t.TempDir()
@@ -33,7 +31,6 @@ func home(t *testing.T) (config, state string) {
 	return config, state
 }
 
-// entries lists what is directly in each place.
 func entries(t *testing.T, places ...string) []string {
 	t.Helper()
 	var found []string
@@ -58,18 +55,10 @@ func mkdir(t *testing.T, elem ...string) string {
 	return p
 }
 
-// The three platforms lay the two places out differently: one place for
-// both on macOS, two on Linux and on Windows. The decision is the same
-// function of what is in them. The places here are stand-ins with each
-// platform's shape; TestThisPlatform reads the real ones.
-//
-// Only the tool's own entries decide. A directory named keepgoing that
-// holds a loop's state or configuration, as the guides used to suggest,
-// decides nothing.
 func TestNameInEachLayout(t *testing.T) {
 	layouts := []struct {
 		platform      string
-		config, state []string // under a temporary home
+		config, state []string
 	}{
 		{"macOS", []string{"Library", "Application Support"}, []string{"Library", "Application Support"}},
 		{"Linux", []string{".config"}, []string{".local", "state"}},
@@ -144,12 +133,9 @@ func TestNameInEachLayout(t *testing.T) {
 				if got := NameIn(p.config, p.state); got != tc.want {
 					t.Fatalf("NameIn = %q, want %q", got, tc.want)
 				}
-				// The order the places are given in does not matter, and a
-				// place that could not be determined is skipped.
 				if got := NameIn(p.state, "", p.config); got != tc.want {
 					t.Fatalf("NameIn, other order = %q, want %q", got, tc.want)
 				}
-				// Deciding creates and removes nothing.
 				if after := entries(t, p.config, p.state); !reflect.DeepEqual(before, after) {
 					t.Fatalf("deciding changed the places: %v, then %v", before, after)
 				}
@@ -159,7 +145,6 @@ func TestNameInEachLayout(t *testing.T) {
 	if got := NameIn("", ""); got != Name {
 		t.Fatalf("no place at all = %q", got)
 	}
-	// Every entry the tool keeps decides, each on its own.
 	for _, entry := range Entries {
 		base := t.TempDir()
 		mkdir(t, base, LegacyName, entry)
@@ -169,8 +154,6 @@ func TestNameInEachLayout(t *testing.T) {
 	}
 }
 
-// A place that cannot be inspected counts as holding the earlier name,
-// whether it is the place itself or the directory of the earlier name in it.
 func TestNameInAPlaceThatCannotBeInspected(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("needs a directory this user cannot search")
@@ -193,7 +176,6 @@ func TestNameInAPlaceThatCannotBeInspected(t *testing.T) {
 	}
 }
 
-// This platform's real places, read from the environment a user has.
 func TestThisPlatform(t *testing.T) {
 	config, state := home(t)
 	root := os.Getenv("HOME")
@@ -211,7 +193,6 @@ func TestThisPlatform(t *testing.T) {
 		t.Fatalf("config %q, state %q; want %q, %q", config, state, wantConfig, wantState)
 	}
 
-	// A new install: everything under the current name, and nothing made.
 	if got := DirName(); got != Name {
 		t.Fatalf("DirName = %q", got)
 	}
@@ -232,19 +213,12 @@ func TestThisPlatform(t *testing.T) {
 		}
 	}
 
-	// Its own claims, once made, are the ones in use. A loop's state_dir in
-	// a directory of the earlier name beside them changes nothing, and is
-	// not reported as anything of the tool's.
 	current := mkdir(t, state, Name, "sessions")
 	mkdir(t, state, LegacyName, "example-loop")
 	if f := Look(); f.Name != Name || !reflect.DeepEqual(f.Used, []string{current}) || len(f.Unread) != 0 {
 		t.Fatalf("Look = %+v", f)
 	}
 
-	// The tool's own claims under the earlier name, in the state directory
-	// alone, move both places to the earlier name. A registry under the
-	// current name is then reported as not read; the claims under it are
-	// not, as claims are honoured under both names.
 	registry := mkdir(t, config, Name, "registry")
 	earlier := mkdir(t, state, LegacyName, "sessions")
 	if got := DirName(); got != LegacyName {
@@ -262,8 +236,6 @@ func TestThisPlatform(t *testing.T) {
 	}
 }
 
-// Where one name is a link to the other, in either direction, the two are
-// one directory: nothing is "under the other name", and Look says so.
 func TestLookWhenTheTwoNamesAreOneDirectory(t *testing.T) {
 	for _, link := range []string{Name, LegacyName} {
 		t.Run(link+" is the link", func(t *testing.T) {
@@ -283,10 +255,6 @@ func TestLookWhenTheTwoNamesAreOneDirectory(t *testing.T) {
 					t.Skip("links are not available here")
 				}
 			}
-			// Where the earlier name is a link to the current one, as
-			// keepgoing migrate leaves it, the current name is in use; the
-			// other way round, the tool's entries are under the earlier name.
-			// Either way both lead to the same files.
 			want := LegacyName
 			if link == LegacyName {
 				want = Name
@@ -306,8 +274,6 @@ func TestLookWhenTheTwoNamesAreOneDirectory(t *testing.T) {
 	}
 }
 
-// A directory of the earlier name that cannot be looked into is named as
-// such, not the place it is in.
 func TestLookNamesTheDirectoryThatCannotBeInspected(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("needs a directory this user cannot search")

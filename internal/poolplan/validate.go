@@ -26,11 +26,6 @@ func stamp(t time.Time) bool {
 	return !t.IsZero() && t.Year() >= 2000 && t.Year() <= 9999 && t.Location() == time.UTC
 }
 func fresh(t, now time.Time, age time.Duration) bool {
-	// Sub saturates beyond the duration range. Compare instants instead, with
-	// equality eligible. Positive durations are at most about 292 years, so
-	// subtracting one from a validated year 2000..9999 cannot overflow Time.
-	// The computed lower bound may precede 2000; only input stamps need to be
-	// within the supported range. Check positivity before negating the duration.
 	return age > 0 && stamp(t) && stamp(now) && !t.After(now) && !t.Before(now.Add(-age))
 }
 func capOK(n int) bool       { return n >= 0 && n <= MaxSlots }
@@ -70,8 +65,6 @@ type inventory struct {
 	work       map[string]bool
 }
 
-// validate collects fixed diagnostics in a set: input order never chooses which
-// invalid/unavailable reason is returned. No unvalidated reference is echoed.
 func validate(in Input) (inventory, string, string) {
 	v := inventory{map[string]Project{}, map[string]Account{}, map[string]Allowance{}, map[string]Route{}, map[string]Member{}, map[string]bool{}, map[string]bool{}}
 	bad, unknown := map[string]bool{}, map[string]bool{}
@@ -87,7 +80,6 @@ func validate(in Input) (inventory, string, string) {
 	if !p.AcceptLocalRecency {
 		unavailable("provider_freshness_unavailable")
 	}
-	// Bound every top-level collection before traversing it.
 	if !boundedInput(in) {
 		return v, "invalid_input", "bounds"
 	}
@@ -109,7 +101,6 @@ func validate(in Input) (inventory, string, string) {
 			invalid("duplicate_account")
 		}
 		v.accounts[x.ID] = x
-		// A selected context cannot manufacture two independent accounts.
 		if prior, ok := contexts[x.Binding.Context]; ok && prior != x.ID {
 			invalid("context_conflict")
 		}
@@ -135,7 +126,6 @@ func validate(in Input) (inventory, string, string) {
 			unavailable("quota_time_unavailable")
 		}
 		d := e.Details
-		// Bound nested data before calling the existing pure structural validator.
 		if d == nil || len(d.Buckets) > accounts.MaxQuotaBuckets || len(a.Windows) > 16 {
 			unavailable("quota_incomplete")
 			continue
@@ -277,8 +267,6 @@ func validate(in Input) (inventory, string, string) {
 		if !exists || !member {
 			unavailable("charge_identity_unavailable")
 		}
-		// Retired epochs are accepted, but never remapped. If the original allowance
-		// set differs from current mapping, include a retained resource entry instead.
 		if !sameSet(c.Allowances, ac.Allowances) {
 			unavailable("charge_mapping_unavailable")
 		}
@@ -331,9 +319,6 @@ func validate(in Input) (inventory, string, string) {
 	return v, "preview", ""
 }
 
-// Reject oversized strings before map hashing, composite keys or imported
-// validators. This checks lengths only; semantic validation follows. Top-level
-// and nested collection bounds are checked before iterating each collection.
 func boundedInput(in Input) bool {
 	text := func(xs ...string) bool {
 		for _, s := range xs {

@@ -18,9 +18,6 @@ func setReviewLevel(t *testing.T, stateDir string, l control.ReviewLevel) {
 	}
 }
 
-// A loop with no review level record sends exactly the wake it sent before,
-// with prompt_goal and without; a record adds its one fixed line once, and
-// clearing it returns to the same bytes.
 func TestReviewLevelWakeLine(t *testing.T) {
 	withGoal, _, _ := sharedRulesFixture(t)
 	plain := config.Loop{Name: "example-plain", StateDir: filepath.Join(t.TempDir(), "state")}
@@ -45,7 +42,6 @@ func TestReviewLevelWakeLine(t *testing.T) {
 				t.Fatalf("%s %s: line appears %d times:\n%s", loop.Name, l, n, m.Text)
 			}
 		}
-		// An unreadable record reviews at standard and says so.
 		os.WriteFile(filepath.Join(loop.StateDir, control.ReviewLevelFileName), []byte("{"), 0o600)
 		if m, _ := ComposeGoal(loop, "Continue work."); !strings.Contains(m.Text, ReviewLevelUnreadableLine) {
 			t.Fatalf("%s: unreadable record not said:\n%s", loop.Name, m.Text)
@@ -60,9 +56,6 @@ func TestReviewLevelWakeLine(t *testing.T) {
 	}
 }
 
-// No level's line drops the invariants: the independent review, green
-// checks, and security, privacy and higher findings always block. Only the
-// treatment of Low and nit findings differs.
 func TestReviewLevelLinesKeepInvariants(t *testing.T) {
 	lines := []string{ReviewLevelUnreadableLine}
 	for _, l := range []control.ReviewLevel{control.ReviewLight, control.ReviewStandard, control.ReviewThorough} {

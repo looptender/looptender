@@ -27,8 +27,6 @@ func TestWindowsReplaceAtomicHeldReaderNoMarker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// File.Stat captures identity through the handle now. Path-based Stat can
-	// defer that lookup until SameFile, when the staging name is already gone.
 	staging, err := Open(source)
 	if err != nil {
 		t.Fatal(err)
@@ -71,8 +69,6 @@ func TestWindowsReplaceAtomicHeldReaderNoMarker(t *testing.T) {
 	}
 }
 
-// ReplaceAtomic delegates directly to this primitive. Inject only the native
-// system call so refused/unsupported errors and its retry bound are observable.
 func TestWindowsReplaceAtomicFailureAndStagingIdentity(t *testing.T) {
 	for _, code := range []syscall.Errno{50, 87, syscall.ERROR_ACCESS_DENIED, 32} {
 		t.Run(code.Error(), func(t *testing.T) {

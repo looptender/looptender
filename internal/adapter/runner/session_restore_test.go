@@ -15,7 +15,6 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-// The old exclusive commit deterministically made the nested Observe Active.
 func TestCompletedRestoreContentionObserve(t *testing.T) {
 	h := resetLifecycleFixture(t, true)
 	var calls atomic.Int32
@@ -142,8 +141,6 @@ func TestCompletedRestoreEmptyAndResetNoOp(t *testing.T) {
 	}
 }
 
-// Rollover wins before shared sampling: the status reread must not restore the
-// old completed generation. This synthetic fixture complements real sends.
 func TestCompletedRestoreRereadsGeneration(t *testing.T) {
 	h := resetLifecycleFixture(t, true)
 	afterStatusRecordRead = func() {

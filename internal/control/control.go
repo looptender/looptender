@@ -1,5 +1,3 @@
-// Package control owns control.json, the operator's gate. A missing file
-// means disabled: the supervisor must never wake an agent nobody asked for.
 package control
 
 import (
@@ -16,72 +14,39 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-// FileName of the control file inside the state directory.
 const FileName = "control.json"
 
-// File is the on-disk control record.
 type File struct {
-	// SupersededBy is an explicit declaration that another existing BB thread
-	// continues the work in a separate loop. It grants that thread no authority.
-	// Any nonempty value permanently fences this loop, including malformed ones.
-	SupersededBy    string             `json:"supersededBy,omitempty"`
-	PendingTransfer *PendingBBTransfer `json:"pendingTransfer,omitempty"`
-	BBTarget        string             `json:"bbTarget,omitempty"`
-	Ownership       *Ownership         `json:"ownership,omitempty"`
-	Enabled         bool               `json:"enabled"`
-	Paused          bool               `json:"paused"`
-	Stop            bool               `json:"stop"`
-	// StopLanesAt is when a person asked for the stop to cover the lanes as
-	// well (keepgoing stop --lanes): the conversations the supervised one
-	// started, and theirs. Each such request is carried out once; asking
-	// again makes a new one. A resume clears it with the stop.
-	StopLanesAt *time.Time `json:"stopLanesAt,omitempty"`
-	// StopLanesDropQueued: that request also asked for the messages queued
-	// in lanes that have not started, or are idle, to be deleted
-	// (--drop-queued). Their text is not kept. A new request sets it again
-	// or clears it; the supervised thread's own queue is never touched.
-	StopLanesDropQueued bool `json:"stopLanesDropQueued,omitempty"`
-	AwaitingUser        bool `json:"awaitingUser"`
-	Completed           bool `json:"completed,omitempty"`
-	// Completion is the latest declaration, retained after resume as history.
-	Completion *Completion `json:"completion,omitempty"`
-	Note       string      `json:"note,omitempty"`
-	// EpisodeHold says a check raised the awaiting-user hold because a
-	// per-episode allowance was spent (re-prompts, nudges, the patience for a
-	// silent provider retry). Only a resume of such a hold starts a new
-	// episode. No command sets it, so holding and resuming by hand refunds
-	// nothing. A resume clears it.
-	EpisodeHold bool `json:"episodeHold,omitempty"`
-	// BriefHold lists the briefs, to another conversation, that a check
-	// found recorded and not confirmed when it raised the awaiting-user
-	// hold. A resume settles them: the loop stays on its current target and
-	// no route is briefed on the next check.
-	BriefHold []Brief `json:"briefHold,omitempty"`
-	// OpenQuestion is the awaiting-user hold that was outstanding when the
-	// task was declared complete, with its note. Completion ends the hold,
-	// but what a person was being asked is kept until a resume.
-	OpenQuestion *OpenQuestion `json:"openQuestion,omitempty"`
-	// Question is the one open question the loop holds for until a person
-	// answers it. See question.go.
-	Question  *Question `json:"question,omitempty"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	SupersededBy        string             `json:"supersededBy,omitempty"`
+	PendingTransfer     *PendingBBTransfer `json:"pendingTransfer,omitempty"`
+	BBTarget            string             `json:"bbTarget,omitempty"`
+	Ownership           *Ownership         `json:"ownership,omitempty"`
+	Enabled             bool               `json:"enabled"`
+	Paused              bool               `json:"paused"`
+	Stop                bool               `json:"stop"`
+	StopLanesAt         *time.Time         `json:"stopLanesAt,omitempty"`
+	StopLanesDropQueued bool               `json:"stopLanesDropQueued,omitempty"`
+	AwaitingUser        bool               `json:"awaitingUser"`
+	Completed           bool               `json:"completed,omitempty"`
+	Completion          *Completion        `json:"completion,omitempty"`
+	Note                string             `json:"note,omitempty"`
+	EpisodeHold         bool               `json:"episodeHold,omitempty"`
+	BriefHold           []Brief            `json:"briefHold,omitempty"`
+	OpenQuestion        *OpenQuestion      `json:"openQuestion,omitempty"`
+	Question            *Question          `json:"question,omitempty"`
+	UpdatedAt           time.Time          `json:"updatedAt"`
 }
 
-// Brief is a brief to another conversation: Action is handoff or
-// switch_back, Target the route it went to.
 type Brief struct {
 	Action string `json:"action"`
 	Target string `json:"target"`
 }
 
-// OpenQuestion records an awaiting-user hold ended by a completion.
 type OpenQuestion struct {
 	Note string    `json:"note,omitempty"`
 	At   time.Time `json:"at"`
 }
 
-// Load reads the control file. A missing file yields a disabled record and
-// no error.
 func Load(stateDir string) (File, error) {
 	var f File
 	reader, err := OpenSnapshot(stateDir)
@@ -102,16 +67,10 @@ func Load(stateDir string) (File, error) {
 	return f, nil
 }
 
-// OpenSnapshot opens the current control file for reading. On Windows the
-// handle allows read/write/delete sharing so observing control does not block
-// a cooperating writer's atomic replacement. Callers must close the file. The
-// opened file remains the old snapshot after replacement; in-place external
-// writes are not isolated. Missing files return an error (unlike Load).
 func OpenSnapshot(stateDir string) (*os.File, error) {
 	return snapshot.OpenRecord(filepath.Join(stateDir, FileName))
 }
 
-// Save writes the control file atomically.
 func Save(stateDir string, f File) error {
 	return saveAt(stateDir, f, time.Now().UTC())
 }
@@ -122,9 +81,6 @@ func saveAt(stateDir string, f File, now time.Time) error {
 }
 
 func saveRet(stateDir string, f File, now time.Time) (File, error) {
-	// A repeated hold must change the loaded record even when the wall clock
-	// repeats (coarse platform clocks) or moves backwards. Resume tickets bind
-	// to those bytes, so an identical timestamp could accept stale evidence.
 	if !now.After(f.UpdatedAt) {
 		now = f.UpdatedAt.Add(time.Nanosecond)
 	}
@@ -139,12 +95,10 @@ func saveRet(stateDir string, f File, now time.Time) (File, error) {
 	return f, writeAtomic(filepath.Join(stateDir, FileName), append(b, '\n'), 0o600)
 }
 
-// Gate converts the file into the decision engine's view of it.
 func (f File) Gate() decide.Control {
 	return decide.Control{Enabled: f.Enabled && f.SupersededBy == "", Paused: f.Paused, Stop: f.Stop, AwaitingUser: f.AwaitingUser, Completed: f.Completed}
 }
 
-// Summary is a one-line human description.
 func (f File) Summary() string {
 	switch {
 	case f.SupersededBy != "":
@@ -164,22 +118,14 @@ func (f File) Summary() string {
 	}
 }
 
-// Update serializes a read-modify-write with other control writers. Callers
-// that also need the tick lock acquire it first; stop/pause need only this short
-// control lock and can interrupt a long-running tick.
 func Update(stateDir string, fn func(*File)) (File, error) {
 	return UpdateChecked(stateDir, func(f *File) error { fn(f); return nil })
 }
 
-// UpdateChecked leaves control unchanged if the callback rejects the update.
 func UpdateChecked(stateDir string, fn func(*File) error) (File, error) {
 	return updateCheckedValidated(stateDir, 0, nil, fn)
 }
 
-// UpdateCheckedValidated validates the exact bounded raw record under the
-// control lock before decoding those same bytes and invoking fn. Missing
-// controls retain the existing disabled-default semantics; validate is not
-// called for absence. Validation failure never invokes fn or saves a record.
 func UpdateCheckedValidated(stateDir string, maxBytes int64, validate func([]byte) error, fn func(*File) error) (File, error) {
 	if maxBytes <= 0 || validate == nil {
 		return File{}, errors.New("control validation unavailable")
@@ -222,7 +168,6 @@ func updateCheckedValidated(stateDir string, maxBytes int64, validate func([]byt
 	return saved, nil
 }
 
-// Caller holds control.lock. Never reopen between validation and decoding.
 func loadValidatedControl(dir string, maxBytes int64, validate func([]byte) error) (File, error) {
 	var f File
 	path := filepath.Join(dir, FileName)
@@ -255,8 +200,6 @@ func loadValidatedControl(dir string, maxBytes int64, validate func([]byte) erro
 	return f, nil
 }
 
-// CheckControlPath refuses file aliases whose lock would belong to a different
-// state directory. A symlink to the state directory itself shares its locks.
 func CheckControlPath(stateDir string) error {
 	_, err := checkControlPath(stateDir)
 	return err
@@ -276,14 +219,10 @@ func checkControlPath(stateDir string) (bool, error) {
 	return false, nil
 }
 
-// writeAtomic syncs before publishing, as the send ledger does: a hold must not
-// be replaced by an empty file after a crash. Not a power-loss guarantee.
 func writeAtomic(path string, data []byte, mode os.FileMode) error {
 	return writeAtomicSync(path, data, mode, true)
 }
 
-// writeAtomicSync optionally flushes the temporary file before it replaces the
-// target, so a power loss cannot leave the target name on unwritten data.
 func writeAtomicSync(path string, data []byte, mode os.FileMode, sync bool) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"-*")
 	if err != nil {

@@ -8,34 +8,20 @@ import (
 	"time"
 )
 
-// TimingSummary is what validate, doctor, status and the probe plan say about
-// usage-aware timing, built once from configuration so each says the same.
 type TimingSummary struct {
-	// Collecting says what timing does today.
-	Collecting string `json:"collecting"`
-	// Cost says how many probes it makes, on which model, and what that
-	// model's readings cover.
-	Cost string `json:"cost"`
-	// Warnings are said as warnings: where readings come from, or why none
-	// will be collected.
-	Warnings []string `json:"warnings"`
-	// ProbesPerWeek counts the cadence probes alone; one more is made as each
-	// named window nears its reset, within the daily cap.
+	Collecting    string   `json:"collecting"`
+	Cost          string   `json:"cost"`
+	Warnings      []string `json:"warnings"`
 	ProbesPerWeek int      `json:"probesPerWeek"`
 	ProbeEvery    string   `json:"probeEvery"`
 	ProbeModel    string   `json:"probeModel"`
 	RouteModel    string   `json:"routeModel"`
 	Windows       []string `json:"windows"`
 	DailyCap      int      `json:"dailyCap"`
-	// Reserve is loop.timing.reserve, the share of each named window timing
-	// leaves for the person; 0 keeps none.
-	Reserve float64 `json:"reserve"`
-	// OwnerOff: the loop's own timing is on, and the owner's device-wide
-	// switch is off (or unreadable), so timing neither probes nor moves.
-	OwnerOff bool `json:"ownerOff,omitempty"`
+	Reserve       float64  `json:"reserve"`
+	OwnerOff      bool     `json:"ownerOff,omitempty"`
 }
 
-// TimingSummary is nil when timing is off.
 func (c *Config) TimingSummary() *TimingSummary {
 	l := c.Loop
 	if !l.TimingOn() {
@@ -115,7 +101,6 @@ func orUnnamed(model string) string {
 	return model
 }
 
-// shortDuration prints 12h rather than 12h0m0s.
 func shortDuration(d time.Duration) string {
 	s := d.String()
 	s = strings.TrimSuffix(s, "0s")
@@ -123,7 +108,6 @@ func shortDuration(d time.Duration) string {
 	return s
 }
 
-// ReservePercent writes a reserve share as a percentage, for example 15%.
 func ReservePercent(v float64) string {
 	return strconv.FormatFloat(math.Round(v*1000)/10, 'f', -1, 64) + "%"
 }

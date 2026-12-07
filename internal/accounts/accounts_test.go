@@ -101,7 +101,6 @@ func TestCatalogLimitsAndAtomicSnapshots(t *testing.T) {
 	if err := Update(dir, func(f *File) error { f.Entries = append(f.Entries, NewEntry(*f, e, "", time.Now(), nil)); return nil }); err == nil {
 		t.Fatal("entry limit")
 	}
-	// Failed writes preserve the previous complete record.
 	f, err := Load(dir)
 	if err != nil || len(f.Entries) != MaxEntries {
 		t.Fatalf("lost entries: %v", err)
@@ -237,7 +236,6 @@ func TestContextEffectiveEnvironmentSemantics(t *testing.T) {
 			if equivalent != 1 {
 				t.Fatal("duplicate override names")
 			}
-			// The caller is recorded privately, not passed to the provider.
 			if strings.Contains(strings.Join(executed, "\n"), "BB_THREAD_ID") {
 				t.Fatal("caller session passed to the status command")
 			}
@@ -274,7 +272,6 @@ func TestContextToolCallIdentifierExclusion(t *testing.T) {
 			}
 		}
 	}
-	// Unix's differently cased, still prefix-matching key is not the excluded name.
 	if contextForOS(f, e, []string{"CODEX_tool_call_id=example-a"}, false) == contextForOS(f, e, []string{"CODEX_tool_call_id=example-b"}, false) {
 		t.Fatal("Unix exclusion incorrectly case folded")
 	}
@@ -331,7 +328,6 @@ func TestAccountsRemoveOptimisticRevisionAndPrivacy(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Mismatched revision refuses without modifying accounts.json.
 	if _, err := Remove(dir, second.ID, strings.Repeat("00", 16)); !errors.Is(err, ErrChanged) {
 		t.Fatalf("expected ErrChanged on revision mismatch, got %v", err)
 	}
@@ -339,7 +335,6 @@ func TestAccountsRemoveOptimisticRevisionAndPrivacy(t *testing.T) {
 		t.Fatalf("expected ErrInvalid on invalid id, got %v", err)
 	}
 
-	// Matching revision removes only the target entry and leaves disk credentials untouched.
 	removed, err := Remove(dir, second.ID, second.Revision)
 	if err != nil {
 		t.Fatalf("remove with matching revision: %v", err)
@@ -358,7 +353,6 @@ func TestAccountsRemoveOptimisticRevisionAndPrivacy(t *testing.T) {
 		t.Fatalf("provider directory/file must not be touched: err=%v bytes=%q", err, b)
 	}
 
-	// Removing the same ID again fails cleanly with ErrChanged; empty revision removes remaining entry.
 	if _, err := Remove(dir, second.ID, ""); !errors.Is(err, ErrChanged) {
 		t.Fatalf("expected ErrChanged on missing id, got %v", err)
 	}

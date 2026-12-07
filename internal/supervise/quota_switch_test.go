@@ -23,7 +23,6 @@ func TestQuotaSwitchThresholdAtTurnEnd(t *testing.T) {
 		w.probeOK["claude-other"] = true
 		w.probeOK["codex-main"] = true
 
-		// Seed confirmed health for fallback and a usage reading for primary.
 		reg := &health.Registry{Candidates: map[string]*health.Entry{}}
 		reg.Record("claude-other", probe.Result{OK: true, Tier: probe.Scheduled, At: t0.Add(-5 * time.Minute)})
 		if !usageAt.IsZero() {

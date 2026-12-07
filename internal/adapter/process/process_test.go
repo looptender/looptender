@@ -16,8 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/testexec"
 )
 
-// script writes a test command: a shell script on Unix, a batch file on
-// Windows. Each test passes both bodies.
 func script(t *testing.T, sh, bat string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -95,7 +93,6 @@ func TestSendPassesPromptAndMode(t *testing.T) {
 	}
 	b, _ := os.ReadFile(out)
 	got := strings.ReplaceAll(strings.ReplaceAll(string(b), "\r", ""), "\n", "")
-	// The mode arrives under the current name and the earlier one.
 	if got != "keep goingqueuequeue" {
 		t.Errorf("got %q", b)
 	}
@@ -121,9 +118,6 @@ func TestEvidenceDistinguishesExitAndJSON(t *testing.T) {
 	}
 }
 
-// The resume command drives a session, not the BB thread that started the
-// supervisor nor that thread's agent session: it runs without
-// envvar.SupervisorSession, except what the loop's own env sets.
 func TestCommandsRunWithoutTheSupervisorsSession(t *testing.T) {
 	for _, n := range envvar.SupervisorSession {
 		t.Setenv(n, "fictional")

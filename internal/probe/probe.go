@@ -1,7 +1,3 @@
-// Package probe confirms that a fallback candidate actually works right now:
-// the CLI is installed, logged in, online, the model is available, and the
-// account is not rate limited. A probe is one tiny real request with a hard
-// timeout and no tools.
 package probe
 
 import (
@@ -23,22 +19,17 @@ import (
 	"github.com/looptender/looptender/internal/envvar"
 )
 
-// Tier says why a probe ran.
 type Tier string
 
-// Tiers.
 const (
-	Scheduled Tier = "scheduled" // cheap, periodic, capped per day
-	Exact     Tier = "exact"     // the real target model, right before a handoff
-	Manual    Tier = "manual"    // `keepgoing fallbacks check`
+	Scheduled Tier = "scheduled"
+	Exact     Tier = "exact"
+	Manual    Tier = "manual"
 )
 
-// Prompt is what every model probe asks.
 const Prompt = "Reply with exactly: OK"
 
-// Result is the evidence a probe leaves in the health registry.
 type Result struct {
-	// TimedOut: the probe was stopped at its timeout without an answer.
 	TimedOut            bool       `json:"timedOut,omitempty"`
 	At                  time.Time  `json:"at"`
 	Tier                Tier       `json:"tier"`
@@ -48,30 +39,16 @@ type Result struct {
 	LatencyMs           int64      `json:"latencyMs"`
 	ExitCode            int        `json:"exitCode"`
 	ErrorClass          string     `json:"errorClass,omitempty"`
-	Detail              string     `json:"detail,omitempty"` // a short code, never model output
+	Detail              string     `json:"detail,omitempty"`
 	CredentialExpiresAt *time.Time `json:"credentialExpiresAt,omitempty"`
-	// ResetsAt is when a reported usage limit lifts, when the provider says.
-	ResetsAt *time.Time `json:"resetsAt,omitempty"`
-	// Usage is a usage reading the probe happened to carry. It is stored once
-	// per candidate by the health registry, not with each result. The timing
-	// preview reads it, but no supervision action is decided from it.
-	Usage *Usage `json:"-"`
-	// UsageIdentity fingerprints the account the probe ran against, set on
-	// every result so a reading from another account can be discarded.
-	UsageIdentity string `json:"-"`
-	// Raw is the probe's stdout, capped. It is never part of health.json and
-	// never read for a decision; KeepFailure saves it so unrecognised error
-	// shapes can be mapped later.
-	Raw []byte `json:"-"`
+	ResetsAt            *time.Time `json:"resetsAt,omitempty"`
+	Usage               *Usage     `json:"-"`
+	UsageIdentity       string     `json:"-"`
+	Raw                 []byte     `json:"-"`
 }
 
-// rawCap bounds the stdout a result carries.
 const rawCap = 64 << 10
 
-// capture bounds the output kept for a failed probe. It keeps the end, where
-// a stream's result or error event is, not the beginning. An agent whose
-// output opens with a description of the local installation has that dropped
-// first (its specification's Trim).
 func capture(kind string, stdout []byte) []byte {
 	if spec, ok := runner.SpecFor(kind); ok && spec.Probe.Trim != nil {
 		stdout = spec.Probe.Trim(stdout)
@@ -82,29 +59,22 @@ func capture(kind string, stdout []byte) []byte {
 	return stdout
 }
 
-// Run probes one candidate. exact selects the target model over the cheap
-// probe model.
 func Run(ctx context.Context, c config.Candidate, tier Tier, timeout time.Duration) Result {
 	model := c.ProbeModel(tier == Exact)
 	res := Result{At: time.Now().UTC(), Tier: tier, Kind: c.Probe.Kind, Model: model, UsageIdentity: UsageIdentity(c)}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var argv []string
-	// Each is set under both of its names, so a probe command written for
-	// either reads it.
 	env := append(append(envvar.ProbeTier.Pairs(string(tier)), envvar.ProbeModel.Pairs(model)...), envvar.Candidate.Pairs(c.ID)...)
 	for k, v := range c.ProbeEnv() {
 		env = append(env, k+"="+v)
 	}
-	// An agent on the runner contract, built in or defined in configuration,
-	// is probed as its specification says.
 	spec, known := probeSpec(c)
 	cli, stdin := probeCLI(c, spec), ""
 	switch {
 	case known:
 		req := runner.ProbeRequest{CLI: cli, Model: model, Prompt: Prompt}
 		if spec.Prompt == runner.PromptFile {
-			// The prompt goes in a private file, never in an argument.
 			dir, err := os.MkdirTemp("", "keepgoing-probe-prompt-*")
 			if err != nil {
 				res.ErrorClass, res.Detail = string(decide.ErrUnknown), "not runnable"
@@ -133,8 +103,6 @@ func Run(ctx context.Context, c config.Candidate, tier Tier, timeout time.Durati
 		}
 	}
 	start := time.Now()
-	// A specification that bounds its output has the probe's bounded as it
-	// is read: one byte over the limit is kept to show it was exceeded.
 	var limit int64
 	if known {
 		limit = spec.MaxOutput
@@ -163,10 +131,6 @@ func Run(ctx context.Context, c config.Candidate, tier Tier, timeout time.Durati
 	if spec.Probe.Usage != nil {
 		res.Usage = newUsage(res.At, spec.Probe.UsageSource, res.UsageIdentity, usageWindows(spec.Probe.Usage(stdout)))
 	}
-	// Read display-only usage after a successful probe too. Unknown failures
-	// still use the structured snapshot for limit classification. The lookup
-	// shares the probe deadline (and Codex bounds it to 20 seconds); a failed
-	// lookup never changes the probe verdict or fabricates a fresh reading.
 	if l := spec.Limits; l != nil && ((!res.OK && res.ErrorClass == string(decide.ErrUnknown)) || (res.OK && l.UsageSource != "")) {
 		limits, err := l.Read(ctx, cli, env)
 		if err == nil && l.UsageSource != "" {
@@ -184,8 +148,6 @@ func Run(ctx context.Context, c config.Candidate, tier Tier, timeout time.Durati
 	return res
 }
 
-// probeSpec returns the specification a candidate's probe kind names: a
-// registered agent, or the candidate's own definition.
 func probeSpec(c config.Candidate) (*runner.Spec, bool) {
 	if c.Probe.Kind == config.CustomAdapter {
 		spec, _, ok := runner.Resolve(c.Agent)
@@ -194,8 +156,6 @@ func probeSpec(c config.Candidate) (*runner.Spec, bool) {
 	return runner.SpecFor(c.Probe.Kind)
 }
 
-// probeCLI is the executable a probe runs: the one configured for the probe
-// or the candidate, else the specification's default.
 func probeCLI(c config.Candidate, spec *runner.Spec) string {
 	if cli := c.ProbeCLI(); cli != "" || spec == nil {
 		return cli
@@ -203,8 +163,6 @@ func probeCLI(c config.Candidate, spec *runner.Spec) string {
 	return spec.DefaultCLI
 }
 
-// judgeCommand: exit 0 is healthy unless stdout says otherwise with
-// {"ok": false, "errorClass": "..."}; a mapped non-zero exit sets the class.
 func judgeCommand(res *Result, stdout []byte, code int, codes map[int]string) {
 	var s struct {
 		OK         *bool  `json:"ok"`
@@ -228,8 +186,6 @@ func judgeCommand(res *Result, stdout []byte, code int, codes map[int]string) {
 	}
 }
 
-// limitedBuffer keeps at most limit+1 bytes when limit is positive and
-// discards the rest, so a probe cannot make the supervisor hold its output.
 type limitedBuffer struct {
 	buf   bytes.Buffer
 	limit int64
@@ -248,15 +204,11 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 func run(ctx context.Context, argv []string, dir string, env []string, stdin string, limit int64) ([]byte, int, error) {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = dir
-	// Not the session the supervisor was started from; the probe's own
-	// entries come after, so they win.
 	cmd.Env = append(envvar.WithoutSupervisorSession(os.Environ()), env...)
 	cmd.Stdin = strings.NewReader(stdin)
 	out := &limitedBuffer{limit: limit}
 	stdout := &out.buf
 	cmd.Stdout = out
-	// A killed probe whose children still hold its output must not hold the
-	// check open past the timeout.
 	cmd.WaitDelay = 2 * time.Second
 	err := cmd.Run()
 	if err == nil {

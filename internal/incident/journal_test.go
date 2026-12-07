@@ -30,8 +30,6 @@ func TestJournalRetentionRestartAndPrivacy(t *testing.T) {
 		}
 	}
 	j, err := Load(dir)
-	// Identical checks are collapsed, not pruned: the run keeps its first and
-	// latest check and accounts for every one between.
 	if err != nil || j.Dropped != 0 || j.Collapsed != MaxRecords+2 || len(j.Records) != 2 || j.NextSequence != MaxRecords+5 || j.Records[0].Sequence != 1 || j.Records[1].Sequence != MaxRecords+4 {
 		t.Fatalf("%+v %v", j, err)
 	}
@@ -147,7 +145,6 @@ func TestObservationAvailability(t *testing.T) {
 	if r.Observation.ErrorClass != "unavailable" || r.Observation.Retry != "unverified" {
 		t.Fatal(r)
 	}
-	// The storage schema contains no maps or free text for provider output.
 	b, _ := json.Marshal(clean(sample()))
 	if !strings.Contains(string(b), `"sourceTime":"unavailable"`) {
 		t.Fatal(string(b))
@@ -228,8 +225,6 @@ func TestJournalBuildLabelsSurviveRestartWithoutPrivateSuffixes(t *testing.T) {
 				if err != nil || len(j.Records) != 1 || j.Records[0].Build != want {
 					t.Fatalf("build lost or unsafe suffix retained: %+v %v", j, err)
 				}
-				// A later process append cleans older records again. Neither
-				// recognized labels nor earlier redactions may change on rewrite.
 				if err := Append(dir, sample()); err != nil {
 					t.Fatal(err)
 				}
@@ -260,7 +255,6 @@ func TestExpiredRetrySignalIsRecordedAndSurvivesReload(t *testing.T) {
 	if err != nil || len(j.Records) != 1 || j.Records[0].Observation.Retry != "expired" {
 		t.Fatal(j, err)
 	}
-	// A live or unverified retry outranks the diagnostic flag; other adapters never report it.
 	for _, tc := range []struct {
 		o       decide.Observation
 		adapter string
@@ -276,9 +270,6 @@ func TestExpiredRetrySignalIsRecordedAndSurvivesReload(t *testing.T) {
 	}
 }
 
-// Only the count of errored children is stored, never their IDs. It is
-// omitted when zero, so journals written before it existed still load, and a
-// change in the count is a different check, never folded into the previous one.
 func TestErroredChildrenCountIsStoredWithoutIDs(t *testing.T) {
 	ids := []string{"thr_private_child_a", "thr_private_child_b", "thr_private_child_c"}
 	o := Observed(decide.Observation{State: decide.Idle, ErroredChildren: ids}, "bb", false)

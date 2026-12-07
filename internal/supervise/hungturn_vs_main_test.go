@@ -11,11 +11,6 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-// Only the hung-turn watch reads the observed turn, so the same journey with
-// no turn observed is what the stall rule alone (main) does.
-
-// step is one check: when, whether the network works, the Git fingerprint,
-// and what the session looks like.
 type step struct {
 	at     time.Duration
 	online bool
@@ -23,13 +18,12 @@ type step struct {
 	obs    decide.Observation
 }
 
-// side is one run of a journey.
 type side struct {
 	w       *world
 	p       *fakeAdapter
 	results []Result
 	probes  int
-	sent    []int // sends made so far, after each check
+	sent    []int
 }
 
 func (s side) holdAt(steps []step) (time.Duration, bool) {
@@ -82,10 +76,6 @@ func runSide(t *testing.T, steps []step, withTurn, fallbacks bool, configure ...
 	return s
 }
 
-// compare runs a journey with and without the watch and checks they act
-// alike at every check: the same action, except that a nudge without the
-// watch is a held-back nudge with it; the same hold; the same connectivity
-// checks, provider probes and network_wait reports.
 func compare(t *testing.T, steps []step, configure ...func(*config.Loop)) (branch, main side) {
 	t.Helper()
 	return compareWith(t, false, steps, configure...)
@@ -98,7 +88,7 @@ func compareWith(t *testing.T, fallbacks bool, steps []step, configure ...func(*
 		b, m := branch.results[i], main.results[i]
 		same := b.Action == m.Action && b.Reason != decide.HungTurnNudgeReason
 		if m.Action == "nudge" && b.Action == "none" {
-			same = b.Reason == decide.HungTurnNudgeReason // held back
+			same = b.Reason == decide.HungTurnNudgeReason
 		}
 		if !same {
 			t.Errorf("+%s: watch %s (%s), stall rule %s (%s)", steps[i].at, b.Action, b.Reason, m.Action, m.Reason)
@@ -118,9 +108,6 @@ func compareWith(t *testing.T, fallbacks bool, steps []step, configure ...func(*
 	if b, m := strings.Count(branch.w.reportTypes(), "network_wait"), strings.Count(main.w.reportTypes(), "network_wait"); b != m {
 		t.Errorf("%d network_wait reports, the stall rule %d", b, m)
 	}
-	// Every send the stall rule makes is made with the watch too, except
-	// each nudge it held back: nothing is sent on those checks, and so far
-	// the watch has sent exactly the stall rule's sends less its held ones.
 	held := 0
 	for i := range steps {
 		before := 0
@@ -154,9 +141,6 @@ func silentTurn(id string, last time.Duration) decide.Observation {
 	return decide.Observation{State: decide.Active, Turn: &decide.TurnActivity{ID: id, LastActivityAt: t0.Add(last)}}
 }
 
-// The watch checks connectivity only when the stall rule would: never for
-// a parent waiting on a child, a long tool or a message queued, and no more
-// often for a silent turn through a long outage.
 func TestHungTurnNeverChecksConnectivityMoreThanTheStallRule(t *testing.T) {
 	offlineFor := func(from, to time.Duration) func(time.Duration) bool {
 		return func(at time.Duration) bool { return at < from || at >= to }
@@ -184,9 +168,6 @@ func TestHungTurnNeverChecksConnectivityMoreThanTheStallRule(t *testing.T) {
 	}
 }
 
-// A turn that logged during a gap, or since the computer woke, was not
-// hung through it: no watch is made, and the stall clock is left alone, so
-// the stall rule nudges and holds exactly as it would have.
 func TestHungTurnLeavesATurnThatKeptLoggingToTheStallRule(t *testing.T) {
 	t.Run("the scheduler down for 2h, the turn logging", func(t *testing.T) {
 		var steps []step
@@ -227,10 +208,6 @@ func actions(s side) []string {
 	return out
 }
 
-// The lid-close journey: checks every 5m from 0 to 20m, the turn's last log
-// at 23m, the computer asleep from 24m to 2h, no connectivity check ever
-// failing. The gap is the evidence, and silence that began before the wake
-// counts. Earlier and later last logs, too.
 func TestHungTurnAfterASleepWithNoFailedCheck(t *testing.T) {
 	set := func(l *config.Loop) { l.Daemon.Interval = config.Duration{Duration: 5 * time.Minute} }
 	for _, lastLog := range []time.Duration{17 * time.Minute, 23 * time.Minute} {
@@ -253,16 +230,12 @@ func TestHungTurnAfterASleepWithNoFailedCheck(t *testing.T) {
 	}
 }
 
-// Patience counts what the stall rule would still do: nudges already sent
-// shorten it. A nudge queued behind turn A starts turn B, and B hangs in an
-// outage; and a turn that logs once during the wait. Neither is held later
-// than the stall rule would hold it.
 func TestHungTurnPatienceCountsNudgesAlreadySent(t *testing.T) {
 	t.Run("a nudge behind turn A starts turn B, which hangs", func(t *testing.T) {
 		var steps []step
 		for at := time.Duration(0); at <= 12*time.Hour; at += 10 * time.Minute {
 			o := silentTurn("turn-example-A", -5*time.Minute)
-			if at >= 50*time.Minute { // the nudge at 30m started turn B at 45m
+			if at >= 50*time.Minute {
 				o = silentTurn("turn-example-B", 45*time.Minute)
 			}
 			steps = append(steps, step{at: at, online: at < time.Hour || at >= 3*time.Hour, obs: o})
@@ -277,7 +250,7 @@ func TestHungTurnPatienceCountsNudgesAlreadySent(t *testing.T) {
 		for at := time.Duration(0); at <= 12*time.Hour; at += 10 * time.Minute {
 			last := -5 * time.Minute
 			if at >= 4*time.Hour+50*time.Minute {
-				last = 4*time.Hour + 45*time.Minute // one log, after the wait began
+				last = 4*time.Hour + 45*time.Minute
 			}
 			steps = append(steps, step{at: at, online: at < 15*time.Minute || at >= 4*time.Hour, obs: silentTurn("turn-example-1", last)})
 		}
@@ -288,7 +261,6 @@ func TestHungTurnPatienceCountsNudgesAlreadySent(t *testing.T) {
 	})
 }
 
-// Outside the operating window the watch does nothing: no wait, no report.
 func TestHungTurnDoesNothingOutsideTheWindow(t *testing.T) {
 	closed := func(l *config.Loop) {
 		l.Window = &config.Window{TZ: "UTC", Days: map[string][]string{"Sun": {"00:00", "00:01"}}}
@@ -314,8 +286,6 @@ func (s side) heldNudges() int {
 	return n
 }
 
-// journey builds checks from `from` to `to` every `interval`, the network
-// working except where offline says, the session as obs says.
 func journey(from, to, interval time.Duration, offline func(time.Duration) bool, obs func(time.Duration) decide.Observation) []step {
 	var out []step
 	for at := from; at <= to; at += interval {
@@ -339,10 +309,6 @@ func between(spans ...[2]time.Duration) func(time.Duration) bool {
 	}
 }
 
-// The journeys the third review ran, with the watch on and off. In each the
-// watch acts exactly as the stall rule does, except that it holds back the
-// nudges: the same hold, at the same check, the same connectivity checks,
-// provider probes and network_wait reports.
 func TestHungTurnActsAsTheStallRuleExceptForTheNudges(t *testing.T) {
 	h, m := time.Hour, time.Minute
 	every5 := func(l *config.Loop) { l.Daemon.Interval = config.Duration{Duration: 5 * time.Minute} }
@@ -397,15 +363,12 @@ func TestHungTurnActsAsTheStallRuleExceptForTheNudges(t *testing.T) {
 	}
 }
 
-// A watched turn that logs again is handed back to the stall rule
-// completely: one logging every 29 minutes after an outage is nudged as the
-// stall rule nudges it, not held back.
 func TestHungTurnThatLogsAgainIsHandedBack(t *testing.T) {
 	h, m := time.Hour, time.Minute
 	steps := journey(0, 10*h, 10*m, between([2]time.Duration{15 * m, 2 * h}), func(at time.Duration) decide.Observation {
 		last := -5 * m
 		if at >= 2*h+30*m {
-			last = at - at%(29*m) // a log every 29 minutes
+			last = at - at%(29*m)
 		}
 		return silentTurn("turn-example-1", last)
 	})
@@ -420,9 +383,6 @@ func TestHungTurnThatLogsAgainIsHandedBack(t *testing.T) {
 	}
 }
 
-// A turn counts as silent only once it has logged nothing for stall_after:
-// one that logged until 1h45m while only the scheduler was down has no
-// nudge held back before 2h15m.
 func TestHungTurnIsSilentOnlyAfterStallAfterWithoutALog(t *testing.T) {
 	h, m := time.Hour, time.Minute
 	var steps []step

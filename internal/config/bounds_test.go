@@ -16,7 +16,6 @@ func TestConfiguredLimits(t *testing.T) {
 		{"none", Limits{}, []string{}},
 		{"zero values are off", Limits{MaxSends: 0, NoProgressTimeout: Duration{}, Deadline: ""}, []string{}},
 		{"deadline", Limits{Deadline: "2030-01-01T18:00:00Z"}, []string{"deadline"}},
-		// A past deadline is still a configured bound; reaching it is a separate fact.
 		{"past deadline", Limits{Deadline: "2000-01-01T00:00:00Z"}, []string{"deadline"}},
 		{"max_sends", Limits{MaxSends: 1}, []string{"max_sends"}},
 		{"no_progress_timeout", Limits{NoProgressTimeout: timeout}, []string{"no_progress_timeout"}},

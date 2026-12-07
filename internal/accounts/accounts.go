@@ -1,5 +1,3 @@
-// Package accounts stores selected execution contexts, never credentials.
-// Its read-only projection performs no subprocesses and grants no loop authority.
 package accounts
 
 import (
@@ -46,7 +44,7 @@ type Observation struct {
 	Reason     string     `json:"reason"`
 	Version    string     `json:"cliVersion"`
 	Plan       string     `json:"plan"`
-	Caller     string     `json:"caller"` // private actual caller, never projected
+	Caller     string     `json:"caller"`
 }
 type Entry struct {
 	ID        string       `json:"id"`
@@ -57,9 +55,9 @@ type Entry struct {
 	Directory string       `json:"accountDirectory"`
 	Workdir   string       `json:"workdir"`
 	Revision  string       `json:"revision"`
-	Context   string       `json:"context"` // keyed fingerprint, not account identity
+	Context   string       `json:"context"`
 	UpdatedAt time.Time    `json:"updatedAt"`
-	UpdatedBy string       `json:"updatedBy"` // actual BB caller, or empty for a shell without one
+	UpdatedBy string       `json:"updatedBy"`
 	Last      *Observation `json:"lastObservation"`
 	Attempt   *Observation `json:"lastAttempt"`
 }
@@ -69,9 +67,6 @@ type File struct {
 	Entries       []Entry `json:"entries"`
 }
 
-// Schema 1 remains writable for legacy-compatible catalogs. Schema 2 is a
-// one-way write promotion for new plan metadata or tiers; strict old readers
-// refuse the whole catalog. Reads never promote or rewrite a catalog.
 func needsPlanSchema(f File) bool {
 	for _, e := range f.Entries {
 		for _, o := range []*Observation{e.Last, e.Attempt} {
@@ -114,10 +109,6 @@ func supported(p string) bool {
 }
 func explicitDirectorySupported(p string) bool { return p == "claude-code" || p == "codex" }
 
-// SignInCheckedExternally says whether an externally managed provider still
-// has a model-free sign-in check: looptender runs the provider's own status
-// command, found on PATH, without selecting or binding its executable.
-// Cursor is the one such provider.
 func SignInCheckedExternally(p string) bool { return p == "cursor" }
 func validToken(s string) bool              { b, e := hex.DecodeString(s); return e == nil && len(b) == 16 }
 func validDigest(s string) bool             { b, e := hex.DecodeString(s); return e == nil && len(b) == 32 }
@@ -207,9 +198,6 @@ func planEvidence(provider string, o *Observation, now time.Time) Evidence {
 	return p
 }
 
-// Context fingerprints the effective inputs that can select a login, without
-// retaining values. It does not read credentials or attest provider identity.
-// See contextInputs for what is and is not an input.
 func Context(f File, e Entry, env []string) string {
 	return contextForOS(f, e, env, runtime.GOOS == "windows")
 }
@@ -217,13 +205,6 @@ func contextForOS(f File, e Entry, env []string, windows bool) string {
 	return contextDigest(f, e, contextInputs(e, env, windows), contextDefinition, windows)
 }
 
-// Variables in a tool's own namespace (CLAUDE_, CODEX_) that identify or
-// describe one agent session or tool invocation, or set a per-session model
-// option. Each was checked not to select authentication in the provider tool
-// (Claude Code 2.1.326, Codex 0.163.0); each differs between the agent thread,
-// terminal, panel and menu app that may run a check. Exact names only, in any
-// letter case on Windows, so a name not listed stays bound.
-// envvar.SupervisorSession names are excluded too.
 var contextSessionNames = []string{
 	"CLAUDE_AGENT_SDK_VERSION", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ATTENDED",
 	"CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDE_CODE_DISABLE_NESTED_SESSION_ID",
@@ -232,25 +213,15 @@ var contextSessionNames = []string{
 	"CODEX_TOOL_CALL_ID", "CODEX_THREAD_ID", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED",
 }
 
-// Locations every provider reads its configuration and stored login from.
 var contextLocations = []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_STATE_HOME"}
 
-// Cloud credential and endpoint selectors, bound for every provider: Claude
-// Code reads CLOUDSDK_CONFIG (the gcloud credentials location), GCLOUD_PROJECT,
-// CLOUD_ML_REGION and GCE_METADATA_HOST/_IP (the metadata credential
-// endpoint) for Vertex; Antigravity reads CLOUD_CODE_URL (its backend) and
-// CLOUDSDK_CORE_PROJECT.
 var contextCloudPrefixes = []string{"AWS_", "GOOGLE_", "AZURE_", "CLOUDSDK_", "GCLOUD_", "GCE_METADATA_"}
 var contextCloudNames = []string{"CLOUD_ML_REGION", "CLOUD_CODE_URL"}
 
-// contextUserKey holds the effective login user name. It cannot collide with
-// an environment name, which never contains a space.
 const contextUserKey = " effective user"
 
 var contextUserName = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
 
-// osUserName is the operating system's name for the current user; a test
-// replaces it.
 var osUserName = func() (string, error) {
 	u, err := user.Current()
 	if err != nil {
@@ -263,19 +234,12 @@ var osUserName = func() (string, error) {
 	return name, nil
 }
 
-// effectiveUser is the account name Claude Code 2.1.326 uses for its macOS
-// keychain item: USER when set and non-empty, else the operating system's
-// user name, and "claude-code-user" for a name outside [a-zA-Z0-9._-] or
-// when neither is available. A different value reads a different stored
-// login. It is bound for every provider: the other tools also read USER, and
-// whether it selects their login is not established. LOGNAME is not read by
-// any of them.
 func effectiveUser(env []string, windows bool) string {
 	name := ""
 	for _, pair := range env {
 		k, v, ok := strings.Cut(pair, "=")
 		if ok && environmentKey(k, windows) == environmentKey("USER", windows) {
-			name = v // last wins, as for execution
+			name = v
 		}
 	}
 	if name == "" {
@@ -289,10 +253,6 @@ func effectiveUser(env []string, windows bool) string {
 	return name
 }
 
-// contextFamilies lists, per provider, the variable prefixes that can select
-// its login, credentials or backend. A tool namespace (the second group) is
-// filtered by contextSessionNames; every other variable in it stays bound, so
-// an unknown one fails closed.
 func contextFamilies(provider string) (credential, tool []string) {
 	cloud := contextCloudPrefixes
 	switch provider {
@@ -308,15 +268,6 @@ func contextFamilies(provider string) (credential, tool []string) {
 	return append([]string{"ANTHROPIC_", "OPENAI_", "GEMINI_"}, cloud...), []string{"CLAUDE_", "CODEX_", "AGY_", "ANTIGRAVITY_"}
 }
 
-// contextInputs returns the environment inputs of definition 4: the
-// configuration locations, the effective user name, the selected provider's
-// credential families, cloud selectors and the selected tool's own namespace
-// without its session variables. Not inputs: another provider's variables
-// (a Codex login is not selected by CLAUDE_CONFIG_DIR), proxies and CA
-// bundles (they carry requests, they do not choose the credentials sent), and
-// session or invocation identity. The entry's provider, mode, executable,
-// account directory and working directory are bound separately by
-// contextDigest.
 func contextInputs(e Entry, env []string, windows bool) map[string]string {
 	credential, tool := contextFamilies(e.Provider)
 	has := func(k string, prefixes []string) bool {
@@ -350,10 +301,6 @@ func contextInputs(e Entry, env []string, windows bool) map[string]string {
 	return m
 }
 
-// contextInputsDefinition3 is the input rule of definition 3, kept only to
-// verify a binding recorded by v0.3.0 before replacing it (Bound). It bound
-// every provider's prefixes, proxies and CA bundles, and every tool-namespace
-// variable except the supervisor-session names and two Codex markers.
 func contextInputsDefinition3(e Entry, env []string, windows bool) map[string]string {
 	m := map[string]string{}
 	for _, pair := range env {
@@ -415,18 +362,10 @@ func contextDigest(f File, e Entry, m map[string]string, definition string, wind
 	return hex.EncodeToString(append(sum, contextTag(key, sum)...))
 }
 
-// contextDefinition names the inputs Context covers. A digest is 24 bytes of
-// keyed fingerprint followed by an 8-byte keyed guard tag, so a
-// binding recorded by an earlier build, whose digest is a plain 32-byte HMAC
-// that also covered the caller's session variables, is recognizable without a
-// new stored field that earlier builds would refuse.
 const contextDefinition = "looptender accounts context 4"
 
-// contextDefinition3 is the definition v0.3.0 records.
 const contextDefinition3 = "looptender accounts context 3"
 
-// Retain the keyed tag family so definition-2 readers also recognize new
-// bindings as protected and refuse them rather than treating them as pre-tag.
 const contextTagDefinition = "looptender accounts context 2"
 
 func contextTag(key, sum []byte) []byte {
@@ -440,8 +379,6 @@ func contextTagForDefinition(key, sum []byte, definition string) []byte {
 	return h.Sum(nil)[:8]
 }
 
-// protectedDefinition recognizes the keyed guard family. Exact comparison
-// with Context distinguishes the current input definition from older ones.
 func protectedDefinition(f File, digest string) bool {
 	return taggedDefinition(f, digest, contextTagDefinition)
 }
@@ -455,23 +392,6 @@ func taggedDefinition(f File, digest, definition string) bool {
 	return hmac.Equal(b[24:], contextTagForDefinition(key, b[:24], definition))
 }
 
-// Bound returns the context a check records for e under env, and whether e's
-// binding accepts it.
-//
-//   - A binding computed under the current definition must match exactly.
-//   - A definition-3 binding (v0.3.0) is accepted only when the definition-3
-//     digest of env matches it exactly: its drift guard is verified under the
-//     rule it was recorded with, and the check then records the current
-//     digest in its place. One that does not match requires an explicit
-//     selection update, as definition-2 bindings do: silently accepting it
-//     would discard its drift guard.
-//   - A pre-tag binding recorded by an earlier build cannot be compared,
-//     because its digest covered the session variables of whichever session
-//     added the entry; it is accepted, and the check replaces it with the
-//     current digest, so every later check compares exactly.
-//
-// The entry's provider, executable, working directory and account directory
-// are bound either way.
 func Bound(f File, e Entry, env []string) (string, bool) {
 	return boundForOS(f, e, env, runtime.GOOS == "windows")
 }
@@ -519,15 +439,10 @@ func Load(dir string) (File, error) {
 		return File{}, ErrInvalid
 	}
 	defer opened.Close()
-	// Validate the held snapshot, not just a pathname inspected before opening.
-	// Record handles allow replacement on Windows without resetting missing data.
 	info, err := opened.Stat()
 	if err != nil || !config.PrivateFile(info) || info.Mode()&os.ModeSymlink != 0 || info.Size() > MaxBytes {
 		return File{}, ErrInvalid
 	}
-	// Reject a pathname that became a link while it was opened. Do not compare
-	// pathname file IDs: a concurrent atomic replacement may name another valid
-	// generation while this checked handle retains its own complete snapshot.
 	pathInfo, err := snapshot.LstatRecord(p)
 	if err != nil || !config.PrivateFile(pathInfo) || pathInfo.Mode()&os.ModeSymlink != 0 {
 		return File{}, ErrInvalid
@@ -552,8 +467,6 @@ func Load(dir string) (File, error) {
 	return f, nil
 }
 
-// Update serializes a small private record and refuses corruption or unsafe modes.
-// The caller checks the destination's resolved ancestry first.
 func Update(dir string, fn func(*File) error) error {
 	if checkDir(dir) != nil {
 		return ErrInvalid
@@ -608,10 +521,6 @@ func Find(f *File, id string) *Entry {
 	return nil
 }
 
-// Remove deletes only the catalog entry identified by id from accounts.json,
-// leaving provider credentials, logins, and directories on disk untouched.
-// When expectedRevision is non-empty, removal succeeds only if the stored
-// entry's Revision matches.
 func Remove(dir, id, expectedRevision string) (Entry, error) {
 	if !validToken(id) {
 		return Entry{}, ErrInvalid
@@ -665,94 +574,51 @@ type Evidence struct {
 	Value      string     `json:"value,omitempty"`
 	Source     string     `json:"source,omitempty"`
 	ObservedAt *time.Time `json:"observedAt,omitempty"`
-	// Freshness is "stale" five minutes after the observation, and always for
-	// a previous observation. It is kept for consumers; the page shows age as
-	// AgeSeconds instead, since nothing re-checks on its own.
-	Freshness string `json:"freshness"`
-	// AgeSeconds is how long before the view was built the observation was
-	// made; absent without an observation or when it is dated in the future.
-	AgeSeconds *int64 `json:"ageSeconds,omitempty"`
-	// CheckAgain is true when the observation is older than ConfirmAfter, so
-	// a person who relies on it should check again to confirm it. It is a
-	// hint, not a warning.
-	CheckAgain bool `json:"checkAgain,omitempty"`
-	// Missing says why there is no value; Text says it in words. Codex
-	// plan-read failures also use their allowlisted reason here.
-	Missing string `json:"missing,omitempty"`
-	Reason  string `json:"reason,omitempty"`
+	Freshness  string     `json:"freshness"`
+	AgeSeconds *int64     `json:"ageSeconds,omitempty"`
+	CheckAgain bool       `json:"checkAgain,omitempty"`
+	Missing    string     `json:"missing,omitempty"`
+	Reason     string     `json:"reason,omitempty"`
 }
 
-// Common reasons an Evidence holds no value.
 const (
-	// MissingNotReported: the provider's status command does not report it
-	// (retained for older catalog consumers).
-	MissingNotReported = "not_reported"
-	// MissingNotRecognized: the status reported no plan among the broad
-	// subscription types a check keeps; other values are discarded.
+	MissingNotReported   = "not_reported"
 	MissingNotRecognized = "not_recognized"
-	// MissingNoLogin: a plan is read only with a reported login.
-	MissingNoLogin = "no_login"
-	// MissingNotChecked: no check has run for the entry.
-	MissingNotChecked = "not_checked"
-	// MissingNotRecorded: the catalog does not record it. Models belong to
-	// routes, and a check never calls a model.
-	MissingNotRecorded = "not_recorded"
+	MissingNoLogin       = "no_login"
+	MissingNotChecked    = "not_checked"
+	MissingNotRecorded   = "not_recorded"
 )
 
-// Route association of a card, set by LinkRoutes.
 const (
-	RoutesNamed   = "named"   // at least one route names the entry
-	RoutesNone    = "none"    // every route was read and none names it
-	RoutesUnknown = "unknown" // not every route could be read, and none read names it
+	RoutesNamed   = "named"
+	RoutesNone    = "none"
+	RoutesUnknown = "unknown"
 )
 
 type Card struct {
-	UsageUpdating *UsageUpdating `json:"usageUpdating,omitempty"`
-	Quota         *QuotaView     `json:"quota,omitempty"`
-	ID            string         `json:"id"`
-	// Handle names the account in read-only native output (panel list)
-	// instead of its catalog ID: a keyed digest of the ID under the
-	// catalog's salt, so it is stable for this catalog, reveals nothing of
-	// the ID, and only this catalog can resolve it (File.ByHandle).
-	Handle          string   `json:"-"`
-	Label           string   `json:"label"`
-	Provider        string   `json:"provider"`
-	Selection       string   `json:"selection"`
-	Auth            Evidence `json:"auth"`
-	Plan            Evidence `json:"plan"`
-	ConfiguredModel Evidence `json:"configuredModel"`
-	ObservedModel   Evidence `json:"observedModel"`
-	Reason          string   `json:"reason,omitempty"`
-	// FailedCheckAt is the time of the latest check when it did not produce a
-	// login result and Auth and Plan show the observation before it.
-	FailedCheckAt *time.Time `json:"failedCheckAt,omitempty"`
-	Uses          string     `json:"uses"`
-	Identity      string     `json:"identity"`
-	// Login is what the login fingerprint shows (logins.go); nil when the
-	// entry's login was never fingerprinted.
-	Login *LoginView `json:"login,omitempty"`
-	// LocalAuth is a read-only file presence/expiry hint ("file_present",
-	// "file_expired", "file_missing") attached without executing CLIs or
-	// accessing OS keychains; empty when unchecked or unsupported.
-	LocalAuth string `json:"localAuth,omitempty"`
-	// ContextMissing is true when the selection's executable, working
-	// directory or account directory no longer exists as recorded (after a
-	// CLI upgrade, say). A check or a review is then refused; only
-	// accounts update fixes it. Set by the reader, never stored.
-	ContextMissing bool `json:"contextMissing,omitempty"`
-	// NeedsPerson is true only when the card shows something a person must
-	// act on, named by Attention: no_login (the selected CLI reports no
-	// login), check_failed (the latest check did not establish a result) or
-	// context_changed (the effective context differs from the selection).
-	// The age of an observation never sets it.
-	NeedsPerson bool   `json:"needsPerson"`
-	Attention   string `json:"attention,omitempty"`
-	// Routes is one of the Routes* values when the caller compared the
-	// card with the routes (LinkRoutes); empty when it did not.
-	Routes string `json:"routes,omitempty"`
-	// Status is the card's one plain line (status.go).
-	Status  Status `json:"status"`
-	unbound *bool
+	UsageUpdating   *UsageUpdating `json:"usageUpdating,omitempty"`
+	Quota           *QuotaView     `json:"quota,omitempty"`
+	ID              string         `json:"id"`
+	Handle          string         `json:"-"`
+	Label           string         `json:"label"`
+	Provider        string         `json:"provider"`
+	Selection       string         `json:"selection"`
+	Auth            Evidence       `json:"auth"`
+	Plan            Evidence       `json:"plan"`
+	ConfiguredModel Evidence       `json:"configuredModel"`
+	ObservedModel   Evidence       `json:"observedModel"`
+	Reason          string         `json:"reason,omitempty"`
+	FailedCheckAt   *time.Time     `json:"failedCheckAt,omitempty"`
+	Uses            string         `json:"uses"`
+	Identity        string         `json:"identity"`
+	Login           *LoginView     `json:"login,omitempty"`
+	LocalAuth       string         `json:"localAuth,omitempty"`
+	ContextMissing  bool           `json:"contextMissing,omitempty"`
+	NeedsPerson     bool           `json:"needsPerson"`
+	Attention       string         `json:"attention,omitempty"`
+	Routes          string         `json:"routes,omitempty"`
+	Status          Status         `json:"status"`
+	unbound         *bool
 }
 type View struct {
 	State    string `json:"state"`
@@ -760,8 +626,6 @@ type View struct {
 	Cards    []Card `json:"cards"`
 }
 
-// ConfirmAfter is the age past which a login or plan observation carries the
-// hint to check again to confirm it.
 const ConfirmAfter = 24 * time.Hour
 
 func evidence(state, value, source string, at time.Time, now time.Time) Evidence {
@@ -778,9 +642,6 @@ func evidence(state, value, source string, at time.Time, now time.Time) Evidence
 	return e
 }
 
-// attention names what on a card needs a person, or "" when nothing does.
-// A failed check outranks what an earlier check reported, as the earlier
-// result is no longer current.
 func attention(e Entry, c Card) string {
 	switch {
 	case c.Reason == "context_changed":
@@ -815,9 +676,6 @@ func Project(f File, now time.Time) View {
 				c.Plan.Text = planText(o.Plan)
 			}
 		}
-		// A check that did not produce a login result keeps the last recognized
-		// observation, with its own time, and says when and why the latest
-		// check failed. It is previous evidence, never a refreshed result.
 		if e.Last != nil && (e.Attempt == nil || e.Attempt.Auth == "unavailable") {
 			c.Auth = evidence(e.Last.Auth, "", observationSource(e.Provider, e.Last.Version), e.Last.At, now)
 			c.Auth.Freshness = "stale"
@@ -844,9 +702,6 @@ func Project(f File, now time.Time) View {
 	return v
 }
 
-// missingPlan says why a card shows no plan, from what each provider's check
-// reads (cmd/looptender/accounts.go, accountLogin). A check that did not
-// establish a login leaves the plan unavailable.
 func missingPlan(provider, auth string, p Evidence) Evidence {
 	if p.Value != "" {
 		return p
@@ -883,9 +738,6 @@ var missingText = map[string]string{
 	MissingNotChecked:    "Not checked",
 }
 
-// LinkRoutes sets each card's Routes from the catalog IDs that routes name.
-// complete is false when not every route could be read; a card that no
-// route read names is then unknown rather than none.
 func LinkRoutes(v *View, named map[string]bool, complete bool) {
 	for i := range v.Cards {
 		c := &v.Cards[i]
@@ -900,13 +752,8 @@ func LinkRoutes(v *View, named map[string]bool, complete bool) {
 	}
 }
 
-// handleDefinition separates handles from every other keyed digest of the
-// catalog's salt.
 const handleDefinition = "looptender account handle v1"
 
-// Handle is the account's handle for read-only native output: 32 lowercase
-// hex characters, the shape of a catalog ID, so a reader that validates one
-// accepts the other. It is "" when the catalog has no salt.
 func (f File) Handle(id string) string {
 	key, err := hex.DecodeString(f.Salt)
 	if err != nil || len(key) == 0 || id == "" {
@@ -917,7 +764,6 @@ func (f File) Handle(id string) string {
 	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
-// ByHandle finds the catalog ID a handle names.
 func (f File) ByHandle(handle string) (string, bool) {
 	for _, e := range f.Entries {
 		if h := f.Handle(e.ID); h != "" && hmac.Equal([]byte(h), []byte(handle)) {
@@ -943,8 +789,6 @@ func ReadView(dir string, now time.Time) View {
 	return v
 }
 
-// CheckGuard prevents overlapping checks of one selection, without holding the
-// catalog writer lock while an external command runs.
 func CheckGuard(dir, id string) (*lock.Lock, error) {
 	if !validToken(id) || checkDir(dir) != nil {
 		return nil, ErrInvalid
@@ -981,15 +825,10 @@ func observationSource(provider, version string) string {
 	return provider + " CLI " + version + " status"
 }
 
-// ExecutionEnvironment drops the caller's session variables
-// (envvar.SupervisorSession) and applies the one supported account-directory
-// override using the same name equivalence as os/exec (case insensitive on
-// Windows). Other environment entries remain ephemeral and pass through.
 func ExecutionEnvironment(e Entry, env []string) []string {
 	return executionEnvironmentForOS(e, env, runtime.GOOS == "windows")
 }
 func executionEnvironmentForOS(e Entry, env []string, windows bool) []string {
-	// The provider's status command is not the session that ran the check.
 	env = envvar.WithoutSupervisorSession(env)
 	if e.Mode != "explicit_directory" {
 		return env
@@ -1017,8 +856,6 @@ func executionEnvironmentForOS(e Entry, env []string, windows bool) []string {
 	return append(out, key+"="+e.Directory)
 }
 
-// Go os/exec dedupEnvCase lowercases Windows names, then retains the last
-// occurrence. Use that exact key equivalence for binding and overrides too.
 func environmentKey(name string, windows bool) string {
 	if windows {
 		return strings.ToLower(name)

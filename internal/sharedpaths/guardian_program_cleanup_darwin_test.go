@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-// No process is started: failure occurs while acquiring the executable, before
-// the collector has installed its successful-acquisition cleanup defer.
 func TestSharedPathsGuardianFailedAcquisitionCleanup(t *testing.T) {
 	for _, stage := range []string{"stat", "type", "mode", "identity"} {
 		for _, closeFails := range []bool{false, true} {

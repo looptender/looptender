@@ -14,9 +14,6 @@ func wantDefault(t *testing.T, path string, err error) {
 	}
 }
 
-// With no -c, a command reads looptender.yaml in the working directory, or
-// keepgoing.yaml when only that is there. With both there as two files it
-// reads neither. With neither it names the new file.
 func TestDefaultPath(t *testing.T) {
 	t.Chdir(t.TempDir())
 	wantDefault(t, FileName, nil)
@@ -28,7 +25,6 @@ func TestDefaultPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantDefault(t, "", ErrDefaultAmbiguous)
-	// A file whose name once stood for "both" is just a file.
 	if err := os.WriteFile(FileName+"|"+LegacyFileName, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -39,10 +35,6 @@ func TestDefaultPath(t *testing.T) {
 	wantDefault(t, FileName, nil)
 }
 
-// Both names as one file are one configuration, read by the name that is
-// the file itself: keepgoing.yaml as a link to looptender.yaml (the
-// arrangement the guide recommends), the other way round, and a hard link.
-// A link that leads nowhere is not the same file as anything.
 func TestDefaultPathWithLinks(t *testing.T) {
 	for _, tc := range []struct {
 		name  string

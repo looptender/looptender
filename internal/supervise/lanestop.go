@@ -19,23 +19,14 @@ import (
 )
 
 const (
-	// laneStopAction is a lane stop in sends.json. Like the supervised
-	// conversation's own stop it is recorded but never counted against
-	// loop.limits.max_sends.
 	laneStopAction = "stop:lane"
-	// laneStopReport is the report key of a stop that covered the lanes.
 	laneStopReport = "stop_lanes"
-	// laneStopMargin: no further thread is looked at with less than this left
-	// of the check's time. The next check goes on from where this one ended.
 	laneStopMargin = 3 * time.Second
-	// laneStopCall bounds one bb command of the walk.
-	laneStopCall = 20 * time.Second
+	laneStopCall   = 20 * time.Second
 )
 
-// laneStopHook is a test seam: it runs just before a lane is stopped.
 var laneStopHook func(id string)
 
-// Parent states of a stop that covers the lanes (state.LaneStop.Parent).
 const (
 	parentStopped        = "stopped"
 	parentStopFailed     = "stop_failed"
@@ -44,33 +35,6 @@ const (
 	parentNotObserved    = "not_observed"
 )
 
-// stopLanes carries out a stop that covers the lanes (keepgoing stop
-// --lanes). It walks the supervised conversation's verified descendants, at
-// most decide.LaneStopMaxDepth deep and decide.LaneStopMaxThreads in all. It
-// stops those that are running or in error with a retry waiting, after
-// cancelling a provider retry waiting in one, and deletes the messages
-// queued in those that have not started (pending) or are idle with a message
-// queued, so they do not start. That is all it does to a lane. A lane another
-// loop supervises is left to that loop, and so is everything below it; so is
-// one whose ownership cannot be established.
-//
-// Every stop and deletion is recorded in sends.json before it is made, under
-// the lane's keyed hash and this request. A check killed in the middle is
-// followed by one that reads those records: a recorded lane no longer
-// running was stopped and is not stopped again; one still running is
-// stopped. A pass that is continued by a later check (it ran out of time, or
-// a listing could not be read) counts the lanes the earlier pass stopped or
-// emptied as it found them, whatever they are doing now, and never retries a
-// lane whose stop failed.
-//
-// A check that has not read the send records (one that could not observe its
-// target) settles nothing: the records it adds here stay unsettled beside
-// the ones it did not read, for the next check that does.
-//
-// It runs on the stop path, so it does not depend on the loop being enabled,
-// unpaused or free of holds: stop wins. It is a no-op once this request is
-// done, and in a dry run. The report is sent by finishLaneStop, once the
-// supervised conversation's own stop is known.
 func (t *tick) stopLanes(a adapter.Adapter) {
 	if t.stopLanesFor.IsZero() {
 		return
@@ -86,9 +50,6 @@ func (t *tick) stopLanes(a adapter.Adapter) {
 		return
 	}
 	t.laneStopRecords()
-	// A person asked for the lanes to stop: what lane recovery knew of them
-	// is forgotten, so after a resume a lane is retried only once a check
-	// has seen it working again.
 	t.st.Lanes = nil
 	rec := &state.LaneStop{For: t.stopLanesFor, At: t.now, Outcome: "done", Failed: map[string]int{}}
 	doneBefore, dequeuedBefore, failedBefore := map[string]bool{}, map[string]bool{}, map[string]string{}
@@ -112,9 +73,6 @@ func (t *tick) stopLanes(a adapter.Adapter) {
 	}
 	key, err := state.LaneKey(t.loop.StateDir)
 	if err != nil {
-		// Without the key no stop can be recorded under a name that a later
-		// check would recognise. A stop is still made: stopping a lane twice
-		// is harmless, and not stopping it when asked is the worse failure.
 		t.warn("lane stops cannot be recorded before they are made (%v); they are made anyway", err)
 	}
 	name := func(id string) string {
@@ -161,8 +119,6 @@ func (t *tick) stopLanes(a adapter.Adapter) {
 				rec.QueuedDeleted += n
 				add(&rec.DequeuedLanes, h)
 			case k.Status == "pending":
-				// Nothing queued to delete, and no session to stop: BB may
-				// still run its first message.
 				rec.NotStarted++
 			default:
 				rec.AlreadyIdle++
@@ -181,8 +137,6 @@ func (t *tick) stopLanes(a adapter.Adapter) {
 					t.warn("this BB cannot cancel a queued provider retry; lanes in error with a retry queued are stopped, and their queued retries are not cancelled")
 				}
 			default:
-				// No provider retry was waiting (the queued row is something
-				// else), or the cancel failed.
 				rec.QueuedNotCancelled++
 			}
 		}
@@ -197,8 +151,6 @@ func (t *tick) stopLanes(a adapter.Adapter) {
 			add(&rec.StoppedLanes, h)
 		}
 	}
-	// The caller's own thread, when the command runs inside one the stop
-	// covers, is acted on last: its stop may end the command.
 	var own *adapter.LaneInfo
 	var ownAction decide.LaneStopAction
 	listingFailed := false
@@ -222,8 +174,6 @@ walk:
 				break walk
 			}
 			if depth > decide.LaneStopMaxDepth || budget <= 0 {
-				// Past a bound: count the children, look at none of them.
-				// What is below those is not known at all.
 				_, n, err := t.laneChildren(ls, p, 0)
 				rec.NotChecked += n
 				if err != nil || n > 0 {
@@ -233,8 +183,6 @@ walk:
 			}
 			kids, notChecked, err := t.laneChildren(ls, p, budget)
 			if err != nil {
-				// Nothing below it could be looked at. The request is not
-				// used up by it: see below.
 				listingFailed = true
 				if rec.ListingTries+1 >= state.LaneStopListingTries {
 					rec.ListingsUnread++
@@ -243,11 +191,11 @@ walk:
 			}
 			rec.NotChecked += notChecked
 			if notChecked > 0 {
-				rec.NotCheckedAtLeast = true // and below those, unknown
+				rec.NotCheckedAtLeast = true
 			}
 			for _, k := range kids {
 				if seen[k.ID] {
-					continue // listed twice, or under itself: looked at once
+					continue
 				}
 				seen[k.ID] = true
 				budget--
@@ -259,8 +207,6 @@ walk:
 				action := decide.LaneStopFor(n)
 				switch {
 				case h != "" && doneBefore[h] && decide.LaneStopDescend(action):
-					// Stopped by an earlier pass of this request: counted so,
-					// whatever it is doing now. A person may have restarted it.
 					rec.Stopped++
 					add(&rec.StoppedLanes, h)
 					action = decide.LaneStopIdle
@@ -269,7 +215,6 @@ walk:
 					add(&rec.DequeuedLanes, h)
 					action = decide.LaneStopIdle
 				case h != "" && failedBefore[h] != "" && (action == decide.LaneStopRunning || action == decide.LaneStopQueued || action == decide.LaneStopDequeue):
-					// Its stop failed in an earlier pass: not tried again.
 					failed(h, failedBefore[h])
 					action = decide.LaneStopIdle
 				default:
@@ -281,8 +226,6 @@ walk:
 					case decide.LaneStopIdle:
 						rec.AlreadyIdle++
 					case decide.LaneStopKeepQueued:
-						// Not touched: deleting what someone wrote needs its
-						// own consent (--drop-queued).
 						rec.NotStarted++
 						rec.QueuedKept += k.Queued
 					case decide.LaneStopStoppedEarlier:
@@ -313,24 +256,18 @@ walk:
 	if listingFailed && rec.Outcome != "incomplete" {
 		rec.ListingTries++
 		if rec.ListingTries < state.LaneStopListingTries {
-			// Nothing below a listing that could not be read was looked at:
-			// the next check tries again.
 			rec.Outcome, rec.IncompleteBecause = "incomplete", "listing"
 			t.warn("a lane listing could not be read; the next check tries the stop of the lanes again (%d of %d)", rec.ListingTries, state.LaneStopListingTries)
 		} else {
 			rec.NotCheckedAtLeast = true
 		}
 	}
-	// Last of all, and only once the walk has finished or been given up.
 	if own != nil && rec.Outcome != "incomplete" {
 		t.warn("this command runs in a lane the stop covers; it is stopped last")
 		act(*own, name(own.ID), ownAction)
 	}
 }
 
-// finishLaneStop records what is known of the supervised conversation's
-// own stop and sends the one report, once the walk is finished. It is called
-// after that stop has been made or not.
 func (t *tick) finishLaneStop(parent string) {
 	rec := t.laneStop
 	if rec == nil {
@@ -353,12 +290,6 @@ func (t *tick) finishLaneStop(parent string) {
 	t.res.LaneStop.Reported = rec.Reported
 }
 
-// laneStopRecords reads the lane stops, and the report, that an earlier check
-// recorded for this request without saving what happened. Such a stop is
-// never taken as made: the lane is looked at again and stopped only if it is
-// still running (decide.LaneStopFor). The report is taken as sent: it is
-// sent at most once. t.savedSends is where the records this check found
-// unsettled begin, whether or not it has settled them since.
 func (t *tick) laneStopRecords() {
 	l, err := state.LoadLedger(t.loop.StateDir)
 	if err != nil {
@@ -409,7 +340,6 @@ func (t *tick) cancelLaneRetry(ls adapter.LaneStopper, id string) (bool, error) 
 	return ls.CancelLaneRetry(ctx, id)
 }
 
-// laneErrorClass is a failed lane command's class from a structured source.
 func laneErrorClass(err error) string {
 	var e *adapter.LaneStopError
 	if errors.As(err, &e) && e.Class != "" {
@@ -418,11 +348,6 @@ func laneErrorClass(err error) string {
 	return "failed"
 }
 
-// otherLoopLane reports whether another keepgoing loop supervises the lane,
-// by the session records every loop keeps, or holds its session claim now.
-// That loop's own stop is the way to stop it. unknown: that could not be
-// established (no session directory, or a record that cannot be read), and
-// the lane is left alone: it might be another loop's.
 func (t *tick) otherLoopLane(id string) (other, unknown bool) {
 	dir, err := t.sessionDirectory()
 	if err != nil {
@@ -445,9 +370,6 @@ func (t *tick) otherLoopLane(id string) (other, unknown bool) {
 	return false, false
 }
 
-// reportLaneStop sends the one report of a stop that covered the lanes, when
-// the walk is finished. It is recorded before it is sent, so a check killed
-// while sending it does not send it again.
 func (t *tick) reportLaneStop(rec *state.LaneStop) {
 	if rec.Outcome == "incomplete" || rec.Reported || t.laneStopReportRecorded || t.opts.DryRun {
 		rec.Reported = rec.Reported || t.laneStopReportRecorded
@@ -505,37 +427,20 @@ func (t *tick) reportLaneStop(rec *state.LaneStop) {
 	t.report("stop", text, map[string]any{"target": t.res.Target, "parent": rec.Parent, "lanes": lanes})
 }
 
-// LaneCount is a read-only look at a loop's lanes: how many a stop that
-// covers the lanes would stop now. It is what a review offers.
 type LaneCount struct {
-	// Applicable: the loop's active target has lanes at all (a BB thread).
-	Applicable bool
-	// Running counts the lanes, within the stop's bounds, that are running or
-	// in error with a retry queued and are not another loop's.
-	Running int
-	// Complete: every listing inside the bounds was read and nothing was
-	// left out by them, so Running is the whole count and not a lower bound.
-	Complete bool
-	// Unreachable: bb could not be found from this process, configured or as
-	// the latest check recorded it. Nothing was counted.
+	Applicable  bool
+	Running     int
+	Complete    bool
 	Unreachable bool
-	// Queued counts the messages queued in lanes that have not started, or
-	// are idle: those a stop with --drop-queued would delete.
-	Queued int
+	Queued      int
 }
 
-// CountLanes walks the loop's lanes as a stop with --lanes would, with the
-// same bounds and rules, and stops nothing, records nothing and sends
-// nothing. It reads state.json and the session records, and runs bb's thread
-// list and thread show. opts supplies NewAdapter and SessionDir; their zero
-// values are the real ones.
 func CountLanes(ctx context.Context, cfg *config.Config, opts Options) LaneCount {
 	if opts.NewAdapter == nil {
 		opts.NewAdapter = factory.New
 	}
 	t := &tick{ctx: ctx, cfg: cfg, loop: cfg.Loop, fb: cfg.FallbackSet, opts: opts, now: time.Now().UTC(), res: &Result{}}
 	if opts.SessionDir == "" {
-		// Read-only: the claim directory is used as it is, not repaired.
 		if dir, _, err := session.Dir(); err == nil {
 			t.sessionDir = dir
 		}
@@ -564,7 +469,7 @@ func CountLanes(ctx context.Context, cfg *config.Config, opts Options) LaneCount
 	level, seen, budget := []string{root}, map[string]bool{root: true}, decide.LaneStopMaxThreads
 	for depth := 1; len(level) > 0; depth++ {
 		if depth > decide.LaneStopMaxDepth || budget <= 0 {
-			out.Complete = false // something may be below the bounds
+			out.Complete = false
 			break
 		}
 		var next []string
