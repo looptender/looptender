@@ -283,6 +283,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return memoryCommand(e, rest)
 	case "cortex":
 		return cortexCommand(e, rest)
+	case "ask-tools":
+		return askToolsCommand(e, rest)
 	case "registry":
 		return registryCommand(e, rest)
 	case "inbox":

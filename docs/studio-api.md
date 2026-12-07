@@ -66,6 +66,10 @@ scoped to `/s/<segment>/`, obtained once from the one-time opening address.
   for grants.
 - `form`: the session's value for the `X-Keepgoing-Form` header of a
   `prepare`; absent when `changes` is `off`.
+- `ask`: present only for a person's own session on a panel a person
+  started: `state` is `off`, `no_route`, `ready`, `answering` or `at_limit`,
+  and `route` names the first route as model and account, for example
+  `Haiku 5.5 · Example A`. See [Ask](#ask).
 
 ## Snapshot
 
@@ -437,6 +441,31 @@ Rules:
 In-process, a core that serves this also implements Studio's optional
 `SkillsBackend` interface, `Skills(ctx, identifiers bool)`, returning the
 same JSON.
+
+## Ask
+
+[Ask](ask.md) answers a person's own session only: every path below is `403`
+for a session no person opened, for a panel a BB thread or supervised loop
+started, and for Studio pages served from a directory. `POST` requests carry
+the session's `X-Keepgoing-Form` value and a JSON body; unknown fields are
+refused.
+
+| Path | What |
+| --- | --- |
+| `GET api/v2/ask` | status: `state`, `route`, `today`, `perDay`, `resetsAt`, questions per account today, whether history is kept |
+| `GET api/v2/ask/settings` | the config (routes, caps, retention), the accounts Ask can answer on with their models and weekly room, and a suggested route |
+| `POST api/v2/ask/settings` | `{"config": {...}}`; a person changes routes, caps or retention |
+| `POST api/v2/ask` | `{"question": "...", "conversation": "<id>"}` asks; `{"conversation": "<id>", "larger": "<exchange id>"}` reruns an answer on the next route. Returns `202` with `conversation` and `exchange` ids; `409` when Ask is off, `429` when it is answering or at its daily cap |
+| `GET api/v2/ask/<conversation>` | the conversation as stored |
+| `GET api/v2/ask/<conversation>/events` | server-sent events: `conversation` first, then `exchange` when an answer finishes |
+| `POST api/v2/ask/<conversation>/stop` | stops the running turn |
+| `POST api/v2/ask/clear` | deletes all history |
+
+An exchange has `question`, `route` (`account`, `label`, `provider`,
+`model`, `effort`), `outcome` (`answering`, `answered`, `limit`, `refused`,
+`unknown`, `tool_cap`, `time_cap`, `stopped`, `unavailable`), `answer`
+(`parts` of `t`, `loop`, `record` or `account`, and `sources` of `call`,
+`label` and `readAt`), `toolCalls` and `usage`.
 
 ## Errors
 
