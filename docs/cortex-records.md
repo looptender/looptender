@@ -253,20 +253,10 @@ omission count and trailing lines. `--max-bytes` bounds the compact bytes.
 `packet`, and refuses `--json` (`packet --json` is the host-facing form).
 
 No supersession chain is collapsed: superseded records stay in the packet, as
-in v3. The form has been measured, not tried: on the fictional fixtures below
-it is 54–60% smaller than packet v3 in bytes and 54–58% smaller in an approximate token count
-(a documented pre-tokenizer proxy in `compact_test.go`, not a provider count),
-and no model has read it. Whether a model reads it as correctly as packet v3 is
-the next, separate test.
-
-| Fictional fixture (205 records, 7 files) | v3 bytes | compact bytes | v3 ~tokens | compact ~tokens | saving (tokens) |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| coordination scope | 32,689 | 14,774 | 9,667 | 4,467 | 53.8% |
-| staging scope | 40,891 | 16,401 | 12,213 | 5,162 | 57.7% |
-| shelf-loads scope | 36,187 | 15,510 | 10,775 | 4,773 | 55.7% |
-| shelf-loads, obligation elsewhere | 35,603 | 15,305 | 10,599 | 4,698 | 55.7% |
-| billing scope | 34,353 | 14,944 | 10,179 | 4,558 | 55.2% |
-| all five | 179,723 | 76,934 | 53,433 | 23,658 | 55.7% |
+in v3. No model has read the compact form. Its size has been compared with
+packet v3 only on fictional fixtures with an approximate token count, not with
+a model, so this page makes no saving claim. Whether a model reads it as
+correctly as packet v3, and what it is billed for it, is a separate pilot.
 
 ### Cross-scope records: `appliesTo`
 

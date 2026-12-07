@@ -64,11 +64,12 @@ rendering of a selected packet, built from the live `cortex-record` blocks
 through `cortexrecords`, so there is one record system.
 
 Step 1 is the [compact packet](cortex-records.md#compact-packets-packet-compact-unreleased-source)
-(`--format packet-compact`): it decodes to the exact packet v3 bytes or refuses,
-and on the fictional selection fixtures it is about 55% smaller than packet v3
-in an approximate token count, above the 30% bar set for continuing. The next
-step is one bounded, predeclared batch comparing packet v3 with the compact form
-on the same scenarios; correctness in the compact arm must match packet v3.
+(`--format packet-compact`): it decodes to the exact packet v3 bytes or refuses.
+Its size was compared with packet v3 only in approximate tokens on fictional
+fixtures, not with a model, and that is no saving claim. The next step is one
+bounded, predeclared pilot comparing packet v3 with the compact form on the same
+scenarios, reporting billed usage per session and whether the agent acts
+correctly; a pilot of that size is not a finding.
 Collapsing supersession chains before rendering is not part of step 1.
 
 ## Qualify delivery independently
