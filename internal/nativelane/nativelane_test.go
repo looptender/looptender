@@ -57,8 +57,9 @@ func TestLoadRefusesWhatThisBuildCannotRead(t *testing.T) {
 	os.MkdirAll(Dir(dir), 0o700)
 	target := filepath.Join(dir, "elsewhere.json")
 	os.WriteFile(target, []byte(`{"version":1,"lanes":[]}`), 0o600)
-	os.Symlink(target, filepath.Join(Dir(dir), fileName))
-	if _, _, err := Load(dir); !errors.Is(err, ErrRecord) {
+	if err := os.Symlink(target, filepath.Join(Dir(dir), fileName)); err != nil {
+		t.Logf("symbolic links unavailable here, case not run: %v", err)
+	} else if _, _, err := Load(dir); !errors.Is(err, ErrRecord) {
 		t.Errorf("symlink: %v", err)
 	}
 	if f, exists, err := Load(t.TempDir()); exists || err != nil || f.Version != Version || len(f.Lanes) != 0 {
