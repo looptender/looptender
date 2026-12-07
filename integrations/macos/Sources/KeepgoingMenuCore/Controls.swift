@@ -228,8 +228,9 @@ public enum ConfirmationBuilder {
 
     public static func current(_ review: Review, now: Date) -> Bool { now < review.expiresAt }
 
-    public static func openWithControls(_ status: PanelStatus) -> Confirmation? {
+    public static func openWithControls(_ status: PanelStatus, accountID: String) -> Confirmation? {
         guard let raw = status.exposure, let exposure = Contract.panelAuthority(raw) else { return nil }
+        guard MenuBuilder.arguments(.openAccountWithChanges(id: accountID)) != nil else { return nil }
         if status.runningInFullMode { return nil }
         let restart = status.requiresManagementRestart
         let what = exposure + " Opening does not sign in or run a model probe. Stop the Panel Page turns management off."
@@ -237,6 +238,6 @@ public enum ConfirmationBuilder {
             messageText: restart ? "Restart the panel for management?" : "Open the management panel?",
             informativeText: restart ? "The current panel is stopped first; pages open on it will disconnect. " + what : what,
             buttons: [ConfirmButton(title: "Cancel", destructive: false, command: nil),
-                      ConfirmButton(title: restart ? "Restart for Management" : "Open Management Panel", destructive: false, command: .openPanelWithChanges)])
+                      ConfirmButton(title: restart ? "Restart for Management" : "Open Management Panel", destructive: false, command: .openAccountWithChanges(id: accountID))])
     }
 }

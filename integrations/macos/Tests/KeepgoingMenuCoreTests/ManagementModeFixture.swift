@@ -23,13 +23,13 @@ enum ManagementModeFixture {
             for running in [false, true] {
                 for changes: Any? in [nil, false, true] {
                     let value = try status(mode: mode, running: running, changes: changes)
-                    let confirmation = ConfirmationBuilder.openWithControls(value)
+                    let confirmation = ConfirmationBuilder.openWithControls(value, accountID: id)
                     let reuse = running && (mode as? String) == "all"
                     try require(value.runningInFullMode == reuse && value.requiresManagementRestart == (running && !reuse), "Launcher restart/reuse plan must use the exact mode")
                     try require((confirmation == nil) == reuse, "Only a running explicit all mode may skip confirmation")
                     if let confirmation {
                         try require(confirmation.defaultButton.command == nil && confirmation.buttons.first?.title == "Cancel", "Cancel must remain default")
-                        try require(confirmation.buttons.count == 2 && !confirmation.buttons[1].destructive && confirmation.buttons[1].command == .openPanelWithChanges, "Management must use the existing confirmed launcher")
+                        try require(confirmation.buttons.count == 2 && !confirmation.buttons[1].destructive && confirmation.buttons[1].command == .openAccountWithChanges(id: id), "Management must use the existing confirmed launcher")
                         try require(confirmation.informativeText.contains(exposure), "Complete authority disclosure lost")
                         try require(confirmation.informativeText.contains("Opening does not sign in or run a model probe."), "Opening must not imply sign-in/probe")
                         try require(confirmation.informativeText.contains("current panel is stopped first") == running, "Restart warning must describe any weaker/unknown running panel")
@@ -45,12 +45,8 @@ enum ManagementModeFixture {
         let list = try Contract.panelList(Data(listJSON.utf8), exit: 0)
         let now = Contract.date("2030-03-04T12:00:00Z")!
         let withAuthority = MenuBuilder.build(.read(list, at: now), now: now, panel: try status(mode: "controls"))
-        try require(withAuthority.rows.first?.command == .openStudio, "Ordinary loop-controls entry removed")
-        try require(withAuthority.rows.filter { $0.command == .openPanelWithChanges }.map(\.title) == ["Open Management Panel…"], "Management entry absent/ambiguous")
-        for missing in [nil, try status(disclosure: nil)] {
-            let menu = MenuBuilder.build(.read(list, at: now), now: now, panel: missing)
-            try require(!menu.rows.contains { $0.command == .openPanelWithChanges }, "Missing disclosure must not offer management upgrade")
-        }
+        try require(withAuthority.rows.first?.command == .openStudio, "Studio entry must stay first")
+        try require(!withAuthority.rows.contains { $0.title.contains("Management") }, "Top-level management button must be removed")
         let account = MenuBuilder.quotaRows(list.accountQuotas, now: now)[0]
         try require(account.submenu.compactMap(\.command) == [.openAccount(id: id), .connectAccount(id: id)], "Keep view navigation separate from confirmed account management")
         let manage = account.submenu.first { $0.command == .connectAccount(id: id) }

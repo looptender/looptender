@@ -463,7 +463,27 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 					}
 				}
 				if order, err := accounts.LoadOrder(dir); err == nil {
-					accounts.SortCards(&view, accounts.Ordered(f, order))
+					ordered := accounts.Ordered(f, order)
+					accounts.SortCards(&view, ordered)
+					handles := make([]string, 0, len(ordered))
+					for _, id := range ordered {
+						if h := f.Handle(id); h != "" {
+							handles = append(handles, h)
+						}
+					}
+					result.accountOrder = handles
+				}
+				if routing, err := accounts.LoadRouting(dir); err == nil {
+					result.accountDefaultRouteOrder = routing.DefaultRouteOrder
+				}
+				if reserves, err := accounts.LoadReserves(dir); err == nil {
+					byHandle := make(map[string]int, len(reserves.Reserves))
+					for id, pct := range reserves.Reserves {
+						if h := f.Handle(id); h != "" {
+							byHandle[h] = pct
+						}
+					}
+					result.accountReserves = byHandle
 				}
 			}
 		}

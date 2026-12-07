@@ -358,6 +358,26 @@
         "usageBurn": {
           "type": "string",
           "description": "The usage watch's words while the weekly window runs out before it resets."
+        },
+        "routeMode": {
+          "type": "string",
+          "enum": [
+            "standard",
+            "own",
+            "none"
+          ],
+          "description": "Whether the loop follows the standard route list (standard), keeps its own fallbacks.yaml (own), or has no other routes (none)."
+        },
+        "routeCan": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "follow_standard",
+              "own"
+            ]
+          },
+          "description": "Route-mode transitions the loop supports via POST api/v2/loops/<key>/prepare and confirm."
         }
       }
     },
@@ -451,6 +471,13 @@
         "warning": {
           "type": "string",
           "description": "Set when several loops share a window that is running out."
+        },
+        "reservePercent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50,
+          "multipleOf": 5,
+          "description": "Personal usage reserve percentage (0-50 in 5% steps) configured for this account; omitted when 0."
         }
       }
     },
@@ -507,6 +534,10 @@
             },
             "complete": {
               "type": "boolean"
+            },
+            "defaultRouteOrder": {
+              "type": "boolean",
+              "description": "True when the Accounts page priority order is linked to the standard route list (routes.yaml)."
             },
             "items": {
               "type": "array",
