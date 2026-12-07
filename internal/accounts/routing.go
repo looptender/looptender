@@ -202,6 +202,9 @@ func SetDefaultRouteOrder(dir string, enabled bool, who ReserveChanger, at time.
 	if checkDir(dir) != nil || !who.valid() || at.IsZero() {
 		return false, false, ErrInvalid
 	}
+	if who.Caller != "person" {
+		return false, false, ErrPersonRequired
+	}
 	if checkFile(filepath.Join(dir, "account-routing.lock")) != nil {
 		return false, false, ErrInvalid
 	}

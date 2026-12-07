@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -148,10 +149,16 @@ func studioAccountRefused(text string) panelChangeReply {
 func (c *panelChanges) planProjectedStandardRoutes(order []string) (*routeChangeRequest, []dockText, int, *panelResult) {
 	path, err := config.StandardRoutesPath()
 	if err != nil {
-		return nil, nil, 0, nil
+		return nil, nil, 0, &panelResult{Outcome: "refused", Text: "The standard route list cannot be used (" + config.RoutesProblem(err) + "). Nothing was changed."}
 	}
 	std, err := config.LoadRoutes(path)
-	if err != nil || std == nil || len(std.Routes) == 0 {
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil, 0, nil
+	}
+	if err != nil {
+		return nil, nil, 0, &panelResult{Outcome: "refused", Text: "The standard route list could not be read (" + config.RoutesProblem(err) + "). Nothing was changed."}
+	}
+	if std == nil || len(std.Routes) == 0 {
 		return nil, nil, 0, nil
 	}
 	projected := accounts.ProjectRouteOrder(order, std.Routes)
@@ -377,6 +384,9 @@ func (c *panelChanges) confirmStudioAccount(session, action, value string) panel
 			}
 		}
 		if _, _, err := accounts.SetDefaultRouteOrder(dir, review.afterDefault, review.who, now); err != nil {
+			if review.routeReq != nil {
+				return studioAccountRefused("The standard route list was updated, but the account routing setting could not be saved. Inspect routes.yaml and review again.")
+			}
 			if errors.Is(err, lock.ErrHeld) {
 				return studioAccountRefused("Another routing change is running. Try again.")
 			}
@@ -391,6 +401,15 @@ func (c *panelChanges) confirmStudioAccount(session, action, value string) panel
 	case studioActionAccountOrder:
 		if !person {
 			return studioAccountRefused("Only a person can reorder accounts. Nothing was changed.")
+		}
+		cat, err := accounts.Load(dir)
+		if err != nil {
+			return studioAccountRefused("The accounts catalog could not be read. Nothing was changed.")
+		}
+		for _, id := range review.resolvedIDs {
+			if accounts.Find(&cat, id) == nil {
+				return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "The account list changed since this review. Read it again, then reorder again.", Retry: true}}
+			}
 		}
 		routing, err := accounts.LoadRouting(dir)
 		if err != nil {
@@ -409,6 +428,9 @@ func (c *panelChanges) confirmStudioAccount(session, action, value string) panel
 			}
 		}
 		if _, err := accounts.SetOrder(dir, review.resolvedIDs); err != nil {
+			if review.routeReq != nil {
+				return studioAccountRefused("The standard route list was updated, but display-order.json could not be saved. Inspect Accounts and review again.")
+			}
 			switch {
 			case errors.Is(err, lock.ErrHeld):
 				return studioAccountRefused("Another order change is running. Try again.")
@@ -418,8 +440,11 @@ func (c *panelChanges) confirmStudioAccount(session, action, value string) panel
 			return studioAccountRefused("The account order could not be saved.")
 		}
 		c.reader.forget()
-		if review.beforeDefault {
+		if review.beforeDefault && review.routeReq != nil {
 			return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Account priority order saved and projected to the standard route list."}}
+		}
+		if review.beforeDefault {
+			return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Account priority order saved. The standard route list needed no change."}}
 		}
 		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Order saved. " + accountOrderNote}}
 
@@ -495,7 +520,7 @@ func (c *panelChanges) serveStudioLoopRoute(w http.ResponseWriter, r *http.Reque
 }
 
 func (c *panelChanges) prepareStudioLoopRoute(session, key, action string) panelChangeReply {
-	if !c.personOpened(session) {
+	if c.studioAccountWho(session).Caller != "person" {
 		return studioAccountRefused("Only a person can change whether a loop follows the default route list: open the panel from an ordinary terminal outside BB. Nothing was changed.")
 	}
 	entry, _, _, ok := panelEntry(c.registry, key)
@@ -557,7 +582,7 @@ func (c *panelChanges) confirmStudioLoopRoute(session, key, action, value string
 	if !ok || f.session != session || f.key != key || f.action != action || f.studioLoopRoute == nil || !c.now().Before(f.expires) {
 		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This review expired, was already used, or belongs to another page. Review again; nothing was changed.", Retry: true}}
 	}
-	if !c.personOpened(session) {
+	if c.studioAccountWho(session).Caller != "person" {
 		return studioAccountRefused("Only a person can change whether a loop follows the default route list. Nothing was changed.")
 	}
 	review := f.studioLoopRoute

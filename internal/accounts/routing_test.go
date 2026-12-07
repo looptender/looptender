@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -113,6 +114,10 @@ func TestAccountRoutingToggle(t *testing.T) {
 		t.Fatalf("default LoadRouting: %+v, %v", rf, err)
 	}
 	person := ReserveChanger{By: "person", Caller: "person", Via: "panel"}
+	agent := ReserveChanger{By: "thread thr_example", Caller: "bb_thread", Via: "panel"}
+	if _, _, err := SetDefaultRouteOrder(dir, true, agent, now); !errors.Is(err, ErrPersonRequired) {
+		t.Fatalf("non-person toggle: got %v, want ErrPersonRequired", err)
+	}
 	before, after, err := SetDefaultRouteOrder(dir, true, person, now)
 	if err != nil || before || !after {
 		t.Fatalf("enable: %v->%v err=%v", before, after, err)
@@ -121,9 +126,33 @@ func TestAccountRoutingToggle(t *testing.T) {
 	if err != nil || !rf.DefaultRouteOrder || rf.Caller != "person" {
 		t.Fatalf("loaded after enable: %+v, %v", rf, err)
 	}
+	if runtime.GOOS != "windows" {
+		st, err := os.Stat(filepath.Join(dir, RoutingFileName))
+		if err != nil || st.Mode().Perm() != 0o600 {
+			t.Fatalf("routing file mode = %v err=%v, want 0600", st, err)
+		}
+		if err := os.Chmod(filepath.Join(dir, RoutingFileName), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadRouting(dir); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("world-readable routing file should fail: got %v", err)
+		}
+		if err := os.Chmod(filepath.Join(dir, RoutingFileName), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	before, after, err = SetDefaultRouteOrder(dir, false, person, now.Add(time.Minute))
 	if err != nil || !before || after {
 		t.Fatalf("disable: %v->%v err=%v", before, after, err)
+	}
+	target := filepath.Join(dir, "other.json")
+	if err := os.WriteFile(target, []byte(`{"schemaVersion":1,"reserves":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(dir, ReservesFileName)); err == nil {
+		if _, err := LoadReserves(dir); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("symlinked reserves file should fail: got %v", err)
+		}
 	}
 }
 

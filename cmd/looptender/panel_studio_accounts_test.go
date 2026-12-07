@@ -384,3 +384,146 @@ func TestStudioLoopRouteOwnAndFollowStandard(t *testing.T) {
 	}
 	_ = time.Second
 }
+
+func TestStudioLoopRouteRefusesSupervisedAndOwningBBThread(t *testing.T) {
+	w, _, _, hA, hB, cfgPath := setupStudioAccountsFixture(t, true, true)
+	cfg, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := control.Save(cfg.Loop.StateDir, control.File{Enabled: true, Ownership: &control.Ownership{ThreadID: "thr_example_owner", Generation: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	infoRec := w.request(http.MethodGet, studioAPIPrefix, "", nil)
+	var info studioInfo
+	_ = json.Unmarshal(infoRec.Body.Bytes(), &info)
+	snapRec := w.request(http.MethodGet, studioSnapshotPath, "", nil)
+	var snap studioSnapshot
+	_ = json.Unmarshal(snapRec.Body.Bytes(), &snap)
+	loopKey := snap.Loops[0].Key
+	withForm := func(v string) func(*http.Request) {
+		return func(r *http.Request) { r.Header.Set(panelFormHeader, v) }
+	}
+
+	w.h.changes.supervised = true
+	w.h.changes.caller = ""
+	w.h.changes.personSession = func(string) bool { return true }
+	for _, tc := range []struct {
+		path string
+		body string
+	}{
+		{studioLoopsPrefix + loopKey + "/prepare", `{"action":"own"}`},
+		{studioAccountsPrefix + "prepare", `{"action":"set_default_route_order","enabled":true}`},
+		{studioAccountsPrefix + "prepare", fmt.Sprintf(`{"action":"set_account_order","ids":[%q,%q]}`, hB, hA)},
+	} {
+		rec := w.request(http.MethodPost, tc.path, tc.body, withForm(info.Form))
+		var reply panelChangeReply
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &reply) != nil || reply.Result == nil || reply.Result.Outcome != "refused" {
+			t.Fatalf("supervised session must be refused on %s: %d %s", tc.path, rec.Code, rec.Body)
+		}
+	}
+
+	w.h.changes.supervised = false
+	w.h.changes.caller = "thr_example_owner"
+	for _, tc := range []struct {
+		path string
+		body string
+	}{
+		{studioLoopsPrefix + loopKey + "/prepare", `{"action":"own"}`},
+		{studioAccountsPrefix + "prepare", `{"action":"set_default_route_order","enabled":true}`},
+		{studioAccountsPrefix + "prepare", fmt.Sprintf(`{"action":"set_account_order","ids":[%q,%q]}`, hB, hA)},
+	} {
+		rec := w.request(http.MethodPost, tc.path, tc.body, withForm(info.Form))
+		var reply panelChangeReply
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &reply) != nil || reply.Result == nil || reply.Result.Outcome != "refused" {
+			t.Fatalf("owning BB thread must be refused on %s: %d %s", tc.path, rec.Code, rec.Body)
+		}
+	}
+
+	w.h.changes.caller = ""
+	w.h.changes.supervised = false
+	w.h.changes.personSession = func(string) bool { return true }
+	prep := w.request(http.MethodPost, studioLoopsPrefix+loopKey+"/prepare", `{"action":"own"}`, withForm(info.Form))
+	var reply panelChangeReply
+	if prep.Code != 200 || json.Unmarshal(prep.Body.Bytes(), &reply) != nil || reply.Preview == nil {
+		t.Fatalf("person prepare: %d %s", prep.Code, prep.Body)
+	}
+	w.h.changes.supervised = true
+	conf := w.request(http.MethodPost, studioLoopsPrefix+loopKey+"/confirm", `{"action":"own"}`, withForm(reply.Preview.Form))
+	reply = panelChangeReply{}
+	if conf.Code != 200 || json.Unmarshal(conf.Body.Bytes(), &reply) != nil || reply.Result == nil || reply.Result.Outcome != "refused" {
+		t.Fatalf("supervised confirm must be refused: %d %s", conf.Code, conf.Body)
+	}
+}
+
+func TestStudioAccountsRefusesCorruptStandardRoutesAndCatalogDrift(t *testing.T) {
+	w, acctDir, routesPath, hA, hB, _ := setupStudioAccountsFixture(t, true, true)
+	infoRec := w.request(http.MethodGet, studioAPIPrefix, "", nil)
+	var info studioInfo
+	_ = json.Unmarshal(infoRec.Body.Bytes(), &info)
+	withForm := func(v string) func(*http.Request) {
+		return func(r *http.Request) { r.Header.Set(panelFormHeader, v) }
+	}
+
+	if rec := w.request(http.MethodPost, studioAccountsPrefix+"prepare", `{"action":"set_default_route_order","enabled":true}`, withForm("wrong-csrf")); rec.Code != http.StatusForbidden {
+		t.Fatalf("wrong CSRF header should 403: got %d", rec.Code)
+	}
+	if rec := w.request(http.MethodPost, studioAccountsPrefix+"prepare", fmt.Sprintf(`{"action":"set_account_reserve","account":%q,"reservePercent":-5}`, hA), withForm(info.Form)); rec.Code != http.StatusBadRequest {
+		t.Fatalf("negative reserve should 400: got %d", rec.Code)
+	}
+
+	origRoutes, err := os.ReadFile(routesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(routesPath, []byte("version: [broken\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec := w.request(http.MethodPost, studioAccountsPrefix+"prepare", `{"action":"set_default_route_order","enabled":true}`, withForm(info.Form))
+	var reply panelChangeReply
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &reply) != nil || reply.Result == nil || reply.Result.Outcome != "refused" {
+		t.Fatalf("corrupt routes.yaml must refuse enable: %d %s", rec.Code, rec.Body)
+	}
+	if err := os.WriteFile(routesPath, origRoutes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	person := accounts.ReserveChanger{By: "person", Caller: "person", Via: "panel"}
+	if _, _, err := accounts.SetDefaultRouteOrder(acctDir, true, person, dockNow); err != nil {
+		t.Fatal(err)
+	}
+	prep := w.request(http.MethodPost, studioAccountsPrefix+"prepare", fmt.Sprintf(`{"action":"set_account_order","ids":[%q,%q]}`, hB, hA), withForm(info.Form))
+	reply = panelChangeReply{}
+	if prep.Code != 200 || json.Unmarshal(prep.Body.Bytes(), &reply) != nil || reply.Preview == nil {
+		t.Fatalf("reorder prepare: %d %s", prep.Code, prep.Body)
+	}
+	mismatch := w.request(http.MethodPost, studioAccountsPrefix+"confirm", `{"action":"set_default_route_order"}`, withForm(reply.Preview.Form))
+	var mmReply panelChangeReply
+	if mismatch.Code != 200 || json.Unmarshal(mismatch.Body.Bytes(), &mmReply) != nil || mmReply.Result == nil || mmReply.Result.Outcome != "review_again" {
+		t.Fatalf("mismatched action confirm should review_again: %d %s", mismatch.Code, mismatch.Body)
+	}
+
+	prep = w.request(http.MethodPost, studioAccountsPrefix+"prepare", fmt.Sprintf(`{"action":"set_account_order","ids":[%q,%q]}`, hB, hA), withForm(info.Form))
+	reply = panelChangeReply{}
+	if prep.Code != 200 || json.Unmarshal(prep.Body.Bytes(), &reply) != nil || reply.Preview == nil {
+		t.Fatalf("reorder prepare 2: %d %s", prep.Code, prep.Body)
+	}
+	if err := accounts.Update(acctDir, func(f *accounts.File) error {
+		f.Entries = f.Entries[:1]
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	conf := w.request(http.MethodPost, studioAccountsPrefix+"confirm", `{"action":"set_account_order"}`, withForm(reply.Preview.Form))
+	reply = panelChangeReply{}
+	if conf.Code != 200 || json.Unmarshal(conf.Body.Bytes(), &reply) != nil || reply.Result == nil || reply.Result.Outcome != "review_again" {
+		t.Fatalf("catalog drift before confirm must review_again: %d %s", conf.Code, conf.Body)
+	}
+	afterRoutes, err := os.ReadFile(routesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(afterRoutes) != string(origRoutes) {
+		t.Fatalf("routes.yaml was mutated despite catalog drift")
+	}
+}
