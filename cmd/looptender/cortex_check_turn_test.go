@@ -223,6 +223,13 @@ func TestCortexCheckTurnCore(t *testing.T) {
 			t.Fatalf("%v: hook mode must let the stop through, got %d %q", args, code, out)
 		}
 	}
+	code, out, _ = runCheckTurnWithStdin(t, "", "--text", checkTurnCommitted, "--since", since, "--slug", "example-svc", "--json")
+	if code != exitOK || !strings.Contains(out, `"checkedPaths":["`+f.memoryDir+`"]`) {
+		t.Fatalf("slug: %d %q", code, out)
+	}
+	if code, _, _ := runCheckTurnWithStdin(t, "", "--text", "x", "--since", since, "-c", "a.yaml", "--slug", "example-svc"); code != exitUsage {
+		t.Fatalf("-c with --slug: want usage exit, got %d", code)
+	}
 	elsewhere := t.TempDir()
 	if code, _, errOut := runCheckTurnWithStdin(t, "", "--text", checkTurnCommitted, "--since", since, "--project", elsewhere); code != exitFailed || !strings.Contains(errOut, "not registered") {
 		t.Fatalf("unregistered core: %d %q", code, errOut)
@@ -239,7 +246,7 @@ func TestCortexCheckTurnWorktreeFindsMainCheckout(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(worktree, ".git"), []byte("gitdir: "+gitdir+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	target, err := resolveCheckTurnTarget("", filepath.Join(worktree, "src"))
+	target, err := resolveCheckTurnTarget(checkTurnWhere{}, filepath.Join(worktree, "src"))
 	if err != nil || target.memoryDir != f.memoryDir {
 		t.Fatalf("worktree target: %+v %v", target, err)
 	}
@@ -259,6 +266,13 @@ func TestCortexHookPrintClaudeCode(t *testing.T) {
 	}
 	if code != exitOK || json.Unmarshal([]byte(out), &snippet) != nil || len(snippet.Hooks.Stop) != 1 || snippet.Hooks.Stop[0].Hooks[0].Command != "looptender cortex check-turn --hook claude-code-stop 2>/dev/null || true" {
 		t.Fatalf("snippet: %d %q", code, out)
+	}
+	code, out, _ = runCLIForCortexInitTest("cortex", "hook", "print", "claude-code", "--slug", "example-svc")
+	if code != exitOK || !strings.Contains(out, `"looptender cortex check-turn --hook claude-code-stop --slug example-svc 2>/dev/null || true"`) {
+		t.Fatalf("slug snippet: %d %q", code, out)
+	}
+	if code, _, _ := runCLIForCortexInitTest("cortex", "hook", "print", "claude-code", "--slug", "Bad Slug"); code != exitUsage {
+		t.Fatalf("bad slug: %d", code)
 	}
 	if code, _, _ := runCLIForCortexInitTest("cortex", "hook", "print", "other-harness"); code != exitUsage {
 		t.Fatalf("unknown harness: %d", code)

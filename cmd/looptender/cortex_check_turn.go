@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/turncheck"
 )
 
@@ -19,8 +20,8 @@ const (
 	exitUnrecordedTurn      = 3
 	checkTurnMaxInputBytes  = 16 << 20
 	checkTurnHookClaudeStop = "claude-code-stop"
-	cortexCheckTurnUsage    = "usage: looptender cortex check-turn [--text TEXT | --text-file FILE|-] [--message TEXT | --message-file FILE|-] --since RFC3339 [-c looptender.yaml | --project DIR] [--json]\n       looptender cortex check-turn --hook claude-code-stop [-c looptender.yaml | --project DIR]"
-	cortexHookUsage         = "usage: looptender cortex hook print claude-code [-c looptender.yaml]"
+	cortexCheckTurnUsage    = "usage: looptender cortex check-turn [--text TEXT | --text-file FILE|-] [--message TEXT | --message-file FILE|-] --since RFC3339 [-c looptender.yaml | --project DIR | --slug NAME] [--json]\n       looptender cortex check-turn --hook claude-code-stop [-c looptender.yaml | --project DIR | --slug NAME]"
+	cortexHookUsage         = "usage: looptender cortex hook print claude-code [-c looptender.yaml | --slug NAME]"
 )
 
 var checkTurnStdin io.Reader = os.Stdin
@@ -38,8 +39,14 @@ type claudeStopPayload struct {
 }
 
 type checkTurnOptions struct {
-	text, textFile, message, messageFile, since, cfgPath, project, hook string
-	asJSON                                                              bool
+	text, textFile, message, messageFile, since, hook string
+	where                                             checkTurnWhere
+	asJSON                                            bool
+}
+
+type checkTurnWhere struct {
+	cfgPath, project, slug string
+	projectSet, slugSet    bool
 }
 
 func parseCheckTurnArgs(args []string) (checkTurnOptions, error) {
@@ -51,19 +58,24 @@ func parseCheckTurnArgs(args []string) (checkTurnOptions, error) {
 	fl.StringVar(&o.message, "message", "", "the person's message that began the turn")
 	fl.StringVar(&o.messageFile, "message-file", "", "file holding the person's message, or - for standard input")
 	fl.StringVar(&o.since, "since", "", "when the turn began, RFC 3339")
-	fl.StringVar(&o.cfgPath, "c", "", "loop configuration naming the memory directory")
-	fl.StringVar(&o.project, "project", "", "project directory registered with cortex init (default: the working directory)")
+	fl.StringVar(&o.where.cfgPath, "c", "", "loop configuration naming the memory directory")
+	fl.StringVar(&o.where.project, "project", "", "project directory registered with cortex init")
+	fl.StringVar(&o.where.slug, "slug", "", "registered project slug")
 	fl.BoolVar(&o.asJSON, "json", false, "print JSON")
 	fl.StringVar(&o.hook, "hook", "", "run as a harness hook: claude-code-stop")
 	if err := fl.Parse(args); err != nil {
 		return o, err
 	}
-	if fl.NArg() != 0 || (o.cfgPath != "" && o.project != "") {
-		return o, errors.New("unexpected arguments")
+	fl.Visit(func(f *flag.Flag) {
+		o.where.projectSet = o.where.projectSet || f.Name == "project"
+		o.where.slugSet = o.where.slugSet || f.Name == "slug"
+	})
+	if fl.NArg() != 0 || (o.where.cfgPath != "" && (o.where.projectSet || o.where.slugSet)) {
+		return o, errors.New("give at most one of -c and --project/--slug")
 	}
 	if o.hook != "" {
 		if o.hook != checkTurnHookClaudeStop || o.text != "" || o.textFile != "" || o.message != "" || o.messageFile != "" || o.since != "" || o.asJSON {
-			return o, errors.New("hook mode takes only -c or --project")
+			return o, errors.New("hook mode takes only -c, --project or --slug")
 		}
 		return o, nil
 	}
@@ -120,7 +132,7 @@ func cortexCheckTurnCommand(e env, args []string) int {
 			return exitFailed
 		}
 	}
-	target, err := resolveCheckTurnTarget(o.cfgPath, o.project)
+	target, err := resolveCheckTurnTarget(o.where, "")
 	if err != nil {
 		e.errf("cortex check-turn: %v", err)
 		return exitFailed
@@ -147,7 +159,7 @@ func checkTurnHookFailOpen(e env, args []string) (code int) {
 	if err != nil {
 		return exitOK
 	}
-	claudeStopHook(e, o.cfgPath, o.project)
+	claudeStopHook(e, o.where)
 	return exitOK
 }
 
@@ -208,9 +220,9 @@ func quotedPhrases(phrases []string) string {
 	return strings.Join(q, ", ")
 }
 
-func claudeStopHook(e env, cfgPath, project string) {
-	raw, err := io.ReadAll(io.LimitReader(checkTurnStdin, checkTurnMaxInputBytes))
-	if err != nil {
+func claudeStopHook(e env, where checkTurnWhere) {
+	raw, ok := readClaudeCodeHookPayload(checkTurnStdin)
+	if !ok {
 		return
 	}
 	var p claudeStopPayload
@@ -228,10 +240,7 @@ func claudeStopHook(e env, cfgPath, project string) {
 	if len(turncheck.Commitments(text)) == 0 && len(turncheck.Corrections(turn.Person)) == 0 {
 		return
 	}
-	if project == "" && cfgPath == "" {
-		project = p.Cwd
-	}
-	target, err := resolveCheckTurnTarget(cfgPath, project)
+	target, err := resolveCheckTurnTarget(where, p.Cwd)
 	if err != nil {
 		return
 	}
@@ -262,11 +271,18 @@ func checkTurnBlockReason(r turncheck.Result, memoryDir string) string {
 		quotedPhrases(r.Phrases), memoryDir)
 }
 
-func resolveCheckTurnTarget(cfgPath, project string) (checkTurnTarget, error) {
-	if cfgPath != "" {
-		return checkTurnTargetFromConfig(cfgPath)
+func resolveCheckTurnTarget(where checkTurnWhere, cwd string) (checkTurnTarget, error) {
+	switch {
+	case where.cfgPath != "":
+		return checkTurnTargetFromConfig(where.cfgPath)
+	case where.projectSet || where.slugSet:
+		proj, err := resolveRegisteredCortexProject(where.project, where.projectSet, where.slug, where.slugSet)
+		if err != nil {
+			return checkTurnTarget{}, err
+		}
+		return checkTurnTarget{memoryDir: proj.MemoryDir, paths: []string{proj.MemoryDir}}, nil
 	}
-	return checkTurnTargetFromRegistry(project)
+	return checkTurnTargetFromRegistry(cwd)
 }
 
 func checkTurnTargetFromRegistry(project string) (checkTurnTarget, error) {
@@ -354,32 +370,27 @@ func cortexHookCommand(e env, args []string) int {
 	fl := flag.NewFlagSet("cortex hook print", flag.ContinueOnError)
 	fl.SetOutput(io.Discard)
 	cfgPath := fl.String("c", "", "loop configuration naming the memory directory")
-	if err := fl.Parse(args[2:]); err != nil || fl.NArg() != 0 {
+	slug := fl.String("slug", "", "registered project slug")
+	if err := fl.Parse(args[2:]); err != nil || fl.NArg() != 0 || (*cfgPath != "" && *slug != "") {
 		e.errf("%s", cortexHookUsage)
 		return exitUsage
 	}
 	command := "looptender cortex check-turn --hook " + checkTurnHookClaudeStop
-	if *cfgPath != "" {
+	switch {
+	case *cfgPath != "":
 		abs, err := filepath.Abs(*cfgPath)
 		if err != nil {
 			e.errf("cortex hook print: the configuration path cannot be resolved")
 			return exitUsage
 		}
 		command += " -c " + shellQuote(abs)
+	case *slug != "":
+		if !control.ValidCortexSlug(*slug) {
+			e.errf("cortex hook print: --slug must match [a-z0-9][a-z0-9-]{0,47}")
+			return exitUsage
+		}
+		command += " --slug " + *slug
 	}
 	command += " 2>/dev/null || true"
-	snippet := map[string]any{
-		"hooks": map[string]any{
-			"Stop": []any{
-				map[string]any{
-					"hooks": []any{
-						map[string]any{"type": "command", "command": command, "timeout": 10},
-					},
-				},
-			},
-		},
-	}
-	b, _ := json.MarshalIndent(snippet, "", "  ")
-	fmt.Fprintln(e.stdout, string(b))
-	return exitOK
+	return writeClaudeCodeHookSettings(e, claudeCodeHookSettings("Stop", "", command))
 }

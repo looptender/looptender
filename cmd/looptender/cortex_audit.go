@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	cortexAuditUsage      = "usage: looptender cortex audit turns --since DURATION|RFC3339 [-c looptender.yaml | --project DIR] [--transcripts DIR ...] [--max-cost-usd N] [--model MODEL] [--dry-run] [--json]"
+	cortexAuditUsage      = "usage: looptender cortex audit turns --since DURATION|RFC3339 [-c looptender.yaml | --project DIR | --slug NAME] [--transcripts DIR ...] [--max-cost-usd N] [--model MODEL] [--dry-run] [--json]"
 	turnAuditDefaultModel = "claude-haiku-5-5"
 )
 
@@ -46,8 +46,10 @@ func cortexAuditCommand(e env, args []string, nowFn func() time.Time) int {
 	fl := flag.NewFlagSet("cortex audit turns", flag.ContinueOnError)
 	fl.SetOutput(io.Discard)
 	sinceFlag := fl.String("since", "", "how far back to read turns: a duration such as 24h, or an RFC 3339 time")
-	cfgPath := fl.String("c", "", "loop configuration naming the memory directory")
-	project := fl.String("project", "", "project directory registered with cortex init (default: the working directory)")
+	var where checkTurnWhere
+	fl.StringVar(&where.cfgPath, "c", "", "loop configuration naming the memory directory")
+	fl.StringVar(&where.project, "project", "", "project directory registered with cortex init")
+	fl.StringVar(&where.slug, "slug", "", "registered project slug")
 	var dirs transcriptDirsFlag
 	fl.Var(&dirs, "transcripts", "a Claude Code projects directory to read (repeatable)")
 	maxCost := fl.Float64("max-cost-usd", turnaudit.DefaultMaxCostUSD, "stop sending turns once the model cost reaches this")
@@ -62,7 +64,11 @@ func cortexAuditCommand(e env, args []string, nowFn func() time.Time) int {
 		e.errf("cortex audit turns: %v\n%s", err, cortexAuditUsage)
 		return exitUsage
 	}
-	if fl.NArg() != 0 || *sinceFlag == "" || (*cfgPath != "" && *project != "") || strings.TrimSpace(*model) == "" {
+	fl.Visit(func(f *flag.Flag) {
+		where.projectSet = where.projectSet || f.Name == "project"
+		where.slugSet = where.slugSet || f.Name == "slug"
+	})
+	if fl.NArg() != 0 || *sinceFlag == "" || (where.cfgPath != "" && (where.projectSet || where.slugSet)) || strings.TrimSpace(*model) == "" {
 		e.errf("%s", cortexAuditUsage)
 		return exitUsage
 	}
@@ -76,7 +82,7 @@ func cortexAuditCommand(e env, args []string, nowFn func() time.Time) int {
 		e.errf("cortex audit turns: %v", err)
 		return exitUsage
 	}
-	target, err := resolveCheckTurnTarget(*cfgPath, *project)
+	target, err := resolveCheckTurnTarget(where, "")
 	if err != nil {
 		e.errf("cortex audit turns: %v", err)
 		return exitFailed

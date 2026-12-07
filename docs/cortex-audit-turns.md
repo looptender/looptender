@@ -21,8 +21,8 @@ model finds as proposals. It never writes a memory record.
    you use several. It keeps the turns that began within `--since` (a duration
    up to 744h, or an RFC 3339 time) in sessions whose working directory belongs
    to the project in the Cortex registry. The project is resolved as in
-   `check-turn`: `-c` for a loop's memory directory, otherwise `--project` or
-   the working directory. A turn repeated by a resumed or forked session counts
+   `check-turn`: `-c` for a loop's memory directory, `--project DIR` or
+   `--slug NAME` for a registered project, otherwise the working directory. A turn repeated by a resumed or forked session counts
    once.
 2. **Drops turns that saved something.** A turn is skipped when it wrote under
    the memory directory (an Edit or Write tool call, or a shell command that
@@ -76,9 +76,10 @@ reports; on a subscription it is the usage the call counts against, not money.
 whose wording is not on its phrase list, or a correction whose wording is not
 among its cues. `caughtByCheckTurn` is the rest: turns `check-turn` matched
 but nothing was saved, for example because its hook is not installed.
-`runs.jsonl` is where the planned lessons-loop usage report reads `misses`,
-for a miss rate of `misses` over `check-turn` detections plus `misses`; that
-report is not built yet, and a day with no run is unknown, not zero. A
+`runs.jsonl` is where the usage report is to read `misses`, for a miss rate
+of `misses` over `check-turn` detections plus `misses`. The current
+[`cortex usage report`](cortex-usage.md) does not read it yet, and a day with
+no run is unknown, not zero. A
 proposal's cue is a candidate wording for the phrase list.
 
 ## Running it daily
