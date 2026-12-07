@@ -5,7 +5,6 @@ import (
 	"time"
 )
 
-// hourly is an enabled fictional schedule firing at the top of every hour.
 func hourly(missed string, enabledAt time.Time) Schedule {
 	return Schedule{
 		ID: "sch_00000000000a", Trigger: Trigger{Kind: KindCron, Cron: "0 * * * *", Timezone: "UTC"},
@@ -32,9 +31,8 @@ func TestPlanOnTimeSlotFiresOnce(t *testing.T) {
 	if len(recs) != 0 || !through.Equal(utc("2026-12-07T10:00:30Z")) {
 		t.Fatalf("records %v through %s", states(recs), through)
 	}
-	// The same slot seen again (a second tick, a restart) is not fired again.
 	exists := func(id string) bool { return id == fire.ID }
-	s.EvaluatedThrough = utc("2026-12-07T09:30:00Z") // even with the cursor lost
+	s.EvaluatedThrough = utc("2026-12-07T09:30:00Z")
 	recs, fire, _ = plan(planInput{s: s, now: utc("2026-12-07T10:00:30Z"), exists: exists})
 	if fire != nil || len(recs) != 0 {
 		t.Fatalf("repeated slot: fire %+v records %v", fire, states(recs))
@@ -67,7 +65,6 @@ func TestPlanSkipPolicyRecordsLateSlotsWithoutRunning(t *testing.T) {
 	if got["sch_00000000000a@20261207T0100Z"] != "missed/late" || got["sch_00000000000a@20261207T0200Z"] != "missed/late" {
 		t.Fatalf("records = %v", got)
 	}
-	// Within the on-time window it fires.
 	_, fire, _ = plan(planInput{s: s, now: utc("2026-12-07T02:09:00Z"), exists: none})
 	if fire == nil {
 		t.Fatal("on-time slot did not fire")

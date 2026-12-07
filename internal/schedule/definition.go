@@ -16,7 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/textfile"
 )
 
-// Definition limits.
 const (
 	MaxNameLength  = 80
 	MaxPromptBytes = 256 << 10
@@ -26,10 +25,8 @@ const (
 	maxPathLength  = 4096
 )
 
-// Providers an owned schedule can run.
 var supportedProviders = map[string]bool{"claude-code": true, "codex": true}
 
-// Route is the part of a standard route a schedule runs.
 type Route struct {
 	ID         string `json:"id"`
 	Provider   string `json:"provider"`
@@ -38,10 +35,8 @@ type Route struct {
 	AccountDir string `json:"account_dir,omitempty"`
 }
 
-// RouteLookup finds a route in the standard route list.
 type RouteLookup func(id string) (Route, error)
 
-// StandardRoutes looks routes up in the person's standard route list.
 func StandardRoutes(id string) (Route, error) {
 	path, err := config.StandardRoutesPath()
 	if err != nil {
@@ -65,7 +60,6 @@ func checkRoute(r Route) error {
 	return nil
 }
 
-// ReadPrompt reads a prompt file and returns its bytes and SHA-256.
 func ReadPrompt(path string) ([]byte, string, error) {
 	if !filepath.IsAbs(path) || len(path) > maxPathLength {
 		return nil, "", errors.New("the prompt file must be an absolute path")
@@ -107,7 +101,6 @@ func checkName(name string) error {
 	return nil
 }
 
-// ParseTimeout reads a timeout, "" meaning the default.
 func ParseTimeout(s string) (time.Duration, error) {
 	if s == "" {
 		return DefaultTimeout, nil
@@ -119,13 +112,11 @@ func ParseTimeout(s string) (time.Duration, error) {
 	return d, nil
 }
 
-// Draft is what a person gives to add a schedule.
 type Draft struct {
 	Name, Route, PromptFile, Workdir, Missed, Timeout string
 	Trigger                                           Trigger
 }
 
-// New validates a draft and returns a disabled schedule.
 func New(d Draft, now time.Time, routes RouteLookup) (Schedule, error) {
 	s := Schedule{
 		Name: d.Name, Route: d.Route, PromptFile: d.PromptFile, Workdir: d.Workdir,
@@ -152,7 +143,7 @@ func New(d Draft, now time.Time, routes RouteLookup) (Schedule, error) {
 	if err := s.Trigger.Validate(now); err != nil {
 		return Schedule{}, err
 	}
-	rev, err := s.CurrentRevision(routes)
+	res, err := s.Resolve(routes)
 	if err != nil {
 		return Schedule{}, err
 	}
@@ -160,38 +151,47 @@ func New(d Draft, now time.Time, routes RouteLookup) (Schedule, error) {
 	if err != nil {
 		return Schedule{}, err
 	}
-	s.ID, s.Revision = id, rev
+	s.ID, s.Revision, s.PromptSHA256 = id, res.Revision, res.PromptSHA256
 	return s, nil
 }
 
-// CurrentRevision reads the prompt file and the route as they are now and
-// returns the revision they make with the rest of the definition. A change
-// to any of them gives another revision.
-func (s *Schedule) CurrentRevision(routes RouteLookup) (string, error) {
+type Resolved struct {
+	Revision     string `json:"revision"`
+	PromptSHA256 string `json:"prompt_sha256"`
+	PromptBytes  int    `json:"prompt_bytes"`
+	Prompt       []byte `json:"-"`
+	Route        Route  `json:"route"`
+}
+
+func (s Schedule) Resolve(routes RouteLookup) (Resolved, error) {
 	if err := checkWorkdir(s.Workdir); err != nil {
-		return "", err
+		return Resolved{}, err
 	}
-	_, digest, err := ReadPrompt(s.PromptFile)
+	prompt, digest, err := ReadPrompt(s.PromptFile)
 	if err != nil {
-		return "", err
+		return Resolved{}, err
 	}
 	r, err := routes(s.Route)
 	if err != nil {
-		return "", err
+		return Resolved{}, err
 	}
 	if err := checkRoute(r); err != nil {
-		return "", err
+		return Resolved{}, err
 	}
-	s.PromptSHA256 = digest
-	return revisionOf(*s, r), nil
+	return Resolved{Revision: revisionOf(s, digest, r), PromptSHA256: digest, PromptBytes: len(prompt), Prompt: prompt, Route: r}, nil
 }
 
-func revisionOf(s Schedule, r Route) string {
+func (s Schedule) CurrentRevision(routes RouteLookup) (string, error) {
+	res, err := s.Resolve(routes)
+	return res.Revision, err
+}
+
+func revisionOf(s Schedule, digest string, r Route) string {
 	raw, _ := json.Marshal(struct {
 		Name, PromptFile, PromptSHA256, Workdir, Missed, Timeout string
 		Trigger                                                  Trigger
 		Route                                                    Route
-	}{s.Name, s.PromptFile, s.PromptSHA256, s.Workdir, s.Missed, s.Timeout, s.Trigger, r})
+	}{s.Name, s.PromptFile, digest, s.Workdir, s.Missed, s.Timeout, s.Trigger, r})
 	sum := sha256.Sum256(raw)
 	return "r" + hex.EncodeToString(sum[:8])
 }

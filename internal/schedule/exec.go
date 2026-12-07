@@ -14,20 +14,13 @@ import (
 	"github.com/looptender/looptender/internal/envvar"
 )
 
-// maxOutputBytes bounds the output kept to read the structured result.
 const maxOutputBytes = 8 << 20
 
-// ProcessExecutor runs a route's provider in headless mode, one fresh
-// session per attempt, through the runner's provider specification.
 type ProcessExecutor struct {
-	// Dir holds private prompt files for providers that read the prompt
-	// from a file.
 	Dir string
-	// cli overrides a provider's executable, for tests.
 	cli map[string]string
 }
 
-// command is what one attempt runs.
 type command struct {
 	argv  []string
 	env   []string
@@ -35,8 +28,6 @@ type command struct {
 	spec  *runner.Spec
 }
 
-// buildCommand turns a job into a command. promptFile is the private file
-// holding the prompt, for providers that read one.
 func (p ProcessExecutor) buildCommand(job Job, promptFile string, base []string) (command, error) {
 	spec, ok := runner.SpecForProvider(job.Route.Provider)
 	if !ok || !supportedProviders[job.Route.Provider] {
@@ -75,7 +66,6 @@ func (b *boundedBuffer) Write(p []byte) (int, error) {
 	return b.buf.Write(p)
 }
 
-// Run runs one attempt.
 func (p ProcessExecutor) Run(ctx context.Context, job Job, started func(pid int) error) Result {
 	var promptFile string
 	if spec, ok := runner.SpecForProvider(job.Route.Provider); ok && spec.Prompt == runner.PromptFile {
@@ -107,7 +97,7 @@ func (p ProcessExecutor) Run(ctx context.Context, job Job, started func(pid int)
 	}
 	var out boundedBuffer
 	cmd.Stdout = &out
-	cmd.Stderr = nil // never read: it may hold prose
+	cmd.Stderr = nil
 	ownProcessGroup(cmd)
 	cmd.WaitDelay = 10 * time.Second
 	if err := cmd.Start(); err != nil {
@@ -138,7 +128,7 @@ func (p ProcessExecutor) Run(ctx context.Context, job Job, started func(pid int)
 	}
 	res.ExitCode = &code
 	if out.over {
-		return res // too much output: nothing is read from it
+		return res
 	}
 	reading := c.spec.Read(runner.Status{ExitCodeKnown: true, Phase: runner.Finished, ExitCode: code, Stdout: out.buf.Bytes()})
 	res.Completed = reading.Completed && code == 0

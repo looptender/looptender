@@ -48,9 +48,7 @@ func TestCronNext(t *testing.T) {
 		{"star day of week means day of month only", "0 0 13 * *", "UTC", "2026-12-13T01:00:00Z", "2027-01-13T00:00:00Z"},
 		{"29 February", "0 0 29 2 *", "UTC", "2026-12-07T00:00:00Z", "2028-02-29T00:00:00Z"},
 		{"half-hour zone", "0 9 * * *", "Asia/Kolkata", "2026-12-07T00:00:00Z", "2026-12-07T03:30:00Z"},
-		// 02:30 does not exist in New York on 8 March 2026: no fire that day.
 		{"daylight-saving gap is not fired", "30 2 * * *", "America/New_York", "2026-03-07T12:00:00Z", "2026-03-09T06:30:00Z"},
-		// 01:30 occurs twice on 1 November 2026: fire at the first only.
 		{"repeated hour fires first instant", "30 1 * * *", "America/New_York", "2026-10-31T12:00:00Z", "2026-11-01T05:30:00Z"},
 		{"repeated hour does not fire again", "30 1 * * *", "America/New_York", "2026-11-01T05:30:00Z", "2026-11-02T06:30:00Z"},
 	}
@@ -84,15 +82,15 @@ func TestCronThatNeverFires(t *testing.T) {
 func TestTriggerValidation(t *testing.T) {
 	now := utc("2026-12-07T10:00:00Z")
 	bad := []Trigger{
-		{Kind: KindCron, Cron: "*/5 * * * *", Timezone: "UTC"},            // too often
-		{Kind: KindCron, Cron: "0,10 9 * * *", Timezone: "Europe/Berlin"}, // two fires 10 minutes apart
-		{Kind: KindCron, Cron: "0 9 * * *"},                               // no zone
+		{Kind: KindCron, Cron: "*/5 * * * *", Timezone: "UTC"},
+		{Kind: KindCron, Cron: "0,10 9 * * *", Timezone: "Europe/Berlin"},
+		{Kind: KindCron, Cron: "0 9 * * *"},
 		{Kind: KindCron, Cron: "0 9 * * *", Timezone: "Local"},
 		{Kind: KindCron, Cron: "0 9 * * *", Timezone: "EST"},
 		{Kind: KindCron, Cron: "0 9 * * *", Timezone: "Mars/Olympus"},
 		{Kind: KindEvery, Every: "10m", Anchor: now},
 		{Kind: KindEvery, Every: "90s", Anchor: now},
-		{Kind: KindEvery, Every: "1h"}, // no anchor
+		{Kind: KindEvery, Every: "1h"},
 		{Kind: KindEvery, Every: "1h", Anchor: now, Timezone: "UTC"},
 		{Kind: "sometimes"},
 	}
@@ -127,7 +125,6 @@ func TestIntervalFiresAreAnchoredInAbsoluteTime(t *testing.T) {
 			t.Fatalf("fire %d = %s, want %s", i, got[i], w)
 		}
 	}
-	// Exactly at a fire, the next is the one after.
 	got, _ = tr.NextFires(utc("2026-12-07T16:07:00Z"), 1)
 	if !got[0].Equal(utc("2026-12-07T22:07:00Z")) {
 		t.Fatalf("next after a fire = %s", got[0])

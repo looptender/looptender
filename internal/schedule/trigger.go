@@ -7,34 +7,25 @@ import (
 	"time"
 )
 
-// Trigger kinds.
 const (
 	KindCron  = "cron"
 	KindEvery = "every"
 )
 
-// Limits from the owned-schedules contract.
 const (
-	// MinSpacing is the shortest time allowed between two fires of one
-	// schedule. It also caps a schedule at 96 fires in any 24 hours.
-	MinSpacing = 15 * time.Minute
-	// OnTime is how late a slot may be and still count as on time.
-	OnTime = 10 * time.Minute
-	// spacingSample is how many upcoming fires are checked for spacing.
+	MinSpacing    = 15 * time.Minute
+	OnTime        = 10 * time.Minute
 	spacingSample = 500
 )
 
-// Trigger says when a schedule fires.
 type Trigger struct {
-	Kind     string `json:"kind"`
-	Cron     string `json:"cron,omitempty"`
-	Timezone string `json:"timezone,omitempty"`
-	// Every and Anchor: fires are Anchor + k*Every in absolute time.
-	Every  string    `json:"every,omitempty"`
-	Anchor time.Time `json:"anchor,omitempty"`
+	Kind     string    `json:"kind"`
+	Cron     string    `json:"cron,omitempty"`
+	Timezone string    `json:"timezone,omitempty"`
+	Every    string    `json:"every,omitempty"`
+	Anchor   time.Time `json:"anchor,omitempty"`
 }
 
-// compiled is a validated trigger ready to compute fires.
 type compiled struct {
 	cron   Cron
 	loc    *time.Location
@@ -91,7 +82,6 @@ func (t Trigger) compile() (compiled, error) {
 	return compiled{}, fmt.Errorf("trigger kind %q is not cron or every", t.Kind)
 }
 
-// next returns the first fire strictly after after.
 func (c compiled) next(after time.Time) (time.Time, bool) {
 	if c.kind == KindCron {
 		return c.cron.Next(after, c.loc)
@@ -103,8 +93,6 @@ func (c compiled) next(after time.Time) (time.Time, bool) {
 	return c.anchor.Add(k * c.every), true
 }
 
-// Validate checks the trigger and that its fires are at least MinSpacing
-// apart.
 func (t Trigger) Validate(now time.Time) error {
 	c, err := t.compile()
 	if err != nil {
@@ -127,7 +115,6 @@ func (t Trigger) Validate(now time.Time) error {
 	return nil
 }
 
-// NextFires returns up to n fires strictly after after.
 func (t Trigger) NextFires(after time.Time, n int) ([]time.Time, error) {
 	c, err := t.compile()
 	if err != nil {
@@ -145,7 +132,6 @@ func (t Trigger) NextFires(after time.Time, n int) ([]time.Time, error) {
 	return out, nil
 }
 
-// Location is the zone fires are shown in: the cron zone, or UTC.
 func (t Trigger) Location() *time.Location {
 	if c, err := t.compile(); err == nil && c.loc != nil {
 		return c.loc
@@ -153,8 +139,6 @@ func (t Trigger) Location() *time.Location {
 	return time.UTC
 }
 
-// slotsBetween returns the fires in (from, to], at most limit of them, and
-// how many there were in all (counting stops at countLimit).
 func (c compiled) slotsBetween(from, to time.Time, limit, countLimit int) ([]time.Time, int) {
 	var out []time.Time
 	n := 0
@@ -166,7 +150,7 @@ func (c compiled) slotsBetween(from, to time.Time, limit, countLimit int) ([]tim
 		if len(out) < limit {
 			out = append(out, f)
 		} else {
-			out = append(out[1:], f) // keep the latest
+			out = append(out[1:], f)
 		}
 		n++
 		at = f

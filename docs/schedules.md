@@ -16,7 +16,7 @@ schedule that another scheduler owns.
 looptender schedule add --name "Example digest" --route example-large \
   --prompt-file /private/example/digest.md --workdir /private/example/repo \
   --cron "0 9 * * 1-5" --timezone Europe/Berlin
-looptender schedule show sch_0123456789ab
+looptender schedule show sch_0123456789ab   # the route as resolved now, the prompt's size and SHA-256, the revision
 looptender schedule enable sch_0123456789ab --revision r0123456789abcdef
 ```
 
@@ -48,7 +48,10 @@ looptender schedule tick     # one pass, for any scheduler you already run
 One executor runs per state directory; a second one does nothing. Each
 occurrence starts one fresh headless session of the route's provider
 (`claude-code` or `codex`) in the working directory, with the route's account
-directory. One attempt runs at a time; nothing is retried.
+directory. One attempt runs at a time; nothing is retried. The agent runs in
+its own process group, so it can outlive an executor that died; on macOS and
+Linux no schedule runs while such an agent is still alive, until it ends or you
+reconcile its occurrence. Windows has no such check yet.
 
 ## Watch and act
 
@@ -63,10 +66,11 @@ looptender schedule reconcile sch_0123456789ab --occurrence OCC --outcome failed
 - `list` shows each schedule's state, next fire, last occurrence, any hold and
   the command that clears it, and whether an executor has run recently.
 - `run-now` queues one run for the executor's next pass; the same `--key`
-  twice is one run.
+  twice is one run while that run is still in history.
 - `disable` stops future fires; a run already going continues.
-- An executor that stopped mid-run leaves its occurrence **unknown**, and a
-  provider refusal or account restriction leaves it **held**. Either holds the
+- An executor that died or was stopped (a signal to `tick` or `daemon`)
+  mid-run leaves its occurrence **unknown**, and a provider refusal or account
+  restriction leaves it **held**. Either holds the
   schedule until you `reconcile` it with the outcome you found. Reconciling
   runs nothing.
 

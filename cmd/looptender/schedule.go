@@ -14,7 +14,6 @@ import (
 
 const scheduleUsage = "usage: schedule add|list|show|enable|disable|run-now|history|reconcile|tick|daemon [flags]"
 
-// Seams for tests: the clock, the route lookup and the executor.
 var (
 	scheduleNow      = func() time.Time { return time.Now().UTC() }
 	scheduleRoutes   = schedule.RouteLookup(schedule.StandardRoutes)
@@ -66,7 +65,6 @@ func scheduleFlags(name string) *flag.FlagSet {
 	return fs
 }
 
-// parseWithID parses flags that may come before or after one ID argument.
 func parseWithID(e env, fs *flag.FlagSet, args []string) (string, bool) {
 	var id string
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
@@ -171,11 +169,11 @@ func printFires(e env, s schedule.Schedule, fires []time.Time) {
 	}
 }
 
-// scheduleView is one schedule as list and show report it.
 type scheduleView struct {
 	schedule.Schedule
 	Enabled         bool                 `json:"enabled"`
 	CurrentRevision string               `json:"current_revision,omitempty"`
+	Resolved        *schedule.Resolved   `json:"resolved,omitempty"`
 	DefinitionError string               `json:"definition_error,omitempty"`
 	NextFire        *time.Time           `json:"next_fire,omitempty"`
 	NextFireBasis   string               `json:"next_fire_basis"`
@@ -194,11 +192,10 @@ type scheduleListOut struct {
 
 func viewOf(f *schedule.File, s schedule.Schedule, now time.Time) scheduleView {
 	v := scheduleView{Schedule: s, Enabled: s.Enabled()}
-	cur := s
-	if rev, err := cur.CurrentRevision(scheduleRoutes); err != nil {
+	if res, err := s.Resolve(scheduleRoutes); err != nil {
 		v.DefinitionError = err.Error()
 	} else {
-		v.CurrentRevision = rev
+		v.CurrentRevision, v.Resolved = res.Revision, &res
 	}
 	if h := f.History(s.ID); len(h) > 0 {
 		v.Last = &h[0]
@@ -330,7 +327,18 @@ func scheduleShow(e env, st schedule.Store, args []string) int {
 	if v.DefinitionError != "" {
 		fmt.Fprintf(e.stdout, "Current revision: unavailable (%s)\n", v.DefinitionError)
 	} else {
-		fmt.Fprintf(e.stdout, "Current revision: %s\n", v.CurrentRevision)
+		r := v.Resolved
+		account := r.Route.AccountDir
+		if account == "" {
+			account = "the provider's default"
+		}
+		effort := r.Route.Effort
+		if effort == "" {
+			effort = "default"
+		}
+		fmt.Fprintf(e.stdout, "Runs: %s, model %s, effort %s, account directory %s\n", r.Route.Provider, r.Route.Model, effort, account)
+		fmt.Fprintf(e.stdout, "Prompt: %d bytes, SHA-256 %s\n", r.PromptBytes, r.PromptSHA256)
+		fmt.Fprintf(e.stdout, "Current revision: %s (covers all of the above)\n", v.CurrentRevision)
 	}
 	if s.Enabled() {
 		fmt.Fprintf(e.stdout, "Enabled at revision %s since %s\n", s.EnabledRevision, s.EnabledAt.Format(time.RFC3339))
@@ -469,6 +477,9 @@ func scheduleReconcile(e env, st schedule.Store, args []string) int {
 func reportPass(e env, rep schedule.PassReport) {
 	for _, id := range rep.Unknown {
 		fmt.Fprintf(e.stdout, "%s: unknown outcome (the executor was gone); the schedule holds until reconciled\n", id)
+	}
+	for _, id := range rep.Orphans {
+		fmt.Fprintf(e.stdout, "%s: its agent process may still be running; nothing else runs until it ends or the occurrence is reconciled\n", id)
 	}
 	for _, o := range rep.Ran {
 		fmt.Fprintf(e.stdout, "%s: %s", o.ID, o.State)

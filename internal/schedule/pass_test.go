@@ -12,11 +12,9 @@ import (
 	"github.com/looptender/looptender/internal/lock"
 )
 
-// fakeRunner records jobs and returns a fixed result.
 type fakeRunner struct {
 	jobs   []Job
 	result Result
-	// during runs inside the attempt, after the process "started".
 	during func()
 }
 
@@ -142,7 +140,6 @@ func TestEnabledScheduleRunsOnceWithItsRoute(t *testing.T) {
 	if o.PID != 4242 || o.Started.IsZero() || o.Ended.IsZero() || o.Attempt != o.ID+"#1" {
 		t.Fatalf("occurrence = %+v", o)
 	}
-	// A second pass at the same time, or after a restart, runs nothing.
 	f.now = f.now.Add(10 * time.Second)
 	f.pass(r)
 	if len(r.jobs) != 1 {
@@ -154,8 +151,6 @@ func TestExecutorGoneLeavesUnknownThatHoldsUntilReconciled(t *testing.T) {
 	f := newFixture(t)
 	s := f.add(hourlyUTC)
 	_ = f.st.Enable(s.ID, s.Revision, f.now, f.lookup)
-	// The first executor records the attempt running and then dies: its
-	// final record never lands.
 	f.now = utc("2026-12-07T10:00:20Z")
 	f.pass(&fakeRunner{result: ok0()})
 	occ := s.ID + "@20261207T1000Z"
@@ -231,7 +226,7 @@ func TestFailureDoesNotHold(t *testing.T) {
 
 func TestRunNowIsIdempotentAndRunsAtTheNextPass(t *testing.T) {
 	f := newFixture(t)
-	s := f.add(hourlyUTC) // disabled: run-now still works
+	s := f.add(hourlyUTC)
 	if _, err := f.st.RunNow(s.ID, "rwrong", "k1", f.now, f.lookup); err == nil {
 		t.Fatal("run-now at an unreviewed revision")
 	}
@@ -252,7 +247,6 @@ func TestRunNowIsIdempotentAndRunsAtTheNextPass(t *testing.T) {
 	if len(r.jobs) != 1 || f.state(a) != "succeeded/" {
 		t.Fatalf("jobs %d state %s", len(r.jobs), f.state(a))
 	}
-	// Another run-now within the spacing waits instead of running.
 	c, _ := f.st.RunNow(s.ID, s.Revision, "k3", f.now, f.lookup)
 	f.now = f.now.Add(5 * time.Minute)
 	f.pass(r)
@@ -292,7 +286,6 @@ func TestChangedPromptStopsRunsUntilReEnabled(t *testing.T) {
 	if len(r.jobs) != 1 {
 		t.Fatal("re-enabled schedule did not run")
 	}
-	// A removed route also stops it.
 	delete(f.routes, "example-large")
 	f.now = utc("2026-12-07T12:00:20Z")
 	f.pass(r)
@@ -306,7 +299,7 @@ func TestSlotDueDuringARunIsAnOverlap(t *testing.T) {
 	s := f.add(Trigger{Kind: KindEvery, Every: "15m", Anchor: utc("2026-12-07T10:00:00Z")})
 	_ = f.st.Enable(s.ID, s.Revision, f.now, f.lookup)
 	r := &fakeRunner{result: ok0()}
-	r.during = func() { f.now = f.now.Add(20 * time.Minute) } // the run takes 20 minutes
+	r.during = func() { f.now = f.now.Add(20 * time.Minute) }
 	f.now = utc("2026-12-07T10:00:20Z")
 	f.pass(r)
 	if len(r.jobs) != 1 || f.state(s.ID+"@20261207T1015Z") != "skipped/overlap" {
@@ -343,5 +336,50 @@ func TestStoreRefusesAnotherVersion(t *testing.T) {
 	}
 	if err := f.st.Disable("sch_x"); err == nil {
 		t.Fatal("version 2 was rewritten")
+	}
+}
+
+func TestRunStoppedByASignalIsUnknownAndHolds(t *testing.T) {
+	f := newFixture(t)
+	s := f.add(hourlyUTC)
+	_ = f.st.Enable(s.ID, s.Revision, f.now, f.lookup)
+	f.now = utc("2026-12-07T10:00:20Z")
+	if _, err := Pass(context.Background(), f.st, f.clock, &fakeRunner{result: Result{Started: true, Stopped: true}}, f.lookup); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.state(s.ID + "@20261207T1000Z"); got != "unknown/stopped_by_executor" {
+		t.Fatalf("state = %s", got)
+	}
+	r := &fakeRunner{result: ok0()}
+	f.now = utc("2026-12-07T11:00:20Z")
+	f.pass(r)
+	if len(r.jobs) != 0 || f.state(s.ID+"@20261207T1100Z") != "skipped/unknown_outcome" {
+		t.Fatal("a schedule whose run was stopped mid-turn kept running")
+	}
+}
+
+func TestLiveOrphanBlocksAllAdmission(t *testing.T) {
+	f := newFixture(t)
+	a := f.add(hourlyUTC)
+	b := f.add(hourlyUTC)
+	_ = f.st.Enable(a.ID, a.Revision, f.now, f.lookup)
+	_ = f.st.Enable(b.ID, b.Revision, f.now, f.lookup)
+	orphan := a.ID + "@20261207T0900Z"
+	_ = f.st.Update(func(file *File) error {
+		file.record(Occurrence{ID: orphan, Schedule: a.ID, Kind: KindScheduled, State: StateRunning, PID: os.Getpid(), Started: f.now})
+		return nil
+	})
+	r := &fakeRunner{result: ok0()}
+	f.now = utc("2026-12-07T10:00:20Z")
+	rep := f.pass(r)
+	if len(r.jobs) != 0 || len(rep.Orphans) != 1 || rep.Orphans[0] != orphan {
+		t.Fatalf("ran beside a live orphan: jobs %d, report %+v", len(r.jobs), rep)
+	}
+	if err := f.st.Reconcile(a.ID, orphan, "abandoned", f.now); err != nil {
+		t.Fatal(err)
+	}
+	f.pass(r)
+	if len(r.jobs) != 2 {
+		t.Fatalf("after reconcile ran %d", len(r.jobs))
 	}
 }

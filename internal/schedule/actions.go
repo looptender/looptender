@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-// Add saves a new schedule, disabled.
 func (st Store) Add(s Schedule) error {
 	if s.Enabled() {
 		return errors.New("a new schedule is always saved disabled")
@@ -23,8 +22,6 @@ func (st Store) Add(s Schedule) error {
 	})
 }
 
-// Enable turns future fires on at revision, which must be the schedule's
-// current revision. Slots before now are never fired or recorded missed.
 func (st Store) Enable(id, revision string, now time.Time, routes RouteLookup) error {
 	return st.Update(func(f *File) error {
 		s, ok := f.Find(id)
@@ -46,7 +43,6 @@ func (st Store) Enable(id, revision string, now time.Time, routes RouteLookup) e
 	})
 }
 
-// Disable turns future fires off. It does not end a run in progress.
 func (st Store) Disable(id string) error {
 	return st.Update(func(f *File) error {
 		s, ok := f.Find(id)
@@ -60,8 +56,6 @@ func (st Store) Disable(id string) error {
 
 var keyPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
-// RunNow requests one manual occurrence at revision for the executor's next
-// pass. The same key twice is one occurrence. It returns the occurrence ID.
 func (st Store) RunNow(id, revision, key string, now time.Time, routes RouteLookup) (string, error) {
 	if key == "" {
 		b := make([]byte, 2)
@@ -79,7 +73,7 @@ func (st Store) RunNow(id, revision, key string, now time.Time, routes RouteLook
 			return fmt.Errorf("no schedule %s", id)
 		}
 		if _, ok := f.Occurrence(occ); ok {
-			return nil // the same request again
+			return nil
 		}
 		rev, err := s.CurrentRevision(routes)
 		if err != nil {
@@ -100,11 +94,8 @@ func (st Store) RunNow(id, revision, key string, now time.Time, routes RouteLook
 	return occ, err
 }
 
-// Reconcile outcomes a person can state.
 var reconcileOutcomes = map[string]bool{StateSucceeded: true, StateFailed: true, "abandoned": true}
 
-// Reconcile settles an unknown or held occurrence with the outcome a person
-// states, which releases the schedule's hold. It runs nothing.
 func (st Store) Reconcile(id, occurrence, outcome string, now time.Time) error {
 	if !reconcileOutcomes[outcome] {
 		return errors.New("--outcome is succeeded, failed or abandoned")

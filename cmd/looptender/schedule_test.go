@@ -86,7 +86,6 @@ func TestScheduleCommandJourney(t *testing.T) {
 		t.Fatalf("id %q", id)
 	}
 
-	// Disabled: a tick runs nothing.
 	c.now = time.Date(2026, 12, 8, 8, 0, 30, 0, time.UTC)
 	c.run(exitOK, "tick")
 	if c.runner.jobs != 0 {
@@ -105,7 +104,6 @@ func TestScheduleCommandJourney(t *testing.T) {
 		t.Fatalf("ran %d times", c.runner.jobs)
 	}
 
-	// A refusal holds; list shows how to clear it.
 	z := 0
 	c.runner.result = schedule.Result{Started: true, ExitCode: &z, Declined: true, Class: "refused"}
 	c.now = time.Date(2026, 12, 10, 8, 0, 30, 0, time.UTC)
@@ -121,7 +119,6 @@ func TestScheduleCommandJourney(t *testing.T) {
 	c.run(exitFailed, "run-now", id, "--revision", rev)
 	c.run(exitOK, "reconcile", id, "--occurrence", v.Hold.ID, "--outcome", "failed")
 
-	// Run-now runs at the next pass.
 	c.runner.result = schedule.Result{Started: true, ExitCode: &z, Completed: true}
 	c.run(exitOK, "run-now", id, "--revision", rev, "--key", "example-1")
 	c.now = c.now.Add(20 * time.Minute)
@@ -143,7 +140,8 @@ func TestScheduleCommandJourney(t *testing.T) {
 	if c.runner.jobs != 3 {
 		t.Fatal("a disabled schedule ran")
 	}
-	if out := c.run(exitOK, "show", id); !strings.Contains(out, "Disabled") || !strings.Contains(out, "0 9 * * * in Europe/Berlin") {
+	if out := c.run(exitOK, "show", id); !strings.Contains(out, "Disabled") || !strings.Contains(out, "0 9 * * * in Europe/Berlin") ||
+		!strings.Contains(out, "Runs: claude-code, model example-large") || !strings.Contains(out, "Prompt: 34 bytes, SHA-256 ") || !strings.Contains(out, "Current revision: "+rev) {
 		t.Fatalf("show %q", out)
 	}
 }
@@ -151,7 +149,7 @@ func TestScheduleCommandJourney(t *testing.T) {
 func TestScheduleAddRefusals(t *testing.T) {
 	c := newScheduleCLI(t)
 	base := []string{"add", "--name", "Example", "--route", "example-large", "--prompt-file", c.prompt, "--workdir", filepath.Dir(c.prompt)}
-	c.run(exitUsage, base...) // no trigger
+	c.run(exitUsage, base...)
 	c.run(exitUsage, append(base, "--cron", "0 9 * * *", "--every", "1h")...)
 	c.run(exitFailed, append(base, "--cron", "*/5 * * * *", "--timezone", "UTC")...)
 	c.run(exitFailed, append(base, "--cron", "0 9 * * *")...)

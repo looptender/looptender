@@ -7,9 +7,12 @@ import (
 	"syscall"
 )
 
-// ownProcessGroup starts the agent in its own process group and ends the
-// whole group when the attempt is stopped or times out.
 func ownProcessGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+}
+
+func processAlive(pid int) bool {
+	err := syscall.Kill(pid, 0)
+	return err == nil || err == syscall.EPERM
 }

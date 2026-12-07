@@ -2,50 +2,36 @@ package schedule
 
 import "time"
 
-// Reasons recorded on skipped and missed occurrences.
 const (
-	ReasonOverlap         = "overlap"
-	ReasonUnknownOutcome  = "unknown_outcome"
-	ReasonHeld            = "held"
-	ReasonRevisionChanged = "revision_changed"
-	ReasonSpacing         = "spacing"
-	ReasonLate            = "late"
-	ReasonCoalesced       = "coalesced"
-	ReasonMissedRange     = "missed_range"
-	ReasonExecutorGone    = "executor_gone"
-	ReasonScheduleRemoved = "schedule_removed"
+	ReasonOverlap           = "overlap"
+	ReasonUnknownOutcome    = "unknown_outcome"
+	ReasonHeld              = "held"
+	ReasonRevisionChanged   = "revision_changed"
+	ReasonSpacing           = "spacing"
+	ReasonLate              = "late"
+	ReasonCoalesced         = "coalesced"
+	ReasonMissedRange       = "missed_range"
+	ReasonExecutorGone      = "executor_gone"
+	ReasonScheduleRemoved   = "schedule_removed"
+	ReasonStoppedByExecutor = "stopped_by_executor"
 )
 
-// maxRecordsPerPass bounds the slot records one evaluation writes for one
-// schedule; earlier slots are summarised in a single record with a count.
 const maxRecordsPerPass = 20
 
-// slotCountLimit bounds how many slots one evaluation enumerates.
 const slotCountLimit = 20000
 
-// span is the start and end of one attempt.
 type span struct{ start, end time.Time }
 
-// planInput is everything the evaluation of one schedule depends on. It is
-// gathered from the store; plan itself has no side effects.
 type planInput struct {
-	s   Schedule
-	now time.Time
-	// hold is the reason the schedule is held (ReasonUnknownOutcome or
-	// ReasonHeld), or "".
-	hold string
-	// revisionChanged: the definition no longer matches the enabled revision.
+	s               Schedule
+	now             time.Time
+	hold            string
 	revisionChanged bool
 	exists          func(id string) bool
-	// lastStart is when the schedule's most recent attempt started.
-	lastStart time.Time
-	// busy are the schedule's attempts, for the overlap rule.
-	busy []span
+	lastStart       time.Time
+	busy            []span
 }
 
-// plan judges the slots of one enabled schedule that fell due since its
-// cursor. It returns the records to write, at most one occurrence to admit,
-// and the new cursor. A clock that moved back judges nothing.
 func plan(in planInput) (records []Occurrence, fire *Occurrence, through time.Time) {
 	s := in.s
 	through = s.EvaluatedThrough
@@ -61,7 +47,6 @@ func plan(in planInput) (records []Occurrence, fire *Occurrence, through time.Ti
 	}
 	c, err := s.Trigger.compile()
 	if err != nil {
-		// A stored trigger this build cannot read never fires.
 		return nil, nil, through
 	}
 	slots, total := c.slotsBetween(since, in.now, maxRecordsPerPass+1, slotCountLimit)
@@ -87,7 +72,6 @@ func plan(in planInput) (records []Occurrence, fire *Occurrence, through time.Ti
 		return ""
 	}
 
-	// Slots too early to keep individually are one summary record.
 	if dropped := total - len(slots); dropped > 0 {
 		state, reason := StateMissed, ReasonMissedRange
 		if r := blocked(slots[0]); r != "" && r != ReasonOverlap {

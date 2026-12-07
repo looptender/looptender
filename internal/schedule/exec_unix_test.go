@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-// fakeCLI writes a stand-in provider executable that records its argv,
-// working directory, account variable and standard input, then runs body.
 func fakeCLI(t *testing.T, body string) (cli, record string) {
 	t.Helper()
 	dir := t.TempDir()

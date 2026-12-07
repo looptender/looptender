@@ -8,13 +8,9 @@ import (
 	"time"
 )
 
-// Cron is a parsed five-field expression: minute, hour, day of month, month
-// and day of week. Each field is a bit set of the values it matches.
 type Cron struct {
 	minute, hour, dom, month, dow uint64
-	// domAny and dowAny: the field was written starting with "*". When both
-	// day fields are restricted, a day matches if either matches.
-	domAny, dowAny bool
+	domAny, dowAny                bool
 }
 
 type cronField struct {
@@ -26,11 +22,8 @@ var cronFields = [5]cronField{
 	{"minute", 0, 59}, {"hour", 0, 23}, {"day of month", 1, 31}, {"month", 1, 12}, {"day of week", 0, 7},
 }
 
-// MaxCronLength bounds an expression's text.
 const MaxCronLength = 100
 
-// ParseCron parses a five-field expression. Names, shortcuts such as
-// @daily and a seconds field are not accepted.
 func ParseCron(expr string) (Cron, error) {
 	if len(expr) > MaxCronLength {
 		return Cron{}, errors.New("cron expression is longer than 100 characters")
@@ -48,7 +41,7 @@ func ParseCron(expr string) (Cron, error) {
 		}
 		*sets[i] = set
 	}
-	if c.dow&(1<<7) != 0 { // 7 is Sunday, as is 0
+	if c.dow&(1<<7) != 0 {
 		c.dow = c.dow&^(1<<7) | 1
 	}
 	c.domAny = strings.HasPrefix(parts[2], "*")
@@ -86,7 +79,7 @@ func parseCronField(text string, f cronField) (uint64, error) {
 			}
 			lo = x
 			if step == 1 {
-				hi = x // a single value; "5/10" means 5 through the maximum
+				hi = x
 			}
 		}
 		if lo < f.min || hi > f.max {
@@ -108,20 +101,11 @@ func (c Cron) matchesDay(t time.Time) bool {
 	return dom || dow
 }
 
-// cronSearchLimit bounds how far ahead Next looks. Every valid expression
-// that can fire at all fires within this time (29 February included).
 const cronSearchLimit = 5 * 366 * 24 * time.Hour
 
-// Next returns the first instant strictly after after, at a whole minute,
-// whose wall clock in loc matches. A wall time that does not exist in loc
-// (a daylight-saving gap) never matches; one that occurs twice matches at
-// its first instant only. ok is false when nothing matches within five
-// years.
 func (c Cron) Next(after time.Time, loc *time.Location) (time.Time, bool) {
 	t := after.UTC().Truncate(time.Minute).Add(time.Minute)
 	end := after.Add(cronSearchLimit)
-	// jump moves to a later local boundary, starting a little early so that
-	// a boundary that occurs twice (or not at all) is never stepped over.
 	jump := func(to time.Time) {
 		switch early := to.Add(-2 * time.Hour); {
 		case early.After(t):
@@ -149,8 +133,6 @@ func (c Cron) Next(after time.Time, loc *time.Location) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// repeatedWall reports whether t's wall clock in loc already occurred at an
-// earlier instant, as in the hour repeated when daylight saving ends.
 func repeatedWall(t time.Time, loc *time.Location) bool {
 	l := t.In(loc)
 	for _, d := range []time.Duration{30 * time.Minute, time.Hour, 2 * time.Hour} {

@@ -9,7 +9,6 @@ import (
 	"github.com/looptender/looptender/internal/lock"
 )
 
-// Job is one attempt for an executor to run.
 type Job struct {
 	Occurrence string
 	Route      Route
@@ -18,49 +17,41 @@ type Job struct {
 	Timeout    time.Duration
 }
 
-// Result is what an executor observed. Only structured facts: the exit
-// code, the timeout, and the provider's structured result.
 type Result struct {
-	// Started: the process was started.
-	Started  bool
-	ExitCode *int
-	TimedOut bool
-	// Stopped: the executor itself was told to stop and ended the process.
-	Stopped bool
-	// Completed: the provider's structured result reports a completed turn
-	// and the exit code agrees.
+	Started   bool
+	ExitCode  *int
+	TimedOut  bool
+	Stopped   bool
 	Completed bool
-	// Class is the provider's structured error class, if any.
-	Class string
-	// Declined: the provider refused or the account is restricted.
-	Declined bool
+	Class     string
+	Declined  bool
 }
 
-// Executor runs one job. started is called with the process ID once the
-// process runs; if it returns an error the executor ends the process.
 type Executor interface {
 	Run(ctx context.Context, job Job, started func(pid int) error) Result
 }
 
-// Clock returns the current time.
 type Clock func() time.Time
 
-// PassReport says what one pass did.
 type PassReport struct {
-	// Busy: another executor holds the lock; this pass did nothing.
-	Busy bool
-	// Ran are the occurrences attempted, in order, with their final state.
-	Ran []Occurrence
-	// Unknown are occurrences found without an executor and marked unknown.
+	Busy    bool
+	Ran     []Occurrence
 	Unknown []string
+	Orphans []string
 }
 
-// maxRunsPerPass bounds how many attempts one pass makes.
+func liveOrphans(f *File) []string {
+	var out []string
+	for _, o := range f.Occurrences {
+		if o.State == StateUnknown && o.PID > 0 && processAlive(o.PID) {
+			out = append(out, o.ID)
+		}
+	}
+	return out
+}
+
 const maxRunsPerPass = 20
 
-// Pass runs one evaluation: it marks occurrences left by an executor that
-// is gone as unknown, then admits and runs due occurrences one at a time
-// until none is due. Only one executor runs per directory.
 func Pass(ctx context.Context, st Store, now Clock, exec Executor, routes RouteLookup) (PassReport, error) {
 	var rep PassReport
 	if err := os.MkdirAll(st.Dir, 0o700); err != nil {
@@ -88,6 +79,12 @@ func Pass(ctx context.Context, st Store, now Clock, exec Executor, routes RouteL
 		return nil
 	}); err != nil {
 		return rep, err
+	}
+
+	if f, err := st.Load(); err != nil {
+		return rep, err
+	} else if rep.Orphans = liveOrphans(f); len(rep.Orphans) > 0 {
+		return rep, nil
 	}
 
 	for i := 0; i < maxRunsPerPass && ctx.Err() == nil; i++ {
@@ -129,7 +126,6 @@ func Pass(ctx context.Context, st Store, now Clock, exec Executor, routes RouteL
 	return rep, nil
 }
 
-// settle records an executor's result on its occurrence.
 func settle(o *Occurrence, res Result, now time.Time) {
 	o.Ended, o.ExitCode, o.Class = now, res.ExitCode, res.Class
 	if o.Started.IsZero() && res.Started {
@@ -141,7 +137,7 @@ func settle(o *Occurrence, res Result, now time.Time) {
 	case res.TimedOut:
 		o.State, o.Reason = StateFailed, "timeout"
 	case res.Stopped:
-		o.State, o.Reason = StateFailed, "stopped_by_executor"
+		o.State, o.Reason = StateUnknown, ReasonStoppedByExecutor
 	case res.Declined:
 		o.State, o.Reason = StateHeld, res.Class
 	case res.Completed:
@@ -153,7 +149,6 @@ func settle(o *Occurrence, res Result, now time.Time) {
 	}
 }
 
-// holdReason returns why a schedule is held, or "".
 func holdReason(f *File, id string) string {
 	if h, ok := f.Hold(id); ok {
 		if h.State == StateUnknown {
@@ -177,8 +172,6 @@ func lastStart(f *File, id string) time.Time {
 func busySpans(f *File, id string) []span {
 	var out []span
 	for _, o := range f.Occurrences {
-		// An attempt with no end counts only while it is running; an
-		// unknown one holds the schedule instead.
 		if o.Schedule == id && !o.Started.IsZero() && (!o.Ended.IsZero() || o.State == StateRunning) {
 			out = append(out, span{o.Started, o.Ended})
 		}
@@ -186,10 +179,7 @@ func busySpans(f *File, id string) []span {
 	return out
 }
 
-// admitNext picks the next occurrence to run, records it admitted, and
-// returns its job; or records what it judged and returns nil.
 func admitNext(f *File, now time.Time, routes RouteLookup) *Job {
-	// Requested manual runs first, oldest first.
 	for i := range f.Occurrences {
 		o := &f.Occurrences[i]
 		if o.State != StateRequested {
@@ -205,7 +195,7 @@ func admitNext(f *File, now time.Time, routes RouteLookup) *Job {
 			continue
 		}
 		if last := lastStart(f, s.ID); !last.IsZero() && now.Sub(last) < MinSpacing {
-			continue // waits until spacing allows
+			continue
 		}
 		if job := admit(s, o, now, routes); job != nil {
 			return job
@@ -240,19 +230,10 @@ func admitNext(f *File, now time.Time, routes RouteLookup) *Job {
 	return nil
 }
 
-// admit checks an occurrence against the schedule's current definition and,
-// when it still matches, records it admitted and returns its job.
 func admit(s *Schedule, o *Occurrence, now time.Time, routes RouteLookup) *Job {
-	rev, err := s.CurrentRevision(routes)
-	if err != nil || rev != o.Revision {
-		o.State, o.Reason = StateSkipped, ReasonRevisionChanged
-		return nil
-	}
-	// The prompt sent is the one the revision was computed from.
-	prompt, digest, err := ReadPrompt(s.PromptFile)
-	r, rerr := routes(s.Route)
+	res, err := s.Resolve(routes)
 	timeout, terr := ParseTimeout(s.Timeout)
-	if err != nil || rerr != nil || terr != nil || digest != s.PromptSHA256 {
+	if err != nil || terr != nil || res.Revision != o.Revision {
 		o.State, o.Reason = StateSkipped, ReasonRevisionChanged
 		return nil
 	}
@@ -260,5 +241,5 @@ func admit(s *Schedule, o *Occurrence, now time.Time, routes RouteLookup) *Job {
 	if o.Attempt == "" {
 		o.Attempt = o.ID + "#1"
 	}
-	return &Job{Occurrence: o.ID, Route: r, Workdir: s.Workdir, Prompt: prompt, Timeout: timeout}
+	return &Job{Occurrence: o.ID, Route: res.Route, Workdir: s.Workdir, Prompt: res.Prompt, Timeout: timeout}
 }
