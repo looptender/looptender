@@ -21,7 +21,7 @@ const (
 	checkTurnMaxInputBytes  = 16 << 20
 	checkTurnHookClaudeStop = "claude-code-stop"
 	cortexCheckTurnUsage    = "usage: looptender cortex check-turn [--text TEXT | --text-file FILE|-] [--message TEXT | --message-file FILE|-] --since RFC3339 [-c looptender.yaml | --project DIR | --slug NAME] [--json]\n       looptender cortex check-turn --hook claude-code-stop [-c looptender.yaml | --project DIR | --slug NAME]"
-	cortexHookUsage         = "usage: looptender cortex hook print claude-code [-c looptender.yaml | --slug NAME]"
+	cortexHookUsage         = "usage: looptender cortex hook print claude-code [-c looptender.yaml] [--slug NAME]"
 )
 
 var checkTurnStdin io.Reader = os.Stdin
@@ -29,6 +29,7 @@ var checkTurnStdin io.Reader = os.Stdin
 type checkTurnTarget struct {
 	memoryDir string
 	paths     []string
+	slug      string
 }
 
 type claudeStopPayload struct {
@@ -308,7 +309,7 @@ func checkTurnTargetFromRegistry(project string) (checkTurnTarget, error) {
 		}
 		if ent, found := reg.Projects[canon]; found {
 			dir := filepath.Join(base, ent.Slug, "memory")
-			return checkTurnTarget{memoryDir: dir, paths: []string{dir}}, nil
+			return checkTurnTarget{memoryDir: dir, paths: []string{dir}, slug: ent.Slug}, nil
 		}
 	}
 	return checkTurnTarget{}, errors.New("the project is not registered with Cortex; run looptender cortex init, or pass -c")
@@ -371,8 +372,12 @@ func cortexHookCommand(e env, args []string) int {
 	fl.SetOutput(io.Discard)
 	cfgPath := fl.String("c", "", "loop configuration naming the memory directory")
 	slug := fl.String("slug", "", "registered project slug")
-	if err := fl.Parse(args[2:]); err != nil || fl.NArg() != 0 || (*cfgPath != "" && *slug != "") {
+	if err := fl.Parse(args[2:]); err != nil || fl.NArg() != 0 {
 		e.errf("%s", cortexHookUsage)
+		return exitUsage
+	}
+	if *slug != "" && !control.ValidCortexSlug(*slug) {
+		e.errf("cortex hook print: --slug must match [a-z0-9][a-z0-9-]{0,47}")
 		return exitUsage
 	}
 	command := "looptender cortex check-turn --hook " + checkTurnHookClaudeStop
@@ -385,12 +390,19 @@ func cortexHookCommand(e env, args []string) int {
 		}
 		command += " -c " + shellQuote(abs)
 	case *slug != "":
-		if !control.ValidCortexSlug(*slug) {
-			e.errf("cortex hook print: --slug must match [a-z0-9][a-z0-9-]{0,47}")
-			return exitUsage
-		}
 		command += " --slug " + *slug
 	}
 	command += " 2>/dev/null || true"
-	return writeClaudeCodeHookSettings(e, claudeCodeHookSettings("Stop", "", command))
+	settings := claudeCodeHookSettings("Stop", "", command)
+	usageSlug := *slug
+	if usageSlug == "" && *cfgPath == "" {
+		if t, err := checkTurnTargetFromRegistry(""); err == nil {
+			usageSlug = t.slug
+		}
+	}
+	if usageSlug == "" {
+		e.errf("cortex hook print: no --slug and no registered project here (or -c given), so the Cortex usage hook is left out; pass --slug to include it")
+		return writeClaudeCodeHookSettings(e, settings)
+	}
+	return writeClaudeCodeHookSettings(e, mergeClaudeCodeHookSettings(settings, cortexUsageHookSettings(usageSlug)))
 }

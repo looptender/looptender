@@ -235,7 +235,7 @@ func cortexUsageHookSettingsCommand(e env, args []string) int {
 }
 
 func cortexUsageHookSettings(slug string) map[string]any {
-	return claudeCodeHookSettings("PostToolUse", "Read|Bash|mcp__.*__cortex_recall|mcp__.*__cortex_due", "looptender cortex usage hook --slug "+slug)
+	return claudeCodeHookSettings("PostToolUse", "Read|Bash|mcp__.*__cortex_recall|mcp__.*__cortex_due", "looptender cortex usage hook --slug "+slug+" 2>/dev/null || true")
 }
 
 type cortexUsageProjectReport struct {
