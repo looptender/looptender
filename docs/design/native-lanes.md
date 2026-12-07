@@ -232,8 +232,18 @@ Decisions asked:
    `show`, `settle` inside the check, one wake per settled lane, `status`
    counts. Tests use fake-claude stand-ins only, with no real model spend.
    In slice 1 `enable` is a flag in `lanes.json` written by `lanes enable`.
-2. Codex route, `lanes stop`, a follow-up turn (`lanes tell`, resuming the
-   saved session) for unfinished lanes.
+2. **Per-lane usage**, then the Codex route, `lanes stop`, and a follow-up
+   turn (`lanes tell`, resuming the saved session) for unfinished lanes.
+   Usage: when `settle` records a finished turn, it also records the usage
+   from the agent's structured result (token counts, and the billed cost
+   where the agent reports one) in the lane record, summed over the lane's
+   turns. `lanes list --json` and `lanes show --json` expose it, so an
+   interface can show usage per lane rather than `not_reported`. Usage is
+   never estimated, and missing fields stay missing. The headless runner
+   already reads Codex turn usage (`TurnUsage`). Claude Code needs the same
+   capability added to its runner spec, reading `usage` and
+   `total_cost_usd` from the `claude -p` result. That changes the runner
+   contract, so it is its own reviewed step and not part of slice 1.
 3. ACP (Antigravity) route. Native lanes in `lanes inventory`, `transfer
    inventory` and archive. Assignment import with a `looptender` session
    backend (new record version).
