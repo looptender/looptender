@@ -146,6 +146,10 @@ installed/live acceptance or an automatic policy.
 
 ## Proposed opt-in compact lifecycle
 
+The [compact lifecycle and successor design](compact-lifecycle-and-successors.md)
+turns this proposal and the successor section below into a reviewable contract
+with slices, tests and open questions for the owner.
+
 Automatic compaction requires a dedicated reviewed implementation/contract
 change. A config flag or preview is not that approval. The proposed minimum is:
 
