@@ -124,14 +124,14 @@ type studioWindow struct {
 }
 
 type studioAccount struct {
-	ID           string         `json:"id,omitempty"`
-	Label        string         `json:"label"`
-	Provider     string         `json:"provider"`
-	ProviderName string         `json:"providerName"`
-	State        string         `json:"state"`
-	Text         string         `json:"text,omitempty"`
-	Freshness    string         `json:"freshness,omitempty"`
-	ObservedAt   *time.Time     `json:"observedAt,omitempty"`
+	ID             string         `json:"id,omitempty"`
+	Label          string         `json:"label"`
+	Provider       string         `json:"provider"`
+	ProviderName   string         `json:"providerName"`
+	State          string         `json:"state"`
+	Text           string         `json:"text,omitempty"`
+	Freshness      string         `json:"freshness,omitempty"`
+	ObservedAt     *time.Time     `json:"observedAt,omitempty"`
 	Loops          []string       `json:"loops"`
 	Warning        string         `json:"warning,omitempty"`
 	ReservePercent int            `json:"reservePercent,omitempty"`

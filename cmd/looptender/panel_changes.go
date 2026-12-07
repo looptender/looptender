@@ -80,10 +80,10 @@ type panelForm struct {
 	remove                         *panelAccountRemoveReview
 	allowance                      *panelSendAllowanceReview
 	handoff                        *panelHandoffReview
-	enroll          *panelEnrollReview
-	timing          *panelTimingReview
-	studioAccounts  *panelStudioAccountReview
-	studioLoopRoute *panelStudioLoopRouteReview
+	enroll                         *panelEnrollReview
+	timing                         *panelTimingReview
+	studioAccounts                 *panelStudioAccountReview
+	studioLoopRoute                *panelStudioLoopRouteReview
 }
 
 func newPanelChanges(ctx context.Context, registryDir string, reader *dockReader, since time.Time, now func() time.Time) (*panelChanges, error) {
