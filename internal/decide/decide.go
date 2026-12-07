@@ -249,6 +249,13 @@ type Input struct {
 	ChildErrorNoticeAttempts int
 	MaxChildErrorNotices     int
 
+	// UnannouncedLanes counts the loop's own Looptender lanes that finished
+	// and that the session has not been told about. LaneNoticeAttempts
+	// counts rejected sends of that notice; at MaxLaneNotices it is given up.
+	UnannouncedLanes   int
+	LaneNoticeAttempts int
+	MaxLaneNotices     int
+
 	Nudges int // nudges since progress or the most recent turn end
 	// HeldNudges is how many of Nudges were held back, not sent, because
 	// the turn looked hung. It changes only how the hold is worded.
@@ -481,6 +488,9 @@ type Decision struct {
 	// caller never matches on Reason text. The parent is idle on purpose while
 	// other children run: it gets the notice alone, not the task prompt.
 	ChildErrorWake bool
+	// LaneSettledWake is set only when a finished Looptender lane caused this
+	// wake. While other children run the session gets the notice alone.
+	LaneSettledWake bool
 	// UsageWarningWake is set only when the usage warning caused this wake
 	// by itself, while children run: the session gets the notice alone.
 	UsageWarningWake bool
@@ -710,6 +720,9 @@ func decideRules(in Input) Decision {
 			if childErrorWake(in) {
 				return Decision{Action: Wake, Reason: ChildErrorWakeReason, ChildErrorWake: true}
 			}
+			if laneSettledWake(in) {
+				return Decision{Action: Wake, Reason: LaneSettledWakeReason, LaneSettledWake: true}
+			}
 			if usageWarningWake(in) {
 				return Decision{Action: Wake, Reason: UsageWarningWakeReason, UsageWarningWake: true}
 			}
@@ -760,6 +773,10 @@ func decideRules(in Input) Decision {
 		// Opt-in quota switch threshold: evaluated at turn end only.
 		if qs, ok := decideQuotaSwitch(in); ok {
 			return qs
+		}
+		// A finished lane is news, not an unchanged wake: it is not spaced.
+		if o.ActiveChildren == 0 && laneSettledWake(in) {
+			return Decision{Action: Wake, Reason: LaneSettledWakeReason, LaneSettledWake: true}
 		}
 		// Spacing only: every hold, gate and wait above still comes first, and
 		// a switch-back or a child-error notice is never spaced.
@@ -1169,6 +1186,22 @@ func hostOverloadWake(in Input) bool {
 // ChildErrorWakeReason is the reason of the one wake that errored children
 // cause by themselves.
 const ChildErrorWakeReason = "children in error while other children run"
+
+// LaneSettledWakeReason is the reason of the one wake a finished Looptender
+// lane causes.
+const LaneSettledWakeReason = "a lane finished"
+
+// laneSettledWake allows one wake for finished lanes the session has not been
+// told about, under the same conditions as the child-error wake: idle, in
+// the window, nothing queued, retrying or running in the background, and
+// the minimum wake interval kept. Every hold above it still wins.
+func laneSettledWake(in Input) bool {
+	o := in.Obs
+	return in.UnannouncedLanes > 0 && in.LaneNoticeAttempts < in.MaxLaneNotices &&
+		o.State == Idle && in.InWindow && !o.ChildrenUnverified &&
+		!o.RetryUnverified && !o.Retrying && o.Queued == 0 && o.Background == 0 &&
+		in.SinceWake >= in.MinWakeInterval
+}
 
 // childErrorNoticeDue: some errored child has not been announced, and the
 // announcement has not been given up after repeated rejected sends.

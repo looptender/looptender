@@ -51,6 +51,7 @@ internal/loopcontext        the supervision context a session may read: built pu
 internal/servicebudget      pure opt-in service-entry decisions and bounded platform clock evidence; command layer owns journal IO/locks
 internal/admission          per-computer load admission settings (admission.yaml): loading, validation and default level
 internal/supervise          one tick: observe, probe, decide, act, record
+internal/nativelane         Looptender lanes: lanes.json (own version), spawn into a worktree, settle from structured results and the lane's handoff
 internal/adapter            the Adapter interface and the code-to-class mapping
 internal/adapter/bb         BB threads over the bb CLI's JSON
 internal/adapter/process    any session described by three commands
