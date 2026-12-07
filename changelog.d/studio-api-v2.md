@@ -1,0 +1,1 @@
+- The panel process serves the Studio API, version 2 (`api/v2/`: info, snapshot with per-account usage burn, server-sent events, and pause/stop/resume through the panel's existing review and person-only rules), and `looptender panel --studio-dir DIR` serves Looptender Studio's files at `studio/`; `looptender panel --studio` opens it. See docs/studio-api.md.

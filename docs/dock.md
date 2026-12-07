@@ -107,6 +107,16 @@ An active observation is not proof of progress, connectivity or healthy provider
 
 The schema, registry/record bounds, identifiers policy, panel startup caller/class, control reviews and authorization are unchanged. No loop, lane, daemon or installed panel is restarted by this view. Fixture/browser evidence is recorded in the review handoff; live supervision, real screen-reader speech, Safari, Firefox and Windows acceptance remain unverified.
 
+## Studio API (version 2)
+
+The panel process also serves the [Studio API](studio-api.md) under the
+session path, `api/v2/`: `api/v2/` (what this session may do), `api/v2/snapshot`
+(loops, lanes, accounts with usage burn, and what needs you), `api/v2/events`
+(the snapshot as server-sent events, first at once and then on each change) and
+`api/v2/loops/<key>/prepare|confirm` for pause, stop and resume. It is the same
+guard, session, review and person-only rule as the page's own changes; nothing
+new can be changed through it. Tested with fictional fixtures only.
+
 ## Opening it with one command: `keepgoing panel`
 
 `keepgoing dock` runs in the foreground and prints an address to copy. `keepgoing panel` is the ordinary way in: it opens the same page in your browser with nothing to copy. Released in v0.2.0; tested with fixtures, real processes and a real browser on macOS. The same tests are meant to run on Linux in CI and have not yet.
@@ -145,6 +155,8 @@ Two panel processes cannot persist. Each removes only the socket and the record 
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--loop NAME` | none | Open that loop's page. A name shared by two loops is refused; pass the registration ID. |
+| `--studio` | off | Open Looptender Studio at `studio/` under the session path instead of the panel page. |
+| `--studio-dir DIR` | none | Serve this directory's Studio files at `studio/` in a panel this command starts; a running panel keeps its own. Files are read through a root that no path or link can leave; names starting with a dot are not served. |
 | `--no-open` | off | Print the opening address. It still works once, within 30 seconds. |
 | `--idle 30m` | `30m` | Idle limit for a panel this command starts. A running panel keeps its own. |
 | `--directory DIR` | the default registry | A non-default private registry. A running panel for another registry is refused; stop it first. |
