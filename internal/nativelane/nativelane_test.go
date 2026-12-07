@@ -123,7 +123,7 @@ func TestSpawnNeedsAPersonsOptInAndKeepsTheCaps(t *testing.T) {
 	if f.startedDir[0] != TurnDir(dir, "docs") {
 		t.Fatalf("turn dir %s", f.startedDir[0])
 	}
-	if b, _ := os.ReadFile(filepath.Join(LaneDir(dir, "docs"), promptName)); !strings.HasPrefix(string(b), "Fictional brief") {
+	if b, _ := os.ReadFile(filepath.Join(LaneDir(dir, "docs"), PromptName)); !strings.HasPrefix(string(b), "Fictional brief") {
 		t.Fatalf("prompt copy %q", b)
 	}
 	if _, err := Spawn(context.Background(), spawnRequest(t, dir, "tests"), f.deps(now)); !errors.Is(err, ErrCap) || len(f.gitCalls) != 1 {
