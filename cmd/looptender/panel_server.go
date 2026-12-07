@@ -142,6 +142,7 @@ type panelState struct {
 	sessions []string // newest last
 	// personSessions: sessions opened through a person-verified opening.
 	personSessions map[string]bool
+	filesServed    bool
 	last           atomic.Int64
 	// inFlight counts change requests being answered; closing, once a
 	// takeover is accepted, refuses new ones (panel_takeover.go).
@@ -190,7 +191,7 @@ func (s *panelState) mint(key string, asFile bool) (address, file string, err er
 
 // mintFor is mint with what the socket verified about the peer process.
 func (s *panelState) mintFor(key string, asFile, person bool) (address, file string, err error) {
-	if key != "" && !panelKeyPattern.MatchString(key) && !(strings.HasPrefix(key, "a") && panelAccountID.MatchString(strings.TrimPrefix(key, "a"))) {
+	if key != "" && key != studioOpenKey && !panelKeyPattern.MatchString(key) && !(strings.HasPrefix(key, "a") && panelAccountID.MatchString(strings.TrimPrefix(key, "a"))) {
 		return "", "", errors.New("not a panel page key")
 	}
 	code, err := panelRandom(32)
@@ -311,6 +312,9 @@ func (s *panelState) newSessionFor(person bool) (string, error) {
 func (s *panelState) personSession(value string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.filesServed {
+		return false
+	}
 	for v := range s.personSessions {
 		if len(v) == len(value) && subtle.ConstantTimeCompare([]byte(v), []byte(value)) == 1 {
 			return true
@@ -373,6 +377,7 @@ type panelHandler struct {
 	// changes is set only on a server started with --allow-changes. Without
 	// it no write request is routed at all.
 	changes *panelChanges
+	studio  *studioAPI
 	// notifySecret keys the notification form value; notifyDir is where the
 	// shared notification files are.
 	notifySecret []byte
@@ -428,6 +433,14 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "refused", http.StatusForbidden)
 			return
 		}
+		if strings.HasPrefix(rest, studioLoopsPrefix) {
+			mapped, ok := studioChangePath(r, rest)
+			if !ok {
+				http.Error(w, "refused", http.StatusBadRequest)
+				return
+			}
+			rest = mapped
+		}
 		// The notification choices are not a loop change: available on a
 		// read-only panel too, with their own anti-forgery value.
 		if rest == notifyPath {
@@ -474,6 +487,9 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.state.touch()
 		if rest == dockServerPath {
 			h.served(w)(h.state.sessionOf(r))
+			return
+		}
+		if h.studio != nil && h.studio.serveGet(w, r, h, rest, h.state.sessionOf(r)) {
 			return
 		}
 		h.page.ServeHTTP(w, r)
@@ -558,7 +574,9 @@ func (h *panelHandler) open(w http.ResponseWriter, r *http.Request) {
 	// session, and with this server whichever comes first.
 	http.SetCookie(w, &http.Cookie{Name: panelCookieName, Value: session, Path: h.state.pagePath(), HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	target := h.state.pagePath()
-	if strings.HasPrefix(opening.key, "a") {
+	if opening.key == studioOpenKey {
+		target += studioPagePrefix
+	} else if strings.HasPrefix(opening.key, "a") {
 		target += "#/accounts/" + strings.TrimPrefix(opening.key, "a")
 	} else if opening.key != "" {
 		target += "#/loop/" + opening.key
@@ -677,10 +695,11 @@ type panelServerConfig struct {
 	// changes: started with --allow-changes, so the page may make every
 	// change it offers; controls: pause, stop and resume only. Neither
 	// changes while the server runs.
-	changes  bool
-	controls bool
-	now      func() time.Time
-	ticks    <-chan time.Time
+	changes   bool
+	controls  bool
+	studioDir string
+	now       func() time.Time
+	ticks     <-chan time.Time
 }
 
 // panelServerCommand is the background server, run by keepgoing panel as
@@ -696,6 +715,7 @@ func panelServerCommand(e env, args []string) int {
 	offline := fs.Bool("offline", false, "")
 	changes := fs.Bool("allow-changes", false, "")
 	controls := fs.Bool("controls", false, "")
+	studioDir := fs.String("studio-dir", "", "")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || *panelDir == "" || *idle <= 0 || *idle > panelMaxIdle || *refresh < dockMinRefresh || *refresh > dockMaxRefresh || *staleAfter <= 0 || !panelSupported() {
 		return exitUsage
 	}
@@ -703,7 +723,7 @@ func panelServerCommand(e env, args []string) int {
 	if err != nil {
 		return exitUsage
 	}
-	return runPanelServer(e.ctx, panelServerConfig{dir: dir, registry: *directory, idle: *idle, refresh: *refresh, staleAfter: *staleAfter, offline: *offline, changes: *changes, controls: *controls && !*changes, now: time.Now})
+	return runPanelServer(e.ctx, panelServerConfig{dir: dir, registry: *directory, idle: *idle, refresh: *refresh, staleAfter: *staleAfter, offline: *offline, changes: *changes, controls: *controls && !*changes, studioDir: *studioDir, now: time.Now})
 }
 
 func runPanelServer(parent context.Context, c panelServerConfig) int {
@@ -749,6 +769,7 @@ func runPanelServer(parent context.Context, c panelServerConfig) int {
 		return exitFailed
 	}
 	state.dir = dir
+	state.filesServed = c.studioDir != ""
 	defer state.removeLaunchPages()
 	// The lock proves no server owns a socket file left here.
 	socket := filepath.Join(dir, panelSocketName)
@@ -790,6 +811,10 @@ func runPanelServer(parent context.Context, c panelServerConfig) int {
 		return exitFailed
 	}
 	handler := &panelHandler{state: state, guard: newDockGuard(port), page: page, notifySecret: []byte(nsecret), notifyDir: c.dir}
+	if handler.studio, err = newStudioAPI(reader, c.refresh, c.studioDir); err != nil {
+		return exitFailed
+	}
+	defer handler.studio.close()
 	rec := panelRecord{SchemaVersion: 1, PID: os.Getpid(), Port: port, StartedAt: c.now().UTC().Truncate(time.Second), IdleSeconds: int(c.idle / time.Second),
 		Instance: state.instance, Registry: registryDir, Version: version, Changes: c.changes, Controls: c.controls, BuildAuthority: panelCallerKind(), Caller: panelCallerHash()}
 	if c.changes || c.controls {

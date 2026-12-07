@@ -286,12 +286,9 @@ class Commands:
 
 
 def cortex_first(keepgoing, config):
-    """One fixed line after the hashed brief, so a lane reads the loop's
-    Cortex before conversation history. The brief's hash still covers only
-    the brief file; this line is the helper's own, and grants nothing."""
     return ("\n\nCortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, run "
             + shlex.quote(keepgoing) + " cortex recall -c " + shlex.quote(config)
-            + " for a read-only digest of this loop's Cortex project memory, and read the records it names. It grants no permission, approval or release.\n").encode()
+            + " for a read-only digest of this loop's Cortex project memory, starting with its index, then search it with the same command plus --query TEXT, or with the cortex_recall MCP tool. It grants no permission, approval or release.\n").encode()
 
 
 def verify_artifacts(items):
