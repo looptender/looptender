@@ -227,15 +227,19 @@ system, so `..` cannot name a file outside the store.
 | --- | --- | --- |
 | `/s/<segment>/api/v2/memory/index` | `memoryIndex` | the store's name, record count and reach, and the `MEMORY.md` index lines |
 | `/s/<segment>/api/v2/memory/recall?q=…` | `memoryRecall` | records ranked as `cortex recall` ranks them, with kind, status (`current` or `superseded`), summary, file and time |
-| `/s/<segment>/api/v2/memory/due` | `memoryDue` | obligations as `cortex due` lists them: `state` `due` or `upcoming`, a short `label`, the `trigger` in words, `firedAt`, and the `actions` a person could confirm |
+| `/s/<segment>/api/v2/memory/due` | `memoryDue` | obligations as `cortex due` lists them: `state` `due` or `upcoming`, a short `label`, the `trigger` in words, and the `actions` a person could confirm; `firedAt` is in the schema but this build never sends it, because the core records no fire time |
 | `/s/<segment>/api/v2/memory/decisions` | `memoryDecisions` | the most recent current decisions, newest first |
 | `/s/<segment>/api/v2/memory/record/<id>` | `memoryRecord` | one record: claim, the person's words, provenance (source, time, author, file, digest), what it supersedes, what supersedes it, and related records |
 
-What the store holds: each Markdown note without typed records is one record,
-with the id of its path inside the store (`/` becomes `.`, `.md` dropped, so
-`notes/preferred-routes.md` is `notes.preferred-routes`), its front matter
-`name`, `description` and `type` as title, summary and kind (`note` when
-there is no type), and its file's modification time. Each typed
+What the store holds: each Markdown note without a `cortex-record` fence is
+one record (a note that only mentions the word stays a note), with the id of
+its path inside the store (`/` becomes `.`, `.md` dropped, so
+`notes/preferred-routes.md` is `notes.preferred-routes`). When that id is
+already a typed record's id or an earlier note's (`a.b.md` and `a/b.md`), the
+later note gets the first free `-2`, `-3`, … suffix, in path order, so no note
+or record hides another. Its front matter `name`, `description` and `type`
+give its title, summary and kind (`note` when there is no type), and its
+file's modification time gives its time. Each typed
 `cortex-record` is one record with its own id; a `person_decision` is shown
 with kind `decision`, and a record is `superseded` when its status says so or
 a later record supersedes it. `decisions` lists current `person_decision`
