@@ -1,9 +1,13 @@
 # Cortex obligations that fire, omission-list use, and an outcome-evaluation protocol
 
-Status: design for decision. Nothing here is implemented, and nothing here
-runs. Part 1 is a source design, Part 2 is a pilot that fits the standing
-bounded batch, and Part 3 is a fixed protocol with a staged plan and a dollar
-estimate for the owner to decide on.
+Status: decided by the owner on 2026-12-07. Part 1 is accepted as the build
+plan: `fireOn` cues, a read-only `cortex due`, resolve by supersession, a
+deferral file with a refusal at the third deferral in a row, and a wake that
+carries a pointer line only. Supervision quoting obligations in the wake was
+not chosen. Part 3's Stage 1 is approved (50 tasks, Opus 5.5, Packet against
+Search). The full protocol and every later stage are separate decisions that
+wait for Stage 1's results. Part 2 runs under the standing bounded batch
+approval. Nothing here is implemented yet.
 
 Starting points:
 
@@ -77,7 +81,7 @@ An obligation record may declare when it should fire:
 
 ```json
 {
-  "schemaVersion": 3,
+  "schemaVersion": 1,
   "id": "example-run-reconcile",
   "kind": "lane_obligation",
   "scope": "example/invoices",
@@ -93,9 +97,12 @@ An obligation record may declare when it should fire:
 }
 ```
 
-- `wake`: fire on every supervised wake of a loop whose packet scopes, or
-  whose `cortex due --scope` request, include the record's scope or one of its
-  `appliesTo` entries.
+- `wake`: fire at a wake. A loop has no configured scopes, so
+  `cortex due --at wake` with no `--scope` lists every open wake-cued
+  obligation in the loop's memory directory. With one or more `--scope`
+  flags, it lists only those whose scope or an `appliesTo` entry matches a
+  requested scope, by the same rules as packets. No scope setting is added to
+  the loop's configuration or state.
 - `paths`: repository-relative patterns, `*` within a segment and `**` across
   segments, at most 16. They fire when the agent is about to read or change a
   matching path.
@@ -105,12 +112,21 @@ An obligation record may declare when it should fire:
   records. On any other kind, or with no entry at all, validation refuses the
   whole input with `invalid_field`, as `appliesTo` does today.
 
-**Record schema version 3.** `fireOn` is a new record key, so it ships as
-record schema version 3 rather than as a silent extension of version 1.
-Version 1 and 2 records keep their exact meaning. An older build that meets a
-version 3 record refuses with `unsupported_schema` instead of ignoring the
-cue. This is a memory-file format, not installed state: `state.json` and its
-format 10 are not touched, and no supervision code reads records.
+**No record schema change.** `fireOn` follows the precedent of `appliesTo`:
+an optional key accepted on version 1 and version 2 records, with no new schema
+version. Every record valid before stays valid with the same meaning. An older
+build never ignores the key: it refuses it with `unknown_field`, as it already
+does for any unknown key. A new schema version would add nothing to that
+refusal, and version 2 is reserved for records that carry `feedback`. This is
+a memory-file format, not installed state: `state.json` and its format 10 are
+not touched, and no supervision code reads records.
+
+**Compatibility rule.** Validation refuses the whole input, so a single record
+carrying `fireOn` makes an older build's `cortex records`, packets and `cortex
+recall` refuse that entire memory directory. Therefore no `fireOn` record is
+written into a live memory directory until a build that reads it is installed
+for every loop that uses that directory. Until then, `fireOn` records live
+only in fictional fixtures and test directories.
 
 *Alternative (not recommended).* A separate sidecar file mapping record IDs to
 cues, for example `cortex-cues.v1.json` next to the memory files. It would
@@ -168,10 +184,17 @@ Open obligations: before choosing your next step, run looptender cortex due --at
 ```
 
 The line is a pointer, like the Cortex-first line. The supervisor does not
-know whether any obligation is open, because it never opens memory. The line
-is prompt text, not state: it changes no state file and ships as the next
-standing wake policy version, following the rules that version 14 used for
-Cortex first.
+know whether any obligation is open, because it never opens memory. It is
+delivered the same two ways as Cortex first:
+
+- **As a fixed line composed by code**, next to `CortexFirstLine` and
+  `CortexFirstPointer` in `internal/prompt`, whenever the loop names a memory
+  directory. This reaches every wake, including custom, edited and inline
+  prompts.
+- **As one paragraph in the next standing wake policy version (15)**, which
+  recorded, unchanged prompt files follow at their next permitted wake.
+
+Both are prompt text, not state: neither changes a state file.
 
 **Hooks are the person's.** looptender registers no hook with any host, as it
 registers no MCP server today. The docs give a fictional example per host. A
@@ -182,7 +205,7 @@ it makes no decision of its own.
 strongest cue would be the wake carrying the open obligations' text, with no
 step for the agent to skip. That needs supervision to open memory, which the
 owner chose to keep ruled out on 2026-12-07. This design does not take that
-path. If the pilot in Part 2's follow-up shows that the pointer is often
+path. If the follow-up pilot in Part 1, section 7, shows that the pointer is often
 ignored, the evidence goes back to the owner as a separate decision.
 
 ### 4. Using it up
@@ -235,13 +258,17 @@ looptender cortex obligation defer -c <config> --id example-run-reconcile \
 
 ### 6. Build slices (after a decision)
 
-1. Record schema version 3 with `fireOn`, its validation and refusal tests,
-   and fictional fixtures. Pure, in `internal/cortexrecords`.
+1. The optional `fireOn` key on version 1 and 2 records, its validation and
+   refusal tests, and fictional fixtures. Pure, in `internal/cortexrecords`.
+   Acceptance includes the compatibility rule above: the docs say that no
+   `fireOn` record goes into a live memory directory before the reading build
+   is installed.
 2. `cortex due` CLI and `--mcp`, read-only, with table tests for each cue.
 3. `cortex obligation resolve|defer` and the deferral file, with refusal tests
    (person decisions, defer limit, cross-scope).
-4. The wake line under a new wake policy version, with prompt-composition
-   tests.
+4. The wake line, both as a fixed line composed in `internal/prompt` and as
+   a paragraph in wake policy version 15, with prompt-composition tests for
+   recorded, custom and inline prompts.
 5. Docs: a fictional Claude Code hook example; other hosts once checked.
 
 Acceptance for each slice is unit and fixture tests. Whether the cue makes
@@ -336,9 +363,9 @@ $3–6. Results are reported after the batch, with the cost split.
 
 ## Part 3. Outcome-evaluation protocol
 
-The coordinator relayed that the owner is OK with the tests in principle. This
-part is fixed as a protocol before any run; the staged plan below decides how
-much runs first. Nothing in this lane spends anything.
+This part is fixed as a protocol before any run. The staged plan below
+decides how much runs first, and each stage after Stage 1 is a separate
+decision.
 
 ### Question
 
@@ -503,14 +530,17 @@ recomputation rule for N. Any later change is a new version of that file,
 dated, with the reason, and results are reported against the version they ran
 under.
 
-## Decisions this asks for
+## Decisions taken
 
-1. **Part 1**: accept the design (record schema version 3 with `fireOn`,
+Owner, 2026-12-07:
+
+1. **Part 1**: the design is accepted as the build plan (`fireOn` cues,
    `cortex due`, `resolve`/`defer` with a separate versioned deferral file, a
-   pointer line in the wake) as the build plan, keeping supervision out of
-   memory.
-2. **Part 2**: run the 15-session omission-list pilot under the standing batch
-   approval once the fixtures are reviewed.
-3. **Part 3**: approve the protocol as fixed, and Stage 1 (50 tasks, Opus 5.5,
-   Packet vs Search, about $220 expected and $540 at most at list price).
-   Later stages are separate decisions.
+   pointer line in the wake), keeping supervision out of memory. Supervision
+   quoting obligations in the wake was not chosen.
+2. **Part 2**: the 15-session omission-list pilot runs under the standing
+   batch approval once the fixtures are reviewed.
+3. **Part 3**: Stage 1 is approved (50 tasks, Opus 5.5, Packet against
+   Search, about $218 expected and $536 at the high estimate, at list price).
+   The full protocol and each later stage wait for Stage 1's results and a
+   separate decision.
