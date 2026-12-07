@@ -36,11 +36,28 @@ at or above `--threshold` (default 0.5) is proposed unless one of these holds:
 
 | Skip | Rule |
 | --- | --- |
-| Pinned | Either item is a `control_note` record, or its text mentions a hold, approval, authority, grant or permission. These are never proposed. |
+| Pinned | Either item is a `control_note` record, or its text has a word starting with `hold`, `held`, `approv`, `authori` (authorised and authorized), `permi`, `grant` or `signoff`, or the words "sign off" or "signed off" (also written "sign-off"). These are never proposed. |
 | Superseded | A record whose status is `superseded` or that another record supersedes. |
 | Same chain | Both records are linked through `supersedes`, or through the IDs a feedback record names (observation, proposal, evaluation, sources). |
 | Scope | Records with different `scope`, or whose `appliesTo` lists are both set and share no entry. |
-| Near miss | The pair shares its words but not its decision: one side has a negation (not, never, reject, ...) and the other has none, their numbers differ, or they use opposite words from a fixed list (enable/disable, allow/block, add/remove, keep/delete, ...). |
+| Near miss | The pair shares its words but not its decision: one side has a negation (not, never, reject, ...) and the other has none, their numbers differ, they use opposite words from a fixed list (enable/disable, allow/block, add/remove, keep/delete, before/after, required/optional, dark/light, weekday/weekend, ...), or each side has exactly one word the other lacks (a one-for-one swap such as one model name for another). |
+
+The near-miss rules are a fixed heuristic, not a check of meaning. A pair that
+differs by a swap of two or more words, or by a pair of opposites missing from
+the list, can still be proposed with a suggested `supersedes` link; read both
+items before accepting one.
+
+## What is not compared
+
+- Markdown files without front matter, or whose front matter has no
+  `description`, unless they hold Cortex records: decision logs, work logs and
+  reports are read but produce no item. The report counts them as
+  `files_not_compared`.
+- A note's body: only its name and description are compared.
+- Files below the recall depth limit, hidden entries, symbolic links, files
+  that are not `.md`, and files over 256 KiB (counted as `skipped_files`).
+- Items past the first 4,096: the walk stops there and the report says
+  `truncated=true`.
 
 Comparing 1,000 items takes well under a second; candidate pairs come from an
 inverted word index, not from every pair.
@@ -51,7 +68,8 @@ Each pair becomes `.proposals/dedupe-<hash>.json` inside the memory directory
 (decision D3 of the [lessons design](design/cortex-lessons.md#decisions-decided-2026-12-07)):
 recall skips hidden entries and the index never lists it. The name is derived
 from the two IDs, so a later run counts an existing proposal as
-`already_proposed` and leaves the file as it is. A run writes at most 500
+`already_proposed` and leaves the file as it is. A proposal whose write fails
+is removed, so a failed run does not leave a partial file. A run writes at most 500
 proposals and reports the rest as `capped`.
 
 ```json
@@ -79,7 +97,8 @@ description), then the longer text.
 ## Report
 
 Text and JSON give the counts (items, pairs, written, already proposed, each
-skip reason), items and pairs by kind, and the top `--top` pairs (default 10)
+skip reason, files skipped, files not compared, and whether the walk was
+truncated), items and pairs by kind, and the top `--top` pairs (default 10)
 with score, kind, reason and proposal file. Record IDs and note paths appear
 only with `--private`.
 
