@@ -46,6 +46,7 @@ type studioWorkLane struct {
 	Harness    string     `json:"harness"`
 	State      string     `json:"state"`
 	Phrase     string     `json:"phrase"`
+	Route      string     `json:"route,omitempty"`
 	Outcome    string     `json:"outcome,omitempty"`
 	ErrorClass string     `json:"errorClass,omitempty"`
 	StartedAt  *time.Time `json:"startedAt,omitempty"`
@@ -131,7 +132,7 @@ func readStudioNativeLanes(directory string) studioNativeLanes {
 	return out
 }
 
-func studioNativeLane(l nativelane.Lane) studioWorkLane {
+func studioNativeLane(l nativelane.Lane, identifiers bool) studioWorkLane {
 	phrase := studioNativePhrases[l.State]
 	if phrase == "" {
 		phrase = strings.ReplaceAll(l.State, "_", " ")
@@ -139,6 +140,9 @@ func studioNativeLane(l nativelane.Lane) studioWorkLane {
 	started := l.SpawnedAt.UTC()
 	out := studioWorkLane{ID: l.ID, Kind: "native", Name: l.ID, Harness: l.Adapter, State: l.State, Phrase: phrase,
 		Outcome: l.Outcome, ErrorClass: l.ErrorClass, StartedAt: &started}
+	if identifiers {
+		out.Route = l.Route
+	}
 	if l.SettledAt != nil {
 		settled := l.SettledAt.UTC()
 		out.SettledAt = &settled
@@ -146,10 +150,14 @@ func studioNativeLane(l nativelane.Lane) studioWorkLane {
 	return out
 }
 
-func studioChildLane(ln dockLane) studioWorkLane {
+func studioChildLane(ln dockLane, identifiers bool) studioWorkLane {
+	title := ln.Title
+	if title == "" && identifiers {
+		title = ln.Loop
+	}
 	name := "#" + strconv.Itoa(ln.Number)
-	if ln.Title != "" {
-		name += " " + ln.Title
+	if title != "" {
+		name += " " + title
 	}
 	return studioWorkLane{ID: "bb-" + strconv.Itoa(ln.Number), Kind: "bb", Name: name, Harness: "bb", State: ln.State, Phrase: ln.Phrase}
 }
@@ -175,10 +183,10 @@ func buildStudioWork(r dockReport, native studioNativeLanes) studioWork {
 			item.Lanes = append(item.Lanes, lane)
 		}
 		for _, ln := range native.byLoop[l.Key] {
-			add(studioNativeLane(ln))
+			add(studioNativeLane(ln, r.Identifiers))
 		}
 		for _, ln := range l.Lanes.Lanes {
-			add(studioChildLane(ln))
+			add(studioChildLane(ln, r.Identifiers))
 		}
 		item.Omitted += l.Lanes.Omitted
 		out.Items = append(out.Items, item)
@@ -296,7 +304,7 @@ func (w *studioWorkReader) Lane(key, id string) (json.RawMessage, error) {
 		SchemaVersion: studioSchemaVersion,
 		ReadAt:        w.now().UTC(),
 		Loop:          key,
-		Lane:          studioNativeLane(l),
+		Lane:          studioNativeLane(l, false),
 		Brief:         studioLaneFileOf(stateDir, l.ID, nativelane.PromptName, nativelane.MaxPrompt, true),
 		Report:        studioLaneFileOf(stateDir, l.ID, nativelane.ReportName, studioReportMax, false),
 	})

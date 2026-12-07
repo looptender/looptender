@@ -225,7 +225,11 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 				row.Lanes.Omitted += len(l.Lanes.Lanes) - i
 				break
 			}
-			row.Lanes.Items = append(row.Lanes.Items, studioLane{Number: ln.Number, State: ln.State, Phrase: ln.Phrase, Title: ln.Title, Reason: studioLaneReason(ln.State, row.Lanes.Availability)})
+			title := ln.Title
+			if title == "" && r.Identifiers {
+				title = ln.Loop
+			}
+			row.Lanes.Items = append(row.Lanes.Items, studioLane{Number: ln.Number, State: ln.State, Phrase: ln.Phrase, Title: title, Reason: studioLaneReason(ln.State, row.Lanes.Availability)})
 		}
 		can[l.Key] = row.Can
 		switch {
@@ -336,24 +340,100 @@ func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRoute
 		if a.Warning != nil {
 			row.Warning = a.Warning.Text
 		}
-		for j, w := range a.Windows {
-			if j >= studioMaxWindows {
-				break
-			}
-			sw := studioWindow{Name: w.Name, Kind: w.Kind, ResetsAt: w.ResetsAt, Ended: w.Ended,
-				Burn: studioBurn{State: w.Projection.State, Text: w.Projection.Text, PercentPerHour: w.Projection.PercentPerHour, ExhaustsAt: w.Projection.ExhaustsAt, BeforeReset: w.Projection.BeforeReset}}
-			if a.QuotaState == "reported" {
-				used, remaining := w.UsedPercent, w.RemainingPercent
-				sw.UsedPercent, sw.RemainingPercent = &used, &remaining
-			}
-			if sw.Burn.State == "" {
-				sw.Burn.State = "unavailable"
-			}
-			row.Windows = append(row.Windows, sw)
-		}
+		row.Windows = studioWindowsOf(a.Windows, a.QuotaState == "reported")
 		out.Items = append(out.Items, row)
 	}
 	return out
+}
+
+func studioWindowFrom(w accountuse.WindowUse, name string, reported bool) studioWindow {
+	sw := studioWindow{Name: name, Kind: w.Kind, ResetsAt: w.ResetsAt, Ended: w.Ended,
+		Burn: studioBurn{State: w.Projection.State, Text: w.Projection.Text, PercentPerHour: w.Projection.PercentPerHour, ExhaustsAt: w.Projection.ExhaustsAt, BeforeReset: w.Projection.BeforeReset}}
+	if reported {
+		used, remaining := w.UsedPercent, w.RemainingPercent
+		sw.UsedPercent, sw.RemainingPercent = &used, &remaining
+	}
+	if sw.Burn.State == "" {
+		sw.Burn.State = "unavailable"
+	}
+	return sw
+}
+
+func studioWindowHasDuplicateNames(windows []accountuse.WindowUse) bool {
+	seen := make(map[string]bool, len(windows))
+	for _, w := range windows {
+		if seen[w.Name] {
+			return true
+		}
+		seen[w.Name] = true
+	}
+	return false
+}
+
+func studioWindowMoreConstrained(a, b accountuse.WindowUse) bool {
+	if a.Ended != b.Ended {
+		return !a.Ended
+	}
+	if a.UsedPercent != b.UsedPercent {
+		return a.UsedPercent > b.UsedPercent
+	}
+	if (a.ResetsAt != nil) != (b.ResetsAt != nil) {
+		return a.ResetsAt != nil
+	}
+	if a.ResetsAt != nil && b.ResetsAt != nil && !a.ResetsAt.Equal(*b.ResetsAt) {
+		return a.ResetsAt.Before(*b.ResetsAt)
+	}
+	return false
+}
+
+func studioWindowsOf(windows []accountuse.WindowUse, reported bool) []studioWindow {
+	out := []studioWindow{}
+	if !studioWindowHasDuplicateNames(windows) {
+		for j, w := range windows {
+			if j >= studioMaxWindows {
+				break
+			}
+			out = append(out, studioWindowFrom(w, w.Name, reported))
+		}
+		return out
+	}
+	byKind := map[string]accountuse.WindowUse{}
+	var kinds []string
+	for _, w := range windows {
+		key := w.Kind
+		if key == "" {
+			key = w.Name
+		}
+		prev, ok := byKind[key]
+		if !ok {
+			byKind[key] = w
+			kinds = append(kinds, key)
+			continue
+		}
+		if studioWindowMoreConstrained(w, prev) {
+			byKind[key] = w
+		}
+	}
+	chosen := make([]accountuse.WindowUse, 0, len(kinds))
+	for _, key := range kinds {
+		chosen = append(chosen, byKind[key])
+	}
+	sort.SliceStable(chosen, func(i, j int) bool {
+		return studioWindowMoreConstrained(chosen[i], chosen[j])
+	})
+	names := []string{"primary", "secondary"}
+	for i, w := range chosen {
+		if i >= len(names) {
+			break
+		}
+		out = append(out, studioWindowFrom(w, names[i], reported))
+	}
+	return out
+}
+
+type studioSnapshotCached struct {
+	at   time.Time
+	body []byte
 }
 
 type studioAPI struct {
@@ -369,13 +449,12 @@ type studioAPI struct {
 	touch  func()
 
 	mu      sync.Mutex
-	at      time.Time
-	body    []byte
+	cache   map[bool]studioSnapshotCached
 	streams int
 }
 
 func newStudioAPI(reader *dockReader, refresh time.Duration, dir string) (*studioAPI, error) {
-	s := &studioAPI{reader: reader, refresh: refresh, dir: dir, skills: newStudioSkillSource()}
+	s := &studioAPI{reader: reader, refresh: refresh, dir: dir, skills: newStudioSkillSource(), cache: map[bool]studioSnapshotCached{}}
 	if dir != "" {
 		root, err := os.OpenRoot(dir)
 		if err != nil {
@@ -393,14 +472,21 @@ func (s *studioAPI) close() {
 }
 
 func (s *studioAPI) snapshot(ctx context.Context) ([]byte, error) {
+	return s.snapshotFor(ctx, false)
+}
+
+func (s *studioAPI) snapshotFor(ctx context.Context, identifiers bool) ([]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.body != nil && time.Since(s.at) < studioCacheFor {
-		return s.body, nil
+	if s.cache == nil {
+		s.cache = map[bool]studioSnapshotCached{}
+	}
+	if c, ok := s.cache[identifiers]; ok && c.body != nil && time.Since(c.at) < studioCacheFor {
+		return c.body, nil
 	}
 	rctx, cancel := context.WithTimeout(ctx, dockReadTimeout)
 	defer cancel()
-	report := s.reader.read(rctx, false)
+	report := s.reader.read(rctx, identifiers)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
@@ -413,8 +499,9 @@ func (s *studioAPI) snapshot(ctx context.Context) ([]byte, error) {
 	if buf.Len() > dockMaxResponse {
 		return nil, errors.New("studio snapshot exceeds its bound")
 	}
-	s.at, s.body = time.Now(), buf.Bytes()
-	return s.body, nil
+	body := buf.Bytes()
+	s.cache[identifiers] = studioSnapshotCached{at: time.Now(), body: body}
+	return body, nil
 }
 
 func studioSameApartFromReadAt(a, b []byte) bool {
@@ -450,7 +537,7 @@ func (s *studioAPI) serveGet(w http.ResponseWriter, r *http.Request, h *panelHan
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(studioInfoFor(h, session))
 	case rest == studioSnapshotPath:
-		body, err := s.snapshot(r.Context())
+		body, err := s.snapshotFor(r.Context(), r.URL.Query().Get("identifiers") == "1")
 		if err != nil {
 			http.Error(w, "unavailable", http.StatusServiceUnavailable)
 			return true
@@ -500,10 +587,11 @@ func (s *studioAPI) serveEvents(w http.ResponseWriter, r *http.Request, touch fu
 		return
 	}
 	ctx := r.Context()
+	identifiers := r.URL.Query().Get("identifiers") == "1"
 	deadline := func() { _ = rc.SetWriteDeadline(time.Now().Add(2 * studioKeepAlive)) }
 	var last []byte
 	send := func() bool {
-		body, err := s.snapshot(ctx)
+		body, err := s.snapshotFor(ctx, identifiers)
 		if err != nil {
 			return ctx.Err() == nil
 		}

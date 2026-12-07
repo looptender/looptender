@@ -45,7 +45,7 @@ func (b studioBackend) Skills(ctx context.Context, identifiers bool) (json.RawMe
 }
 
 func (b studioBackend) Snapshot(ctx context.Context) (json.RawMessage, error) {
-	return b.api.snapshot(ctx)
+	return b.api.snapshotFor(ctx, true)
 }
 
 func (b studioBackend) Subscribe(ctx context.Context) (<-chan json.RawMessage, error) {
@@ -81,7 +81,7 @@ func (b studioBackend) Subscribe(ctx context.Context) (<-chan json.RawMessage, e
 			if s.touch != nil {
 				s.touch()
 			}
-			body, err := s.snapshot(ctx)
+			body, err := s.snapshotFor(ctx, true)
 			if err != nil || studioSameApartFromReadAt(last, body) {
 				continue
 			}
