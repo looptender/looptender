@@ -14,13 +14,14 @@ import (
 )
 
 const (
-	ActionApprove   = "approve"
-	ActionDeny      = "deny"
-	ActionInterrupt = "interrupt"
-	ActionReply     = "reply"
-	ActionQueue     = "queue"
-	MaxActions      = 500
-	MaxActionsBytes = 1 << 20
+	ActionApprove    = "approve"
+	ActionDeny       = "deny"
+	ActionInterrupt  = "interrupt"
+	ActionReply      = "reply"
+	ActionQueue      = "queue"
+	ActionCheckpoint = "checkpoint"
+	MaxActions       = 500
+	MaxActionsBytes  = 1 << 20
 )
 
 type ActionRecord struct {

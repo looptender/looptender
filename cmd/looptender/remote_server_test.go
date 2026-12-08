@@ -213,8 +213,10 @@ func TestRemoteSessionActions(t *testing.T) {
 	if w := h.do(http.MethodGet, "/studio/", nil, nil); w.Code != http.StatusOK {
 		t.Fatalf("studio over remote: %d", w.Code)
 	}
-	if w := h.do(http.MethodGet, "/api/v2/", nil, nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"changes":"remote"`) || strings.Contains(w.Body.String(), `"form"`) {
-		t.Fatalf("remote info: %d %s", w.Code, w.Body)
+	wInfo := h.do(http.MethodGet, "/api/v2/", nil, nil)
+	var info studioInfo
+	if wInfo.Code != http.StatusOK || json.Unmarshal(wInfo.Body.Bytes(), &info) != nil || info.Changes != "remote" || info.Form == "" || info.Form != h.token {
+		t.Fatalf("remote info: %d %s", wInfo.Code, wInfo.Body)
 	}
 
 	p := h.prepare("pause")

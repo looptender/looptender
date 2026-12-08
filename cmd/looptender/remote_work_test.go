@@ -184,3 +184,92 @@ func TestRemoteWorkPasskeyStepUpAndAuditNoProse(t *testing.T) {
 		t.Fatalf("recorded actions: err=%v len=%d", err, len(acts))
 	}
 }
+
+func TestRemoteStudioInfoFormToken(t *testing.T) {
+	h, key, laneID, _, _ := setupRemoteWorkHarness(t)
+	expectedToken := h.token
+	if expectedToken == "" {
+		t.Fatal("expected non-empty session token")
+	}
+	h.token = ""
+
+	for _, path := range []string{"/api/v2/", "/api/v2"} {
+		w := h.do(http.MethodGet, path, nil, nil)
+		var info studioInfo
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &info) != nil {
+			t.Fatalf("GET %s: %d %s", path, w.Code, w.Body.String())
+		}
+		if info.Changes != "remote" || info.Form != expectedToken {
+			t.Fatalf("GET %s: got changes=%q form=%q want remote and %q", path, info.Changes, info.Form, expectedToken)
+		}
+	}
+
+	wInfo := h.do(http.MethodGet, "/api/v2/", nil, nil)
+	var info studioInfo
+	if err := json.Unmarshal(wInfo.Body.Bytes(), &info); err != nil {
+		t.Fatal(err)
+	}
+
+	base := "/api/v2/work/" + key + "/lanes/" + laneID
+	if wNoToken := h.do(http.MethodPost, base+"/prepare", studioWorkPrepareRequest{
+		Action:    worklog.ActionApprove,
+		RequestID: "perm-remote-1",
+		OptionID:  "allow_once",
+	}, nil); wNoToken.Code != http.StatusForbidden {
+		t.Fatalf("prepare without form token: got %d, want 403", wNoToken.Code)
+	}
+
+	formHeaders := map[string]string{remoteFormHeader: info.Form}
+	wPrep := h.do(http.MethodPost, base+"/prepare", studioWorkPrepareRequest{
+		Action:    worklog.ActionApprove,
+		RequestID: "perm-remote-1",
+		OptionID:  "allow_once",
+	}, formHeaders)
+	if wPrep.Code != http.StatusOK {
+		t.Fatalf("prepare with /api/v2/ form token: %d %s", wPrep.Code, wPrep.Body.String())
+	}
+	var prep struct {
+		Form      string                        `json:"form"`
+		Passkey   bool                          `json:"passkey"`
+		Challenge string                        `json:"challenge"`
+		Options   *protocol.CredentialAssertion `json:"options"`
+	}
+	if err := json.Unmarshal(wPrep.Body.Bytes(), &prep); err != nil || !prep.Passkey || prep.Challenge == "" || prep.Form == "" || prep.Options == nil {
+		t.Fatalf("prepare reply: %v %s", err, wPrep.Body.String())
+	}
+
+	wConf := h.do(http.MethodPost, base+"/confirm", studioWorkConfirmRequest{
+		Action:     worklog.ActionApprove,
+		Form:       prep.Form,
+		Challenge:  prep.Challenge,
+		Credential: json.RawMessage(h.key.Get(prep.Options)),
+	}, formHeaders)
+	if wConf.Code != http.StatusOK {
+		t.Fatalf("confirm with /api/v2/ form token and passkey: %d %s", wConf.Code, wConf.Body.String())
+	}
+	var confReply studioWorkActionReply
+	if err := json.Unmarshal(wConf.Body.Bytes(), &confReply); err != nil || confReply.Result == nil || confReply.Result.Outcome != "done" {
+		t.Fatalf("confirm result: %v %s", err, wConf.Body.String())
+	}
+
+	h.cookie = ""
+	if w := h.do(http.MethodGet, "/api/v2/", nil, nil); w.Code != http.StatusSeeOther || strings.Contains(w.Body.String(), expectedToken) || strings.Contains(w.Body.String(), `"form"`) {
+		t.Fatalf("unauthenticated GET /api/v2/ without cookie: %d %s", w.Code, w.Body.String())
+	}
+
+	h.cookie = "invalid-session-cookie"
+	if w := h.do(http.MethodGet, "/api/v2/", nil, nil); w.Code != http.StatusSeeOther || strings.Contains(w.Body.String(), expectedToken) || strings.Contains(w.Body.String(), `"form"`) {
+		t.Fatalf("unauthenticated GET /api/v2/ with invalid cookie: %d %s", w.Code, w.Body.String())
+	}
+
+	h.cookie = ""
+	h.tr.login = "someone@example.com"
+	if w := h.do(http.MethodGet, "/api/v2/", nil, nil); w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), expectedToken) || strings.Contains(w.Body.String(), `"form"`) {
+		t.Fatalf("unauthenticated GET /api/v2/ disallowed peer: %d %s", w.Code, w.Body.String())
+	}
+
+	h.tr.login = ""
+	if w := h.do(http.MethodGet, "/api/v2/", nil, nil); w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), expectedToken) || strings.Contains(w.Body.String(), `"form"`) {
+		t.Fatalf("unauthenticated GET /api/v2/ unknown peer: %d %s", w.Code, w.Body.String())
+	}
+}

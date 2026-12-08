@@ -473,13 +473,14 @@ type studioAPI struct {
 	dir     string
 	root    *os.Root
 
-	memory    *studioMemory
-	ask       *studioAsk
-	work      *studioWorkReader
-	workForms studioWorkFormStore
-	skills    *studioSkillSource
-	pages     http.Handler
-	touch     func()
+	memory          *studioMemory
+	ask             *studioAsk
+	work            *studioWorkReader
+	workForms       studioWorkFormStore
+	checkpointForms studioWorkCheckpointFormStore
+	skills          *studioSkillSource
+	pages           http.Handler
+	touch           func()
 
 	mu      sync.Mutex
 	cache   map[bool]studioSnapshotCached

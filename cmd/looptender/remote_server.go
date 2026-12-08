@@ -49,9 +49,10 @@ type remoteServer struct {
 	review func(ctx context.Context, key, action string, now time.Time) (panelReviewed, *panelResult)
 	apply  func(ctx context.Context, id, action, expect string) clientHoldReport
 
-	mu        sync.Mutex
-	forms     map[string]remoteForm
-	workForms studioWorkFormStore
+	mu              sync.Mutex
+	forms           map[string]remoteForm
+	workForms       studioWorkFormStore
+	checkpointForms studioWorkCheckpointFormStore
 }
 
 type remoteStudioBackend struct {
@@ -307,7 +308,7 @@ func (s *remoteServer) get(w http.ResponseWriter, r *http.Request, sess *remote.
 	case path == "/":
 		http.Redirect(w, r, "/studio/", http.StatusFound)
 	case path == "/api/v2/" || path == "/api/v2":
-		remoteJSON(w, http.StatusOK, studioInfo{SchemaVersion: studioSchemaVersion, Build: dockBuildLabel(version), Changes: "remote"})
+		remoteJSON(w, http.StatusOK, studioInfo{SchemaVersion: studioSchemaVersion, Build: dockBuildLabel(version), Changes: "remote", Form: sess.Token})
 	case strings.HasPrefix(path, "/api/v2/work/"):
 		s.getWork(w, r, sess, strings.TrimPrefix(path, "/"))
 	case path == "/devices":
@@ -381,7 +382,7 @@ func (s *remoteServer) post(w http.ResponseWriter, r *http.Request, peer remote.
 		}
 	case strings.HasPrefix(path, "/api/v2/work/") || strings.HasPrefix(path, "/api/work/"):
 		rest := strings.TrimPrefix(path, "/")
-		if _, _, leaf, ok := parseStudioWorkLaneRoute(rest); ok && (leaf == "prepare" || leaf == "confirm") {
+		if _, _, leaf, ok := parseStudioWorkLaneRoute(rest); ok && (leaf == "prepare" || leaf == "confirm" || leaf == "checkpoint/prepare" || leaf == "checkpoint/confirm") {
 			s.postWork(w, r, peer, sess, rest, device)
 			return
 		}
