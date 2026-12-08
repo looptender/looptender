@@ -27,6 +27,8 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/memory/…` | read-only memory documents ([below](#memory-read-only)) |
 | `/s/<segment>/api/v2/work/<key>/lanes/<lane>` | one Looptender lane, read-only ([below](#work-read-only)) |
 | `/s/<segment>/api/v2/work/<key>/lanes/<lane>/report` | the lane's own `report.md`, on request |
+| `/s/<segment>/api/v2/work/new/prepare` | `POST`: prepare a bounded native lane launch, returns a review ([below](#starting-a-lane-from-work)) |
+| `/s/<segment>/api/v2/work/new/confirm` | `POST`: carry out a reviewed lane launch, once |
 | `/s/<segment>/studio/` | Looptender Studio (below) |
 
 Studio's pages call the API with relative URLs (`../api/v2/snapshot` from
@@ -399,8 +401,51 @@ the lanes directory only, and a symbolic link is not followed.
 
 The report is shown only when a person asks for it. It is never in the
 snapshot, and Looptender never decides anything from it (Work design,
-decision 5). There is no action here: launching, messaging, holding and
-stopping lanes are later slices of the Work design.
+decision 5). Messaging, holding and stopping lanes from Work remain later
+slices of the Work design.
+
+### Starting a lane from Work
+
+Two-step, person-only local Studio launch backed by `internal/nativelane`:
+
+1. `POST api/v2/work/new/prepare` with `X-Keepgoing-Form: <Info.form>` and a
+   JSON body (`kind` `"lane"` (default), `parent` loop key, optional `id`,
+   `repo` tracked by the parent loop, optional `base` defaulting to
+   `"origin/main"`, `branch`, optional `route` defaulting to the standard route
+   list in Accounts priority order or naming an explicit loop/standard route,
+   and `brief` up to 64 KiB). Returns `{"schemaVersion": 2, "preview": ...}` or
+   `{"schemaVersion": 2, "result": ...}`.
+2. `POST api/v2/work/new/confirm` with `X-Keepgoing-Form: <Preview.form>` and
+   `{"action": "launch_lane", "confirmStrongerRoute": false|true}`. Returns
+   `{"schemaVersion": 2, "result": ...}` with `outcome` (`done`, `refused`,
+   `review_again`, `uncertain`, `failed`) and, when recorded, the `lane`.
+
+Rules:
+
+- **Strictly person-only local Studio.** Both `prepare` and `confirm` return
+  `403` for a `--read-only` panel, a panel started by a BB thread or supervised
+  loop, a session not opened by a person (including `--studio-dir`), a missing
+  or mismatched `X-Keepgoing-Form` token on `prepare`, and any remote Studio
+  request (`POST /api/v2/work/...` returns `403` on the remote listener).
+- **Native-lane bounds and holds.** The parent loop must be registered, not
+  archived, not held (paused, stopped, awaiting a person, disabled, completed,
+  superseded, or waiting on a rate limit), and opted in via
+  `looptender lanes enable`. Running (`max-active`), daily (`max-per-day`),
+  record, and load-admission bounds are enforced; cross-project repositories
+  outside the parent's tracked list are refused.
+- **Stronger route confirmation (Work decision 6).** When the chosen lane route
+  uses a stronger model tier or higher effort than the parent loop, `prepare`
+  sets `preview.strongerRoute: true` with `preview.strongerRouteWarning` and a
+  warning line. `confirm` refuses unless `confirmStrongerRoute: true` is sent.
+- **Freshness and unknown outcomes.** `confirm` returns `review_again` if the
+  token is expired, reused, belongs to another session, or if the parent's
+  control record, native-lane caps, repositories, or resolved route changed
+  since `prepare`. If the headless turn cannot be confirmed started, the lane
+  stays `unknown`, holds its slot, is never retried, and `confirm` returns
+  `outcome: "uncertain"`. Each confirmed attempt writes one entry to
+  `native-lanes/work-launches.json` (version 1) without raw session tokens or
+  brief prose. Starting a new top-level coordinator from Studio is not wired in
+  this build and returns `outcome: "refused"`.
 
 In-process, the core also implements Studio's optional `WorkBackend`
 interface (`WorkLane(loop, lane)`, `WorkReport(loop, lane)`), each returning

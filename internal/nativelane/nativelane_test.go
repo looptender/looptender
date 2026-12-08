@@ -233,3 +233,39 @@ func TestNoticeSentAnnouncesOrCountsAnAttempt(t *testing.T) {
 		t.Fatalf("%q", line)
 	}
 }
+
+func TestSpawnPromptText(t *testing.T) {
+	dir := t.TempDir()
+	if err := Enable(dir, 2, 5); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	var startedPrompt string
+	deps := Deps{
+		Now: func() time.Time { return now },
+		Git: func(_ context.Context, _ string, args ...string) error {
+			return os.MkdirAll(args[5], 0o700)
+		},
+		Start: func(_ context.Context, _ config.Agent, _, prompt string) error {
+			startedPrompt = prompt
+			return nil
+		},
+	}
+	agent := config.Agent{Adapter: "claude", Claude: &config.Claude{Model: "claude-sonnet-5-5"}}
+	lane, err := Spawn(context.Background(), Request{
+		StateDir: dir, Loop: "example", ID: "inline-brief", Route: "primary", Agent: agent,
+		Repo: "/example/repo", Base: "origin/main", Branch: "cb/inline", PromptText: "Fictional inline brief.\n",
+	}, deps)
+	if err != nil {
+		t.Fatalf("spawn with PromptText: %v", err)
+	}
+	if lane.State != Running || startedPrompt != "Fictional inline brief.\n" {
+		t.Fatalf("unexpected lane=%+v prompt=%q", lane, startedPrompt)
+	}
+	if _, err := Spawn(context.Background(), Request{
+		StateDir: dir, Loop: "example", ID: "both-prompts", Route: "primary", Agent: agent,
+		Repo: "/example/repo", Base: "origin/main", Branch: "cb/both", PromptFile: "/example/p.md", PromptText: "both",
+	}, deps); err == nil {
+		t.Fatal("expected error when both PromptFile and PromptText are set")
+	}
+}
