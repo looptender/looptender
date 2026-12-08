@@ -331,8 +331,19 @@ public enum MenuBuilder {
         return "stops by itself in \(seconds / 3600) h"
     }
 
-    public static func build(_ reading: MenuReading, now: Date, notice: String? = nil, refreshing: Bool = false, panel: PanelStatus? = nil, update: UpdateOffer? = nil, notices: NoticeView? = nil, buildStamp: MenuBuildStamp? = nil) -> MenuModel {
+    public static func launchEnvironmentWarning(_ environment: [String: String]) -> String? {
+        if let thread = environment["BB_THREAD_ID"], !thread.isEmpty {
+            return "Launched from a BB thread — relaunch from Finder for full Studio controls"
+        }
+        if let supervised = environment["LOOPTENDER_SUPERVISED_LOOP"], !supervised.isEmpty {
+            return "Launched from a supervised loop — relaunch from Finder for full Studio controls"
+        }
+        return nil
+    }
+
+    public static func build(_ reading: MenuReading, now: Date, notice: String? = nil, refreshing: Bool = false, panel: PanelStatus? = nil, update: UpdateOffer? = nil, notices: NoticeView? = nil, buildStamp: MenuBuildStamp? = nil, launchWarning: String? = nil) -> MenuModel {
         var rows = [action("Open Studio", .openStudio, symbol: "macwindow", help: "Opens Looptender Studio in your browser: what needs you, loops, lanes and accounts. Pause, stop and resume each go through a review.")]
+        if let launchWarning, !launchWarning.isEmpty { rows.append(status(launchWarning)) }
         if let buildStamp { rows.append(contentsOf: identityRows(buildStamp, reading: reading, update: update)) }
         var badge = ""
         var iconLabel = "looptender"

@@ -146,6 +146,14 @@ func studioAccountRefused(text string) panelChangeReply {
 	return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: text}}
 }
 
+func (c *panelChanges) studioNonPersonRefused(session, detail string) panelChangeReply {
+	reason := c.nonPersonSessionReason(session)
+	if reason == "" {
+		reason = "this Studio session was opened from a supervised or BB thread environment, not a person's terminal; open Studio from a plain terminal or relaunch LooptenderMenu from Finder"
+	}
+	return studioAccountRefused("refused: " + reason + ". " + detail)
+}
+
 func (c *panelChanges) planProjectedStandardRoutes(order []string) (*routeChangeRequest, []dockText, int, *panelResult) {
 	path, err := config.StandardRoutesPath()
 	if err != nil {
@@ -216,7 +224,7 @@ func (c *panelChanges) prepareStudioAccount(session string, req studioAccountAct
 	switch req.Action {
 	case studioActionDefaultRouteOrder:
 		if !person {
-			return studioAccountRefused("Only a person can change whether Accounts order drives the default route order: open the panel from an ordinary terminal outside BB. Nothing was changed.")
+			return c.studioNonPersonRefused(session, "Only a person can change whether Accounts order drives the default route order. Nothing was changed.")
 		}
 		routing, err := accounts.LoadRouting(dir)
 		if err != nil {
@@ -258,7 +266,7 @@ func (c *panelChanges) prepareStudioAccount(session string, req studioAccountAct
 
 	case studioActionAccountOrder:
 		if !person {
-			return studioAccountRefused("Only a person can reorder accounts: open the panel from an ordinary terminal outside BB. Nothing was changed.")
+			return c.studioNonPersonRefused(session, "Only a person can reorder accounts. Nothing was changed.")
 		}
 		f, err := accounts.Load(dir)
 		if err != nil {
@@ -325,7 +333,7 @@ func (c *panelChanges) prepareStudioAccount(session string, req studioAccountAct
 			return panelChangeReply{Result: &panelResult{Outcome: "unchanged", Text: fmt.Sprintf("Personal reserve for %s is already %d%%. Nothing was changed.", entry.Label, after)}}
 		}
 		if after < before && !person {
-			return studioAccountRefused("Only a person can lower a personal usage reserve: open the panel from an ordinary terminal outside BB. Raising it works here. Nothing was changed.")
+			return c.studioNonPersonRefused(session, "Only a person can lower a personal usage reserve; raising it works here. Nothing was changed.")
 		}
 		review.accountID = accountID
 		review.accountLabel = entry.Label
@@ -365,7 +373,7 @@ func (c *panelChanges) confirmStudioAccount(session, action, value string) panel
 	switch action {
 	case studioActionDefaultRouteOrder:
 		if !person {
-			return studioAccountRefused("Only a person can change whether Accounts order drives the default route order. Nothing was changed.")
+			return c.studioNonPersonRefused(session, "Only a person can change whether Accounts order drives the default route order. Nothing was changed.")
 		}
 		routing, err := accounts.LoadRouting(dir)
 		if err != nil {
@@ -400,7 +408,7 @@ func (c *panelChanges) confirmStudioAccount(session, action, value string) panel
 
 	case studioActionAccountOrder:
 		if !person {
-			return studioAccountRefused("Only a person can reorder accounts. Nothing was changed.")
+			return c.studioNonPersonRefused(session, "Only a person can reorder accounts. Nothing was changed.")
 		}
 		cat, err := accounts.Load(dir)
 		if err != nil {
@@ -450,7 +458,7 @@ func (c *panelChanges) confirmStudioAccount(session, action, value string) panel
 
 	case studioActionAccountReserve:
 		if review.afterReserve < review.beforeReserve && !person {
-			return studioAccountRefused("Only a person can lower a personal usage reserve. Nothing was changed.")
+			return c.studioNonPersonRefused(session, "Only a person can lower a personal usage reserve. Nothing was changed.")
 		}
 		reserves, err := accounts.LoadReserves(dir)
 		if err != nil {
@@ -462,7 +470,7 @@ func (c *panelChanges) confirmStudioAccount(session, action, value string) panel
 		if _, _, err := accounts.SetReserve(dir, review.accountID, review.afterReserve, person, review.who, now); err != nil {
 			switch {
 			case errors.Is(err, accounts.ErrPersonRequired):
-				return studioAccountRefused("Only a person can lower a personal usage reserve. Nothing was changed.")
+				return c.studioNonPersonRefused(session, "Only a person can lower a personal usage reserve. Nothing was changed.")
 			case errors.Is(err, accounts.ErrChanged):
 				return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "That account is no longer in the catalog. Read Accounts again.", Retry: true}}
 			case errors.Is(err, lock.ErrHeld):
@@ -521,7 +529,7 @@ func (c *panelChanges) serveStudioLoopRoute(w http.ResponseWriter, r *http.Reque
 
 func (c *panelChanges) prepareStudioLoopRoute(session, key, action string) panelChangeReply {
 	if c.studioAccountWho(session).Caller != "person" {
-		return studioAccountRefused("Only a person can change whether a loop follows the default route list: open the panel from an ordinary terminal outside BB. Nothing was changed.")
+		return c.studioNonPersonRefused(session, "Only a person can change whether a loop follows the default route list. Nothing was changed.")
 	}
 	entry, _, _, ok := panelEntry(c.registry, key)
 	if !ok {
@@ -583,7 +591,7 @@ func (c *panelChanges) confirmStudioLoopRoute(session, key, action, value string
 		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This review expired, was already used, or belongs to another page. Review again; nothing was changed.", Retry: true}}
 	}
 	if c.studioAccountWho(session).Caller != "person" {
-		return studioAccountRefused("Only a person can change whether a loop follows the default route list. Nothing was changed.")
+		return c.studioNonPersonRefused(session, "Only a person can change whether a loop follows the default route list. Nothing was changed.")
 	}
 	review := f.studioLoopRoute
 	current, _, _, ok := panelEntry(c.registry, key)
