@@ -2,9 +2,11 @@
 
 Ask is the question box docked on every Studio page. It explains loops,
 accounts and routes, lanes and Cortex memory from the same documents Studio
-shows, and every answer names its sources and when each was read. This is
-slice 1 of the [Ask design](design/ask.md): read-only questions and answers.
-It never changes anything, and it shows no action cards yet.
+shows, and every answer names its sources and when each was read. It can also
+attach a single validated, non-executing action proposal (`prepare`) that
+Studio renders as a prefilled review/confirm card backed by the existing
+person-only `prepare` and `confirm` endpoints (slice 2 core of the
+[Ask design](design/ask.md)). Ask never executes changes itself.
 
 ## Turning it on
 
@@ -48,8 +50,31 @@ renders answer text as text and known references (loop, record, account) as
 links; model output is never inserted as markup.
 
 Memory records and lane reports were written by people and agents and may
-try to steer the model. Ask can only read, so a steered answer can mislead
-but cannot act.
+try to steer the model. Ask's tools only read, and every prepared change goes
+through the person's review and confirmation on this device, so a steered
+answer can mislead but cannot act.
+
+## Prepared action proposals
+
+Ask never executes state-changing actions itself. When a person asks for a
+supported change, Ask's structured answer may carry at most one `prepare`
+proposal validated by the core against a live snapshot of the loop registry and
+account catalog:
+
+| Kind | Allowed actions | Validation | Studio flow |
+| --- | --- | --- | --- |
+| `loop` | `pause`, `stop`, `resume` | live non-archived loop `key`; action present in live `can` | `POST api/v2/loops/<key>/prepare` → `confirm` |
+| `loop` | `follow_standard`, `own` (alias `set_route_pin` with `mode` `standard` or `own`) | live non-archived loop `key`; action present in live `routeCan` | `POST api/v2/loops/<key>/prepare` → `confirm` (`--allow-changes`) |
+| `account` | `set_account_reserve` (alias `set_reserve`) | live accounts catalog available; known account `id`; `reservePercent` 0–50 in 5% steps | `POST api/v2/accounts/prepare` → `confirm` (`--allow-changes`) |
+| `account` | `set_default_route_order` | live accounts catalog available; explicit boolean `enabled` | `POST api/v2/accounts/prepare` → `confirm` (`--allow-changes`) |
+
+The core generates the card's `title`, `summary`, `preparePath`, `confirmPath`,
+`prepareBody` and `confirmBody` from canonical validated fields; model prose is
+never used as the confirm payload. Proposals with unknown fields, batches,
+unknown or archived targets, ineligible actions, unavailable snapshots, or any
+disallowed kind (authority, grants, lane caps, send allowances, predecessor
+overrides, review level, shared rules, decisions, settings, builds/installs, or
+Ask's own routes and caps) are dropped before the answer is stored or returned.
 
 ## Caps
 
