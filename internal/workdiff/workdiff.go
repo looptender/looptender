@@ -324,29 +324,37 @@ func Read(ctx context.Context, worktree string, opts Options) (Result, error) {
 	}
 
 	var untracked []string
-	if stBytes, _, serr := runGitBounded(tctx, opts.GitBin, resolvedWT, opts.CommandTimeout, maxMetaBytes, "status", "--porcelain=v1", "--untracked-files=normal"); serr == nil {
+	var metaTruncated bool
+	if stBytes, stTrunc, serr := runGitBounded(tctx, opts.GitBin, resolvedWT, opts.CommandTimeout, maxMetaBytes, "status", "--porcelain=v1", "--untracked-files=normal"); serr == nil || stTrunc {
 		res.StagedFiles, res.UnstagedFiles, res.UntrackedFiles, untracked = parsePorcelainStatus(string(stBytes))
 		res.Dirty = res.StagedFiles > 0 || res.UnstagedFiles > 0 || res.UntrackedFiles > 0
+		if stTrunc {
+			metaTruncated = true
+		}
 	}
 
-	numstatBytes, _, _ := runGitBounded(tctx, opts.GitBin, resolvedWT, opts.CommandTimeout, maxMetaBytes, "diff", "--no-ext-diff", "--no-color", "--no-renames", "--numstat", diffTarget)
-	nameStatusBytes, _, _ := runGitBounded(tctx, opts.GitBin, resolvedWT, opts.CommandTimeout, maxMetaBytes, "diff", "--no-ext-diff", "--no-color", "--no-renames", "--name-status", diffTarget)
+	numstatBytes, numTrunc, _ := runGitBounded(tctx, opts.GitBin, resolvedWT, opts.CommandTimeout, maxMetaBytes, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--numstat", diffTarget)
+	nameStatusBytes, nsTrunc, _ := runGitBounded(tctx, opts.GitBin, resolvedWT, opts.CommandTimeout, maxMetaBytes, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--name-status", diffTarget)
 	files := mergeFileStats(string(numstatBytes), string(nameStatusBytes), untracked)
 	if len(files) > opts.MaxFiles {
 		res.OmittedFiles = len(files) - opts.MaxFiles
 		res.FilesTruncated = true
 		files = files[:opts.MaxFiles]
 	}
+	if metaTruncated || numTrunc || nsTrunc {
+		res.FilesTruncated = true
+	}
 	res.Files = files
 
-	diffBytes, diffByteTrunc, derr := runGitBounded(tctx, opts.GitBin, resolvedWT, opts.CommandTimeout, opts.MaxDiffBytes, "diff", "--no-ext-diff", "--no-color", "--no-renames", "--patch", "--unified=3", diffTarget)
-	if derr == nil || diffByteTrunc {
-		diffText, diffLines, trunc := capDiffOutput(diffBytes, diffByteTrunc, opts.MaxDiffLines)
-		res.Diff = diffText
-		res.DiffBytes = len(diffText)
-		res.DiffLines = diffLines
-		res.Truncated = trunc
+	diffBytes, diffByteTrunc, derr := runGitBounded(tctx, opts.GitBin, resolvedWT, opts.CommandTimeout, opts.MaxDiffBytes, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--patch", "--unified=3", diffTarget)
+	if derr != nil && !diffByteTrunc {
+		return Result{}, ErrUnavailable
 	}
+	diffText, diffLines, trunc := capDiffOutput(diffBytes, diffByteTrunc, opts.MaxDiffLines)
+	res.Diff = diffText
+	res.DiffBytes = len(diffText)
+	res.DiffLines = diffLines
+	res.Truncated = trunc
 
 	return res, nil
 }
@@ -474,9 +482,17 @@ func mergeFileStats(numstatRaw, nameStatusRaw string, untracked []string) []File
 func capDiffOutput(raw []byte, byteTruncated bool, maxLines int) (text string, lines int, truncated bool) {
 	b := raw
 	truncated = byteTruncated
-	if byteTruncated {
-		for len(b) > 0 && !utf8.Valid(b) {
-			b = b[:len(b)-1]
+	if byteTruncated && len(b) > 0 {
+		start := len(b) - 1
+		minStart := len(b) - (utf8.UTFMax - 1)
+		if minStart < 0 {
+			minStart = 0
+		}
+		for start > minStart && !utf8.RuneStart(b[start]) {
+			start--
+		}
+		if utf8.RuneStart(b[start]) && !utf8.FullRune(b[start:]) {
+			b = b[:start]
 		}
 	}
 	s := strings.ToValidUTF8(string(b), "\ufffd")

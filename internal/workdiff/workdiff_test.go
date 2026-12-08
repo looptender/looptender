@@ -232,6 +232,9 @@ func TestReadZeroGitWrites(t *testing.T) {
 		if !strings.Contains(line, "--no-optional-locks") {
 			t.Errorf("git invocation missing --no-optional-locks: %s", line)
 		}
+		if strings.Contains(" "+line+" ", " diff ") && !strings.Contains(line, "--no-textconv") {
+			t.Errorf("git diff invocation missing --no-textconv: %s", line)
+		}
 		for _, bad := range forbidden {
 			if strings.Contains(" "+line+" ", " "+bad+" ") {
 				t.Errorf("forbidden git command %q in: %s", bad, line)
@@ -263,5 +266,37 @@ func TestReadSubprocessTimeoutBounded(t *testing.T) {
 	}
 	if elapsed > 2*time.Second {
 		t.Fatalf("timeout took too long: %v", elapsed)
+	}
+}
+
+func TestCapDiffOutputInteriorInvalidUTF8AndTrailingSplit(t *testing.T) {
+	var raw []byte
+	raw = append(raw, []byte("header\n")...)
+	raw = append(raw, 0xff)
+	raw = append(raw, []byte(" after-invalid\n")...)
+	line := []byte("+0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n")
+	for len(raw) < DefaultMaxDiffBytes-4 {
+		raw = append(raw, line...)
+	}
+	raw = append(raw, []byte("tail-")...)
+	raw = append(raw, 0xe2, 0x80)
+
+	start := time.Now()
+	text, lines, trunc := capDiffOutput(raw, true, 10000)
+	elapsed := time.Since(start)
+	if elapsed > 500*time.Millisecond {
+		t.Fatalf("capDiffOutput took too long on 256 KiB invalid UTF-8 input: %v", elapsed)
+	}
+	if !trunc {
+		t.Fatal("expected truncated=true")
+	}
+	if lines == 0 || !strings.Contains(text, "\ufffd after-invalid\n") {
+		t.Fatalf("interior invalid byte was not preserved as replacement rune: lines=%d", lines)
+	}
+	if !strings.Contains(text, "+0123456789abcdef") {
+		t.Fatal("lines after interior invalid byte were dropped")
+	}
+	if !strings.HasSuffix(text, "tail-") {
+		t.Fatalf("trailing split UTF-8 bytes should have been trimmed cleanly; tail=%q", text[len(text)-16:])
 	}
 }
