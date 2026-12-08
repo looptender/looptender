@@ -400,6 +400,10 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if h.changes == nil {
+			if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) {
+				http.Error(w, "refused: this panel is read-only; open Studio from a plain terminal or relaunch LooptenderMenu from Finder", http.StatusForbidden)
+				return
+			}
 			http.Error(w, "refused", http.StatusForbidden)
 			return
 		}

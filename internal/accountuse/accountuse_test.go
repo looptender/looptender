@@ -473,3 +473,27 @@ func TestWindowProjectionsFiveHourAndWeeklyTable(t *testing.T) {
 		}
 	})
 }
+
+func TestSummarizeForwardsFailedRefreshAndEndedWindow(t *testing.T) {
+	now := time.Date(2030, 3, 5, 12, 0, 0, 0, time.UTC)
+	failedAt := now.Add(-10 * time.Minute)
+	endedAt := now.Add(-1 * time.Hour)
+	c1 := testEntry("fail-1", "Claude 2", "claude-code", "explicit_directory", "/private/example/claude-2")
+	cat := testCatalog(c1)
+	qv := claudeQuotaView(now.Add(-2*time.Hour), 100, endedAt, 40, now.Add(24*time.Hour))
+	qv.FailedRefreshAt = &failedAt
+	qv.FailedRefreshReason = "timeout"
+	got := Summarize(cat, QuotaCache{Views: map[string]accounts.QuotaView{c1.ID: qv}}, nil, now)
+	if len(got) != 1 {
+		t.Fatalf("got %d accounts, want 1", len(got))
+	}
+	if got[0].FailedRefreshAt == nil || !got[0].FailedRefreshAt.Equal(failedAt) {
+		t.Fatalf("FailedRefreshAt = %v, want %v", got[0].FailedRefreshAt, failedAt)
+	}
+	if got[0].FailedRefreshText == "" {
+		t.Fatal("FailedRefreshText is empty, want concise reason")
+	}
+	if len(got[0].Windows) < 2 || !got[0].Windows[0].Ended || got[0].Windows[1].Ended {
+		t.Fatalf("windows ended flags = %+v", got[0].Windows)
+	}
+}

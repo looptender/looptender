@@ -498,4 +498,30 @@ final class MenuTests: XCTestCase {
         XCTAssertNil(MenuBuilder.arguments(.reviewAll(.archive)))
         XCTAssertNil(MenuBuilder.arguments(.reviewAll(.unarchive)))
     }
+
+    func testLaunchEnvironmentWarningSurfacesWithoutLeakingIdentifiers() {
+        XCTAssertNil(MenuBuilder.launchEnvironmentWarning([:]))
+        XCTAssertNil(MenuBuilder.launchEnvironmentWarning(["BB_THREAD_ID": "", "LOOPTENDER_SUPERVISED_LOOP": ""]))
+
+        let bbWarning = MenuBuilder.launchEnvironmentWarning(["BB_THREAD_ID": "thr_example_secret"])
+        XCTAssertEqual(bbWarning, "Launched from a BB thread — relaunch from Finder for full Studio controls")
+        XCTAssertFalse(bbWarning?.contains("thr_example_secret") ?? true)
+
+        let supervisedWarning = MenuBuilder.launchEnvironmentWarning(["LOOPTENDER_SUPERVISED_LOOP": "/private/example/state"])
+        XCTAssertEqual(supervisedWarning, "Launched from a supervised loop — relaunch from Finder for full Studio controls")
+        XCTAssertFalse(supervisedWarning?.contains("/private/example/state") ?? true)
+
+        let bothWarning = MenuBuilder.launchEnvironmentWarning([
+            "BB_THREAD_ID": "thr_example_secret",
+            "LOOPTENDER_SUPERVISED_LOOP": "/private/example/state",
+        ])
+        XCTAssertEqual(bothWarning, "Launched from a BB thread — relaunch from Finder for full Studio controls")
+
+        let model = MenuBuilder.build(.read(three, at: now), now: now, launchWarning: bbWarning)
+        XCTAssertEqual(model.rows[0].title, "Open Studio")
+        XCTAssertEqual(model.rows[1].kind, .status)
+        XCTAssertEqual(model.rows[1].title, bbWarning)
+        XCTAssertFalse(model.rows[1].isEnabled)
+        XCTAssertNil(model.rows[1].command)
+    }
 }
