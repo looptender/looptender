@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -203,6 +202,30 @@ func sanitizedGitEnv() []string {
 	return out
 }
 
+type cappedCancelWriter struct {
+	buf       bytes.Buffer
+	limit     int
+	truncated bool
+	cancel    context.CancelFunc
+}
+
+func (w *cappedCancelWriter) Write(p []byte) (int, error) {
+	if w.truncated {
+		return len(p), nil
+	}
+	rem := w.limit - w.buf.Len()
+	if len(p) > rem {
+		if rem > 0 {
+			_, _ = w.buf.Write(p[:rem])
+		}
+		w.truncated = true
+		w.cancel()
+		return len(p), nil
+	}
+	_, _ = w.buf.Write(p)
+	return len(p), nil
+}
+
 func runGitBounded(ctx context.Context, gitBin, dir string, timeout time.Duration, maxBytes int, args ...string) ([]byte, bool, error) {
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -211,33 +234,19 @@ func runGitBounded(ctx context.Context, gitBin, dir string, timeout time.Duratio
 	fullArgs = append(fullArgs, args...)
 	cmd := exec.CommandContext(cctx, gitBin, fullArgs...)
 	cmd.Env = sanitizedGitEnv()
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, false, err
-	}
+	cmd.WaitDelay = 200 * time.Millisecond
+	out := &cappedCancelWriter{limit: maxBytes, cancel: cancel}
 	var stderr bytes.Buffer
+	cmd.Stdout = out
 	cmd.Stderr = &limitedBuffer{buf: &stderr, limit: 4096}
-	if err := cmd.Start(); err != nil {
-		return nil, false, err
+	runErr := cmd.Run()
+	if out.truncated {
+		return out.buf.Bytes(), true, nil
 	}
-	data, readErr := io.ReadAll(io.LimitReader(stdout, int64(maxBytes)+1))
-	truncated := len(data) > maxBytes
-	if truncated {
-		data = data[:maxBytes]
-		cancel()
-		_, _ = io.Copy(io.Discard, io.LimitReader(stdout, 4096))
+	if runErr != nil {
+		return out.buf.Bytes(), false, runErr
 	}
-	waitErr := cmd.Wait()
-	if truncated {
-		return data, true, nil
-	}
-	if readErr != nil {
-		return nil, false, readErr
-	}
-	if waitErr != nil {
-		return data, false, waitErr
-	}
-	return data, false, nil
+	return out.buf.Bytes(), false, nil
 }
 
 type limitedBuffer struct {
