@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -20,9 +21,11 @@ import (
 )
 
 const (
-	studioActionDefaultRouteOrder = "set_default_route_order"
-	studioActionAccountOrder      = "set_account_order"
-	studioActionAccountReserve    = "set_account_reserve"
+	studioActionDefaultRouteOrder   = "set_default_route_order"
+	studioActionAccountOrder        = "set_account_order"
+	studioActionAccountReserve      = "set_account_reserve"
+	studioActionAccountRefreshQuota = "refresh_quota"
+	studioActionAccountReauth       = "reauth"
 )
 
 var studioAccountTokenPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
@@ -110,14 +113,163 @@ func decodeStudioAccountRequest(body io.Reader, prepare bool) (studioAccountActi
 			}
 		}
 		return req, true
+	case studioActionAccountRefreshQuota, studioActionAccountReauth:
+		if prepare {
+			if !studioAccountTokenPattern.MatchString(req.Account) || req.Enabled != nil || len(req.IDs) > 0 || req.ReservePercent != nil {
+				return studioAccountActionRequest{}, false
+			}
+		} else {
+			if req.Enabled != nil || len(req.IDs) > 0 || req.Account != "" || req.ReservePercent != nil {
+				return studioAccountActionRequest{}, false
+			}
+		}
+		return req, true
 	default:
 		return studioAccountActionRequest{}, false
 	}
 }
 
+func decodeStudioAccountReauthAttempt(body io.Reader) (account, attemptID string, ok bool) {
+	raw, err := io.ReadAll(body)
+	if err != nil {
+		return "", "", false
+	}
+	var req struct {
+		Account   string `json:"account"`
+		AttemptID string `json:"attemptId"`
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if d.Decode(&req) != nil || d.Decode(new(any)) != io.EOF {
+		return "", "", false
+	}
+	if !studioAccountTokenPattern.MatchString(req.Account) || !panelAccountID.MatchString(req.AttemptID) {
+		return "", "", false
+	}
+	return req.Account, req.AttemptID, true
+}
+
+func (c *panelChanges) studioStrictPersonRefusal(session, detail string) string {
+	reason := c.nonPersonSessionReason(session)
+	if reason == "" {
+		reason = "this Studio session was opened from a supervised or BB thread environment, not a person's terminal; open Studio from a plain terminal or relaunch LooptenderMenu from Finder"
+	}
+	return "refused: " + reason + ". " + detail
+}
+
+func (c *panelChanges) resolveStudioAccount(raw string) (string, string, accounts.Entry, int, string) {
+	dir, err := accountsDirectory(c.reader.accountsDir)
+	if err != nil {
+		return "", "", accounts.Entry{}, http.StatusOK, "The accounts catalog could not be opened. Nothing was changed."
+	}
+	f, err := accounts.Load(dir)
+	if err != nil {
+		return "", "", accounts.Entry{}, http.StatusOK, "The accounts catalog could not be read. Nothing was changed."
+	}
+	accountID := accountOrderResolve(f, raw)
+	entry := accounts.Find(&f, accountID)
+	if entry == nil {
+		return "", "", accounts.Entry{}, http.StatusNotFound, "No such account."
+	}
+	handle := f.Handle(accountID)
+	if handle == "" {
+		handle = accountID
+	}
+	return accountID, handle, *entry, 0, ""
+}
+
+func studioAccountCLIContextLine(action string, entry accounts.Entry) dockText {
+	cli := filepath.Base(entry.CLI)
+	if cli == "" || cli == "." || cli == string(filepath.Separator) {
+		cli = entry.Provider
+	}
+	provider := studioProviderName(entry.Provider)
+	cmd := cli
+	switch action {
+	case studioActionAccountRefreshQuota:
+		switch entry.Provider {
+		case "codex":
+			cmd = cli + " app-server (account/rateLimits/read)"
+		case "claude-code":
+			cmd = cli + " usage exchange (read-only, no model request)"
+		case "antigravity":
+			cmd = cli + " /usage (read-only plan mode)"
+		}
+	case studioActionAccountReauth:
+		switch entry.Provider {
+		case "codex":
+			cmd = cli + " login"
+		case "claude-code":
+			cmd = cli + " auth login"
+		}
+	}
+	return txt(fmt.Sprintf("Reviewed CLI context: %s · %s (%s, %s) — command: %s.", provider, entry.Label, cli, entry.Mode, cmd))
+}
+
+func (c *panelChanges) prepareStudioAccountCLI(session, action, accountID, handle string, entry accounts.Entry) panelChangeReply {
+	who := c.studioAccountWho(session)
+	var inner panelChangeReply
+	if action == studioActionAccountRefreshQuota {
+		inner = c.prepareAccountQuota(session, accountID)
+	} else {
+		inner = c.prepareAccountConnect(session, accountID)
+	}
+	if inner.Preview == nil {
+		return inner
+	}
+	f, ok := c.take(inner.Preview.Form)
+	if !ok {
+		return studioAccountRefused("A review could not be created. Nothing was changed.")
+	}
+	f.key = "studio-accounts"
+	f.action = action
+	f.studioAccounts = &panelStudioAccountReview{action: action, who: who, accountID: accountID, accountLabel: entry.Label}
+	c.keep(inner.Preview.Form, f)
+	inner.Preview.Action = action
+	inner.Preview.Key = handle
+	inner.Preview.Lines = append([]dockText{studioAccountCLIContextLine(action, entry)}, inner.Preview.Lines...)
+	return inner
+}
+
 func (c *panelChanges) serveStudioAccounts(w http.ResponseWriter, r *http.Request, rest, session string) {
 	step := strings.TrimPrefix(rest, studioAccountsPrefix)
-	if (step != "prepare" && step != "confirm") || r.Method != http.MethodPost {
+	if r.Method != http.MethodPost {
+		http.NotFound(w, r)
+		return
+	}
+	if step == "reauth/status" || step == "reauth/cancel" {
+		account, attemptID, ok := decodeStudioAccountReauthAttempt(http.MaxBytesReader(w, r.Body, panelMaxBody))
+		if !ok {
+			http.Error(w, "refused", http.StatusBadRequest)
+			return
+		}
+		value, want := r.Header.Get(panelFormHeader), c.prepareValue(session)
+		if len(value) != len(want) || subtle.ConstantTimeCompare([]byte(value), []byte(want)) != 1 {
+			http.Error(w, "refused", http.StatusForbidden)
+			return
+		}
+		if c.studioAccountWho(session).Caller != "person" {
+			http.Error(w, c.studioStrictPersonRefusal(session, "Only a person's local Studio session can inspect or cancel account sign-in."), http.StatusForbidden)
+			return
+		}
+		accountID, _, _, status, msg := c.resolveStudioAccount(account)
+		if status == http.StatusNotFound {
+			http.Error(w, msg, http.StatusNotFound)
+			return
+		}
+		var reply panelChangeReply
+		if msg != "" {
+			reply = studioAccountRefused(msg)
+		} else {
+			reply = c.readAccountConnect(session, accountID, attemptID, step == "reauth/cancel")
+		}
+		reply.SchemaVersion = 1
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(reply)
+		return
+	}
+	if step != "prepare" && step != "confirm" {
 		http.NotFound(w, r)
 		return
 	}
@@ -126,6 +278,7 @@ func (c *panelChanges) serveStudioAccounts(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "refused", http.StatusBadRequest)
 		return
 	}
+	strictPersonAction := req.Action == studioActionAccountRefreshQuota || req.Action == studioActionAccountReauth
 	var reply panelChangeReply
 	if step == "prepare" {
 		value, want := r.Header.Get(panelFormHeader), c.prepareValue(session)
@@ -133,12 +286,34 @@ func (c *panelChanges) serveStudioAccounts(w http.ResponseWriter, r *http.Reques
 			http.Error(w, "refused", http.StatusForbidden)
 			return
 		}
-		reply = c.prepareStudioAccount(session, req)
+		if strictPersonAction {
+			if c.studioAccountWho(session).Caller != "person" {
+				http.Error(w, c.studioStrictPersonRefusal(session, "Only a person's local Studio session can refresh account quota or re-authenticate an account."), http.StatusForbidden)
+				return
+			}
+			accountID, handle, entry, status, msg := c.resolveStudioAccount(req.Account)
+			if status == http.StatusNotFound {
+				http.Error(w, msg, http.StatusNotFound)
+				return
+			}
+			if msg != "" {
+				reply = studioAccountRefused(msg)
+			} else {
+				reply = c.prepareStudioAccountCLI(session, req.Action, accountID, handle, entry)
+			}
+		} else {
+			reply = c.prepareStudioAccount(session, req)
+		}
 	} else {
+		if strictPersonAction && c.studioAccountWho(session).Caller != "person" {
+			http.Error(w, c.studioStrictPersonRefusal(session, "Only a person's local Studio session can refresh account quota or re-authenticate an account."), http.StatusForbidden)
+			return
+		}
 		reply = c.confirmStudioAccount(session, req.Action, r.Header.Get(panelFormHeader))
 	}
 	reply.SchemaVersion = 1
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(reply)
 }
 
@@ -480,6 +655,28 @@ func (c *panelChanges) confirmStudioAccount(session, action, value string) panel
 		}
 		c.reader.forget()
 		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: fmt.Sprintf("Personal reserve for %s set to %d%%.", review.accountLabel, review.afterReserve)}}
+
+	case studioActionAccountRefreshQuota:
+		if !person {
+			return c.studioNonPersonRefused(session, "Only a person's local Studio session can refresh account quota. Nothing was refreshed.")
+		}
+		if f.quota == nil {
+			return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This quota review expired, changed, or was already used. Review again.", Retry: true}}
+		}
+		return c.executeAccountQuota(review.accountID, f.quota)
+
+	case studioActionAccountReauth:
+		if !person {
+			return c.studioNonPersonRefused(session, "Only a person's local Studio session can re-authenticate an account. No sign-in was started.")
+		}
+		if f.connect == nil || f.connect.caller != c.caller {
+			return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This sign-in review expired or was already used. Review again.", Retry: true}}
+		}
+		reply := c.executeAccountConnect(session, review.accountID, f.connect)
+		if reply.Connect != nil && reply.Result == nil {
+			reply.Result = &panelResult{Outcome: "done", Text: "Provider sign-in started for " + review.accountLabel + ". Complete sign-in personally in your browser."}
+		}
+		return reply
 	}
 	return studioAccountRefused("Unknown account action. Nothing was changed.")
 }
