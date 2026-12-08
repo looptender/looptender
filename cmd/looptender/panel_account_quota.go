@@ -133,15 +133,18 @@ func (c *panelChanges) confirmAccountQuota(session, id, value string) panelChang
 	if !ok || f.session != session || f.key != id || f.action != panelAccountQuotaAction || f.quota == nil || !c.now().Before(f.expires) {
 		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This quota review expired, changed, or was already used. Review again.", Retry: true}}
 	}
+	return c.executeAccountQuota(id, f.quota)
+}
+func (c *panelChanges) executeAccountQuota(id string, quota *accountQuotaSelection) panelChangeReply {
 	dir, err := accountsDirectory(c.reader.accountsDir)
-	if err != nil || !panelQuotaProviderSupported(f.quota.Entry.Provider) {
+	if err != nil || !panelQuotaProviderSupported(quota.Entry.Provider) {
 		return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: "The private account catalog is unavailable. Nothing was refreshed."}}
 	}
 	run := c.quotaRun
 	if run == nil {
 		run = accountQuotaRead
 	}
-	v, err := accountQuotaRefresh(c.ctx, dir, id, f.quota, run, c.quotaEnv, c.now)
+	v, err := accountQuotaRefresh(c.ctx, dir, id, quota, run, c.quotaEnv, c.now)
 	c.reader.forget()
 	result := panelResult{Outcome: "done", Text: "Subscription quota reading saved for this selected context."}
 	if err != nil {
@@ -151,7 +154,7 @@ func (c *panelChanges) confirmAccountQuota(session, id, value string) panelChang
 		}
 	} else if v.FailedRefreshAt != nil {
 		result.Text = "Quota refresh unavailable. Any earlier reading retains its original timestamp."
-	} else if f.quota.Entry.Provider == "claude-code" || f.quota.Entry.Provider == "antigravity" {
+	} else if quota.Entry.Provider == "claude-code" || quota.Entry.Provider == "antigravity" {
 		result.Text = "Usage retrieved for this selected context. Provider freshness remains unknown; the reply may contain cached or seeded usage."
 	}
 	return panelChangeReply{Result: &result}

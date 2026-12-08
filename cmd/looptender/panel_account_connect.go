@@ -207,6 +207,9 @@ func (c *panelChanges) startAccountConnect(session, id, form string) panelChange
 	if !ok || f.session != session || f.key != id || f.action != panelAccountConnectAction || f.connect == nil || f.connect.caller != c.caller || !c.now().Before(f.expires) {
 		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This sign-in review expired or was already used. Review again.", Retry: true}}
 	}
+	return c.executeAccountConnect(session, id, f.connect)
+}
+func (c *panelChanges) executeAccountConnect(session, id string, review *panelAccountConnectReview) panelChangeReply {
 	dir, err := accountsDirectory(c.reader.accountsDir)
 	if err != nil || !accountConnectEnvironmentAllowed(c.quotaEnv) {
 		return connectRefused("The private selection is unavailable. No sign-in was started.")
@@ -222,10 +225,10 @@ func (c *panelChanges) startAccountConnect(session, id, form string) panelChange
 		}
 	}()
 	current, err := accountSelectionForReview(dir, id, c.quotaEnv)
-	if err != nil || !f.connect.selection.same(current) {
+	if err != nil || !review.selection.same(current) {
 		return connectRefused("The reviewed selection changed. No sign-in was started.")
 	}
-	token := f.connect.attemptID
+	token := review.attemptID
 	c.mu.Lock()
 	if c.connectAttempts == nil {
 		c.connectAttempts = map[string]*panelAccountConnectAttempt{}
@@ -243,7 +246,7 @@ func (c *panelChanges) startAccountConnect(session, id, form string) panelChange
 	c.connectAttempts[token] = a
 	c.mu.Unlock()
 	keepGuard = true
-	go c.runAccountConnect(ctx, dir, a, f.connect, guard)
+	go c.runAccountConnect(ctx, dir, a, review, guard)
 	return c.readAccountConnect(session, id, token, false)
 }
 func (c *panelChanges) readAccountConnect(session, id, attempt string, cancel bool) panelChangeReply {

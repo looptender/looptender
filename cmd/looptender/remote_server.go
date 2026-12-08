@@ -388,6 +388,9 @@ func (s *remoteServer) post(w http.ResponseWriter, r *http.Request, peer remote.
 		}
 		s.svc.Record(remote.AuditEntry{Action: "post " + path, Device: device, Login: peer.Login, Outcome: "refused", Reason: "not available remotely"})
 		remoteRefuse(w, http.StatusForbidden, "Starting work is not available from a remote device. Open Studio locally on this device.")
+	case strings.HasPrefix(path, "/api/v2/accounts/"):
+		s.svc.Record(remote.AuditEntry{Action: "post " + path, Device: device, Login: peer.Login, Outcome: "refused", Reason: "not available remotely"})
+		remoteRefuse(w, http.StatusForbidden, "Account changes, quota refresh, and re-authentication are not available from a remote device. Open Studio locally on this device.")
 	default:
 		remoteRefuse(w, http.StatusNotFound, "refused")
 	}

@@ -22,8 +22,10 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/events` | server-sent events (below) |
 | `/s/<segment>/api/v2/loops/<key>/prepare` | `POST`: prepare a loop change (`pause`, `stop`, `resume`, `follow_standard`, `own`), returns a review |
 | `/s/<segment>/api/v2/loops/<key>/confirm` | `POST`: carry out a reviewed loop change, once |
-| `/s/<segment>/api/v2/accounts/prepare` | `POST`: prepare an Accounts routing or personal reserve change, returns a review |
-| `/s/<segment>/api/v2/accounts/confirm` | `POST`: carry out a reviewed Accounts routing or personal reserve change, once |
+| `/s/<segment>/api/v2/accounts/prepare` | `POST`: prepare an Accounts routing, personal reserve, quota refresh, or re-authentication action, returns a review |
+| `/s/<segment>/api/v2/accounts/confirm` | `POST`: carry out a reviewed Accounts action, once |
+| `/s/<segment>/api/v2/accounts/reauth/status` | `POST`: inspect an owned local re-authentication attempt started by `reauth` |
+| `/s/<segment>/api/v2/accounts/reauth/cancel` | `POST`: cancel an owned local re-authentication attempt started by `reauth` |
 | `/s/<segment>/api/v2/memory/…` | read-only memory documents ([below](#memory-read-only)) |
 | `/s/<segment>/api/v2/work/<key>/lanes/<lane>` | one Looptender lane, read-only ([below](#work-read-only)) |
 | `/s/<segment>/api/v2/work/<key>/lanes/<lane>/report` | the lane's own `report.md`, on request |
@@ -296,6 +298,29 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     reserve is person-only, while raising is permitted in `--allow-changes` mode.
     Slice 1 stores, previews and updates reserves through this API; runtime
     supervision enforcement of personal reserves is not yet merged.
+  - `{"action": "refresh_quota", "account": "<handle>"}` — strictly local
+    person-only; `prepare` returns the reviewed CLI context and provider quota
+    command in `preview.lines`, and `confirm` (`{"action": "refresh_quota"}`)
+    runs the existing reviewed quota-read flow once for that selection.
+  - `{"action": "reauth", "account": "<handle>"}` — strictly local person-only;
+    `prepare` returns the reviewed CLI context, provider sign-in command, and
+    `preview.attemptId`, and `confirm` (`{"action": "reauth"}`) starts the
+    existing isolated provider sign-in flow and returns both `result` and
+    `connect` (`id`, `accountId`, `provider`, `state`, `expiresAt`, optional
+    `authorizationUrl`). Poll or cancel the owned attempt with `POST
+    api/v2/accounts/reauth/status` or `POST api/v2/accounts/reauth/cancel`
+    carrying `X-Keepgoing-Form: <Info.form>` and `{"account": "<handle>",
+    "attemptId": "<id>"}`.
+  - **Guards for `refresh_quota` and `reauth`:** never auto-run on `GET`; both
+    `prepare` and `confirm` (as well as `reauth/status` and `reauth/cancel`)
+    return `403` with an actionable plain-text explanation for any non-person
+    session (BB thread, supervised loop, `--studio-dir`, read-only, or
+    controls-only panel) and for any remote Studio request (`POST
+    /api/v2/accounts/...` returns `403` on the remote listener). An unknown
+    account returns `404`. A missing or mismatched `X-Keepgoing-Form` header on
+    `prepare`, `reauth/status`, or `reauth/cancel` returns `403`; a reused,
+    expired, cross-session, or mismatched-action token on `confirm` returns
+    `outcome: "review_again"`.
 - **`POST api/v2/loops/<key>/prepare` and `confirm`:**
   - `{"action": "own"}` and `{"action": "follow_standard"}` — person-only;
     switches a loop between its own `fallbacks.yaml` and `loop.routes: standard`
