@@ -29,10 +29,13 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/memory/…` | read-only memory documents ([below](#memory-read-only)) |
 | `/s/<segment>/api/v2/work/<key>/lanes/<lane>` | one Looptender lane, read-only ([below](#work-read-only)) |
 | `/s/<segment>/api/v2/work/<key>/lanes/<lane>/report` | the lane's own `report.md`, on request |
-| `/s/<segment>/api/v2/work/<key>/lanes/<lane>/diff` | bounded read-only lane diff, PR status, and header |
-| `/s/<segment>/api/v2/work/<key>/lanes/<lane>/checkpoint/prepare` | `POST`: prepare a turn-boundary checkpoint & handoff preview |
-| `/s/<segment>/api/v2/work/<key>/lanes/<lane>/checkpoint/confirm` | `POST`: record the checkpoint artifact and perform the bounded handoff, once |
 | `/s/<segment>/api/v2/work/<key>/lanes/<lane>/diff` | bounded read-only lane diff, file list, cached PR status, and lane quota/reserve header ([below](#work-read-only)) |
+| `/s/<segment>/api/v2/work/<key>/lanes/<lane>/events` | paginated canonical per-lane event log and pending requests (`?after=<seq>&limit=<n>`) ([below](#lane-events-and-actions)) |
+| `/s/<segment>/api/v2/work/<key>/lanes/<lane>/events/stream` | server-sent event stream of new canonical lane events ([below](#lane-events-and-actions)) |
+| `/s/<segment>/api/v2/work/<key>/lanes/<lane>/prepare` | `POST`: prepare a reviewed lane action (`approve`, `deny`, `reply`, `queue`, or `interrupt`), returns a preview ([below](#lane-events-and-actions)) |
+| `/s/<segment>/api/v2/work/<key>/lanes/<lane>/confirm` | `POST`: carry out a reviewed lane action, once ([below](#lane-events-and-actions)) |
+| `/s/<segment>/api/v2/work/<key>/lanes/<lane>/checkpoint/prepare` | `POST`: prepare a turn-boundary checkpoint & handoff preview ([below](#turn-boundary-checkpoint--handoff)) |
+| `/s/<segment>/api/v2/work/<key>/lanes/<lane>/checkpoint/confirm` | `POST`: record the checkpoint artifact and perform the bounded handoff, once ([below](#turn-boundary-checkpoint--handoff)) |
 | `/s/<segment>/api/v2/work/new/prepare` | `POST`: prepare a bounded native lane launch, returns a review ([below](#starting-a-lane-from-work)) |
 | `/s/<segment>/api/v2/work/new/confirm` | `POST`: carry out a reviewed lane launch, once |
 | `/s/<segment>/studio/` | Looptender Studio (below) |
@@ -45,8 +48,8 @@ Studio's pages call the API with relative URLs (`../api/v2/snapshot` from
 Every request passes the panel's guard before any handler: `Host` must be
 `127.0.0.1:<port>` or `localhost:<port>`; a browser request must be
 same-origin (`Sec-Fetch-Site` of `same-origin` or `none`, and an `Origin`, when
-sent, equal to the page's own); `GET` and `HEAD` only, except the two `POST`
-paths, which add their own stricter check and a form value. Responses carry
+sent, equal to the page's own); `GET` and `HEAD` only, except the `POST` paths
+listed above, which add their own stricter check and a form value. Responses carry
 `no-store`, `nosniff`, frame denial and a content security policy, and never a
 cross-origin header. The session is an `HttpOnly`, `SameSite=Strict` cookie
 scoped to `/s/<segment>/`, obtained once from the one-time opening address.
@@ -73,7 +76,8 @@ scoped to `/s/<segment>/`, obtained once from the one-time opening address.
 - `presence`: whether an OS presence check (Touch ID or password) is available
   for grants.
 - `form`: the session's value for the `X-Keepgoing-Form` header of a
-  `prepare`; absent when `changes` is `off`.
+  `prepare` locally (or `X-Looptender-Form` on authenticated remote sessions
+  via `looptender studio remote`); absent when `changes` is `off`.
 - `nonPersonReason`: when `person` is `false` on a non-read-only panel, a
   plain-language explanation of why the session does not carry person
   authority (such as a BB thread or supervised loop environment) and how to
@@ -195,7 +199,9 @@ Rules:
   Code", "Codex", "Antigravity", "Grok Build"). Every saved account is listed,
   with or without a reading. An account of `cursor` whose label is the old
   default name ("Cursor") is labelled "Grok Build"; any other label is the
-  person's own and is shown as saved.
+  person's own and is shown as saved. When a background or manual quota refresh
+  fails, an account entry also carries `failedRefreshAt` and `failedRefreshText`
+  alongside any prior cached windows.
 - **Lanes.** `lanes.availability` is `available` for the loop's last check,
   `stale` when the list was recorded before the loop was held (its lanes may
   have finished since), `unavailable` when it could not be read and `none`
@@ -296,8 +302,8 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     saves per-account personal usage reserves (5% steps) in
     `account-reserves.json` with a bounded 20-entry audit trail; lowering a
     reserve is person-only, while raising is permitted in `--allow-changes` mode.
-    Slice 1 stores, previews and updates reserves through this API; runtime
-    supervision enforcement of personal reserves is not yet merged.
+    Turn-boundary personal reserve enforcement is merged in supervision (`#913`,
+    fixture-tested).
   - `{"action": "refresh_quota", "account": "<handle>"}` — strictly local
     person-only; `prepare` returns the reviewed CLI context and provider quota
     command in `preview.lines`, and `confirm` (`{"action": "refresh_quota"}`)
@@ -326,10 +332,14 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     switches a loop between its own `fallbacks.yaml` and `loop.routes: standard`
     using the existing `routes own` / `routes follow-standard` rules.
 
-Remote devices (planned, not in schema 2): `prepare` adds a `challenge`
-bound to the review's digest, session, loop key and action, and `confirm`
-must carry a user-verified WebAuthn assertion over it from a passkey
-registered in a local session. See
+Remote devices (via `looptender studio remote`, off by default; see
+[Studio from your phone](studio-remote.md)): session-only actions (`pause`,
+`stop`, `work-deny`, `work-interrupt`) require an authenticated remote session;
+step-up actions (`resume`, `work-approve`, `work-reply`, `work-queue`,
+`work-checkpoint`) add a `challenge` on `prepare` bound to the review's digest,
+session, target and action, and `confirm` must carry a user-verified WebAuthn
+assertion over it from a passkey registered in a local session. Grants, pairing,
+account and route changes, and launching new lanes are refused remotely. See
 [presence-bound approvals](design/own-interface.md#presence-bound-approvals).
 
 ## Memory (read-only)
@@ -416,10 +426,10 @@ In-process, a core that serves these also implements Studio's optional
 
 ## Work (read-only)
 
-The documents behind a lane's detail on Studio's Work page. Both are `GET`
-only, behind the same guard and session as the rest of `api/v2`; a `POST` is
-a `405`. Only Looptender lanes (`kind` `native`) have them; any other lane,
-an unknown loop key or lane id, or a malformed one is a `404` with
+The documents behind a lane's detail on Studio's Work page. The read endpoints
+are `GET` only, behind the same guard and session as the rest of `api/v2`; a
+`POST` is a `405`. Only Looptender lanes (`kind` `native`) have them; any other
+lane, an unknown loop key or lane id, or a malformed one is a `404` with
 "No such lane.", and never reaches the file system. Files are opened inside
 the lanes directory only, and a symbolic link is not followed.
 
@@ -509,6 +519,30 @@ Rules:
   holds the successor lane as `unknown`, marks the checkpoint `uncertain`, and
   is never retried. `internal/decide` and `internal/supervise` never import
   `internal/workcheckpoint`, `internal/worklog`, or `internal/workdiff`.
+
+### Lane events and actions
+
+Canonical per-lane event streaming and person-confirmed lane actions backed by
+`internal/worklog` (Work Chat Surface Slice 1):
+
+- `GET api/v2/work/<key>/lanes/<lane>/events?after=<seq>&limit=<n>` returns
+  paginated canonical events from `native-lanes/<lane>/events.jsonl` (mode
+  `0600`), `lastSeq`, `hasMore`, and currently open `pending` permission or
+  question requests.
+- `GET api/v2/work/<key>/lanes/<lane>/events/stream` streams new canonical
+  events as server-sent events, counting against the open-stream limit.
+- `POST api/v2/work/<key>/lanes/<lane>/prepare` and `confirm` carry out
+  two-step reviewed lane actions (`approve`, `deny`, `reply`, `queue`, or
+  `interrupt`) and append each confirmed action to
+  `native-lanes/<lane>/actions.jsonl`. Locally, every action requires a
+  writable panel session (not `--read-only`) and matching `X-Keepgoing-Form`
+  token; `approve`, `reply`, and `queue` additionally require a person's own
+  Studio session, while `deny` and `interrupt` are permitted from any writable
+  local session. Remotely, `deny` and `interrupt` require an authenticated
+  remote session while `approve`, `reply`, and `queue` require a fresh WebAuthn
+  passkey assertion bound to the action digest and target, with one
+  metadata-only entry written to `remote-audit.jsonl`. `internal/decide` and
+  `internal/supervise` never import `internal/worklog` or `internal/workdiff`.
 
 ### Starting a lane from Work
 
@@ -697,8 +731,9 @@ exactly this JSON, so Studio is tested against recorded fixtures of it. The
 browser side of Studio also calls `../api/v2/*` directly; both paths return
 the same bytes.
 
-The panel listens on `127.0.0.1` only. Reaching Studio from another device
-(passkeys, with a private network or a relay) is later work and is off.
+The panel listens on `127.0.0.1` only. Reaching Studio from another device is
+off by default and served separately by `looptender studio remote` over a
+private tailnet with WebAuthn passkeys ([Studio from your phone](studio-remote.md)).
 
 `looptender panel --studio` opens a session that lands on `studio/`.
 `looptender panel --studio-dir DIR` still serves a directory of static files
