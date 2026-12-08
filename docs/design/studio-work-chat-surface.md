@@ -1,8 +1,10 @@
 # Studio Work tab: thin native chat and diff surface (design)
 
-Status: **needs decision** (drafted 2026-12-08 after owner approval to design).
-Nothing here is built yet. This document proposes amending the link-out-only
-transcript rule in [Looptender Studio](own-interface.md) and
+Status: **decided on 2026-12-08**. The owner approved all five decisions below
+as recommended, with Decision 3 updated so Slice 1 starts with **ACP
+(`agy acp`) first** alongside Claude Code and `raw.fallback`, followed by Codex
+and Grok Build. Nothing here is built yet. This document amends the
+link-out-only transcript rule in [Looptender Studio](own-interface.md) and
 [Studio Work tab](work.md) to add a thin, supervision-focused chat and diff
 surface inside the **Work** tab, while keeping authoring out of Studio and
 preserving every supervision invariant in [Architecture](../architecture.md).
@@ -123,11 +125,11 @@ Goal: let a person read a live lane/loop and unblock it from their phone over
 Tailscale.
 
 - **Core:** canonical event log schema and bounded mode-`0600` per-lane
-  storage (separate from `state.json`); isolated adapters for Claude Code and
-  Codex first, followed by ACP / Antigravity (with the ACP gap-feedback hook)
-  and Grok Build; degraded `raw.fallback` handling; per-provider contract tests
-  in CI; Studio API v2 streaming/read endpoints for the event log plus
-  `prepare` / `confirm` endpoints for approve, deny, interrupt, and
+  storage (separate from `state.json`); isolated adapters for **ACP
+  (`agy acp`) first** (with the ACP gap-feedback hook) alongside Claude Code
+  and degraded `raw.fallback`, followed by Codex and Grok Build; per-provider
+  contract tests in CI; Studio API v2 streaming/read endpoints for the event log
+  plus `prepare` / `confirm` endpoints for approve, deny, interrupt, and
   queue-next-message (with passkey step-up on the remote listener).
 - **Studio:** Work detail gains a **Transcript** panel with streaming assistant
   and user messages, collapsed 1-line tool summaries (expandable), inline
@@ -173,47 +175,49 @@ account's reserve runs low or a provider stalls, without mid-turn corruption.
 
 ## 4. Owner decisions
 
-Reply with "approve as recommended" or note adjustments by number:
+Decided on 2026-12-08: owner approved all five decisions as recommended, with
+Decision 3 updated to start with ACP (`agy acp`) first alongside Claude Code
+and `raw.fallback`.
 
 1. **Amend the Studio no-transcript boundary.**
-   - **(a) Recommended:** Amend `docs/design/own-interface.md` and
+   - **Decided (a):** Amend `docs/design/own-interface.md` and
      `docs/design/work.md` to allow this thin supervision chat + diff surface
      in the Work tab, keeping the hard ban on authoring tools (editor, LSP,
      terminal) and keeping `internal/decide` strictly blind to transcript text.
-   - **(b)** Keep Studio link-out-only for transcripts and limit Work to
-     structured state and `report.md`.
+   - *(Alternative not chosen: (b) keep Studio link-out-only for transcripts
+     and limit Work to structured state and `report.md`.)*
 2. **Remote passkey step-up scope.**
-   - **(a) Recommended:** Match `docs/design/remote.md` — restricting actions
+   - **Decided (a):** Match `docs/design/remote.md` — restricting actions
      (deny, interrupt, pause, stop) need only the active remote passkey
      session; every remote approval (with elevated-risk badging for
      destructive/elevated tool prompts), reply/steer message, and
      checkpoint/handoff requires a fresh passkey check, with no session-wide
      "approve all" bypass.
-   - **(b)** Require a fresh passkey check only for destructive/elevated
-     approvals and checkpoint/handoff; allow ordinary replies and read-only
-     tool approvals on the remote session cookie alone.
+   - *(Alternative not chosen: (b) require a fresh passkey check only for
+     destructive/elevated approvals and checkpoint/handoff.)*
 3. **Slice 1 adapter rollout order.**
-   - **(a) Recommended:** Ship the canonical event log, degraded `raw.fallback`,
-     and Claude Code + Codex adapters first so phone/remote Read & Approve
-     lands quickly; add ACP / Antigravity (routing any protocol gaps to
-     `acp/memory/OPERATIONS.md`) and Grok Build in follow-up Slice 1 PRs.
-   - **(b)** Block Slice 1 release until all four adapters (Claude Code, Codex,
-     ACP / Antigravity, Grok Build) pass contract tests.
+   - **Decided (updated from recommendation):** Ship the canonical event log,
+     degraded `raw.fallback`, and **ACP (`agy acp`) first** (routing concrete
+     protocol or schema gaps to `acp/memory/OPERATIONS.md`) alongside Claude
+     Code in Slice 1, followed by Codex and Grok Build in follow-up Slice 1
+     PRs.
+   - *(Alternative not chosen: (b) block Slice 1 release until all four
+     adapters pass contract tests.)*
 4. **Canonical event log persistence and privacy.**
-   - **(a) Recommended:** Persist the canonical event log in a separate,
+   - **Decided (a):** Persist the canonical event log in a separate,
      versioned, mode-`0600`, size-bounded per-lane file outside `state.json`,
      redacted of known secret patterns, excluded from `api/v2/snapshot` and
      diagnostic bundles, and never read by `internal/decide`.
-   - **(b)** Stream directly from provider logs on demand without persisting a
-     canonical log (avoids extra local files, but loses uniform replay and
-     clean Slice 3 checkpoint input).
+   - *(Alternative not chosen: (b) stream directly from provider logs on
+     demand without persisting a canonical log.)*
 5. **Slice 3 checkpoint & handoff confirmation model.**
-   - **(a) Recommended:** Manual person-triggered checkpoint at a clean turn
+   - **Decided (a):** Manual person-triggered checkpoint at a clean turn
      boundary first, followed by an opt-in reserve-burn banner that suggests a
      checkpoint but always requires explicit person confirmation (and passkey
      step-up remotely).
-   - **(b)** Allow automatic reserve-triggered checkpoint & handoff at a turn
-     boundary without per-action confirmation once opted in.
+   - *(Alternative not chosen: (b) allow automatic reserve-triggered checkpoint
+     & handoff at a turn boundary without per-action confirmation once opted
+     in.)*
 
 ## 5. Acceptance criteria (for subsequent implementation PRs)
 
