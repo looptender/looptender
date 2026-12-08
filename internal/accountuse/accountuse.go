@@ -127,23 +127,25 @@ type SharedWarning struct {
 }
 
 type AccountUse struct {
-	Handle         string                    `json:"handle"`
-	Label          string                    `json:"label"`
-	Provider       string                    `json:"provider"`
-	LoginGroup     string                    `json:"loginGroup,omitempty"`
-	Entries        []AccountRef              `json:"entries"`
-	Loops          []LoopUse                 `json:"loops"`
-	QuotaState     string                    `json:"quotaState"`
-	QuotaReason    string                    `json:"quotaReason,omitempty"`
-	QuotaText      string                    `json:"quotaText,omitempty"`
-	Source         string                    `json:"source,omitempty"`
-	ReadAt         *time.Time                `json:"readAt,omitempty"`
-	AgeSeconds     *int64                    `json:"ageSeconds,omitempty"`
-	Freshness      string                    `json:"freshness"`
-	Provenance     *accounts.QuotaProvenance `json:"provenance,omitempty"`
-	PollingGranted *bool                     `json:"pollingGranted,omitempty"`
-	Windows        []WindowUse               `json:"windows"`
-	Warning        *SharedWarning            `json:"warning,omitempty"`
+	Handle            string                    `json:"handle"`
+	Label             string                    `json:"label"`
+	Provider          string                    `json:"provider"`
+	LoginGroup        string                    `json:"loginGroup,omitempty"`
+	Entries           []AccountRef              `json:"entries"`
+	Loops             []LoopUse                 `json:"loops"`
+	QuotaState        string                    `json:"quotaState"`
+	QuotaReason       string                    `json:"quotaReason,omitempty"`
+	QuotaText         string                    `json:"quotaText,omitempty"`
+	Source            string                    `json:"source,omitempty"`
+	ReadAt            *time.Time                `json:"readAt,omitempty"`
+	AgeSeconds        *int64                    `json:"ageSeconds,omitempty"`
+	Freshness         string                    `json:"freshness"`
+	FailedRefreshAt   *time.Time                `json:"failedRefreshAt,omitempty"`
+	FailedRefreshText string                    `json:"failedRefreshText,omitempty"`
+	Provenance        *accounts.QuotaProvenance `json:"provenance,omitempty"`
+	PollingGranted    *bool                     `json:"pollingGranted,omitempty"`
+	Windows           []WindowUse               `json:"windows"`
+	Warning           *SharedWarning            `json:"warning,omitempty"`
 }
 
 type Summary struct {
@@ -285,21 +287,23 @@ func SummarizeAll(catalog accounts.File, caches QuotaCache, loops []LoopObservat
 
 		windows := extractWindows(bestQV, qSum, readAt, mergedHistory, now)
 		au := AccountUse{
-			Handle:      catalog.Handle(primary.ID),
-			Label:       primary.Label,
-			Provider:    g.provider,
-			LoginGroup:  g.loginGroup,
-			Entries:     refs,
-			Loops:       loopList,
-			QuotaState:  qSum.State,
-			QuotaReason: bestQV.Reason,
-			QuotaText:   qSum.Text,
-			Source:      qSum.Source,
-			ReadAt:      readAt,
-			AgeSeconds:  ageSec,
-			Freshness:   qSum.Freshness,
-			Provenance:  qSum.Provenance,
-			Windows:     windows,
+			Handle:            catalog.Handle(primary.ID),
+			Label:             primary.Label,
+			Provider:          g.provider,
+			LoginGroup:        g.loginGroup,
+			Entries:           refs,
+			Loops:             loopList,
+			QuotaState:        qSum.State,
+			QuotaReason:       bestQV.Reason,
+			QuotaText:         qSum.Text,
+			Source:            qSum.Source,
+			ReadAt:            readAt,
+			AgeSeconds:        ageSec,
+			Freshness:         qSum.Freshness,
+			FailedRefreshAt:   qSum.FailedRefreshAt,
+			FailedRefreshText: qSum.FailedRefreshText,
+			Provenance:        qSum.Provenance,
+			Windows:           windows,
 		}
 		if qSum.State == "reported" {
 			au.QuotaReason = ""

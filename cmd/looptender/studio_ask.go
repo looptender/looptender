@@ -120,13 +120,23 @@ func studioAskError(w http.ResponseWriter, status int, text string) {
 	studioAskJSON(w, status, map[string]string{"error": text})
 }
 
+func studioAskRefusalText(h *panelHandler, session string) string {
+	if reason := studioNonPersonReason(h, session); reason != "" {
+		return studioAskRefusal + "; " + reason
+	}
+	if h == nil || h.changes == nil {
+		return studioAskRefusal + "; this panel is read-only; open Studio from a plain terminal or relaunch LooptenderMenu from Finder"
+	}
+	return studioAskRefusal
+}
+
 func (a *studioAsk) serveGet(w http.ResponseWriter, r *http.Request, h *panelHandler, rest, session string) {
 	if a == nil {
 		http.NotFound(w, r)
 		return
 	}
 	if !studioAskPerson(h, session) {
-		http.Error(w, studioAskRefusal, http.StatusForbidden)
+		http.Error(w, studioAskRefusalText(h, session), http.StatusForbidden)
 		return
 	}
 	tail := strings.TrimPrefix(strings.TrimPrefix(rest, studioAskPath), "/")
@@ -288,7 +298,11 @@ func (a *studioAsk) servePost(w http.ResponseWriter, r *http.Request, h *panelHa
 		http.NotFound(w, r)
 		return
 	}
-	if !studioAskPerson(h, session) || r.Header.Get(panelFormHeader) != h.changes.prepareValue(session) {
+	if !studioAskPerson(h, session) {
+		http.Error(w, studioAskRefusalText(h, session), http.StatusForbidden)
+		return
+	}
+	if r.Header.Get(panelFormHeader) != h.changes.prepareValue(session) {
 		http.Error(w, studioAskRefusal, http.StatusForbidden)
 		return
 	}

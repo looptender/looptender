@@ -125,18 +125,20 @@ type studioWindow struct {
 }
 
 type studioAccount struct {
-	ID             string         `json:"id,omitempty"`
-	Label          string         `json:"label"`
-	Provider       string         `json:"provider"`
-	ProviderName   string         `json:"providerName"`
-	State          string         `json:"state"`
-	Text           string         `json:"text,omitempty"`
-	Freshness      string         `json:"freshness,omitempty"`
-	ObservedAt     *time.Time     `json:"observedAt,omitempty"`
-	Loops          []string       `json:"loops"`
-	Warning        string         `json:"warning,omitempty"`
-	ReservePercent int            `json:"reservePercent,omitempty"`
-	Windows        []studioWindow `json:"windows"`
+	ID                string         `json:"id,omitempty"`
+	Label             string         `json:"label"`
+	Provider          string         `json:"provider"`
+	ProviderName      string         `json:"providerName"`
+	State             string         `json:"state"`
+	Text              string         `json:"text,omitempty"`
+	Freshness         string         `json:"freshness,omitempty"`
+	ObservedAt        *time.Time     `json:"observedAt,omitempty"`
+	FailedRefreshAt   *time.Time     `json:"failedRefreshAt,omitempty"`
+	FailedRefreshText string         `json:"failedRefreshText,omitempty"`
+	Loops             []string       `json:"loops"`
+	Warning           string         `json:"warning,omitempty"`
+	ReservePercent    int            `json:"reservePercent,omitempty"`
+	Windows           []studioWindow `json:"windows"`
 }
 
 type studioAccounts struct {
@@ -160,13 +162,15 @@ type studioSnapshot struct {
 }
 
 type studioInfo struct {
-	SchemaVersion int            `json:"schemaVersion"`
-	Build         string         `json:"build,omitempty"`
-	Changes       string         `json:"changes"`
-	Person        bool           `json:"person"`
-	Presence      bool           `json:"presence"`
-	Form          string         `json:"form,omitempty"`
-	Ask           *studioAskInfo `json:"ask,omitempty"`
+	SchemaVersion        int            `json:"schemaVersion"`
+	Build                string         `json:"build,omitempty"`
+	Changes              string         `json:"changes"`
+	Person               bool           `json:"person"`
+	Presence             bool           `json:"presence"`
+	Form                 string         `json:"form,omitempty"`
+	NonPersonReason      string         `json:"nonPersonReason,omitempty"`
+	Ask                  *studioAskInfo `json:"ask,omitempty"`
+	AskUnavailableReason string         `json:"askUnavailableReason,omitempty"`
 }
 
 func studioLoopName(l dockLoop) string {
@@ -358,7 +362,7 @@ func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRoute
 				reserve = r
 			}
 		}
-		row := studioAccount{ID: a.Handle, Label: studioAccountLabel(a.Label, a.Provider), Provider: a.Provider, ProviderName: studioProviderName(a.Provider), State: a.QuotaState, Text: a.QuotaText, Freshness: a.Freshness, ObservedAt: a.ReadAt, Loops: []string{}, ReservePercent: reserve, Windows: []studioWindow{}}
+		row := studioAccount{ID: a.Handle, Label: studioAccountLabel(a.Label, a.Provider), Provider: a.Provider, ProviderName: studioProviderName(a.Provider), State: a.QuotaState, Text: a.QuotaText, Freshness: a.Freshness, ObservedAt: a.ReadAt, FailedRefreshAt: a.FailedRefreshAt, FailedRefreshText: a.FailedRefreshText, Loops: []string{}, ReservePercent: reserve, Windows: []studioWindow{}}
 		for _, lu := range a.Loops {
 			if lu.Basis != "unknown" {
 				row.Loops = append(row.Loops, lu.Loop)
@@ -545,6 +549,19 @@ func studioSameApartFromReadAt(a, b []byte) bool {
 	return a != nil && b != nil && bytes.Equal(strip(a), strip(b))
 }
 
+func studioNonPersonReason(h *panelHandler, session string) string {
+	if h == nil || h.changes == nil {
+		return ""
+	}
+	if h.changes.caller != "" || h.changes.supervised {
+		return h.changes.nonPersonSessionReason(session)
+	}
+	if h.state != nil && h.state.filesServed {
+		return "this Studio session serves files from a directory, which does not carry person authority; open the built-in Studio from a plain terminal or relaunch LooptenderMenu from Finder"
+	}
+	return h.changes.nonPersonSessionReason(session)
+}
+
 func studioInfoFor(h *panelHandler, session string) studioInfo {
 	info := studioInfo{SchemaVersion: studioSchemaVersion, Build: dockBuildLabel(version), Changes: "off"}
 	if c := h.changes; c != nil {
@@ -552,12 +569,22 @@ func studioInfoFor(h *panelHandler, session string) studioInfo {
 		if c.controlsOnly {
 			info.Changes = "controls"
 		}
-		info.Person = c.personOpened(session)
+		info.Person = c.isPersonStudioSession(session)
 		info.Presence = info.Person && localPresence.Available() == nil
 		info.Form = c.prepareValue(session)
+		if !info.Person {
+			info.NonPersonReason = studioNonPersonReason(h, session)
+		}
 	}
 	if h.studio != nil {
 		info.Ask = h.studio.ask.info(studioAskPerson(h, session))
+		if info.Ask == nil && h.studio.ask != nil {
+			if reason := studioNonPersonReason(h, session); reason != "" {
+				info.AskUnavailableReason = "Ask is not available because " + reason
+			} else if h.changes == nil {
+				info.AskUnavailableReason = "Ask is not available in a read-only panel; open Studio from a plain terminal or relaunch LooptenderMenu from Finder"
+			}
+		}
 	}
 	return info
 }

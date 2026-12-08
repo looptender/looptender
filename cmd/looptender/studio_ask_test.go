@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,20 +50,52 @@ func studioAskInfoOf(t *testing.T, w studioWorld) studioInfo {
 
 func TestStudioAskAnswersAPersonsSessionOnly(t *testing.T) {
 	agent, _ := studioAskWorld(t, false)
-	if info := studioAskInfoOf(t, agent); info.Ask != nil {
+	info := studioAskInfoOf(t, agent)
+	if info.Ask != nil {
 		t.Fatalf("info.ask shown to a session no person opened: %+v", info.Ask)
 	}
-	if rec := agent.request(http.MethodGet, studioAskPath, "", nil); rec.Code != http.StatusForbidden {
-		t.Fatalf("status for a non-person session: %d", rec.Code)
+	if info.Person || !strings.Contains(info.NonPersonReason, "BB thread") || !strings.Contains(info.AskUnavailableReason, "BB thread") || !strings.Contains(info.AskUnavailableReason, "Finder") {
+		t.Fatalf("expected clear non-person and askUnavailableReason: %+v", info)
 	}
-	form := studioAskInfoOf(t, agent).Form
-	if rec := agent.request(http.MethodPost, studioAskPath, `{"question":"q"}`, func(r *http.Request) { r.Header.Set(panelFormHeader, form) }); rec.Code != http.StatusForbidden {
-		t.Fatalf("question from a non-person session: %d", rec.Code)
+	if rec := agent.request(http.MethodGet, studioAskPath, "", nil); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "BB thread") || !strings.Contains(rec.Body.String(), "Finder") {
+		t.Fatalf("status for a non-person session: %d %q", rec.Code, rec.Body.String())
+	}
+	form := info.Form
+	if rec := agent.request(http.MethodPost, studioAskPath, `{"question":"q"}`, func(r *http.Request) { r.Header.Set(panelFormHeader, form) }); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "BB thread") {
+		t.Fatalf("question from a non-person session: %d %q", rec.Code, rec.Body.String())
 	}
 	bb, _ := studioAskWorld(t, true)
-	bb.h.changes.caller = "thr_example"
-	if rec := bb.request(http.MethodGet, studioAskPath, "", nil); rec.Code != http.StatusForbidden {
-		t.Fatalf("status for a panel a BB thread opened: %d", rec.Code)
+	secretThread := "thr_example_secret"
+	bb.h.changes.caller = secretThread
+	bbInfo := studioAskInfoOf(t, bb)
+	if bbInfo.Ask != nil || bbInfo.Person {
+		t.Fatalf("info for BB thread panel must hide Ask and person=false: %+v", bbInfo)
+	}
+	if !strings.Contains(bbInfo.AskUnavailableReason, "BB thread") || !strings.Contains(bbInfo.AskUnavailableReason, "Finder") || strings.Contains(bbInfo.AskUnavailableReason, secretThread) || strings.Contains(bbInfo.NonPersonReason, secretThread) {
+		t.Fatalf("BB thread info reason leaked or unclear: %+v", bbInfo)
+	}
+	if rec := bb.request(http.MethodGet, studioAskPath, "", nil); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "BB thread") || strings.Contains(rec.Body.String(), secretThread) {
+		t.Fatalf("status for a panel a BB thread opened: %d %q", rec.Code, rec.Body.String())
+	}
+
+	sup, _ := studioAskWorld(t, true)
+	sup.h.changes.supervised = true
+	supInfo := studioAskInfoOf(t, sup)
+	if supInfo.Ask != nil || supInfo.Person || !strings.Contains(supInfo.AskUnavailableReason, "supervised loop") {
+		t.Fatalf("supervised info = %+v", supInfo)
+	}
+
+	dir, _ := studioAskWorld(t, true)
+	dir.h.state.filesServed = true
+	dirInfo := studioAskInfoOf(t, dir)
+	if dirInfo.Ask != nil || dirInfo.Person || !strings.Contains(dirInfo.AskUnavailableReason, "directory") {
+		t.Fatalf("filesServed info = %+v", dirInfo)
+	}
+
+	person, _ := studioAskWorld(t, true)
+	personInfo := studioAskInfoOf(t, person)
+	if personInfo.Ask == nil || !personInfo.Person || personInfo.NonPersonReason != "" || personInfo.AskUnavailableReason != "" {
+		t.Fatalf("person info should not report unavailable reasons: %+v", personInfo)
 	}
 }
 

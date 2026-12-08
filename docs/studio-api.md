@@ -66,10 +66,18 @@ scoped to `/s/<segment>/`, obtained once from the one-time opening address.
   for grants.
 - `form`: the session's value for the `X-Keepgoing-Form` header of a
   `prepare`; absent when `changes` is `off`.
+- `nonPersonReason`: when `person` is `false` on a non-read-only panel, a
+  plain-language explanation of why the session does not carry person
+  authority (such as a BB thread or supervised loop environment) and how to
+  reopen Studio from a plain terminal or Finder; never includes thread IDs or
+  secrets.
 - `ask`: present only for a person's own session on a panel a person
   started: `state` is `off`, `no_route`, `ready`, `answering` or `at_limit`,
   and `route` names the first route as model and account, for example
   `Haiku 5.5 · Example A`. See [Ask](#ask).
+- `askUnavailableReason`: when `ask` is absent because the session is
+  non-person or read-only, a plain-language explanation of why Ask is
+  unavailable and how to reopen Studio.
 
 ## Snapshot
 

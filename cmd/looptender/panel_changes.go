@@ -222,10 +222,37 @@ func (c *panelChanges) personOpened(session string) bool {
 	return c.personSession != nil && c.personSession(session)
 }
 
+func (c *panelChanges) isPersonStudioSession(session string) bool {
+	return c != nil && c.isPersonCaller() && c.personSession != nil && c.personSession(session)
+}
+
+func (c *panelChanges) nonPersonSessionReason(session string) string {
+	switch {
+	case c == nil:
+		return ""
+	case c.caller != "":
+		return "this Studio session was opened from a BB thread environment, not a person's terminal; open Studio from a plain terminal or relaunch LooptenderMenu from Finder"
+	case c.supervised:
+		return "this Studio session was opened from a supervised loop environment, not a person's terminal; open Studio from a plain terminal or relaunch LooptenderMenu from Finder"
+	case !c.personOpened(session):
+		return "this Studio session was opened from a supervised or BB thread environment, not a person's terminal; open Studio from a plain terminal or relaunch LooptenderMenu from Finder"
+	default:
+		return ""
+	}
+}
+
 func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, session string) {
 	if c.controlsOnly {
 		for _, p := range []string{panelAccountUsagePrefix, panelSendAllowancePrefix, panelAccountConnectPrefix, panelRoutesPrefix, panelAccountSelectionPrefix, panelAccountQuotaPrefix, panelAccountCheckPrefix, panelAccountRemovePrefix, panelAccountOrderPrefix, studioAccountsPrefix, studioLoopRoutesPrefix} {
 			if strings.HasPrefix(rest, p) {
+				if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) {
+					if reason := c.nonPersonSessionReason(session); reason != "" {
+						http.Error(w, "refused: "+reason, http.StatusForbidden)
+						return
+					}
+					http.Error(w, "refused: this Studio session only allows loop controls (pause, stop, resume); restart with looptender panel --allow-changes --studio for account and route changes", http.StatusForbidden)
+					return
+				}
 				http.Error(w, "refused", http.StatusForbidden)
 				return
 			}

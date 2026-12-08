@@ -20,6 +20,8 @@ import (
 )
 
 func TestStudioSnapshotAccountsRoutingAndReserves(t *testing.T) {
+	failedAt := dockNow.Add(-5 * time.Minute)
+	endedReset := dockNow.Add(-2 * time.Hour)
 	r := dockReport{
 		ReadAt:                   dockNow,
 		Complete:                 true,
@@ -44,7 +46,12 @@ func TestStudioSnapshotAccountsRoutingAndReserves(t *testing.T) {
 			},
 		},
 		AccountUse: []accountuse.AccountUse{
-			{Handle: "h1", Label: "claude-a", Provider: "claude-code", QuotaState: "unavailable", Entries: []accountuse.AccountRef{{Handle: "h1", Label: "claude-a"}}},
+			{
+				Handle: "h1", Label: "claude-a", Provider: "claude-code", QuotaState: "reported", Freshness: "stale",
+				FailedRefreshAt: &failedAt, FailedRefreshText: "The saved sign-in needs attention.",
+				Windows: []accountuse.WindowUse{{Name: "5-hour", Kind: "short", UsedPercent: 100, RemainingPercent: 0, ResetsAt: &endedReset, Ended: true}},
+				Entries: []accountuse.AccountRef{{Handle: "h1", Label: "claude-a"}},
+			},
 			{Handle: "h2", Label: "codex-b", Provider: "codex", QuotaState: "unavailable", Entries: []accountuse.AccountRef{{Handle: "h2", Label: "codex-b"}}},
 		},
 	}
@@ -57,6 +64,13 @@ func TestStudioSnapshotAccountsRoutingAndReserves(t *testing.T) {
 	}
 	if s.Accounts.Items[0].ReservePercent != 10 || s.Accounts.Items[1].ReservePercent != 25 {
 		t.Fatalf("reserves = [%d, %d], want [10, 25]", s.Accounts.Items[0].ReservePercent, s.Accounts.Items[1].ReservePercent)
+	}
+	h1 := s.Accounts.Items[1]
+	if h1.FailedRefreshAt == nil || !h1.FailedRefreshAt.Equal(failedAt) || h1.FailedRefreshText != "The saved sign-in needs attention." {
+		t.Fatalf("h1 failed refresh = %v %q", h1.FailedRefreshAt, h1.FailedRefreshText)
+	}
+	if len(h1.Windows) != 1 || !h1.Windows[0].Ended {
+		t.Fatalf("h1 ended window = %+v", h1.Windows)
 	}
 	if s.Loops[0].RouteMode != "standard" || !slices.Equal(s.Loops[0].RouteCan, []string{"own"}) {
 		t.Fatalf("std loop: mode=%q can=%v", s.Loops[0].RouteMode, s.Loops[0].RouteCan)
@@ -526,4 +540,96 @@ func TestStudioAccountsRefusesCorruptStandardRoutesAndCatalogDrift(t *testing.T)
 	if string(afterRoutes) != string(origRoutes) {
 		t.Fatalf("routes.yaml was mutated despite catalog drift")
 	}
+}
+
+func TestStudioNonPersonRefusalsExplainReasonWithoutLeakingThreadID(t *testing.T) {
+	secretThread := "thr_example_secret"
+	withForm := func(v string) func(*http.Request) {
+		return func(r *http.Request) { r.Header.Set(panelFormHeader, v) }
+	}
+
+	wCtrlBB, _, _, hA, hB, _ := setupStudioAccountsFixture(t, false, false)
+	wCtrlBB.h.changes.caller = secretThread
+	var info studioInfo
+	infoRec := wCtrlBB.request(http.MethodGet, studioAPIPrefix, "", nil)
+	if infoRec.Code != http.StatusOK || json.Unmarshal(infoRec.Body.Bytes(), &info) != nil {
+		t.Fatalf("info: %d %s", infoRec.Code, infoRec.Body)
+	}
+	if info.Person {
+		t.Fatalf("expected person=false for BB thread panel, got true")
+	}
+	if !strings.Contains(info.NonPersonReason, "BB thread") || !strings.Contains(info.NonPersonReason, "Finder") || strings.Contains(info.NonPersonReason, secretThread) {
+		t.Fatalf("unexpected nonPersonReason: %q", info.NonPersonReason)
+	}
+	snapRec := wCtrlBB.request(http.MethodGet, studioSnapshotPath, "", nil)
+	var snap studioSnapshot
+	if snapRec.Code != http.StatusOK || json.Unmarshal(snapRec.Body.Bytes(), &snap) != nil || len(snap.Loops) != 1 {
+		t.Fatalf("snapshot: %d %s", snapRec.Code, snapRec.Body)
+	}
+	loopKey := snap.Loops[0].Key
+	for _, tc := range []struct {
+		path string
+		body string
+	}{
+		{studioAccountsPrefix + "prepare", `{"action":"set_default_route_order","enabled":true}`},
+		{studioAccountsPrefix + "confirm", `{"action":"set_default_route_order"}`},
+		{studioLoopsPrefix + loopKey + "/prepare", `{"action":"own"}`},
+		{studioLoopsPrefix + loopKey + "/confirm", `{"action":"own"}`},
+	} {
+		rec := wCtrlBB.request(http.MethodPost, tc.path, tc.body, withForm(info.Form))
+		body := rec.Body.String()
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("%s: status = %d, want 403 (%s)", tc.path, rec.Code, body)
+		}
+		if !strings.HasPrefix(body, "refused:") || !strings.Contains(body, "BB thread") || !strings.Contains(body, "Finder") || strings.Contains(body, secretThread) {
+			t.Fatalf("%s: unexpected refusal body: %q", tc.path, body)
+		}
+	}
+
+	wCtrlPerson, _, _, _, _, _ := setupStudioAccountsFixture(t, false, true)
+	infoRec = wCtrlPerson.request(http.MethodGet, studioAPIPrefix, "", nil)
+	info = studioInfo{}
+	_ = json.Unmarshal(infoRec.Body.Bytes(), &info)
+	if !info.Person || info.NonPersonReason != "" {
+		t.Fatalf("expected person=true and empty nonPersonReason: %+v", info)
+	}
+	ctrlPersonRec := wCtrlPerson.request(http.MethodPost, studioAccountsPrefix+"prepare", `{"action":"set_default_route_order","enabled":true}`, withForm(info.Form))
+	if ctrlPersonRec.Code != http.StatusForbidden || !strings.Contains(ctrlPersonRec.Body.String(), "--allow-changes") || strings.Contains(ctrlPersonRec.Body.String(), "BB thread") {
+		t.Fatalf("controls-only person refusal = %d %q", ctrlPersonRec.Code, ctrlPersonRec.Body.String())
+	}
+
+	wFullBB, _, _, hFullA, hFullB, _ := setupStudioAccountsFixture(t, true, false)
+	wFullBB.h.changes.caller = secretThread
+	infoRec = wFullBB.request(http.MethodGet, studioAPIPrefix, "", nil)
+	info = studioInfo{}
+	_ = json.Unmarshal(infoRec.Body.Bytes(), &info)
+	snapRec = wFullBB.request(http.MethodGet, studioSnapshotPath, "", nil)
+	snap = studioSnapshot{}
+	_ = json.Unmarshal(snapRec.Body.Bytes(), &snap)
+	fullLoopKey := snap.Loops[0].Key
+	for _, tc := range []struct {
+		path string
+		body string
+	}{
+		{studioAccountsPrefix + "prepare", `{"action":"set_default_route_order","enabled":true}`},
+		{studioAccountsPrefix + "prepare", fmt.Sprintf(`{"action":"set_account_order","ids":[%q,%q]}`, hFullB, hFullA)},
+		{studioLoopsPrefix + fullLoopKey + "/prepare", `{"action":"own"}`},
+	} {
+		rec := wFullBB.request(http.MethodPost, tc.path, tc.body, withForm(info.Form))
+		var reply panelChangeReply
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &reply) != nil || reply.Result == nil || reply.Result.Outcome != "refused" {
+			t.Fatalf("%s: got %d %s", tc.path, rec.Code, rec.Body)
+		}
+		text := reply.Result.Text
+		if !strings.Contains(text, "BB thread") || !strings.Contains(text, "Finder") || strings.Contains(text, secretThread) {
+			t.Fatalf("%s: unexpected refusal text: %q", tc.path, text)
+		}
+	}
+
+	wFullBB.h.changes = nil
+	roRec := wFullBB.request(http.MethodPost, studioAccountsPrefix+"prepare", `{"action":"set_default_route_order","enabled":true}`, withForm(info.Form))
+	if roRec.Code != http.StatusForbidden || !strings.Contains(roRec.Body.String(), "read-only") || strings.Contains(roRec.Body.String(), secretThread) {
+		t.Fatalf("read-only refusal = %d %q", roRec.Code, roRec.Body.String())
+	}
+	_, _ = hA, hB
 }

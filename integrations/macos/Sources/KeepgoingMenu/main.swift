@@ -104,6 +104,7 @@ final class Backdrop: NSView {
 final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let client: LocalClient
     let buildStamp = MenuBuildStamp.capture(Bundle.main.infoDictionary ?? [:])
+    let launchWarning = MenuBuilder.launchEnvironmentWarning(ProcessInfo.processInfo.environment)
     let notifier: Notifier
     let renderPath: String?
     let renderDark: Bool
@@ -140,7 +141,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func renderMenu(to path: String) {
-        let model = MenuBuilder.build(reading, now: Date(), panel: panel, buildStamp: buildStamp)
+        let model = MenuBuilder.build(reading, now: Date(), panel: panel, buildStamp: buildStamp, launchWarning: launchWarning)
         let appearance = NSAppearance(named: renderDark ? .darkAqua : .aqua)!
         let stack = NSStackView()
         stack.orientation = .vertical
@@ -255,7 +256,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func render() {
         let offer = updater.map { UpdateOffer(availableLabel: flow?.installed?.label, automatic: $0.automatic, failure: $0.lastFailure, noMenuLabel: flow?.noMenuLabel) }
         let model = MenuBuilder.build(reading, now: Date(), notice: notice, refreshing: loading, panel: panel, update: renderPath == nil ? offer : nil,
-                                       notices: renderPath == nil ? NoticeView(recent: tracker.recent, on: NoticeSettings.map(notify)) : nil, buildStamp: buildStamp)
+                                       notices: renderPath == nil ? NoticeView(recent: tracker.recent, on: NoticeSettings.map(notify)) : nil, buildStamp: buildStamp, launchWarning: launchWarning)
         if let button = item.button {
             let mark = flow?.installed != nil && renderPath == nil ? "\u{2022}" : ""
             let title = [model.badge, mark].filter { !$0.isEmpty }.joined(separator: " ")

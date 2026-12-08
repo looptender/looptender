@@ -91,6 +91,9 @@
         "form": {
           "type": "string"
         },
+        "nonPersonReason": {
+          "type": "string"
+        },
         "ask": {
           "type": "object",
           "required": [
@@ -111,6 +114,9 @@
             }
           },
           "additionalProperties": false
+        },
+        "askUnavailableReason": {
+          "type": "string"
         }
       }
     },
@@ -475,6 +481,12 @@
         },
         "observedAt": {
           "$ref": "#/$defs/time"
+        },
+        "failedRefreshAt": {
+          "$ref": "#/$defs/time"
+        },
+        "failedRefreshText": {
+          "type": "string"
         },
         "windows": {
           "type": "array",
