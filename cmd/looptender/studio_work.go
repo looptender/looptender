@@ -359,6 +359,30 @@ func (s *studioAPI) serveWork(w http.ResponseWriter, r *http.Request, rest strin
 	if s.work == nil {
 		return false
 	}
+	if loopKey, laneID, leaf, ok := parseStudioWorkLaneRoute(rest); ok {
+		switch leaf {
+		case "events":
+			after := parseInt64Param(r.URL.Query().Get("after"))
+			limit := parseIntParam(r.URL.Query().Get("limit"))
+			body, err := s.work.Events(loopKey, laneID, after, limit)
+			if err != nil {
+				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+				code := http.StatusNotFound
+				if errors.Is(err, errStudioWorkEvents) {
+					code = http.StatusInternalServerError
+				}
+				w.WriteHeader(code)
+				_, _ = w.Write([]byte(err.Error() + "\n"))
+				return true
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(append(body, '\n'))
+			return true
+		case "events/stream":
+			s.serveWorkEventsStream(w, r, loopKey, laneID, s.touch)
+			return true
+		}
+	}
 	body, handled, err := s.work.serve(rest)
 	if !handled {
 		return false
