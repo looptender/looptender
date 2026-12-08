@@ -28,17 +28,34 @@ type Source struct {
 }
 
 type Answer struct {
-	Parts      []Part   `json:"parts"`
-	Sources    []Source `json:"sources"`
-	Structured bool     `json:"structured"`
+	Parts      []Part    `json:"parts"`
+	Sources    []Source  `json:"sources"`
+	Prepare    *Proposal `json:"prepare,omitempty"`
+	Structured bool      `json:"structured"`
+}
+
+func HasRawProposal(text string) bool {
+	var raw struct {
+		Prepare json.RawMessage `json:"prepare"`
+	}
+	body := jsonObject(text)
+	if body == "" || json.Unmarshal([]byte(body), &raw) != nil {
+		return false
+	}
+	return !isNullJSON(raw.Prepare)
 }
 
 func CheckAnswer(text string, calls []Call) Answer {
+	return CheckAnswerWithCatalog(text, calls, Catalog{})
+}
+
+func CheckAnswerWithCatalog(text string, calls []Call, catalog Catalog) Answer {
 	var raw struct {
 		Parts []map[string]string `json:"parts"`
 		Cites []struct {
 			Call string `json:"call"`
 		} `json:"cites"`
+		Prepare json.RawMessage `json:"prepare"`
 	}
 	body := jsonObject(text)
 	if body == "" || json.Unmarshal([]byte(body), &raw) != nil || len(raw.Parts) == 0 {
@@ -70,6 +87,7 @@ func CheckAnswer(text string, calls []Call) Answer {
 		seen[c.Call] = true
 		a.Sources = append(a.Sources, Source{Call: call.ID, Label: call.Source, ReadAt: call.ReadAt})
 	}
+	a.Prepare = ValidateProposal(raw.Prepare, catalog)
 	if len(a.Parts) == 0 {
 		a.Parts = []Part{{T: ""}}
 	}

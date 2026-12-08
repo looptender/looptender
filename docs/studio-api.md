@@ -483,8 +483,17 @@ refused.
 An exchange has `question`, `route` (`account`, `label`, `provider`,
 `model`, `effort`), `outcome` (`answering`, `answered`, `limit`, `refused`,
 `unknown`, `tool_cap`, `time_cap`, `stopped`, `unavailable`), `answer`
-(`parts` of `t`, `loop`, `record` or `account`, and `sources` of `call`,
-`label` and `readAt`), `toolCalls` and `usage`.
+(`parts` of `t`, `loop`, `record` or `account`, `sources` of `call`, `label`
+and `readAt`, and optional `prepare`), `toolCalls` and `usage`.
+
+When present, `answer.prepare` is a single core-validated, non-executing action
+proposal (`kind`, `action`, target fields `key` or `account` / `reservePercent`
+/ `enabled`, core-generated `target`, `title` and `summary`, `preparePath`,
+`confirmPath`, `prepareBody`, `confirmBody`, and optional
+`requiresAllowChanges`). Studio uses `preparePath` / `prepareBody` and
+`confirmPath` / `confirmBody` with the person's session and `X-Keepgoing-Form`
+header; Ask never calls `prepare` or `confirm` itself, and invalid or
+disallowed proposals are dropped by the core.
 
 ## Errors
 
