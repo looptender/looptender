@@ -49,8 +49,9 @@ type remoteServer struct {
 	review func(ctx context.Context, key, action string, now time.Time) (panelReviewed, *panelResult)
 	apply  func(ctx context.Context, id, action, expect string) clientHoldReport
 
-	mu    sync.Mutex
-	forms map[string]remoteForm
+	mu        sync.Mutex
+	forms     map[string]remoteForm
+	workForms studioWorkFormStore
 }
 
 type remoteStudioBackend struct {
@@ -84,6 +85,7 @@ func newRemoteServer(ctx context.Context, svc *remote.Service, t remoteTransport
 		return nil, err
 	}
 	api.memory = newStudioMemory(reader.directory, reader.clock)
+	api.work = newStudioWorkReader(reader.directory, now)
 	tmpl, err := template.ParseFS(remoteAssets, "remote_assets/*.html")
 	if err != nil {
 		return nil, err
@@ -306,6 +308,8 @@ func (s *remoteServer) get(w http.ResponseWriter, r *http.Request, sess *remote.
 		http.Redirect(w, r, "/studio/", http.StatusFound)
 	case path == "/api/v2/" || path == "/api/v2":
 		remoteJSON(w, http.StatusOK, studioInfo{SchemaVersion: studioSchemaVersion, Build: dockBuildLabel(version), Changes: "remote"})
+	case strings.HasPrefix(path, "/api/v2/work/"):
+		s.getWork(w, r, sess, strings.TrimPrefix(path, "/"))
 	case path == "/devices":
 		var out []remoteDeviceView
 		for _, d := range s.svc.List() {
@@ -375,6 +379,8 @@ func (s *remoteServer) post(w http.ResponseWriter, r *http.Request, peer remote.
 		default:
 			remoteRefuse(w, http.StatusNotFound, "refused")
 		}
+	case strings.HasPrefix(path, "/api/v2/work/"):
+		s.postWork(w, r, peer, sess, strings.TrimPrefix(path, "/"), device)
 	default:
 		remoteRefuse(w, http.StatusNotFound, "refused")
 	}
