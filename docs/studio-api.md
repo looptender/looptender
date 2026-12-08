@@ -299,8 +299,8 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     saves per-account personal usage reserves (5% steps) in
     `account-reserves.json` with a bounded 20-entry audit trail; lowering a
     reserve is person-only, while raising is permitted in `--allow-changes` mode.
-    Slice 1 stores, previews and updates reserves through this API; runtime
-    supervision enforcement of personal reserves is not yet merged.
+    Turn-boundary personal reserve enforcement is merged in supervision (`#913`,
+    fixture-tested).
   - `{"action": "refresh_quota", "account": "<handle>"}` — strictly local
     person-only; `prepare` returns the reviewed CLI context and provider quota
     command in `preview.lines`, and `confirm` (`{"action": "refresh_quota"}`)
@@ -478,13 +478,15 @@ Canonical per-lane event streaming and person-confirmed lane actions backed by
 - `POST api/v2/work/<key>/lanes/<lane>/prepare` and `confirm` carry out
   two-step reviewed lane actions (`approve`, `deny`, `reply`, `queue`, or
   `interrupt`) and append each confirmed action to
-  `native-lanes/<lane>/actions.jsonl`. Locally, both require a person's own
-  Studio session and matching `X-Keepgoing-Form` token; remotely, `deny` and
-  `interrupt` require an authenticated remote session while `approve`, `reply`,
-  and `queue` require a fresh WebAuthn passkey assertion bound to the action
-  digest and target, with one metadata-only entry written to
-  `remote-audit.jsonl`. `internal/decide` and `internal/supervise` never import
-  `internal/worklog` or `internal/workdiff`.
+  `native-lanes/<lane>/actions.jsonl`. Locally, every action requires a
+  writable panel session (not `--read-only`) and matching `X-Keepgoing-Form`
+  token; `approve`, `reply`, and `queue` additionally require a person's own
+  Studio session, while `deny` and `interrupt` are permitted from any writable
+  local session. Remotely, `deny` and `interrupt` require an authenticated
+  remote session while `approve`, `reply`, and `queue` require a fresh WebAuthn
+  passkey assertion bound to the action digest and target, with one
+  metadata-only entry written to `remote-audit.jsonl`. `internal/decide` and
+  `internal/supervise` never import `internal/worklog` or `internal/workdiff`.
 
 ### Starting a lane from Work
 
