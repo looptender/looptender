@@ -29,6 +29,7 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/memory/…` | read-only memory documents ([below](#memory-read-only)) |
 | `/s/<segment>/api/v2/work/<key>/lanes/<lane>` | one Looptender lane, read-only ([below](#work-read-only)) |
 | `/s/<segment>/api/v2/work/<key>/lanes/<lane>/report` | the lane's own `report.md`, on request |
+| `/s/<segment>/api/v2/work/<key>/lanes/<lane>/diff` | bounded read-only lane diff, file list, cached PR status, and lane quota/reserve header ([below](#work-read-only)) |
 | `/s/<segment>/api/v2/work/new/prepare` | `POST`: prepare a bounded native lane launch, returns a review ([below](#starting-a-lane-from-work)) |
 | `/s/<segment>/api/v2/work/new/confirm` | `POST`: carry out a reviewed lane launch, once |
 | `/s/<segment>/studio/` | Looptender Studio (below) |
@@ -423,11 +424,35 @@ the lanes directory only, and a symbolic link is not followed.
 | --- | --- | --- |
 | `work/<key>/lanes/<lane>` | `laneDoc` | the lane as in the snapshot, its brief (`prompt.md`) by state, size and `sha256` digest, never its text, and whether `report.md` exists |
 | `work/<key>/lanes/<lane>/report` | `laneReport` | the lane's own `report.md`, read-only, up to 64 KiB; `truncated` says when it was cut on a character boundary. A missing report is a `404` |
+| `work/<key>/lanes/<lane>/diff` | `laneDiff` | bounded read-only unified diff, changed file list with `+/-` stats, branch/base/ahead/behind/dirty status, cached PR delivery summary, and lane header (provider, account label, model, quota windows and personal reserve status) |
 
-The report is shown only when a person asks for it. It is never in the
-snapshot, and Looptender never decides anything from it (Work design,
-decision 5). Messaging, holding and stopping lanes from Work remain later
-slices of the Work design.
+The report and diff are shown only when a person asks for them. Neither is ever
+in `api/v2/snapshot`, and Looptender never decides anything from them (Work
+design, decision 5; Slice 2).
+
+Rules for `work/<key>/lanes/<lane>/diff`:
+
+- **Person-only local or authenticated remote session.** Local requests require
+  a person's own Studio session (`403` for a `--read-only` panel, BB thread or
+  supervised caller, `--studio-dir`, or non-person opening). Remote requests
+  require an authenticated remote passkey session (`__Host-lt_remote`). `POST`
+  is `405`.
+- **Strictly read-only and bounded.** Git commands run with
+  `--no-optional-locks` and `GIT_OPTIONAL_LOCKS=0`, never writing to the
+  worktree or repository, never running `git fetch` or `git merge-tree`, and
+  bounded by subprocess timeouts (5 s per command, 10 s total), diff size
+  (256 KiB and 2000 lines, setting `truncated: true` when cut), and file list
+  count (200 files, setting `filesTruncated: true` and `omittedFiles` when cut).
+- **Symlink and path containment.** The lane's worktree path must stay inside
+  the lane's own directory (`native-lanes/<lane>`), must not traverse a
+  symlink, and must match `git rev-parse --show-toplevel`; containment
+  violations return `403` without exposing host paths.
+- **No network calls on page load.** `pr` reads only the loop's existing cached
+  `pr-delivery.json` observation (`status: "not_tracked"` when absent), never
+  querying GitHub on request. `header` combines the lane's resolved route
+  (provider, model, effort) with the matched account's cached quota windows and
+  personal reserve (`reserveStatus`: `ok`, `near_reserve`, `at_reserve`,
+  `not_set`, or `unknown`), never guessing when usage is unreported.
 
 ### Starting a lane from Work
 
