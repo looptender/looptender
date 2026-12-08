@@ -92,10 +92,10 @@ func TestRemoteWorkPasskeyStepUpAndAuditNoProse(t *testing.T) {
 		t.Fatalf("remote approve prepare: %d %s", wPrep.Code, wPrep.Body.String())
 	}
 	var prep struct {
-		Preview   *studioWorkPreview           `json:"preview"`
-		Form      string                       `json:"form"`
-		Passkey   bool                         `json:"passkey"`
-		Challenge string                       `json:"challenge"`
+		Preview   *studioWorkPreview            `json:"preview"`
+		Form      string                        `json:"form"`
+		Passkey   bool                          `json:"passkey"`
+		Challenge string                        `json:"challenge"`
 		Options   *protocol.CredentialAssertion `json:"options"`
 	}
 	if err := json.Unmarshal(wPrep.Body.Bytes(), &prep); err != nil || !prep.Passkey || prep.Challenge == "" || prep.Preview == nil || !prep.Preview.Elevated {
@@ -149,9 +149,9 @@ func TestRemoteWorkPasskeyStepUpAndAuditNoProse(t *testing.T) {
 	replyProse := "private-reply-body-never-in-audit-98765"
 	wRepPrep := h.do(http.MethodPost, base+"/prepare", studioWorkPrepareRequest{Action: worklog.ActionReply, Text: replyProse}, nil)
 	var repPrep struct {
-		Form      string                       `json:"form"`
-		Passkey   bool                         `json:"passkey"`
-		Challenge string                       `json:"challenge"`
+		Form      string                        `json:"form"`
+		Passkey   bool                          `json:"passkey"`
+		Challenge string                        `json:"challenge"`
 		Options   *protocol.CredentialAssertion `json:"options"`
 	}
 	if wRepPrep.Code != http.StatusOK || json.Unmarshal(wRepPrep.Body.Bytes(), &repPrep) != nil || !repPrep.Passkey {

@@ -478,8 +478,8 @@ type studioAPI struct {
 	work      *studioWorkReader
 	workForms studioWorkFormStore
 	skills    *studioSkillSource
-	pages  http.Handler
-	touch  func()
+	pages     http.Handler
+	touch     func()
 
 	mu      sync.Mutex
 	cache   map[bool]studioSnapshotCached

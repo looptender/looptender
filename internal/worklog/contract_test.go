@@ -7,18 +7,18 @@ import (
 )
 
 type adapterContractCase struct {
-	name            string
-	adapter         EventAdapter
-	turnStartLine   string
-	assistantLine   string
-	toolCallLine    string
-	toolResultLine  string
-	permissionLine  string
-	expectPermRisk  string
-	turnEndLine     string
-	unknownLine     string
-	secretLine      string
-	expectFallback  bool
+	name           string
+	adapter        EventAdapter
+	turnStartLine  string
+	assistantLine  string
+	toolCallLine   string
+	toolResultLine string
+	permissionLine string
+	expectPermRisk string
+	turnEndLine    string
+	unknownLine    string
+	secretLine     string
+	expectFallback bool
 }
 
 func TestAdapterContracts(t *testing.T) {
