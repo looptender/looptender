@@ -479,8 +479,8 @@ type studioAPI struct {
 	workForms       studioWorkFormStore
 	checkpointForms studioWorkCheckpointFormStore
 	skills          *studioSkillSource
-	pages     http.Handler
-	touch     func()
+	pages           http.Handler
+	touch           func()
 
 	mu      sync.Mutex
 	cache   map[bool]studioSnapshotCached

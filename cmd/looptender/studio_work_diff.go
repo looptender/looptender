@@ -19,17 +19,17 @@ import (
 var errStudioWorkDiffContainment = errors.New("refused: lane worktree path failed containment verification")
 
 type studioLaneHeader struct {
-	Provider       string         `json:"provider"`
-	ProviderName   string         `json:"providerName"`
-	Route          string         `json:"route,omitempty"`
-	Model          string         `json:"model,omitempty"`
-	Effort         string         `json:"effort,omitempty"`
-	AccountID      string         `json:"accountId,omitempty"`
-	AccountLabel   string         `json:"accountLabel,omitempty"`
-	QuotaState     string         `json:"quotaState"`
-	QuotaText      string         `json:"quotaText,omitempty"`
-	Freshness      string         `json:"freshness,omitempty"`
-	ObservedAt     *time.Time     `json:"observedAt,omitempty"`
+	Provider          string         `json:"provider"`
+	ProviderName      string         `json:"providerName"`
+	Route             string         `json:"route,omitempty"`
+	Model             string         `json:"model,omitempty"`
+	Effort            string         `json:"effort,omitempty"`
+	AccountID         string         `json:"accountId,omitempty"`
+	AccountLabel      string         `json:"accountLabel,omitempty"`
+	QuotaState        string         `json:"quotaState"`
+	QuotaText         string         `json:"quotaText,omitempty"`
+	Freshness         string         `json:"freshness,omitempty"`
+	ObservedAt        *time.Time     `json:"observedAt,omitempty"`
 	ReservePercent    int            `json:"reservePercent,omitempty"`
 	ReserveStatus     string         `json:"reserveStatus"`
 	SuggestCheckpoint bool           `json:"suggestCheckpoint,omitempty"`

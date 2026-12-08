@@ -133,21 +133,21 @@ type Record struct {
 }
 
 type BuildInput struct {
-	Now          time.Time
-	Loop         string
-	Lane         string
-	LaneState    string
-	ErrorClass   string
-	Source       RouteSummary
-	Destination  RouteSummary
-	Note         string
-	Events       []worklog.Event
-	Pending      []worklog.PendingItem
-	Diff         *workdiff.Result
-	DiffError    string
-	Branch       string
-	Base         string
-	Cortex       CortexPointer
+	Now         time.Time
+	Loop        string
+	Lane        string
+	LaneState   string
+	ErrorClass  string
+	Source      RouteSummary
+	Destination RouteSummary
+	Note        string
+	Events      []worklog.Event
+	Pending     []worklog.PendingItem
+	Diff        *workdiff.Result
+	DiffError   string
+	Branch      string
+	Base        string
+	Cortex      CortexPointer
 }
 
 func IsDeclinedErrorClass(errorClass string) bool {
