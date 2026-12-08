@@ -348,6 +348,9 @@ func parseStudioWorkLaneRoute(rest string) (loopKey, laneID, leaf string, ok boo
 		if parts[3] == "events" && parts[4] == "stream" {
 			return loopKey, laneID, "events/stream", true
 		}
+		if parts[3] == "checkpoint" && (parts[4] == "prepare" || parts[4] == "confirm") {
+			return loopKey, laneID, "checkpoint/" + parts[4], true
+		}
 	}
 	return "", "", "", false
 }
@@ -478,7 +481,20 @@ func studioReadJSONBody(r *http.Request, limit int64, dst any) error {
 
 func (s *studioAPI) serveWorkPost(w http.ResponseWriter, r *http.Request, h *panelHandler, rest, session string) {
 	loopKey, laneID, leaf, ok := parseStudioWorkLaneRoute(rest)
-	if !ok || (leaf != "prepare" && leaf != "confirm") {
+	if !ok {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, "refused: work is read-only", http.StatusMethodNotAllowed)
+		return
+	}
+	if leaf == "checkpoint/prepare" {
+		s.serveWorkCheckpointPost(w, r, h, loopKey, laneID, "prepare", session)
+		return
+	}
+	if leaf == "checkpoint/confirm" {
+		s.serveWorkCheckpointPost(w, r, h, loopKey, laneID, "confirm", session)
+		return
+	}
+	if leaf != "prepare" && leaf != "confirm" {
 		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "refused: work is read-only", http.StatusMethodNotAllowed)
 		return

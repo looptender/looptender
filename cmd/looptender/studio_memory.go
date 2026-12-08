@@ -235,6 +235,14 @@ func studioMemoryProjects(directory string) ([]studioMemoryProject, error) {
 	return out, nil
 }
 
+func studioLoopMemoryProjectName(stateDir string) (string, bool) {
+	ref, err := control.LoadMemoryDir(stateDir)
+	if err != nil || ref == nil || strings.TrimSpace(ref.Path) == "" {
+		return "", false
+	}
+	return studioMemoryName(filepath.Clean(ref.Path)), true
+}
+
 func studioMemoryItoa(n int) string {
 	if n == 0 {
 		return "0"

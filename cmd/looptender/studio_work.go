@@ -82,12 +82,13 @@ type studioLaneFile struct {
 }
 
 type studioLaneDoc struct {
-	SchemaVersion int            `json:"schemaVersion"`
-	ReadAt        time.Time      `json:"readAt"`
-	Loop          string         `json:"loop"`
-	Lane          studioWorkLane `json:"lane"`
-	Brief         studioLaneFile `json:"brief"`
-	Report        studioLaneFile `json:"report"`
+	SchemaVersion int                       `json:"schemaVersion"`
+	ReadAt        time.Time                 `json:"readAt"`
+	Loop          string                    `json:"loop"`
+	Lane          studioWorkLane            `json:"lane"`
+	Brief         studioLaneFile            `json:"brief"`
+	Report        studioLaneFile            `json:"report"`
+	Checkpoint    *studioLaneCheckpointMeta `json:"checkpoint,omitempty"`
 }
 
 type studioLaneReport struct {
@@ -372,6 +373,17 @@ func (s *studioAPI) serveWork(w http.ResponseWriter, r *http.Request, h *panelHa
 	}
 	if loopKey, laneID, leaf, ok := parseStudioWorkLaneRoute(rest); ok {
 		switch leaf {
+		case "":
+			body, err := s.workLane(r.Context(), loopKey, laneID)
+			if err != nil {
+				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(err.Error() + "\n"))
+				return true
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(append(body, '\n'))
+			return true
 		case "diff":
 			if !remoteAuthed && !studioWorkPersonSession(h, session) {
 				reason := studioNonPersonReason(h, session)
