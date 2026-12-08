@@ -473,11 +473,12 @@ type studioAPI struct {
 	dir     string
 	root    *os.Root
 
-	memory    *studioMemory
-	ask       *studioAsk
-	work      *studioWorkReader
-	workForms studioWorkFormStore
-	skills    *studioSkillSource
+	memory          *studioMemory
+	ask             *studioAsk
+	work            *studioWorkReader
+	workForms       studioWorkFormStore
+	checkpointForms studioWorkCheckpointFormStore
+	skills          *studioSkillSource
 	pages     http.Handler
 	touch     func()
 

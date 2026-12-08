@@ -30,9 +30,11 @@ type studioLaneHeader struct {
 	QuotaText      string         `json:"quotaText,omitempty"`
 	Freshness      string         `json:"freshness,omitempty"`
 	ObservedAt     *time.Time     `json:"observedAt,omitempty"`
-	ReservePercent int            `json:"reservePercent,omitempty"`
-	ReserveStatus  string         `json:"reserveStatus"`
-	Windows        []studioWindow `json:"windows"`
+	ReservePercent    int            `json:"reservePercent,omitempty"`
+	ReserveStatus     string         `json:"reserveStatus"`
+	SuggestCheckpoint bool           `json:"suggestCheckpoint,omitempty"`
+	SuggestReason     string         `json:"suggestReason,omitempty"`
+	Windows           []studioWindow `json:"windows"`
 }
 
 type studioLanePRChecks struct {
@@ -323,6 +325,7 @@ func (s *studioAPI) workDiff(ctx context.Context, loopKey, laneID string) (json.
 			header.Windows = acc.Windows
 		}
 		header.ReserveStatus = studioReserveStatus(acc.ReservePercent, header.QuotaState, header.Windows)
+		header.SuggestCheckpoint, header.SuggestReason = studioCheckpointSuggestion(acc.ReservePercent, header.ReserveStatus, l.ErrorClass)
 	}
 
 	pr := studioLanePRFromDelivery(readDeliveryStatus(cfg, now))

@@ -27,6 +27,9 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/memory/…` | read-only memory documents ([below](#memory-read-only)) |
 | `/s/<segment>/api/v2/work/<key>/lanes/<lane>` | one Looptender lane, read-only ([below](#work-read-only)) |
 | `/s/<segment>/api/v2/work/<key>/lanes/<lane>/report` | the lane's own `report.md`, on request |
+| `/s/<segment>/api/v2/work/<key>/lanes/<lane>/diff` | bounded read-only lane diff, PR status, and header |
+| `/s/<segment>/api/v2/work/<key>/lanes/<lane>/checkpoint/prepare` | `POST`: prepare a turn-boundary checkpoint & handoff preview |
+| `/s/<segment>/api/v2/work/<key>/lanes/<lane>/checkpoint/confirm` | `POST`: record the checkpoint artifact and perform the bounded handoff, once |
 | `/s/<segment>/api/v2/work/<key>/lanes/<lane>/diff` | bounded read-only lane diff, file list, cached PR status, and lane quota/reserve header ([below](#work-read-only)) |
 | `/s/<segment>/api/v2/work/new/prepare` | `POST`: prepare a bounded native lane launch, returns a review ([below](#starting-a-lane-from-work)) |
 | `/s/<segment>/api/v2/work/new/confirm` | `POST`: carry out a reviewed lane launch, once |
@@ -427,7 +430,60 @@ Rules for `work/<key>/lanes/<lane>/diff`:
   querying GitHub on request. `header` combines the lane's resolved route
   (provider, model, effort) with the matched account's cached quota windows and
   personal reserve (`reserveStatus`: `ok`, `near_reserve`, `at_reserve`,
-  `not_set`, or `unknown`), never guessing when usage is unreported.
+  `not_set`, or `unknown`), never guessing when usage is unreported. When an
+  account has an opt-in personal usage reserve (`reservePercent > 0`) and
+  `reserveStatus` is `at_reserve` (and the lane is not in a `refused` or
+  `restricted` error class), both `diff.header` and `laneDoc.checkpoint` set
+  `suggestCheckpoint: true` with an informational `suggestReason` banner; this
+  never triggers an automatic checkpoint or handoff.
+
+### Turn-boundary Checkpoint & Handoff
+
+Two-step, person-confirmed checkpoint and handoff at a clean turn boundary
+(Work Chat Surface Slice 3, Decision #5):
+
+1. `POST api/v2/work/<key>/lanes/<lane>/checkpoint/prepare` with
+   `X-Keepgoing-Form: <Info.form>` (locally) and JSON body
+   `{"route": "<destination route>", "note": "<optional short note>", "spawnSuccessor": false|true, "successorId": "...", "successorBranch": "..."}`.
+   Returns `{"schemaVersion": 2, "preview": ..., "form": "<single-use token>"}`
+   (plus `passkey: true`, `challenge`, and WebAuthn `options` remotely) showing
+   the bounded `packet` (recent redacted `worklog` event summaries, bounded
+   `workdiff` Git status/file stats, Cortex memory pointer without host paths,
+   destination route/account, and explicit `carryOver` lines).
+2. `POST api/v2/work/<key>/lanes/<lane>/checkpoint/confirm` with
+   `X-Keepgoing-Form: <Info.form>` (locally) and JSON body
+   `{"form": "<Preview.form>"}` (plus `challenge` and WebAuthn `credential`
+   remotely). Records the mode-`0600` checkpoint artifact in
+   `native-lanes/<lane>/checkpoints.jsonl` and a `"checkpoint"` action record in
+   `actions.jsonl`, and when `spawnSuccessor: true`, spawns one bounded
+   successor native lane via `internal/nativelane` using the checkpoint summary
+   as its brief.
+
+Rules:
+
+- **Turn-boundary only.** Both `prepare` and `confirm` refuse any lane that is
+  mid-turn, mid-tool-call, has a pending permission or question request, is in
+  `unknown` state, or ended with a provider refusal/account restriction
+  (`refused` / `restricted`). `prepare` returns `409 Conflict` with
+  `result.outcome: "refused"`; if new activity or a turn starts between
+  `prepare` and `confirm`, `confirm` returns `outcome: "review_again"` and
+  writes nothing.
+- **Explicit person confirmation and remote passkey step-up.** Local requests
+  require a person's own local Studio session and matching `X-Keepgoing-Form`
+  header (`403` for read-only, BB thread, supervised loop, `--studio-dir`,
+  non-person session, or CSRF mismatch). Remote requests require an
+  authenticated remote session plus a fresh WebAuthn passkey assertion bound to
+  the checkpoint packet digest, `<key>/<lane>`, and policy action
+  `work-checkpoint` (`403` without a valid assertion). Every remote checkpoint
+  attempt appends one metadata-only entry to `remote-audit.jsonl` with no
+  transcript prose, note prose, or secrets.
+- **Bounded handoff and unknown outcomes.** Destination routes must be enabled
+  routes configured on the loop or in `routes.yaml`. When `spawnSuccessor` is
+  enabled, parent loop holds, `lanes enable`, `max-active`, `max-per-day`,
+  record limits, and load admission are enforced; an unconfirmed successor start
+  holds the successor lane as `unknown`, marks the checkpoint `uncertain`, and
+  is never retried. `internal/decide` and `internal/supervise` never import
+  `internal/workcheckpoint`, `internal/worklog`, or `internal/workdiff`.
 
 ### Starting a lane from Work
 
