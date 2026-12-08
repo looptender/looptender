@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
-	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/workcheckpoint"
 	"github.com/looptender/looptender/internal/workdiff"
@@ -176,13 +175,13 @@ func studioCheckpointSuggestion(reservePercent int, reserveStatus, errorClass st
 }
 
 func studioCheckpointCortexPointer(stateDir string) workcheckpoint.CortexPointer {
-	ref, err := control.LoadMemoryDir(stateDir)
-	if err != nil || ref == nil || strings.TrimSpace(ref.Path) == "" {
+	project, ok := studioLoopMemoryProjectName(stateDir)
+	if !ok {
 		return workcheckpoint.CortexPointer{Configured: false}
 	}
 	return workcheckpoint.CortexPointer{
 		Configured: true,
-		Project:    studioMemoryName(filepath.Clean(ref.Path)),
+		Project:    project,
 		IndexFile:  "MEMORY.md",
 		RecallHint: "Run `looptender cortex recall` before searching conversation history.",
 	}
