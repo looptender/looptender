@@ -4,6 +4,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -31,6 +32,15 @@ func TestSupervisionPackagesNeverImportWorklog(t *testing.T) {
 					t.Errorf("%s imports %s; supervision must never read the canonical event log", full, imp.Path.Value)
 				}
 			}
+		}
+	}
+	out, err := exec.Command("go", "list", "-f", `{{join .Deps "\n"}}`, "../decide", "../supervise").CombinedOutput()
+	if err != nil {
+		t.Fatalf("go list deps: %v: %s", err, out)
+	}
+	for _, dep := range strings.Split(string(out), "\n") {
+		if strings.Contains(strings.TrimSpace(dep), "/internal/worklog") {
+			t.Errorf("supervision package transitively depends on %s", dep)
 		}
 	}
 }

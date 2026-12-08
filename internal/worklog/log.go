@@ -50,18 +50,19 @@ const (
 )
 
 const (
-	FileName         = "events.jsonl"
-	ActionsFileName  = "actions.jsonl"
-	lockName         = "worklog"
-	MaxFileBytes     = 4 << 20
-	MaxEvents        = 2000
-	MaxLineBytes     = 64 << 10
-	MaxSummaryRunes  = 240
-	MaxTextBytes     = 32 << 10
-	MaxPayloadBytes  = 16 << 10
-	MaxRawBytes      = 4 << 10
-	DefaultPageLimit = 200
-	MaxPageLimit     = 500
+	FileName             = "events.jsonl"
+	ActionsFileName      = "actions.jsonl"
+	lockName             = "worklog"
+	MaxFileBytes         = 4 << 20
+	MaxEvents            = 2000
+	MaxLineBytes         = 64 << 10
+	MaxSummaryRunes      = 240
+	MaxTextBytes         = 32 << 10
+	MaxPayloadBytes      = 16 << 10
+	MaxRawBytes          = 4 << 10
+	DefaultPageLimit     = 200
+	MaxPageLimit         = 500
+	maxPermissionOptions = 16
 )
 
 var (
@@ -221,8 +222,9 @@ func sanitizeEvent(ev Event, now time.Time) Event {
 		ev.Raw = truncateBytes(Redact(ev.Raw), MaxRawBytes)
 	}
 	if len(ev.Options) > 0 {
-		opts := make([]PermissionOption, 0, len(ev.Options))
-		for _, o := range ev.Options {
+		limit := min(len(ev.Options), maxPermissionOptions)
+		opts := make([]PermissionOption, 0, limit)
+		for _, o := range ev.Options[:limit] {
 			opts = append(opts, PermissionOption{
 				ID:   SingleLineSummary(o.ID),
 				Name: SingleLineSummary(o.Name),
@@ -378,6 +380,30 @@ func (s *Store) AppendBatch(batch []Event) ([]Event, error) {
 	return written, err
 }
 
+func marshalEventBounded(ev Event) ([]byte, error) {
+	b, err := json.Marshal(ev)
+	if err != nil {
+		return nil, err
+	}
+	for len(b)+1 > MaxLineBytes {
+		switch {
+		case len(ev.Raw) > 0:
+			ev.Raw = truncateBytes(ev.Raw, len(ev.Raw)/2)
+		case len(ev.Payload) > 0:
+			ev.Payload = truncateBytes(ev.Payload, len(ev.Payload)/2)
+		case len(ev.Text) > 0:
+			ev.Text = truncateBytes(ev.Text, len(ev.Text)/2)
+		default:
+			return nil, ErrUnreadable
+		}
+		b, err = json.Marshal(ev)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return append(b, '\n'), nil
+}
+
 func (s *Store) writeBoundedUnlocked(events []Event) error {
 	if len(events) > MaxEvents {
 		events = events[len(events)-MaxEvents:]
@@ -385,11 +411,10 @@ func (s *Store) writeBoundedUnlocked(events []Event) error {
 	lines := make([][]byte, 0, len(events))
 	total := 0
 	for _, ev := range events {
-		b, err := json.Marshal(ev)
+		b, err := marshalEventBounded(ev)
 		if err != nil {
 			return err
 		}
-		b = append(b, '\n')
 		lines = append(lines, b)
 		total += len(b)
 	}

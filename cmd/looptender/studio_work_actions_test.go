@@ -215,3 +215,83 @@ func TestStudioWorkLocalPersonGuardAndPrepareConfirm(t *testing.T) {
 		t.Fatalf("pending after approve: err=%v pending=%+v", err, page.Pending)
 	}
 }
+
+func TestStudioWorkEventsStreamDrainsMoreThanDefaultPageLimitAndNoEmptySpam(t *testing.T) {
+	h, sess, key, laneID, stateDir := setupStudioWorkTestPanel(t, true)
+	store := worklog.NewStore(nativelane.LaneDir(stateDir, laneID), func() time.Time { return dockNow })
+	batch := make([]worklog.Event, 248)
+	for i := range batch {
+		batch[i] = worklog.Event{
+			Provider: "acp",
+			Kind:     worklog.KindAssistantDelta,
+			Text:     "chunk",
+		}
+	}
+	if _, err := store.AppendBatch(batch); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:47612"+h.state.pagePath()+"api/v2/work/"+key+"/lanes/"+laneID+"/events/stream", nil).WithContext(ctx)
+	req.Host = "127.0.0.1:47612"
+	req.AddCookie(&http.Cookie{Name: panelCookieName, Value: sess})
+	w := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.ServeHTTP(w, req)
+	}()
+	time.Sleep(150 * time.Millisecond)
+	cancel()
+	<-done
+
+	var seqs []int64
+	for _, line := range strings.Split(w.Body.String(), "\n") {
+		raw, ok := strings.CutPrefix(line, "data: ")
+		if !ok {
+			continue
+		}
+		var doc studioLaneEventsDoc
+		if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+			t.Fatalf("decode stream data: %v", err)
+		}
+		for _, ev := range doc.Events {
+			seqs = append(seqs, ev.Seq)
+		}
+	}
+	if len(seqs) != 250 {
+		t.Fatalf("expected all 250 streamed events without skipping, got %d", len(seqs))
+	}
+	for i, seq := range seqs {
+		if seq != int64(i+1) {
+			t.Fatalf("expected seq %d at index %d, got %d", i+1, i, seq)
+		}
+	}
+
+	emptyLane := "empty-lane"
+	writeStudioLanes(t, stateDir, []nativelane.Lane{{
+		ID:        emptyLane,
+		Loop:      "example",
+		Route:     "acp-a",
+		Adapter:   "acp",
+		Backend:   nativelane.BackendHeadless,
+		SpawnedAt: dockNow,
+		State:     nativelane.Running,
+	}})
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	req2 := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:47612"+h.state.pagePath()+"api/v2/work/"+key+"/lanes/"+emptyLane+"/events/stream", nil).WithContext(ctx2)
+	req2.Host = "127.0.0.1:47612"
+	req2.AddCookie(&http.Cookie{Name: panelCookieName, Value: sess})
+	w2 := httptest.NewRecorder()
+	done2 := make(chan struct{})
+	go func() {
+		defer close(done2)
+		h.ServeHTTP(w2, req2)
+	}()
+	time.Sleep(700 * time.Millisecond)
+	cancel2()
+	<-done2
+	if count := strings.Count(w2.Body.String(), "event: worklog"); count != 1 {
+		t.Fatalf("empty lane should emit exactly 1 initial event frame, got %d", count)
+	}
+}

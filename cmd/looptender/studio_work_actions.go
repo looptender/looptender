@@ -403,26 +403,41 @@ func (s *studioAPI) serveWorkEventsStream(w http.ResponseWriter, r *http.Request
 	}
 	ctx := r.Context()
 	deadline := func() { _ = rc.SetWriteDeadline(time.Now().Add(2 * studioKeepAlive)) }
+	sentInitial := false
 	send := func() bool {
-		body, err := s.work.Events(loopKey, laneID, after, worklog.DefaultPageLimit)
-		if err != nil {
-			return ctx.Err() == nil
+		for {
+			body, err := s.work.Events(loopKey, laneID, after, worklog.DefaultPageLimit)
+			if err != nil {
+				return ctx.Err() == nil
+			}
+			var doc studioLaneEventsDoc
+			if json.Unmarshal(body, &doc) != nil {
+				return true
+			}
+			if len(doc.Events) == 0 {
+				if sentInitial {
+					return true
+				}
+				sentInitial = true
+				deadline()
+				if _, err := fmt.Fprintf(w, "id: %d\nevent: worklog\ndata: %s\n\n", after, bytes.TrimRight(body, "\n")); err != nil {
+					return false
+				}
+				return rc.Flush() == nil
+			}
+			after = doc.Events[len(doc.Events)-1].Seq
+			sentInitial = true
+			deadline()
+			if _, err := fmt.Fprintf(w, "id: %d\nevent: worklog\ndata: %s\n\n", after, bytes.TrimRight(body, "\n")); err != nil {
+				return false
+			}
+			if rc.Flush() != nil {
+				return false
+			}
+			if !doc.HasMore {
+				return true
+			}
 		}
-		var doc studioLaneEventsDoc
-		if json.Unmarshal(body, &doc) != nil {
-			return true
-		}
-		if len(doc.Events) == 0 && after > 0 {
-			return true
-		}
-		if doc.LastSeq > after {
-			after = doc.LastSeq
-		}
-		deadline()
-		if _, err := fmt.Fprintf(w, "id: %d\nevent: worklog\ndata: %s\n\n", after, bytes.TrimRight(body, "\n")); err != nil {
-			return false
-		}
-		return rc.Flush() == nil
 	}
 	if !send() {
 		return

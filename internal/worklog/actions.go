@@ -72,6 +72,24 @@ func (s *Store) readActionsUnlocked() ([]ActionRecord, int64, error) {
 	return out, last, nil
 }
 
+func marshalActionBounded(rec ActionRecord) ([]byte, error) {
+	b, err := json.Marshal(rec)
+	if err != nil {
+		return nil, err
+	}
+	for len(b)+1 > MaxLineBytes {
+		if len(rec.Text) == 0 {
+			return nil, ErrUnreadable
+		}
+		rec.Text = truncateBytes(rec.Text, len(rec.Text)/2)
+		b, err = json.Marshal(rec)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return append(b, '\n'), nil
+}
+
 func (s *Store) RecordAction(rec ActionRecord, ev *Event) (ActionRecord, *Event, error) {
 	var saved ActionRecord
 	var savedEv *Event
@@ -79,6 +97,14 @@ func (s *Store) RecordAction(rec ActionRecord, ev *Event) (ActionRecord, *Event,
 		actions, lastAct, err := s.readActionsUnlocked()
 		if err != nil {
 			return err
+		}
+		var events []Event
+		var lastSeq int64
+		if ev != nil {
+			events, lastSeq, err = s.readAllUnlocked()
+			if err != nil {
+				return err
+			}
 		}
 		now := s.now().UTC()
 		rec.Version = Version
@@ -95,24 +121,31 @@ func (s *Store) RecordAction(rec ActionRecord, ev *Event) (ActionRecord, *Event,
 		if len(actions) > MaxActions {
 			actions = actions[len(actions)-MaxActions:]
 		}
-		var buf bytes.Buffer
+		lines := make([][]byte, 0, len(actions))
+		total := 0
 		for _, a := range actions {
-			b, err := json.Marshal(a)
+			b, err := marshalActionBounded(a)
 			if err != nil {
 				return err
 			}
-			buf.Write(b)
-			buf.WriteByte('\n')
+			lines = append(lines, b)
+			total += len(b)
+		}
+		start := 0
+		for total > MaxActionsBytes && start < len(lines)-1 {
+			total -= len(lines[start])
+			start++
+		}
+		var buf bytes.Buffer
+		buf.Grow(total)
+		for _, line := range lines[start:] {
+			buf.Write(line)
 		}
 		if err := snapshot.WriteFileAtomic(s.ActionsPath(), buf.Bytes(), 0o600, true); err != nil {
 			return err
 		}
 		saved = rec
 		if ev != nil {
-			events, lastSeq, err := s.readAllUnlocked()
-			if err != nil {
-				return err
-			}
 			clean := sanitizeEvent(*ev, now)
 			clean.Seq = lastSeq + 1
 			events = append(events, clean)

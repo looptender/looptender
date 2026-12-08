@@ -135,3 +135,98 @@ func TestStoreRefusesSymlink(t *testing.T) {
 		t.Fatal("expected symlink append refusal")
 	}
 }
+
+func TestStoreJSONEscapingStaysWithinMaxLineBytes(t *testing.T) {
+	dir := t.TempDir()
+	store := NewStore(dir, time.Now)
+	heavy := strings.Repeat(`<>"`+"\n", MaxTextBytes/4)
+
+	ev, err := store.Append(Event{
+		Provider: "acp",
+		Kind:     KindAssistantMessage,
+		Text:     heavy,
+		Payload:  heavy,
+		Raw:      heavy,
+	})
+	if err != nil {
+		t.Fatalf("append heavy escaped event: %v", err)
+	}
+	if ev.Seq != 1 {
+		t.Fatalf("seq: %d", ev.Seq)
+	}
+	page, err := store.Read(0, 10)
+	if err != nil || len(page.Events) != 1 {
+		t.Fatalf("read after heavy escaped event: err=%v len=%d", err, len(page.Events))
+	}
+
+	if _, _, err := store.RecordAction(ActionRecord{
+		Action: ActionReply,
+		Text:   heavy,
+		Origin: "panel",
+	}, &Event{
+		Provider: "acp",
+		Kind:     KindUserMessage,
+		Text:     heavy,
+	}); err != nil {
+		t.Fatalf("record heavy escaped action: %v", err)
+	}
+	acts, err := store.ReadActions()
+	if err != nil || len(acts) != 1 {
+		t.Fatalf("read heavy escaped action: err=%v len=%d", err, len(acts))
+	}
+	page, err = store.Read(0, 10)
+	if err != nil || len(page.Events) != 2 {
+		t.Fatalf("read events after heavy escaped action: err=%v len=%d", err, len(page.Events))
+	}
+}
+
+func TestRecordActionTrimsByMaxActionsBytes(t *testing.T) {
+	dir := t.TempDir()
+	store := NewStore(dir, time.Now)
+	chunk := strings.Repeat("a", 30<<10)
+	for i := 0; i < 45; i++ {
+		if _, _, err := store.RecordAction(ActionRecord{
+			Action: ActionReply,
+			Text:   chunk,
+			Origin: "panel",
+		}, nil); err != nil {
+			t.Fatalf("record action %d: %v", i, err)
+		}
+	}
+	st, err := os.Stat(store.ActionsPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Size() > MaxActionsBytes {
+		t.Fatalf("actions.jsonl size %d exceeded MaxActionsBytes %d", st.Size(), MaxActionsBytes)
+	}
+	acts, err := store.ReadActions()
+	if err != nil || len(acts) == 0 {
+		t.Fatalf("read trimmed actions: err=%v len=%d", err, len(acts))
+	}
+	if acts[len(acts)-1].Seq != 45 {
+		t.Fatalf("expected latest seq 45, got %d", acts[len(acts)-1].Seq)
+	}
+}
+
+func TestRecordActionDoesNotMutateActionsIfEventsUnreadable(t *testing.T) {
+	dir := t.TempDir()
+	store := NewStore(dir, time.Now)
+	if err := os.WriteFile(store.Path(), []byte("not-valid-jsonl\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.RecordAction(ActionRecord{
+		Action: ActionInterrupt,
+		Origin: "panel",
+	}, &Event{
+		Provider:   "acp",
+		Kind:       KindTurnEnded,
+		StopReason: "interrupted",
+	}); err == nil {
+		t.Fatal("expected error when events.jsonl is unreadable")
+	}
+	acts, err := store.ReadActions()
+	if err != nil || len(acts) != 0 {
+		t.Fatalf("actions.jsonl should not be mutated on events error: err=%v len=%d", err, len(acts))
+	}
+}
