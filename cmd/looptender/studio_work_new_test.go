@@ -24,22 +24,23 @@ import (
 )
 
 type studioWorkTestEnv struct {
-	t           *testing.T
-	root        string
-	repo        string
-	otherRepo   string
-	registryDir string
-	accountsDir string
-	routesPath  string
-	entry       registry.Entry
-	parentKey   string
-	handler     *panelHandler
-	session     string
-	now         time.Time
-	mu          sync.Mutex
-	gitCalls    int
-	startCalls  int
-	startErr    error
+	t             *testing.T
+	root          string
+	repo          string
+	otherRepo     string
+	registryDir   string
+	accountsDir   string
+	routesPath    string
+	entry         registry.Entry
+	parentKey     string
+	handler       *panelHandler
+	session       string
+	now           time.Time
+	mu            sync.Mutex
+	gitCalls      int
+	startCalls    int
+	startedAgents []config.Agent
+	startErr      error
 }
 
 func newStudioWorkTestEnv(t *testing.T, parentModel, parentEffort string, maxActive, maxPerDay int) *studioWorkTestEnv {
@@ -175,9 +176,10 @@ routes:
 			}
 			return nil
 		},
-		Start: func(_ context.Context, _ config.Agent, _, _ string) error {
+		Start: func(_ context.Context, agent config.Agent, _, _ string) error {
 			env.mu.Lock()
 			env.startCalls++
+			env.startedAgents = append(env.startedAgents, agent)
 			err := env.startErr
 			env.mu.Unlock()
 			return err
@@ -354,6 +356,9 @@ routes:
 	if conf.Result.Lane.ID != "docs-lane" || conf.Result.Lane.State != nativelane.Running || conf.Result.Lane.Route != "claude-haiku-c" {
 		t.Fatalf("unexpected lane: %+v", conf.Result.Lane)
 	}
+	if len(env.startedAgents) != 1 || env.startedAgents[0].Claude == nil || env.startedAgents[0].Claude.CLI == "" {
+		t.Fatalf("standard route launch must set Claude.CLI, got %+v", env.startedAgents)
+	}
 
 	w2 := env.post(studioWorkNewConfirm, studioWorkNewConfirmRequest{
 		Action: studioWorkNewAction,
@@ -444,7 +449,11 @@ func TestStudioWorkNewNonPersonAndCSRFControlsReturn403(t *testing.T) {
 		req.Parent, req.Repo = env.parentKey, env.repo
 		w := env.post(studioWorkNewPrepare, req, env.formToken(), env.session)
 		if w.Code != http.StatusForbidden {
-			t.Fatalf("BB caller panel must return 403, got %d %s", w.Code, w.Body.String())
+			t.Fatalf("BB caller panel must return 403 on prepare, got %d %s", w.Code, w.Body.String())
+		}
+		wc := env.post(studioWorkNewConfirm, studioWorkNewConfirmRequest{Action: studioWorkNewAction}, env.formToken(), env.session)
+		if wc.Code != http.StatusForbidden {
+			t.Fatalf("BB caller panel must return 403 on confirm, got %d %s", wc.Code, wc.Body.String())
 		}
 	})
 
@@ -454,7 +463,11 @@ func TestStudioWorkNewNonPersonAndCSRFControlsReturn403(t *testing.T) {
 		req.Parent, req.Repo = env.parentKey, env.repo
 		w := env.post(studioWorkNewPrepare, req, env.formToken(), env.session)
 		if w.Code != http.StatusForbidden {
-			t.Fatalf("supervised panel must return 403, got %d %s", w.Code, w.Body.String())
+			t.Fatalf("supervised panel must return 403 on prepare, got %d %s", w.Code, w.Body.String())
+		}
+		wc := env.post(studioWorkNewConfirm, studioWorkNewConfirmRequest{Action: studioWorkNewAction}, env.formToken(), env.session)
+		if wc.Code != http.StatusForbidden {
+			t.Fatalf("supervised panel must return 403 on confirm, got %d %s", wc.Code, wc.Body.String())
 		}
 	})
 
@@ -465,9 +478,14 @@ func TestStudioWorkNewNonPersonAndCSRFControlsReturn403(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Parent, req.Repo = env.parentKey, env.repo
-		w := env.post(studioWorkNewPrepare, req, env.handler.changes.prepareValue(nonPersonSess), nonPersonSess)
+		tok := env.handler.changes.prepareValue(nonPersonSess)
+		w := env.post(studioWorkNewPrepare, req, tok, nonPersonSess)
 		if w.Code != http.StatusForbidden {
-			t.Fatalf("non-person session must return 403, got %d %s", w.Code, w.Body.String())
+			t.Fatalf("non-person session must return 403 on prepare, got %d %s", w.Code, w.Body.String())
+		}
+		wc := env.post(studioWorkNewConfirm, studioWorkNewConfirmRequest{Action: studioWorkNewAction}, tok, nonPersonSess)
+		if wc.Code != http.StatusForbidden {
+			t.Fatalf("non-person session must return 403 on confirm, got %d %s", wc.Code, wc.Body.String())
 		}
 	})
 
@@ -477,7 +495,11 @@ func TestStudioWorkNewNonPersonAndCSRFControlsReturn403(t *testing.T) {
 		req.Parent, req.Repo = env.parentKey, env.repo
 		w := env.post(studioWorkNewPrepare, req, env.formToken(), env.session)
 		if w.Code != http.StatusForbidden {
-			t.Fatalf("studio-dir panel must return 403, got %d %s", w.Code, w.Body.String())
+			t.Fatalf("studio-dir panel must return 403 on prepare, got %d %s", w.Code, w.Body.String())
+		}
+		wc := env.post(studioWorkNewConfirm, studioWorkNewConfirmRequest{Action: studioWorkNewAction}, env.formToken(), env.session)
+		if wc.Code != http.StatusForbidden {
+			t.Fatalf("studio-dir panel must return 403 on confirm, got %d %s", wc.Code, wc.Body.String())
 		}
 	})
 
@@ -488,7 +510,11 @@ func TestStudioWorkNewNonPersonAndCSRFControlsReturn403(t *testing.T) {
 		req.Parent, req.Repo = env.parentKey, env.repo
 		w := env.post(studioWorkNewPrepare, req, token, env.session)
 		if w.Code != http.StatusForbidden {
-			t.Fatalf("read-only panel must return 403, got %d %s", w.Code, w.Body.String())
+			t.Fatalf("read-only panel must return 403 on prepare, got %d %s", w.Code, w.Body.String())
+		}
+		wc := env.post(studioWorkNewConfirm, studioWorkNewConfirmRequest{Action: studioWorkNewAction}, token, env.session)
+		if wc.Code != http.StatusForbidden {
+			t.Fatalf("read-only panel must return 403 on confirm, got %d %s", wc.Code, wc.Body.String())
 		}
 	})
 
@@ -692,4 +718,166 @@ func TestStudioRouteStrongerThan(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestStudioWorkNewStandardRouteCLIEnterAndFollowsStandardConfirm(t *testing.T) {
+	t.Run("rejects_non_headless_enter_and_skips_in_default_scan", func(t *testing.T) {
+		env := newStudioWorkTestEnv(t, "claude-opus-5-5", "high", 2, 6)
+		routesYAML := `version: 1
+routes:
+  - id: claude-bb-new
+    provider: claude-code
+    model: claude-sonnet-5-5
+    effort: medium
+    group: acct-bb
+    account: 0000000000000000000000000000000d
+    enter: new_conversation
+    permission_mode: accept-edits
+  - id: claude-headless-ok
+    provider: claude-code
+    model: claude-sonnet-5-5
+    effort: medium
+    group: acct-a
+    account: 0000000000000000000000000000000a
+    enter: headless
+`
+		if err := os.WriteFile(env.routesPath, []byte(routesYAML), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := config.LoadRoutes(env.routesPath); err != nil {
+			t.Fatalf("routes.yaml invalid: %v", err)
+		}
+
+		wBad := env.post(studioWorkNewPrepare, studioWorkNewPrepareRequest{
+			Parent: env.parentKey, ID: "bb-route-lane", Repo: env.repo, Branch: "cb/bb-route", Route: "claude-bb-new", Brief: "Fictional brief.",
+		}, env.formToken(), env.session)
+		var bad studioWorkNewReply
+		if err := json.Unmarshal(wBad.Body.Bytes(), &bad); err != nil || bad.Result == nil || bad.Result.Outcome != "refused" || !strings.Contains(bad.Result.Text, "headless") {
+			t.Fatalf("expected refusal for enter: new_conversation route, got %d %s", wBad.Code, wBad.Body.String())
+		}
+
+		wDef := env.post(studioWorkNewPrepare, studioWorkNewPrepareRequest{
+			Parent: env.parentKey, ID: "def-headless", Repo: env.repo, Branch: "cb/def-headless", Brief: "Fictional brief.",
+		}, env.formToken(), env.session)
+		var prep studioWorkNewReply
+		if err := json.Unmarshal(wDef.Body.Bytes(), &prep); err != nil || prep.Preview == nil {
+			t.Fatalf("default prepare failed: %d %s", wDef.Code, wDef.Body.String())
+		}
+		if prep.Preview.Route != "claude-headless-ok" {
+			t.Fatalf("default scan must skip non-headless route and pick claude-headless-ok, got %q", prep.Preview.Route)
+		}
+		wConf := env.post(studioWorkNewConfirm, studioWorkNewConfirmRequest{Action: studioWorkNewAction}, prep.Preview.Form, env.session)
+		var conf studioWorkNewReply
+		if err := json.Unmarshal(wConf.Body.Bytes(), &conf); err != nil || conf.Result == nil || conf.Result.Outcome != "done" {
+			t.Fatalf("confirm failed: %d %s", wConf.Code, wConf.Body.String())
+		}
+		if len(env.startedAgents) != 1 || env.startedAgents[0].Claude == nil {
+			t.Fatalf("expected 1 started claude agent, got %+v", env.startedAgents)
+		}
+		got := env.startedAgents[0].Claude
+		if got.CLI != filepath.Join(env.root, "claude-cli") {
+			t.Fatalf("expected Claude.CLI inherited from parent (%q), got %q", filepath.Join(env.root, "claude-cli"), got.CLI)
+		}
+		if got.PermissionMode != "" {
+			t.Fatalf("expected empty PermissionMode (never BB permission_mode), got %q", got.PermissionMode)
+		}
+	})
+
+	t.Run("default_cli_when_parent_has_no_claude_config", func(t *testing.T) {
+		a, err := studioWorkAgentFromStandardRoute(nil, config.Route{
+			ID: "r1", Provider: "claude-code", Model: "claude-sonnet-5-5", Enter: config.EnterHeadless, Group: "g1",
+		}, "/example/repo")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if a.Claude == nil || a.Claude.CLI != "claude" {
+			t.Fatalf("expected default CLI \"claude\", got %+v", a.Claude)
+		}
+	})
+
+	t.Run("loop_following_standard_routes_confirms_without_review_again", func(t *testing.T) {
+		env := newStudioWorkTestEnv(t, "claude-opus-5-5", "high", 2, 6)
+		cliPath := filepath.Join(env.root, "claude-cli")
+		cfgYAML := fmt.Sprintf(`version: 1
+loop:
+  name: example-coord
+  routes: standard
+  state_dir: %q
+  adapter: claude
+  provider: claude-code
+  group: primary-limit
+  claude:
+    cli: %q
+    workdir: %q
+    model: "claude-opus-5-5"
+    effort: "high"
+  progress:
+    repositories:
+      - %q
+  prompt: "Fictional coordinator prompt."
+`, env.entry.StateDir, cliPath, env.repo, env.repo)
+		if err := os.WriteFile(env.entry.ConfigPath, []byte(cfgYAML), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := config.Load(env.entry.ConfigPath); err != nil {
+			t.Fatalf("config with routes: standard invalid: %v", err)
+		}
+
+		wPrep := env.post(studioWorkNewPrepare, studioWorkNewPrepareRequest{
+			Parent: env.parentKey, ID: "std-follow", Repo: env.repo, Branch: "cb/std-follow", Brief: "Fictional brief.",
+		}, env.formToken(), env.session)
+		var prep studioWorkNewReply
+		if err := json.Unmarshal(wPrep.Body.Bytes(), &prep); err != nil || prep.Preview == nil {
+			t.Fatalf("prepare failed: %d %s", wPrep.Code, wPrep.Body.String())
+		}
+		if prep.Preview.RouteSource != "standard" || prep.Preview.Route != "claude-sonnet-a" {
+			t.Fatalf("expected standard claude-sonnet-a, got %q (%q)", prep.Preview.Route, prep.Preview.RouteSource)
+		}
+
+		wConf := env.post(studioWorkNewConfirm, studioWorkNewConfirmRequest{Action: studioWorkNewAction}, prep.Preview.Form, env.session)
+		var conf studioWorkNewReply
+		if err := json.Unmarshal(wConf.Body.Bytes(), &conf); err != nil || conf.Result == nil || conf.Result.Outcome != "done" {
+			t.Fatalf("confirm on routes: standard loop must succeed without review_again, got %d %s", wConf.Code, wConf.Body.String())
+		}
+	})
+
+	t.Run("parent_model_lowered_between_prepare_and_confirm_requires_review_again", func(t *testing.T) {
+		env := newStudioWorkTestEnv(t, "claude-opus-5-5", "high", 2, 6)
+		wPrep := env.post(studioWorkNewPrepare, studioWorkNewPrepareRequest{
+			Parent: env.parentKey, ID: "drift-stronger", Repo: env.repo, Branch: "cb/drift-stronger", Route: "claude-opus-b", Brief: "Fictional brief.",
+		}, env.formToken(), env.session)
+		var prep studioWorkNewReply
+		if err := json.Unmarshal(wPrep.Body.Bytes(), &prep); err != nil || prep.Preview == nil || prep.Preview.StrongerRoute {
+			t.Fatalf("expected non-stronger prepare under opus parent, got %d %s", wPrep.Code, wPrep.Body.String())
+		}
+		cliPath := filepath.Join(env.root, "claude-cli")
+		lowerYAML := fmt.Sprintf(`version: 1
+loop:
+  name: example-coord
+  state_dir: %q
+  adapter: claude
+  provider: claude-code
+  group: primary-limit
+  claude:
+    cli: %q
+    workdir: %q
+    model: "claude-sonnet-5-5"
+    effort: "medium"
+  progress:
+    repositories:
+      - %q
+  prompt: "Fictional coordinator prompt."
+`, env.entry.StateDir, cliPath, env.repo, env.repo)
+		if err := os.WriteFile(env.entry.ConfigPath, []byte(lowerYAML), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		wConf := env.post(studioWorkNewConfirm, studioWorkNewConfirmRequest{Action: studioWorkNewAction}, prep.Preview.Form, env.session)
+		var conf studioWorkNewReply
+		if err := json.Unmarshal(wConf.Body.Bytes(), &conf); err != nil || conf.Result == nil || conf.Result.Outcome != "review_again" {
+			t.Fatalf("expected review_again when parent model lowered, got %d %s", wConf.Code, wConf.Body.String())
+		}
+		if env.startCalls != 0 {
+			t.Fatalf("lane must not start when parent route drift makes it stronger")
+		}
+	})
 }

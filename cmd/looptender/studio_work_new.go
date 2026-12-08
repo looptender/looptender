@@ -349,12 +349,15 @@ func studioWorkParentHoldReason(cfg *config.Config, now time.Time) (control.File
 	return ctrl, ""
 }
 
-func studioWorkAgentFromStandardRoute(rt config.Route, repo string) (config.Agent, error) {
+func studioWorkAgentFromStandardRoute(cfg *config.Config, rt config.Route, repo string) (config.Agent, error) {
 	if rt.Disabled {
 		return config.Agent{}, fmt.Errorf("route %q is disabled in the standard route list", rt.ID)
 	}
 	if rt.Provider != "claude-code" {
 		return config.Agent{}, fmt.Errorf("route %q uses provider %q; this build runs headless Claude Code lanes only", rt.ID, rt.Provider)
+	}
+	if rt.Enter != config.EnterHeadless {
+		return config.Agent{}, fmt.Errorf("route %q uses enter %q; Looptender lanes require enter: headless", rt.ID, rt.Enter)
 	}
 	env := map[string]string{}
 	if rt.AccountDir != "" {
@@ -363,16 +366,31 @@ func studioWorkAgentFromStandardRoute(rt config.Route, repo string) (config.Agen
 	if len(env) == 0 {
 		env = nil
 	}
+	cli := "claude"
+	var permMode string
+	var maxBudget float64
+	var extraArgs []string
+	if cfg != nil && cfg.Loop.Claude != nil {
+		if cfg.Loop.Claude.CLI != "" {
+			cli = cfg.Loop.Claude.CLI
+		}
+		permMode = cfg.Loop.Claude.PermissionMode
+		maxBudget = cfg.Loop.Claude.MaxBudgetUSD
+		extraArgs = append([]string(nil), cfg.Loop.Claude.ExtraArgs...)
+	}
 	agent := config.Agent{
 		Adapter:  "claude",
 		Provider: "claude-code",
 		Group:    rt.Group,
 		Account:  rt.Account,
 		Claude: &config.Claude{
+			CLI:            cli,
 			Workdir:        repo,
 			Model:          rt.Model,
 			Effort:         rt.Effort,
-			PermissionMode: rt.PermissionMode,
+			PermissionMode: permMode,
+			MaxBudgetUSD:   maxBudget,
+			ExtraArgs:      extraArgs,
 			Env:            env,
 		},
 	}
@@ -428,10 +446,10 @@ func (c *panelChanges) resolveStudioWorkRoute(cfg *config.Config, requested, rep
 		std, serr := studioWorkLoadStandardRoutes(accountsDir)
 		if serr == nil && std != nil {
 			for _, rt := range std.Routes {
-				if rt.Disabled || rt.Provider != "claude-code" {
+				if rt.Disabled || rt.Provider != "claude-code" || rt.Enter != config.EnterHeadless {
 					continue
 				}
-				a, aerr := studioWorkAgentFromStandardRoute(rt, repo)
+				a, aerr := studioWorkAgentFromStandardRoute(cfg, rt, repo)
 				if aerr == nil {
 					return rt.ID, "standard", a, nil
 				}
@@ -442,7 +460,7 @@ func (c *panelChanges) resolveStudioWorkRoute(cfg *config.Config, requested, rep
 				return "primary", "loop", a, nil
 			}
 		}
-		return "", "", config.Agent{}, errors.New("no supported enabled Claude Code route is available in the standard route list or on the parent loop")
+		return "", "", config.Agent{}, errors.New("no supported enabled headless Claude Code route is available in the standard route list or on the parent loop")
 	}
 	if a, ok := nativelane.RouteResolver(cfg)(req); ok {
 		if _, aerr := nativelane.LaneAgent(a, repo, filepath.Join(cfg.Loop.StateDir, "handoff.json"), "check"); aerr != nil {
@@ -453,7 +471,7 @@ func (c *panelChanges) resolveStudioWorkRoute(cfg *config.Config, requested, rep
 	std, serr := studioWorkLoadStandardRoutes(accountsDir)
 	if serr == nil && std != nil {
 		if rt, ok := std.Find(req); ok {
-			a, aerr := studioWorkAgentFromStandardRoute(rt, repo)
+			a, aerr := studioWorkAgentFromStandardRoute(cfg, rt, repo)
 			if aerr != nil {
 				return "", "", config.Agent{}, aerr
 			}
@@ -461,6 +479,36 @@ func (c *panelChanges) resolveStudioWorkRoute(cfg *config.Config, requested, rep
 		}
 	}
 	return "", "", config.Agent{}, fmt.Errorf("route %q is not in the standard route list or an enabled route on this loop", req)
+}
+
+func (c *panelChanges) resolveStudioWorkRouteFromSource(cfg *config.Config, source, routeID, repo string) (config.Agent, error) {
+	switch source {
+	case "loop":
+		a, ok := nativelane.RouteResolver(cfg)(routeID)
+		if !ok {
+			return config.Agent{}, fmt.Errorf("route %q is no longer an enabled route on this loop", routeID)
+		}
+		if _, err := nativelane.LaneAgent(a, repo, filepath.Join(cfg.Loop.StateDir, "handoff.json"), "check"); err != nil {
+			return config.Agent{}, err
+		}
+		return a, nil
+	case "standard":
+		accountsDir := ""
+		if c.reader != nil {
+			accountsDir = c.reader.accountsDir
+		}
+		std, err := studioWorkLoadStandardRoutes(accountsDir)
+		if err != nil || std == nil {
+			return config.Agent{}, errors.New("standard route list unavailable")
+		}
+		rt, ok := std.Find(routeID)
+		if !ok {
+			return config.Agent{}, fmt.Errorf("route %q is no longer in the standard route list", routeID)
+		}
+		return studioWorkAgentFromStandardRoute(cfg, rt, repo)
+	default:
+		return config.Agent{}, fmt.Errorf("unknown route source %q", source)
+	}
 }
 
 func studioWorkAgentSpec(a config.Agent) studioRouteSpec {
@@ -765,9 +813,12 @@ func (c *panelChanges) confirmStudioWorkNew(session, value string, req studioWor
 	if lf.MaxActive != rv.maxActive || lf.MaxPerDay != rv.maxPerDay {
 		return studioWorkReviewAgain("Native lane caps changed since this review. Review again; nothing was started.")
 	}
-	resolvedID, _, resolvedAgent, err := c.resolveStudioWorkRoute(cfg, rv.route, rv.repo)
-	if err != nil || studioWorkRouteDigest(resolvedID, resolvedAgent) != rv.routeDigest {
+	resolvedAgent, err := c.resolveStudioWorkRouteFromSource(cfg, rv.routeSource, rv.route, rv.repo)
+	if err != nil || studioWorkRouteDigest(rv.route, resolvedAgent) != rv.routeDigest {
 		return studioWorkReviewAgain("The chosen route changed since this review. Review again; nothing was started.")
+	}
+	if strongerNow, _ := studioRouteStrongerThan(studioWorkAgentSpec(resolvedAgent), studioWorkAgentSpec(cfg.Loop.Agent)); strongerNow && !rv.strongerRoute {
+		return studioWorkReviewAgain("The parent loop's route changed since this review so the lane route is now stronger. Review again; nothing was started.")
 	}
 	if admitted, reason := lanesAdmitted(); !admitted {
 		return studioWorkRefused("Deferred by machine load admission: " + strings.TrimPrefix(reason, "deferred: ") + ". Nothing was started.")
