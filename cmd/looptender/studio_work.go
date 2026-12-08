@@ -16,8 +16,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/workdiff"
 )
 
 const (
@@ -197,6 +199,7 @@ func buildStudioWork(r dockReport, native studioNativeLanes) studioWork {
 type studioWorkReader struct {
 	directory string
 	now       func() time.Time
+	diffOpts  workdiff.Options
 }
 
 func newStudioWorkReader(directory string, now func() time.Time) *studioWorkReader {
@@ -206,13 +209,13 @@ func newStudioWorkReader(directory string, now func() time.Time) *studioWorkRead
 	return &studioWorkReader{directory: directory, now: now}
 }
 
-func (w *studioWorkReader) find(key, id string) (string, nativelane.Lane, error) {
+func (w *studioWorkReader) findWithConfig(key, id string) (*config.Config, nativelane.Lane, error) {
 	if !panelKeyPattern.MatchString(key) || !nativelane.ValidID(id) {
-		return "", nativelane.Lane{}, errStudioNoLane
+		return nil, nativelane.Lane{}, errStudioNoLane
 	}
 	entries, ok := studioRegistryEntries(w.directory)
 	if !ok {
-		return "", nativelane.Lane{}, errStudioNoLane
+		return nil, nativelane.Lane{}, errStudioNoLane
 	}
 	for _, e := range entries {
 		if dockKey(e.ID) != key {
@@ -227,11 +230,19 @@ func (w *studioWorkReader) find(key, id string) (string, nativelane.Lane, error)
 			break
 		}
 		if l, ok := f.Find(id); ok {
-			return cfg.Loop.StateDir, l, nil
+			return cfg, l, nil
 		}
 		break
 	}
-	return "", nativelane.Lane{}, errStudioNoLane
+	return nil, nativelane.Lane{}, errStudioNoLane
+}
+
+func (w *studioWorkReader) find(key, id string) (string, nativelane.Lane, error) {
+	cfg, l, err := w.findWithConfig(key, id)
+	if err != nil {
+		return "", nativelane.Lane{}, err
+	}
+	return cfg.Loop.StateDir, l, nil
 }
 
 func studioOpenLaneFile(stateDir, id, name string) (*os.File, int64, error) {
@@ -355,12 +366,37 @@ func (w *studioWorkReader) serve(rest string) (json.RawMessage, bool, error) {
 	return nil, true, errStudioNoLane
 }
 
-func (s *studioAPI) serveWork(w http.ResponseWriter, r *http.Request, rest string) bool {
+func (s *studioAPI) serveWork(w http.ResponseWriter, r *http.Request, h *panelHandler, session, rest string, remoteAuthed bool) bool {
 	if s.work == nil {
 		return false
 	}
 	if loopKey, laneID, leaf, ok := parseStudioWorkLaneRoute(rest); ok {
 		switch leaf {
+		case "diff":
+			if !remoteAuthed && !studioWorkPersonSession(h, session) {
+				reason := studioNonPersonReason(h, session)
+				if reason == "" {
+					reason = "viewing lane diffs requires a person's Studio session"
+				}
+				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte("refused: " + reason + "\n"))
+				return true
+			}
+			body, err := s.workDiff(r.Context(), loopKey, laneID)
+			if err != nil {
+				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+				code := http.StatusNotFound
+				if errors.Is(err, errStudioWorkDiffContainment) {
+					code = http.StatusForbidden
+				}
+				w.WriteHeader(code)
+				_, _ = w.Write([]byte(err.Error() + "\n"))
+				return true
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(append(body, '\n'))
+			return true
 		case "events":
 			after := parseInt64Param(r.URL.Query().Get("after"))
 			limit := parseIntParam(r.URL.Query().Get("limit"))

@@ -29,7 +29,7 @@ func (s *remoteServer) getWork(w http.ResponseWriter, r *http.Request, sess *rem
 		}
 		defer s.svc.CloseStream(sess.ID)
 	}
-	if !s.studio.serveWork(w, r, rest) {
+	if !s.studio.serveWork(w, r, nil, "", rest, true) {
 		http.NotFound(w, r)
 	}
 }
