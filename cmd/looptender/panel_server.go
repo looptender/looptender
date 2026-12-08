@@ -381,6 +381,11 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if strings.HasPrefix(rest, studioWorkPrefix) && !isStudioWorkNewPath(rest) {
+			if h.studio != nil && h.studio.work != nil {
+				h.state.touch()
+				h.studio.serveWorkPost(w, r, h, rest, h.state.sessionOf(r))
+				return
+			}
 			w.Header().Set("Allow", "GET, HEAD")
 			http.Error(w, "refused: work is read-only", http.StatusMethodNotAllowed)
 			return
