@@ -29,6 +29,7 @@ type Request struct {
 	Base       string
 	Branch     string
 	PromptFile string
+	PromptText string
 }
 
 type Deps struct {
@@ -85,7 +86,20 @@ func readPrompt(path string) (string, error) {
 	return string(b), nil
 }
 
-func activeOrUnknown(f File) int {
+func resolvePrompt(r Request) (string, error) {
+	if r.PromptFile != "" && r.PromptText != "" {
+		return "", errors.New("native lanes: specify either a prompt file or prompt text, not both")
+	}
+	if r.PromptFile != "" {
+		return readPrompt(r.PromptFile)
+	}
+	if len(r.PromptText) > MaxPrompt || strings.TrimSpace(r.PromptText) == "" {
+		return "", fmt.Errorf("native lanes: the prompt must be non-empty and at most %d bytes", MaxPrompt)
+	}
+	return r.PromptText, nil
+}
+
+func ActiveOrUnknown(f File) int {
 	n := 0
 	for _, l := range f.Lanes {
 		if l.State == Running || l.State == Unknown {
@@ -95,7 +109,7 @@ func activeOrUnknown(f File) int {
 	return n
 }
 
-func spawnedSince(f File, since time.Time) int {
+func SpawnedSince(f File, since time.Time) int {
 	n := 0
 	for _, l := range f.Lanes {
 		if l.SpawnedAt.After(since) {
@@ -115,7 +129,7 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 	if !filepath.IsAbs(r.Repo) {
 		return Lane{}, errors.New("native lanes: --repo must be an absolute path")
 	}
-	prompt, err := readPrompt(r.PromptFile)
+	prompt, err := resolvePrompt(r)
 	if err != nil {
 		return Lane{}, err
 	}
@@ -134,9 +148,9 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 			return false, ErrDisabled
 		case len(f.Lanes) >= MaxLanes:
 			return false, fmt.Errorf("native lanes: the record holds %d lanes, its limit", MaxLanes)
-		case activeOrUnknown(*f) >= f.MaxActive:
-			return false, fmt.Errorf("%w: %d lane(s) running or unknown, max-active %d", ErrCap, activeOrUnknown(*f), f.MaxActive)
-		case spawnedSince(*f, now.Add(-24*time.Hour)) >= f.MaxPerDay:
+		case ActiveOrUnknown(*f) >= f.MaxActive:
+			return false, fmt.Errorf("%w: %d lane(s) running or unknown, max-active %d", ErrCap, ActiveOrUnknown(*f), f.MaxActive)
+		case SpawnedSince(*f, now.Add(-24*time.Hour)) >= f.MaxPerDay:
 			return false, fmt.Errorf("%w: max-per-day %d reached", ErrCap, f.MaxPerDay)
 		}
 		if _, dup := f.Find(r.ID); dup {
