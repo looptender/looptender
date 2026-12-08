@@ -84,6 +84,7 @@ type panelForm struct {
 	timing                         *panelTimingReview
 	studioAccounts                 *panelStudioAccountReview
 	studioLoopRoute                *panelStudioLoopRouteReview
+	studioWorkNew                  *panelStudioWorkNewReview
 }
 
 func newPanelChanges(ctx context.Context, registryDir string, reader *dockReader, since time.Time, now func() time.Time) (*panelChanges, error) {
@@ -101,6 +102,10 @@ func (c *panelChanges) prepareValue(session string) string {
 }
 
 func panelAllowPost(r *http.Request, port int) bool {
+	return panelAllowPostLimit(r, port, panelMaxBody)
+}
+
+func panelAllowPostLimit(r *http.Request, port int, maxBody int64) bool {
 	host := "127.0.0.1:" + strconv.Itoa(port)
 	if r.Method != http.MethodPost || r.Host != host || r.Header.Get("Origin") != "http://"+host {
 		return false
@@ -114,7 +119,7 @@ func panelAllowPost(r *http.Request, port int) bool {
 	if t, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || t != "application/json" {
 		return false
 	}
-	return r.ContentLength >= 0 && r.ContentLength <= panelMaxBody && r.Header.Get(panelFormHeader) != ""
+	return r.ContentLength >= 0 && r.ContentLength <= maxBody && r.Header.Get(panelFormHeader) != ""
 }
 
 type panelChangeRequest struct {
@@ -318,6 +323,10 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 	}
 	if strings.HasPrefix(rest, studioLoopRoutesPrefix) {
 		c.serveStudioLoopRoute(w, r, rest, session)
+		return
+	}
+	if isStudioWorkNewPath(rest) {
+		c.serveStudioWorkNew(w, r, rest, session)
 		return
 	}
 	key, step, ok := strings.Cut(strings.TrimPrefix(rest, panelChangesPrefix), "/")

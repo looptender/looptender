@@ -379,8 +379,14 @@ func (s *remoteServer) post(w http.ResponseWriter, r *http.Request, peer remote.
 		default:
 			remoteRefuse(w, http.StatusNotFound, "refused")
 		}
-	case strings.HasPrefix(path, "/api/v2/work/"):
-		s.postWork(w, r, peer, sess, strings.TrimPrefix(path, "/"), device)
+	case strings.HasPrefix(path, "/api/v2/work/") || strings.HasPrefix(path, "/api/work/"):
+		rest := strings.TrimPrefix(path, "/")
+		if _, _, leaf, ok := parseStudioWorkLaneRoute(rest); ok && (leaf == "prepare" || leaf == "confirm") {
+			s.postWork(w, r, peer, sess, rest, device)
+			return
+		}
+		s.svc.Record(remote.AuditEntry{Action: "post " + path, Device: device, Login: peer.Login, Outcome: "refused", Reason: "not available remotely"})
+		remoteRefuse(w, http.StatusForbidden, "Starting work is not available from a remote device. Open Studio locally on this device.")
 	default:
 		remoteRefuse(w, http.StatusNotFound, "refused")
 	}

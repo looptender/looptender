@@ -172,7 +172,7 @@ func studioWorkNeedsPerson(action string) bool {
 	}
 }
 
-func studioWorkDigest(loopKey, laneID, action, requestID, optionID, pendingDigest, text string) string {
+func studioWorkActionDigest(loopKey, laneID, action, requestID, optionID, pendingDigest, text string) string {
 	h := sha256.New()
 	for _, part := range []string{loopKey, laneID, action, requestID, optionID, pendingDigest, worklog.Redact(text)} {
 		h.Write([]byte(part))
@@ -237,10 +237,10 @@ func (w *studioWorkReader) prepareAction(key, id string, req studioWorkPrepareRe
 		out.risk = pending.Risk
 		out.elevated = pending.Risk == worklog.RiskElevated
 		out.summary = pending.Summary
-		out.digest = studioWorkDigest(key, l.ID, req.Action, pending.RequestID, out.optionID, pending.Digest, "")
+		out.digest = studioWorkActionDigest(key, l.ID, req.Action, pending.RequestID, out.optionID, pending.Digest, "")
 	case worklog.ActionInterrupt:
 		out.summary = "Interrupt the current turn on " + l.ID
-		out.digest = studioWorkDigest(key, l.ID, req.Action, "", "", "", "")
+		out.digest = studioWorkActionDigest(key, l.ID, req.Action, "", "", "", "")
 	case worklog.ActionReply, worklog.ActionQueue:
 		text := strings.TrimSpace(req.Text)
 		if text == "" || len(text) > worklog.MaxTextBytes {
@@ -248,7 +248,7 @@ func (w *studioWorkReader) prepareAction(key, id string, req studioWorkPrepareRe
 		}
 		out.text = text
 		out.summary = worklog.SingleLineSummary(text)
-		out.digest = studioWorkDigest(key, l.ID, req.Action, "", "", "", text)
+		out.digest = studioWorkActionDigest(key, l.ID, req.Action, "", "", "", text)
 	}
 	return out, nil
 }
@@ -273,7 +273,7 @@ func (w *studioWorkReader) confirmAction(key, id string, f studioWorkForm, origi
 		if !ok {
 			return studioWorkActionResult{Outcome: "review_again", Text: errStudioWorkNoPending.Error(), Retry: true}, nil
 		}
-		currentDigest := studioWorkDigest(key, l.ID, f.action, pending.RequestID, f.optionID, pending.Digest, "")
+		currentDigest := studioWorkActionDigest(key, l.ID, f.action, pending.RequestID, f.optionID, pending.Digest, "")
 		if currentDigest != f.digest {
 			return studioWorkActionResult{Outcome: "review_again", Text: errStudioWorkReviewAgain.Error(), Retry: true}, nil
 		}

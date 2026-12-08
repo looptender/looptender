@@ -357,7 +357,11 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			h.page.serveRoutePlan(w, r)
 			return
 		}
-		if !panelAllowPost(r, h.state.port) {
+		maxBody := int64(panelMaxBody)
+		if isStudioWorkNewRequestPath(r.URL.Path) {
+			maxBody = studioWorkNewMaxBody
+		}
+		if !panelAllowPostLimit(r, h.state.port, maxBody) {
 			http.Error(w, "refused", http.StatusForbidden)
 			return
 		}
@@ -376,7 +380,7 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "refused: memory is read-only", http.StatusMethodNotAllowed)
 			return
 		}
-		if strings.HasPrefix(rest, studioWorkPrefix) {
+		if strings.HasPrefix(rest, studioWorkPrefix) && !isStudioWorkNewPath(rest) {
 			if h.studio != nil && h.studio.work != nil {
 				h.state.touch()
 				h.studio.serveWorkPost(w, r, h, rest, h.state.sessionOf(r))
