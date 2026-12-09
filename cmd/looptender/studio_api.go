@@ -42,7 +42,8 @@ const (
 	studioMaxWindows       = 8
 )
 
-var studioAction = map[string]bool{"pause": true, "stop": true, "resume": true, "archive": true, "unarchive": true}
+var studioAction = map[string]bool{"pause": true, "stop": true, "resume": true}
+var studioArchiveAction = map[string]bool{"archive": true, "unarchive": true}
 var studioLoopRouteAction = map[string]bool{"follow_standard": true, "own": true}
 var studioActionAlias = map[string]string{"ignore": "archive", "unignore": "unarchive"}
 
@@ -993,7 +994,7 @@ func studioChangePath(r *http.Request, rest string) (string, bool) {
 		return panelChangesPrefix + key + "/" + step, true
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
-	if studioAction[req.Action] {
+	if studioAction[req.Action] || studioArchiveAction[req.Action] {
 		return panelChangesPrefix + key + "/" + step, true
 	}
 	if studioLoopRouteAction[req.Action] {

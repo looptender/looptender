@@ -12,9 +12,7 @@
       "enum": [
         "pause",
         "stop",
-        "resume",
-        "archive",
-        "unarchive"
+        "resume"
       ]
     },
     "loopState": {

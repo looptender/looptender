@@ -123,8 +123,8 @@ func TestStudioS5LoopDetailFieldsAndRedaction(t *testing.T) {
 	if l0.Ignored || l0.Archived {
 		t.Errorf("active loop should not be ignored/archived: %+v", l0)
 	}
-	if strings.Join(l0.Can, ",") != "pause,stop,archive" {
-		t.Errorf("active loop can: %v", l0.Can)
+	if strings.Join(l0.Can, ",") != "pause,stop" {
+		t.Errorf("active loop can must stay within schema-2 actions: %v", l0.Can)
 	}
 	if l0.Repository != nil {
 		t.Errorf("redacted snapshot must withhold repository: %+v", l0.Repository)
@@ -133,8 +133,8 @@ func TestStudioS5LoopDetailFieldsAndRedaction(t *testing.T) {
 	if !l1.Archived || !l1.Ignored {
 		t.Errorf("archived loop should set ignored=true and archived=true: %+v", l1)
 	}
-	if strings.Join(l1.Can, ",") != "unarchive" {
-		t.Errorf("archived loop can: %v", l1.Can)
+	if len(l1.Can) != 0 {
+		t.Errorf("archived loop can must stay within schema-2 actions: %v", l1.Can)
 	}
 	if l1.Assignments != nil {
 		t.Errorf("empty assignments should be omitted: %+v", l1.Assignments)
