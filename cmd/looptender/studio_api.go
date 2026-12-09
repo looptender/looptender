@@ -138,6 +138,7 @@ type studioAccount struct {
 	Loops             []string       `json:"loops"`
 	Warning           string         `json:"warning,omitempty"`
 	ReservePercent    int            `json:"reservePercent,omitempty"`
+	CanReauth         bool           `json:"canReauth"`
 	Windows           []studioWindow `json:"windows"`
 }
 
@@ -202,7 +203,7 @@ func studioCan(can []string) []string {
 func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	out := studioSnapshot{SchemaVersion: studioSchemaVersion, ReadAt: r.ReadAt, Complete: r.Complete, Build: build,
 		NeedsYou: []studioNeed{}, Loops: []studioLoop{}}
-	out.Accounts = studioAccountsOf(r.AccountUse, r.accountOrder, r.accountDefaultRouteOrder, r.accountReserves)
+	out.Accounts = studioAccountsOf(r.AccountUse, r.accountOrder, r.accountDefaultRouteOrder, r.accountReserves, r.accountCanReauth)
 	accountOf := map[string]string{}
 	for _, a := range r.AccountUse {
 		for _, lu := range a.Loops {
@@ -321,7 +322,7 @@ func studioLoopRouteCan(l dockLoop) []string {
 	return nil
 }
 
-func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRouteOrder bool, reserves map[string]int) studioAccounts {
+func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRouteOrder bool, reserves map[string]int, canReauth map[string]bool) studioAccounts {
 	out := studioAccounts{State: "unavailable", DefaultRouteOrder: defaultRouteOrder, Items: []studioAccount{}}
 	if uses == nil {
 		return out
@@ -362,7 +363,7 @@ func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRoute
 				reserve = r
 			}
 		}
-		row := studioAccount{ID: a.Handle, Label: studioAccountLabel(a.Label, a.Provider), Provider: a.Provider, ProviderName: studioProviderName(a.Provider), State: a.QuotaState, Text: a.QuotaText, Freshness: a.Freshness, ObservedAt: a.ReadAt, FailedRefreshAt: a.FailedRefreshAt, FailedRefreshText: a.FailedRefreshText, Loops: []string{}, ReservePercent: reserve, Windows: []studioWindow{}}
+		row := studioAccount{ID: a.Handle, Label: studioAccountLabel(a.Label, a.Provider), Provider: a.Provider, ProviderName: studioProviderName(a.Provider), State: a.QuotaState, Text: a.QuotaText, Freshness: a.Freshness, ObservedAt: a.ReadAt, FailedRefreshAt: a.FailedRefreshAt, FailedRefreshText: a.FailedRefreshText, Loops: []string{}, ReservePercent: reserve, CanReauth: canReauth[a.Handle], Windows: []studioWindow{}}
 		for _, lu := range a.Loops {
 			if lu.Basis != "unknown" {
 				row.Loops = append(row.Loops, lu.Loop)

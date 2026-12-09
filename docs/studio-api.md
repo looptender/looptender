@@ -24,6 +24,7 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/loops/<key>/confirm` | `POST`: carry out a reviewed loop change, once |
 | `/s/<segment>/api/v2/accounts/prepare` | `POST`: prepare an Accounts routing, personal reserve, quota refresh, or re-authentication action, returns a review |
 | `/s/<segment>/api/v2/accounts/confirm` | `POST`: carry out a reviewed Accounts action, once |
+| `/s/<segment>/api/v2/accounts/refresh` | `POST`: one-click read-only quota refresh for one account (strictly local person-only) |
 | `/s/<segment>/api/v2/accounts/reauth/status` | `POST`: inspect an owned local re-authentication attempt started by `reauth` |
 | `/s/<segment>/api/v2/accounts/reauth/cancel` | `POST`: cancel an owned local re-authentication attempt started by `reauth` |
 | `/s/<segment>/api/v2/memory/…` | read-only memory documents ([below](#memory-read-only)) |
@@ -292,9 +293,13 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
 
 - **Snapshot fields.** `accounts.defaultRouteOrder` reports whether the
   Accounts priority order is linked to `routes.yaml`; `accounts.items` appear
-  in the saved order with optional `reservePercent` (0–50 in 5% steps); each
-  loop carries optional `routeMode` (`standard`, `own`, `none`) and `routeCan`
-  (`follow_standard`, `own`).
+  in the saved order with optional `reservePercent` (0–50 in 5% steps) and
+  `canReauth` (boolean computed with the same isolation, environment,
+  executable, and provider eligibility checks that `reauth` prepare uses —
+  `true` only when Looptender can launch isolated sign-in for that account, and
+  `false` for inherited or unsupported providers such as `antigravity` or
+  `cursor`); each loop carries optional `routeMode` (`standard`, `own`, `none`)
+  and `routeCan` (`follow_standard`, `own`).
 - **`POST api/v2/accounts/prepare` and `confirm`:**
   - `{"action": "set_default_route_order", "enabled": true|false}` — person-only;
     toggles `account-routing.json` and, when enabling, previews and projects the
@@ -309,28 +314,40 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     Turn-boundary personal reserve enforcement is merged in supervision (`#913`,
     fixture-tested).
   - `{"action": "refresh_quota", "account": "<handle>"}` — strictly local
-    person-only; `prepare` returns the reviewed CLI context and provider quota
-    command in `preview.lines`, and `confirm` (`{"action": "refresh_quota"}`)
-    runs the existing reviewed quota-read flow once for that selection.
+    person-only; `prepare` returns a short one-sentence `preview.summary`
+    naming the account and CLI context, the concise reviewed CLI context line
+    in `preview.lines`, and longer caveats in `preview.details`, and `confirm`
+    (`{"action": "refresh_quota"}`) runs the existing reviewed quota-read flow
+    once for that selection.
+  - **`POST api/v2/accounts/refresh`:** accepts `{"account": "<handle>"}` with
+    `X-Keepgoing-Form: <Info.form>` and runs the same read-only, model-free
+    quota refresh in one click without a `prepare` / `confirm` modal. Strictly
+    local person-only with `--allow-changes`, subject to the same `403` / `404`
+    / `400` guards as `refresh_quota` below.
   - `{"action": "reauth", "account": "<handle>"}` — strictly local person-only;
-    `prepare` returns the reviewed CLI context, provider sign-in command, and
-    `preview.attemptId`, and `confirm` (`{"action": "reauth"}`) starts the
-    existing isolated provider sign-in flow and returns both `result` and
-    `connect` (`id`, `accountId`, `provider`, `state`, `expiresAt`, optional
-    `authorizationUrl`). Poll or cancel the owned attempt with `POST
-    api/v2/accounts/reauth/status` or `POST api/v2/accounts/reauth/cancel`
-    carrying `X-Keepgoing-Form: <Info.form>` and `{"account": "<handle>",
-    "attemptId": "<id>"}`.
-  - **Guards for `refresh_quota` and `reauth`:** never auto-run on `GET`; both
-    `prepare` and `confirm` (as well as `reauth/status` and `reauth/cancel`)
+    `prepare` returns a short one-sentence `preview.summary` naming the account
+    and CLI context, the concise reviewed CLI context line in `preview.lines`,
+    longer caveats in `preview.details`, and `preview.attemptId`, and `confirm`
+    (`{"action": "reauth"}`) starts the existing isolated provider sign-in flow
+    and returns both `result` and `connect` (`id`, `accountId`, `provider`,
+    `state`, `expiresAt`, optional `authorizationUrl` for Codex, and optional
+    `signInURL`). When the spawned provider CLI prints a validated `https://`
+    sign-in link on stdout or stderr, `connect.signInURL` exposes it in memory
+    only while `state` is `waiting` (cleared on completion, cancellation, or
+    expiry, and never written to logs, audit files, or disk). Poll or cancel
+    the owned attempt with `POST api/v2/accounts/reauth/status` or `POST
+    api/v2/accounts/reauth/cancel` carrying `X-Keepgoing-Form: <Info.form>` and
+    `{"account": "<handle>", "attemptId": "<id>"}`.
+  - **Guards for `refresh`, `refresh_quota`, and `reauth`:** never auto-run on
+    `GET`; `refresh`, `prepare`, `confirm`, `reauth/status`, and `reauth/cancel`
     return `403` with an actionable plain-text explanation for any non-person
     session (BB thread, supervised loop, `--studio-dir`, read-only, or
     controls-only panel) and for any remote Studio request (`POST
     /api/v2/accounts/...` returns `403` on the remote listener). An unknown
     account returns `404`. A missing or mismatched `X-Keepgoing-Form` header on
-    `prepare`, `reauth/status`, or `reauth/cancel` returns `403`; a reused,
-    expired, cross-session, or mismatched-action token on `confirm` returns
-    `outcome: "review_again"`.
+    `refresh`, `prepare`, `reauth/status`, or `reauth/cancel` returns `403`; a
+    reused, expired, cross-session, or mismatched-action token on `confirm`
+    returns `outcome: "review_again"`.
 - **`POST api/v2/loops/<key>/prepare` and `confirm`:**
   - `{"action": "own"}` and `{"action": "follow_standard"}` — person-only;
     switches a loop between its own `fallbacks.yaml` and `loop.routes: standard`

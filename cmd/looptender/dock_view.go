@@ -79,6 +79,7 @@ type dockReport struct {
 	accountOrder             []string
 	accountDefaultRouteOrder bool
 	accountReserves          map[string]int
+	accountCanReauth         map[string]bool
 }
 
 type dockRoutesLine struct {
