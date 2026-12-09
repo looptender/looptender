@@ -68,6 +68,11 @@ func (b remoteStudioBackend) Snapshot(ctx context.Context) (json.RawMessage, err
 	return b.api.snapshot(ctx)
 }
 
+func (b remoteStudioBackend) Schedules(ctx context.Context, _ bool) (json.RawMessage, error) {
+	body, err := b.api.schedulesBody(ctx, false)
+	return json.RawMessage(body), err
+}
+
 func (b remoteStudioBackend) Subscribe(ctx context.Context) (<-chan json.RawMessage, error) {
 	return studioBackend{studioMemory: b.studioMemory, api: b.api}.Subscribe(ctx)
 }
@@ -313,6 +318,8 @@ func (s *remoteServer) get(w http.ResponseWriter, r *http.Request, sess *remote.
 		remoteJSON(w, http.StatusOK, s.studio.settingsDoc(r.Context(), true, false, false))
 	case strings.HasPrefix(path, "/api/v2/work/"):
 		s.getWork(w, r, sess, strings.TrimPrefix(path, "/"))
+	case path == "/api/v2/schedules":
+		s.studio.serveSchedules(w, r, false)
 	case path == "/devices":
 		var out []remoteDeviceView
 		for _, d := range s.svc.List() {
@@ -396,6 +403,9 @@ func (s *remoteServer) post(w http.ResponseWriter, r *http.Request, peer remote.
 	case path == "/api/v2/settings" || strings.HasPrefix(path, "/api/v2/settings/"):
 		s.svc.Record(remote.AuditEntry{Action: "post " + path, Device: device, Login: peer.Login, Outcome: "refused", Reason: "not available remotely"})
 		remoteRefuse(w, http.StatusForbidden, "Settings changes are not available from a remote device. Open Studio locally on this device.")
+	case path == "/api/v2/schedules" || strings.HasPrefix(path, "/api/v2/schedules/"):
+		s.svc.Record(remote.AuditEntry{Action: "post " + path, Device: device, Login: peer.Login, Outcome: "refused", Reason: "not available remotely"})
+		remoteRefuse(w, http.StatusForbidden, "Schedule changes are not available from a remote device. Open Studio locally on this device.")
 	default:
 		remoteRefuse(w, http.StatusNotFound, "refused")
 	}

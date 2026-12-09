@@ -492,6 +492,7 @@ type studioAPI struct {
 	checkpointForms studioWorkCheckpointFormStore
 	skills          *studioSkillSource
 	telegramDir     string
+	schedules       *studioScheduleSource
 	pages           http.Handler
 	touch           func()
 
@@ -501,7 +502,7 @@ type studioAPI struct {
 }
 
 func newStudioAPI(reader *dockReader, refresh time.Duration, dir string) (*studioAPI, error) {
-	s := &studioAPI{reader: reader, refresh: refresh, dir: dir, skills: newStudioSkillSource(), cache: map[bool]studioSnapshotCached{}}
+	s := &studioAPI{reader: reader, refresh: refresh, dir: dir, skills: newStudioSkillSource(), schedules: newStudioScheduleSource(), cache: map[bool]studioSnapshotCached{}}
 	if dir != "" {
 		root, err := os.OpenRoot(dir)
 		if err != nil {
@@ -632,6 +633,8 @@ func (s *studioAPI) serveGet(w http.ResponseWriter, r *http.Request, h *panelHan
 	case s.serveMemory(w, r, rest):
 	case s.serveWork(w, r, h, session, rest, false):
 	case s.serveSkills(w, r, rest):
+	case rest == studioSchedulesPath:
+		s.serveSchedules(w, r, true)
 	default:
 		return false
 	}

@@ -46,6 +46,8 @@ enum ManagementModeFixture {
         let now = Contract.date("2030-03-04T12:00:00Z")!
         let withAuthority = MenuBuilder.build(.read(list, at: now), now: now, panel: try status(mode: "controls"))
         try require(withAuthority.rows.first?.command == .openStudio, "Studio entry must stay first")
+        try require(MenuBuilder.arguments(.openStudio) == ["panel", "--allow-changes", "--studio"], "Studio entry must open with --allow-changes --studio")
+        try require(!withAuthority.rows.contains { $0.command == .openPanel || $0.title == "Open Classic Panel" }, "Classic panel item must be removed from the menu")
         try require(!withAuthority.rows.contains { $0.title.contains("Management") }, "Top-level management button must be removed")
         let account = MenuBuilder.quotaRows(list.accountQuotas, now: now)[0]
         try require(account.submenu.compactMap(\.command) == [.openAccount(id: id), .connectAccount(id: id)], "Keep view navigation separate from confirmed account management")

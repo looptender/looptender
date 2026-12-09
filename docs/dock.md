@@ -759,8 +759,7 @@ prior login/plan observations. Earlier quota is invalidated. Authentication may
 differ from a terminal; identity is not verified. No provider call, login,
 default change, route or loop-control write is part of this action. Quota read
 remains a separate review afterward; the review's result offers **Refresh
-quota now…** as that next step. The native menu points to Accounts via
-its **Open Classic Panel** item; reviewing a selection there needs a panel started with `looptender panel --allow-changes`.
+quota now…** as that next step. The native menu opens Studio with changes allowed via **Open Studio** (or an account submenu's **Manage Account in Panel…**); from a terminal, reviewing a selection needs a panel started with `looptender panel --allow-changes`.
 
 The additive `accountSelectionReview` served capability advertises this action.
 Session/origin-protected `api/v1/account-selections/ID/prepare` and `/confirm`

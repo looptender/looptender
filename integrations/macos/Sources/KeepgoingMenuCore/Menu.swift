@@ -427,7 +427,6 @@ public enum MenuBuilder {
             if let installed = list.installedBuild.map(Contract.text), !installed.isEmpty { line += " · looptender " + installed }
         }
         rows.append(separator)
-        rows.append(action("Open Classic Panel", .openPanel, symbol: "rectangle.stack", help: "Opens the older looptender panel. It stays until Studio does everything it does."))
         if let panel, panel.running {
             rows.append(action("Stop the Panel Page", .stopPanel, symbol: "xmark.circle", help: "Stops the panel's background process. Your loops keep running.", detail: stopsIn(panel.idleRemainingSeconds)))
         }
@@ -496,7 +495,7 @@ public enum MenuBuilder {
         switch command {
         case .readList: return ["panel", "list", "--json"]
         case .readStatus: return ["panel", "status", "--json"]
-        case .openStudio: return ["panel", "--studio"]
+        case .openStudio: return ["panel", "--allow-changes", "--studio"]
         case .openPanel: return ["panel"]
         case .openAccountWithChanges(let id): return id.count == 32 && id.allSatisfy { "0123456789abcdef".contains($0) } ? ["panel", "--allow-changes", "--account", id] : nil
         case .connectAccount(let id), .openAccount(let id): return id.count == 32 && id.allSatisfy { "0123456789abcdef".contains($0) } ? ["panel", "--account", id] : nil
