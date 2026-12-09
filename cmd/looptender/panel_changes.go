@@ -52,6 +52,7 @@ type panelChanges struct {
 	secret        []byte
 	lookPath      func(string) (string, error)
 	personSession func(string) bool
+	presence      PresenceVerifier
 
 	mu              sync.Mutex
 	forms           map[string]panelForm
@@ -238,6 +239,13 @@ func (c *panelChanges) isPersonStudioSession(session string) bool {
 	return c != nil && c.isPersonCaller() && c.personSession != nil && c.personSession(session)
 }
 
+func (c *panelChanges) presenceVerifier() PresenceVerifier {
+	if c != nil && c.presence != nil {
+		return c.presence
+	}
+	return localPresence
+}
+
 func (c *panelChanges) nonPersonSessionReason(session string) string {
 	switch {
 	case c == nil:
@@ -255,15 +263,19 @@ func (c *panelChanges) nonPersonSessionReason(session string) string {
 
 func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, session string) {
 	if c.controlsOnly {
-		for _, p := range []string{panelAccountUsagePrefix, panelSendAllowancePrefix, panelAccountConnectPrefix, panelRoutesPrefix, panelAccountSelectionPrefix, panelAccountQuotaPrefix, panelAccountCheckPrefix, panelAccountRemovePrefix, panelAccountOrderPrefix, studioAccountsPrefix, studioLoopRoutesPrefix, studioLoopArchivePrefix, studioSchedulesPrefix, studioSettingsPrefix} {
+		for _, p := range []string{panelAccountUsagePrefix, panelSendAllowancePrefix, panelAccountConnectPrefix, panelRoutesPrefix, panelAccountSelectionPrefix, panelAccountQuotaPrefix, panelAccountCheckPrefix, panelAccountRemovePrefix, panelAccountOrderPrefix, studioAccountsPrefix, studioLoopRoutesPrefix, studioLoopArchivePrefix, studioSchedulesPrefix, studioSettingsPrefix, studioApprovalsPrefix} {
 			if strings.HasPrefix(rest, p) {
-				if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) || strings.HasPrefix(rest, studioLoopArchivePrefix) || strings.HasPrefix(rest, studioSchedulesPrefix) || strings.HasPrefix(rest, studioSettingsPrefix) {
+				if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) || strings.HasPrefix(rest, studioLoopArchivePrefix) || strings.HasPrefix(rest, studioSchedulesPrefix) || strings.HasPrefix(rest, studioSettingsPrefix) || strings.HasPrefix(rest, studioApprovalsPrefix) {
 					if !c.isPersonStudioSession(session) {
 						reason := c.nonPersonSessionReason(session)
 						if reason == "" {
 							reason = "this Studio session does not carry person authority; open Studio from a plain terminal or relaunch LooptenderMenu from Finder"
 						}
 						http.Error(w, "refused: "+reason, http.StatusForbidden)
+						return
+					}
+					if strings.HasPrefix(rest, studioApprovalsPrefix) {
+						http.Error(w, "refused: this Studio session only allows loop controls (pause, stop, resume); restart with looptender panel --allow-changes --studio for approvals", http.StatusForbidden)
 						return
 					}
 					if strings.HasPrefix(rest, studioLoopArchivePrefix) {
@@ -362,6 +374,10 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 	}
 	if strings.HasPrefix(rest, studioSettingsPrefix) {
 		c.serveStudioSettings(w, r, rest, session)
+		return
+	}
+	if strings.HasPrefix(rest, studioApprovalsPrefix) {
+		c.serveStudioApprovals(w, r, rest, session)
 		return
 	}
 	key, step, ok := strings.Cut(strings.TrimPrefix(rest, panelChangesPrefix), "/")
