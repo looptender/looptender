@@ -25,6 +25,8 @@ type presenceChecker interface {
 	Ask(ctx context.Context, ch presenceRequest) (presenceReply, error)
 }
 
+type PresenceVerifier = presenceChecker
+
 const (
 	presenceProtocol  = "looptender-presence-v1"
 	presenceConfirmed = "confirmed"

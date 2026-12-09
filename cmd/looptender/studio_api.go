@@ -59,14 +59,24 @@ type studioSummary struct {
 }
 
 type studioNeed struct {
-	Key     string     `json:"key"`
-	Loop    string     `json:"loop"`
-	Kind    string     `json:"kind"`
-	Waiting string     `json:"waiting,omitempty"`
-	By      string     `json:"by,omitempty"`
-	Reason  string     `json:"reason"`
-	Since   *time.Time `json:"since,omitempty"`
-	Actions []string   `json:"actions"`
+	Key              string     `json:"key"`
+	Loop             string     `json:"loop"`
+	Kind             string     `json:"kind"`
+	Waiting          string     `json:"waiting,omitempty"`
+	By               string     `json:"by,omitempty"`
+	Reason           string     `json:"reason"`
+	Since            *time.Time `json:"since,omitempty"`
+	Actions          []string   `json:"actions"`
+	ApprovalKind     string     `json:"approvalKind,omitempty"`
+	ApprovalID       string     `json:"approvalId,omitempty"`
+	ApprovalAction   string     `json:"approvalAction,omitempty"`
+	Digest           string     `json:"digest,omitempty"`
+	Principal        string     `json:"principal,omitempty"`
+	Generation       uint64     `json:"generation,omitempty"`
+	Grants           bool       `json:"grants,omitempty"`
+	RequiresPresence bool       `json:"requiresPresence,omitempty"`
+	ExpiresAt        *time.Time `json:"expiresAt,omitempty"`
+	ActionNote       string     `json:"actionNote,omitempty"`
 }
 
 type studioLane struct {
@@ -506,6 +516,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 		}
 		out.NeedsYou = append(out.NeedsYou, studioNeed{Key: n.Key, Loop: n.Loop, Kind: n.Kind, Waiting: n.Waiting, By: n.By, Reason: n.Reason, Since: n.Since, Actions: actions})
 	}
+	out.NeedsYou = append(out.NeedsYou, studioApprovalNeedsFromReport(r)...)
 	out.Summary.NeedsYou = len(out.NeedsYou)
 	out.Work = buildStudioWork(r, studioNativeLanes{})
 	hasDiskNotice := false
@@ -736,6 +747,15 @@ func (s *studioAPI) close() {
 	}
 }
 
+func (s *studioAPI) forget() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.cache = map[bool]studioSnapshotCached{}
+	s.mu.Unlock()
+}
+
 func (s *studioAPI) snapshot(ctx context.Context) ([]byte, error) {
 	return s.snapshotFor(ctx, false)
 }
@@ -803,7 +823,7 @@ func studioInfoFor(h *panelHandler, session string) studioInfo {
 			info.Changes = "controls"
 		}
 		info.Person = c.isPersonStudioSession(session)
-		info.Presence = info.Person && localPresence.Available() == nil
+		info.Presence = info.Person && c.presenceVerifier().Available() == nil
 		info.Form = c.prepareValue(session)
 		if !info.Person {
 			info.NonPersonReason = studioNonPersonReason(h, session)
@@ -839,6 +859,8 @@ func (s *studioAPI) serveGet(w http.ResponseWriter, r *http.Request, h *panelHan
 		s.serveEvents(w, r, h.state.touch)
 	case rest == studioSettingsPath:
 		s.serveSettingsGet(w, r, h, session)
+	case rest == studioApprovalsPath:
+		s.serveApprovalsGet(w, r, h, session)
 	case rest == "studio":
 		http.Redirect(w, r, "studio/", http.StatusFound)
 	case strings.HasPrefix(rest, studioPagePrefix) && s.root == nil && s.pages != nil:

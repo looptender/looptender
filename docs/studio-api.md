@@ -46,6 +46,9 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/settings` | `GET`: host load/disk notice summary, notification choices and configured outbound channels, and per-session identifiers metadata ([below](#settings-and-notices)) |
 | `/s/<segment>/api/v2/settings/prepare` | `POST`: prepare a local person-only notification preference change (`set_notification_kind`, `set_browser_notifications`, `set_quiet_notifications`), returns a review |
 | `/s/<segment>/api/v2/settings/confirm` | `POST`: carry out a reviewed notification preference change, once |
+| `/s/<segment>/api/v2/approvals` | `GET`: pending handoff approvals and local-claim / enrollment grant requests with OS presence status ([below](#approvals)) |
+| `/s/<segment>/api/v2/approvals/prepare` | `POST`: prepare a strictly local person-only approval or rejection (`handoff` or `local_claim`), returns a review |
+| `/s/<segment>/api/v2/approvals/confirm` | `POST`: carry out a reviewed approval or rejection, once (with OS presence verification for grants) |
 | `/s/<segment>/api/v2/routes` | standard routes, switch thresholds, per-loop route arrangement, send allowance and timing ([below](#routes)) |
 | `/s/<segment>/api/v2/routes/preview` | read-only "what if" failover plan preview from the route planner ([below](#routes)) |
 | `/s/<segment>/api/v2/routes/prepare` | `POST`: prepare a reviewed route arrangement, switch threshold, send allowance, or timing change ([below](#routes)) |
@@ -328,8 +331,9 @@ supervised-loop, `--studio-dir`, and remote Studio sessions. Bulk `pause` and
 A resume is refused, as `client resume` refuses it, for a loop whose own
 conversation, or anything its supervisor started, asks to clear its hold. The
 confirm is refused if the loop's control record changed since the review.
-Grants (raising authority) are not in version 2 schema 2; they keep failing
-closed until the presence helper is wired in.
+Handoff approvals, local-claim withdrawals, and enrollment grants use
+`api/v2/approvals/prepare` and `confirm` ([below](#approvals)); grants keep
+failing closed when no verified OS user-presence helper is available.
 
 ### Accounts default routing, loop pin, and personal usage reserves
 
@@ -591,7 +595,9 @@ Rules:
 ### Lane events and actions
 
 Canonical per-lane event streaming and person-confirmed lane actions backed by
-`internal/worklog` (Work Chat Surface Slice 1):
+`internal/worklog` (Work Chat Surface Slice 1). Fixture-tested adapters cover
+ACP, Claude Code, Codex, and `raw.fallback` (live Codex stream verification
+remains open):
 
 - `GET api/v2/work/<key>/lanes/<lane>/events?after=<seq>&limit=<n>` returns
   paginated canonical events from `native-lanes/<lane>/events.jsonl` (mode
@@ -884,6 +890,56 @@ without side effects on `GET`.
 
 In-process, the core also provides `Routes(ctx, identifiers bool)` returning
 the same JSON (with `identifiers` forced `false` remotely).
+
+## Approvals
+
+Handoff approvals (`continue`, `archive`, `lane_cleanup`), local-claim
+withdrawals, and enrollment grants (`enroll`, `advance`, `reenroll`) are
+surfaced in `Snapshot.needsYou` (counted in `summary.needsYou`) and through
+dedicated endpoints (roadmap S4):
+
+- **Additive `needsYou` items.** Pending handoff requests appear in
+  `Snapshot.needsYou` with `kind: "handoff_approval"`, `approvalKind`
+  (`continue`, `archive`, `lane_cleanup`), `approvalId`, `digest`, `expiresAt`,
+  `actionNote`, `grants: false`, `requiresPresence: false`, and
+  `actions: ["approve", "reject"]`. Pending local-claim requests appear with
+  `kind: "local_claim_approval"`, `approvalKind: "local_claim"`,
+  `approvalAction` (`enroll`, `advance`, `reenroll`, `withdraw`), `digest`,
+  `principal`, `generation`, `grants`, `requiresPresence` (`true` for grants,
+  `false` for `withdraw`), `actionNote`, and `actions: ["approve", "reject"]`.
+  Host paths, thread IDs, and private notes are withheld on default reads.
+- **`GET api/v2/approvals`** returns `schemaVersion: 2`, `readAt`,
+  `canApprove`, `canGrant`, `presenceAvailable`, optional `presenceReason`,
+  up to 100 pending `items`, and `omitted`. Each item carries `kind`
+  (`handoff` or `local_claim`), `subkind`, `id` (handoff), `key`, `loop`,
+  `digest`, `principal`, `generation`, `summary`, `actionNote`, `createdAt`,
+  `expiresAt`, `grants`, `requiresPresence`, and `actions`. `POST` to
+  `api/v2/approvals` returns `405` locally.
+- **`POST api/v2/approvals/prepare` and `confirm`:**
+  1. `prepare` accepts `X-Keepgoing-Form: <Info.form>` and strict JSON body
+     `{"kind": "handoff", "action": "approve"|"reject", "id": "<request id>", "digest": "<optional 64-hex>"}`
+     or
+     `{"kind": "local_claim", "action": "approve"|"reject", "key": "<loop key>", "digest": "<64-hex>"}`.
+     Returns `{"schemaVersion": 2, "preview": Preview}` or
+     `{"schemaVersion": 2, "result": Result}`.
+  2. `confirm` accepts `X-Keepgoing-Form: <Preview.form>` and the same target
+     and action body. The single-use token is bound to session, target, action,
+     request digest, and a 2-minute expiry (`outcome: "review_again"` on reuse,
+     expiry, cross-session use, or target/action mismatch).
+- **OS user-presence verification.** Approving an enrollment grant (`enroll`,
+  `advance`, `reenroll`) requires the OS user-presence verifier (Touch ID or
+  device owner password via the pinned macOS `looptender-presence` helper;
+  fails closed on Linux, Windows, and builds or environments without a verified
+  helper). Declining or losing presence fails closed with `outcome: "refused"`
+  and changes nothing. **Withdrawing (`withdraw`), rejecting (`reject`), and
+  handoff approvals/rejections never prompt for OS user presence.**
+- **Guards.** Strictly local person-only with `--allow-changes`
+  (`Info.changes: "all"`, `person: true`); `POST api/v2/approvals/prepare` and
+  `confirm` return `403` on `--read-only`, controls-only panels, BB thread or
+  supervised loop callers, non-person sessions, `--studio-dir`, missing or
+  mismatched `X-Keepgoing-Form` on `prepare`, and any remote Studio request.
+  Remote Studio returns `403` on both `GET /api/v2/approvals` and `POST
+  /api/v2/approvals/...` (with a metadata-only audit entry on `POST`).
 
 ## Ask
 

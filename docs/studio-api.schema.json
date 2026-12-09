@@ -219,8 +219,45 @@
         "actions": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/action"
+            "enum": [
+              "pause",
+              "stop",
+              "resume",
+              "approve",
+              "reject"
+            ]
           }
+        },
+        "approvalKind": {
+          "type": "string"
+        },
+        "approvalId": {
+          "type": "string"
+        },
+        "approvalAction": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "principal": {
+          "type": "string"
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "grants": {
+          "type": "boolean"
+        },
+        "requiresPresence": {
+          "type": "boolean"
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/time"
+        },
+        "actionNote": {
+          "type": "string"
         }
       }
     },
@@ -1618,6 +1655,173 @@
           "minimum": 0
         }
       }
+    },
+    "approvalItem": {
+      "type": "object",
+      "required": [
+        "kind",
+        "subkind",
+        "loop",
+        "digest",
+        "summary",
+        "grants",
+        "requiresPresence",
+        "actions"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "handoff",
+            "local_claim"
+          ]
+        },
+        "subkind": {
+          "type": "string",
+          "examples": [
+            "continue",
+            "archive",
+            "lane_cleanup",
+            "enroll",
+            "advance",
+            "reenroll",
+            "withdraw"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "loop": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "principal": {
+          "type": "string"
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "summary": {
+          "type": "string"
+        },
+        "actionNote": {
+          "type": "string"
+        },
+        "createdAt": {
+          "$ref": "#/$defs/time"
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/time"
+        },
+        "grants": {
+          "type": "boolean"
+        },
+        "requiresPresence": {
+          "type": "boolean"
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "approve",
+              "reject"
+            ]
+          }
+        },
+        "targetLoop": {
+          "type": "string"
+        },
+        "targetProvider": {
+          "type": "string"
+        },
+        "targetThread": {
+          "type": "string"
+        },
+        "requestedBy": {
+          "type": "string"
+        },
+        "archiveNote": {
+          "type": "string"
+        }
+      }
+    },
+    "approvals": {
+      "type": "object",
+      "description": "GET api/v2/approvals: pending handoff and local-claim/enrollment approvals with OS user-presence status.",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "canApprove",
+        "canGrant",
+        "presenceAvailable",
+        "items"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "canApprove": {
+          "type": "boolean"
+        },
+        "canGrant": {
+          "type": "boolean"
+        },
+        "presenceAvailable": {
+          "type": "boolean"
+        },
+        "presenceReason": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/approvalItem"
+          }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "approvalRequest": {
+      "type": "object",
+      "required": [
+        "kind",
+        "action"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "handoff",
+            "local_claim"
+          ]
+        },
+        "action": {
+          "enum": [
+            "approve",
+            "reject"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
     },
     "routeTimingSwitch": {
       "type": "object",

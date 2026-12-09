@@ -335,6 +335,8 @@ func (s *remoteServer) get(w http.ResponseWriter, r *http.Request, sess *remote.
 		s.studio.serveRoutes(w, r, false)
 	case path == "/api/v2/routes/preview":
 		s.studio.serveRoutesPreview(w, r, false)
+	case path == "/api/v2/approvals" || strings.HasPrefix(path, "/api/v2/approvals/"):
+		remoteRefuse(w, http.StatusForbidden, "Approvals and grants are not available from a remote device. Open Studio locally on this device.")
 	case path == "/devices":
 		var out []remoteDeviceView
 		for _, d := range s.svc.List() {
@@ -427,6 +429,9 @@ func (s *remoteServer) post(w http.ResponseWriter, r *http.Request, peer remote.
 	case path == "/api/v2/routes" || strings.HasPrefix(path, "/api/v2/routes/"):
 		s.svc.Record(remote.AuditEntry{Action: "post " + path, Device: device, Login: peer.Login, Outcome: "refused", Reason: "not available remotely"})
 		remoteRefuse(w, http.StatusForbidden, "Route, threshold, send allowance, and timing changes are not available from a remote device. Open Studio locally on this device.")
+	case path == "/api/v2/approvals" || strings.HasPrefix(path, "/api/v2/approvals/"):
+		s.svc.Record(remote.AuditEntry{Action: "post " + path, Device: device, Login: peer.Login, Outcome: "refused", Reason: "not available remotely"})
+		remoteRefuse(w, http.StatusForbidden, "Approvals and grants are not available from a remote device. Open Studio locally on this device.")
 	default:
 		remoteRefuse(w, http.StatusNotFound, "refused")
 	}

@@ -137,7 +137,7 @@ func (c *panelChanges) prepareLocalEnroll(session, key, digest, action string) p
 			add("Removes the local owner. Holds are kept; no goal or assignment write binds until a new enrollment.")
 		}
 		if grantsAuthority(q.LocalEnrollRequest) {
-			if err := localPresence.Available(); err != nil {
+			if err := c.presenceVerifier().Available(); err != nil {
 				return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: errNoPresenceGrant(err)}}
 			}
 			add("This grants authority, so the system will also ask for your password or Touch ID.")
@@ -158,7 +158,7 @@ func (c *panelChanges) panelGrant(ctx context.Context, clicked string) func(stri
 		if digest != clicked {
 			return refuseEnroll(exitUsage, "This request is not the one reviewed. Nothing was changed.")
 		}
-		err := confirmPresence(ctx, localPresence, digest, q, c.now)
+		err := confirmPresence(ctx, c.presenceVerifier(), digest, q, c.now)
 		var none *presenceUnavailable
 		switch {
 		case errors.As(err, &none):
