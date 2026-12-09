@@ -79,6 +79,7 @@ type dockReport struct {
 	accountOrder             []string
 	accountDefaultRouteOrder bool
 	accountReserves          map[string]int
+	accountCanReauth         map[string]bool
 }
 
 type dockRoutesLine struct {
@@ -187,6 +188,9 @@ type dockLoop struct {
 	LanesFailed       string                 `json:"lanesFailed,omitempty"`
 	Cortex            *dockCortexView        `json:"cortex,omitempty"`
 	Timing            *dockTimingView        `json:"timing,omitempty"`
+	repositories      []string
+	repoSlug          string
+	contextLimit      *studioLoopLimit
 }
 
 type dockCortexView struct {
@@ -843,6 +847,8 @@ type dockInput struct {
 	LaneTitles   *state.LaneTitles
 	Cortex       *dockCortexView
 	Timing       *dockTimingView
+	Repositories []string
+	RepoSlug     string
 }
 
 type dockHold struct {
@@ -1272,6 +1278,11 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 	l.Assignments = dockAssignmentsOf(st)
 	l.Cortex = in.Cortex
 	l.Timing = in.Timing
+	l.repositories = in.Repositories
+	l.repoSlug = in.RepoSlug
+	if st != nil {
+		l.contextLimit = studioContextLimitOf(st)
+	}
 	if snap != nil && st == nil && len(l.Issues) < dockMaxIssues {
 		l.Issues = append(l.Issues, "Its full status could not be read; some details are unknown.")
 	}

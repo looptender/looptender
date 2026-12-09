@@ -378,6 +378,118 @@
         "archived": {
           "type": "boolean"
         },
+        "ignored": {
+          "type": "boolean",
+          "description": "True when the loop is archived/ignored; omitted otherwise."
+        },
+        "limits": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "label",
+              "phrase"
+            ],
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "phrase": {
+                "type": "string"
+              },
+              "used": {
+                "type": "integer"
+              },
+              "max": {
+                "type": "integer"
+              },
+              "reached": {
+                "type": "boolean"
+              },
+              "unknown": {
+                "type": "boolean"
+              },
+              "effect": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "buildFreshness": {
+          "type": "object",
+          "required": [
+            "state",
+            "text"
+          ],
+          "properties": {
+            "state": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "detail": {
+              "type": "string"
+            },
+            "running": {
+              "type": "string"
+            },
+            "installed": {
+              "type": "string"
+            },
+            "switchedAt": {
+              "$ref": "#/$defs/time"
+            }
+          }
+        },
+        "assignments": {
+          "type": "object",
+          "required": [
+            "availability"
+          ],
+          "properties": {
+            "availability": {
+              "type": "string"
+            },
+            "coverage": {
+              "type": "string"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "observedAt": {
+              "$ref": "#/$defs/time"
+            },
+            "recordedAt": {
+              "$ref": "#/$defs/time"
+            },
+            "counts": {
+              "type": "object"
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        "repository": {
+          "type": "object",
+          "description": "Present only on local ?identifiers=1 and embedded local Studio reads; withheld on default API, Ask, and remote reads.",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "url": {
+              "type": "string"
+            }
+          }
+        },
         "account": {
           "type": "string",
           "description": "Label of the account the loop's current route uses; absent when unknown."
@@ -511,6 +623,10 @@
           "maximum": 50,
           "multipleOf": 5,
           "description": "Personal usage reserve percentage (0-50 in 5% steps) configured for this account; omitted when 0."
+        },
+        "canReauth": {
+          "type": "boolean",
+          "description": "True only when Looptender can launch isolated sign-in for this account in the current environment."
         }
       }
     },
@@ -621,7 +737,16 @@
         "title": {
           "type": "string"
         },
+        "summary": {
+          "type": "string"
+        },
         "lines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/line"
+          }
+        },
+        "details": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/line"

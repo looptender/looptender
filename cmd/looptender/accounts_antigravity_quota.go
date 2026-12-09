@@ -173,17 +173,23 @@ func accountAntigravityQuotaParse(raw []byte, err error) (*accounts.QuotaDetails
 			if math.IsNaN(frac) || math.IsInf(frac, 0) || frac < 0 || frac > 1 {
 				return nil, "schema_unavailable"
 			}
-			t, err := time.Parse(time.RFC3339, b.ResetTime)
-			if err != nil {
-				return nil, "schema_unavailable"
-			}
 			var reset *time.Time
-			if !(t.Equal(time.Unix(0, 0)) && frac == 1) {
-				u := t.UTC()
-				if u.Year() < 2000 || u.Year() > 9999 {
+			if b.ResetTime == "" {
+				if frac != 1 {
 					return nil, "schema_unavailable"
 				}
-				reset = &u
+			} else {
+				t, err := time.Parse(time.RFC3339, b.ResetTime)
+				if err != nil {
+					return nil, "schema_unavailable"
+				}
+				if !(t.Equal(time.Unix(0, 0)) && frac == 1) {
+					u := t.UTC()
+					if u.Year() < 2000 || u.Year() > 9999 {
+						return nil, "schema_unavailable"
+					}
+					reset = &u
+				}
 			}
 			used := math.Round((1-frac)*1000) / 10
 			if used < 0 {
