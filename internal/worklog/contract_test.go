@@ -51,6 +51,19 @@ func TestAdapterContracts(t *testing.T) {
 			secretLine:     `{"type":"assistant","session_id":"sess-claude-1","message":{"content":[{"type":"text","text":"Token sk-ant-abcdefghijklmnop1234"}]}}`,
 		},
 		{
+			name:           "codex",
+			adapter:        CodexAdapter{},
+			turnStartLine:  `{"type":"turn.started","thread_id":"thr_example_codex_1","turn_id":"turn_1"}`,
+			assistantLine:  `{"type":"item.completed","turn_id":"turn_1","item":{"id":"item_1","type":"agent_message","text":"Checked the codex fixtures."}}`,
+			toolCallLine:   `{"type":"item.started","turn_id":"turn_1","item":{"id":"item_2","type":"command_execution","command":"go test ./internal/worklog","status":"in_progress"}}`,
+			toolResultLine: `{"type":"item.completed","turn_id":"turn_1","item":{"id":"item_2","type":"command_execution","command":"go test ./internal/worklog","aggregated_output":"PASS\n","exit_code":0,"status":"completed"}}`,
+			permissionLine: `{"type":"exec_approval_request","turn_id":"turn_1","request_id":"ap-4","call_id":"item_3","command":["rm","-rf","tmp"],"reason":"clean temporary files"}`,
+			expectPermRisk: RiskElevated,
+			turnEndLine:    `{"type":"turn.completed","turn_id":"turn_1","usage":{"input_tokens":120,"cached_input_tokens":40,"output_tokens":35}}`,
+			unknownLine:    `{"type":"future.codex.event","detail":{"v":2}}`,
+			secretLine:     `{"type":"item.completed","turn_id":"turn_1","item":{"id":"item_4","type":"agent_message","text":"Key sk-abcdefghijklmnop123456"}}`,
+		},
+		{
 			name:           "raw-fallback",
 			adapter:        NewFallbackAdapter("other-harness"),
 			unknownLine:    `{"event":"anything","secret":"AIzaSyDummyKeyValue1234567890abcd"}`,
@@ -115,7 +128,7 @@ func TestAdapterContracts(t *testing.T) {
 			}
 
 			evs, err = tc.adapter.DecodeLine([]byte(tc.secretLine), now)
-			if err != nil || len(evs) != 1 || strings.Contains(evs[0].Text, "ghp_") || strings.Contains(evs[0].Text, "sk-ant-") {
+			if err != nil || len(evs) != 1 || strings.Contains(evs[0].Text, "ghp_") || strings.Contains(evs[0].Text, "sk-ant-") || strings.Contains(evs[0].Text, "sk-abcd") {
 				t.Fatalf("secret redaction failed: %+v", evs)
 			}
 

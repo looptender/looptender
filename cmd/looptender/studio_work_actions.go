@@ -263,6 +263,10 @@ func (w *studioWorkReader) confirmAction(key, id string, f studioWorkForm, origi
 	if origin == remoteOrigin {
 		by = "remote"
 	}
+	provider := l.Adapter
+	if strings.TrimSpace(provider) != "" {
+		provider = worklog.Lookup(provider).Provider()
+	}
 	var ev *worklog.Event
 	switch f.action {
 	case worklog.ActionApprove, worklog.ActionDeny:
@@ -286,7 +290,7 @@ func (w *studioWorkReader) confirmAction(key, id string, f studioWorkForm, origi
 			kind = worklog.KindQuestionResolved
 		}
 		ev = &worklog.Event{
-			Provider:  l.Adapter,
+			Provider:  provider,
 			Kind:      kind,
 			RequestID: f.requestID,
 			Decision:  decision,
@@ -295,14 +299,14 @@ func (w *studioWorkReader) confirmAction(key, id string, f studioWorkForm, origi
 		}
 	case worklog.ActionReply, worklog.ActionQueue:
 		ev = &worklog.Event{
-			Provider: l.Adapter,
+			Provider: provider,
 			Kind:     worklog.KindUserMessage,
 			Text:     f.text,
 			By:       by,
 		}
 	case worklog.ActionInterrupt:
 		ev = &worklog.Event{
-			Provider:   l.Adapter,
+			Provider:   provider,
 			Kind:       worklog.KindTurnEnded,
 			StopReason: "interrupted",
 			By:         by,

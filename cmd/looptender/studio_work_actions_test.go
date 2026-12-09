@@ -295,3 +295,123 @@ func TestStudioWorkEventsStreamDrainsMoreThanDefaultPageLimitAndNoEmptySpam(t *t
 		t.Fatalf("empty lane should emit exactly 1 initial event frame, got %d", count)
 	}
 }
+
+func TestStudioWorkCodexLaneStreamAndActions(t *testing.T) {
+	h, sess, key, _, stateDir := setupStudioWorkTestPanel(t, true)
+	laneID := "codex-lane"
+	writeStudioLanes(t, stateDir, []nativelane.Lane{{
+		ID:        laneID,
+		Loop:      "example",
+		Route:     "codex-a",
+		Adapter:   "codex",
+		Backend:   nativelane.BackendHeadless,
+		Repo:      "/private/example/app",
+		Base:      "origin/main",
+		Branch:    "lt/codex-lane",
+		Worktree:  "/private/example/wt-codex",
+		SpawnedAt: dockNow.Add(-10 * time.Minute),
+		State:     nativelane.Running,
+	}})
+
+	codexStream := strings.Join([]string{
+		`{"type":"thread.started","thread_id":"thr_example_codex"}`,
+		`{"type":"turn.started","turn_id":"turn_c1"}`,
+		`{"type":"item.completed","turn_id":"turn_c1","item":{"id":"m1","type":"agent_message","text":"Running codex checks."}}`,
+		`{"type":"item.started","turn_id":"turn_c1","item":{"id":"c1","type":"command_execution","command":"go test ./internal/worklog","status":"in_progress"}}`,
+		`{"type":"item.completed","turn_id":"turn_c1","item":{"id":"c1","type":"command_execution","command":"go test ./internal/worklog","aggregated_output":"ok","exit_code":0,"status":"completed"}}`,
+		`{"type":"exec_approval_request","turn_id":"turn_c1","request_id":"codex-ap-1","call_id":"c2","command":["git","status"],"reason":"inspect tree"}`,
+		`{"type":"future.codex.frame","note":"unrecognised"}`,
+	}, "\n") + "\n"
+
+	decoded, err := worklog.DecodeStream(worklog.Lookup("codex"), strings.NewReader(codexStream), func() time.Time { return dockNow })
+	if err != nil {
+		t.Fatalf("DecodeStream codex: %v", err)
+	}
+	store := worklog.NewStore(nativelane.LaneDir(stateDir, laneID), func() time.Time { return dockNow })
+	if _, err := store.AppendBatch(decoded); err != nil {
+		t.Fatalf("AppendBatch codex: %v", err)
+	}
+
+	snap := studioLocalRequest(h, sess, http.MethodGet, studioSnapshotPath, nil)
+	if snap.Code != http.StatusOK {
+		t.Fatalf("snapshot %d: %s", snap.Code, snap.Body.String())
+	}
+	if strings.Contains(snap.Body.String(), "Running codex checks.") || strings.Contains(snap.Body.String(), "codex-ap-1") {
+		t.Fatalf("snapshot leaked codex event log contents: %s", snap.Body.String())
+	}
+
+	evResp := studioLocalRequest(h, sess, http.MethodGet, "api/v2/work/"+key+"/lanes/"+laneID+"/events", nil)
+	if evResp.Code != http.StatusOK {
+		t.Fatalf("codex events %d: %s", evResp.Code, evResp.Body.String())
+	}
+	var doc studioLaneEventsDoc
+	if err := json.Unmarshal(evResp.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Events) != 6 || len(doc.Pending) != 1 || doc.Pending[0].RequestID != "codex-ap-1" || doc.Pending[0].Risk != worklog.RiskElevated {
+		t.Fatalf("codex events doc: %+v", doc)
+	}
+	if doc.Events[5].Kind != worklog.KindRawFallback {
+		t.Fatalf("expected raw.fallback for unknown codex frame, got %+v", doc.Events[5])
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:47612"+h.state.pagePath()+"api/v2/work/"+key+"/lanes/"+laneID+"/events/stream", nil).WithContext(ctx)
+	req.Host = "127.0.0.1:47612"
+	req.AddCookie(&http.Cookie{Name: panelCookieName, Value: sess})
+	w := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.ServeHTTP(w, req)
+	}()
+	time.Sleep(60 * time.Millisecond)
+	cancel()
+	<-done
+	if !strings.Contains(w.Body.String(), "event: worklog") || !strings.Contains(w.Body.String(), "Running codex checks.") || !strings.Contains(w.Body.String(), "codex-ap-1") {
+		t.Fatalf("codex stream output: %s", w.Body.String())
+	}
+
+	for _, action := range []studioWorkPrepareRequest{
+		{Action: worklog.ActionApprove, RequestID: "codex-ap-1", OptionID: "approve"},
+		{Action: worklog.ActionReply, Text: "Proceed with tests."},
+		{Action: worklog.ActionQueue, Text: "Then check formatting."},
+		{Action: worklog.ActionInterrupt},
+	} {
+		wPrep := studioLocalRequest(h, sess, http.MethodPost, "api/v2/work/"+key+"/lanes/"+laneID+"/prepare", action)
+		if wPrep.Code != http.StatusOK {
+			t.Fatalf("codex %s prepare %d: %s", action.Action, wPrep.Code, wPrep.Body.String())
+		}
+		var prepReply studioWorkActionReply
+		if err := json.Unmarshal(wPrep.Body.Bytes(), &prepReply); err != nil || prepReply.Form == "" {
+			t.Fatalf("codex %s prepare decode: %v %s", action.Action, err, wPrep.Body.String())
+		}
+		wConf := studioLocalRequest(h, sess, http.MethodPost, "api/v2/work/"+key+"/lanes/"+laneID+"/confirm", studioWorkConfirmRequest{
+			Action: action.Action,
+			Form:   prepReply.Form,
+		})
+		if wConf.Code != http.StatusOK {
+			t.Fatalf("codex %s confirm %d: %s", action.Action, wConf.Code, wConf.Body.String())
+		}
+		var confReply studioWorkActionReply
+		if err := json.Unmarshal(wConf.Body.Bytes(), &confReply); err != nil || confReply.Result == nil || confReply.Result.Outcome != "done" {
+			t.Fatalf("codex %s confirm reply: %v %s", action.Action, err, wConf.Body.String())
+		}
+	}
+
+	page, err := store.Read(0, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Pending) != 0 {
+		t.Fatalf("expected 0 pending after codex approval, got %+v", page.Pending)
+	}
+	if len(page.Events) != 10 {
+		t.Fatalf("expected 10 total events (6 decoded + 4 actions), got %d", len(page.Events))
+	}
+	for _, ev := range page.Events[6:] {
+		if ev.Provider != "codex" {
+			t.Errorf("recorded action event provider = %q, want codex", ev.Provider)
+		}
+	}
+}
