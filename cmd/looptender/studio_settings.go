@@ -156,7 +156,7 @@ func buildStudioHostNotice(h *hostStatus, loops []dockLoop, stateDisk *diskSpace
 		Disk:    studioHostDisk{Level: diskspace.Unknown},
 		Notices: []string{},
 	}
-	var lines []string
+	lines := []string{}
 	addLine := func(s string) {
 		s = strings.TrimSpace(s)
 		if s == "" {
