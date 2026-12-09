@@ -349,13 +349,36 @@ effort, two questions over a fictional snapshot and memory) loaded exactly
 the eight `mcp__ask__*` tools, answered both with checked citations, and cost
 $0.0015 at list price.
 
-**Codex: not verified.** `codex exec` has switches for shell, web search,
-browser, apps, plugins and image generation, a read-only sandbox,
-`--ignore-user-config` and MCP servers given as `-c` settings for one run.
-All three probe runs on 2026-12-07 ended before a model turn: two accounts
-were at their usage limits and one login could not renew its token. The
-probe is repeated after the limits reset; until it passes, Codex has no
-engine.
+**Codex: held.** Earlier live probe runs on 2026-12-07 ended before a model
+turn (accounts at their limits, one login needing renewal). Probed offline on
+2026-12-09 with `codex-cli 0.173.0` using a clean `CODEX_HOME`, `codex debug
+prompt-input`, `codex app-server generate-json-schema`, and `codex exec --json`
+against a local loopback Responses API stub. Two hard gaps block an Ask engine:
+
+1. **No built-in tool allow-list.** Even with `--ignore-user-config`,
+   `--ignore-rules`, `--ephemeral`, `--skip-git-repo-check`, `-s read-only`,
+   `-c approval_policy="never"`, `-c web_search="disabled"` and all toggleable
+   features disabled (`shell_tool`, `unified_exec`, `apps`, `plugins`,
+   `browser_use`, `computer_use`, `image_generation`, `view_image`,
+   `sleep_tool`, `hooks`, `skill_search`, `multi_agent`, `multi_agent_v2`,
+   `tool_suggest`, `goals`, `memories`, `code_mode`, `code_mode_host`), `codex
+   exec` still sends built-in tools in the model request: `functions` (`exec`
+   with nested `apply_patch` and MCP resource tools, `wait`,
+   `request_user_input`, plus async variants on `gpt-6.2-*`) and, on
+   `gpt-6.2-sol` and `gpt-6.2-astra`, `collaboration` (`followup_task`,
+   `interrupt_agent`, `list_agents`, `send_message`, `spawn_agent`,
+   `wait_agent`). Disabling `code_mode_host` still leaves those tools in the
+   request while emitting a runtime error item. `Config`, `ConfigRequirements`
+   and `ThreadStartParams` schemas confirm no built-in tool allow-list or
+   disable-all-builtins setting exists.
+2. **No structured loaded-tools event.** `codex exec --json` emits only
+   `thread.started`, `turn.started`, `item.completed`, `turn.completed` (plus
+   `error` and `turn.failed`). Unlike Claude Code's `system/init` event, it
+   never reports the turn's loaded tools, so Ask cannot verify at runtime that
+   only Ask's MCP tools loaded or stop a turn that loads another tool.
+
+Codex is re-checked when `codex` provides a hard tool allow-list that disables
+every built-in tool and emits the loaded tool list in structured output.
 
 **Grok Build:** not yet probed.
 
