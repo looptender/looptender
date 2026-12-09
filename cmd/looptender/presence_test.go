@@ -76,6 +76,9 @@ func TestConfirmPresenceAcceptsOnlyAFreshVerifiedConfirmationOfThisDigest(t *tes
 		{"cancelled", &scriptedPresence{reply: func(r presenceRequest) (presenceReply, error) {
 			return signedPresenceReply(r, r.Digest, "cancelled"), nil
 		}}, clock, errPresenceDeclined},
+		{"unavailable", &scriptedPresence{reply: func(r presenceRequest) (presenceReply, error) {
+			return signedPresenceReply(r, r.Digest, "unavailable"), nil
+		}}, clock, errPresenceDeclined},
 		{"failed", &scriptedPresence{reply: func(r presenceRequest) (presenceReply, error) {
 			return signedPresenceReply(r, r.Digest, "failed"), nil
 		}}, clock, errPresenceDeclined},
@@ -203,6 +206,36 @@ func TestParsePresencePinsTrustsNothingMalformed(t *testing.T) {
 	for _, s := range []string{"", a + ",", strings.ToUpper(a), a[:39], a + "," + "zz"} {
 		if p := parsePresencePins(s); p != nil {
 			t.Fatalf("%q pinned %v", s, p)
+		}
+	}
+}
+
+func TestNewPresenceChallengeRejectsInvalidReason(t *testing.T) {
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for _, reason := range []string{"", "   \t ", "grant\nnewline", "grant\x00nul"} {
+		if _, err := newPresenceChallenge(exampleDigest, reason, now); err == nil {
+			t.Fatalf("expected error for invalid reason %q", reason)
+		}
+	}
+}
+
+func TestPresenceExitCodeForOutcome(t *testing.T) {
+	cases := []struct {
+		outcome string
+		want    int
+		ok      bool
+	}{
+		{presenceConfirmed, 0, true},
+		{"cancelled", 3, true},
+		{"unavailable", 4, true},
+		{"failed", 5, true},
+		{"unknown", 0, false},
+		{"", 0, false},
+	}
+	for _, tc := range cases {
+		got, ok := presenceExitCodeForOutcome(tc.outcome)
+		if got != tc.want || ok != tc.ok {
+			t.Fatalf("outcome %q: got (%d, %v), want (%d, %v)", tc.outcome, got, ok, tc.want, tc.ok)
 		}
 	}
 }

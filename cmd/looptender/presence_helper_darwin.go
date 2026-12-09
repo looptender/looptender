@@ -191,11 +191,27 @@ func runPresenceHelper(ctx context.Context, path string, pins []string, req pres
 		<-done
 		return presenceReply{}, ctx.Err()
 	case err := <-done:
-		if err != nil || out.over {
+		if out.over {
 			return presenceReply{}, errPresenceMalformed
 		}
+		exitCode := 0
+		if err != nil {
+			var exitErr *exec.ExitError
+			if !errors.As(err, &exitErr) {
+				return presenceReply{}, errPresenceMalformed
+			}
+			exitCode = exitErr.ExitCode()
+		}
+		reply, derr := decodePresenceReply(bytes.TrimSpace(out.Bytes()))
+		if derr != nil {
+			return presenceReply{}, errPresenceMalformed
+		}
+		wantCode, ok := presenceExitCodeForOutcome(reply.Outcome)
+		if !ok || wantCode != exitCode {
+			return presenceReply{}, errPresenceMalformed
+		}
+		return reply, nil
 	}
-	return decodePresenceReply(bytes.TrimSpace(out.Bytes()))
 }
 
 var presenceScreen = screenPresenceHelper
