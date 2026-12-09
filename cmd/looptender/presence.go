@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/looptender/looptender/internal/control"
@@ -69,6 +70,9 @@ var presenceHex64 = regexp.MustCompile(`^[0-9a-f]{64}$`)
 func newPresenceChallenge(digest, reason string, now time.Time) (*presenceChallenge, error) {
 	if !presenceHex64.MatchString(digest) {
 		return nil, errors.New("presence check: not a request digest")
+	}
+	if strings.TrimSpace(reason) == "" || hasControlRune(reason) {
+		return nil, errors.New("presence check: reason must be non-empty without control characters")
 	}
 	reason = cutRunes(reason, presenceReasonMax)
 	var nonce, key [32]byte
@@ -223,4 +227,28 @@ func presencePinned(cdhash string, pins []string) bool {
 		}
 	}
 	return ok
+}
+
+func hasControlRune(s string) bool {
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return true
+		}
+	}
+	return false
+}
+
+func presenceExitCodeForOutcome(outcome string) (int, bool) {
+	switch outcome {
+	case presenceConfirmed:
+		return 0, true
+	case "cancelled":
+		return 3, true
+	case "unavailable":
+		return 4, true
+	case "failed":
+		return 5, true
+	default:
+		return 0, false
+	}
 }

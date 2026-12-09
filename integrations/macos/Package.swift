@@ -11,7 +11,9 @@ let package = Package(
     targets: [
         .target(name: "KeepgoingMenuCore"),
         .executableTarget(name: "KeepgoingMenu", dependencies: ["KeepgoingMenuCore"]),
-        .executableTarget(name: "LooptenderPresence"),
-        .testTarget(name: "KeepgoingMenuCoreTests", dependencies: ["KeepgoingMenuCore"])
+        .target(name: "LooptenderPresenceCore"),
+        .executableTarget(name: "LooptenderPresence", dependencies: ["LooptenderPresenceCore"]),
+        .testTarget(name: "KeepgoingMenuCoreTests", dependencies: ["KeepgoingMenuCore"]),
+        .testTarget(name: "LooptenderPresenceTests", dependencies: ["LooptenderPresenceCore"])
     ]
 )
