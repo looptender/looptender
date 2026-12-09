@@ -42,6 +42,10 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/schedules` | owned schedules with computed next runs, last run, caps and hold status ([below](#schedules)) |
 | `/s/<segment>/api/v2/schedules/prepare` | `POST`: prepare enabling or disabling an existing owned schedule, returns a review ([below](#schedules)) |
 | `/s/<segment>/api/v2/schedules/confirm` | `POST`: carry out a reviewed schedule enable or disable, once ([below](#schedules)) |
+| `/s/<segment>/api/v2/routes` | standard routes, switch thresholds, per-loop route arrangement, send allowance and timing ([below](#routes)) |
+| `/s/<segment>/api/v2/routes/preview` | read-only "what if" failover plan preview from the route planner ([below](#routes)) |
+| `/s/<segment>/api/v2/routes/prepare` | `POST`: prepare a reviewed route arrangement, switch threshold, send allowance, or timing change ([below](#routes)) |
+| `/s/<segment>/api/v2/routes/confirm` | `POST`: carry out a reviewed route, threshold, send allowance, or timing change, once ([below](#routes)) |
 | `/s/<segment>/studio/` | Looptender Studio (below) |
 
 Studio's pages call the API with relative URLs (`../api/v2/snapshot` from
@@ -705,6 +709,73 @@ same JSON.
   entry).
 
 In-process, the core also provides `Schedules(ctx, identifiers bool)` returning
+the same JSON (with `identifiers` forced `false` remotely).
+
+## Routes
+
+Standard routes, switch thresholds, per-loop route arrangement, send allowance,
+timing (device switch and per-loop reserve), and read-only "what if" plan
+previews, served from the existing `routes.yaml`, loop configs, `fallbacks.yaml`,
+send ledgers, timing switch/reserve records, and `internal/routeplan` planner
+without side effects on `GET`.
+
+- `GET api/v2/routes` returns `timingSwitch` (`state`: `on`, `off`, or
+  `unreadable`; `off`, `can`, `history`), `standard` (`state`, `revision`,
+  `defaultRouteOrder`, `redundancy`, `routes` with `rank`, `provider`,
+  `providerName`, `model`, `effort`, `enter`, `accountLabel`, `switchAt`,
+  `disabled`, plus `followers`, `can`, `canReason`), and up to 200 registered
+  `loops` (`omitted` counts any beyond the cap). Each loop carries `key`,
+  `name`, `mode` (`standard`, `own`, or `none`), `revision`, `handoff`,
+  `allowsNewConversation`, `first` (primary route with optional `switchAt`),
+  `routes` (candidates in order with `rank`, `provider`, `providerName`,
+  `model`, `effort`, `enter`, `source`, `switchAt`, `current`, `notInList`,
+  `disabled`, `healthy`, `lastCheck`), `skipped`, `redundancy`, `warnings`,
+  `sendAllowance` (`configured`, `used`, `max`, `remaining`, `unreadable`),
+  `timing` (`switch`, `own`, `active`, `reservePercent`, `reserve`, `preview`,
+  `changes`), and `can`.
+- `GET api/v2/routes/preview` evaluates the pure failover planner
+  (`internal/routeplan`) with zero side effects. Accepts query parameters
+  `scope` (`standard` or `loop`), `ladder` (`standard`), `loop` (`<key>`),
+  `limited` (comma-separated 1-based ranks or route IDs), `host` (`chat` or
+  `headless`), and `identifiers=1` (local only). Invalid parameters return
+  `400`; an unknown loop returns `404`.
+- **Redaction and privacy.** Both `GET api/v2/routes` and
+  `GET api/v2/routes/preview` default to `identifiers: false`, withholding
+  route IDs, account handles, quota group names, probe models, current target
+  IDs, and route-ID warnings while preserving 1-based ranks, providers, models,
+  thresholds, send allowance, and timing. Passing `?identifiers=1` on a local
+  session includes route identifiers; remote requests to `GET /api/v2/routes`
+  and `GET /api/v2/routes/preview` always force `identifiers: false`. Host
+  paths and BB thread IDs are never returned. `POST api/v2/routes` and
+  `POST api/v2/routes/preview` return `405` locally and `403` remotely.
+- **Strictly local person-only reviewed changes.**
+  1. `POST api/v2/routes/prepare` with `X-Keepgoing-Form: <Info.form>` and JSON
+     body for one of:
+     - `{"action": "ladder", "loop": "<optional key>", "order": [...], "disabled": [...], "switchAt": {"<id>": 0..1}, "expectedRevision": "..."}`
+     - `{"action": "move", "loop": "<optional key>", "id": "<route id>", "to": <1-based position>}`
+     - `{"action": "off"|"on"|"remove", "loop": "<optional key>", "id": "<route id>"}`
+     - `{"action": "follow_standard"|"own", "loop": "<key>"}`
+     - `{"action": "set_send_allowance", "loop": "<key>", "allowance": <positive integer>}`
+     - `{"action": "timing_off"|"timing_on"}`
+     - `{"action": "set_timing_reserve", "loop": "<key>", "reserve": <0..99>}`
+     Returns `{"schemaVersion": 2, "preview": ...}` or `{"schemaVersion": 2,
+     "result": ...}` (`unchanged`, `refused`, or `409` with `conflict` when
+     `expectedRevision` is stale). An unknown loop returns `404`.
+  2. `POST api/v2/routes/confirm` with `X-Keepgoing-Form: <Preview.form>` and
+     `{"action": "<action>", "loop": "<optional key>"}`. The single-use token
+     is bound to action, loop key, session, and a 2-minute expiry; any
+     mismatch, reuse, expiry, or underlying config drift since `prepare`
+     returns `outcome: "review_again"` (or `409` `conflict` for stale
+     `expectedRevision`) and changes nothing.
+- **Guards.** Both `prepare` and `confirm` return `403` with a plain-text
+  refusal reason for a `--read-only` panel, a controls-only panel (requires
+  `--allow-changes`), a BB thread or supervised loop caller, a non-person
+  session (including `--studio-dir`), a missing or mismatched
+  `X-Keepgoing-Form` header on `prepare`, and any remote Studio request
+  (`POST /api/v2/routes` and `POST /api/v2/routes/...` return `403` and write a
+  metadata-only audit entry).
+
+In-process, the core also provides `Routes(ctx, identifiers bool)` returning
 the same JSON (with `identifiers` forced `false` remotely).
 
 ## Ask

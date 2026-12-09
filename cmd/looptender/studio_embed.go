@@ -50,6 +50,11 @@ func (b studioBackend) Schedules(ctx context.Context, identifiers bool) (json.Ra
 	return json.RawMessage(body), err
 }
 
+func (b studioBackend) Routes(ctx context.Context, identifiers bool) (json.RawMessage, error) {
+	body, err := b.api.routesBody(ctx, identifiers)
+	return json.RawMessage(body), err
+}
+
 func (b studioBackend) Snapshot(ctx context.Context) (json.RawMessage, error) {
 	return b.api.snapshotFor(ctx, true)
 }

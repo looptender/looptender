@@ -400,6 +400,11 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "refused: schedules list is read-only; use api/v2/schedules/prepare and confirm", http.StatusMethodNotAllowed)
 			return
 		}
+		if rest == studioRoutesPath || rest == studioRoutesPreviewPath {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "refused: routes read and preview endpoints are read-only; use api/v2/routes/prepare and confirm", http.StatusMethodNotAllowed)
+			return
+		}
 		if strings.HasPrefix(rest, studioLoopsPrefix) {
 			mapped, ok := studioChangePath(r, rest)
 			if !ok {
@@ -414,7 +419,7 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if h.changes == nil {
-			if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) || strings.HasPrefix(rest, studioSchedulesPrefix) {
+			if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) || strings.HasPrefix(rest, studioSchedulesPrefix) || strings.HasPrefix(rest, studioRoutesPrefix) {
 				http.Error(w, "refused: this panel is read-only; open Studio from a plain terminal or relaunch LooptenderMenu from Finder", http.StatusForbidden)
 				return
 			}

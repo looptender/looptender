@@ -1493,6 +1493,331 @@
           "minimum": 0
         }
       }
+    },
+    "routeTimingSwitch": {
+      "type": "object",
+      "required": [
+        "state",
+        "off",
+        "can",
+        "history"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "on",
+            "off",
+            "unreadable"
+          ]
+        },
+        "off": {
+          "type": "boolean"
+        },
+        "can": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "timing_off",
+              "timing_on"
+            ]
+          }
+        },
+        "history": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "standardRoute": {
+      "type": "object",
+      "required": [
+        "rank",
+        "provider",
+        "providerName",
+        "model",
+        "enter",
+        "disabled"
+      ],
+      "properties": {
+        "rank": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "id": {
+          "type": "string",
+          "description": "Only with identifiers=1."
+        },
+        "provider": {
+          "type": "string"
+        },
+        "providerName": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        },
+        "group": {
+          "type": "string",
+          "description": "Only with identifiers=1."
+        },
+        "enter": {
+          "type": "string"
+        },
+        "account": {
+          "type": "string",
+          "description": "Only with identifiers=1."
+        },
+        "accountLabel": {
+          "type": "string"
+        },
+        "probeModel": {
+          "type": "string",
+          "description": "Only with identifiers=1."
+        },
+        "switchAt": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "disabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "loopSendAllowance": {
+      "type": "object",
+      "required": [
+        "configured",
+        "used"
+      ],
+      "properties": {
+        "configured": {
+          "type": "boolean"
+        },
+        "used": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "remaining": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unreadable": {
+          "type": "boolean"
+        }
+      }
+    },
+    "loopRoutes": {
+      "type": "object",
+      "required": [
+        "key",
+        "name",
+        "mode",
+        "handoff",
+        "allowsNewConversation",
+        "routes",
+        "skipped",
+        "warnings",
+        "can"
+      ],
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "mode": {
+          "enum": [
+            "standard",
+            "own",
+            "none"
+          ]
+        },
+        "revision": {
+          "type": "string"
+        },
+        "problem": {
+          "type": "string"
+        },
+        "listUnreadable": {
+          "type": "boolean"
+        },
+        "handoff": {
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        "allowsNewConversation": {
+          "type": "boolean"
+        },
+        "current": {
+          "type": "string",
+          "description": "Only with identifiers=1."
+        },
+        "first": {
+          "type": "object"
+        },
+        "routes": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "redundancy": {
+          "type": "object"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sendAllowance": {
+          "$ref": "#/$defs/loopSendAllowance"
+        },
+        "timing": {
+          "type": "object"
+        },
+        "can": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "canReason": {
+          "type": "string"
+        }
+      }
+    },
+    "routes": {
+      "type": "object",
+      "description": "GET api/v2/routes: standard routes, switch thresholds, per-loop route arrangement, send allowance, and timing.",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "identifiers",
+        "timingSwitch",
+        "standard",
+        "loops",
+        "omitted"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "identifiers": {
+          "type": "boolean"
+        },
+        "timingSwitch": {
+          "$ref": "#/$defs/routeTimingSwitch"
+        },
+        "standard": {
+          "type": "object",
+          "required": [
+            "state",
+            "defaultRouteOrder",
+            "routes",
+            "followers",
+            "can"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "ok",
+                "missing",
+                "unreadable"
+              ]
+            },
+            "revision": {
+              "type": "string"
+            },
+            "problem": {
+              "type": "string"
+            },
+            "defaultRouteOrder": {
+              "type": "boolean"
+            },
+            "redundancy": {
+              "type": "object"
+            },
+            "routes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/standardRoute"
+              }
+            },
+            "followers": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "can": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "canReason": {
+              "type": "string"
+            }
+          }
+        },
+        "loops": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/loopRoutes"
+          }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "routesPreview": {
+      "type": "object",
+      "description": "GET api/v2/routes/preview: read-only what-if route plan evaluation.",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "identifiers",
+        "plan"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "identifiers": {
+          "type": "boolean"
+        },
+        "plan": {
+          "type": "object"
+        }
+      }
     }
   }
 }

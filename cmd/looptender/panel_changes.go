@@ -89,6 +89,7 @@ type panelForm struct {
 	studioLoopRoute                *panelStudioLoopRouteReview
 	studioWorkNew                  *panelStudioWorkNewReview
 	studioSchedule                 *panelStudioScheduleReview
+	studioRoutes                   *panelStudioRouteReview
 }
 
 func newPanelChanges(ctx context.Context, registryDir string, reader *dockReader, since time.Time, now func() time.Time) (*panelChanges, error) {
@@ -252,9 +253,9 @@ func (c *panelChanges) nonPersonSessionReason(session string) string {
 
 func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, session string) {
 	if c.controlsOnly {
-		for _, p := range []string{panelAccountUsagePrefix, panelSendAllowancePrefix, panelAccountConnectPrefix, panelRoutesPrefix, panelAccountSelectionPrefix, panelAccountQuotaPrefix, panelAccountCheckPrefix, panelAccountRemovePrefix, panelAccountOrderPrefix, studioAccountsPrefix, studioLoopRoutesPrefix, studioSchedulesPrefix} {
+		for _, p := range []string{panelAccountUsagePrefix, panelSendAllowancePrefix, panelAccountConnectPrefix, panelRoutesPrefix, panelAccountSelectionPrefix, panelAccountQuotaPrefix, panelAccountCheckPrefix, panelAccountRemovePrefix, panelAccountOrderPrefix, studioAccountsPrefix, studioLoopRoutesPrefix, studioSchedulesPrefix, studioRoutesPrefix} {
 			if strings.HasPrefix(rest, p) {
-				if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) || strings.HasPrefix(rest, studioSchedulesPrefix) {
+				if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) || strings.HasPrefix(rest, studioSchedulesPrefix) || strings.HasPrefix(rest, studioRoutesPrefix) {
 					if reason := c.nonPersonSessionReason(session); reason != "" {
 						http.Error(w, "refused: "+reason, http.StatusForbidden)
 						return
@@ -335,6 +336,10 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 	}
 	if strings.HasPrefix(rest, studioSchedulesPrefix) {
 		c.serveStudioSchedules(w, r, rest, session)
+		return
+	}
+	if strings.HasPrefix(rest, studioRoutesPrefix) {
+		c.serveStudioRoutes(w, r, rest, session)
 		return
 	}
 	if isStudioWorkNewPath(rest) {
