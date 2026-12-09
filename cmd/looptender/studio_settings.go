@@ -119,7 +119,7 @@ type studioIdentifiersSettings struct {
 	Shown           bool     `json:"shown"`
 	DefaultShown    bool     `json:"defaultShown"`
 	CanRequest      bool     `json:"canRequest"`
-	QueryParam      string   `json:"queryParam"`
+	QueryParam      string   `json:"queryParam,omitempty"`
 	AppliesTo       []string `json:"appliesTo"`
 	WithheldSummary string   `json:"withheldSummary"`
 }
@@ -408,18 +408,47 @@ func readStudioNotificationChannels(registryDir, tgDir string) ([]studioNotifica
 	return channels, omitted
 }
 
+func readStudioActiveLoopDisks(registryDir string) []dockLoop {
+	dir, err := registryDirectory(registryDir)
+	if err != nil {
+		return nil
+	}
+	f, err := registry.Load(dir)
+	if err != nil {
+		return nil
+	}
+	var out []dockLoop
+	for _, e := range f.Entries {
+		if arch, aerr := control.LoadArchive(e.StateDir); aerr == nil && arch != nil {
+			if ctrl, cerr := control.Load(e.StateDir); cerr == nil && control.Archived(arch, ctrl) {
+				continue
+			}
+		}
+		if d := describeDiskSpace(e.StateDir); d.lowDisk() {
+			out = append(out, dockLoop{
+				Name:      e.Loop,
+				DiskSpace: &dockDiskSpace{Level: d.Level, AvailableBytes: d.AvailableBytes, TotalBytes: d.TotalBytes},
+			})
+		}
+	}
+	return out
+}
+
 func (s *studioAPI) settingsDoc(ctx context.Context, remoteMode, canEdit, identifiersShown bool) studioSettingsDocument {
 	now := time.Now().UTC()
 	if s.reader != nil {
 		now = s.reader.clock().UTC()
 	}
 	h := readHost(ctx)
-	var loops []dockLoop
+	panelDir := ""
+	registryDir := ""
 	var stateDir string
 	if s.reader != nil {
-		stateDir = panelClientsDir(s.reader.panelDir)
+		panelDir = panelClientsDir(s.reader.panelDir)
+		registryDir = s.reader.directory
+		stateDir = panelDir
 		if stateDir == "" {
-			stateDir = s.reader.directory
+			stateDir = registryDir
 		}
 	}
 	if stateDir == "" {
@@ -432,14 +461,9 @@ func (s *studioAPI) settingsDoc(ctx context.Context, remoteMode, canEdit, identi
 		d := describeDiskSpace(stateDir)
 		disk = &d
 	}
+	loops := readStudioActiveLoopDisks(registryDir)
 	host := buildStudioHostNotice(&h, loops, disk, now)
 
-	panelDir := ""
-	registryDir := ""
-	if s.reader != nil {
-		panelDir = panelClientsDir(s.reader.panelDir)
-		registryDir = s.reader.directory
-	}
 	nst := readNotifyState(panelDir, now)
 	kinds := make([]studioNotificationKind, 0, len(noticeKinds))
 	for _, k := range noticeKinds {
@@ -456,6 +480,24 @@ func (s *studioAPI) settingsDoc(ctx context.Context, remoteMode, canEdit, identi
 	}
 	channels, omitted := readStudioNotificationChannels(registryDir, s.telegramDir)
 
+	identifiers := studioIdentifiersSettings{
+		Shown:           identifiersShown,
+		DefaultShown:    false,
+		CanRequest:      true,
+		QueryParam:      "identifiers=1",
+		AppliesTo:       []string{studioSnapshotPath, studioEventsPath, studioSkillsPath},
+		WithheldSummary: "Lane titles, native lane route names, and skill file paths are withheld by default; secrets, tokens, webhook URLs, and transcripts are never returned.",
+	}
+	if remoteMode {
+		identifiers = studioIdentifiersSettings{
+			Shown:           false,
+			DefaultShown:    false,
+			CanRequest:      false,
+			AppliesTo:       []string{},
+			WithheldSummary: "Identifiers (lane titles, native lane route names, and skill file paths) are always withheld on remote Studio sessions; secrets, tokens, webhook URLs, and transcripts are never returned.",
+		}
+	}
+
 	return studioSettingsDocument{
 		SchemaVersion: studioSchemaVersion,
 		ReadAt:        now,
@@ -470,14 +512,7 @@ func (s *studioAPI) settingsDoc(ctx context.Context, remoteMode, canEdit, identi
 			Channels: channels,
 			Omitted:  omitted,
 		},
-		Identifiers: studioIdentifiersSettings{
-			Shown:           identifiersShown,
-			DefaultShown:    false,
-			CanRequest:      true,
-			QueryParam:      "identifiers=1",
-			AppliesTo:       []string{studioSnapshotPath, studioEventsPath, studioSkillsPath},
-			WithheldSummary: "Lane titles, native lane route names, and skill file paths are withheld by default; secrets, tokens, webhook URLs, and transcripts are never returned.",
-		},
+		Identifiers: identifiers,
 	}
 }
 
@@ -487,7 +522,7 @@ func (s *studioAPI) serveSettingsGet(w http.ResponseWriter, r *http.Request, h *
 		http.Error(w, "refused", http.StatusMethodNotAllowed)
 		return
 	}
-	canEdit := h != nil && h.changes != nil && h.changes.isPersonStudioSession(session)
+	canEdit := h != nil && h.changes != nil && !h.changes.controlsOnly && h.changes.isPersonStudioSession(session)
 	identifiers := r.URL.Query().Get("identifiers") == "1"
 	doc := s.settingsDoc(r.Context(), false, canEdit, identifiers)
 	w.Header().Set("Content-Type", "application/json")
@@ -565,6 +600,10 @@ func (c *panelChanges) serveStudioSettings(w http.ResponseWriter, r *http.Reques
 	}
 	if !c.isPersonStudioSession(session) {
 		http.Error(w, c.studioStrictPersonRefusal(session, "Settings changes require a person's own local Studio session."), http.StatusForbidden)
+		return
+	}
+	if c.controlsOnly {
+		http.Error(w, "refused: this Studio session only allows loop controls (pause, stop, resume); restart with looptender panel --allow-changes --studio for settings changes", http.StatusForbidden)
 		return
 	}
 	req, ok := decodeStudioSettingsRequest(http.MaxBytesReader(w, r.Body, panelMaxBody), step == "prepare")

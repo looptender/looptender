@@ -310,7 +310,7 @@ func (s *remoteServer) get(w http.ResponseWriter, r *http.Request, sess *remote.
 	case path == "/api/v2/" || path == "/api/v2":
 		remoteJSON(w, http.StatusOK, studioInfo{SchemaVersion: studioSchemaVersion, Build: dockBuildLabel(version), Changes: "remote", Form: sess.Token})
 	case path == "/api/v2/settings":
-		remoteJSON(w, http.StatusOK, s.studio.settingsDoc(r.Context(), true, false, r.URL.Query().Get("identifiers") == "1"))
+		remoteJSON(w, http.StatusOK, s.studio.settingsDoc(r.Context(), true, false, false))
 	case strings.HasPrefix(path, "/api/v2/work/"):
 		s.getWork(w, r, sess, strings.TrimPrefix(path, "/"))
 	case path == "/devices":

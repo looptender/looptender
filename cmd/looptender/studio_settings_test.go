@@ -225,13 +225,31 @@ func TestStudioSettingsPrepareConfirmGuardsAndFlow(t *testing.T) {
 		})
 	}
 
+	getCtrl := reqFor(personSession, http.MethodGet, studioSettingsPath, "", "")
+	var docCtrl studioSettingsDocument
+	if err := json.Unmarshal(getCtrl.Body.Bytes(), &docCtrl); err != nil {
+		t.Fatal(err)
+	}
+	if docCtrl.CanEdit {
+		t.Fatalf("expected canEdit=false on controls-only panel")
+	}
+	ctrlPrep := reqFor(personSession, http.MethodPost, studioSettingsPrefix+"prepare", `{"action":"set_notification_kind","kind":"disk","enabled":true}`, w.h.changes.prepareValue(personSession))
+	if ctrlPrep.Code != http.StatusForbidden || !strings.Contains(ctrlPrep.Body.String(), "--allow-changes") {
+		t.Fatalf("controls-only prepare expected 403 with --allow-changes, got %d %s", ctrlPrep.Code, ctrlPrep.Body)
+	}
+	if readNotifyState(d.panelDir, dockNow).Kinds[noticeDisk] {
+		t.Fatalf("controls-only panel must not mutate notify-settings.json")
+	}
+
+	w.h.changes.controlsOnly = false
+
 	getPerson := reqFor(personSession, http.MethodGet, studioSettingsPath, "", "")
 	var doc studioSettingsDocument
 	if err := json.Unmarshal(getPerson.Body.Bytes(), &doc); err != nil {
 		t.Fatal(err)
 	}
 	if !doc.CanEdit {
-		t.Fatalf("expected canEdit=true for local person session")
+		t.Fatalf("expected canEdit=true for local person session with --allow-changes")
 	}
 
 	nonPersonPrep := reqFor(w.session, http.MethodPost, studioSettingsPrefix+"prepare", `{"action":"set_notification_kind","kind":"disk","enabled":true}`, w.h.changes.prepareValue(w.session))
@@ -360,7 +378,7 @@ func TestStudioSettingsRemoteReadOnlyAndRedacted(t *testing.T) {
 	if err := json.Unmarshal(wGet.Body.Bytes(), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if !doc.Remote || doc.CanEdit || doc.Identifiers.Shown || !doc.Identifiers.CanRequest {
+	if !doc.Remote || doc.CanEdit || doc.Identifiers.Shown || doc.Identifiers.CanRequest || len(doc.Identifiers.AppliesTo) != 0 {
 		t.Fatalf("unexpected remote settings doc: %+v", doc)
 	}
 
@@ -372,8 +390,8 @@ func TestStudioSettingsRemoteReadOnlyAndRedacted(t *testing.T) {
 	if err := json.Unmarshal(wGetIDs.Body.Bytes(), &docIDs); err != nil {
 		t.Fatal(err)
 	}
-	if !docIDs.Identifiers.Shown {
-		t.Fatalf("expected remote identifiers.shown=true on ?identifiers=1")
+	if docIDs.Identifiers.Shown || docIDs.Identifiers.CanRequest {
+		t.Fatalf("remote session must keep identifiers withheld and canRequest=false, got %+v", docIDs.Identifiers)
 	}
 
 	for _, path := range []string{"/api/v2/settings", "/api/v2/settings/prepare", "/api/v2/settings/confirm"} {
@@ -381,5 +399,48 @@ func TestStudioSettingsRemoteReadOnlyAndRedacted(t *testing.T) {
 		if wPost.Code != http.StatusForbidden {
 			t.Fatalf("remote POST %s expected 403, got %d %s", path, wPost.Code, wPost.Body)
 		}
+	}
+}
+
+func TestStudioSettingsActiveLoopDiskConsistency(t *testing.T) {
+	w, d := newStudioWorld(t, "")
+	d.panelDir = t.TempDir()
+	w.h.studio.telegramDir = t.TempDir()
+
+	loopDir := t.TempDir()
+	stateDir := filepath.Join(loopDir, "state")
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(loopDir, "looptender.yaml")
+	if err := os.WriteFile(cfgPath, []byte("version: 1\nloop:\n  name: example-disk\n  adapter: bb\n  state_dir: "+stateDir+"\n  bb:\n    thread: thr_example99\n  prompt: Continue.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.Add(d.directory, "example-disk", cfgPath, stateDir); err != nil {
+		t.Fatal(err)
+	}
+
+	prevMeasure := diskspace.Measure
+	diskspace.Measure = func(path string) (diskspace.Reading, error) {
+		if path == stateDir {
+			return diskspace.Reading{Available: 50 << 20, Total: 20 << 30}, nil
+		}
+		return diskspace.Reading{Available: 80 << 30, Total: 256 << 30}, nil
+	}
+	t.Cleanup(func() { diskspace.Measure = prevMeasure })
+
+	rec := w.request(http.MethodGet, studioSettingsPath, "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET settings: %d %s", rec.Code, rec.Body)
+	}
+	var doc studioSettingsDocument
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Host.Level != "critical" || doc.Host.Disk.Level != diskspace.Critical || doc.Host.Disk.CriticalVolumes != 1 {
+		t.Fatalf("expected active loop critical disk in settings host notice, got %+v", doc.Host)
+	}
+	if strings.Contains(rec.Body.String(), stateDir) {
+		t.Fatalf("settings leaked stateDir path: %s", rec.Body.String())
 	}
 }

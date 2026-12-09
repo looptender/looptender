@@ -690,21 +690,25 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
     secret file paths, chat IDs, user IDs, usernames, or thread IDs.
 - **Identifiers preference metadata (`identifiers`).** Reports whether
   identifiers are currently `shown` for the request (`?identifiers=1`),
-  `defaultShown` (`false` for API and remote reads), `canRequest` (`true`),
-  `queryParam` (`"identifiers=1"`), `appliesTo` (`api/v2/snapshot`,
-  `api/v2/events`, `api/v2/skills`), and a `withheldSummary` explaining what
-  stays withheld by default. Secrets, tokens, webhook URLs, and transcripts are
-  never returned even with `?identifiers=1`.
+  `defaultShown` (`false` for API and remote reads), `canRequest` (`true`
+  locally, `false` on remote Studio sessions where identifiers are always
+  withheld), `queryParam` (`"identifiers=1"` locally, omitted remotely),
+  `appliesTo` (`api/v2/snapshot`, `api/v2/events`, `api/v2/skills` locally;
+  empty remotely), and a `withheldSummary` explaining what stays withheld by
+  default. Secrets, tokens, webhook URLs, and transcripts are never returned
+  even with `?identifiers=1`.
 - **Reviewed local notification updates (`POST api/v2/settings/prepare` and
   `confirm`).**
   - `{"action": "set_notification_kind", "kind": "<kind>", "enabled": true|false}`
   - `{"action": "set_browser_notifications", "enabled": true|false}`
   - `{"action": "set_quiet_notifications", "enabled": true|false}`
-  - **Guards:** strictly local person-only (`403` on `--read-only`, non-person
-    session, BB thread, supervised loop, `--studio-dir`, or remote Studio);
-    requires matching `X-Keepgoing-Form` on `prepare` (`403` on mismatch),
-    strict JSON decoding (`400` on unknown fields), and a single-use
-    session-bound `Preview.form` token on `confirm` bound to a digest of
+  - **Guards:** strictly local person-only with `--allow-changes`
+    (`Info.changes: "all"`, `canEdit: true`); returns `403` on `--read-only`,
+    controls-only panels (without `--allow-changes`), non-person sessions, BB
+    threads, supervised loops, `--studio-dir`, and remote Studio; requires
+    matching `X-Keepgoing-Form` on `prepare` (`403` on mismatch), strict JSON
+    decoding (`400` on unknown fields), and a single-use session-bound
+    `Preview.form` token on `confirm` bound to a digest of
     `notify-settings.json` (`outcome: "review_again"` on reuse, expiry,
     cross-session use, or concurrent modification).
 
