@@ -395,6 +395,11 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "refused: skills are read-only", http.StatusMethodNotAllowed)
 			return
 		}
+		if rest == studioSettingsPath {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "refused: use api/v2/settings/prepare and api/v2/settings/confirm", http.StatusMethodNotAllowed)
+			return
+		}
 		if strings.HasPrefix(rest, studioLoopsPrefix) {
 			mapped, ok := studioChangePath(r, rest)
 			if !ok {
@@ -409,7 +414,7 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if h.changes == nil {
-			if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) {
+			if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) || strings.HasPrefix(rest, studioSettingsPrefix) {
 				http.Error(w, "refused: this panel is read-only; open Studio from a plain terminal or relaunch LooptenderMenu from Finder", http.StatusForbidden)
 				return
 			}

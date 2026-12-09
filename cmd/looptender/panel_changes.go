@@ -85,6 +85,7 @@ type panelForm struct {
 	studioAccounts                 *panelStudioAccountReview
 	studioLoopRoute                *panelStudioLoopRouteReview
 	studioWorkNew                  *panelStudioWorkNewReview
+	studioSettings                 *panelStudioSettingsReview
 }
 
 func newPanelChanges(ctx context.Context, registryDir string, reader *dockReader, since time.Time, now func() time.Time) (*panelChanges, error) {
@@ -327,6 +328,10 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 	}
 	if isStudioWorkNewPath(rest) {
 		c.serveStudioWorkNew(w, r, rest, session)
+		return
+	}
+	if strings.HasPrefix(rest, studioSettingsPrefix) {
+		c.serveStudioSettings(w, r, rest, session)
 		return
 	}
 	key, step, ok := strings.Cut(strings.TrimPrefix(rest, panelChangesPrefix), "/")
