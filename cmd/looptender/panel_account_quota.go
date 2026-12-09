@@ -82,31 +82,45 @@ func (c *panelChanges) serveAccountQuota(w http.ResponseWriter, r *http.Request,
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(reply)
 }
-func (c *panelChanges) prepareAccountQuota(session, id string) panelChangeReply {
-	refuse := func() panelChangeReply {
-		return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: "The selected context or its private quota evidence is unavailable. Nothing was refreshed."}}
-	}
+func (c *panelChanges) accountQuotaPrepareSelection(id string) (accountQuotaSelection, bool) {
 	dir, err := accountsDirectory(c.reader.accountsDir)
 	if err != nil {
-		return refuse()
+		return accountQuotaSelection{}, false
 	}
 	s, err := accountQuotaCapture(dir, id, c.quotaEnv)
 	if err != nil || !panelQuotaProviderSupported(s.Entry.Provider) {
-		return refuse()
+		return accountQuotaSelection{}, false
 	}
 	switch s.Entry.Provider {
 	case "claude-code":
 		if _, err := accounts.LoadClaudeQuota(dir); err != nil {
-			return refuse()
+			return accountQuotaSelection{}, false
 		}
 	case "antigravity":
 		if _, err := accounts.LoadAntigravityQuota(dir); err != nil {
-			return refuse()
+			return accountQuotaSelection{}, false
 		}
 	default:
 		if _, err := accounts.LoadQuota(dir); err != nil {
-			return refuse()
+			return accountQuotaSelection{}, false
 		}
+	}
+	return s, true
+}
+func (c *panelChanges) refreshAccountQuotaDirect(id string) panelChangeReply {
+	s, ok := c.accountQuotaPrepareSelection(id)
+	if !ok {
+		return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: "The selected context or its private quota evidence is unavailable. Nothing was refreshed."}}
+	}
+	return c.executeAccountQuota(id, &s)
+}
+func (c *panelChanges) prepareAccountQuota(session, id string) panelChangeReply {
+	refuse := func() panelChangeReply {
+		return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: "The selected context or its private quota evidence is unavailable. Nothing was refreshed."}}
+	}
+	s, ok := c.accountQuotaPrepareSelection(id)
+	if !ok {
+		return refuse()
 	}
 	value, err := panelRandom(32)
 	if err != nil {

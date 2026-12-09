@@ -32,15 +32,19 @@ func TestAccountConnectClaudeNativeCommandContract(t *testing.T) {
 [ "$1" = '--setting-sources' ] && [ "$2" = '' ] && [ "$3" = '--settings' ] && [ "$4" = '{"disableAllHooks":true}' ] || exit 11
 shift 4
 printf '%s\n' "$*" >> '`+marker+`'
-if [ "$*" = 'auth login --claudeai' ]; then exit 0; fi
+if [ "$*" = 'auth login --claudeai' ]; then printf 'Open https://claude.ai/oauth/authorize?state=example_claude to sign in\n' >&2; exit 0; fi
 [ "$*" = 'auth status --json' ] || exit 12
 printf '%s' '{"loggedIn":true,"authMethod":"claude.ai","configDirectory":"'"$CLAUDE_CONFIG_DIR"'","email":"private@example.com","token":"fictional-secret"}'
 `, 0700)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	err := accountConnectClaude(ctx, accounts.Entry{CLI: cli, Directory: contextDir, Workdir: root}, []string{"BB_THREAD_ID=thr_example_owner", "CLAUDE_CONFIG_DIR=" + contextDir})
+	var seenURL string
+	err := accountConnectClaude(ctx, accounts.Entry{CLI: cli, Directory: contextDir, Workdir: root}, []string{"BB_THREAD_ID=thr_example_owner", "CLAUDE_CONFIG_DIR=" + contextDir}, func(u string) { seenURL = u })
 	if err != nil {
 		t.Fatal(err)
+	}
+	if seenURL != "https://claude.ai/oauth/authorize?state=example_claude" {
+		t.Fatalf("seenURL = %q", seenURL)
 	}
 	raw, _ := os.ReadFile(marker)
 	if string(raw) != "auth login --claudeai\nauth status --json\n" {
@@ -68,7 +72,7 @@ func TestAccountConnectClaudeCancellationAndUnknownAuth(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 			defer cancel()
 			start := time.Now()
-			if err := accountConnectClaude(ctx, accounts.Entry{CLI: cli, Directory: root, Workdir: root}, []string{"PATH=" + os.Getenv("PATH")}); err == nil {
+			if err := accountConnectClaude(ctx, accounts.Entry{CLI: cli, Directory: root, Workdir: root}, []string{"PATH=" + os.Getenv("PATH")}, nil); err == nil {
 				t.Fatal("unverified completion accepted")
 			}
 			if time.Since(start) > 2*time.Second {
@@ -142,7 +146,7 @@ func TestAccountConnectClaudeProviderNormalizedDirectory(t *testing.T) {
 	write(t, cli, "#!/bin/sh\nshift 4\n[ \"$*\" = 'auth login --claudeai' ] && exit 0\nprintf '%s' '"+strings.ReplaceAll(string(status), "'", "'\\''")+"'\n", 0700)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := accountConnectClaude(ctx, accounts.Entry{CLI: cli, Directory: decomposed, Workdir: root}, []string{"CLAUDE_CONFIG_DIR=" + decomposed, "BB_THREAD_ID=thr_example_owner"}); err != nil {
+	if err := accountConnectClaude(ctx, accounts.Entry{CLI: cli, Directory: decomposed, Workdir: root}, []string{"CLAUDE_CONFIG_DIR=" + decomposed, "BB_THREAD_ID=thr_example_owner"}, nil); err != nil {
 		t.Fatal("full normalized auth status refused", err)
 	}
 	for _, bad := range []string{"", decomposed, root, reported + "/."} {

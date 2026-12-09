@@ -623,6 +623,10 @@
           "maximum": 50,
           "multipleOf": 5,
           "description": "Personal usage reserve percentage (0-50 in 5% steps) configured for this account; omitted when 0."
+        },
+        "canReauth": {
+          "type": "boolean",
+          "description": "True only when Looptender can launch isolated sign-in for this account in the current environment."
         }
       }
     },
@@ -733,7 +737,16 @@
         "title": {
           "type": "string"
         },
+        "summary": {
+          "type": "string"
+        },
         "lines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/line"
+          }
+        },
+        "details": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/line"

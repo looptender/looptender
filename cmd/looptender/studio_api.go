@@ -184,6 +184,7 @@ type studioAccount struct {
 	Loops             []string       `json:"loops"`
 	Warning           string         `json:"warning,omitempty"`
 	ReservePercent    int            `json:"reservePercent,omitempty"`
+	CanReauth         bool           `json:"canReauth"`
 	Windows           []studioWindow `json:"windows"`
 }
 
@@ -196,15 +197,16 @@ type studioAccounts struct {
 }
 
 type studioSnapshot struct {
-	SchemaVersion int            `json:"schemaVersion"`
-	ReadAt        time.Time      `json:"readAt"`
-	Complete      bool           `json:"complete"`
-	Build         string         `json:"build,omitempty"`
-	Summary       studioSummary  `json:"summary"`
-	NeedsYou      []studioNeed   `json:"needsYou"`
-	Loops         []studioLoop   `json:"loops"`
-	Accounts      studioAccounts `json:"accounts"`
-	Work          studioWork     `json:"work"`
+	SchemaVersion int               `json:"schemaVersion"`
+	ReadAt        time.Time         `json:"readAt"`
+	Complete      bool              `json:"complete"`
+	Build         string            `json:"build,omitempty"`
+	Host          *studioHostNotice `json:"host,omitempty"`
+	Summary       studioSummary     `json:"summary"`
+	NeedsYou      []studioNeed      `json:"needsYou"`
+	Loops         []studioLoop      `json:"loops"`
+	Accounts      studioAccounts    `json:"accounts"`
+	Work          studioWork        `json:"work"`
 }
 
 type studioInfo struct {
@@ -415,7 +417,7 @@ func studioCan(can []string) []string {
 func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	out := studioSnapshot{SchemaVersion: studioSchemaVersion, ReadAt: r.ReadAt, Complete: r.Complete, Build: build,
 		NeedsYou: []studioNeed{}, Loops: []studioLoop{}}
-	out.Accounts = studioAccountsOf(r.AccountUse, r.accountOrder, r.accountDefaultRouteOrder, r.accountReserves)
+	out.Accounts = studioAccountsOf(r.AccountUse, r.accountOrder, r.accountDefaultRouteOrder, r.accountReserves, r.accountCanReauth)
 	accountOf := map[string]string{}
 	for _, a := range r.AccountUse {
 		for _, lu := range a.Loops {
@@ -506,6 +508,17 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	}
 	out.Summary.NeedsYou = len(out.NeedsYou)
 	out.Work = buildStudioWork(r, studioNativeLanes{})
+	hasDiskNotice := false
+	for _, l := range r.Loops {
+		if !archivedLoop(l) && l.DiskSpace != nil {
+			hasDiskNotice = true
+			break
+		}
+	}
+	if r.Host != nil || hasDiskNotice {
+		hn := buildStudioHostNotice(r.Host, r.Loops, nil, r.ReadAt)
+		out.Host = &hn
+	}
 	return out
 }
 
@@ -537,7 +550,7 @@ func studioLoopRouteCan(l dockLoop) []string {
 	return nil
 }
 
-func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRouteOrder bool, reserves map[string]int) studioAccounts {
+func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRouteOrder bool, reserves map[string]int, canReauth map[string]bool) studioAccounts {
 	out := studioAccounts{State: "unavailable", DefaultRouteOrder: defaultRouteOrder, Items: []studioAccount{}}
 	if uses == nil {
 		return out
@@ -578,7 +591,7 @@ func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRoute
 				reserve = r
 			}
 		}
-		row := studioAccount{ID: a.Handle, Label: studioAccountLabel(a.Label, a.Provider), Provider: a.Provider, ProviderName: studioProviderName(a.Provider), State: a.QuotaState, Text: a.QuotaText, Freshness: a.Freshness, ObservedAt: a.ReadAt, FailedRefreshAt: a.FailedRefreshAt, FailedRefreshText: a.FailedRefreshText, Loops: []string{}, ReservePercent: reserve, Windows: []studioWindow{}}
+		row := studioAccount{ID: a.Handle, Label: studioAccountLabel(a.Label, a.Provider), Provider: a.Provider, ProviderName: studioProviderName(a.Provider), State: a.QuotaState, Text: a.QuotaText, Freshness: a.Freshness, ObservedAt: a.ReadAt, FailedRefreshAt: a.FailedRefreshAt, FailedRefreshText: a.FailedRefreshText, Loops: []string{}, ReservePercent: reserve, CanReauth: canReauth[a.Handle], Windows: []studioWindow{}}
 		for _, lu := range a.Loops {
 			if lu.Basis != "unknown" {
 				row.Loops = append(row.Loops, lu.Loop)
@@ -695,6 +708,7 @@ type studioAPI struct {
 	workForms       studioWorkFormStore
 	checkpointForms studioWorkCheckpointFormStore
 	skills          *studioSkillSource
+	telegramDir     string
 	schedules       *studioScheduleSource
 	pages           http.Handler
 	touch           func()
@@ -823,6 +837,8 @@ func (s *studioAPI) serveGet(w http.ResponseWriter, r *http.Request, h *panelHan
 		_, _ = w.Write(body)
 	case rest == studioEventsPath:
 		s.serveEvents(w, r, h.state.touch)
+	case rest == studioSettingsPath:
+		s.serveSettingsGet(w, r, h, session)
 	case rest == "studio":
 		http.Redirect(w, r, "studio/", http.StatusFound)
 	case strings.HasPrefix(rest, studioPagePrefix) && s.root == nil && s.pages != nil:

@@ -88,6 +88,7 @@ type panelForm struct {
 	studioAccounts                 *panelStudioAccountReview
 	studioLoopRoute                *panelStudioLoopRouteReview
 	studioWorkNew                  *panelStudioWorkNewReview
+	studioSettings                 *panelStudioSettingsReview
 	studioSchedule                 *panelStudioScheduleReview
 }
 
@@ -192,7 +193,9 @@ type panelPreview struct {
 	Action    string       `json:"action"`
 	Key       string       `json:"key"`
 	Title     string       `json:"title"`
+	Summary   string       `json:"summary,omitempty"`
 	Lines     []dockText   `json:"lines"`
+	Details   []dockText   `json:"details,omitempty"`
 	Confirm   string       `json:"confirm"`
 	Form      string       `json:"form"`
 	ExpiresAt time.Time    `json:"expiresAt"`
@@ -252,9 +255,9 @@ func (c *panelChanges) nonPersonSessionReason(session string) string {
 
 func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, session string) {
 	if c.controlsOnly {
-		for _, p := range []string{panelAccountUsagePrefix, panelSendAllowancePrefix, panelAccountConnectPrefix, panelRoutesPrefix, panelAccountSelectionPrefix, panelAccountQuotaPrefix, panelAccountCheckPrefix, panelAccountRemovePrefix, panelAccountOrderPrefix, studioAccountsPrefix, studioLoopRoutesPrefix, studioLoopArchivePrefix, studioSchedulesPrefix} {
+		for _, p := range []string{panelAccountUsagePrefix, panelSendAllowancePrefix, panelAccountConnectPrefix, panelRoutesPrefix, panelAccountSelectionPrefix, panelAccountQuotaPrefix, panelAccountCheckPrefix, panelAccountRemovePrefix, panelAccountOrderPrefix, studioAccountsPrefix, studioLoopRoutesPrefix, studioLoopArchivePrefix, studioSchedulesPrefix, studioSettingsPrefix} {
 			if strings.HasPrefix(rest, p) {
-				if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) || strings.HasPrefix(rest, studioLoopArchivePrefix) || strings.HasPrefix(rest, studioSchedulesPrefix) {
+				if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) || strings.HasPrefix(rest, studioLoopArchivePrefix) || strings.HasPrefix(rest, studioSchedulesPrefix) || strings.HasPrefix(rest, studioSettingsPrefix) {
 					if !c.isPersonStudioSession(session) {
 						reason := c.nonPersonSessionReason(session)
 						if reason == "" {
@@ -265,6 +268,10 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 					}
 					if strings.HasPrefix(rest, studioLoopArchivePrefix) {
 						http.Error(w, "refused: this Studio session only allows loop controls (pause, stop, resume); restart with looptender panel --allow-changes --studio to archive or ignore loops", http.StatusForbidden)
+						return
+					}
+					if strings.HasPrefix(rest, studioSettingsPrefix) {
+						http.Error(w, "refused: this Studio session only allows loop controls (pause, stop, resume); restart with looptender panel --allow-changes --studio for settings changes", http.StatusForbidden)
 						return
 					}
 					if strings.HasPrefix(rest, studioSchedulesPrefix) {
@@ -351,6 +358,10 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 	}
 	if isStudioWorkNewPath(rest) {
 		c.serveStudioWorkNew(w, r, rest, session)
+		return
+	}
+	if strings.HasPrefix(rest, studioSettingsPrefix) {
+		c.serveStudioSettings(w, r, rest, session)
 		return
 	}
 	key, step, ok := strings.Cut(strings.TrimPrefix(rest, panelChangesPrefix), "/")
