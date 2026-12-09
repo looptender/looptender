@@ -22,6 +22,8 @@ func Lookup(provider string) EventAdapter {
 		return ClaudeAdapter{}
 	case "codex", "codex-cli", "openai-codex":
 		return CodexAdapter{}
+	case "cursor", "cursor-cli", "cursor-agent", "grok", "grok-build", "grok_build", "grokbuild":
+		return GrokBuildAdapter{}
 	default:
 		return NewFallbackAdapter(provider)
 	}
@@ -32,6 +34,7 @@ func Registered() []EventAdapter {
 		ACPAdapter{},
 		ClaudeAdapter{},
 		CodexAdapter{},
+		GrokBuildAdapter{},
 		NewFallbackAdapter("unknown"),
 	}
 }

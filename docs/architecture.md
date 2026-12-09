@@ -54,7 +54,7 @@ internal/admission          per-computer load admission settings (admission.yaml
 internal/supervise          one tick: observe, probe, decide, act, record
 internal/ask                Ask: its own ask/ files (config, usage, transcripts), the provider-neutral engine interface and its Claude Code engine, the read-only MCP tools over Studio documents, cite checking, and validated non-executing action proposals
 internal/nativelane         Looptender lanes: lanes.json (own version), spawn into a worktree, settle from structured results and the lane's handoff
-internal/worklog            canonical provider-neutral per-lane event log (events.jsonl, actions.jsonl, mode 0600), isolated ACP/Claude Code/Codex/raw-fallback adapters and contract tests; UI and explicit person actions only, never imported by internal/decide or internal/supervise
+internal/worklog            canonical provider-neutral per-lane event log (events.jsonl, actions.jsonl, mode 0600), isolated ACP/Claude Code/Codex/Grok Build/raw-fallback adapters and contract tests; UI and explicit person actions only, never imported by internal/decide or internal/supervise
 internal/workdiff           strictly read-only, bounded per-lane Git diff, file stats and branch/dirty reader with symlink/path containment; Studio API only, never imported by internal/decide or internal/supervise
 internal/workcheckpoint     turn-boundary checkpoint packet builder and mode-0600 atomic artifact store (checkpoints.jsonl); explicit person-confirmed Studio handoff only, never imported by internal/decide or internal/supervise
 internal/remote             Studio remote access over tailnet: WebAuthn passkey pairing, sessions, per-action confirmation, policy, rate limits, and metadata-only audit
