@@ -60,6 +60,7 @@ func panelConnectProvidersFor(goos, arch string) []string {
 	}
 	return out
 }
+
 type accountConnectDigestKey struct {
 	path     string
 	provider string

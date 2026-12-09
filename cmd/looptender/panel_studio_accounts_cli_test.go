@@ -390,10 +390,8 @@ func TestStudioSnapshotAccountCanReauth(t *testing.T) {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		t.Skip("native executable admission unsupported on this platform")
 	}
-	t.Setenv("OPENAI_API_KEY", "")
-	t.Setenv("ANTHROPIC_API_KEY", "")
-	t.Setenv("CHATGPT_ACCESS_TOKEN", "")
 	w, acctDir, _, _, _, _, _ := setupStudioAccountCLIFixture(t, true, true)
+	w.h.changes.reader.environ = []string{"HOME=/example"}
 	root := filepath.Dir(acctDir)
 	workDir := filepath.Join(root, "work")
 	nativeCodex := filepath.Join(root, "codex-native")
