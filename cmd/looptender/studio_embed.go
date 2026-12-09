@@ -50,7 +50,10 @@ func (b studioBackend) Snapshot(ctx context.Context) (json.RawMessage, error) {
 }
 
 func (b studioBackend) Subscribe(ctx context.Context) (<-chan json.RawMessage, error) {
-	s := b.api
+	return b.api.subscribe(ctx, true)
+}
+
+func (s *studioAPI) subscribe(ctx context.Context, identifiers bool) (<-chan json.RawMessage, error) {
 	s.mu.Lock()
 	if s.streams >= studioMaxStreams {
 		s.mu.Unlock()
@@ -82,7 +85,7 @@ func (b studioBackend) Subscribe(ctx context.Context) (<-chan json.RawMessage, e
 			if s.touch != nil {
 				s.touch()
 			}
-			body, err := s.snapshotFor(ctx, true)
+			body, err := s.snapshotFor(ctx, identifiers)
 			if err != nil || studioSameApartFromReadAt(last, body) {
 				continue
 			}
