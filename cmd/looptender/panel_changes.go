@@ -88,6 +88,7 @@ type panelForm struct {
 	studioAccounts                 *panelStudioAccountReview
 	studioLoopRoute                *panelStudioLoopRouteReview
 	studioWorkNew                  *panelStudioWorkNewReview
+	studioSettings                 *panelStudioSettingsReview
 	studioSchedule                 *panelStudioScheduleReview
 }
 
@@ -254,11 +255,15 @@ func (c *panelChanges) nonPersonSessionReason(session string) string {
 
 func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, session string) {
 	if c.controlsOnly {
-		for _, p := range []string{panelAccountUsagePrefix, panelSendAllowancePrefix, panelAccountConnectPrefix, panelRoutesPrefix, panelAccountSelectionPrefix, panelAccountQuotaPrefix, panelAccountCheckPrefix, panelAccountRemovePrefix, panelAccountOrderPrefix, studioAccountsPrefix, studioLoopRoutesPrefix, studioSchedulesPrefix} {
+		for _, p := range []string{panelAccountUsagePrefix, panelSendAllowancePrefix, panelAccountConnectPrefix, panelRoutesPrefix, panelAccountSelectionPrefix, panelAccountQuotaPrefix, panelAccountCheckPrefix, panelAccountRemovePrefix, panelAccountOrderPrefix, studioAccountsPrefix, studioLoopRoutesPrefix, studioSchedulesPrefix, studioSettingsPrefix} {
 			if strings.HasPrefix(rest, p) {
-				if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) || strings.HasPrefix(rest, studioSchedulesPrefix) {
+				if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) || strings.HasPrefix(rest, studioSchedulesPrefix) || strings.HasPrefix(rest, studioSettingsPrefix) {
 					if reason := c.nonPersonSessionReason(session); reason != "" {
 						http.Error(w, "refused: "+reason, http.StatusForbidden)
+						return
+					}
+					if strings.HasPrefix(rest, studioSettingsPrefix) {
+						http.Error(w, "refused: this Studio session only allows loop controls (pause, stop, resume); restart with looptender panel --allow-changes --studio for settings changes", http.StatusForbidden)
 						return
 					}
 					if strings.HasPrefix(rest, studioSchedulesPrefix) {
@@ -341,6 +346,10 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 	}
 	if isStudioWorkNewPath(rest) {
 		c.serveStudioWorkNew(w, r, rest, session)
+		return
+	}
+	if strings.HasPrefix(rest, studioSettingsPrefix) {
+		c.serveStudioSettings(w, r, rest, session)
 		return
 	}
 	key, step, ok := strings.Cut(strings.TrimPrefix(rest, panelChangesPrefix), "/")

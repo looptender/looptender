@@ -151,15 +151,16 @@ type studioAccounts struct {
 }
 
 type studioSnapshot struct {
-	SchemaVersion int            `json:"schemaVersion"`
-	ReadAt        time.Time      `json:"readAt"`
-	Complete      bool           `json:"complete"`
-	Build         string         `json:"build,omitempty"`
-	Summary       studioSummary  `json:"summary"`
-	NeedsYou      []studioNeed   `json:"needsYou"`
-	Loops         []studioLoop   `json:"loops"`
-	Accounts      studioAccounts `json:"accounts"`
-	Work          studioWork     `json:"work"`
+	SchemaVersion int               `json:"schemaVersion"`
+	ReadAt        time.Time         `json:"readAt"`
+	Complete      bool              `json:"complete"`
+	Build         string            `json:"build,omitempty"`
+	Host          *studioHostNotice `json:"host,omitempty"`
+	Summary       studioSummary     `json:"summary"`
+	NeedsYou      []studioNeed      `json:"needsYou"`
+	Loops         []studioLoop      `json:"loops"`
+	Accounts      studioAccounts    `json:"accounts"`
+	Work          studioWork        `json:"work"`
 }
 
 type studioInfo struct {
@@ -291,6 +292,17 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	}
 	out.Summary.NeedsYou = len(out.NeedsYou)
 	out.Work = buildStudioWork(r, studioNativeLanes{})
+	hasDiskNotice := false
+	for _, l := range r.Loops {
+		if !archivedLoop(l) && l.DiskSpace != nil {
+			hasDiskNotice = true
+			break
+		}
+	}
+	if r.Host != nil || hasDiskNotice {
+		hn := buildStudioHostNotice(r.Host, r.Loops, nil, r.ReadAt)
+		out.Host = &hn
+	}
 	return out
 }
 
@@ -480,6 +492,7 @@ type studioAPI struct {
 	workForms       studioWorkFormStore
 	checkpointForms studioWorkCheckpointFormStore
 	skills          *studioSkillSource
+	telegramDir     string
 	schedules       *studioScheduleSource
 	pages           http.Handler
 	touch           func()
@@ -608,6 +621,8 @@ func (s *studioAPI) serveGet(w http.ResponseWriter, r *http.Request, h *panelHan
 		_, _ = w.Write(body)
 	case rest == studioEventsPath:
 		s.serveEvents(w, r, h.state.touch)
+	case rest == studioSettingsPath:
+		s.serveSettingsGet(w, r, h, session)
 	case rest == "studio":
 		http.Redirect(w, r, "studio/", http.StatusFound)
 	case strings.HasPrefix(rest, studioPagePrefix) && s.root == nil && s.pages != nil:

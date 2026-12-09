@@ -43,6 +43,9 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/schedules` | owned schedules with computed next runs, last run, caps and hold status ([below](#schedules)) |
 | `/s/<segment>/api/v2/schedules/prepare` | `POST`: prepare enabling or disabling an existing owned schedule, returns a review ([below](#schedules)) |
 | `/s/<segment>/api/v2/schedules/confirm` | `POST`: carry out a reviewed schedule enable or disable, once ([below](#schedules)) |
+| `/s/<segment>/api/v2/settings` | `GET`: host load/disk notice summary, notification choices and configured outbound channels, and per-session identifiers metadata ([below](#settings-and-notices)) |
+| `/s/<segment>/api/v2/settings/prepare` | `POST`: prepare a local person-only notification preference change (`set_notification_kind`, `set_browser_notifications`, `set_quiet_notifications`), returns a review |
+| `/s/<segment>/api/v2/settings/confirm` | `POST`: carry out a reviewed notification preference change, once |
 | `/s/<segment>/studio/` | Looptender Studio (below) |
 
 Studio's pages call the API with relative URLs (`../api/v2/snapshot` from
@@ -219,6 +222,14 @@ Rules:
   `identifiers=false` and never receives them. `reason` is a short fixed
   sentence for a lane that failed, waits for an answer, has an unrecognised status or comes from a stale list.
   Surfaces may fold failed lanes and lanes of a `stale` list behind a count.
+- **Host notice.** When host or disk readings are present, `Snapshot` carries
+  an additive `host` object (`level`: `ok`, `warning`, `critical`, or `unknown`;
+  optional concise `message` notice line; `session`; `load` with `level`,
+  `load1`, `cores`, `perCore`, optional `memoryFreePercent`, `deferAt`, and
+  `deferred`; `disk` with `level`, `availableBytes`, `totalBytes`,
+  `lowVolumes`, `criticalVolumes`, and `message`; and `notices`). `message` is
+  empty when `level` is `ok` or `unknown`. No filesystem paths, hostnames, or
+  secrets are included.
 - No paths, transcript text, prompt text, thread IDs or hold notes.
 - Lists are capped; `omitted` says how many were left out.
 
@@ -674,6 +685,53 @@ Rules:
 In-process, a core that serves this also implements Studio's optional
 `SkillsBackend` interface, `Skills(ctx, identifiers bool)`, returning the
 same JSON.
+
+## Settings and notices
+
+`GET api/v2/settings` returns the host load and disk notice summary, Studio's
+notification choices and configured outbound channels, and the session's
+identifiers metadata (roadmap S6). It is available locally and on authenticated
+remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
+`api/v2/settings` returns `405` locally and `403` remotely.
+
+- **Host load and disk notice (`host`).** Structured host session, load/memory
+  (`hostcheck` + `admission`), and disk-space (`diskspace`) readings plus a
+  single concise `message` notice line when a warning or critical condition is
+  active. Never includes filesystem paths, hostnames, or secrets.
+- **Notification choices (`notifications`).**
+  - `browser` (bool), `quiet` (bool, true when all non-`needs_you` notice kinds
+    are off), `menu` (`notifying`, `lastRunningAt`), and `kinds` (each notice
+    kind's `kind`, `label`, `enabled`, and `defaultOn` from
+    `notify-settings.json`).
+  - `channels`: read-only summary of configured outbound notification channels
+    across active registered loops (`loop.report`) and local Telegram pairing
+    (`name`, `preset`, `scheme`, `scope`, optional `loop` display name,
+    optional `mode`, `enabled`, `events`; capped at 64 with `omitted`). Never
+    returns webhook URLs, tokens, secret environment variable names or values,
+    secret file paths, chat IDs, user IDs, usernames, or thread IDs.
+- **Identifiers preference metadata (`identifiers`).** Reports whether
+  identifiers are currently `shown` for the request (`?identifiers=1`),
+  `defaultShown` (`false` for API and remote reads), `canRequest` (`true`
+  locally, `false` on remote Studio sessions where identifiers are always
+  withheld), `queryParam` (`"identifiers=1"` locally, omitted remotely),
+  `appliesTo` (`api/v2/snapshot`, `api/v2/events`, `api/v2/skills` locally;
+  empty remotely), and a `withheldSummary` explaining what stays withheld by
+  default. Secrets, tokens, webhook URLs, and transcripts are never returned
+  even with `?identifiers=1`.
+- **Reviewed local notification updates (`POST api/v2/settings/prepare` and
+  `confirm`).**
+  - `{"action": "set_notification_kind", "kind": "<kind>", "enabled": true|false}`
+  - `{"action": "set_browser_notifications", "enabled": true|false}`
+  - `{"action": "set_quiet_notifications", "enabled": true|false}`
+  - **Guards:** strictly local person-only with `--allow-changes`
+    (`Info.changes: "all"`, `canEdit: true`); returns `403` on `--read-only`,
+    controls-only panels (without `--allow-changes`), non-person sessions, BB
+    threads, supervised loops, `--studio-dir`, and remote Studio; requires
+    matching `X-Keepgoing-Form` on `prepare` (`403` on mismatch), strict JSON
+    decoding (`400` on unknown fields), and a single-use session-bound
+    `Preview.form` token on `confirm` bound to a digest of
+    `notify-settings.json` (`outcome: "review_again"` on reuse, expiry,
+    cross-session use, or concurrent modification).
 
 ## Schedules
 
