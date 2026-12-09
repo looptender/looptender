@@ -30,6 +30,9 @@ func TestStudioHostNoticeFormattingAndSnapshot(t *testing.T) {
 	if got.Level != "ok" || got.Message != "" || len(got.Notices) != 0 || got.Session != "available" {
 		t.Fatalf("ok host notice: %+v", got)
 	}
+	if raw, err := json.Marshal(got); err != nil || !strings.Contains(string(raw), `"notices":[]`) {
+		t.Fatalf("expected empty notices array in JSON, err=%v raw=%s", err, raw)
+	}
 	if got.Load.MemoryFreePercent == nil || *got.Load.MemoryFreePercent != 55 {
 		t.Fatalf("expected memoryFreePercent 55, got %+v", got.Load.MemoryFreePercent)
 	}
