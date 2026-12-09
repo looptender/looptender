@@ -591,7 +591,9 @@ Rules:
 ### Lane events and actions
 
 Canonical per-lane event streaming and person-confirmed lane actions backed by
-`internal/worklog` (Work Chat Surface Slice 1):
+`internal/worklog` (Work Chat Surface Slice 1). Fixture-tested adapters cover
+ACP, Claude Code, Codex, and `raw.fallback` (live Codex stream verification
+remains open):
 
 - `GET api/v2/work/<key>/lanes/<lane>/events?after=<seq>&limit=<n>` returns
   paginated canonical events from `native-lanes/<lane>/events.jsonl` (mode

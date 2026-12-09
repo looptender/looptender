@@ -20,6 +20,8 @@ func Lookup(provider string) EventAdapter {
 		return ACPAdapter{}
 	case "claude", "claude-code":
 		return ClaudeAdapter{}
+	case "codex", "codex-cli", "openai-codex":
+		return CodexAdapter{}
 	default:
 		return NewFallbackAdapter(provider)
 	}
@@ -29,6 +31,7 @@ func Registered() []EventAdapter {
 	return []EventAdapter{
 		ACPAdapter{},
 		ClaudeAdapter{},
+		CodexAdapter{},
 		NewFallbackAdapter("unknown"),
 	}
 }
@@ -47,24 +50,54 @@ func DecodeStream(adapter EventAdapter, r io.Reader, now func() time.Time) ([]Ev
 	if now == nil {
 		now = time.Now
 	}
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, 4096), MaxLineBytes*2)
+	br := bufio.NewReaderSize(r, 4096)
 	var out []Event
-	for sc.Scan() {
-		line := bytes.TrimSpace(sc.Bytes())
-		if len(line) == 0 {
-			continue
+	var buf []byte
+	for {
+		buf = buf[:0]
+		tooLarge := false
+		var readErr error
+		for {
+			frag, err := br.ReadSlice('\n')
+			if !tooLarge {
+				if len(buf)+len(frag) > MaxLineBytes {
+					if len(buf) > MaxRawBytes {
+						buf = buf[:MaxRawBytes]
+					}
+					need := MaxRawBytes - len(buf)
+					if need > 0 {
+						if need > len(frag) {
+							need = len(frag)
+						}
+						buf = append(buf, frag[:need]...)
+					}
+					tooLarge = true
+				} else {
+					buf = append(buf, frag...)
+				}
+			}
+			if err == bufio.ErrBufferFull {
+				continue
+			}
+			readErr = err
+			break
 		}
-		if len(line) > MaxLineBytes {
-			out = append(out, rawFallbackEvent(adapter.Provider(), "line_too_large", line[:MaxRawBytes], now()))
-			continue
+		line := bytes.TrimSpace(buf)
+		if tooLarge {
+			out = append(out, rawFallbackEvent(adapter.Provider(), "line_too_large", line, now()))
+		} else if len(line) > 0 {
+			evs, err := adapter.DecodeLine(line, now())
+			if err != nil {
+				out = append(out, rawFallbackEvent(adapter.Provider(), "decode_error", line, now()))
+			} else {
+				out = append(out, evs...)
+			}
 		}
-		evs, err := adapter.DecodeLine(line, now())
-		if err != nil {
-			out = append(out, rawFallbackEvent(adapter.Provider(), "decode_error", line, now()))
-			continue
+		if readErr == io.EOF {
+			return out, nil
 		}
-		out = append(out, evs...)
+		if readErr != nil {
+			return out, readErr
+		}
 	}
-	return out, sc.Err()
 }
