@@ -45,6 +45,11 @@ func (b studioBackend) Skills(ctx context.Context, identifiers bool) (json.RawMe
 	return json.RawMessage(body), err
 }
 
+func (b studioBackend) Schedules(ctx context.Context, identifiers bool) (json.RawMessage, error) {
+	body, err := b.api.schedulesBody(ctx, identifiers)
+	return json.RawMessage(body), err
+}
+
 func (b studioBackend) Snapshot(ctx context.Context) (json.RawMessage, error) {
 	return b.api.snapshotFor(ctx, true)
 }
