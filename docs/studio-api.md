@@ -20,8 +20,8 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/` | `Info` |
 | `/s/<segment>/api/v2/snapshot` | `Snapshot` |
 | `/s/<segment>/api/v2/events` | server-sent events (below) |
-| `/s/<segment>/api/v2/loops/<key>/prepare` | `POST`: prepare a loop change (`pause`, `stop`, `resume`, `follow_standard`, `own`), returns a review |
-| `/s/<segment>/api/v2/loops/<key>/confirm` | `POST`: carry out a reviewed loop change, once |
+| `/s/<segment>/api/v2/loops/<key>/prepare` | `POST`: prepare a loop change (`pause`, `stop`, `resume`, `archive`/`ignore`, `unarchive`/`unignore`, `follow_standard`, `own`), or a bulk change on `<key> = all` (`pause`, `stop`); returns a review |
+| `/s/<segment>/api/v2/loops/<key>/confirm` | `POST`: carry out a reviewed loop or bulk (`all`) change, once |
 | `/s/<segment>/api/v2/accounts/prepare` | `POST`: prepare an Accounts routing, personal reserve, quota refresh, or re-authentication action, returns a review |
 | `/s/<segment>/api/v2/accounts/confirm` | `POST`: carry out a reviewed Accounts action, once |
 | `/s/<segment>/api/v2/accounts/refresh` | `POST`: one-click read-only quota refresh for one account (strictly local person-only) |
@@ -230,7 +230,25 @@ Rules:
   `lowVolumes`, `criticalVolumes`, and `message`; and `notices`). `message` is
   empty when `level` is `ok` or `unknown`. No filesystem paths, hostnames, or
   secrets are included.
-- No paths, transcript text, prompt text, thread IDs or hold notes.
+- No paths, transcript text, prompt text, thread IDs or hold notes on default
+  reads.
+- **Loop detail fields (S5).** Each loop in `loops` may also carry additive
+  detail fields:
+  - `limits`: configured loop bounds (`label`, `phrase`, optional `used`, `max`,
+    `reached`, `unknown`, `effect`), covering send allowances, deadlines,
+    no-progress timeouts, new-conversation caps, and configured context handoff
+    thresholds; unknown bounds set `unknown: true` and never substitute zero.
+  - `buildFreshness`: daemon build vs installed build (`state`, `text`,
+    optional `detail`, `running`, `installed`, `switchedAt`), with private
+    host service commands stripped.
+  - `assignments`: active assignment summary (`availability`, optional
+    `coverage`, `revision`, `observedAt`, `recordedAt`, `counts`, `text`).
+  - `ignored`: `true` when the loop is archived/ignored (omitted otherwise).
+  - `repository`: local `?identifiers=1` and local embedded Studio only
+    (`path`, optional `paths` when multiple repositories are tracked, and
+    optional GitHub `url` when `pr_backlog.repo` is configured as a valid
+    `owner/repo` slug). Completely withheld on default `GET api/v2/snapshot`,
+    `GET api/v2/events`, Ask snapshots, and remote Studio snapshots/SSE streams.
 - Lists are capped; `omitted` says how many were left out.
 
 - **Work.** `work.items` has one entry per loop that is not archived, with
@@ -268,11 +286,14 @@ does today.
 Two steps, the same review and rules as the panel's existing changes.
 
 1. `POST api/v2/loops/<key>/prepare` with header `X-Keepgoing-Form: <Info.form>`
-   and body `{"action": "pause"}` (`pause`, `stop` or `resume`). Returns
-   `{"schemaVersion": 2, "preview": Preview}` or, when refused,
-   `{"schemaVersion": 2, "result": Result}`.
+   and body `{"action": "pause"}` (`pause`, `stop`, `resume`, `archive`,
+   `unarchive`, or the aliases `ignore` / `unignore`). Pass `<key> = all` with
+   `{"action": "pause"}` or `{"action": "stop"}` to review pausing or stopping
+   every eligible loop at once. Returns `{"schemaVersion": 2, "preview": Preview}`
+   or, when refused, `{"schemaVersion": 2, "result": Result}`.
 2. `POST api/v2/loops/<key>/confirm` with header
-   `X-Keepgoing-Form: <Preview.form>` and the same body. Returns
+   `X-Keepgoing-Form: <Preview.form>` and the same body (for `stop`, optional
+   `"lanes": true|false` when offered by the preview). Returns
    `{"schemaVersion": 2, "result": Result}`.
 
 `Preview` has `action`, `key`, `title`, `lines` (each line a list of parts:
@@ -286,8 +307,19 @@ Who may do what:
 
 | Action | Any session | A person's session on a panel a person started |
 | --- | --- | --- |
-| pause, stop | yes | yes |
+| pause, stop (single loop or `all`) | yes | yes |
 | resume ("approve" in the Needs-you list) | no | yes |
+| archive / unarchive (`ignore` / `unignore`) | no | yes |
+
+`archive` / `unarchive` (`ignore` / `unignore`) reuse the existing archive
+plumbing (`archive.json`), require `--allow-changes` (`Info.changes: "all"`), a
+local person-opened Studio session (`person: true`), and the `X-Keepgoing-Form`
+CSRF header, and return `403` on controls-only, read-only, BB-thread,
+supervised-loop, `--studio-dir`, and remote Studio sessions. Bulk `pause` and
+`stop` on `all` follow the same remote session policy as single-loop `pause` and
+`stop` (authenticated remote session plus `X-Looptender-Form`, audited to
+`remote-audit.jsonl`, available on both `/api/v2/loops/all/...` and
+`/api/loops/all/...`).
 
 A resume is refused, as `client resume` refuses it, for a loop whose own
 conversation, or anything its supervisor started, asks to clear its hold. The

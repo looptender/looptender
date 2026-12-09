@@ -639,6 +639,10 @@ func (d *dockReader) readLoop(ctx context.Context, dir string, entry registry.En
 		return in
 	}
 	if cfg := validated[entry.ID]; cfg != nil {
+		in.Repositories = studioLoopReposOf(cfg)
+		if cfg.Loop.PRBacklog != nil {
+			in.RepoSlug = strings.TrimSpace(cfg.Loop.PRBacklog.Repo)
+		}
 		in.Chain = &dockChainInput{Primary: cfg.Loop.PrimaryCandidate(), Standard: cfg.Loop.FollowsStandard(), FailoverOn: cfg.Loop.Errors.FailoverOn, SwitchBack: cfg.Loop.SwitchBack.Enabled, TimingOn: cfg.Loop.TimingActive()}
 		if cfg.Loop.Timing != nil {
 			in.Chain.TimingSteps = cfg.Loop.Timing.Steps

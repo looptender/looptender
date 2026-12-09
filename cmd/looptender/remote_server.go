@@ -32,6 +32,9 @@ const (
 type remoteForm struct {
 	session, key, action, id, loop, digest, challenge string
 	expires                                           time.Time
+	stop                                              *stopChoices
+	group                                             []panelGroupTarget
+	names                                             map[string]string
 }
 
 type remoteServer struct {
@@ -46,8 +49,10 @@ type remoteServer struct {
 	now       func() time.Time
 	ctx       context.Context
 
-	review func(ctx context.Context, key, action string, now time.Time) (panelReviewed, *panelResult)
-	apply  func(ctx context.Context, id, action, expect string) clientHoldReport
+	review      func(ctx context.Context, key, action string, now time.Time) (panelReviewed, *panelResult)
+	apply       func(ctx context.Context, id, action, expect string) clientHoldReport
+	reviewGroup func(ctx context.Context, action string, now time.Time) (panelGroupReviewed, *panelResult)
+	applyGroup  func(ctx context.Context, action string, targets []panelGroupTarget, names map[string]string, lanes bool) panelGroupResult
 
 	mu              sync.Mutex
 	forms           map[string]remoteForm
@@ -74,7 +79,7 @@ func (b remoteStudioBackend) Schedules(ctx context.Context, _ bool) (json.RawMes
 }
 
 func (b remoteStudioBackend) Subscribe(ctx context.Context) (<-chan json.RawMessage, error) {
-	return studioBackend{studioMemory: b.studioMemory, api: b.api}.Subscribe(ctx)
+	return b.api.subscribe(ctx, false)
 }
 
 func (remoteStudioBackend) Prepare(context.Context, string, string, json.RawMessage, string) (json.RawMessage, error) {
@@ -107,6 +112,12 @@ func newRemoteServer(ctx context.Context, svc *remote.Service, t remoteTransport
 	}
 	s.apply = func(ctx context.Context, id, action, expect string) clientHoldReport {
 		return panelApply(ctx, registryDir, id, action, remoteOrigin, "", expect, holdOptions{})
+	}
+	s.reviewGroup = func(ctx context.Context, action string, now time.Time) (panelGroupReviewed, *panelResult) {
+		return panelGroupReview(ctx, registryDir, reader, action, now)
+	}
+	s.applyGroup = func(ctx context.Context, action string, targets []panelGroupTarget, names map[string]string, lanes bool) panelGroupResult {
+		return panelGroupApply(ctx, registryDir, action, remoteOrigin, "", targets, names, lanes)
 	}
 	return s, nil
 }
@@ -374,8 +385,11 @@ func (s *remoteServer) post(w http.ResponseWriter, r *http.Request, peer remote.
 			return
 		}
 		remoteJSON(w, http.StatusOK, map[string]string{"outcome": "revoked"})
-	case strings.HasPrefix(path, "/api/loops/"):
-		rest := strings.TrimPrefix(path, "/api/loops/")
+	case strings.HasPrefix(path, "/api/loops/") || strings.HasPrefix(path, "/api/v2/loops/"):
+		rest := strings.TrimPrefix(path, "/api/v2/loops/")
+		if rest == path {
+			rest = strings.TrimPrefix(path, "/api/loops/")
+		}
 		key, step, ok := strings.Cut(rest, "/")
 		if !ok || key == "" || strings.Contains(step, "/") {
 			remoteRefuse(w, http.StatusNotFound, "refused")
@@ -438,7 +452,7 @@ func (s *remoteServer) prepare(w http.ResponseWriter, r *http.Request, peer remo
 		remoteRefuse(w, http.StatusBadRequest, "refused")
 		return
 	}
-	if !remoteActionAllowed(q.Action) {
+	if !remoteActionAllowed(q.Action) || (key == panelGroupKey && !panelGroupActions[q.Action]) {
 		s.svc.Record(remote.AuditEntry{Action: q.Action, Loop: key, Device: device, Login: peer.Login, Outcome: "refused", Reason: "not available remotely"})
 		remoteRefuse(w, http.StatusForbidden, "This is not available from a remote device. Nothing was changed.")
 		return
@@ -446,6 +460,30 @@ func (s *remoteServer) prepare(w http.ResponseWriter, r *http.Request, peer remo
 	ctx, cancel := context.WithTimeout(s.ctx, panelChangeTimeout)
 	defer cancel()
 	now := s.now().UTC()
+	if key == panelGroupKey {
+		g, refused := s.reviewGroup(ctx, q.Action, now)
+		if refused != nil {
+			remoteJSON(w, http.StatusOK, remotePrepareReply{Result: refused})
+			return
+		}
+		value, err := panelRandom(32)
+		if err != nil {
+			remoteRefuse(w, http.StatusInternalServerError, "A review could not be prepared. Nothing was changed.")
+			return
+		}
+		f := remoteForm{session: sess.ID, key: panelGroupKey, action: q.Action, expires: g.preview.ExpiresAt, stop: g.preview.Stop, names: map[string]string{}}
+		for _, it := range g.items {
+			if it.Fits {
+				f.group = append(f.group, panelGroupTarget{Key: it.Key, Digest: it.digest, Lanes: it.lanes(), Now: it.now()})
+				f.names[it.Key] = it.Name
+			}
+		}
+		p := g.preview
+		p.Form = value
+		s.keep(value, f)
+		remoteJSON(w, http.StatusOK, remotePrepareReply{Form: value, Preview: &p})
+		return
+	}
 	rv, refused := s.review(ctx, key, q.Action, now)
 	if refused != nil {
 		remoteJSON(w, http.StatusOK, remotePrepareReply{Result: refused})
@@ -509,6 +547,7 @@ func (s *remoteServer) take(value string) (remoteForm, bool) {
 type remoteConfirmRequest struct {
 	Action     string          `json:"action"`
 	Form       string          `json:"form"`
+	Lanes      bool            `json:"lanes,omitempty"`
 	Challenge  string          `json:"challenge,omitempty"`
 	Credential json.RawMessage `json:"credential,omitempty"`
 }
@@ -517,16 +556,30 @@ var errRemoteReviewAgain = errors.New("This review was already used, expired, or
 
 func (s *remoteServer) confirm(w http.ResponseWriter, r *http.Request, peer remote.Peer, sess *remote.Session, key, device string) {
 	var q remoteConfirmRequest
-	if readRemoteBody(r, &q) != nil {
+	if readRemoteBody(r, &q) != nil || (q.Lanes && q.Action != "stop") {
 		remoteRefuse(w, http.StatusBadRequest, "refused")
 		return
 	}
 	f, ok := s.take(q.Form)
 	audit := remote.AuditEntry{Action: q.Action, Loop: key, Device: device, Login: peer.Login}
-	if !ok || f.session != sess.ID || f.key != key || f.action != q.Action || !s.now().Before(f.expires) || !remoteActionAllowed(q.Action) {
+	if !ok || f.session != sess.ID || f.key != key || f.action != q.Action || !s.now().Before(f.expires) || !remoteActionAllowed(q.Action) || (key == panelGroupKey && (!panelGroupActions[q.Action] || !f.stop.offers(holdOptions{Lanes: q.Lanes}))) {
 		audit.Outcome, audit.Reason = "refused", "review again"
 		s.svc.Record(audit)
 		remoteJSON(w, http.StatusOK, remotePrepareReply{Result: &panelResult{Outcome: "review_again", Text: errRemoteReviewAgain.Error(), Retry: true}})
+		return
+	}
+	if key == panelGroupKey {
+		ctx, cancel := context.WithTimeout(s.ctx, panelChangeTimeout)
+		defer cancel()
+		g := s.applyGroup(ctx, q.Action, f.group, f.names, q.Lanes)
+		s.reader.forget()
+		res := panelResult{Outcome: g.Outcome, Text: g.Text, Retry: g.Retry, Lines: g.Lines}
+		audit.Outcome = res.Outcome
+		if res.Outcome != "done" {
+			audit.Reason = cutRunes(res.Text, 200)
+		}
+		s.svc.Record(audit)
+		remoteJSON(w, http.StatusOK, remotePrepareReply{Result: &res})
 		return
 	}
 	if remote.NeedFor(q.Action) == remote.NeedPasskey {

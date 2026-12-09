@@ -255,11 +255,19 @@ func (c *panelChanges) nonPersonSessionReason(session string) string {
 
 func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, session string) {
 	if c.controlsOnly {
-		for _, p := range []string{panelAccountUsagePrefix, panelSendAllowancePrefix, panelAccountConnectPrefix, panelRoutesPrefix, panelAccountSelectionPrefix, panelAccountQuotaPrefix, panelAccountCheckPrefix, panelAccountRemovePrefix, panelAccountOrderPrefix, studioAccountsPrefix, studioLoopRoutesPrefix, studioSchedulesPrefix, studioSettingsPrefix} {
+		for _, p := range []string{panelAccountUsagePrefix, panelSendAllowancePrefix, panelAccountConnectPrefix, panelRoutesPrefix, panelAccountSelectionPrefix, panelAccountQuotaPrefix, panelAccountCheckPrefix, panelAccountRemovePrefix, panelAccountOrderPrefix, studioAccountsPrefix, studioLoopRoutesPrefix, studioLoopArchivePrefix, studioSchedulesPrefix, studioSettingsPrefix} {
 			if strings.HasPrefix(rest, p) {
-				if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) || strings.HasPrefix(rest, studioSchedulesPrefix) || strings.HasPrefix(rest, studioSettingsPrefix) {
-					if reason := c.nonPersonSessionReason(session); reason != "" {
+				if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) || strings.HasPrefix(rest, studioLoopArchivePrefix) || strings.HasPrefix(rest, studioSchedulesPrefix) || strings.HasPrefix(rest, studioSettingsPrefix) {
+					if !c.isPersonStudioSession(session) {
+						reason := c.nonPersonSessionReason(session)
+						if reason == "" {
+							reason = "this Studio session does not carry person authority; open Studio from a plain terminal or relaunch LooptenderMenu from Finder"
+						}
 						http.Error(w, "refused: "+reason, http.StatusForbidden)
+						return
+					}
+					if strings.HasPrefix(rest, studioLoopArchivePrefix) {
+						http.Error(w, "refused: this Studio session only allows loop controls (pause, stop, resume); restart with looptender panel --allow-changes --studio to archive or ignore loops", http.StatusForbidden)
 						return
 					}
 					if strings.HasPrefix(rest, studioSettingsPrefix) {
@@ -338,6 +346,10 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 	}
 	if strings.HasPrefix(rest, studioLoopRoutesPrefix) {
 		c.serveStudioLoopRoute(w, r, rest, session)
+		return
+	}
+	if strings.HasPrefix(rest, studioLoopArchivePrefix) {
+		c.serveStudioLoopArchive(w, r, rest, session)
 		return
 	}
 	if strings.HasPrefix(rest, studioSchedulesPrefix) {
@@ -966,4 +978,40 @@ func entryHoldClearer(entry registry.Entry, caller string) error {
 		return nil
 	}
 	return checkHoldClearer(cfg, caller)
+}
+
+func (c *panelChanges) serveStudioLoopArchive(w http.ResponseWriter, r *http.Request, rest, session string) {
+	if !c.isPersonStudioSession(session) {
+		reason := c.nonPersonSessionReason(session)
+		if reason == "" {
+			reason = "this Studio session does not carry person authority; open Studio from a plain terminal or relaunch LooptenderMenu from Finder"
+		}
+		http.Error(w, "refused: "+reason, http.StatusForbidden)
+		return
+	}
+	key, step, ok := strings.Cut(strings.TrimPrefix(rest, studioLoopArchivePrefix), "/")
+	if !ok || !panelKeyPattern.MatchString(key) || (step != "prepare" && step != "confirm") || r.Method != http.MethodPost {
+		http.NotFound(w, r)
+		return
+	}
+	req, ok := panelReadAction(http.MaxBytesReader(w, r.Body, panelMaxBody))
+	if !ok || !studioArchiveAction[req.Action] {
+		http.Error(w, "refused", http.StatusBadRequest)
+		return
+	}
+	value := r.Header.Get(panelFormHeader)
+	var reply panelChangeReply
+	if step == "prepare" {
+		want := c.prepareValue(session)
+		if len(value) != len(want) || subtle.ConstantTimeCompare([]byte(value), []byte(want)) != 1 {
+			http.Error(w, "refused", http.StatusForbidden)
+			return
+		}
+		reply = c.prepare(session, key, req.Action)
+	} else {
+		reply = c.confirm(session, key, req.Action, value, holdOptions{})
+	}
+	reply.SchemaVersion = studioSchemaVersion
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(reply)
 }

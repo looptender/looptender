@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -19,28 +20,33 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/accountuse"
+	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
 )
 
 const (
-	studioAPIPrefix        = "api/v2/"
-	studioSnapshotPath     = "api/v2/snapshot"
-	studioEventsPath       = "api/v2/events"
-	studioLoopsPrefix      = "api/v2/loops/"
-	studioAccountsPrefix   = "api/v2/accounts/"
-	studioLoopRoutesPrefix = "api/v2/loop-routes/"
-	studioPagePrefix       = "studio/"
-	studioOpenKey          = "studio"
-	studioSchemaVersion    = 2
-	studioMaxStreams       = 8
-	studioKeepAlive        = 25 * time.Second
-	studioCacheFor         = 2 * time.Second
-	studioMaxLanes         = 20
-	studioMaxAccounts      = 32
-	studioMaxWindows       = 8
+	studioAPIPrefix         = "api/v2/"
+	studioSnapshotPath      = "api/v2/snapshot"
+	studioEventsPath        = "api/v2/events"
+	studioLoopsPrefix       = "api/v2/loops/"
+	studioAccountsPrefix    = "api/v2/accounts/"
+	studioLoopRoutesPrefix  = "api/v2/loop-routes/"
+	studioLoopArchivePrefix = "api/v2/loop-archive/"
+	studioPagePrefix        = "studio/"
+	studioOpenKey           = "studio"
+	studioSchemaVersion     = 2
+	studioMaxStreams        = 8
+	studioKeepAlive         = 25 * time.Second
+	studioCacheFor          = 2 * time.Second
+	studioMaxLanes          = 20
+	studioMaxAccounts       = 32
+	studioMaxWindows        = 8
 )
 
 var studioAction = map[string]bool{"pause": true, "stop": true, "resume": true}
+var studioArchiveAction = map[string]bool{"archive": true, "unarchive": true}
 var studioLoopRouteAction = map[string]bool{"follow_standard": true, "own": true}
+var studioActionAlias = map[string]string{"ignore": "archive", "unignore": "unarchive"}
 
 type studioSummary struct {
 	Loops    int `json:"loops"`
@@ -83,27 +89,67 @@ type studioSends struct {
 	Max  int64 `json:"max"`
 }
 
+type studioLoopLimit struct {
+	Label   string `json:"label"`
+	Phrase  string `json:"phrase"`
+	Used    *int64 `json:"used,omitempty"`
+	Max     *int64 `json:"max,omitempty"`
+	Reached bool   `json:"reached,omitempty"`
+	Unknown bool   `json:"unknown,omitempty"`
+	Effect  string `json:"effect,omitempty"`
+}
+
+type studioBuildFreshness struct {
+	State      string     `json:"state"`
+	Text       string     `json:"text"`
+	Detail     string     `json:"detail,omitempty"`
+	Running    string     `json:"running,omitempty"`
+	Installed  string     `json:"installed,omitempty"`
+	SwitchedAt *time.Time `json:"switchedAt,omitempty"`
+}
+
+type studioAssignments struct {
+	Availability string                    `json:"availability"`
+	Coverage     string                    `json:"coverage,omitempty"`
+	Revision     uint64                    `json:"revision,omitempty"`
+	ObservedAt   *time.Time                `json:"observedAt,omitempty"`
+	RecordedAt   *time.Time                `json:"recordedAt,omitempty"`
+	Counts       *control.AssignmentCounts `json:"counts,omitempty"`
+	Text         string                    `json:"text,omitempty"`
+}
+
+type studioRepository struct {
+	Path  string   `json:"path,omitempty"`
+	Paths []string `json:"paths,omitempty"`
+	URL   string   `json:"url,omitempty"`
+}
+
 type studioLoop struct {
-	Key          string       `json:"key"`
-	Name         string       `json:"name"`
-	State        string       `json:"state"`
-	Phrase       string       `json:"phrase"`
-	Reason       string       `json:"reason"`
-	NeedsYou     bool         `json:"needsYou"`
-	Provider     string       `json:"provider,omitempty"`
-	ProviderName string       `json:"providerName,omitempty"`
-	Model        string       `json:"model,omitempty"`
-	Account      string       `json:"account,omitempty"`
-	CheckedAt    *time.Time   `json:"checkedAt,omitempty"`
-	Supervisor   string       `json:"supervisor"`
-	Can          []string     `json:"can"`
-	RouteMode    string       `json:"routeMode,omitempty"`
-	RouteCan     []string     `json:"routeCan,omitempty"`
-	Sends        *studioSends `json:"sends,omitempty"`
-	UsageBurn    string       `json:"usageBurn,omitempty"`
-	Lanes        studioLanes  `json:"lanes"`
-	Inactive     bool         `json:"inactive"`
-	Archived     bool         `json:"archived"`
+	Key            string                `json:"key"`
+	Name           string                `json:"name"`
+	State          string                `json:"state"`
+	Phrase         string                `json:"phrase"`
+	Reason         string                `json:"reason"`
+	NeedsYou       bool                  `json:"needsYou"`
+	Provider       string                `json:"provider,omitempty"`
+	ProviderName   string                `json:"providerName,omitempty"`
+	Model          string                `json:"model,omitempty"`
+	Account        string                `json:"account,omitempty"`
+	CheckedAt      *time.Time            `json:"checkedAt,omitempty"`
+	Supervisor     string                `json:"supervisor"`
+	Can            []string              `json:"can"`
+	RouteMode      string                `json:"routeMode,omitempty"`
+	RouteCan       []string              `json:"routeCan,omitempty"`
+	Sends          *studioSends          `json:"sends,omitempty"`
+	Limits         []studioLoopLimit     `json:"limits,omitempty"`
+	BuildFreshness *studioBuildFreshness `json:"buildFreshness,omitempty"`
+	Assignments    *studioAssignments    `json:"assignments,omitempty"`
+	Repository     *studioRepository     `json:"repository,omitempty"`
+	UsageBurn      string                `json:"usageBurn,omitempty"`
+	Lanes          studioLanes           `json:"lanes"`
+	Inactive       bool                  `json:"inactive"`
+	Archived       bool                  `json:"archived"`
+	Ignored        bool                  `json:"ignored,omitempty"`
 }
 
 type studioBurn struct {
@@ -191,6 +237,173 @@ func studioSendsOf(l dockLoop) *studioSends {
 	return nil
 }
 
+func studioLoopLimitsOf(l dockLoop) []studioLoopLimit {
+	var out []studioLoopLimit
+	for _, lim := range l.Limits {
+		if lim.Label == "" {
+			continue
+		}
+		out = append(out, studioLoopLimit{
+			Label:   lim.Label,
+			Phrase:  lim.Phrase,
+			Used:    lim.Used,
+			Max:     lim.Max,
+			Reached: lim.Reached,
+			Unknown: lim.Unknown,
+			Effect:  lim.Effect,
+		})
+	}
+	if l.contextLimit != nil {
+		out = append(out, *l.contextLimit)
+	}
+	return out
+}
+
+func studioContextLimitOf(st *statusOut) *studioLoopLimit {
+	if st == nil || st.ContextHandoff == nil || !st.ContextHandoff.Configured || st.ContextHandoff.ThresholdTokens <= 0 {
+		return nil
+	}
+	h := st.ContextHandoff
+	max := h.ThresholdTokens
+	lim := &studioLoopLimit{
+		Label:   "Context handoff threshold",
+		Phrase:  h.Text,
+		Max:     &max,
+		Reached: h.Propose,
+	}
+	if st.ContextWindow.UsedTokens != nil {
+		used := *st.ContextWindow.UsedTokens
+		lim.Used = &used
+	} else if h.UsedTokens > 0 {
+		used := h.UsedTokens
+		lim.Used = &used
+	} else {
+		lim.Unknown = true
+	}
+	return lim
+}
+
+func studioBuildFreshnessOf(f *buildFreshness) *studioBuildFreshness {
+	if f == nil {
+		return nil
+	}
+	p := f.public()
+	if p == nil || p.State == "" {
+		return nil
+	}
+	return &studioBuildFreshness{
+		State:      p.State,
+		Text:       p.Text,
+		Detail:     p.Detail,
+		Running:    p.Running,
+		Installed:  p.Installed,
+		SwitchedAt: p.SwitchedAt,
+	}
+}
+
+func studioAssignmentsOf(a dockAssignments) *studioAssignments {
+	if a.Availability == "" {
+		return nil
+	}
+	return &studioAssignments{
+		Availability: a.Availability,
+		Coverage:     a.Coverage,
+		Revision:     a.Revision,
+		ObservedAt:   a.ObservedAt,
+		RecordedAt:   a.RecordedAt,
+		Counts:       a.Counts,
+		Text:         a.Text,
+	}
+}
+
+func studioLoopReposOf(cfg *config.Config) []string {
+	if cfg == nil {
+		return nil
+	}
+	var out []string
+	seen := map[string]bool{}
+	add := func(p string) {
+		if !filepath.IsAbs(p) {
+			return
+		}
+		clean := filepath.Clean(p)
+		if !seen[clean] {
+			seen[clean] = true
+			out = append(out, clean)
+		}
+	}
+	for _, r := range cfg.Loop.Progress.Repositories {
+		add(r)
+	}
+	if len(out) > 0 {
+		return out
+	}
+	if cfg.Loop.Claude != nil {
+		add(cfg.Loop.Claude.Workdir)
+	}
+	if cfg.Loop.Codex != nil {
+		add(cfg.Loop.Codex.Workdir)
+	}
+	if cfg.Loop.Cursor != nil {
+		add(cfg.Loop.Cursor.Workdir)
+	}
+	if cfg.Loop.Antigravity != nil {
+		add(cfg.Loop.Antigravity.Workdir)
+	}
+	return out
+}
+
+func studioValidRepoSlug(slug string) bool {
+	if len(slug) == 0 || len(slug) > 200 {
+		return false
+	}
+	owner, name, ok := strings.Cut(slug, "/")
+	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
+		return false
+	}
+	validPart := func(s string) bool {
+		if s == "." || s == ".." {
+			return false
+		}
+		for i := 0; i < len(s); i++ {
+			c := s[i]
+			if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-') {
+				return false
+			}
+		}
+		return true
+	}
+	return validPart(owner) && validPart(name)
+}
+
+func studioLoopRepositoryOf(l dockLoop, identifiers bool) *studioRepository {
+	if !identifiers {
+		return nil
+	}
+	home, _ := os.UserHomeDir()
+	var paths []string
+	for _, p := range l.repositories {
+		if trimmed := strings.TrimSpace(p); trimmed != "" {
+			paths = append(paths, studioHomePath(trimmed, home))
+		}
+	}
+	var repoURL string
+	if slug := strings.TrimSpace(l.repoSlug); studioValidRepoSlug(slug) {
+		repoURL = "https://github.com/" + slug
+	}
+	if len(paths) == 0 && repoURL == "" {
+		return nil
+	}
+	repo := &studioRepository{URL: repoURL}
+	if len(paths) > 0 {
+		repo.Path = paths[0]
+		if len(paths) > 1 {
+			repo.Paths = paths
+		}
+	}
+	return repo
+}
+
 func studioCan(can []string) []string {
 	out := []string{}
 	for _, a := range can {
@@ -246,7 +459,10 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	for _, l := range r.Loops {
 		row := studioLoop{Key: l.Key, Name: studioLoopName(l), State: l.State, Phrase: l.Phrase, Reason: l.Detail, NeedsYou: needs[l.Key],
 			Provider: l.Provider, ProviderName: studioProviderName(l.Provider), Model: l.Model, Account: accountOf[l.Name], CheckedAt: l.LastCheck.At, Supervisor: l.Supervisor,
-			Can: studioCan(l.Can), RouteMode: studioLoopRouteMode(l), RouteCan: studioLoopRouteCan(l), Sends: studioSendsOf(l), Inactive: l.Inactive, Archived: l.Archived != nil}
+			Can: studioCan(l.Can), RouteMode: studioLoopRouteMode(l), RouteCan: studioLoopRouteCan(l), Sends: studioSendsOf(l),
+			Limits: studioLoopLimitsOf(l), BuildFreshness: studioBuildFreshnessOf(l.BuildFreshness), Assignments: studioAssignmentsOf(l.Assignments),
+			Repository: studioLoopRepositoryOf(l, r.Identifiers),
+			Inactive:   l.Inactive, Archived: l.Archived != nil, Ignored: l.Archived != nil}
 		if w := l.Waiting; w != nil && w.Reason != "" {
 			row.Reason = w.Reason
 		}
@@ -759,7 +975,7 @@ func (s *studioAPI) servePage(w http.ResponseWriter, r *http.Request, name strin
 func studioChangePath(r *http.Request, rest string) (string, bool) {
 	tail := strings.TrimPrefix(rest, studioLoopsPrefix)
 	key, step, ok := strings.Cut(tail, "/")
-	if !ok || !panelKeyPattern.MatchString(key) || (step != "prepare" && step != "confirm") {
+	if !ok || !(panelKeyPattern.MatchString(key) || key == panelGroupKey) || (step != "prepare" && step != "confirm") {
 		return "", false
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, panelMaxBody+1))
@@ -771,6 +987,35 @@ func studioChangePath(r *http.Request, rest string) (string, bool) {
 	}
 	if json.Unmarshal(body, &req) != nil {
 		return "", false
+	}
+	if key == panelGroupKey {
+		if !panelGroupActions[req.Action] {
+			return "", false
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		return panelChangesPrefix + panelGroupKey + "/" + step, true
+	}
+	if mapped, ok := studioActionAlias[req.Action]; ok || studioArchiveAction[req.Action] {
+		var strict struct {
+			Action string `json:"action"`
+		}
+		dec := json.NewDecoder(bytes.NewReader(body))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&strict) != nil || dec.Decode(&struct{}{}) != io.EOF {
+			return "", false
+		}
+		target := req.Action
+		if ok {
+			target = mapped
+		}
+		rewritten, err := json.Marshal(struct {
+			Action string `json:"action"`
+		}{Action: target})
+		if err != nil {
+			return "", false
+		}
+		r.Body = io.NopCloser(bytes.NewReader(rewritten))
+		return studioLoopArchivePrefix + key + "/" + step, true
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	if studioAction[req.Action] {
