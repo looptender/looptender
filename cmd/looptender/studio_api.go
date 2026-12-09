@@ -25,21 +25,22 @@ import (
 )
 
 const (
-	studioAPIPrefix        = "api/v2/"
-	studioSnapshotPath     = "api/v2/snapshot"
-	studioEventsPath       = "api/v2/events"
-	studioLoopsPrefix      = "api/v2/loops/"
-	studioAccountsPrefix   = "api/v2/accounts/"
-	studioLoopRoutesPrefix = "api/v2/loop-routes/"
-	studioPagePrefix       = "studio/"
-	studioOpenKey          = "studio"
-	studioSchemaVersion    = 2
-	studioMaxStreams       = 8
-	studioKeepAlive        = 25 * time.Second
-	studioCacheFor         = 2 * time.Second
-	studioMaxLanes         = 20
-	studioMaxAccounts      = 32
-	studioMaxWindows       = 8
+	studioAPIPrefix         = "api/v2/"
+	studioSnapshotPath      = "api/v2/snapshot"
+	studioEventsPath        = "api/v2/events"
+	studioLoopsPrefix       = "api/v2/loops/"
+	studioAccountsPrefix    = "api/v2/accounts/"
+	studioLoopRoutesPrefix  = "api/v2/loop-routes/"
+	studioLoopArchivePrefix = "api/v2/loop-archive/"
+	studioPagePrefix        = "studio/"
+	studioOpenKey           = "studio"
+	studioSchemaVersion     = 2
+	studioMaxStreams        = 8
+	studioKeepAlive         = 25 * time.Second
+	studioCacheFor          = 2 * time.Second
+	studioMaxLanes          = 20
+	studioMaxAccounts       = 32
+	studioMaxWindows        = 8
 )
 
 var studioAction = map[string]bool{"pause": true, "stop": true, "resume": true}
@@ -975,7 +976,7 @@ func studioChangePath(r *http.Request, rest string) (string, bool) {
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		return panelChangesPrefix + panelGroupKey + "/" + step, true
 	}
-	if mapped, ok := studioActionAlias[req.Action]; ok {
+	if mapped, ok := studioActionAlias[req.Action]; ok || studioArchiveAction[req.Action] {
 		var strict struct {
 			Action string `json:"action"`
 		}
@@ -984,17 +985,21 @@ func studioChangePath(r *http.Request, rest string) (string, bool) {
 		if dec.Decode(&strict) != nil || dec.Decode(&struct{}{}) != io.EOF {
 			return "", false
 		}
+		target := req.Action
+		if ok {
+			target = mapped
+		}
 		rewritten, err := json.Marshal(struct {
 			Action string `json:"action"`
-		}{Action: mapped})
+		}{Action: target})
 		if err != nil {
 			return "", false
 		}
 		r.Body = io.NopCloser(bytes.NewReader(rewritten))
-		return panelChangesPrefix + key + "/" + step, true
+		return studioLoopArchivePrefix + key + "/" + step, true
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
-	if studioAction[req.Action] || studioArchiveAction[req.Action] {
+	if studioAction[req.Action] {
 		return panelChangesPrefix + key + "/" + step, true
 	}
 	if studioLoopRouteAction[req.Action] {

@@ -296,10 +296,12 @@ Who may do what:
 | archive / unarchive (`ignore` / `unignore`) | no | yes |
 
 `archive` / `unarchive` (`ignore` / `unignore`) reuse the existing archive
-plumbing (`archive.json`), require a writable local person-opened session and
-CSRF header, and are refused on remote Studio (`403`). Bulk `pause` and `stop`
-on `all` follow the same remote session policy as single-loop `pause` and `stop`
-(authenticated remote session plus `X-Looptender-Form`, audited to
+plumbing (`archive.json`), require `--allow-changes` (`Info.changes: "all"`), a
+local person-opened Studio session (`person: true`), and the `X-Keepgoing-Form`
+CSRF header, and return `403` on controls-only, read-only, BB-thread,
+supervised-loop, `--studio-dir`, and remote Studio sessions. Bulk `pause` and
+`stop` on `all` follow the same remote session policy as single-loop `pause` and
+`stop` (authenticated remote session plus `X-Looptender-Form`, audited to
 `remote-audit.jsonl`, available on both `/api/v2/loops/all/...` and
 `/api/loops/all/...`).
 

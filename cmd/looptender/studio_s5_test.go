@@ -252,6 +252,41 @@ func TestStudioS5IgnoreAndUnignoreLocal(t *testing.T) {
 		return func(r *http.Request) { r.Header.Set(panelFormHeader, v) }
 	}
 
+	for _, action := range []string{"ignore", "unignore", "archive", "unarchive"} {
+		for _, step := range []string{"prepare", "confirm"} {
+			rec := wPerson.request(http.MethodPost, studioLoopsPrefix+key+"/"+step, `{"action":"`+action+`"}`, withForm(personInfo.Form))
+			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "--allow-changes") {
+				t.Errorf("controls-only %s %s must be 403 with --allow-changes reason: got %d %s", action, step, rec.Code, rec.Body)
+			}
+		}
+	}
+
+	wPerson.h.changes.controlsOnly = false
+
+	wPerson.h.changes.caller = "thr_example_owner"
+	for _, step := range []string{"prepare", "confirm"} {
+		if rec := wPerson.request(http.MethodPost, studioLoopsPrefix+key+"/"+step, `{"action":"ignore"}`, withForm(personInfo.Form)); rec.Code != http.StatusForbidden {
+			t.Errorf("BB-thread panel ignore %s must be 403: got %d %s", step, rec.Code, rec.Body)
+		}
+	}
+	wPerson.h.changes.caller = ""
+
+	wPerson.h.changes.supervised = true
+	for _, step := range []string{"prepare", "confirm"} {
+		if rec := wPerson.request(http.MethodPost, studioLoopsPrefix+key+"/"+step, `{"action":"archive"}`, withForm(personInfo.Form)); rec.Code != http.StatusForbidden {
+			t.Errorf("supervised-loop panel archive %s must be 403: got %d %s", step, rec.Code, rec.Body)
+		}
+	}
+	wPerson.h.changes.supervised = false
+
+	wPerson.h.state.filesServed = true
+	for _, step := range []string{"prepare", "confirm"} {
+		if rec := wPerson.request(http.MethodPost, studioLoopsPrefix+key+"/"+step, `{"action":"ignore"}`, withForm(personInfo.Form)); rec.Code != http.StatusForbidden {
+			t.Errorf("--studio-dir panel ignore %s must be 403: got %d %s", step, rec.Code, rec.Body)
+		}
+	}
+	wPerson.h.state.filesServed = false
+
 	if rec := w.request(http.MethodPost, studioLoopsPrefix+key+"/prepare", `{"action":"ignore"}`, withForm(nonPersonInfo.Form)); rec.Code != http.StatusForbidden {
 		t.Errorf("non-person ignore must be 403: got %d %s", rec.Code, rec.Body)
 	}
@@ -267,12 +302,12 @@ func TestStudioS5IgnoreAndUnignoreLocal(t *testing.T) {
 
 	rec = wPerson.request(http.MethodPost, studioLoopsPrefix+key+"/prepare", `{"action":"ignore"}`, withForm(personInfo.Form))
 	var prep panelChangeReply
-	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &prep) != nil || prep.Preview == nil || prep.Preview.Form == "" {
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &prep) != nil || prep.Preview == nil || prep.Preview.Form == "" || prep.SchemaVersion != studioSchemaVersion {
 		t.Fatalf("ignore prepare: %d %s", rec.Code, rec.Body)
 	}
 	rec = wPerson.request(http.MethodPost, studioLoopsPrefix+key+"/confirm", `{"action":"ignore"}`, withForm(prep.Preview.Form))
 	var conf panelChangeReply
-	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &conf) != nil || conf.Result == nil || conf.Result.Outcome != "done" {
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &conf) != nil || conf.Result == nil || conf.Result.Outcome != "done" || conf.SchemaVersion != studioSchemaVersion {
 		t.Fatalf("ignore confirm: %d %s", rec.Code, rec.Body)
 	}
 
@@ -323,6 +358,11 @@ func TestStudioS5IgnoreAndUnignoreLocal(t *testing.T) {
 	}
 	if found == nil || found.Archived || found.Ignored {
 		t.Fatalf("loop after unignore must have archived=false and ignored=false: %+v", found)
+	}
+
+	wPerson.h.changes = nil
+	if rec := wPerson.request(http.MethodPost, studioLoopsPrefix+key+"/prepare", `{"action":"ignore"}`, withForm(personInfo.Form)); rec.Code != http.StatusForbidden {
+		t.Errorf("read-only panel ignore must be 403: got %d %s", rec.Code, rec.Body)
 	}
 }
 
