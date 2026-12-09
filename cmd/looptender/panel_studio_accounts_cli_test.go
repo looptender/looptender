@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -188,6 +189,12 @@ func TestStudioAccountsReauthFlowStatusCancelAndRace(t *testing.T) {
 	if prepReply.Preview.Action != studioActionAccountReauth || prepReply.Preview.Key != hCodex || prepReply.Preview.AttemptID == "" {
 		t.Fatalf("reauth preview = %+v", prepReply.Preview)
 	}
+	if !strings.Contains(prepReply.Preview.Summary, "codex-b") || !strings.Contains(prepReply.Preview.Summary, "codex-cli login") {
+		t.Fatalf("reauth preview summary = %q", prepReply.Preview.Summary)
+	}
+	if len(prepReply.Preview.Lines) != 1 || len(prepReply.Preview.Details) < 3 {
+		t.Fatalf("reauth preview should keep lines concise and move caveats to details: lines=%d details=%d", len(prepReply.Preview.Lines), len(prepReply.Preview.Details))
+	}
 	linesText := fmt.Sprintf("%+v", prepReply.Preview.Lines)
 	if !strings.Contains(linesText, "Reviewed CLI context:") || !strings.Contains(linesText, "codex-cli login") {
 		t.Fatalf("reauth preview missing CLI context/command: %s", linesText)
@@ -231,10 +238,22 @@ func TestStudioAccountsReauthFlowStatusCancelAndRace(t *testing.T) {
 	}
 	wg.Wait()
 
+	statusRec := w.request(http.MethodPost, studioAccountsPrefix+"reauth/status", statusBody, withForm(info.Form))
+	var statusReply panelChangeReply
+	if statusRec.Code != http.StatusOK || json.Unmarshal(statusRec.Body.Bytes(), &statusReply) != nil || statusReply.Connect == nil {
+		t.Fatalf("reauth/status = %d %s", statusRec.Code, statusRec.Body)
+	}
+	if statusReply.Connect.SignInURL != "https://example.com/oauth/authorize?state=example" {
+		t.Fatalf("reauth/status signInURL = %q", statusReply.Connect.SignInURL)
+	}
+
 	cancelRec := w.request(http.MethodPost, studioAccountsPrefix+"reauth/cancel", statusBody, withForm(info.Form))
 	var cancelReply panelChangeReply
 	if cancelRec.Code != http.StatusOK || json.Unmarshal(cancelRec.Body.Bytes(), &cancelReply) != nil || cancelReply.Connect == nil || cancelReply.Connect.State != "cancelled" {
 		t.Fatalf("reauth/cancel: %d %s", cancelRec.Code, cancelRec.Body)
+	}
+	if cancelReply.Connect.SignInURL != "" {
+		t.Fatalf("reauth/cancel should clear signInURL, got %q", cancelReply.Connect.SignInURL)
 	}
 	close(release)
 	if connectCalls.Load() != 1 {
@@ -276,6 +295,7 @@ func TestStudioAccountsCLIActionsNonPerson403(t *testing.T) {
 			}{
 				{studioAccountsPrefix + "prepare", fmt.Sprintf(`{"action":"refresh_quota","account":%q}`, hCodex)},
 				{studioAccountsPrefix + "confirm", `{"action":"refresh_quota"}`},
+				{studioAccountsPrefix + "refresh", fmt.Sprintf(`{"account":%q}`, hCodex)},
 				{studioAccountsPrefix + "prepare", fmt.Sprintf(`{"action":"reauth","account":%q}`, hCodex)},
 				{studioAccountsPrefix + "confirm", `{"action":"reauth"}`},
 				{studioAccountsPrefix + "reauth/status", fmt.Sprintf(`{"account":%q,"attemptId":"0123456789abcdef0123456789abcdef"}`, hCodex)},
@@ -306,6 +326,7 @@ func TestStudioAccountsRemoteServerReturns403(t *testing.T) {
 	}{
 		{"/api/v2/accounts/prepare", map[string]string{"action": "refresh_quota", "account": "codex-b"}},
 		{"/api/v2/accounts/confirm", map[string]string{"action": "refresh_quota"}},
+		{"/api/v2/accounts/refresh", map[string]string{"account": "codex-b"}},
 		{"/api/v2/accounts/prepare", map[string]string{"action": "reauth", "account": "codex-b"}},
 		{"/api/v2/accounts/confirm", map[string]string{"action": "reauth"}},
 		{"/api/v2/accounts/reauth/status", map[string]string{"account": "codex-b", "attemptId": "0123456789abcdef0123456789abcdef"}},
@@ -315,5 +336,223 @@ func TestStudioAccountsRemoteServerReturns403(t *testing.T) {
 		if w.Code != http.StatusForbidden {
 			t.Fatalf("remote POST %s must return 403, got %d %s", tc.path, w.Code, w.Body.String())
 		}
+	}
+}
+
+func TestStudioAccountsDirectRefreshFlowAndReadOnly403(t *testing.T) {
+	w, _, _, hCodex, quotaCalls, admitCalls, connectCalls := setupStudioAccountCLIFixture(t, true, true)
+	withForm := func(v string) func(*http.Request) {
+		return func(r *http.Request) { r.Header.Set(panelFormHeader, v) }
+	}
+	infoRec := w.request(http.MethodGet, studioAPIPrefix, "", nil)
+	var info studioInfo
+	if infoRec.Code != http.StatusOK || json.Unmarshal(infoRec.Body.Bytes(), &info) != nil || !info.Person {
+		t.Fatalf("info: %d %s", infoRec.Code, infoRec.Body)
+	}
+	if rec := w.request(http.MethodGet, studioAccountsPrefix+"refresh", "", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("GET refresh = %d, want 404", rec.Code)
+	}
+	body := fmt.Sprintf(`{"account":%q}`, hCodex)
+	if rec := w.request(http.MethodPost, studioAccountsPrefix+"refresh", body, withForm("wrong-csrf")); rec.Code != http.StatusForbidden {
+		t.Fatalf("wrong CSRF = %d, want 403", rec.Code)
+	}
+	if rec := w.request(http.MethodPost, studioAccountsPrefix+"refresh", body, nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("missing CSRF = %d, want 403", rec.Code)
+	}
+	if rec := w.request(http.MethodPost, studioAccountsPrefix+"refresh", `{"account":"acct_unknown"}`, withForm(info.Form)); rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown account = %d, want 404", rec.Code)
+	}
+	if rec := w.request(http.MethodPost, studioAccountsPrefix+"refresh", fmt.Sprintf(`{"account":%q,"extra":"bad"}`, hCodex), withForm(info.Form)); rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown field = %d, want 400", rec.Code)
+	}
+	if quotaCalls.Load() != 0 {
+		t.Fatalf("guarded requests invoked quotaRun %d times", quotaCalls.Load())
+	}
+
+	okRec := w.request(http.MethodPost, studioAccountsPrefix+"refresh", body, withForm(info.Form))
+	var reply panelChangeReply
+	if okRec.Code != http.StatusOK || json.Unmarshal(okRec.Body.Bytes(), &reply) != nil || reply.Result == nil || reply.Result.Outcome != "done" {
+		t.Fatalf("POST refresh: %d %s", okRec.Code, okRec.Body)
+	}
+	if quotaCalls.Load() != 1 || admitCalls.Load() != 0 || connectCalls.Load() != 0 {
+		t.Fatalf("calls: quota=%d admit=%d connect=%d", quotaCalls.Load(), admitCalls.Load(), connectCalls.Load())
+	}
+
+	savedChanges := w.h.changes
+	w.h.changes = nil
+	if rec := w.request(http.MethodPost, studioAccountsPrefix+"refresh", body, withForm(info.Form)); rec.Code != http.StatusForbidden {
+		t.Fatalf("read-only POST refresh = %d, want 403", rec.Code)
+	}
+	w.h.changes = savedChanges
+}
+
+func TestStudioSnapshotAccountCanReauth(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("native executable admission unsupported on this platform")
+	}
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	t.Setenv("CHATGPT_ACCESS_TOKEN", "")
+	w, acctDir, _, _, _, _, _ := setupStudioAccountCLIFixture(t, true, true)
+	root := filepath.Dir(acctDir)
+	workDir := filepath.Join(root, "work")
+	nativeCodex := filepath.Join(root, "codex-native")
+	nativeMagic := []byte{0xcf, 0xfa, 0xed, 0xfe, 0, 0, 0, 0}
+	if runtime.GOOS == "linux" {
+		nativeMagic = []byte{0x7f, 'E', 'L', 'F', 0, 0, 0, 0}
+	}
+	if err := os.WriteFile(nativeCodex, nativeMagic, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	agyCLI := filepath.Join(root, "agy")
+	if err := os.WriteFile(agyCLI, nativeMagic, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	codexDir := filepath.Join(root, "codex-native-dir")
+	if err := os.MkdirAll(codexDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	err := accounts.Update(acctDir, func(f *accounts.File) error {
+		eCodexNative := accounts.NewEntry(*f, accounts.Entry{Label: "codex-native", Provider: "codex", Mode: "explicit_directory", Directory: codexDir, CLI: nativeCodex, Workdir: workDir}, "person", dockNow, []string{"HOME=/example"})
+		eAgy := accounts.NewEntry(*f, accounts.Entry{Label: "agy-inherited", Provider: "antigravity", Mode: "inherited", CLI: agyCLI, Workdir: workDir}, "person", dockNow, []string{"HOME=/example"})
+		eCursor := accounts.NewEntry(*f, accounts.Entry{Label: "cursor-ext", Provider: "cursor", Mode: "externally_managed"}, "person", dockNow, []string{"HOME=/example"})
+		f.Entries = append(f.Entries, eCodexNative, eAgy, eCursor)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.h.changes.reader.forget()
+
+	snapRec := w.request(http.MethodGet, studioSnapshotPath, "", nil)
+	if snapRec.Code != http.StatusOK {
+		t.Fatalf("snapshot: %d %s", snapRec.Code, snapRec.Body)
+	}
+	var snap studioSnapshot
+	if err := json.Unmarshal(snapRec.Body.Bytes(), &snap); err != nil {
+		t.Fatalf("unmarshal snapshot: %v", err)
+	}
+	byLabel := map[string]bool{}
+	for _, item := range snap.Accounts.Items {
+		byLabel[item.Label] = item.CanReauth
+	}
+	if !byLabel["codex-native"] {
+		t.Fatalf("codex-native canReauth = false, want true (%+v)", byLabel)
+	}
+	if byLabel["agy-inherited"] {
+		t.Fatalf("agy-inherited canReauth = true, want false (%+v)", byLabel)
+	}
+	if byLabel["cursor-ext"] {
+		t.Fatalf("cursor-ext canReauth = true, want false (%+v)", byLabel)
+	}
+	if byLabel["codex-b"] {
+		t.Fatalf("codex-b (shell script) canReauth = true, want false (%+v)", byLabel)
+	}
+}
+
+func TestExtractSignInURLValidationAndNoDiskLog(t *testing.T) {
+	good := []struct {
+		in   string
+		want string
+	}{
+		{"Open this link to sign in: https://claude.ai/oauth/authorize?code=example_123.", "https://claude.ai/oauth/authorize?code=example_123"},
+		{"Visit (https://auth.example.com/login?state=abc) in your browser", "https://auth.example.com/login?state=abc"},
+		{"https://accounts.example.com/device?user_code=ABCD-1234", "https://accounts.example.com/device?user_code=ABCD-1234"},
+	}
+	for _, tc := range good {
+		got, ok := extractSignInURL(tc.in)
+		if !ok || got != tc.want {
+			t.Fatalf("extractSignInURL(%q) = %q, %v; want %q, true", tc.in, got, ok, tc.want)
+		}
+	}
+	bad := []string{
+		"javascript:alert(1)",
+		"http://example.com/oauth/authorize",
+		"file:///etc/passwd",
+		"data:text/html,<script>alert(1)</script>",
+		"https://user:pass@example.com/oauth",
+		"https:///missing-host",
+		"not a url at all",
+		"",
+	}
+	for _, in := range bad {
+		if got, ok := extractSignInURL(in); ok {
+			t.Fatalf("extractSignInURL(%q) unexpectedly accepted %q", in, got)
+		}
+		if validateSignInURL(in) {
+			t.Fatalf("validateSignInURL(%q) unexpectedly accepted", in)
+		}
+	}
+
+	var seen []string
+	sc := &signInURLScanner{remaining: 4096, progress: func(u string) { seen = append(seen, u) }}
+	_, _ = sc.Write([]byte("Starting browser sign-in...\n"))
+	_, _ = sc.Write([]byte("javascript:alert(1) http://insecure.example.com\n"))
+	_, _ = sc.Write([]byte("Open https://claude.ai/oauth/authorize?state=example_token to continue.\n"))
+	_, _ = sc.Write([]byte("Second https://example.com/ignored\n"))
+	sc.flush()
+	if len(seen) != 1 || seen[0] != "https://claude.ai/oauth/authorize?state=example_token" {
+		t.Fatalf("scanner saw %v", seen)
+	}
+
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		return
+	}
+	w, acctDir, _, hCodex, _, _, _ := setupStudioAccountCLIFixture(t, true, true)
+	secretURL := "https://claude.ai/oauth/authorize?state=never_write_to_disk_example"
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	w.h.changes.connectRun = func(ctx context.Context, _ accounts.Entry, _ []string, progress func(string)) error {
+		progress(secretURL)
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		select {
+		case <-release:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	withForm := func(v string) func(*http.Request) {
+		return func(r *http.Request) { r.Header.Set(panelFormHeader, v) }
+	}
+	var info studioInfo
+	infoRec := w.request(http.MethodGet, studioAPIPrefix, "", nil)
+	if infoRec.Code != http.StatusOK || json.Unmarshal(infoRec.Body.Bytes(), &info) != nil {
+		t.Fatalf("info: %d %s", infoRec.Code, infoRec.Body)
+	}
+	prepRec := w.request(http.MethodPost, studioAccountsPrefix+"prepare", fmt.Sprintf(`{"action":"reauth","account":%q}`, hCodex), withForm(info.Form))
+	var prepReply panelChangeReply
+	if prepRec.Code != http.StatusOK || json.Unmarshal(prepRec.Body.Bytes(), &prepReply) != nil || prepReply.Preview == nil {
+		t.Fatalf("prepare: %d %s", prepRec.Code, prepRec.Body)
+	}
+	confRec := w.request(http.MethodPost, studioAccountsPrefix+"confirm", `{"action":"reauth"}`, withForm(prepReply.Preview.Form))
+	var confReply panelChangeReply
+	if confRec.Code != http.StatusOK || json.Unmarshal(confRec.Body.Bytes(), &confReply) != nil || confReply.Connect == nil {
+		t.Fatalf("confirm: %d %s", confRec.Code, confRec.Body)
+	}
+	<-started
+	statusRec := w.request(http.MethodPost, studioAccountsPrefix+"reauth/status", fmt.Sprintf(`{"account":%q,"attemptId":%q}`, hCodex, confReply.Connect.ID), withForm(info.Form))
+	var statusReply panelChangeReply
+	if statusRec.Code != http.StatusOK || json.Unmarshal(statusRec.Body.Bytes(), &statusReply) != nil || statusReply.Connect == nil || statusReply.Connect.SignInURL != secretURL {
+		t.Fatalf("status: %d %s", statusRec.Code, statusRec.Body)
+	}
+	_ = w.request(http.MethodPost, studioAccountsPrefix+"reauth/cancel", fmt.Sprintf(`{"account":%q,"attemptId":%q}`, hCodex, confReply.Connect.ID), withForm(info.Form))
+	close(release)
+
+	err := filepath.Walk(acctDir, func(path string, fi os.FileInfo, err error) error {
+		if err != nil || fi.IsDir() {
+			return nil
+		}
+		raw, rerr := os.ReadFile(path)
+		if rerr == nil && strings.Contains(string(raw), "never_write_to_disk_example") {
+			t.Errorf("sign-in URL leaked to disk in %s", path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

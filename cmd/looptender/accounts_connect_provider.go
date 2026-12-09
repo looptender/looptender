@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
@@ -76,7 +77,7 @@ func accountConnectProvider(ctx context.Context, e accounts.Entry, env []string,
 		return errConnectProtocol
 	}
 	if e.Provider == "claude-code" {
-		return accountConnectClaude(ctx, e, env)
+		return accountConnectClaude(ctx, e, env, progress)
 	}
 	if e.Provider == "codex" {
 		return accountConnectCodex(ctx, e, env, progress)
@@ -84,7 +85,88 @@ func accountConnectProvider(ctx context.Context, e accounts.Entry, env []string,
 	return errConnectProtocol
 }
 
-func accountConnectClaude(ctx context.Context, e accounts.Entry, env []string) error {
+func validateSignInURL(raw string) bool {
+	if len(raw) == 0 || len(raw) > 8192 || strings.ContainsAny(raw, "\r\n\x00 \t") {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.Hostname() == "" || u.User != nil {
+		return false
+	}
+	return true
+}
+
+func extractSignInURL(text string) (string, bool) {
+	for _, field := range strings.Fields(text) {
+		idx := strings.Index(field, "https://")
+		if idx < 0 {
+			continue
+		}
+		candidate := field[idx:]
+		candidate = strings.TrimRight(candidate, ".,;)]}>'\"")
+		if validateSignInURL(candidate) {
+			return candidate, true
+		}
+	}
+	return "", false
+}
+
+type signInURLScanner struct {
+	mu        sync.Mutex
+	remaining int
+	exceeded  bool
+	found     bool
+	buf       bytes.Buffer
+	progress  func(string)
+}
+
+func (s *signInURLScanner) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.exceeded {
+		return len(p), nil
+	}
+	if len(p) > s.remaining {
+		s.exceeded = true
+		s.remaining = 0
+		return len(p), nil
+	}
+	s.remaining -= len(p)
+	if s.found || s.progress == nil {
+		return len(p), nil
+	}
+	for _, b := range p {
+		if b == '\n' || b == '\r' {
+			s.checkLineLocked()
+			continue
+		}
+		if s.buf.Len() < 8192 {
+			s.buf.WriteByte(b)
+		}
+	}
+	return len(p), nil
+}
+
+func (s *signInURLScanner) checkLineLocked() {
+	if s.found || s.buf.Len() == 0 {
+		s.buf.Reset()
+		return
+	}
+	line := s.buf.String()
+	s.buf.Reset()
+	if u, ok := extractSignInURL(line); ok {
+		s.found = true
+		s.progress(u)
+	}
+}
+
+func (s *signInURLScanner) flush() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.checkLineLocked()
+}
+
+func accountConnectClaude(ctx context.Context, e accounts.Entry, env []string, progress func(string)) error {
 	cmd := exec.CommandContext(ctx, e.CLI, "--setting-sources", "", "--settings", `{"disableAllHooks":true}`, "auth", "login", "--claudeai")
 	cmd.Env, cmd.Dir = env, e.Workdir
 	cmd.WaitDelay = time.Second
@@ -93,12 +175,13 @@ func accountConnectClaude(ctx context.Context, e accounts.Entry, env []string) e
 		return errConnectProtocol
 	}
 	defer in.Close()
-	output := &doctorBuffer{remaining: 64 << 10}
+	output := &signInURLScanner{remaining: 64 << 10, progress: progress}
 	cmd.Stdout = output
-	cmd.Stderr = io.Discard
+	cmd.Stderr = output
 	if err = cmd.Run(); err != nil {
 		return errConnectProtocol
 	}
+	output.flush()
 	if output.exceeded {
 		return errConnectProtocol
 	}

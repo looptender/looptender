@@ -485,6 +485,18 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 					}
 					result.accountReserves = byHandle
 				}
+				canReauth := make(map[string]bool, len(f.Entries))
+				env := os.Environ()
+				if accountConnectEnvironmentAllowed(env) {
+					reauthCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					for _, e := range f.Entries {
+						if h := f.Handle(e.ID); h != "" && accountReauthEligible(reauthCtx, dir, e.ID, env) {
+							canReauth[h] = true
+						}
+					}
+					cancel()
+				}
+				result.accountCanReauth = canReauth
 			}
 		}
 		dockLinkAccountRoutes(&view, result)

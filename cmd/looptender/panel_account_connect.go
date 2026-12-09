@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
@@ -34,6 +35,7 @@ type panelAccountConnectState struct {
 	ExpiresAt          time.Time `json:"expiresAt"`
 	ConnectedAccountID string    `json:"connectedAccountId,omitempty"`
 	AuthorizationURL   string    `json:"authorizationUrl,omitempty"`
+	SignInURL          string    `json:"signInURL,omitempty"`
 }
 type panelAccountConnectReview struct {
 	selection                        accountQuotaSelection
@@ -58,6 +60,59 @@ func panelConnectProvidersFor(goos, arch string) []string {
 	}
 	return out
 }
+type accountConnectDigestKey struct {
+	path     string
+	provider string
+	size     int64
+	modTime  int64
+}
+
+var (
+	accountConnectDigestMu    sync.Mutex
+	accountConnectDigestCache = map[accountConnectDigestKey]bool{}
+)
+
+func accountConnectDigestEligible(ctx context.Context, entry accounts.Entry, info os.FileInfo) bool {
+	if info == nil {
+		return false
+	}
+	key := accountConnectDigestKey{
+		path:     entry.CLI,
+		provider: entry.Provider,
+		size:     info.Size(),
+		modTime:  info.ModTime().UnixNano(),
+	}
+	accountConnectDigestMu.Lock()
+	ok, cached := accountConnectDigestCache[key]
+	accountConnectDigestMu.Unlock()
+	if cached {
+		return ok
+	}
+	_, err := accountConnectDigest(ctx, entry)
+	eligible := err == nil
+	if ctx.Err() != nil {
+		return false
+	}
+	accountConnectDigestMu.Lock()
+	if len(accountConnectDigestCache) >= 64 {
+		clear(accountConnectDigestCache)
+	}
+	accountConnectDigestCache[key] = eligible
+	accountConnectDigestMu.Unlock()
+	return eligible
+}
+
+func accountReauthEligible(ctx context.Context, dir, id string, env []string) bool {
+	if !accountConnectEnvironmentAllowed(env) {
+		return false
+	}
+	s, err := accountSelectionForReview(dir, id, env)
+	if err != nil || !panelConnectSupported(s.Entry.Provider) {
+		return false
+	}
+	return accountConnectDigestEligible(ctx, s.Entry, s.CLI)
+}
+
 func panelConnectSupported(provider string) bool {
 	for _, p := range panelConnectProvidersFor(runtime.GOOS, runtime.GOARCH) {
 		if p == provider {
@@ -260,6 +315,7 @@ func (c *panelChanges) readAccountConnect(session, id, attempt string, cancel bo
 		a.view.State = "cancelled"
 		a.view.Reason = "cancelled"
 		a.view.AuthorizationURL = ""
+		a.view.SignInURL = ""
 		a.cancel()
 	}
 	v := a.view
@@ -278,6 +334,7 @@ func (c *panelChanges) runAccountConnect(ctx context.Context, dir string, a *pan
 			a.view.Reason = reason
 		}
 		a.view.AuthorizationURL = ""
+		a.view.SignInURL = ""
 	}()
 	contextDir, identity, err := accountConnectDirectory(dir)
 	if err != nil {
@@ -315,10 +372,16 @@ func (c *panelChanges) runAccountConnect(ctx context.Context, dir string, a *pan
 		}
 	}
 	err = run(ctx, entry, env, func(u string) {
+		if !validateSignInURL(u) {
+			return
+		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		if a.view.State == "waiting" {
-			a.view.AuthorizationURL = u
+			a.view.SignInURL = u
+			if entry.Provider == "codex" && accountConnectAuthorizationURL(u) {
+				a.view.AuthorizationURL = u
+			}
 		}
 	})
 	if err != nil {
@@ -385,6 +448,7 @@ func (c *panelChanges) runAccountConnect(ctx context.Context, dir string, a *pan
 	a.view.State = "connected"
 	a.view.Reason = ""
 	a.view.AuthorizationURL = ""
+	a.view.SignInURL = ""
 	state = "connected"
 	reason = ""
 	c.reader.forget()

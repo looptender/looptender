@@ -188,7 +188,9 @@ type panelPreview struct {
 	Action    string       `json:"action"`
 	Key       string       `json:"key"`
 	Title     string       `json:"title"`
+	Summary   string       `json:"summary,omitempty"`
 	Lines     []dockText   `json:"lines"`
+	Details   []dockText   `json:"details,omitempty"`
 	Confirm   string       `json:"confirm"`
 	Form      string       `json:"form"`
 	ExpiresAt time.Time    `json:"expiresAt"`
