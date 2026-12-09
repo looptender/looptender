@@ -22,6 +22,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/schedule"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -64,6 +65,8 @@ type panelChanges struct {
 	connectAttempts map[string]*panelAccountConnectAttempt
 	laneRun         doctorRun
 	laneRemove      func(ctx context.Context, repo, path string) error
+	scheduleDir     func() (string, error)
+	scheduleRoutes  schedule.RouteLookup
 }
 
 type panelForm struct {
@@ -85,6 +88,7 @@ type panelForm struct {
 	studioAccounts                 *panelStudioAccountReview
 	studioLoopRoute                *panelStudioLoopRouteReview
 	studioWorkNew                  *panelStudioWorkNewReview
+	studioSchedule                 *panelStudioScheduleReview
 }
 
 func newPanelChanges(ctx context.Context, registryDir string, reader *dockReader, since time.Time, now func() time.Time) (*panelChanges, error) {
@@ -248,9 +252,9 @@ func (c *panelChanges) nonPersonSessionReason(session string) string {
 
 func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, session string) {
 	if c.controlsOnly {
-		for _, p := range []string{panelAccountUsagePrefix, panelSendAllowancePrefix, panelAccountConnectPrefix, panelRoutesPrefix, panelAccountSelectionPrefix, panelAccountQuotaPrefix, panelAccountCheckPrefix, panelAccountRemovePrefix, panelAccountOrderPrefix, studioAccountsPrefix, studioLoopRoutesPrefix, studioLoopArchivePrefix} {
+		for _, p := range []string{panelAccountUsagePrefix, panelSendAllowancePrefix, panelAccountConnectPrefix, panelRoutesPrefix, panelAccountSelectionPrefix, panelAccountQuotaPrefix, panelAccountCheckPrefix, panelAccountRemovePrefix, panelAccountOrderPrefix, studioAccountsPrefix, studioLoopRoutesPrefix, studioLoopArchivePrefix, studioSchedulesPrefix} {
 			if strings.HasPrefix(rest, p) {
-				if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) || strings.HasPrefix(rest, studioLoopArchivePrefix) {
+				if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) || strings.HasPrefix(rest, studioLoopArchivePrefix) || strings.HasPrefix(rest, studioSchedulesPrefix) {
 					if !c.isPersonStudioSession(session) {
 						reason := c.nonPersonSessionReason(session)
 						if reason == "" {
@@ -261,6 +265,10 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 					}
 					if strings.HasPrefix(rest, studioLoopArchivePrefix) {
 						http.Error(w, "refused: this Studio session only allows loop controls (pause, stop, resume); restart with looptender panel --allow-changes --studio to archive or ignore loops", http.StatusForbidden)
+						return
+					}
+					if strings.HasPrefix(rest, studioSchedulesPrefix) {
+						http.Error(w, "refused: this Studio session only allows loop controls (pause, stop, resume); restart with looptender panel --allow-changes --studio for schedule changes", http.StatusForbidden)
 						return
 					}
 					http.Error(w, "refused: this Studio session only allows loop controls (pause, stop, resume); restart with looptender panel --allow-changes --studio for account and route changes", http.StatusForbidden)
@@ -335,6 +343,10 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 	}
 	if strings.HasPrefix(rest, studioLoopArchivePrefix) {
 		c.serveStudioLoopArchive(w, r, rest, session)
+		return
+	}
+	if strings.HasPrefix(rest, studioSchedulesPrefix) {
+		c.serveStudioSchedules(w, r, rest, session)
 		return
 	}
 	if isStudioWorkNewPath(rest) {

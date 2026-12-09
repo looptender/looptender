@@ -142,7 +142,7 @@ Studio has in source today; each open row is a roadmap item under
 | Pause, stop, resume (and pause/stop all) | Needs-you and loop actions through `api/v2` prepare/confirm | 1 | shipped for one loop; pause all and stop all missing |
 | Lanes of each loop | lane rows under each loop with a reason, finished and failed lanes folded behind a count; titles only once identifiers can be shown (S6) | 1 | shipped without titles |
 | Account quotas and usage | the Accounts screen with usage burn; every account listed with its provider, "no reading" when there is none | 1 | shipped |
-| Opening from the menu | the menu's first item, **Open Studio**; **Open Classic Panel** until removal | 1 | shipped |
+| Opening from the menu | the menu's sole panel item, **Open Studio** (`--allow-changes --studio`) | 1 | shipped (**Open Classic Panel** removed from menu) |
 | Opening from the CLI (`looptender panel`) | `looptender panel --studio`, later `looptender studio` | 1 | `--studio` shipped; rename open |
 | Accounts: add, sign in, review selection, check, remove, order | Accounts screen | 2 | missing (read-only today) |
 | Account usage updates on and off (`api/v1/account-usage-updates`) | a switch on each Accounts row | 2 | missing |

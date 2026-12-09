@@ -142,6 +142,34 @@ func TestOpeningThePanelAgainStrengthensItsMode(t *testing.T) {
 	}
 }
 
+func TestOpeningStudioWithAllowChangesUpgradesRunningControlsPanel(t *testing.T) {
+	w := newPanelProcessWorld(t)
+	w.env = append(w.env, "BB_THREAD_ID=")
+	if code, out, errs := w.open("--studio", "--no-open"); code != exitOK || !strings.Contains(out, "The page can pause, stop and resume loops") {
+		t.Fatalf("controls studio: %d %s %s", code, out, errs)
+	}
+	ctl := w.record()
+	if ctl.mode() != panelControlsMode {
+		t.Fatalf("expected controls mode, got %+v", ctl)
+	}
+	if code, out, errs := w.open("--allow-changes", "--studio", "--no-open"); code != exitOK || !strings.Contains(out, "Restarted the running panel") || !strings.Contains(out, "Changes are allowed from the page") {
+		t.Fatalf("upgrade studio: %d %s %s", code, out, errs)
+	}
+	full := w.record()
+	if full.mode() != panelFullMode || full.Instance == ctl.Instance {
+		t.Fatalf("expected upgraded full mode, got %+v", full)
+	}
+	if code, out, errs := w.open("--allow-changes", "--studio", "--no-open"); code != exitOK || strings.Contains(out, "Restarted") {
+		t.Fatalf("reuse full studio: %d %s %s", code, out, errs)
+	}
+	if w.record() != full {
+		t.Fatalf("expected full-mode studio panel to be reused")
+	}
+	if code, out, _ := w.run("panel", "status", "--json", "--panel-directory", w.dir); code != exitOK || !strings.Contains(out, `"mode":"all"`) {
+		t.Fatalf("status: %d %s", code, out)
+	}
+}
+
 func TestDefaultPanelAndClientArchiveAndUnarchiveAfterReview(t *testing.T) {
 	t.Setenv("BB_THREAD_ID", "")
 	w := newPanelControlsWorld(t)

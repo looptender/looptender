@@ -506,7 +506,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     let opener: String
                     switch command {
                     case .openAccountWithChanges(let id): opener = "keepgoing panel --allow-changes --account \(id)"
-                    case .openStudio: opener = "keepgoing panel --studio"
+                    case .openStudio: opener = "keepgoing panel --allow-changes --studio"
                     default: opener = "keepgoing panel"
                     }
                     notice = stopping ? "The panel could not be stopped. Run keepgoing panel stop in a terminal." : "The panel could not be opened. Run \(opener) in a terminal."

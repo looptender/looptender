@@ -38,6 +38,10 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/work/<key>/lanes/<lane>/checkpoint/confirm` | `POST`: record the checkpoint artifact and perform the bounded handoff, once ([below](#turn-boundary-checkpoint--handoff)) |
 | `/s/<segment>/api/v2/work/new/prepare` | `POST`: prepare a bounded native lane launch, returns a review ([below](#starting-a-lane-from-work)) |
 | `/s/<segment>/api/v2/work/new/confirm` | `POST`: carry out a reviewed lane launch, once |
+| `/s/<segment>/api/v2/skills` | read-only installed skills inventory ([below](#skills-read-only)) |
+| `/s/<segment>/api/v2/schedules` | owned schedules with computed next runs, last run, caps and hold status ([below](#schedules)) |
+| `/s/<segment>/api/v2/schedules/prepare` | `POST`: prepare enabling or disabling an existing owned schedule, returns a review ([below](#schedules)) |
+| `/s/<segment>/api/v2/schedules/confirm` | `POST`: carry out a reviewed schedule enable or disable, once ([below](#schedules)) |
 | `/s/<segment>/studio/` | Looptender Studio (below) |
 
 Studio's pages call the API with relative URLs (`../api/v2/snapshot` from
@@ -685,6 +689,55 @@ Rules:
 In-process, a core that serves this also implements Studio's optional
 `SkillsBackend` interface, `Skills(ctx, identifiers bool)`, returning the
 same JSON.
+
+## Schedules
+
+[Owned schedules](design/owned-schedules.md) served from the local
+`schedules/schedules.json` store without creating files or running jobs on
+`GET`.
+
+- `GET api/v2/schedules` returns the executor state (`recent`, `not_running`,
+  or `never_ran`), `lastPass`, device-wide `caps` (`maxConcurrent: 1`,
+  `minSpacingMinutes: 15`, `maxPerDay: 96`, `runningOnDevice`), and up to 200
+  owned schedules (`omitted` counts any beyond the cap). Each schedule carries
+  its `id`, `name`, `enabled`, `state` (`enabled`, `disabled`, `running`,
+  `held`, or `revision_changed`), `revision`, `currentRevision`,
+  `enabledRevision`, `revisionChanged`, `trigger` (cron/timezone or
+  every/anchor plus `summary`), computed `nextRunAt`, `nextRunBasis`, up to 3
+  upcoming `nextRuns`, `lastRun`, `active`, `hold`, per-schedule `caps`
+  (`runsLast24h`, `maxPerDay`, `atDailyCap`), `target` (provider,
+  providerName, model, effort, and — only when `?identifiers=1` on a local
+  session — `route`, `workdir` and `promptFile` with `~` shortening), and
+  `can` (`enable`, `disable`).
+- **Redaction and privacy.** `GET api/v2/schedules` defaults to
+  `identifiers: false`, withholding `target.route`, `target.workdir`,
+  `target.promptFile`, occurrence IDs (`lastRun.id`, `active.id`,
+  `hold.occurrenceId`), and raw resolution error strings. Remote requests to
+  `GET /api/v2/schedules` always force `identifiers: false` even if
+  `?identifiers=1` is passed. Prompt file contents and account directories are
+  never returned. `POST api/v2/schedules` returns `405` locally and `403`
+  remotely.
+- **Strictly local person-only enable/disable.**
+  1. `POST api/v2/schedules/prepare` with `X-Keepgoing-Form: <Info.form>` and
+     JSON body `{"action": "enable"|"disable", "id": "<schedule id>"}` (plus
+     optional `"revision"` on `enable`). Returns `{"schemaVersion": 2,
+     "preview": ...}` or `{"schemaVersion": 2, "result": ...}` (`unchanged`,
+     `refused`, or `review_again`). An unknown schedule returns `404`.
+  2. `POST api/v2/schedules/confirm` with `X-Keepgoing-Form: <Preview.form>`
+     and the same `{"action": ..., "id": ...}` body. The single-use token is
+     bound to schedule ID, action, session, and a 2-minute expiry; any
+     mismatch, reuse, expiry, or schedule definition drift since `prepare`
+     returns `outcome: "review_again"` and changes nothing.
+- **Guards.** Both `prepare` and `confirm` return `403` with a plain-text
+  refusal reason for a `--read-only` panel, a controls-only panel (requires
+  `--allow-changes`), a BB thread or supervised loop caller, a non-person
+  session (including `--studio-dir`), a missing or mismatched
+  `X-Keepgoing-Form` header on `prepare`, and any remote Studio request
+  (`POST /api/v2/schedules/...` returns `403` and writes a metadata-only audit
+  entry).
+
+In-process, the core also provides `Schedules(ctx, identifiers bool)` returning
+the same JSON (with `identifiers` forced `false` remotely).
 
 ## Ask
 
