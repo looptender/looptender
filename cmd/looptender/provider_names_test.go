@@ -1,12 +1,9 @@
 package main
 
 import (
-	"bytes"
-	"context"
 	"os/exec"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestProviderDisplayNameGrokBuild(t *testing.T) {
@@ -47,11 +44,7 @@ assert.equal(routeProvider('claude-code'),'Claude Code');
 assert.equal(routeProvider(''),'Configured provider');
 console.log('provider display names PASS');
 `
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, node, "--input-type=commonjs", "-")
-	cmd.Stdin = bytes.NewBufferString(source)
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := runNodeScript(node, source); err != nil {
 		t.Fatalf("provider display names: %v\n%s", err, out)
 	}
 }

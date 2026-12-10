@@ -1,12 +1,9 @@
 package main
 
 import (
-	"bytes"
-	"context"
 	"os/exec"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestPanelSendAllowanceClientUnknownOutcome(t *testing.T) {
@@ -39,11 +36,7 @@ global.fetch=async(url,options)=>{posts++;assert.equal(url,'api/v1/send-allowanc
  console.log('Actual allowance client unknown-outcome/no-replay checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});
 `
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, node, "--input-type=commonjs", "-")
-	cmd.Stdin = bytes.NewBufferString(source)
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := runNodeScript(node, source); err != nil {
 		t.Fatalf("client: %v\n%s", err, out)
 	}
 }
@@ -89,11 +82,7 @@ state.server.sendAllowanceEdit=true;state.server.changes='off';render(false,fals
 state.server.changes='on';exists=false;render(false,false);assert.equal(rebuilt,5);
 exists=true;document.activeElement=null;render(false,false);assert.equal(rebuilt,6);
 `
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, node, "--input-type=commonjs", "-")
-	cmd.Stdin = bytes.NewBufferString(source)
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := runNodeScript(node, source); err != nil {
 		t.Fatalf("render boundary: %v\n%s", err, out)
 	}
 }

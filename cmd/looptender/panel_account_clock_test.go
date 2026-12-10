@@ -1,8 +1,6 @@
 package main
 
 import (
-	"bytes"
-	"context"
 	"os/exec"
 	"strings"
 	"testing"
@@ -58,13 +56,9 @@ progress('assertions complete');
 console.log('Advancing age, stale, unknown freshness, reset boundary and missing/future time PASS');
 `
 	started := time.Now()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, node, "--input-type=commonjs", "-")
-	cmd.Stdin = bytes.NewBufferString(source)
-	out, err := cmd.CombinedOutput()
+	out, err := runNodeScript(node, source)
 	if err != nil {
-		t.Fatalf("clock contract: %v; context: %v; elapsed: %s; executable: %q\n%s", err, ctx.Err(), time.Since(started), node, out)
+		t.Fatalf("clock contract: %v; elapsed: %s; executable: %q\n%s", err, time.Since(started), node, out)
 	}
 	t.Log(string(out))
 }
