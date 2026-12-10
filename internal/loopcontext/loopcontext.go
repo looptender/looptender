@@ -25,7 +25,7 @@ const CallerIdentity = "Caller identity is taken from BB_THREAD_ID, which is che
 var RetainedAuthority = []string{
 	"Supervision grants no permission.",
 	"Supervision adds no permission beyond the permission settings this context lists.",
-	"A session must not clear a hold; resume is for a person. looptender does not enforce this.",
+	"A session must not clear a hold; resume is for a person. The one exception is a hold of the owning thread's own, an await-user it set or the hold a transfer left it, which that thread may clear with resume while it owns the loop. These checks trust BB_THREAD_ID; looptender does not otherwise enforce this.",
 	"looptender never merges or edits a repository, and never reads transcript text to make a decision.",
 	"Lanes are not supervised by implication.",
 }
@@ -406,7 +406,7 @@ func commands(prefix, cfg string) []Command {
 		{Name: "context", Command: run("context"), Use: "show this context again; read-only"},
 		{Name: "status", Command: run("status"), Use: "show the loop's recorded status; read-only"},
 		{Name: "complete", Command: run("complete") + " --note 'Task completed and verified'", Use: "declare the entire task completed and verified; the loop holds until it is resumed, which is for a person"},
-		{Name: "await-user", Command: run("await-user") + " --note 'Human input required; see the conversation'", Use: "ask for a person when all remaining work needs one; the loop holds until it is resumed, which is for a person"},
+		{Name: "await-user", Command: run("await-user") + " --note 'Human input required; see the conversation'", Use: "ask for a person when all remaining work needs one; the loop holds until a person resumes it, or until this thread clears that same hold with resume while it owns the loop and nothing else holds it"},
 	}
 }
 

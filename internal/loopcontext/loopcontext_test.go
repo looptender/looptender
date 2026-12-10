@@ -391,11 +391,11 @@ commands:
   keepgoing complete -c '/private/example-loop/looptender.yaml' --note 'Task completed and verified'
     declare the entire task completed and verified; the loop holds until it is resumed, which is for a person
   keepgoing await-user -c '/private/example-loop/looptender.yaml' --note 'Human input required; see the conversation'
-    ask for a person when all remaining work needs one; the loop holds until it is resumed, which is for a person
+    ask for a person when all remaining work needs one; the loop holds until a person resumes it, or until this thread clears that same hold with resume while it owns the loop and nothing else holds it
 authority:
   Supervision grants no permission.
   Supervision adds no permission beyond the permission settings this context lists.
-  A session must not clear a hold; resume is for a person. looptender does not enforce this.
+  A session must not clear a hold; resume is for a person. The one exception is a hold of the owning thread's own, an await-user it set or the hold a transfer left it, which that thread may clear with resume while it owns the loop. These checks trust BB_THREAD_ID; looptender does not otherwise enforce this.
   looptender never merges or edits a repository, and never reads transcript text to make a decision.
   Lanes are not supervised by implication.
 `
@@ -411,7 +411,7 @@ func TestFixedSentences(t *testing.T) {
 	want := []string{
 		"Supervision grants no permission.",
 		"Supervision adds no permission beyond the permission settings this context lists.",
-		"A session must not clear a hold; resume is for a person. looptender does not enforce this.",
+		"A session must not clear a hold; resume is for a person. The one exception is a hold of the owning thread's own, an await-user it set or the hold a transfer left it, which that thread may clear with resume while it owns the loop. These checks trust BB_THREAD_ID; looptender does not otherwise enforce this.",
 		"looptender never merges or edits a repository, and never reads transcript text to make a decision.",
 		"Lanes are not supervised by implication.",
 	}
