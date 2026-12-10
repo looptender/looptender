@@ -22,10 +22,6 @@ import (
 	"github.com/looptender/looptender/internal/envvar"
 )
 
-const accountClaudeSignInVersion = "2.1.326"
-
-const accountClaudeSignInDigest = "e214ad76dcc0e846b03be28ed1c2734aacd4e27acb527cb7f8a9e2bed644e837"
-
 const accountClaudeQuotaMinimumVersion = "2.1.326"
 
 const accountClaudeSignatureRequirement = `anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "Q6L2SF6YDW" and identifier "com.anthropic.claude-code"`

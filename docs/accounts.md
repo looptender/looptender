@@ -651,8 +651,9 @@ admits (signed by Anthropic and at least the minimum version), shows only versio
 is a person's action, in a local Studio started with `--allow-changes`.
 
 The sign-in check (`--version`, `auth status --json`) runs the resolved build.
-Sign-in through looptender (`accounts connect`) is still limited to the build it
-was checked against.
+Sign-in through looptender (`accounts connect` and the panel's Connect) follows
+the launcher the same way and runs only a signature-verified private copy; see
+below.
 
 
 Context binding includes provider, canonical executable (or the Claude Code
@@ -1383,8 +1384,23 @@ on success. Names must be distinct without regard to case; the catalog's
 Neither operation changes routes, defaults or any BB connection. Retrieve quota
 separately after sign-in; no model or quota request runs as part of Connect.
 
-Claude sign-in uses the inspected native Claude Code 2.1.326 image on Darwin
-arm64 and its subscription-only `auth login --claudeai` command. The provider
+Claude sign-in runs Anthropic's signed Claude Code, 2.1.326 or later, on Darwin
+arm64, and its subscription-only `auth login --claudeai` command. The program is
+resolved through the Claude Code launcher as for usage reads (a selection or
+`--cli` naming `~/.local/bin/claude` is kept as the launcher, and a pruned
+version in the installed layout follows it). Its bytes are hashed when the
+sign-in is reviewed, after `codesign` checks the resolved file. When the sign-in
+starts, those bytes are copied into a private directory and must hash the same.
+That copy must then pass the same `codesign` requirement as the usage reader
+(Developer ID, team `Q6L2SF6YDW`, identifier `com.anthropic.claude-code`,
+hardened runtime), and report 2.1.326 or later from its own `--version`.
+`--version` runs in the new login's configuration directory and signs nothing
+in. Only that copy runs `auth login` and `auth status`; anything else is
+refused before a sign-in starts. The signature check is offline: it does not
+check revocation or notarization. A signature says who built the program, not
+how its sign-in behaves: completion still depends on the structured status check
+below, and a later build that answers differently fails rather than being
+guessed at. The provider
 opens the browser itself. Completion additionally requires its structured
 status to report a claude.ai login in exactly the new configuration directory.
 Console, third-party authentication and manual-code terminal fallback are not

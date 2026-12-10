@@ -345,13 +345,24 @@ func (c *panelChanges) runAccountConnect(ctx context.Context, dir string, a *pan
 	entry.Mode = "explicit_directory"
 	entry.Directory = contextDir
 	admission, cancel := context.WithTimeout(ctx, 5*time.Second)
-	image, cleanup, err := accountClaudeQuotaStage(admission, entry.CLI, review.digest)
+	image, cleanup, err := accountConnectStage(admission, entry, review.digest)
 	cancel()
 	if err != nil {
 		reason = "unverified_cli"
 		return
 	}
 	defer cleanup()
+	verify := c.connectVerify
+	if verify == nil {
+		verify = accountConnectVerify
+	}
+	verifying, cancel := context.WithTimeout(ctx, 15*time.Second)
+	err = verify(verifying, entry, image, accountQuotaExecutionEnvironment(entry, c.quotaEnv))
+	cancel()
+	if err != nil {
+		reason = "unverified_cli"
+		return
+	}
 	entry.CLI = image
 	fresh, err := accountSelectionForReview(dir, entry.ID, c.quotaEnv)
 	if err != nil || !review.selection.same(fresh) {
