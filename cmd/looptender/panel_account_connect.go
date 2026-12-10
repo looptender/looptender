@@ -270,6 +270,7 @@ func (c *panelChanges) executeAccountConnect(session, id string, review *panelAc
 	if err != nil || !accountConnectEnvironmentAllowed(c.quotaEnv) {
 		return connectRefused("The private selection is unavailable. No sign-in was started.")
 	}
+	c.supersedeAccountConnect(id)
 	guard, err := accounts.CheckGuard(dir, id)
 	if err != nil {
 		return connectRefused("A check, refresh or sign-in already owns this selection. No sign-in was started.")
@@ -305,6 +306,30 @@ func (c *panelChanges) executeAccountConnect(session, id string, review *panelAc
 	go c.runAccountConnect(ctx, dir, a, review, guard)
 	return c.readAccountConnect(session, id, token, false)
 }
+func (c *panelChanges) supersedeAccountConnect(id string) {
+	c.mu.Lock()
+	var earlier []*panelAccountConnectAttempt
+	for _, a := range c.connectAttempts {
+		if a.view.AccountID == id && a.caller == c.caller && a.view.State == "waiting" {
+			a.view.State = "cancelled"
+			a.view.Reason = "superseded"
+			a.view.AuthorizationURL = ""
+			a.view.SignInURL = ""
+			a.cancel()
+			earlier = append(earlier, a)
+		}
+	}
+	c.mu.Unlock()
+	deadline := time.After(5 * time.Second)
+	for _, a := range earlier {
+		select {
+		case <-a.done:
+		case <-deadline:
+			return
+		}
+	}
+}
+
 func (c *panelChanges) readAccountConnect(session, id, attempt string, cancel bool) panelChangeReply {
 	c.mu.Lock()
 	defer c.mu.Unlock()

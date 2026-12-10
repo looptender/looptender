@@ -119,11 +119,6 @@ func TestPanelAccountConnectIsolatedPublicationAndLostReply(t *testing.T) {
 			if c.readAccountConnect("wrong-session", e.ID, a.view.ID, false).Connect != nil {
 				t.Fatal("cross-session disclosure")
 			}
-			if p := c.prepareAccountConnect("example-session", e.ID); p.Preview == nil {
-				t.Fatal("could not prepare second review")
-			} else if c.startAccountConnect("example-session", e.ID, p.Preview.Form).Connect != nil {
-				t.Fatal("concurrent selection admission")
-			}
 			close(release)
 			connectWait(t, a)
 			v := c.readAccountConnect("example-session", e.ID, a.view.ID, false).Connect
@@ -465,4 +460,27 @@ func TestPanelAccountConnectAdditivePreviewAndCloseJoin(t *testing.T) {
 		t.Fatal("shutdown published", v)
 	}
 	c.closeAccountConnect()
+}
+
+func TestPanelAccountConnectNewAttemptReplacesAWaitingOne(t *testing.T) {
+	c, _, e := connectFixture(t)
+	runs := make(chan struct{}, 2)
+	c.connectRun = func(ctx context.Context, _ accounts.Entry, _ []string, _ func(string)) error {
+		runs <- struct{}{}
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	first := connectStart(t, c, e, "")
+	<-runs
+	second := connectStart(t, c, e, "")
+	<-runs
+	connectWait(t, first)
+	if v := c.readAccountConnect("example-session", e.ID, first.view.ID, false).Connect; v.State != "cancelled" || v.Reason != "superseded" {
+		t.Fatalf("earlier attempt = %+v", v)
+	}
+	if v := c.readAccountConnect("example-session", e.ID, second.view.ID, false).Connect; v.State != "waiting" {
+		t.Fatalf("new attempt = %+v", v)
+	}
+	c.readAccountConnect("example-session", e.ID, second.view.ID, true)
+	connectWait(t, second)
 }
