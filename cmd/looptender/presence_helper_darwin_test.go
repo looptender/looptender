@@ -275,3 +275,43 @@ func TestHelperParkedAtExecNeedsAWaitingThread(t *testing.T) {
 		})
 	}
 }
+
+func TestHelperParkedAtExecRefusesASecondThread(t *testing.T) {
+	if os.Getenv("LOOPTENDER_TEST_PARKED_CHILD") != "" {
+		if err := os.WriteFile(os.Getenv("LOOPTENDER_TEST_PARKED_CHILD"), nil, 0o600); err != nil {
+			os.Exit(1)
+		}
+		time.Sleep(30 * time.Second)
+		os.Exit(0)
+	}
+	ready := filepath.Join(t.TempDir(), "ready")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperParkedAtExecRefusesASecondThread$")
+	cmd.Env = append(os.Environ(), "LOOPTENDER_TEST_PARKED_CHILD="+ready)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat(ready); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the multi-threaded child never became ready")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	for i := 0; i < 20; i++ {
+		parked, err := helperParkedAtExec(cmd.Process.Pid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if parked {
+			t.Fatal("a process with more than one thread was reported parked at exec")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
