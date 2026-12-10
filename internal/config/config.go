@@ -428,6 +428,9 @@ func Load(path string) (*Config, error) {
 		if err := cfg.Loop.fitTickTimeout(fb.Probe.Timeout.Duration); err != nil {
 			return nil, err
 		}
+		if err := cfg.Loop.checkInPlace(fb); err != nil {
+			return nil, fmt.Errorf("%s: %w", l.Fallbacks, err)
+		}
 	} else if l.FollowsStandard() {
 		cfg.loadStandardRoutes()
 	}
@@ -722,6 +725,9 @@ func (c *Config) Validate() error {
 	}
 	if l.BB != nil && l.BB.NewThread {
 		add("loop.bb.new_thread is for fallback candidates only: the primary needs an existing thread")
+	}
+	if l.BB != nil && l.BB.SwitchInPlace {
+		add("loop.bb.switch_in_place is for fallback candidates only: it says how the loop moves to that candidate")
 	}
 	if l.Limits.Deadline != "" {
 		if _, err := time.Parse(time.RFC3339, l.Limits.Deadline); err != nil {

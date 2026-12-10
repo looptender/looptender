@@ -96,6 +96,7 @@ type HandoffNote struct {
 	Continues         string   `json:"continues,omitempty"`
 	Reconciled        bool     `json:"reconciled,omitempty"`
 	WouldCreateThread bool     `json:"wouldCreateThread,omitempty"`
+	InPlace           string   `json:"inPlace,omitempty"`
 	Skipped           []string `json:"skipped,omitempty"`
 	DryRun            bool     `json:"dryRun,omitempty"`
 }
@@ -232,6 +233,8 @@ type tick struct {
 	probesDeferred           bool
 	switchBackDeferred       bool
 	switchBackReserveBlocked bool
+	inPlaceHold              string
+	inPlaceWaiting           bool
 	returnTo                 string
 	budgetWarned             bool
 	networkChecked           bool
@@ -995,6 +998,12 @@ func (t *tick) run() error {
 			if t.networkOffline {
 				why = " (network down, so " + to + " was not probed; staying on the fallback)"
 			}
+			if t.inPlaceWaiting {
+				why = " (the thread is mid-turn, and a switch in place to " + to + " waits for a turn boundary)"
+			}
+			if t.inPlaceHold != "" {
+				d, why = decide.Decision{Action: decide.AwaitUser, Reason: t.inPlaceHoldReason()}, ""
+			}
 			res.Action, res.Reason = string(d.Action), d.Reason+why
 			actErr = t.act(a, d)
 		}
@@ -1031,6 +1040,9 @@ func (t *tick) run() error {
 				t.st.HandoffDeferrals++
 			}
 			switch {
+			case t.inPlaceHold != "":
+				d = decide.Decision{Action: decide.AwaitUser, Reason: t.inPlaceHoldReason()}
+				why = ""
 			case t.probesDeferred && t.st.HandoffDeferrals <= t.deferralCap():
 				in.HandoffDeferred = true
 				t.decisionInput = in
@@ -1466,7 +1478,23 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 			t.rejectHandoffBrief(id)
 			continue
 		}
-		if act, ok := ta.(adapter.Activator); ok {
+		if inPlaceMove(fromAgent, c.Agent) {
+			v := t.switchInPlace(ta, c.Agent)
+			note.InPlace = string(v)
+			switch {
+			case v.Switched():
+			case v == decide.InPlaceNotIdle:
+				note.Skipped = append(note.Skipped, id+": the thread is mid-turn; a switch in place waits for a turn boundary")
+				continue
+			case v == decide.InPlaceUnknown:
+				t.inPlaceHold = id
+				return false, nil
+			default:
+				t.warn("handoff to %s: switch in place: %s", id, v)
+				t.rejectHandoffBrief(id)
+				continue
+			}
+		} else if act, ok := ta.(adapter.Activator); ok {
 			if err := act.Activate(t.ctx); err != nil {
 				t.warn("handoff to %s: activate: %v", id, err)
 				t.rejectHandoffBrief(id)
@@ -1774,14 +1802,29 @@ func (t *tick) switchBack(from string) (bool, error) {
 		t.rejectSwitchBack(from, to)
 		return false, err
 	}
-	if act, ok := pa.(adapter.Activator); ok {
+	_, fromAgent := t.resolve(from)
+	if inPlaceMove(fromAgent, toAgent) {
+		v := t.switchInPlace(pa, toAgent)
+		switch {
+		case v.Switched():
+		case v == decide.InPlaceNotIdle:
+			t.inPlaceWaiting = true
+			return false, nil
+		case v == decide.InPlaceUnknown:
+			t.inPlaceHold = to
+			return false, nil
+		default:
+			t.warn("switch-back: switch %s in place: %s", to, v)
+			t.rejectSwitchBack(from, to)
+			return false, nil
+		}
+	} else if act, ok := pa.(adapter.Activator); ok {
 		if err := act.Activate(t.ctx); err != nil {
 			t.warn("switch-back: activate %s: %v", to, err)
 			t.rejectSwitchBack(from, to)
 			return false, nil
 		}
 	}
-	_, fromAgent := t.resolve(from)
 	bbMove := to == state.Primary && fromAgent.Adapter == "bb" && fromAgent.BB != nil && toAgent.Adapter == "bb" && toAgent.BB != nil
 	ownerBefore, afterBefore := t.st.PendingOwnerMove, len(t.afterSave)
 	undoOwner := func() {

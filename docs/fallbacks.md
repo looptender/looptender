@@ -72,7 +72,7 @@ What the preview states, because looptender cannot verify it:
 
 - **The account.** BB chooses the account for a thread; looptender cannot see or switch it. A fallback must have a quota group of its own, so giving it one is your claim that it has a separate usage limit. looptender cannot check that claim. A thread that shares a limit with a target already in the loop cannot help and should not be added.
 - **The check.** A BB fallback is confirmed with the local `claude` or `codex` CLI, as [probes](#probes) describe. A pass shows that CLI's login works; it shows BB's account works only if BB uses the same login. `--probe-account-dir` points the check at another existing login.
-- **The same conversation.** Adding a thread the loop already uses means a handoff switches that thread's model (and reasoning level, if set) with `bb thread update` and continues in the same conversation, with the same history. It is very likely the same account, so it helps only if the other model has its own limit, which only the check before a handoff tests. The provider must be the one the loop already records for that thread. If the primary's `bb.model` is unset, returning to the primary leaves the thread on the fallback's model; the preview says so.
+- **The same conversation.** Adding a thread the loop already uses means a handoff switches that thread's model (and reasoning level, if set) with `bb thread update` and continues in the same conversation, with the same history. It is very likely the same account, so it helps only if the other model has its own limit, which only the check before a handoff tests. The provider must be the one the loop already records for that thread. If the primary's `bb.model` is unset, returning to the primary leaves the thread on the fallback's model; the preview says so. To have the switch checked at a turn boundary and confirmed from BB, set `bb.switch_in_place: true` on the candidate; see [switch in place on the same thread](#switch-in-place-on-the-same-thread).
 - **The model.** Marked as from BB's list or not checked. With no model set, the check before a handoff uses the local CLI's default model, which may differ from the thread's.
 
 Refused without writing: a missing or malformed thread ID; a provider other than `claude-code` or `codex` (no built-in probe); an unknown reasoning level; a thread the loop already uses with no model, the same model or a different provider; in the guide, a `--provider` that contradicts what BB lists for the picked thread; `--account-dir` or `--workdir`; a missing probe account directory; and a missing local `claude` or `codex` CLI, since the fallback could then never be confirmed. `--thread`, `--new-thread`, `--permission-mode`, `--provider`, `--reasoning`, `--probe-account-dir` and `--show-ids` are refused for headless agents. In JSON, `candidate.thread` is `same_as_primary`, `same_as_fallback` or `other`, `candidate.modelSource` is `bb_list` or `unchecked`, and `candidate.threadId` appears only with `--show-ids`.
@@ -174,7 +174,7 @@ candidates:
 - Order matters. A handoff tries healthy candidates from the top.
 - `disabled: true` keeps a candidate in the file without using it.
 
-A BB candidate may name the same thread as the primary with a different `model`. The handoff then switches the thread's model with `bb thread update` before sending the brief.
+A BB candidate may name the same thread as the primary with a different `model`. The handoff then switches the thread's model with `bb thread update` before sending the brief. With `bb.switch_in_place: true` the switch waits for a turn boundary and is confirmed from the thread's `executionOptions`; see [switch in place on the same thread](#switch-in-place-on-the-same-thread).
 
 In v0.2.0 a BB candidate may instead set `bb: {new_thread: true, ...}` and name no thread. See [hand off to a new conversation](#hand-off-to-a-new-conversation).
 
@@ -402,6 +402,57 @@ A handoff happens only when all of these hold:
 The candidate then receives a brief and becomes the active target. If `loop.handoff_file` exists, its text is sent as is. Otherwise looptender generates a brief that names the loop, what happened, and the repositories. The brief asks the agent to honor stop and pause first, inspect current state, and recover work without duplicating it. The goal from the loop's prompt follows. In v0.2.0, when the conversation being left had lanes still working, either brief also carries one fixed sentence with their number, saying they are not supervised or moved; see [BB lane awareness](operations.md#bb-child-awareness).
 
 In v0.2.0, a candidate that passes its exact probe but then rejects the takeover (its adapter cannot be built, its model cannot be applied, or the brief send fails) is skipped for `errors.backoff`, and for the rest of the error episode after `errors.max_reprompts` rejections. Other candidates keep their own counts. See [rejected takeover briefs](operations.md#rejected-takeover-briefs).
+
+## Switch in place on the same thread
+
+**Unreleased; offline fixtures with a fake `bb` only, nothing live.** BB 0.38.0 and later can change a thread's model and reasoning level in place: `bb thread update <id> --model <m> --reasoning-level <l>` is sticky and applies from the thread's next turn, within the thread's own provider, and `bb thread show <id> --json` reports what the next turn will use under `executionOptions`. A BB loop therefore has two ways to move to another route BB can run:
+
+- **a new thread** (`bb.new_thread`), for a route on another provider; see [hand off to a new conversation](#hand-off-to-a-new-conversation);
+- **a switch in place** (`bb.switch_in_place`), for a route on the same provider with another model or reasoning level, in the same conversation with the same history.
+
+```yaml
+loop:
+  bb: {thread: thr_example123, model: example-large-model, reasoning: high}
+  provider: claude-code
+candidates:
+  - id: smaller-model
+    adapter: bb
+    provider: claude-code
+    group: example-small-model-limit
+    bb: {thread: thr_example123, switch_in_place: true, model: example-small-model, reasoning: low}
+    probe: {model: example-small-model}
+```
+
+**What a candidate must say.** `switch_in_place` is opt-in per candidate. It needs `bb.thread` to be the loop's own thread (`loop.bb.thread`), and `bb.model` or `bb.reasoning`. Its `provider`, when set, must be the loop's. It cannot be combined with `new_thread`, and `loop.bb.switch_in_place` is refused. Every other route on the same thread (the primary, or another fallback naming that thread) must set `bb.model` when the candidate does, and `bb.reasoning` when the candidate does, so that moving back can set the thread back. A configuration that breaks one of these is refused when it loads.
+
+**When it happens.** The same rules as any [handoff](#handoff) and [switch-back](#switching-back): only a structured limit signal, a quota threshold or a personal reserve moves the loop. A refusal, a policy block, an account restriction or an `unknown` error never does, and stop and pause win over everything. The candidate passes its exact probe first. A move between two routes on the loop's thread is a switch in place when either of them opts in, so a switch-back to the primary from an opted-in candidate is verified the same way.
+
+**What the switch does.** looptender reads the thread with `bb thread show --json` and goes on only when all of these hold:
+
+1. the thread is at a turn boundary: idle or ended in error, with no queued message and no running background agent;
+2. BB reports the thread's provider, it is the candidate's provider when the candidate names one, and BB reports `executionOptions`;
+3. the model and reasoning level differ from the candidate's. When they already match, nothing is updated.
+
+It then runs one `bb thread update <thread> --json --model <m> --reasoning-level <l>` (only the parts the candidate sets) and reads the thread again. The switch is confirmed only when `executionOptions` now report the candidate's model and reasoning level, the provider and the permission mode are unchanged, and the thread is still at a turn boundary. The handoff brief is then sent to the thread and the candidate becomes the active target. The check's record carries `handoff.inPlace` with the outcome.
+
+**When it does not go through.**
+
+| Outcome (`handoff.inPlace`) | What looptender does |
+|---|---|
+| `not_at_turn_boundary` | Updates nothing, skips the candidate on this check and tries the next. A switch-back waits for the next check. |
+| `provider_differs`, `execution_options_unreadable`, `in_place_refused` (BB refused the update and the thread is unchanged) | Updates nothing more; the candidate rejected the takeover and is skipped as a [rejected takeover brief](operations.md#rejected-takeover-briefs). |
+| `in_place_unknown` (the update may or may not have taken effect: the thread could not be read again, it shows another model, another provider or permission mode, or a turn started) | Sends nothing, does not try another candidate and never retries. The loop holds for a person, with the reason saying how to check the thread: if it is on the candidate's model, `looptender retarget <id>` then `looptender resume`; otherwise `looptender resume`, and the loop stays where it was. |
+
+**What it never does.** A switch in place changes only the model and reasoning level of the thread the loop already supervises. It never changes the provider, the account or the permission mode, creates no conversation, does not count toward `loop.limits.max_new_threads`, and moves no lanes, since the conversation is the same.
+
+**Fallbacks on the same thread without `switch_in_place`** behave as before: the handoff runs `bb thread update` and sends the brief without reading the thread first or afterwards.
+
+### Open owner decisions
+
+1. **Verified switching for every same-thread route.** Same-thread fallbacks without the flag, and routes with `enter: same_conversation` in a route list, still switch unverified. Should they all switch the verified way, which would also need the loop's own `bb.model` and `bb.reasoning` set, or should the flag stay opt-in?
+2. **Setting it up.** The flag is set in the fallbacks file only. Should `fallbacks add`, the route list (`enter: same_conversation`) and the panel offer it?
+3. **Confirming from the next turn.** BB's `executionOptions` say what the next turn will use. A second check could compare the model of the next turn's request in the thread's event log and hold on a mismatch. It was drafted and left out of this change.
+4. **Choosing between the two ways.** Today the candidate names its way. Should a route on the loop's provider prefer a switch in place and a route on another provider a new thread, without a per-candidate setting?
 
 ## Hand off to a new conversation
 
