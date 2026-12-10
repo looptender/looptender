@@ -156,6 +156,26 @@ Read-only inspection of Cursor CLI `2026.09.18-9a7762b` on macOS 26.4 (arm64): i
 | A turn whose wrapper never started | looptender's own record: the turn is marked abandoned under the turn lock, so no process ran it. | The next send starts normally, as after a turn that was never started. |
 | Workspace trust, permissions? | Nothing structured. An untrusted directory prints a notice to stderr and exits 1 with empty stdout (observed live). | Unavailable. Exit 1 with empty output on a verified version allows a later fresh start. |
 
+<a id="grok-usage-on-1-0-106"></a>
+
+### The usage command in `grok` 1.0.106
+
+Checked on 2026-12-11 with `grok` 1.0.106 (`f5c6f2a85b5a`) on macOS 26.4 (arm64), against a real signed-in install. Looptender read no login; the CLI was the only reader. The [router design](design/router.md#grok-build) lists what a router profile would need from the same CLI.
+
+`grok usage [--json]` with no session ID is documented as "Print your plan's usage limit", which "needs Grok's background service". Grok runs a command on one of two routes. Only the daemon route, which goes through Grok's background service, reads the plan. The shell route refuses without reading the account. Grok's documentation does not say how a route is chosen.
+
+| Run | Result |
+| --- | --- |
+| All outbound network denied except loopback and Unix sockets (`sandbox-exec`), on a separate background-service socket | stderr ``Error: `grok usage` can't show your plan's usage here yet. Run /usage inside grok instead.``, stdout empty, exit 1 |
+| Same, with `GROK_SHARED_DAEMON=1` | Same refusal and exit 1: the variable does not choose the route |
+| Network allowed, every outbound connection reported, open sockets polled | Same refusal and exit 1. No connection was opened, no background service started, and the `--debug` log stayed empty |
+
+So on this install the command takes the shell route. It is free: it makes no model request, opens no connection, and triggers no sign-in or token refresh. It also returns no reading, so the JSON shape of a plan reading was never seen. Reaching the daemon route would mean starting Grok's background service or changing Grok's configuration. The background service reads remote settings and refreshes tokens, so that would not be a free read, and Looptender does neither.
+
+Limit detection has no structured source either. A headless run exits 1 for an authentication failure, a network error and a runtime error alike, and the `error` in its `json` output is free text. Grok's `StopFailure` hook has a `rate_limit` class, but that class also covers capacity errors (503 and 529), and using it would mean installing a hook in the person's Grok configuration. A Grok Build failure therefore stays `unknown` and never triggers failover.
+
+A Grok Build usage reader waits until a Grok release gives the shell route a structured usage reading. Until then the Accounts row keeps "No usage reading · provider has none" ([accounts.md](accounts.md)).
+
 <a id="why-cursor-is-not-a-fallback-candidate"></a>
 
 ## Why Grok Build is not a fallback candidate
