@@ -163,6 +163,8 @@ func routerSwitchingApply(ctx context.Context, routerDir, accountsDir string, wa
 	if want && supervisedCaller() {
 		return "Only a person can turn subscription switching on or off, from Studio opened outside BB. Nothing was changed.", "refused"
 	}
+	ctx, cancel := context.WithTimeout(ctx, routerApplyBudget)
+	defer cancel()
 	installed := false
 	if want {
 		dir, in, _, _, defAcc := routerSwitchingInputs(routerDir, accountsDir)

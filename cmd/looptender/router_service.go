@@ -856,14 +856,15 @@ func writeRouterServiceReport(e env, rep routerServiceReport, asJSON bool, code 
 }
 
 const (
-	routerFixInstall  = "install"
-	routerFixRepair   = "repair"
-	routerFixRollback = 6 * time.Second
+	routerFixInstall = "install"
+	routerFixRepair  = "repair"
 )
 
 var (
 	routerSwitchingHost  = localRouterServiceHost
-	routerFixWait        = 15 * time.Second
+	routerApplyBudget    = 20 * time.Second
+	routerFixRollback    = 6 * time.Second
+	routerFixWait        = 12 * time.Second
 	routerBootstrapTries = 4
 	routerBootstrapPause = 500 * time.Millisecond
 )

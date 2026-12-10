@@ -516,6 +516,23 @@ func TestStudioSwitchingSetupFailures(t *testing.T) {
 		}
 		r.nothingLeft(t)
 	})
+	t.Run("the whole confirm stays inside the panel's write timeout", func(t *testing.T) {
+		prevWait, prevBudget, prevRollback := routerFixWait, routerApplyBudget, routerFixRollback
+		routerFixWait, routerApplyBudget, routerFixRollback = time.Minute, 2*time.Second, time.Second
+		t.Cleanup(func() { routerFixWait, routerApplyBudget, routerFixRollback = prevWait, prevBudget, prevRollback })
+		r := newStudioSwitchingRig(t)
+		r.fake.silent[r.fake.front] = true
+		p := r.prepare(true)
+		start := time.Now()
+		res := r.confirm(p.Preview.Form).Result
+		if took := time.Since(start); took > 4*time.Second {
+			t.Fatalf("confirm took %s", took)
+		}
+		if res.Outcome != "refused" || !strings.Contains(res.Text, "did not answer within") {
+			t.Fatalf("%+v", res)
+		}
+		r.nothingLeft(t)
+	})
 	t.Run("a failed repair registers the previous service again", func(t *testing.T) {
 		r := newStudioSwitchingRig(t)
 		if res := r.turn(t, true); res.Outcome != "done" {
