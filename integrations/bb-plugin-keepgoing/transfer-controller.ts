@@ -94,7 +94,7 @@ export function createTransferController(d: TransferDependencies) {
       await d.save(records.map(r => r.id === moved.id ? moved : r));
       await d.saveIntents((await d.intents()).filter(x => x.record.id !== i.record.id));
       d.changed();
-      return { ok: true, moved: true, message: "Supervision moved here and is awaiting explicit resume. Existing holds and work allowances survived. Review diagnostics before resuming; a background daemon may need to be started separately. Timers were not changed." };
+      return { ok: true, moved: true, message: "Supervision moved here and is awaiting explicit resume, which a person gives from Needs you in Looptender Studio. Existing holds and work allowances survived. Review diagnostics before resuming; a background daemon may need to be started separately. Timers were not changed." };
     }
     if (matches(s.primaryAgent, i.record.threadId) && matches(s.targetAgent, i.record.threadId)) return { ok: false, canRecover: true, message: "No completed move is verified. Recover move explicitly retries this saved source/destination request if the CLI has not begun it; it never clears holds." };
     throw new PolicyError("The loop no longer matches either transfer target or its required hold. Inspect it on the host; no automatic retry was made.");

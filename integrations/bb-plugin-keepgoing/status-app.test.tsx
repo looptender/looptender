@@ -27,11 +27,11 @@ test("card shows completion and evidence; failed refresh labels retained data an
     assert.ok(ui.getByText('looptender resume -c "/private/example/keepgoing.yaml"'));
     phase = "lost"; await ui.behavior.emitRealtime("changed", {});
     await ui.findByRole("alert"); assert.ok(ui.getByText(/previous snapshot/));
-    assert.equal(ui.queryByText(/from the looptender panel \(looptender panel\), or from a terminal outside BB with looptender resume/), null);
+    assert.equal(ui.queryByText(/in Looptender Studio's Needs you list \(looptender panel\), or from a terminal outside BB with looptender resume/), null);
     assert.equal(ui.queryByRole("button", { name: "Add to Looptender" }), null);
     assert.ok(!ui.container.textContent?.includes("PRIVATE"));
     phase = "ready"; fireEvent.click(ui.getByRole("button", { name: "Refresh status" }));
-    await ui.findByText(/from the looptender panel \(looptender panel\), or from a terminal outside BB with looptender resume/); assert.equal(ui.queryByRole("alert"), null);
+    await ui.findByText(/in Looptender Studio's Needs you list \(looptender panel\), or from a terminal outside BB with looptender resume/); assert.equal(ui.queryByRole("alert"), null);
   } finally { ui.lifecycle.unmount(); cleanup(); }
 });
 

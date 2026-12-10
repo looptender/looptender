@@ -400,6 +400,10 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 		http.Error(w, panelPersonOnlyRefusal, http.StatusForbidden)
 		return
 	}
+	if action == "resume" && !c.isPersonStudioSession(session) {
+		http.Error(w, panelPersonOnlyRefusal, http.StatusForbidden)
+		return
+	}
 	value := r.Header.Get(panelFormHeader)
 	var reply panelChangeReply
 	if step == "prepare" {
@@ -991,7 +995,7 @@ func (d *dockReader) forget() {
 	d.cache = nil
 }
 
-const panelSupervisedSession = "This was asked from the session the loop supervises, and supervision never clears its own hold. A person resumes it from an ordinary terminal or a panel started there."
+const panelSupervisedSession = "This was asked from the session the loop supervises, and supervision never clears its own hold. A person resumes it from Needs you in Looptender Studio, or from an ordinary terminal outside BB."
 
 func entryHoldClearer(entry registry.Entry, caller string) error {
 	cfg, ok := clientConfig(entry)

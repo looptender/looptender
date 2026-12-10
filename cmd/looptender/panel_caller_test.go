@@ -45,9 +45,10 @@ func TestPanelCallerResumeOwnershipThroughHTTP(t *testing.T) {
 		allowed             bool
 	}{
 		{"cross-owner", "thr_example_agent", "thr_example_other", false},
-		{"same-owner", "thr_example_agent", "thr_example_agent", true},
+		{"same-owner", "thr_example_agent", "thr_example_agent", false},
 		{"person", "", "thr_example_other", true},
-		{"unowned", "thr_example_agent", "", true},
+		{"unowned", "thr_example_agent", "", false},
+		{"person-unowned", "", "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("BB_THREAD_ID", tc.caller)
@@ -74,10 +75,10 @@ func TestPanelCallerResumeOwnershipThroughHTTP(t *testing.T) {
 				}
 			}
 			t.Setenv("BB_THREAD_ID", tc.caller)
-			_, p := w.post(t, dockKey(e.ID), "prepare", w.form, `{"action":"resume"}`, nil)
+			resp, p := w.post(t, dockKey(e.ID), "prepare", w.form, `{"action":"resume"}`, nil)
 			if !tc.allowed {
-				if p.Preview != nil || p.Result == nil || p.Result.Outcome != "refused" {
-					t.Fatalf("%+v", p)
+				if p.Preview != nil || resp.StatusCode != http.StatusForbidden {
+					t.Fatalf("%d %+v", resp.StatusCode, p)
 				}
 				if !reflect.DeepEqual(before, controlOf(t, e)) {
 					t.Fatal("refusal changed controls")
@@ -104,7 +105,7 @@ func TestPanelCallerResumeOwnershipThroughHTTP(t *testing.T) {
 }
 
 func TestPanelCallerResumeRechecksOwnershipAtConfirm(t *testing.T) {
-	t.Setenv("BB_THREAD_ID", "thr_example_owner")
+	t.Setenv("BB_THREAD_ID", "")
 	w := newPanelChangeWorld(t, true)
 	e := w.entry(t, "billing-api-migration")
 	if _, err := control.Update(e.StateDir, func(c *control.File) { c.Ownership = &control.Ownership{ThreadID: "thr_example_owner", Generation: 1} }); err != nil {
@@ -261,17 +262,19 @@ func TestPanelCallerSubprocessRetainsOriginalThreadAcrossReuse(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := panelChangeWorld{dir: proc.dir, page: page, cookie: cookie, rec: rec, form: served.Form, origin: "http://127.0.0.1:" + strconv.Itoa(rec.Port)}
-	_, denied := w.post(t, dockKey(other.ID), "prepare", w.form, `{"action":"resume"}`, nil)
-	if denied.Preview != nil || denied.Result == nil || denied.Result.Outcome != "refused" || !controlOf(t, other).Paused {
+	_, denied := w.post(t, dockKey(other.ID), "prepare", w.form, `{"action":"archive"}`, nil)
+	if denied.Preview != nil || denied.Result == nil || denied.Result.Outcome != "refused" {
 		t.Fatalf("later caller promoted: %+v", denied)
 	}
-	_, p := w.post(t, dockKey(own.ID), "prepare", w.form, `{"action":"resume"}`, nil)
+	_, p := w.post(t, dockKey(own.ID), "prepare", w.form, `{"action":"archive"}`, nil)
 	if p.Preview == nil {
 		t.Fatalf("startup caller lost: %+v", p)
 	}
-	_, r := w.post(t, dockKey(own.ID), "confirm", p.Preview.Form, `{"action":"resume"}`, nil)
-	if r.Result == nil || r.Result.Outcome != "done" || controlOf(t, own).Paused {
-		t.Fatalf("%+v", r)
+	for _, e := range []registry.Entry{own, other} {
+		resp, held := w.post(t, dockKey(e.ID), "prepare", w.form, `{"action":"resume"}`, nil)
+		if resp.StatusCode != http.StatusForbidden || held.Preview != nil || !controlOf(t, e).Paused {
+			t.Fatalf("a panel a conversation started offered resume: %d %+v", resp.StatusCode, held)
+		}
 	}
 }
 
