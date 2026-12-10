@@ -20,7 +20,7 @@ A window renews only when it has something to renew (at least one attempt in the
 
    Residual: a program the person runs outside BB that calls `bb thread tell` without a thread identity is indistinguishable from the person, as it is everywhere else in BB. An agent inside a BB thread cannot pass for a person, because BB marks its tell `initiator: "agent"`.
 
-2. **A transfer to a new owner generation.** When `control.json`'s `ownership.generation` is higher than the generation the window was opened under. A window opened before the loop had an owner does not treat the first owner as a transfer.
+2. **A transfer to a new owner generation.** When `control.json`'s `ownership.generation` is higher than the generation the window was opened under. A window opened before the loop had an owner does not treat the first owner as a transfer. Looptender's own handoff also raises the generation (ownership follows the conversation, recorded with `previous.status: supervisor_handoff`); that rise moves the baseline and never renews, so a loop failing over between routes cannot renew its own allowance.
 
 3. **A person's Resume in Looptender Studio or the panel.** On a loop held because the allowance is spent, the held card's **Resume…** review says the allowance is spent and that resuming renews it; confirming clears the hold and opens a new window with the cause `resume`. This uses the existing person-only guards from #942: a session no person opened gets `403` on both review and confirmation, and a panel a supervised session started refuses resume. `looptender resume`, `looptender client resume` and the Telegram resume do not renew; raising `loop.limits.max_sends` still works as before.
 

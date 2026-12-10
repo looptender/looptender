@@ -13,6 +13,7 @@ type SendWindowInput struct {
 	Window         *SendWindowFacts
 	OwnerKnown     bool
 	Generation     uint64
+	OwnerFollowed  bool
 	Target         string
 	PersonKnown    bool
 	PersonRequests int64
@@ -44,7 +45,7 @@ func DecideSendWindow(in SendWindowInput) SendWindowDecision {
 		return SendWindowDecision{}
 	case w == nil:
 		return SendWindowDecision{Action: SendWindowRebase}
-	case in.OwnerKnown && in.Generation > w.Generation && w.Generation == 0:
+	case in.OwnerKnown && in.Generation > w.Generation && (w.Generation == 0 || in.OwnerFollowed):
 		return SendWindowDecision{Action: SendWindowRebase}
 	case in.OwnerKnown && in.Generation > w.Generation:
 		return renewOrRebase(in, SendWindowTransfer)

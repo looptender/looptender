@@ -23,6 +23,7 @@ func TestDecideSendWindow(t *testing.T) {
 		{"a send no window counted: start counting again without renewing", func(in *SendWindowInput) { in.Window.Synced = false; in.PersonRequests = 99 }, SendWindowDecision{Action: SendWindowRebase}},
 		{"a new owner generation renews even when the count is out of step", func(in *SendWindowInput) { in.Window.Synced = false; in.Generation = 4 }, SendWindowDecision{Action: SendWindowRenew, Cause: SendWindowTransfer}},
 		{"a new owner generation beats a moved target", func(in *SendWindowInput) { in.Generation = 4; in.Target = "fallback" }, SendWindowDecision{Action: SendWindowRenew, Cause: SendWindowTransfer}},
+		{"looptender's own handoff raising the generation is not a transfer", func(in *SendWindowInput) { in.Generation, in.OwnerFollowed = 4, true }, SendWindowDecision{Action: SendWindowRebase}},
 		{"a first known owner is not a transfer", func(in *SendWindowInput) { in.Window.Generation = 0; in.Generation = 1 }, SendWindowDecision{Action: SendWindowRebase}},
 		{"an older generation does not renew", func(in *SendWindowInput) { in.Generation = 2 }, SendWindowDecision{}},
 		{"an unknown owner does not renew", func(in *SendWindowInput) { in.OwnerKnown = false; in.Generation = 9 }, SendWindowDecision{}},

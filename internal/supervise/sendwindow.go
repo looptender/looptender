@@ -27,6 +27,7 @@ func (t *tick) sendWindowInput(obs decide.Observation, ctl control.File, target 
 	}
 	if o := ctl.Ownership; o != nil {
 		in.OwnerKnown, in.Generation = true, o.Generation
+		in.OwnerFollowed = o.Previous != nil && o.Previous.Status == control.StatusSupervisorHandoff
 	}
 	if c := obs.Turns; c != nil {
 		in.PersonKnown, in.PersonRequests = true, c.Person
