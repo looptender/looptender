@@ -10,7 +10,7 @@ keepgoing supervises agent loops: it wakes an idle thread, nudges a stalled one,
 ```sh
 bb looptender status           # every configured loop: control state, target, last state
 bb looptender pause <loop>     # stop waking the thread until resumed
-bb looptender resume <loop>    # refused: a person resumes from the looptender panel or `keepgoing resume -c <config>` in a terminal
+bb looptender resume <loop>    # refused: a person resumes from Needs you in Looptender Studio or `keepgoing resume -c <config>` in a terminal
 bb looptender stop <loop>      # stop the running turn, then send nothing more
 bb looptender free-slots [<loop>]  # free setup slots whose loop directory is gone from its host; deletes nothing
 ```

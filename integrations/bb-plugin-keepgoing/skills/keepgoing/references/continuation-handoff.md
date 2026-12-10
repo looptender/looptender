@@ -246,8 +246,10 @@ that would fence the destination too.
 Finish with the actual loop/target/owner and transfer ID, lane-ID verification
 result, references attached, remaining work/safety gaps and timestamped status.
 Say explicitly **transferred and held** when that is the state. Prepare the exact
-config/host and status review for the person to resume from an ordinary terminal
-outside BB (`looptender resume -c CONFIG`), or the native panel there. Explain
+config/host and status review for the person to resume. Point them first to
+**Resume…** in Needs you in Looptender Studio (the menu-bar item, or
+`looptender panel` from a terminal outside BB); `looptender resume -c CONFIG`
+from an ordinary terminal outside BB is the alternative. Explain
 which holds that would clear and any deadline/limit that first needs review.
 Resume does not start a missing daemon: inspect existing service/daemon ownership
 and prepare the supported start command only if needed. Never start a duplicate

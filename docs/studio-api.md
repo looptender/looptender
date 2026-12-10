@@ -329,7 +329,11 @@ supervised-loop, `--studio-dir`, and remote Studio sessions. Bulk `pause` and
 `/api/loops/all/...`).
 
 A resume is refused, as `client resume` refuses it, for a loop whose own
-conversation, or anything its supervisor started, asks to clear its hold. The
+conversation, or anything its supervisor started, asks to clear its hold. A
+local resume from a session no person opened, or on a panel a BB thread or a
+supervised process started, returns `403` before any review, whoever owns the
+loop. A loop held after `transfer apply` is listed in Needs you with `resume`;
+that click is the one step a person takes to start it on its new thread. The
 confirm is refused if the loop's control record changed since the review.
 Handoff approvals, local-claim withdrawals, and enrollment grants use
 `api/v2/approvals/prepare` and `confirm` ([below](#approvals)); grants keep

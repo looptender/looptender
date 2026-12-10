@@ -24,7 +24,7 @@ test("card retains retired, active and completed matches; pending controls follo
     const region = (name: string) => within(ui.getByRole("region", { name: `Loop ${name}` }));
     await ui.findByRole("region", { name: `Loop ${active.loop}` });
     assert.equal(ui.getAllByRole("region").length, 3);
-    assert.equal(ui.getAllByText(/from the looptender panel \(looptender panel\), or from a terminal outside BB with looptender resume/).length, 2);
+    assert.equal(ui.getAllByText(/in Looptender Studio's Needs you list \(looptender panel\), or from a terminal outside BB with looptender resume/).length, 2);
     assert.ok(region(retired.loop).getByText(/looptender resume -c "\/example\/retired-example\/looptender.yaml"/)); assert.equal(ui.queryAllByText(/A person resumes this/).length, 0);
     assert.ok(region(completed.loop).getByText("looptender: loop completion declared"));
     assert.equal(ui.queryByRole("button", { name: "Resume" }), null);

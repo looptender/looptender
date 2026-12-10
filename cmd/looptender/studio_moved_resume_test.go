@@ -1,0 +1,100 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/registry"
+)
+
+func TestStudioResumesAMovedLoopFromNeedsYouForAPersonOnly(t *testing.T) {
+	w, d := newStudioWorld(t, "")
+	f, err := registry.Load(d.directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var moved registry.Entry
+	for _, e := range f.Entries {
+		if e.Loop == "billing-api-migration" {
+			moved = e
+		}
+	}
+	if moved.ID == "" {
+		t.Fatal("fixture loop missing")
+	}
+	if _, err := control.Update(moved.StateDir, func(c *control.File) {
+		c.Paused, c.Stop, c.Completed, c.Note = false, false, false, ""
+		c.AwaitingUser = true
+		c.Ownership = &control.Ownership{ThreadID: "thr_example_successor", Generation: 2,
+			Previous: &control.Handoff{ThreadID: "thr_example_predecessor", Status: "handed_off", At: dockNow.Add(-time.Minute)}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	markMoved(moved.StateDir)
+	key := dockKey(moved.ID)
+	person, err := w.h.state.newSessionFor(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := w.session
+	w.session = person
+	rec := w.request(http.MethodGet, studioSnapshotPath, "", nil)
+	var snap studioSnapshot
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &snap) != nil {
+		t.Fatalf("snapshot: %d %s", rec.Code, rec.Body)
+	}
+	listed := false
+	for _, n := range snap.NeedsYou {
+		if n.Key == key && slices.Contains(n.Actions, "resume") {
+			listed = true
+		}
+	}
+	if !listed {
+		t.Fatalf("the moved loop is not in Needs you with resume: %+v", snap.NeedsYou)
+	}
+	if strings.Contains(rec.Body.String(), "thr_example_") {
+		t.Fatal("the snapshot exposed a thread id")
+	}
+	rec = w.request(http.MethodGet, studioAPIPrefix, "", nil)
+	var info studioInfo
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &info) != nil || !info.Person {
+		t.Fatalf("info: %d %s", rec.Code, rec.Body)
+	}
+	withForm := func(v string) func(*http.Request) {
+		return func(r *http.Request) { r.Header.Set(panelFormHeader, v) }
+	}
+	w.session = agent
+	rec = w.request(http.MethodGet, studioAPIPrefix, "", nil)
+	var agentInfo studioInfo
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &agentInfo) != nil {
+		t.Fatalf("info: %d %s", rec.Code, rec.Body)
+	}
+	if rec := w.request(http.MethodPost, studioLoopsPrefix+key+"/prepare", `{"action":"resume"}`, withForm(agentInfo.Form)); rec.Code != http.StatusForbidden {
+		t.Fatalf("a session no person opened reviewed a resume: %d %s", rec.Code, rec.Body)
+	}
+	w.session = person
+	rec = w.request(http.MethodPost, studioLoopsPrefix+key+"/prepare", `{"action":"resume"}`, withForm(info.Form))
+	var reply panelChangeReply
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &reply) != nil || reply.Preview == nil {
+		t.Fatalf("prepare: %d %s", rec.Code, rec.Body)
+	}
+	w.session = agent
+	if rec := w.request(http.MethodPost, studioLoopsPrefix+key+"/confirm", `{"action":"resume"}`, withForm(reply.Preview.Form)); rec.Code != http.StatusForbidden || !controlOf(t, moved).AwaitingUser {
+		t.Fatalf("a session no person opened confirmed a person's review: %d %s", rec.Code, rec.Body)
+	}
+	w.session = person
+	rec = w.request(http.MethodPost, studioLoopsPrefix+key+"/confirm", `{"action":"resume"}`, withForm(reply.Preview.Form))
+	reply = panelChangeReply{}
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &reply) != nil || reply.Result == nil || reply.Result.Outcome != "done" {
+		t.Fatalf("confirm: %d %s", rec.Code, rec.Body)
+	}
+	after := controlOf(t, moved)
+	if after.AwaitingUser || after.Ownership == nil || after.Ownership.ThreadID != "thr_example_successor" {
+		t.Fatalf("resume did not clear only the hold: %+v", after)
+	}
+}

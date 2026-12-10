@@ -348,6 +348,7 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 		}
 	} else {
 		fmt.Fprintf(e.stdout, "Transferred %s -> %s; awaiting explicit resume (owner generation %d).\n", p.From, p.To, f.Ownership.Generation)
+		fmt.Fprintln(e.stdout, "A person resumes it from Needs you in Looptender Studio, or with looptender resume from a terminal outside BB; the thread it moved to cannot resume it.")
 		if p.Version == 2 {
 			fmt.Fprintln(e.stdout, "Destination labels recorded; account annotation, probe and timing settings cleared. Account and model identity remain unverified.")
 		} else {
