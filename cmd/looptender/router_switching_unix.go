@@ -77,6 +77,9 @@ func routerSwitchingSummary(ctx context.Context, routerDir, accountsDir string) 
 			out.Text += " Order: " + strings.Join(plan.Order, ", ") + "."
 		}
 		if status := readRouterStatus(dir); status.Answering {
+			if status.ServingAt != nil && in.Catalog != nil {
+				out.serving, out.servingAt = in.Catalog.Handle(status.Serving), *status.ServingAt
+			}
 			for _, s := range status.Subscriptions {
 				if s.Login != login.StateReadable && s.Login != "not_read" {
 					out.Problems = append(out.Problems, s.Label+": "+s.Text+".")
