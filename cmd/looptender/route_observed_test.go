@@ -206,6 +206,36 @@ func TestRouteAccountStatusDockAndNoteCommand(t *testing.T) {
 	if o := dockObservedAccount(in, stated, &by, now); o != nil || by.Assigned != "by_you" {
 		t.Fatalf("a stated route also shows an observation: %+v", o)
 	}
+	dirB := filepath.Join(filepath.Dir(claudeDir), "claude-example-b")
+	if err := accounts.Update(catalogDir, func(f *accounts.File) error {
+		f.Entries = append(f.Entries, accounts.NewEntry(*f, accounts.Entry{Label: "Example Claude B", Provider: "claude-code", Mode: "explicit_directory", Directory: dirB, CLI: catalog.Entries[0].CLI, Workdir: catalog.Entries[0].Workdir}, "", now, nil))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if catalog, err = accounts.Load(catalogDir); err != nil {
+		t.Fatal(err)
+	}
+	idA, idB := catalog.Entries[0].ID, catalog.Entries[len(catalog.Entries)-1].ID
+	in.Catalog = &catalog
+	onB := agent
+	onB.Account = idB
+	byB := accounts.CheckRoute(&catalog, onB)
+	o := dockObservedAccount(in, onB, &byB, now)
+	if o == nil || !o.Differs || o.Card != idA || o.Configured != "Example Claude B" || !strings.Contains(o.Text, "not Example Claude B that its route names") {
+		t.Fatalf("a stated route observed on another account shows no mismatch: %+v", o)
+	}
+	in.Logins = map[string]accounts.LoginEntry{idA: {ID: idA, Last: accounts.LoginMark{Fingerprint: "fp-example", At: now}}, idB: {ID: idB, Last: accounts.LoginMark{Fingerprint: "fp-example", At: now}}}
+	if o := dockObservedAccount(in, onB, &byB, now); o != nil {
+		t.Fatalf("two entries with one login were flagged: %+v", o)
+	}
+	in.Logins = nil
+	if l := dockCurrentRouteAccount([]dockChainEntry{{ObservedAccount: nil}, {Current: true, ObservedAccount: o}}); l != o {
+		t.Fatalf("the loop's account is not its current route's: %+v", l)
+	}
+	if l := dockCurrentRouteAccount([]dockChainEntry{{ObservedAccount: o}, {}}); l != o {
+		t.Fatalf("with no current route the first is used: %+v", l)
+	}
 	other := filepath.Join(filepath.Dir(claudeDir), "claude-example-z")
 	if _, err := state.NoteRouteAccount(stateDir, "claude-code", other, state.RouteAccountFromThread, now, now); err != nil {
 		t.Fatal(err)
@@ -322,7 +352,7 @@ func TestObservedAccountAgainstTheRoutesAccount(t *testing.T) {
 		{"the route names an account the catalog lacks", strings.Repeat("f", 32), record(dirB), true, "running on the directory of Example B, not " + strings.Repeat("f", 32) + " that its route names"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			got := observeRouteAccount("claude-code", c.rec, nil, catalog, nil, now).againstConfigured(c.stated, catalog)
+			got := observeRouteAccount("claude-code", c.rec, nil, catalog, nil, now).againstConfigured(c.stated, catalog, nil)
 			if got.Differs != c.differs || !strings.HasPrefix(got.Text, c.text) {
 				t.Fatalf("%+v", got)
 			}

@@ -93,7 +93,7 @@ func dockObservedAccount(in *dockChainInput, a config.Agent, stated *accounts.Ro
 	}
 	o := observeRouteAccount(a.Provider, in.RouteAccount, in.RouteAccountErr, in.Catalog, in.Logins, now)
 	if stated != nil && stated.Assigned == "by_you" {
-		if o = o.againstConfigured(stated.Account, in.Catalog); !o.Differs {
+		if o = o.againstConfigured(stated.Account, in.Catalog, in.Logins); !o.Differs {
 			return nil
 		}
 	}

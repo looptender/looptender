@@ -514,7 +514,8 @@ says what it shows, with how old it is:
   not Example A that its route names, so its limits are Example B's"; `routeAccount`
   carries `configured` and `differs: true` in JSON), on the panel's map as **Check
   mismatch**, and in Studio as the loop's `accountNote`. An observation that matches the
-  route's account, or none at all, shows nothing extra. Status and the map describe the
+  route's account, or another saved entry with the same recorded login (the same
+  login fingerprint, so the same limits), or none at all, shows nothing extra. Status and the map describe the
   loop's current route, not always its first one.
 - **What it does not do.** Nothing decides on it, nothing is switched, and no provider is
   contacted. Looptender has no control over which directory BB uses.

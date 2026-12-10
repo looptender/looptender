@@ -1534,15 +1534,7 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 	use := dockUse(l, st)
 	l.Lanes = dockLaneList(in.Runs, in.RunsKnown, identifiers, use.Target != "", in.LaneTitles, now)
 	l.Chain = dockHandoffChain(in.Chain, use, dockTestingOf(dockNoteState(l), st, in.Chain), l.Fallbacks, now, identifiers)
-	if len(l.Chain.Entries) > 0 {
-		l.RouteAccount = l.Chain.Entries[0].ObservedAccount
-		for _, e := range l.Chain.Entries {
-			if e.Current {
-				l.RouteAccount = e.ObservedAccount
-				break
-			}
-		}
-	}
+	l.RouteAccount = dockCurrentRouteAccount(l.Chain.Entries)
 	l.Away = dockAwayOf(st, in.Chain, l.Chain.Entries, in.Timeline, now)
 	l.CheckedBy = dockCheckedByOf(snap, st, in.ServiceFile)
 	l.Build = dockBuildOf(dockLastBuild(st, in.Timeline), version)
@@ -2719,3 +2711,15 @@ func dockSharedAccountWarnings(uses []accountuse.AccountUse) []dockSharedAccount
 }
 
 var waitPhrase = map[string]string{"host-session": "the login session", "network": "the network", "time": "a time", "limit-reset": "a usage-limit reset"}
+
+func dockCurrentRouteAccount(entries []dockChainEntry) *observedAccount {
+	for _, e := range entries {
+		if e.Current {
+			return e.ObservedAccount
+		}
+	}
+	if len(entries) > 0 {
+		return entries[0].ObservedAccount
+	}
+	return nil
+}

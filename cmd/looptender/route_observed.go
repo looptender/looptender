@@ -40,7 +40,13 @@ type observedAccount struct {
 	Differs        bool       `json:"differs,omitempty"`
 }
 
-func (o *observedAccount) againstConfigured(statedID string, catalog *accounts.File) *observedAccount {
+func sameLogin(logins map[string]accounts.LoginEntry, a, b string) bool {
+	la, oka := logins[a]
+	lb, okb := logins[b]
+	return oka && okb && la.Last.Fingerprint != "" && la.Last.Fingerprint == lb.Last.Fingerprint
+}
+
+func (o *observedAccount) againstConfigured(statedID string, catalog *accounts.File, logins map[string]accounts.LoginEntry) *observedAccount {
 	if o == nil || statedID == "" || (o.State != observedDirectoryOf && o.State != observedNoEntry) || o.Card == statedID {
 		return o
 	}
@@ -50,7 +56,7 @@ func (o *observedAccount) againstConfigured(statedID string, catalog *accounts.F
 			label, statedID = clip(e.Label, 120), e.ID
 		}
 	}
-	if o.Card == statedID {
+	if o.Card == statedID || (o.Card != "" && sameLogin(logins, o.Card, statedID)) {
 		return o
 	}
 	o.Configured, o.Differs = label, true
@@ -166,7 +172,7 @@ func describeRouteAccount(stateDir string, a config.Agent, now time.Time) *obser
 			logins, _ = accounts.LoadLogins(dir)
 		}
 	}
-	return observeRouteAccount(a.Provider, rec, recErr, catalog, logins, now).againstConfigured(a.Account, catalog)
+	return observeRouteAccount(a.Provider, rec, recErr, catalog, logins, now).againstConfigured(a.Account, catalog, logins)
 }
 
 func observedProviderName(provider string) string {
