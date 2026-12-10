@@ -93,7 +93,11 @@ func TestClaudePrunedSelectionFollowsTheLauncherWithoutARepoint(t *testing.T) {
 	view := accounts.ReadView(dir, at)
 	attachAccountUsageUpdating(&view, dir, os.Environ(), at)
 	card := view.Cards[0]
-	if card.ProgramMissing || card.Status.State != accounts.StatusSignedIn || card.UsageUpdating == nil || card.UsageUpdating.State != "default_pending" {
+	wantUsage := "default_pending"
+	if !panelQuotaProviderSupported("claude-code") {
+		wantUsage = "off"
+	}
+	if card.ProgramMissing || card.Status.State != accounts.StatusSignedIn || card.UsageUpdating == nil || card.UsageUpdating.State != wantUsage || card.UsageUpdating.Reason == usageDefaultNoProgram {
 		t.Fatalf("card after the prune: %+v %+v", card.Status, card.UsageUpdating)
 	}
 	f, _ := accounts.Load(dir)
