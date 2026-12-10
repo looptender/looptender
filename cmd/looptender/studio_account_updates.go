@@ -25,6 +25,14 @@ type studioAccountUpdates struct {
 	Label  string `json:"label,omitempty"`
 	Text   string `json:"text,omitempty"`
 	Action string `json:"action,omitempty"`
+	Fix    string `json:"fix,omitempty"`
+}
+
+type studioFixContext struct {
+	provider          string
+	canReauth         bool
+	launcherVersion   string
+	launcherSupported bool
 }
 
 type dockAccountUpdating struct {
@@ -36,7 +44,6 @@ var studioUpdatesLabel = map[string]string{
 	usageDefaultNeedsReview:    "review needed",
 	usageDefaultUnverifiable:   "program not verified",
 	"program_missing":          "program missing",
-	"program_unsupported":      "build not supported",
 	accounts.StatusNotSignedIn: "not signed in",
 	accounts.StatusNotChecked:  "sign-in not checked",
 	accounts.StatusCheckFailed: "sign-in check failed",
@@ -55,7 +62,7 @@ var studioUpdatesLabel = map[string]string{
 	"read_failed":              "last read failed",
 }
 
-func studioUpdatesOf(u *accounts.UsageUpdating, status accounts.Status, canReauth bool) studioAccountUpdates {
+func studioUpdatesOf(u *accounts.UsageUpdating, status accounts.Status, fc studioFixContext) studioAccountUpdates {
 	if u == nil {
 		return studioAccountUpdates{State: studioUpdatesUnknown}
 	}
@@ -73,7 +80,7 @@ func studioUpdatesOf(u *accounts.UsageUpdating, status accounts.Status, canReaut
 	case "waiting":
 		out.State, out.Reason = studioUpdatesNotRunning, "scheduler_not_running"
 	case "stopped":
-		out.State, out.Action = studioUpdatesNotRunning, studioActionAccountRefreshQuota
+		out.State = studioUpdatesNotRunning
 		out.Label = studioUpdatesLabel["stopped"]
 	case "paused":
 		out.State = studioUpdatesNotRunning
@@ -95,14 +102,7 @@ func studioUpdatesOf(u *accounts.UsageUpdating, status accounts.Status, canReaut
 	if out.Label == "" {
 		out.Label = studioUpdatesLabel[out.Reason]
 	}
-	if out.Action == "" {
-		switch {
-		case out.Reason == usageDefaultNeedsReview || status.Action == panelAccountSelectionAction:
-			out.Action = panelAccountSelectionAction
-		case canReauth && (out.Reason == accounts.StatusNotSignedIn || out.Reason == accounts.StatusCheckFailed):
-			out.Action = studioActionAccountReauth
-		}
-	}
+	out.Action, out.Fix = studioFixFor(u.State, out.Reason, status, fc)
 	return out
 }
 
@@ -117,7 +117,7 @@ func studioReadingStale(observedAt *time.Time, updates studioAccountUpdates, now
 	return !studioUpdatesRefresh(updates.State) || now.Sub(*observedAt) > studioReadingStaleAfter
 }
 
-func studioAccountUpdatesFor(a accountuse.AccountUse, updating map[string]dockAccountUpdating, canReauth map[string]bool) studioAccountUpdates {
+func studioAccountUpdatesFor(a accountuse.AccountUse, updating map[string]dockAccountUpdating, canReauth map[string]bool, launcherVersion string, launcherSupported bool) studioAccountUpdates {
 	handles := []string{a.Handle}
 	for _, e := range a.Entries {
 		if e.Handle != a.Handle {
@@ -130,7 +130,7 @@ func studioAccountUpdatesFor(a accountuse.AccountUse, updating map[string]dockAc
 		if !ok {
 			continue
 		}
-		got := studioUpdatesOf(u.updating, u.status, canReauth[h])
+		got := studioUpdatesOf(u.updating, u.status, studioFixContext{provider: a.Provider, canReauth: canReauth[h], launcherVersion: launcherVersion, launcherSupported: launcherSupported})
 		if studioUpdatesRefresh(got.State) {
 			return got
 		}
@@ -142,4 +142,40 @@ func studioAccountUpdatesFor(a accountuse.AccountUse, updating map[string]dockAc
 		return studioAccountUpdates{State: studioUpdatesUnknown}
 	}
 	return *first
+}
+
+func studioFixFor(state, reason string, status accounts.Status, fc studioFixContext) (string, string) {
+	switch {
+	case reason == "program_missing":
+		if fc.provider != "claude-code" {
+			return "", "Select the provider's current program with looptender accounts update --cli."
+		}
+		if fc.launcherSupported {
+			return studioActionAccountUseLauncher, ""
+		}
+		if fc.launcherVersion != "" {
+			return "", "The installed Claude Code (" + fc.launcherVersion + ") is older than the usage reader supports. Update Claude Code, then use the fix here."
+		}
+		return "", "No Claude Code launcher was found on PATH or at ~/.local/bin/claude. Install or update Claude Code, then use the fix here."
+	case reason == usageDefaultNeedsReview || status.Action == panelAccountSelectionAction:
+		return panelAccountSelectionAction, ""
+	case state == "stopped", state == "paused", reason == usageDefaultAccountOff, reason == usageDefaultDeviceOff:
+		return studioActionAccountKeepUpdated, ""
+	case reason == accounts.StatusNotChecked, reason == accounts.StatusCheckFailed:
+		return studioActionAccountCheck, ""
+	case reason == accounts.StatusNotSignedIn:
+		if fc.canReauth {
+			return studioActionAccountReauth, ""
+		}
+		return "", "Sign in with the provider's own tool for this account's directory (for Claude Code, claude auth login with that CLAUDE_CONFIG_DIR), then use Check sign-in here."
+	case reason == "quota_unavailable":
+		return "", "The CLI reports no quota for this login, which usually means its session lapsed while the account sat unused. Use the account once in its own CLI, or sign in again with the provider's tool for that account directory; reads then pick it up."
+	case reason == "scheduler_not_running":
+		return "", "Reads run only while the looptender menu or a panel is running. Open the menu, or keep this Studio's panel running."
+	case reason == "settings_unavailable":
+		return "", "The usage update settings file cannot be read. Run looptender accounts usage-polling --default off to replace it, then turn updates on again."
+	case reason == usageDefaultUnverifiable:
+		return "", "The selected program or a directory changed in place. Select it again with looptender accounts update."
+	}
+	return "", ""
 }

@@ -55,6 +55,7 @@ type panelStudioAccountReview struct {
 	routeLoopAffected int
 	switchingOn       bool
 	switchingKey      string
+	launcher          *studioLauncherReview
 }
 
 type panelStudioLoopRouteReview struct {
@@ -118,7 +119,7 @@ func decodeStudioAccountRequest(body io.Reader, prepare bool) (studioAccountActi
 			}
 		}
 		return req, true
-	case studioActionAccountRefreshQuota, studioActionAccountReauth, studioActionAccountReview:
+	case studioActionAccountRefreshQuota, studioActionAccountReauth, studioActionAccountReview, studioActionAccountUseLauncher, studioActionAccountKeepUpdated, studioActionAccountCheck:
 		if prepare {
 			if !studioAccountTokenPattern.MatchString(req.Account) || req.Enabled != nil || len(req.IDs) > 0 || req.ReservePercent != nil {
 				return studioAccountActionRequest{}, false
@@ -227,6 +228,13 @@ func studioAccountCLICommand(action string, entry accounts.Entry) (string, strin
 		}
 	case studioActionAccountReview:
 		cmd = "none; the provider is not queried"
+	case studioActionAccountCheck:
+		switch entry.Provider {
+		case "codex":
+			cmd = cli + " login status"
+		case "claude-code":
+			cmd = cli + " auth status"
+		}
 	}
 	return cli, cmd
 }
@@ -374,7 +382,8 @@ func (c *panelChanges) serveStudioAccounts(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "refused", http.StatusBadRequest)
 		return
 	}
-	strictPersonAction := req.Action == studioActionAccountRefreshQuota || req.Action == studioActionAccountReauth || req.Action == studioActionAccountReview
+	strictPersonAction := req.Action == studioActionAccountRefreshQuota || req.Action == studioActionAccountReauth || req.Action == studioActionAccountReview ||
+		req.Action == studioActionAccountUseLauncher || req.Action == studioActionAccountKeepUpdated || req.Action == studioActionAccountCheck
 	var reply panelChangeReply
 	if step == "prepare" {
 		value, want := r.Header.Get(panelFormHeader), c.prepareValue(session)
@@ -392,9 +401,16 @@ func (c *panelChanges) serveStudioAccounts(w http.ResponseWriter, r *http.Reques
 				http.Error(w, msg, http.StatusNotFound)
 				return
 			}
-			if msg != "" {
+			switch {
+			case msg != "":
 				reply = studioAccountRefused(msg)
-			} else {
+			case req.Action == studioActionAccountUseLauncher:
+				reply = c.prepareStudioLauncher(session, accountID, handle, entry)
+			case req.Action == studioActionAccountKeepUpdated:
+				reply = c.prepareStudioKeepUpdated(session, accountID, handle, entry)
+			case req.Action == studioActionAccountCheck:
+				reply = c.prepareStudioCheck(session, accountID, handle, entry)
+			default:
 				reply = c.prepareStudioAccountCLI(session, req.Action, accountID, handle, entry)
 			}
 		} else {
@@ -797,6 +813,27 @@ func (c *panelChanges) confirmStudioAccount(session, action, value string) panel
 		f.key, f.action = review.accountID, panelAccountSelectionAction
 		c.keep(value, f)
 		return c.confirmAccountSelection(session, review.accountID, value)
+
+	case studioActionAccountUseLauncher:
+		if !person {
+			return c.studioNonPersonRefused(session, "Only a person's local Studio session can change an account's program. Nothing was changed.")
+		}
+		return c.confirmStudioLauncher(review)
+
+	case studioActionAccountKeepUpdated:
+		if !person {
+			return c.studioNonPersonRefused(session, "Only a person's local Studio session can turn usage updates on. Nothing was changed.")
+		}
+		if f.quota == nil {
+			return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This review expired, changed, or was already used. Review again.", Retry: true}}
+		}
+		return c.confirmStudioKeepUpdated(session, value, f)
+
+	case studioActionAccountCheck:
+		if !person {
+			return c.studioNonPersonRefused(session, "Only a person's local Studio session can check an account's sign-in. Nothing was run.")
+		}
+		return c.runAccountCheck(review.accountID)
 
 	case studioActionAccountReauth:
 		if !person {

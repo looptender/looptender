@@ -641,6 +641,15 @@ not published, and a default usage grant is issued again for the new build. Ever
 read verifies the resolved build's signature on its private copy, as described in
 [selected-context reads](#read-selected-context-subscription-quota).
 
+In Studio, a Claude Code row whose program is missing (a path outside that layout,
+or one with no launcher to follow) offers **Use current Claude Code…**. It points
+that selection at the Claude Code launcher found on the search path or in
+`~/.local/bin`, as `accounts update --cli` would, through a review and a
+confirmation. It is offered only when the launcher names a build the usage reader
+admits (signed by Anthropic and at least the minimum version), shows only versions
+(no paths), keeps every other field, and runs the sign-in check once afterwards. It
+is a person's action, in a local Studio started with `--allow-changes`.
+
 The sign-in check (`--version`, `auth status --json`) runs the resolved build.
 Sign-in through looptender (`accounts connect`) is still limited to the build it
 was checked against.

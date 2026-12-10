@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -25,18 +26,20 @@ func TestStudioUpdatesOf(t *testing.T) {
 		{"failed read, retrying", &accounts.UsageUpdating{State: "backoff"}, accounts.Status{}, false, "retrying", "read_failed", "last read failed", ""},
 		{"CLI gives no quota, retrying", &accounts.UsageUpdating{State: "backoff", Reason: "quota_unavailable"}, accounts.Status{}, false, "retrying", "quota_unavailable", "no quota from the CLI", ""},
 		{"menu and panel closed", &accounts.UsageUpdating{State: "waiting"}, accounts.Status{}, false, "not_running", "scheduler_not_running", "menu and panel closed", ""},
-		{"stopped after failures", &accounts.UsageUpdating{State: "stopped", Reason: "timeout"}, accounts.Status{}, false, "not_running", "timeout", "stopped after failed reads", "refresh_quota"},
+		{"sign-in not checked", &accounts.UsageUpdating{State: "off", Reason: "not_checked"}, accounts.Status{}, false, "not_running", "not_checked", "sign-in not checked", "check_sign_in"},
+		{"sign-in check failed", &accounts.UsageUpdating{State: "off", Reason: "check_failed"}, accounts.Status{}, true, "not_running", "check_failed", "sign-in check failed", "check_sign_in"},
+		{"stopped after failures", &accounts.UsageUpdating{State: "stopped", Reason: "timeout"}, accounts.Status{}, false, "not_running", "timeout", "stopped after failed reads", "keep_usage_updated"},
 		{"paused, program gone", &accounts.UsageUpdating{State: "paused", Reason: "program_missing"}, accounts.Status{State: "signed_in"}, false, "not_running", "program_missing", "program missing", ""},
-		{"paused, selection changed", &accounts.UsageUpdating{State: "paused"}, accounts.Status{}, false, "not_running", "selection_changed", "selection changed", ""},
+		{"paused, selection changed", &accounts.UsageUpdating{State: "paused"}, accounts.Status{}, false, "not_running", "selection_changed", "selection changed", "keep_usage_updated"},
 		{"needs review", &accounts.UsageUpdating{State: "off", Reason: "needs_review"}, accounts.Status{State: "needs_review", Action: "review_selection"}, false, "not_running", "needs_review", "review needed", "review_selection"},
 		{"not signed in, sign-in available", &accounts.UsageUpdating{State: "off", Reason: "not_signed_in"}, accounts.Status{}, true, "not_running", "not_signed_in", "not signed in", "reauth"},
 		{"not signed in, no isolated sign-in", &accounts.UsageUpdating{State: "off", Reason: "not_signed_in"}, accounts.Status{}, false, "not_running", "not_signed_in", "not signed in", ""},
-		{"turned off by a person", &accounts.UsageUpdating{State: "off", Reason: "account_off"}, accounts.Status{}, false, "off", "account_off", "turned off", ""},
+		{"turned off by a person", &accounts.UsageUpdating{State: "off", Reason: "account_off"}, accounts.Status{}, false, "off", "account_off", "turned off", "keep_usage_updated"},
 		{"no reader", &accounts.UsageUpdating{State: "off", Reason: "no_usage_reader"}, accounts.Status{}, false, "none", "no_usage_reader", "no usage reading", ""},
 		{"settings unreadable", &accounts.UsageUpdating{State: "unavailable"}, accounts.Status{}, false, "not_running", "settings_unavailable", "settings unavailable", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			got := studioUpdatesOf(c.u, c.status, c.canReauth)
+			got := studioUpdatesOf(c.u, c.status, studioFixContext{canReauth: c.canReauth})
 			if got.State != c.state || got.Reason != c.reason || got.Label != c.label || got.Action != c.action {
 				t.Fatalf("got %+v", got)
 			}
@@ -85,7 +88,7 @@ func TestStudioAccountsOfMarksStaleReadings(t *testing.T) {
 		"a1": {updating: &accounts.UsageUpdating{State: "paused", Reason: "program_missing"}, status: accounts.Status{State: "signed_in"}},
 		"a2": {updating: &accounts.UsageUpdating{State: "enabled"}},
 	}
-	got := studioAccountsOf(uses, nil, false, nil, nil, updating, now)
+	got := studioAccountsOf(uses, nil, false, nil, nil, updating, dockClaudeLauncher{}, now)
 	if len(got.Items) != 2 {
 		t.Fatalf("items = %+v", got.Items)
 	}
@@ -95,5 +98,35 @@ func TestStudioAccountsOfMarksStaleReadings(t *testing.T) {
 	}
 	if b.Stale || b.Updates.State != "running" {
 		t.Fatalf("current reading = %+v", b)
+	}
+}
+
+func TestStudioFixForMissingProgram(t *testing.T) {
+	paused := &accounts.UsageUpdating{State: "paused", Reason: "program_missing"}
+	for _, c := range []struct {
+		name   string
+		fc     studioFixContext
+		action string
+		fix    string
+	}{
+		{"supported launcher", studioFixContext{provider: "claude-code", launcherVersion: "2.1.341", launcherSupported: true}, "use_current_program", ""},
+		{"launcher on an older build", studioFixContext{provider: "claude-code", launcherVersion: "2.1.300"}, "", "2.1.300"},
+		{"no launcher", studioFixContext{provider: "claude-code"}, "", "~/.local/bin/claude"},
+		{"another provider", studioFixContext{provider: "codex"}, "", "accounts update --cli"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := studioUpdatesOf(paused, accounts.Status{}, c.fc)
+			if got.Action != c.action || (c.fix == "" && got.Fix != "") || !strings.Contains(got.Fix, c.fix) {
+				t.Fatalf("got %+v", got)
+			}
+		})
+	}
+	lapsed := studioUpdatesOf(&accounts.UsageUpdating{State: "backoff", Reason: "quota_unavailable"}, accounts.Status{}, studioFixContext{provider: "claude-code"})
+	if lapsed.Action != "" || !strings.Contains(lapsed.Fix, "session lapsed") {
+		t.Fatalf("lapsed = %+v", lapsed)
+	}
+	signedOut := studioUpdatesOf(&accounts.UsageUpdating{State: "off", Reason: "not_signed_in"}, accounts.Status{}, studioFixContext{provider: "claude-code"})
+	if signedOut.Action != "" || !strings.Contains(signedOut.Fix, "claude auth login") {
+		t.Fatalf("signed out = %+v", signedOut)
 	}
 }
