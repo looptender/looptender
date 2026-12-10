@@ -148,8 +148,8 @@ func TestClaudeReadRunsOnlyASignedCopy(t *testing.T) {
 	if err != nil || launched == "" || string(ran) != launched {
 		t.Fatalf("launched %q, verified %q: %v", ran, launched, err)
 	}
-	if _, err := os.Stat(launched); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("private copy retained")
+	if !strings.HasPrefix(launched, accountClaudeImageRoot()+string(filepath.Separator)) {
+		t.Fatalf("launched %q outside the private copies", launched)
 	}
 }
 

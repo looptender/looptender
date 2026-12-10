@@ -1,0 +1,189 @@
+//go:build darwin || linux
+
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/looptender/looptender/internal/testexec"
+)
+
+func claudeImageFixture(t *testing.T) (source string, checks *[]string) {
+	t.Helper()
+	t.Setenv("TMPDIR", t.TempDir())
+	previous := accountClaudeImages
+	accountClaudeImages = &accountClaudeImageCache{}
+	t.Cleanup(func() { accountClaudeImages = previous })
+	source = filepath.Join(t.TempDir(), "claude-fictional")
+	testexec.Script(t, source, "#!/bin/sh\nprintf first\n")
+	var seen []string
+	accountClaudeSignature = func(_ context.Context, image string) error {
+		seen = append(seen, image)
+		return nil
+	}
+	t.Cleanup(func() { accountClaudeSignature = accountClaudeCodesign })
+	return source, &seen
+}
+
+func TestClaudeReadKeepsOneVerifiedCopy(t *testing.T) {
+	source, checks := claudeImageFixture(t)
+	ctx := context.Background()
+	first, err := accountClaudeImages.verified(ctx, source)
+	if err != nil || len(*checks) != 1 || (*checks)[0] != first {
+		t.Fatalf("first read: %q %v %q", first, err, *checks)
+	}
+	if !strings.HasPrefix(first, accountClaudeImageRoot()+string(filepath.Separator)) {
+		t.Fatalf("copy outside the private directory: %q", first)
+	}
+	info, err := os.Stat(first)
+	if err != nil || info.Mode().Perm() != 0500 {
+		t.Fatalf("copy mode: %v %v", info, err)
+	}
+	for _, dir := range []string{filepath.Dir(first), accountClaudeImageRoot()} {
+		if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0700 {
+			t.Fatalf("directory mode %s: %v %v", dir, info, err)
+		}
+	}
+	before, _ := os.Stat(first)
+	again, err := accountClaudeImages.verified(ctx, source)
+	if err != nil || again != first || len(*checks) != 1 {
+		t.Fatalf("unchanged program verified again: %q %v %d", again, err, len(*checks))
+	}
+	accountClaudeImages = &accountClaudeImageCache{}
+	other, err := accountClaudeImages.verified(ctx, source)
+	after, _ := os.Stat(first)
+	if err != nil || other != first || len(*checks) != 2 || !os.SameFile(before, after) {
+		t.Fatalf("another process must verify the kept copy itself, without copying it again: %q %v %d", other, err, len(*checks))
+	}
+	testexec.Script(t, source, "#!/bin/sh\nprintf second\n")
+	updated, err := accountClaudeImages.verified(ctx, source)
+	if err != nil || updated == first || len(*checks) != 3 {
+		t.Fatalf("an updated program was not verified: %q %v %d", updated, err, len(*checks))
+	}
+}
+
+func TestClaudeReadRefusesAChangedCopy(t *testing.T) {
+	source, checks := claudeImageFixture(t)
+	ctx := context.Background()
+	image, err := accountClaudeImages.verified(ctx, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(image, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(image, []byte("#!/bin/sh\nprintf substituted\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(image, 0500); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := accountClaudeImages.verified(ctx, source); err == nil || err.Error() != "unverified_cli" || got != "" {
+		t.Fatalf("a changed copy was admitted: %q %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Dir(image)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("a changed copy was kept")
+	}
+	if len(*checks) != 1 {
+		t.Fatalf("a changed copy reached the signature check: %d", len(*checks))
+	}
+	again, err := accountClaudeImages.verified(ctx, source)
+	if err != nil || again != image || len(*checks) != 2 {
+		t.Fatalf("a fresh copy was not made and verified: %q %v %d", again, err, len(*checks))
+	}
+	raw, err := os.ReadFile(again)
+	if err != nil || !strings.Contains(string(raw), "printf first") {
+		t.Fatalf("fresh copy content: %q %v", raw, err)
+	}
+}
+
+func TestClaudeReadNeverKeepsAnUnsignedCopy(t *testing.T) {
+	source, _ := claudeImageFixture(t)
+	calls := 0
+	accountClaudeSignature = func(context.Context, string) error {
+		calls++
+		return errors.New("unverified_cli")
+	}
+	for i := 0; i < 2; i++ {
+		if got, err := accountClaudeImages.verified(context.Background(), source); err == nil || got != "" {
+			t.Fatalf("an unsigned program was admitted: %q", got)
+		}
+	}
+	if calls != 2 {
+		t.Fatalf("a refusal was remembered as a pass or skipped: %d checks", calls)
+	}
+	entries, err := os.ReadDir(accountClaudeImageRoot())
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("an unsigned copy was kept: %v %v", entries, err)
+	}
+}
+
+func TestClaudeReadRefusesAnUnsafeDirectory(t *testing.T) {
+	source, checks := claudeImageFixture(t)
+	if err := os.Mkdir(accountClaudeImageRoot(), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := accountClaudeImages.verified(context.Background(), source); err == nil || got != "" || len(*checks) != 0 {
+		t.Fatalf("a shared directory was used: %q %v", got, err)
+	}
+	if err := os.Remove(accountClaudeImageRoot()); err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := t.TempDir()
+	if err := os.Symlink(elsewhere, accountClaudeImageRoot()); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := accountClaudeImages.verified(context.Background(), source); err == nil || got != "" {
+		t.Fatalf("a linked directory was used: %q %v", got, err)
+	}
+	link := filepath.Join(t.TempDir(), "claude-link")
+	if err := os.Symlink(source, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(accountClaudeImageRoot()); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := accountClaudeImages.verified(context.Background(), link); err == nil || got != "" {
+		t.Fatalf("a final symlink was followed: %q %v", got, err)
+	}
+}
+
+func TestClaudeReadPrunesUnusedCopies(t *testing.T) {
+	source, _ := claudeImageFixture(t)
+	root := accountClaudeImageRoot()
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-48 * time.Hour)
+	for _, name := range []string{"stale-build", accountClaudeImageStaging + "stale", "recent-build"} {
+		path := filepath.Join(root, name)
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if name != "recent-build" {
+			if err := os.Chtimes(path, old, old); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := accountClaudeImages.verified(context.Background(), source); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if len(names) != 2 || !strings.Contains(strings.Join(names, " "), "recent-build") {
+		t.Fatalf("kept %v", names)
+	}
+}

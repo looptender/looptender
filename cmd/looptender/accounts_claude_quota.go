@@ -62,12 +62,8 @@ func accountClaudeQuotaRead(ctx context.Context, cli string, env []string, workd
 	if !accountClaudeQuotaEnvironment(env) {
 		return nil, errors.New("isolation_unavailable")
 	}
-	image, _, cleanup, err := accountClaudeQuotaAdmit(ctx, accounts.ProgramPath(accounts.Entry{Provider: "claude-code", CLI: cli}), func(string) bool { return true })
+	image, err := accountClaudeImages.verified(ctx, accounts.ProgramPath(accounts.Entry{Provider: "claude-code", CLI: cli}))
 	if err != nil {
-		return nil, err
-	}
-	defer cleanup()
-	if err := accountClaudeSignature(ctx, image); err != nil {
 		return nil, err
 	}
 	return accountClaudeQuotaProcess(ctx, image, env, workdir)
@@ -173,7 +169,12 @@ func accountClaudeQuotaAdmit(ctx context.Context, path string, admit func(digest
 	if err != nil || !st.Mode().IsRegular() || st.Size() > 512<<20 {
 		return "", "", nil, unavailable
 	}
-	dir, err := os.MkdirTemp("", "looptender-claude-quota-")
+	return accountClaudeQuotaCopy(ctx, f, "", "looptender-claude-quota-", admit)
+}
+
+func accountClaudeQuotaCopy(ctx context.Context, f io.Reader, parent, prefix string, admit func(digest string) bool) (image, digest string, cleanup func(), resultErr error) {
+	unavailable := errors.New("unverified_cli")
+	dir, err := os.MkdirTemp(parent, prefix)
 	if err != nil {
 		return "", "", nil, unavailable
 	}
