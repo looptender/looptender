@@ -1515,7 +1515,13 @@
           }
         }
         var oa = entryItem.observedAccount;
-        if (rRec.bindingKind === "none" && oa) {
+        if (oa && oa.differs) {
+          rRec.observedDiffers = (rRec.observedDiffers || []).concat(["Observed: " + oa.text + (oa.seen ? " (" + oa.seen + ")" : "")]);
+        }
+        if (rRec.bindingKind !== "none" && rRec.observedDiffers) {
+          rRec.bindingKind = "mismatch";
+          rRec.bindingNote = rRec.observedDiffers.join(" ");
+        } else if (rRec.bindingKind === "none" && oa) {
           var oaSeen = oa.seen ? " (" + oa.seen + ")" : "";
           if (oa.state === "directory_of" && oa.card) {
             rRec.accountId = "acct:" + oa.card;

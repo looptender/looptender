@@ -137,7 +137,7 @@ scoped to `/s/<segment>/`, obtained once from the one-time opening address.
                               "title": "docs page" },
                             { "number": 2, "state": "failed", "phrase": "Failed",
                               "reason": "Its conversation reported an error at the loop's last check." } ] },
-      "account": "claude-a",
+      "account": "claude-a", "accountBasis": "stated",
       "usageBurn": "At this rate the weekly window is used up in about 4 h, before it resets.",
       "inactive": false, "archived": false }
   ],
@@ -185,6 +185,14 @@ Rules:
   send bound or it could not be read; `usedPercent` is absent without a
   reading; `lanes.availability` is `available`, `partial`, `stale`,
   `unavailable` or `none`.
+- `account` names the saved account a loop's current route draws on, and
+  `accountBasis` says why: `stated` (the route names it), `observed` (a BB
+  thread's directory was observed within a day) or `assumed` (the only saved
+  account for that provider, with nothing stated or observed). `account` is
+  absent when none of these holds. `accountNote` gives a person the words when
+  the account is only assumed, or when an observed directory differs from the
+  account the route names ([accounts](accounts.md#which-account-a-bb-route-is-observed-on)
+  covers how directories are observed). It never names a path.
 - `needsYou[].actions` and `loops[].can` list the changes the loop's control
   record allows now. Whether this session may carry them out is decided at
   `prepare` (resume needs a person's session on a panel a person started).

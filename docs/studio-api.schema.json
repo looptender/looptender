@@ -531,6 +531,15 @@
           "type": "string",
           "description": "Label of the account the loop's current route uses; absent when unknown."
         },
+        "accountBasis": {
+          "type": "string",
+          "enum": ["stated", "observed", "assumed"],
+          "description": "Why account names that account: the route states it, a BB thread's directory was observed within a day, or it is the only saved account of the loop's provider and nothing was stated or observed."
+        },
+        "accountNote": {
+          "type": "string",
+          "description": "Plain words for a person: the observed directory differs from the account the route names, or the account is only assumed."
+        },
         "usageBurn": {
           "type": "string",
           "description": "The usage watch's words while the weekly window runs out before it resets."

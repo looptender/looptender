@@ -1448,7 +1448,11 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	if u, err := state.LoadUsageLimit(l.StateDir); err == nil {
 		out.UsageLimit = describeUsageLimit(u, cfg, loopHeld(ctl, out.controlUnreadable), now)
 	}
-	out.RouteAccount = describeRouteAccount(l.StateDir, cfg.Loop.Agent, now)
+	routeAgent := cfg.Loop.Agent
+	if !out.stateUnreadable {
+		routeAgent = activeAgentForLoop(cfg, st.Target())
+	}
+	out.RouteAccount = describeRouteAccount(l.StateDir, routeAgent, now)
 	out.IdleSpacing = describeIdleSpacing(st, l.Progress, loadIdleRepeatRead(l.StateDir))
 	wakeCache, wakeCacheErr := state.LoadWakeCache(l.StateDir)
 	out.WakeCache = describeWakeCache(wakeCache, wakeCacheErr, l.Progress)

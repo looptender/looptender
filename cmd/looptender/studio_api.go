@@ -145,6 +145,8 @@ type studioLoop struct {
 	ProviderName   string                `json:"providerName,omitempty"`
 	Model          string                `json:"model,omitempty"`
 	Account        string                `json:"account,omitempty"`
+	AccountBasis   string                `json:"accountBasis,omitempty"`
+	AccountNote    string                `json:"accountNote,omitempty"`
 	CheckedAt      *time.Time            `json:"checkedAt,omitempty"`
 	Supervisor     string                `json:"supervisor"`
 	Can            []string              `json:"can"`
@@ -414,6 +416,20 @@ func studioLoopRepositoryOf(l dockLoop, identifiers bool) *studioRepository {
 	return repo
 }
 
+func studioAccountNote(l dockLoop, basis string) string {
+	if o := l.RouteAccount; o != nil && o.Differs {
+		text := "Its " + observedProviderName(o.Provider) + " thread is " + o.Text
+		if o.Seen != "" {
+			text += " (" + o.Seen + ")"
+		}
+		return strings.TrimSuffix(text, ".") + "."
+	}
+	if basis == "assumed" {
+		return "Assumed: the only saved account for this provider. Which login its conversations use has not been stated or observed."
+	}
+	return ""
+}
+
 func studioCan(can []string) []string {
 	out := []string{}
 	for _, a := range can {
@@ -429,10 +445,12 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 		NeedsYou: []studioNeed{}, Loops: []studioLoop{}}
 	out.Accounts = studioAccountsOf(r.AccountUse, r.accountOrder, r.accountDefaultRouteOrder, r.accountReserves, r.accountCanReauth)
 	accountOf := map[string]string{}
+	basisOf := map[string]string{}
 	for _, a := range r.AccountUse {
 		for _, lu := range a.Loops {
 			if lu.Basis != "unknown" && accountOf[lu.Loop] == "" {
 				accountOf[lu.Loop] = studioAccountLabel(a.Label, a.Provider)
+				basisOf[lu.Loop] = lu.Basis
 			}
 		}
 	}
@@ -453,6 +471,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 		}
 		idx := byProvider[p][0]
 		accountOf[l.Name] = out.Accounts.Items[idx].Label
+		basisOf[l.Name] = "assumed"
 		if !slices.Contains(out.Accounts.Items[idx].Loops, l.Name) {
 			out.Accounts.Items[idx].Loops = append(out.Accounts.Items[idx].Loops, l.Name)
 			modifiedAccounts[idx] = true
@@ -468,7 +487,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	}
 	for _, l := range r.Loops {
 		row := studioLoop{Key: l.Key, Name: studioLoopName(l), State: l.State, Phrase: l.Phrase, Reason: l.Detail, NeedsYou: needs[l.Key],
-			Provider: l.Provider, ProviderName: studioProviderName(l.Provider), Model: l.Model, Account: accountOf[l.Name], CheckedAt: l.LastCheck.At, Supervisor: l.Supervisor,
+			Provider: l.Provider, ProviderName: studioProviderName(l.Provider), Model: l.Model, Account: accountOf[l.Name], AccountBasis: basisOf[l.Name], AccountNote: studioAccountNote(l, basisOf[l.Name]), CheckedAt: l.LastCheck.At, Supervisor: l.Supervisor,
 			Can: studioCan(l.Can), RouteMode: studioLoopRouteMode(l), RouteCan: studioLoopRouteCan(l), Sends: studioSendsOf(l),
 			Limits: studioLoopLimitsOf(l), BuildFreshness: studioBuildFreshnessOf(l.BuildFreshness), Assignments: studioAssignmentsOf(l.Assignments),
 			Repository: studioLoopRepositoryOf(l, r.Identifiers),
