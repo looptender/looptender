@@ -64,7 +64,7 @@ func accountConnectDigest(ctx context.Context, e accounts.Entry) (string, error)
 		}
 	}
 	digest := hex.EncodeToString(h.Sum(nil))
-	if e.Provider == "claude-code" && digest != accountClaudeQuotaDigest {
+	if e.Provider == "claude-code" && digest != accountClaudeSignInDigest {
 		return "", errConnectProtocol
 	}
 	return digest, nil

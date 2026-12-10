@@ -34,7 +34,7 @@ func TestClaudeQuotaAdmissionRefusesFIFOAndSymlink(t *testing.T) {
 			defer cancel()
 			done := make(chan error, 1)
 			go func() {
-				_, cleanup, err := accountClaudeQuotaStage(ctx, path, accountClaudeQuotaDigest)
+				_, cleanup, err := accountClaudeQuotaStage(ctx, path, accountClaudeSignInDigest)
 				if cleanup != nil {
 					cleanup()
 				}

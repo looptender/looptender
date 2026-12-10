@@ -68,7 +68,9 @@ exit 33
 			ctx, cancel := context.WithTimeout(context.Background(), limit)
 			defer cancel()
 			start := time.Now()
-			run := accountClaudeQuotaProcess
+			run := func(ctx context.Context, cli string, env []string, workdir string) ([]byte, error) {
+				return accountClaudeQuotaProcess(ctx, cli, "2.1.326", env, workdir)
+			}
 			if mode == "unverified-wrapper" {
 				run = accountClaudeQuotaRead
 			}
@@ -116,6 +118,7 @@ func TestClaudeQuotaControlBoundary(t *testing.T) {
 		{"ui-invalidation", `{"type":"system","subtype":"ui_invalidate","event":"private-event","session_id":"private-session"}` + "\n" + good, "", 3},
 		{"other-system", `{"type":"system","subtype":"init"}` + "\n" + good, "schema_unavailable", 1},
 		{"version", strings.Replace(good, "2.1.326", "2.1.327", 1), "isolation_unavailable", 1},
+		{"other-vetted-version", strings.Replace(good, "2.1.326", "2.1.341", 1), "isolation_unavailable", 1},
 		{"hooks-not-applied", strings.Replace(good, `"hooks_applied":true`, `"hooks_applied":false`, 1), "isolation_unavailable", 1},
 		{"active", strings.Replace(good, `"idle"`, `"running"`, 1), "isolation_unavailable", 1},
 		{"hooks-enabled", strings.Replace(good, `"allDisabled":true`, `"allDisabled":false`, 1), "isolation_unavailable", 2},
@@ -134,7 +137,7 @@ func TestClaudeQuotaControlBoundary(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var sent bytes.Buffer
-			raw, err := accountClaudeQuotaExchange(strings.NewReader(tc.response), &sent)
+			raw, err := accountClaudeQuotaExchange(strings.NewReader(tc.response), &sent, "2.1.326")
 			if tc.reason != "" {
 				if err == nil || err.Error() != tc.reason || raw != nil {
 					t.Fatalf("expected %s, got %q %v", tc.reason, raw, err)
@@ -167,6 +170,32 @@ func TestClaudeQuotaControlBoundary(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestClaudeQuotaVettedBuilds(t *testing.T) {
+	versions := map[string]bool{}
+	for digest, version := range accountClaudeQuotaBuilds {
+		if len(digest) != 64 || strings.Trim(digest, "0123456789abcdef") != "" || versions[version] {
+			t.Fatalf("malformed vetted build %q %q", digest, version)
+		}
+		versions[version] = true
+		good := strings.Replace(claudeQuotaFixture(claudeQuotaInit, claudeQuotaHooks, claudeQuotaUsage), "2.1.326", version, 1)
+		var sent bytes.Buffer
+		if raw, err := accountClaudeQuotaExchange(strings.NewReader(good), &sent, version); err != nil || raw == nil {
+			t.Fatalf("%s refused its own version: %v", version, err)
+		}
+		if _, err := accountClaudeQuotaExchange(strings.NewReader(good), &sent, ""); err == nil || err.Error() != "isolation_unavailable" {
+			t.Fatalf("%s accepted without an admitted version: %v", version, err)
+		}
+	}
+	for _, version := range []string{"2.1.326", "2.1.334", "2.1.337", "2.1.341"} {
+		if !versions[version] {
+			t.Fatalf("vetted build %s missing", version)
+		}
+	}
+	if accountClaudeQuotaBuilds[accountClaudeSignInDigest] != accountClaudeSignInVersion {
+		t.Fatal("sign-in build is not a vetted usage build")
 	}
 }
 
@@ -368,5 +397,27 @@ func TestClaudeQuotaStagedAdmission(t *testing.T) {
 				t.Fatal("staged image retained")
 			}
 		})
+	}
+}
+
+func TestClaudeQuotaAdmitReportsVettedDigest(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix executable fixture")
+	}
+	t.Setenv("TMPDIR", t.TempDir())
+	source := filepath.Join(t.TempDir(), "selected")
+	testexec.Script(t, source, "#!/bin/sh\nprintf verified")
+	original, err := os.ReadFile(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf("%x", sha256.Sum256(original))
+	image, digest, cleanup, err := accountClaudeQuotaAdmit(context.Background(), source, func(got string) bool { return got == want })
+	if err != nil || digest != want || image == "" {
+		t.Fatalf("vetted image refused: %q %v", digest, err)
+	}
+	cleanup()
+	if _, digest, _, err := accountClaudeQuotaAdmit(context.Background(), source, func(string) bool { return false }); err == nil || err.Error() != "unverified_cli" || digest != "" {
+		t.Fatalf("unvetted image admitted: %q %v", digest, err)
 	}
 }

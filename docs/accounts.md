@@ -920,10 +920,13 @@ login evidence remain independent. Changing credentials inside the same
 selected directory cannot be detected as an identity change by this mechanism.
 
 **Experimental Claude selected-context reads** use a separate, explicitly
-initiated native control exchange. The current acquisition allowlist admits only
-the inspected Claude Code 2.1.326 native artifact; wrappers, other platform
-artifacts and upgrades return unavailable before launch until independently
-verified. Admitted bytes are copied through the selected open handle into a fresh
+initiated native control exchange. The acquisition allowlist admits only the
+inspected macOS arm64 native artifacts of Claude Code 2.1.326, 2.1.334, 2.1.337
+and 2.1.341, each by its SHA-256 digest; wrappers, other platform artifacts and
+later releases return unavailable before launch until independently verified
+(see [vetting a Claude Code build](testing.md#vetting-a-claude-code-build-for-the-usage-reader)).
+The digest an image was admitted under fixes the version it must report: an
+admitted 2.1.334 image that reports any other version is refused. Admitted bytes are copied through the selected open handle into a fresh
 private directory, verified there and launched from that private image; replacing
 the selected path cannot substitute an unreviewed executable. Admission opens
 nonblocking without following a final symlink and verifies a regular file; a
@@ -1364,8 +1367,8 @@ section, granted by default instead of one account at a time.
 **What is read, and what it costs.** Only the model-free readers the manual
 "Refresh subscription quota…" already uses, and only the readers that verify what
 program they are about to run: Codex `account/rateLimits/read` through
-`codex app-server`, the isolated native Claude usage exchange (which runs only on the
-one inspected build), and Antigravity's read-only `/usage` exchange (after verifying
+`codex app-server`, the isolated native Claude usage exchange (which runs only on
+inspected builds), and Antigravity's read-only `/usage` exchange (after verifying
 `agy --version` reports a recognized Antigravity semver token and `agy --help` exposes
 `--disable-slash-commands`, `--print`, `--mode`, and `--output-format` before running
 `--print /usage --mode plan`). None of these start a model turn, a probe, a login or
@@ -1519,9 +1522,9 @@ it treats a default grant as an ordinary one (5-minute cadence, no stop), and it
 be read, nothing is granted or read automatically, a person's own grants included, until
 it is repaired or removed, and the cards say the settings are unavailable.
 
-**Limits.** The Claude reader accepts one Claude Code build on macOS arm64; after a
-Claude Code update those cards read "unverified CLI" and stop until looptender ships a
-newer reader. A person who paused an account before this build is not remembered: that
+**Limits.** The Claude reader accepts only inspected Claude Code builds on macOS
+arm64; after a Claude Code update to a newer build those cards read "unverified CLI"
+and stop until looptender ships a reader that has vetted it. A person who paused an account before this build is not remembered: that
 pause removed the grant and left no record, so the default applies until they pause it
 again. Fixture-tested only: no live provider read was made for this change.
 

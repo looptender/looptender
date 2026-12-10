@@ -225,7 +225,7 @@ func accountsConnect(e env, dir string, o accountConnectOptions, d accountConnec
 		text := "The provider's executable is not one looptender can run a sign-in with: it must be the provider's own standalone program."
 		manual := "codex login"
 		if o.provider == "claude-code" {
-			text = "looptender runs the sign-in only with Claude Code " + accountClaudeQuotaVersion + ", the build it was checked against, and this is another one."
+			text = "looptender runs the sign-in only with Claude Code " + accountClaudeSignInVersion + ", the build it was checked against, and this is another one."
 			manual = "claude auth login"
 		}
 		return refuse("unverified_cli", text+" You can still sign in yourself in a directory of its own ("+manual+", with "+accountDirectoryVariable(o.provider)+" set to it) and add it with `looptender accounts add --selection explicit_directory --account-dir`.")

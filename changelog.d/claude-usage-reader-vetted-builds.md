@@ -1,0 +1,1 @@
+- **Claude usage reader accepts Claude Code 2.1.334, 2.1.337 and 2.1.341:** the isolated native usage exchange now admits a set of inspected builds, each by its SHA-256 digest, and requires the version the admitted digest belongs to. 2.1.326 stays admitted; sign-in remains pinned to 2.1.326. docs/testing.md records how a build is vetted.

@@ -19,9 +19,16 @@ import (
 	"github.com/looptender/looptender/internal/envvar"
 )
 
-const accountClaudeQuotaVersion = "2.1.326"
+const accountClaudeSignInVersion = "2.1.326"
 
-const accountClaudeQuotaDigest = "e214ad76dcc0e846b03be28ed1c2734aacd4e27acb527cb7f8a9e2bed644e837"
+const accountClaudeSignInDigest = "e214ad76dcc0e846b03be28ed1c2734aacd4e27acb527cb7f8a9e2bed644e837"
+
+var accountClaudeQuotaBuilds = map[string]string{
+	"e214ad76dcc0e846b03be28ed1c2734aacd4e27acb527cb7f8a9e2bed644e837": "2.1.326",
+	"99400f510692e6ff7ce1a5b816c2e88ad5ac8f67e4aac6dfca57d3ac6f6a127d": "2.1.334",
+	"75b51a9f6ec341865954479a8ea2096e4831222816712b51bb32ace1ee45657f": "2.1.337",
+	"d8764aa714ef64a5b11dfc56015586a1c93f9d013444c721a86d9bc8b1fbebcd": "2.1.341",
+}
 
 var accountClaudeQuotaArgs = []string{
 	"--print", "--input-format", "stream-json", "--output-format", "stream-json",
@@ -55,12 +62,12 @@ func accountClaudeQuotaRead(ctx context.Context, cli string, env []string, workd
 	if !accountClaudeQuotaEnvironment(env) {
 		return nil, errors.New("isolation_unavailable")
 	}
-	image, cleanup, err := accountClaudeQuotaStage(ctx, cli, accountClaudeQuotaDigest)
+	image, digest, cleanup, err := accountClaudeQuotaAdmit(ctx, cli, func(digest string) bool { return accountClaudeQuotaBuilds[digest] != "" })
 	if err != nil {
 		return nil, err
 	}
 	defer cleanup()
-	return accountClaudeQuotaProcess(ctx, image, env, workdir)
+	return accountClaudeQuotaProcess(ctx, image, accountClaudeQuotaBuilds[digest], env, workdir)
 }
 
 func accountClaudeQuotaEnvironment(env []string) bool {
@@ -74,23 +81,28 @@ func accountClaudeQuotaEnvironment(env []string) bool {
 	return true
 }
 
-func accountClaudeQuotaStage(ctx context.Context, path, digest string) (image string, cleanup func(), resultErr error) {
+func accountClaudeQuotaStage(ctx context.Context, path, digest string) (string, func(), error) {
+	image, _, cleanup, err := accountClaudeQuotaAdmit(ctx, path, func(got string) bool { return got == digest })
+	return image, cleanup, err
+}
+
+func accountClaudeQuotaAdmit(ctx context.Context, path string, vetted func(digest string) bool) (image, digest string, cleanup func(), resultErr error) {
 	unavailable := errors.New("unverified_cli")
 	if err := ctx.Err(); err != nil {
-		return "", nil, err
+		return "", "", nil, err
 	}
 	f, err := accountClaudeQuotaOpen(path)
 	if err != nil {
-		return "", nil, unavailable
+		return "", "", nil, unavailable
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil || !st.Mode().IsRegular() || st.Size() > 512<<20 {
-		return "", nil, unavailable
+		return "", "", nil, unavailable
 	}
 	dir, err := os.MkdirTemp("", "looptender-claude-quota-")
 	if err != nil {
-		return "", nil, unavailable
+		return "", "", nil, unavailable
 	}
 	cleanup = func() { os.RemoveAll(dir) }
 	defer func() {
@@ -101,7 +113,7 @@ func accountClaudeQuotaStage(ctx context.Context, path, digest string) (image st
 	image = filepath.Join(dir, "claude")
 	staged, err := os.OpenFile(image, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
-		return "", cleanup, unavailable
+		return "", "", cleanup, unavailable
 	}
 	defer staged.Close()
 	h := sha256.New()
@@ -109,16 +121,16 @@ func accountClaudeQuotaStage(ctx context.Context, path, digest string) (image st
 	var total int64
 	for {
 		if err := ctx.Err(); err != nil {
-			return "", cleanup, err
+			return "", "", cleanup, err
 		}
 		n, readErr := f.Read(buf)
 		total += int64(n)
 		if total > 512<<20 {
-			return "", cleanup, unavailable
+			return "", "", cleanup, unavailable
 		}
 		if n > 0 {
 			if _, err := staged.Write(buf[:n]); err != nil {
-				return "", cleanup, unavailable
+				return "", "", cleanup, unavailable
 			}
 			h.Write(buf[:n])
 		}
@@ -126,25 +138,26 @@ func accountClaudeQuotaStage(ctx context.Context, path, digest string) (image st
 			break
 		}
 		if readErr != nil {
-			return "", cleanup, unavailable
+			return "", "", cleanup, unavailable
 		}
 	}
-	if hex.EncodeToString(h.Sum(nil)) != digest {
-		return "", cleanup, unavailable
+	digest = hex.EncodeToString(h.Sum(nil))
+	if !vetted(digest) {
+		return "", "", cleanup, unavailable
 	}
 	if err := staged.Close(); err != nil {
-		return "", cleanup, unavailable
+		return "", "", cleanup, unavailable
 	}
 	if err := os.Chmod(image, 0500); err != nil {
-		return "", cleanup, unavailable
+		return "", "", cleanup, unavailable
 	}
 	if err := ctx.Err(); err != nil {
-		return "", cleanup, err
+		return "", "", cleanup, err
 	}
-	return image, cleanup, nil
+	return image, digest, cleanup, nil
 }
 
-func accountClaudeQuotaProcess(ctx context.Context, cli string, env []string, workdir string) (raw []byte, resultErr error) {
+func accountClaudeQuotaProcess(ctx context.Context, cli, version string, env []string, workdir string) (raw []byte, resultErr error) {
 	defer func() {
 		if ctx.Err() != nil {
 			raw, resultErr = nil, ctx.Err()
@@ -175,10 +188,10 @@ func accountClaudeQuotaProcess(ctx context.Context, cli string, env []string, wo
 		case <-done:
 		}
 	}()
-	return accountClaudeQuotaExchange(out, in)
+	return accountClaudeQuotaExchange(out, in, version)
 }
 
-func accountClaudeQuotaExchange(out io.Reader, in io.Writer) ([]byte, error) {
+func accountClaudeQuotaExchange(out io.Reader, in io.Writer, version string) ([]byte, error) {
 	lines := bufio.NewScanner(io.LimitReader(out, 64<<10))
 	lines.Buffer(make([]byte, 4096), 64<<10)
 	schema := errors.New("schema_unavailable")
@@ -225,7 +238,7 @@ func accountClaudeQuotaExchange(out io.Reader, in io.Writer) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !accountClaudeCanonical(init, "claude_code_version", "hooks_applied", "session_state") || string(init["claude_code_version"]) != `"`+accountClaudeQuotaVersion+`"` || string(init["hooks_applied"]) != "true" || string(init["session_state"]) != `"idle"` {
+	if !accountClaudeCanonical(init, "claude_code_version", "hooks_applied", "session_state") || version == "" || string(init["claude_code_version"]) != `"`+version+`"` || string(init["hooks_applied"]) != "true" || string(init["session_state"]) != `"idle"` {
 		return nil, errors.New("isolation_unavailable")
 	}
 	hooks, err := request("quota-hooks", "get_hooks_listing", map[string]any{})
