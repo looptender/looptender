@@ -341,7 +341,8 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 		Generation               uint64               `json:"ownerGeneration"`
 		ModelAccountVerification string               `json:"modelAccountVerification"`
 		Children                 *transferChildResult `json:"children,omitempty"`
-	}{"applied", p.ID, p.From, p.To, true, f.Ownership.Generation, "unavailable", children}
+		RemainingSteps           []takeoverStep       `json:"remainingSteps"`
+	}{"applied", p.ID, p.From, p.To, true, f.Ownership.Generation, "unavailable", children, remainingTakeoverSteps(p.From, p.To)}
 	if *asJSON {
 		if json.NewEncoder(e.stdout).Encode(result) != nil {
 			return exitFailed
@@ -355,6 +356,7 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 			fmt.Fprintln(e.stdout, "Model/reasoning and quota-group labels were retained; account and model identity remain unverified.")
 		}
 		printTransferChildren(e.stdout, children, p.ID)
+		printTakeoverSteps(e.stdout, result.RemainingSteps)
 	}
 	if err != nil {
 		return fail(err)
