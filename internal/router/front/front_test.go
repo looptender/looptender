@@ -2,6 +2,8 @@ package front_test
 
 import (
 	"bufio"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -1145,5 +1147,77 @@ func TestCodexRoutedUnauthorizedGoesOnOwnLogin(t *testing.T) {
 	_, sent := g.sent()
 	if len(sent) != 2 || sent[1].Get("Authorization") != "Bearer "+ownLogin || sent[1].Get("Chatgpt-Account-Id") != ownAccount {
 		t.Fatal("a 401 on another subscription's login was not sent again unchanged on the session's own")
+	}
+}
+
+func TestBorrowedRefusalIsTyped(t *testing.T) {
+	limit := `{"error":{"type":"usage_limit_reached","message":"made up"}}`
+	var gz bytes.Buffer
+	zw := gzip.NewWriter(&gz)
+	zw.Write([]byte(limit))
+	zw.Close()
+	for _, c := range []struct {
+		name, encoding, body string
+	}{
+		{"plain", "", limit},
+		{"gzip", "gzip", gz.String()},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g := start(t, func(cfg *front.Config) { cfg.Profile = front.Codex() })
+			g.router.set(func(_ context.Context, a front.Ask) (front.Decision, error) {
+				if a.Retry {
+					return front.Decision{Own: true}, nil
+				}
+				return to("spare", spareLogin), nil
+			})
+			header := map[string]string{"Content-Type": "application/json"}
+			if c.encoding != "" {
+				header["Content-Encoding"] = c.encoding
+			}
+			g.up.Script(spareLogin, standin.Step{Status: 429, Header: header, Body: c.body})
+			h := map[string]string{"Accept-Encoding": "zstd,gzip"}
+			for k, v := range codexHeaders {
+				h[k] = v
+			}
+			g.ok(call{path: "/responses", body: codexBody, header: h})
+			if g.up.Served(ownLogin) != 1 {
+				t.Fatal("a usage limit on a borrowed login did not move the request to the session's own")
+			}
+			refused := map[string]front.Outcome{}
+			for range 2 {
+				o := g.router.outcome(t)
+				refused[o.Subscription] = o
+			}
+			if o := refused["spare"]; o.Status != 429 || o.ErrorType != "usage_limit_reached" || o.Event != "" {
+				t.Fatalf("refused borrow reported as %+v", o)
+			}
+			if o := refused[""]; o.Status != 200 || o.ErrorType != "" {
+				t.Fatalf("own answer reported as %+v", o)
+			}
+		})
+	}
+
+	z := start(t, func(cfg *front.Config) { cfg.Profile = front.Codex() })
+	z.router.set(always(to("spare", spareLogin)))
+	z.up.Script(spareLogin, standin.Step{Status: 429, Header: map[string]string{"Content-Encoding": "zstd"}, Body: "\x28\xb5\x2f\xfd made up"})
+	h := map[string]string{"Accept-Encoding": "zstd,gzip"}
+	for k, v := range codexHeaders {
+		h[k] = v
+	}
+	if resp, _, err := z.do(call{path: "/responses", body: codexBody, header: h}); err != nil || resp.StatusCode != 429 || z.up.Served(ownLogin) != 0 {
+		t.Fatalf("an answer in an encoding the front cannot read moved the request: %v %v", resp, err)
+	}
+	if o := z.router.outcome(t); o.Event != front.NotALimit || o.ErrorType != "" || o.Subscription != "spare" {
+		t.Fatalf("unreadable answer reported as %+v", o)
+	}
+
+	g := start(t, func(cfg *front.Config) { cfg.Profile = front.Codex() })
+	g.router.set(always(to("spare", spareLogin)))
+	g.up.Script(spareLogin, standin.Step{Status: 401, Body: `{"error":{"type":"made up value with spaces"}}`})
+	g.ok(call{path: "/responses", body: codexBody, header: codexHeaders})
+	for range 2 {
+		if o := g.router.outcome(t); o.Subscription == "spare" && (o.Status != 401 || o.ErrorType != "") {
+			t.Fatalf("an error type that is not a plain word was reported: %+v", o)
+		}
 	}
 }

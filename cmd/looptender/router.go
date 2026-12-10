@@ -141,7 +141,7 @@ func routerRetryCommand(e env, args []string) int {
 		e.errf("router: the router is not answering, so there is nothing held to retry")
 		return exitFailed
 	}
-	fmt.Fprintf(e.stdout, "router: %d held login(s) will be read again when next needed\n", n)
+	fmt.Fprintf(e.stdout, "router: %d held subscription(s) or login(s) cleared; each is offered again or read again when next needed\n", n)
 	return exitOK
 }
 

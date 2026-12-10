@@ -19,6 +19,7 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/router/login"
 	"github.com/looptender/looptender/internal/router/pointer"
+	"github.com/looptender/looptender/internal/router/route"
 	"github.com/looptender/looptender/internal/router/standin"
 )
 
@@ -143,7 +144,7 @@ func TestRouterRoutesCodexFileLogins(t *testing.T) {
 
 	reset := time.Now().Add(time.Hour)
 	h.up.Script(work.token, codexUsageLimitStep(reset))
-	h.up.Script(side.token, standin.Step{Events: 2}, standin.Step{Events: 2})
+	h.up.Script(side.token, standin.Step{Events: 2}, standin.Step{Events: 2}, standin.Step{Status: 401, Body: `{"error":{"type":"made_up_refusal"}}`})
 
 	router := h.startRouter()
 	rc := h.start("router", "front", "--dir", h.routerDir, "--port", fmt.Sprint(port), "--tls", "--upstream", h.provider.URL, "--codex-upstream", h.provider.URL+"/backend-api/codex", "--drain", "1s")
@@ -210,6 +211,51 @@ func TestRouterRoutesCodexFileLogins(t *testing.T) {
 	}
 	if st.Routed < 1 || logins["side"] != login.StateReadable || logins["main"] != "not_read" {
 		t.Fatalf("status = %+v", st)
+	}
+	sideStatus := func(want func(routerSubscriptionOut) bool) routerSubscriptionOut {
+		t.Helper()
+		var last routerSubscriptionOut
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			_, out, _ := runRouterCLI(t, "status", "--dir", h.routerDir, "--json")
+			var st routerStatusOut
+			if json.Unmarshal([]byte(out), &st) != nil {
+				continue
+			}
+			for _, s := range st.Subscriptions {
+				if s.Label == "side" {
+					last = s
+				}
+			}
+			if want(last) {
+				return last
+			}
+		}
+		t.Fatalf("side's status never became as expected: %+v", last)
+		return last
+	}
+	served := sideStatus(func(s routerSubscriptionOut) bool { return s.Served == 2 })
+	if served.Off != "" || served.Refused != nil || !strings.Contains(served.Text, "can take requests; served 2 routed requests") {
+		t.Fatalf("side after serving: %+v", served)
+	}
+	if code, _ := sendCodexTurn(t, client, baseURL, secret, work.token, work.account, "55555555-2222-4333-8444-555555555555"); code != http.StatusTooManyRequests {
+		t.Fatalf("turn on a refused borrow: %d", code)
+	}
+	refused := sideStatus(func(s routerSubscriptionOut) bool { return s.Refused != nil })
+	if refused.Off != route.OffAuth || refused.Refused.Status != http.StatusUnauthorized || refused.Refused.ErrorType != "made_up_refusal" || refused.Served != 2 {
+		t.Fatalf("side after a refused borrow: %+v", refused)
+	}
+	if strings.Contains(refused.Text, "can take requests") || !strings.Contains(refused.Text, "refused its login") || !strings.Contains(refused.Text, "refused with 401 made_up_refusal") {
+		t.Fatalf("status text: %q", refused.Text)
+	}
+	_, text, _ := runRouterCLI(t, "status", "--dir", h.routerDir)
+	if !strings.Contains(text, "side: login readable; not offered") {
+		t.Fatalf("status: %q", text)
+	}
+	if code, out, _ := runRouterCLI(t, "retry", "--dir", h.routerDir, "--account", "side"); code != exitOK || !strings.Contains(out, "1 held") {
+		t.Fatalf("retry: %d %q", code, out)
+	}
+	if cleared := sideStatus(func(s routerSubscriptionOut) bool { return s.Off == "" }); cleared.Refused == nil {
+		t.Fatalf("retry dropped the record of the refusal: %+v", cleared)
 	}
 
 	if code, offOut, errOut := runRouterCLI(t, "off", "--dir", h.routerDir); code != exitOK {

@@ -450,3 +450,38 @@ func Observe(st *State, set Settings, id string, o Observation) {
 		s.NeedsPerson = ""
 	}
 }
+
+const (
+	OffDisabled   = "disabled"
+	OffAuth       = "auth_refused"
+	OffRestricted = "restricted"
+	OffLimit      = "limit"
+)
+
+func Off(s Subscription, set Settings, now time.Time) (string, time.Time) {
+	switch {
+	case s.Disabled:
+		return OffDisabled, time.Time{}
+	case s.NeedsPerson == NeedsLogin:
+		return OffAuth, time.Time{}
+	case s.NeedsPerson != "":
+		return OffRestricted, time.Time{}
+	}
+	if t := holdEnd(s, set, now); !t.IsZero() {
+		return OffLimit, t
+	}
+	full, until := false, time.Time{}
+	for _, w := range s.Windows {
+		if w.Model != "" || !counts(w, "", now, set) || w.UsedPercent < set.Hard {
+			continue
+		}
+		full = true
+		if w.ResetsAt.After(until) {
+			until = w.ResetsAt
+		}
+	}
+	if full {
+		return OffLimit, until
+	}
+	return "", time.Time{}
+}

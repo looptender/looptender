@@ -2,6 +2,7 @@ package front
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -64,6 +66,7 @@ type Outcome struct {
 	RetryAfter   string
 	Limits       map[string]string
 	Event        string
+	ErrorType    string
 	RequestBytes int64
 }
 
@@ -501,6 +504,7 @@ func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.failed(w, r, tg, o, d, err)
 		return
 	}
+	o.ErrorType = refusal(resp, d)
 	limit := resp.StatusCode == http.StatusTooManyRequests
 	if limit && !limitAnswer(p, resp) {
 		o.Event = NotALimit
@@ -526,6 +530,7 @@ func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				f.failed(w, r, tg, o, d, err)
 				return
 			}
+			o.ErrorType = refusal(resp, d)
 			if resp.StatusCode == http.StatusTooManyRequests {
 				o.Event = RetryExhausted
 				if !limitAnswer(p, resp) {
@@ -564,12 +569,50 @@ func limitAnswer(p Profile, resp *http.Response) bool {
 	if p.LimitAnswer == nil {
 		return true
 	}
+	return p.LimitAnswer(answerHead(resp))
+}
+
+var errorTypeShape = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
+
+func errorType(resp *http.Response) string {
+	var v struct {
+		Error struct {
+			Type string `json:"type"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(answerHead(resp), &v) != nil || !errorTypeShape.MatchString(v.Error.Type) {
+		return ""
+	}
+	return v.Error.Type
+}
+
+func refusal(resp *http.Response, d Decision) string {
+	if d.Own || resp.StatusCode < 400 {
+		return ""
+	}
+	return errorType(resp)
+}
+
+func answerHead(resp *http.Response) []byte {
 	head, _ := io.ReadAll(io.LimitReader(resp.Body, limitPeek))
 	resp.Body = struct {
 		io.Reader
 		io.Closer
 	}{io.MultiReader(bytes.NewReader(head), resp.Body), resp.Body}
-	return p.LimitAnswer(head)
+	switch strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Encoding"))) {
+	case "", "identity":
+		return head
+	case "gzip":
+		z, err := gzip.NewReader(bytes.NewReader(head))
+		if err != nil {
+			return nil
+		}
+		defer z.Close()
+		out, _ := io.ReadAll(io.LimitReader(z, limitPeek))
+		return out
+	default:
+		return nil
+	}
 }
 
 func (f *Front) shaped(p Profile, body []byte, d Decision) ([]byte, Decision) {

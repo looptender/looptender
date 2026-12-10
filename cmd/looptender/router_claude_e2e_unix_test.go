@@ -446,7 +446,7 @@ func TestRouterDoesNotRereadAFailedKeychainItem(t *testing.T) {
 				t.Fatalf("retry from a BB thread: %d %q", code, stderr)
 			}
 			t.Setenv("BB_THREAD_ID", "")
-			if code, stdout, stderr := runRouterCLI(t, "retry", "--dir", h.routerDir, "--account", "spare"); code != exitOK || !strings.Contains(stdout, "1 held login") {
+			if code, stdout, stderr := runRouterCLI(t, "retry", "--dir", h.routerDir, "--account", "spare"); code != exitOK || !strings.Contains(stdout, "1 held") {
 				t.Fatalf("retry: %d %q %q", code, stdout, stderr)
 			}
 			if code, _ := sendTurn(t, baseURL, secret, home.token, home.account, "99999999-2222-4333-8444-555555555555"); code != http.StatusOK {

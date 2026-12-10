@@ -26,6 +26,7 @@ import (
 	"github.com/looptender/looptender/internal/router/front"
 	"github.com/looptender/looptender/internal/router/login"
 	"github.com/looptender/looptender/internal/router/pointer"
+	"github.com/looptender/looptender/internal/router/route"
 )
 
 var routerLoginStore = login.Config{}
@@ -71,6 +72,10 @@ func (h *routerHandler) Status() channel.Status {
 		byID[e.ID] = e
 	}
 	h.mu.Unlock()
+	standing := map[string]core.Standing{}
+	for _, sd := range h.Router.Standings() {
+		standing[sd.ID] = sd
+	}
 	for _, id := range h.Router.Order() {
 		s, ok := states[id]
 		if !ok {
@@ -81,7 +86,12 @@ func (h *routerHandler) Status() channel.Status {
 		if e.Mode == "explicit_directory" {
 			dir = e.Directory
 		}
-		st.Subscriptions = append(st.Subscriptions, channel.SubscriptionStatus{ID: id, Label: e.Label, Provider: e.Provider, Dir: dir, Login: s.State, At: s.At, Until: s.Until, Person: s.Person})
+		sd := standing[id]
+		sub := channel.SubscriptionStatus{ID: id, Label: e.Label, Provider: e.Provider, Dir: dir, Login: s.State, At: s.At, Until: s.Until, Person: s.Person, Off: sd.Off, OffUntil: sd.Until, Served: sd.Served.Count, LastServed: sd.Served.Last}
+		if sd.Refused != nil {
+			sub.Refused = &channel.Refusal{Status: sd.Refused.Status, ErrorType: sd.Refused.ErrorType, At: sd.Refused.At}
+		}
+		st.Subscriptions = append(st.Subscriptions, sub)
 	}
 	if h.pointer != nil {
 		if ps, ok := h.pointer.load(); ok {
@@ -92,10 +102,11 @@ func (h *routerHandler) Status() channel.Status {
 }
 
 func (h *routerHandler) RetryLogin(subscription string) int {
+	n := h.Router.Clear(subscription)
 	if h.reader == nil {
-		return 0
+		return n
 	}
-	return h.reader.Retry(subscription)
+	return n + h.reader.Retry(subscription)
 }
 
 func routerInSet(set []string, id string) bool {
@@ -358,13 +369,18 @@ func routerStatusFromChannel(ctx context.Context, dir string) (channel.Status, b
 }
 
 type routerSubscriptionOut struct {
-	ID     string    `json:"id"`
-	Label  string    `json:"label"`
-	Login  string    `json:"login"`
-	At     time.Time `json:"at,omitempty"`
-	Until  time.Time `json:"until,omitempty"`
-	Person bool      `json:"person,omitempty"`
-	Text   string    `json:"text"`
+	ID         string           `json:"id"`
+	Label      string           `json:"label"`
+	Login      string           `json:"login"`
+	At         time.Time        `json:"at,omitempty"`
+	Until      time.Time        `json:"until,omitempty"`
+	Person     bool             `json:"person,omitempty"`
+	Off        string           `json:"off,omitempty"`
+	OffUntil   time.Time        `json:"offUntil,omitempty"`
+	Served     int64            `json:"served,omitempty"`
+	LastServed time.Time        `json:"lastServed,omitempty"`
+	Refused    *channel.Refusal `json:"refused,omitempty"`
+	Text       string           `json:"text"`
 }
 
 func routerSubscriptionsOut(subs []channel.SubscriptionStatus) []routerSubscriptionOut {
@@ -381,9 +397,41 @@ func routerSubscriptionsOut(subs []channel.SubscriptionStatus) []routerSubscript
 		case !s.Until.IsZero():
 			text += ". Read again after " + s.Until.Local().Format("15:04") + ", or now with `looptender router retry --account " + shellQuote(label) + "`"
 		}
-		out = append(out, routerSubscriptionOut{ID: s.ID, Label: label, Login: s.Login, At: s.At, Until: s.Until, Person: s.Person, Text: text})
+		if s.Off != "" {
+			text = strings.TrimSuffix(text, ", can take requests") + "; " + routerOffText(s.Off, s.OffUntil, label)
+		}
+		if s.Served > 0 {
+			text += fmt.Sprintf("; served %d routed requests, last at %s", s.Served, s.LastServed.Local().Format("15:04"))
+		}
+		if s.Refused != nil {
+			text += fmt.Sprintf("; last borrowed request refused with %d", s.Refused.Status)
+			if s.Refused.ErrorType != "" {
+				text += " " + s.Refused.ErrorType
+			}
+			text += " at " + s.Refused.At.Local().Format("15:04")
+		}
+		out = append(out, routerSubscriptionOut{ID: s.ID, Label: label, Login: s.Login, At: s.At, Until: s.Until, Person: s.Person, Off: s.Off, OffUntil: s.OffUntil, Served: s.Served, LastServed: s.LastServed, Refused: s.Refused, Text: text})
 	}
 	return out
+}
+
+func routerOffText(off string, until time.Time, label string) string {
+	retry := "`looptender router retry --account " + shellQuote(label) + "`"
+	switch off {
+	case route.OffLimit:
+		if until.IsZero() {
+			return "not offered: at its usage limit"
+		}
+		return "not offered: at its usage limit until " + until.Local().Format("Jan 2 15:04")
+	case route.OffAuth:
+		return "not offered: the provider refused its login on a borrowed request. Offered again after " + retry
+	case route.OffRestricted:
+		return "not offered: the provider restricted it; it holds for a person. Offered again after " + retry
+	case route.OffDisabled:
+		return "not offered: turned off"
+	default:
+		return "not offered"
+	}
 }
 
 func routerLoginText(state, dir, provider string) string {

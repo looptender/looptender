@@ -46,6 +46,27 @@ type Router struct {
 	st      route.State
 	pending map[string]route.Reason
 	counts  Counts
+	served  map[string]Served
+	refused map[string]Refusal
+}
+
+type Served struct {
+	Count int64
+	Last  time.Time
+}
+
+type Refusal struct {
+	Status    int
+	ErrorType string
+	At        time.Time
+}
+
+type Standing struct {
+	ID      string
+	Off     string
+	Until   time.Time
+	Served  Served
+	Refused *Refusal
 }
 
 func New(cfg Config) *Router {
@@ -58,7 +79,7 @@ func New(cfg Config) *Router {
 	if cfg.Reuse <= 0 {
 		cfg.Reuse = time.Minute
 	}
-	r := &Router{cfg: cfg, pending: map[string]route.Reason{}, st: route.State{Pins: map[string]route.Pin{}}}
+	r := &Router{cfg: cfg, pending: map[string]route.Reason{}, st: route.State{Pins: map[string]route.Pin{}}, served: map[string]Served{}, refused: map[string]Refusal{}}
 	for _, id := range cfg.Order {
 		r.st.Order = append(r.st.Order, route.Subscription{ID: id})
 	}
@@ -97,6 +118,47 @@ func (r *Router) SetOrder(ids []string) {
 			delete(r.st.Pins, k)
 		}
 	}
+	for id := range r.served {
+		if !keep[id] {
+			delete(r.served, id)
+		}
+	}
+	for id := range r.refused {
+		if !keep[id] {
+			delete(r.refused, id)
+		}
+	}
+}
+
+func (r *Router) Standings() []Standing {
+	now := r.cfg.Now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]Standing, 0, len(r.st.Order))
+	for _, s := range r.st.Order {
+		st := Standing{ID: s.ID, Served: r.served[s.ID]}
+		st.Off, st.Until = route.Off(s, r.cfg.Settings, now)
+		if f, ok := r.refused[s.ID]; ok {
+			st.Refused = &f
+		}
+		out = append(out, st)
+	}
+	return out
+}
+
+func (r *Router) Clear(subscription string) int {
+	now := r.cfg.Now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for _, s := range r.st.Order {
+		if s.NeedsPerson == "" || (subscription != "" && s.ID != subscription) {
+			continue
+		}
+		route.Observe(&r.st, r.cfg.Settings, s.ID, route.Observation{Kind: route.Cleared, At: now})
+		n++
+	}
+	return n
 }
 
 func (r *Router) Order() []string {
@@ -212,6 +274,15 @@ func (r *Router) Report(o front.Outcome) {
 	}
 	if !r.serves(sub, o.Provider) {
 		return
+	}
+	if o.Subscription != "" {
+		switch {
+		case o.Status >= 400:
+			r.refused[sub] = Refusal{Status: o.Status, ErrorType: o.ErrorType, At: now}
+		case o.Status >= 200 && o.Status < 300 && o.Event == "":
+			sv := r.served[sub]
+			r.served[sub] = Served{Count: sv.Count + 1, Last: now}
+		}
 	}
 	set := r.cfg.Settings
 	if reading := limits.For(o.Provider, o.Limits, now); len(reading.Windows) > 0 {

@@ -252,3 +252,75 @@ func TestProvidersAreNeverMixed(t *testing.T) {
 		t.Fatalf("a Codex usage limit with its windows did not move a new conversation: %+v", d)
 	}
 }
+
+func TestStandingsNameWhyASubscriptionIsNotOffered(t *testing.T) {
+	l := &logins{fail: map[string]bool{}}
+	r, now := newRouter(l)
+	standing := func(id string) core.Standing {
+		for _, s := range r.Standings() {
+			if s.ID == id {
+				return s
+			}
+		}
+		t.Fatalf("no standing for %s", id)
+		return core.Standing{}
+	}
+	for _, id := range []string{"main", "spare", "third"} {
+		if s := standing(id); s.Off != "" || s.Served.Count != 0 || s.Refused != nil {
+			t.Fatalf("a fresh router shows %+v", s)
+		}
+	}
+
+	ask := front.Ask{Client: "client-main", Conversation: "c1", Retry: true, ExcludeOwn: true}
+	if d := decide(t, r, ask); d.Subscription != "spare" {
+		t.Fatalf("decided %+v", d)
+	}
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Subscription: "spare", Status: 200, Limits: limitHeaders(*now, "0.2")})
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Subscription: "spare", Status: 200, Event: front.StreamCut})
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Status: 200})
+	if s := standing("spare"); s.Served.Count != 1 || !s.Served.Last.Equal(*now) || s.Off != "" {
+		t.Fatalf("served on spare: %+v", s)
+	}
+	if s := standing("main"); s.Served.Count != 0 {
+		t.Fatalf("a request on the session's own login counted as routed: %+v", s)
+	}
+
+	*now = now.Add(time.Minute)
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c2", Subscription: "spare", Status: 401, ErrorType: "invalid_token"})
+	s := standing("spare")
+	if s.Off != "auth_refused" || s.Refused == nil || s.Refused.Status != 401 || s.Refused.ErrorType != "invalid_token" || !s.Refused.At.Equal(*now) {
+		t.Fatalf("a refused borrow shows %+v", s)
+	}
+	if d := decide(t, r, front.Ask{Client: "client-main", Conversation: "c3", Retry: true, ExcludeOwn: true}); d.Subscription != "third" {
+		t.Fatalf("a subscription shown as refused was still offered: %+v", d)
+	}
+
+	reset := now.Add(3 * time.Hour)
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c3", Subscription: "third", Status: 429, ErrorType: "usage_limit_reached", Limits: map[string]string{
+		"anthropic-ratelimit-unified-5h-utilization": "1.0",
+		"anthropic-ratelimit-unified-5h-reset":       strconv.FormatInt(reset.Unix(), 10),
+	}})
+	if s := standing("third"); s.Off != "limit" || !s.Until.Equal(reset) || s.Refused == nil || s.Refused.Status != 429 {
+		t.Fatalf("a borrow at its limit shows %+v", s)
+	}
+
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c4", Subscription: "spare", Status: 403})
+	if n := r.Clear("third"); n != 0 {
+		t.Fatalf("clearing a subscription held only by its limit cleared %d", n)
+	}
+	if n := r.Clear(""); n != 1 {
+		t.Fatalf("cleared %d", n)
+	}
+	if s := standing("spare"); s.Off != "" || s.Refused == nil || s.Refused.Status != 403 {
+		t.Fatalf("after clearing: %+v", s)
+	}
+	if s := standing("third"); s.Off != "limit" {
+		t.Fatalf("clearing lifted a usage limit: %+v", s)
+	}
+
+	r.SetOrder([]string{"main", "third"})
+	r.SetOrder([]string{"main", "spare", "third"})
+	if s := standing("spare"); s.Served.Count != 0 || s.Refused != nil {
+		t.Fatalf("a subscription removed from the order kept its record: %+v", s)
+	}
+}

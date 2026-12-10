@@ -38,14 +38,25 @@ type reply struct {
 }
 
 type SubscriptionStatus struct {
-	ID       string    `json:"id"`
-	Label    string    `json:"label,omitempty"`
-	Provider string    `json:"provider,omitempty"`
-	Dir      string    `json:"dir,omitempty"`
-	Login    string    `json:"login"`
-	At       time.Time `json:"at,omitempty"`
-	Until    time.Time `json:"until,omitempty"`
-	Person   bool      `json:"person,omitempty"`
+	ID         string    `json:"id"`
+	Label      string    `json:"label,omitempty"`
+	Provider   string    `json:"provider,omitempty"`
+	Dir        string    `json:"dir,omitempty"`
+	Login      string    `json:"login"`
+	At         time.Time `json:"at,omitempty"`
+	Until      time.Time `json:"until,omitempty"`
+	Person     bool      `json:"person,omitempty"`
+	Off        string    `json:"off,omitempty"`
+	OffUntil   time.Time `json:"offUntil,omitempty"`
+	Served     int64     `json:"served,omitempty"`
+	LastServed time.Time `json:"lastServed,omitempty"`
+	Refused    *Refusal  `json:"refused,omitempty"`
+}
+
+type Refusal struct {
+	Status    int       `json:"status"`
+	ErrorType string    `json:"errorType,omitempty"`
+	At        time.Time `json:"at"`
 }
 
 type Status struct {
