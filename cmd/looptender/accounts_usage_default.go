@@ -120,7 +120,7 @@ func usageDefaultKeeps(reason string) bool {
 
 func usageReadCannotHeal(reason string) bool {
 	switch reason {
-	case "unverified_cli", "isolation_unavailable", "unsupported", "unsupported_provider", "schema_unavailable",
+	case "unverified_cli", "isolation_unavailable", "unsupported", "unsupported_provider",
 		"no_account", "api_key", "account_type", "output_limit", "unknown_bucket", "unknown_windows":
 		return true
 	}
@@ -431,6 +431,26 @@ func noteAccountUsageRead(dir string, r accounts.UsageRead) {
 	_ = accounts.UpdateUsageRefresh(dir, func(f *accounts.UsageRefresh) error {
 		f.Reads = append(f.Reads, r)
 		return nil
+	})
+}
+
+func accountUsageReadWorked(v accounts.QuotaView, err error) bool {
+	return err == nil && v.State == "reported" && v.FailedRefreshAt == nil
+}
+
+func clearAccountUsageStop(dir, id string) {
+	f, err := accounts.LoadUsageRefresh(dir)
+	if err != nil {
+		return
+	}
+	if len(withoutStopped(f.Stopped, id)) == len(f.Stopped) {
+		return
+	}
+	_ = usageSettingsRetry(func() error {
+		return accounts.UpdateUsageRefresh(dir, func(f *accounts.UsageRefresh) error {
+			f.Stopped = withoutStopped(f.Stopped, id)
+			return nil
+		})
 	})
 }
 

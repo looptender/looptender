@@ -156,7 +156,8 @@ func TestUsageDefaultCadenceAndStops(t *testing.T) {
 		{1, "cancelled", false},
 		{1, "unverified_cli", true},
 		{1, "isolation_unavailable", true},
-		{1, "schema_unavailable", true},
+		{1, "schema_unavailable", false},
+		{6, "schema_unavailable", true},
 		{1, "unsupported_provider", true},
 		{1, "api_key", true},
 		{1, "account_type", true},
@@ -184,14 +185,15 @@ func signedInFixture(t *testing.T, provider string) (string, accounts.Entry) {
 }
 
 type usageWorkerFixture struct {
-	t     *testing.T
-	dir   string
-	clock atomic.Int64
-	calls atomic.Int32
-	fail  atomic.Bool
-	reply atomic.Value
-	ticks chan time.Time
-	stop  func()
+	t        *testing.T
+	dir      string
+	clock    atomic.Int64
+	calls    atomic.Int32
+	fail     atomic.Bool
+	failWith atomic.Value
+	reply    atomic.Value
+	ticks    chan time.Time
+	stop     func()
 }
 
 func (w *usageWorkerFixture) now() time.Time { return time.Unix(0, w.clock.Load()).UTC() }
@@ -211,6 +213,9 @@ func startUsageWorker(t *testing.T, dir string, at time.Time) *usageWorkerFixtur
 		w.calls.Add(1)
 		if w.fail.Load() {
 			return nil, errors.New("exit status 1")
+		}
+		if msg, _ := w.failWith.Load().(string); msg != "" {
+			return nil, errors.New(msg)
 		}
 		return []byte(w.reply.Load().(string)), nil
 	}
@@ -408,7 +413,7 @@ func TestUsageDefaultFailuresBackOffStopAndAreNeverZero(t *testing.T) {
 		view := accounts.Project(f, w.now())
 		accounts.AttachQuota(&view, accounts.QuotaViews(dir, f, os.Environ(), w.now()))
 		attachAccountUsageUpdating(&view, dir, os.Environ(), w.now())
-		if u := view.Cards[0].UsageUpdating; u.State != "stopped" || u.Reason != stopped.Reason || !strings.HasPrefix(u.Text, "Usage updates stopped after failed reads (") ||
+		if u := view.Cards[0].UsageUpdating; u.State != "stopped" || u.Reason != stopped.Reason || u.Text != "Usage updates stopped after failed reads. One more read is tried on its own six hours after the stop, or turn them on again here." ||
 			!strings.Contains(u.Text, "six hours") || u.NextAt == nil || !u.NextAt.Equal(stopped.At.Add(accountUsageDefaultRetryAfter)) {
 			t.Fatalf("card %+v", u)
 		}
@@ -424,10 +429,10 @@ func TestUsageDefaultFailuresBackOffStopAndAreNeverZero(t *testing.T) {
 			t.Fatalf("after a person enabled it: %+v", r)
 		}
 	})
-	t.Run("a reply the reader does not understand stops at once", func(t *testing.T) {
+	t.Run("a reader that cannot read this provider stops at once", func(t *testing.T) {
 		dir, e := signedInFixture(t, "codex")
 		w := startUsageWorker(t, dir, at)
-		w.reply.Store(`not a reply the reader understands`)
+		w.failWith.Store("unsupported")
 		waitUsage(t, func() bool { p, _ := accounts.LoadUsagePolling(dir); return len(p.Entries) == 1 })
 		for range 5 {
 			w.advance(time.Hour + accountUsageDefaultJitter + time.Second)
@@ -436,6 +441,26 @@ func TestUsageDefaultFailuresBackOffStopAndAreNeverZero(t *testing.T) {
 		p, r := usageRecords(t, dir)
 		if s, _ := r.StoppedFor(e.ID, p.Entries[0].Grant); w.calls.Load() != 1 || !usageReadCannotHeal(s.Reason) {
 			t.Fatalf("calls %d, stopped %+v", w.calls.Load(), r.Stopped)
+		}
+	})
+	t.Run("a reply the reader does not understand is retried like any failure", func(t *testing.T) {
+		dir, e := signedInFixture(t, "codex")
+		w := startUsageWorker(t, dir, at)
+		w.reply.Store(`not a reply the reader understands`)
+		waitUsage(t, func() bool { p, _ := accounts.LoadUsagePolling(dir); return len(p.Entries) == 1 })
+		for i := 1; i <= accountUsageDefaultStopAfter; i++ {
+			w.advance(time.Hour + accountUsageDefaultJitter + time.Second)
+			waitUsage(t, func() bool { return w.calls.Load() == int32(i) })
+			if i < accountUsageDefaultStopAfter {
+				if _, r := usageRecords(t, dir); len(r.Stopped) != 0 {
+					t.Fatalf("stopped after %d reads: %+v", i, r.Stopped)
+				}
+			}
+		}
+		waitUsage(t, func() bool { _, r := usageRecords(t, dir); return len(r.Stopped) == 1 })
+		p, r := usageRecords(t, dir)
+		if s, _ := r.StoppedFor(e.ID, p.Entries[0].Grant); s.Reason != "schema_unavailable" || usageReadCannotHeal(s.Reason) {
+			t.Fatalf("stopped %+v", r.Stopped)
 		}
 	})
 }
@@ -1285,7 +1310,7 @@ func TestUsageDefaultStopRetriesOnItsOwn(t *testing.T) {
 	t.Run("a stop waiting cannot change is not retried", func(t *testing.T) {
 		dir, _ := signedInFixture(t, "codex")
 		w := startUsageWorker(t, dir, at)
-		w.reply.Store(`not a reply the reader understands`)
+		w.failWith.Store("unsupported")
 		waitUsage(t, func() bool { p, _ := accounts.LoadUsagePolling(dir); return len(p.Entries) == 1 })
 		w.advance(accountUsageDefaultJitter + time.Second)
 		waitUsage(t, func() bool { _, r := usageRecords(t, dir); return len(r.Stopped) == 1 })
@@ -1298,7 +1323,7 @@ func TestUsageDefaultStopRetriesOnItsOwn(t *testing.T) {
 		f, _ := accounts.Load(dir)
 		view := accounts.Project(f, w.now())
 		attachAccountUsageUpdating(&view, dir, os.Environ(), w.now())
-		if u := view.Cards[0].UsageUpdating; u.State != "stopped" || u.NextAt != nil || !strings.Contains(u.Text, "waiting will not change this") {
+		if u := view.Cards[0].UsageUpdating; u.State != "stopped" || u.NextAt != nil || !strings.Contains(u.Text, "Waiting will not change this.") || strings.Contains(u.Text, "unsupported") {
 			t.Fatalf("card %+v", u)
 		}
 	})
@@ -1370,7 +1395,7 @@ func TestUsageDefaultRetryDueIsPendingWork(t *testing.T) {
 		t.Fatal("work during the wait")
 	}
 	later := at.Add(accountUsageDefaultRetryAfter)
-	if u, eligible := card(later); u.State != "default_pending" || !eligible || !strings.Contains(u.Text, "one more read after an earlier stop (timeout)") {
+	if u, eligible := card(later); u.State != "default_pending" || !eligible || !strings.Contains(u.Text, "one more read after an earlier stop, while") {
 		t.Fatalf("after the wait: %+v eligible=%v", u, eligible)
 	}
 	if !accountUsageDefaultWork(dir, os.Environ(), later) {

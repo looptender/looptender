@@ -146,11 +146,10 @@ func usageDefaultPausedHeals(reason string) bool {
 }
 
 func usageStoppedText(stop accounts.UsageStopped) string {
-	text := "Usage updates stopped after failed reads (" + stop.Reason + ")"
 	if usageReadCannotHeal(stop.Reason) {
-		return text + "; waiting will not change this. They start again when the selected program or its selection changes, or when you turn them on again here"
+		return "Usage updates stopped after failed reads. Waiting will not change this. They start again after a successful read, when the selected program or its selection changes, or when you turn them on again here."
 	}
-	return text + "; one more read is tried on its own six hours after the stop, or turn them on again here"
+	return "Usage updates stopped after failed reads. One more read is tried on its own six hours after the stop, or turn them on again here."
 }
 
 func attachAccountUsageUpdating(view *accounts.View, dir string, env []string, at time.Time) {
@@ -201,7 +200,7 @@ func attachAccountUsageUpdating(view *accounts.View, dir string, env []string, a
 				status.Reason = stopped.Reason
 				if usageDefaultRetryDue(stopped.Reason, stopped.At, at) {
 					status.State = "default_pending"
-					status.Text = "Keep usage updated: on by default · one more read after an earlier stop (" + stopped.Reason + "), while the menu or a non-offline panel/dock is running"
+					status.Text = "Keep usage updated: on by default · one more read after an earlier stop, while the menu or a non-offline panel/dock is running"
 					break
 				}
 				status.State = "stopped"
