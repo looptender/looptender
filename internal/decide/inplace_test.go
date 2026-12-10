@@ -83,3 +83,23 @@ func TestInPlaceAfter(t *testing.T) {
 		t.Error("Switched")
 	}
 }
+
+func TestHoldUnsentBrief(t *testing.T) {
+	for name, tc := range map[string]struct {
+		u    UnsentBrief
+		want UnsentHold
+	}{
+		"switched on the thread the loop is on":        {UnsentBrief{SameThread: true, OwnThread: true, Switched: true, OnRoute: true}, UnsentSwitched},
+		"switched two fallbacks on another thread":     {UnsentBrief{SameThread: true, Switched: true, OnRoute: true}, UnsentSwitched},
+		"switched the loop's thread from another one":  {UnsentBrief{OwnThread: true, Switched: true, OnRoute: true}, UnsentSwitched},
+		"already on the route, same thread":            {UnsentBrief{SameThread: true, OwnThread: true, OnRoute: true}, UnsentAlreadyOn},
+		"already on the route, entered from elsewhere": {UnsentBrief{OwnThread: true, OnRoute: true}, UnsentNoHold},
+		"no model to set on the same thread":           {UnsentBrief{SameThread: true, OwnThread: true}, UnsentNoHold},
+		"another thread, nothing switched":             {UnsentBrief{}, UnsentNoHold},
+		"another thread switched, not the loop's own":  {UnsentBrief{Switched: true, OnRoute: true}, UnsentNoHold},
+	} {
+		if got := HoldUnsentBrief(tc.u); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}

@@ -85,3 +85,28 @@ func InPlaceAfter(want InPlaceWant, before ThreadOptions, refused bool, after Th
 	}
 	return InPlaceUnknown
 }
+
+type UnsentBrief struct {
+	SameThread bool
+	OwnThread  bool
+	Switched   bool
+	OnRoute    bool
+}
+
+type UnsentHold string
+
+const (
+	UnsentNoHold    UnsentHold = ""
+	UnsentSwitched  UnsentHold = "switched"
+	UnsentAlreadyOn UnsentHold = "already_on"
+)
+
+func HoldUnsentBrief(u UnsentBrief) UnsentHold {
+	switch {
+	case u.Switched && (u.SameThread || u.OwnThread):
+		return UnsentSwitched
+	case u.OnRoute && u.SameThread:
+		return UnsentAlreadyOn
+	}
+	return UnsentNoHold
+}
