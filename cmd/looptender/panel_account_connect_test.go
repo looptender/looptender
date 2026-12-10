@@ -153,6 +153,15 @@ func TestPanelAccountConnectFailureCancelAndDrift(t *testing.T) {
 	for _, kind := range []string{"failure", "cancel", "server-close", "revision", "directory", "cli"} {
 		t.Run(kind, func(t *testing.T) {
 			c, dir, e := connectFixture(t)
+			followed := 0
+			c.checkRun = func(context.Context, string, []string, []string, string) ([]byte, error) {
+				followed++
+				return nil, errors.New("example check unavailable")
+			}
+			c.quotaRun = func(context.Context, string, string, []string, string) ([]byte, error) {
+				followed++
+				return nil, errors.New("example read unavailable")
+			}
 			started := make(chan accounts.Entry, 1)
 			release := make(chan struct{})
 			c.connectRun = func(ctx context.Context, selected accounts.Entry, _ []string, _ func(string)) error {
@@ -203,6 +212,9 @@ func TestPanelAccountConnectFailureCancelAndDrift(t *testing.T) {
 			view := c.readAccountConnect("example-session", e.ID, a.view.ID, false).Connect
 			if view.State == "connected" || view.AuthorizationURL != "" || view.ConnectedAccountID != "" {
 				t.Fatal(view)
+			}
+			if followed != 0 {
+				t.Fatal("sign-in check or usage read after an unfinished sign-in")
 			}
 			if kind != "revision" {
 				after, _ := os.ReadFile(filepath.Join(dir, accounts.FileName))
@@ -483,4 +495,29 @@ func TestPanelAccountConnectNewAttemptReplacesAWaitingOne(t *testing.T) {
 	}
 	c.readAccountConnect("example-session", e.ID, second.view.ID, true)
 	connectWait(t, second)
+}
+
+func TestPanelAccountConnectSkipsTheReadWhenUpdatesAreOff(t *testing.T) {
+	c, dir, e := connectFixture(t)
+	if err := accounts.UpdateUsageRefresh(dir, func(f *accounts.UsageRefresh) error {
+		f.AccountsOff = append(f.AccountsOff, e.ID)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	checked, read := 0, 0
+	c.checkRun = func(context.Context, string, []string, []string, string) ([]byte, error) {
+		checked++
+		return nil, errors.New("example check unavailable")
+	}
+	c.quotaRun = func(context.Context, string, string, []string, string) ([]byte, error) {
+		read++
+		return nil, errors.New("example read unavailable")
+	}
+	c.connectRun = func(context.Context, accounts.Entry, []string, func(string)) error { return nil }
+	a := connectStart(t, c, e, "")
+	connectWait(t, a)
+	if checked == 0 || read != 0 {
+		t.Fatalf("checked %d, read %d", checked, read)
+	}
 }

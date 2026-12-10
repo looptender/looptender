@@ -26,6 +26,8 @@ const panelAccountConnectAnotherAction = "connect_another_account"
 const accountConnectLifetime = 10 * time.Minute
 const accountConnectMaxAttempts = 16
 
+var accountConnectFollowUpRetry = 2 * time.Second
+
 type panelAccountConnectState struct {
 	ID                 string    `json:"id"`
 	AccountID          string    `json:"accountId"`
@@ -507,25 +509,43 @@ func (c *panelChanges) runAccountConnect(ctx context.Context, dir string, a *pan
 	c.reader.forget()
 }
 
-func (c *panelChanges) accountConnectFollowUp(id string) {
+func (c *panelChanges) accountConnectClosing() bool {
 	c.mu.Lock()
-	closing := c.connectClosing
-	c.mu.Unlock()
-	if closing || c.ctx.Err() != nil {
-		return
+	defer c.mu.Unlock()
+	return c.connectClosing || c.ctx.Err() != nil
+}
+
+func (c *panelChanges) accountConnectFollowUp(id string) {
+	for try := 0; ; try++ {
+		if c.accountConnectClosing() {
+			return
+		}
+		r := c.runAccountCheck(id)
+		if r.Result == nil || r.Result.Text != panelAccountCheckBusy || try >= 4 {
+			break
+		}
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-time.After(accountConnectFollowUpRetry):
+		}
 	}
-	c.runAccountCheck(id)
 	dir, err := accountsDirectory(c.reader.accountsDir)
-	if err != nil || c.ctx.Err() != nil {
+	if err != nil || c.accountConnectClosing() {
 		return
 	}
 	f, err := accounts.Load(dir)
 	if err != nil {
 		return
 	}
-	if e := accounts.Find(&f, id); e != nil && panelQuotaProviderSupported(e.Provider) {
-		c.refreshAccountQuotaDirect(id)
+	e := accounts.Find(&f, id)
+	if e == nil || !panelQuotaProviderSupported(e.Provider) {
+		return
 	}
+	if refresh, err := accounts.LoadUsageRefresh(dir); err != nil || refresh.AccountOff(id) {
+		return
+	}
+	c.refreshAccountQuotaDirect(id)
 }
 func accountConnectDirectory(dir string) (string, os.FileInfo, error) {
 	real, err := filepath.EvalSymlinks(dir)
