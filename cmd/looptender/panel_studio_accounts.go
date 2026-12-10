@@ -245,6 +245,18 @@ func studioAccountCLISummary(action string, entry accounts.Entry) string {
 	return fmt.Sprintf("Refresh read-only quota for %s (%s · %s, %s).", entry.Label, provider, cmd, entry.Mode)
 }
 
+func studioAccountReviewDetails(entry accounts.Entry) []dockText {
+	cli, _ := studioAccountCLICommand(studioActionAccountReview, entry)
+	lines := []dockText{
+		txt("Rebinds this unchanged selection to this Studio's startup environment. That environment may authenticate differently from another terminal; account identity is not verified."),
+		txt("Provider and label stay: " + studioProviderName(entry.Provider) + " · " + entry.Label + " (" + entry.Mode + ")."),
+	}
+	if entry.Mode != "externally_managed" {
+		lines = append(lines, txt("Program, working directory and account directory stay as selected: "+cli+"."))
+	}
+	return append(lines, txt("Creates a new selection revision and clears previous login and plan observations. No provider is queried and quota is not refreshed; review that read separately afterward."))
+}
+
 func (c *panelChanges) prepareStudioAccountCLI(session, action, accountID, handle string, entry accounts.Entry) panelChangeReply {
 	who := c.studioAccountWho(session)
 	var inner panelChangeReply
@@ -272,6 +284,9 @@ func (c *panelChanges) prepareStudioAccountCLI(session, action, accountID, handl
 	inner.Preview.Key = handle
 	inner.Preview.Summary = studioAccountCLISummary(action, entry)
 	inner.Preview.Details = inner.Preview.Lines
+	if action == studioActionAccountReview {
+		inner.Preview.Details = studioAccountReviewDetails(entry)
+	}
 	inner.Preview.Lines = []dockText{contextLine}
 	return inner
 }

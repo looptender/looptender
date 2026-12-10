@@ -175,6 +175,15 @@ func TestStudioAccountsReviewSelectionFlow(t *testing.T) {
 	if prep.Preview.Action != studioActionAccountReview || prep.Preview.Key != hCodex || !strings.Contains(prep.Preview.Summary, "Review the selection") {
 		t.Fatalf("preview = %+v", prep.Preview)
 	}
+	entry := accounts.Find(&before, id)
+	for _, private := range []string{entry.CLI, entry.Workdir, entry.Directory, acctDir} {
+		if private != "" && strings.Contains(prepRec.Body.String(), private) {
+			t.Fatalf("review preview exposes a path %q: %s", private, prepRec.Body)
+		}
+	}
+	if !strings.Contains(prepRec.Body.String(), filepath.Base(entry.CLI)) {
+		t.Fatalf("review preview omits the program name: %s", prepRec.Body)
+	}
 	if after, _ := accounts.Load(acctDir); accounts.Find(&after, id).Revision != revision {
 		t.Fatal("prepare changed the selection")
 	}

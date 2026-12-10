@@ -187,6 +187,10 @@ func attachAccountUsageUpdating(view *accounts.View, dir string, env []string, a
 					break
 				}
 				status.Reason = reason
+				if reason == usageDefaultProgramGone {
+					status.Text = usageDefaultIdleText[usageDefaultProgramGone]
+					break
+				}
 				if why := usageDefaultPausedWhy[reason]; why != "" {
 					status.Text = "Usage updates paused: the selection changed, and " + why
 					if usageDefaultPausedHeals(reason) {
