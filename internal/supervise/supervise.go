@@ -235,7 +235,7 @@ type tick struct {
 	switchBackReserveBlocked bool
 	inPlaceHold              string
 	inPlaceWaiting           bool
-	inPlaceUnsent            bool
+	inPlaceUnsent            decide.UnsentHold
 	returnTo                 string
 	budgetWarned             bool
 	networkChecked           bool
@@ -1479,9 +1479,11 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 			t.rejectHandoffBrief(id)
 			continue
 		}
+		switched, onRoute := false, false
 		if t.inPlaceMove(c.Agent) {
 			v := t.switchInPlace(ta, c.Agent)
 			note.InPlace = string(v)
+			switched, onRoute = v == decide.InPlaceConfirmed, v.Switched()
 			switch {
 			case v.Switched():
 			case v == decide.InPlaceNotIdle:
@@ -1501,6 +1503,8 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 				t.rejectHandoffBrief(id)
 				continue
 			}
+			switched = setsModel(c.Agent)
+			onRoute = switched
 		}
 		if _, err := t.reserveSend("handoff", id); err != nil {
 			return false, err
@@ -1508,8 +1512,8 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 		if err := t.send(ta, brief, adapter.ModeAuto, id, "handoff"); err != nil {
 			t.warn("handoff to %s: send: %v", id, err)
 			t.rejectHandoffBrief(id)
-			if sameThreadModel(fromAgent, c.Agent) {
-				t.inPlaceHold, t.inPlaceUnsent = id, true
+			if h := t.unsentBrief(fromAgent, c.Agent, switched, onRoute); h != decide.UnsentNoHold {
+				t.inPlaceHold, t.inPlaceUnsent = id, h
 				return false, nil
 			}
 			continue
@@ -1808,8 +1812,10 @@ func (t *tick) switchBack(from string) (bool, error) {
 		return false, err
 	}
 	_, fromAgent := t.resolve(from)
+	switched, onRoute := false, false
 	if t.inPlaceMove(toAgent) {
 		v := t.switchInPlace(pa, toAgent)
+		switched, onRoute = v == decide.InPlaceConfirmed, v.Switched()
 		switch {
 		case v.Switched():
 		case v == decide.InPlaceNotIdle:
@@ -1829,6 +1835,8 @@ func (t *tick) switchBack(from string) (bool, error) {
 			t.rejectSwitchBack(from, to)
 			return false, nil
 		}
+		switched = setsModel(toAgent)
+		onRoute = switched
 	}
 	bbMove := to == state.Primary && fromAgent.Adapter == "bb" && fromAgent.BB != nil && toAgent.Adapter == "bb" && toAgent.BB != nil
 	ownerBefore, afterBefore := t.st.PendingOwnerMove, len(t.afterSave)
@@ -1850,8 +1858,8 @@ func (t *tick) switchBack(from string) (bool, error) {
 		t.warn("switch-back: send to %s: %v", to, err)
 		undoOwner()
 		t.rejectSwitchBack(from, to)
-		if sameThreadModel(fromAgent, toAgent) {
-			t.inPlaceHold, t.inPlaceUnsent = to, true
+		if h := t.unsentBrief(fromAgent, toAgent, switched, onRoute); h != decide.UnsentNoHold {
+			t.inPlaceHold, t.inPlaceUnsent = to, h
 		}
 		return false, nil
 	}

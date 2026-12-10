@@ -162,6 +162,18 @@ func TestSendFailureAfterASameThreadSwitchHolds(t *testing.T) {
 	if st, _ := state.Load(w.dir); st.Target() != state.Primary {
 		t.Errorf("target %s", st.Target())
 	}
+	if !strings.Contains(res.Reason, "switched the thread of claude-other") {
+		t.Errorf("reason %q", res.Reason)
+	}
+	stillHeld(t, w, t0.Add(10*time.Minute))
+
+	w, f = inPlaceWorld(t, limited, decide.InPlaceAlreadySet)
+	f.sendErr = errors.New("bb thread tell: thread_busy")
+	res = runTick(t, w, t0)
+	if res.Action != string(decide.AwaitUser) || strings.Contains(res.Reason, "switched") || !strings.Contains(res.Reason, "was already on its model") {
+		t.Fatalf("already set: %+v", res)
+	}
+	stillHeld(t, w, t0.Add(10*time.Minute))
 
 	w = newWorld(t, true, true)
 	w.cfg.FallbackSet.Candidates[1].BB = &config.BB{Thread: "thr_primary", Model: "example-small-model"}
@@ -177,6 +189,64 @@ func TestSendFailureAfterASameThreadSwitchHolds(t *testing.T) {
 	res = runTick(t, w, t0)
 	if res.Action != string(decide.AwaitUser) || legacy.activated != 1 || len(legacy.inPlaceWant) != 0 || !strings.Contains(res.Reason, "could not be sent") {
 		t.Fatalf("unflagged: %+v activated=%d", res, legacy.activated)
+	}
+	stillHeld(t, w, t0.Add(10*time.Minute))
+}
+
+func stillHeld(t *testing.T, w *world, at time.Time) {
+	t.Helper()
+	type counts struct{ sent, wants, activated int }
+	before := map[string]counts{}
+	for id, a := range w.adapters {
+		before[id] = counts{len(a.sent), len(a.inPlaceWant), a.activated}
+	}
+	res := runTick(t, w, at)
+	for id, a := range w.adapters {
+		if got := (counts{len(a.sent), len(a.inPlaceWant), a.activated}); got != before[id] {
+			t.Errorf("second check acted on %s: %+v, was %+v (%+v)", id, got, before[id], res)
+		}
+	}
+	if ctl, _ := control.Load(w.dir); !ctl.AwaitingUser {
+		t.Errorf("hold lost on the second check: %+v", res)
+	}
+}
+
+func TestSendFailureAfterEnteringTheLoopsThreadHolds(t *testing.T) {
+	w, f := inPlaceWorld(t, decide.Observation{State: decide.Idle}, decide.InPlaceConfirmed)
+	st, _ := state.Load(w.dir)
+	st.ActiveTarget = "codex-main"
+	if err := state.Save(w.dir, st); err != nil {
+		t.Fatal(err)
+	}
+	w.adapters["codex-main"] = &fakeAdapter{obs: limited}
+	w.cfg.FallbackSet.Redundancy.MinHealthy = 1
+	w.probeOK = map[string]bool{"claude-other": true, "same-account": true}
+	f.sendErr = errors.New("bb thread tell: thread_busy")
+	res := runTick(t, w, t0)
+	if res.Action != string(decide.AwaitUser) || !strings.Contains(res.Reason, "switched the thread of claude-other") || !strings.Contains(res.Reason, "stays on codex-main") {
+		t.Fatalf("%+v", res)
+	}
+	if a, made := w.adapters["same-account"]; made && len(a.sent) != 0 {
+		t.Errorf("went on to another route: %v", a.sent)
+	}
+	if st, _ := state.Load(w.dir); st.Target() != "codex-main" {
+		t.Errorf("target %s", st.Target())
+	}
+	stillHeld(t, w, t0.Add(10*time.Minute))
+
+	w, f = inPlaceWorld(t, decide.Observation{State: decide.Idle}, decide.InPlaceAlreadySet)
+	st, _ = state.Load(w.dir)
+	st.ActiveTarget = "codex-main"
+	if err := state.Save(w.dir, st); err != nil {
+		t.Fatal(err)
+	}
+	w.adapters["codex-main"] = &fakeAdapter{obs: limited}
+	w.cfg.FallbackSet.Redundancy.MinHealthy = 1
+	w.probeOK = map[string]bool{"claude-other": true}
+	f.sendErr = errors.New("bb thread tell: thread_busy")
+	res = runTick(t, w, t0)
+	if res.Action == string(decide.AwaitUser) && strings.Contains(res.Reason, "could not be sent") {
+		t.Fatalf("held although nothing was switched: %+v", res)
 	}
 }
 
@@ -200,6 +270,7 @@ func TestSwitchBackSendFailureAfterAnInPlaceSwitchHolds(t *testing.T) {
 	if st, _ := state.Load(w.dir); st.Target() != "claude-other" {
 		t.Errorf("target %s", st.Target())
 	}
+	stillHeld(t, w, t0.Add(3*time.Hour))
 }
 
 func TestEnteringTheLoopsThreadFromAnotherThreadIsVerified(t *testing.T) {
