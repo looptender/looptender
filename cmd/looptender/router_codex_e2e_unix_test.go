@@ -3,9 +3,12 @@
 package main
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -48,10 +51,10 @@ func codexUsageLimitStep(reset time.Time) standin.Step {
 	}, Body: fmt.Sprintf(`{"error":{"type":"usage_limit_reached","message":"made up","resets_at":%d}}`, reset.Unix())}
 }
 
-func sendCodexTurn(t *testing.T, frontURL, secret, token, account, session string) (int, string) {
+func sendCodexTurn(t *testing.T, client *http.Client, baseURL, secret, token, account, session string) (int, string) {
 	t.Helper()
 	body := `{"model":"model-small","input":[],"prompt_cache_key":"` + session + `","stream":true}`
-	req, err := http.NewRequest(http.MethodPost, frontURL+routerCodexPrefix+"/responses", strings.NewReader(body))
+	req, err := http.NewRequest(http.MethodPost, baseURL+"/responses", strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,13 +63,37 @@ func sendCodexTurn(t *testing.T, frontURL, secret, token, account, session strin
 	req.Header.Set("Session-Id", session)
 	req.Header.Set("Thread-Id", session)
 	req.Header.Set(pointer.SecretHeader, secret)
-	resp, err := (&http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 10 * time.Second}).Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return 0, err.Error()
 	}
 	b, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	return resp.StatusCode, string(b)
+}
+
+func trustingClient(t *testing.T, certFile string) *http.Client {
+	t.Helper()
+	pem, err := os.ReadFile(certFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(pem) {
+		t.Fatal("the front's certificate cannot be read")
+	}
+	return &http.Client{Transport: &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{RootCAs: roots}}, Timeout: 10 * time.Second}
+}
+
+func codexProfileValue(t *testing.T, text, key string) string {
+	t.Helper()
+	for _, line := range strings.Split(text, "\n") {
+		if k, v, ok := strings.Cut(line, " = "); ok && k == key {
+			return v
+		}
+	}
+	t.Fatalf("no %s in\n%s", key, text)
+	return ""
 }
 
 func TestRouterRoutesCodexFileLogins(t *testing.T) {
@@ -98,13 +125,19 @@ func TestRouterRoutesCodexFileLogins(t *testing.T) {
 			t.Fatalf("router account %v: %d %q %q", args, code, out, errOut)
 		}
 	}
-	ps := &pointerStateFile{Entries: map[string]pointerEntry{}}
-	secret, err := ps.Clients.Issue("codex-client")
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	ps.Entries["codex"] = pointerEntry{ClientID: "codex-client", Path: filepath.Join(work.dir, "config.toml")}
-	if err := writePrivateJSON(filepath.Join(h.routerDir, pointerStateFileName), ps); err != nil {
+	port := ln.Addr().(*net.TCPAddr).Port
+	ln.Close()
+	writeRecord := func(tls bool) {
+		if err := writePrivateJSON(filepath.Join(h.routerDir, routerServiceRecordName), routerServiceRecord{SchemaVersion: 1, Backend: "launchd", Dir: h.routerDir, AccountsDir: h.accountsDir, Port: port, TLS: tls}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	configBytes := []byte("model = \"example\"\n")
+	if err := os.WriteFile(filepath.Join(work.dir, "config.toml"), configBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -113,14 +146,45 @@ func TestRouterRoutesCodexFileLogins(t *testing.T) {
 	h.up.Script(side.token, standin.Step{Events: 2}, standin.Step{Events: 2})
 
 	router := h.startRouter()
-	rc := h.start("router", "front", "--dir", h.routerDir, "--port", "0", "--upstream", h.provider.URL, "--codex-upstream", h.provider.URL+"/backend-api/codex", "--drain", "1s")
-	frontURL := h.waitFor(rc, `front: listening on (http://127\.0\.0\.1:\d+)`)
+	rc := h.start("router", "front", "--dir", h.routerDir, "--port", fmt.Sprint(port), "--tls", "--upstream", h.provider.URL, "--codex-upstream", h.provider.URL+"/backend-api/codex", "--drain", "1s")
+	h.waitFor(rc, `front: listening on (https://127\.0\.0\.1:\d+)`)
+
+	writeRecord(false)
+	if code, _, errOut := runRouterCLI(t, "on", "--dir", h.routerDir, "--codex-home", work.dir); code == exitOK || !strings.Contains(errOut, "loopback certificate") {
+		t.Fatalf("on without the certificate: %d %q", code, errOut)
+	}
+	writeRecord(true)
+	if code, _, errOut := runRouterCLI(t, "on", "--dir", h.routerDir, "--codex-home", t.TempDir()); code == exitOK || !strings.Contains(errOut, "not a Codex subscription in the router's set") {
+		t.Fatalf("on for a home that is no subscription: %d %q", code, errOut)
+	}
+	if _, err := os.Lstat(filepath.Join(work.dir, pointer.CodexProfileFile)); !os.IsNotExist(err) {
+		t.Fatal("a refused on left a profile behind")
+	}
+	code, onOut, errOut := runRouterCLI(t, "on", "--dir", h.routerDir, "--codex-home", work.dir)
+	if code != exitOK || !strings.Contains(onOut, "codex -p looptender") || !strings.Contains(onOut, pointer.CodexTrustEnv) || !strings.Contains(onOut, "BB's Codex threads among them, are not switched") {
+		t.Fatalf("on: %d %q %q", code, onOut, errOut)
+	}
+	profile, err := os.ReadFile(filepath.Join(work.dir, pointer.CodexProfileFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(work.dir, "config.toml")); string(got) != string(configBytes) {
+		t.Fatal("on changed the person's config.toml")
+	}
+	baseURL := strings.Trim(codexProfileValue(t, string(profile), "base_url"), `"`)
+	if baseURL != fmt.Sprintf("https://127.0.0.1:%d/codex", port) {
+		t.Fatalf("base_url %q", baseURL)
+	}
+	headers := codexProfileValue(t, string(profile), "http_headers")
+	secret := strings.TrimSuffix(strings.TrimSpace(headers[strings.LastIndex(headers, "=")+1:]), "}")
+	secret = strings.Trim(strings.TrimSpace(secret), `"`)
+	client := trustingClient(t, filepath.Join(h.routerDir, routerFrontCertName))
 
 	const session = "44444444-2222-4333-8444-555555555555"
-	if code, body := sendCodexTurn(t, frontURL, secret, work.token, work.account, session); code != http.StatusOK || !strings.Contains(body, "event: message") {
+	if code, body := sendCodexTurn(t, client, baseURL, secret, work.token, work.account, session); code != http.StatusOK || !strings.Contains(body, "event: message") {
 		t.Fatalf("turn at the usage limit: %d %q", code, body)
 	}
-	if code, _ := sendCodexTurn(t, frontURL, secret, work.token, work.account, session); code != http.StatusOK {
+	if code, _ := sendCodexTurn(t, client, baseURL, secret, work.token, work.account, session); code != http.StatusOK {
 		t.Fatalf("next turn: %d", code)
 	}
 	if h.up.Served(work.token) != 1 || h.up.Served(side.token) != 2 || h.up.Served(main.token) != 0 {
@@ -148,9 +212,18 @@ func TestRouterRoutesCodexFileLogins(t *testing.T) {
 		t.Fatalf("status = %+v", st)
 	}
 
+	if code, offOut, errOut := runRouterCLI(t, "off", "--dir", h.routerDir); code != exitOK {
+		t.Fatalf("off: %d %q %q", code, offOut, errOut)
+	}
+	if _, err := os.Lstat(filepath.Join(work.dir, pointer.CodexProfileFile)); !os.IsNotExist(err) {
+		t.Fatal("off left the profile behind")
+	}
+	if got, _ := os.ReadFile(filepath.Join(work.dir, "config.toml")); string(got) != string(configBytes) {
+		t.Fatal("off changed the person's config.toml")
+	}
 	router.stop()
 	rc.stop()
-	logs := router.out.String() + rc.out.String() + stdout
+	logs := router.out.String() + rc.out.String() + stdout + onOut
 	for _, v := range []string{work.token, side.token, secret, work.account, side.account} {
 		if strings.Contains(logs, v) {
 			t.Fatalf("output leaked a sensitive value: %s", logs)
@@ -166,7 +239,7 @@ func TestRouterLoginTextNamesCodex(t *testing.T) {
 	if got := routerLoginText(login.StateUnsupported, "", login.ProviderCodex); !strings.Contains(got, "cli_auth_credentials_store") {
 		t.Fatalf("%q", got)
 	}
-	if got := routerPointerProvider("/tmp/codex-home/config.toml"); got != login.ProviderCodex {
+	if got := routerPointerProvider("/tmp/codex-home/looptender.config.toml"); got != login.ProviderCodex {
 		t.Fatal(got)
 	}
 	if got := routerPointerProvider("/tmp/claude-home/settings.json"); got != login.ProviderClaude {

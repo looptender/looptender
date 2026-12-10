@@ -259,14 +259,19 @@ func routerOnCommand(e env, args []string) int {
 	allowUnstarted := fs.Bool("allow-unstarted", false, "enable even when the router socket is not currently answering")
 	accountsFlag := fs.String("accounts", "", "accounts catalog whose Claude Code subscriptions form the router's set when none is chosen yet (default: the service's, else the default catalog)")
 	claudeDir := fs.String("claude-dir", "", "Claude Code directory whose sessions are switched (default ~/.claude, the one BB's Claude threads use)")
+	codexHome := fs.String("codex-home", "", "Codex home whose sessions started with the looptender profile are switched")
 	var settingsFiles stringListFlag
 	fs.Var(&settingsFiles, "settings", "settings file to point at the front (repeatable)")
 	if fs.Parse(args) != nil || fs.NArg() != 0 {
-		e.errf("usage: router on [--claude-dir DIR] | [--dir DIR] [--front-url URL] [--tls] [--settings FILE]... [--allow-unstarted]")
+		e.errf("usage: router on [--claude-dir DIR | --codex-home DIR] | [--dir DIR] [--front-url URL] [--tls] [--settings FILE]... [--allow-unstarted]")
 		return exitUsage
 	}
 	if *claudeDir != "" && (len(settingsFiles) > 0 || *frontURL != "") {
 		e.errf("router: --claude-dir cannot be combined with --settings or --front-url")
+		return exitUsage
+	}
+	if *codexHome != "" && (*claudeDir != "" || len(settingsFiles) > 0 || *frontURL != "" || *useTLS) {
+		e.errf("router: --codex-home cannot be combined with --claude-dir, --settings, --front-url or --tls")
 		return exitUsage
 	}
 
@@ -281,7 +286,41 @@ func routerOnCommand(e env, args []string) int {
 	}
 
 	var plan *routerOnPlan
-	if len(settingsFiles) == 0 && *frontURL == "" {
+	var codexPlan *routerCodexPlan
+	if *codexHome != "" {
+		home, err := filepath.Abs(*codexHome)
+		if err != nil {
+			e.errf("router: invalid Codex home")
+			return exitUsage
+		}
+		rec, recorded, err := readRouterServiceRecord(dir)
+		if err != nil {
+			e.errf("router: not turned on: the router service record cannot be read: %v", err)
+			return exitFailed
+		}
+		accDir := rec.AccountsDir
+		if accDir == "" {
+			accDir, _ = accountsDirectory("")
+		}
+		var cat *accounts.File
+		if f, err := loadRouterCatalog(accDir); err == nil {
+			cat = &f
+		}
+		userHome, _ := os.UserHomeDir()
+		cur, _ := readRouterState(dir)
+		p, refusal := planCodexRouterOn(routerOnInputs{Record: rec, Recorded: recorded, Catalog: cat, Set: cur.Accounts, UserHome: userHome}, home)
+		if refusal != "" {
+			e.errf("router: not turned on, nothing changed: %s.", refusal)
+			return exitFailed
+		}
+		if !*allowUnstarted && !routerFrontAnswers(e.ctx, strings.TrimSuffix(p.FrontURL, routerCodexPrefix), filepath.Join(dir, routerFrontCertName)) {
+			e.errf("router: not turned on, nothing changed: the router service is installed but its front does not answer. Check it with `looptender router service status`.")
+			return exitFailed
+		}
+		*frontURL, *useTLS = p.FrontURL, true
+		settingsFiles = stringListFlag{p.Profile}
+		codexPlan = &p
+	} else if len(settingsFiles) == 0 && *frontURL == "" {
 		rec, recorded, err := readRouterServiceRecord(dir)
 		if err != nil {
 			e.errf("router: not turned on: the router service record cannot be read: %v", err)
@@ -314,7 +353,7 @@ func routerOnCommand(e env, args []string) int {
 	if !*allowUnstarted {
 		c, err := net.DialTimeout("unix", filepath.Join(dir, channel.SocketName), 200*time.Millisecond)
 		if err != nil {
-			if plan != nil {
+			if plan != nil || codexPlan != nil {
 				e.errf("router: not turned on, nothing changed: the router service is installed but the router does not answer. Check it with `looptender router service status`.")
 				return exitFailed
 			}
@@ -324,7 +363,7 @@ func routerOnCommand(e env, args []string) int {
 		_ = c.Close()
 	}
 
-	if len(settingsFiles) > 0 {
+	if len(settingsFiles) > 0 && codexPlan == nil {
 		if err := validateLoopbackURL(*frontURL); err != nil {
 			e.errf("router: %v", err)
 			return exitUsage
@@ -385,6 +424,7 @@ func routerOnCommand(e env, args []string) int {
 			BaseURL:   *frontURL,
 			Secret:    secret,
 			TrustFile: trustFile,
+			Codex:     codexPlan != nil,
 		})
 		if err != nil {
 			rollback()
@@ -404,7 +444,7 @@ func routerOnCommand(e env, args []string) int {
 	nextState, _ := readRouterState(dir)
 	nextState.Enabled = true
 	var setNote string
-	if nextState.Accounts == nil {
+	if nextState.Accounts == nil && codexPlan == nil {
 		if plan != nil {
 			nextState.Accounts = plan.IDs
 		} else {
@@ -421,6 +461,13 @@ func routerOnCommand(e env, args []string) int {
 	fmt.Fprintf(e.stdout, "router: on (%d pointed)\n", len(ps.Entries))
 	if setNote != "" {
 		fmt.Fprintln(e.stdout, setNote)
+	}
+	if codexPlan != nil {
+		fmt.Fprintf(e.stdout, "Subscription switching is on for Codex sessions that use %s and start with its looptender profile and the router's certificate:\n", codexPlan.CodexHome)
+		fmt.Fprintf(e.stdout, "  CODEX_HOME=%s %s=%s codex -p %s\n", shellQuote(codexPlan.CodexHome), pointer.CodexTrustEnv, shellQuote(trustFile), pointer.CodexProfile)
+		fmt.Fprintf(e.stdout, "A headless Codex loop uses it with extra_args [\"-p\", %q] and env %s: %s.\n", pointer.CodexProfile, pointer.CodexTrustEnv, trustFile)
+		fmt.Fprintln(e.stdout, "Sessions started without the profile, BB's Codex threads among them, are not switched and are unchanged.")
+		fmt.Fprintf(e.stdout, "Order: %s. Turn it off with `looptender router off`.\n", strings.Join(codexPlan.Order, ", "))
 	}
 	if plan != nil {
 		fmt.Fprintf(e.stdout, "Subscription switching is on for Claude Code sessions that use %s, including BB's Claude threads. New sessions are covered; sessions already running are covered after they restart.\n", plan.ClaudeDir)

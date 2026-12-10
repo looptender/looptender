@@ -25,6 +25,7 @@ import (
 	"github.com/looptender/looptender/internal/router/core"
 	"github.com/looptender/looptender/internal/router/front"
 	"github.com/looptender/looptender/internal/router/login"
+	"github.com/looptender/looptender/internal/router/pointer"
 )
 
 var routerLoginStore = login.Config{}
@@ -278,7 +279,7 @@ func routerOrderedEntries(f accounts.File, saved []string) []accounts.Entry {
 }
 
 func routerPointerProvider(path string) string {
-	if filepath.Base(path) == "config.toml" {
+	if filepath.Base(path) == pointer.CodexProfileFile {
 		return login.ProviderCodex
 	}
 	return login.ProviderClaude
@@ -509,6 +510,41 @@ func planRouterOn(in routerOnInputs) (routerOnPlan, string) {
 	for _, e := range entries {
 		p.Order = append(p.Order, routerEntryLabel(entries, e.ID))
 		p.IDs = append(p.IDs, e.ID)
+	}
+	return p, ""
+}
+
+type routerCodexPlan struct {
+	FrontURL  string
+	Profile   string
+	CodexHome string
+	Order     []string
+}
+
+func planCodexRouterOn(in routerOnInputs, codexHome string) (routerCodexPlan, string) {
+	if !in.Recorded {
+		return routerCodexPlan{}, "the router service is not installed. Install it once with `looptender router service install`, then run `looptender router on --codex-home " + shellQuote(codexHome) + "` again"
+	}
+	if in.Record.Port <= 0 || !in.Record.TLS {
+		return routerCodexPlan{}, "Codex is switched only through the front's loopback certificate, and the router service was installed without a fixed port or without it. Install it again with `looptender router service install`"
+	}
+	if in.Catalog == nil {
+		return routerCodexPlan{}, "the accounts catalog cannot be read. Check it with `looptender accounts list`"
+	}
+	_, _, entries := routerSubscriptions(*in.Catalog, in.Set, in.UserHome, login.ProviderCodex)
+	if len(entries) < 2 {
+		return routerCodexPlan{}, fmt.Sprintf("switching needs at least two Codex subscriptions in the router's set; %d in it. Add one with `looptender router account add --account <label>`", len(entries))
+	}
+	if _, ok := routerHomeSubscription(entries, codexHome, in.UserHome, login.ProviderCodex); !ok {
+		return routerCodexPlan{}, "the Codex home " + codexHome + " is not a Codex subscription in the router's set, so its sessions have no home to come back to. Connect it with `looptender accounts connect --provider codex --label <name>` or add it with `looptender router account add --account <label>`"
+	}
+	p := routerCodexPlan{
+		FrontURL:  fmt.Sprintf("https://127.0.0.1:%d%s", in.Record.Port, routerCodexPrefix),
+		Profile:   filepath.Join(codexHome, pointer.CodexProfileFile),
+		CodexHome: codexHome,
+	}
+	for _, e := range entries {
+		p.Order = append(p.Order, routerEntryLabel(entries, e.ID))
 	}
 	return p, ""
 }
