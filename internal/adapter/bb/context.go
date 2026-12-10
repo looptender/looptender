@@ -25,7 +25,11 @@ func (a *Adapter) ReadContext(ctx context.Context) (adapter.ContextReading, erro
 	if _, failed := envelopeError(out); failed {
 		return adapter.ContextReading{}, errContextUnavailable
 	}
-	return parseContext(out)
+	r, err := parseContext(out)
+	if err == nil {
+		r.Provider = a.providerID
+	}
+	return r, err
 }
 
 func parseContext(out []byte) (adapter.ContextReading, error) {

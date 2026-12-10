@@ -47,7 +47,7 @@ func TestBackgroundDaemonAdoptsTheInstalledBuild(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(bad), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(bad, []byte("#!/bin/sh\nif [ \"$1\" = __adopt-build ] && [ \"$2\" = --probe ]; then echo '{\"protocol\":1,\"stateFormat\":10,\"version\":\"fixture-bad\"}'; exit 0; fi\nexit 2\n"), 0o700); err != nil {
+	if err := os.WriteFile(bad, []byte("#!/bin/sh\nif [ \"$1\" = __adopt-build ] && [ \"$2\" = --probe ]; then echo '{\"protocol\":1,\"stateFormat\":11,\"version\":\"fixture-bad\"}'; exit 0; fi\nexit 2\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	install := func(label string) {

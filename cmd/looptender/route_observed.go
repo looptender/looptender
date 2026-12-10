@@ -36,6 +36,40 @@ type observedAccount struct {
 	ObservedAt     *time.Time `json:"observedAt,omitempty"`
 	Source         string     `json:"source,omitempty"`
 	LoginCheckedAt *time.Time `json:"loginCheckedAt,omitempty"`
+	Configured     string     `json:"configured,omitempty"`
+	Differs        bool       `json:"differs,omitempty"`
+}
+
+func sameLogin(logins map[string]accounts.LoginEntry, a, b string) bool {
+	la, oka := logins[a]
+	lb, okb := logins[b]
+	return oka && okb && la.Last.Fingerprint != "" && la.Last.Fingerprint == lb.Last.Fingerprint
+}
+
+func (o *observedAccount) againstConfigured(statedID string, catalog *accounts.File, logins map[string]accounts.LoginEntry) *observedAccount {
+	if o == nil || statedID == "" || (o.State != observedDirectoryOf && o.State != observedNoEntry) || o.Card == statedID {
+		return o
+	}
+	label := statedID
+	if catalog != nil {
+		if e := accounts.Find(catalog, statedID); e != nil {
+			label, statedID = clip(e.Label, 120), e.ID
+		}
+	}
+	if o.Card == statedID || (o.Card != "" && sameLogin(logins, o.Card, statedID)) {
+		return o
+	}
+	o.Configured, o.Differs = label, true
+	if o.State == observedDirectoryOf {
+		_, checked, _ := strings.Cut(o.Text, " · ")
+		o.Text = "running on the directory of " + o.Label + ", not " + label + " that its route names, so its limits are " + o.Label + "'s"
+		if checked != "" {
+			o.Text += " · " + checked
+		}
+	} else {
+		o.Text = "running on a directory no saved account names, not " + label + " that its route names."
+	}
+	return o
 }
 
 func (o *observedAccount) known() bool {
@@ -138,7 +172,7 @@ func describeRouteAccount(stateDir string, a config.Agent, now time.Time) *obser
 			logins, _ = accounts.LoadLogins(dir)
 		}
 	}
-	return observeRouteAccount(a.Provider, rec, recErr, catalog, logins, now)
+	return observeRouteAccount(a.Provider, rec, recErr, catalog, logins, now).againstConfigured(a.Account, catalog, logins)
 }
 
 func observedProviderName(provider string) string {

@@ -531,6 +531,15 @@
           "type": "string",
           "description": "Label of the account the loop's current route uses; absent when unknown."
         },
+        "accountBasis": {
+          "type": "string",
+          "enum": ["stated", "observed", "assumed"],
+          "description": "Why account names that account: the route states it, a BB thread's directory was observed within a day, or it is the only saved account of the loop's provider and nothing was stated or observed."
+        },
+        "accountNote": {
+          "type": "string",
+          "description": "Plain words for a person: the observed directory differs from the account the route names, or the account is only assumed."
+        },
         "usageBurn": {
           "type": "string",
           "description": "The usage watch's words while the weekly window runs out before it resets."
@@ -701,6 +710,55 @@
         "canReauth": {
           "type": "boolean",
           "description": "True only when Looptender can launch isolated sign-in for this account in the current environment."
+        },
+        "updates": {
+          "$ref": "#/$defs/accountUpdates"
+        },
+        "stale": {
+          "type": "boolean",
+          "description": "True when a saved reading is not being kept current: its automatic updates are not running, or it is older than three default update intervals (45 minutes). Show it as stale, with its age, and draw no verdict from it."
+        }
+      }
+    },
+    "accountUpdates": {
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "description": "Whether automatic usage updates are keeping this account's reading current, and why not.",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "running",
+            "starting",
+            "retrying",
+            "not_running",
+            "off",
+            "none",
+            "unknown"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "description": "Fixed reason code, for example needs_review, program_missing, selection_unverifiable, not_signed_in, scheduler_not_running, quota_unavailable or account_off."
+        },
+        "label": {
+          "type": "string",
+          "description": "A few words for the reason, for a short label such as \"not updating · program missing\"."
+        },
+        "text": {
+          "type": "string",
+          "description": "The full sentence, for a tooltip or detail view."
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "review_selection",
+            "refresh_quota",
+            "reauth"
+          ],
+          "description": "The Accounts action that fixes it, when Studio has one. All three are person-only, through prepare and confirm."
         }
       }
     },
@@ -1357,6 +1415,29 @@
         },
         "settledAt": {
           "$ref": "#/$defs/time"
+        },
+        "lastAt": {
+          "$ref": "#/$defs/time"
+        },
+        "lastBasis": {
+          "enum": [
+            "settled",
+            "started",
+            "listed"
+          ],
+          "description": "listed: the time of the check that recorded a BB lane list; Looptender holds no per-lane time for BB lanes."
+        },
+        "stale": {
+          "type": "boolean",
+          "description": "A BB lane from a list recorded before the loop was held; it may have finished or been archived since."
+        },
+        "quiet": {
+          "type": "boolean",
+          "description": "lastAt is older than work.quietAfterSeconds."
+        },
+        "reason": {
+          "type": "string",
+          "description": "A short fixed sentence for a failed, waiting, unrecognised or stale BB lane."
         }
       }
     },
@@ -1364,6 +1445,8 @@
       "type": "object",
       "required": [
         "loop",
+        "group",
+        "groupLabel",
         "lanes",
         "omitted"
       ],
@@ -1380,6 +1463,25 @@
         "omitted": {
           "type": "integer",
           "minimum": 0
+        },
+        "group": {
+          "enum": [
+            "live",
+            "paused",
+            "handed_off"
+          ],
+          "description": "handed_off: superseded or continued by another registered loop; paused: paused, stopped, off, finished or inactive; live: everything else. Items are ordered by group, then lastActiveAt newest first."
+        },
+        "groupLabel": {
+          "type": "string"
+        },
+        "lastActiveAt": {
+          "$ref": "#/$defs/time",
+          "description": "The loop's latest recorded send, handoff, move or progress; absent when none is recorded."
+        },
+        "quiet": {
+          "type": "boolean",
+          "description": "lastActiveAt is older than work.quietAfterSeconds, or the item is paused or handed off with no recorded activity."
         }
       }
     },
@@ -1390,7 +1492,8 @@
         "availability",
         "usage",
         "pullRequests",
-        "items"
+        "items",
+        "quietAfterSeconds"
       ],
       "properties": {
         "availability": {
@@ -1415,6 +1518,11 @@
           "items": {
             "$ref": "#/$defs/workItem"
           }
+        },
+        "quietAfterSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Age after which an item or lane is quiet. One day."
         }
       }
     },

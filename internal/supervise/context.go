@@ -10,6 +10,8 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
+var hostCompaction = contextwindow.HostCompaction
+
 const (
 	contextTimeout = 5 * time.Second
 	minContextTime = time.Second
@@ -55,7 +57,7 @@ func (t *tick) readContext(a adapter.Adapter, target string, d decide.Decision, 
 	if err != nil {
 		return
 	}
-	t.st.NoteContext(target, state.ContextReading{UsedTokens: got.UsedTokens, WindowTokens: got.WindowTokens, Estimated: got.Estimated, At: t.now})
+	t.st.NoteContext(target, state.ContextReading{UsedTokens: got.UsedTokens, WindowTokens: got.WindowTokens, Estimated: got.Estimated, At: t.now, Provider: got.Provider})
 	noteHandoffProposal(t.st.Context, t.loop.ContextWindowProposeAt(), t.now)
 }
 
@@ -64,7 +66,7 @@ func noteHandoffProposal(c *state.ContextRecord, threshold *int64, now time.Time
 		return
 	}
 	estimated := c.Latest.Estimated
-	in := contextwindow.ProposeInput{Now: now, Threshold: threshold, Supported: true,
+	in := contextwindow.ProposeInput{Now: now, Threshold: threshold, Supported: true, Host: c.Latest.Provider, Compaction: hostCompaction(c.Latest.Provider),
 		Reading: &contextwindow.Reading{UsedTokens: c.Latest.UsedTokens, WindowTokens: c.Latest.WindowTokens, Estimated: &estimated, At: c.Latest.At,
 			Malformed: c.Version != state.ContextVersion}}
 	if h := c.HandoffProposed; h != nil {

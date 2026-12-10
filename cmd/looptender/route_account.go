@@ -88,8 +88,14 @@ func dockLinkAccountRoutes(v *accounts.View, r dockReport) {
 }
 
 func dockObservedAccount(in *dockChainInput, a config.Agent, stated *accounts.RouteAccount, now time.Time) *observedAccount {
-	if !observedProvider(a) || (stated != nil && stated.Assigned == "by_you") {
+	if !observedProvider(a) {
 		return nil
 	}
-	return observeRouteAccount(a.Provider, in.RouteAccount, in.RouteAccountErr, in.Catalog, in.Logins, now)
+	o := observeRouteAccount(a.Provider, in.RouteAccount, in.RouteAccountErr, in.Catalog, in.Logins, now)
+	if stated != nil && stated.Assigned == "by_you" {
+		if o = o.againstConfigured(stated.Account, in.Catalog, in.Logins); !o.Differs {
+			return nil
+		}
+	}
+	return o
 }

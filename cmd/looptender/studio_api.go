@@ -145,6 +145,8 @@ type studioLoop struct {
 	ProviderName   string                `json:"providerName,omitempty"`
 	Model          string                `json:"model,omitempty"`
 	Account        string                `json:"account,omitempty"`
+	AccountBasis   string                `json:"accountBasis,omitempty"`
+	AccountNote    string                `json:"accountNote,omitempty"`
 	CheckedAt      *time.Time            `json:"checkedAt,omitempty"`
 	Supervisor     string                `json:"supervisor"`
 	Can            []string              `json:"can"`
@@ -182,21 +184,23 @@ type studioWindow struct {
 }
 
 type studioAccount struct {
-	ID                string         `json:"id,omitempty"`
-	Label             string         `json:"label"`
-	Provider          string         `json:"provider"`
-	ProviderName      string         `json:"providerName"`
-	State             string         `json:"state"`
-	Text              string         `json:"text,omitempty"`
-	Freshness         string         `json:"freshness,omitempty"`
-	ObservedAt        *time.Time     `json:"observedAt,omitempty"`
-	FailedRefreshAt   *time.Time     `json:"failedRefreshAt,omitempty"`
-	FailedRefreshText string         `json:"failedRefreshText,omitempty"`
-	Loops             []string       `json:"loops"`
-	Warning           string         `json:"warning,omitempty"`
-	ReservePercent    int            `json:"reservePercent,omitempty"`
-	CanReauth         bool           `json:"canReauth"`
-	Windows           []studioWindow `json:"windows"`
+	ID                string               `json:"id,omitempty"`
+	Label             string               `json:"label"`
+	Provider          string               `json:"provider"`
+	ProviderName      string               `json:"providerName"`
+	State             string               `json:"state"`
+	Text              string               `json:"text,omitempty"`
+	Freshness         string               `json:"freshness,omitempty"`
+	ObservedAt        *time.Time           `json:"observedAt,omitempty"`
+	FailedRefreshAt   *time.Time           `json:"failedRefreshAt,omitempty"`
+	FailedRefreshText string               `json:"failedRefreshText,omitempty"`
+	Loops             []string             `json:"loops"`
+	Warning           string               `json:"warning,omitempty"`
+	ReservePercent    int                  `json:"reservePercent,omitempty"`
+	CanReauth         bool                 `json:"canReauth"`
+	Updates           studioAccountUpdates `json:"updates"`
+	Stale             bool                 `json:"stale,omitempty"`
+	Windows           []studioWindow       `json:"windows"`
 }
 
 type studioAccounts struct {
@@ -415,6 +419,20 @@ func studioLoopRepositoryOf(l dockLoop, identifiers bool) *studioRepository {
 	return repo
 }
 
+func studioAccountNote(l dockLoop, basis string) string {
+	if o := l.RouteAccount; o != nil && o.Differs {
+		text := "Its " + observedProviderName(o.Provider) + " thread is " + o.Text
+		if o.Seen != "" {
+			text += " (" + o.Seen + ")"
+		}
+		return strings.TrimSuffix(text, ".") + "."
+	}
+	if basis == "assumed" {
+		return "Assumed: the only saved account for this provider. Which login its conversations use has not been stated or observed."
+	}
+	return ""
+}
+
 func studioCan(can []string) []string {
 	out := []string{}
 	for _, a := range can {
@@ -428,12 +446,14 @@ func studioCan(can []string) []string {
 func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	out := studioSnapshot{SchemaVersion: studioSchemaVersion, ReadAt: r.ReadAt, Complete: r.Complete, Build: build,
 		NeedsYou: []studioNeed{}, Loops: []studioLoop{}}
-	out.Accounts = studioAccountsOf(r.AccountUse, r.accountOrder, r.accountDefaultRouteOrder, r.accountReserves, r.accountCanReauth)
+	out.Accounts = studioAccountsOf(r.AccountUse, r.accountOrder, r.accountDefaultRouteOrder, r.accountReserves, r.accountCanReauth, r.accountUpdating, r.ReadAt)
 	accountOf := map[string]string{}
+	basisOf := map[string]string{}
 	for _, a := range r.AccountUse {
 		for _, lu := range a.Loops {
 			if lu.Basis != "unknown" && accountOf[lu.Loop] == "" {
 				accountOf[lu.Loop] = studioAccountLabel(a.Label, a.Provider)
+				basisOf[lu.Loop] = lu.Basis
 			}
 		}
 	}
@@ -454,6 +474,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 		}
 		idx := byProvider[p][0]
 		accountOf[l.Name] = out.Accounts.Items[idx].Label
+		basisOf[l.Name] = "assumed"
 		if !slices.Contains(out.Accounts.Items[idx].Loops, l.Name) {
 			out.Accounts.Items[idx].Loops = append(out.Accounts.Items[idx].Loops, l.Name)
 			modifiedAccounts[idx] = true
@@ -469,7 +490,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	}
 	for _, l := range r.Loops {
 		row := studioLoop{Key: l.Key, Name: studioLoopName(l), State: l.State, Phrase: l.Phrase, Reason: l.Detail, NeedsYou: needs[l.Key],
-			Provider: l.Provider, ProviderName: studioProviderName(l.Provider), Model: l.Model, Account: accountOf[l.Name], CheckedAt: l.LastCheck.At, Supervisor: l.Supervisor,
+			Provider: l.Provider, ProviderName: studioProviderName(l.Provider), Model: l.Model, Account: accountOf[l.Name], AccountBasis: basisOf[l.Name], AccountNote: studioAccountNote(l, basisOf[l.Name]), CheckedAt: l.LastCheck.At, Supervisor: l.Supervisor,
 			Can: studioCan(l.Can), RouteMode: studioLoopRouteMode(l), RouteCan: studioLoopRouteCan(l), Sends: studioSendsOf(l),
 			Limits: studioLoopLimitsOf(l), BuildFreshness: studioBuildFreshnessOf(l.BuildFreshness), Assignments: studioAssignmentsOf(l.Assignments),
 			Repository: studioLoopRepositoryOf(l, r.Identifiers),
@@ -562,7 +583,7 @@ func studioLoopRouteCan(l dockLoop) []string {
 	return nil
 }
 
-func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRouteOrder bool, reserves map[string]int, canReauth map[string]bool) studioAccounts {
+func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRouteOrder bool, reserves map[string]int, canReauth map[string]bool, updating map[string]dockAccountUpdating, now time.Time) studioAccounts {
 	out := studioAccounts{State: "unavailable", DefaultRouteOrder: defaultRouteOrder, Items: []studioAccount{}}
 	if uses == nil {
 		return out
@@ -613,6 +634,8 @@ func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRoute
 			row.Warning = a.Warning.Text
 		}
 		row.Windows = studioWindowsOf(a.Windows, a.QuotaState == "reported")
+		row.Updates = studioAccountUpdatesFor(a, updating, canReauth)
+		row.Stale = studioReadingStale(a.ReadAt, row.Updates, now)
 		out.Items = append(out.Items, row)
 	}
 	return out

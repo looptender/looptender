@@ -183,11 +183,11 @@ func TestClaudeKeychainStore(t *testing.T) {
 	const tok = "fictional-keychain-token"
 	const acct = "acct-kc-1"
 
-	if got := claudeKeychainService(""); got != claudeKeychainBase {
+	if got := ClaudeKeychainService(""); got != claudeKeychainBase {
 		t.Fatalf("default service = %q, want %q", got, claudeKeychainBase)
 	}
 	dir := t.TempDir()
-	svc := claudeKeychainService(dir)
+	svc := ClaudeKeychainService(dir)
 	if !strings.HasPrefix(svc, claudeKeychainBase+"-") || len(svc) != len(claudeKeychainBase)+1+8 {
 		t.Fatalf("custom dir service = %q", svc)
 	}

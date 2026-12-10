@@ -250,8 +250,9 @@ destination, and say **transferred and running**. Say **transferred and held**
 when a hold from before the move is still there; that hold stays a person's.
 Prepare the exact config/host and status review for the person to resume it.
 Point them first to **Resume…** in Needs you in Looptender Studio (the menu-bar
-item, or `looptender panel` from a terminal outside BB); `looptender resume -c CONFIG`
-from an ordinary terminal outside BB is the alternative. Explain which holds that
+item, or `looptender panel --studio` from a terminal outside BB; a panel started
+from a BB thread refuses resume); `looptender resume -c CONFIG` from an ordinary
+terminal outside BB is the alternative. Explain which holds that
 would clear and any deadline/limit that first needs review. The one hold this
 thread may clear itself, as the loop's owner, is the one an earlier build's apply
 left (status shows no other hold, question or note): run

@@ -235,6 +235,7 @@ type tick struct {
 	switchBackReserveBlocked bool
 	inPlaceHold              string
 	inPlaceWaiting           bool
+	inPlaceUnsent            bool
 	returnTo                 string
 	budgetWarned             bool
 	networkChecked           bool
@@ -1478,7 +1479,7 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 			t.rejectHandoffBrief(id)
 			continue
 		}
-		if inPlaceMove(fromAgent, c.Agent) {
+		if t.inPlaceMove(c.Agent) {
 			v := t.switchInPlace(ta, c.Agent)
 			note.InPlace = string(v)
 			switch {
@@ -1507,6 +1508,10 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 		if err := t.send(ta, brief, adapter.ModeAuto, id, "handoff"); err != nil {
 			t.warn("handoff to %s: send: %v", id, err)
 			t.rejectHandoffBrief(id)
+			if sameThreadModel(fromAgent, c.Agent) {
+				t.inPlaceHold, t.inPlaceUnsent = id, true
+				return false, nil
+			}
 			continue
 		}
 		t.st.ClearBriefs()
@@ -1803,7 +1808,7 @@ func (t *tick) switchBack(from string) (bool, error) {
 		return false, err
 	}
 	_, fromAgent := t.resolve(from)
-	if inPlaceMove(fromAgent, toAgent) {
+	if t.inPlaceMove(toAgent) {
 		v := t.switchInPlace(pa, toAgent)
 		switch {
 		case v.Switched():
@@ -1845,6 +1850,9 @@ func (t *tick) switchBack(from string) (bool, error) {
 		t.warn("switch-back: send to %s: %v", to, err)
 		undoOwner()
 		t.rejectSwitchBack(from, to)
+		if sameThreadModel(fromAgent, toAgent) {
+			t.inPlaceHold, t.inPlaceUnsent = to, true
+		}
 		return false, nil
 	}
 	t.res.Handoff = &HandoffNote{From: from, To: to, Reason: "switch_back"}

@@ -507,9 +507,18 @@ says what it shows, with how old it is:
   thread was on the directory of Example studio 3 h ago (weekly limit (all models),
   resets 5 Jan 04:00 UTC); Example workshop has 62% left, read 20 min ago." Labels are
   cut to 16 characters on that line so the whole of it fits the menu's row.
+- **When it differs from the route.** A route that states an account keeps the person's
+  statement: the loop is still counted on that account. When a fresh observation names a
+  different saved account, or a directory no saved account names, the observation is
+  shown next to it as a mismatch: in `status` ("running on the directory of Example B,
+  not Example A that its route names, so its limits are Example B's"; `routeAccount`
+  carries `configured` and `differs: true` in JSON), on the panel's map as **Check
+  mismatch**, and in Studio as the loop's `accountNote`. An observation that matches the
+  route's account, or another saved entry with the same recorded login (the same
+  login fingerprint, so the same limits), or none at all, shows nothing extra. Status and the map describe the
+  loop's current route, not always its first one.
 - **What it does not do.** Nothing decides on it, nothing is switched, and no provider is
-  contacted. A route that states an account keeps the person's statement and shows no
-  observation. Looptender has no control over which directory BB uses.
+  contacted. Looptender has no control over which directory BB uses.
 
 ## Say which account a route uses
 

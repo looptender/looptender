@@ -492,6 +492,7 @@ func (h *panelHandler) served(w http.ResponseWriter) func(session string) {
 			since := h.changes.since
 			out.Changes, out.ChangesSince, out.Form = "on", &since, h.changes.prepareValue(session)
 			out.HandoffApprovals = h.changes.isPersonCaller()
+			out.PersonActions = h.changes.isPersonStudioSession(session)
 			out.LocalEnrollApprovals = h.changes.isPersonCaller() && enrollByPerson() && h.state.personSession(session)
 			out.PresenceCheck = out.LocalEnrollApprovals && localPresence.Available() == nil
 			out.Timing = "off"
@@ -504,6 +505,7 @@ func (h *panelHandler) served(w http.ResponseWriter) func(session string) {
 			since := h.changes.since
 			out.Changes, out.ChangesSince, out.Form = "on", &since, h.changes.prepareValue(session)
 			out.HandoffApprovals = h.changes.isPersonCaller()
+			out.PersonActions = h.changes.isPersonStudioSession(session)
 			out.LocalEnrollApprovals = h.changes.isPersonCaller() && enrollByPerson() && h.state.personSession(session)
 			out.PresenceCheck = out.LocalEnrollApprovals && localPresence.Available() == nil
 			out.AccountQuota = true

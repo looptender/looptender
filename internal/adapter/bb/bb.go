@@ -37,6 +37,7 @@ type Adapter struct {
 	laneKey        []byte
 	cliPath        string
 	hostID         string
+	providerID     string
 	signalExits    int
 	execMu         sync.Mutex
 }
@@ -82,6 +83,7 @@ type showResponse struct {
 	Thread *struct {
 		Status         string `json:"status"`
 		Title          string `json:"title"`
+		ProviderID     string `json:"providerId"`
 		Queued         int    `json:"queuedMessageCount"`
 		BackgroundJobs int    `json:"activeBackgroundAgentCount"`
 		ArchivedAt     any    `json:"archivedAt"`
@@ -112,6 +114,10 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 		a.hostID = resp.Environment.HostID
 	}
 	t := resp.Thread
+	a.providerID = ""
+	if IsSafeHostToken(t.ProviderID) {
+		a.providerID = t.ProviderID
+	}
 	obs := decide.Observation{
 		Evidence:   evidence.Clean(evidence.Detail{Source: "bb_status"}),
 		State:      adapter.ParseState(t.Status),

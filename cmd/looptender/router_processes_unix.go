@@ -15,9 +15,7 @@ import (
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/router/channel"
-	"github.com/looptender/looptender/internal/router/core"
 	"github.com/looptender/looptender/internal/router/front"
-	"github.com/looptender/looptender/internal/router/login"
 	"github.com/looptender/looptender/internal/router/loopcert"
 )
 
@@ -32,27 +30,19 @@ func routerRunCommand(e env, args []string) int {
 		e.errf("usage: __router-run --dir DIR [--accounts DIR]")
 		return exitUsage
 	}
-	var cfg core.Config
+	var cat *accounts.File
 	if *accountsDir != "" {
-		cat, err := accounts.Load(*accountsDir)
+		f, err := accounts.Load(*accountsDir)
 		if err != nil {
 			e.errf("router: cannot load accounts catalog: %v", err)
 			return exitFailed
 		}
-		var subs []login.Subscription
-		for _, entry := range cat.Entries {
-			if entry.Provider != login.ProviderClaude && entry.Provider != login.ProviderCodex {
-				continue
-			}
-			cfg.Order = append(cfg.Order, entry.ID)
-			subs = append(subs, login.Subscription{
-				ID:       entry.ID,
-				Provider: entry.Provider,
-				Dir:      entry.Directory,
-			})
-		}
-		cfg.Logins = login.New(login.Config{Subscriptions: subs})
+		saved, _ := accounts.LoadOrder(*accountsDir)
+		f.Entries = routerOrderedEntries(f, saved)
+		cat = &f
 	}
+	home, _ := os.UserHomeDir()
+	handler := buildRouterHandler(*dir, cat, home)
 	srv, err := channel.Listen(*dir)
 	if err != nil {
 		e.errf("router: %v", err)
@@ -63,7 +53,7 @@ func routerRunCommand(e env, args []string) int {
 		<-e.ctx.Done()
 		srv.Close()
 	}()
-	if err := srv.Serve(core.New(cfg)); err != nil {
+	if err := srv.Serve(handler); err != nil {
 		e.errf("router: stopped: %v", err)
 		return exitFailed
 	}
@@ -93,7 +83,8 @@ func routerFrontCommand(e env, args []string) int {
 		e.errf("front: port %d on loopback cannot be listened on", *port)
 		return exitFailed
 	}
-	f, err := front.New(front.Config{Upstream: u, Port: ln.Addr().(*net.TCPAddr).Port}, channel.NewClient(*dir))
+	clients := &pointerStateCache{dir: *dir}
+	f, err := front.New(front.Config{Upstream: u, Port: ln.Addr().(*net.TCPAddr).Port, Client: clients.lookup}, channel.NewClient(*dir))
 	if err != nil {
 		ln.Close()
 		e.errf("front: %v", err)

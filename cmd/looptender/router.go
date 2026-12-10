@@ -46,11 +46,15 @@ type pointerStateFile struct {
 }
 
 type routerStatusOut struct {
-	Enabled      bool   `json:"enabled"`
-	Directory    string `json:"directory"`
-	Answering    bool   `json:"answering"`
-	PointedCount int    `json:"pointedCount"`
-	HasFrontCert bool   `json:"hasFrontCert"`
+	Enabled          bool                    `json:"enabled"`
+	Directory        string                  `json:"directory"`
+	Answering        bool                    `json:"answering"`
+	PointedCount     int                     `json:"pointedCount"`
+	HasFrontCert     bool                    `json:"hasFrontCert"`
+	Subscriptions    []routerSubscriptionOut `json:"subscriptions,omitempty"`
+	Decisions        int64                   `json:"decisions,omitempty"`
+	Routed           int64                   `json:"routed,omitempty"`
+	LoginUnavailable int64                   `json:"loginUnavailable,omitempty"`
 }
 
 type stringListFlag []string
@@ -65,7 +69,7 @@ func (s *stringListFlag) Set(v string) error {
 
 func routerCommand(e env, args []string) int {
 	if len(args) == 0 {
-		e.errf("usage: router status|on|off|run|front|service [flags]")
+		e.errf("usage: router status|on|off|retry|run|front|service [flags]")
 		return exitUsage
 	}
 	sub, rest := args[0], args[1:]
@@ -76,6 +80,8 @@ func routerCommand(e env, args []string) int {
 		return routerOnCommand(e, rest)
 	case "off":
 		return routerOffCommand(e, rest)
+	case "retry":
+		return routerRetryCommand(e, rest)
 	case "run":
 		return routerRunCommand(e, rest)
 	case "front":
@@ -83,9 +89,52 @@ func routerCommand(e env, args []string) int {
 	case "service":
 		return routerServiceCommand(e, rest, localRouterServiceHost())
 	default:
-		e.errf("usage: router status|on|off|run|front|service [flags]")
+		e.errf("usage: router status|on|off|retry|run|front|service [flags]")
 		return exitUsage
 	}
+}
+
+func routerRetryCommand(e env, args []string) int {
+	fs := flag.NewFlagSet("router retry", flag.ContinueOnError)
+	fs.SetOutput(e.stderr)
+	dirFlag := fs.String("dir", "", "the router's private directory")
+	account := fs.String("account", "", "label or id of the subscription whose login to read again (default: all)")
+	if fs.Parse(args) != nil || fs.NArg() != 0 {
+		e.errf("usage: router retry [--account LABEL] [--dir DIR]")
+		return exitUsage
+	}
+	dir, err := resolveRouterDir(*dirFlag)
+	if err != nil {
+		e.errf("router: cannot resolve state directory")
+		return exitFailed
+	}
+	ctx, cancel := context.WithTimeout(e.ctx, 2*time.Second)
+	defer cancel()
+	c := channel.NewClient(dir)
+	id := ""
+	if *account != "" {
+		st, err := c.Status(ctx)
+		if err != nil {
+			e.errf("router: the router is not answering, so there is nothing held to retry")
+			return exitFailed
+		}
+		for _, s := range st.Subscriptions {
+			if s.ID == *account || s.Label == *account {
+				id = s.ID
+			}
+		}
+		if id == "" {
+			e.errf("router: no subscription named %q is in the router's order", *account)
+			return exitFailed
+		}
+	}
+	n, err := c.RetryLogin(ctx, id)
+	if err != nil {
+		e.errf("router: the router is not answering, so there is nothing held to retry")
+		return exitFailed
+	}
+	fmt.Fprintf(e.stdout, "router: %d held login(s) will be read again when next needed\n", n)
+	return exitOK
 }
 
 func resolveRouterDir(flagDir string) (string, error) {
@@ -123,6 +172,12 @@ func routerStatusCommand(e env, args []string) int {
 		stateWord = "on"
 	}
 	fmt.Fprintf(e.stdout, "router: %s (directory %s, answering %v, pointed %d)\n", stateWord, out.Directory, out.Answering, out.PointedCount)
+	for _, s := range out.Subscriptions {
+		fmt.Fprintf(e.stdout, "  %s: %s\n", s.Label, s.Text)
+	}
+	if out.Answering && len(out.Subscriptions) > 0 {
+		fmt.Fprintf(e.stdout, "  decisions %d, routed %d, login not usable %d\n", out.Decisions, out.Routed, out.LoginUnavailable)
+	}
 	return exitOK
 }
 
@@ -146,6 +201,12 @@ func readRouterStatus(dir string) routerStatusOut {
 		if c, err := net.DialTimeout("unix", filepath.Join(dir, channel.SocketName), 200*time.Millisecond); err == nil {
 			_ = c.Close()
 			out.Answering = true
+		}
+		if out.Answering {
+			if st, ok := routerStatusFromChannel(context.Background(), dir); ok {
+				out.Decisions, out.Routed, out.LoginUnavailable = st.Decisions, st.Routed, st.LoginUnavailable
+				out.Subscriptions = routerSubscriptionsOut(st.Subscriptions)
+			}
 		}
 	}
 	return out

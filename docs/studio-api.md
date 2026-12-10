@@ -137,7 +137,7 @@ scoped to `/s/<segment>/`, obtained once from the one-time opening address.
                               "title": "docs page" },
                             { "number": 2, "state": "failed", "phrase": "Failed",
                               "reason": "Its conversation reported an error at the loop's last check." } ] },
-      "account": "claude-a",
+      "account": "claude-a", "accountBasis": "stated",
       "usageBurn": "At this rate the weekly window is used up in about 4 h, before it resets.",
       "inactive": false, "archived": false }
   ],
@@ -185,6 +185,14 @@ Rules:
   send bound or it could not be read; `usedPercent` is absent without a
   reading; `lanes.availability` is `available`, `partial`, `stale`,
   `unavailable` or `none`.
+- `account` names the saved account a loop's current route draws on, and
+  `accountBasis` says why: `stated` (the route names it), `observed` (a BB
+  thread's directory was observed within a day) or `assumed` (the only saved
+  account for that provider, with nothing stated or observed). `account` is
+  absent when none of these holds. `accountNote` gives a person the words when
+  the account is only assumed, or when an observed directory differs from the
+  account the route names ([accounts](accounts.md#which-account-a-bb-route-is-observed-on)
+  covers how directories are observed). It never names a path.
 - `needsYou[].actions` and `loops[].can` list the changes the loop's control
   record allows now. Whether this session may carry them out is decided at
   `prepare` (resume needs a person's session on a panel a person started).
@@ -193,6 +201,19 @@ Rules:
   `off`, `finished`, `archived` and the others listed in the schema). Surfaces
   colour by `needsYou` and by the state groups in the schema, never by
   parsing text.
+- **Whether a reading is current.** Each account carries `updates`, which says
+  whether automatic usage updates are keeping its reading current: `state` is
+  `running`, `starting`, `retrying`, `not_running`, `off` (a person turned
+  them off), `none` (the provider has no free reading) or `unknown`; with a
+  fixed `reason` code, a few-word `label` (`program missing`, `review needed`,
+  `menu and panel closed`), the full sentence in `text`, and, when Studio can
+  fix it, `action`: `review_selection`, `refresh_quota` or `reauth`, each
+  person-only through `prepare` and `confirm`. `stale` is true when a saved
+  reading is not being kept current: its updates are not `running`,
+  `starting` or `retrying`, or it is older than three default update
+  intervals (45 minutes). This is the one place the threshold is set. A
+  surface shows a stale reading faded, with its age, and draws no "used up"
+  or "runs out" verdict from it.
 - **Usage burn.** Each account window carries `burn`: `state` is `projected`,
   `exhausted`, `stable`, `not_enough_readings` or `unavailable`; with
   `projected`, `percentPerHour` is the rate from recent readings, `exhaustsAt`
@@ -277,6 +298,27 @@ Rules:
   read and `unavailable` when the registry could not. `usage` stays
   `not_reported` and `pullRequests` stays `not_looked_up` until later schemas
   add structured figures; surfaces show a dash, never a zero.
+- **Work order and recency.** Each work item carries `group` (`live`,
+  `paused` or `handed_off`) and its `groupLabel` ("Live", "Paused or idle",
+  "Handed off"). `handed_off` is a loop whose control record says it was superseded,
+  or that another registered loop records as continuing it (an uncancelled
+  succession); `paused` is a paused, stopped, off, finished or inactive loop;
+  everything else is `live`, including a loop waiting for a person.
+  `lastActiveAt` is the loop's latest recorded activity (a send, a handoff, a
+  move or observed progress), never a check time, and is absent when none is
+  recorded. Items are ordered by group (live, paused, handed off), then by
+  `lastActiveAt`, newest first, with unknown last. Each lane carries `lastAt`
+  and `lastBasis`: `settled` or `started` for a Looptender lane, and `listed`
+  for a BB lane, which is the time of the check that recorded the lane list,
+  because Looptender holds no per-lane time for BB lanes. A BB lane from a
+  list recorded before the loop was held is `stale: true`: it may have
+  finished, been retried or been archived since, and Looptender cannot tell
+  without a later check. A BB lane's `reason` is the same short fixed sentence
+  as in `loops[].lanes`. `quiet` is set on an item or lane whose time is older
+  than `work.quietAfterSeconds` (one day), and on a paused or handed-off item
+  with no recorded activity; it is the only rule for de-emphasising a row.
+  Surfaces may hide stale lanes behind a filter, but still count them and say
+  how many are hidden.
 
 ## Events
 
@@ -384,6 +426,14 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     quota refresh in one click without a `prepare` / `confirm` modal. Strictly
     local person-only with `--allow-changes`, subject to the same `403` / `404`
     / `400` guards as `refresh_quota` below.
+  - `{"action": "review_selection", "account": "<handle>"}` — strictly local
+    person-only; `prepare` returns the same review the panel shows (the
+    selection is rebound, unchanged, to this Studio's startup environment; no
+    provider is queried), and `confirm` (`{"action": "review_selection"}`)
+    publishes a new selection revision once. It fixes `needs_review`. It does
+    not fix `program_missing`: when the selected program is gone, `prepare` is
+    refused, and the program is changed with `looptender accounts update --id
+    ACCOUNT_ID --cli PATH`.
   - `{"action": "reauth", "account": "<handle>"}` — strictly local person-only;
     `prepare` returns a short one-sentence `preview.summary` naming the account
     and CLI context, the concise reviewed CLI context line in `preview.lines`,
@@ -398,7 +448,7 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     the owned attempt with `POST api/v2/accounts/reauth/status` or `POST
     api/v2/accounts/reauth/cancel` carrying `X-Keepgoing-Form: <Info.form>` and
     `{"account": "<handle>", "attemptId": "<id>"}`.
-  - **Guards for `refresh`, `refresh_quota`, and `reauth`:** never auto-run on
+  - **Guards for `refresh`, `refresh_quota`, `review_selection`, and `reauth`:** never auto-run on
     `GET`; `refresh`, `prepare`, `confirm`, `reauth/status`, and `reauth/cancel`
     return `403` with an actionable plain-text explanation for any non-person
     session (BB thread, supervised loop, `--studio-dir`, read-only, or
