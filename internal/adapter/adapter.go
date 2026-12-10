@@ -46,6 +46,10 @@ type TurnRetrier interface {
 	StillFailed(ctx context.Context) (bool, error)
 }
 
+type InPlaceSwitcher interface {
+	SwitchInPlace(ctx context.Context, want decide.InPlaceWant) decide.InPlaceVerdict
+}
+
 type ModelSetter interface {
 	SetModel(ctx context.Context, model string) error
 }

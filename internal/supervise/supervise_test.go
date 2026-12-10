@@ -42,6 +42,18 @@ type fakeAdapter struct {
 	laneModels  map[string]adapter.LaneModel
 	laneReads   []string
 	onLaneRead  func(ctx context.Context)
+	inPlace     []decide.InPlaceVerdict
+	inPlaceWant []decide.InPlaceWant
+}
+
+func (f *fakeAdapter) SwitchInPlace(_ context.Context, want decide.InPlaceWant) decide.InPlaceVerdict {
+	f.inPlaceWant = append(f.inPlaceWant, want)
+	if len(f.inPlace) == 0 {
+		return decide.InPlaceUnreadable
+	}
+	v := f.inPlace[0]
+	f.inPlace = f.inPlace[1:]
+	return v
 }
 
 func (f *fakeAdapter) ReadLaneModel(ctx context.Context, id string) (adapter.LaneModel, error) {

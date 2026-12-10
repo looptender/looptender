@@ -115,7 +115,7 @@ func loadCaptured(path string, o CaptureOptions, read captureRead) (CapturedConf
 		}
 		cfg.FallbackSet = fb
 		cfg.RouteList = RouteStatus{Source: "own"}
-		if cfg.Loop.fitTickTimeout(fb.Probe.Timeout.Duration) != nil {
+		if cfg.Loop.fitTickTimeout(fb.Probe.Timeout.Duration) != nil || cfg.Loop.checkInPlace(fb) != nil {
 			return out, ErrCapturedInvalid
 		}
 	} else if cfg.Loop.FollowsStandard() {

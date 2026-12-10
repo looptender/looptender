@@ -199,13 +199,17 @@
         {
           "required": ["new_thread"],
           "properties": {"new_thread": {"const": true}},
-          "not": {"required": ["thread"]}
+          "not": {"anyOf": [{"required": ["thread"]}, {"required": ["switch_in_place"]}]}
         }
       ],
       "properties": {
         "thread": {
           "type": "string",
           "description": "existing BB thread id"
+        },
+        "switch_in_place": {
+          "type": "boolean",
+          "description": "with thread set to the loop's own thread (loop.bb.thread): move the loop to and from this candidate by changing only that thread's model and reasoning level, at a turn boundary, verified from the thread's executionOptions; an unverified switch holds the loop for a person and is never retried. Opt-in; creates no conversation and never changes provider, account or permission mode. Needs model or reasoning."
         },
         "new_thread": {
           "type": "boolean",
