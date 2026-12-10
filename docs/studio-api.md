@@ -499,10 +499,19 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     (`{"action": "reauth"}`) starts the existing isolated provider sign-in flow
     and returns both `result` and `connect` (`id`, `accountId`, `provider`,
     `state`, `expiresAt`, optional `authorizationUrl` for Codex, and optional
-    `signInURL`). When the spawned provider CLI prints a validated `https://`
-    sign-in link on stdout or stderr, `connect.signInURL` exposes it in memory
-    only while `state` is `waiting` (cleared on completion, cancellation, or
-    expiry, and never written to logs, audit files, or disk). Poll or cancel
+    `signInURL`). `connect.signInURL` is the provider's sign-in address, held
+    in memory only while `state` is `waiting` (cleared on completion,
+    cancellation, or expiry, and never written to logs, audit files, or disk).
+    For Codex it is the `authUrl` the app server returns. For Claude Code, the
+    sign-in runs with a private stand-in for the system `open` command first on
+    its `PATH`, so no browser opens by itself; the address Claude Code hands to
+    that command (a validated `claude.com` or `claude.ai` authorize address
+    whose return is `http://localhost:<port>/callback`) becomes `signInURL`.
+    Both addresses return to the local sign-in process, so they work in any
+    browser or browser profile on the same computer. After a verified sign-in
+    the account's sign-in is checked once and, where a model-free usage read
+    exists, its usage is read once, so default usage updates can start without
+    another click. Poll or cancel
     the owned attempt with `POST api/v2/accounts/reauth/status` or `POST
     api/v2/accounts/reauth/cancel` carrying `X-Keepgoing-Form: <Info.form>` and
     `{"account": "<handle>", "attemptId": "<id>"}`.

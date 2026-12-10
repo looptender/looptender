@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -178,6 +179,65 @@ func TestAccountConnectAuthorizationURLConsumerParity(t *testing.T) {
 	} {
 		if accountConnectAuthorizationURL(bad) {
 			t.Fatal("unsupported consumer URL admitted", bad)
+		}
+	}
+}
+
+func TestAccountConnectClaudeLinkedShowsCallbackAddressWithoutBrowser(t *testing.T) {
+	root, rootErr := filepath.EvalSymlinks(t.TempDir())
+	if rootErr != nil {
+		t.Fatal(rootErr)
+	}
+	cli := filepath.Join(root, "claude-fixture")
+	contextDir := filepath.Join(root, "account")
+	if err := os.Mkdir(contextDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	address := "https://claude.com/cai/oauth/authorize?code=true&client_id=example&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A54545%2Fcallback&state=example_state"
+	write(t, cli, `#!/bin/sh
+shift 4
+if [ "$*" = 'auth login --claudeai' ]; then
+  printf 'Opening browser to sign in\nIf the browser did not open, visit:\nhttps://claude.ai/oauth/authorize?example_manual\n'
+  open '`+address+`' || exit 13
+  sleep 0.3
+  exit 0
+fi
+printf '%s' '{"loggedIn":true,"authMethod":"claude.ai","configDirectory":"'"$CLAUDE_CONFIG_DIR"'"}'
+`, 0700)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var mu sync.Mutex
+	var seen []string
+	env := []string{"PATH=/usr/bin:/bin", "CLAUDE_CONFIG_DIR=" + contextDir}
+	err := accountConnectProviderLinked(ctx, accounts.Entry{Provider: "claude-code", CLI: cli, Directory: contextDir, Workdir: root}, env, func(u string) {
+		mu.Lock()
+		seen = append(seen, u)
+		mu.Unlock()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(seen) != 1 || seen[0] != address {
+		t.Fatalf("seen = %q", seen)
+	}
+}
+
+func TestAccountConnectClaudeAuthorizationURL(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"https://claude.com/cai/oauth/authorize?response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A54545%2Fcallback&state=example": true,
+		"https://claude.ai/oauth/authorize?response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A54545%2Fcallback":                    true,
+		"https://claude.ai/oauth/authorize?example_manual":                                                                               false,
+		"https://example.com/oauth/authorize?response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A54545%2Fcallback":                  false,
+		"http://claude.com/cai/oauth/authorize?response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A54545%2Fcallback":                false,
+		"https://claude.com/cai/oauth/authorize?response_type=code&redirect_uri=https%3A%2F%2Fexample.com%2Fcallback":                    false,
+		"https://claude.com/cai/oauth/authorize?response_type=code&redirect_uri=http%3A%2F%2Flocalhost%2Fcallback":                       false,
+		"https://user@claude.com/cai/oauth/authorize?response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A54545%2Fcallback":          false,
+		"https://claude.com/cai/oauth/authorize?response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A54545%2Fcallback#example":       false,
+	} {
+		if got := accountConnectClaudeAuthorizationURL(raw); got != want {
+			t.Errorf("%s: got %v", raw, got)
 		}
 	}
 }

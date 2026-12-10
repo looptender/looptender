@@ -71,6 +71,15 @@ func TestPanelAccountConnectIsolatedPublicationAndLostReply(t *testing.T) {
 			originalCLI := e.CLI
 			started := make(chan accounts.Entry, 1)
 			release := make(chan struct{})
+			var checked, read []string
+			c.checkRun = func(_ context.Context, _ string, args []string, _ []string, _ string) ([]byte, error) {
+				checked = append(checked, strings.Join(args, " "))
+				return nil, errors.New("example check unavailable")
+			}
+			c.quotaRun = func(_ context.Context, provider, _ string, _ []string, _ string) ([]byte, error) {
+				read = append(read, provider)
+				return nil, errors.New("example read unavailable")
+			}
 			c.connectRun = func(ctx context.Context, selected accounts.Entry, env []string, progress func(string)) error {
 				if selected.CLI == originalCLI || selected.Directory == "" || selected.Directory == e.Directory || selected.Workdir != e.Workdir {
 					return errors.New("not isolated")
@@ -120,6 +129,9 @@ func TestPanelAccountConnectIsolatedPublicationAndLostReply(t *testing.T) {
 			v := c.readAccountConnect("example-session", e.ID, a.view.ID, false).Connect
 			if v.State != "connected" || !panelAccountID.MatchString(v.ConnectedAccountID) {
 				t.Fatal(v)
+			}
+			if len(checked) == 0 || !reflect.DeepEqual(read, []string{"codex"}) {
+				t.Fatalf("sign-in check %q and usage read %q after connection", checked, read)
 			}
 			after, err := accounts.Load(dir)
 			if err != nil {

@@ -844,7 +844,7 @@ func (c *panelChanges) confirmStudioAccount(session, action, value string) panel
 		}
 		reply := c.executeAccountConnect(session, review.accountID, f.connect)
 		if reply.Connect != nil && reply.Result == nil {
-			reply.Result = &panelResult{Outcome: "done", Text: "Provider sign-in started for " + review.accountLabel + ". Complete sign-in personally in your browser."}
+			reply.Result = &panelResult{Outcome: "done", Text: "Sign-in started for " + review.accountLabel + ". Open the sign-in address, or copy it into the browser profile you use for this account."}
 		}
 		return reply
 	}

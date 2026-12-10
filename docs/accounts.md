@@ -1358,7 +1358,7 @@ Tested with stand-ins only. No real sign-in was run for this change.
 
 The Accounts row offers **Connect Claude** or **Connect Codex** when quota is unavailable. This is an action, not a diagnosis: a missing quota reading can also mean an unsupported source or a failed request. A structured missing-login observation is shown separately as **Sign-in required**.
 
-Open the panel with controls enabled, choose Connect for the intended account, and review the change before starting sign-in. Finish authentication on the provider's page. Looptender does not ask for your password or copy credentials from another account. Each attempt creates a private, separate provider context. Only confirmed sign-in and an unchanged reviewed selection allow publication to that account's catalog entry. Its label, provider, executable and working directory are retained; routes and held loops are not changed. Retrieve quota separately after connection succeeds.
+Open the panel with controls enabled, choose Connect for the intended account, and review the change before starting sign-in. The panel and Studio do not open a browser for you: while the sign-in waits, they show the provider's sign-in address with **Copy link** and **Open link**, so you can paste it into the browser profile you use for that account. The address returns to the sign-in process on this computer, so any browser or profile here works. Finish authentication on the provider's page. Looptender does not ask for your password or copy credentials from another account. Each attempt creates a private, separate provider context. Only confirmed sign-in and an unchanged reviewed selection allow publication to that account's catalog entry. Its label, provider, executable and working directory are retained; routes and held loops are not changed. After a verified sign-in the panel checks the account's sign-in once and reads its usage once where a model-free read exists, so default usage updates start without another click.
 
 For multiple accounts, choose **Connect another Claude account** or **Connect another Codex account**, enter a distinct label, and review the new connection. The existing selection supplies the CLI and working directory; successful sign-in adds a new entry rather than replacing that selection. Duplicate labels and the catalog limit are checked again before publication. Adding the first provider selection still uses the existing explicit catalog setup; the panel does not discover or import other credentials.
 
@@ -1381,8 +1381,21 @@ directory; its ID, name, provider, executable and working directory stay fixed.
 directory as a template, reviews a new name, and appends a separate catalog ID
 on success. Names must be distinct without regard to case; the catalog's
 64-selection limit still applies. The template and unrelated rows are retained.
-Neither operation changes routes, defaults or any BB connection. Retrieve quota
-separately after sign-in; no model or quota request runs as part of Connect.
+Neither operation changes routes, defaults or any BB connection. After a
+verified sign-in the panel runs the account's sign-in check once and, where a
+model-free usage read exists, one usage read; no model request runs as part of
+Connect.
+
+For Claude Code, a sign-in the panel or Studio starts runs with a private
+stand-in for the system `open` (and `xdg-open`) command first on its `PATH`.
+The stand-in opens nothing: it passes the address Claude Code would have opened
+to the panel through a private pipe, and the panel shows it only if it is a
+Claude authorize address that returns to `http://localhost:<port>/callback`.
+Claude Code also prints a second address meant for its paste-a-code fallback;
+the panel does not show that one, because it has no way to pass a pasted code
+back. If a future Claude Code stops using `open` from `PATH`, the browser opens
+as before and no address is shown. `looptender accounts connect` in a terminal
+is unchanged: it lets Claude Code open the default browser.
 
 Claude sign-in runs Anthropic's signed Claude Code, 2.1.326 or later, on Darwin
 arm64, and its subscription-only `auth login --claudeai` command. The program is

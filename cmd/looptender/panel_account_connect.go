@@ -256,7 +256,7 @@ func (c *panelChanges) prepareAccountConnectLabel(session, id, label string) pan
 		title = "Connect another account: " + label + "?"
 		publication = "Only after verified sign-in will a new row named " + label + " be added. The template row " + s.Entry.Label + " and its selected context remain unchanged. Existing credentials, routes and defaults are retained. This does not connect a BB provider account."
 	}
-	return panelChangeReply{Preview: &panelPreview{AttemptID: attemptID, Action: panelAccountConnectAction, Key: id, Title: title, Confirm: "Start provider sign-in", Form: token, ExpiresAt: expires, Lines: []dockText{txt("Starts the provider's own browser sign-in in a new private account context. Complete sign-in personally. No model or quota request is made."), txt(accountConnectChoices), txt(publication), txt(accountConnectUsageNote), txt("A lost reply never restarts sign-in. Cancel stops this owned attempt; provider-written credentials may remain in its private context. Manual-code or organization-required terminal flows may need a terminal.")}, Lost: "The sign-in start reply was lost. Do not start again automatically; inspect this selection before a new review.", Refused: "Sign-in was not started."}}
+	return panelChangeReply{Preview: &panelPreview{AttemptID: attemptID, Action: panelAccountConnectAction, Key: id, Title: title, Confirm: "Start provider sign-in", Form: token, ExpiresAt: expires, Lines: []dockText{txt("Starts the provider's own sign-in in a new private account context and shows its sign-in address here: open it, or copy it into the browser profile you sign in with. Complete sign-in personally. After sign-in, the account's sign-in is checked and its usage read once; no model request is made."), txt(accountConnectChoices), txt(publication), txt(accountConnectUsageNote), txt("A lost reply never restarts sign-in. Cancel stops this owned attempt; provider-written credentials may remain in its private context. Manual-code or organization-required terminal flows may need a terminal.")}, Lost: "The sign-in start reply was lost. Do not start again automatically; inspect this selection before a new review.", Refused: "Sign-in was not started."}}
 }
 func (c *panelChanges) startAccountConnect(session, id, form string) panelChangeReply {
 	f, ok := c.take(form)
@@ -324,6 +324,12 @@ func (c *panelChanges) readAccountConnect(session, id, attempt string, cancel bo
 }
 func (c *panelChanges) runAccountConnect(ctx context.Context, dir string, a *panelAccountConnectAttempt, review *panelAccountConnectReview, guard *lock.Lock) {
 	defer close(a.done)
+	published := ""
+	defer func() {
+		if published != "" {
+			c.accountConnectFollowUp(published)
+		}
+	}()
 	defer guard.Release()
 	defer a.cancel()
 	state, reason := "failed", "sign_in_unavailable"
@@ -374,7 +380,7 @@ func (c *panelChanges) runAccountConnect(ctx context.Context, dir string, a *pan
 	}
 	run := c.connectRun
 	if run == nil {
-		run = accountConnectProvider
+		run = accountConnectProviderLinked
 	}
 	env := accountQuotaExecutionEnvironment(entry, c.quotaEnv)
 	if entry.Provider == "codex" {
@@ -465,7 +471,29 @@ func (c *panelChanges) runAccountConnect(ctx context.Context, dir string, a *pan
 	a.view.SignInURL = ""
 	state = "connected"
 	reason = ""
+	published = publishedID
 	c.reader.forget()
+}
+
+func (c *panelChanges) accountConnectFollowUp(id string) {
+	c.mu.Lock()
+	closing := c.connectClosing
+	c.mu.Unlock()
+	if closing || c.ctx.Err() != nil {
+		return
+	}
+	c.runAccountCheck(id)
+	dir, err := accountsDirectory(c.reader.accountsDir)
+	if err != nil || c.ctx.Err() != nil {
+		return
+	}
+	f, err := accounts.Load(dir)
+	if err != nil {
+		return
+	}
+	if e := accounts.Find(&f, id); e != nil && panelQuotaProviderSupported(e.Provider) {
+		c.refreshAccountQuotaDirect(id)
+	}
 }
 func accountConnectDirectory(dir string) (string, os.FileInfo, error) {
 	real, err := filepath.EvalSymlinks(dir)

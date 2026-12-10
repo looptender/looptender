@@ -106,6 +106,55 @@ func accountConnectProvider(ctx context.Context, e accounts.Entry, env []string,
 	return errConnectProtocol
 }
 
+func accountConnectProviderLinked(ctx context.Context, e accounts.Entry, env []string, progress func(string)) error {
+	if e.Provider != "claude-code" || !accountConnectEnvironmentAllowed(env) {
+		return accountConnectProvider(ctx, e, env, progress)
+	}
+	linked, stop, ok := accountConnectOpener(env, func(u string) {
+		if progress != nil && accountConnectClaudeAuthorizationURL(u) {
+			progress(u)
+		}
+	})
+	if !ok {
+		return accountConnectClaude(ctx, e, env, progress)
+	}
+	defer stop()
+	return accountConnectClaude(ctx, e, linked, nil)
+}
+
+func accountConnectPathFirst(env []string, dir string) []string {
+	out := make([]string, 0, len(env)+1)
+	path := "/usr/bin:/bin"
+	for _, pair := range env {
+		k, v, _ := strings.Cut(pair, "=")
+		if k == "PATH" {
+			path = v
+			continue
+		}
+		out = append(out, pair)
+	}
+	return append(out, "PATH="+dir+string(os.PathListSeparator)+path)
+}
+
+func accountConnectClaudeAuthorizationURL(raw string) bool {
+	if !validateSignInURL(raw) {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Port() != "" || u.Fragment != "" || (u.Host != "claude.com" && u.Host != "claude.ai") {
+		return false
+	}
+	if p := u.EscapedPath(); p != "/oauth/authorize" && p != "/cai/oauth/authorize" {
+		return false
+	}
+	q := u.Query()
+	back, err := url.Parse(q.Get("redirect_uri"))
+	if err != nil || q.Get("response_type") != "code" || back.Scheme != "http" || back.Port() == "" || back.Path != "/callback" || back.User != nil {
+		return false
+	}
+	return back.Hostname() == "localhost" || back.Hostname() == "127.0.0.1"
+}
+
 func validateSignInURL(raw string) bool {
 	if len(raw) == 0 || len(raw) > 8192 || strings.ContainsAny(raw, "\r\n\x00 \t") {
 		return false
