@@ -1,14 +1,11 @@
 package main
 
 import (
-	"bytes"
-	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestPanelAccountQuotaProvenanceV1AndMalformedCrossProduct(t *testing.T) {
@@ -208,11 +205,7 @@ for (const entry of provInput.accountQuotas.accounts) {
 
 console.log("Provenance v1 + #588 fixtures + malformed cross-product PASS");
 `
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, node, "--input-type=commonjs", "-")
-	cmd.Stdin = bytes.NewBufferString(source)
-	out, err := cmd.CombinedOutput()
+	out, err := runNodeScript(node, source)
 	if err != nil {
 		t.Fatalf("provenance contract: %v\n%s", err, out)
 	}
@@ -352,11 +345,7 @@ assert.throws(() => parseDockQuotaJSON(deep), /schema/);
 
 console.log("Raw JSON duplicate & escaped-equivalent provenance keys PASS");
 `
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, node, "--input-type=commonjs", "-")
-	cmd.Stdin = bytes.NewBufferString(source)
-	out, err := cmd.CombinedOutput()
+	out, err := runNodeScript(node, source)
 	if err != nil {
 		t.Fatalf("raw duplicate provenance: %v\n%s", err, out)
 	}

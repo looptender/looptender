@@ -3,8 +3,6 @@
 package main
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -270,11 +268,7 @@ global.fetch=async(url,options)=>{posts++;sent={url,body:JSON.parse(options.body
  console.log('timing client checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});
 `
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, node, "--input-type=commonjs", "-")
-	cmd.Stdin = bytes.NewBufferString(source)
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := runNodeScript(node, source); err != nil {
 		t.Fatalf("client: %v\n%s", err, out)
 	}
 }

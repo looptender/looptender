@@ -1,12 +1,9 @@
 package main
 
 import (
-	"bytes"
-	"context"
 	"os/exec"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestPanelAccountReplyMalformedOutcome(t *testing.T) {
@@ -70,11 +67,7 @@ async function run(raw,confirm=true,recovery=true){
  console.log('Malformed confirm/unknown outcome/prepare validation and no replay PASS');
 })().catch(e=>{console.error(e);process.exitCode=1;});
 `
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, node, "--input-type=commonjs", "-")
-	cmd.Stdin = bytes.NewBufferString(source)
-	out, err := cmd.CombinedOutput()
+	out, err := runNodeScript(node, source)
 	if err != nil {
 		t.Fatalf("client regression: %v\n%s", err, out)
 	}
