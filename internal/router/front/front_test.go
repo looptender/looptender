@@ -830,8 +830,10 @@ func TestCodexProfile(t *testing.T) {
 	if a := g.router.asked(); len(a) != 1 || a[0].Conversation != convA || a[0].Model != "model-small" {
 		t.Fatalf("asked %+v", a)
 	}
-	if resp, _, _ := g.do(call{path: "/v1/messages"}); resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("another provider's path: %d", resp.StatusCode)
+	for _, refused := range []string{"/oauth/token", "/api_keys", "/billing/plan"} {
+		if resp, _, _ := g.do(call{path: refused, header: headers}); resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("%s: %d", refused, resp.StatusCode)
+		}
 	}
 	g = start(t, func(c *front.Config) { c.Profile = front.Codex() })
 	g.router.set(always(front.Decision{Subscription: "spare", Authorization: "Bearer " + spareLogin}))
@@ -1034,5 +1036,114 @@ func TestTLSFrontSurvivesPassingAcceptErrorsAndSilentPeers(t *testing.T) {
 			t.Fatal("the front did not serve again after the silent connections left")
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+var codexHeaders = map[string]string{"Chatgpt-Account-Id": ownAccount, "Session-Id": convA, "Thread-Id": convA}
+
+const codexBody = `{"model":"model-small","input":[],"prompt_cache_key":"k","stream":true}`
+
+func TestCodexMount(t *testing.T) {
+	g := start(t, func(c *front.Config) {
+		up := *c.Upstream
+		up.Path = "/backend-api/codex"
+		c.Mounts = []front.Mount{{Prefix: "/codex", Profile: front.Codex(), Upstream: &up}}
+	})
+	g.router.set(always(to("spare", spareLogin)))
+	g.ok(call{path: "/codex/responses", body: codexBody, header: codexHeaders})
+	g.ok(call{path: "/codex/responses/compact", body: codexBody, header: codexHeaders})
+	g.ok(call{path: "/codex/memories/trace_summarize", body: codexBody, header: codexHeaders})
+	g.ok(call{path: "/codex/models", method: http.MethodGet, header: codexHeaders})
+	g.ok(call{})
+	recs := g.up.Records()
+	want := []string{"/backend-api/codex/responses", "/backend-api/codex/responses/compact", "/backend-api/codex/memories/trace_summarize", "/backend-api/codex/models", "/v1/messages"}
+	if len(recs) != len(want) {
+		t.Fatalf("records %v", recs)
+	}
+	for i, r := range recs {
+		if r.Path != want[i] {
+			t.Fatalf("request %d went to %s, want %s", i, r.Path, want[i])
+		}
+	}
+	_, sent := g.sent()
+	for i, routed := range []bool{true, true, false, false} {
+		if got := sent[i].Get("Authorization") == "Bearer "+spareLogin; got != routed {
+			t.Fatalf("request %d routed %v, want %v", i, got, routed)
+		}
+		if routed && sent[i].Get("Chatgpt-Account-Id") != spareAccount {
+			t.Fatalf("request %d carried another account's id", i)
+		}
+	}
+	asks := g.router.asked()
+	if len(asks) != 3 || asks[0].Provider != "codex" || asks[1].Provider != "codex" || asks[2].Provider != "claude-code" {
+		t.Fatalf("asks %+v", asks)
+	}
+	for _, refused := range []string{"/codex", "/codex/oauth/token", "/c%6Fdex/responses", "/codexx/responses", "/codex/../v1/messages"} {
+		if resp, _, _ := g.do(call{path: refused, body: codexBody, header: codexHeaders}); resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("%s: %d", refused, resp.StatusCode)
+		}
+	}
+	for _, bad := range []front.Mount{{Prefix: "codex", Profile: front.Codex(), Upstream: recsURL(t)}, {Prefix: "/codex/", Profile: front.Codex(), Upstream: recsURL(t)}, {Prefix: "/codex", Upstream: recsURL(t)}, {Prefix: "/codex", Profile: front.Codex()}} {
+		if _, err := front.New(front.Config{Upstream: recsURL(t), Mounts: []front.Mount{bad}}, nil); err == nil {
+			t.Fatalf("mount %+v was accepted", bad)
+		}
+	}
+}
+
+func recsURL(t *testing.T) *url.URL {
+	u, err := url.Parse("https://upstream.example.com/backend-api/codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
+func TestCodexOnlyAUsageLimitMoves(t *testing.T) {
+	g := start(t, func(c *front.Config) { c.Profile = front.Codex() })
+	g.router.set(func(_ context.Context, a front.Ask) (front.Decision, error) {
+		if a.Retry {
+			return to("spare", spareLogin), nil
+		}
+		return front.Decision{Own: true}, nil
+	})
+	limit := `{"error":{"type":"usage_limit_reached","message":"made up","resets_in_seconds":600}}`
+	g.up.Script(ownLogin, standin.Step{Status: 429, Header: map[string]string{"X-Codex-Primary-Used-Percent": "100", "X-Codex-Primary-Window-Minutes": "300"}, Body: limit})
+	g.ok(call{path: "/responses", body: codexBody, header: codexHeaders})
+	if g.up.Served(spareLogin) != 1 {
+		t.Fatal("a usage limit on the own login did not move the request")
+	}
+	if o := g.router.outcome(t); o.Status != 429 || o.Event != "" || o.Provider != "codex" || o.Limits["x-codex-primary-used-percent"] != "100" {
+		t.Fatalf("limit outcome %+v", o)
+	}
+	g.router.outcome(t)
+
+	other := `{"error":{"type":"rate_limit_exceeded","message":"made up"}}`
+	g.up.Script(ownLogin, standin.Step{Status: 429, Body: other})
+	resp, body, err := g.do(call{path: "/responses", body: codexBody, header: codexHeaders, conversation: "other"})
+	if err != nil || resp.StatusCode != 429 || body != other {
+		t.Fatalf("a 429 that is not a usage limit: %d %q %v", resp.StatusCode, body, err)
+	}
+	if o := g.router.outcome(t); o.Event != front.NotALimit || o.Status != 429 {
+		t.Fatalf("outcome %+v", o)
+	}
+	if n := len(g.router.asked()); n != 3 {
+		t.Fatalf("asked %d times; a 429 that is not a usage limit must not ask again", n)
+	}
+
+	huge := `{"error":{"type":"usage_limit_reached","message":"` + strings.Repeat("x", 70<<10) + `"}}`
+	g.up.Script(ownLogin, standin.Step{Status: 429, Body: huge})
+	if resp, body, _ := g.do(call{path: "/responses", body: codexBody, header: codexHeaders}); resp.StatusCode != 429 || body != huge {
+		t.Fatalf("an answer too long to classify was not passed through whole: %d, %d bytes", resp.StatusCode, len(body))
+	}
+}
+
+func TestCodexRoutedUnauthorizedGoesOnOwnLogin(t *testing.T) {
+	g := start(t, func(c *front.Config) { c.Profile = front.Codex() })
+	g.router.set(always(to("spare", spareLogin)))
+	g.up.Script(spareLogin, standin.Step{Status: 401, Body: `{"error":{"code":"token_expired"}}`})
+	g.ok(call{path: "/responses", body: codexBody, header: codexHeaders})
+	_, sent := g.sent()
+	if len(sent) != 2 || sent[1].Get("Authorization") != "Bearer "+ownLogin || sent[1].Get("Chatgpt-Account-Id") != ownAccount {
+		t.Fatal("a 401 on another subscription's login was not sent again unchanged on the session's own")
 	}
 }

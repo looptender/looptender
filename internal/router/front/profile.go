@@ -19,6 +19,7 @@ type Profile struct {
 	LimitPrefixes      []string
 	Body               func(body []byte) (model, conversation string)
 	Rewrite            func(body []byte, to string) (out []byte, ok bool)
+	LimitAnswer        func(body []byte) bool
 }
 
 var accountID = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
@@ -40,13 +41,24 @@ func ClaudeCode() Profile {
 func Codex() Profile {
 	return Profile{
 		Name:               "codex",
-		Forwarded:          []string{"/responses", "/models"},
-		Routed:             map[string]bool{"/responses": true},
+		Forwarded:          []string{"/"},
+		Refused:            []string{"/oauth/", "/token", "api_key", "api-key", "apikey", "billing", "payment", "checkout"},
+		Routed:             map[string]bool{"/responses": true, "/responses/compact": true},
 		ConversationHeader: "Session-Id",
 		AccountHeader:      "Chatgpt-Account-Id",
 		LimitPrefixes:      []string{"x-codex-"},
 		Body:               func(body []byte) (string, string) { return topString(body, "model"), "" },
+		LimitAnswer:        codexLimitAnswer,
 	}
+}
+
+func codexLimitAnswer(body []byte) bool {
+	var answer struct {
+		Error *struct {
+			Type string `json:"type"`
+		} `json:"error"`
+	}
+	return json.Unmarshal(body, &answer) == nil && answer.Error != nil && answer.Error.Type == "usage_limit_reached"
 }
 
 func (p Profile) forwards(decoded string) bool {

@@ -1,6 +1,6 @@
 # The account router (design)
 
-Status: design, approved by the owner on 2026-11-24 (see [Decisions](#decisions)). Phases 1 to 5 are built. Phase 6 has started for Claude Code on macOS: `looptender router run --accounts <catalog>` reads each Claude Code subscription's login from its keychain item when it is needed, maps each pointed settings file to its home subscription, and routes; it is tested against stand-ins only. The provider assumptions for Claude Code were checked on 2026-11-24 ([Verification results](#verification-results)): the premise holds, and several parts of this document were changed to match what was seen.
+Status: design, approved by the owner on 2026-11-24 (see [Decisions](#decisions)). Phases 1 to 5 are built. Phase 6 has started for Claude Code on macOS: `looptender router run --accounts <catalog>` reads each Claude Code subscription's login from its keychain item when it is needed, maps each pointed settings file to its home subscription, and routes; it is tested against stand-ins only. Codex is the second provider: the front serves it under `/codex` and the router routes Codex subscriptions whose login is kept in `auth.json`, tested against stand-ins only; nothing points a Codex session at the front yet ([Codex, as built](#codex-as-built)). The provider assumptions for Claude Code were checked on 2026-11-24 ([Verification results](#verification-results)): the premise holds, and several parts of this document were changed to match what was seen.
 
 ## Why
 
@@ -192,7 +192,7 @@ looptender accounts connect --provider claude-code --label spare
 2. It runs the provider's **official** sign-in for that directory. The person signs in in their browser. looptender never sees, asks for or copies the credential.
 3. It asks the official tool whether the sign-in worked.
 4. It checks that the new login is not one already connected, by comparing the keyed login fingerprint from PR #498 (never the identity itself). If it is the same account, it says so plainly: "This is the same account as <label>, so it adds no second quota. Kept nothing." and removes the entry it was about to add.
-5. It adds the entry to the catalog under the label, and to the router's set if switching is on. A Codex login is not added to the router's set until X7 holds (reading that login from another program without a prompt); until then it is a catalog entry like any other.
+5. It adds the entry to the catalog under the label, and to the router's set if switching is on. A Codex login is not added to the set by `connect`: it joins by `looptender router account add`, and only a login kept in `auth.json` is read (X7).
 
 - **`looptender accounts disconnect --label spare`** takes the entry out of the catalog and the router's set and prints the official tool's own sign-out command for that directory. It does not sign out or delete the directory by itself.
 - **`looptender accounts list`** shows, per subscription: provider, label, whether the login still works, and its usage windows with their age.
@@ -531,7 +531,7 @@ PR #512 adds an opt-in step-down: at one model's weekly limit, the loop changes 
 
 ## Providers
 
-The owner wants switching for Codex and Antigravity subscriptions as well as Claude Code (D12). What follows for the two others comes from their public documentation and, for Codex, its public source, read on 2026-11-24. None of it has been run here, and every line of it is [unverified] until a stand-in check shows it.
+The owner wants switching for Codex and Antigravity subscriptions as well as Claude Code (D12). What follows for the two others comes from their public documentation and, for Codex, its public source, read on 2026-11-24. For Codex, what the stand-in checks of 2026-11-24 and 2026-12-11 showed is marked [observed]; everything else is [unverified].
 
 ### What is the same for every provider
 
@@ -545,30 +545,50 @@ A provider is described to the front and the router by a profile:
 
 | A profile says | Claude Code | Codex | Antigravity |
 |---|---|---|---|
-| **How the agent is pointed at a local address** | `ANTHROPIC_BASE_URL` in the `env` block of `settings.json`, with the first-party setting | A custom model provider entry in the Codex home's `config.toml` with `requires_openai_auth = true` (keeps the ChatGPT sign-in), `supports_websockets = false` (the model request is then a POST, not a WebSocket upgrade) and `http_headers` for the client secret. The bare `openai_base_url` also keeps the sign-in but leaves WebSocket on. | **No documented way.** The only endpoint override is for API-key use, not for the Google-account subscription. |
-| **Whether the session's own login reaches the front** | V1, unverified | The source reads as if the bearer and the account id are sent to whatever base URL is set; if so, rule 2 holds for Codex without the doubt Claude Code has | Does not apply |
-| **The real upstream** | the provider's API host, message paths | `chatgpt.com/backend-api/codex`, path `/responses`, as a streamed POST and also as a WebSocket | Not documented |
+| **How the agent is pointed at a local address** | `ANTHROPIC_BASE_URL` in the `env` block of `settings.json`, with the first-party setting | A custom model provider entry in the Codex home's `config.toml` with `requires_openai_auth = true` (keeps the ChatGPT sign-in), `supports_websockets = false` (the model request is then a POST; it is also what 0.173.0 assumes for a custom entry that does not say) and `http_headers` for the client secret [observed]. The bare `openai_base_url` also keeps the sign-in; it first asks for a WebSocket and, refused, sends the POST [observed]. | **No documented way.** The only endpoint override is for API-key use, not for the Google-account subscription. |
+| **Whether the session's own login reaches the front** | V1, holds | The ChatGPT bearer and the `chatgpt-account-id` header reach the custom base URL, on the model request and on `/models` [observed, X1] | Does not apply |
+| **The real upstream** | the provider's API host, message paths | `chatgpt.com/backend-api/codex`: `POST /responses` (streamed) and `GET /models` were seen; `/responses/compact` and others are named in the client [source]. Every other call goes to `chatgpt.com` or `auth.openai.com` directly, never to the base URL [observed, X3] | Not documented |
 | **Where the login lives** | per configuration directory: a keychain item on macOS, a credentials file elsewhere | per Codex home: `auth.json`, or the system keyring, by the `cli_auth_credentials_store` setting | the system keyring, as profiles shared by its app, CLI and editor extensions |
-| **Who refreshes it** | Claude Code | the Codex CLI, shortly before expiry and at least about weekly; its documentation warns that a second user of the same login can invalidate the first one's refresh | Not documented |
-| **Reading it without copying** | the access token and expiry, read-only, memory only | the same from `auth.json` or the keyring; the expiry is inside the token | Not possible in a supported way |
+| **Who refreshes it** | Claude Code | the Codex CLI, shortly before expiry, at least about weekly, and whenever the provider answers it 401; it reads `auth.json` again before refreshing [observed]. Its documentation warns that a second user of the same login can invalidate the first one's refresh | Not documented |
+| **Reading it without copying** | the access token and expiry, read-only, memory only | the same from `auth.json`, without a prompt [observed, X7]; the expiry is inside the token. A keyring login is not read: that subscription is skipped and `router status` says how to keep it in a file | Not possible in a supported way |
 | **A login directory chosen at launch** | `CLAUDE_CONFIG_DIR` | `CODEX_HOME` | None documented: fixed paths under the home directory |
 | **Naming the account in a request** | the account part of `metadata.user_id` in the body | the `chatgpt-account-id` header, which must change with the token; no body change | Not documented |
-| **Identifying a conversation** | the session part of `metadata.user_id` (or a header) | the `session-id` and `thread-id` headers; no body is read | a conversation id in its own output, not on the wire as far as documented |
-| **Room and resets** | `anthropic-ratelimit-unified-*` headers | `x-codex-primary-*` and `x-codex-secondary-*` headers (used percent, window minutes, reset time); a usage call on the ChatGPT backend | its own `/usage` command, which the catalog already reads; five-hour and weekly windows |
-| **A limit answer** | 429 with the limit headers | 429 with error type `usage_limit_reached` and a reset time | Not documented |
+| **Identifying a conversation** | the session part of `metadata.user_id` (or a header) | the `session-id` header, equal to `thread-id` [observed]; the body is read for the model only | a conversation id in its own output, not on the wire as far as documented |
+| **Room and resets** | `anthropic-ratelimit-unified-*` headers | `x-codex-primary-*` and `x-codex-secondary-*` headers: `used-percent`, `window-minutes`, `reset-at` [names from the client, values unverified]; a usage call on the ChatGPT backend | its own `/usage` command, which the catalog already reads; five-hour and weekly windows |
+| **A limit answer** | 429 with the limit headers | 429 whose body has error type `usage_limit_reached`; the client shows it once as the usage limit with its reset time and does not retry [observed against a stand-in, X6 unverified against the provider]. Any other 429 is not a limit | Not documented |
+| **Trusting the front's loopback certificate** | a settings value or the launch environment (V11) | the launch environment only: `CODEX_CA_CERTIFICATE` (or `SSL_CERT_FILE`), which adds to the system's roots [observed for trust, source for adding]; `config.toml` has no such setting | Does not apply |
 | **A long-lived token from the official tool** | exists | only for business and enterprise workspaces | none for a subscription login |
 
 ### Codex
 
-Codex fits the same shape, and on paper more easily than Claude Code: it keeps its own sign-in behind a custom base URL, names the conversation and the account in headers, and reports its windows in headers, so the front needs to read no body for it. Open points, its own list:
+Codex fits the same shape, and more easily than Claude Code: it keeps its own sign-in behind a custom base URL, names the conversation and the account in headers, and reports its windows in headers, so the front changes no body for it. Its list, with the results of [the stand-in checks of 2026-12-11](#codex-against-stand-ins-2026-12-11):
 
-- X1: the ChatGPT bearer and account id are really sent to a custom base URL.
-- X2: whether a custom base URL still uses the WebSocket form of the request, which the front does not forward today.
-- X3: which other calls (usage, sign-in refresh) go to other hosts and so never pass the front.
-- X4: the provider accepts a request whose bearer and `chatgpt-account-id` were both changed to another subscription's.
-- X5: what a switch costs: whether the prompt cache key is per account.
-- X6: the exact header names and the limit answer, against a real response.
-- X7: that reading `auth.json` or the keyring from another program works without a prompt.
+- X1: the ChatGPT bearer and account id are really sent to a custom base URL. **Holds.**
+- X2: whether a custom base URL still uses the WebSocket form of the request, which the front does not forward. **Settled:** a custom provider entry sends a POST.
+- X3: which other calls (usage, sign-in refresh) go to other hosts and so never pass the front. **Answered:** only the model request and `/models` reach the base URL.
+- X4: the provider accepts a request whose bearer and `chatgpt-account-id` were both changed to another subscription's. Needs real requests.
+- X5: what a switch costs: whether the prompt cache key is per account. Needs real requests.
+- X6: the exact header names and the limit answer, against a real response. Needs real requests; the client's side holds against a stand-in.
+- X7: that reading `auth.json` or the keyring from another program works without a prompt. **Holds for `auth.json`**; the keyring is not read.
+
+#### Codex, as built
+
+- **The front** serves Codex under the path prefix `/codex` on the same port, with its own profile and its own upstream (`https://chatgpt.com/backend-api/codex`). A Codex session's base URL is the front's address followed by `/codex`. Everything under the prefix is forwarded, on the session's own login, except paths that mint a credential or touch billing, which are refused; only `POST /responses` and `POST /responses/compact` may carry another subscription's login. A routed request has its `Authorization` and `chatgpt-account-id` replaced together and its body left as it is. A serving account id that is not in the expected form sends the request on the session's own login instead.
+- **The limit answer.** On a 429 the front reads at most 64 KiB of the answer. Only an error of type `usage_limit_reached` counts as a limit: that one is retried once before the first byte on the next subscription, as for Claude Code. Any other 429, or one whose answer cannot be read in that size, passes through untouched, holds nothing and moves nothing (`unknown` never causes a move).
+- **The router** keeps one order across providers and never mixes them: a session is served only by subscriptions of its own subscription's provider, and the front names the provider of every question and outcome. A Codex session's own subscription is the catalog entry whose Codex home holds the pointed `config.toml` (an `inherited` entry is `~/.codex`). Room is read from the `x-codex-*` headers; a window is recognised by its length (300 minutes, 10,080 minutes), and anything else is not read.
+- **The login** is read from `auth.json` in the subscription's Codex home, only when a decision names it: the access token, its expiry from inside the token, and the account id. The refresh token is never read into the router's state, nothing is written, and nothing is refreshed. Codex refreshes its own login whenever the provider answers it 401 (seen against the stand-in), so the rule that the front never answers 401 itself, and sends a request whose borrowed login was answered 401 again on the session's own login (R8), is what keeps a borrowed login from ever making a session refresh. A spare's login is refreshed only by Codex running in that spare's home, as without the router.
+- **Joining the set.** A Codex subscription joins the router's set only by `looptender router account add --account <label>`; `accounts connect` does not add one by itself.
+- **Not built yet: the pointer.** Nothing writes the Codex provider entry into a `config.toml`, so no Codex session reaches the front. It waits for the decision below.
+
+#### Open: the loopback certificate for Codex (needs the owner)
+
+Codex trusts an extra certificate only from its launch environment (`CODEX_CA_CERTIFICATE`), not from `config.toml`. A BB Codex thread is started by BB, whose environment looptender does not write. The choices:
+
+1. **Codex switching only for sessions whose launch environment names the certificate:** headless routes that looptender starts, and BB only if it can set a variable for its Codex threads. Keeps TLS on loopback, the default defence against another program on the port.
+2. **Plain `http` on loopback for Codex** on a second port, as D6 first allowed: works for BB threads with only the `config.toml` entry, but a program that holds the port while the front does not would receive the session's ChatGPT login (the window R25 describes, with the pointer check as the only limit on it).
+3. **Wait** until Codex reads a trusted certificate from its configuration.
+
+Proposed: 1, with 2 only on the owner's word. The pointer slice follows the answer. The real requests for X4 to X6 (at most four, between two Codex logins of different accounts) also wait for the owner.
 
 ### Antigravity
 
@@ -582,7 +602,7 @@ Antigravity does not fit the proxy shape, and the design does not force it to.
 
 ### Order
 
-Claude Code first, because it is the owner's daily limit and its first slice exists. Then Codex: the reading suggests it is cheaper than Claude Code was, as a second profile on the same front, provided X1 and X2 hold; its stand-in check can run as soon as a second Codex login exists. Antigravity last, and as the smaller job described above, not as a router provider.
+Claude Code first, because it is the owner's daily limit and its first slice exists. Then Codex, as a second profile on the same front: X1 and X2 hold, and the front and router parts are built; the pointer waits for [the certificate decision](#open-the-loopback-certificate-for-codex-needs-the-owner). Antigravity last, and as the smaller job described above, not as a router provider.
 
 ### Between providers
 
@@ -590,15 +610,7 @@ Moving a conversation from one provider to another stays a takeover with a brief
 
 ### What in the first slice is Claude-specific
 
-The routing decision carries nothing of a provider. The front's types are neutral (`Ask`, `Decision`, `Outcome`, `Decider`), but its behaviour has Claude Code's facts written into it. These move behind a profile in the next slice:
-
-- the paths a login may be attached to (`/v1/messages`, `/v1/messages/count_tokens`) and the forwarded prefixes (`/v1/`, `/api/`);
-- the refused paths;
-- the conversation header name and reading the model and conversation from a JSON body;
-- the limit header prefix reported to the router (`anthropic-ratelimit-`);
-- removing `X-Api-Key` when another login is attached, and which headers name the account;
-- which statuses mean "the provider did not run this request" (429, and 401 on a routed login);
-- in the test stand-in, the credential prefixes used to tell a kind.
+The routing decision carries nothing of a provider. The front's types are neutral (`Ask`, `Decision`, `Outcome`, `Decider`), and what it knows of a provider is a profile: the paths it forwards, refuses and routes; the conversation and account headers; the limit header prefix; the headers removed with another login; a body reader for the model; a body rewrite (Claude Code only); and how a 429 is classified (Codex only). A profile is served at the root (Claude Code) or under a path prefix with its own upstream (Codex under `/codex`). Still specific to Claude Code: the pointer, `router on` and its checks, the keychain reader, and the test stand-in's credential kinds.
 
 ## Security review of the local listener
 
@@ -702,7 +714,7 @@ No answer carried a header that looked like a warning. The session did not notic
 
 **Limit header names on real answers**, all beginning `anthropic-ratelimit-unified-`: `status`, `reset`, `representative-claim`, `fallback-percentage`, `overage-status`, `overage-disabled-reason`, `7d-status`, `7d-reset`, `7d-utilization`; on a 429 also `5h-status`, `5h-reset`, `5h-utilization`, `7d-surpassed-threshold`, `upgrade-paths`, with `retry-after` and `x-should-retry`.
 
-**Codex** (CLI 0.163.0, two throwaway sessions against the stand-in only; nothing reached a provider):
+**Codex, first look** (CLI 0.163.0, two throwaway sessions against the stand-in only; nothing reached a provider):
 
 | # | Result | What was seen |
 |---|---|---|
@@ -716,7 +728,24 @@ No answer carried a header that looked like a warning. The session did not notic
 
 **Codex names the account in a header** (`chatgpt-account-id`), not in the body, so its rewrite is a header swapped with the login and its body is never changed.
 
-**Still unverified:** how long a prompt cache lives; a session that gains the trust entry while running, and the trust entry in a settings file; a session pointed at the provider's own address by the setting; interactive sessions; other Claude Code builds; a job with nobody at the screen reading a login (V8); whether the official tool can refresh an idle login without a model request (V7); whether a cache follows a conversation across accounts (V9); the forms of the limit header values (V10); the paths an interactive session asks for (V16); everything about routed Codex requests (X4 to X6); and what the provider does with routed traffic over time.
+### Codex against stand-ins (2026-12-11)
+
+Codex CLI 0.173.0, `codex exec` sessions in a Codex home made for the test, holding a made-up ChatGPT login (an `auth.json` with fictional tokens and a fictional account id). Each session was pointed by a custom provider entry in that home's `config.toml` at a stand-in on loopback that records header names, the kind and length of the credential and whether it carries the expected fictional account id, never a value. A sink given to the client as its proxy refused every other connection and recorded the host. No real Codex home was read or changed.
+
+**What went wrong first.** Codex sends some of its own calls without the proxy setting. In the first three sessions those calls reached `chatgpt.com` directly, about four connections per session, carrying only the fictional token. Every later session ran under a macOS sandbox profile that allowed loopback connections only, and the client's own log showed no connection beyond loopback.
+
+| # | Result | What was seen |
+|---|---|---|
+| X1 | **Holds** | The ChatGPT bearer (a token of the login's kind, of its length) and `chatgpt-account-id` with the login's account id arrived on `POST /codex/responses` and `GET /codex/models`, with the client-secret header named in `http_headers`. No other header and nothing in the body named the account, the user or the e-mail address. |
+| X2 | **Settled** | A custom provider entry sends `POST /responses`, with or without `supports_websockets = false`. The bare `openai_base_url` asks for a WebSocket first and, answered 426, sends the POST. |
+| X3 | **Answered** | Only `/models` and `/responses` reached the base URL. Everything else (connectors, usage and telemetry calls, sign-in refresh) went to `chatgpt.com`, `ab.chatgpt.com` or `auth.openai.com` directly. |
+| X6, client side | **Holds against a stand-in** | A 429 with error type `usage_limit_reached` was shown once as "You've hit your usage limit … try again at <time>", with no retry. |
+| X7 | **Holds for `auth.json`** | A file of the same user, read without a prompt; its access token carries its expiry. The keyring store was not tried and is not read. |
+| Refresh | **Observed** | A 401 on the model request made Codex refresh its own login with `auth.openai.com` (and, refused, retry and refresh again until it gave up). Without a 401 and with a login that was not near expiry, `auth.json` was left untouched. Codex reads `auth.json` again before it refreshes. |
+| Certificate | **Holds from the launch environment** | With `CODEX_CA_CERTIFICATE` naming the front's kind of leaf certificate, an `https` base URL on loopback worked; without it the handshake failed, no request was sent, and the client kept reconnecting. `config.toml` offers no such setting. |
+| X4, X5, X6 | Not run | They need real requests with a second account's login. |
+
+**Still unverified:** how long a prompt cache lives; a session that gains the trust entry while running, and the trust entry in a settings file; a session pointed at the provider's own address by the setting; interactive sessions; other Claude Code builds; a job with nobody at the screen reading a login (V8); whether the official tool can refresh an idle login without a model request (V7); whether a cache follows a conversation across accounts (V9); the forms of the limit header values (V10); the paths an interactive session asks for (V16); everything about routed Codex requests (X4 to X6), the forms of Codex's limit header values, whether a running Codex session reads `config.toml` again, and Codex's paths for voice and other WebSocket calls, which the front does not forward; and what the provider does with routed traffic over time.
 
 ### BB's Claude threads against stand-ins (2026-12-10)
 

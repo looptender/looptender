@@ -206,3 +206,49 @@ func TestSetOrderKeepsStateOfKeptSubscriptions(t *testing.T) {
 		t.Fatalf("after removing the pinned spare and with main still held: %+v at %v", d, *now)
 	}
 }
+
+func TestProvidersAreNeverMixed(t *testing.T) {
+	l := &logins{fail: map[string]bool{}}
+	now := t0
+	l.now = &now
+	kind := map[string]string{"main": "claude-code", "spare": "claude-code", "work": "codex", "side": "codex"}
+	r := core.New(core.Config{
+		Order:    []string{"main", "work", "spare", "side"},
+		Home:     map[string]string{"client-main": "main", "client-work": "work"},
+		Provider: func(s string) string { return kind[s] },
+		Logins:   l,
+		Now:      func() time.Time { return now },
+	})
+	codex := front.Ask{Client: "client-work", Provider: "codex", Conversation: "c1", Model: "model-small", Retry: true, ExcludeOwn: true}
+	if d := decide(t, r, codex); d.Subscription != "side" {
+		t.Fatalf("a Codex session at its limit went to %+v", d)
+	}
+	claude := front.Ask{Client: "client-main", Provider: "claude-code", Conversation: "c2", Retry: true, ExcludeOwn: true}
+	if d := decide(t, r, claude); d.Subscription != "spare" {
+		t.Fatalf("a Claude Code session at its limit went to %+v", d)
+	}
+	if d := decide(t, r, front.Ask{Client: "client-main", Provider: "codex", Conversation: "c3", Retry: true, ExcludeOwn: true}); !d.Own {
+		t.Fatalf("a Claude Code client asking on the Codex path was routed: %+v", d)
+	}
+	if d := decide(t, r, front.Ask{Client: "client-work", Conversation: "c4", Retry: true, ExcludeOwn: true}); d.Subscription != "side" {
+		t.Fatalf("an ask that names no provider left the home's provider: %+v", d)
+	}
+	if len(l.asked) != 3 || l.asked[0] != "side" || l.asked[1] != "spare" || l.asked[2] != "side" {
+		t.Fatalf("logins read %v", l.asked)
+	}
+
+	reset := strconv.FormatInt(now.Add(3*time.Hour).Unix(), 10)
+	full := map[string]string{"x-codex-primary-used-percent": "100", "x-codex-primary-window-minutes": "300", "x-codex-primary-reset-at": reset}
+	r.Report(front.Outcome{Client: "client-main", Provider: "codex", Status: 429, Limits: full})
+	if d := decide(t, r, front.Ask{Client: "client-main", Provider: "claude-code", Conversation: "c5"}); !d.Own {
+		t.Fatalf("a Codex answer seen on a Claude Code client changed its home: %+v", d)
+	}
+	r.Report(front.Outcome{Client: "client-work", Provider: "codex", Status: 429, Event: front.NotALimit})
+	if d := decide(t, r, front.Ask{Client: "client-work", Provider: "codex", Conversation: "c6"}); !d.Own {
+		t.Fatalf("a 429 that is not a usage limit moved a new conversation: %+v", d)
+	}
+	r.Report(front.Outcome{Client: "client-work", Provider: "codex", Status: 429, Limits: full})
+	if d := decide(t, r, front.Ask{Client: "client-work", Provider: "codex", Conversation: "c7"}); d.Subscription != "side" {
+		t.Fatalf("a Codex usage limit with its windows did not move a new conversation: %+v", d)
+	}
+}

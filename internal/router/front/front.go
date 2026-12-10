@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -29,6 +30,7 @@ var ErrNoRouter = errors.New("no router is running")
 
 type Ask struct {
 	Client       string
+	Provider     string
 	Conversation string
 	Model        string
 	Exclude      []string
@@ -49,10 +51,12 @@ const (
 	UpstreamTimeout = "upstream_timeout"
 	Unreachable     = "unreachable"
 	RetryExhausted  = "retry_exhausted"
+	NotALimit       = "not_a_limit"
 )
 
 type Outcome struct {
 	Client       string
+	Provider     string
 	Conversation string
 	Model        string
 	Subscription string
@@ -68,9 +72,16 @@ type Decider interface {
 	Report(Outcome)
 }
 
+type Mount struct {
+	Prefix   string
+	Profile  Profile
+	Upstream *url.URL
+}
+
 type Config struct {
 	Upstream  *url.URL
 	Profile   Profile
+	Mounts    []Mount
 	Port      int
 	Client    func(secret string) (client string, ok bool)
 	Transport http.RoundTripper
@@ -160,6 +171,14 @@ type Front struct {
 func New(cfg Config, dec Decider) (*Front, error) {
 	if cfg.Upstream == nil || cfg.Upstream.Host == "" || (cfg.Upstream.Scheme != "https" && cfg.Upstream.Scheme != "http") {
 		return nil, errors.New("front: an upstream address is required")
+	}
+	for _, m := range cfg.Mounts {
+		if m.Upstream == nil || m.Upstream.Host == "" || (m.Upstream.Scheme != "https" && m.Upstream.Scheme != "http") {
+			return nil, errors.New("front: every mount needs an upstream address")
+		}
+		if len(m.Prefix) < 2 || m.Prefix[0] != '/' || path.Clean(m.Prefix) != m.Prefix || strings.ContainsAny(m.Prefix, "%?#") || m.Profile.Name == "" {
+			return nil, errors.New("front: a mount needs a plain path prefix and a profile")
+		}
 	}
 	cfg.defaults()
 	f := &Front{cfg: cfg, dec: dec, decisions: map[string]Decision{}, stopping: make(chan struct{})}
@@ -424,8 +443,9 @@ func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "{\"front\":%d,\"open\":%d}\n", Protocol, f.open.Load())
 		return
 	}
-	p := f.cfg.Profile
-	if !p.forwards(r.URL.Path) {
+	tg, ok := f.target(r)
+	p := tg.profile
+	if !ok || !p.forwards(tg.path) {
 		say(w, http.StatusForbidden, "this path is not forwarded")
 		return
 	}
@@ -439,8 +459,8 @@ func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		client, known = f.cfg.Client(secret)
 	}
 
-	if !known || r.Method != http.MethodPost || !p.Routed[r.URL.Path] {
-		f.finish(w, r, r.Body, r.ContentLength, Outcome{Client: client}, own)
+	if !known || r.Method != http.MethodPost || !p.Routed[tg.path] {
+		f.finish(w, r, tg, r.Body, r.ContentLength, Outcome{Client: client, Provider: p.Name}, own)
 		return
 	}
 	reading := http.NewResponseController(w)
@@ -458,7 +478,7 @@ func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reading.SetReadDeadline(time.Time{})
 	if !whole {
 		rest := io.MultiReader(bytes.NewReader(body), r.Body)
-		f.finish(w, r, rest, r.ContentLength, Outcome{Client: client}, own)
+		f.finish(w, r, tg, rest, r.ContentLength, Outcome{Client: client, Provider: p.Name}, own)
 		return
 	}
 	var model, conversation string
@@ -468,20 +488,25 @@ func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if h := r.Header.Get(p.ConversationHeader); p.ConversationHeader != "" && h != "" {
 		conversation = h
 	}
-	o := Outcome{Client: client, Conversation: conversation, Model: model, RequestBytes: int64(len(body))}
-	a := Ask{Client: client, Conversation: conversation, Model: model}
+	o := Outcome{Client: client, Provider: p.Name, Conversation: conversation, Model: model, RequestBytes: int64(len(body))}
+	a := Ask{Client: client, Provider: p.Name, Conversation: conversation, Model: model}
 
 	d, ok := f.held(key(client, conversation))
 	if !ok {
 		d = f.ask(r.Context(), a, f.wait())
 	}
-	sent, d := f.shaped(body, d)
-	resp, err := f.send(r.Context(), r, bytes.NewReader(sent), int64(len(sent)), d)
+	sent, d := f.shaped(p, body, d)
+	resp, err := f.send(r.Context(), r, tg, bytes.NewReader(sent), int64(len(sent)), d)
 	if err != nil {
-		f.failed(w, r, o, d, err)
+		f.failed(w, r, tg, o, d, err)
 		return
 	}
 	limit := resp.StatusCode == http.StatusTooManyRequests
+	if limit && !limitAnswer(p, resp) {
+		o.Event = NotALimit
+		f.stream(w, r, tg, resp, o, d)
+		return
+	}
 	if limit || (resp.StatusCode == http.StatusUnauthorized && !d.Own) {
 		f.Forget(client, conversation)
 		next := own
@@ -493,24 +518,61 @@ func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			next = f.ask(r.Context(), a, f.cfg.RetryWait)
 		}
 		if !(next.Own && d.Own) {
-			f.report(o, d, resp, "")
+			f.report(tg, o, d, resp, "")
 			io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 			resp.Body.Close()
-			sent, d = f.shaped(body, next)
-			if resp, err = f.send(r.Context(), r, bytes.NewReader(sent), int64(len(sent)), d); err != nil {
-				f.failed(w, r, o, d, err)
+			sent, d = f.shaped(p, body, next)
+			if resp, err = f.send(r.Context(), r, tg, bytes.NewReader(sent), int64(len(sent)), d); err != nil {
+				f.failed(w, r, tg, o, d, err)
 				return
 			}
 			if resp.StatusCode == http.StatusTooManyRequests {
 				o.Event = RetryExhausted
+				if !limitAnswer(p, resp) {
+					o.Event = NotALimit
+				}
 			}
 		}
 	}
-	f.stream(w, r, resp, o, d)
+	f.stream(w, r, tg, resp, o, d)
 }
 
-func (f *Front) shaped(body []byte, d Decision) ([]byte, Decision) {
-	p := f.cfg.Profile
+type target struct {
+	profile  Profile
+	upstream *url.URL
+	path     string
+	escaped  string
+}
+
+func (f *Front) target(r *http.Request) (target, bool) {
+	p, esc := r.URL.Path, r.URL.EscapedPath()
+	for _, m := range f.cfg.Mounts {
+		if p != m.Prefix && !strings.HasPrefix(p, m.Prefix+"/") {
+			continue
+		}
+		if !strings.HasPrefix(esc, m.Prefix) {
+			return target{}, false
+		}
+		return target{profile: m.Profile, upstream: m.Upstream, path: strings.TrimPrefix(p, m.Prefix), escaped: strings.TrimPrefix(esc, m.Prefix)}, true
+	}
+	return target{profile: f.cfg.Profile, upstream: f.cfg.Upstream, path: p, escaped: esc}, true
+}
+
+const limitPeek = 64 << 10
+
+func limitAnswer(p Profile, resp *http.Response) bool {
+	if p.LimitAnswer == nil {
+		return true
+	}
+	head, _ := io.ReadAll(io.LimitReader(resp.Body, limitPeek))
+	resp.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(head), resp.Body), resp.Body}
+	return p.LimitAnswer(head)
+}
+
+func (f *Front) shaped(p Profile, body []byte, d Decision) ([]byte, Decision) {
 	if d.Own || (p.Rewrite == nil && p.AccountHeader == "") {
 		return body, d
 	}
@@ -529,16 +591,16 @@ func (f *Front) shaped(body []byte, d Decision) ([]byte, Decision) {
 	return changed, d
 }
 
-func (f *Front) finish(w http.ResponseWriter, r *http.Request, body io.Reader, n int64, o Outcome, d Decision) {
-	resp, err := f.send(r.Context(), r, body, n, d)
+func (f *Front) finish(w http.ResponseWriter, r *http.Request, tg target, body io.Reader, n int64, o Outcome, d Decision) {
+	resp, err := f.send(r.Context(), r, tg, body, n, d)
 	if err != nil {
-		f.failed(w, r, o, d, err)
+		f.failed(w, r, tg, o, d, err)
 		return
 	}
-	f.stream(w, r, resp, o, d)
+	f.stream(w, r, tg, resp, o, d)
 }
 
-func (f *Front) failed(w http.ResponseWriter, r *http.Request, o Outcome, d Decision, err error) {
+func (f *Front) failed(w http.ResponseWriter, r *http.Request, tg target, o Outcome, d Decision, err error) {
 	if r.Context().Err() != nil {
 		return
 	}
@@ -547,11 +609,11 @@ func (f *Front) failed(w http.ResponseWriter, r *http.Request, o Outcome, d Deci
 	if errors.As(err, &op) && op.Op == "dial" {
 	} else if errors.As(err, &ne) && ne.Timeout() {
 		o.Event = UpstreamTimeout
-		f.report(o, d, nil, o.Event)
+		f.report(tg, o, d, nil, o.Event)
 		say(w, http.StatusGatewayTimeout, "the provider did not answer within "+f.cfg.HeaderWait.String())
 		return
 	}
-	f.report(o, d, nil, Unreachable)
+	f.report(tg, o, d, nil, Unreachable)
 	say(w, http.StatusBadGateway, "the provider could not be reached")
 }
 
@@ -575,13 +637,13 @@ func copyHeaders(dst, src http.Header) {
 	}
 }
 
-func (f *Front) send(ctx context.Context, r *http.Request, body io.Reader, n int64, d Decision) (*http.Response, error) {
-	up := f.cfg.Upstream
-	target := up.Scheme + "://" + up.Host + strings.TrimSuffix(up.EscapedPath(), "/") + r.URL.EscapedPath()
+func (f *Front) send(ctx context.Context, r *http.Request, tg target, body io.Reader, n int64, d Decision) (*http.Response, error) {
+	up := tg.upstream
+	address := up.Scheme + "://" + up.Host + strings.TrimSuffix(up.EscapedPath(), "/") + tg.escaped
 	if r.URL.RawQuery != "" {
-		target += "?" + r.URL.RawQuery
+		address += "?" + r.URL.RawQuery
 	}
-	out, err := http.NewRequestWithContext(ctx, r.Method, target, body)
+	out, err := http.NewRequestWithContext(ctx, r.Method, address, body)
 	if err != nil {
 		return nil, err
 	}
@@ -590,20 +652,20 @@ func (f *Front) send(ctx context.Context, r *http.Request, body io.Reader, n int
 		out.Body = http.NoBody
 	}
 	copyHeaders(out.Header, r.Header)
-	out.Host = f.cfg.Upstream.Host
+	out.Host = up.Host
 	if !d.Own {
 		out.Header.Set("Authorization", d.Authorization)
-		for _, name := range f.cfg.Profile.DropWithLogin {
+		for _, name := range tg.profile.DropWithLogin {
 			out.Header.Del(name)
 		}
-		if name := f.cfg.Profile.AccountHeader; name != "" {
+		if name := tg.profile.AccountHeader; name != "" {
 			out.Header.Set(name, d.Account)
 		}
 	}
 	return f.cfg.Transport.RoundTrip(out)
 }
 
-func (f *Front) report(o Outcome, d Decision, resp *http.Response, event string) {
+func (f *Front) report(tg target, o Outcome, d Decision, resp *http.Response, event string) {
 	if f.dec == nil {
 		return
 	}
@@ -617,7 +679,7 @@ func (f *Front) report(o Outcome, d Decision, resp *http.Response, event string)
 		o.Status = resp.StatusCode
 		o.RetryAfter = resp.Header.Get("Retry-After")
 		for name, values := range resp.Header {
-			if l := strings.ToLower(name); f.cfg.Profile.limit(l) && len(values) > 0 {
+			if l := strings.ToLower(name); tg.profile.limit(l) && len(values) > 0 {
 				if o.Limits == nil {
 					o.Limits = map[string]string{}
 				}
@@ -628,7 +690,7 @@ func (f *Front) report(o Outcome, d Decision, resp *http.Response, event string)
 	go f.dec.Report(o)
 }
 
-func (f *Front) stream(w http.ResponseWriter, r *http.Request, resp *http.Response, o Outcome, d Decision) {
+func (f *Front) stream(w http.ResponseWriter, r *http.Request, tg target, resp *http.Response, o Outcome, d Decision) {
 	defer resp.Body.Close()
 	copyHeaders(w.Header(), resp.Header)
 	w.WriteHeader(resp.StatusCode)
@@ -657,7 +719,7 @@ func (f *Front) stream(w http.ResponseWriter, r *http.Request, resp *http.Respon
 			flush.Flush()
 		}
 		if err == io.EOF {
-			f.report(o, d, resp, "")
+			f.report(tg, o, d, resp, "")
 			return
 		}
 		if err != nil {
@@ -668,7 +730,7 @@ func (f *Front) stream(w http.ResponseWriter, r *http.Request, resp *http.Respon
 			if silent.Load() {
 				event = UpstreamTimeout
 			}
-			f.report(o, d, resp, event)
+			f.report(tg, o, d, resp, event)
 			panic(http.ErrAbortHandler)
 		}
 	}

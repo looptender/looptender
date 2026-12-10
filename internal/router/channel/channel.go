@@ -38,13 +38,14 @@ type reply struct {
 }
 
 type SubscriptionStatus struct {
-	ID     string    `json:"id"`
-	Label  string    `json:"label,omitempty"`
-	Dir    string    `json:"dir,omitempty"`
-	Login  string    `json:"login"`
-	At     time.Time `json:"at,omitempty"`
-	Until  time.Time `json:"until,omitempty"`
-	Person bool      `json:"person,omitempty"`
+	ID       string    `json:"id"`
+	Label    string    `json:"label,omitempty"`
+	Provider string    `json:"provider,omitempty"`
+	Dir      string    `json:"dir,omitempty"`
+	Login    string    `json:"login"`
+	At       time.Time `json:"at,omitempty"`
+	Until    time.Time `json:"until,omitempty"`
+	Person   bool      `json:"person,omitempty"`
 }
 
 type Status struct {

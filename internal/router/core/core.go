@@ -26,6 +26,7 @@ type Config struct {
 	Order    []string
 	Home     map[string]string
 	HomeFor  func(client string) (string, bool)
+	Provider func(subscription string) string
 	Settings route.Settings
 	Logins   Logins
 	Now      func() time.Time
@@ -133,7 +134,7 @@ func (r *Router) Decide(ctx context.Context, ask front.Ask) (front.Decision, err
 	r.counts.Decisions++
 	r.mu.Unlock()
 	home, known := r.home(ask.Client)
-	if !known {
+	if !known || !r.serves(home, ask.Provider) {
 		return ownDecision, nil
 	}
 	key := conversation(ask.Client, ask.Conversation)
@@ -143,6 +144,11 @@ func (r *Router) Decide(ctx context.Context, ask front.Ask) (front.Decision, err
 	}
 	r.mu.Lock()
 	tries := len(r.st.Order)
+	for _, s := range r.st.Order {
+		if !r.serves(s.ID, ask.Provider) || !r.serves(s.ID, r.providerOf(home)) {
+			exclude = append(exclude, s.ID)
+		}
+	}
 	r.mu.Unlock()
 	for range tries {
 		r.mu.Lock()
@@ -204,12 +210,16 @@ func (r *Router) Report(o front.Outcome) {
 		}
 		sub = home
 	}
+	if !r.serves(sub, o.Provider) {
+		return
+	}
 	set := r.cfg.Settings
-	if reading := limits.Claude(o.Limits, now); len(reading.Windows) > 0 {
+	if reading := limits.For(o.Provider, o.Limits, now); len(reading.Windows) > 0 {
 		route.Observe(&r.st, set, sub, route.Observation{Kind: route.Reading, At: now, Windows: reading.Windows})
 	}
 	key := conversation(o.Client, o.Conversation)
 	switch {
+	case o.Status == 429 && o.Event == front.NotALimit:
 	case o.Status == 429:
 		route.Observe(&r.st, set, sub, route.Observation{Kind: route.Limited, At: now, RetryAfter: retryAfter(o.RetryAfter)})
 	case o.Status == 401:
@@ -224,6 +234,17 @@ func (r *Router) Report(o front.Outcome) {
 		route.Served(&r.st, set, key, sub, why, now)
 	}
 	delete(r.pending, key)
+}
+
+func (r *Router) providerOf(subscription string) string {
+	if r.cfg.Provider == nil {
+		return ""
+	}
+	return r.cfg.Provider(subscription)
+}
+
+func (r *Router) serves(subscription, provider string) bool {
+	return provider == "" || r.cfg.Provider == nil || r.cfg.Provider(subscription) == provider
 }
 
 func retryAfter(v string) time.Duration {
