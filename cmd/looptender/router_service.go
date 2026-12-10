@@ -62,6 +62,13 @@ func localRouterServiceHost() routerServiceHost {
 	return h
 }
 
+func routerDefaultPort(uid int) int {
+	if uid < 0 {
+		uid = 0
+	}
+	return 28000 + uid%1000
+}
+
 func (h routerServiceHost) backend() string {
 	if h.platform == "linux" {
 		return "systemd"
@@ -227,7 +234,7 @@ func routerServiceCommand(e env, args []string, h routerServiceHost) int {
 	fs.SetOutput(e.stderr)
 	dirFlag := fs.String("dir", "", "the router's private directory")
 	accountsFlag := fs.String("accounts", "", "install: optional accounts catalog directory")
-	portFlag := fs.Int("port", 0, "install: loopback port for the front (0 lets the front pick one)")
+	portFlag := fs.Int("port", routerDefaultPort(h.uid), "install: loopback port for the front (0 lets the front pick one, which a pointer cannot follow)")
 	upstreamFlag := fs.String("upstream", "", "install: upstream provider URL")
 	tlsFlag := fs.Bool("tls", false, "install: serve TLS on the front with a loopback certificate")
 	dryRun := fs.Bool("dry-run", false, "install/remove: preview changes without writing files or calling the service manager")
@@ -242,7 +249,9 @@ func routerServiceCommand(e env, args []string, h routerServiceHost) int {
 		e.errf("router service: unexpected positional arguments")
 		return exitUsage
 	}
-	if op != "install" && (*accountsFlag != "" || *portFlag != 0 || *upstreamFlag != "" || *tlsFlag) {
+	portSet := false
+	fs.Visit(func(f *flag.Flag) { portSet = portSet || f.Name == "port" })
+	if op != "install" && (*accountsFlag != "" || portSet || *upstreamFlag != "" || *tlsFlag) {
 		e.errf("router service: --accounts, --port, --upstream, and --tls are only valid for install")
 		return exitUsage
 	}
@@ -296,6 +305,11 @@ func routerServiceCommand(e env, args []string, h routerServiceHost) int {
 	}
 
 	accountsDir := ""
+	if *accountsFlag == "" && op == "install" {
+		if def, derr := accountsDirectory(""); derr == nil {
+			*accountsFlag = def
+		}
+	}
 	if *accountsFlag != "" {
 		accountsDir, err = canonicalFuturePath(*accountsFlag)
 		if err != nil {

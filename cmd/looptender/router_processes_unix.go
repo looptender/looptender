@@ -21,6 +21,8 @@ import (
 
 const routerFrontCertName = "front-cert.pem"
 
+var routerCatalogPoll = 5 * time.Second
+
 func routerRunCommand(e env, args []string) int {
 	fs := flag.NewFlagSet("__router-run", flag.ContinueOnError)
 	fs.SetOutput(e.stderr)
@@ -31,18 +33,43 @@ func routerRunCommand(e env, args []string) int {
 		return exitUsage
 	}
 	var cat *accounts.File
+	watch := &catalogWatch{files: []string{filepath.Join(*accountsDir, accounts.FileName), filepath.Join(*accountsDir, accounts.OrderFileName), filepath.Join(*dir, routerStateFileName)}}
+	var set []string
 	if *accountsDir != "" {
-		f, err := accounts.Load(*accountsDir)
+		watch.changed()
+		f, err := loadRouterCatalog(*accountsDir)
 		if err != nil {
 			e.errf("router: cannot load accounts catalog: %v", err)
 			return exitFailed
 		}
-		saved, _ := accounts.LoadOrder(*accountsDir)
-		f.Entries = routerOrderedEntries(f, saved)
 		cat = &f
+		if st, err := readRouterState(*dir); err == nil {
+			set = st.Accounts
+		}
 	}
 	home, _ := os.UserHomeDir()
-	handler := buildRouterHandler(*dir, cat, home)
+	handler := buildRouterHandler(*dir, cat, set, home)
+	if cat != nil {
+		go func() {
+			t := time.NewTicker(routerCatalogPoll)
+			defer t.Stop()
+			for {
+				select {
+				case <-e.ctx.Done():
+					return
+				case <-t.C:
+					if !watch.changed() {
+						continue
+					}
+					f, err := loadRouterCatalog(*accountsDir)
+					st, serr := readRouterState(*dir)
+					if err == nil && serr == nil {
+						handler.update(f, st.Accounts)
+					}
+				}
+			}
+		}()
+	}
 	srv, err := channel.Listen(*dir)
 	if err != nil {
 		e.errf("router: %v", err)

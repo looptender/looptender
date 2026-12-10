@@ -263,3 +263,35 @@ func TestConcurrentReadsAreSingleFlight(t *testing.T) {
 		t.Fatalf("eight concurrent asks read the keychain %d times", n)
 	}
 }
+
+func TestSetSubscriptionsForgetsChangedEntries(t *testing.T) {
+	now := time.Unix(1_900_000_000, 0)
+	reads := 0
+	r := New(Config{OS: "darwin", Now: func() time.Time { return now },
+		Keychain: func(context.Context, string) ([]byte, error) {
+			reads++
+			return []byte(fmt.Sprintf(`{"claudeAiOauth":{"accessToken":"fictional","expiresAt":%d}}`, now.Add(time.Hour).UnixMilli())), nil
+		},
+		Subscriptions: []Subscription{{ID: "a", Provider: ProviderClaude, Dir: "/example/a", Account: "x"}}})
+	ctx := context.Background()
+	if _, err := r.Login(ctx, "a"); err != nil {
+		t.Fatal(err)
+	}
+	r.SetSubscriptions([]Subscription{{ID: "a", Provider: ProviderClaude, Dir: "/example/a", Account: "x"}, {ID: "b", Provider: ProviderClaude, Dir: "/example/b", Account: "y"}})
+	if _, err := r.Login(ctx, "a"); err != nil || reads != 1 {
+		t.Fatalf("unchanged entry read again: reads=%d err=%v", reads, err)
+	}
+	if _, err := r.Login(ctx, "b"); err != nil || reads != 2 {
+		t.Fatalf("new entry: reads=%d err=%v", reads, err)
+	}
+	r.SetSubscriptions([]Subscription{{ID: "a", Provider: ProviderClaude, Dir: "/example/moved", Account: "x"}})
+	if _, ok := r.States()["b"]; ok {
+		t.Fatal("a removed entry kept its state")
+	}
+	if _, err := r.Login(ctx, "b"); !errors.Is(err, ErrUnknownSubscription) {
+		t.Fatalf("removed entry: %v", err)
+	}
+	if _, err := r.Login(ctx, "a"); err != nil || reads != 3 {
+		t.Fatalf("changed entry was not read again: reads=%d err=%v", reads, err)
+	}
+}

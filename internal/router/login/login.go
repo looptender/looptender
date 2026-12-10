@@ -252,8 +252,29 @@ func (r *Reader) record(subscription string, err error, at time.Time) {
 	r.states[subscription] = st
 }
 
+func (r *Reader) SetSubscriptions(subs []Subscription) {
+	next := make(map[string]Subscription, len(subs))
+	for _, s := range subs {
+		if s.ID != "" {
+			next[s.ID] = s
+		}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for id, old := range r.subs {
+		if s, ok := next[id]; !ok || s != old {
+			delete(r.cached, id)
+			delete(r.states, id)
+			delete(r.holds, id)
+		}
+	}
+	r.subs = next
+}
+
 func (r *Reader) Login(ctx context.Context, subscription string) (core.Login, error) {
+	r.mu.Lock()
 	sub, ok := r.subs[subscription]
+	r.mu.Unlock()
 	if !ok {
 		return core.Login{}, &Error{Subscription: subscription, Kind: ErrUnknownSubscription}
 	}

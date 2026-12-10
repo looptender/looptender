@@ -12,3 +12,15 @@ func routerCommand(e env, _ []string) int {
 func readRouterSummary(_ context.Context, _ string, _ bool) (routerSummary, bool) {
 	return routerSummary{}, false
 }
+
+func routerJoinAfterConnect(_, _ string) string { return "" }
+
+func routerSwitchingSummary(_ context.Context, _ string) *studioSwitching { return nil }
+
+func routerSwitchingPrepare(_ context.Context, _ string, _ bool) ([]string, string, string) {
+	return nil, "refused", "Subscription switching is not supported on this system yet. Nothing was changed."
+}
+
+func routerSwitchingApply(_ context.Context, _ string, _ bool) (string, bool) {
+	return "Subscription switching is not supported on this system yet. Nothing was changed.", false
+}

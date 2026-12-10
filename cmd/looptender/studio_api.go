@@ -202,12 +202,20 @@ type studioAccount struct {
 	Windows           []studioWindow       `json:"windows"`
 }
 
+type studioSwitching struct {
+	On        bool     `json:"on"`
+	Available bool     `json:"available"`
+	Text      string   `json:"text,omitempty"`
+	Problems  []string `json:"problems,omitempty"`
+}
+
 type studioAccounts struct {
-	State             string          `json:"state"`
-	Complete          bool            `json:"complete"`
-	DefaultRouteOrder bool            `json:"defaultRouteOrder,omitempty"`
-	Items             []studioAccount `json:"items"`
-	Omitted           int             `json:"omitted,omitempty"`
+	State             string           `json:"state"`
+	Complete          bool             `json:"complete"`
+	DefaultRouteOrder bool             `json:"defaultRouteOrder,omitempty"`
+	Switching         *studioSwitching `json:"switching,omitempty"`
+	Items             []studioAccount  `json:"items"`
+	Omitted           int              `json:"omitted,omitempty"`
 }
 
 type studioSnapshot struct {
@@ -446,6 +454,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	out := studioSnapshot{SchemaVersion: studioSchemaVersion, ReadAt: r.ReadAt, Complete: r.Complete, Build: build,
 		NeedsYou: []studioNeed{}, Loops: []studioLoop{}}
 	out.Accounts = studioAccountsOf(r.AccountUse, r.accountOrder, r.accountDefaultRouteOrder, r.accountReserves, r.accountCanReauth, r.accountUpdating, r.ReadAt)
+	out.Accounts.Switching = r.routerSwitching
 	accountOf := map[string]string{}
 	basisOf := map[string]string{}
 	for _, a := range r.AccountUse {

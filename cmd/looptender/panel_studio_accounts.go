@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -27,6 +28,7 @@ const (
 	studioActionAccountRefreshQuota = "refresh_quota"
 	studioActionAccountReauth       = "reauth"
 	studioActionAccountReview       = panelAccountSelectionAction
+	studioActionSwitching           = "set_subscription_switching"
 )
 
 var studioAccountTokenPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
@@ -51,6 +53,7 @@ type panelStudioAccountReview struct {
 	afterReserve      int
 	routeReq          *routeChangeRequest
 	routeLoopAffected int
+	switchingOn       bool
 }
 
 type panelStudioLoopRouteReview struct {
@@ -76,7 +79,7 @@ func decodeStudioAccountRequest(body io.Reader, prepare bool) (studioAccountActi
 		return studioAccountActionRequest{}, false
 	}
 	switch req.Action {
-	case studioActionDefaultRouteOrder:
+	case studioActionDefaultRouteOrder, studioActionSwitching:
 		if prepare {
 			if req.Enabled == nil || len(req.IDs) > 0 || req.Account != "" || req.ReservePercent != nil {
 				return studioAccountActionRequest{}, false
@@ -489,6 +492,24 @@ func (c *panelChanges) prepareStudioAccount(session string, req studioAccountAct
 	recorded := txt("Recorded as made by " + panelTimingCallerWords[who.Caller] + ", from the panel, with the time.")
 
 	switch req.Action {
+	case studioActionSwitching:
+		if !person {
+			return c.studioNonPersonRefused(session, "Only a person can turn subscription switching on or off. Nothing was changed.")
+		}
+		want := *req.Enabled
+		plan, outcome, refusal := routerSwitchingPrepare(c.readerContext(), c.reader.routerDir, want)
+		if refusal != "" {
+			return panelChangeReply{Result: &panelResult{Outcome: outcome, Text: refusal}}
+		}
+		review.switchingOn = want
+		if want {
+			title, confirm = "Turn on subscription switching?", "Turn on"
+		} else {
+			title, confirm = "Turn off subscription switching?", "Turn off"
+		}
+		for _, l := range plan {
+			lines = append(lines, txt(l))
+		}
 	case studioActionDefaultRouteOrder:
 		if !person {
 			return c.studioNonPersonRefused(session, "Only a person can change whether Accounts order drives the default route order. Nothing was changed.")
@@ -638,6 +659,16 @@ func (c *panelChanges) confirmStudioAccount(session, action, value string) panel
 	now := c.now().UTC()
 
 	switch action {
+	case studioActionSwitching:
+		if !person {
+			return c.studioNonPersonRefused(session, "Only a person can turn subscription switching on or off. Nothing was changed.")
+		}
+		text, ok := routerSwitchingApply(c.readerContext(), c.reader.routerDir, review.switchingOn)
+		c.reader.forget()
+		if !ok {
+			return studioAccountRefused(text)
+		}
+		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: text}}
 	case studioActionDefaultRouteOrder:
 		if !person {
 			return c.studioNonPersonRefused(session, "Only a person can change whether Accounts order drives the default route order. Nothing was changed.")
@@ -910,4 +941,11 @@ func (c *panelChanges) confirmStudioLoopRoute(session, key, action, value string
 		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: review.entry.Loop + " is now pinned to its own fallbacks.yaml."}}
 	}
 	return panelChangeReply{Result: &panelResult{Outcome: "done", Text: review.entry.Loop + " now follows the default route list."}}
+}
+
+func (c *panelChanges) readerContext() context.Context {
+	if c.reader != nil && c.reader.ctx != nil {
+		return c.reader.ctx
+	}
+	return context.Background()
 }
