@@ -34,6 +34,7 @@ type studioFixContext struct {
 	launcherVersion   string
 	launcherSupported bool
 	launcherUnsigned  bool
+	launcherUnchecked bool
 }
 
 type dockAccountUpdating struct {
@@ -131,7 +132,7 @@ func studioAccountUpdatesFor(a accountuse.AccountUse, updating map[string]dockAc
 		if !ok {
 			continue
 		}
-		got := studioUpdatesOf(u.updating, u.status, studioFixContext{provider: a.Provider, canReauth: canReauth[h], launcherVersion: launcher.version, launcherSupported: launcher.supported, launcherUnsigned: launcher.unsigned})
+		got := studioUpdatesOf(u.updating, u.status, studioFixContext{provider: a.Provider, canReauth: canReauth[h], launcherVersion: launcher.version, launcherSupported: launcher.supported, launcherUnsigned: launcher.unsigned, launcherUnchecked: launcher.unchecked})
 		if studioUpdatesRefresh(got.State) {
 			return got
 		}
@@ -153,6 +154,9 @@ func studioFixFor(state, reason string, status accounts.Status, fc studioFixCont
 		}
 		if fc.launcherSupported {
 			return studioActionAccountUseLauncher, ""
+		}
+		if fc.launcherUnchecked {
+			return "", "Checking the installed Claude Code (" + fc.launcherVersion + "); the fix appears here once that check finishes."
 		}
 		if fc.launcherUnsigned {
 			return "", "The installed Claude Code (" + fc.launcherVersion + ") does not carry Anthropic's code signature, so the usage reader will not run it. Reinstall Claude Code, then use the fix here."

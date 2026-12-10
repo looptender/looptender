@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/state"
 )
 
 const (
@@ -23,12 +23,13 @@ type dockClaudeLauncher struct {
 	version   string
 	supported bool
 	unsigned  bool
+	unchecked bool
 }
 
 type studioSignatureKey struct {
-	path  string
-	size  int64
-	mtime time.Time
+	path   string
+	id     state.FileIdentity
+	ctimed int64
 }
 
 var studioLauncherSignatures = struct {
@@ -41,7 +42,15 @@ func studioLauncherSigned(ctx context.Context, target string) (bool, bool) {
 	if err != nil || !info.Mode().IsRegular() {
 		return false, false
 	}
-	key := studioSignatureKey{path: target, size: info.Size(), mtime: info.ModTime()}
+	id, identified := state.IdentityOf(info)
+	if !identified {
+		err := accountClaudeSignature(ctx, target)
+		if err != nil && ctx.Err() != nil {
+			return false, false
+		}
+		return err == nil, true
+	}
+	key := studioSignatureKey{path: target, id: id, ctimed: studioFileChangeTime(info)}
 	studioLauncherSignatures.Lock()
 	signed, known := studioLauncherSignatures.signed[key]
 	studioLauncherSignatures.Unlock()
@@ -116,6 +125,7 @@ func studioClaudeLauncherOffer(ctx context.Context, env []string) dockClaudeLaun
 	signed, known := studioLauncherSigned(ctx, target)
 	l.supported = signed && known
 	l.unsigned = known && !signed
+	l.unchecked = !known
 	return l
 }
 

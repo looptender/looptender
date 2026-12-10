@@ -190,12 +190,30 @@ func TestStudioLauncherOfferChecksTheSignatureOncePerBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	accountClaudeSignature = func(ctx context.Context, _ string) error { return ctx.Err() }
-	if got := studioClaudeLauncherOffer(ctx, env); got != (dockClaudeLauncher{version: "2.1.341"}) {
+	if got := studioClaudeLauncherOffer(ctx, env); got != (dockClaudeLauncher{version: "2.1.341", unchecked: true}) {
 		t.Fatalf("offer on a cancelled check = %+v", got)
 	}
 	calls = studioSignedClaude(t, true)
 	if got := studioClaudeLauncherOffer(context.Background(), env); got != want || calls.Load() != 1 {
 		t.Fatalf("a cancelled check was cached: %+v after %d calls", got, calls.Load())
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	swap := target + ".new"
+	if err := os.WriteFile(swap, []byte("example"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(swap, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(swap, target); err != nil {
+		t.Fatal(err)
+	}
+	calls = studioSignedClaude(t, false)
+	if got := studioClaudeLauncherOffer(context.Background(), env); got != (dockClaudeLauncher{version: "2.1.341", unsigned: true}) || calls.Load() != 1 {
+		t.Fatalf("a replaced build with the same size and time kept its result: %+v after %d calls", got, calls.Load())
 	}
 }
 
