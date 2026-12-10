@@ -629,8 +629,9 @@ across updates without being changed:
 - A selection that names a versioned file in the standard layout,
   `…/.local/share/claude/versions/<version>`, follows `…/.local/bin/claude` from the
   same `.local` directory when that launcher names a file in the same `versions`
-  directory, whether or not the recorded version still exists. Nothing is
-  rewritten: the selection keeps its recorded path, and so its binding.
+  directory, but only once the recorded version no longer exists. A version that
+  is still installed stays pinned. Nothing is rewritten: the selection keeps its
+  recorded path, and so its binding.
 - Any other path is used as recorded, as before.
 
 The binding records the selection's path, so it holds across updates. The selection
@@ -974,7 +975,8 @@ identifier and team and the hardened-runtime flag. Only that verified copy is
 launched; replacing the selected path afterwards cannot substitute another
 program. An unsigned, ad-hoc signed, modified or other-team build is refused
 with `unverified_cli` before anything runs. Other platforms have no verifier yet
-and refuse. Builds are not admitted by digest. A FIFO replacement cannot stall
+and refuse. Builds are not admitted by digest. The check is offline: it does
+not ask whether the certificate was revoked or the build notarized. A FIFO replacement cannot stall
 the read before its deadline. The image is
 removed only after the owned child exits. No wrapper is substituted and no login
 or default is changed.

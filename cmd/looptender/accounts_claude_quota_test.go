@@ -461,3 +461,10 @@ func TestClaudeVersionMinimum(t *testing.T) {
 		}
 	}
 }
+
+func TestClaudeSignatureRequirementIsExact(t *testing.T) {
+	want := `anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "Q6L2SF6YDW" and identifier "com.anthropic.claude-code"`
+	if accountClaudeSignatureRequirement != want {
+		t.Fatalf("requirement changed: %s", accountClaudeSignatureRequirement)
+	}
+}

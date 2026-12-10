@@ -1,6 +1,8 @@
 package accounts
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 )
@@ -25,6 +27,9 @@ func ClaudeLauncherTarget(path string) (string, bool) {
 }
 
 func claudeInstalledLauncher(path string) (string, bool) {
+	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+		return "", false
+	}
 	versions := filepath.Dir(path)
 	share := filepath.Dir(filepath.Dir(versions))
 	local := filepath.Dir(share)

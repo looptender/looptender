@@ -46,15 +46,20 @@ func TestProgramPathFollowsTheClaudeLauncher(t *testing.T) {
 	current := filepath.Join(versions, "2.1.341")
 	point(t, launcher, current)
 	pruned := filepath.Join(versions, "2.1.326")
+	older := filepath.Join(versions, "2.1.334")
+	if err := os.WriteFile(older, []byte("fictional"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	for name, tc := range map[string]struct {
 		e    Entry
 		want string
 	}{
-		"launcher":                                {Entry{Provider: "claude-code", CLI: launcher}, current},
-		"pruned version in the installed layout":  {Entry{Provider: "claude-code", CLI: pruned}, current},
-		"current version in the installed layout": {Entry{Provider: "claude-code", CLI: current}, current},
-		"other provider":                          {Entry{Provider: "codex", CLI: launcher}, launcher},
-		"elsewhere":                               {Entry{Provider: "claude-code", CLI: filepath.Join(home, "versions", "2.1.326")}, filepath.Join(home, "versions", "2.1.326")},
+		"launcher":                                        {Entry{Provider: "claude-code", CLI: launcher}, current},
+		"pruned version in the installed layout":          {Entry{Provider: "claude-code", CLI: pruned}, current},
+		"current version in the installed layout":         {Entry{Provider: "claude-code", CLI: current}, current},
+		"an older version that still exists stays pinned": {Entry{Provider: "claude-code", CLI: older}, older},
+		"other provider":                                  {Entry{Provider: "codex", CLI: launcher}, launcher},
+		"elsewhere":                                       {Entry{Provider: "claude-code", CLI: filepath.Join(home, "versions", "2.1.326")}, filepath.Join(home, "versions", "2.1.326")},
 	} {
 		if got := ProgramPath(tc.e); got != tc.want {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)

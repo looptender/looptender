@@ -114,7 +114,7 @@ func TestClaudePrunedSelectionFollowsTheLauncherWithoutARepoint(t *testing.T) {
 func TestClaudeReadRunsOnlyASignedCopy(t *testing.T) {
 	c := newClaudeInstall(t)
 	marker := filepath.Join(c.root, "ran")
-	c.update(t, "2.1.341", "#!/bin/sh\nprintf ran > '"+marker+"'\n")
+	c.update(t, "2.1.341", "#!/bin/sh\nprintf '%s' \"$0\" > '"+marker+"'\n")
 	t.Setenv("TMPDIR", t.TempDir())
 	var checked string
 	accountClaudeSignature = func(_ context.Context, image string) error {
@@ -140,8 +140,9 @@ func TestClaudeReadRunsOnlyASignedCopy(t *testing.T) {
 	if _, err := accountClaudeQuotaRead(context.Background(), pruned, nil, c.root); err == nil {
 		t.Fatal("a stand-in answered as Claude Code")
 	}
-	if _, err := os.Stat(marker); err != nil {
-		t.Fatal("the verified copy was not the one launched")
+	ran, err := os.ReadFile(marker)
+	if err != nil || launched == "" || string(ran) != launched {
+		t.Fatalf("launched %q, verified %q: %v", ran, launched, err)
 	}
 	if _, err := os.Stat(launched); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("private copy retained")
@@ -162,5 +163,29 @@ func TestAccountsAddKeepsTheClaudeLauncher(t *testing.T) {
 		if err != nil || len(f.Entries) != 1 || f.Entries[0].CLI != tc.want {
 			t.Fatalf("add %s %s recorded %+v %v", tc.provider, tc.cli, f.Entries, err)
 		}
+	}
+}
+
+func TestClaudePinnedOlderBuildIsNotReplaced(t *testing.T) {
+	c := newClaudeInstall(t)
+	older := c.update(t, "2.1.334", "#!/bin/sh\n")
+	c.update(t, "2.1.341", "#!/bin/sh\nexit 0\n")
+	dir, e := c.selection(t, older)
+	s, err := accountQuotaCapture(dir, e.ID, os.Environ())
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(older)
+	if err != nil || !os.SameFile(s.CLI, info) {
+		t.Fatal("a pinned build that still exists was replaced by the launcher's")
+	}
+	var ran []string
+	run := func(ctx context.Context, cli string, args, environment []string, cwd string) ([]byte, error) {
+		ran = append(ran, cli)
+		return nil, errors.New("fixture")
+	}
+	_ = accountCheck(context.Background(), dir, e.ID, "thr_example_actual", run, time.Now().UTC())
+	if len(ran) == 0 || ran[0] != older {
+		t.Fatalf("the sign-in check ran %q", ran)
 	}
 }
