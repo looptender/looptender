@@ -79,7 +79,8 @@
           "enum": [
             "off",
             "controls",
-            "all"
+            "all",
+            "remote"
           ]
         },
         "person": {
@@ -285,7 +286,7 @@
         },
         "title": {
           "type": "string",
-          "description": "The lane conversation's recorded title; only on a read with identifiers shown, so absent from Studio's snapshot today."
+          "description": "The lane conversation's recorded title; included on local loopback reads with identifiers enabled and omitted on redacted snapshots."
         },
         "reason": {
           "type": "string",
@@ -531,15 +532,6 @@
           "type": "string",
           "description": "Label of the account the loop's current route uses; absent when unknown."
         },
-        "accountBasis": {
-          "type": "string",
-          "enum": ["stated", "observed", "assumed"],
-          "description": "Why account names that account: the route states it, a BB thread's directory was observed within a day, or it is the only saved account of the loop's provider and nothing was stated or observed."
-        },
-        "accountNote": {
-          "type": "string",
-          "description": "Plain words for a person: the observed directory differs from the account the route names, or the account is only assumed."
-        },
         "usageBurn": {
           "type": "string",
           "description": "The usage watch's words while the weekly window runs out before it resets."
@@ -563,6 +555,19 @@
             ]
           },
           "description": "Route-mode transitions the loop supports via POST api/v2/loops/<key>/prepare and confirm."
+        },
+        "accountBasis": {
+          "type": "string",
+          "enum": [
+            "stated",
+            "observed",
+            "assumed"
+          ],
+          "description": "Why account names that account: the route states it, a BB thread's directory was observed within a day, or it is the only saved account of the loop's provider and nothing was stated or observed."
+        },
+        "accountNote": {
+          "type": "string",
+          "description": "Plain words for a person: the observed directory differs from the account the route names, or the account is only assumed."
         },
         "selfResumed": {
           "type": "object",
@@ -794,6 +799,9 @@
         "build": {
           "type": "string"
         },
+        "host": {
+          "$ref": "#/$defs/hostNotice"
+        },
         "summary": {
           "$ref": "#/$defs/summary"
         },
@@ -826,6 +834,32 @@
             "defaultRouteOrder": {
               "type": "boolean",
               "description": "True when the Accounts page priority order is linked to the standard route list (routes.yaml)."
+            },
+            "switching": {
+              "type": "object",
+              "description": "Subscription switching at a limit: one switch a person turns on or off.",
+              "required": [
+                "on",
+                "available"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "on": {
+                  "type": "boolean"
+                },
+                "available": {
+                  "type": "boolean"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "problems": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
             },
             "items": {
               "type": "array",
@@ -868,7 +902,7 @@
       ],
       "properties": {
         "action": {
-          "$ref": "#/$defs/action"
+          "type": "string"
         },
         "key": {
           "type": "string"
@@ -899,6 +933,10 @@
         },
         "expiresAt": {
           "$ref": "#/$defs/time"
+        },
+        "attemptId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{32}$"
         }
       }
     },
@@ -949,8 +987,83 @@
         },
         "result": {
           "$ref": "#/$defs/result"
+        },
+        "connect": {
+          "$ref": "#/$defs/accountConnect"
         }
       }
+    },
+    "accountConnect": {
+      "type": "object",
+      "required": [
+        "id",
+        "accountId",
+        "provider",
+        "state",
+        "expiresAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{32}$"
+        },
+        "accountId": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/time"
+        },
+        "connectedAccountId": {
+          "type": "string"
+        },
+        "authorizationUrl": {
+          "type": "string"
+        },
+        "signInURL": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "accountRefreshRequest": {
+      "type": "object",
+      "required": [
+        "account"
+      ],
+      "properties": {
+        "account": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "accountReauthAttemptRequest": {
+      "type": "object",
+      "required": [
+        "account",
+        "attemptId"
+      ],
+      "properties": {
+        "account": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+        },
+        "attemptId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{32}$"
+        }
+      },
+      "additionalProperties": false
     },
     "burn": {
       "type": "object",
@@ -982,6 +1095,21 @@
         }
       }
     },
+    "memoryStoreOption": {
+      "type": "object",
+      "required": [
+        "slug",
+        "name"
+      ],
+      "properties": {
+        "slug": {
+          "$ref": "#/$defs/memoryRecordId"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
     "memoryStore": {
       "type": "object",
       "required": [
@@ -990,6 +1118,9 @@
         "reach"
       ],
       "properties": {
+        "slug": {
+          "$ref": "#/$defs/memoryRecordId"
+        },
         "name": {
           "type": "string"
         },
@@ -1046,6 +1177,12 @@
         },
         "store": {
           "$ref": "#/$defs/memoryStore"
+        },
+        "stores": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/memoryStoreOption"
+          }
         },
         "file": {
           "type": "string",
@@ -1592,6 +1729,9 @@
         },
         "report": {
           "$ref": "#/$defs/laneFile"
+        },
+        "checkpoint": {
+          "$ref": "#/$defs/laneCheckpointMeta"
         }
       }
     },
@@ -1808,110 +1948,522 @@
         }
       }
     },
-    "approvalItem": {
+    "askProposal": {
       "type": "object",
+      "description": "Core-validated, non-executing action proposal attached to an Ask answer.",
       "required": [
         "kind",
-        "subkind",
-        "loop",
-        "digest",
+        "action",
+        "target",
+        "title",
         "summary",
-        "grants",
-        "requiresPresence",
-        "actions"
+        "preparePath",
+        "confirmPath",
+        "prepareBody",
+        "confirmBody"
       ],
       "properties": {
         "kind": {
           "enum": [
-            "handoff",
-            "local_claim"
+            "loop",
+            "account"
           ]
         },
-        "subkind": {
-          "type": "string",
-          "examples": [
-            "continue",
-            "archive",
-            "lane_cleanup",
-            "enroll",
-            "advance",
-            "reenroll",
-            "withdraw"
+        "action": {
+          "enum": [
+            "pause",
+            "stop",
+            "resume",
+            "follow_standard",
+            "own",
+            "set_account_reserve",
+            "set_default_route_order",
+            "set_subscription_switching"
           ]
-        },
-        "id": {
-          "type": "string"
         },
         "key": {
-          "type": "string"
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
         },
-        "loop": {
-          "type": "string"
+        "account": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
         },
-        "digest": {
-          "type": "string"
-        },
-        "principal": {
-          "type": "string"
-        },
-        "generation": {
+        "reservePercent": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 50,
+          "multipleOf": 5
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "target": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
         },
         "summary": {
           "type": "string"
         },
-        "actionNote": {
+        "preparePath": {
+          "type": "string",
+          "pattern": "^api/v2/(loops/[A-Za-z0-9][A-Za-z0-9_-]{0,63}|accounts)/prepare$"
+        },
+        "confirmPath": {
+          "type": "string",
+          "pattern": "^api/v2/(loops/[A-Za-z0-9][A-Za-z0-9_-]{0,63}|accounts)/confirm$"
+        },
+        "prepareBody": {
+          "type": "object"
+        },
+        "confirmBody": {
+          "type": "object"
+        },
+        "requiresAllowChanges": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workCaps": {
+      "type": "object",
+      "required": [
+        "running",
+        "maxActive",
+        "today",
+        "maxPerDay"
+      ],
+      "properties": {
+        "running": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxActive": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "today": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxPerDay": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "workNewPrepareRequest": {
+      "type": "object",
+      "required": [
+        "parent",
+        "repo",
+        "branch",
+        "brief"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "lane",
+            "coordinator"
+          ]
+        },
+        "parent": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+        },
+        "repo": {
           "type": "string"
         },
-        "createdAt": {
-          "$ref": "#/$defs/time"
+        "base": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "route": {
+          "type": "string"
+        },
+        "brief": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workNewConfirmRequest": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "const": "launch_lane"
+        },
+        "confirmStrongerRoute": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workNewPreview": {
+      "type": "object",
+      "required": [
+        "action",
+        "key",
+        "title",
+        "lines",
+        "confirm",
+        "form",
+        "expiresAt",
+        "kind",
+        "parent",
+        "parentName",
+        "id",
+        "route",
+        "routeSource",
+        "branch",
+        "base",
+        "briefDigest",
+        "caps",
+        "strongerRoute"
+      ],
+      "properties": {
+        "action": {
+          "const": "launch_lane"
+        },
+        "key": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/line"
+          }
+        },
+        "confirm": {
+          "type": "string"
+        },
+        "form": {
+          "type": "string"
         },
         "expiresAt": {
           "$ref": "#/$defs/time"
         },
-        "grants": {
+        "kind": {
+          "const": "lane"
+        },
+        "parent": {
+          "type": "string"
+        },
+        "parentName": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+        },
+        "route": {
+          "type": "string"
+        },
+        "routeModel": {
+          "type": "string"
+        },
+        "routeEffort": {
+          "type": "string"
+        },
+        "routeSource": {
+          "enum": [
+            "standard",
+            "loop"
+          ]
+        },
+        "branch": {
+          "type": "string"
+        },
+        "base": {
+          "type": "string"
+        },
+        "briefDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "caps": {
+          "$ref": "#/$defs/workCaps"
+        },
+        "strongerRoute": {
           "type": "boolean"
         },
-        "requiresPresence": {
-          "type": "boolean"
+        "strongerRouteWarning": {
+          "type": "string"
         },
-        "actions": {
+        "warnings": {
           "type": "array",
           "items": {
-            "enum": [
-              "approve",
-              "reject"
-            ]
+            "type": "string"
           }
+        }
+      },
+      "additionalProperties": false
+    },
+    "workNewResult": {
+      "type": "object",
+      "required": [
+        "outcome",
+        "text"
+      ],
+      "properties": {
+        "outcome": {
+          "enum": [
+            "done",
+            "refused",
+            "review_again",
+            "uncertain",
+            "failed"
+          ]
         },
-        "targetLoop": {
+        "text": {
           "type": "string"
         },
-        "targetProvider": {
+        "retry": {
+          "type": "boolean"
+        },
+        "lane": {
+          "$ref": "#/$defs/workLane"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workNewReply": {
+      "type": "object",
+      "required": [
+        "schemaVersion"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "preview": {
+          "$ref": "#/$defs/workNewPreview"
+        },
+        "result": {
+          "$ref": "#/$defs/workNewResult"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workAction": {
+      "enum": [
+        "approve",
+        "deny",
+        "interrupt",
+        "reply",
+        "queue"
+      ]
+    },
+    "workRisk": {
+      "enum": [
+        "standard",
+        "elevated"
+      ]
+    },
+    "workPermissionOption": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "kind"
+      ],
+      "properties": {
+        "id": {
           "type": "string"
         },
-        "targetThread": {
+        "name": {
           "type": "string"
         },
-        "requestedBy": {
-          "type": "string"
-        },
-        "archiveNote": {
+        "kind": {
           "type": "string"
         }
-      }
+      },
+      "additionalProperties": false
     },
-    "approvals": {
+    "workEvent": {
       "type": "object",
-      "description": "GET api/v2/approvals: pending handoff and local-claim/enrollment approvals with OS user-presence status.",
+      "required": [
+        "version",
+        "seq",
+        "at",
+        "provider",
+        "kind"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "at": {
+          "$ref": "#/$defs/time"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "turnId": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "turn.started",
+            "turn.ended",
+            "message.user",
+            "message.assistant.delta",
+            "message.assistant",
+            "tool.call",
+            "tool.result",
+            "permission.requested",
+            "permission.resolved",
+            "question.requested",
+            "question.resolved",
+            "raw.fallback"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "toolCallId": {
+          "type": "string"
+        },
+        "toolName": {
+          "type": "string"
+        },
+        "toolKind": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "payload": {
+          "type": "string"
+        },
+        "isError": {
+          "type": "boolean"
+        },
+        "stopReason": {
+          "type": "string"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "risk": {
+          "$ref": "#/$defs/workRisk"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/workPermissionOption"
+          }
+        },
+        "digest": {
+          "type": "string"
+        },
+        "decision": {
+          "enum": [
+            "approve",
+            "deny"
+          ]
+        },
+        "optionId": {
+          "type": "string"
+        },
+        "by": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "raw": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workPendingItem": {
+      "type": "object",
+      "required": [
+        "requestId",
+        "kind",
+        "seq",
+        "at",
+        "summary",
+        "risk",
+        "digest"
+      ],
+      "properties": {
+        "requestId": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "permission.requested",
+            "question.requested"
+          ]
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "at": {
+          "$ref": "#/$defs/time"
+        },
+        "toolCallId": {
+          "type": "string"
+        },
+        "toolName": {
+          "type": "string"
+        },
+        "toolKind": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "risk": {
+          "$ref": "#/$defs/workRisk"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/workPermissionOption"
+          }
+        },
+        "digest": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "laneEventsDoc": {
+      "type": "object",
       "required": [
         "schemaVersion",
         "readAt",
-        "canApprove",
-        "canGrant",
-        "presenceAvailable",
-        "items"
+        "loop",
+        "lane",
+        "eventsVersion",
+        "events",
+        "lastSeq",
+        "hasMore",
+        "pending"
       ],
       "properties": {
         "schemaVersion": {
@@ -1920,57 +2472,1643 @@
         "readAt": {
           "$ref": "#/$defs/time"
         },
-        "canApprove": {
-          "type": "boolean"
+        "loop": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
         },
-        "canGrant": {
-          "type": "boolean"
+        "lane": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
         },
-        "presenceAvailable": {
-          "type": "boolean"
+        "eventsVersion": {
+          "const": 1
         },
-        "presenceReason": {
-          "type": "string"
-        },
-        "items": {
+        "events": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/approvalItem"
+            "$ref": "#/$defs/workEvent"
+          }
+        },
+        "lastSeq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hasMore": {
+          "type": "boolean"
+        },
+        "pending": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/workPendingItem"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "workActionPrepareRequest": {
+      "type": "object",
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/workAction"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "optionId": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workActionConfirmRequest": {
+      "type": "object",
+      "required": [
+        "action",
+        "form"
+      ],
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/workAction"
+        },
+        "form": {
+          "type": "string"
+        },
+        "challenge": {
+          "type": "string"
+        },
+        "credential": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workActionPreview": {
+      "type": "object",
+      "required": [
+        "action",
+        "loop",
+        "lane",
+        "summary",
+        "digest",
+        "form",
+        "expiresAt"
+      ],
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/workAction"
+        },
+        "loop": {
+          "type": "string"
+        },
+        "lane": {
+          "type": "string"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "optionId": {
+          "type": "string"
+        },
+        "risk": {
+          "$ref": "#/$defs/workRisk"
+        },
+        "elevated": {
+          "type": "boolean"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "form": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/time"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workActionResult": {
+      "type": "object",
+      "required": [
+        "outcome",
+        "text"
+      ],
+      "properties": {
+        "outcome": {
+          "enum": [
+            "done",
+            "refused",
+            "review_again",
+            "uncertain",
+            "failed"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "retry": {
+          "type": "boolean"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "workActionReply": {
+      "type": "object",
+      "properties": {
+        "preview": {
+          "$ref": "#/$defs/workActionPreview"
+        },
+        "result": {
+          "$ref": "#/$defs/workActionResult"
+        },
+        "form": {
+          "type": "string"
+        },
+        "passkey": {
+          "type": "boolean"
+        },
+        "challenge": {
+          "type": "string"
+        },
+        "options": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false
+    },
+    "laneHeader": {
+      "type": "object",
+      "required": [
+        "provider",
+        "providerName",
+        "quotaState",
+        "reserveStatus",
+        "windows"
+      ],
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "providerName": {
+          "type": "string"
+        },
+        "route": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        },
+        "accountId": {
+          "type": "string"
+        },
+        "accountLabel": {
+          "type": "string"
+        },
+        "quotaState": {
+          "type": "string"
+        },
+        "quotaText": {
+          "type": "string"
+        },
+        "freshness": {
+          "type": "string"
+        },
+        "observedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "reservePercent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50
+        },
+        "reserveStatus": {
+          "enum": [
+            "ok",
+            "near_reserve",
+            "at_reserve",
+            "not_set",
+            "unknown"
+          ]
+        },
+        "suggestCheckpoint": {
+          "type": "boolean"
+        },
+        "suggestReason": {
+          "type": "string"
+        },
+        "windows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/window"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "lanePRChecks": {
+      "type": "object",
+      "required": [
+        "summary",
+        "passed",
+        "failed",
+        "running",
+        "unknown",
+        "total"
+      ],
+      "properties": {
+        "summary": {
+          "type": "string"
+        },
+        "completeness": {
+          "type": "string"
+        },
+        "passed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "running": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unknown": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "lanePR": {
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "url": {
+          "type": "string"
+        },
+        "prState": {
+          "type": "string"
+        },
+        "draft": {
+          "type": "boolean"
+        },
+        "mergeable": {
+          "type": "string"
+        },
+        "mergeState": {
+          "type": "string"
+        },
+        "reviewDecision": {
+          "type": "string"
+        },
+        "freshness": {
+          "type": "string"
+        },
+        "observedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "checks": {
+          "$ref": "#/$defs/lanePRChecks"
+        }
+      },
+      "additionalProperties": false
+    },
+    "laneDiffFile": {
+      "type": "object",
+      "required": [
+        "path",
+        "status",
+        "additions",
+        "deletions"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "additions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deletions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "binary": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "laneDiffDoc": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "loop",
+        "lane",
+        "header",
+        "branch",
+        "base",
+        "baseResolved",
+        "ahead",
+        "behind",
+        "dirty",
+        "stagedFiles",
+        "unstagedFiles",
+        "untrackedFiles",
+        "files",
+        "diff",
+        "diffBytes",
+        "diffLines",
+        "truncated",
+        "pr"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "loop": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "lane": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+        },
+        "header": {
+          "$ref": "#/$defs/laneHeader"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "detached": {
+          "type": "boolean"
+        },
+        "base": {
+          "type": "string"
+        },
+        "baseResolved": {
+          "type": "boolean"
+        },
+        "ahead": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "behind": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dirty": {
+          "type": "boolean"
+        },
+        "stagedFiles": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unstagedFiles": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "untrackedFiles": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/laneDiffFile"
+          }
+        },
+        "omittedFiles": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "filesTruncated": {
+          "type": "boolean"
+        },
+        "diff": {
+          "type": "string"
+        },
+        "diffBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "diffLines": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "diffError": {
+          "type": "string"
+        },
+        "pr": {
+          "$ref": "#/$defs/lanePR"
+        }
+      },
+      "additionalProperties": false
+    },
+    "laneCheckpointMeta": {
+      "type": "object",
+      "required": [
+        "atTurnBoundary"
+      ],
+      "properties": {
+        "atTurnBoundary": {
+          "type": "boolean"
+        },
+        "boundaryReason": {
+          "type": "string"
+        },
+        "suggestCheckpoint": {
+          "type": "boolean"
+        },
+        "suggestReason": {
+          "type": "string"
+        },
+        "reserveStatus": {
+          "enum": [
+            "ok",
+            "near_reserve",
+            "at_reserve",
+            "not_set",
+            "unknown"
+          ]
+        },
+        "reservePercent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50
+        },
+        "lastCheckpointId": {
+          "type": "string"
+        },
+        "lastCheckpointAt": {
+          "$ref": "#/$defs/time"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workCheckpointTurnBoundary": {
+      "type": "object",
+      "required": [
+        "clean",
+        "lastEventSeq",
+        "eventCount"
+      ],
+      "properties": {
+        "clean": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "lastEventSeq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lastTurnStopReason": {
+          "type": "string"
+        },
+        "eventCount": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "workCheckpointRouteSummary": {
+      "type": "object",
+      "required": [
+        "route"
+      ],
+      "properties": {
+        "route": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "providerName": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        },
+        "accountId": {
+          "type": "string"
+        },
+        "accountLabel": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workCheckpointEventSummary": {
+      "type": "object",
+      "required": [
+        "seq",
+        "at",
+        "kind",
+        "summary"
+      ],
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "at": {
+          "$ref": "#/$defs/time"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workCheckpointDiffSummary": {
+      "type": "object",
+      "required": [
+        "available",
+        "ahead",
+        "behind",
+        "dirty",
+        "stagedFiles",
+        "unstagedFiles",
+        "untrackedFiles",
+        "additions",
+        "deletions",
+        "files"
+      ],
+      "properties": {
+        "available": {
+          "type": "boolean"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "base": {
+          "type": "string"
+        },
+        "ahead": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "behind": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dirty": {
+          "type": "boolean"
+        },
+        "stagedFiles": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unstagedFiles": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "untrackedFiles": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "additions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deletions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/laneDiffFile"
+          }
+        },
+        "omittedFiles": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workCheckpointCortexPointer": {
+      "type": "object",
+      "required": [
+        "configured"
+      ],
+      "properties": {
+        "configured": {
+          "type": "boolean"
+        },
+        "project": {
+          "type": "string"
+        },
+        "indexFile": {
+          "type": "string"
+        },
+        "recallHint": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workCheckpointPacket": {
+      "type": "object",
+      "required": [
+        "version",
+        "id",
+        "createdAt",
+        "loop",
+        "lane",
+        "source",
+        "destination",
+        "turnBoundary",
+        "recentEvents",
+        "diff",
+        "cortex",
+        "carryOver",
+        "summaryText",
+        "digest"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "type": "string"
+        },
+        "createdAt": {
+          "$ref": "#/$defs/time"
+        },
+        "loop": {
+          "type": "string"
+        },
+        "lane": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/workCheckpointRouteSummary"
+        },
+        "destination": {
+          "$ref": "#/$defs/workCheckpointRouteSummary"
+        },
+        "note": {
+          "type": "string"
+        },
+        "turnBoundary": {
+          "$ref": "#/$defs/workCheckpointTurnBoundary"
+        },
+        "recentEvents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/workCheckpointEventSummary"
+          }
+        },
+        "diff": {
+          "$ref": "#/$defs/workCheckpointDiffSummary"
+        },
+        "cortex": {
+          "$ref": "#/$defs/workCheckpointCortexPointer"
+        },
+        "carryOver": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "summaryText": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workCheckpointPrepareRequest": {
+      "type": "object",
+      "required": [
+        "route"
+      ],
+      "properties": {
+        "route": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "spawnSuccessor": {
+          "type": "boolean"
+        },
+        "successorId": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+        },
+        "successorBranch": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workCheckpointConfirmRequest": {
+      "type": "object",
+      "required": [
+        "form"
+      ],
+      "properties": {
+        "form": {
+          "type": "string"
+        },
+        "challenge": {
+          "type": "string"
+        },
+        "credential": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workCheckpointPreview": {
+      "type": "object",
+      "required": [
+        "action",
+        "loop",
+        "lane",
+        "elevated",
+        "summary",
+        "digest",
+        "form",
+        "expiresAt",
+        "packet"
+      ],
+      "properties": {
+        "action": {
+          "const": "checkpoint"
+        },
+        "loop": {
+          "type": "string"
+        },
+        "lane": {
+          "type": "string"
+        },
+        "elevated": {
+          "type": "boolean"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "form": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/time"
+        },
+        "spawnSuccessor": {
+          "type": "boolean"
+        },
+        "successorId": {
+          "type": "string"
+        },
+        "successorBranch": {
+          "type": "string"
+        },
+        "packet": {
+          "$ref": "#/$defs/workCheckpointPacket"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workCheckpointResult": {
+      "type": "object",
+      "required": [
+        "outcome",
+        "text"
+      ],
+      "properties": {
+        "outcome": {
+          "enum": [
+            "done",
+            "refused",
+            "review_again",
+            "uncertain",
+            "failed"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "retry": {
+          "type": "boolean"
+        },
+        "checkpointId": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "status": {
+          "enum": [
+            "recorded",
+            "handed_off",
+            "uncertain"
+          ]
+        },
+        "successorLane": {
+          "$ref": "#/$defs/workLane"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workCheckpointReply": {
+      "type": "object",
+      "required": [
+        "schemaVersion"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "preview": {
+          "$ref": "#/$defs/workCheckpointPreview"
+        },
+        "result": {
+          "$ref": "#/$defs/workCheckpointResult"
+        },
+        "form": {
+          "type": "string"
+        },
+        "passkey": {
+          "type": "boolean"
+        },
+        "challenge": {
+          "type": "string"
+        },
+        "options": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false
+    },
+    "hostLoad": {
+      "type": "object",
+      "required": [
+        "level"
+      ],
+      "properties": {
+        "level": {
+          "enum": [
+            "ok",
+            "high",
+            "overloaded",
+            "unknown"
+          ]
+        },
+        "load1": {
+          "type": "number",
+          "minimum": 0
+        },
+        "cores": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "perCore": {
+          "type": "number",
+          "minimum": 0
+        },
+        "memoryFreePercent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "deferAt": {
+          "type": "string"
+        },
+        "deferred": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "hostDisk": {
+      "type": "object",
+      "required": [
+        "level"
+      ],
+      "properties": {
+        "level": {
+          "enum": [
+            "ok",
+            "low",
+            "critical",
+            "unknown"
+          ]
+        },
+        "availableBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "totalBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lowVolumes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "criticalVolumes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "hostNotice": {
+      "type": "object",
+      "required": [
+        "level",
+        "session",
+        "load",
+        "disk",
+        "notices"
+      ],
+      "properties": {
+        "level": {
+          "enum": [
+            "ok",
+            "warning",
+            "critical",
+            "unknown"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "session": {
+          "enum": [
+            "available",
+            "unavailable",
+            "unknown"
+          ]
+        },
+        "load": {
+          "$ref": "#/$defs/hostLoad"
+        },
+        "disk": {
+          "$ref": "#/$defs/hostDisk"
+        },
+        "notices": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "scheduleCaps": {
+      "type": "object",
+      "required": [
+        "maxConcurrent",
+        "minSpacingMinutes",
+        "maxPerDay",
+        "runningOnDevice"
+      ],
+      "properties": {
+        "maxConcurrent": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "minSpacingMinutes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxPerDay": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "runningOnDevice": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "scheduleTrigger": {
+      "type": "object",
+      "required": [
+        "kind",
+        "summary"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "cron",
+            "every"
+          ]
+        },
+        "cron": {
+          "type": "string"
+        },
+        "timezone": {
+          "type": "string"
+        },
+        "every": {
+          "type": "string"
+        },
+        "anchor": {
+          "$ref": "#/$defs/time"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "scheduleTarget": {
+      "type": "object",
+      "properties": {
+        "route": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "providerName": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        },
+        "workdir": {
+          "type": "string"
+        },
+        "promptFile": {
+          "type": "string"
+        },
+        "loop": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "scheduleRun": {
+      "type": "object",
+      "required": [
+        "kind",
+        "state",
+        "recordedAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "slot": {
+          "$ref": "#/$defs/time"
+        },
+        "recordedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "startedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "endedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "exitCode": {
+          "type": "integer"
+        },
+        "errorClass": {
+          "type": "string"
+        },
+        "reconciledOutcome": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "scheduleHold": {
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "properties": {
+        "state": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "occurrenceId": {
+          "type": "string"
+        },
+        "recordedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "action": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "scheduleItemCaps": {
+      "type": "object",
+      "required": [
+        "runsLast24h",
+        "maxPerDay",
+        "atDailyCap"
+      ],
+      "properties": {
+        "runsLast24h": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxPerDay": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "atDailyCap": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "scheduleItem": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "enabled",
+        "state",
+        "revision",
+        "createdAt",
+        "missed",
+        "timeout",
+        "trigger",
+        "nextRunBasis",
+        "caps",
+        "target",
+        "can"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "state": {
+          "enum": [
+            "enabled",
+            "disabled",
+            "running",
+            "held",
+            "revision_changed"
+          ]
+        },
+        "revision": {
+          "type": "string"
+        },
+        "currentRevision": {
+          "type": "string"
+        },
+        "enabledRevision": {
+          "type": "string"
+        },
+        "revisionChanged": {
+          "type": "boolean"
+        },
+        "enabledAt": {
+          "$ref": "#/$defs/time"
+        },
+        "createdAt": {
+          "$ref": "#/$defs/time"
+        },
+        "missed": {
+          "type": "string"
+        },
+        "timeout": {
+          "type": "string"
+        },
+        "trigger": {
+          "$ref": "#/$defs/scheduleTrigger"
+        },
+        "nextRunAt": {
+          "$ref": "#/$defs/time"
+        },
+        "nextRunBasis": {
+          "enum": [
+            "cron",
+            "every",
+            "disabled",
+            "held",
+            "revision_changed",
+            "unavailable"
+          ]
+        },
+        "nextRuns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/time"
+          }
+        },
+        "lastRun": {
+          "$ref": "#/$defs/scheduleRun"
+        },
+        "active": {
+          "$ref": "#/$defs/scheduleRun"
+        },
+        "hold": {
+          "$ref": "#/$defs/scheduleHold"
+        },
+        "caps": {
+          "$ref": "#/$defs/scheduleItemCaps"
+        },
+        "target": {
+          "$ref": "#/$defs/scheduleTarget"
+        },
+        "definitionError": {
+          "type": "string"
+        },
+        "can": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "enable",
+              "disable"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "schedulesDoc": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "identifiers",
+        "executor",
+        "caps",
+        "schedules",
+        "omitted"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "identifiers": {
+          "type": "boolean"
+        },
+        "executor": {
+          "enum": [
+            "recent",
+            "not_running",
+            "never_ran"
+          ]
+        },
+        "lastPass": {
+          "$ref": "#/$defs/time"
+        },
+        "caps": {
+          "$ref": "#/$defs/scheduleCaps"
+        },
+        "schedules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/scheduleItem"
           }
         },
         "omitted": {
           "type": "integer",
           "minimum": 0
         }
-      }
+      },
+      "additionalProperties": false
     },
-    "approvalRequest": {
+    "scheduleActionRequest": {
       "type": "object",
       "required": [
-        "kind",
-        "action"
+        "action",
+        "id"
       ],
       "properties": {
-        "kind": {
-          "enum": [
-            "handoff",
-            "local_claim"
-          ]
-        },
         "action": {
           "enum": [
-            "approve",
-            "reject"
+            "enable",
+            "disable"
           ]
         },
         "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^r[0-9a-f]{16}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "notificationMenuState": {
+      "type": "object",
+      "required": [
+        "notifying"
+      ],
+      "properties": {
+        "notifying": {
+          "type": "boolean"
+        },
+        "lastRunningAt": {
+          "$ref": "#/$defs/time"
+        }
+      },
+      "additionalProperties": false
+    },
+    "notificationKind": {
+      "type": "object",
+      "required": [
+        "kind",
+        "label",
+        "enabled",
+        "defaultOn"
+      ],
+      "properties": {
+        "kind": {
           "type": "string"
         },
-        "key": {
+        "label": {
           "type": "string"
         },
-        "digest": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "defaultOn": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "notificationChannel": {
+      "type": "object",
+      "required": [
+        "name",
+        "preset",
+        "scope",
+        "enabled",
+        "events"
+      ],
+      "properties": {
+        "name": {
           "type": "string"
+        },
+        "preset": {
+          "type": "string"
+        },
+        "scheme": {
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "device",
+            "loop"
+          ]
+        },
+        "loop": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "notificationSummary": {
+      "type": "object",
+      "required": [
+        "browser",
+        "quiet",
+        "menu",
+        "kinds",
+        "channels"
+      ],
+      "properties": {
+        "browser": {
+          "type": "boolean"
+        },
+        "quiet": {
+          "type": "boolean"
+        },
+        "menu": {
+          "$ref": "#/$defs/notificationMenuState"
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/notificationKind"
+          }
+        },
+        "channels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/notificationChannel"
+          }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "identifiersSettings": {
+      "type": "object",
+      "required": [
+        "shown",
+        "defaultShown",
+        "canRequest",
+        "appliesTo",
+        "withheldSummary"
+      ],
+      "properties": {
+        "shown": {
+          "type": "boolean"
+        },
+        "defaultShown": {
+          "type": "boolean"
+        },
+        "canRequest": {
+          "type": "boolean"
+        },
+        "queryParam": {
+          "type": "string"
+        },
+        "appliesTo": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "withheldSummary": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "settingsDoc": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "canEdit",
+        "host",
+        "notifications",
+        "identifiers"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "remote": {
+          "type": "boolean"
+        },
+        "canEdit": {
+          "type": "boolean"
+        },
+        "host": {
+          "$ref": "#/$defs/hostNotice"
+        },
+        "notifications": {
+          "$ref": "#/$defs/notificationSummary"
+        },
+        "identifiers": {
+          "$ref": "#/$defs/identifiersSettings"
+        }
+      },
+      "additionalProperties": false
+    },
+    "settingsActionRequest": {
+      "type": "object",
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "enum": [
+            "set_notification_kind",
+            "set_browser_notifications",
+            "set_quiet_notifications"
+          ]
+        },
+        "kind": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false
@@ -2108,11 +4246,13 @@
         },
         "renewedBy": {
           "type": "string",
-          "enum": ["transfer", "resume"]
+          "enum": [
+            "transfer",
+            "resume"
+          ]
         },
         "renewedAt": {
-          "type": "string",
-          "format": "date-time"
+          "$ref": "#/$defs/time"
         },
         "lifetime": {
           "type": "integer",
@@ -2322,6 +4462,173 @@
           "type": "object"
         }
       }
+    },
+    "approvalItem": {
+      "type": "object",
+      "required": [
+        "kind",
+        "subkind",
+        "loop",
+        "digest",
+        "summary",
+        "grants",
+        "requiresPresence",
+        "actions"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "handoff",
+            "local_claim"
+          ]
+        },
+        "subkind": {
+          "type": "string",
+          "examples": [
+            "continue",
+            "archive",
+            "lane_cleanup",
+            "enroll",
+            "advance",
+            "reenroll",
+            "withdraw"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "loop": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "principal": {
+          "type": "string"
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "summary": {
+          "type": "string"
+        },
+        "actionNote": {
+          "type": "string"
+        },
+        "createdAt": {
+          "$ref": "#/$defs/time"
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/time"
+        },
+        "grants": {
+          "type": "boolean"
+        },
+        "requiresPresence": {
+          "type": "boolean"
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "approve",
+              "reject"
+            ]
+          }
+        },
+        "targetLoop": {
+          "type": "string"
+        },
+        "targetProvider": {
+          "type": "string"
+        },
+        "targetThread": {
+          "type": "string"
+        },
+        "requestedBy": {
+          "type": "string"
+        },
+        "archiveNote": {
+          "type": "string"
+        }
+      }
+    },
+    "approvals": {
+      "type": "object",
+      "description": "GET api/v2/approvals: pending handoff and local-claim/enrollment approvals with OS user-presence status.",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "canApprove",
+        "canGrant",
+        "presenceAvailable",
+        "items"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "canApprove": {
+          "type": "boolean"
+        },
+        "canGrant": {
+          "type": "boolean"
+        },
+        "presenceAvailable": {
+          "type": "boolean"
+        },
+        "presenceReason": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/approvalItem"
+          }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "approvalRequest": {
+      "type": "object",
+      "required": [
+        "kind",
+        "action"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "handoff",
+            "local_claim"
+          ]
+        },
+        "action": {
+          "enum": [
+            "approve",
+            "reject"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
     }
   }
 }
