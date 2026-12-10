@@ -297,8 +297,10 @@ Rules:
   finished, been retried or been archived since, and Looptender cannot tell
   without a later check. A BB lane's `reason` is the same short fixed sentence
   as in `loops[].lanes`. `quiet` is set on an item or lane whose time is older
-  than `work.quietAfterSeconds` (one day); surfaces may de-emphasise quiet rows
-  and hide stale lanes behind a filter, but never drop them from the count.
+  than `work.quietAfterSeconds` (one day), and on a paused or handed-off item
+  with no recorded activity; it is the only rule for de-emphasising a row.
+  Surfaces may hide stale lanes behind a filter, but still count them and say
+  how many are hidden.
 
 ## Events
 

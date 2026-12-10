@@ -237,6 +237,8 @@ func buildStudioWork(r dockReport, native studioNativeLanes) studioWork {
 			at := l.ActivityAt.UTC()
 			item.LastActiveAt = &at
 			item.Quiet = studioQuiet(&at, now)
+		} else {
+			item.Quiet = group != studioGroupLive
 		}
 		add := func(lane studioWorkLane) {
 			if len(item.Lanes) >= studioMaxLanes {

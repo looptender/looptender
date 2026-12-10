@@ -1359,6 +1359,8 @@
       "type": "object",
       "required": [
         "loop",
+        "group",
+        "groupLabel",
         "lanes",
         "omitted"
       ],
@@ -1393,7 +1395,7 @@
         },
         "quiet": {
           "type": "boolean",
-          "description": "lastActiveAt is older than work.quietAfterSeconds."
+          "description": "lastActiveAt is older than work.quietAfterSeconds, or the item is paused or handed off with no recorded activity."
         }
       }
     },
@@ -1404,7 +1406,8 @@
         "availability",
         "usage",
         "pullRequests",
-        "items"
+        "items",
+        "quietAfterSeconds"
       ],
       "properties": {
         "availability": {
