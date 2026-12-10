@@ -109,7 +109,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -184,7 +184,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          LIMIT_MINUTES: "12"
+          LIMIT_MINUTES: "18"
         run: bash scripts/ci-timeout-note.sh
 
   windows-tasks:
@@ -351,7 +351,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -399,7 +399,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          LIMIT_MINUTES: "12"
+          LIMIT_MINUTES: "18"
         run: bash scripts/ci-timeout-note.sh
 
   race:
@@ -489,7 +489,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -586,9 +586,10 @@ jobs:
           python3 scripts/smoke-release.py "$RUNNER_TEMP/keepgoing-smoke"
           python3 -B scripts/smoke-memory-package.py "$RUNNER_TEMP/keepgoing-smoke"
           python3 -u scripts/smoke-recovery.py "$RUNNER_TEMP/keepgoing-smoke" --include-cursor
-      - name: Cache SwiftPM build artifacts for macOS menu
+      - name: Restore SwiftPM build artifacts for macOS menu
+        id: swift-cache
         if: runner.os == 'macOS' && steps.scope.outputs.scope != 'docs' && needs.plan.outputs.run_swift != 'false'
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: integrations/macos/.build
           key: ${{ runner.os }}-swift-${{ hashFiles('integrations/macos/Package.swift', 'integrations/macos/Package.resolved', 'integrations/macos/Sources/**', 'integrations/macos/Tests/**') }}
@@ -603,6 +604,14 @@ jobs:
           swift build --package-path integrations/macos
           swift test --package-path integrations/macos
           python3 integrations/macos/scripts/smoke-contract.py "$RUNNER_TEMP/keepgoing-smoke"
+      - name: Save SwiftPM build artifacts for macOS menu outside the merge queue
+        if: runner.os == 'macOS' && github.event_name != 'merge_group' && steps.swift-cache.outcome == 'success' && steps.swift-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: integrations/macos/.build
+          key: ${{ steps.swift-cache.outputs.cache-primary-key }}
       - name: Build the presence helper and verify its signature checks
         if: runner.os == 'macOS' && steps.scope.outputs.scope != 'docs' && needs.plan.outputs.run_swift != 'false'
         run: |
@@ -626,5 +635,5 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          LIMIT_MINUTES: "20"
+          LIMIT_MINUTES: "30"
         run: bash scripts/ci-timeout-note.sh

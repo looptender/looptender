@@ -82,8 +82,44 @@ def validate_checks_setup_cache(text):
     assert enabled == {'macOS': False, 'Linux': True}, 'Other checks cache must be macOS=false Ubuntu=true'
 
 
+SWIFT_SAVE_CONDITION = "runner.os == 'macOS' && github.event_name != 'merge_group' && steps.swift-cache.outcome == 'success' && steps.swift-cache.outputs.cache-hit != 'true'"
+
+
+def workflow_jobs(text):
+    return re.findall(r'^  ([a-z][a-z-]*):\n(.*?)(?=^  [a-z][a-z-]*:|\Z)',
+                      text.split('\njobs:\n', 1)[1], re.M | re.S)
+
+
+def validate_time_limit_notes(text):
+    for name, body in workflow_jobs(text):
+        notes = re.findall(r'^          LIMIT_MINUTES: "(\d+)"$', body, re.M)
+        if not notes:
+            continue
+        limit = re.findall(r'^    timeout-minutes: (\d+)$', body, re.M)
+        assert len(limit) == 1 and notes == limit, f'{name} timeout note must name the job limit'
+
+
+def validate_swift_cache_save(text):
+    assert not re.search(r'uses: actions/cache@', text), 'cache saving must be its own bounded step'
+    checks = dict(workflow_jobs(text))['checks']
+    steps = re.split(r'^      - ', checks, flags=re.M)[1:]
+    restores = [s for s in steps if 'uses: actions/cache/restore@' in s]
+    saves = [s for s in steps if 'uses: actions/cache/save@' in s]
+    assert len(restores) == 1 and len(saves) == 1, 'Swift cache requires one restore and one save'
+    assert re.search(r'^        id: swift-cache$', restores[0], re.M), 'Swift cache restore needs its id'
+    save = saves[0]
+    assert '        if: ' + SWIFT_SAVE_CONDITION + '\n' in save, 'Swift cache save must skip the merge queue and a hit'
+    assert re.search(r'^        continue-on-error: true$', save, re.M), 'Swift cache save cannot fail the job'
+    minutes = re.search(r'^        timeout-minutes: (\d+)$', save, re.M)
+    assert minutes and int(minutes[1]) <= 5, 'Swift cache save needs a short step limit'
+    assert re.search(r'^          key: \$\{\{ steps\.swift-cache\.outputs\.cache-primary-key \}\}$', save, re.M), 'Swift cache save must use the restored key'
+    assert steps.index(save) > max(i for i, s in enumerate(steps) if 'swift test --package-path integrations/macos' in s), 'Swift cache save must follow the Swift tests'
+
+
 def validate(text):
     validate_checks_setup_cache(text)
+    validate_time_limit_notes(text)
+    validate_swift_cache_save(text)
     validate_linux_clock_qualification(text)
     validate_admission_native_selection(text)
     validate_cursor_supervisor_selection(text)
@@ -195,6 +231,20 @@ class WorkflowTests(unittest.TestCase):
         guarded = "if: steps.scope.outputs.scope != 'docs'\n        " + command
         with self.assertRaises(AssertionError):
             validate_admission_native_selection(WORKFLOW.replace(guarded, "if: steps.scope.outputs.scope == 'docs'\n        " + command, 1))
+
+    def test_time_limit_notes_and_swift_cache_save_mutations(self):
+        validate_time_limit_notes(WORKFLOW)
+        validate_swift_cache_save(WORKFLOW)
+        guard = '        continue-on-error: true\n        timeout-minutes: 4\n        uses: actions/cache/save@'
+        assert guard in WORKFLOW
+        for name, changed, check in (
+                ('note-drift', WORKFLOW.replace('LIMIT_MINUTES: "30"', 'LIMIT_MINUTES: "20"', 1), validate_time_limit_notes),
+                ('combined', WORKFLOW.replace('actions/cache/restore@', 'actions/cache@', 1), validate_swift_cache_save),
+                ('queue', WORKFLOW.replace("github.event_name != 'merge_group'", "github.event_name != 'push'", 1), validate_swift_cache_save),
+                ('fatal', WORKFLOW.replace(guard, guard.replace('continue-on-error: true', 'continue-on-error: false'), 1), validate_swift_cache_save),
+                ('unbounded', WORKFLOW.replace(guard, guard.replace('timeout-minutes: 4', 'timeout-minutes: 20'), 1), validate_swift_cache_save)):
+            with self.subTest(mutation=name), self.assertRaises(AssertionError):
+                check(changed)
 
     def test_current_workflow(self):
         validate(WORKFLOW)
