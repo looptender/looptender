@@ -461,3 +461,44 @@ the id from `bb thread section list`. looptender itself does none of this for
 the conversation it leaves: it never modifies, messages, archives or moves
 that thread. Archiving stays a person's action, or a coordinator's by
 convention.
+
+## Callbacks that outlive a handoff
+
+A long job that reports back when it finishes (a CI wait, a benchmark, a
+scheduled check) must not carry a thread ID it read when it started. A move to
+another route, a transfer or a succession puts the loop on a new thread, and a
+callback written as `bb thread send thr_old_example …` then reaches a thread
+that no longer acts on it. On 2026-12-10 a lane's completion callback was
+stranded this way by a provider switch.
+
+Address the loop, and resolve its thread when the callback fires:
+
+```sh
+to=$(looptender registry current --loop 'example-app · release prep' --thread) &&
+  bb thread tell "$to" 'The benchmark finished; results are in the run storage.'
+```
+
+`--thread` prints the current thread's ID only when exactly one registered
+loop carries the work and it runs on one BB thread. Otherwise it prints nothing,
+writes why to stderr and exits 1, so the `&&` stops the message instead of
+sending it to a guessed thread. A callback that cannot resolve a thread keeps
+its result in a file for a person or the coordinator to find; it never falls
+back to the old ID.
+
+The options considered:
+
+1. **Resolve at fire time from the registry (chosen).** `registry current`
+   already follows handoffs, transfers, successions and successor
+   declarations, and refuses to guess. `--thread` makes it usable in one line.
+   It only reads; looptender still sends nothing.
+2. **Resolve from one loop's status** (`status -c CONFIG --json`,
+   `control.bbTarget`). This tracks moves within the loop, but it misses a
+   succession to a new loop, needs the configuration path, and needs a JSON
+   parser in the callback.
+3. **Looptender delivers the callback** (for example a `notify --loop`
+   command that messages the current owner). This is not built: looptender
+   never messages a conversation, and adding a sender is outside the
+   [engineering rules](../AGENTS.md#engineering).
+
+A lane that reports to its coordinator should address the coordinator's loop
+by name in the same way, not the parent thread ID it was started with.

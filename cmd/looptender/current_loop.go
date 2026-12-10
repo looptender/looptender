@@ -424,17 +424,18 @@ func registryCurrent(e env, args []string) int {
 	project := fs.String("project", "", "a project directory: the loops whose progress repositories include it")
 	loop := fs.String("loop", "", "a registered loop's name")
 	asJSON := fs.Bool("json", false, "print versioned JSON")
+	threadOnly := fs.Bool("thread", false, "print only the current loop's BB thread ID, for a script that messages whoever carries the work now; anything else exits 1 with the answer on stderr")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fs.SetOutput(e.stdout)
 			fs.PrintDefaults()
 			return exitOK
 		}
-		e.errf("usage: looptender registry current --project DIR | --loop NAME [--json]")
+		e.errf("usage: looptender registry current --project DIR | --loop NAME [--json | --thread]")
 		return exitUsage
 	}
-	if fs.NArg() != 0 || (*project == "") == (*loop == "") {
-		e.errf("usage: looptender registry current --project DIR | --loop NAME [--json]")
+	if fs.NArg() != 0 || (*project == "") == (*loop == "") || (*asJSON && *threadOnly) {
+		e.errf("usage: looptender registry current --project DIR | --loop NAME [--json | --thread]")
 		return exitUsage
 	}
 	out := currentOutput{SchemaVersion: 1, Loop: *loop}
@@ -464,11 +465,22 @@ func registryCurrent(e env, args []string) int {
 	} else if out.Project != "" && len(out.Unscoped) > 0 {
 		out.Text += fmt.Sprintf("  %d registered loop(s) list no progress repositories, so --project cannot see them, and one may be supervising this project too: %s. Check them with --loop NAME.\n", len(out.Unscoped), strings.Join(out.Unscoped, ", "))
 	}
-	if *asJSON {
+	switch {
+	case *threadOnly:
+		if out.Outcome != currentFound || len(out.Current) != 1 || out.Current[0].Thread == "" {
+			fmt.Fprint(e.stderr, out.Text)
+			if out.Outcome == currentFound {
+				fmt.Fprintln(e.stderr, "  No single BB thread carries the work now, so no thread ID is printed.")
+			}
+			return exitFailed
+		}
+		fmt.Fprintln(e.stdout, out.Current[0].Thread)
+		return exitOK
+	case *asJSON:
 		if json.NewEncoder(e.stdout).Encode(out) != nil {
 			return exitFailed
 		}
-	} else {
+	default:
 		fmt.Fprint(e.stdout, out.Text)
 	}
 	if out.Outcome != currentFound {
