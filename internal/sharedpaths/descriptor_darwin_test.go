@@ -38,7 +38,6 @@ func descriptorFixture(t *testing.T) (map[string]any, string) {
 }
 
 func TestSharedPathsDescriptorReadOnlyAndClosing(t *testing.T) {
-	t.Fatal("control: this job must fail")
 	for _, change := range []string{"none", "config", "control", "delete", "pending", "mode", "symlink"} {
 		t.Run(change, func(t *testing.T) {
 			v, root := descriptorFixture(t)
