@@ -57,7 +57,7 @@ def validate_linux_clock_qualification(text):
     assert not re.search(r'^        continue-on-error:', step, re.M), 'native Linux qualification cannot be optional'
 
 
-GO_CACHE_RESTORE = """        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+GO_CACHE_RESTORE = """        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/go-build
@@ -102,7 +102,15 @@ def validate_go_caches(text):
 def validate_cache_warm(warm, checks):
     trigger = warm.split('\npermissions:', 1)[0]
     assert 'schedule:' in trigger and 'workflow_dispatch:' in trigger, 'cache warming runs on a schedule and on request'
-    assert not re.search(r'^  (push|pull_request|merge_group):', trigger, re.M), 'cache warming must not run on code events'
+    assert not re.search(r'^  (push|pull_request|pull_request_target|merge_group|workflow_run|workflow_call|repository_dispatch):', trigger, re.M), 'cache warming must not run on code events'
+    assert re.fullmatch(r'\n  schedule:\n    - cron: "[^"]+"\n  workflow_dispatch:\n', trigger.split('\non:', 1)[1]), 'cache warming runs only on a schedule and on request'
+    workflow_permissions = warm.split('\npermissions:\n', 1)[1].split('\n\n', 1)[0]
+    assert workflow_permissions == '  contents: read', 'cache warming grants only contents: read by default'
+    jobs = dict(workflow_jobs(warm))
+    writers = [name for name, body in jobs.items() if re.search(r'^      actions: write$', body, re.M)]
+    assert writers == ['go'], 'only the Go warming job may write actions'
+    go_permissions = re.search(r'^    permissions:\n((?:      .*\n)+)', jobs['go'], re.M)
+    assert go_permissions and go_permissions[1] == '      contents: read\n      actions: write\n', 'the Go warming job needs only actions: write'
     steps = job_steps(dict(workflow_jobs(warm))['go'])
     restores = [s for s in steps if s.startswith('name: Restore the Go caches saved on main\n')]
     assert len(restores) == 1 and restores[0].endswith(GO_CACHE_RESTORE), 'cache warming must restore what checks restore'
@@ -262,6 +270,12 @@ class WorkflowTests(unittest.TestCase):
         save_key = "${{ github.run_id }}"
         for name, changed, reason in (
                 ('push', WARM.replace('  workflow_dispatch:\n', '  workflow_dispatch:\n  push:\n', 1), 'must not run on code events'),
+                ('pull_request_target', WARM.replace('  workflow_dispatch:\n', '  workflow_dispatch:\n  pull_request_target:\n', 1), 'must not run on code events'),
+                ('workflow_run', WARM.replace('  workflow_dispatch:\n', '  workflow_dispatch:\n  workflow_run:\n    workflows: [Checks]\n', 1), 'must not run on code events'),
+                ('other-event', WARM.replace('  workflow_dispatch:\n', '  workflow_dispatch:\n  issue_comment:\n', 1), 'only on a schedule and on request'),
+                ('workflow-write', WARM.replace('permissions:\n  contents: read\n', 'permissions:\n  contents: read\n  actions: write\n', 1), 'only contents: read by default'),
+                ('swift-write', WARM.replace('    runs-on: macos-26\n    permissions:\n      contents: read\n', '    runs-on: macos-26\n    permissions:\n      contents: read\n      actions: write\n', 1), 'only the Go warming job may write actions'),
+                ('go-extra', WARM.replace('      actions: write\n', '      actions: write\n      pull-requests: write\n', 1), 'needs only actions: write'),
                 ('key', WARM.replace(save_key, '${{ github.sha }}', 1), 'save under the key checks restore'),
                 ('fatal', WARM.replace('        continue-on-error: true\n', '', 1), 'cannot fail cache warming'),
                 ('unbounded', WARM.replace('        timeout-minutes: 10\n', '        timeout-minutes: 30\n', 1), 'its own step limit'),
