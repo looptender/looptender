@@ -1,6 +1,7 @@
 # Opt-in compact lifecycle and successor creation
 
-Status: **design for owner review; nothing here is implemented.** It answers two
+Status: **design decided by the owner on 2026-12-07 (see [Decisions](#decisions));
+implementation not started.** It answers two
 items in the [high-priority usage roadmap](../roadmap.md#high-priority-conserve-subscription-usage):
 the opt-in compact lifecycle contract and successor creation. It builds on, and
 does not replace, the [usage conservation design](context-efficiency.md), the
@@ -8,8 +9,8 @@ source-only [explicit compact helper](../../integrations/bb-plugin-keepgoing/ski
 the [context handoff proposal](../operations.md#context-handoff-proposal) and
 the existing [hand off to a new conversation](../fallbacks.md#hand-off-to-a-new-conversation)
 contract. Until a slice below is reviewed, merged and installed, the rules in
-AGENTS.md stand as written: looptender creates a conversation only for an
-opted-in usage-limit fallback, and asks no host to compact.
+AGENTS.md stand as written: looptender creates a conversation only in the cases
+AGENTS.md lists, and asks no host to compact.
 
 ## Starting point
 
@@ -42,10 +43,13 @@ handoff that is already allowed, not a new reason to hand off.
 | --- | --- | --- |
 | `off` | Nothing beyond today's context readings in `status`. | yes |
 | `observe` | Records natural compactions it sees in structured metadata and shows them in `status` and the dock. Sends nothing. | no |
-| `request` | May ask the host to compact the loop's own conversation, under every rule below. | no |
+| `request` | May ask the host to compact the loop's own conversation, under every rule below. Offered only on hosts without automatic compaction. | no |
 
-`observe` needs no grant: it reads only what a check already reads. `request`
-is enrollment and needs the person's grant.
+`observe` needs no grant: it reads only what a check already reads, and it
+ships first. `request` is enrollment, needs the person's grant, and is offered
+only where the [host matrix](#hosts-with-and-without-automatic-compaction)
+records `auto: no`. On a host that compacts on its own, looptender observes and
+never asks.
 
 ### When looptender would ask a host to compact
 
@@ -57,7 +61,7 @@ preview does today:
 | --- | --- |
 | `enrollment` | A current, unwithdrawn grant exists and every binding below still matches. |
 | `controls` | The loop is not stopped, paused, switched off, awaiting a person, completed, or in a transfer or succession. Stop and pause win on the next check, also between preparation and request. |
-| `host` | The target's host has a structured compact request **and** a structured completion signal this build recognises (see the [host matrix](#hosts-with-and-without-automatic-compaction)). |
+| `host` | The target's host records `auto: no` and has a structured compact request **and** a structured completion signal this build recognises (see the [host matrix](#hosts-with-and-without-automatic-compaction)). |
 | `identity` | The [pre-attempt identity checks](#pre-attempt-identity-checks) pass. |
 | `idle` | The last check saw the target idle after a turn: no queued or background work, no pending interaction, no error, limit wait or retry, and a complete lane listing with no lane active or awaiting input. |
 | `reading` | The latest context reading is current (no turn since it was taken, by `lastSentAt` and `turnEndSeenAt`) and at or above the loop's threshold. |
@@ -125,9 +129,9 @@ fencing.
 - A daily cap (UTC) and a lifetime cap per grant, both counted from journal
   reservations, which are written before the request and survive restarts and
   policy revisions.
-- Suggested starting values, for the owner to choose: 2 per day and 8 per
-  grant, with a 6-hour cooldown. These match the reset preview and the
-  helper's existing bounds; they are safety bounds, not a tuned cadence.
+- Starting values, as decided: 2 per day and 8 per grant, with a 6-hour
+  cooldown. These match the reset preview and the helper's existing bounds;
+  they are safety bounds, not a tuned cadence.
 - Reaching a cap defers with `cap_reached`; it is not an error and holds
   nothing.
 
@@ -140,8 +144,8 @@ shows no matching structured completion within a bounded wait, is `unknown`.
 - It holds **lifecycle authority only**: no further compact requests for this
   loop until a person reconciles it in the dock. The loop's ordinary wakes
   continue under the existing idle and queue checks, because the host queues
-  a wake behind a running compaction. Whether to hold the whole loop instead
-  is an open question below.
+  a wake behind a running compaction. The loop keeps working; it is not held
+  as a whole (decision 3).
 - Reconciliation reads structured metadata for a completion matching the
   attempt; a context drop or an idle status alone does not settle it.
 
@@ -171,12 +175,9 @@ structured shapes in fixtures:
 
 How the lifecycle uses it:
 
-- **Automatic compaction present (Claude Code).** The host is the primary
-  mechanism. `observe` is the recommended mode. `request` is useful only if
-  the person wants compaction at an idle boundary before the host's own
-  trigger, so it does not land mid-turn; the loop threshold must then be
-  below the host's, which looptender cannot verify while `threshold` is
-  unknown, so `status` says so. A natural compaction always defers a request.
+- **Automatic compaction present (Claude Code).** The host is the
+  mechanism. `observe` is the only mode offered beyond `off`; looptender
+  records natural compactions and never asks the host to compact.
 - **No automatic compaction, structured request available.** `request` is the
   only way the conversation is compacted without a person. The same rules
   apply.
@@ -184,11 +185,12 @@ How the lifecycle uses it:
   context-full error, the loop holds for a person with that reason. It does
   not fail over, change route or start a successor: a person may then ask for
   a successor under Part 2.
-- **`unknown`** is treated as `no` until a captured fixture shows the shape.
+- **`unknown`** offers `observe` only. `request` needs a captured fixture
+  showing `auto: no` and the request and completion shapes.
 
-The existing `propose_handoff_at_tokens` proposal stays status-only. On a host
-with `auto: yes` it proposes something the shared rules no longer want; see
-the open questions.
+The existing `propose_handoff_at_tokens` proposal stays status-only and is kept
+only for hosts with `auto: no` (decision 6). On a host that compacts on its
+own, context size is not a handoff reason, so `status` proposes nothing there.
 
 ## Part 2: successor creation
 
@@ -203,7 +205,7 @@ Only for the reasons the shared rules allow a handoff:
 | Trigger | Who starts it | Approval |
 | --- | --- | --- |
 | Usage limit | looptender, at a fallback handoff | Existing `bb.new_thread` opt-in; unchanged. |
-| Provider or model change | The coordinator declares it (a proposed `looptender successor --request` form) | Within a standing grant, no further click; outside it, a dock approval. |
+| Provider or model change | The coordinator declares it (a proposed `looptender successor --request` form) | Always a person's click in the dock, even under a standing grant. |
 | Person's request | The person, in the dock | The request is the person's action. |
 
 Never for context size, a refusal, a policy block, an account restriction, an
@@ -216,8 +218,11 @@ unknown outcome or a hold its own thread could not clear.
 - The grant names: allowed providers, models and efforts (each also inside the
   loop's `model_policy`), project and environment, permission mode (at most
   `accept-edits` unless the person picks higher in the dock), whether direct
-  lanes move, the creation cap (suggested 1 per day, 3 per grant) and spacing
+  lanes move, the creation cap (1 per day, 3 per grant, as decided) and spacing
   (at least 1 hour, as for `bb.new_thread`).
+- The grant bounds what a successor may be; it does not approve one. Every
+  provider or model change still needs a person's click in the dock
+  (decision 4).
 - Granting and widening use the dock with presence; withdrawing never prompts.
 
 ### One owner at every stage
@@ -229,13 +234,13 @@ latch, under the predecessor's tick and control locks.
 | Stage | Owner of the loop | What happens |
 | --- | --- | --- |
 | `requested` | predecessor thread | Request recorded with its trigger and source. |
-| `approved` | predecessor thread | Standing grant matched, or a person approved in the dock. |
+| `approved` | predecessor thread | Request inside the grant, and a person approved it in the dock (a person's own dock request is its approval). |
 | `reserved` | predecessor thread | Cap and spacing reserved; the predecessor's own `await-user` taken so nothing else is sent. |
 | `created` | predecessor thread | One `bb thread spawn` (or host equivalent), switched-off: no supervision send yet. |
 | `verified` | predecessor thread | Structured reads confirm the new thread's host, project, environment, provider, model and permission mode. |
 | `latched` | successor thread | `init --succeeds`-equivalent link and ownership move under locks; lanes moved and their ids recorded. |
 | `running` | successor thread | The successor loop's first check sends its first wake; supervision continues. |
-| `retired` | successor thread | Predecessor archived as a loop; its thread retitled and archived only after the checks below. |
+| `retired` | successor thread | Predecessor archived as a loop. Its thread is left to the BB plugin's handoff checklist; looptender does not touch it. |
 
 No stage has two owners, and no stage is skipped. The design does not assume
 one coordinator per project forever: ownership is per loop, so several loops
@@ -243,11 +248,11 @@ could later coexist for one project without changing this table.
 
 ### Supervision carried with no manual step
 
-The person does nothing after the grant or the dock request. The latch, the
-successor loop's start and the predecessor loop's archive run as one
+The person does nothing after the dock approval or the dock request. The
+latch, the successor loop's start and the predecessor loop's archive run as one
 looptender operation. This differs from today's `init --succeeds`, which
-leaves the new loop for a person to start: here the grant is the person's
-action, given in advance, so no separate resume is asked for.
+leaves the new loop for a person to start: here the dock click is the person's
+action, so no separate resume is asked for.
 
 What does not change:
 
@@ -275,23 +280,20 @@ pointers only (looptender opens none of these files):
 ### Person approval where authority moves
 
 The dock with presence is needed to: grant or widen a successor policy; accept
-a permission mode above `accept-edits`; approve a successor outside the grant;
-accept a predecessor hold (a person only, as today); and archive a predecessor
-thread whose lanes have uncommitted or unknown worktree state. Withdrawing a
-grant, cancelling a pending request and rejecting an approval never prompt.
+a permission mode above `accept-edits`; approve every provider or model change;
+and accept a predecessor hold (a person only, as today). Withdrawing a grant,
+cancelling a pending request and rejecting an approval never prompt.
 
 ### Retiring the predecessor
 
 - The predecessor **loop** is archived at the successor's first completed
   check, as succession does today.
-- The predecessor **thread** is retitled `retired` with a pointer to the
-  successor. Archiving it also archives its lanes and retires their worktrees,
-  so it waits for a clean check of every child worktree. Dirty or unknown
-  goes to the dock; there is no blanket archive.
-- Today AGENTS.md says looptender never modifies or archives the conversation
-  it leaves. Retitling and archiving the predecessor thread therefore needs
-  its own AGENTS.md change; until then the BB plugin's handoff checklist does
-  it, as now.
+- The predecessor **thread** stays with the BB plugin's handoff checklist,
+  as now (decision 5). The checklist retitles it `retired` with a pointer to
+  the successor and archives it only after a clean check of every child
+  worktree; there is no blanket archive.
+- looptender core never retitles, archives or messages the conversation it
+  leaves, as AGENTS.md says. This design needs no change to that rule.
 
 ### Failure and rollback
 
@@ -307,17 +309,18 @@ grant, cancelling a pending request and rejecting an approval never prompt.
 Before `latched`, rollback is the predecessor carrying on. After it, rollback
 is a person's transfer.
 
-### Proposed AGENTS.md wording, for the decision
+### Proposed AGENTS.md wording
 
-Not part of this PR's diff. When the owner approves a successor slice, the
-Engineering paragraph that says looptender creates a conversation "in exactly
-one case" would become:
+Not part of this PR's diff. When a successor slice is reviewed and merged,
+the Engineering paragraph that says looptender creates a conversation "in
+exactly four cases" would gain a fifth:
 
-> It creates a conversation in two cases: a handoff to a fallback candidate
-> that opted in with `bb.new_thread`, and a successor the loop's person opted
-> in to for a provider or model change or requested in the dock. Each is
-> capped per loop, spaced at least an hour apart, and holds on an unknown
-> outcome without retry. It never creates one for context size.
+> The fifth is a successor for a provider or model change, inside a
+> successor policy the loop's person granted in the dock and approved by a
+> person's click for each attempt, or requested by a person in the dock.
+> It is capped per loop and spaced at least an hour apart, and an unknown
+> outcome holds the predecessor for a person and is never retried. It is
+> never created for context size.
 
 ## Part 3: acceptance criteria and test plan
 
@@ -350,31 +353,35 @@ a pause).
 | S3 creation | One spawn per attempt with the reservation written first; an unknown spawn is never retried and leaves the predecessor owner; spacing and caps hold across restarts. |
 | S4 latch and lanes | Latch under the predecessor's locks; a held predecessor is refused; moved lane ids recorded; the successor starts with no person step. |
 | S5 brief | The brief carries the Cortex-first line once, the named pointers and no file contents. |
-| S6 retirement | The predecessor loop archives at the successor's first completed check; thread archive waits for clean child worktrees and sends dirty or unknown to the dock. |
+| S6 retirement | The predecessor loop archives at the successor's first completed check; looptender sends no retitle, archive or message to the predecessor thread. |
 | S7 failure table | One test per row of the failure table, including partial lane moves. |
 
 Failing controls to prove: retry an unknown spawn (S3 creates twice); latch
 without the hold check (S4 continues a refused predecessor); include memory
-contents in the brief (S5 fails on a fixture sentinel); archive without the
-worktree check (S6 archives a dirty fixture).
+contents in the brief (S5 fails on a fixture sentinel); retitle the
+predecessor thread from core (S6 sees a call on the stand-in bb).
 
 Live acceptance stays separate for every slice: an installed build, one real
 loop the owner names, and recorded evidence.
 
-## Part 4: open questions for the owner
+## Decisions
 
-1. **Modes.** Ship `observe` first and leave `request` for hosts without
-   automatic compaction, or offer `request` on Claude Code too?
-2. **Numbers.** Start at 2 compactions a day, 8 per grant, 6-hour cooldown;
-   successors 1 a day, 3 per grant, at least an hour apart?
-3. **Unknown compaction.** Hold only lifecycle authority (recommended), or
-   hold the whole loop?
-4. **Coordinator-declared successors.** Can a standing grant let a
-   coordinator start a provider or model change with no click, or should every
-   successor outside a usage limit be approved in the dock?
-5. **Predecessor thread.** Change AGENTS.md so looptender itself retitles and
-   archives the predecessor thread after the worktree check, or keep that in
-   the BB plugin's checklist?
-6. **Context handoff proposal.** Retire `propose_handoff_at_tokens`, or keep it
-   only for hosts with `auto: no`, now that context size is not a handoff
-   reason?
+The owner answered the six open questions on 2026-12-07 (00:43 UTC): "all as
+you suggest on 1-6". Recorded as:
+
+1. **Modes.** Observe compaction first. Offer `request` only on hosts without
+   automatic compaction.
+2. **Numbers.** Start as proposed: compactions 2 a day, 8 per grant, 6-hour
+   cooldown; successors 1 a day, 3 per grant, at least an hour apart.
+3. **Unknown compaction.** An unconfirmed compaction holds lifecycle authority
+   only; the loop keeps working.
+4. **Coordinator-declared successors.** No provider or model change without a
+   person's click in the dock, even under a standing grant.
+5. **Predecessor thread.** The BB plugin's handoff checklist keeps retitling
+   and archiving the predecessor thread; looptender core does not, and
+   AGENTS.md is unchanged on this point.
+6. **Context handoff proposal.** Keep `propose_handoff_at_tokens` only for
+   hosts without automatic compaction.
+
+These settle the design. Implementation has not started; each slice in Part 3
+still needs its own reviewed change, and live acceptance stays separate.
