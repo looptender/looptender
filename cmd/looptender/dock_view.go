@@ -80,6 +80,7 @@ type dockReport struct {
 	accountDefaultRouteOrder bool
 	accountReserves          map[string]int
 	accountCanReauth         map[string]bool
+	accountUpdating          map[string]dockAccountUpdating
 }
 
 type dockRoutesLine struct {

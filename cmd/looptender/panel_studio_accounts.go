@@ -26,6 +26,7 @@ const (
 	studioActionAccountReserve      = "set_account_reserve"
 	studioActionAccountRefreshQuota = "refresh_quota"
 	studioActionAccountReauth       = "reauth"
+	studioActionAccountReview       = panelAccountSelectionAction
 )
 
 var studioAccountTokenPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
@@ -113,7 +114,7 @@ func decodeStudioAccountRequest(body io.Reader, prepare bool) (studioAccountActi
 			}
 		}
 		return req, true
-	case studioActionAccountRefreshQuota, studioActionAccountReauth:
+	case studioActionAccountRefreshQuota, studioActionAccountReauth, studioActionAccountReview:
 		if prepare {
 			if !studioAccountTokenPattern.MatchString(req.Account) || req.Enabled != nil || len(req.IDs) > 0 || req.ReservePercent != nil {
 				return studioAccountActionRequest{}, false
@@ -220,6 +221,8 @@ func studioAccountCLICommand(action string, entry accounts.Entry) (string, strin
 		case "claude-code":
 			cmd = cli + " auth login"
 		}
+	case studioActionAccountReview:
+		cmd = "none; the provider is not queried"
 	}
 	return cli, cmd
 }
@@ -236,15 +239,33 @@ func studioAccountCLISummary(action string, entry accounts.Entry) string {
 	if action == studioActionAccountReauth {
 		return fmt.Sprintf("Start isolated sign-in for %s (%s · %s, %s).", entry.Label, provider, cmd, entry.Mode)
 	}
+	if action == studioActionAccountReview {
+		return fmt.Sprintf("Review the selection for %s (%s, %s) in this Studio's environment.", entry.Label, provider, entry.Mode)
+	}
 	return fmt.Sprintf("Refresh read-only quota for %s (%s · %s, %s).", entry.Label, provider, cmd, entry.Mode)
+}
+
+func studioAccountReviewDetails(entry accounts.Entry) []dockText {
+	cli, _ := studioAccountCLICommand(studioActionAccountReview, entry)
+	lines := []dockText{
+		txt("Rebinds this unchanged selection to this Studio's startup environment. That environment may authenticate differently from another terminal; account identity is not verified."),
+		txt("Provider and label stay: " + studioProviderName(entry.Provider) + " · " + entry.Label + " (" + entry.Mode + ")."),
+	}
+	if entry.Mode != "externally_managed" {
+		lines = append(lines, txt("Program, working directory and account directory stay as selected: "+cli+"."))
+	}
+	return append(lines, txt("Creates a new selection revision and clears previous login and plan observations. No provider is queried and quota is not refreshed; review that read separately afterward."))
 }
 
 func (c *panelChanges) prepareStudioAccountCLI(session, action, accountID, handle string, entry accounts.Entry) panelChangeReply {
 	who := c.studioAccountWho(session)
 	var inner panelChangeReply
-	if action == studioActionAccountRefreshQuota {
+	switch action {
+	case studioActionAccountRefreshQuota:
 		inner = c.prepareAccountQuota(session, accountID)
-	} else {
+	case studioActionAccountReview:
+		inner = c.prepareAccountSelection(session, accountID)
+	default:
 		inner = c.prepareAccountConnect(session, accountID)
 	}
 	if inner.Preview == nil {
@@ -263,6 +284,9 @@ func (c *panelChanges) prepareStudioAccountCLI(session, action, accountID, handl
 	inner.Preview.Key = handle
 	inner.Preview.Summary = studioAccountCLISummary(action, entry)
 	inner.Preview.Details = inner.Preview.Lines
+	if action == studioActionAccountReview {
+		inner.Preview.Details = studioAccountReviewDetails(entry)
+	}
 	inner.Preview.Lines = []dockText{contextLine}
 	return inner
 }
@@ -346,7 +370,7 @@ func (c *panelChanges) serveStudioAccounts(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "refused", http.StatusBadRequest)
 		return
 	}
-	strictPersonAction := req.Action == studioActionAccountRefreshQuota || req.Action == studioActionAccountReauth
+	strictPersonAction := req.Action == studioActionAccountRefreshQuota || req.Action == studioActionAccountReauth || req.Action == studioActionAccountReview
 	var reply panelChangeReply
 	if step == "prepare" {
 		value, want := r.Header.Get(panelFormHeader), c.prepareValue(session)
@@ -356,7 +380,7 @@ func (c *panelChanges) serveStudioAccounts(w http.ResponseWriter, r *http.Reques
 		}
 		if strictPersonAction {
 			if c.studioAccountWho(session).Caller != "person" {
-				http.Error(w, c.studioStrictPersonRefusal(session, "Only a person's local Studio session can refresh account quota or re-authenticate an account."), http.StatusForbidden)
+				http.Error(w, c.studioStrictPersonRefusal(session, "Only a person's local Studio session can refresh account quota, review a selection or re-authenticate an account."), http.StatusForbidden)
 				return
 			}
 			accountID, handle, entry, status, msg := c.resolveStudioAccount(req.Account)
@@ -374,7 +398,7 @@ func (c *panelChanges) serveStudioAccounts(w http.ResponseWriter, r *http.Reques
 		}
 	} else {
 		if strictPersonAction && c.studioAccountWho(session).Caller != "person" {
-			http.Error(w, c.studioStrictPersonRefusal(session, "Only a person's local Studio session can refresh account quota or re-authenticate an account."), http.StatusForbidden)
+			http.Error(w, c.studioStrictPersonRefusal(session, "Only a person's local Studio session can refresh account quota, review a selection or re-authenticate an account."), http.StatusForbidden)
 			return
 		}
 		reply = c.confirmStudioAccount(session, req.Action, r.Header.Get(panelFormHeader))
@@ -732,6 +756,17 @@ func (c *panelChanges) confirmStudioAccount(session, action, value string) panel
 			return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This quota review expired, changed, or was already used. Review again.", Retry: true}}
 		}
 		return c.executeAccountQuota(review.accountID, f.quota)
+
+	case studioActionAccountReview:
+		if !person {
+			return c.studioNonPersonRefused(session, "Only a person's local Studio session can review a selection. Nothing was updated.")
+		}
+		if f.selection == nil {
+			return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This selection review expired, changed, or was already used. Review again.", Retry: true}}
+		}
+		f.key, f.action = review.accountID, panelAccountSelectionAction
+		c.keep(value, f)
+		return c.confirmAccountSelection(session, review.accountID, value)
 
 	case studioActionAccountReauth:
 		if !person {

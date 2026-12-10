@@ -183,21 +183,23 @@ type studioWindow struct {
 }
 
 type studioAccount struct {
-	ID                string         `json:"id,omitempty"`
-	Label             string         `json:"label"`
-	Provider          string         `json:"provider"`
-	ProviderName      string         `json:"providerName"`
-	State             string         `json:"state"`
-	Text              string         `json:"text,omitempty"`
-	Freshness         string         `json:"freshness,omitempty"`
-	ObservedAt        *time.Time     `json:"observedAt,omitempty"`
-	FailedRefreshAt   *time.Time     `json:"failedRefreshAt,omitempty"`
-	FailedRefreshText string         `json:"failedRefreshText,omitempty"`
-	Loops             []string       `json:"loops"`
-	Warning           string         `json:"warning,omitempty"`
-	ReservePercent    int            `json:"reservePercent,omitempty"`
-	CanReauth         bool           `json:"canReauth"`
-	Windows           []studioWindow `json:"windows"`
+	ID                string               `json:"id,omitempty"`
+	Label             string               `json:"label"`
+	Provider          string               `json:"provider"`
+	ProviderName      string               `json:"providerName"`
+	State             string               `json:"state"`
+	Text              string               `json:"text,omitempty"`
+	Freshness         string               `json:"freshness,omitempty"`
+	ObservedAt        *time.Time           `json:"observedAt,omitempty"`
+	FailedRefreshAt   *time.Time           `json:"failedRefreshAt,omitempty"`
+	FailedRefreshText string               `json:"failedRefreshText,omitempty"`
+	Loops             []string             `json:"loops"`
+	Warning           string               `json:"warning,omitempty"`
+	ReservePercent    int                  `json:"reservePercent,omitempty"`
+	CanReauth         bool                 `json:"canReauth"`
+	Updates           studioAccountUpdates `json:"updates"`
+	Stale             bool                 `json:"stale,omitempty"`
+	Windows           []studioWindow       `json:"windows"`
 }
 
 type studioAccounts struct {
@@ -443,7 +445,7 @@ func studioCan(can []string) []string {
 func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	out := studioSnapshot{SchemaVersion: studioSchemaVersion, ReadAt: r.ReadAt, Complete: r.Complete, Build: build,
 		NeedsYou: []studioNeed{}, Loops: []studioLoop{}}
-	out.Accounts = studioAccountsOf(r.AccountUse, r.accountOrder, r.accountDefaultRouteOrder, r.accountReserves, r.accountCanReauth)
+	out.Accounts = studioAccountsOf(r.AccountUse, r.accountOrder, r.accountDefaultRouteOrder, r.accountReserves, r.accountCanReauth, r.accountUpdating, r.ReadAt)
 	accountOf := map[string]string{}
 	basisOf := map[string]string{}
 	for _, a := range r.AccountUse {
@@ -580,7 +582,7 @@ func studioLoopRouteCan(l dockLoop) []string {
 	return nil
 }
 
-func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRouteOrder bool, reserves map[string]int, canReauth map[string]bool) studioAccounts {
+func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRouteOrder bool, reserves map[string]int, canReauth map[string]bool, updating map[string]dockAccountUpdating, now time.Time) studioAccounts {
 	out := studioAccounts{State: "unavailable", DefaultRouteOrder: defaultRouteOrder, Items: []studioAccount{}}
 	if uses == nil {
 		return out
@@ -631,6 +633,8 @@ func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRoute
 			row.Warning = a.Warning.Text
 		}
 		row.Windows = studioWindowsOf(a.Windows, a.QuotaState == "reported")
+		row.Updates = studioAccountUpdatesFor(a, updating, canReauth)
+		row.Stale = studioReadingStale(a.ReadAt, row.Updates, now)
 		out.Items = append(out.Items, row)
 	}
 	return out

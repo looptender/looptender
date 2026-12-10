@@ -1,0 +1,99 @@
+package main
+
+import (
+	"testing"
+	"time"
+
+	"github.com/looptender/looptender/internal/accounts"
+	"github.com/looptender/looptender/internal/accountuse"
+)
+
+func TestStudioUpdatesOf(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		u         *accounts.UsageUpdating
+		status    accounts.Status
+		canReauth bool
+		state     string
+		reason    string
+		label     string
+		action    string
+	}{
+		{"no record", nil, accounts.Status{}, false, "unknown", "", "", ""},
+		{"reads running", &accounts.UsageUpdating{State: "enabled"}, accounts.Status{}, false, "running", "", "", ""},
+		{"granted, not started", &accounts.UsageUpdating{State: "default_pending"}, accounts.Status{}, false, "starting", "", "", ""},
+		{"failed read, retrying", &accounts.UsageUpdating{State: "backoff"}, accounts.Status{}, false, "retrying", "read_failed", "last read failed", ""},
+		{"CLI gives no quota, retrying", &accounts.UsageUpdating{State: "backoff", Reason: "quota_unavailable"}, accounts.Status{}, false, "retrying", "quota_unavailable", "no quota from the CLI", ""},
+		{"menu and panel closed", &accounts.UsageUpdating{State: "waiting"}, accounts.Status{}, false, "not_running", "scheduler_not_running", "menu and panel closed", ""},
+		{"stopped after failures", &accounts.UsageUpdating{State: "stopped", Reason: "timeout"}, accounts.Status{}, false, "not_running", "timeout", "stopped after failed reads", "refresh_quota"},
+		{"paused, program gone", &accounts.UsageUpdating{State: "paused", Reason: "program_missing"}, accounts.Status{State: "signed_in"}, false, "not_running", "program_missing", "program missing", ""},
+		{"paused, selection changed", &accounts.UsageUpdating{State: "paused"}, accounts.Status{}, false, "not_running", "selection_changed", "selection changed", ""},
+		{"needs review", &accounts.UsageUpdating{State: "off", Reason: "needs_review"}, accounts.Status{State: "needs_review", Action: "review_selection"}, false, "not_running", "needs_review", "review needed", "review_selection"},
+		{"not signed in, sign-in available", &accounts.UsageUpdating{State: "off", Reason: "not_signed_in"}, accounts.Status{}, true, "not_running", "not_signed_in", "not signed in", "reauth"},
+		{"not signed in, no isolated sign-in", &accounts.UsageUpdating{State: "off", Reason: "not_signed_in"}, accounts.Status{}, false, "not_running", "not_signed_in", "not signed in", ""},
+		{"turned off by a person", &accounts.UsageUpdating{State: "off", Reason: "account_off"}, accounts.Status{}, false, "off", "account_off", "turned off", ""},
+		{"no reader", &accounts.UsageUpdating{State: "off", Reason: "no_usage_reader"}, accounts.Status{}, false, "none", "no_usage_reader", "no usage reading", ""},
+		{"settings unreadable", &accounts.UsageUpdating{State: "unavailable"}, accounts.Status{}, false, "not_running", "settings_unavailable", "settings unavailable", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := studioUpdatesOf(c.u, c.status, c.canReauth)
+			if got.State != c.state || got.Reason != c.reason || got.Label != c.label || got.Action != c.action {
+				t.Fatalf("got %+v", got)
+			}
+		})
+	}
+}
+
+func TestStudioReadingStale(t *testing.T) {
+	now := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
+	at := func(d time.Duration) *time.Time { v := now.Add(-d); return &v }
+	running := studioAccountUpdates{State: studioUpdatesRunning}
+	stopped := studioAccountUpdates{State: studioUpdatesNotRunning}
+	for _, c := range []struct {
+		name     string
+		observed *time.Time
+		updates  studioAccountUpdates
+		want     bool
+	}{
+		{"no reading", nil, stopped, false},
+		{"recent, updating", at(5 * time.Minute), running, false},
+		{"at the threshold, updating", at(studioReadingStaleAfter), running, false},
+		{"past the threshold, updating", at(studioReadingStaleAfter + time.Second), running, true},
+		{"recent, not updating", at(time.Minute), stopped, true},
+		{"recent, updates off", at(time.Minute), studioAccountUpdates{State: studioUpdatesOff}, true},
+		{"recent, update state unknown", at(time.Minute), studioAccountUpdates{State: studioUpdatesUnknown}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := studioReadingStale(c.observed, c.updates, now); got != c.want {
+				t.Fatalf("stale = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestStudioAccountsOfMarksStaleReadings(t *testing.T) {
+	now := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
+	read := now.Add(-time.Hour)
+	recent := now.Add(-5 * time.Minute)
+	uses := []accountuse.AccountUse{
+		{Handle: "a1", Label: "claude-a", Provider: "claude-code", QuotaState: "reported", ReadAt: &read, Entries: []accountuse.AccountRef{{Handle: "a1"}},
+			Windows: []accountuse.WindowUse{{Name: "week", Kind: "weekly", UsedPercent: 100}}},
+		{Handle: "a2", Label: "codex-b", Provider: "codex", QuotaState: "reported", ReadAt: &recent, Entries: []accountuse.AccountRef{{Handle: "a2"}},
+			Windows: []accountuse.WindowUse{{Name: "5h", Kind: "five_hour", UsedPercent: 40}}},
+	}
+	updating := map[string]dockAccountUpdating{
+		"a1": {updating: &accounts.UsageUpdating{State: "paused", Reason: "program_missing"}, status: accounts.Status{State: "signed_in"}},
+		"a2": {updating: &accounts.UsageUpdating{State: "enabled"}},
+	}
+	got := studioAccountsOf(uses, nil, false, nil, nil, updating, now)
+	if len(got.Items) != 2 {
+		t.Fatalf("items = %+v", got.Items)
+	}
+	a, b := got.Items[0], got.Items[1]
+	if !a.Stale || a.Updates.State != "not_running" || a.Updates.Label != "program missing" {
+		t.Fatalf("frozen reading = %+v", a)
+	}
+	if b.Stale || b.Updates.State != "running" {
+		t.Fatalf("current reading = %+v", b)
+	}
+}
