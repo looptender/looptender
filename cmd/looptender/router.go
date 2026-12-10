@@ -107,6 +107,10 @@ func routerRetryCommand(e env, args []string) int {
 		e.errf("usage: router retry [--account LABEL] [--dir DIR]")
 		return exitUsage
 	}
+	if supervisedCaller() {
+		e.errf("router: refused inside a supervised session or BB thread; a person runs `looptender router retry` from an ordinary terminal")
+		return exitFailed
+	}
 	dir, err := resolveRouterDir(*dirFlag)
 	if err != nil {
 		e.errf("router: cannot resolve state directory")
@@ -253,6 +257,7 @@ func routerOnCommand(e env, args []string) int {
 	frontURL := fs.String("front-url", "", "loopback URL of the running front (for example http://127.0.0.1:PORT)")
 	useTLS := fs.Bool("tls", false, "include front-cert.pem from the router directory in pointed settings")
 	allowUnstarted := fs.Bool("allow-unstarted", false, "enable even when the router socket is not currently answering")
+	accountsFlag := fs.String("accounts", "", "accounts catalog whose Claude Code subscriptions form the router's set when none is chosen yet (default: the service's, else the default catalog)")
 	claudeDir := fs.String("claude-dir", "", "Claude Code directory whose sessions are switched (default ~/.claude, the one BB's Claude threads use)")
 	var settingsFiles stringListFlag
 	fs.Var(&settingsFiles, "settings", "settings file to point at the front (repeatable)")
@@ -398,8 +403,13 @@ func routerOnCommand(e env, args []string) int {
 	}
 	nextState, _ := readRouterState(dir)
 	nextState.Enabled = true
-	if plan != nil && nextState.Accounts == nil {
-		nextState.Accounts = plan.IDs
+	var setNote string
+	if nextState.Accounts == nil {
+		if plan != nil {
+			nextState.Accounts = plan.IDs
+		} else {
+			nextState.Accounts, setNote = routerSetFromCatalog(dir, *accountsFlag)
+		}
 	}
 	if err := writePrivateJSON(filepath.Join(dir, routerStateFileName), nextState); err != nil {
 		rollback()
@@ -409,6 +419,9 @@ func routerOnCommand(e env, args []string) int {
 
 	fmt.Fprintln(e.stdout, routerPlanTermsLine)
 	fmt.Fprintf(e.stdout, "router: on (%d pointed)\n", len(ps.Entries))
+	if setNote != "" {
+		fmt.Fprintln(e.stdout, setNote)
+	}
 	if plan != nil {
 		fmt.Fprintf(e.stdout, "Subscription switching is on for Claude Code sessions that use %s, including BB's Claude threads. New sessions are covered; sessions already running are covered after they restart.\n", plan.ClaudeDir)
 		fmt.Fprintf(e.stdout, "Order: %s. Turn it off with `looptender router off`.\n", strings.Join(plan.Order, ", "))

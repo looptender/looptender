@@ -54,6 +54,7 @@ type panelStudioAccountReview struct {
 	routeReq          *routeChangeRequest
 	routeLoopAffected int
 	switchingOn       bool
+	switchingKey      string
 }
 
 type panelStudioLoopRouteReview struct {
@@ -497,11 +498,12 @@ func (c *panelChanges) prepareStudioAccount(session string, req studioAccountAct
 			return c.studioNonPersonRefused(session, "Only a person can turn subscription switching on or off. Nothing was changed.")
 		}
 		want := *req.Enabled
-		plan, outcome, refusal := routerSwitchingPrepare(c.readerContext(), c.reader.routerDir, want)
+		plan, outcome, refusal, key := routerSwitchingPrepare(c.readerContext(), c.reader.routerDir, want)
 		if refusal != "" {
 			return panelChangeReply{Result: &panelResult{Outcome: outcome, Text: refusal}}
 		}
 		review.switchingOn = want
+		review.switchingKey = key
 		if want {
 			title, confirm = "Turn on subscription switching?", "Turn on"
 		} else {
@@ -663,12 +665,9 @@ func (c *panelChanges) confirmStudioAccount(session, action, value string) panel
 		if !person {
 			return c.studioNonPersonRefused(session, "Only a person can turn subscription switching on or off. Nothing was changed.")
 		}
-		text, ok := routerSwitchingApply(c.readerContext(), c.reader.routerDir, review.switchingOn)
+		text, outcome := routerSwitchingApply(c.readerContext(), c.reader.routerDir, review.switchingOn, review.switchingKey)
 		c.reader.forget()
-		if !ok {
-			return studioAccountRefused(text)
-		}
-		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: text}}
+		return panelChangeReply{Result: &panelResult{Outcome: outcome, Text: text, Retry: outcome == "review_again"}}
 	case studioActionDefaultRouteOrder:
 		if !person {
 			return c.studioNonPersonRefused(session, "Only a person can change whether Accounts order drives the default route order. Nothing was changed.")

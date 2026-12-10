@@ -88,6 +88,23 @@ func TestStudioSubscriptionSwitching(t *testing.T) {
 	w.h.changes.caller = ""
 	w.h.changes.personSession = func(string) bool { return true }
 
+	stale := prepare(true)
+	if stale.Preview == nil {
+		t.Fatalf("prepare on: %+v", stale.Result)
+	}
+	if err := writePrivateJSON(filepath.Join(h.routerDir, routerStateFileName), routerStateFile{Accounts: []string{main.id}}); err != nil {
+		t.Fatal(err)
+	}
+	if c := confirm(stale.Preview.Form); c.Result.Outcome != "review_again" {
+		t.Fatalf("confirm after the order changed: %+v", c.Result)
+	}
+	if _, err := os.Stat(filepath.Join(main.dir, "settings.json")); !os.IsNotExist(err) {
+		t.Fatal("a stale review changed a settings file")
+	}
+	if err := writePrivateJSON(filepath.Join(h.routerDir, routerStateFileName), routerStateFile{}); err != nil {
+		t.Fatal(err)
+	}
+
 	r := prepare(true)
 	if r.Preview == nil || !strings.Contains(strings.Join(dockLineTexts(r.Preview.Lines), " "), routerPlanTermsLine) {
 		t.Fatalf("prepare on: %+v %+v", r.Preview, r.Result)

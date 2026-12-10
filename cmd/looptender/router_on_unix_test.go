@@ -118,9 +118,6 @@ func TestRouterOnOneStep(t *testing.T) {
 }
 
 func TestRouterPicksUpNewlyConnectedSubscription(t *testing.T) {
-	prev := routerCatalogPoll
-	routerCatalogPoll = 20 * time.Millisecond
-	t.Cleanup(func() { routerCatalogPoll = prev })
 	home := claudeSub{id: "0123456789abcdef0123456789abcdef", label: "main", account: "11111111-2222-4333-8444-555555555555", token: "sk-ant-oat01-fictional-main"}
 	h := newClaudeRouterHarness(t, home)
 	home = h.subs[0]
@@ -153,13 +150,23 @@ func TestRouterPicksUpNewlyConnectedSubscription(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for i := 0; i < 10; i++ {
+		sendTurn(t, baseURL, secret, home.token, home.account, "77777777-2222-4333-8444-555555555555")
+		time.Sleep(40 * time.Millisecond)
+	}
+	if h.up.Served(spareToken) != 0 {
+		t.Fatal("a subscription added to the catalog was used without being added to the router's set")
+	}
+	if code, out, errOut := runRouterCLI(t, "account", "add", "--account", "spare", "--dir", h.routerDir, "--accounts", h.accountsDir); code != exitOK {
+		t.Fatalf("account add: %d %q %q", code, out, errOut)
+	}
 	deadline := time.Now().Add(5 * time.Second)
 	for h.up.Served(spareToken) == 0 && time.Now().Before(deadline) {
-		sendTurn(t, baseURL, secret, home.token, home.account, "77777777-2222-4333-8444-555555555555")
+		sendTurn(t, baseURL, secret, home.token, home.account, "78787878-2222-4333-8444-555555555555")
 		time.Sleep(50 * time.Millisecond)
 	}
 	if h.up.Served(spareToken) == 0 {
-		t.Fatal("a subscription connected while the router ran was never used")
+		t.Fatal("a subscription added to the router's set while the router ran was never used")
 	}
 	runRouterCLI(t, "off", "--dir", h.routerDir)
 }
@@ -180,8 +187,13 @@ func TestRouterSetIsTheOptIn(t *testing.T) {
 	acct := func(args ...string) (int, string, string) {
 		return runRouterCLI(t, append(append([]string{"account"}, args...), "--dir", h.routerDir, "--accounts", h.accountsDir)...)
 	}
-	if code, out, _ := acct("list"); code != exitOK || !strings.Contains(out, "not chosen yet") {
+	if code, out, _ := acct("list"); code != exitOK || !strings.Contains(out, "router set: empty") || !strings.Contains(out, "main: out") {
 		t.Fatalf("list: %d %q", code, out)
+	}
+	for _, label := range []string{"main", "spare", "third"} {
+		if code, _, errOut := acct("add", "--account", label); code != exitOK {
+			t.Fatalf("add %s: %d %q", label, code, errOut)
+		}
 	}
 	if code, out, errOut := acct("remove", "--account", "spare"); code != exitOK || !strings.Contains(out, "spare is out") {
 		t.Fatalf("remove: %d %q %q", code, out, errOut)
@@ -224,11 +236,11 @@ func TestRouterJoinAfterConnect(t *testing.T) {
 	if err := writePrivateJSON(filepath.Join(dir, routerStateFileName), routerStateFile{Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	if got := routerJoinIn(dir, "new", login.ProviderClaude); !strings.Contains(got, "will use it") {
+	if got := routerJoinIn(dir, "new", login.ProviderClaude); !strings.Contains(got, "will use it") || !strings.Contains(got, routerPlanTermsLine) {
 		t.Fatalf("no set: %q", got)
 	}
-	if st, _ := readRouterState(dir); st.Accounts != nil {
-		t.Fatalf("a set was chosen for the person: %+v", st)
+	if st, _ := readRouterState(dir); strings.Join(st.Accounts, ",") != "new" {
+		t.Fatalf("set after connect with none chosen = %v", st.Accounts)
 	}
 	if err := writePrivateJSON(filepath.Join(dir, routerStateFileName), routerStateFile{Enabled: true, Accounts: []string{"a"}}); err != nil {
 		t.Fatal(err)

@@ -17,10 +17,10 @@ func routerJoinAfterConnect(_, _ string) string { return "" }
 
 func routerSwitchingSummary(_ context.Context, _ string) *studioSwitching { return nil }
 
-func routerSwitchingPrepare(_ context.Context, _ string, _ bool) ([]string, string, string) {
-	return nil, "refused", "Subscription switching is not supported on this system yet. Nothing was changed."
+func routerSwitchingPrepare(_ context.Context, _ string, _ bool) ([]string, string, string, string) {
+	return nil, "refused", "Subscription switching is not supported on this system yet. Nothing was changed.", ""
 }
 
-func routerSwitchingApply(_ context.Context, _ string, _ bool) (string, bool) {
-	return "Subscription switching is not supported on this system yet. Nothing was changed.", false
+func routerSwitchingApply(_ context.Context, _ string, _ bool, _ string) (string, string) {
+	return "Subscription switching is not supported on this system yet. Nothing was changed.", "refused"
 }

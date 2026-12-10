@@ -42,7 +42,7 @@ func routerSwitchingSummary(ctx context.Context, routerDir string) *studioSwitch
 		if in.Catalog == nil {
 			return nil
 		}
-		if _, _, all := routerSubscriptions(*in.Catalog, nil); len(all) == 0 {
+		if len(routerAllEntries(*in.Catalog)) == 0 {
 			return nil
 		}
 	}
@@ -77,10 +77,14 @@ func routerSwitchingSummary(ctx context.Context, routerDir string) *studioSwitch
 	return out
 }
 
-func routerSwitchingPrepare(ctx context.Context, routerDir string, want bool) ([]string, string, string) {
+func routerPlanKey(p routerOnPlan) string {
+	return p.Settings + "\x00" + p.FrontURL + "\x00" + strings.Join(p.IDs, ",")
+}
+
+func routerSwitchingPrepare(ctx context.Context, routerDir string, want bool) ([]string, string, string, string) {
 	dir, in, st, ps := routerSwitchingInputs(routerDir)
 	if dir == "" {
-		return nil, "refused", "The router's directory cannot be found. Nothing was changed."
+		return nil, "refused", "The router's directory cannot be found. Nothing was changed.", ""
 	}
 	on := st.Enabled && ps != nil && len(ps.Entries) > 0
 	if on == want {
@@ -88,30 +92,36 @@ func routerSwitchingPrepare(ctx context.Context, routerDir string, want bool) ([
 		if want {
 			state = "on"
 		}
-		return nil, "unchanged", "Subscription switching is already " + state + ". Nothing was changed."
+		return nil, "unchanged", "Subscription switching is already " + state + ". Nothing was changed.", ""
 	}
 	if !want {
 		return []string{
 			"Claude Code sessions go back to their own subscription at once: the pointer in their settings is rewritten to the provider's own address.",
 			"Running sessions that started while it was on stay on their own login; nothing is cut.",
-		}, "", ""
+		}, "", "", ""
 	}
 	plan, refusal := planRouterOn(in)
 	if refusal != "" {
-		return nil, "refused", "Not turned on: " + refusal + ". Nothing was changed."
+		return nil, "refused", "Not turned on: " + refusal + ". Nothing was changed.", ""
 	}
 	if !routerFrontAnswers(ctx, plan.FrontURL, filepath.Join(dir, routerFrontCertName)) {
-		return nil, "refused", "Not turned on: the router service is installed but its front does not answer at " + plan.FrontURL + ". Check it with `looptender router service status`. Nothing was changed."
+		return nil, "refused", "Not turned on: the router service is installed but its front does not answer at " + plan.FrontURL + ". Check it with `looptender router service status`. Nothing was changed.", ""
 	}
 	return []string{
 		"Points " + plan.Settings + " at the local router, so Claude Code sessions that use " + plan.ClaudeDir + ", including BB's Claude threads, continue on the next subscription with room when theirs is at a limit.",
 		"Order: " + strings.Join(plan.Order, ", ") + ". New sessions are covered; sessions already running are covered after they restart.",
 		"A refusal, a policy block or an account restriction never moves a session.",
 		routerPlanTermsLine,
-	}, "", ""
+	}, "", "", routerPlanKey(plan)
 }
 
-func routerSwitchingApply(ctx context.Context, routerDir string, want bool) (string, bool) {
+func routerSwitchingApply(ctx context.Context, routerDir string, want bool, key string) (string, string) {
+	if want {
+		_, in, _, _ := routerSwitchingInputs(routerDir)
+		if plan, refusal := planRouterOn(in); refusal != "" || routerPlanKey(plan) != key {
+			return "The subscriptions, their order or the router changed since this review. Review again; nothing was changed.", "review_again"
+		}
+	}
 	var out, errOut bytes.Buffer
 	e := env{ctx: ctx, stdout: &out, stderr: &errOut}
 	args := []string{}
@@ -130,10 +140,10 @@ func routerSwitchingApply(ctx context.Context, routerDir string, want bool) (str
 		if msg == "" {
 			msg = "the router command failed"
 		}
-		return "Not changed: " + msg, false
+		return "Not changed: " + msg, "refused"
 	}
 	if want {
-		return "Subscription switching is on. Turn it off here or with `looptender router off`.", true
+		return "Subscription switching is on. Turn it off here or with `looptender router off`.", "done"
 	}
-	return "Subscription switching is off. Sessions use their own subscription.", true
+	return "Subscription switching is off. Sessions use their own subscription.", "done"
 }

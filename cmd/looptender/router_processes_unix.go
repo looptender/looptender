@@ -21,8 +21,6 @@ import (
 
 const routerFrontCertName = "front-cert.pem"
 
-var routerCatalogPoll = 5 * time.Second
-
 func routerRunCommand(e env, args []string) int {
 	fs := flag.NewFlagSet("__router-run", flag.ContinueOnError)
 	fs.SetOutput(e.stderr)
@@ -34,7 +32,7 @@ func routerRunCommand(e env, args []string) int {
 	}
 	var cat *accounts.File
 	watch := &catalogWatch{files: []string{filepath.Join(*accountsDir, accounts.FileName), filepath.Join(*accountsDir, accounts.OrderFileName), filepath.Join(*dir, routerStateFileName)}}
-	var set []string
+	set := []string{}
 	if *accountsDir != "" {
 		watch.changed()
 		f, err := loadRouterCatalog(*accountsDir)
@@ -44,31 +42,22 @@ func routerRunCommand(e env, args []string) int {
 		}
 		cat = &f
 		if st, err := readRouterState(*dir); err == nil {
-			set = st.Accounts
+			set = append(set, st.Accounts...)
 		}
 	}
 	home, _ := os.UserHomeDir()
 	handler := buildRouterHandler(*dir, cat, set, home)
 	if cat != nil {
-		go func() {
-			t := time.NewTicker(routerCatalogPoll)
-			defer t.Stop()
-			for {
-				select {
-				case <-e.ctx.Done():
-					return
-				case <-t.C:
-					if !watch.changed() {
-						continue
-					}
-					f, err := loadRouterCatalog(*accountsDir)
-					st, serr := readRouterState(*dir)
-					if err == nil && serr == nil {
-						handler.update(f, st.Accounts)
-					}
-				}
+		handler.refresh = func() {
+			if !watch.changed() {
+				return
 			}
-		}()
+			f, err := loadRouterCatalog(*accountsDir)
+			st, serr := readRouterState(*dir)
+			if err == nil && serr == nil {
+				handler.update(f, append([]string{}, st.Accounts...))
+			}
+		}
 	}
 	srv, err := channel.Listen(*dir)
 	if err != nil {

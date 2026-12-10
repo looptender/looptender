@@ -36,9 +36,27 @@ type routerHandler struct {
 
 	mu      sync.Mutex
 	entries []accounts.Entry
+
+	refreshMu sync.Mutex
+	refresh   func()
+}
+
+func (h *routerHandler) fresh() {
+	if h.refresh == nil {
+		return
+	}
+	h.refreshMu.Lock()
+	defer h.refreshMu.Unlock()
+	h.refresh()
+}
+
+func (h *routerHandler) Decide(ctx context.Context, ask front.Ask) (front.Decision, error) {
+	h.fresh()
+	return h.Router.Decide(ctx, ask)
 }
 
 func (h *routerHandler) Status() channel.Status {
+	h.fresh()
 	c := h.Router.Counts()
 	st := channel.Status{Decisions: c.Decisions, Routed: c.Routed, NoRoom: c.NoRoom, LoginUnavailable: c.LoginUnavailable}
 	states := map[string]login.State{}
@@ -79,15 +97,30 @@ func (h *routerHandler) RetryLogin(subscription string) int {
 }
 
 func routerInSet(set []string, id string) bool {
-	if set == nil {
-		return true
-	}
 	for _, s := range set {
 		if s == id {
 			return true
 		}
 	}
 	return false
+}
+
+func routerAllEntries(cat accounts.File) []accounts.Entry {
+	var out []accounts.Entry
+	for _, entry := range cat.Entries {
+		if entry.Provider == login.ProviderClaude {
+			out = append(out, entry)
+		}
+	}
+	return out
+}
+
+func routerAllIDs(cat accounts.File) []string {
+	ids := []string{}
+	for _, e := range routerAllEntries(cat) {
+		ids = append(ids, e.ID)
+	}
+	return ids
 }
 
 func routerSubscriptions(cat accounts.File, set []string) (order []string, subs []login.Subscription, entries []accounts.Entry) {
@@ -372,7 +405,10 @@ func planRouterOn(in routerOnInputs) (routerOnPlan, string) {
 	if in.Catalog == nil {
 		return routerOnPlan{}, "the accounts catalog cannot be read. Check it with `looptender accounts list`"
 	}
-	_, _, entries := routerSubscriptions(*in.Catalog, in.Set)
+	entries := routerAllEntries(*in.Catalog)
+	if in.Set != nil {
+		_, _, entries = routerSubscriptions(*in.Catalog, in.Set)
+	}
 	if len(entries) < 2 {
 		if in.Set != nil {
 			return routerOnPlan{}, fmt.Sprintf("switching needs at least two Claude Code subscriptions in the router's set; %d in it. Add one with `looptender router account add --account <label>`", len(entries))
@@ -388,7 +424,7 @@ func planRouterOn(in routerOnInputs) (routerOnPlan, string) {
 	}
 	home, ok := routerHomeSubscription(entries, dir, in.UserHome)
 	if !ok && in.Set != nil {
-		_, _, all := routerSubscriptions(*in.Catalog, nil)
+		all := routerAllEntries(*in.Catalog)
 		if id, found := routerHomeSubscription(all, dir, in.UserHome); found {
 			return routerOnPlan{}, "the Claude Code directory " + dir + " belongs to a subscription that is not in the router's set. Add it with `looptender router account add --account " + shellQuote(routerEntryLabel(all, id)) + "`"
 		}
@@ -479,7 +515,7 @@ func routerJoinIn(dir, id, provider string) string {
 	if !st.Enabled {
 		return "Subscription switching is off; turn it on with `looptender router on`."
 	}
-	if st.Accounts == nil || routerInSet(st.Accounts, id) {
+	if routerInSet(st.Accounts, id) {
 		return "Subscription switching is on and will use it."
 	}
 	st.Accounts = append(st.Accounts, id)
@@ -531,15 +567,15 @@ func routerAccountCommand(e env, args []string) int {
 		e.errf("router: the accounts catalog cannot be read")
 		return exitFailed
 	}
-	_, _, all := routerSubscriptions(cat, nil)
+	all := routerAllEntries(cat)
 	st, err := readRouterState(dir)
 	if err != nil {
 		e.errf("router: the router state cannot be read")
 		return exitFailed
 	}
 	if op == "list" {
-		if st.Accounts == nil {
-			fmt.Fprintln(e.stdout, "router set: not chosen yet; every connected Claude Code subscription is used")
+		if len(st.Accounts) == 0 {
+			fmt.Fprintln(e.stdout, "router set: empty; no subscription is switched to until `looptender router on` or `looptender router account add --account <label>` adds one")
 		}
 		for _, en := range all {
 			mark := "out"
@@ -560,12 +596,7 @@ func routerAccountCommand(e env, args []string) int {
 		e.errf("router: no connected Claude Code subscription is named %q", *account)
 		return exitFailed
 	}
-	set := st.Accounts
-	if set == nil {
-		for _, en := range all {
-			set = append(set, en.ID)
-		}
-	}
+	set := append([]string{}, st.Accounts...)
 	label := routerEntryLabel(all, id)
 	if op == "add" {
 		if !routerInSet(set, id) {
@@ -602,4 +633,29 @@ func routerAccountCommand(e env, args []string) int {
 	}
 	fmt.Fprintf(e.stdout, "router: %s is out of the router's set\n", label)
 	return exitOK
+}
+
+func routerSetFromCatalog(routerDir, accountsDir string) ([]string, string) {
+	if accountsDir == "" {
+		if rec, ok, err := readRouterServiceRecord(routerDir); err == nil && ok {
+			accountsDir = rec.AccountsDir
+		}
+	}
+	if accountsDir == "" {
+		accountsDir, _ = accountsDirectory("")
+	}
+	cat, err := loadRouterCatalog(accountsDir)
+	if err != nil {
+		return []string{}, "Router set: empty, because the accounts catalog cannot be read. Add subscriptions with `looptender router account add --account <label>`."
+	}
+	all := routerAllEntries(cat)
+	if len(all) == 0 {
+		return []string{}, "Router set: empty. Add subscriptions with `looptender router account add --account <label>`."
+	}
+	ids, labels := []string{}, []string{}
+	for _, e := range all {
+		ids = append(ids, e.ID)
+		labels = append(labels, routerEntryLabel(all, e.ID))
+	}
+	return ids, "Router set: " + strings.Join(labels, ", ") + ". Change it with `looptender router account add|remove`."
 }

@@ -214,7 +214,7 @@ func (h *claudeRouterHarness) startFront(port string) (*runningCommand, string) 
 
 func (h *claudeRouterHarness) point(frontURL, settingsPath string) (baseURL, secret string) {
 	h.t.Helper()
-	code, stdout, stderr := runRouterCLI(h.t, "on", "--dir", h.routerDir, "--front-url", frontURL, "--settings", settingsPath)
+	code, stdout, stderr := runRouterCLI(h.t, "on", "--dir", h.routerDir, "--accounts", h.accountsDir, "--front-url", frontURL, "--settings", settingsPath)
 	if code != exitOK {
 		h.t.Fatalf("router on: %d %s %s", code, stdout, stderr)
 	}
@@ -436,6 +436,11 @@ func TestRouterDoesNotRereadAFailedKeychainItem(t *testing.T) {
 			}
 
 			h.keychain.set(spare.dir, claudeItem(spare.token, time.Now().Add(time.Hour)), nil)
+			t.Setenv("BB_THREAD_ID", "thr_example_agent")
+			if code, _, stderr := runRouterCLI(t, "retry", "--dir", h.routerDir, "--account", "spare"); code == exitOK || !strings.Contains(stderr, "refused inside a supervised session") {
+				t.Fatalf("retry from a BB thread: %d %q", code, stderr)
+			}
+			t.Setenv("BB_THREAD_ID", "")
 			if code, stdout, stderr := runRouterCLI(t, "retry", "--dir", h.routerDir, "--account", "spare"); code != exitOK || !strings.Contains(stdout, "1 held login") {
 				t.Fatalf("retry: %d %q %q", code, stdout, stderr)
 			}
