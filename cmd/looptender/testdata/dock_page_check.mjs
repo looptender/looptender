@@ -1283,6 +1283,13 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
     card.usageUpdating=u;ref=(++revision).toString(16).padStart(32,"0");w.document.getElementById("refresh").click();await settle();
     if(!w.document.body.textContent.includes(want))errs.push(u.reason+" not labelled "+want);
     if(!!(button("Keep usage updated…")||button("Pause usage updates…"))!==offer)errs.push(u.reason+(offer?" offers no switch":" offers a switch for a reader that does not exist"));}
+  const routerQuota={state:"reported",summary:{state:"reported",text:"Read from the rate-limit headers of a live response",source:"router:response_headers",observedAt:"2030-03-04T12:58:00Z",freshness:"fresh",provenance:{version:1,retrievedAt:"2030-03-04T12:58:00Z",providerObservedAt:null},rows:[{name:"5-hour",text:"42% used · 58% remaining",usedPercent:42,remainingPercent:58,resetsAt:"2030-03-04T17:00:00Z"}]}};
+  for(const [provider,accepted] of [["claude-code",true],["codex",false]]){
+    card.provider=provider;card.quota=clone(routerQuota);accountClockNow=Date.parse("2030-03-04T13:00:00Z");ref=(++revision).toString(16).padStart(32,"0");w.document.getElementById("refresh").click();await settle();
+    const stamp=w.document.querySelector(".account-quota .quota-stamp"),page=w.document.body.textContent;
+    if(accepted&&(!stamp||!stamp.textContent.includes("From a live response 2 min ago")||!stamp.textContent.includes("via the account router")||stamp.textContent.includes("Provider freshness unknown")))errs.push("a router reading was not labelled as one: "+(stamp&&stamp.textContent));
+    if(!accepted&&!page.includes("Quota reading rejected"))errs.push("a router reading was accepted for a "+provider+" card");}
+  card.provider="codex";
   server.changes="off";w.document.getElementById("refresh").click();await settle();if(button("Pause usage updates…")||button("Keep usage updated…"))errs.push("read-only setting action offered");
   if(w.__renderError)errs.push(String(w.__renderError));dom.window.close();for(const e of errs)failures.push("usage updates: "+e);
 }

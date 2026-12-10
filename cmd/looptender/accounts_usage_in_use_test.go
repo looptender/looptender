@@ -19,7 +19,7 @@ func stubAccountsInUse(t *testing.T, ids *atomic.Value) {
 		return m
 	}
 	t.Cleanup(func() {
-		accountUsageInUseSource = accountUsageLoopAccounts
+		accountUsageInUseSource = accountUsageAccountsInUse
 		accountUsageInUseNow = accountUsageInUseCache{}
 	})
 }
