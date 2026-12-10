@@ -38,7 +38,7 @@ const (
 
 var studioGroupLabels = map[string]string{
 	studioGroupLive:      "Live",
-	studioGroupPaused:    "Paused",
+	studioGroupPaused:    "Paused or idle",
 	studioGroupHandedOff: "Handed off",
 }
 

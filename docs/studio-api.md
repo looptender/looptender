@@ -273,8 +273,8 @@ Rules:
   `not_reported` and `pullRequests` stays `not_looked_up` until later schemas
   add structured figures; surfaces show a dash, never a zero.
 - **Work order and recency.** Each work item carries `group` (`live`,
-  `paused` or `handed_off`) and its `groupLabel` ("Live", "Paused", "Handed
-  off"). `handed_off` is a loop whose control record says it was superseded,
+  `paused` or `handed_off`) and its `groupLabel` ("Live", "Paused or idle",
+  "Handed off"). `handed_off` is a loop whose control record says it was superseded,
   or that another registered loop records as continuing it (an uncancelled
   succession); `paused` is a paused, stopped, off, finished or inactive loop;
   everything else is `live`, including a loop waiting for a person.
