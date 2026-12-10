@@ -56,7 +56,7 @@ func describeRuntime(ctl control.File, st state.File, inWindow, targetConfigured
 	case ctl.Paused:
 		r.State, r.Reason = "paused", "supervision is paused"
 	case ctl.AwaitingUser:
-		r.State, r.Reason = "awaiting_user", "waiting for a person; resume explicitly when ready"
+		r.State, r.Reason = "awaiting_user", "waiting for a person; a person resumes it from Needs you in Looptender Studio, or with looptender resume from a terminal outside BB"
 	case ctl.Completed:
 		r.State, r.Reason = "completed", "task marked complete; resume explicitly to reopen it"
 	default:

@@ -177,3 +177,46 @@ func TestCurrentTargetThread(t *testing.T) {
 		t.Errorf("text: %s", currentText(got))
 	}
 }
+
+func TestCurrentThreadOnlyWhenOneThreadIsSettled(t *testing.T) {
+	n := func(key, loop, thread, state string, mod ...func(*currentNode)) currentNode {
+		c := currentNode{Key: "/state/" + key, Loop: loop, Thread: thread, Configured: thread, Route: "primary", ControlState: state, Supervising: state == "enabled"}
+		for _, m := range mod {
+			m(&c)
+		}
+		return c
+	}
+	onFallback := func(c *currentNode) { c.Route, c.Thread = "fallback-example", "thr_fallback" }
+	nonBB := func(c *currentNode) { c.Route, c.Thread = "headless-example", "" }
+	unrecorded := func(c *currentNode) { c.Route, c.Thread, c.ThreadUnknown = "fallback-example", "", true }
+	archived := func(c *currentNode) { c.Archived, c.Supervising = true, false }
+	unreadable := func(why string) func(*currentNode) { return func(c *currentNode) { c.Unreadable = why } }
+	for _, c := range []struct {
+		name   string
+		nodes  []currentNode
+		starts []string
+		thread string
+		why    string
+	}{
+		{"one live loop", []currentNode{n("a", "example-loop", "thr_one", "enabled")}, []string{"a"}, "thr_one", ""},
+		{"a handoff to a fallback names the fallback's thread", []currentNode{n("a", "example-loop", "thr_one", "enabled", onFallback)}, []string{"a"}, "thr_fallback", ""},
+		{"two live loops with one name", []currentNode{n("a", "example-loop", "thr_a", "enabled"), n("b", "example-loop", "thr_b", "enabled")}, []string{"a", "b"}, "", ""},
+		{"an archived loop", []currentNode{n("a", "example-loop", "thr_a", "paused", archived)}, []string{"a"}, "", ""},
+		{"a route with no recorded BB thread", []currentNode{n("a", "example-loop", "thr_one", "enabled", unrecorded)}, []string{"a"}, "", "No single BB thread"},
+		{"a route that is not a BB thread", []currentNode{n("a", "example-loop", "thr_one", "enabled", nonBB)}, []string{"a"}, "", "No single BB thread"},
+		{"a pending transfer", []currentNode{n("a", "example-loop", "thr_one", "enabled", unreadable("a transfer of it is pending"))}, []string{"a"}, "", ""},
+		{"another registered loop could not be read", []currentNode{n("a", "example-loop", "thr_one", "enabled"), n("b", "other-loop", "thr_b", "enabled", unreadable("its control record could not be read"))}, []string{"a"}, "", "a problem"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			starts := make([]string, 0, len(c.starts))
+			for _, k := range c.starts {
+				starts = append(starts, "/state/"+k)
+			}
+			ans := resolveCurrent(c.nodes, starts)
+			thread, why := currentThreadOf(ans)
+			if thread != c.thread || !strings.Contains(why, c.why) {
+				t.Fatalf("%q %q from %+v", thread, why, ans)
+			}
+		})
+	}
+}

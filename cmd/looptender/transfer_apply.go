@@ -346,7 +346,8 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 		Generation               uint64               `json:"ownerGeneration"`
 		ModelAccountVerification string               `json:"modelAccountVerification"`
 		Children                 *transferChildResult `json:"children,omitempty"`
-	}{"applied", p.ID, p.From, p.To, f.AwaitingUser, f.Ownership.Generation, "unavailable", children}
+		RemainingSteps           []takeoverStep       `json:"remainingSteps"`
+	}{"applied", p.ID, p.From, p.To, f.AwaitingUser, f.Ownership.Generation, "unavailable", children, remainingTakeoverSteps(p.From, p.To, takeoverHold(f, p.To))}
 	if *asJSON {
 		if json.NewEncoder(e.stdout).Encode(result) != nil {
 			return exitFailed
@@ -359,6 +360,7 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 			fmt.Fprintln(e.stdout, "Model/reasoning and quota-group labels were retained; account and model identity remain unverified.")
 		}
 		printTransferChildren(e.stdout, children, p.ID)
+		printTakeoverSteps(e.stdout, result.RemainingSteps)
 	}
 	if err != nil {
 		return fail(err)
@@ -471,9 +473,9 @@ func transferHoldText(hold string, f control.File) string {
 	case hold == control.TransferHoldRelease:
 		return "the transfer added no hold; the loop is still " + f.Summary() + " from before"
 	case hold == control.TransferHoldTransfer:
-		return "awaiting resume; the thread it moved to owns it now and may resume it with looptender resume, or a person resumes it"
+		return "awaiting resume; the thread it moved to owns it now and may resume it with looptender resume, or a person resumes it from Needs you in Looptender Studio"
 	case hold == control.TransferHoldKept:
-		return "the loop was already awaiting a person and still is; the transfer changed no hold"
+		return "the loop was already awaiting a person and still is; the transfer changed no hold; a person resumes it from Needs you in Looptender Studio"
 	}
-	return "awaiting explicit resume"
+	return "awaiting explicit resume; a person resumes it from Needs you in Looptender Studio, or with looptender resume from a terminal outside BB"
 }

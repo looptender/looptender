@@ -575,7 +575,7 @@ function LoopDetails({ lines, technical = [], command, padding = "0 12px 6px" }:
   const [open, setOpen] = useState(() => !isPhone());
   return <details open={open} onToggle={e => setOpen(e.currentTarget.open)} className="kg-t" style={{ padding, fontSize: 12 }}><summary {...kg}>Details</summary>
     <ul aria-label="Details" style={{ ...plainList, overflowWrap: "anywhere" }}>
-      {command && <li>To resume from a terminal: <code>{command}</code></li>}
+      {command && <li>To resume: Needs you in Looptender Studio, or from a terminal outside BB: <code>{command}</code></li>}
       {lines.map((line, i) => <li key={i}>{line}</li>)}
     </ul>
     {technical.length > 0 && <details style={{ paddingTop: 4 }}><summary {...kg}>Technical details</summary>

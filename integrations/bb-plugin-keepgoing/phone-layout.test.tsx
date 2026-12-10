@@ -114,7 +114,7 @@ test("long names, versions and paths wrap: every text container allows a break a
     const section = await ui.details.findByRole("region", { name: /Loop a-very-long/ });
     assert.equal((section as HTMLElement).style.overflowWrap, "anywhere");
     const sentence = section.querySelector(".kg-actions .kg-t") as HTMLElement;
-    assert.match(sentence.textContent ?? "", /^Held for you\. Resume it from the looptender panel \(looptender panel\), or from a terminal outside BB with looptender resume\./);
+    assert.match(sentence.textContent ?? "", /^Held for you\. Resume it in Looptender Studio's Needs you list \(looptender panel\), or from a terminal outside BB with looptender resume\./);
     assert.equal(sentence.style.overflowWrap, "anywhere"); assert.equal(sentence.style.minWidth, "0px");
     assert.equal((section.querySelector("details code") as HTMLElement).textContent?.startsWith("looptender resume -c "), true);
     assert.equal((section.querySelector("details ul") as HTMLElement).style.overflowWrap, "anywhere");

@@ -341,6 +341,12 @@ func currentNodes(entries []registry.Entry) []currentNode {
 			continue
 		}
 		n.ControlState, n.SupersededBy, n.Supervising = ctl.Summary(), ctl.SupersededBy, ctl.Supervising()
+		switch {
+		case ctl.PendingTransfer != nil:
+			n.Unreadable = "a transfer of it is pending, so which BB thread it is on is not settled; finish it with looptender transfer recover"
+		case ctl.BBTarget != "" && ctl.BBTarget != n.Configured:
+			n.Unreadable = "the BB thread it is bound to differs from the one its configuration names"
+		}
 		a, err := control.LoadArchive(e.StateDir)
 		if err != nil {
 			n.Unreadable = "its archive record (archive.json) could not be read"
@@ -424,17 +430,18 @@ func registryCurrent(e env, args []string) int {
 	project := fs.String("project", "", "a project directory: the loops whose progress repositories include it")
 	loop := fs.String("loop", "", "a registered loop's name")
 	asJSON := fs.Bool("json", false, "print versioned JSON")
+	threadOnly := fs.Bool("thread", false, "print only the current loop's BB thread ID, for a script that messages whoever carries the work now; anything else exits 1 with the answer on stderr")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fs.SetOutput(e.stdout)
 			fs.PrintDefaults()
 			return exitOK
 		}
-		e.errf("usage: looptender registry current --project DIR | --loop NAME [--json]")
+		e.errf("usage: looptender registry current --project DIR | --loop NAME [--json | --thread]")
 		return exitUsage
 	}
-	if fs.NArg() != 0 || (*project == "") == (*loop == "") {
-		e.errf("usage: looptender registry current --project DIR | --loop NAME [--json]")
+	if fs.NArg() != 0 || (*project == "") == (*loop == "") || (*asJSON && *threadOnly) {
+		e.errf("usage: looptender registry current --project DIR | --loop NAME [--json | --thread]")
 		return exitUsage
 	}
 	out := currentOutput{SchemaVersion: 1, Loop: *loop}
@@ -464,17 +471,41 @@ func registryCurrent(e env, args []string) int {
 	} else if out.Project != "" && len(out.Unscoped) > 0 {
 		out.Text += fmt.Sprintf("  %d registered loop(s) list no progress repositories, so --project cannot see them, and one may be supervising this project too: %s. Check them with --loop NAME.\n", len(out.Unscoped), strings.Join(out.Unscoped, ", "))
 	}
-	if *asJSON {
+	switch {
+	case *threadOnly:
+		thread, why := currentThreadOf(out.currentAnswer)
+		if thread == "" {
+			fmt.Fprint(e.stderr, out.Text)
+			if why != "" {
+				fmt.Fprintln(e.stderr, "  "+why)
+			}
+			return exitFailed
+		}
+		fmt.Fprintln(e.stdout, thread)
+		return exitOK
+	case *asJSON:
 		if json.NewEncoder(e.stdout).Encode(out) != nil {
 			return exitFailed
 		}
-	} else {
+	default:
 		fmt.Fprint(e.stdout, out.Text)
 	}
 	if out.Outcome != currentFound {
 		return exitFailed
 	}
 	return exitOK
+}
+
+func currentThreadOf(a currentAnswer) (string, string) {
+	switch {
+	case a.Outcome != currentFound:
+		return "", ""
+	case len(a.Current) != 1 || a.Current[0].Thread == "":
+		return "", "No single BB thread carries the work now, so no thread ID is printed."
+	case len(a.Problems) > 0:
+		return "", "The answer has a problem listed above, so no thread ID is printed."
+	}
+	return a.Current[0].Thread, ""
 }
 
 func refText(r currentLoopRef) string {

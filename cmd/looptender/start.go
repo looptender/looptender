@@ -169,43 +169,88 @@ func daemonAdoptedCurrentOwner(snap daemoninfo.Snapshot, ctl control.File) bool 
 	return snap.Owner.Bound && snap.Owner.Generation == ctl.Ownership.Generation
 }
 
+var (
+	previousOwnerExitWait = 10 * time.Second
+	previousOwnerExitPoll = 250 * time.Millisecond
+)
+
+func daemonServesPreviousOwner(snap daemoninfo.Snapshot, ctl control.File) bool {
+	return !snap.DryRun && snap.Owner != nil && ctl.Ownership != nil && snap.Owner.Generation < ctl.Ownership.Generation
+}
+
 func reportRunningBackgroundDaemon(e env, cfg *config.Config, asJSON bool) (int, bool) {
-	l, err := lock.AcquireNamed(cfg.Loop.StateDir, lock.Daemon)
-	if err == nil {
-		l.Release()
-		return 0, false
-	}
-	if !errors.Is(err, lock.ErrHeld) {
-		return 0, false
-	}
-	if checkTransferSources(cfg, false) == nil && validateOwner(cfg.Loop.StateDir, false) == nil {
-		if ctl, err := control.Load(cfg.Loop.StateDir); err == nil && ctl.Enabled {
-			if snap, err := daemoninfo.Query(e.ctx, cfg.Loop.StateDir); err == nil && daemonAdoptedCurrentOwner(snap, ctl) {
-				if asJSON {
-					_ = json.NewEncoder(e.stdout).Encode(startJSON{
-						SchemaVersion: 1,
-						Outcome:       "already_running",
-						PID:           snap.ProcessID,
-						Control:       ctl.Summary(),
-					})
-					return exitOK, true
-				}
-				switch {
-				case snap.ProcessID > 0 && ctl.Ownership != nil && ctl.Ownership.Generation > 0:
-					fmt.Fprintf(e.stdout, "daemon already running for %s (PID %d, owner generation %d); control: %s\nUse status to inspect, pause to hold, or stop to stop the agent.\n", cfg.Loop.Name, snap.ProcessID, ctl.Ownership.Generation, ctl.Summary())
-				case snap.ProcessID > 0:
-					fmt.Fprintf(e.stdout, "daemon already running for %s (PID %d); control: %s\nUse status to inspect, pause to hold, or stop to stop the agent.\n", cfg.Loop.Name, snap.ProcessID, ctl.Summary())
-				case ctl.Ownership != nil && ctl.Ownership.Generation > 0:
-					fmt.Fprintf(e.stdout, "daemon already running for %s (owner generation %d); control: %s\nUse status to inspect, pause to hold, or stop to stop the agent.\n", cfg.Loop.Name, ctl.Ownership.Generation, ctl.Summary())
-				default:
-					fmt.Fprintf(e.stdout, "daemon already running for %s; control: %s\nUse status to inspect, pause to hold, or stop to stop the agent.\n", cfg.Loop.Name, ctl.Summary())
-				}
-				return exitOK, true
+	var waitUntil time.Time
+	var daemonGen, ownerGen uint64
+	for {
+		l, err := lock.AcquireNamed(cfg.Loop.StateDir, lock.Daemon)
+		if err == nil {
+			l.Release()
+			return 0, false
+		}
+		if !errors.Is(err, lock.ErrHeld) {
+			return 0, false
+		}
+		snap, ctl, ok := inspectRunningDaemon(e, cfg)
+		if ok && ctl.Enabled && daemonAdoptedCurrentOwner(snap, ctl) {
+			return reportAlreadyRunning(e, cfg, snap, ctl, asJSON), true
+		}
+		switch {
+		case ok && daemonServesPreviousOwner(snap, ctl):
+			daemonGen, ownerGen = snap.Owner.Generation, ctl.Ownership.Generation
+			if waitUntil.IsZero() {
+				waitUntil = time.Now().Add(previousOwnerExitWait)
 			}
+		case !ok && !waitUntil.IsZero():
+		default:
+			e.errf("start: another daemon is running for %s; use status to inspect it", cfg.Loop.Name)
+			return exitSkipped, true
+		}
+		if !time.Now().Before(waitUntil) || !sleepContext(e.ctx, previousOwnerExitPoll) {
+			e.errf("start: the supervisor running for %s was started for a previous owner (generation %d, now %d) and is exiting because the loop's ownership moved; nothing was started. Retry start in a moment, or use status to inspect it", cfg.Loop.Name, daemonGen, ownerGen)
+			if asJSON {
+				_ = json.NewEncoder(e.stdout).Encode(startJSON{SchemaVersion: 1, Outcome: "failed", ExitCode: exitSkipped, Reason: "previous_owner_exiting"})
+			}
+			return exitSkipped, true
 		}
 	}
-	e.errf("start: another daemon is running for %s; use status to inspect it", cfg.Loop.Name)
-	return exitSkipped, true
+}
+
+func inspectRunningDaemon(e env, cfg *config.Config) (daemoninfo.Snapshot, control.File, bool) {
+	if checkTransferSources(cfg, false) != nil || validateOwner(cfg.Loop.StateDir, false) != nil {
+		return daemoninfo.Snapshot{}, control.File{}, false
+	}
+	ctl, err := control.Load(cfg.Loop.StateDir)
+	if err != nil {
+		return daemoninfo.Snapshot{}, control.File{}, false
+	}
+	snap, err := daemoninfo.Query(e.ctx, cfg.Loop.StateDir)
+	if err != nil {
+		return daemoninfo.Snapshot{}, control.File{}, false
+	}
+	return snap, ctl, true
+}
+
+func reportAlreadyRunning(e env, cfg *config.Config, snap daemoninfo.Snapshot, ctl control.File, asJSON bool) int {
+	if asJSON {
+		_ = json.NewEncoder(e.stdout).Encode(startJSON{
+			SchemaVersion: 1,
+			Outcome:       "already_running",
+			PID:           snap.ProcessID,
+			Control:       ctl.Summary(),
+		})
+		return exitOK
+	}
+	switch {
+	case snap.ProcessID > 0 && ctl.Ownership != nil && ctl.Ownership.Generation > 0:
+		fmt.Fprintf(e.stdout, "daemon already running for %s (PID %d, owner generation %d); control: %s\nUse status to inspect, pause to hold, or stop to stop the agent.\n", cfg.Loop.Name, snap.ProcessID, ctl.Ownership.Generation, ctl.Summary())
+	case snap.ProcessID > 0:
+		fmt.Fprintf(e.stdout, "daemon already running for %s (PID %d); control: %s\nUse status to inspect, pause to hold, or stop to stop the agent.\n", cfg.Loop.Name, snap.ProcessID, ctl.Summary())
+	case ctl.Ownership != nil && ctl.Ownership.Generation > 0:
+		fmt.Fprintf(e.stdout, "daemon already running for %s (owner generation %d); control: %s\nUse status to inspect, pause to hold, or stop to stop the agent.\n", cfg.Loop.Name, ctl.Ownership.Generation, ctl.Summary())
+	default:
+		fmt.Fprintf(e.stdout, "daemon already running for %s; control: %s\nUse status to inspect, pause to hold, or stop to stop the agent.\n", cfg.Loop.Name, ctl.Summary())
+	}
+	return exitOK
 }
 
 func startForeground(e env, cfg *config.Config, path string, ready startReady, allowShare bool) int {

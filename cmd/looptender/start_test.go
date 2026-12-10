@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
@@ -278,8 +279,11 @@ func TestStartBackgroundReportsAlreadyRunningAdoptedDaemon(t *testing.T) {
 
 	t.Setenv("BB_THREAD_ID", cfg.Loop.BB.Thread)
 	monitor.SetOwner(daemoninfo.Owner{Bound: true, Generation: 3})
+	savedWait := previousOwnerExitWait
+	previousOwnerExitWait = 50 * time.Millisecond
+	defer func() { previousOwnerExitWait = savedWait }()
 	var oldGenOut, oldGenErr bytes.Buffer
-	if code := startCommand(env{context.Background(), &oldGenOut, &oldGenErr}, []string{"--background", "-c", f.cfg}, nil); code != exitSkipped {
+	if code := startCommand(env{context.Background(), &oldGenOut, &oldGenErr}, []string{"--background", "-c", f.cfg}, nil); code != exitSkipped || !strings.Contains(oldGenErr.String(), "is exiting because the loop's ownership moved") {
 		t.Fatalf("older generation daemon must still exit 75: code=%d out=%q err=%q", code, oldGenOut.String(), oldGenErr.String())
 	}
 

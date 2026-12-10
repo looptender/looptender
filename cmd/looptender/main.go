@@ -95,7 +95,8 @@ Local client discovery:
   accounts list|add|update|remove|check|usage|use|order  Select private account contexts; explicit status or read-only cross-loop account use, no model calls
   accounts connect|disconnect  Connect a subscription: a new private directory, the provider's own sign-in, a label; or take one out of the list
   registry add|list|remove|reconcile  Register private loop references; never start supervision
-  registry current         Which registered loop and thread carry a project's or a loop's work now
+  registry current         Which registered loop and thread carry a project's or a loop's work now;
+                           --thread prints only that thread's ID, for a callback that must survive a handoff
                            (--project DIR | --loop NAME), following succession and successor records
   inbox [list]             Read deduplicated cross-loop notices (--all includes cleared; --json)
   migrate                  Say what moving the per-user directories from keepgoing/ to looptender/ would do;

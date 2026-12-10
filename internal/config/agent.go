@@ -25,6 +25,7 @@ type Agent struct {
 type BB struct {
 	Thread                 string      `yaml:"thread,omitempty"`
 	NewThread              bool        `yaml:"new_thread,omitempty"`
+	SwitchInPlace          bool        `yaml:"switch_in_place,omitempty"`
 	Project                string      `yaml:"project,omitempty"`
 	Environment            string      `yaml:"environment,omitempty"`
 	PermissionMode         string      `yaml:"permission_mode,omitempty"`
@@ -295,6 +296,12 @@ func (a Agent) validate(where string) []error {
 			add("bb.project, bb.environment, bb.permission_mode, bb.move_children, bb.replace_blocked_children and bb.child_* apply only with bb.new_thread")
 		case a.BB.NewThread && a.BB.PermissionMode != "" && a.BB.PermissionMode != "accept-edits" && a.BB.PermissionMode != "auto" && a.BB.PermissionMode != "full":
 			add("bb.permission_mode must be accept-edits, auto or full")
+		}
+		switch {
+		case a.BB.SwitchInPlace && a.BB.NewThread:
+			add("bb.switch_in_place and bb.new_thread cannot both be set: a switch in place changes the model of an existing thread and creates no conversation")
+		case a.BB.SwitchInPlace && a.BB.Model == "" && a.BB.Reasoning == "":
+			add("bb.switch_in_place needs bb.model or bb.reasoning: a switch in place changes only those")
 		}
 		if a.BB.ChildReasoning != "" && a.BB.ChildModel == "" {
 			add("bb.child_reasoning needs bb.child_model")

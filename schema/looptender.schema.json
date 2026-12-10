@@ -844,6 +844,10 @@
           "const": false,
           "description": "fallback candidates only; the primary needs an existing thread"
         },
+        "switch_in_place": {
+          "const": false,
+          "description": "fallback candidates only; it says how the loop moves to that candidate"
+        },
         "project": false,
         "environment": false,
         "permission_mode": false,
