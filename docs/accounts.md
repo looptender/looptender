@@ -1397,6 +1397,21 @@ and its short label keeps "Updates off" for an off a person chose (this device o
 account); anything else reads "Updates not running" with what is missing, for example
 "Updates not running · not signed in". Every such card carries the fixed reason code.
 
+One reason names the program, because a review cannot fix it:
+
+- `program_missing`: the selected executable no longer exists. Claude Code removes old
+  versions when it updates, so a selection that names a versioned file stops working
+  when that version is pruned. The card's status says so (state `program_missing`,
+  ahead of any review), and the fix is an explicit `looptender accounts update` with
+  the current program; see [change a selection deliberately](#change-a-selection-deliberately).
+
+`looptender accounts list` run from an agent session (Claude Code, BB or another
+harness) sees that session's own `CLAUDE_` and other variables, which are part of the
+binding, so a selection can need review there and still hold in the panel. When
+the binding holds in the panel's environment, the list says that only the
+terminal's environment differs, and asks for a check from the panel or a plain
+terminal instead of a review.
+
 **Which selections are on by default, by provider.** From the readers in this build:
 
 | Provider | Usage reader | By default |

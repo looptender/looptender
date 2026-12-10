@@ -1962,6 +1962,7 @@
     unsupported_provider: "No free usage reading here", opt_in_provider: "Not read \u00B7 not on by default",
     unsupported: "Not read \u00B7 sign-in not checked", needs_review: "Updates not running \u00B7 needs review",
     selection_unverifiable: "Updates not running \u00B7 program not verified", not_signed_in: "Updates not running \u00B7 not signed in",
+    program_missing: "Updates not running \u00B7 program missing",
     not_checked: "Updates not running \u00B7 check sign-in once", check_failed: "Updates not running \u00B7 sign-in check failed" };
   var USAGE_NO_FREE_READER = ["no_usage_reader", "paid_probe_only", "unsupported_provider"];
   function usageUpdateShort(u) {
@@ -4420,7 +4421,7 @@
   function accountFix(c) {
     if (!c) return "";
     var q = c.quota || {}, s = c.status;
-    if (c.contextMissing && (c.provider === "claude-code" || c.provider === "codex" || c.provider === "antigravity")) return "update";
+    if ((c.contextMissing || c.programMissing) && (c.provider === "claude-code" || c.provider === "codex" || c.provider === "antigravity")) return "update";
     if (!s || !s.state) {
       return (c.attention === "context_changed" || c.reason === "context_changed" ||
         q.reason === "selection_review_required" || q.reason === "context_changed") ? "review" : "";

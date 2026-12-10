@@ -614,6 +614,7 @@ type Card struct {
 	Login           *LoginView     `json:"login,omitempty"`
 	LocalAuth       string         `json:"localAuth,omitempty"`
 	ContextMissing  bool           `json:"contextMissing,omitempty"`
+	ProgramMissing  bool           `json:"programMissing,omitempty"`
 	NeedsPerson     bool           `json:"needsPerson"`
 	Attention       string         `json:"attention,omitempty"`
 	Routes          string         `json:"routes,omitempty"`
@@ -780,6 +781,7 @@ func ReadView(dir string, now time.Time) View {
 	}
 	v := Project(f, now)
 	AttachQuota(&v, QuotaViews(dir, f, os.Environ(), now))
+	AttachProgramPresence(&v, f)
 	if logins, err := LoadLogins(dir); err == nil {
 		AttachLogins(&v, logins)
 	}

@@ -272,7 +272,11 @@ func accountsCommand(e env, args []string, run accountRun) int {
 		}
 		for _, c := range view.Cards {
 			fmt.Fprintf(e.stdout, "%s  %s  %s  %s  revision %s\n", c.ID, c.Label, c.Provider, c.Auth.State, revisions[c.ID])
-			if line := strings.TrimSpace(c.Status.Text + " " + c.Status.ActionText); line != "" {
+			line := strings.TrimSpace(c.Status.Text + " " + c.Status.ActionText)
+			if c.Status.State == accounts.StatusNeedsReview && accountHoldsForPanel(catalog, c.ID) {
+				line = "Holds in the panel's environment; only this terminal's environment differs from the recorded one (an agent session sets its own CLAUDE_ and other variables). No review is needed: check it from the panel or a plain terminal."
+			}
+			if line != "" {
 				fmt.Fprintf(e.stdout, "    %s\n", line)
 			}
 		}
@@ -283,6 +287,15 @@ func accountsCommand(e env, args []string, run accountRun) int {
 	}
 	return exitOK
 }
+func accountHoldsForPanel(f accounts.File, id string) bool {
+	entry := accounts.Find(&f, id)
+	if entry == nil {
+		return false
+	}
+	_, bound := accounts.Bound(f, *entry, panelServerEnvironment())
+	return bound
+}
+
 func accountCheck(ctx context.Context, dir, id, caller string, run accountRun, now time.Time) error {
 	return accountCheckWithEnv(ctx, dir, id, caller, run, os.Environ, now)
 }

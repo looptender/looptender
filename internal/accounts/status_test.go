@@ -1,6 +1,8 @@
 package accounts
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -32,6 +34,8 @@ func TestCardStatusSaysOneStateAndOneAction(t *testing.T) {
 		{"cursor unbound before check", Card{Provider: "cursor", Selection: "externally_managed", unbound: &unboundTrue}, StatusNeedsReview, "review_selection"},
 		{"cursor recorded drift, unbound here", Card{Provider: "cursor", Selection: "externally_managed", Attention: "context_changed", Reason: "context_changed", unbound: &unboundTrue}, StatusNeedsReview, "review_selection"},
 		{"cursor recorded drift, matches here", Card{Provider: "cursor", Selection: "externally_managed", Attention: "context_changed", Reason: "context_changed", unbound: &unboundFalse}, StatusNotChecked, "check"},
+		{"program missing outranks a review", Card{Provider: "claude-code", Selection: "explicit_directory", Auth: present, Quota: review, ProgramMissing: true}, StatusProgramMissing, "update_selection"},
+		{"program missing while signed in", Card{Provider: "codex", Auth: present, ProgramMissing: true}, StatusProgramMissing, "update_selection"},
 		{"cursor legacy unsupported, matches here", Card{Provider: "cursor", Selection: "externally_managed", Reason: "unsupported", unbound: &unboundFalse}, StatusNotChecked, "check"},
 	} {
 		s := cardStatus(tc.card)
@@ -52,5 +56,26 @@ func TestCardStatusSaysOneStateAndOneAction(t *testing.T) {
 		if strings.Contains(s.ActionText, "any terminal") || strings.Contains(s.ActionText, "everywhere") {
 			t.Error("review action overclaims where the binding holds", s)
 		}
+	}
+}
+
+func TestProgramPresenceMarksOnlyAMissingProgram(t *testing.T) {
+	dir := t.TempDir()
+	present := filepath.Join(dir, "present")
+	if err := os.WriteFile(present, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := File{Entries: []Entry{
+		{ID: "a", Provider: "claude-code", CLI: filepath.Join(dir, "versions", "2.1.326")},
+		{ID: "b", Provider: "claude-code", CLI: present},
+		{ID: "c", Provider: "cursor"},
+	}}
+	v := View{Cards: []Card{{ID: "a", Provider: "claude-code", Auth: Evidence{State: "reported_present"}}, {ID: "b", Provider: "claude-code"}, {ID: "c", Provider: "cursor"}}}
+	AttachProgramPresence(&v, f)
+	if !v.Cards[0].ProgramMissing || v.Cards[0].Status.State != StatusProgramMissing || !strings.Contains(v.Cards[0].Status.Text, "removes old versions") {
+		t.Fatalf("missing program not said: %+v", v.Cards[0])
+	}
+	if v.Cards[1].ProgramMissing || v.Cards[2].ProgramMissing {
+		t.Fatalf("present or program-less entry marked missing: %+v", v.Cards)
 	}
 }

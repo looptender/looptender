@@ -458,6 +458,7 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 				}
 				pollingGranted = loadPollingGrantedMap(dir)
 				attachLocalAccountStatus(&view, f, os.Environ(), d.clock())
+				accounts.AttachProgramPresence(&view, f)
 				for i, e := range f.Entries {
 					if i < len(view.Cards) && view.Cards[i].ID == e.ID && !accountContextExists(e) {
 						view.Cards[i].ContextMissing = true

@@ -1,5 +1,11 @@
 package accounts
 
+import (
+	"errors"
+	"io/fs"
+	"os"
+)
+
 type Status struct {
 	State      string `json:"state"`
 	Text       string `json:"text"`
@@ -8,13 +14,33 @@ type Status struct {
 }
 
 const (
-	StatusSignedIn    = "signed_in"
-	StatusNotSignedIn = "not_signed_in"
-	StatusNeedsReview = "needs_review"
-	StatusCheckFailed = "check_failed"
-	StatusNotChecked  = "not_checked"
-	StatusUnsupported = "unsupported"
+	StatusSignedIn       = "signed_in"
+	StatusNotSignedIn    = "not_signed_in"
+	StatusNeedsReview    = "needs_review"
+	StatusCheckFailed    = "check_failed"
+	StatusNotChecked     = "not_checked"
+	StatusUnsupported    = "unsupported"
+	StatusProgramMissing = "program_missing"
 )
+
+func ProgramMissing(e Entry) bool {
+	if !supported(e.Provider) || e.CLI == "" {
+		return false
+	}
+	_, err := os.Lstat(e.CLI)
+	return errors.Is(err, fs.ErrNotExist)
+}
+
+func AttachProgramPresence(v *View, f File) {
+	for i := range v.Cards {
+		e := Find(&f, v.Cards[i].ID)
+		if e == nil || !ProgramMissing(*e) {
+			continue
+		}
+		v.Cards[i].ProgramMissing = true
+		v.Cards[i].Status = cardStatus(v.Cards[i])
+	}
+}
 
 var checkFailedText = map[string]string{
 	"version_unavailable": "the selected CLI did not report its version",
@@ -39,6 +65,13 @@ func cardStatus(c Card) Status {
 		review = *c.unbound
 	}
 	switch {
+	case c.ProgramMissing && supported(c.Provider):
+		s := Status{State: StatusProgramMissing, Text: "The selected program no longer exists.", Action: "update_selection",
+			ActionText: "Select the current one with looptender accounts update, keeping the other fields, then check again. A review cannot fix this."}
+		if c.Provider == "claude-code" {
+			s.Text = "The selected Claude Code program no longer exists: Claude Code removes old versions when it updates."
+		}
+		return s
 	case review && (supported(c.Provider) || SignInCheckedExternally(c.Provider)):
 		s := Status{State: StatusNeedsReview, Text: "Needs review: its selection was recorded in a different environment.", Action: "review_selection",
 			ActionText: "Review the selection once; it then holds from any environment with the same login settings."}
