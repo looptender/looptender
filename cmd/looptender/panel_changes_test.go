@@ -312,7 +312,7 @@ func TestPanelChangesRetainCallerAndRetryNothing(t *testing.T) {
 	if _, err := control.Update(held.StateDir, func(f *control.File) { f.Ownership = &control.Ownership{ThreadID: "thr_example_other", Generation: 1} }); err != nil {
 		t.Fatal(err)
 	}
-	if r, code := clientResume(context.Background(), d.directory, held.ID, "prepare-resume", "", false, "thr_example_owner", "", "", time.Now, nil); code == 0 || r.Ticket != "" {
+	if r, code := clientResume(context.Background(), d.directory, held.ID, "prepare-resume", "", false, "thr_example_owner", "", "", time.Now, nil, false); code == 0 || r.Ticket != "" {
 		t.Fatalf("the environment's thread could prepare a resume of another thread's loop: %+v", r)
 	}
 	p := c.prepare("session-a", key, "resume")

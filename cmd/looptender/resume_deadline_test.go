@@ -70,7 +70,7 @@ func TestClientResumeDeadline(t *testing.T) {
 				}
 				return nil
 			}
-			r, code := clientResume(context.Background(), f.dir, f.entry.ID, op, ticket, false, "thr_example_owner", "", "", now, hook)
+			r, code := clientResume(context.Background(), f.dir, f.entry.ID, op, ticket, false, "thr_example_owner", "", "", now, hook, false)
 			if stage == "future" || stage == "absent" {
 				if code != 0 || r.ControlSave != "confirmed" {
 					t.Fatal(code, r)

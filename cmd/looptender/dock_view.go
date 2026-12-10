@@ -1822,7 +1822,7 @@ func dockHoldNeed(st *statusOut, hold *dockHold, identifiers bool) *dockNeed {
 		n.Reason, n.Action = "It reached its deadline.", "Mark it finished, or extend the deadline in its configuration and resume."
 	case "send_limit":
 		n.Waiting, n.By = "limit", "check"
-		n.Reason, n.Action = "It reached its limit on messages sent.", "Review the work, then raise the limit or mark it finished."
+		n.Reason, n.Action = "It reached its limit on messages sent.", "Review the work, then resume, which renews the allowance, or mark it finished."
 	case "git_limit":
 		n.Waiting, n.By = "limit", "check"
 		n.Reason, n.Action = "No Git progress within its time limit.", "See why, then resume or mark it finished."

@@ -22,6 +22,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/daemoninfo"
+	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/health"
 	"github.com/looptender/looptender/internal/hostcheck"
 	"github.com/looptender/looptender/internal/incident"
@@ -761,11 +762,21 @@ type progressAllowanceStatus struct {
 const sendRecordProblem = "sends.json cannot be read, so no check sends anything; restore it from a copy. Deleting it loses the record of sends not yet counted, which may then be repeated, and resets the count against loop.limits.max_sends"
 
 type sendAllowanceStatus struct {
-	Max       int64  `json:"max"`
-	Used      *int64 `json:"used,omitempty"`
-	Remaining *int64 `json:"remaining,omitempty"`
-	Reached   bool   `json:"reached"`
-	Error     string `json:"error,omitempty"`
+	Max       int64             `json:"max"`
+	Used      *int64            `json:"used,omitempty"`
+	Remaining *int64            `json:"remaining,omitempty"`
+	Reached   bool              `json:"reached"`
+	Reserve   int64             `json:"reserve"`
+	Window    *sendWindowStatus `json:"window,omitempty"`
+	Error     string            `json:"error,omitempty"`
+}
+
+type sendWindowStatus struct {
+	Number   int64      `json:"number"`
+	Cause    string     `json:"cause,omitempty"`
+	OpenedAt *time.Time `json:"openedAt,omitempty"`
+	Lifetime *int64     `json:"lifetime,omitempty"`
+	Error    string     `json:"error,omitempty"`
 }
 
 type agentRef struct {
@@ -1158,6 +1169,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 			fmt.Fprintf(w, "sends:     unavailable (%s)\n", a.Error)
 		} else {
 			fmt.Fprintf(w, "sends:     %d/%d attempts reserved; %d remaining (reached: %t)\n", *a.Used, a.Max, *a.Remaining, a.Reached)
+			if line := sendWindowLine(a); line != "" {
+				fmt.Fprintf(w, "           %s\n", line)
+			}
 		}
 	}
 	if a := out.ProgressAllowance; a != nil {
@@ -1498,6 +1512,8 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 			remaining := max(int64(0), l.Limits.MaxSends-used)
 			out.SendAllowance.Used, out.SendAllowance.Remaining = &used, &remaining
 			out.SendAllowance.Reached = used >= l.Limits.MaxSends
+			out.SendAllowance.Reserve = decide.SendReserve(l.Limits.MaxSends)
+			out.SendAllowance.Window = describeSendWindow(l.StateDir, used)
 		}
 	}
 	if timeout := l.Limits.NoProgressTimeout.Duration; timeout > 0 {
@@ -2286,4 +2302,38 @@ func printChildMove(w io.Writer, m childMoveStatus) {
 		fmt.Fprintf(w, "; %d left where they were (archived, gone, or beyond the %d moved per %s)", m.Skipped, state.MaxMovedChildren, what)
 	}
 	fmt.Fprintln(w, ". Only their parent changed; none was messaged, retried or stopped")
+}
+
+func describeSendWindow(stateDir string, used int64) *sendWindowStatus {
+	win, err := state.LoadSendWindow(stateDir)
+	switch {
+	case err != nil:
+		return &sendWindowStatus{Error: err.Error()}
+	case win == nil || win.Number == 0:
+		return nil
+	}
+	lifetime := win.Lifetime(used)
+	opened := win.OpenedAt
+	return &sendWindowStatus{Number: win.Number, Cause: win.Cause, OpenedAt: &opened, Lifetime: &lifetime}
+}
+
+var sendWindowCauses = map[string]string{
+	decide.SendWindowPersonMessage: "a person's message",
+	decide.SendWindowTransfer:      "a transfer to a new owner",
+	decide.SendWindowResume:        "a person's resume",
+}
+
+func sendWindowLine(a *sendAllowanceStatus) string {
+	w := a.Window
+	switch {
+	case w == nil:
+		return ""
+	case w.Error != "":
+		return "renewal unavailable (" + w.Error + ")"
+	}
+	cause := sendWindowCauses[w.Cause]
+	if cause == "" {
+		cause = w.Cause
+	}
+	return fmt.Sprintf("renewed %d time(s), last at %s by %s; %d attempts in all", w.Number, w.OpenedAt.UTC().Format(time.RFC3339), cause, *w.Lifetime)
 }

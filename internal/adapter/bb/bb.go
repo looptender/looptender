@@ -146,7 +146,7 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 		a.turnEndedAt = sig.turnEndedAt
 		obs.ModelFallback = sig.fallbackSeq
 		obs.ChildOutcome = sig.childOutcome
-		obs.Turns = &decide.TurnCounts{Requests: sig.turnRequests, Starts: sig.turnStarts, CompletedNotices: sig.completedNotices}
+		obs.Turns = &decide.TurnCounts{Requests: sig.turnRequests, Starts: sig.turnStarts, CompletedNotices: sig.completedNotices, Person: sig.personRequests}
 	}
 	if sig.ok && sig.hasError {
 		obs.Evidence = sig.evidence
@@ -252,13 +252,14 @@ type signals struct {
 	turnRequests     int64
 	turnStarts       int64
 	completedNotices int64
+	personRequests   int64
 }
 
 func (a *Adapter) signals(ctx context.Context) signals {
 	c, ok := a.scan(ctx)
 	s := signals{class: decide.ErrUnknown, ok: ok, blocked: c.Blocked, resetsAt: c.ResetsAt, window: c.Window, model: c.Model, pending: len(c.Pending) > 0, lastEventAt: c.LastEventAt, turnEndedAt: c.TurnEndedAt, turnStartedMs: c.TurnStartedMs, turnRequestKey: c.TurnRequestKey,
 		turnStartSeq: c.TurnStartSeq, turnOutput: c.TurnStartSeq > 0 && c.OutputTurnSeq == c.TurnStartSeq, toolsRunning: c.ToolsUncertain || len(c.OpenTools) > 0, fallbackSeq: c.FallbackSeq, childOutcome: c.ChildOutcomeSeq,
-		turnRequests: c.TurnRequests, turnStarts: c.TurnStarts, completedNotices: c.CompletedNotices}
+		turnRequests: c.TurnRequests, turnStarts: c.TurnStarts, completedNotices: c.CompletedNotices, personRequests: c.PersonRequests}
 	if c.CompletedNotices > 0 {
 		s.childOutcome = c.OpenOutcomeSeq
 	}

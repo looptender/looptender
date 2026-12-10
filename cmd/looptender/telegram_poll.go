@@ -375,7 +375,7 @@ func handleTelegramUpdate(e env, cfg telegramPollConfig, prior, current telegram
 			if action.ExpectPrefix != "" {
 				expect = controlExpectPrefixTag + action.ExpectPrefix
 			}
-			report, code := clientResume(e.ctx, cfg.RegistryDir, action.RegistrationID, "prepare-resume", "", false, caller, "telegram", expect, cfg.Now, nil)
+			report, code := clientResume(e.ctx, cfg.RegistryDir, action.RegistrationID, "prepare-resume", "", false, caller, "telegram", expect, cfg.Now, nil, false)
 			if code != exitOK || report.Ticket == "" {
 				toast, summary := formatTelegramPrepareResumeFailure(report, code)
 				_ = cfg.Client.AnswerCallbackQuery(e.ctx, telegram.AnswerCallbackQueryRequest{
@@ -501,7 +501,7 @@ func handleTelegramUpdate(e env, cfg telegramPollConfig, prior, current telegram
 				}
 				clearTelegramRestartConfirmed(entry.StateDir)
 			}
-			report, code := clientResume(e.ctx, cfg.RegistryDir, action.RegistrationID, "resume", action.TicketID, false, caller, "telegram", "", cfg.Now, nil)
+			report, code := clientResume(e.ctx, cfg.RegistryDir, action.RegistrationID, "resume", action.TicketID, false, caller, "telegram", "", cfg.Now, nil, false)
 			toast, summary := formatTelegramResumeOutcome(report, code)
 			_ = cfg.Client.AnswerCallbackQuery(e.ctx, telegram.AnswerCallbackQueryRequest{
 				CallbackQueryID: cbID,

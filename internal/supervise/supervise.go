@@ -891,6 +891,7 @@ func (t *tick) run() error {
 	in.UsageWarning = t.usageWatchObservation()
 	in.HostOverload = t.hostOverloadObservation(obs)
 	in.IdleSpacing = t.idleSpacingInput(obs, ctl)
+	in.SendsNearCap, in.IdleUnchanged = t.sendWindowInput(obs, ctl, target, in.IdleSpacing)
 	restricted := obs.State == decide.Error && obs.ErrorClass == decide.ErrRestricted
 	if !restricted || t.st.DeclineHeldTarget != target {
 		t.st.DeclineHeldTarget, t.st.DeclineHeldAt = "", time.Time{}

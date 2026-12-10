@@ -81,8 +81,10 @@ func Reserve(dir string, limit, recorded int64, intent SendIntent) (int64, error
 		used++
 	}
 	l.Used = &used
+	before := l.Seq
 	l.Seq = max(l.Seq, recorded, l.Settled) + 1
 	intent.Seq = l.Seq
+	noteSendInWindow(dir, before, l.Seq, limit > 0, intent)
 	kept := l.Pending[:0:0]
 	for _, p := range l.Pending {
 		if p.Seq > recorded {

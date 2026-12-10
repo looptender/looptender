@@ -38,6 +38,7 @@ type Cursor struct {
 	LastMark         string             `json:"lastMark,omitempty"`
 	TurnSeq          int64              `json:"turnSeq,omitempty"`
 	TurnRequests     int64              `json:"turnRequests,omitempty"`
+	PersonRequests   int64              `json:"personRequests,omitempty"`
 	TurnStarts       int64              `json:"turnStarts,omitempty"`
 	CompletedNotices int64              `json:"completedNotices,omitempty"`
 	OpenOutcomeSeq   int64              `json:"openOutcomeSeq,omitempty"`
@@ -192,6 +193,9 @@ func (c *Cursor) apply(e event, seenAt time.Time) {
 		}
 		if !retriedRequest(e) {
 			c.TurnRequests++
+		}
+		if personRequest(e) {
+			c.PersonRequests++
 		}
 		c.TurnRequestKey = requestKey(e)
 	case e.Type == "client/thread/start" || e.Type == "client/turn/start":
@@ -427,6 +431,21 @@ func requestKey(e event) string {
 func requestIDKey(id string) string {
 	sum := sha256.Sum256([]byte("request\x00" + id))
 	return hex.EncodeToString(sum[:12])
+}
+
+func personRequest(e event) bool {
+	var d struct {
+		Source       string           `json:"source"`
+		Initiator    string           `json:"initiator"`
+		Sender       *json.RawMessage `json:"senderThreadId"`
+		OriginPlugin *json.RawMessage `json:"originPluginId"`
+		RetryOf      string           `json:"retryOfRequestId"`
+		Kind         string           `json:"systemMessageKind"`
+	}
+	if e.Type != "client/turn/requested" || json.Unmarshal(e.Data, &d) != nil {
+		return false
+	}
+	return d.Source == "tell" && d.Initiator == "user" && d.Sender == nil && d.OriginPlugin == nil && d.RetryOf == "" && (d.Kind == "" || d.Kind == "unlabeled")
 }
 
 func retriedRequest(e event) bool {

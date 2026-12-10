@@ -19,6 +19,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/incident"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
@@ -68,7 +69,7 @@ func clientResumeCommand(e env, args []string) int {
 		e.errf("client: prepare-resume requires --id; resume requires --id and --ticket; --private is for preparation only")
 		return exitUsage
 	}
-	r, code := clientResume(e.ctx, *dir, *id, args[0], *ticket, *private, os.Getenv("BB_THREAD_ID"), "", "", time.Now, nil)
+	r, code := clientResume(e.ctx, *dir, *id, args[0], *ticket, *private, os.Getenv("BB_THREAD_ID"), "", "", time.Now, nil, false)
 	if *asJSON {
 		if json.NewEncoder(e.stdout).Encode(r) != nil {
 			return exitFailed
@@ -188,7 +189,7 @@ func clientResumeBinding(entry registry.Entry, cfg *config.Config, caller string
 	return hex.EncodeToString(h[:]), ctl, nil
 }
 
-func clientResume(ctx context.Context, directory, id, operation, ticket string, private bool, caller, origin, expect string, now func() time.Time, afterConsume func() error) (clientResumeReport, int) {
+func clientResume(ctx context.Context, directory, id, operation, ticket string, private bool, caller, origin, expect string, now func() time.Time, afterConsume func() error, renewSends bool) (clientResumeReport, int) {
 	r := clientResumeReport{clientHoldReport: clientHoldReport{SchemaVersion: 1, RegistrationID: id, Operation: operation, ControlSave: "not_attempted", Issues: []string{}}}
 	reject := errors.New("client resume rejected")
 	fail := func(code string) error { r.Issues = append(r.Issues, code); return reject }
@@ -322,6 +323,9 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 			if resumeEpisode(entry.StateDir, f.EpisodeHold, at, cfg.Loop.Errors.MaxReprompts, f.BriefHold...) != nil {
 				return fail("new_episode_unconfirmed")
 			}
+			if renewSends && renewSpentSendAllowance(entry.StateDir, cfg.Loop.Limits.MaxSends, *f, at) != nil {
+				return fail("send_allowance_unrenewed")
+			}
 			if f.Question != nil {
 				endedQuestion = f.Question.ID
 			}
@@ -362,4 +366,23 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 		return r, exitFailed
 	}
 	return r, exitOK
+}
+
+func renewSpentSendAllowance(stateDir string, limit int64, f control.File, at time.Time) error {
+	if limit <= 0 {
+		return nil
+	}
+	used, err := state.LoadSends(stateDir)
+	if err != nil || used < limit {
+		return err
+	}
+	st, err := state.Load(stateDir)
+	if err != nil {
+		return err
+	}
+	base := state.SendWindowBase{Target: st.Target()}
+	if f.Ownership != nil {
+		base.Generation = f.Ownership.Generation
+	}
+	return state.RenewSendWindow(stateDir, decide.SendWindowResume, at, base)
 }
