@@ -586,7 +586,7 @@ Grok Build (formerly Cursor; its identifiers in looptender stay `cursor`) was ad
 
 | A profile says | Grok Build |
 |---|---|
-| **A usage or quota reading** | `grok usage [--json]`: "Print your plan's usage limit", which "needs Grok's background service" [help]. The documentation pages read do not mention it; what it reports (windows, resets) is not known, and it was not run, because it reads the signed-in account from the provider. |
+| **A usage or quota reading** | `grok usage [--json]`: "Print your plan's usage limit", which "needs Grok's background service" [help]. The documentation pages read do not mention it. Run on 2026-12-11, it took Grok's shell route, which refuses without reading the account: exit 1, no connection, no reading, so what it reports (windows, resets) is still not known ([the check](../cursor.md#grok-usage-on-1-0-106)). |
 | **A login directory chosen at launch** | `GROK_HOME`, default `~/.grok`: "Home for config, auth, sessions, skills, plugins, and logs" [docs]. No flag for it [help]. |
 | **Where the login lives** | `auth.json` in that home [docs, named on the enterprise page only]; a keyring is not mentioned. |
 | **Who refreshes it** | The browser and device-code logins are "Refreshable" [docs]; that the CLI refreshes them itself is implied, not stated. |
@@ -606,7 +606,7 @@ Grok Build (formerly Cursor; its identifiers in looptender stay `cursor`) was ad
 - G5: a limit answer that can be told apart from every other error, and the forms of `grok usage --json`.
 - And a second Grok Build login of another account. The owner has one, so there is nothing to switch to yet.
 
-**Until then**, Grok Build is treated as Antigravity is: looptender may show its usage from `grok usage --json` once a person agrees to that read, warns before a window runs out, and at the limit goes on to the later steps of the order (a smaller model, then a takeover to another provider). Its catalog entries stay `externally_managed`, as [accounts.md](../accounts.md) describes.
+**Until then**, Grok Build is treated as Antigravity is: looptender may show its usage from `grok usage --json` once a Grok release reads it on the shell route without the background service ([the check](../cursor.md#grok-usage-on-1-0-106)) and a person agrees to that read, warns before a window runs out, and at the limit goes on to the later steps of the order (a smaller model, then a takeover to another provider). Its catalog entries stay `externally_managed`, as [accounts.md](../accounts.md) describes.
 
 ### Order
 
