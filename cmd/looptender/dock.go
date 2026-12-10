@@ -184,6 +184,7 @@ type dockServed struct {
 	AccountSelectionReview  bool       `json:"accountSelectionReview,omitempty"`
 	AccountOrder            bool       `json:"accountOrder,omitempty"`
 	HandoffApprovals        bool       `json:"handoffApprovals,omitempty"`
+	PersonActions           bool       `json:"personActions,omitempty"`
 	LocalEnrollApprovals    bool       `json:"localEnrollApprovals,omitempty"`
 	PresenceCheck           bool       `json:"presenceCheck,omitempty"`
 	Timing                  string     `json:"timing,omitempty"`

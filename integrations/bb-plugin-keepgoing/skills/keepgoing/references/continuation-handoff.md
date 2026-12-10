@@ -248,7 +248,8 @@ result, references attached, remaining work/safety gaps and timestamped status.
 Say explicitly **transferred and held** when that is the state. Prepare the exact
 config/host and status review for the person to resume. Point them first to
 **Resume…** in Needs you in Looptender Studio (the menu-bar item, or
-`looptender panel` from a terminal outside BB); `looptender resume -c CONFIG`
+`looptender panel --studio` from a terminal outside BB; a panel started from a
+BB thread refuses resume); `looptender resume -c CONFIG`
 from an ordinary terminal outside BB is the alternative. Explain
 which holds that would clear and any deadline/limit that first needs review.
 Resume does not start a missing daemon: inspect existing service/daemon ownership
