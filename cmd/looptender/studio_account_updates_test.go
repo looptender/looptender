@@ -140,6 +140,8 @@ func TestStudioFixForMissingProgram(t *testing.T) {
 	}{
 		{"supported launcher", studioFixContext{provider: "claude-code", launcherVersion: "2.1.341", launcherSupported: true}, "use_current_program", ""},
 		{"launcher on an older build", studioFixContext{provider: "claude-code", launcherVersion: "2.1.300"}, "", "2.1.300"},
+		{"launcher on an unsigned build", studioFixContext{provider: "claude-code", launcherVersion: "2.1.341", launcherUnsigned: true}, "", "code signature"},
+		{"launcher signature not checked yet", studioFixContext{provider: "claude-code", launcherVersion: "2.1.341", launcherUnchecked: true}, "", "once that check finishes"},
 		{"no launcher", studioFixContext{provider: "claude-code"}, "", "~/.local/bin/claude"},
 		{"another provider", studioFixContext{provider: "codex"}, "", "accounts update --cli"},
 	} {

@@ -510,7 +510,9 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 					}
 				}
 				result.accountUpdating = updating
-				result.claudeLauncher.version, result.claudeLauncher.supported = studioClaudeLauncherSupported(env)
+				launcherCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				result.claudeLauncher = studioClaudeLauncherOffer(launcherCtx, env)
+				cancel()
 			}
 		}
 		dockLinkAccountRoutes(&view, result)

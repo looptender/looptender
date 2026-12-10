@@ -33,6 +33,8 @@ type studioFixContext struct {
 	canReauth         bool
 	launcherVersion   string
 	launcherSupported bool
+	launcherUnsigned  bool
+	launcherUnchecked bool
 }
 
 type dockAccountUpdating struct {
@@ -117,7 +119,7 @@ func studioReadingStale(observedAt *time.Time, updates studioAccountUpdates, now
 	return !studioUpdatesRefresh(updates.State) || now.Sub(*observedAt) > studioReadingStaleAfter
 }
 
-func studioAccountUpdatesFor(a accountuse.AccountUse, updating map[string]dockAccountUpdating, canReauth map[string]bool, launcherVersion string, launcherSupported bool) studioAccountUpdates {
+func studioAccountUpdatesFor(a accountuse.AccountUse, updating map[string]dockAccountUpdating, canReauth map[string]bool, launcher dockClaudeLauncher) studioAccountUpdates {
 	handles := []string{a.Handle}
 	for _, e := range a.Entries {
 		if e.Handle != a.Handle {
@@ -130,7 +132,7 @@ func studioAccountUpdatesFor(a accountuse.AccountUse, updating map[string]dockAc
 		if !ok {
 			continue
 		}
-		got := studioUpdatesOf(u.updating, u.status, studioFixContext{provider: a.Provider, canReauth: canReauth[h], launcherVersion: launcherVersion, launcherSupported: launcherSupported})
+		got := studioUpdatesOf(u.updating, u.status, studioFixContext{provider: a.Provider, canReauth: canReauth[h], launcherVersion: launcher.version, launcherSupported: launcher.supported, launcherUnsigned: launcher.unsigned, launcherUnchecked: launcher.unchecked})
 		if studioUpdatesRefresh(got.State) {
 			return got
 		}
@@ -152,6 +154,12 @@ func studioFixFor(state, reason string, status accounts.Status, fc studioFixCont
 		}
 		if fc.launcherSupported {
 			return studioActionAccountUseLauncher, ""
+		}
+		if fc.launcherUnchecked {
+			return "", "Checking the installed Claude Code (" + fc.launcherVersion + "); the fix appears here once that check finishes."
+		}
+		if fc.launcherUnsigned {
+			return "", "The installed Claude Code (" + fc.launcherVersion + ") does not carry Anthropic's code signature, so the usage reader will not run it. Reinstall Claude Code, then use the fix here."
 		}
 		if fc.launcherVersion != "" {
 			return "", "The installed Claude Code (" + fc.launcherVersion + ") is older than the usage reader supports. Update Claude Code, then use the fix here."
