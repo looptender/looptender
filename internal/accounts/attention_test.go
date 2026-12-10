@@ -7,9 +7,6 @@ import (
 	"time"
 )
 
-// Age is information, not something for a person to act on: a card needs a
-// person only for no login, a failed check or a changed context, and an
-// observation older than ConfirmAfter only carries a hint to check again.
 func TestProjectionAttentionIsNotAge(t *testing.T) {
 	dir, e := fixture(t)
 	base, err := Load(dir)
@@ -25,10 +22,10 @@ func TestProjectionAttentionIsNotAge(t *testing.T) {
 		last, attempt *Observation
 		needs         bool
 		attention     string
-		authAge       int64 // -1 when the login evidence has no age
+		authAge       int64
 		authAgain     bool
 		planAgain     bool
-		failedAt      bool // the card carries failedCheckAt
+		failedAt      bool
 	}{
 		{name: "never checked", needs: false, authAge: -1},
 		{name: "login reported a minute ago", last: obs(time.Minute, "reported_present", "", "max"), attempt: obs(time.Minute, "reported_present", "", "max"), authAge: 60},
@@ -66,7 +63,6 @@ func TestProjectionAttentionIsNotAge(t *testing.T) {
 			if (c.FailedCheckAt != nil) != tc.failedAt {
 				t.Errorf("failedCheckAt %v, want %v", c.FailedCheckAt, tc.failedAt)
 			}
-			// The existing field keeps its meaning for consumers.
 			if c.Auth.ObservedAt != nil && tc.attempt != nil && tc.attempt.Auth != "unavailable" {
 				want := "fresh"
 				if now.Sub(tc.attempt.At) >= 5*time.Minute || tc.attempt.At.After(now) {
@@ -79,8 +75,6 @@ func TestProjectionAttentionIsNotAge(t *testing.T) {
 		})
 	}
 
-	// The fields are additive: freshness stays, needsPerson is always sent,
-	// and the hint and attention are absent when they do not apply.
 	f := base
 	f.Entries = append([]Entry(nil), base.Entries...)
 	f.Entries[0].Last, f.Entries[0].Attempt = obs(time.Minute, "reported_present", "", "max"), obs(time.Minute, "reported_present", "", "max")

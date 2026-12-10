@@ -36,16 +36,12 @@ func journeyCommand(t *testing.T, f *fixture, args ...string) {
 	}
 }
 
-// Each command reloads configuration and persisted state. Artificial check time
-// avoids sleeping through backoffs; it does not change any live clock or limit.
 func journeyTick(t *testing.T, f *fixture, minute int) {
 	t.Helper()
 	now := time.Date(2030, 1, 1, 0, minute, 0, 0, time.UTC)
 	journeyCommand(t, f, "tick", "--now", now.Format(time.RFC3339))
 }
 
-// Reconstruct from a copy containing ONLY incidents.json: no control/state,
-// BB cursor/log, runner output, config, or transcript is available to the reader.
 func isolatedJourney(t *testing.T, f *fixture, want string) []incident.Record {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(f.dir, "state", incident.FileName))
@@ -80,8 +76,6 @@ func isolatedJourney(t *testing.T, f *fixture, want string) []incident.Record {
 	if strings.Join(got, ",") != want {
 		t.Fatalf("journey=%s want=%s", strings.Join(got, ","), want)
 	}
-	// The public offline command reconstructs the same retained evidence without
-	// adapter logs or configuration. Current control is explicitly not recorded.
 	code, output, errs := timelineCLI(t, dir, "--json", "--limit", "320")
 	if code != 0 {
 		t.Fatalf("timeline: %d %s", code, errs)
@@ -134,12 +128,12 @@ func TestIncidentJourneyBBRetryHoldResumeRecovery(t *testing.T) {
 	write(t, log, events+`]`, 0600)
 	journeyCommand(t, f, "enable")
 	journeyTick(t, f, 0)
-	journeyTick(t, f, 10) // A fresh CLI/adapter reloads the persisted retry summary.
+	journeyTick(t, f, 10)
 	events += `,{"seq":3,"type":"provider/error","data":{"willRetry":false,"errorInfo":{"category":"stream-disconnected","httpStatusCode":503,"providerCode":"responseStreamDisconnected"}}}`
 	write(t, show, `{"thread":{"status":"error"}}`, 0600)
 	write(t, log, events+`]`, 0600)
-	journeyTick(t, f, 11) // One bounded re-prompt.
-	journeyTick(t, f, 12) // Its allowance is spent: hold.
+	journeyTick(t, f, 11)
+	journeyTick(t, f, 12)
 	events += `,{"seq":4,"type":"item/agentMessage/delta","data":{"providerThreadId":"provider_private","itemId":"item_example","delta":"PRIVATE_JOURNEY_CONTENT"}}`
 	write(t, show, `{"thread":{"status":"active"}}`, 0600)
 	write(t, log, events+`]`, 0600)
@@ -173,11 +167,8 @@ func TestIncidentJourneyBBInterruptedCommandRecovery(t *testing.T) {
 	show := filepath.Join(f.bbDir, "thr_primary.show")
 	log := filepath.Join(f.bbDir, "thr_primary.log")
 	journeyCommand(t, f, "enable")
-	// A CLI transport failure and an invalid reply both leave state unknown.
 	cli := filepath.Join(f.dir, "bin", "bb")
 	write(t, cli, "#!/bin/sh\nexit 1\n", 0700)
-	// The check ran and was recorded, so the exit code is 0; its recorded
-	// outcome and stderr say that the observation failed.
 	if code, out, errs := f.run("tick", "--now", "2030-01-01T00:00:00Z"); code != exitOK || !strings.Contains(out, `"outcome":"failed"`) || !strings.Contains(errs, "tick:") {
 		t.Fatalf("failed observation: exit %d\n%s\n%s", code, out, errs)
 	}
@@ -189,7 +180,6 @@ func TestIncidentJourneyBBInterruptedCommandRecovery(t *testing.T) {
 	if f.read("thr_primary.told") != "" {
 		t.Fatal("unreadable status caused a prompt")
 	}
-	// This generic code does not prove a host outage, even when prose claims one.
 	events := `[{"seq":1,"type":"turn/started","data":{"providerThreadId":"provider_private"}},
  {"seq":2,"type":"turn/completed","data":{"providerThreadId":"provider_private","status":"interrupted"}},
  {"seq":3,"type":"system/error","data":{"code":"thread_command_failed","message":"PRIVATE_JOURNEY_CONTENT host disconnected; rate limit; authentication failed","detail":"PRIVATE_JOURNEY_CONTENT"}}`
@@ -201,12 +191,10 @@ func TestIncidentJourneyBBInterruptedCommandRecovery(t *testing.T) {
 	}
 	write(t, show, `{"thread":{"status":"error"}}`, 0600)
 	journeyTick(t, f, 3)
-	// The failed turn is retried by reference: no second copy of the task.
 	sent := f.read("thr_primary.told")
 	if sent != "" || strings.Count(f.read("calls"), "thread retry thr_primary ") != 1 {
 		t.Fatalf("expected one turn retry and no prompt, got %q\n%s", sent, f.read("calls"))
 	}
-	// The same recorded failure on a later check exhausts the configured cap.
 	journeyTick(t, f, 4)
 	events += `,{"seq":4,"type":"turn/started","data":{"providerThreadId":"provider_private"}}`
 	write(t, log, events+`]`, 0600)
@@ -321,8 +309,6 @@ exit 1
 			journeyTick(t, f, 1)
 			waitJourneyTurn(t, dir, 1)
 			journeyTick(t, f, 2)
-			// Repair the fictional provider and revise the explicit retry allowance.
-			// Changing config alone cannot clear the already-persisted hold.
 			write(t, filepath.Join(f.bbDir, "recover"), "", 0600)
 			journeyConfig(t, f, agent, 2)
 			before := f.read("invocations")
@@ -344,8 +330,6 @@ exit 1
 				}
 			}
 			in := r[6].Decisions.Evaluations[0].Input
-			// An explicit resume starts a new error episode: the re-prompt
-			// count starts over, under the revised allowance.
 			if in.Reprompts != 0 || in.MaxReprompts != 2 || r[6].Reprompts != 1 {
 				t.Fatal("resume did not start a new episode or lost the revised allowance", r[6])
 			}

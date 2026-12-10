@@ -71,8 +71,6 @@ func TestExecutingImageRejectsInPlaceMutation(t *testing.T) {
 		t.Fatal(e)
 	}
 	image := &ExecutableImage{Path: path, Identity: id, file: f, sha: sum}
-	// Keep the size and timestamps identical: the startup hash also refuses
-	// in-place edits that do not show up in the metadata binding.
 	if e = os.WriteFile(path, []byte("new-image"), 0700); e != nil {
 		t.Fatal(e)
 	}

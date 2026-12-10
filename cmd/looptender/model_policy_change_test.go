@@ -15,8 +15,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// insertPolicy puts a loop.model_policy section, indented as a loop key,
-// at the top of the loop mapping, as a person editing the file would.
 func insertPolicy(t *testing.T, path, section string) {
 	t.Helper()
 	raw, err := os.ReadFile(path)
@@ -27,8 +25,6 @@ func insertPolicy(t *testing.T, path, section string) {
 	if !re.Match(raw) {
 		t.Fatalf("no loop mapping in %s", raw)
 	}
-	// Match the file's indentation: the section is written with two spaces
-	// a level, and init writes four.
 	at := re.FindIndex(raw)[1]
 	unit := len(raw[at:]) - len(strings.TrimLeft(string(raw[at:]), " "))
 	var b strings.Builder
@@ -45,10 +41,6 @@ func insertPolicy(t *testing.T, path, section string) {
 	}
 }
 
-// init with --model-policy writes the section and refuses, before writing
-// anything, a first route or a new-conversation fallback the policy does
-// not allow. A model that is not stated cannot be compared and is let
-// through, as status and doctor report it.
 func TestInitModelPolicy(t *testing.T) {
 	f := newSetupFixture(t)
 	policy := filepath.Join(f.root, "policy.yaml")
@@ -63,7 +55,6 @@ func TestInitModelPolicy(t *testing.T) {
 		t.Fatal("a refused setup wrote its directory")
 	}
 
-	// A new conversation that would take over on a usage limit.
 	for _, tc := range []struct {
 		model, reasoning string
 		ok               bool
@@ -110,9 +101,6 @@ func TestInitModelPolicyFileRefusals(t *testing.T) {
 	}
 }
 
-// The control: a loop whose first route is already outside its policy is
-// left there. Adding a fallback the policy allows is accepted and moves
-// nothing; adding one it does not allow is refused and writes nothing.
 func TestFallbacksAddModelPolicy(t *testing.T) {
 	f := newAddFixture(t, "--model", "example-model-old")
 	insertPolicy(t, f.cfg, "  model_policy:\n    loop:\n      - {provider: claude-code, model: example-model-inside}\n")
@@ -150,8 +138,6 @@ func TestFallbacksAddModelPolicy(t *testing.T) {
 	}
 }
 
-// replace-children refuses successor lanes outside loop.model_policy.lanes,
-// creating none; inside it, they are created as before.
 func TestTransferReplaceChildrenModelPolicy(t *testing.T) {
 	m := newFakeMaker(3, 2)
 	path, _ := replaceFixture(t, m)
@@ -171,9 +157,6 @@ func TestTransferReplaceChildrenModelPolicy(t *testing.T) {
 	}
 }
 
-// A provider change is refused, before anything is written, when the
-// destination model and effort are outside loop.model_policy.loop; the
-// preview says so.
 func TestTransferProviderModelPolicy(t *testing.T) {
 	path, dir := crossProviderFixture(t)
 	raw, _ := os.ReadFile(path)
@@ -222,9 +205,6 @@ func hasCheck(checks []doctorCheck, id, status string) bool {
 	return false
 }
 
-// The control on a running loop: its first route is outside the policy. A
-// check leaves it on that route and changes no configuration; status keeps
-// reporting it outside.
 func TestModelPolicyLoopOutsideIsNotMoved(t *testing.T) {
 	f := newFixture(t)
 	raw, err := os.ReadFile(f.cfg)
@@ -272,10 +252,6 @@ func TestModelPolicyLoopOutsideIsNotMoved(t *testing.T) {
 	}
 }
 
-// init --succeeds carries the continued loop's policy over unchanged, says
-// so in the preview, and refuses a new loop outside it, naming the way out.
-// --model-policy replaces it and --no-model-policy declines it. A
-// predecessor without a policy carries none.
 func TestInitSucceedsCarriesModelPolicy(t *testing.T) {
 	f := newSetupFixture(t)
 	t.Setenv(registryDirEnv, filepath.Join(f.root, "registry"))
@@ -294,7 +270,6 @@ func TestInitSucceedsCarriesModelPolicy(t *testing.T) {
 			"--task", "Continue the fictional example task.", "--succeeds", a}, extra...)
 	}
 
-	// Carried: the preview names it, and the written section is the same.
 	code, out, errs := f.run(t, next("b", "--model", "example-model-large", "--dry-run"), "")
 	if code != exitOK || !strings.Contains(out, "Model policy: example-policy-2030-04, revision "+pred.Loop.ModelPolicy.Digest()+", carried over from loop example-loop.") {
 		t.Fatalf("preview: %d %s %s", code, out, errs)
@@ -312,7 +287,6 @@ func TestInitSucceedsCarriesModelPolicy(t *testing.T) {
 		t.Fatalf("carried policy: %v %+v", err, b)
 	}
 
-	// Outside the carried policy: refused, nothing written, the way out named.
 	code, _, errs = f.run(t, next("c", "--model", "example-model-other"), "")
 	if code == exitOK || !strings.Contains(errs, "primary would run codex, model example-model-other") || !strings.Contains(errs, "carried over from loop example-loop; name another with --model-policy FILE, or decline it with --no-model-policy.") {
 		t.Fatalf("outside carried: %d %s", code, errs)
@@ -321,7 +295,6 @@ func TestInitSucceedsCarriesModelPolicy(t *testing.T) {
 		t.Fatal("a refused setup wrote its directory")
 	}
 
-	// Declined: no policy, and the model is accepted.
 	if code, _, errs := f.run(t, next("d", "--model", "example-model-other", "--no-model-policy"), ""); code != exitOK {
 		t.Fatalf("declined: %d %s", code, errs)
 	}
@@ -329,7 +302,6 @@ func TestInitSucceedsCarriesModelPolicy(t *testing.T) {
 		t.Fatalf("declined policy: %v %+v", err, d)
 	}
 
-	// Replaced by --model-policy.
 	other := filepath.Join(f.root, "other.yaml")
 	write(t, other, "loop:\n  - {provider: codex, model: example-model-other}\n", 0o600)
 	code, out, errs = f.run(t, next("e", "--model", "example-model-other", "--model-policy", other), "")
@@ -340,7 +312,6 @@ func TestInitSucceedsCarriesModelPolicy(t *testing.T) {
 		t.Fatalf("replaced policy: %v %+v", err, e)
 	}
 
-	// Usage: --no-model-policy only with --succeeds and without --model-policy.
 	if code, _, errs := f.run(t, append(f.args(), "--no-model-policy"), ""); code != exitUsage || !strings.Contains(errs, "--no-model-policy applies only with --succeeds") {
 		t.Fatalf("no-model-policy alone: %d %s", code, errs)
 	}
@@ -348,21 +319,16 @@ func TestInitSucceedsCarriesModelPolicy(t *testing.T) {
 		t.Fatalf("both: %d", code)
 	}
 
-	// A predecessor with no policy carries none.
 	if code, out, errs := f.run(t, append([]string{"--non-interactive", "--name", "example-after", "--agent", "codex", "--project", f.project, "--directory", filepath.Join(f.root, "private", "g"),
 		"--task", "Continue the fictional example task.", "--succeeds", filepath.Join(f.root, "private", "d", config.FileName)}, "--dry-run"), ""); code != exitOK || strings.Contains(out, "Model policy:") {
 		t.Fatalf("no policy to carry: %d %s %s", code, out, errs)
 	}
 }
 
-// The wizard asks for a policy file: blank writes none, a file is written
-// as the section and checked like --model-policy, and an unreadable or
-// invalid file stops the wizard before anything is written.
 func TestInitWizardAsksForModelPolicy(t *testing.T) {
 	f := newSetupFixture(t)
 	policy := filepath.Join(f.root, "policy.yaml")
 	write(t, policy, "label: example-policy-2030-05\nloop:\n  - {provider: codex, model: example-model-large}\n", 0o600)
-	// The flags answer everything but the policy and the tuning questions.
 	args := append(f.args(), "--non-interactive=false", "--with-goal=false", "--group", "codex", "--account-dir", f.root, "--routes", "own",
 		"--wake-every", "1h", "--stall-after", "30m", "--backoff", "10m", "--interval", "5m", "--max-nudges", "3", "--max-reprompts", "3")
 	run := func(answer string, extra ...string) (int, string, string) {
@@ -385,7 +351,6 @@ func TestInitWizardAsksForModelPolicy(t *testing.T) {
 	if err != nil || cfg.Loop.ModelPolicy == nil || cfg.Loop.ModelPolicy.Label != "example-policy-2030-05" {
 		t.Fatalf("written: %v %+v", err, cfg)
 	}
-	// A policy given as a flag is not asked for.
 	f2 := newSetupFixture(t)
 	args2 := append(f2.args(), "--non-interactive=false", "--with-goal=false", "--group", "codex", "--account-dir", f2.root, "--routes", "own", "--model", "example-model-large", "--model-policy", policy,
 		"--wake-every", "1h", "--stall-after", "30m", "--backoff", "10m", "--interval", "5m", "--max-nudges", "3", "--max-reprompts", "3")

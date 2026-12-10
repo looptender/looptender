@@ -97,7 +97,7 @@ func TestPanelAccountOrderSavesDisplayOrderOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.personSession = func(string) bool { return true } // a session a person opened
+	c.personSession = func(string) bool { return true }
 	s, err := newPanelState(54321, 5*time.Minute, time.Now)
 	if err != nil {
 		t.Fatal(err)
@@ -158,7 +158,6 @@ func TestPanelAccountOrderSavesDisplayOrderOnly(t *testing.T) {
 	if rep.Accounts == nil || len(rep.Accounts.Cards) != 3 || rep.Accounts.Cards[0].ID != ids[2] || rep.Accounts.Cards[1].ID != ids[1] {
 		t.Fatalf("panel cards not in display order: %+v", rep.Accounts)
 	}
-	// Removed after the page read it: the reply asks for a new read.
 	if _, err := accounts.Remove(dir, ids[0], ""); err != nil {
 		t.Fatal(err)
 	}

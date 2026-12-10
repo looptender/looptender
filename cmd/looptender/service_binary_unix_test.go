@@ -81,8 +81,6 @@ func TestServiceBinaryRejectsFIFOAndChangedIdentity(t *testing.T) {
 	if r := inspectServiceBinary(context.Background(), fifo, fifo); r.State != "non_regular" {
 		t.Fatal(r)
 	}
-	// Exercise the nonblocking open used if a regular path is replaced by a FIFO
-	// between stat and open. No writer exists, so a blocking open would hang.
 	f, err := openServiceBinary(fifo)
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +139,6 @@ func TestServiceBinaryStatusPreservesHoldsAndFiles(t *testing.T) {
 			for i, path := range paths {
 				before[i], _ = os.ReadFile(path)
 			}
-			// Simulate a CLI invoked from a different installation.
 			f.host.executable = filepath.Join(f.f.dir, "another-cli")
 			write(t, f.host.executable, "fictional second installation", 0700)
 			c, o, e := f.call(t, "status", "--json")

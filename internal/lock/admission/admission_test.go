@@ -354,8 +354,6 @@ func TestAdmissionIOFailuresAndCheckedRelease(t *testing.T) {
 			if again := g.Release(); again != r || closes.Load() != 1 || unlocks.Load() != 1 {
 				t.Fatal("ambiguous cleanup retried", again)
 			}
-			// The fault reports uncertainty even though fixture Close actually closed.
-			// A new independent kernel query/acquisition, not the error, proves free.
 			state(t, dir, Free)
 			next, e := Acquire(context.Background(), dir)
 			if e != nil {
@@ -397,8 +395,6 @@ func TestAdmissionUncertainOwnershipRemainsKernelHeld(t *testing.T) {
 	var actual *os.File
 	var closes int
 	io.unlock = func(*os.File) error { return ErrUnknown }
-	// Fixture knows no close was attempted: it owns the sole real cleanup below.
-	// Production cannot retry a failed close based on such unavailable knowledge.
 	io.close = func(f *os.File) error { actual = f; closes++; return ErrUnknown }
 	g, e := acquire(context.Background(), dir, true, io)
 	if e != nil {
@@ -570,8 +566,6 @@ func TestAdmissionInitializationRequiresOwnership(t *testing.T) {
 	state(t, dir, Free)
 }
 
-// The captured FileInfo must describe the old object even if the name is
-// replaced before its first SameFile call. Windows os.Lstat alone is lazy.
 func TestAdmissionLeafIdentitySnapshotSurvivesReplacement(t *testing.T) {
 	requireSupported(t)
 	dir := t.TempDir()
@@ -613,7 +607,6 @@ func TestAdmissionLeafIdentitySnapshotSurvivesReplacement(t *testing.T) {
 	if !os.SameFile(before, oldInfo) || os.SameFile(before, newInfo) {
 		t.Fatal("captured identity was rebound to replacement name")
 	}
-	// Comparing once must not make a second comparison change its meaning.
 	if !os.SameFile(before, oldInfo) {
 		t.Fatal("identity snapshot changed")
 	}

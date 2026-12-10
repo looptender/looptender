@@ -1,9 +1,3 @@
-// Package core is the account router's deciding process, without anything
-// that touches the outside: it answers the front's question with the
-// routing decision (internal/router/route), takes in what the front reports,
-// and asks a Logins for a subscription's login when another subscription is
-// to serve. It reads no credential itself: Logins is an interface, and
-// nothing in this package implements it.
 package core
 
 import (
@@ -18,60 +12,40 @@ import (
 	"github.com/looptender/looptender/internal/router/route"
 )
 
-// Login is what a routed request needs of the serving subscription. It is
-// held only as long as a decision is made and is never logged, stored or put
-// in an error.
 type Login struct {
-	// Authorization is the whole header value.
 	Authorization string
-	// Account is the subscription's account id.
-	Account string
-	// Expires is when the login stops being usable.
-	Expires time.Time
+	Account       string
+	Expires       time.Time
 }
 
-// Logins gives a subscription's login. An error means the subscription
-// cannot serve now; it must name no value.
 type Logins interface {
 	Login(ctx context.Context, subscription string) (Login, error)
 }
 
-// Config is what a Router needs.
 type Config struct {
-	// Order is the person's order of subscriptions.
-	Order []string
-	// Home says which subscription each client's own login belongs to.
-	Home map[string]string
-	// Settings are the thresholds; the zero value means route.Defaults.
+	Order    []string
+	Home     map[string]string
 	Settings route.Settings
 	Logins   Logins
 	Now      func() time.Time
-	// Reuse is how long the front may reuse a decision without asking.
-	Reuse time.Duration
+	Reuse    time.Duration
 }
 
-// Counts are tallies for status.
 type Counts struct {
-	Decisions, Routed, NoRoom int64
-	// LoginUnavailable counts decisions that skipped a subscription because
-	// its login could not be had.
-	LoginUnavailable int64
-	// StreamCuts, Timeouts, Unreachable and RetriesExhausted count what the
-	// front reported.
+	Decisions, Routed, NoRoom                           int64
+	LoginUnavailable                                    int64
 	StreamCuts, Timeouts, Unreachable, RetriesExhausted int64
 }
 
-// Router decides and remembers. It is safe for use from many goroutines.
 type Router struct {
 	cfg Config
 
 	mu      sync.Mutex
 	st      route.State
-	pending map[string]route.Reason // why a conversation was last sent where it was
+	pending map[string]route.Reason
 	counts  Counts
 }
 
-// New returns a router for cfg.
 func New(cfg Config) *Router {
 	if cfg.Settings == (route.Settings{}) {
 		cfg.Settings = route.Defaults()
@@ -89,7 +63,6 @@ func New(cfg Config) *Router {
 	return r
 }
 
-// Counts returns the router's tallies.
 func (r *Router) Counts() Counts {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -105,9 +78,6 @@ func conversation(client, id string) string {
 
 var ownDecision = front.Decision{Own: true}
 
-// Decide answers the front. Every way of not being able to route is the
-// answer "your own login": no room anywhere, a client whose home is not
-// known, a subscription whose login cannot be had.
 func (r *Router) Decide(ctx context.Context, ask front.Ask) (front.Decision, error) {
 	now := r.cfg.Now()
 	r.mu.Lock()
@@ -122,8 +92,6 @@ func (r *Router) Decide(ctx context.Context, ask front.Ask) (front.Decision, err
 	if ask.ExcludeOwn {
 		exclude = append(exclude, home)
 	}
-	// At most one try per subscription: one whose login cannot be had is
-	// left out and the choice made again.
 	for range r.cfg.Order {
 		r.mu.Lock()
 		d := route.Choose(r.st, r.cfg.Settings, route.Request{Conversation: key, Model: ask.Model, Now: now, Exclude: exclude})
@@ -162,11 +130,6 @@ func (r *Router) Decide(ctx context.Context, ask front.Ask) (front.Decision, err
 	return ownDecision, nil
 }
 
-// Report takes in how a request went: what the answer's headers say of the
-// serving subscription's windows, and what its status means for that
-// subscription. Only a limit holds a subscription; a refusal or a rejected
-// login takes it out of the order until a person clears it; anything else
-// changes nothing.
 func (r *Router) Report(o front.Outcome) {
 	now := r.cfg.Now()
 	r.mu.Lock()
@@ -211,7 +174,6 @@ func (r *Router) Report(o front.Outcome) {
 	delete(r.pending, key)
 }
 
-// retryAfter reads a wait given in whole seconds, zero when it is not one.
 func retryAfter(v string) time.Duration {
 	v = strings.TrimSpace(v)
 	if v == "" || len(v) > 7 || strings.Trim(v, "0123456789") != "" {

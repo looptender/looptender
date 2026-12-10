@@ -22,126 +22,77 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// The dock view is a plain-language projection of reads that already exist:
-// registered status, status, runs, fallbacks list and the retained history.
-// It adds no evidence of its own and never fills a gap with a default: what
-// is missing is "unknown", and what is old is "stale". Every phrase and
-// sentence it can produce is assembled in Go and says only what the record
-// behind it says; the table tests map each record to its words, so wording
-// that says more than its record has to be written there to pass.
-
 const (
 	dockSchemaVersion = 1
 	dockMaxLoops      = registry.MaxEntries
-	dockMaxNote       = 280 // runes of a hold note
-	dockMaxWindows    = 4   // usage windows per route
+	dockMaxNote       = 280
+	dockMaxWindows    = 4
 	dockMaxIssues     = 8
-	dockMaxText       = 120 // runes of a name, model or provider label
-	dockMaxChain      = 8   // fallbacks listed per loop; the rest are counted
-	dockMaxRoutes     = 64  // routes in the view across loops; the rest are counted
-	dockMaxRouteLoops = 16  // loops listed under one route, per list; the rest are counted
+	dockMaxText       = 120
+	dockMaxChain      = 8
+	dockMaxRoutes     = 64
+	dockMaxRouteLoops = 16
 )
 
 type dockReport struct {
-	AccountsReference string         `json:"accountsReference,omitempty"`
-	SelectedAccounts  int            `json:"selectedAccounts,omitempty"`
-	Accounts          *accounts.View `json:"accounts,omitempty"`
-	// AccountUses is each account card, then each account context routes
-	// use with no catalog entry, with the routes and loops that use it
-	// (dock_account_routes.go). It is filled with Accounts.
-	AccountUses        []dockAccountUse        `json:"accountUses,omitempty"`
-	AccountUsesOmitted int                     `json:"accountUsesOmitted,omitempty"`
-	AccountUse         []accountuse.AccountUse `json:"accountUse,omitempty"`
-	SharedAccountNeeds []dockSharedAccountNeed `json:"sharedAccountNeeds,omitempty"`
-	SchemaVersion      int                     `json:"schemaVersion"`
-	// ReadOnly is true for every response of this schema: the page offers no
-	// control and there is no write endpoint.
-	ReadOnly          bool         `json:"readOnly"`
-	ReadAt            time.Time    `json:"readAt"`
-	RefreshSeconds    int          `json:"refreshSeconds"`
-	StaleAfterSeconds int          `json:"staleAfterSeconds"`
-	Identifiers       bool         `json:"identifiers"`
-	Registry          dockRegistry `json:"registry"`
-	// OldestUsageAgeSeconds is the age of the oldest usage reading the
-	// report shows that is older than StaleAfterSeconds; absent when none is.
-	OldestUsageAgeSeconds *int64 `json:"oldestUsageAgeSeconds,omitempty"`
-	// Complete is false when the read was cut off before every loop was read.
-	// AllClear is true only when the registry was read, every loop in it was
-	// read, and none needs a person: a page may say "nothing needs you" only
-	// then. Unread counts loops that could not be read.
-	Complete        bool                 `json:"complete"`
-	AllClear        bool                 `json:"allClear"`
-	Unread          int                  `json:"unread"`
-	NeedsYou        []dockNeed           `json:"needsYou"`
-	HandoffRequests []dockHandoffRequest `json:"handoffRequests,omitempty"`
-	// LaneDisk is the disk lanes use and could free, from pending lane
-	// cleanup requests; absent when none is pending.
-	LaneDisk *dockLaneDisk `json:"laneDisk,omitempty"`
-	// LocalEnrollRequests: pending local claim requests a person approves
-	// here (granting) or anywhere (withdrawing). No paths.
-	LocalEnrollRequests []dockLocalEnrollRequest `json:"localEnrollRequests,omitempty"`
-	// NeedsLine is the picker's first line: what needs you, or that nothing
-	// does, or that this cannot be said.
-	NeedsLine string `json:"needsLine"`
-	// Lede is the overview's count line.
-	Lede string `json:"lede"`
-	// Worth are loops that do not need a person but are not routine.
-	Worth []dockWorth `json:"worth"`
-	// Volumes is one notice for each volume holding loops' state that is
-	// filling or nearly full, said once for all the loops on it; absent
-	// when none is.
-	Volumes []dockVolume `json:"volumes,omitempty"`
-	// Notices is the one list of events a person is told about (notices.go).
-	Notices []panelNotice `json:"notices"`
-	// Notify is the shared notification settings and whether the menu is
-	// notifying on this computer (notify_settings.go).
-	Notify *notifyState `json:"notify,omitempty"`
-	// Host is the computer's login session and load.
-	Host  *hostStatus `json:"host,omitempty"`
-	Loops []dockLoop  `json:"loops"`
-	// Archived counts the loops in Loops whose State is "archived"; they are
-	// listed last, need nobody and are left out of Worth. Inactive counts
-	// non-archived loops whose checks stopped or had no new check activity for
-	// at least 72 hours (3 days); they are folded out of NeedsYou and Worth.
-	Archived int `json:"archived"`
-	Inactive int `json:"inactive,omitempty"`
-	// Routes is the same data grouped by route: a model on an account at an
-	// effort level, as configured. Each loop's chain entries name their
-	// route by key, so the views are one feed.
-	Routes        []dockRoute           `json:"routes"`
-	RoutesOmitted int                   `json:"routesOmitted"`
-	RoutesSummary dockRoutesLine        `json:"routesSummary"`
-	RouteLadder   *routeplan.PlanResult `json:"routeLadder,omitempty"`
-	// Versions is where each build on this computer runs, against the newest
-	// one seen here. Only the page's endpoint fills it.
-	Versions *dockVersions `json:"versions,omitempty"`
-	// Freshness is the one line about how many supervisors run the installed
-	// build; nil when no loop's build is known.
-	BuildFreshness *buildFreshnessSummary `json:"buildFreshness,omitempty"`
-	// UsagePicker is the Usage row's sub-line in the picker: the week's
-	// withheld wakes across loops, as a plain count. The page itself is
-	// served from dockUsagePath, worded by the same read.
-	UsagePicker string `json:"usagePicker"`
-	// Router is a read-only summary of the local account router when its
-	// directory exists; nil when unconfigured so it adds zero bytes.
-	Router *routerSummary `json:"router,omitempty"`
-	// usage is that page, kept out of this response for its size.
-	usage dockUsagePage
+	AccountsReference        string                   `json:"accountsReference,omitempty"`
+	SelectedAccounts         int                      `json:"selectedAccounts,omitempty"`
+	Accounts                 *accounts.View           `json:"accounts,omitempty"`
+	AccountUses              []dockAccountUse         `json:"accountUses,omitempty"`
+	AccountUsesOmitted       int                      `json:"accountUsesOmitted,omitempty"`
+	AccountUse               []accountuse.AccountUse  `json:"accountUse,omitempty"`
+	SharedAccountNeeds       []dockSharedAccountNeed  `json:"sharedAccountNeeds,omitempty"`
+	SchemaVersion            int                      `json:"schemaVersion"`
+	ReadOnly                 bool                     `json:"readOnly"`
+	ReadAt                   time.Time                `json:"readAt"`
+	RefreshSeconds           int                      `json:"refreshSeconds"`
+	StaleAfterSeconds        int                      `json:"staleAfterSeconds"`
+	Identifiers              bool                     `json:"identifiers"`
+	Registry                 dockRegistry             `json:"registry"`
+	OldestUsageAgeSeconds    *int64                   `json:"oldestUsageAgeSeconds,omitempty"`
+	Complete                 bool                     `json:"complete"`
+	AllClear                 bool                     `json:"allClear"`
+	Unread                   int                      `json:"unread"`
+	NeedsYou                 []dockNeed               `json:"needsYou"`
+	HandoffRequests          []dockHandoffRequest     `json:"handoffRequests,omitempty"`
+	LaneDisk                 *dockLaneDisk            `json:"laneDisk,omitempty"`
+	LocalEnrollRequests      []dockLocalEnrollRequest `json:"localEnrollRequests,omitempty"`
+	NeedsLine                string                   `json:"needsLine"`
+	Lede                     string                   `json:"lede"`
+	Worth                    []dockWorth              `json:"worth"`
+	Volumes                  []dockVolume             `json:"volumes,omitempty"`
+	Notices                  []panelNotice            `json:"notices"`
+	Notify                   *notifyState             `json:"notify,omitempty"`
+	Host                     *hostStatus              `json:"host,omitempty"`
+	Loops                    []dockLoop               `json:"loops"`
+	Archived                 int                      `json:"archived"`
+	Inactive                 int                      `json:"inactive,omitempty"`
+	Routes                   []dockRoute              `json:"routes"`
+	RoutesOmitted            int                      `json:"routesOmitted"`
+	RoutesSummary            dockRoutesLine           `json:"routesSummary"`
+	RouteLadder              *routeplan.PlanResult    `json:"routeLadder,omitempty"`
+	Versions                 *dockVersions            `json:"versions,omitempty"`
+	BuildFreshness           *buildFreshnessSummary   `json:"buildFreshness,omitempty"`
+	UsagePicker              string                   `json:"usagePicker"`
+	Router                   *routerSummary           `json:"router,omitempty"`
+	usage                    dockUsagePage
+	accountOrder             []string
+	accountDefaultRouteOrder bool
+	accountReserves          map[string]int
+	accountCanReauth         map[string]bool
 }
 
-// dockRoutesLine is the count line of the routes view and the picker.
 type dockRoutesLine struct {
 	Count   int    `json:"count"`
 	InUse   int    `json:"inUse"`
 	Trouble int    `json:"trouble"`
-	First   string `json:"first,omitempty"` // the key of the first route in trouble
-	Picker  string `json:"picker"`          // "9 routes, 4 at a limit or not ready"
-	Total   string `json:"total"`           // "9 routes"
-	InUseT  string `json:"inUseText"`       // "3 running now"
-	Problem string `json:"problem"`         // "4 at a limit or not ready, listed first"
+	First   string `json:"first,omitempty"`
+	Picker  string `json:"picker"`
+	Total   string `json:"total"`
+	InUseT  string `json:"inUseText"`
+	Problem string `json:"problem"`
 }
 
-// dockWorth is one loop on the overview that is not routine.
 type dockWorth struct {
 	Key   string   `json:"key"`
 	Loop  string   `json:"loop"`
@@ -150,226 +101,101 @@ type dockWorth struct {
 }
 
 type dockRegistry struct {
-	Availability string `json:"availability"` // available or unavailable
+	Availability string `json:"availability"`
 	Count        int    `json:"count"`
 	Omitted      int    `json:"omitted"`
 }
 
-// dockNeed is one loop a person should look at. Kind is held (it waits on a
-// person) or unreadable (it could not be read, so whether it is held is
-// unknown).
 type dockNeed struct {
-	Kind string `json:"kind"`
-	// Waiting and By say, at the data level, what the loop waits for and
-	// who or what set it (dockWaiting); a reader need not guess from words.
-	Waiting string `json:"waiting"`
-	By      string `json:"by"`
-	Key     string `json:"key"`
-	Loop    string `json:"loop"`
-	Reason  string `json:"reason"`
-	// Note is the hold's note, in the words of whoever set it. Without
-	// identifiers every token shaped like an identifier (an ID, a path, a URL,
-	// an email address) is replaced by "[hidden]" and NoteMasked is true when
-	// one was. With identifiers Note is whole, and MaskedNote is the masked
-	// text when it differs, so the page can hide identifiers at once from the
-	// data in hand. NoteWithheld is no longer set; it is kept for readers of
-	// schema 1.
-	Note         string     `json:"note,omitempty"`
-	NoteMasked   bool       `json:"noteMasked,omitempty"`
-	MaskedNote   string     `json:"maskedNote,omitempty"`
-	NoteWithheld bool       `json:"noteWithheld,omitempty"`
-	Since        *time.Time `json:"since,omitempty"`
-	// SinceEvidence is hold_recorded when Since is the time the hold was
-	// saved, or control_changed when only the last control change is known,
-	// or daemon_reported for the first unavailable-configuration diagnostic.
-	// These make WaitedSeconds a lower bound.
-	SinceEvidence string `json:"sinceEvidence,omitempty"`
-	WaitedSeconds *int64 `json:"waitedSeconds,omitempty"`
-	// Waited is how long, in words.
-	Waited string `json:"waited"`
-	Action string `json:"action"`
-	// Resume is the command that clears the hold from a terminal, set when
-	// resuming is the way out of it. A page that cannot resume (one served
-	// without --allow-changes) shows it to copy. The configuration path is
-	// not part of the report, so it stays the placeholder CONFIG and the
-	// page says where to find it.
-	Resume string `json:"resume,omitempty"`
+	Kind          string     `json:"kind"`
+	Waiting       string     `json:"waiting"`
+	By            string     `json:"by"`
+	Key           string     `json:"key"`
+	Loop          string     `json:"loop"`
+	Reason        string     `json:"reason"`
+	Note          string     `json:"note,omitempty"`
+	NoteMasked    bool       `json:"noteMasked,omitempty"`
+	MaskedNote    string     `json:"maskedNote,omitempty"`
+	NoteWithheld  bool       `json:"noteWithheld,omitempty"`
+	Since         *time.Time `json:"since,omitempty"`
+	SinceEvidence string     `json:"sinceEvidence,omitempty"`
+	WaitedSeconds *int64     `json:"waitedSeconds,omitempty"`
+	Waited        string     `json:"waited"`
+	Action        string     `json:"action"`
+	Resume        string     `json:"resume,omitempty"`
 }
 
 type dockLoop struct {
-	// ActivityAt is latest saved meaningful loop activity; sorting metadata only.
-	ActivityAt *time.Time `json:"activityAt,omitempty"`
-	Key        string     `json:"key"`
-	Name       string     `json:"name"`
-	// DiskSpace is set when the volume that holds the loop's state is
-	// filling or nearly full (the reading status gives).
-	DiskSpace *dockDiskSpace `json:"diskSpace,omitempty"`
-	// LoopArg is "--loop NAME" with the loop's registered name quoted for a
-	// shell, for the commands the loop page shows to copy. It is absent when
-	// the name is longer than a page shows in full, so a clipped name never
-	// reaches a command; also when its quoted form is over dockMaxLoopArg.
-	LoopArg string `json:"loopArg,omitempty"`
-	// State is one of supervising, waiting_for_you, waiting_on_limit,
-	// waiting_on_network, checks_failing, paused, stopped, finished, off,
-	// outside_hours, not_checked_recently, waiting_on_condition, archived or
-	// unknown. Phrase is its label,
-	// Detail one sentence about it, PickerState the picker row's second line.
-	State       string `json:"state"`
-	Phrase      string `json:"phrase"`
-	Detail      string `json:"detail"`
-	PickerState string `json:"pickerState"`
-	// Waiting is set while the loop waits on something other than its own
-	// work: a person's answer, a hold someone set, a limit or deadline,
-	// checks that stopped, or records that cannot be read. It is set from
-	// the loop's need when it has one, whatever its state (a superseded or
-	// moved loop's need included), else for a paused, stopped or
-	// limit-waiting loop; nil otherwise.
-	Waiting *dockWaiting `json:"waiting,omitempty"`
-	// Supervisor is what this read found running the loop's checks:
-	// answering (a daemon answered a fresh challenge), not_answering (a
-	// daemon is recorded and did not answer), none_recorded (no daemon is
-	// recorded; an external scheduler may run its checks; see LastCheck for
-	// when one last ran) or not_asked (an offline read).
-	Supervisor string `json:"supervisor"`
-	Evidence   string `json:"evidence"` // available, partial or unavailable
-	// CurrentRoute is the target the loop's records name as current. It says
-	// nothing about activity: see InUse on the chain entry.
-	CurrentRoute dockTarget `json:"currentRoute"`
-	// Away is set when the loop's current route is not its first: each route
-	// it left, attributed to the record of that departure.
-	Away *dockAway `json:"away,omitempty"`
-	// Decision is the last recorded check's action and fixed cause; Hold the
-	// hold in force; Device this computer; Lanes each lane of the last
-	// verified listing; Events the newest retained history entries.
-	Decision  dockDecision   `json:"decision"`
-	Hold      dockHoldState  `json:"hold"`
-	Device    dockDevice     `json:"device"`
-	Lanes     dockLanes      `json:"lanes"`
-	Events    dockEvents     `json:"events"`
-	Children  dockChildren   `json:"children"`
-	LastCheck dockCheck      `json:"lastCheck"`
-	NextCheck dockNext       `json:"nextCheck"`
-	Fallbacks dockFallbacks  `json:"fallbacks"`
-	Chain     dockChain      `json:"chain"`
-	Limits    []dockLimit    `json:"limits"`
-	LimitWait *dockLimitWait `json:"limitWait,omitempty"`
-	// UsageLimit is the provider usage limit on the active target, from
-	// client status, in compact form. The page says it in the row's detail
-	// and waiting reason; only panel list carries the record, so the
-	// report's size does not grow per loop at a limit.
-	UsageLimit *usageLimitStatus `json:"-"`
-	// RouteAccount is the first route's observed account, for the list's
-	// line at a usage limit.
-	RouteAccount *observedAccount `json:"-"`
-	Issues       []string         `json:"issues"`
-	Identifiers  *dockIdentifiers `json:"identifiers,omitempty"`
-	// NoProgress is the no-progress flag, the same value status shows; nil
-	// when the loop's status could not be read. It is never a need.
-	NoProgress *noProgressView `json:"noProgress,omitempty"`
-	// ModelStep is the model step-down in force or failed, for the notice
-	// list only; status says it in full.
-	ModelStep *modelStepView `json:"-"`
-	// UsageBurn is the usage watch's projection, the same value status
-	// shows; nil when it has none.
-	UsageBurn *usageBurnView `json:"usageBurn,omitempty"`
-	// MigrationReview describes historical declarations, never execution,
-	// current lane activity, permission or a reason to change supervision.
-	MigrationReview dockMigrationReview `json:"migrationReview"`
-	Assignments     dockAssignments     `json:"assignments"`
-	// Refusals is the refusal gauge and any open question about refusals or
-	// a restriction, as status shows them; nil before the first refusal.
-	Refusals *refusalStatus `json:"refusals,omitempty"`
-	// Provider and Model are the labels of the loop's current target from its
-	// configuration (not verified identity), shown beside its name so the
-	// name need not be the only cue. Absent when not configured or unplain.
-	Provider string `json:"provider,omitempty"`
-	Model    string `json:"model,omitempty"`
-	// ReviewLevel is the loop's review level (light, standard or thorough)
-	// when it has a record, from status; absent at the default, standard.
-	ReviewLevel string `json:"reviewLevel,omitempty"`
-	// Moved is set while the loop has been moved to a new thread and its
-	// first check there has not run. Held says the awaiting-user hold the
-	// move left is still in place, so resuming is the one action needed.
-	Moved *clientMoved `json:"moved,omitempty"`
-	// Build is the build that ran the loop's last check, against this
-	// panel's own; listed under "Worth knowing" when they differ.
-	Build dockBuild `json:"build"`
-	// WakePolicy is a warning about the loop's standing wake policy when
-	// status has one: the prompt is hand-edited, or not recorded as following
-	// updates, or its commands run another program. Absent when it follows
-	// updates with nothing to say. It names no path.
-	WakePolicy dockText `json:"wakePolicy,omitempty"`
-	// AlsoWaiting is why a paused loop is still waiting for a person (a
-	// question or a hold's reason): the state word stays "paused", as status
-	// says, and the loop stays under "Needs you".
-	AlsoWaiting string `json:"alsoWaiting,omitempty"`
-	// CheckedBy says how the loop is checked, whatever its holds: Kind is
-	// daemon, service, ticks (a scheduler that is not recorded), none or
-	// unknown. It is information, never a need.
-	CheckedBy dockCheckedBy `json:"checkedBy"`
-	// Versions is what else the read found about the builds the loop runs:
-	// its daemon's label and its service's file. The Versions view lists them.
-	Versions dockLoopVersions `json:"versions"`
-	// Freshness is the loop's supervisor build against the installed build,
-	// in the words build_freshness.go gives; nil when nothing can be said.
-	BuildFreshness *buildFreshness `json:"buildFreshness,omitempty"`
-	// BuildChange is what may be done about the file that runs its checks;
-	// offered as a button only by a panel started with --allow-changes.
-	BuildChange *dockBuildChange `json:"buildChange,omitempty"`
-	// Can is which changes fit the loop's control flags as read: pause when
-	// not paused, stop when no stop is requested, resume when any hold is
-	// set. Empty when the flags could not be read. A page offers them only
-	// when the server that serves it allows changes. For an observed target
-	// (Observed) it never holds stop: pause and resume change only whether
-	// looptender checks the session, and nothing stops the session itself.
-	Can []string `json:"can"`
-	// Observed is set when the loop's target is observed, never woken (a
-	// sessionpipe session): looptender never sends to, wakes, re-prompts or
-	// stops it. ObservedWakes is set with Observed when the loop opted in
-	// with sessionpipe.send: wake_only. ObservedNote says so in a sentence
-	// for the page.
-	Observed          bool   `json:"observed,omitempty"`
-	ObservedWakes     bool   `json:"observedWakes,omitempty"`
-	ObservedNote      string `json:"observedNote,omitempty"`
-	PermissionHistory string `json:"permissionHistory,omitempty"`
-	// SessionpipeWake is set while a wake of an observed sessionpipe session
-	// is being answered or is held after a wake that did not get through.
-	SessionpipeWake *sessionpipeWakeStatus `json:"sessionpipeWake,omitempty"`
-	// Archived is set while the loop is archived (State "archived"): when,
-	// the hold it had, and the note only where the report carries
-	// identifiers. ArchiveLapsed is a record the loop no longer honours.
-	// Inactive is set for non-archived loops with no check activity for at
-	// least dockInactiveAfter (72 hours / 3 days); view grouping only.
-	// Naming is what a list needs to show a readable name.
-	Archived      *archiveView `json:"archived,omitempty"`
-	ArchiveLapsed *archiveView `json:"archiveLapsed,omitempty"`
-	Inactive      bool         `json:"inactive,omitempty"`
-	Naming        *loopNaming  `json:"naming,omitempty"`
-	// Wait is a wait in force (State waiting_on_condition).
-	Wait *waitView `json:"wait,omitempty"`
-	// Lineage: the count of earlier loops and the key of the one it
-	// continues; absent for a loop that continues none.
-	Lineage *listLineage `json:"lineage,omitempty"`
-	// LanesFailed is "1 lane failed" when the last check's current lane
-	// listing has lanes in error, from their structured status only; empty
-	// otherwise. A failed lane does not hold the loop, so it is never a need,
-	// but the row, the page and "Worth knowing" say it in words, so a loop
-	// that is supervising does not read as all well.
-	LanesFailed string `json:"lanesFailed,omitempty"`
-	// Cortex holds the read-only, stat-only Cortex project memory status for
-	// this loop (no filesystem paths, no memory contents). Absent when the
-	// loop has neither a memory-dir binding nor a matching Cortex project.
-	Cortex *dockCortexView `json:"cortex,omitempty"`
-	// Timing is the loop's usage-aware timing: switch, reserve, preview
-	// counts and recent changes. Absent without a loop.timing section.
-	Timing *dockTimingView `json:"timing,omitempty"`
+	ActivityAt        *time.Time             `json:"activityAt,omitempty"`
+	Key               string                 `json:"key"`
+	Name              string                 `json:"name"`
+	DiskSpace         *dockDiskSpace         `json:"diskSpace,omitempty"`
+	LoopArg           string                 `json:"loopArg,omitempty"`
+	State             string                 `json:"state"`
+	Phrase            string                 `json:"phrase"`
+	Detail            string                 `json:"detail"`
+	PickerState       string                 `json:"pickerState"`
+	Waiting           *dockWaiting           `json:"waiting,omitempty"`
+	Supervisor        string                 `json:"supervisor"`
+	Evidence          string                 `json:"evidence"`
+	CurrentRoute      dockTarget             `json:"currentRoute"`
+	Away              *dockAway              `json:"away,omitempty"`
+	Decision          dockDecision           `json:"decision"`
+	Hold              dockHoldState          `json:"hold"`
+	Device            dockDevice             `json:"device"`
+	Lanes             dockLanes              `json:"lanes"`
+	Events            dockEvents             `json:"events"`
+	Children          dockChildren           `json:"children"`
+	LastCheck         dockCheck              `json:"lastCheck"`
+	NextCheck         dockNext               `json:"nextCheck"`
+	Fallbacks         dockFallbacks          `json:"fallbacks"`
+	Chain             dockChain              `json:"chain"`
+	Limits            []dockLimit            `json:"limits"`
+	LimitWait         *dockLimitWait         `json:"limitWait,omitempty"`
+	UsageLimit        *usageLimitStatus      `json:"-"`
+	RouteAccount      *observedAccount       `json:"-"`
+	Issues            []string               `json:"issues"`
+	Identifiers       *dockIdentifiers       `json:"identifiers,omitempty"`
+	NoProgress        *noProgressView        `json:"noProgress,omitempty"`
+	ModelStep         *modelStepView         `json:"-"`
+	UsageBurn         *usageBurnView         `json:"usageBurn,omitempty"`
+	MigrationReview   dockMigrationReview    `json:"migrationReview"`
+	Assignments       dockAssignments        `json:"assignments"`
+	Refusals          *refusalStatus         `json:"refusals,omitempty"`
+	Provider          string                 `json:"provider,omitempty"`
+	Model             string                 `json:"model,omitempty"`
+	ReviewLevel       string                 `json:"reviewLevel,omitempty"`
+	Moved             *clientMoved           `json:"moved,omitempty"`
+	Build             dockBuild              `json:"build"`
+	WakePolicy        dockText               `json:"wakePolicy,omitempty"`
+	AlsoWaiting       string                 `json:"alsoWaiting,omitempty"`
+	CheckedBy         dockCheckedBy          `json:"checkedBy"`
+	Versions          dockLoopVersions       `json:"versions"`
+	BuildFreshness    *buildFreshness        `json:"buildFreshness,omitempty"`
+	BuildChange       *dockBuildChange       `json:"buildChange,omitempty"`
+	Can               []string               `json:"can"`
+	Observed          bool                   `json:"observed,omitempty"`
+	ObservedWakes     bool                   `json:"observedWakes,omitempty"`
+	ObservedNote      string                 `json:"observedNote,omitempty"`
+	PermissionHistory string                 `json:"permissionHistory,omitempty"`
+	SessionpipeWake   *sessionpipeWakeStatus `json:"sessionpipeWake,omitempty"`
+	Archived          *archiveView           `json:"archived,omitempty"`
+	ArchiveLapsed     *archiveView           `json:"archiveLapsed,omitempty"`
+	Inactive          bool                   `json:"inactive,omitempty"`
+	Naming            *loopNaming            `json:"naming,omitempty"`
+	Wait              *waitView              `json:"wait,omitempty"`
+	Lineage           *listLineage           `json:"lineage,omitempty"`
+	LanesFailed       string                 `json:"lanesFailed,omitempty"`
+	Cortex            *dockCortexView        `json:"cortex,omitempty"`
+	Timing            *dockTimingView        `json:"timing,omitempty"`
+	repositories      []string
+	repoSlug          string
+	contextLimit      *studioLoopLimit
 }
 
-// dockCortexView is the stat-only Cortex status surfaced on the loop detail
-// page. It carries no filesystem paths and never reads memory file contents.
 type dockCortexView struct {
 	Slug         string    `json:"slug,omitempty"`
-	State        string    `json:"state"` // linked, drifted, bound, unlinked, missing, unsupported, unavailable
+	State        string    `json:"state"`
 	LinkedCount  int       `json:"linkedCount,omitempty"`
 	DriftedCount int       `json:"driftedCount,omitempty"`
 	TargetCount  int       `json:"targetCount,omitempty"`
@@ -377,42 +203,37 @@ type dockCortexView struct {
 }
 
 type dockTarget struct {
-	Availability string `json:"availability"`   // known or unknown
-	Role         string `json:"role,omitempty"` // main or fallback
-	// Name is the configuration's name for the route, only with identifiers.
-	Name     string `json:"name,omitempty"`
-	Tool     string `json:"tool,omitempty"`
-	Provider string `json:"provider,omitempty"`
-	Model    string `json:"model,omitempty"`
+	Availability string `json:"availability"`
+	Role         string `json:"role,omitempty"`
+	Name         string `json:"name,omitempty"`
+	Tool         string `json:"tool,omitempty"`
+	Provider     string `json:"provider,omitempty"`
+	Model        string `json:"model,omitempty"`
 }
 
-// dockChildren is the loop's lanes, which keepgoing knows only as counts.
 type dockChildren struct {
-	// current, held, stale, none_recorded or unknown.
-	Availability string `json:"availability"`
-	// Holding: the last check recorded lane work or lane input as its reason.
-	Holding    bool       `json:"holding"`
-	Working    int        `json:"working"`
-	Stuck      int        `json:"stuck"`
-	Failed     int        `json:"failed"`
-	CheckedAt  *time.Time `json:"checkedAt,omitempty"`
-	AgeSeconds *int64     `json:"ageSeconds,omitempty"`
-	Phrase     string     `json:"phrase"`
+	Availability string     `json:"availability"`
+	Holding      bool       `json:"holding"`
+	Working      int        `json:"working"`
+	Stuck        int        `json:"stuck"`
+	Failed       int        `json:"failed"`
+	CheckedAt    *time.Time `json:"checkedAt,omitempty"`
+	AgeSeconds   *int64     `json:"ageSeconds,omitempty"`
+	Phrase       string     `json:"phrase"`
 }
 
 type dockCheck struct {
-	Availability string     `json:"availability"` // recent, stale, never or unknown
+	Availability string     `json:"availability"`
 	At           *time.Time `json:"at,omitempty"`
 	AgeSeconds   *int64     `json:"ageSeconds,omitempty"`
 	Phrase       string     `json:"phrase"`
 	FailedInRow  int        `json:"failedInRow,omitempty"`
-	// Text is the phrase with its age; Failed counts failures in a row.
-	Text   string `json:"text"`
-	Failed string `json:"failed,omitempty"`
+	Text         string     `json:"text"`
+	Failed       string     `json:"failed,omitempty"`
 }
 
 type dockNext struct {
-	Availability string     `json:"availability"` // known, in_progress or unknown
+	Availability string     `json:"availability"`
 	At           *time.Time `json:"at,omitempty"`
 	Phrase       string     `json:"phrase"`
 	Detail       string     `json:"detail,omitempty"`
@@ -420,7 +241,6 @@ type dockNext struct {
 }
 
 type dockFallbacks struct {
-	// known, none_configured or unknown.
 	Availability string `json:"availability"`
 	Ready        int    `json:"ready"`
 	Eligible     int    `json:"eligible"`
@@ -430,32 +250,19 @@ type dockFallbacks struct {
 }
 
 type dockUsageTarget struct {
-	Availability string            `json:"availability"` // available, stale or unavailable
-	ObservedAt   *time.Time        `json:"observedAt,omitempty"`
-	AgeSeconds   *int64            `json:"ageSeconds,omitempty"`
-	Windows      []dockUsageWindow `json:"windows"`
-	Omitted      int               `json:"omitted,omitempty"`
-	// Old is true when the reading is older than the panel's stale-after,
-	// whatever its windows say; availability "stale" is that every window
-	// has reset since.
-	Old bool `json:"old,omitempty"`
-	// NeedsPerson is true only for an old reading that was near its limit
-	// (see dockMarkOldUsage); AgeNote then says so in a sentence. Age alone
-	// sets neither.
-	NeedsPerson bool   `json:"needsPerson,omitempty"`
-	AgeNote     string `json:"ageNote,omitempty"`
-	// Reason says, when a record shows it, why there is no reading.
-	Reason string `json:"reason,omitempty"`
-	// FromAnotherLoop: the reading is another loop's record of the same
-	// route, shown because it is newer than this loop's own.
-	FromAnotherLoop bool `json:"fromAnotherLoop,omitempty"`
-	// ReadLine says how old the reading is; UsedUp is a sentence about the
-	// first window that is used up.
-	ReadLine string   `json:"readLine"`
-	UsedUp   dockText `json:"usedUp,omitempty"`
-	// ReadingsNote is said once for the route when one of its windows could
-	// not be projected for want of readings: where its readings come from.
-	ReadingsNote string `json:"readingsNote,omitempty"`
+	Availability    string            `json:"availability"`
+	ObservedAt      *time.Time        `json:"observedAt,omitempty"`
+	AgeSeconds      *int64            `json:"ageSeconds,omitempty"`
+	Windows         []dockUsageWindow `json:"windows"`
+	Omitted         int               `json:"omitted,omitempty"`
+	Old             bool              `json:"old,omitempty"`
+	NeedsPerson     bool              `json:"needsPerson,omitempty"`
+	AgeNote         string            `json:"ageNote,omitempty"`
+	Reason          string            `json:"reason,omitempty"`
+	FromAnotherLoop bool              `json:"fromAnotherLoop,omitempty"`
+	ReadLine        string            `json:"readLine"`
+	UsedUp          dockText          `json:"usedUp,omitempty"`
+	ReadingsNote    string            `json:"readingsNote,omitempty"`
 }
 
 type dockUsageWindow struct {
@@ -464,10 +271,7 @@ type dockUsageWindow struct {
 	ResetsAt    *time.Time `json:"resetsAt,omitempty"`
 	Stale       bool       `json:"stale"`
 	Reset       dockText   `json:"reset,omitempty"`
-	// Projection is what the recorded readings say about the window at its
-	// reset, or why they cannot, in the words status uses. A window that
-	// has reset has none: Reset already says it ended.
-	Projection dockText `json:"projection,omitempty"`
+	Projection  dockText   `json:"projection,omitempty"`
 }
 
 type dockLimit struct {
@@ -478,163 +282,95 @@ type dockLimit struct {
 	Max     *int64   `json:"max,omitempty"`
 	Reached bool     `json:"reached"`
 	Unknown bool     `json:"unknown,omitempty"`
-	// Effect says what a reached limit does to the loop, when it is reached.
-	Effect string `json:"effect,omitempty"`
+	Effect  string   `json:"effect,omitempty"`
 }
 
 type dockLimitWait struct {
-	ResetsAt *time.Time `json:"resetsAt,omitempty"`
-	Passed   bool       `json:"passed"`
-	Text     dockText   `json:"text"`
-	// Reason is why no handoff was possible, as status gives it.
-	Reason string `json:"reason,omitempty"`
-	// Told is whether a person was told: reported (receipt unverified),
-	// report_failed, no_report_section or not_subscribed.
-	Told string `json:"told"`
-	// AfterDeadline is set when the reset falls after the loop's own
-	// deadline. Note says what that means, and that a held loop's wait is
-	// from before the hold, in the page's words; it is shown with the loop's
-	// state, not only in the diagnostics.
-	AfterDeadline bool     `json:"afterDeadline,omitempty"`
-	Note          dockText `json:"note,omitempty"`
+	ResetsAt      *time.Time `json:"resetsAt,omitempty"`
+	Passed        bool       `json:"passed"`
+	Text          dockText   `json:"text"`
+	Reason        string     `json:"reason,omitempty"`
+	Told          string     `json:"told"`
+	AfterDeadline bool       `json:"afterDeadline,omitempty"`
+	Note          dockText   `json:"note,omitempty"`
 }
 
-// dockIdentifiers is shown only on request and holds nothing that registered
-// status does not already print: the registration ID and the configured BB
-// thread. Paths are never included.
 type dockIdentifiers struct {
 	RegistrationID string `json:"registrationId"`
 	Thread         string `json:"thread,omitempty"`
 }
 
-// dockChain is the loop's routes in order of preference, as fallbacks list
-// reads them: the first route, then each fallback in configured order.
-// Credentials, account directories, commands and paths are never part of it.
-// Each entry carries a stable position and an opaque route key so later
-// slices can add reorder, add and remove controls that call the routes
-// commands.
 type dockChain struct {
-	// known, none_configured or unknown.
-	Availability string `json:"availability"`
-	// HandoffOn lists the error classes that move the loop automatically;
-	// empty means automatic moves are off. How says so in words; Brief is the
-	// count of other routes ready, and Short whether that is fewer than the
-	// loop is set to keep ready.
-	HandoffOn []string         `json:"handoffOn"`
-	How       string           `json:"how"`
-	Brief     string           `json:"brief"`
-	Short     bool             `json:"short"`
-	Entries   []dockChainEntry `json:"entries"`
-	Omitted   int              `json:"omitted"`
-	More      string           `json:"more,omitempty"`
-	// Standard is whether the loop follows the standard route list, so the
-	// page shows the routes commands for that list instead of the loop's own.
-	Standard bool `json:"standard,omitempty"`
+	Availability string           `json:"availability"`
+	HandoffOn    []string         `json:"handoffOn"`
+	How          string           `json:"how"`
+	Brief        string           `json:"brief"`
+	Short        bool             `json:"short"`
+	Entries      []dockChainEntry `json:"entries"`
+	Omitted      int              `json:"omitted"`
+	More         string           `json:"more,omitempty"`
+	Standard     bool             `json:"standard,omitempty"`
 }
 
 type dockChainEntry struct {
-	Position int `json:"position"` // 0 is the first route
-	// ID is the configuration's name for the route, only with identifiers.
-	ID string `json:"id,omitempty"`
-	// Route is the key of this entry's route in the report's routes.
-	Route    string `json:"route"`
-	Account  string `json:"account,omitempty"` // the configured quota group
-	Tool     string `json:"tool,omitempty"`
-	Provider string `json:"provider,omitempty"`
-	Model    string `json:"model,omitempty"`
-	// Effort is the configured effort level; empty when none is configured.
-	Effort string `json:"effort,omitempty"`
-	// Enter is how the loop gets onto this route, in the vocabulary of the
-	// route lists: first, same_conversation, other_conversation,
-	// new_conversation, headless or command. Source is where the route
-	// comes from: loop for the first route, own for the loop's own list.
-	// (A shared standard list is planned; until it exists every other route
-	// is the loop's own.)
-	Enter  string `json:"enter"`
-	Source string `json:"source"`
-	// Current: the loop's records name this entry as its current target.
-	// InUse: also the loop is on with no hold, its last check is recent, and
-	// that check recorded this target. Use says which, in plain words.
-	Current  bool   `json:"current"`
-	InUse    bool   `json:"inUse"`
-	Use      string `json:"use,omitempty"`
-	Disabled bool   `json:"disabled,omitempty"`
-	// Readiness is ready, ready_overdue, not_ready, not_probed, disabled,
-	// unknown, main for the first route, or current for a fallback that is
-	// the loop's current target, which carries no verdict because that route
-	// is not tested.
-	Readiness string `json:"readiness"`
-	Phrase    string `json:"phrase"`
-	// Title, TitleAccount and Meta say what the route is; Notes are what is
-	// recorded against it, first; After are further lines about its test.
-	Title        string   `json:"title"`
-	TitleAccount string   `json:"titleAccount,omitempty"`
-	Meta         []string `json:"meta"`
-	// Named is "named <id> in its configuration", only with identifiers.
-	Named    string          `json:"named,omitempty"`
-	Notes    []dockNote      `json:"notes"`
-	After    []string        `json:"after"`
-	ProbedAt *time.Time      `json:"probedAt,omitempty"`
-	ProbeAge *int64          `json:"probeAgeSeconds,omitempty"`
-	Usage    dockUsageTarget `json:"usage"`
-	// CatalogAccount is the accounts-catalog entry the route names, or its
-	// derived account context (route_account.go).
-	CatalogAccount *accounts.RouteAccount `json:"catalogAccount,omitempty"`
-	// ObservedAccount is which saved account's directory this BB route was
-	// observed to run under (route_observed.go), for a route that states no
-	// account. Display only.
-	ObservedAccount *observedAccount `json:"observedAccount,omitempty"`
+	Position        int                    `json:"position"`
+	ID              string                 `json:"id,omitempty"`
+	Route           string                 `json:"route"`
+	Account         string                 `json:"account,omitempty"`
+	Tool            string                 `json:"tool,omitempty"`
+	Provider        string                 `json:"provider,omitempty"`
+	Model           string                 `json:"model,omitempty"`
+	Effort          string                 `json:"effort,omitempty"`
+	Enter           string                 `json:"enter"`
+	Source          string                 `json:"source"`
+	Current         bool                   `json:"current"`
+	InUse           bool                   `json:"inUse"`
+	Use             string                 `json:"use,omitempty"`
+	Disabled        bool                   `json:"disabled,omitempty"`
+	Readiness       string                 `json:"readiness"`
+	Phrase          string                 `json:"phrase"`
+	Title           string                 `json:"title"`
+	TitleAccount    string                 `json:"titleAccount,omitempty"`
+	Meta            []string               `json:"meta"`
+	Named           string                 `json:"named,omitempty"`
+	Notes           []dockNote             `json:"notes"`
+	After           []string               `json:"after"`
+	ProbedAt        *time.Time             `json:"probedAt,omitempty"`
+	ProbeAge        *int64                 `json:"probeAgeSeconds,omitempty"`
+	Usage           dockUsageTarget        `json:"usage"`
+	CatalogAccount  *accounts.RouteAccount `json:"catalogAccount,omitempty"`
+	ObservedAccount *observedAccount       `json:"observedAccount,omitempty"`
 	acct            dockAccountFacts
 	identity        string
 	probeOK         bool
 	probeClass      string
 }
 
-// dockRoute is one route across every loop that names it. keepgoing knows it
-// from configuration only: it does not verify which account or model a BB
-// thread is actually using. Lanes are not attributed to a route, because
-// looptender records a loop's lanes only as counts.
 type dockRoute struct {
-	Key          string   `json:"key"`
-	Provider     string   `json:"provider,omitempty"`
-	Account      string   `json:"account,omitempty"`
-	Model        string   `json:"model,omitempty"`
-	Effort       string   `json:"effort,omitempty"`
-	Tool         string   `json:"tool,omitempty"`
-	Title        string   `json:"title"`
-	TitleAccount string   `json:"titleAccount,omitempty"`
-	Meta         []string `json:"meta"`
-	// Readiness is as on a chain entry: the newest test result any loop
-	// holds for this route. A route used only as a first route is never
-	// tested and reads unknown.
-	Readiness string          `json:"readiness"`
-	Phrase    string          `json:"phrase"`
-	ProbeAge  *int64          `json:"probeAgeSeconds,omitempty"`
-	Usage     dockUsageTarget `json:"usage"` // the newest reading any loop holds
-	// Notes are what is recorded against the route: each loop that left it,
-	// a used-up window, and a usage limit on a route sharing its account.
-	Notes []dockNote `json:"notes"`
-	// UseText is "3 loops on it now". RunningNow are loops in use on this
-	// route (see dockChainEntry.InUse); RecordedFor are loops whose records
-	// name it as current but that are not in use; Standby groups loops that
-	// list it and are on another route by which choice it is for them;
-	// Unknown are loops that list it but whose current route could not be
-	// read.
-	UseText     string          `json:"useText,omitempty"`
-	RunningNow  []dockRouteLoop `json:"runningNow"`
-	RecordedFor []dockRouteLoop `json:"recordedFor"`
-	Standby     []dockStandby   `json:"standby"`
-	Unknown     []dockStandby   `json:"unknown"`
-	Omitted     int             `json:"omitted"`
-	More        string          `json:"more,omitempty"`
-	// LeftBy are departures from this route, one per loop that left it.
-	LeftBy []dockDeparture `json:"leftBy"`
-	// Attention is limit (a loop left it on a usage limit that has not reset,
-	// or a recorded window is used up), not_ready (its newest test failed or
-	// is too old), or empty. Routes are listed with these first.
-	Attention string `json:"attention,omitempty"`
-	// Lanes is always unknown in this schema.
-	Lanes           string `json:"lanes"`
+	Key             string          `json:"key"`
+	Provider        string          `json:"provider,omitempty"`
+	Account         string          `json:"account,omitempty"`
+	Model           string          `json:"model,omitempty"`
+	Effort          string          `json:"effort,omitempty"`
+	Tool            string          `json:"tool,omitempty"`
+	Title           string          `json:"title"`
+	TitleAccount    string          `json:"titleAccount,omitempty"`
+	Meta            []string        `json:"meta"`
+	Readiness       string          `json:"readiness"`
+	Phrase          string          `json:"phrase"`
+	ProbeAge        *int64          `json:"probeAgeSeconds,omitempty"`
+	Usage           dockUsageTarget `json:"usage"`
+	Notes           []dockNote      `json:"notes"`
+	UseText         string          `json:"useText,omitempty"`
+	RunningNow      []dockRouteLoop `json:"runningNow"`
+	RecordedFor     []dockRouteLoop `json:"recordedFor"`
+	Standby         []dockStandby   `json:"standby"`
+	Unknown         []dockStandby   `json:"unknown"`
+	Omitted         int             `json:"omitted"`
+	More            string          `json:"more,omitempty"`
+	LeftBy          []dockDeparture `json:"leftBy"`
+	Attention       string          `json:"attention,omitempty"`
+	Lanes           string          `json:"lanes"`
 	identity        string
 	probeClass      string
 	probeAt         *time.Time
@@ -649,26 +385,19 @@ type dockRouteLoop struct {
 	Phrase   string `json:"phrase"`
 	Position int    `json:"position"`
 	Working  int    `json:"lanesWorking"`
-	Line     string `json:"line"` // what follows the loop's name
+	Line     string `json:"line"`
 }
 
-// dockStandby is the loops for which a route is the same choice.
 type dockStandby struct {
-	Label string          `json:"label"` // "Third choice for"
+	Label string          `json:"label"`
 	Loops []dockRouteLoop `json:"loops"`
 }
 
-// dockRouteKey includes the effort level, as a route is a model on an account
-// at an effort level, and the probe's usage identity (a hash of what selects
-// the account a probe reads), so two accounts configured under one group are
-// two routes and never share a reading.
 func dockRouteKey(provider, account, model, effort, tool, usageIdentity string) string {
 	h := sha256.Sum256([]byte(strings.Join([]string{"keepgoing-dock-route", provider, account, model, effort, tool, usageIdentity}, "\x00")))
 	return "r" + hex.EncodeToString(h[:6])
 }
 
-// dockRouteTitle says what is known about a route: its model, or the tool
-// and that no model is configured.
 func dockRouteTitle(tool, model string) string {
 	switch {
 	case model != "":
@@ -681,9 +410,6 @@ func dockRouteTitle(tool, model string) string {
 	return "Model not configured"
 }
 
-// dockTitleAccount is the account group the title names after "on", when it
-// is a group of its own (not the provider's name) and repeats no word the
-// title already has. The group is always on the detail line.
 func dockTitleAccount(title, account, provider string) string {
 	if account == "" || account == provider {
 		return ""
@@ -707,7 +433,6 @@ var dockEnterWords = map[string]string{
 	"new_conversation": "starts a new conversation", "headless": "runs without a window", "command": "runs a command",
 }
 
-// dockRouteMeta is the route's detail line, part by part.
 func dockRouteMeta(tool, model, account, provider, effort, enter string) []string {
 	out := []string{}
 	if model != "" && tool != "" {
@@ -730,8 +455,6 @@ func dockRouteMeta(tool, model, account, provider, effort, enter string) []strin
 	return out
 }
 
-// dockMaxUsageLimitAge is the longest rolling provider quota window (7 days);
-// an undated usage-limit record older than this is historical, not active.
 const dockMaxUsageLimitAge = 7 * 24 * time.Hour
 
 func dockLoopInactive(l dockLoop) bool {
@@ -745,8 +468,6 @@ func dockLoopInactive(l dockLoop) bool {
 	return false
 }
 
-// dockLatestEndedReset returns the latest window reset time when every window
-// in u has already ended (Availability == "stale" with at least one reset).
 func dockLatestEndedReset(u dockUsageTarget) time.Time {
 	if u.Availability != "stale" || len(u.Windows) == 0 {
 		return time.Time{}
@@ -763,8 +484,6 @@ func dockLatestEndedReset(u dockUsageTarget) time.Time {
 	return latest
 }
 
-// dockUsageWindowEndedBefore reports whether u shows every recorded window has
-// ended and eventAt was not after the latest ended reset.
 func dockUsageWindowEndedBefore(u dockUsageTarget, eventAt *time.Time) bool {
 	latest := dockLatestEndedReset(u)
 	if latest.IsZero() {
@@ -773,8 +492,6 @@ func dockUsageWindowEndedBefore(u dockUsageTarget, eventAt *time.Time) bool {
 	return eventAt == nil || !eventAt.After(latest)
 }
 
-// dockRateLimitExpired reports whether a rate_limit probe failure is historical
-// rather than an active limit.
 func dockRateLimitExpired(probeAt time.Time, u dockUsageTarget, now time.Time, fromActiveLoop bool, staleAfter time.Duration) (bool, string) {
 	if dockUsageWindowEndedBefore(u, &probeAt) {
 		return true, "that window has ended"
@@ -791,8 +508,6 @@ func dockRateLimitExpired(probeAt time.Time, u dockUsageTarget, now time.Time, f
 	return false, ""
 }
 
-// dockDepartureExpired reports whether a dockLeftLimit departure is no longer
-// an active limit on the route.
 func dockDepartureExpired(d dockDeparture, u dockUsageTarget, probeOK bool, probeAt *time.Time, now time.Time, staleAfter time.Duration) (bool, string) {
 	if d.How != dockLeftLimit || d.ResetPassed {
 		return false, ""
@@ -815,7 +530,6 @@ func dockDepartureExpired(d dockDeparture, u dockUsageTarget, probeOK bool, prob
 	return false, ""
 }
 
-// dockRoutes groups every loop's chain by route. Newest evidence wins.
 func dockRoutes(loops []dockLoop, now time.Time) ([]dockRoute, int) {
 	return dockRoutesWithStale(loops, now, defaultStaleAfter)
 }
@@ -856,7 +570,6 @@ func dockRoutesWithStale(loops []dockLoop, now time.Time, staleAfter time.Durati
 			case e.ProbeAge != nil && n.ProbeAge != nil && *e.ProbeAge == *n.ProbeAge && e.Readiness == n.Readiness && !inactive:
 				n.probeFromActive = true
 			case e.Position > 0 && n.ProbeAge == nil && n.Readiness == "unknown" && e.Readiness != "current":
-				// Never tested anywhere: say why (turned off, or not tested yet).
 				n.Readiness, n.Phrase = e.Readiness, e.Phrase
 			}
 			if u := e.Usage; u.AgeSeconds != nil && (n.Usage.AgeSeconds == nil || *u.AgeSeconds < *n.Usage.AgeSeconds) {
@@ -941,7 +654,6 @@ func dockRoutesWithStale(loops []dockLoop, now time.Time, staleAfter time.Durati
 		if n := len(r.RunningNow); n > 0 {
 			r.UseText = dockPlural(n, "loop on it now", "loops on it now")
 		}
-		// Departures at a limit first, then the newest; the rest are counted.
 		sort.SliceStable(r.LeftBy, func(a, b int) bool {
 			x, y := r.LeftBy[a], r.LeftBy[b]
 			if x.atLimit() != y.atLimit() {
@@ -969,10 +681,6 @@ func dockRoutesWithStale(loops []dockLoop, now time.Time, staleAfter time.Durati
 			}
 		}
 	}
-	// A route on the same account as one a loop left on a usage limit that
-	// has not reset says so; its own readiness is left as it is. "The same
-	// account" is the same recorded account identity (see dockAccountIdentity),
-	// never the same group name alone; a route with none claims nothing.
 	for i := range routes {
 		var best *dockDeparture
 		bestRoute := 0
@@ -1029,8 +737,6 @@ func dockRoutesWithStale(loops []dockLoop, now time.Time, staleAfter time.Durati
 		}
 		return len(routes[i].RunningNow) > len(routes[j].RunningNow)
 	})
-	// The cap comes after the sort, so the routes left out are the least
-	// important ones, and they are counted.
 	if len(routes) > dockMaxRoutes {
 		omitted = len(routes) - dockMaxRoutes
 		routes = routes[:dockMaxRoutes]
@@ -1038,12 +744,6 @@ func dockRoutesWithStale(loops []dockLoop, now time.Time, staleAfter time.Durati
 	return routes, omitted
 }
 
-// dockLimitReset ends a sentence about a usage limit with its reset. The
-// reset the provider reported with the limit comes first. Without one, the
-// usage reading shown with the note may still give one: the reset of its
-// window that is used up, said as the reading's. A reading with resets but no
-// window used up is pointed to rather than contradicted. Only when nothing
-// reports a reset is "no reset time was reported" said.
 func dockLimitReset(s dockText, d dockDeparture, u dockUsageTarget, layout string) dockText {
 	switch {
 	case d.ResetsAt != nil:
@@ -1079,10 +779,6 @@ func anyAtLimit(ds []dockDeparture) bool {
 	return false
 }
 
-// dockShareAcrossLoops gives each loop's route the newest usage reading and
-// test result any loop holds for that same route, marked as another loop's,
-// so one route does not read differently on different pages. A route is keyed
-// by what selects its account, so the record is of the same account.
 func dockShareAcrossLoops(loops []dockLoop, routes []dockRoute, now time.Time) {
 	byKey := map[string]dockRoute{}
 	for _, r := range routes {
@@ -1114,113 +810,54 @@ func dockShareAcrossLoops(loops []dockLoop, routes []dockRoute, now time.Time) {
 	}
 }
 
-// dockChainInput is the configuration-derived part of the chain plus the
-// fallbacks list summary; Summary is nil when probe history was unreadable.
 type dockChainInput struct {
-	Primary config.Candidate
-	// Standard: the loop follows the standard route list.
-	Standard   bool
-	Candidates []config.Candidate
-	// TimingOn and TimingSteps are usage-aware timing's configuration.
-	TimingOn    bool
-	TimingSteps []string
-	FailoverOn  []string
-	Summary     *fallbacksOut
-	PrimaryUse  *usageView
-	// ProbeEvery is the configured interval of scheduled probes; zero when
-	// scheduled probes are off. SwitchBack is whether automatic return to
-	// the first route is configured.
-	ProbeEvery time.Duration
-	SwitchBack bool
-	// Due is health.Due's reason for each fallback ("due", "probed recently",
-	// "daily cap reached", ...), as the scheduler would see it now; nil when
-	// the probe history was not read.
-	Due map[string]string
-	// Catalog is the accounts catalog, read once per report; nil when unread.
-	Catalog *accounts.File
-	// Logins are the catalog's login fingerprints, read with it. RouteAccount
-	// is the loop's observation record and RouteAccountErr its read error.
+	Primary         config.Candidate
+	Standard        bool
+	Candidates      []config.Candidate
+	TimingOn        bool
+	TimingSteps     []string
+	FailoverOn      []string
+	Summary         *fallbacksOut
+	PrimaryUse      *usageView
+	ProbeEvery      time.Duration
+	SwitchBack      bool
+	Due             map[string]string
+	Catalog         *accounts.File
 	Logins          map[string]accounts.LoginEntry
 	RouteAccount    *state.RouteAccount
 	RouteAccountErr error
 	Health          *health.Registry
 }
 
-// dockInput is everything one loop's view is built from.
 type dockInput struct {
-	Entry     registry.Entry
-	Client    clientStatusReport
-	Status    *statusOut // nil when status could not be read
-	Runs      runsLoop
-	RunsKnown bool
-	Chain     *dockChainInput // nil when the configuration could not be read
-	Hold      *dockHold       // nil when the retained history does not show the hold starting
-	// Timeline is the retained history as timeline reads it; nil when it was
-	// not read. Hostname is this computer's name, shown only with identifiers.
-	Timeline *timelineReport
-	Hostname string
-	// Daemon is the loop's daemon as this read asked it; ServiceFile is its
-	// service's recorded file against this panel's binary
-	// (dockServiceFiles), empty when no service is recorded or the Versions
-	// view was not asked for.
-	Daemon      daemonStatus
-	ServiceFile string
-	// AdoptRecord is the daemon's last build change, nil when it has none.
-	AdoptRecord *adoptRecord
-	// FreshService is the loop's recorded service, for the restart words.
+	Entry        registry.Entry
+	Client       clientStatusReport
+	Status       *statusOut
+	Runs         runsLoop
+	RunsKnown    bool
+	Chain        *dockChainInput
+	Hold         *dockHold
+	Timeline     *timelineReport
+	Hostname     string
+	Daemon       daemonStatus
+	ServiceFile  string
+	AdoptRecord  *adoptRecord
 	FreshService *freshService
-	// BuildChange is what a panel allowed to make changes could do about
-	// the file that runs the loop's checks (replace_build.go); nil when the
-	// Versions view was not asked for.
-	BuildChange *dockBuildChange
-	// LaneTitles is the loop's private lane-titles file; nil when missing or
-	// unusable.
-	LaneTitles *state.LaneTitles
-	// Cortex is the stat-only Cortex project memory summary for this loop;
-	// nil when neither memory-dir nor a matching Cortex project exists.
-	Cortex *dockCortexView
-	// Timing is the loop's timing view; nil without a loop.timing section.
-	Timing *dockTimingView
+	BuildChange  *dockBuildChange
+	LaneTitles   *state.LaneTitles
+	Cortex       *dockCortexView
+	Timing       *dockTimingView
+	Repositories []string
+	RepoSlug     string
 }
 
-// dockHold is the retained history record of an awaiting-user hold starting.
 type dockHold struct {
-	At    time.Time
-	Cause string // fixed vocabulary of incident.Cause; empty for a control command
-	// Marked: the await-user command set it. Other control operations that
-	// set the flag stay unexplained.
+	At     time.Time
+	Cause  string
 	Marked bool
-	// Caller is who saved that control change, as the journal records it
-	// (incident.ControlChange.Caller): owner_thread, other_thread, terminal,
-	// client or unavailable; empty for a hold a check raised.
 	Caller string
 }
 
-// dockWaiting is what a loop waits for, with a fixed kind so a reader does
-// not guess it from the words:
-//
-//	asked      its own thread ran await-user (By: owner_thread), or a check
-//	           found it or one of its lanes waiting on a question (By: check)
-//	held       a hold saved by a control command: pause, stop or await-user
-//	           from a terminal, a local client, another BB thread, or its own
-//	           thread pausing or stopping it
-//	limit      a check stopped it at a limit or deadline: send limit,
-//	           deadline, no-progress limits, refusals or a restricted
-//	           account, or a provider usage limit it waits out (By: check)
-//	checks     its checks have stopped (By: check)
-//	condition  a wait for a condition the supervisor checks itself (looptender
-//	           wait): it carries on by itself, needing nobody (By: the role
-//	           that set the wait)
-//	unreadable a record it needs cannot be read (By: unknown)
-//	unknown    the records do not say (By: unknown)
-//
-// By is the role the incident journal records for whoever saved the control
-// change (owner_thread, other_thread, terminal, client), or check, or
-// unknown. It is a role, not proof of who: a person may drive the owning
-// thread, and a client is any local program registered as one (the menu, on
-// a person's click). Reason is one sentence in fixed words, never the hold's
-// note or any other recorded text that can carry an identifier; Since is
-// when it started, with SinceEvidence as for dockNeed.
 type dockWaiting struct {
 	Kind          string     `json:"kind"`
 	By            string     `json:"by"`
@@ -1229,14 +866,10 @@ type dockWaiting struct {
 	SinceEvidence string     `json:"sinceEvidence,omitempty"`
 }
 
-// dockWaitingOf is what the loop waits for, from its need when it has one,
-// else from the hold or limit its state shows; nil while it waits on nothing.
 func dockWaitingOf(l dockLoop, need *dockNeed, st *statusOut, tl *timelineReport) *dockWaiting {
 	if need != nil {
 		reason := need.Reason
 		if need.Kind == "overdue" {
-			// The need's own sentence names the scheduler (a BB automation's
-			// ID); the reason carries fixed words only.
 			reason = "Its checks have stopped: no check has run for longer than its schedule allows."
 			if l.Phrase == "Not supervised" {
 				reason = "Nothing is supervising it: nothing has checked it since it was enabled, resumed or moved."
@@ -1261,7 +894,6 @@ func dockWaitingOf(l dockLoop, need *dockNeed, st *statusOut, tl *timelineReport
 	case "waiting_on_limit":
 		w.Kind, w.By, w.Reason, w.Since, w.SinceEvidence = "limit", "check", "A provider usage limit, with no other route able to take over.", nil, ""
 		if u := l.UsageLimit; u != nil {
-			// Fixed words: the window's phrase and the reset time.
 			w.Reason = "The " + u.Words + ", until " + u.ResetsAt.UTC().Format(time.RFC3339) + "."
 			at := u.ObservedAt
 			w.Since, w.SinceEvidence = &at, "limit_observed"
@@ -1275,7 +907,6 @@ func dockWaitingOf(l dockLoop, need *dockNeed, st *statusOut, tl *timelineReport
 	return w
 }
 
-// dockBy is the journal's caller role of whoever set a hold, or unknown.
 func dockBy(caller string) string {
 	switch caller {
 	case "owner_thread", "other_thread", "terminal", "client":
@@ -1284,7 +915,6 @@ func dockBy(caller string) string {
 	return "unknown"
 }
 
-// dockSupervisor words this read's daemon answer (inspectDaemon).
 func dockSupervisor(state string) string {
 	switch state {
 	case "responsive":
@@ -1302,8 +932,6 @@ func dockKey(id string) string {
 	return "l" + hex.EncodeToString(h[:6])
 }
 
-// clip cuts s to n runes and to 2n bytes, whichever is shorter, so a name of
-// four-byte characters costs no more than twice one of ASCII.
 func clip(s string, n int) string {
 	s = strings.ToValidUTF8(s, "�")
 	if utf8.RuneCountInString(s) <= n && len(s) <= 2*n {
@@ -1331,9 +959,6 @@ var dockStatePriority = map[string]int{
 	"supervising": 5, "outside_hours": 6, "paused": 7, "off": 8, "stopped": 9, "finished": 10, "archived": 11,
 }
 
-// buildDockReport sorts loops so the ones that want attention come first.
-// complete is false when the read was cut off, so that an unread loop can
-// never be part of an all-clear.
 func buildDockReport(inputs []dockInput, now time.Time, refresh, staleAfter time.Duration, identifiers, registryOK bool, omitted int, complete bool) dockReport {
 	r := dockReport{SchemaVersion: dockSchemaVersion, ReadOnly: true, ReadAt: now, RefreshSeconds: int(refresh / time.Second),
 		StaleAfterSeconds: int(staleAfter / time.Second), Identifiers: identifiers, NeedsYou: []dockNeed{}, Worth: []dockWorth{}, Loops: []dockLoop{},
@@ -1406,14 +1031,12 @@ func buildDockReport(inputs []dockInput, now time.Time, refresh, staleAfter time
 	quiet := map[string]bool{"supervising": true, "paused": true, "off": true, "stopped": true, "finished": true, "waiting_for_you": true, "unknown": true}
 	for _, l := range r.Loops {
 		if l.Archived != nil || l.Inactive {
-			continue // put out of the way: nothing about it is worth a line
+			continue
 		}
 		flagged := l.NoProgress != nil && l.NoProgress.Availability == "flagged"
 		daemonBuild := l.Versions.Daemon != "" && dockBuildOf(l.Versions.Daemon, version).Availability == "different"
 		otherFile := l.Versions.Service == "different_file"
 		otherBuild := l.Build.Availability == "different" || daemonBuild || otherFile
-		// A loop held for a person, or paused and still waiting for one, is
-		// under "Needs you" already.
 		lanesFailed := l.LanesFailed != "" && l.State != "waiting_for_you" && l.AlsoWaiting == ""
 		if quiet[l.State] && l.Away == nil && !flagged && !otherBuild && !lanesFailed && l.UsageBurn == nil {
 			continue
@@ -1422,8 +1045,6 @@ func buildDockReport(inputs []dockInput, now time.Time, refresh, staleAfter time
 		if !quiet[l.State] {
 			t = txt(l.Detail)
 		}
-		// The detail already says it when the loop is not quiet and no need
-		// took its place.
 		if lanesFailed && (quiet[l.State] || !strings.Contains(l.Detail, l.LanesFailed)) {
 			if len(t) > 0 {
 				t = txt(t, " ")
@@ -1472,14 +1093,10 @@ func buildDockReport(inputs []dockInput, now time.Time, refresh, staleAfter time
 	return r
 }
 
-// dockLanesFailedText says what the last check found of the loop's lanes in
-// error and that the loop is not held for them (a child_error is reported, not
-// held). It is built from counts of structured lane status, never lane text.
 func dockLanesFailedText(lanesFailed string) string {
 	return lanesFailed + ", as of its last check; the loop is not held for a failed lane, so look at the lane if it should be working."
 }
 
-// dockLede is "10 loops, 4 supervising" and what the page reads from.
 func dockLede(r dockReport) string {
 	sup := 0
 	for _, l := range r.Loops {
@@ -1508,14 +1125,11 @@ func dockLede(r dockReport) string {
 		}
 	}
 	if answering > 0 {
-		// Said only from this read's own answers: a daemon that answered a
-		// fresh challenge just now is running, whatever its last check says.
 		s += fmt.Sprintf("; %s answered just now", dockPlural(answering, "loop's supervisor", "loops' supervisors"))
 	}
 	return s + "."
 }
 
-// dockNeedsLine is the picker's first line.
 func dockNeedsLine(r dockReport) string {
 	if r.Registry.Availability != "available" {
 		return "Needs you: unknown"
@@ -1565,8 +1179,6 @@ func dockRoutesSummary(r dockReport) dockRoutesLine {
 	return s
 }
 
-// dockUnreadable is the entry for a loop whose hold state could not be read.
-// Such a loop is never left out of what needs a person.
 func dockUnreadable(issues []string) *dockNeed {
 	n := &dockNeed{Kind: "unreadable", Reason: "It could not be read, so whether it needs you is unknown.",
 		Action: "Look at it: run looptender status with its configuration.", Waited: "Could not be read"}
@@ -1579,12 +1191,10 @@ func dockUnreadable(issues []string) *dockNeed {
 	return n
 }
 
-// dockTesting says whether keepgoing runs scheduled tests for a loop now,
-// and if not, why: a held, off or unchecked loop runs no check, so no test.
 type dockTesting struct {
-	notWhile string          // "while the loop is paused"; empty when tests run
-	off      bool            // scheduled tests are switched off
-	eligible map[string]bool // fallbacks the scheduler tests (nil: unknown)
+	notWhile string
+	off      bool
+	eligible map[string]bool
 }
 
 func dockTestingOf(state string, st *statusOut, chain *dockChainInput) dockTesting {
@@ -1608,7 +1218,6 @@ func dockTestingOf(state string, st *statusOut, chain *dockChainInput) dockTesti
 		t.notWhile = "while no check runs"
 	}
 	if t.notWhile == "" && st != nil && !st.State.NetworkDownSince.IsZero() && !st.State.NetworkDistrusted {
-		// A scheduled test is skipped while the network is down.
 		t.notWhile = "while the network is down"
 	}
 	t.off = chain == nil || chain.ProbeEvery <= 0
@@ -1621,14 +1230,8 @@ func dockTestingOf(state string, st *statusOut, chain *dockChainInput) dockTesti
 	return t
 }
 
-// dockMaxLoopArg bounds LoopArg in bytes, so 128 loops add at most about
-// 22 KB to the report.
 const dockMaxLoopArg = 160
 
-// dockLoopArg is "--loop NAME" for a command a person copies from the loop
-// page, with the name quoted for a shell. A name the page clips, one whose
-// quoted form is over dockMaxLoopArg bytes, or none gives "", and the page
-// shows a placeholder instead.
 func dockLoopArg(name string) string {
 	if name == "" || utf8.RuneCountInString(name) > dockMaxText {
 		return ""
@@ -1639,8 +1242,6 @@ func dockLoopArg(name string) string {
 	return ""
 }
 
-// dockObserved reports whether the loop's current target is observed, never
-// woken, as its status says.
 func dockObserved(in dockInput) bool {
 	return in.Status != nil && in.Status.TargetConfigured && in.Status.TargetAgent.Observed
 }
@@ -1677,11 +1278,15 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 	l.Assignments = dockAssignmentsOf(st)
 	l.Cortex = in.Cortex
 	l.Timing = in.Timing
+	l.repositories = in.Repositories
+	l.repoSlug = in.RepoSlug
+	if st != nil {
+		l.contextLimit = studioContextLimitOf(st)
+	}
 	if snap != nil && st == nil && len(l.Issues) < dockMaxIssues {
 		l.Issues = append(l.Issues, "Its full status could not be read; some details are unknown.")
 	}
 
-	// The target its records name as current.
 	l.CurrentRoute = dockTarget{Availability: "unknown"}
 	if st != nil && st.TargetConfigured {
 		a := st.TargetAgent
@@ -1767,26 +1372,17 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 		}
 	}
 
-	// State, in one phrase. Each case names the record it rests on.
 	var need *dockNeed
 	switch {
 	case snap == nil:
-		// Registered status returned no snapshot.
 		l.State, l.Phrase, l.Detail = "unknown", "Can't be read", "looptender could not read this loop, so nothing about it is shown."
 		need = dockUnreadable(in.Client.Issues)
 	case snap.Controls == nil:
-		// control.json could not be read.
 		l.State, l.Phrase, l.Detail = "unknown", "Unknown", "Its control record could not be read, so whether it is on, held or stopped is unknown."
 		need = dockUnreadable([]string{"control_unavailable"})
 	default:
-		// One state word per state, from the function status uses
-		// (control.File.Summary): superseded, disabled, stop requested, paused,
-		// awaiting user, completed, enabled, in that order.
 		word := dockControlWord(snap)
 		if word == "awaiting user" && snap.Controls.Completed {
-			// A completed task with an awaiting flag left on asks nothing of
-			// the person (complete clears it): the panel keeps reading it as
-			// finished, as it did, so what is waited for does not change.
 			word = "completed"
 		}
 		switch word {
@@ -1798,8 +1394,6 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 			l.State, l.Phrase, l.Detail = "stopped", "Stopped", "A stop is requested. Nothing is sent until it is resumed."
 		case "paused":
 			l.State, l.Phrase, l.Detail = "paused", "Paused", "Paused. Nothing is sent until it is resumed."
-			// Still waiting for a person when one is asked for, as before: the
-			// state word is status's, and the need and its reason stay.
 			if c := snap.Controls; c.AwaitingUser && !c.Completed {
 				need = dockHoldNeed(st, in.Hold, identifiers)
 				if snap.Moved != nil && snap.Moved.Held {
@@ -1815,7 +1409,6 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 			l.State, l.Phrase = "waiting_for_you", "Waiting for you"
 			need = dockHoldNeed(st, in.Hold, identifiers)
 			if snap.Moved != nil && snap.Moved.Held {
-				// The hold a move leaves reads as what it is, from the records.
 				l.Phrase = movedHeldPhrase
 				need.Reason, need.Action = snap.Moved.Text, "Resume the loop; that is the one action needed."
 			}
@@ -1825,21 +1418,15 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 		switch {
 		case l.State != "":
 		case st == nil:
-			// On, but state.json or the rest of status could not be read.
 			l.State, l.Phrase, l.Detail = "unknown", "Unknown", "It is on, but its check history could not be read."
 			need = dockUnreadable([]string{"state_unavailable"})
 		case !st.InWindow:
-			// The same answer status gives as outside_window.
 			l.State, l.Phrase, l.Detail = "outside_hours", "Outside its hours", "It is on, and the time is outside its configured operating hours."
 		case l.LastCheck.Availability == "never":
 			l.State, l.Phrase, l.Detail = "not_checked_recently", "Not checked yet", "It is on, and no check is recorded."
 		case l.LastCheck.Availability == "stale":
 			l.State, l.Phrase, l.Detail = "not_checked_recently", "Not checked recently", "It is on, and its last recorded check is older than "+dockDuration(staleAfter)+"."
 		case !st.State.NetworkDownSince.IsZero() && !st.State.NetworkDistrusted:
-			// The record status prints as "network: down at the last
-			// connectivity check". State keeps when a connectivity check first
-			// failed, and clears it when one passes; when a later check last
-			// ran one is not recorded, so only that first time is said.
 			l.State, l.Phrase = "waiting_on_network", "Waiting for the network"
 			l.Detail = "A connectivity check found the network down " + dockAgo(now, st.State.NetworkDownSince) + ", and no connectivity check since has found it back. Work that needs the network waits until one does."
 		case l.LimitWait != nil && !l.LimitWait.Passed:
@@ -1853,12 +1440,8 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 				l.Detail += " Its limit_wait report failed; delivery is not confirmed."
 			}
 		case l.UsageLimit != nil && !l.UsageLimit.ResetPassed:
-			// A limit with a reset still ahead and no long-wait record: said
-			// as what it is, not as supervising.
 			u := l.UsageLimit
 			l.State, l.Phrase = "waiting_on_limit", "Waiting for a limit to reset"
-			// The reset's time is in the waiting reason; this stays short, as
-			// it is said on the row and again in "worth a look".
 			l.Detail = "Its " + u.Words + " was reached; it resets in " + dockSpan(u.ResetsAt.Sub(now)) + ". The loop is not held."
 			if l.Children.Failed > 0 {
 				l.Detail += " " + dockPlural(l.Children.Failed, "of its lanes is", "of its lanes are") + " in error as well; lanes on the same account wait for the same reset."
@@ -1866,19 +1449,13 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 		case l.LastCheck.FailedInRow > 0:
 			l.State, l.Phrase, l.Detail = "checks_failing", "Checks are failing", "Checks are running but could not observe or act."
 			if st != nil && st.GitProgress != nil {
-				// Why, when it is Git progress that could not be verified: the
-				// reason and its fix, in fixed words with no path.
 				u := st.GitProgress
 				l.Detail = "Checks cannot verify Git progress, so they do no automatic work: " + u.Text + ". " + u.Fix + "."
 			}
 		case in.Daemon.State == "unavailable" && l.LastCheck.At != nil:
-			// A daemon is recorded for the loop and did not answer: a recent
-			// check is not a live supervisor, so it is not shown as one.
 			l.State, l.Phrase = "unknown", "Supervisor did not answer just now"
 			l.Detail = "Its last check ran " + dockAgo(now, *l.LastCheck.At) + ", but the daemon recorded for it did not answer when asked twice just now, so its checks may have stopped."
 		case st.Admission != nil:
-			// Deferring new work for this computer's load: the loop is on and
-			// checking, and says why it sends nothing.
 			l.State, l.Phrase = "supervising", "Deferring new work"
 			l.Detail = capitalize(admissionLine(st.Admission)) + "."
 		default:
@@ -1903,23 +1480,16 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 		need = &dockNeed{Kind: "held", Reason: "A new conversation it tried to create for a move to another route could not be confirmed.",
 			Action: "Find that conversation in BB, then settle it with looptender retarget."}
 	}
-	// No check has run for longer than the overdue rule allows, on a loop
-	// that is neither disabled nor held: the computer may have slept or the
-	// loop's scheduler stopped, and nothing else would say so.
 	if snap != nil && snap.Runtime != nil && snap.Runtime.Overdue && need == nil {
 		need = &dockNeed{Kind: "overdue", Reason: "Its checks have stopped: " + snap.Runtime.OverdueMessage + ".",
 			Action: "Find out why no check has run, and start its scheduler again if it stopped; the next check ends this.", Since: snap.Runtime.CheckedAt, SinceEvidence: "last_check"}
 		if snap.Runtime.CheckedAt == nil && snap.Runtime.OverdueSince != nil {
-			// Never checked since it was enabled, resumed or moved.
 			need.Reason = "Nothing is supervising it: " + snap.Runtime.OverdueMessage + "."
 			need.Action = "Start supervision for this loop; the first check ends this."
 			need.Since, need.SinceEvidence = snap.Runtime.OverdueSince, "control_change"
 			l.State, l.Phrase, l.Detail = "not_checked_recently", "Not supervised", "It is on and not held, and nothing has checked it since it was enabled, resumed or moved."
 		}
 	}
-	// After this panel replaced the file that runs its checks: a check that
-	// failed since, or checks that stopped coming, is said with the
-	// replacement, and its page offers Undo.
 	if bc := in.BuildChange; bc != nil && !bc.updatedAt.IsZero() {
 		when := bc.updatedAt
 		switch {
@@ -1935,7 +1505,7 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 		l.State, l.Phrase = "off", "Superseded"
 		l.Detail = "This loop was replaced. Resume and takeover are refused. Review the successor loop's task and holds before continuing there."
 		l.Hold = dockHoldState{State: "superseded", Phrase: "Superseded"}
-		need = nil // retained source holds are history, not requests to resume it
+		need = nil
 	}
 	if need != nil {
 		need.Key, need.Loop = l.Key, l.Name
@@ -1988,8 +1558,6 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 	}
 	if st != nil {
 		np := st.NoProgress
-		// The words status uses: on a held loop the flag is from before
-		// the hold, not current.
 		np.Text = noProgressText(np, loopHeld(st.Control, st.controlUnreadable))
 		l.NoProgress = &np
 		l.ModelStep = st.ModelStep
@@ -2010,7 +1578,6 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 					if d.atLimit() {
 						tone = "limit"
 					}
-					// What is recorded against the route comes before anything else.
 					e.Notes = append([]dockNote{{Tone: tone, Text: d.Text}}, e.Notes...)
 					if d.atLimit() {
 						e.Notes = dockDropUsedUp(e.Notes, e.Usage.UsedUp)
@@ -2023,8 +1590,6 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 		l.ArchiveLapsed = snap.ArchiveLapsed
 		l.Naming = listNaming(l.Name, snap.Naming, false)
 		l.Lineage = snap.Lineage
-		// The note and the thread title from the full status, as hold notes
-		// are: identifier-shaped tokens hidden unless identifiers are shown.
 		mask := func(s string) string {
 			if masked, _ := dockMaskNote(s); !identifiers {
 				return clip(masked, dockMaxNote)
@@ -2032,7 +1597,6 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 			return clip(s, dockMaxNote)
 		}
 		if st != nil && identifiers && st.Naming.DisplayName != "" {
-			// The unmasked title too, as notes are whole here.
 			l.Naming = listNaming(l.Name, &st.Naming, true)
 		}
 		if st != nil && st.Archived != nil && snap.Archived != nil {
@@ -2041,14 +1605,12 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 			snap.Archived = &a
 		}
 		if a := snap.Archived; a != nil && a.ContinuedIn != nil && !identifiers {
-			// The successor's thread is an identifier.
 			c, r := *a, *a.ContinuedIn
 			r.Thread = ""
 			c.ContinuedIn = &r
 			snap.Archived = &c
 		}
 		if wt := snap.Wait; wt != nil && snap.Archived == nil && snap.Controls != nil && !snap.Controls.Paused && !snap.Controls.Stop && !snap.Controls.Completed && snap.Controls.Enabled {
-			// A wait needs nobody: it ends by itself when its condition holds.
 			l.State, l.Phrase, l.PickerState = "waiting_on_condition", "Waiting for "+waitPhrase[wt.Until], "Waiting for "+waitPhrase[wt.Until]
 			l.Detail = "It " + wt.Text + "."
 			since := wt.Since
@@ -2061,13 +1623,9 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 			need = nil
 		}
 		if a := snap.Archived; a != nil {
-			// Archived: listed apart, needing nobody, offering only unarchive
-			// (resume is refused until it is unarchived, and a group pause or
-			// stop leaves it as it is). Its hold is still shown in Hold.
 			l.Archived = a
 			l.State, l.Phrase, l.PickerState = "archived", "Archived", "Archived"
 			l.Detail = "Archived " + archiveSince(a) + ". It needs nobody and no daemon checks it; looptender unarchive lists it normally again and resumes nothing."
-			// Nothing it waits on is shown: it waits on nobody.
 			l.Can, l.AlsoWaiting, l.Waiting = []string{"unarchive"}, "", nil
 			need = nil
 		}
@@ -2081,9 +1639,6 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 
 const dockInactiveAfter = 72 * time.Hour
 
-// dockLoopCheckInactive reports whether a non-archived loop has stopped checking
-// or had no new check activity for at least dockInactiveAfter (3 days).
-// View grouping only: never mutates loop state or archive.json on disk.
 func dockLoopCheckInactive(l dockLoop, snap *clientSnapshot, need *dockNeed, now time.Time) bool {
 	if snap != nil && snap.Archived != nil {
 		return false
@@ -2106,8 +1661,6 @@ func dockLoopCheckInactive(l dockLoop, snap *clientSnapshot, need *dockNeed, now
 	return false
 }
 
-// dockDropUsedUp removes the used-up note when a limit departure already says
-// the route is at a limit.
 func dockDropUsedUp(notes []dockNote, usedUp dockText) []dockNote {
 	if len(usedUp) == 0 {
 		return notes
@@ -2122,16 +1675,12 @@ func dockDropUsedUp(notes []dockNote, usedUp dockText) []dockNote {
 	return out
 }
 
-// dockRouteUse says how the loop's current target is being used.
 type dockRouteUse struct {
-	Target string // empty when the current target is unknown
+	Target string
 	InUse  bool
 	Phrase string
 }
 
-// dockUse decides whether the current target is in use. It is in use only
-// when the loop is on with no hold, its last check is recent, and that check
-// recorded this target. Otherwise the phrase says what is recorded.
 func dockUse(l dockLoop, st *statusOut) dockRouteUse {
 	if st == nil || !st.TargetConfigured {
 		return dockRouteUse{}
@@ -2227,27 +1776,18 @@ func dockIssue(code string) string {
 	return "Some evidence is unavailable."
 }
 
-// The advice when no cause says more. A hold's note may name something outside
-// the conversation, so with a note the advice points at it first.
 const (
 	dockHoldAdvice     = "Look at the conversation, then resume the loop when it is ready to continue."
 	dockHoldAdviceNote = "See the note left with the hold, and the conversation, and do what it asks: resume the loop when it can go on, or stop it if the note says its work is over."
 )
 
-// dockResumeCommand is the command a person runs to resume a held loop, as
-// operations.md gives it: resume takes the loop's configuration with -c.
 const dockResumeCommand = "looptender resume -c CONFIG"
 
-// dockHoldNeed explains an awaiting-user hold from the fixed cause recorded
-// when it started. Nothing is inferred from the note's text. The note is
-// shown with its identifiers masked, or whole with identifiers.
 func dockHoldNeed(st *statusOut, hold *dockHold, identifiers bool) *dockNeed {
 	n := &dockNeed{Kind: "held", Waiting: "unknown", By: "unknown", Reason: "It is held for a person.", Action: dockHoldAdvice, Resume: dockResumeCommand}
 	cause := ""
 	switch {
 	case hold != nil && hold.Marked:
-		// Who ran await-user says what kind of wait it is: the loop's own
-		// agent asking, or a person or another thread holding it.
 		switch n.By = dockBy(hold.Caller); n.By {
 		case "owner_thread":
 			n.Waiting, n.Reason = "asked", "Its own thread asked for a person; its note says what for."
@@ -2337,9 +1877,6 @@ func dockHoldNeed(st *statusOut, hold *dockHold, identifiers bool) *dockNeed {
 	return n
 }
 
-// dockObservedHoldAdvice keeps hold advice honest for an observed sessionpipe
-// loop: resume continues checking (and idle wakes when wake_only), never sends
-// directly, and stop is never offered as a hold recovery button.
 func dockObservedHoldAdvice(n *dockNeed, st *statusOut, cause string) {
 	if n == nil || st == nil {
 		return
@@ -2444,8 +1981,6 @@ func dockChildWork(r runsLoop, known bool) dockChildren {
 	return c
 }
 
-// dockBeforeHold says which check a listing kept across a hold or pause came
-// from, and how long ago: "as of the check before it was paused, 3 h ago".
 func dockBeforeHold(b runsBlocker) string {
 	s := "as of the check before it was held"
 	if b.LastCheckCause == "paused" {
@@ -2460,7 +1995,6 @@ func dockBeforeHold(b runsBlocker) string {
 	return s + ", " + dockSpan(time.Duration(*b.AgeSeconds)*time.Second) + " ago"
 }
 
-// dockUnknownLanes says, in plain words, why the lanes cannot be shown.
 func dockUnknownLanes(b runsBlocker) string {
 	switch b.Reason {
 	case "not_refreshed_by_the_last_check":
@@ -2514,8 +2048,6 @@ func dockLastCheck(st *statusOut, now time.Time, staleAfter time.Duration) dockC
 	return c
 }
 
-// dockAction words the recorded action and outcome of a check. A send that
-// returned is not proof the agent received or acted on it.
 func dockAction(c *state.Check) string {
 	verb := map[string]string{
 		"none": "Checked; sent nothing", "wake": "Sent a wake", "nudge": "Sent a nudge", "reprompt": "Sent a re-prompt or retried the turn",
@@ -2545,11 +2077,6 @@ func dockNextCheck(snap *clientSnapshot, st *statusOut, now time.Time) dockNext 
 	case d.State == "skipped":
 		n.Detail = "the loop's looptender scheduler was not asked"
 	case d.State == "not_recorded":
-		// The only evidence is the absence of an endpoint record: only
-		// `keepgoing start` writes one. Checks started by `keepgoing tick`
-		// from a BB automation or another scheduler leave none, and that
-		// scheduler is not inspected. What the record shows of past checks
-		// is said, never turned into a time for the next.
 		n.Detail = dockUnscheduledDetail(st, now)
 	case d.State != "responsive":
 		n.Detail = "a looptender scheduler is on record for this loop but did not answer"
@@ -2566,10 +2093,6 @@ func dockNextCheck(snap *clientSnapshot, st *statusOut, now time.Time) dockNext 
 	return n
 }
 
-// dockUnscheduledDetail says what is known of a loop's checks when no
-// looptender scheduler is on record to say when the next is due: when the
-// last ran, what started it when the check recorded that, and how far apart
-// recent checks were. The gap is an observation of the past, not a schedule.
 func dockUnscheduledDetail(st *statusOut, now time.Time) string {
 	const next = "no looptender scheduler is on record to say when the next is due"
 	if st == nil || st.Schedule.LastCheckAt == nil || st.Schedule.LastCheckAt.After(now.Add(time.Minute)) {
@@ -2579,8 +2102,6 @@ func dockUnscheduledDetail(st *statusOut, now time.Time) string {
 	if r := st.Schedule.StartedBy; r != nil && r.Source == state.RoutineBBAutomation {
 		last += ", started by a BB automation"
 	}
-	// The ticks claim is made only when status makes it (schedule.checkedBy),
-	// so this line and the Checked line never say opposite things.
 	ticks := st.Schedule.CheckedBy == "ticks"
 	if g := st.Schedule.sch.Recent; g > 0 {
 		out := last + ", and recent checks ran about " + dockSpan(g) + " apart (past checks, not a forecast). " + dockCapital(next) + "."
@@ -2591,7 +2112,6 @@ func dockUnscheduledDetail(st *statusOut, now time.Time) string {
 	}
 	out := last + ". " + dockCapital(next) + "."
 	if ticks {
-		// Short, because the menu shows this line within a fixed length.
 		out += " Its checks are ticks from a scheduler not on record."
 	}
 	return out
@@ -2673,12 +2193,8 @@ func dockLimits(st *statusOut, now time.Time) []dockLimit {
 	return out
 }
 
-// dockNoProgressLimitEffect is what a reached no_progress_timeout does
-// (docs/operations.md, "No-progress timeout").
 const dockNoProgressLimitEffect = "a check holds the loop for a person and sends nothing. It stays held until a person resumes it, and resuming with no new Git change holds it again."
 
-// dockDuration prints a configured length of time: "45 min", "3 h 12 min",
-// "24 h", "2 days 6 h".
 func dockDuration(d time.Duration) string {
 	if d < 0 {
 		d = 0
@@ -2699,8 +2215,6 @@ func dockDuration(d time.Duration) string {
 	return fmt.Sprintf("%d days", m/(24*60)) + part(m%(24*60)/60, "h")
 }
 
-// dockLimitDuration formats a configured duration string; one that does not
-// parse is shown as written.
 func dockLimitDuration(s string) string {
 	d, err := time.ParseDuration(s)
 	if err != nil {
@@ -2738,7 +2252,6 @@ func dockUsageOf(v usageView, now time.Time) dockUsageTarget {
 		if far {
 			win.Reset = txt("Reported to reset more than a year away; not shown")
 		}
-		// A used-up window is said even when it is past the cap of windows shown.
 		if len(t.UsedUp) == 0 && !win.Stale && win.UsedPercent >= 100 && v.ObservedAt != nil {
 			s := txt(dockCapital(win.Name) + " allowance used up when read " + dockAgo(now, *v.ObservedAt))
 			switch {
@@ -2760,9 +2273,6 @@ func dockUsageOf(v usageView, now time.Time) dockUsageTarget {
 	return t
 }
 
-// dockProjection words a window's projection as status does, with each
-// time as a part the page shows in its own time zone and each length of time
-// in the page's own style ("2 days 9 h", "25 h").
 func dockProjection(p projectionView, resetsAt *time.Time) dockText {
 	if p.State == "" {
 		return nil
@@ -2851,7 +2361,6 @@ func dockHandoffChain(in *dockChainInput, use dockRouteUse, test dockTesting, f 
 			age = dockAgo(now, at)
 			e.probeOK = row.Last.OK
 		}
-		// Why no scheduled test ran since, when that is so.
 		notTested := ""
 		switch {
 		case test.notWhile != "":
@@ -2863,7 +2372,6 @@ func dockHandoffChain(in *dockChainInput, use dockRouteUse, test dockTesting, f 
 		case in.Due[cand.ID] == "scheduled probes are off":
 			notTested = "scheduled tests are off for this loop"
 		case in.Due[cand.ID] == "daily cap reached":
-			// health.Due: the scheduled tests allowed per day are spent.
 			notTested = "the day's tests are used up"
 		}
 		if ok && row.Last != nil {
@@ -2879,8 +2387,6 @@ func dockHandoffChain(in *dockChainInput, use dockRouteUse, test dockTesting, f 
 			c.Availability = "unknown"
 			e.Phrase = "Readiness unknown: its test history could not be read"
 		case e.Current && (row.Last == nil || row.Last.OK):
-			// The loop's current target is not tested, so an old test says
-			// nothing against it. Only a recorded failure is a verdict.
 			e.Readiness, e.Phrase = "current", e.Use
 			if age != "" {
 				e.After = append(e.After, "Not tested while it is the loop's route; last tested "+age+".")
@@ -2893,8 +2399,6 @@ func dockHandoffChain(in *dockChainInput, use dockRouteUse, test dockTesting, f 
 		case row.Healthy:
 			e.Readiness, e.Phrase = "ready", "Ready: passed its test "+age
 			if in.ProbeEvery > 0 && now.Sub(row.Last.At) > in.ProbeEvery {
-				// Still counted ready, but the test is older than its schedule:
-				// say why no test ran, or that one is overdue.
 				if notTested != "" {
 					e.Readiness, e.Phrase = "ready_overdue", "Ready: passed its test "+age+"; "+notTested
 				} else {
@@ -2954,17 +2458,8 @@ func dockHandoffChain(in *dockChainInput, use dockRouteUse, test dockTesting, f 
 	return c
 }
 
-// dockCurrentUnaffected ends the chain's brief when no standby is ready but
-// the route in use is fine. The page matches this text (CURRENT_UNAFFECTED in
-// dock.js) to draw the line as a plain notice, not a warning: nothing needs a
-// person.
 const dockCurrentUnaffected = "its current route is unaffected"
 
-// dockAccountIdentity is the route's account identity when one is recorded:
-// the probe's usage identity, when its configuration selects an account (an
-// environment or an executable of its own) or a usage reading was recorded
-// under it. Without either the usage identity is only the provider and group
-// names, which say nothing about which account a route uses, so it is "".
 func dockAccountIdentity(c config.Candidate, u dockUsageTarget) string {
 	if len(c.ProbeEnv()) == 0 && c.ProbeCLI() == "" && u.Availability == "unavailable" {
 		return ""
@@ -2972,7 +2467,6 @@ func dockAccountIdentity(c config.Candidate, u dockUsageTarget) string {
 	return probe.UsageIdentity(c)
 }
 
-// dockEnter says how a loop gets onto a route, from its configuration alone.
 func dockEnter(pos int, a, first config.Agent) string {
 	switch {
 	case pos == 0:
@@ -2989,8 +2483,6 @@ func dockEnter(pos int, a, first config.Agent) string {
 	return "headless"
 }
 
-// dockUsageReason says why a route has no usage reading, when a record shows
-// it: only the Claude probe, and a failed Codex probe, carry one.
 func dockUsageReason(cand config.Candidate, row candidateRow, known, current bool) string {
 	switch {
 	case cand.Disabled:
@@ -3009,9 +2501,6 @@ func dockUsageReason(cand config.Candidate, row candidateRow, known, current boo
 	return ""
 }
 
-// dockProbePhrase words the last test's recorded result for a route that is
-// not ready. Each is tied to when it was tested: it is not a live reading.
-// "Test" is the interface word for what the configuration calls a probe.
 func dockProbePhrase(ok bool, class, age string) string {
 	if ok {
 		return "Passed its test " + age + ", too long ago to count as ready"
@@ -3030,8 +2519,6 @@ func dockProbePhrase(ok bool, class, age string) string {
 	return what + " " + age
 }
 
-// dockWakePolicyText words status's wake-policy warning for the page, from the
-// same record and without a path: what is wrong, not which file.
 func dockWakePolicyText(w *wakePolicyStatus) dockText {
 	if w == nil {
 		return nil
@@ -3061,8 +2548,6 @@ func dockWakePolicyText(w *wakePolicyStatus) dockText {
 	return txt(strings.Join(parts, " ") + " `looptender prompt-policy show` says more.")
 }
 
-// dockControlWord is the control state word status prints for a loop:
-// the snapshot's own when it has one, else the word its flags give.
 func dockControlWord(snap *clientSnapshot) string {
 	if snap.ControlState != "" {
 		return snap.ControlState
@@ -3071,9 +2556,6 @@ func dockControlWord(snap *clientSnapshot) string {
 	return control.File{Enabled: c.Enabled, Paused: c.Paused, Stop: c.Stop, AwaitingUser: c.AwaitingUser, Completed: c.Completed}.Summary()
 }
 
-// dockLoopPriority is the loop's place in the list: its state's, except that a
-// paused loop that is still waiting for a person sorts with those that need one,
-// 3-day inactive loops follow finished loops, and archived loops sort last.
 func dockLoopPriority(l dockLoop) int {
 	if l.State == "archived" {
 		return dockStatePriority["archived"] + 1
@@ -3087,21 +2569,12 @@ func dockLoopPriority(l dockLoop) int {
 	return dockStatePriority[l.State]
 }
 
-// dockCheckedBy is how a loop is checked, in the page's words.
 type dockCheckedBy struct {
-	Kind string `json:"kind"` // daemon, service, ticks, stopped, service_stopped, none or unknown
+	Kind string `json:"kind"`
 	Text string `json:"text"`
 }
 
-// dockCheckedByOf says what checks the loop, from what is on record and by the
-// rule status uses: a looptender daemon that answered (run as a service when
-// one is recorded); ticks when status says so (no daemon answers, a cadence is
-// known, and the last check is within the time that cadence allows); nothing
-// otherwise, said as "not checked yet" while no check is recorded and the
-// unsupervised alarm has not fired; or not known. A hold does not change it: a
-// held loop is still checked, and only observes.
 func dockCheckedByOf(snap *clientSnapshot, st *statusOut, serviceFile string) dockCheckedBy {
-	// The sentences are short: every loop carries one, and the report has a size bound.
 	if snap == nil {
 		return dockCheckedBy{"unknown", "How it is checked is unknown."}
 	}
@@ -3117,12 +2590,9 @@ func dockCheckedByOf(snap *clientSnapshot, st *statusOut, serviceFile string) do
 		return dockCheckedBy{"unknown", "Its scheduler did not answer."}
 	}
 	if r := stSupervisorRefusal(st); r != nil && r.ServiceStopped {
-		// A service refused for good stopped rather than restart into it.
 		return dockCheckedBy{"service_stopped", "Its service was refused and stopped: " + r.serviceWhy() + ". " + r.serviceFix()}
 	}
 	if st != nil && st.SupervisorStartRefused.ownershipStop() {
-		// A daemon was supervising it and stopped: said as a stop, not as
-		// "nothing on record", and the notices raise it.
 		return dockCheckedBy{"stopped", "Its daemon stopped when the loop's owner changed. Start one from the owning thread."}
 	}
 	if st != nil && st.Schedule.CheckedBy == "ticks" {
@@ -3141,30 +2611,25 @@ func stSupervisorRefusal(st *statusOut) *startRefusal {
 	return st.SupervisorStartRefused
 }
 
-// dockDiskSpace is a loop's filling or nearly full volume.
 type dockDiskSpace struct {
-	Level          string `json:"level"` // low or critical
+	Level          string `json:"level"`
 	Message        string `json:"message"`
 	AvailableBytes uint64 `json:"availableBytes"`
 	TotalBytes     uint64 `json:"totalBytes"`
 }
 
-// dockVolume is one volume that holds loops' state and is filling or nearly
-// full, with the loops on it.
 type dockVolume struct {
 	dockDiskSpace
-	Loops []string `json:"loops"` // their keys
+	Loops []string `json:"loops"`
 	id    string
 }
 
-// dockAddVolume adds a loop to its volume's notice. Loops whose volume
-// cannot be named get a notice each.
 func dockAddVolume(vs []dockVolume, d diskSpaceStatus, key string) []dockVolume {
 	if d.volume != "" {
 		for i := range vs {
 			if vs[i].id == d.volume {
 				vs[i].Loops = append(vs[i].Loops, key)
-				if d.AvailableBytes < vs[i].AvailableBytes { // read moments apart: the lowest is shown
+				if d.AvailableBytes < vs[i].AvailableBytes {
 					vs[i].dockDiskSpace = dockDiskSpace{Level: d.Level, Message: d.Message, AvailableBytes: d.AvailableBytes, TotalBytes: d.TotalBytes}
 				}
 				return vs
@@ -3174,8 +2639,6 @@ func dockAddVolume(vs []dockVolume, d diskSpaceStatus, key string) []dockVolume 
 	return append(vs, dockVolume{dockDiskSpace: dockDiskSpace{Level: d.Level, Message: d.Message, AvailableBytes: d.AvailableBytes, TotalBytes: d.TotalBytes}, Loops: []string{key}, id: d.volume})
 }
 
-// dockNoteState is the state as the wording about tests and routes reads it: a
-// paused loop that is still waiting for a person is both.
 func dockNoteState(l dockLoop) string {
 	if l.State == "paused" && l.AlsoWaiting != "" {
 		return "paused_and_waiting"
@@ -3183,9 +2646,6 @@ func dockNoteState(l dockLoop) string {
 	return l.State
 }
 
-// dockSharedAccountNeed is one deduplicated shared-account near-limit warning
-// in the panel's needs view: strictly one entry per shared account group,
-// never one per loop.
 type dockSharedAccountNeed struct {
 	Key          string                          `json:"key"`
 	Handle       string                          `json:"handle"`
@@ -3201,8 +2661,6 @@ type dockSharedAccountNeed struct {
 	Alternatives []accountuse.AlternativeAccount `json:"alternatives,omitempty"`
 }
 
-// dockSharedAccountWarnings projects at most one deduplicated shared_near_limit
-// item per shared account group from uses. It never emits per-loop duplicates.
 func dockSharedAccountWarnings(uses []accountuse.AccountUse) []dockSharedAccountNeed {
 	if len(uses) == 0 {
 		return nil
@@ -3254,5 +2712,4 @@ func dockSharedAccountWarnings(uses []accountuse.AccountUse) []dockSharedAccount
 	return out
 }
 
-// waitPhrase is a wait's condition in a few fixed words.
 var waitPhrase = map[string]string{"host-session": "the login session", "network": "the network", "time": "a time", "limit-reset": "a usage-limit reset"}

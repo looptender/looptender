@@ -17,8 +17,6 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
-// secondLoop writes another loop beside the fixture's, with its own state
-// directory, changing its configuration with edit, and returns its path.
 func secondLoop(t *testing.T, f *fixture, name string, edit func(string) string) string {
 	t.Helper()
 	b, err := os.ReadFile(f.cfg)
@@ -60,12 +58,10 @@ func TestEnableRefusesASecondLoopOnOneSession(t *testing.T) {
 	if ctl, _ := control.Load(otherCfg.Loop.StateDir); ctl.Enabled {
 		t.Fatal("the refused loop was enabled")
 	}
-	// Asked for explicitly: enabled, with a warning naming the first.
 	code, _, errs = runWith("enable", "-c", other, "--allow-second-loop")
 	if code != exitOK || !strings.Contains(errs, "warning: loop example-loop (") || !strings.Contains(errs, "also supervises BB thread thr_primary") {
 		t.Fatalf("allowed enable: %d %s", code, errs)
 	}
-	// Status and validate of either loop name the other.
 	for _, c := range []struct{ cfg, other string }{{f.cfg, "example-loop-b"}, {other, "example-loop"}} {
 		code, out, _ := runWith("status", "-c", c.cfg)
 		if code != exitOK || !strings.Contains(out, "shared:    loop "+c.other+" (") {
@@ -80,8 +76,6 @@ func TestEnableRefusesASecondLoopOnOneSession(t *testing.T) {
 	var st struct {
 		SharedWith []string `json:"sharedWith"`
 	}
-	// The two fixture loops share their fallbacks' threads too: each is
-	// named, the primary first.
 	if code != exitOK || json.Unmarshal([]byte(out), &st) != nil || len(st.SharedWith) != 3 || !strings.Contains(st.SharedWith[0], "also supervises BB thread thr_primary") ||
 		!strings.Contains(strings.Join(st.SharedWith, "\n"), "fallback claude-other-account and this loop's fallback claude-other-account are the same BB thread thr_alt") {
 		t.Fatalf("status json: %s", out)
@@ -89,8 +83,6 @@ func TestEnableRefusesASecondLoopOnOneSession(t *testing.T) {
 	if !strings.Contains(st.SharedWith[1], ") is enabled and supervising, and ") {
 		t.Fatalf("an unheld loop: %q", st.SharedWith)
 	}
-	// A held loop is enabled but sends nothing: the warning says it is held,
-	// how, and what lifts it, and never calls it supervising.
 	if code, _, errs := f.run("pause"); code != exitOK {
 		t.Fatalf("pause: %s", errs)
 	}
@@ -102,21 +94,16 @@ func TestEnableRefusesASecondLoopOnOneSession(t *testing.T) {
 	if code, _, errs := f.run("resume"); code != exitOK {
 		t.Fatalf("resume: %s", errs)
 	}
-	// The flag belongs to enable, start and init only.
 	if code, _, errs := runWith("pause", "-c", other, "--allow-second-loop"); code != exitUsage || !strings.Contains(errs, "only supported by enable, start and init") {
 		t.Fatalf("pause --allow-second-loop: %d %s", code, errs)
 	}
 }
 
-// A loop that was never registered is still found: enabling it recorded it
-// in the session directory, outside every loop's own directory.
 func TestAnUnregisteredLoopIsFoundThroughTheSessionRecord(t *testing.T) {
 	f := newFixture(t)
 	if code, _, _ := f.run("enable"); code != exitOK {
 		t.Fatal("enable")
 	}
-	// Explicitly remove discovery metadata; the session claim must still
-	// prevent duplicate supervision independently of dock registration.
 	if err := os.RemoveAll(os.Getenv(registryDirEnv)); err != nil {
 		t.Fatal(err)
 	}
@@ -124,8 +111,6 @@ func TestAnUnregisteredLoopIsFoundThroughTheSessionRecord(t *testing.T) {
 	if code, _, errs := runWith("enable", "-c", other); code != exitFailed || !strings.Contains(errs, "loop example-loop (") {
 		t.Fatalf("%d %s", code, errs)
 	}
-	// A loop that is disabled, or whose configuration no longer names the
-	// session, no longer counts.
 	if code, _, _ := f.run("disable"); code != exitOK {
 		t.Fatal("disable")
 	}
@@ -145,8 +130,6 @@ func TestRegisteredLoopsAreFoundAndStartAndInitRefuse(t *testing.T) {
 	if code, _, _ := f.run("enable"); code != exitOK {
 		t.Fatal("enable")
 	}
-	// Registered and enabled before this build kept session records: the
-	// registry finds it.
 	if err := os.RemoveAll(os.Getenv(session.DirEnv)); err != nil {
 		t.Fatal(err)
 	}
@@ -177,8 +160,6 @@ func TestRegisteredLoopsAreFoundAndStartAndInitRefuse(t *testing.T) {
 	}
 }
 
-// Two headless loops in one checkout are two conversations, so neither
-// refuses the other; each is warned about the other.
 func TestHeadlessLoopsInOneDirectoryAreWarnedNotRefused(t *testing.T) {
 	f := newFixture(t)
 	work := filepath.Join(f.dir, "work")
@@ -211,14 +192,12 @@ func TestHeadlessLoopsInOneDirectoryAreWarnedNotRefused(t *testing.T) {
 	if code != exitOK || !strings.Contains(errs, "warning: loop example-claude (") || !strings.Contains(errs, "its current agent works in the same directory") || !strings.Contains(errs, "it tracks the same repository") {
 		t.Fatalf("codex: %d %s", code, errs)
 	}
-	// The same CLI in the same directory is one session: refused.
 	claudeTwo := secondLoop(t, f, "example-claude-two", headless("claude"))
 	if code, _, errs := runWith("enable", "-c", claudeTwo); code != exitFailed || !strings.Contains(errs, "claude session in ") {
 		t.Fatalf("second claude: %d %s", code, errs)
 	}
 }
 
-// When the variables move the registry or the claims, doctor says where.
 func TestDoctorNamesTheRegistryAndClaimDirectoriesWhenMoved(t *testing.T) {
 	f := newFixture(t)
 	var out, errs bytes.Buffer
@@ -236,7 +215,6 @@ func TestDoctorNamesTheRegistryAndClaimDirectoriesWhenMoved(t *testing.T) {
 	if !strings.Contains(found["registry.directory"], os.Getenv(registryDirEnv)) || !strings.Contains(found["session.directory"], os.Getenv(session.DirEnv)) {
 		t.Fatalf("%v", found)
 	}
-	// Each cause is named as it is, with its own fix.
 	check := func(want, fix string) {
 		t.Helper()
 		out.Reset()
@@ -258,12 +236,10 @@ func TestDoctorNamesTheRegistryAndClaimDirectoriesWhenMoved(t *testing.T) {
 			t.Fatalf("status did not say %q / %q: %d %s", want, fix, code, text)
 		}
 	}
-	// No user state directory: checks run unprotected.
 	t.Setenv(session.DirEnv, "")
 	t.Setenv("HOME", "")
 	t.Setenv("XDG_STATE_HOME", "")
 	check("HOME and XDG_STATE_HOME are not set", "set HOME, or "+session.DirEnv)
-	// Something planted at the path: not "set HOME".
 	planted := filepath.Join(f.dir, "planted")
 	write(t, planted, "", 0o600)
 	t.Setenv(session.DirEnv, planted)
@@ -279,8 +255,6 @@ func TestDoctorNamesTheRegistryAndClaimDirectoriesWhenMoved(t *testing.T) {
 	}
 }
 
-// init --json and start --json refuse with a code and the other loop's name
-// only: never its path, so a program can show it as it is.
 func TestJSONRefusalsNameTheOtherLoopOnly(t *testing.T) {
 	f := newFixture(t)
 	if code, _, _ := f.run("enable"); code != exitOK {
@@ -307,7 +281,6 @@ func TestJSONRefusalsNameTheOtherLoopOnly(t *testing.T) {
 	if strings.Contains(out.String(), f.dir) {
 		t.Fatal("a path is in the JSON")
 	}
-	// --json goes with --background; other failures are an object too.
 	if code := startCommand(env{context.Background(), &out, &errs}, []string{"--json", "-c", other}, nil); code != exitUsage {
 		t.Fatalf("start --json in the foreground: %d", code)
 	}
@@ -317,8 +290,6 @@ func TestJSONRefusalsNameTheOtherLoopOnly(t *testing.T) {
 	}
 }
 
-// The setup result says whether start accepts --background --json, so a
-// program can decide from that field alone, in a preview and on creation.
 func TestInitJSONAdvertisesStartJSON(t *testing.T) {
 	f := newFixture(t)
 	for _, dryRun := range []bool{true, false} {
@@ -339,8 +310,6 @@ func TestInitJSONAdvertisesStartJSON(t *testing.T) {
 	}
 }
 
-// Stop wins: a daemon whose stop met another loop's claim tries again at the
-// next control poll, not after a whole interval.
 func TestDaemonRetriesASkippedStopAtTheControlPoll(t *testing.T) {
 	f := newFixture(t)
 	f.run("enable")
@@ -364,7 +333,6 @@ func TestDaemonRetriesASkippedStopAtTheControlPoll(t *testing.T) {
 	if strings.Contains(f.read("calls"), "thread stop thr_primary") {
 		t.Fatal("stopped while another loop's check held the session")
 	}
-	// The other loop's check ends; the interval is 30 s and the poll 100 ms.
 	released := time.Now()
 	claim.Release()
 	waitFor(t, func() bool { return strings.Contains(f.read("calls"), "thread stop thr_primary") }, "stop")
@@ -375,7 +343,6 @@ func TestDaemonRetriesASkippedStopAtTheControlPoll(t *testing.T) {
 	<-done
 }
 
-// Completion and archive describe the registration, never remove its guard.
 func TestHeldRegistrationRefusalExplainsReuseWithoutChangingHolds(t *testing.T) {
 	for _, archived := range []bool{false, true} {
 		t.Run(map[bool]string{false: "completed", true: "archived-completed"}[archived], func(t *testing.T) {
@@ -431,7 +398,6 @@ func TestHeldRegistrationRefusalExplainsReuseWithoutChangingHolds(t *testing.T) 
 			if ctl, _ := control.Load(cfg.Loop.StateDir); ctl.Enabled {
 				t.Fatal("refused loop was enabled")
 			}
-			// Only the person's disable removes the registration guard; no resume is implied.
 			ctl.Enabled = false
 			if err := control.Save(dir, ctl); err != nil {
 				t.Fatal(err)

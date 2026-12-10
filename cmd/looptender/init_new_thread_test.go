@@ -15,8 +15,6 @@ import (
 	"github.com/looptender/looptender/internal/probe"
 )
 
-// stubOffer makes the provider detection return offer, and records whether
-// it ran.
 func stubOffer(t *testing.T, offer *newThreadOffer) *bool {
 	t.Helper()
 	ran := false
@@ -33,8 +31,6 @@ func bbInitArgs(f setupFixture) []string {
 	return append(f.args(), "--agent", "bb", "--thread", "thr_example", "--provider", "claude-code")
 }
 
-// The wizard offers the takeover when another provider is usable; yes (the
-// default) writes the fallback with handoff on, no leaves a single route.
 func TestInitWizardOffersTheTakeover(t *testing.T) {
 	for _, answer := range []string{"", "no"} {
 		t.Run("answer "+answer, func(t *testing.T) {
@@ -43,7 +39,6 @@ func TestInitWizardOffersTheTakeover(t *testing.T) {
 			args := []string{"--name", "example-loop", "--agent", "bb", "--thread", "thr_example", "--provider", "claude-code", "--group", "claude-code",
 				"--project", f.project, "--directory", f.destination, "--task", "Complete the fictional task.", "--with-goal=false", "--routes", "own",
 				"--wake-every", "1h", "--stall-after", "30m", "--backoff", "10m", "--interval", "5m", "--max-nudges", "3", "--max-reprompts", "3"}
-			// A blank model policy file first: none.
 			input := "\n" + answer + "\n\n\n\n\n\n"
 			code, out, errOut := f.run(t, args, input)
 			if code != 0 {
@@ -84,12 +79,9 @@ func TestInitWizardOffersTheTakeover(t *testing.T) {
 	}
 }
 
-// Scripts: no flags means no takeover and a hint; the flags set it up; the
-// flags refuse what does not fit.
 func TestInitNewThreadFlags(t *testing.T) {
 	ran := stubOffer(t, &newThreadOffer{Provider: "codex", Model: "example-codex-model"})
 	f := newSetupFixture(t)
-	// A script that does not ask runs no bb command, as before.
 	if code, out, _ := f.run(t, append(bbInitArgs(f), "--dry-run"), ""); code != 0 || *ran || strings.Contains(out, "Takeover:") {
 		t.Fatalf("detected without --detect-takeover: %d %t\n%s", code, *ran, out)
 	}
@@ -113,7 +105,6 @@ func TestInitNewThreadFlags(t *testing.T) {
 			t.Errorf("%s accepted", name)
 		}
 	}
-	// Headless loops are unchanged: no detection, and the flags are refused.
 	ran = stubOffer(t, &newThreadOffer{Provider: "codex", Model: "m"})
 	if code, _, _ := f.run(t, append(f.args(), "--dry-run", "--detect-takeover"), ""); code != 0 || *ran {
 		t.Fatalf("headless: %d detection ran %t", code, *ran)
@@ -123,8 +114,6 @@ func TestInitNewThreadFlags(t *testing.T) {
 	}
 }
 
-// Arming turns rate-limit handoff on loop-wide: the loop's other enabled
-// fallbacks then take handoffs too, and the arm plan says so.
 func TestArmCountsOtherFallbacksGainingHandoff(t *testing.T) {
 	other := config.Candidate{ID: "other", Agent: config.Agent{Adapter: "codex"}}
 	off := other
@@ -143,14 +132,10 @@ func TestArmCountsOtherFallbacksGainingHandoff(t *testing.T) {
 	}
 }
 
-// What the loop's own probe records say about the offered provider, with no
-// model call: nothing recorded, a usage limit still ahead, a failed check,
-// a passed check; and only for fallbacks in the same quota group.
 func TestTakeoverReadiness(t *testing.T) {
 	dir := t.TempDir()
 	cfg := &config.Config{}
 	cfg.Loop.StateDir = dir
-	// Another account on codex, in its own quota group, with a fresh limit.
 	cfg.FallbackSet = &config.Fallbacks{Candidates: []config.Candidate{{ID: "codex-other-pool", Agent: config.Agent{Adapter: "codex", Provider: "codex", Group: "pool-b"}}}}
 	now := time.Now()
 	if got := takeoverReadiness(cfg, "codex", "codex", now); !strings.Contains(got, "is not known") || !strings.Contains(got, "checked with a probe only when a handoff happens") {
@@ -200,9 +185,6 @@ func TestDetectNewThreadOfferRespectsOverallBudget(t *testing.T) {
 		t.Fatalf("unexpected defaults: budget=%v query=%v", newThreadDetectBudget, newThreadQueryTime)
 	}
 	oldBudget, oldQuery := newThreadDetectBudget, newThreadQueryTime
-	// Shorter than the per-query time, so only the overall budget can end the
-	// stalled query; long enough that the fast first query finishes inside it
-	// on a loaded machine once the stand-in has been run once (below).
 	newThreadDetectBudget = 2 * time.Second
 	newThreadQueryTime = 10 * time.Second
 	t.Cleanup(func() {
@@ -229,9 +211,6 @@ func TestDetectNewThreadOfferRespectsOverallBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Run the new stand-in once, outside the budget, and without logging a
-	// call. The first run of a freshly written executable can take seconds on
-	// macOS (the system assesses it), and that is not what this test measures.
 	for _, tool := range []string{"bb", "claude", "codex"} {
 		warm := exec.Command(filepath.Join(binDir, tool), "--warm")
 		if out, err := warm.CombinedOutput(); err != nil {

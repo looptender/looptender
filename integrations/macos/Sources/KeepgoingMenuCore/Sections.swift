@@ -1,18 +1,10 @@
 import Foundation
 
-// How the menu groups and words the loops. A row is the loop's display name
-// and one short state word; adapter, model, build and times are in the row's
-// submenu. Loops are grouped: "Needs you" (what a person can act on now),
-// "Working", and one collapsed "Other loops (N)" for paused, off, stopped,
-// finished, archived and retired ones. Presentation only: no state is
-// invented, and what a control does is unchanged.
-
 public enum LoopGroup: Equatable {
     case needsYou, working, other
 }
 
 extension MenuBuilder {
-    /// A loop that was replaced by a successor: out of the way, whatever hold it kept.
     static func isRetired(_ loop: PanelLoop) -> Bool { loop.superseded == true }
 
     static func isArchived(_ loop: PanelLoop) -> Bool { loop.archived != nil || loop.state == "archived" }
@@ -21,9 +13,6 @@ extension MenuBuilder {
 
     static func isThreadIDSlug(_ slug: String) -> Bool { slug.hasPrefix("bb-thr-") || slug.hasPrefix("thr_") }
 
-    /// The group a loop is listed in. Archived, retired and 3-day inactive
-    /// loops are never in the first two; a loop needs you only when the CLI
-    /// says a person is needed and it is none of those.
     public static func group(_ loop: PanelLoop) -> LoopGroup {
         if isArchived(loop) || isRetired(loop) || isInactive(loop) { return .other }
         if loop.needsYou { return .needsYou }
@@ -33,8 +22,6 @@ extension MenuBuilder {
         }
     }
 
-    /// The name shown: the display name, else the registered name; the CLI's
-    /// own short form when it gave one.
     static func displayName(_ loop: PanelLoop) -> String {
         if let n = loop.naming {
             let short = n.shortName.map(Contract.text) ?? ""
@@ -42,7 +29,6 @@ extension MenuBuilder {
             let display = Contract.text(n.displayName)
             if !display.isEmpty { return display }
         }
-        // A registered name that is only a thread ID in disguise is never shown.
         let slug = Contract.text(loop.name)
         if isThreadIDSlug(slug) { return "A loop" }
         return slug
@@ -56,8 +42,6 @@ extension MenuBuilder {
         return head + "…" + suffix
     }
 
-    /// Shortens each loop's display name to `limit`, keeping a distinguishing tail
-    /// when two or more listed loops would otherwise share the same shortened title.
     static func disambiguatedTitles(_ loops: [PanelLoop], limit: Int = maxName) -> [String: String] {
         var fullByKey: [String: String] = [:]
         var baseByKey: [String: String] = [:]
@@ -84,13 +68,10 @@ extension MenuBuilder {
         return out
     }
 
-    /// One short word for a state. Known states have a fixed word; a state this
-    /// build has not heard of keeps the CLI's phrase, cut at its end.
     static func stateWord(_ loop: PanelLoop) -> String {
         if isArchived(loop) { return "Archived" }
         if isRetired(loop) { return "Replaced" }
         if loop.needsYou {
-            // In the Needs you group, say what it waits for, not that it needs you twice.
             switch loop.waiting?.kind {
             case "asked": return "Asked you"
             case "held": return "On hold"
@@ -128,9 +109,6 @@ extension MenuBuilder {
         return loop.observedWakes == true ? "Observed, woken only when idle" : "Observed, never woken"
     }
 
-    /// What goes in a loop's submenu above its choices: where it runs, the build,
-    /// when it was last checked and what it waits for. Fixed words and labels
-    /// only: no thread ID, path, note or account identity.
     static func loopFacts(_ loop: PanelLoop, installed: String?, now: Date) -> [MenuRow] {
         var rows: [MenuRow] = []
         let flag = loop.noProgress.map(Contract.text) ?? ""
@@ -149,7 +127,6 @@ extension MenuBuilder {
         return rows.isEmpty ? [] : rows + [separator]
     }
 
-    /// A loop's row: display name, one state word, and a submenu.
     static func loopRow(_ loop: PanelLoop, title: String? = nil, installed: String?, now: Date) -> MenuRow {
         let full = displayName(loop), name = title ?? shortened(full, to: maxName)
         let word = stateWord(loop)
@@ -165,10 +142,8 @@ extension MenuBuilder {
                        toolTip: name == full ? "" : full, command: submenu.isEmpty ? .openLoop(key: loop.key) : nil, submenu: submenu, tone: tone)
     }
 
-    /// Counts the loops a person can act on now, for the line and the icon.
     static func needsYouCount(_ loops: [PanelLoop]) -> Int { loops.filter { group($0) == .needsYou }.count }
 
-    /// Supervisors that are not on the installed build, among loops still in play.
     static func notOnInstalledCount(_ loops: [PanelLoop]) -> Int {
         loops.filter { !isArchived($0) && !isRetired($0) && !isInactive($0) }.filter {
             guard let s = $0.buildFreshness?.state else { return false }
@@ -176,9 +151,6 @@ extension MenuBuilder {
         }.count
     }
 
-    /// Newest recorded work first within each existing group. Missing,
-    /// malformed and future timestamps sort last; ties use the exact loop key,
-    /// never a displayed/shortened name or incoming registration order.
     static func loopsByActivity(_ loops: [PanelLoop], now: Date) -> [PanelLoop] {
         let ranked = loops.map { loop -> (PanelLoop, Date?) in
             let at = Contract.date(loop.activityAt).flatMap { $0 <= now ? $0 : nil }
@@ -194,8 +166,6 @@ extension MenuBuilder {
         }.map { $0.0 }
     }
 
-    /// The accounts that matter now (at or near a limit), as top-level rows; at most two.
-    /// Ranks by each account's highest active usage window descending, with list-order tie-breaking.
     static func accountsThatMatter(_ quota: AccountQuotaList, now: Date = Date()) -> [MenuRow] {
         guard quota.state == "available" else { return [] }
         let candidates: [(index: Int, account: AccountQuota, peak: Double)] = quota.accounts.enumerated().compactMap { index, account in

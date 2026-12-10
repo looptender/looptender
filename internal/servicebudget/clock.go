@@ -64,7 +64,6 @@ func sample(ids func() (string, error), ticks func() (int64, int64, error), sche
 	return Sample{true, hex.EncodeToString(h[:]), v}, nil
 }
 
-// ReadClock returns no usable sample on any unsupported or uncertain evidence.
 func ReadClock() (Sample, error) { return platformSample() }
 
 func zeroOffsets(s string) error {

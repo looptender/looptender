@@ -23,7 +23,6 @@ test("a superseded loop says resume is refused and names its successor; it never
     const title = ui.container.querySelector("[title]")?.getAttribute("title") ?? "";
     assert.match(title, /Superseded: successor reference is recorded \(thr_successor\); resume and takeover are refused/);
   } finally { ui.lifecycle.unmount(); cleanup(); }
-  // Without a successor in status, the same words without a name.
   const bare = card({ ...superseded, details: { ...loop.details } }, "thr_superseded_bare");
   try { assert.ok(await bare.findByText("Resume is refused for a superseded loop; its successor continues the work.")); } finally { bare.lifecycle.unmount(); cleanup(); }
 });
@@ -51,7 +50,6 @@ test("a loop that supervises this thread pauses on one click, and an unmanaged l
   try {
     fireEvent.click(await ui.findByRole("button", { name: "Pause example-loop" }));
     await waitFor(() => assert.equal(calls.length, 1));
-    // The SDK's RPC boundary rejects a value that is not JSON; an undefined managedId would have been refused there.
     assert.equal(ui.queryByRole("alert"), null);
     assert.deepEqual(calls[0], { configPath: loop.configPath, action: "pause", expectedThreadId: "thr_one_click" });
     assert.ok(!Object.keys(calls[0] as object).includes("managedId"));

@@ -118,7 +118,6 @@ func TestPanelLoopAddFrozenSelectionsAndPolicies(t *testing.T) {
 					if reviewed.options.position < 1 || reviewed.options.id != p.Changes[0].Route || reviewed.options.set["probe-daily-cap"] || reviewed.options.accountEntry == nil {
 						t.Fatal("options not frozen")
 					}
-					// Assert locks at the actual production planner read on confirmation.
 					reads := 0
 					originalRead := fallbackAddReadFile
 					fallbackAddReadFile = func(path string) ([]byte, error) {
@@ -198,8 +197,6 @@ func TestPanelLoopAddAccountAndRequestRefusals(t *testing.T) {
 					case "workdir":
 						f.Entries[0].Workdir = w.f.root
 					}
-					// Use valid revised entries to test exact invocation mismatch rather
-					// than corrupt-file refusal for CLI/workdir.
 					if problem != "context" {
 						f.Entries[0] = accounts.Revise(*f, f.Entries[0], f.Entries[0], "", time.Now(), os.Environ())
 					}
@@ -226,8 +223,6 @@ func TestPanelLoopAddAccountAndRequestRefusals(t *testing.T) {
 			}
 		})
 	}
-	// Presence of unsupported, even zero-valued fields must not be silently
-	// accepted by the selected-loop add wire path.
 	w := newPanelAddWorld(t, "claude-code", "inherited", false)
 	for _, extra := range []string{`,"to":0`, `,"id":""`, `,"provider":""`, `,"newConversation":false`, `,"permission":"full"`} {
 		raw := `{"op":"add","loop":"` + w.key + `","account":"` + w.a.ID + `","model":"example-model","limit":"pool-new","behavior":"headless"` + extra + `}`

@@ -26,24 +26,12 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// migrate moves this user's per-user directories from the tool's earlier
-// name, keepgoing, to its current one, looptender, and back. Nothing else
-// ever moves them: without this command a computer that has keepgoing
-// directories keeps using them (see userdir).
-//
-// It only says what it would do unless --apply is given. It refuses while
-// anything is using the directories: a check, a daemon, a panel or a
-// registry edit holds a lock, and it looks for every one of them. It leaves
-// a link under the earlier name, so a build from before the rename and every
-// path recorded with that name still reach the files, and --undo puts the
-// directories back.
-
 type migratePlace struct {
 	Base   string `json:"base"`
 	From   string `json:"from,omitempty"`
 	To     string `json:"to,omitempty"`
 	Status string `json:"status"`
-	Action string `json:"action"` // move, finish, none
+	Action string `json:"action"`
 	Done   bool   `json:"done,omitempty"`
 }
 
@@ -56,33 +44,22 @@ type migrateRefusal struct {
 
 type migrateOutput struct {
 	SchemaVersion int              `json:"schemaVersion"`
-	Operation     string           `json:"operation"` // move, undo
+	Operation     string           `json:"operation"`
 	DryRun        bool             `json:"dryRun"`
-	Outcome       string           `json:"outcome"` // nothing_to_do, ready, refused, done, failed
+	Outcome       string           `json:"outcome"`
 	Places        []migratePlace   `json:"places"`
 	Refusals      []migrateRefusal `json:"refusals"`
 	References    int              `json:"registryReferencesRewritten"`
 	Message       string           `json:"message,omitempty"`
 }
 
-// migrateWalkLimit bounds how many entries of a directory are looked at
-// before moving it, and migrateHoldLimit how many locks are held through it.
 const (
 	migrateWalkLimit = 200000
 	migrateHoldLimit = 4096
 )
 
-// migrateLockWait bounds how long one lock file may take to open and be
-// tried. On some file systems (FAT, exFAT, some network volumes) opening a
-// lock file can wait without end. Timeout refuses the entire migration;
-// acquisition and cleanup settlement remain unknown.
 var migrateLockWait = 3 * time.Second
 
-// migrateLockNames are the tool's own lock files, by exact name. Session
-// claims and their records are named by a hash and matched by pattern.
-// Every lock file the tool keeps under the per-user directories or in a
-// loop's state directory must be listed here: one that is not is neither
-// looked at nor held while those directories move.
 var migrateLockNames = func() map[string]bool {
 	names := map[string]bool{admission.Name: true}
 	for _, n := range []string{lock.Tick, lock.Daemon, lock.Control, lock.Service, lock.Launch, lock.CursorOperation, "turn", panelOpenLock, panelServerLock, notifyMenuLock, handoffRequestLock, cortexProjectsLock, "routes", registry.LockName, inbox.LockName, "incident", "delivery", report.SessionpipeLock, "graph", clientsLock, "telegram", telegramPollLock} {
@@ -91,7 +68,6 @@ var migrateLockNames = func() map[string]bool {
 	return names
 }()
 
-// The lock calls, replaced by tests.
 var migrateHoldFile, migrateHeldFile = lock.HoldFile, lock.HeldFile
 
 type migrateAdmissionGuard interface {
@@ -109,9 +85,6 @@ var errMigrateCleanup = errors.New("Admission lock cleanup could not be fully ve
 
 var migrateClaimLock = regexp.MustCompile(`^[0-9a-f]{32}(-record)?\.lock$`)
 
-// migrateIsLock reports whether a file name is one of the tool's lock
-// files. A name beginning "._" is never one: macOS keeps a file's extended
-// attributes in such a file on file systems that cannot hold them.
 func migrateIsLock(name string) bool {
 	if strings.HasPrefix(name, "._") {
 		return false
@@ -119,14 +92,8 @@ func migrateIsLock(name string) bool {
 	return migrateLockNames[name] || migrateClaimLock.MatchString(name)
 }
 
-// migrateHoldLocks says whether the locks found free are held through the
-// move. On Windows an open file keeps its directory from being renamed, so
-// they are only looked at there.
 var migrateHoldLocks = runtime.GOOS != "windows"
 
-// Moments in a run, for tests: after the directories are looked at and
-// before anything moves, and after the moves and before the registry is
-// rewritten.
 var migrateBeforeMoves, migrateBeforeRewrite func()
 
 func migrateCommand(e env, args []string) int {
@@ -174,10 +141,6 @@ func migrateCommand(e env, args []string) int {
 	held = &migrateHeld{hold: *apply && migrateHoldLocks}
 	defer held.release()
 
-	// What each place needs, and what in it must not be in use. A place
-	// already in the state this run leaves it in is "done": its registry
-	// references are still rewritten, so a run that stopped before the
-	// rewrite is finished by running it again.
 	var todo, done []userdir.Place
 	var walked []string
 	for _, p := range places {
@@ -190,7 +153,6 @@ func migrateCommand(e env, args []string) int {
 		case moves:
 			mp.Action, mp.From, mp.To = "move", from, to
 		case userdir.Interrupted:
-			// The files are under the current name whichever way it was going.
 			mp.Action, mp.From, mp.To = "finish", p.Current, to
 		case finished:
 			done = append(done, p)
@@ -205,8 +167,6 @@ func migrateCommand(e env, args []string) int {
 			}
 			walked = append(walked, holds)
 			out.Refusals = append(out.Refusals, held.inUse(holds)...)
-			// A link is needed to move forward; whether one can be made is
-			// known before anything moves, in a preview too.
 			if !*undo && p.Status == userdir.Earlier {
 				if err := p.CanLink(); err != nil {
 					out.Refusals = append(out.Refusals, migrateRefusal{Code: "no_link", Path: p.Base, Message: "a link cannot be made here, and without one a build from before the rename and paths recorded with the earlier name would not find the files. On Windows, making a link needs Developer Mode or an elevated prompt"})
@@ -225,7 +185,6 @@ func migrateCommand(e env, args []string) int {
 		out.Outcome = "refused"
 		return finish(exitFailed)
 	}
-	// References to rewrite in places already done.
 	pending, err := migrateRebase(places, done, *undo, true)
 	if err != nil {
 		out.Outcome, out.Message = "failed", "The loop registry could not be read: "+err.Error()+"."
@@ -235,7 +194,7 @@ func migrateCommand(e env, args []string) int {
 	case len(todo) == 0 && pending == 0:
 		if *apply {
 			for _, p := range places {
-				p.Finish() // a marker or link a stopped run left behind
+				p.Finish()
 			}
 		}
 		out.Outcome = "nothing_to_do"
@@ -267,16 +226,10 @@ func migrateCommand(e env, args []string) int {
 			}
 		}
 	}
-	// Checks may run again from here; the registry is rewritten under its
-	// own lock.
 	cleanupErr := held.release()
 	if migrateBeforeRewrite != nil {
 		migrateBeforeRewrite()
 	}
-	// The registry records full paths. References to loops kept inside a
-	// moved directory are rewritten to its new name, so they still match
-	// what a command resolves the loop's files to. Places done before this
-	// run are included, so a rewrite that did not happen then happens now.
 	n, rerr := migrateRebase(places, append(done, moved...), *undo, false)
 	out.References = n
 	movedText := migrateMovedText(moved)
@@ -316,7 +269,6 @@ func migrateCommand(e env, args []string) int {
 	return finish(exitOK)
 }
 
-// migrateMovedText says which places were moved, for a run that stopped.
 func migrateMovedText(moved []userdir.Place) string {
 	if len(moved) == 0 {
 		return "Nothing was moved. "
@@ -328,17 +280,14 @@ func migrateMovedText(moved []userdir.Place) string {
 	return "Moved " + strings.Join(bases, " and ") + ". "
 }
 
-// migrateHeld collects the locks a run holds through its move, so no check,
-// daemon, panel or registry edit can start in a directory while it moves.
-// When hold is false locks are only looked at.
 type migrateHeld struct {
-	afterProbe func()           // deterministic receipt/deadline fixture; never configured
-	now        func() time.Time // fixture clock, never configured
+	afterProbe func()
+	now        func() time.Time
 	hold       bool
 	locks      []*lock.Lock
 	admissions []migrateAdmissionGuard
 	cleanup    error
-	slow       bool // a lock could not be tried in time: look no further
+	slow       bool
 }
 
 func (h *migrateHeld) release() error {
@@ -355,16 +304,11 @@ func (h *migrateHeld) release() error {
 	return h.cleanup
 }
 
-// errLockSlow means a lock file could not be opened and tried in time, and
-// errStopWalk ends a walk once the move is refused for it.
 var (
 	errLockSlow = errors.New("it could not be tried in time")
 	errStopWalk = errors.New("stopped")
 )
 
-// probe bounds acquisition-result waiting, not every native filesystem call.
-// An unbuffered handoff transfers sole ownership to the caller. On timeout the
-// worker owns any eventual result and releases it once; settlement stays unknown.
 type migrateProbeResult struct {
 	generic   *lock.Lock
 	admission migrateAdmissionGuard
@@ -407,10 +351,10 @@ func (h *migrateHeld) probe(path string) (bool, error) {
 			r.busy, r.err = held(path)
 		}
 		select {
-		case done <- r: // caller alone owns result from this handshake
+		case done <- r:
 		case <-abandoned:
 			_ = releaseMigrateProbe(r)
-		} // already returned unknown; no response mutation
+		}
 	}()
 	var r migrateProbeResult
 	select {
@@ -438,7 +382,6 @@ func (h *migrateHeld) probe(path string) (bool, error) {
 		return false, errors.New("probe returned an uncertain owned result")
 	}
 	if isAdmission {
-		// Exact bare sentinels only: joined cleanup/cancellation outranks Busy/Absent.
 		switch r.err {
 		case admission.ErrBusy:
 			return true, nil
@@ -482,12 +425,6 @@ func (h *migrateHeld) probe(path string) (bool, error) {
 	return r.busy, nil
 }
 
-// inUse looks through a directory that is about to be renamed for anything
-// that says it is in use: a lock some process holds (a check or a daemon of
-// a loop kept there, a session claim, the panel, a registry or route list
-// edit) and the record of an installed service, which names the loop's
-// files by their full path. It reads directory entries and probes lock
-// files, holding the free ones when h holds; it creates nothing.
 func (h *migrateHeld) inUse(root string) []migrateRefusal {
 	if h.slow {
 		return nil
@@ -502,8 +439,6 @@ func (h *migrateHeld) inUse(root string) []migrateRefusal {
 			return errors.New("too many entries")
 		}
 		name := d.Name()
-		// The dedicated probe must reject an unsafe admission leaf rather than
-		// silently omitting it. Other lock discovery retains its old policy.
 		if !d.Type().IsRegular() && name != admission.Name {
 			return nil
 		}
@@ -511,9 +446,6 @@ func (h *migrateHeld) inUse(root string) []migrateRefusal {
 		case migrateIsLock(name):
 			busy, err := h.probe(path)
 			if errors.Is(err, errLockSlow) {
-				// The move is refused now whatever else is found; on a
-				// volume where every open stalls, trying the rest would only
-				// cost the bound again for each.
 				out = append(out, migrateRefusal{Code: "lock_not_tried", Path: path, Message: "this lock could not be tried in " + migrateLockWait.String() + " (the file system may not support locks well), so acquisition and cleanup settlement remain unknown; this entire migration is refused without moves"})
 				h.slow = true
 				return errStopWalk
@@ -542,7 +474,6 @@ func (h *migrateHeld) inUse(root string) []migrateRefusal {
 	return out
 }
 
-// migrateLockMeaning says what a held lock means, from where it is.
 func migrateLockMeaning(root, path string) string {
 	rel, _ := filepath.Rel(root, path)
 	dir, name := filepath.Split(filepath.ToSlash(rel))
@@ -569,11 +500,6 @@ func migrateLockMeaning(root, path string) string {
 	return "a process holds this lock"
 }
 
-// migrateLoopsInUse looks at every loop this user's records name, wherever
-// its files are: a loop whose check or daemon is running is using the
-// session claims that are about to move. The loops are those in the
-// registry and those that have ever claimed a session. A loop kept inside a
-// directory that was just looked through (walked) has been covered already.
 func (h *migrateHeld) loopsInUse(places []userdir.Place, walked []string) []migrateRefusal {
 	type loop struct{ name, stateDir string }
 	seen := map[string]bool{}
@@ -633,9 +559,6 @@ func (h *migrateHeld) loopsInUse(places []userdir.Place, walked []string) []migr
 	return out
 }
 
-// migrateRegistries lists the registries this user's commands use: the one
-// in the per-user directory, under either name, and the one the variable
-// names, each once.
 func migrateRegistries(places []userdir.Place) []string {
 	var dirs []string
 	seen := map[string]bool{}
@@ -647,7 +570,7 @@ func migrateRegistries(places []userdir.Place) []string {
 			}
 		}
 	}
-	if len(places) > 0 { // the configuration directory comes first
+	if len(places) > 0 {
 		add(filepath.Join(places[0].Base, userdir.LegacyName, "registry"))
 		add(filepath.Join(places[0].Base, userdir.Name, "registry"))
 	}
@@ -657,9 +580,6 @@ func migrateRegistries(places []userdir.Place) []string {
 	return dirs
 }
 
-// migrateRebase rewrites registry references to loops kept inside the given
-// places, from one name to the other, and returns how many it rewrote (or,
-// with dryRun, would rewrite). It is safe to repeat.
 func migrateRebase(places, in []userdir.Place, undo, dryRun bool) (int, error) {
 	if len(in) == 0 {
 		return 0, nil
@@ -766,12 +686,6 @@ func migrateStatusText(status, operation string) string {
 	return status
 }
 
-// migrateNamesCurrent is what stops a move back: a loop configuration that
-// names, by its full path, something under a looptender directory about to
-// be renamed back. That path would not exist afterwards, and the loop's state
-// would be left behind. Configurations are looked for inside those
-// directories, and wherever the registry and the session records say a loop
-// is configured. A relative path moves with its configuration and is fine.
 func migrateNamesCurrent(places, todo []userdir.Place) []migrateRefusal {
 	var configs []string
 	seen := map[string]bool{}
@@ -847,7 +761,6 @@ func migrateNamesCurrent(places, todo []userdir.Place) []migrateRefusal {
 	return out
 }
 
-// migrateStrings calls f with every string value in a decoded YAML document.
 func migrateStrings(v any, f func(string)) {
 	switch t := v.(type) {
 	case string:

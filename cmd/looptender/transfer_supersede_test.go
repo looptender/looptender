@@ -45,7 +45,7 @@ func TestTransferSupersedeDurableResumeFence(t *testing.T) {
 			t.Fatalf("%s revived obsolete loop", cmd)
 		}
 	}
-	t.Setenv("BB_THREAD_ID", "") // external terminal must also refuse
+	t.Setenv("BB_THREAD_ID", "")
 	if controlCmd(e, cfg, "resume", "") == exitOK {
 		t.Fatal("terminal revived obsolete loop")
 	}
@@ -95,7 +95,6 @@ func TestTransferSupersedeRejectsWithoutChangingFiles(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			// Lock-file creation is permitted even when the declaration is refused.
 			l, err := lock.Acquire(dir)
 			if err != nil {
 				t.Fatal(err)
@@ -104,8 +103,6 @@ func TestTransferSupersedeRejectsWithoutChangingFiles(t *testing.T) {
 				t.Fatal(err)
 			}
 			before := transferFiles(t, filepath.Dir(path))
-			// Windows refuses reads of the locked byte range. Snapshot before
-			// acquiring it and after release, while testing the command under it.
 			if tc == "locked" {
 				l, err = lock.Acquire(dir)
 				if err != nil {
@@ -255,8 +252,6 @@ func TestTransferSupersedeFencesExplicitProviderApplyAndRecovery(t *testing.T) {
 			path, dir := crossProviderFixture(t)
 			args := append([]string{"apply", "--from", "thr_source", "--thread", "thr_destination"}, crossProviderArgs()...)
 			if command == "recover" {
-				// A damaged record may retain an otherwise valid provider-change intent
-				// beside retirement. Retirement must still win before any external read.
 				code, _ := callProviderTransfer(t, path, crossProviderRunner(t, nil), func(step string) error {
 					if step == "held" {
 						return fmt.Errorf("fixture interruption")

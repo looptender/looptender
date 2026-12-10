@@ -10,7 +10,6 @@ import json
 import os
 import sys
 
-# Maps each gated job in needs to the plan output flag that permits skipping it.
 JOB_PLAN_FLAGS = {
     'race': 'run_race',
     'checks': 'run_checks',

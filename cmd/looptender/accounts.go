@@ -29,7 +29,7 @@ func accountsDirectory(path string) (string, error) {
 			return "", accounts.ErrInvalid
 		}
 	}
-	return registryDirectory(path) // same resolved ancestry/checkout/privacy guards
+	return registryDirectory(path)
 }
 func accountsCommand(e env, args []string, run accountRun) int {
 	if len(args) == 0 {
@@ -292,9 +292,6 @@ func accountCheckWithEnv(ctx context.Context, dir, id, caller string, run accoun
 	return err
 }
 
-// accountCheckRun is accountCheckWithEnv that also returns the executable it
-// ran when that was found at check time rather than selected (Cursor), so the
-// command can say which one it was. The path is printed, never stored.
 func accountCheckRun(ctx context.Context, dir, id, caller string, run accountRun, getEnv func() []string, now time.Time) (executable string, err error) {
 	defer func() {
 		if err != nil {
@@ -318,7 +315,6 @@ func accountCheckRun(ctx context.Context, dir, id, caller string, run accountRun
 		return "", err
 	}
 	defer guard.Release()
-	// Re-read after acquiring the selection check guard.
 	f, err = accounts.Load(dir)
 	if err != nil {
 		return "", err
@@ -334,18 +330,12 @@ func accountCheckRun(ctx context.Context, dir, id, caller string, run accountRun
 	if !accountContextExists(selected) || !accepted {
 		o.Reason = "context_changed"
 	} else if selected.Provider == "cursor" {
-		// Externally managed: nothing was selected, so the agent command is
-		// found on PATH now and named in the command's output.
 		o.Context = bound
 		o, executable = accountCursorCheck(ctx, o, run, accounts.ExecutionEnvironment(selected, effective))
 	} else if selected.Provider != "claude-code" && selected.Provider != "codex" {
-		// No CLI is asked, but the accepted binding is still recorded in
-		// place of an earlier definition's (accounts.Bound).
 		o.Reason = "unsupported"
 		o.Context = bound
 	} else {
-		// Recorded under the current definition; this replaces a binding
-		// recorded by an earlier build (accounts.Bound).
 		o.Context = bound
 		effective = accounts.ExecutionEnvironment(selected, effective)
 		call := func(args ...string) ([]byte, error) {
@@ -403,8 +393,6 @@ func accountCheckRun(ctx context.Context, dir, id, caller string, run accountRun
 			}
 		}
 		if o.Context != e.Context {
-			// One-time rebinding of an earlier build's digest. The previous
-			// observation belongs to the same accepted context.
 			e.Context = o.Context
 			if e.Last != nil {
 				last := *e.Last
@@ -419,16 +407,11 @@ func accountCheckRun(ctx context.Context, dir, id, caller string, run accountRun
 		return nil
 	})
 	if err == nil && fingerprint != "" && o.Auth == "reported_present" {
-		// Best effort: the check itself is recorded either way.
 		_ = accounts.RecordLogin(dir, id, fingerprint, now)
 	}
 	return executable, err
 }
 
-// claudeLoginIdentity is the account identity in claude auth status
-// --json, for a fingerprint only: it is never stored, printed or compared
-// outside accounts.LoginFingerprint. "" when it is not logged in or names
-// no account.
 func claudeLoginIdentity(raw []byte) string {
 	var s struct {
 		LoggedIn *bool `json:"loggedIn"`
@@ -478,8 +461,6 @@ func accountLogin(e accounts.Entry, o accounts.Observation, raw []byte, err erro
 		o.Reason = "status_unavailable"
 		return o
 	}
-	// Only the reviewed broad subscription tokens are retained. Unknown strings,
-	// account identities and every other provider field are discarded.
 	if e.Provider == "claude-code" && o.Auth == "reported_present" {
 		var x struct {
 			SubscriptionType string `json:"subscriptionType"`
@@ -533,13 +514,8 @@ func accountContextExists(e accounts.Entry) bool {
 	return true
 }
 
-// limitAccountCheckSpacing is how long a login fingerprint stays current
-// for the check at a usage limit.
 const limitAccountCheckSpacing = time.Hour
 
-// tickAccountCheck is a check's login check of the account its route
-// states, at a usage limit: the same check as accounts check, at most once
-// an hour per account. Its result is only the catalog's own record.
 func tickAccountCheck(ctx context.Context, id string) {
 	dir, err := accountsDirectory(limitAccountsDir)
 	if err != nil {
@@ -556,8 +532,6 @@ func tickAccountCheck(ctx context.Context, id string) {
 	_ = accountCheck(ctx, dir, id, "", limitAccountRun, time.Now().UTC())
 }
 
-// limitAccountsDir and limitAccountRun are the catalog and the command
-// runner of the check at a limit; tests replace them.
 var (
 	limitAccountsDir string
 	limitAccountRun  accountRun = accountExec
@@ -575,9 +549,6 @@ type accountRemoveOut struct {
 	Accounts           accounts.View     `json:"accounts"`
 }
 
-// accountsRemove deletes only the selected entry from accounts.json, leaving
-// provider credentials, logins, and directories on disk untouched, and reports
-// any registered loop references so callers can update or verify routes.
 func accountsRemove(e env, dir, id, expectedRevision string, asJSON bool, uses func(catalogDir, id string) ([]string, bool)) int {
 	if strings.TrimSpace(id) == "" {
 		e.errf("accounts remove: name the account with --id")
@@ -656,14 +627,8 @@ func accountsRemove(e env, dir, id, expectedRevision string, asJSON bool, uses f
 	return exitOK
 }
 
-// errAccountCatalogFull is returned when an add would pass accounts.MaxEntries.
 var errAccountCatalogFull = errors.New("accounts: catalog full")
 
-// accountSelectionProblem checks an add or update against the catalog's rules
-// before anything is written, so a refusal names the flag to change. For a
-// provider whose executable looptender does not run (cursor, bb, other) the
-// only valid selection is externally_managed; it is chosen when --selection
-// was not given. mode is updated in place.
 func accountSelectionProblem(provider, label string, mode *string, selectionGiven bool) string {
 	switch provider {
 	case "claude-code", "codex", "antigravity", "cursor", "bb", "other":

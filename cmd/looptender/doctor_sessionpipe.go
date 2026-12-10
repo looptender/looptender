@@ -19,19 +19,12 @@ import (
 	"github.com/looptender/looptender/internal/supervise"
 )
 
-// sessionpipeMinVersion is the oldest sessionpipe whose tier-0 file sink and
-// status JSON this target was written against.
 const sessionpipeMinVersion = "0.18.0"
 
-// sessionpipeObservedNotice is what doctor, status and the dock say about an
-// observed target.
 const sessionpipeObservedNotice = "Observed, never woken: looptender reads this session's tier-0 sessionpipe events and never sends to, wakes, re-prompts or stops it. Pause and resume change only whether looptender checks it; nothing is ever sent. A stop ends the checks and leaves the session alone."
 
-// sessionpipeWakeNotice is the same for a loop with sessionpipe.send:
-// wake_only.
 const sessionpipeWakeNotice = "Observed, woken only when idle: looptender reads this session's tier-0 sessionpipe events and, because this loop opted in, wakes it through sessionpipe ask when it is between turns, within the loop's send limits and holds. It never nudges, re-prompts or stops it, and never reads the answer. Pause stops checks and wakes; resume starts them again. A stop ends the checks and leaves the session alone."
 
-// observedNotice is the sentence for an observed agent.
 func observedNotice(wakes bool) string {
 	if wakes {
 		return sessionpipeWakeNotice
@@ -39,21 +32,10 @@ func observedNotice(wakes bool) string {
 	return sessionpipeObservedNotice
 }
 
-// sessionpipeSinkCommand is the one line the person runs to add the sink.
 func sessionpipeSinkCommand() string {
 	return "sessionpipe sink add file:PATH --tier 0 --name looptender"
 }
 
-// doctorSessionpipe checks an observed sessionpipe target. It runs only
-// `sessionpipe --version`, `sessionpipe status --json`, `sessionpipe ask
-// status` (when opted in to wake_only), and `sessionpipe pool --json` (for
-// claude-code), all read-only, and never prints their raw output, account
-// identifiers, emails, events file path, or anything in it.
-//
-// The checks run in the order a person sets the target up: the sessionpipe
-// command, its version, its hooks for the session's harness, the file sink,
-// then the events file. The last check, next, names the first that failed and
-// its next step, or says every check passed.
 func doctorSessionpipe(ctx context.Context, r *doctorReport, prefix string, s *config.Sessionpipe, offline bool, timeout time.Duration, run doctorRun) {
 	r.add(prefix+".observed", "ok", observedNotice(s.Send == config.SessionpipeSendWakeOnly), "")
 	start := len(r.Checks)
@@ -63,8 +45,6 @@ func doctorSessionpipe(ctx context.Context, r *doctorReport, prefix string, s *c
 	doctorSessionpipeNext(r, prefix, start)
 }
 
-// sinkState is what doctor learned about the file sink: found, not found, or
-// not checked (no command, offline, or unreadable status).
 type sinkState int
 
 const (
@@ -73,8 +53,6 @@ const (
 	sinkMissing
 )
 
-// doctorSessionpipeNext adds the walk's last check: the first failed step
-// (an error before a warning) and what to do about it.
 func doctorSessionpipeNext(r *doctorReport, prefix string, start int) {
 	for _, want := range []string{"error", "warning"} {
 		for i, c := range r.Checks[start:] {
@@ -89,8 +67,6 @@ func doctorSessionpipeNext(r *doctorReport, prefix string, start int) {
 	r.add(prefix+".next", "ok", "Every sessionpipe check that could run passed. Start supervision with start and this configuration; nothing is ever sent to the session.", "")
 }
 
-// doctorSessionpipeTool checks the sessionpipe command, its version, its hooks
-// and the file sink.
 func doctorSessionpipeTool(ctx context.Context, r *doctorReport, prefix string, s *config.Sessionpipe, offline bool, timeout time.Duration, run doctorRun) sinkState {
 	harness, _, _ := config.SplitSessionpipeRef(s.Session)
 	resolved, err := exec.LookPath(s.CLI)
@@ -140,8 +116,6 @@ func doctorSessionpipeTool(ctx context.Context, r *doctorReport, prefix string, 
 	return sink
 }
 
-// doctorSessionpipeFileStep checks the events file. A missing file with a
-// sink already writing it only means no event has been written yet.
 func doctorSessionpipeFileStep(r *doctorReport, id, path string, sink sinkState) {
 	if _, err := os.Stat(path); os.IsNotExist(err) && sink == sinkFound {
 		r.add(id, "warning", "The file sink is set up, but sessionpipe has not written the events file yet: it does so with the session's next event.", "Send the session one message (or start it), then run doctor again.")
@@ -150,9 +124,6 @@ func doctorSessionpipeFileStep(r *doctorReport, id, path string, sink sinkState)
 	doctorSessionpipeFile(r, id, path)
 }
 
-// doctorSessionpipeFile checks that the events file exists and that nobody
-// else can write it: anyone who can write it can make the session look
-// waiting, ended or idle.
 func doctorSessionpipeFile(r *doctorReport, id, path string) {
 	info, err := os.Stat(path)
 	switch {
@@ -181,8 +152,6 @@ func doctorSessionpipeFile(r *doctorReport, id, path string) {
 	}
 }
 
-// doctorSessionpipeStatus reads sessionpipe status --json: the hooks for the
-// session's harness, and a file sink at tier 0 writing the events file.
 func doctorSessionpipeStatus(r *doctorReport, prefix string, raw []byte, harness, eventsFile string) sinkState {
 	var st struct {
 		Harnesses map[string][]struct {
@@ -245,8 +214,6 @@ func doctorSessionpipeStatus(r *doctorReport, prefix string, raw []byte, harness
 	return sinkFound
 }
 
-// sameSessionpipePath compares a sink's path, as sessionpipe keeps it (a
-// leading ~ for the home directory), with the configured path.
 func sameSessionpipePath(sink, configured string) bool {
 	if sink == "~" || strings.HasPrefix(sink, "~/") || strings.HasPrefix(sink, `~\`) {
 		home, err := os.UserHomeDir()
@@ -273,8 +240,6 @@ func sameSessionpipePath(sink, configured string) bool {
 
 var semverCore = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)`)
 
-// versionBefore reports whether v is older than min, by major, minor and
-// patch only. A prerelease of min counts as min.
 func versionBefore(v, min string) bool {
 	parse := func(s string) [3]int {
 		var out [3]int
@@ -296,9 +261,6 @@ func versionBefore(v, min string) bool {
 	return false
 }
 
-// doctorSessionpipeAsk checks what a wake needs from sessionpipe: asking on,
-// and its background service running. It reads `sessionpipe ask status`, a
-// page for a person, by its two fixed lines only; nothing else is printed.
 func doctorSessionpipeAsk(r *doctorReport, id string, out []byte, err error) {
 	if err != nil {
 		r.add(id, "unavailable", "sessionpipe ask status failed, timed out, or exceeded its output limit, so whether a wake can be delivered is unknown.", "Run sessionpipe ask status yourself.")
@@ -330,21 +292,16 @@ func doctorSessionpipeAsk(r *doctorReport, id string, out []byte, err error) {
 	}
 }
 
-// sessionpipeWakeStatus is an outstanding wake, for status and doctor.
 type sessionpipeWakeStatus struct {
-	Since      time.Time `json:"since"`
-	ForSeconds int64     `json:"forSeconds"`
-	Text       string    `json:"text"`
-	// Held: no wake is running, and the next is held after one that did not
-	// get through (Outcome, Code) until Until or the session's next turn.
-	Held    bool       `json:"held,omitempty"`
-	Outcome string     `json:"outcome,omitempty"`
-	Code    string     `json:"code,omitempty"`
-	Until   *time.Time `json:"until,omitempty"`
+	Since      time.Time  `json:"since"`
+	ForSeconds int64      `json:"forSeconds"`
+	Text       string     `json:"text"`
+	Held       bool       `json:"held,omitempty"`
+	Outcome    string     `json:"outcome,omitempty"`
+	Code       string     `json:"code,omitempty"`
+	Until      *time.Time `json:"until,omitempty"`
 }
 
-// pendingSessionpipeWake reads the target's wake record; nil when no wake is
-// running.
 func pendingSessionpipeWake(stateDir, target string, configured config.Sessionpipe, now time.Time, interval time.Duration) *sessionpipeWakeStatus {
 	dir := filepath.Join(stateDir, "targets", target)
 	since, pending := sessionpipe.PendingWake(dir, now)
@@ -360,8 +317,6 @@ func pendingSessionpipeWake(stateDir, target string, configured config.Sessionpi
 		Text: fmt.Sprintf("a wake has been running since %s (%s): the agent has not finished answering it, so the next wake waits. sessionpipe has no cancel; a wake still running after a day no longer holds the next one back.", since.Local().Format(time.RFC3339), d)}
 }
 
-// doctorSessionpipeWake reports an outstanding wake: a warning once it has
-// run for an hour, since every later wake waits for it.
 func doctorSessionpipeWake(r *doctorReport, id, stateDir string, configured config.Sessionpipe, now time.Time, interval time.Duration) {
 	pw := pendingSessionpipeWake(stateDir, state.Primary, configured, now, interval)
 	switch {
@@ -377,9 +332,6 @@ func doctorSessionpipeWake(r *doctorReport, id, stateDir string, configured conf
 	}
 }
 
-// doctorSessionpipePool reports read-only sessionpipe Claude Code pool state
-// and its daemon-stop failure mode without exposing account names, emails or
-// file paths.
 func doctorSessionpipePool(r *doctorReport, id string, out []byte, err error, now time.Time) {
 	if err != nil {
 		r.add(id, "unavailable", "sessionpipe pool --json could not be queried (older sessionpipe or unreadable pool output); raw output is withheld.", "")

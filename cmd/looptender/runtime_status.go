@@ -10,24 +10,16 @@ import (
 const defaultStaleAfter = 30 * time.Minute
 const unknownNextCheck = "unknown: scheduler installation and next run are not recorded"
 
-// runtimeStatus distinguishes current control/configuration from historical
-// observations. It cannot establish that a scheduler or session is alive.
 type runtimeStatus struct {
 	State            string `json:"state"`
 	Reason           string `json:"reason"`
-	Source           string `json:"source"`    // control, configuration, last_check, unavailable
-	Freshness        string `json:"freshness"` // never, recent, stale, future
+	Source           string `json:"source"`
+	Freshness        string `json:"freshness"`
 	StaleAfter       string `json:"staleAfter"`
-	BinaryComparison string `json:"binaryComparison"` // unknown, match, different
-	// RecordedBuild is the build the loop's supervisor last recorded running
-	// (its last recorded check's label, not the daemon's) and InstalledBuild the build answering this
-	// read, both shortened for display. Each is absent when its label does
-	// not identify a build (not recorded, "dev", or not a plain label), and
-	// then a surface says "version unknown". They say nothing about which is
-	// newer; BinaryComparison says whether they match.
-	RecordedBuild  string `json:"recordedBuild,omitempty"`
-	InstalledBuild string `json:"installedBuild,omitempty"`
-	NextCheck      string `json:"nextCheck"`
+	BinaryComparison string `json:"binaryComparison"`
+	RecordedBuild    string `json:"recordedBuild,omitempty"`
+	InstalledBuild   string `json:"installedBuild,omitempty"`
+	NextCheck        string `json:"nextCheck"`
 }
 
 func compareCheckVersion(c *state.Check, current string) string {

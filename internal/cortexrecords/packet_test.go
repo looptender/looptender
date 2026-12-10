@@ -57,7 +57,6 @@ func TestScopePacketPreservesExactScopes(t *testing.T) {
 	if !bytes.Equal(before, after) {
 		t.Fatal("mutated input")
 	}
-	// Prefixes are not applicability or inheritance.
 	for _, scope := range []string{"example-prefix", "example-prefix-extra/child"} {
 		b, e := ScopePacket(f, PacketRequest{[]string{scope}, MaxPacketBytes, true})
 		if e == nil || b != nil {
@@ -111,14 +110,12 @@ func TestScopePacketRefusalsAndBudget(t *testing.T) {
 			t.Fatal("unsafe refusal", e)
 		}
 	}
-	// Full set validation precedes selection even for omitted input.
 	bad := append(append([]MarkdownFile(nil), f...), MarkdownFile{"bad.md", []byte(fence(`{"bad":1}`))})
 	if b, e := ScopePacket(bad, PacketRequest{[]string{scope}, MaxPacketBytes, true}); e == nil || b != nil {
 		t.Fatal("invalid omitted input accepted")
 	}
 	for _, asJSON := range []bool{false, true} {
 		req := PacketRequest{[]string{scope}, 10000, asJSON}
-		// Budget is bound and printed: converge across decimal digit changes.
 		for i := 0; i < 5; i++ {
 			b, e := ScopePacket(f, req)
 			if e != nil {
@@ -156,7 +153,6 @@ func TestScopePacketRetainsLifecycleAndUntrustedText(t *testing.T) {
 	}
 }
 
-// omittedRecord is a fictional record with the given lifecycle fields.
 func omittedRecord(id, kind, scope, status, claim, extra string) string {
 	raw := strings.NewReplacer(`"fictional-secret-id"`, `"`+id+`"`, `"kind":"fact"`, `"kind":"`+kind+`"`,
 		`"fictional-secret-scope"`, `"`+scope+`"`, `"active"`, `"`+status+`"`, `"fictional-secret-claim"`, claim).Replace(basic())
@@ -166,8 +162,6 @@ func omittedRecord(id, kind, scope, status, claim, extra string) string {
 	return fence(strings.TrimSuffix(raw, "}") + extra + "}")
 }
 
-// An out-of-scope open obligation or decision is listed in omittedOpen; closed,
-// superseded and non-obligation records are not; in-scope records are unchanged.
 func TestScopePacketListsOmittedOpenRecords(t *testing.T) {
 	long := "x" + strings.Repeat("é", 70) + `\nsecond line`
 	f := []MarkdownFile{{"work.md", []byte(
@@ -189,7 +183,7 @@ func TestScopePacketListsOmittedOpenRecords(t *testing.T) {
 	if !reflect.DeepEqual(p.Records, r.Records[:1]) || !reflect.DeepEqual(p.IncludedIDs, []string{"w-0412"}) {
 		t.Fatal("in-scope selection changed")
 	}
-	cut := "x" + strings.Repeat("é", 59) + "…" // 120 bytes falls mid-rune
+	cut := "x" + strings.Repeat("é", 59) + "…"
 	want := []OmittedOpen{
 		{"obl-ops-estimator", KindLaneObligation, "example/ops", "Before closing the shelf-loads estimator item, run the audit ack.…", OmittedOpenReason},
 		{"dec-ops-unknown", KindPersonDecision, "example/ops", cut, OmittedOpenReason},
@@ -198,7 +192,6 @@ func TestScopePacketListsOmittedOpenRecords(t *testing.T) {
 	if !reflect.DeepEqual(p.OmittedOpen, want) {
 		t.Fatalf("omittedOpen = %+v", p.OmittedOpen)
 	}
-	// Requesting both scopes omits nothing; the section is present and empty.
 	p = decodePacket(t, f, PacketRequest{[]string{"example/shelf-loads", "example/ops"}, MaxPacketBytes, true})
 	if len(p.OmittedOpen) != 0 || len(p.Records) != len(r.Records) {
 		t.Fatal("included record listed as omitted")
@@ -209,8 +202,6 @@ func TestScopePacketListsOmittedOpenRecords(t *testing.T) {
 	}
 }
 
-// largeWork is a fictional WORK file written one record per item: resolved
-// history under one scope and a few open items under another.
 func largeWork(history, open int) []MarkdownFile {
 	var b strings.Builder
 	b.WriteString("# Fictional work ledger\n\nLane history prose is not selected.\n\n")
@@ -227,8 +218,6 @@ func largeWork(history, open int) []MarkdownFile {
 	return []MarkdownFile{{"work.md", []byte(b.String())}}
 }
 
-// A memory with more than 256 records is validated whole, and a packet that
-// includes few of them succeeds; 256 bounds what a packet includes.
 func TestScopePacketBoundsIncludedRecordsNotInput(t *testing.T) {
 	f := largeWork(290, 10)
 	r, e := Evaluate(f)
@@ -260,17 +249,12 @@ func TestScopePacketBoundsIncludedRecordsNotInput(t *testing.T) {
 			t.Fatal("want record_bound_exceeded with no partial output", e)
 		}
 	}
-	// The input bound, where still hit, names itself distinctly.
 	_, e = Evaluate(largeWork(MaxInputRecords, 1))
 	if re, ok := e.(*RefusalError); !ok || re.Code != RefusalRecordBound {
 		t.Fatal("want record_bound_exceeded on input", e)
 	}
 }
 
-// TestScopePacketPinsVersionAndBindingDomain fails on a silent packet-format
-// change: the version, the text header and the binding domain are literals
-// here, not the package constants, so changing any of them needs this test
-// changed in the same review.
 func TestScopePacketPinsVersionAndBindingDomain(t *testing.T) {
 	f := packetFixture(t)
 	r, e := Evaluate(f)

@@ -18,34 +18,14 @@ import (
 	"github.com/looptender/looptender/internal/registry"
 )
 
-// Local claim approvals in the panel. Granting authority (enroll, advance,
-// re-enroll) needs three things: a session opened through the private socket
-// by a process the system shows carries no agent identity (panel_peer.go),
-// a prepare/confirm click with the session's prepare value and a single-use
-// form value, and the operating system's user-presence check (Touch ID or
-// password), asked inside this panel process. The click and the session
-// checks can be scripted by any same-user process that reaches the socket
-// and loopback: a script can request an opening, fetch it, and post both
-// steps without a browser. Only the presence check needs a person, so a
-// grant is refused while it is unavailable: on any build that pins no
-// presence helper (presence_helper_darwin.go, docs/presence-helper.md).
-// Withdrawal and rejection only remove authority: they need the person
-// session and the click, not the presence check. A same-user agent that
-// redeems a person's 30-second opening code (an address or launch page in
-// the panel's private directory) before the person's browser does gets a
-// person session, so it could withdraw or reject here, never grant.
-
 const panelLocalEnrollPrefix = "api/v1/local-enrollment/"
 
 var panelEnrollDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// panelEnrollReview is what a prepared local enrollment confirmation binds.
 type panelEnrollReview struct {
 	digest string
 }
 
-// dockLocalEnrollRequest is the panel's projection of one pending request.
-// Raw paths and incarnations are never exposed here.
 type dockLocalEnrollRequest struct {
 	Key         string    `json:"key"`
 	Loop        string    `json:"loop"`
@@ -67,8 +47,6 @@ func projectDockLocalEnrollRequests(entries []registry.Entry) []dockLocalEnrollR
 	return out
 }
 
-// enrollPerson: a person-started panel, and a session whose opener the
-// system (not the client's own JSON) showed carries no agent identity.
 func (c *panelChanges) enrollPerson(session string) bool {
 	return c.isPersonCaller() && enrollByPerson() && c.personSession != nil && c.personSession(session)
 }
@@ -104,8 +82,6 @@ func (c *panelChanges) serveLocalEnroll(w http.ResponseWriter, r *http.Request, 
 
 var errPanelEnrollNotPerson = &panelResult{Outcome: "refused", Text: "Local claim approvals require a panel started by a person outside BB (no BB thread identity or loop supervisor marker). Nothing was changed."}
 
-// panelEnrollTarget maps a loop key to its configuration (nil when it does
-// not load, which only a withdrawal tolerates) and canonical runtime.
 func (c *panelChanges) panelEnrollTarget(key string) (*config.Config, string, bool) {
 	entry, _, _, ok := panelEntry(c.registry, key)
 	if !ok {
@@ -161,7 +137,7 @@ func (c *panelChanges) prepareLocalEnroll(session, key, digest, action string) p
 			add("Removes the local owner. Holds are kept; no goal or assignment write binds until a new enrollment.")
 		}
 		if grantsAuthority(q.LocalEnrollRequest) {
-			if err := localPresence.Available(); err != nil {
+			if err := c.presenceVerifier().Available(); err != nil {
 				return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: errNoPresenceGrant(err)}}
 			}
 			add("This grants authority, so the system will also ask for your password or Touch ID.")
@@ -177,15 +153,12 @@ func (c *panelChanges) prepareLocalEnroll(session, key, digest, action string) p
 	return panelChangeReply{Preview: &p}
 }
 
-// panelGrant asks the OS check for a grant of the request the person
-// clicked. It refuses a grant of any other digest, and without a fresh,
-// verified confirmation of that digest: the click alone can be scripted.
 func (c *panelChanges) panelGrant(ctx context.Context, clicked string) func(string, control.LocalEnrollRequest) error {
 	return func(digest string, q control.LocalEnrollRequest) error {
 		if digest != clicked {
 			return refuseEnroll(exitUsage, "This request is not the one reviewed. Nothing was changed.")
 		}
-		err := confirmPresence(ctx, localPresence, digest, q, c.now)
+		err := confirmPresence(ctx, c.presenceVerifier(), digest, q, c.now)
 		var none *presenceUnavailable
 		switch {
 		case errors.As(err, &none):
@@ -220,7 +193,7 @@ func (c *panelChanges) confirmLocalEnroll(session, key, digest, action, value st
 		}
 		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Request rejected. The loop's control record was not touched."}}
 	}
-	ctx, cancel := context.WithTimeout(c.ctx, presenceTTL) // room for the system prompt
+	ctx, cancel := context.WithTimeout(c.ctx, presenceTTL)
 	defer cancel()
 	done, err := applyLocalEnroll(ctx, cfg, runtime, digest, c.panelGrant(ctx, f.enroll.digest))
 	var refused *enrollRefusal

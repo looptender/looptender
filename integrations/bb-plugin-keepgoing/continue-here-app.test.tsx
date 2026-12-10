@@ -8,7 +8,6 @@ const { fireEvent, cleanup, waitFor } = await import("@testing-library/react");
 const { loadPluginApp, renderSlot } = await import("@get-bb/plugin-sdk/testing/app");
 const app = await loadPluginApp(() => import("./app.tsx"));
 
-// A thread made with BB's "Continue from" a supervised thread whose loop is held there.
 const predecessor = { configPath: "/private/example/coordinator/looptender.yaml", loop: "example-coordinator", displayName: "Example Coordinator", controlState: "awaiting user", via: "fork", threadId: "thr_earlier" };
 const candidates = [
   { configPath: "/private/example/other/looptender.yaml", loop: "other-loop", sameProject: true, controlState: "paused", archived: false },
@@ -24,7 +23,6 @@ function rpc(over: { lineage?: unknown; predecessor?: () => unknown; fresh?: unk
       forThread: () => ({ loops: over.loops ?? [], errors: [] }),
       transfer: () => ({ ok: true, message: "No moves", choices: [] }),
       attachment: () => ({ ok: true, candidates: [], message: "r" }),
-      // The form's own inspect answers the predecessor fresh, and only when asked.
       setup: (input: unknown) => {
         const i = input as { action: string; predecessor?: true };
         setupCalls.push(i.action);
@@ -67,7 +65,6 @@ test("expanded, it says where the loop is and opens Continue existing with that 
     assert.ok(fake.setupCalls.every(a => a === "inspect"), `only inspected: ${fake.setupCalls.join(",")}`);
     assert.equal(fake.inspects.length, 1, "the collapsed different-loop form is not mounted, so it does not inspect");
     assert.equal(fake.inspects[0]!.predecessor, true, "the form asks afresh");
-    // The person may still choose a new loop instead.
     fireEvent.click(ui.getByRole("tab", { name: "New loop" }));
     assert.equal(ui.getByRole("tab", { name: "New loop" }).getAttribute("aria-selected"), "true");
   } finally { ui.lifecycle.unmount(); cleanup(); }
@@ -148,7 +145,6 @@ test("a failed refresh after an offer returns the banner to the generic entry", 
   const ui = renderSlot({ component: seg.summary }, props(), { rpc: fake.rpc });
   try {
     await ui.findByRole("button", { name: "looptender: continue Example Coordinator here" });
-    // Past the offer's refresh age; the next 5 s tick asks again and fails.
     Date.now = () => realNow() + 31_000;
     await ui.findByRole("button", { name: "Add to Looptender" }, { timeout: 10_000 });
     assert.ok(calls >= 2);

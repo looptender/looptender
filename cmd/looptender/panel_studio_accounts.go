@@ -1,0 +1,878 @@
+package main
+
+import (
+	"bytes"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/looptender/looptender/internal/accounts"
+	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/registry"
+)
+
+const (
+	studioActionDefaultRouteOrder   = "set_default_route_order"
+	studioActionAccountOrder        = "set_account_order"
+	studioActionAccountReserve      = "set_account_reserve"
+	studioActionAccountRefreshQuota = "refresh_quota"
+	studioActionAccountReauth       = "reauth"
+)
+
+var studioAccountTokenPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
+
+type studioAccountActionRequest struct {
+	Action         string   `json:"action"`
+	Enabled        *bool    `json:"enabled,omitempty"`
+	IDs            []string `json:"ids,omitempty"`
+	Account        string   `json:"account,omitempty"`
+	ReservePercent *int     `json:"reservePercent,omitempty"`
+}
+
+type panelStudioAccountReview struct {
+	action            string
+	who               accounts.ReserveChanger
+	beforeDefault     bool
+	afterDefault      bool
+	resolvedIDs       []string
+	accountID         string
+	accountLabel      string
+	beforeReserve     int
+	afterReserve      int
+	routeReq          *routeChangeRequest
+	routeLoopAffected int
+}
+
+type panelStudioLoopRouteReview struct {
+	entry registry.Entry
+	req   routeChangeRequest
+	file  string
+}
+
+func (c *panelChanges) studioAccountWho(session string) accounts.ReserveChanger {
+	w := c.timingWho(session)
+	return accounts.ReserveChanger{By: w.By, Caller: w.Caller, Via: w.Via}
+}
+
+func decodeStudioAccountRequest(body io.Reader, prepare bool) (studioAccountActionRequest, bool) {
+	raw, err := io.ReadAll(body)
+	if err != nil {
+		return studioAccountActionRequest{}, false
+	}
+	var req studioAccountActionRequest
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if d.Decode(&req) != nil || d.Decode(new(any)) != io.EOF {
+		return studioAccountActionRequest{}, false
+	}
+	switch req.Action {
+	case studioActionDefaultRouteOrder:
+		if prepare {
+			if req.Enabled == nil || len(req.IDs) > 0 || req.Account != "" || req.ReservePercent != nil {
+				return studioAccountActionRequest{}, false
+			}
+		} else {
+			if req.Enabled != nil || len(req.IDs) > 0 || req.Account != "" || req.ReservePercent != nil {
+				return studioAccountActionRequest{}, false
+			}
+		}
+		return req, true
+	case studioActionAccountOrder:
+		if prepare {
+			if len(req.IDs) == 0 || len(req.IDs) > accounts.MaxEntries || req.Enabled != nil || req.Account != "" || req.ReservePercent != nil {
+				return studioAccountActionRequest{}, false
+			}
+			for _, id := range req.IDs {
+				if !studioAccountTokenPattern.MatchString(id) {
+					return studioAccountActionRequest{}, false
+				}
+			}
+		} else {
+			if req.Enabled != nil || len(req.IDs) > 0 || req.Account != "" || req.ReservePercent != nil {
+				return studioAccountActionRequest{}, false
+			}
+		}
+		return req, true
+	case studioActionAccountReserve:
+		if prepare {
+			if !studioAccountTokenPattern.MatchString(req.Account) || req.ReservePercent == nil || !accounts.ValidReservePercent(*req.ReservePercent) || req.Enabled != nil || len(req.IDs) > 0 {
+				return studioAccountActionRequest{}, false
+			}
+		} else {
+			if req.Enabled != nil || len(req.IDs) > 0 || req.Account != "" || req.ReservePercent != nil {
+				return studioAccountActionRequest{}, false
+			}
+		}
+		return req, true
+	case studioActionAccountRefreshQuota, studioActionAccountReauth:
+		if prepare {
+			if !studioAccountTokenPattern.MatchString(req.Account) || req.Enabled != nil || len(req.IDs) > 0 || req.ReservePercent != nil {
+				return studioAccountActionRequest{}, false
+			}
+		} else {
+			if req.Enabled != nil || len(req.IDs) > 0 || req.Account != "" || req.ReservePercent != nil {
+				return studioAccountActionRequest{}, false
+			}
+		}
+		return req, true
+	default:
+		return studioAccountActionRequest{}, false
+	}
+}
+
+func decodeStudioAccountRefresh(body io.Reader) (string, bool) {
+	raw, err := io.ReadAll(body)
+	if err != nil {
+		return "", false
+	}
+	var req struct {
+		Account string `json:"account"`
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if d.Decode(&req) != nil || d.Decode(new(any)) != io.EOF {
+		return "", false
+	}
+	if !studioAccountTokenPattern.MatchString(req.Account) {
+		return "", false
+	}
+	return req.Account, true
+}
+
+func decodeStudioAccountReauthAttempt(body io.Reader) (account, attemptID string, ok bool) {
+	raw, err := io.ReadAll(body)
+	if err != nil {
+		return "", "", false
+	}
+	var req struct {
+		Account   string `json:"account"`
+		AttemptID string `json:"attemptId"`
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if d.Decode(&req) != nil || d.Decode(new(any)) != io.EOF {
+		return "", "", false
+	}
+	if !studioAccountTokenPattern.MatchString(req.Account) || !panelAccountID.MatchString(req.AttemptID) {
+		return "", "", false
+	}
+	return req.Account, req.AttemptID, true
+}
+
+func (c *panelChanges) studioStrictPersonRefusal(session, detail string) string {
+	reason := c.nonPersonSessionReason(session)
+	if reason == "" {
+		reason = "this Studio session was opened from a supervised or BB thread environment, not a person's terminal; open Studio from a plain terminal or relaunch LooptenderMenu from Finder"
+	}
+	return "refused: " + reason + ". " + detail
+}
+
+func (c *panelChanges) resolveStudioAccount(raw string) (string, string, accounts.Entry, int, string) {
+	dir, err := accountsDirectory(c.reader.accountsDir)
+	if err != nil {
+		return "", "", accounts.Entry{}, http.StatusOK, "The accounts catalog could not be opened. Nothing was changed."
+	}
+	f, err := accounts.Load(dir)
+	if err != nil {
+		return "", "", accounts.Entry{}, http.StatusOK, "The accounts catalog could not be read. Nothing was changed."
+	}
+	accountID := accountOrderResolve(f, raw)
+	entry := accounts.Find(&f, accountID)
+	if entry == nil {
+		return "", "", accounts.Entry{}, http.StatusNotFound, "No such account."
+	}
+	handle := f.Handle(accountID)
+	if handle == "" {
+		handle = accountID
+	}
+	return accountID, handle, *entry, 0, ""
+}
+
+func studioAccountCLICommand(action string, entry accounts.Entry) (string, string) {
+	cli := filepath.Base(entry.CLI)
+	if cli == "" || cli == "." || cli == string(filepath.Separator) {
+		cli = entry.Provider
+	}
+	cmd := cli
+	switch action {
+	case studioActionAccountRefreshQuota:
+		switch entry.Provider {
+		case "codex":
+			cmd = cli + " app-server (account/rateLimits/read)"
+		case "claude-code":
+			cmd = cli + " usage exchange (read-only, no model request)"
+		case "antigravity":
+			cmd = cli + " /usage (read-only plan mode)"
+		}
+	case studioActionAccountReauth:
+		switch entry.Provider {
+		case "codex":
+			cmd = cli + " login"
+		case "claude-code":
+			cmd = cli + " auth login"
+		}
+	}
+	return cli, cmd
+}
+
+func studioAccountCLIContextLine(action string, entry accounts.Entry) dockText {
+	cli, cmd := studioAccountCLICommand(action, entry)
+	provider := studioProviderName(entry.Provider)
+	return txt(fmt.Sprintf("Reviewed CLI context: %s · %s (%s, %s) — command: %s.", provider, entry.Label, cli, entry.Mode, cmd))
+}
+
+func studioAccountCLISummary(action string, entry accounts.Entry) string {
+	_, cmd := studioAccountCLICommand(action, entry)
+	provider := studioProviderName(entry.Provider)
+	if action == studioActionAccountReauth {
+		return fmt.Sprintf("Start isolated sign-in for %s (%s · %s, %s).", entry.Label, provider, cmd, entry.Mode)
+	}
+	return fmt.Sprintf("Refresh read-only quota for %s (%s · %s, %s).", entry.Label, provider, cmd, entry.Mode)
+}
+
+func (c *panelChanges) prepareStudioAccountCLI(session, action, accountID, handle string, entry accounts.Entry) panelChangeReply {
+	who := c.studioAccountWho(session)
+	var inner panelChangeReply
+	if action == studioActionAccountRefreshQuota {
+		inner = c.prepareAccountQuota(session, accountID)
+	} else {
+		inner = c.prepareAccountConnect(session, accountID)
+	}
+	if inner.Preview == nil {
+		return inner
+	}
+	f, ok := c.take(inner.Preview.Form)
+	if !ok {
+		return studioAccountRefused("A review could not be created. Nothing was changed.")
+	}
+	f.key = "studio-accounts"
+	f.action = action
+	f.studioAccounts = &panelStudioAccountReview{action: action, who: who, accountID: accountID, accountLabel: entry.Label}
+	c.keep(inner.Preview.Form, f)
+	contextLine := studioAccountCLIContextLine(action, entry)
+	inner.Preview.Action = action
+	inner.Preview.Key = handle
+	inner.Preview.Summary = studioAccountCLISummary(action, entry)
+	inner.Preview.Details = inner.Preview.Lines
+	inner.Preview.Lines = []dockText{contextLine}
+	return inner
+}
+
+func (c *panelChanges) serveStudioAccounts(w http.ResponseWriter, r *http.Request, rest, session string) {
+	step := strings.TrimPrefix(rest, studioAccountsPrefix)
+	if r.Method != http.MethodPost {
+		http.NotFound(w, r)
+		return
+	}
+	if step == "refresh" {
+		account, ok := decodeStudioAccountRefresh(http.MaxBytesReader(w, r.Body, panelMaxBody))
+		if !ok {
+			http.Error(w, "refused", http.StatusBadRequest)
+			return
+		}
+		value, want := r.Header.Get(panelFormHeader), c.prepareValue(session)
+		if len(value) != len(want) || subtle.ConstantTimeCompare([]byte(value), []byte(want)) != 1 {
+			http.Error(w, "refused", http.StatusForbidden)
+			return
+		}
+		if c.studioAccountWho(session).Caller != "person" {
+			http.Error(w, c.studioStrictPersonRefusal(session, "Only a person's local Studio session can refresh account quota."), http.StatusForbidden)
+			return
+		}
+		accountID, _, _, status, msg := c.resolveStudioAccount(account)
+		if status == http.StatusNotFound {
+			http.Error(w, msg, http.StatusNotFound)
+			return
+		}
+		var reply panelChangeReply
+		if msg != "" {
+			reply = studioAccountRefused(msg)
+		} else {
+			reply = c.refreshAccountQuotaDirect(accountID)
+		}
+		reply.SchemaVersion = 1
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(reply)
+		return
+	}
+	if step == "reauth/status" || step == "reauth/cancel" {
+		account, attemptID, ok := decodeStudioAccountReauthAttempt(http.MaxBytesReader(w, r.Body, panelMaxBody))
+		if !ok {
+			http.Error(w, "refused", http.StatusBadRequest)
+			return
+		}
+		value, want := r.Header.Get(panelFormHeader), c.prepareValue(session)
+		if len(value) != len(want) || subtle.ConstantTimeCompare([]byte(value), []byte(want)) != 1 {
+			http.Error(w, "refused", http.StatusForbidden)
+			return
+		}
+		if c.studioAccountWho(session).Caller != "person" {
+			http.Error(w, c.studioStrictPersonRefusal(session, "Only a person's local Studio session can inspect or cancel account sign-in."), http.StatusForbidden)
+			return
+		}
+		accountID, _, _, status, msg := c.resolveStudioAccount(account)
+		if status == http.StatusNotFound {
+			http.Error(w, msg, http.StatusNotFound)
+			return
+		}
+		var reply panelChangeReply
+		if msg != "" {
+			reply = studioAccountRefused(msg)
+		} else {
+			reply = c.readAccountConnect(session, accountID, attemptID, step == "reauth/cancel")
+		}
+		reply.SchemaVersion = 1
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(reply)
+		return
+	}
+	if step != "prepare" && step != "confirm" {
+		http.NotFound(w, r)
+		return
+	}
+	req, ok := decodeStudioAccountRequest(http.MaxBytesReader(w, r.Body, panelMaxBody), step == "prepare")
+	if !ok {
+		http.Error(w, "refused", http.StatusBadRequest)
+		return
+	}
+	strictPersonAction := req.Action == studioActionAccountRefreshQuota || req.Action == studioActionAccountReauth
+	var reply panelChangeReply
+	if step == "prepare" {
+		value, want := r.Header.Get(panelFormHeader), c.prepareValue(session)
+		if len(value) != len(want) || subtle.ConstantTimeCompare([]byte(value), []byte(want)) != 1 {
+			http.Error(w, "refused", http.StatusForbidden)
+			return
+		}
+		if strictPersonAction {
+			if c.studioAccountWho(session).Caller != "person" {
+				http.Error(w, c.studioStrictPersonRefusal(session, "Only a person's local Studio session can refresh account quota or re-authenticate an account."), http.StatusForbidden)
+				return
+			}
+			accountID, handle, entry, status, msg := c.resolveStudioAccount(req.Account)
+			if status == http.StatusNotFound {
+				http.Error(w, msg, http.StatusNotFound)
+				return
+			}
+			if msg != "" {
+				reply = studioAccountRefused(msg)
+			} else {
+				reply = c.prepareStudioAccountCLI(session, req.Action, accountID, handle, entry)
+			}
+		} else {
+			reply = c.prepareStudioAccount(session, req)
+		}
+	} else {
+		if strictPersonAction && c.studioAccountWho(session).Caller != "person" {
+			http.Error(w, c.studioStrictPersonRefusal(session, "Only a person's local Studio session can refresh account quota or re-authenticate an account."), http.StatusForbidden)
+			return
+		}
+		reply = c.confirmStudioAccount(session, req.Action, r.Header.Get(panelFormHeader))
+	}
+	reply.SchemaVersion = 1
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(reply)
+}
+
+func studioAccountRefused(text string) panelChangeReply {
+	return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: text}}
+}
+
+func (c *panelChanges) studioNonPersonRefused(session, detail string) panelChangeReply {
+	reason := c.nonPersonSessionReason(session)
+	if reason == "" {
+		reason = "this Studio session was opened from a supervised or BB thread environment, not a person's terminal; open Studio from a plain terminal or relaunch LooptenderMenu from Finder"
+	}
+	return studioAccountRefused("refused: " + reason + ". " + detail)
+}
+
+func (c *panelChanges) planProjectedStandardRoutes(order []string) (*routeChangeRequest, []dockText, int, *panelResult) {
+	path, err := config.StandardRoutesPath()
+	if err != nil {
+		return nil, nil, 0, &panelResult{Outcome: "refused", Text: "The standard route list cannot be used (" + config.RoutesProblem(err) + "). Nothing was changed."}
+	}
+	std, err := config.LoadRoutes(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil, 0, nil
+	}
+	if err != nil {
+		return nil, nil, 0, &panelResult{Outcome: "refused", Text: "The standard route list could not be read (" + config.RoutesProblem(err) + "). Nothing was changed."}
+	}
+	if std == nil || len(std.Routes) == 0 {
+		return nil, nil, 0, nil
+	}
+	projected := accounts.ProjectRouteOrder(order, std.Routes)
+	var currentOrder []string
+	var disabled []string
+	for _, rt := range std.Routes {
+		currentOrder = append(currentOrder, rt.ID)
+		if rt.Disabled {
+			disabled = append(disabled, rt.ID)
+		}
+	}
+	if slices.Equal(currentOrder, projected) {
+		return nil, []dockText{txt("The standard route list already matches this account order.")}, 0, nil
+	}
+	req := routeChangeRequest{
+		op:       "ladder",
+		order:    projected,
+		disabled: disabled,
+		caller:   c.caller,
+		source:   "panel",
+		registry: c.registry,
+		now:      c.now().UTC(),
+	}
+	out, _ := routeChange(req, false)
+	if out.Refusal != nil {
+		return nil, nil, 0, &panelResult{Outcome: "refused", Text: "The standard route list could not be updated (" + out.Refusal.Code + "). Nothing was changed."}
+	}
+	if out.Outcome != "preview" {
+		return nil, nil, 0, nil
+	}
+	req.expect = out.Expect
+	lines := []dockText{txt("Standard route order updates to: " + strings.Join(projected, " → ") + ".")}
+	if len(out.Loops) > 0 {
+		names := make([]string, 0, len(out.Loops))
+		for _, lp := range out.Loops {
+			names = append(names, lp.Loop)
+		}
+		lines = append(lines, txt(fmt.Sprintf("Applies at the next check to %d following loop(s): %s.", len(names), strings.Join(names, ", "))))
+	}
+	return &req, lines, len(out.Loops), nil
+}
+
+func (c *panelChanges) prepareStudioAccount(session string, req studioAccountActionRequest) panelChangeReply {
+	dir, err := accountsDirectory(c.reader.accountsDir)
+	if err != nil {
+		return studioAccountRefused("The accounts catalog could not be opened. Nothing was changed.")
+	}
+	who := c.studioAccountWho(session)
+	person := who.Caller == "person"
+	review := &panelStudioAccountReview{action: req.Action, who: who}
+	var title, confirm string
+	var lines []dockText
+	recorded := txt("Recorded as made by " + panelTimingCallerWords[who.Caller] + ", from the panel, with the time.")
+
+	switch req.Action {
+	case studioActionDefaultRouteOrder:
+		if !person {
+			return c.studioNonPersonRefused(session, "Only a person can change whether Accounts order drives the default route order. Nothing was changed.")
+		}
+		routing, err := accounts.LoadRouting(dir)
+		if err != nil {
+			return studioAccountRefused("The account routing setting could not be read. Nothing was changed.")
+		}
+		want := *req.Enabled
+		if routing.DefaultRouteOrder == want {
+			state := "off"
+			if want {
+				state = "on"
+			}
+			return panelChangeReply{Result: &panelResult{Outcome: "unchanged", Text: "Accounts default route order is already " + state + ". Nothing was changed."}}
+		}
+		review.beforeDefault = routing.DefaultRouteOrder
+		review.afterDefault = want
+		if want {
+			title, confirm = "Use Accounts order as the default route order?", "Enable default route order"
+			lines = []dockText{
+				txt("Reordering accounts on the Accounts page will update routes.yaml for every loop following the standard route list."),
+				txt("Loops with their own fallbacks.yaml or pinned routes are unaffected. Changes apply at the next check, never mid-turn."),
+			}
+			if f, err := accounts.Load(dir); err == nil {
+				saved, _ := accounts.LoadOrder(dir)
+				ordered := accounts.Ordered(f, saved)
+				rreq, rlines, affected, refused := c.planProjectedStandardRoutes(ordered)
+				if refused != nil {
+					return panelChangeReply{Result: refused}
+				}
+				review.routeReq = rreq
+				review.routeLoopAffected = affected
+				lines = append(lines, rlines...)
+			}
+		} else {
+			title, confirm = "Stop linking Accounts order to the default route order?", "Disable default route order"
+			lines = []dockText{
+				txt("Accounts order returns to display-only. Existing routes.yaml and all loops stay as they are."),
+			}
+		}
+
+	case studioActionAccountOrder:
+		if !person {
+			return c.studioNonPersonRefused(session, "Only a person can reorder accounts. Nothing was changed.")
+		}
+		f, err := accounts.Load(dir)
+		if err != nil {
+			return studioAccountRefused("The accounts catalog could not be read. Nothing was changed.")
+		}
+		seen := map[string]bool{}
+		resolved := make([]string, 0, len(req.IDs))
+		for _, rawID := range req.IDs {
+			got := accountOrderResolve(f, rawID)
+			if got == "" || seen[got] {
+				return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "The account list changed. Read it again, then reorder again.", Retry: true}}
+			}
+			seen[got] = true
+			resolved = append(resolved, got)
+		}
+		saved, _ := accounts.LoadOrder(dir)
+		current := accounts.Ordered(f, saved)
+		full := append([]string{}, resolved...)
+		for _, id := range current {
+			if !seen[id] {
+				full = append(full, id)
+			}
+		}
+		routing, err := accounts.LoadRouting(dir)
+		if err != nil {
+			return studioAccountRefused("The account routing setting could not be read. Nothing was changed.")
+		}
+		review.beforeDefault = routing.DefaultRouteOrder
+		review.resolvedIDs = full
+		if slices.Equal(current, full) && !routing.DefaultRouteOrder {
+			return panelChangeReply{Result: &panelResult{Outcome: "unchanged", Text: "Accounts are already in that order. Nothing was changed."}}
+		}
+		title, confirm = "Save new account priority order?", "Save order"
+		if routing.DefaultRouteOrder {
+			lines = []dockText{txt("Saves the new account order and projects it onto the standard route list (routes.yaml).")}
+			rreq, rlines, affected, refused := c.planProjectedStandardRoutes(full)
+			if refused != nil {
+				return panelChangeReply{Result: refused}
+			}
+			review.routeReq = rreq
+			review.routeLoopAffected = affected
+			lines = append(lines, rlines...)
+		} else {
+			lines = []dockText{txt("Display order only: routes.yaml and loops are not changed until default route order is enabled.")}
+		}
+
+	case studioActionAccountReserve:
+		f, err := accounts.Load(dir)
+		if err != nil {
+			return studioAccountRefused("The accounts catalog could not be read. Nothing was changed.")
+		}
+		accountID := accountOrderResolve(f, req.Account)
+		entry := accounts.Find(&f, accountID)
+		if entry == nil {
+			return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "That account is no longer in the catalog. Read Accounts again.", Retry: true}}
+		}
+		reserves, err := accounts.LoadReserves(dir)
+		if err != nil {
+			return studioAccountRefused("The personal usage reserves file could not be read. Nothing was changed.")
+		}
+		before := reserves.Reserves[accountID]
+		after := *req.ReservePercent
+		if before == after {
+			return panelChangeReply{Result: &panelResult{Outcome: "unchanged", Text: fmt.Sprintf("Personal reserve for %s is already %d%%. Nothing was changed.", entry.Label, after)}}
+		}
+		if after < before && !person {
+			return c.studioNonPersonRefused(session, "Only a person can lower a personal usage reserve; raising it works here. Nothing was changed.")
+		}
+		review.accountID = accountID
+		review.accountLabel = entry.Label
+		review.beforeReserve = before
+		review.afterReserve = after
+		title = fmt.Sprintf("Change personal usage reserve for %s?", entry.Label)
+		confirm = "Save personal reserve"
+		lines = []dockText{
+			txt(fmt.Sprintf("Personal reserve: %d%% → %d%% across all reported windows on %s.", before, after, entry.Label)),
+			txt("Evaluated against fresh structured window readings only; missing or stale readings never trigger a move."),
+		}
+	}
+
+	lines = append(lines, recorded)
+	value, err := panelRandom(32)
+	if err != nil {
+		return studioAccountRefused("A review could not be created. Nothing was changed.")
+	}
+	expires := c.now().Add(panelHoldFormTTL)
+	c.keep(value, panelForm{session: session, key: "studio-accounts", action: req.Action, expires: expires, studioAccounts: review})
+	return panelChangeReply{Preview: &panelPreview{Action: req.Action, Key: "accounts", Title: title, Lines: lines, Confirm: confirm, Form: value, ExpiresAt: expires}}
+}
+
+func (c *panelChanges) confirmStudioAccount(session, action, value string) panelChangeReply {
+	f, ok := c.take(value)
+	if !ok || f.session != session || f.key != "studio-accounts" || f.action != action || f.studioAccounts == nil || !c.now().Before(f.expires) {
+		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This review expired, was already used, or belongs to another page. Review again; nothing was changed.", Retry: true}}
+	}
+	review := f.studioAccounts
+	dir, err := accountsDirectory(c.reader.accountsDir)
+	if err != nil {
+		return studioAccountRefused("The accounts catalog could not be opened. Nothing was changed.")
+	}
+	person := c.studioAccountWho(session).Caller == "person"
+	now := c.now().UTC()
+
+	switch action {
+	case studioActionDefaultRouteOrder:
+		if !person {
+			return c.studioNonPersonRefused(session, "Only a person can change whether Accounts order drives the default route order. Nothing was changed.")
+		}
+		routing, err := accounts.LoadRouting(dir)
+		if err != nil {
+			return studioAccountRefused("The account routing setting could not be read. Nothing was changed.")
+		}
+		if routing.DefaultRouteOrder != review.beforeDefault {
+			return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "The account routing setting changed since this review. Review again; nothing was changed.", Retry: true}}
+		}
+		if review.routeReq != nil {
+			out, _ := routeChange(*review.routeReq, true)
+			if out.Outcome == "review_again" {
+				return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "The standard route list or a following loop changed since this review. Review again; nothing was changed.", Retry: true}}
+			}
+			if out.Refusal != nil {
+				return studioAccountRefused("The standard route list could not be updated (" + out.Refusal.Code + "). Nothing was changed.")
+			}
+		}
+		if _, _, err := accounts.SetDefaultRouteOrder(dir, review.afterDefault, review.who, now); err != nil {
+			if review.routeReq != nil {
+				return studioAccountRefused("The standard route list was updated, but the account routing setting could not be saved. Inspect routes.yaml and review again.")
+			}
+			if errors.Is(err, lock.ErrHeld) {
+				return studioAccountRefused("Another routing change is running. Try again.")
+			}
+			return studioAccountRefused("The account routing setting could not be saved.")
+		}
+		c.reader.forget()
+		if review.afterDefault {
+			return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Accounts order now drives the default route order."}}
+		}
+		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Accounts order is now display-only."}}
+
+	case studioActionAccountOrder:
+		if !person {
+			return c.studioNonPersonRefused(session, "Only a person can reorder accounts. Nothing was changed.")
+		}
+		cat, err := accounts.Load(dir)
+		if err != nil {
+			return studioAccountRefused("The accounts catalog could not be read. Nothing was changed.")
+		}
+		for _, id := range review.resolvedIDs {
+			if accounts.Find(&cat, id) == nil {
+				return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "The account list changed since this review. Read it again, then reorder again.", Retry: true}}
+			}
+		}
+		routing, err := accounts.LoadRouting(dir)
+		if err != nil {
+			return studioAccountRefused("The account routing setting could not be read. Nothing was changed.")
+		}
+		if routing.DefaultRouteOrder != review.beforeDefault {
+			return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "The default route order toggle changed since this review. Review again; nothing was changed.", Retry: true}}
+		}
+		if review.routeReq != nil {
+			out, _ := routeChange(*review.routeReq, true)
+			if out.Outcome == "review_again" {
+				return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "The standard route list or a following loop changed since this review. Review again; nothing was changed.", Retry: true}}
+			}
+			if out.Refusal != nil {
+				return studioAccountRefused("The standard route list could not be updated (" + out.Refusal.Code + "). Nothing was changed.")
+			}
+		}
+		if _, err := accounts.SetOrder(dir, review.resolvedIDs); err != nil {
+			if review.routeReq != nil {
+				return studioAccountRefused("The standard route list was updated, but display-order.json could not be saved. Inspect Accounts and review again.")
+			}
+			switch {
+			case errors.Is(err, lock.ErrHeld):
+				return studioAccountRefused("Another order change is running. Try again.")
+			case errors.Is(err, accounts.ErrChanged):
+				return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "The account list changed. Read it again, then reorder again.", Retry: true}}
+			}
+			return studioAccountRefused("The account order could not be saved.")
+		}
+		c.reader.forget()
+		if review.beforeDefault && review.routeReq != nil {
+			return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Account priority order saved and projected to the standard route list."}}
+		}
+		if review.beforeDefault {
+			return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Account priority order saved. The standard route list needed no change."}}
+		}
+		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Order saved. " + accountOrderNote}}
+
+	case studioActionAccountReserve:
+		if review.afterReserve < review.beforeReserve && !person {
+			return c.studioNonPersonRefused(session, "Only a person can lower a personal usage reserve. Nothing was changed.")
+		}
+		reserves, err := accounts.LoadReserves(dir)
+		if err != nil {
+			return studioAccountRefused("The personal usage reserves file could not be read. Nothing was changed.")
+		}
+		if reserves.Reserves[review.accountID] != review.beforeReserve {
+			return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "The personal usage reserve changed since this review. Review again; nothing was changed.", Retry: true}}
+		}
+		if _, _, err := accounts.SetReserve(dir, review.accountID, review.afterReserve, person, review.who, now); err != nil {
+			switch {
+			case errors.Is(err, accounts.ErrPersonRequired):
+				return c.studioNonPersonRefused(session, "Only a person can lower a personal usage reserve. Nothing was changed.")
+			case errors.Is(err, accounts.ErrChanged):
+				return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "That account is no longer in the catalog. Read Accounts again.", Retry: true}}
+			case errors.Is(err, lock.ErrHeld):
+				return studioAccountRefused("Another reserve change is running. Try again.")
+			}
+			return studioAccountRefused("The personal usage reserve could not be saved.")
+		}
+		c.reader.forget()
+		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: fmt.Sprintf("Personal reserve for %s set to %d%%.", review.accountLabel, review.afterReserve)}}
+
+	case studioActionAccountRefreshQuota:
+		if !person {
+			return c.studioNonPersonRefused(session, "Only a person's local Studio session can refresh account quota. Nothing was refreshed.")
+		}
+		if f.quota == nil {
+			return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This quota review expired, changed, or was already used. Review again.", Retry: true}}
+		}
+		return c.executeAccountQuota(review.accountID, f.quota)
+
+	case studioActionAccountReauth:
+		if !person {
+			return c.studioNonPersonRefused(session, "Only a person's local Studio session can re-authenticate an account. No sign-in was started.")
+		}
+		if f.connect == nil || f.connect.caller != c.caller {
+			return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This sign-in review expired or was already used. Review again.", Retry: true}}
+		}
+		reply := c.executeAccountConnect(session, review.accountID, f.connect)
+		if reply.Connect != nil && reply.Result == nil {
+			reply.Result = &panelResult{Outcome: "done", Text: "Provider sign-in started for " + review.accountLabel + ". Complete sign-in personally in your browser."}
+		}
+		return reply
+	}
+	return studioAccountRefused("Unknown account action. Nothing was changed.")
+}
+
+func decodeStudioLoopRouteRequest(body io.Reader) (string, bool) {
+	raw, err := io.ReadAll(body)
+	if err != nil {
+		return "", false
+	}
+	var req struct {
+		Action string `json:"action"`
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if d.Decode(&req) != nil || d.Decode(new(any)) != io.EOF || !studioLoopRouteAction[req.Action] {
+		return "", false
+	}
+	return req.Action, true
+}
+
+func (c *panelChanges) serveStudioLoopRoute(w http.ResponseWriter, r *http.Request, rest, session string) {
+	key, step, ok := strings.Cut(strings.TrimPrefix(rest, studioLoopRoutesPrefix), "/")
+	if !ok || !panelKeyPattern.MatchString(key) || (step != "prepare" && step != "confirm") || r.Method != http.MethodPost {
+		http.NotFound(w, r)
+		return
+	}
+	action, ok := decodeStudioLoopRouteRequest(http.MaxBytesReader(w, r.Body, panelMaxBody))
+	if !ok {
+		http.Error(w, "refused", http.StatusBadRequest)
+		return
+	}
+	var reply panelChangeReply
+	if step == "prepare" {
+		value, want := r.Header.Get(panelFormHeader), c.prepareValue(session)
+		if len(value) != len(want) || subtle.ConstantTimeCompare([]byte(value), []byte(want)) != 1 {
+			http.Error(w, "refused", http.StatusForbidden)
+			return
+		}
+		reply = c.prepareStudioLoopRoute(session, key, action)
+	} else {
+		reply = c.confirmStudioLoopRoute(session, key, action, r.Header.Get(panelFormHeader))
+	}
+	reply.SchemaVersion = 1
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(reply)
+}
+
+func (c *panelChanges) prepareStudioLoopRoute(session, key, action string) panelChangeReply {
+	if c.studioAccountWho(session).Caller != "person" {
+		return c.studioNonPersonRefused(session, "Only a person can change whether a loop follows the default route list. Nothing was changed.")
+	}
+	entry, _, _, ok := panelEntry(c.registry, key)
+	if !ok {
+		return studioAccountRefused("This loop is no longer registered. Nothing was changed.")
+	}
+	file := ""
+	if action == "own" {
+		file = "fallbacks.yaml"
+	}
+	req := routeChangeRequest{
+		op:       action,
+		loop:     entry.Loop,
+		caller:   c.caller,
+		source:   "panel",
+		registry: c.registry,
+		now:      c.now().UTC(),
+	}
+	out, _ := routeSourceChange(req, "", file, false)
+	if out.Refusal != nil {
+		return studioAccountRefused("The route mode change was refused (" + out.Refusal.Code + "). Nothing was changed.")
+	}
+	if out.Outcome == "unchanged" {
+		return panelChangeReply{Result: &panelResult{Outcome: "unchanged", Text: "This loop already uses that route mode. Nothing was changed."}}
+	}
+	if out.Outcome != "preview" {
+		return studioAccountRefused("The route mode change could not be prepared. Nothing was changed.")
+	}
+	req.expect = out.Expect
+	var title, confirm string
+	var lines []dockText
+	if action == "own" {
+		title = "Pin " + entry.Loop + " to its own route list?"
+		confirm = "Use own list"
+		lines = []dockText{
+			txt("Copies the resolved routes into fallbacks.yaml beside this loop's configuration."),
+			txt("Future Accounts page reorders will not affect this loop."),
+		}
+	} else {
+		title = "Follow the Accounts default route order for " + entry.Loop + "?"
+		confirm = "Follow default"
+		lines = []dockText{
+			txt("Switches this loop to loop.routes: standard so it follows the default route order on its next check."),
+			txt("Holds, budgets, handoff settings, and conversation-creation limits stay unchanged."),
+		}
+	}
+	value, err := panelRandom(32)
+	if err != nil {
+		return studioAccountRefused("A review could not be created. Nothing was changed.")
+	}
+	expires := c.now().Add(panelHoldFormTTL)
+	review := &panelStudioLoopRouteReview{entry: entry, req: req, file: file}
+	c.keep(value, panelForm{session: session, key: key, action: action, expires: expires, studioLoopRoute: review})
+	return panelChangeReply{Preview: &panelPreview{Action: action, Key: key, Title: title, Lines: lines, Confirm: confirm, Form: value, ExpiresAt: expires}}
+}
+
+func (c *panelChanges) confirmStudioLoopRoute(session, key, action, value string) panelChangeReply {
+	f, ok := c.take(value)
+	if !ok || f.session != session || f.key != key || f.action != action || f.studioLoopRoute == nil || !c.now().Before(f.expires) {
+		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This review expired, was already used, or belongs to another page. Review again; nothing was changed.", Retry: true}}
+	}
+	if c.studioAccountWho(session).Caller != "person" {
+		return c.studioNonPersonRefused(session, "Only a person can change whether a loop follows the default route list. Nothing was changed.")
+	}
+	review := f.studioLoopRoute
+	current, _, _, ok := panelEntry(c.registry, key)
+	if !ok || current.Loop != review.entry.Loop || current.ConfigPath != review.entry.ConfigPath {
+		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This loop's registration changed since this review. Review again; nothing was changed.", Retry: true}}
+	}
+	out, _ := routeSourceChange(review.req, "", review.file, true)
+	if out.Outcome == "review_again" {
+		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "The loop's configuration or route list changed since this review. Review again; nothing was changed.", Retry: true}}
+	}
+	if out.Refusal != nil {
+		return studioAccountRefused("The route mode change was refused (" + out.Refusal.Code + "). Nothing was changed.")
+	}
+	c.reader.forget()
+	if action == "own" {
+		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: review.entry.Loop + " is now pinned to its own fallbacks.yaml."}}
+	}
+	return panelChangeReply{Result: &panelResult{Outcome: "done", Text: review.entry.Loop + " now follows the default route list."}}
+}

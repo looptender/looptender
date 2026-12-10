@@ -229,6 +229,5 @@ test("general fulfilled unavailable after possible spawn is not a receipt", asyn
   const abort = new AbortController();
   assert.deepEqual(await inspectContinuityHost({ work: "/private/example/WORK.md" }, abort.signal, f.io, k => proof.push(k)), nil);
   assert.equal(f.calls.length, 1); assert.deepEqual(proof, []);
-  // Owned fake only: finish the abort timer so this test creates no pending timer.
   abort.abort();
 });

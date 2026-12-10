@@ -1,0 +1,1 @@
+- Raise the module's minimum Go to 1.26.6 (from 1.24.0), keeping Go 1.24 runtime defaults with a `godebug default=go1.24` line. CI and release builds stay on Go 1.26.11. Building from source now needs Go 1.26.6 or newer.

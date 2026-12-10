@@ -68,7 +68,6 @@ func TestRouterStatusReadOnly(t *testing.T) {
 
 func TestRouterOnOffPointerAndRollback(t *testing.T) {
 	base := t.TempDir()
-	// Keep the Unix socket path short for macOS's 104-byte sun_path limit.
 	routerDir, err := os.MkdirTemp("", "rt-")
 	if err != nil {
 		t.Fatal(err)
@@ -92,7 +91,6 @@ func TestRouterOnOffPointerAndRollback(t *testing.T) {
 	}
 	settingsNew := filepath.Join(settingsNewDir, "settings.json")
 
-	// Refused inside a BB thread or supervised loop.
 	t.Setenv("BB_THREAD_ID", "thr_example_supervised")
 	if code, _, stderr := runRouterCLI(t, "on", "--dir", routerDir, "--allow-unstarted"); code != exitFailed || !strings.Contains(stderr, "supervised") {
 		t.Fatalf("expected BB_THREAD_ID refusal for on, got %d %q", code, stderr)
@@ -110,12 +108,10 @@ func TestRouterOnOffPointerAndRollback(t *testing.T) {
 	}
 	t.Setenv(control.SupervisedLoopVar, "")
 
-	// Without --allow-unstarted and no running router, `router on` refuses.
 	if code, _, _ := runRouterCLI(t, "on", "--dir", routerDir); code != exitFailed {
 		t.Fatalf("expected failure when router process is not answering, got %d", code)
 	}
 
-	// Start `looptender router run` in background so `router on` sees an answering socket.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	runOut := &lockedBuffer{}
@@ -133,7 +129,6 @@ func TestRouterOnOffPointerAndRollback(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 
-	// Enable with two settings files.
 	code, stdout, stderr := runRouterCLI(t, "on", "--dir", routerDir, "--front-url", "http://127.0.0.1:43123",
 		"--settings", settingsExisting, "--settings", settingsNew)
 	if code != exitOK {
@@ -143,7 +138,6 @@ func TestRouterOnOffPointerAndRollback(t *testing.T) {
 		t.Fatalf("unexpected router on output: %q", stdout)
 	}
 
-	// Verify pointer-state.json is 0600 and contains no raw secret value.
 	psPath := filepath.Join(routerDir, pointerStateFileName)
 	if st, err := os.Stat(psPath); err != nil || st.Mode().Perm() != 0o600 {
 		t.Fatalf("pointer-state.json mode = %v, err = %v", st, err)
@@ -156,7 +150,6 @@ func TestRouterOnOffPointerAndRollback(t *testing.T) {
 		t.Fatalf("settingsNew not created: %v", err)
 	}
 
-	// Verify status reflects enabled + answering + 2 pointed.
 	code, stdout, _ = runRouterCLI(t, "status", "--dir", routerDir, "--json")
 	if code != exitOK {
 		t.Fatalf("status = %d", code)
@@ -166,7 +159,6 @@ func TestRouterOnOffPointerAndRollback(t *testing.T) {
 		t.Fatalf("unexpected status: %+v, err=%v", st, err)
 	}
 
-	// Turn off: restores original bytes on settingsExisting, removes settingsNew.
 	code, stdout, stderr = runRouterCLI(t, "off", "--dir", routerDir)
 	if code != exitOK || !strings.Contains(stdout, "router: off") {
 		t.Fatalf("router off = %d %q %q", code, stdout, stderr)
@@ -179,7 +171,6 @@ func TestRouterOnOffPointerAndRollback(t *testing.T) {
 		t.Fatalf("settingsNew should be removed by router off, err=%v", err)
 	}
 
-	// Rollback test: second file has foreign proxy setting; first file must be rolled back.
 	foreignDir := filepath.Join(base, "foreign")
 	if err := os.MkdirAll(foreignDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -250,7 +241,6 @@ func TestRouterOffRotatesDigestOnChangedAndOnRollsBackPointerState(t *testing.T)
 		t.Fatal(err)
 	}
 
-	// Point via router on --allow-unstarted.
 	if code, _, stderr := runRouterCLI(t, "on", "--dir", routerDir, "--allow-unstarted", "--front-url", "http://127.0.0.1:43123", "--settings", settingsFile); code != exitOK {
 		t.Fatalf("router on failed: %d %s", code, stderr)
 	}
@@ -265,7 +255,6 @@ func TestRouterOffRotatesDigestOnChangedAndOnRollsBackPointerState(t *testing.T)
 		t.Fatal("missing initial client digest")
 	}
 
-	// Simulate manual edit (ErrChanged) and run router off: entry must be dropped and digest rotated.
 	if err := os.WriteFile(settingsFile, []byte("{\"edited\":true}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +272,6 @@ func TestRouterOffRotatesDigestOnChangedAndOnRollsBackPointerState(t *testing.T)
 		t.Fatal("expected client digest to rotate on ErrChanged")
 	}
 
-	// Simulate router.json write failure (directory at router.json): router on must roll back pointer-state.json.
 	if err := os.Remove(filepath.Join(routerDir, routerStateFileName)); err != nil {
 		t.Fatal(err)
 	}

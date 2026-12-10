@@ -13,8 +13,6 @@ import (
 	"github.com/looptender/looptender/internal/daemoninfo"
 )
 
-// Publish actual adoption before Query, without relying on a daemon poll racing
-// enable. The endpoint is disposable and never supervises or invokes a provider.
 func TestOwnershipReportAlreadyAdoptedFirstClaim(t *testing.T) {
 	t.Setenv("BB_THREAD_ID", "")
 	dir := t.TempDir()
@@ -74,7 +72,6 @@ func TestOwnershipReportSnapshotBoundaries(t *testing.T) {
 		{"claimant before adoption", &daemoninfo.Owner{Identity: identityHash("thr_example_owner")}, first, "keeps supervising"},
 		{"current terminal", &daemoninfo.Owner{Bound: true, Generation: 1}, first, "keeps supervising"},
 		{"current matching identity", &daemoninfo.Owner{Bound: true, Generation: 1, Identity: identityHash("thr_example_owner")}, first, "keeps supervising"},
-		// Startup identity does not describe the claim a daemon is bound to now.
 		{"current other startup identity", &daemoninfo.Owner{Bound: true, Generation: 2, Identity: identityHash("thr_example_starter")}, later, "keeps supervising"},
 		{"older takeover matching identity", &daemoninfo.Owner{Bound: true, Generation: 1, Identity: identityHash("thr_example_owner")}, later, "will stop"},
 		{"competing identity", &daemoninfo.Owner{Identity: identityHash("thr_example_other")}, first, "will stop"},
@@ -133,13 +130,9 @@ func TestOwnershipReportSnapshotBoundaries(t *testing.T) {
 	}
 }
 
-// A daemon bound to the earlier owner may see a take-over at its next control
-// poll and stop before the command asks it anything. The warning is judged
-// from its answer before the write, so that stop is still announced; with no
-// earlier answer and nobody answering now, nothing is said (the control).
 func TestOwnershipReportWarnsWhenTheDaemonStoppedBeforeTheQuery(t *testing.T) {
 	t.Setenv("BB_THREAD_ID", "")
-	dir := t.TempDir() // no daemon endpoint: the daemon has already stopped
+	dir := t.TempDir()
 	f := control.File{Enabled: true, Completed: true}
 	if err := control.ClaimOwner(&f, "thr_example_first", false); err != nil {
 		t.Fatal(err)

@@ -8,45 +8,29 @@ import (
 	"github.com/looptender/looptender/internal/timing"
 )
 
-// dockTimingView is a loop's usage-aware timing on its page: the owner's
-// device-wide switch, the loop's own setting, its reserve, the U12 preview
-// as counts, and the recent recorded changes. It is built from the same
-// records as looptender timing show and timing preview; reading it probes
-// nothing and writes nothing. Absent for a loop with no loop.timing section.
 type dockTimingView struct {
-	Switch string `json:"switch"` // on, off or unreadable: the owner's switch on this device
-	Own    string `json:"own"`    // on or off: the loop's own loop.timing.enabled
-	Active bool   `json:"active"` // timing acts for the loop now
-	// ReservePercent is loop.timing.reserve as a whole-number percentage
-	// when it is one, for the slider; Reserve is its words, "15%".
-	ReservePercent float64            `json:"reservePercent"`
-	Reserve        string             `json:"reserve"`
-	Preview        *dockTimingPreview `json:"preview,omitempty"`
-	// Changes are the recent recorded changes, newest first, by kind of
-	// caller; ChangesUnreadable: the loop's reserve record could not be read.
+	Switch            string             `json:"switch"`
+	Own               string             `json:"own"`
+	Active            bool               `json:"active"`
+	ReservePercent    float64            `json:"reservePercent"`
+	Reserve           string             `json:"reserve"`
+	Preview           *dockTimingPreview `json:"preview,omitempty"`
 	Changes           []timingChangeView `json:"changes"`
 	ChangesUnreadable bool               `json:"changesUnreadable,omitempty"`
 }
 
-// dockTimingPreview is the U12 preview of the last week as numbers. Caveats
-// are short sentences for a tooltip; they name no route.
 type dockTimingPreview struct {
-	CantTell string `json:"cantTell,omitempty"` // a fixed reason: the preview says nothing
-	// Hours is how much of the week the readings let it replay.
-	Hours int `json:"hours"`
-	Up    int `json:"up"`
-	Down  int `json:"down"`
-	Back  int `json:"back"`
-	// StepHours is the time it would have spent off the first route.
-	StepHours int `json:"stepHours"`
-	// Now is what it would do at the next boundary: stay, up, down or back.
-	Now string `json:"now,omitempty"`
-	// Partial: some moves or part of the period cannot be told exactly.
-	Partial bool     `json:"partial,omitempty"`
-	Caveats []string `json:"caveats"`
+	CantTell  string   `json:"cantTell,omitempty"`
+	Hours     int      `json:"hours"`
+	Up        int      `json:"up"`
+	Down      int      `json:"down"`
+	Back      int      `json:"back"`
+	StepHours int      `json:"stepHours"`
+	Now       string   `json:"now,omitempty"`
+	Partial   bool     `json:"partial,omitempty"`
+	Caveats   []string `json:"caveats"`
 }
 
-// dockTimingPreviewSince is the period the panel previews.
 const dockTimingPreviewSince = 7 * 24 * time.Hour
 
 var dockTimingCantTell = map[string]string{
@@ -56,8 +40,6 @@ var dockTimingCantTell = map[string]string{
 	timing.PreviewNoReading:       "No reading of a named window is recorded yet.",
 }
 
-// dockTimingOf builds the view for cfg, with the switch as read at path.
-// reg is the loop's health registry, nil when it could not be read.
 func dockTimingOf(cfg *config.Config, reg *health.Registry, sw config.TimingSwitch, swErr error, now time.Time) *dockTimingView {
 	l := cfg.Loop
 	if l.Timing == nil {

@@ -1,6 +1,5 @@
 import type { AttachableLoop } from "./attach-contract.ts";
 
-/** Retrieval freshness only. No timestamp here represents a disk measurement. */
 export type StatusSnapshot<T> = {
   loops: T[]; at: number; attempted: boolean; inflight: boolean; failed: boolean;
   references: Map<string, number>;
@@ -31,7 +30,6 @@ export function createStatusCache<T>(key: (value: T) => string, changed: (id: st
     }, timeoutMs);
     e.cancelTimeout = () => clearTimeout(timeout);
     const skipped = Symbol();
-    // call() has no cancellation contract. Keep the physical slot through settlement.
     Promise.resolve().then<Result<T> | typeof skipped>(() => {
       if (!e.users || generation !== e.generation || !e.load) return skipped;
       return e.load();
@@ -40,7 +38,6 @@ export function createStatusCache<T>(key: (value: T) => string, changed: (id: st
       const counts = new Map<string, number>();
       for (const row of result.loops) counts.set(key(row), (counts.get(key(row)) ?? 0) + 1);
       const duplicate = [...counts.values()].some(count => count > 1);
-      // An ambiguous identity cannot replace even a previously retained observation.
       const admitted = result.loops.filter(row => counts.get(key(row)) === 1);
       const failed = result.errors.length > 0 || duplicate;
       const rows = new Map<string, T>(failed ? e.value.loops.map(x => [key(x), x]) : []);
@@ -84,7 +81,6 @@ export function createStatusCache<T>(key: (value: T) => string, changed: (id: st
   };
 }
 
-/** One listener/timer group per mounted thread, shared by its rendered slots. */
 export function watchStatusReturn(refresh: () => void, win: Window, doc: Document) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const returned = () => {
@@ -99,7 +95,6 @@ export function statusAge(at: number, failed: boolean, inflight: boolean, now = 
   return `Status: ${failed ? "refresh failed or incomplete" : at && now - at > 25_000 ? "stale snapshot" : at ? "cached snapshot" : "not yet read"}${inflight ? "; refreshing" : ""} · last complete read ${age}`;
 }
 
-/** Concise inline freshness label for the composer bar; empty when the snapshot is fresh (<=25s) and settled. */
 export function compactStatusFreshness(at: number, failed: boolean, inflight: boolean, now = Date.now()): string {
   const age = at > 0 && now >= at ? `${Math.floor((now - at) / 1000)}s` : "";
   if (failed) {

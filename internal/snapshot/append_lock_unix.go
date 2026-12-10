@@ -8,8 +8,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// tryLockAppend takes the log's appenders' lock if it is free; it is held
-// only across one line's write.
 func tryLockAppend(f *os.File) (bool, error) {
 	for {
 		err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB)

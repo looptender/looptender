@@ -7,14 +7,8 @@ import (
 	"testing"
 )
 
-// savingsHedges are the words that mark a clause about savings or
-// consumption as unmeasured or unavailable.
 var savingsHedges = []string{"unavailable", "unknown", "unmeasured", "not ", "no ", "do not", "does not"}
 
-// unsupportedSavingClaim reports a clause that names a saving, or a
-// consumption effect, without saying it is unmeasured or unavailable. An
-// estimate names what it estimates instead of calling it a saving. Clauses
-// are split at sentence, colon and semicolon boundaries.
 func unsupportedSavingClaim(text string) string {
 	for _, clause := range regexp.MustCompile(`[.;:]\s`).Split(text, -1) {
 		l := strings.ToLower(clause)
@@ -56,8 +50,6 @@ func TestUnsupportedSavingClaimControls(t *testing.T) {
 	}
 }
 
-// status prints its savings block from savingsLines; no line may claim a
-// measured saving.
 func TestStatusSavingsLinesClaimNoMeasuredSaving(t *testing.T) {
 	var s savingsStatus
 	s.Period.Days = savingsDays
@@ -73,7 +65,6 @@ func TestStatusSavingsLinesClaimNoMeasuredSaving(t *testing.T) {
 	}
 }
 
-// The Usage page's fixed wording and its headings in dock.js.
 func TestUsagePageClaimsNoUnmeasuredSaving(t *testing.T) {
 	texts := append(append([]string{}, dockUsageContext...), dockUsageLede, dockUsageMechanism, dockUsageChat)
 	js, err := os.ReadFile("dockui/dock.js")

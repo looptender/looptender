@@ -107,6 +107,16 @@ An active observation is not proof of progress, connectivity or healthy provider
 
 The schema, registry/record bounds, identifiers policy, panel startup caller/class, control reviews and authorization are unchanged. No loop, lane, daemon or installed panel is restarted by this view. Fixture/browser evidence is recorded in the review handoff; live supervision, real screen-reader speech, Safari, Firefox and Windows acceptance remain unverified.
 
+## Studio API (version 2)
+
+The panel process also serves the [Studio API](studio-api.md) under the
+session path, `api/v2/`: `api/v2/` (what this session may do), `api/v2/snapshot`
+(loops, lanes, accounts with usage burn, and what needs you), `api/v2/events`
+(the snapshot as server-sent events, first at once and then on each change) and
+`api/v2/loops/<key>/prepare|confirm` for pause, stop and resume. It is the same
+guard, session, review and person-only rule as the page's own changes; nothing
+new can be changed through it. Tested with fictional fixtures only.
+
 ## Opening it with one command: `keepgoing panel`
 
 `keepgoing dock` runs in the foreground and prints an address to copy. `keepgoing panel` is the ordinary way in: it opens the same page in your browser with nothing to copy. Released in v0.2.0; tested with fixtures, real processes and a real browser on macOS. The same tests are meant to run on Linux in CI and have not yet.
@@ -145,6 +155,8 @@ Two panel processes cannot persist. Each removes only the socket and the record 
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--loop NAME` | none | Open that loop's page. A name shared by two loops is refused; pass the registration ID. |
+| `--studio` | off | Open Looptender Studio at `studio/` under the session path instead of the panel page. |
+| `--studio-dir DIR` | none | Serve this directory's Studio files at `studio/` in a panel this command starts, in place of the Studio built into the binary; a running panel keeps its own. Files are read through a root that no path or link can leave; names starting with a dot are not served. Because anything that can write to that directory runs its script in your session, no session on such a panel counts as opened by a person: pause and stop work, resume and other person-only changes are refused. |
 | `--no-open` | off | Print the opening address. It still works once, within 30 seconds. |
 | `--idle 30m` | `30m` | Idle limit for a panel this command starts. A running panel keeps its own. |
 | `--directory DIR` | the default registry | A non-default private registry. A running panel for another registry is refused; stop it first. |
@@ -535,7 +547,7 @@ This editor cannot remove the limit or set zero. It requires a readable existing
 
 Preparation and confirmation use the panel's existing same-origin/session/anti-forgery guards at `api/v1/send-allowance/<key>/{prepare,confirm}`. Confirmation is single-use and binds the registration, loaded configuration, controls, send ledger and requested total. A running check or changed evidence requires another review. Publication holds the tick and control locks, rechecks the configuration and uses a same-directory temporary file. Arbitrary external configuration writers do not participate in these locks; stop such writers before editing. The immutable panel startup caller must be outside a supervised thread; agents cannot use this feature to extend their own allowance.
 
-If a confirmation reply is lost, read the loop and inspect its configuration before making a new review. The page never retries the confirmation. Native menu/client commands do not edit the allowance directly; use **Open Panel with Controls…**. Covered by fictional HTTP/browser fixtures; installed and native-platform acceptance remain separate.
+If a confirmation reply is lost, read the loop and inspect its configuration before making a new review. The page never retries the confirmation. Native menu/client commands do not edit the allowance directly; start the panel with `looptender panel --allow-changes`. Covered by fictional HTTP/browser fixtures; installed and native-platform acceptance remain separate.
 
 ## Timing: the switch and the reserve
 
@@ -611,8 +623,8 @@ keepgoing dock --directory /private/example-scratch/registry
 Unreadiness, sign-in, and mode limits appear before click on `#/accounts`:
 Accounts clarity cleanup (v0.4.0) shows a pre-click mode bar (`Full mode`,
 `Controls mode`, `Read-only mode`, or `Read-only dock`), replaces non-full-mode
-dead-end sign-in buttons with management-mode guidance (**Open Management
-Panel…** / **Manage Account in Panel…** on macOS and copyable terminal restart
+dead-end sign-in buttons with management-mode guidance (**Manage Account in
+Panel…** in an account's macOS menu submenu and copyable terminal restart
 commands), renders mode/device-appropriate sign-in actions independently alongside
 retained active, ended, or rejected historical quota without discarding cached
 readings or provenance, folds top help and manual CLI footnotes into disclosures, keeps
@@ -747,8 +759,7 @@ prior login/plan observations. Earlier quota is invalidated. Authentication may
 differ from a terminal; identity is not verified. No provider call, login,
 default change, route or loop-control write is part of this action. Quota read
 remains a separate review afterward; the review's result offers **Refresh
-quota now…** as that next step. The native menu points to Accounts via
-its **Open looptender Panel** item; reviewing a selection there needs a panel started with `looptender panel --allow-changes`.
+quota now…** as that next step. The native menu opens Studio with changes allowed via **Open Studio** (or an account submenu's **Manage Account in Panel…**); from a terminal, reviewing a selection needs a panel started with `looptender panel --allow-changes`.
 
 The additive `accountSelectionReview` served capability advertises this action.
 Session/origin-protected `api/v1/account-selections/ID/prepare` and `/confirm`

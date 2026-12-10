@@ -11,7 +11,6 @@ var proposeNow = time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)
 
 func proposeSpan(d time.Duration) string { return d.String() }
 
-// reported is a reading BB did not mark as an estimate, taken a minute ago.
 func reported(used, window int64) *Reading {
 	f := false
 	return &Reading{UsedTokens: used, WindowTokens: window, Estimated: &f, At: proposeNow.Add(-time.Minute)}
@@ -19,7 +18,6 @@ func reported(used, window int64) *Reading {
 
 func tokens(n int64) *int64 { return &n }
 
-// One row per rule. Each row fails if the rule it names is removed.
 func TestPropose(t *testing.T) {
 	yes, earlier := true, proposeNow.Add(-time.Hour)
 	estimated := reported(360_000, 1_000_000)
@@ -114,9 +112,6 @@ func TestPropose(t *testing.T) {
 	}
 }
 
-// A run of readings proposes once per crossing: the first reading at or
-// above proposes, the next ones do not, and only a reading at or below the
-// re-arm level lets a later crossing propose again.
 func TestProposeOncePerCrossing(t *testing.T) {
 	var crossing *Crossing
 	var got []bool
@@ -133,7 +128,6 @@ func TestProposeOncePerCrossing(t *testing.T) {
 	}
 }
 
-// The re-arm level is 10% under the threshold.
 func TestRearmLevel(t *testing.T) {
 	for threshold, want := range map[int64]int64{350_000: 315_000, 20_000: 18_000, 100_000_000: 90_000_000} {
 		if got := RearmLevel(threshold); got != want {

@@ -8,34 +8,12 @@ import (
 	"strings"
 )
 
-// AntigravityACPCheckpoint is minimal evidence for the caller's private durable
-// record. BeforePrompt reserves an attempt, not proof it was delivered. NeedsUser
-// requires a hold; it never grants permission. The caller must bind this record
-// to its own target/turn identity and return only after durable persistence.
-// Fields assert evidence, never clear it: false fields must preserve earlier
-// reservations and holds. The callback must not discard a previous checkpoint.
 type AntigravityACPCheckpoint struct {
 	SessionID    string
 	BeforePrompt bool
 	NeedsUser    bool
 }
 
-// ExchangeAntigravityACP drives one prompt over an exclusively owned ACP v1
-// stream. It creates no process, closes neither stream, and registers no adapter.
-// The checkpoint callback is required before the prompt and before every set of
-// permission cancellation/reply frames. No write, prompt or checkpoint is retried.
-//
-// Framing and retained evidence are size/count bounded, not wall-time bounded.
-// There are no I/O goroutines. Context is checked between operations; callers
-// must arrange deadlines or close their own transport to interrupt blocked reads,
-// writes or checkpoint callbacks. The connection is not reusable by this API:
-// buffered bytes beyond the terminal prompt response may have been read ahead.
-// The caller must close/terminate its transport on failure; no failed exchange
-// may be replayed automatically. Returning turn evidence does not prove process
-// exit or task completion.
-//
-// This is an internal transport foundation. No durable storage implementation,
-// owned process lifecycle, question handoff or unattended eligibility is supplied.
 func ExchangeAntigravityACP(ctx context.Context, r io.Reader, w io.Writer, saved, cwd, prompt string, checkpoint func(context.Context, AntigravityACPCheckpoint) error) (AntigravityACPOutcome, error) {
 	g, err := NewAntigravityACPGate(saved)
 	if err != nil {
@@ -43,7 +21,6 @@ func ExchangeAntigravityACP(ctx context.Context, r io.Reader, w io.Writer, saved
 	}
 	fail := func(stage string) (AntigravityACPOutcome, error) {
 		_ = g.fail()
-		// Never expose reader, writer, callback or provider error text.
 		if stage == "cancelled" {
 			return g.Outcome(), errors.New("acp: exchange cancelled")
 		}
@@ -52,8 +29,6 @@ func ExchangeAntigravityACP(ctx context.Context, r io.Reader, w io.Writer, saved
 	if ctx == nil || r == nil || w == nil || checkpoint == nil {
 		return fail("configuration")
 	}
-	// Validate local inputs before writing even initialization or creating a remote
-	// session. For a new session, reserve the largest encoded bounded ID overhead.
 	if _, err := acpOpenSessionFrame(saved, cwd); err != nil {
 		return fail("configuration")
 	}
@@ -110,8 +85,6 @@ func ExchangeAntigravityACP(ctx context.Context, r io.Reader, w io.Writer, saved
 			return fail("protocol")
 		}
 		if len(outgoing) > 0 {
-			// Gate output can only be permission cancellation/replies. Persist the hold
-			// before even the cancellation notification can leave this process.
 			if !g.out.NeedsUser {
 				return fail("protocol")
 			}
@@ -150,9 +123,6 @@ func ExchangeAntigravityACP(ctx context.Context, r io.Reader, w io.Writer, saved
 	}
 }
 
-// readAntigravityACPFrame requires LF even for the last frame. EOF without LF
-// is truncated evidence. ReadSlice bounds its own buffer; fragments are copied
-// only within the remaining per-frame/connection allowance.
 func readAntigravityACPFrame(ctx context.Context, r *bufio.Reader, limit int) ([]byte, error) {
 	if limit <= 0 {
 		return nil, errors.New("acp: frame limit")

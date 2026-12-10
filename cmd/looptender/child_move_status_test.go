@@ -12,7 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// status shows the child move in counts, never the children's IDs.
 func TestStatusShowsTheChildMove(t *testing.T) {
 	f := newDoctorFixture(t)
 	cfg, err := config.Load(f.config)
@@ -39,8 +38,6 @@ func TestStatusShowsTheChildMove(t *testing.T) {
 	}
 	out.Reset()
 	status(env{context.Background(), &out, &out}, cfg, now, true, defaultStaleAfter)
-	// The summary is counts only. (The raw state record under "state" is
-	// the private state.json, as for the created threads.)
 	var v struct {
 		ChildMove json.RawMessage `json:"childMove"`
 	}

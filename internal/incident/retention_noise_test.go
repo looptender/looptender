@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-// memJournal applies the journal's own add path without a file write per
-// record; flush stores the result so it is checked by the real loader.
 type memJournal struct{ j Journal }
 
 func newMemJournal() *memJournal {
@@ -45,15 +43,12 @@ func hasSequence(j Journal, seq uint64) bool {
 	return false
 }
 
-// After a handoff, the primary fails its exact switch-back probe every 30
-// minutes for weeks. Each attempt is a wake on the fallback and stays its own
-// record, but none of them may evict the handoff.
 func TestFailedSwitchBackProbesCannotEvictTheHandoff(t *testing.T) {
 	m := newMemJournal()
 	primary, fallback := TargetKey("primary"), TargetKey("fictional-fallback")
 	move := retentionTick(0)
 	move.Action, move.TargetKeyAfter, move.Cause = "handoff", fallback, "other"
-	m.add(t, move) // 1
+	m.add(t, move)
 	for i := 1; i <= 1000; i++ {
 		r := retentionTick(i * 3)
 		r.TargetKey, r.TargetKeyAfter, r.Action, r.Cause = fallback, fallback, "wake", "idle"
@@ -71,14 +66,11 @@ func TestFailedSwitchBackProbesCannotEvictTheHandoff(t *testing.T) {
 	}
 }
 
-// A retarget, then a limit wait with no confirmed fallback while the fallback
-// fails its scheduled probe on every probe interval. The first failure is an
-// event; identical repeats are folded, at any probe interval.
 func TestRepeatedFailedScheduledProbesFoldIntoTheWait(t *testing.T) {
 	for _, every := range []int{24, 6, 1} {
 		m := newMemJournal()
-		m.add(t, Record{Kind: "retarget", CheckStartedAt: retentionStart.Add(-time.Hour), TargetKey: TargetKey("fictional-fallback"), TargetKeyAfter: TargetKey("primary")}) // 1
-		const checks = 1440                                                                                                                                                  // ten days at ten-minute checks
+		m.add(t, Record{Kind: "retarget", CheckStartedAt: retentionStart.Add(-time.Hour), TargetKey: TargetKey("fictional-fallback"), TargetKeyAfter: TargetKey("primary")})
+		const checks = 1440
 		for i := 0; i < checks; i++ {
 			r := retentionTick(i)
 			r.Cause, r.Observation = "limit_no_fallback", Observation{Availability: "observed", State: "error", ErrorClass: "rate_limit"}
@@ -91,7 +83,6 @@ func TestRepeatedFailedScheduledProbesFoldIntoTheWait(t *testing.T) {
 		if !hasSequence(j, 1) || j.Dropped != 0 || len(j.Records) > 6 {
 			t.Fatalf("every %d: %d records, dropped %d, first %d", every, len(j.Records), j.Dropped, j.Records[0].Sequence)
 		}
-		// The first failed probe stands as its own record with its result.
 		first := uint64(every + 1)
 		if !hasSequence(j, first) {
 			t.Fatalf("every %d: the first failed probe (#%d) was folded", every, first)
@@ -103,7 +94,6 @@ func TestRepeatedFailedScheduledProbesFoldIntoTheWait(t *testing.T) {
 	}
 }
 
-// A probe result that differs from the run's first record is news.
 func TestAChangedProbeResultEndsTheRun(t *testing.T) {
 	dir := t.TempDir()
 	n := 0
@@ -115,23 +105,23 @@ func TestAChangedProbeResultEndsTheRun(t *testing.T) {
 		}
 		mustAppend(t, dir, r)
 	}
-	add("", false, "")                      // 1
-	add("", false, "")                      // 2
-	add("fictional-a", true, "")            // 3 a's first result in the run: kept
-	add("", false, "")                      // 4
-	add("fictional-a", false, "auth")       // 5 first failure: kept
-	add("", false, "")                      // 6 folded
-	add("fictional-a", false, "auth")       // 7 same failure: folded
-	add("", false, "")                      // 8
-	add("fictional-a", false, "rate_limit") // 9 a different class: kept
-	add("", false, "")                      // 10
-	add("fictional-b", false, "rate_limit") // 11 another candidate: kept
-	add("", false, "")                      // 12
-	add("fictional-b", true, "")            // 13 recovered: kept
-	add("", false, "")                      // 14 folded
-	add("", false, "")                      // 15 folded
-	add("fictional-b", true, "")            // 16 same pass: folded
-	add("", false, "")                      // 17
+	add("", false, "")
+	add("", false, "")
+	add("fictional-a", true, "")
+	add("", false, "")
+	add("fictional-a", false, "auth")
+	add("", false, "")
+	add("fictional-a", false, "auth")
+	add("", false, "")
+	add("fictional-a", false, "rate_limit")
+	add("", false, "")
+	add("fictional-b", false, "rate_limit")
+	add("", false, "")
+	add("fictional-b", true, "")
+	add("", false, "")
+	add("", false, "")
+	add("fictional-b", true, "")
+	add("", false, "")
 	j := loadAccounted(t, dir)
 	var got []uint64
 	for _, r := range j.Records {
@@ -154,8 +144,6 @@ func TestAChangedProbeResultEndsTheRun(t *testing.T) {
 	}
 }
 
-// When the record that showed a candidate failing has been pruned, its next
-// result is not assumed to be a repeat: a recovery stays visible.
 func TestARecoveryIsKeptAfterItsFailureRecordIsPruned(t *testing.T) {
 	m := newMemJournal()
 	probe := func(n int, ok bool) {
@@ -166,17 +154,16 @@ func TestARecoveryIsKeptAfterItsFailureRecordIsPruned(t *testing.T) {
 		m.add(t, r)
 	}
 	for n := 0; n < 8; n++ {
-		probe(n, false) // 1, 2 (first failure), then folded into 8
+		probe(n, false)
 	}
 	if len(m.j.Records) != 3 || m.j.Records[1].Sequence != 2 || m.j.Records[2].Collapsed.FailedProbes != 2 {
 		t.Fatalf("%+v", m.j.Records)
 	}
-	// Retention removes the run's first check and the first-failure record.
 	if !m.j.dropOldest(TierRoutine) || !m.j.dropOldest(TierCondition) || len(m.j.Records) != 1 {
 		t.Fatalf("%+v", m.j.Records)
 	}
 	probe(8, true)
-	probe(9, true) // the candidate passes: nothing retained says it was failing
+	probe(9, true)
 	probe(10, true)
 	j := m.flush(t)
 	var recovery *Record
@@ -207,19 +194,17 @@ func TestCollapsedSpanSurvivesAClockRollback(t *testing.T) {
 func TestCollapsingContinuesAfterTheRunsFirstRecordIsPruned(t *testing.T) {
 	m := newMemJournal()
 	for i := 0; i < 5; i++ {
-		m.add(t, retentionTick(i)) // 1 and 5 retained, three folded
+		m.add(t, retentionTick(i))
 	}
 	if !m.j.dropOldest(TierRoutine) || len(m.j.Records) != 1 || m.j.Records[0].Sequence != 5 {
 		t.Fatalf("%+v", m.j.Records)
 	}
-	// The run's surviving summary is not a first record to fold into, and
-	// stays as it is; the run goes on from it.
-	m.add(t, retentionTick(5)) // 6
+	m.add(t, retentionTick(5))
 	if len(m.j.Records) != 2 || m.j.Records[1].Collapsed != nil {
 		t.Fatalf("%+v", m.j.Records)
 	}
-	m.add(t, retentionTick(6)) // 7 folds 6
-	m.add(t, retentionTick(7)) // 8 folds 7
+	m.add(t, retentionTick(6))
+	m.add(t, retentionTick(7))
 	j := m.flush(t)
 	if len(j.Records) != 2 || j.Records[0].Sequence != 5 || j.Records[0].Collapsed.Count != 3 || j.Records[1].Sequence != 8 || j.Records[1].Collapsed.Count != 2 {
 		t.Fatalf("%+v", j.Records)
@@ -263,8 +248,6 @@ func TestSummaryOnANonRepeatableCheckIsRefused(t *testing.T) {
 	}
 }
 
-// A schema-5 journal of checks that cannot collapse keeps them all: tiers
-// borrow unused room, and the upgrade prunes only what the total bound needs.
 func TestUpgradeDoesNotPruneAlternatingLegacyChecksInBulk(t *testing.T) {
 	dir := t.TempDir()
 	old := Journal{SchemaVersion: 5, NextSequence: 257, Records: []Record{}}
@@ -287,8 +270,6 @@ func TestUpgradeDoesNotPruneAlternatingLegacyChecksInBulk(t *testing.T) {
 	}
 }
 
-// The check that detects a long limit wait is an event: it is never folded,
-// and its marker survives only as a known value on a tick.
 func TestLimitWaitReportMarkerIsKeptOutOfCollapsedRuns(t *testing.T) {
 	m := newMemJournal()
 	for i, mark := range []string{"", "", "", "requested", "", "", "PRIVATE_MARKER", ""} {
@@ -301,7 +282,6 @@ func TestLimitWaitReportMarkerIsKeptOutOfCollapsedRuns(t *testing.T) {
 	for _, r := range j.Records {
 		got = append(got, r.Sequence)
 	}
-	// 1..3 collapse to 1,3; 4 is the report; 5..8 collapse to 5,8 (the unknown marker is not a report).
 	if len(got) != 5 || got[0] != 1 || got[1] != 3 || got[2] != 4 || got[3] != 5 || got[4] != 8 {
 		t.Fatalf("%v", got)
 	}
@@ -315,8 +295,6 @@ func TestLimitWaitReportMarkerIsKeptOutOfCollapsedRuns(t *testing.T) {
 	}
 }
 
-// A schema-6 journal is already tiered and collapsed. Upgrading it keeps its
-// accounting exactly and cannot claim a report an older build never made.
 func TestSchemaSixUpgradeKeepsAccounting(t *testing.T) {
 	m := newMemJournal()
 	for i := 0; i < 300; i++ {
@@ -346,8 +324,6 @@ func TestSchemaSixUpgradeKeepsAccounting(t *testing.T) {
 	}
 }
 
-// The turn-retry marker is a fixed vocabulary on ticks only, and a journal
-// written before it existed cannot claim one.
 func TestTurnRetryMarkerIsTypedAndAbsentFromOlderJournals(t *testing.T) {
 	for in, want := range map[string]string{"retried": "retried", "queued": "queued", "nothing_to_retry": "nothing_to_retry", "already_queued": "already_queued", "refused": "refused", "unsupported": "unsupported", "": "none", "PRIVATE_MARKER": "none"} {
 		r := retentionTick(0)
@@ -379,9 +355,6 @@ func TestTurnRetryMarkerIsTypedAndAbsentFromOlderJournals(t *testing.T) {
 	}
 }
 
-// Lane work is counts on ticks only. A check that did any is not collapsed
-// into its neighbours and is kept in the condition tier, and a journal
-// written before lane recovery existed cannot claim any.
 func TestLaneWorkIsCountsOnlyAndAbsentFromOlderJournals(t *testing.T) {
 	r := retentionTick(0)
 	r.Lanes = LaneWork{Retried: 2, GivenUp: -1, Deferred: 3}

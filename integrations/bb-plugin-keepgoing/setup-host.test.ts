@@ -7,12 +7,8 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { firstErrorLine, setupOnHost, commandOnHost, standardRoutesOnHost, execute, type Execute } from "./setup-host.ts";
 
-// Every code the CLI's succession guard gives (control.SuccessionHold),
-// written out here so dropping one from the plugin fails these tests.
 const guardHoldCodes = ["unavailable", "restricted", "refused", "refusal_unrecovered", "unknown_outcome", "error", "deadline", "send_limit", "no_progress", "pending_transfer", "stopped", "paused", "completed", "waiting", "awaiting_person", "hold_origin_unknown"] as const;
 
-// The plan from a setup that keepgoing did not refuse.
-// A result the plugin must not accept: setup rejects it, or reports that the command failed.
 async function failsClosed(p: Promise<unknown>, expect?: (r: unknown) => boolean): Promise<void> {
   let r: unknown;
   try { r = await p; } catch { return; }
@@ -41,8 +37,6 @@ test("host setup uses stdin, fixed flags and verified CLI output", async () => {
     await failsClosed(setupOnHost(input, undefined, run));
     reply.primary.agent.bbThread = target.threadId; reply.schemaVersion = 99;
     await failsClosed(setupOnHost(input, undefined, run));
-    // A CLI that writes the configuration under its current name, and one
-    // from before the rename, are both accepted; no other name is.
     reply.schemaVersion = 1;
     for (const name of ["looptender.yaml", "keepgoing.yaml"]) {
       reply.configPath = join(root, "outside", name);
@@ -75,7 +69,6 @@ test("loop-wide bounds travel as fixed flags and must come back in the CLI's own
     await assert.rejects(setupOnHost(input, undefined, run), /loop-wide limits/);
     delete limits.maxSends; delete limits.noProgressTimeout;
     await assert.rejects(setupOnHost(input, undefined, run), /loop-wide limits/, "a CLI that ignores the flags is not accepted as bounded");
-    // Without requested bounds no flag is added.
     await setupOnHost({ ...input, bounds: undefined }, undefined, async (_bin, args) => { assert.ok(!args.includes("--max-sends")); return { code: 0, data: reply }; });
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -88,13 +81,9 @@ test("keepgoing's structured refusal comes back as a code and a loop name, never
     const refusal = { schemaVersion: 1, outcome: "refused", refusal: { code: "second_loop_on_session", otherLoop: "other-loop" } };
     const r = await setupOnHost(input, undefined, async () => ({ code: 1, data: refusal }));
     assert.deepEqual(r, { refused: { code: "second_loop_on_session", otherLoop: "other-loop" } });
-    // Other fields the CLI may add, such as the other loop's configuration path, are dropped.
     const extra = await setupOnHost(input, undefined, async () => ({ code: 1, data: { ...refusal, refusal: { ...refusal.refusal, configPath: "/private/other/keepgoing.yaml" } } }));
     assert.deepEqual(extra, { refused: { code: "second_loop_on_session", otherLoop: "other-loop" } });
     assert.ok(!JSON.stringify(extra).includes("/private"));
-    // A name that is not a loop name, an
-    // unknown code, or a refusal reported with success is not believed: the
-    // ordinary failure stands, and nothing from the CLI is passed on.
     for (const data of [
       { ...refusal, refusal: { ...refusal.refusal, otherLoop: "/private/other/keepgoing.yaml" } },
       { ...refusal, refusal: { ...refusal.refusal, otherLoop: "Other Loop" } },
@@ -146,7 +135,6 @@ test("real local subprocess receives stdin and errors are withheld", async () =>
   assert.deepEqual(r, { code: 0, data: { bytes: 14, thread: "thr_example" }, emptyStdout: false, timedOut: false, stderr: "" });
   const bad = await execute(process.execPath, ["-e", "process.stderr.write('fictional-secret');process.exit(1)"], "", "thr_example");
   assert.deepEqual(bad, { code: 1, data: null, emptyStdout: true, timedOut: false, stderr: "fictional-secret" });
-  // The real exit code, so a usage error (2) can be told from a failure (1).
   const usage = await execute(process.execPath, ["-e", "process.exit(2)"], "", "thr_example");
   assert.deepEqual(usage, { code: 2, data: null, emptyStdout: true, timedOut: false, stderr: "" });
   const large = await execute(process.execPath, ["-e", "process.stdout.write('x'.repeat(2**21))"], "", "thr_example");
@@ -190,17 +178,14 @@ test("built CLI creates the goal through the host contract without running BB", 
   try {
     const project = join(root, "café 项目"); const bins = join(root, "bin"); const destination = join(root, "private-loop");
     await mkdir(project); await mkdir(bins);
-    // A discovered executable is enough for init. Executing this stand-in is a
-    // test failure, not a provider status response or a real model invocation.
     const trap = join(root, "unexpected-provider-call");
     await writeFile(join(bins, "bb"), `#!/bin/sh\nprintf called > '${trap}'\nexit 1\n`, { mode: 0o700 });
     const env = { ...process.env, PATH: bins + delimiter + process.env.PATH, LOOPTENDER_REGISTRY_DIR: join(root, "registry"), GIT_AUTHOR_NAME: "Example", GIT_AUTHOR_EMAIL: "example@example.com", GIT_COMMITTER_NAME: "Example", GIT_COMMITTER_EMAIL: "example@example.com" };
     await exec("git", ["init", "-q", project], { env });
     await exec("git", ["-C", project, "-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + join(root, "no-hooks"), "commit", "--allow-empty", "-qm", "test: initialize fixture"], { env });
-    // Scope the host's normal OS-default setup destination to this fixture.
     const run: Execute = (bin, args, input, threadId) => new Promise(resolve => {
       const child = execFile(bin, [...args, "--directory", destination], { env: { ...env, BB_THREAD_ID: threadId }, timeout: 20_000, maxBuffer: 1 << 20 }, (error, stdout) => {
-        let data: unknown = null; try { data = JSON.parse(stdout); } catch { /* failure remains unavailable */ }
+        let data: unknown = null; try { data = JSON.parse(stdout); } catch { }
         resolve({ code: error ? 1 : 0, data });
       });
       child.stdin?.on("error", () => {}); child.stdin?.end(input);
@@ -211,12 +196,8 @@ test("built CLI creates the goal through the host contract without running BB", 
     await assert.rejects(access(destination));
     const created = planned(await setupOnHost({ ...input, dryRun: false }, undefined, run));
     assert.deepEqual(created.plan, preview.plan);
-    // This build advertises that its start accepts --json.
     assert.equal(preview.plan.startJson, true); assert.equal(created.plan.startJson, true);
-    // The real CLI accepts the bounds flags, reports them, and writes them.
     assert.equal(created.plan.limits.maxSends, 40); assert.equal(created.plan.limits.noProgressTimeout, "24h0m0s");
-    // The file the CLI reports it wrote: looptender.yaml from a build after
-    // v0.2.0, keepgoing.yaml from one before.
     assert.equal(created.plan.configPath, join(destination, "looptender.yaml"));
     const config = await readFile(created.plan.configPath, "utf8");
     assert.match(config, /max_sends: 40/); assert.match(config, /no_progress_timeout: 24h/);
@@ -269,7 +250,6 @@ test("following the standard list passes --routes standard and keeps only id, mo
     const r = planned(await setupOnHost(input, undefined, run));
     assert.deepEqual(sent.slice(-5), ["--task-file", "-", "--routes", "standard", "--dry-run"]);
     assert.deepEqual(r.plan.routes, { list: "standard", handoffOn: "rate_limit", apply: [{ id: "codex-large", model: "example-large", group: "codex-large" }] });
-    // A following setup accepts the current CLI name and the legacy name.
     for (const filename of ["looptender.yaml", "keepgoing.yaml"]) {
       reply.configPath = join(root, "outside", filename);
       const accepted = planned(await setupOnHost(input, undefined, run));
@@ -281,15 +261,10 @@ test("following the standard list passes --routes standard and keeps only id, mo
     reply.configPath = join(root, "outside", "looptender.yaml");
     assert.ok(!JSON.stringify(r.plan).includes("/private/fictional/workdir"), "no path crosses back");
     assert.ok(!JSON.stringify(r.plan).includes("explicit_directory"));
-    // What was asked for must come back: routes, at least one, and handoff on.
     await failsClosed(setupOnHost(input, undefined, async () => ({ code: 0, data: { ...reply, routes: "none" } })));
     await failsClosed(setupOnHost(input, undefined, async () => ({ code: 0, data: { ...reply, limits: { ...(reply.limits as object), failoverOn: [] } } })));
-    // None applies after all: said plainly, not as a failure.
     assert.deepEqual(await setupOnHost(input, undefined, async () => ({ code: 0, data: { ...reply, fallbacks: [] } })), { noRoutes: true });
-    // A build that lists routes with `can` but has no init --routes refuses
-    // the flag: the checked preview fails closed.
     await failsClosed(setupOnHost(input, undefined, async () => ({ code: 2, data: null })));
-    // And a setup that does not follow the list may not come back following it.
     const { followStandard: _f, ...plain } = input;
     await failsClosed(setupOnHost(plain, undefined, run));
   } finally { await rm(root, { recursive: true, force: true }); }
@@ -313,7 +288,7 @@ test("built CLI follows the standard route list through the host contract", { sk
     const run: Execute = (bin, args, input, threadId) => new Promise(resolve => {
       const extra = args[0] === "init" ? ["--directory", destination] : [];
       const child = execFile(bin, [...args, ...extra], { env: { ...env, BB_THREAD_ID: threadId }, timeout: 20_000, maxBuffer: 1 << 20 }, (error, stdout) => {
-        let data: unknown = null; try { data = JSON.parse(stdout); } catch { /* unavailable */ }
+        let data: unknown = null; try { data = JSON.parse(stdout); } catch { }
         resolve({ code: error ? 1 : 0, data });
       });
       child.stdin?.on("error", () => {}); child.stdin?.end(input);
@@ -353,7 +328,6 @@ test("a takeover travels as provider and model flags and must come back in the C
     const at = seen.indexOf("--new-thread-provider");
     assert.deepEqual(seen.slice(at, at + 4), ["--new-thread-provider", "claude-code", "--new-thread-model", "example-claude-model"]);
     assert.equal(chosen.plan.takeover?.provider, "claude-code"); assert.match(chosen.plan.takeover?.text ?? "", /takes over/);
-    // A report with another provider, or none at all, is refused.
     await failsClosed(setupOnHost({ ...input, takeover: { provider: "codex-other", model: "example-claude-model" } }, undefined, run));
     reply = offered;
     await failsClosed(setupOnHost({ ...input, takeover: { provider: "claude-code", model: "example-claude-model" } }, undefined, run));
@@ -374,14 +348,11 @@ test("detection is asked for with --detect-takeover, and an older CLI that refus
     const r = planned(await setupOnHost({ bin: "keepgoing", target, name: "example-loop", task: "Fictional private task", dryRun: true, takeover: "detect" }, undefined, old));
     assert.equal(seen.length, 2); assert.ok(seen[0].includes("--detect-takeover")); assert.ok(!seen[1].includes("--detect-takeover"));
     assert.equal(r.plan.takeoverOffer, undefined);
-    // Any other failure is not taken for a refusal of the flag.
     seen.length = 0;
     const failing: Execute = async (_bin, args) => { seen.push(args); return { code: 1, data: null, emptyStdout: true, timedOut: false }; };
     await failsClosed(setupOnHost({ bin: "keepgoing", target, name: "example-loop", task: "Fictional private task", dryRun: true, takeover: "detect" }, undefined, failing));
     assert.equal(seen.length, 1);
 
-    // When takeover is "none", --new-thread-provider none is passed (no --detect-takeover),
-    // and an older CLI that refuses it is retried without both flag tokens.
     seen.length = 0;
     const oldNone: Execute = async (_bin, args) => { seen.push(args); return args.includes("--new-thread-provider") ? { code: 2, data: null, emptyStdout: true, timedOut: false } : { code: 0, data: reply }; };
     const nonePlan = planned(await setupOnHost({ bin: "keepgoing", target, name: "example-loop", task: "Fictional private task", dryRun: true, takeover: "none" }, undefined, oldNone));
@@ -397,7 +368,6 @@ test("a failed command is reported as what happened: timed out, exited with a li
   const input = { bin: "keepgoing", target, name: "example-loop", task: "Fictional private task", dryRun: true };
   const run = (r: { code: number; data?: unknown; timedOut?: boolean; stderr?: string }): Execute => async () => ({ data: null, ...r });
   assert.deepEqual(await setupOnHost(input, undefined, run({ code: 1, timedOut: true })), { failed: { kind: "timeout", seconds: 20 } });
-  // Warnings come first on stderr; the line that says why it failed is the first that is not one.
   assert.deepEqual(await setupOnHost(input, undefined, run({ code: 1, stderr: "warning: loop other-loop (/p/other.yaml) is enabled\nwarning: single route\ninit: no usable provider\nmore" })), { failed: { kind: "exit", code: 1, line: "init: no usable provider" } });
   assert.deepEqual(await setupOnHost(input, undefined, run({ code: 2, stderr: "" })), { failed: { kind: "exit", code: 2 } });
   assert.deepEqual(await setupOnHost(input, undefined, run({ code: 1, stderr: "init: setup directory /p/example-loop already exists" })), { failed: { kind: "exists", line: "init: setup directory /p/example-loop already exists" } });
@@ -435,7 +405,6 @@ test("setupOnHost passes --succeeds without BB_THREAD_ID, records it as asked th
     assert.equal(seenThreads[0], "");
     const idx = seenArgs.indexOf("--succeeds");
     assert.ok(idx > 0 && seenArgs[idx + 1] === oldConfig);
-    // Recorded as asked through the plugin, never as a person's.
     assert.equal(seenArgs[seenArgs.indexOf("--succeeds-via") + 1], "bb-plugin");
     await setupOnHost({ bin: "keepgoing", target, name: "example-old-2", task: "Continue example", dryRun: false, succeeds: oldConfig, succeedsVia: "bb-plugin-form" }, undefined, run);
     assert.equal(seenArgs[seenArgs.indexOf("--succeeds-via") + 1], "bb-plugin-form");
@@ -471,7 +440,6 @@ test("continuationCandidatesOnHost lists and sorts same-project active loops fir
     assert.equal(res.candidates[0]!.archived, false);
     assert.equal(res.candidates[2]!.archived, true);
 
-    // When configPath is specified, only that loop is probed — never unrelated loops.
     const probed: string[][] = [];
     const trackingRun: Execute = async (bin, args, stdin, threadId, signal) => {
       probed.push(args);
@@ -502,7 +470,6 @@ test("startServiceOnHost installs user service + enables on macOS/Linux, and fal
   const { startServiceOnHost } = await import("./setup-host.ts");
   const record = { id: "record", threadId: "thr_example", environmentId: "env_example", projectId: "proj_example", hostId: "host_example", project: "/projects/example", provider: "codex", configPath: "/private/example/looptender.yaml", loop: "example-loop" };
 
-  // 1. Supported platform: service install + enable + registry add
   const seen: string[][] = [];
   const res = await startServiceOnHost({ bin: "keepgoing", record, enable: true, json: true }, undefined, async (_bin, args, _in, thread) => {
     assert.equal(thread, record.threadId);
@@ -517,7 +484,6 @@ test("startServiceOnHost installs user service + enables on macOS/Linux, and fal
   assert.deepEqual(res.data, { schemaVersion: 1, outcome: "started" });
   assert.deepEqual(seen.map(a => a[0]), ["service", "enable", "registry"]);
 
-  // 2. Unsupported platform (e.g. Windows): falls back cleanly to start --background
   const fallbackSeen: string[][] = [];
   const fb = await startServiceOnHost({ bin: "keepgoing", record, enable: true, json: true }, undefined, async (_bin, args) => {
     fallbackSeen.push(args);
@@ -530,7 +496,6 @@ test("startServiceOnHost installs user service + enables on macOS/Linux, and fal
   assert.equal(fb.method, "background");
   assert.deepEqual(fallbackSeen.map(a => a[0]), ["service", "start", "registry"]);
 
-  // 3. Ownership / preflight failure on service install: fails closed without enabling or falling back
   const failSeen: string[][] = [];
   const failed = await startServiceOnHost({ bin: "keepgoing", record, enable: true, json: true }, undefined, async (_bin, args) => {
     failSeen.push(args);
@@ -539,7 +504,6 @@ test("startServiceOnHost installs user service + enables on macOS/Linux, and fal
   assert.equal(failed.code, 1);
   assert.deepEqual(failSeen.map(a => a[0]), ["service"]);
 
-  // 4. enable: false (Start checks on already-enabled loop) skips enable
   const checksSeen: string[][] = [];
   const checks = await startServiceOnHost({ bin: "keepgoing", record, enable: false }, undefined, async (_bin, args) => {
     checksSeen.push(args);
@@ -550,7 +514,6 @@ test("startServiceOnHost installs user service + enables on macOS/Linux, and fal
   assert.equal(checks.code, 0);
   assert.deepEqual(checksSeen.map(a => a[0]), ["service", "registry"]);
 
-  // 5. already recorded with no responding daemon: removes and reinstalls cleanly
   const reSeen: string[][] = [];
   let installAttempts = 0;
   const re = await startServiceOnHost({ bin: "keepgoing", record, enable: false }, undefined, async (_bin, args) => {
@@ -570,7 +533,6 @@ test("startServiceOnHost installs user service + enables on macOS/Linux, and fal
   assert.equal(re.method, "service");
   assert.deepEqual(reSeen, [["service", "install"], ["status", "--json"], ["service", "remove"], ["service", "install"], ["registry", "reconcile"]]);
 
-  // 6. already recorded with responsive daemon: does not remove
   const liveSeen: string[][] = [];
   const live = await startServiceOnHost({ bin: "keepgoing", record, enable: false }, undefined, async (_bin, args) => {
     liveSeen.push([args[0]!, args[1] ?? ""]);
@@ -581,7 +543,6 @@ test("startServiceOnHost installs user service + enables on macOS/Linux, and fal
   assert.equal(live.code, 1);
   assert.deepEqual(liveSeen, [["service", "install"], ["status", "--json"]]);
 
-  // 6b. already recorded when status --json fails: fails closed without removing
   const errSeen: string[][] = [];
   const statusErr = await startServiceOnHost({ bin: "keepgoing", record, enable: false }, undefined, async (_bin, args) => {
     errSeen.push([args[0]!, args[1] ?? ""]);
@@ -592,7 +553,6 @@ test("startServiceOnHost installs user service + enables on macOS/Linux, and fal
   assert.equal(statusErr.code, 1);
   assert.deepEqual(errSeen, [["service", "install"], ["status", "--json"]]);
 
-  // 7. enable failure rolls back by calling service remove
   const rbSeen: string[][] = [];
   const rb = await startServiceOnHost({ bin: "keepgoing", record, enable: true }, undefined, async (_bin, args) => {
     rbSeen.push([args[0]!, args[1] ?? ""]);
@@ -621,7 +581,7 @@ test("built CLI and plugin agree at the 1 MiB UTF-8 stdin boundary without invok
     const run: Execute = (bin, args, input, threadId) => new Promise(resolve => {
       called++;
       const child = execFile(bin, [...args, "--directory", destination], { env: { ...env, BB_THREAD_ID: threadId }, timeout: 20_000, maxBuffer: 1 << 20 }, (error, stdout, stderr) => {
-        let data: unknown = null; try { data = JSON.parse(stdout); } catch { /* unavailable */ }
+        let data: unknown = null; try { data = JSON.parse(stdout); } catch { }
         resolve({ code: error ? 1 : 0, data, stderr });
       });
       child.stdin?.on("error", () => {}); child.stdin?.end(input);
@@ -658,10 +618,8 @@ test("a refusal to continue a held loop comes back as its code, loop and hold; t
       assert.deepEqual(r, { refused: { code: "predecessor_held", otherLoop: "example-prev", successionHold } });
       assert.ok(!JSON.stringify(r).includes("/private"));
     }
-    // A code from a newer looptender is still a refusal, not a failed setup.
     const unknown = await setupOnHost(input, undefined, async () => ({ code: 1, data: { schemaVersion: 1, outcome: "refused", refusal: { code: "predecessor_held", otherLoop: "example-prev", successionHold: "example_future_hold" } } }));
     assert.deepEqual(unknown, { refused: { code: "predecessor_held", otherLoop: "example-prev", successionHold: "example_future_hold" } });
-    // A code that is not code-shaped (text, a path) is not believed.
     for (const successionHold of ["Some Text", "/private/example", ""]) {
       const odd = await setupOnHost(input, undefined, async () => ({ code: 1, data: { schemaVersion: 1, outcome: "refused", refusal: { code: "predecessor_held", otherLoop: "example-prev", successionHold } } }));
       assert.ok(!("refused" in odd), successionHold);
@@ -695,27 +653,22 @@ test("a decisions record travels only as the person's choice, and must come back
     const plain = { bin: "keepgoing", target, name: "example-loop", task: "Fictional private task", dryRun: true };
     const continuing = { ...plain, succeeds: "/private/example-old/looptender.yaml" };
     const flags = () => seen.filter(a => a.includes("decisions-record") || a === path);
-    // Create: both flags, reported as created at that path.
     reply = { ...base, decisionsRecord: { path, source: "created" } };
     const created = planned(await setupOnHost({ ...plain, decisionsRecord: { path, create: true } }, undefined, run));
     assert.deepEqual(flags(), ["--decisions-record", path, "--create-decisions-record"]);
     assert.deepEqual(created.plan.decisionsRecord, { path, source: "created" });
-    // Name an existing file: one flag, reported as named.
     reply = { ...base, decisionsRecord: { path, source: "named" } };
     planned(await setupOnHost({ ...plain, decisionsRecord: { path, create: false } }, undefined, run));
     assert.deepEqual(flags(), ["--decisions-record", path]);
-    // Reported otherwise: not believed.
     for (const r of [{ path: "/private/example/other.md", source: "named" }, { path, source: "created" }, undefined]) {
       reply = { ...base, ...(r ? { decisionsRecord: r } : {}) };
       await failsClosed(setupOnHost({ ...plain, decisionsRecord: { path, create: false } }, undefined, run));
     }
-    // Decline a carried-over record: the flag, and nothing reported.
     reply = { ...base };
     planned(await setupOnHost({ ...continuing, decisionsRecord: "decline" }, undefined, run));
     assert.deepEqual(flags(), ["--no-decisions-record"]);
     reply = { ...base, decisionsRecord: { path, source: "inherited", from: "example-old" } };
     await failsClosed(setupOnHost({ ...continuing, decisionsRecord: "decline" }, undefined, run));
-    // Not chosen: no flag; a reported record is believed only when carried over.
     reply = { ...base };
     planned(await setupOnHost(plain, undefined, run));
     assert.deepEqual(flags(), []);
@@ -737,19 +690,16 @@ test("setupOnHost passes --display-name, verifies matching CLI JSON, and stays c
     const run: Execute = async (_bin, args) => { seen = args; return { code: 0, data: reply }; };
     const displayName = "Example · COORDINATOR (Antigravity)";
 
-    // Matching CLI JSON reports displayName.
     reply = { ...base, displayName };
     const ok = planned(await setupOnHost({ bin: "looptender", target, name: "example-coordinator", displayName, task: "Fictional task", dryRun: true }, undefined, run));
     assert.ok(seen.includes("--display-name"));
     assert.equal(seen[seen.indexOf("--display-name") + 1], displayName);
     assert.equal(ok.plan.displayName, displayName);
 
-    // Older CLI that omits displayName in JSON is still accepted.
     reply = { ...base };
     const older = planned(await setupOnHost({ bin: "looptender", target, name: "example-coordinator", displayName, task: "Fictional task", dryRun: true }, undefined, run));
     assert.equal(older.plan.displayName, undefined);
 
-    // Mismatched displayName in CLI JSON fails closed.
     reply = { ...base, displayName: "Wrong Name" };
     await failsClosed(setupOnHost({ bin: "looptender", target, name: "example-coordinator", displayName, task: "Fictional task", dryRun: true }, undefined, run));
   } finally { await rm(root, { recursive: true, force: true }); }

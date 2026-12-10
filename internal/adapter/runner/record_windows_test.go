@@ -11,8 +11,6 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-// A held delete-sharing reader must retain the old record without blocking
-// publication. This isolates run.json from wrapper startup and turn cleanup.
 func TestRunRecordReplacementWithHeldReader(t *testing.T) {
 	old := Record{StopKey: "previous-turn", PID: 0}
 	d := writeRecord(t, old)
@@ -48,7 +46,6 @@ func TestRunRecordRefusedReplacementPreservesPrior(t *testing.T) {
 	if err := d.saveRecord(old); err != nil {
 		t.Fatal(err)
 	}
-	// Model an older binary's reader, which does not share deletion.
 	held, err := os.Open(d.path("run.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -78,8 +75,6 @@ func TestPublishedRunRecordUnavailableDoesNotReadNeverRun(t *testing.T) {
 	if err := d.saveRecord(Record{StopKey: "previous-turn"}); err != nil {
 		t.Fatal(err)
 	}
-	// A published record's name can be unavailable during replacement. Its
-	// marker must prevent that from becoming evidence that no turn ever ran.
 	if err := os.Remove(d.path("run.json")); err != nil {
 		t.Fatal(err)
 	}

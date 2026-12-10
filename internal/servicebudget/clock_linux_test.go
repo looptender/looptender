@@ -28,7 +28,6 @@ type linuxClockIdentity struct {
 	current, children namespaceID
 }
 
-// Caller stays on one OS thread; anchors remain open until checked release.
 func linuxClockSnapshot() (id linuxClockIdentity, release func() error, err error) {
 	release = func() error { return nil }
 	link, e := os.Readlink("/proc/thread-self")
@@ -85,8 +84,6 @@ func linuxClockSnapshot() (id linuxClockIdentity, release func() error, err erro
 		return id, release, errors.New("current and children time namespaces differ")
 	}
 	id.current, id.children = pair.current, pair.children
-	// Independently open the top-level mount-coordinate TID paths and compare
-	// kernel descriptor identities with the production thread-self handles.
 	for _, v := range []struct {
 		name string
 		want namespaceID
@@ -116,8 +113,6 @@ func linuxNativeTicks() (int64, error) {
 	return nanos(ts.Sec, ts.Nsec)
 }
 
-// Only prerequisite acquisition may be unavailable outside CI. Once admitted,
-// real ReadClock/identity/bounds/cleanup failure is a test failure everywhere.
 func linuxRequireClock(t *testing.T) {
 	t.Helper()
 	runtime.LockOSThread()
@@ -200,8 +195,6 @@ type linuxClockReceipt struct {
 	NonLeader bool   `json:"nonLeader"`
 }
 
-// A child can pin a leader while one worker samples another thread. The parent
-// owns the whole process, bounding this worker without a parent-side IO worker.
 func linuxChildSample() (linuxClockReceipt, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -267,7 +260,6 @@ func TestLinuxNativeClockCrossProcess(t *testing.T) {
 		}
 		childCtx, stop := context.WithTimeout(ctx, 10*time.Second)
 		cmd := exec.CommandContext(childCtx, exe, "-test.run=^TestLinuxNativeClockCrossProcess$", "-servicebudget-native-clock-child", "-test.timeout=8s")
-		// No credentials/account/provider environment is needed or copied.
 		cmd.Env = []string{"LOOPTENDER_TEST_LINUX_CLOCK_REQUIRED=1", "GOMAXPROCS=2"}
 		var stdout, stderr linuxClockOutput
 		cmd.Stdout = &stdout
@@ -281,7 +273,6 @@ func TestLinuxNativeClockCrossProcess(t *testing.T) {
 			t.Fatal("native after bracket failed")
 		}
 		if runErr != nil || expired || stdout.overflow || stderr.overflow {
-			// Keep diagnostic failure text, without exposing receipt PID/domain.
 			var diagnostics []string
 			for _, line := range strings.Split(stdout.b.String(), "\n") {
 				if !strings.HasPrefix(line, "CLOCK-RECEIPT ") {
@@ -310,7 +301,6 @@ func TestLinuxNativeClockCrossProcess(t *testing.T) {
 }
 func TestLinuxNativeClockReadFailures(t *testing.T) {
 	var ts unix.Timespec
-	// Positive INT_MAX cannot name a table clock; negative IDs encode CPU clocks.
 	nativeErr := unix.ClockGettime(1<<31-1, &ts)
 	if !errors.Is(nativeErr, unix.EINVAL) {
 		t.Fatal("invalid native clock did not return EINVAL")

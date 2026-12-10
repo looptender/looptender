@@ -18,8 +18,6 @@ func TestTickTimeoutDefaultsAndBounds(t *testing.T) {
 		if err != nil || cfg.Loop.TickTimeout.Duration != want {
 			t.Fatalf("%s: %v", value, err)
 		}
-		// A check may take tick_timeout plus 90s; above 3m15s that no longer
-		// leaves a margin under a five-minute scheduler timeout.
 		if warned := cfg.Loop.TickTimeoutWarning() != ""; warned != (want > 195*time.Second) {
 			t.Fatalf("%s: warning=%t", value, warned)
 		}
@@ -31,9 +29,6 @@ func TestTickTimeoutDefaultsAndBounds(t *testing.T) {
 	}
 }
 
-// tick_timeout must leave room for one whole scheduled probe. An omitted
-// value grows to fit a long probe timeout, so existing files keep loading;
-// an explicit value that is too short is rejected with both numbers named.
 func TestTickTimeoutMustFitOneScheduledProbe(t *testing.T) {
 	load := func(tick, probe string) (*Config, error) {
 		dir := t.TempDir()
@@ -58,12 +53,12 @@ func TestTickTimeoutMustFitOneScheduledProbe(t *testing.T) {
 		want        time.Duration
 		ok          bool
 	}{
-		{"", "", 3 * time.Minute, true},                  // defaults: 90s probe + 90s
-		{"", "3m", 4*time.Minute + 30*time.Second, true}, // grows to fit
+		{"", "", 3 * time.Minute, true},
+		{"", "3m", 4*time.Minute + 30*time.Second, true},
 		{"", "20s", 3 * time.Minute, true},
 		{"3m", "90s", 3 * time.Minute, true},
 		{"179s", "90s", 0, false},
-		{"160s", "", 0, false}, // valid by itself, too short beside a 90s probe
+		{"160s", "", 0, false},
 		{"160s", "70s", 160 * time.Second, true},
 		{"5m", "3m", 5 * time.Minute, true},
 		{"4m", "3m", 0, false},
@@ -84,18 +79,13 @@ func TestTickTimeoutMustFitOneScheduledProbe(t *testing.T) {
 	}
 }
 
-// The connectivity check is a mandatory step of a check, so it may use only
-// what tick_timeout has beyond the minimum. A file with the smallest
-// tick_timeout, valid before the check existed, still loads: the check then
-// has no room and is not made, with a warning, instead of the file being
-// rejected.
 func TestSmallTickTimeoutStillLoadsAndShrinksTheNetworkCheck(t *testing.T) {
 	for _, tc := range []struct {
 		extra   string
 		timeout time.Duration
 		warn    bool
 	}{
-		{"", 8 * time.Second, false}, // default 3m
+		{"", 8 * time.Second, false},
 		{"  tick_timeout: 2m40s\n", 0, true},
 		{"  tick_timeout: 164s\n", 4 * time.Second, true},
 		{"  tick_timeout: 168s\n", 8 * time.Second, false},

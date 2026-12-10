@@ -34,8 +34,6 @@ func TestSessionpipeFinalGatePublicationFailureStaysClosed(t *testing.T) {
 		if g, err := LoadSessionpipeGate(dir); err != nil || g.Status != "pending" {
 			t.Fatalf("POST before pending: %+v %v", g, err)
 		}
-		// A directory replacing the destination deterministically prevents final
-		// publication without relying on the test user's directory permissions.
 		if err := os.Rename(path, retained); err != nil {
 			t.Fatal(err)
 		}

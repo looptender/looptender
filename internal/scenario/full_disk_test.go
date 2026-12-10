@@ -9,9 +9,6 @@ import (
 	"time"
 )
 
-// unwritableAt makes the stand-in bb make the state directory unwritable
-// before (or, after true, once) `thread <command>` answers: from there on
-// every new record fails as on a full disk.
 func (w *World) unwritableAt(command string, after bool) {
 	w.t.Helper()
 	name := "readonly." + command
@@ -23,8 +20,6 @@ func (w *World) unwritableAt(command string, after bool) {
 	}
 }
 
-// fullDiskTick runs a check that meets a full disk partway, gives the disk
-// its room back, and records the check.
 func (w *World) fullDiskTick(label string) *Step {
 	w.t.Helper()
 	r := w.Run("tick", "-c", w.Config, "--now", w.stamp())
@@ -40,10 +35,6 @@ func noRoot(t *testing.T) {
 	}
 }
 
-// TestFaultFullDisk: a check whose records stop being saved partway, on the
-// built binary (TestScenarioUnwritableStateDirectory covers whole checks
-// and control commands). Nothing is sent without its record, nothing sent
-// is sent twice, and the check says it failed.
 func TestFaultFullDisk(t *testing.T) {
 	noRoot(t)
 	t.Parallel()

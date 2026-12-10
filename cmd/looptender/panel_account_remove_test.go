@@ -44,7 +44,6 @@ func TestPanelAccountRemovePrepareConfirmAndSafety(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Register a fictional loop whose route references second.ID so review surfaces it.
 	regDir := filepath.Join(filepath.Dir(dir), "registry")
 	loopDir := filepath.Join(filepath.Dir(dir), "loop")
 	if err := os.MkdirAll(loopDir, 0o700); err != nil {
@@ -87,7 +86,6 @@ func TestPanelAccountRemovePrepareConfirmAndSafety(t *testing.T) {
 		return reply
 	}
 
-	// Controls-only mode refuses account remove endpoint.
 	cCtrl, err := newPanelChanges(context.Background(), regDir, reader, now, func() time.Time { return now })
 	if err != nil {
 		t.Fatal(err)
@@ -100,7 +98,6 @@ func TestPanelAccountRemovePrepareConfirmAndSafety(t *testing.T) {
 		t.Fatalf("controlsOnly should refuse remove with 403, got %d", wBlocked.Code)
 	}
 
-	// Prepare review: mentions catalog-only removal, untouched credentials, and loop route reference.
 	prep := post("prepare", c.prepareValue("sess-1"))
 	if prep.Preview == nil {
 		t.Fatalf("expected preview, got %+v", prep)
@@ -118,7 +115,6 @@ func TestPanelAccountRemovePrepareConfirmAndSafety(t *testing.T) {
 		}
 	}
 
-	// Confirm while check guard is held -> refused without removing.
 	guard, err := accounts.CheckGuard(dir, second.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -129,7 +125,6 @@ func TestPanelAccountRemovePrepareConfirmAndSafety(t *testing.T) {
 		t.Fatalf("expected refused while guard held, got %+v", heldConfirm.Result)
 	}
 
-	// Re-prepare and confirm cleanly.
 	prep = post("prepare", c.prepareValue("sess-1"))
 	if prep.Preview == nil {
 		t.Fatalf("re-prepare failed: %+v", prep)
@@ -139,7 +134,6 @@ func TestPanelAccountRemovePrepareConfirmAndSafety(t *testing.T) {
 		t.Fatalf("expected done result, got %+v", done.Result)
 	}
 
-	// Verify only second was removed from catalog and credentials on disk are untouched.
 	after, err := accounts.Load(dir)
 	if err != nil || len(after.Entries) != 1 || after.Entries[0].ID != e.ID {
 		t.Fatalf("unexpected catalog after panel remove: err=%v entries=%+v", err, after.Entries)
@@ -148,7 +142,6 @@ func TestPanelAccountRemovePrepareConfirmAndSafety(t *testing.T) {
 		t.Fatalf("credentials on disk touched: err=%v bytes=%q", err, b)
 	}
 
-	// Replaying the spent form is rejected with review_again; concurrent lock error type covered cleanly.
 	replay := post("confirm", prep.Preview.Form)
 	if replay.Result == nil || replay.Result.Outcome != "review_again" {
 		t.Fatalf("expected review_again on replay, got %+v", replay.Result)

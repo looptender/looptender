@@ -14,8 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// usageCatalogFixture is a catalog with a Claude account in its own
-// directory and a Codex account, both fictional.
 func usageCatalogFixture(t *testing.T) (catalogDir, claudeDir string) {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -48,11 +46,6 @@ func usageCatalogFixture(t *testing.T) (catalogDir, claudeDir string) {
 	return catalogDir, claudeDir
 }
 
-// At a limit on a BB Claude thread, status names the window and its reset,
-// the account that reached it (from the Claude directory its check ran
-// under), the other configured account with its quota reading, and the two
-// things a person can do: the real command on status, placeholders in the
-// public form.
 func TestUsageLimitSaysWhatIsLimitedAndWhatToDo(t *testing.T) {
 	catalogDir, claudeDir := usageCatalogFixture(t)
 	now := time.Date(2026, 11, 23, 5, 0, 0, 0, time.UTC)
@@ -77,8 +70,6 @@ func TestUsageLimitSaysWhatIsLimitedAndWhatToDo(t *testing.T) {
 	if strings.Contains(string(raw), claudeDir) || strings.Contains(string(raw), "Example") || strings.Contains(string(raw), `"others"`) || pub.Account.Handle != st.Account.Handle || pub.Actions[0].Command != "CLAUDE_CONFIG_DIR='<BB'\\''s Claude directory>' claude auth login" {
 		t.Fatalf("public form carries a path or the wrong command: %s", raw)
 	}
-	// The account the route states is known, with no caveat. Text status
-	// says which is which.
 	catalog, err := accounts.Load(catalogDir)
 	if err != nil {
 		t.Fatal(err)
@@ -94,27 +85,20 @@ func TestUsageLimitSaysWhatIsLimitedAndWhatToDo(t *testing.T) {
 		t.Fatalf("%s", b.String())
 	}
 	cfg.Loop.Agent.Account = ""
-	// A supervisor started without the directory (a service) names no
-	// account, and says why.
 	none := *u
 	none.ConfigDir = ""
 	if st := describeUsageLimit(&none, cfg, "", now.Add(time.Second)); st.Account != nil || st.AccountUnknown != "bb_directory_unknown" || !strings.Contains(st.AccountUnknownText, "BB does not say which Claude directory") {
 		t.Fatalf("no directory: %+v", st)
 	}
-	// An armed takeover is not offered again, and a held loop says its limit
-	// is from before the hold.
 	cfg.FallbackSet = &config.Fallbacks{Candidates: []config.Candidate{{ID: "new-conversation-codex", Agent: config.Agent{Adapter: "bb", Provider: "codex", BB: &config.BB{NewThread: true}}}}}
 	if st := describeUsageLimit(u, cfg, "paused", now); len(st.Actions) != 1 || st.Held != "paused" {
 		t.Fatalf("%+v", st)
 	}
-	// No limit, nothing to say.
 	if describeUsageLimit(nil, cfg, "", now) != nil {
 		t.Fatal("a status without a limit")
 	}
 }
 
-// The panel list carries the limit with handles and placeholders only: no
-// path, no label, and no list of other accounts per loop.
 func TestPanelListUsageLimitCarriesNoPath(t *testing.T) {
 	_, claudeDir := usageCatalogFixture(t)
 	cfg := &config.Config{}
@@ -122,7 +106,7 @@ func TestPanelListUsageLimitCarriesNoPath(t *testing.T) {
 	u := &state.UsageLimit{Target: state.Primary, Provider: "claude-code", Window: decide.CleanLimitWindow("five_hour", "", ""),
 		ResetsAt: dockNow.Add(2 * time.Hour), ObservedAt: dockNow.Add(-time.Minute), ConfigDir: claudeDir}
 	in := dockEvidence{controls: &clientControls{Enabled: true}}.input()
-	in.Client.Snapshot.UsageLimit = describeUsageLimit(u, cfg, "", dockNow) // a private read
+	in.Client.Snapshot.UsageLimit = describeUsageLimit(u, cfg, "", dockNow)
 	in.Daemon = daemonStatus{State: "responsive"}
 	r := buildDockReport([]dockInput{in}, dockNow, time.Minute, defaultStaleAfter, false, true, 0, true)
 	l := r.Loops[0]
@@ -142,7 +126,6 @@ func TestPanelListUsageLimitCarriesNoPath(t *testing.T) {
 	}
 }
 
-// Every loop of one read is described from one read of the catalog.
 func TestUsageLimitReadsTheCatalogOncePerRead(t *testing.T) {
 	_, claudeDir := usageCatalogFixture(t)
 	cfg := &config.Config{}

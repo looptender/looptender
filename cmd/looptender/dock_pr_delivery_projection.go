@@ -6,7 +6,6 @@ import (
 	"github.com/looptender/looptender/internal/prready"
 )
 
-// Browser-only allowlist. Never embed a raw observation or persisted stamp.
 type dockPRDeliveryResponse struct {
 	SchemaVersion int                `json:"schemaVersion"`
 	LoopKey       string             `json:"loopKey"`
@@ -214,8 +213,6 @@ func dockPRDeliveryStatusesOf(c prready.InventoryEvidence) dockPRDeliveryStatuse
 }
 func dockPRDeliveryCaptureOf(o prready.Observation, freshness, attribution, caller string) (dockPRDeliveryCapture, error) {
 	var c dockPRDeliveryCapture
-	// Reuse existing semantic admission; no new cache decoding or raw lifecycle
-	// classification. Future source enums unsupported by this adapter must refuse.
 	if o.Validate() != nil || !dockPRDeliveryOneOf(freshness, "fresh", "stale", "unknown") || !dockPRDeliveryOneOf(attribution, "historical_only", "local_binding_matches_remote_uncompared") || !dockPRDeliveryOneOf(caller, "manual", "bb") {
 		return c, errDockPRDelivery
 	}

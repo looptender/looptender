@@ -8,9 +8,6 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
-// The adoption rule, by case: a daemon bound to an unowned loop follows only
-// that loop's first claim, made by enable, and only when it has no thread
-// identity or the claimant's. Every other move ends it.
 func TestLeaseFollowsOnlyTheFirstEnableClaim(t *testing.T) {
 	unbound := ownerLease{}
 	first := &control.Ownership{ThreadID: "thr_owner", Generation: 1}
@@ -42,9 +39,6 @@ func TestLeaseFollowsOnlyTheFirstEnableClaim(t *testing.T) {
 	}
 }
 
-// A daemon with no thread identity on an unowned loop survives enable's
-// first claim but not a BB transfer's, which writes the same generation-1
-// claim (control.BindBBTarget).
 func TestIdentityFreeDaemonExitsOnATransferOfAnUnownedLoop(t *testing.T) {
 	t.Setenv("BB_THREAD_ID", "")
 	for _, tc := range []struct {

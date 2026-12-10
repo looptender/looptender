@@ -17,10 +17,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// The rule that turns an observation into words: a saved account's
-// directory only when exactly one entry names what was observed, and
-// unknown, with the reason, whenever a link is missing. It never says the
-// account itself.
 func TestObserveRouteAccountTable(t *testing.T) {
 	now := time.Date(2030, 1, 2, 12, 0, 0, 0, time.UTC)
 	key := strings.Repeat("ab", 32)
@@ -82,23 +78,19 @@ func TestObserveRouteAccountTable(t *testing.T) {
 			t.Errorf("%s: a path or digest in the output: %s", c.name, raw)
 		}
 	}
-	// How old it is and where it is from goes with every known observation:
-	// a supervisor's is as old as the supervisor.
 	if got := observeRouteAccount("claude-code", record("claude-code", dirA, 3*time.Hour), nil, catalog, logins, now); got.Seen != "seen 3 h ago, in the environment a supervisor was started with" {
 		t.Fatalf("%q", got.Seen)
 	}
 	_ = idC
-	// The command names the variable, never the directory.
 	if got := observeRouteAccount("claude-code", record("claude-code", filepath.Join(root, "example-z"), time.Minute), nil, catalog, nil, now); got.Command != `looptender accounts add --label NAME --provider claude-code --selection explicit_directory --account-dir "$CLAUDE_CONFIG_DIR"` {
 		t.Fatalf("%q", got.Command)
 	}
-	// Only a BB route of a provider with a directory variable is observed.
 	for _, c := range []struct {
 		a    config.Agent
 		want bool
 	}{
 		{config.Agent{Adapter: "bb", Provider: "claude-code", BB: &config.BB{Thread: "thr_example0001"}}, true},
-		{config.Agent{Adapter: "bb", Provider: "codex", BB: &config.BB{Thread: "thr_example0001"}}, false}, // not verified on a Codex thread: not observed
+		{config.Agent{Adapter: "bb", Provider: "codex", BB: &config.BB{Thread: "thr_example0001"}}, false},
 		{config.Agent{Adapter: "bb", Provider: "example-other", BB: &config.BB{Thread: "thr_example0001"}}, false},
 		{config.Agent{Adapter: "claude", Provider: "claude-code"}, false},
 	} {
@@ -108,10 +100,6 @@ func TestObserveRouteAccountTable(t *testing.T) {
 	}
 }
 
-// The menu's line for a loop at a usage limit: the directory of which saved
-// account, the limit and its reset, and the other account of that provider
-// with the most quota left at its last reading. Nothing observed, nothing
-// changed.
 func TestObservedLimitReason(t *testing.T) {
 	now := time.Date(2030, 1, 2, 12, 0, 0, 0, time.UTC)
 	read := now.Add(-20 * time.Minute)
@@ -142,9 +130,6 @@ func TestObservedLimitReason(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 	_ = idD
-	// The menu cuts a row at 180 characters. With two labels as long as a
-	// label can be, the half a person acts on, which other account has
-	// quota left, is still inside it.
 	long := func(c string) string { return "Example " + strings.Repeat(c, 112) }
 	wide := []accounts.Card{{ID: idA, Label: long("a"), Provider: "claude-code", Quota: quota(100)}, {ID: idB, Label: long("b"), Provider: "claude-code", Quota: quota(38)}}
 	old := now.Add(-23 * time.Hour)
@@ -161,8 +146,6 @@ func TestObservedLimitReason(t *testing.T) {
 	if got := observedLimitReason(on, nil, cards, now); got != "" {
 		t.Fatalf("no limit: %q", got)
 	}
-	// In the list: only a loop waiting on a limit gets the line; any other
-	// row keeps its own words.
 	loop := func(st string) dockLoop {
 		return dockLoop{Key: strings.Repeat("1", 32), Name: "example", State: st, Phrase: "x", Detail: "its own words", RouteAccount: on, UsageLimit: u}
 	}
@@ -178,10 +161,6 @@ func TestObservedLimitReason(t *testing.T) {
 	}
 }
 
-// From a record on disk to status and the dock: a BB loop whose record
-// names a saved account's directory says so in status text and JSON and on
-// its route in the dock; a route that states an account keeps the person's
-// statement; the note command records only from a BB thread or the plugin.
 func TestRouteAccountStatusDockAndNoteCommand(t *testing.T) {
 	catalogDir, claudeDir := usageCatalogFixture(t)
 	observedAccountsDir = catalogDir
@@ -211,7 +190,6 @@ func TestRouteAccountStatusDockAndNoteCommand(t *testing.T) {
 	if !strings.Contains(string(raw), `"routeAccount":{"state":"directory_of"`) || strings.Contains(string(raw), claudeDir) {
 		t.Fatalf("%s", raw)
 	}
-	// The dock: an unassigned BB route carries it; a stated one does not.
 	catalog, err := accounts.Load(catalogDir)
 	if err != nil {
 		t.Fatal(err)
@@ -228,7 +206,6 @@ func TestRouteAccountStatusDockAndNoteCommand(t *testing.T) {
 	if o := dockObservedAccount(in, stated, &by, now); o != nil || by.Assigned != "by_you" {
 		t.Fatalf("a stated route also shows an observation: %+v", o)
 	}
-	// A directory no entry names: status says so and names the command.
 	other := filepath.Join(filepath.Dir(claudeDir), "claude-example-z")
 	if _, err := state.NoteRouteAccount(stateDir, "claude-code", other, state.RouteAccountFromThread, now, now); err != nil {
 		t.Fatal(err)
@@ -238,8 +215,6 @@ func TestRouteAccountStatusDockAndNoteCommand(t *testing.T) {
 	if !strings.Contains(b.String(), "running on a directory no saved account names.") || !strings.Contains(b.String(), `to save it as an account, in a BB thread: looptender accounts add --label NAME --provider claude-code --selection explicit_directory --account-dir "$CLAUDE_CONFIG_DIR"`) || strings.Contains(b.String(), other) {
 		t.Fatalf("%q", b.String())
 	}
-	// A limit recorded for the loop: status's own limit lines are unchanged
-	// by this; the observation is a separate line.
 	if u := describeUsageLimit(&state.UsageLimit{Target: state.Primary, Provider: "claude-code", Window: decide.CleanLimitWindow("seven_day", "Weekly limit", "seven_day"), ResetsAt: now.Add(time.Hour), ObservedAt: now}, &config.Config{}, "", now); u == nil || u.Account != nil {
 		t.Fatalf("%+v", u)
 	}
@@ -274,7 +249,6 @@ func TestRouteAccountNoteCommand(t *testing.T) {
 		}
 		return rec
 	}
-	// Each of these says nothing about BB's Claude threads: nothing recorded.
 	for _, c := range []struct{ name, thread, marker, dir, want string }{
 		{"not a BB thread", "", "1", claudeDir, "not a BB thread running Claude Code"},
 		{"a BB thread of another provider", "thr_example0002", "", claudeDir, "not a BB thread running Claude Code"},
@@ -296,8 +270,6 @@ func TestRouteAccountNoteCommand(t *testing.T) {
 		t.Fatalf("%d %q %q", code, out, errs)
 	}
 	before := recorded()
-	// A directory cannot be passed in, and no provider can be named: the
-	// command records only what the calling thread's own environment shows.
 	for _, bad := range [][]string{{}, {"show"}, {"note"}, {"note", "-c", cfgPath, "--account-dir", filepath.Join(root, "example-z")}, {"note", "-c", cfgPath, "--source", "plugin"},
 		{"note", "-c", cfgPath, "--source", "plugin", "--account-dir", filepath.Join(root, "example-z")}, {"note", "-c", cfgPath, "--provider", "codex"}, {"note", "-c", cfgPath, "extra"}} {
 		if code, _, _ := run(bad...); code != exitUsage {
@@ -307,7 +279,6 @@ func TestRouteAccountNoteCommand(t *testing.T) {
 	if after := recorded(); len(after.Observations) != 1 || after.Observations[0] != before.Observations[0] {
 		t.Fatalf("a refused command changed the record: %+v", after)
 	}
-	// A Codex loop is not observed at all from a Claude thread.
 	codexCfg := filepath.Join(root, "codex.yaml")
 	if err := os.WriteFile(codexCfg, []byte(strings.Replace(strings.Replace(body, "claude-code", "codex", 1), "state_dir: state", "state_dir: state-codex", 1)), 0o600); err != nil {
 		t.Fatal(err)

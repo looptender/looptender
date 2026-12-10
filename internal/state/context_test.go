@@ -10,7 +10,6 @@ func reading(used int64, at time.Time) ContextReading {
 	return ContextReading{UsedTokens: used, WindowTokens: 200_000, Estimated: true, At: at}
 }
 
-// One summary per UTC day: lowest, highest, last and count.
 func TestNoteContextSummarizesEachUTCDay(t *testing.T) {
 	day := time.Date(2026, 11, 16, 0, 30, 0, 0, time.UTC)
 	var f File
@@ -29,15 +28,12 @@ func TestNoteContextSummarizesEachUTCDay(t *testing.T) {
 	if f.Context.Latest.UsedTokens != 10_000 || f.Context.Version != ContextVersion || f.Context.Target != Primary {
 		t.Fatalf("latest %+v", f.Context)
 	}
-	// A reading for a day already summarized, read late (a clock moved back),
-	// joins that day.
 	f.NoteContext(Primary, reading(5_000, day.Add(2*time.Hour)))
 	if d := f.Context.Days[0]; d.Lowest != 5_000 || d.Count != 5 || len(f.Context.Days) != 2 {
 		t.Fatalf("late reading: %+v", f.Context.Days)
 	}
 }
 
-// The history is hard-capped: 31 days and 8 recent readings, oldest dropped.
 func TestNoteContextIsBounded(t *testing.T) {
 	start := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 	var f File
@@ -51,15 +47,12 @@ func TestNoteContextIsBounded(t *testing.T) {
 	if c.Days[0].Day != start.Add(69*24*time.Hour).Format("2006-01-02") || c.Days[ContextDaysKept-1].Last != 99 || c.Recent[0].UsedTokens != 92 {
 		t.Fatalf("kept the wrong end: first day %s, first recent %d", c.Days[0].Day, c.Recent[0].UsedTokens)
 	}
-	// A reading older than every kept day is dropped from the days at once.
 	f.NoteContext(Primary, reading(7, start))
 	if len(c.Days) != ContextDaysKept || f.Context.Days[0].Day == start.Format("2006-01-02") {
 		t.Fatalf("an out-of-range day was kept: %+v", f.Context.Days[0])
 	}
 }
 
-// Readings belong to one conversation: another target starts a new record,
-// and a target change or transfer clears it.
 func TestContextHistoryBelongsToOneTarget(t *testing.T) {
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	var f File

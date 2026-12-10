@@ -44,9 +44,6 @@ candidates:
     probe: {model: cheap-model}
 `
 
-// A defined agent's probe runs the definition's command, with the prompt
-// passed the way the definition says and never as an argument, in the
-// candidate's environment, and is judged by the definition's rules.
 func TestCustomProbe(t *testing.T) {
 	dir := t.TempDir()
 	cli := filepath.Join(dir, "example-agent")
@@ -87,16 +84,13 @@ exit $(cat "`+dir+`/exit")
 	if read("args") != "check\n--json\n--model\ncheap-model\n" || read("stdin") != Prompt || strings.Contains(read("args"), Prompt) {
 		t.Fatalf("args %q stdin %q", read("args"), read("stdin"))
 	}
-	// The exact tier probes the model the turns use.
 	if r := Run(context.Background(), c, Exact, 10*time.Second); !r.OK || r.Model != "example-model" || !strings.Contains(read("args"), "example-model") {
 		t.Fatalf("%+v args %q", r, read("args"))
 	}
-	// A declared code classifies the failure; the limit lookup is not asked.
 	set(`{"type":"result","status":"failed","error":{"code":"quota_exceeded"}}`, "1", `{"blocked":true}`)
 	if r := Run(context.Background(), c, Scheduled, 10*time.Second); r.OK || r.ErrorClass != "rate_limit" || r.ResetsAt != nil || r.Detail != "classified error" {
 		t.Fatalf("%+v", r)
 	}
-	// An unclassified failure is asked about, and prose decides nothing.
 	set(`{"type":"result","status":"failed","message":"rate limit reached"}`, "1", `{"blocked":true,"resets_at":"2026-01-01T12:00:00Z"}`)
 	r = Run(context.Background(), c, Scheduled, 10*time.Second)
 	if r.OK || r.ErrorClass != "rate_limit" || r.ResetsAt == nil || !r.ResetsAt.Equal(time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)) || r.Detail != "limits lookup: " || r.Usage != nil {
@@ -107,9 +101,6 @@ exit $(cat "`+dir+`/exit")
 		t.Fatalf("%+v", r)
 	}
 
-	// Output is bounded as it is read, not afterwards: a probe that prints
-	// far more than the definition's limit leaves at most one byte over it
-	// in memory and is not judged from the part that fits.
 	bounded := candidate("stdin", "")
 	bounded.Custom.Definition.Output.MaxBytes = config.MinCustomOutput
 	set(strings.Repeat("x", 4<<20)+"\n"+ok, "0", `{"blocked":false}`)
@@ -125,13 +116,11 @@ exit $(cat "`+dir+`/exit")
 		t.Fatalf("an unbounded probe read %d bytes", len(all))
 	}
 
-	// prompt: file gives the probe a private prompt file and empty stdin.
 	c = candidate("file", `, "--prompt-file={prompt_file}"`)
 	set(ok, "0", `{"blocked":false}`)
 	if r := Run(context.Background(), c, Scheduled, 10*time.Second); !r.OK || read("stdin") != "" || read("prompt-file") != Prompt || strings.Contains(read("args"), Prompt) {
 		t.Fatalf("%+v stdin %q file %q args %q", r, read("stdin"), read("prompt-file"), read("args"))
 	}
-	// The prompt file is removed afterwards.
 	for _, arg := range strings.Split(read("args"), "\n") {
 		if path, found := strings.CutPrefix(arg, "--prompt-file="); found {
 			if _, err := os.Stat(path); !os.IsNotExist(err) {

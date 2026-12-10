@@ -46,7 +46,6 @@ func TestCompletionReportsOncePerDeclaration(t *testing.T) {
 	if f.read("calls") != "" || f.read("probes") != "" {
 		t.Fatal("completion contacted providers")
 	}
-	// A fresh CLI call uses persisted control, not an in-memory delivery flag.
 	if code, _, errs := f.run("resume"); code != 0 {
 		t.Fatal(errs)
 	}
@@ -116,7 +115,6 @@ func TestCompletionReportConcurrentCommandAndStop(t *testing.T) {
 	case code := <-done:
 		t.Fatalf("command returned without attempting report: %d", code)
 	}
-	// Delivery does not hold control.lock: a stop can win while the webhook waits.
 	if code, _, errs := f.run("stop"); code != 0 {
 		t.Fatal(errs)
 	}
@@ -131,11 +129,9 @@ func TestCompletionReportConcurrentCommandAndStop(t *testing.T) {
 	if err != nil || !ctl.Stop || !ctl.Completed {
 		t.Fatal("stop/completion lost")
 	}
-	// The server is released by defer; the command must finish without a second request.
 	if calls.Load() != 1 {
 		t.Fatal("concurrent duplicate")
 	}
-	// Wait for completion before returning from the test and closing its temp directory.
 	release <- struct{}{}
 	if code := <-done; code != 0 {
 		t.Fatal(code)

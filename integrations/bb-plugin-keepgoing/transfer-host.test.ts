@@ -15,7 +15,6 @@ test("host move uses fixed argv, destination caller and explicit takeover only f
       assert.equal(args.includes("--from"), operation === "apply");
       assert.equal(args.includes("--id"), operation === "recover");
       if (operation === "recover") assert.equal(args[args.indexOf("--id") + 1], id);
-      // A move is recorded as asked through the plugin, never as a person's.
       assert.equal(args.includes("--via") ? args[args.indexOf("--via") + 1] : undefined, operation === "preview" ? undefined : "bb-plugin");
       return { code: 0, data: null };
     });

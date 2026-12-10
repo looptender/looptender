@@ -11,9 +11,6 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
-// Exercise the CLI/BB boundary, not assignmentChildrenMatch directly. The second
-// inventory is changed after the first scan admitted an independent-work wake.
-// Equal counts and display names must not substitute for exact lane identity.
 func TestAssignmentInventoryIdentityAcrossRevalidation(t *testing.T) {
 	for _, tc := range []struct {
 		name, mutation string
@@ -77,8 +74,6 @@ func TestAssignmentInventoryIdentityAcrossRevalidation(t *testing.T) {
 			if beforeControl.Enabled != afterControl.Enabled || beforeControl.Paused != afterControl.Paused || beforeControl.Stop != afterControl.Stop || beforeControl.AwaitingUser != afterControl.AwaitingUser || beforeControl.Completed != afterControl.Completed {
 				t.Fatal("inventory changed controls", beforeControl, afterControl)
 			}
-			// Fresh command construction must not replay the grant. For refusals, repair
-			// the inventory explicitly and show the unspent grant still works once.
 			write(t, filepath.Join(f.dir, "bin", "bb"), fakeBB, 0755)
 			write(t, filepath.Join(f.bbDir, "thr_primary.children"), `[{"id":"thr_example_ci"},{"id":"thr_example_docs"},{"id":"thr_example_preview"}]`, 0600)
 			write(t, filepath.Join(f.bbDir, "thr_example_docs.show"), `{"thread":{"id":"thr_example_docs","parentThreadId":"thr_primary","status":"idle"}}`, 0600)

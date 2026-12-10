@@ -5,18 +5,11 @@ import (
 	"testing"
 )
 
-// G4 (design pass 2): a failed read was announced twice, by an alert role
-// on the banner and by the polite region; it re-alerted on every failed
-// read; it pushed the page down; and it was drawn as a warning while the
-// page was still recovering by itself.
 func TestDockFailureNoticeAnnouncedOnceG4(t *testing.T) {
 	html, css, js := dockUIText(t, "index.html"), dockUIText(t, "dock.css"), dockUIText(t, "dock.js")
-	// One live region: the polite status line. The banner has no live role.
 	if strings.Count(html, "aria-live=") != 1 || strings.Contains(html, `role="alert"`) || !strings.Contains(html, `<p class="banner" id="banner" hidden></p>`) {
 		t.Error("the page must have one polite live region and a banner with no live role")
 	}
-	// Every notice goes through one function, which announces only when the
-	// episode starts or turns into an alarm, not on each failed read.
 	if strings.Contains(js, "banner(") || strings.Count(js, "announce(text)") != 2 {
 		t.Error("notices must go through notice(), the one place a failure is announced")
 	}
@@ -31,8 +24,6 @@ func TestDockFailureNoticeAnnouncedOnceG4(t *testing.T) {
 			t.Errorf("dock.js lacks %q", want)
 		}
 	}
-	// Placed over the foot of the window, so it never moves what is read;
-	// neutral by default, a warning only as an alarm.
 	banner := cssRule(t, css, ".banner")
 	for _, want := range []string{"position: fixed", "bottom: 1rem", "background: var(--surface)", "border: 1px solid var(--line-2)"} {
 		if !strings.Contains(banner, want) {

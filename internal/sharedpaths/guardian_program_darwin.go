@@ -7,9 +7,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// guardianExecutable retains the opening identity until every command finishes.
-// It brackets cooperative pathname replacement; it does not attest executing
-// bytes against a hostile writer or grant permission to a wire-supplied path.
 type guardianExecutable struct {
 	path string
 	file *os.File
@@ -24,14 +21,10 @@ func acquireGuardianExecutable() (*guardianExecutable, error) {
 	return openGuardianExecutable(path)
 }
 
-// Called only with os.Executable in production; the explicit path seam permits
-// fictional replacement/error tests without mutating the running executable.
 func openGuardianExecutable(path string) (*guardianExecutable, error) {
 	return openGuardianExecutableWith(path, guardianProgramAdmission{(*os.File).Stat, (*guardianExecutable).check, (*os.File).Close})
 }
 
-// Instance-local admission seam; production fixes all three operations above.
-// Tests close actual owned descriptors before injecting a close error.
 type guardianProgramAdmission struct {
 	stat  func(*os.File) (os.FileInfo, error)
 	check func(*guardianExecutable) error

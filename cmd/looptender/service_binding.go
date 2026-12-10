@@ -10,7 +10,7 @@ import (
 )
 
 type serviceBinding struct {
-	State   string `json:"state"` // verified, different, unavailable
+	State   string `json:"state"`
 	Message string `json:"message"`
 }
 
@@ -21,8 +21,6 @@ type systemdProcess struct {
 
 const systemdBindingProperties = "Id,LoadState,ActiveState,FragmentPath,DropInPaths,MainPID,InvocationID"
 
-// Bracket a fresh authenticated daemon challenge with manager observations.
-// A changed or missing invocation never verifies identity, even if a PID matches.
 func inspectSystemdBinding(ctx context.Context, h serviceHost, p servicePlan, queryDaemon func() daemonStatus) (daemonStatus, serviceBinding) {
 	before := inspectSystemdProcess(ctx, h, p)
 	d := queryDaemon()

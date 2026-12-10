@@ -203,7 +203,6 @@ test("abort listeners see the complete binding replacement and cannot resurrect 
   const f = fixture(); const second = binding({ id: "second", threadId: "thr_second" });
   f.c.replaceBindings([binding(), second]); await flush();
   f.calls[0].signal.addEventListener("abort", () => {
-    // Both revisions must already be committed before the first abort callback.
     assert.throws(() => f.c.replaceBindings([binding({ revision: 2 }), second]), /stale_continuity_binding/);
     f.c.replaceBindings([binding({ revision: 3 }), { ...second, revision: 3 }]);
   }, { once: true });

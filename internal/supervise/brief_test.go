@@ -16,12 +16,9 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// rejectingWorld is a rate-limited primary with two fallbacks that pass their
-// exact probe and then reject the handoff brief. Before briefs were counted,
-// both were probed and sent to on every check.
 func rejectingWorld(t *testing.T, reset bool) (*world, *fakeAdapter, map[string]*fakeAdapter) {
 	t.Helper()
-	w := newWorld(t, true, true) // max_reprompts 2, backoff 10m
+	w := newWorld(t, true, true)
 	w.probeOK = map[string]bool{"claude-other": true, "codex-main": true}
 	obs := limited
 	if reset {
@@ -74,7 +71,6 @@ func TestRejectedHandoffBriefsAreCappedAndSpacedPerCandidate(t *testing.T) {
 				t.Fatalf("state: target=%s briefs=%+v", st.Target(), st.HandoffBriefs)
 			}
 			if reset {
-				// A known reset is waited for; the reason says why no fallback took over.
 				if ctl.AwaitingUser || len(p.sent) != 0 || last.Action != "none" ||
 					!strings.Contains(last.Reason, "limit resets in") || !strings.Contains(last.Reason, "every confirmed fallback is capped or backing off after rejecting its handoff brief") {
 					t.Fatalf("hold=%t primary sends=%d last=%+v", ctl.AwaitingUser, len(p.sent), last)
@@ -84,7 +80,6 @@ func TestRejectedHandoffBriefsAreCappedAndSpacedPerCandidate(t *testing.T) {
 				}
 				return
 			}
-			// Without a reset time the existing re-prompt cap raises the hold.
 			if !ctl.AwaitingUser || !strings.Contains(ctl.Note, "error persisted after re-prompts") || !strings.Contains(ctl.Note, "every confirmed fallback is capped") ||
 				len(p.sent) != 2 || strings.Count(w.reportTypes(), "await_user") != 1 {
 				t.Fatalf("hold=%t note=%q primary sends=%d reports=%s", ctl.AwaitingUser, ctl.Note, len(p.sent), w.reportTypes())
@@ -93,8 +88,6 @@ func TestRejectedHandoffBriefsAreCappedAndSpacedPerCandidate(t *testing.T) {
 	}
 }
 
-// One fallback's rejections do not spend another's attempts: the second
-// fallback is still offered its brief and takes over once it accepts.
 func TestOneRejectingFallbackDoesNotBlockAnother(t *testing.T) {
 	w, _, fallbacks := rejectingWorld(t, true)
 	for minute := 0; minute < 25; minute++ {
@@ -103,7 +96,6 @@ func TestOneRejectingFallbackDoesNotBlockAnother(t *testing.T) {
 	if len(fallbacks["claude-other"].sent) != 2 || len(fallbacks["codex-main"].sent) != 2 {
 		t.Fatalf("setup: %d %d", len(fallbacks["claude-other"].sent), len(fallbacks["codex-main"].sent))
 	}
-	// A new error episode clears every count; now only the first rejects.
 	w.adapters[state.Primary].obs = decide.Observation{State: decide.Idle}
 	runTick(t, w, t0.Add(30*time.Minute))
 	if st, _ := state.Load(w.dir); len(st.HandoffBriefs) != 0 {
@@ -122,11 +114,8 @@ func TestOneRejectingFallbackDoesNotBlockAnother(t *testing.T) {
 	}
 }
 
-// A fallback at its cap is skipped while another, still below its own cap,
-// is tried on its own schedule.
 func TestCappedFallbackIsSkippedWhileAnotherIsStillTried(t *testing.T) {
 	w, _, fallbacks := rejectingWorld(t, true)
-	// The first fallback already reached its cap earlier in this episode.
 	if err := state.Save(w.dir, state.File{HandoffBriefs: map[string]state.BriefRecord{"claude-other": {Failed: 2, LastAt: t0.Add(-time.Hour)}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -144,9 +133,6 @@ func TestCappedFallbackIsSkippedWhileAnotherIsStillTried(t *testing.T) {
 	}
 }
 
-// A failed activation and an unsupported send count like a failed send, every
-// brief attempt is still reserved against max_sends, and a dry run previews
-// the first fallback that would actually be offered a brief.
 func TestRejectedBriefKindsSendAllowanceAndDryRun(t *testing.T) {
 	w, _, fallbacks := rejectingWorld(t, true)
 	w.cfg.Loop.Limits.MaxSends = 10
@@ -159,10 +145,7 @@ func TestRejectedBriefKindsSendAllowanceAndDryRun(t *testing.T) {
 	if st.HandoffBriefs["claude-other"].Failed != 2 || st.HandoffBriefs["codex-main"].Failed != 2 || exactProbes(w, "claude-other") != 2 || exactProbes(w, "codex-main") != 2 {
 		t.Fatalf("briefs %+v probes %v", st.HandoffBriefs, w.probes)
 	}
-	// Activation fails before a send is reserved; the two unsupported sends are counted.
 	sendsUsed(t, w, 2)
-	// With every fallback capped, a dry run previews what a real check does:
-	// wait for the reported reset, not a handoff.
 	before, _ := state.Load(w.dir)
 	opts := w.opts(t0.Add(31 * time.Minute))
 	opts.DryRun = true
@@ -178,7 +161,6 @@ func TestRejectedBriefKindsSendAllowanceAndDryRun(t *testing.T) {
 	sendsUsed(t, w, 2)
 }
 
-// Stop and pause win whatever the brief counts are, and probe nothing.
 func TestStopAndPauseWinOverBriefAccounting(t *testing.T) {
 	for _, hold := range []string{"pause", "stop"} {
 		t.Run(hold, func(t *testing.T) {
@@ -205,10 +187,8 @@ func TestStopAndPauseWinOverBriefAccounting(t *testing.T) {
 	}
 }
 
-// The primary passes its switch-back probe but rejects the brief. Attempts are
-// spaced by retry_every and end at the cap; the fallback keeps working.
 func TestRejectedSwitchBackBriefsAreCapped(t *testing.T) {
-	w, p, fb := switchBackWorld(t) // retry_every 30m, max_reprompts 2
+	w, p, fb := switchBackWorld(t)
 	w.probeOK["primary"] = true
 	p.obs = decide.Observation{State: decide.Idle}
 	p.sendErr = errors.New("brief rejected")
@@ -234,7 +214,6 @@ func TestRejectedSwitchBackBriefsAreCapped(t *testing.T) {
 	if ctl, _ := control.Load(w.dir); ctl.AwaitingUser {
 		t.Fatal("capped switch-back raised a hold")
 	}
-	// Reaching the cap is reported once, marked as not having moved.
 	var stops []map[string]any
 	for _, e := range w.reports {
 		if e.Type == "switch_back" {
@@ -246,10 +225,6 @@ func TestRejectedSwitchBackBriefsAreCapped(t *testing.T) {
 	}
 }
 
-// The episode does not end because the session was seen active. After every
-// fallback is capped the primary is re-prompted; that turn runs, then errors
-// again. The fallbacks must stay capped, or each such cycle would hand them a
-// fresh allowance. A finished turn or verified Git progress does end it.
 func TestBriefCountsSurviveErrorActiveError(t *testing.T) {
 	for _, ending := range []string{"active only", "active with git progress", "idle"} {
 		t.Run(ending, func(t *testing.T) {
@@ -272,7 +247,6 @@ func TestBriefCountsSurviveErrorActiveError(t *testing.T) {
 			if len(fallbacks["claude-other"].sent) != 2 || len(fallbacks["codex-main"].sent) != 2 || len(p.sent) != 2 {
 				t.Fatalf("setup: %d %d primary %d", len(fallbacks["claude-other"].sent), len(fallbacks["codex-main"].sent), len(p.sent))
 			}
-			// The second re-prompt's turn is seen running, then it errors again.
 			errored := p.obs
 			switch ending {
 			case "active only":
@@ -294,7 +268,7 @@ func TestBriefCountsSurviveErrorActiveError(t *testing.T) {
 			}
 			want := 2
 			if !kept {
-				want = 4 // a real recovery starts a new episode with a fresh allowance
+				want = 4
 			}
 			if len(fallbacks["claude-other"].sent) != want || len(fallbacks["codex-main"].sent) != want || exactProbes(w, "claude-other") != want {
 				t.Fatalf("after %s: briefs %d %d, probes %d, want %d", ending, len(fallbacks["claude-other"].sent), len(fallbacks["codex-main"].sent), exactProbes(w, "claude-other"), want)
@@ -303,9 +277,6 @@ func TestBriefCountsSurviveErrorActiveError(t *testing.T) {
 	}
 }
 
-// A fallback whose adapter cannot be built after it passed its exact probe is
-// counted and spaced like one that rejected the brief, so it is not probed on
-// every check.
 func TestUnbuildableFallbackIsCappedAndSpaced(t *testing.T) {
 	w, _, fallbacks := rejectingWorld(t, true)
 	for minute := 0; minute < 30; minute++ {
@@ -327,8 +298,6 @@ func TestUnbuildableFallbackIsCappedAndSpaced(t *testing.T) {
 	}
 }
 
-// Counts live in state.json, so a new process mid-episode honors them, and a
-// state file written before these fields existed starts from zero.
 func TestBriefCountsPersistAcrossRestartAndLoadFromOlderState(t *testing.T) {
 	w, _, fallbacks := rejectingWorld(t, true)
 	runTick(t, w, t0)
@@ -336,7 +305,6 @@ func TestBriefCountsPersistAcrossRestartAndLoadFromOlderState(t *testing.T) {
 	if !strings.Contains(string(raw), `"handoffBriefs"`) {
 		t.Fatalf("state.json: %s", raw)
 	}
-	// A restart: nothing in memory survives, only the files.
 	fresh := map[string]*fakeAdapter{}
 	for _, id := range []string{"claude-other", "codex-main"} {
 		fresh[id] = &fakeAdapter{obs: decide.Observation{State: decide.Idle}, sendErr: errors.New("brief rejected")}
@@ -348,7 +316,6 @@ func TestBriefCountsPersistAcrossRestartAndLoadFromOlderState(t *testing.T) {
 	}
 	_ = fallbacks
 
-	// An older state file has neither field.
 	old := newWorld(t, true, true)
 	old.probeOK = map[string]bool{"claude-other": true, "codex-main": true}
 	old.primary(limited)

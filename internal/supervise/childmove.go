@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter/bb"
@@ -13,27 +14,11 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// After a handoff the supervisor makes itself to a thread it created, and on
-// an automatic switch-back from such a thread, the direct children of the
-// conversation left are moved to the thread taking over, so their parent
-// notifications reach a conversation that can act on them. Only the parent
-// changes: a child is never messaged, retried, stopped, archived or given a
-// new model, and one in error stays in error on its own provider. A
-// candidate opts out with bb.move_children: false.
-//
-// The move is bounded (state.MaxMovedChildren per handoff, a few seconds per
-// child, only in the time the check has left), recorded in state.json before
-// the first child and after each, and continued by later checks that get
-// past the holds. A stop, pause or other hold saved while children are being
-// moved ends the moves; the rest stay pending.
-
 const (
 	childListTime = 10 * time.Second
 	childMoveTime = 5 * time.Second
 )
 
-// childrenFollow reports whether children follow a move involving candidate
-// c, and the bb CLI to use.
 func childrenFollow(c config.Candidate) (string, bool) {
 	if !isNewThread(c) || !c.BB.ChildrenFollow() {
 		return "", false
@@ -41,8 +26,6 @@ func childrenFollow(c config.Candidate) (string, bool) {
 	return c.BB.CLI, true
 }
 
-// planChildMove records that from's children are to move to to, and moves
-// what fits in this check.
 func (t *tick) planChildMove(candidate, from, to string) {
 	if t.opts.DryRun || from == "" || to == "" || from == to || t.fb == nil {
 		return
@@ -55,8 +38,6 @@ func (t *tick) planChildMove(candidate, from, to string) {
 		return
 	}
 	if m := t.st.ChildMove; m != nil && m.From == from && m.To == to {
-		// The same move, recorded before a crash and completed or continued
-		// at the start of this check: it carries on, counts and all.
 		if !m.Done {
 			t.runChildMove()
 		}
@@ -64,17 +45,12 @@ func (t *tick) planChildMove(candidate, from, to string) {
 	}
 	t.st.ChildMove = &state.ChildMove{From: from, To: to, Candidate: candidate, At: t.now}
 	if !t.saveChildMove() {
-		// Moves made with no record could not be continued after a crash:
-		// none is made until the record is saved, by the end of this check
-		// or a later one.
 		t.warn("the move of child threads could not be recorded in state.json; no child was moved")
 		return
 	}
 	t.runChildMove()
 }
 
-// saveChildMove writes the move to state.json on its own, so a crash keeps
-// it. It says whether the record was saved.
 func (t *tick) saveChildMove() bool {
 	saved, err := state.Load(t.loop.StateDir)
 	if err != nil {
@@ -84,7 +60,6 @@ func (t *tick) saveChildMove() bool {
 	return state.Save(t.loop.StateDir, saved) == nil
 }
 
-// heldNow reports a hold saved since the check began.
 func (t *tick) heldNow() bool {
 	c, err := control.Load(t.loop.StateDir)
 	if err != nil {
@@ -93,9 +68,6 @@ func (t *tick) heldNow() bool {
 	return c.Stop || c.Paused || c.AwaitingUser || c.Completed || !c.Enabled
 }
 
-// completeChildMove continues a move left pending by an earlier check. It
-// runs only past the holds, and only for the move the loop's current target
-// came from (childMoveCurrent); any other record is dropped.
 func (t *tick) completeChildMove() {
 	m := t.st.ChildMove
 	if m == nil || m.Done || m.Left || t.opts.DryRun {
@@ -114,22 +86,14 @@ func (t *tick) completeChildMove() {
 type childMoveVerdict int
 
 const (
-	childMoveRun   childMoveVerdict = iota
-	childMoveDefer                  // its handoff is still being settled
+	childMoveRun childMoveVerdict = iota
+	childMoveDefer
 	childMoveDrop
 )
 
-// childMoveCurrent says whether a recorded move belongs to how the loop got
-// to its current target: To must be the active target's thread, and From the
-// conversation that handoff left. For a handoff to a created thread, From is
-// the conversation the created thread continues; for a switch-back to the
-// primary, From is the created thread that was left. A move recorded for a
-// creation not yet settled waits for the reconcile that completes it.
 func (t *tick) childMoveCurrent(m *state.ChildMove) childMoveVerdict {
 	active := t.activeThread()
 	if m.Transfer != "" {
-		// A transfer's move: only while the loop is still on the primary
-		// it moved to, with that transfer finished and nothing pending.
 		if m.Candidate == "" && active != "" && active == m.To && t.st.Target() == state.Primary && TransferMoveCurrent(t.loop.StateDir, m) {
 			return childMoveRun
 		}
@@ -149,17 +113,11 @@ func (t *tick) childMoveCurrent(m *state.ChildMove) childMoveVerdict {
 	return childMoveDrop
 }
 
-// TransferMoveCurrent reports whether a transfer's child move still belongs
-// to the loop: the control record shows that transfer finished (no transfer
-// pending) and the loop bound to the move's destination.
 func TransferMoveCurrent(stateDir string, m *state.ChildMove) bool {
 	c, err := control.Load(stateDir)
 	return err == nil && m.Transfer != "" && c.PendingTransfer == nil && c.SupersededBy == "" && c.BBTarget == m.To
 }
 
-// childPlace is where a listed child is: still under the left thread, under
-// the thread that took over, or neither (archived, deleted, or moved
-// elsewhere by someone).
 type childPlace int
 
 const (
@@ -168,22 +126,15 @@ const (
 	childGone
 )
 
-// ChildMover lists and re-parents BB child threads.
 type ChildMover interface {
 	ListChildren(ctx context.Context, parent string) ([]bb.ListedChild, error)
 	SetParent(ctx context.Context, child, parent string) error
 }
 
-// ChildMoveEnv is what a child move needs from its caller: the time it may
-// still use, whether a hold now ends the moves, how to save the record, and
-// where warnings go.
 type ChildMoveEnv struct {
-	Left func() time.Duration
-	Held func() bool
-	Save func()
-	// SaveChecked, when set, saves as Save does and says whether it
-	// worked. A successor is never asked of bb unless the save that marks
-	// it asked succeeded.
+	Left        func() time.Duration
+	Held        func() bool
+	Save        func()
 	SaveChecked func() error
 	Warn        func(string)
 }
@@ -197,18 +148,69 @@ func (t *tick) runChildMove() {
 		}
 	}
 	if m.Candidate == "" && t.loop.Agent.BB != nil && t.loop.Agent.BB.CLI != "" {
-		cli = t.loop.Agent.BB.CLI // a transfer's move: the primary's bb
+		cli = t.loop.Agent.BB.CLI
 	}
 	MoveChildren(t.ctx, t.opts.Threads(cli), m, ChildMoveEnv{Left: t.left, Held: t.heldNow, Save: func() { t.saveChildMove() }, Warn: func(s string) { t.warn("%s", s) }})
 	t.res.ChildrenMoved, t.res.ChildrenPending = m.Moved, len(m.Remaining)
 }
 
-// MoveChildren lists the children of m.From once, then moves as many as time
-// allows to m.To, then lists both threads to confirm: a child counts as moved
-// only when it is listed under m.To, whatever bb answered. One still under
-// m.From is tried again up to state.MaxChildMoveAttempts times; one archived,
-// deleted or moved elsewhere is counted as skipped. The handoff check and
-// transfer apply both use it; callers decide whether m is still current.
+type ChildMoveSelection struct {
+	Move            []string
+	SkippedArchived int
+	SkippedBeyond   int
+	SkippedErrored  int
+	SkippedActive   int
+}
+
+func childMovePriority(status string) int {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "error":
+		return 0
+	case "active", "running", "starting", "pending", "stopping":
+		return 1
+	default:
+		return 2
+	}
+}
+
+func SelectChildrenForMove(children []bb.ListedChild, exclude string, limit int) ChildMoveSelection {
+	var out ChildMoveSelection
+	live := make([]bb.ListedChild, 0, len(children))
+	for _, c := range children {
+		switch {
+		case exclude != "" && c.ID == exclude:
+		case c.Archived:
+			out.SkippedArchived++
+		default:
+			live = append(live, c)
+		}
+	}
+	sort.Slice(live, func(i, j int) bool {
+		pi, pj := childMovePriority(live[i].Status), childMovePriority(live[j].Status)
+		if pi != pj {
+			return pi < pj
+		}
+		return live[i].ID < live[j].ID
+	})
+	if limit > 0 && len(live) > limit {
+		for _, c := range live[limit:] {
+			switch childMovePriority(c.Status) {
+			case 0:
+				out.SkippedErrored++
+			case 1:
+				out.SkippedActive++
+			}
+		}
+		out.SkippedBeyond = len(live) - limit
+		live = live[:limit]
+	}
+	out.Move = make([]string, len(live))
+	for i, c := range live {
+		out.Move[i] = c.ID
+	}
+	return out
+}
+
 func MoveChildren(ctx context.Context, threads ChildMover, m *state.ChildMove, env ChildMoveEnv) {
 	listOf := func(parent string) ([]bb.ListedChild, bool) {
 		if env.Left() < childListTime {
@@ -223,7 +225,6 @@ func MoveChildren(ctx context.Context, threads ChildMover, m *state.ChildMove, e
 		}
 		return children, true
 	}
-	// placeOf lists both threads and says where each child is.
 	placeOf := func() (func(string) childPlace, bool) {
 		from, ok := listOf(m.From)
 		if !ok {
@@ -283,26 +284,14 @@ func MoveChildren(ctx context.Context, threads ChildMover, m *state.ChildMove, e
 		if !ok {
 			return
 		}
-		live := []string{}
-		for _, c := range from {
-			switch {
-			case c.ID == m.To:
-			case c.Archived:
-				m.Skipped++
-			default:
-				live = append(live, c.ID)
-			}
+		sel := SelectChildrenForMove(from, m.To, state.MaxMovedChildren)
+		m.Skipped += sel.SkippedArchived + sel.SkippedBeyond
+		if sel.SkippedErrored > 0 || sel.SkippedActive > 0 {
+			env.Warn(fmt.Sprintf("%d child thread(s) left on the predecessor beyond the %d-child cap include %d in error and %d active; move or inspect them on the predecessor", sel.SkippedBeyond, state.MaxMovedChildren, sel.SkippedErrored, sel.SkippedActive))
 		}
-		sort.Strings(live)
-		if len(live) > state.MaxMovedChildren {
-			m.Skipped += len(live) - state.MaxMovedChildren
-			live = live[:state.MaxMovedChildren]
-		}
-		m.Remaining, m.Listed = live, true
+		m.Remaining, m.Listed = sel.Move, true
 		env.Save()
 	} else if len(m.Remaining) > 0 {
-		// Continuing an earlier check's move, which may have ended between an
-		// update and its record: a child already moved is not asked again.
 		place, ok := placeOf()
 		if !ok {
 			return
@@ -324,8 +313,6 @@ func MoveChildren(ctx context.Context, threads ChildMover, m *state.ChildMove, e
 		tried++
 	}
 	if tried > 0 {
-		// Confirm against BB, not against what bb answered. Unconfirmed, the
-		// same children are tried again later.
 		place, ok := placeOf()
 		if !ok {
 			return
@@ -336,11 +323,8 @@ func MoveChildren(ctx context.Context, threads ChildMover, m *state.ChildMove, e
 	env.Save()
 }
 
-// childrenNote is appended to a created thread's first prompt when the left
-// conversation's children will be moved to it, or "" when the last check saw
-// none.
 func childrenNote(o decide.Observation, replaces bool) string {
-	total := len(o.HealthyChildren) + len(o.ErroredChildren) // healthy: any known status but error
+	total := len(o.HealthyChildren) + len(o.ErroredChildren)
 	if total == 0 && o.ActiveChildren == 0 && !o.ChildrenUnverified {
 		return ""
 	}

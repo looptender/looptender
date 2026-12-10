@@ -19,9 +19,6 @@ import (
 	"github.com/looptender/looptender/internal/userdir"
 )
 
-// Doctor through the command, for this platform's real places: a new
-// install, then a loop's state_dir under the earlier name (which changes
-// nothing), then the tool's own files under both names.
 func TestDoctorUserDirectoryThroughTheCommand(t *testing.T) {
 	f := newFixture(t)
 	config, state := userHome(t)
@@ -54,15 +51,12 @@ func TestDoctorUserDirectoryThroughTheCommand(t *testing.T) {
 	if c := found(); c.Status != "ok" || !strings.Contains(c.Message, "named looptender") {
 		t.Fatalf("a loop's state_dir under the earlier name: %+v", c)
 	}
-	// The tool's own claims under the earlier name: that name is in use.
-	// Claims are honoured under both names, so this alone is no warning.
 	if err := os.MkdirAll(filepath.Join(state, "keepgoing", "sessions"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if c := found(); c.Status != "ok" || !strings.Contains(c.Message, "named keepgoing") {
 		t.Fatalf("claims under both names: %+v", c)
 	}
-	// A registry under the current name is not read: a warning naming it.
 	if err := os.MkdirAll(filepath.Join(config, "looptender", "registry"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -71,9 +65,6 @@ func TestDoctorUserDirectoryThroughTheCommand(t *testing.T) {
 	}
 }
 
-// One name linked to the other, in either direction: checks run as usual.
-// (Taking a claim once looked "under the other name", found its own, and
-// refused every check for good.)
 func TestChecksRunWhenTheTwoNamesAreOneDirectory(t *testing.T) {
 	for _, link := range []string{"looptender", "keepgoing"} {
 		t.Run(link+" is the link", func(t *testing.T) {
@@ -115,7 +106,6 @@ func TestChecksRunWhenTheTwoNamesAreOneDirectory(t *testing.T) {
 	}
 }
 
-// shortUserHome is userHome somewhere short enough for the panel's socket.
 func shortUserHome(t *testing.T) (config, state string) {
 	t.Helper()
 	root := panelShortDir(t)
@@ -144,10 +134,6 @@ func panelRunHere(args ...string) (int, string, string) {
 	return code, out.String(), errs.String()
 }
 
-// The name in use changes while a panel is running. keepgoing panel still
-// opens that panel: it serves the default registry, under the name that was
-// in use when it started, which is not "another registry". No second server
-// is started. A registry a person named is still another registry.
 func TestPanelOpensTheRunningPanelAfterTheNameChanges(t *testing.T) {
 	config, state := shortUserHome(t)
 	runsClock(t, dockNow)
@@ -156,7 +142,6 @@ func TestPanelOpensTheRunningPanelAfterTheNameChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := panelServeAt(t, started, "")
-	// A build from before the rename registers a loop.
 	if err := os.MkdirAll(filepath.Join(config, "keepgoing", "registry"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +158,6 @@ func TestPanelOpensTheRunningPanelAfterTheNameChanges(t *testing.T) {
 	if code, out, _ := panelRunHere("status"); code != exitOK || !strings.Contains(out, "is running") {
 		t.Fatalf("status: %d %s", code, out)
 	}
-	// A registry chosen with --directory is another registry, as before.
 	chosen := filepath.Join(filepath.Dir(config), "chosen")
 	if err := os.MkdirAll(chosen, 0o700); err != nil {
 		t.Fatal(err)
@@ -187,8 +171,6 @@ func TestPanelOpensTheRunningPanelAfterTheNameChanges(t *testing.T) {
 	panelStoppedWithin(t, done, "the server")
 }
 
-// Two servers, one under each name (a build from before the rename started
-// the second). One keepgoing panel stop stops both.
 func TestPanelStopStopsServersUnderBothNames(t *testing.T) {
 	config, state := shortUserHome(t)
 	runsClock(t, dockNow)
@@ -220,8 +202,6 @@ func TestPanelStopStopsServersUnderBothNames(t *testing.T) {
 	}
 }
 
-// defaultPlaces undoes the test harness's own registry and claim
-// directories, so a test uses the user's default ones.
 func defaultPlaces(t *testing.T) {
 	t.Helper()
 	for _, v := range envvar.Locations {
@@ -240,11 +220,6 @@ routes:
     enter: headless
 `
 
-// A new install whose loop keeps its state_dir in a directory named
-// keepgoing, as the guides used to suggest. Its checks create that
-// directory. The name in use must not change: the registry still lists the
-// loop, the standard route list is still read, and the claims stay where
-// they were.
 func TestALoopsStateDirUnderTheEarlierNameChangesNothing(t *testing.T) {
 	f := newFixture(t)
 	config, state := userHome(t)
@@ -301,12 +276,6 @@ func TestALoopsStateDirUnderTheEarlierNameChangesNothing(t *testing.T) {
 	listed("after a second check")
 }
 
-// The name in use changes in the middle of another loop's check: loop A
-// holds its claim on a session under the current name, a build from before
-// the rename then leaves its panel directory, and loop C, on the same
-// session, starts a check and resolves the earlier name. C must be refused
-// and send nothing, and enabling a second loop on the session must still
-// find the first. Once A's check ends, C's goes ahead.
 func TestAClaimUnderOneNameStopsACheckUnderTheOther(t *testing.T) {
 	f := newFixture(t)
 	_, state := userHome(t)
@@ -316,25 +285,20 @@ func TestAClaimUnderOneNameStopsACheckUnderTheOther(t *testing.T) {
 	}
 	under := func(name string) string { return filepath.Join(state, name, "sessions") }
 	id := session.Identity{Kind: "bb", ID: "thr_primary"}
-	// A is in the middle of its check.
 	if err := os.MkdirAll(under("looptender"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// (The holder is named as another live process, as status only names a
-	// holder that is not itself: the test's parent stands in for it.)
 	a, err := session.Take(under("looptender"), id, session.Holder{Loop: "example-loop-a", PID: os.Getppid(), Since: time.Now(), Until: time.Now().Add(time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer a.Release()
-	// A build from before the rename ran `panel status`.
 	if err := os.MkdirAll(filepath.Join(state, "keepgoing", "panel"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if userdir.DirName() != "keepgoing" {
 		t.Fatal("the earlier name is not in use")
 	}
-	// C's check.
 	code, out, errs := f.run("tick")
 	if code != exitSkipped || !strings.Contains(errs, "example-loop-a") || f.read("calls") != "" {
 		t.Fatalf("the check went ahead: %d %s %s calls=%q", code, out, errs, f.read("calls"))
@@ -342,17 +306,13 @@ func TestAClaimUnderOneNameStopsACheckUnderTheOther(t *testing.T) {
 	if !strings.Contains(out, "another loop is acting on this session") {
 		t.Fatalf("%s", out)
 	}
-	// status says who holds the session, wherever the claim is.
 	if code, out, _ := f.run("status"); code != exitOK || !strings.Contains(out, "example-loop-a") {
 		t.Fatalf("status: %d %s", code, out)
 	}
-	// The second-loop guard still finds the enabled loop, whose record is
-	// under the current name.
 	other := secondLoop(t, f, "example-loop-b", nil)
 	if code, _, errs := runWith("enable", "-c", other); code != exitFailed || !strings.Contains(errs, "loop example-loop (") {
 		t.Fatalf("a second loop was enabled: %d %s", code, errs)
 	}
-	// A's check ends: C's goes ahead, with its claim under the name in use.
 	a.Release()
 	if v := f.tick(); v["action"] != "wake" {
 		t.Fatalf("after the claim ended: %v", v)
@@ -362,9 +322,6 @@ func TestAClaimUnderOneNameStopsACheckUnderTheOther(t *testing.T) {
 	}
 }
 
-// The other way round: a claim held under the earlier name stops a check
-// that resolved the current one (a service started without the variable
-// that names its user's configuration directory can decide so).
 func TestAClaimUnderTheEarlierNameStopsACheckUnderTheCurrentOne(t *testing.T) {
 	_, state := userHome(t)
 	defaultPlaces(t)
@@ -391,9 +348,6 @@ func TestAClaimUnderTheEarlierNameStopsACheckUnderTheCurrentOne(t *testing.T) {
 	c.Release()
 }
 
-// A panel server keeps the directory it was started in. After the name in
-// use changes, the panel commands still address that server, and none
-// starts a second one under the other name.
 func TestPanelCommandsFindAServerUnderTheOtherName(t *testing.T) {
 	configBase, stateBase := panelShortDir(t), panelShortDir(t)
 	prevState, prevLegacy := panelStateBase, panelLegacyBase
@@ -409,7 +363,6 @@ func TestPanelCommandsFindAServerUnderTheOtherName(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer server.Release()
-	// A registry from a build before the rename appears.
 	if err := os.MkdirAll(filepath.Join(configBase, "keepgoing", "registry"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -422,16 +375,12 @@ func TestPanelCommandsFindAServerUnderTheOtherName(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(stateBase, "keepgoing")); err == nil {
 		t.Fatal("a directory for a second server was made")
 	}
-	// Once that server has stopped, the name in use decides.
 	server.Release()
 	if dir, err := panelDirectory(""); err != nil || dir != filepath.Join(stateBase, "keepgoing", "panel") {
 		t.Fatalf("after the server stopped: %q %v", dir, err)
 	}
 }
 
-// The panel's default directory follows the same rule, decided from both
-// places: an earlier directory under the configuration directory keeps the
-// panel's files under the earlier name in the state directory.
 func TestPanelDefaultDirectoryFollowsTheEarlierName(t *testing.T) {
 	configBase, stateBase := panelShortDir(t), panelShortDir(t)
 	prevState, prevLegacy := panelStateBase, panelLegacyBase
@@ -452,7 +401,6 @@ func TestPanelDefaultDirectoryFollowsTheEarlierName(t *testing.T) {
 	if _, found := panelLegacy(); found {
 		t.Fatal("a new install has no earlier build's panel")
 	}
-	// The registry of an install from before the rename, and nothing else.
 	if err := os.MkdirAll(filepath.Join(configBase, "keepgoing", "registry"), 0o700); err != nil {
 		t.Fatal(err)
 	}

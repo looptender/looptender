@@ -13,8 +13,6 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// Per-call seams keep the selected spelling/options stable across cooperative
-// captures. They grant no runtime identity and do not read WORK in Go.
 type memoryConfigDeps struct {
 	platform string
 	capture  func(string, config.CaptureOptions) (config.CapturedConfig, error)
@@ -48,8 +46,6 @@ func memoryConfigBinding(c config.CapturedConfig) *config.Memory {
 
 func inspectMemoryConfig(e env, op, path, standard, source string, private bool, budget int, deps memoryConfigDeps) int {
 	fail := func(code string) int { return memoryConfigUnavailable(e, op, code, budget) }
-	// Pin the original absolute spelling once; never reselect the default or
-	// follow a config alias into a new relative-resolution base after execution.
 	path, err := filepath.Abs(path)
 	if err != nil || !inventoryPath(path) || (standard != "" && !inventoryPath(standard)) {
 		return fail("invalid_config_selection")
@@ -66,8 +62,6 @@ func inspectMemoryConfig(e env, op, path, standard, source string, private bool,
 	if m == nil {
 		return fail("memory_binding_invalid")
 	}
-	// Copy binding before calling an external seam, rather than retaining a
-	// mutable pointer as the final comparison oracle.
 	binding := *m
 	if m.PreviousFile != nil {
 		prev := *m.PreviousFile

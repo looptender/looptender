@@ -13,8 +13,6 @@ func configureAgentProcess(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }
 
-// agentTree owns the process group created for the ACP agent child so worker
-// timeouts and stops end descendants together without signalling a recycled ID.
 type agentTree struct {
 	mu   sync.Mutex
 	pid  int

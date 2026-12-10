@@ -49,8 +49,6 @@ func (o LocalOwner) valid() bool {
 		strings.TrimSpace(o.EnrollmentRef) != "" && len(o.EnrollmentRef) <= 2048 && strings.IndexFunc(o.EnrollmentRef, unicode.IsControl) < 0
 }
 
-// LocalControl keeps every accepted member's raw value. Restrict changes only
-// the requested gate and its timestamp. No conversion to an ownerless File is exposed.
 type LocalControl struct {
 	Owner   LocalOwner
 	fields  map[string]json.RawMessage
@@ -132,8 +130,6 @@ func (r *LocalControl) Restrict(gate string, now time.Time) ([]byte, error) {
 	return append(raw, '\n'), nil
 }
 
-// Legacy decoding is permissive for existing fields. Reject an untagged local
-// claim before a legacy writer can erase its identity or treat it as unowned.
 func decodeLegacyControl(raw []byte, f *File) error {
 	if err := json.Unmarshal(raw, f); err != nil {
 		return err

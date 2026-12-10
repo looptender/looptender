@@ -16,16 +16,14 @@ func TestWakeCacheNoteAndRelabel(t *testing.T) {
 	f.Note(at, wakecache.Warm, wakecache.FromTimes)
 	f.Note(at.Add(time.Minute), wakecache.Cold, wakecache.FromTimes)
 	f.Note(at.Add(2*time.Minute), wakecache.Unknown, wakecache.NoSource)
-	f.Note(at.Add(3*time.Minute), wakecache.Label("example"), wakecache.FromTimes) // not a label: unknown
-	f.Note(at.Add(4*time.Minute), wakecache.Warm, wakecache.NoSource)              // a label with no source: unknown
+	f.Note(at.Add(3*time.Minute), wakecache.Label("example"), wakecache.FromTimes)
+	f.Note(at.Add(4*time.Minute), wakecache.Warm, wakecache.NoSource)
 	if len(f.Days) != 1 || f.Days[0] != (WakeCacheDay{Day: "2026-11-16", Warm: 1, Cold: 1, Unknown: 3}) || f.Last.Label != wakecache.Unknown {
 		t.Fatalf("%+v last %+v", f.Days, f.Last)
 	}
-	// The latest wake, unknown from times, is labelled by its turn's tokens.
 	if !f.Relabel(wakecache.Cold) || f.Days[0] != (WakeCacheDay{Day: "2026-11-16", Warm: 1, Cold: 2, Unknown: 2, FromTokens: 1}) || f.Last.Source != wakecache.FromTokens {
 		t.Fatalf("relabel: %+v last %+v", f.Days, f.Last)
 	}
-	// Once labelled from tokens it is not relabelled, and unknown relabels nothing.
 	if f.Relabel(wakecache.Warm) {
 		t.Fatal("a wake labelled from tokens was relabelled")
 	}
@@ -36,7 +34,6 @@ func TestWakeCacheNoteAndRelabel(t *testing.T) {
 	if !f.Relabel(wakecache.Cold) || f.Days[0] != (WakeCacheDay{Day: "2026-11-16", Warm: 1, Cold: 3, Unknown: 2, FromTokens: 2}) {
 		t.Fatalf("times to tokens: %+v", f.Days)
 	}
-	// A clock that moved back counts into the newest day; days are bounded.
 	f.Note(at.AddDate(0, 0, 1), wakecache.Warm, wakecache.FromTimes)
 	f.Note(at.AddDate(0, 0, -3), wakecache.Warm, wakecache.FromTimes)
 	if len(f.Days) != 2 || f.Days[1] != (WakeCacheDay{Day: "2026-11-17", Warm: 2}) {
@@ -48,7 +45,6 @@ func TestWakeCacheNoteAndRelabel(t *testing.T) {
 	if len(f.Days) != WakeCacheDaysKept {
 		t.Fatalf("kept %d days", len(f.Days))
 	}
-	// No latest wake: nothing to relabel.
 	if (&WakeCache{}).Relabel(wakecache.Warm) {
 		t.Fatal("relabelled with no wake")
 	}

@@ -15,8 +15,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// stepsWorld is a BB loop on example-medium with a step on its own thread,
-// example-large, on the same allowance, and timing on with both as steps.
 func stepsWorld(t *testing.T) *world {
 	t.Helper()
 	w := newWorld(t, true, true)
@@ -31,12 +29,10 @@ func stepsWorld(t *testing.T) *world {
 	for _, id := range []string{"primary", "claude-other", "codex-main", "same-account", "example-large"} {
 		w.probeOK[id] = true
 	}
-	// Probed recently: no timing probe in these checks.
 	seedHealth(t, w, func(e *health.Entry) { e.LastSched = t0 })
 	return w
 }
 
-// seedHealth writes the first route's health entry, after edit.
 func seedHealth(t *testing.T, w *world, edit func(*health.Entry)) {
 	t.Helper()
 	reg, err := health.Load(w.dir)
@@ -54,8 +50,6 @@ func seedHealth(t *testing.T, w *world, edit func(*health.Entry)) {
 	}
 }
 
-// nearReset records a reading of the first route taken 20 minutes before at,
-// at 60% used with the seven-day window resetting 2 h after at.
 func nearReset(t *testing.T, w *world, at time.Time) time.Time {
 	t.Helper()
 	resets := at.Add(2 * time.Hour)
@@ -98,11 +92,6 @@ func countReports(w *world, typ string) int {
 	return n
 }
 
-// At an idle turn boundary near a reset with 40% unused, the step is applied
-// to the loop's own thread, recorded with how the loop got there, and
-// reported. It sends nothing of its own: the check sends exactly what it
-// sends with timing off, the engine's wake, and that wake goes to the new
-// route, so the next turn runs on it.
 func TestTimingStepAppliedAtATurnBoundary(t *testing.T) {
 	off := stepsWorld(t)
 	off.cfg.Loop.Timing = nil
@@ -126,16 +115,12 @@ func TestTimingStepAppliedAtATurnBoundary(t *testing.T) {
 	if res.Action != offRes.Action || len(large.sent)+len(p.sent) != len(op.sent) || len(p.sent) != 0 {
 		t.Fatalf("timing changed what was sent: %s %v %v, without timing %s %v", res.Action, large.sent, p.sent, offRes.Action, op.sent)
 	}
-	// The step is reported after the check's state, which records it, is saved.
 	if w.reports[0].Type != "wake" || w.reports[0].Text != "example-loop: wake example-large (idle)" ||
 		w.reports[1].Type != "timing" || w.reports[1].Text != "example-loop: timing stepped up to example-large: the seven_day allowance resets in 2h 0m with 40% unused (reading 20m old)" {
 		t.Fatalf("report: %+v", w.reports)
 	}
 }
 
-// Timing steps only on the engine's own wake of an idle session whose turn
-// ended. Every gate the check can see keeps the thread as it is, including
-// each idle observation on which the engine holds back its wake.
 func TestTimingStepGates(t *testing.T) {
 	idle := func(edit func(*decide.Observation)) func(*testing.T, *world) {
 		return func(t *testing.T, w *world) {
@@ -152,8 +137,7 @@ func TestTimingStepGates(t *testing.T) {
 		"in error": func(t *testing.T, w *world) {
 			w.adapters["primary"].obs = decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown}
 		},
-		"unknown": func(t *testing.T, w *world) { w.adapters["primary"].obs = decide.Observation{State: decide.Unknown} },
-		// Idle, with the engine holding its wake back.
+		"unknown":                      func(t *testing.T, w *world) { w.adapters["primary"].obs = decide.Observation{State: decide.Unknown} },
 		"idle, retry scan incomplete":  idle(func(o *decide.Observation) { o.RetryUnverified = true }),
 		"idle, children unverified":    idle(func(o *decide.Observation) { o.ChildrenUnverified = true }),
 		"idle, children working":       idle(func(o *decide.Observation) { o.ActiveChildren = 1 }),
@@ -164,8 +148,6 @@ func TestTimingStepGates(t *testing.T) {
 			w.cfg.Loop.Window = &config.Window{TZ: "UTC", Days: map[string][]string{"Sun": {"09:00", "10:00"}}}
 		},
 		"idle, network down": func(t *testing.T, w *world) {
-			// Probes are due and the network is down, so the engine holds
-			// its idle wake back.
 			seedHealth(t, w, func(e *health.Entry) { e.LastSched = time.Time{} })
 			w.offline = true
 		},
@@ -194,8 +176,6 @@ func TestTimingStepGates(t *testing.T) {
 	}
 }
 
-// A stop written during the check, after its controls were read, wins: the
-// thread is not changed.
 func TestTimingStopDuringTheCheckWins(t *testing.T) {
 	w := stepsWorld(t)
 	p := w.primary(decide.Observation{State: decide.Idle})
@@ -211,10 +191,6 @@ func TestTimingStopDuringTheCheckWins(t *testing.T) {
 	}
 }
 
-// A failed step up keeps the loop where it is and keeps the record of the
-// step for the next check to repair; the wake is withheld until repair succeeds. After
-// max_reprompts failures for the window instance timing stops trying that
-// step up and reports once, and status and the check agree it gave up.
 func TestTimingStepUpFailureAndCap(t *testing.T) {
 	w := stepsWorld(t)
 	p := w.primary(decide.Observation{State: decide.Idle})
@@ -235,16 +211,11 @@ func TestTimingStepUpFailureAndCap(t *testing.T) {
 	if res.Timing.Reason != "gave_up" || res.Timing.Outcome != "stay" || countReports(w, "timing") != 1 || st.Timing.Failures != 2 || !st.Timing.Capped || st.Target() != state.Primary {
 		t.Fatalf("after the cap: %+v %+v, reports %s", res.Timing, st.Timing, w.reportTypes())
 	}
-	// The pending record left by the failures was repaired by setting the
-	// route on record, primary, on the thread.
 	if p.activated <= activated-1 || st.Timing.Pending != nil {
 		t.Fatalf("repair: activated %d, pending %+v", p.activated, st.Timing.Pending)
 	}
 }
 
-// A return to primary is never capped: it is tried at every turn boundary;
-// its first failure is reported, then once more at max_reprompts failures,
-// and its success once.
 func TestTimingReturnIsRetriedNotCapped(t *testing.T) {
 	w := stepsWorld(t)
 	p := w.primary(decide.Observation{State: decide.Idle})
@@ -275,10 +246,6 @@ func TestTimingReturnIsRetriedNotCapped(t *testing.T) {
 	}
 }
 
-// A step recorded and not settled (the check ended between recording it and
-// settling it) is settled by a later check, between turns only: while a turn
-// runs the record is kept; once the session is idle the route on record is
-// applied again, then timing decides afresh.
 func TestTimingUnsettledIntentIsSettled(t *testing.T) {
 	w := stepsWorld(t)
 	p := w.primary(decide.Observation{State: decide.Active})
@@ -297,7 +264,6 @@ func TestTimingUnsettledIntentIsSettled(t *testing.T) {
 	}
 }
 
-// After the reset a step up was for, the loop returns to primary.
 func TestTimingReturnsAtTheReset(t *testing.T) {
 	w := stepsWorld(t)
 	p := w.primary(decide.Observation{State: decide.Idle})
@@ -313,10 +279,6 @@ func TestTimingReturnsAtTheReset(t *testing.T) {
 	}
 }
 
-// The failover path with timing: a step's route hits a usage limit and the
-// failover rules hand off to another account; timing never moves the loop
-// off it; switch-back returns to primary once the limit lifts; and timing
-// does not step up a second time for the same window instance.
 func TestTimingFailoverSwitchBackNoSecondStepUp(t *testing.T) {
 	w := stepsWorld(t)
 	w.cfg.Loop.SwitchBack = config.SwitchBack{Enabled: true, MinAfter: config.Duration{Duration: 30 * time.Minute}, RetryEvery: config.Duration{Duration: 30 * time.Minute}}
@@ -326,7 +288,6 @@ func TestTimingFailoverSwitchBackNoSecondStepUp(t *testing.T) {
 	if st := loadState(t, w); st.Target() != "example-large" {
 		t.Fatalf("no step up: %+v", st)
 	}
-	// The step's route hits a usage limit: a handoff to another account.
 	w.adapters["example-large"].obs = limited
 	runTick(t, w, t0.Add(10*time.Minute))
 	st := loadState(t, w)
@@ -334,19 +295,16 @@ func TestTimingFailoverSwitchBackNoSecondStepUp(t *testing.T) {
 		t.Fatalf("no handoff from the step: %+v %+v", st, st.Timing)
 	}
 	fallback := st.Target()
-	// On the fallback, near the reset with room: timing never moves it.
 	w.adapters[fallback].obs = decide.Observation{State: decide.Idle}
 	nearReset(t, w, t0.Add(20*time.Minute))
 	res := runTick(t, w, t0.Add(20*time.Minute))
 	if res.Timing == nil || res.Timing.Reason != "on_fallback_by_failover" || loadState(t, w).Target() != fallback {
 		t.Fatalf("timing on the fallback: %+v", res.Timing)
 	}
-	// Switch-back returns to primary after min_after.
 	runTick(t, w, t0.Add(55*time.Minute))
 	if st := loadState(t, w); st.Target() != state.Primary || st.TargetSetBy != state.SetBySwitchBack {
 		t.Fatalf("no switch-back: %+v", st)
 	}
-	// Still before the same reset: no second step up for that instance.
 	w.primary(decide.Observation{State: decide.Idle})
 	id := probe.UsageIdentity(w.cfg.Loop.PrimaryCandidate())
 	seedHealth(t, w, func(e *health.Entry) {
@@ -359,8 +317,6 @@ func TestTimingFailoverSwitchBackNoSecondStepUp(t *testing.T) {
 	}
 }
 
-// Switch-back returns only from a route a handoff chose, never from one
-// timing chose, in table form.
 func TestSwitchBackReadyNotFromATimingStep(t *testing.T) {
 	sb := config.SwitchBack{Enabled: true, MinAfter: config.Duration{Duration: time.Hour}, RetryEvery: config.Duration{Duration: 30 * time.Minute}}
 	for _, c := range []struct {
@@ -382,7 +338,6 @@ func TestSwitchBackReadyNotFromATimingStep(t *testing.T) {
 	}
 }
 
-// A dry run says what timing would do and changes nothing.
 func TestTimingDryRunChangesNothing(t *testing.T) {
 	w := stepsWorld(t)
 	w.primary(decide.Observation{State: decide.Idle})
@@ -404,8 +359,6 @@ func TestTimingDryRunChangesNothing(t *testing.T) {
 	}
 }
 
-// A loop that is held, stopped or off is never touched: a step recorded and
-// not settled waits for a check that acts.
 func TestTimingRepairWaitsForACheckThatActs(t *testing.T) {
 	for name, set := range map[string]func(*control.File){
 		"paused":        func(f *control.File) { f.Paused = true },
@@ -429,7 +382,6 @@ func TestTimingRepairWaitsForACheckThatActs(t *testing.T) {
 	}
 }
 
-// The step is on disk before the thread is changed.
 func TestTimingStepRecordedBeforeTheThreadChanges(t *testing.T) {
 	w := stepsWorld(t)
 	w.primary(decide.Observation{State: decide.Idle})
@@ -447,9 +399,6 @@ func TestTimingStepRecordedBeforeTheThreadChanges(t *testing.T) {
 	}
 }
 
-// Leaving a step through configuration: timing turned off, the step dropped
-// from steps, or its fallback removed. In each the thread is set back to
-// primary's model and effort, recorded as a configuration move.
 func TestTimingLeftConfigurationReturnsToPrimary(t *testing.T) {
 	onStep := func(t *testing.T, w *world, setBy string) {
 		editState(t, w, func(s *state.File) {
@@ -480,8 +429,6 @@ func TestTimingLeftConfigurationReturnsToPrimary(t *testing.T) {
 	}
 }
 
-// A check that moved the loop because its route left the configuration made
-// another move: timing does not step in the same check.
 func TestTimingConfigurationMoveIsAnotherMove(t *testing.T) {
 	w := stepsWorld(t)
 	w.primary(decide.Observation{State: decide.Idle})
@@ -493,34 +440,30 @@ func TestTimingConfigurationMoveIsAnotherMove(t *testing.T) {
 	}
 }
 
-// A retarget made with no reset known, here while timing was off: the first
-// reset a reading shows after it is saved, and never moved again.
 func TestTimingRetargetWaitIsSavedOnce(t *testing.T) {
 	w := stepsWorld(t)
 	w.primary(decide.Observation{State: decide.Idle})
 	w.adapters["example-large"] = &fakeAdapter{name: "example-large", obs: decide.Observation{State: decide.Idle}}
 	editState(t, w, func(s *state.File) { s.ActiveTarget, s.TargetSetBy = "example-large", state.SetByRetarget })
-	nearReset(t, w, t0) // read 20 minutes before the check: before the wait starts
+	nearReset(t, w, t0)
 	runTick(t, w, t0)
 	st := loadState(t, w)
 	if st.Timing == nil || st.Timing.Retarget == nil || !st.Timing.Retarget.At.Equal(t0) || st.Timing.Retarget.ResetsAt != nil {
 		t.Fatalf("first check: %+v", st.Timing)
 	}
-	first := nearReset(t, w, t0.Add(time.Hour)) // read after the wait started
+	first := nearReset(t, w, t0.Add(time.Hour))
 	runTick(t, w, t0.Add(time.Hour))
 	st = loadState(t, w)
 	if r := st.Timing.Retarget; r.ResetsAt == nil || !r.ResetsAt.Equal(first) {
 		t.Fatalf("second check: %+v", r)
 	}
-	nearReset(t, w, t0.Add(30*time.Hour)) // a later reading of a later instance
+	nearReset(t, w, t0.Add(30*time.Hour))
 	runTick(t, w, t0.Add(2*time.Hour))
 	if r := loadState(t, w).Timing.Retarget; !r.ResetsAt.Equal(first) {
 		t.Fatalf("the saved reset moved: %+v", r)
 	}
 }
 
-// A handoff from a step records the reset the provider reported: the step is
-// on the first route's allowance, so switch-back waits for it.
 func TestTimingHandoffFromAStepRecordsTheReset(t *testing.T) {
 	w := stepsWorld(t)
 	w.primary(decide.Observation{State: decide.Idle})
@@ -534,10 +477,6 @@ func TestTimingHandoffFromAStepRecordsTheReset(t *testing.T) {
 	}
 }
 
-// With timing off, a handoff records the first route's reset exactly as
-// before timing existed: a handoff from a fallback in the first route's
-// group leaves the recorded reset as it was, whether or not the provider
-// reported one.
 func TestTimingOffHandoffRecordsTheResetAsBefore(t *testing.T) {
 	for _, reported := range []bool{true, false} {
 		w := newWorld(t, true, true)
@@ -568,8 +507,6 @@ func TestTimingOffHandoffRecordsTheResetAsBefore(t *testing.T) {
 	}
 }
 
-// One step up per window instance, end to end: up, timing turned off so the
-// loop returns, timing on again before the same reset: no second step up.
 func TestTimingOnceStepUpPerInstanceEndToEnd(t *testing.T) {
 	w := stepsWorld(t)
 	w.primary(decide.Observation{State: decide.Idle})
@@ -602,9 +539,6 @@ func TestTimingOnceStepUpPerInstanceEndToEnd(t *testing.T) {
 	}
 }
 
-// A step up that keeps failing while each reading reports the same reset a
-// second later (within the tolerance for one window instance) is capped
-// after max_reprompts failures and reported once.
 func TestTimingStepUpCapWithResetJitter(t *testing.T) {
 	w := stepsWorld(t)
 	w.primary(decide.Observation{State: decide.Idle})
@@ -625,8 +559,6 @@ func TestTimingStepUpCapWithResetJitter(t *testing.T) {
 	}
 }
 
-// A step up given up stays given up for its window instance whatever moves
-// are made in between.
 func TestTimingGaveUpKeptAcrossOtherMoves(t *testing.T) {
 	w := stepsWorld(t)
 	w.primary(decide.Observation{State: decide.Idle})
@@ -637,15 +569,13 @@ func TestTimingGaveUpKeptAcrossOtherMoves(t *testing.T) {
 		s.Timing = &state.TimingRecord{GaveUp: gave, Capped: true, Failures: 2, FailedTo: "example-large", FailedAction: "up",
 			LastMove: &state.TimingMove{At: t0.Add(-3 * time.Hour), From: state.Primary, To: "example-large", Action: "up", Window: "seven_day", ResetsAt: t0.Add(-time.Minute)}}
 	})
-	runTick(t, w, t0) // returns at the reset
+	runTick(t, w, t0)
 	st := loadState(t, w)
 	if st.Target() != state.Primary || st.Timing.GaveUp == nil || !st.Timing.GaveUp.ResetsAt.Equal(gave.ResetsAt) {
 		t.Fatalf("the return erased the step up given up: %+v", st.Timing)
 	}
 }
 
-// A wake the engine sends only to tell the session a child failed is not a
-// turn boundary for timing.
 func TestTimingNotOnAChildErrorWake(t *testing.T) {
 	w := stepsWorld(t)
 	w.primary(decide.Observation{State: decide.Idle, ActiveChildren: 1, ErroredChildren: []string{"child:example"}})
@@ -659,7 +589,6 @@ func TestTimingNotOnAChildErrorWake(t *testing.T) {
 	}
 }
 
-// The repair runs only when its 30 seconds are free, and never on a dry run.
 func TestTimingRepairBudgetAndDryRun(t *testing.T) {
 	pending := func(t *testing.T, w *world) {
 		editState(t, w, func(s *state.File) {
@@ -689,9 +618,6 @@ func TestTimingRepairBudgetAndDryRun(t *testing.T) {
 	}
 }
 
-// The history gives a check in which timing changed the thread its own
-// cause, with a timing evaluation carrying the decision's stable rule and
-// reason codes, beside the engine's own evaluation.
 func TestTimingCausesInTheHistory(t *testing.T) {
 	timingEval := func(r incident.Record) *incident.Evaluation {
 		for i := range r.Decisions.Evaluations {
@@ -701,7 +627,6 @@ func TestTimingCausesInTheHistory(t *testing.T) {
 		}
 		return nil
 	}
-	// A step up.
 	w := stepsWorld(t)
 	w.primary(decide.Observation{State: decide.Idle})
 	nearReset(t, w, t0)
@@ -719,7 +644,6 @@ func TestTimingCausesInTheHistory(t *testing.T) {
 	if !engine {
 		t.Fatalf("the engine's own decision is missing: %+v", r.Decisions.Evaluations)
 	}
-	// The return at the reset.
 	w.adapters["example-large"].obs = decide.Observation{State: decide.Idle}
 	editState(t, w, func(s *state.File) { s.Timing.LastMove.ResetsAt = t0.Add(5 * time.Minute) })
 	runTick(t, w, t0.Add(10*time.Minute))
@@ -727,8 +651,6 @@ func TestTimingCausesInTheHistory(t *testing.T) {
 	if e = timingEval(r); r.Cause != incident.TimingReturn || e == nil || e.Stage != "timing_return_at_reset" || e.Cause != "reset_passed" {
 		t.Fatalf("return: cause %s, %+v", r.Cause, e)
 	}
-	// A repair: kept in the condition tier, never folded into a run of
-	// routine checks.
 	w = stepsWorld(t)
 	w.primary(decide.Observation{State: decide.Idle})
 	editState(t, w, func(s *state.File) {

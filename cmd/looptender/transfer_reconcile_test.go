@@ -187,7 +187,7 @@ func TestTransferReconcileSupersessionBoundaries(t *testing.T) {
 			} else {
 				wantCode := exitSkipped
 				if kind == "retired-successor" {
-					wantCode = exitFailed // Existing ownershipError mapping for ErrSuperseded.
+					wantCode = exitFailed
 				}
 				if code != wantCode || !bytes.Equal(before, after) {
 					t.Fatalf("retirement refusal lost saved review: %d %s", code, diagnostic)

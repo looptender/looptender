@@ -20,7 +20,6 @@ import (
 	"github.com/looptender/looptender/internal/probe"
 )
 
-// timingPost prepares or confirms a timing change as the page does.
 func (w panelChangeWorld) timingPost(t *testing.T, key, step, form, body string) (int, panelChangeReply) {
 	t.Helper()
 	saved := w.form
@@ -36,7 +35,6 @@ func (w panelChangeWorld) timingPost(t *testing.T, key, step, form, body string)
 	return code, reply
 }
 
-// timingChange prepares and, when the review is offered, confirms it.
 func (w panelChangeWorld) timingChange(t *testing.T, key, body string) (prepared, done panelChangeReply) {
 	t.Helper()
 	if _, prepared = w.timingPost(t, key, "prepare", w.form, body); prepared.Preview == nil {
@@ -67,11 +65,6 @@ func linesText(p *panelPreview) string {
 	return b.String()
 }
 
-// U13 and U10 from the panel: any session turns timing off, as it may
-// pause; only a person's session turns it on or lowers a reserve; any
-// session that may change the loop raises it. Each change goes through the
-// command's review and apply steps and is recorded with the kind of caller,
-// "panel", from and to.
 func TestPanelTimingSwitchAndReserve(t *testing.T) {
 	path := ownTimingSwitch(t)
 	person := newPanelChangeWorld(t, true)
@@ -89,7 +82,6 @@ func TestPanelTimingSwitchAndReserve(t *testing.T) {
 		t.Fatalf("agent session offers timing %q", got)
 	}
 
-	// An agent's session turns timing off; the review says from what.
 	p, done := agent.timingChange(t, key, `{"action":"timing_off"}`)
 	if p.Preview == nil || !strings.Contains(linesText(p.Preview), "Timing: on → off, for every loop on this device.") || done.Result == nil || done.Result.Outcome != "done" {
 		t.Fatalf("off: %+v %+v", p, done)
@@ -101,7 +93,6 @@ func TestPanelTimingSwitchAndReserve(t *testing.T) {
 	if p, _ = person.timingChange(t, key, `{"action":"timing_off"}`); p.Result == nil || p.Result.Outcome != "unchanged" {
 		t.Fatalf("off again: %+v", p)
 	}
-	// It may not turn timing back on.
 	if p, _ = agent.timingChange(t, key, `{"action":"timing_on"}`); p.Result == nil || p.Result.Outcome != "refused" || !strings.Contains(p.Result.Text, "Only a person can turn timing back on") {
 		t.Fatalf("agent on: %+v", p)
 	}
@@ -109,8 +100,6 @@ func TestPanelTimingSwitchAndReserve(t *testing.T) {
 		t.Fatalf("a refused on changed the switch: %+v", s)
 	}
 
-	// The person raises the reserve; the agent may raise it further but not
-	// lower it.
 	if _, done = person.timingChange(t, key, `{"action":"set_timing_reserve","reserve":20}`); done.Result == nil || done.Result.Outcome != "done" || !strings.Contains(done.Result.Text, "0% → 20%") {
 		t.Fatalf("raise: %+v", done)
 	}
@@ -129,8 +118,6 @@ func TestPanelTimingSwitchAndReserve(t *testing.T) {
 		t.Fatalf("reserve record: %+v %v", r, err)
 	}
 
-	// A review is used once, and a configuration changed since the review
-	// is not overwritten.
 	_, p = person.timingPost(t, key, "prepare", person.form, `{"action":"set_timing_reserve","reserve":40}`)
 	if p.Preview == nil || !strings.Contains(linesText(p.Preview), "Reserve: 30% → 40% of each named window.") || !strings.Contains(linesText(p.Preview), "Recorded as made by you, from the panel") {
 		t.Fatalf("review: %+v", p)
@@ -149,7 +136,6 @@ func TestPanelTimingSwitchAndReserve(t *testing.T) {
 		t.Fatalf("a refused review changed the reserve: %v", got)
 	}
 
-	// The person turns timing back on; the record says from off.
 	if _, done = person.timingChange(t, key, `{"action":"timing_on"}`); done.Result == nil || done.Result.Outcome != "done" {
 		t.Fatalf("person on: %+v", done)
 	}
@@ -157,19 +143,16 @@ func TestPanelTimingSwitchAndReserve(t *testing.T) {
 		t.Fatalf("on record: %+v", s)
 	}
 
-	// Malformed bodies are refused before anything is read.
 	for _, body := range []string{`{"action":"timing_off","reserve":5}`, `{"action":"set_timing_reserve"}`, `{"action":"set_timing_reserve","reserve":100}`, `{"action":"set_timing_reserve","reserve":-1}`, `{"action":"sideways"}`, `{}`} {
 		if code, _ := person.timingPost(t, key, "prepare", person.form, body); code != http.StatusBadRequest {
 			t.Errorf("%s: %d", body, code)
 		}
 	}
-	// A prepare without the session's form value is refused.
 	if code, _ := person.timingPost(t, key, "prepare", "forged", `{"action":"timing_off"}`); code != http.StatusForbidden {
 		t.Errorf("forged form: %d", code)
 	}
 }
 
-// A panel started with controls only turns timing off and nothing else.
 func TestPanelTimingControlsOnly(t *testing.T) {
 	path := ownTimingSwitch(t)
 	dir, rec, root := panelServeInProcessMode(t, time.Hour, false, true)
@@ -199,8 +182,6 @@ func TestPanelTimingControlsOnly(t *testing.T) {
 	}
 }
 
-// The loop's page: switch, own setting, reserve, the preview as counts with
-// caveats that name no route, and the recent changes by kind of caller.
 func TestDockTimingView(t *testing.T) {
 	f := newFixture(t)
 	original, _ := os.ReadFile(f.cfg)
@@ -244,7 +225,6 @@ func TestDockTimingView(t *testing.T) {
 	if strings.Contains(string(b), "thr_example") {
 		t.Fatalf("the view names a thread: %s", b)
 	}
-	// An unreadable switch reads as such; without a timing section, no view.
 	if v = dockTimingOf(cfg, nil, config.TimingSwitch{}, config.ErrTimingSwitchUnreadable, now); v.Switch != "unreadable" || v.Preview != nil {
 		t.Fatalf("unreadable: %+v", v)
 	}
@@ -254,10 +234,6 @@ func TestDockTimingView(t *testing.T) {
 	}
 }
 
-// The page's timing client: prepare sends the reserve, confirm sends only
-// the action to the timing endpoint, a confirmation whose reply is lost or
-// unreadable is "uncertain" and is never sent again, and a review for
-// another loop or action is refused.
 func TestPanelTimingClientUnknownOutcome(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {

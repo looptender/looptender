@@ -19,17 +19,6 @@ import (
 	"github.com/looptender/looptender/internal/userdir"
 )
 
-// A loop's shared rules record is a file the person owns, outside every
-// repository, holding rules that apply to every project. It is the decisions
-// record's twin: the same reference shape (shared-rules-record.json), the
-// same path checks and refusals, the same lstat-only observation, the same
-// callers, and the same status line. looptender never opens, reads, copies or
-// writes the record, never puts its path in a report or in status, and
-// nothing about it sends, holds, refuses or clears anything. With prompt_goal
-// a full wake points at it and carries one fixed line asking the agent to
-// read it in full; `shared-rules show --private` is the one place the path is
-// printed.
-
 const sharedRulesUsage = "usage: looptender shared-rules set --path FILE | clear | show [--private] [-c looptender.yaml] [--json]"
 
 func sharedRulesCommand(e env, args []string) int {
@@ -149,9 +138,6 @@ func sharedRulesCommand(e env, args []string) int {
 	return exitOK
 }
 
-// sharedRulesRecordOf is the loop's reference as observed now, nil when the
-// loop names none: the decisions record's observation, location refusals
-// included.
 func sharedRulesRecordOf(cfg *config.Config) *decisionsRecordView {
 	r, err := control.LoadSharedRulesRecord(cfg.Loop.StateDir)
 	if err != nil {
@@ -168,7 +154,6 @@ func sharedRulesRecordOf(cfg *config.Config) *decisionsRecordView {
 	return v
 }
 
-// sharedRulesRecordLine is the status line, never with the path.
 func sharedRulesRecordLine(v *decisionsRecordView) string {
 	return namedRecordLine("shared rules record", v)
 }
@@ -200,17 +185,10 @@ func sharedRulesShow(e env, cfg *config.Config, private, asJSON bool) int {
 	return exitOK
 }
 
-// sharedMemoryBaseDir is the one folder under looptender's own config
-// directory where a shared rules record may live: <config>/shared/memory,
-// the sibling of projects/<slug>/memory.
 func sharedMemoryBaseDir() (string, error) {
 	return userdir.Config("shared", "memory")
 }
 
-// underSharedMemory reports whether path lies strictly inside
-// <config>/shared/memory. As with projects/<slug>/memory, neither shared nor
-// shared/memory may be a symbolic link or anything but a folder; nothing
-// else under looptender's config directory is allowed. Never opens anything.
 func underSharedMemory(path string) bool {
 	base, err := sharedMemoryBaseDir()
 	if err != nil {
@@ -225,9 +203,6 @@ func underSharedMemory(path string) bool {
 	return control.MemoryDirStrictUnder(path, base)
 }
 
-// observeSharedRulesRecord is observeDecisionsRecord with the shared rules
-// folder allowed. Every other refusal is the decisions record's, at every
-// observation.
 func observeSharedRulesRecord(path string, roots []string) control.DecisionsRecordObservation {
 	o := control.ObserveDecisionsRecord(path)
 	if o.State == control.DecisionsRecordPresent && pathInForbiddenRootsExcept(path, roots, true) {
@@ -236,8 +211,6 @@ func observeSharedRulesRecord(path string, roots []string) control.DecisionsReco
 	return o
 }
 
-// checkSharedRulesRecordPath is checkDecisionsRecordPath with the shared
-// rules folder allowed.
 func checkSharedRulesRecordPath(path string, roots []string) (control.DecisionsRecordObservation, error) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return control.DecisionsRecordObservation{}, errors.New("the path must be absolute, with no . or .. parts")
@@ -252,7 +225,6 @@ func checkSharedRulesRecordPath(path string, roots []string) (control.DecisionsR
 	return o, errors.New("the file is unsupported: " + o.Reason)
 }
 
-// The wake observes the record as status does.
 func init() {
 	prompt.SharedRulesRecordObserver = func(loop config.Loop, path string) control.DecisionsRecordObservation {
 		return observeSharedRulesRecord(path, decisionsForbiddenRootsFor(loop.StateDir, ""))

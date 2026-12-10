@@ -87,7 +87,6 @@ def validate_prior(p, work_id):
         require(type(f['occurrence']) is int and 0<=f['occurrence']<2**63 and (f['lastConclusive'] is not True or f['occurrence']>0),'prior_occurrence')
         require(f['lastConclusive'] is not None or f['occurrence']==0,'prior_unreachable_history')
         require(type(f['notify']) is bool and (not f['notify'] or f['value'] is True and f['occurrence']>0),'prior_notify')
-    # Enforce the same complete serialization bound on producer and consumer.
     require(len(json.dumps(p,sort_keys=True).encode())<RECEIPT_LIMIT,'receipt_bound')
 
 def project(w, raw, report, capture, now, trigger, prior=None, max_age=300, context=None, inputs=None):
@@ -104,10 +103,8 @@ def project(w, raw, report, capture, now, trigger, prior=None, max_age=300, cont
            and work.coverage.fresh(capture['observedAt'], now, max_age))
     context_current=(context is None and report['evidence']['context']==work.coverage.digest(None)) or (context is not None and context['binding']==w['binding'] and context['health']=='complete' and work.coverage.fresh(context['observedAt'],now,max_age))
     context_hold=context is not None and (not context['controls']['enabled'] or any(context['controls'][k] for k in work.coverage.CONTROLS-{'enabled'}))
-    # A stale/foreign hold suppresses assessment, but is not proof of resolution.
     global_hold=(valid and any(v is True for v in capture['controls'].values())) or (context_current and context_hold)
     controls_known=all(type(v) is bool for v in capture['controls'].values()) and context_current
-    # Direct pure callers must supply the canonical context when the report selected it.
     if context is None and report['evidence']['context'] != work.coverage.digest(None): controls_known=False
     coverage_rows={r['id']:r for r in (report['coverage'] or {}).get('items',[])}
     coverage_current=context is not None and context_current and not any(m['subject'] in {'context','assignments'} for m in report['missingInputs'])
@@ -122,11 +119,8 @@ def project(w, raw, report, capture, now, trigger, prior=None, max_age=300, cont
         current=bool(valid and t and t['itemRevision']==i['revision'] and t['owner']==i['owner'] and t['assignment']==i['assignment'])
         missing=any(f['subject']==key for f in report['missingInputs'])
         mapped=i['assignment'] is None or (coverage_current and out is not None and out['reason'] is None and out['disposition']!='unknown')
-        # Outcome evidence needs identity/assignment binding, not work readiness.
         outcome_bound[key]=bool(current and context_current and i['owner'] is not None and mapped)
         local_usable[key]=bool(current and not missing and mapped and i['owner'] is not None and i['authorization']['state']=='authorized' and i['dependsOn'] is not None and t['evidence']=='present' and t['outcome']=='settled')
-    # Reuse the same full evaluability predicate throughout the dependency graph.
-    # Three-valued acceptance: unavailable is None; known unfinished/gated is False.
     acceptance={}
     def usable_acceptance(key, visiting=frozenset()):
         if key in acceptance:return acceptance[key]
@@ -137,7 +131,6 @@ def project(w, raw, report, capture, now, trigger, prior=None, max_age=300, cont
         acceptance[key]=value;return value
     for key in by_id:usable_acceptance(key)
     def predicate(rule, subject, value):
-        # Identity excludes revision, timestamps and unrelated findings.
         key=digest([w['id'],rule,subject])[:24]
         predicates[key]={'rule':rule,'subject':subject,'value':value}
     for i in w['items']:
@@ -146,7 +139,6 @@ def project(w, raw, report, capture, now, trigger, prior=None, max_age=300, cont
         out=coverage_rows.get(key)
         deps=[usable_acceptance(d['id']) for d in i['dependsOn'] or []]
         missing=not local_usable[key]
-        # Unknown operation outcomes are named explicitly, with no retry authority.
         outcome_only=current and t['outcome']=='unknown'
         if global_hold and valid and context_current: disposition='runtime_held'
         elif not valid or not controls_known: disposition='unknown'; reasons.append('capture_or_controls_unknown')
@@ -166,14 +158,11 @@ def project(w, raw, report, capture, now, trigger, prior=None, max_age=300, cont
         predicate('ready_unserved',key,True if disposition=='independent_ready' and capture['execution']=='idle' else False if evaluable and capture['execution']!='unknown' else None)
         predicate('acceptance_gap',key,True if 'item_acceptance_unavailable' in per[key] else False if i['state']=='closed' and disposition=='declared_closed' else None)
         predicate('unknown_outcome',key,t['outcome']=='unknown' if outcome_bound[key] else None)
-    # Existing pinned work-source inventory is the independent omission denominator.
-    # This adds a join over the same declarations, never a new task ledger.
     declared={k for s in w['workSources'] for k in s['itemIds']}; ids=set(per)
     source_unknown=any(f['class'] in {'source_drift','source_unavailable','work_source_missing'} for f in report['findings'])
     for k in sorted(declared|ids): predicate('scope_omission',k,None if source_unknown or not w['workSources'] else k in declared-ids)
     for f in report['findings']:
         if f['class']=='unfinished_item_removed': predicate('ready_unserved',f['subject'],None)
-    # Preserve evidence loss: disappearance from current predicates is unknown, not resolved.
     old=(prior or {}).get('findings',{})
     for k,v in old.items():
         if k not in predicates: predicates[k]={'rule':v['rule'],'subject':v['subject'],'value':None}
@@ -205,8 +194,6 @@ def project(w, raw, report, capture, now, trigger, prior=None, max_age=300, cont
     return result
 
 def run(work_path, capture_path, trigger, prior_path=None, previous_path=None, context_path=None, assignments_path=None):
-    # Selected files and source pins are bracketed; this is cooperative consistency,
-    # not an atomic multi-file snapshot and not immunity to ABA/hostile replacement.
     paths={'work':(work_path,work.WORK_LIMIT),'capture':(capture_path,128*1024),
            'context':(context_path,work.coverage.LIMIT),'assignments':(assignments_path,work.coverage.LIMIT),
            'previous':(previous_path,work.CHECKPOINT_LIMIT),'prior':(prior_path,RECEIPT_LIMIT)}

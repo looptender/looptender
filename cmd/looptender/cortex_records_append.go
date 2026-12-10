@@ -14,11 +14,6 @@ import (
 
 const cortexAppendUsage = "usage: looptender cortex records append --file /absolute/feedback.md [--context /absolute/other.md ...] --record /absolute/record.json [--private] [--json]"
 
-// cortexRecordsAppendCommand appends one feedback record to one explicitly
-// named file. It is the only Cortex records writer: it validates the target
-// and every --context file as one set, fills the evaluation or disposition
-// binding from the current records, validates again with the new record and
-// replaces the target atomically. Context files are only read.
 func cortexRecordsAppendCommand(e env, args []string) int {
 	fl := flag.NewFlagSet("cortex records append", flag.ContinueOnError)
 	fl.SetOutput(io.Discard)
@@ -37,24 +32,10 @@ func cortexRecordsAppendCommand(e env, args []string) int {
 		e.errf("cortex records append: invalid_arguments")
 		return exitUsage
 	}
-	failRecord := func(code, recordID string) int {
-		if !*private {
-			recordID = ""
-		}
-		if *asJSON {
-			b, _ := json.Marshal(struct {
-				Code     string `json:"code"`
-				RecordID string `json:"recordId,omitempty"`
-			}{code, recordID})
-			fmt.Fprintln(e.stdout, string(b))
-		} else if recordID != "" {
-			e.errf("cortex records append: %s (record %s)", code, recordID)
-		} else {
-			e.errf("cortex records append: %s", code)
-		}
-		return 1
+	failRecord := func(f cortexRecordsFailure) int {
+		return writeCortexRecordsFailure(e, "cortex records append", *asJSON, *private, f)
 	}
-	fail := func(code string) int { return failRecord(code, "") }
+	fail := func(code string) int { return failRecord(cortexRecordsFailure{Code: code}) }
 	cleanAbs := func(p, ext string) bool {
 		return filepath.IsAbs(p) && filepath.Clean(p) == p && strings.ToLower(filepath.Ext(p)) == ext
 	}
@@ -91,7 +72,7 @@ func cortexRecordsAppendCommand(e env, args []string) int {
 	if err != nil {
 		var refusal *cortexrecords.RefusalError
 		if errors.As(err, &refusal) {
-			return failRecord(string(refusal.Code), refusal.RecordID)
+			return failRecord(cortexRecordsRefusal(refusal))
 		}
 		return fail("record_input_refused")
 	}
@@ -100,9 +81,6 @@ func cortexRecordsAppendCommand(e env, args []string) int {
 	}
 	if err := replaceCortexRecordFile(*target, inputs[0].Content, result.Content); err != nil {
 		if err.Error() == "file_locked" && !*asJSON {
-			// Nothing was written and nothing waits: the command reads the
-			// file afresh, so running it again once the other writer is done
-			// is safe.
 			e.errf("cortex records append: file_locked (another append holds this file; nothing was written; run the command again)")
 			return 1
 		}
@@ -128,7 +106,6 @@ func cortexRecordsAppendCommand(e env, args []string) int {
 			text = fmt.Sprintf("appended feedback record stage=%s id=%s status=%s binding=%s\n", out.Stage, out.ID, out.Status, out.Binding)
 		}
 	}
-	// The file is already replaced; a failed write here only loses the report.
 	n, err := io.WriteString(e.stdout, text)
 	if err != nil || n != len(text) {
 		return 1

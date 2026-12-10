@@ -93,8 +93,6 @@ class RosterTest(unittest.TestCase):
             bad['coverage'][key] = value
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                 audit.capture(SOURCE, DEST, bad, snapshot(DEST))
-        # No guessed 200-row CLI cap. This is explicitly declared coverage;
-        # the helper's separate byte/row limits protect its own resources only.
         large = snapshot(SOURCE, *(f'thr_example_{i}' for i in range(200)))
         self.assertEqual(len(audit.capture(SOURCE, DEST, large, snapshot(DEST))['sourceLanes']), 200)
         with self.assertRaises(ValueError):

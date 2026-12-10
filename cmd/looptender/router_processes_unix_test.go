@@ -37,10 +37,6 @@ func (l *lockedBuffer) String() string {
 	return l.b.String()
 }
 
-// The two processes started by hand: the front listens, asks the router
-// over the private channel, and forwards. With no subscription and no
-// client known, a request goes on unchanged on the login it came with;
-// with the router stopped, it still does.
 func TestRouterProcessesByHand(t *testing.T) {
 	dir, err := os.MkdirTemp("", "rp")
 	if err != nil {
@@ -113,13 +109,11 @@ func TestRouterProcessesByHand(t *testing.T) {
 	if code := <-frontDone; code != exitOK || !strings.Contains(frontOut.String(), "front: stopped; waited for 0 open requests, cut 0") || !strings.Contains(frontOut.String(), "handshakes 2, failed 0") {
 		t.Fatalf("front exit %d: %s", code, frontOut.String())
 	}
-	// Neither says anything of a request.
 	if all := routerOut.String() + frontOut.String(); strings.Contains(all, "made-up") || strings.Contains(all, "/v1/messages") {
 		t.Fatalf("a process printed something of a request: %s", all)
 	}
 }
 
-// What each refuses.
 func TestRouterProcessesRefusals(t *testing.T) {
 	open := t.TempDir()
 	os.Chmod(open, 0o755)
@@ -137,8 +131,6 @@ func TestRouterProcessesRefusals(t *testing.T) {
 	}
 }
 
-// The certificate is written into a directory that is this user's alone,
-// and a link planted under its name is removed, not followed.
 func TestFrontCertificateIsNotWrittenThroughALink(t *testing.T) {
 	dir, err := os.MkdirTemp("", "rc")
 	if err != nil {
@@ -165,7 +157,6 @@ func TestFrontCertificateIsNotWrittenThroughALink(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(dir, routerFrontCertName)); string(b) != "made-up certificate" {
 		t.Fatalf("content %q", b)
 	}
-	// A directory others can enter is refused, and nothing is written.
 	open := t.TempDir()
 	os.Chmod(open, 0o755)
 	if err := writeFrontCertificate(open, []byte("x")); err == nil {

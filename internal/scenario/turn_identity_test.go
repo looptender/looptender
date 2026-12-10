@@ -10,10 +10,6 @@ import (
 	"github.com/looptender/looptender/internal/envvar"
 )
 
-// A supervisor started by hand inside a BB thread inherits that thread's
-// variables and its agent session's. The headless session it starts is
-// neither, so its turn receives none of envvar.SupervisorSession. It still
-// receives the supervised-loop marker (#276). Names only.
 func TestScenarioHeadlessTurnIsNotItsSupervisorsSession(t *testing.T) {
 	t.Parallel()
 	for _, cli := range []string{"claude", "codex"} {
@@ -24,8 +20,6 @@ func TestScenarioHeadlessTurnIsNotItsSupervisorsSession(t *testing.T) {
 			w.Control("enable")
 			w.Advance(time.Minute)
 			w.settle()
-			// As if started from an operator thread: every listed name is set,
-			// BB_THREAD_ID by RunAs itself.
 			for _, n := range envvar.SupervisorSession {
 				if n != "BB_THREAD_ID" {
 					w.env = append(w.env, n+"=fictional")

@@ -16,9 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// routeAccountCatalogFixture makes a private catalog with two fictional
-// entries, "work" (claude-code, its own directory) and "personal" (codex,
-// inherited), and returns the catalog directory and their IDs.
 func routeAccountCatalogFixture(t *testing.T) (dir, work, personal string) {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -43,9 +40,6 @@ func routeAccountCatalogFixture(t *testing.T) (dir, work, personal string) {
 	return dir, work, personal
 }
 
-// routeAccountLoop writes a headless Claude Code loop with a headless Codex
-// fallback and a BB thread fallback, each stating the given account (empty
-// for none), and loads it.
 func routeAccountLoop(t *testing.T, primaryDir, primary, codex, bb string) *config.Config {
 	t.Helper()
 	dir := t.TempDir()
@@ -103,7 +97,7 @@ func TestRouteAccountsAreCheckedForConsistencyOnly(t *testing.T) {
 		ok       bool
 		stdout   []string
 		stderr   []string
-		doctor   map[string]string // check id -> status
+		doctor   map[string]string
 		noDoctor []string
 	}
 	for _, tc := range []struct {
@@ -182,9 +176,6 @@ func TestRouteAccountsAreCheckedForConsistencyOnly(t *testing.T) {
 	}
 }
 
-// Status carries what each route states about its account, or the derived
-// account context of one that states none. It reads the catalog only for a
-// route that names an entry, from the default directory.
 func TestStatusShowsTheStatedAccountOrTheDerivedContext(t *testing.T) {
 	f := newFixture(t)
 	home := t.TempDir()
@@ -214,15 +205,11 @@ func TestStatusShowsTheStatedAccountOrTheDerivedContext(t *testing.T) {
 	raw, _ := os.ReadFile(f.cfg)
 	write(t, f.cfg, strings.Replace(string(raw), "  group: claude-account-a\n", "  group: claude-account-a\n  account: "+stated+"\n", 1), 0o600)
 	s = read()
-	// No catalog exists in this home, so there is no such entry. The primary
-	// is a BB thread, which is never refused.
 	if a := s.PrimaryAgent.Account; a == nil || a.Account != stated || a.Assigned != "by_you" || a.Check != accounts.RouteNotInCatalog || a.Label != "" || a.Context != "" {
 		t.Fatalf("stated account %+v", a)
 	}
 }
 
-// The panel data carries each route's stated account, compared with the
-// catalog read once for the report, or its derived context.
 func TestDockChainCarriesTheStatedAccount(t *testing.T) {
 	work := "0123456789abcdef0123456789abcdef"
 	catalog := &accounts.File{SchemaVersion: 1, Entries: []accounts.Entry{{ID: work, Label: "work", Provider: "claude-code", Mode: "explicit_directory", Directory: "/example/accounts/work"}}}
@@ -260,7 +247,6 @@ func TestDockChainCarriesTheStatedAccount(t *testing.T) {
 	}
 }
 
-// routes add can state an account; moving, switching off and on keep it.
 func TestRoutesAddStatesAnAccountAndEditsKeepIt(t *testing.T) {
 	r := newRoutesFixture(t)
 	const work = "0123456789abcdef0123456789abcdef"
@@ -301,8 +287,6 @@ routes:
 	}
 }
 
-// Guided fallbacks add rewrites the files through YAML nodes; a stated
-// account on an existing candidate and on the loop survives, with its comment.
 func TestFallbacksAddKeepsStatedAccounts(t *testing.T) {
 	const work = "0123456789abcdef0123456789abcdef"
 	list := "version: 1\ncandidates:\n  - id: work-codex\n    adapter: codex\n    provider: codex\n    group: work\n    account: " + work + " # assigned by you\n    codex: {workdir: /example/project}\n"
@@ -328,8 +312,6 @@ func TestFallbacksAddKeepsStatedAccounts(t *testing.T) {
 	}
 }
 
-// The Accounts page says a route names an entry only from the chains the
-// report read, and says none only when every loop and route was read.
 func TestDockLinksAccountCardsToRoutes(t *testing.T) {
 	named, other := "0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210"
 	loop := func(ids ...string) dockLoop {

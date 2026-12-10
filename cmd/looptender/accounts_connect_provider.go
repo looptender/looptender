@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
@@ -23,9 +24,6 @@ import (
 
 var errConnectProtocol = errors.New("provider sign-in protocol unavailable")
 
-// Existing reviewed nonblocking/no-follow admission is shared with the quota
-// transport. Only standalone native executables are supported: staging a JS
-// launcher or an adjacent-resource wrapper would change its launch semantics.
 func accountConnectDigest(ctx context.Context, e accounts.Entry) (string, error) {
 	f, err := accountClaudeQuotaOpen(e.CLI)
 	if err != nil {
@@ -79,7 +77,7 @@ func accountConnectProvider(ctx context.Context, e accounts.Entry, env []string,
 		return errConnectProtocol
 	}
 	if e.Provider == "claude-code" {
-		return accountConnectClaude(ctx, e, env)
+		return accountConnectClaude(ctx, e, env, progress)
 	}
 	if e.Provider == "codex" {
 		return accountConnectCodex(ctx, e, env, progress)
@@ -87,26 +85,103 @@ func accountConnectProvider(ctx context.Context, e accounts.Entry, env []string,
 	return errConnectProtocol
 }
 
-// This is the provider's auth subcommand, not an interactive agent session.
-// The provider opens its own browser. No OAuth endpoints, token exchange,
-// transcript parsing or manual-code input is implemented by looptender.
-func accountConnectClaude(ctx context.Context, e accounts.Entry, env []string) error {
+func validateSignInURL(raw string) bool {
+	if len(raw) == 0 || len(raw) > 8192 || strings.ContainsAny(raw, "\r\n\x00 \t") {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.Hostname() == "" || u.User != nil {
+		return false
+	}
+	return true
+}
+
+func extractSignInURL(text string) (string, bool) {
+	for _, field := range strings.Fields(text) {
+		idx := strings.Index(field, "https://")
+		if idx < 0 {
+			continue
+		}
+		candidate := field[idx:]
+		candidate = strings.TrimRight(candidate, ".,;)]}>'\"")
+		if validateSignInURL(candidate) {
+			return candidate, true
+		}
+	}
+	return "", false
+}
+
+type signInURLScanner struct {
+	mu        sync.Mutex
+	remaining int
+	exceeded  bool
+	found     bool
+	buf       bytes.Buffer
+	progress  func(string)
+}
+
+func (s *signInURLScanner) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.exceeded {
+		return len(p), nil
+	}
+	if len(p) > s.remaining {
+		s.exceeded = true
+		s.remaining = 0
+		return len(p), nil
+	}
+	s.remaining -= len(p)
+	if s.found || s.progress == nil {
+		return len(p), nil
+	}
+	for _, b := range p {
+		if b == '\n' || b == '\r' {
+			s.checkLineLocked()
+			continue
+		}
+		if s.buf.Len() < 8192 {
+			s.buf.WriteByte(b)
+		}
+	}
+	return len(p), nil
+}
+
+func (s *signInURLScanner) checkLineLocked() {
+	if s.found || s.buf.Len() == 0 {
+		s.buf.Reset()
+		return
+	}
+	line := s.buf.String()
+	s.buf.Reset()
+	if u, ok := extractSignInURL(line); ok {
+		s.found = true
+		s.progress(u)
+	}
+}
+
+func (s *signInURLScanner) flush() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.checkLineLocked()
+}
+
+func accountConnectClaude(ctx context.Context, e accounts.Entry, env []string, progress func(string)) error {
 	cmd := exec.CommandContext(ctx, e.CLI, "--setting-sources", "", "--settings", `{"disableAllHooks":true}`, "auth", "login", "--claudeai")
 	cmd.Env, cmd.Dir = env, e.Workdir
 	cmd.WaitDelay = time.Second
-	// Hold stdin open for the provider-owned browser callback. Never feed a
-	// token/code or close it early (the native fallback treats EOF as cancellation).
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return errConnectProtocol
 	}
 	defer in.Close()
-	output := &doctorBuffer{remaining: 64 << 10}
+	output := &signInURLScanner{remaining: 64 << 10, progress: progress}
 	cmd.Stdout = output
-	cmd.Stderr = io.Discard
+	cmd.Stderr = output
 	if err = cmd.Run(); err != nil {
 		return errConnectProtocol
 	}
+	output.flush()
 	if output.exceeded {
 		return errConnectProtocol
 	}
@@ -136,12 +211,7 @@ func accountConnectAuthorizationURL(raw string) bool {
 	return u.Host == "auth.openai.com" && u.EscapedPath() == "/oauth/authorize"
 }
 
-// login-only app-server task. The caller keeps it alive until completion or
-// cancellation. Output has a total bound; stderr and provider errors are discarded.
 func accountConnectCodex(ctx context.Context, e accounts.Entry, env []string, progress func(string)) error {
-	// Persist the supported file-store setting inside ONLY the fresh context so
-	// subsequent selected-context reads retain the same isolation. No auth file
-	// is read, copied, or written by looptender.
 	config := []byte("cli_auth_credentials_store = \"file\"\n")
 	f, err := os.OpenFile(filepath.Join(e.Directory, "config.toml"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
@@ -180,7 +250,6 @@ func accountConnectCodex(ctx context.Context, e accounts.Entry, env []string, pr
 	return accountConnectCodexExchange(out, in, progress)
 }
 func accountConnectCodexExchange(out io.Reader, in io.Writer, progress func(string)) error {
-	// LimitedReader+Scanner caps the complete exchange, not each notification.
 	lines := bufio.NewScanner(io.LimitReader(out, 128<<10))
 	lines.Buffer(make([]byte, 4096), 64<<10)
 	send := func(id int, method string, params any) error {
@@ -227,8 +296,6 @@ func accountConnectCodexExchange(out io.Reader, in io.Writer, progress func(stri
 	if json.NewEncoder(in).Encode(map[string]string{"method": "initialized"}) != nil {
 		return errConnectProtocol
 	}
-	// Managed settings may override a requested store. Refuse before login if
-	// the effective structured configuration cannot confirm file isolation.
 	if send(2, "config/read", map[string]bool{"includeLayers": false}) != nil {
 		return errConnectProtocol
 	}
@@ -301,8 +368,6 @@ func accountConnectCodexExchange(out io.Reader, in io.Writer, progress func(stri
 	return nil
 }
 
-// encoding/json accepts case aliases. Provider success/correlation fields must
-// use their exact protocol spelling, including inside nested responses.
 func accountConnectJSON(raw []byte) bool {
 	if !accounts.QuotaJSONUnique(raw) {
 		return false
@@ -338,10 +403,6 @@ func accountConnectJSON(raw []byte) bool {
 	return valid(value)
 }
 
-// The admitted native 2.1.326 status emits Ye(), which normalizes the explicit
-// CLAUDE_CONFIG_DIR to NFC. Permit only that demonstrated transformation, and
-// still require the emitted path to identify the same real directory. Neither
-// arbitrary aliases nor a missing destination field establish a connection.
 func accountConnectClaudeDirectory(expected, reported string) bool {
 	if expected == "" || reported == "" || norm.NFC.String(expected) != reported {
 		return false

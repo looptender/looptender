@@ -24,9 +24,6 @@ func pinLoad(t *testing.T, load float64) {
 	t.Cleanup(func() { hostcheck.PinForTests(hostcheck.Fixed()) })
 }
 
-// admission check: exit 0 and "admitted" below the level, exit 75 and
-// "deferred" at or above it, the person's level from the settings, and an
-// unreadable load admits.
 func TestAdmissionCheck(t *testing.T) {
 	run := func(args ...string) (int, string) {
 		var out, errb bytes.Buffer
@@ -64,8 +61,6 @@ func TestAdmissionCheck(t *testing.T) {
 	}
 }
 
-// Status shows a recorded deferral while the loop would otherwise run, and
-// not while it is paused.
 func TestLoopDeferralOnlyWhileTheLoopRuns(t *testing.T) {
 	dir := t.TempDir()
 	since := time.Date(2026, 12, 1, 10, 42, 0, 0, time.Local)

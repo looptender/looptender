@@ -35,8 +35,6 @@ func TestRecoverBy(t *testing.T) {
 			t.Errorf("%s: %s, want %s", name, got, tc.want)
 		}
 	}
-	// The engine re-prompts only an errored session, and holds an auth error,
-	// so the two classes a retry cannot help never reach it as a turn retry.
 	for _, class := range []ErrorClass{ErrNetwork, ErrOverloaded, ErrUnknown, ErrRateLimit, ErrAuth} {
 		obs := Observation{State: Error, ErrorClass: class}
 		d := Decide(Input{Obs: obs, Control: Control{Enabled: true}, InWindow: true, MaxReprompts: 2})
@@ -51,8 +49,6 @@ func TestRecoverBy(t *testing.T) {
 	}
 }
 
-// Only the three holds raised because a per-episode allowance ran out are
-// marked, so an explicit resume starts a new episode for those and no other.
 func TestOnlySpentEpisodeAllowancesMarkTheirHold(t *testing.T) {
 	failed := func(class ErrorClass) Input {
 		in := base()

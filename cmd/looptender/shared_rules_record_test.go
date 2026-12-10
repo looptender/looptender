@@ -17,9 +17,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// shared-rules set/clear/show: the decisions record's refusals and callers,
-// one reference file of its own, a status line and status --json field that
-// never carry the path, and nothing else changed.
 func TestSharedRulesCommandSetsShowsAndClears(t *testing.T) {
 	f := newFixture(t)
 	dir := archiveFixtureDir(t, f)
@@ -29,7 +26,6 @@ func TestSharedRulesCommandSetsShowsAndClears(t *testing.T) {
 	named := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 	os.Chtimes(rules, named, named)
 
-	// Absent by default: no status line, no JSON field.
 	if _, text, _ := f.run("status"); strings.Contains(text, "shared rules record") {
 		t.Fatalf("status shows a record no one named: %s", text)
 	}
@@ -37,7 +33,6 @@ func TestSharedRulesCommandSetsShowsAndClears(t *testing.T) {
 		t.Fatalf("status --json shows a record no one named: %s", out)
 	}
 
-	// Refusals write nothing.
 	repo := filepath.Join(private, "repo")
 	os.MkdirAll(filepath.Join(repo, ".git"), 0o700)
 	inRepo := filepath.Join(repo, "rules.md")
@@ -66,7 +61,6 @@ func TestSharedRulesCommandSetsShowsAndClears(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, control.SharedRulesRecordFileName)); err == nil {
 		t.Fatal("a refused set wrote the reference")
 	}
-	// Another BB thread cannot name it.
 	t.Setenv("BB_THREAD_ID", "thr_unrelated")
 	if code, _, errs := f.run("shared-rules", "set", "--path", rules); code != exitFailed || !strings.Contains(errs, "its shared rules record") {
 		t.Fatalf("other thread: %d %s", code, errs)
@@ -109,7 +103,6 @@ func TestSharedRulesCommandSetsShowsAndClears(t *testing.T) {
 		t.Fatalf("show --private: %s", out)
 	}
 
-	// A change is seen from lstat alone; then a missing file.
 	os.WriteFile(rules, []byte("SECRET_RULES_NEVER_READ, edited\n"), 0o600)
 	if _, text, _ := f.run("status"); !strings.Contains(text, "shared rules record: present, changed ") {
 		t.Fatalf("changed: %s", text)
@@ -146,8 +139,6 @@ func TestSharedRulesCommandSetsShowsAndClears(t *testing.T) {
 	}
 }
 
-// Retarget and transfer keep the loop's state directory, and with it the
-// shared rules reference, byte for byte.
 func TestSharedRulesRecordSurvivesRetargetAndTransfer(t *testing.T) {
 	private, _ := filepath.EvalSymlinks(t.TempDir())
 	rules := filepath.Join(private, "rules.md")
@@ -182,12 +173,6 @@ func TestSharedRulesRecordSurvivesRetargetAndTransfer(t *testing.T) {
 	}
 }
 
-// The one exception under looptender's own config directory: a file inside
-// <config>/shared/memory may be named as a shared rules record, and is
-// pointed at in a wake. A sibling folder, a file elsewhere in the config
-// directory, and a shared/memory that is a symbolic link into a loop's state
-// directory are still refused; the decisions record does not get the
-// exception.
 func TestSharedRulesRecordSharedMemoryFolderIsTheOnlyException(t *testing.T) {
 	f := newFixture(t)
 	archiveFixtureDir(t, f)
@@ -215,7 +200,6 @@ func TestSharedRulesRecordSharedMemoryFolderIsTheOnlyException(t *testing.T) {
 			t.Fatalf("set %q: %d %s", c.path, code, errs)
 		}
 	}
-	// The decisions record keeps its own rules: no shared/memory exception.
 	if code, _, errs := f.run("decisions", "set", "--path", rules); code != exitFailed || !strings.Contains(errs, "looptender's own") {
 		t.Fatalf("decisions set in shared/memory: %d %s", code, errs)
 	}
@@ -226,7 +210,6 @@ func TestSharedRulesRecordSharedMemoryFolderIsTheOnlyException(t *testing.T) {
 	if _, text, _ := f.run("status"); !strings.Contains(text, "shared rules record: present") {
 		t.Fatalf("status: %s", text)
 	}
-	// The wake observer the command installs points at it.
 	wakeState := filepath.Join(root, "wake-loop-state")
 	o := control.ObserveDecisionsRecord(rules)
 	if err := control.SaveSharedRulesRecord(wakeState, control.DecisionsRecord{Path: rules, By: "person", NamedAt: time.Now().UTC(), Baseline: o.Stamp}); err != nil {
@@ -236,8 +219,6 @@ func TestSharedRulesRecordSharedMemoryFolderIsTheOnlyException(t *testing.T) {
 		t.Fatalf("wake pointers: %+v", p)
 	}
 
-	// shared/memory swapped for a link into a loop's state directory: the
-	// next observation refuses it, and set refuses it too.
 	loopState := filepath.Join(root, "other-loop", "state")
 	os.MkdirAll(loopState, 0o700)
 	os.WriteFile(filepath.Join(loopState, control.FileName), []byte("{}"), 0o600)
@@ -255,7 +236,6 @@ func TestSharedRulesRecordSharedMemoryFolderIsTheOnlyException(t *testing.T) {
 	if code, _, errs := f.run("shared-rules", "set", "--path", rules); code != exitFailed {
 		t.Fatalf("set through the link: %d %s", code, errs)
 	}
-	// Named by its resolved path, the file is in a loop's state directory.
 	if code, _, errs := f.run("shared-rules", "set", "--path", filepath.Join(loopState, "RULES.md")); code != exitFailed || !strings.Contains(errs, "state") {
 		t.Fatalf("set in a loop's state directory: %d %s", code, errs)
 	}

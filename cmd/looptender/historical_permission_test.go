@@ -14,8 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// historicalPermissionFixture is a selected Antigravity primary whose current
-// turn has a valid reservation and a matching needs-user checkpoint.
 func historicalPermissionFixture(t *testing.T) (cfg *config.Config, path, target, turnDir string) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
@@ -32,17 +30,10 @@ func historicalPermissionFixture(t *testing.T) (cfg *config.Config, path, target
 	return cfg, path, target, turnDir
 }
 
-// historicalPermissionRecord is the fixture turn's identity record. extra is
-// spliced in before the closing brace.
 func historicalPermissionRecord(extra string) string {
 	return `{"version":1,"turn":"` + strings.Repeat("a", 64) + `","sessionId":"example-session"` + extra + `}`
 }
 
-// Malformed identity records are unreadable evidence, never a positive fact.
-// Each malformed record would parse to the same identity if its guard were
-// removed: the duplicate repeats an existing key with the same value, the
-// unknown key keeps the three required ones, and the oversized record is valid
-// JSON padded with whitespace.
 func TestHistoricalPermissionMalformedRecordsUnavailable(t *testing.T) {
 	malformed := map[string]string{
 		"duplicate_key": historicalPermissionRecord(`,"sessionId":"example-session"`),
@@ -62,9 +53,6 @@ func TestHistoricalPermissionMalformedRecordsUnavailable(t *testing.T) {
 	}
 }
 
-// An aggregate outcome that disagrees with the checkpoint makes the turn's
-// evidence unavailable. Consistent outcomes keep the historical fact, whatever
-// they say about how the turn ended.
 func TestHistoricalPermissionConflictingOutcome(t *testing.T) {
 	outcome := func(turn, session string, returned, needsUser, failed bool) string {
 		b, err := json.Marshal(map[string]any{"version": 1, "turn": turn, "sessionId": session, "returned": returned, "needsUser": needsUser, "failed": failed})
@@ -76,7 +64,7 @@ func TestHistoricalPermissionConflictingOutcome(t *testing.T) {
 	turn, other := strings.Repeat("a", 64), strings.Repeat("d", 64)
 	for _, c := range []struct {
 		name      string
-		needsUser bool // keep the needs-user checkpoint
+		needsUser bool
 		outcome   string
 		want      string
 	}{
@@ -102,9 +90,6 @@ func TestHistoricalPermissionConflictingOutcome(t *testing.T) {
 	}
 }
 
-// A consumer built before permissionHistory existed decodes the same status
-// JSON without error, and every field it knows is byte-for-byte what status
-// reports when there is no history to show.
 func TestHistoricalPermissionOlderStatusConsumer(t *testing.T) {
 	type olderSession struct {
 		State        string `json:"state"`
@@ -125,7 +110,6 @@ func TestHistoricalPermissionOlderStatusConsumer(t *testing.T) {
 		}
 		return out.Bytes()
 	}
-	// The older consumer's own reading of a target session, re-encoded.
 	older := func(raw []byte) (olderSession, []byte) {
 		t.Helper()
 		var o olderStatus
@@ -157,7 +141,6 @@ func TestHistoricalPermissionOlderStatusConsumer(t *testing.T) {
 	if !bytes.Equal(got, want) {
 		t.Fatalf("existing session fields changed:\n got %s\nwant %s", got, want)
 	}
-	// Every key other than the new one is identical in the raw object too.
 	delete(raw.TargetSession, "permissionHistory")
 	var before struct {
 		TargetSession map[string]json.RawMessage `json:"targetSession"`
@@ -172,8 +155,6 @@ func TestHistoricalPermissionOlderStatusConsumer(t *testing.T) {
 	}
 }
 
-// permissionTree is every file's path and bytes under dir, for asserting that
-// status wrote nothing.
 func permissionTree(t *testing.T, dir string) string {
 	t.Helper()
 	var files []string
@@ -215,16 +196,10 @@ func copyPermissionTree(t *testing.T, from, to string) {
 	}
 }
 
-// A source that changes between the capture before the runner read and the
-// one after it makes the whole status answer unavailable, even when each
-// capture alone is valid and the replacement holds identical bytes. Without
-// a change, a full status run leaves the runtime tree byte-identical.
 func TestHistoricalPermissionSourceChangedBetweenReads(t *testing.T) {
 	for _, change := range []string{"none", "config_bytes", "config_retargeted", "target_replaced", "selected_fallback"} {
 		t.Run(change, func(t *testing.T) {
 			_, link, target, _ := historicalPermissionFixture(t)
-			// Load through a symlink so a retarget to an identical copy keeps
-			// the config's content and digest but changes the resolved source.
 			root := filepath.Dir(link)
 			first, second := filepath.Join(root, "loop-a.yaml"), filepath.Join(root, "loop-b.yaml")
 			if err := os.Rename(link, first); err != nil {

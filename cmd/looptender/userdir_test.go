@@ -13,9 +13,6 @@ import (
 	"github.com/looptender/looptender/internal/userdir"
 )
 
-// userHome gives a test a user of its own, with no directory of the tool's
-// in it, on every platform, and returns that user's configuration and state
-// directories.
 func userHome(t *testing.T) (config, state string) {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -42,9 +39,6 @@ func userHome(t *testing.T) (config, state string) {
 	return config, state
 }
 
-// The registry's default place: looptender/registry on a computer with no
-// earlier files, and keepgoing/registry once the earlier directory exists
-// under either the configuration or the state directory.
 func TestRegistryDefaultDirectoryFollowsTheEarlierName(t *testing.T) {
 	config, state := userHome(t)
 	t.Setenv(registryDirEnv, "")
@@ -55,7 +49,6 @@ func TestRegistryDefaultDirectoryFollowsTheEarlierName(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(config, "looptender")); err == nil {
 		t.Fatal("resolving the directory created it")
 	}
-	// Only session claims from before the rename: the registry follows.
 	if err := os.MkdirAll(filepath.Join(state, "keepgoing", "sessions"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +57,6 @@ func TestRegistryDefaultDirectoryFollowsTheEarlierName(t *testing.T) {
 	}
 }
 
-// init's default home for a new loop follows the same rule.
 func TestInitDefaultDirectoryFollowsTheEarlierName(t *testing.T) {
 	f := newSetupFixture(t)
 	config, _ := userHome(t)
@@ -94,9 +86,6 @@ func TestInitDefaultDirectoryFollowsTheEarlierName(t *testing.T) {
 	}
 }
 
-// Doctor says which name the per-user directories go by and why, warns
-// when the tool's own files exist under the other name too, and never
-// suggests removing anything.
 func TestDoctorUserDirectory(t *testing.T) {
 	check := func(f userdir.Found) doctorCheck {
 		var r doctorReport
@@ -118,9 +107,6 @@ func TestDoctorUserDirectory(t *testing.T) {
 	if c := check(userdir.Found{Name: "keepgoing", Used: []string{"/private/example/config/keepgoing/registry"}}); c.Status != "ok" || !strings.Contains(c.Message, "named keepgoing") || !strings.Contains(c.Message, "already has them there: /private/example/config/keepgoing/registry") || !strings.Contains(c.Message, "Nothing is moved") {
 		t.Fatalf("an earlier directory: %+v", c)
 	}
-	// A directory that could not be inspected is the reason, said as such
-	// and by its own path, and it is a warning: the name was not decided
-	// from what is there.
 	if c := check(userdir.Found{Name: "keepgoing", Unknown: []string{"/private/example/config/keepgoing"}}); c.Status != "warning" || !strings.Contains(c.Message, "/private/example/config/keepgoing could not be inspected, which counts as the earlier name") || !strings.Contains(c.Fix, "Make /private/example/config/keepgoing readable") {
 		t.Fatalf("a directory that cannot be inspected: %+v", c)
 	}
@@ -128,14 +114,11 @@ func TestDoctorUserDirectory(t *testing.T) {
 	if c.Status != "warning" || !strings.Contains(c.Message, "are not read while that is so: /private/example/config/looptender/registry, /private/example/config/looptender/routes.yaml") || !strings.Contains(c.Message, "loops run by this release or later never act on one session at once") || !strings.Contains(c.Fix, "Nothing is removed or moved for you") {
 		t.Fatalf("both names: %+v", c)
 	}
-	// The two names as one directory: said, and not a warning.
 	if c := check(userdir.Found{Name: "keepgoing", Used: []string{"/private/example/config/keepgoing/registry"}, Linked: []string{"/private/example/config"}}); c.Status != "ok" || !strings.Contains(c.Message, "In /private/example/config the two names are one directory") {
 		t.Fatalf("linked names: %+v", c)
 	}
 }
 
-// Doctor reports the per-user directories even when no configuration can be
-// read: they belong to no loop.
 func TestDoctorUserDirectoryWithoutAConfiguration(t *testing.T) {
 	userHome(t)
 	var out, errOut bytes.Buffer
@@ -155,9 +138,6 @@ func TestDoctorUserDirectoryWithoutAConfiguration(t *testing.T) {
 	}
 }
 
-// The second-loop guard reads the registry in use and, when that is the
-// default one, the registry under the tool's other directory name. A
-// registry a person chose has no other name.
 func TestRegistriesUnderBothNames(t *testing.T) {
 	config, state := userHome(t)
 	t.Setenv(registryDirEnv, "")
@@ -169,7 +149,6 @@ func TestRegistriesUnderBothNames(t *testing.T) {
 	if err := os.MkdirAll(current, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// The earlier name comes into use: its registry first, the other after.
 	if err := os.MkdirAll(filepath.Join(state, "keepgoing", "panel"), 0o700); err != nil {
 		t.Fatal(err)
 	}

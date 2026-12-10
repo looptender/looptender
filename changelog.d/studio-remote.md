@@ -1,0 +1,1 @@
+- `looptender studio remote` serves Studio to your own paired devices over your tailnet, through its own tailnet node or `tailscale serve`, with passkey sign-in, a fresh passkey check for resume, a Touch ID or password check to pair, and an audit of every remote action. Off by default; never public. See docs/studio-remote.md.

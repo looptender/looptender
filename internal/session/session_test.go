@@ -43,8 +43,6 @@ func TestIdentityAndKey(t *testing.T) {
 	if one != two {
 		t.Fatalf("a symbolic link to the working directory is another session: %+v %+v", one, two)
 	}
-	// Kind plus directory: a Codex loop in the same checkout is another
-	// conversation, and so another session.
 	if c, _ := Of(codex); c.Key() == one.Key() {
 		t.Fatal("claude and codex in one directory share a key")
 	}
@@ -76,7 +74,6 @@ func TestClaimIsExclusiveAndSaysWhoHoldsIt(t *testing.T) {
 	if h := Peek(dir, id); h == nil || h.Loop != "example-loop" {
 		t.Fatalf("peek: %+v", h)
 	}
-	// Another session is not affected.
 	other, err := Take(dir, Identity{Kind: "bb", ID: "thr_example_two"}, Holder{Loop: "example-loop-b", PID: os.Getpid()})
 	if err != nil {
 		t.Fatal(err)
@@ -118,8 +115,6 @@ func TestAStuckHolderIsNamedWithWhatToDo(t *testing.T) {
 	}
 }
 
-// The operating system releases a claim when its holder dies; the details it
-// left behind are not believed.
 func TestAClaimEndsWithItsProcess(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a Unix helper")
@@ -178,7 +173,6 @@ func TestSupervisorsRecord(t *testing.T) {
 	if len(list) != maxSupervisors || list[0].StateDir != "/private/example/"+string(rune('a'+maxSupervisors+3))+"/state" {
 		t.Fatalf("%d entries, first %+v", len(list), list[0])
 	}
-	// Noting a loop again moves it to the front, once.
 	if err := Note(dir, id, Supervisor{Loop: "example-loop", Config: "/private/example/e/keepgoing.yaml", StateDir: "/private/example/e/state", SeenAt: at.Add(time.Hour)}, time.Second); err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +189,6 @@ func TestSupervisorsRecord(t *testing.T) {
 	if got := All(dir, 100); len(got) != maxSupervisors {
 		t.Fatalf("all: %d", len(got))
 	}
-	// A record copied under another session's key is not believed.
 	other := Identity{Kind: "bb", ID: "thr_example_two"}
 	b, _ := os.ReadFile(filepath.Join(dir, id.Key()+".json"))
 	if err := os.WriteFile(filepath.Join(dir, other.Key()+".json"), b, 0o600); err != nil {
@@ -226,8 +219,6 @@ func TestDirIsPrivate(t *testing.T) {
 	if info, _ := os.Stat(dir); info.Mode().Perm() != 0o700 {
 		t.Fatalf("%v", info.Mode())
 	}
-	// This user's directory, merely too open: looked at, it is reported; with
-	// repair, it is made private.
 	if err := os.Chmod(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +233,6 @@ func TestDirIsPrivate(t *testing.T) {
 	if _, _, err := Dir(); !errors.As(err, &unsafe) {
 		t.Fatalf("a relative directory: %v", err)
 	}
-	// Something planted at the path, or a link there, is not repaired.
 	planted := filepath.Join(t.TempDir(), "sessions")
 	if err := os.WriteFile(planted, nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -259,8 +249,6 @@ func TestDirIsPrivate(t *testing.T) {
 	if _, _, err := Dir(true); !errors.As(err, &unsafe) || !strings.Contains(err.Error(), "symbolic link") {
 		t.Fatalf("a link: %v", err)
 	}
-	// Without the override it is under the user's state directory: in
-	// looptender/ on a computer with no earlier files.
 	t.Setenv(DirEnv, "")
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -276,10 +264,6 @@ func TestDirIsPrivate(t *testing.T) {
 	}
 }
 
-// A computer where the tool already keeps files under its earlier name
-// keeps its claims there, wherever those files are: a build from before the
-// rename, and every other loop, take their claims in the same place. A
-// loop's own state in a directory of that name is not such a file.
 func TestDirKeepsTheEarlierDirectory(t *testing.T) {
 	for _, where := range []string{"state", "config", "only a loop's state_dir"} {
 		t.Run(where, func(t *testing.T) {
@@ -336,7 +320,6 @@ func mustList(t *testing.T, dir string) []string {
 	return out
 }
 
-// Something planted where a claim file belongs is not used as one.
 func TestAPlantedClaimFileIsUnsafe(t *testing.T) {
 	dir := t.TempDir()
 	id := Identity{Kind: "bb", ID: "thr_example_one"}
@@ -364,8 +347,6 @@ func TestAPlantedClaimFileIsUnsafe(t *testing.T) {
 	}
 }
 
-// On a case-insensitive volume, two spellings of one working directory are
-// one session.
 func TestTwoSpellingsOfOneDirectoryAreOneSession(t *testing.T) {
 	root := t.TempDir()
 	real := filepath.Join(root, "Lab4", "Project")
@@ -383,8 +364,6 @@ func TestTwoSpellingsOfOneDirectoryAreOneSession(t *testing.T) {
 	}
 }
 
-// A holder file whose process is gone, or whose pid was reused by another
-// process that does not hold the claim, is not believed.
 func TestALeftoverHolderFileIsNotBelieved(t *testing.T) {
 	dir := t.TempDir()
 	id := Identity{Kind: "bb", ID: "thr_example_one"}
@@ -395,15 +374,12 @@ func TestALeftoverHolderFileIsNotBelieved(t *testing.T) {
 	holder := filepath.Join(dir, id.Key()+".holder")
 	b, _ := os.ReadFile(holder)
 	c.Release()
-	// The details are back, naming a live process (this one) that holds
-	// nothing: a reused pid.
 	if err := os.WriteFile(holder, b, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if h := Peek(dir, id); h != nil {
 		t.Fatalf("believed %+v", h)
 	}
-	// Probing does not hold the claim.
 	again, err := Take(dir, id, Holder{Loop: "example-loop-b", PID: os.Getpid()})
 	if err != nil {
 		t.Fatalf("the probe kept the claim: %v", err)
@@ -418,9 +394,6 @@ func TestProcessSessionsAreDescribedWithoutTheirCommand(t *testing.T) {
 	}
 }
 
-// The directory variable is still read under its earlier name. The two names
-// set to different directories are refused, naming both and what to do,
-// rather than one being chosen: the claims kept in the other would be hidden.
 func TestDirReadsTheEarlierName(t *testing.T) {
 	const earlier = "KEEPGOING_SESSION_DIR"
 	old, current := filepath.Join(t.TempDir(), "sessions"), filepath.Join(t.TempDir(), "sessions")
@@ -450,11 +423,6 @@ func TestDirReadsTheEarlierName(t *testing.T) {
 	}
 }
 
-// The default claim directory has two possible names, and two commands can
-// for a moment disagree on which is in use. A claim held under either name
-// stops a claim of the same session under the other, and the records of who
-// supervises a session are read from both. A directory a person chose has
-// no other name.
 func TestClaimsAndRecordsAreHonouredUnderBothNames(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv(DirEnv, "")
@@ -475,7 +443,6 @@ func TestClaimsAndRecordsAreHonouredUnderBothNames(t *testing.T) {
 		return Holder{Loop: loop, PID: os.Getpid(), Since: time.Now(), Until: time.Now().Add(time.Hour)}
 	}
 
-	// One name only: nothing else to look at.
 	if err := os.MkdirAll(current, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -490,26 +457,21 @@ func TestClaimsAndRecordsAreHonouredUnderBothNames(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The other name appears.
 	if err := os.MkdirAll(earlier, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if Sibling(current) != earlier || Sibling(earlier) != current {
 		t.Fatalf("Sibling = %q, %q", Sibling(current), Sibling(earlier))
 	}
-	// A claim of the same session under it is refused, naming the holder.
 	var claimed *ClaimedError
 	if _, err := Take(earlier, id, me("example-loop-c")); !errors.As(err, &claimed) || claimed.Holder == nil || claimed.Holder.Loop != "example-loop-a" {
 		t.Fatalf("a claim under the other name was taken: %v", err)
 	}
-	// The refused claim left nothing held: another session is free, and
-	// so is this one once the first claim ends.
 	other, err := Take(earlier, Identity{Kind: "bb", ID: "thr_other"}, me("example-loop-c"))
 	if err != nil {
 		t.Fatalf("another session: %v", err)
 	}
 	other.Release()
-	// The records are read from both.
 	if err := Note(earlier, id, Supervisor{Loop: "example-loop-c", Config: filepath.Join(home, "c", "keepgoing.yaml"), StateDir: filepath.Join(home, "c", "state"), SeenAt: time.Now()}, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -533,7 +495,6 @@ func TestClaimsAndRecordsAreHonouredUnderBothNames(t *testing.T) {
 			t.Fatalf("All(%s) = %s", dir, got)
 		}
 	}
-	// Each record file holds only what was written there.
 	if list := known(earlier, id); len(list) != 1 || list[0].Loop != "example-loop-c" {
 		t.Fatalf("the record under the earlier name: %+v", list)
 	}
@@ -543,13 +504,11 @@ func TestClaimsAndRecordsAreHonouredUnderBothNames(t *testing.T) {
 	if err != nil {
 		t.Fatalf("after the first claim ended: %v", err)
 	}
-	// And the other way round.
 	if _, err := Take(current, id, me("example-loop-a")); !errors.As(err, &claimed) || claimed.Holder == nil || claimed.Holder.Loop != "example-loop-c" {
 		t.Fatalf("a claim under the current name was taken while the earlier one is held: %v", err)
 	}
 	c.Release()
 
-	// A directory a person chose has no other name.
 	chosen := filepath.Join(home, "chosen")
 	if err := os.MkdirAll(chosen, 0o700); err != nil {
 		t.Fatal(err)
@@ -559,11 +518,6 @@ func TestClaimsAndRecordsAreHonouredUnderBothNames(t *testing.T) {
 	}
 }
 
-// One of the two names can be a link to the other, in either direction, or
-// the claim directories themselves can be linked. The two are then one
-// directory with one set of claims. A claim must be taken there as usual,
-// under either name: looking for a claim "under the other name" would find
-// the check's own and refuse every check for good.
 func TestAClaimIsTakenWhenTheTwoNamesAreOneDirectory(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -623,7 +577,6 @@ func TestAClaimIsTakenWhenTheTwoNamesAreOneDirectory(t *testing.T) {
 				if err != nil {
 					t.Fatalf("a claim under %s was refused: %v", name, err)
 				}
-				// Held once, it is held under the other name too: one claim.
 				other := filepath.Join(state, map[string]string{"keepgoing": "looptender", "looptender": "keepgoing"}[name], "sessions")
 				var claimed *ClaimedError
 				if _, err := Take(other, id, me("example-loop-b")); !errors.As(err, &claimed) {
@@ -631,7 +584,6 @@ func TestAClaimIsTakenWhenTheTwoNamesAreOneDirectory(t *testing.T) {
 				}
 				c.Release()
 			}
-			// The name the tool decides on gives a claim directory that works.
 			dir, _, err := Dir(true)
 			if err != nil {
 				t.Fatal(err)
@@ -645,8 +597,6 @@ func TestAClaimIsTakenWhenTheTwoNamesAreOneDirectory(t *testing.T) {
 	}
 }
 
-// A loop recorded before its directory was renamed, and again after, is one
-// loop: the record written before names it by the earlier spelling.
 func TestARecordFromBeforeARenameIsTheSameLoop(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -674,7 +624,6 @@ func TestARecordFromBeforeARenameIsTheSameLoop(t *testing.T) {
 	if err := os.Symlink("looptender", filepath.Join(root, "keepgoing")); err != nil {
 		t.Skip("links are not available here")
 	}
-	// Read before the loop's next check: still one loop.
 	if got := Known(dir, id); len(got) != 1 {
 		t.Fatalf("Known = %+v", got)
 	}

@@ -15,7 +15,6 @@ import (
 
 func tokens(n int64) *int64 { return &n }
 
-// Each record, through status, to the exact lines shown.
 func TestTurnUsagePhrasesFromTheirRecord(t *testing.T) {
 	now := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	at := now.Add(-12 * time.Minute)
@@ -70,8 +69,6 @@ func TestTurnUsagePhrasesFromTheirRecord(t *testing.T) {
 	}
 }
 
-// Codex is the only agent whose per-turn usage is read; Claude Code's result
-// shape has not been captured.
 func TestTargetReportsTurnUsageByAgent(t *testing.T) {
 	for adapter, want := range map[string]bool{"codex": true, "claude": false, "bb": false, "cursor": false, "process": false, "custom": false} {
 		cfg := &config.Config{Loop: config.Loop{StateDir: t.TempDir(), Agent: config.Agent{Adapter: adapter}}}
@@ -81,7 +78,6 @@ func TestTargetReportsTurnUsageByAgent(t *testing.T) {
 	}
 }
 
-// status --json carries the object under its own name, beside contextWindow.
 func TestStatusJSONHasTurnUsage(t *testing.T) {
 	f := newFixture(t)
 	f.run("enable")

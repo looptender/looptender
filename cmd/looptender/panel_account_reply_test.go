@@ -9,9 +9,6 @@ import (
 	"time"
 )
 
-// Run the actual client functions with a fictional HTTP transport. The Go-only
-// toolchain remains supported; hosts with Node additionally execute the UI
-// response/outcome regression without a browser or network access.
 func TestPanelAccountReplyMalformedOutcome(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -29,8 +26,6 @@ func TestPanelAccountReplyMalformedOutcome(t *testing.T) {
 
 func panelAccountReplyRuntime(t *testing.T, node, js string) {
 	t.Helper()
-	// Git's Windows checkout can embed CRLF. Normalize only this test's
-	// extraction input; execute the same client functions and assertions.
 	js = strings.ReplaceAll(js, "\r\n", "\n")
 	source := "const assert=require('node:assert/strict');\n"
 	for _, head := range []string{"function accountQuotaReply(d, id, step, recovery) {", "function accountQuotaPost(id, step, form, recovery) {", "function accountQuotaSupported(c) {", "function accountQuotaRequest(c, confirm, recovery) {"} {

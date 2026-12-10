@@ -32,7 +32,6 @@ class CommandTests(unittest.TestCase):
             p = self.directory / name
             p.write_text("#!/bin/sh\nexec " + shlex.quote(sys.executable) + " -B " + shlex.quote(str(FAKE)) + " " + name + ' "$@"\n')
             p.chmod(0o700); self.executables[name] = {"path": str(p), "sha256": self.hash(p)}
-            # Warm the host's script admission outside the adapter's timeout.
         self.env["BB_CLI"] = self.executables["bb"]["path"]
         runtime = self.directory / "runtime"; runtime.mkdir(mode=0o700)
         config = self.directory / "loop.yaml"; config.write_text("fictional configuration\n")
@@ -49,7 +48,6 @@ class CommandTests(unittest.TestCase):
         self.grant = {"version": 1, "id": "example-grant", "revision": 1, "direction": 1, "instructionRef": "owner", "binding": self.binding, "recordId": "assignment_example", "project": "proj_example", "environment": "env_example", "host": "host_example", "provider": "example-provider", "model": "example-model", "effort": "medium", "bb": self.executables["bb"], "effectiveBB": self.executables["bb"], "keepgoing": self.executables["keepgoing"], "sources": sources, "maxAttempts": 4, "maxChildren": 2, "tasks": tasks}
         self.save_world(); self.save_grant()
         for name in self.executables:
-            # A real warm invocation, never an installed BB binary.
             subprocess.run([self.executables[name]["path"], "--warm"], env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
         self.world = self.read_world(); self.world["events"] = []; self.save_world()
 
@@ -88,7 +86,6 @@ class CommandTests(unittest.TestCase):
         child = row["spec"]["lane"]; self.world["children"][child]["thread"]["status"] = "idle"
         self.world["record"]["revisions"].append(x); self.save_world()
         artifact = self.directory / (task + "-artifact.txt"); artifact.write_text("Verified fictional " + task + "\n")
-        # The fictional coordinator checks a real artifact before attesting.
         self.assertEqual(artifact.read_text(), "Verified fictional " + task + "\n")
         receipt = {"task": task, "recordId": self.grant["recordId"], "assignmentRevision": row["revision"], "handoffRevision": 1, "accepted": True, "artifacts": [{"path": str(artifact), "sha256": self.hash(artifact)}]}
         path = self.directory / "verification.json"; path.write_text(json.dumps([receipt])); path.chmod(0o600)
@@ -144,7 +141,6 @@ class CommandTests(unittest.TestCase):
                 with self.assertRaisesRegex(Refused, "command_failed"):
                     Commands(self.grant).call("bb", args + [alias, self.grant["host"]])
             self.assertEqual(self.world_file.read_bytes(), before)
-        # Omission of a redundant selector must not weaken returned-host checks.
         self.world = self.read_world(); self.world["mode"] = "wrong_host"; self.save_world()
         self.assertEqual(self.run_flow()["action"], "reconcile_unknown_attempt")
         self.assertEqual(self.read_journal()["attempts"][-1]["state"], "unknown")
@@ -158,7 +154,6 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(self.run_flow()["action"], "reconcile_unknown_attempt")
         a = self.read_journal()["attempts"][0]
         self.grant["revision"] = 2; self.grant["maxAttempts"] = 8; self.save_grant()
-        # A new process cannot bypass the reserved unknown creation.
         p = self.process(); self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual(json.loads(p.stdout)["action"], "reconcile_unknown_attempt")
         self.assertEqual(len(self.spawn_events()), 1)
@@ -186,7 +181,7 @@ class CommandTests(unittest.TestCase):
             p = self.process(); self.assertNotEqual(p.returncode, 0); self.assertEqual(self.spawn_events(), [])
         self.world = self.read_world(); self.world["mode"] = "hold_after_submit"; self.world["status"]["control"].update(stop=False, paused=False); self.world["status"]["controlState"] = "enabled"; self.save_world()
         out = self.run_flow(); self.assertEqual(out["action"], "reconcile_unknown_attempt")
-        self.assertEqual(len(self.spawn_events()), 1)  # demonstrate, do NOT claim atomic no-create-after-hold
+        self.assertEqual(len(self.spawn_events()), 1)
         self.assertTrue(self.read_world()["status"]["control"]["paused"])
         self.assertEqual(self.read_journal()["spent"], 1)
         self.process(); self.assertEqual(len(self.spawn_events()), 1)
@@ -201,7 +196,6 @@ class CommandTests(unittest.TestCase):
         self.assertNotEqual(self.process().returncode, 0); self.assertEqual(self.spawn_events(), [])
 
     def test_concurrent_advance_and_stream_cap_have_no_duplicate_dispatch(self):
-        # Hold the same real journal lock in another process.
         sys.path.insert(0, str(SCRIPTS)); from coordinator_state import Journal
         with Journal(self.journal).locked():
             p = self.process(); self.assertNotEqual(p.returncode, 0); self.assertEqual(self.spawn_events(), [])
@@ -246,12 +240,10 @@ class CommandTests(unittest.TestCase):
         original = self.read_world(); child = next(iter(original["children"]))
         for field, value in (("queuedMessageCount", 1),):
             self.world = copy.deepcopy(original); self.world["children"][child]["thread"][field] = value; self.save_world()
-            # A queued unfinished child remains reserved; no completion is inferred.
             out = self.run_flow(execute=False); self.assertEqual(out["completed"], 0)
         self.world = copy.deepcopy(original)
         self.world["record"]["revisions"][-1]["rows"][0]["spec"]["scopeRefs"] = ["different-scope"]; self.save_world()
         self.assertNotEqual(self.process().returncode, 0); self.assertEqual(len(self.spawn_events()), 1)
-        # Test typed pending input with an independent task still available.
         self.world = copy.deepcopy(original)
         self.world["interactions"][child] = [{"threadId": child, "status": "pending"}]; self.save_world()
         before = len(self.spawn_events())
@@ -273,11 +265,10 @@ class CommandTests(unittest.TestCase):
                 commands.call("bb", ["thread", "spawn"], timeout=0.2)
         self.assertEqual(caught.exception.call, "bb thread spawn")
         self.assertLess(time.monotonic() - started, 3)
-        # Huge private stderr never blocks or enters returned stdout.
         self.world = self.read_world(); self.world["mode"] = "stderr_spawn"; self.save_world()
         out = self.run_flow()
         self.assertEqual(out["action"], "dispatched_new_child")
-        self.assertEqual(len(self.spawn_events()), 2)  # one timed-out local request plus one explicitly separate fixture request
+        self.assertEqual(len(self.spawn_events()), 2)
 
     def test_a_timeout_names_the_call_without_values(self):
         sys.path.insert(0, str(SCRIPTS)); import coordinator; from coordinator import describe_call
@@ -287,7 +278,6 @@ class CommandTests(unittest.TestCase):
             ("/x/keepgoing", ["assignment", "inventory", "-c", "/private/home/user/loop.yaml", "--json"], "keepgoing assignment inventory"),
             ("/x/keepgoing", ["status", "-c", "/private/home/user/loop.yaml", "--json"], "keepgoing status"),
             ("bb", ["thread", "spawn", "--prompt-file", "-", "--title", "PRIVATE"], "bb thread spawn"),
-            # Lower-case values in the first positions are not subcommands.
             ("bb", ["thread", "example-model-name"], "bb"),
             ("bb", ["example-model-name", "show"], "bb"),
             ("bb", ["thread", "abcdefabcdef0123token"], "bb"),

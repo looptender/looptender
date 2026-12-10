@@ -19,7 +19,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// goneDaemon is a fixture loop whose daemon has made its first check.
 type goneDaemon struct {
 	f         *fixture
 	out, errb *safeBuffer
@@ -57,7 +56,6 @@ func (g *goneDaemon) stop() {
 	}
 }
 
-// control runs a control command against the file at its new name.
 func (g *goneDaemon) control(t *testing.T, args ...string) {
 	t.Helper()
 	var out, errb safeBuffer
@@ -75,10 +73,6 @@ func lastCheck(t *testing.T, g *goneDaemon) *state.Check {
 	return st.LastCheck
 }
 
-// A loop's configuration file is moved while its daemon runs, and a stop is
-// asked for. The daemon cannot read its configuration, but stop wins: the
-// stop, and nothing else, is carried out from the last configuration it read,
-// and the check's record says so. Then the daemon waits as for any loop.
 func TestDaemonCarriesOutAStopWhenItsConfigurationIsGone(t *testing.T) {
 	for _, how := range []string{"moved", "unreadable"} {
 		t.Run(how, func(t *testing.T) {
@@ -88,8 +82,6 @@ func TestDaemonCarriesOutAStopWhenItsConfigurationIsGone(t *testing.T) {
 					t.Fatal(err)
 				}
 			} else {
-				// The stop command reads a copy; the daemon's own file is
-				// still there but cannot be read.
 				raw, err := os.ReadFile(g.f.cfg)
 				if err != nil {
 					t.Fatal(err)
@@ -122,8 +114,6 @@ func TestDaemonCarriesOutAStopWhenItsConfigurationIsGone(t *testing.T) {
 			if !strings.Contains(g.errb.String(), "the configuration file cannot be read; carrying out the saved stop from the configuration read at ") {
 				t.Fatalf("%s", g.errb.String())
 			}
-			// The stop is carried out: no fast retry, so the daemon's skipped
-			// passes come once an interval (30 s), not every control poll.
 			before := strings.Count(g.errb.String(), "no tick performed")
 			time.Sleep(time.Second)
 			if n := strings.Count(g.errb.String(), "no tick performed") - before; n > 1 {
@@ -136,10 +126,6 @@ func TestDaemonCarriesOutAStopWhenItsConfigurationIsGone(t *testing.T) {
 	}
 }
 
-// The stop from the last configuration still waits while another loop's live
-// check holds the session, retried at the control poll; while it retries, the
-// daemon ends each pass, so the overdue rule reads checks not being recorded
-// and not a computer asleep.
 func TestAStopFromTheLastConfigurationWaitsForAnotherLoopsCheck(t *testing.T) {
 	g := startGoneDaemon(t)
 	dir, _, err := session.Dir(true)
@@ -178,8 +164,6 @@ func TestAStopFromTheLastConfigurationWaitsForAnotherLoopsCheck(t *testing.T) {
 	waitFor(t, func() bool { return strings.Contains(g.f.read("calls"), "thread stop thr_primary") }, "the stop")
 }
 
-// Only a stop is carried out from the last configuration: a pause, which
-// sends nothing anyway, is a pause, and no check observes or sends.
 func TestAPauseWithTheConfigurationGoneSendsNothing(t *testing.T) {
 	g := startGoneDaemon(t)
 	if err := os.Rename(g.f.cfg, g.moved); err != nil {
@@ -197,9 +181,6 @@ func TestAPauseWithTheConfigurationGoneSendsNothing(t *testing.T) {
 	}
 }
 
-// A configuration file that can be read but no longer loads is being edited:
-// it says what the loop should do, so nothing is carried out from the last
-// one, not even a stop, until it loads.
 func TestAStopWaitsForAConfigurationThatCanBeReadButDoesNotLoad(t *testing.T) {
 	g := startGoneDaemon(t)
 	raw, err := os.ReadFile(g.f.cfg)
@@ -209,7 +190,6 @@ func TestAStopWaitsForAConfigurationThatCanBeReadButDoesNotLoad(t *testing.T) {
 	if err := os.WriteFile(g.moved, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// The daemon's own file breaks; the stop command reads a good copy.
 	write(t, g.f.cfg, "version: [broken\n", 0o600)
 	g.control(t, "stop")
 	waitFor(t, func() bool { return strings.Count(g.errb.String(), "config reload failed") >= 3 }, "retried passes")
@@ -223,7 +203,6 @@ func TestAStopWaitsForAConfigurationThatCanBeReadButDoesNotLoad(t *testing.T) {
 	}
 }
 
-// A dry-run daemon carries out nothing, from any configuration.
 func TestADryRunDaemonDoesNotStopFromTheLastConfiguration(t *testing.T) {
 	g := startGoneDaemon(t, "--dry-run")
 	if err := os.Rename(g.f.cfg, g.moved); err != nil {
@@ -236,9 +215,6 @@ func TestADryRunDaemonDoesNotStopFromTheLastConfiguration(t *testing.T) {
 	}
 }
 
-// The transfer rule holds for a stop from the last configuration too: a loop
-// moved to another BB thread since that configuration was read is not
-// stopped on the old one.
 func TestAStopFromTheLastConfigurationKeepsTheTransferRule(t *testing.T) {
 	for _, journal := range []string{"ordinary", "locked"} {
 		t.Run(journal, func(t *testing.T) {
@@ -251,8 +227,6 @@ func TestAStopFromTheLastConfigurationKeepsTheTransferRule(t *testing.T) {
 			code := func() int {
 				if journal == "locked" {
 					var held *lock.Lock
-					// The first check may still be finishing its history write.
-					// Wait only for the journal lock, never retry the stop.
 					waitFor(t, func() bool {
 						var err error
 						held, err = lock.AcquireNamed(dir, "incident")
@@ -261,7 +235,7 @@ func TestAStopFromTheLastConfigurationKeepsTheTransferRule(t *testing.T) {
 						}
 						return err == nil
 					}, "journal lock")
-					defer held.Release() // Release before waiting for refusal checks or daemon cleanup.
+					defer held.Release()
 				}
 				if err := os.Rename(g.f.cfg, g.moved); err != nil {
 					t.Fatal(err)
@@ -284,8 +258,6 @@ func TestAStopFromTheLastConfigurationKeepsTheTransferRule(t *testing.T) {
 	}
 }
 
-// A history failure is acceptable here only after the stop request was saved.
-// Always read control again: the exit status alone cannot establish that.
 func transferredStopWasSaved(dir string, code int, stderr string) bool {
 	if !((code == 0 && stderr == "") ||
 		(code == exitFailed && stderr == "warning: "+errControlHistory.Error()+"\n")) {
@@ -350,9 +322,6 @@ func TestTransferredStopResultRequiresSavedControl(t *testing.T) {
 	}
 }
 
-// A stop already carried out is not retried at the control poll: when later
-// passes are skipped (here, a configuration that no longer loads), they come
-// once an interval, not every poll.
 func TestACarriedOutStopIsNotRetriedAtTheControlPoll(t *testing.T) {
 	f := newFixture(t)
 	raw, err := os.ReadFile(f.cfg)
@@ -375,8 +344,6 @@ func TestACarriedOutStopIsNotRetriedAtTheControlPoll(t *testing.T) {
 	defer func() { cancel(); <-done }()
 	waitFor(t, func() bool { return strings.Contains(f.read("calls"), "thread stop thr_primary") }, "the stop")
 	write(t, f.cfg, good+"broken: [\n", 0o600)
-	// The next pass, at the 10 s interval, is skipped; nothing comes
-	// between it and the one after.
 	deadline := time.Now().Add(15 * time.Second)
 	for !strings.Contains(errb.String(), "no tick performed") && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
@@ -390,8 +357,6 @@ func TestACarriedOutStopIsNotRetriedAtTheControlPoll(t *testing.T) {
 	}
 }
 
-// A recorded failed stop is not a completed stop: with the source still
-// unavailable, the next control poll must try the stop-only path again.
 func TestAFailedStopFromTheLastConfigurationIsRetried(t *testing.T) {
 	f := newFixture(t)
 	script := strings.Replace(fakeBB, `"thread show")`, `"thread stop") if [ -f "$d/fail-stop" ]; then rm "$d/fail-stop"; echo 'fictional stop failure' >&2; exit 1; fi; echo '{"ok":true}' ;;
@@ -419,8 +384,6 @@ func TestAFailedStopFromTheLastConfigurationIsRetried(t *testing.T) {
 	}
 }
 
-// Model a restore after the daemon's preliminary eligibility check but before
-// stopFromLastConfig takes the tick lock. No timing or live writer is needed.
 func TestLastConfigurationStopRechecksRestoredSourcesUnderLock(t *testing.T) {
 	for _, restored := range []string{"unchanged", "changed"} {
 		t.Run(restored, func(t *testing.T) {

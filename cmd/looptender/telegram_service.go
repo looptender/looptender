@@ -18,22 +18,11 @@ import (
 	"github.com/looptender/looptender/internal/telegram"
 )
 
-// The Telegram poller as a service the person installs once
-// (looptender telegram service install|status|uninstall). On macOS it is a
-// launchd job in the per-user background domain (bootstrap user/<uid>,
-// LimitLoadToSessionType Background, as background daemons are since #498),
-// so it survives a lost login session; its property list stays in
-// ~/Library/LaunchAgents and it is kept alive. On Linux it is a systemd user
-// unit, enabled and started; it outlives a logout only with lingering on.
-// Nothing installs it but this command, and this command refuses to run from
-// a BB thread or a supervised session.
-
 const (
 	telegramServiceLabel = "dev.looptender.telegram-poll"
 	telegramServiceUnit  = "looptender-telegram-poll.service"
 )
 
-// Stand-ins for tests: the service manager, the platform and the user.
 var (
 	telegramServiceRun = func(argv []string) ([]byte, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -44,19 +33,17 @@ var (
 	telegramServiceUID  = os.Getuid
 )
 
-// telegramPollerRunning reports whether a poller holds the Telegram
-// directory's poll lock: any poller, from the service or a terminal.
 func telegramPollerRunning(dir string) (bool, error) {
 	return lock.Held(dir, telegramPollLock)
 }
 
 type telegramServicePlan struct {
-	Kind    string // launchd or systemd
+	Kind    string
 	File    string
 	Body    []byte
 	Install [][]string
 	Remove  [][]string
-	Target  string // launchd service target, or the systemd unit
+	Target  string
 }
 
 func telegramServiceFor(goos, home string, uid int, exe string, extra []string) (telegramServicePlan, error) {
@@ -152,8 +139,6 @@ func telegramServiceCommand(e env, args []string) int {
 	}
 	switch sub {
 	case "install":
-		// The person's command: a session supervised by looptender, or any
-		// BB thread, does not install a service for them.
 		if os.Getenv("BB_THREAD_ID") != "" || os.Getenv(control.SupervisedLoopVar) != "" {
 			e.errf("telegram service install refused, nothing changed: run it yourself in Terminal, not from a BB thread or a supervised session")
 			return exitFailed
@@ -178,7 +163,7 @@ func telegramServiceCommand(e env, args []string) int {
 			return exitFailed
 		}
 		if plan.Kind == "launchd" {
-			_, _ = telegramServiceRun([]string{"launchctl", "bootout", plan.Target}) // a job loaded before: replaced
+			_, _ = telegramServiceRun([]string{"launchctl", "bootout", plan.Target})
 		}
 		for _, c := range plan.Install {
 			if out, err := telegramServiceRun(c); err != nil {
@@ -201,7 +186,7 @@ func telegramServiceCommand(e env, args []string) int {
 			return exitOK
 		}
 		for _, c := range plan.Remove {
-			_, _ = telegramServiceRun(c) // not loaded: nothing to stop
+			_, _ = telegramServiceRun(c)
 		}
 		if err := os.Remove(plan.File); err != nil && !errors.Is(err, os.ErrNotExist) {
 			e.errf("telegram service uninstall: %v", err)

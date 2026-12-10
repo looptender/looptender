@@ -81,7 +81,6 @@ class PilotTests(unittest.TestCase):
                 expected = pilot.expected_answer(case)
                 answer = copy.deepcopy(expected)
                 old_rule = {case[2]: case[3]}
-                # Correct revision/rule echoed, but required output uses old rule.
                 answer["application"] = pilot.application_output(old_rule, case[5])
                 self.assertNotEqual(answer["application"], expected["application"])
                 self.assertEqual(pilot.grade_answer(answer, expected),
@@ -94,8 +93,6 @@ class PilotTests(unittest.TestCase):
                 self.assertFalse(pilot.grade_answer(answer, expected)["continuityApplied"])
 
     def test_private_grading_ids_are_independent_of_execution_ids_and_order(self):
-        # Controlled entropy proves remapping consumes a source independent of
-        # the public seed. This tests the generator, not real grader blindness.
         tokens = [f"{i:032x}" for i in range(20, 0, -1)]
         with patch.object(pilot.secrets, "token_hex", side_effect=tokens) as entropy:
             self.prepare()

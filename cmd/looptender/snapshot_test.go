@@ -21,8 +21,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Include cursors, health, history, and budgets as well as control/state;
-// merely acquiring an advisory lock is not a runtime-state mutation.
 func snapshotRuntime(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
@@ -70,12 +68,6 @@ func TestProviderOperationsRejectSnapshotChangedUnderTickLock(t *testing.T) {
 						case "tick":
 							return tickOnce(e, cfg, time.Now(), false, false)
 						case "poll":
-							// The poll's deadline also bounds the provider call it makes
-							// for a fresh snapshot. A stand-in script that takes more than
-							// two seconds to start under machine load was cut off before it
-							// recorded its call (fallbacks/poll/edit failed once in 240 loaded
-							// runs); rejected polls return at once, so a long bound costs
-							// nothing.
 							cfg.Loop.Daemon.ControlPoll.Duration = 30 * time.Second
 							if pollWake(context.Background(), cfg) {
 								t.Fatal("unexpected early wake")
@@ -87,8 +79,6 @@ func TestProviderOperationsRejectSnapshotChangedUnderTickLock(t *testing.T) {
 							return fallbacksCheck(e, cfg, time.Now(), "", false, true, false)
 						}
 					}
-					// Deterministic interleaving: read old snapshot, writer wins tick.lock,
-					// reader contends, writer replaces source and releases, reader retries.
 					held, err := lock.Acquire(old.Loop.StateDir)
 					if err != nil {
 						t.Fatal(err)
@@ -221,8 +211,6 @@ func TestSnapshotRejectionPreservesHoldsAndDefersStop(t *testing.T) {
 	}
 }
 
-// A refused tick now appends one diagnostic record. Every existing record and
-// all operational state, cursors, holds and budgets must stay unchanged.
 func assertRefusalOnlySnapshotChange(t *testing.T, dir string, before map[string]string, reason string) {
 	t.Helper()
 	after := snapshotRuntime(t, dir)

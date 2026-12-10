@@ -9,22 +9,15 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// yamlListFile is a YAML file with a top-level list located line by line, so
-// an edit can cut, paste, insert or change one entry and leave every other
-// byte of the file as it was. Each edit is verified by the caller parsing the
-// result.
 type yamlListFile struct {
-	lines []string        // the file's lines, each with its line ending
-	spans []candidateSpan // one per entry, with its attached comment lines
-	items []*yaml.Node    // the entries' parsed nodes
-	key   *yaml.Node      // the list's key, or nil when the key is absent
-	list  *yaml.Node      // the list, or nil when the key is absent
+	lines []string
+	spans []candidateSpan
+	items []*yaml.Node
+	key   *yaml.Node
+	list  *yaml.Node
 	eol   string
 }
 
-// listSpans locates the entries of the top-level list under key. A list
-// written in flow style on its line, or entries the parser places out of
-// order, are refused with byHand. An empty or absent list has no spans.
 func listSpans(raw []byte, key, byHand, invalid string) (*yamlListFile, error) {
 	var doc yaml.Node
 	if yaml.Unmarshal(raw, &doc) != nil {
@@ -57,18 +50,17 @@ func listSpans(raw []byte, key, byHand, invalid string) (*yamlListFile, error) {
 		return f, nil
 	}
 	if f.list.Kind == yaml.ScalarNode && (f.list.Tag == "!!null" || f.list.Value == "") {
-		return f, nil // "key:" with nothing after it
+		return f, nil
 	}
 	if f.list.Kind != yaml.SequenceNode {
 		return nil, errors.New(byHand)
 	}
 	if f.list.Style&yaml.FlowStyle != 0 {
 		if len(f.list.Content) == 0 {
-			return f, nil // "key: []"
+			return f, nil
 		}
 		return nil, errors.New(byHand)
 	}
-	// The list ends where the next top-level key begins, or at the end of the file.
 	limit := len(f.lines)
 	for i := 0; i+1 < len(root.Content); i += 2 {
 		if l := root.Content[i].Line - 1; l > f.list.Line-1 && l < limit {
@@ -82,9 +74,6 @@ func listSpans(raw []byte, key, byHand, invalid string) (*yamlListFile, error) {
 		if start < 0 || start >= limit || !strings.HasPrefix(strings.TrimSpace(f.lines[start]), "-") || (i > 0 && start <= f.spans[i-1].start+f.spans[i-1].comments) {
 			return nil, errors.New(byHand)
 		}
-		// Only comments at the entry's own indentation, directly above it,
-		// belong to it. A heading less indented than the entries, or a
-		// commented-out key of the entry before (more indented), stays put.
 		dash := strings.Index(f.lines[start], "-")
 		first := start
 		for first > 0 && yamlComment(f.lines[first-1]) && indentOf(f.lines[first-1]) == dash {
@@ -111,9 +100,6 @@ func terminateLines(ls []string, eol string) {
 	}
 }
 
-// cutPasteEntry removes the entry at index at, or moves it to the 1-based
-// place to, by cutting and pasting its lines. It returns the new lines and the
-// comment lines that travel with the entry.
 func cutPasteEntry(lines []string, spans []candidateSpan, at, to int) ([]string, []string) {
 	eol := "\n"
 	if len(lines) > 0 && strings.HasSuffix(lines[0], "\r\n") {
@@ -125,7 +111,7 @@ func cutPasteEntry(lines []string, spans []candidateSpan, at, to int) ([]string,
 	out := append(append([]string{}, lines[:cut.start]...), lines[cut.end:]...)
 	if to > 0 {
 		rest := append(append([]candidateSpan{}, spans[:at]...), spans[at+1:]...)
-		shift := func(i int) int { // a line index after the cut
+		shift := func(i int) int {
 			if i >= cut.end {
 				return i - (cut.end - cut.start)
 			}
@@ -143,9 +129,6 @@ func cutPasteEntry(lines []string, spans []candidateSpan, at, to int) ([]string,
 	return out, comments
 }
 
-// insertEntry inserts entry (one line, without indentation or ending) as the
-// 1-based place at in the list, or last when at is 0 or past the end. The
-// entry's indentation follows the list's first entry, or two spaces.
 func (f *yamlListFile) insertEntry(key string, entry string, at int) []string {
 	lines := append([]string{}, f.lines...)
 	if len(f.spans) == 0 {
@@ -154,9 +137,6 @@ func (f *yamlListFile) insertEntry(key string, entry string, at int) []string {
 			terminateLines(lines, f.eol)
 			return append(lines, key+":"+f.eol, item)
 		}
-		// "key:" stays as it is, with any comment after it; "key: []" or
-		// "key: null" becomes "key:", keeping its comment. The entry goes
-		// below it.
 		i := f.key.Line - 1
 		indent := lines[i][:indentOf(lines[i])]
 		if f.list != nil && f.list.Value != "" || f.list != nil && f.list.Style&yaml.FlowStyle != 0 {
@@ -185,9 +165,6 @@ func (f *yamlListFile) insertEntry(key string, entry string, at int) []string {
 	return append(append(head, item), lines[pos:]...)
 }
 
-// setDisabled switches the entry at index at off (disabled: true) or on, by
-// changing, adding or removing only that entry's disabled setting. It returns
-// false with no change when the entry cannot be edited line by line.
 func (f *yamlListFile) setDisabled(at int, off bool) ([]string, bool) {
 	item := f.items[at]
 	if item.Kind != yaml.MappingNode {
@@ -216,10 +193,9 @@ func (f *yamlListFile) setDisabled(at int, off bool) ([]string, bool) {
 		return lines, true
 	}
 	if !off {
-		return lines, true // no disabled setting: already on
+		return lines, true
 	}
 	if item.Style&yaml.FlowStyle != 0 {
-		// One entry on one line: "- {id: x, ...}" gains ", disabled: true".
 		if sp.end-sp.start-sp.comments != 1 {
 			return nil, false
 		}
@@ -240,7 +216,6 @@ func (f *yamlListFile) setDisabled(at int, off bool) ([]string, bool) {
 		lines[l] = line[:close] + sep + "disabled: true" + line[close:]
 		return lines, true
 	}
-	// A block entry gains "disabled: true" below its first key, at that key's indentation.
 	if len(item.Content) == 0 {
 		return nil, false
 	}
@@ -255,10 +230,6 @@ func (f *yamlListFile) setDisabled(at int, off bool) ([]string, bool) {
 	return append(append(head, add), lines[last+1:]...), true
 }
 
-// setSwitchAt updates, adds, or removes only the switch_at field on entry at.
-// Values 0 and 1 remove switch_at (limit-only); values in (0, 1) write the
-// threshold. Returns false with no change when the entry cannot be edited line
-// by line.
 func (f *yamlListFile) setSwitchAt(at int, val float64) ([]string, bool) {
 	if math.IsNaN(val) || math.IsInf(val, 0) || val < 0 || val > 1 {
 		return nil, false
@@ -293,7 +264,6 @@ func (f *yamlListFile) setSwitchAt(at int, val float64) ([]string, bool) {
 			lines[l] = lines[l][:col] + want + lines[l][col+len(v.Value):]
 			return lines, true
 		}
-		// val == 0: remove existing switch_at key/value.
 		if k.Line != v.Line || k.Line < 1 || k.Column < 1 {
 			return nil, false
 		}
@@ -335,7 +305,6 @@ func (f *yamlListFile) setSwitchAt(at int, val float64) ([]string, bool) {
 			lines[l] = line[:remStart] + line[remEnd:]
 			return lines, true
 		}
-		// Block style: refuse to delete a line that also carries the sequence dash.
 		prefix := lines[l][:k.Column-1]
 		if strings.Trim(prefix, " ") != "" {
 			return nil, false
@@ -344,7 +313,7 @@ func (f *yamlListFile) setSwitchAt(at int, val float64) ([]string, bool) {
 		return lines, true
 	}
 	if val == 0 {
-		return lines, true // no switch_at setting: already cleared
+		return lines, true
 	}
 	if item.Style&yaml.FlowStyle != 0 {
 		if sp.end-sp.start-sp.comments != 1 {
@@ -367,7 +336,6 @@ func (f *yamlListFile) setSwitchAt(at int, val float64) ([]string, bool) {
 		lines[l] = line[:close] + sep + "switch_at: " + want + line[close:]
 		return lines, true
 	}
-	// Block style: insert "switch_at: <val>" below the first plain single-line scalar field at that key's indentation.
 	for i := 0; i+1 < len(item.Content); i += 2 {
 		ki, vi := item.Content[i], item.Content[i+1]
 		last := vi.Line - 1
@@ -382,9 +350,6 @@ func (f *yamlListFile) setSwitchAt(at int, val float64) ([]string, bool) {
 	return nil, false
 }
 
-// flowClose is the index of the bracket that closes the flow collection
-// opening at line[open], or -1 when it does not close on this line. Quoted
-// text is skipped; the caller verifies the edit by parsing it.
 func flowClose(line string, open int) int {
 	depth := 0
 	for i := open; i < len(line); i++ {
@@ -421,5 +386,4 @@ func flowClose(line string, open int) int {
 	return -1
 }
 
-// indentOf is the number of spaces a line starts with.
 func indentOf(line string) int { return len(line) - len(strings.TrimLeft(line, " ")) }

@@ -12,8 +12,6 @@ import (
 )
 
 func systemReaders() Readers {
-	// No keychain and no console session to lose: a background process
-	// keeps what it had. The name service is read.
 	return Readers{Resolve: resolve, LoadAverage: loadAverage, MemoryFreePercent: memoryFreePercent}
 }
 

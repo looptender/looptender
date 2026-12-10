@@ -1,0 +1,2152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://looptender.com/schema/studio-api/v2/schema-2.json",
+  "title": "Looptender Studio API, version 2, schema 2",
+  "description": "Bodies of the local Studio API. See docs/studio-api.md. Clients ignore fields they do not know; within version 2 fields are only added.",
+  "$defs": {
+    "time": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "action": {
+      "enum": [
+        "pause",
+        "stop",
+        "resume"
+      ]
+    },
+    "loopState": {
+      "description": "Grouped for colour: attention = waiting_for_you; problem = unknown, checks_failing, not_checked_recently; waiting = waiting_on_limit, waiting_on_network, waiting_on_condition; working = supervising; resting = outside_hours, paused, off, stopped, finished, archived. Unknown future values are shown as their phrase.",
+      "type": "string",
+      "examples": [
+        "waiting_for_you",
+        "unknown",
+        "checks_failing",
+        "not_checked_recently",
+        "waiting_on_limit",
+        "waiting_on_network",
+        "waiting_on_condition",
+        "supervising",
+        "outside_hours",
+        "paused",
+        "off",
+        "stopped",
+        "finished",
+        "archived"
+      ]
+    },
+    "textPart": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string"
+        },
+        "at": {
+          "$ref": "#/$defs/time"
+        },
+        "f": {
+          "enum": [
+            "date",
+            "datetime",
+            "clock"
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "line": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/textPart"
+      }
+    },
+    "info": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "changes",
+        "person",
+        "presence"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "build": {
+          "type": "string"
+        },
+        "changes": {
+          "enum": [
+            "off",
+            "controls",
+            "all"
+          ]
+        },
+        "person": {
+          "type": "boolean"
+        },
+        "presence": {
+          "type": "boolean"
+        },
+        "form": {
+          "type": "string"
+        },
+        "nonPersonReason": {
+          "type": "string"
+        },
+        "ask": {
+          "type": "object",
+          "required": [
+            "state"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "off",
+                "no_route",
+                "ready",
+                "answering",
+                "at_limit"
+              ]
+            },
+            "route": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "askUnavailableReason": {
+          "type": "string"
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": [
+        "loops",
+        "working",
+        "needsYou",
+        "atLimit",
+        "lanes",
+        "inactive",
+        "archived"
+      ],
+      "properties": {
+        "loops": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Loops neither archived nor inactive."
+        },
+        "working": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Of those, state supervising."
+        },
+        "needsYou": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "atLimit": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lanes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Lanes listed across the counted loops."
+        },
+        "inactive": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "archived": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "need": {
+      "type": "object",
+      "required": [
+        "key",
+        "loop",
+        "kind",
+        "reason",
+        "actions"
+      ],
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "loop": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "examples": [
+            "waiting",
+            "overdue",
+            "unread",
+            "failing"
+          ]
+        },
+        "waiting": {
+          "type": "string",
+          "examples": [
+            "asked",
+            "held",
+            "limit",
+            "checks",
+            "unknown"
+          ]
+        },
+        "by": {
+          "type": "string",
+          "examples": [
+            "agent",
+            "person",
+            "other_thread",
+            "check",
+            "unknown"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "since": {
+          "$ref": "#/$defs/time"
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "pause",
+              "stop",
+              "resume",
+              "approve",
+              "reject"
+            ]
+          }
+        },
+        "approvalKind": {
+          "type": "string"
+        },
+        "approvalId": {
+          "type": "string"
+        },
+        "approvalAction": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "principal": {
+          "type": "string"
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "grants": {
+          "type": "boolean"
+        },
+        "requiresPresence": {
+          "type": "boolean"
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/time"
+        },
+        "actionNote": {
+          "type": "string"
+        }
+      }
+    },
+    "lane": {
+      "type": "object",
+      "required": [
+        "number",
+        "state",
+        "phrase"
+      ],
+      "properties": {
+        "number": {
+          "type": "integer"
+        },
+        "state": {
+          "type": "string",
+          "examples": [
+            "working",
+            "waiting",
+            "failed"
+          ]
+        },
+        "phrase": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string",
+          "description": "The lane conversation's recorded title; only on a read with identifiers shown, so absent from Studio's snapshot today."
+        },
+        "reason": {
+          "type": "string",
+          "description": "A short fixed sentence for a failed, waiting, unrecognised or stale lane; absent for a working lane on a current list."
+        }
+      }
+    },
+    "loop": {
+      "type": "object",
+      "required": [
+        "key",
+        "name",
+        "state",
+        "phrase",
+        "reason",
+        "needsYou",
+        "supervisor",
+        "can",
+        "lanes",
+        "inactive",
+        "archived"
+      ],
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/loopState"
+        },
+        "phrase": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "needsYou": {
+          "type": "boolean"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "providerName": {
+          "type": "string",
+          "description": "The provider's display name, absent with provider."
+        },
+        "model": {
+          "type": "string"
+        },
+        "checkedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "supervisor": {
+          "type": "string",
+          "examples": [
+            "answering",
+            "not_answering",
+            "none_recorded",
+            "not_asked"
+          ]
+        },
+        "can": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/action"
+          }
+        },
+        "sends": {
+          "type": "object",
+          "required": [
+            "used",
+            "max"
+          ],
+          "properties": {
+            "used": {
+              "type": "integer"
+            },
+            "max": {
+              "type": "integer"
+            }
+          }
+        },
+        "lanes": {
+          "type": "object",
+          "required": [
+            "availability",
+            "items",
+            "omitted",
+            "usage"
+          ],
+          "properties": {
+            "availability": {
+              "type": "string",
+              "enum": [
+                "available",
+                "partial",
+                "stale",
+                "unavailable",
+                "none"
+              ],
+              "description": "available: from the loop's last check. stale: recorded before the loop was held. unavailable: could not be read. none: no lanes."
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/lane"
+              }
+            },
+            "omitted": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "usage": {
+              "enum": [
+                "not_reported",
+                "reported"
+              ],
+              "description": "not_reported: no harness reports a lane's own use in a structured form; no per-lane figures are given."
+            }
+          }
+        },
+        "inactive": {
+          "type": "boolean"
+        },
+        "archived": {
+          "type": "boolean"
+        },
+        "ignored": {
+          "type": "boolean",
+          "description": "True when the loop is archived/ignored; omitted otherwise."
+        },
+        "limits": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "label",
+              "phrase"
+            ],
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "phrase": {
+                "type": "string"
+              },
+              "used": {
+                "type": "integer"
+              },
+              "max": {
+                "type": "integer"
+              },
+              "reached": {
+                "type": "boolean"
+              },
+              "unknown": {
+                "type": "boolean"
+              },
+              "effect": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "buildFreshness": {
+          "type": "object",
+          "required": [
+            "state",
+            "text"
+          ],
+          "properties": {
+            "state": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "detail": {
+              "type": "string"
+            },
+            "running": {
+              "type": "string"
+            },
+            "installed": {
+              "type": "string"
+            },
+            "switchedAt": {
+              "$ref": "#/$defs/time"
+            }
+          }
+        },
+        "assignments": {
+          "type": "object",
+          "required": [
+            "availability"
+          ],
+          "properties": {
+            "availability": {
+              "type": "string"
+            },
+            "coverage": {
+              "type": "string"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "observedAt": {
+              "$ref": "#/$defs/time"
+            },
+            "recordedAt": {
+              "$ref": "#/$defs/time"
+            },
+            "counts": {
+              "type": "object"
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        "repository": {
+          "type": "object",
+          "description": "Present only on local ?identifiers=1 and embedded local Studio reads; withheld on default API, Ask, and remote reads.",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "url": {
+              "type": "string"
+            }
+          }
+        },
+        "account": {
+          "type": "string",
+          "description": "Label of the account the loop's current route uses; absent when unknown."
+        },
+        "usageBurn": {
+          "type": "string",
+          "description": "The usage watch's words while the weekly window runs out before it resets."
+        },
+        "routeMode": {
+          "type": "string",
+          "enum": [
+            "standard",
+            "own",
+            "none"
+          ],
+          "description": "Whether the loop follows the standard route list (standard), keeps its own fallbacks.yaml (own), or has no other routes (none)."
+        },
+        "routeCan": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "follow_standard",
+              "own"
+            ]
+          },
+          "description": "Route-mode transitions the loop supports via POST api/v2/loops/<key>/prepare and confirm."
+        }
+      }
+    },
+    "window": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "usedPercent": {
+          "type": "number"
+        },
+        "resetsAt": {
+          "$ref": "#/$defs/time"
+        },
+        "ended": {
+          "type": "boolean"
+        },
+        "kind": {
+          "type": "string",
+          "examples": [
+            "five_hour",
+            "weekly",
+            "other"
+          ]
+        },
+        "remainingPercent": {
+          "type": "number"
+        },
+        "burn": {
+          "$ref": "#/$defs/burn"
+        }
+      }
+    },
+    "account": {
+      "type": "object",
+      "required": [
+        "label",
+        "provider",
+        "providerName",
+        "state",
+        "windows",
+        "loops"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "providerName": {
+          "type": "string",
+          "description": "The provider's display name: Claude Code, Codex, Antigravity or Grok Build."
+        },
+        "state": {
+          "type": "string",
+          "examples": [
+            "reported",
+            "unavailable"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "freshness": {
+          "type": "string"
+        },
+        "observedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "failedRefreshAt": {
+          "$ref": "#/$defs/time"
+        },
+        "failedRefreshText": {
+          "type": "string"
+        },
+        "windows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/window"
+          }
+        },
+        "loops": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Loops that use this account, by display name."
+        },
+        "warning": {
+          "type": "string",
+          "description": "Set when several loops share a window that is running out."
+        },
+        "reservePercent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50,
+          "multipleOf": 5,
+          "description": "Personal usage reserve percentage (0-50 in 5% steps) configured for this account; omitted when 0."
+        },
+        "canReauth": {
+          "type": "boolean",
+          "description": "True only when Looptender can launch isolated sign-in for this account in the current environment."
+        }
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "complete",
+        "summary",
+        "needsYou",
+        "loops",
+        "accounts",
+        "work"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "build": {
+          "type": "string"
+        },
+        "summary": {
+          "$ref": "#/$defs/summary"
+        },
+        "needsYou": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/need"
+          }
+        },
+        "loops": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/loop"
+          }
+        },
+        "accounts": {
+          "type": "object",
+          "required": [
+            "state",
+            "complete",
+            "items"
+          ],
+          "properties": {
+            "state": {
+              "type": "string"
+            },
+            "complete": {
+              "type": "boolean"
+            },
+            "defaultRouteOrder": {
+              "type": "boolean",
+              "description": "True when the Accounts page priority order is linked to the standard route list (routes.yaml)."
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/account"
+              }
+            },
+            "omitted": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "work": {
+          "$ref": "#/$defs/work"
+        }
+      }
+    },
+    "actionRequest": {
+      "type": "object",
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/action"
+        }
+      }
+    },
+    "preview": {
+      "type": "object",
+      "required": [
+        "action",
+        "key",
+        "title",
+        "lines",
+        "confirm",
+        "form",
+        "expiresAt"
+      ],
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/action"
+        },
+        "key": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/line"
+          }
+        },
+        "details": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/line"
+          }
+        },
+        "confirm": {
+          "type": "string"
+        },
+        "form": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/time"
+        }
+      }
+    },
+    "result": {
+      "type": "object",
+      "required": [
+        "outcome",
+        "text"
+      ],
+      "properties": {
+        "outcome": {
+          "type": "string",
+          "examples": [
+            "done",
+            "refused",
+            "review_again",
+            "succeeded",
+            "failed",
+            "unavailable",
+            "uncertain"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "retry": {
+          "type": "boolean"
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "changeReply": {
+      "type": "object",
+      "required": [
+        "schemaVersion"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "preview": {
+          "$ref": "#/$defs/preview"
+        },
+        "result": {
+          "$ref": "#/$defs/result"
+        }
+      }
+    },
+    "burn": {
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "examples": [
+            "projected",
+            "exhausted",
+            "stable",
+            "not_enough_readings",
+            "unavailable"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "percentPerHour": {
+          "type": "number"
+        },
+        "exhaustsAt": {
+          "$ref": "#/$defs/time"
+        },
+        "beforeReset": {
+          "type": "boolean"
+        }
+      }
+    },
+    "memoryStore": {
+      "type": "object",
+      "required": [
+        "name",
+        "records",
+        "reach"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "records": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reach": {
+          "description": "Where memory may be read: loopback today; remote reads would need a passkey sign-in.",
+          "enum": [
+            "loopback",
+            "remote"
+          ]
+        }
+      }
+    },
+    "memoryIndexEntry": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "line"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/memoryRecordId"
+        },
+        "title": {
+          "type": "string"
+        },
+        "line": {
+          "type": "string",
+          "description": "The index line as written, without its link."
+        }
+      }
+    },
+    "memoryIndex": {
+      "type": "object",
+      "description": "GET memory/index: the store's index, read-only.",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "store",
+        "file",
+        "entries",
+        "omitted"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "store": {
+          "$ref": "#/$defs/memoryStore"
+        },
+        "file": {
+          "type": "string",
+          "description": "Name of the index file, such as MEMORY.md; never a path."
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/memoryIndexEntry"
+          }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "memoryRecordKind": {
+      "type": "string",
+      "examples": [
+        "decision",
+        "reference",
+        "feedback",
+        "project",
+        "user"
+      ]
+    },
+    "memoryStatus": {
+      "enum": [
+        "current",
+        "superseded"
+      ]
+    },
+    "memoryRecallResult": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "kind",
+        "status",
+        "summary",
+        "file",
+        "recordedAt"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/memoryRecordId"
+        },
+        "title": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/memoryRecordKind"
+        },
+        "status": {
+          "$ref": "#/$defs/memoryStatus"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "recordedAt": {
+          "$ref": "#/$defs/time"
+        }
+      }
+    },
+    "memoryRecall": {
+      "type": "object",
+      "description": "GET memory/recall?q=: the same ranking as cortex recall, read-only.",
+      "required": [
+        "schemaVersion",
+        "query",
+        "results",
+        "omitted"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "query": {
+          "type": "string"
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/memoryRecallResult"
+          }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "memoryDueItem": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "state",
+        "label",
+        "trigger",
+        "actions"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "due",
+            "upcoming"
+          ]
+        },
+        "label": {
+          "type": "string",
+          "description": "Short words for when, such as Due now or in 2d."
+        },
+        "trigger": {
+          "type": "string",
+          "description": "The trigger the obligation names, in words."
+        },
+        "firedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "actions": {
+          "type": "array",
+          "description": "Changes a person could confirm on their device; Studio only shows them until the core offers a person-confirmed action.",
+          "items": {
+            "enum": [
+              "resolve",
+              "defer"
+            ]
+          }
+        }
+      }
+    },
+    "memoryDue": {
+      "type": "object",
+      "description": "GET memory/due: obligations as cortex due lists them, read-only.",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "items",
+        "omitted"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/memoryDueItem"
+          }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "memoryDecision": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "decidedAt"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/memoryRecordId"
+        },
+        "title": {
+          "type": "string"
+        },
+        "decidedAt": {
+          "$ref": "#/$defs/time"
+        }
+      }
+    },
+    "memoryDecisions": {
+      "type": "object",
+      "description": "GET memory/decisions: the most recent current decisions, newest first.",
+      "required": [
+        "schemaVersion",
+        "items",
+        "omitted"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/memoryDecision"
+          }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "memoryRef": {
+      "type": "object",
+      "required": [
+        "id",
+        "title"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/memoryRecordId"
+        },
+        "title": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      }
+    },
+    "memoryProvenance": {
+      "type": "object",
+      "required": [
+        "source",
+        "recordedAt",
+        "by",
+        "file",
+        "digest"
+      ],
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "recordedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "by": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string",
+          "description": "File name within the store; never a path."
+        },
+        "digest": {
+          "type": "string"
+        }
+      }
+    },
+    "memoryRecord": {
+      "type": "object",
+      "description": "GET memory/record/<id>: one record with provenance and supersession, read-only.",
+      "required": [
+        "schemaVersion",
+        "id",
+        "kind",
+        "status",
+        "title",
+        "claim",
+        "provenance",
+        "supersedes",
+        "supersededBy",
+        "related"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "id": {
+          "$ref": "#/$defs/memoryRecordId"
+        },
+        "kind": {
+          "$ref": "#/$defs/memoryRecordKind"
+        },
+        "status": {
+          "$ref": "#/$defs/memoryStatus"
+        },
+        "title": {
+          "type": "string"
+        },
+        "claim": {
+          "type": "string"
+        },
+        "words": {
+          "type": "string",
+          "description": "The person's words as recorded, when the record has them."
+        },
+        "provenance": {
+          "$ref": "#/$defs/memoryProvenance"
+        },
+        "supersedes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/memoryRef"
+          }
+        },
+        "supersededBy": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/memoryRef"
+          }
+        },
+        "related": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/memoryRef"
+          }
+        }
+      }
+    },
+    "memoryRecordId": {
+      "type": "string",
+      "description": "A record id: a letter or digit, then up to 127 letters, digits, dots, underscores or hyphens. A request for any other id is a 404.",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+    },
+    "workLane": {
+      "type": "object",
+      "description": "One lane under a coordinator. kind native is a Looptender lane from its own lane record; kind bb is a BB child conversation, known by number and state only.",
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "harness",
+        "state",
+        "phrase"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^(bb-[0-9]+|[a-z0-9][a-z0-9-]{0,39})$"
+        },
+        "kind": {
+          "enum": [
+            "native",
+            "bb"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "harness": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "description": "native: running, settled, no_handoff, error or unknown; bb: the panel's lane states. Unknown future values are shown as their phrase."
+        },
+        "phrase": {
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "complete",
+            "unfinished",
+            "waiting",
+            "superseded"
+          ]
+        },
+        "errorClass": {
+          "type": "string"
+        },
+        "startedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "settledAt": {
+          "$ref": "#/$defs/time"
+        }
+      }
+    },
+    "workItem": {
+      "type": "object",
+      "required": [
+        "loop",
+        "lanes",
+        "omitted"
+      ],
+      "properties": {
+        "loop": {
+          "type": "string"
+        },
+        "lanes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/workLane"
+          }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "work": {
+      "type": "object",
+      "description": "Coordinators and their lanes, read-only. One item per loop that is not archived; loop is a loops[].key.",
+      "required": [
+        "availability",
+        "usage",
+        "pullRequests",
+        "items"
+      ],
+      "properties": {
+        "availability": {
+          "enum": [
+            "available",
+            "partial",
+            "unavailable"
+          ]
+        },
+        "usage": {
+          "enum": [
+            "not_reported"
+          ]
+        },
+        "pullRequests": {
+          "enum": [
+            "not_looked_up"
+          ]
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/workItem"
+          }
+        }
+      }
+    },
+    "laneFile": {
+      "type": "object",
+      "required": [
+        "state",
+        "file"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "available",
+            "missing",
+            "unreadable"
+          ]
+        },
+        "file": {
+          "enum": [
+            "prompt.md",
+            "report.md"
+          ]
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      }
+    },
+    "laneDoc": {
+      "type": "object",
+      "description": "GET work/<loop>/lanes/<lane>: one Looptender lane, read-only. The brief is described by name, size and digest, never by its text.",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "loop",
+        "lane",
+        "brief",
+        "report"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "loop": {
+          "type": "string"
+        },
+        "lane": {
+          "$ref": "#/$defs/workLane"
+        },
+        "brief": {
+          "$ref": "#/$defs/laneFile"
+        },
+        "report": {
+          "$ref": "#/$defs/laneFile"
+        }
+      }
+    },
+    "laneReport": {
+      "type": "object",
+      "description": "GET work/<loop>/lanes/<lane>/report: the lane's own report.md, on request only, read-only.",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "loop",
+        "lane",
+        "file",
+        "bytes",
+        "truncated",
+        "text"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "loop": {
+          "type": "string"
+        },
+        "lane": {
+          "type": "string",
+          "pattern": "^(bb-[0-9]+|[a-z0-9][a-z0-9-]{0,39})$"
+        },
+        "file": {
+          "const": "report.md"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "skillGroup": {
+      "type": "object",
+      "required": [
+        "name",
+        "nameDeclared",
+        "installations",
+        "duplicate",
+        "conflict",
+        "broken"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "nameDeclared": {
+          "type": "boolean"
+        },
+        "installations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/skillInstallation"
+          }
+        },
+        "duplicate": {
+          "type": "boolean"
+        },
+        "conflict": {
+          "type": "boolean",
+          "description": "Installations' SKILL.md bytes differ."
+        },
+        "broken": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "skillInstallation": {
+      "type": "object",
+      "required": [
+        "harness",
+        "scope",
+        "state"
+      ],
+      "properties": {
+        "harness": {
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "user",
+            "project"
+          ]
+        },
+        "project": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string",
+          "description": "Only with identifiers=1; the home directory is written ~."
+        },
+        "state": {
+          "type": "string",
+          "examples": [
+            "observed",
+            "broken_link",
+            "link_chain_unknown",
+            "external_link_unknown",
+            "unreadable"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "description": "The frontmatter description as one plain line of at most 280 characters (plus an ellipsis when cut); never the body."
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{12}$"
+        },
+        "linkTarget": {
+          "type": "string",
+          "description": "Only with identifiers=1."
+        }
+      }
+    },
+    "skillRoot": {
+      "type": "object",
+      "required": [
+        "harness",
+        "scope",
+        "state"
+      ],
+      "properties": {
+        "harness": {
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "user",
+            "project"
+          ]
+        },
+        "project": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string",
+          "description": "Only with identifiers=1."
+        },
+        "state": {
+          "type": "string"
+        }
+      }
+    },
+    "skills": {
+      "type": "object",
+      "description": "GET skills: the read-only skill inventory, grouped by name; no skill bodies.",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "coverage",
+        "discovery",
+        "ownership",
+        "comparison",
+        "identifiers",
+        "roots",
+        "skills",
+        "omitted"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "coverage": {
+          "enum": [
+            "complete_selected_scope",
+            "incomplete"
+          ]
+        },
+        "discovery": {
+          "const": "not_verified"
+        },
+        "ownership": {
+          "const": "unknown"
+        },
+        "comparison": {
+          "const": "skill_md_bytes_only"
+        },
+        "identifiers": {
+          "type": "boolean"
+        },
+        "roots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/skillRoot"
+          }
+        },
+        "skills": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/skillGroup"
+          }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "approvalItem": {
+      "type": "object",
+      "required": [
+        "kind",
+        "subkind",
+        "loop",
+        "digest",
+        "summary",
+        "grants",
+        "requiresPresence",
+        "actions"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "handoff",
+            "local_claim"
+          ]
+        },
+        "subkind": {
+          "type": "string",
+          "examples": [
+            "continue",
+            "archive",
+            "lane_cleanup",
+            "enroll",
+            "advance",
+            "reenroll",
+            "withdraw"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "loop": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "principal": {
+          "type": "string"
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "summary": {
+          "type": "string"
+        },
+        "actionNote": {
+          "type": "string"
+        },
+        "createdAt": {
+          "$ref": "#/$defs/time"
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/time"
+        },
+        "grants": {
+          "type": "boolean"
+        },
+        "requiresPresence": {
+          "type": "boolean"
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "approve",
+              "reject"
+            ]
+          }
+        },
+        "targetLoop": {
+          "type": "string"
+        },
+        "targetProvider": {
+          "type": "string"
+        },
+        "targetThread": {
+          "type": "string"
+        },
+        "requestedBy": {
+          "type": "string"
+        },
+        "archiveNote": {
+          "type": "string"
+        }
+      }
+    },
+    "approvals": {
+      "type": "object",
+      "description": "GET api/v2/approvals: pending handoff and local-claim/enrollment approvals with OS user-presence status.",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "canApprove",
+        "canGrant",
+        "presenceAvailable",
+        "items"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "canApprove": {
+          "type": "boolean"
+        },
+        "canGrant": {
+          "type": "boolean"
+        },
+        "presenceAvailable": {
+          "type": "boolean"
+        },
+        "presenceReason": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/approvalItem"
+          }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "approvalRequest": {
+      "type": "object",
+      "required": [
+        "kind",
+        "action"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "handoff",
+            "local_claim"
+          ]
+        },
+        "action": {
+          "enum": [
+            "approve",
+            "reject"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "routeTimingSwitch": {
+      "type": "object",
+      "required": [
+        "state",
+        "off",
+        "can",
+        "history"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "on",
+            "off",
+            "unreadable"
+          ]
+        },
+        "off": {
+          "type": "boolean"
+        },
+        "can": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "timing_off",
+              "timing_on"
+            ]
+          }
+        },
+        "history": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "standardRoute": {
+      "type": "object",
+      "required": [
+        "rank",
+        "provider",
+        "providerName",
+        "model",
+        "enter",
+        "disabled"
+      ],
+      "properties": {
+        "rank": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "id": {
+          "type": "string",
+          "description": "Only with identifiers=1."
+        },
+        "provider": {
+          "type": "string"
+        },
+        "providerName": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        },
+        "group": {
+          "type": "string",
+          "description": "Only with identifiers=1."
+        },
+        "enter": {
+          "type": "string"
+        },
+        "account": {
+          "type": "string",
+          "description": "Only with identifiers=1."
+        },
+        "accountLabel": {
+          "type": "string"
+        },
+        "probeModel": {
+          "type": "string",
+          "description": "Only with identifiers=1."
+        },
+        "switchAt": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "disabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "loopSendAllowance": {
+      "type": "object",
+      "required": [
+        "configured",
+        "used"
+      ],
+      "properties": {
+        "configured": {
+          "type": "boolean"
+        },
+        "used": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "remaining": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unreadable": {
+          "type": "boolean"
+        }
+      }
+    },
+    "loopRoutes": {
+      "type": "object",
+      "required": [
+        "key",
+        "name",
+        "mode",
+        "handoff",
+        "allowsNewConversation",
+        "routes",
+        "skipped",
+        "warnings",
+        "can"
+      ],
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "mode": {
+          "enum": [
+            "standard",
+            "own",
+            "none"
+          ]
+        },
+        "revision": {
+          "type": "string"
+        },
+        "problem": {
+          "type": "string"
+        },
+        "listUnreadable": {
+          "type": "boolean"
+        },
+        "handoff": {
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        "allowsNewConversation": {
+          "type": "boolean"
+        },
+        "current": {
+          "type": "string",
+          "description": "Only with identifiers=1."
+        },
+        "first": {
+          "type": "object"
+        },
+        "routes": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "redundancy": {
+          "type": "object"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sendAllowance": {
+          "$ref": "#/$defs/loopSendAllowance"
+        },
+        "timing": {
+          "type": "object"
+        },
+        "can": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "canReason": {
+          "type": "string"
+        }
+      }
+    },
+    "routes": {
+      "type": "object",
+      "description": "GET api/v2/routes: standard routes, switch thresholds, per-loop route arrangement, send allowance, and timing.",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "identifiers",
+        "timingSwitch",
+        "standard",
+        "loops",
+        "omitted"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "identifiers": {
+          "type": "boolean"
+        },
+        "timingSwitch": {
+          "$ref": "#/$defs/routeTimingSwitch"
+        },
+        "standard": {
+          "type": "object",
+          "required": [
+            "state",
+            "defaultRouteOrder",
+            "routes",
+            "followers",
+            "can"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "ok",
+                "missing",
+                "unreadable"
+              ]
+            },
+            "revision": {
+              "type": "string"
+            },
+            "problem": {
+              "type": "string"
+            },
+            "defaultRouteOrder": {
+              "type": "boolean"
+            },
+            "redundancy": {
+              "type": "object"
+            },
+            "routes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/standardRoute"
+              }
+            },
+            "followers": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "can": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "canReason": {
+              "type": "string"
+            }
+          }
+        },
+        "loops": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/loopRoutes"
+          }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "routesPreview": {
+      "type": "object",
+      "description": "GET api/v2/routes/preview: read-only what-if route plan evaluation.",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "identifiers",
+        "plan"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "identifiers": {
+          "type": "boolean"
+        },
+        "plan": {
+          "type": "object"
+        }
+      }
+    }
+  }
+}

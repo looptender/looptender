@@ -31,72 +31,45 @@ import (
 	"github.com/looptender/looptender/internal/supervise"
 )
 
-// routeChangeOut is the versioned result of one change to a route list, for
-// a page as well as a person. A route is named by its id, which never
-// changes once it is added: a move changes the order, never an id. A page
-// that reviewed a change by id applies it with the expect value from the
-// preview; if the list, the request, or a following loop's configuration
-// or current route changed since, the answer is review_again and nothing is
-// written, so a reviewed id can never act on another route.
 type routeChangeOut struct {
-	SchemaVersion int    `json:"schemaVersion"`
-	Kind          string `json:"kind"` // route_change
-	// Outcome is preview, changed, unchanged, refused or review_again.
-	Outcome string `json:"outcome"`
-	Op      string `json:"op"`   // add, move, remove, off or on
-	List    string `json:"list"` // standard or own
-	Loop    string `json:"loop,omitempty"`
-	Route   string `json:"route"`
-	From    int    `json:"from,omitempty"` // 1-based place before the change
-	To      int    `json:"to,omitempty"`   // 1-based place after it
-	// Expect binds an apply to what this preview showed.
-	Expect string `json:"expect,omitempty"`
-	// CallerNotOwner: a dry-run preview by a caller that does not own the
-	// loop; the change itself must be made by the owner or from a terminal.
-	CallerNotOwner bool `json:"callerNotOwner,omitempty"`
-	// Before and After are the list's ids in order, switched-off ones included.
-	Before []string           `json:"before"`
-	After  []string           `json:"after"`
-	Routes []standardRouteRow `json:"routes"` // the list after the change
-	// Loops are the registered loops the change applies to: those that
-	// follow the standard list, or the one loop whose own list it is.
-	Loops    []routeChangeLoop `json:"loops"`
-	Warnings []string          `json:"warnings"`
-	Reason   string            `json:"reason,omitempty"` // why nothing changed
-	Refusal  *routeRefusal     `json:"refusal,omitempty"`
-	// FailoverOn is set when the change also sets errors.failover_on. Only
-	// guided fallbacks add asks for that, and it has no JSON form, so the
-	// field is for the text preview only.
-	FailoverOn *failoverChange `json:"-"`
+	SchemaVersion  int                `json:"schemaVersion"`
+	Kind           string             `json:"kind"`
+	Outcome        string             `json:"outcome"`
+	Op             string             `json:"op"`
+	List           string             `json:"list"`
+	Loop           string             `json:"loop,omitempty"`
+	Route          string             `json:"route"`
+	From           int                `json:"from,omitempty"`
+	To             int                `json:"to,omitempty"`
+	Expect         string             `json:"expect,omitempty"`
+	CallerNotOwner bool               `json:"callerNotOwner,omitempty"`
+	Before         []string           `json:"before"`
+	After          []string           `json:"after"`
+	Routes         []standardRouteRow `json:"routes"`
+	Loops          []routeChangeLoop  `json:"loops"`
+	Warnings       []string           `json:"warnings"`
+	Reason         string             `json:"reason,omitempty"`
+	Refusal        *routeRefusal      `json:"refusal,omitempty"`
+	FailoverOn     *failoverChange    `json:"-"`
 }
 
 type routeChangeLoop struct {
-	Loop    string `json:"loop"`
-	Problem string `json:"problem,omitempty"` // configuration_unavailable
-	Current string `json:"current"`
-	// Before and After are the routes the loop can hand off to, in order.
-	Before []string `json:"before"`
-	After  []string `json:"after"`
-	// NewlySkipped are routes in the list after the change that do not apply
-	// to this loop and did apply, or were not in the list, before it.
-	NewlySkipped []skippedRoute `json:"newlySkipped"`
-	// CurrentLeavesList: the loop is on a route the change takes out of its
-	// routes. It stays there until the ordinary rules move it.
-	CurrentLeavesList bool `json:"currentLeavesList"`
-	// NoRouteApplies: after the change the loop has no route to hand off to.
-	NoRouteApplies bool `json:"noRouteApplies"`
-	// BelowMinHealthy: after the change, by the recorded check results, the
-	// loop has fewer healthy routes than redundancy.min_healthy asks for.
-	BelowMinHealthy bool `json:"belowMinHealthy"`
+	Loop              string         `json:"loop"`
+	Problem           string         `json:"problem,omitempty"`
+	Current           string         `json:"current"`
+	Before            []string       `json:"before"`
+	After             []string       `json:"after"`
+	NewlySkipped      []skippedRoute `json:"newlySkipped"`
+	CurrentLeavesList bool           `json:"currentLeavesList"`
+	NoRouteApplies    bool           `json:"noRouteApplies"`
+	BelowMinHealthy   bool           `json:"belowMinHealthy"`
 }
 
-// failoverChange is errors.failover_on before and after a change.
 type failoverChange struct {
 	Before []string `json:"before"`
 	After  []string `json:"after"`
 }
 
-// routeRefusal says why nothing was written, by a fixed code.
 type routeRefusal struct {
 	Code string `json:"code"`
 	Text string `json:"text"`
@@ -106,25 +79,22 @@ func refuseRoute(code, format string, a ...any) *routeRefusal {
 	return &routeRefusal{Code: code, Text: fmt.Sprintf(format, a...)}
 }
 
-// routeChangeRequest is one change, as a person or a page asks for it.
 type routeChangeRequest struct {
-	// dryRun: a preview only, which a caller that does not own the loop
-	// may still see.
 	dryRun   bool
 	op       string
 	id       string
-	to       int                // move: the new 1-based place
-	at       int                // add: the 1-based place, 0 for last
-	route    config.Route       // add
-	like     string             // add: the LOOP:ID the route was copied from
-	handoff  bool               // follow-standard: also turn handoff on for rate limits, if it is off
-	loop     string             // a registered loop's own list; "" for the standard list
-	order    []string           // ladder: ordered route IDs
-	disabled []string           // ladder: route IDs switched off
-	switchAt map[string]float64 // ladder: optional per-route switch_at map (nil preserves existing)
+	to       int
+	at       int
+	route    config.Route
+	like     string
+	handoff  bool
+	loop     string
+	order    []string
+	disabled []string
+	switchAt map[string]float64
 	expect   string
-	caller   string // BB_THREAD_ID; "" for a person
-	source   string // cli
+	caller   string
+	source   string
 	registry string
 	now      time.Time
 }
@@ -243,7 +213,6 @@ func routesEdit(e env, op string, args []string, input io.Reader) int {
 		printRouteChange(e, o)
 		return code
 	}
-	// Who may make the change is settled before anything is looked up.
 	if req.loop == "" && req.caller != "" {
 		return out(routeChangeRefused(req, agentIdentityRefusal()), exitUsage)
 	}
@@ -263,8 +232,6 @@ func routesEdit(e env, op string, args []string, input io.Reader) int {
 			return exitUsage
 		}
 	}
-	// A reviewed apply goes straight to the lock, where the plan is made
-	// again and compared: a no-op or a refusal there is review_again too.
 	if req.expect == "" {
 		preview, code := routeChange(req, false)
 		if preview.Outcome != "preview" || *dryRun {
@@ -298,7 +265,6 @@ func routesEdit(e env, op string, args []string, input io.Reader) int {
 	return out(done, code)
 }
 
-// confirmRouteChange shows the preview and asks; a yes binds the apply to it.
 func confirmRouteChange(e env, preview routeChangeOut, input io.Reader, req *routeChangeRequest) (int, bool) {
 	printRouteChange(e, preview)
 	fmt.Fprintln(e.stdout)
@@ -316,8 +282,6 @@ func confirmRouteChange(e env, preview routeChangeOut, input io.Reader, req *rou
 	return exitOK, true
 }
 
-// allowedRefusal words a refusal from the ownership and source checks with
-// fixed text: never the owner's thread ID or a raw error.
 func allowedRefusal(err error) *routeRefusal {
 	if strings.HasPrefix(err.Error(), "Ownership:") {
 		return refuseRoute("not_owner", "This loop is owned by another BB thread, or its ownership cannot be confirmed; only the owning thread or a person can change its list.")
@@ -329,9 +293,6 @@ func agentIdentityRefusal() *routeRefusal {
 	return refuseRoute("agent_identity", "Only a person can change the standard route list: every loop that follows it uses the change. Run this outside a BB thread.")
 }
 
-// routeChange previews a change, or with apply makes it. An apply plans the
-// change again under the lock and writes only if the plan is the one the
-// caller reviewed, when an expect value is given.
 func routeChange(req routeChangeRequest, apply bool) (routeChangeOut, int) {
 	if req.loop != "" {
 		return ownRouteChange(req, apply)
@@ -351,8 +312,6 @@ func routeChange(req routeChangeRequest, apply bool) (routeChangeOut, int) {
 		}
 		return p.out, exitOK
 	}
-	// Before the lock, which is a file beside the list: nothing is created
-	// where the list may not be written.
 	if ref := routesWriteLocation(path); ref != nil {
 		return routeChangeRefused(req, ref), exitUsage
 	}
@@ -377,11 +336,6 @@ func routeChange(req routeChangeRequest, apply bool) (routeChangeOut, int) {
 	if p.out.Outcome == "unchanged" {
 		return p.out, exitOK
 	}
-	// The new list is written and flushed beside the old one first, then the
-	// change is recorded, then the new list is put in place. A failure before
-	// the record leaves nothing behind; only a failed rename after it leaves
-	// a record of a change that was not made, which keeps its id from being
-	// used again, the safe direction.
 	staged, err := stageRoutesFile(path, p.next)
 	if err != nil {
 		return routeChangeRefused(req, refuseRoute("write_failed", "The standard route list could not be written; it is unchanged: %v.", err)), exitFailed
@@ -418,8 +372,6 @@ func newRouteChangeOut(req routeChangeRequest) routeChangeOut {
 		Before: []string{}, After: []string{}, Routes: []standardRouteRow{}, Loops: []routeChangeLoop{}, Warnings: []string{}}
 }
 
-// standardPlan is a planned change to the standard list. Nothing in it has
-// been written.
 type standardPlan struct {
 	next []byte
 	out  routeChangeOut
@@ -673,12 +625,6 @@ func planStandardChange(req routeChangeRequest, path string) (*standardPlan, *ro
 	return p, nil
 }
 
-// routesWriteLocation refuses to write the list, its history or its lock
-// where they would end up inside a Git checkout, the list naming private
-// account directories: through a link at routes.yaml, or a link at any
-// directory above it, as GNU Stow makes when it folds a directory. A link
-// at routes.yaml must also name a file that exists. Reading the list there
-// is still allowed.
 func routesWriteLocation(path string) *routeRefusal {
 	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
 		target, err := filepath.EvalSymlinks(path)
@@ -689,8 +635,6 @@ func routesWriteLocation(path string) *routeRefusal {
 			return checkoutRefusal()
 		}
 	}
-	// The directory as it really is: the nearest directory above the list
-	// that exists, with every link in it followed.
 	dir, rest := filepath.Dir(path), filepath.Base(path)
 	for {
 		if real, err := filepath.EvalSymlinks(dir); err == nil {
@@ -712,14 +656,6 @@ func checkoutRefusal() *routeRefusal {
 	return refuseRoute(config.RoutesInsideCheckout, "routes.yaml, or a directory above it, is a symbolic link into a Git checkout. The list is read there, but never written there, because it names private account directories; edit it by hand or move it out of the checkout.")
 }
 
-// idInLoopRecords refuses an id that a registered loop following the list
-// is on (its saved target, or its record of the route it is on) or still has
-// check results, a rejected-handoff count or a session recorded under: a
-// route added with that id would take their place. This covers ids removed
-// by hand, which the history does not name. A loop with its own list keeps
-// records for its own ids; following the list clears them. A loop whose
-// configuration cannot be loaded is checked through the state directory
-// the registry records for it, and refuses the id if that cannot be read.
 func idInLoopRecords(req routeChangeRequest, o *routeChangeOut) *routeRefusal {
 	dir, err := registryDirectory(req.registry)
 	var reg registry.File
@@ -748,9 +684,6 @@ func idInLoopRecords(req routeChangeRequest, o *routeChangeOut) *routeRefusal {
 	return nil
 }
 
-// loopRecordsUnder lists what a loop's state directory holds under id: the
-// target it is on, the record of the route it is on, check results, a
-// rejected-handoff count and a session.
 func loopRecordsUnder(stateDir, id string) ([]string, error) {
 	if stateDir == "" || !filepath.IsAbs(stateDir) {
 		return nil, errors.New("no state directory")
@@ -796,7 +729,6 @@ func sameRoutes(got, want []config.Route) bool {
 	return true
 }
 
-// flowRoute is a route as one line of YAML: a flow mapping.
 func flowRoute(rt config.Route) (string, error) {
 	var n yaml.Node
 	if err := n.Encode(rt); err != nil {
@@ -820,10 +752,6 @@ func flowRoute(rt config.Route) (string, error) {
 	return line, nil
 }
 
-// standardLoops fills in the effect on each registered loop that follows
-// the standard list, and returns what of them an apply must find unchanged.
-// It also returns a refusal when the change would switch on, for a loop
-// that follows the list, a route that loop's model policy does not allow.
 func standardLoops(req routeChangeRequest, before, after *config.Routes, o *routeChangeOut) (string, *routeRefusal) {
 	var material strings.Builder
 	var refusals []string
@@ -890,9 +818,6 @@ func candidateIDs(fb *config.Fallbacks) []string {
 	return ids
 }
 
-// belowMinHealthy says whether, by its recorded check results, the loop would
-// have fewer distinct healthy routes than min asks for. Without results it
-// says nothing.
 func belowMinHealthy(cfg *config.Config, fb *config.Fallbacks, min int, current string, now time.Time, cleared ...string) bool {
 	if min <= 0 {
 		return false
@@ -915,8 +840,6 @@ func belowMinHealthy(cfg *config.Config, fb *config.Fallbacks, min int, current 
 	return s.Distinct < s.Min
 }
 
-// routeLike reads route ID of a registered loop as a standard route. A route
-// that enters another conversation than the loop's own has no standard form.
 func routeLike(like, dir string) (config.Route, *routeRefusal) {
 	name, id, ok := strings.Cut(like, ":")
 	if !ok || name == "" || id == "" {
@@ -942,8 +865,6 @@ func routeLike(like, dir string) (config.Route, *routeRefusal) {
 	return rt, nil
 }
 
-// overrideRoute applies the flags given on the command line over a route
-// read with --like.
 func overrideRoute(base *config.Route, flags config.Route, set map[string]bool) {
 	for name, apply := range map[string]func(){
 		"id":                func() { base.ID = flags.ID },
@@ -988,14 +909,8 @@ func findRegisteredLoop(f registry.File, name string) (*config.Config, *routeRef
 	return nil, refuseRoute("unknown_loop", "No registered loop is named %q.", bbLabel(name, 40))
 }
 
-// stagedRoutes is a new list written and flushed beside the file it will
-// replace, not yet in place.
 type stagedRoutes struct{ tmp, target string }
 
-// stageRoutesFile writes raw, readable only by this user, beside the list it
-// will replace. When the path is a symbolic link, that is the file it names,
-// so the link is kept, as a dotfile manager expects. The plan has already
-// refused a dangling link and one into a Git checkout.
 func stageRoutesFile(path string, raw []byte) (*stagedRoutes, error) {
 	target := path
 	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
@@ -1027,7 +942,6 @@ func stageRoutesFile(path string, raw []byte) (*stagedRoutes, error) {
 	return &stagedRoutes{tmp: name, target: target}, nil
 }
 
-// commit puts the staged list in place.
 func (s *stagedRoutes) commit() error {
 	if err := snapshot.Replace(s.tmp, s.target); err != nil {
 		return errors.New("the new contents cannot be put in place")
@@ -1040,15 +954,12 @@ func (s *stagedRoutes) commit() error {
 	return nil
 }
 
-// discard removes a staged list that was not put in place.
 func (s *stagedRoutes) discard() {
 	if s.tmp != "" {
 		os.Remove(s.tmp)
 	}
 }
 
-// routesHistoryName is the record of every change made with these commands,
-// kept beside routes.yaml. It is also what keeps an id from being reused.
 const routesHistoryName = "routes-history.jsonl"
 
 const routesHistoryLimit = 16 << 20
@@ -1060,8 +971,8 @@ type routeHistoryRecord struct {
 	To     int       `json:"to,omitempty"`
 	Before []string  `json:"before"`
 	After  []string  `json:"after"`
-	By     string    `json:"by"`     // person
-	Source string    `json:"source"` // cli
+	By     string    `json:"by"`
+	Source string    `json:"source"`
 }
 
 func openRouteHistory(dir string) (*os.File, error) {
@@ -1083,21 +994,14 @@ func openRouteHistory(dir string) (*os.File, error) {
 	return f, nil
 }
 
-// The ids a record cut short still names: its route, and its before and
-// after lists as far as they got.
 var (
 	historyRoutePattern = regexp.MustCompile(`"route"\s*:\s*"([a-z0-9][a-z0-9-]*)"`)
 	historyListPattern  = regexp.MustCompile(`"(?:before|after)"\s*:\s*\[([^\]]*)`)
 	historyQuoted       = regexp.MustCompile(`"([a-z0-9][a-z0-9-]*)"`)
 )
 
-// historyRecovery is what to do about a history that cannot be used.
 const historyRecovery = "move routes-history.jsonl aside; add then refuses only ids still in the list or in a loop's records"
 
-// routeHistoryIDs is every id the history names, and a warning when a
-// record in it was cut short (a write that did not finish), which is skipped.
-// Any other history that cannot be read fails the check: an id is never
-// assumed to be new.
 func routeHistoryIDs(dir string) (map[string]bool, string, error) {
 	ids := map[string]bool{}
 	f, err := openRouteHistory(dir)
@@ -1125,13 +1029,9 @@ func routeHistoryIDs(dir string) (map[string]bool, string, error) {
 		dec := json.NewDecoder(bytes.NewReader(line))
 		err := dec.Decode(&rec)
 		if err == nil && len(bytes.TrimSpace(line[dec.InputOffset():])) != 0 {
-			// A record followed by anything else on its line is damaged.
 			return nil, "", fmt.Errorf("line %d is not a history record; %s", i+1, historyRecovery)
 		}
 		if err != nil {
-			// A record cut short by a write that did not finish (the next
-			// append starts a new line after it) is skipped; any id it got
-			// as far as naming still counts. Anything else is refused.
 			if bytes.HasPrefix(bytes.TrimSpace(line), []byte("{")) && errors.Is(err, io.ErrUnexpectedEOF) {
 				for _, m := range historyRoutePattern.FindAllSubmatch(line, -1) {
 					ids[string(m[1])] = true
@@ -1156,8 +1056,6 @@ func routeHistoryIDs(dir string) (map[string]bool, string, error) {
 	return ids, warning, nil
 }
 
-// appendRouteHistory adds one record on a line of its own, starting a new
-// line first if the last write did not finish one.
 func appendRouteHistory(dir string, rec routeHistoryRecord) error {
 	line, err := json.Marshal(rec)
 	if err != nil {
@@ -1171,16 +1069,12 @@ func appendRouteHistory(dir string, rec routeHistoryRecord) error {
 		return errors.New("it cannot be opened")
 	}
 	f.Close()
-	// Whole lines only, under the appenders' lock, as runs.jsonl: a failed
-	// or short write is cut back, and a torn line gets a line break first.
 	if err := snapshot.AppendLineSync(filepath.Join(dir, routesHistoryName), line, 0o600); err != nil {
 		return errors.New("it could not be written")
 	}
 	return nil
 }
 
-// ownRouteChange changes a registered loop's own list through the same
-// plans as keepgoing fallbacks move and remove, with off and on beside them.
 func ownRouteChange(req routeChangeRequest, apply bool) (routeChangeOut, int) {
 	cfg, ref := registeredLoop(req.loop, req.registry)
 	if ref != nil {
@@ -1248,23 +1142,16 @@ func ownRouteChange(req routeChangeRequest, apply bool) (routeChangeOut, int) {
 	return out, exitOK
 }
 
-// ownListAuthority is who may change a loop's own list: a person, or the BB
-// thread that owns the loop. An agent may not change the list of a loop
-// with no recorded owner, as it may not change the standard list.
 func ownListAuthority(stateDir, caller string) *routeRefusal {
 	if caller == "" {
 		return nil
 	}
-	// Another thread's loop, and ownership that cannot be read, are refused
-	// by the ownership check every change makes (fallbackAddAllowed).
 	if f, err := control.Load(stateDir); err == nil && f.Ownership == nil {
 		return refuseRoute("agent_identity", "This loop has no recorded owner, so only a person can change its list. Run this outside a BB thread, or make this thread the owner first: looptender start or looptender enable, run from it, records it as the loop's owner.")
 	}
 	return nil
 }
 
-// recordRouteChange adds a change to a loop's routes to its timeline. A
-// change that names no route (handoff, follow-standard, own) passes "".
 func recordRouteChange(stateDir, op, id, caller string) error {
 	key := "unavailable"
 	if id != "" {
@@ -1274,7 +1161,6 @@ func recordRouteChange(stateDir, op, id, caller string) error {
 		RouteChange: &incident.RouteChange{Operation: op, TargetKey: key, Caller: ownListCaller(caller)}})
 }
 
-// ownListCaller is who made a change to a loop's own list, as a role.
 func ownListCaller(caller string) string {
 	if caller == "" {
 		return "terminal"
@@ -1321,9 +1207,6 @@ func planOwnChange(req routeChangeRequest, cfg *config.Config) (*fallbackEdit, r
 		out.Before = append([]string{}, out.After...)
 	}
 	after := &config.Fallbacks{Version: 1, Redundancy: cfg.FallbackSet.Redundancy, Probe: cfg.FallbackSet.Probe, Candidates: p.order}
-	// A route switched on (routes on, or a ladder edit) that the loop's
-	// model policy does not allow is refused; routes already on outside it
-	// are left as they are.
 	if out.Outcome != "unchanged" {
 		if err := modelPolicyRefusal(l.ModelPolicy, policyNewlyOutside(l.ModelPolicy, cfg.FallbackSet, after)); err != nil {
 			return nil, out, refuseRoute("model_policy", "%v", err)
@@ -1351,8 +1234,6 @@ func planOwnChange(req routeChangeRequest, cfg *config.Config) (*fallbackEdit, r
 	return p, out, nil
 }
 
-// planFallbackToggle switches one fallback off or on by changing only its
-// disabled setting. The fallback the loop is on cannot be switched off.
 func planFallbackToggle(cfg *config.Config, id string, off bool) (*fallbackEdit, error) {
 	p, err := newFallbackEdit("fallback_toggle", cfg)
 	if err != nil {
@@ -1439,8 +1320,6 @@ func routeChangeDone(o routeChangeOut) string {
 	return fmt.Sprintf("Switched route %s %s in %s.", o.Route, o.Op, list)
 }
 
-// normalizeSwitchAtForSave validates a switch_at value in [0, 1] and
-// normalizes 0 and 1.0 to 0 (limit-only / cleared).
 func normalizeSwitchAtForSave(v float64) (float64, bool) {
 	if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 1 {
 		return 0, false
@@ -1451,9 +1330,6 @@ func normalizeSwitchAtForSave(v float64) (float64, bool) {
 	return v, true
 }
 
-// applyBatchYAMLEdit updates disabled flags, switch_at thresholds, removals,
-// and ordering on a line-delimited YAML list without stripping unrelated
-// comments or fields.
 func applyBatchYAMLEdit(raw []byte, key, byHand, invalid string, beforeOrder []string, beforeDis map[string]bool, beforeSwitchAt map[string]float64, targetOrder []string, targetDis map[string]bool, targetSwitchAt map[string]float64) ([]byte, error) {
 	curRaw := append([]byte{}, raw...)
 	curOrder := append([]string{}, beforeOrder...)

@@ -14,16 +14,11 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 )
 
-// Opt-in running panel fixture. Start its test binary in panelServerEnvironment
-// with a disposable HOME. Only the reader is fictional; authenticated HTTP,
-// catalog revisions, private cache, frontend and native CLI reads are real.
 func TestPanelAccountSelectionClaudeRunningFixture(t *testing.T) {
 	destination := os.Getenv("LOOPTENDER_CLAUDE_RECOVERY_FIXTURE")
 	if destination == "" {
 		t.Skip("running fictional panel not requested")
 	}
-	// TestMain clears inherited caller identifiers; restore this fixture's
-	// explicit fictional panel caller before capturing the startup environment.
 	t.Setenv("BB_THREAD_ID", "thr_example_panel_owner")
 	if !panelQuotaProviderSupported("claude-code") {
 		t.Skip("Claude retrieval requires Darwin arm64")
@@ -75,7 +70,6 @@ func TestPanelAccountSelectionClaudeRunningFixture(t *testing.T) {
 	}
 	calls.Store(0)
 	_ = os.WriteFile(destination+".calls", []byte("0"), 0600)
-	// This fixture never admits its fake image through production acquisition.
 	if raw, err := accountClaudeQuotaRead(context.Background(), cli, environment, root); raw != nil || err == nil {
 		t.Fatal("production image admission accepted fictional reader")
 	}

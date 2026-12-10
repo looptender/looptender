@@ -30,15 +30,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// keepgoing dock serves one read-only page about every registered loop on the
-// loopback interface. The page consumes a single versioned JSON endpoint. The
-// layers are separate so that remote reach can be added later without a
-// rewrite: dockGuard decides which network requests are acceptable at all
-// (loopback host, same origin, read methods), dockAuth decides who may read
-// (here, an unguessable per-run token in the path), and dockReader builds the
-// report from existing read paths. Loop inspection never controls a loop;
-// separately authorized usage polling may read model-free provider data.
-
 //go:embed dockui/index.html dockui/dock.css dockui/dock.js dockui/expired.js dockui/routes-help.html
 var dockUI embed.FS
 
@@ -46,23 +37,12 @@ const (
 	dockDefaultRefresh = 15 * time.Second
 	dockMinRefresh     = 5 * time.Second
 	dockMaxRefresh     = 10 * time.Minute
-	// dockMaxResponse bounds the JSON a read may produce. The projection
-	// caps every list and string, and states what it leaves out. The largest
-	// registry (128 loops) with every list at its cap and every name at its
-	// longest measured about 5.5 MB with identifiers, and 6.2 MB with names
-	// of four-byte characters; tests keep both under three quarters of this
-	// bound (6 MiB).
-	dockMaxResponse = 8 << 20
-	// dockReadTimeout bounds one whole read of the registry.
-	dockReadTimeout = 20 * time.Second
-	// dockReadParallel bounds how many loops are read at once.
-	dockReadParallel = 4
-	dockAPIPath      = "api/v1/dock"
-	// dockMaxDeliveries is the report delivery history's own record bound.
-	dockMaxDeliveries = 64
-	// dockServerPath says which command serves the page, so the page can
-	// name it and say when it stops.
-	dockServerPath = "api/v1/server"
+	dockMaxResponse    = 8 << 20
+	dockReadTimeout    = 20 * time.Second
+	dockReadParallel   = 4
+	dockAPIPath        = "api/v1/dock"
+	dockMaxDeliveries  = 64
+	dockServerPath     = "api/v1/server"
 )
 
 func dockCommand(e env, args []string) int {
@@ -116,7 +96,6 @@ func dockCommand(e env, args []string) int {
 	return srv.serve(e.ctx, ln, e.stderr)
 }
 
-// dockListen binds the IPv4 loopback address only, never a wildcard address.
 func dockListen(port int) (net.Listener, error) {
 	return net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 }
@@ -129,16 +108,10 @@ func dockNewToken() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// dockAuth decides whether a request may read. It receives the path after
-// the guard has accepted the request and returns the remaining resource path.
-// The token implementation is the only one today; a remote mode must replace
-// it with real authentication before any control is exposed.
 type dockAuth interface {
 	authorize(r *http.Request) (resource string, ok bool)
 }
 
-// dockTokenAuth requires /<token>/ as the first path segment. The token is
-// compared in constant time and never logged.
 type dockTokenAuth struct{ token string }
 
 func (a dockTokenAuth) authorize(r *http.Request) (string, bool) {
@@ -150,9 +123,6 @@ func (a dockTokenAuth) authorize(r *http.Request) (string, bool) {
 	return rest, true
 }
 
-// dockGuard accepts only requests that could have come from the page itself
-// on this computer: a loopback Host (against DNS rebinding), no foreign
-// Origin, no cross-site fetch metadata, and only GET or HEAD.
 type dockGuard struct{ hosts map[string]bool }
 
 func newDockGuard(port int) dockGuard {
@@ -183,7 +153,7 @@ func (g dockGuard) allow(r *http.Request) bool {
 
 type dockServer struct {
 	prDeliveryGate sync.Mutex
-	prDeliveryOps  *dockPRDeliveryOps // optional local fixture dependencies
+	prDeliveryOps  *dockPRDeliveryOps
 
 	port   int
 	guard  dockGuard
@@ -192,56 +162,31 @@ type dockServer struct {
 	served dockServed
 }
 
-// dockServed is what the page is told about the command serving it. It holds
-// nothing about any loop.
 type dockServed struct {
-	AccountUsageUpdating bool `json:"accountUsageUpdating,omitempty"`
-	SchemaVersion        int  `json:"schemaVersion"`
-	// ServedBy is dock (in the foreground, until interrupted) or panel (in
-	// the background, until idle or stopped).
-	ServedBy string `json:"servedBy"`
-	// IdleSeconds is how long the panel server runs with no page reading
-	// from it. Zero for dock, which has no such limit.
-	IdleSeconds int `json:"idleSeconds,omitempty"`
-	// Version is this binary's build label; VersionText says it in the
-	// footer's words.
-	Version     string `json:"version"`
-	VersionText string `json:"versionText"`
-	// Changes is set by the panel server only: "on" when the page can change
-	// loops (the default panel's pause, stop and resume, or everything with
-	// --allow-changes), "off" for a panel started with --read-only. keepgoing
-	// dock never allows them.
-	// ChangesText says so in the footer's words. Form is the session's
-	// anti-forgery value for preparing a change, only when changes are on.
-	Changes      string     `json:"changes,omitempty"`
-	ChangesSince *time.Time `json:"changesSince,omitempty"`
-	ChangesText  dockText   `json:"changesText,omitempty"`
-	Form         string     `json:"form,omitempty"`
-	// NotifyForm is the session's anti-forgery value for saving the page's
-	// notification choices (notify_settings.go); on every panel, read-only too.
-	NotifyForm              string   `json:"notifyForm,omitempty"`
-	RouteChanges            string   `json:"routeChanges,omitempty"`
-	AccountQuotaProviders   []string `json:"accountQuotaProviders,omitempty"` // explicit provider allowlist; absent means legacy Codex only
-	AccountQuota            bool     `json:"accountQuota,omitempty"`          // explicit reviewed account-scoped refresh
-	AccountCheck            bool     `json:"accountCheck,omitempty"`          // bounded status check on Accounts open (--allow-changes)
-	AccountConnectProviders []string `json:"accountConnectProviders,omitempty"`
-	AccountRemove           bool     `json:"accountRemove,omitempty"`
-	SendAllowanceEdit       bool     `json:"sendAllowanceEdit,omitempty"`
-	AccountSelectionReview  bool     `json:"accountSelectionReview,omitempty"`
-	// AccountOrder: the Accounts page may save its display order (--allow-changes).
-	AccountOrder bool `json:"accountOrder,omitempty"`
-	// HandoffApprovals: the panel was started by a person outside BB and can
-	// approve or reject pending handoff requests after review.
-	HandoffApprovals bool `json:"handoffApprovals,omitempty"`
-	// LocalEnrollApprovals: the same person-started panel can approve local
-	// claim requests; PresenceCheck: granting also asks the OS check.
-	LocalEnrollApprovals bool `json:"localEnrollApprovals,omitempty"`
-	PresenceCheck        bool `json:"presenceCheck,omitempty"`
-	// Timing is what this session may change of usage-aware timing: off
-	// (turn the switch off only, on a controls-only panel), raise (also
-	// raise a reserve) or person (also turn the switch on and lower a
-	// reserve). Absent when the page cannot change loops.
-	Timing string `json:"timing,omitempty"`
+	AccountUsageUpdating    bool       `json:"accountUsageUpdating,omitempty"`
+	SchemaVersion           int        `json:"schemaVersion"`
+	ServedBy                string     `json:"servedBy"`
+	IdleSeconds             int        `json:"idleSeconds,omitempty"`
+	Version                 string     `json:"version"`
+	VersionText             string     `json:"versionText"`
+	Changes                 string     `json:"changes,omitempty"`
+	ChangesSince            *time.Time `json:"changesSince,omitempty"`
+	ChangesText             dockText   `json:"changesText,omitempty"`
+	Form                    string     `json:"form,omitempty"`
+	NotifyForm              string     `json:"notifyForm,omitempty"`
+	RouteChanges            string     `json:"routeChanges,omitempty"`
+	AccountQuotaProviders   []string   `json:"accountQuotaProviders,omitempty"`
+	AccountQuota            bool       `json:"accountQuota,omitempty"`
+	AccountCheck            bool       `json:"accountCheck,omitempty"`
+	AccountConnectProviders []string   `json:"accountConnectProviders,omitempty"`
+	AccountRemove           bool       `json:"accountRemove,omitempty"`
+	SendAllowanceEdit       bool       `json:"sendAllowanceEdit,omitempty"`
+	AccountSelectionReview  bool       `json:"accountSelectionReview,omitempty"`
+	AccountOrder            bool       `json:"accountOrder,omitempty"`
+	HandoffApprovals        bool       `json:"handoffApprovals,omitempty"`
+	LocalEnrollApprovals    bool       `json:"localEnrollApprovals,omitempty"`
+	PresenceCheck           bool       `json:"presenceCheck,omitempty"`
+	Timing                  string     `json:"timing,omitempty"`
 }
 
 func newDockServer(port int, auth dockAuth, reader *dockReader) *dockServer {
@@ -258,8 +203,6 @@ func (s *dockServer) serve(ctx context.Context, ln net.Listener, stderr io.Write
 	return dockServeHandler(ctx, ln, s, stderr)
 }
 
-// dockServeHandler serves h on ln until ctx ends, with the request bounds
-// every panel server uses.
 func dockServeHandler(ctx context.Context, ln net.Listener, h http.Handler, stderr io.Writer) int {
 	hs := &http.Server{Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: dockReadTimeout + 10*time.Second,
 		IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10, ErrorLog: nil}
@@ -373,22 +316,19 @@ func (s *dockServer) asset(w http.ResponseWriter, name, contentType string) {
 	_, _ = w.Write(b)
 }
 
-// dockReader builds the report. Reads are serialized and a complete result is
-// reused for two seconds, so several open tabs do not multiply the reads. A
-// read runs on the reader's own context, never a request's: a page that
-// reloads mid-read must not cut the read short for everyone else.
 type dockReader struct {
-	deliveryReader func(*config.Config, time.Time) *deliveryView // optional diagnostic dependency; nil uses production reader
+	deliveryReader func(*config.Config, time.Time) *deliveryView
 
-	accountsDir string // test/private catalog override; never supplied by browser
+	accountsDir string
+	environ     []string
 	builds      *buildSession
-	ctx         context.Context // the command's lifetime; nil means background
+	ctx         context.Context
 	directory   string
 	refresh     time.Duration
 	staleAfter  time.Duration
 	query       clientDaemonQuery
 	now         func() time.Time
-	timeout     time.Duration // zero means dockReadTimeout
+	timeout     time.Duration
 
 	hostOnce sync.Once
 	host     string
@@ -398,27 +338,19 @@ type dockReader struct {
 	accountsMu    sync.Mutex
 	accountBodies map[bool]dockAccountCached
 
-	// versions asks for the Versions view: the page's endpoint does, while
-	// panel list and client review/apply, which never show it, do not, so
-	// they hash no service file and read no client report. panelDir is
-	// where the clients' reports are read from; empty means the default
-	// panel directory. services caches service file digests.
 	versions      bool
 	panelDir      string
-	routerDir     string // test/private router override; empty uses default
+	routerDir     string
 	routerOffline bool
 	services      dockServiceFiles
 }
 
 type dockCached struct {
-	at   time.Time
-	body []byte
-	// usage is the Usage page worded by the same read, encoded on its own.
+	at    time.Time
+	body  []byte
 	usage []byte
 }
 
-// hostname is this computer's name, read once. It is an identifier and
-// leaves the reader only in the view with identifiers.
 func (d *dockReader) hostname() string {
 	d.hostOnce.Do(func() { d.host, _ = os.Hostname() })
 	return d.host
@@ -431,19 +363,11 @@ func (d *dockReader) clock() time.Time {
 	return time.Now().UTC()
 }
 
-// json returns the encoded report. A read that was cut off by the time limit
-// is returned marked incomplete and is never cached, so its unread loops
-// cannot be served again as if they were the current picture. A read cut off
-// because the command is exiting is an error.
 func (d *dockReader) json(identifiers bool) ([]byte, error) {
 	c, err := d.bodies(identifiers)
 	return c.body, err
 }
 
-// usageJSON returns the Usage page from the newest read of the last two
-// seconds, either view's, or from a new read. It is the same read as the
-// main report's: saved files only, no provider IO. Background acquisition is
-// owned independently by the elected panel/dock worker.
 func (d *dockReader) usageJSON() ([]byte, error) {
 	d.mu.Lock()
 	for _, identifiers := range []bool{false, true} {
@@ -457,7 +381,6 @@ func (d *dockReader) usageJSON() ([]byte, error) {
 	return c.usage, err
 }
 
-// bodies reads once and encodes both the report and the Usage page.
 func (d *dockReader) bodies(identifiers bool) (dockCached, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -515,8 +438,6 @@ func (d *dockReader) bodies(identifiers bool) (dockCached, error) {
 	return out, nil
 }
 
-// read uses saved account evidence and the same loop-inspection paths as
-// registry/client status. It never starts or waits for provider acquisition.
 func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockReport) {
 	var usageHistory map[string][]accountuse.WindowSample
 	defer func() {
@@ -537,16 +458,49 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 				}
 				pollingGranted = loadPollingGrantedMap(dir)
 				attachLocalAccountStatus(&view, f, os.Environ(), d.clock())
-				// Before the display sort: cards are still in catalog order.
 				for i, e := range f.Entries {
 					if i < len(view.Cards) && view.Cards[i].ID == e.ID && !accountContextExists(e) {
 						view.Cards[i].ContextMissing = true
 					}
 				}
-				// Display order only; routes and loops never read it.
 				if order, err := accounts.LoadOrder(dir); err == nil {
-					accounts.SortCards(&view, accounts.Ordered(f, order))
+					ordered := accounts.Ordered(f, order)
+					accounts.SortCards(&view, ordered)
+					handles := make([]string, 0, len(ordered))
+					for _, id := range ordered {
+						if h := f.Handle(id); h != "" {
+							handles = append(handles, h)
+						}
+					}
+					result.accountOrder = handles
 				}
+				if routing, err := accounts.LoadRouting(dir); err == nil {
+					result.accountDefaultRouteOrder = routing.DefaultRouteOrder
+				}
+				if reserves, err := accounts.LoadReserves(dir); err == nil {
+					byHandle := make(map[string]int, len(reserves.Reserves))
+					for id, pct := range reserves.Reserves {
+						if h := f.Handle(id); h != "" {
+							byHandle[h] = pct
+						}
+					}
+					result.accountReserves = byHandle
+				}
+				canReauth := make(map[string]bool, len(f.Entries))
+				env := d.environ
+				if env == nil {
+					env = os.Environ()
+				}
+				if accountConnectEnvironmentAllowed(env) {
+					reauthCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					for _, e := range f.Entries {
+						if h := f.Handle(e.ID); h != "" && accountReauthEligible(reauthCtx, dir, e.ID, env) {
+							canReauth[h] = true
+						}
+					}
+					cancel()
+				}
+				result.accountCanReauth = canReauth
 			}
 		}
 		dockLinkAccountRoutes(&view, result)
@@ -585,8 +539,6 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 		}
 		wg.Wait()
 	}
-	// Validate every registered configuration once. Each loop's read then
-	// reuses it, including to see whether a lane is itself a registered loop.
 	loaded := make([]*config.Config, len(f.Entries))
 	each(func(i int) {
 		if cfg, ok := clientConfig(f.Entries[i]); ok && ctx.Err() == nil {
@@ -598,7 +550,6 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 		validated[entry.ID] = loaded[i]
 	}
 	inputs := make([]dockInput, len(entries))
-	// The catalog is read once, for the account each route names.
 	catalog := routeAccountCatalog(d.accountsDir)
 	var logins map[string]accounts.LoginEntry
 	if adir, err := accountsDirectory(d.accountsDir); err == nil && catalog != nil {
@@ -665,7 +616,6 @@ func (d *dockReader) readLoop(ctx context.Context, dir string, entry registry.En
 		in.Client = clientStatusReport{SchemaVersion: 1, RegistrationID: entry.ID, ReadAt: now, Outcome: "unavailable", Issues: []string{"cancelled"}}
 		return in
 	}
-	// Registered status asks the local daemon once; status reuses that answer.
 	var daemon daemonStatus
 	query := func(ctx context.Context, stateDir, current string, offline bool) daemonStatus {
 		daemon = d.query(ctx, stateDir, current, offline)
@@ -677,8 +627,6 @@ func (d *dockReader) readLoop(ctx context.Context, dir string, entry registry.En
 		in.AdoptRecord = rec
 	}
 	in.FreshService = freshServiceOf(entry.StateDir)
-	// A missing configuration binding cannot authorize controls or expose a
-	// target, but its registered state directory can answer a live diagnostic.
 	if in.Client.Snapshot == nil && d.query != nil && ctx.Err() == nil && slices.Contains(in.Client.Issues, "binding_unavailable") {
 		in.Daemon = d.query(ctx, entry.StateDir, version, false)
 	}
@@ -691,6 +639,10 @@ func (d *dockReader) readLoop(ctx context.Context, dir string, entry registry.En
 		return in
 	}
 	if cfg := validated[entry.ID]; cfg != nil {
+		in.Repositories = studioLoopReposOf(cfg)
+		if cfg.Loop.PRBacklog != nil {
+			in.RepoSlug = strings.TrimSpace(cfg.Loop.PRBacklog.Repo)
+		}
 		in.Chain = &dockChainInput{Primary: cfg.Loop.PrimaryCandidate(), Standard: cfg.Loop.FollowsStandard(), FailoverOn: cfg.Loop.Errors.FailoverOn, SwitchBack: cfg.Loop.SwitchBack.Enabled, TimingOn: cfg.Loop.TimingActive()}
 		if cfg.Loop.Timing != nil {
 			in.Chain.TimingSteps = cfg.Loop.Timing.Steps
@@ -700,7 +652,6 @@ func (d *dockReader) readLoop(ctx context.Context, dir string, entry registry.En
 			if !fb.Probe.Disabled {
 				in.Chain.ProbeEvery = fb.Probe.Every.Duration
 			}
-			// The same read as fallbacks list.
 			if reg, err := health.Load(cfg.Loop.StateDir); err == nil {
 				in.Chain.Health = reg
 				out := summarize(cfg, reg, now)
@@ -731,8 +682,6 @@ func (d *dockReader) readLoop(ctx context.Context, dir string, entry registry.En
 			in.Timing = dockTimingOf(cfg, reg, sw, swErr, now)
 		}
 	}
-	// The retained history, read as timeline reads it: recent entries, when
-	// and why a hold began, and how long the last result has repeated.
 	tl := readTimeline(entry.StateDir, now, d.staleAfter, incident.MaxRecords+dockMaxDeliveries, timelineFilter{})
 	in.Timeline = &tl
 	if c := in.Client.Snapshot.Controls; c != nil && c.AwaitingUser {

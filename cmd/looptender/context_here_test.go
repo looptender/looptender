@@ -17,7 +17,6 @@ import (
 	"github.com/looptender/looptender/internal/testexec"
 )
 
-// here runs context --here, which reads no -c, and returns its answer.
 func (f *fixture) here(args ...string) (int, hereView, string, string) {
 	f.t.Helper()
 	var out, errb bytes.Buffer
@@ -33,8 +32,6 @@ func (f *fixture) here(args ...string) (int, hereView, string, string) {
 	return code, v, text.String(), errb.String()
 }
 
-// unchanged fails the test when the command changed any file under the
-// fixture, its session records included, or called bb.
 func (f *fixture) unchanged(t *testing.T, before, calls string) {
 	t.Helper()
 	if after := snapshotTree(t, f.dir); after != before {
@@ -45,8 +42,6 @@ func (f *fixture) unchanged(t *testing.T, before, calls string) {
 	}
 }
 
-// secondLoop writes another loop's configuration, with its own state
-// directory, whose primary is thread.
 func (f *fixture) secondLoop(t *testing.T, name, thread string) string {
 	t.Helper()
 	dir := filepath.Join(f.dir, name)
@@ -56,9 +51,6 @@ func (f *fixture) secondLoop(t *testing.T, name, thread string) string {
 	return cfg
 }
 
-// The session a loop targets finds that loop and its context; a lane of it,
-// another thread, and a thread the loop has left find none. Nothing is
-// written and bb is not called.
 func TestContextHereFindsTheLoopThatTargetsTheCaller(t *testing.T) {
 	f := newFixture(t)
 	t.Setenv("BB_THREAD_ID", "thr_owner1")
@@ -97,8 +89,6 @@ func TestContextHereFindsTheLoopThatTargetsTheCaller(t *testing.T) {
 		t.Fatalf("a BB caller is not told about supervisors on an older build:\n%s", text)
 	}
 
-	// A lane of the supervised thread, and any other thread, is not
-	// supervised by implication: the parent is never looked up.
 	for _, thread := range []string{"thr_lane1", "thr_owner1", "thr_alt"} {
 		t.Setenv("BB_THREAD_ID", thread)
 		code, v, text, _ := f.here()
@@ -111,8 +101,6 @@ func TestContextHereFindsTheLoopThatTargetsTheCaller(t *testing.T) {
 	}
 	f.unchanged(t, before, calls)
 
-	// After a retarget the loop's active target is the fallback: the
-	// primary thread, though recorded, is no longer targeted.
 	t.Setenv("BB_THREAD_ID", "thr_owner1")
 	if code, out, errs := f.run("retarget", "claude-other-account"); code != exitOK {
 		t.Fatalf("retarget: %d %s %s", code, out, errs)
@@ -122,7 +110,6 @@ func TestContextHereFindsTheLoopThatTargetsTheCaller(t *testing.T) {
 	if code != exitOK || v.Outcome != hereNone || len(v.NotCounted) != 1 || !v.NotCounted[0].Verified || v.NotCounted[0].Count != 1 || v.NotCounted[0].Reason != "its active route targets another session" {
 		t.Fatalf("%d %+v", code, v)
 	}
-	// A loop that does not target the caller is counted, never named.
 	if v.NotCounted[0].Loop != "" || v.NotCounted[0].Config != "" || strings.Contains(text, "example-loop") || strings.Contains(text, f.cfg) {
 		t.Fatalf("a loop that does not target the caller is named: %+v\n%s", v.NotCounted, text)
 	}
@@ -131,8 +118,6 @@ func TestContextHereFindsTheLoopThatTargetsTheCaller(t *testing.T) {
 	}
 }
 
-// Two loops whose active target is the caller's session are both reported,
-// as enable reports them.
 func TestContextHereReportsMoreThanOneLoop(t *testing.T) {
 	f := newFixture(t)
 	if code, out, errs := f.run("enable"); code != exitOK {
@@ -155,8 +140,6 @@ func TestContextHereReportsMoreThanOneLoop(t *testing.T) {
 	f.unchanged(t, before, calls)
 }
 
-// A recorded loop is checked against its current configuration and state.
-// What cannot be checked makes the answer unknown, never "no loop".
 func TestContextHereRevalidatesRecordedLoops(t *testing.T) {
 	f := newFixture(t)
 	if code, out, errs := f.run("enable"); code != exitOK {
@@ -176,7 +159,6 @@ func TestContextHereRevalidatesRecordedLoops(t *testing.T) {
 	f.unchanged(t, before, calls)
 	os.Remove(filepath.Join(f.dir, "state", "state.json"))
 
-	// The configuration now names another state directory: not this loop.
 	cfg, _ := os.ReadFile(f.cfg)
 	write(t, f.cfg, strings.Replace(string(cfg), "state_dir: state", "state_dir: state-moved", 1), 0o600)
 	code, v, _, _ = f.here()
@@ -184,21 +166,17 @@ func TestContextHereRevalidatesRecordedLoops(t *testing.T) {
 		t.Fatalf("%d %+v", code, v)
 	}
 
-	// The configuration does not load: unknown.
 	write(t, f.cfg, "version: [", 0o600)
 	if code, v, _, _ = f.here(); code != exitFailed || v.Outcome != hereUnknown {
 		t.Fatalf("%d %+v", code, v)
 	}
 
-	// The configuration is gone: not counted, and the answer is none.
 	os.Remove(f.cfg)
 	if code, v, _, _ = f.here(); code != exitOK || v.Outcome != hereNone || v.NotCounted[0].Reason != "its configuration file no longer exists" {
 		t.Fatalf("%d %+v", code, v)
 	}
 }
 
-// A caller without BB_THREAD_ID is identified by its working directory only,
-// and is told so; a loop of a headless agent working there is found.
 func TestContextHereByWorkingDirectory(t *testing.T) {
 	f := newFixture(t)
 	project := filepath.Join(f.dir, "project")
@@ -210,7 +188,6 @@ func TestContextHereByWorkingDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// What enable records for this loop, without starting an agent.
 	if err := session.Note(dir, session.Identity{Kind: "claude", ID: session.CleanPath(project)}, session.Supervisor{Loop: "headless-loop", Config: cfgPath, StateDir: filepath.Join(f.dir, "headless-state"), SeenAt: time.Now()}, time.Second); err != nil {
 		t.Fatal(err)
 	}
@@ -227,9 +204,6 @@ func TestContextHereByWorkingDirectory(t *testing.T) {
 		}
 	}
 
-	// A subdirectory or another directory finds none, and says which
-	// directory it looked for; BB_THREAD_ID set makes the working directory
-	// irrelevant.
 	sub := filepath.Join(project, "sub")
 	os.MkdirAll(sub, 0o700)
 	before = snapshotTree(t, f.dir)
@@ -249,8 +223,6 @@ func TestContextHereByWorkingDirectory(t *testing.T) {
 	f.unchanged(t, before, calls)
 }
 
-// The claim directory is neither created nor repaired, and one that cannot
-// be trusted gives an unknown answer.
 func TestContextHereLeavesTheClaimDirectoryAlone(t *testing.T) {
 	f := newFixture(t)
 	sessions := filepath.Join(f.dir, "sessions")
@@ -279,7 +251,6 @@ func TestContextHereLeavesTheClaimDirectoryAlone(t *testing.T) {
 		t.Fatalf("context --here repaired the claim directory: %v", info.Mode())
 	}
 
-	// An unreadable record is not taken for an empty one.
 	id := session.Identity{Kind: "bb", ID: "thr_primary"}
 	write(t, filepath.Join(sessions, id.Key()+".json"), "{not json", 0o600)
 	if code, v, _, _ = f.here(); code != exitFailed || v.Outcome != hereUnknown || strings.Contains(v.Text, hereNoLoop) {
@@ -308,10 +279,6 @@ func TestContextHereUsage(t *testing.T) {
 	_ = f
 }
 
-// A headless agent asking from a turn that a supervisor started inside a BB
-// thread is identified by its own working directory, not as that thread, so
-// it finds its own loop. The turn does not inherit the supervisor's
-// BB_THREAD_ID.
 func TestContextHereFromAHeadlessTurnStartedInABBThread(t *testing.T) {
 	f := newFixture(t)
 	project := filepath.Join(f.dir, "project")

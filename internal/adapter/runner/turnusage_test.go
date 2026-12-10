@@ -27,16 +27,13 @@ func sameCounts(got, want []*int64) bool {
 	return true
 }
 
-// Only the typed usage object on turn.completed is read, and only counts
-// that are plain integers in a sane range. Anything else is absent, never
-// estimated, and never changes how the turn itself is read.
 func TestCodexTurnUsageReadsOnlyTypedCounts(t *testing.T) {
 	head := `{"type":"thread.started","thread_id":"t"}` + "\n" + `{"type":"turn.started"}` + "\n"
 	done := func(usage string) string { return head + `{"type":"turn.completed","usage":` + usage + `}` }
 	cases := []struct {
 		name   string
 		events string
-		want   []*int64 // nil: no reading at all
+		want   []*int64
 	}{
 		{"every count", codexWithHookWarning, []*int64{n64(21000), n64(13000), n64(0), n64(5), n64(0)}},
 		{"input and output only", codexOK, []*int64{n64(10), nil, nil, n64(2), nil}},
@@ -50,7 +47,7 @@ func TestCodexTurnUsageReadsOnlyTypedCounts(t *testing.T) {
 		{"exponent", done(`{"input_tokens":1e3,"output_tokens":3}`), []*int64{nil, nil, nil, n64(3), nil}},
 		{"string", done(`{"input_tokens":"10","output_tokens":3}`), []*int64{nil, nil, nil, n64(3), nil}},
 		{"null count", done(`{"input_tokens":null,"output_tokens":3}`), []*int64{nil, nil, nil, n64(3), nil}},
-		{"leading zero", done(`{"input_tokens":012,"output_tokens":3}`), nil}, // not JSON: the event is unreadable
+		{"leading zero", done(`{"input_tokens":012,"output_tokens":3}`), nil},
 		{"at the bound", done(`{"input_tokens":10000000000}`), []*int64{n64(MaxTurnTokens), nil, nil, nil, nil}},
 		{"over the bound", done(`{"input_tokens":10000000001,"output_tokens":3}`), []*int64{nil, nil, nil, n64(3), nil}},
 		{"far over int64", done(`{"input_tokens":99999999999999999999999,"output_tokens":3}`), []*int64{nil, nil, nil, n64(3), nil}},
@@ -69,14 +66,12 @@ func TestCodexTurnUsageReadsOnlyTypedCounts(t *testing.T) {
 			t.Errorf("%s: the turn no longer reads as completed", c.name)
 		}
 	}
-	// A malformed usage value leaves the reading of the turn as it was.
 	plain, odd := ParseCodexEvents([]byte(head+`{"type":"turn.completed"}`)), ParseCodexEvents([]byte(done(`["x"]`)))
 	if plain.Completed != odd.Completed || plain.Failed != odd.Failed || plain.Class != odd.Class || plain.ThreadID != odd.ThreadID || plain.Evidence != odd.Evidence {
 		t.Errorf("a malformed usage value changed the turn: %+v against %+v", odd, plain)
 	}
 }
 
-// writeTurn lays down a finished turn's files as the wrapper leaves them.
 func writeTurn(t *testing.T, dir, key, started, stdout string) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -93,9 +88,6 @@ func writeTurn(t *testing.T, dir, key, started, stdout string) {
 	}
 }
 
-// The latest finished turn's usage is named by the turn: every read of one
-// turn gives the same identity, a later turn another, and the identity does
-// not carry the run record's stop key.
 func TestLatestTurnUsageNamesTheTurn(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "target")
 	c := NewCodex(config.Codex{CLI: "absent"}, dir)
@@ -121,8 +113,6 @@ func TestLatestTurnUsageNamesTheTurn(t *testing.T) {
 	}
 }
 
-// Claude Code's result object has no captured usage shape, so no reading is
-// taken from it, whatever its output holds.
 func TestClaudeReportsNoTurnUsage(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "target")
 	writeTurn(t, dir, "examplestopkey1", "2026-11-09T10:00:00Z",

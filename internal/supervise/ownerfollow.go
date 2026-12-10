@@ -8,19 +8,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Loop ownership follows a move the supervisor made itself, when the loop's
-// owner is the BB thread being left: a handoff to a thread it created, and an
-// automatic switch-back. A loop owned by some other thread (a coordinator
-// supervising a lane) keeps its owner, and an unowned loop stays unowned.
-// Manual retargets never move ownership.
-//
-// The move is saved to state.json first (PendingOwnerMove), with the rest of
-// the check, and control.json is changed after that save. A crash in between
-// leaves the old owner in place and the pending move on record; the next
-// check that gets past the holds completes it.
-
-// ownerOf reads the recorded owner, or "" when there is none or it cannot be
-// read.
 func (t *tick) ownerOf() (string, uint64) {
 	f, err := control.Load(t.loop.StateDir)
 	if err != nil || f.Ownership == nil || control.CheckOwner(f, "", false) != nil || control.CheckTransferReady(f) != nil {
@@ -29,25 +16,15 @@ func (t *tick) ownerOf() (string, uint64) {
 	return f.Ownership.ThreadID, f.Ownership.Generation
 }
 
-// ownerWillFollow reports whether moving the loop away from thread would move
-// its ownership too.
 func (t *tick) ownerWillFollow(thread string) bool {
 	owner, _ := t.ownerOf()
 	return thread != "" && owner == thread
 }
 
-// followOwner records that ownership is to move from the thread being left to
-// to, when the left thread owns the loop, and applies it once the check's
-// state is saved.
 func (t *tick) followOwner(from, to, reason string) {
 	if t.opts.DryRun || from == "" || to == "" || from == to {
 		return
 	}
-	// A move not yet applied, to the thread the loop is now leaving, is
-	// chained: ownership is to go from its owner straight to the new
-	// thread, or stays where it is if the loop returns to that owner. Any
-	// other pending move is about a target the loop has already left and
-	// is dropped; the rule below then decides afresh.
 	if m := t.st.PendingOwnerMove; m != nil && m.To == from {
 		if owner, generation := t.ownerOf(); owner == m.From && generation == m.FromGeneration {
 			if to == m.From {
@@ -70,17 +47,11 @@ func (t *tick) followOwner(from, to, reason string) {
 	t.afterSave = append(t.afterSave, t.applyOwnerMove)
 }
 
-// applyOwnerMove changes control.json for a pending move and then clears it
-// from state.json. A move an explicit claim overtook is dropped. A failure to
-// change control.json leaves the move pending for the next check.
 func (t *tick) applyOwnerMove() {
 	m := t.st.PendingOwnerMove
 	if m == nil || t.opts.DryRun {
 		return
 	}
-	// Only while the thread it moves ownership to is still the active
-	// target: a target changed by anything else (a manual retarget, a
-	// return to the primary) makes it stale.
 	if t.activeThread() != m.To {
 		t.dropOwnerMove("the active target is no longer the thread it was for")
 		return
@@ -115,7 +86,6 @@ func (t *tick) applyOwnerMove() {
 	}
 }
 
-// saveOwnerMove writes the pending move as this check holds it.
 func (t *tick) saveOwnerMove() {
 	if saved, err := state.Load(t.loop.StateDir); err == nil {
 		saved.PendingOwnerMove = t.st.PendingOwnerMove
@@ -123,7 +93,6 @@ func (t *tick) saveOwnerMove() {
 	}
 }
 
-// dropOwnerMove forgets a pending move, in this check's state and on disk.
 func (t *tick) dropOwnerMove(why string) {
 	if t.st.PendingOwnerMove == nil {
 		return
@@ -136,8 +105,6 @@ func (t *tick) dropOwnerMove(why string) {
 	}
 }
 
-// activeThread is the BB thread of the active target as recorded, or "".
-// It warns about nothing: resolving and returning are the check's own work.
 func (t *tick) activeThread() string {
 	target := t.st.Target()
 	agent := t.loop.Agent
@@ -159,9 +126,6 @@ func (t *tick) activeThread() string {
 	return agent.BB.Thread
 }
 
-// completeOwnerMove finishes a move left pending by an earlier check that
-// stopped between saving its state and changing control.json. It runs only
-// past the holds, so a held loop changes nothing.
 func (t *tick) completeOwnerMove() {
 	if t.st.PendingOwnerMove != nil {
 		t.applyOwnerMove()

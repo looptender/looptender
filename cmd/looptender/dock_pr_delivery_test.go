@@ -137,7 +137,7 @@ func TestDockPRDeliveryBindingBrackets(t *testing.T) {
 			s, _, e := dockPRFixture(t)
 			ops := s.deliveryOps()
 			reads, loads := 0, 0
-			ops.key = func(string) string { return dockKey(e.ID) } // deterministic collision seam, not a guessed 48-bit preimage
+			ops.key = func(string) string { return dockKey(e.ID) }
 			ops.load = func() (registry.File, error) {
 				loads++
 				entries := []registry.Entry{e}
@@ -209,7 +209,6 @@ func TestDockPRDeliverySingleInflightAndRelease(t *testing.T) {
 	}
 	close(release)
 	dockPRResponse(t, <-done)
-	// No goroutine remains before changing fixture dependencies.
 	ops.read = func(*config.Config, time.Time) *deliveryView { return nil }
 	dockPRResponse(t, dockPRRequest(s, "GET", dockKey(e.ID), "&identifiers=1"))
 	ops.config = func(registry.Entry) (*config.Config, bool) { return nil, false }
@@ -377,7 +376,6 @@ func TestDockPRDeliveryExactIdentitiesAndBounds(t *testing.T) {
 		}
 	}
 	for _, limit := range []int{512, 32 << 10, dockPRDeliveryMax} {
-		// JSON string contributes two quotes; exact byte cap and +1 refusal.
 		b, err := dockPRDeliveryJSON(strings.Repeat("x", limit-3), limit, true)
 		if err != nil || len(b) != limit {
 			t.Fatal("equality refused")
@@ -417,7 +415,6 @@ func TestDockPRDeliveryUnsupportedSummaryAndPrivateRows(t *testing.T) {
 	if bytes.Contains(b, []byte("PRIVATE")) || bytes.Contains(b, []byte("<script>")) {
 		t.Fatal("row name exposed")
 	}
-	// Independent sum check, not equality against a second projector invocation.
 	results := p.Latest.HeadChecks.Results
 	if results.Running+results.Success+results.Failure+results.Cancelled+results.Skipped+results.Neutral+results.TimedOut+results.ActionRequired+results.Stale+results.Unknown != p.Latest.HeadChecks.ObservedCount {
 		t.Fatal("lost result rows")
@@ -481,7 +478,7 @@ func TestDockPRDeliveryPanelSessionBoundary(t *testing.T) {
 func TestDockPRDeliveryTrackLargeIdentity(t *testing.T) {
 	if strconv.IntSize != 64 {
 		return
-	} // Native 32-bit track has a narrower existing int domain.
+	}
 	s, cfg, e := dockPRFixture(t)
 	n64 := int64(9007199254740993)
 	if _, err := deliveryMutate(deliveryEnv(), cfg, "track", "example-org/example-app", int(n64), 0, nil, deliveryNow, realDeliveryOps()); err != nil {
@@ -503,7 +500,6 @@ func TestDockPRDeliveryTrackLargeIdentity(t *testing.T) {
 	}
 }
 
-// Differences explain the strict digest gate; they never decide pass/fail.
 func dockPRTreeDifferences(root string, beforeRecords, afterRecords []treeDigestRecord) []string {
 	before, after := map[string]treeDigestRecord{}, map[string]treeDigestRecord{}
 	for _, r := range beforeRecords {
@@ -630,8 +626,6 @@ func TestDockPRDeliveryTreeDiagnostics(t *testing.T) {
 	}
 }
 
-// Retain the original digest algorithm as an independent byte-stream oracle.
-// The fixture is static; each algorithm walks separately only in this parity test.
 func TestDockPRDeliveryDigestInputParity(t *testing.T) {
 	root := t.TempDir()
 	sub := filepath.Join(root, "fictional directory")
@@ -717,8 +711,6 @@ func TestDockPRDeliveryRecordsUseHashedBytes(t *testing.T) {
 	var fileRecord treeDigestRecord
 	treeDigestWrite(t, root, &stream, func(r treeDigestRecord) {
 		if r.Path == path {
-			// Change disk only after the original bytes were hashed. A diagnostic
-			// reread after this callback would disagree with the captured record.
 			fileRecord = r
 			if err := os.WriteFile(path, []byte("bravo"), 0600); err != nil {
 				t.Fatal(err)
@@ -846,8 +838,6 @@ func TestDockPRDeliveryObserverInputSchema(t *testing.T) {
 	if !bytes.Equal(expected.Bytes(), actual.Bytes()) || len(records) != 2 || records[0].Mtime != 123000000456 {
 		t.Fatal("strategy changed hash schema or omitted directory metadata")
 	}
-	// This assertion is intentionally platform-scoped: Windows uses a new
-	// acquisition route; the legacy byte oracle remains a separate test.
 	if runtime.GOOS != "windows" {
 		a, _ := dockPRObservedTree(t, root)
 		if a != treeDigest(t, root) {

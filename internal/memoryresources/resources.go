@@ -1,5 +1,3 @@
-// Package memoryresources verifies binary-owned code resources without filesystem
-// or process operations. WORK semantics remain in the canonical Python source.
 package memoryresources
 
 import (
@@ -44,8 +42,6 @@ type Bundle struct {
 
 func digest(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
 
-// Embedded returns detached, validated bytes. Merely importing this package
-// performs no validation, extraction, environment lookup or interpreter work.
 func Embedded() (Bundle, error) { return validate(archiveBytes, manifestBytes, manifestSHA256) }
 func validate(archive, raw []byte, expected string) (Bundle, error) {
 	fail := func() (Bundle, error) { return Bundle{}, ErrUnavailable }
@@ -58,8 +54,6 @@ func validate(archive, raw []byte, expected string) (Bundle, error) {
 	if d.Decode(&m) != nil {
 		return fail()
 	}
-	// The generator's canonical serialization rejects duplicates, trailing data,
-	// missing fields and alternate spellings before any archive interpretation.
 	canonical, err := json.Marshal(m)
 	if err != nil || !bytes.Equal(append(canonical, '\n'), raw) || m.Format != "looptender-memory-resources-1" || m.Entry != "continuity/memory.py" || m.Python != "3.9" || len(m.Platforms) != 2 || m.Platforms[0] != "darwin" || m.Platforms[1] != "linux" || len(m.Files) != len(names) || m.ArchiveSize != len(archive) || m.ArchiveSHA256 != digest(archive) || m.TotalBytes < 1 || m.TotalBytes > MaxBytes {
 		return fail()

@@ -122,8 +122,6 @@ func telegramSetupCommand(e env, args []string, stdin io.Reader) int {
 	}
 	if token == "" {
 		if stdinIsTerminal(stdin) {
-			// A token typed at a terminal is echoed on the screen: never read
-			// it that way. The safe command reads it silently and pipes it in.
 			e.errf("telegram setup: refusing to read the bot token from the terminal, where it would be shown. Create a bot with @BotFather (/newbot), then run:\n  %s", telegramSafeSetupCommand)
 			return exitUsage
 		}
@@ -299,11 +297,9 @@ type telegramStatusView struct {
 	TopicsEnabled bool   `json:"topicsEnabled,omitempty"`
 	LoopTopics    int    `json:"loopTopics,omitempty"`
 	TokenPresent  bool   `json:"tokenPresent"`
-	// TokenFile is missing, private or not_private (refused at every read);
-	// TokenFromEnv says LOOPTENDER_TELEGRAM_BOT_TOKEN is set and overrides it.
-	TokenFile    string `json:"tokenFile"`
-	TokenFromEnv bool   `json:"tokenFromEnvironment,omitempty"`
-	PairedAt     string `json:"pairedAt,omitempty"`
+	TokenFile     string `json:"tokenFile"`
+	TokenFromEnv  bool   `json:"tokenFromEnvironment,omitempty"`
+	PairedAt      string `json:"pairedAt,omitempty"`
 }
 
 func telegramStatusCommand(e env, args []string) int {
@@ -368,7 +364,6 @@ func telegramStatusCommand(e env, args []string) int {
 	return exitOK
 }
 
-// A held lock is local activity evidence, not a Telegram health check.
 func printTelegramPollerGuidance(w io.Writer, dir string) {
 	running, err := telegramPollerRunning(dir)
 	switch {
@@ -537,9 +532,6 @@ func telegramTopicsCommand(e env, args []string) int {
 		e.errf("telegram topics: %v", err)
 		return exitFailed
 	}
-	// Topic synchronization writes the complete pairing record. Serialize it
-	// with polling before reading so it cannot roll back an update offset or
-	// lose mappings created by another synchronization.
 	if *syncFlag {
 		l, err := lock.AcquireNamed(dir, telegramPollLock)
 		if err != nil {
@@ -650,13 +642,8 @@ func telegramTopicsCommand(e env, args []string) int {
 	return exitOK
 }
 
-// telegramSafeSetupCommand reads the token without echo, keeps it out of the
-// shell history and the process list (printf is a shell builtin), and hands
-// it to setup on standard input.
 const telegramSafeSetupCommand = `IFS= read -rs 'TG?BotFather token (hidden): ' && echo && { printf '%s\n' "$TG" | looptender telegram setup --token-stdin --qr && looptender telegram test; }; unset TG`
 
-// stdinIsTerminal reports whether r is a terminal, where typed input is
-// echoed.
 func stdinIsTerminal(r io.Reader) bool {
 	f, ok := r.(*os.File)
 	if !ok || f == nil {

@@ -40,8 +40,6 @@ func TestDescribeWakeCache(t *testing.T) {
 			head + times + unknown + "(loop.progress.prompt_cache_lifetime); none was withheld or moved\n", false, true},
 		{"spacing max under the lifetime: nothing more said", &state.WakeCache{LifetimeNs: hour, Days: days}, nil, config.Progress{IdleSpacing: spacing(50 * time.Minute)},
 			head + times + unknown + byDefault + "\n", false, true},
-		// A wait runs from a wake's send, the lifetime from its turn's end:
-		// a max equal to the lifetime always comes inside it.
 		{"spacing max at the lifetime: nothing more said", &state.WakeCache{LifetimeNs: hour, Days: days}, nil, config.Progress{IdleSpacing: spacing(time.Hour)},
 			head + times + unknown + byDefault + "\n", false, true},
 		{"spacing max just past the lifetime", &state.WakeCache{LifetimeNs: hour, Days: days}, nil, config.Progress{IdleSpacing: spacing(time.Hour + time.Minute)},
@@ -52,10 +50,8 @@ func TestDescribeWakeCache(t *testing.T) {
 			head + times + unknown + "(the lifetime in force when these wakes were counted; the next idle wake starts a new record); none was withheld or moved\n", false, true},
 		{"some labels from token counts", &state.WakeCache{LifetimeNs: hour, Days: []state.WakeCacheDay{{Day: "2026-11-15", Warm: 5, Cold: 5, Unknown: 2, FromTokens: 4}}}, nil, config.Progress{},
 			head + times + ", except 4 labelled from their turns' token counts" + unknown + byDefault + "\n", false, true},
-		// Nothing from times: the lean is not claimed and the source says so.
 		{"every label from token counts", &state.WakeCache{LifetimeNs: hour, Days: []state.WakeCacheDay{{Day: "2026-11-15", Warm: 5, Cold: 5, Unknown: 2, FromTokens: 10}}}, nil, config.Progress{},
 			head + " warm and cold labelled from their turns' token counts" + unknown + byDefault + "\n", false, false},
-		// The source is said of warm and cold only: with none, nothing is said of it.
 		{"nothing could be labelled", &state.WakeCache{LifetimeNs: hour, Days: []state.WakeCacheDay{{Day: "2026-11-15", Unknown: 3}}}, nil, config.Progress{},
 			"idle wakes and the prompt cache: of 3 idle wake(s) counted on UTC days since 2026-11-15, 0 warm, 0 cold; 3 unknown (nothing on record to label them from); lifetime 1h0m0s " + byDefault + "\n", false, false},
 	} {

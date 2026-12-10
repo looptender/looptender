@@ -5,14 +5,12 @@ final class FakeChild: RunningMenu {
     var isRunning = true
     var exitStatus: Int32 = 0
     var terminated = 0, killed = 0
-    /// How the child answers a polite stop: exits, or ignores it.
     var exitsOnTerminate = true
     var exitsOnKill = true
     func terminate() { terminated += 1; if exitsOnTerminate { isRunning = false } }
     func kill() { killed += 1; if exitsOnKill { isRunning = false } }
 }
 
-/// A menu app made of lists: time moves only when the test runs the clock.
 final class FakeEnvironment: UpdateEnvironment {
     var menuOpen = false
     var state: InstalledBuild.State = .same
@@ -51,7 +49,6 @@ final class FakeEnvironment: UpdateEnvironment {
     func exportTold() -> String { "l000000000001=1" }
     func changed() { redraws += 1 }
 
-    /// Runs everything due within `seconds`, earliest first (ties in the order they were set).
     func advance(_ seconds: TimeInterval) {
         let end = now + seconds
         while let index = queue.indices.filter({ queue[$0].at <= end }).min(by: { (queue[$0].at, queue[$0].id) < (queue[$1].at, queue[$1].id) }) {
@@ -75,8 +72,6 @@ final class UpdateFlowTests: XCTestCase {
         env = FakeEnvironment()
         flow = UpdateFlow(updater: MenuUpdater(running: running, store: store), launchPath: running.path, env: env)
     }
-
-    // MARK: checking
 
     func testNothingNewMeansNothingHappens() {
         flow.check()
@@ -113,11 +108,11 @@ final class UpdateFlowTests: XCTestCase {
 
     func testAConfirmationWindowAndThePanelRestartCountAsWork() {
         env.state = .newer(next)
-        let review = flow.busy.begin()   // review(): from the read through the open window
+        let review = flow.busy.begin()
         flow.check()
         XCTAssertEqual(env.children.count, 0)
         flow.busy.end(review)
-        let panel = flow.busy.begin()    // openWithControls(): the stop, the start
+        let panel = flow.busy.begin()
         flow.check()
         XCTAssertEqual(env.children.count, 0)
         flow.busy.end(panel)
@@ -128,7 +123,7 @@ final class UpdateFlowTests: XCTestCase {
         env.verifyFinishesLater = true
         flow.check()
         XCTAssertTrue(flow.relaunching)
-        let work = flow.busy.begin()   // a review starts while codesign runs
+        let work = flow.busy.begin()
         env.pendingVerify.removeFirst()()
         XCTAssertEqual(env.children.count, 0)
         XCTAssertFalse(flow.relaunching)
@@ -164,7 +159,6 @@ final class UpdateFlowTests: XCTestCase {
         XCTAssertEqual(env.children[0].killed, 1, "escalated")
         XCTAssertFalse(env.children[0].isRunning)
         XCTAssertFalse(flow.relaunching)
-        // A child that survives even that is said out loud, never left silently.
         let stubborn = FakeEnvironment()
         let f = UpdateFlow(updater: MenuUpdater(running: running, store: MemoryStore()), launchPath: running.path, env: stubborn)
         stubborn.state = .newer(next)
@@ -189,8 +183,6 @@ final class UpdateFlowTests: XCTestCase {
         flow.check()
         XCTAssertEqual(env.children.count, 1, "no third menu")
     }
-
-    // MARK: failures
 
     func testACheckThatFailsKeepsTheMenuRunningAndSaysWhyOnceForEachBuild() {
         env.state = .newer(next)
@@ -225,11 +217,9 @@ final class UpdateFlowTests: XCTestCase {
         XCTAssertEqual(other.notices.last, "Update not started: the new menu exited at once (status 7).")
     }
 
-    // MARK: a person's own request
-
     func testARequestWhileWorkIsOpenIsRefusedOutLoud() {
         env.state = .newer(next)
-        env.menuOpen = true       // the menu is open when the item is chosen
+        env.menuOpen = true
         flow.check()
         let work = flow.busy.begin()
         flow.relaunch(byRequest: true)
@@ -253,7 +243,6 @@ final class UpdateFlowTests: XCTestCase {
         XCTAssertEqual(env.told.last?.0, "The menu was not updated")
         XCTAssertTrue(env.told.last?.1.contains("changed") == true)
         XCTAssertEqual(flow.installed?.stamp, "9-9", "and the new identity is the one offered next")
-        // The same for work that began meanwhile.
         env.verifyFinishesLater = true
         flow.relaunch(byRequest: true)
         let work = flow.busy.begin()
@@ -271,10 +260,7 @@ final class UpdateFlowTests: XCTestCase {
         XCTAssertEqual(env.told.last?.0, "The menu could not be updated")
     }
 
-    // MARK: saying "updated" only when it is true
-
     func testTheNewMenuSaysUpdatedOnlyAfterTheOldOneHasExited() {
-        // The old menu (pid 100) started the new one: it recorded itself and the claim.
         let oldStore = MemoryStore()
         let oldUpdater = MenuUpdater(running: running, store: oldStore)
         XCTAssertTrue(oldUpdater.beginAttempt(next))
@@ -313,8 +299,7 @@ final class UpdateFlowTests: XCTestCase {
         env.state = .newer(next)
         flow.check()
         env.menuOpen = true
-        env.advance(UpdateFlow.settle)   // aborted
-        // A later start of the build that was aborted finds no claim.
+        env.advance(UpdateFlow.settle)
         XCTAssertNil(MenuUpdater(running: next, store: store).pendingUpdate())
     }
 }

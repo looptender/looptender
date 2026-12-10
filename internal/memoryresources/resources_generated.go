@@ -9,4 +9,4 @@ var archiveBytes []byte
 //go:embed manifest.json
 var manifestBytes []byte
 
-const manifestSHA256 = "eb1bd72da6e3bd4e6f0bbedb418040149fe8c84a7fb031e5a331fe493b4daeea"
+const manifestSHA256 = "b57c87d5f1ff09b588b13705f9218254a81171b4361e59a1e3ab2b38d197a952"

@@ -28,18 +28,10 @@ import (
 	"github.com/looptender/looptender/internal/testexec"
 )
 
-// keepgoingBin is built once for the whole suite. standinDir holds the
-// stand-ins (bb, claude, codex, agent, example-agent) and a link to git: one
-// directory shared by every scenario, and the whole PATH each scenario's
-// commands see.
 var keepgoingBin, standinDir string
 
 func TestMain(m *testing.M) {
-	// No scenario hands a daemon to the real launchd or systemd, even when
-	// the suite runs inside a BB thread.
 	os.Setenv("LOOPTENDER_BACKGROUND_LAUNCH", "child")
-	// The suite builds the command and its stand-in, so it cannot run from
-	// the test bundle for machines without Go. Say so instead of failing.
 	if _, err := exec.LookPath("go"); err != nil {
 		if _, err := os.Stat(filepath.Join(runtime.GOROOT(), "bin", "go"+exe)); err != nil {
 			fmt.Fprintln(os.Stderr, "scenario suite NOT RUN: it builds the keepgoing command and a stand-in, and the Go toolchain is not available")
@@ -55,8 +47,6 @@ func TestMain(m *testing.M) {
 		defer os.RemoveAll(dir)
 		keepgoingBin = os.Getenv("KEEPGOING_TEST_BINARY")
 		if keepgoingBin == "" {
-			// Built beside the stand-ins but not among them: the command
-			// under test is never on a scenario's PATH.
 			built, err := testexec.NewDir(filepath.Join(dir, "built"))
 			if err == nil {
 				keepgoingBin, err = built.Build("keepgoing", "../../cmd/looptender", nil, "version")
@@ -80,13 +70,6 @@ func TestMain(m *testing.M) {
 
 var exe = map[bool]string{true: ".exe"}[runtime.GOOS == "windows"]
 
-// installStandins puts everything the scenarios run in one testexec.Dir,
-// shared by every scenario: the stand-in under each name it plays, and a
-// link to git. Each is run once here, and so is the keepgoing binary, so no
-// scenario is the first to run a file. When every scenario had its own copy
-// of the stand-ins, macOS refused about one launch in a few thousand on a
-// busy machine and killed the process; see "Executables that tests run" in
-// docs/testing.md.
 func installStandins(bin, scratch string) error {
 	if err := os.MkdirAll(scratch, 0o700); err != nil {
 		return err
@@ -109,8 +92,6 @@ func installStandins(bin, scratch string) error {
 			return err
 		}
 	}
-	// Only git comes from the host, so a real agent CLI that happens to sit
-	// beside it on the host PATH can never be found.
 	if err := d.Host("git"); err != nil {
 		return err
 	}
@@ -118,7 +99,6 @@ func installStandins(bin, scratch string) error {
 	return testexec.RunOnce(keepgoingBin, nil, "version")
 }
 
-// Thread IDs in every scenario. Fictional.
 const (
 	primaryThread = "thr_example_primary"
 	childThread   = "thr_example_child"
@@ -130,32 +110,19 @@ func webhookSecret() string {
 	return "whsec_" + base64.StdEncoding.EncodeToString([]byte(webhookKey))
 }
 
-// World is one scenario: a private directory holding a project, a keepgoing
-// setup, stand-in agents, a fake connectivity target, a fake webhook
-// receiver and an injected clock. Every keepgoing command runs the built
-// binary as a separate process with an environment built from nothing, so no
-// real account, agent, network or user state is reachable.
 type World struct {
-	t       *testing.T
-	Name    string
-	Root    string
-	Project string
-	Config  string
-	Now     time.Time
-	// AllowSignalExits lets a scenario kill a stand-in on purpose. Otherwise a
-	// stand-in that did not end on its own fails the step as an environment
-	// failure (standinTrouble).
-	AllowSignalExits bool
-	Net              *Connectivity
-	Hooks            *Receiver
-	Threads          map[string]*Thread
-	// otherLoops is set when another loop sends to the same stand-ins, so
-	// this loop's runs do not account for every send.
-	otherLoops bool
-	// Headless is the CLI of a headless loop, or "" for a BB loop.
-	Headless string
-	// sendsUnrecordable is set when the scenario makes keepgoing unable to
-	// write its records, so its run history cannot account for every send.
+	t                 *testing.T
+	Name              string
+	Root              string
+	Project           string
+	Config            string
+	Now               time.Time
+	AllowSignalExits  bool
+	Net               *Connectivity
+	Hooks             *Receiver
+	Threads           map[string]*Thread
+	otherLoops        bool
+	Headless          string
 	sendsUnrecordable bool
 
 	bin, world, home string
@@ -166,7 +133,6 @@ type World struct {
 	Journal                                                []*Step
 }
 
-// NewWorld builds a scenario world starting at the given time.
 func NewWorld(t *testing.T, start time.Time) *World {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -193,22 +159,15 @@ func NewWorld(t *testing.T, start time.Time) *World {
 		"TMPDIR=" + filepath.Join(root, "tmp"),
 		"LANG=C",
 		"SCENARIO_WORLD=" + w.world,
-		// The binaries read a fixed computer: a loaded test machine must not
-		// change what a check decides or records.
 		hostcheck.FixedEnv + "=1",
 		"KEEPGOING_WEBHOOK_URL=" + w.Hooks.URL,
 		"KEEPGOING_WEBHOOK_SECRET=" + webhookSecret(),
-		// Any connectivity check keepgoing makes goes to the fake target.
 		"KEEPGOING_NET_PROBE_URL=" + w.Net.URL,
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_AUTHOR_NAME=Example", "GIT_AUTHOR_EMAIL=example@example.com",
 		"GIT_COMMITTER_NAME=Example", "GIT_COMMITTER_EMAIL=example@example.com",
 	}
 	if runtime.GOOS == "windows" {
-		// Windows finds the user's configuration directory in APPDATA, not
-		// USERPROFILE, and the environment here is otherwise empty: without
-		// these the dock/panel reference has no default place and enable warns
-		// that it could not be saved.
 		w.env = append(w.env, "SystemRoot="+os.Getenv("SystemRoot"),
 			"APPDATA="+filepath.Join(w.home, "AppData", "Roaming"),
 			"LOCALAPPDATA="+filepath.Join(w.home, "AppData", "Local"))
@@ -233,16 +192,13 @@ func (w *World) git(args ...string) {
 	}
 }
 
-// Commit records progress in the project, as an agent's work would.
 func (w *World) Commit(msg string) {
 	w.t.Helper()
 	w.git("commit", "--allow-empty", "-q", "-m", msg)
 }
 
-// Advance moves the injected clock.
 func (w *World) Advance(d time.Duration) { w.Now = w.Now.Add(d) }
 
-// At sets the injected clock; time never moves backwards.
 func (w *World) At(t time.Time) {
 	w.t.Helper()
 	if t.Before(w.Now) {
@@ -253,17 +209,14 @@ func (w *World) At(t time.Time) {
 
 func (w *World) stamp() string { return w.Now.Format(time.RFC3339) }
 
-// Result is one process run of the built binary.
 type Result struct {
 	Args           []string
 	Code           int
 	Stdout, Stderr string
 }
 
-// Run runs the built keepgoing binary with the given arguments.
 func (w *World) Run(args ...string) Result { return w.RunAs("", args...) }
 
-// RunAs runs keepgoing as if called from the given BB thread.
 func (w *World) RunAs(thread string, args ...string) Result {
 	w.t.Helper()
 	cmd := exec.Command(keepgoingBin, args...)
@@ -283,7 +236,6 @@ func (w *World) RunAs(thread string, args ...string) Result {
 	return Result{Args: args, Code: code, Stdout: out.String(), Stderr: errb.String()}
 }
 
-// Must runs keepgoing and fails the scenario on a non-zero exit.
 func (w *World) Must(args ...string) Result {
 	w.t.Helper()
 	r := w.Run(args...)
@@ -293,9 +245,6 @@ func (w *World) Must(args ...string) Result {
 	return r
 }
 
-// initConfig is the configuration file init wrote in dir: looptender.yaml,
-// or keepgoing.yaml from a build before the rename (KEEPGOING_TEST_BINARY can
-// name one).
 func initConfig(dir string) string {
 	if p := filepath.Join(dir, "looptender.yaml"); fileExists(p) {
 		return p
@@ -308,8 +257,6 @@ func fileExists(path string) bool {
 	return err == nil
 }
 
-// Init creates a BB loop with `keepgoing init`, exactly as a user would, then
-// subscribes the fake receiver to the given report events.
 func (w *World) Init(events ...string) {
 	w.t.Helper()
 	dir := filepath.Join(w.Root, "setup")
@@ -325,9 +272,6 @@ func (w *World) Init(events ...string) {
 	}
 }
 
-// Providers makes the stand-in bb report these providers as available, and
-// a default model for each: what init and fallbacks arm read to find a
-// provider a new conversation can take over on.
 func (w *World) Providers(models map[string]string) {
 	w.t.Helper()
 	var list []map[string]any
@@ -346,7 +290,6 @@ func (w *World) Providers(models map[string]string) {
 	}
 }
 
-// InitWith creates the BB loop as Init does, with more init flags.
 func (w *World) InitWith(flags ...string) Result {
 	w.t.Helper()
 	dir := filepath.Join(w.Root, "setup")
@@ -358,9 +301,6 @@ func (w *World) InitWith(flags ...string) Result {
 	return r
 }
 
-// initCalls marks the bb commands init made (only the provider metadata it
-// reads when asked to offer a takeover) as seen, so they are not charged to
-// the next step.
 func (w *World) initCalls() {
 	w.t.Helper()
 	var calls [][]string
@@ -373,7 +313,6 @@ func (w *World) initCalls() {
 	w.callsSeen = len(calls)
 }
 
-// EditConfig rewrites the loop section of the configuration.
 func (w *World) EditConfig(edit func(loop map[string]any)) {
 	w.t.Helper()
 	b, err := os.ReadFile(w.Config)
@@ -394,16 +333,11 @@ func (w *World) EditConfig(edit func(loop map[string]any)) {
 	}
 }
 
-// BinPath is the path of a stand-in executable, for configuration.
 func (w *World) BinPath(name string) string { return filepath.Join(w.bin, name+exe) }
 
-// Fallbacks writes fallbacks.yaml beside the configuration and points the
-// loop at it. %[1]s in the text is replaced by the stand-in directory.
 func (w *World) Fallbacks(text string, loop func(map[string]any)) {
 	w.t.Helper()
 	path := filepath.Join(filepath.Dir(w.Config), "fallbacks.yaml")
-	// Forward slashes: the path sits in double-quoted YAML, where a Windows
-	// backslash would start an escape. Windows accepts either.
 	if err := os.WriteFile(path, []byte(fmt.Sprintf(text, filepath.ToSlash(w.bin))), 0o600); err != nil {
 		w.t.Fatal(err)
 	}
@@ -415,8 +349,6 @@ func (w *World) Fallbacks(text string, loop func(map[string]any)) {
 	})
 }
 
-// SpawnOutcomes queues what the next `bb thread spawn` calls do: ok, lost,
-// unlisted or refuse (see the stand-in).
 func (w *World) SpawnOutcomes(modes ...string) {
 	w.t.Helper()
 	if err := os.WriteFile(filepath.Join(w.world, "spawn.modes"), []byte(strings.Join(modes, "\n")), 0o600); err != nil {
@@ -424,8 +356,6 @@ func (w *World) SpawnOutcomes(modes ...string) {
 	}
 }
 
-// ListUnderTitle makes a created thread appear in the place listing, as when
-// someone restores the title of a renamed thread.
 func (w *World) ListUnderTitle(id, title string) {
 	w.t.Helper()
 	var listed []map[string]any
@@ -436,8 +366,6 @@ func (w *World) ListUnderTitle(id, title string) {
 	w.writeJSON("place.list", append(listed, map[string]any{"id": id, "title": title}))
 }
 
-// ProbeLimited makes claude probes of a model report a rate limit (or pass
-// again when limited is false).
 func (w *World) ProbeLimited(model string, limited bool) {
 	w.t.Helper()
 	path := filepath.Join(w.world, "probe-limited."+model)
@@ -450,23 +378,18 @@ func (w *World) ProbeLimited(model string, limited bool) {
 	}
 }
 
-// Control runs a control command (enable, pause, resume, stop, complete…).
 func (w *World) Control(cmd string, extra ...string) *Step {
 	w.t.Helper()
 	r := w.Run(append([]string{cmd, "-c", w.Config}, extra...)...)
 	return w.record(cmd, r, nil)
 }
 
-// AgentRuns runs a keepgoing command from inside the agent's thread, as the
-// task prompt tells the agent to (for example `complete`).
 func (w *World) AgentRuns(cmd string, extra ...string) *Step {
 	w.t.Helper()
 	r := w.RunAs(primaryThread, append([]string{cmd, "-c", w.Config}, extra...)...)
 	return w.record("agent: "+cmd, r, nil)
 }
 
-// Tick runs one `keepgoing tick --now` at the world's clock and records every
-// facet of the step.
 func (w *World) Tick() *Step {
 	w.t.Helper()
 	w.settle()
@@ -480,9 +403,6 @@ func (w *World) Tick() *Step {
 	return w.record("tick", r, line)
 }
 
-// settle waits until a detached headless turn has ended, so a check sees
-// its result rather than the moment it was started. It waits on the turn's
-// own record, not on a timer; the bound only catches a turn that hangs.
 func (w *World) settle() {
 	w.t.Helper()
 	if w.Headless == "" {
@@ -502,8 +422,6 @@ func (w *World) settle() {
 	}
 }
 
-// InitHeadless creates a headless Claude Code or Codex loop with `keepgoing
-// init`, using the stand-in CLI found on PATH.
 func (w *World) InitHeadless(cli string, events ...string) {
 	w.t.Helper()
 	dir := filepath.Join(w.Root, "setup")
@@ -518,8 +436,6 @@ func (w *World) InitHeadless(cli string, events ...string) {
 	}
 }
 
-// HeadlessMode overrides what the next headless turns do (see the
-// stand-in); "" follows the network again.
 func (w *World) HeadlessMode(mode string) {
 	w.t.Helper()
 	if err := os.WriteFile(filepath.Join(w.world, "headless.mode"), []byte(mode), 0o600); err != nil {
@@ -527,13 +443,6 @@ func (w *World) HeadlessMode(mode string) {
 	}
 }
 
-// standinTrouble says whether a stand-in process was ended early during the
-// last command: it reports one that started and did not end on its own, and a
-// command whose error output says a process it ran was killed. On a loaded
-// machine the operating system, or another program signalling a stale process
-// ID, has killed a stand-in about once in a few thousand runs. A check then
-// records that it could not observe, which is correct, and the scenario's
-// expectation fails for a reason that has nothing to do with the product.
 func standinTrouble(world, stderr string) string {
 	size := func(name string) int64 {
 		info, err := os.Stat(filepath.Join(world, name))
@@ -543,7 +452,6 @@ func standinTrouble(world, stderr string) string {
 		return info.Size()
 	}
 	started, ended := size("standin.started"), size("standin.ended")
-	// A stand-in a test holds at the show gate is still running on purpose.
 	held := size("standin.held") - size("standin.released")
 	switch {
 	case started-ended != held && held > 0:
@@ -556,18 +464,14 @@ func standinTrouble(world, stderr string) string {
 	return ""
 }
 
-// Step is everything observable after one command: what was sent to the
-// agents, what holds exist, what was reported, and what status, timeline and
-// runs say.
 type Step struct {
-	Label  string
-	At     time.Time
-	Result Result
-	Tick   map[string]any
-	Sent   []Send
-	Calls  [][]string
-	Probes [][]string
-	// Moves are the child threads bb moved to another parent.
+	Label     string
+	At        time.Time
+	Result    Result
+	Tick      map[string]any
+	Sent      []Send
+	Calls     [][]string
+	Probes    [][]string
 	Moves     []Move
 	Reports   []Report
 	NetChecks int
@@ -576,29 +480,24 @@ type Step struct {
 	Runs      Runs
 }
 
-// Send is one message or retry an agent received.
 type Send struct {
-	Kind    string `json:"kind"` // tell or retry
-	Thread  string `json:"thread"`
-	Mode    string `json:"mode"`
-	Title   string `json:"title,omitempty"`
-	Message string `json:"message"`
-	// A spawned thread's parent, provider, model and reasoning level.
+	Kind      string `json:"kind"`
+	Thread    string `json:"thread"`
+	Mode      string `json:"mode"`
+	Title     string `json:"title,omitempty"`
+	Message   string `json:"message"`
 	Parent    string `json:"parent,omitempty"`
 	Provider  string `json:"provider,omitempty"`
 	Model     string `json:"model,omitempty"`
 	Reasoning string `json:"reasoning,omitempty"`
 }
 
-// Move is one child thread given a new parent with `bb thread update
-// --parent-thread`.
 type Move struct {
 	Child string `json:"child"`
 	From  string `json:"from"`
 	To    string `json:"to"`
 }
 
-// Holds lists the holds in force, from status.
 func (s *Step) Holds() []string {
 	c := s.Status.Control
 	var h []string
@@ -616,7 +515,6 @@ func (s *Step) Holds() []string {
 func (s *Step) action() string { a, _ := s.Tick["action"].(string); return a }
 func (s *Step) reason() string { r, _ := s.Tick["reason"].(string); return r }
 
-// Status is the part of `status --json` the scenarios read.
 type Status struct {
 	ControlState string `json:"controlState"`
 	Target       string `json:"target"`
@@ -643,7 +541,6 @@ type Status struct {
 	Raw string `json:"-"`
 }
 
-// Timeline is the part of `timeline --json` the scenarios read.
 type Timeline struct {
 	Control struct {
 		State string `json:"state"`
@@ -661,14 +558,12 @@ type Timeline struct {
 	Raw string `json:"-"`
 }
 
-// timelineSources is the list of records the timeline was read from.
 type timelineSources []struct {
 	Source       string `json:"source"`
 	Availability string `json:"availability"`
 	Retained     int    `json:"retained"`
 }
 
-// retained is how many records the timeline kept from one source.
 func (ts timelineSources) retained(source string) int {
 	for _, x := range ts {
 		if x.Source == source {
@@ -678,7 +573,6 @@ func (ts timelineSources) retained(source string) int {
 	return 0
 }
 
-// availability is how the timeline describes one source.
 func (ts timelineSources) availability(source string) string {
 	for _, x := range ts {
 		if x.Source == source {
@@ -688,7 +582,6 @@ func (ts timelineSources) availability(source string) string {
 	return ""
 }
 
-// Runs is the part of `runs --json` the scenarios read.
 type Runs struct {
 	Loops []struct {
 		Control struct {
@@ -713,15 +606,12 @@ type Runs struct {
 	Raw string `json:"-"`
 }
 
-// Attempt is one send attempt as runs reports it.
 type Attempt struct {
 	Target  string `json:"target"`
 	Action  string `json:"action"`
 	Outcome string `json:"outcome"`
 }
 
-// ControlState is the loop's control state as runs reports it. A loop with
-// no control file is disabled, which runs reports as not recorded.
 func (r Runs) ControlState() string {
 	if len(r.Loops) != 1 {
 		return fmt.Sprintf("%d loops", len(r.Loops))
@@ -733,7 +623,6 @@ func (r Runs) ControlState() string {
 	}
 }
 
-// Attempts is the number of send attempts across every run listed.
 func (r Runs) Attempts() int {
 	n := 0
 	for _, l := range r.Loops {
@@ -749,8 +638,6 @@ func (r Runs) Attempts() int {
 
 func (w *World) record(label string, r Result, line map[string]any) *Step {
 	w.t.Helper()
-	// A headless turn started by this command runs detached; let it end so
-	// this step records what it sent and the next one sees its result.
 	w.settle()
 	if trouble := standinTrouble(w.world, r.Stderr); trouble != "" && !w.AllowSignalExits {
 		w.t.Fatalf("ENVIRONMENT FAILURE in %s at %s (%s): %s. Nothing in keepgoing or in this harness ends a stand-in early, so this step's result says nothing about the product. Run the scenario again; if it keeps happening, look for what is killing processes on this machine.",
@@ -762,10 +649,6 @@ func (w *World) record(label string, r Result, line map[string]any) *Step {
 	s.Sent = sends[w.sendsSeen:]
 	w.sendsSeen = len(sends)
 	for _, m := range s.Sent {
-		// A successor lane (a spawn with a parent) counts against
-		// max_sends but is not a run-graph attempt: `runs` does not list
-		// successor creations (a known gap; a new attempt kind would make
-		// older builds refuse graph.json).
 		if m.Kind != "spawn" || m.Parent == "" {
 			w.sendsTotal++
 		}
@@ -788,11 +671,8 @@ func (w *World) record(label string, r Result, line map[string]any) *Step {
 	s.NetChecks = w.Net.take()
 	w.read(s)
 	w.Journal = append(w.Journal, s)
-	// The stand-in agents respond to what they were sent, so the next step
-	// observes the consequence.
 	for _, m := range s.Sent {
 		if m.Kind == "spawn" {
-			// A created thread is already running its first turn.
 			th := w.adopt(m.Thread)
 			th.Provider, th.Permission = m.Provider, m.Mode
 			if m.Parent != "" {
@@ -807,8 +687,6 @@ func (w *World) record(label string, r Result, line map[string]any) *Step {
 			th.received(m)
 		}
 	}
-	// After a created thread is tracked, so a move to it does not replace
-	// what bb reports about it.
 	for _, m := range s.Moves {
 		w.moved(m)
 	}
@@ -823,8 +701,6 @@ func (w *World) read(s *Step) {
 		w.t.Fatalf("status --json: exit %d\n%s%s", st.Code, st.Stdout, st.Stderr)
 	}
 	s.Status.Raw = st.Stdout
-	// Timeline and runs read the wall clock; a long stale-after keeps their
-	// answers independent of how far the injected clock is from it.
 	tl := w.Run("timeline", "-c", w.Config, "--json", "--stale-after", "87600h")
 	if tl.Code != 0 || json.Unmarshal([]byte(tl.Stdout), &s.Timeline) != nil {
 		w.t.Fatalf("timeline --json: exit %d\n%s%s", tl.Code, tl.Stdout, tl.Stderr)
@@ -837,19 +713,15 @@ func (w *World) read(s *Step) {
 	s.Runs.Raw = rn.Stdout
 }
 
-// invariants hold after every step of every scenario.
 func (w *World) invariants(s *Step) {
 	w.t.Helper()
 	if s.Label == "tick" && len(w.Journal) > 1 {
-		// Holds win: a check that starts on a hold sends nothing.
 		before := w.Journal[len(w.Journal)-2].Status.Control
 		if (before.AwaitingUser || before.Paused || before.Stop || before.Completed || !before.Enabled) && len(s.Sent) > 0 {
 			w.Failf(s, "a check on a hold sent %s", describeSends(s.Sent))
 		}
 	}
 	if s.Label == "tick" {
-		// A recorded check exits 0 whatever the agent or network did, so an
-		// external scheduler never disables supervision over an outage.
 		if s.Result.Code != 0 {
 			w.Failf(s, "tick exited %d: %s", s.Result.Code, s.Result.Stderr)
 			return
@@ -862,23 +734,16 @@ func (w *World) invariants(s *Step) {
 			w.Failf(s, "timeline latest check does not describe this check (%s %s)", s.At, s.action())
 		}
 	}
-	// timeline spells states with underscores (awaiting_user), status with
-	// spaces (awaiting user).
 	if got, want := strings.ReplaceAll(s.Timeline.Control.State, "_", " "), s.Status.ControlState; got != want {
 		w.Failf(s, "timeline control state %q, status %q", got, want)
 	}
 	if got := strings.ReplaceAll(s.Runs.ControlState(), "_", " "); got != s.Status.ControlState {
 		w.Failf(s, "runs control state %q, status %q", got, s.Status.ControlState)
 	}
-	// Every delivery is recorded as an attempt. An attempt that failed
-	// before anything arrived (a refused creation) has no delivery.
 	if got := s.Runs.Attempts(); got < w.sendsTotal && !w.sendsUnrecordable && !w.otherLoops {
 		w.Failf(s, "runs records %d send attempts; the agents received %d", got, w.sendsTotal)
 	}
 	for _, c := range s.Calls {
-		// Besides thread commands, only the two read-only questions to BB's
-		// retry plugin, and the provider metadata init and fallbacks arm
-		// read, are expected.
 		plugin := len(c) == 4 && c[0] == "provider-retry" && (c[1] == "explain" || c[1] == "status") && c[3] == "--json"
 		providers := (len(c) == 3 && c[0] == "provider" && c[1] == "list" && c[2] == "--json") || (len(c) == 4 && c[0] == "provider" && c[1] == "models" && c[3] == "--json")
 		concurrency := len(c) == 3 && c[0] == "concurrency-limit" && c[1] == "status" && c[2] == "--json"
@@ -888,13 +753,11 @@ func (w *World) invariants(s *Step) {
 	}
 }
 
-// Failf fails the scenario with the step it happened at.
 func (w *World) Failf(s *Step, format string, args ...any) {
 	w.t.Helper()
 	w.t.Errorf("%s at %s (%s): %s", w.Name, s.At.Format(time.RFC3339), s.Label, fmt.Sprintf(format, args...))
 }
 
-// Check fails the scenario when err is not nil.
 func (w *World) Check(s *Step, name string, err error) {
 	w.t.Helper()
 	if err != nil {
@@ -902,8 +765,6 @@ func (w *World) Check(s *Step, name string, err error) {
 	}
 }
 
-// signalTermination returns the diagnostic for a Unix signal exit observed
-// outside adapter timeout/cancellation. It does not identify the cause.
 func signalTermination(s *Step) string {
 	if warnings, _ := s.Tick["warnings"].([]any); len(warnings) > 0 {
 		for _, w := range warnings {
@@ -915,24 +776,12 @@ func signalTermination(s *Step) string {
 	return ""
 }
 
-// Waiting names open work a known failure is waiting on.
 type Waiting string
 
 const (
-	// WaitChildRecovery is lane recovery, which retries a direct child's
-	// failed turn. It is opt-in, so a loop without it keeps these failures.
 	WaitChildRecovery Waiting = "lane recovery is opt-in and off here (bb.children.retry_errored)"
 )
 
-// Known records an assertion that fails today because of open work. It never
-// skips: the assertion runs on every build. While it fails the scenario
-// passes and logs a line starting KNOWN FAILURE. When it starts to pass the
-// scenario fails with FIXED KNOWN FAILURE, so whoever lands the work deletes
-// the marker and the assertion is enforced from then on.
-//
-//	go test ./internal/scenario -v | grep 'KNOWN FAILURE'
-//
-// An assertion waiting on more than one piece of work names each of them.
 func (w *World) Known(s *Step, waiting []Waiting, name string, err error) {
 	w.t.Helper()
 	var names []string
@@ -947,10 +796,8 @@ func (w *World) Known(s *Step, waiting []Waiting, name string, err error) {
 	w.t.Errorf("FIXED KNOWN FAILURE [%s] %s at %s: %s now passes; remove its Known marker so it is enforced", on, w.Name, s.At.Format(time.RFC3339), name)
 }
 
-// Waits is shorthand for a list of open work.
 func Waits(w ...Waiting) []Waiting { return w }
 
-// Transcript renders the journal, printed when a scenario fails.
 func (w *World) Transcript() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "scenario journal for %s:\n", w.Name)
@@ -990,33 +837,23 @@ func readLines[T any](t *testing.T, path string, out *[]T) {
 	}
 }
 
-// Thread is a stand-in BB thread. The test sets what `bb thread show`,
-// `thread log` and `thread list` return; the stand-in records what the
-// thread is sent.
 type Thread struct {
-	w      *World
-	ID     string
-	Parent string
-	// Provider and Permission, when set, are reported by `thread show`
-	// (providerId, permissionMode).
+	w          *World
+	ID         string
+	Parent     string
 	Provider   string
 	Permission string
 	status     string
 	events     []map[string]any
 	children   []string
-	// OnSend decides how the thread reacts to a message or retry. The
-	// default starts a turn that runs while the provider is reachable and
-	// fails with a network error while it is not.
-	OnSend func(th *Thread, m Send)
+	OnSend     func(th *Thread, m Send)
 }
 
-// The fictional BB project and environment every thread lives in.
 const (
 	exampleProject     = "proj_example"
 	exampleEnvironment = "env_example"
 )
 
-// adopt starts tracking a thread the stand-in created with `thread spawn`.
 func (w *World) adopt(id string) *Thread {
 	th := &Thread{w: w, ID: id, status: "active", OnSend: reactToNetwork}
 	w.Threads[id] = th
@@ -1024,7 +861,6 @@ func (w *World) adopt(id string) *Thread {
 	return th
 }
 
-// Thread returns the stand-in thread with this ID, creating it idle.
 func (w *World) Thread(id string) *Thread {
 	if th := w.Threads[id]; th != nil {
 		return th
@@ -1036,15 +872,12 @@ func (w *World) Thread(id string) *Thread {
 	return th
 }
 
-// RateLimited records a structured usage limit that resets at reset: the
-// turn fails and BB marks the window blocked.
 func (th *Thread) RateLimited(reset time.Time) {
 	th.Event("provider/error", map[string]any{"willRetry": false, "errorInfo": map[string]any{"category": "rate-limit", "httpStatusCode": 429, "providerCode": "rate_limit_event"}})
 	th.Event("provider/rateLimits/updated", map[string]any{"rateLimits": map[string]any{"status": "blocked", "windows": []any{map[string]any{"status": "blocked", "resetsAtMs": reset.UnixMilli()}}}})
 	th.Set("error")
 }
 
-// Child adds a direct child thread.
 func (th *Thread) Child(id string) *Thread {
 	c := th.w.Thread(id)
 	c.Parent = th.ID
@@ -1058,8 +891,6 @@ func (th *Thread) Child(id string) *Thread {
 	return c
 }
 
-// moved keeps the stand-in threads in step with a move bb made, so a later
-// Set or Child writes the parent bb now reports.
 func (w *World) moved(m Move) {
 	c := w.Thread(m.Child)
 	c.Parent = m.To
@@ -1081,7 +912,6 @@ func (w *World) moved(m Move) {
 	to.children = append(to.children, m.Child)
 }
 
-// Set changes the status `bb thread show` reports.
 func (th *Thread) Set(status string) {
 	th.status = status
 	t := map[string]any{"id": th.ID, "status": status, "projectId": exampleProject, "environmentId": exampleEnvironment, "archivedAt": nil, "deletedAt": nil}
@@ -1094,13 +924,10 @@ func (th *Thread) Set(status string) {
 	if th.Permission != "" {
 		t["permissionMode"] = th.Permission
 	}
-	// Where the thread works, as transfer reads it: one fictional host and
-	// the world's project directory.
 	env := map[string]any{"id": exampleEnvironment, "projectId": exampleProject, "hostId": "host_example", "path": th.w.Project}
 	th.w.writeJSON(th.ID+".show", map[string]any{"thread": t, "environment": env})
 }
 
-// Event appends a log event stamped with the world's clock.
 func (th *Thread) Event(typ string, data map[string]any) {
 	if data == nil {
 		data = map[string]any{}
@@ -1116,32 +943,23 @@ func (th *Thread) writeLog() {
 	th.w.writeJSON(th.ID+".log", th.events)
 }
 
-// Status is what `bb thread show` currently reports.
 func (th *Thread) Status() string { return th.status }
 
-// StartTurn begins a turn: the thread is active.
 func (th *Thread) StartTurn() {
 	th.Event("turn/started", nil)
 	th.Set("active")
 }
 
-// FinishTurn ends a turn cleanly: the thread is idle.
 func (th *Thread) FinishTurn() {
 	th.Event("turn/completed", nil)
 	th.Set("idle")
 }
 
-// NetworkError records a lost connection that BB has given up on: the
-// thread is in error.
 func (th *Thread) NetworkError(willRetry bool) {
 	th.Event("provider/error", map[string]any{"willRetry": willRetry, "errorInfo": map[string]any{"category": "network", "httpStatusCode": nil, "providerCode": "econnreset"}})
 	th.Set("error")
 }
 
-// RetryDeclined records, as BB's retry plugin does when a turn fails with an
-// error it does not retry, a decision to decline made now. Like BB it names
-// the thread's latest logged turn request; a thread that logged none gets a
-// request ID no event carries.
 func (th *Thread) RetryDeclined() {
 	request := "creq_unlogged"
 	for i := len(th.events) - 1; i >= 0; i-- {
@@ -1164,8 +982,6 @@ func (th *Thread) received(m Send) {
 	}
 }
 
-// reactToNetwork is the default stand-in agent: a message or retry starts a
-// turn, which fails at once if the provider is unreachable.
 func reactToNetwork(th *Thread, m Send) {
 	th.StartTurn()
 	if !th.w.Net.Reachable() {
@@ -1188,13 +1004,10 @@ func (w *World) writeJSON(name string, v any) {
 	}
 }
 
-// Connectivity is the fake connectivity target. keepgoing reaches it through
-// KEEPGOING_NET_PROBE_URL; the stand-in agents use Reachable to decide
-// whether their provider can be reached.
 type Connectivity struct {
 	URL   string
 	world string
-	mode  atomic.Value // "online", "offline" or "portal"
+	mode  atomic.Value
 	hits  atomic.Int64
 }
 
@@ -1210,7 +1023,6 @@ func newConnectivity(t *testing.T) *Connectivity {
 		c.hits.Add(1)
 		switch c.mode.Load() {
 		case "offline":
-			// Drop the connection: the client sees a transport error.
 			if hj, ok := rw.(http.Hijacker); ok {
 				if conn, _, err := hj.Hijack(); err == nil {
 					conn.Close()
@@ -1229,9 +1041,6 @@ func newConnectivity(t *testing.T) *Connectivity {
 	return c
 }
 
-// Online, Offline and Portal set what the connectivity target and the
-// providers behind it do.
-// The stand-in CLIs read the same state from net.mode.
 func (c *Connectivity) Online()  { c.set("online") }
 func (c *Connectivity) Offline() { c.set("offline") }
 func (c *Connectivity) Portal()  { c.set("portal") }
@@ -1245,18 +1054,12 @@ func (c *Connectivity) set(mode string) {
 	}
 }
 
-// Reachable says whether a provider can be reached: not offline and not
-// behind a captive portal.
 func (c *Connectivity) Reachable() bool { return c.mode.Load() == "online" }
 
 func (c *Connectivity) take() int { return int(c.hits.Swap(0)) }
 
-// Receiver is the fake webhook receiver. It accepts only correctly signed
-// reports.
 type Receiver struct {
-	URL string
-	// onReport, when set, runs as each report arrives, before it is
-	// answered; fault injection uses it to kill the sender mid-delivery.
+	URL      string
 	onReport func(typ string)
 
 	mu     sync.Mutex
@@ -1264,7 +1067,6 @@ type Receiver struct {
 	bad    int
 }
 
-// Report is one delivered webhook.
 type Report struct {
 	Type string         `json:"type"`
 	Body map[string]any `json:"-"`
@@ -1305,15 +1107,12 @@ func newReceiver(t *testing.T) *Receiver {
 	return r
 }
 
-// OnReport sets a function run, under the receiver's lock, as each report
-// arrives and before it is answered.
 func (r *Receiver) OnReport(f func(typ string)) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.onReport = f
 }
 
-// Events returns every report delivered so far.
 func (r *Receiver) Events() []Report {
 	r.mu.Lock()
 	defer r.mu.Unlock()

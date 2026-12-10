@@ -22,21 +22,18 @@ import (
 
 const laneRoot = "thr_primary"
 
-// laneTree is a fake provider with lanes: the supervised thread's
-// descendants, by parent. Every call is recorded, so a test can assert that
-// a lane was sent nothing but a stop.
 type laneTree struct {
 	*fakeAdapter
 	kids      map[string][]adapter.LaneInfo
 	stopErr   map[string]error
-	pending   map[string]bool // a provider retry waits in the lane
-	noCancel  bool            // the provider cannot cancel one
+	pending   map[string]bool
+	noCancel  bool
 	listed    []string
 	laneStops []string
-	order     []string       // the supervised thread's stop ("parent") and each lane's, in order
-	stopFails error          // the supervised thread's own stop fails with this
-	listFails map[string]int // a listing of this parent fails this many more times
-	queued    map[string]int // messages queued in a lane that has not started
+	order     []string
+	stopFails error
+	listFails map[string]int
+	queued    map[string]int
 	dequeued  []string
 	cancels   []string
 	onCall    func()
@@ -85,7 +82,6 @@ func (l *laneTree) StopLane(_ context.Context, id string) error {
 	if err := l.stopErr[id]; err != nil {
 		return err
 	}
-	// The lane is no longer running.
 	for p, kids := range l.kids {
 		for i := range kids {
 			if kids[i].ID == id {
@@ -127,10 +123,9 @@ type laneStopWorld struct {
 	clock  func() time.Time
 	dryRun bool
 	caller string
-	others bool // other targets get their own fake adapters
+	others bool
 }
 
-// newLaneStopWorld is a loop whose supervised thread is working and has lanes.
 func newLaneStopWorld(t *testing.T) *laneStopWorld {
 	t.Helper()
 	w := newWorld(t, true, false)
@@ -138,7 +133,6 @@ func newLaneStopWorld(t *testing.T) *laneStopWorld {
 	return &laneStopWorld{world: w, tree: newLaneTree(w.primary(decide.Observation{State: decide.Active}))}
 }
 
-// askStop saves a stop, with lanes or not, as the commands do.
 func (w *laneStopWorld) askStop(t *testing.T, lanes bool, at time.Time) {
 	t.Helper()
 	if _, err := control.Update(w.dir, func(f *control.File) {
@@ -183,7 +177,6 @@ func (w *laneStopWorld) stopReports() []report.Event {
 	return out
 }
 
-// everythingKept is all keepgoing wrote for the loop and reported.
 func everythingKept(t *testing.T, w *world) string {
 	t.Helper()
 	var all strings.Builder
@@ -207,8 +200,6 @@ func sorted(s []string) string {
 	return strings.Join(c, ",")
 }
 
-// otherLoopSupervises records, as #195's session records do, that another
-// loop supervises id.
 func otherLoopSupervises(t *testing.T, w *world, id string) {
 	t.Helper()
 	other := t.TempDir()
@@ -217,18 +208,6 @@ func otherLoopSupervises(t *testing.T, w *world, id string) {
 	}
 }
 
-// The lanes of a supervised thread, three levels deep:
-//
-//	thr_primary (working)
-//	├── thr_lane_a      active                        stopped
-//	├── thr_lane_b      idle                          left alone
-//	│   └── thr_lane_b1 active                        stopped
-//	├── thr_lane_c      error, provider retry queued   retry cancelled, stopped
-//	├── thr_lane_d      error, nothing queued          left alone
-//	├── thr_lane_e      active, another loop's         left to that loop
-//	│   └── thr_lane_e1 active                        not looked at
-//	├── thr_lane_f      not verified                  failed (unverified)
-//	└── thr_lane_g      a status this build cannot read  failed (unknown_status)
 func plantLanes(t *testing.T, w *laneStopWorld) {
 	l := w.tree
 	l.add(laneRoot, "thr_lane_a", "active", 0)
@@ -258,7 +237,6 @@ func TestStopWithLanesStopsTheRunningLanesOnce(t *testing.T) {
 	if got := strings.Join(w.tree.cancels, ","); got != "thr_lane_c" {
 		t.Fatalf("cancelled %s", got)
 	}
-	// Never a message to anyone: the only sends are stops.
 	if len(w.tree.sent) != 0 {
 		t.Fatalf("sent %q", w.tree.sent)
 	}
@@ -268,7 +246,6 @@ func TestStopWithLanesStopsTheRunningLanesOnce(t *testing.T) {
 		}
 	}
 	l := *res.LaneStop
-	// The check's output has counts only; the lanes are kept in state.
 	if st, _ := state.Load(w.dir); len(l.StoppedLanes) != 0 || len(st.LaneStop.StoppedLanes) != 3 {
 		t.Fatalf("%+v", l)
 	}
@@ -277,7 +254,6 @@ func TestStopWithLanesStopsTheRunningLanesOnce(t *testing.T) {
 	if fmt.Sprintf("%+v", l) != fmt.Sprintf("%+v", want) {
 		t.Fatalf("%+v\nwant %+v", l, want)
 	}
-	// One stop report, for the thread and its lanes together, by count.
 	reports := w.stopReports()
 	if len(reports) != 1 {
 		t.Fatalf("%d stop reports: %s", len(reports), w.reportTypes())
@@ -290,19 +266,15 @@ func TestStopWithLanesStopsTheRunningLanesOnce(t *testing.T) {
 	if !strings.Contains(e.Text, "stopped primary; lanes: 3 stopped, 2 already idle, 1 left to another loop, 2 failed, 0 not checked") || strings.Contains(e.Text, "thr_lane") {
 		t.Fatalf("%q", e.Text)
 	}
-	// What is kept names no lane.
 	if kept := everythingKept(t, w.world); strings.Contains(kept, "thr_lane") {
 		t.Fatal("a lane ID was kept")
 	}
-	// The request is done: later checks stop nothing more and report nothing.
 	for i := 2; i < 5; i++ {
 		w.tick(t, t0.Add(time.Duration(i)*time.Minute))
 	}
 	if len(w.tree.laneStops) != 3 || len(w.stopReports()) != 1 || w.tree.stopped != 1 {
 		t.Fatalf("stops %v, reports %d", w.tree.laneStops, len(w.stopReports()))
 	}
-	// Asking again is a new request: the lanes are looked at again, and those
-	// still running are stopped.
 	w.tree.kids[laneRoot][0].Status = "active"
 	w.askStop(t, true, t0.Add(10*time.Minute))
 	w.tick(t, t0.Add(11*time.Minute))
@@ -311,8 +283,6 @@ func TestStopWithLanesStopsTheRunningLanesOnce(t *testing.T) {
 	}
 }
 
-// A plain stop is unchanged: no lane is looked at, and its report is the
-// ordinary one.
 func TestPlainStopLeavesTheLanesAlone(t *testing.T) {
 	w := newLaneStopWorld(t)
 	plantLanes(t, w)
@@ -326,9 +296,6 @@ func TestPlainStopLeavesTheLanesAlone(t *testing.T) {
 	}
 }
 
-// Stop wins: the lanes are stopped whether the loop is paused, held, done or
-// switched off, and whether or not the supervised thread is running. A dry
-// run stops nothing.
 func TestStopWithLanesWinsOverHolds(t *testing.T) {
 	for name, set := range map[string]func(w *laneStopWorld){
 		"paused":       func(w *laneStopWorld) { control.Update(w.dir, func(f *control.File) { f.Paused = true }) },
@@ -362,22 +329,16 @@ func TestStopWithLanesWinsOverHolds(t *testing.T) {
 	}
 }
 
-// A check killed in the middle of the stop. Its records say which lane stops
-// it made or was about to make; the next check looks at each of those lanes
-// again: one that is no longer running was stopped and is not stopped again,
-// one still running is stopped now. A report it recorded is not sent again.
 func TestLaneStopRecoversAfterACheckKilledMidStop(t *testing.T) {
 	w := newLaneStopWorld(t)
 	plantLanes(t, w)
-	w.tree.obs.State = decide.Idle // nothing to stop on the thread itself
+	w.tree.obs.State = decide.Idle
 	w.askStop(t, true, t0)
 	key, err := state.LaneKey(w.dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	request := t0.UTC().Format(time.RFC3339Nano)
-	// The killed check recorded stops of a (made: it is idle now) and of b1
-	// (not made: still running), and its report, and saved nothing else.
 	w.tree.kids[laneRoot][0].Status = "idle"
 	for _, id := range []string{"thr_lane_a", "thr_lane_b1"} {
 		if _, err := state.Reserve(w.dir, 0, 0, state.SendIntent{At: t0, Action: laneStopAction, Target: state.LaneHash(key, id), Key: request}); err != nil {
@@ -394,7 +355,6 @@ func TestLaneStopRecoversAfterACheckKilledMidStop(t *testing.T) {
 	if len(w.stopReports()) != 1 {
 		t.Fatal(w.reportTypes())
 	}
-	// Recorded report: the same request killed after recording its report.
 	w2 := newLaneStopWorld(t)
 	plantLanes(t, w2)
 	w2.askStop(t, true, t0)
@@ -405,7 +365,6 @@ func TestLaneStopRecoversAfterACheckKilledMidStop(t *testing.T) {
 	if len(w2.stopReports()) != 0 || len(w2.tree.laneStops) != 3 {
 		t.Fatalf("reports %s, stops %v", w2.reportTypes(), w2.tree.laneStops)
 	}
-	// Records of an earlier request say nothing about this one.
 	w3 := newLaneStopWorld(t)
 	plantLanes(t, w3)
 	w3.askStop(t, true, t0)
@@ -416,11 +375,7 @@ func TestLaneStopRecoversAfterACheckKilledMidStop(t *testing.T) {
 	}
 }
 
-// Past the bounds nothing is stopped and what was not looked at is counted:
-// at most 50 threads, three levels deep.
 func TestLaneStopIsBoundedAndCountsWhatItDidNotCheck(t *testing.T) {
-	// Deep: a chain of five, all running. Three are stopped; the fourth is
-	// listed and counted; the fifth, below it, is never listed.
 	w := newLaneStopWorld(t)
 	parent := laneRoot
 	for i := 1; i <= 5; i++ {
@@ -442,7 +397,6 @@ func TestLaneStopIsBoundedAndCountsWhatItDidNotCheck(t *testing.T) {
 	if r := w.stopReports(); len(r) != 1 || !strings.Contains(r[0].Text, "at least 1 not checked (past 3 levels or 50 threads)") {
 		t.Fatalf("%+v", r)
 	}
-	// Wide: sixty running lanes. Fifty are stopped, ten counted.
 	w = newLaneStopWorld(t)
 	for i := 0; i < 60; i++ {
 		w.tree.add(laneRoot, fmt.Sprintf("thr_wide_%02d", i), "active", 0)
@@ -454,9 +408,6 @@ func TestLaneStopIsBoundedAndCountsWhatItDidNotCheck(t *testing.T) {
 	}
 }
 
-// Another loop's lane is left to that loop's own stop, and so is everything
-// below it. A lane whose session another loop's check holds right now is
-// another loop's too.
 func TestAnotherLoopsLaneIsSkipped(t *testing.T) {
 	w := newLaneStopWorld(t)
 	w.tree.add(laneRoot, "thr_lane_e", "active", 0)
@@ -480,7 +431,6 @@ func TestAnotherLoopsLaneIsSkipped(t *testing.T) {
 	}
 }
 
-// An adapter without lanes: the stop goes ahead and says lanes do not apply.
 func TestLaneStopIsNotApplicableWithoutLanes(t *testing.T) {
 	w := newWorld(t, true, false)
 	w.cfg.Loop.Report = &config.Report{Events: []string{"all"}}
@@ -502,8 +452,6 @@ func TestLaneStopIsNotApplicableWithoutLanes(t *testing.T) {
 	}
 }
 
-// A lane stop that fails is counted by its class and reported; the others go
-// ahead. A provider that cannot cancel a queued retry says so.
 func TestLaneStopFailuresAreCountedByClass(t *testing.T) {
 	w := newLaneStopWorld(t)
 	plantLanes(t, w)
@@ -523,8 +471,6 @@ func TestLaneStopFailuresAreCountedByClass(t *testing.T) {
 	}
 }
 
-// With too little of the check's time left the walk stops and the next check
-// goes on with the same request. The report waits for the end.
 func TestLaneStopGoesOnInTheNextCheckWhenOutOfTime(t *testing.T) {
 	w := newLaneStopWorld(t)
 	plantLanes(t, w)
@@ -545,8 +491,6 @@ func TestLaneStopGoesOnInTheNextCheckWhenOutOfTime(t *testing.T) {
 	}
 }
 
-// A check run by stop --now does nothing but the stop: once a resume has
-// lifted it, nothing at all.
 func TestStopOnlyCheckDoesNothingWithoutAStop(t *testing.T) {
 	w := newLaneStopWorld(t)
 	plantLanes(t, w)
@@ -560,8 +504,6 @@ func TestStopOnlyCheckDoesNothingWithoutAStop(t *testing.T) {
 	}
 }
 
-// A plain stop already carried out, then a stop with lanes: the session is
-// not stopped again, and the report says it was stopped earlier.
 func TestLanesAskedForAfterAPlainStop(t *testing.T) {
 	w := newLaneStopWorld(t)
 	plantLanes(t, w)

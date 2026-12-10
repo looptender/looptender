@@ -14,10 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// usage-watch turns the usage watch on or off for a loop, or shows it. The
-// setting is a record in the loop's state directory, never a key of its
-// configuration: an older build, including the rollback copy after an
-// install, loads the configuration as before and never reads the record.
 func usageWatchCommand(e env, args []string) int {
 	fs := flag.NewFlagSet("usage-watch", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -84,14 +80,12 @@ func usageWatchCommand(e env, args []string) int {
 	return exitOK
 }
 
-// usageWatchView is the setting as status and doctor say it.
 type usageWatchView struct {
 	Account    string    `json:"account"`
 	Every      string    `json:"every"`
 	WarnWithin string    `json:"warnWithin"`
 	SetAt      time.Time `json:"setAt"`
-	// Unreadable: a setting is there and cannot be used; the watch is off.
-	Unreadable bool `json:"unreadable,omitempty"`
+	Unreadable bool      `json:"unreadable,omitempty"`
 }
 
 func describeUsageWatch(stateDir string) *usageWatchView {
@@ -115,8 +109,6 @@ func printUsageWatch(w io.Writer, v *usageWatchView) {
 	}
 }
 
-// usageWatchAccountKnown says whether the catalog the watch reads has the
-// entry.
 func usageWatchAccountKnown(id string) (bool, error) {
 	dir, err := accountsDirectory(usageWatchAccountsDir)
 	if err != nil {

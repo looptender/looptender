@@ -137,7 +137,6 @@ func TestFollowHandoffRunAndExplicitEnd(t *testing.T) {
 	}
 }
 
-// An explicit take-over by the current owner ends a supervisor-made run.
 func TestSameOwnerTakeOverEndsTheRun(t *testing.T) {
 	f := File{Ownership: &Ownership{ThreadID: "thr_a", Generation: 1}}
 	FollowHandoff(&f, "thr_a", 1, "thr_b", time.Now())

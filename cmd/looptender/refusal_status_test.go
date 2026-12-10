@@ -10,8 +10,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// The timeline shows each refusal, each recovery and each model fallback
-// after a refusal, under the refusal kind.
 func TestTimelineShowsRefusalsAndRecoveries(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now().UTC()
@@ -39,8 +37,6 @@ func TestTimelineShowsRefusalsAndRecoveries(t *testing.T) {
 	}
 }
 
-// status and the panel read the gauge in one line, and an open question in
-// another, without any text from the session.
 func TestRefusalStatusWording(t *testing.T) {
 	now := time.Date(2026, 3, 2, 12, 0, 0, 0, time.UTC)
 	g := state.RefusalGauge{Total: 9, Recovered: 7, Streak: 1, LongestStreak: 3, LastAt: now.Add(-time.Minute)}
@@ -50,7 +46,7 @@ func TestRefusalStatusWording(t *testing.T) {
 	for i := 0; i < 6; i++ {
 		g.RecentRecovered = append(g.RecentRecovered, now.Add(-time.Duration(i)*time.Hour))
 	}
-	g.Recent = append(g.Recent, now.Add(-30*time.Hour)) // outside the day
+	g.Recent = append(g.Recent, now.Add(-30*time.Hour))
 	r := describeRefusals(g, nil, now)
 	if !strings.HasPrefix(r.Text, "7 in the last 24h, 6 recovered by continue; current streak 1") || r.Question != "" {
 		t.Fatalf("%+v", r)

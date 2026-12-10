@@ -9,8 +9,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// The appenders' lock is one byte far past any log's end: holding it keeps
-// other appenders out without blocking reads or writes of the log itself.
 const appendLockOffset = 1 << 62
 
 func appendLockOverlapped() *windows.Overlapped {

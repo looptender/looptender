@@ -3,7 +3,6 @@ import Foundation
 @testable import KeepgoingMenuCore
 #endif
 
-/// Shared actual-core fictional fixture; no command is executed.
 enum CompactResumeFixture {
     struct Failure: Error { let message: String }
     static func check(_ value: Bool, _ message: String) throws {
@@ -57,7 +56,6 @@ enum CompactResumeFixture {
         try check(ConfirmationBuilder.build(r, loop: loop(name: String(repeating: "Long name ", count: 30))).messageText.count <= 89, "Long heading unbounded")
         let observed = try review(["Resume continues checking; nothing is ever sent to this session."], title: "Resume checking example-project?")
         try check(ConfirmationBuilder.build(observed, loop: loop()).messageText == "Resume checking Example project?", "Observed-session checking scope lost")
-        // Familiar prefixes cannot consume appended or unfamiliar consequences.
         let unknownVariants = [
             "This review expires in 2 min (12:02 UTC). Resume also clears the saved pending-question record.",
             "Now: Waiting for you. Last check: checked; sent nothing · 3 min ago. Supervision remains disabled.",

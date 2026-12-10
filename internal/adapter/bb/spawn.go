@@ -11,35 +11,14 @@ import (
 	"sort"
 )
 
-// Creating a thread is the one thing in this package that is not about an
-// existing thread. It is used only for a handoff to a fallback candidate that
-// opted in with bb.new_thread. Nothing here stops, archives, re-parents or
-// messages any other thread.
-
 var placeIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
 
-// ErrSpawnUncertain means bb neither returned a created thread nor a
-// structured error, so a thread may or may not exist. The caller must look
-// for it by title before trying again.
 var ErrSpawnUncertain = errors.New("bb thread spawn: outcome unknown")
 
-// ErrSpawnRefused means the bb CLI said it rejected the invocation, with one
-// of its documented invocation-mistake codes, and ended on its own; or the
-// request was invalid and bb was never run. It is evidence that nothing was
-// created, not proof: the caller still looks for the thread before treating
-// the attempt as never made. A command that was killed or timed out is never
-// a refusal, whatever it printed, and every other failure, including a
-// structured server error, is uncertain: BB may have created the thread and
-// failed afterwards.
 var ErrSpawnRefused = errors.New("bb thread spawn: refused before creation")
 
-// ErrSpawnNotStarted is an uncertain outcome in which the bb CLI could not be
-// started at all (it is missing or not executable). Most likely nothing was
-// created, but nothing confirmed it.
 var ErrSpawnNotStarted = fmt.Errorf("%w: the bb CLI could not be started", ErrSpawnUncertain)
 
-// endedOnItsOwn reports whether a bb command ran to its own exit: it was not
-// killed, did not time out and was started.
 func endedOnItsOwn(ctx context.Context, err error) bool {
 	if err == nil {
 		return true
@@ -49,7 +28,7 @@ func endedOnItsOwn(ctx context.Context, err error) bool {
 	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ProcessState != nil && !exit.Exited() {
-		return false // ended by a signal
+		return false
 	}
 	return true
 }
@@ -60,42 +39,31 @@ func notStarted(err error) bool {
 	return errors.As(err, &start) || errors.As(err, &path) || errors.Is(err, exec.ErrNotFound)
 }
 
-// invocationMistakes are the bb CLI's own codes for a command it did not
-// send (bb guide json). They are the only answers that prove nothing exists.
 var invocationMistakes = map[string]bool{
 	"unknown_command": true, "unknown_option": true, "missing_required": true,
 	"unexpected_argument": true, "invalid_value": true, "missing_command": true,
 }
 
-// PermissionModes are the values `bb thread spawn --permission-mode` accepts.
 var PermissionModes = []string{"accept-edits", "auto", "full"}
 
-// maxListed bounds the threads inspected when looking for a created thread.
 const maxListed = 5000
 
-// Place is where a thread lives.
 type Place struct {
 	Project     string
 	Environment string
 }
 
-// SpawnRequest describes the one thread to create.
 type SpawnRequest struct {
 	Place
-	Provider  string
-	Model     string
-	Reasoning string
-	// Permission is always passed, so the new thread never inherits a
-	// project's remembered default.
+	Provider   string
+	Model      string
+	Reasoning  string
 	Permission string
 	Title      string
 	Prompt     string
-	// Parent, when set, is the new thread's parent thread.
-	Parent string
+	Parent     string
 }
 
-// PlaceOf reads the project and environment of an existing thread with
-// `bb thread show`. Only those two identifiers are read.
 func (a *Adapter) PlaceOf(ctx context.Context, thread string) (Place, error) {
 	if !childIDPattern.MatchString(thread) {
 		return Place{}, errors.New("bb thread show: invalid thread id")
@@ -121,17 +89,12 @@ func (a *Adapter) PlaceOf(ctx context.Context, thread string) (Place, error) {
 	return Place{Project: resp.Thread.Project, Environment: resp.Thread.Environment}, nil
 }
 
-// ThreadInfo is what replacing a blocked child needs to know about it: where
-// it lives and which provider runs it. Nothing about its content is read.
 type ThreadInfo struct {
 	Place
-	Provider string
-	// Permission is the thread's permission mode when BB reports one.
+	Provider   string
 	Permission string
 }
 
-// InfoOf reads a thread's project, environment and provider with
-// `bb thread show`.
 func (a *Adapter) InfoOf(ctx context.Context, thread string) (ThreadInfo, error) {
 	if !childIDPattern.MatchString(thread) {
 		return ThreadInfo{}, errors.New("bb thread show: invalid thread id")
@@ -159,16 +122,12 @@ func (a *Adapter) InfoOf(ctx context.Context, thread string) (ThreadInfo, error)
 	info := ThreadInfo{Place: Place{Project: resp.Thread.Project, Environment: resp.Thread.Environment}, Provider: resp.Thread.Provider}
 	for _, m := range PermissionModes {
 		if resp.Thread.Permission == m {
-			info.Permission = m // anything else is not reported
+			info.Permission = m
 		}
 	}
 	return info, nil
 }
 
-// FindByTitle lists the threads of a place and returns the IDs of those whose
-// title is exactly title, sorted. The title is one keepgoing generated with a
-// random token, so a match is a thread keepgoing asked BB to create. An error
-// means the listing could not be trusted, which is not the same as no match.
 func (a *Adapter) FindByTitle(ctx context.Context, p Place, title string) ([]string, error) {
 	if !placeIDPattern.MatchString(p.Project) || !placeIDPattern.MatchString(p.Environment) || title == "" {
 		return nil, errors.New("bb thread list: invalid place or title")
@@ -184,7 +143,6 @@ func (a *Adapter) FindByTitle(ctx context.Context, p Place, title string) ([]str
 		ID    string  `json:"id"`
 		Title *string `json:"title"`
 	}
-	// A bare array is required: null and envelopes are not an empty listing.
 	if json.Unmarshal(out, &threads) != nil || threads == nil || len(threads) > maxListed {
 		return nil, errors.New("bb thread list: unexpected JSON")
 	}
@@ -202,16 +160,13 @@ func (a *Adapter) FindByTitle(ctx context.Context, p Place, title string) ([]str
 	return ids, nil
 }
 
-// Spawn creates one thread with `bb thread spawn`, the prompt on stdin. It
-// returns the new thread's ID. ErrSpawnRefused means the bb CLI reported
-// rejecting the invocation; ErrSpawnUncertain means a thread may exist.
 func (a *Adapter) Spawn(ctx context.Context, r SpawnRequest) (string, error) {
 	permitted := false
 	for _, m := range PermissionModes {
 		permitted = permitted || r.Permission == m
 	}
 	if !placeIDPattern.MatchString(r.Project) || !placeIDPattern.MatchString(r.Environment) || r.Provider == "" || r.Title == "" || r.Prompt == "" || !permitted {
-		return "", ErrSpawnRefused // nothing was run
+		return "", ErrSpawnRefused
 	}
 	args := []string{"thread", "spawn", "--project", r.Project, "--environment", r.Environment, "--provider", r.Provider, "--permission-mode", r.Permission, "--title", r.Title, "--prompt-file", "-", "--json"}
 	if r.Model != "" {
@@ -222,7 +177,7 @@ func (a *Adapter) Spawn(ctx context.Context, r SpawnRequest) (string, error) {
 	}
 	if r.Parent != "" {
 		if !childIDPattern.MatchString(r.Parent) {
-			return "", ErrSpawnRefused // nothing was run
+			return "", ErrSpawnRefused
 		}
 		args = append(args, "--parent-thread", r.Parent)
 	}
@@ -231,7 +186,7 @@ func (a *Adapter) Spawn(ctx context.Context, r SpawnRequest) (string, error) {
 		if invocationMistakes[code] && endedOnItsOwn(ctx, err) {
 			return "", ErrSpawnRefused
 		}
-		return "", ErrSpawnUncertain // a server error or a killed command: the thread may exist
+		return "", ErrSpawnUncertain
 	}
 	if err != nil && notStarted(err) {
 		return "", ErrSpawnNotStarted

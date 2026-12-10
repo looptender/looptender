@@ -10,8 +10,6 @@ import (
 	"time"
 )
 
-// ExecGH runs only the supplied argument vector, without a shell, with bounded
-// stdout and no stderr retention. Collect supplies the fixed read-only query.
 func ExecGH(path string) Query {
 	return func(ctx context.Context, args ...string) ([]byte, error) {
 		cmd := exec.CommandContext(ctx, path, args...)

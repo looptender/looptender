@@ -1,7 +1,3 @@
-// Package netretry reruns a network command only when it failed because
-// the network was down. A failure while the network is reachable is a real
-// failure and is returned at once, so a rejected push or merge is never
-// blindly repeated.
 package netretry
 
 import (
@@ -16,19 +12,14 @@ import (
 	"github.com/looptender/looptender/internal/envvar"
 )
 
-// ExitNetworkGone is returned when the network never came back in time.
 const ExitNetworkGone = 75
 
-// Options bound the retries.
 type Options struct {
-	MaxWait  time.Duration // total time to wait for the network
-	Attempts int           // total runs, including the first
-	// Online reports connectivity. Nil uses DefaultOnline.
-	Online func(ctx context.Context) bool
-	// Sleep waits; nil uses time.Sleep honouring ctx.
-	Sleep func(ctx context.Context, d time.Duration)
-	// Log receives progress lines; nil discards them.
-	Log func(msg string)
+	MaxWait  time.Duration
+	Attempts int
+	Online   func(ctx context.Context) bool
+	Sleep    func(ctx context.Context, d time.Duration)
+	Log      func(msg string)
 }
 
 func (o *Options) fill() {
@@ -54,10 +45,8 @@ func (o *Options) fill() {
 	}
 }
 
-// ErrNetworkGone wraps the last error when the network did not return.
 var ErrNetworkGone = errors.New("network did not return in time")
 
-// Do runs fn, retrying only while the network is down.
 func Do(ctx context.Context, opts Options, fn func() error) error {
 	opts.fill()
 	deadline := time.Now().Add(opts.MaxWait)
@@ -88,7 +77,6 @@ func Do(ctx context.Context, opts Options, fn func() error) error {
 	}
 }
 
-// Command runs argv with inherited stdio under Do and returns its exit code.
 func Command(ctx context.Context, opts Options, argv []string) int {
 	code := 0
 	err := Do(ctx, opts, func() error {
@@ -115,10 +103,6 @@ func exitCode(err error) int {
 	return 127
 }
 
-// DefaultOnline checks connectivity. LOOPTENDER_NET_PROBE, when set, is a
-// command line run by the platform's shell whose exit 0 means online; otherwise an HTTP GET to
-// LOOPTENDER_NET_PROBE_URL (default https://api.github.com/zen) must answer.
-// Both are also read under their earlier, KEEPGOING_ names.
 func DefaultOnline(ctx context.Context) bool {
 	if probe := envvar.NetProbe.Get(); probe != "" {
 		return shell(ctx, probe).Run() == nil
@@ -128,10 +112,8 @@ func DefaultOnline(ctx context.Context) bool {
 	return defaultOnline(ctx)
 }
 
-// DefaultURL is requested when nothing else is configured.
 const DefaultURL = "https://api.github.com/zen"
 
-// defaultOnline is DefaultOnline under the caller's own time limit.
 func defaultOnline(ctx context.Context) bool {
 	if probe := envvar.NetProbe.Get(); probe != "" {
 		return shell(ctx, probe).Run() == nil
@@ -143,33 +125,26 @@ func defaultOnline(ctx context.Context) bool {
 	return get(ctx, url)
 }
 
-// Probe is a connectivity check with explicit settings. Command, when set,
-// is an argv whose exit 0 means online. Otherwise URL must answer an HTTP
-// GET; any response counts, a transport error does not. With neither set it
-// is DefaultOnline, which honours the LOOPTENDER_NET_PROBE variables.
 type Probe struct {
 	URL     string
 	Command []string
 	Timeout time.Duration
 }
 
-// Online runs the check once.
 func (p Probe) Online(ctx context.Context) bool {
 	return p.Check(ctx) == Reached
 }
 
-// Finding is what one connectivity check found.
 type Finding string
 
 const (
 	Reached       Finding = "reached"
-	Unreachable   Finding = "unreachable"    // no answer: a transport error or a timeout
-	Redirected    Finding = "redirected"     // the answer sent the client elsewhere
-	SignInNeeded  Finding = "sign_in_needed" // 511 Network Authentication Required
-	CommandFailed Finding = "command_failed" // the configured command did not exit 0
+	Unreachable   Finding = "unreachable"
+	Redirected    Finding = "redirected"
+	SignInNeeded  Finding = "sign_in_needed"
+	CommandFailed Finding = "command_failed"
 )
 
-// Check runs the check once and says what it found. Only Reached is online.
 func (p Probe) Check(ctx context.Context) Finding {
 	timeout := p.Timeout
 	if timeout <= 0 {
@@ -202,20 +177,10 @@ func (p Probe) Check(ctx context.Context) Finding {
 	return fetch(ctx, url)
 }
 
-// client never follows a redirect: the redirect itself is the answer.
 var client = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
 	return http.ErrUseLastResponse
 }}
 
-// get reports whether url's target answered the request itself. Online means
-// a response that is not a redirect and not 511 Network Authentication
-// Required: whatever else the status, a server that answers shows the
-// network works. Offline means a transport error, or an answer that sends
-// the client elsewhere, which is what a captive portal gives, on the target's
-// own name or another. A TLS handshake that a gateway intercepts with a
-// certificate this machine does not trust is a transport error. A portal that
-// answers a plain http request in place, with a page of its own and an
-// ordinary status, cannot be told from the target; use https.
 func get(ctx context.Context, url string) bool {
 	return fetch(ctx, url) == Reached
 }
@@ -239,8 +204,6 @@ func fetch(ctx context.Context, url string) Finding {
 	return Reached
 }
 
-// shell runs a command line with the platform's shell. A connectivity probe
-// is a configured program: not the session the supervisor was started from.
 func shell(ctx context.Context, line string) *exec.Cmd {
 	var cmd *exec.Cmd
 	if runtime.GOOS == "windows" {

@@ -116,9 +116,6 @@ func TestQuotaCacheRejectsNoncanonicalFieldsWithoutPublication(t *testing.T) {
 	}
 }
 
-// 100 minus 95.4 is 4.599999999999994 in binary floating point; the menu and
-// `accounts usage` printed it whole. The summary keeps the real value and
-// says it with at most one decimal.
 func TestQuotaRemainingHasNoFloatingPointTail(t *testing.T) {
 	now := time.Date(2030, 3, 4, 12, 0, 0, 0, time.UTC)
 	at := now.Add(-time.Minute)

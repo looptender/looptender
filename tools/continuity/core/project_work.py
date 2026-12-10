@@ -48,7 +48,6 @@ def fenced(raw, language, limit):
 
 
 def markdown(value, language, intro):
-    # Escape backticks in JSON strings: references cannot terminate the fence.
     body = json.dumps(value, ensure_ascii=True, indent=2).replace("`", "\\u0060")
     return (intro + "\n\n```" + language + "\n" + body + "\n```\n").encode()
 
@@ -87,14 +86,9 @@ def validate(work):
     require(isinstance(work["items"], list), "items_schema")
     require(len(json.dumps(work, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) <= WORK_LIMIT, "input_bound")
     projected = inventory(work)
-    # Reuse coverage's exact row/source/edge schemas. Placeholders are ONLY for
-    # validation of nullable metadata, never exported or passed to projection.
     projected["binding"] = work["binding"] or {k: 1 if k in {"generation", "goalRevision"} else "unavailable" for k in coverage.BINDING}
     projected["assignmentRecord"] = work["assignmentRecord"] or "unavailable"
     projected["assignmentRevision"] = work["assignmentRevision"] or 1
-    # Validate shared metadata once. Local work IDs/edges are byte-bounded, not
-    # count-bounded; coverage's source/row schemas are reused without projecting
-    # any subset. These schema-only copies never become runtime evidence.
     require(isinstance(projected["workSources"], list), "source_schema")
     metadata = dict(projected, items=[], workSources=[])
     for src in projected["workSources"]:
@@ -112,8 +106,6 @@ def validate(work):
         require(coverage.keys(row["personGate"], "state refs"), "gate_schema")
         require(row["acceptance"] is None or coverage.keys(row["acceptance"], "accepted itemRevision workSourceRevision workSourceDigest evidenceRefs"), "acceptance_schema")
         require(all(local_refs(value, required) for value, required in reference_lists(row)), "work_item_refs")
-        # Only this deep-copied schema-validation view uses placeholders. Never
-        # export it, retain it in a checkpoint, or send it to runtime projection.
         out["scopeRefs"] = ["unavailable"]
         out["waitRefs"] = []
         out["authorization"]["refs"] = []
@@ -276,7 +268,6 @@ def reconcile(work, work_sha, pins, context=None, assignments=None, previous=Non
             if state != "current":
                 finding(state, source["id"], "reconcile_and_repin_existing_source_without_inventing_authority", True)
 
-    # Local acceptance is explicitly mapped declaration, not completion proof.
     def accepted(row):
         a, src = row["acceptance"], row["workSource"]
         return bool(row["state"] == "closed" and a and a["accepted"] and source_ready(row, sources, pins) and a["itemRevision"] == row["revision"] and a["workSourceRevision"] == src["revision"] and a["workSourceDigest"] == src["sha256"])
@@ -334,8 +325,6 @@ def reconcile(work, work_sha, pins, context=None, assignments=None, previous=Non
         findings.extend(bridge["findings"])
         missing.extend(bridge["missingInputs"])
         by_id = {r["id"]: r for r in bridge["items"]}
-        # Existing coverage already validates record identity, handoff revision,
-        # acknowledgement, lane state and complete outcome before this finding.
         for key, row in rows.items():
             out = by_id[key]
             if row["assignment"] and (out["disposition"] in {"independent_open", "dependency_waiting", "person_gated", "declared_external_wait"} or out["reason"] == "item_acceptance_unavailable"):
@@ -355,8 +344,6 @@ def reconcile(work, work_sha, pins, context=None, assignments=None, previous=Non
 def safe_path(path):
     path = Path(path)
     require(path.is_absolute() and ".." not in path.parts, "absolute_safe_path_required")
-    # Reject symlinked parent components too. A hostile rename after validation
-    # remains outside the cooperative single-editor boundary.
     for parent in path.parents:
         require(stat.S_ISDIR(parent.lstat().st_mode), "non_symlink_directory_required")
     return path
@@ -393,8 +380,6 @@ def inspect(path, context_path=None, assignments_path=None, previous_path=None, 
 
 
 def exclusive(path, raw):
-    # Publish a complete regular file without replacing any destination. A
-    # same-directory hard link avoids a partial first WORK/checkpoint on crash.
     name = None
     try:
         with tempfile.NamedTemporaryFile(dir=Path(path).parent, prefix=".project-work-", delete=False) as stream:
@@ -513,8 +498,6 @@ def main(argv=None):
                 require(len(saved) <= CHECKPOINT_LIMIT, "checkpoint_bound")
                 result["checkpointSha256"] = save_checkpoint(args.output, saved, args.expect_previous)
         print(json.dumps(result, sort_keys=True))
-        # A valid local report is useful even when captures are unavailable.
-        # Check exits 1 for reconciliation/unknowns, never a completion signal.
         return 1 if args.command == "check" and (result["findings"] or result["missingInputs"]) else 0
     except (Refused, OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError, UnicodeError) as error:
         print(json.dumps({"version": 1, "verdict": "cannot_assess", "objectiveComplete": False, "reason": str(error) if isinstance(error, Refused) else "input_or_output_unavailable", "autoAction": "none"}))

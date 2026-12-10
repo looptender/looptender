@@ -8,7 +8,6 @@ func TestDisplayNameFromTitleDropsOnlyTrailingRouteQualifiers(t *testing.T) {
 		title, want string
 		trim        bool
 	}{
-		// Trailing qualifiers made of route words: dropped whole.
 		{"Example coordinator · Sonnet medium", "Example coordinator", true},
 		{"Example coordinator (Claude 4)", "Example coordinator", true},
 		{"Review PR 478 - Opus 4.5 xhigh", "Review PR 478", true},
@@ -18,7 +17,6 @@ func TestDisplayNameFromTitleDropsOnlyTrailingRouteQualifiers(t *testing.T) {
 		{"Docs refresh · Harbor", "Docs refresh", true},
 		{"Coordinator · 4th conversation", "Coordinator", true},
 		{"Coordinator · Opus (Claude 4)", "Coordinator", true},
-		// Titles that must not change.
 		{"example · widget coordinator (2) (retired, see successor)", "example · widget coordinator (2) (retired, see successor)", false},
 		{"example · settings review (advice) (successor of thr_example000)", "example · settings review (advice) (successor of thr_example000)", false},
 		{"example coordinator · Harbor (retired, see successor)", "example coordinator · Harbor (retired, see successor)", false},
@@ -37,7 +35,6 @@ func TestDisplayNameFromTitleDropsOnlyTrailingRouteQualifiers(t *testing.T) {
 		{"Plan v2", "Plan v2", false},
 		{"Release plan · v2", "Release plan · v2", false},
 		{"example coordinator claude 4", "example coordinator claude 4", false},
-		// Nothing usable left: the title as it is, never the slug.
 		{"Sonnet", "Sonnet", false},
 		{"(Claude 4)", "(Claude 4)", false},
 	} {

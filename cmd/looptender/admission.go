@@ -14,7 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/supervise"
 )
 
-// admissionReport is what admission check prints with --json.
 type admissionReport struct {
 	Admitted bool    `json:"admitted"`
 	Unknown  bool    `json:"unknown,omitempty"`
@@ -29,9 +28,6 @@ type admissionReport struct {
 	Fixed    string  `json:"fixed,omitempty"`
 }
 
-// admissionCommand: `admission check` applies the rule every loop's checks
-// apply, for an agent, a script or a scheduled job that is about to start
-// heavy or provider work. It reads and changes nothing else.
 func admissionCommand(e env, args []string) int {
 	if len(args) == 0 || args[0] != "check" {
 		e.errf("usage: looptender admission check [--json]")
@@ -77,7 +73,6 @@ func admissionCommand(e env, args []string) int {
 	return exitOK
 }
 
-// admissionLine is status's line while the loop's checks defer new work.
 func admissionLine(d *state.Deferral) string {
 	if d == nil {
 		return ""
@@ -86,9 +81,6 @@ func admissionLine(d *state.Deferral) string {
 		d.Since.Local().Format("15:04"), d.CheckedAt.Local().Format("15:04"), strings.TrimPrefix(d.Reason, "deferred: "), decide.AdmissionSuffix)
 }
 
-// loopDeferral is the loop's recorded deferral, only while the loop would
-// otherwise run: a pause, a stop or a hold says more, and a check that stops
-// there leaves the record as it was.
 func loopDeferral(stateDir string, ctl control.File) *state.Deferral {
 	if !ctl.Enabled || ctl.Paused || ctl.Stop || ctl.AwaitingUser || ctl.Completed || ctl.SupersededBy != "" {
 		return nil

@@ -6,8 +6,6 @@ import (
 	"github.com/looptender/looptender/internal/timing"
 )
 
-// Every reason a timing move can carry, and the return when a step leaves
-// the configuration, is kept in the decision record, never "unavailable".
 func TestTimingMoveReasonsAreKept(t *testing.T) {
 	for _, reason := range append(append([]string{}, timing.MoveReasons...), "left_configuration") {
 		var d Decisions

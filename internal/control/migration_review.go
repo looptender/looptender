@@ -80,8 +80,6 @@ type MigrationRevision struct {
 	Observation MigrationObservation `json:"observation"`
 }
 
-// MigrationReview is an explicit descriptive checklist, never supervisor authority
-// or proof of migration execution. Only its dedicated command reads its content.
 type MigrationReview struct {
 	Version   int                 `json:"version"`
 	ID        string              `json:"id"`
@@ -162,8 +160,6 @@ func ParseMigrationPlan(b []byte) (MigrationPlan, error) {
 	return p, nil
 }
 
-// ReadMigrationFile rejects symlinks/nonregular files and verifies the opened
-// handle against the initial observation. Diagnostics never include input text.
 func ReadMigrationFile(path string, limit int) ([]byte, error) {
 	info, err := snapshot.LstatRecord(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > int64(limit) {
@@ -241,9 +237,6 @@ func LoadMigrationReview(dir string) (*MigrationReview, error) {
 	return &g, nil
 }
 
-// WriteMigrationReview requires both loop tick locks. The short control lock
-// checks the destination's existing ownership. Neither controls nor other loop
-// records are written. verify rechecks captured local evidence before publication.
 func WriteMigrationReview(dir, caller string, source, successor MigrationIdentity, r MigrationRevision, id string, revision uint64, verify func() error) (*MigrationReview, error) {
 	if !validMigrationIdentity(source) || !validMigrationIdentity(successor) || source.StateDir == successor.StateDir || dir != successor.StateDir || !validMigrationRevision(r) || r.Observation.Source.Thread != source.Thread || r.Observation.Successor.Thread != successor.Thread {
 		return nil, ErrMigrationReview
@@ -318,7 +311,6 @@ func WriteMigrationReview(dir, caller string, source, successor MigrationIdentit
 	return g, nil
 }
 
-// The same retention rule applies to writes and all persisted transitions.
 func retainsMigrationAssignments(before, after MigrationPlan) bool {
 	current := map[string]bool{}
 	for _, a := range after.Assignments {

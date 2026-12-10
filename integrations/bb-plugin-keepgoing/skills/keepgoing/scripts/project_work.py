@@ -2,7 +2,6 @@
 """Compatibility entrypoint for the canonical Looptender continuity package."""
 import sys
 sys.dont_write_bytecode = True
-# Select the neighboring bootstrap by filename, without changing module caches.
 import importlib.util as _continuity_util
 import json as _continuity_json
 from pathlib import Path as _ContinuityPath
@@ -21,5 +20,4 @@ load = _bootstrap.bind(__file__)
 _impl = load("project_work")
 if __name__ == "__main__":
     raise SystemExit(_impl.main())
-# Preserve module identity, including callers that patch helpers in tests.
 sys.modules[__name__] = _impl

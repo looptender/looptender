@@ -20,9 +20,6 @@ ROOT = Path(__file__).resolve().parents[2]
 PLUGIN = ROOT / 'integrations/bb-plugin-keepgoing'
 SCRIPTS = PLUGIN / 'skills/keepgoing/scripts'
 
-# Runs before the inspected program imports its helpers. An attempted command,
-# network operation or filesystem mutation fails the test, even if caught by
-# the helper's ordinary unavailable-input handling.
 TRAP_RUNNER = r'''
 import os, runpy, sys
 violations = []
@@ -52,7 +49,6 @@ assert 'coordinator' not in sys.modules and 'coordinator_state' not in sys.modul
 raise SystemExit(code)
 '''
 
-# Keep the same operation/import traps active while exercising import caches.
 PRELOAD_RUNNER = TRAP_RUNNER.split('entry = sys.argv[1]')[0] + r'''
 import importlib
 from pathlib import Path
@@ -96,8 +92,6 @@ assert 'coordinator' not in sys.modules and 'coordinator_state' not in sys.modul
 raise SystemExit(code)
 '''
 
-# Adapter imports are explicit in this matrix; command/network/write traps
-# remain active. Ordinary inspection retains the stricter import trap above.
 BOOTSTRAP_RUNNER = TRAP_RUNNER.split('entry = sys.argv[1]')[0].replace(
     "forbidden |= args[0] in {'coordinator', 'coordinator_state'}", 'forbidden |= False').replace(
     'sys.addaudithook(audit)', '') + r'''
@@ -168,11 +162,9 @@ class ExtractionTests(unittest.TestCase):
         self.i, self.c, self.r = register(self.root)
         self.path = self.root / 'WORK.md'
         self.save(self.path, work.markdown(self.i, 'looptender-work', '# Fictional work'))
-        # Copy only the source tool: no plugin, BB installation or database.
         self.source = self.root / 'standalone/tools/continuity'
         shutil.copytree(ROOT / 'tools/continuity', self.source,
                         ignore=shutil.ignore_patterns('__pycache__'))
-        # Copy the distributed skill scripts, with no repository above them.
         self.skill = self.root / 'isolated-skill/scripts'
         shutil.copytree(SCRIPTS, self.skill, ignore=shutil.ignore_patterns('__pycache__'))
         asset = (PLUGIN / 'continuity-host-inspector-asset.ts').read_text()
@@ -240,7 +232,6 @@ class ExtractionTests(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertEqual(report['itemCount'], 3)
         self.assertNotIn('items', report)
-        # Empty scope remains unavailable, even with scopeComplete declared.
         self.i = work.template('example-empty')
         self.i['scopeComplete'] = True
         self.save(self.path, work.markdown(self.i, 'looptender-work', '# Empty declaration'))
@@ -362,8 +353,6 @@ class ExtractionTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 1)
                 self.assertEqual(json.loads(result.stdout)['reason'], 'continuity_core_unavailable')
                 self.assertEqual(result.stderr, '')
-        # A checkout entrypoint cannot silently use source if its distribution
-        # artifact is bad either: exercise an isolated copy with a tools tree.
         shutil.copytree(ROOT / 'tools/continuity', self.root / 'tools/continuity')
         self.save(archive, b'bad archive')
         result = self.run_entry(self.skill / 'project_work.py', ['check'], ['--work', self.path])
@@ -428,8 +417,6 @@ class ExtractionTests(unittest.TestCase):
                     self.assert_unavailable(self.preload(self.source.parent, target, 'foreign'))
         self.assertEqual(archive.read_bytes(), packaged)
         source.write_text(original)
-        # The same valid WORK still produces the complete archive report in a
-        # fresh process, rather than the drifted source's input_bound result.
         _, report = self.parity('--private')
         self.assertEqual(report['verdict'], 'reconciliation_required')
         self.assertEqual(len(report['items']), 3)
@@ -494,8 +481,6 @@ class ExtractionTests(unittest.TestCase):
             for preload in ('_continuity', *COMPATIBILITY_ENTRIES):
                 with self.subTest(entry=entry, preload=preload):
                     self.assertEqual(self.bootstrap_entry(self.skill, preload, entry, 'positive'), expected)
-            # A foreign directory first on sys.path must not select its adapters
-            # or bootstrap when the invoked entrypoint belongs to this skill.
             self.assertEqual(self.bootstrap_entry(other, 'none', entry, 'positive'), expected)
 
     def test_cached_same_directory_modules_do_not_hide_damaged_packaging(self):
@@ -504,8 +489,6 @@ class ExtractionTests(unittest.TestCase):
         for state in ('missing', 'corrupt'):
             if state == 'missing': archive.unlink()
             else: archive.write_bytes(b'fictional corrupt archive')
-            # The bootstrap alone loads without reading the ZIP. Each entrypoint
-            # must still validate its own ZIP before using any dependent import.
             for entry in COMPATIBILITY_ENTRIES:
                 self.assert_unavailable(self.bootstrap_entry(self.skill, '_continuity', entry, 'negative'))
         archive.write_bytes(original)
@@ -522,7 +505,6 @@ class ExtractionTests(unittest.TestCase):
                 self.assert_unavailable(self.bootstrap_entry(self.skill, 'none', entry, 'negative'))
 
     def test_distinct_generated_artifact_identities_do_not_mix(self):
-        # Create a second independently valid artifact, solely in the fixture.
         repo = self.root / 'different-repo'
         plugin = repo / 'integrations/bb-plugin-keepgoing'
         target = plugin / 'skills/keepgoing/scripts'
@@ -551,9 +533,6 @@ class ExtractionTests(unittest.TestCase):
         self.skill = ordinary
 
     def test_bb_adapter_preserves_its_own_file_hash_deadline(self):
-        # Importing the optional adapter here is explicit; inspection subprocesses
-        # above reject this import. The extracted reader must honor the adapter's
-        # operation budget without coupling it to an earlier inspection's budget.
         import coordinator
         source = self.root / 'ROADMAP.md'
         with patch.object(coordinator, 'OPERATION_END', 0):

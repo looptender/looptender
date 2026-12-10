@@ -11,8 +11,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// The runner fixtures prove real Start/delivery with this ordinary cleanup
-// outcome. Here the actual supervisor reader must retain receipt/caps/spacing.
 func TestCursorCleanupFailureRetainsSpentAttempt(t *testing.T) {
 	for _, message := range []string{"cursor: turn started; coordination cleanup could not be fully verified", "cursor: launch outcome is unknown; coordination cleanup could not be fully verified"} {
 		t.Run(message, func(t *testing.T) {

@@ -44,8 +44,6 @@ func pinSession(t *testing.T, available bool) {
 	t.Cleanup(func() { hostcheck.PinForTests(hostcheck.Fixed()) })
 }
 
-// A wait sends nothing until its condition holds, then carries on by
-// itself: the control record is again exactly what it was before.
 func TestWaitForATimeCarriesOnByItself(t *testing.T) {
 	f := newFixture(t)
 	if code, _, errs := f.run("enable"); code != exitOK {
@@ -82,9 +80,6 @@ func TestWaitForATimeCarriesOnByItself(t *testing.T) {
 	}
 }
 
-// A person's hold under a wait stays when the wait ends; a wait past its
-// time becomes an ordinary await-user with its reason; a person changing
-// the control record ends the wait as a wait.
 func TestWaitKeepsAPersonsHoldExpiresAndYieldsToAPerson(t *testing.T) {
 	f := newFixture(t)
 	for _, args := range [][]string{{"enable"}, {"await-user", "--note", "fictional question for a person"}} {
@@ -92,7 +87,6 @@ func TestWaitKeepsAPersonsHoldExpiresAndYieldsToAPerson(t *testing.T) {
 			t.Fatal(errs)
 		}
 	}
-	// A wait on top of a hold someone set is refused: it could not end it.
 	pinSession(t, true)
 	if code, _, errs := f.run("wait", "--until", "host-session"); code != exitFailed || !strings.Contains(errs, "already awaiting user, and a wait does not end a hold someone set") {
 		t.Fatalf("wait over a person's hold: %d %s", code, errs)
@@ -171,9 +165,6 @@ func TestWaitRefusals(t *testing.T) {
 	}
 }
 
-// A build from before waits reads the hold as an ordinary await-user and
-// sends nothing; when it resumes the loop, the wait is dropped, never
-// restored over that resume.
 func TestOlderBuildSeesAWaitAsAHold(t *testing.T) {
 	f := newFixture(t)
 	if code, _, errs := f.run("enable"); code != exitOK {
@@ -203,7 +194,6 @@ func TestOlderBuildSeesAWaitAsAHold(t *testing.T) {
 	}
 }
 
-// The page and the list: a wait needs nobody and has its own kind.
 func TestDockShowsAWaitAsItsOwnState(t *testing.T) {
 	in := dockEvidence{controls: &clientControls{Enabled: true, AwaitingUser: true}}.input()
 	in.Client.Snapshot.Wait = &waitView{Until: "host-session", Since: dockNow.Add(-time.Hour), Text: "waiting for the login session"}
@@ -227,8 +217,6 @@ func ownedFixture(t *testing.T) *fixture {
 	return f
 }
 
-// The owner thread takes back the question it set, and the history and
-// status say the session withdrew it.
 func TestOwnerThreadWithdrawsItsOwnQuestion(t *testing.T) {
 	f := ownedFixture(t)
 	before := ctlOf(t, f)
@@ -253,14 +241,11 @@ func TestOwnerThreadWithdrawsItsOwnQuestion(t *testing.T) {
 	if last.ControlChange == nil || last.ControlChange.Operation != "await-user_withdrawn" || last.ControlChange.Caller != "owner_thread" {
 		t.Fatalf("journal: %+v", last.ControlChange)
 	}
-	// Once only.
 	if code, _, _ := f.run("await-user", "--withdraw", "--note", "again"); code != exitFailed {
 		t.Fatal("withdrew twice")
 	}
 }
 
-// Withdrawing an obsolete approval question is not a general resume, even when
-// independent work remains. Restore every underlying gate and retained receipt.
 func TestOwnerQuestionWithdrawalPreservesUnderlyingControls(t *testing.T) {
 	for _, kind := range []string{"disabled", "paused", "stop", "completed", "person-question", "combined"} {
 		t.Run(kind, func(t *testing.T) {
@@ -345,8 +330,6 @@ func TestOwnerQuestionWithdrawalRefusesChangedCompletionAndOwner(t *testing.T) {
 	}
 }
 
-// A person's hold can never become the session's to withdraw: re-running
-// await-user on top of it and withdrawing leaves the person's hold.
 func TestWithdrawCannotLaunderAPersonsHold(t *testing.T) {
 	f := ownedFixture(t)
 	t.Setenv("BB_THREAD_ID", "")
@@ -369,7 +352,6 @@ func TestWithdrawCannotLaunderAPersonsHold(t *testing.T) {
 }
 
 func TestWithdrawRefusals(t *testing.T) {
-	// A change by anyone since.
 	f := ownedFixture(t)
 	if code, _, errs := f.run("await-user", "--note", "q"); code != exitOK {
 		t.Fatal(errs)
@@ -382,7 +364,6 @@ func TestWithdrawRefusals(t *testing.T) {
 	if code, _, errs := f.run("await-user", "--withdraw", "--note", "x"); code != exitFailed || !strings.Contains(errs, "changed after the question was set") {
 		t.Fatalf("after a person's pause: %d %s", code, errs)
 	}
-	// Another thread.
 	g := ownedFixture(t)
 	if code, _, errs := g.run("await-user", "--note", "q"); code != exitOK {
 		t.Fatal(errs)
@@ -391,7 +372,6 @@ func TestWithdrawRefusals(t *testing.T) {
 	if code, _, errs := g.run("await-user", "--withdraw", "--note", "x"); code != exitFailed || !strings.Contains(errs, "only the thread that set the question") {
 		t.Fatalf("another thread: %d %s", code, errs)
 	}
-	// History that no longer shows it.
 	t.Setenv("BB_THREAD_ID", "thr_exampleowner")
 	if err := os.Remove(filepath.Join(archiveFixtureDir(t, g), incident.FileName)); err != nil {
 		t.Fatal(err)
@@ -399,7 +379,6 @@ func TestWithdrawRefusals(t *testing.T) {
 	if code, _, errs := g.run("await-user", "--withdraw", "--note", "x"); code != exitFailed || !strings.Contains(errs, "history") {
 		t.Fatalf("no history: %d %s", code, errs)
 	}
-	// Archived.
 	k := ownedFixture(t)
 	if code, _, errs := k.run("await-user", "--note", "q"); code != exitOK {
 		t.Fatal(errs)
@@ -412,8 +391,6 @@ func TestWithdrawRefusals(t *testing.T) {
 	}
 }
 
-// A wait.json no wait made (copied from control.json, with its time
-// passed) clears nothing: the history must show the wait.
 func TestForgedWaitRecordClearsNothing(t *testing.T) {
 	f := newFixture(t)
 	for _, args := range [][]string{{"enable"}, {"await-user", "--note", "a person's fictional question"}} {
@@ -435,7 +412,6 @@ func TestForgedWaitRecordClearsNothing(t *testing.T) {
 	if h, _ := control.LoadSelfHold(dir, control.WaitFileName); h != nil {
 		t.Fatal("forged wait kept")
 	}
-	// One already past its time does not rewrite the note either.
 	cur = ctlOf(t, f)
 	if err := control.SaveSelfHold(dir, control.WaitFileName, control.SelfHold{Caller: "terminal", SetAt: past, Until: "host-session", ExpiresAt: &past, After: cur}); err != nil {
 		t.Fatal(err)
@@ -449,9 +425,6 @@ func TestForgedWaitRecordClearsNothing(t *testing.T) {
 	}
 }
 
-// The journal is the source of who set the hold: a later control record
-// in the history (here a person's, with the record itself unchanged) means
-// the question is no longer the thread's own last change.
 func TestWithdrawNeedsTheHistoryToShowTheThreadsQuestion(t *testing.T) {
 	f := ownedFixture(t)
 	if code, _, errs := f.run("await-user", "--note", "q"); code != exitOK {

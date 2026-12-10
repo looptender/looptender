@@ -19,19 +19,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// presenceHelperCDHashes pins the helper this build trusts: comma-separated
-// code directory hashes (CDHash, 40 lowercase hex), one per architecture
-// slice, set at build time with
-//
-//	-ldflags "-X main.presenceHelperCDHashes=<hash>[,<hash>]"
-//
-// Empty, which is every build that does not ship the helper, means no
-// presence check and every grant refused. It is not read from the
-// environment, a flag or configuration.
 var presenceHelperCDHashes string
 
-// presenceHelperName is the helper's file name, beside the looptender
-// executable (after resolving symlinks to that executable).
 const presenceHelperName = "looptender-presence"
 
 func platformPresence() presenceChecker {
@@ -53,8 +42,6 @@ func presenceHelperBeside() (string, error) {
 	return filepath.Join(filepath.Dir(self), presenceHelperName), nil
 }
 
-// helperPresence runs the signed helper and verifies the running code
-// before it is told anything.
 type helperPresence struct {
 	pins   []string
 	locate func() (string, error)
@@ -79,9 +66,6 @@ func (h helperPresence) Ask(ctx context.Context, req presenceRequest) (presenceR
 	return runPresenceHelper(ctx, path, h.pins, req)
 }
 
-// checkPresenceHelperFile is a quick screen with a clear message. It is not
-// the trust decision: a same-user process can replace the file after this
-// check, which is why runPresenceHelper verifies the code that actually runs.
 func checkPresenceHelperFile(path string) error {
 	fi, err := os.Lstat(path)
 	switch {
@@ -100,17 +84,14 @@ func checkPresenceHelperFile(path string) error {
 	return nil
 }
 
-// errPresenceHelperUntrusted: the code that started is not the pinned helper.
 var errPresenceHelperUntrusted = errors.New("the presence helper beside looptender is not the one this build pins")
 
-// Code-signing operations (sys/codesign.h). csops on a pid reports the
-// kernel's view of the code that process runs.
 const (
 	csopsStatus  = 0
 	csopsCDHash  = 5
 	csValid      = 0x00000001
-	csHard       = 0x00000100 // invalid pages are not loaded
-	csKill       = 0x00000200 // the process is killed if it becomes invalid
+	csHard       = 0x00000100
+	csKill       = 0x00000200
 	csRuntime    = 0x00010000
 	cdhashLength = 20
 )
@@ -122,10 +103,6 @@ func csops(pid, op int, buf unsafe.Pointer, size uintptr) error {
 	return nil
 }
 
-// verifyRunningHelper checks the stopped process: a valid signature with
-// the hardened runtime, hard and kill flags (a page that fails validation
-// after this check kills the helper rather than running unsigned code), and
-// a CDHash this build pins.
 func verifyRunningHelper(pid int, pins []string) error {
 	var status uint32
 	if err := csops(pid, csopsStatus, unsafe.Pointer(&status), unsafe.Sizeof(status)); err != nil {
@@ -144,12 +121,6 @@ func verifyRunningHelper(pid int, pins []string) error {
 	return nil
 }
 
-// runPresenceHelper starts the helper traced, so the kernel stops it at its
-// first instruction after exec, before any of its code runs. While it is
-// stopped, the code it will run is checked against the pins; only then is
-// it released and sent the request with the one-time key. A process that
-// is not the pinned helper is killed without having run, so it cannot fork
-// a copy that keeps the pipes, and never sees the key.
 func runPresenceHelper(ctx context.Context, path string, pins []string, req presenceRequest) (presenceReply, error) {
 	line, err := json.Marshal(req)
 	if err != nil {
@@ -169,25 +140,17 @@ func runPresenceHelper(ctx context.Context, path string, pins []string, req pres
 	if err := presenceScreen(ctx, path, pins); err != nil {
 		return presenceReply{}, err
 	}
-	// Start waits for exec to finish. A traced child whose image the kernel
-	// refuses during exec can leave it waiting; bound that by the request's
-	// deadline. Such a start can only fail: it never yields a reply.
 	started := make(chan error, 1)
 	go func() { started <- cmd.Start() }()
 	select {
 	case err := <-started:
 		if err != nil {
-			// A sandbox that refuses process tracing lands here: no check
-			// without verification.
 			return presenceReply{}, &presenceUnavailable{"the presence helper could not be started under verification"}
 		}
 	case <-ctx.Done():
 		return presenceReply{}, fmt.Errorf("%w (it did not start)", errPresenceHelperUntrusted)
 	}
 	pid := cmd.Process.Pid
-	// stop ends a helper still stopped under trace. A traced, stopped
-	// process does not act on SIGKILL until resumed, and resuming would let
-	// unverified code run, so it is killed through the trace (PT_KILL).
 	stop := func() {
 		_ = stdin.Close()
 		_, _, _ = unix.Syscall6(unix.SYS_PTRACE, unix.PT_KILL, uintptr(pid), 0, 0, 0, 0)
@@ -209,7 +172,6 @@ func runPresenceHelper(ctx context.Context, path string, pins []string, req pres
 		stop()
 		return presenceReply{}, err
 	}
-	// PT_DETACH with address 1 resumes where it stopped, with no signal.
 	if _, _, e := unix.Syscall6(unix.SYS_PTRACE, unix.PT_DETACH, uintptr(pid), 1, 0, 0, 0); e != 0 {
 		stop()
 		return presenceReply{}, fmt.Errorf("presence helper could not be released: %v", e)
@@ -229,22 +191,31 @@ func runPresenceHelper(ctx context.Context, path string, pins []string, req pres
 		<-done
 		return presenceReply{}, ctx.Err()
 	case err := <-done:
-		if err != nil || out.over {
+		if out.over {
 			return presenceReply{}, errPresenceMalformed
 		}
+		exitCode := 0
+		if err != nil {
+			var exitErr *exec.ExitError
+			if !errors.As(err, &exitErr) {
+				return presenceReply{}, errPresenceMalformed
+			}
+			exitCode = exitErr.ExitCode()
+		}
+		reply, derr := decodePresenceReply(bytes.TrimSpace(out.Bytes()))
+		if derr != nil {
+			return presenceReply{}, errPresenceMalformed
+		}
+		wantCode, ok := presenceExitCodeForOutcome(reply.Outcome)
+		if !ok || wantCode != exitCode {
+			return presenceReply{}, errPresenceMalformed
+		}
+		return reply, nil
 	}
-	return decodePresenceReply(bytes.TrimSpace(out.Bytes()))
 }
 
-// presenceScreen is replaced only by a test that models a file swapped
-// after the screen.
 var presenceScreen = screenPresenceHelper
 
-// screenPresenceHelper asks the system's codesign (SIP-protected, at a
-// fixed path) whether the file's signature is intact and its CDHash pinned.
-// It gives a clear refusal for a replaced or edited helper before anything
-// runs. It is a screen, not the trust decision: the file can change after
-// it, so the running process is checked again while stopped at exec.
 func screenPresenceHelper(ctx context.Context, path string, pins []string) error {
 	req := "="
 	for i, p := range pins {
@@ -261,7 +232,6 @@ func screenPresenceHelper(ctx context.Context, path string, pins []string) error
 	return nil
 }
 
-// boundedBuffer keeps at most max bytes and notes an overflow.
 type boundedBuffer struct {
 	bytes.Buffer
 	max  int

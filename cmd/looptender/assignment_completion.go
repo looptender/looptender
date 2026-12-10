@@ -34,8 +34,6 @@ type completionSnapshot struct {
 	record      *control.AssignmentRecord
 }
 
-// This fixed flat input rejects duplicate keys as well as unknown/null/missing
-// fields. Private goal and assignment refs are never read or echoed.
 func parseCompletion(raw []byte) (completionDeclaration, error) {
 	var out completionDeclaration
 	d := json.NewDecoder(bytes.NewReader(raw))
@@ -88,7 +86,6 @@ func completionCommand(e env, cfg *config.Config, note, file string) int {
 		e.errf("%v", errCompletion)
 		return exitUsage
 	}
-	// Never let an input be a runtime/config/progress record.
 	path, err := canonicalFuturePath(file)
 	if err != nil || path == cfg.Path() || pathWithin(cfg.Loop.StateDir, path) {
 		e.errf("%v", errCompletion)
@@ -109,8 +106,6 @@ func completionCommand(e env, cfg *config.Config, note, file string) int {
 	return controlCmd(e, cfg, "complete", note)
 }
 
-// Missing diagnostic state is the documented initial primary. An existing
-// record must be a bounded regular JSON object; null/damage is not primary.
 func completionPrimary(dir string) bool {
 	path := filepath.Join(dir, state.FileName)
 	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
@@ -131,8 +126,6 @@ func completionBinding(cfg *config.Config, c control.File, d completionDeclarati
 	if control.CheckTransferReady(c) != nil || control.CheckOwner(c, os.Getenv("BB_THREAD_ID"), false) != nil {
 		return control.AssignmentBinding{}, errCompletion
 	}
-	// Completion is not a substitute for a forbidden self-resume. It clears
-	// AwaitingUser in the existing control action, so enforce the same boundary.
 	if c.AwaitingUser && checkHoldClearer(cfg, os.Getenv("BB_THREAD_ID")) != nil {
 		return control.AssignmentBinding{}, errCompletion
 	}
@@ -143,8 +136,6 @@ func completionBinding(cfg *config.Config, c control.File, d completionDeclarati
 	return b, nil
 }
 
-// Called under tick.lock before taking control.lock. No model/turn/probe or
-// transcript queries; the complete structured metadata read has a 20s ceiling.
 func prepareCompletion(e env, cfg *config.Config) (*completionSnapshot, error) {
 	return prepareCompletionWith(e, cfg, doctorExecLimit(inventoryListLimit))
 }
@@ -177,8 +168,6 @@ func prepareCompletionWith(e env, cfg *config.Config, run doctorRun) (*completio
 			return nil, errCompletion
 		}
 	}
-	// Detect child-set/status changes during interaction checks without writing
-	// a new review or dropping absent historical completed rows.
 	last := assignmentInventory(ctx, cfg.Loop.BB.CLI, b.Coordinator, run)
 	if ctx.Err() != nil || last.Coverage != "observed_direct_children" || !reflect.DeepEqual(last.Lanes, inv.Lanes) {
 		return nil, errCompletion
@@ -204,7 +193,6 @@ func completionInteractions(ctx context.Context, cli, id string, run doctorRun) 
 	return true
 }
 
-// Called inside the existing control mutation lock after the external scan.
 func (s *completionSnapshot) check(cfg *config.Config, c control.File) error {
 	if s == nil || checkTransferSources(cfg, false) != nil {
 		return errCompletion

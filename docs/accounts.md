@@ -26,8 +26,8 @@ before you click (`Full mode`, `Controls mode`, `Read-only mode`, or
 `Read-only dock`), keeps explanatory help and manual check commands folded, and
 separates per-card secondary identity/model details behind disclosure. In
 controls or read-only modes, unavailable sign-in and selection-review actions
-offer an explicit guidance panel naming macOS menu entry (**Open Management
-Panel…** or **Manage Account in Panel…**) and terminal restart commands rather
+offer an explicit guidance panel naming the macOS account submenu entry
+(**Manage Account in Panel…**) and terminal restart commands rather
 than dead-end action buttons. Sign-in actions and non-full guidance also render
 independently alongside any retained active, ended, or rejected historical quota
 without discarding cached readings or provenance. In v0.4.0, the panel and menu can service explicitly enabled
@@ -716,9 +716,9 @@ and authentication mode: inherited authentication may differ from a terminal,
 and this action does not verify account identity. Confirmation clears prior
 login/plan observations and invalidates prior quota. It makes no provider call,
 changes no login/default or loop control, and does not refresh quota. Review
-**Refresh subscription quota…** separately afterward. The native menu directs
-you to Accounts through **Open looptender Panel**; it cannot revise a
-selection itself. Read-only panels offer guidance without a write action.
+**Refresh subscription quota…** separately afterward. The native menu opens
+Studio with changes allowed through **Open Studio** (or an account submenu's
+**Manage Account in Panel…**); it cannot revise a selection itself. Read-only panels offer guidance without a write action.
 
 The single-use review pins the current revision, startup caller, effective
 context and native path identities. Drift, a concurrent check/refresh, expiry or

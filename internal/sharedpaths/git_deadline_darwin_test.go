@@ -7,9 +7,6 @@ import (
 	"time"
 )
 
-// Exercise the same outer fence used by runOwned, without launching a process.
-// The callback represents event drain/reap and runs deferred closures before
-// returning, just as runOwnedCommand does. Native OS settlement is separate.
 func TestSharedPathsCommandDeadlineThroughClosure(t *testing.T) {
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for _, stage := range []string{"event-drain", "reap", "pipe-close", "kqueue-close"} {

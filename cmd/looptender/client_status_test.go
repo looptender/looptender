@@ -42,7 +42,6 @@ func TestClientStatusMissingRecordsDoNotCreateOrContact(t *testing.T) {
 	if _, err := os.Stat(entry.StateDir); !os.IsNotExist(err) {
 		t.Fatal("read created runtime directory")
 	}
-	// Config points to a nonexistent provider CLI and task file. Neither is needed.
 	if r.Snapshot.Target.BBThread != "thr_example" || r.Snapshot.Target.IdentityEvidence != "configuration_only" {
 		t.Fatal(r.Snapshot.Target)
 	}
@@ -314,7 +313,6 @@ func TestClientStatusCarriesTheTargetsProviderAndAMove(t *testing.T) {
 	if strings.Contains(string(raw), "thr_source") || strings.Contains(string(raw), "thr_destination") && !strings.Contains(string(raw), `"bbThread"`) {
 		t.Fatalf("an owner's thread ID escaped: %s", raw)
 	}
-	// Not moved: absent.
 	if err := control.Save(entry.StateDir, control.File{Enabled: true, AwaitingUser: true}); err != nil {
 		t.Fatal(err)
 	}

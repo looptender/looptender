@@ -7,48 +7,32 @@ import (
 	"time"
 )
 
-// Ownership is a durable claim, not a lease on the thread's current activity.
-// Generation changes on transfer, fencing daemons even across A -> B -> A.
 type Ownership struct {
-	ThreadID   string   `json:"threadId"`
-	Generation uint64   `json:"generation"`
-	Previous   *Handoff `json:"previous,omitempty"`
-	// Followed is set only by a move the supervisor made itself (a handoff
-	// to a thread it created, or an automatic switch-back). It lets a daemon
-	// bound to an earlier generation in the same unbroken run keep running.
-	// Any explicit claim writes ownership without it, which ends the run.
-	Followed *Followed `json:"followed,omitempty"`
+	ThreadID   string    `json:"threadId"`
+	Generation uint64    `json:"generation"`
+	Previous   *Handoff  `json:"previous,omitempty"`
+	Followed   *Followed `json:"followed,omitempty"`
 }
 
-// Followed describes an unbroken run of supervisor-made ownership moves.
-// Base is the generation the run started from; From lists the threads that
-// lost ownership in it, oldest first, at most MaxFollowedFrom.
 type Followed struct {
 	Base uint64   `json:"base"`
 	From []string `json:"from,omitempty"`
 }
 
-// MaxFollowedFrom bounds Followed.From. A thread dropped from the list is
-// refused like any other non-owner, which is the safe side.
 const MaxFollowedFrom = 16
 
-// StatusSupervisorHandoff is Handoff.Status for a move the supervisor made.
 const StatusSupervisorHandoff = "supervisor_handoff"
 
-// Handoff records the most recent transfer without mutating BB relationships.
 type Handoff struct {
 	ThreadID string    `json:"threadId"`
 	Status   string    `json:"status"`
 	At       time.Time `json:"at"`
 }
 
-// ErrOwnerConflict identifies a valid claim held by a different BB thread.
 var ErrOwnerConflict = errors.New("loop ownership conflict")
 
 var ownerID = regexp.MustCompile(`^thr_[A-Za-z0-9_-]{1,128}$`)
 
-// CheckOwner is pure. Missing caller identity represents an external scheduler
-// or terminal: it may use the existing claim, but cannot take it over.
 func CheckOwner(f File, caller string, takeOver bool) error {
 	if caller != "" && !ownerID.MatchString(caller) {
 		return errors.New("invalid BB_THREAD_ID; expected a BB thread ID")
@@ -91,8 +75,6 @@ func (f *Followed) valid(generation uint64) bool {
 	return true
 }
 
-// FollowedFrom reports whether thread lost ownership to a supervisor-made
-// move in the current run.
 func (o *Ownership) FollowedFrom(thread string) bool {
 	if o == nil || o.Followed == nil {
 		return false
@@ -105,9 +87,6 @@ func (o *Ownership) FollowedFrom(thread string) bool {
 	return false
 }
 
-// Follows reports whether a claim bound at (thread, generation) is an earlier
-// step of the current unbroken run of supervisor-made moves, so a daemon
-// bound to it may adopt the current owner instead of exiting.
 func (o *Ownership) Follows(thread string, generation uint64) bool {
 	if o == nil || o.Followed == nil || thread == "" {
 		return false
@@ -115,10 +94,6 @@ func (o *Ownership) Follows(thread string, generation uint64) bool {
 	return generation >= o.Followed.Base && generation < o.Generation
 }
 
-// FollowHandoff moves ownership with a move the supervisor made itself. It
-// applies only when the loop is owned, ready, and still owned by from at
-// fromGeneration: anything else means an explicit claim came in between,
-// which wins, and moved is false. Holds and every other field are kept.
 func FollowHandoff(f *File, from string, fromGeneration uint64, to string, at time.Time) (moved bool, err error) {
 	if err := CheckTransferReady(*f); err != nil {
 		return false, err
@@ -156,8 +131,6 @@ func FollowHandoff(f *File, from string, fromGeneration uint64, to string, at ti
 	return true, nil
 }
 
-// ClaimOwner runs inside UpdateChecked and under the tick lock. It preserves
-// every control hold. Same-owner calls do not change the generation.
 func ClaimOwner(f *File, caller string, takeOver bool) error {
 	if err := CheckTransferReady(*f); err != nil {
 		return err
@@ -175,9 +148,6 @@ func ClaimOwner(f *File, caller string, takeOver bool) error {
 	old := f.Ownership
 	if old.ThreadID == caller {
 		if takeOver {
-			// An explicit claim, even by the current owner, ends any run of
-			// supervisor-made moves: earlier owners lose their check access
-			// and daemons bound to them stop following.
 			old.Followed = nil
 		}
 		return nil

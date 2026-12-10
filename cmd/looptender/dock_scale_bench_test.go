@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-// Reuse the existing phrase-table inputs, without the reader, filesystem,
-// daemon challenge, provider observation, routes or retained history.
 func scaleDockInputs(n int, mixed bool) []dockInput {
 	inputs := make([]dockInput, n)
 	for i := range inputs {

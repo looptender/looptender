@@ -10,8 +10,6 @@ import (
 	"testing"
 )
 
-// Ordinary flock is intentionally NOT a matching probe for the new OFD lock.
-// Future migration wiring must use TryHoldExisting, not just add a filename.
 func TestAdmissionLinuxMatchingProbeIsNotFlock(t *testing.T) {
 	dir := t.TempDir()
 	g := held(t, dir)

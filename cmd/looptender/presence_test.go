@@ -11,8 +11,6 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
-// signedPresenceReply is the reply the real helper writes for req, about
-// digest, with outcome: a MAC under req's one-time key.
 func signedPresenceReply(req presenceRequest, digest, outcome string) presenceReply {
 	key := make([]byte, 32)
 	for i := range key {
@@ -28,7 +26,6 @@ func unhex(c byte) byte {
 	return c - 'a' + 10
 }
 
-// scriptedPresence answers each challenge with reply; it never prompts.
 type scriptedPresence struct {
 	unavailable error
 	reply       func(presenceRequest) (presenceReply, error)
@@ -57,7 +54,7 @@ func examplePresenceRequest() control.LocalEnrollRequest {
 func TestConfirmPresenceAcceptsOnlyAFreshVerifiedConfirmationOfThisDigest(t *testing.T) {
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	clock := func() time.Time { return now }
-	var earlier presenceReply // a confirmed reply to an earlier challenge
+	var earlier presenceReply
 	{
 		p := &scriptedPresence{reply: func(r presenceRequest) (presenceReply, error) {
 			earlier = signedPresenceReply(r, r.Digest, presenceConfirmed)
@@ -79,30 +76,28 @@ func TestConfirmPresenceAcceptsOnlyAFreshVerifiedConfirmationOfThisDigest(t *tes
 		{"cancelled", &scriptedPresence{reply: func(r presenceRequest) (presenceReply, error) {
 			return signedPresenceReply(r, r.Digest, "cancelled"), nil
 		}}, clock, errPresenceDeclined},
+		{"unavailable", &scriptedPresence{reply: func(r presenceRequest) (presenceReply, error) {
+			return signedPresenceReply(r, r.Digest, "unavailable"), nil
+		}}, clock, errPresenceDeclined},
 		{"failed", &scriptedPresence{reply: func(r presenceRequest) (presenceReply, error) {
 			return signedPresenceReply(r, r.Digest, "failed"), nil
 		}}, clock, errPresenceDeclined},
-		// A genuine confirmation, correctly signed, of another request.
 		{"wrong digest", &scriptedPresence{reply: func(r presenceRequest) (presenceReply, error) {
 			return signedPresenceReply(r, otherExampleDigest, presenceConfirmed), nil
 		}}, clock, errPresenceMismatch},
-		// The digest field swapped after signing.
 		{"digest swapped", &scriptedPresence{reply: func(r presenceRequest) (presenceReply, error) {
 			out := signedPresenceReply(r, otherExampleDigest, presenceConfirmed)
 			out.Digest = r.Digest
 			return out, nil
 		}}, clock, errPresenceMismatch},
-		// A cancellation relabelled as a confirmation: the MAC covers the outcome.
 		{"outcome relabelled", &scriptedPresence{reply: func(r presenceRequest) (presenceReply, error) {
 			out := signedPresenceReply(r, r.Digest, "cancelled")
 			out.Outcome = presenceConfirmed
 			return out, nil
 		}}, clock, errPresenceMismatch},
-		// Replay: a confirmed reply from an earlier challenge.
 		{"replayed earlier reply", &scriptedPresence{reply: func(presenceRequest) (presenceReply, error) {
 			return earlier, nil
 		}}, clock, errPresenceMismatch},
-		// The earlier reply with this challenge's nonce, but no key to sign it.
 		{"forged without the key", &scriptedPresence{reply: func(r presenceRequest) (presenceReply, error) {
 			out := earlier
 			out.Nonce = r.Nonce
@@ -167,7 +162,6 @@ func TestPresenceChallengeIsSingleUseAndExpires(t *testing.T) {
 	if err := ch.verify(good, now); !errors.Is(err, errPresenceReplay) {
 		t.Fatal("second use accepted:", err)
 	}
-	// A refused reply spends the challenge too: no retry with a better one.
 	ch, _ = newPresenceChallenge(exampleDigest, "example", now)
 	_ = ch.verify(signedPresenceReply(ch.req, exampleDigest, "cancelled"), now)
 	if err := ch.verify(signedPresenceReply(ch.req, exampleDigest, presenceConfirmed), now); !errors.Is(err, errPresenceReplay) {
@@ -182,8 +176,6 @@ func TestPresenceChallengeIsSingleUseAndExpires(t *testing.T) {
 	}
 }
 
-// A long runtime path does not push the digest out of the prompt, and no
-// cut splits a character.
 func TestPresenceReasonKeepsTheDigestWithALongRuntime(t *testing.T) {
 	q := examplePresenceRequest()
 	q.Coordinator.Runtime = "/example/" + strings.Repeat("é", 400) + "/loops/demo/runtime"
@@ -214,6 +206,36 @@ func TestParsePresencePinsTrustsNothingMalformed(t *testing.T) {
 	for _, s := range []string{"", a + ",", strings.ToUpper(a), a[:39], a + "," + "zz"} {
 		if p := parsePresencePins(s); p != nil {
 			t.Fatalf("%q pinned %v", s, p)
+		}
+	}
+}
+
+func TestNewPresenceChallengeRejectsInvalidReason(t *testing.T) {
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for _, reason := range []string{"", "   \t ", "grant\nnewline", "grant\x00nul"} {
+		if _, err := newPresenceChallenge(exampleDigest, reason, now); err == nil {
+			t.Fatalf("expected error for invalid reason %q", reason)
+		}
+	}
+}
+
+func TestPresenceExitCodeForOutcome(t *testing.T) {
+	cases := []struct {
+		outcome string
+		want    int
+		ok      bool
+	}{
+		{presenceConfirmed, 0, true},
+		{"cancelled", 3, true},
+		{"unavailable", 4, true},
+		{"failed", 5, true},
+		{"unknown", 0, false},
+		{"", 0, false},
+	}
+	for _, tc := range cases {
+		got, ok := presenceExitCodeForOutcome(tc.outcome)
+		if got != tc.want || ok != tc.ok {
+			t.Fatalf("outcome %q: got (%d, %v), want (%d, %v)", tc.outcome, got, ok, tc.want, tc.ok)
 		}
 	}
 }

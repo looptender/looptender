@@ -7,7 +7,6 @@ import (
 	"github.com/looptender/looptender/internal/snapshot/snapshottest"
 )
 
-// status inspects delivery history while a report records its attempts.
 func TestDeliverySnapshotSavesWhileReadersPoll(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)

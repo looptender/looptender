@@ -15,8 +15,6 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 )
 
-// agy /usage is a model-free slash command (num_turns 0). Plan mode keeps the
-// exchange read-only. Freshness stays provider_unknown: the reply may be cached.
 var accountAntigravityQuotaArgs = []string{
 	"--print", "/usage", "--mode", "plan", "--output-format", "json",
 }
@@ -42,7 +40,6 @@ func runBoundedAntigravityCmd(ctx context.Context, cli string, args, env []strin
 	out := &doctorBuffer{remaining: 64 * 1024}
 	cmd.Stdout = out
 	if captureStderr {
-		// Same Writer instance lets os/exec share one pipe without concurrent writes.
 		cmd.Stderr = out
 	}
 	err := cmd.Run()
@@ -75,9 +72,6 @@ func accountAntigravityQuotaRead(ctx context.Context, cli string, env []string, 
 			raw, resultErr = nil, ctx.Err()
 		}
 	}()
-	// Pre-flight --version and --help checks before running --print /usage so
-	// unrelated CLIs (such as node/npm/bun/gemini) or replaced binaries are
-	// rejected as unverified_cli without receiving a slash-command argument.
 	verOut, err := runBoundedAntigravityCmd(ctx, cli, []string{"--version"}, env, workdir, false)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -179,24 +173,25 @@ func accountAntigravityQuotaParse(raw []byte, err error) (*accounts.QuotaDetails
 			if math.IsNaN(frac) || math.IsInf(frac, 0) || frac < 0 || frac > 1 {
 				return nil, "schema_unavailable"
 			}
-			t, err := time.Parse(time.RFC3339, b.ResetTime)
-			if err != nil {
-				return nil, "schema_unavailable"
-			}
-			// agy reports a bucket that was never used, so has no window
-			// running, with the Unix epoch as its reset time. That means no
-			// reset time, not a reset in 1970. Only an untouched bucket
-			// (remaining exactly 1) may carry it; any other time before 2000,
-			// or the epoch on a bucket with use, is still refused.
 			var reset *time.Time
-			if !(t.Equal(time.Unix(0, 0)) && frac == 1) {
-				u := t.UTC()
-				if u.Year() < 2000 || u.Year() > 9999 {
+			if b.ResetTime == "" {
+				if frac != 1 {
 					return nil, "schema_unavailable"
 				}
-				reset = &u
+			} else {
+				t, err := time.Parse(time.RFC3339, b.ResetTime)
+				if err != nil {
+					return nil, "schema_unavailable"
+				}
+				if !(t.Equal(time.Unix(0, 0)) && frac == 1) {
+					u := t.UTC()
+					if u.Year() < 2000 || u.Year() > 9999 {
+						return nil, "schema_unavailable"
+					}
+					reset = &u
+				}
 			}
-			used := math.Round((1-frac)*1000) / 10 // one decimal; clamp below
+			used := math.Round((1-frac)*1000) / 10
 			if used < 0 {
 				used = 0
 			}

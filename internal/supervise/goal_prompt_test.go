@@ -95,8 +95,6 @@ func TestMissingPromptGoalDoesNotSendOrSpendAndHoldsStillWin(t *testing.T) {
 			if err != nil || st.LastPromptSend != nil {
 				t.Fatalf("invented send evidence: %+v %v", st.LastPromptSend, err)
 			}
-			// Nothing was counted against an allowance, and the only intended
-			// send recorded is the stop, which is not a prompt.
 			if l, err := state.LoadLedger(w.dir); err != nil || *l.Used != 0 || len(l.Pending) > 1 || (len(l.Pending) == 1 && (hold != "stop" || l.Pending[0].Action != "stop")) {
 				t.Fatalf("reserved a send: %+v %v", l, err)
 			}
@@ -222,24 +220,24 @@ func TestGoalOnChangeSendsFullThenShortAndFullAgainOnEachTrigger(t *testing.T) {
 	if _, err := control.WriteGoal(w.dir, w.cfg.Loop.Name, "", spec, g.ID, 1); err != nil {
 		t.Fatal(err)
 	}
-	step("full") // revision
-	step("short")
-	p.convKey = "" // a session reset: the next turn starts a new conversation
 	step("full")
-	step("full") // still no saved session
+	step("short")
+	p.convKey = ""
+	step("full")
+	step("full")
 	p.convKey = "example-session-2"
-	step("short") // the conversation the full copy started
+	step("short")
 	p.convKey = "example-session-3"
 	step("full")
 	p.sendErr = errors.New("example failure")
 	p.convKey = ""
 	step("full")
 	p.sendErr, p.convKey = nil, "example-session-4"
-	step("full") // the failed full copy cleared the record
+	step("full")
 	for i := 0; i < 12; i++ {
 		step("short")
 	}
-	step("full") // short sends at the limit
+	step("full")
 	for _, name := range []string{"state.json", "runs.jsonl"} {
 		b, _ := os.ReadFile(filepath.Join(w.dir, name))
 		if strings.Contains(string(b), "fictional-private") || strings.Contains(string(b), "example-session") {
@@ -264,11 +262,6 @@ func TestGoalOnChangeUnsetSendsTheSameBytes(t *testing.T) {
 	}
 }
 
-// prompt_goal, prompt_goal_on_change and prompt_context compose in every
-// combination, in one fixed order: the BB wake header, the person's prompt,
-// the goal (in full or as the short line), and the supervision context block
-// last. A first tick with prompt_context off leaves a full goal copy, so the
-// measured tick carries the short line and the context together.
 func TestGoalAndContextPartsKeepTheirOrderInEveryCombination(t *testing.T) {
 	const (
 		fullGoal  = "Current keepgoing goal context (explicitly shared by this loop):"
@@ -297,7 +290,7 @@ func TestGoalAndContextPartsKeepTheirOrderInEveryCombination(t *testing.T) {
 				}
 				return p.sent[n]
 			}
-			tick(time.Minute) // context off: leaves the full goal copy
+			tick(time.Minute)
 			w.cfg.Loop.PromptContext = c.context
 			text := tick(2 * time.Minute)
 
@@ -338,9 +331,6 @@ func TestGoalAndContextPartsKeepTheirOrderInEveryCombination(t *testing.T) {
 	}
 }
 
-// A handoff brief carries the goal in full even with prompt_goal_on_change,
-// and the supervision context block still comes after it, last. The recorded
-// size is the whole message, context block included.
 func TestHandoffBriefCarriesTheFullGoalBeforeTheContext(t *testing.T) {
 	w, _, f := newThreadWorld(t)
 	w.cfg.Loop.PromptGoal, w.cfg.Loop.PromptGoalOnChange, w.cfg.Loop.PromptContext = true, true, true

@@ -12,18 +12,11 @@ import { writeStandIn } from "./stand-in.ts";
 
 const TASK = "Fictional private task. Done when the example passes.";
 
-// A stand-in program that only answers `version`; running anything else is a failure.
-// cli: route the host's init through the host's own setupOnHost, with a
-// stand-in CLI that names the configuration file so; otherwise the host is a
-// stand-in that answers the plan directly.
 async function world(options: { mode?: "manual" | "automatic"; storedMode?: unknown; program?: "present" | "missing"; hook?: "absent" | "refused"; setups?: number; cli?: string } = {}) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), "keepgoing-new-thread-")));
   const program = join(dir, "keepgoing-stand-in");
   await writeStandIn(program, "#!/bin/sh\n[ \"$1\" = version ] && exit 0\nexit 9\n");
-  // BB creates the thread after the control asks for its request. The margin
-  // keeps that order true however slowly this test runs.
   const created = Date.now() + 60_000;
-  // BB titles a thread from its first message, so the title is task text too.
   const thread = makeThreadResponse({ id: "thr_new", environmentId: "env_example", projectId: "proj_example", providerId: "example-provider", title: "Fictional private task", status: "pending", createdAt: created });
   const host = makeHostResponse({ id: "host_example", status: "connected" });
   const project = join(dir, "example-app");
@@ -39,7 +32,6 @@ async function world(options: { mode?: "manual" | "automatic"; storedMode?: unkn
     experimental_callHostRpc: async ({ method, input, hostId }) => {
       assert.equal(hostId, host.id); hostCalls.push({ method, input });
       if (method === "init" && options.cli) {
-        // The CLI's own JSON, as init prints it, under the given file name.
         const cli: Execute = async (_bin, args) => {
           const flag = (name: string) => args[args.indexOf(name) + 1];
           const at = join(dir, "setup", flag("--name"));
@@ -62,9 +54,6 @@ async function world(options: { mode?: "manual" | "automatic"; storedMode?: unkn
     },
   });
   if (options.setups) await bb.storage.kv.set("setups.v1", Array.from({ length: options.setups }, (_, i) => ({ id: `record-${i}`, loop: `example-${i}`, configPath: `/private/example-${i}/keepgoing.yaml`, threadId: `thr_other_${i}`, environmentId: "env_other", projectId: "proj_other", hostId: "host_other", project: "/projects/other", provider: "example-provider" })));
-  // A BB without the experimental dispatch hook, or one that refuses it.
-  // A stored value the setting's own list does not contain, as an older or
-  // hand-edited configuration could hold.
   const settings = { define: (descriptors: Parameters<typeof bb.settings.define>[0]) => {
     const handle = bb.settings.define(descriptors);
     return new Proxy(handle, { get: (target, key, receiver) => key === "get" ? async () => ({ ...(await target.get()), newThreadStart: options.storedMode }) : Reflect.get(target, key, receiver) });
@@ -78,8 +67,6 @@ async function world(options: { mode?: "manual" | "automatic"; storedMode?: unkn
     : bb;
   await plugin(api);
   const rpcOnce = async (input: unknown) => newThreadResult.parse(await harness.behavior.callRpc("newThread", input));
-  // An outcome read asks for a setup pass without waiting for it: read, let
-  // the pass finish, and read again.
   const rpc = async (input: unknown) => {
     const first = await rpcOnce(input);
     if ((input as { action?: string }).action !== "outcome") return first;
@@ -90,14 +77,12 @@ async function world(options: { mode?: "manual" | "automatic"; storedMode?: unkn
     const handler = harness.inspection.registrations.hooks["message.dispatch"]; assert.ok(handler, "the dispatch hook is registered");
     return handler(makeMessageDispatchHookContext({ thread, input: { text: TASK }, attempt: "start-turn", initiator: "user", senderThreadId: null, ...over }));
   };
-  // Setup runs after the hook returns. Wait until the host has been quiet for a moment.
   const settle = async () => {
     for (let quiet = 0, seen = -1, i = 0; quiet < 4 && i < 200; i++) {
       await new Promise(resolve => setTimeout(resolve, 15));
       quiet = hostCalls.length === seen ? quiet + 1 : 0; seen = hostCalls.length;
     }
   };
-  // BB starts the thread's first turn: the message was delivered.
   const turnStarts = async () => { thread.status = "active"; await harness.behavior.emitThreadEvent("thread.active", { thread }); await settle(); };
   const done = async () => { await harness.lifecycle.dispose(); await rm(dir, { recursive: true, force: true }); };
   return { bb, harness, thread, environment, hostCalls, rpc, hook, settle, done, state, turnStarts, set failStart(v: boolean) { flags.failStart = v; }, set dropLimits(v: boolean) { flags.dropLimits = v; } };
@@ -113,7 +98,6 @@ test("review-first mode: a marked first message creates one bounded, switched-of
     await w.settle();
     assert.equal(w.hostCalls.length, 0, "nothing runs before the first turn has started");
     assert.equal((await w.rpc({ action: "outcome", threadId: "thr_new" })).outcome?.state, "waiting");
-    // The environment is ready, but BB has not started the turn: still nothing.
     w.environment.status = "ready";
     assert.equal((await w.rpc({ action: "outcome", threadId: "thr_new" })).outcome?.state, "waiting");
     await w.settle(); assert.equal(w.hostCalls.length, 0);
@@ -122,7 +106,6 @@ test("review-first mode: a marked first message creates one bounded, switched-of
     const inits = w.hostCalls.filter(c => c.method === "init").map(c => hostContract.init.input.parse(c.input));
     assert.deepEqual(inits.map(i => i.dryRun), [true, true, false]);
     for (const i of inits) {
-      // Named after the project directory, not the message or the title made from it.
       assert.match(i.name, /^example-app-[a-z0-9]{4}$/); assert.ok(!/fictional|private|task/.test(i.name));
       assert.equal(i.task, TASK); assert.equal(i.withGoal, true); assert.deepEqual(i.bounds, DEFAULT_BOUNDS); assert.equal(i.target.threadId, "thr_new");
     }
@@ -132,16 +115,11 @@ test("review-first mode: a marked first message creates one bounded, switched-of
 
     const outcome = (await w.rpc({ action: "outcome", threadId: "thr_new" })).outcome!;
     assert.equal(outcome.state, "ready"); assert.equal(outcome.loop, inits[0].name); assert.deepEqual(outcome.bounds, DEFAULT_BOUNDS);
-    // The plugin learned of the thread; it created and messaged none. The one
-    // change is the default placement of that thread, and only it, in the
-    // Looptender section (thread-section.ts).
     for (const call of ["threads.spawn", "threads.send", "threads.fork", "threads.create", "threads.archive"]) assert.deepEqual(w.harness.inspection.sdk.callsTo(call), [], call);
     assert.deepEqual(w.harness.inspection.sdk.callsTo("threads.update"), [[{ threadId: "thr_new", sectionId: "sec_looptender_example" }]]);
-    // The task is in no stored value, log line or reply.
     for (const key of ["setups.v1", "moves.v1"]) assert.ok(!/fictional/i.test(JSON.stringify(await w.bb.storage.kv.get(key) ?? null)), "no task text, and no title made from it, is stored");
     assert.equal(w.harness.inspection.logEntries.length, 0);
     assert.ok(!JSON.stringify([armed, outcome]).includes("Fictional"));
-    // The person's own Start is the ordinary setup start.
     await w.harness.behavior.callRpc("setup", { action: "start", threadId: "thr_new" });
     assert.equal(w.hostCalls.filter(c => c.method === "command" && hostContract.command.input.parse(c.input).operation === "start").length, 1);
   } finally { await w.done(); }
@@ -160,7 +138,6 @@ test("by default the bounded loop is started after creation, once; the mode is r
     const operations = w.hostCalls.filter(c => c.method === "command").map(c => hostContract.command.input.parse(c.input).operation);
     assert.equal(operations.filter(o => o === "start").length, 1);
     assert.equal((await w.rpc({ action: "outcome", threadId: "thr_new" })).outcome?.startedAutomatically, true);
-    // Later lifecycle events and status reads never start it again.
     await w.harness.behavior.emitThreadEvent("thread.idle", { thread: w.thread, lastAssistantText: null });
     await w.rpc({ action: "outcome", threadId: "thr_new" }); await w.settle();
     assert.equal(w.hostCalls.filter(c => c.method === "command" && hostContract.command.input.parse(c.input).operation === "start").length, 1);
@@ -190,7 +167,7 @@ test("messages without this plugin's marker pass through untouched: plain Enter,
     w.environment.status = "ready";
     const armed = await w.rpc({ action: "arm", draftKey: "draft-example", projectId: "proj_example", bounds: DEFAULT_BOUNDS, shownMode: "automatic" });
     const passes = [
-      {}, // a plain Enter, or a thread started from the CLI
+      {},
       { experimental_submission: null },
       { experimental_submission: { pluginId: "another-plugin", data: marker(armed.intent!) } },
       { experimental_submission: { pluginId: "keepgoing", data: { v: 1, intent: "never-issued" } } },
@@ -201,7 +178,6 @@ test("messages without this plugin's marker pass through untouched: plain Enter,
     await w.harness.behavior.emitThreadEvent("thread.idle", { thread: w.thread, lastAssistantText: null });
     await w.settle();
     assert.equal(w.hostCalls.length, 0, "no setup for a thread that was not marked");
-    // The unissued marker names this thread with certainty, so the thread is told; nothing is attached.
     assert.equal((await w.rpc({ action: "outcome", threadId: "thr_new" })).outcome?.state, "failed");
   } finally { await w.done(); }
 });
@@ -232,15 +208,12 @@ test("a send BB rejected after the hook ran creates and starts nothing, even onc
     w.environment.status = "ready";
     const armed = await w.rpc({ action: "arm", draftKey: "draft-example", projectId: "proj_example", bounds: DEFAULT_BOUNDS, shownMode: "automatic" });
     await w.hook({ experimental_submission: { pluginId: "keepgoing", data: marker(armed.intent!) } });
-    // BB rejects the send; the control withdraws the request.
     assert.equal((await w.rpc({ action: "cancel", intent: armed.intent })).ok, true);
     await w.turnStarts();
     assert.equal(w.hostCalls.length, 0);
     const outcome = (await w.rpc({ action: "outcome", threadId: "thr_new" })).outcome!;
     assert.equal(outcome.state, "failed"); assert.match(outcome.message, /may not have been sent/);
   } finally { await w.done(); }
-  // The browser is gone, so nothing withdraws the request, and the person
-  // later sends a different first message by hand: that ends it too.
   const later = await world();
   try {
     later.environment.status = "ready";
@@ -288,7 +261,6 @@ test("without BB's dispatch hook only the New thread control is lost: status and
         const r = await w.rpc(input);
         assert.equal(r.ok, false, hook); assert.match(r.message, /does not offer the hook Add to Looptender needs/); assert.equal(r.intent, undefined);
       }
-      // The rest of the plugin registered and answers.
       const loops = await w.harness.behavior.callRpc("forThread", { threadId: "thr_new" }) as { loops: unknown[]; errors: unknown[] };
       assert.deepEqual(loops, { loops: [], errors: [] });
       const status = await w.harness.behavior.runCli(["status"]);

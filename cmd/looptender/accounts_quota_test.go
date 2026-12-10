@@ -186,11 +186,6 @@ func TestAccountQuotaMutationAndUnavailableFences(t *testing.T) {
 						t.Fatal(err)
 					}
 				case "executable":
-					// The replacement must differ in size from the fixture's
-					// "fictional stand-in" (18 bytes). The fence compares size,
-					// mtime and mode, and Windows file times advance in clock
-					// ticks of up to ~16 ms, so an equal-length rewrite made
-					// right after the fixture can leave all three unchanged.
 					if err := os.WriteFile(e.CLI, []byte("replacement binary with a different length"), 0700); err != nil {
 						t.Fatal(err)
 					}
@@ -337,7 +332,6 @@ case "$request" in *'"method":"account/rateLimits/read"'*'"excludeResetCreditDet
 	}
 }
 
-// Opt-in, fictional browser input. It reads no installed catalog or provider.
 func TestAccountQuotaBrowserFixture(t *testing.T) {
 	destination := os.Getenv("LOOPTENDER_QUOTA_BROWSER_FIXTURE")
 	if destination == "" {

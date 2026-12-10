@@ -33,25 +33,22 @@ import (
 	"github.com/looptender/looptender/internal/userdir"
 )
 
-// Diagnostics never return raw command output, environment values, task text,
-// control notes, or parser errors. Only known fields become report entries.
 type doctorCheck struct {
 	ID      string `json:"id"`
-	Status  string `json:"status"` // ok, warning, error, unavailable
+	Status  string `json:"status"`
 	Message string `json:"message"`
 	Fix     string `json:"fix,omitempty"`
 }
 
 type doctorReport struct {
-	Notifications *report.DeliveryStatus `json:"notifications,omitempty"`
-	SchemaVersion int                    `json:"schemaVersion"`
-	Version       string                 `json:"version"`
-	Loop          string                 `json:"loop,omitempty"`
-	Target        string                 `json:"target,omitempty"`
-	TargetAgent   *agentRef              `json:"targetAgent,omitempty"`
-	QuotaGroup    string                 `json:"quotaGroup,omitempty"`
-	ControlState  string                 `json:"controlState,omitempty"`
-	// Archived: as in status --json.
+	Notifications *report.DeliveryStatus    `json:"notifications,omitempty"`
+	SchemaVersion int                       `json:"schemaVersion"`
+	Version       string                    `json:"version"`
+	Loop          string                    `json:"loop,omitempty"`
+	Target        string                    `json:"target,omitempty"`
+	TargetAgent   *agentRef                 `json:"targetAgent,omitempty"`
+	QuotaGroup    string                    `json:"quotaGroup,omitempty"`
+	ControlState  string                    `json:"controlState,omitempty"`
 	Archived      *archiveView              `json:"archived,omitempty"`
 	ArchiveLapsed *archiveView              `json:"archiveLapsed,omitempty"`
 	CheckedAt     time.Time                 `json:"checkedAt"`
@@ -141,7 +138,6 @@ func doctor(e env, args []string, run doctorRun) int {
 	}
 	if err != nil {
 		r.add("config", "error", "Configuration or fallbacks could not be read or validated.", "Check the selected config path and YAML against the configuration guide. Raw parser errors are withheld to protect values.")
-		// What belongs to the user and to no loop is reported all the same.
 		doctorVariables(&r)
 		doctorUserDirectory(&r, userdir.Look())
 		doctorCortexRoot(&r, lookCortexRoot())
@@ -149,8 +145,6 @@ func doctor(e env, args []string, run doctorRun) int {
 	}
 	r.Loop = cfg.Loop.Name
 	r.add("config", "ok", "Configuration and configured fallbacks validate.", "")
-	// Timing probes are paid requests the owner turned on; doctor says what
-	// they are for, what they cost and where their readings come from.
 	if ts := cfg.TimingSummary(); ts != nil {
 		fix := "Set loop.timing.enabled to false to stop these probes."
 		if ts.OwnerOff {
@@ -167,17 +161,12 @@ func doctor(e env, args []string, run doctorRun) int {
 	}
 	doctorModelPolicy(&r, cfg)
 	doctorEffortCeiling(&r, cfg)
-	// The variables move what every command reads, so doctor says where.
-	// (Two names that disagree are reported by doctorVariables instead: no
-	// registry is used then.)
 	if dir, name, err := envvar.RegistryDir.Path(); err == nil && dir != "" {
 		r.add("registry.directory", "ok", name+" is set: commands use the registry in "+dir+" when no --directory is given.", "Unset it to use the default registry.")
 	}
 	doctorVariables(&r)
 	doctorUserDirectory(&r, userdir.Look())
 	doctorCortexRoot(&r, lookCortexRoot())
-	// A check claims its session before acting on it. Doctor says what is
-	// wrong with the claim directory, in terms of its real cause.
 	if status, message, fix := sessionDirectoryCheck(); status != "" {
 		r.add("session.directory", status, message, fix)
 	}
@@ -201,7 +190,6 @@ func doctor(e env, args []string, run doctorRun) int {
 			status, fix = "warning", "Preview the fix with prompt-policy apply --refresh-prefix; nothing is rewritten without --yes."
 		}
 		if len(s.CommandPrograms) > 0 || s.CommandProgramsNotLooked > 0 || s.CommandProgramsUnchecked {
-			// Also when nothing was found but not everything was looked at.
 			status = "warning"
 			if fix == "" {
 				fix = "Edit the prompt by hand so its commands run this installation's program."
@@ -302,9 +290,6 @@ func doctor(e env, args []string, run doctorRun) int {
 		}
 	}
 	if current := os.Getenv("BB_THREAD_ID"); current != "" && cfg.Loop.BB != nil && current != cfg.Loop.BB.Thread {
-		// A caller that does not own the loop is only looking (a coordinator,
-		// a lane, a reviewer): that is information. For the owner it can mean
-		// the loop is configured for another conversation.
 		if c, err := control.Load(cfg.Loop.StateDir); err == nil && c.Ownership != nil && c.Ownership.ThreadID != current && !c.Ownership.FollowedFrom(current) {
 			r.add("target.current_thread", "ok", "The configured primary is a different BB conversation from this caller, which is not the loop's owner; this command only reads.", "")
 		} else {
@@ -356,8 +341,6 @@ func doctor(e env, args []string, run doctorRun) int {
 			}
 		}
 		if a.Custom != nil {
-			// A defined agent's own mapping decides what moves work to a
-			// fallback, so every such mapping is said in words.
 			if moves := a.Custom.FailoverMappings(cfg.Loop.Errors.FailoverOn); len(moves) > 0 {
 				r.add("agent."+id+".failover", "warning", "This definition decides what moves work to a fallback: "+strings.Join(moves, "; ")+".", "Map only a real provider limit to a class the loop fails over on. Leave a refusal, a policy block or an account restriction unmapped: it is then unknown, which never moves work.")
 			} else {
@@ -366,8 +349,6 @@ func doctor(e env, args []string, run doctorRun) int {
 		}
 	}
 	checkAgent("primary", cfg.Loop.Agent)
-	// The effective routes: for a loop that follows the standard list, a
-	// current route that is no longer in it is checked too.
 	if fb := currentRoutes(cfg); fb != nil {
 		for _, c := range fb.Candidates {
 			if c.Disabled {
@@ -438,8 +419,6 @@ func doctor(e env, args []string, run doctorRun) int {
 		held = "archived"
 	}
 	doctorRoutes(&r, cfg, *path, st, stateErr == nil, held, r.CheckedAt)
-	// A loop that reports to Telegram: say whether the poller that reads the
-	// phone's taps runs (doctor --telegram says more).
 	if rep := cfg.Loop.Report; rep != nil && rep.Format == "telegram" && !*telegramCheck {
 		if dir, err := resolveTelegramDir(""); err == nil {
 			doctorTelegramPoller(&r, dir)
@@ -479,9 +458,6 @@ func doctor(e env, args []string, run doctorRun) int {
 	return printDoctor(e, r, *asJSON)
 }
 
-// doctorCheckVersion compares the last tick's build label with this one. A
-// disabled loop is not judged (its schedule says "disabled"), so a different
-// label there is information, not a warning.
 func doctorCheckVersion(r *doctorReport, check *state.Check, stateReadable, disabled bool) {
 	comparison := "unknown"
 	if stateReadable {
@@ -501,9 +477,6 @@ func doctorCheckVersion(r *doctorReport, check *state.Check, stateReadable, disa
 	}
 }
 
-// doctorTickBudget shows the check's time budget, says when an omitted
-// tick_timeout was raised to fit the probe timeout, and warns when a slow
-// check may outlast a five-minute scheduler timeout.
 func doctorTickBudget(r *doctorReport, l config.Loop) {
 	message := fmt.Sprintf("One check's optional work is budgeted at %s.", l.TickTimeout.Duration)
 	if l.TickTimeoutGrown() {
@@ -516,8 +489,6 @@ func doctorTickBudget(r *doctorReport, l config.Loop) {
 	r.add("supervisor.tick_timeout", "ok", message, "")
 }
 
-// doctorNetworkCheck runs the loop's connectivity check once, so a target
-// that this machine cannot reach is found before it makes a loop wait.
 func doctorNetworkCheck(ctx context.Context, r *doctorReport, l config.Loop, st state.File, offline bool) {
 	timeout := l.NetworkCheckTimeout()
 	switch {
@@ -561,9 +532,6 @@ func doctorNetworkCheck(ctx context.Context, r *doctorReport, l config.Loop, st 
 	r.add("network.check", "warning", message, fix)
 }
 
-// doctorFailedChecks reports consecutive failed checks. A check that could
-// not observe or act still exits 0, so this is where a persistent problem,
-// such as a broken provider CLI, shows up.
 func doctorFailedChecks(r *doctorReport, st state.File, stateReadable bool) {
 	switch {
 	case !stateReadable:
@@ -662,8 +630,6 @@ func doctorFile(r *doctorReport, id, path string, directory bool) {
 		info, err = os.Stat(path)
 	} else {
 		info, err = snapshot.Lstat(path)
-		// Configuration and task paths may be links. Only their referent needs
-		// following; runtime records use the shared lookup above.
 		if err == nil && info.Mode()&os.ModeSymlink != 0 {
 			info, err = os.Stat(path)
 		}
@@ -682,7 +648,7 @@ func doctorFile(r *doctorReport, id, path string, directory bool) {
 	}
 	open := os.Open
 	if !directory {
-		open = snapshot.Open // never block a concurrent save of a runtime record (Windows)
+		open = snapshot.Open
 	}
 	f, err := open(path)
 	if err != nil {
@@ -693,8 +659,6 @@ func doctorFile(r *doctorReport, id, path string, directory bool) {
 	doctorFileMetadata(r, id, path, directory, info)
 }
 
-// Prompt content has already been captured once. Permission metadata remains a
-// separate path observation, not an atomic identity proof of those bytes.
 func doctorPromptFile(r *doctorReport, path string, s *wakePolicyStatus) {
 	if s == nil || s.Source == prompt.PolicyUnavailable {
 		r.add("task", "error", "Prompt content is unavailable.", "Inspect the prompt file and its access.")
@@ -719,9 +683,6 @@ func doctorFileMetadata(r *doctorReport, id, path string, directory bool, info o
 	}
 }
 
-// doctorAgent returns the working directory BB reported for a BB agent's
-// thread when its identity was verified, and "" otherwise. The path is for
-// the workspace comparison only and is never printed.
 func doctorAgent(ctx context.Context, r *doctorReport, id string, a config.Agent, offline bool, timeout time.Duration, run doctorRun) (workspace string) {
 	ws, _, _ := doctorAgentWithBB(ctx, r, id, a, offline, timeout, run)
 	return ws
@@ -755,9 +716,6 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 		doctorSessionpipe(ctx, r, prefix, a.Sessionpipe, offline, timeout, run)
 		return
 	case a.Custom != nil:
-		// A defined agent declares no version or login interface, and doctor
-		// runs nothing a definition does not declare: it resolves the
-		// executable and says what the definition lets keepgoing do.
 		workdir, env = a.Custom.Workdir, a.Custom.Env
 		spec, set, ok := runner.Resolve(a)
 		if !ok {
@@ -769,7 +727,6 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 		} else {
 			r.add(prefix+".workdir", "ok", "The defined agent's working directory exists.", "")
 		}
-		// Every command the definition names is checked, not only start.
 		d := a.Custom.Definition
 		commands := []struct {
 			id, name string
@@ -792,7 +749,7 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 				continue
 			}
 			if c.id != ".cli" && c.argv[0].Parts[0] == set.CLI {
-				continue // the same executable as start, already checked
+				continue
 			}
 			if _, err := exec.LookPath(c.argv[0].Parts[0]); err != nil {
 				r.add(prefix+c.id, "error", "The defined agent's "+c.name+" executable is missing or not executable.", "Install it or correct the first argument of the definition's "+c.name+" command and the scheduler PATH. A path resolves against the configuration file.")
@@ -816,8 +773,6 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 	}
 	if accountKey != "" {
 		if path, ok := env[accountKey]; ok {
-			// Config environment values are literal, unlike YAML path fields.
-			// Relative account paths would depend on the invoked command's cwd.
 			if !filepath.IsAbs(path) {
 				r.add(prefix+".account", "warning", "The explicit account directory is not absolute; its value is not displayed.", "Set an absolute existing account directory so turns and checks use the same account.")
 			} else {
@@ -838,7 +793,6 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 		r.add(prefix+".login", "unavailable", "Login status cannot be queried without the configured CLI.", "")
 		return
 	}
-	// Keep relative executable paths tied to the caller before setting cmd.Dir.
 	resolved, err = filepath.Abs(resolved)
 	if err != nil {
 		r.add(prefix+".cli", "error", "Configured CLI path could not be resolved.", "Check the launching directory and configured executable.")
@@ -873,7 +827,6 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 		resolvedBBCLI = resolved
 		r.add(prefix+".login", "unavailable", "BB-managed provider authentication is not queried by doctor.", "Verify the selected account through BB's provider controls.")
 		if a.BB.NewThread && a.BB.Thread == "" {
-			// Nothing exists to inspect, and doctor never creates a thread.
 			r.add(prefix+".target", "unavailable", "This fallback starts a new BB thread at handoff; there is no thread to inspect until then.", "")
 		} else {
 			out, err := call("thread", "show", a.BB.Thread, "--json")
@@ -949,7 +902,6 @@ func doctorBBConcurrencyLimit(ctx context.Context, r *doctorReport, stateDir str
 	add("unavailable", "BB host concurrency limit could not be read from the configured BB CLI (older BB without the command, error, malformed output, or timeout); host checks still stand.", "Check `bb concurrency-limit status --json`; adjust with `"+hint+"`.")
 }
 
-// Only a narrow version token is ever returned, never arbitrary CLI stdout.
 var doctorVersionPattern = regexp.MustCompile(`^(?:(?:codex-cli|claude|Claude Code|bb|bb version) )?v?([0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6})(?: \(Claude Code\))?$`)
 
 func doctorVersion(raw []byte) string {
@@ -960,8 +912,6 @@ func doctorVersion(raw []byte) string {
 	return m[1]
 }
 
-// doctorBB returns the environment path BB reported for a verified, live
-// thread, or "". The path never enters the report.
 func doctorBB(r *doctorReport, id, expected string, raw []byte, cmdErr error) string {
 	var resp struct {
 		OK    *bool `json:"ok"`
@@ -998,15 +948,10 @@ func doctorBB(r *doctorReport, id, expected string, raw []byte, cmdErr error) st
 	return ""
 }
 
-// Bound both runtime and stdout. Stderr is discarded, never parsed or reported.
-// These are version/show/auth-status calls only; custom commands and probes are
-// deliberately outside this function's callers.
 func doctorExec(ctx context.Context, cli string, args []string, overrides map[string]string, workdir string) ([]byte, error) {
 	return doctorExecLimit(64*1024)(ctx, cli, args, overrides, workdir)
 }
 
-// doctorExecLimit is doctorExec with another stdout limit, for the few
-// read-only listings whose structured output is legitimately larger.
 func doctorExecLimit(limit int) doctorRun {
 	return func(ctx context.Context, cli string, args []string, overrides map[string]string, workdir string) ([]byte, error) {
 		return doctorExecBounded(ctx, cli, args, overrides, workdir, limit)
@@ -1067,12 +1012,6 @@ func doctorAgentVersion(adapter string, raw []byte) string {
 	return doctorVersion(raw)
 }
 
-// doctorVariables says when a variable's two names, LOOPTENDER_X and the
-// earlier KEEPGOING_X, are set to different values, and which earlier names
-// are in use. It never prints a value: two of them are credentials.
-//
-// The session directory is left to its own check, which reports the same
-// disagreement as the reason claims cannot be kept.
 func doctorVariables(r *doctorReport) {
 	location := map[envvar.Var]bool{}
 	for _, v := range envvar.Locations {
@@ -1097,12 +1036,6 @@ func doctorVariables(r *doctorReport) {
 	}
 }
 
-// doctorUserDirectory says which name the tool's per-user directories go by
-// on this computer and why. It warns when a registry or route list exists
-// under the other name as well (those are not read), and when the name was
-// decided by a directory that could not be inspected. It never suggests
-// removing anything: a directory of either name can also hold a loop's own
-// files.
 func doctorUserDirectory(r *doctorReport, f userdir.Found) {
 	const holds = "the loop registry, the standard route list, session claims and the panel's files"
 	const guide = "See \"Per-user directories\" in docs/configuration.md."
@@ -1125,8 +1058,6 @@ func doctorUserDirectory(r *doctorReport, f userdir.Found) {
 	}
 }
 
-// doctorUsed says what makes the earlier name the one in use: the tool's
-// files that are there, or a directory that could not be looked into.
 func doctorUsed(f userdir.Found) string {
 	switch {
 	case len(f.Used) > 0 && len(f.Unknown) > 0:
@@ -1139,11 +1070,6 @@ func doctorUsed(f userdir.Found) string {
 	return "an entry of that name was found"
 }
 
-// doctorRouteAccounts compares the account each route names with the
-// accounts catalog. It reads no credential and runs nothing. A route other
-// than a BB thread whose entry does not match is an error; a BB thread route
-// is assigned by you and not verified; an unreadable catalog is a warning
-// and never stops supervision.
 func doctorRouteAccounts(r *doctorReport, cfg *config.Config, catalogDir string) {
 	results, readable := routeAccountChecks(cfg, catalogDir)
 	if !readable {

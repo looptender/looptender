@@ -1,6 +1,6 @@
 # Presence helper (Touch ID or password) for local claim grants
 
-Unreleased, macOS only. Granting a [local claim](operations.md#local-claim-enrollment-unreleased-macos-and-linux) (enroll, advance, re-enroll), which is done only in the dock, needs the operating system's device-owner check: Touch ID where the Mac has it, the account password otherwise. `looptender-presence` is the small native program that asks it. Withdraw, reject, pause and stop never ask it.
+Unreleased, macOS only. Granting a [local claim](operations.md#local-claim-enrollment-unreleased-macos-and-linux) (enroll, advance, re-enroll), which is done only in the dock or local Studio (`api/v2/approvals`), needs the operating system's device-owner check: Touch ID where the Mac has it, the account password otherwise. `looptender-presence` is the small native program that asks it. Withdraw, reject, pause and stop never ask it.
 
 ## What a grant needs
 
@@ -23,14 +23,7 @@ The prompt names the action, the principal, the loop's runtime and the first 16 
 
 ## What it sees and keeps
 
-The helper runs with only `PATH=/usr/bin:/bin` in its environment. It reads one
-request on standard input (the digest, the nonce, the one-time key and the
-prompt's text), writes one reply on standard output and exits; it writes no
-file and no log. LocalAuthentication tells it only whether the check succeeded,
-so no fingerprint data and no password reach the helper or looptender; the
-reply's outcome is `confirmed`, `cancelled`, `failed` or `unavailable`. The
-challenge, its key and the reply stay in the panel's memory and are not saved.
-What a grant saves is the claim record it changes, as without the helper.
+The helper runs with only `PATH=/usr/bin:/bin` in its environment and accepts no command-line arguments. It reads one bounded JSON request on standard input (the digest, the nonce, the one-time key and a non-empty, non-whitespace, control-character-free prompt reason of at most 512 characters), enforces a 120-second evaluation timeout (calling `LAContext.invalidate()` on timeout), writes one HMAC-signed reply on standard output and exits with a distinct status code: `0` (`confirmed`), `3` (`cancelled` or timed out), `4` (`unavailable`), `5` (`failed`), `2` (invalid request or unexpected arguments, with no output), or `1` (internal error). It writes no file and no log, and never echoes the one-time key. LocalAuthentication tells it only whether the check succeeded, so no fingerprint data and no password reach the helper or looptender. The challenge, its key and the reply stay in the panel's memory and are not saved. What a grant saves is the claim record it changes, as without the helper.
 
 ## Without the helper
 
@@ -86,11 +79,12 @@ go build -ldflags "-X main.presenceHelperCDHashes=<printed hash>" -o OUT_DIR/loo
 
 The script builds the `looptender-presence` product of the Swift package in `integrations/macos`. It signs the result with the hardened runtime: ad hoc by default, or the Developer ID named in `PRESENCE_SIGN_IDENTITY`. It verifies the signature and prints the CDHash. It installs, runs and prompts nothing.
 
-- **CI.** The macOS leg of *Other checks* runs `swift build` (which includes the helper), then this script. It then runs `TestPresenceHelperVerification` against the built helper. The test accepts the pinned helper and refuses:
+- **CI.** The macOS leg of *Other checks* runs `swift build` and `swift test` (including `LooptenderPresenceTests`, which exercises request validation, distinct exit codes, timeout invalidation, and HMAC-SHA256 signing without interactive Touch ID), then `build-presence-helper.sh`. It then runs `TestPresenceHelperVerification` against the built helper. The test accepts the pinned helper (including `GET /api/v2/` and `GET /api/v2/approvals` availability checks) and refuses:
   - another pin;
   - a spoofed script that would answer "confirmed", which also never runs;
-  - a link;
-  - a tampered copy.
+  - a link or group/world-writable copy;
+  - a tampered copy;
+  - invalid requests (wrong version, empty or whitespace-only reason, control characters, oversized reason, malformed hex) and unexpected CLI arguments, all exiting `2` without prompting.
 
   The spoof and the other pin are also refused with the codesign screen bypassed, which shows the check at exec on its own. The test never sends a request the helper acts on, so nothing prompts.
 - **Release (not done in this change).** The release job cross-compiles on Ubuntu. Shipping the helper needs a macOS job before it that:

@@ -47,8 +47,6 @@ func npRetry(at time.Time, result string) incident.Record {
 	return r
 }
 
-// npGraph is a run graph whose attempts are wakes at the given times, each
-// with the given outcome.
 func npGraph(outcome rd.Outcome, times ...time.Time) *rungraph.Graph {
 	g := &rungraph.Graph{}
 	for i, at := range times {
@@ -57,9 +55,6 @@ func npGraph(outcome rd.Outcome, times ...time.Time) *rungraph.Graph {
 	return g
 }
 
-// npRetryGraph is what the real writer leaves for turn retries: one
-// attempt per retry, mode turn_retry, marked returned whatever the
-// provider answered.
 func npRetryGraph(times ...time.Time) *rungraph.Graph {
 	g := npGraph(rd.AdapterReturned, times...)
 	for i := range g.Attempts {
@@ -85,7 +80,6 @@ func npMerge(gs ...*rungraph.Graph) *rungraph.Graph {
 	return out
 }
 
-// Each record the flag can be given, mapped to the exact words it shows.
 func TestNoProgressFollowsTheRecords(t *testing.T) {
 	empty := &incident.Journal{}
 	none := &rungraph.Graph{}
@@ -104,7 +98,7 @@ func TestNoProgressFollowsTheRecords(t *testing.T) {
 		g                *rungraph.Graph
 		availability     string
 		text             string
-		messages, errors string // "count/atLeast/raised"
+		messages, errors string
 	}{
 		{"no progress source", &config.Config{}, npState(), npOn, empty, none, "not_available", "Not available: no progress source is configured.", "", ""},
 		{"a finished loop", npConfig(nil, nil), npState(), control.File{Enabled: true, Completed: true}, empty, npGraph(rd.AdapterReturned, npEvery(9, npSince)...), "not_shown", "Not shown: the loop is finished.", "", ""},
@@ -113,8 +107,6 @@ func TestNoProgressFollowsTheRecords(t *testing.T) {
 		{"no check has fingerprinted yet", npConfig(nil, nil), state.File{}, npOn, empty, none, "not_available", "Not available: no check has recorded its progress repositories yet.", "", ""},
 		{"an older binary's state, with only the credited time", npConfig(nil, nil), state.File{Fingerprint: "x", LastProgressAt: npSince}, npOn, empty, none, "not_available", "Not available: no check has recorded its progress repositories yet.", "", ""},
 		{"the progress time ahead of the clock", npConfig(nil, nil), ahead, npOn, empty, npGraph(rd.AdapterReturned, npEvery(6, dockNow.Add(-time.Hour))...), "not_available", "Not available: the progress time is ahead of this computer's clock.", "", ""},
-		// A change at 10:00, sends from 10:10 to 11:30, the clock stepped back
-		// to 11:00: nothing measured to now can be exact.
 		{"sends dated after now (a clock stepped back)", npConfig(nil, nil), npState(), npOn, empty, npGraph(rd.AdapterReturned, npEvery(9, dockNow.Add(-40*time.Minute))...), "not_available",
 			"Not available: some of its records are dated after this computer's clock.", "", ""},
 		{"a pruned record dated after now", npConfig(nil, nil), npState(), npOn,
@@ -130,15 +122,10 @@ func TestNoProgressFollowsTheRecords(t *testing.T) {
 			"No progress: 6 messages with no recorded change to its repositories in at least 3 h.", "6/false/true", "0/false/false"},
 		{"a send by the check that recorded the change counts", npConfig(nil, nil), npState(), npOn, empty, npGraph(rd.AdapterReturned, append([]time.Time{npSince}, npEvery(5, npSince)...)...), "flagged",
 			"No progress: 6 messages with no recorded change to its repositories in 3 h.", "6/false/true", "0/false/false"},
-		// Twenty sends ten minutes apart: three after the change and one at it.
 		{"sends before the change do not count", npConfig(nil, nil), npState(), npOn, empty, npGraph(rd.AdapterReturned, npEvery(20, npSince.Add(-170*time.Minute))...), "clear",
 			"Clear: 4 messages and 0 checks that found the session in error or retried its turn in 3 h with no recorded change to its repositories.", "4/false/false", "0/false/false"},
 		{"sends the adapter refused are not sent", npConfig(nil, nil), npState(), npOn, empty, npGraph(rd.AdapterError, npEvery(9, npSince)...), "clear",
 			"Clear: 0 messages and 0 checks that found the session in error or retried its turn in 3 h with no recorded change to its repositories.", "0/false/false", "0/false/false"},
-		// The review's case: re-prompts as turn retries BB answered with
-		// nothing to do sent nothing; they still found the session in error.
-		// The graph has a returned turn_retry attempt for every one, as the
-		// real writer leaves it; only the provider's answer says what was sent.
 		{"re-prompts that sent nothing are not messages", npConfig(nil, npInt(0)), npState(), npOn, &incident.Journal{Records: []incident.Record{
 			npRetry(npSince.Add(1*time.Minute), "already_queued"), npRetry(npSince.Add(2*time.Minute), "already_queued"), npRetry(npSince.Add(3*time.Minute), "not_in_error"),
 			func() incident.Record {
@@ -148,8 +135,6 @@ func TestNoProgressFollowsTheRecords(t *testing.T) {
 			}()}},
 			npRetryGraph(npSince.Add(1*time.Minute), npSince.Add(2*time.Minute), npSince.Add(3*time.Minute), npSince.Add(4*time.Minute)), "clear",
 			"Clear: 0 messages and 4 checks that found the session in error or retried its turn in 3 h with no recorded change to its repositories.", "0/false/false", "4/false/false"},
-		// A retry with nothing to retry, or a provider without retry, falls
-		// back to a prompt: one message, the prompt, not the retry as well.
 		{"a fallback prompt counts once", npConfig(nil, npInt(0)), npState(), npOn, &incident.Journal{Records: []incident.Record{
 			npRetry(npSince.Add(1*time.Minute), "nothing_to_retry"), npRetry(npSince.Add(2*time.Minute), "unsupported")}},
 			npMerge(npRetryGraph(npSince.Add(1*time.Minute), npSince.Add(2*time.Minute)), npGraph(rd.AdapterReturned, npSince.Add(1*time.Minute), npSince.Add(2*time.Minute))), "clear",
@@ -161,7 +146,6 @@ func TestNoProgressFollowsTheRecords(t *testing.T) {
 			"Not enough history to tell: whether some messages were sent could not be confirmed.", "0/true/false", "1/false/false"},
 		{"a send whose result was never saved: a lower bound", npConfig(nil, nil), npState(), npOn, empty, npMerge(npGraph(rd.AdapterReturned, npEvery(6, npSince)...), npGraph(rd.Intent, dockNow.Add(-time.Minute))), "flagged",
 			"No progress: at least 6 messages with no recorded change to its repositories in 3 h.", "6/true/true", "0/false/false"},
-		// A check recorded a wake, but its send attempt is not in the graph.
 		{"a recorded send missing from the graph: a lower bound", npConfig(nil, nil), npState(), npOn, &incident.Journal{Records: []incident.Record{npTick(npSince.Add(time.Minute), "wake", "succeeded", "idle")}}, none, "not_enough_history",
 			"Not enough history to tell: whether some messages were sent could not be confirmed.", "0/true/false", "0/false/false"},
 		{"a window under a minute", npConfig(nil, nil), func() state.File { s := npState(); s.ProgressChangedAt = dockNow.Add(-20 * time.Second); return s }(), npOn, empty, none, "clear",
@@ -178,7 +162,6 @@ func TestNoProgressFollowsTheRecords(t *testing.T) {
 			"No progress: 4 checks that found an error or retried the turn with no recorded change to its repositories in 3 h.", "0/false/false", "4/false/true"},
 		{"both thresholds off", npConfig(npInt(0), npInt(0)), npState(), npOn, empty, npGraph(rd.AdapterReturned, npEvery(15, npSince)...), "off",
 			"Off: both of its no-progress thresholds are 0.", "15/false/false", "0/false/false"},
-		// The review's case: sends pruned from the graph after the change.
 		{"sends dropped from the run graph: not enough history", npConfig(nil, nil), npState(), npOn, empty, dropped, "not_enough_history",
 			"Not enough history to tell: the retained history covers only the last 1 h.", "2/true/false", "0/false/false"},
 		{"enough sends retained to raise it anyway", npConfig(npInt(2), nil), npState(), npOn, empty, dropped, "flagged",
@@ -212,8 +195,6 @@ func TestNoProgressFollowsTheRecords(t *testing.T) {
 	}
 }
 
-// The facts, one sentence each, and the time held for a person, counted
-// only over the time the hold changes in the history cover.
 func TestNoProgressLinesAndHeldTime(t *testing.T) {
 	off, held := &incident.Controls{Enabled: true}, &incident.Controls{Enabled: true, AwaitingUser: true}
 	change := func(at time.Time, before, after *incident.Controls) incident.Record {
@@ -248,8 +229,6 @@ func TestNoProgressLinesAndHeldTime(t *testing.T) {
 		{"held throughout, no change recorded", nil, control.File{Enabled: true, AwaitingUser: true}, incident.Pruned{}, 3 * time.Hour, false, "Held for a person for 3 h of the last 3 h."},
 		{"held since before the change, released", []incident.Record{change(npSince.Add(time.Hour), held, off)}, npOn, incident.Pruned{}, time.Hour, false, "Held for a person for 1 h of the last 3 h."},
 		{"held now, since an hour ago", []incident.Record{change(npSince.Add(2*time.Hour), off, held)}, control.File{Enabled: true, AwaitingUser: true}, incident.Pruned{}, time.Hour, false, "Held for a person for 1 h of the last 3 h."},
-		// The review's case: held for an hour, and both changes pruned. Only
-		// the half hour after the newest pruned change is covered.
 		{"hold changes pruned: only the covered time counts", nil, npOn,
 			incident.Pruned{Key: incident.TierPruned{Count: 2, NewestAt: dockPtr(npSince.Add(2*time.Hour + 30*time.Minute))}}, 0, true,
 			"Not held for a person in the last 30 min, which is as far back as its history covers; a pause is a different hold and is not counted here."},
@@ -263,15 +242,12 @@ func TestNoProgressLinesAndHeldTime(t *testing.T) {
 			t.Errorf("%s: %+v %q", c.name, v.Held, v.Lines)
 		}
 	}
-	// A threshold of 0 says it does not raise the flag.
 	v = noProgressOf(npConfig(npInt(0), nil), npState(), npOn, &incident.Journal{}, &rungraph.Graph{}, dockNow)
 	if v.Lines[1] != "0 messages sent since then (wakes, nudges, re-prompts, notices about failed lanes, and briefs sent on a move to another route or back); this does not raise the flag." {
 		t.Errorf("%q", v.Lines[1])
 	}
 }
 
-// status and the panel show the same value, from the same function, and the
-// flag is never a need: a flagged loop leaves "nothing needs you" standing.
 func TestNoProgressIsTheSameEverywhereAndNeverANeed(t *testing.T) {
 	d, root := dockFixtureReader(t)
 	r := d.read(context.Background(), false)
@@ -301,8 +277,6 @@ func TestNoProgressIsTheSameEverywhereAndNeverANeed(t *testing.T) {
 			t.Error("a flagged loop is listed as needing a person")
 		}
 	}
-	// status --json and the status text, for the same loop, read through
-	// the same function.
 	f, _ := registry.Load(filepath.Join(root, "registry"))
 	var entry registry.Entry
 	for _, e := range f.Entries {
@@ -331,7 +305,6 @@ func TestNoProgressIsTheSameEverywhereAndNeverANeed(t *testing.T) {
 	if status(env{context.Background(), &w, &w}, cfg, dockNow, true, defaultStaleAfter); !strings.Contains(w.String(), `"noProgress": {`) {
 		t.Errorf("%s", w.String())
 	}
-	// panel list carries the sentence for the menu, and no need.
 	list := buildPanelList(r)
 	for _, l := range list.Loops {
 		if l.Name == "nightly-dependency-bumps" && (l.NoProgress != np.Text || l.NeedsYou) {
@@ -341,7 +314,6 @@ func TestNoProgressIsTheSameEverywhereAndNeverANeed(t *testing.T) {
 			t.Errorf("a clear flag in panel list: %+v", l)
 		}
 	}
-	// A report where the only thing of note is a flagged loop is still all clear.
 	in := dockEvidence{controls: &clientControls{Enabled: true}, status: func(s *statusOut) {
 		s.NoProgress = noProgressView{Availability: "flagged", Text: "No progress: 6 messages with no recorded change to its repositories in 3 h.", Lines: []string{}}
 	}}.input()
@@ -351,7 +323,6 @@ func TestNoProgressIsTheSameEverywhereAndNeverANeed(t *testing.T) {
 	}
 }
 
-// The thresholds' configuration: defaults, 0 for off, and the bounds.
 func TestNoProgressThresholdsAreConfigured(t *testing.T) {
 	var p config.Progress
 	if p.SendsFlag() != 6 || p.ErrorsFlag() != 4 {
@@ -363,10 +334,6 @@ func TestNoProgressThresholdsAreConfigured(t *testing.T) {
 	}
 }
 
-// The review's case through the real run-graph writer: six sends after the
-// change, then 256 sends the adapter refused. The graph keeps its newest
-// attempts, so the six are dropped; the flag says it cannot tell rather
-// than "clear".
 func TestNoProgressSaysWhenTheGraphNoLongerCoversTheWindow(t *testing.T) {
 	dir := t.TempDir()
 	start := npSince.Add(-time.Minute)
@@ -402,10 +369,6 @@ func TestNoProgressSaysWhenTheGraphNoLongerCoversTheWindow(t *testing.T) {
 	}
 }
 
-// The flag counts from a record written only by a check that looks at the
-// session; the no-progress limit keeps its own, written earlier in the
-// check. When the flag has no record yet, it says why, and points to the
-// limit's figure, so the two never contradict each other.
 func TestNoProgressNoCheckAgreesWithTheLimit(t *testing.T) {
 	changed := time.Date(2026, 3, 2, 9, 0, 0, 0, time.UTC)
 	const fromLimit = " The time without Git progress under its limits comes from the limit's own record."

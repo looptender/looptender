@@ -20,11 +20,8 @@ const DeliveryFile = "deliveries.json"
 const MaxDeliveries = 64
 const MaxDeliveryBytes = 128 * 1024
 
-// ErrDeliveryHistory never embeds paths, credentials, request data or errors.
 var ErrDeliveryHistory = errors.New("notification delivery history unavailable; check private state storage")
 
-// Attempt is one client.Do call, which can include redirects for ordinary events.
-// StartedAt is saved before Do: it is intent, not proof bytes reached the network.
 type Attempt struct {
 	StartedAt  time.Time `json:"startedAt"`
 	FinishedAt time.Time `json:"finishedAt,omitempty"`
@@ -32,8 +29,6 @@ type Attempt struct {
 	HTTPStatus int       `json:"httpStatus,omitempty"`
 }
 
-// Delivery contains no route, payload, note, provider identity or raw error.
-// HTTP acceptance never establishes receipt at the destination application.
 type Delivery struct {
 	Sequence  uint64    `json:"sequence"`
 	Event     string    `json:"event"`
@@ -58,8 +53,6 @@ func eventName(s string) string {
 	return "unknown"
 }
 
-// LoadDeliveries is read-only, bounded, strict and never repairs corrupt history.
-// Missing history means no recorded evidence, not successful delivery.
 func LoadDeliveries(dir string) (DeliveryHistory, error) {
 	path := filepath.Join(dir, DeliveryFile)
 	info, err := snapshot.LstatRecord(path)
@@ -139,7 +132,7 @@ func validDelivery(d Delivery) bool {
 	case "prepared", "setup_failed", "body_failed", "sign_failed", "not_sent":
 		return len(d.Attempts) == 0
 	case "request_failed":
-		return true // request construction can fail before a retry
+		return true
 	case "attempt_started":
 		return len(d.Attempts) > 0 && d.Attempts[len(d.Attempts)-1].Outcome == "unconfirmed"
 	default:
@@ -147,8 +140,6 @@ func validDelivery(d Delivery) bool {
 	}
 }
 
-// saveDelivery inserts (sequence zero) or updates only the assigned record.
-// Never hold this lock during HTTP, or take a control/tick lock from here.
 func saveDelivery(dir string, d Delivery) (uint64, error) {
 	l, err := lock.AcquireNamed(dir, "delivery")
 	if err != nil {
@@ -213,8 +204,6 @@ type recorded struct {
 	dir     string
 }
 
-// NewRecorded returns a reporter even when setup fails: subscribed events can
-// then record setup_failed with no request. The error is for immediate diagnostics.
 func NewRecorded(cfg config.Report, dir string) (Reporter, error) {
 	if cfg.Format == "bb-push" {
 		return newBBPush(cfg, dir)
@@ -252,10 +241,7 @@ func (r recorded) Report(ctx context.Context, e Event) error {
 	} else {
 		sendErr = r.webhook.report(ctx, e, observe)
 	}
-	// Diagnostic failure must never suppress the original request, trigger another
-	// attempt, or alter a hold. Callers report the error after the existing action.
 	if (r.cfg.Format == "sessionpipe" || r.cfg.Format == "ntfy" || r.cfg.Format == "slack" || r.cfg.Format == "discord" || r.cfg.Format == "pushover") && sendErr == nil && historyErr != nil {
-		// An accepted POST must not be replayed because its diagnostics failed.
 		if r.cfg.Delivery == "pending" {
 			return errors.Join(historyErr, ErrNoRetry, ErrSessionpipeAccepted)
 		}
@@ -264,9 +250,6 @@ func (r recorded) Report(ctx context.Context, e Event) error {
 	return errors.Join(sendErr, historyErr)
 }
 
-// Dropper is implemented by reporters that keep delivery records. Dropped
-// records a subscribed event the caller decided not to send, with no request
-// and no attempt, so the omission is visible beside the deliveries.
 type Dropper interface {
 	Dropped(e Event) error
 }
@@ -282,7 +265,6 @@ func (r recorded) Dropped(e Event) error {
 	return nil
 }
 
-// DeliveryStatus is historical evidence, never endpoint health or send authority.
 type DeliveryStatus struct {
 	SessionpipePending string     `json:"sessionpipePending,omitempty"`
 	SessionpipeGate    string     `json:"sessionpipeGate,omitempty"`
@@ -340,7 +322,6 @@ func InspectDeliveries(dir string) DeliveryStatus {
 	return s
 }
 
-// DeliveryAccepted is transport acceptance only, never proof of receipt.
 func DeliveryAccepted(d Delivery) bool {
 	return d.Outcome == "http_accepted" || d.Outcome == "process_accepted"
 }
@@ -360,7 +341,6 @@ func processDelivery(d Delivery) bool {
 	return false
 }
 
-// Unsupported pending mode refuses before diagnostics or secret/state IO.
 type unsupportedPending struct{}
 
 func (unsupportedPending) Report(context.Context, Event) error {

@@ -18,9 +18,6 @@ import (
 	"github.com/makiuchi-d/gozxing/qrcode/decoder"
 )
 
-// terminalQRModules turns terminal glyphs back into a module grid. One
-// character cell represents two vertically stacked square modules with
-// explicit colors.
 func terminalQRModules(output string) ([][]bool, error) {
 	var rows [][]rune
 	for _, line := range strings.Split(output, "\n") {
@@ -53,8 +50,6 @@ func terminalQRModules(output string) ([][]bool, error) {
 	return grid, nil
 }
 
-// terminalQRRender is the inverse of terminalQRModules, for building
-// deliberately damaged symbols in negative tests.
 func terminalQRRender(grid [][]bool) string {
 	var b strings.Builder
 	for y := 0; y < len(grid); y += 2 {
@@ -77,13 +72,6 @@ func terminalQRRender(grid [][]bool) string {
 	return b.String()
 }
 
-// decodeTelegramTerminalQRMatrix decodes the actual terminal glyphs, not the
-// encoder's matrix. It checks the four-module quiet zone, a square symbol, the
-// three finder patterns and the timing rows (which gozxing's matrix decoder
-// does not look at), then decodes with gozxing's QR decoder (format/version,
-// unmasking, Reed-Solomon). gozxing's image finder-pattern detector is not
-// used here: it fails on about 1% of valid symbols whatever the pixel scale or
-// binarizer (OpenCV reads every one of them), which made this test flake.
 func decodeTelegramTerminalQRMatrix(output string) (string, error) {
 	grid, err := terminalQRModules(output)
 	if err != nil {
@@ -147,9 +135,6 @@ func abs(v int) int {
 	return v
 }
 
-// decodeTelegramTerminalQRImage rasterises the glyphs and decodes them with
-// gozxing's image path (finder detection). That detector misses some valid
-// symbols, so callers use it only for links verified to decode with it.
 func decodeTelegramTerminalQRImage(output string) (string, error) {
 	grid, err := terminalQRModules(output)
 	if err != nil {
@@ -181,8 +166,6 @@ func decodeTelegramTerminalQRImage(output string) (string, error) {
 	return result.GetText(), nil
 }
 
-// On failure the whole output, including the pairing link, is printed so a
-// random-nonce failure can be replayed.
 func decodeTelegramTerminalQR(t *testing.T, output string) string {
 	t.Helper()
 	got, err := decodeTelegramTerminalQRMatrix(output)
@@ -206,7 +189,6 @@ func TestTelegramTerminalQRRejectsBadSymbols(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The symbol starts at module (4,4); find its size from the dark bounds.
 	n := 0
 	for x := range base[4] {
 		if base[4][x] {
@@ -221,7 +203,6 @@ func TestTelegramTerminalQRRejectsBadSymbols(t *testing.T) {
 		return terminalQRRender(f(g))
 	}
 	for name, bad := range map[string]string{
-		// Far more data modules than level M can repair.
 		"flipped data modules": mutate(func(g [][]bool) [][]bool {
 			for y := 12; y < 22; y++ {
 				for x := 9; x < n-8; x++ {
@@ -262,8 +243,6 @@ func TestTelegramTerminalQRRejectsBadSymbols(t *testing.T) {
 	}
 }
 
-// Links captured from random-nonce runs whose symbols gozxing's image detector
-// could not locate (NotFoundException) although the matrix is valid.
 var telegramQRDetectorMissLinks = []string{
 	"https://t.me/example_looptender_bot?start=pair_3aLERtGIaNPs--rxvYGHjOup",
 	"https://t.me/example_looptender_bot?start=pair_kWTURn_CCoaFGd2ibXsz_yqh",
@@ -306,8 +285,6 @@ func TestTelegramTerminalQRRoundTrip(t *testing.T) {
 				if got := decodeTelegramTerminalQR(t, out.String()); got != link {
 					t.Fatalf("decoded %q; want exact pairing link %q", got, link)
 				}
-				// Fixed inputs verified to decode through the image path, so a
-				// rendering regression that breaks real scanning is still caught.
 				if got, err := decodeTelegramTerminalQRImage(out.String()); err != nil || got != link {
 					t.Fatalf("image decode of %q: got %q, err %v", link, got, err)
 				}

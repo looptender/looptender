@@ -74,7 +74,6 @@ func TestInspectExistingFileAndUntrustedMetadata(t *testing.T) {
 			if err != nil || string(data) != content || !before.ModTime().Equal(after.ModTime()) || before.Mode() != after.Mode() {
 				t.Fatal("inspection changed lock file")
 			}
-			// Inspection must leave an unlocked file available to a writer.
 			l, err := Acquire(dir)
 			if err != nil {
 				t.Fatal(err)
@@ -105,8 +104,6 @@ func TestInspectRefusesNonRegularFiles(t *testing.T) {
 	}
 }
 
-// A second process observes a held lock; it must neither acquire nor release
-// the parent's lock. This exercises real OS semantics, rather than a fake query.
 func TestInspectHeldAcrossProcesses(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{Tick, Daemon} {

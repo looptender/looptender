@@ -1,21 +1,5 @@
 name: Contribution metadata
 
-# The only check that reads the pull request title and body, so the only one
-# that must run again when they are edited. It lives in its own workflow so an
-# `edited` event starts this job alone. Gating the build jobs with a job-level
-# `if` in checks.yml would instead record them as skipped on every edit, which
-# replaces their real result on that commit, and the edit would cancel a build
-# still in progress through the shared concurrency group.
-#
-# In a merge queue (`merge_group`) there is no pull request in the event. The
-# job then checks the commits and files between the queue's base and the
-# commit that will land (GitHub's merge commits are exempt, as on a pull
-# request), and the title and body of the queued pull request as they are
-# now, read from the API by the number in the queue branch's name. If that
-# number or text cannot be read, the job fails rather than check less. The
-# job summary says which range and which pull request it checked.
-#
-# The job name is the check name branch protection requires. Keep it.
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
@@ -24,11 +8,8 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read # a queued run reads the pull request's title and body
+  pull-requests: read
 
-# Its own group: the newest title, body and head win here, and nothing in
-# checks.yml is cancelled. A merge queue run has a group of its own (its run
-# ID), so it is never cancelled by a pull request edit or by another entry.
 concurrency:
   group: contributions-${{ github.event_name == 'merge_group' && github.run_id || github.event.pull_request.number }}
   cancel-in-progress: true
@@ -48,7 +29,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_REF: ${{ github.event.merge_group.head_ref }}
-        # GitHub names a queue branch gh-readonly-queue/<base>/pr-<number>-<sha>.
         run: |
           number=$(sed -nE 's#^refs/heads/gh-readonly-queue/.+/pr-([0-9]+)-[0-9a-f]+$#\1#p' <<<"$HEAD_REF")
           if [ -z "$number" ]; then
@@ -58,6 +38,15 @@ jobs:
           fi
           gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq '.title + "\n" + (.body // "")' > "$RUNNER_TEMP/pr-text"
           echo "PR_NUMBER=$number" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.26.11"
+          cache: false
+      - name: Check that no code comments are added
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: go run ./tools/nocomments check "$BASE" "$HEAD"
       - name: Check sign-offs and attribution
         env:
           EVENT: ${{ github.event_name }}

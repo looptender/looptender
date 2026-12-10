@@ -9,9 +9,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// singleRouteWarning says, for a loop that cannot hand off on a usage limit,
-// what that means in practice, or "" when a usage limit can move the work.
-// It reads the configuration only.
 func singleRouteWarning(cfg *config.Config) string {
 	routes := 0
 	if cfg.FallbackSet != nil {
@@ -37,12 +34,7 @@ func singleRouteWarning(cfg *config.Config) string {
 	return fmt.Sprintf("This loop has a single route: %s. Any provider usage limit stops its work for the limit's full length, which can be days for a weekly limit: it waits and sends nothing until the limit lifts.%s", why, told)
 }
 
-// doctorRoutes warns about a loop that cannot hand off on a usage limit, and
-// about a long limit wait the last checks recorded. A held loop observes
-// nothing, so its recorded wait is not reported as current.
 func doctorRoutes(r *doctorReport, cfg *config.Config, cfgPath string, st state.File, stateReadable bool, held string, now time.Time) {
-	// A completed or disabled loop sends nothing, so a limit can not stop work
-	// it is not doing: the warning is for loops that can run.
 	if w := singleRouteWarning(cfg); w != "" && held != "completed" && held != "disabled" && held != "archived" {
 		r.add("routes.single", "warning", w, singleRouteFix(cfg, cfgPath))
 	}
@@ -57,8 +49,6 @@ func doctorRoutes(r *doctorReport, cfg *config.Config, cfgPath string, st state.
 		return
 	}
 	if held != "" {
-		// Information only: a held loop observes nothing, so this is what the
-		// last check before the hold recorded.
 		msg := fmt.Sprintf("A long limit wait was recorded before the hold (%s): %s was waiting on a provider limit at the check of %s, with the reset reported for %s, in about %s. The loop is held (%s), so this may be out of date.", held, s.Target, s.DetectedAt.UTC().Format(time.RFC3339), s.ResetsAt.UTC().Format(time.RFC3339), s.ResetIn, held)
 		if s.ResetAfterDeadline {
 			msg += " The reset falls after the loop's deadline."
@@ -70,8 +60,6 @@ func doctorRoutes(r *doctorReport, cfg *config.Config, cfgPath string, st state.
 		s.Target, s.DetectedAt.UTC().Format(time.RFC3339), s.ResetsAt.UTC().Format(time.RFC3339), s.ResetIn, limitWaitReasonText(s.Reason), map[bool]string{true: " The reset falls after the loop's deadline, which will hold the loop first.", false: ""}[s.ResetAfterDeadline], limitWaitTold(s)), limitWaitWayOut)
 }
 
-// singleRouteFix is the advice for a single-route loop. A BB loop is named
-// the one command that gives it a takeover by a new conversation.
 func singleRouteFix(cfg *config.Config, cfgPath string) string {
 	if cfg.Loop.Adapter == "bb" && !cfg.Loop.FollowsStandard() {
 		return "To have a new conversation on another provider take over at a limit, run looptender fallbacks arm -c " + commandQuote(cfgPath) + " (it previews first). " + limitWaitWayOut

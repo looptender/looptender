@@ -48,7 +48,6 @@ func TestClientResumeRefusesTheSupervisedSession(t *testing.T) {
 	if res := panelOutcome("resume", clientHoldReport{Issues: []string{"supervised_session"}}); res.Outcome != "refused" || res.Text != panelSupervisedSession+" Nothing was changed." {
 		t.Fatal(res)
 	}
-	// Another loop's marker is not this loop's supervised session.
 	t.Setenv(control.SupervisedLoopVar, t.TempDir())
 	f.prepare(t)
 }

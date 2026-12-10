@@ -16,22 +16,11 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Holds a session sets on itself, and how they end without a person
-// (internal/control/selfhold.go has the rule they share):
-//
-//   - looptender wait --until CONDITION: the loop waits for something the
-//     supervisor can check by itself, and carries on by itself when it
-//     holds, with no resume. Until then it is an await-user hold (builds
-//     that do not know wait.json send nothing either), shown as a wait.
-//   - looptender await-user --withdraw: the owner thread that set an
-//     await-user takes back exactly that question.
-
 const (
 	waitDefaultFor = 24 * time.Hour
 	waitMaxFor     = 7 * 24 * time.Hour
 )
 
-// waitConditions are what a wait can wait for, in words for status.
 var waitConditions = map[string]string{
 	"host-session": "this computer's login session (the keychain reachable and someone logged in at the console)",
 	"network":      "the network (the loop's connectivity check)",
@@ -39,26 +28,21 @@ var waitConditions = map[string]string{
 	"limit-reset":  "the recorded provider usage-limit reset",
 }
 
-// waitView is a wait as status, doctor, client status and the page show it.
 type waitView struct {
 	Until     string     `json:"until"`
 	UntilTime *time.Time `json:"untilTime,omitempty"`
 	Since     time.Time  `json:"since"`
 	ExpiresAt time.Time  `json:"expiresAt"`
 	Note      string     `json:"note,omitempty"`
-	// Text is the one sentence: what it waits for, since when, and what
-	// happens if it does not come.
-	Text string `json:"text"`
+	Text      string     `json:"text"`
 }
 
-// withdrawnView is the owner thread taking back its own question.
 type withdrawnView struct {
 	At   time.Time `json:"at"`
 	Note string    `json:"note,omitempty"`
 	Text string    `json:"text"`
 }
 
-// parseWaitCondition reads --until.
 func parseWaitCondition(s string, now time.Time) (until string, at *time.Time, err error) {
 	switch {
 	case s == "host-session", s == "network", s == "limit-reset":
@@ -89,8 +73,6 @@ func waitText(h *control.SelfHold) string {
 	return s
 }
 
-// waitOf is the loop's wait, when it is in force: its record and a control
-// record unchanged since the wait saved it.
 func waitOf(stateDir string, ctl control.File) *waitView {
 	h, err := control.LoadSelfHold(stateDir, control.WaitFileName)
 	if err != nil || h == nil || !h.Unchanged(ctl) {
@@ -103,8 +85,6 @@ func waitOf(stateDir string, ctl control.File) *waitView {
 	return v
 }
 
-// withdrawnOf is the last withdrawal of the owner's own question, while no
-// later await-user replaced it.
 func withdrawnOf(stateDir string) *withdrawnView {
 	h, err := control.LoadSelfHold(stateDir, control.OwnQuestionFileName)
 	if err != nil || h == nil || h.WithdrawnAt == nil {
@@ -113,9 +93,6 @@ func withdrawnOf(stateDir string) *withdrawnView {
 	return &withdrawnView{At: *h.WithdrawnAt, Note: h.Withdrawn, Text: "the session withdrew its own question: " + h.Withdrawn}
 }
 
-// recordSelfHold saves the record of a hold just saved as saved, after
-// reading the control record back: if anything else wrote it in between,
-// nothing is recorded and the hold stays an ordinary one.
 func recordSelfHold(stateDir, name string, h control.SelfHold, saved control.File) error {
 	cur, err := control.Load(stateDir)
 	if err != nil {
@@ -139,7 +116,6 @@ func ownerOf(f control.File) (string, uint64) {
 	return f.Ownership.ThreadID, f.Ownership.Generation
 }
 
-// waitCmd is looptender wait.
 func waitCmd(e env, cfg *config.Config, until, note string, forDur time.Duration, now time.Time) int {
 	if forDur == 0 {
 		forDur = waitDefaultFor
@@ -187,8 +163,6 @@ func waitCmd(e env, cfg *config.Config, until, note string, forDur time.Duration
 			return fmt.Errorf("wait refused: %w", err)
 		}
 		if !f.Supervising() {
-			// A wait ends by itself; a hold already there does not, so a wait
-			// on top of it would promise what it cannot do.
 			return fmt.Errorf("wait refused, nothing changed: the loop is already %s, and a wait does not end a hold someone set; a person lifts it", f.Summary())
 		}
 		h.Before = *f
@@ -211,7 +185,6 @@ func waitCmd(e env, cfg *config.Config, until, note string, forDur time.Duration
 	return exitOK
 }
 
-// waitMet checks the condition, within its own bound.
 func waitMet(ctx context.Context, cfg *config.Config, h *control.SelfHold, now time.Time) bool {
 	switch h.Until {
 	case "time", "limit-reset":
@@ -231,11 +204,6 @@ func waitMet(ctx context.Context, cfg *config.Config, h *control.SelfHold, now t
 	return false
 }
 
-// settleWait runs at the start of each check: a wait whose condition holds
-// ends, restoring the control record as it was before the wait; one past its
-// time becomes an ordinary await-user, its reason kept; one whose control
-// record changed (a person resumed, paused or held it) is no longer a wait
-// and its record goes, the record left as it is.
 func settleWait(e env, cfg *config.Config, now time.Time) {
 	dir := cfg.Loop.StateDir
 	h, err := control.LoadSelfHold(dir, control.WaitFileName)
@@ -252,9 +220,6 @@ func settleWait(e env, cfg *config.Config, now time.Time) {
 	}
 	switch {
 	case !lastControlIs(dir, "wait"):
-		// The history does not show a wait as the last control change: the
-		// record was not made by looptender wait, so it ends nothing and
-		// changes nothing, its note included.
 		_ = control.RemoveSelfHold(dir, control.WaitFileName)
 	case h.ExpiresAt != nil && !now.Before(*h.ExpiresAt):
 		_, err = updateControlAnnotated(dir, "wait_expired", func(f *control.File) error {
@@ -265,7 +230,6 @@ func settleWait(e env, cfg *config.Config, now time.Time) {
 			if h.Note != "" {
 				why += " (" + h.Note + ")"
 			}
-			// The note from before the wait is kept; the reason goes beside it.
 			f.Note = why
 			if h.Before.Note != "" {
 				f.Note = h.Before.Note + "; " + why
@@ -288,9 +252,6 @@ func settleWait(e env, cfg *config.Config, now time.Time) {
 	}
 }
 
-// noteOwnQuestion records, after an await-user, whether its owner thread
-// set it: only then can that thread take it back. Any other await-user
-// replaces the record.
 func noteOwnQuestion(cfg *config.Config, before, saved control.File, note string) {
 	dir := cfg.Loop.StateDir
 	_ = control.RemoveSelfHold(dir, control.OwnQuestionFileName)
@@ -301,9 +262,6 @@ func noteOwnQuestion(cfg *config.Config, before, saved control.File, note string
 	_ = recordSelfHold(dir, control.OwnQuestionFileName, control.SelfHold{Thread: thread, Generation: generation, Caller: "owner_thread", SetAt: time.Now().UTC(), Note: note, Before: before}, saved)
 }
 
-// withdrawCmd is looptender await-user --withdraw: the owner thread that set
-// an await-user takes back exactly that hold, when nobody changed the
-// control record since and the history still shows it was that thread's.
 func withdrawCmd(e env, cfg *config.Config, note string) int {
 	dir := cfg.Loop.StateDir
 	refuse := func(why string) int {
@@ -328,8 +286,6 @@ func withdrawCmd(e env, cfg *config.Config, note string) int {
 	if cur, err := control.Load(dir); err != nil || !h.Unchanged(cur) {
 		return refuse("the control record changed after the question was set")
 	}
-	// The history is the source of who set it: the last control change must
-	// be this await-user, saved by the owner thread, with the hold it left.
 	last := lastControlChange(dir)
 	if last == nil || last.ControlChange.Operation != "await-user" || last.ControlChange.Caller != "owner_thread" || last.ControlAfter == nil || !last.ControlAfter.AwaitingUser {
 		return refuse("the control history does not show this hold as the thread's own last change (it may be older than the history kept)")
@@ -362,7 +318,6 @@ func withdrawCmd(e env, cfg *config.Config, note string) int {
 	return exitOK
 }
 
-// lastControlChange is the journal's last control change, or nil.
 func lastControlChange(dir string) *incident.Record {
 	j, err := incident.Load(dir)
 	if err != nil {
@@ -376,8 +331,6 @@ func lastControlChange(dir string) *incident.Record {
 	return nil
 }
 
-// lastControlIs reports whether the journal's last control change is op,
-// with the hold it set.
 func lastControlIs(dir, op string) bool {
 	r := lastControlChange(dir)
 	return r != nil && r.ControlChange.Operation == op && r.ControlAfter != nil && r.ControlAfter.AwaitingUser

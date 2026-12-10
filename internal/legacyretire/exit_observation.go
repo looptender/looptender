@@ -9,20 +9,14 @@ import (
 	"time"
 )
 
-// ExitObservation observes one prearmed process incarnation. It has no method
-// that requests termination. A token proves incarnation, not application/manager
-// ownership. The caller must establish that separately before any external action.
-// The handle is in-memory only: losing it cannot be repaired by PID polling.
 type ExitObservation interface {
 	WaitExit(context.Context) (bool, error)
 	Close() error
 }
 
-// No sender callback or nativeObserver is stored here. Even a dynamic assertion
-// cannot recover the manual retirement Observer's Terminate capability.
 type exitObservation struct {
 	mu       sync.Mutex
-	poll     func(time.Duration) int // 0 pending, 1 exact exit, other invalid/exec
+	poll     func(time.Duration) int
 	release  func() error
 	terminal bool
 }
@@ -40,9 +34,6 @@ func (o *exitObservation) Close() error {
 	return o.closeLocked()
 }
 
-// WaitExit is single-use, including timeout/cancellation/error. No-event is not
-// death. Exec invalidates application identity, even if exit is also reported.
-// Concurrent Close waits for this bounded wait; calls never reuse a closed fd.
 func (o *exitObservation) WaitExit(ctx context.Context) (dead bool, err error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()

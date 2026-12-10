@@ -71,7 +71,6 @@ func accountUsagePollingCommand(e env, dir, id string, enable, disable, asJSON b
 			state = "selection_changed"
 		}
 	}
-	// Public output omits binding/executable digests and the private grant.
 	out := struct {
 		SchemaVersion int        `json:"schemaVersion"`
 		State         string     `json:"state"`
@@ -93,10 +92,6 @@ func accountUsagePollingCommand(e env, dir, id string, enable, disable, asJSON b
 	return exitOK
 }
 
-// accountUsageDeviceCommand is accounts usage-polling with no --id: the
-// device's setting for usage updates by default, and what the automatic reads
-// have been. --default on or off changes the setting; nothing else here
-// writes, and no provider is contacted.
 func accountUsageDeviceCommand(e env, dir, setting string, perAccount, asJSON bool) int {
 	if perAccount || (setting != "" && setting != "on" && setting != "off") {
 		e.errf("accounts usage-polling: --enable and --disable need --id; --default takes on or off")
@@ -105,7 +100,6 @@ func accountUsageDeviceCommand(e env, dir, setting string, perAccount, asJSON bo
 	if setting != "" {
 		switch err := setAccountUsageDeviceOff(dir, setting == "off"); {
 		case errors.Is(err, errUsageRevokeIncomplete):
-			// Off is saved and honoured; only the tidying is late.
 			e.errf("accounts usage-polling: off is saved and nothing is read by default; a default grant could not be removed just now and goes at the next review")
 		case err != nil && setting == "on":
 			e.errf("accounts usage-polling: private settings unavailable; nothing changed. If the settings cannot be read, --default off replaces them")
@@ -128,9 +122,8 @@ func accountUsageDeviceCommand(e env, dir, setting string, perAccount, asJSON bo
 		Reason  string    `json:"reason,omitempty"`
 	}
 	out := struct {
-		SchemaVersion int    `json:"schemaVersion"`
-		Default       string `json:"default"` // on or off
-		// Counts only: which accounts is on each card.
+		SchemaVersion   int    `json:"schemaVersion"`
+		Default         string `json:"default"`
 		AccountsOff     int    `json:"accountsOff"`
 		DefaultGrants   int    `json:"defaultGrants"`
 		Stopped         int    `json:"stopped"`
@@ -142,7 +135,6 @@ func accountUsageDeviceCommand(e env, dir, setting string, perAccount, asJSON bo
 	}
 	catalog, _ := accounts.Load(dir)
 	for _, r := range f.Reads {
-		// The handle panel list uses, never the catalog ID.
 		out.Reads = append(out.Reads, read{At: r.At, Account: catalog.Handle(r.ID), Default: r.Default, Outcome: r.Outcome, Reason: r.Reason})
 	}
 	if asJSON {
@@ -173,8 +165,6 @@ func accountUsageDeviceCommand(e env, dir, setting string, perAccount, asJSON bo
 	return exitOK
 }
 
-// accountUsagePollDue is called only by the elected background worker. Ordinary catalog
-// reads remain saved-only. No grant means no locks, writes or provider calls.
 func accountUsagePollDue(ctx context.Context, dir string, env []string, now func() time.Time, run accountQuotaRun) {
 	f, err := accounts.LoadUsagePolling(dir)
 	if err != nil || len(f.Entries) == 0 {
@@ -201,7 +191,6 @@ func accountUsagePollDue(ctx context.Context, dir string, env []string, now func
 		if p.NextAt.After(at) {
 			continue
 		}
-		// Future attempt clocks are unknown, never an invitation to retry.
 		if p.AttemptAt != nil && p.AttemptAt.After(at) {
 			continue
 		}
@@ -209,17 +198,11 @@ func accountUsagePollDue(ctx context.Context, dir string, env []string, now func
 		if err != nil || !accountUsageMatches(p, s) || !panelQuotaProviderSupported(s.Entry.Provider) {
 			continue
 		}
-		// A default grant has its own cadence, and one that stopped after
-		// failures is not read again. With the refresh record unreadable
-		// nothing is read automatically: a default grant cannot then be told
-		// from a person's, and a stop or a switch that is off cannot be seen.
 		refresh, refreshErr := accounts.LoadUsageRefresh(dir)
 		if refreshErr != nil {
 			continue
 		}
 		byDefault := refresh.DefaultGrant(p.ID, p.Grant)
-		// An account a person turned off is never read, whatever entry is
-		// still there: its removal may not have happened yet.
 		if refresh.AccountOff(p.ID) {
 			continue
 		}
@@ -233,8 +216,6 @@ func accountUsagePollDue(ctx context.Context, dir string, env []string, now func
 			reserve = accountUsageDefaultCadence
 		}
 		claimed := false
-		// Reserve cadence durably before the external read. A crash or lost outcome
-		// waits the same cadence instead of immediately repeating provider work.
 		err = accounts.UpdateUsagePolling(dir, func(f *accounts.UsagePolling) error {
 			for i := range f.Entries {
 				q := &f.Entries[i]
@@ -252,15 +233,11 @@ func accountUsagePollDue(ctx context.Context, dir string, env []string, now func
 		count++
 		v, err := accountQuotaRefresh(batch, dir, p.ID, &s, run, env, now)
 		failed := err != nil || v.State != "reported" || v.FailedRefreshAt != nil
-		// Every automatic read is on record for a person to see: when, for
-		// which account, under which kind of grant, and how it ended.
 		read := accounts.UsageRead{At: at, ID: p.ID, Default: byDefault, Outcome: accounts.UsageReadReported}
 		if failed {
 			read.Outcome, read.Reason = accounts.UsageReadFailed, accountUsageFailureReason(v, err)
 		}
 		noteAccountUsageRead(dir, read)
-		// A retry after an earlier stop has a budget of one read: it stops
-		// again at once if that fails, and clears the stop if it works.
 		retrying := byDefault && usageDefaultRetrying(refresh, p.ID, p.Grant)
 		if byDefault && failed && (retrying || usageDefaultStops(p.Failures+1, read.Reason)) {
 			_ = accounts.UpdateUsageRefresh(dir, func(f *accounts.UsageRefresh) error {
@@ -307,9 +284,6 @@ func accountUsagePollDue(ctx context.Context, dir string, env []string, now func
 	}
 }
 
-// accountUsageFailureReason is the fixed local code of a failed automatic
-// read: the saved attempt's reason, or a code for a read that could not be
-// saved. Provider text never reaches it.
 func accountUsageFailureReason(v accounts.QuotaView, err error) string {
 	reason := v.Reason
 	if v.FailedRefreshReason != "" {
@@ -337,18 +311,6 @@ func accountUsageReasonSafe(s string) bool {
 }
 
 func setAccountUsagePolling(dir, id string, enable bool, expected *accountQuotaSelection, env []string, now func() time.Time) error {
-	// A person's choice outlives the grant, and it is recorded first: turned
-	// off, the account is marked off before its grant is removed, so a worker
-	// looking in between sees "off" and grants nothing, and one that reads
-	// the entry still there skips it. Turned on, only the mark is cleared
-	// first, so that the grant about to be made is not skipped as "off"; the
-	// default note and any stop go after the grant is written, so a refused
-	// grant leaves a default grant a default one. The grant written is always
-	// the person's own, with a token of its own even when a default grant
-	// already matched, so nothing depends on the tidying after it: if that
-	// fails the grant is still theirs, and the stale note names a token no
-	// entry has.
-	// A refused grant puts the mark back: nothing changed.
 	var err error
 	wasOff := false
 	if enable {
@@ -372,16 +334,11 @@ func setAccountUsagePolling(dir, id string, enable bool, expected *accountQuotaS
 		return err
 	}
 	if enable {
-		// Tidying only; the change is made and is reported as made.
 		_ = setAccountUsageOff(dir, id, false)
 	}
 	return nil
 }
 
-// setAccountUsagePollingGrant writes or removes a person's grant for id. An
-// entry that already matches the selection is kept as it is, unless
-// isDefault says it is a default grant: that one is replaced, so the grant
-// is the person's by its own token.
 func setAccountUsagePollingGrant(dir, id string, enable bool, expected *accountQuotaSelection, env []string, now func() time.Time, isDefault func(id, grant string) bool) error {
 	var s accountQuotaSelection
 	var err error

@@ -21,7 +21,6 @@ test("each looptender build gives a distinct, valid plugin version", () => {
     assert.equal(v, want); assert.match(v, semver);
   }
   assert.notEqual(stampedVersion("0.5.0", "aaa1111"), stampedVersion("0.5.0", "bbb2222"));
-  // Stamping twice from a stamped version starts again from the base.
   assert.equal(stampedVersion("0.5.0-build.old", "new1"), "0.5.0-build.new1");
   assert.throws(() => stampedVersion("0.4", "x")); assert.throws(() => labelIdentifier("///"));
   assert.throws(() => labelSource("a b")); assert.throws(() => labelSource('x"; evil'));
@@ -36,7 +35,6 @@ test("stamping rewrites only the staged copy's version and label", () => {
     const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
     assert.equal(pkg.version, "0.5.0-build.v0-2-0-dev-abc1234"); assert.deepEqual(pkg.engines, { bb: ">=0.48" });
     assert.match(readFileSync(join(dir, "build-label.ts"), "utf8"), /BUILD_LABEL: string \| null = "v0\.2\.0-dev\.abc1234";/);
-    // The command line does the same and refuses a bad call.
     const script = new URL("./stamp-build.mjs", import.meta.url).pathname;
     assert.equal(execFileSync("node", [script, "zzz9999"], { cwd: dir }).toString().trim(), "0.5.0-build.zzz9999");
     assert.throws(() => execFileSync("node", [script], { cwd: dir, stdio: "pipe" }));
@@ -66,8 +64,6 @@ test("labels differing only in case, punctuation or after 48 characters give one
   assert.equal(stampedVersion("0.5.0", "x".repeat(60) + "1"), stampedVersion("0.5.0", "x".repeat(60) + "2"));
 });
 
-// In a stamped staged copy this checks nothing: the repository copy is what
-// tests run on, and a stamped copy fails it by design.
 test("the repository's own copy is not stamped", (t) => {
   const version = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).version as string;
   if (version.includes("-build.")) { t.skip("this is a stamped staged copy"); return; }
@@ -81,7 +77,6 @@ test("the plugin says which build it came from and whether that is the build it 
   assert.equal(pluginBuildLine("v1", "v1"), "Plugin: built from looptender v1, the build it runs.");
   const stale = pluginBuildLine("v1", "v2");
   assert.match(stale, /built from looptender v1; the looptender it runs is v2\. These are different builds\./); assert.match(stale, /After installing a new build/);
-  // No claim about which side is newer or which is stale, in either direction.
   for (const line of [stale, pluginBuildLine("v2", "v1"), pluginBuildLine(null, "v1"), pluginBuildLine("v1", null), pluginBuildLine("v1", "v1")]) {
     assert.doesNotMatch(line, /newer|older|latest|outdated|stale|upgrade|behind|ahead/i);
   }

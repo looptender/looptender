@@ -12,8 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// Each wording setup ever wrote, by digest. A loop's prompt file is matched
-// against these exactly, so an entry must never change: add a new version.
 var frozenPolicyHeads = []string{
 	"a370eee31b0063e24df94c9151bc434b11f1fe09f10cbd1c7833016fc46265b4",
 	"3677baca888fc5da28483f7a4628b3d3989da06c86b35d5e8d698d80d4683fc6",
@@ -60,7 +58,6 @@ func TestDecisionRecordGuidanceReachesOnlyFollowingPrompts(t *testing.T) {
 	if raw, _ := os.ReadFile(loop.PromptFile); string(raw) != old {
 		t.Fatal("following wake rewrote the saved prompt")
 	}
-	// An edited/unrecorded v8 prompt must not acquire v9 wording silently.
 	unrecorded := writePrompt(t, old, false)
 	if got := sent(t, unrecorded); got != strings.TrimSpace(old) || strings.Contains(got, "durable record") {
 		t.Fatal("unrecorded v8 prompt acquired v9 guidance")
@@ -90,7 +87,6 @@ func TestAutonomousContinuationGuidanceReachesOnlyFollowingPrompts(t *testing.T)
 	if raw, _ := os.ReadFile(loop.PromptFile); string(raw) != old {
 		t.Fatal("following wake rewrote the saved prompt")
 	}
-	// An edited/unrecorded v7 prompt must not acquire v8 wording silently.
 	unrecorded := writePrompt(t, old, false)
 	if got := sent(t, unrecorded); got != strings.TrimSpace(old) || strings.Contains(got, "confirmation questions") {
 		t.Fatal("unrecorded v7 prompt acquired v8 guidance")
@@ -121,7 +117,6 @@ func TestCoordinatorQuestionGuidanceReachesOnlyFollowingPrompts(t *testing.T) {
 	if raw, _ := os.ReadFile(loop.PromptFile); string(raw) != old {
 		t.Fatal("following wake rewrote the saved prompt")
 	}
-	// An edited/unrecorded old prompt must not acquire the exception silently.
 	unrecorded := writePrompt(t, old, false)
 	if got := sent(t, unrecorded); got != strings.TrimSpace(old) || strings.Contains(got, "await-user --withdraw") {
 		t.Fatal("unrecorded prompt acquired new guidance")
@@ -175,7 +170,6 @@ func TestCurrentWordingReplacesOnlyThePolicyPart(t *testing.T) {
 			t.Fatalf("version %d:\n%q", v, got)
 		}
 	}
-	// The task part may be edited freely: it is the loop's own.
 	edited := oldPrompt(1, unixPrefix, quotedCfg, "A different task, edited by hand.\nTask:\nwith its own Task: line")
 	got, _, ok := CurrentWording(edited)
 	if !ok || got != PolicyHead(unixPrefix, quotedCfg)+"A different task, edited by hand.\nTask:\nwith its own Task: line" {
@@ -204,8 +198,6 @@ func TestHandEditedPolicyIsSentAsWritten(t *testing.T) {
 	}
 }
 
-// writePrompt writes a loop's prompt file and, when record is set, records
-// it as following policy updates, as setup does.
 func writePrompt(t *testing.T, text string, record bool) config.Loop {
 	t.Helper()
 	dir := t.TempDir()
@@ -234,7 +226,6 @@ func sent(t *testing.T, loop config.Loop) string {
 func TestOnlyTheRecordedFileFollowsPolicyUpdates(t *testing.T) {
 	old := oldPrompt(1, unixPrefix, quotedCfg, fictionTask)
 	current := strings.TrimSpace(GeneratedPrompt(unixPrefix, quotedCfg, fictionTask))
-	// Recorded: the current wording goes, and the file is not rewritten.
 	loop := writePrompt(t, old, true)
 	if got := sent(t, loop); got != current {
 		t.Fatalf("recorded file sent:\n%s", got)
@@ -245,7 +236,6 @@ func TestOnlyTheRecordedFileFollowsPolicyUpdates(t *testing.T) {
 	if s, err := DescribePolicy(loop); err != nil || s.Source != PolicyFollowing || s.FileVersion != 1 || !s.Recorded {
 		t.Fatalf("%+v %v", s, err)
 	}
-	// No record: a file that reads as an old wording is sent as written.
 	loop = writePrompt(t, old, false)
 	if got := sent(t, loop); got != strings.TrimSpace(old) {
 		t.Fatalf("unrecorded file upgraded:\n%s", got)
@@ -253,7 +243,6 @@ func TestOnlyTheRecordedFileFollowsPolicyUpdates(t *testing.T) {
 	if s, _ := DescribePolicy(loop); s.Source != PolicyGenerated || s.FileVersion != 1 || s.Recorded {
 		t.Fatalf("%+v", s)
 	}
-	// Edited after it was recorded, even only in its task: no longer followed.
 	loop = writePrompt(t, old, true)
 	edited := old + "One more line of task.\n"
 	if err := os.WriteFile(loop.PromptFile, []byte(edited), 0o600); err != nil {
@@ -265,12 +254,10 @@ func TestOnlyTheRecordedFileFollowsPolicyUpdates(t *testing.T) {
 	if s, _ := DescribePolicy(loop); s.Source != PolicyGenerated || !s.Recorded {
 		t.Fatalf("%+v", s)
 	}
-	// Hand-edited and recorded nowhere: custom.
 	loop = writePrompt(t, "Keep going on the fictional task.", false)
 	if s, _ := DescribePolicy(loop); s.Source != PolicyCustom {
 		t.Fatalf("%+v", s)
 	}
-	// A prompt set in the configuration is never treated as generated.
 	inline := config.Loop{Name: "fictional", StateDir: t.TempDir(), Prompt: strings.TrimSpace(old)}
 	if got := sent(t, inline); got != strings.TrimSpace(old) {
 		t.Fatal("inline prompt changed")
@@ -280,9 +267,6 @@ func TestOnlyTheRecordedFileFollowsPolicyUpdates(t *testing.T) {
 	}
 }
 
-// Deleting a paragraph from a current prompt can make it read like an older
-// wording, or like none. Either way it is an edit: the removed guidance must
-// not come back.
 func TestTrimmedCurrentPromptIsNotUpgraded(t *testing.T) {
 	current := GeneratedPrompt(unixPrefix, quotedCfg, fictionTask)
 	const delegation = "At the start of substantial work"
@@ -319,7 +303,6 @@ func TestPolicyRecordIsStrict(t *testing.T) {
 	if _, err := LoadPolicyRecord(file); err == nil {
 		t.Fatal("malformed record accepted")
 	}
-	// A malformed record follows nothing.
 	loop := config.Loop{Name: "fictional", StateDir: dir, PromptFile: file}
 	old := oldPrompt(2, unixPrefix, quotedCfg, fictionTask)
 	if err := os.WriteFile(loop.PromptFile, []byte(old), 0o600); err != nil {
@@ -336,9 +319,6 @@ func TestPolicyRecordIsStrict(t *testing.T) {
 	}
 }
 
-// Every wording setup has written is still recognised as itself, so a loop
-// whose prompt file an older build wrote is named and can follow updates.
-// The current wording calls the product by its current name only.
 func TestEveryEarlierWordingIsStillRecognised(t *testing.T) {
 	for v := 1; v <= CurrentPolicyVersion(); v++ {
 		text := GeneratedPromptVersion(v, unixPrefix, quotedCfg, fictionTask)
@@ -347,15 +327,12 @@ func TestEveryEarlierWordingIsStillRecognised(t *testing.T) {
 		}
 	}
 	head := PolicyHead(unixPrefix, quotedCfg)
-	// The pinned source locator retains the actual legacy package identifier.
-	// Exempt only that exact URL; ordinary policy prose still uses looptender.
 	head = strings.Replace(head, mergedWorkflow, "", 1)
 	if !strings.Contains(head, "looptender owns this loop.") || strings.Contains(strings.ToLower(head), "keep"+"going") {
 		t.Fatalf("current wording:\n%s", head)
 	}
 }
 
-// The canonical reference commit is pinned; delivery does not prove it was read.
 func TestEngineeringGuidanceVersionAndBound(t *testing.T) {
 	if CurrentPolicyVersion() < 10 {
 		t.Fatal("expected engineering policy version 10 or later")
@@ -434,8 +411,6 @@ const (
 	mergedWorkflow  = "https://github.com/looptender/looptender/blob/c88e9f6bb1d6f0bc096d219be9acd9fe9296db4b/integrations/bb-plugin-keepgoing/skills/keepgoing/references/agent-engineering-workflow.md"
 )
 
-// Version 11 is version 10 plus the objective clause, the reference pinned at
-// the PR 767 merge on main, and one short usage paragraph; nothing else.
 func TestVersion11ObjectiveAndUsageOnly(t *testing.T) {
 	if CurrentPolicyVersion() < 11 {
 		t.Fatal("expected policy version 11 or later")
@@ -454,7 +429,6 @@ func TestVersion11ObjectiveAndUsageOnly(t *testing.T) {
 			t.Errorf("usage paragraph missing %q", want)
 		}
 	}
-	// Placed with the lane guidance, before the decision record and controls.
 	if !(strings.Index(current, "Do not manufacture parallel work") < start && start < strings.Index(current, "After a phase finishes")) {
 		t.Fatal("usage paragraph out of place")
 	}
@@ -473,9 +447,6 @@ func TestVersion11ObjectiveAndUsageOnly(t *testing.T) {
 	}
 }
 
-// Recorded, unchanged prompts of every earlier version receive the version 11
-// guidance (carried forward by later versions);
-// edited, custom, inline and unrecorded prompts are sent as written.
 func TestVersion11ReachesOnlyRecordedFollowingPrompts(t *testing.T) {
 	task := "Fictional lane task.\nTask:\nKeep this line."
 	for v := 1; v < CurrentPolicyVersion(); v++ {
@@ -508,8 +479,6 @@ func TestVersion11ReachesOnlyRecordedFollowingPrompts(t *testing.T) {
 
 const docsUpkeep = "Documentation upkeep is standing coordinator work. Where authorized, after every few merged pull requests, have one docs lane refresh the roadmap and capability records against merged work, recheck privacy and data-handling statements against the source, and retire stale or duplicate docs through a reviewed pull request; version control keeps their history. A docs edit does not close unverified acceptance. This grants nothing.\n\n"
 
-// Version 12 is version 11 plus one documentation upkeep paragraph, placed
-// after the usage paragraph; nothing else changes.
 func TestVersion12AddsOnlyDocsUpkeep(t *testing.T) {
 	if CurrentPolicyVersion() < 12 {
 		t.Fatal("expected policy version 12 or later")
@@ -528,7 +497,6 @@ func TestVersion12AddsOnlyDocsUpkeep(t *testing.T) {
 	if strings.Replace(current, docsUpkeep, "", 1) != old {
 		t.Fatal("version 12 changed more than the docs upkeep paragraph")
 	}
-	// The new paragraph only directs; it must not claim authority or enforcement.
 	if !strings.HasSuffix(docsUpkeep, "This grants nothing.\n\n") {
 		t.Error("docs upkeep paragraph must end by granting nothing")
 	}
@@ -539,9 +507,6 @@ func TestVersion12AddsOnlyDocsUpkeep(t *testing.T) {
 	}
 }
 
-// Recorded, unchanged prompts of every earlier version receive version 12 at
-// their next wake without the saved file changing; edited, custom, inline and
-// unrecorded prompts are sent as written.
 func TestVersion12ReachesOnlyRecordedFollowingPrompts(t *testing.T) {
 	task := "Fictional docs task.\nTask:\nKeep this line."
 	for v := 1; v < CurrentPolicyVersion(); v++ {
@@ -577,8 +542,6 @@ const (
 	noContextHandoff  = "Do not hand coordination off because of context size; providers compact automatically. Hand off only for a usage limit, a provider change or a person's request, through existing handoff controls."
 )
 
-// Version 13 is version 12 with the context-size handoff sentence replaced by
-// guidance not to hand off for context size; nothing else changes.
 func TestVersion13DropsContextSizeHandoff(t *testing.T) {
 	if CurrentPolicyVersion() < 13 {
 		t.Fatal("expected policy version 13 or later")
@@ -595,7 +558,6 @@ func TestVersion13DropsContextSizeHandoff(t *testing.T) {
 			t.Errorf("version 13 still says %q", gone)
 		}
 	}
-	// In the usage paragraph, before the habits grant nothing.
 	at := strings.Index(current, noContextHandoff)
 	if !(strings.Index(current, usageMarker) < at && at < strings.Index(current, "These habits grant nothing.") && at < strings.Index(current, "Documentation upkeep")) {
 		t.Fatal("no-context-handoff sentence out of place")
@@ -610,9 +572,6 @@ func TestVersion13DropsContextSizeHandoff(t *testing.T) {
 	}
 }
 
-// Recorded, unchanged prompts of every earlier version receive version 13 at
-// their next wake without the saved file changing; edited and unrecorded
-// prompts are sent as written.
 func TestVersion13ReachesOnlyRecordedFollowingPrompts(t *testing.T) {
 	task := "Fictional coordinator task.\nTask:\nKeep this line."
 	for v := 1; v < CurrentPolicyVersion(); v++ {
@@ -645,8 +604,6 @@ func TestVersion13ReachesOnlyRecordedFollowingPrompts(t *testing.T) {
 
 const cortexFirst = "Cortex first: when you need project context, decisions or history, read this loop's Cortex before searching conversation history such as BB threads, transcripts or session logs. Start with the shared rules, decisions record, feedback records, work file and project memory directory the goal context names, or run cortex recall with the command prefix and configuration below. Conversation history supplements Cortex; it does not replace it. This grants nothing.\n\n"
 
-// Version 14 is version 13 with one Cortex-first paragraph before the
-// delegation paragraph; nothing else changes.
 func TestVersion14AddsCortexFirst(t *testing.T) {
 	if CurrentPolicyVersion() < 14 {
 		t.Fatal("expected policy version 14 or later")
@@ -672,9 +629,6 @@ func TestVersion14AddsCortexFirst(t *testing.T) {
 	}
 }
 
-// Recorded, unchanged prompts of every earlier version receive version 14 at
-// their next wake without the saved file changing; edited and unrecorded
-// prompts are sent as written.
 func TestVersion14ReachesOnlyRecordedFollowingPrompts(t *testing.T) {
 	task := "Fictional coordinator task.\nTask:\nKeep this line."
 	for v := 1; v < CurrentPolicyVersion(); v++ {

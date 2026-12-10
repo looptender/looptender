@@ -15,9 +15,6 @@ import (
 	"github.com/looptender/looptender/internal/lock"
 )
 
-// Start returns only once the wrapper holds its lock or has finished, so the
-// very next status read is never "crashed", for a turn that ends at once and
-// for one that keeps running.
 func TestStartHandsOverToALiveWrapper(t *testing.T) {
 	for name, body := range map[string]string{"ends at once": "exit 0", "keeps running": "sleep 30"} {
 		t.Run(name, func(t *testing.T) {
@@ -37,7 +34,6 @@ func TestStartHandsOverToALiveWrapper(t *testing.T) {
 				if st.Phase != Running {
 					t.Fatalf("a turn that keeps running reads as %s right after Start", st.Phase)
 				}
-				// Stopping it ends the wrapper, and its lock goes with it.
 				if err := d.Stop(); err != nil {
 					t.Fatal(err)
 				}
@@ -47,16 +43,12 @@ func TestStartHandsOverToALiveWrapper(t *testing.T) {
 	}
 }
 
-// The reboot case end to end: a real wrapper is killed without a chance to
-// record its exit code, and its saved PID is then pointed at a live unrelated
-// process. The turn reads as crashed, not running.
 func TestKilledWrapperIsCrashedEvenWhenItsPIDIsReused(t *testing.T) {
 	d := Dir(t.TempDir())
 	if err := d.Start([]string{fakeCLI(t, "sleep 30")}, string(d), "fictional prompt", nil); err != nil {
 		t.Fatal(err)
 	}
 	st := waitPhase(t, d, Running)
-	// The wrapper leads its own process group; kill the whole group.
 	if err := syscall.Kill(-st.Record.PID, syscall.SIGKILL); err != nil {
 		t.Fatal(err)
 	}
@@ -72,9 +64,6 @@ func TestKilledWrapperIsCrashedEvenWhenItsPIDIsReused(t *testing.T) {
 	}
 }
 
-// A new turn started the moment the previous one recorded its exit code must
-// not read as crashed while the old wrapper is still letting go of the lock.
-// A check that saw "crashed" there would re-prompt and start a second turn.
 func TestBackToBackTurnsNeverReadAsCrashed(t *testing.T) {
 	d := Dir(t.TempDir())
 	cli := fakeCLI(t, "exit 0")
@@ -82,8 +71,6 @@ func TestBackToBackTurnsNeverReadAsCrashed(t *testing.T) {
 		if err := d.Start([]string{cli}, string(d), "fictional prompt", nil); err != nil {
 			t.Fatal(err)
 		}
-		// Poll hard until this turn's exit code appears: every read in
-		// between must be running, never crashed.
 		for {
 			st, err := d.Status()
 			if err != nil || st.Phase == Crashed || st.Phase == NeverRun {
@@ -96,9 +83,6 @@ func TestBackToBackTurnsNeverReadAsCrashed(t *testing.T) {
 	}
 }
 
-// Once a turn's exit code can be seen, the wrapper has let go of the lock, so
-// the turn's directory can be removed at once. On Windows a held lock file
-// would block that removal, which an existing Cursor fixture depends on.
 func TestFinishedTurnHoldsNothingInItsDirectory(t *testing.T) {
 	cli := fakeCLI(t, "exit 0")
 	for i := 0; i < 20; i++ {
@@ -118,8 +102,6 @@ func TestFinishedTurnHoldsNothingInItsDirectory(t *testing.T) {
 	}
 }
 
-// A wrapper that takes the lock after Start gave up finds the turn abandoned
-// and runs nothing, whether or not a new turn has started by then.
 func TestALateWrapperRunsNothing(t *testing.T) {
 	shortStartLimit(t)
 	for _, again := range []bool{false, true} {
@@ -132,15 +114,12 @@ func TestALateWrapperRunsNothing(t *testing.T) {
 		}
 		want := ""
 		if again {
-			// The next turn starts before the late wrapper wakes.
 			if err := d.Start([]string{cli}, string(d), "fictional prompt", nil); err != nil {
 				t.Fatal(err)
 			}
 			waitPhase(t, d, Finished)
 			want = "run\n"
 		}
-		// Wait until the late wrapper has taken the lock, read the record and
-		// declined. Without that this would pass for a wrapper still asleep.
 		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 			if _, err := os.Stat(declined); err == nil {
 				break
@@ -149,7 +128,7 @@ func TestALateWrapperRunsNothing(t *testing.T) {
 				t.Fatalf("again=%t: the late wrapper never reached its check", again)
 			}
 		}
-		time.Sleep(200 * time.Millisecond) // long enough for an agent to have run
+		time.Sleep(200 * time.Millisecond)
 		if got, _ := os.ReadFile(log); string(got) != want {
 			t.Fatalf("again=%t: the agent ran %q, want %q", again, got, want)
 		}
@@ -160,10 +139,6 @@ func TestALateWrapperRunsNothing(t *testing.T) {
 	}
 }
 
-// The moment a turn's exit code can be seen the lock is free, while the
-// wrapper process is still alive. The wrapper here stays alive for three
-// seconds after publishing, so a lock released only by its exit is caught
-// every time.
 func TestTheLockIsFreeAsSoonAsTheExitCodeIsVisible(t *testing.T) {
 	d := Dir(filepath.Join(t.TempDir(), "target"))
 	if err := d.Start([]string{fakeCLI(t, "exit 0")}, filepath.Dir(string(d)), "fictional prompt", []string{"KEEPGOING_TEST_WRAPPER=linger"}); err != nil {
@@ -183,9 +158,6 @@ func TestTheLockIsFreeAsSoonAsTheExitCodeIsVisible(t *testing.T) {
 	}
 }
 
-// Start is called under the loop's tick lock and is not single-flight on its
-// own. This records what two concurrent Starts do without it: the agents
-// never overlap, and a Start that reports success had its turn run.
 func TestConcurrentStartsNeverRunTwoAgentsAtOnce(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		d := Dir(t.TempDir())
@@ -216,9 +188,6 @@ func TestConcurrentStartsNeverRunTwoAgentsAtOnce(t *testing.T) {
 	}
 }
 
-// When the previous turn's exit code cannot be removed, Start refuses. It
-// used to go on: the new turn then read as finished, with the old code,
-// before it had run. Here the directory is read-only and its files writable.
 func TestStartRefusesWhenThePreviousExitCodeCannotBeRemoved(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("a read-only directory does not stop root")
@@ -266,7 +235,6 @@ func TestStartRefusesWhenThePreviousExitCodeCannotBeRemoved(t *testing.T) {
 	if st, err := d.Status(); err != nil || st.Phase != Finished || st.ExitCode != 7 || st.Record.StopKey != first.Record.StopKey {
 		t.Fatalf("the earlier turn reads as %+v %v", st, err)
 	}
-	// Once the directory can be written again a start runs normally.
 	restore()
 	if err := d.Start([]string{fakeCLI(t, "exit 0")}, filepath.Dir(string(d)), "third prompt", nil); err != nil {
 		t.Fatal(err)
@@ -276,16 +244,12 @@ func TestStartRefusesWhenThePreviousExitCodeCannotBeRemoved(t *testing.T) {
 	}
 }
 
-// The same when a file other than the exit code is the one that cannot be
-// moved: the exit code is put back, so the finished turn still reads as
-// finished and the next start is not refused for ever.
 func TestStartRefusedPartWayLeavesThePreviousTurnIntact(t *testing.T) {
 	d := Dir(filepath.Join(t.TempDir(), "target"))
 	if err := d.Start([]string{fakeCLI(t, "echo first; exit 7")}, filepath.Dir(string(d)), "first prompt", nil); err != nil {
 		t.Fatal(err)
 	}
 	first := waitPhase(t, d, Finished)
-	// A stop request too, so more than one file is moved before the failure.
 	if err := os.WriteFile(d.path("stop-request.json"), []byte("earlier request"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -322,7 +286,6 @@ func TestStartRefusedPartWayLeavesThePreviousTurnIntact(t *testing.T) {
 			t.Fatalf("%s immovable: the earlier turn reads as %+v %v", immovable, st, err)
 		}
 	}
-	// Nothing was left that stops a later start.
 	if err := d.Start([]string{fakeCLI(t, "exit 0")}, filepath.Dir(string(d)), "third prompt", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -337,9 +300,6 @@ func TestStartRefusedPartWayLeavesThePreviousTurnIntact(t *testing.T) {
 	}
 }
 
-// A start that fails after the previous turn's files were set aside puts
-// them back: a finished turn stays finished. Here the working directory does
-// not exist, so no process can be started.
 func TestAStartThatFailsLaterPutsThePreviousTurnBack(t *testing.T) {
 	d := Dir(filepath.Join(t.TempDir(), "target"))
 	work := filepath.Dir(string(d))
@@ -371,9 +331,6 @@ func TestAStartThatFailsLaterPutsThePreviousTurnBack(t *testing.T) {
 		t.Fatalf("the earlier turn reads as %+v %v", st, err)
 	}
 
-	// When a file cannot be put back, the start says which, and the turn is
-	// never presented as finished with the output missing: it reads as
-	// crashed and its result is marked incomplete.
 	renameFile = func(from, to string) error {
 		if filepath.Base(from) == "stdout.old" {
 			return syscall.EPERM
@@ -392,7 +349,6 @@ func TestAStartThatFailsLaterPutsThePreviousTurnBack(t *testing.T) {
 	if err != nil || st.Phase != Crashed || !st.Incomplete || len(st.Stdout) != 0 {
 		t.Fatalf("a turn whose output was not restored reads as %+v %v", st, err)
 	}
-	// The next start that works clears what was left aside.
 	if err := d.Start([]string{fakeCLI(t, "exit 0")}, work, "third prompt", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -407,10 +363,6 @@ func TestAStartThatFailsLaterPutsThePreviousTurnBack(t *testing.T) {
 	}
 }
 
-// On Windows an agent that outlived its wrapper can still hold its prompt and
-// output files open, and an open file cannot be moved. Those are left where
-// they are and overwritten by the new turn, as before; the exit code still
-// has to move, and any other file that will not move still refuses.
 func TestFilesAnAgentStillHoldsAreLeftInPlace(t *testing.T) {
 	d := Dir(filepath.Join(t.TempDir(), "target"))
 	if err := d.Start([]string{fakeCLI(t, "echo first; exit 7")}, filepath.Dir(string(d)), "first prompt", nil); err != nil {
@@ -431,8 +383,6 @@ func TestFilesAnAgentStillHoldsAreLeftInPlace(t *testing.T) {
 	fileInUse = func(err error) bool { return errors.Is(err, errInUse) }
 	t.Cleanup(func() { renameFile, fileInUse = os.Rename, openElsewhere })
 
-	// Held prompt and output: the start goes ahead and the new turn's
-	// output replaces the old.
 	held("stdout", "stderr", "prompt")
 	if err := d.Start([]string{fakeCLI(t, "echo second; exit 0")}, filepath.Dir(string(d)), "second prompt", nil); err != nil {
 		t.Fatalf("a start with the output files in use was refused: %v", err)
@@ -441,8 +391,6 @@ func TestFilesAnAgentStillHoldsAreLeftInPlace(t *testing.T) {
 	if st := waitPhase(t, d, Finished); st.ExitCode != 0 || string(st.Stdout) != "second\n" {
 		t.Fatalf("%+v", st)
 	}
-	// A held exit code, or any other file that will not move, still refuses
-	// with the previous turn as it was.
 	for _, name := range []string{"exit", "turn.started"} {
 		held(name)
 		err := d.Start([]string{fakeCLI(t, "exit 0")}, filepath.Dir(string(d)), "third prompt", nil)

@@ -1,0 +1,461 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"path"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/nativelane"
+	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/workdiff"
+)
+
+const (
+	studioWorkPrefix  = "api/v2/work/"
+	studioReportMax   = 64 << 10
+	studioWorkNotRead = "unavailable"
+)
+
+var (
+	errStudioNoLane   = errors.New("No such lane.")
+	errStudioNoReport = errors.New("This lane has no report.md yet.")
+)
+
+var studioNativePhrases = map[string]string{
+	nativelane.Running:   "Running",
+	nativelane.Settled:   "Settled",
+	nativelane.NoHandoff: "No handoff",
+	nativelane.Errored:   "Error",
+	nativelane.Unknown:   "Unknown",
+}
+
+type studioWorkLane struct {
+	ID         string     `json:"id"`
+	Kind       string     `json:"kind"`
+	Name       string     `json:"name"`
+	Harness    string     `json:"harness"`
+	State      string     `json:"state"`
+	Phrase     string     `json:"phrase"`
+	Route      string     `json:"route,omitempty"`
+	Outcome    string     `json:"outcome,omitempty"`
+	ErrorClass string     `json:"errorClass,omitempty"`
+	StartedAt  *time.Time `json:"startedAt,omitempty"`
+	SettledAt  *time.Time `json:"settledAt,omitempty"`
+}
+
+type studioWorkItem struct {
+	Loop    string           `json:"loop"`
+	Lanes   []studioWorkLane `json:"lanes"`
+	Omitted int              `json:"omitted"`
+}
+
+type studioWork struct {
+	Availability string           `json:"availability"`
+	Usage        string           `json:"usage"`
+	PullRequests string           `json:"pullRequests"`
+	Items        []studioWorkItem `json:"items"`
+}
+
+type studioNativeLanes struct {
+	read    bool
+	partial bool
+	byLoop  map[string][]nativelane.Lane
+}
+
+type studioLaneFile struct {
+	State  string `json:"state"`
+	File   string `json:"file"`
+	Bytes  int64  `json:"bytes,omitempty"`
+	Digest string `json:"digest,omitempty"`
+}
+
+type studioLaneDoc struct {
+	SchemaVersion int                       `json:"schemaVersion"`
+	ReadAt        time.Time                 `json:"readAt"`
+	Loop          string                    `json:"loop"`
+	Lane          studioWorkLane            `json:"lane"`
+	Brief         studioLaneFile            `json:"brief"`
+	Report        studioLaneFile            `json:"report"`
+	Checkpoint    *studioLaneCheckpointMeta `json:"checkpoint,omitempty"`
+}
+
+type studioLaneReport struct {
+	SchemaVersion int       `json:"schemaVersion"`
+	ReadAt        time.Time `json:"readAt"`
+	Loop          string    `json:"loop"`
+	Lane          string    `json:"lane"`
+	File          string    `json:"file"`
+	Bytes         int64     `json:"bytes"`
+	Truncated     bool      `json:"truncated"`
+	Text          string    `json:"text"`
+}
+
+func studioRegistryEntries(directory string) ([]registry.Entry, bool) {
+	dir, err := registryDirectory(directory)
+	if err != nil {
+		return nil, false
+	}
+	f, err := registry.Load(dir)
+	if err != nil {
+		return nil, false
+	}
+	return f.Entries, true
+}
+
+func readStudioNativeLanes(directory string) studioNativeLanes {
+	entries, ok := studioRegistryEntries(directory)
+	if !ok {
+		return studioNativeLanes{}
+	}
+	out := studioNativeLanes{read: true, byLoop: map[string][]nativelane.Lane{}}
+	for _, e := range entries {
+		cfg, ok := clientConfig(e)
+		if !ok {
+			continue
+		}
+		f, _, err := nativelane.Load(cfg.Loop.StateDir)
+		if err != nil {
+			out.partial = true
+			continue
+		}
+		out.byLoop[dockKey(e.ID)] = f.Lanes
+	}
+	return out
+}
+
+func studioNativeLane(l nativelane.Lane, identifiers bool) studioWorkLane {
+	phrase := studioNativePhrases[l.State]
+	if phrase == "" {
+		phrase = strings.ReplaceAll(l.State, "_", " ")
+	}
+	started := l.SpawnedAt.UTC()
+	out := studioWorkLane{ID: l.ID, Kind: "native", Name: l.ID, Harness: l.Adapter, State: l.State, Phrase: phrase,
+		Outcome: l.Outcome, ErrorClass: l.ErrorClass, StartedAt: &started}
+	if identifiers {
+		out.Route = l.Route
+	}
+	if l.SettledAt != nil {
+		settled := l.SettledAt.UTC()
+		out.SettledAt = &settled
+	}
+	return out
+}
+
+func studioChildLane(ln dockLane, identifiers bool) studioWorkLane {
+	title := ln.Title
+	if title == "" && identifiers {
+		title = ln.Loop
+	}
+	name := "#" + strconv.Itoa(ln.Number)
+	if title != "" {
+		name += " " + title
+	}
+	return studioWorkLane{ID: "bb-" + strconv.Itoa(ln.Number), Kind: "bb", Name: name, Harness: "bb", State: ln.State, Phrase: ln.Phrase}
+}
+
+func buildStudioWork(r dockReport, native studioNativeLanes) studioWork {
+	out := studioWork{Availability: "available", Usage: "not_reported", PullRequests: "not_looked_up", Items: []studioWorkItem{}}
+	switch {
+	case !native.read:
+		out.Availability = studioWorkNotRead
+	case native.partial:
+		out.Availability = "partial"
+	}
+	for _, l := range r.Loops {
+		if l.Archived != nil {
+			continue
+		}
+		item := studioWorkItem{Loop: l.Key, Lanes: []studioWorkLane{}}
+		add := func(lane studioWorkLane) {
+			if len(item.Lanes) >= studioMaxLanes {
+				item.Omitted++
+				return
+			}
+			item.Lanes = append(item.Lanes, lane)
+		}
+		for _, ln := range native.byLoop[l.Key] {
+			add(studioNativeLane(ln, r.Identifiers))
+		}
+		for _, ln := range l.Lanes.Lanes {
+			add(studioChildLane(ln, r.Identifiers))
+		}
+		item.Omitted += l.Lanes.Omitted
+		out.Items = append(out.Items, item)
+	}
+	return out
+}
+
+type studioWorkReader struct {
+	directory string
+	now       func() time.Time
+	diffOpts  workdiff.Options
+}
+
+func newStudioWorkReader(directory string, now func() time.Time) *studioWorkReader {
+	if now == nil {
+		now = time.Now
+	}
+	return &studioWorkReader{directory: directory, now: now}
+}
+
+func (w *studioWorkReader) findWithConfig(key, id string) (*config.Config, nativelane.Lane, error) {
+	if !panelKeyPattern.MatchString(key) || !nativelane.ValidID(id) {
+		return nil, nativelane.Lane{}, errStudioNoLane
+	}
+	entries, ok := studioRegistryEntries(w.directory)
+	if !ok {
+		return nil, nativelane.Lane{}, errStudioNoLane
+	}
+	for _, e := range entries {
+		if dockKey(e.ID) != key {
+			continue
+		}
+		cfg, ok := clientConfig(e)
+		if !ok {
+			break
+		}
+		f, _, err := nativelane.Load(cfg.Loop.StateDir)
+		if err != nil {
+			break
+		}
+		if l, ok := f.Find(id); ok {
+			return cfg, l, nil
+		}
+		break
+	}
+	return nil, nativelane.Lane{}, errStudioNoLane
+}
+
+func (w *studioWorkReader) find(key, id string) (string, nativelane.Lane, error) {
+	cfg, l, err := w.findWithConfig(key, id)
+	if err != nil {
+		return "", nativelane.Lane{}, err
+	}
+	return cfg.Loop.StateDir, l, nil
+}
+
+func studioOpenLaneFile(stateDir, id, name string) (*os.File, int64, error) {
+	root, err := os.OpenRoot(nativelane.Dir(stateDir))
+	if err != nil {
+		return nil, 0, err
+	}
+	defer root.Close()
+	rel := path.Join(id, name)
+	before, err := root.Lstat(rel)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !before.Mode().IsRegular() {
+		return nil, 0, fs.ErrInvalid
+	}
+	f, err := root.OpenFile(rel, os.O_RDONLY|studioNoFollow, 0)
+	if err != nil {
+		return nil, 0, fs.ErrInvalid
+	}
+	after, err := f.Stat()
+	if err != nil || !after.Mode().IsRegular() || !os.SameFile(before, after) {
+		_ = f.Close()
+		return nil, 0, fs.ErrInvalid
+	}
+	return f, after.Size(), nil
+}
+
+func studioReadLaneFile(stateDir, id, name string, limit int64) ([]byte, int64, error) {
+	f, size, err := studioOpenLaneFile(stateDir, id, name)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, limit+1))
+	return b, size, err
+}
+
+func studioLaneFileOf(stateDir, id, name string, limit int64, digest bool) studioLaneFile {
+	out := studioLaneFile{State: "missing", File: name}
+	f, size, err := studioOpenLaneFile(stateDir, id, name)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return out
+	case err != nil:
+		out.State = "unreadable"
+		return out
+	}
+	defer f.Close()
+	out.State, out.Bytes = "available", size
+	if !digest {
+		return out
+	}
+	h := sha256.New()
+	n, err := io.Copy(h, io.LimitReader(f, limit+1))
+	if err != nil || n > limit {
+		out.State = "unreadable"
+		return out
+	}
+	out.Digest = "sha256:" + hex.EncodeToString(h.Sum(nil))
+	return out
+}
+
+func (w *studioWorkReader) Lane(key, id string) (json.RawMessage, error) {
+	stateDir, l, err := w.find(key, id)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(studioLaneDoc{
+		SchemaVersion: studioSchemaVersion,
+		ReadAt:        w.now().UTC(),
+		Loop:          key,
+		Lane:          studioNativeLane(l, false),
+		Brief:         studioLaneFileOf(stateDir, l.ID, nativelane.PromptName, nativelane.MaxPrompt, true),
+		Report:        studioLaneFileOf(stateDir, l.ID, nativelane.ReportName, studioReportMax, false),
+	})
+}
+
+func (w *studioWorkReader) Report(key, id string) (json.RawMessage, error) {
+	stateDir, l, err := w.find(key, id)
+	if err != nil {
+		return nil, err
+	}
+	b, size, err := studioReadLaneFile(stateDir, l.ID, nativelane.ReportName, studioReportMax)
+	if err != nil {
+		return nil, errStudioNoReport
+	}
+	truncated := int64(len(b)) > studioReportMax
+	if truncated {
+		b = b[:studioReportMax]
+		for len(b) > 0 && !utf8.Valid(b) {
+			b = b[:len(b)-1]
+		}
+	}
+	return json.Marshal(studioLaneReport{
+		SchemaVersion: studioSchemaVersion,
+		ReadAt:        w.now().UTC(),
+		Loop:          key,
+		Lane:          l.ID,
+		File:          nativelane.ReportName,
+		Bytes:         size,
+		Truncated:     truncated,
+		Text:          strings.ToValidUTF8(string(b), "�"),
+	})
+}
+
+func (w *studioWorkReader) serve(rest string) (json.RawMessage, bool, error) {
+	tail, ok := strings.CutPrefix(rest, studioWorkPrefix)
+	if !ok {
+		return nil, false, nil
+	}
+	parts := strings.Split(tail, "/")
+	switch {
+	case len(parts) == 3 && parts[1] == "lanes":
+		body, err := w.Lane(parts[0], parts[2])
+		return body, true, err
+	case len(parts) == 4 && parts[1] == "lanes" && parts[3] == "report":
+		body, err := w.Report(parts[0], parts[2])
+		return body, true, err
+	}
+	return nil, true, errStudioNoLane
+}
+
+func (s *studioAPI) serveWork(w http.ResponseWriter, r *http.Request, h *panelHandler, session, rest string, remoteAuthed bool) bool {
+	if s.work == nil {
+		return false
+	}
+	if loopKey, laneID, leaf, ok := parseStudioWorkLaneRoute(rest); ok {
+		switch leaf {
+		case "":
+			body, err := s.workLane(r.Context(), loopKey, laneID)
+			if err != nil {
+				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(err.Error() + "\n"))
+				return true
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(append(body, '\n'))
+			return true
+		case "diff":
+			if !remoteAuthed && !studioWorkPersonSession(h, session) {
+				reason := studioNonPersonReason(h, session)
+				if reason == "" {
+					reason = "viewing lane diffs requires a person's Studio session"
+				}
+				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte("refused: " + reason + "\n"))
+				return true
+			}
+			body, err := s.workDiff(r.Context(), loopKey, laneID)
+			if err != nil {
+				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+				code := http.StatusNotFound
+				if errors.Is(err, errStudioWorkDiffContainment) {
+					code = http.StatusForbidden
+				}
+				w.WriteHeader(code)
+				_, _ = w.Write([]byte(err.Error() + "\n"))
+				return true
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(append(body, '\n'))
+			return true
+		case "events":
+			after := parseInt64Param(r.URL.Query().Get("after"))
+			limit := parseIntParam(r.URL.Query().Get("limit"))
+			body, err := s.work.Events(loopKey, laneID, after, limit)
+			if err != nil {
+				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+				code := http.StatusNotFound
+				if errors.Is(err, errStudioWorkEvents) {
+					code = http.StatusInternalServerError
+				}
+				w.WriteHeader(code)
+				_, _ = w.Write([]byte(err.Error() + "\n"))
+				return true
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(append(body, '\n'))
+			return true
+		case "events/stream":
+			s.serveWorkEventsStream(w, r, loopKey, laneID, s.touch)
+			return true
+		}
+	}
+	body, handled, err := s.work.serve(rest)
+	if !handled {
+		return false
+	}
+	if err != nil {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(err.Error() + "\n"))
+		return true
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(append(body, '\n'))
+	return true
+}
+
+func (b studioBackend) WorkLane(_ context.Context, loop, lane string) (json.RawMessage, error) {
+	if b.api == nil || b.api.work == nil {
+		return nil, errStudioNoLane
+	}
+	return b.api.work.Lane(loop, lane)
+}
+
+func (b studioBackend) WorkReport(_ context.Context, loop, lane string) (json.RawMessage, error) {
+	if b.api == nil || b.api.work == nil {
+		return nil, errStudioNoLane
+	}
+	return b.api.work.Report(loop, lane)
+}

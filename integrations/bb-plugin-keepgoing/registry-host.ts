@@ -6,10 +6,6 @@ const report = z.object({ schemaVersion: z.literal(1), registration: z.object({
   source: z.literal("cli_registry"), state: z.enum(["preview", "registered"]),
   binding: z.string().regex(/^[0-9a-f]{64}$/), id: z.string().regex(/^loop_[0-9a-f]{32}$/).optional(),
 }) });
-/** Explicit lifecycle publication only. Never invoked by status or page reads.
- * The lifecycle result is already committed: every publication failure remains
- * separate and must not cause a lifecycle replay or control rollback.
- */
 export async function publishReference(bin: string, configPath: string, threadId: string, provider: string, signal: AbortSignal | undefined, run: Execute): Promise<Publication> {
   const unavailable: Publication = { state: "repair_needed", source: "cli_registry" };
   const args = ["registry", "reconcile", "-c", configPath, "--thread", threadId, "--provider", provider, "--json"];

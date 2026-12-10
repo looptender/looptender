@@ -12,8 +12,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Fallbacks is the fallbacks.yaml document: an ordered list of candidates
-// the loop may hand off to, plus the rules for trusting them.
 type Fallbacks struct {
 	Version    int         `yaml:"version"`
 	Redundancy Redundancy  `yaml:"redundancy"`
@@ -22,23 +20,19 @@ type Fallbacks struct {
 	source     sourceSnapshot
 }
 
-// Redundancy says how many confirmed fallbacks must exist before a handoff
-// is allowed, and what counts as distinct.
 type Redundancy struct {
 	MinHealthy int    `yaml:"min_healthy,omitempty"`
-	Span       string `yaml:"span,omitempty"` // provider, group, or none
+	Span       string `yaml:"span,omitempty"`
 }
 
-// ProbePolicy governs scheduled probes.
 type ProbePolicy struct {
-	Every    Duration `yaml:"every,omitempty"`     // how often a scheduled probe runs per candidate
-	TTL      Duration `yaml:"ttl,omitempty"`       // how long a passing probe counts as healthy
-	DailyCap int      `yaml:"daily_cap,omitempty"` // scheduled probes per candidate per UTC day; 0 = default
+	Every    Duration `yaml:"every,omitempty"`
+	TTL      Duration `yaml:"ttl,omitempty"`
+	DailyCap int      `yaml:"daily_cap,omitempty"`
 	Timeout  Duration `yaml:"timeout,omitempty"`
-	Disabled bool     `yaml:"scheduled_disabled,omitempty"` // only exact-target probes before a handoff
+	Disabled bool     `yaml:"scheduled_disabled,omitempty"`
 }
 
-// Candidate is one fallback.
 type Candidate struct {
 	ID       string `yaml:"id"`
 	Agent    `yaml:",inline"`
@@ -57,18 +51,16 @@ func validSwitchAt(v float64) error {
 	return nil
 }
 
-// Probe says how to confirm a candidate works.
 type Probe struct {
-	Kind      string            `yaml:"kind,omitempty"`  // claude, codex, or command
-	Model     string            `yaml:"model,omitempty"` // cheap model for scheduled probes
+	Kind      string            `yaml:"kind,omitempty"`
+	Model     string            `yaml:"model,omitempty"`
 	Command   []string          `yaml:"command,omitempty"`
 	ExitCodes map[int]string    `yaml:"exit_codes,omitempty"`
 	CLI       string            `yaml:"cli,omitempty"`
 	Workdir   string            `yaml:"workdir,omitempty"`
-	Env       map[string]string `yaml:"env,omitempty"` // for example CLAUDE_CONFIG_DIR or CODEX_HOME for another account
+	Env       map[string]string `yaml:"env,omitempty"`
 }
 
-// Fallback defaults.
 const (
 	DefaultMinHealthy   = 1
 	DefaultProbeEvery   = 4 * time.Hour
@@ -77,7 +69,6 @@ const (
 	DefaultProbeTimeout = 90 * time.Second
 )
 
-// LoadFallbacks reads and validates a fallbacks file.
 func LoadFallbacks(path string) (*Fallbacks, error) {
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
@@ -89,7 +80,6 @@ func LoadFallbacks(path string) (*Fallbacks, error) {
 	return parseResolvedFallbacks(path, raw)
 }
 
-// parseResolvedFallbacks resolves only paths declared in these captured bytes.
 func parseResolvedFallbacks(path string, raw []byte) (*Fallbacks, error) {
 	fb, err := ParseFallbacks(raw)
 	if err != nil {
@@ -109,7 +99,6 @@ func parseResolvedFallbacks(path string, raw []byte) (*Fallbacks, error) {
 	return fb, nil
 }
 
-// ParseFallbacks decodes and validates fallbacks YAML.
 func ParseFallbacks(raw []byte) (*Fallbacks, error) {
 	var fb Fallbacks
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
@@ -147,7 +136,6 @@ func (f *Fallbacks) applyDefaults() {
 			case "codex":
 				c.Probe.Kind = "codex"
 			}
-			// A defined agent that describes a probe is probed with it.
 			if c.Adapter == CustomAdapter && c.Custom != nil && c.Custom.Definition.Probe != nil {
 				c.Probe.Kind = CustomAdapter
 			}
@@ -155,7 +143,6 @@ func (f *Fallbacks) applyDefaults() {
 	}
 }
 
-// Validate reports every problem in the fallbacks file.
 func (f *Fallbacks) Validate() error {
 	var errs []error
 	add := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
@@ -233,7 +220,6 @@ func (f *Fallbacks) Validate() error {
 	return errors.Join(errs...)
 }
 
-// Find returns the candidate with the given id.
 func (f *Fallbacks) Find(id string) (Candidate, bool) {
 	if f == nil {
 		return Candidate{}, false
@@ -246,14 +232,10 @@ func (f *Fallbacks) Find(id string) (Candidate, bool) {
 	return Candidate{}, false
 }
 
-// PrimaryCandidate presents the loop's own agent as a probe-able candidate,
-// so the primary can be confirmed before a switch-back.
 func (l Loop) PrimaryCandidate() Candidate {
 	return Candidate{ID: "primary", Agent: l.Agent, Probe: l.Probe, SwitchAt: l.SwitchAt}
 }
 
-// ProbeModel is the model a probe should use for a tier: the target model
-// for an exact probe, the cheap probe model for a scheduled one.
 func (c Candidate) ProbeModel(exact bool) string {
 	if exact || c.Probe.Model == "" {
 		return c.Model()
@@ -261,7 +243,6 @@ func (c Candidate) ProbeModel(exact bool) string {
 	return c.Probe.Model
 }
 
-// ProbeWorkdir is where a probe runs.
 func (c Candidate) ProbeWorkdir() string {
 	switch {
 	case c.Probe.Workdir != "":
@@ -276,10 +257,6 @@ func (c Candidate) ProbeWorkdir() string {
 	return ""
 }
 
-// ProbeCLI is the executable configured for a claude or codex probe: the
-// probe's own, or the candidate's when it is that kind of agent. It is ""
-// when neither is set; the caller then uses the agent specification's
-// default executable.
 func (c Candidate) ProbeCLI() string {
 	switch {
 	case c.Probe.CLI != "":
@@ -292,8 +269,6 @@ func (c Candidate) ProbeCLI() string {
 	return ""
 }
 
-// ProbeEnv inherits the headless target's environment. Explicit probe values
-// override inherited values without changing the target's configuration.
 func (c Candidate) ProbeEnv() map[string]string {
 	env := make(map[string]string)
 	var inherited map[string]string

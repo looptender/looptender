@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// Endpoint fixtures opt in explicitly. All legacy treeDigest callers continue
-// to use DirEntry.Info; traversal, hash schema and record capture stay shared.
 func dockPRObservedTree(t *testing.T, root string) (string, []treeDigestRecord) {
 	t.Helper()
 	h := sha256.New()
@@ -24,8 +22,6 @@ type dockPRDirectoryFile interface {
 	Close() error
 }
 
-// The opener must open a directory without following a reparse point. Every
-// acquired handle is closed, including stat/type failures. Never fall back.
 func dockPRDirectoryMetadata(path string, open func(string) (dockPRDirectoryFile, error)) (os.FileInfo, error) {
 	f, err := open(path)
 	if err != nil {
@@ -42,5 +38,4 @@ func dockPRDirectoryMetadata(path string, open func(string) (dockPRDirectoryFile
 	return info, nil
 }
 
-// Keep the strategy signature explicit for source review and parity tests.
 var _ func(string, fs.DirEntry) (os.FileInfo, error) = dockPRObservedInfo

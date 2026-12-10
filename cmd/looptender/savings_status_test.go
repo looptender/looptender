@@ -13,14 +13,12 @@ import (
 
 var savingsNow = time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 
-// savingsTick is a non-dry-run check of an enabled loop that succeeded.
 func savingsTick(at time.Time, action, cause string) incident.Record {
 	return incident.Record{Kind: "tick", CheckStartedAt: at, Action: action, Cause: cause, Outcome: "succeeded", TurnRetry: "none",
 		Observation:   incident.Observation{Availability: "observed", State: "idle"},
 		ControlBefore: &incident.Controls{Enabled: true}, ControlAfter: &incident.Controls{Enabled: true}}
 }
 
-// savingsSeen is a check that observed the session in state.
 func savingsSeen(r incident.Record, state string) incident.Record {
 	r.Observation.State = state
 	return r
@@ -31,7 +29,6 @@ func savingsWith(r incident.Record, change func(*incident.Record)) incident.Reco
 	return r
 }
 
-// Every record kind, to the count and reason it adds, or to nothing.
 func TestSavingsCountsFromTheirRecords(t *testing.T) {
 	in := savingsNow.Add(-time.Hour)
 	cases := []struct {
@@ -106,14 +103,13 @@ func TestSavingsCountsFromTheirRecords(t *testing.T) {
 	}
 }
 
-// The period's figures, through to the exact lines status prints.
 func TestSavingsPhrasesFromTheirRecords(t *testing.T) {
 	in := savingsNow.Add(-time.Hour)
 	reading := func(used int64, at time.Time) state.ContextReading {
 		return state.ContextReading{UsedTokens: used, WindowTokens: 200_000, Estimated: true, At: at}
 	}
 	var f state.File
-	f.NoteContext("primary", reading(90_000, time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC))) // outside the period
+	f.NoteContext("primary", reading(90_000, time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)))
 	f.NoteContext("primary", reading(20_000, time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC)))
 	f.NoteContext("primary", reading(60_000, in.Add(-2*time.Hour)))
 	f.NoteContext("primary", reading(10_000, in.Add(-time.Minute)))
@@ -158,7 +154,6 @@ func TestSavingsPhrasesFromTheirRecords(t *testing.T) {
 	}
 }
 
-// What is missing reads as missing: never as zero, never borrowed.
 func TestSavingsAbsentWhenNotRecorded(t *testing.T) {
 	none := contextStatus{Availability: "unavailable", Reason: "not_recorded", Text: "unavailable; BB has not given a reading for this thread at a check yet"}
 
@@ -172,7 +167,6 @@ func TestSavingsAbsentWhenNotRecorded(t *testing.T) {
 		t.Errorf("unreadable history: %+v %+v %+v", unreadable.Sends, unreadable.Resets, unreadable.Estimate)
 	}
 
-	// Withheld wakes, but the only reading is from before the period.
 	var f state.File
 	f.NoteContext("primary", state.ContextReading{UsedTokens: 50_000, WindowTokens: 200_000, Estimated: true, At: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)})
 	j := &incident.Journal{Records: []incident.Record{savingsTick(savingsNow.Add(-time.Hour), "none", "idle")}}
@@ -187,7 +181,6 @@ func TestSavingsAbsentWhenNotRecorded(t *testing.T) {
 		t.Fatalf("context window now: %+v", old.ContextNow)
 	}
 
-	// Retention removed records from inside the period: counts are a floor.
 	pruned := savingsNow.Add(-24 * time.Hour)
 	j.Pruned.Routine = incident.TierPruned{Count: 5, NewestAt: &pruned}
 	floor := describeSavings(j, savingsSpaced{}, nil, none, savingsNow)
@@ -201,8 +194,6 @@ func TestSavingsAbsentWhenNotRecorded(t *testing.T) {
 	}
 }
 
-// The figures never carry money, a headline, or a chat comparison, and the
-// context figures never become a consumption or allowance claim.
 func TestSavingsWordsStayHonest(t *testing.T) {
 	var f state.File
 	f.NoteContext("primary", state.ContextReading{UsedTokens: 40_000, WindowTokens: 200_000, At: savingsNow.Add(-time.Hour)})
@@ -221,8 +212,6 @@ func TestSavingsWordsStayHonest(t *testing.T) {
 	}
 }
 
-// state.json idleSpacedDays, read without the writer's types: each shape to
-// what savings shows.
 func TestSavingsSpacedWakesFromTheirRecord(t *testing.T) {
 	cases := []struct {
 		name, json, avail, reason string
@@ -261,8 +250,6 @@ func TestSavingsSpacedWakesFromTheirRecord(t *testing.T) {
 	}
 }
 
-// A current context snapshot cannot price a withheld check, even with complete
-// history, zero withheld checks or a reported (rather than estimated) reading.
 func TestSavingsNeverInfersConsumptionFromContext(t *testing.T) {
 	for _, withheld := range []int{0, 1, 1000} {
 		for _, estimated := range []bool{false, true} {

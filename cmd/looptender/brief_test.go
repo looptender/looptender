@@ -13,8 +13,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Status shows capped fallbacks and a stopped switch-back, and the operator's
-// resume or retarget clears the counts so a repaired target is tried again.
 func TestTakeoverBriefStatusAndOperatorReset(t *testing.T) {
 	seed := func(t *testing.T) *fixture {
 		t.Helper()
@@ -71,7 +69,6 @@ func TestTakeoverBriefStatusAndOperatorReset(t *testing.T) {
 			}
 		})
 	}
-	// Pause, enable and other controls leave the counts alone.
 	f = seed(t)
 	for _, cmd := range []string{"pause", "enable"} {
 		f.run(cmd)

@@ -9,14 +9,10 @@ import (
 	"github.com/looptender/looptender/internal/adapter/runner"
 )
 
-// builtInSubjects are the registered adapters TestBuiltInAdaptersKeepTheContract
-// runs against stand-ins. Antigravity runs in TestAntigravityRunnerKeepsTheContract.
 var builtInSubjects = []string{"process", "claude", "codex", "cursor", "bb", "custom"}
 
-// suiteRuns is every adapter the suite runs against a stand-in.
 var suiteRuns = append([]string{"antigravity"}, builtInSubjects...)
 
-// declaredBy is a subject's declarations, taken from its runner contract.
 func declaredBy(t *testing.T, kind string) Declared {
 	t.Helper()
 	c, ok := contract.For(kind)
@@ -51,8 +47,6 @@ func cell(t *testing.T, row, id string) capability.Cell {
 	return capability.Cell{}
 }
 
-// Every registered adapter has exactly one contract, and the contract names
-// whether the conformance suite runs it.
 func TestEveryAdapterHasARunnerContract(t *testing.T) {
 	var registered []string
 	for _, a := range capability.Adapters {
@@ -84,11 +78,9 @@ func TestEveryAdapterHasARunnerContract(t *testing.T) {
 		if c.Start == "" || c.Completion.From == "" || c.Waiting.From == "" || c.Errors.From == "" || c.Limits.From == "" {
 			t.Errorf("%s: every part of a contract says where it comes from", id)
 		}
-		// Self-supervision is vocabulary for K3; nothing acts on it yet.
 		if c.Itself.Retries || c.Itself.FailsOver || c.Itself.Schedules {
 			t.Errorf("%s: a registered agent may not declare self-supervision until something acts on it", id)
 		}
-		// A continued conversation is the same session or the same thread.
 		same := c.Resume == contract.ResumeExactSession || c.Resume == contract.ResumeHostThread
 		if same != (c.Continuity.SameSession == contract.Supported) {
 			t.Errorf("%s: resume %s disagrees with same-session continuation %s", id, c.Resume, c.Continuity.SameSession)
@@ -96,7 +88,6 @@ func TestEveryAdapterHasARunnerContract(t *testing.T) {
 	}
 }
 
-// The two agents on runner.Spec declare what their specification declares.
 func TestContractsMatchTheirRunnerSpec(t *testing.T) {
 	for _, id := range []string{"claude", "codex"} {
 		spec, ok := runner.SpecFor(id)
@@ -123,8 +114,6 @@ func TestContractsMatchTheirRunnerSpec(t *testing.T) {
 	}
 }
 
-// Each contract agrees with the capability matrix, whose observation inputs
-// are themselves tied to the adapters' code.
 func TestContractsMatchTheCapabilityMatrix(t *testing.T) {
 	inputs := map[string][]string{}
 	adapters := map[string]capability.Adapter{}
@@ -134,7 +123,6 @@ func TestContractsMatchTheCapabilityMatrix(t *testing.T) {
 	yes := func(c capability.Cell) bool { return c.Status == capability.Yes || c.Status == capability.Partial }
 	for _, id := range contract.Adapters() {
 		c, _ := contract.For(id)
-		// An agent defined in configuration declares these itself.
 		defined := c.Resume == contract.ResumeDeclared
 		if !defined {
 			if c.Waiting.Structured != has(inputs[id], "AwaitingInput") {
@@ -162,10 +150,6 @@ func TestContractsMatchTheCapabilityMatrix(t *testing.T) {
 	}
 }
 
-// A failing control: a contract that claims more than its adapter keeps is
-// caught by the suite's declared-matches case, not taken on trust. BB keeps
-// no session of its own (the configured thread is the conversation), so a
-// claim of exact resume must fail.
 func TestAnOverclaimingContractFailsDeclaredMatches(t *testing.T) {
 	claimed := declaredBy(t, "bb")
 	if claimed.ExactResume {

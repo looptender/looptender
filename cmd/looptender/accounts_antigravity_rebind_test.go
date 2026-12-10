@@ -10,11 +10,9 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 )
 
-// An Antigravity check asks no CLI, but still records the accepted binding in
-// place of an earlier definition's, as Claude Code and Codex checks do.
 func TestAccountCheckRebindsAnAntigravityEntry(t *testing.T) {
 	dir, e := accountFixture(t, "antigravity")
-	earlier := strings.Repeat("ab", 32) // a binding from before keyed tags
+	earlier := strings.Repeat("ab", 32)
 	if err := accounts.Update(dir, func(f *accounts.File) error { f.Entries[0].Context = earlier; return nil }); err != nil {
 		t.Fatal(err)
 	}

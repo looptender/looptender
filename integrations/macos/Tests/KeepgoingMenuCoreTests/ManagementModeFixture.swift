@@ -3,8 +3,6 @@ import Foundation
 @testable import KeepgoingMenuCore
 #endif
 
-/// Fictional wire statuses/menu models only. Never opens a panel or runs a CLI.
-/// Shared with the standalone smoke on hosts without XCTest.
 enum ManagementModeFixture {
     static let exposure = "While changes are allowed, anyone who can use this browser window can pause, stop and resume loops, replace the file that runs a loop's checks with this panel's build, edit preferred routes and their account selections, and read selected-context Codex subscription quota."
     static let id = "0123456789abcdef0123456789abcdef"
@@ -21,19 +19,17 @@ enum ManagementModeFixture {
         return try Contract.panelStatus(JSONSerialization.data(withJSONObject: object), exit: 0)
     }
     static func run() throws {
-        // Actual current wire all is the only full mode; aliases/legacy/null do
-        // not inherit management from changesAllowed, which also means controls.
         for mode: Any? in [nil, NSNull(), "read_only", "controls", "all", "full", "ALL", "", " all", "all ", "future_mode"] {
             for running in [false, true] {
                 for changes: Any? in [nil, false, true] {
                     let value = try status(mode: mode, running: running, changes: changes)
-                    let confirmation = ConfirmationBuilder.openWithControls(value)
+                    let confirmation = ConfirmationBuilder.openWithControls(value, accountID: id)
                     let reuse = running && (mode as? String) == "all"
                     try require(value.runningInFullMode == reuse && value.requiresManagementRestart == (running && !reuse), "Launcher restart/reuse plan must use the exact mode")
                     try require((confirmation == nil) == reuse, "Only a running explicit all mode may skip confirmation")
                     if let confirmation {
                         try require(confirmation.defaultButton.command == nil && confirmation.buttons.first?.title == "Cancel", "Cancel must remain default")
-                        try require(confirmation.buttons.count == 2 && !confirmation.buttons[1].destructive && confirmation.buttons[1].command == .openPanelWithChanges, "Management must use the existing confirmed launcher")
+                        try require(confirmation.buttons.count == 2 && !confirmation.buttons[1].destructive && confirmation.buttons[1].command == .openAccountWithChanges(id: id), "Management must use the existing confirmed launcher")
                         try require(confirmation.informativeText.contains(exposure), "Complete authority disclosure lost")
                         try require(confirmation.informativeText.contains("Opening does not sign in or run a model probe."), "Opening must not imply sign-in/probe")
                         try require(confirmation.informativeText.contains("current panel is stopped first") == running, "Restart warning must describe any weaker/unknown running panel")
@@ -49,12 +45,10 @@ enum ManagementModeFixture {
         let list = try Contract.panelList(Data(listJSON.utf8), exit: 0)
         let now = Contract.date("2030-03-04T12:00:00Z")!
         let withAuthority = MenuBuilder.build(.read(list, at: now), now: now, panel: try status(mode: "controls"))
-        try require(withAuthority.rows.first?.command == .openPanel, "Ordinary loop-controls entry removed")
-        try require(withAuthority.rows.filter { $0.command == .openPanelWithChanges }.map(\.title) == ["Open Management Panel…"], "Management entry absent/ambiguous")
-        for missing in [nil, try status(disclosure: nil)] {
-            let menu = MenuBuilder.build(.read(list, at: now), now: now, panel: missing)
-            try require(!menu.rows.contains { $0.command == .openPanelWithChanges }, "Missing disclosure must not offer management upgrade")
-        }
+        try require(withAuthority.rows.first?.command == .openStudio, "Studio entry must stay first")
+        try require(MenuBuilder.arguments(.openStudio) == ["panel", "--allow-changes", "--studio"], "Studio entry must open with --allow-changes --studio")
+        try require(!withAuthority.rows.contains { $0.command == .openPanel || $0.title == "Open Classic Panel" }, "Classic panel item must be removed from the menu")
+        try require(!withAuthority.rows.contains { $0.title.contains("Management") }, "Top-level management button must be removed")
         let account = MenuBuilder.quotaRows(list.accountQuotas, now: now)[0]
         try require(account.submenu.compactMap(\.command) == [.openAccount(id: id), .connectAccount(id: id)], "Keep view navigation separate from confirmed account management")
         let manage = account.submenu.first { $0.command == .connectAccount(id: id) }
@@ -62,8 +56,6 @@ enum ManagementModeFixture {
         try require(!account.title.contains("reconnect") && account.detail == "Quota unavailable", "Unavailable quota is not sign-in evidence")
         try require(MenuBuilder.arguments(.openAccountWithChanges(id: id)) == ["panel", "--allow-changes", "--account", id], "Scoped full-mode opener changed")
         try require(MenuBuilder.arguments(.openAccountWithChanges(id: "../example")) == nil, "Invalid account ID accepted")
-        // A real successful stand-in makes this fail if the intent is ever
-        // admitted to direct execution; current behavior rejects before launch.
         let client = LocalClient(executable: URL(fileURLWithPath: "/usr/bin/true"), menuVersion: nil)
         var rejected = false
         do { try client.open(.connectAccount(id: id)) } catch { rejected = true }

@@ -10,15 +10,8 @@ import (
 	"time"
 )
 
-// A change to a loop's own list that switches on a route the loop's model
-// policy does not allow is refused, writes nothing and names what the
-// policy allows. A route already on outside the policy does not block a
-// change that leaves it as it is, and it is never switched off or moved
-// because of the policy.
 func TestRoutesOwnListModelPolicy(t *testing.T) {
 	r := newRoutesFixture(t)
-	// claude-other-account runs claude-code claude-fable-5-1, which the
-	// policy does not list: it is on and outside before any change.
 	insertPolicy(t, r.own.cfg, "  model_policy:\n    label: example-policy-2030-03\n    loop:\n      - {provider: codex, model: example-codex}\n")
 	fallbacks := filepath.Join(r.own.dir, "fallbacks.yaml")
 	read := func() string {
@@ -29,8 +22,6 @@ func TestRoutesOwnListModelPolicy(t *testing.T) {
 		return string(b)
 	}
 
-	// Control: a route already outside the policy does not block other
-	// changes, and switching it off is allowed.
 	if code, v, errs := r.change("move", "codex-main", "--to", "1", "--loop", "example-loop", "--yes"); code != 0 || v.Outcome != "changed" {
 		t.Fatalf("move with a route already outside: %d %+v %s", code, v, errs)
 	}
@@ -38,7 +29,6 @@ func TestRoutesOwnListModelPolicy(t *testing.T) {
 		t.Fatalf("off of the outside route: %d %+v %s", code, v, errs)
 	}
 
-	// Switching it back on is refused, in the preview and the apply.
 	before := read()
 	for _, mode := range []string{"--dry-run", "--yes"} {
 		code, v, _ := r.change("on", "claude-other-account", "--loop", "example-loop", mode)
@@ -53,8 +43,6 @@ func TestRoutesOwnListModelPolicy(t *testing.T) {
 		t.Fatal("a refused routes on changed the fallbacks file")
 	}
 
-	// A ladder edit (the panel's route editor) that switches it on is
-	// refused the same way; one that keeps it off is not.
 	req := routeChangeRequest{op: "ladder", loop: "example-loop", registry: r.registry, source: "panel", now: time.Now().UTC(),
 		order: []string{"primary", "codex-main", "claude-other-account"}}
 	if v, code := routeChange(req, true); code == 0 || v.Refusal == nil || v.Refusal.Code != "model_policy" {
@@ -70,7 +58,6 @@ func TestRoutesOwnListModelPolicy(t *testing.T) {
 
 }
 
-// Inside the policy, routes on goes through.
 func TestRoutesOwnListModelPolicyInside(t *testing.T) {
 	r := newRoutesFixture(t)
 	insertPolicy(t, r.own.cfg, "  model_policy:\n    loop:\n      - {provider: claude-code, model: claude-fable-5-1, effort: [medium]}\n")
@@ -82,10 +69,6 @@ func TestRoutesOwnListModelPolicyInside(t *testing.T) {
 	}
 }
 
-// A change to the standard list that switches on, for a loop following
-// it, a route that loop's policy does not allow is refused and names the
-// loop; a loop following the list that is already on an outside route is
-// not blocked or changed by unrelated changes.
 func TestRoutesStandardListModelPolicy(t *testing.T) {
 	r := newRoutesFixture(t)
 	write(t, r.list, routesStandardList, 0o600)
@@ -112,13 +95,10 @@ func TestRoutesStandardListModelPolicy(t *testing.T) {
 		t.Fatal("a refused standard-list change wrote the list")
 	}
 
-	// Inside the policy: added.
 	if code, v, errs := r.change("add", "--id", "large-new", "--provider", "claude-code", "--model", "example-large", "--effort", "high", "--group", "claude-large", "--enter", "new_conversation", "--yes"); code != 0 || v.Outcome != "changed" {
 		t.Fatalf("add inside: %d %+v %s", code, v, errs)
 	}
 
-	// Control: with an outside route already on (written by hand), other
-	// changes go through and the route stays where it is.
 	write(t, r.list, strings.Replace(routesStandardList, "enter: same_conversation, disabled: true}", "enter: same_conversation}", 1), 0o600)
 	if code, v, errs := r.change("move", "switched-off", "--to", "1", "--yes"); code != 0 || v.Outcome != "changed" || !strings.HasPrefix(strings.Join(v.After, ","), "switched-off,") {
 		t.Fatalf("move with an outside route on: %d %+v %s", code, v, errs)
@@ -131,8 +111,6 @@ func TestRoutesStandardListModelPolicy(t *testing.T) {
 	}
 }
 
-// A loop with its own list may not start following a standard list that
-// would switch on a route its policy does not allow.
 func TestRoutesFollowStandardModelPolicy(t *testing.T) {
 	r := newRoutesFixture(t)
 	write(t, r.list, strings.Replace(routesStandardList, "enter: same_conversation, disabled: true}", "enter: same_conversation}", 1), 0o600)

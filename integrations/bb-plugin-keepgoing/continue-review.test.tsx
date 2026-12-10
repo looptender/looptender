@@ -13,10 +13,6 @@ const PRED = "/private/example-coordinator/looptender.yaml";
 const plan = { loop: "example-coordinator-2", project: "/projects/new-example", configPath: "/private/example-loop/looptender.yaml", stateDir: "/private/example-loop/state", threadId: "thr_example", provider: "codex", limits: { interval: "5m", wakeEvery: "1h", stallAfter: "30m", backoff: "10m", maxNudges: 3, maxReprompts: 3 } };
 const candidates = [{ configPath: PRED, loop: "example-coordinator", displayName: "Example Coordinator", sameProject: false, controlState: "awaiting user", archived: false }];
 
-// The review shows the repositories the new loop will track, pre-filled from
-// the earlier loop and editable, with a line for one outside this thread's
-// checkout; an edit is used only after previewing again, and create sends
-// exactly the previewed list.
 test("Continue existing reviews the repositories to track, says what Create and continue does, and binds an edit to a new preview", async () => {
   const seen: Array<Record<string, unknown>> = [];
   const call = async (input: Record<string, unknown>): Promise<SetupResult> => {

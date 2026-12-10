@@ -50,7 +50,6 @@ test("actual SDK RPC and host schemas carry complete 1 MiB tasks into setup stdi
     experimental_callHostRpc: async ({ method, input, hostId }) => {
       assert.equal(method, "init"); assert.equal(hostId, target.hostId); initCalls++;
       const serialized = JSON.stringify(input);
-      // Audited BB host RPC cap: includes JSON escaping, not only task bytes.
       assert.ok(Buffer.byteLength(serialized) < 32 * 1024 * 1024);
       const parsed = hostContract.init.input.parse(JSON.parse(serialized));
       assert.equal(parsed.task, expected);

@@ -16,9 +16,6 @@ import (
 const quotaConsumerDeadline = 5 * time.Second
 const quotaDiagnosticPrefix = "LT_QUOTA_TEST_V1 "
 
-// Diagnostics are deliberately a fixed vocabulary: never print child output,
-// executable paths, environment values or assertion messages in a failure.
-// These tags describe our trusted fixture, not an attestation by an external CLI.
 type quotaConsumerResult struct {
 	Started, Settled, ZeroExit, Entry, Complete, AssertionFailed, ScriptFailed bool
 	Overflow, Malformed                                                        bool
@@ -56,8 +53,6 @@ func (b *quotaDiagnosticOutput) Write(p []byte) (int, error) {
 
 var quotaVersionPattern = regexp.MustCompile(`^v[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$`)
 
-// started is only a test control, transferring the owned process handle after
-// Start. Real consumers pass nil. No worker or process is retried.
 func runQuotaConsumer(parent context.Context, executable, source string, started chan<- *os.Process) quotaConsumerResult {
 	ctx, cancel := context.WithTimeout(parent, quotaConsumerDeadline)
 	defer cancel()

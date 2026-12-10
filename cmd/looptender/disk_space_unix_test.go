@@ -15,9 +15,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// The daemon tells of each level once per episode, at most once an hour,
-// and free space hovering at a threshold is one episode: leaving a level
-// needs a margin above its threshold.
 func TestDaemonTellsOfALowVolumeOncePerEpisode(t *testing.T) {
 	f, cfg, _, e := configReportFixture(t)
 	clock := time.Date(2030, 1, 1, 9, 0, 0, 0, time.UTC)
@@ -25,7 +22,7 @@ func TestDaemonTellsOfALowVolumeOncePerEpisode(t *testing.T) {
 	const gib, mib = uint64(1) << 30, uint64(1) << 20
 	pass := func(avail uint64) {
 		clock = clock.Add(5 * time.Minute)
-		volume(t, avail, 20*gib) // a small volume: filling below 1 GiB
+		volume(t, avail, 20*gib)
 		w.check(e, cfg)
 	}
 	lines := func(reason string) int {
@@ -34,12 +31,10 @@ func TestDaemonTellsOfALowVolumeOncePerEpisode(t *testing.T) {
 	}
 	reports := func() int { return strings.Count(f.hooks.types(), "keepgoing.error") }
 	pass(5 * gib)
-	pass(gib - 10*mib) // filling: told
+	pass(gib - 10*mib)
 	if reports() != 1 || lines("disk_low") != 1 {
 		t.Fatalf("filling: %d reports, %d disk_low", reports(), lines("disk_low"))
 	}
-	// Nearly full within the hour of that report: told at once, the hour
-	// notwithstanding, and only once however long it hovers at 100 MiB.
 	pass(90 * mib)
 	if reports() != 2 || lines("disk_critical") != 1 {
 		t.Fatalf("nearly full within the hour: %d reports, %d disk_critical", reports(), lines("disk_critical"))
@@ -51,7 +46,6 @@ func TestDaemonTellsOfALowVolumeOncePerEpisode(t *testing.T) {
 	if reports() != 2 || lines("disk_critical") != 1 || lines("disk_ok") != 0 {
 		t.Fatalf("nearly full: %d reports, %d disk_critical, %d disk_ok", reports(), lines("disk_critical"), lines("disk_ok"))
 	}
-	// Back above 1 GiB but within the margin: still the same episode.
 	pass(gib + 100*mib)
 	if lines("disk_ok") != 0 {
 		t.Fatal("recovered within the margin")
@@ -60,7 +54,6 @@ func TestDaemonTellsOfALowVolumeOncePerEpisode(t *testing.T) {
 	if lines("disk_ok") != 1 {
 		t.Fatalf("not recovered above the margin: %d", lines("disk_ok"))
 	}
-	// A new episode hovering at 1 GiB for hours: told once, never recovered.
 	clock = clock.Add(2 * time.Hour)
 	for i := 0; i < 20; i++ {
 		pass(gib - 10*mib)
@@ -81,8 +74,6 @@ func TestRecoveryMargin(t *testing.T) {
 	}
 }
 
-// A build switch hands the low-disk episode to the new build, so it does
-// not tell of the volume again; a daemon that really starts anew may.
 func TestALowDiskEpisodeSurvivesABuildSwitch(t *testing.T) {
 	f, cfg, _, e := configReportFixture(t)
 	clock := time.Date(2030, 1, 1, 9, 0, 0, 0, time.UTC)
@@ -92,7 +83,6 @@ func TestALowDiskEpisodeSurvivesABuildSwitch(t *testing.T) {
 	if got := strings.Count(f.hooks.types(), "keepgoing.error"); got != 1 {
 		t.Fatalf("%d reports", got)
 	}
-	// The handover, through its JSON as the pipe carries it.
 	b, err := json.Marshal(adoptPayload{DiskEpisode: old.episode()})
 	if err != nil {
 		t.Fatal(err)
@@ -111,11 +101,9 @@ func TestALowDiskEpisodeSurvivesABuildSwitch(t *testing.T) {
 	if n := strings.Count(string(runs), `"disk_low"`); n != 1 {
 		t.Fatalf("disk_low recorded %d times", n)
 	}
-	// An earlier build's handover has no episode: the new build starts one.
 	if (&diskEpisode{Level: "ok"}).watch() != nil || (*diskEpisode)(nil).watch() != nil || (&diskWatch{}).episode() != nil {
 		t.Fatal("an empty episode was carried")
 	}
-	// A daemon loop takes up the episode handed to it.
 	seed := p.DiskEpisode.watch()
 	a := &buildAdopter{off: "fictional", diskSeed: seed}
 	ctx, cancel := context.WithCancel(context.Background())

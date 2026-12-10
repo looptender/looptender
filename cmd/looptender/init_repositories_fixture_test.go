@@ -11,9 +11,6 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// init --succeeds tracks the repositories the continued loop tracked, also
-// when the new loop's project is another checkout, and says which lie
-// outside it; --repository chooses them instead.
 func TestInitSucceedsCarriesRepositories(t *testing.T) {
 	f := newSetupFixture(t)
 	if code, _, errOut := f.run(t, f.args(), ""); code != 0 {
@@ -58,9 +55,6 @@ func TestInitSucceedsCarriesRepositories(t *testing.T) {
 	}
 }
 
-// A1: when the continued loop's configuration cannot be loaded, the plan
-// says so and that only the project is tracked; it is never silent.
-// A2: a repository that is not a Git repository with a commit is refused.
 func TestInitRepositoriesNotCarriedAndNotGit(t *testing.T) {
 	f := newSetupFixture(t)
 	broken := filepath.Join(f.root, "broken.yaml")

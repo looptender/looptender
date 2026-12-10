@@ -13,13 +13,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// fakeBBWithSpawn is the fixture's fake bb plus thread creation. A created
-// thread is added to the listing bb would return, whether or not the command
-// then reports it. spawn.refuse answers as the bb CLI does when it rejects the
-// invocation before sending anything; spawn.lost creates the thread and gives
-// no answer; spawn.servererror creates it and answers with a server error;
-// spawn.unlisted keeps the created thread out of the listing;
-// spawn.refusecreated creates the thread and then answers as a refusal.
 const fakeBBWithSpawn = `#!/bin/sh
 d="$FAKE_BB"; t="$3"
 echo "$*" >> "$d/calls"
@@ -49,8 +42,6 @@ case "$1 $2" in
 esac
 `
 
-// newThreadFixture is the end-to-end fixture with its first fallback changed
-// to start a new thread at handoff, and the primary in a rate limit.
 func newThreadFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := newFixture(t)
@@ -75,9 +66,6 @@ func newThreadFixture(t *testing.T) *fixture {
 	return f
 }
 
-// Through the real CLI and BB adapter against a fake bb: a handoff to a
-// fallback with bb.new_thread creates one thread, with the brief as its first
-// prompt, and supervision moves to it. The old conversation is not touched.
 func TestEndToEndHandoffToANewThread(t *testing.T) {
 	f := newThreadFixture(t)
 	told := f.read("thr_primary.told")
@@ -103,7 +91,6 @@ func TestEndToEndHandoffToANewThread(t *testing.T) {
 		!strings.Contains(prompt, `Loop ownership: this conversation does not own the "example-loop" loop.`) || !strings.Contains(prompt, "you may run keepgoing pause, stop, await-user and complete") || strings.Contains(spawn, "taking over") {
 		t.Fatalf("first prompt: %q", prompt)
 	}
-	// The conversation that was left is not stopped, archived, updated or sent to.
 	for _, bad := range []string{"thread stop", "thread archive", "thread delete", "thread update", "thread fork", "thread tell thr_primary --message-file - --mode auto --json\nthread spawn"} {
 		if strings.Contains(calls, bad) {
 			t.Fatalf("unexpected command %q in:\n%s", bad, calls)
@@ -115,7 +102,6 @@ func TestEndToEndHandoffToANewThread(t *testing.T) {
 	if f.hooks.types() != "keepgoing.handoff" {
 		t.Fatalf("webhooks = %s", f.hooks.types())
 	}
-	// Later checks supervise the created thread and create nothing more.
 	for i := 0; i < 3; i++ {
 		if v := f.tick(); v["action"] != "wake" || v["target"] != "claude-other-account" {
 			t.Fatalf("check %d: %v", i, v)
@@ -138,8 +124,6 @@ func TestEndToEndHandoffToANewThread(t *testing.T) {
 		t.Fatalf("runs: %d %s %s", code, out, errs)
 	}
 
-	// Returning to the primary by hand keeps the created thread on record and
-	// touches neither thread.
 	if code, _, errs := f.run("retarget", "primary"); code != exitOK {
 		t.Fatal(errs)
 	}
@@ -152,12 +136,7 @@ func TestEndToEndHandoffToANewThread(t *testing.T) {
 	}
 }
 
-// bb gives no usable answer after BB created the thread: it is killed, or it
-// reports a server error. The thread is looked for by the title keepgoing gave
-// it in the same check, and the handoff completes; a second thread is never
-// created.
 func TestEndToEndUnprovenSpawnIsLookedUp(t *testing.T) {
-	// spawn.refusecreated: a refusal is not believed over a thread that exists.
 	for _, how := range []string{"spawn.lost", "spawn.servererror", "spawn.refusecreated"} {
 		t.Run(how, func(t *testing.T) {
 			f := newThreadFixture(t)
@@ -178,10 +157,6 @@ func TestEndToEndUnprovenSpawnIsLookedUp(t *testing.T) {
 	}
 }
 
-// The thread was created but cannot be found by its title (renamed, archived
-// or not listed yet). That is not proof that nothing exists: the attempt stays
-// counted, the loop is held for a person with a report, the spawn is not
-// repeated and no other fallback is handed the loop. retarget then settles it.
 func TestEndToEndCreatedButUnlistedThreadHoldsAndCounts(t *testing.T) {
 	for _, how := range []string{"spawn.lost", "spawn.servererror"} {
 		t.Run(how, func(t *testing.T) {
@@ -200,7 +175,6 @@ func TestEndToEndCreatedButUnlistedThreadHoldsAndCounts(t *testing.T) {
 			if _, out, _ := f.run("status"); !strings.Contains(out, "keepgoing has used 1 of at most 3 BB thread creation(s) for handoffs; one creation could not be confirmed") {
 				t.Fatalf("status: %s", out)
 			}
-			// Resuming without settling it holds again; nothing is created or sent.
 			os.Remove(filepath.Join(f.bbDir, how))
 			for i := 0; i < 3; i++ {
 				if code, _, errs := f.run("resume"); code != exitOK {
@@ -213,15 +187,12 @@ func TestEndToEndCreatedButUnlistedThreadHoldsAndCounts(t *testing.T) {
 			if f.read("spawn.count") != "1\n" || f.read("thr_codex.told") != "" {
 				t.Fatalf("spawns %q codex told %q", f.read("spawn.count"), f.read("thr_codex.told"))
 			}
-			// Not being listed proves nothing, so retarget alone refuses and
-			// says to deal with the thread first.
 			code, _, errs := f.run("retarget", "codex-main")
 			st, _ = state.Load(filepath.Join(f.dir, "state"))
 			if code != exitFailed || !strings.Contains(errs, "does not prove none was created") || !strings.Contains(errs, "stop or archive it first") || !strings.Contains(errs, "--discard-pending-thread") ||
 				st.NewThreadIntent == nil || st.Target() != state.Primary {
 				t.Fatalf("retarget without the flag: %d %s %+v", code, errs, st)
 			}
-			// A person who has looked says so: discarded, still counted.
 			code, out, errs := f.run("retarget", "codex-main", "--discard-pending-thread")
 			st, _ = state.Load(filepath.Join(f.dir, "state"))
 			if code != exitOK || !strings.Contains(out, "is discarded and stays counted") || !strings.Contains(out, "a later handoff can start another conversation on the same task") || st.NewThreadIntent != nil || st.NewThreadsCreated != 1 || st.Target() != "codex-main" || len(st.NewThreads) != 0 {
@@ -231,8 +202,6 @@ func TestEndToEndCreatedButUnlistedThreadHoldsAndCounts(t *testing.T) {
 	}
 }
 
-// retarget looks for a thread whose creation is unsettled before it points
-// the loop anywhere: found, it goes on record; unverifiable, nothing changes.
 func TestRetargetReconcilesAnUnsettledCreation(t *testing.T) {
 	held := func(t *testing.T) *fixture {
 		f := newThreadFixture(t)
@@ -252,14 +221,12 @@ func TestRetargetReconcilesAnUnsettledCreation(t *testing.T) {
 		if code != exitOK || !strings.Contains(out, "found the BB thread created earlier for claude-other-account") || st.NewThreadIntent != nil || st.NewThreads["claude-other-account"].Thread != "thr_spawned_1" || st.NewThreadsCreated != 1 || st.Target() != "codex-main" {
 			t.Fatalf("%d %s %s %+v", code, out, errs, st)
 		}
-		// Nothing is pending any more, so there is nothing to discard.
 		if code, _, errs := f.run("retarget", "primary", "--discard-pending-thread"); code != exitUsage || !strings.Contains(errs, "no BB thread creation with an unknown outcome") {
 			t.Fatalf("discard with nothing pending: %d %s", code, errs)
 		}
 		if code, _, errs := f.run("resume", "--discard-pending-thread"); code != exitUsage || !strings.Contains(errs, "only supported by retarget") {
 			t.Fatalf("discard on resume: %d %s", code, errs)
 		}
-		// The recorded thread can now be chosen by hand; nothing is created.
 		if code, _, errs := f.run("retarget", "claude-other-account"); code != exitOK {
 			t.Fatal(errs)
 		}
@@ -283,7 +250,6 @@ func TestRetargetReconcilesAnUnsettledCreation(t *testing.T) {
 			if code != exitFailed || !strings.Contains(errs, "no retarget performed") || !strings.Contains(errs, "--discard-pending-thread") || st.NewThreadIntent == nil || st.Target() != state.Primary || st.NewThreadsCreated != 1 {
 				t.Fatalf("%d %s %+v", code, errs, st)
 			}
-			// The way out when BB can never settle it: the same explicit flag.
 			code, out, errs := f.run("retarget", "codex-main", "--discard-pending-thread")
 			st, _ = state.Load(filepath.Join(f.dir, "state"))
 			if code != exitOK || !strings.Contains(out, "is discarded and stays counted") || st.NewThreadIntent != nil || st.Target() != "codex-main" || st.NewThreadsCreated != 1 || len(st.NewThreads) != 0 {
@@ -293,12 +259,8 @@ func TestRetargetReconcilesAnUnsettledCreation(t *testing.T) {
 	}
 }
 
-// The bb CLI rejects the invocation, which proves nothing was sent: the next
-// fallback takes the loop in the same check, no thread is on record and the
-// attempt is not counted.
 func TestEndToEndRefusedSpawnFallsThroughAndRetargetNeverCreates(t *testing.T) {
 	f := newThreadFixture(t)
-	// Retarget never creates a thread for a fallback that has none yet.
 	if code, _, errs := f.run("retarget", "claude-other-account"); code != exitUsage || !strings.Contains(errs, "retarget never creates a thread") {
 		t.Fatalf("retarget: %d %s", code, errs)
 	}

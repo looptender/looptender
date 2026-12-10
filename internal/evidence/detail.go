@@ -1,5 +1,3 @@
-// Package evidence defines diagnostic metadata only. Its fields never drive
-// supervision decisions. Unknown strings are discarded, not copied as prose.
 package evidence
 
 import "strings"
@@ -12,8 +10,6 @@ type Detail struct {
 	ExitCode   *int   `json:"exitCode"`
 }
 
-// Code keeps a deliberately finite diagnostic vocabulary, independent of the
-// decision engine's classification policy. New provider tokens need review.
 func Code(raw string) string {
 	switch s := strings.ToLower(strings.TrimSpace(raw)); s {
 	case "rate_limit", "rate-limit", "rate_limited", "rate_limit_error", "usage_limit", "usage_limit_reached", "quota_exceeded", "insufficient_quota", "too_many_requests", "subscription_window_blocked",

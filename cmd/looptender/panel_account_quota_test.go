@@ -22,7 +22,7 @@ func TestPanelAccountQuotaGuardsAndSingleUseReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.personSession = func(string) bool { return true } // a session a person opened
+	c.personSession = func(string) bool { return true }
 	calls := 0
 	c.quotaRun = func(context.Context, string, string, []string, string) ([]byte, error) {
 		calls++
@@ -118,7 +118,6 @@ func TestPanelAccountQuotaGuardsAndSingleUseReview(t *testing.T) {
 	if result.Result == nil || result.Result.Outcome != "refused" || calls != 1 {
 		t.Fatal("changed selection queried provider", result, calls)
 	}
-	// The page capability is present only with the existing write authorization.
 	for _, on := range []bool{false, true} {
 		h.changes = nil
 		if on {
@@ -168,18 +167,12 @@ func TestPanelAccountQuotaExpiredAndChangedExecutable(t *testing.T) {
 	}
 }
 
-// The native controls confirmation accepts complete authority text up to
-// 1024 UTF-8 bytes. Its smoke contract independently requires the full CLI
-// statement, not an ellipsis.
 func TestPanelAccountQuotaExposureFitsNativeConfirmation(t *testing.T) {
 	if len(panelExposure) > 1024 {
 		t.Fatal("native controls confirmation would refuse the authority statement")
 	}
 }
 
-// panel --account resolves a handle from panel list against the catalog the
-// panel reads, and leaves a catalog ID, or a value that catalog cannot
-// resolve, as given. panel list names the account by that same handle.
 func TestPanelAccountByIDOrHandle(t *testing.T) {
 	dir, e := accountFixture(t, "codex")
 	f, err := accounts.Load(dir)
@@ -196,13 +189,10 @@ func TestPanelAccountByIDOrHandle(t *testing.T) {
 			t.Errorf("%q resolved to %q, want %q", value, got, want)
 		}
 	}
-	// Another catalog does not resolve this one's handle.
 	other, _ := accountFixture(t, "codex")
 	if got := panelAccountByIDOrHandle(other, handle); got != handle {
 		t.Errorf("another catalog resolved the handle to %q", got)
 	}
-	// The handle is what panel list carries for the account, from the same
-	// catalog.
 	r := dockReport{Accounts: func() *accounts.View { v := accounts.ReadView(dir, time.Now()); return &v }()}
 	if l := buildPanelList(r).AccountQuotas; l == nil || len(l.Accounts) != 1 || l.Accounts[0].ID != handle {
 		t.Errorf("panel list: %+v", l)

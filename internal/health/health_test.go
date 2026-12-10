@@ -47,7 +47,6 @@ func TestEvaluateSpansProviders(t *testing.T) {
 	if s.Distinct != 2 || !s.Meets || s.Healthy[0] != "claude-alt" {
 		t.Errorf("with codex: %+v", s)
 	}
-	// Spanning groups instead counts accounts.
 	fb.Redundancy.Span = "group"
 	r2 := &Registry{Candidates: map[string]*Entry{}}
 	r2.Record("claude-alt", ok(now))
@@ -90,7 +89,7 @@ func TestDueRespectsIntervalAndDailyCap(t *testing.T) {
 	if due, why := r.Due(c, fb.Probe, now); due || why != "probed recently" {
 		t.Errorf("%v %s", due, why)
 	}
-	r.Record(c.ID, ok(now.Add(-5*time.Hour+time.Minute))) // second probe today
+	r.Record(c.ID, ok(now.Add(-5*time.Hour+time.Minute)))
 	if due, why := r.Due(c, fb.Probe, now.Add(time.Hour)); due || why != "daily cap reached" {
 		t.Errorf("%v %s", due, why)
 	}
@@ -145,8 +144,6 @@ func TestUsageReadingIsKeptPerCandidateAndBounded(t *testing.T) {
 	withUsage.UsageIdentity = "account-a"
 	withUsage.Usage = &probe.Usage{At: withUsage.At, Source: probe.UsageSourceClaude, Identity: "account-a", Windows: []probe.UsageWindow{{Key: "seven_day", Used: 0.22, Status: "allowed"}}}
 	r.Record("claude-alt", withUsage)
-	// A later probe of the same account without a reading keeps the earlier
-	// one, with its own time.
 	sameAccount := fail(now.Add(-time.Hour))
 	sameAccount.UsageIdentity = "account-a"
 	r.Record("claude-alt", sameAccount)
@@ -169,8 +166,6 @@ func TestUsageReadingIsKeptPerCandidateAndBounded(t *testing.T) {
 	if got.Candidates["codex-main"].Usage != nil {
 		t.Fatal("reading invented for a probe that carried none")
 	}
-	// Once the candidate is probed as another account the reading is dropped,
-	// whether or not the new probe carries one.
 	otherAccount := ok(now)
 	otherAccount.UsageIdentity = "account-b"
 	got.Record("claude-alt", otherAccount)
@@ -205,9 +200,6 @@ func TestHealthFilesWithoutOrWithBadUsageStillLoad(t *testing.T) {
 	}
 }
 
-// Every probe that carries a reading adds it to the candidate's history for
-// that window instance; a probe without one adds nothing, and a probe of
-// another account starts over. The history survives a save and load.
 func TestUsageHistoryAccumulatesPerAccount(t *testing.T) {
 	dir := t.TempDir()
 	r := &Registry{Candidates: map[string]*Entry{}}
@@ -243,7 +235,6 @@ func TestUsageHistoryAccumulatesPerAccount(t *testing.T) {
 	if got.Candidates["claude-alt"].UsageHistory != nil {
 		t.Fatal("history kept after the account identity changed")
 	}
-	// A stored history that is not one loads as absent and leaves health intact.
 	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(`{"candidates":{"claude-alt":{"last":{"at":"2026-11-09T11:00:00Z","tier":"scheduled","kind":"claude","ok":true,"latencyMs":5,"exitCode":0},"usageHistory":"seven_day 20%"}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +243,6 @@ func TestUsageHistoryAccumulatesPerAccount(t *testing.T) {
 	}
 }
 
-// When the first route's timing probe is due, in table form.
 func TestTimingProbeTable(t *testing.T) {
 	c := config.Candidate{ID: "primary"}
 	timing := config.Timing{Enabled: true, Windows: []string{"seven_day"}, NearReset: config.Duration{Duration: 6 * time.Hour}, ProbeEvery: config.Duration{Duration: 12 * time.Hour}}
@@ -296,7 +286,6 @@ func TestTimingProbeTable(t *testing.T) {
 			t.Errorf("%s: mark %+v", name, near)
 		}
 	}
-	// Marks of instances that have reset are dropped; the newest are kept.
 	r := &Registry{Candidates: map[string]*Entry{}}
 	r.MarkNearReset("primary", NearResetMark{Key: "seven_day", ResetsAt: now.Add(-time.Hour)}, now.Add(-2*time.Hour))
 	r.MarkNearReset("primary", NearResetMark{Key: "seven_day", ResetsAt: week}, now)

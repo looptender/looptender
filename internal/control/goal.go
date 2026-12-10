@@ -19,13 +19,8 @@ import (
 
 const GoalName = "goal.json"
 
-// GoalInputLimit bounds whole JSON input, including escapes and whitespace.
-// Six lists of 32 x 2048 bytes, a 256-byte title and a 1024-byte summary
-// encode to at most 2,367,691 compact JSON bytes (six-byte escapes). 3 MiB
-// leaves formatting headroom. The separate 1 MiB history cap is unchanged.
 const GoalInputLimit = 3 << 20
 
-// GoalRecordLimit bounds the complete retained goal record.
 const GoalRecordLimit = 1 << 20
 
 const maxGoalBytes = GoalRecordLimit
@@ -34,9 +29,6 @@ const maxGoalRevisions = 128
 var ErrGoal = errors.New("goal record unavailable or invalid; restore a valid goal.json before editing")
 var goalID = regexp.MustCompile(`^goal_[0-9a-f]{32}$`)
 
-// GoalSpec is descriptive private metadata. References are opaque: never read,
-// executed, or treated as evidence of authorization/success. Explicit prompt_goal
-// configuration permits transporting the current specification to an agent.
 type GoalSpec struct {
 	Title             string          `json:"title"`
 	ObjectiveRefs     []string        `json:"objectiveRefs"`
@@ -58,8 +50,6 @@ type GoalRevision struct {
 	Spec       GoalSpec  `json:"spec"`
 }
 
-// Goal retains every explicit specification revision in one atomic record.
-// Recorded is metadata state, independent of loop controls and task completion.
 type Goal struct {
 	Version    int            `json:"version"`
 	ID         string         `json:"id"`
@@ -68,7 +58,6 @@ type Goal struct {
 	Revisions  []GoalRevision `json:"revisions"`
 }
 
-// GoalSummary deliberately excludes all caller-supplied task text and references.
 type GoalSummary struct {
 	ID       string `json:"id"`
 	Revision uint64 `json:"revision"`
@@ -91,7 +80,6 @@ func decodeGoalJSON(b []byte, dst any) error {
 	return nil
 }
 
-// ParseGoalSpec bounds input and never returns decoder text containing private input.
 func ParseGoalSpec(b []byte) (GoalSpec, error) {
 	var spec GoalSpec
 	if len(b) > GoalInputLimit {
@@ -127,7 +115,6 @@ func validGoalSpec(s GoalSpec) bool {
 	return true
 }
 
-// LoadGoal is bounded and read-only. Missing metadata is compatible with old loops.
 func LoadGoal(dir string) (*Goal, error) {
 	path := filepath.Join(dir, GoalName)
 	info, err := snapshot.Lstat(path)
@@ -149,8 +136,6 @@ func LoadGoal(dir string) (*Goal, error) {
 	return ParseGoalRecord(b)
 }
 
-// ParseGoalRecord validates captured bytes using LoadGoal's existing schema and
-// decoder semantics. It performs no IO and does not establish source freshness.
 func ParseGoalRecord(b []byte) (*Goal, error) {
 	var g Goal
 	if len(b) > maxGoalBytes || decodeGoalJSON(b, &g) != nil || g.Version != 1 || !goalID.MatchString(g.ID) || strings.TrimSpace(g.OwningLoop) == "" || g.State != "recorded" || len(g.Revisions) == 0 || len(g.Revisions) > maxGoalRevisions {
@@ -164,23 +149,14 @@ func ParseGoalRecord(b []byte) (*Goal, error) {
 	return &g, nil
 }
 
-// WriteGoal requires the caller to hold tick.lock and verify config snapshots.
-// The control lock serializes ownership validation with claims and holds. Controls
-// are never saved here, so metadata changes cannot clear or enable supervision.
-// Empty expectedID means create; revisions require both identity and generation.
 func WriteGoal(dir, loop, caller string, spec GoalSpec, expectedID string, expectedRevision uint64) (*Goal, error) {
 	return writeGoal(dir, loop, caller, spec, expectedID, expectedRevision, nil, (*lock.Lock).Release, nil)
 }
 
-// WriteGoalLocal records a goal for a loop owned by a tagged local claim. The
-// claim on disk must still equal owner under the control lock; no BB caller
-// acts for a local claim.
 func WriteGoalLocal(dir, loop, caller string, owner LocalOwner, spec GoalSpec, expectedID string, expectedRevision uint64) (*Goal, error) {
 	return writeGoal(dir, loop, caller, spec, expectedID, expectedRevision, nil, (*lock.Lock).Release, &owner)
 }
 
-// WriteGoalWithCreation supports only a newly created setup; canonical goal
-// validation and serialization remain shared with WriteGoal.
 func WriteGoalWithCreation(dir, loop, caller string, spec GoalSpec, g snapshot.CreationGuard) (*Goal, error) {
 	if g == nil {
 		return nil, snapshot.ErrCreation

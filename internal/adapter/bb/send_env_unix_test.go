@@ -14,8 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/testexec"
 )
 
-// A message goes out without the supervisor's BB thread identity; every other
-// bb command keeps the environment it was given.
 func TestSendRunsWithoutTheThreadIdentity(t *testing.T) {
 	dir := t.TempDir()
 	seen := filepath.Join(dir, "seen")

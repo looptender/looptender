@@ -22,8 +22,6 @@ func (g mismatchedFlock) Release() admission.ReleaseResult {
 	return admission.ReleaseResult{OwnershipReleased: e == nil, HandleClosed: e == nil, CloseFailed: e != nil}
 }
 
-// A nested fixture intentionally substitutes the wrong backend and must FAIL
-// the unchanged CLI busy oracle. The outer test verifies that real failure.
 func TestMigrateAdmissionGenericFlockControl(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

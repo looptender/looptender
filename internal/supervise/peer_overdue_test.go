@@ -166,7 +166,6 @@ func TestPeerOverdueDeduplicatedAcrossLiveObserversAndRecovers(t *testing.T) {
 	obsA := newObserverWorld(t, root, regDir, inboxDir, "observer-a")
 	obsB := newObserverWorld(t, root, regDir, inboxDir, "observer-b")
 
-	// Observer A detects overdue peer -> claims inbox item + emits 1 peer_overdue report.
 	resA, err := Tick(context.Background(), obsA.cfg, obsA.optsWithUserDirs(now, regDir, inboxDir))
 	if err != nil {
 		t.Fatalf("obsA tick: %v", err)
@@ -178,7 +177,6 @@ func TestPeerOverdueDeduplicatedAcrossLiveObserversAndRecovers(t *testing.T) {
 		t.Fatalf("expected 1 peer_overdue report from obsA, got %+v", obsA.reports)
 	}
 
-	// Observer B scans the same registry right after -> deduplicated (0 reports).
 	resB, err := Tick(context.Background(), obsB.cfg, obsB.optsWithUserDirs(now.Add(time.Minute), regDir, inboxDir))
 	if err != nil {
 		t.Fatalf("obsB tick: %v", err)
@@ -187,20 +185,17 @@ func TestPeerOverdueDeduplicatedAcrossLiveObserversAndRecovers(t *testing.T) {
 		t.Fatalf("expected obsB deduplicated, got peerOverdue=%v reports=%+v", resB.PeerOverdue, obsB.reports)
 	}
 
-	// Peer state and controls were never mutated by observers.
 	ctlAfter, _ := control.Load(peerState)
 	stAfter, _ := state.Load(peerState)
 	if !ctlAfter.Enabled || ctlAfter.Paused || !stAfter.CheckedAt.Equal(now.Add(-45*time.Minute)) {
 		t.Fatalf("observer unexpectedly mutated peer loop")
 	}
 
-	// Verify 1 open inbox item with safe structured content (no paths).
 	items, err := inbox.List(inboxDir, false)
 	if err != nil || len(items) != 1 || items[0].Key != peerEntry.ID || items[0].SubjectLoop != "peer-quiet" {
 		t.Fatalf("unexpected inbox items: %+v err=%v", items, err)
 	}
 
-	// Peer checks resume at t+10m -> observer B clears the episode.
 	resumedAt := now.Add(10 * time.Minute)
 	if err := state.Save(peerState, state.File{
 		CheckedAt:    resumedAt,
@@ -215,7 +210,6 @@ func TestPeerOverdueDeduplicatedAcrossLiveObserversAndRecovers(t *testing.T) {
 		t.Fatalf("expected cleared episode after peer recovery, got %+v", active)
 	}
 
-	// Peer stops again at t+50m (40m since resumedAt) -> new episode claimed and reported once.
 	resB2, err := Tick(context.Background(), obsB.cfg, obsB.optsWithUserDirs(now.Add(50*time.Minute), regDir, inboxDir))
 	if err != nil {
 		t.Fatalf("obsB second episode tick: %v", err)
@@ -319,7 +313,6 @@ func TestPeerOverdueFailsOpenOnBrokenRegistryOrInbox(t *testing.T) {
 		ScheduleGaps: []time.Duration{5 * time.Minute, 5 * time.Minute, 5 * time.Minute},
 	})
 
-	// Plant a symlinked inbox.jsonl: Claim must fail safely while the observer tick succeeds.
 	obs := newObserverWorld(t, root, regDir, inboxDir, "observer")
 	if err := os.MkdirAll(inboxDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -335,7 +328,6 @@ func TestPeerOverdueFailsOpenOnBrokenRegistryOrInbox(t *testing.T) {
 		t.Fatalf("expected no claim on unsafe inbox: %+v", res.PeerOverdue)
 	}
 
-	// Corrupt registry.json: observer tick still succeeds cleanly.
 	if err := os.WriteFile(filepath.Join(regDir, registry.FileName), []byte("{bad"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -375,8 +367,6 @@ func TestPeerOverdueNonReportingObserverDoesNotSwallowNotification(t *testing.T)
 	obsSub1 := newObserverWorld(t, root, regDir, inboxDir, "observer-sub-1")
 	obsSub2 := newObserverWorld(t, root, regDir, inboxDir, "observer-sub-2")
 
-	// Non-reporting / unsubscribed observers tick first: episode is recorded
-	// with Notified=false, leaving the single report claim unclaimed.
 	if res, err := Tick(context.Background(), obsNoCfg.cfg, optsNoCfg); err != nil || len(res.PeerOverdue) != 0 {
 		t.Fatalf("obsNoCfg: res=%+v err=%v", res, err)
 	}
@@ -391,7 +381,6 @@ func TestPeerOverdueNonReportingObserverDoesNotSwallowNotification(t *testing.T)
 		t.Fatalf("expected 1 unnotified open item, got %+v err=%v", active, err)
 	}
 
-	// Subscribed observer claims and sends the single report, then second subscribed deduplicates.
 	res1, err := Tick(context.Background(), obsSub1.cfg, obsSub1.optsWithUserDirs(now.Add(time.Minute), regDir, inboxDir))
 	if err != nil || len(res1.PeerOverdue) != 1 || countEvent(obsSub1.reports, peerOverdueEvent) != 1 {
 		t.Fatalf("obsSub1 should win notification: res=%+v reports=%+v err=%v", res1, obsSub1.reports, err)
@@ -431,9 +420,6 @@ func TestPeerOverdueRecoveryWithCheckFinishedAtTickLockAndInactivePeers(t *testi
 		t.Fatalf("expected %d active items, got %d err=%v", len(peerNames), len(active), err)
 	}
 
-	// Recover "recover-finished-at" with a recent CheckedAt + CheckFinishedAt strictly
-	// after open.At while holding tick.lock (preliminary ScheduleOf skips lock checks
-	// and clears using max(CheckedAt, CheckFinishedAt)).
 	if err := state.Save(dirs["recover-finished-at"], state.File{
 		CheckedAt:       now.Add(-2 * time.Minute),
 		CheckFinishedAt: now.Add(2 * time.Minute),
@@ -447,7 +433,6 @@ func TestPeerOverdueRecoveryWithCheckFinishedAtTickLockAndInactivePeers(t *testi
 	}
 	defer tickLock.Release()
 
-	// Move each remaining peer into a non-judgeable state without advancing its CheckedAt.
 	for name, mutate := range map[string]func(*control.File){
 		"paused":        func(f *control.File) { f.Paused = true },
 		"disabled":      func(f *control.File) { f.Enabled = false },

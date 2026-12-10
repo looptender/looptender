@@ -29,7 +29,7 @@ type fakeLaunchd struct {
 	loaded, disabled bool
 	calls            [][]string
 	before           func([]string)
-	after            func([]string) // called when a command has been answered
+	after            func([]string)
 	fail             string
 	exit             int
 	unknown          bool
@@ -154,7 +154,6 @@ func TestServiceInstallStatusRemovePreservesControls(t *testing.T) {
 					t.Fatalf("status: %+v", r)
 				}
 			}
-			// Restrictive removal is available from another BB conversation too.
 			t.Setenv("BB_THREAD_ID", "thr_other")
 			if c, o, e := f.call(t, "remove"); c != 0 {
 				t.Fatalf("remove %d %s %s", c, o, e)
@@ -410,7 +409,6 @@ func TestServiceDaemonRefusesStateDirectoryChange(t *testing.T) {
 	f := newServiceFixture(t)
 	var out, errs bytes.Buffer
 	c := serviceDaemon(env{context.Background(), &out, &errs}, []string{"-c", f.f.cfg, "--state-dir", filepath.Join(f.f.dir, "other-state")})
-	// Exit 0: no restart changes the configuration back (service_refusal.go).
 	if c != exitOK || f.f.read("calls") != "" || f.f.read("probes") != "" {
 		t.Fatalf("state binding: %d %s %s", c, &out, &errs)
 	}
@@ -466,15 +464,6 @@ func TestServiceRemovalWaitsForDaemonExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer l.Release()
-	// Removal must get through disable, bootout and the absence check, and
-	// only then give up waiting for the daemon's lock. A deadline on the
-	// whole command timed the host instead: on a slow machine it ran out
-	// before the first manager command, which failed the test with "disable
-	// unavailable or timed out". The wait is cut short only once the manager
-	// has answered the last absence check, so nothing before it has a
-	// deadline. If the host stalls for the whole 100 ms after that, the wait
-	// ends without having tried the lock and the test still passes; the
-	// retry below shows the lock is what gates removal.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	bootedOut := false

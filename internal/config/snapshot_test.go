@@ -32,7 +32,6 @@ func TestLoadedSourcesRejectChangesAndRecover(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				// In-memory scheduling adjustments do not change the source snapshot.
 				cfg.Loop.Daemon.ControlPoll.Duration = time.Millisecond
 				if err := cfg.CheckSources(); err != nil {
 					t.Fatal(err)
@@ -50,7 +49,6 @@ func TestLoadedSourcesRejectChangesAndRecover(t *testing.T) {
 				switch change {
 				case "same-size":
 					put(target, strings.Replace(original, "thr_example123", "thr_example789", 1))
-					// Digest, not size/mtime or parsed semantic equivalence, establishes identity.
 					if err := os.Chtimes(target, info.ModTime(), info.ModTime()); err != nil {
 						t.Fatal(err)
 					}
@@ -82,7 +80,6 @@ func TestLoadedSourcesRejectChangesAndRecover(t *testing.T) {
 				if err := cfg.CheckSources(); err != nil {
 					t.Fatalf("restored bytes rejected: %v", err)
 				}
-				// A new valid snapshot accepts an edit that an old one rejects.
 				put(target, original+"# new snapshot\n")
 				fresh, err := Load(path)
 				if err != nil {
@@ -112,7 +109,6 @@ func TestSnapshotsArePrivateAndParseHasNoSources(t *testing.T) {
 	if err := cfg.CheckSources(); err != nil {
 		t.Fatal(err)
 	}
-	// Use source paths distinct from all exported configuration fields.
 	cfg.source = snapshot("/fictional/private-source.yaml", []byte(valid))
 	fb.source = snapshot("/fictional/private-fallbacks.yaml", []byte(validFallbacks))
 	for _, marshal := range []func(any) ([]byte, error){json.Marshal, yaml.Marshal} {
@@ -126,8 +122,6 @@ func TestSnapshotsArePrivateAndParseHasNoSources(t *testing.T) {
 			}
 		}
 	}
-	// The snapshot must describe the parsed bytes, even if the source was
-	// replaced before snapshot creation (no second read of the source).
 	path := filepath.Join(t.TempDir(), "keepgoing.yaml")
 	if err := os.WriteFile(path, []byte(valid+"# later\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -218,8 +212,6 @@ func TestCheckSourceBytesUsesLoadedSnapshotsWithoutIO(t *testing.T) {
 	if parsed.CheckSourceBytes(raw, nil) == nil {
 		t.Fatal("Parse-only source certified")
 	}
-	// Present-empty differs from missing, even though an empty document is not
-	// a valid loaded config. Exercise the captured primitive directly.
 	empty := &Config{source: snapshot(path, []byte{})}
 	if empty.CheckSourceBytes([]byte{}, nil) != nil || empty.CheckSourceBytes(nil, nil) == nil {
 		t.Fatal("empty conflated with missing")

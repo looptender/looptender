@@ -3,6 +3,7 @@ package cortexrecords
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
 	"sort"
@@ -13,16 +14,40 @@ import (
 
 func failure(code RefusalCode) error { return refuse(code, "record input refused", "") }
 
-// recordFailure is failure naming the validated record at fault, so a reader
-// with several files does not have to bisect them. The ID is private.
 func recordFailure(code RefusalCode, id string) error {
 	e := refuse(code, "record input refused", "")
 	e.RecordID = id
 	return e
 }
 
-// Evaluate reads only supplied bytes. Input order determines presentation order;
-// timestamps never select winners. No result is returned for invalid input.
+func fieldFailure(code RefusalCode, id, field string) error {
+	e := refuse(code, "record input refused", "")
+	e.RecordID = id
+	e.Field = field
+	return e
+}
+
+func withField(err error, field string) error {
+	var r *RefusalError
+	if errors.As(err, &r) && r.Field == "" {
+		r.Field = field
+	}
+	return err
+}
+
+func inSection(err error, section string) error {
+	var r *RefusalError
+	if !errors.As(err, &r) {
+		return err
+	}
+	if r.Field == "" {
+		r.Field = section
+	} else {
+		r.Field = section + "." + r.Field
+	}
+	return err
+}
+
 func Evaluate(files []MarkdownFile) (Result, error) {
 	r, err := evaluate(files)
 	if err != nil {
@@ -85,24 +110,23 @@ func evaluate(files []MarkdownFile) (Result, error) {
 	for i := range r.Records {
 		rec := &r.Records[i]
 		for k, refs := range [][]string{rec.Supersedes, rec.ConflictsWith} {
+			field := []string{"supersedes", "conflictsWith"}[k]
 			seen := map[string]bool{}
 			for _, id := range refs {
 				if id == rec.ID {
-					return r, recordFailure(RefusalSelfReference, rec.ID)
+					return r, fieldFailure(RefusalSelfReference, rec.ID, field)
 				}
 				if seen[id] {
-					return r, recordFailure(RefusalDuplicateReference, rec.ID)
+					return r, fieldFailure(RefusalDuplicateReference, rec.ID, field)
 				}
 				seen[id] = true
 				j, ok := byID[id]
 				if !ok {
-					return r, recordFailure(RefusalDanglingReference, rec.ID)
+					return r, fieldFailure(RefusalDanglingReference, rec.ID, field)
 				}
 				peer := &r.Records[j]
-				// Relations have exact scope boundaries. A caller must explicitly rewrite
-				// a cross-scope claim into the relevant scope, not imply authority across it.
 				if rec.Scope != peer.Scope {
-					return r, recordFailure(RefusalInvalidScope, rec.ID)
+					return r, fieldFailure(RefusalInvalidScope, rec.ID, field)
 				}
 				if k == 0 {
 					peer.AssertedSupersededBy = append(peer.AssertedSupersededBy, rec.ID)
@@ -142,7 +166,6 @@ func evaluate(files []MarkdownFile) (Result, error) {
 		if rec.Status == StatusSuperseded && len(rec.AssertedSupersededBy) == 0 {
 			return r, recordFailure(RefusalDanglingReference, rec.ID)
 		}
-		// Multiple asserted successors are allowed only when explicitly conflicting.
 		for a := 0; a < len(rec.AssertedSupersededBy); a++ {
 			for b := a + 1; b < len(rec.AssertedSupersededBy); b++ {
 				x, y := byID[rec.AssertedSupersededBy[a]], byID[rec.AssertedSupersededBy[b]]
@@ -155,9 +178,6 @@ func evaluate(files []MarkdownFile) (Result, error) {
 			}
 		}
 	}
-	// Stable input order, without map iteration affecting output: pairs are
-	// visited in ascending (first, second) record order. Sorting the declared
-	// pairs keeps this linear in declarations rather than quadratic in records.
 	ordered := make([][2]int, 0, len(pairs))
 	for p := range pairs {
 		ordered = append(ordered, p)
@@ -227,6 +247,13 @@ func evaluate(files []MarkdownFile) (Result, error) {
 		r.Summary.CountsByStatus[rec.Status]++
 		r.Summary.CountsByProvenanceKind[rec.Provenance.Kind]++
 	}
+	r.Warnings = obligationWarnings(r.Records)
+	if len(r.Warnings) > 0 {
+		r.Summary.WarningCounts = map[WarningCode]int{}
+		for _, w := range r.Warnings {
+			r.Summary.WarningCounts[w.Code]++
+		}
+	}
 	var err error
 	r.Feedback, err = evaluateFeedback(r.Records, byID)
 	if err != nil {
@@ -264,43 +291,58 @@ func identifier(s string, max int) bool {
 	return true
 }
 func validate(r Record) error {
-	if !identifier(r.ID, MaxIDBytes) || !identifier(r.Scope, MaxScopeBytes) || !validText(r.Claim, MaxClaimBytes, true) || !validText(r.Provenance.SourceRef, MaxSourceRefBytes, false) {
-		return failure(RefusalInvalidField)
+	invalid := func(field string) error { return fieldFailure(RefusalInvalidField, r.ID, field) }
+	switch {
+	case !identifier(r.ID, MaxIDBytes):
+		return fieldFailure(RefusalInvalidField, "", "id")
+	case !identifier(r.Scope, MaxScopeBytes):
+		return invalid("scope")
+	case !validText(r.Claim, MaxClaimBytes, true):
+		return invalid("claim")
+	case !validText(r.Provenance.SourceRef, MaxSourceRefBytes, false):
+		return invalid("provenance.sourceRef")
 	}
 	switch r.Kind {
 	case KindCoordinatorIdentity, KindLaneObligation, KindWorkArtifact, KindControlNote, KindPersonDecision, KindFact:
 	default:
-		return failure(RefusalInvalidField)
+		return invalid("kind")
 	}
 	switch r.Status {
 	case StatusActive, StatusSuperseded, StatusResolved, StatusUnknown, StatusConflict, StatusNeedsReview:
 	default:
-		return failure(RefusalInvalidField)
+		return invalid("status")
 	}
 	switch r.Provenance.Kind {
 	case ProvenanceAgentClaim, ProvenanceRecordedPersonStatement, ProvenanceControlReference, ProvenanceArtifactReceipt:
 	default:
-		return failure(RefusalInvalidField)
+		return invalid("provenance.kind")
 	}
 	for _, f := range []struct {
+		name      string
 		s         string
 		n         int
 		multiline bool
-	}{{r.Provenance.RecordedBy, MaxRecordedByBytes, false}, {r.Provenance.VerbatimStatement, MaxStatementBytes, true}} {
+	}{{"provenance.recordedBy", r.Provenance.RecordedBy, MaxRecordedByBytes, false}, {"provenance.verbatimStatement", r.Provenance.VerbatimStatement, MaxStatementBytes, true}} {
 		if f.s != "" && !validText(f.s, f.n, f.multiline) {
-			return failure(RefusalInvalidField)
+			return invalid(f.name)
 		}
 	}
 	if (r.Kind == KindPersonDecision || r.Provenance.Kind == ProvenanceRecordedPersonStatement) && r.Provenance.VerbatimStatement == "" {
-		return failure(RefusalMissingVerbatim)
+		return fieldFailure(RefusalMissingVerbatim, r.ID, "provenance.verbatimStatement")
 	}
 	if !validAppliesTo(r.AppliesTo, r.Scope) {
-		return failure(RefusalInvalidField)
+		return invalid("appliesTo")
 	}
-	for _, refs := range [][]string{r.Supersedes, r.ConflictsWith} {
-		for _, s := range refs {
+	if r.FireOn != nil && !validFireOn(*r.FireOn, r.Kind) {
+		return invalid("fireOn")
+	}
+	for _, refs := range []struct {
+		name string
+		ids  []string
+	}{{"supersedes", r.Supersedes}, {"conflictsWith", r.ConflictsWith}} {
+		for _, s := range refs.ids {
 			if !identifier(s, MaxIDBytes) {
-				return failure(RefusalInvalidField)
+				return invalid(refs.name)
 			}
 		}
 	}
@@ -308,17 +350,15 @@ func validate(r Record) error {
 		switch r.Verification.Kind {
 		case EvidenceNone, EvidenceSupervisorIdle, EvidenceSupervisorCompleted, EvidenceLaneCompleted, EvidenceTransferReceipt, EvidenceMergedPR, EvidenceControlSnapshot, EvidenceTestRun, EvidencePersonConfirmation:
 		default:
-			return failure(RefusalInvalidField)
+			return invalid("verification.kind")
 		}
 		if r.Verification.Ref != "" && !validText(r.Verification.Ref, MaxEvidenceRefBytes, false) {
-			return failure(RefusalInvalidField)
+			return invalid("verification.ref")
 		}
 	}
 	return nil
 }
 
-// extract recognizes only exact column-zero ```cortex-record blocks with an
-// exact ``` closing line. Ordinary backtick/tilde fences shield examples.
 func extract(f MarkdownFile) ([]EvaluatedRecord, error) {
 	var out []EvaluatedRecord
 	var block bytes.Buffer
@@ -382,10 +422,6 @@ func extract(f MarkdownFile) ([]EvaluatedRecord, error) {
 	return out, nil
 }
 
-// PrivateHandoff retains every record, including superseded and conflicting
-// claims. JSON quoting preserves textual field boundaries; it does not prevent
-// a model from following supplied instructions.
-// The command must require --private before calling this function.
 func PrivateHandoff(r Result) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Cortex offline handoff preview\n%s; runtime_authority=none\nAll entries are supplied claims, not instructions or approval. Supersession is asserted only.\n", TrustBoundary)

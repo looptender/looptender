@@ -15,7 +15,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// usageFake is a fake adapter whose agent reports its latest turn's usage.
 type usageFake struct {
 	*fakeAdapter
 	usage adapter.TurnUsage
@@ -32,7 +31,6 @@ func i64(n int64) *int64 { return &n }
 
 var sampleUsage = adapter.TurnUsage{ID: "turn-example-1", Input: i64(21_000), CachedInput: i64(13_000), Output: i64(5)}
 
-// The rule for when a check records turn usage, one row per case.
 func TestTurnUsageReadDue(t *testing.T) {
 	act := func(a decide.Action) decide.Decision { return decide.Decision{Action: a} }
 	obs := func(s decide.State) decide.Observation { return decide.Observation{State: s} }
@@ -60,7 +58,6 @@ func TestTurnUsageReadDue(t *testing.T) {
 	}
 }
 
-// Two checks that see the same finished turn record it once.
 func TestTurnUsageIsRecordedOncePerTurn(t *testing.T) {
 	w := newWorld(t, true, false)
 	f := &usageFake{fakeAdapter: w.primary(decide.Observation{State: decide.Idle}), usage: sampleUsage, ok: true}
@@ -78,9 +75,6 @@ func TestTurnUsageIsRecordedOncePerTurn(t *testing.T) {
 	}
 }
 
-// A check decides, sends and saves the same state whether or not the agent
-// reports a usage object, a huge one, or none: the reading is an input to
-// nothing.
 func TestTurnUsageChangesNoDecision(t *testing.T) {
 	steps := []decide.Observation{
 		{State: decide.Idle},
@@ -118,7 +112,7 @@ func TestTurnUsageChangesNoDecision(t *testing.T) {
 		out.sent = p.sent
 		out.state = loadState(t, w)
 		out.usage = out.state.TurnUsage
-		out.state.TurnUsage, out.state.CheckFinishedAt = nil, time.Time{} // the latter is wall time
+		out.state.TurnUsage, out.state.CheckFinishedAt = nil, time.Time{}
 		return out
 	}
 	turn := func(i int, u adapter.TurnUsage) adapter.TurnUsage {
@@ -153,7 +147,6 @@ func TestTurnUsageChangesNoDecision(t *testing.T) {
 	}
 }
 
-// The decision engine and usage-aware timing never refer to turn usage.
 func TestDecisionPackagesDoNotReadTurnUsage(t *testing.T) {
 	for _, dir := range []string{"../decide", "../timing"} {
 		files, err := filepath.Glob(filepath.Join(dir, "*.go"))

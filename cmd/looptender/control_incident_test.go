@@ -39,7 +39,7 @@ func TestControlHistoryAcrossCommandsAndHeldTicks(t *testing.T) {
 		}
 		if cmd == "pause" {
 			f.tick()
-		} // No provider call while held.
+		}
 	}
 	j := controlHistory(t, f)
 	if len(j.Records) != len(commands)+1 {
@@ -64,7 +64,6 @@ func TestControlHistoryAcrossCommandsAndHeldTicks(t *testing.T) {
 	if pause.ControlBefore.Paused || !pause.ControlAfter.Paused {
 		t.Fatal(pause)
 	}
-	// Completing ends the wait on a person; the operator's pause and stop stay.
 	if !complete.ControlBefore.AwaitingUser || complete.ControlAfter.AwaitingUser || !complete.ControlAfter.Completed || !complete.ControlAfter.Paused || !complete.ControlAfter.Stop {
 		t.Fatal(complete)
 	}
@@ -246,7 +245,6 @@ func TestControlHistorySaveFailureDoesNotRecordSuccess(t *testing.T) {
 	}
 	_, err := updateControlWithHistory(dir, "pause", func(c *control.File) error {
 		c.Paused = true
-		// A non-cooperating writer makes the atomic replacement fail after load.
 		if err := os.Remove(filepath.Join(dir, control.FileName)); err != nil {
 			return err
 		}

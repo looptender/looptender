@@ -26,9 +26,6 @@ printf '%s\n' '{"type":"system","subtype":"init","session_id":"s"}' \
  '{"type":"result","subtype":"success","is_error":false,"session_id":"s","result":"OK"}'
 `
 
-// A manual check of a Claude candidate records the reading its probe carried.
-// The fake Codex app-server has no reading, and the primary was never
-// probed, so both stay unavailable.
 func TestUsageReadingsInFallbacksListAndStatus(t *testing.T) {
 	f := newFixture(t)
 	write(t, filepath.Join(f.dir, "bin", "claude"), fakeClaudeWithUsage, 0o755)
@@ -85,14 +82,11 @@ func TestUsageReadingsInFallbacksListAndStatus(t *testing.T) {
 	if status.Usage[0].ID != "primary" || status.Usage[0].State != "unavailable" || status.Usage[1].ID != "claude-other-account" || status.Usage[1].State != "available" || status.Usage[2].State != "unavailable" {
 		t.Fatalf("status usage: %+v", status.Usage)
 	}
-	// The stored record holds the reading but none of the probe's output.
 	health, _ := os.ReadFile(filepath.Join(f.dir, "state", "health.json"))
 	if !strings.Contains(string(health), `"usage"`) || strings.Contains(string(health), "rate_limit_info") || strings.Contains(string(health), "unifiedWindows") {
 		t.Fatalf("health record: %s", health)
 	}
 
-	// Pointing the same candidate ID at another account hides the reading at
-	// once, before any new probe, and the next probe replaces it.
 	fallbacks, _ := os.ReadFile(filepath.Join(f.dir, "fallbacks.yaml"))
 	write(t, filepath.Join(f.dir, "fallbacks.yaml"), strings.Replace(string(fallbacks), "group: claude-account-b", "group: claude-account-c", 1), 0o600)
 	if _, out, _ := f.run("fallbacks", "list"); !strings.Contains(out, "claude-other-account: unavailable\n") {
@@ -100,7 +94,6 @@ func TestUsageReadingsInFallbacksListAndStatus(t *testing.T) {
 	}
 }
 
-// Without fallbacks nothing is probed, so status lists no readings.
 func TestStatusListsNoUsageWithoutFallbacks(t *testing.T) {
 	f := newFixture(t)
 	cfg, _ := os.ReadFile(f.cfg)
@@ -115,9 +108,6 @@ func TestStatusListsNoUsageWithoutFallbacks(t *testing.T) {
 	}
 }
 
-// Readings are display only, shown with their age, and never past their
-// window's reset. A candidate reported as fully used but passing its probe is
-// still healthy, and a stored value that is not a reading shows as unavailable.
 func TestUsageReadingIsDisplayOnlyAndGoesStale(t *testing.T) {
 	f := newFixture(t)
 	cfg, err := config.Load(f.cfg)
@@ -150,8 +140,6 @@ func TestUsageReadingIsDisplayOnlyAndGoesStale(t *testing.T) {
 	if u.State != "available" || *u.AgeSeconds != 9000 || u.Windows[0].Stale || u.Windows[1].Stale || !u.Windows[2].Stale {
 		t.Fatalf("%+v", u)
 	}
-	// Once every window with a reset time has reset and none is open-ended,
-	// the whole reading is stale; before the observation, the age is not guessed.
 	write(t, filepath.Join(f.dir, "state", "health.json"), `{"candidates":{"claude-other-account":{
   "usage":{"at":"2026-11-09T09:30:00Z","source":"claude_rate_limit_event","identity":"`+probe.UsageIdentity(claude)+`","windows":[
    {"key":"past","used":0.8,"resetsAt":"2026-11-09T12:00:00Z"}]}}}}`, 0o600)
@@ -171,9 +159,6 @@ func TestUsageReadingIsDisplayOnlyAndGoesStale(t *testing.T) {
 	}
 }
 
-// Each check whose probe carries a reading adds it to the history; no extra
-// model call is made for it (Codex adds a structured read). Two readings are too few for a rate,
-// and the line says once where the route's readings come from.
 func TestUsageHistoryFromChecksAndProjectionLines(t *testing.T) {
 	f := newFixture(t)
 	write(t, filepath.Join(f.dir, "bin", "claude"), fakeClaudeWithUsage, 0o755)
@@ -202,9 +187,6 @@ func TestUsageHistoryFromChecksAndProjectionLines(t *testing.T) {
 	}
 }
 
-// A recorded history projects each window from its own readings, with the
-// rules it used, in text and JSON. A reading of another window instance, a
-// window without a reset time, and too few readings are not projected.
 func TestProjectionFromRecordedHistory(t *testing.T) {
 	f := newFixture(t)
 	cfg, err := config.Load(f.cfg)
@@ -245,7 +227,6 @@ func TestProjectionFromRecordedHistory(t *testing.T) {
 	if code != exitOK || !strings.Contains(out, want) {
 		t.Fatalf("%d %s %s", code, out, errs)
 	}
-	// Seven hours after the newest reading it is older than the probe TTL.
 	if _, out, _ := f.run("fallbacks", "list", "-now", "2026-11-09T19:00:01Z"); !strings.Contains(out, "slow can't project: the newest reading is older than 6h 0m") {
 		t.Fatalf("too old: %s", out)
 	}
@@ -263,14 +244,11 @@ func TestProjectionFromRecordedHistory(t *testing.T) {
 		slow.MaxAgeSeconds != 21600 || slow.MaxAhead != 4 || slow.Rounding != 0.01 {
 		t.Fatalf("%+v", u)
 	}
-	// Every route says so today, and the projection does not make a route healthy.
 	if strings.Count(out, `"readingsFromProbesOnly": true`) != 2 || list.Candidates[0].Healthy {
 		t.Fatalf("json: %s", out)
 	}
 }
 
-// Each kind of projection in words, including a run-out time already past,
-// which is not worded as if it were still to come.
 func TestProjectionWording(t *testing.T) {
 	d := func(h int) time.Time { return time.Date(2026, 11, 9, h, 0, 0, 0, time.UTC) }
 	ptr := func(t time.Time) *time.Time { return &t }
@@ -293,7 +271,6 @@ func TestProjectionWording(t *testing.T) {
 			t.Errorf("got  %q\nwant %q", got, want)
 		}
 	}
-	// A route that is not a BB thread is told the same, once, at the end.
 	v := usageView{ProbesOnly: true, Windows: []usageWindowView{
 		{UsageWindow: probe.UsageWindow{Key: "a"}, Projection: projectionView{State: "unavailable", Reason: "no_reset_time"}},
 		{UsageWindow: probe.UsageWindow{Key: "b"}, Projection: projectionView{State: "unavailable", Reason: "no_reset_time"}},
@@ -307,8 +284,6 @@ func TestProjectionWording(t *testing.T) {
 	}
 }
 
-// Exercise the real stdio lookup, persistence and display together without a
-// provider. A later broken lookup must not freshen the older reading.
 func TestSuccessfulCodexUsageReadAndUnavailableRefresh(t *testing.T) {
 	f := newFixture(t)
 	cli := filepath.Join(f.dir, "bin", "codex")

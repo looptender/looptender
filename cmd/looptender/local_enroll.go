@@ -25,10 +25,6 @@ var errEnrollNotPerson = errors.New("local enrollment approval is a person's: it
 
 const localEnrollUsage = "usage: looptender local enroll (-c FILE | --local-runtime DIR) (--request [--advance|--reenroll|--withdraw] | --show | --approve DIGEST | --reject DIGEST)"
 
-// enrollByPerson is the approval guard. It is stricter than
-// overrideByPerson: any BB thread identity or supervisor marker that is
-// present, even empty, and the legacy marker, refuse, as for --via and
-// completion delegation. It is cooperative evidence, not authentication.
 func enrollByPerson() bool {
 	for _, name := range completionMarkers {
 		if _, ok := os.LookupEnv(name); ok {
@@ -38,8 +34,6 @@ func enrollByPerson() bool {
 	return true
 }
 
-// localCommand dispatches `looptender local enroll`. Filing a request is open
-// to the coordinator; approving or rejecting one is a person's.
 func localCommand(e env, args []string) int {
 	if len(args) == 0 || args[0] != "enroll" {
 		e.errf(localEnrollUsage)
@@ -84,8 +78,6 @@ func localCommand(e env, args []string) int {
 		return exitUsage
 	}
 	if (*approve != "" || *reject != "") && !enrollByPerson() {
-		// Checked before anything is read: an agent learns nothing and
-		// changes nothing by trying.
 		e.errf("%v", errEnrollNotPerson)
 		return exitUsage
 	}
@@ -141,8 +133,6 @@ func localCommand(e env, args []string) int {
 	return localEnrollApprove(e, cfg, runtime, *approve)
 }
 
-// enrollBinding derives the coordinator binding from the configuration as it
-// is now on disk.
 func enrollBinding(cfg *config.Config) (control.LocalCoordinator, bool) {
 	if cfg == nil {
 		return control.LocalCoordinator{}, false
@@ -155,9 +145,6 @@ func enrollBinding(cfg *config.Config) (control.LocalCoordinator, bool) {
 	return control.LocalCoordinator{SelectedConfig: cfg.Path(), CanonicalConfig: canonical, Runtime: runtime, Target: "primary", Sources: cfg.SourcesDigest()}, true
 }
 
-// enrollTransform says what approving q does to the exact control bytes raw.
-// The same function runs at filing (a dry run) and under the control lock.
-// incarnation is the fresh value a re-enrollment or first enrollment uses.
 func enrollTransform(q control.LocalEnrollRequest, cfg *config.Config, incarnation string) func([]byte) ([]byte, error) {
 	return func(raw []byte) ([]byte, error) {
 		now := time.Now()
@@ -171,12 +158,8 @@ func enrollTransform(q control.LocalEnrollRequest, cfg *config.Config, incarnati
 		}
 		switch q.Action {
 		case control.LocalWithdraw:
-			// Needs no configuration binding: withdrawal only removes
-			// authority, so a person is never locked out of it.
 			return r.Withdraw(now)
 		case control.LocalAdvance:
-			// An advance keeps the claim as it is, so it must still name
-			// this configuration exactly.
 			if cfg == nil || !localClaimMatches(cfg, q.Coordinator.Runtime, r.Owner) {
 				return nil, control.ErrLocalEnroll
 			}
@@ -187,9 +170,6 @@ func enrollTransform(q control.LocalEnrollRequest, cfg *config.Config, incarnati
 			}
 			return r.Reown(next, now)
 		case control.LocalReenroll:
-			// A re-enrollment binds the configuration as it is now, with a
-			// new incarnation. The generation still rises, so nothing bound
-			// to any earlier claim counts.
 			next := control.LocalOwner{Kind: "local", Principal: q.Principal, Incarnation: incarnation, Generation: r.Owner.Generation + 1, Coordinator: q.Coordinator, EnrollmentRef: q.EnrollmentRef}
 			return r.Reown(next, now)
 		}
@@ -222,8 +202,6 @@ func localEnrollRequest(e env, cfg *config.Config, runtime, action, principal, r
 	}
 	q := control.LocalEnrollRequest{Version: 1, ID: id, Action: action, Principal: principal, EnrollmentRef: ref, Control: control.ControlDigest(raw), RequestedAt: time.Now().UTC()}
 	if action == control.LocalWithdraw {
-		// Bound to the claim itself, not to the configuration, which may
-		// have changed or gone.
 		r, err := control.DecodeLocalControl(raw)
 		if err != nil || r.Owner.Coordinator.Runtime != runtime {
 			e.errf("no local claim for this runtime to withdraw; nothing written")
@@ -258,7 +236,6 @@ func localEnrollRequest(e env, cfg *config.Config, runtime, action, principal, r
 		return exitFailed
 	}
 	if q.Action == control.LocalWithdraw {
-		// The same withdrawal already pending is reused, not filed again.
 		for _, p := range pendingEnrollRequests(runtime) {
 			if p.Action == control.LocalWithdraw && p.Control == q.Control && p.Incarnation == q.Incarnation && p.Generation == q.Generation {
 				q = p.LocalEnrollRequest
@@ -285,9 +262,6 @@ func localEnrollRequest(e env, cfg *config.Config, runtime, action, principal, r
 	return exitOK
 }
 
-// saveEnrollRequest creates a new request file. It never replaces one: a
-// pending request is immutable, so what a person was shown stays what they
-// approve, and filing cannot displace another request.
 func saveEnrollRequest(runtime string, q control.LocalEnrollRequest) error {
 	dir := filepath.Join(runtime, control.LocalEnrollDir)
 	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
@@ -300,8 +274,6 @@ func saveEnrollRequest(runtime string, q control.LocalEnrollRequest) error {
 	for _, p := range pendingEnrollRequests(runtime) {
 		switch {
 		case !grantsAuthority(p.LocalEnrollRequest):
-			// At most one withdrawal is pending: one filed against older
-			// control bytes can never be approved, so it is cleared.
 			if q.Action == control.LocalWithdraw && p.Control != q.Control {
 				_ = os.Remove(p.path)
 			}
@@ -309,8 +281,6 @@ func saveEnrollRequest(runtime string, q control.LocalEnrollRequest) error {
 			grants++
 		}
 	}
-	// The limit counts grant requests only, so requests an agent files can
-	// never block a person's withdrawal.
 	if grantsAuthority(q) && grants >= control.LocalEnrollPendingLimit {
 		return fmt.Errorf("%d grant requests are pending; a person rejects one first (withdrawing is never limited)", control.LocalEnrollPendingLimit)
 	}
@@ -332,8 +302,6 @@ type pendingEnroll struct {
 	path string
 }
 
-// pendingEnrollRequests returns the valid pending requests, oldest first. A
-// file whose name is not its own id is ignored.
 func pendingEnrollRequests(runtime string) []pendingEnroll {
 	dir := filepath.Join(runtime, control.LocalEnrollDir)
 	entries, err := os.ReadDir(dir)
@@ -378,7 +346,6 @@ func describeEnrollRequest(e env, q control.LocalEnrollRequest) {
 	fmt.Fprintf(e.stdout, "  config:  %s\n  runtime: %s\n  filed:   %s\n  digest:  %s\n", q.Coordinator.SelectedConfig, q.Coordinator.Runtime, q.RequestedAt.Format(time.RFC3339), q.Digest())
 }
 
-// enrollRefusal is a refused approval: nothing was written.
 type enrollRefusal struct {
 	code int
 	text string
@@ -388,22 +355,15 @@ func (r *enrollRefusal) Error() string { return r.text }
 
 func refuseEnroll(code int, text string) error { return &enrollRefusal{code, text} }
 
-// localEnrollDone is an applied approval.
 type localEnrollDone struct {
 	q           control.LocalEnrollRequest
-	owner       *control.LocalOwner // nil after a withdrawal
-	incarnation string              // a new incarnation, shown once
+	owner       *control.LocalOwner
+	incarnation string
 	warnings    []string
 }
 
-// grantsAuthority says whether approving q gives a claim authority: enroll,
-// advance and re-enroll do; withdrawal only removes it.
 func grantsAuthority(q control.LocalEnrollRequest) bool { return q.Action != control.LocalWithdraw }
 
-// applyLocalEnroll approves the pending request with this content digest.
-// grant is asked, before any lock is taken, for a request that grants
-// authority; it is how the terminal and the panel each demand a person.
-// Withdrawal never asks it.
 func applyLocalEnroll(ctx context.Context, cfg *config.Config, runtime, digest string, grant func(digest string, q control.LocalEnrollRequest) error) (localEnrollDone, error) {
 	q, ok := findEnrollRequest(runtime, digest)
 	if !ok {
@@ -423,8 +383,6 @@ func applyLocalEnroll(ctx context.Context, cfg *config.Config, runtime, digest s
 		}
 		recheck = func() bool { b, ok := enrollBinding(cfg); return ok && b == q.Coordinator }
 	}
-	// Create the control lock file if this runtime never had one, then hold
-	// the tick lock so no check runs between the read and the publication.
 	if l, err := lock.AcquireNamed(runtime, lock.Control); err == nil {
 		l.Release()
 	} else {
@@ -465,8 +423,6 @@ func applyLocalEnroll(ctx context.Context, cfg *config.Config, runtime, digest s
 	if err != nil {
 		return localEnrollDone{}, errors.New("local enrollment not saved; inspect the record")
 	}
-	// Every pending request was bound to the old control bytes, so all are
-	// now stale. Remove them; any left behind can no longer be approved.
 	for _, p := range pendingEnrollRequests(runtime) {
 		if err := os.Remove(p.path); err != nil {
 			done.warnings = append(done.warnings, "a stale request file was not removed: "+err.Error())
@@ -482,8 +438,6 @@ func applyLocalEnroll(ctx context.Context, cfg *config.Config, runtime, digest s
 	return done, nil
 }
 
-// lines says what an applied approval did, in the words both the terminal
-// and the panel use.
 func (d localEnrollDone) lines() []string {
 	if d.owner == nil {
 		return []string{"Approved: local claim withdrawn. Holds kept; no goal or assignment write binds until a new enrollment."}
@@ -495,22 +449,12 @@ func (d localEnrollDone) lines() []string {
 	return out
 }
 
-// errTerminalGrant refuses a grant at a terminal. Granting is the dock's
-// alone (the coordinator's decision of 2026-12-06, from the owner's words
-// "dock plus touch id"; see docs/presence-helper.md): a terminal command can be
-// started by an agent, and would put a Touch ID prompt in front of the
-// person for a request they never reviewed in the dock.
 const errTerminalGrant = "Granting a local claim is done in the dock: open the looptender panel, review this request there and confirm with Touch ID or your password. A terminal never grants. Nothing was changed. Withdrawing and rejecting still work here."
 
-// refuseTerminalGrant is the terminal's grant function: it never grants.
-// localEnrollApprove refuses a grant before reading further; this also
-// refuses one that reached applyLocalEnroll.
 func refuseTerminalGrant(string, control.LocalEnrollRequest) error {
 	return refuseEnroll(exitUsage, errTerminalGrant)
 }
 
-// localEnrollApprove approves at a terminal: a withdrawal only. A grant is
-// refused, pointing to the dock, before anything else is checked.
 func localEnrollApprove(e env, cfg *config.Config, runtime, digest string) int {
 	if q, ok := findEnrollRequest(runtime, digest); ok && grantsAuthority(q.LocalEnrollRequest) {
 		e.errf("%s", errTerminalGrant)
@@ -520,7 +464,6 @@ func localEnrollApprove(e env, cfg *config.Config, runtime, digest string) int {
 	return reportLocalEnroll(e, done, err)
 }
 
-// reportLocalEnroll prints an approval's result and returns its exit code.
 func reportLocalEnroll(e env, done localEnrollDone, err error) int {
 	for _, w := range done.warnings {
 		e.errf("%s", w)

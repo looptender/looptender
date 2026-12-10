@@ -20,23 +20,6 @@ import (
 	"github.com/looptender/looptender/internal/userdir"
 )
 
-// Explicit, operator-invoked `looptender memory migrate` command. It is NEVER
-// invoked by tick, daemon, or supervision. It consolidates private project
-// memory files from one or more explicit source directories (for example,
-// provider-specific login memory folders or legacy per-thread folders) into
-// one private project-scoped directory outside every Git checkout.
-//
-// Invariants:
-//   - No silent overwrites: conflicting files with different SHA-256 digests
-//     are flagged explicitly; default `--conflict-policy fail` writes nothing
-//     when any conflict exists.
-//   - No symlinks followed on source or destination paths.
-//   - Bounded file count (default 4096), per-file size (8 MiB), total size
-//     (256 MiB) and directory depth (12). memory migrate can raise each with a
-//     flag, never past a fixed ceiling; a refusal names the limit and its flag.
-//   - Atomic private writes: 0700 directories, 0600 files, plus a metadata-only
-//     migration-manifest.json (hashes, sizes, timestamps — never file prose).
-
 const (
 	memoryMigrateManifestFile  = "migration-manifest.json"
 	memoryMigrateSchema        = 1
@@ -45,15 +28,12 @@ const (
 	memoryMigrateMaxTotalBytes = 256 << 20
 	memoryMigrateMaxDepth      = 12
 
-	// Ceilings: no flag raises a limit past these.
 	memoryMigrateCeilFiles    = 65536
 	memoryMigrateCeilDepth    = 32
 	memoryMigrateCeilFileMiB  = 64
 	memoryMigrateCeilTotalMiB = 1024
 )
 
-// migrateBounds are the limits one scan runs under. Cortex commands use the
-// defaults; memory migrate can raise them with flags.
 type migrateBounds struct {
 	Files      int
 	Depth      int
@@ -75,8 +55,6 @@ const (
 	migrateBoundTotalBytes = "total-bytes"
 )
 
-// migrateBoundError is a scan refused at one of its limits. Its message
-// carries no path, so cortex commands can show it without --private.
 type migrateBoundError struct {
 	Kind  string
 	Limit int64
@@ -95,8 +73,6 @@ func (e *migrateBoundError) Error() string {
 	}
 }
 
-// Override names the memory migrate flag that raises this limit, with its
-// default and ceiling.
 func (e *migrateBoundError) Override() string {
 	switch e.Kind {
 	case migrateBoundFiles:
@@ -116,12 +92,12 @@ type memoryMigrateFileEntry struct {
 	SHA256        string    `json:"sha256"`
 	Bytes         int64     `json:"bytes"`
 	SourceModTime time.Time `json:"sourceModTime"`
-	Action        string    `json:"action"` // copy, already_present, skip_conflict
+	Action        string    `json:"action"`
 }
 
 type memoryMigrateConflict struct {
 	RelativePath  string    `json:"relativePath"`
-	Kind          string    `json:"kind"` // source_conflict, destination_conflict
+	Kind          string    `json:"kind"`
 	FirstSource   string    `json:"firstSource"`
 	FirstSHA256   string    `json:"firstSha256"`
 	FirstBytes    int64     `json:"firstBytes"`
@@ -142,7 +118,7 @@ type memoryMigrateNextFlags struct {
 type memoryMigrateReport struct {
 	SchemaVersion  int                      `json:"schemaVersion"`
 	DryRun         bool                     `json:"dryRun"`
-	Outcome        string                   `json:"outcome"` // preview, conflicts, migrated
+	Outcome        string                   `json:"outcome"`
 	Sources        []string                 `json:"sources"`
 	Destination    string                   `json:"destination"`
 	ConflictPolicy string                   `json:"conflictPolicy"`
@@ -150,9 +126,7 @@ type memoryMigrateReport struct {
 	Conflicts      []memoryMigrateConflict  `json:"conflicts"`
 	ManifestPath   string                   `json:"manifestPath,omitempty"`
 	NextFlags      memoryMigrateNextFlags   `json:"nextFlags"`
-	// EarlierDefault is project-memory/<slug>, the default destination
-	// before the Cortex root, when it exists. It is not written to.
-	EarlierDefault string `json:"earlierDefault,omitempty"`
+	EarlierDefault string                   `json:"earlierDefault,omitempty"`
 }
 
 type memoryMigrateManifest struct {
@@ -212,9 +186,6 @@ func defaultProjectMemoryDir(projectFlag string) (string, string, error) {
 	if resolved, rerr := filepath.EvalSymlinks(abs); rerr == nil {
 		abs = resolved
 	}
-	// The default is the project's folder in the Cortex root in effect, the
-	// same root every cortex command uses: its registered slug when it is
-	// registered there, otherwise one derived from the folder name.
 	root, err := cortexProjectsRoot()
 	if err != nil {
 		return "", "", err
@@ -240,10 +211,6 @@ func defaultProjectMemoryDir(projectFlag string) (string, string, error) {
 	return dest, slug, nil
 }
 
-// legacyProjectMemoryDir is the default destination before the Cortex root:
-// project-memory/<slug> in the user configuration directory. memory migrate
-// only mentions it when it is there; it never writes to it unless named
-// with --to.
 func legacyProjectMemoryDir(slug string) string {
 	p, err := userdir.Config("project-memory", slug)
 	if err != nil {
@@ -262,7 +229,6 @@ func validateMigrateDestination(dest string, sources []string) (string, error) {
 	if control.MemoryDirPathText(dest) != dest {
 		return "", errors.New("--to must contain only graphic UTF-8 characters (max 1024 bytes)")
 	}
-	// Resolve existing ancestors so no symlink can hide a Git checkout or forbidden dir.
 	canon, err := canonicalFuturePath(dest)
 	if err != nil {
 		return "", fmt.Errorf("--to path could not be resolved: %w", err)
@@ -280,7 +246,6 @@ func validateMigrateDestination(dest string, sources []string) (string, error) {
 	} else if !errors.Is(lerr, fs.ErrNotExist) {
 		return "", fmt.Errorf("--to could not be examined: %w", lerr)
 	}
-	// Check ancestors for Git worktrees or loop state directories.
 	for cur := dest; ; cur = filepath.Dir(cur) {
 		if _, err := os.Lstat(filepath.Join(cur, ".git")); err == nil {
 			return "", errors.New("--to must be outside every Git checkout")
@@ -334,13 +299,8 @@ func validateMigrateSource(raw string) (string, error) {
 	return raw, nil
 }
 
-// migrateCopyBufferBytes is the one buffer a hash or a copy streams through,
-// so memory stays flat however large the files or their total are.
 const migrateCopyBufferBytes = 32 << 10
 
-// openBoundedRegularFile opens a regular file without following a symbolic
-// link, refusing one that changed between the check and the open or is
-// larger than maxBytes.
 func openBoundedRegularFile(path string, maxBytes int64) (*os.File, os.FileInfo, error) {
 	linfo, err := os.Lstat(path)
 	if err != nil {
@@ -379,9 +339,6 @@ func migrateFileTooBig(path string, maxBytes int64) error {
 	return fmt.Errorf("%s: %w", path, &migrateBoundError{Kind: migrateBoundFileBytes, Limit: maxBytes})
 }
 
-// streamBounded copies at most maxBytes from f to w through one fixed
-// buffer and returns the SHA-256 and length of what it copied. A file that
-// grows past maxBytes while it is read is refused.
 func streamBounded(w io.Writer, f *os.File, path string, maxBytes int64) (string, int64, error) {
 	h := sha256.New()
 	if w != nil {
@@ -389,8 +346,6 @@ func streamBounded(w io.Writer, f *os.File, path string, maxBytes int64) (string
 	} else {
 		w = h
 	}
-	// Neither a LimitReader nor a MultiWriter or hash takes the shortcut
-	// that would bypass the buffer.
 	n, err := io.CopyBuffer(w, io.LimitReader(f, maxBytes+1), make([]byte, migrateCopyBufferBytes))
 	if err != nil {
 		return "", 0, err
@@ -401,8 +356,6 @@ func streamBounded(w io.Writer, f *os.File, path string, maxBytes int64) (string
 	return hex.EncodeToString(h.Sum(nil)), n, nil
 }
 
-// hashBoundedRegularFile returns the SHA-256 and length of a regular file
-// of at most maxBytes, streamed rather than held in memory.
 func hashBoundedRegularFile(path string, maxBytes int64) (string, int64, os.FileInfo, error) {
 	f, finfo, err := openBoundedRegularFile(path, maxBytes)
 	if err != nil {
@@ -416,10 +369,6 @@ func hashBoundedRegularFile(path string, maxBytes int64) (string, int64, os.File
 	return sum, n, finfo, nil
 }
 
-// copyMigratedFile streams a scanned source file to a new private file next
-// to dstPath and renames it into place, so no file is ever held in memory
-// whole. The copy must have the scanned length and SHA-256: a source that
-// changed after the scan is refused and nothing is put at dstPath.
 func copyMigratedFile(item scannedMigrateFile, dstPath string, maxBytes int64) error {
 	f, _, err := openBoundedRegularFile(item.absPath, maxBytes)
 	if err != nil {
@@ -498,9 +447,6 @@ func verifyMigrateRootDir(root string) (os.FileInfo, error) {
 	return info, nil
 }
 
-// verifyNoSymlinkPathUnder walks every component of rel under root using Lstat
-// so a pre-existing symlinked subdirectory inside --to can never redirect reads
-// or writes outside --to.
 func verifyNoSymlinkPathUnder(root, rel string) error {
 	if _, err := os.Lstat(root); errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -541,8 +487,6 @@ func verifyNoSymlinkPathUnder(root, rel string) error {
 	return nil
 }
 
-// ensureNoSymlinkParentDir creates any missing subdirectories under root one
-// component at a time while checking every component with Lstat and EvalSymlinks.
 func ensureNoSymlinkParentDir(root, rel string) error {
 	if _, err := verifyMigrateRootDir(root); err != nil {
 		return err
@@ -584,9 +528,6 @@ func ensureNoSymlinkParentDir(root, rel string) error {
 	return nil
 }
 
-// scanExistingDestEntries indexes existing regular files in dest by
-// case-folded relative path so case-insensitive collisions (e.g. WORK.md vs
-// work.md) are detected on all filesystems, and refuses any symlink inside dest.
 func scanExistingDestEntries(dest string, maxDepth int) (map[string][]string, error) {
 	out := map[string][]string{}
 	if _, err := os.Lstat(dest); errors.Is(err, fs.ErrNotExist) {
@@ -800,9 +741,6 @@ func memoryMigrateCommand(e env, args []string, nowFn func() time.Time) int {
 		return exitUsage
 	}
 
-	// Scan all sources, keying by case-folded relative path so case-colliding
-	// names (e.g. WORK.md vs work.md) never silently overwrite on case-insensitive
-	// filesystems (macOS APFS / Windows NTFS).
 	fileCount := 0
 	var totalBytes int64
 	byFold := map[string]scannedMigrateFile{}
@@ -823,7 +761,7 @@ func memoryMigrateCommand(e env, args []string, nowFn func() time.Time) int {
 			fk := strings.ToLower(it.rel)
 			if prev, exists := byFold[fk]; exists {
 				if prev.sha256 == it.sha256 {
-					continue // identical duplicate across sources
+					continue
 				}
 				conflictFolds[fk] = true
 				conflicts = append(conflicts, memoryMigrateConflict{
@@ -844,7 +782,6 @@ func memoryMigrateCommand(e env, args []string, nowFn func() time.Time) int {
 		}
 	}
 
-	// Scan existing destination (if present) for symlinks and case-folded collisions.
 	destByFold, derr := scanExistingDestEntries(dest, bounds.Depth)
 	if derr != nil {
 		e.errf("memory migrate: %v", derr)
@@ -877,8 +814,6 @@ func memoryMigrateCommand(e env, args []string, nowFn func() time.Time) int {
 			e.errf("memory migrate: %v", verr)
 			return exitFailed
 		}
-		// Check any case-folded match already in dest (catches both exact match
-		// and WORK.md vs work.md collisions on all filesystems).
 		var existingRels []string
 		if matches := destByFold[fk]; len(matches) > 0 {
 			existingRels = matches
@@ -977,9 +912,6 @@ func memoryMigrateCommand(e env, args []string, nowFn func() time.Time) int {
 		return exitOK
 	}
 
-	// Apply mode: re-verify destination ancestors, create private 0700 root,
-	// chmod via verified file descriptor (no path-based symlink TOCTOU), and
-	// walk every subdirectory component with Lstat before atomic 0600 writes.
 	if canon, cerr := canonicalFuturePath(dest); cerr != nil || canon != dest {
 		e.errf("memory migrate: destination path changed or contains a symbolic link")
 		return exitFailed

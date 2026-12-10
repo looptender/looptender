@@ -17,7 +17,7 @@ import (
 const (
 	telegramRefreshBudget = 3 * time.Second
 	telegramCollectBudget = 500 * time.Millisecond
-	telegramReadBudget    = 400 * time.Millisecond // reserve revalidation/composition time
+	telegramReadBudget    = 400 * time.Millisecond
 	telegramRefreshLimit  = 16
 )
 
@@ -172,8 +172,6 @@ func collectTelegramStatus(ctx context.Context, cfg telegramPollConfig, r *teleg
 		}
 		items = append(items, item)
 	}
-	// All identity revalidation must finish before the deadline. Partial coverage
-	// never authorizes an edit after expiration or with an unvalidated selection.
 	if expired() {
 		return telegramStatusCard{}, false
 	}
@@ -186,8 +184,6 @@ func collectTelegramStatus(ctx context.Context, cfg telegramPollConfig, r *teleg
 	if !valid || !reflect.DeepEqual(selection, current) || expired() {
 		return telegramStatusCard{}, false
 	}
-	// Recheck the actual config binding for every usable examined row, not just
-	// the registry's unchanged path. Unavailable rows need no new evidence.
 	for i, item := range items {
 		if item.Outcome == "available" || item.Outcome == "partial" {
 			if expired() || !r.Binding(selection.Entries[i]) || expired() {
@@ -210,7 +206,6 @@ func collectTelegramStatus(ctx context.Context, cfg telegramPollConfig, r *teleg
 func formatTelegramStatusCard(device string, selection telegramStatusSelection, items []telegram.LoopStatusItem, reason, data string, now time.Time, expired bool) telegramStatusCard {
 	header, _ := telegram.FormatStatusMessage(device, nil, time.Time{})
 	header = strings.SplitN(header, "\n", 2)[0]
-	// The formatter's zero-loop header is replaced with an explicit coverage header.
 	header = strings.SplitN(header, " — ", 2)[0] + "\nSaved local status; daemon connectivity unverified\nUpdated: " + now.UTC().Format(time.RFC3339)
 	available, partial, unavailable := 0, 0, 0
 	for _, item := range items {
@@ -236,7 +231,6 @@ func formatTelegramStatusCard(device string, selection telegramStatusSelection, 
 	if expired {
 		footer += "\nControls expired; send /status for fresh controls."
 	}
-	// Reserve the longest footer before deciding which complete rows fit.
 	reserve := utf8.RuneCountInString(header+footer) + 100
 	var lines []string
 	rows := [][]telegram.InlineKeyboardButton{}
@@ -335,6 +329,5 @@ func sendTelegramStatusCard(e env, cfg telegramPollConfig, rec telegram.PairingR
 	}
 	sendCtx, stop := context.WithTimeout(ctx, 2*time.Second)
 	defer stop()
-	// Never redirect a scoped card into the main DM or retry an unknown send.
 	_, _ = cfg.Client.SendMessage(sendCtx, telegram.SendMessageRequest{ChatID: rec.AllowedChatID, MessageThreadID: m.ThreadID, Text: card.Text, ReplyMarkup: card.Markup})
 }

@@ -7,8 +7,6 @@ import (
 	"syscall"
 )
 
-// procStart names when process pid was created, so a reused process ID is
-// not taken for the wake that was recorded; "" when it cannot be read.
 func procStart(pid int) string {
 	h, err := syscall.OpenProcess(processQueryLimitedInf, false, uint32(pid))
 	if err != nil {

@@ -46,7 +46,6 @@ with tempfile.TemporaryDirectory(prefix="keepgoing-menu-smoke-") as temporary:
         "prompt": "Fictional local contract fixture"
     }}))
     registry = work / "registry with spaces"
-    # A zone that is not UTC: a review's times are this computer's, named.
     env = {"PATH": "/usr/bin:/bin", "HOME": str(work), "TZ": "Asia/Bangkok"}
     subprocess.run([str(cli), "registry", "add", "-c", str(config), "--directory", str(registry), "--json"],
                    env=env, check=True, stdout=subprocess.DEVNULL)
@@ -54,20 +53,14 @@ with tempfile.TemporaryDirectory(prefix="keepgoing-menu-smoke-") as temporary:
         return {str(p.relative_to(work)): hashlib.sha256(p.read_bytes()).hexdigest()
                 for p in work.rglob("*") if p.is_file()}
     before = snapshot()
-    # The panel's socket path is bounded, so its directory is short and
-    # outside the fixture (it is only read: no panel is started).
     panel = Path(tempfile.mkdtemp(prefix="kgm", dir="/tmp"))
     subprocess.run([str(native), str(cli), str(registry), str(panel / "p")], env=env, check=True, timeout=15)
     after = snapshot()
-    # The review reads the control record under its lock, as the page's
-    # review does, which leaves the empty lock file. Nothing else may change.
     empty = hashlib.sha256(b"").hexdigest()
     if after.get("state/control.lock") == empty and "state/control.lock" not in before:
         del after["state/control.lock"]
     assert after == before, ("Read-only client changed fixture files or invoked the provider trap", sorted(set(after.items()) ^ set(before.items())))
     print("Fixture files unchanged; no provider commands executed")
-    # The menu's environment, as it gives it: a BB thread identity in the
-    # caller's environment must not reach the CLI.
     subprocess.run([str(native), str(cli), str(registry), str(panel / "p"), "apply"], env={**env, "BB_THREAD_ID": "thr_example0001"}, check=True, timeout=30)
     control = json.loads((work / "state" / "control.json").read_text())
     assert control.get("stop") is True and not control.get("ownership"), control

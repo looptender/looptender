@@ -11,12 +11,6 @@ import (
 	"testing"
 )
 
-// A record replaced over and over, while readers look it up by name and open
-// it, is never reported missing: it exists the whole time. CI once saw
-// state.json reported missing to an os.Lstat during its replacement, and the
-// readers that take a missing record for a new one would then have read it
-// as empty. Run natively on Windows; the name puts it in the CI step that
-// verifies control snapshots.
 func TestWindowsControlSnapshotNeverMissingWhileReplaced(t *testing.T) {
 	for name, replace := range map[string]func(string, string) error{"Replace": Replace, "ReplaceStrict": ReplaceStrict} {
 		t.Run(name, func(t *testing.T) {
@@ -63,7 +57,7 @@ func TestWindowsControlSnapshotNeverMissingWhileReplaced(t *testing.T) {
 				write(n)
 			}
 			for lookups.Load() < 8 && !t.Failed() {
-				runtime.Gosched() // until the readers have looked, not for a time
+				runtime.Gosched()
 			}
 			stop.Store(true)
 			wg.Wait()

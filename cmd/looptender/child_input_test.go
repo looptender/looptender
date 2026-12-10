@@ -43,7 +43,6 @@ func TestEndToEndChildInputHoldsAndReportsWithoutParentMutation(t *testing.T) {
 			t.Fatal("provider mutated")
 		}
 	}
-	// Pending input disappearing does not reopen the task without explicit resume.
 	write(t, filepath.Join(f.bbDir, "thr_child.interactions"), `[]`, 0600)
 	write(t, filepath.Join(f.bbDir, "thr_child.show"), `{"thread":{"id":"thr_child","parentThreadId":"thr_primary","status":"idle"}}`, 0600)
 	if r = f.tick(); r["reason"] != "awaiting user" || f.read("calls") != calls || f.hooks.types() != "keepgoing.await_user" {
@@ -74,9 +73,6 @@ func TestChildInputTakesPrecedenceOverEarlyCompletionWake(t *testing.T) {
 	write(t, filepath.Join(f.bbDir, "thr_child.interactions"), `[{"threadId":"thr_child","status":"pending"}]`, 0600)
 	write(t, filepath.Join(f.bbDir, "thr_primary.log"), `[{"seq":1,"type":"client/turn/requested","data":{"initiator":"system","systemMessageKind":"child-completed","systemMessageSubject":{"kind":"thread","threadId":"thr_child","outcomes":[{"threadId":"thr_child","status":"completed"}]}}}]`, 0600)
 	cfg := loadFixture(t, f.cfg)
-	// Test precedence through the real fake-CLI adapter without requiring its
-	// subprocess chain to fit within a production control-poll budget. Command
-	// tests separately cover timer advancement and bounded/cancelled polling.
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	l, err := lock.Acquire(cfg.Loop.StateDir)

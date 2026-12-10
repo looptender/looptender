@@ -18,13 +18,10 @@ import (
 	"github.com/looptender/looptender/internal/lock"
 )
 
-// addFixture is a disabled loop created by guided setup, plus fictional
-// account directories. Its lookPath names executables that do not exist, so
-// no test can run a provider.
 type addFixture struct {
 	setupFixture
 	cfg, fallbacks string
-	bb             bbLookup // nil: any bb invocation fails the test
+	bb             bbLookup
 }
 
 func newAddFixture(t *testing.T, initArgs ...string) addFixture {
@@ -109,7 +106,6 @@ func TestFallbacksAddCreatesFileAndKeepsHandoffOff(t *testing.T) {
 			t.Errorf("output missing %q:\n%s", want, out)
 		}
 	}
-	// The written loop is usable by the existing commands, still without provider calls.
 	var listOut, listErr bytes.Buffer
 	if code := run(context.Background(), []string{"fallbacks", "check", "--id", "claude-pool-b", "--exact", "--dry-run", "-c", f.cfg}, &listOut, &listErr); code != exitOK || !strings.Contains(listOut.String(), "claude-pool-b") {
 		t.Fatalf("probe preview: %d %s %s", code, listOut.String(), listErr.String())
@@ -118,10 +114,9 @@ func TestFallbacksAddCreatesFileAndKeepsHandoffOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Only the lock, the timeline record with its lock, and its Windows marker.
 	for _, e := range entries {
 		if runtime.GOOS == "windows" && e.Name() == "incidents.json.present" {
-			info, err := e.Info() // does not follow a symlink
+			info, err := e.Info()
 			if err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
 				t.Fatalf("invalid incident marker: %v, %v", info, err)
 			}
@@ -142,7 +137,6 @@ func TestFallbacksAddWizardMatchesFlags(t *testing.T) {
 		t.Fatalf("flags: %d %s", code, errOut)
 	}
 	wizard := newAddFixture(t)
-	// agent, account directory, group, model, probe model, handoff, confirmation
 	input := "codex\n" + wizard.account("codex-b") + "\npool-b\nexample-model\n\nyes\nyes\n"
 	code, out, errOut := wizard.add(t, input)
 	if code != exitOK {
@@ -269,7 +263,6 @@ func TestFallbacksAddInsertsIntoExistingOrderAndKeepsComments(t *testing.T) {
 	if !strings.HasPrefix(string(raw), "# fictional operator note\n") {
 		t.Fatalf("comment lost:\n%s", raw)
 	}
-	// Handoff was already on, so keepgoing.yaml is left byte-identical.
 	if cfgAfter, _ := os.ReadFile(f.cfg); !bytes.Equal(cfgBefore, cfgAfter) {
 		t.Fatal("keepgoing.yaml rewritten without a change to make")
 	}
@@ -277,7 +270,6 @@ func TestFallbacksAddInsertsIntoExistingOrderAndKeepsComments(t *testing.T) {
 		t.Fatalf("output:\n%s", out)
 	}
 
-	// Enabling handoff edits keepgoing.yaml in place and keeps its comments.
 	g := newAddFixture(t)
 	raw, _ = os.ReadFile(g.cfg)
 	if err := os.WriteFile(g.cfg, append([]byte("# fictional operator note\n"), raw...), 0o600); err != nil {
@@ -298,7 +290,6 @@ func TestFallbacksAddInsertsIntoExistingOrderAndKeepsComments(t *testing.T) {
 	if strings.Join(next.Loop.Errors.FailoverOn, ",") != "rate_limit" || next.Loop.Fallbacks != g.fallbacks {
 		t.Fatalf("handoff or fallbacks path not set: %+v", next.Loop)
 	}
-	// Everything else in the loop is unchanged.
 	next.Loop.Errors.FailoverOn, next.Loop.Fallbacks = old.Loop.Errors.FailoverOn, old.Loop.Fallbacks
 	if !reflect.DeepEqual(next.Loop, old.Loop) {
 		t.Fatalf("unrelated settings changed:\n%+v\n%+v", next.Loop, old.Loop)
@@ -419,12 +410,9 @@ func TestFallbacksAddCommandHelpAndListHint(t *testing.T) {
 	if f.files(t) != before {
 		t.Fatal("help changed files")
 	}
-	// Dispatch through the real command table; --json never prompts.
 	out.Reset()
 	errOut.Reset()
 	if code := run(context.Background(), []string{"fallbacks", "add", "-c", f.cfg, "--non-interactive", "--json", "--dry-run", "--agent", "claude"}, &out, &errOut); code != exitUsage || !strings.Contains(errOut.String(), "claude CLI not found on PATH") {
-		// The test host has no claude on PATH guarantee either way; only a
-		// preview or the missing-CLI refusal is acceptable, never a write.
 		if code != exitOK || !strings.Contains(out.String(), `"outcome":"preview"`) {
 			t.Fatalf("dispatch: %d %s %s", code, out.String(), errOut.String())
 		}
@@ -453,15 +441,12 @@ func TestFallbacksAddRequiresLoopOwnerAndNoPendingTransfer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Plan as the owner; the write must still refuse once the caller differs.
 	plan, err := planFallbackAdd(cfg, fallbackAddOptions{cfgPath: f.cfg, agent: "claude", group: "pool-b", probeCap: 2, enableHandoff: true, set: map[string]bool{}}, f.lookPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	before := f.files(t)
 	t.Setenv("BB_THREAD_ID", "thr_example_other")
-	// A preview writes nothing, so a non-owner sees it, told who can make
-	// the change, and is never advised to take the loop over.
 	if code, stdout, stderr := f.add(t, "", "--non-interactive", "--agent", "claude", "--group", "pool-b", "--dry-run", "--json"); code != exitOK || !strings.Contains(stdout, `"callerNotOwner":true`) || strings.Contains(stdout+stderr, "take-over") || f.files(t) != before {
 		t.Fatalf("preview by a non-owner: %d %q %s", code, stdout, stderr)
 	}
@@ -535,7 +520,6 @@ func TestFallbacksAddRefusesSymlinkedSources(t *testing.T) {
 		t.Fatalf("files created beside the link: %v", entries)
 	}
 
-	// A fallbacks file reached through a link is refused as well.
 	if code, _, stderr := f.add(t, "", "--non-interactive", "--agent", "claude"); code != exitOK {
 		t.Fatalf("%d %s", code, stderr)
 	}
@@ -553,8 +537,6 @@ func TestFallbacksAddRefusesSymlinkedSources(t *testing.T) {
 	}
 }
 
-// An absent errors.failover_on defaults to rate_limit, so the first fallback
-// would start handoff as a side effect unless the command decides it.
 func TestFallbacksAddNeverStartsHandoffImplicitly(t *testing.T) {
 	strip := func(t *testing.T, f addFixture, replacement string) {
 		t.Helper()
@@ -626,7 +608,6 @@ func TestFallbacksAddNeverStartsHandoffImplicitly(t *testing.T) {
 			}
 		})
 	}
-	// The wizard asks, explains the write, and defaults to off.
 	f := newAddFixture(t)
 	strip(t, f, "")
 	code, out, stderr := f.add(t, "claude\n\npool-b\n\n\n\nyes\n")
@@ -639,7 +620,7 @@ func TestFallbacksAddNeverStartsHandoffImplicitly(t *testing.T) {
 }
 
 func TestFallbacksAddSameLoginNeedsADifferentModel(t *testing.T) {
-	f := newAddFixture(t, "--model", "example-model") // codex primary on the CLI's current login
+	f := newAddFixture(t, "--model", "example-model")
 	link := filepath.Join(f.root, "accounts", "codex-b-link")
 	linked := os.Symlink(f.account("codex-b"), link) == nil
 	if code, _, stderr := f.add(t, "", "--non-interactive", "--agent", "codex", "--account-dir", f.account("codex-b"), "--group", "pool-b"); code != exitOK {
@@ -675,7 +656,6 @@ func TestFallbacksAddSameLoginNeedsADifferentModel(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &r); code != exitOK || err != nil || len(r.Warnings) != 1 || !strings.Contains(r.Warnings[0], "Same login as the primary") {
 		t.Fatalf("%d %s %v %+v", code, stderr, err, r.Warnings)
 	}
-	// The wizard says so at the account step, offers a usable group and re-asks for the model.
 	code, out, stderr = f.add(t, "codex\n\n\n\nexample-model\nother-model\n\n\nno\nyes\n")
 	if code != exitOK || !strings.Contains(out, "Note: this is the same login as the primary.") || !strings.Contains(out, "Quota group [codex-2]") || strings.Count(out, "! This is the same login as the primary") != 2 {
 		t.Fatalf("%d %s\n%s", code, stderr, out)
@@ -692,13 +672,13 @@ func TestFallbacksAddWizardRepromptsInsteadOfStopping(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	input := strings.Join([]string{
-		"cursor", "process", "codex", // unsupported agents, then a supported one
-		filepath.Join(f.root, "absent"), "~/codex-b", // missing directory, then one under the home directory
-		"codex", "pool-b", "pool c", "", // primary's group, a used group, bad characters, then the default
-		"two words", "example-model", // bad model name
-		"--flag", "", // bad probe model
-		"first", "9", "1", // bad positions
-		"perhaps", "yes", // unclear confirmation
+		"cursor", "process", "codex",
+		filepath.Join(f.root, "absent"), "~/codex-b",
+		"codex", "pool-b", "pool c", "",
+		"two words", "example-model",
+		"--flag", "",
+		"first", "9", "1",
+		"perhaps", "yes",
 	}, "\n") + "\n"
 	code, out, stderr := f.add(t, input)
 	if code != exitOK {
@@ -765,7 +745,6 @@ func TestFallbacksAddKeepsCommentsAndModes(t *testing.T) {
 	if !(strings.Index(text, "id: first") < strings.Index(text, "id: codex-b") && strings.Index(text, "id: codex-b") < strings.Index(text, "# between candidates") && strings.Index(text, "# between candidates") < strings.Index(text, "id: second")) {
 		t.Errorf("comment no longer sits above the candidate it described:\n%s", text)
 	}
-	// Documented normalization: CRLF becomes LF and blank lines between entries are dropped.
 	if strings.Contains(text, "\r") || strings.Contains(text, "inline note\n\n") || strings.Contains(text, "\n\n    #") {
 		t.Errorf("unexpected line endings or blank lines:\n%q", text)
 	}
@@ -782,7 +761,7 @@ func TestFallbacksAddKeepsCommentsAndModes(t *testing.T) {
 			}
 		}
 	}
-	if entries, _ := os.ReadDir(f.destination); len(entries) != 5 { // keepgoing.yaml, fallbacks.yaml, prompt.md, its wake policy record, state
+	if entries, _ := os.ReadDir(f.destination); len(entries) != 5 {
 		t.Errorf("temporary files left behind: %v", entries)
 	}
 }

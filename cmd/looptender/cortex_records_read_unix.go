@@ -11,10 +11,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Each component is opened relative to the preceding acquired directory.
-// O_NOFOLLOW rejects symlinks throughout; O_NONBLOCK prevents FIFO-open waits.
-// This is bounded acquisition, not an atomic multi-file snapshot or a deadline
-// for filesystem I/O. Concurrent in-place writes may evade metadata comparison.
 func readCortexRecordFile(path string, max int64) (data []byte, err error) {
 	refused := errors.New("file_read_refused")
 	if max <= 0 || max > 2<<20 || !strings.HasPrefix(path, "/") {

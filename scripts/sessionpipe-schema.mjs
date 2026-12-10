@@ -1,6 +1,3 @@
-// The optional demo validates with the trusted core checkout the caller supplies.
-// Core's generated schema API replaced its earlier parse/shape API. Refuse an
-// unknown or incomplete contract instead of silently dropping any validation.
 export function schemaChecks(schema) {
   if (typeof schema.validate === 'function' && typeof schema.dataSchema === 'function' &&
       typeof schema.problems === 'function' &&
@@ -17,7 +14,7 @@ export function schemaChecks(schema) {
       ack: value => check('batch-response', value),
       data: event => {
         const definition = schema.dataSchema(event.type);
-        if (definition === undefined) return; // Unknown dotted extensions are permitted.
+        if (definition === undefined) return;
         const errors = schema.problems(definition, event.data);
         if (!Array.isArray(errors) || errors.length) throw new Error('Sessionpipe event data schema validation failed');
       },

@@ -255,7 +255,6 @@ func TestMigrateAdmissionLateResultSoleOwner(t *testing.T) {
 				t.Fatal("late owner leaked", e)
 			}
 			a.Release()
-			// A late result is never put in a retained collection or used for a move.
 			for _, p := range out.Places {
 				if p.Done {
 					t.Fatal("late result retrospectively moved")

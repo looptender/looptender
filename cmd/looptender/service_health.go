@@ -2,15 +2,13 @@ package main
 
 import "time"
 
-// Assess existing structured observations and explicit capability gaps. Service
-// binding is a separate observation; no result authorizes a restart or resume.
 type serviceHealth struct {
-	Status   string           `json:"status"` // ok, warning, unavailable, not_installed
+	Status   string           `json:"status"`
 	Findings []serviceFinding `json:"findings"`
 }
 type serviceFinding struct {
 	Code    string `json:"code"`
-	Status  string `json:"status"` // warning, unavailable
+	Status  string `json:"status"`
 	Message string `json:"message"`
 	Fix     string `json:"fix"`
 }
@@ -90,7 +88,6 @@ func assessServiceHealth(r serviceReport) serviceHealth {
 			add("executable_unavailable", "unavailable", b.Message, "Inspect access and file size at the recorded path, or retry after an installation finishes. No executable was run for this check.")
 		}
 	}
-	// Execution history remains independent of live loop observations.
 	if x := r.Execution; x != nil {
 		if x.State != "available" {
 			if r.Backend == "launchd" {
@@ -102,8 +99,6 @@ func assessServiceHealth(r serviceReport) serviceHealth {
 			add("unit_result", "warning", x.Message, "Inspect the reported manager result and main exit status before explicitly restarting. These are service observations, not provider limits; holds remain unchanged.")
 		}
 	}
-	// An unrelated manual daemon may respond even for a missing or failed service.
-	// Keep these findings explicitly scoped to the loop, never to the service PID.
 	if r.Recorded {
 		d := r.Daemon
 		if d == nil || d.State != "responsive" {

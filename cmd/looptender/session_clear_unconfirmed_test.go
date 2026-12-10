@@ -28,7 +28,6 @@ func TestSessionClearUnconfirmedAntigravity(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Set a hold so we verify holds are preserved.
 	ctl := control.File{Enabled: false, AwaitingUser: true}
 	if err := control.Save(stateDir, ctl); err != nil {
 		t.Fatal(err)
@@ -52,7 +51,6 @@ func TestSessionClearUnconfirmedAntigravity(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// --dry-run is refused without writing acp-cleared.json.
 	var out, errOut bytes.Buffer
 	code := run(context.Background(), []string{"session", "clear-unconfirmed", "--dry-run", "-c", cfgPath}, &out, &errOut)
 	if code != exitUsage || !strings.Contains(errOut.String(), "does not support --dry-run") {
@@ -62,7 +60,6 @@ func TestSessionClearUnconfirmedAntigravity(t *testing.T) {
 		t.Fatal("dry-run wrote acp-cleared.json")
 	}
 
-	// Supervised process cannot clear its own unconfirmed turn.
 	t.Setenv(control.SupervisedLoopVar, stateDir)
 	out.Reset()
 	errOut.Reset()
@@ -72,7 +69,6 @@ func TestSessionClearUnconfirmedAntigravity(t *testing.T) {
 	}
 	t.Setenv(control.SupervisedLoopVar, "")
 
-	// Successful JSON clear writes acp-cleared.json and preserves session and holds.
 	out.Reset()
 	errOut.Reset()
 	code = run(context.Background(), []string{"session", "clear-unconfirmed", "--json", "-c", cfgPath}, &out, &errOut)
@@ -101,7 +97,6 @@ func TestSessionClearUnconfirmedAntigravity(t *testing.T) {
 		t.Fatalf("holds were not preserved: %+v %v", gotCtl, err)
 	}
 
-	// Idempotent second call succeeds in text mode.
 	out.Reset()
 	errOut.Reset()
 	code = run(context.Background(), []string{"session", "clear-unconfirmed", "-c", cfgPath}, &out, &errOut)

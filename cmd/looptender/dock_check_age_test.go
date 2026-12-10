@@ -6,12 +6,6 @@ import (
 	"time"
 )
 
-// The "Loops and lanes" row put an orange "Stale" badge beside lines such as
-// "Checked; sent nothing · 45 min ago" (design pass 2, a finding left after
-// the usage-age change). As for usage readings, a check's age is said in
-// plain words with no badge; what needs a person keeps its own state: a loop
-// that is on and not checked for longer than --stale-after is "Not checked
-// recently", and a paused loop's old check is not a warning.
 func TestDockCheckAgeHasNoStaleBadge(t *testing.T) {
 	old := func(st *statusOut) {
 		at := dockNow.Add(-45 * time.Minute)
@@ -37,7 +31,6 @@ func TestDockCheckAgeHasNoStaleBadge(t *testing.T) {
 		}
 	}
 
-	// The page draws no badge beside a check's age, on the row or the card.
 	js := dockUIText(t, "dock.js")
 	if strings.Contains(js, `tag("stale", "Stale")`) {
 		t.Error(`dock.js still draws a "Stale" badge beside a check's age`)

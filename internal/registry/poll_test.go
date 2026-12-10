@@ -8,7 +8,6 @@ import (
 	"github.com/looptender/looptender/internal/snapshot/snapshottest"
 )
 
-// Client commands list the registry while another registers a loop.
 func TestRegistrySnapshotSavesWhileReadersPoll(t *testing.T) {
 	dir := privateDir(t)
 	read := func() error { _, err := Load(dir); return err }

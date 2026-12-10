@@ -105,9 +105,6 @@ func TestSharedPathsBindingRawVectors(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, err = parseBindingValue(raw)
-			// These two negatives require exact operation-field validation.
-			// Distinct generic keys and null are legal tagged values; accepting
-			// them here does not satisfy the fixture's operation-admission result.
 			lexicalOnly := c.Name == "case-alias" || c.Name == "null-required"
 			wantOK := c.Expected != "reject" || lexicalOnly
 			if (err == nil) != wantOK {
@@ -145,8 +142,6 @@ func TestSharedPathsBindingUnicode(t *testing.T) {
 }
 
 func TestSharedPathsBindingBounds(t *testing.T) {
-	// Input and tagged output have separate ceilings; whitespace consumes only
-	// input bytes, while a string's tagged length adds output bytes.
 	raw := append([]byte("0"), bytes.Repeat([]byte(" "), wireByteLimit-1)...)
 	if _, err := parseBindingValue(raw); err != nil {
 		t.Fatal("exact input boundary refused", err)
@@ -154,7 +149,7 @@ func TestSharedPathsBindingBounds(t *testing.T) {
 	if _, err := parseBindingValue(append(raw, ' ')); err == nil {
 		t.Fatal("input overflow accepted")
 	}
-	text := strings.Repeat("x", wireByteLimit-8) // s262136: is eight bytes.
+	text := strings.Repeat("x", wireByteLimit-8)
 	if body, err := bindingBytes(text); err != nil || len(body) != wireByteLimit {
 		t.Fatal("exact output boundary refused", err)
 	}
@@ -186,8 +181,6 @@ func TestSharedPathsBindingBounds(t *testing.T) {
 }
 
 func TestSharedPathsBindingDistinctions(t *testing.T) {
-	// These distinctions are important even when a later operation schema
-	// refuses one of the values: no coercion may alias their bindings.
 	seen := map[string]bool{}
 	for _, raw := range []string{`0`, `false`, `null`, `""`, `{}`, `[]`, `{"a":null}`, `{"a":false}`, `"é"`, `"e\u0301"`, `9007199254740992`, `9007199254740993`} {
 		v, err := parseBindingValue([]byte(raw))

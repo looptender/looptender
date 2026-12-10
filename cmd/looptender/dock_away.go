@@ -7,98 +7,65 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Why a loop left a route is said only from the record of that route's own
-// departure: a check that moved the loop (with the error class it observed
-// on the route it left), or a retarget command. The newest record wins, and
-// nothing is inferred from configuration. The reset time a provider reported
-// is kept by state for the first route only, and is attached only to the
-// handoff that left it.
-
-// Departure kinds.
 const (
-	dockLeftLimit     = "usage_limit"
-	dockLeftSignIn    = "sign_in"
-	dockLeftOverload  = "overloaded"
-	dockLeftNetwork   = "network"
-	dockLeftError     = "other_error"
-	dockLeftCommand   = "command"
-	dockLeftTiming    = "timing"       // usage-aware timing stepped off it
-	dockLeftUnknown   = "not_recorded" // no record of why
-	dockLeftNotKept   = "not_retained" // the history no longer reaches it
-	dockReturnOn      = "on"
-	dockReturnOff     = "off"
-	dockReturnStopped = "stopped"
-	// dockReturnNoHandoff: returning is on, but it follows only a handoff and
-	// state records none (a retarget does not set one), so it will not come.
+	dockLeftLimit       = "usage_limit"
+	dockLeftSignIn      = "sign_in"
+	dockLeftOverload    = "overloaded"
+	dockLeftNetwork     = "network"
+	dockLeftError       = "other_error"
+	dockLeftCommand     = "command"
+	dockLeftTiming      = "timing"
+	dockLeftUnknown     = "not_recorded"
+	dockLeftNotKept     = "not_retained"
+	dockReturnOn        = "on"
+	dockReturnOff       = "off"
+	dockReturnStopped   = "stopped"
 	dockReturnNoHandoff = "no_handoff"
-	// dockReturnTiming: usage-aware timing returns at its window's reset.
-	dockReturnTiming = "timing"
+	dockReturnTiming    = "timing"
 )
 
-// dockDeparture is one route the loop left on its way to its current route.
 type dockDeparture struct {
-	Position int        `json:"position"`
-	Route    string     `json:"route"` // the route's key
-	How      string     `json:"how"`
-	At       *time.Time `json:"at,omitempty"`
-	// ResetsAt is the reset the provider reported when the loop left its
-	// first route on a usage limit; only the first route has one.
-	ResetsAt    *time.Time `json:"resetsAt,omitempty"`
-	ResetPassed bool       `json:"resetPassed"`
-	// ResetFar: the provider reported a reset more than a year from the
-	// read; it is not shown.
-	ResetFar bool `json:"resetFar,omitempty"`
-	// Text is the sentence on the loop's page; Others is the same fact on the
-	// routes view, starting with the loop's name.
-	Text   dockText `json:"text"`
-	Others dockText `json:"others"`
-	loop   string
-	key    string
-	// expired marks a limit departure whose usage window has since ended, a
-	// newer test passed, the undated limit is older than a week, or the loop
-	// itself is no longer running without a future reset.
+	Position     int        `json:"position"`
+	Route        string     `json:"route"`
+	How          string     `json:"how"`
+	At           *time.Time `json:"at,omitempty"`
+	ResetsAt     *time.Time `json:"resetsAt,omitempty"`
+	ResetPassed  bool       `json:"resetPassed"`
+	ResetFar     bool       `json:"resetFar,omitempty"`
+	Text         dockText   `json:"text"`
+	Others       dockText   `json:"others"`
+	loop         string
+	key          string
 	expired      bool
 	expiredNote  string
 	loopInactive bool
 }
 
-// atLimit is a usage limit whose reported reset has not passed and has not
-// otherwise expired.
 func (d dockDeparture) atLimit() bool { return d.How == dockLeftLimit && !d.ResetPassed && !d.expired }
 
-// dockAway is what is recorded about a loop that is not on its first route.
 type dockAway struct {
-	// Choice is the current route's place in the order, 2 for the second.
-	Choice int        `json:"choice"`
-	Since  *time.Time `json:"since,omitempty"`
-	// How is why the first route was left, as in dockDeparture.How.
+	Choice        int             `json:"choice"`
+	Since         *time.Time      `json:"since,omitempty"`
 	How           string          `json:"how"`
-	Return        string          `json:"return"` // on, off, stopped or no_handoff
+	Return        string          `json:"return"`
 	LastReturnTry *time.Time      `json:"lastReturnTry,omitempty"`
 	Departures    []dockDeparture `json:"departures"`
-	// Short and Why are the two lines of the Route card; Picker is what the
-	// loop's row adds ("on its second choice").
-	Short  dockText `json:"short"`
-	Why    dockText `json:"why"`
-	Picker string   `json:"picker"`
-	// timing is the move usage-aware timing made to the current route.
-	timing *state.TimingMove
-	// timingLeft: that route is no longer a timing step.
-	timingLeft bool
+	Short         dockText        `json:"short"`
+	Why           dockText        `json:"why"`
+	Picker        string          `json:"picker"`
+	timing        *state.TimingMove
+	timingLeft    bool
 }
 
-// dockMove is one recorded move of the loop from one route to another.
 type dockMove struct {
 	at         time.Time
-	from, to   string // hashed route aliases, as the history keeps them
+	from, to   string
 	how        string
 	fromFirst  bool
 	isHandoff  bool
 	errorClass string
 }
 
-// dockMoves reads every move the retained history records, oldest first: a
-// check that moved the loop (a handoff or a return) and a retarget command.
 func dockMoves(tl *timelineReport) []dockMove {
 	var out []dockMove
 	if tl == nil {
@@ -142,8 +109,6 @@ func dockMoves(tl *timelineReport) []dockMove {
 	return out
 }
 
-// dockAwayOf follows the recorded moves back from the loop's current route to
-// its first, attributing each route it left to the record of that departure.
 func dockAwayOf(st *statusOut, chain *dockChainInput, entries []dockChainEntry, tl *timelineReport, now time.Time) *dockAway {
 	if st == nil || !st.TargetConfigured || st.Target == state.Primary || chain == nil {
 		return nil
@@ -172,7 +137,6 @@ func dockAwayOf(st *statusOut, chain *dockChainInput, entries []dockChainEntry, 
 	case st.TakeoverBriefs.SwitchBackStopped:
 		a.Return = dockReturnStopped
 	case st.State.LastHandoffAt.IsZero():
-		// switchBackReady returns false without a recorded handoff.
 		a.Return = dockReturnNoHandoff
 	default:
 		a.Return = dockReturnOn
@@ -198,7 +162,7 @@ func dockAwayOf(st *statusOut, chain *dockChainInput, entries []dockChainEntry, 
 		}
 		pos, known := position[m.from]
 		if !known || found[pos] {
-			break // a route no longer in the configuration, or a loop in the records
+			break
 		}
 		at := m.at
 		if a.Since == nil {
@@ -206,8 +170,6 @@ func dockAwayOf(st *statusOut, chain *dockChainInput, entries []dockChainEntry, 
 		}
 		d := dockDeparture{Position: pos, Route: routeKey(pos), How: m.how, At: &at}
 		if pos == 0 && m.isHandoff && m.how == dockLeftLimit && i == newestFromFirst {
-			// state keeps the reset reported at the newest handoff off the first
-			// route; it belongs to this departure and no other.
 			if r := st.State.PrimaryResetsAt; !r.IsZero() && !st.State.LastHandoffAt.IsZero() && !at.After(st.State.LastHandoffAt) {
 				if dockSaneReset(now, &r) {
 					d.ResetsAt, d.ResetPassed = &r, !now.Before(r)
@@ -236,7 +198,6 @@ func dockAwayOf(st *statusOut, chain *dockChainInput, entries []dockChainEntry, 
 		cur = m.from
 	}
 	if cur != firstKey {
-		// The records stop before reaching the first route.
 		how := dockLeftUnknown
 		if tl != nil && (len(moves) > 0 || tl.Filter.ReachesPrunedHistory || timelineDropped(tl)) {
 			how = dockLeftNotKept
@@ -261,7 +222,6 @@ func timelineDropped(tl *timelineReport) bool {
 	return false
 }
 
-// finish writes the away sentences.
 func (a *dockAway) finish(now time.Time) {
 	a.Picker = "on its " + dockOrdinal(a.Choice) + " route"
 	a.Short = txt("On its " + dockOrdinal(a.Choice) + " route")
@@ -311,8 +271,6 @@ func (a *dockAway) finish(now time.Time) {
 	}
 }
 
-// departureText is the sentence about one route the loop left. With a
-// subject, it starts with the loop's name for the routes view.
 func (a *dockAway) departureText(d dockDeparture, subject string, now time.Time) dockText {
 	who, moved := "The loop", "the loop moved on"
 	if subject != "" {
@@ -361,7 +319,6 @@ func (a *dockAway) departureText(d dockDeparture, subject string, now time.Time)
 	default:
 		s = txt("Why " + lowerFirst(who) + " left this route is not recorded.")
 	}
-	// Only the first route has a reported reset and a return.
 	if d.How == dockLeftLimit && d.Position == 0 {
 		switch {
 		case d.ResetFar:
@@ -415,8 +372,6 @@ func lowerFirst(s string) string {
 	return s
 }
 
-// dockTimingAway describes a loop on a step usage-aware timing chose, from the
-// move on record: when, which window it was for and when that resets.
 func dockTimingAway(a *dockAway, st *statusOut, chain *dockChainInput, entries []dockChainEntry, now time.Time) *dockAway {
 	m := st.State.Timing.LastMove
 	a.timing, a.Return, a.How = m, dockReturnTiming, dockLeftTiming
@@ -441,7 +396,6 @@ func dockTimingAway(a *dockAway, st *statusOut, chain *dockChainInput, entries [
 		a.Departures = append(a.Departures, dockDeparture{Position: pos, Route: routeKey(pos), How: dockLeftTiming, At: &at})
 	}
 	if m.From != state.Primary {
-		// An earlier timing move left the first route; only the last is kept.
 		a.Departures = append(a.Departures, dockDeparture{Position: 0, Route: routeKey(0), How: dockLeftTiming})
 	}
 	cfgSteps := chain.TimingSteps
@@ -450,7 +404,6 @@ func dockTimingAway(a *dockAway, st *statusOut, chain *dockChainInput, entries [
 	return a
 }
 
-// timingWhy is the Route card's second line for a loop on a timing step.
 func (a *dockAway) timingWhy() dockText {
 	m := a.timing
 	if m == nil {
@@ -470,7 +423,6 @@ func (a *dockAway) timingWhy() dockText {
 	return s
 }
 
-// timingDeparture is the sentence about the route timing moved the loop off.
 func (a *dockAway) timingDeparture(d dockDeparture, who string, on dockText) dockText {
 	m := a.timing
 	if m == nil || d.At == nil {

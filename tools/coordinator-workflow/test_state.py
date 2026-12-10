@@ -61,10 +61,9 @@ class StateTests(unittest.TestCase):
         a = self.own()
         snap = snapshot(); snap["children"][a["child"]] = {"execution": "active", "archived": False}
         selected, _ = next_task(self.g, self.state, snap)
-        self.assertEqual(selected["id"], "test")  # same child is one slot, not two
+        self.assertEqual(selected["id"], "test")
         snap["children"]["thr_example_other"] = {"execution": "pending", "archived": False}
         self.assertEqual(next_task(self.g, self.state, snap)[1]["action"], "local_capacity")
-        # Unknown creation has no child ID, but cannot evade capacity via restart.
         a["state"] = "mapping_pending"
         self.assertIsNone(next_task(self.g, self.state, snapshot())[0])
 
@@ -90,7 +89,6 @@ class StateTests(unittest.TestCase):
         settle(self.state, snap, [receipt], verify); self.journal.save(self.state)
         settle(self.state, snap, [receipt], verify)
         self.assertEqual(len(self.state["completed"]), 1)
-        # Same resource becomes available only after verification, even if BB was idle earlier.
         self.g["tasks"] = [self.g["tasks"][0], self.g["tasks"][2]]
         selected, _ = next_task(self.g, self.state, snap)
         self.assertEqual(selected["id"], "next")
@@ -98,7 +96,6 @@ class StateTests(unittest.TestCase):
         settle(self.state, snap, [receipt], verify)
         self.assertEqual(next_task(self.g, self.state, snap)[1]["action"], "reconcile_unknown_attempt")
         self.assertEqual(len(self.state["completed"]), 1)
-        # An external re-review cannot reuse old acceptance or released resources.
         snap["rows"][0]["revision"] = 2
         with self.assertRaisesRegex(Refused, "verified_obligation_changed_reconcile"):
             settle(self.state, snap, [receipt], verify)
@@ -110,7 +107,7 @@ class StateTests(unittest.TestCase):
         self.assertEqual(selected["id"], "test")
         self.assertEqual(outcome["blocked"], [{"assignment": "docs", "action": "reconcile_ownership"}])
         self.g["tasks"] = [self.g["tasks"][0], self.g["tasks"][2]]
-        self.assertIsNone(next_task(self.g, self.state, snap)[0])  # old obligation still owns worktree-a
+        self.assertIsNone(next_task(self.g, self.state, snap)[0])
 
     def test_park_new_owner_and_error_archive_obligations_are_not_dropped(self):
         self.g["tasks"] = [task("docs", parked=1)]

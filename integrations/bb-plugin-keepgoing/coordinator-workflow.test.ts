@@ -22,7 +22,6 @@ function fixtureEnvironment(root: string, inherited: NodeJS.ProcessEnv): NodeJS.
     env[prefix + 'SESSION_DIR'] = location('sessions');
     env[prefix + 'ROUTES_FILE'] = join(root, 'routes.yaml');
   }
-  // The one explicit caller-supplied test input; never forward caller context.
   if (inherited.KEEPGOING_TEST_BINARY) {
     assert.ok(isAbsolute(inherited.KEEPGOING_TEST_BINARY));
     env.KEEPGOING_TEST_BINARY = realpathSync(inherited.KEEPGOING_TEST_BINARY);
@@ -50,13 +49,10 @@ test('coordinator harness excludes poisoned inherited environment', { skip: proc
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-// Execute the packaged consumer through explicit fictional executables. The
-// Python interpreter and optional built CLI are absolute; no inherited PATH,
-// home, provider credentials, aliases or caller context reaches the fixture.
 test('coordinator workflow preserves obligations and bounds dispatch', { skip: process.platform === 'win32', timeout: 180_000 }, () => {
   const root = mkdtempSync(join(realpathSync('/tmp'), 'coordinator-wrapper-'));
   try {
-    warmUp('/usr/bin/python3', ['-c', 'pass']); // its first start is not part of the timed run
+    warmUp('/usr/bin/python3', ['-c', 'pass']);
     const suite = fileURLToPath(new URL('../../tools/coordinator-workflow', import.meta.url));
     const result = spawnSync('/usr/bin/python3', ['-B', '-m', 'unittest', 'discover', '-s', suite, '-p', 'test_*.py', '-v'], {
       env: fixtureEnvironment(root, process.env), encoding: 'utf8', timeout: 170_000, maxBuffer: 512 * 1024,

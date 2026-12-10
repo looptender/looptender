@@ -51,8 +51,6 @@ func TestDockSkipsDeliveryReaderPreservesStatusAndProjection(t *testing.T) {
 		if err != nil || calls != before+1 {
 			t.Fatalf("default reader not invoked once: calls=%d err=%v", calls-before, err)
 		}
-		// Disk measurement timestamps use the real clock, independently of now.
-		// Check their presence/order, then normalize only that live timestamp.
 		if in.Status.DiskSpace.MeasuredAt == nil || cli.DiskSpace.MeasuredAt == nil || observed.DiskSpace.MeasuredAt == nil || cli.DiskSpace.MeasuredAt.Before(*in.Status.DiskSpace.MeasuredAt) || observed.DiskSpace.MeasuredAt.Before(*cli.DiskSpace.MeasuredAt) {
 			t.Fatal("missing or reversed disk measurement")
 		}
@@ -62,8 +60,6 @@ func TestDockSkipsDeliveryReaderPreservesStatusAndProjection(t *testing.T) {
 			t.Fatal("default status differs from instrumented real reader")
 		}
 
-		// Every field (including private fields), not just the browser JSON, must
-		// remain identical after excluding this one optional diagnostic.
 		cli.Delivery = nil
 		if !reflect.DeepEqual(cli, *in.Status) {
 			t.Fatalf("unrelated status changed for %s", entry.ID)

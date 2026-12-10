@@ -73,7 +73,6 @@ func TestSessionpipeUnauthorizedPersistsUntilExplicitResume(t *testing.T) {
 	}
 	after, _ = os.ReadFile(filepath.Join(dir, "sessionpipe.json"))
 	var a, b pipeState
-	// The resumed call uses the same opaque identity and the next reserved pair.
 	if json.Unmarshal(before, &a) != nil || json.Unmarshal(after, &b) != nil || a.ID != b.ID || a.Next != 3 || b.Next != 5 {
 		t.Fatalf("identity/sequence changed: %s %s", before, after)
 	}

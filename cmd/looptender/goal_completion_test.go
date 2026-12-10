@@ -55,8 +55,6 @@ func TestGoalCompletionRetargetRevisionAndReload(t *testing.T) {
 	if c, _, e := f.run("goal", "revise", "--id", g.ID, "--revision", "2", "--file", spec); c != exitOK {
 		t.Fatal(e)
 	}
-	// An existing declaration, including its evidence revision, is immutable
-	// across repeated completion calls and explicit goal edits.
 	if c, _, e := f.run("complete"); c != exitOK {
 		t.Fatal(e)
 	}

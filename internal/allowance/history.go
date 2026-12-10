@@ -1,7 +1,3 @@
-// Package allowance keeps the usage readings of one account over time and
-// projects, from those recorded readings alone, how much of a window will be
-// used when it resets. It is a display value: nothing in the decision engine
-// reads it. It adds no provider call and reads nothing but stored readings.
 package allowance
 
 import (
@@ -13,44 +9,28 @@ import (
 	"github.com/looptender/looptender/internal/probe"
 )
 
-// Bounds on a stored history.
 const (
-	// MaxSamples is how many readings of one window are kept: four days at a
-	// probe every four hours, twelve at one every twelve hours. A projection
-	// fits a rate through them, so older readings add little.
 	MaxSamples = 24
-	// MaxWindows matches the number of windows one reading may hold.
 	MaxWindows = 8
-	// SameReset is how far two reported reset times may differ and still
-	// describe the same window. A window's next instance resets at least one
-	// window length later, so a small allowance only absorbs rounding.
-	SameReset = 5 * time.Minute
+	SameReset  = 5 * time.Minute
 )
 
-// History is the recorded readings of one account, per window instance. It
-// belongs to the account identity it was read for; readings of another
-// identity start a new history.
 type History struct {
 	Identity string   `json:"identity"`
 	Windows  []Series `json:"windows"`
 }
 
-// Series is one instance of one window: its key and the reset time that
-// identifies the instance, with the readings taken during it, oldest first.
-// A window reported without a reset time has no instance and no series.
 type Series struct {
 	Key      string    `json:"key"`
 	ResetsAt time.Time `json:"resetsAt"`
 	Samples  []Sample  `json:"samples"`
 }
 
-// Sample is one reading of a window: when it was taken and the used fraction.
 type Sample struct {
 	At   time.Time `json:"at"`
 	Used float64   `json:"used"`
 }
 
-// Find returns the series for key, or nil.
 func (h *History) Find(key string) *Series {
 	if h == nil {
 		return nil
@@ -63,27 +43,10 @@ func (h *History) Find(key string) *Series {
 	return nil
 }
 
-// For reports whether the history was recorded for the given identity.
 func (h *History) For(identity string) bool {
 	return h != nil && identity != "" && h.Identity == identity && len(h.Windows) > 0
 }
 
-// Add returns the history with the reading u added, leaving h unchanged.
-//
-//   - No reading leaves the history as it is.
-//   - A reading of another identity starts a new history.
-//   - Readings stamped after this one are dropped first. Only a clock that
-//     was ahead and has been set back leaves them, so the current clock wins
-//     and new readings are never refused because of old ones.
-//   - A series whose reset time is at or before the reading's time has reset
-//     and is dropped, unless the reading itself reports a window whose reset
-//     is at or before its own time: then this machine's clock may be ahead,
-//     and nothing is dropped for it, so a clock far ahead cannot wipe the
-//     history. Such a window is not recorded.
-//   - The same reading recorded twice adds nothing.
-//   - A window whose reset time differs from its series' by more than
-//     SameReset starts a new instance.
-//   - Each series keeps its newest MaxSamples readings.
 func Add(h *History, u *probe.Usage) *History {
 	if !u.Available() {
 		return h
@@ -141,7 +104,6 @@ func Add(h *History, u *probe.Usage) *History {
 	return out
 }
 
-// bound sorts the series by key and keeps the MaxWindows read most recently.
 func (h *History) bound() {
 	if len(h.Windows) > MaxWindows {
 		sort.SliceStable(h.Windows, func(i, j int) bool { return h.Windows[i].newest().After(h.Windows[j].newest()) })
@@ -162,9 +124,6 @@ func (s Series) newest() time.Time {
 	return s.Samples[len(s.Samples)-1].At
 }
 
-// UnmarshalJSON never fails: a stored history that is malformed loads as
-// absent, and a series that is not a plain record of readings is dropped,
-// so the health registry stays readable.
 func (h *History) UnmarshalJSON(b []byte) error {
 	type plain History
 	var p plain

@@ -8,8 +8,6 @@ import (
 
 var t0 = time.Date(2030, 1, 7, 12, 0, 0, 0, time.UTC)
 
-// sub builds a subscription with one all-models weekly window that resets
-// in two days.
 func sub(id string, used float64) Subscription {
 	return Subscription{ID: id, ReadAt: t0, Windows: []Window{{Name: "seven_day", UsedPercent: used, ResetsAt: t0.Add(48 * time.Hour)}}}
 }
@@ -114,10 +112,6 @@ func TestChoose(t *testing.T) {
 	}
 }
 
-// What never moves a conversation: a refusal, a stale login and a server
-// error on the subscription it is on are not limits. The first two take the
-// subscription out of the order for every conversation; the third changes
-// nothing. None of them holds the subscription or marks it full.
 func TestObserveOnlyALimitHolds(t *testing.T) {
 	set := Defaults()
 	for _, k := range []Kind{Unauthorized, Restricted, ModelUnavailable, Other} {
@@ -172,7 +166,6 @@ func TestObserveLimitHolds(t *testing.T) {
 			if got := st.Order[0].HoldUntil.Sub(t0); got != c.want {
 				t.Fatalf("held for %v, want %v", got, c.want)
 			}
-			// A shorter hold never replaces a longer one.
 			Observe(&st, set, "main", Observation{Kind: Limited, At: t0, RetryAfter: time.Second})
 			if got := st.Order[0].HoldUntil.Sub(t0); got != c.want {
 				t.Fatalf("a later, shorter hold replaced it: %v", got)
@@ -181,9 +174,6 @@ func TestObserveLimitHolds(t *testing.T) {
 	}
 }
 
-// A subscription that caused a move stays full until its window resets or a
-// fresh reading shows it under the release level, so two nearly full
-// subscriptions cannot trade a conversation on noisy readings.
 func TestServedLatchesTheSubscriptionLeft(t *testing.T) {
 	set := Defaults()
 	st := state(pinned("main", 10*time.Minute), sub("main", 93), sub("spare", 10))
@@ -203,17 +193,14 @@ func TestServedLatchesTheSubscriptionLeft(t *testing.T) {
 	}
 
 	later := t0.Add(time.Hour)
-	// A reading that dropped a little (noise) does not bring it back.
 	Observe(&st, set, "main", Observation{Kind: Reading, At: later, Windows: []Window{{Name: "seven_day", UsedPercent: 88, ResetsAt: t0.Add(48 * time.Hour)}}})
 	if got := Choose(st, set, Request{Conversation: "c1", Now: later}); got.Subscription != "spare" {
 		t.Fatalf("traded back on a reading above the release level: %+v", got)
 	}
-	// One under the release level does.
 	Observe(&st, set, "main", Observation{Kind: Reading, At: later, Windows: []Window{{Name: "seven_day", UsedPercent: 40, ResetsAt: t0.Add(48 * time.Hour)}}})
 	if got := Choose(st, set, Request{Conversation: "c1", Now: later}); got.Subscription != "main" || got.Reason != SwitchBack {
 		t.Fatalf("no switch back after a fresh low reading: %+v", got)
 	}
-	// Staying put is not a placement and latches nothing.
 	Served(&st, set, "c1", "spare", Pinned, later)
 	if st.Order[1].Placed != 1 || !st.Order[1].LatchUntil.IsZero() {
 		t.Fatalf("staying counted as a placement or latched: %+v", st.Order[1])
@@ -225,8 +212,6 @@ func TestServedLatchesTheSubscriptionLeft(t *testing.T) {
 	}
 }
 
-// Conversations that arrive together, before any answer carries new
-// numbers, do not all land on a subscription near its threshold.
 func TestPlacementsSpreadBeforeTheNextReading(t *testing.T) {
 	set := Defaults()
 	st := state(nil, sub("main", 87), sub("spare", 10))
@@ -240,7 +225,6 @@ func TestPlacementsSpreadBeforeTheNextReading(t *testing.T) {
 	if on["main"] != 3 || on["spare"] != 5 {
 		t.Fatalf("placed %v, want 3 on main (87, 88, 89) and the rest on spare", on)
 	}
-	// A reading replaces the estimate.
 	Observe(&st, set, "main", Observation{Kind: Reading, At: t0, Windows: []Window{{Name: "seven_day", UsedPercent: 87.2, ResetsAt: t0.Add(time.Hour)}}})
 	if st.Order[0].Placed != 0 {
 		t.Fatalf("reading kept the estimate: %+v", st.Order[0])
@@ -267,7 +251,6 @@ func TestExpire(t *testing.T) {
 	}
 }
 
-// A reading after the hold's end clears the hold; one before it does not.
 func TestReadingClearsAnEndedHold(t *testing.T) {
 	set := Defaults()
 	st := state(nil, sub("main", 50))
@@ -283,8 +266,6 @@ func TestReadingClearsAnEndedHold(t *testing.T) {
 	}
 }
 
-// R22: a hold set in the future (the clock went back) is cut to a minute
-// once, not a minute from every later moment.
 func TestExpireCutsAHoldSetInTheFuture(t *testing.T) {
 	set := Defaults()
 	s := sub("main", 50)
@@ -307,15 +288,12 @@ func TestExpireCutsAHoldSetInTheFuture(t *testing.T) {
 	if d := Choose(st, set, rq); d.Subscription != "main" {
 		t.Fatalf("still held 61 s later: %+v", d)
 	}
-	// And at the time the hold was stamped with, the full hold is not served.
 	rq.Now = t0.Add(61 * time.Minute)
 	if d := Choose(st, set, rq); d.Subscription != "main" {
 		t.Fatalf("the full hold came back: %+v", d)
 	}
 }
 
-// A reading that is old says little about where a new conversation should
-// go: new ones are spread, not all sent to the first subscription.
 func TestStaleReadingSpreadsNewConversations(t *testing.T) {
 	set := Defaults()
 	old := sub("main", 60)
@@ -331,7 +309,6 @@ func TestStaleReadingSpreadsNewConversations(t *testing.T) {
 	if on["main"] != 2 || on["spare"] != 2 {
 		t.Fatalf("placed %v, want two on each", on)
 	}
-	// With a fresh reading far from the threshold, the person's order rules.
 	Observe(&st, set, "main", Observation{Kind: Reading, At: t0, Windows: []Window{{Name: "seven_day", UsedPercent: 60, ResetsAt: t0.Add(time.Hour)}}})
 	for i := 4; i < 7; i++ {
 		c := fmt.Sprintf("c%d", i)
@@ -343,8 +320,6 @@ func TestStaleReadingSpreadsNewConversations(t *testing.T) {
 	}
 }
 
-// A move away from a subscription whose windows name no reset still latches
-// it, for an hour.
 func TestLatchWithoutANamedTime(t *testing.T) {
 	set := Defaults()
 	s := sub("main", 93)
@@ -357,7 +332,6 @@ func TestLatchWithoutANamedTime(t *testing.T) {
 	}
 }
 
-// Expire's own age rule, apart from the cap, and a pin from the future.
 func TestExpireByAge(t *testing.T) {
 	set := Defaults()
 	st := state(map[string]Pin{
@@ -374,9 +348,6 @@ func TestExpireByAge(t *testing.T) {
 	}
 }
 
-// An answer that names only some windows does not erase the others: the
-// provider's ordinary answers carry the weekly window and leave the
-// five-hour one out.
 func TestReadingMergesIntoWhatIsKnown(t *testing.T) {
 	set := Defaults()
 	st := state(nil, Subscription{ID: "main"}, sub("spare", 10))
@@ -398,15 +369,12 @@ func TestReadingMergesIntoWhatIsKnown(t *testing.T) {
 			t.Fatalf("the named window was not replaced: %+v", w)
 		}
 	}
-	// A window whose reset has passed is dropped at the next reading.
 	Observe(&st, set, "main", Observation{Kind: Reading, At: t0.Add(3 * time.Hour), Windows: []Window{
 		{Name: "seven_day", UsedPercent: 42, ResetsAt: t0.Add(72 * time.Hour)},
 	}})
 	if got := st.Order[0].Windows; len(got) != 1 || got[0].Name != "seven_day" {
 		t.Fatalf("windows %+v", got)
 	}
-	// A subscription latched as full is not released by a reading that
-	// names only a window that was never the full one.
 	st = state(nil, sub("main", 10))
 	st.Order[0].Windows = []Window{{Name: "five_hour", UsedPercent: 95, ResetsAt: t0.Add(2 * time.Hour)}}
 	st.Order[0].LatchUntil = t0.Add(2 * time.Hour)
@@ -416,8 +384,6 @@ func TestReadingMergesIntoWhatIsKnown(t *testing.T) {
 	}
 }
 
-// A window that is full and names no reset shuts a subscription for an hour
-// from when it was read, not for ever.
 func TestFullWindowWithNoResetReopens(t *testing.T) {
 	set := Defaults()
 	st := state(nil, Subscription{ID: "main"})
@@ -431,7 +397,6 @@ func TestFullWindowWithNoResetReopens(t *testing.T) {
 	if d := Choose(st, set, rq); d.Subscription != "main" {
 		t.Fatalf("after the hour it is still shut: %+v", d)
 	}
-	// With a reset named it stays shut until then, however long.
 	st = state(nil, Subscription{ID: "main"})
 	Observe(&st, set, "main", Observation{Kind: Reading, At: t0, Windows: []Window{{Name: "seven_day", UsedPercent: 100, ResetsAt: t0.Add(72 * time.Hour)}}})
 	rq.Now = t0.Add(48 * time.Hour)
@@ -440,10 +405,6 @@ func TestFullWindowWithNoResetReopens(t *testing.T) {
 	}
 }
 
-// A subscription of which nothing is known is not one that "has room": a
-// new conversation goes to one known to have room first, is never spread
-// onto an unknown one, and reaches an unknown one only when nothing known
-// can take it.
 func TestUnknownIsNotRoom(t *testing.T) {
 	set := Defaults()
 	unknown := func(id string) Subscription { return Subscription{ID: id} }
@@ -452,19 +413,15 @@ func TestUnknownIsNotRoom(t *testing.T) {
 		Served(&st, set, c, d.Subscription, d.Reason, t0)
 		return d.Subscription
 	}
-	// Known room after an unknown one in the order: the known one.
 	if got := place(state(nil, unknown("main"), sub("spare", 10)), "c1"); got != "spare" {
 		t.Fatalf("with a known subscription that has room: %q", got)
 	}
-	// Nothing known anywhere: the person's order, and every conversation to
-	// the first, not spread over subscriptions nobody has read.
 	st := state(nil, unknown("main"), unknown("spare"))
 	for i := 0; i < 4; i++ {
 		if got := place(st, fmt.Sprintf("c%d", i)); got != "main" {
 			t.Fatalf("conversation %d went to %q", i, got)
 		}
 	}
-	// A known one with an old reading spreads over known ones only.
 	old := sub("main", 60)
 	old.ReadAt = t0.Add(-48 * time.Hour)
 	st = state(nil, old, unknown("spare"), sub("third", 10))
@@ -475,7 +432,6 @@ func TestUnknownIsNotRoom(t *testing.T) {
 	if on["spare"] != 0 || on["main"] != 2 || on["third"] != 2 {
 		t.Fatalf("placed %v", on)
 	}
-	// The known ones are full: now the unknown one is used.
 	if got := place(state(nil, sub("main", 100), unknown("spare")), "c1"); got != "spare" {
 		t.Fatalf("with the known subscription full: %q", got)
 	}

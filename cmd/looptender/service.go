@@ -121,7 +121,6 @@ func serviceCommand(e env, args []string, h serviceHost) int {
 			return exitFailed
 		}
 	}
-	// Keep files outside checkouts, including existing ancestor symlinks.
 	for _, p := range []string{dir, h.definitionDir()} {
 		if err := serviceOutsideCheckout(p); err != nil {
 			e.errf("service: %v", err)
@@ -136,8 +135,6 @@ func serviceCommand(e env, args []string, h serviceHost) int {
 		defer l.Release()
 	}
 	if op == "install" {
-		// Read-only owner check. Installation rechecks under tick.lock before any
-		// file is written. Removal only restricts the recorded scheduler.
 		if err := checkOwnership(dir, nil); err != nil {
 			return ownershipError(e, err)
 		}
@@ -153,7 +150,6 @@ func serviceCommand(e env, args []string, h serviceHost) int {
 			return exitFailed
 		}
 		p, err = newServicePlan(h, dir, path)
-		// Removal/status need only the deterministic identity, not an executable.
 		if op != "install" {
 			p.Config = filepath.Join(dir, "unused.yaml")
 			p.Executable = filepath.Join(dir, "unused")
@@ -264,8 +260,6 @@ func serviceCommand(e env, args []string, h serviceHost) int {
 	if p.Backend == "systemd" {
 		return removeSystemdService(e, h, p, definition, r, *asJSON)
 	}
-	// Disable first: a partial removal must not reload on next login. Only this
-	// exact, locally recorded definition can be removed; no wildcard bootout.
 	if err := serviceManager(e.ctx, h, "disable", p.target()); err != nil {
 		e.errf("service: %v; removal incomplete, files retained", err)
 		return exitFailed
@@ -285,16 +279,12 @@ func serviceCommand(e env, args []string, h serviceHost) int {
 		e.errf("service: service absence not verified; removal incomplete, files retained")
 		return exitFailed
 	}
-	// Registration can disappear before a process has finished exiting. Retain
-	// recovery files unless the loop's process lock is free as well. Never kill
-	// a PID inferred from a file or a separately launched daemon.
 	daemonLock, err := waitServiceDaemonExit(e.ctx, dir)
 	if err != nil {
 		e.errf("service: daemon exit not verified; registration disabled, cleanup incomplete")
 		return exitFailed
 	}
 	defer daemonLock.Release()
-	// Recheck both files before deletion; edited definitions remain for review.
 	if err := removeServiceFiles(h, dir, p, definition); err != nil {
 		e.errf("service: %v; registration disabled, cleanup incomplete", err)
 		return exitFailed
@@ -354,8 +344,6 @@ func installService(e env, h serviceHost, cfg *config.Config, p servicePlan, exi
 		e.errf("service: cancelled")
 		return exitFailed
 	}
-	// Save the recovery record before activating anything. If a later step
-	// fails it stays available to status/remove, including after config damage.
 	record, _ := json.MarshalIndent(p, "", "  ")
 	if len(record) > 65536 || len(definition) > 65536 {
 		e.errf("service: generated service files exceed 64 KiB; nothing installed")
@@ -375,8 +363,6 @@ func installService(e env, h serviceHost, cfg *config.Config, p servicePlan, exi
 		e.errf("service: cannot create definition; installation incomplete, record retained")
 		return exitFailed
 	}
-	// The launched daemon must acquire these itself. service.lock serializes
-	// installers/removers; daemon.lock prevents duplicate supervision processes.
 	tickErr := tick.Release()
 	daemonErr := daemonLock.Release()
 	if p.SchemaVersion == 2 && (tickErr != nil || daemonErr != nil) {
@@ -464,8 +450,6 @@ func readServicePlanUsing(h serviceHost, dir string, read func(string) ([]byte, 
 
 func readServiceFile(path string) ([]byte, bool, error) { return readServiceFileMode(path, false) }
 
-// Armed admission/reset needs checked cleanup; legacy service readers retain
-// their existing ignored-close behavior.
 func readBudgetServiceFile(path string) ([]byte, bool, error) { return readServiceFileMode(path, true) }
 func readServiceFileMode(path string, checkedClose bool) ([]byte, bool, error) {
 	info, err := os.Lstat(path)
@@ -538,8 +522,6 @@ func removeServiceFiles(h serviceHost, dir string, p servicePlan, definition []b
 		}
 	}
 	if p.SchemaVersion == 2 {
-		// Removing a plan-only interrupted setup would erase the final armed
-		// witness. Unknown presence also cannot justify deleting that witness.
 		_, journalErr := os.Lstat(filepath.Join(dir, serviceBudgetName))
 		_, stageErr := os.Lstat(filepath.Join(dir, serviceBudgetStage))
 		if journalErr != nil && stageErr != nil {
@@ -549,7 +531,7 @@ func removeServiceFiles(h serviceHost, dir string, p servicePlan, definition []b
 	if err := os.Remove(filepath.Join(dir, h.recordName())); err != nil {
 		return errors.New("cannot remove service record")
 	}
-	clearServiceStopped(dir) // that service is gone, and its refusal with it
+	clearServiceStopped(dir)
 	return nil
 }
 
@@ -570,8 +552,6 @@ func serviceOutsideCheckout(path string) error {
 	}
 }
 
-// Pin the service to its recorded state directory even if someone edits the
-// config before a crash/reboot restart. Ordinary daemon reload guards still apply.
 func serviceDaemon(e env, args []string) int {
 	fs := flag.NewFlagSet("service daemon", flag.ContinueOnError)
 	fs.SetOutput(e.stderr)
@@ -605,8 +585,6 @@ func serviceDaemon(e env, args []string) int {
 		return exitFailed
 	}
 	if actual != *expected {
-		// No restart changes the configuration back: stop, and say so
-		// where status for the configured loop looks.
 		e.errf("service: state directory changed; remove and reinstall the service explicitly")
 		return stopRefusedService(e, actual, cfg.Loop.Name, startRefusal{Mode: "service", Reason: refusedStateDirChanged})
 	}

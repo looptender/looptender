@@ -10,7 +10,6 @@ import (
 
 func TestResolveCurrent(t *testing.T) {
 	n := func(key, thread, state string, mod ...func(*currentNode)) currentNode {
-		// As the control package rules: only an enabled, unheld loop supervises.
 		c := currentNode{Key: "/state/" + key, Loop: key, Thread: thread, Configured: thread, Route: "primary", ControlState: state, Supervising: state == "enabled"}
 		for _, m := range mod {
 			m(&c)
@@ -37,7 +36,7 @@ func TestResolveCurrent(t *testing.T) {
 		starts     []string
 		outcome    string
 		current    []string
-		superseded []string // "from>to:via"
+		superseded []string
 		problem    string
 	}{
 		{"one live loop", []currentNode{n("coord", "thr_one", "enabled")}, []string{"coord"}, currentFound, []string{"coord"}, nil, ""},
@@ -57,20 +56,14 @@ func TestResolveCurrent(t *testing.T) {
 		{"an archived line of work", []currentNode{n("done", "thr_done", "completed", archived)}, []string{"done"}, currentArchived, []string{"done"}, nil, ""},
 		{"an archived loop beside a live one is not a rival", []currentNode{n("done", "thr_done", "completed", archived), n("live", "thr_live", "enabled")}, []string{"done", "live"}, currentFound, []string{"live"}, nil, ""},
 		{"nothing matches", []currentNode{n("a", "thr_a", "enabled")}, nil, currentNone, nil, nil, ""},
-		// F1: never "current" past a record that could not be read.
 		{"an unreadable archive record on the loop asked about", []currentNode{n("coord", "thr_one", "awaiting user", archiveUnreadable, inProject)}, []string{"coord"}, currentBroken, nil, nil, "archive.json"},
 		{"another loop's unreadable continued-from.json unsettles a live answer", []currentNode{n("coord", "thr_one", "enabled"), n("other", "thr_other", "enabled", successionUnknown)}, []string{"coord"}, currentBroken, []string{"coord"}, nil, "continued-from.json could not be read"},
 		{"it unsettles a pending answer too", []currentNode{n("old", "thr_old", "awaiting user", declared("thr_new")), n("other", "thr_other", "paused", successionUnknown)}, []string{"old"}, currentBroken, nil, nil, "may continue"},
-		// F2: a succession whose earlier loop still supervises is not settled.
 		{"a succession from a loop that is still enabled", []currentNode{n("old", "thr_old", "enabled", succ("new")), n("new", "thr_new", "enabled")}, []string{"old", "new"}, currentAmbiguous, []string{"old", "new"}, nil, "old still supervises, so both may be supervising"},
-		// D2: an archive record on a loop that supervises again has lapsed (control.Archived): it is no archive.
 		{"a lapsed archive with continuedIn on a loop enabled again", []currentNode{n("old", "thr_old", "enabled", succ("new")), n("new", "thr_new", "enabled")}, []string{"old"}, currentAmbiguous, []string{"old", "new"}, nil, "both may be supervising"},
 		{"a lapsed-archive loop beside another live loop is a rival", []currentNode{n("lapsed", "thr_lapsed", "enabled"), n("live", "thr_live", "enabled")}, []string{"lapsed", "live"}, currentAmbiguous, []string{"lapsed", "live"}, nil, "2 lines of work"},
-		// D1: a declaration holds nothing.
 		{"a declaration from a loop that still supervises", []currentNode{n("old", "thr_old", "enabled", declared("thr_new")), n("new", "thr_new", "enabled")}, []string{"old"}, currentAmbiguous, []string{"old", "new"}, nil, "(declared), and old still supervises"},
-		// D3: a successor thread matches the loop's current target too.
 		{"a successor on a fallback thread is found there", []currentNode{n("old", "thr_old", "awaiting user", declared("thr_fallback")), n("new", "thr_fallback", "enabled", func(c *currentNode) { c.Configured, c.Route = "thr_configured", "fallback-1" })}, []string{"old"}, currentFound, []string{"new"}, []string{"old>new:declared"}, ""},
-		// F3: a registered loop whose configuration is gone is reported.
 		{"an unavailable loop is listed beside a current one", []currentNode{n("coord", "thr_one", "enabled"), n("gone", "", "", unreadable)}, []string{"coord"}, currentFound, []string{"coord"}, nil, "1 registered loop(s) could not be read and were not considered: gone"},
 		{"with nothing else found, an unavailable loop makes the answer broken, not none", []currentNode{n("gone", "", "", unreadable)}, nil, currentBroken, nil, nil, "not considered: gone"},
 	}
@@ -96,15 +89,12 @@ func TestResolveCurrent(t *testing.T) {
 	}
 }
 
-// Every state of the earlier loop crossed with every kind of link: the
-// answer is "current" only when the earlier loop cannot supervise, so that
-// exactly one loop could be supervising; otherwise both are named.
 func TestResolveCurrentEarlierStateByLink(t *testing.T) {
 	type earlier struct {
 		name        string
 		state       string
 		supervising bool
-		archived    bool // control.Archived: a record and a loop that does not supervise
+		archived    bool
 	}
 	states := []earlier{
 		{"enabled", "enabled", true, false},
@@ -124,11 +114,10 @@ func TestResolveCurrentEarlierStateByLink(t *testing.T) {
 		{"succession declared", func(o *currentNode) { o.Successors = []string{"/state/new"} }, viaSuccession},
 		{"succession completed", func(o *currentNode) {
 			o.Successors = []string{"/state/new"}
-			// The archive record is there; whether it counts is control's rule.
 		}, viaSuccession},
 		{"supersession", func(o *currentNode) {
 			o.SupersededBy, o.ControlState = "thr_new", "superseded"
-			o.Supervising = false // control.Gate: a superseded loop never supervises
+			o.Supervising = false
 		}, viaSupersede},
 		{"successor declaration", func(o *currentNode) { o.Declared = "thr_new" }, viaDeclared},
 	}
@@ -136,7 +125,7 @@ func TestResolveCurrentEarlierStateByLink(t *testing.T) {
 		for _, l := range links {
 			old := currentNode{Key: "/state/old", Loop: "old", Thread: "thr_old", Configured: "thr_old", Route: "primary", ControlState: st.state, Supervising: st.supervising, Archived: st.archived}
 			if l.name == "succession completed" && st.supervising {
-				old.Archived = false // a record on a loop that supervises has lapsed
+				old.Archived = false
 			}
 			l.apply(&old)
 			nodes := []currentNode{old, {Key: "/state/new", Loop: "new", Thread: "thr_new", Configured: "thr_new", Route: "primary", ControlState: "enabled", Supervising: true}}
@@ -159,8 +148,6 @@ func TestResolveCurrentEarlierStateByLink(t *testing.T) {
 	}
 }
 
-// R1: a target route the read cannot resolve names no thread; a route whose
-// thread does not exist yet names none either, and says so.
 func TestCurrentTargetThread(t *testing.T) {
 	cfg := &config.Config{Loop: config.Loop{Agent: config.Agent{Adapter: "bb", BB: &config.BB{Thread: "thr_primary"}}}}
 	cfg.FallbackSet = &config.Fallbacks{Candidates: []config.Candidate{
@@ -181,7 +168,6 @@ func TestCurrentTargetThread(t *testing.T) {
 			t.Errorf("target %q: got %q %q %q", c.target, thread, route, missing)
 		}
 	}
-	// In the answer: an unrecorded thread keeps the loop current with a problem line.
 	nodes := []currentNode{{Key: "/state/a", Loop: "a", Route: "made-later", ControlState: "enabled", Supervising: true, ThreadUnknown: true}, {Key: "/state/b", Loop: "b", NoProjects: true}}
 	got := resolveCurrent(nodes, []string{"/state/a"})
 	if got.Outcome != currentFound || got.Current[0].Thread != "" || !strings.Contains(strings.Join(got.Problems, "; "), "route made-later, whose BB thread is not recorded yet") || strings.Join(got.Unscoped, ",") != "b" {

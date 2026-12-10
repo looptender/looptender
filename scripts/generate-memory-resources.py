@@ -44,8 +44,6 @@ def sources(root):
                 if target.startswith('continuity'):
                     if target not in modules:
                         raise ValueError('memory_resource_dependency_changed')
-                    # from a package import name may import a module; only known
-                    # packages have this form in the reviewed source closure.
                     if target in {'continuity', 'continuity.core'}:
                         if any(target + '.' + a.name not in modules for a in node.names):
                             raise ValueError('memory_resource_dependency_changed')

@@ -71,8 +71,6 @@ func TestProcessDeliveryHistoryPromotionAndMixedRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Frozen pre-process reader's schema gate: even with otherwise readable
-	// fields it refuses any version except 1 before projecting records.
 	var oldHeader struct {
 		SchemaVersion int `json:"schemaVersion"`
 	}
@@ -83,7 +81,6 @@ func TestProcessDeliveryHistoryPromotionAndMixedRoundTrip(t *testing.T) {
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatal("read/refusal changed history bytes")
 	}
-	// Process fields cannot be disguised as an old-version record.
 	if err := os.WriteFile(path, bytes.Replace(before, []byte(`"schemaVersion":2`), []byte(`"schemaVersion":1`), 1), 0600); err != nil {
 		t.Fatal(err)
 	}

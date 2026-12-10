@@ -11,23 +11,12 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Setting up the automatic takeover, through the built binary: init gives a
-// BB loop a new-thread fallback on another usable provider when asked, says
-// what happens at a limit, and keeps a single route when no other provider
-// is known or the takeover is declined. fallbacks arm gives an existing
-// loop the same, after a preview, from its owner or a person only. The
-// incident then replays on a loop init set up.
-
-// initCandidate is the fallback init and fallbacks arm write for codex.
 const initCandidate = "new-conversation-codex"
 
-// codexUsable makes the stand-in bb report codex as usable, with a default
-// model, beside the loop's own claude-code.
 func codexUsable(w *World) {
 	w.Providers(map[string]string{"claude-code": "example-claude-model", "codex": codexModel})
 }
 
-// initJSON runs init --non-interactive --json --dry-run with the flags.
 func initJSON(w *World, flags ...string) map[string]any {
 	w.t.Helper()
 	r := w.Must(append([]string{"init", "--non-interactive", "--json", "--dry-run", "--name", "example-loop", "--agent", "bb", "--thread", primaryThread,
@@ -40,7 +29,6 @@ func initJSON(w *World, flags ...string) map[string]any {
 	return v
 }
 
-// loopFallbacks reads the fallbacks file the configuration names, or nil.
 func loopFallbacks(w *World) (failoverOn []any, candidates []map[string]any) {
 	w.t.Helper()
 	var cfg struct {
@@ -65,8 +53,6 @@ func loopFallbacks(w *World) (failoverOn []any, candidates []map[string]any) {
 	return failoverOn, fb.Candidates
 }
 
-// No other provider known: a single route, as before, and the warning names
-// the command that arms the loop later.
 func TestScenarioInitWithoutAnotherProvider(t *testing.T) {
 	t.Parallel()
 	w := NewWorld(t, scenarioStart)
@@ -84,13 +70,10 @@ func TestScenarioInitWithoutAnotherProvider(t *testing.T) {
 	}
 }
 
-// Another provider usable: a script is told about it and not given it; it
-// gets it by asking, and declines it with none.
 func TestScenarioInitOffersTheTakeoverAndScriptsChoose(t *testing.T) {
 	t.Parallel()
 	w := NewWorld(t, scenarioStart)
 	codexUsable(w)
-	// A script that does not ask is told nothing and runs no bb command.
 	if v := initJSON(w); v["newThreadOffer"] != nil {
 		t.Fatalf("offered without --detect-takeover: %v", v)
 	}
@@ -116,7 +99,6 @@ func TestScenarioInitOffersTheTakeoverAndScriptsChoose(t *testing.T) {
 	if on, _ := limits["failoverOn"].([]any); len(on) != 1 || on[0] != "rate_limit" {
 		t.Fatalf("failoverOn: %v", limits)
 	}
-	// A provider that is not another one, or no model, is refused.
 	for _, bad := range [][]string{{"--new-thread-provider", "claude-code", "--new-thread-model", "m"}, {"--new-thread-provider", "codex"}} {
 		r := w.Run(append([]string{"init", "--non-interactive", "--dry-run", "--name", "example-loop", "--agent", "bb", "--thread", primaryThread,
 			"--provider", "claude-code", "--project", w.Project, "--directory", filepath.Join(w.Root, "bad"), "--task", scenarioTask}, bad...)...)
@@ -126,9 +108,6 @@ func TestScenarioInitOffersTheTakeoverAndScriptsChoose(t *testing.T) {
 	}
 }
 
-// The incident on a loop init set up with the takeover: the handoff starts
-// one conversation on codex, which owns the loop and takes the coordinator's
-// children; the coordinator's commands are refused.
 func TestScenarioIncidentOnAnInitTakeover(t *testing.T) {
 	t.Parallel()
 	w := NewWorld(t, scenarioStart)
@@ -165,8 +144,6 @@ func TestScenarioIncidentOnAnInitTakeover(t *testing.T) {
 	oldThreadRefused(w)
 }
 
-// fallbacks arm: previews, cancels without a yes, writes with one, says an
-// armed loop is armed, and is refused to a thread that does not own the loop.
 func TestScenarioFallbacksArm(t *testing.T) {
 	t.Parallel()
 	w := NewWorld(t, scenarioStart)
@@ -177,15 +154,13 @@ func TestScenarioFallbacksArm(t *testing.T) {
 	if r.Code != 0 || !strings.Contains(r.Stdout, "a new conversation on codex ("+codexModel) || !strings.Contains(r.Stdout, "Dry run: nothing written.") || readFile(w, w.Config) != before {
 		t.Fatalf("dry run %d:\n%s%s", r.Code, r.Stdout, r.Stderr)
 	}
-	r = w.Run("fallbacks", "arm", "-c", w.Config) // no answer: declined
+	r = w.Run("fallbacks", "arm", "-c", w.Config)
 	if r.Code != 0 || !strings.Contains(r.Stdout, "Cancelled: nothing written.") || readFile(w, w.Config) != before {
 		t.Fatalf("declined %d:\n%s%s", r.Code, r.Stdout, r.Stderr)
 	}
-	// Owned by the coordinator: another thread may not arm it.
 	w.Must("pause", "-c", w.Config)
 	s := w.record("enable as owner", w.RunAs(primaryThread, "enable", "-c", w.Config), nil)
 	w.Check(s, "enable", exit(s, 0))
-	// An enabled single-route loop: doctor names the command.
 	if r := w.Run("doctor", "--offline", "--json", "-c", w.Config); !strings.Contains(r.Stdout, "looptender fallbacks arm -c") {
 		t.Fatalf("doctor does not name the command:\n%s", r.Stdout)
 	}
@@ -208,8 +183,6 @@ func TestScenarioFallbacksArm(t *testing.T) {
 	}
 }
 
-// init and fallbacks arm write the same fallback for the same provider and
-// model, so a change to one's defaults that the other misses fails here.
 func TestScenarioInitAndArmWriteTheSameFallback(t *testing.T) {
 	t.Parallel()
 	a := NewWorld(t, scenarioStart)
@@ -228,9 +201,6 @@ func TestScenarioInitAndArmWriteTheSameFallback(t *testing.T) {
 	}
 }
 
-// A preview by a thread that does not own the loop is shown, says plainly
-// who can make the change, exits 0 and never advises --take-over; the real
-// command by that thread writes nothing.
 func TestScenarioPreviewByAThreadThatDoesNotOwnTheLoop(t *testing.T) {
 	t.Parallel()
 	w := NewWorld(t, scenarioStart)
@@ -261,7 +231,6 @@ func TestScenarioPreviewByAThreadThatDoesNotOwnTheLoop(t *testing.T) {
 	if readFile(w, w.Config) != before {
 		t.Fatal("a refused or previewed change was written")
 	}
-	// The owner's preview has no such note.
 	if r := w.RunAs(primaryThread, "fallbacks", "arm", "-c", w.Config, "--dry-run"); r.Code != 0 || strings.Contains(r.Stdout, notOwner) || !strings.Contains(r.Stdout, "Whether codex can take over now is not known") {
 		t.Fatalf("owner: %d\n%s", r.Code, r.Stdout)
 	}

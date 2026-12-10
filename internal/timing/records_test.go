@@ -8,9 +8,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// How the loop got to its route decides the failover gate: only a handoff
-// (or a new conversation at one) counts, and state from before the record
-// counts a recorded handoff.
 func TestFromRecordsFailoverAndRetarget(t *testing.T) {
 	tc := cfg()
 	conf := &config.Config{Loop: config.Loop{Timing: &tc}}
@@ -33,8 +30,6 @@ func TestFromRecordsFailoverAndRetarget(t *testing.T) {
 			t.Errorf("%s: failover %v retarget %+v", c.name, in.MovedByFailover, in.Retarget)
 		}
 	}
-	// A retarget waiting on no known reset takes the first named window's
-	// reset from a reading taken after it.
 	in := FromRecords(conf, state.File{ActiveTarget: "example-large", TargetSetBy: state.SetByRetarget,
 		Timing: &state.TimingRecord{Retarget: &state.TimingRetarget{At: h(-1)}}}, nil, now)
 	in.Usage = reading(0.5, win{"seven_day", 0.4, 30})

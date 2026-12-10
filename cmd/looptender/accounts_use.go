@@ -18,14 +18,11 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// accountUseReport is the read-only JSON output of `looptender accounts use --json`.
-// It carries only opaque account handles and owner-chosen labels, never raw
-// catalog IDs, filesystem paths, or credentials.
 type accountUseReport struct {
 	SchemaVersion int                     `json:"schemaVersion"`
 	ReadAt        time.Time               `json:"readAt"`
-	Catalog       string                  `json:"catalog"`  // available or unavailable
-	Registry      string                  `json:"registry"` // available or unavailable
+	Catalog       string                  `json:"catalog"`
+	Registry      string                  `json:"registry"`
 	Accounts      []accountuse.AccountUse `json:"accounts"`
 	UnknownLoops  []accountuse.LoopUse    `json:"unknownLoops,omitempty"`
 }
@@ -42,9 +39,6 @@ func accountsUseCommand(e env, accountsDir, regDir string, asJSON bool, now time
 	return exitOK
 }
 
-// collectAccountUse reads the existing accounts catalog, saved quota caches,
-// login fingerprints, polling grants, and registered loops strictly read-only.
-// It makes zero provider calls and zero writes.
 func collectAccountUse(accountsDir, regDir string, envVars []string, now time.Time) accountUseReport {
 	return collectAccountUseWithCurrent(accountsDir, regDir, envVars, nil, now)
 }
@@ -54,10 +48,6 @@ type currentLoopAccountInput struct {
 	State state.File
 }
 
-// accountShareStatus is status's read-only view of other active loops drawing
-// on the same catalog account (or login-fingerprint group) as the inspected loop.
-// It carries only opaque catalog handles and owner-chosen labels, never raw
-// catalog IDs, filesystem paths, or credentials.
 type accountShareStatus struct {
 	Handle          string                    `json:"handle"`
 	Label           string                    `json:"label"`
@@ -179,9 +169,6 @@ func collectAccountUseWithCurrent(accountsDir, regDir string, envVars []string, 
 	return rep
 }
 
-// statusAccountShare summarizes account sharing for status using the read-only
-// accountuse aggregation. It makes zero provider calls and fails open (nil) if
-// the catalog or registry cannot be read or the loop's account is unknown.
 func statusAccountShare(cfg *config.Config, st state.File, now time.Time) *accountShareStatus {
 	return statusAccountShareFrom(cfg, st, "", "", os.Environ(), now)
 }
@@ -292,9 +279,6 @@ func extractAccountUsageHistory(cfg *config.Config, catalog accounts.File, h *he
 	}
 }
 
-// buildDockAccountUse produces the accountUse summary for panel list from the
-// already-loaded dockReport, catalog, quota views, and logins without extra
-// provider calls or filesystem scans.
 func buildDockAccountUse(r dockReport, catalog *accounts.File, quotaViews map[string]accounts.QuotaView, logins map[string]accounts.LoginEntry, pollingGranted map[string]bool, history map[string][]accountuse.WindowSample, now time.Time) []accountuse.AccountUse {
 	if catalog == nil {
 		return nil

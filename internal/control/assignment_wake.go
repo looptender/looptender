@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-// AssignmentWake is one coordinator-declared batch, never permission to act on
-// children. Historical selection/binding survives changes as stale evidence.
 type AssignmentWake struct {
 	ID             string                    `json:"id"`
 	Binding        AssignmentBinding         `json:"binding"`
@@ -30,7 +28,6 @@ type AssignmentWakeSelection struct {
 	HandoffRevision    uint64 `json:"handoffRevision"`
 }
 
-// AssignmentWakeSummary contains no grant IDs, lane IDs or private references.
 type AssignmentWakeSummary struct {
 	State         string     `json:"state"`
 	NextAction    string     `json:"nextAction"`
@@ -101,7 +98,7 @@ func assignmentWakeTransition(a, b *AssignmentWake) bool {
 	}
 	if b == nil {
 		return false
-	} // obligations/attempts are never silently discarded
+	}
 	if a.ID != b.ID {
 		return a.AttemptedAt == nil || a.ReconciledAt != nil
 	}
@@ -117,8 +114,6 @@ func assignmentWakeTransition(a, b *AssignmentWake) bool {
 	return a.ReconciledAt == nil || reflect.DeepEqual(a.ReconciledAt, b.ReconciledAt)
 }
 
-// AssignmentBindingFor uses local typed evidence only. Source bytes and tick
-// locking remain the command/supervisor caller's responsibility.
 func AssignmentBindingFor(dir, path, loop, coordinator string, c File) (AssignmentBinding, error) {
 	b := AssignmentBinding{Loop: loop, Coordinator: coordinator}
 	if c.PendingTransfer != nil || (c.BBTarget != "" && c.BBTarget != coordinator) || c.Ownership == nil || CheckOwner(c, "", false) != nil {
@@ -152,8 +147,6 @@ func AssignmentBindingFor(dir, path, loop, coordinator string, c File) (Assignme
 	return b, nil
 }
 
-// AssignmentWakeLocal checks historical declarations, not current execution.
-// Ages only withhold scheduling; they never clear a hold or discard evidence.
 func AssignmentWakeLocal(r *AssignmentRecord, b AssignmentBinding, now time.Time, age time.Duration) (int, string) {
 	if r == nil || len(r.Revisions) == 0 {
 		return 0, "review_required"
@@ -198,7 +191,6 @@ func AssignmentWakeLocal(r *AssignmentRecord, b AssignmentBinding, now time.Time
 	return len(w.Selections), "declared_ready"
 }
 
-// DeclareAssignmentWake is called by an explicit authorized coordinator action.
 func DeclareAssignmentWake(x *AssignmentRevision, b AssignmentBinding, selections []AssignmentWakeSelection, now time.Time, age time.Duration) error {
 	if x.Wake != nil && x.Wake.AttemptedAt != nil && x.Wake.ReconciledAt == nil {
 		return errors.New("assignment wake attempted; run assignment reconcile-wake before declaring readiness again")
@@ -220,7 +212,6 @@ func DeclareAssignmentWake(x *AssignmentRevision, b AssignmentBinding, selection
 	return nil
 }
 
-// ConsumeAssignmentWake requires tick.lock. Its optimistic write precedes Send.
 func ConsumeAssignmentWake(dir, caller string, b AssignmentBinding, id string, revision uint64, grant, disposition string, now time.Time, age time.Duration) error {
 	_, err := WriteAssignments(dir, caller, b, id, revision, func(x *AssignmentRevision) error {
 		c, err := Load(dir)
@@ -258,8 +249,6 @@ func assignmentWakeDeclarationValid(history []AssignmentRevision, n int, x Assig
 	return state == "declared_ready"
 }
 
-// Hash explicit records only to bind freshness, never to interpret reference text
-// or authenticate a declaration. The digest never enters ordinary projection.
 func assignmentWakeEvidence(x AssignmentRevision) string {
 	raw, _ := json.Marshal(struct {
 		Rows      []AssignmentRow
@@ -269,8 +258,6 @@ func assignmentWakeEvidence(x AssignmentRevision) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// AssignmentWakeRetirable identifies a strictly loaded, still-bound grant for
-// descriptive retirement by an ordinary wake; it does not establish readiness.
 func AssignmentWakeRetirable(r *AssignmentRecord, b AssignmentBinding) bool {
 	if r == nil || len(r.Revisions) == 0 || len(r.Revisions) >= assignmentHistoryLimit {
 		return false

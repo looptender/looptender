@@ -1,6 +1,5 @@
 import Foundation
 
-/// Saved selected-context evidence only. Report reads never refresh providers.
 public struct AccountQuotaList: Decodable, Equatable {
     public var workerEligible: Bool? = nil
     public let state: String
@@ -34,7 +33,6 @@ public struct AccountQuotaSummary: Decodable, Equatable {
     public let failedRefreshAt: String?
     public let failedRefreshText: String?
 }
-/// Version 1 attests only local retrieval completion, never provider measurement time.
 public struct AccountQuotaProvenance: Decodable, Equatable {
     public let version: Int
     public let retrievedAt: String
@@ -72,12 +70,9 @@ public struct AccountQuotaProvenance: Decodable, Equatable {
             return (seconds, fraction + String(repeating: "0", count: 9 - fraction.count))
         }
         guard let legacy, let a = parts(value), let b = parts(legacy) else { return false }
-        // Date alone loses sub-microsecond differences at current epochs.
         return a.0 == b.0 && a.1 == b.1
     }
     private static func validRetrievalTime(_ value: String) -> Bool {
-        // Foundation's ISO parser accepts trailing text and normalizes invalid
-        // calendar days. The additive contract requires an entire RFC3339 time.
         let pattern = #"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]{1,9})?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"#
         guard value.utf8.count <= 35,
               let match = value.range(of: pattern, options: .regularExpression),
@@ -97,8 +92,6 @@ extension AccountQuotaSummary {
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        // Only absence permits legacy interpretation. Present null or malformed
-        // provenance must not silently fall back to the historical time fields.
         provenance = c.contains(.provenance) ? try c.decode(AccountQuotaProvenance.self, forKey: .provenance) : nil
         state = try c.decode(String.self, forKey: .state)
         text = try c.decode(String.self, forKey: .text)
@@ -112,7 +105,6 @@ extension AccountQuotaSummary {
         failedRefreshAt = try c.decodeIfPresent(String.self, forKey: .failedRefreshAt)
         failedRefreshText = try c.decodeIfPresent(String.self, forKey: .failedRefreshText)
     }
-    /// Historical observedAt was also a local read time, not provider proof.
     var localRetrievedAt: String? { provenance?.retrievedAt ?? retrievedAt ?? observedAt }
 }
 public struct AccountQuotaRow: Decodable, Equatable {
@@ -174,7 +166,6 @@ extension MenuBuilder {
         }
         guard list.state == "available" else { return [quotaStatus("Account quota evidence unavailable.")] }
         if list.accounts.isEmpty { return [quotaStatus("No selected Claude, Codex or Antigravity accounts.")] }
-        // No header: the submenu's parent item is already "Accounts".
         var result: [MenuRow] = []
         func rank(_ account: AccountQuota) -> Int {
             if account.summary.state != "reported" { return 2 }
@@ -192,11 +183,6 @@ extension MenuBuilder {
         if !list.complete { result.append(quotaStatus("Account selection evidence is incomplete.")) }
         return result
     }
-    /// A saved percentage as read: whole numbers without a decimal, anything
-    /// else with one, so "90% left" and "7.5% left" line up in tabular digits.
-    /// Rounding never reaches an end it is not at: a non-zero amount below
-    /// 0.05% is "<0.1%", never "0%", and anything short of 100 is at most
-    /// "99.9%", never "100%".
     static func quotaPercent(_ value: Double) -> String {
         if value > 0 && value < 0.05 { return "<0.1%" }
         if value < 100 && value >= 99.95 { return "99.9%" }
@@ -233,7 +219,6 @@ extension MenuBuilder {
         if let id = a.id {
             children.append(MenuRow(kind: .action, title: "Manage Account in Panel…", detail: "", symbol: "slider.horizontal.3", accessibilityLabel: "Manage account \(a.label) in panel", accessibilityHelp: "Opens this account through the confirmed management launcher. Sign-in and changes require their own reviews.", toolTip: "", command: .connectAccount(id: id)))
         }
-        // Collection facts precede quota history, without granting new authority.
         if let u = a.usageUpdating {
             children.append(quotaStatus(u.text))
             if let next = u.nextAttemptAt, let at = Contract.date(next) {
@@ -248,7 +233,6 @@ extension MenuBuilder {
         if let at = q.localRetrievedAt { children.append(quotaStatus("Last successful fetch \(at) (local retrieval time)")) }
         if q.state == "reported" { children.append(quotaStatus("Provider observation time unavailable; fetch time is local.")) }
         if let failed = q.failedRefreshAt { children.append(quotaStatus("Refresh failed \(failed). \(q.failedRefreshText ?? "Earlier evidence retains its time.")")) }
-        // Active windows precede expired history, retaining provider order within each group.
         let indexed = Array(q.rows.enumerated())
         let ordered = indexed.filter { !quotaEnded($0.element, now: now) } + indexed.filter { quotaEnded($0.element, now: now) }
         for item in ordered.prefix(8) {
@@ -277,8 +261,6 @@ extension MenuBuilder {
         children.append(quotaStatus(quotaAccountNote))
         let windows = q.rows.filter { quotaWindow($0) }
         let active = windows.filter { !quotaEnded($0, now: now) }
-        // Compare only the supplied percentages. Complementing used here is
-        // a ranking key, never a new reported value or replenishment estimate.
         func remainingRank(_ row: AccountQuotaRow) -> Double {
             row.remainingPercent ?? row.usedPercent.map { 100 - $0 } ?? 101
         }
@@ -286,7 +268,6 @@ extension MenuBuilder {
         var detail: String
         if q.state != "reported" { detail = "Quota unavailable" }
         else if let limiting {
-            // Left · resets · state, in that order, in plain words.
             let value = limiting.remainingPercent.map { "\(quotaPercent($0)) left" } ?? limiting.usedPercent.map { "\(quotaPercent($0)) used" } ?? "Quota details recorded"
             let reset = quotaReset(limiting, now: now)
             detail = value + " · " + reset.prefix(1).lowercased() + reset.dropFirst()
@@ -299,7 +280,6 @@ extension MenuBuilder {
         }
         return MenuRow(kind: .action, title: shortened(a.label, to: maxName), detail: detail, symbol: "gauge.with.dots.needle.33percent", accessibilityLabel: "\(a.label), \(a.provider), \(detail). Selected account identity not verified.", accessibilityHelp: "Opens saved quota details; reads no provider. " + quotaAccountNote, toolTip: "\(a.label): \(quotaAccountNote)", command: nil, submenu: children, semanticID: "quota-account:\(a.provider):\(a.id ?? a.label)")
     }
-    /// What an account row is, said where it is read rather than above every row.
     static let quotaAccountNote = "This account is saved in looptender. It does not show which account a thread is running on."
     private static func quotaStatus(_ full: String) -> MenuRow {
         MenuRow(kind: .status, title: shortened(full, to: 110), detail: "", symbol: "", accessibilityLabel: full, accessibilityHelp: "", toolTip: full, command: nil)

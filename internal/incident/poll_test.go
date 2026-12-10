@@ -6,7 +6,6 @@ import (
 	"github.com/looptender/looptender/internal/snapshot/snapshottest"
 )
 
-// timeline and doctor read the journal while every tick appends to it.
 func TestIncidentSnapshotSavesWhileReadersPoll(t *testing.T) {
 	dir := t.TempDir()
 	read := func() error { _, err := Load(dir); return err }

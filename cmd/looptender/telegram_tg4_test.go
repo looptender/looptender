@@ -25,7 +25,6 @@ func TestTelegramPollTicketedResumeFlowAndGuards(t *testing.T) {
 	tgDir := setupPairedTelegramDir(t, tok, now)
 	regDir, entry := clientFixture(t)
 
-	// Start with a paused + awaiting-user loop carrying a private note that must never leak.
 	if err := control.Save(entry.StateDir, control.File{
 		Enabled:      true,
 		Paused:       true,
@@ -90,7 +89,6 @@ func TestTelegramPollTicketedResumeFlowAndGuards(t *testing.T) {
 		}
 	}
 
-	// 1. /status renders Prepare resume button for the held loop without leaking private notes.
 	runOnce([]telegram.Update{{
 		UpdateID: 11,
 		Message: &telegram.Message{
@@ -127,8 +125,6 @@ func TestTelegramPollTicketedResumeFlowAndGuards(t *testing.T) {
 		t.Fatalf("expected Prepare resume button in /status keyboard, got %+v", statusMsg.ReplyMarkup)
 	}
 
-	// 2. Tapping Prepare resume mints a single-use ticket, sends redacted review with Confirm resume button,
-	//    and leaves holds intact until confirmed.
 	runOnce([]telegram.Update{{
 		UpdateID: 12,
 		CallbackQuery: &telegram.CallbackQuery{
@@ -177,7 +173,6 @@ func TestTelegramPollTicketedResumeFlowAndGuards(t *testing.T) {
 		t.Fatalf("expected 47-byte confirm callback payload, got %d (%q)", len(confirmData), confirmData)
 	}
 
-	// 3. Tapping Confirm resume consumes the ticket, clears holds, and records telegram_resume attribution.
 	runOnce([]telegram.Update{{
 		UpdateID: 13,
 		CallbackQuery: &telegram.CallbackQuery{
@@ -218,7 +213,6 @@ func TestTelegramPollTicketedResumeFlowAndGuards(t *testing.T) {
 		t.Fatalf("expected telegram_resume record in incident journal, got %+v", j.Records)
 	}
 
-	// 4. Replaying the same Confirm resume callback with a newer update_id is refused (single-use ticket).
 	if err := control.Save(entry.StateDir, control.File{Enabled: true, Paused: true}); err != nil {
 		t.Fatalf("control.Save re-pause: %v", err)
 	}
@@ -247,8 +241,6 @@ func TestTelegramPollTicketedResumeFlowAndGuards(t *testing.T) {
 		t.Fatalf("expected ticket expired toast on replay, got %q", replayAns.Text)
 	}
 
-	// 5. Local control mutation between Prepare and Confirm refuses confirmation (observation_changed).
-	//    First prepare a fresh ticket on the paused loop.
 	var freshCtl control.File
 	if err := readTransferRecord(entry.StateDir, control.FileName, &freshCtl); err != nil {
 		t.Fatal(err)
@@ -274,7 +266,6 @@ func TestTelegramPollTicketedResumeFlowAndGuards(t *testing.T) {
 	confirmData2 := sent[len(sent)-1].ReplyMarkup.InlineKeyboard[0][0].CallbackData
 	mu.Unlock()
 
-	// Mutate control state locally (operator adds stop) before tapping Confirm.
 	if err := control.Save(entry.StateDir, control.File{Enabled: true, Paused: true, Stop: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +296,6 @@ func TestTelegramTopicsSyncAndTopicScopedStatus(t *testing.T) {
 	tgDir := setupPairedTelegramDir(t, tok, now)
 	regDir, entryA := clientFixture(t)
 
-	// Add a second registered loop so we can verify topic-scoped /status vs main DM /status.
 	cfgB := filepath.Join(t.TempDir(), "keepgoing.yaml")
 	bodyB := `version: 1
 loop:
@@ -323,7 +313,6 @@ loop:
 		t.Fatalf("register beta-loop: code=%d out=%q err=%q", code, out, errs)
 	}
 
-	// Enable topics in pairing.json.
 	rec, ok, err := telegram.LoadPairing(tgDir)
 	if err != nil || !ok {
 		t.Fatalf("LoadPairing: ok=%v err=%v", ok, err)
@@ -386,7 +375,6 @@ loop:
 	}))
 	defer srv.Close()
 
-	// 1. `looptender telegram topics --sync --json` creates per-loop topics and persists them.
 	var outBuf, errBuf bytes.Buffer
 	code := telegramCommand(env{ctx: context.Background(), stdout: &outBuf, stderr: &errBuf}, []string{
 		"topics", "--sync", "--json", "--dir", tgDir, "--registry", regDir, "--api-url", srv.URL,
@@ -414,7 +402,6 @@ loop:
 		t.Fatalf("missing topic for %s in %+v", entryA.Loop, view.Topics)
 	}
 
-	// 2. /status inside entryA's topic scopes output to entryA only; /status in main DM lists both loops.
 	mu.Lock()
 	queued = []telegram.Update{
 		{
@@ -469,7 +456,6 @@ loop:
 		t.Fatalf("main DM status should list both loops:\n%s", allMsg.Text)
 	}
 
-	// 3. When TopicsEnabled is false, `telegram topics` falls back cleanly to single DM with zero API calls.
 	rec, _, _ = telegram.LoadPairing(tgDir)
 	rec.TopicsEnabled = false
 	rec.LoopTopics = nil
@@ -524,7 +510,6 @@ func TestTelegramTopicSyncRefusesWhilePollerOwnsOffsets(t *testing.T) {
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatalf("sync changed pairing/offset: %v", err)
 	}
-	// Inspection remains available while polling and performs no writes.
 	if code := telegramTopicsCommand(e, []string{"--dir", dir, "--json"}); code != exitOK {
 		t.Fatalf("read-only topics blocked: code=%d stderr=%s", code, &errs)
 	}

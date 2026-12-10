@@ -52,9 +52,6 @@ func runsSend(n int, target string) rungraph.Attempt {
 	return rungraph.Attempt{ID: runsID("attempt_", n), Target: target, Action: "wake", Mode: "auto", GoalID: runsGoalID, GoalRevision: 1, RecordedAt: runsAt}
 }
 
-// runsFixture records a closed first run and an open second run that reuses
-// the first run's chat and adds a headless fallback session.
-// runsClock makes the reader's clock one minute after the fixture's records.
 func runsClock(t *testing.T, at time.Time) {
 	t.Helper()
 	previous := runsNow
@@ -69,8 +66,6 @@ func runsFixture(t *testing.T) string {
 	if err := control.Save(dir, control.File{Enabled: true, Note: "PRIVATE-NOTE"}); err != nil {
 		t.Fatal(err)
 	}
-	// As a check leaves it: a saved active target and the fallback runner's
-	// saved resume ID.
 	if err := state.Save(dir, state.File{}); err != nil {
 		t.Fatal(err)
 	}
@@ -114,8 +109,6 @@ func runsExec(t *testing.T, args ...string) (int, runsReport, string) {
 	return code, r, out.String() + errs.String()
 }
 
-// snapshotTree lists every file under dir with its bytes and modification
-// time, so a read that creates, rewrites or touches anything is caught.
 func snapshotTree(t *testing.T, dir string) string {
 	t.Helper()
 	var b strings.Builder
@@ -149,8 +142,6 @@ func TestRunsLoopViewResolvesCurrentWorkAndItsChat(t *testing.T) {
 	if cur == nil || cur.ID != runsID("run_", 2) || cur.State != "open" || cur.Origin != rd.Reopened || cur.Reopens != runsID("run_", 1) || cur.ClosedAt != nil {
 		t.Fatalf("%+v", cur)
 	}
-	// The open run's chat for the saved active target is configured evidence.
-	// The fallback's saved session is not the active target, so it is history.
 	if len(cur.Sessions) != 2 || cur.SessionEvidence != evidenceConfigured ||
 		cur.Sessions[0].Ref != "session:bb/thr_example_a" || cur.Sessions[0].Provider != "bb" || cur.Sessions[0].ID != "thr_example_a" || cur.Sessions[0].Evidence != evidenceConfigured ||
 		cur.Sessions[0].Link.Availability != "unavailable" || cur.Sessions[1].ID != runsHeadless || cur.Sessions[1].Evidence != evidenceHistorical || cur.Sessions[1].Target != "example-fallback" {
@@ -159,15 +150,12 @@ func TestRunsLoopViewResolvesCurrentWorkAndItsChat(t *testing.T) {
 	if len(cur.Unrecorded) != 1 || cur.Unrecorded[0] != (runsUnrecorded{Target: "odd-target", Reason: rungraph.ReasonSessionID}) {
 		t.Fatalf("%+v", cur.Unrecorded)
 	}
-	// Sends are newest first; the one with no recorded return is unconfirmed.
 	a := cur.Attempts
 	if a.Total != 2 || a.Unconfirmed != 1 || len(a.Latest) != 2 || a.Latest[0].ID != runsID("attempt_", 3) || a.Latest[0].Outcome != rd.Intent || a.Latest[0].ReturnedAt != nil ||
 		a.Latest[0].Session != (runsAttemptSession{Availability: "recorded", Ref: "session:claude/" + runsHeadless}) ||
 		a.Latest[1].Outcome != rd.AdapterError || a.Latest[1].Session.Ref != "session:bb/thr_example_a" || a.Latest[1].GoalRef != runsGoalID+"@1" {
 		t.Fatalf("%+v", a)
 	}
-	// The earlier run is closed: its chat is historical even though the same
-	// chat is the current run's configured one.
 	if len(l.Recent) != 1 || l.OmittedRuns != 0 {
 		t.Fatalf("%+v", l.Recent)
 	}
@@ -176,8 +164,6 @@ func TestRunsLoopViewResolvesCurrentWorkAndItsChat(t *testing.T) {
 		old.Sessions[0].Ref != cur.Sessions[0].Ref || len(old.GoalRevisions) != 1 || old.GoalRevisions[0].Ref != runsGoalID+"@1" || old.Attempts.Total != 1 {
 		t.Fatalf("%+v", old)
 	}
-	// After a recorded move to the fallback, its saved session is the observed
-	// one and the primary chat becomes history.
 	if err := state.Save(dir, state.File{ActiveTarget: "example-fallback"}); err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +203,6 @@ func TestRunsFollowsExactReferencesInBothDirections(t *testing.T) {
 		return strings.Join(out, " ")
 	}
 	chat := "session:bb/thr_example_a"
-	// registry reference → loop → runs → attempt → chat
 	reference := node(runsID("loop_", 7))
 	if reference.Status != rungraph.Found || reference.Type != rungraph.RegistrationNode || edges(reference, rungraph.EdgeLoop) != g.LoopID {
 		t.Fatalf("%+v", reference)
@@ -235,7 +220,6 @@ func TestRunsFollowsExactReferencesInBothDirections(t *testing.T) {
 	if sent.Attempt == nil || sent.Attempt.Session.Ref != chat || edges(sent, rungraph.EdgeRun) != runsID("run_", 2) || sent.Source != rungraph.SourceAdapter || sent.RecordedAt == nil {
 		t.Fatalf("%+v", sent)
 	}
-	// chat → both runs that recorded it, and back to the sends made to it.
 	shared := node(chat)
 	if shared.Type != rungraph.SessionNode || edges(shared, rungraph.EdgeRun) != runsID("run_", 1)+" "+runsID("run_", 2) ||
 		len(shared.Attempts) != 2 || shared.Attempts[0].ID != runsID("attempt_", 2) || shared.Attempts[1].ID != runsID("attempt_", 1) {
@@ -249,14 +233,11 @@ func TestRunsFollowsExactReferencesInBothDirections(t *testing.T) {
 	if goal := node(runsGoalID + "@1"); goal.Type != rungraph.GoalRevisionNode || edges(goal, rungraph.EdgeRun) != runsID("run_", 1) {
 		t.Fatalf("%+v", goal)
 	}
-	// Unknown references say so; nothing is searched for or guessed.
 	for _, ref := range []string{runsID("run_", 9), "session:bb/thr_example_z", "thr_example_a", "example-loop"} {
 		if n := node(ref); n.Status != rungraph.NotRecorded || n.Type != "" || len(n.Edges) != 0 || n.Run != nil {
 			t.Fatalf("%s: %+v", ref, n)
 		}
 	}
-	// A target alias that named two chats in one run leaves the send's chat
-	// ambiguous instead of picking one.
 	runsUpdate(t, dir, func(g *rungraph.Graph) (bool, error) {
 		return g.Relate(rtSession("primary", "bb", "thr_example_b", rungraph.SourceConfigured))
 	})
@@ -293,8 +274,6 @@ func TestRunsOutputIsBoundedAndExpiryStaysExplicit(t *testing.T) {
 	if len(r.Node.Edges) != 4 || r.Node.OmittedEdges != 8 {
 		t.Fatalf("edges=%d omitted=%d", len(r.Node.Edges), r.Node.OmittedEdges)
 	}
-	// A dropped run is not reported as never recorded, and the oldest
-	// retained run's predecessor edge says it no longer resolves.
 	_, r, _ = runsExec(t, "--state-dir", dir, "--id", runsID("run_", 0))
 	if r.Node.Status != rungraph.NotRecordedOrExpired {
 		t.Fatal(r.Node.Status)
@@ -307,8 +286,6 @@ func TestRunsOutputIsBoundedAndExpiryStaysExplicit(t *testing.T) {
 	}
 }
 
-// Reads must work on a held or finished loop, while another process holds
-// the tick and graph locks, and must leave every byte and timestamp alone.
 func TestRunsReadsNeverChangeRecordsOrWaitForLocks(t *testing.T) {
 	for name, hold := range map[string]control.File{
 		"paused":    {Enabled: true, Paused: true, Note: "fictional"},
@@ -359,8 +336,6 @@ func TestRunsReadsNeverChangeRecordsOrWaitForLocks(t *testing.T) {
 			}
 		})
 	}
-	// A directory that does not exist is a loop with nothing recorded, and it
-	// is not created.
 	absent := filepath.Join(t.TempDir(), "never-started")
 	code, r, raw := runsExec(t, "--state-dir", absent)
 	l := r.Loops[0]
@@ -405,7 +380,6 @@ func TestRunsUnusableRecordsArePartialResults(t *testing.T) {
 			}
 		})
 	}
-	// Unreadable control is reported; the graph is still shown.
 	dir := runsFixture(t)
 	if err := os.WriteFile(filepath.Join(dir, control.FileName), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
@@ -416,8 +390,6 @@ func TestRunsUnusableRecordsArePartialResults(t *testing.T) {
 	}
 }
 
-// Two registered loops share a name. Their registry references keep them
-// apart, and each shows only its own run.
 func TestRunsRegistryViewSeparatesLoopsWithTheSameName(t *testing.T) {
 	regDir := filepath.Join(t.TempDir(), "registry")
 	var entries []registry.Entry
@@ -431,8 +403,6 @@ func TestRunsRegistryViewSeparatesLoopsWithTheSameName(t *testing.T) {
 		t.Fatalf("%+v %v", f, err)
 	}
 	entries = f.Entries
-	// The first loop has a run and has been controlled through its reference.
-	// The second has never started.
 	if err := control.Save(entries[0].StateDir, control.File{Enabled: true, Paused: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -455,12 +425,10 @@ func TestRunsRegistryViewSeparatesLoopsWithTheSameName(t *testing.T) {
 	if second.RegistrationID != entries[1].ID || second.Registration != "not_recorded" || second.Loop != first.Loop || second.Current != nil || second.Graph.Availability != rungraph.Missing {
 		t.Fatalf("%+v", second)
 	}
-	// Selecting by reference, then following the chat from there.
 	code, r, raw = runsExec(t, "--registry-id", entries[0].ID, "--directory", regDir, "--id", "session:bb/thr_example")
 	if code != exitOK || r.View != "node" || len(r.Loops) != 1 || r.Loops[0].RegistrationID != entries[0].ID || r.Node.Status != rungraph.Found || r.Node.Edges[0].To != runsID("run_", 1) {
 		t.Fatalf("%d %s", code, raw)
 	}
-	// The same chat reference is not found through the other loop's reference.
 	_, r, _ = runsExec(t, "--registry-id", entries[1].ID, "--directory", regDir, "--id", "session:bb/thr_example")
 	if r.Node.Status != rungraph.NotRecorded || r.Loops[0].Registration != "not_recorded" {
 		t.Fatalf("%+v", r.Node)
@@ -514,8 +482,6 @@ func TestRunsRejectsAmbiguousOrOutOfRangeArguments(t *testing.T) {
 	}
 }
 
-// A corrupt, newer-schema or unreadable record must never answer a lookup
-// with not_recorded: the reference may be in it.
 func TestRunsLookupInAnUnreadableGraphIsUnavailableNotUnrecorded(t *testing.T) {
 	for name, body := range map[string]string{"truncated": `{"schemaVersion":1,"loopId":"superv`, "newer schema": `{"schemaVersion":99}`, "empty": ""} {
 		dir := runsFixture(t)
@@ -532,14 +498,11 @@ func TestRunsLookupInAnUnreadableGraphIsUnavailableNotUnrecorded(t *testing.T) {
 			t.Fatalf("%s: %s", name, text.String())
 		}
 	}
-	// With no graph at all, not_recorded is the true answer.
 	if _, r, _ := runsExec(t, "--state-dir", t.TempDir(), "--id", runsID("run_", 2)); r.Node.Status != rungraph.NotRecorded {
 		t.Fatal(r.Node.Status)
 	}
 }
 
-// With no saved active target there is nothing to compare a chat with, so no
-// chat is labelled configured or observed.
 func TestRunsWithoutSavedTargetLabelsNoChatAsCurrent(t *testing.T) {
 	dir := runsFixture(t)
 	if err := os.Remove(filepath.Join(dir, state.FileName)); err != nil {
@@ -562,9 +525,6 @@ func runsConfig(t *testing.T, stateDir, thread string) string {
 	return path
 }
 
-// The configured chat was edited during the open run, so the alias has two
-// links. Only the one configuration names now is configured; the sends for
-// that alias cannot be attributed and are counted on both chats.
 func TestRunsSupersededChatIsHistoricalAndItsSendsAreCounted(t *testing.T) {
 	dir := runsFixture(t)
 	runsUpdate(t, dir, func(g *rungraph.Graph) (bool, error) {
@@ -580,7 +540,6 @@ func TestRunsSupersededChatIsHistoricalAndItsSendsAreCounted(t *testing.T) {
 	for thread, want := range map[string]string{
 		"thr_example_b": "thr_example_a=historical " + runsHeadless + "=historical thr_example_b=configured",
 		"thr_example_a": "thr_example_a=configured " + runsHeadless + "=historical thr_example_b=historical",
-		// Configuration changed again and no check has recorded it yet.
 		"thr_example_c": "thr_example_a=historical " + runsHeadless + "=historical thr_example_b=historical",
 	} {
 		_, r, raw := runsExec(t, "-c", runsConfig(t, dir, thread))
@@ -588,7 +547,6 @@ func TestRunsSupersededChatIsHistoricalAndItsSendsAreCounted(t *testing.T) {
 			t.Fatalf("configured %s: %s\n%s", thread, got, raw)
 		}
 	}
-	// Without configuration nothing says which of the two is in use.
 	_, r, _ := runsExec(t, "--state-dir", dir)
 	if got := evidence(r); strings.Contains(got, evidenceConfigured) || r.Loops[0].Current.SessionEvidence != evidenceHistorical {
 		t.Fatal(got)
@@ -604,13 +562,10 @@ func TestRunsSupersededChatIsHistoricalAndItsSendsAreCounted(t *testing.T) {
 			t.Fatalf("%s", text.String())
 		}
 	}
-	// The earlier run recorded one chat for the alias, so its send still
-	// belongs to that chat.
 	_, r, _ = runsExec(t, "--state-dir", dir, "--id", "session:bb/thr_example_a")
 	if len(r.Node.Attempts) != 1 || r.Node.Attempts[0].ID != runsID("attempt_", 1) {
 		t.Fatalf("%+v", r.Node.Attempts)
 	}
-	// A headless link stops being observed when the runner's saved ID changes.
 	if err := state.Save(dir, state.File{ActiveTarget: "example-fallback"}); err != nil {
 		t.Fatal(err)
 	}
@@ -625,8 +580,6 @@ func TestRunsSupersededChatIsHistoricalAndItsSendsAreCounted(t *testing.T) {
 	}
 }
 
-// A registration whose configuration now names another runtime directory or
-// loop must not print the old directory's runs under the registered name.
 func TestRunsRegistrySelectorsRefuseAStaleBinding(t *testing.T) {
 	regDir, entry := clientFixture(t)
 	if err := control.Save(entry.StateDir, control.File{Enabled: true}); err != nil {
@@ -665,8 +618,6 @@ func TestRunsRegistrySelectorsRefuseAStaleBinding(t *testing.T) {
 	}
 }
 
-// Text mode must be enough to walk every documented path: each step uses only
-// a reference printed by the step before.
 func TestRunsTextModeWalksEveryDocumentedPath(t *testing.T) {
 	dir := runsFixture(t)
 	runsUpdate(t, dir, func(g *rungraph.Graph) (bool, error) {
@@ -680,7 +631,6 @@ func TestRunsTextModeWalksEveryDocumentedPath(t *testing.T) {
 		}
 		return out.String()
 	}
-	// step follows ref and returns the reference printed after marker.
 	step := func(ref, marker string) string {
 		t.Helper()
 		out := text("--id", ref)
@@ -690,7 +640,6 @@ func TestRunsTextModeWalksEveryDocumentedPath(t *testing.T) {
 		}
 		return strings.Fields(rest)[0]
 	}
-	// registry reference → durable loop → current run → send → chat
 	loop := step(runsID("loop_", 7), "loop -> ")
 	if !strings.HasPrefix(loop, "supervision_") {
 		t.Fatal(loop)
@@ -705,25 +654,21 @@ func TestRunsTextModeWalksEveryDocumentedPath(t *testing.T) {
 	if chat != "session:bb/thr_example_a" || step(send, "run -> ") != current || step(send, "goal_revision -> ") != runsGoalID+"@1" {
 		t.Fatal(chat)
 	}
-	// chat → the runs that recorded it → and its sends, each naming its run
 	back := text("--id", chat)
 	for _, want := range []string{"run -> " + earlier, "run -> " + current, runsID("attempt_", 1), send, "run " + earlier, "run " + current} {
 		if !strings.Contains(back, want) {
 			t.Fatalf("chat view lacks %q:\n%s", want, back)
 		}
 	}
-	// run → chat, goal revision, predecessor; goal revision → run
 	if step(current, "session -> ") != chat || step(current, "reopens -> ") != earlier || step(earlier, "goal_revision -> ") != runsGoalID+"@1" || step(runsGoalID+"@1", "run -> ") != earlier {
 		t.Fatal("a run link is missing in text mode")
 	}
-	// The loop view itself names the current run, its chat and each send's chat.
 	view := text()
 	for _, want := range []string{"current run: " + current, "chat/session: " + chat, send, "chat/session " + chat, "chat/session session:claude/" + runsHeadless} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("loop view lacks %q:\n%s", want, view)
 		}
 	}
-	// An ambiguous send says so.
 	runsUpdate(t, dir, func(g *rungraph.Graph) (bool, error) {
 		return g.Relate(rtSession("primary", "bb", "thr_example_b", rungraph.SourceConfigured))
 	})
@@ -754,7 +699,6 @@ func TestRunsLimitBoundsEveryListInARun(t *testing.T) {
 	}
 }
 
-// A hand-edited record cannot forge output lines through a target alias.
 func TestRunsTextOutputNeutralisesControlCharacters(t *testing.T) {
 	dir := runsFixture(t)
 	if err := state.Save(dir, state.File{ActiveTarget: "evil\nforged: line\x1b[2J"}); err != nil {
@@ -767,8 +711,6 @@ func TestRunsTextOutputNeutralisesControlCharacters(t *testing.T) {
 	}
 }
 
-// `registry add` maps a reference only when the loop already has a graph, and
-// never creates a runtime file. Repeating it after the first run records it.
 func TestRunsRegistryAddRecordsTheReferenceOnceAGraphExists(t *testing.T) {
 	regDir, entry := clientFixture(t)
 	registration := func() string {
@@ -782,7 +724,6 @@ func TestRunsRegistryAddRecordsTheReferenceOnceAGraphExists(t *testing.T) {
 	if _, err := os.Stat(entry.StateDir); !os.IsNotExist(err) || registration() != recordNotRecorded {
 		t.Fatal("registration before the first run created runtime files or was reported as recorded")
 	}
-	// Runtime files without a graph: a repeated add still writes nothing.
 	if err := control.Save(entry.StateDir, control.File{Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -793,7 +734,6 @@ func TestRunsRegistryAddRecordsTheReferenceOnceAGraphExists(t *testing.T) {
 	if snapshotTree(t, entry.StateDir) != before || registration() != recordNotRecorded {
 		t.Fatal("registry add wrote into a runtime directory that has no graph")
 	}
-	// After the first run the same command records the same reference.
 	runsSync(t, entry.StateDir, false, "start", 1)
 	if registration() != recordNotRecorded {
 		t.Fatal("the reference was recorded without a command that used it")
@@ -809,8 +749,6 @@ func TestRunsRegistryAddRecordsTheReferenceOnceAGraphExists(t *testing.T) {
 	if len(g.Registrations) != 1 || g.Registrations[0].ID != entry.ID || g.Registrations[0].Source != rungraph.SourceRegistryAdd || len(g.Runs) != 1 {
 		t.Fatalf("%#v", g.Registrations)
 	}
-	// Removing and adding again creates a new reference. It is recorded as
-	// its own entry with its own time; the old one stays as history.
 	if code, out, errs := registryRun(t, regDir, "remove", "--id", entry.ID); code != 0 {
 		t.Fatal(out, errs)
 	}
@@ -822,8 +760,6 @@ func TestRunsRegistryAddRecordsTheReferenceOnceAGraphExists(t *testing.T) {
 	if len(f.Entries) != 1 || f.Entries[0].ID == entry.ID || len(g.Registrations) != 2 || g.Registrations[1].ID != f.Entries[0].ID {
 		t.Fatalf("%#v %#v", f.Entries, g.Registrations)
 	}
-	// A control operation through the reference upgrades its label; a later
-	// add does not downgrade it.
 	current := f.Entries[0]
 	if r, code := applyClientHold(context.Background(), regDir, current.ID, "pause"); code != 0 {
 		t.Fatal(code, r)
@@ -832,8 +768,6 @@ func TestRunsRegistryAddRecordsTheReferenceOnceAGraphExists(t *testing.T) {
 	if g, _ = rungraph.Load(entry.StateDir); g.Registrations[0].Source != rungraph.SourceRegistryAdd || g.Registrations[1].Source != rungraph.SourceRegistered {
 		t.Fatalf("%#v", g.Registrations)
 	}
-	// An unusable graph is left alone, and a graph removed after its lock
-	// was created is not recreated.
 	path := filepath.Join(entry.StateDir, rungraph.FileName)
 	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
@@ -862,7 +796,7 @@ func TestRunsShowsRoutineInvocationsAndTriggers(t *testing.T) {
 		t.Fatal(err)
 	}
 	recordRunBoundary(dir, "enable", nightly("inv-1"))
-	recordRunBoundary(dir, "enable", nightly("inv-2")) // a later scheduled enable is a trigger of the open run
+	recordRunBoundary(dir, "enable", nightly("inv-2"))
 	for n := 3; n < 9; n++ {
 		runsUpdate(t, dir, func(g *rungraph.Graph) (bool, error) { return g.Trigger(nightly(fmt.Sprintf("inv-%d", n)), runsAt) })
 	}
@@ -872,7 +806,6 @@ func TestRunsShowsRoutineInvocationsAndTriggers(t *testing.T) {
 		cur.Triggers[0].Ref != "routine:example-scheduler/nightly/inv-2" || cur.Triggers[0].Source != rungraph.SourceExternal || len(r.Loops[0].Recent) != 0 {
 		t.Fatalf("%s", raw)
 	}
-	// routine → its runs, and an invocation → its run and routine, in text.
 	var text, errs bytes.Buffer
 	run(context.Background(), []string{"runs", "--state-dir", dir, "--id", "routine:example-scheduler/nightly", "--limit", "20"}, &text, &errs)
 	for _, want := range []string{"(routine,", "run -> " + cur.ID, "invocation -> routine:example-scheduler/nightly/inv-1", "invocation -> routine:example-scheduler/nightly/inv-8",
@@ -892,8 +825,6 @@ func TestRunsShowsRoutineInvocationsAndTriggers(t *testing.T) {
 
 func childKey(thread string) string { return childKeyOf(thread) }
 
-// runsWait records a check at runsAt that observed the given children, and
-// makes it the last recorded check.
 func runsWait(t *testing.T, dir, listing string, children ...rungraph.Child) {
 	t.Helper()
 	runsClock(t, runsAt.Add(time.Minute))
@@ -932,7 +863,6 @@ func TestRunsBlockerComesOnlyFromACurrentCompleteChildListing(t *testing.T) {
 			t.Fatalf("%+v", got)
 		}
 	}
-	// The run links to the children that hold it, and each links back.
 	_, r, _ := runsExec(t, "--state-dir", dir, "--id", runsID("run_", 2))
 	var blockedBy, listed []string
 	for _, e := range r.Node.Edges {
@@ -958,7 +888,6 @@ func TestRunsBlockerComesOnlyFromACurrentCompleteChildListing(t *testing.T) {
 		}
 	}
 
-	// Only errored children, or none: every child was verified and none holds the run.
 	runsWait(t, dir, rungraph.ListingComplete, rungraph.Child{Key: failed, Status: rungraph.ChildErrored})
 	if b = blocker(); b.Availability != blockerNone || len(b.Children) != 1 || b.Children[0].Holds {
 		t.Fatalf("%+v", b)
@@ -967,12 +896,10 @@ func TestRunsBlockerComesOnlyFromACurrentCompleteChildListing(t *testing.T) {
 	if b = blocker(); b.Availability != blockerNone || len(b.Children) != 0 {
 		t.Fatalf("%+v", b)
 	}
-	// An incomplete listing is unknown and names no child, even a verified one.
 	runsWait(t, dir, rungraph.ListingIncomplete, rungraph.Child{Key: working, Status: rungraph.ChildActive})
 	if b = blocker(); b.Availability != blockerUnknown || b.Reason != "child_listing_incomplete" || len(b.Children) != 0 {
 		t.Fatalf("%+v", b)
 	}
-	// A later check that did not refresh the record leaves it stale: unknown.
 	runsWait(t, dir, rungraph.ListingComplete, rungraph.Child{Key: working, Status: rungraph.ChildActive})
 	for name, later := range map[string]state.File{
 		"a later check":      {LastCheck: &state.Check{At: runsAt.Add(10 * time.Minute)}},
@@ -991,7 +918,6 @@ func TestRunsBlockerComesOnlyFromACurrentCompleteChildListing(t *testing.T) {
 			t.Fatalf("%s: %+v", name, b)
 		}
 	}
-	// A closed run waits on nothing that is recorded.
 	runsSync(t, dir, true, "complete", 0)
 	if b = blocker(); b.Availability != blockerUnknown || b.Reason != "no_open_run" || b.CheckedAt != nil {
 		t.Fatalf("%+v", b)
@@ -1011,9 +937,6 @@ func runsLoopConfig(t *testing.T, name, thread string) string {
 	return path
 }
 
-// Two supervised loops run at once: the parent waits on a child conversation
-// that is itself a registered loop. The reader names that loop's run and chat,
-// and reading it changes nothing in either loop.
 func TestRunsBlockerResolvesToTheBlockingLoopsRunAndChat(t *testing.T) {
 	regDir := filepath.Join(t.TempDir(), "registry")
 	add := func(name, thread string) registry.Entry {
@@ -1036,8 +959,6 @@ func TestRunsBlockerResolvesToTheBlockingLoopsRunAndChat(t *testing.T) {
 		})
 	}
 	parent, child := add("example-parent", "thr_example_parent"), add("example-child", "thr_example_child")
-	// A loop that shares the child's name but supervises another conversation
-	// must never be taken for it.
 	decoy := add("example-child", "thr_example_other")
 	start(parent, "thr_example_parent", 1)
 	start(child, "thr_example_child", 2)
@@ -1072,12 +993,10 @@ func TestRunsBlockerResolvesToTheBlockingLoopsRunAndChat(t *testing.T) {
 			t.Fatalf("%s: %s", name, raw)
 		}
 	}
-	// Following the link: the blocking loop's run and its chat resolve through its own reference.
 	code, r, _ := runsExec(t, "--registry-id", child.ID, "--directory", regDir, "--id", runsID("run_", 2))
 	if code != exitOK || r.Node.Status != rungraph.Found || r.Node.Run.Sessions[0].Ref != "session:bb/thr_example_child" {
 		t.Fatal(code, r.Node)
 	}
-	// Without a registry the child is still shown, but no loop is named.
 	_, r, _ = runsExec(t, "--state-dir", parent.StateDir)
 	if got := r.Loops[0].Blocker.Children[0].Supervised; got != (runsSupervised{Availability: "registry_not_consulted"}) {
 		t.Fatalf("%+v", got)
@@ -1093,8 +1012,6 @@ func TestRunsBlockerResolvesToTheBlockingLoopsRunAndChat(t *testing.T) {
 		t.Fatal("reading a blocker changed a registry or a loop")
 	}
 
-	// The blocking loop has no open run for that conversation: the loop is
-	// named, the run is not.
 	runsSync(t, child.StateDir, true, "complete", 0)
 	_, r, _ = runsExec(t, "--registry-id", parent.ID, "--directory", regDir)
 	for _, c := range r.Loops[0].Blocker.Children {
@@ -1102,7 +1019,6 @@ func TestRunsBlockerResolvesToTheBlockingLoopsRunAndChat(t *testing.T) {
 			t.Fatalf("%+v", c.Supervised)
 		}
 	}
-	// Two registered loops name the same conversation: ambiguous, none picked.
 	add("example-duplicate", "thr_example_child")
 	_, r, _ = runsExec(t, "--registry-id", parent.ID, "--directory", regDir)
 	for _, c := range r.Loops[0].Blocker.Children {
@@ -1110,7 +1026,6 @@ func TestRunsBlockerResolvesToTheBlockingLoopsRunAndChat(t *testing.T) {
 			t.Fatalf("%+v", c.Supervised)
 		}
 	}
-	// A blocking loop whose binding no longer validates is not a match.
 	f, _ := registry.Load(regDir)
 	for _, e := range f.Entries {
 		if e.Loop == "example-duplicate" || e.ID == child.ID {
@@ -1125,8 +1040,6 @@ func TestRunsBlockerResolvesToTheBlockingLoopsRunAndChat(t *testing.T) {
 	}
 }
 
-// The owner is read from the validated claim in control.json. A command run
-// from another conversation is told it is refused; nothing is claimed.
 func TestRunsShowsTheOwningConversationWithoutGrantingControl(t *testing.T) {
 	dir := runsFixture(t)
 	save := func(f control.File) {
@@ -1154,7 +1067,6 @@ func TestRunsShowsTheOwningConversationWithoutGrantingControl(t *testing.T) {
 	if o.Availability != recordRecorded || o.Ref != "session:bb/thr_example_owner" || o.Generation != 3 || o.BlocksCaller || o.Supervised.Availability != "registry_not_consulted" {
 		t.Fatalf("%+v", o)
 	}
-	// Run from another conversation: refused, and the caller is not printed.
 	t.Setenv("BB_THREAD_ID", "thr_example_caller")
 	o, raw := owner()
 	if !o.BlocksCaller || strings.Contains(raw, "thr_example_caller") {
@@ -1169,14 +1081,12 @@ func TestRunsShowsTheOwningConversationWithoutGrantingControl(t *testing.T) {
 	if o, _ = owner(); o.BlocksCaller {
 		t.Fatal("the owner was told it is refused")
 	}
-	// Reading as a non-owner claims nothing and changes nothing.
 	t.Setenv("BB_THREAD_ID", "thr_example_caller")
 	owner("--id", "session:bb/thr_example_a")
 	ctl, _ := control.Load(dir)
 	if snapshotTree(t, dir) != before || ctl.Ownership.ThreadID != "thr_example_owner" || ctl.Ownership.Generation != 3 {
 		t.Fatal("a read changed ownership or runtime records")
 	}
-	// Evidence that does not validate is unknown, never a guess.
 	for name, f := range map[string]control.File{
 		"generation zero":  {Ownership: &control.Ownership{ThreadID: "thr_example_owner"}},
 		"malformed owner":  {Ownership: &control.Ownership{ThreadID: "not a thread", Generation: 1}},
@@ -1189,8 +1099,6 @@ func TestRunsShowsTheOwningConversationWithoutGrantingControl(t *testing.T) {
 	}
 }
 
-// Registered views withhold the owning thread, so the registry selectors show
-// it by key. When the owner is itself a registered loop, that loop is named.
 func TestRunsRegistryViewWithholdsTheOwnerButNamesItsLoop(t *testing.T) {
 	regDir := filepath.Join(t.TempDir(), "registry")
 	var entries []registry.Entry
@@ -1220,22 +1128,16 @@ func TestRunsRegistryViewWithholdsTheOwnerButNamesItsLoop(t *testing.T) {
 		if code != exitOK || o.Ref != "owner:"+childKey("thr_example_owner") || o.Generation != 2 || !o.BlocksCaller || o.Supervised != want {
 			t.Fatalf("%v: %d %+v", args, code, o)
 		}
-		// The caller is never printed. Selecting only the owned loop must not
-		// print the owning thread either; --all also lists the owner's own
-		// loop, whose chat reference is its own to show.
 		if strings.Contains(raw, "thr_example_caller") || (args[0] == "--registry-id" && strings.Contains(raw, "thr_example_owner")) {
 			t.Fatalf("%v: a withheld thread was printed: %s", args, raw)
 		}
 	}
-	// With a configuration selector the owner is shown, as status shows it.
 	_, r, _ := runsExec(t, "--state-dir", owned.StateDir, "--directory", regDir)
 	if o := r.Loops[0].Blocker.Owner; o.Ref != "session:bb/thr_example_owner" || o.Supervised.RegistrationID != owner.ID || o.Supervised.Run != runsID("run_", 7) {
 		t.Fatalf("%+v", o)
 	}
 }
 
-// A listing the loop view does not show as current must not be followable by
-// exact ID either, in any view.
 func TestRunsStaleChildListingIsNotFollowableByID(t *testing.T) {
 	dir := runsFixture(t)
 	key := childKey("thr_child_working")
@@ -1255,7 +1157,6 @@ func TestRunsStaleChildListingIsNotFollowableByID(t *testing.T) {
 	if child, edges := blockedEdges(); child.Status != rungraph.Found || edges != 1 {
 		t.Fatalf("%+v %d", child, edges)
 	}
-	// A held check came later and observed nothing.
 	if err := state.Save(dir, state.File{LastCheck: &state.Check{At: runsAt.Add(30 * time.Second), Reason: "paused"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -1275,8 +1176,6 @@ func TestRunsStaleChildListingIsNotFollowableByID(t *testing.T) {
 	}
 }
 
-// Equal check times are not enough: if checks stop, the listing ages. An old
-// listing is unknown, with its age shown.
 func TestRunsChildListingOlderThanStaleAfterIsUnknown(t *testing.T) {
 	dir := runsFixture(t)
 	key := childKey("thr_child_working")
@@ -1289,7 +1188,7 @@ func TestRunsChildListingOlderThanStaleAfterIsUnknown(t *testing.T) {
 	if b := read(); b.Availability != blockerBlocked || b.Stale || *b.AgeSeconds != 60 {
 		t.Fatalf("%+v", b)
 	}
-	runsClock(t, runsAt.Add(2*time.Hour)) // checks stopped two hours ago
+	runsClock(t, runsAt.Add(2*time.Hour))
 	b := read()
 	if b.Availability != blockerUnknown || b.Reason != "last_check_older_than_stale_after" || !b.Stale || *b.AgeSeconds != 7200 || len(b.Children) != 0 {
 		t.Fatalf("%+v", b)
@@ -1302,7 +1201,6 @@ func TestRunsChildListingOlderThanStaleAfterIsUnknown(t *testing.T) {
 	if !strings.Contains(text.String(), "waiting on: unknown (last_check_older_than_stale_after)") || !strings.Contains(text.String(), "2h0m0s ago (stale)") {
 		t.Fatal(text.String())
 	}
-	// A longer threshold, for a slower scheduler, accepts it.
 	if b = read("--stale-after", "3h"); b.Availability != blockerBlocked || b.Stale {
 		t.Fatalf("%+v", b)
 	}
@@ -1312,8 +1210,6 @@ func TestRunsChildListingOlderThanStaleAfterIsUnknown(t *testing.T) {
 	}
 }
 
-// A child is said to hold the run only when child work is what the last check
-// recorded. With a stop requested, the same children are listed, not blocking.
 func TestRunsChildrenHoldTheRunOnlyWhenTheCheckSaidSo(t *testing.T) {
 	dir := runsFixture(t)
 	key := childKey("thr_child_working")
@@ -1346,9 +1242,6 @@ func TestRunsChildrenHoldTheRunOnlyWhenTheCheckSaidSo(t *testing.T) {
 	}
 }
 
-// A stuck child puts the loop on an awaiting-user hold, and held checks stop
-// observing. The last verified listing stays visible, labelled with the hold
-// and its age, instead of vanishing after one check.
 func TestRunsKeepsTheStuckChildVisibleDuringItsHold(t *testing.T) {
 	dir := runsFixture(t)
 	stuck, working := childKey("thr_child_stuck"), childKey("thr_child_working")
@@ -1377,16 +1270,12 @@ func TestRunsKeepsTheStuckChildVisibleDuringItsHold(t *testing.T) {
 	if !strings.Contains(text.String(), "waiting on: held (awaiting_user_hold") || !strings.Contains(text.String(), "26h0m0s ago (stale)") {
 		t.Fatal(text.String())
 	}
-	// Once the hold is cleared, or if no child was stuck, the old listing is
-	// not presented: a later check has not refreshed it.
 	if err := control.Save(dir, control.File{Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	if _, r, _ = runsExec(t, "--state-dir", dir); r.Loops[0].Blocker.Availability != blockerUnknown || r.Loops[0].Blocker.Reason != "not_refreshed_by_the_last_check" {
 		t.Fatalf("%+v", r.Loops[0].Blocker)
 	}
-	// A hold with no stuck child keeps the listing too, but as the last
-	// listing before the hold: no child is said to hold the run.
 	runsWait(t, dir, rungraph.ListingComplete, rungraph.Child{Key: working, Status: rungraph.ChildActive})
 	held()
 	if _, r, _ = runsExec(t, "--state-dir", dir); r.Loops[0].Blocker.Availability != blockerBeforeHold || len(r.Loops[0].Blocker.Children) != 1 || r.Loops[0].Blocker.Children[0].Holds {
@@ -1394,9 +1283,6 @@ func TestRunsKeepsTheStuckChildVisibleDuringItsHold(t *testing.T) {
 	}
 }
 
-// A loop held or paused for another reason, such as a command, keeps the last
-// complete listing of the same run, marked as from before the hold. Without a
-// complete listing, or once the hold is lifted, nothing is listed.
 func TestRunsKeepsTheLastListingBeforeAHoldOrPause(t *testing.T) {
 	working := childKey("thr_child_working")
 	for name, c := range map[string]struct {
@@ -1440,10 +1326,8 @@ func TestRunsKeepsTheLastListingBeforeAHoldOrPause(t *testing.T) {
 	}
 }
 
-// A loop is never reported as its own blocker, whichever way it is selected,
-// and an unreadable registry is an error, not "nothing registered".
 func TestRunsNeverNamesTheLoopItselfAndRejectsAnUnreadableRegistry(t *testing.T) {
-	regDir, entry := clientFixture(t) // its configuration uses a relative state_dir
+	regDir, entry := clientFixture(t)
 	if err := control.Save(entry.StateDir, control.File{Enabled: true, Ownership: &control.Ownership{ThreadID: "thr_example", Generation: 1}}); err != nil {
 		t.Fatal(err)
 	}
@@ -1459,7 +1343,6 @@ func TestRunsNeverNamesTheLoopItselfAndRejectsAnUnreadableRegistry(t *testing.T)
 			t.Fatalf("%s: %d %s", name, code, raw)
 		}
 	}
-	// A registry file that cannot be read stops the command.
 	if err := os.WriteFile(filepath.Join(regDir, registry.FileName), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1471,13 +1354,8 @@ func TestRunsNeverNamesTheLoopItselfAndRejectsAnUnreadableRegistry(t *testing.T)
 	}
 }
 
-// A loop registered before its first run surfaces its registry reference
-// explicitly as registered with no run yet across registry and -c views, and
-// start --routine automatically links the registration once the first run opens.
 func TestRunsDistinguishesRegisteredBeforeFirstRunFromMissingAndUnknown(t *testing.T) {
 	regDir, entry := clientFixture(t)
-	// Before first run: --registry-id, --all, and -c --directory distinguish
-	// registered_no_run_yet without creating runtime files or fabricating runs.
 	for name, args := range map[string][]string{
 		"registry-id":   {"--registry-id", entry.ID, "--directory", regDir},
 		"all":           {"--all", "--directory", regDir},
@@ -1509,7 +1387,6 @@ func TestRunsDistinguishesRegisteredBeforeFirstRunFromMissingAndUnknown(t *testi
 			}
 		})
 	}
-	// Unknown IDs carry no registration reason.
 	if _, r, _ := runsExec(t, "--registry-id", entry.ID, "--directory", regDir, "--id", runsID("run_", 9)); r.Node.Status != rungraph.NotRecorded || r.Node.Reason != "" {
 		t.Fatalf("unknown ref reason: %+v", r.Node)
 	}
@@ -1517,7 +1394,6 @@ func TestRunsDistinguishesRegisteredBeforeFirstRunFromMissingAndUnknown(t *testi
 		t.Fatal("runs before first run created runtime files")
 	}
 
-	// Opening a run outside registry publication leaves not_recorded_in_graph distinct.
 	if err := control.Save(entry.StateDir, control.File{Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -1529,7 +1405,6 @@ func TestRunsDistinguishesRegisteredBeforeFirstRunFromMissingAndUnknown(t *testi
 
 func TestRunsLockInspectionIsRedactedAndReadOnly(t *testing.T) {
 	dir := runsFixture(t)
-	// Old or arbitrary bytes cannot establish a holder identity or a run link.
 	if err := os.WriteFile(filepath.Join(dir, "tick.lock"), []byte("PRIVATE-LOCK /private/example https://example.com/secret"), 0600); err != nil {
 		t.Fatal(err)
 	}

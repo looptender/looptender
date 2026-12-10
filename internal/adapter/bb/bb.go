@@ -1,4 +1,3 @@
-// Package bb supervises a BB thread through the bb CLI's JSON output.
 package bb
 
 import (
@@ -20,58 +19,34 @@ import (
 	"github.com/looptender/looptender/internal/evidence"
 )
 
-// Adapter drives one BB thread.
 type Adapter struct {
-	cfg       config.BB
-	stateDir  string // where bb-cursor.json lives; empty keeps it in memory
-	lanePages int    // pages of a lane's log one inspection reads; 0 is lanePages
-	// lanesFile, when set, is where lane summaries are kept in place of
-	// bb-lanes.json in stateDir.
-	lanesFile string
-	mem       *Cursor // last cursor, for adapters without a state dir
-	Timeout   time.Duration
-	// run and now are swapped in tests.
-	run func(ctx context.Context, stdin string, args ...string) ([]byte, error)
-	now func() time.Time
-	// activeChildIDs is the verified active children of the last childWork
-	// call, kept beside its count for the run graph.
+	cfg            config.BB
+	stateDir       string
+	lanePages      int
+	lanesFile      string
+	mem            *Cursor
+	Timeout        time.Duration
+	run            func(ctx context.Context, stdin string, args ...string) ([]byte, error)
+	now            func() time.Time
 	activeChildIDs []string
 	directChildren *decide.DirectChildren
-	// childTitles is the title field of each verified direct child's show
-	// reply in the last childWork, by ID, for display only.
-	childTitles map[string]string
-	// turnEndedAt is the latest turn's end as the last Observe's log scan
-	// found it; zero when unknown. For adapter.TurnEndReader only.
-	turnEndedAt time.Time
-	// childProviders is the providerId field of each verified direct child's
-	// show reply in the last childWork, by ID ("" when not reported), for
-	// the lane model record only.
+	childTitles    map[string]string
+	turnEndedAt    time.Time
 	childProviders map[string]string
-	// lanes is the lane log summaries, loaded once per adapter.
-	lanes map[string]laneSummary
-	// laneKey is the secret that salts lane hashes in bb-lanes.json.
-	laneKey []byte
-	// cliPath is the absolute path of the bb executable this adapter last
-	// started: where the system found the configured command.
-	cliPath string
-	// hostID is the thread environment's hostId captured by Observe, when safe.
-	hostID string
-	// signalExits counts Unix signal exits outside adapter timeout/cancellation.
-	signalExits int
-	// execMu guards cliPath and signalExits: status reads may run while a
-	// send is in progress.
-	execMu sync.Mutex
+	lanes          map[string]laneSummary
+	laneKey        []byte
+	cliPath        string
+	hostID         string
+	signalExits    int
+	execMu         sync.Mutex
 }
 
-// CLIPath implements adapter.CLIPather: the absolute path of the bb
-// executable this adapter last started, or "" before it started one.
 func (a *Adapter) CLIPath() string {
 	a.execMu.Lock()
 	defer a.execMu.Unlock()
 	return a.cliPath
 }
 
-// New returns an adapter for the thread.
 func New(cfg config.BB) *Adapter {
 	if cfg.CLI == "" {
 		cfg.CLI = config.DefaultBBCLI
@@ -81,24 +56,19 @@ func New(cfg config.BB) *Adapter {
 	return a
 }
 
-// NewWithRunner is New with bb run by run instead of the CLI: for fixtures
-// and for commands that bring their own bb runner.
 func NewWithRunner(cfg config.BB, run func(ctx context.Context, stdin string, args ...string) ([]byte, error)) *Adapter {
 	a := New(cfg)
 	a.run = run
 	return a
 }
 
-// WithStateDir keeps the log cursor in dir so later ticks read only new events.
 func (a *Adapter) WithStateDir(dir string) *Adapter {
 	a.stateDir = dir
 	return a
 }
 
-// Name implements adapter.Adapter.
 func (a *Adapter) Name() string { return "bb" }
 
-// ConversationKey implements adapter.ConversationKeyer: the configured thread.
 func (a *Adapter) ConversationKey() (string, bool) { return a.cfg.Thread, a.cfg.Thread != "" }
 
 type envelope struct {
@@ -122,8 +92,6 @@ type showResponse struct {
 	} `json:"environment"`
 }
 
-// Observe reads `bb thread show --json`, then the newest log events for
-// structured error and rate-limit information. Message text is never read.
 func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 	unknown := decide.Observation{State: decide.Unknown}
 	out, err := a.run(ctx, "", "thread", "show", a.cfg.Thread, "--json")
@@ -164,7 +132,7 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 		if obs.State == decide.Error {
 			obs.ErrorClass = decide.ErrUnknown
 		}
-		return obs, nil // Child input already requires a hold; no parent log needed.
+		return obs, nil
 	}
 	sig := a.signals(ctx)
 	a.turnEndedAt = time.Time{}
@@ -179,8 +147,6 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 	} else if !sig.ok {
 		obs.Evidence = evidence.Clean(evidence.Detail{})
 	}
-	// A pending permission prompt, question, or form means the thread is
-	// waiting on a person, whatever its status says.
 	if obs.State != decide.Stopping {
 		obs.AwaitingInput = a.pendingInteraction(ctx, sig)
 	}
@@ -190,15 +156,9 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 	}
 	if obs.State == decide.Active || obs.State == decide.Error {
 		obs.Retrying = sig.ok && sig.willRetry
-		// A notice counts only while there is fresh structured evidence behind
-		// it, so a provider that stopped retrying without saying so cannot hold
-		// the loop forever. See retryExpired.
 		if obs.Retrying && a.retryExpired(obs.State, sig) {
 			obs.Retrying, obs.RetryExpired = false, true
 		}
-		// A fresh notice on an errored thread is still dropped at once when
-		// BB's retry plugin says it will not retry this failure. Nothing is
-		// running on an errored thread, so no later notice can revive it.
 		if obs.Retrying && obs.State == decide.Error && decide.RetryNoticeDead(a.retryService(ctx, a.cfg.Thread, sig.turnStartedMs, sig.turnRequestKey)) {
 			obs.Retrying, obs.RetryExpired, obs.RetryDeclined = false, true, true
 		}
@@ -207,7 +167,6 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 		}
 	}
 	if obs.State == decide.Active && sig.ok && sig.turnStartSeq > 0 {
-		// The log sequence number is per thread: the thread is part of the ID.
 		obs.Turn = &decide.TurnActivity{ID: fmt.Sprintf("%s/bb-turn-%d", a.cfg.Thread, sig.turnStartSeq), LastActivityAt: sig.lastEventAt, ToolsRunning: sig.toolsRunning}
 	}
 	obs.TurnUnknown = obs.State == decide.Active && !sig.ok
@@ -217,13 +176,10 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 	if obs.State == decide.Error {
 		obs.ErrorClass = sig.class
 		if sig.ok && sig.turnStartSeq > 0 {
-			// The log sequence number is per thread: the thread is part of it.
 			obs.ErrorTurn = fmt.Sprintf("%s/bb-turn-%d", a.cfg.Thread, sig.turnStartSeq)
 			obs.ErrorTurnOutput = sig.turnOutput
 		}
 	}
-	// A blocked subscription window on an idle thread means the next turn
-	// would fail; treat it as a rate-limit error so it is handled the same way.
 	if sig.blocked && sig.resetsAt.After(a.now()) {
 		if obs.State == decide.Idle {
 			obs.State = decide.Error
@@ -242,30 +198,8 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 	return obs, nil
 }
 
-// DefaultRetrySignalTTL is how long a willRetry notice counts as a live retry
-// without newer evidence. It bounds silence, not the length of a retry: each
-// failed attempt of a genuine retry logs a newer notice and restarts the
-// interval. A retry that BB's retry plugin has scheduled does not depend on
-// it: that retry is a queued message, counted in queuedMessageCount, and an
-// errored thread with queued messages is left alone by the decision engine.
-// See docs/operations.md "Stale retry notices".
 const DefaultRetrySignalTTL = 15 * time.Minute
 
-// retryExpired reports whether a retry notice has gone stale at check time.
-//
-//   - Errored thread: nothing is running, so only the newest notice counts.
-//   - Active thread: any newer provider or system event in the thread log
-//     (tool output, another notice) shows the turn is still alive, so the
-//     notice expires only after the log has been silent for the interval.
-//     Requested input, including this supervisor's own nudges, is not thread
-//     activity.
-//   - Rate-limit notice with a structured reset: the interval starts at the
-//     reset, not at the notice. Only a notice that is itself classified as a
-//     rate limit qualifies: the last blocked window stays in the summary
-//     across turns and must not lend its reset to a later network error.
-//
-// Evidence with no usable time cannot be shown to be fresh. A local clock
-// that moved backwards yields a negative age, which counts as fresh.
 func (a *Adapter) retryExpired(state decide.State, sig signals) bool {
 	ttl := a.cfg.RetrySignalTTL.Duration
 	if ttl <= 0 {
@@ -281,55 +215,39 @@ func (a *Adapter) retryExpired(state decide.State, sig signals) bool {
 	return at.IsZero() || a.now().Sub(at) > ttl
 }
 
-// CheckAt fixes the time this adapter compares event and reset times against,
-// so one check uses one clock for its observation and its decision.
 func (a *Adapter) CheckAt(t time.Time) { a.now = func() time.Time { return t } }
 
-// LastTurnEndedAt implements adapter.TurnEndReader: the time BB gave the
-// supervised thread's latest turn/completed event, as the last Observe read
-// it. Not known when that Observe did not scan the log, when no turn has
-// completed since the log summary began, when the event carried no usable
-// time or one after the scan, or when a turn has started since.
 func (a *Adapter) LastTurnEndedAt() (time.Time, bool) {
 	return a.turnEndedAt, !a.turnEndedAt.IsZero()
 }
 
 type signals struct {
-	turnEndedAt  time.Time // bounded time of the latest turn/completed, zero when a turn has started since
-	retryAt      time.Time // bounded time of the newest retry notice
-	lastEventAt  time.Time // bounded time of the newest event of any kind
-	evidence     evidence.Detail
-	hasError     bool
-	class        decide.ErrorClass
-	willRetry    bool
-	retryUnknown bool
-	blocked      bool
-	resetsAt     time.Time
-	window       decide.LimitWindow
-	model        string
-	pending      bool
-	ok           bool
-	// turnStartedMs is BB's time of the latest turn start, or 0 when unknown.
-	turnStartedMs int64
-	// turnRequestKey is the hash of the latest turn request's requestId, or
-	// "" when unknown.
-	turnRequestKey string
-	turnStartSeq   int64
-	// turnOutput: the turn named by turnStartSeq produced agent output.
-	turnOutput   bool
-	toolsRunning bool
-	fallbackSeq  int64
-	childOutcome int64
-	turnRequests int64
-	turnStarts   int64
-	// completedNotices counts the child outcome notices in which every lane
-	// completed; childOutcome is then the latest notice that is not one.
+	turnEndedAt      time.Time
+	retryAt          time.Time
+	lastEventAt      time.Time
+	evidence         evidence.Detail
+	hasError         bool
+	class            decide.ErrorClass
+	willRetry        bool
+	retryUnknown     bool
+	blocked          bool
+	resetsAt         time.Time
+	window           decide.LimitWindow
+	model            string
+	pending          bool
+	ok               bool
+	turnStartedMs    int64
+	turnRequestKey   string
+	turnStartSeq     int64
+	turnOutput       bool
+	toolsRunning     bool
+	fallbackSeq      int64
+	childOutcome     int64
+	turnRequests     int64
+	turnStarts       int64
 	completedNotices int64
 }
 
-// signals reads the thread's new log events and returns the current error,
-// rate-limit, and interaction picture. Only errors since the latest turn
-// started count, so a stale error from an earlier turn is ignored.
 func (a *Adapter) signals(ctx context.Context) signals {
 	c, ok := a.scan(ctx)
 	s := signals{class: decide.ErrUnknown, ok: ok, blocked: c.Blocked, resetsAt: c.ResetsAt, window: c.Window, model: c.Model, pending: len(c.Pending) > 0, lastEventAt: c.LastEventAt, turnEndedAt: c.TurnEndedAt, turnStartedMs: c.TurnStartedMs, turnRequestKey: c.TurnRequestKey,
@@ -351,9 +269,6 @@ func (a *Adapter) signals(ctx context.Context) signals {
 	return s
 }
 
-// rateLimits reads a provider/rateLimits/updated event: whether the account
-// is blocked, when the latest blocked window resets, and which window that
-// is, with the provider's reason for reaching it.
 func rateLimits(raw json.RawMessage) (bool, time.Time, decide.LimitWindow) {
 	var d struct {
 		RateLimits struct {
@@ -392,14 +307,8 @@ func httpCode(p *int) string {
 	return fmt.Sprint(*p)
 }
 
-// firstKnown classifies an error from its structured fields: a refusal or
-// restriction in any of them wins, otherwise the first known class.
 func firstKnown(codes ...string) decide.ErrorClass { return adapter.Classify(codes...) }
 
-// pendingInteraction reports whether the thread has an unresolved
-// interaction. It reads `bb thread interactions list --json`; if that fails
-// it uses the interaction lifecycle events summarised by the log cursor.
-// Only the structured status field is read, never the interaction's text.
 func (a *Adapter) pendingInteraction(ctx context.Context, sig signals) bool {
 	if out, err := a.run(ctx, "", "thread", "interactions", "list", a.cfg.Thread, "--json"); err == nil {
 		var items []struct {
@@ -417,39 +326,20 @@ func (a *Adapter) pendingInteraction(ctx context.Context, sig signals) bool {
 	return sig.pending
 }
 
-// Send implements adapter.Adapter via `bb thread tell`.
 func (a *Adapter) Send(ctx context.Context, prompt string, mode adapter.Mode) error {
 	return a.call(ctx, prompt, "thread", "tell", a.cfg.Thread, "--message-file", "-", "--mode", string(mode), "--json")
 }
 
-// Stop implements adapter.Adapter via `bb thread stop`.
 func (a *Adapter) Stop(ctx context.Context) error {
 	return a.call(ctx, "", "thread", "stop", a.cfg.Thread, "--json")
 }
 
-// retryReason is shown by BB on a queued retry row. It is fixed text; nothing
-// from the task or the loop is sent with a retry.
 const retryReason = "keepgoing: recover the failed turn"
 
-// RetryFailedTurn implements adapter.TurnRetrier via `bb thread retry`, which
-// re-submits the failed turn by reference: no new user message, and an
-// attempt number that increments. Only the JSON result on stdout is read.
-//
-//	{"ok":true,"delivery":"sent"|"queued","attempt":N,...}
-//	{"ok":false,"error":{"code":"no_failed_turn"|"retry_already_queued"|...}}
-//
-// BB applies no age limit: a failed turn stays retryable for as long as the
-// thread is in error and its last turn request is stored. When the provider
-// had already accepted that turn's input, BB continues it with a short nudge
-// of its own instead of sending the input twice.
-//
-// Any other code, delivery or shape is an error: the caller must not treat an
-// unreadable result as permission to send a prompt.
 func (a *Adapter) RetryFailedTurn(ctx context.Context) (adapter.TurnRetry, error) {
 	return a.retryThread(ctx, a.cfg.Thread)
 }
 
-// retryThread runs `bb thread retry` for one thread and reads its result.
 func (a *Adapter) retryThread(ctx context.Context, thread string) (adapter.TurnRetry, error) {
 	out, runErr := a.run(ctx, "", "thread", "retry", thread, "--reason", retryReason, "--json")
 	var res struct {
@@ -486,18 +376,11 @@ func (a *Adapter) retryThread(ctx context.Context, thread string) (adapter.TurnR
 	case "retry_already_queued":
 		return adapter.TurnRetry{Outcome: adapter.TurnRetryAlreadyQueued}, nil
 	case "unknown_command":
-		// A BB release without `thread retry`: recover as before it existed.
 		return adapter.TurnRetry{}, adapter.ErrUnsupported{Op: "turn retry"}
 	}
-	// Only a short code token is kept; BB's message may hold prose and is dropped.
 	return adapter.TurnRetry{}, fmt.Errorf("bb thread retry: refused (%s)", codeToken(code))
 }
 
-// StillFailed implements adapter.TurnRetrier with one `bb thread show`. BB
-// answers no_failed_turn both for a thread that failed before it dispatched a
-// turn and for one that is no longer in error, for example because BB's own
-// retry or a person restarted it a moment earlier. Only the first may be
-// prompted; a prompt sent in auto mode to the second would steer a live turn.
 func (a *Adapter) StillFailed(ctx context.Context) (bool, error) {
 	out, err := a.run(ctx, "", "thread", "show", a.cfg.Thread, "--json")
 	if code, ok := envelopeError(out); ok {
@@ -514,7 +397,6 @@ func (a *Adapter) StillFailed(ctx context.Context) (bool, error) {
 	return adapter.ParseState(t.Status) == decide.Error && t.Queued == 0 && t.ArchivedAt == nil && t.DeletedAt == nil, nil
 }
 
-// codeToken keeps a code that looks like one and replaces anything else.
 func codeToken(code string) string {
 	if code == "" || len(code) > 48 {
 		return "unknown"
@@ -527,8 +409,6 @@ func codeToken(code string) string {
 	return code
 }
 
-// Activate applies the configured model and reasoning level before the
-// first message after a handoff.
 func (a *Adapter) Activate(ctx context.Context) error {
 	if a.cfg.Model == "" && a.cfg.Reasoning == "" {
 		return nil
@@ -543,8 +423,6 @@ func (a *Adapter) Activate(ctx context.Context) error {
 	return a.call(ctx, "", args...)
 }
 
-// SetModel changes the conversation's model for its next turn (bb thread
-// update --model). It sends no text.
 func (a *Adapter) SetModel(ctx context.Context, model string) error {
 	return a.call(ctx, "", "thread", "update", a.cfg.Thread, "--json", "--model", model)
 }
@@ -581,14 +459,9 @@ func (a *Adapter) exec(ctx context.Context, stdin string, args ...string) ([]byt
 	}
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
-	// A killed bb whose children still hold its output must not hold the
-	// check open past the timeout.
 	cmd.WaitDelay = 2 * time.Second
-	// Only the JSON envelope on stdout is trusted; stderr may hold prose.
 	err := cmd.Run()
 	if cmd.Process != nil {
-		// It started: cmd.Path is the executable the system resolved. A
-		// structural fact about this machine, nothing read from its output.
 		if p, perr := filepath.Abs(cmd.Path); perr == nil {
 			a.execMu.Lock()
 			a.cliPath = p
@@ -597,30 +470,18 @@ func (a *Adapter) exec(ctx context.Context, stdin string, args ...string) ([]byt
 	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == -1 && ctx.Err() == nil {
-		// Unix signal termination outside this adapter's timeout/cancellation.
-		// This includes self-signals and crashes; source and cause are unknown.
-		// Go does not report Windows exits this way.
 		a.execMu.Lock()
 		a.signalExits++
 		a.execMu.Unlock()
 	}
 	if err != nil && ctx.Err() != nil {
-		// Stopped at the limit: whatever it printed, the command did not end
-		// on its own.
 		err = fmt.Errorf("%w: %w", errStopped, err)
 	}
 	return stdout.Bytes(), err
 }
 
-// threadIdentityVar is the variable bb reads to say which BB thread a command
-// comes from.
 const threadIdentityVar = "BB_THREAD_ID"
 
-// sendEnv is the environment of a message looptender sends: the supervisor's
-// own, without a BB thread identity. A supervisor started by hand inside a BB
-// thread inherits that thread's ID, and BB would show every wake as sent by
-// that thread, which did not write it. A service-started supervisor already
-// runs without one. Names are matched in any letter case, as Windows does.
 func sendEnv(environ []string) []string {
 	env := make([]string, 0, len(environ))
 	for _, kv := range environ {
@@ -631,18 +492,12 @@ func sendEnv(environ []string) []string {
 	return env
 }
 
-// SignalExits implements adapter.SignalExitReporter: the cumulative count
-// for this adapter, not a count scoped to a check or an observation.
 func (a *Adapter) SignalExits() int {
 	a.execMu.Lock()
 	defer a.execMu.Unlock()
 	return a.signalExits
 }
 
-// errStopped marks a bb command that was killed at its time limit or because
-// the check was cancelled.
 var errStopped = errors.New("bb command stopped before it finished")
 
-// ObservedThread is the thread Observe reads, for the display-only title
-// record (state.NoteThreadTitle).
 func (a *Adapter) ObservedThread() string { return a.cfg.Thread }

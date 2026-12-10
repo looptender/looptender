@@ -70,9 +70,6 @@ func TestParseRejects(t *testing.T) {
 	}
 }
 
-// A refusal or a restriction is a class an adapter may report, and one a loop
-// can never fail over on: the configuration says why instead of treating it
-// as a misspelled class.
 func TestDeclinedClassesAreReportableButNeverFailoverClasses(t *testing.T) {
 	for _, class := range []string{"restricted", "refused"} {
 		_, err := Parse([]byte(valid + "  errors:\n    failover_on: [rate_limit, " + class + "]\n"))
@@ -130,7 +127,6 @@ loop:
   fallbacks: fallbacks.yaml
   yield: {busy_command: [../busy.sh]}
 `)
-	// Load through a relative path, as `keepgoing tick` does by default.
 	wd, _ := os.Getwd()
 	t.Cleanup(func() { os.Chdir(wd) })
 	os.Chdir(dir)
@@ -193,7 +189,6 @@ func TestSwitchBackReturnDefaultsAndValidation(t *testing.T) {
 	if sb.RetryMax.Duration != 4*time.Hour || sb.MinOnRoute.Duration != 30*time.Minute || sb.MaxProbesPerDay != 12 || sb.Early {
 		t.Errorf("defaults: %+v", sb)
 	}
-	// An unset cap is never below a longer first wait.
 	cfg, err = Parse([]byte(base + "  switch_back: {enabled: true, retry_every: 6h}\n"))
 	if err != nil || cfg.Loop.SwitchBack.RetryMax.Duration != 6*time.Hour {
 		t.Errorf("retry_max follows retry_every: %v %+v", err, cfg)
@@ -223,15 +218,14 @@ func TestLimitWaitReportDefaultsAndSubscription(t *testing.T) {
 	if cfg.Loop.Errors.ReportWaitAfter.Duration != 6*time.Hour {
 		t.Errorf("report_wait_after default = %v", cfg.Loop.Errors.ReportWaitAfter)
 	}
-	// No report section: nothing is subscribed.
 	if cfg.Loop.Report.ReportsEvent("limit_wait") {
 		t.Error("limit_wait subscribed without a report section")
 	}
 	for src, want := range map[string]bool{
-		"  report: {url_env: KG_URL, secret_env: KG_SECRET}\n":                              true, // default events
+		"  report: {url_env: KG_URL, secret_env: KG_SECRET}\n":                              true,
 		"  report: {url_env: KG_URL, secret_env: KG_SECRET, events: [all]}\n":               true,
 		"  report: {url_env: KG_URL, secret_env: KG_SECRET, events: [limit_wait]}\n":        true,
-		"  report: {url_env: KG_URL, secret_env: KG_SECRET, events: [await_user, stop]}\n":  false, // an explicit list must name it
+		"  report: {url_env: KG_URL, secret_env: KG_SECRET, events: [await_user, stop]}\n":  false,
 		"  report: {url_env: KG_URL, secret_env: KG_SECRET, events: [handoff, complete]}\n": false,
 	} {
 		cfg, err := Parse([]byte(valid + src))
@@ -251,9 +245,6 @@ func TestLimitWaitReportDefaultsAndSubscription(t *testing.T) {
 	}
 }
 
-// child_error is in the default event list. A loop with a report section and
-// no events list therefore receives it; an explicit list is unchanged and
-// must name it.
 func TestChildErrorReportSubscription(t *testing.T) {
 	if !contains(ReportEvents, "child_error") || !contains(DefaultReportEvents, "child_error") {
 		t.Fatal("child_error is not a default report event")
@@ -263,11 +254,11 @@ func TestChildErrorReportSubscription(t *testing.T) {
 		t.Fatalf("subscribed without a report section: %v", err)
 	}
 	for src, want := range map[string]bool{
-		"  report: {url_env: KG_URL, secret_env: KG_SECRET}\n":                              true, // default events
-		"  report: {url_env: KG_URL, secret_env: KG_SECRET, events: []}\n":                  true, // empty means default
+		"  report: {url_env: KG_URL, secret_env: KG_SECRET}\n":                              true,
+		"  report: {url_env: KG_URL, secret_env: KG_SECRET, events: []}\n":                  true,
 		"  report: {url_env: KG_URL, secret_env: KG_SECRET, events: [all]}\n":               true,
 		"  report: {url_env: KG_URL, secret_env: KG_SECRET, events: [child_error]}\n":       true,
-		"  report: {url_env: KG_URL, secret_env: KG_SECRET, events: [await_user, stop]}\n":  false, // an explicit list must name it
+		"  report: {url_env: KG_URL, secret_env: KG_SECRET, events: [await_user, stop]}\n":  false,
 		"  report: {url_env: KG_URL, secret_env: KG_SECRET, events: [limit_wait, error]}\n": false,
 		"  report: {url_env: KG_URL, secret_env: KG_SECRET, events: [handoff, complete]}\n": false,
 	} {
@@ -284,8 +275,6 @@ func TestChildErrorReportSubscription(t *testing.T) {
 	}
 }
 
-// A fallback candidate may start a new BB thread at handoff instead of
-// naming one. The primary may not, and existing configurations are unchanged.
 func TestNewThreadCandidateConfig(t *testing.T) {
 	cfg, err := Parse([]byte(valid))
 	if err != nil || cfg.Loop.Limits.MaxNewThreads != DefaultMaxNewThreads || len(cfg.Loop.Limits.Configured()) != 0 {
@@ -329,11 +318,9 @@ func TestNewThreadCandidateConfig(t *testing.T) {
 	if got := agent(BB{NewThread: true, Model: "example-model"}, "codex").Describe(); !strings.Contains(got, "new thread") {
 		t.Errorf("describe %q", got)
 	}
-	// The permission mode is never left to BB: unset means the most restrictive.
 	if (BB{NewThread: true}).NewThreadPermission() != "accept-edits" || (BB{NewThread: true, PermissionMode: "auto"}).NewThreadPermission() != "auto" {
 		t.Error("permission default")
 	}
-	// The primary needs an existing thread.
 	primary := strings.Replace(valid, "thread: thr_example123", "new_thread: true", 1)
 	if primary == valid {
 		t.Fatal("fixture changed")
@@ -343,8 +330,6 @@ func TestNewThreadCandidateConfig(t *testing.T) {
 	}
 }
 
-// hung_turn is a known event but not a default one: a loop receives it only
-// by naming it, or all, in report.events.
 func TestHungTurnReportIsOptIn(t *testing.T) {
 	if !contains(ReportEvents, "hung_turn") || contains(DefaultReportEvents, "hung_turn") {
 		t.Fatal("hung_turn must be a known event and not a default one")
@@ -354,15 +339,12 @@ func TestHungTurnReportIsOptIn(t *testing.T) {
 	}
 }
 
-// check_gap is a known event, and opt-in: not in the default list.
 func TestCheckGapReportIsOptIn(t *testing.T) {
 	if !contains(ReportEvents, "check_gap") || contains(DefaultReportEvents, "check_gap") {
 		t.Fatal("check_gap must be a known event and not a default one")
 	}
 }
 
-// The no-progress flag's thresholds: unset is the default, 0 is off, and
-// both are read as written.
 func TestNoProgressFlagThresholds(t *testing.T) {
 	cfg, err := Parse([]byte(valid))
 	if err != nil || cfg.Loop.Progress.SendsFlag() != DefaultFlagAfterSends || cfg.Loop.Progress.ErrorsFlag() != DefaultFlagAfterErrors {
@@ -374,8 +356,6 @@ func TestNoProgressFlagThresholds(t *testing.T) {
 	}
 }
 
-// A report with no names of its own reads the current variable names; the
-// sender also reads their earlier names. Names the file gives are kept.
 func TestReportVariableNameDefaults(t *testing.T) {
 	cfg, err := Parse([]byte(valid + "  report: {}\n"))
 	if err != nil {

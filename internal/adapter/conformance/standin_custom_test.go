@@ -6,28 +6,11 @@ import (
 	"os"
 )
 
-// The documented interface of a fictional agent.
-// customDefinitionYAML in custom_test.go is written from it alone, and
-// standInExampleAgent plays it:
-//
-//	example-agent run --json [--session ID]
-//	    Reads the prompt on standard input and prints JSON lines. The last
-//	    line of type "result" has "status" (ok, failed or needs_input),
-//	    "session", and on failure "error" with a "code".
-//	    Exits 0 when ok, 1 when failed, 2 when it needs input.
-//	example-agent limits --json
-//	    Prints {"blocked": bool}.
-//
-// The codes it documents: quota_exceeded, unauthorized, overloaded.
-
-// standInExampleLimits answers the limits command. It never reports a block,
-// so an unclassified failure stays unknown.
 func standInExampleLimits() int {
 	fmt.Println(`{"blocked":false}`)
 	return 0
 }
 
-// standInExampleAgent plays `example-agent run --json`.
 func standInExampleAgent(dir string, situation Situation, args []string, generation string) int {
 	session := ""
 	for i, a := range args {

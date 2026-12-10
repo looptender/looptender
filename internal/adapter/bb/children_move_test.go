@@ -25,6 +25,8 @@ func TestListChildrenReadsIDsAndArchivedOnly(t *testing.T) {
 		{"none", `[]`, false, []ListedChild{}, false},
 		{"archived and deleted marked", `[{"id":"thr_a"},{"id":"thr_b","archivedAt":1},{"id":"thr_c","deletedAt":2},{"id":"thr_a"}]`, false,
 			[]ListedChild{{ID: "thr_a"}, {ID: "thr_b", Archived: true}, {ID: "thr_c", Archived: true}}, false},
+		{"status preserved", `[{"id":"thr_a","status":"idle"},{"id":"thr_b","status":"error"},{"id":"thr_c","status":"active"}]`, false,
+			[]ListedChild{{ID: "thr_a", Status: "idle"}, {ID: "thr_b", Status: "error"}, {ID: "thr_c", Status: "active"}}, false},
 		{"the parent itself is not a child", `[{"id":"thr_parent"}]`, false, nil, true},
 		{"unusable id", `[{"id":"--all"}]`, false, nil, true},
 		{"null is not an empty listing", `null`, false, nil, true},
@@ -56,7 +58,6 @@ func TestListChildrenReadsIDsAndArchivedOnly(t *testing.T) {
 	}
 }
 
-// SetParent runs exactly one update that changes only the parent.
 func TestSetParentChangesOnlyTheParent(t *testing.T) {
 	var ran [][]string
 	a, _ := newFake(`{}`, `[]`, false)

@@ -176,14 +176,12 @@ func TestInitMemoryCreateWithGoalAndFallback(t *testing.T) {
 			t.Fatal("unexpected runtime", n)
 		}
 	}
-	// Default canonical revision path must still work on the created goal.
 	updated, e := control.WriteGoal(cfg.Loop.StateDir, cfg.Loop.Name, "", goal.Revisions[0].Spec, goal.ID, 1)
 	if e != nil || updated.ID != goal.ID || updated.Summary().Revision != 2 {
 		t.Fatal("default revision", e)
 	}
 }
 func TestInitMemoryCreateAdmission(t *testing.T) {
-	// sessionpipe never accepts --display-name, --succeeds, or decisions flags with memory.
 	for _, option := range []string{"--display-name", "--succeeds", "--decisions-record"} {
 		for _, value := range []string{"", "fictional-private-value"} {
 			for _, preview := range []bool{false, true} {
@@ -406,8 +404,6 @@ func TestInitMemoryCreateAncestorReplacement(t *testing.T) {
 	}
 }
 func TestInitMemoryCreateInnerWriteGuard(t *testing.T) {
-	// Replacing after temp acquisition must stop the first private write, even
-	// though a later pre-publication guard would also refuse publication.
 	for _, family := range []string{".wake-policy-", ".goal.json-"} {
 		t.Run(family, func(t *testing.T) {
 			s, files, spec := creationFixture(t, true)
@@ -454,8 +450,6 @@ func TestInitMemoryCreateAcquiredReplacementAndMembership(t *testing.T) {
 			var acquiredOffset int64 = -1
 			switch which {
 			case "acquired":
-				// Equal bytes and size do not authorize a foreign acquired inode.
-				// Capture its descriptor offset at close: refusal must precede Read.
 				p := filepath.Join(filepath.Dir(s.dir), "foreign-file")
 				_ = os.WriteFile(p, files[config.FileName], 0600)
 				s.closeFile = func(f *os.File) error {
@@ -523,7 +517,6 @@ func TestInitMemoryCreatePlatformRefusal(t *testing.T) {
 
 func TestInitMemoryCreateCombinationBeforeEffects(t *testing.T) {
 	memoryInitNative(t)
-	// sessionpipe still refuses display-name and succeeds before writing anything.
 	for _, option := range []string{"--display-name", "--succeeds"} {
 		for _, value := range []string{"", "Example name"} {
 			for _, preview := range []bool{false, true} {
@@ -544,9 +537,6 @@ func TestInitMemoryCreateCombinationBeforeEffects(t *testing.T) {
 		}
 	}
 
-	// Normal init combines --memory-work/--memory-work-id/--memory-previous with --display-name,
-	// --decisions-record, --create-decisions-record, and --succeeds, and carries loop.memory forward
-	// on --succeeds unless --no-memory declines it.
 	f := newMemorySetupFixture(t)
 	recordsDir := filepath.Join(f.root, "decisions")
 	if err := os.Mkdir(recordsDir, 0o700); err != nil {
@@ -578,7 +568,6 @@ func TestInitMemoryCreateCombinationBeforeEffects(t *testing.T) {
 		t.Fatalf("cfgA decisions = %+v %v", dr, err)
 	}
 
-	// B succeeds A without passing --memory-work: carries over loop.memory and decisions record.
 	destB := filepath.Join(f.root, "private-b", "example-b")
 	argsB := []string{
 		"--non-interactive", "--name", "example-b", "--display-name", "Example · COORDINATOR (Antigravity)",
@@ -610,7 +599,6 @@ func TestInitMemoryCreateCombinationBeforeEffects(t *testing.T) {
 		t.Fatalf("cfgB inherited decisions = %+v %v", dr, err)
 	}
 
-	// C succeeds B with --no-memory: declines inherited loop.memory.
 	destC := filepath.Join(f.root, "private-c", "example-c")
 	argsC := []string{
 		"--non-interactive", "--name", "example-c", "--agent", "codex", "--project", f.project, "--directory", destC,
@@ -629,7 +617,6 @@ func TestInitMemoryCreateCombinationBeforeEffects(t *testing.T) {
 		t.Fatalf("cfgC memory should be nil: %+v %v", cfgC.Loop.Memory, err)
 	}
 
-	// D succeeds C while explicitly combining --succeeds + --memory-work + --display-name + --decisions-record.
 	destD := filepath.Join(f.root, "private-d", "example-d")
 	otherWork := filepath.Join(f.root, "other-work.md")
 	argsD := []string{

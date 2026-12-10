@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// The daemon publishes whether it will follow new installs; a reader of an
-// older daemon sees none.
 func TestAdoptionIsPublished(t *testing.T) {
 	dir := t.TempDir()
 	s, err := Start(dir, "example-build", false)
@@ -22,5 +20,5 @@ func TestAdoptionIsPublished(t *testing.T) {
 		t.Fatalf("%+v %v", got, err)
 	}
 	var none *Server
-	none.SetAdoption("off") // a daemon without diagnostics
+	none.SetAdoption("off")
 }

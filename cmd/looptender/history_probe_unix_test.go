@@ -11,9 +11,6 @@ import (
 	"github.com/looptender/looptender/internal/incident"
 )
 
-// A manual `fallbacks check` leaves one history record of its probes, with
-// hashed aliases and typed results only. A dry run probes nothing and leaves
-// none.
 func TestFallbacksCheckRecordsItsProbesInTheHistory(t *testing.T) {
 	f := newFixture(t)
 	dir := filepath.Join(f.dir, "state")
@@ -42,7 +39,6 @@ func TestFallbacksCheckRecordsItsProbesInTheHistory(t *testing.T) {
 			t.Fatalf("%+v", p)
 		}
 	}
-	// An exact check of one candidate is recorded with its tier.
 	if code, _, _ := f.run("fallbacks", "check", "--id", "claude-other-account", "--exact"); code != exitFailed {
 		t.Fatalf("exact check: %d", code)
 	}
@@ -61,14 +57,11 @@ func TestFallbacksCheckRecordsItsProbesInTheHistory(t *testing.T) {
 		!strings.Contains(out, "manual failed (") || !strings.Contains(out, "no session was observed and nothing was sent") {
 		t.Fatalf("%d %s\n%s", code, errs, out)
 	}
-	// A target filter finds a manual check by the candidate it probed.
 	if got := timelineJSON(t, dir, "--target", "codex-main"); len(got.Events) != 1 || got.Events[0].Incident.Kind != "probe" {
 		t.Fatalf("%+v", got.Events)
 	}
 }
 
-// Unwritable history fails the command after the probe results are saved,
-// without undoing them, even when every probe passed.
 func TestFallbacksCheckFailsWhenItsHistoryCannotBeWritten(t *testing.T) {
 	f := newFixture(t)
 	dir := filepath.Join(f.dir, "state")

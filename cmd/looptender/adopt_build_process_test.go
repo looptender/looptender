@@ -21,11 +21,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// A background daemon started through a link to the installed build moves
-// to a new build installed there, after a check, as the same process with
-// its holds, owner and state; and stays when the next build does not
-// validate. Real builds of this command; a stand-in agent and a stand-in
-// broken build. Nothing outside the test's directory is touched.
 func TestBackgroundDaemonAdoptsTheInstalledBuild(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the command twice and waits for two checks")
@@ -38,8 +33,6 @@ func TestBackgroundDaemonAdoptsTheInstalledBuild(t *testing.T) {
 	build := func(label string) {
 		t.Helper()
 		out := filepath.Join(dir, "builds", label, "looptender")
-		// As installed builds are made: a stamped label, -trimpath, and no
-		// version-control data, which adoption must not need.
 		cmd := exec.Command(goBin, "build", "-trimpath", "-buildvcs=false", "-ldflags", "-s -w -X main.version=fixture-"+label, "-o", out, ".")
 		if b, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("build %s: %v\n%s", label, err, b)
@@ -54,7 +47,6 @@ func TestBackgroundDaemonAdoptsTheInstalledBuild(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(bad), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// Speaks the handover but refuses this loop's configuration.
 	if err := os.WriteFile(bad, []byte("#!/bin/sh\nif [ \"$1\" = __adopt-build ] && [ \"$2\" = --probe ]; then echo '{\"protocol\":1,\"stateFormat\":10,\"version\":\"fixture-bad\"}'; exit 0; fi\nexit 2\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -150,12 +142,9 @@ loop:
 	if s := query(); s.ProcessID != started.PID {
 		t.Fatalf("a new process: %d, started %d", s.ProcessID, started.PID)
 	}
-	// The same process: its start is the one it had before the switch, and
-	// the switch is when the new build took over.
 	if s := query(); !s.StartedAt.Equal(startedAt) || s.BuildStartedAt == nil || !s.BuildStartedAt.After(startedAt) {
 		t.Fatalf("start across the switch: %v, before %v, build %v", s.StartedAt, startedAt, s.BuildStartedAt)
 	}
-	// The process list still names the loop's configuration.
 	if b, err := exec.Command("ps", "-o", "args=", "-p", strconv.Itoa(started.PID)).Output(); err != nil || !strings.Contains(string(b), adoptCommandName+" --handover-fd ") || !strings.Contains(string(b), " -c "+cfg) {
 		t.Fatalf("ps: %v %q", err, b)
 	}
@@ -174,19 +163,16 @@ loop:
 	if !strings.Contains(string(runs), `"build_switching"`) || !strings.Contains(string(runs), `"build_adopted"`) {
 		t.Fatalf("runs.jsonl: %s", runs)
 	}
-	// Every daemon event names the loop, as check events do.
 	for _, line := range strings.Split(strings.TrimSpace(string(runs)), "\n") {
 		if strings.Contains(line, `"event":"daemon"`) && !strings.Contains(line, `"loop":"example-adopt"`) {
 			t.Fatalf("daemon event without the loop's name: %s", line)
 		}
 	}
-	// The status of the new build says what happened.
 	st := exec.Command(launch, "status", "-c", cfg)
 	b, _ := st.CombinedOutput()
 	if !strings.Contains(string(b), "daemon build change: The daemon switched from fixture-old") {
 		t.Fatalf("status: %s", b)
 	}
-	// A build that does not validate this loop is refused; the daemon stays.
 	install("bad")
 	waitFor("refusal recorded", 40*time.Second, func() bool {
 		r, err := loadAdoptRecord(stateDir)
@@ -200,9 +186,6 @@ loop:
 	}
 }
 
-// adoptTestDir is a directory the daemon's directory checks accept: the
-// test's temporary directory when no other user can write above it, else
-// one beside this package's sources, removed afterwards.
 func adoptTestDir(t *testing.T) string {
 	t.Helper()
 	if d, err := filepath.EvalSymlinks(t.TempDir()); err == nil && adoptDirsRefusal([]string{d}) == "" {
@@ -226,11 +209,6 @@ func adoptTestDir(t *testing.T) string {
 	return abs
 }
 
-// A switch between this build and one that speaks the earlier handover
-// (adoptEarlierForm: no configArg in its probe answer, exactly
-// `--handover-fd N` accepted), in both directions: the same process goes
-// on supervising, and the earlier form is never handed `-c`, which it
-// would refuse, leaving no supervisor.
 func TestDaemonSwitchesToAndFromTheEarlierHandoverForm(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the command twice and waits for two switches")
@@ -250,15 +228,12 @@ func TestDaemonSwitchesToAndFromTheEarlierHandoverForm(t *testing.T) {
 	}
 	build("earlier", " -X main.adoptEarlierForm=1")
 	build("new", "")
-	// The earlier form answers the probe as a released earlier build does.
 	if b, err := exec.Command(filepath.Join(dir, "builds", "earlier", "looptender"), adoptCommandName, "--probe").Output(); err != nil || strings.Contains(string(b), "configArg") {
 		t.Fatalf("earlier probe: %v %s", err, b)
 	}
 	if code := exec.Command(filepath.Join(dir, "builds", "earlier", "looptender"), adoptCommandName, "--handover-fd", "9", "-c", filepath.Join(dir, "x.yaml")).Run(); code == nil {
 		t.Fatal("the earlier form accepted -c")
 	}
-	// Each install is a copy under its own name, so every switch is to a
-	// file with its own path, as a release is.
 	n := 0
 	install := func(label string) {
 		t.Helper()
@@ -379,8 +354,6 @@ loop:
 		return s
 	}
 
-	// Earlier to new: the earlier form hands over only the descriptor and
-	// no start, so the new build runs on with the switch as its start.
 	pid := start("earlier")
 	if a := args(pid); !strings.Contains(a, "__start-background") {
 		t.Fatalf("ps before: %q", a)
@@ -392,9 +365,6 @@ loop:
 	if s.BuildStartedAt != nil {
 		t.Fatalf("a start carried from the earlier form: %+v", s)
 	}
-	// New to earlier: the earlier form's probe has no configArg, so it is
-	// handed exactly `--handover-fd N`; given `-c` it would refuse and the
-	// process would end, which waitFor would report.
 	switchTo(pid, "earlier", "new")
 	if a := args(pid); !strings.Contains(a, adoptCommandName+" --handover-fd ") || strings.Contains(a, " -c ") {
 		t.Fatalf("ps after handing to the earlier form: %q", a)
@@ -402,6 +372,5 @@ loop:
 	if held, _ := lock.Held(stateDir, lock.Daemon); !held {
 		t.Fatal("no daemon holds the loop")
 	}
-	// And forward again, from the earlier form to the new one.
 	switchTo(pid, "new", "earlier")
 }

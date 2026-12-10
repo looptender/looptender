@@ -4,9 +4,6 @@ import { createStatusReads } from "./status-reads.ts";
 import { projectFreshnessCommand } from "./freshness-command";
 import { registerContinuity } from "./continuity-registration.ts";
 import { usageEvents } from "./usage-events.ts";
-// bb-plugin-keepgoing: shows keepgoing's state beside the threads it
-// supervises, and offers pause, resume, and stop. It only calls the keepgoing
-// CLI; every decision stays in keepgoing.
 import { publicationSchema } from "./registry-contract.ts";
 import { BUILD_LABEL } from "./build-label.ts";
 import { cutAtWord, listingState, recordsUnreadable, isBuildLabel, pluginBuildLine, shortNote, notShownLine, lastLabel, limitWaitListingTag, checkSchema, movedSchema, runtimeSchema, daemonSchema, detailsSchema, goalDetails, limitWaitSchema, scheduleSchema } from "./status-details.ts";
@@ -31,7 +28,6 @@ import { lstat } from "node:fs/promises";
 import { withClientFlag } from "./client-flag.ts";
 import { configuredProgram, execProgram } from "./executable.ts";
 
-/** The subset of `keepgoing status --json` this plugin reads. */
 const agentRef = z.object({
   adapter: z.string(),
   bbThread: z.string().optional(),
@@ -46,19 +42,15 @@ const statusSchema = z.object({
   loop: z.string(),
   target: z.string(),
   controlState: z.string(),
-  // Left out of status --json when control.json cannot be read.
   control: z.object({ note: z.string().optional(), completed: z.boolean().optional(), supersededBy: z.unknown().optional() }).passthrough().optional(),
   window: z.string(),
-  // Left out of status --json when state.json cannot be read.
   state: z
     .object({
       lastCheck: checkSchema.optional(),
       failedChecks: z.number().int().nonnegative().optional(),
       failedSince: z.string().optional(),
       lastState: z.string().optional(),
-      // Every send attempt, including a held-back nudge; the JSON name is older.
       lastWakeAt: z.string().optional(),
-      // The latest attempt that was not a held-back nudge, and the latest held-back nudge.
       lastSentAt: z.string().optional(),
       lastHeldNudgeAt: z.string().optional(),
       checkedAt: z.string().optional(),
@@ -74,8 +66,6 @@ const statusSchema = z.object({
   targetConfigured: z.boolean().optional(),
   primaryAgent: agentRef,
   targetAgent: agentRef.optional(),
-  // Fields status adds later. Each is checked on its own in `lenient`: one that is
-  // malformed is named in details.unparsed, never taken for "nothing to say".
   wait: z.unknown().optional(), archived: z.unknown().optional(), archiveLapsed: z.unknown().optional(), naming: z.unknown().optional(), buildFreshness: z.unknown().optional(), noProgress: z.unknown().optional(),
   deadline: z.unknown().optional(), deadlineReached: z.unknown().optional(), sendAllowance: z.unknown().optional(), sendRecord: z.unknown().optional(), diskSpace: z.unknown().optional(), unreadable: z.unknown().optional(), sessionpipeWake: z.unknown().optional(), gitProgress: z.unknown().optional(),
   timing: z.unknown().optional(), timingChanges: z.unknown().optional(),
@@ -84,7 +74,6 @@ const statusSchema = z.object({
 const loopSchema = z.object({
   details: detailsSchema.optional(),
   loop: z.string(),
-  // naming.displayName from status --json: shown where the card shows a name; the slug stays as secondary text.
   displayName: z.string().max(120).optional(),
   configPath: z.string(),
   imported: z.boolean().optional(),
@@ -96,14 +85,12 @@ const loopSchema = z.object({
   controlState: z.string(),
   note: z.string().nullable(),
   target: z.string(),
-  supervising: z.boolean(), // this thread is the loop's current target
+  supervising: z.boolean(),
   lastState: z.string().nullable(),
-  // What looptender status prints as "last send attempt": failed and unsupported sends count, held-back nudges do not.
   lastSendAttemptAt: z.string().nullable(),
   checkedAt: z.string().nullable(),
   handoffs: z.number(),
   fallbacks: z.string().nullable(),
-  // The looptender build this plugin was built from: the card's own code, apart from each supervisor's build.
   pluginBuild: z.string().max(64).optional(),
 });
 export type LoopView = z.infer<typeof loopSchema>;
@@ -125,8 +112,6 @@ const sessionpipeWakeShape = z.object({
   code: z.string().max(32).optional(),
   until: z.string().optional(),
 });
-// status --json timing (the loop's own timing is on) and timingChanges: the reserve, whether the
-// owner's device-wide switch keeps timing off, and the newest recorded change of either.
 const timingShape = z.object({ reserve: z.number().min(0).max(1), ownerOff: z.boolean().optional() });
 const timingChangeShape = z.object({
   setting: z.enum(["switch", "reserve"]), from: z.string().max(16), to: z.string().max(16),
@@ -138,11 +123,6 @@ const gitProgressShape = z.object({
   fix: z.string().max(600).optional(),
 });
 
-/**
- * The fields status adds later, read one by one. A malformed one is left out
- * and named in `unparsed`, so the card says it could not be read; it is never
- * dropped as though there were nothing to say, and never costs the loop.
- */
 function lenient(s: { wait?: unknown; archived?: unknown; archiveLapsed?: unknown; buildFreshness?: unknown; noProgress?: unknown; control?: { supersededBy?: unknown }; deadline?: unknown; deadlineReached?: unknown; sendAllowance?: unknown; sendRecord?: unknown; diskSpace?: unknown; unreadable?: unknown; sessionpipeWake?: unknown; gitProgress?: unknown; timing?: unknown; timingChanges?: unknown }) {
   const unparsed: string[] = [];
   const pick = <T>(name: string, schema: z.ZodType<T>, raw: unknown): T | undefined => {
@@ -152,13 +132,10 @@ function lenient(s: { wait?: unknown; archived?: unknown; archiveLapsed?: unknow
     unparsed.push(name);
     return undefined;
   };
-  // An archive record that is malformed, flagged unreadable or has no usable date fails safe: it is kept as
-  // "unreadable", so the card offers no resume command and never prints an empty date.
   let archived: { at?: string; hold?: string; unreadable?: boolean; continuedIn?: { loop: string; thread?: string } } | undefined;
   if (s.archived !== undefined && s.archived !== null) {
     const a = archivedShape.safeParse(s.archived);
     const dated = a.success && !a.data.unreadable && !!a.data.at && !Number.isNaN(Date.parse(a.data.at)) && !a.data.at.startsWith("0001-");
-    // archived.continuedIn: the loop a succession archived this one for (structured; a malformed one is left out).
     const next = a.success ? continuedInShape.safeParse(a.data.continuedIn) : undefined;
     const continuedIn = next?.success ? { loop: next.data.loop, ...(next.data.thread ? { thread: next.data.thread } : {}) } : undefined;
     if (a.success && dated) archived = { at: a.data.at, ...(a.data.hold ? { hold: a.data.hold } : {}), ...(continuedIn ? { continuedIn } : {}) };
@@ -180,7 +157,6 @@ function lenient(s: { wait?: unknown; archived?: unknown; archiveLapsed?: unknow
   const timingChanges = pick("timingChanges", z.array(timingChangeShape).max(20), s.timingChanges);
   const gp = pick("gitProgress", gitProgressShape, s.gitProgress);
   const gitProgress = gp ? { code: gp.code, text: gp.text, ...(gp.fix ? { fix: gp.fix } : {}) } : undefined;
-  // Entries are kept one by one: the well-formed ones are shown, and a bad one is named.
   let unreadable: z.infer<typeof unreadableShape>[] = [];
   if (s.unreadable !== undefined) {
     if (!Array.isArray(s.unreadable)) unparsed.push("unreadable");
@@ -192,11 +168,6 @@ function lenient(s: { wait?: unknown; archived?: unknown; archiveLapsed?: unknow
   return { wait, archived, archiveLapsed, freshness, noProgress, supersededBy, deadline, deadlineReached, sends, sendRecord, disk, sessionpipeWake, gitProgress, timing, timingChanges, unreadable, unparsed };
 }
 
-// The time looptender status prints as "last send attempt": lastSentAt, or,
-// in a state file from before lastSentAt existed, lastWakeAt unless a nudge
-// was held back (a held-back nudge moves lastWakeAt without sending).
-// status --json writes a time it never recorded as Go's zero time
-// (0001-01-01T00:00:00Z), so that counts as absent, as status's own IsZero does.
 export function lastSendAttempt(state: { lastWakeAt?: string; lastSentAt?: string; lastHeldNudgeAt?: string }): string | null {
   const set = (t?: string) => t !== undefined && t !== "" && !t.startsWith("0001-");
   if (set(state.lastSentAt)) return state.lastSentAt!;
@@ -204,7 +175,6 @@ export function lastSendAttempt(state: { lastWakeAt?: string; lastSentAt?: strin
   return set(state.lastWakeAt) ? state.lastWakeAt! : null;
 }
 
-/** The loop's display name from status --json naming.displayName, when it is a readable name that differs from the slug. */
 function displayName(naming: unknown, slug: string): string | undefined {
   const n = typeof naming === "object" && naming !== null ? Reflect.get(naming, "displayName") : undefined;
   if (typeof n !== "string") return undefined;
@@ -214,7 +184,6 @@ function displayName(naming: unknown, slug: string): string | undefined {
 
 const actionSchema = z.enum(["pause", "resume", "stop"]);
 
-// Whether status output, parsed or not, reports a record it could not read.
 function hasUnreadable(output: unknown): boolean {
   let data = output;
   if (typeof output === "string") { try { data = JSON.parse(output); } catch { return false; } }
@@ -222,11 +191,9 @@ function hasUnreadable(output: unknown): boolean {
   return Array.isArray(u) && u.length > 0;
 }
 
-// What a control says when the thread it was asked from is neither the loop's primary nor its current target.
 export const NOT_THIS_SETUP = "This setup does not belong to this thread (it is neither the thread it was saved for nor the destination of its move), so nothing was changed.";
 export const NOT_THIS_THREAD = "This loop does not belong to this thread (it is neither the loop's primary nor its current target), so nothing was changed.";
 
-// What the plugin says instead of resuming: where a person resumes the loop.
 export const resumeByPerson = (configPath: string) =>
   "looptender does not resume a loop from this plugin, because it cannot tell a person's click from the supervised session. " +
   `From an ordinary terminal, not one BB opened on this loop's thread, run looptender resume -c ${JSON.stringify(configPath)}, or open the looptender panel there with looptender panel and resume it from the loop's page.`;
@@ -246,18 +213,14 @@ export const rpcContract = defineRpcContract({
       attachable: attachableLoopSchema.optional(),
     }),
   },
-  // Non-blocking discovery of a unique CLI-registered loop bound to an unsupervised thread.
   discoverAttachable: {
     input: z.object({ threadId: z.string().min(1).max(200) }),
     output: z.object({ attachable: attachableLoopSchema.optional() }),
   },
-  // Whether the thread is a child, and the nearest ancestor with a loop this plugin can see.
   lineage: {
     input: z.object({ threadId: z.string().min(1).max(200) }),
     output: z.object({ child: z.boolean(), coveredBy: z.object({ threadId: z.string(), loop: z.string() }).optional() }),
   },
-  // The loop on the thread this one was continued from in BB, when exactly one
-  // can be continued. Read only; continuing it is the person's reviewed setup.
   predecessor: {
     input: z.object({ threadId: z.string().min(1).max(200) }),
     output: z.object({ predecessor: predecessorSchema.optional() }),
@@ -317,8 +280,6 @@ export default async function plugin(bb: BbPluginApi) {
       description: "Absolute path to the looptender executable. Empty: looptender on the BB server's PATH. A bare name is looked up on that PATH.",
       default: "",
     },
-    // The setting's earlier key. A value saved under it before is still used
-    // while the one above is empty.
     keepgoingPath: {
       type: "string",
       label: "looptender binary (earlier setting)",
@@ -340,8 +301,6 @@ export default async function plugin(bb: BbPluginApi) {
       experimental_optionLabels: { automatic: "Start automatically", manual: "Review first; I start it" },
       default: "automatic",
     },
-    // On by default: the owner chose the "Looptender" section as the
-    // standard structure. Turning it off leaves every thread where it is.
     looptenderSection: {
       type: "boolean",
       label: "Put supervised threads in the Looptender section",
@@ -363,8 +322,6 @@ export default async function plugin(bb: BbPluginApi) {
     return { bin: configuredProgram(values), paths };
   };
 
-  // Serialize setup, moves and resume across clients. Restrictive pause/stop
-  // remain independent so they can reach the CLI's short control lock.
   let mutation: Promise<unknown> = Promise.resolve();
   const serialize = <T>(fn: () => Promise<T>): Promise<T> => {
     const next = mutation.then(fn, fn); mutation = next.catch(() => {}); return next;
@@ -396,13 +353,7 @@ export default async function plugin(bb: BbPluginApi) {
 
   const status = async (bin: string, configPath: string, signal?: AbortSignal) => {
     const result = await withClientFlag(bin, (extra) => { signal?.throwIfAborted(); return run(bin, ["status", "--json", ...extra, "-c", configPath], signal); }, (r) => ({ code: r.code, emptyStdout: r.stdout === "", timedOut: r.timedOut }));
-    // status exits 1 and still prints what it could read when a record cannot
-    // be read; that is shown, not hidden behind an unavailable status.
     if (result.code !== 0 && !(result.code === 1 && hasUnreadable(result.stdout))) {
-      // Only classify a config path as stale when the binary ran, exited
-      // non-zero with empty stdout, and lstat verifies the file is absent on
-      // disk. Missing binaries, timeouts, status output failures, and
-      // existing-but-unreadable files stay unavailable.
       if (!result.spawnFailed && !result.timedOut && !signal?.aborted && result.stdout.trim() === "") {
         try {
           await lstat(configPath);
@@ -429,8 +380,6 @@ export default async function plugin(bb: BbPluginApi) {
   const view = (s: z.infer<typeof statusSchema>, configPath: string, threadId: string | null): LoopView => {
     const control: NonNullable<typeof s.control> = s.control ?? {}, state = s.state ?? {}, target = s.targetAgent ?? s.primaryAgent;
     const f = lenient(s);
-    // Prioritize control uncertainty within the existing bounded diagnostics.
-    // An old readable object may omit false; a missing whole object is unknown.
     if (s.control === undefined) f.unparsed.unshift("control");
     else if (s.control.completed === true && s.controlState === "enabled") f.unparsed.unshift("controlState");
     const sa = f.sends;
@@ -450,7 +399,6 @@ export default async function plugin(bb: BbPluginApi) {
       ...(s.moved ? { moved: s.moved } : {}),
       ...(f.supersededBy ? { supersededBy: f.supersededBy.slice(0, 128) } : {}),
       limitWait: s.limitWait ?? null,
-      // What status prints only when there is something to say.
       ...(f.deadline ? { deadline: { at: f.deadline.slice(0, 64), ...(f.deadlineReached !== undefined ? { reached: f.deadlineReached } : {}) } } : {}),
       ...(sa ? { sends: { max: sa.max, ...(sa.used !== undefined ? { used: sa.used } : {}), ...(sa.remaining !== undefined ? { remaining: sa.remaining } : {}), reached: sa.reached, ...(sa.error ? { unavailable: true } : {}) } } : {}),
       ...(f.sendRecord ? { sendRecord: f.sendRecord.slice(0, 600) } : {}),
@@ -585,19 +533,12 @@ export default async function plugin(bb: BbPluginApi) {
     };
   };
 
-  // Control only registered loops: the path comes from the browser,
-  // so it must never choose an arbitrary config file.
   const control = async (configPath: string, action: z.infer<typeof actionSchema>, managedId?: string, expectedThreadId?: string) => {
-    // A Resume click, an agent's `bb plugin rpc call` and `bb looptender
-    // resume` all reach this plugin the same way, so it cannot tell a person
-    // from the session the loop supervises. Supervision never clears its own
-    // hold: the plugin never resumes and says where a person can.
     if (action === "resume") return { ok: false, message: resumeByPerson(configPath) };
     const { bin, paths } = await configured();
     if (managedId) {
       const record = (await records()).find(r => r.id === managedId && r.configPath === configPath);
       if (!record) return { ok: false, message: "That setup is not registered with this plugin." };
-      // A guard against a card acting on the wrong loop, not access control: the caller names the thread itself.
       if (expectedThreadId !== undefined && record.threadId !== expectedThreadId && !(await intents()).some(i => i.record.id === record.id && i.destination.threadId === expectedThreadId)) return { ok: false, message: NOT_THIS_SETUP };
       try {
         await verifyImported(bin, record);
@@ -608,7 +549,6 @@ export default async function plugin(bb: BbPluginApi) {
     }
     if (!paths.includes(configPath)) return { ok: false, message: "That loop is not in the plugin's configured list." };
     if (expectedThreadId !== undefined) {
-      // The loop's own status says which threads it belongs to: its primary and its current target.
       let s: z.infer<typeof statusSchema>;
       try { s = await status(bin, configPath); } catch { return { ok: false, message: "The loop's status could not be read, so it was not changed." }; }
       if (s.primaryAgent.bbThread !== expectedThreadId && s.targetAgent?.bbThread !== expectedThreadId) return { ok: false, message: NOT_THIS_THREAD };
@@ -620,8 +560,6 @@ export default async function plugin(bb: BbPluginApi) {
       : { ok: false, message: `looptender ${action} exited ${result.code}` };
   };
 
-  // Start checks for an enabled, unheld, non-archived loop whose daemon is not
-  // running ("checks have stopped"). Never clears a hold or resumes a held loop.
   const startChecks = async (configPath: string, managedId?: string, expectedThreadId?: string) => {
     const { bin, paths } = await configured();
     const eligible = (s: z.infer<typeof statusSchema>) => {
@@ -692,7 +630,6 @@ export default async function plugin(bb: BbPluginApi) {
     },
     changed: publishChanged,
   });
-  // The loops this host's setups and the plugin's settings name, beside the registry.
   const continuationPaths = (sameHost: { configPath: string }[], configuredPaths: string[]) => [...new Set([...sameHost.map(r => r.configPath), ...configuredPaths])].slice(0, 128);
   let registerHandoffSession: ((s: { threadId: string; predecessorConfigPath: string; predecessorThreadId?: string }) => string) | undefined;
   const setup = createSetupController({
@@ -707,13 +644,10 @@ export default async function plugin(bb: BbPluginApi) {
     init: (bin, target, name, task, dryRun, withGoal, o = {}) => host.call("init", { bin, target, name, ...(o.displayName ? { displayName: o.displayName } : {}), task, dryRun, withGoal, ...(o.bounds ? { bounds: o.bounds } : {}), ...(o.followStandard ? { followStandard: true as const } : {}), ...(o.takeover ? { takeover: o.takeover } : {}), ...(o.succeeds ? { succeeds: o.succeeds } : {}), ...(o.noIdleSpacing ? { noIdleSpacing: true as const } : {}), ...(o.decisionsRecord ? { decisionsRecord: o.decisionsRecord } : {}), ...(o.succeeds && o.succeedsVia ? { succeedsVia: o.succeedsVia } : {}), ...(o.repositories?.length ? { repositories: o.repositories } : {}) }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) }),
     standardRoutes: async (bin, target) => (await host.call("standardRoutes", { bin, target }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) })).available,
     command: hostCommand,
-    // Only thread metadata, never content: a thread BB reports as pending has
-    // not started its first turn. Anything else, the plugin cannot tell.
     conversation: async threadId => {
       const t = await bb.sdk.threads.get({ threadId, signal: AbortSignal.timeout(10_000) });
       return t.status === "pending" || t.runtime?.displayStatus === "pending" || t.runtime?.displayStatus === "provisioning" ? "none" : "unknown";
     },
-    // BB's lineage fields only: a parent (child lane) and a "Continue from" source.
     threadLinks: async threadId => {
       const t = await bb.sdk.threads.get({ threadId, signal: AbortSignal.timeout(10_000) });
       return { parentThreadId: t.parentThreadId ?? null, sourceThreadId: t.sourceThreadId ?? null };
@@ -733,7 +667,7 @@ export default async function plugin(bb: BbPluginApi) {
         const opts = await bb.sdk.threads.defaultExecutionOptions({ threadId, signal });
         if (opts?.model) model = opts.model.slice(0, 256);
         if (opts?.reasoningLevel) reasoningLevel = opts.reasoningLevel.slice(0, 64);
-      } catch { /* optional metadata */ }
+      } catch { }
       if (!model) {
         try {
           const proj = await bb.sdk.projects.defaultExecutionOptions({ projectId: t.projectId, signal });
@@ -741,21 +675,21 @@ export default async function plugin(bb: BbPluginApi) {
             model = proj.model.slice(0, 256);
             if (!reasoningLevel && proj.reasoningLevel) reasoningLevel = proj.reasoningLevel.slice(0, 64);
           }
-        } catch { /* optional metadata */ }
+        } catch { }
       }
       let providerLabel: string | undefined;
       try {
         const providers = await bb.sdk.providers.list({ signal });
         const match = providers.find(p => p.id === provider);
         if (match?.displayName) providerLabel = match.displayName.slice(0, 120);
-      } catch { /* optional metadata */ }
+      } catch { }
       let modelLabel: string | undefined;
       if (model && t.environmentId) {
         try {
           const res = await bb.sdk.providers.models({ environmentId: t.environmentId, providerId: provider, signal });
           const match = res.models.find(m => m.id === model || m.model === model);
           if (match?.displayName) modelLabel = match.displayName.slice(0, 120);
-        } catch { /* optional metadata */ }
+        } catch { }
       }
       return {
         provider,
@@ -828,8 +762,6 @@ export default async function plugin(bb: BbPluginApi) {
     transfer: (intent, operation, recoveryId, via) => host.call("transfer", { bin: intent.bin, record: intent.record, destination: intent.destination, operation, ...(recoveryId ? { recoveryId } : {}), ...(via && operation !== "preview" ? { via } : {}) }, { hostId: intent.record.hostId, signal: AbortSignal.timeout(30_000) }),
     changed: publishChanged,
   });
-  // Browser setup requests never carry loop-wide limits; the New thread flow
-  // supplies them from its own closed list.
   const placer = createThreadPlacer({
     enabled: async () => (await settings.get()).looptenderSection !== false,
     thread: async threadId => {
@@ -844,8 +776,6 @@ export default async function plugin(bb: BbPluginApi) {
   const setupCall = (input: z.infer<typeof setupInput>, bounds?: Bounds) => serialize(async () => {
     if (input.action === "start" && (await intents()).some(i => i.record.threadId === input.threadId || i.destination.threadId === input.threadId)) return { ok: false, canStart: false, message: "A saved move requires inspection before starting supervision." };
     const result = await setup.call(input, bounds);
-    // Only a setup this call created and saved places its own thread; not
-    // awaited, so placement never delays or fails setup.
     if (input.action === "create" && result.ok && result.record) void placer.place(result.record.threadId);
     return result;
   });
@@ -853,7 +783,6 @@ export default async function plugin(bb: BbPluginApi) {
   const newThread = createNewThreadController({
     now: () => Date.now(),
     id: () => randomUUID(),
-    // An unreadable setting falls back to the mode that starts nothing.
     mode: async () => {
       try { return startModeSchema.catch("manual").parse((await settings.get()).newThreadStart); }
       catch { return "manual"; }
@@ -869,8 +798,6 @@ export default async function plugin(bb: BbPluginApi) {
         const signal = AbortSignal.timeout(10_000);
         const t = await bb.sdk.threads.get({ threadId, signal });
         if (t.archivedAt !== null || t.deletedAt !== null) return { reason: "This thread was archived or deleted before looptender could set it up. Nothing was created." };
-        // A thread still pending has not started its first turn: BB has not
-        // delivered the message, and may never.
         if (t.status === "pending" || !t.environmentId) return null;
         const e = await bb.sdk.environments.get({ environmentId: t.environmentId, signal });
         if (e.status !== "ready") return null;
@@ -887,11 +814,6 @@ export default async function plugin(bb: BbPluginApi) {
     setup: (input, bounds) => setupCall(input, bounds),
     changed: publishChanged,
   });
-  // The dispatch hook is how BB reports which thread a marked message
-  // created. It never waits for anything and always lets the send proceed.
-  // The hook is an experimental BB API: if this BB does not have it, or
-  // refuses the registration, only the New thread control is lost. Status,
-  // Pause, Stop and setup on existing threads do not depend on it.
   try {
     bb.experimental_hooks.on("message.dispatch", ctx => {
       try {
@@ -903,13 +825,11 @@ export default async function plugin(bb: BbPluginApi) {
           queued: ctx.queuedMessages.length, text: s && s.pluginId === bb.pluginId ? ctx.input.text : "",
           threadStatus: ctx.thread.status,
         });
-      } catch { /* a send is never delayed or failed by this plugin */ }
+      } catch { }
       return { action: "proceed" };
     });
     hookAvailable = true;
   } catch { hookAvailable = false; }
-  // Setup waits for the first turn: a running or finished turn is what shows
-  // that BB delivered the message.
   bb.events.on("thread.active", ({ thread }) => { void newThread.advance(thread.id); });
   bb.events.on("thread.idle", ({ thread }) => { void newThread.advance(thread.id); });
   bb.events.on("thread.failed", ({ thread }) => { void newThread.advance(thread.id); });
@@ -930,16 +850,14 @@ export default async function plugin(bb: BbPluginApi) {
       return Boolean(await discoverAttachable(threadId));
     },
     verifyPredecessor: async (threadId, predecessorThreadId, predecessorConfigPath) => {
-      // 1. Direct BB fork lineage from predecessorThreadId -> threadId.
       try {
         const cur = await bb.sdk.threads.get({ threadId, signal: AbortSignal.timeout(10_000) });
         if (cur.sourceThreadId === predecessorThreadId) return true;
-      } catch { /* fall through to structured loop succession checks */ }
+      } catch { }
       try {
         const target = await resolveTarget(threadId);
         const { bin, paths } = await configured();
         const savedRecs = await records();
-        // 2. Live structured `continuedFrom.thread === predecessorThreadId` on threadId's own latched loop.
         const ownRec = savedRecs.find(r => r.threadId === threadId);
         const ownStatusTarget = ownRec ?? await (async () => {
           attachScans.clear();
@@ -956,9 +874,6 @@ export default async function plugin(bb: BbPluginApi) {
             return true;
           }
         }
-        // 3. Live structured succession on predecessorConfigPath specifically pointing to threadId
-        //    (successorThread.thread === threadId OR archived.continuedIn.thread === threadId).
-        //    Never treats generic continuationCandidates or movedThreads membership as proof.
         if (predecessorConfigPath) {
           const sameHostRecs = savedRecs.filter(r => r.hostId === target.hostId);
           const extraPaths = continuationPaths(sameHostRecs, paths);
@@ -979,7 +894,7 @@ export default async function plugin(bb: BbPluginApi) {
             }
           }
         }
-      } catch { /* fail closed */ }
+      } catch { }
       return false;
     },
     threadInfo: async threadId => {
@@ -1001,8 +916,6 @@ export default async function plugin(bb: BbPluginApi) {
       await bb.sdk.threads.archive({ threadId });
     },
     directChildren: async parentThreadId => {
-      // Query BOTH non-archived and archived direct children so archived lanes
-      // with still-ready dirty worktrees are never missed (fails closed on error).
       const [activeList, archivedList] = await Promise.all([
         bb.sdk.threads.list({ parentThreadId, archived: false, includeHidden: true, limit: CHILD_LIST_LIMIT, signal: AbortSignal.timeout(15_000) }),
         bb.sdk.threads.list({ parentThreadId, archived: true, includeHidden: true, limit: CHILD_LIST_LIMIT, signal: AbortSignal.timeout(15_000) }),
@@ -1053,8 +966,6 @@ export default async function plugin(bb: BbPluginApi) {
       const attachable = await discoverAttachable(threadId);
       return attachable ? { attachable } : {};
     },
-    // Thread metadata only (each thread's parent id), never another thread's content.
-    // A failed read throws, so the app retries instead of caching "not a child".
     lineage: ({ threadId }) => walkLineage(
       threadId,
       async id => (await bb.sdk.threads.get({ threadId: id, signal: AbortSignal.timeout(10_000) })).parentThreadId ?? null,
@@ -1065,12 +976,6 @@ export default async function plugin(bb: BbPluginApi) {
     startChecks: ({ configPath, managedId, expectedThreadId }) => serialize(() => startChecks(configPath, managedId, expectedThreadId)),
   });
 
-  // Frees the setup slots of saved setups (all, or those named loop) whose
-  // loop directory, the one holding the configuration, no longer exists on
-  // the setup's own host, as that host reports it. Only the reference in
-  // this plugin's storage is dropped: no file, loop, registry entry, thread,
-  // setting or move is touched. A setup whose host cannot be asked, that
-  // answers anything but "absent", or that has a move pending is kept.
   const freeSlots = async (name: string | undefined) => {
     const saved = await records();
     const checked = saved.filter(r => name === undefined || r.loop === name);
@@ -1088,7 +993,6 @@ export default async function plugin(bb: BbPluginApi) {
     const gone = new Map(results.filter(r => r.outcome === "freed").map(r => [r.record.id, JSON.stringify(r.record)]));
     let left = saved.length;
     if (gone.size > 0) {
-      // Read again and drop only a reference still exactly as it was checked.
       const now = await records();
       const kept = now.filter(r => gone.get(r.id) !== JSON.stringify(r));
       for (const r of results) if (r.outcome === "freed" && !now.some(n => n.id === r.record.id && gone.get(n.id) === JSON.stringify(n))) r.outcome = "kept: it changed while being checked";
@@ -1130,20 +1034,19 @@ export default async function plugin(bb: BbPluginApi) {
       if (command === "status" && name === undefined) {
         const { loops, errors, stalePaths } = await allLoops(null);
         const lines = loops.map((l) => `${l.loop}\t${recordsUnreadable(l.details) ? "records unreadable" : listingState(l.controlState, l.details)}\treference=${l.referenceSource ?? "unavailable"}\ttarget=${l.target}\tlast=${lastLabel(l.lastState, l.details)}${l.details?.schedule?.overdue ? "\tschedule=overdue" : ""}${l.details?.disk ? `\tdisk=${l.details.disk.level}` : ""}${limitWaitListingTag(l.details)}${l.note ? `\t(${shortNote(l.note)})` : ""}`);
-        // Registered loops this plugin was not told about: said, with how to add one.
         let notShown = "";
         try {
           const { bin } = await configured();
           const listed = await run(bin, ["registry", "list", "--json"]);
           const parsed = z.object({ entries: z.array(z.object({ loop: z.string() })).max(1024) }).safeParse(JSON.parse(listed.stdout));
           if (listed.code === 0 && parsed.success) notShown = notShownLine(parsed.data.entries.map(e => e.loop), loops.map(l => l.loop));
-        } catch { /* the registry could not be read: nothing is claimed */ }
+        } catch { }
         let running: string | null = null;
         try {
           const { bin } = await configured();
           const v = await run(bin, ["version"]);
           if (v.code === 0 && isBuildLabel(v.stdout.trim())) running = v.stdout.trim();
-        } catch { /* not read */ }
+        } catch { }
         const built = pluginBuildLine(BUILD_LABEL, running);
         const stderrLines = [...errors, ...(stalePaths.length ? [staleConfigsCliWarning(stalePaths.length)] : [])];
         return { exitCode: errors.length > 0 ? 1 : 0, stdout: `${lines.join("\n")}\n${notShown ? `${notShown}\n` : ""}${built}\nReferences: explicit plugin settings and saved host references; CLI registry/menu coverage is separate. This is not a complete process inventory.\n`, stderr: stderrLines.join("\n") };

@@ -16,40 +16,22 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-// UsageRefreshName is the record of usage updates that are on by default:
-// the device switch, the accounts a person turned off, which polling grants
-// were issued by default rather than by a person, the accounts whose default
-// updates stopped after failures, and the last automatic reads. It is its
-// own file so that usage-polling.json keeps the layout an earlier build
-// reads; an earlier build neither reads nor writes this one. Nothing in it
-// is read by a supervision decision.
 const UsageRefreshName = "usage-refresh.json"
 
-// MaxUsageReads bounds the automatic reads kept for a person to see.
 const MaxUsageReads = 64
 
-// Outcomes of an automatic read.
 const (
 	UsageReadReported = "reported"
 	UsageReadFailed   = "failed"
 )
 
-// UsageRefresh is the file's content.
 type UsageRefresh struct {
-	SchemaVersion int `json:"schemaVersion"`
-	// Off turns default usage updates off for this device. Grants a person
-	// made themselves are not affected.
-	Off bool `json:"off,omitempty"`
-	// AccountsOff are the catalog IDs a person turned updates off for.
-	AccountsOff []string `json:"accountsOff"`
-	// Granted names the polling grants issued by default, by catalog ID and
-	// the grant's own token: a grant not listed here was made by a person.
-	Granted []UsageDefaultGrant `json:"granted"`
-	// Stopped are default grants whose reads stopped after failures, until a
-	// person turns updates on again or the selection changes.
-	Stopped []UsageStopped `json:"stopped"`
-	// Reads are the last automatic reads, oldest first.
-	Reads []UsageRead `json:"reads"`
+	SchemaVersion int                 `json:"schemaVersion"`
+	Off           bool                `json:"off,omitempty"`
+	AccountsOff   []string            `json:"accountsOff"`
+	Granted       []UsageDefaultGrant `json:"granted"`
+	Stopped       []UsageStopped      `json:"stopped"`
+	Reads         []UsageRead         `json:"reads"`
 }
 
 type UsageDefaultGrant struct {
@@ -57,8 +39,6 @@ type UsageDefaultGrant struct {
 	Grant string `json:"grant"`
 }
 
-// UsageStopped records why default updates stopped for one grant. Reason is
-// a fixed local code, never provider text.
 type UsageStopped struct {
 	ID     string    `json:"id"`
 	Grant  string    `json:"grant"`
@@ -66,8 +46,6 @@ type UsageStopped struct {
 	At     time.Time `json:"at"`
 }
 
-// UsageRead is one automatic read: when, for which catalog ID, by which kind
-// of grant, and how it ended. Reason is a fixed local code, empty on success.
 type UsageRead struct {
 	At      time.Time `json:"at"`
 	ID      string    `json:"id"`
@@ -127,10 +105,6 @@ func emptyUsageRefresh() UsageRefresh {
 	return UsageRefresh{SchemaVersion: 1, AccountsOff: []string{}, Granted: []UsageDefaultGrant{}, Stopped: []UsageStopped{}, Reads: []UsageRead{}}
 }
 
-// LoadUsageRefresh reads the record. A missing file is the empty record:
-// default updates on, nothing turned off. A file that is unsafe, oversized,
-// malformed or of another version is ErrInvalid, and a caller then grants
-// and reads nothing by default.
 func LoadUsageRefresh(dir string) (UsageRefresh, error) {
 	empty := emptyUsageRefresh()
 	if checkDir(dir) != nil {
@@ -162,8 +136,6 @@ func LoadUsageRefresh(dir string) (UsageRefresh, error) {
 	return out, nil
 }
 
-// UpdateUsageRefresh changes the record under its own lock. Reads beyond
-// MaxUsageReads are dropped oldest first before it is saved.
 func UpdateUsageRefresh(dir string, fn func(*UsageRefresh) error) error {
 	if checkDir(dir) != nil || checkFile(filepath.Join(dir, "usage-refresh.lock")) != nil {
 		return ErrInvalid
@@ -193,11 +165,6 @@ func UpdateUsageRefresh(dir string, fn func(*UsageRefresh) error) error {
 	return control.WritePrivateFile(filepath.Join(dir, UsageRefreshName), append(raw, '\n'))
 }
 
-// ReplaceUsageRefreshOff replaces the record, whatever it holds and whether
-// or not it can be read, with a new one that says default updates are off
-// for this device and nothing else. It is the way out of a record that
-// cannot be read: the person's intent, off, is kept; everything else the old
-// record said is gone.
 func ReplaceUsageRefreshOff(dir string) error {
 	if checkDir(dir) != nil || checkFile(filepath.Join(dir, "usage-refresh.lock")) != nil {
 		return ErrInvalid
@@ -216,7 +183,6 @@ func ReplaceUsageRefreshOff(dir string) error {
 	return control.WritePrivateFile(filepath.Join(dir, UsageRefreshName), append(raw, '\n'))
 }
 
-// DefaultGrant reports whether grant is the default grant on record for id.
 func (f UsageRefresh) DefaultGrant(id, grant string) bool {
 	for _, g := range f.Granted {
 		if g.ID == id {
@@ -226,7 +192,6 @@ func (f UsageRefresh) DefaultGrant(id, grant string) bool {
 	return false
 }
 
-// AccountOff reports whether a person turned updates off for id.
 func (f UsageRefresh) AccountOff(id string) bool {
 	for _, x := range f.AccountsOff {
 		if x == id {
@@ -236,7 +201,6 @@ func (f UsageRefresh) AccountOff(id string) bool {
 	return false
 }
 
-// StoppedFor returns why default updates stopped for this grant, if they did.
 func (f UsageRefresh) StoppedFor(id, grant string) (UsageStopped, bool) {
 	for _, s := range f.Stopped {
 		if s.ID == id && s.Grant == grant {

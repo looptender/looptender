@@ -10,7 +10,6 @@ func TestDeclaredFollowsTheContract(t *testing.T) {
 	}{
 		{"exact session, owned stop", Contract{Resume: ResumeExactSession, Stop: StopOwnedProcess, Errors: Source{Structured: true}}, Declared{ExactResume: true, Stoppable: true, StructuredErrors: true}},
 		{"host thread is not exact resume", Contract{Resume: ResumeHostThread, Stop: StopHostCommand, Waiting: Source{Structured: true}}, Declared{Stoppable: true, StructuredWaiting: true}},
-		// A definition's own declarations decide; the contract claims nothing.
 		{"declared by a definition", Contract{Resume: ResumeDeclared, Stop: StopDeclared}, Declared{}},
 		{"observed only", Contract{Resume: ResumeNone, Stop: StopNone}, Declared{}},
 	} {

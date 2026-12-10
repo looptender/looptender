@@ -14,8 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// A hold arriving after observation or during adapter construction must also
-// prevent repairing an unsettled step. The saved intent survives for later.
 func TestTimingRepairRechecksControls(t *testing.T) {
 	for name, hold := range map[string]func(*control.File){
 		"stop":          func(c *control.File) { c.Stop = true },
@@ -28,7 +26,6 @@ func TestTimingRepairRechecksControls(t *testing.T) {
 			t.Run(name+map[bool]string{false: "/observation", true: "/construction"}[late], func(t *testing.T) {
 				w := stepsWorld(t)
 				p := w.primary(decide.Observation{State: decide.Idle})
-				// No step is due; only the repair may change the thread.
 				w.cfg.Loop.Timing.Enabled = false
 				editState(t, w, func(s *state.File) {
 					s.Timing = &state.TimingRecord{Pending: &state.TimingMove{From: "primary", To: "example-large"}}
@@ -63,8 +60,6 @@ func TestTimingRepairRechecksControls(t *testing.T) {
 	}
 }
 
-// A followed list cannot grant timing authority while its references are
-// unavailable. Restoring valid resolved inputs permits the ordinary step.
 func TestTimingUnavailableRoutesWithholdAction(t *testing.T) {
 	for _, unreadable := range []bool{false, true} {
 		t.Run(map[bool]string{false: "unresolved", true: "unreadable"}[unreadable], func(t *testing.T) {

@@ -9,22 +9,16 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// childReportStatus shows the owner report recorded for children in error, if
-// any. It is historical: a held or stopped supervisor does not refresh it,
-// and the record is cleared only by a check that sees no child in error.
 type childReportStatus struct {
-	State      string     `json:"state"` // none, reported, report_failed, not_subscribed, capped
-	DetectedAt *time.Time `json:"detectedAt,omitempty"`
-	// Counts seen by the detecting check; lower bounds when ListingComplete is false.
-	ErroredChildren int  `json:"erroredChildren,omitempty"`
-	RunningChildren int  `json:"runningChildren,omitempty"`
-	ListingComplete bool `json:"listingComplete"`
-	Subscribed      bool `json:"subscribed"`
-	// ReportConfigured is false when the loop has no report section at all.
-	ReportConfigured bool `json:"reportConfigured"`
-	// Reports counts report attempts in this episode; at most three are made.
-	Reports int    `json:"reports,omitempty"`
-	Receipt string `json:"receipt,omitempty"`
+	State            string     `json:"state"`
+	DetectedAt       *time.Time `json:"detectedAt,omitempty"`
+	ErroredChildren  int        `json:"erroredChildren,omitempty"`
+	RunningChildren  int        `json:"runningChildren,omitempty"`
+	ListingComplete  bool       `json:"listingComplete"`
+	Subscribed       bool       `json:"subscribed"`
+	ReportConfigured bool       `json:"reportConfigured"`
+	Reports          int        `json:"reports,omitempty"`
+	Receipt          string     `json:"receipt,omitempty"`
 }
 
 func describeChildReport(r *state.ChildErrorReport, loop config.Loop) childReportStatus {
@@ -46,10 +40,6 @@ func describeChildReport(r *state.ChildErrorReport, loop config.Loop) childRepor
 	return out
 }
 
-// printChildReport says what the child-error check found. held is the hold on
-// the loop now ("" when supervising): a held loop observes nothing, so the
-// record is from the last check before the hold and the loop is not called
-// "not held".
 func printChildReport(w io.Writer, s childReportStatus, held string) {
 	if s.State == "none" {
 		return
@@ -76,7 +66,6 @@ func printChildReport(w io.Writer, s childReportStatus, held string) {
 			why = "this loop has no report section"
 		}
 		if s.Reports > 0 {
-			// Unsubscribed part-way through: earlier reports of this episode went out.
 			fmt.Fprintf(w, "  %d child_error report(s) were requested earlier in this episode; the latest failure was not sent: %s.%s\n", s.Reports, why, notHeld)
 		} else {
 			fmt.Fprintf(w, "  nothing was sent: %s.%s\n", why, notHeld)

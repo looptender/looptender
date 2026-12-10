@@ -269,7 +269,6 @@ func TestPRDeliveryReverseFinishAndStatusBracket(t *testing.T) {
 	if r.Attempt != 2 || r.Settled == nil || r.Settled.Stamp.Attempt != 2 || calls != 12 {
 		t.Fatal(r)
 	}
-	// Same revision, new pending: comparing only binding would incorrectly show green.
 	v := readDeliveryStatusWith(cfg, deliveryAt, func() {
 		t1, e := openDelivery(cfg, realDeliveryOps())
 		if e != nil {
@@ -435,7 +434,6 @@ func TestPRDeliveryStatusCLIAndWriterFailure(t *testing.T) {
 	if !bytes.Equal(before, after) {
 		t.Fatal("status rewrote cache")
 	}
-	// Corrupt diagnostic does not change existing whole-status success policy.
 	os.WriteFile(path, []byte(`{"schema":999}`), 0600)
 	code, out, errs = runKeepgoing("status", "-c", cfg.Path(), "--json")
 	var decoded struct {

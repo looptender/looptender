@@ -46,9 +46,6 @@ func stopCalls(f *fixture) []string {
 	return out
 }
 
-// keepgoing stop --lanes --immediately stops the supervised thread and its running
-// lanes inside the command, through the check's stop path, and records it as
-// a check. No message is sent to anyone.
 func TestStopLanesNowStopsTheLanesInTheCommand(t *testing.T) {
 	f := laneFixture(t)
 	code, out, errs := f.run("stop", "--lanes", "--immediately")
@@ -67,27 +64,22 @@ func TestStopLanesNowStopsTheLanesInTheCommand(t *testing.T) {
 	if err != nil || !ctl.Stop || ctl.StopLanesAt == nil || st.LaneStop == nil || st.LaneStop.Outcome != "done" || !st.LaneStop.For.Equal(*ctl.StopLanesAt) || st.LastCheck == nil || st.LastCheck.Action != "stop" {
 		t.Fatalf("%+v %+v %v", ctl, st.LaneStop, err)
 	}
-	// One stop report, sent by the command.
 	if got := f.hooks.types(); got != "keepgoing.stop" {
 		t.Fatalf("reports %q", got)
 	}
 	if code, out, _ := f.run("status"); code != exitOK || !strings.Contains(out, "lane stop: at the check of ") || !strings.Contains(out, "lanes: 2 stopped, 1 already idle") {
 		t.Fatalf("status\n%s", out)
 	}
-	// A later check stops nothing more.
 	f.tick()
 	if len(stopCalls(f)) != 3 || f.hooks.types() != "keepgoing.stop" {
 		t.Fatalf("%v %s", stopCalls(f), f.hooks.types())
 	}
-	// A resume ends the stop and its lane request.
 	f.run("resume")
 	if ctl, _ := control.Load(dir); ctl.Stop || ctl.StopLanesAt != nil {
 		t.Fatalf("%+v", ctl)
 	}
 }
 
-// Without --immediately the stop is saved and the next check carries it out; plain
-// stop does not look at lanes.
 func TestStopLanesWithoutNowIsLeftToTheNextCheck(t *testing.T) {
 	f := laneFixture(t)
 	code, out, _ := f.run("stop", "--lanes")
@@ -111,8 +103,6 @@ func TestStopLanesWithoutNowIsLeftToTheNextCheck(t *testing.T) {
 	}
 }
 
-// While another check holds the loop's check lock, stop --immediately waits no more
-// than a few seconds, says so, and leaves the stop to the checks.
 func TestStopNowLeavesTheStopToARunningCheck(t *testing.T) {
 	f := laneFixture(t)
 	held, err := lock.Acquire(filepath.Join(f.dir, "state"))
@@ -143,8 +133,6 @@ func TestLanesAndNowAreStopOnly(t *testing.T) {
 	}
 }
 
-// client stop takes --lanes and --immediately, and its JSON says what was done to the
-// lanes and whether the stop ran in the command or was left to a check.
 func TestClientStopLanesNowJSON(t *testing.T) {
 	dir, entry := clientFixture(t)
 	var out, errs bytes.Buffer
@@ -158,8 +146,6 @@ func TestClientStopLanesNowJSON(t *testing.T) {
 	if ctl, _ := control.Load(entry.StateDir); ctl.StopLanesAt != nil {
 		t.Fatal("plain client stop asked for the lanes")
 	}
-	// The registered loop names a bb that cannot be found from here, and no
-	// check has recorded one: said plainly, and left to the next check.
 	out.Reset()
 	errs.Reset()
 	code := run(context.Background(), []string{"client", "stop", "--lanes", "--immediately", "--id", entry.ID, "--directory", dir, "--json"}, &out, &errs)
@@ -170,7 +156,6 @@ func TestClientStopLanesNowJSON(t *testing.T) {
 	if ctl, _ := control.Load(entry.StateDir); ctl.StopLanesAt == nil || !ctl.Stop {
 		t.Fatalf("%+v", ctl)
 	}
-	// With the check lock held it is left to a check.
 	held, err := lock.Acquire(entry.StateDir)
 	if err != nil {
 		t.Fatal(err)
@@ -182,16 +167,12 @@ func TestClientStopLanesNowJSON(t *testing.T) {
 	if json.Unmarshal(out.Bytes(), &r) != nil || r.CarriedOut != "left_to_check" || r.LeftBecause != "check_running" {
 		t.Fatal(out.String())
 	}
-	// pause has neither option.
 	out.Reset()
 	if code := run(context.Background(), []string{"client", "pause", "--lanes", "--id", entry.ID, "--directory", dir}, &out, &errs); code != exitUsage {
 		t.Fatal(code)
 	}
 }
 
-// S2. A resume that lands between the stop's save and the check lock leaves
-// the stop-only check nothing to do: it must not run a full check (an idle
-// session would be woken), and it needs no owner.
 func TestStopNowAfterAResumeDoesNothing(t *testing.T) {
 	f := laneFixture(t)
 	write(t, filepath.Join(f.bbDir, "thr_primary.show"), `{"thread":{"status":"idle"}}`, 0o600)
@@ -211,9 +192,6 @@ func TestStopNowAfterAResumeDoesNothing(t *testing.T) {
 	}
 }
 
-// Another loop's live check holds the session: the stop is left to the
-// checks, said in words, and the command exits 0, as a running check does.
-// An observation failure is carried out and recorded, and exits 0 too.
 func TestStopNowOutcomesAndExitCodes(t *testing.T) {
 	f := laneFixture(t)
 	claim, err := session.Take(os.Getenv(session.DirEnv), session.Identity{Kind: "bb", ID: "thr_primary"}, session.Holder{Loop: "other-loop", PID: 1, Since: time.Now(), Until: time.Now().Add(time.Hour)})
@@ -231,8 +209,6 @@ func TestStopNowOutcomesAndExitCodes(t *testing.T) {
 	if code != exitOK || !strings.Contains(out, "stop carried out now:") || !strings.Contains(out, "lanes: 2 stopped") {
 		t.Fatalf("%d\n%s%s", code, out, errs)
 	}
-	// From inside a BB thread the command says, before anything is stopped,
-	// that a thread of its own is stopped last.
 	h := laneFixture(t)
 	t.Setenv("BB_THREAD_ID", "thr_child_a")
 	if _, out, _ := h.run("stop", "--lanes", "--immediately"); !strings.Contains(out, "this command runs in BB thread thr_child_a; if the stop covers it, it is stopped last") {
@@ -243,8 +219,6 @@ func TestStopNowOutcomesAndExitCodes(t *testing.T) {
 	}
 }
 
-// --immediately is an ordinary flag: a note before it is a note, and the
-// clock flag --now <time> keeps its meaning and its value.
 func TestImmediatelyIsAnOrdinaryFlag(t *testing.T) {
 	f := laneFixture(t)
 	if code, _, errs := f.run("stop", "--note", "reviewing", "--immediately"); code != exitOK {
@@ -263,8 +237,6 @@ func TestImmediatelyIsAnOrdinaryFlag(t *testing.T) {
 	}
 }
 
-// laneRegistry registers the lane fixture's loop, as the menu and the page
-// find loops.
 func laneRegistry(t *testing.T, f *fixture) (string, string) {
 	t.Helper()
 	reg := filepath.Join(t.TempDir(), "registry")
@@ -278,10 +250,6 @@ func laneRegistry(t *testing.T, f *fixture) (string, string) {
 	return reg, dockKey(r.Entries[0].ID)
 }
 
-// The menu's review of a stop offers the stop's options in the CLI's words,
-// with the lanes counted from a fresh read, and client apply carries out
-// the one chosen. Run with the panel server's PATH: the loop's own
-// configuration names bb, so it is found the way the loop's checks find it.
 func TestClientReviewAndApplyStopWithLanes(t *testing.T) {
 	f := laneFixture(t)
 	reg, key := laneRegistry(t, f)
@@ -300,8 +268,6 @@ func TestClientReviewAndApplyStopWithLanes(t *testing.T) {
 			t.Fatalf("a line the menu would cut: %q", l)
 		}
 	}
-	// The review's own stop lines are replaced in place, and the time it
-	// expires stays the last line, as the menu reads it.
 	all := strings.Join(p.Lines, "\n")
 	if strings.Contains(all, stopOnlyLine) || strings.Contains(all, stopNextCheckLine) || !strings.Contains(all, "The stop is carried out when you confirm") || !strings.Contains(all, "2 of its lanes are running now.") {
 		t.Fatalf("%s", all)
@@ -319,7 +285,6 @@ func TestClientReviewAndApplyStopWithLanes(t *testing.T) {
 	if got := strings.Join(stopCalls(f), ","); got != "thr_primary,thr_child_a,thr_child_b1" {
 		t.Fatalf("stopped %s", got)
 	}
-	// Options belong to stop only.
 	if code, _, _ := runClientReview(t, "apply", "pause", "--loop", key, "--expect", p.Expect, "--lanes", "--directory", reg, "--json"); code != exitUsage {
 		t.Fatal(code)
 	}
@@ -328,8 +293,6 @@ func TestClientReviewAndApplyStopWithLanes(t *testing.T) {
 	}
 }
 
-// The page's stop review offers the same options, and its confirmation
-// carries out only an option the review offered.
 func TestPanelStopReviewOffersTheStopsOptions(t *testing.T) {
 	f := laneFixture(t)
 	reg, key := laneRegistry(t, f)
@@ -350,8 +313,6 @@ func TestPanelStopReviewOffersTheStopsOptions(t *testing.T) {
 	if got := strings.Join(stopCalls(f), ","); got != "thr_primary,thr_child_a,thr_child_b1" {
 		t.Fatalf("stopped %s", got)
 	}
-	// With no lanes running the review offers no lane option, and a
-	// confirmation that asks for one is refused before anything is done.
 	g := laneFixture(t)
 	write(t, filepath.Join(g.bbDir, "thr_child_a.show"), `{"thread":{"id":"thr_child_a","parentThreadId":"thr_primary","status":"idle"}}`, 0o600)
 	write(t, filepath.Join(g.bbDir, "thr_child_b1.show"), `{"thread":{"id":"thr_child_b1","parentThreadId":"thr_child_b","status":"idle"}}`, 0o600)
@@ -370,8 +331,6 @@ func TestPanelStopReviewOffersTheStopsOptions(t *testing.T) {
 	}
 }
 
-// The page's change request is one object with these keys at most, each
-// once, spelled exactly; the stop's options only with a stop.
 func TestPanelChangeRequestTakesTheStopsOptionsOnly(t *testing.T) {
 	for body, ok := range map[string]bool{
 		`{"action":"stop"}`: true,
@@ -391,11 +350,6 @@ func TestPanelChangeRequestTakesTheStopsOptionsOnly(t *testing.T) {
 	}
 }
 
-// A loop whose configuration names a bare bb runs its checks with a PATH that
-// finds it; the menu and the page run with the system's PATH, which does not.
-// Each check records where bb was found, and the review and the stop use that
-// path. With none recorded, or one that is not safe to run, they say so
-// plainly and leave the stop to the next check.
 func TestBareBBIsFoundFromTheMenuByTheRecordedPath(t *testing.T) {
 	setup := func(t *testing.T) (*fixture, string, string) {
 		f := laneFixture(t)
@@ -414,7 +368,6 @@ func TestBareBBIsFoundFromTheMenuByTheRecordedPath(t *testing.T) {
 	}
 	menuPath := "/usr/bin:/bin:/usr/sbin:/sbin"
 
-	// A check, with the loop's own PATH, records where bb was.
 	f, reg, key := setup(t)
 	bin := filepath.Join(f.dir, "bin")
 	t.Setenv("PATH", bin+":"+menuPath)
@@ -425,7 +378,6 @@ func TestBareBBIsFoundFromTheMenuByTheRecordedPath(t *testing.T) {
 		t.Fatalf("recorded %q", st.BBPath)
 	}
 	write(t, filepath.Join(f.bbDir, "thr_primary.show"), `{"thread":{"status":"active"}}`, 0o600)
-	// From the menu, with the system's PATH.
 	t.Setenv("PATH", menuPath)
 	code, reply, errs := runClientReview(t, "review", "stop", "--loop", key, "--directory", reg, "--json")
 	if code != exitOK || reply.Preview == nil || reply.Preview.Stop == nil || !reply.Preview.Stop.Immediately || len(reply.Preview.Stop.Options) != 2 || reply.Preview.Stop.Options[1].Label != "Stop It and Its 2 Lanes" {
@@ -436,8 +388,6 @@ func TestBareBBIsFoundFromTheMenuByTheRecordedPath(t *testing.T) {
 		t.Fatalf("%d %+v %v", code, reply.Result, stopCalls(f))
 	}
 
-	// Nothing recorded, or a recorded path that is not safe to run: said
-	// plainly, nothing is run, and the next check carries the stop out.
 	for name, plant := range map[string]func(f *fixture){
 		"nothing recorded": func(*fixture) {},
 		"a path everyone can write": func(f *fixture) {
@@ -472,8 +422,6 @@ func TestBareBBIsFoundFromTheMenuByTheRecordedPath(t *testing.T) {
 	}
 }
 
-// client stop --json gives the stop check's warnings as fixed codes, never a
-// path or an error's own text, and its lane counts without bookkeeping.
 func TestClientStopWarningsAreCodes(t *testing.T) {
 	f := laneFixture(t)
 	reg, _ := laneRegistry(t, f)
@@ -502,9 +450,6 @@ func TestClientStopWarningsAreCodes(t *testing.T) {
 	}
 }
 
-// A lane that has not started, with messages queued: the review offers a
-// third option that deletes them, and only then; the stop without it keeps
-// them; with --drop-queued the lane's queue, and only the lane's, is deleted.
 func TestQueuedMessagesInLanesNeedTheirOwnOption(t *testing.T) {
 	f := laneFixture(t)
 	write(t, filepath.Join(f.bbDir, "thr_child_b.show"), `{"thread":{"id":"thr_child_b","parentThreadId":"thr_primary","status":"pending","queuedMessageCount":2}}`, 0o600)
@@ -523,7 +468,6 @@ func TestQueuedMessagesInLanesNeedTheirOwnOption(t *testing.T) {
 	if !strings.Contains(strings.Join(p.Lines, "\n"), "What was written in them is not kept anywhere.") {
 		t.Fatalf("%v", p.Lines)
 	}
-	// The option chosen is the one with the queue deleted.
 	code, reply, _ = runClientReview(t, "apply", "stop", "--loop", key, "--expect", p.Expect, "--lanes", "--drop-queued", "--immediately", "--directory", reg, "--json")
 	if code != exitOK || reply.Result == nil || !strings.Contains(reply.Result.Text, "2 queued message(s) deleted from 1 lane(s), their text not kept") {
 		t.Fatalf("%d %+v", code, reply.Result)
@@ -532,14 +476,12 @@ func TestQueuedMessagesInLanesNeedTheirOwnOption(t *testing.T) {
 	if strings.Count(calls, "thread queue delete thr_child_b ") != 2 || strings.Contains(calls, "thread queue list thr_primary") || strings.Contains(calls, "thread queue delete thr_primary") {
 		t.Fatalf("calls:\n%s", calls)
 	}
-	// Without --drop-queued the queue is kept and counted.
 	g := laneFixture(t)
 	write(t, filepath.Join(g.bbDir, "thr_child_b.show"), `{"thread":{"id":"thr_child_b","parentThreadId":"thr_primary","status":"pending","queuedMessageCount":2}}`, 0o600)
 	code, out, _ := g.run("stop", "--lanes", "--immediately")
 	if code != exitOK || strings.Contains(g.read("calls"), "thread queue") || !strings.Contains(out, "1 not started: 2 queued message(s) kept; BB may run them") {
 		t.Fatalf("%d\n%s\n%s", code, out, g.read("calls"))
 	}
-	// --drop-queued needs --lanes, everywhere.
 	if code, _, errs := g.run("stop", "--drop-queued"); code != exitUsage || !strings.Contains(errs, "only supported with --lanes") {
 		t.Fatalf("%d %s", code, errs)
 	}
@@ -548,9 +490,6 @@ func TestQueuedMessagesInLanesNeedTheirOwnOption(t *testing.T) {
 	}
 }
 
-// The page refuses a confirmation that asks to delete queued messages unless
-// its review offered that option; the request body takes dropQueued only
-// with lanes.
 func TestPanelRefusesDropQueuedNotOffered(t *testing.T) {
 	f := laneFixture(t)
 	reg, key := laneRegistry(t, f)

@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// A stand-in that was ended early is reported as an environment failure, not
-// left to fail some expectation about the product.
 func TestHarnessNoticesAStandInEndedEarly(t *testing.T) {
 	world := t.TempDir()
 	write := func(name string, n int) {
@@ -31,7 +29,6 @@ func TestHarnessNoticesAStandInEndedEarly(t *testing.T) {
 	if got := standinTrouble(world, ""); got != "5 stand-in processes started and 4 ended on their own" {
 		t.Fatalf("a stand-in that did not end: %q", got)
 	}
-	// One a test holds at the show gate is still running on purpose.
 	write("standin.held", 1)
 	if got := standinTrouble(world, ""); got != "" {
 		t.Fatalf("a stand-in held at the gate: %q", got)

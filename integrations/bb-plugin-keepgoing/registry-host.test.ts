@@ -93,7 +93,7 @@ test("real CLI setup publishes or reports a partial commit without controls/prov
       const run: Execute = (bin, args, input, threadId, signal) => new Promise(resolve => {
         calls.push(args[0]!);
         const child = execFile(bin, [...args, "--directory", args[0] === "registry" ? registry : destination], { env: { ...env, BB_THREAD_ID: threadId }, timeout: 20_000, maxBuffer: 1 << 20, signal }, (error, stdout) => {
-          let data: unknown = null; try { data = JSON.parse(stdout); } catch { /* raw output withheld */ }
+          let data: unknown = null; try { data = JSON.parse(stdout); } catch { }
           resolve({ code: error ? 1 : 0, data });
         });
         child.stdin?.on("error", () => {}); child.stdin?.end(input);

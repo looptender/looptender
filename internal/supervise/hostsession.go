@@ -13,30 +13,12 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-// HostSessionReason is the reason of a check that held everything because a
-// provider's sign-in failed while this computer's login session was not
-// available to background processes.
 const HostSessionReason = hostcheck.Message + "; waiting for it, nothing sent"
 
-// HostSessionBound is how long a sign-in failure is taken for a lost login
-// session. After it, the failure is handled as usual: held for a person and
-// reported, with HostSessionLongReason.
 const HostSessionBound = 45 * time.Minute
 
-// HostSessionLongReason is the sign-in hold's reason once HostSessionBound
-// has passed with the session still unavailable.
 const HostSessionLongReason = "the login session has been unavailable for 45 min, or the account is signed out"
 
-// gateHostSession: a provider that says it is not logged in, while this
-// computer's login session is unavailable to background processes (after a
-// logout or a window-server restart, a supervisor that kept running cannot
-// reach the keychain), was not necessarily signed out. For up to
-// HostSessionBound, nothing is sent and nothing is handed off (a wake, a
-// nudge, a re-prompt, a handoff to a route or a new thread, a switch-back),
-// and the sign-in hold is not raised. Every other decision stands: a
-// deadline, a send limit, a saved stop or any other hold still applies. On
-// the first check that finds the session back, the error is taken as the
-// outage's and decided as an ordinary error.
 func (t *tick) gateHostSession(obs decide.Observation, in decide.Input, d decide.Decision) decide.Decision {
 	ep := t.hostEp()
 	noteConsole()
@@ -85,16 +67,11 @@ func (t *tick) gateHostSession(obs decide.Observation, in decide.Input, d decide
 	return t.decide("host_session_restored", in)
 }
 
-// consoleSeen: this process has seen someone logged in at the console. A
-// console that belongs to root from the start (a headless computer, one
-// reached over ssh, one at the login window) is not an outage; one whose
-// user is gone since an earlier check is.
 var consoleSeen struct {
 	sync.Mutex
 	seen bool
 }
 
-// noteConsole remembers a console user seen at any check (a stat only).
 func noteConsole() {
 	if hostcheck.System.Console == nil {
 		return
@@ -121,10 +98,6 @@ func (t *tick) hostSessionAvailable() bool {
 	return s.Available && !(consoleSeen.seen && s.Console == hostcheck.Unavailable)
 }
 
-// hostOverloadObservation: whether to tell an idle session, once per episode,
-// that this computer is overloaded (whether or not its children run). Disabled
-// when host-load admission is explicitly off (defer_at: off). An episode ends
-// when the load is no longer overloaded.
 func (t *tick) hostOverloadObservation(obs decide.Observation) bool {
 	if t.opts.DryRun || obs.State != decide.Idle {
 		return false
@@ -148,20 +121,13 @@ func (t *tick) hostOverloadObservation(obs decide.Observation) bool {
 	return t.hostEp().OverloadToldAt.IsZero()
 }
 
-// hostEpisodeName is the record of a host episode: a file of its own, not
-// state.json, which older builds rewrite and would drop new fields from.
 const hostEpisodeName = "host-episode.json"
 
-// hostEpisode is when a check first found a provider's sign-in failing
-// while the login session was unavailable (cleared on the check that finds
-// it back), and when the session was told the computer is overloaded
-// (cleared when the overload ends).
 type hostEpisode struct {
 	SessionDownSince time.Time `json:"sessionDownSince,omitempty"`
 	OverloadToldAt   time.Time `json:"overloadToldAt,omitempty"`
 }
 
-// hostEp is this check's episode record, read once.
 func (t *tick) hostEp() *hostEpisode {
 	if t.hostEpisode == nil {
 		t.hostEpisode = &hostEpisode{}
@@ -173,7 +139,6 @@ func (t *tick) hostEp() *hostEpisode {
 	return t.hostEpisode
 }
 
-// saveHostEpisode writes the record when this check changed it.
 func (t *tick) saveHostEpisode() {
 	if t.hostEpisode == nil || *t.hostEpisode == t.hostEpisodeWas || t.opts.DryRun {
 		return

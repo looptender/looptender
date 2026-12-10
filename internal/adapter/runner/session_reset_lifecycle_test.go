@@ -36,8 +36,6 @@ func resetLifecycleFixture(t *testing.T, finished bool) *Headless {
 	return h
 }
 
-// Synthetic generation fixtures use the same turn lock and record writes as
-// setup. They do not claim execution of a real wrapper/provider.
 func TestSessionResetFencesSetupIncludingFirstStart(t *testing.T) {
 	for _, finished := range []bool{false, true} {
 		t.Run(map[bool]string{true: "completed", false: "never-run"}[finished], func(t *testing.T) {
@@ -50,7 +48,7 @@ func TestSessionResetFencesSetupIncludingFirstStart(t *testing.T) {
 				if !errors.Is(err, lock.ErrHeld) {
 					t.Errorf("setup acquired reset generation: %v", err)
 				}
-				if _, err := h.Observe(context.Background()); err != nil { // NeverRun may be a sampled idle, existing turn conservatively active.
+				if _, err := h.Observe(context.Background()); err != nil {
 					t.Errorf("guarded observation: %v", err)
 				}
 			}
@@ -217,8 +215,6 @@ func TestSessionResetFenceAndCompanionRollback(t *testing.T) {
 	if _, err := h.ResetSession(); err != nil {
 		t.Fatal(err)
 	}
-	// The companion is real on Windows; synthetic elsewhere so both lifecycle
-	// entries are exercised without pretending POSIX needs a .present record.
 	marker := h.dir.path(sessionResetFile + ".present")
 	if err := os.WriteFile(marker, nil, 0600); err != nil {
 		t.Fatal(err)
@@ -294,7 +290,6 @@ func TestSessionResetIncompleteRollbackRefusesRestoration(t *testing.T) {
 	}
 	held.Release()
 	removeResetFence = remove
-	// Model a late leftover exit too: the aside fence must still fence restores.
 	if err := os.WriteFile(h.dir.path("exit"), []byte("0\n"), 0600); err != nil {
 		t.Fatal(err)
 	}

@@ -12,18 +12,12 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-// SessionpipeLock serializes bounded network work and explicit report resume.
-// It is distinct from the delivery-history lock, which never covers network I/O.
 const SessionpipeLock = "sessionpipe"
 const SessionpipeGateFile = "sessionpipe-gate.json"
 
 var ErrSessionpipePaused = errors.New("Sessionpipe reports paused; inspect receiver credentials and run report resume; no report retried")
 var errPipeGate = errors.New("Sessionpipe report gate unavailable; no delivery or reset attempted")
 
-// Gate status is diagnostic only. It never affects loop controls or routing.
-// pending is published before POST: exit before client.Do returns, or a failed
-// final gate write, must not silently resume network delivery. It does not
-// journal acknowledgement/history processing after client.Do returns. The file contains no destination or token.
 type SessionpipeGate struct {
 	Version int    `json:"version"`
 	Status  string `json:"status"`
@@ -54,8 +48,6 @@ func LoadSessionpipeGate(dir string) (SessionpipeGate, error) {
 	if err != nil || len(b) > 1024 {
 		return SessionpipeGate{}, errPipeGate
 	}
-	// Match the private schema exactly. encoding/json's struct decoder accepts
-	// duplicate keys and case-insensitive aliases, which can hide a stored pause.
 	dec := json.NewDecoder(bytes.NewReader(b))
 	opening, err := dec.Token()
 	if err != nil || opening != json.Delim('{') {
@@ -121,9 +113,6 @@ func savePipeGate(dir, status string) error {
 	return nil
 }
 
-// ResumeSessionpipe clears a valid report-only gate under the same exclusive
-// guard as delivery. It never repairs corrupt state, changes identity/sequence,
-// replays a report, calls the network, resumes a loop or clears its holds.
 func ResumeSessionpipe(dir string) error {
 	if !filepath.IsAbs(dir) {
 		return errPipeGate

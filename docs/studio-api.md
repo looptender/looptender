@@ -1,0 +1,1031 @@
+# Studio API, version 2
+
+The local API that Looptender Studio, IDE add-ons, the MCP server and, later,
+Studio's remote path all use. Bodies are JSON and described by
+[studio-api.schema.json](studio-api.schema.json) (JSON Schema 2020-12). No
+surface gets a resource, field or word the others cannot get. The core
+produces every label and value; surfaces lay them out.
+
+Status: version 2, schema 2. Served by the panel process (`looptender panel`)
+on `127.0.0.1` only. The older `api/v1/*` endpoints and `panel list --json`
+are unchanged.
+
+## Where it is served
+
+Everything sits under the panel's session path, `/s/<segment>/`, which only a
+browser session opened through `looptender panel` can reach:
+
+| Path | What |
+| --- | --- |
+| `/s/<segment>/api/v2/` | `Info` |
+| `/s/<segment>/api/v2/snapshot` | `Snapshot` |
+| `/s/<segment>/api/v2/events` | server-sent events (below) |
+| `/s/<segment>/api/v2/loops/<key>/prepare` | `POST`: prepare a loop change (`pause`, `stop`, `resume`, `archive`/`ignore`, `unarchive`/`unignore`, `follow_standard`, `own`), or a bulk change on `<key> = all` (`pause`, `stop`); returns a review |
+| `/s/<segment>/api/v2/loops/<key>/confirm` | `POST`: carry out a reviewed loop or bulk (`all`) change, once |
+| `/s/<segment>/api/v2/accounts/prepare` | `POST`: prepare an Accounts routing, personal reserve, quota refresh, or re-authentication action, returns a review |
+| `/s/<segment>/api/v2/accounts/confirm` | `POST`: carry out a reviewed Accounts action, once |
+| `/s/<segment>/api/v2/accounts/refresh` | `POST`: one-click read-only quota refresh for one account (strictly local person-only) |
+| `/s/<segment>/api/v2/accounts/reauth/status` | `POST`: inspect an owned local re-authentication attempt started by `reauth` |
+| `/s/<segment>/api/v2/accounts/reauth/cancel` | `POST`: cancel an owned local re-authentication attempt started by `reauth` |
+| `/s/<segment>/api/v2/memory/…` | read-only memory documents ([below](#memory-read-only)) |
+| `/s/<segment>/api/v2/work/<key>/lanes/<lane>` | one Looptender lane, read-only ([below](#work-read-only)) |
+| `/s/<segment>/api/v2/work/<key>/lanes/<lane>/report` | the lane's own `report.md`, on request |
+| `/s/<segment>/api/v2/work/<key>/lanes/<lane>/diff` | bounded read-only lane diff, file list, cached PR status, and lane quota/reserve header ([below](#work-read-only)) |
+| `/s/<segment>/api/v2/work/<key>/lanes/<lane>/events` | paginated canonical per-lane event log and pending requests (`?after=<seq>&limit=<n>`) ([below](#lane-events-and-actions)) |
+| `/s/<segment>/api/v2/work/<key>/lanes/<lane>/events/stream` | server-sent event stream of new canonical lane events ([below](#lane-events-and-actions)) |
+| `/s/<segment>/api/v2/work/<key>/lanes/<lane>/prepare` | `POST`: prepare a reviewed lane action (`approve`, `deny`, `reply`, `queue`, or `interrupt`), returns a preview ([below](#lane-events-and-actions)) |
+| `/s/<segment>/api/v2/work/<key>/lanes/<lane>/confirm` | `POST`: carry out a reviewed lane action, once ([below](#lane-events-and-actions)) |
+| `/s/<segment>/api/v2/work/<key>/lanes/<lane>/checkpoint/prepare` | `POST`: prepare a turn-boundary checkpoint & handoff preview ([below](#turn-boundary-checkpoint--handoff)) |
+| `/s/<segment>/api/v2/work/<key>/lanes/<lane>/checkpoint/confirm` | `POST`: record the checkpoint artifact and perform the bounded handoff, once ([below](#turn-boundary-checkpoint--handoff)) |
+| `/s/<segment>/api/v2/work/new/prepare` | `POST`: prepare a bounded native lane launch, returns a review ([below](#starting-a-lane-from-work)) |
+| `/s/<segment>/api/v2/work/new/confirm` | `POST`: carry out a reviewed lane launch, once |
+| `/s/<segment>/api/v2/skills` | read-only installed skills inventory ([below](#skills-read-only)) |
+| `/s/<segment>/api/v2/schedules` | owned schedules with computed next runs, last run, caps and hold status ([below](#schedules)) |
+| `/s/<segment>/api/v2/schedules/prepare` | `POST`: prepare enabling or disabling an existing owned schedule, returns a review ([below](#schedules)) |
+| `/s/<segment>/api/v2/schedules/confirm` | `POST`: carry out a reviewed schedule enable or disable, once ([below](#schedules)) |
+| `/s/<segment>/api/v2/settings` | `GET`: host load/disk notice summary, notification choices and configured outbound channels, and per-session identifiers metadata ([below](#settings-and-notices)) |
+| `/s/<segment>/api/v2/settings/prepare` | `POST`: prepare a local person-only notification preference change (`set_notification_kind`, `set_browser_notifications`, `set_quiet_notifications`), returns a review |
+| `/s/<segment>/api/v2/settings/confirm` | `POST`: carry out a reviewed notification preference change, once |
+| `/s/<segment>/api/v2/approvals` | `GET`: pending handoff approvals and local-claim / enrollment grant requests with OS presence status ([below](#approvals)) |
+| `/s/<segment>/api/v2/approvals/prepare` | `POST`: prepare a strictly local person-only approval or rejection (`handoff` or `local_claim`), returns a review |
+| `/s/<segment>/api/v2/approvals/confirm` | `POST`: carry out a reviewed approval or rejection, once (with OS presence verification for grants) |
+| `/s/<segment>/api/v2/routes` | standard routes, switch thresholds, per-loop route arrangement, send allowance and timing ([below](#routes)) |
+| `/s/<segment>/api/v2/routes/preview` | read-only "what if" failover plan preview from the route planner ([below](#routes)) |
+| `/s/<segment>/api/v2/routes/prepare` | `POST`: prepare a reviewed route arrangement, switch threshold, send allowance, or timing change ([below](#routes)) |
+| `/s/<segment>/api/v2/routes/confirm` | `POST`: carry out a reviewed route, threshold, send allowance, or timing change, once ([below](#routes)) |
+| `/s/<segment>/studio/` | Looptender Studio (below) |
+
+Studio's pages call the API with relative URLs (`../api/v2/snapshot` from
+`/s/<segment>/studio/`), so they never need to know the segment.
+
+## Request guard
+
+Every request passes the panel's guard before any handler: `Host` must be
+`127.0.0.1:<port>` or `localhost:<port>`; a browser request must be
+same-origin (`Sec-Fetch-Site` of `same-origin` or `none`, and an `Origin`, when
+sent, equal to the page's own); `GET` and `HEAD` only, except the `POST` paths
+listed above, which add their own stricter check and a form value. Responses carry
+`no-store`, `nosniff`, frame denial and a content security policy, and never a
+cross-origin header. The session is an `HttpOnly`, `SameSite=Strict` cookie
+scoped to `/s/<segment>/`, obtained once from the one-time opening address.
+
+## Info
+
+`GET api/v2/` returns:
+
+```json
+{
+  "schemaVersion": 2,
+  "build": "v0.5.0",
+  "changes": "controls",
+  "person": true,
+  "presence": false,
+  "form": "…"
+}
+```
+
+- `changes`: `off` (a `--read-only` panel), `controls` (pause, stop and
+  resume, the default) or `all` (a panel started with `--allow-changes`).
+- `person`: whether this session was opened by a person (no agent identity on
+  the opening process), which resume needs on a panel a person started.
+- `presence`: whether an OS presence check (Touch ID or password) is available
+  for grants.
+- `form`: the session's value for the `X-Keepgoing-Form` header of a
+  `prepare` locally (or `X-Looptender-Form` on authenticated remote sessions
+  via `looptender studio remote`); absent when `changes` is `off`.
+- `nonPersonReason`: when `person` is `false` on a non-read-only panel, a
+  plain-language explanation of why the session does not carry person
+  authority (such as a BB thread or supervised loop environment) and how to
+  reopen Studio from a plain terminal or Finder; never includes thread IDs or
+  secrets.
+- `ask`: present only for a person's own session on a panel a person
+  started: `state` is `off`, `no_route`, `ready`, `answering` or `at_limit`,
+  and `route` names the first route as model and account, for example
+  `Haiku 5.5 · Example A`. See [Ask](#ask).
+- `askUnavailableReason`: when `ask` is absent because the session is
+  non-person or read-only, a plain-language explanation of why Ask is
+  unavailable and how to reopen Studio.
+
+## Snapshot
+
+`GET api/v2/snapshot` returns one read of everything Studio shows:
+
+```json
+{
+  "schemaVersion": 2,
+  "readAt": "2026-12-07T09:00:00Z",
+  "complete": true,
+  "build": "v0.5.0",
+  "summary": { "loops": 3, "working": 2, "needsYou": 1, "atLimit": 0,
+               "lanes": 4, "inactive": 1, "archived": 2 },
+  "needsYou": [
+    { "key": "k1", "loop": "example-api", "kind": "waiting", "waiting": "asked",
+      "by": "agent", "reason": "Its own thread asked for a person",
+      "since": "2026-12-05T16:00:00Z", "actions": ["resume", "stop"] }
+  ],
+  "loops": [
+    { "key": "k1", "name": "example-api", "state": "waiting_for_you",
+      "phrase": "Waiting for you", "reason": "…", "needsYou": true,
+      "provider": "claude-code", "providerName": "Claude Code",
+      "model": "claude-opus-5-5",
+      "checkedAt": "2026-12-07T08:59:00Z", "supervisor": "answering",
+      "can": ["resume", "stop"],
+      "sends": { "used": 141, "max": 200 },
+      "lanes": { "availability": "available", "omitted": 0,
+                 "usage": "not_reported",
+                 "items": [ { "number": 1, "state": "working", "phrase": "Working",
+                              "title": "docs page" },
+                            { "number": 2, "state": "failed", "phrase": "Failed",
+                              "reason": "Its conversation reported an error at the loop's last check." } ] },
+      "account": "claude-a",
+      "usageBurn": "At this rate the weekly window is used up in about 4 h, before it resets.",
+      "inactive": false, "archived": false }
+  ],
+  "accounts": {
+    "state": "available", "complete": true,
+    "items": [
+      { "id": "a1", "label": "claude-a", "provider": "claude-code",
+        "providerName": "Claude Code",
+        "state": "reported", "text": "…", "freshness": "fresh",
+        "observedAt": "2026-12-07T08:58:00Z",
+        "loops": ["example-api"],
+        "warning": "2 loops share this account and its weekly window runs out before it resets.",
+        "windows": [
+          { "name": "5h", "kind": "five_hour", "usedPercent": 64,
+            "resetsAt": "2026-12-07T11:00:00Z",
+            "burn": { "state": "projected", "percentPerHour": 9.0,
+                      "exhaustsAt": "2026-12-07T13:00:00Z", "beforeReset": false } },
+          { "name": "week", "kind": "weekly", "usedPercent": 38,
+            "resetsAt": "2026-12-10T00:00:00Z",
+            "burn": { "state": "projected", "percentPerHour": 1.2,
+                      "exhaustsAt": "2026-12-09T12:00:00Z", "beforeReset": true } } ] }
+    ]
+  },
+  "work": {
+    "availability": "available", "usage": "not_reported",
+    "pullRequests": "not_looked_up",
+    "items": [
+      { "loop": "k1", "omitted": 0,
+        "lanes": [
+          { "id": "docs-page", "kind": "native", "name": "docs-page",
+            "harness": "claude-code",
+            "state": "settled", "phrase": "Settled", "outcome": "complete",
+            "startedAt": "2026-12-07T08:00:00Z", "settledAt": "2026-12-07T08:40:00Z" },
+          { "id": "bb-1", "kind": "bb", "name": "#1 docs page", "harness": "bb",
+            "state": "working", "phrase": "Working" } ] }
+    ]
+  }
+}
+```
+
+Rules:
+
+- `name` is the loop's one display name, the same on every surface.
+- Missing evidence is never a zero: `sends` is absent when the loop has no
+  send bound or it could not be read; `usedPercent` is absent without a
+  reading; `lanes.availability` is `available`, `partial`, `stale`,
+  `unavailable` or `none`.
+- `needsYou[].actions` and `loops[].can` list the changes the loop's control
+  record allows now. Whether this session may carry them out is decided at
+  `prepare` (resume needs a person's session on a panel a person started).
+- `state` values are the panel's existing loop states (`supervising`,
+  `waiting_for_you`, `paused`, `waiting_on_limit`, `not_checked_recently`,
+  `off`, `finished`, `archived` and the others listed in the schema). Surfaces
+  colour by `needsYou` and by the state groups in the schema, never by
+  parsing text.
+- **Usage burn.** Each account window carries `burn`: `state` is `projected`,
+  `exhausted`, `stable`, `not_enough_readings` or `unavailable`; with
+  `projected`, `percentPerHour` is the rate from recent readings, `exhaustsAt`
+  when the window runs out at that rate, and `beforeReset` whether that comes
+  before `resetsAt`. When an account reports duplicate window names (such as
+  Antigravity's per-model buckets), Studio selects the most constrained active
+  window per kind (preferring non-ended windows, higher `usedPercent`, and
+  earlier `resetsAt`) and labels up to two buckets `primary` and `secondary`.
+  `loops` names the loops that use the account and `warning` is set when
+  several share a window that is running out. A loop names its `account`
+  (absent when unknown; when an active, non-archived loop has no explicit
+  attribution and there is exactly one saved account for its canonical
+  provider, Studio attributes the loop to that account for display) and, with
+  the usage watch on, carries `usageBurn`. `lanes.usage` is `not_reported`
+  while no harness reports a lane's own use in a structured form; a later
+  schema adds per-lane figures where one does, never estimated ones.
+- **Names.** `provider` is the identifier (`claude-code`, `codex`,
+  `antigravity`, `cursor`); `providerName` is what a surface shows ("Claude
+  Code", "Codex", "Antigravity", "Grok Build"). Every saved account is listed,
+  with or without a reading. An account of `cursor` whose label is the old
+  default name ("Cursor") is labelled "Grok Build"; any other label is the
+  person's own and is shown as saved. When a background or manual quota refresh
+  fails, an account entry also carries `failedRefreshAt` and `failedRefreshText`
+  alongside any prior cached windows.
+- **Lanes.** `lanes.availability` is `available` for the loop's last check,
+  `stale` when the list was recorded before the loop was held (its lanes may
+  have finished since), `unavailable` when it could not be read and `none`
+  without lanes. A lane's `title` is its conversation's recorded title (falling
+  back to the linked loop name when untitled). `GET api/v2/snapshot` and
+  `GET api/v2/events` withhold lane titles and native lane `route` names by
+  default and include them when `?identifiers=1` is passed; the embedded local
+  Studio on loopback requests `identifiers=true` so local Studio displays
+  recorded lane titles and native lane routes, while Ask reads with
+  `identifiers=false` and never receives them. `reason` is a short fixed
+  sentence for a lane that failed, waits for an answer, has an unrecognised status or comes from a stale list.
+  Surfaces may fold failed lanes and lanes of a `stale` list behind a count.
+- **Host notice.** When host or disk readings are present, `Snapshot` carries
+  an additive `host` object (`level`: `ok`, `warning`, `critical`, or `unknown`;
+  optional concise `message` notice line; `session`; `load` with `level`,
+  `load1`, `cores`, `perCore`, optional `memoryFreePercent`, `deferAt`, and
+  `deferred`; `disk` with `level`, `availableBytes`, `totalBytes`,
+  `lowVolumes`, `criticalVolumes`, and `message`; and `notices`). `message` is
+  empty when `level` is `ok` or `unknown`. No filesystem paths, hostnames, or
+  secrets are included.
+- No paths, transcript text, prompt text, thread IDs or hold notes on default
+  reads.
+- **Loop detail fields (S5).** Each loop in `loops` may also carry additive
+  detail fields:
+  - `limits`: configured loop bounds (`label`, `phrase`, optional `used`, `max`,
+    `reached`, `unknown`, `effect`), covering send allowances, deadlines,
+    no-progress timeouts, new-conversation caps, and configured context handoff
+    thresholds; unknown bounds set `unknown: true` and never substitute zero.
+  - `buildFreshness`: daemon build vs installed build (`state`, `text`,
+    optional `detail`, `running`, `installed`, `switchedAt`), with private
+    host service commands stripped.
+  - `assignments`: active assignment summary (`availability`, optional
+    `coverage`, `revision`, `observedAt`, `recordedAt`, `counts`, `text`).
+  - `ignored`: `true` when the loop is archived/ignored (omitted otherwise).
+  - `repository`: local `?identifiers=1` and local embedded Studio only
+    (`path`, optional `paths` when multiple repositories are tracked, and
+    optional GitHub `url` when `pr_backlog.repo` is configured as a valid
+    `owner/repo` slug). Completely withheld on default `GET api/v2/snapshot`,
+    `GET api/v2/events`, Ask snapshots, and remote Studio snapshots/SSE streams.
+- Lists are capped; `omitted` says how many were left out.
+
+- **Work.** `work.items` has one entry per loop that is not archived, with
+  `loop` set to its `loops[].key`. Its lanes are the loop's Looptender lanes
+  from its lane record (`kind` `native`, `state` `running`, `settled`,
+  `no_handoff`, `error` or `unknown`, `outcome` from a valid handoff,
+  `errorClass` for an error) and its BB child lanes (`kind` `bb`, known by
+  number and state only unless identifiers are requested). Repository and
+  branch names are always withheld (branch names can carry conversation IDs);
+  native lane `route` names and BB lane titles are withheld on default API
+  reads and included when `?identifiers=1` is passed (and on embedded local
+  Studio). `api/v2/work/<key>/lanes/<lane>` still withholds `route`.
+  `availability` is `partial` when some loop's lane record could not be
+  read and `unavailable` when the registry could not. `usage` stays
+  `not_reported` and `pullRequests` stays `not_looked_up` until later schemas
+  add structured figures; surfaces show a dash, never a zero.
+
+## Events
+
+`GET api/v2/events` is a server-sent event stream:
+
+- `event: snapshot`, `data:` a `Snapshot`, sent at once and again whenever
+  the snapshot changes. The server reads at the panel's refresh interval
+  (15 seconds by default) while at least one stream is open, and sends only
+  when something other than `readAt` changed.
+- A comment line (`: keep-alive`) every 25 seconds.
+- `retry: 5000`. A client reconnects by itself; there is no event ID to
+  resume from, because the first frame is always the whole snapshot.
+
+A stream keeps the panel process from stopping for idleness, as an open page
+does today.
+
+## Changes
+
+Two steps, the same review and rules as the panel's existing changes.
+
+1. `POST api/v2/loops/<key>/prepare` with header `X-Keepgoing-Form: <Info.form>`
+   and body `{"action": "pause"}` (`pause`, `stop`, `resume`, `archive`,
+   `unarchive`, or the aliases `ignore` / `unignore`). Pass `<key> = all` with
+   `{"action": "pause"}` or `{"action": "stop"}` to review pausing or stopping
+   every eligible loop at once. Returns `{"schemaVersion": 2, "preview": Preview}`
+   or, when refused, `{"schemaVersion": 2, "result": Result}`.
+2. `POST api/v2/loops/<key>/confirm` with header
+   `X-Keepgoing-Form: <Preview.form>` and the same body (for `stop`, optional
+   `"lanes": true|false` when offered by the preview). Returns
+   `{"schemaVersion": 2, "result": Result}`.
+
+`Preview` has `action`, `key`, `title`, `lines` (each line a list of parts:
+`{ "t": "text" }`, or a time `{ "at": "…", "f": "clock" }` that the page formats),
+`confirm` (the button's words), `form` (single use) and `expiresAt` (two
+minutes). `Result` has `outcome` (`done`, `refused`, `review_again`,
+`succeeded`, `failed`, `unavailable`, `uncertain`), `text`, and `retry` when a
+fresh review may succeed.
+
+Who may do what:
+
+| Action | Any session | A person's session on a panel a person started |
+| --- | --- | --- |
+| pause, stop (single loop or `all`) | yes | yes |
+| resume ("approve" in the Needs-you list) | no | yes |
+| archive / unarchive (`ignore` / `unignore`) | no | yes |
+
+`archive` / `unarchive` (`ignore` / `unignore`) reuse the existing archive
+plumbing (`archive.json`), require `--allow-changes` (`Info.changes: "all"`), a
+local person-opened Studio session (`person: true`), and the `X-Keepgoing-Form`
+CSRF header, and return `403` on controls-only, read-only, BB-thread,
+supervised-loop, `--studio-dir`, and remote Studio sessions. Bulk `pause` and
+`stop` on `all` follow the same remote session policy as single-loop `pause` and
+`stop` (authenticated remote session plus `X-Looptender-Form`, audited to
+`remote-audit.jsonl`, available on both `/api/v2/loops/all/...` and
+`/api/loops/all/...`).
+
+A resume is refused, as `client resume` refuses it, for a loop whose own
+conversation, or anything its supervisor started, asks to clear its hold. The
+confirm is refused if the loop's control record changed since the review.
+Handoff approvals, local-claim withdrawals, and enrollment grants use
+`api/v2/approvals/prepare` and `confirm` ([below](#approvals)); grants keep
+failing closed when no verified OS user-presence helper is available.
+
+### Accounts default routing, loop pin, and personal usage reserves
+
+With `--allow-changes` (`Info.changes: "all"`), Studio API v2 also supports
+Accounts-first default routing ([accounts](accounts.md), [routes](routes.md))
+controls through the same two-step `prepare` / `confirm` flow and single-use
+`X-Keepgoing-Form`:
+
+- **Snapshot fields.** `accounts.defaultRouteOrder` reports whether the
+  Accounts priority order is linked to `routes.yaml`; `accounts.items` appear
+  in the saved order with optional `reservePercent` (0–50 in 5% steps) and
+  `canReauth` (boolean computed with the same isolation, environment,
+  executable, and provider eligibility checks that `reauth` prepare uses —
+  `true` only when Looptender can launch isolated sign-in for that account, and
+  `false` for inherited or unsupported providers such as `antigravity` or
+  `cursor`); each loop carries optional `routeMode` (`standard`, `own`, `none`)
+  and `routeCan` (`follow_standard`, `own`).
+- **`POST api/v2/accounts/prepare` and `confirm`:**
+  - `{"action": "set_default_route_order", "enabled": true|false}` — person-only;
+    toggles `account-routing.json` and, when enabling, previews and projects the
+    current account order onto `routes.yaml` for bound routes.
+  - `{"action": "set_account_order", "ids": [...]}` — person-only; saves
+    `display-order.json` and, while `defaultRouteOrder` is enabled, atomically
+    previews and updates `routes.yaml` with affected following loops listed.
+  - `{"action": "set_account_reserve", "account": "<handle>", "reservePercent": 0..50}` —
+    saves per-account personal usage reserves (5% steps) in
+    `account-reserves.json` with a bounded 20-entry audit trail; lowering a
+    reserve is person-only, while raising is permitted in `--allow-changes` mode.
+    Turn-boundary personal reserve enforcement is merged in supervision (`#913`,
+    fixture-tested).
+  - `{"action": "refresh_quota", "account": "<handle>"}` — strictly local
+    person-only; `prepare` returns a short one-sentence `preview.summary`
+    naming the account and CLI context, the concise reviewed CLI context line
+    in `preview.lines`, and longer caveats in `preview.details`, and `confirm`
+    (`{"action": "refresh_quota"}`) runs the existing reviewed quota-read flow
+    once for that selection.
+  - **`POST api/v2/accounts/refresh`:** accepts `{"account": "<handle>"}` with
+    `X-Keepgoing-Form: <Info.form>` and runs the same read-only, model-free
+    quota refresh in one click without a `prepare` / `confirm` modal. Strictly
+    local person-only with `--allow-changes`, subject to the same `403` / `404`
+    / `400` guards as `refresh_quota` below.
+  - `{"action": "reauth", "account": "<handle>"}` — strictly local person-only;
+    `prepare` returns a short one-sentence `preview.summary` naming the account
+    and CLI context, the concise reviewed CLI context line in `preview.lines`,
+    longer caveats in `preview.details`, and `preview.attemptId`, and `confirm`
+    (`{"action": "reauth"}`) starts the existing isolated provider sign-in flow
+    and returns both `result` and `connect` (`id`, `accountId`, `provider`,
+    `state`, `expiresAt`, optional `authorizationUrl` for Codex, and optional
+    `signInURL`). When the spawned provider CLI prints a validated `https://`
+    sign-in link on stdout or stderr, `connect.signInURL` exposes it in memory
+    only while `state` is `waiting` (cleared on completion, cancellation, or
+    expiry, and never written to logs, audit files, or disk). Poll or cancel
+    the owned attempt with `POST api/v2/accounts/reauth/status` or `POST
+    api/v2/accounts/reauth/cancel` carrying `X-Keepgoing-Form: <Info.form>` and
+    `{"account": "<handle>", "attemptId": "<id>"}`.
+  - **Guards for `refresh`, `refresh_quota`, and `reauth`:** never auto-run on
+    `GET`; `refresh`, `prepare`, `confirm`, `reauth/status`, and `reauth/cancel`
+    return `403` with an actionable plain-text explanation for any non-person
+    session (BB thread, supervised loop, `--studio-dir`, read-only, or
+    controls-only panel) and for any remote Studio request (`POST
+    /api/v2/accounts/...` returns `403` on the remote listener). An unknown
+    account returns `404`. A missing or mismatched `X-Keepgoing-Form` header on
+    `refresh`, `prepare`, `reauth/status`, or `reauth/cancel` returns `403`; a
+    reused, expired, cross-session, or mismatched-action token on `confirm`
+    returns `outcome: "review_again"`.
+- **`POST api/v2/loops/<key>/prepare` and `confirm`:**
+  - `{"action": "own"}` and `{"action": "follow_standard"}` — person-only;
+    switches a loop between its own `fallbacks.yaml` and `loop.routes: standard`
+    using the existing `routes own` / `routes follow-standard` rules.
+
+Remote devices (via `looptender studio remote`, off by default; see
+[Studio from your phone](studio-remote.md)): session-only actions (`pause`,
+`stop`, `work-deny`, `work-interrupt`) require an authenticated remote session;
+step-up actions (`resume`, `work-approve`, `work-reply`, `work-queue`,
+`work-checkpoint`) add a `challenge` on `prepare` bound to the review's digest,
+session, target and action, and `confirm` must carry a user-verified WebAuthn
+assertion over it from a passkey registered in a local session. Grants, pairing,
+account and route changes, and launching new lanes are refused remotely. See
+[presence-bound approvals](design/own-interface.md#presence-bound-approvals).
+
+## Memory (read-only)
+
+The documents behind the Memory page of Looptender Studio. The panel serves
+them from the existing Cortex code: the files are read as `cortex recall`
+reads them, search ranks files as `cortex recall --query` does, typed records
+are evaluated as `cortex records` evaluates them, and `due` uses `cortex due`
+at a wake. Nothing here adds search or writes.
+
+All five are `GET` only, behind the same guard and session as the rest of
+`api/v2`; a `POST` to any of them is a `405`. None writes, and none returns a path, transcript text or prompt
+text; `file` is a name within the store.
+
+Which store: the core collects every distinct, stat-present Cortex memory
+directory named across registered loops, derives a deterministic slug (deduped
+with `-2`, `-3`, …) and display name, and never returns host paths.
+`GET api/v2/memory/index` includes `store.slug` and `stores` (`[{slug, name},
+…]`) so Studio can switch between project memory stores. Every memory path
+accepts `?project=<slug>` (or `?slug=<slug>`), defaulting to the first project
+in sorted slug order when omitted. An unknown or invalid slug returns `404`
+("No such memory store."); when no loop names a readable store, every memory
+path returns `404` ("No memory store is named."). Ask's memory tools read the
+default (first sorted) store when multiple projects exist.
+
+Record ids follow `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` (`memoryRecordId` in
+the schema). A request for `record/<id>` with any other id, including one
+containing `/` or starting with `.`, is a `404` and never reaches the file
+system, so `..` cannot name a file outside the store.
+
+| Path | Document | What |
+| --- | --- | --- |
+| `/s/<segment>/api/v2/memory/index` | `memoryIndex` | the store's name, record count and reach, and the `MEMORY.md` index lines |
+| `/s/<segment>/api/v2/memory/recall?q=…` | `memoryRecall` | records ranked as `cortex recall` ranks them, with kind, status (`current` or `superseded`), summary, file and time |
+| `/s/<segment>/api/v2/memory/due` | `memoryDue` | obligations as `cortex due` lists them: `state` `due` or `upcoming`, a short `label`, the `trigger` in words, and the `actions` a person could confirm; `firedAt` is in the schema but this build never sends it, because the core records no fire time |
+| `/s/<segment>/api/v2/memory/decisions` | `memoryDecisions` | the most recent current decisions, newest first |
+| `/s/<segment>/api/v2/memory/record/<id>` | `memoryRecord` | one record: claim, the person's words, provenance (source, time, author, file, digest), what it supersedes, what supersedes it, and related records |
+
+What the store holds: each Markdown note without a `cortex-record` fence is
+one record (a note that only mentions the word stays a note), with the id of
+its path inside the store (`/` becomes `.`, `.md` dropped, so
+`notes/preferred-routes.md` is `notes.preferred-routes`). When that id is
+already a typed record's id or an earlier note's (`a.b.md` and `a/b.md`), the
+later note gets the first free `-2`, `-3`, … suffix, in path order, so no note
+or record hides another. Its front matter `name`, `description` and `type`
+give its title, summary and kind (`note` when there is no type), and its
+file's modification time gives its time. Each typed
+`cortex-record` is one record with its own id; a `person_decision` is shown
+with kind `decision`, and a record is `superseded` when its status says so or
+a later record supersedes it. `decisions` lists current `person_decision`
+records. `due` lists open obligations that fire at a wake as `due`, and open
+obligations that fire on a path or command as `upcoming`. Index lines are the
+`MEMORY.md` links that name a note inside the store; links elsewhere are left
+out.
+
+Example `memory/index`:
+
+```json
+{
+  "schemaVersion": 2,
+  "readAt": "2026-12-07T09:00:00Z",
+  "store": { "name": "example-project", "records": 7, "reach": "loopback" },
+  "file": "MEMORY.md",
+  "entries": [
+    { "id": "calm-by-default", "title": "Calm by default", "line": "owner 2026-12-01: brand blue for facts; amber only when you must act" }
+  ],
+  "omitted": 0
+}
+```
+
+- `store.reach` is `loopback` while memory can only be read on the device
+  itself. A remote read would need a passkey sign-in and would say `remote`.
+- An unknown record id is a `404`. A `q` longer than 200 bytes may be cut on a
+  character boundary.
+- Lists are capped; `omitted` says how many were left out.
+- `actions` on a due item (`resolve`, `defer`) are listed, not offered: there
+  is no `POST` for them. Until the core has a person-confirmed action for a
+  memory change, Studio shows them as "confirm on your device" and changes
+  nothing.
+
+In-process, a core that serves these also implements Studio's optional
+`MemoryBackend` interface (`MemoryIndex`, `MemoryRecall(q)`, `MemoryDue`,
+`MemoryDecisions`, `MemoryRecord(id)`), each returning the document's JSON.
+
+## Work (read-only)
+
+The documents behind a lane's detail on Studio's Work page. The read endpoints
+are `GET` only, behind the same guard and session as the rest of `api/v2`; a
+`POST` is a `405`. Only Looptender lanes (`kind` `native`) have them; any other
+lane, an unknown loop key or lane id, or a malformed one is a `404` with
+"No such lane.", and never reaches the file system. Files are opened inside
+the lanes directory only, and a symbolic link is not followed.
+
+| Path | Document | What |
+| --- | --- | --- |
+| `work/<key>/lanes/<lane>` | `laneDoc` | the lane as in the snapshot, its brief (`prompt.md`) by state, size and `sha256` digest, never its text, and whether `report.md` exists |
+| `work/<key>/lanes/<lane>/report` | `laneReport` | the lane's own `report.md`, read-only, up to 64 KiB; `truncated` says when it was cut on a character boundary. A missing report is a `404` |
+| `work/<key>/lanes/<lane>/diff` | `laneDiff` | bounded read-only unified diff, changed file list with `+/-` stats, branch/base/ahead/behind/dirty status, cached PR delivery summary, and lane header (provider, account label, model, quota windows and personal reserve status) |
+
+The report and diff are shown only when a person asks for them. Neither is ever
+in `api/v2/snapshot`, and Looptender never decides anything from them (Work
+design, decision 5; Slice 2).
+
+Rules for `work/<key>/lanes/<lane>/diff`:
+
+- **Person-only local or authenticated remote session.** Local requests require
+  a person's own Studio session (`403` for a `--read-only` panel, BB thread or
+  supervised caller, `--studio-dir`, or non-person opening). Remote requests
+  require an authenticated remote passkey session (`__Host-lt_remote`). `POST`
+  is `405`.
+- **Strictly read-only and bounded.** Git commands run with
+  `--no-optional-locks` and `GIT_OPTIONAL_LOCKS=0`, never writing to the
+  worktree or repository, never running `git fetch` or `git merge-tree`, and
+  bounded by subprocess timeouts (5 s per command, 10 s total), diff size
+  (256 KiB and 2000 lines, setting `truncated: true` when cut), and file list
+  count (200 files, setting `filesTruncated: true` and `omittedFiles` when cut).
+- **Symlink and path containment.** The lane's worktree path must stay inside
+  the lane's own directory (`native-lanes/<lane>`), must not traverse a
+  symlink, and must match `git rev-parse --show-toplevel`; containment
+  violations return `403` without exposing host paths.
+- **No network calls on page load.** `pr` reads only the loop's existing cached
+  `pr-delivery.json` observation (`status: "not_tracked"` when absent), never
+  querying GitHub on request. `header` combines the lane's resolved route
+  (provider, model, effort) with the matched account's cached quota windows and
+  personal reserve (`reserveStatus`: `ok`, `near_reserve`, `at_reserve`,
+  `not_set`, or `unknown`), never guessing when usage is unreported. When an
+  account has an opt-in personal usage reserve (`reservePercent > 0`) and
+  `reserveStatus` is `at_reserve` (and the lane is not in a `refused` or
+  `restricted` error class), both `diff.header` and `laneDoc.checkpoint` set
+  `suggestCheckpoint: true` with an informational `suggestReason` banner; this
+  never triggers an automatic checkpoint or handoff.
+
+### Turn-boundary Checkpoint & Handoff
+
+Two-step, person-confirmed checkpoint and handoff at a clean turn boundary
+(Work Chat Surface Slice 3, Decision #5):
+
+1. `POST api/v2/work/<key>/lanes/<lane>/checkpoint/prepare` with
+   `X-Keepgoing-Form: <Info.form>` (locally) and JSON body
+   `{"route": "<destination route>", "note": "<optional short note>", "spawnSuccessor": false|true, "successorId": "...", "successorBranch": "..."}`.
+   Returns `{"schemaVersion": 2, "preview": ..., "form": "<single-use token>"}`
+   (plus `passkey: true`, `challenge`, and WebAuthn `options` remotely) showing
+   the bounded `packet` (recent redacted `worklog` event summaries, bounded
+   `workdiff` Git status/file stats, Cortex memory pointer without host paths,
+   destination route/account, and explicit `carryOver` lines).
+2. `POST api/v2/work/<key>/lanes/<lane>/checkpoint/confirm` with
+   `X-Keepgoing-Form: <Info.form>` (locally) and JSON body
+   `{"form": "<Preview.form>"}` (plus `challenge` and WebAuthn `credential`
+   remotely). Records the mode-`0600` checkpoint artifact in
+   `native-lanes/<lane>/checkpoints.jsonl` and a `"checkpoint"` action record in
+   `actions.jsonl`, and when `spawnSuccessor: true`, spawns one bounded
+   successor native lane via `internal/nativelane` using the checkpoint summary
+   as its brief.
+
+Rules:
+
+- **Turn-boundary only.** Both `prepare` and `confirm` refuse any lane that is
+  mid-turn, mid-tool-call, has a pending permission or question request, is in
+  `unknown` state, or ended with a provider refusal/account restriction
+  (`refused` / `restricted`). `prepare` returns `409 Conflict` with
+  `result.outcome: "refused"`; if new activity or a turn starts between
+  `prepare` and `confirm`, `confirm` returns `outcome: "review_again"` and
+  writes nothing.
+- **Explicit person confirmation and remote passkey step-up.** Local requests
+  require a person's own local Studio session and matching `X-Keepgoing-Form`
+  header (`403` for read-only, BB thread, supervised loop, `--studio-dir`,
+  non-person session, or CSRF mismatch). Remote requests require an
+  authenticated remote session plus a fresh WebAuthn passkey assertion bound to
+  the checkpoint packet digest, `<key>/<lane>`, and policy action
+  `work-checkpoint` (`403` without a valid assertion). Every remote checkpoint
+  attempt appends one metadata-only entry to `remote-audit.jsonl` with no
+  transcript prose, note prose, or secrets.
+- **Bounded handoff and unknown outcomes.** Destination routes must be enabled
+  routes configured on the loop or in `routes.yaml`. When `spawnSuccessor` is
+  enabled, parent loop holds, `lanes enable`, `max-active`, `max-per-day`,
+  record limits, and load admission are enforced; an unconfirmed successor start
+  holds the successor lane as `unknown`, marks the checkpoint `uncertain`, and
+  is never retried. `internal/decide` and `internal/supervise` never import
+  `internal/workcheckpoint`, `internal/worklog`, or `internal/workdiff`.
+
+### Lane events and actions
+
+Canonical per-lane event streaming and person-confirmed lane actions backed by
+`internal/worklog` (Work Chat Surface Slice 1). Fixture-tested adapters cover
+ACP, Claude Code, Codex, Grok Build, and `raw.fallback` (live Codex and Grok
+Build stream verification remain open):
+
+- `GET api/v2/work/<key>/lanes/<lane>/events?after=<seq>&limit=<n>` returns
+  paginated canonical events from `native-lanes/<lane>/events.jsonl` (mode
+  `0600`), `lastSeq`, `hasMore`, and currently open `pending` permission or
+  question requests.
+- `GET api/v2/work/<key>/lanes/<lane>/events/stream` streams new canonical
+  events as server-sent events, counting against the open-stream limit.
+- `POST api/v2/work/<key>/lanes/<lane>/prepare` and `confirm` carry out
+  two-step reviewed lane actions (`approve`, `deny`, `reply`, `queue`, or
+  `interrupt`) and append each confirmed action to
+  `native-lanes/<lane>/actions.jsonl`. Locally, every action requires a
+  writable panel session (not `--read-only`) and matching `X-Keepgoing-Form`
+  token; `approve`, `reply`, and `queue` additionally require a person's own
+  Studio session, while `deny` and `interrupt` are permitted from any writable
+  local session. Remotely, `deny` and `interrupt` require an authenticated
+  remote session while `approve`, `reply`, and `queue` require a fresh WebAuthn
+  passkey assertion bound to the action digest and target, with one
+  metadata-only entry written to `remote-audit.jsonl`. `internal/decide` and
+  `internal/supervise` never import `internal/worklog` or `internal/workdiff`.
+
+### Starting a lane from Work
+
+Two-step, person-only local Studio launch backed by `internal/nativelane`:
+
+1. `POST api/v2/work/new/prepare` with `X-Keepgoing-Form: <Info.form>` and a
+   JSON body (`kind` `"lane"` (default), `parent` loop key, optional `id`,
+   `repo` tracked by the parent loop, optional `base` defaulting to
+   `"origin/main"`, `branch`, optional `route` defaulting to the standard route
+   list in Accounts priority order or naming an explicit loop/standard route,
+   and `brief` up to 64 KiB). Returns `{"schemaVersion": 2, "preview": ...}` or
+   `{"schemaVersion": 2, "result": ...}`.
+2. `POST api/v2/work/new/confirm` with `X-Keepgoing-Form: <Preview.form>` and
+   `{"action": "launch_lane", "confirmStrongerRoute": false|true}`. Returns
+   `{"schemaVersion": 2, "result": ...}` with `outcome` (`done`, `refused`,
+   `review_again`, `uncertain`, `failed`) and, when recorded, the `lane`.
+
+Rules:
+
+- **Strictly person-only local Studio.** Both `prepare` and `confirm` return
+  `403` for a `--read-only` panel, a panel started by a BB thread or supervised
+  loop, a session not opened by a person (including `--studio-dir`), a missing
+  or mismatched `X-Keepgoing-Form` token on `prepare`, and any remote Studio
+  request (`POST /api/v2/work/...` returns `403` on the remote listener).
+- **Native-lane bounds and holds.** The parent loop must be registered, not
+  archived, not held (paused, stopped, awaiting a person, disabled, completed,
+  superseded, or waiting on a rate limit), and opted in via
+  `looptender lanes enable`. Running (`max-active`), daily (`max-per-day`),
+  record, and load-admission bounds are enforced; cross-project repositories
+  outside the parent's tracked list are refused.
+- **Stronger route confirmation (Work decision 6).** When the chosen lane route
+  uses a stronger model tier or higher effort than the parent loop, `prepare`
+  sets `preview.strongerRoute: true` with `preview.strongerRouteWarning` and a
+  warning line. `confirm` refuses unless `confirmStrongerRoute: true` is sent.
+- **Freshness and unknown outcomes.** `confirm` returns `review_again` if the
+  token is expired, reused, belongs to another session, or if the parent's
+  control record, native-lane caps, repositories, or resolved route changed
+  since `prepare`. If the headless turn cannot be confirmed started, the lane
+  stays `unknown`, holds its slot, is never retried, and `confirm` returns
+  `outcome: "uncertain"`. Each confirmed attempt writes one entry to
+  `native-lanes/work-launches.json` (version 1) without raw session tokens or
+  brief prose. Starting a new top-level coordinator from Studio is not wired in
+  this build and returns `outcome: "refused"`.
+
+In-process, the core also implements Studio's optional `WorkBackend`
+interface (`WorkLane(loop, lane)`, `WorkReport(loop, lane)`), each returning
+the document's JSON.
+
+## Skills (read-only)
+
+`GET api/v2/skills` is the document behind Studio's Skills page: the agent
+skills installed in each harness's skill folder, grouped by name. The panel
+reads them with the [skill inventory](cortex-skills.md) code that `looptender
+cortex skills inventory` uses, over the five user layouts (`~/.claude/skills`,
+`~/.codex/skills`, `~/.gemini/skills`, `~/.gemini/antigravity-cli/skills`,
+`~/.agents/skills`) and the same layouts in up to four projects from the Cortex
+project registry, in slug order.
+
+```json
+{
+  "schemaVersion": 2, "readAt": "2026-12-07T09:00:00Z",
+  "coverage": "complete_selected_scope", "discovery": "not_verified",
+  "ownership": "unknown", "comparison": "skill_md_bytes_only",
+  "identifiers": false,
+  "roots": [ { "harness": "Claude Code", "scope": "user", "state": "observed" },
+             { "harness": "Codex", "scope": "project", "project": "example-app",
+               "state": "missing" } ],
+  "skills": [
+    { "name": "deploy", "nameDeclared": true, "duplicate": true,
+      "conflict": true, "broken": 0,
+      "installations": [
+        { "harness": "Claude Code", "scope": "user", "state": "observed",
+          "description": "Ship the example app to staging.",
+          "digest": "sha256:3f2a9c0d41be" },
+        { "harness": "Agents", "scope": "user", "state": "observed",
+          "description": "Ship the example app to staging.",
+          "digest": "sha256:91c4e07a2d55" } ] }
+  ],
+  "omitted": 0
+}
+```
+
+Rules:
+
+- **Never a body.** Each installation's `SKILL.md` is untrusted text. The
+  document carries its frontmatter `name`, its `description` as one plain line
+  of at most 280 characters, and `digest`, the first 12 hex digits of the
+  SHA-256 of its `SKILL.md` bytes, which is enough to tell two copies apart.
+  Nothing else from a skill's files is returned.
+- **Groups.** Installations are grouped by the declared `name`. One without a
+  readable name is grouped by its folder name with `nameDeclared: false`.
+  `duplicate` means more than one installation; `conflict` means their
+  `SKILL.md` bytes differ (it proves nothing about behaviour); `broken` counts
+  installations whose link points at nothing (`state` `broken_link`). A link
+  that leaves the selected folders (`external_link_unknown`) or was not
+  followed (`link_chain_unknown`) is not counted: its target may well exist.
+- **Paths are identifiers.** `path` (with the home directory written `~`) and
+  `linkTarget` are sent only for `?identifiers=1`, the same rule as lane
+  titles and the panel's data; Studio asks for them once it can show
+  identifiers (roadmap S6). Without them, `harness`, `scope` and `project`
+  say where a skill lives.
+- `discovery: not_verified` and `ownership: unknown` hold for every entry:
+  being in a folder does not prove a harness loads the skill.
+- Read-only: a `POST` is refused. Nothing here installs, moves, copies, syncs,
+  deletes or enables a skill.
+- At most 200 groups; `omitted` counts the rest.
+
+In-process, a core that serves this also implements Studio's optional
+`SkillsBackend` interface, `Skills(ctx, identifiers bool)`, returning the
+same JSON.
+
+## Settings and notices
+
+`GET api/v2/settings` returns the host load and disk notice summary, Studio's
+notification choices and configured outbound channels, and the session's
+identifiers metadata (roadmap S6). It is available locally and on authenticated
+remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
+`api/v2/settings` returns `405` locally and `403` remotely.
+
+- **Host load and disk notice (`host`).** Structured host session, load/memory
+  (`hostcheck` + `admission`), and disk-space (`diskspace`) readings plus a
+  single concise `message` notice line when a warning or critical condition is
+  active. Never includes filesystem paths, hostnames, or secrets.
+- **Notification choices (`notifications`).**
+  - `browser` (bool), `quiet` (bool, true when all non-`needs_you` notice kinds
+    are off), `menu` (`notifying`, `lastRunningAt`), and `kinds` (each notice
+    kind's `kind`, `label`, `enabled`, and `defaultOn` from
+    `notify-settings.json`).
+  - `channels`: read-only summary of configured outbound notification channels
+    across active registered loops (`loop.report`) and local Telegram pairing
+    (`name`, `preset`, `scheme`, `scope`, optional `loop` display name,
+    optional `mode`, `enabled`, `events`; capped at 64 with `omitted`). Never
+    returns webhook URLs, tokens, secret environment variable names or values,
+    secret file paths, chat IDs, user IDs, usernames, or thread IDs.
+- **Identifiers preference metadata (`identifiers`).** Reports whether
+  identifiers are currently `shown` for the request (`?identifiers=1`),
+  `defaultShown` (`false` for API and remote reads), `canRequest` (`true`
+  locally, `false` on remote Studio sessions where identifiers are always
+  withheld), `queryParam` (`"identifiers=1"` locally, omitted remotely),
+  `appliesTo` (`api/v2/snapshot`, `api/v2/events`, `api/v2/skills` locally;
+  empty remotely), and a `withheldSummary` explaining what stays withheld by
+  default. Secrets, tokens, webhook URLs, and transcripts are never returned
+  even with `?identifiers=1`.
+- **Reviewed local notification updates (`POST api/v2/settings/prepare` and
+  `confirm`).**
+  - `{"action": "set_notification_kind", "kind": "<kind>", "enabled": true|false}`
+  - `{"action": "set_browser_notifications", "enabled": true|false}`
+  - `{"action": "set_quiet_notifications", "enabled": true|false}`
+  - **Guards:** strictly local person-only with `--allow-changes`
+    (`Info.changes: "all"`, `canEdit: true`); returns `403` on `--read-only`,
+    controls-only panels (without `--allow-changes`), non-person sessions, BB
+    threads, supervised loops, `--studio-dir`, and remote Studio; requires
+    matching `X-Keepgoing-Form` on `prepare` (`403` on mismatch), strict JSON
+    decoding (`400` on unknown fields), and a single-use session-bound
+    `Preview.form` token on `confirm` bound to a digest of
+    `notify-settings.json` (`outcome: "review_again"` on reuse, expiry,
+    cross-session use, or concurrent modification).
+
+## Schedules
+
+[Owned schedules](design/owned-schedules.md) served from the local
+`schedules/schedules.json` store without creating files or running jobs on
+`GET`.
+
+- `GET api/v2/schedules` returns the executor state (`recent`, `not_running`,
+  or `never_ran`), `lastPass`, device-wide `caps` (`maxConcurrent: 1`,
+  `minSpacingMinutes: 15`, `maxPerDay: 96`, `runningOnDevice`), and up to 200
+  owned schedules (`omitted` counts any beyond the cap). Each schedule carries
+  its `id`, `name`, `enabled`, `state` (`enabled`, `disabled`, `running`,
+  `held`, or `revision_changed`), `revision`, `currentRevision`,
+  `enabledRevision`, `revisionChanged`, `trigger` (cron/timezone or
+  every/anchor plus `summary`), computed `nextRunAt`, `nextRunBasis`, up to 3
+  upcoming `nextRuns`, `lastRun`, `active`, `hold`, per-schedule `caps`
+  (`runsLast24h`, `maxPerDay`, `atDailyCap`), `target` (provider,
+  providerName, model, effort, and — only when `?identifiers=1` on a local
+  session — `route`, `workdir` and `promptFile` with `~` shortening), and
+  `can` (`enable`, `disable`).
+- **Redaction and privacy.** `GET api/v2/schedules` defaults to
+  `identifiers: false`, withholding `target.route`, `target.workdir`,
+  `target.promptFile`, occurrence IDs (`lastRun.id`, `active.id`,
+  `hold.occurrenceId`), and raw resolution error strings. Remote requests to
+  `GET /api/v2/schedules` always force `identifiers: false` even if
+  `?identifiers=1` is passed. Prompt file contents and account directories are
+  never returned. `POST api/v2/schedules` returns `405` locally and `403`
+  remotely.
+- **Strictly local person-only enable/disable.**
+  1. `POST api/v2/schedules/prepare` with `X-Keepgoing-Form: <Info.form>` and
+     JSON body `{"action": "enable"|"disable", "id": "<schedule id>"}` (plus
+     optional `"revision"` on `enable`). Returns `{"schemaVersion": 2,
+     "preview": ...}` or `{"schemaVersion": 2, "result": ...}` (`unchanged`,
+     `refused`, or `review_again`). An unknown schedule returns `404`.
+  2. `POST api/v2/schedules/confirm` with `X-Keepgoing-Form: <Preview.form>`
+     and the same `{"action": ..., "id": ...}` body. The single-use token is
+     bound to schedule ID, action, session, and a 2-minute expiry; any
+     mismatch, reuse, expiry, or schedule definition drift since `prepare`
+     returns `outcome: "review_again"` and changes nothing.
+- **Guards.** Both `prepare` and `confirm` return `403` with a plain-text
+  refusal reason for a `--read-only` panel, a controls-only panel (requires
+  `--allow-changes`), a BB thread or supervised loop caller, a non-person
+  session (including `--studio-dir`), a missing or mismatched
+  `X-Keepgoing-Form` header on `prepare`, and any remote Studio request
+  (`POST /api/v2/schedules/...` returns `403` and writes a metadata-only audit
+  entry).
+
+In-process, the core also provides `Schedules(ctx, identifiers bool)` returning
+the same JSON (with `identifiers` forced `false` remotely).
+
+## Routes
+
+Standard routes, switch thresholds, per-loop route arrangement, send allowance,
+timing (device switch and per-loop reserve), and read-only "what if" plan
+previews, served from the existing `routes.yaml`, loop configs, `fallbacks.yaml`,
+send ledgers, timing switch/reserve records, and `internal/routeplan` planner
+without side effects on `GET`.
+
+- `GET api/v2/routes` returns `timingSwitch` (`state`: `on`, `off`, or
+  `unreadable`; `off`, `can`, `history`), `standard` (`state`, `revision`,
+  `defaultRouteOrder`, `redundancy`, `routes` with `rank`, `provider`,
+  `providerName`, `model`, `effort`, `enter`, `accountLabel`, `switchAt`,
+  `disabled`, plus `followers`, `can`, `canReason`), and up to 200 registered
+  `loops` (`omitted` counts any beyond the cap). Each loop carries `key`,
+  `name`, `mode` (`standard`, `own`, or `none`), `revision`, `handoff`,
+  `allowsNewConversation`, `first` (primary route with optional `switchAt`),
+  `routes` (candidates in order with `rank`, `provider`, `providerName`,
+  `model`, `effort`, `enter`, `source`, `switchAt`, `current`, `notInList`,
+  `disabled`, `healthy`, `lastCheck`), `skipped`, `redundancy`, `warnings`,
+  `sendAllowance` (`configured`, `used`, `max`, `remaining`, `unreadable`),
+  `timing` (`switch`, `own`, `active`, `reservePercent`, `reserve`, `preview`,
+  `changes`), and `can`.
+- `GET api/v2/routes/preview` evaluates the pure failover planner
+  (`internal/routeplan`) with zero side effects. Accepts query parameters
+  `scope` (`standard` or `loop`), `ladder` (`standard`), `loop` (`<key>`),
+  `limited` (comma-separated 1-based ranks or route IDs), `host` (`chat` or
+  `headless`), and `identifiers=1` (local only). Invalid parameters return
+  `400`; an unknown loop returns `404`.
+- **Redaction and privacy.** Both `GET api/v2/routes` and
+  `GET api/v2/routes/preview` default to `identifiers: false`, withholding
+  route IDs, account handles, quota group names, probe models, current target
+  IDs, and route-ID warnings while preserving 1-based ranks, providers, models,
+  thresholds, send allowance, and timing. Passing `?identifiers=1` on a local
+  session includes route identifiers; remote requests to `GET /api/v2/routes`
+  and `GET /api/v2/routes/preview` always force `identifiers: false`. Host
+  paths and BB thread IDs are never returned. `POST api/v2/routes` and
+  `POST api/v2/routes/preview` return `405` locally and `403` remotely.
+- **Strictly local person-only reviewed changes.**
+  1. `POST api/v2/routes/prepare` with `X-Keepgoing-Form: <Info.form>` and JSON
+     body for one of:
+     - `{"action": "ladder", "loop": "<optional key>", "order": [...], "disabled": [...], "switchAt": {"<id>": 0..1}, "expectedRevision": "..."}`
+     - `{"action": "move", "loop": "<optional key>", "id": "<route id>", "to": <1-based position>}`
+     - `{"action": "off"|"on"|"remove", "loop": "<optional key>", "id": "<route id>"}`
+     - `{"action": "follow_standard"|"own", "loop": "<key>"}`
+     - `{"action": "set_send_allowance", "loop": "<key>", "allowance": <positive integer>}`
+     - `{"action": "timing_off"|"timing_on"}`
+     - `{"action": "set_timing_reserve", "loop": "<key>", "reserve": <0..99>}`
+     Returns `{"schemaVersion": 2, "preview": ...}` or `{"schemaVersion": 2,
+     "result": ...}` (`unchanged`, `refused`, or `409` with `conflict` when
+     `expectedRevision` is stale). An unknown loop returns `404`.
+  2. `POST api/v2/routes/confirm` with `X-Keepgoing-Form: <Preview.form>` and
+     `{"action": "<action>", "loop": "<optional key>"}`. The single-use token
+     is bound to action, loop key, session, and a 2-minute expiry; any
+     mismatch, reuse, expiry, or underlying config drift since `prepare`
+     returns `outcome: "review_again"` (or `409` `conflict` for stale
+     `expectedRevision`) and changes nothing.
+- **Guards.** Both `prepare` and `confirm` return `403` with a plain-text
+  refusal reason for a `--read-only` panel, a controls-only panel (requires
+  `--allow-changes`), a BB thread or supervised loop caller, a non-person
+  session (including `--studio-dir`), a missing or mismatched
+  `X-Keepgoing-Form` header on `prepare`, and any remote Studio request
+  (`POST /api/v2/routes` and `POST /api/v2/routes/...` return `403` and write a
+  metadata-only audit entry).
+
+In-process, the core also provides `Routes(ctx, identifiers bool)` returning
+the same JSON (with `identifiers` forced `false` remotely).
+
+## Approvals
+
+Handoff approvals (`continue`, `archive`, `lane_cleanup`), local-claim
+withdrawals, and enrollment grants (`enroll`, `advance`, `reenroll`) are
+surfaced in `Snapshot.needsYou` (counted in `summary.needsYou`) and through
+dedicated endpoints (roadmap S4):
+
+- **Additive `needsYou` items.** Pending handoff requests appear in
+  `Snapshot.needsYou` with `kind: "handoff_approval"`, `approvalKind`
+  (`continue`, `archive`, `lane_cleanup`), `approvalId`, `digest`, `expiresAt`,
+  `actionNote`, `grants: false`, `requiresPresence: false`, and
+  `actions: ["approve", "reject"]`. Pending local-claim requests appear with
+  `kind: "local_claim_approval"`, `approvalKind: "local_claim"`,
+  `approvalAction` (`enroll`, `advance`, `reenroll`, `withdraw`), `digest`,
+  `principal`, `generation`, `grants`, `requiresPresence` (`true` for grants,
+  `false` for `withdraw`), `actionNote`, and `actions: ["approve", "reject"]`.
+  Host paths, thread IDs, and private notes are withheld on default reads.
+- **`GET api/v2/approvals`** returns `schemaVersion: 2`, `readAt`,
+  `canApprove`, `canGrant`, `presenceAvailable`, optional `presenceReason`,
+  up to 100 pending `items`, and `omitted`. Each item carries `kind`
+  (`handoff` or `local_claim`), `subkind`, `id` (handoff), `key`, `loop`,
+  `digest`, `principal`, `generation`, `summary`, `actionNote`, `createdAt`,
+  `expiresAt`, `grants`, `requiresPresence`, and `actions`. `POST` to
+  `api/v2/approvals` returns `405` locally.
+- **`POST api/v2/approvals/prepare` and `confirm`:**
+  1. `prepare` accepts `X-Keepgoing-Form: <Info.form>` and strict JSON body
+     `{"kind": "handoff", "action": "approve"|"reject", "id": "<request id>", "digest": "<optional 64-hex>"}`
+     or
+     `{"kind": "local_claim", "action": "approve"|"reject", "key": "<loop key>", "digest": "<64-hex>"}`.
+     Returns `{"schemaVersion": 2, "preview": Preview}` or
+     `{"schemaVersion": 2, "result": Result}`.
+  2. `confirm` accepts `X-Keepgoing-Form: <Preview.form>` and the same target
+     and action body. The single-use token is bound to session, target, action,
+     request digest, and a 2-minute expiry (`outcome: "review_again"` on reuse,
+     expiry, cross-session use, or target/action mismatch).
+- **OS user-presence verification.** Approving an enrollment grant (`enroll`,
+  `advance`, `reenroll`) requires the OS user-presence verifier (Touch ID or
+  device owner password via the pinned macOS `looptender-presence` helper;
+  fails closed on Linux, Windows, and builds or environments without a verified
+  helper). Declining or losing presence fails closed with `outcome: "refused"`
+  and changes nothing. **Withdrawing (`withdraw`), rejecting (`reject`), and
+  handoff approvals/rejections never prompt for OS user presence.**
+- **Guards.** Strictly local person-only with `--allow-changes`
+  (`Info.changes: "all"`, `person: true`); `POST api/v2/approvals/prepare` and
+  `confirm` return `403` on `--read-only`, controls-only panels, BB thread or
+  supervised loop callers, non-person sessions, `--studio-dir`, missing or
+  mismatched `X-Keepgoing-Form` on `prepare`, and any remote Studio request.
+  Remote Studio returns `403` on both `GET /api/v2/approvals` and `POST
+  /api/v2/approvals/...` (with a metadata-only audit entry on `POST`).
+
+## Ask
+
+[Ask](ask.md) answers a person's own session only: every path below is `403`
+for a session no person opened, for a panel a BB thread or supervised loop
+started, and for Studio pages served from a directory. `POST` requests carry
+the session's `X-Keepgoing-Form` value and a JSON body; unknown fields are
+refused.
+
+| Path | What |
+| --- | --- |
+| `GET api/v2/ask` | status: `state`, `route`, `today`, `perDay`, `resetsAt`, questions per account today, whether history is kept |
+| `GET api/v2/ask/settings` | the config (routes, caps, retention), the accounts Ask can answer on with their models and weekly room, and a suggested route |
+| `POST api/v2/ask/settings` | `{"config": {...}}`; a person changes routes, caps or retention |
+| `POST api/v2/ask` | `{"question": "...", "conversation": "<id>"}` asks; `{"conversation": "<id>", "larger": "<exchange id>"}` reruns an answer on the next route. Returns `202` with `conversation` and `exchange` ids; `409` when Ask is off, `429` when it is answering or at its daily cap |
+| `GET api/v2/ask/<conversation>` | the conversation as stored |
+| `GET api/v2/ask/<conversation>/events` | server-sent events: `conversation` first, then `exchange` when an answer finishes |
+| `POST api/v2/ask/<conversation>/stop` | stops the running turn |
+| `POST api/v2/ask/clear` | deletes all history |
+
+An exchange has `question`, `route` (`account`, `label`, `provider`,
+`model`, `effort`), `outcome` (`answering`, `answered`, `limit`, `refused`,
+`unknown`, `tool_cap`, `time_cap`, `stopped`, `unavailable`), `answer`
+(`parts` of `t`, `loop`, `record` or `account`, `sources` of `call`, `label`
+and `readAt`, and optional `prepare`), `toolCalls` and `usage`.
+
+When present, `answer.prepare` is a single core-validated, non-executing action
+proposal (`kind`, `action`, target fields `key` or `account` / `reservePercent`
+/ `enabled`, core-generated `target`, `title` and `summary`, `preparePath`,
+`confirmPath`, `prepareBody`, `confirmBody`, and optional
+`requiresAllowChanges`). Studio uses `preparePath` / `prepareBody` and
+`confirmPath` / `confirmBody` with the person's session and `X-Keepgoing-Form`
+header; Ask never calls `prepare` or `confirm` itself, and invalid or
+disallowed proposals are dropped by the core.
+
+## Errors
+
+A refused request is `403` with a short plain-text body; an unknown path is
+`404`; a malformed body is `400`. A refused change is a `200` with a `Result`
+whose `outcome` is `refused` or `review_again`, so the page can show its text.
+
+## Looptender Studio inside the core
+
+Studio is a Go module, `github.com/looptender/looptender-studio`, that exports
+an `http.Handler` with its templates and assets embedded. The core imports it
+and mounts it at `/s/<segment>/studio/` behind the guard and session above, so
+Studio never handles authentication, cookies or the listener.
+
+The core serves it **in-process**, through a narrow interface that Studio
+declares and the core implements, with the JSON of this contract as the
+payload:
+
+```go
+type Backend interface {
+    Info(ctx context.Context, session string) (json.RawMessage, error)
+    Snapshot(ctx context.Context) (json.RawMessage, error)
+    Subscribe(ctx context.Context) (<-chan json.RawMessage, error)
+    Prepare(ctx context.Context, session, key string, body json.RawMessage, form string) (json.RawMessage, error)
+    Confirm(ctx context.Context, session, key string, body json.RawMessage, form string) (json.RawMessage, error)
+}
+func New(b Backend) http.Handler
+```
+
+`Subscribe` delivers each changed snapshot until its context ends, and counts
+against the same limit of open streams as `api/v2/events`. The core's
+`Prepare` and `Confirm` always refuse: Studio's handler answers `GET` and
+`HEAD` only, and its pages carry out a change by calling the two `POST` paths
+above, so every change passes the same guard, session, form value and
+person-only checks as any other client. Studio counts as opened by a person
+exactly when its session does.
+
+Why in-process rather than Studio calling `api/v2` over loopback HTTP: no
+second listener or token, no import cycle (Studio declares the interface; the
+core imports Studio), one guard and one session, and the payloads are still
+exactly this JSON, so Studio is tested against recorded fixtures of it. The
+browser side of Studio also calls `../api/v2/*` directly; both paths return
+the same bytes.
+
+The panel listens on `127.0.0.1` only. Reaching Studio from another device is
+off by default and served separately by `looptender studio remote` over a
+private tailnet with WebAuthn passkeys ([Studio from your phone](studio-remote.md)).
+
+`looptender panel --studio` opens a session that lands on `studio/`.
+`looptender panel --studio-dir DIR` still serves a directory of static files
+at the same path instead of the embedded Studio, for development and
+fixtures. Anything that can write to that directory runs its script in the
+session, so on a panel serving Studio files from a directory no session
+counts as opened by a person: pause and stop work, and resume and every other
+person-only change are refused. The embedded Studio is not affected.

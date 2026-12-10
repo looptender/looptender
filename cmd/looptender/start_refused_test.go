@@ -12,8 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// A standing refusal to start turns is said by status and by doctor, with the
-// adapter's fixed reason, so it is not only in the run log.
 func TestStatusAndDoctorSayWhyNoTurnCanBeStarted(t *testing.T) {
 	f := newFixture(t)
 	schedulerConfig(t, f, "")

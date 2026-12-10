@@ -28,7 +28,7 @@ func TestDockAccountsClarityStaticInvariants(t *testing.T) {
 	if strings.Contains(help, "\u2014") {
 		t.Error("routes-help.html contains an em dash")
 	}
-	for _, want := range []string{"Open Management Panel", "Manage Account in Panel", "--allow-changes"} {
+	for _, want := range []string{"Manage Account in Panel", "--allow-changes"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("routes-help.html missing %q", want)
 		}
@@ -339,7 +339,7 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
       }
       return fetch(target, { method: init.method || "GET", headers });
     };
-    assert(ctrl.helpHtml.includes("Open Management Panel"), "routes-help missing macOS menu entry guidance");
+    assert(ctrl.helpHtml.includes("Manage Account in Panel"), "routes-help missing macOS menu entry guidance");
     w.eval(ctrl.js);
     await settle(80);
     // Real panelHandler server config returned changes="on" and no Full-mode flags => Controls mode.

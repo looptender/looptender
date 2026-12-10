@@ -33,8 +33,6 @@ func TestLaneWorktreeVerdict(t *testing.T) {
 	}{
 		{"merged pull request at its head", base, false, &zero, idle, merged, true, ""},
 		{"closed pull request, commit already in the base", with(func(w *inventoryWorktree) { w.Ahead = &zero }), false, &zero, idle, map[string][]lanePR{"example-branch": {{Number: 8, State: "CLOSED", Head: other}}}, true, ""},
-		// The unpushed guard: a merged pull request whose head is not this
-		// commit, and the commit is not in the base, may hold local work.
 		{"commit beyond the pull request's head", base, false, &zero, idle, map[string][]lanePR{"example-branch": {{Number: 7, State: "MERGED", Head: other}}}, false, "possibly unpushed"},
 		{"ahead unknown and head differs", with(func(w *inventoryWorktree) { w.Ahead = nil }), false, &zero, idle, map[string][]lanePR{"example-branch": {{Number: 7, State: "MERGED", Head: other}}}, false, "possibly unpushed"},
 		{"an open pull request wins", base, false, &zero, idle, map[string][]lanePR{"example-branch": {{Number: 7, State: "MERGED", Head: head}, {Number: 9, State: "OPEN", Head: head}}}, false, "#9 is open"},
@@ -84,14 +82,12 @@ func newLanesFixture(t *testing.T) *lanesFixture {
 	}
 	write("thr_lane_b/gocache/00/example-d", 1000)
 	write("thr_lane_b/npm-cache/index", 24)
-	write("thr_lane_b/notes/report.md", 5000) // not a cache
+	write("thr_lane_b/notes/report.md", 5000)
 	write("thr_lane_a/gocache/00/example-d", 500)
 	write("thr_lane_c/gocache/00/example-d", 300)
 	return f
 }
 
-// runner answers the fixture's BB queries and one GitHub listing, run in the
-// progress repository with prompts and pagers off.
 func (f *lanesFixture) runner(t *testing.T, prs string, prErr error) doctorRun {
 	bb, _ := f.inventoryFixture.runner(t, `[{"id":"thr_lane_a"},{"id":"thr_lane_b"},{"id":"thr_lane_c"}]`, nil)
 	return func(ctx context.Context, cli string, args []string, env map[string]string, workdir string) ([]byte, error) {
@@ -187,7 +183,7 @@ func TestLanesInventoryListsOnlyMergedIdleLanesAsReclaimable(t *testing.T) {
 }
 
 func TestLanesInventoryKeepsUntrackedWork(t *testing.T) {
-	f := newLanesFixture(t) // lane b's worktree keeps its untracked file
+	f := newLanesFixture(t)
 	_, r, _ := f.run(t, f.runner(t, f.prs(), nil))
 	for _, w := range r.Worktrees {
 		if w.Reclaimable {

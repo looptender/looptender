@@ -11,128 +11,80 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// The parts of one loop's page beyond its routes: the last decision, the
-// current hold, the device, each lane, and recent history. Like the rest of
-// the dock view they are projections of records that already exist (status,
-// runs and the retained history timeline reads) and word only what a record
-// says. The fixed cause vocabulary of incident.Cause is the only source of a
-// reason; free-text reasons and notes are never shown here.
-
 const (
-	dockMaxLanes  = 24 // lanes listed per loop; the rest are counted
-	dockMaxEvents = 5  // recent history entries per loop
+	dockMaxLanes  = 24
+	dockMaxEvents = 5
 )
 
-// dockDecision is the last recorded check's action and its fixed cause.
 type dockDecision struct {
-	Availability string     `json:"availability"` // known or unknown
+	Availability string     `json:"availability"`
 	Phrase       string     `json:"phrase"`
 	Cause        string     `json:"cause,omitempty"`
 	At           *time.Time `json:"at,omitempty"`
 	AgeSeconds   *int64     `json:"ageSeconds,omitempty"`
-	// Since is when the unbroken run of checks with this same result began,
-	// from the retained history; absent when the last check stands alone or
-	// the history does not show it.
 	Since        *time.Time `json:"since,omitempty"`
 	SinceSeconds *int64     `json:"sinceSeconds,omitempty"`
-	// Sub is the line under the decision: its age, and since when.
-	Sub dockText `json:"sub"`
+	Sub          dockText   `json:"sub"`
 }
 
-// dockHoldState is the hold in force now, from the control flags.
 type dockHoldState struct {
-	// none, held or unknown.
-	State  string     `json:"state"`
-	Phrase string     `json:"phrase"`
-	Since  *time.Time `json:"since,omitempty"`
-	// SinceEvidence is hold_recorded or control_changed, as for dockNeed.
-	SinceEvidence string `json:"sinceEvidence,omitempty"`
-	SinceSeconds  *int64 `json:"sinceSeconds,omitempty"`
-	// Sub is the line under the hold: for how long.
-	Sub string `json:"sub,omitempty"`
+	State         string     `json:"state"`
+	Phrase        string     `json:"phrase"`
+	Since         *time.Time `json:"since,omitempty"`
+	SinceEvidence string     `json:"sinceEvidence,omitempty"`
+	SinceSeconds  *int64     `json:"sinceSeconds,omitempty"`
+	Sub           string     `json:"sub,omitempty"`
 }
 
-// dockDevice is the machine the report was built on. There is one device:
-// the one running this command. Its hostname is an identifier and is included
-// only with identifiers.
 type dockDevice struct {
 	Name     string `json:"name"`
 	Role     string `json:"role"`
 	Hostname string `json:"hostname,omitempty"`
-	// Text is the whole line: which computer, and its role from a record.
-	// HostText is the same line naming the hostname, only with identifiers.
 	Text     string `json:"text"`
 	HostText string `json:"hostText,omitempty"`
 }
 
-// dockLane is one lane from the last verified listing. looptender records a
-// lane's state and a hashed key, not its title, its thread or the route it is
-// on. Title is reserved for a later change that records one privately.
 type dockLane struct {
-	Number int    `json:"number"`
-	State  string `json:"state"` // working, waiting or failed
-	Phrase string `json:"phrase"`
-	// Title is the title BB reported for the lane at the check that listed
-	// it, included only with identifiers, as hold notes are, since it is the
-	// person's own text. TitleEvidence is recorded (Title is set), withheld (a
-	// title is recorded; the view has no identifiers) or not_recorded.
+	Number        int    `json:"number"`
+	State         string `json:"state"`
+	Phrase        string `json:"phrase"`
 	Title         string `json:"title,omitempty"`
 	TitleEvidence string `json:"titleEvidence"`
-	// Loop names the registered loop this lane is, when it is one; LoopKey
-	// is that loop's key in this report.
-	Loop    string `json:"loop,omitempty"`
-	LoopKey string `json:"loopKey,omitempty"`
-	// Key is the lane's hashed key, included only with identifiers.
-	Key string `json:"key,omitempty"`
+	Loop          string `json:"loop,omitempty"`
+	LoopKey       string `json:"loopKey,omitempty"`
+	Key           string `json:"key,omitempty"`
 }
 
 type dockLanes struct {
-	// current, held, before_hold, stale, none_recorded or unknown, as
-	// dockChildren.
 	Availability string     `json:"availability"`
 	Lanes        []dockLane `json:"lanes"`
 	Omitted      int        `json:"omitted"`
-	// Heading and Footer are the lines above and below the rows.
-	Heading string `json:"heading"`
-	Footer  string `json:"footer,omitempty"`
-	// Role is "coordinator" when the listing shown has lanes: the glossary's
-	// role, not a separate object. Empty otherwise.
-	Role string `json:"role,omitempty"`
-	// Summary is the counts on one line, people first ("3 waiting · 2 failed
-	// · 35 working"), and says when the listing is not from the last check.
-	Summary string `json:"summary,omitempty"`
+	Heading      string     `json:"heading"`
+	Footer       string     `json:"footer,omitempty"`
+	Role         string     `json:"role,omitempty"`
+	Summary      string     `json:"summary,omitempty"`
 }
 
-// dockEvent is one retained history entry in plain words.
 type dockEvent struct {
-	At         time.Time `json:"at"`
-	AgeSeconds int64     `json:"ageSeconds"`
-	// Tone is routine, key, hold or problem.
-	Tone   string `json:"tone"`
-	Phrase string `json:"phrase"`
-	Detail string `json:"detail,omitempty"`
-	// Folded counts further checks with the same result that the history
-	// folded into this entry, since FoldedSince.
+	At          time.Time  `json:"at"`
+	AgeSeconds  int64      `json:"ageSeconds"`
+	Tone        string     `json:"tone"`
+	Phrase      string     `json:"phrase"`
+	Detail      string     `json:"detail,omitempty"`
 	Folded      uint64     `json:"folded,omitempty"`
 	FoldedSince *time.Time `json:"foldedSince,omitempty"`
-	// When is the entry's time; FoldedText says how many more and since when.
-	When       dockText `json:"when"`
-	FoldedText dockText `json:"foldedText,omitempty"`
+	When        dockText   `json:"when"`
+	FoldedText  dockText   `json:"foldedText,omitempty"`
 }
 
 type dockEvents struct {
-	// known, none_recorded or unknown.
 	Availability string      `json:"availability"`
 	Events       []dockEvent `json:"events"`
 	Retained     int         `json:"retained"`
-	// Pruned says older history may have been pruned or dropped.
-	Pruned bool `json:"pruned"`
-	// Footer says how many entries are shown of how many retained.
-	Footer string `json:"footer,omitempty"`
+	Pruned       bool        `json:"pruned"`
+	Footer       string      `json:"footer,omitempty"`
 }
 
-// dockReasons words each fixed cause. A cause outside this table reads as not
-// in the fixed vocabulary; it is never guessed from text.
 var dockReasons = map[string]string{
 	"disabled":                  "the loop is off",
 	"paused":                    "the loop is paused",
@@ -181,7 +133,6 @@ func dockReason(cause string) string {
 	return ""
 }
 
-// dockDecisionPhrase joins the recorded action with its fixed cause.
 func dockDecisionPhrase(action, outcome string, dryRun bool, cause string) string {
 	verb := dockAction(&state.Check{Action: action, Outcome: outcome, DryRun: dryRun})
 	if action == "none" && outcome == "succeeded" && !dryRun {
@@ -193,10 +144,6 @@ func dockDecisionPhrase(action, outcome string, dryRun bool, cause string) strin
 	return verb
 }
 
-// dockLastDecision reads the last check from status. The cause and the start
-// of an unbroken run of the same result come from the retained history when
-// its newest check is that same check; otherwise the cause is the fixed
-// vocabulary of the recorded reason and no run is claimed.
 func dockLastDecision(st *statusOut, tl *timelineReport, now time.Time) dockDecision {
 	d := dockDecision{Availability: "unknown", Phrase: "Unknown"}
 	if st == nil || st.State.LastCheck == nil || st.State.CheckedAt.IsZero() || !st.State.LastCheck.At.Equal(st.State.CheckedAt) {
@@ -215,7 +162,6 @@ func dockLastDecision(st *statusOut, tl *timelineReport, now time.Time) dockDeci
 		if last.Collapsed != nil && last.Collapsed.Count > 0 {
 			since = last.Collapsed.FirstAt
 		}
-		// A folded run keeps its first check as its own record just before.
 		if len(ticks) > 1 && sameResult(ticks[len(ticks)-2], last) {
 			since = ticks[len(ticks)-2].CheckStartedAt
 		}
@@ -231,8 +177,6 @@ func dockLastDecision(st *statusOut, tl *timelineReport, now time.Time) dockDeci
 	return d
 }
 
-// sameResult reports two checks that are one line on the panel. A return to
-// the primary is a move and always its own line.
 func sameResult(a, b incident.Record) bool {
 	if a.Returned != nil || b.Returned != nil {
 		return false
@@ -240,7 +184,6 @@ func sameResult(a, b incident.Record) bool {
 	return a.Action == b.Action && a.Cause == b.Cause && a.Outcome == b.Outcome && a.DryRun == b.DryRun && a.TargetKey == b.TargetKey
 }
 
-// dockTicks returns the retained check records, oldest first.
 func dockTicks(tl *timelineReport) []incident.Record {
 	var out []incident.Record
 	if tl == nil {
@@ -254,9 +197,6 @@ func dockTicks(tl *timelineReport) []incident.Record {
 	return out
 }
 
-// dockFlagSince finds the newest retained record in which a control flag was
-// entered and has not been cleared since. ok is false when retention or a
-// missing history leaves that unknown.
 func dockFlagSince(tl *timelineReport, flag func(*incident.Controls) bool) (incident.Record, bool) {
 	if tl == nil {
 		return incident.Record{}, false
@@ -284,7 +224,6 @@ func dockRecordTime(r incident.Record) time.Time {
 	return r.CheckStartedAt
 }
 
-// dockCurrentHold words the hold flags in force. Off is not a hold.
 func dockCurrentHold(c *clientControls, updatedAt time.Time, tl *timelineReport, now time.Time) dockHoldState {
 	if c == nil {
 		return dockHoldState{State: "unknown", Phrase: "Unknown"}
@@ -323,7 +262,6 @@ func dockCurrentHold(c *clientControls, updatedAt time.Time, tl *timelineReport,
 	return h
 }
 
-// dockHoldFromTimeline is the awaiting-user hold's start, for needs-you.
 func dockHoldFromTimeline(tl *timelineReport) *dockHold {
 	r, ok := dockFlagSince(tl, func(x *incident.Controls) bool { return x.AwaitingUser })
 	if !ok {
@@ -336,9 +274,6 @@ func dockHoldFromTimeline(tl *timelineReport) *dockHold {
 	return h
 }
 
-// dockHeldBy is who set the hold flag in force, from the retained history:
-// agent, person, other_thread, or unknown when the history does not show it
-// starting or the save did not record its caller.
 func dockHeldBy(tl *timelineReport, flag func(*incident.Controls) bool) string {
 	r, ok := dockFlagSince(tl, flag)
 	if !ok || r.ControlChange == nil {
@@ -347,8 +282,6 @@ func dockHeldBy(tl *timelineReport, flag func(*incident.Controls) bool) string {
 	return dockBy(r.ControlChange.Caller)
 }
 
-// dockDeviceOf describes this computer for one loop. The role is stated only
-// from a record: the loop's last check, which is recorded in its state here.
 func dockDeviceOf(st *statusOut, hostname string, identifiers bool, now time.Time) dockDevice {
 	d := dockDevice{Name: "This computer", Role: "Holds this loop's records; no check is recorded here"}
 	if st == nil {
@@ -364,11 +297,6 @@ func dockDeviceOf(st *statusOut, hostname string, identifiers bool, now time.Tim
 	return d
 }
 
-// dockLaneList lists each lane of the last verified listing, most in need of
-// a person first. keys maps a registration ID to that loop's key in the report.
-// titles is the loop's private lane-titles file, nil when it is missing or
-// unusable; its titles are used only when it was written by the check that
-// made the listing shown.
 func dockLaneList(r runsLoop, known bool, identifiers bool, current bool, titles *state.LaneTitles, now time.Time) dockLanes {
 	c := dockChildWork(r, known)
 	out := dockLanes{Availability: c.Availability, Lanes: []dockLane{}, Heading: "This loop's lanes"}
@@ -383,7 +311,6 @@ func dockLaneList(r runsLoop, known bool, identifiers bool, current bool, titles
 	}
 	rank := map[string]int{"awaiting_input": 0, "error": 1, "active": 2}
 	children := append([]runsChild{}, r.Blocker.Children...)
-	// Stable, so lanes of one state keep the listing's order.
 	for i := 1; i < len(children); i++ {
 		for j := i; j > 0 && rank[children[j].Status] < rank[children[j-1].Status]; j-- {
 			children[j], children[j-1] = children[j-1], children[j]
@@ -406,7 +333,6 @@ func dockLaneList(r runsLoop, known bool, identifiers bool, current bool, titles
 			l.State, l.Phrase = "unknown", "Unknown"
 		}
 		if c.Availability == "before_hold" && l.State != "unknown" {
-			// A listing from before a hold is never drawn as current.
 			l.Phrase = map[string]string{"working": "Was working", "waiting": "Was waiting for an answer", "failed": "Had failed"}[l.State]
 		}
 		if s := child.Supervised; s.Availability == recordRecorded && s.RegistrationID != "" {
@@ -465,8 +391,6 @@ func dockLaneList(r runsLoop, known bool, identifiers bool, current bool, titles
 	return out
 }
 
-// dockLaneSummary is the tree row's line: the lanes needing a person first,
-// then the rest, and when a listing kept across a hold was made.
 func dockLaneSummary(c dockChildren, omitted int, when string) string {
 	parts := []string{}
 	for _, x := range []struct {
@@ -483,7 +407,6 @@ func dockLaneSummary(c dockChildren, omitted int, when string) string {
 	return strings.Join(parts, " \u00B7 ")
 }
 
-// dockEffort is the configured effort level of an agent definition.
 func dockEffort(a config.Agent) string {
 	switch {
 	case a.BB != nil:
@@ -494,7 +417,6 @@ func dockEffort(a config.Agent) string {
 	return ""
 }
 
-// dockRouteNames maps the history's hashed target keys to route titles.
 type dockRouteNames map[string]string
 
 func dockRouteNamesOf(chain *dockChainInput) dockRouteNames {
@@ -520,7 +442,6 @@ func (n dockRouteNames) of(key string) string {
 	return "a route no longer in its configuration"
 }
 
-// dockRecentEvents words the newest retained history entries, newest first.
 func dockRecentEvents(tl *timelineReport, names dockRouteNames, now time.Time) dockEvents {
 	out := dockEvents{Availability: "unknown", Events: []dockEvent{}}
 	if tl == nil {
@@ -535,9 +456,6 @@ func dockRecentEvents(tl *timelineReport, names dockRouteNames, now time.Time) d
 	out.Pruned = out.Pruned || tl.Filter.ReachesPrunedHistory
 	out.Retained = len(tl.Events) + tl.Omitted
 	out.Availability = "none_recorded"
-	// The history keeps the first and the latest check of an unbroken run of
-	// identical checks as two records, with the rest folded into the latest.
-	// They are one line here.
 	var run *incident.Record
 	for i := len(tl.Events) - 1; i >= 0; i-- {
 		e := tl.Events[i]
@@ -608,14 +526,13 @@ func dockWordIncident(ev *dockEvent, r incident.Record, names dockRouteNames) {
 			ev.Detail = "Delivery is not confirmed."
 		}
 		if timelineReturned(r) {
-			// Said before anything else the check did, which ran on the primary.
 			why := timelineReturnReasons[r.Returned.Reason]
 			if why == "" {
 				why = "could not be used"
 			}
 			text := "Returned to " + names.of(r.TargetKey) + ", because the route it was on " + why + "."
 			switch {
-			case strings.HasPrefix(ev.Detail, "to "): // a handoff from the primary
+			case strings.HasPrefix(ev.Detail, "to "):
 				text += " Then " + ev.Detail + "."
 			case ev.Detail != "":
 				text += " " + ev.Detail
@@ -657,8 +574,6 @@ func dockWordIncident(ev *dockEvent, r incident.Record, names dockRouteNames) {
 	}
 }
 
-// dockControlPhrase words a saved control change from the flags before and
-// after it, not from the operation's name.
 func dockControlPhrase(r incident.Record) string {
 	b, a := r.ControlBefore, r.ControlAfter
 	if b == nil || a == nil {

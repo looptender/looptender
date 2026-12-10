@@ -38,7 +38,6 @@ func TestRegistryCLICanonicalAliasesAndProjectPaths(t *testing.T) {
 	}
 	project := t.TempDir()
 	body, _ := os.ReadFile(cfg)
-	// Point the configured progress root at a directory that is not yet a Git checkout.
 	body = append(body, []byte("  progress:\n    repositories: ["+strconv.Quote(project)+"]\n")...)
 	os.WriteFile(cfg, body, 0600)
 	if code, _, _ := registryRun(t, filepath.Join(project, "registry"), "add", "-c", cfg); code == 0 {
@@ -47,7 +46,6 @@ func TestRegistryCLICanonicalAliasesAndProjectPaths(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(project, "registry")); !os.IsNotExist(err) {
 		t.Fatal("project written")
 	}
-	// Changing state_dir does not silently repoint an existing reference.
 	body = []byte(strings.Replace(string(body), "state_dir: state", "state_dir: other-state", 1))
 	os.WriteFile(cfg, body, 0600)
 	if code, _, _ := registryRun(t, dir, "add", "-c", cfg); code == 0 {

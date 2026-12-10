@@ -13,8 +13,6 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-// This test is compiled locally and executed by the existing Windows native
-// runner CI job. A source build or cross-compile is not Windows evidence.
 func TestSessionResetWindowsSnapshotAndRemoval(t *testing.T) {
 	h := resetLifecycleFixture(t, true)
 	if _, err := h.ResetSession(); err != nil {
@@ -108,8 +106,6 @@ func TestSessionResetWindowsCompanionSharingRollsBack(t *testing.T) {
 		t.Fatal("companion move under legacy handle accepted")
 	}
 	release()
-	// A refused snapshot removal may prevent rollback while the companion is
-	// held. That must remain explicitly unavailable, never absent/unfenced.
 	b, readErr := snapshot.ReadRecord(h.dir.path(sessionResetFile))
 	if readErr == nil && !bytes.Equal(before, b) {
 		t.Fatal("rollback replaced the original fence")

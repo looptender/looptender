@@ -13,12 +13,10 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-// stamped adds BB's createdAt field, given here as raw JSON, to a synthetic event.
 func stamped(event, createdAt string) string {
 	return `{"createdAt":` + createdAt + `,` + event[1:]
 }
 
-// at stamps a synthetic event with a createdAt in Unix milliseconds.
 func at(event string, t time.Time) string {
 	return stamped(event, fmt.Sprint(t.UnixMilli()))
 }
@@ -27,9 +25,6 @@ const turnFailed = `{"type":"turn/completed","data":{"providerThreadId":"p1","st
 
 var retryNotice = providerError("unknown", nil, "unknown", true)
 
-// outageLog replays a turn that fails during an outage and then keeps logging
-// retry notices after its failed completion, with no new turn. The last notice
-// is logged lastNotice after the turn started.
 func outageLog(start time.Time, lastNotice time.Duration) string {
 	return `[` + at(turnStarted, start) + `,` + at(retryNotice, start.Add(time.Minute)) + `,` +
 		at(turnFailed, start.Add(2*time.Minute)) + `,` + at(retryNotice, start.Add(3*time.Minute)) + `,` +
@@ -42,9 +37,6 @@ func errorDecision(o decide.Observation, reprompts int, since time.Duration) dec
 		Reprompts: reprompts, MaxReprompts: 3, SinceLastReprompt: since, Backoff: 10 * time.Minute})
 }
 
-// The regression for a dead errored thread that kept a "will retry" notice:
-// before the freshness bound every check below returned "provider is retrying
-// the turn" and the loop waited until a person intervened.
 func TestStaleRetryNoticeOnErroredThreadExpires(t *testing.T) {
 	start := now.Add(-3 * time.Hour)
 	const last = 22 * time.Minute
@@ -59,15 +51,12 @@ func TestStaleRetryNoticeOnErroredThreadExpires(t *testing.T) {
 		}
 		return o
 	}
-	// While the newest notice is fresh the loop still leaves the provider alone.
 	for _, after := range []time.Duration{last, last + time.Minute, last + DefaultRetrySignalTTL} {
 		o := observe(after)
 		if d := errorDecision(o, 0, 0); !o.Retrying || o.RetryExpired || d.Action != decide.None || d.Reason != "provider is retrying the turn" {
 			t.Fatalf("+%s: fresh notice not honored: %+v %+v", after, o, d)
 		}
 	}
-	// Past the interval the notice stops counting and ordinary bounded error
-	// handling applies: re-prompts with backoff, then a person. Never a handoff.
 	for _, tc := range []struct {
 		after     time.Duration
 		reprompts int
@@ -87,9 +76,6 @@ func TestStaleRetryNoticeOnErroredThreadExpires(t *testing.T) {
 	}
 }
 
-// A retry notice logged after the turn's failed completion, with no new turn,
-// is aged exactly like any other notice: honored while fresh, then expired.
-// A failed completion with no later notice is simply not retrying.
 func TestRetryNoticeAfterFailedCompletion(t *testing.T) {
 	start := now.Add(-time.Hour)
 	ended := `[` + at(turnStarted, start) + `,` + at(retryNotice, start.Add(time.Minute)) + `,` + at(turnFailed, start.Add(2*time.Minute))
@@ -120,10 +106,6 @@ func TestRetryNoticeAfterFailedCompletion(t *testing.T) {
 const toolOutput = `{"type":"item/commandExecution/outputDelta","data":{"providerThreadId":"p1","itemId":"item_example"}}`
 const queuedInput = `{"type":"client/turn/requested","data":{}}`
 
-// requestedInput is requested input as a real BB thread logs it: the client
-// request, then within milliseconds BB's own acknowledgement and a
-// provider/unhandled event, neither of which is a client event. The IDs are
-// fictional.
 func requestedInput(t time.Time, id string) string {
 	return at(`{"type":"client/turn/requested","data":{"requestId":"`+id+`"}}`, t) + `,` +
 		at(`{"type":"turn/input/accepted","data":{"providerThreadId":"p1","clientRequestId":"`+id+`"}}`, t.Add(40*time.Millisecond)) + `,` +
@@ -136,14 +118,12 @@ func stallDecision(o decide.Observation, nudges int) decide.Decision {
 		Failover: decide.Failover{Eligible: true, Available: true}, MaxReprompts: 3})
 }
 
-// An active thread that keeps logging provider events is alive: its retry
-// notice suppresses nudges exactly as before, for as long as that continues.
 func TestActiveThreadRetryNoticeStandsWhileLogIsNotSilent(t *testing.T) {
 	start := now.Add(-48 * time.Hour)
 	events := `[` + at(turnStarted, start) + `,` + at(retryNotice, start.Add(time.Minute))
 	dir := t.TempDir()
 	kinds := []string{toolOutput, retryNotice, `{"type":"item/completed","data":{"providerThreadId":"p1","item":{"id":"item_example","type":"commandExecution"}}}`, `{"type":"provider/unhandled","data":{"providerThreadId":"p1"}}`}
-	for i := 1; i <= 280; i++ { // about 47 hours, one event every ten minutes
+	for i := 1; i <= 280; i++ {
 		logged := start.Add(time.Duration(i) * 10 * time.Minute)
 		events += `,` + at(kinds[i%len(kinds)], logged)
 		a, _ := newFake(`{"thread":{"status":"active"}}`, events+`]`, false)
@@ -157,12 +137,6 @@ func TestActiveThreadRetryNoticeStandsWhileLogIsNotSilent(t *testing.T) {
 	}
 }
 
-// The second observed shape: a re-prompt starts a new turn, which clears the
-// earlier error; the new turn logs a retry notice while the thread is active
-// and then nothing at all. Before the silence rule this returned "provider is
-// retrying the turn" on every later check. An expired notice on an active
-// thread returns the thread to ordinary stall handling: nudges bounded by
-// max_nudges, then a person. It never becomes a re-prompt or a handoff.
 func TestSilentActiveThreadRetryNoticeExpiresIntoStallHandling(t *testing.T) {
 	start := now.Add(-6 * time.Hour)
 	reprompted := start.Add(40 * time.Minute)
@@ -191,8 +165,6 @@ func TestSilentActiveThreadRetryNoticeExpiresIntoStallHandling(t *testing.T) {
 			t.Fatalf("+%s: %+v %+v %v", tc.after, o, d, err)
 		}
 	}
-	// Requested input is not thread activity. If BB logs this supervisor's own
-	// nudge (or anyone's message) when it is queued, the notice stays expired.
 	for i, minutes := range []int{17, 77, 137} {
 		log = log[:len(log)-1] + `,` + at(queuedInput, last.Add(time.Duration(minutes)*time.Minute)) + `]`
 		b, _ := newFake(`{"thread":{"status":"active","queuedMessageCount":`+fmt.Sprint(i+1)+`}}`, log, false)
@@ -201,9 +173,6 @@ func TestSilentActiveThreadRetryNoticeExpiresIntoStallHandling(t *testing.T) {
 			t.Fatalf("queued input %d re-armed the notice: %+v %v", i+1, o, err)
 		}
 	}
-	// On a real thread each request is acknowledged at once by a non-client
-	// turn/input/accepted. The pair is not thread activity either: it used
-	// to re-arm the expired notice.
 	paired := outageLog(start, 22*time.Minute)
 	paired = paired[:len(paired)-1] + `,` + requestedInput(reprompted, "req_example_0") + `,` + at(turnStarted, reprompted.Add(time.Second)) + `,` + at(retryNotice, reprompted.Add(time.Minute)) + `]`
 	for i, minutes := range []int{17, 77, 137} {
@@ -214,11 +183,6 @@ func TestSilentActiveThreadRetryNoticeExpiresIntoStallHandling(t *testing.T) {
 			t.Fatalf("acknowledged input %d re-armed the notice: %+v %v", i+1, o, err)
 		}
 	}
-	// A provider/unhandled event that is not the answer to a request is still
-	// thread activity, as before: an event BB could not interpret is the
-	// thread doing something, and a notice declared silent would let a nudge
-	// be queued into a live turn. Here one follows the request's own, and one
-	// arrives much later by itself.
 	unhandled := `{"type":"provider/unhandled","data":{"providerThreadId":"p1"}}`
 	for name, extraAt := range map[string]time.Duration{"right after the request's own": 138*time.Minute + time.Second, "by itself, later": 150 * time.Minute} {
 		live := paired[:len(paired)-1] + `,` + at(unhandled, last.Add(extraAt)) + `]`
@@ -228,17 +192,12 @@ func TestSilentActiveThreadRetryNoticeExpiresIntoStallHandling(t *testing.T) {
 			t.Fatalf("%s: an unhandled provider event was not counted as activity: %+v %v", name, o, err)
 		}
 	}
-	// A thread that has not stalled by its own progress rules is simply active.
 	o, _ := a.Observe(context.Background())
 	if d := decide.Decide(decide.Input{Control: decide.Control{Enabled: true}, InWindow: true, Obs: o, StallAfter: 30 * time.Minute}); d.Action != decide.None || d.Reason != "active" {
 		t.Fatalf("%+v", d)
 	}
 }
 
-// BB schedules its own retry of a rate-limited turn for the structured reset.
-// The notice must not expire before that reset, nor for one interval after it,
-// so keepgoing neither hands off early nor prompts alongside BB's retry.
-// Without a structured reset there is nothing scheduled to wait for.
 func TestRateLimitRetryNoticeWaitsForStructuredReset(t *testing.T) {
 	start := now.Add(-12 * time.Hour)
 	notice := at(providerError("rate-limit", 429, "rate_limit_event", true), start.Add(time.Minute))
@@ -286,10 +245,6 @@ func TestRateLimitRetryNoticeWaitsForStructuredReset(t *testing.T) {
 	}
 }
 
-// The newest blocked rate-limit window stays in the summary across turns. A
-// later notice of another class must not borrow its reset: before the class
-// check, this network notice was honored until the weekly reset plus the
-// interval, days away, as "provider is retrying the turn".
 func TestOtherErrorClassDoesNotInheritAStaleRateLimitWindow(t *testing.T) {
 	start := now.Add(-6 * time.Hour)
 	weekly := start.Add(5 * 24 * time.Hour)
@@ -319,10 +274,6 @@ func TestOtherErrorClassDoesNotInheritAStaleRateLimitWindow(t *testing.T) {
 	}
 }
 
-// BB counts a retry its plugin has scheduled as a queued message. An errored
-// thread with queued messages is left alone ahead of any handoff or re-prompt,
-// so a scheduled retry survives the expiry of its notice, with or without a
-// structured reset (a pooled route has none that keepgoing can see).
 func TestQueuedRetryIsLeftAloneAfterItsNoticeExpires(t *testing.T) {
 	start := now.Add(-3 * time.Hour)
 	for _, tc := range []struct {
@@ -354,10 +305,6 @@ func TestQueuedRetryIsLeftAloneAfterItsNoticeExpires(t *testing.T) {
 	}
 }
 
-// A BB host whose clock runs behind this machine stamps events in the local
-// past. An event that was not in the previous complete scan cannot be older
-// than that scan, so it is aged from there instead of expiring at once. On a
-// first scan there is no earlier scan, and old events keep their own time.
 func TestEventTimeBehindLocalClockIsBoundedByPreviousScan(t *testing.T) {
 	const skew = 3 * time.Hour
 	dir := t.TempDir()
@@ -368,7 +315,7 @@ func TestEventTimeBehindLocalClockIsBoundedByPreviousScan(t *testing.T) {
 	if o, err := a.Observe(context.Background()); err != nil || o.Retrying || o.RetryExpired {
 		t.Fatalf("%+v %v", o, err)
 	}
-	events += `,` + at(retryNotice, now.Add(5*time.Minute-skew)) // logged five minutes later, stamped three hours behind
+	events += `,` + at(retryNotice, now.Add(5*time.Minute-skew))
 	for _, tc := range []struct {
 		after time.Duration
 		retry bool
@@ -387,14 +334,11 @@ func TestEventTimeBehindLocalClockIsBoundedByPreviousScan(t *testing.T) {
 	}
 }
 
-// A provider that is retrying slowly but genuinely logs a newer notice on each
-// failed attempt; every one restarts the interval.
 func TestNewerRetryNoticeRestartsInterval(t *testing.T) {
 	start := now.Add(-2 * time.Hour)
 	events := `[` + at(turnStarted, start)
 	dir := t.TempDir()
 	for i := 1; i <= 6; i++ {
-		// Notices 14 minutes apart: each is checked just before it would expire.
 		noticed := start.Add(time.Duration(i) * 14 * time.Minute)
 		events += `,` + at(retryNotice, noticed)
 		a, _ := newFake(`{"thread":{"status":"error"}}`, events+`]`, false)
@@ -412,9 +356,6 @@ func TestNewerRetryNoticeRestartsInterval(t *testing.T) {
 	}
 }
 
-// Without a usable event time the notice is aged from the scan that first read
-// it, which survives a restart. A source clock running ahead is clamped to that
-// same scan time, and no createdAt shape can fail the scan itself.
 func TestRetryNoticeWithoutUsableEventTime(t *testing.T) {
 	first := now
 	for _, createdAt := range []string{"", `null`, `"2026-11-09T12:00:00Z"`, `1794225600`, `-5`, `0`, `1794225600000.5`, `{}`, `1e30`,
@@ -430,7 +371,7 @@ func TestRetryNoticeWithoutUsableEventTime(t *testing.T) {
 				retry bool
 			}{{0, true}, {DefaultRetrySignalTTL, true}, {DefaultRetrySignalTTL + time.Second, false}, {5 * time.Hour, false}} {
 				a, _ := newFake(`{"thread":{"status":"error"}}`, `[`+turnStarted+`,`+notice+`]`, false)
-				a.WithStateDir(dir) // a new adapter per check, as after a restart
+				a.WithStateDir(dir)
 				a.now = func() time.Time { return first.Add(tc.after) }
 				o, err := a.Observe(context.Background())
 				if err != nil || o.RetryUnverified || o.Retrying != tc.retry || o.RetryExpired == tc.retry {
@@ -441,8 +382,6 @@ func TestRetryNoticeWithoutUsableEventTime(t *testing.T) {
 	}
 }
 
-// A summary saved before retry notices carried a time is aged from the first
-// scan after the upgrade, without rereading the log.
 func TestLegacyRetrySummaryIsAgedFromFirstScan(t *testing.T) {
 	dir := t.TempDir()
 	legacy := Cursor{Thread: "thr_example123", RetrySchema: summarySchema, LastSeq: 2, Error: &errorSignal{Class: decide.ErrNetwork, WillRetry: true, RetryKnown: true}}
@@ -489,8 +428,6 @@ func TestRetrySignalTTLIsConfigurable(t *testing.T) {
 	}
 }
 
-// Signals that carry no retry intent are stamped too, so only a summary saved
-// by an older build is ever re-aged, and only once.
 func TestEverySignalCarriesItsEventTime(t *testing.T) {
 	logged := now.Add(-time.Hour)
 	for _, typ := range []string{"system/error", "turn/failed"} {
@@ -509,7 +446,6 @@ func TestEverySignalCarriesItsEventTime(t *testing.T) {
 	}
 }
 
-// A local clock that moved backwards cannot expire a notice early.
 func TestRetryNoticeSurvivesLocalClockRollback(t *testing.T) {
 	a, _ := newFake(`{"thread":{"status":"error"}}`, `[`+turnStarted+`,`+at(retryNotice, now)+`]`, false)
 	a.now = func() time.Time { return now.Add(-6 * time.Hour) }

@@ -11,8 +11,6 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-// Exercise the file reader and persisted cursor, not just the reducer. No CLI
-// or provider is used; all attention IDs and payloads are fictional.
 func TestAttentionCapacityDoesNotClearUnresolvedInput(t *testing.T) {
 	for _, count := range []int{16, 17, 100} {
 		t.Run(fmt.Sprint(count), func(t *testing.T) {
@@ -39,10 +37,7 @@ func TestAttentionCapacityDoesNotClearUnresolvedInput(t *testing.T) {
 			if strings.Contains(string(initial), "fictional-att-") || strings.Contains(string(initial), secret) {
 				t.Fatalf("private attention words persisted: %s", initial)
 			}
-			// A duplicate at capacity must not create an overflow by itself.
 			emit("attention.needed", map[string]any{"attention_id": fmt.Sprintf("fictional-att-%d", count-1), "kind": "question"})
-			// Clear every ID except the oldest when capacity was exceeded. The old
-			// reader evicts that unresolved ID and incorrectly returns idle.
 			start := 0
 			if count > 16 {
 				start = 1
@@ -67,8 +62,6 @@ func TestAttentionCapacityDoesNotClearUnresolvedInput(t *testing.T) {
 			if len(saved) > 4096 || strings.Contains(string(saved), "fictional-att-") || strings.Contains(string(saved), secret) {
 				t.Fatalf("unbounded or private reader state: %s", saved)
 			}
-			// A fresh adapter must retain the uncertainty, including after a replayed
-			// turn event and clears for IDs no longer individually tracked.
 			f.a = New(config.Sessionpipe{Session: harness + ":" + session, EventsFile: f.file}, f.a.dir)
 			f.append(line("turn.ended", 1, t0.Add(time.Minute), map[string]any{"reason": "stop"}))
 			emit("attention.cleared", map[string]any{"attention_id": "fictional-att-0", "how": "answered"})
@@ -86,8 +79,6 @@ func TestAttentionCapacityDoesNotClearUnresolvedInput(t *testing.T) {
 	}
 }
 
-// Replaces the original higher-sequence-reset positive: numeric ordering
-// cannot establish sender/epoch continuity under the corrected contract.
 func TestAttentionOverflowNeverSettledByEvents(t *testing.T) {
 	for _, typ := range []string{"session.started", "session.heartbeat", "turn.started", "turn.ended", "session.ended", "session.forgotten", "attention.needed", "attention.cleared"} {
 		for _, seq := range []int{1, 18, 19, (1 << 53) - 1} {
@@ -98,8 +89,6 @@ func TestAttentionOverflowNeverSettledByEvents(t *testing.T) {
 						f.append(line("attention.needed", i+2, t0, map[string]any{"attention_id": fmt.Sprintf("fictional-att-%d", i), "kind": "question"}))
 					}
 					assertUncertain(t, f.observe(t0))
-					// An unrelated sender or reset counter may reuse this ID or emit a
-					// larger lifecycle sequence. These are narrative labels, not wire fields.
 					f.append(line(typ, seq, at, map[string]any{"reason": "stop", "kind": "idle", "attention_id": "fictional-att-16", "how": "answered"}))
 					assertUncertain(t, f.observe(t0.Add(time.Minute)))
 					if !f.a.load().AttentionOverflow {
@@ -160,8 +149,6 @@ func TestAttentionInvalidAndDuplicateInputDoesNotOverflow(t *testing.T) {
 	}
 }
 
-// Session-start hooks (including resume/compact) are not attention-settlement
-// evidence under CONTROL.md §7. Exercise the file cursor across reader restarts.
 func TestAttentionSurvivesSessionStart(t *testing.T) {
 	for _, kind := range []string{"permission", "question", "elicitation"} {
 		for _, source := range []string{"startup", "resume", "clear", "compact", "fork", "unknown"} {

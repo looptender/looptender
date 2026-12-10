@@ -2,7 +2,6 @@ import XCTest
 @testable import KeepgoingMenuCore
 
 extension MenuModel {
-    /// An account's row: at the top when it matters (at or near a limit), else inside Accounts.
     func accountRow(_ title: String) -> MenuRow? {
         rows.first { $0.title == title } ?? rows.first { $0.title == "Accounts" }?.submenu.first { $0.title == title }
     }
@@ -23,7 +22,7 @@ final class QuotaTests: XCTestCase {
         XCTAssertTrue(account.submenu.contains { $0.accessibilityLabel.contains("Partial quota evidence") })
         XCTAssertTrue(account.submenu.flatMap(\.submenu).contains { $0.accessibilityLabel.contains("2030-03-04T17:00:00Z") })
         XCTAssertEqual(account.submenu.compactMap(\.command), [.openPanel])
-        XCTAssertEqual(model.badge, "") // quota never changes supervision attention
+        XCTAssertEqual(model.badge, "")
     }
     func testQuotaClocksAdvanceWithoutReplenishingOrAssumingLogin() throws {
         let list = try Contract.panelList(payload(summary), exit: 0)
@@ -107,7 +106,7 @@ final class QuotaTests: XCTestCase {
         }
         let list = try Contract.panelList(claude(q), exit: 0)
         let row = try XCTUnwrap(MenuBuilder.build(.read(list, at: quotaNow), now: quotaNow).accountRow("Example Claude"))
-        XCTAssertTrue(row.detail.contains("100% left")) // Explicit zero only.
+        XCTAssertTrue(row.detail.contains("100% left"))
         XCTAssertTrue(row.submenu.contains { $0.accessibilityLabel.contains("Last successful fetch 2030-03-04T12:00:00Z") })
         XCTAssertTrue(row.submenu.contains { $0.accessibilityLabel.contains("provider freshness unknown") })
         XCTAssertTrue(row.submenu.contains { $0.accessibilityLabel.contains("cached or seeded") })
@@ -120,7 +119,7 @@ final class QuotaTests: XCTestCase {
                     q.replacingOccurrences(of: #""retrievedAt":"2030-03-04T12:00:00Z",""#, with: "")] {
             XCTAssertThrowsError(try Contract.panelList(claude(bad), exit: 0))
         }
-        XCTAssertThrowsError(try Contract.panelList(payload(q), exit: 0)) // Wrong provider.
+        XCTAssertThrowsError(try Contract.panelList(payload(q), exit: 0))
         let mixedTimes = q.replacingOccurrences(of: #""freshness":"provider_unknown""#, with: #""observedAt":"2030-03-04T11:00:00Z","freshness":"provider_unknown""#)
         XCTAssertThrowsError(try Contract.panelList(claude(mixedTimes), exit: 0))
     }
@@ -136,7 +135,7 @@ final class QuotaTests: XCTestCase {
         XCTAssertEqual(MenuBuilder.arguments(.openAccount(id: id)), ["panel", "--account", id])
         XCTAssertNil(MenuBuilder.arguments(.openAccount(id: "../other")))
         XCTAssertThrowsError(try Contract.panelList(Data(raw.replacingOccurrences(of: id, with: "../other").utf8), exit: 0))
-        XCTAssertEqual(list.accountQuotas?.accounts.first?.summary.state, "unavailable") // Missing quota is not an auth diagnosis.
+        XCTAssertEqual(list.accountQuotas?.accounts.first?.summary.state, "unavailable")
     }
 
     func testAntigravityRetrievalNeverBecomesFreshProviderEvidence() throws {
@@ -158,6 +157,6 @@ final class QuotaTests: XCTestCase {
                     q.replacingOccurrences(of: #""retrievedAt":"2030-03-04T12:00:00Z",""#, with: "")] {
             XCTAssertThrowsError(try Contract.panelList(antigravity(bad), exit: 0))
         }
-        XCTAssertThrowsError(try Contract.panelList(payload(q), exit: 0)) // Wrong provider.
+        XCTAssertThrowsError(try Contract.panelList(payload(q), exit: 0))
     }
 }

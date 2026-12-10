@@ -5,7 +5,6 @@ import { SetupStyles } from "./setup-style.tsx";
 
 type Call = (input: z.infer<typeof attachInput>) => Promise<AttachResult>;
 
-/** Non-blocking notice for verified-missing paths in the Loop configs setting. */
 export function StaleConfigNotice({ warnings }: { warnings: string[] }) {
   if (!warnings.length) return null;
   return (
@@ -30,7 +29,6 @@ export function StaleConfigNotice({ warnings }: { warnings: string[] }) {
   );
 }
 
-/** One-click prompt when a CLI-registered loop is already bound to this thread. */
 export function AttachBanner({ threadId, loop, call, onAttached }: {
   threadId: string;
   loop: AttachableLoop;

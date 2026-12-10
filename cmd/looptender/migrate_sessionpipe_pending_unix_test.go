@@ -20,8 +20,6 @@ import (
 func TestMigrateSessionpipePendingRefusalAndPreservation(t *testing.T) {
 	h := newMigrateHome(t)
 	dir := h.inside.StateDir
-	// Construct a real v2 journal through production reporting, then retain an
-	// interrupted stage plus a restrictive legacy gate through the move.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" {
 			w.Write([]byte(`{"protocol":[1],"max_tier":0,"capabilities":["events"],"auth":["bearer"],"endpoints":{"events":"/events"}}`))
@@ -59,8 +57,6 @@ func TestMigrateSessionpipePendingRefusalAndPreservation(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	// delivery sorts before sessionpipe in migration's traversal. It must unwind
-	// its earlier hold when it meets the busy report lock, not wait/deadlock.
 	d, e := lock.AcquireNamed(dir, "delivery")
 	if e != nil {
 		t.Fatal(e)

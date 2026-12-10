@@ -13,19 +13,12 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// SendAllowanceEdit holds a reviewed, positive allowance change in memory.
-// Callers must hold the loop's tick lock when preparing and committing, check
-// caller authority and current control/ledger evidence, and bind their review
-// to SourcesDigest. This primitive never changes controls or the send ledger.
-// It does not serialize arbitrary external configuration writers.
 type SendAllowanceEdit struct {
 	cfg      *Config
 	identity os.FileInfo
 	after    []byte
 }
 
-// PrepareSendAllowance changes only loop.limits.max_sends. Zero (unlimited)
-// is deliberately not accepted by this bounded editor.
 func (c *Config) PrepareSendAllowance(limit int64) (*SendAllowanceEdit, error) {
 	bad := errors.New("send allowance configuration cannot be safely edited")
 	if limit <= 0 || limit == c.Loop.Limits.MaxSends {
@@ -72,9 +65,6 @@ func (e *SendAllowanceEdit) AfterDigest() string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Commit revalidates the loaded sources and regular-file identity before
-// atomic publication. It never resumes a hold or resets attempts. Reusing an
-// applied edit fails because its loaded source no longer matches.
 func (e *SendAllowanceEdit) Commit() error {
 	bad := errors.New("send allowance configuration changed or could not be written")
 	unchanged := func() bool {

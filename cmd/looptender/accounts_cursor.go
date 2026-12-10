@@ -14,10 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 )
 
-// cursorLoginReply is what Cursor's `agent status --format json` says about
-// the stored login: the status token, the three booleans and whether an
-// account identity came back. The identity itself and every other field are
-// never kept.
 type cursorLoginReply struct {
 	Status          string
 	Authenticated   bool
@@ -41,8 +37,6 @@ func parseCursorLogin(raw []byte) cursorLoginReply {
 	if json.Unmarshal(raw, &result) != nil || result.Status == nil || result.IsAuthenticated == nil || result.HasAccessToken == nil || result.HasRefreshToken == nil {
 		return cursorLoginReply{}
 	}
-	// An identity is an email that is a non-empty string or a user ID that is
-	// a number. Anything else, such as {} or false, is not one.
 	identity := false
 	if result.UserInfo != nil {
 		var email string
@@ -53,27 +47,19 @@ func parseCursorLogin(raw []byte) cursorLoginReply {
 	return cursorLoginReply{Status: *result.Status, Authenticated: *result.IsAuthenticated, AccessToken: *result.HasAccessToken, RefreshToken: *result.HasRefreshToken, HasIdentity: identity, recognizedShape: true}
 }
 
-// confirmed is a signed-in account: the CLI answers "authenticated" from
-// stored tokens even when its account lookup fails, so an identity is needed
-// too.
 func (r cursorLoginReply) confirmed() bool {
 	return r.recognizedShape && r.Status == "authenticated" && r.Authenticated && r.AccessToken && r.RefreshToken && r.HasIdentity
 }
 
-// signedOut is Cursor's own statement that there is no usable login.
 func (r cursorLoginReply) signedOut() bool {
 	return r.recognizedShape && r.Status == "unauthenticated" && !r.Authenticated
 }
 
-// cursorCredentialVariable reports whether the environment hands Cursor a
-// credential. The status command describes the stored login, not that
-// credential, so it is not asked. Only presence is examined.
 func cursorCredentialVariable(env []string) bool {
 	return cursorCredentialVariableForOS(env, runtime.GOOS == "windows")
 }
 
 func cursorCredentialVariableForOS(env []string, windows bool) bool {
-	// Last-wins per variable, matching os/exec dedupEnvCase (case-insensitive on Windows).
 	var apiKey, authToken string
 	for _, pair := range env {
 		name, value, ok := strings.Cut(pair, "=")
@@ -96,13 +82,8 @@ func cursorCredentialVariableForOS(env []string, windows bool) bool {
 	return apiKey != "" || authToken != ""
 }
 
-// accountCursorEvalSymlinks resolves symlinks on a candidate executable; tests
-// replace it to exercise continuation past an unreadable or broken entry.
 var accountCursorEvalSymlinks = filepath.EvalSymlinks
 
-// accountCursorLookPath finds Cursor's agent command on the PATH of the
-// environment the check runs in, which for the panel or menu app may differ
-// from this process's. Tests replace it.
 var accountCursorLookPath = func(env []string) (string, error) {
 	return accountCursorLookPathForOS(env, runtime.GOOS == "windows")
 }
@@ -142,9 +123,6 @@ func accountCursorLookPathForOS(env []string, windows bool) (string, error) {
 	return "", exec.ErrNotFound
 }
 
-// accountCursorCheck runs Cursor's model-free version and status commands
-// and records what they say. It never signs in, sends a prompt or reads a
-// credential. It returns the executable it ran, or "" when none was run.
 func accountCursorCheck(ctx context.Context, o accounts.Observation, run accountRun, env []string) (accounts.Observation, string) {
 	if cursorCredentialVariable(env) {
 		o.Reason = "not_checked"
@@ -179,8 +157,6 @@ func accountCursorCheck(ctx context.Context, o accounts.Observation, run account
 		o.Reason = callReason(err, "version_unavailable")
 		return o, cli
 	}
-	// The catalog's version field holds dotted numbers only; the build
-	// suffix is left out so that earlier builds still read the record.
 	o.Version = v[:len("2006.01.02")]
 	raw, err = call("status", "--format", "json")
 	if err != nil {
@@ -193,7 +169,6 @@ func accountCursorCheck(ctx context.Context, o accounts.Observation, run account
 	case r.signedOut():
 		o.Auth, o.Reason = "reported_absent", ""
 	case r.recognizedShape:
-		// Stored credentials without an account, or a partial login.
 		o.Reason = "status_unavailable"
 	default:
 		o.Reason = "schema_unavailable"

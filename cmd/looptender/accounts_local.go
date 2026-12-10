@@ -13,10 +13,6 @@ import (
 	"github.com/looptender/looptender/internal/router/login"
 )
 
-// attachLocalAccountStatus populates LocalAuth on unchecked account cards
-// from strictly regular local credential files via internal/router/login.
-// It never spawns provider CLIs or macOS Keychain security(1), never alters
-// Auth.State or catalog storage, and never retains secrets or identities.
 func attachLocalAccountStatus(v *accounts.View, f accounts.File, env []string, now time.Time) {
 	if v == nil || len(v.Cards) != len(f.Entries) {
 		return
@@ -39,8 +35,6 @@ func attachLocalAccountStatus(v *accounts.View, f accounts.File, env []string, n
 	if len(subs) == 0 {
 		return
 	}
-	// Pass OS: "linux" so internal/router/login reads regular files only and
-	// never invokes macOS security(1) during read-only panel polls.
 	reader := login.New(login.Config{
 		OS:            "linux",
 		Now:           func() time.Time { return now },
@@ -78,8 +72,6 @@ func localAccountCredentialDir(e accounts.Entry, env []string) (dir, provider st
 			return filepath.Join(home, ".codex"), login.ProviderCodex, true
 		}
 	case "claude-code":
-		// On macOS, Claude stores OAuth credentials in Keychain rather than
-		// .credentials.json; only inspect regular files on non-Darwin hosts.
 		if runtime.GOOS == "darwin" {
 			return "", "", false
 		}

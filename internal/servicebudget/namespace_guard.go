@@ -5,9 +5,6 @@ import (
 	"strings"
 )
 
-// Namespace correspondence guard for the sampling OS thread.
-// The anchor handles stay open across all brackets, preventing their identity
-// from being recycled while comparing later handles in a cooperative namespace.
 type namespaceID struct{ Dev, Ino uint64 }
 type namespacePair struct {
 	current, children namespaceID
@@ -78,8 +75,6 @@ func namespaceSample(ops namespaceOps) (result Sample, err error) {
 	return s, nil
 }
 
-// thread-self uses the procfs mount's PID namespace coordinates. The top-level
-// TID lookup exposes tgid_base_stuff for that exact task, including offsets.
 func offsetsPath(link string) (string, error) {
 	if len(link) > 64 {
 		return "", unknown

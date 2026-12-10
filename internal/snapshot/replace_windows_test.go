@@ -11,7 +11,7 @@ import (
 )
 
 func TestWindowsControlSnapshotRenameFailurePreservesFiles(t *testing.T) {
-	for _, code := range []syscall.Errno{50 /* not supported */, 87 /* invalid parameter */, syscall.ERROR_ACCESS_DENIED, 32 /* sharing violation */} {
+	for _, code := range []syscall.Errno{50, 87, syscall.ERROR_ACCESS_DENIED, 32} {
 		t.Run(code.Error(), func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "café-项目")
 			if err := os.Mkdir(dir, 0700); err != nil {
@@ -39,8 +39,6 @@ func TestWindowsControlSnapshotRenameFailurePreservesFiles(t *testing.T) {
 				}
 				return code
 			}, func(d time.Duration) { slept += d })
-			// A rename refused while another program holds a file is tried
-			// again until the bound; anything else is not retried.
 			held := code == syscall.ERROR_ACCESS_DENIED || code == 32
 			want := 1
 			if held {
@@ -55,8 +53,6 @@ func TestWindowsControlSnapshotRenameFailurePreservesFiles(t *testing.T) {
 					t.Fatalf("failure changed %s: %q %v", filepath.Base(path), got, err)
 				}
 			}
-			// An explicit reader without DELETE sharing proves the staging handle
-			// no longer retains DELETE access, regardless of future os.Open changes.
 			name, err := syscall.UTF16PtrFromString(source)
 			if err != nil {
 				t.Fatal(err)
@@ -72,21 +68,18 @@ func TestWindowsControlSnapshotRenameFailurePreservesFiles(t *testing.T) {
 	}
 }
 
-// Replace falls back to the ordinary rename only when the system reports that
-// the POSIX-semantics rename is unsupported, classified by error code. A
-// blocked or denied replacement must fail and leave both files as they were.
 func TestWindowsControlSnapshotReplaceFallsBackOnlyWhenUnsupported(t *testing.T) {
 	for _, tc := range []struct {
 		code     syscall.Errno
 		fallback bool
 	}{
-		{1 /* invalid function */, true},
-		{50 /* not supported */, true},
-		{87 /* invalid parameter */, true},
-		{120 /* call not implemented */, true},
+		{1, true},
+		{50, true},
+		{87, true},
+		{120, true},
 		{syscall.ERROR_ACCESS_DENIED, false},
-		{32 /* sharing violation */, false},
-		{2 /* file not found */, false},
+		{32, false},
+		{2, false},
 	} {
 		t.Run(tc.code.Error(), func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "café-项目")
@@ -134,7 +127,6 @@ func TestWindowsControlSnapshotReplaceFallsBackOnlyWhenUnsupported(t *testing.T)
 			}
 		})
 	}
-	// The strict form used for control and goal files never falls back.
 	dir := t.TempDir()
 	source, target := filepath.Join(dir, "staging"), filepath.Join(dir, "control.json")
 	for path, content := range map[string]string{source: "new", target: "old"} {
@@ -148,10 +140,6 @@ func TestWindowsControlSnapshotReplaceFallsBackOnlyWhenUnsupported(t *testing.T)
 	}
 }
 
-// A rename refused while another program briefly holds a file is tried
-// again, and the save goes through once it is let go: both Replace and
-// ReplaceStrict, which differ only in falling back when the POSIX rename is
-// unsupported.
 func TestWindowsReplaceWaitsOutAFileHeldForAMoment(t *testing.T) {
 	for _, code := range []syscall.Errno{syscall.ERROR_ACCESS_DENIED, 32} {
 		for name, replace := range map[string]func(string, string, func(syscall.Handle, *snapshotRenameInfo, uint32) error, func(time.Duration)) error{

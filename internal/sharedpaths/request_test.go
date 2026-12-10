@@ -87,7 +87,7 @@ func TestSharedPathsRequestSchemaVectors(t *testing.T) {
 		mode := strings.TrimSuffix(c.Schema, "Request")
 		if mode == c.Schema {
 			continue
-		} // Descriptor/response admission is separate.
+		}
 		count++
 		t.Run(c.Name, func(t *testing.T) {
 			_, err := ParseRequest(mode, c.Value)
@@ -112,7 +112,6 @@ func TestSharedPathsRequestRawVectors(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// Encoder-only positive roots are not operation requests either.
 			if got, err := ParseRequest("describe", raw); err != errWireValue || !reflect.DeepEqual(got, Request{}) {
 				t.Fatal("raw/shape refusal failed")
 			}

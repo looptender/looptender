@@ -64,14 +64,12 @@ func TestDockSavedAccountsSnapshotAuthorizationAndLifetime(t *testing.T) {
 
 func TestDockSavedAccountsReadNeverStartsAReport(t *testing.T) {
 	d, _ := dockFixtureReader(t)
-	// A companion read without a preceding main snapshot cannot enter the
-	// registry/daemon/provider paths, even when the reader context is unusable.
 	if _, err := d.accountsJSON(strings.Repeat("a", 32)); err == nil {
 		t.Fatal("invented snapshot")
 	}
 	reference := strings.Repeat("b", 32)
 	d.accountBodies = map[bool]dockAccountCached{false: {at: time.Now(), reference: reference, body: []byte(`{"schemaVersion":1}`)}}
-	d.directory = "" // no registry is needed by this path
+	d.directory = ""
 	d.query = func(context.Context, string, string, bool) daemonStatus {
 		t.Fatal("saved endpoint entered daemon read")
 		return daemonStatus{}

@@ -62,14 +62,11 @@ func TestBBPushInheritedWhitespaceMatchesLauncher(t *testing.T) {
 		if _, err := resolveBBPushCLI(selected+suffix, selected+suffix); err != errBBPushCLI {
 			t.Fatal("trimmed override redirected to different file")
 		}
-		// The selected pathname itself must never be trimmed.
 		got, err := resolveBBPushCLI(selected+suffix, " ")
 		if err != nil || got != canonical+suffix {
 			t.Fatal("literal selected path changed")
 		}
 	}
-	// U+0085 is Go whitespace but not JavaScript trim whitespace. Trimming it
-	// would incorrectly authorize an inherited override to a different file.
 	if _, err := resolveBBPushCLI(selected, selected+"\u0085"); err != errBBPushCLI {
 		t.Fatal("non-JavaScript whitespace was trimmed")
 	}

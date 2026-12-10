@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-// Last explicit publication outcome, not current health or complete coverage.
 export const publicationSchema = z.discriminatedUnion("state", [
   z.object({ state: z.literal("registered"), source: z.literal("cli_registry"), id: z.string().regex(/^loop_[0-9a-f]{32}$/) }),
   z.object({ state: z.literal("repair_needed"), source: z.literal("cli_registry") }),

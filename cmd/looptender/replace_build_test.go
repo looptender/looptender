@@ -19,8 +19,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// buildWorld is a fictional loop whose checks run a stand-in file, and a
-// panel whose own file is another stand-in. Neither is ever executed.
 type buildWorld struct {
 	f              *fixture
 	entry          registry.Entry
@@ -38,8 +36,6 @@ func newBuildWorld(t *testing.T, dirName string) *buildWorld {
 	w := &buildWorld{f: f, t0: time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)}
 	stateDir := filepath.Join(f.dir, "state")
 	stateDir, _ = canonicalFuturePath(stateDir)
-	// Enable publishes this loop; use that identity so the shared-installation
-	// guard recognizes this entry as the same loop, not a fictional second one.
 	refs, err := registry.Load(os.Getenv(registryDirEnv))
 	if err != nil || len(refs.Entries) != 1 {
 		t.Fatalf("enabled reference: %+v, %v", refs, err)
@@ -99,15 +95,14 @@ func read(t *testing.T, p string) string {
 	return string(b)
 }
 
-// When it is offered, and in which words, from the two labels and the file.
 func TestBuildReplacementIsOfferedOnlyWhereSafe(t *testing.T) {
 	for _, c := range []struct{ panel, file, kind string }{
 		{"v0.2.2", "v0.2.1", "newer"},
 		{"v0.2.2", "v0.2.1-dev.abc1234", "unordered"},
 		{"v0.2.2-dev.abc1234", "v0.2.1-dev.def5678", "unordered"},
-		{"v0.2.1", "v0.2.2", ""},       // never an older build in place of a newer one
-		{"v0.2.2", "v0.2.2", ""},       // nothing to do
-		{"v0.2.2-dirty", "v0.2.1", ""}, // never from a dirty build
+		{"v0.2.1", "v0.2.2", ""},
+		{"v0.2.2", "v0.2.2", ""},
+		{"v0.2.2-dirty", "v0.2.1", ""},
 		{"v0.2.2", "abc-dirty", ""},
 		{"dev", "v0.2.1", ""},
 		{"v0.2.2", "dev", ""},
@@ -122,11 +117,9 @@ func TestBuildReplacementIsOfferedOnlyWhereSafe(t *testing.T) {
 	if c := offer(); c.Action != buildReplaceAction || c.Kind != "newer" || strings.Contains(c.Text, w.target) {
 		t.Fatalf("%+v", c)
 	}
-	// A daemon of the loop is running: a restart would be needed.
 	if c, _ := w.builds.assess(w.entry, daemonStatus{State: "responsive"}, w.t0); c.Action != "" || !strings.Contains(c.Text, "needs a restart") {
 		t.Errorf("%+v", c)
 	}
-	// Windows, a file that is not the user's, a symlink, this panel's own file, a missing file.
 	buildOS = "windows"
 	if c := offer(); c.Action != "" || !strings.Contains(c.Text, "On Windows") {
 		t.Errorf("%+v", c)
@@ -154,7 +147,6 @@ func TestBuildReplacementIsOfferedOnlyWhereSafe(t *testing.T) {
 	if c := offer(); c.Action != "" || !strings.Contains(c.Text, "no longer there") {
 		t.Errorf("%+v", c)
 	}
-	// Package managers' trees.
 	for path, want := range map[string]string{
 		"/opt/homebrew/bin/keepgoing":                          "Homebrew",
 		"/usr/local/Cellar/keepgoing/0.2.1/bin/keepgoing":      "Homebrew",
@@ -174,9 +166,6 @@ func TestBuildReplacementIsOfferedOnlyWhereSafe(t *testing.T) {
 	}
 }
 
-// The whole cycle through the panel's own functions, in a folder whose name
-// has accented Latin, CJK and spaces: review, replace, the private record,
-// then Undo after a check ran on the new build.
 func TestBuildReplaceAndUndo(t *testing.T) {
 	w := newBuildWorld(t, "Bïn 二进制 files")
 	old, newer := read(t, w.target), read(t, w.source)
@@ -214,17 +203,14 @@ func TestBuildReplaceAndUndo(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(bdir, buildBackupState, state.CheckExecutableName)); err != nil {
 		t.Error("the backup does not hold the state")
 	}
-	// Waiting for the next check, with Undo offered.
 	if c, _ := w.builds.assess(w.entry, noBuildDaemon, w.t0); c.Action != buildUndoAction || !c.Pending {
 		t.Fatalf("%+v", c)
 	}
-	// The history says what was done, with no path.
 	j, _ := incident.Load(w.entry.StateDir)
 	b, _ := json.Marshal(j)
 	if !bytes.Contains(b, []byte("panel_replace_build")) || bytes.Contains(b, []byte(w.target)) {
 		t.Errorf("history: %s", b)
 	}
-	// A check runs the new file and writes a record of its own.
 	_ = state.SaveCheckExecutable(w.entry.StateDir, w.target, "v0.2.2", w.t0.Add(time.Hour))
 	if err := os.WriteFile(filepath.Join(w.entry.StateDir, "written-by-the-new-build.json"), []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
@@ -262,7 +248,6 @@ func TestBuildReplaceAndUndo(t *testing.T) {
 	}
 }
 
-// Each refusal changes nothing.
 func TestBuildReplaceRefusals(t *testing.T) {
 	t.Run("the file changed since the review", func(t *testing.T) {
 		w := newBuildWorld(t, "bin")
@@ -294,7 +279,6 @@ func TestBuildReplaceRefusals(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The check finishes inside the wait, having recorded itself.
 		go func() {
 			time.Sleep(100 * time.Millisecond)
 			_ = state.SaveCheckExecutable(w.entry.StateDir, w.target, "v0.2.1-dev.fixture", w.t0.Add(time.Minute))
@@ -346,7 +330,6 @@ func TestBuildReplaceRefusals(t *testing.T) {
 	})
 }
 
-// The newest three backups are kept.
 func TestBuildBackupsKeepTheNewestThree(t *testing.T) {
 	root := t.TempDir()
 	for _, name := range []string{"20300101T120000.000000000Z", "20300102T120000.000000000Z", "20300103T120000.000000000Z", "20300104T120000.000000000Z"} {
@@ -361,8 +344,6 @@ func TestBuildBackupsKeepTheNewestThree(t *testing.T) {
 	}
 }
 
-// The path a check records stays private: not in status, the timeline or the
-// panel's default report.
 func TestCheckExecutableIsPrivate(t *testing.T) {
 	f := newFixture(t)
 	f.run("enable")
@@ -381,7 +362,6 @@ func TestCheckExecutableIsPrivate(t *testing.T) {
 			t.Errorf("%v shows the executable's path", args)
 		}
 	}
-	// A dry run records nothing new.
 	before := rec.At
 	f.run("tick", "--dry-run")
 	if again, _ := state.LoadCheckExecutable(stateDir); !again.At.Equal(before) {
@@ -389,8 +369,6 @@ func TestCheckExecutableIsPrivate(t *testing.T) {
 	}
 }
 
-// A build change is the panel's own: client review and apply refuse it, and
-// so does the change to every loop.
 func TestBuildChangeIsPanelOnly(t *testing.T) {
 	for _, args := range [][]string{
 		{"client", "review", buildReplaceAction, "--loop", "l0123456789ab"},
@@ -406,7 +384,6 @@ func TestBuildChangeIsPanelOnly(t *testing.T) {
 	}
 }
 
-// After a replacement, a failed check raises a need with Undo on the page.
 func TestAFailedCheckAfterAReplacementIsANeed(t *testing.T) {
 	in := dockEvidence{controls: &clientControls{Enabled: true}, status: func(s *statusOut) {
 		s.State.LastCheck.At, s.State.LastCheck.Outcome = dockNow.Add(-time.Minute), "failed"
@@ -417,16 +394,12 @@ func TestAFailedCheckAfterAReplacementIsANeed(t *testing.T) {
 	if len(r.NeedsYou) != 1 || r.NeedsYou[0].Kind != "build_replaced" {
 		t.Fatalf("%+v", r.NeedsYou)
 	}
-	// Before the replacement, the same failure is not this need.
 	in.BuildChange.updatedAt = dockNow
 	if r := buildDockReport([]dockInput{in}, dockNow, time.Minute, defaultStaleAfter, false, true, 0, true); len(r.NeedsYou) == 1 && r.NeedsYou[0].Kind == "build_replaced" {
 		t.Errorf("%+v", r.NeedsYou)
 	}
 }
 
-// Through the page's own endpoint: the read offers it without a path, the
-// review names both files, the confirmation replaces the file and the history
-// says so; a change to every loop is refused.
 func TestBuildReplaceThroughThePage(t *testing.T) {
 
 	source := filepath.Join(t.TempDir(), "panel-keepgoing")
@@ -475,7 +448,6 @@ func TestBuildReplaceThroughThePage(t *testing.T) {
 	if read(t, target) != read(t, source) || lastOperation(t, e) != "panel_replace_build" {
 		t.Fatalf("not replaced: %q", lastOperation(t, e))
 	}
-	// The same form again is spent.
 	if _, again := w.post(t, key, "confirm", p.Preview.Form, `{"action":"replace_build"}`, nil); again.Result == nil || again.Result.Outcome != "review_again" {
 		t.Errorf("%+v", again)
 	}

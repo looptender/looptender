@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-// resolvedTemp is a temporary folder with no symbolic link on its path
-// (macOS's /var is one), as a person would name it.
 func resolvedTemp(t *testing.T) string {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -35,8 +33,6 @@ func TestDecisionsRecordObserveTable(t *testing.T) {
 	os.WriteFile(filepath.Join(linked, ".git"), []byte("gitdir: /fictional\n"), 0o600)
 	inLinked := filepath.Join(linked, "decisions.md")
 	os.WriteFile(inLinked, nil, 0o600)
-	// Another loop's state directory: its control.json is refused, and so
-	// is anything below it.
 	otherState := filepath.Join(dir, "other-loop", "state")
 	os.MkdirAll(filepath.Join(otherState, "notes"), 0o700)
 	os.WriteFile(filepath.Join(otherState, FileName), []byte("{}"), 0o600)
@@ -69,8 +65,6 @@ func TestDecisionsRecordObserveTable(t *testing.T) {
 	}
 }
 
-// The path goes into wakes and onto terminals, so its characters and length
-// are bounded; a refused path is printed only escaped.
 func TestDecisionsRecordPathCharacters(t *testing.T) {
 	base := filepath.Join(resolvedTemp(t), "d")
 	for _, c := range []struct {
@@ -105,8 +99,6 @@ func TestDecisionsRecordPathCharacters(t *testing.T) {
 	}
 }
 
-// A folder that becomes a symbolic link between the two resolutions of one
-// observation is refused, not followed.
 func TestDecisionsRecordSwapIsRefused(t *testing.T) {
 	dir := resolvedTemp(t)
 	path := filepath.Join(dir, "decisions.md")

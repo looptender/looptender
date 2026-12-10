@@ -49,9 +49,6 @@ func telegramCLIWorkflowAgainstStandIn(t *testing.T, showQR bool) {
 	dir := t.TempDir()
 	t.Setenv(telegram.TokenEnv, "")
 	t.Setenv(telegram.APIURLEnv, "")
-	// Model a populated inherited registry, as a full command suite can leave
-	// behind. This pairing fixture must explicitly select its own empty registry
-	// rather than try to create topics for unrelated loops.
 	ambientRegistry := filepath.Join(t.TempDir(), "registry")
 	for _, name := range []string{"example-first", "example-second"} {
 		if _, err := registry.Add(ambientRegistry, name, filepath.Join(ambientRegistry, name+".yaml"), filepath.Join(ambientRegistry, name+"-state")); err != nil {
@@ -99,7 +96,6 @@ func telegramCLIWorkflowAgainstStandIn(t *testing.T, showQR bool) {
 			mu.Unlock()
 			_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
 		case "getUpdates":
-			// Extract the pairing code printed to stdout and return a matching private /start update.
 			mu.Lock()
 			if pairCode == "" {
 				if m := nonceRE.FindStringSubmatch(outBuf.String()); len(m) == 2 {
@@ -142,7 +138,6 @@ func telegramCLIWorkflowAgainstStandIn(t *testing.T, showQR bool) {
 	}))
 	defer srv.Close()
 
-	// 1. chat mode without explicit --accept-non-e2e must refuse.
 	var errBuf bytes.Buffer
 	code := telegramCommandWithInput(env{ctx: context.Background(), stdout: &bytes.Buffer{}, stderr: &errBuf}, []string{
 		"setup", "--dir", dir, "--mode", "chat", "--token-stdin", "--api-url", srv.URL,
@@ -151,7 +146,6 @@ func telegramCLIWorkflowAgainstStandIn(t *testing.T, showQR bool) {
 		t.Fatalf("chat mode without flag: code=%d stderr=%q", code, errBuf.String())
 	}
 
-	// 2. Full zero-infra setup via stdin token + deep-link pairing.
 	errBuf.Reset()
 	setupArgs := []string{
 		"setup", "--dir", dir, "--registry", filepath.Join(t.TempDir(), "registry"), "--token-stdin", "--api-url", srv.URL, "--timeout", "5s", "--poll-wait", "1s",
@@ -184,7 +178,6 @@ func telegramCLIWorkflowAgainstStandIn(t *testing.T, showQR bool) {
 		t.Fatal("default setup must remain plain text")
 	}
 
-	// 3. Read-only status --json never leaks token and shows paired details.
 	var statusOut bytes.Buffer
 	errBuf.Reset()
 	if code := telegramCommand(env{ctx: context.Background(), stdout: &statusOut, stderr: &errBuf}, []string{
@@ -203,7 +196,6 @@ func telegramCLIWorkflowAgainstStandIn(t *testing.T, showQR bool) {
 		t.Fatalf("unexpected status view: %+v", st)
 	}
 
-	// 4. Test send alert (dry-run and stand-in send).
 	var testOut bytes.Buffer
 	errBuf.Reset()
 	if code := telegramCommand(env{ctx: context.Background(), stdout: &testOut, stderr: &errBuf}, []string{
@@ -226,7 +218,6 @@ func telegramCLIWorkflowAgainstStandIn(t *testing.T, showQR bool) {
 		t.Fatalf("expected pairing confirmation + test alert messages, got %d", gotSent)
 	}
 
-	// 5. Disconnect cleans up both pairing.json and token.env.
 	var discOut bytes.Buffer
 	errBuf.Reset()
 	if code := telegramCommand(env{ctx: context.Background(), stdout: &discOut, stderr: &errBuf}, []string{

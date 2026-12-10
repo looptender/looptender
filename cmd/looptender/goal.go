@@ -77,7 +77,6 @@ func goalCommand(e env, args []string) int {
 		}
 		return exitOK
 	}
-	// Never place task text in flags, errors, run history, or reports.
 	info, statErr := os.Stat(*file)
 	if statErr != nil || !info.Mode().IsRegular() {
 		e.errf("goal input must be a readable regular file")
@@ -116,8 +115,6 @@ func goalCommand(e env, args []string) int {
 	}
 	var g *control.Goal
 	if local {
-		// The claim must match this configuration and the named incarnation;
-		// WriteGoalLocal re-checks it under the control lock.
 		o, oerr := localAssignmentOwner(cfg)
 		if oerr != nil || o.Incarnation != *incarnation {
 			e.errf("goal: this loop's local claim is missing, changed or not the named incarnation; no goal saved")
@@ -134,15 +131,8 @@ func goalCommand(e env, args []string) int {
 	return exitOK
 }
 
-// goalLockWait is how long goal create and revise wait for the loop's check
-// lock, which the daemon holds for the length of a check and other commands
-// hold while they change the loop, before giving up.
 var goalLockWait = 5 * time.Second
 
-// goalLockError reports a goal edit that could not take a loop lock. A lock
-// another process holds is brief, so it says who holds it and that running
-// the command again in a few seconds is the fix (exit 75); any other error
-// is reported as before.
 func goalLockError(e env, cmd string, err error) int {
 	if !errors.Is(err, lock.ErrHeld) {
 		return ownershipError(e, err)

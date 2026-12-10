@@ -15,7 +15,6 @@ func TestSecondAcquireFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer l.Release()
-	// flock is per open file description, so the contender must be another process.
 	if os.Getenv("LOCK_CHILD") == "1" {
 		return
 	}
@@ -49,11 +48,8 @@ func TestChildAcquire(t *testing.T) {
 	l.Release()
 }
 
-// Held says whether a lock is held without creating anything, and leaves a
-// free lock free.
 func TestHeld(t *testing.T) {
 	dir := t.TempDir()
-	// Nothing there: not held, and nothing made.
 	if held, err := Held(filepath.Join(dir, "absent"), Tick); held || err != nil {
 		t.Fatalf("a missing directory: %v %v", held, err)
 	}
@@ -73,7 +69,6 @@ func TestHeld(t *testing.T) {
 	if held, err := HeldFile(filepath.Join(dir, Tick+".lock")); !held || err != nil {
 		t.Fatalf("a held lock by its path: %v %v", held, err)
 	}
-	// Another lock in the same directory is its own.
 	if held, err := Held(dir, Daemon); held || err != nil {
 		t.Fatalf("another lock: %v %v", held, err)
 	}
@@ -83,7 +78,6 @@ func TestHeld(t *testing.T) {
 	if held, err := Held(dir, Tick); held || err != nil {
 		t.Fatalf("a released lock: %v %v", held, err)
 	}
-	// Asking did not leave it taken.
 	l, err = Acquire(dir)
 	if err != nil {
 		t.Fatalf("asking left the lock held: %v", err)
@@ -137,8 +131,6 @@ func TestSharedReadersExcludeWritersAndReleaseIndependently(t *testing.T) {
 	if err := reader.Release(); err != nil {
 		t.Fatal(err)
 	}
-	// Failed contenders must close their descriptors; Windows removal verifies
-	// this in addition to the writer's ability to acquire after reader release.
 	if err := os.Remove(filepath.Join(dir, "turn.lock")); err != nil {
 		t.Fatal(err)
 	}

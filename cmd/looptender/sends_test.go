@@ -52,7 +52,6 @@ func TestSendLimitCLIResumeAndStatus(t *testing.T) {
 	if code != 0 || json.Unmarshal([]byte(out), &st) != nil || st.SendAllowance.Error == "" || strings.Contains(out, "private broken data") {
 		t.Fatalf("%s %s", out, errs)
 	}
-	// Unavailable counters are omitted, not advertised as an unused allowance.
 	var raw map[string]any
 	json.Unmarshal([]byte(out), &raw)
 	if _, ok := raw["sendAllowance"].(map[string]any)["used"]; ok {

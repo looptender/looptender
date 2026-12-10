@@ -10,8 +10,6 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// The shape is the one `bb thread context --json` was seen to print, with
-// fictional figures; nothing here runs bb.
 func TestReadContextAcceptsOnlyTheKnownShape(t *testing.T) {
 	ok := func(used, window int64, estimated bool) adapter.ContextReading {
 		return adapter.ContextReading{UsedTokens: used, WindowTokens: window, Estimated: estimated}
@@ -72,5 +70,4 @@ func TestReadContextAcceptsOnlyTheKnownShape(t *testing.T) {
 
 func ptr[T any](v T) *T { return &v }
 
-// The adapter declares the reading through the optional interface only.
 var _ adapter.ContextReader = (*Adapter)(nil)

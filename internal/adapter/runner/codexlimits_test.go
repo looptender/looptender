@@ -48,7 +48,6 @@ func TestLimitsFromReportsWindowsWhetherOrNotBlocked(t *testing.T) {
 	if l.Blocked || len(l.Windows) != 2 || l.Windows[0] != (CodexWindow{Name: "primary", UsedPercent: 40, ResetsAt: reset}) || l.Windows[1] != (CodexWindow{Name: "secondary"}) {
 		t.Errorf("allowed: %+v", l)
 	}
-	// A window with no usage figure is not a reading, and is still usable for the reset.
 	l = parse(`{"ordinaryUsageAllowed":false,"rateLimits":{"primary":{"resetsAt":1900000000},"secondary":null}}`)
 	if !l.Blocked || len(l.Windows) != 0 || !l.ResetsAt.Equal(reset) {
 		t.Errorf("no figure: %+v", l)

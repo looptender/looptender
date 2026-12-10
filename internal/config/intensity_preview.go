@@ -7,7 +7,6 @@ import (
 	"time"
 )
 
-// ProjectionReason is a fixed refusal code, never a whole-config validity verdict.
 type ProjectionReason string
 
 const (
@@ -20,9 +19,6 @@ type intensityState string
 
 type intensityAdapter string
 
-// IntensityConfigProjectionV1 contains only allowlisted supplied declarations.
-// It certifies neither full configuration validation nor effective policy.
-// Every JSON field is required; optional quantities use explicit nulls.
 type IntensityConfigProjectionV1 struct {
 	SchemaVersion       int                `json:"schemaVersion"`
 	Source              intensityState     `json:"source"`
@@ -88,11 +84,6 @@ type intensityCoverage struct {
 	InvocationOverrides intensityState `json:"invocationOverrides"`
 }
 
-// ProjectIntensityConfig copies selected structural/scalar declarations into a
-// detached, bounded DTO. The caller owns full validation, default application,
-// route resolution and source checks outside this pure function, when required.
-// Success checks only projected invariants, not that the caller met those gates.
-// Unprojected fields are deliberately not inspected. Do not mutate c concurrently.
 func ProjectIntensityConfig(c *Config) (*IntensityConfigProjectionV1, ProjectionReason) {
 	if c == nil || c.Version != 1 {
 		return nil, ProjectionInvalidConfig

@@ -109,7 +109,6 @@ func TestWindowsPathConversion(t *testing.T) {
 		{`C:\fictional\` + strings.Repeat("x", 250) + `.md`, `\\?\C:\fictional\` + strings.Repeat("x", 250) + `.md`},
 		{`\\example\share\` + strings.Repeat("x", 250) + `.md`, `\\?\UNC\example\share\` + strings.Repeat("x", 250) + `.md`},
 	} {
-		// Conversion only: no network or device path is opened.
 		p, e := windowsPath(tc.input)
 		if e != nil || windows.UTF16PtrToString(p) != tc.want {
 			t.Fatal("path conversion changed")

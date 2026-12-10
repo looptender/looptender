@@ -20,12 +20,13 @@ dedicated reviewed contract before implementation.
 
 ## Rules that do not bend
 
-- **Never edit repositories.** The tool reads Git metadata to detect progress. It never writes to a checkout, commits, pushes, or merges.
+- **Never edit repositories.** The tool reads Git metadata to detect progress. It never writes to a checkout, commits, pushes, or merges. The one exception is `lanes spawn`, which creates a branch and a git worktree for a [Looptender lane](native-lanes.md) and nothing else.
 - **Structured signals only.** Session state and error class come from exit codes, JSON fields, HTTP status, or provider events. Transcript and message text is never read for a decision. Stderr from agent commands is never parsed for session state or error class, with one exception: the Sessionpipe wake reads at most the first 4 KiB of `sessionpipe ask` stderr only to map its refusal line to a code from a fixed set, and keeps nothing else. Separately, the Antigravity quota read checks the agent CLI's `--help` output, stderr included, only to decide whether that CLI is supported.
 - **Unknown is conservative.** An unknown state means no action. An unknown error class means bounded re-prompts and then a person, never a handoff.
 - **Confirmed before relied on.** A fallback receives the loop only after passing an exact-target probe in the same tick, and only while the redundancy rule is met. One exception: a [usage-aware timing](configuration.md#timing) step on the first route's own account and thread is not probed before a step; timing judges that account's windows from recorded readings, and a limit on the step is handled by the failover rules as on the first route.
 - **Stop and pause win.** Once the loaded configuration is verified, a stop is handled before anything else on every tick, even while the loop is paused, disabled, completed, or awaiting a person, and even when the fingerprint or health files cannot be read. Paused, disabled, completed, or awaiting-user without a stop means the provider is not even queried and no probe runs.
-- **Lanes are acted on in two cases only.** A lane (a direct child conversation of the supervised BB thread) is retried only when the loop opted in with `bb.children.retry_errored`: BB is asked to retry the failed turn of a lane a check saw working, by reference, within per-check, per-lane, per-day and per-episode bounds. A lane is stopped only when a person asks with `stop --lanes`. Another loop's lane is left to that loop in both. looptender never messages, creates or moves a lane, and reads only typed fields of a lane's event log, never message text.
+- **Lanes are acted on in two cases only.** A lane (a direct child conversation of the supervised BB thread) is retried only when the loop opted in with `bb.children.retry_errored`: BB is asked to retry the failed turn of a lane a check saw working, by reference, within per-check, per-lane, per-day and per-episode bounds. A lane is stopped only when a person asks with `stop --lanes`. Another loop's lane is left to that loop in both. looptender never messages, creates or moves a BB lane, and reads only typed fields of a lane's event log, never message text.
+- **Looptender lanes are started only on request.** A [Looptender lane](native-lanes.md) is created only by `lanes spawn`, run by the loop's own session or a person, after a person enabled lanes for the loop with both caps. No check or daemon creates one. An unknown start holds that lane and is never retried. A check reads a lane's structured turn result and its handoff document, never its output, and wakes the parent once per finished lane.
 - **Missing control means disabled.** A tick must never wake an agent nobody asked for.
 - **Pure decisions.** The decision engine is a function from inputs to one action, with a table test per rule. Side effects live in adapters and the tick orchestrator.
 
@@ -51,6 +52,12 @@ internal/loopcontext        the supervision context a session may read: built pu
 internal/servicebudget      pure opt-in service-entry decisions and bounded platform clock evidence; command layer owns journal IO/locks
 internal/admission          per-computer load admission settings (admission.yaml): loading, validation and default level
 internal/supervise          one tick: observe, probe, decide, act, record
+internal/ask                Ask: its own ask/ files (config, usage, transcripts), the provider-neutral engine interface and its Claude Code engine, the read-only MCP tools over Studio documents, cite checking, and validated non-executing action proposals
+internal/nativelane         Looptender lanes: lanes.json (own version), spawn into a worktree, settle from structured results and the lane's handoff
+internal/worklog            canonical provider-neutral per-lane event log (events.jsonl, actions.jsonl, mode 0600), isolated ACP/Claude Code/Codex/Grok Build/raw-fallback adapters and contract tests; UI and explicit person actions only, never imported by internal/decide or internal/supervise
+internal/workdiff           strictly read-only, bounded per-lane Git diff, file stats and branch/dirty reader with symlink/path containment; Studio API only, never imported by internal/decide or internal/supervise
+internal/workcheckpoint     turn-boundary checkpoint packet builder and mode-0600 atomic artifact store (checkpoints.jsonl); explicit person-confirmed Studio handoff only, never imported by internal/decide or internal/supervise
+internal/remote             Studio remote access over tailnet: WebAuthn passkey pairing, sessions, per-action confirmation, policy, rate limits, and metadata-only audit
 internal/adapter            the Adapter interface and the code-to-class mapping
 internal/adapter/bb         BB threads over the bb CLI's JSON
 internal/adapter/process    any session described by three commands
@@ -78,6 +85,8 @@ internal/rungraph           graph.json: persisted run references, attempts and l
 internal/control            control.json, goal.json and migration-review.json: holds, BB ownership/transfer fences, private goal revisions, serialized updates
 internal/cortexskills       pure untrusted skill-header projection and observed-file/content comparisons; explicit offline command only, no IO or discovery authority
 internal/cortexrecall       pure term selection and byte bounding of supplied memory files for the agent-invoked `cortex recall`; no IO or authority
+internal/turncheck          standing-commitment phrase and correction-cue matching, Claude Code transcript readers (tail and forward) and a memory mtime check for the opt-in `cortex check-turn`; no model calls, writes nothing
+internal/turnaudit          `cortex audit turns`: no-model turn selection, capped batches to a small model through the `claude -p` adapter, and proposal files under the memory directory's `.proposals/turn-audit/`
 internal/cortexrecords      pure optional Markdown record validation and conflict-preserving private preview; explicit command only, no IO or authority
 internal/cortexsync         pure metadata-only Cortex sync manifest builder and case-collision-aware diff (`BuildManifest`, `Diff`); no IO, no network, no credentials, no prose
 internal/state              state.json, sends.json, progress.json, runs.jsonl, the progress fingerprint, and read-only worktree listings

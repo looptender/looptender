@@ -356,7 +356,6 @@ func TestDistinctAndMultipleAllowances(t *testing.T) {
 	if len(out.Recommendations) != 1 || len(out.Recommendations[0].Counters) != 5 {
 		t.Fatalf("second applicable allowance not charged: %+v", out)
 	}
-	// Identical quota readings on distinct canonical allowances are not aliases.
 	other := in.Accounts[0]
 	other.ID = "other"
 	other.Binding = Binding{"other-selection", "revision", "other-context", "other-epoch"}
@@ -390,7 +389,6 @@ func TestMaximumChargesPreserveTotalsAndWeightedComparison(t *testing.T) {
 	in.Policy.GlobalCap, in.Accounts[0].Cap, in.Allowances[0].Cap = MaxSlots, MaxSlots, MaxSlots
 	in.Projects[0].Weight, in.Projects[1].Weight = MaxWeight, MaxWeight-1
 	for n := 0; n < MaxMembers; n++ {
-		// Fixed-width fictional work IDs; no duplicate charges.
 		work := string([]byte{'w', byte('a' + n/676), byte('a' + n/26%26), byte('a' + n%26)})
 		charge(&in, work, "member-a", "retired-epoch", MaxSlots, "unreconciled")
 	}

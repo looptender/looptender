@@ -10,19 +10,6 @@ import (
 	"time"
 )
 
-// The Go and DOM-text tests check what the server sends and that dock.js
-// contains the right lines; none of them runs dock.js. This test runs the real
-// dock.js in jsdom against the data the panel server sends, with every loop
-// state and optional field put into it, and fails on any exception while
-// rendering any page. A loop with a provider chip and a failed lane threw
-// "tag is not a function" (a local variable hid the tag helper) and the
-// Overview showed nothing; no test had that combination, and none executed the
-// code, so it shipped.
-//
-// jsdom is the BB plugin's test dependency: DOCK_JSDOM_DIR names its directory,
-// or it is found under integrations/bb-plugin-keepgoing/node_modules. Without
-// it the test skips, unless DOCK_PAGE_REQUIRED is set (the plugin CI job sets
-// it, where jsdom is installed).
 func TestDockPageRendersEveryLoopStateWithoutAnException(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -76,10 +63,6 @@ func TestDockPageRendersEveryLoopStateWithoutAnException(t *testing.T) {
 	t.Log(string(out))
 }
 
-// dock.js must not call one of its own helper functions through a local
-// variable or parameter of the same name (the shadowing that broke the
-// Overview). Resolved with the TypeScript compiler's scope analysis; the same
-// skip rules as above.
 func TestDockPageNeverCallsAHelperThroughAShadowingVariable(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {

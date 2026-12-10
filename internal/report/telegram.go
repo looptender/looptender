@@ -130,8 +130,6 @@ func (s *telegramSender) body(e Event, now time.Time) ([]byte, error) {
 	return b, nil
 }
 
-// report sends one redacted Telegram alert without redirects or retries so an
-// uncertain transport result never double-pages the user.
 func (s *telegramSender) report(ctx context.Context, e Event, now func() time.Time, observe func(Delivery)) error {
 	d := Delivery{Event: eventName(e.Type), StartedAt: now().UTC(), Receipt: "unverified", Attempts: []Attempt{}}
 	save := func(outcome string) {

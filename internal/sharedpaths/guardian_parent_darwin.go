@@ -15,8 +15,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Accept only the six exact collector operations, then reconstruct and compare
-// the fixed argv. Nothing delegates raw argv/environment through the protocol.
 func guardianOperation(s *scratch, r *repository, index string, args []string) (guardianDescriptor, error) {
 	d := guardianDescriptor{Version: 1, BudgetMS: 1, Scratch: s.path, Index: index}
 	d.Nonce = "0000000000000000000000000000000000000000000000000000000000000000"
@@ -57,7 +55,6 @@ func runGuardianOwned(ctx context.Context, b budget, p *guardianExecutable, d gu
 	})
 }
 
-// Per-invocation native seams are only used by owned fixtures, never wire data.
 type guardianParentOps struct {
 	command    func(string) *exec.Cmd
 	signal     func(int, syscall.Signal) error
@@ -183,7 +180,6 @@ func guardianParent(ctx context.Context, b budget, p *guardianExecutable, d guar
 		attempted = true
 		signalOK = signal(-pid, unix.SIGKILL) == nil
 	}
-	// Reaping is always after the last destructive signal, even on admission error.
 	defer func() {
 		kill()
 		if ops.beforeReap != nil {
@@ -348,7 +344,6 @@ func guardianParent(ctx context.Context, b budget, p *guardianExecutable, d guar
 			res.settled = true
 			return res, nil
 		}
-		// Raw reads above drain all available data; one bounded wait prevents polling.
 		wait := 10 * time.Millisecond
 		if left := b.end.Sub(b.now()); left < wait {
 			wait = left

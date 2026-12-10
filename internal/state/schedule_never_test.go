@@ -5,9 +5,6 @@ import (
 	"time"
 )
 
-// An enabled loop that is not held and has no recorded check (a loop just
-// moved, transferred, enabled or resumed with nothing running its checks)
-// is judged from its last control change, not left out.
 func TestNeverCheckedLoopIsJudgedFromItsLastControlChange(t *testing.T) {
 	now := time.Date(2030, 1, 2, 12, 0, 0, 0, time.UTC)
 	changed := now.Add(-5 * time.Hour)
@@ -44,7 +41,6 @@ func TestNeverCheckedLoopIsJudgedFromItsLastControlChange(t *testing.T) {
 			}
 		})
 	}
-	// Once a check is recorded, the ordinary rule applies again.
 	if s := ScheduleOf(File{CheckedAt: now.Add(-time.Minute)}, base, now); s.Overdue || s.Basis != "fallback" {
 		t.Fatalf("%+v", s)
 	}

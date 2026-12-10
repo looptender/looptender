@@ -26,9 +26,6 @@ func doctorACLMetadata(path string, _ bool) aclMetadata {
 	if err != nil || aclGetNamed.Find() != nil {
 		return a
 	}
-	// Request only DACL information for SE_FILE_OBJECT. Windows allocates
-	// the descriptor; we inspect its presence/count via native APIs without
-	// parsing ACEs or resolving SIDs. Free the native allocation on return.
 	var sd unsafe.Pointer
 	code, _, _ := aclGetNamed.Call(uintptr(unsafe.Pointer(p)), 1, 4, 0, 0, 0, 0, uintptr(unsafe.Pointer(&sd)))
 	runtime.KeepAlive(p)
@@ -44,7 +41,7 @@ func windowsDACLMetadata(sd unsafe.Pointer) string {
 	if sd == nil || aclGetDACL.Find() != nil || aclGetInfo.Find() != nil {
 		return aclUnavailable
 	}
-	var present, defaulted int32 // Windows BOOL is 32 bits on both architectures.
+	var present, defaulted int32
 	var dacl unsafe.Pointer
 	ok, _, _ := aclGetDACL.Call(uintptr(sd), uintptr(unsafe.Pointer(&present)), uintptr(unsafe.Pointer(&dacl)), uintptr(unsafe.Pointer(&defaulted)))
 	if ok == 0 {
@@ -53,10 +50,10 @@ func windowsDACLMetadata(sd unsafe.Pointer) string {
 	if present == 0 || dacl == nil {
 		return aclUnrestricted
 	}
-	var info struct { // ACL_SIZE_INFORMATION, all DWORDs.
+	var info struct {
 		Entries, BytesInUse, BytesFree uint32
 	}
-	ok, _, _ = aclGetInfo.Call(uintptr(dacl), uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info), 2) // AclSizeInformation
+	ok, _, _ = aclGetInfo.Call(uintptr(dacl), uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info), 2)
 	runtime.KeepAlive(sd)
 	if ok == 0 {
 		return aclUnavailable

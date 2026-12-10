@@ -15,54 +15,29 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Which saved account a BB route was observed to run under: display only.
-// BB runs its agents itself and reports no account, so the one thing that
-// can be observed is the account directory BB's environment names for a
-// provider (state.RouteAccount). This file turns that into words. It never
-// claims the account: a directory can be logged in to another account at
-// any time, so the words are "the directory of <label>" with the date its
-// login was last checked. Nothing decides on any of it.
-
-// observedMaxAge is how old an observation may be and still be said. BB can
-// be given another directory at any time and does not say when, so an
-// observation is only as good as it is recent.
 const observedMaxAge = 24 * time.Hour
 
-// States of an observed account.
 const (
-	observedDirectoryOf = "directory_of" // one catalog entry names the observed directory
-	observedNoEntry     = "no_entry"     // observed, and no catalog entry names it
+	observedDirectoryOf = "directory_of"
+	observedNoEntry     = "no_entry"
 	observedUnknown     = "unknown"
 )
 
-// observedAccount is the observation in words, for status, the panel and
-// the menu. It carries no path and no directory digest.
 type observedAccount struct {
-	State string `json:"state"`
-	// Reason says why State is unknown: not_observed, stale,
-	// record_unreadable, catalog_unavailable or ambiguous.
-	Reason   string `json:"reason,omitempty"`
-	Provider string `json:"provider"`
-	// Card is the catalog ID of the entry and Label its label; Handle is
-	// the entry's handle, as panel list names accounts.
-	Card   string `json:"card,omitempty"`
-	Handle string `json:"handle,omitempty"`
-	Label  string `json:"label,omitempty"`
-	// Text is the whole sentence. Command, for no_entry, adds an entry.
-	// Seen says how old the observation is and where it is from: "seen 3 h
-	// ago, in the environment a supervisor was started with". Every surface
-	// that shows Text shows Seen with it.
-	Text    string `json:"text"`
-	Seen    string `json:"seen,omitempty"`
-	Command string `json:"command,omitempty"`
-	// ObservedAt and Source are the observation's; LoginCheckedAt is when
-	// the entry's login was last checked, absent when it never was.
+	State          string     `json:"state"`
+	Reason         string     `json:"reason,omitempty"`
+	Provider       string     `json:"provider"`
+	Card           string     `json:"card,omitempty"`
+	Handle         string     `json:"handle,omitempty"`
+	Label          string     `json:"label,omitempty"`
+	Text           string     `json:"text"`
+	Seen           string     `json:"seen,omitempty"`
+	Command        string     `json:"command,omitempty"`
 	ObservedAt     *time.Time `json:"observedAt,omitempty"`
 	Source         string     `json:"source,omitempty"`
 	LoginCheckedAt *time.Time `json:"loginCheckedAt,omitempty"`
 }
 
-// known says the observation names a saved account's directory or login.
 func (o *observedAccount) known() bool {
 	return o != nil && o.State == observedDirectoryOf
 }
@@ -80,23 +55,13 @@ var observedSourceText = map[string]string{
 	state.RouteAccountFromThread:     "in a BB thread's turn",
 }
 
-// observedVariable is the directory variable of each provider whose BB
-// threads can be observed, and observedMarker the variable that provider's
-// own sessions carry. Only Claude Code is here: its marker was verified on a
-// BB thread. Codex is left out until its marker is, so a Codex route is not
-// observed at all, and nothing is inferred for it from a Claude thread.
 var observedVariable = map[string]string{"claude-code": "CLAUDE_CONFIG_DIR"}
 var observedMarker = map[string]string{"claude-code": "CLAUDECODE"}
 
-// observedProvider says whether an agent is a BB route of a provider whose
-// account directory can be observed.
 func observedProvider(a config.Agent) bool {
 	return a.BB != nil && observedVariable[a.Provider] != ""
 }
 
-// observeRouteAccount is the pure rule. rec is the loop's record (nil when
-// there is none) and recErr its read error; catalog is nil when it could
-// not be read; logins may be nil.
 func observeRouteAccount(provider string, rec *state.RouteAccount, recErr error, catalog *accounts.File, logins map[string]accounts.LoginEntry, now time.Time) *observedAccount {
 	out := &observedAccount{State: observedUnknown, Provider: provider}
 	unknown := func(reason string) *observedAccount {
@@ -158,13 +123,8 @@ func observeRouteAccount(provider string, rec *state.RouteAccount, recErr error,
 	return out
 }
 
-// observedAccountsDir is the catalog observations are matched against: ""
-// is the default catalog; only tests set another.
 var observedAccountsDir string
 
-// describeRouteAccount reads a loop's record, the catalog and the login
-// fingerprints (files only) for a BB route's provider. nil when the agent
-// is not such a route.
 func describeRouteAccount(stateDir string, a config.Agent, now time.Time) *observedAccount {
 	if !observedProvider(a) {
 		return nil
@@ -191,7 +151,6 @@ func observedProviderName(provider string) string {
 	return provider
 }
 
-// printRouteAccount is status's line for it.
 func printRouteAccount(w io.Writer, o *observedAccount, now time.Time) {
 	if o == nil {
 		return
@@ -206,15 +165,8 @@ func printRouteAccount(w io.Writer, o *observedAccount, now time.Time) {
 	}
 }
 
-// observedLineLabel is how much of a label the menu's line keeps, so that
-// the whole line fits the 180 characters the menu shows.
 const observedLineLabel = 16
 
-// observedLimitReason is the menu's line for a loop waiting on a usage
-// limit whose account directory was observed: which saved account's
-// directory BB's threads are on, the limit and its reset, and the other
-// saved account of that provider with the most quota left at its last
-// reading. "" when nothing was observed, so the row keeps its own words.
 func observedLimitReason(o *observedAccount, u *usageLimitStatus, cards []accounts.Card, now time.Time) string {
 	if !o.known() || u == nil || u.ResetsAt.IsZero() {
 		return ""
@@ -227,9 +179,6 @@ func observedLimitReason(o *observedAccount, u *usageLimitStatus, cards []accoun
 	if u.ResetPassed {
 		when = "its reset has passed"
 	}
-	// Labels are cut short here: the menu cuts the row at 180 characters,
-	// and the other account's quota is the half a person acts on.
-	// One thread, or one supervisor's start, was seen: not all of BB's.
 	text := "A BB " + observedProviderName(o.Provider) + " thread was on the directory of " + clip(o.Label, observedLineLabel)
 	if o.ObservedAt != nil {
 		text += " " + dockAgo(now, *o.ObservedAt)
@@ -267,12 +216,6 @@ func observedLimitReason(o *observedAccount, u *usageLimitStatus, cards []accoun
 	return fmt.Sprintf("%s; %s has %.0f%% left, read %s.", text, others[0].label, others[0].left, dockAgo(now, others[0].at))
 }
 
-// routeAccountCommand is "route-account note": it records, for a loop,
-// the account directory this command's own environment names. It records
-// only what the calling BB thread's own environment shows, and only for the
-// provider that thread is a session of: there is no way to pass a directory
-// in. It writes the loop's observation record and nothing else: no route,
-// account, control or login is changed, and no provider is contacted.
 func routeAccountCommand(e env, args []string) int {
 	const usage = "usage: route-account note -c CONFIG"
 	if len(args) == 0 || args[0] != "note" {

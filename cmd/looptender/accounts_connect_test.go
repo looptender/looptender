@@ -19,8 +19,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// connectRig is a catalog with one entry and stand-ins for everything a
-// connect would run. Nothing here starts a provider.
 type connectRig struct {
 	dir      string
 	template accounts.Entry
@@ -33,8 +31,6 @@ type connectRig struct {
 func newConnectRig(t *testing.T, provider string) *connectRig {
 	t.Helper()
 	if runtime.GOOS == "windows" {
-		// The real command refuses there before anything else
-		// (panelConnectSupported); these tests replace that check.
 		t.Skip("connecting an account is not supported on Windows")
 	}
 	dir, template := accountFixture(t, provider)
@@ -72,8 +68,6 @@ func (g *connectRig) entries(t *testing.T) []accounts.Entry {
 	return f.Entries
 }
 
-// One command connects a second subscription: a new private directory, the
-// provider's sign-in run in it, and a new catalog entry under the label.
 func TestAccountsConnectAddsASecondSubscription(t *testing.T) {
 	for _, provider := range []string{"claude-code", "codex"} {
 		t.Run(provider, func(t *testing.T) {
@@ -96,8 +90,6 @@ func TestAccountsConnectAddsASecondSubscription(t *testing.T) {
 			if added.Directory == g.template.Directory || es[0].Revision != g.template.Revision {
 				t.Fatal("the existing entry or its directory was touched")
 			}
-			// The sign-in ran once, on the staged executable, in the new
-			// directory, with that directory as the provider's own.
 			if len(g.ran) != 1 || g.ran[0].CLI != g.template.CLI+".staged" || g.ran[0].Directory != added.Directory {
 				t.Fatalf("ran %+v", g.ran)
 			}
@@ -108,8 +100,6 @@ func TestAccountsConnectAddsASecondSubscription(t *testing.T) {
 			if !slices.Contains(g.ranEnv[0], variable+added.Directory) {
 				t.Fatalf("the sign-in was not given the new directory: %v", g.ranEnv[0])
 			}
-			// The provider's tool gets a short list of variables: the proxy,
-			// on purpose, and no token.
 			for _, pair := range g.ranEnv[0] {
 				if strings.HasPrefix(pair, "GITHUB_TOKEN=") || strings.HasPrefix(pair, "EXAMPLE_SECRET=") {
 					t.Fatalf("%s was passed to the provider's tool", strings.SplitN(pair, "=", 2)[0])
@@ -134,8 +124,6 @@ func TestAccountsConnectAddsASecondSubscription(t *testing.T) {
 	}
 }
 
-// --json carries the outcome and neither the directory nor the sign-in
-// address.
 func TestAccountsConnectJSON(t *testing.T) {
 	g := newConnectRig(t, "codex")
 	if code := g.connect(accountConnectOptions{provider: "codex", label: "Example spare", asJSON: true}); code != exitOK {
@@ -154,7 +142,6 @@ func TestAccountsConnectJSON(t *testing.T) {
 	}
 }
 
-// Every refusal comes before a sign-in, changes nothing and says so.
 func TestAccountsConnectRefusals(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -206,8 +193,6 @@ func TestAccountsConnectRefusals(t *testing.T) {
 	}
 }
 
-// The Antigravity refusal names the unsupported isolation and preserves the
-// historical JSON reason. It starts no provider sign-in.
 func TestAccountsConnectAntigravitySentence(t *testing.T) {
 	g := newConnectRig(t, "antigravity")
 	g.connect(accountConnectOptions{provider: "antigravity", label: "Example spare"})
@@ -220,9 +205,6 @@ func TestAccountsConnectAntigravitySentence(t *testing.T) {
 	}
 }
 
-// A sign-in that fails or is cancelled adds nothing. A directory the
-// provider wrote into is kept and named, in text and in JSON; one nothing
-// was written into is removed.
 func TestAccountsConnectFailedSignInAddsNothing(t *testing.T) {
 	wrote := func(_ context.Context, e accounts.Entry, _ []string, _ func(string)) error {
 		if err := os.WriteFile(filepath.Join(e.Directory, "provider-file"), []byte("x"), 0600); err != nil {
@@ -272,15 +254,10 @@ func TestAccountsConnectFailedSignInAddsNothing(t *testing.T) {
 	})
 }
 
-// A directory that is no longer private, or no longer the one that was
-// made, when the sign-in returns is not added to the catalog.
 func TestAccountsConnectDirectoryChangedDuringSignIn(t *testing.T) {
 	for name, change := range map[string]func(dir string) error{
 		"readable by others": func(dir string) error { return os.Chmod(dir, 0755) },
 		"replaced by another directory": func(dir string) error {
-			// Made while the first still exists, so it cannot be given the
-			// first one's identity again, as a file system may do for a
-			// directory made after the removal.
 			other := dir + "-other"
 			if err := os.Mkdir(other, 0700); err != nil {
 				return err
@@ -312,7 +289,6 @@ func TestAccountsConnectDirectoryChangedDuringSignIn(t *testing.T) {
 	}
 }
 
-// A label taken while the person was signing in is not overwritten.
 func TestAccountsConnectLabelTakenMeanwhile(t *testing.T) {
 	g := newConnectRig(t, "codex")
 	g.deps.run = func(context.Context, accounts.Entry, []string, func(string)) error {
@@ -329,8 +305,6 @@ func TestAccountsConnectLabelTakenMeanwhile(t *testing.T) {
 	}
 }
 
-// With no entry of the provider yet, --cli and --workdir name the executable
-// as accounts add does.
 func TestAccountsConnectFirstOfAProvider(t *testing.T) {
 	g := newConnectRig(t, "claude-code")
 	if code := g.connect(accountConnectOptions{provider: "codex", label: "Example first", cli: g.template.CLI, workdir: g.template.Workdir}); code != exitOK {
@@ -345,9 +319,6 @@ func TestAccountsConnectFirstOfAProvider(t *testing.T) {
 	}
 }
 
-// Disconnect takes the entry out, leaves its directory and login alone, and
-// prints the provider's own sign-out command for a directory of its own. It
-// refuses an account a loop uses.
 func TestAccountsDisconnect(t *testing.T) {
 	g := newConnectRig(t, "codex")
 	g.connect(accountConnectOptions{provider: "codex", label: "Example spare"})
@@ -366,12 +337,10 @@ func TestAccountsDisconnect(t *testing.T) {
 		t.Fatalf("unknown label: exit %d, %q", code, said)
 	}
 
-	// Used by a loop: refused, naming it.
 	used[added.ID] = []string{"loop example-loop, route primary", "loop example-loop, usage watch"}
 	if code, _, said := run(false, "", "example SPARE"); code != exitFailed || !strings.Contains(said, `"Example spare" is used by loops registered on this computer: loop example-loop, route primary; loop example-loop, usage watch. Nothing was changed.`) || !strings.Contains(said, "--force") || len(g.entries(t)) != 2 {
 		t.Fatalf("in use: exit %d, %q", code, said)
 	}
-	// Its use could not be read: refused too.
 	used, complete = map[string][]string{}, false
 	if code, _, said := run(false, "", "example SPARE"); code != exitFailed || !strings.Contains(said, "could not read every loop") || len(g.entries(t)) != 2 {
 		t.Fatalf("unreadable: exit %d, %q", code, said)
@@ -394,8 +363,6 @@ func TestAccountsDisconnect(t *testing.T) {
 		}
 	}
 
-	// The computer's own login, forced although a loop names it: no
-	// sign-out command at all, and the reason.
 	used[g.template.ID] = []string{"loop example-loop, route primary"}
 	code, out, _ = run(true, g.template.ID, "")
 	if code != exitOK || len(g.entries(t)) != 0 {
@@ -406,9 +373,6 @@ func TestAccountsDisconnect(t *testing.T) {
 	}
 }
 
-// What uses an account is read from the registered loops: here a usage
-// watch on it. A loop whose configuration cannot be read makes the answer
-// incomplete.
 func TestAccountUses(t *testing.T) {
 	const id = "0123456789abcdef0123456789abcdef"
 	f := newManageFixture(t)
@@ -451,12 +415,9 @@ func TestAccountUses(t *testing.T) {
 	}
 }
 
-// The accounts command reaches connect, and refuses flags that belong to
-// other operations.
 func TestAccountsConnectThroughTheCommand(t *testing.T) {
 	dir, _ := accountFixture(t, "codex")
 	if runtime.GOOS == "windows" {
-		// Unsupported there: the command says so and starts nothing.
 		var out, errs bytes.Buffer
 		code := accountsCommand(env{ctx: context.Background(), stdout: &out, stderr: &errs}, []string{"connect", "--directory", dir, "--provider", "codex", "--label", "Example spare"}, nil)
 		if code != exitFailed || (!strings.Contains(errs.String(), "not supported on this system") && !strings.Contains(errs.String(), accountConnectPerson)) {
@@ -482,12 +443,7 @@ func TestAccountsConnectThroughTheCommand(t *testing.T) {
 	}
 }
 
-// The new login is compared with the ones already connected by the
-// catalog's login fingerprints. The same account under a second label is
-// not added.
 func TestAccountsConnectSameAccountCheck(t *testing.T) {
-	// logins maps a label to the fingerprint its check records; "" records
-	// none, as a check that could not read the login.
 	withLogins := func(g *connectRig, logins map[string]string) *[]string {
 		checked := []string{}
 		g.deps.check = func(_ context.Context, dir, id string) error {
@@ -564,8 +520,6 @@ func TestAccountsConnectSameAccountCheck(t *testing.T) {
 	})
 }
 
-// The command is for a person at a terminal: through the real command, in a
-// test process (no terminal), it refuses with the one sentence.
 func TestAccountsConnectNeedsAPersonAtATerminal(t *testing.T) {
 	dir, _ := accountFixture(t, "codex")
 	var out, errs bytes.Buffer
@@ -583,10 +537,6 @@ func TestAccountsConnectNeedsAPersonAtATerminal(t *testing.T) {
 	}
 }
 
-// Ctrl-C during a Claude Code sign-in, because no browser opened: the
-// directory is kept, private, and the two commands it prints finish the job
-// by hand. Here the first is stood in for by a file the provider would
-// write; the second is run for real.
 func TestAccountsConnectClaudeByHandAfterCancel(t *testing.T) {
 	g := newConnectRig(t, "claude-code")
 	ctx, cancel := context.WithCancel(context.Background())
@@ -613,11 +563,9 @@ func TestAccountsConnectClaudeByHandAfterCancel(t *testing.T) {
 			t.Fatalf("said %q, lacks %q", said, want)
 		}
 	}
-	// The sign-in by hand, as the provider's tool would leave it.
 	if err := os.WriteFile(filepath.Join(dir, ".credentials.json"), []byte("{}"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	// The printed add command, with the fixture's executable for "claude".
 	var out, errs bytes.Buffer
 	code = accountsCommand(env{ctx: context.Background(), stdout: &out, stderr: &errs}, []string{"add", "--directory", g.dir, "--provider", "claude-code", "--selection", "explicit_directory", "--account-dir", dir, "--label", "Example spare", "--cli", g.template.CLI, "--workdir", g.template.Workdir}, nil)
 	if code != exitOK {
@@ -626,7 +574,6 @@ func TestAccountsConnectClaudeByHandAfterCancel(t *testing.T) {
 	if es := g.entries(t); len(es) != 2 || es[1].Label != "Example spare" || es[1].Directory != dir || es[1].Mode != "explicit_directory" {
 		t.Fatalf("entries %+v", es)
 	}
-	// A Codex sign-in that is cancelled keeps nothing by default.
 	c := newConnectRig(t, "codex")
 	ctx2, cancel2 := context.WithCancel(context.Background())
 	c.deps.run = func(cc context.Context, _ accounts.Entry, _ []string, _ func(string)) error {
@@ -641,9 +588,6 @@ func TestAccountsConnectClaudeByHandAfterCancel(t *testing.T) {
 	}
 }
 
-// A Codex sign-in that never happened leaves nothing: the configuration
-// file looptender wrote is removed with the directory. A file the provider
-// wrote, or a changed configuration file, keeps it.
 func TestAccountsConnectCodexFailureRemovesItsOwnFile(t *testing.T) {
 	for name, c := range map[string]struct {
 		write map[string]string
@@ -674,8 +618,6 @@ func TestAccountsConnectCodexFailureRemovesItsOwnFile(t *testing.T) {
 	}
 }
 
-// A terminal is something that answers as one: not a file, and not another
-// character device.
 func TestIsTerminal(t *testing.T) {
 	for _, path := range []string{os.DevNull, "/dev/zero", "accounts_connect.go"} {
 		f, err := os.Open(path)

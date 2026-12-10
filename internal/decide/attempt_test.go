@@ -19,7 +19,6 @@ func TestAttemptedCountsEverySendAction(t *testing.T) {
 		{None, before},
 		{AwaitUser, before},
 		{Stop, before},
-		// Handoff and switch-back keep their own accounting in the command layer.
 		{Handoff, before},
 		{SwitchBack, before},
 	}
@@ -30,9 +29,6 @@ func TestAttemptedCountsEverySendAction(t *testing.T) {
 	}
 }
 
-// Attempted has no outcome argument, so these sequences hold whether every send
-// was delivered, failed, was unsupported or is uncertain. Each row replays
-// one-minute checks of a session that never changes state.
 func TestAttemptsReachTheirCapAndSpacing(t *testing.T) {
 	start := time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)
 	cases := []struct {
@@ -40,9 +36,9 @@ func TestAttemptsReachTheirCapAndSpacing(t *testing.T) {
 		obs       Observation
 		control   Control
 		checks    int
-		wantSends []int // minutes at which a send is attempted
-		wantHold  int   // minute of the first await_user, or -1
-		wantStop  bool  // every check must return stop
+		wantSends []int
+		wantHold  int
+		wantStop  bool
 	}{
 		{"error: two re-prompts a backoff apart, then a person", Observation{State: Error, ErrorClass: ErrUnknown}, Control{Enabled: true}, 30, []int{0, 10}, 11, false},
 		{"stalled: two nudges a wake interval apart, then a person", Observation{State: Active}, Control{Enabled: true}, 200, []int{0, 60}, 120, false},

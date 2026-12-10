@@ -35,7 +35,6 @@ func TestRunsCooperativeDaemonSampleOptIn(t *testing.T) {
 	if snapshotTree(t, dir) != before {
 		t.Fatal("default inspection changed files")
 	}
-	// Optional reads may affect atime, but cannot alter bytes/modes/graph/control.
 	filesBefore := map[string]string{}
 	for _, n := range []string{"graph.json", "control.json", "state.json", "tick.lock", "daemon.lock", daemoninfo.FileName} {
 		b, err := os.ReadFile(filepath.Join(dir, n))

@@ -23,50 +23,20 @@ import (
 	"github.com/looptender/looptender/internal/lock"
 )
 
-// A background daemon started inside a BB thread is a child of that
-// thread's process, and quitting BB ends it. There it is handed to the
-// user's own service manager instead, as a one-off job outside BB: launchd
-// (launchctl bootstrap in the per-user background domain) on macOS, the user's systemd (systemd-run --user) on
-// Linux. When that is not available it is started as before, with a
-// warning that it stops when BB quits. Windows is not handled: whether a
-// detached process survives BB quitting there is not established.
-
-// backgroundLaunchEnv forces the child start ("child"); tests set it so no
-// real service manager is used.
 const backgroundLaunchEnv = "LOOPTENDER_BACKGROUND_LAUNCH"
 
-// launchLabelEnv carries the job's label to the daemon and to any build it
-// adopts, for its launch-job record (status and doctor show it).
 const launchLabelEnv = "LOOPTENDER_LAUNCHD_LABEL"
 
-// launchJobName is the daemon's record of the service-manager job it runs
-// in, written at start and removed when it ends.
 const launchJobName = "launch-job.json"
 
 type launchPlan struct {
-	Kind  string // launchd or systemd
-	Label string
-	// Target is the launchd job's service target, user/<uid>/<label>.
+	Kind   string
+	Label  string
 	Target string
 	Argv   []string
-	// Files are written before Argv runs: for launchd, the job's property
-	// list and the script it runs, in the loop's state directory.
-	Files map[string][]byte
+	Files  map[string][]byte
 }
 
-// backgroundLaunch is the service-manager launch for this platform, or
-// false when there is none to use.
-//
-// On macOS the job goes in the per-user background domain (launchctl
-// bootstrap user/<uid>), not the GUI login domain that launchctl submit
-// uses from a thread: the login domain is torn down at logout or when the
-// window server crashes, and a submitted job has no property list to bring
-// it back. A job in the background domain must say so in its property list
-// (LimitLoadToSessionType Background, without which bootstrap refuses
-// it). It runs at load and is not kept alive. It runs a script that runs
-// the daemon and then, however the daemon ended (stopped, crashed, refused,
-// an adopted older build, a launch path that no longer exists), removes its
-// own files and boots its job out.
 func backgroundLaunch(goos string, lookPath func(string) (string, error), label string, child []string, uid int, stateDir string) (launchPlan, bool) {
 	switch goos {
 	case "darwin":
@@ -97,10 +67,8 @@ func backgroundLaunch(goos string, lookPath func(string) (string, error), label 
 	return launchPlan{}, false
 }
 
-// launchQuote single-quotes a word for the job's script, always.
 func launchQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-// launchPlist is the job's property list.
 func launchPlist(label, script string) []byte {
 	esc := func(v string) string {
 		var b strings.Builder
@@ -121,8 +89,6 @@ func launchPlist(label, script string) []byte {
 `)
 }
 
-// launchLabel names the job: the loop's state directory, hashed, and a
-// random suffix so a job left by an earlier start never collides.
 func launchLabel(goos, stateDir string) string {
 	sum := sha256.Sum256([]byte(stateDir))
 	var r [3]byte
@@ -133,9 +99,6 @@ func launchLabel(goos, stateDir string) string {
 	return "dev.looptender.loop." + hex.EncodeToString(sum[:6]) + "." + hex.EncodeToString(r[:])
 }
 
-// startLaunched starts the daemon through the service manager. ok is false
-// when the manager refused before anything started, so the caller falls
-// back; once the job is loaded, the result is final.
 func startLaunched(e env, executable, path string, cfg *config.Config, allowShare bool) (code int, ok bool) {
 	stateDir := cfg.Loop.StateDir
 	if os.Getenv("BB_THREAD_ID") == "" || os.Getenv(backgroundLaunchEnv) == "child" {
@@ -155,8 +118,6 @@ func startLaunched(e env, executable, path string, cfg *config.Config, allowShar
 	if s := routineFlagString(suppliedRoutine(e.ctx)); s != "" {
 		child = append(child, "--routine", s)
 	}
-	// One start at a time for this loop, from its clean-up to its daemon's
-	// acknowledgement, so one start never takes another's launch for stale.
 	launchLock, err := acquireLaunchLock(e.ctx, stateDir)
 	if errors.Is(err, lock.ErrHeld) {
 		e.errf("start: another start of this loop is still launching; try again shortly")
@@ -180,9 +141,6 @@ func startLaunched(e env, executable, path string, cfg *config.Config, allowShar
 			return 0, false
 		}
 	}
-	// The daemon's environment goes in a private file it reads and removes,
-	// never in argv. Only what it needs is passed (launchEnvironment): the
-	// thread's tokens and other secrets stay behind.
 	vars, dropped := launchEnvironment(os.Environ(), reportEnvNames(cfg))
 	b, _ := json.Marshal(vars)
 	if os.WriteFile(envFile, b, 0o600) != nil {
@@ -224,7 +182,6 @@ func startLaunched(e env, executable, path string, cfg *config.Config, allowShar
 			secrets = append(secrets, k)
 		}
 	}
-	// Names only, never values.
 	if len(secrets) > 0 {
 		e.errf("start: warning: the daemon does not get %s from this environment: they are named like credentials and this loop's report does not name them. Give a report its secret with secret_file in the configuration.", strings.Join(secrets, ", "))
 	}
@@ -237,10 +194,6 @@ func startLaunched(e env, executable, path string, cfg *config.Config, allowShar
 	return reportStartedBy(e, reply, plan), true
 }
 
-// reportEnvNames are the environment variables this loop's own report
-// reads: its url_env, secret_env and user_env, defaults included, with the
-// earlier KEEPGOING_ name of each looptender default, which reports also
-// read. A launched daemon keeps exactly these of the credential-like names.
 func reportEnvNames(cfg *config.Config) map[string]bool {
 	out := map[string]bool{}
 	r := cfg.Loop.Report
@@ -259,8 +212,6 @@ func reportEnvNames(cfg *config.Config) map[string]bool {
 	return out
 }
 
-// lingerOn says whether the user's systemd keeps running after logout.
-// Unknown counts as on: no warning is given on a guess.
 func lingerOn() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -295,10 +246,6 @@ func removeLaunchFiles(p launchPlan) {
 	}
 }
 
-// launchedChildArgs takes the launch flags off a __start-background command
-// line, loads the environment the starting command passed, and returns where
-// to acknowledge startup. A job started without its environment file (a
-// service manager starting it again) does not run.
 func launchedChildArgs(args []string) (rest []string, ackFile string, err error) {
 	var label, envFile string
 	for len(args) >= 2 {
@@ -328,7 +275,6 @@ func finishLaunchEnv(label, envFile string) error {
 		err = json.Unmarshal(b, &vars)
 	}
 	if err != nil {
-		// The job's wrapper removes the job when this exits.
 		return errors.New("start: the launch environment is gone; this job was started again by its service manager and does not run")
 	}
 	applyLaunchEnv(vars)
@@ -338,8 +284,6 @@ func finishLaunchEnv(label, envFile string) error {
 	return nil
 }
 
-// applyLaunchEnv replaces this process's environment; tests replace it so
-// the test process keeps its own.
 var applyLaunchEnv = func(vars []string) {
 	os.Clearenv()
 	for _, kv := range vars {
@@ -349,7 +293,6 @@ var applyLaunchEnv = func(vars []string) {
 	}
 }
 
-// writeAck publishes the startup reply where the starting command waits.
 func writeAck(path string, r startReply) error {
 	b, err := json.Marshal(r)
 	if err != nil {
@@ -375,8 +318,6 @@ func reportStartedBy(e env, reply startReply, plan launchPlan) int {
 	return exitOK
 }
 
-// childLaunchWarning is said when a daemon started inside a BB thread runs
-// as that thread's child.
 func childLaunchWarning(e env) {
 	if os.Getenv("BB_THREAD_ID") == "" || os.Getenv(backgroundLaunchEnv) == "child" {
 		return
@@ -388,12 +329,6 @@ func childLaunchWarning(e env) {
 	e.errf("start: warning: started inside a BB thread as its child, so it stops when BB quits. To keep supervision across BB restarts, run looptender service install.")
 }
 
-// launchEnvironment is what a launched daemon gets of the starting
-// command's environment: the variables it needs to find its programs, its
-// files and the provider directories, looptender's own settings, and the
-// variables its own report names (report). No other variable named like a
-// credential is passed; dropped lists those of looptender's own (names
-// only), so start can say so. Like a service, it carries nothing else.
 func launchEnvironment(env []string, report map[string]bool) (out, dropped []string) {
 	keep := map[string]bool{"PATH": true, "HOME": true, "USER": true, "LOGNAME": true, "SHELL": true, "TMPDIR": true, "TZ": true, "LANG": true,
 		"XDG_CONFIG_HOME": true, "XDG_STATE_HOME": true, "XDG_DATA_HOME": true, "XDG_CACHE_HOME": true, "XDG_RUNTIME_DIR": true,
@@ -405,9 +340,6 @@ func launchEnvironment(env []string, report map[string]bool) (out, dropped []str
 			continue
 		}
 		ours := strings.HasPrefix(k, envvar.Prefix) || strings.HasPrefix(k, envvar.LegacyPrefix)
-		// Test switches (LOOPTENDER_TEST_*, KEEPGOING_TEST_*) are never passed:
-		// some are honoured by the shipped binary for the scenario tests, so a
-		// stray value in a person's shell would change a real supervisor.
 		test := strings.HasPrefix(k, envvar.Prefix+"TEST_") || strings.HasPrefix(k, envvar.LegacyPrefix+"TEST_")
 		switch {
 		case test:
@@ -423,7 +355,6 @@ func launchEnvironment(env []string, report map[string]bool) (out, dropped []str
 	return out, dropped
 }
 
-// launchSecretName: a variable named like a credential.
 func launchSecretName(k string) bool {
 	for _, w := range []string{"TOKEN", "SECRET", "KEY", "PASSWORD", "PASS", "WEBHOOK", "AUTH", "CREDENTIAL", "COOKIE"} {
 		if strings.Contains(k, w) {
@@ -434,15 +365,12 @@ func launchSecretName(k string) bool {
 }
 
 type launchJob struct {
-	Kind  string `json:"kind"`
-	Label string `json:"label"`
-	// Target is the launchd service target, user/<uid>/<label>.
+	Kind   string    `json:"kind"`
+	Label  string    `json:"label"`
 	Target string    `json:"target,omitempty"`
 	Since  time.Time `json:"since"`
 }
 
-// recordLaunchJob writes the daemon's launch-job record, when it runs in
-// one, and returns what removes it as the daemon ends.
 func recordLaunchJob(stateDir string) func() {
 	label := os.Getenv(launchLabelEnv)
 	if label == "" {
@@ -460,10 +388,6 @@ func recordLaunchJob(stateDir string) func() {
 	return func() { _ = os.Remove(path) }
 }
 
-// readLaunchJob is the daemon's launch job, for status and doctor; nil when
-// it runs in none, or when its job is not running: the service manager no
-// longer has it, or has it with no process (a daemon or its job script
-// killed outright leaves the record, and on macOS the job, behind).
 func readLaunchJob(stateDir string) *launchJob {
 	j := readLaunchJobRecord(stateDir)
 	if j == nil || !launchJobRunning(*j) {
@@ -472,8 +396,6 @@ func readLaunchJob(stateDir string) *launchJob {
 	return j
 }
 
-// launchctlPrint is launchctl print of a service target: its output, and
-// whether launchd has the job at all. It is a stand-in in tests.
 var launchctlPrint = func(target string) (string, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -487,8 +409,6 @@ var launchctlPrint = func(target string) (string, bool) {
 
 var launchdPIDLine = regexp.MustCompile(`(?m)^\s*pid = ([0-9]+)\s*$`)
 
-// launchdPID is the job's process in launchctl print's output; 0 when the
-// job has none.
 func launchdPID(out string) int {
 	m := launchdPIDLine.FindStringSubmatch(out)
 	if m == nil {
@@ -498,8 +418,6 @@ func launchdPID(out string) int {
 	return n
 }
 
-// launchJobRunning asks the service manager whether the job is there and
-// has a process.
 var launchJobRunning = func(j launchJob) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -536,28 +454,10 @@ func launchStopCommand(kind, label, target string) string {
 	return "launchctl bootout " + target
 }
 
-// clearStaleLaunches removes what an earlier launch left when its job
-// script was killed before its last lines (SIGKILL, power loss): the
-// property list and script in the state directory, the job registered in
-// launchd with no process, and the launch-job record. The caller holds the
-// launch lock, so no other start of this loop is between its launch and
-// its acknowledgement. It touches only what is certainly stale:
-//   - nothing at all while the loop's daemon lock is held: a live
-//     supervisor, whatever launchctl says;
-//   - only labels of this loop's own shape (launchJobLabelFor), never a
-//     path outside the state directory;
-//   - never files younger than the acknowledgement wait, which may belong
-//     to a start still in progress;
-//   - a job is booted out only when launchctl print positively says it is
-//     not running; unclear output leaves it alone.
 func clearStaleLaunches(stateDir string, uid int, now time.Time) {
-	// Taken only to learn that no daemon holds it, and held for the
-	// clean-up's few milliseconds. A daemon started at that instant by
-	// something else (a service, a terminal) is refused as already running,
-	// a clear refusal it can retry.
 	l, err := lock.AcquireNamed(stateDir, lock.Daemon)
 	if err != nil {
-		return // held: a live supervisor; or unknowable: leave it
+		return
 	}
 	defer l.Release()
 	clearStaleLaunchesUnderDaemonLock(stateDir, uid, now)
@@ -591,7 +491,7 @@ func clearStaleLaunchesUnderDaemonLock(stateDir string, uid int, now time.Time) 
 		target := fmt.Sprintf("user/%d/%s", uid, label)
 		out, registered := launchctlPrint(target)
 		if registered && !launchdNotRunning(out) {
-			continue // running, or unclear: leave it
+			continue
 		}
 		if registered {
 			launchctlBootout(target)
@@ -605,16 +505,10 @@ func clearStaleLaunchesUnderDaemonLock(stateDir string, uid int, now time.Time) 
 	}
 }
 
-// launchAckWait is how long a start waits for its service manager to take
-// the job and its daemon to acknowledge startup, together: long enough for a
-// busy machine, where a daemon can take well over ten seconds to start.
 const launchAckWait = 30 * time.Second
 
 var launchJobLabel = regexp.MustCompile(`^dev\.looptender\.loop\.([0-9a-f]{12})\.[0-9a-f]{6}$`)
 
-// launchJobLabelFor: label is one launchLabel makes for this state
-// directory: exactly dev.looptender.loop.<12 hex>.<6 hex>, the hex being
-// the directory's own hash. Anything else is not this loop's job.
 func launchJobLabelFor(stateDir, label string) bool {
 	m := launchJobLabel.FindStringSubmatch(label)
 	if m == nil {
@@ -624,8 +518,6 @@ func launchJobLabelFor(stateDir, label string) bool {
 	return m[1] == hex.EncodeToString(sum[:6])
 }
 
-// removeInside removes path only when it is directly inside dir, as a file
-// or link, resolved: never anything elsewhere.
 func removeInside(dir, path string) {
 	clean := filepath.Clean(path)
 	if filepath.Dir(clean) != filepath.Clean(dir) {
@@ -639,14 +531,11 @@ func removeInside(dir, path string) {
 
 var launchdStateLine = regexp.MustCompile(`(?m)^\s*state = (.+?)\s*$`)
 
-// launchdNotRunning: launchctl print says, in so many words, that the job
-// has no process: a "state = not running" line and no pid line.
 func launchdNotRunning(out string) bool {
 	m := launchdStateLine.FindStringSubmatch(out)
 	return m != nil && m[1] == "not running" && launchdPID(out) == 0
 }
 
-// launchctlBootout boots a job out; a stand-in in tests.
 var launchctlBootout = func(target string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -655,8 +544,6 @@ var launchctlBootout = func(target string) {
 	}
 }
 
-// acquireLaunchLock takes the loop's launch lock, waiting a little for
-// another start to finish its launch.
 func acquireLaunchLock(ctx context.Context, stateDir string) (*lock.Lock, error) {
 	deadline := time.Now().Add(launchAckWait + 5*time.Second)
 	for {

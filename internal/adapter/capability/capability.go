@@ -1,8 +1,3 @@
-// Package capability is the single statement of what each adapter supports.
-// docs/adapters.md is rendered from Matrix, and the package's tests compare
-// the checkable claims with the adapters' code, so a behaviour cannot be
-// added to one adapter, or a new decision input introduced, without this
-// table and the document changing with it.
 package capability
 
 import (
@@ -10,32 +5,28 @@ import (
 	"strings"
 )
 
-// Status of one behaviour for one adapter.
 type Status string
 
 const (
-	Yes     Status = "yes"     // implemented
-	Partial Status = "partial" // implemented in part; the note says which part
-	Missing Status = "missing" // not implemented
-	NA      Status = "n/a"     // cannot apply; the note says why
+	Yes     Status = "yes"
+	Partial Status = "partial"
+	Missing Status = "missing"
+	NA      Status = "n/a"
 )
 
-// Evidence is the strongest evidence that the behaviour works.
 type Evidence string
 
 const (
-	Live    Evidence = "live"    // observed with the real provider
-	Fixture Evidence = "fixture" // tests with stand-ins or fakes only
-	None    Evidence = "none"    // nothing exercises it
+	Live    Evidence = "live"
+	Fixture Evidence = "fixture"
+	None    Evidence = "none"
 )
 
-// Ref points at a test or a document, relative to the repository root.
 type Ref struct {
-	Path string // file path, optionally with a #fragment for documents
-	Test string // test function name in Path, when Path is a test file
+	Path string
+	Test string
 }
 
-// Cell is one adapter's answer for one behaviour.
 type Cell struct {
 	Status   Status
 	Evidence Evidence
@@ -43,50 +34,27 @@ type Cell struct {
 	Refs     []Ref
 }
 
-// Adapter describes one adapter kind.
 type Adapter struct {
-	ID    string
-	Title string
-	// Registered says the adapter factory builds it. An unregistered adapter
-	// cannot be configured, whatever internal code exists.
-	Registered bool
-	// Files are the non-test source files that implement it, for the check
-	// of which decision inputs it can produce.
-	Files []string
-	// Inputs are the decide.Observation fields the adapter's code refers to.
-	// For an agent on the runner contract the shared runner (spec.go) sets
-	// the fields, so its Inputs are what its specification can produce.
-	// The decision engine can only act on what an adapter can report.
-	Inputs []string
-	// Activator and WakePoller say the adapter implements those optional
-	// interfaces.
+	ID                    string
+	Title                 string
+	Registered            bool
+	Files                 []string
+	Inputs                []string
 	Activator, WakePoller bool
-	// TurnRetrier says the adapter can ask its provider to re-run a failed
-	// turn by reference (adapter.TurnRetrier).
-	TurnRetrier bool
-	// LaneRecoverer says the adapter can inspect a lane (a direct child
-	// conversation) and ask its provider to retry that lane's failed turn by
-	// reference (adapter.LaneRecoverer).
-	LaneRecoverer bool
-	// LaneStopper says the adapter can find and stop the conversation's
-	// lanes for keepgoing stop --lanes (adapter.LaneStopper).
-	LaneStopper bool
-	// SessionEvidence says a check records a chat/session reference for it.
-	SessionEvidence bool
-	// ContextReader says the adapter can read how much of the model's
-	// context window the conversation uses (adapter.ContextReader).
-	ContextReader bool
+	TurnRetrier           bool
+	LaneRecoverer         bool
+	LaneStopper           bool
+	SessionEvidence       bool
+	ContextReader         bool
 }
 
-// Behaviour is one row of the matrix.
 type Behaviour struct {
 	ID    string
 	Title string
 	What  string
-	Cells map[string]Cell // by adapter ID
+	Cells map[string]Cell
 }
 
-// Adapters in column order.
 var Adapters = []Adapter{
 	{ID: "bb", Title: "BB thread", Registered: true, Activator: true, WakePoller: true, TurnRetrier: true, LaneRecoverer: true, LaneStopper: true, SessionEvidence: true, ContextReader: true,
 		Files: []string{"internal/adapter/bb/bb.go", "internal/adapter/bb/children.go", "internal/adapter/bb/assignment.go", "internal/adapter/bb/cursor.go", "internal/adapter/bb/lanes.go", "internal/adapter/bb/wake.go"},
@@ -108,19 +76,14 @@ var Adapters = []Adapter{
 	{ID: "process", Title: "Generic process", Registered: true,
 		Files:  []string{"internal/adapter/process/process.go"},
 		Inputs: []string{"AwaitingInput", "Background", "ErrorClass", "Evidence", "Gone", "Queued", "State"}},
-	// An observed-only target: read, never sent to, woken or stopped.
 	{ID: "sessionpipe", Title: "Sessionpipe (observed)", Registered: true,
 		Files:  []string{"internal/adapter/sessionpipe/sessionpipe.go"},
 		Inputs: []string{"AwaitingInput", "Background", "ErrorClass", "ErrorTurn", "Evidence", "Gone", "State"}},
-	// An agent defined in configuration. Its Inputs are the most a
-	// definition can produce; a definition that declares less produces less.
 	{ID: "custom", Title: "Agent defined in configuration", Registered: true,
 		Files:  []string{"internal/adapter/runner/definition.go", "internal/adapter/runner/spec.go"},
 		Inputs: []string{"DeferredInteraction", "ErrorClass", "Evidence", "ResetsAt", "SessionLost", "State"}},
 }
 
-// ObservationFields is every field of decide.Observation. A new field must be
-// added here, and to the Inputs of each adapter that sets it.
 var ObservationFields = []string{"ActiveChildIDs", "ActiveChildren", "AwaitingChildren", "AwaitingInput", "Background", "ChildOutcome", "ChildTitles", "ChildrenUnverified", "DeferredInteraction", "DirectChildren", "ErrorClass",
 	"ErrorTurn", "ErrorTurnOutput", "ErroredChildren", "Evidence", "Gone", "HealthyChildren", "LimitWindow", "ModelFallback", "Queued", "ResetsAt", "RetryDeclined", "RetryExpired", "RetryKnown", "RetryUnverified", "Retrying", "SessionLost", "State", "Title", "Turn", "TurnModel", "TurnUnknown", "Turns"}
 
@@ -132,7 +95,6 @@ var (
 	headless      = []string{"claude", "codex", "cursor"}
 )
 
-// same gives several adapters one cell.
 func same(c Cell, ids ...string) map[string]Cell {
 	m := map[string]Cell{}
 	for _, id := range ids {
@@ -141,7 +103,6 @@ func same(c Cell, ids ...string) map[string]Cell {
 	return m
 }
 
-// merge combines cell maps and fills antigravity when it is not given.
 func merge(maps ...map[string]Cell) map[string]Cell {
 	out := map[string]Cell{"antigravity": notRegistered}
 	for _, m := range maps {
@@ -171,7 +132,6 @@ const (
 	contextDoc    = "docs/operations.md#supervision-context-in-sends"
 )
 
-// Matrix is every behaviour in row order.
 var Matrix = []Behaviour{
 	{ID: "assignment_completion", Title: "Explicit whole-objective completion guard", What: "Separately opt in to current goal/review-bound attestation and completed acknowledged direct-child obligations; never infer whole-objective acceptance from idle or missing workers.", Cells: merge(map[string]Cell{
 		"bb":      {Yes, Fixture, "Command-layer guard only (v0.3.0). Fresh bounded structured inventory/interaction checks, owner/target/source revalidation, reviewed historical completed absence and supervised hold-clear refusal. No new schema, automatic completion or installed/live claim.", []Ref{t("cmd/looptender/assignment_completion_test.go", "TestAssignmentCompletionJourneyAndHistoricalAbsence"), t("cmd/looptender/assignment_completion_test.go", "TestAssignmentCompletionPublicationRevalidation"), d("docs/assignments.md#whole-objective-completion-review")}},
@@ -365,10 +325,6 @@ const (
 	definedDoc      = "docs/configuration.md#an-agent-defined-in-configuration"
 )
 
-// customCells is the column for an agent defined in configuration. What it
-// can do depends on what its definition declares, so most cells are partial:
-// the note says which declaration the behaviour needs. Every fixture uses a
-// stand-in; no real agent has been run from a definition.
 var customCells = map[string]Cell{
 	"assignment_completion": {NA, None, "Requires a BB primary and explicit assignment lifecycle.", nil},
 	"observe":               {Yes, Fixture, "The turn's process state, its exit code and the JSON fields the definition names. Output over the definition's limit is not read.", []Ref{t(definedTest, "TestDefinedAgentTurnLifecycle"), t(definedTest, "TestDefinedAgentOutputBound")}},
@@ -405,8 +361,6 @@ const (
 	spObserved = "Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only)."
 )
 
-// sessionpipeCells is the column for an observed sessionpipe target. A row
-// it does not name gets spNever.
 var (
 	spNever          = Cell{NA, None, spObserved, []Ref{d(spDoc)}}
 	spNoRoutes       = Cell{NA, None, spObserved + " Configuration refuses fallbacks, routes, switch-back and timing for it.", []Ref{t(spConfig, "TestSessionpipeTargetIsStandaloneAndPromptless")}}
@@ -442,7 +396,6 @@ func init() {
 	}
 }
 
-// Render returns the generated part of docs/adapters.md.
 func Render() string {
 	var b strings.Builder
 	b.WriteString("| Behaviour |")

@@ -63,7 +63,7 @@ func TestMemoryInventorySetupJSONAdmission(t *testing.T) {
 				}
 				canonical, parseErr := registry.Parse([]byte(tc.raw))
 				invalid := parseErr != nil || (strict && tc.strictInvalid)
-				wantCount := 2 // one good registry entry plus explicit occurrence
+				wantCount := 2
 				if !invalid {
 					wantCount += len(canonical.Entries)
 				}

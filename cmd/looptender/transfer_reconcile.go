@@ -91,8 +91,6 @@ func transferReconcileCommand(e env, args []string, run, listRun doctorRun) int 
 		e.errf("review requires distinct private BB loops and threads")
 		return exitUsage
 	}
-	// Inputs and records are private regular files. Reject aliases into runtime
-	// records, configurations or checkouts before reading any assignment content.
 	planPath, err := canonicalFuturePath(*file)
 	if err != nil || !reconcilePlanPath(planPath, from, to, source, cfg) {
 		e.errf("assignment input must be a separate private file outside checkouts and runtime directories")
@@ -131,8 +129,6 @@ func transferReconcileCommand(e env, args []string, run, listRun doctorRun) int 
 		e.errf("%v", errReconcileSnapshot)
 		return exitSkipped
 	}
-	// Independent reads do not form a transaction. Bracket the inventory with
-	// a second typed read; changes refuse publication rather than hide a race.
 	again, err := reconcileObserve(readEnv, *sourcePath, source, cfg, run, listRun)
 	if err != nil || reconcileHash(observation) != reconcileHash(again) {
 		e.errf("%v", errReconcileSnapshot)
@@ -167,8 +163,6 @@ func transferReconcileCommand(e env, args []string, run, listRun doctorRun) int 
 		e.errf("reviewed evidence changed; no review saved; preview again")
 		return exitSkipped
 	}
-	// Nonwaiting locks do not stop or claim workers. Taking both tick locks
-	// excludes cooperating loop mutations only during local validation/publication.
 	dirs := []string{from.StateDir, to.StateDir}
 	sort.Strings(dirs)
 	first, err := lock.Acquire(dirs[0])
@@ -214,8 +208,6 @@ func reconcileIdentity(path string, cfg *config.Config) (control.MigrationIdenti
 	if err != nil {
 		return control.MigrationIdentity{}, err
 	}
-	// Require canonical runtime paths: aliases must not defeat the distinct-loop
-	// check or lock ordering. Configuration aliases are bound by their real path.
 	if d != filepath.Clean(cfg.Loop.StateDir) {
 		return control.MigrationIdentity{}, errReconcileSnapshot
 	}
@@ -244,8 +236,6 @@ func reconcilePlanPath(path string, from, to control.MigrationIdentity, cfgs ...
 	return true
 }
 
-// Bind complete local controls/state/goal snapshots, including unknown fields.
-// These private digests are compared, never used to interpret permission.
 func reconcileLocal(cfgs ...*config.Config) (string, error) {
 	values := []string{}
 	for _, cfg := range cfgs {
@@ -409,8 +399,6 @@ func printReconcile(e env, s control.MigrationSummary, asJSON bool) int {
 	return exitOK
 }
 
-// Parsed in-memory configurations lack a source path; their runtime/loop/thread
-// binding is still checked. Loaded configurations additionally bind the path.
 func migrationReviewMatchesConfig(g *control.MigrationReview, cfg *config.Config) bool {
 	if cfg.Loop.Agent.BB == nil || g.Successor.Loop != cfg.Loop.Name || g.Successor.Thread != cfg.Loop.Agent.BB.Thread {
 		return false

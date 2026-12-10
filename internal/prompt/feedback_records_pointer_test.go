@@ -12,9 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
-// feedbackFixture is a loop with a goal and prompt_goal, and a private
-// feedback records file it may name. The file's content must never reach a
-// wake.
 func feedbackFixture(t *testing.T) (config.Loop, string, string) {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -45,8 +42,6 @@ func nameFeedbackRecords(t *testing.T, stateDir, path string) {
 	}
 }
 
-// unsetGoalWake is the full wake exactly as main composed it before the
-// feedback records file existed: the fixed preamble and the context object.
 func unsetGoalWake(t *testing.T, loop config.Loop) string {
 	t.Helper()
 	g, err := control.LoadGoal(loop.StateDir)
@@ -68,10 +63,6 @@ func unsetGoalWake(t *testing.T, loop config.Loop) string {
 		"Inspect the current authorized sources before selecting work; do not treat a saved next action as proof it is still unfinished.\n" + string(b) + "\n"
 }
 
-// Acceptance 1: a loop that names no feedback records file sends the wake
-// main sent, byte for byte, and the handoff pointer lines are empty. Naming
-// the file and clearing it again returns to those bytes. Control: emitting
-// the line with no file named changes these bytes, so this test fails.
 func TestFeedbackRecordsUnsetWakeIsByteIdentical(t *testing.T) {
 	loop, file, _ := feedbackFixture(t)
 	want := unsetGoalWake(t, loop)
@@ -106,10 +97,6 @@ func TestFeedbackRecordsUnsetWakeIsByteIdentical(t *testing.T) {
 	}
 }
 
-// Acceptance 2: named and present, the full wake carries the path in the
-// context and the fixed line exactly once, with the widened trigger; the
-// handoff pointer lines carry it once; the short (compact) wake does not.
-// Control: dropping the line fails the counts.
 func TestFeedbackRecordsSetWakeCarriesPointerAndFixedLine(t *testing.T) {
 	loop, file, _ := feedbackFixture(t)
 	nameFeedbackRecords(t, loop.StateDir, file)
@@ -141,14 +128,12 @@ func TestFeedbackRecordsSetWakeCarriesPointerAndFixedLine(t *testing.T) {
 		t.Fatal("the wake carried the file's content")
 	}
 
-	// The handoff brief without prompt_goal carries it as one line.
 	lines := PointerLines(loop)
 	joined := strings.Join(lines, "\n")
 	if strings.Count(joined, FeedbackRecordsInstruction) != 1 || !strings.Contains(joined, "Feedback records ("+FeedbackRecordsInstruction+"): "+file) {
 		t.Fatalf("pointer lines: %q", lines)
 	}
 
-	// The short wake (prompt_goal_on_change, goal unchanged) carries neither.
 	onChange := loop
 	onChange.PromptGoalOnChange = true
 	onChange.Prompt = "Continue work."
@@ -160,7 +145,6 @@ func TestFeedbackRecordsSetWakeCarriesPointerAndFixedLine(t *testing.T) {
 		t.Fatalf("short wake: %q %q", short.GoalForm, short.Text)
 	}
 
-	// Without prompt_goal no goal context, and so no line, is added.
 	plain := loop
 	plain.PromptGoal = false
 	if m, _ := ComposeGoal(plain, "Continue work."); m.Text != "Continue work." {
@@ -168,10 +152,6 @@ func TestFeedbackRecordsSetWakeCarriesPointerAndFixedLine(t *testing.T) {
 	}
 }
 
-// Acceptance 3: named but missing, unsupported, or with an unreadable
-// reference, the wake says so with the class of reason only: never the
-// path, never the line (it would ask to append to a file that is not
-// there), and never the content.
 func TestFeedbackRecordsUnusableIsNeverPointedAt(t *testing.T) {
 	loop, file, root := feedbackFixture(t)
 	nameFeedbackRecords(t, loop.StateDir, file)

@@ -19,9 +19,6 @@ import (
 
 const timingYAML = "  timing:\n    enabled: true\n    windows: [seven_day]\n"
 
-// With timing on, validate, doctor, status and the dry-run probe plan each
-// say what it does, what it costs and on which model, and warn that a BB
-// loop's readings come from this computer's sign-in. With it off, none does.
 func TestTimingIsSaidWhereItIsTurnedOn(t *testing.T) {
 	f := newFixture(t)
 	collecting := "timing: collecting usage readings for the first route; with no steps configured it does not change routes\n"
@@ -73,15 +70,12 @@ func TestTimingIsSaidWhereItIsTurnedOn(t *testing.T) {
 	if c := found["timing.warning.1"]; c.Status != "warning" || !strings.HasPrefix(c.Message, bb) {
 		t.Fatalf("doctor warning: %+v", c)
 	}
-	// A check that cannot run timing is refused, naming what is missing.
 	write(t, f.cfg, strings.Replace(string(cfg), "  fallbacks: fallbacks.yaml\n", "", 1)+timingYAML, 0o600)
 	if code, _, errs := f.run("validate"); code == exitOK || !strings.Contains(errs, "loop.timing needs loop.fallbacks") {
 		t.Fatalf("without fallbacks: %d %s", code, errs)
 	}
 }
 
-// status says what timing would do at the next turn boundary, from the same
-// decision and the same records a check uses.
 func TestStatusSaysWhatTimingWouldDo(t *testing.T) {
 	f := newFixture(t)
 	bin := filepath.Join(f.dir, "bin")
@@ -94,7 +88,6 @@ func TestStatusSaysWhatTimingWouldDo(t *testing.T) {
     probe: {model: claude-haiku-5-5, cli: `+bin+`/claude}
 `, 0o600)
 	cfgText, _ := os.ReadFile(f.cfg)
-	// A step needs the first route's model, to set the thread back to it.
 	cfgText = []byte(strings.Replace(string(cfgText), "  bb: {thread: thr_primary, ", "  bb: {thread: thr_primary, model: example-medium, ", 1))
 	write(t, f.cfg, string(cfgText)+timingYAML+"    steps: [primary, example-large]\n", 0o600)
 	cfg, err := config.Load(f.cfg)
@@ -105,10 +98,8 @@ func TestStatusSaysWhatTimingWouldDo(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(f.dir, "state"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// A preview needs enabled supervision and a legitimate recorded observation.
 	write(t, filepath.Join(f.dir, "state", "control.json"), `{"enabled":true}`, 0o600)
 	write(t, filepath.Join(f.dir, "state", "state.json"), `{"lastCheck":{"observedState":"idle"}}`, 0o600)
-	// Read 20 minutes before 12:00 at 60%, resetting at 14:00: 40% unused.
 	write(t, filepath.Join(f.dir, "state", "health.json"), `{"candidates":{"primary":{"usage":{"at":"2026-11-09T11:40:00Z","source":"claude_rate_limit_event","identity":"`+id+`","windows":[
    {"key":"seven_day","used":0.6,"resetsAt":"2026-11-09T14:00:00Z"}]}}}}`, 0o600)
 	want := "timing at the next turn boundary: step up to example-large: the seven_day allowance resets in 2h 0m with 40% unused (reading 20m old)\n"
@@ -171,7 +162,6 @@ func TestStatusSaysWhatTimingWouldDo(t *testing.T) {
 	}
 	write(t, filepath.Join(f.dir, "state", "control.json"), `{"enabled":true}`, 0o600)
 	write(t, filepath.Join(f.dir, "state", "state.json"), `{"lastCheck":{"observedState":"idle"}}`, 0o600)
-	// A held loop: the gate decides, before any reading.
 	if code, _, errs := f.run("pause"); code != exitOK {
 		t.Fatalf("pause: %d %s", code, errs)
 	}
@@ -180,8 +170,6 @@ func TestStatusSaysWhatTimingWouldDo(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &st); err != nil || st.TimingWould == nil || st.TimingWould.Action != "stay" || st.TimingWould.Rule != "gate" || st.TimingWould.Reason != "held" {
 		t.Fatalf("held: %v %+v", err, st.TimingWould)
 	}
-	// A person's retarget: timing waits until the window current then resets,
-	// and status says so.
 	if code, _, errs := f.run("resume"); code != exitOK {
 		t.Fatalf("resume: %d %s", code, errs)
 	}
@@ -197,7 +185,6 @@ func TestStatusSaysWhatTimingWouldDo(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &st); err != nil || st.TimingWould == nil || st.TimingWould.Reason != "retargeted" {
 		t.Fatalf("after a retarget: %v %+v", err, st.TimingWould)
 	}
-	// Without steps it only collects readings, and says so.
 	write(t, filepath.Join(f.dir, "state", "control.json"), `{}`, 0o600)
 	write(t, filepath.Join(f.dir, "state", "state.json"), `{}`, 0o600)
 	write(t, f.cfg, string(cfgText)+timingYAML, 0o600)
@@ -206,10 +193,6 @@ func TestStatusSaysWhatTimingWouldDo(t *testing.T) {
 	}
 }
 
-// status lines from timing's record, word for word: the last move with its
-// window's reset as it stands now, a step up given up, a return retried, an
-// unsettled step, a route being reapplied, and a step that left the
-// configuration.
 func TestTimingRecordLines(t *testing.T) {
 	now := time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)
 	move := &state.TimingMove{At: now.Add(-65 * time.Minute), From: "primary", To: "example-large", Action: "up", Window: "seven_day", ResetsAt: now.Add(time.Hour)}
@@ -259,8 +242,6 @@ func TestTimingRecordLines(t *testing.T) {
 	}
 }
 
-// Previewing never calls a provider or writes route/control records, including
-// when its inputs disappear and later become readable again.
 func TestTimingPreviewWithUnavailableInputs(t *testing.T) {
 	f := newFixture(t)
 	fbPath := filepath.Join(f.dir, "fallbacks.yaml")
@@ -334,8 +315,6 @@ func TestTimingPreviewWithUnavailableInputs(t *testing.T) {
 	t.Setenv(config.RoutesFileEnv, standardPath)
 	standard := strings.Replace(own, "  fallbacks: fallbacks.yaml", "  routes: standard", 1)
 	write(t, f.cfg, standard, 0o600)
-	// Missing externally followed list, then a readable list without the
-	// referenced step. Neither may become a stay decision or fail config load.
 	check(false, "timing preview unavailable", exitOK)
 	list := `version: 1
 routes:
@@ -347,8 +326,6 @@ routes:
 `
 	write(t, standardPath, list, 0o600)
 	check(false, "timing preview unavailable", exitOK)
-	// A same-allowance entry is intentionally filtered by main's standard
-	// resolver; U4 must not expand it to make the timing reference work.
 	write(t, standardPath, list+`  - id: example-large
     provider: claude-code
     group: claude-account-a
@@ -356,8 +333,6 @@ routes:
     enter: same_conversation
 `, 0o600)
 	check(false, "timing preview unavailable", exitOK)
-	// A valid primary-only followed configuration may preview. Missing the
-	// list withholds it again; restoring the list restores that preview.
 	write(t, f.cfg, strings.Replace(standard, "steps: [primary, example-large]", "steps: [primary]", 1), 0o600)
 	check(true, "", exitOK)
 	write(t, f.cfg, strings.Replace(standard, "    steps: [primary, example-large]\n", "", 1), 0o600)
@@ -368,8 +343,6 @@ routes:
 	check(false, "timing preview unavailable", exitOK)
 	write(t, standardPath, list, 0o600)
 	check(true, "", exitOK)
-	// A valid list with no applicable fallbacks still supports a primary-only
-	// preview; no redundancy authority is inferred from that preview.
 	write(t, standardPath, "version: 1\nroutes: []\n", 0o600)
 	check(true, "", exitOK)
 	write(t, f.cfg, own, 0o600)

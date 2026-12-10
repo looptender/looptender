@@ -9,7 +9,6 @@ import (
 	"testing"
 )
 
-// Guard the real entry placement; package tests do not execute installed loops.
 func TestGuardianDispatchBeforeRuntimeSetup(t *testing.T) {
 	raw, e := os.ReadFile("main.go")
 	if e != nil {

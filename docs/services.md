@@ -75,7 +75,7 @@ For recorded macOS and Linux services, `service status` inspects the executable 
 | `missing` | The recorded path, including any symlink target, was absent at inspection. |
 | `non_regular` | The path resolved to a directory, FIFO, or another non-regular file. |
 | `no_execute_bits` | The regular file had no Unix execute bits. |
-| `unavailable` | Inspection failed, was cancelled, detected a file change, or exceeded the 128 MiB per-file size bound. Raw errors are withheld. |
+| `unavailable` | Inspection failed, was cancelled, detected a file change, or exceeded the 256 MiB per-file size bound. Raw errors are withheld. |
 
 For an available recorded file, `comparison` is `match` or `different` when its SHA-256 content digest can be compared with the invoking CLI's file on disk; otherwise it is `unknown`. The `executable` object never exposes digests, file contents, paths, build settings, or raw errors. It does not use a version subprocess, provider call, or model request. This is an on-disk content comparison, not proof of authenticity, build age, loaded process image, or service-to-daemon identity. In particular, replacing a file after the CLI started can make its current on-disk contents differ from the running image, and matching files do not establish a valid executable format.
 

@@ -121,9 +121,6 @@ func TestPollWakeFailureDoesNotAuthorizeCheck(t *testing.T) {
 	}
 }
 
-// childNotice says whether every lane a notice names completed: a single
-// completion or a batch of completions does; a failed or interrupted lane,
-// alone or in a batch, does not, and nothing that is not a notice does.
 func TestChildNoticeCompleted(t *testing.T) {
 	batch := func(a, b string) string {
 		return `{"initiator":"system","systemMessageKind":"child-outcome-batch","systemMessageSubject":{"kind":"thread-batch","count":2,"outcomes":[{"threadId":"thr_first","status":"` + a + `"},{"threadId":"thr_second","status":"` + b + `"}]}}`

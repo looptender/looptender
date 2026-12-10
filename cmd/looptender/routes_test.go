@@ -26,8 +26,8 @@ routes:
 
 type routesFixture struct {
 	t        *testing.T
-	own      *fixture // a loop with a fallbacks file of its own
-	follower string   // config path of a loop that follows the standard list
+	own      *fixture
+	follower string
 	registry string
 	list     string
 }
@@ -108,14 +108,12 @@ func TestRoutesListShowsStandardListAndEachLoopsEffectiveRoutes(t *testing.T) {
 	if code != 0 || v.SchemaVersion != 1 || v.Kind != "route_lists" {
 		t.Fatalf("%d %s %s", code, raw, errs)
 	}
-	// The standard list, in order, and who follows it.
 	if v.Standard.State != "ok" || len(v.Standard.Routes) != 4 || v.Standard.Routes[0].ID != "large-same" || v.Standard.Routes[0].Enter != "same_conversation" || v.Standard.Routes[0].ProbeModel != "example-small" || !v.Standard.Routes[3].Disabled {
 		t.Fatalf("standard: %+v", v.Standard)
 	}
 	if strings.Join(v.Standard.Followers, ",") != "follower-loop" {
 		t.Fatalf("followers: %v", v.Standard.Followers)
 	}
-	// The follower's effective routes come from the standard list.
 	f := loopView(t, v, "follower-loop")
 	if f.List != "standard" || f.ListUnreadable || f.Current != "primary" || f.Handoff != "on" || f.AllowsNewConversation {
 		t.Fatalf("follower: %+v", f)
@@ -133,25 +131,21 @@ func TestRoutesListShowsStandardListAndEachLoopsEffectiveRoutes(t *testing.T) {
 	if len(skipped) != 3 || !strings.Contains(skipped["codex-new"], "does not allow") || !strings.Contains(skipped["codex-headless"], "headless") || !strings.Contains(skipped["switched-off"], "switched off") {
 		t.Fatalf("skipped: %v", skipped)
 	}
-	// The other loop keeps its own list.
 	o := loopView(t, v, "example-loop")
 	if o.List != "own" || len(o.Routes) != 2 || o.Routes[0].ID != "claude-other-account" || o.Routes[0].Source != "own" || o.Routes[0].Enter != "other_conversation" || len(o.Skipped) != 0 || o.Redundancy == nil {
 		t.Fatalf("own: %+v", o)
 	}
-	// Nothing private: no conversation ID, account directory or path.
 	for _, private := range []string{"thr_", "/fictional/private", r.own.dir, "account_dir", "cli"} {
 		if strings.Contains(raw, private) {
 			t.Fatalf("output contains %q:\n%s", private, raw)
 		}
 	}
-	// Reading wrote nothing.
 	for _, name := range []string{"state.json", "health.json", "route-current.yaml"} {
 		if _, err := os.Stat(filepath.Join(filepath.Dir(r.follower), "state", name)); !os.IsNotExist(err) {
 			t.Fatalf("routes list wrote %s", name)
 		}
 	}
 
-	// The text form says the same in words.
 	code, _, text, _ := r.list_()
 	for _, want := range []string{"Standard route list: 4 routes; followed by 1 of the loops shown.", "follower-loop: follows the standard list; handoff on; now on primary.", "example-loop: has its own list", "not used here: codex-new", "same conversation"} {
 		if code != 0 || !strings.Contains(text, want) {
@@ -162,7 +156,6 @@ func TestRoutesListShowsStandardListAndEachLoopsEffectiveRoutes(t *testing.T) {
 		t.Fatalf("text form shows a conversation ID:\n%s", text)
 	}
 
-	// One loop, by name or by file.
 	if _, v, _, _ := r.list_("--json", "--loop", "follower-loop"); len(v.Loops) != 1 || v.Loops[0].Loop != "follower-loop" {
 		t.Fatalf("--loop: %+v", v.Loops)
 	}
@@ -210,7 +203,6 @@ func TestRoutesListWithUnusableStandardListStillAnswers(t *testing.T) {
 			if o := loopView(t, v, "example-loop"); o.List != "own" || len(o.Routes) != 2 {
 				t.Fatalf("a loop with its own list was affected: %+v", o)
 			}
-			// validate and status say so and do not fail.
 			var out, errb bytes.Buffer
 			if code := run(context.Background(), []string{"validate", "-c", r.follower}, &out, &errb); code != 0 || !strings.Contains(errb.String(), config.StandardRoutesUnreadable) {
 				t.Fatalf("validate: %d %s %s", code, &out, &errb)
@@ -236,7 +228,6 @@ func TestRoutesListWithUnusableStandardListStillAnswers(t *testing.T) {
 		}
 		broken := false
 		for _, l := range v.Loops {
-			// Named by its registered name, not its directory.
 			broken = broken || (l.Problem == "configuration_unavailable" && l.Loop == "follower-loop")
 		}
 		if !broken || len(v.Standard.Followers) != 0 {
@@ -245,8 +236,6 @@ func TestRoutesListWithUnusableStandardListStillAnswers(t *testing.T) {
 	})
 }
 
-// A check through the real command, then a change to the standard list: the
-// read side shows the loop still on its route, marked as outside the list.
 func TestRoutesListMarksCurrentRouteNoLongerInTheList(t *testing.T) {
 	r := newRoutesFixture(t)
 	write(t, r.list, routesStandardList, 0o600)
@@ -274,7 +263,6 @@ func TestRoutesListMarksCurrentRouteNoLongerInTheList(t *testing.T) {
 	if v := tick(); v["target"] != "large-same" || v["routes"] != nil {
 		t.Fatalf("on the route: %v", v)
 	}
-	// The route is removed from the standard list.
 	write(t, r.list, strings.Replace(routesStandardList, "  - {id: large-same, provider: claude-code, model: example-large, effort: high, group: claude-large, enter: same_conversation, probe: {model: example-small}}\n", "", 1), 0o600)
 	v := tick()
 	routes, _ := v["routes"].(map[string]any)
@@ -286,14 +274,12 @@ func TestRoutesListMarksCurrentRouteNoLongerInTheList(t *testing.T) {
 	if f.Current != "large-same" || len(f.Routes) != 1 || !f.Routes[0].Current || !f.Routes[0].NotInList || f.Routes[0].Source != "standard" || !strings.Contains(strings.Join(f.Warnings, "\n"), "no longer in its list") {
 		t.Fatalf("read side: %s", raw)
 	}
-	// Doctor and status agree that the target is the route the loop is on.
 	out.Reset()
 	errb.Reset()
 	run(context.Background(), []string{"doctor", "-c", r.follower, "--offline", "--json"}, &out, &errb)
 	if strings.Contains(out.String(), "Recorded active target is missing") {
 		t.Fatalf("doctor disagrees with status: %s", &out)
 	}
-	// And when the whole list becomes unreadable, the loop is still there.
 	if err := os.Remove(r.list); err != nil {
 		t.Fatal(err)
 	}
@@ -328,8 +314,6 @@ func TestFallbacksCommandsOnAFollowingLoopPointToTheStandardList(t *testing.T) {
 	}
 }
 
-// Retarget saves the record of the route first, so removing that route from
-// the list straight afterwards, with no check in between, leaves the loop on it.
 func TestRetargetThenRouteRemovedKeepsTheLoopThere(t *testing.T) {
 	r := newRoutesFixture(t)
 	write(t, r.list, routesStandardList, 0o600)

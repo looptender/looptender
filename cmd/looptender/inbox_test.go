@@ -54,7 +54,6 @@ func TestInboxCommandListAndJSONIsolated(t *testing.T) {
 		return code, out.String(), errb.String()
 	}
 
-	// Empty inbox.jsonl: returns 0 without creating files.
 	if code, out, errs := runCLI("inbox", "--json"); code != exitOK {
 		t.Fatalf("empty inbox failed (%d): %s %s", code, out, errs)
 	} else {
@@ -89,7 +88,6 @@ func TestInboxCommandListAndJSONIsolated(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Active only omits cleared item.
 	code, out, errs := runCLI("inbox", "list", "--json")
 	if code != exitOK {
 		t.Fatalf("inbox list --json failed (%d): %s %s", code, out, errs)
@@ -99,14 +97,12 @@ func TestInboxCommandListAndJSONIsolated(t *testing.T) {
 		t.Fatalf("unexpected active inbox JSON: %q (%v)", out, err)
 	}
 
-	// --all includes cleared item.
 	code, out, _ = runCLI("inbox", "list", "--all", "--json")
 	var all inboxOutput
 	if code != exitOK || json.Unmarshal([]byte(out), &all) != nil || len(all.Items) != 2 {
 		t.Fatalf("unexpected all inbox JSON: %d %q", code, out)
 	}
 
-	// Text output shows active notices cleanly.
 	code, textOut, _ := runCLI("inbox")
 	if code != exitOK || !strings.Contains(textOut, "peer-one") || strings.Contains(textOut, "peer-two") {
 		t.Fatalf("unexpected inbox text: %d %q", code, textOut)

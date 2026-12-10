@@ -5,9 +5,6 @@ import (
 	"time"
 )
 
-// A failed connectivity check stops everything an errored session would
-// otherwise spend on recovery, and nothing else. It never raises a hold, and
-// it does not outrank the controls, the loop-wide limits or a queued message.
 func TestNetworkDownWaitsInsteadOfSpendingRecovery(t *testing.T) {
 	m := time.Minute
 	for _, tc := range []struct {
@@ -35,8 +32,6 @@ func TestNetworkDownWaitsInsteadOfSpendingRecovery(t *testing.T) {
 		{"send limit", func(i *Input) { i.SendLimitReached = true }, AwaitUser, ""},
 		{"child waiting on a person", func(i *Input) { i.Obs.AwaitingChildren = []string{"thr_example_a"} }, AwaitUser, ""},
 		{"pending interaction", func(i *Input) { i.Obs.AwaitingInput = true }, None, "waiting on a person (pending interaction)"},
-		// Child work does not hold back a session in error, so it reaches the
-		// network gate and waits there.
 		{"active child", func(i *Input) { i.Obs.ActiveChildren = 1 }, None, NetworkDownReason},
 		{"child status unverified", func(i *Input) { i.Obs.ChildrenUnverified = true }, None, NetworkDownReason},
 		{"idle session, active child", func(i *Input) { i.Obs.State, i.Obs.ActiveChildren = Idle, 1 }, None, "child work running"},
@@ -62,7 +57,6 @@ func TestNetworkDownWaitsInsteadOfSpendingRecovery(t *testing.T) {
 			}
 		})
 	}
-	// With the network up the same inputs recover as before.
 	in := base()
 	in.Obs = Observation{State: Error, ErrorClass: ErrUnknown}
 	if d := Decide(in); d.Action != Reprompt {

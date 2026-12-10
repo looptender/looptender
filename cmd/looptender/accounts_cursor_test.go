@@ -42,10 +42,6 @@ func TestParseCursorLogin(t *testing.T) {
 	}
 }
 
-// A Cursor entry is externally managed, with no executable selected. Its
-// check finds agent on PATH, runs only --version and status --format json,
-// records the result in fields an earlier build still reads, and names the
-// executable in the command's output, never in the catalog.
 func TestAccountsCheckCursor(t *testing.T) {
 	saved := accountCursorLookPath
 	t.Cleanup(func() { accountCursorLookPath = saved })
@@ -79,7 +75,6 @@ func TestAccountsCheckCursor(t *testing.T) {
 	}
 	t.Setenv("CURSOR_API_KEY", "")
 	t.Setenv("CURSOR_AUTH_TOKEN", "")
-	// The environment the entry was added in, so its binding holds.
 	plainEnv := os.Environ
 	for _, c := range []struct {
 		name      string
@@ -142,7 +137,6 @@ func TestAccountsCheckCursor(t *testing.T) {
 	}
 }
 
-// The check through the command names the executable it found.
 func TestAccountsCheckCursorNamesExecutable(t *testing.T) {
 	saved := accountCursorLookPath
 	t.Cleanup(func() { accountCursorLookPath = saved })
@@ -192,8 +186,6 @@ func TestAccountCursorLookPathUsesTheCheckEnvironment(t *testing.T) {
 	}
 }
 
-// A Cursor entry that an earlier build checked carries an "unsupported"
-// attempt. It now reads as not checked, with the action to check it.
 func TestCursorEntryCheckedByAnEarlierBuild(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "accounts")
 	var out, errs bytes.Buffer
@@ -214,9 +206,6 @@ func TestCursorEntryCheckedByAnEarlierBuild(t *testing.T) {
 	}
 }
 
-// Adding a Cursor entry from a Claude/Codex environment (such as a BB Claude
-// thread with CLAUDE_CONFIG_DIR set) must not bind unrelated provider variables,
-// so checking it later in an environment without them succeeds cleanly.
 func TestAccountsCheckCursorIgnoresUnrelatedProviderEnv(t *testing.T) {
 	saved := accountCursorLookPath
 	t.Cleanup(func() { accountCursorLookPath = saved })
@@ -265,9 +254,6 @@ func TestAccountsCheckCursorIgnoresUnrelatedProviderEnv(t *testing.T) {
 	}
 }
 
-// When a Cursor-specific variable (CURSOR_*) differs between add and check,
-// the card offers review_selection (never a deadlocked "Check again"), and
-// reviewing the selection in the panel rebinds cleanly so the next check passes.
 func TestAccountsCheckCursorContextChangedRecoverable(t *testing.T) {
 	saved := accountCursorLookPath
 	t.Cleanup(func() { accountCursorLookPath = saved })
@@ -288,7 +274,6 @@ func TestAccountsCheckCursorContextChangedRecoverable(t *testing.T) {
 	t.Setenv("CURSOR_CONFIG_DIR", "")
 	panelEnv := os.Environ()
 
-	// Before any check, ReadView in the panel env sees the mismatch and offers review_selection.
 	if s := accounts.ReadView(dir, time.Now().UTC()).Cards[0].Status; s.State != accounts.StatusNeedsReview || s.Action != "review_selection" {
 		t.Fatalf("unbound pre-check status = %+v", s)
 	}
@@ -306,7 +291,6 @@ func TestAccountsCheckCursorContextChangedRecoverable(t *testing.T) {
 		return []byte(cursorSignedIn), nil
 	}
 
-	// Attempting a check before reviewing refuses with context_changed, and cardStatus stays review_selection (no deadlock).
 	refused := c.runAccountCheck(id)
 	if refused.Result == nil || refused.Result.Outcome != "refused" || !strings.Contains(refused.Result.Text, "Review the selection") {
 		t.Fatalf("refused = %+v", refused.Result)
@@ -315,7 +299,6 @@ func TestAccountsCheckCursorContextChangedRecoverable(t *testing.T) {
 		t.Fatalf("post-refusal status = %+v", s)
 	}
 
-	// Reviewing the selection rebinds cleanly for the panel's environment.
 	prep := c.prepareAccountSelection("session", id)
 	if prep.Preview == nil {
 		t.Fatalf("prepare failed: %+v", prep.Result)
@@ -328,7 +311,6 @@ func TestAccountsCheckCursorContextChangedRecoverable(t *testing.T) {
 		t.Fatalf("post-review status = %+v", s)
 	}
 
-	// Now checking succeeds.
 	okReply := c.runAccountCheck(id)
 	if okReply.Result == nil || okReply.Result.Outcome != "done" || !strings.Contains(okReply.Result.Text, "/example/bin/agent") {
 		t.Fatalf("check after review = %+v", okReply.Result)

@@ -14,8 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
-// A native executable trap proves setup only discovers the provider. It does
-// not quietly invoke a version/auth/model command and ignore its failure.
 func initCursorInvocationTrap() {
 	if path := os.Getenv("KEEPGOING_INIT_CURSOR_CALLED"); path != "" {
 		if os.WriteFile(path, nil, 0600) != nil {

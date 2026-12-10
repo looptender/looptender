@@ -42,7 +42,6 @@ func TestActiveRetryPreservesNudgesAndRecoveryGrace(t *testing.T) {
 			t.Fatalf("%+v %+v", r, st)
 		}
 	}
-	// Failed refresh does not announce recovery or clear the pending episode.
 	p.obs = decide.Observation{State: decide.Active, RetryUnverified: true}
 	if r := run(t0.Add(7*time.Hour), false); r.Reason != "provider retry state unverified" {
 		t.Fatal(r)
@@ -71,7 +70,6 @@ func TestActiveRetryPreservesNudgesAndRecoveryGrace(t *testing.T) {
 	if r := run(t0.Add(11*time.Hour), false); r.Action != "await_user" {
 		t.Fatal("real stall no longer escalates", r)
 	}
-	// Recovery must not silently clear the explicit hold.
 	p.obs = decide.Observation{State: decide.Idle}
 	if r := run(t0.Add(12*time.Hour), false); r.Reason != "awaiting user" {
 		t.Fatal(r)
@@ -148,9 +146,6 @@ func TestRetryGraceTargetIsolationAndRecord(t *testing.T) {
 	}
 }
 
-// An errored target whose retry notice has expired gets the ordinary bounded
-// recovery: re-prompts spaced by errors.backoff up to max_reprompts, then a
-// persisted hold. An unknown error never moves the loop to a fallback.
 func TestExpiredRetrySignalRecoversThenHolds(t *testing.T) {
 	w := newWorld(t, true, true)
 	w.cfg.Loop.Errors.FailoverOn = []string{"rate_limit", "network"}
@@ -205,10 +200,6 @@ func TestExpiredRetrySignalDoesNotOverrideControls(t *testing.T) {
 	}
 }
 
-// A re-prompt makes the session active, so observing it active must not
-// refund the re-prompt allowance. Each row is one check of a session whose
-// re-prompted turns keep failing; before the reset rule changed, the count
-// returned to zero at every active check and the hold was never reached.
 func TestRepromptCapSurvivesActiveChecksBetweenFailures(t *testing.T) {
 	w := newWorld(t, true, true)
 	for _, c := range w.cfg.FallbackSet.Candidates {
@@ -224,11 +215,11 @@ func TestRepromptCapSurvivesActiveChecksBetweenFailures(t *testing.T) {
 		reprompts int
 	}{
 		{0, failed, "reprompt", 1},
-		{1, retrying, "none", 1},                                 // our re-prompt started a turn
-		{2, decide.Observation{State: decide.Active}, "none", 1}, // active alone is not a recovery
-		{20, failed, "reprompt", 2},                              // it failed again
+		{1, retrying, "none", 1},
+		{2, decide.Observation{State: decide.Active}, "none", 1},
+		{20, failed, "reprompt", 2},
 		{21, retrying, "none", 2},
-		{40, failed, "await_user", 2}, // max_reprompts is 2
+		{40, failed, "await_user", 2},
 		{50, failed, "none", 2},
 	} {
 		p.obs = c.obs
@@ -243,10 +234,6 @@ func TestRepromptCapSurvivesActiveChecksBetweenFailures(t *testing.T) {
 	}
 }
 
-// The episode ends, and the allowance starts over, when a turn finishes
-// without an error or the active session makes verified Git progress. Git
-// progress seen while the session is in error does not end it: the check
-// keeps backing off.
 func TestRepromptCountResetsOnCleanTurnOrGitProgress(t *testing.T) {
 	failed := decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown}
 	for _, tc := range []struct {
@@ -288,15 +275,6 @@ func TestRepromptCountResetsOnCleanTurnOrGitProgress(t *testing.T) {
 	}
 }
 
-// A session that never leaves error reaches its hold however much the
-// repository changes around it. The Git fingerprint covers every worktree,
-// so lanes, other loops and people change it: a coordinator in error while
-// its lanes commit is the ordinary case. If a change seen on an errored check
-// restarted the count, such a session would be re-prompted for as long as
-// anyone committed, with no backoff and no hold. Each case runs two hours
-// with three re-prompts and a ten-minute backoff, and expects what an
-// unchanged repository gives: three sends, ten minutes apart, then the hold
-// at the next check.
 func TestErroredSessionReachesItsHoldWhateverTheRepositoryDoes(t *testing.T) {
 	for _, tc := range []struct {
 		name               string
@@ -336,7 +314,6 @@ func TestErroredSessionReachesItsHoldWhateverTheRepositoryDoes(t *testing.T) {
 					heldAt = at
 				}
 			}
-			// The hold is raised by the first check after the third send.
 			if fmt.Sprint(sentAt) != fmt.Sprint([]time.Duration{0, 10 * time.Minute, 20 * time.Minute}) || heldAt != 20*time.Minute+tc.check {
 				t.Fatalf("sends at %v, held at %v; want sends at 0, 10m and 20m and the hold at %v", sentAt, heldAt, 20*time.Minute+tc.check)
 			}
@@ -347,8 +324,6 @@ func TestErroredSessionReachesItsHoldWhateverTheRepositoryDoes(t *testing.T) {
 	}
 }
 
-// A retry notice that expired on an active thread is not a recovery: it earns
-// no stall grace, and the thread is nudged under the ordinary bounds.
 func TestExpiredRetryOnActiveThreadUsesOrdinaryStallBounds(t *testing.T) {
 	w := newWorld(t, true, true)
 	w.cfg.Loop.Progress.MaxNudges = 2
@@ -369,7 +344,7 @@ func TestExpiredRetryOnActiveThreadUsesOrdinaryStallBounds(t *testing.T) {
 	}{
 		{1, false, "none", "provider is retrying the turn", 0},
 		{2, true, "nudge", "no progress for 2h0m0s", 1},
-		{2.5, true, "none", "active", 1}, // min_wake_interval since the nudge
+		{2.5, true, "none", "active", 1},
 		{3, false, "none", "provider is retrying the turn", 1},
 		{4, true, "nudge", "no progress for 4h0m0s", 2},
 		{6, true, "await_user", "no progress after 2 nudges", 2},
@@ -391,11 +366,6 @@ func TestExpiredRetryOnActiveThreadUsesOrdinaryStallBounds(t *testing.T) {
 	}
 }
 
-// A rate-limit retry notice on an errored target is honored only while a
-// retry is queued. With a structured reset ahead and nothing queued the
-// ordinary limit rules decide: a far reset hands off or waits, and a reset
-// within wait_if_reset_within (30m here) is recorded as a limit wait, where
-// it used to be recorded as "provider is retrying the turn".
 func TestRateLimitRetryNoticeYieldsToLimitRules(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -431,11 +401,6 @@ func TestRateLimitRetryNoticeYieldsToLimitRules(t *testing.T) {
 	}
 }
 
-// A retry that BB has queued is left alone after its notice expires: no
-// handoff with healthy fallbacks, no re-prompt, no spent allowance. A rate
-// limit with no reset looptender can see (a pooled route) is never held for
-// its queue (TestQueuedAfterErrorHoldsAfterPatience covers the other errors).
-// Once the queue is empty the ordinary rules act.
 func TestQueuedRetryOutlivesExpiredNotice(t *testing.T) {
 	w := newWorld(t, true, true)
 	w.cfg.Loop.Errors.FailoverOn = []string{"rate_limit", "network"}
@@ -456,11 +421,6 @@ func TestQueuedRetryOutlivesExpiredNotice(t *testing.T) {
 	}
 }
 
-// Queued messages on an errored target that the host never dispatches are
-// waited on for SilentRetryPatience (here 30m + 1 x 1h), then the loop is
-// held for a person: nothing is sent, nothing moves. The clock is target
-// scoped, restarts when the queue empties, and a person's resume starts it
-// over.
 func TestQueuedAfterErrorHoldsAfterPatience(t *testing.T) {
 	w := newWorld(t, true, true)
 	w.cfg.Loop.Errors.FailoverOn = []string{"rate_limit", "network"}
@@ -470,7 +430,6 @@ func TestQueuedAfterErrorHoldsAfterPatience(t *testing.T) {
 	p := w.primary(decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown, RetryKnown: true, Queued: 1})
 	patience := decide.SilentRetryPatience(30*time.Minute, time.Hour, 0)
 	at := func(d time.Duration) Result { t.Helper(); return runTick(t, w, t0.Add(d)) }
-	// The queue empties once before the patience: the clock starts over.
 	for d := time.Duration(0); d < patience; d += 10 * time.Minute {
 		if r := at(d); r.Action != "none" || r.Reason != "messages already queued after error" {
 			t.Fatalf("+%s: %+v", d, r)
@@ -499,10 +458,6 @@ func TestQueuedAfterErrorHoldsAfterPatience(t *testing.T) {
 	}
 }
 
-// A loop with no progress.repositories cannot nudge. An active target whose
-// retry notice expired is held for a person after one stall interval plus
-// max_nudges wake intervals of continued silence (here 30m + 3 x 1h), with
-// one report. Activity in between starts the patience over.
 func TestSilentActiveTargetWithoutGitTrackingIsHeld(t *testing.T) {
 	w := newWorld(t, true, true)
 	w.cfg.Loop.Progress.MaxNudges = 3
@@ -517,13 +472,13 @@ func TestSilentActiveTargetWithoutGitTrackingIsHeld(t *testing.T) {
 		action string
 	}{
 		{0, p.obs, "none"},
-		{20, silent, "none"},  // first seen expired
-		{120, silent, "none"}, //
-		{130, decide.Observation{State: decide.Active}, "none"}, // it logged something: the episode ends
-		{140, silent, "none"},             // expired again: patience starts over
-		{140 + 209, silent, "none"},       // 3h29m
-		{140 + 210, silent, "await_user"}, // 3h30m
-		{140 + 220, silent, "none"},       // held
+		{20, silent, "none"},
+		{120, silent, "none"},
+		{130, decide.Observation{State: decide.Active}, "none"},
+		{140, silent, "none"},
+		{140 + 209, silent, "none"},
+		{140 + 210, silent, "await_user"},
+		{140 + 220, silent, "none"},
 	} {
 		p.obs = c.obs
 		r := runTick(t, w, t0.Add(time.Duration(c.minute)*time.Minute))
@@ -541,8 +496,6 @@ func TestSilentActiveTargetWithoutGitTrackingIsHeld(t *testing.T) {
 	}
 }
 
-// BB queues its retry of a limited turn for after the reset. While that reset
-// is ahead the queue is not counted; the patience starts once it has passed.
 func TestQueuedRetryForALimitResetIsNotHeldBeforeTheReset(t *testing.T) {
 	w := newWorld(t, true, false)
 	reset := t0.Add(4 * time.Hour)
@@ -553,8 +506,6 @@ func TestQueuedRetryForALimitResetIsNotHeldBeforeTheReset(t *testing.T) {
 			t.Fatalf("+%s, before the reset: %+v", d, r)
 		}
 	}
-	// The last check that saw the reset ahead (+3h50m) is where the clock
-	// starts; the hold comes one patience later, not before.
 	start := 4*time.Hour - 10*time.Minute
 	for d := 4 * time.Hour; d < start+patience; d += 10 * time.Minute {
 		if r := runTick(t, w, t0.Add(d)); r.Action != "none" {
@@ -566,21 +517,17 @@ func TestQueuedRetryForALimitResetIsNotHeldBeforeTheReset(t *testing.T) {
 	}
 }
 
-// Checks that could not see the target (unknown status) do not count toward
-// the patience, and do not clear what was counted before them.
 func TestQueuedAfterErrorSkipsUnknownTime(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown, RetryKnown: true, Queued: 1})
 	patience := decide.SilentRetryPatience(30*time.Minute, time.Hour, 0)
 	runTick(t, w, t0)
-	runTick(t, w, t0.Add(30*time.Minute)) // 30m counted
+	runTick(t, w, t0.Add(30*time.Minute))
 	p.obs.State = decide.Unknown
 	for d := 40 * time.Minute; d <= 3*time.Hour; d += 10 * time.Minute {
 		runTick(t, w, t0.Add(d))
 	}
 	p.obs.State = decide.Error
-	// Counted: 0-30m, and the gap before the first check that sees the
-	// target again (3h-3h10m). The gaps before unknown checks are not.
 	back, counted := 3*time.Hour+10*time.Minute, 40*time.Minute
 	for d := back; d < back+patience-counted; d += 10 * time.Minute {
 		if r := runTick(t, w, t0.Add(d)); r.Action != "none" {

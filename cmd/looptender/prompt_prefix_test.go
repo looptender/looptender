@@ -33,15 +33,12 @@ func fakeProgram(t *testing.T, name string) string {
 	return p
 }
 
-// A wake prompt keeps the command prefix it was written with. Status says
-// when that is not the program running now, or does not exist.
 func TestWakePolicyFlagsACommandPrefixThatIsNotThisProgram(t *testing.T) {
 	current := fakeProgram(t, "current")
 	old := fakeProgram(t, "old")
 	missing := filepath.Join(t.TempDir(), "gone")
 	defer func(f func() string) { promptExecutable = f }(promptExecutable)
 	promptExecutable = func() string { return current }
-	// A link to the current file is the same program.
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(current, link); err != nil {
 		t.Fatal(err)
@@ -63,14 +60,11 @@ func TestWakePolicyFlagsACommandPrefixThatIsNotThisProgram(t *testing.T) {
 			t.Errorf("%q: %s", tc.prefix, s.Message)
 		}
 	}
-	// An inline prompt, or one setup did not write, has no prefix to judge.
 	if s := describeWakePolicy(config.Loop{}); s == nil || s.CommandPrefix != "" {
 		t.Errorf("inline: %+v", s)
 	}
 }
 
-// apply keeps the prefix unless asked; --refresh-prefix previews, and
-// --refresh-prefix --yes rewrites only the policy part's commands.
 func TestPromptPolicyApplyRefreshesThePrefixOnlyWhenAskedAndOnlyAfterAPreview(t *testing.T) {
 	current := fakeProgram(t, "current")
 	old := fakeProgram(t, "old")
@@ -86,7 +80,6 @@ func TestPromptPolicyApplyRefreshesThePrefixOnlyWhenAskedAndOnlyAfterAPreview(t 
 	before, _ := os.ReadFile(file)
 	now := time.Now()
 
-	// Preview: nothing written, the old path in the task counted but untouched.
 	r, err := applyPromptPolicy(cfg, cfgPath, now, promptApplyOptions{RefreshPrefix: true, Write: false})
 	if err != nil || !r.Preview || !r.Changed || r.TaskOccurrences != 1 || !strings.Contains(r.Message, "Nothing was written") {
 		t.Fatalf("%v %+v", err, r)
@@ -97,7 +90,6 @@ func TestPromptPolicyApplyRefreshesThePrefixOnlyWhenAskedAndOnlyAfterAPreview(t 
 	if matches, _ := filepath.Glob(file + ".before-policy-*"); len(matches) != 0 {
 		t.Fatal("the preview kept a backup")
 	}
-	// Write: the policy part's commands run the current program; the task is as it was.
 	r, err = applyPromptPolicy(cfg, cfgPath, now, promptApplyOptions{RefreshPrefix: true, Write: true})
 	if err != nil || r.Preview || !r.Changed || r.TaskOccurrences != 1 {
 		t.Fatalf("%v %+v", err, r)
@@ -110,7 +102,6 @@ func TestPromptPolicyApplyRefreshesThePrefixOnlyWhenAskedAndOnlyAfterAPreview(t 
 	if matches, _ := filepath.Glob(file + ".before-policy-*"); len(matches) != 1 {
 		t.Fatal("the previous file was not kept")
 	}
-	// And the loop now follows policy updates with commands that run this program.
 	if s := describeWakePolicy(l); s == nil || s.CommandPrefix != prefixInstalled || s.Source != prompt.PolicyFollowing {
 		t.Fatalf("%+v", s)
 	}

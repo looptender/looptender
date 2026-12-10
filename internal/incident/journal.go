@@ -15,31 +15,8 @@ import (
 
 const FileName = "incidents.json"
 
-// SchemaVersion is written on append. Version 5 adds the post-check target
-// key, probe results, retarget records and limit-wait causes. Version 6 adds
-// retention tiers and collapsed runs of identical checks. Version 7 adds the
-// long limit-wait report marker. Version 8 adds the turn-retry marker.
-// Version 9 adds, on control records, who saved the control and whether a
-// resume started a new error episode.
-// Version 10 adds the lane-work counts on tick records.
-// Version 11 (route-list notes) adds, on tick records, that the standard
-// route list changed since the loop's previous check, and route_change
-// records: a change to a loop's own route list, with who made it.
-// Version 12 adds the refusal and model-fallback markers on tick records,
-// and the question IDs on control records.
-// Version 13 (returns and manual probes) adds the return to the primary on
-// tick records and the probe records of a manual `fallbacks check`.
-// Version 14 (supervision context in sends) adds the length of the
-// supervision context a check's sends carried on tick records.
-// Version 15 adds daemon lifecycle and refused-check records.
 const SchemaVersion = 15
 
-// Retention bounds the journal at MaxRecords and MaxBytes. Each tier has
-// reserved room, and MaxRecords is the sum of the reservations. A tier may
-// use room others have not filled, but when the journal is full only a tier
-// holding more than its reservation is pruned, lowest tier first, so no tier
-// can evict another's reserved records and a lower tier cannot evict a higher
-// tier's borrowed ones.
 const (
 	KeyReserved       = 64
 	ConditionReserved = 48
@@ -47,22 +24,13 @@ const (
 	RoutineReserved   = 64
 	MaxRecords        = KeyReserved + ConditionReserved + ActivityReserved + RoutineReserved
 	MaxBytes          = 512 * 1024
-	// RouteChangeCap bounds the route_change records within the key tier,
-	// so a run of list edits never costs the loop its handoff, retarget and
-	// ownership history: past it, the oldest list edit goes first.
-	RouteChangeCap = 16
+	RouteChangeCap    = 16
 )
 
-// pruneOrder is the order in which tiers give up records: among tiers over
-// their reservation, and under byte pressure when none is over.
 var pruneOrder = []string{TierRoutine, TierActivity, TierCondition, TierKey}
 
-// ErrUnavailable deliberately excludes paths, provider output and raw errors.
 var ErrUnavailable = errors.New("incident history unavailable; check private state storage")
 
-// Journal is the retained history. NextSequence-1 always equals the retained
-// records plus Dropped (pruned by retention) plus Collapsed (folded into a
-// later record's summary), so a missing sequence is always accounted for.
 type Journal struct {
 	SchemaVersion int      `json:"schemaVersion"`
 	NextSequence  uint64   `json:"nextSequence"`
@@ -72,8 +40,6 @@ type Journal struct {
 	Records       []Record `json:"records"`
 }
 
-// Pruned says what retention removed from each tier since schema 6. Records
-// dropped by older writers are counted in Dropped only, with no tier.
 type Pruned struct {
 	Key       TierPruned `json:"key"`
 	Condition TierPruned `json:"condition"`
@@ -81,7 +47,6 @@ type Pruned struct {
 	Routine   TierPruned `json:"routine"`
 }
 
-// Total returns the total count of records pruned across all tiers since schema 6.
 func (p Pruned) Total() uint64 {
 	return p.Key.Count + p.Condition.Count + p.Activity.Count + p.Routine.Count
 }
@@ -90,8 +55,6 @@ func (p Pruned) total() uint64 {
 	return p.Total()
 }
 
-// TierPruned counts a tier's pruned records and keeps the newest pruned
-// record's local time: retained evidence for that tier is incomplete up to it.
 type TierPruned struct {
 	Count    uint64     `json:"count"`
 	NewestAt *time.Time `json:"newestAt"`
@@ -109,7 +72,6 @@ func (p *Pruned) tier(name string) *TierPruned {
 	return &p.Routine
 }
 
-// Reserved returns a tier's reserved record count.
 func Reserved(tier string) int {
 	switch tier {
 	case TierKey:
@@ -122,8 +84,6 @@ func Reserved(tier string) int {
 	return RoutineReserved
 }
 
-// Load is read-only. Atomic replacement permits readers without a write lock.
-// Corrupt, oversized, aliased or future-schema history is never silently reset.
 func Load(dir string) (Journal, error) {
 	path := filepath.Join(dir, FileName)
 	info, err := snapshot.LstatRecord(path)
@@ -151,7 +111,6 @@ func Load(dir string) (Journal, error) {
 	if j.SchemaVersion < 6 && (j.Collapsed != 0 || j.Pruned.total() != 0) {
 		return Journal{}, ErrUnavailable
 	}
-	// Every allocated sequence is retained, pruned or collapsed.
 	if j.Dropped > j.NextSequence-1 || j.Collapsed > j.NextSequence-1-j.Dropped || j.NextSequence-1-j.Dropped-j.Collapsed != uint64(len(j.Records)) {
 		return Journal{}, ErrUnavailable
 	}
@@ -163,7 +122,6 @@ func Load(dir string) (Journal, error) {
 		if r.CheckStartedAt.IsZero() || r.Sequence <= previous || r.Sequence >= j.NextSequence {
 			return Journal{}, ErrUnavailable
 		}
-		// Before schema 6 nothing was collapsed, so sequences were contiguous.
 		if j.SchemaVersion < 6 && (r.Sequence != j.Dropped+uint64(i)+1 || r.Collapsed != nil) {
 			return Journal{}, ErrUnavailable
 		}
@@ -182,7 +140,6 @@ func Load(dir string) (Journal, error) {
 			r.Kind, r.ControlChange = "tick", nil
 		}
 		if j.SchemaVersion < 5 {
-			// Older writers recorded neither a post-check target nor probes.
 			r.TargetKeyAfter, r.Probes = "", Probes{}
 			if r.Kind == "retarget" {
 				r.Kind = "unavailable"
@@ -195,8 +152,6 @@ func Load(dir string) (Journal, error) {
 			r.TurnRetry = ""
 		}
 		if j.SchemaVersion < 9 && r.ControlChange != nil {
-			// Older writers recorded neither who saved a control nor whether
-			// a resume started a new error episode.
 			c := *r.ControlChange
 			c.Caller, c.NewEpisode = "", false
 			r.ControlChange = &c
@@ -211,11 +166,9 @@ func Load(dir string) (Journal, error) {
 			}
 		}
 		if j.SchemaVersion < 14 {
-			// Older writers sent no supervision context.
 			r.ContextBytes = 0
 		}
 		if j.SchemaVersion < 13 {
-			// Older writers recorded no return and no manual probes.
 			r.Returned = nil
 			if r.Kind == "probe" {
 				return Journal{}, ErrUnavailable
@@ -225,7 +178,6 @@ func Load(dir string) (Journal, error) {
 			return Journal{}, ErrUnavailable
 		}
 		r = clean(r)
-		// Only a check that executed, changed and attempted nothing can stand for others.
 		if r.Collapsed != nil {
 			if !repeatable(r) {
 				return Journal{}, ErrUnavailable
@@ -234,15 +186,12 @@ func Load(dir string) (Journal, error) {
 		}
 		j.Records[i] = r
 	}
-	// Summaries of pruned records leave the journal total larger, never smaller.
 	if folded > j.Collapsed {
 		return Journal{}, ErrUnavailable
 	}
 	return j, nil
 }
 
-// Append takes only the journal lock, never the control or tick lock. Failure
-// does not roll back actions/holds and must be surfaced by the caller.
 func Append(dir string, r Record) error {
 	l, err := lock.AcquireNamed(dir, "incident")
 	if err != nil {
@@ -253,7 +202,7 @@ func Append(dir string, r Record) error {
 	if err != nil {
 		return err
 	}
-	r.Collapsed = nil // Only the journal folds records.
+	r.Collapsed = nil
 	if !validRecord(r) || j.NextSequence == ^uint64(0) {
 		return ErrUnavailable
 	}
@@ -290,8 +239,6 @@ func Append(dir string, r Record) error {
 	return nil
 }
 
-// encode serializes the journal, pruning until it fits MaxBytes with its
-// trailing newline.
 func (j *Journal) encode() ([]byte, error) {
 	b, err := json.Marshal(j)
 	if err != nil {
@@ -309,12 +256,8 @@ func (j *Journal) encode() ([]byte, error) {
 	return b, nil
 }
 
-// upgrade replays a legacy journal through the current retention rules, so its
-// repeated checks are collapsed instead of pruned in bulk. Sequence numbers
-// and the legacy dropped count are preserved.
 func upgrade(old Journal) Journal {
 	if old.SchemaVersion >= 6 {
-		// Already tiered and collapsed; later versions only add record fields.
 		old.SchemaVersion = SchemaVersion
 		return old
 	}
@@ -325,10 +268,6 @@ func upgrade(old Journal) Journal {
 	return j
 }
 
-// add appends a cleaned record with its sequence already assigned. When the
-// two newest records and this one are the same run of repeatable checks, the
-// middle one is folded into this record's summary: a run keeps its first and
-// its latest check, plus a count and time span for everything between.
 func (j *Journal) add(r Record) {
 	n := len(j.Records)
 	if foldsLatest(j.Records, r) {
@@ -337,7 +276,6 @@ func (j *Journal) add(r Record) {
 		if p := last.Collapsed; p != nil {
 			c.Count += p.Count
 			c.PassedProbes, c.FailedProbes = p.PassedProbes, p.FailedProbes
-			// Earliest and latest folded check, even if the clock moved backwards.
 			if p.FirstAt.Before(c.FirstAt) {
 				c.FirstAt = p.FirstAt
 			}
@@ -361,8 +299,6 @@ func (j *Journal) add(r Record) {
 	if r.Kind == "route_change" {
 		j.capRouteChanges()
 	}
-	// Manual probe records are capped, oldest out first, so a schedule of
-	// `fallbacks check` cannot fill the condition or activity tier.
 	if r.Kind == "probe" {
 		n := 0
 		for _, x := range j.Records {
@@ -384,10 +320,8 @@ func (j *Journal) add(r Record) {
 	}
 }
 
-// MaxProbeRecords bounds the manual probe records retained.
 const MaxProbeRecords = 16
 
-// capRouteChanges prunes the oldest route_change records past their cap.
 func (j *Journal) capRouteChanges() {
 	n := 0
 	for _, r := range j.Records {
@@ -413,11 +347,6 @@ func (j *Journal) capRouteChanges() {
 	}
 }
 
-// dropFromFullestTier prunes the oldest record of a tier holding more than its
-// reservation, taking routine first and key last, so volume in a lower tier
-// never costs a higher tier a record, borrowed or reserved. The newest record
-// always survives. When no tier is over (only under byte pressure), the same
-// order applies and can take a tier below its reservation.
 func (j *Journal) dropFromFullestTier() {
 	newest := j.Records[len(j.Records)-1]
 	j.Records = j.Records[:len(j.Records)-1]
@@ -425,7 +354,7 @@ func (j *Journal) dropFromFullestTier() {
 	for _, r := range j.Records {
 		counts[r.Tier]++
 	}
-	counts[newest.Tier]++ // The newest record still occupies its tier's room.
+	counts[newest.Tier]++
 	dropped := false
 	for _, tier := range pruneOrder {
 		if counts[tier] > Reserved(tier) && j.dropOldest(tier) {
@@ -441,7 +370,6 @@ func (j *Journal) dropFromFullestTier() {
 	j.Records = append(j.Records, newest)
 }
 
-// dropOldest prunes the oldest record of one tier and reports whether it found one.
 func (j *Journal) dropOldest(tier string) bool {
 	for i, r := range j.Records {
 		if r.Tier != tier {
@@ -453,7 +381,6 @@ func (j *Journal) dropOldest(tier string) bool {
 	return false
 }
 
-// prune removes record i, counting it as pruned from its tier.
 func (j *Journal) prune(i int) {
 	r := j.Records[i]
 	p := j.Pruned.tier(r.Tier)
@@ -480,14 +407,12 @@ func validRecord(r Record) bool {
 			}
 		}
 	}
-	// A retarget is a move: both hashed targets are known and they differ.
 	if r.Kind == "retarget" && (!keyPattern.MatchString(r.TargetKey) || !keyPattern.MatchString(r.TargetKeyAfter) || r.TargetKey == r.TargetKeyAfter) {
 		return false
 	}
 	if r.Kind == "route_change" && (r.RouteChange == nil || (!keyPattern.MatchString(r.RouteChange.TargetKey) && r.RouteChange.TargetKey != "unavailable")) {
 		return false
 	}
-	// A manual probe record holds at least one captured result.
 	if r.Kind == "probe" && (r.Probes.Availability != "captured" || len(r.Probes.Results) == 0) {
 		return false
 	}

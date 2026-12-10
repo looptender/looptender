@@ -1,4 +1,3 @@
-// Command keepgoing keeps long-running coding-agent loops going.
 package main
 
 import (
@@ -20,10 +19,8 @@ import (
 	"github.com/looptender/looptender/internal/sharedpaths"
 )
 
-// version is set at release time with -ldflags "-X main.version=...".
 var version = "dev"
 
-// Exit codes. 75 means "skipped, try later", matching EX_TEMPFAIL.
 const (
 	exitOK      = 0
 	exitFailed  = 1
@@ -44,6 +41,10 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
   service install|remove|status|budget  Manage a macOS/Linux user service
   daemon                   Run passes on an interval; control changes act within seconds
   daemon-shutdown          Shut down only the owned supervisor; preserve loop controls
+  schedule add|list|show|enable|disable|run-now|history|reconcile
+                           Owned schedules: a route, a prompt file and a working directory
+                           on a cron or interval trigger; created disabled
+  schedule tick|daemon     Run owned schedules once, or about once a minute until stopped
   legacy-retire prepare|execute|reconcile  Explicit Darwin legacy supervisor retirement; no replacement
   status                   Show control, active target, window, and fallback health
   context                  Show what a supervised session may know about its loop: owner, holds,
@@ -61,6 +62,9 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
   cortex skills inventory               Observe selected skill layouts offline (discovery/ownership deferred)
   cortex records --file FILE             Inspect optional memory records offline (private handoff/packet opt-in)
   cortex recall [--query TEXT] [--mcp]  Read the loop's memory directory, bounded and read-only (JSON, or an MCP tool)
+  cortex check-turn                     Flag a turn with a standing commitment or the person's correction and no Cortex memory change (also a Claude Code Stop hook)
+  cortex hook print claude-code         Print one settings snippet with the check-turn Stop hook and the Cortex usage hook; writes nothing
+  cortex audit turns --since 24h        Review the day's unsaved commitments and corrections with a capped model call; writes proposals only
   cortex init|status|link|unlink|manifest  Manage canonical project memory, opt-in Claude Code links, and metadata-only sync manifests (operator-only)
   doctor                   Diagnose setup and recent checks without model calls
   runs                     Show recorded runs, sends and chat/session references offline; follow one with --id (text or --json)
@@ -98,6 +102,7 @@ Local client discovery:
                            --apply moves them and leaves a link, --undo --apply moves them back
   dock                     Serve the read-only looptender panel for every registered loop on 127.0.0.1
   panel                    Open the looptender panel in your browser, starting it when needed; also status, stop, list
+  studio remote            Reach Studio from your own devices over your tailnet with passkeys: enable, serve, pair, devices, revoke, off, forget, status
 
 Goal metadata:
   assignment inventory|review|handoff|acknowledge|ready|reconcile-wake|show  Explicit BB assignment evidence (opt-in; no dispatch)
@@ -196,8 +201,6 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "__shared-paths" {
 		os.Exit(sharedPathsCommand(os.Args[2:], os.Stdin, os.Stdout))
 	}
-	// Headless turns run through a copy of this binary on every platform;
-	// this returns immediately for ordinary CLI invocations.
 	runner.MaybeRunTurn()
 	ctx, cancel := context.WithCancel(context.Background())
 	signals := make(chan os.Signal, 1)
@@ -212,8 +215,6 @@ func main() {
 	os.Exit(code)
 }
 
-// receivedSignal is the signal that ended this process's command, if one
-// did; the daemon's stopped record says it.
 var receivedSignal atomic.Value
 
 func stopSignal() string {
@@ -239,11 +240,8 @@ type env struct {
 	stderr io.Writer
 }
 
-// routineKey carries the scheduler identity from --routine on the command's
-// context. It is recorded in the run graph only.
 type routineKey struct{}
 
-// routineIgnoredKey marks a tick whose --routine value could not be recorded.
 type routineIgnoredKey struct{}
 
 const routineUsageMsg = "--routine takes source/routine or source/routine/invocation; each part is 1-128 letters, digits and . _ : @ -, starting with a letter or digit"
@@ -285,6 +283,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return memoryCommand(e, rest)
 	case "cortex":
 		return cortexCommand(e, rest)
+	case "ask-tools":
+		return askToolsCommand(e, rest)
 	case "registry":
 		return registryCommand(e, rest)
 	case "inbox":
@@ -314,8 +314,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return transferReconcileCommand(e, rest, doctorExec, doctorExecLimit(inventoryListLimit))
 		}
 		if len(rest) > 0 && rest[0] == "inventory" {
-			// A lane listing is about 1.5 KB per lane, so 200 lanes need
-			// more than doctor's 64 KiB.
 			return transferInventoryCommand(e, rest, doctorExec, doctorExecLimit(inventoryListLimit))
 		}
 		code := transferCommand(e, rest, transferExec)
@@ -337,6 +335,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return promptPolicyCommand(e, rest)
 	case "service":
 		return serviceCommand(e, rest, localServiceHost())
+	case "schedule":
+		return scheduleCommand(e, rest)
 	case "router":
 		return routerCommand(e, rest)
 	case "__router-run":
@@ -377,6 +377,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return dockCommand(e, rest)
 	case "panel":
 		return panelCommand(e, rest)
+	case "studio":
+		return studioCommand(e, rest)
 	case "__panel-server":
 		return panelServerCommand(e, rest)
 	case "telegram":
@@ -511,7 +513,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 	if *f.here {
-		// The caller, not a configuration, says which loop: -c is not read.
 		if len(positional) != 0 || *f.cfgPath != "" {
 			e.errf("usage: looptender context --here [--json]")
 			return exitUsage
@@ -537,7 +538,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	routineSet := false
 	fs.Visit(func(fl *flag.Flag) { routineSet = routineSet || fl.Name == "routine" })
 	if routineSet {
-		// Never echo the value: it is supplied by another program.
 		if cmd != "enable" && cmd != "resume" && cmd != "tick" && cmd != "daemon" {
 			e.errf("--routine is only supported by enable, resume, tick, start, and daemon")
 			return exitUsage
@@ -547,8 +547,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		case err == nil:
 			e.ctx = context.WithValue(e.ctx, routineKey{}, r)
 		case cmd == "tick":
-			// The identity is diagnostic only. A scheduled check must still
-			// run when its scheduler sends a value keepgoing cannot record.
 			e.ctx = context.WithValue(e.ctx, routineIgnoredKey{}, true)
 		default:
 			e.errf("%s", routineUsageMsg)
@@ -604,13 +602,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		return contextCmd(e, cfg, *f.cfgPath, now, *f.asJSON)
 	case "enable":
-		// A second loop on a session another enabled loop supervises would
-		// prompt it too: refused unless asked for.
 		if !checkSecondLoop(e, cfg, "enable", *f.allowShare) {
 			return exitFailed
 		}
-		// A loop that continues another is not turned on while the earlier
-		// loop has a succession hold no person overrode.
 		if code, ok := refuseStartForSuccession(e, cfg, "enable", false); !ok {
 			return code
 		}
@@ -734,8 +728,6 @@ type cliFlags struct {
 	lanes, immediately, dropQueued  *bool
 }
 
-// splitPositional lets a positional argument come before the flags, as in
-// `keepgoing retarget codex-main -c loop.yaml`.
 func splitPositional(args []string) ([]string, []string) {
 	var pos []string
 	for len(args) > 0 && !strings.HasPrefix(args[0], "-") {
@@ -745,8 +737,6 @@ func splitPositional(args []string) ([]string, []string) {
 	return pos, args
 }
 
-// reporter builds the explicitly configured report transport. A misconfigured report
-// is a warning, never a reason to skip supervision.
 func reporter(e env, cfg *config.Config) report.Reporter {
 	if cfg.Loop.Report == nil {
 		return report.Nop{}

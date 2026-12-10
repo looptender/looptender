@@ -18,12 +18,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// TestScenarioMovedLoopWithNoSupervisorIsLoudUntilOneStarts is the case
-// that went unseen for hours: a loop moved to another conversation by
-// transfer apply, resumed by a person, and no supervisor started for it.
-// Run through the built command with a stand-in bb: after the grace period,
-// status, doctor (exit 1), panel list and the status data the BB plugin
-// reads all say nothing supervises it; starting a daemon clears it.
 func TestScenarioMovedLoopWithNoSupervisorIsLoudUntilOneStarts(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the command and runs a background daemon")
@@ -72,8 +66,6 @@ func TestScenarioMovedLoopWithNoSupervisorIsLoudUntilOneStarts(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 		c := exec.CommandContext(ctx, bin, args...)
-		// Its own registry and session directory: the package's tests share
-		// theirs through the environment.
 		c.Env = append(os.Environ(), "FAKE_BB="+fakeDir, "BB_THREAD_ID="+thread, "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"),
 			registryDirEnv+"="+filepath.Join(world, "registry"), session.DirEnv+"="+filepath.Join(world, "sessions"))
 		out, err := c.Output()
@@ -87,7 +79,6 @@ func TestScenarioMovedLoopWithNoSupervisorIsLoudUntilOneStarts(t *testing.T) {
 		t.Fatalf("%v: %v", args, err)
 		return -1, ""
 	}
-	// The move, by the owning conversation; then a person resumes it.
 	if code, out := cmd("thr_source", "transfer", "apply", "-c", path, "--from", "thr_source", "--thread", "thr_destination"); code != 0 {
 		t.Fatalf("transfer apply: %d %s", code, out)
 	}
@@ -118,8 +109,6 @@ func TestScenarioMovedLoopWithNoSupervisorIsLoudUntilOneStarts(t *testing.T) {
 	if v, _ := status(); v.Schedule.Overdue {
 		t.Fatalf("alarmed within the grace period: %+v", v.Schedule)
 	}
-	// The grace period passes: the resume is made an hour old, as if no one
-	// had started a supervisor in that hour.
 	ctlPath := filepath.Join(dir, control.FileName)
 	b, _ := os.ReadFile(ctlPath)
 	var m map[string]any
@@ -132,8 +121,6 @@ func TestScenarioMovedLoopWithNoSupervisorIsLoudUntilOneStarts(t *testing.T) {
 	if err := os.WriteFile(ctlPath, b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// status, and the status data the BB plugin reads (schedule.overdue and
-	// its message are what its card and `bb looptender status` show).
 	v, text := status()
 	if !v.Schedule.Overdue || v.Schedule.Basis != "never_checked" || v.Schedule.Since == nil || !strings.Contains(v.Schedule.Message, "nothing has checked it") {
 		t.Fatalf("status --json: %+v", v.Schedule)
@@ -141,7 +128,6 @@ func TestScenarioMovedLoopWithNoSupervisorIsLoudUntilOneStarts(t *testing.T) {
 	if !strings.Contains(text, "schedule:  it is on and not held, but nothing has checked it since it was enabled, resumed or moved") {
 		t.Fatalf("status:\n%s", text)
 	}
-	// doctor: an error, exit 1.
 	code, js := cmd("", "doctor", "-c", path, "--json", "--offline")
 	var report doctorReport
 	if err := json.Unmarshal([]byte(js), &report); err != nil {
@@ -150,8 +136,6 @@ func TestScenarioMovedLoopWithNoSupervisorIsLoudUntilOneStarts(t *testing.T) {
 	if c := doctorFinding(report, "supervisor.schedule"); code != exitFailed || c == nil || c.Status != "error" {
 		t.Fatalf("doctor: %d %+v", code, c)
 	}
-	// panel list: the loop needs the person, dated from the resume, which is
-	// what the macOS menu tells a person about.
 	if code, out := cmd("", "registry", "add", "-c", path); code != 0 {
 		t.Fatalf("registry add: %d %s", code, out)
 	}
@@ -169,7 +153,6 @@ func TestScenarioMovedLoopWithNoSupervisorIsLoudUntilOneStarts(t *testing.T) {
 	if l := panel(); l.OverdueSince == nil || !l.NeedsYou || l.Phrase != "Not supervised" {
 		t.Fatalf("panel list: %+v", l)
 	}
-	// Starting a supervisor clears it: its first check is recorded.
 	code, out := cmd("thr_destination", "start", "--background", "--json", "-c", path)
 	var started struct{ PID int }
 	if code != 0 || json.Unmarshal([]byte(strings.TrimSpace(out)), &started) != nil || started.PID <= 0 {

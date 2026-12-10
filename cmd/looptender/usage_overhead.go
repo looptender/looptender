@@ -31,10 +31,6 @@ type usageOverheadReport struct {
 	Limits     string                   `json:"limits"`
 }
 
-// readLaneWorkExport reads one explicit export with the same bounded,
-// nonblocking regular-file boundary as usage-rank. Unknown fields, repeated
-// keys and case-insensitive aliases are refused, so a misspelled or doubled
-// ownership or retry field cannot read as absent or last-wins.
 func readLaneWorkExport(path string) laneoverhead.Export {
 	b, err := readUsageRankFile(path)
 	if err != nil {

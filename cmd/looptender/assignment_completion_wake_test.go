@@ -15,9 +15,6 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
-// All declarations use the supported CLI and every command/Tick reloads saved
-// records. A notification attempt is deliberately left unreconciled: delivery
-// uncertainty is separate from whether the objective's obligations are done.
 func completionWakeFixture(t *testing.T, kind string) (*fixture, *config.Config, func(string, any)) {
 	t.Helper()
 	f, _, mutate := assignmentSchedulingFixture(t, true)
@@ -65,8 +62,6 @@ func completionWakeFixture(t *testing.T, kind string) (*fixture, *config.Config,
 			t.Fatal(w, f.read("calls"))
 		}
 	}
-	// The explicit new inventory accounts for the finished CI execution. Its
-	// declared work is still unfinished until a new handoff says otherwise.
 	specs := []control.AssignmentSpec{}
 	for _, name := range []string{"ci", "docs", "preview"} {
 		write(t, filepath.Join(f.bbDir, "thr_example_"+name+".show"), `{"thread":{"id":"thr_example_`+name+`","parentThreadId":"thr_primary","status":"idle"}}`, 0600)
@@ -99,7 +94,7 @@ func TestAssignmentCompletionWakeHistoryAndObligations(t *testing.T) {
 					completionRefused(t, f, cfg, completionInput(t, cfg))
 					return
 				}
-				completionRefused(t, f, cfg, stale) // exact review revision still wins
+				completionRefused(t, f, cfg, stale)
 				assignmentPath := filepath.Join(cfg.Loop.StateDir, control.AssignmentName)
 				before, err := os.ReadFile(assignmentPath)
 				if err != nil {

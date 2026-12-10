@@ -14,7 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/userdir"
 )
 
-// Post-move retained-lock cleanup is a Unix contract. Windows remains probe-only.
 func TestMigrateAdmissionPostMoveCleanupKeepsTruth(t *testing.T) {
 	for _, tc := range []struct {
 		name                      string
@@ -46,8 +45,6 @@ func TestMigrateAdmissionPostMoveCleanupKeepsTruth(t *testing.T) {
 				if _, e := os.Stat(marker); !os.IsNotExist(e) {
 					t.Fatal("normal Move did not clear its marker", e)
 				}
-				// Injection only tests skipping Finish; it is not production
-				// evidence that a normal completed move retains a marker.
 				if tc.injectMarker {
 					if e := os.WriteFile(marker, nil, 0600); e != nil {
 						t.Fatal(e)

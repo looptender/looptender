@@ -13,15 +13,10 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 )
 
-// accountCodexRead follows the existing Codex limits stdio exchange, but stays
-// in the account command layer: exact selected environment and working directory,
-// a smaller total output bound, and no provider/session adapter defaults.
 func accountCodexRead(ctx context.Context, cli string, env []string, workdir string) (raw []byte, resultErr error) {
 	return accountCodexRPC(ctx, cli, env, workdir, "account/read", map[string]bool{"refreshToken": false})
 }
 
-// The two callers supply fixed read methods; no method or parameter comes from
-// the panel. No login, token refresh, model or reset-credit request is sent.
 func accountCodexRPC(ctx context.Context, cli string, env []string, workdir, method string, params any) (raw []byte, resultErr error) {
 	timeout := 5 * time.Second
 	if method == "account/rateLimits/read" {
@@ -50,7 +45,6 @@ func accountCodexRPC(ctx context.Context, cli string, env []string, workdir, met
 		return nil, err
 	}
 	defer func() { cmd.Process.Kill(); out.Close(); cmd.Wait() }()
-	// Closing our owned pipe also unblocks a read if a descendant retains stdout.
 	done := make(chan struct{})
 	defer close(done)
 	go func() {
@@ -155,7 +149,6 @@ func accountCodexPlan(raw []byte, err error) (string, string) {
 	if a.Type != "chatgpt" {
 		return "", "account_type"
 	}
-	// Installed CLI generated PlanType enum; unknown and future values are withheld.
 	switch a.Plan {
 	case "free", "go", "plus", "pro", "prolite", "promax", "team", "self_serve_business_prolite", "self_serve_business_usage_based", "business", "ent26", "enterprise_cbp_automation", "enterprise_cbp_usage_based", "enterprise", "edu", "edu_plus", "edu_pro":
 		return a.Plan, ""

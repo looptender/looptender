@@ -7,7 +7,6 @@ import (
 	rd "github.com/looptender/looptender/internal/rundiscovery"
 )
 
-// Node types.
 const (
 	LoopNode         = "loop"
 	RegistrationNode = "registration"
@@ -17,11 +16,9 @@ const (
 	GoalRevisionNode = "goal_revision"
 	InvocationNode   = "invocation"
 	RoutineNode      = "routine"
-	// ChildNode is a direct child thread of a run's target, known by key only.
-	ChildNode = "child"
+	ChildNode        = "child"
 )
 
-// Edge types. Every edge is a recorded relationship, not a live observation.
 const (
 	EdgeCurrentRun   = "current_run"
 	EdgeRun          = "run"
@@ -33,27 +30,19 @@ const (
 	EdgeGoalRevision = "goal_revision"
 	EdgeInvocation   = "invocation"
 	EdgeRoutine      = "routine"
-	// EdgeBlockedBy: the run's target had this child holding it at the check
-	// that recorded the waiting record. EdgeBlocks is the reverse.
-	EdgeBlockedBy = "blocked_by"
-	EdgeBlocks    = "blocks"
-	// EdgeChild: an errored child, listed but not holding the run.
-	EdgeChild = "child"
+	EdgeBlockedBy    = "blocked_by"
+	EdgeBlocks       = "blocks"
+	EdgeChild        = "child"
 )
 
-// Status of a lookup.
 type Status string
 
 const (
-	Found       Status = "found"
-	NotRecorded Status = "not_recorded"
-	// NotRecordedOrExpired: retention has dropped records, so the reference
-	// may have existed. Nothing is recreated to answer.
+	Found                Status = "found"
+	NotRecorded          Status = "not_recorded"
 	NotRecordedOrExpired Status = "not_recorded_or_expired"
 )
 
-// Edge points at another node by its stable reference. To may name a node
-// that is no longer retained, such as a dropped reopen predecessor.
 type Edge struct {
 	Type       string
 	To         string
@@ -62,10 +51,6 @@ type Edge struct {
 	RecordedAt time.Time
 }
 
-// Node is one identity with its recorded adjacent references. RecordedAt and
-// Source say when and from what the node was first recorded; they are the only
-// freshness the graph has. Exactly one of the record pointers is set for runs,
-// attempts and registrations.
 type Node struct {
 	Ref          string
 	Type         string
@@ -75,31 +60,19 @@ type Node struct {
 	Attempt      *Attempt
 	Registration *Registration
 	Edges        []Edge
-	// Unrecorded lists evidence that existed for a run but could not be stored.
-	Unrecorded []Unrecorded
+	Unrecorded   []Unrecorded
 }
 
-// ChildRef is the stable reference of a child thread node. It carries the
-// key, not the thread ID.
 func ChildRef(key string) string { return "child:" + key }
 
-// SessionRef is the stable reference of a provider chat/session node. The
-// parts are joined with "/", which no recorded token can contain, so two
-// different pairs never share a reference.
 func SessionRef(provider, id string) string { return "session:" + provider + "/" + id }
 
-// GoalRevisionRef is the stable reference of a goal revision node.
 func GoalRevisionRef(id string, revision uint64) string {
 	return id + "@" + strconv.FormatUint(revision, 10)
 }
 
-// RoutineNodeRef is the stable reference of an external routine: every
-// invocation of it, and every run those invocations opened or triggered.
 func RoutineNodeRef(r rd.RoutineRef) string { return "routine:" + r.Source + "/" + r.Routine }
 
-// InvocationRef is the stable reference of a routine invocation node. It
-// always has three parts, so it never equals a routine reference; an
-// invocation with no ID ends in "/".
 func InvocationRef(r rd.RoutineRef) string {
 	return "routine:" + r.Source + "/" + r.Routine + "/" + r.Invocation
 }
@@ -117,8 +90,6 @@ func (g *Graph) build() {
 	edge := func(n *Node, typ, to, target string, source Source, at time.Time) {
 		n.Edges = append(n.Edges, Edge{Type: typ, To: to, Target: target, Source: source, RecordedAt: at})
 	}
-	// invocation records one trigger of a routine for a run, and keeps the
-	// routine node's edges to each invocation and run listed once.
 	invocation := func(run *Node, r rd.RoutineRef, source Source, at time.Time) {
 		ref, routine := InvocationRef(r), RoutineNodeRef(r)
 		edge(run, EdgeInvocation, ref, "", source, at)
@@ -197,8 +168,6 @@ func (g *Graph) build() {
 	for _, u := range g.Unrecorded {
 		g.index[u.Run].Unrecorded = append(g.index[u.Run].Unrecorded, u)
 	}
-	// Blocked-by edges exist only for a complete listing. Whether that record
-	// is still current is the reader's check against the last recorded check.
 	if w := g.Waiting; w != nil && w.Listing == ListingComplete {
 		run := g.index[w.Run]
 		for _, c := range w.Children {
@@ -213,9 +182,6 @@ func (g *Graph) build() {
 	}
 }
 
-// Lookup returns a node and its adjacent references by exact reference, from
-// an index built once per loaded graph. It reads nothing else: no history
-// scan, provider query, filesystem search or timestamp comparison.
 func (g *Graph) Lookup(ref string) (Node, Status) {
 	if g.index == nil {
 		g.build()
@@ -229,8 +195,6 @@ func (g *Graph) Lookup(ref string) (Node, Status) {
 	return Node{}, NotRecorded
 }
 
-// Current resolves loop → current run. The run may be closed: check
-// Run.ClosedAt. An open run is not a claim that anything is active.
 func (g *Graph) Current() (Node, Status) {
 	if g.CurrentRun == "" {
 		return Node{}, NotRecorded
@@ -238,8 +202,6 @@ func (g *Graph) Current() (Node, Status) {
 	return g.Lookup(g.CurrentRun)
 }
 
-// Follow returns the nodes one edge type leads to from a node, in recorded
-// order. An edge to a node that is not retained is skipped.
 func (g *Graph) Follow(n Node, edgeType string) []Node {
 	var out []Node
 	for _, e := range n.Edges {
@@ -253,15 +215,11 @@ func (g *Graph) Follow(n Node, edgeType string) []Node {
 	return out
 }
 
-// Conflict codes.
 const (
 	ConflictCompletionNotRecorded = "completion_not_recorded"
 	ConflictReopenNotRecorded     = "reopen_not_recorded"
 )
 
-// Conflict compares the recorded run with saved control state without
-// changing either. A non-empty code means a boundary was not recorded yet, so
-// the current run must not be presented as settled.
 func (g *Graph) Conflict(gate Gate) string {
 	switch {
 	case g.LoopID == "":

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -74,7 +75,6 @@ func startCommand(e env, args []string, ready startReady) int {
 		*path = resolved
 	}
 	if *asJSON {
-		// Every outcome is one object on stdout; people still get stderr.
 		out := &startJSONWriter{}
 		code := startResolved(env{e.ctx, out, e.stderr}, *path, true, *allowShare, nil)
 		if out.written {
@@ -87,28 +87,18 @@ func startCommand(e env, args []string, ready startReady) int {
 	return startResolved(e, *path, *background, *allowShare, ready)
 }
 
-// startJSON is start --json's result. A refusal for a second loop on a
-// session is a refusedResult instead.
 type startJSON struct {
 	ReferenceUnavailable bool   `json:"referenceUnavailable,omitempty"`
 	SchemaVersion        int    `json:"schemaVersion"`
-	Outcome              string `json:"outcome"` // started or failed
+	Outcome              string `json:"outcome"`
 	PID                  int    `json:"pid,omitempty"`
 	Control              string `json:"control,omitempty"`
 	ExitCode             int    `json:"exitCode,omitempty"`
-	// Reason is set for a failure before any configuration was read:
-	// ambiguous_default_config when -c was not given and both
-	// looptender.yaml and keepgoing.yaml are in the working directory as two
-	// files, and empty_config_path when -c was given an empty value.
-	Reason string `json:"reason,omitempty"`
-	// Launch is launchd or systemd when the daemon was handed to the
-	// user's service manager as a one-off job named Job (start_launch.go).
-	Launch string `json:"launch,omitempty"`
-	Job    string `json:"job,omitempty"`
+	Reason               string `json:"reason,omitempty"`
+	Launch               string `json:"launch,omitempty"`
+	Job                  string `json:"job,omitempty"`
 }
 
-// startJSONWriter holds what --json prints until the command ends, so a
-// failure that printed nothing still gets an object.
 type startJSONWriter struct {
 	buf     bytes.Buffer
 	written bool
@@ -139,17 +129,15 @@ func startResolved(e env, path string, background, allowShare bool, ready startR
 		return code
 	}
 	if background {
-		// Checked here as well as in the daemon it starts: a launched job
-		// may not inherit this shell's sandbox, and the warning that it
-		// could not be launched is easy to miss.
 		if err := checkDaemonWritable(cfg); err != nil {
 			e.errf("start refused, nothing changed: %v.", err)
 			return exitFailed
 		}
-		// Checked here as well as in the daemon it starts, so the refusal
-		// can be reported in the caller's own words and as JSON.
 		if !checkSecondLoop(e, cfg, "start", allowShare, asJSON) {
 			return exitFailed
+		}
+		if code, handled := reportRunningBackgroundDaemon(e, cfg, asJSON); handled {
+			return code
 		}
 		executable, err := launchExecutable()
 		if err != nil {
@@ -165,9 +153,62 @@ func startResolved(e env, path string, background, allowShare bool, ready startR
 	return startForeground(e, cfg, abs, ready, allowShare)
 }
 
+func daemonAdoptedCurrentOwner(snap daemoninfo.Snapshot, ctl control.File) bool {
+	if snap.DryRun || snap.ConfigUnavailableSince != nil || snap.Owner == nil {
+		return false
+	}
+	if snap.Owner.Identity != "" {
+		b, err := hex.DecodeString(snap.Owner.Identity)
+		if err != nil || len(b) != 8 {
+			return false
+		}
+	}
+	if ctl.Ownership == nil {
+		return !snap.Owner.Bound && snap.Owner.Generation == 0
+	}
+	return snap.Owner.Bound && snap.Owner.Generation == ctl.Ownership.Generation
+}
+
+func reportRunningBackgroundDaemon(e env, cfg *config.Config, asJSON bool) (int, bool) {
+	l, err := lock.AcquireNamed(cfg.Loop.StateDir, lock.Daemon)
+	if err == nil {
+		l.Release()
+		return 0, false
+	}
+	if !errors.Is(err, lock.ErrHeld) {
+		return 0, false
+	}
+	if checkTransferSources(cfg, false) == nil && validateOwner(cfg.Loop.StateDir, false) == nil {
+		if ctl, err := control.Load(cfg.Loop.StateDir); err == nil && ctl.Enabled {
+			if snap, err := daemoninfo.Query(e.ctx, cfg.Loop.StateDir); err == nil && daemonAdoptedCurrentOwner(snap, ctl) {
+				if asJSON {
+					_ = json.NewEncoder(e.stdout).Encode(startJSON{
+						SchemaVersion: 1,
+						Outcome:       "already_running",
+						PID:           snap.ProcessID,
+						Control:       ctl.Summary(),
+					})
+					return exitOK, true
+				}
+				switch {
+				case snap.ProcessID > 0 && ctl.Ownership != nil && ctl.Ownership.Generation > 0:
+					fmt.Fprintf(e.stdout, "daemon already running for %s (PID %d, owner generation %d); control: %s\nUse status to inspect, pause to hold, or stop to stop the agent.\n", cfg.Loop.Name, snap.ProcessID, ctl.Ownership.Generation, ctl.Summary())
+				case snap.ProcessID > 0:
+					fmt.Fprintf(e.stdout, "daemon already running for %s (PID %d); control: %s\nUse status to inspect, pause to hold, or stop to stop the agent.\n", cfg.Loop.Name, snap.ProcessID, ctl.Summary())
+				case ctl.Ownership != nil && ctl.Ownership.Generation > 0:
+					fmt.Fprintf(e.stdout, "daemon already running for %s (owner generation %d); control: %s\nUse status to inspect, pause to hold, or stop to stop the agent.\n", cfg.Loop.Name, ctl.Ownership.Generation, ctl.Summary())
+				default:
+					fmt.Fprintf(e.stdout, "daemon already running for %s; control: %s\nUse status to inspect, pause to hold, or stop to stop the agent.\n", cfg.Loop.Name, ctl.Summary())
+				}
+				return exitOK, true
+			}
+		}
+	}
+	e.errf("start: another daemon is running for %s; use status to inspect it", cfg.Loop.Name)
+	return exitSkipped, true
+}
+
 func startForeground(e env, cfg *config.Config, path string, ready startReady, allowShare bool) int {
-	// Before anything is written: a daemon that cannot write where it must
-	// would start cleanly and fail every later check (see start_writable.go).
 	if err := checkDaemonWritable(cfg); err != nil {
 		e.errf("start refused, nothing changed: %v.", err)
 		return exitFailed
@@ -214,7 +255,7 @@ func startForeground(e env, cfg *config.Config, path string, ready startReady, a
 		if err := control.ClaimOwner(f, os.Getenv("BB_THREAD_ID"), false); err != nil {
 			return err
 		}
-		f.Enabled = true // All holds and the existing note survive.
+		f.Enabled = true
 		return nil
 	}, suppliedRoutine(e.ctx))
 	if err != nil {
@@ -226,14 +267,13 @@ func startForeground(e env, cfg *config.Config, path string, ready startReady, a
 	}
 	noteSupervisor(cfg)
 	registered := publishEnabledLoop(e, cfg)
-	// Nothing can run a tick until setup and the owner claim are committed.
 	_ = tick.Release()
 	if ready != nil {
 		if err := ready(f, registered); err != nil {
 			e.errf("start: startup acknowledgement failed; daemon is exiting")
 			return exitFailed
 		}
-		e.stderr = io.Discard // Do not accumulate daemon errors in the startup buffer.
+		e.stderr = io.Discard
 	} else {
 		fmt.Fprintf(e.stdout, "started %s in foreground; control: %s (Ctrl-C ends the daemon)\n", cfg.Loop.Name, f.Summary())
 	}
@@ -244,8 +284,6 @@ func startForeground(e env, cfg *config.Config, path string, ready startReady, a
 	return daemonLoop(e, cfg, path, false, leaseOf(f), monitor, newBuildAdopter(path, cfg.Loop.StateDir, mode, "", l))
 }
 
-// Local checks only: no login commands, provider queries, probes, or task text
-// in diagnostics. The ordinary tick still verifies live state before acting.
 func startPreflight(ctx context.Context, cfg *config.Config) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -311,8 +349,6 @@ func startPreflight(ctx context.Context, cfg *config.Config) error {
 	return nil
 }
 
-// A one-shot pipe handshake belongs to this child, unlike a stale PID or
-// endpoint file. No shell, config contents, or task text is passed in argv.
 type startReply struct {
 	ReferenceUnavailable bool   `json:"referenceUnavailable,omitempty"`
 	Code                 int    `json:"code"`
@@ -367,8 +403,6 @@ func startBackground(e env, executable, path string, allowShare bool) int {
 		return exitFailed
 	}
 	defer pipe.Close()
-	// Unset stdin/stderr are connected to the null device. The child uses the
-	// pipe only for startup; later decisions remain in private runtime records.
 	if err := cmd.Start(); err != nil {
 		e.errf("start: cannot launch background daemon")
 		return exitFailed
@@ -390,7 +424,6 @@ func startBackground(e env, executable, path string, allowShare bool) int {
 		if !started {
 			_ = cmd.Process.Kill()
 		}
-		// Reap if this caller stays alive; otherwise the OS adopts the daemon.
 		go cmd.Wait()
 	}()
 	select {
@@ -415,7 +448,6 @@ func startBackground(e env, executable, path string, allowShare bool) int {
 	}
 }
 
-// reportStarted preserves partial discovery failure in both output modes.
 func reportStarted(e env, reply startReply) int {
 	if reply.ReferenceUnavailable {
 		e.errf("%s", registryPublicationWarning)

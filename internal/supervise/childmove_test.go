@@ -13,8 +13,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// childrenOf gives the primary thread n direct children, the first archived
-// ones as given.
 func childrenOf(f *fakeThreads, parent string, n, archived int) []string {
 	if f.children == nil {
 		f.children = map[string][]bb.ListedChild{}
@@ -37,9 +35,6 @@ func childMove(t *testing.T, dir string) state.ChildMove {
 	return *st.ChildMove
 }
 
-// The incident: the left conversation had 15 children, some in error on the
-// provider that hit its limit. All but the archived one move to the created
-// thread in the handoff check, each once, and the first prompt says so.
 func TestChildrenFollowANewThreadHandoff(t *testing.T) {
 	w, p, f := newThreadWorld(t)
 	childrenOf(f, "thr_primary", 15, 1)
@@ -62,7 +57,6 @@ func TestChildrenFollowANewThreadHandoff(t *testing.T) {
 	if !strings.Contains(prompt, "Child threads: once keepgoing records this handoff, it moves the direct child threads") || !strings.Contains(prompt, "5 direct child thread(s), 3 of them in error") || !strings.Contains(prompt, "stays in error until that limit resets") {
 		t.Fatalf("first prompt: %q", prompt)
 	}
-	// Later checks do nothing more.
 	w.adapters["claude-other"] = &fakeAdapter{obs: decide.Observation{State: decide.Idle}}
 	mustThreadTick(t, w, f, t0.Add(time.Minute))
 	if len(f.moves) != 14 || f.childLists != 3 {
@@ -70,8 +64,6 @@ func TestChildrenFollowANewThreadHandoff(t *testing.T) {
 	}
 }
 
-// At most state.MaxMovedChildren move for one handoff; the rest are counted
-// as skipped and left where they are.
 func TestChildMoveIsBounded(t *testing.T) {
 	w, _, f := newThreadWorld(t)
 	childrenOf(f, "thr_primary", 60, 0)
@@ -82,10 +74,63 @@ func TestChildMoveIsBounded(t *testing.T) {
 	}
 }
 
-// bb answering that it moved a child is not taken at its word: the listing
-// after the moves decides. A child that does not move is tried again by
-// later checks and given up after state.MaxChildMoveAttempts; an update that
-// fails outright is treated the same.
+func TestChildMovePrioritizesErroredAndActiveOverIdle(t *testing.T) {
+	w, _, f := newThreadWorld(t)
+	f.children = map[string][]bb.ListedChild{"thr_primary": {}}
+	for i := 0; i < 56; i++ {
+		f.children["thr_primary"] = append(f.children["thr_primary"], bb.ListedChild{ID: fmt.Sprintf("thr_a_%02d", i), Status: "idle"})
+	}
+	f.children["thr_primary"] = append(f.children["thr_primary"],
+		bb.ListedChild{ID: "thr_z_start", Status: "starting"},
+		bb.ListedChild{ID: "thr_z_run", Status: "running"},
+		bb.ListedChild{ID: "thr_z_act", Status: "active"},
+		bb.ListedChild{ID: "thr_y_err", Status: "error"},
+	)
+	res := mustThreadTick(t, w, f, t0)
+	m := childMove(t, w.dir)
+	if m.Moved != state.MaxMovedChildren || m.Skipped != 10 || !m.Done {
+		t.Fatalf("%+v", m)
+	}
+	if len(f.moves) != state.MaxMovedChildren || f.moves[0] != "thr_y_err" {
+		t.Fatalf("first move=%v len=%d", f.moves[:min(5, len(f.moves))], len(f.moves))
+	}
+	moved := map[string]bool{}
+	for _, id := range m.MovedIDs {
+		moved[id] = true
+	}
+	for _, want := range []string{"thr_y_err", "thr_z_act", "thr_z_run", "thr_z_start"} {
+		if !moved[want] {
+			t.Fatalf("priority child %s was left behind", want)
+		}
+	}
+	for _, warn := range res.Warnings {
+		if strings.Contains(warn, "beyond the") {
+			t.Fatalf("unexpected warning when only idle children skipped: %v", res.Warnings)
+		}
+	}
+}
+
+func TestChildMoveWarnsWhenErroredOrActiveSkippedBeyondCap(t *testing.T) {
+	w, _, f := newThreadWorld(t)
+	f.children = map[string][]bb.ListedChild{"thr_primary": {}}
+	for i := 0; i < 51; i++ {
+		f.children["thr_primary"] = append(f.children["thr_primary"], bb.ListedChild{ID: fmt.Sprintf("thr_err_%02d", i), Status: "error"})
+	}
+	f.children["thr_primary"] = append(f.children["thr_primary"], bb.ListedChild{ID: "thr_act_01", Status: "active"})
+	res := mustThreadTick(t, w, f, t0)
+	m := childMove(t, w.dir)
+	if m.Moved != state.MaxMovedChildren || m.Skipped != 2 || !m.Done {
+		t.Fatalf("%+v", m)
+	}
+	joined := strings.Join(res.Warnings, "\n")
+	if !strings.Contains(joined, "2 child thread(s) left on the predecessor beyond the 50-child cap include 1 in error and 1 active") {
+		t.Fatalf("warnings=%q", joined)
+	}
+	if strings.Contains(joined, "thr_err_") || strings.Contains(joined, "thr_act_") {
+		t.Fatalf("warning exposed child ID: %q", joined)
+	}
+}
+
 func TestChildMoveIsConfirmedAndRetriedBoundedly(t *testing.T) {
 	w, _, f := newThreadWorld(t)
 	childrenOf(f, "thr_primary", 4, 0)
@@ -106,9 +151,6 @@ func TestChildMoveIsConfirmedAndRetriedBoundedly(t *testing.T) {
 	}
 }
 
-// A stop saved while children are being moved ends the moves; held checks
-// move nothing; the next check after the hold is lifted moves the rest, and
-// no child is moved twice.
 func TestStopWinsOverChildMoves(t *testing.T) {
 	for _, hold := range []string{"stop", "pause", "awaiting user"} {
 		t.Run(hold, func(t *testing.T) {
@@ -141,8 +183,6 @@ func TestStopWinsOverChildMoves(t *testing.T) {
 	}
 }
 
-// The supervisor ends half-way through. The record on disk lists what is
-// left, and the next check moves only that.
 func TestChildMoveAfterACrash(t *testing.T) {
 	w, _, f := newThreadWorld(t)
 	childrenOf(f, "thr_primary", 5, 0)
@@ -156,23 +196,17 @@ func TestChildMoveAfterACrash(t *testing.T) {
 		threadTick(t, w, f, t0, nil)
 	}()
 	f.onMove = nil
-	// The created thread was not yet recorded, but the move was: the next
-	// check continues it, and the reconcile that completes the handoff
-	// keeps that record rather than starting over.
 	w.adapters["claude-other"] = &fakeAdapter{obs: decide.Observation{State: decide.Idle}}
 	res := mustThreadTick(t, w, f, t0.Add(time.Minute))
 	m := childMove(t, w.dir)
 	if res.Target != "claude-other" || !m.Done || m.Moved != 5 || len(f.children["thr_primary"]) != 0 || len(f.children["thr_created_1"]) != 5 {
 		t.Fatalf("%+v %+v left=%v", res, m, f.children["thr_primary"])
 	}
-	// Two were moved before the exit and three after, each once.
 	if len(f.moves) != 5 {
 		t.Fatalf("%v", f.moves)
 	}
 }
 
-// A listing that fails leaves the move pending; a later check lists and
-// moves.
 func TestChildMoveWaitsForAListing(t *testing.T) {
 	w, _, f := newThreadWorld(t)
 	childrenOf(f, "thr_primary", 3, 0)
@@ -189,7 +223,6 @@ func TestChildMoveWaitsForAListing(t *testing.T) {
 	}
 }
 
-// bb.move_children: false, and a dry run, list and move nothing.
 func TestChildMoveOptOutAndDryRun(t *testing.T) {
 	w, _, f := newThreadWorld(t)
 	childrenOf(f, "thr_primary", 3, 0)
@@ -213,8 +246,6 @@ func TestChildMoveOptOutAndDryRun(t *testing.T) {
 	}
 }
 
-// An automatic switch-back moves the created thread's children to the
-// primary's thread, including those the handoff brought over.
 func TestChildrenFollowSwitchBack(t *testing.T) {
 	w, p, f := newThreadWorld(t)
 	childrenOf(f, "thr_primary", 2, 0)
@@ -235,10 +266,6 @@ func TestChildrenFollowSwitchBack(t *testing.T) {
 	}
 }
 
-// Review regression: a saved move that does not belong to how the loop got
-// to its current target is dropped, never run. Here a record names the
-// primary as From and some other thread as To while the loop is on the
-// primary.
 func TestUnrelatedChildMoveRecordIsDropped(t *testing.T) {
 	w, p, f := newThreadWorld(t)
 	childrenOf(f, "thr_primary", 3, 0)
@@ -251,8 +278,6 @@ func TestUnrelatedChildMoveRecordIsDropped(t *testing.T) {
 	}
 }
 
-// Review regression: a move left pending after a failed first listing does
-// not run once the loop is back on the primary by other means.
 func TestPendingChildMoveStopsWhenTheTargetChanges(t *testing.T) {
 	w, p, f := newThreadWorld(t)
 	childrenOf(f, "thr_primary", 3, 0)
@@ -261,7 +286,6 @@ func TestPendingChildMoveStopsWhenTheTargetChanges(t *testing.T) {
 	if m := childMove(t, w.dir); m.Listed || m.Done {
 		t.Fatalf("%+v", m)
 	}
-	// A person retargets to the primary.
 	st, _ := state.Load(w.dir)
 	st.ActiveTarget = state.Primary
 	state.Save(w.dir, st)
@@ -273,8 +297,6 @@ func TestPendingChildMoveStopsWhenTheTargetChanges(t *testing.T) {
 	}
 }
 
-// Archived children do not count toward any bound: a thread with hundreds of
-// archived children still has its live ones moved.
 func TestManyArchivedChildrenDoNotBlockTheMove(t *testing.T) {
 	w, _, f := newThreadWorld(t)
 	childrenOf(f, "thr_primary", 253, 250)
@@ -284,8 +306,6 @@ func TestManyArchivedChildrenDoNotBlockTheMove(t *testing.T) {
 	}
 }
 
-// A child archived between the listing and its update is counted as
-// skipped, not as moved.
 func TestChildArchivedMidMoveIsSkipped(t *testing.T) {
 	w, _, f := newThreadWorld(t)
 	childrenOf(f, "thr_primary", 3, 0)
@@ -305,9 +325,6 @@ func TestChildArchivedMidMoveIsSkipped(t *testing.T) {
 	}
 }
 
-// A move left by transfer apply is continued by the loop's checks once it is
-// resumed, only while the loop is bound to the move's destination with no
-// transfer pending; otherwise it is dropped.
 func TestTransferChildMoveContinuedOnlyWhileBound(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

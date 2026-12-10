@@ -19,7 +19,7 @@ import (
 
 type memoryUpgradeRequest struct {
 	SourceRoot         string
-	ReferenceSelection string // Optional bounded selection digest; not live source revalidation.
+	ReferenceSelection string
 	Target             string
 	Occurrence         int
 	Scope              string
@@ -101,7 +101,6 @@ func (b *upgradeBudget) capture(path string, o config.CaptureOptions, d memoryUp
 	return d.capture(path, o)
 }
 
-// historicalTarget joins exact occurrences without reclassifying collector rows.
 func historicalTarget(ctx context.Context, req memoryInventoryRequest, report memoryInventoryReport, r memoryUpgradeRequest, c config.CapturedConfig) ([]memoryInventoryOccurrence, error) {
 	selected := req.Explicit[r.Occurrence]
 	found := false
@@ -111,8 +110,6 @@ func historicalTarget(ctx context.Context, req memoryInventoryRequest, report me
 			return nil, errMemoryUpgrade
 		}
 		if x.ConfigPath != r.Target {
-			// Observe only supplied names, never discover aliases. A known alias of the
-			// selected leaf is uncertainty, regardless of its successful capture.
 			if x.ConfigPath != "" {
 				a, ea := os.Stat(x.ConfigPath)
 				b, eb := os.Stat(r.Target)
@@ -209,8 +206,6 @@ func memoryUpgradeRun(ctx context.Context, r memoryUpgradeRequest, req memoryInv
 	v.ProfileCoverage = "operator_selected_direct_only"
 	v.ArtifactAgreement = "startup_file_equal_under_operator_premise"
 
-	// SourceCapture's private fields are intentionally omitted by its JSON tags;
-	// bind the canonical capture signature explicitly, not its marshaled shape.
 	type occurrence struct {
 		Source, ID, Ref, Registration, DeclaredLoop, DeclaredState, Status, Repeat, Group, Signature string
 		Reasons                                                                                      []string
@@ -233,8 +228,6 @@ func memoryUpgradeRun(ctx context.Context, r memoryUpgradeRequest, req memoryInv
 		Scope              upgradeScopeObservation
 		Original, Proposed string
 	}{r.SourceRoot, private, budget, "looptender-memory-upgrade-v1", req, r.Target, r.Occurrence, r.Binding, bound, path, scope, upgradeHash(raw), upgradeHash(proposed)})
-	// Preserve the exact legacy fingerprint when no reference selection was supplied.
-	// This binds selected inputs, not persistence of producer observations through rename.
 	if r.ReferenceSelection != "" {
 		fingerprint, _ = json.Marshal(struct{ Domain, Legacy, ReferenceSelection string }{
 			"looptender-memory-upgrade-reference-selection-v1", upgradeHash(fingerprint), r.ReferenceSelection,
@@ -294,7 +287,6 @@ func memoryUpgradeRun(ctx context.Context, r memoryUpgradeRequest, req memoryInv
 		}
 		return nil
 	}
-	// Reserve staged-descriptor, closed-temp and published-file readbacks.
 	if !allowance.reserve(3 * (config.CaptureMaxBytes + 1)) {
 		return refuse("budget_unavailable")
 	}
@@ -309,7 +301,6 @@ func upgradeOutputFits(report memorySetupReport, budget int) bool {
 	copy := report
 	v := *report.Upgrade
 	copy.Upgrade = &v
-	// Enumerate all finite result sizes before mutation; no post-write clipping.
 	for _, w := range []string{"not_attempted", "no_change", "replaced_verified", "outcome_unknown"} {
 		v.Write = w
 		v.Phase = "revalidation"
@@ -372,8 +363,6 @@ func spliceUpgradeMemory(raw []byte, m config.Memory) ([]byte, error) {
 	}
 	lines := bytes.SplitAfter(raw, []byte{'\n'})
 	for _, line := range lines {
-		// Document markers/directives start at column one. Identical text in
-		// an indented block scalar is task data and must remain untouched.
 		if bytes.HasPrefix(line, []byte("---")) || bytes.HasPrefix(line, []byte("...")) || bytes.HasPrefix(line, []byte{'%'}) {
 			return nil, errMemoryUpgrade
 		}
@@ -460,8 +449,6 @@ func upgradeHeader(line []byte, prefix, ending string) bool {
 	return tail == "" || strings.HasPrefix(tail, "#")
 }
 
-// Bind size and completeness as well as kind/path/hash, including injected
-// incomplete or inconsistent observations; the inventory signature alone omits size.
 func upgradeCaptureSignature(c config.CapturedConfig) string {
 	parts := []string{strconv.FormatBool(c.Complete)}
 	for _, s := range c.Sources {

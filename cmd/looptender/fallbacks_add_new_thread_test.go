@@ -8,12 +8,10 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// A BB fallback may start a new thread at handoff instead of naming one.
-// Adding it creates nothing and runs no bb command.
 func TestFallbacksAddBBNewThread(t *testing.T) {
 	f := newBBAddFixture(t)
 	args := []string{"--non-interactive", "--agent", "bb", "--new-thread", "--provider", "codex", "--model", "example-large", "--reasoning", "high", "--group", "codex-team"}
-	code, preview, errOut := f.add(t, "", append(args, "--dry-run")...) // the default lookup fails the test if bb is ever run
+	code, preview, errOut := f.add(t, "", append(args, "--dry-run")...)
 	if code != exitOK {
 		t.Fatalf("%d: %s", code, errOut)
 	}
@@ -27,7 +25,6 @@ func TestFallbacksAddBBNewThread(t *testing.T) {
 		"works in the same environment and checkout as the conversation it continues", "BB may retry it later",
 		"Successor lanes (on by default):", "starts up to 5 successor thread(s) on codex (example-large, permission accept-edits)", "bb.replace_blocked_children: false",
 	} {
-		// Warnings are wrapped, so line breaks are not part of the wording.
 		if !strings.Contains(strings.Join(strings.Fields(preview), " "), want) {
 			t.Errorf("preview missing %q:\n%s", want, preview)
 		}
@@ -50,7 +47,6 @@ func TestFallbacksAddBBNewThread(t *testing.T) {
 		t.Fatalf("describe %q", c.Describe())
 	}
 
-	// JSON says what kind of thread it is and never invents an ID.
 	f = newBBAddFixture(t)
 	code, out, errOut := f.add(t, "", "--non-interactive", "--json", "--dry-run", "--agent", "bb", "--new-thread", "--provider", "codex")
 	var r fallbackAddReport
@@ -58,7 +54,6 @@ func TestFallbacksAddBBNewThread(t *testing.T) {
 		t.Fatalf("%d %s %s", code, out, errOut)
 	}
 
-	// A chosen permission mode is stored and shown.
 	f = newBBAddFixture(t)
 	code, preview, errOut = f.add(t, "", "--non-interactive", "--agent", "bb", "--new-thread", "--provider", "codex", "--permission-mode", "full")
 	cfg, err = config.Load(f.cfg)
@@ -66,7 +61,6 @@ func TestFallbacksAddBBNewThread(t *testing.T) {
 		t.Fatalf("%d %s %v\n%s", code, errOut, err, preview)
 	}
 
-	// Refusals: both forms at once, neither, and outside a BB candidate.
 	for name, bad := range map[string][]string{
 		"both":         {"--agent", "bb", "--new-thread", "--thread", bbOtherThread, "--provider", "codex"},
 		"neither":      {"--agent", "bb", "--provider", "codex"},
@@ -84,25 +78,23 @@ func TestFallbacksAddBBNewThread(t *testing.T) {
 	}
 }
 
-// The wizard offers a new thread at the thread question. Earlier answers keep
-// their meaning; the one added question is the new thread's permission mode.
 func TestFallbacksAddBBWizardNewThread(t *testing.T) {
 	f := newBBAddFixture(t)
 	lists := &fakeBBLists{}
 	f.bb = lists.lookup
 	answers := strings.Join([]string{
 		"bb",
-		"no",    // do not ask BB for lists
-		"new",   // a new thread at handoff
-		"codex", // provider
-		"",      // permission mode: accept-edits
-		"",      // model: BB's default
-		"",      // reasoning: unchanged
-		"",      // quota group default
-		"",      // probe model
-		"",      // probe account directory
-		"no",    // handoff
-		"yes",   // write
+		"no",
+		"new",
+		"codex",
+		"",
+		"",
+		"",
+		"",
+		"",
+		"",
+		"no",
+		"yes",
 	}, "\n") + "\n"
 	code, out, errOut := f.add(t, answers)
 	if code != exitOK {

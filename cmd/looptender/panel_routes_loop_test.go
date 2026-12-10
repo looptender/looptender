@@ -33,8 +33,6 @@ func panelRouteLoopKey(t *testing.T, r *routesFixture, name string) string {
 	return ""
 }
 
-// Every route read/preview/save must be independent of BB discovery or a
-// provider executable, including model discovery and a route's probe CLI.
 func panelRouteNoCalls(t *testing.T, r *routesFixture) {
 	t.Helper()
 	marker := filepath.Join(r.own.dir, "unexpected-provider-call")

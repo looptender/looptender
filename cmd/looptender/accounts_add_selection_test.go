@@ -12,9 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 )
 
-// A provider whose sign-in looptender does not check (cursor, bb, other) can
-// only be stored as externally_managed. add chooses that when --selection is
-// not given, and any refusal names the flag to change.
 func TestAccountsAddExternallyManagedSelection(t *testing.T) {
 	run := func(dir string, op string, args ...string) (int, string) {
 		var out, errs bytes.Buffer

@@ -17,9 +17,6 @@ import (
 	"github.com/looptender/looptender/internal/textfile"
 )
 
-// promptPolicyCommand shows where a loop's standing wake policy comes from,
-// and, only when a person runs apply, rewrites its prompt file so that it
-// follows the built-in policy. Sends never write the file.
 func promptPolicyCommand(e env, args []string) int {
 	const usage = "usage: prompt-policy show|apply -c CONFIG [--refresh-prefix [--yes]] [--json]"
 	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help" || args[0] == "help") {
@@ -88,28 +85,20 @@ func promptPolicyCommand(e env, args []string) int {
 	return exitOK
 }
 
-// promptApplyOptions: RefreshPrefix also rewrites the prompt's command prefix
-// to this program's path; Write false only previews what would change.
 type promptApplyOptions struct {
 	RefreshPrefix bool
 	Write         bool
 }
 
 type promptPolicyApplied struct {
-	// Preview is set when nothing was written because only a preview was asked
-	// for; Changed then says whether a write would change the file.
-	Preview bool `json:"preview,omitempty"`
-	// PreviousPrefix and TaskOccurrences are set by --refresh-prefix: the
-	// prefix the file had, and how many times it also appears in the task
-	// text, which is never rewritten.
+	Preview         bool   `json:"preview,omitempty"`
 	PreviousPrefix  string `json:"previousPrefix,omitempty"`
 	TaskOccurrences int    `json:"taskOccurrences,omitempty"`
 	Changed         bool   `json:"changed"`
 	Backup          string `json:"backup,omitempty"`
 	Version         int    `json:"version"`
-	// Prefix is the command prefix written into the file's commands.
-	Prefix  string `json:"prefix"`
-	Message string `json:"message"`
+	Prefix          string `json:"prefix"`
+	Message         string `json:"message"`
 }
 
 func writeJSON(e env, v any) int {
@@ -127,15 +116,6 @@ type promptPolicyFiles struct {
 	record  func(string, []byte) error
 }
 
-// applyPromptPolicy makes the loop follow policy updates, on a person's
-// command: it rewrites the prompt file to the current wording followed by
-// its task, and records the result beside it (prompt.RecordPolicy).
-// The calling thread must own the loop, and no check may be running: the
-// tick lock is held while the file and the record are written. A file that
-// reads as a wording setup wrote keeps its command prefix and configuration
-// path; any other file keeps the text after its first line reading exactly
-// "Task:" and gets this command's own path, which is reported. The
-// previous file is kept beside it.
 func applyPromptPolicy(cfg *config.Config, cfgPath string, now time.Time, opts promptApplyOptions) (promptPolicyApplied, error) {
 	return applyPromptPolicyFiles(cfg, cfgPath, now, opts, promptPolicyFiles{snapshot.WriteFileAtomic, replacePromptFile, prompt.RecordPolicy})
 }
@@ -174,8 +154,6 @@ func applyPromptPolicyFiles(cfg *config.Config, cfgPath string, now time.Time, o
 	if m, ok := prompt.MatchPolicy(string(raw)); ok {
 		r.Prefix = m.Prefix
 		if opts.RefreshPrefix {
-			// Only the policy part's commands are rewritten. The same prefix
-			// in the task text is the person's and is only counted.
 			r.PreviousPrefix, r.Prefix = m.Prefix, promptRefreshPrefix()
 			r.TaskOccurrences = strings.Count(m.Task, m.Prefix)
 		}
@@ -229,8 +207,6 @@ func applyPromptPolicyFiles(cfg *config.Config, cfgPath string, now time.Time, o
 	return r, nil
 }
 
-// taskAfterLine returns the trimmed text after the first line that is exactly
-// "Task:".
 func taskAfterLine(text string) (string, bool) {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	var i int

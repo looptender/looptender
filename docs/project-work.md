@@ -34,7 +34,10 @@ session discovered or read its contents.
   inside the directory during supervision. Full `prompt_goal` wakes and handoff
   briefs include the stat-verified `memoryDir`, `decisionsRecord`, and
   `loop.memory` (`work_file` / `previous_file`) pointers so the receiving agent
-  finds them on turn 1.
+  finds them on turn 1, with a line that says to read the memory index and
+  then search with `cortex recall`. That is the
+  [default delivery](cortex-recall.md#default-delivery-the-index-plus-search):
+  pointers and search, no memory content and no scope packet.
 - **Explicit one-time migration (operator-invoked only):** run
   `looptender memory migrate --from DIR [--from DIR...] [--to DIR] [--dry-run] [--conflict-policy fail|skip] [--json]`
   to consolidate files from provider-specific login directories or legacy
@@ -201,6 +204,8 @@ reads explicitly selected Markdown files offline. It supports optional fenced
 JSON provenance, asserted supersession and conflict references, with counts-only
 default output and a private handoff preview. It has no project/slug discovery
 and does not participate in canonical memory management or runtime decisions.
+Its scope packets are opt-in: no wake, handoff brief or `memory brief` attaches
+one.
 
 ## Standalone filesystem inspection (source only)
 

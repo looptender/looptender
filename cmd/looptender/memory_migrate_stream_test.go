@@ -13,9 +13,6 @@ import (
 	"time"
 )
 
-// Migrating 48 MiB of fictional notes allocates a small fraction of that:
-// files are hashed and copied through one fixed buffer, not held whole. The
-// copies match their sources byte for byte.
 func TestMemoryMigrateStreamsCopies(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -27,7 +24,7 @@ func TestMemoryMigrateStreamsCopies(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(src, "notes"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	const files, size = 6, 8 << 20 // each at the default per-file limit
+	const files, size = 6, 8 << 20
 	for i := 0; i < files; i++ {
 		p := filepath.Join(src, "notes", "fictional-"+string(rune('a'+i))+".md")
 		if err := os.WriteFile(p, []byte("# Fictional note "+string(rune('a'+i))+"\n"), 0o600); err != nil {
@@ -64,10 +61,6 @@ func TestMemoryMigrateStreamsCopies(t *testing.T) {
 	}
 }
 
-// A source that changes between the scan and its copy is refused: nothing
-// is put at the destination and no temporary file is left. Same length with
-// other bytes, a longer file, and one grown past the per-file limit are each
-// caught; an unchanged file next to them copies.
 func TestCopyMigratedFileRefusesSourceChangedAfterScan(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no-follow open is Unix-only")

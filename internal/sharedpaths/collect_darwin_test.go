@@ -139,8 +139,6 @@ func TestSharedPathsNativeNetAndOriginalInventory(t *testing.T) {
 			}
 			if e != nil {
 				t.Logf("collector refusal: %v", e)
-				// Identity context only: a matching build does not explain every
-				// collector refusal. Do not substitute PATH's checkout Git.
 				t.Logf("diagnostic /usr/bin/git --version=%.128q (at most 128 runes)", fixtureGit(t, r, "--version"))
 				t.Fatal(e)
 			}

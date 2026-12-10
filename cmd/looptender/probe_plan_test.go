@@ -16,7 +16,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// This helper is the only executable used by probe-preview execution tests.
 func TestProbePreviewHelper(t *testing.T) {
 	marker := os.Getenv("EXAMPLE_PROBE_MARKER")
 	if marker == "" {

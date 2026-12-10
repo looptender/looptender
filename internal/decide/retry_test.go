@@ -61,9 +61,6 @@ func TestDiagnosticEvidenceCannotAuthorizeRecovery(t *testing.T) {
 	}
 }
 
-// An expired retry notice is reported with Retrying false. On an errored
-// session the flag itself changes nothing: every decision equals the one made without it, so an errored
-// session gets the ordinary bounded handling and controls keep precedence.
 func TestExpiredRetrySignalUsesOrdinaryErrorHandling(t *testing.T) {
 	m := time.Minute
 	for _, tc := range []struct {
@@ -114,8 +111,6 @@ func TestExpiredRetrySignalUsesOrdinaryErrorHandling(t *testing.T) {
 	}
 }
 
-// On an active session the expired flag is equally inert: the ordinary stall
-// rules decide, and an expired retry never becomes a re-prompt or a handoff.
 func TestExpiredRetrySignalOnActiveSessionUsesStallRules(t *testing.T) {
 	h := time.Hour
 	for _, tc := range []struct {
@@ -146,12 +141,6 @@ func TestExpiredRetrySignalOnActiveSessionUsesStallRules(t *testing.T) {
 	}
 }
 
-// A retry notice on a rate-limited, errored session is honored only while a
-// retry is actually queued or no structured reset is ahead. With a reset
-// ahead and nothing queued the ordinary limit rules apply: a far reset uses a
-// healthy fallback instead of waiting hours, and a reset inside
-// wait_if_reset_within is a limit wait and is recorded as one, not as
-// "provider is retrying the turn".
 func TestRetryNoticeYieldsToFarRateLimitReset(t *testing.T) {
 	h, m := time.Hour, time.Minute
 	for _, tc := range []struct {
@@ -183,8 +172,6 @@ func TestRetryNoticeYieldsToFarRateLimitReset(t *testing.T) {
 			if d := Decide(in); d.Action != tc.action || d.Reason != tc.reason || d.LimitWait != tc.wait {
 				t.Fatalf("%+v", d)
 			}
-			// Only an errored rate limit yields. Other classes and an active
-			// session keep honoring the notice.
 			in.Obs.ErrorClass = ErrNetwork
 			if d := Decide(in); d.Reason != "provider is retrying the turn" {
 				t.Fatalf("network: %+v", d)
@@ -201,9 +188,6 @@ func TestRetryNoticeYieldsToFarRateLimitReset(t *testing.T) {
 	}
 }
 
-// Without Git tracking an active session cannot be shown to have stalled and
-// is never nudged. Once its retry notice has expired and it has stayed silent
-// for one stall interval plus every nudge interval, a person is asked.
 func TestSilentActiveSessionWithoutGitTrackingHolds(t *testing.T) {
 	patience := SilentRetryPatience(30*time.Minute, 60*time.Minute, 3)
 	if patience != 3*time.Hour+30*time.Minute {

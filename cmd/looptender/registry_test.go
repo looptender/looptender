@@ -27,8 +27,6 @@ func registryRun(t *testing.T, dir string, args ...string) (int, string, string)
 func registryConfig(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "keepgoing.yaml")
-	// A deliberately nonexistent CLI and prompt file prove discovery does not
-	// need a provider installation or read task content.
 	body := `version: 1
 loop:
   name: example-loop
@@ -50,7 +48,6 @@ func TestRegistryCLIReferencesDoNotControlLoops(t *testing.T) {
 	if err := os.Mkdir(runtime, 0700); err != nil {
 		t.Fatal(err)
 	}
-	// Deliberately opaque bytes: discovery must not load or rewrite control.
 	control := filepath.Join(runtime, "control.json")
 	original := []byte("PRIVATE-HELD-CONTROL")
 	os.WriteFile(control, original, 0600)
@@ -133,9 +130,6 @@ func TestRegistryCLIRejectsCheckoutLockAndBadInput(t *testing.T) {
 	}
 }
 
-// userConfigHome points the operating system's user configuration directory
-// at a private directory the way each platform reads it, and says where the
-// default registry then is. Windows reads APPDATA, not USERPROFILE.
 func userConfigHome(t *testing.T) (base string) {
 	t.Helper()
 	root := t.TempDir()
@@ -145,7 +139,7 @@ func userConfigHome(t *testing.T) (base string) {
 	switch runtime.GOOS {
 	case "windows":
 		t.Setenv("APPDATA", filepath.Join(root, "roaming"))
-		t.Setenv("USERPROFILE", filepath.Join(root, "profile")) // not where the registry goes
+		t.Setenv("USERPROFILE", filepath.Join(root, "profile"))
 		return filepath.Join(root, "roaming")
 	case "darwin":
 		t.Setenv("HOME", filepath.Join(root, "home"))

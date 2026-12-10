@@ -9,7 +9,6 @@ import (
 func TestBBPushConfigDefaultsAndExclusiveBinding(t *testing.T) {
 	cli := filepath.Join(t.TempDir(), "fictional-bb")
 	raw := valid + "  report:\n    format: bb-push\n    bb_push:\n      cli: " + cli + "\n      thread: thr_example123\n      project: proj_example\n      environment: env_example\n      host: host_example\n"
-	// The base fixture names its own thread; bind this explicit destination to it.
 	raw = strings.ReplaceAll(raw, "thr_example123", "t")
 	c, err := Parse([]byte(raw))
 	if err != nil {

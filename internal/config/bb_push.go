@@ -6,8 +6,6 @@ import (
 	"strings"
 )
 
-// BBPushReport explicitly pins one existing notification conversation.
-// It never configures BB channels, credentials, devices or thread preferences.
 type BBPushReport struct {
 	CLI         string `yaml:"cli"`
 	Thread      string `yaml:"thread"`

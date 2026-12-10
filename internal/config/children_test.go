@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// Lane recovery is off unless bb.children.retry_errored says otherwise, and
-// its limits have defaults and bounds.
 func TestBBChildrenLaneRecovery(t *testing.T) {
 	cfg, err := Parse([]byte(valid))
 	if err != nil || cfg.Loop.BB.Children != nil || cfg.Loop.BB.RetryErroredLanes() {
@@ -21,7 +19,7 @@ func TestBBChildrenLaneRecovery(t *testing.T) {
 	}
 	for children, want := range map[string][3]int{
 		"{}":                     {0, DefaultLanesPerCheck, DefaultLanesPerEpisode},
-		"{max_per_check: 9}":     {0, 9, DefaultLanesPerEpisode}, // limits alone do not switch it on
+		"{max_per_check: 9}":     {0, 9, DefaultLanesPerEpisode},
 		"{retry_errored: false}": {0, DefaultLanesPerCheck, DefaultLanesPerEpisode},
 		"{retry_errored: true}":  {1, 5, 20},
 		"{retry_errored: true, max_per_check: 0, max_per_episode: 0}":    {1, 5, 20},

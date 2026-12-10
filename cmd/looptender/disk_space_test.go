@@ -15,8 +15,6 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-// volume makes every reading of the state directory's volume say avail
-// bytes free of total.
 func volume(t *testing.T, avail, total uint64) {
 	t.Helper()
 	saved := diskspace.Measure
@@ -55,7 +53,6 @@ func TestDoctorAndStatusWarnOfAFillingVolume(t *testing.T) {
 			t.Fatalf("%s: %+v\n%s", diskspace.Size(c.avail), st.DiskSpace, text)
 		}
 	}
-	// Unknown where it cannot be read: said, not judged.
 	saved := diskspace.Measure
 	diskspace.Measure = func(string) (diskspace.Reading, error) { return diskspace.Reading{}, os.ErrPermission }
 	defer func() { diskspace.Measure = saved }()
@@ -69,8 +66,6 @@ func TestDoctorAndStatusWarnOfAFillingVolume(t *testing.T) {
 	}
 }
 
-// A hold a person saves on a full disk fails, says so, and leaves the old
-// control record: nothing looks held that is not.
 func TestPauseOnAFullDiskFailsAndSaysSo(t *testing.T) {
 	f := newDoctorFixture(t)
 	if err := os.MkdirAll(f.state, 0o700); err != nil {
@@ -98,9 +93,6 @@ func TestPauseOnAFullDiskFailsAndSaysSo(t *testing.T) {
 	}
 }
 
-// The hint under a filling volume says what to do now, and what happens at
-// 100 MiB, as two statements: it does not read as if free space were
-// already below 100 MiB.
 func TestDoctorLowDiskHintIsTwoStatements(t *testing.T) {
 	volume(t, 5<<30, 500<<30)
 	var r doctorReport
@@ -117,7 +109,7 @@ func TestDiskSpaceTimestampBelongsToMeasurementNotView(t *testing.T) {
 	saved := diskspace.Measure
 	t.Cleanup(func() { diskspace.Measure = saved })
 	diskspace.Measure = func(string) (diskspace.Reading, error) {
-		clock = clock.Add(10 * time.Minute) // View construction happens much later.
+		clock = clock.Add(10 * time.Minute)
 		return diskspace.Reading{Available: 60 << 20, Total: 100 << 30}, nil
 	}
 	s := describeDiskSpaceWithClock(t.TempDir(), func() time.Time { return clock })

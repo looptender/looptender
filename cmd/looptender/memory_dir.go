@@ -17,35 +17,16 @@ import (
 	"github.com/looptender/looptender/internal/userdir"
 )
 
-// A loop's project memory directory is a private folder the person owns,
-// outside every repository and outside any loop's state/config directory, where
-// coordinators across providers (Antigravity, Claude, Codex, Cursor) keep
-// shared project memory, ledgers, and handoff notes. looptender keeps only a
-// pointer (state/memory-dir.json) and what lstat says about the directory: it
-// never opens, lists, reads, copies, or writes any file inside it during
-// supervision, and never prints its path in status or reports. Only
-// `looptender memory-dir show --private` prints the path.
-
 const memoryDirLocation = "it is inside a loop's state or configuration directory, or looptender's own internal directories"
 
-// projectMemoryBaseDir returns the legacy per-user root for migrated
-// project-scoped memory directories: <userConfigDir>/<looptender|keepgoing>/project-memory.
 func projectMemoryBaseDir() (string, error) {
 	return userdir.Config("project-memory")
 }
 
-// cortexProjectsBaseDir returns the canonical per-user root for Cortex
-// projects: <userConfigDir>/<looptender|keepgoing>/projects.
 func cortexProjectsBaseDir() (string, error) {
 	return userdir.Config("projects")
 }
 
-// underProjectMemory reports whether path is either:
-//   - a subfolder or file strictly inside <userConfigDir>/<looptender|keepgoing>/project-memory/, or
-//   - <userConfigDir>/<looptender|keepgoing>/projects/<slug>/memory (or a path strictly inside it).
-//
-// It never allowlists project-memory/, projects/, projects/registry.json, or
-// projects/<slug> outside memory/.
 func underProjectMemory(path string) bool {
 	if base, err := projectMemoryBaseDir(); err == nil && control.MemoryDirStrictUnder(path, base) {
 		return true
@@ -56,23 +37,10 @@ func underProjectMemory(path string) bool {
 	return false
 }
 
-// pathInForbiddenRoots reports whether path lies inside a forbidden root.
-// ALL of userdir.Config() and userdir.State() remain forbidden by default
-// (protecting routes.yaml, admission.yaml, accounts/, loops/, registry/,
-// projects/registry.json, and any other internal config/state files), with
-// narrow allowlist exceptions for paths strictly inside
-// userdir.Config("project-memory") or userdir.Config("projects", <slug>, "memory")
-// that do not also fall inside any loop stateDir, configDir, extra forbidden
-// root, or registry directory.
 func pathInForbiddenRoots(path string, roots []string) bool {
 	return pathInForbiddenRootsExcept(path, roots, false)
 }
 
-// pathInForbiddenRootsExcept is pathInForbiddenRoots, with the shared
-// rules folder (<config>/shared/memory) also allowed when sharedRules is
-// set: only a shared rules record passes it. Only looptender's own config and state homes are dropped for such a
-// path; every loop's state and configuration directory, and every other
-// root, still refuses it.
 func pathInForbiddenRootsExcept(path string, roots []string, sharedRules bool) bool {
 	if !control.DecisionsRecordUnder(path, roots) {
 		return false
@@ -316,9 +284,6 @@ func memoryDirShow(e env, cfg *config.Config, private, asJSON bool) int {
 	return exitOK
 }
 
-// inspectLoopMemoryDirBinding reports a loop's memory-dir.json binding state
-// relative to canonicalDir without opening or reading files inside the memory
-// directory: "bound", "bound_other", "unbound", or "unavailable".
 func inspectLoopMemoryDirBinding(stateDir, canonicalDir string) string {
 	r, err := control.LoadMemoryDir(stateDir)
 	if err != nil {
@@ -333,9 +298,6 @@ func inspectLoopMemoryDirBinding(stateDir, canonicalDir string) string {
 	return "bound_other"
 }
 
-// loopMemoryDirMatchesCortex returns memoryDirOf(cfg) and whether the loop's
-// memory-dir.json pointer matches canonicalDir, strictly stat-only and without
-// returning any filesystem path.
 func loopMemoryDirMatchesCortex(cfg *config.Config, canonicalDir string) (*memoryDirView, bool) {
 	v := memoryDirOf(cfg)
 	if v == nil || canonicalDir == "" {
@@ -344,10 +306,6 @@ func loopMemoryDirMatchesCortex(cfg *config.Config, canonicalDir string) (*memor
 	return v, inspectLoopMemoryDirBinding(cfg.Loop.StateDir, canonicalDir) == "bound"
 }
 
-// bindLoopMemoryDirToCortex binds an unbound loop's memory-dir.json to
-// canonicalDir using the same control lock, caller check, path validation, and
-// control.SaveMemoryDir path as `memory-dir set`. It never clobbers a loop
-// bound to another directory.
 func bindLoopMemoryDirToCortex(cfg *config.Config, canonicalDir string) (string, error) {
 	dir := cfg.Loop.StateDir
 	held, err := lock.AcquireNamed(dir, lock.Control)

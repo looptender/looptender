@@ -23,65 +23,52 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// fallbackEdit is one resolved change to a loop's fallback setup. Nothing in
-// it has been written. A nil YAML means that file is left untouched.
 type fallbackEdit struct {
-	kind           string // fallback_handoff, fallback_remove, fallback_move or fallback_ladder
+	kind           string
 	cfg            *config.Config
 	cfgPath        string
 	fallbacksYAML  []byte
 	configYAML     []byte
-	leftovers      fallbackLeftovers  // what remove clears, as seen at the preview
-	cleanupOnly    bool               // remove: the id is already out of the file
-	comments       []string           // comment lines that go with the entry
-	rateLimitAdded bool               // handoff on: rate_limit joined other classes
-	replacedList   string             // handoff off: a custom list that is not remembered
-	lastFallback   bool               // remove: the loop's only fallback, so its fallback setup goes with it
-	order          []config.Candidate // resulting handoff order
-	removed        []string           // candidate ids removed in fallback_ladder
+	leftovers      fallbackLeftovers
+	cleanupOnly    bool
+	comments       []string
+	rateLimitAdded bool
+	replacedList   string
+	lastFallback   bool
+	order          []config.Candidate
+	removed        []string
 	rules          config.Redundancy
-	active         string // current target id
+	active         string
 	failoverOn     []string
 	wasLive        bool
-	unchanged      string // set when there is nothing to do, with the reason
-	subject        string // candidate id for remove and move
-	// recheck runs under the tick lock before anything is written; an error
-	// refuses the write.
-	recheck func() error
-	// historyFailed: a list change was saved but not recorded in the loop's
-	// incident history.
-	historyFailed bool
-	from, to      int    // 1-based positions; to is 0 for remove
-	confirm       string // the yes/no question
-	done          string // printed after a successful write
+	unchanged      string
+	subject        string
+	recheck        func() error
+	historyFailed  bool
+	from, to       int
+	confirm        string
+	done           string
 }
 
-// Success-only integration contract shared by the three commands.
 type fallbackEditReport struct {
-	SchemaVersion int    `json:"schemaVersion"`
-	Kind          string `json:"kind"`
-	Outcome       string `json:"outcome"` // preview, changed or unchanged
-	// CallerNotOwner: a dry-run preview by a caller that does not own the
-	// loop; the change itself must be made by the owner or from a terminal.
-	CallerNotOwner bool                `json:"callerNotOwner,omitempty"`
-	Loop           string              `json:"loop"`
-	Candidate      string              `json:"candidate,omitempty"`
-	From           int                 `json:"from,omitempty"`
-	To             int                 `json:"to,omitempty"`
-	Active         string              `json:"activeTarget"`
-	Order          []fallbackAddTarget `json:"order"`
-	Handoff        fallbackAddHandoff  `json:"handoff"`
-	Redundancy     fallbackAddRule     `json:"redundancy"`
-	Health         string              `json:"health,omitempty"` // deleted, none_recorded or kept
-	// Cleared lists what remove deletes or archives besides the entry:
-	// health, handoff_count and session, as seen at the preview.
-	Cleared []string `json:"cleared,omitempty"`
-	// FallbacksFileDeleted: remove took out the loop's only fallback, so the
-	// fallbacks file is deleted and loop.fallbacks is dropped.
-	FallbacksFileDeleted bool     `json:"fallbacksFileDeleted,omitempty"`
-	RateLimitAdded       bool     `json:"rateLimitAdded,omitempty"`
-	Files                []string `json:"files"`
-	Reason               string   `json:"reason,omitempty"`
+	SchemaVersion        int                 `json:"schemaVersion"`
+	Kind                 string              `json:"kind"`
+	Outcome              string              `json:"outcome"`
+	CallerNotOwner       bool                `json:"callerNotOwner,omitempty"`
+	Loop                 string              `json:"loop"`
+	Candidate            string              `json:"candidate,omitempty"`
+	From                 int                 `json:"from,omitempty"`
+	To                   int                 `json:"to,omitempty"`
+	Active               string              `json:"activeTarget"`
+	Order                []fallbackAddTarget `json:"order"`
+	Handoff              fallbackAddHandoff  `json:"handoff"`
+	Redundancy           fallbackAddRule     `json:"redundancy"`
+	Health               string              `json:"health,omitempty"`
+	Cleared              []string            `json:"cleared,omitempty"`
+	FallbacksFileDeleted bool                `json:"fallbacksFileDeleted,omitempty"`
+	RateLimitAdded       bool                `json:"rateLimitAdded,omitempty"`
+	Files                []string            `json:"files"`
+	Reason               string              `json:"reason,omitempty"`
 }
 
 const fallbackManageUsage = `Change an existing loop's fallbacks without editing YAML.
@@ -165,7 +152,6 @@ func fallbacksManage(e env, sub string, args []string, input io.Reader) int {
 	if info, err := os.Lstat(cfg.Loop.Fallbacks); err != nil || !info.Mode().IsRegular() {
 		return refuse(exitUsage, errors.New("The loop's fallbacks file is a symbolic link or not a regular file.\n  Point loop.fallbacks at the real file instead."))
 	}
-	// Advisory: the same checks run again under the tick lock before writing.
 	if ref := ownListAuthority(cfg.Loop.StateDir, os.Getenv("BB_THREAD_ID")); ref != nil {
 		return refuse(exitUsage, errors.New(ref.Text))
 	}
@@ -174,7 +160,7 @@ func fallbacksManage(e env, sub string, args []string, input io.Reader) int {
 		if !*dryRun || !onlyNotOwner(cfg) {
 			return refuse(code, err)
 		}
-		notOwner = true // a dry run writes nothing: shown, and said so
+		notOwner = true
 	}
 	var edit *fallbackEdit
 	switch sub {
@@ -278,8 +264,6 @@ func planFallbackHandoff(cfg *config.Config, on bool) (*fallbackEdit, error) {
 		p.unchanged = "Automatic handoff is already off."
 		return p, nil
 	case on:
-		// Other classes already hand off; rate limits are what this command
-		// promises, so add that class and keep the rest.
 		p.rateLimitAdded = p.wasLive
 		p.failoverOn = append(p.failoverOn, "rate_limit")
 		p.confirm, p.done = "Turn automatic handoff on?", "Automatic handoff is on for rate limits."
@@ -297,8 +281,6 @@ func planFallbackHandoff(cfg *config.Config, on bool) (*fallbackEdit, error) {
 	if err != nil {
 		return nil, errors.New("The configuration is unreadable.")
 	}
-	// Prefer changing only the list's own characters; re-emit the document
-	// only when the setting is absent or not written inline.
 	if edited, ok := setInlineFailoverOn(raw, p.failoverOn); ok {
 		p.configYAML = edited
 	} else if p.configYAML, err = editLoopYAML(raw, false, &p.failoverOn); err != nil {
@@ -311,10 +293,6 @@ func planFallbackHandoff(cfg *config.Config, on bool) (*fallbackEdit, error) {
 	return p, nil
 }
 
-// setInlineFailoverOn rewrites an inline list such as "failover_on: [a, b]"
-// in place, leaving every other byte of keepgoing.yaml, including a comment
-// after the list, exactly as it was. It reports false when the setting is
-// absent or written another way.
 func setInlineFailoverOn(raw []byte, classes []string) ([]byte, bool) {
 	v := yamlMapValue(yamlMapValue(yamlMapValue(yamlDocRoot(raw), "loop"), "errors"), "failover_on")
 	if v == nil || v.Kind != yaml.SequenceNode || v.Style&yaml.FlowStyle == 0 || v.Line < 1 || v.Column < 1 {
@@ -350,9 +328,6 @@ func fallbackEditFind(cfg *config.Config, id string) (int, error) {
 	return 0, fmt.Errorf("No fallback has the id %q. This loop has: %s.", bbLabel(id, 40), strings.Join(ids, ", "))
 }
 
-// fallbackLeftovers is what a fallback leaves in the state directory besides
-// its entry: saved check results, a count of rejected handoff messages, and
-// the session its turns resume.
 type fallbackLeftovers struct {
 	health, briefs, session bool
 }
@@ -374,7 +349,6 @@ func fallbackTargetDir(cfg *config.Config, id string) string {
 	return filepath.Join(cfg.Loop.StateDir, "targets", id)
 }
 
-// findFallbackLeftovers only looks; id must already be a safe path element.
 func findFallbackLeftovers(cfg *config.Config, id string) (fallbackLeftovers, error) {
 	var l fallbackLeftovers
 	reg, err := health.Load(cfg.Loop.StateDir)
@@ -400,8 +374,6 @@ func planFallbackRemove(cfg *config.Config, id string) (*fallbackEdit, error) {
 	}
 	at, findErr := fallbackEditFind(cfg, id)
 	if findErr != nil {
-		// A removal that was interrupted after the file was written can be
-		// finished by running it again: only the leftovers remain to clear.
 		if fallbackAddSlug(id) != id || id == state.Primary || len(id) > 64 {
 			return nil, findErr
 		}
@@ -433,10 +405,6 @@ func planFallbackRemove(cfg *config.Config, id string) (*fallbackEdit, error) {
 	return p, p.rewriteCandidates(at, 0)
 }
 
-// planRemoveLast plans the removal of a loop's only fallback. A fallbacks
-// file cannot be empty, so the whole setup goes: loop.fallbacks is dropped,
-// automatic handoff is turned off, and the fallbacks file is deleted. The
-// loop is left as it was before its first fallback was added.
 func (p *fallbackEdit) planRemoveLast() error {
 	if current := strings.Join(p.failoverOn, ", "); p.wasLive && current != "rate_limit" {
 		p.replacedList = current
@@ -465,9 +433,6 @@ func (p *fallbackEdit) planRemoveLast() error {
 	return nil
 }
 
-// dropLoopFallbacks removes the loop.fallbacks setting. When it is written
-// as a plain one-line value it deletes only that line, leaving every other
-// byte of the configuration as it was; otherwise it re-emits the document.
 func dropLoopFallbacks(raw []byte) ([]byte, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
@@ -523,21 +488,14 @@ func planFallbackMove(cfg *config.Config, id string, to int) (*fallbackEdit, err
 	return p, p.rewriteCandidates(at, to)
 }
 
-// candidateSpan is one entry's lines in the fallbacks file: the comment
-// lines directly above it, with no blank line between, and its own lines.
-// Blank lines and comments set apart by one belong to the file's layout, not
-// to an entry, and are never moved or deleted.
 type candidateSpan struct {
-	start, end int // [start, end) line indexes
-	comments   int // leading attached comment lines
+	start, end int
+	comments   int
 }
 
 func yamlComment(line string) bool { return strings.HasPrefix(strings.TrimSpace(line), "#") }
 func yamlBlank(line string) bool   { return strings.TrimSpace(line) == "" }
 
-// candidateSpans locates every entry by the positions the YAML parser
-// reports, so the edit can cut and paste whole lines and leave every other
-// byte of the file as it was.
 func candidateSpans(raw []byte) ([]string, []candidateSpan, error) {
 	l, err := listSpans(raw, "candidates", "The fallbacks file's candidates list cannot be edited line by line;\n  edit it by hand.", "The fallbacks file is not valid YAML.")
 	if err != nil {
@@ -549,9 +507,6 @@ func candidateSpans(raw []byte) ([]string, []candidateSpan, error) {
 	return l.lines, l.spans, nil
 }
 
-// rewriteCandidates removes the entry at index at, or moves it to the 1-based
-// place to, by cutting and pasting its lines. The result must parse to exactly
-// the planned order with every entry unchanged, or the edit is refused.
 func (p *fallbackEdit) rewriteCandidates(at, to int) error {
 	raw, err := os.ReadFile(p.cfg.Loop.Fallbacks)
 	if err != nil {
@@ -586,13 +541,8 @@ func (p *fallbackEdit) rewriteCandidates(at, to int) error {
 	return nil
 }
 
-// fallbackHealthSave is swapped by tests to exercise a failed health write.
 var fallbackHealthSave = func(reg *health.Registry, stateDir string) error { return reg.Save(stateDir) }
 
-// writeFallbackEdit applies the change under the tick lock with the same
-// guards as fallbacks add. Everything that depends on runtime records is
-// decided here, not from the preview: a check may have run, or the loop may
-// have handed off, while the question was on screen.
 func writeFallbackEdit(p *fallbackEdit) (int, error) {
 	l, err := lock.Acquire(p.cfg.Loop.StateDir)
 	if errors.Is(err, lock.ErrHeld) {
@@ -637,8 +587,6 @@ func writeFallbackEdit(p *fallbackEdit) (int, error) {
 		}
 	}
 	if p.lastFallback {
-		// The configuration no longer names the file, so the loop is already
-		// without fallbacks; a file left behind would only block adding one.
 		if err := os.Remove(p.cfg.Loop.Fallbacks); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return exitFailed, fmt.Errorf("the fallback was removed and automatic handoff is off, but the fallbacks file could not be deleted. Delete it by hand before adding a fallback again: %s", p.cfg.Loop.Fallbacks)
 		}
@@ -678,10 +626,6 @@ func writeFallbackEdit(p *fallbackEdit) (int, error) {
 	return exitOK, nil
 }
 
-// clearFallbackLeftovers runs under the tick lock. It deletes the id's saved
-// check results and rejected-handoff count, and moves its session directory
-// aside, so nothing recorded for a removed fallback is picked up by a later
-// one with the same id. Each step is skipped when there is nothing to clear.
 func clearFallbackLeftovers(cfg *config.Config, id string) error {
 	dir := cfg.Loop.StateDir
 	reg, err := health.Load(dir)
@@ -773,7 +717,6 @@ func (p *fallbackEdit) files() []string {
 	return out
 }
 
-// printHandoffOrder is the order table shared by add, remove and move.
 func printHandoffOrder(w io.Writer, cfg *config.Config, order []config.Candidate, active string, notes map[string]string) {
 	tw := tabwriter.NewWriter(w, 2, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "  \tID\tPROVIDER\tGROUP\tMODEL\t")
@@ -881,8 +824,6 @@ func printFallbackEdit(w io.Writer, p *fallbackEdit) {
 	fmt.Fprintln(w, "\nNothing is run: no agent, model or check.")
 }
 
-// printComments shows which comment lines travel with the entry. Comments
-// set apart by a blank line stay where they are and are not listed.
 func (p *fallbackEdit) printComments(w io.Writer, heading string) {
 	if len(p.comments) == 0 {
 		return

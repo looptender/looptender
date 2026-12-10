@@ -18,12 +18,8 @@ const (
 	bindingPrefix  = "FC3-BINDING-v1\x00"
 )
 
-// Keep protocol errors opaque: requests can contain private paths and identities.
 var errWireValue = errors.New("invalid shared paths binding value")
 
-// parseBindingValue admits lexical JSON only. Its output is NOT an admitted
-// operation: exact owned fields, field limits and relationships must be checked
-// separately before filesystem or process work. Integers stay uint64 throughout.
 func parseBindingValue(raw []byte) (any, error) {
 	if len(raw) > wireByteLimit || !utf8.Valid(raw) || !json.Valid(raw) || !scalarEscapes(raw) {
 		return nil, errWireValue
@@ -40,8 +36,6 @@ func parseBindingValue(raw []byte) (any, error) {
 	return v, nil
 }
 
-// encoding/json replaces unpaired surrogate escapes with U+FFFD. Check the
-// original, already syntactically valid JSON before that information is lost.
 func scalarEscapes(raw []byte) bool {
 	inString := false
 	for i := 0; i < len(raw); i++ {
@@ -146,8 +140,6 @@ func readBindingValue(d *json.Decoder, depth int) (any, error) {
 	return nil, errWireValue
 }
 
-// bindingBytes accepts only the representation produced by parseBindingValue.
-// In particular it never converts floats, signed integers or arbitrary structs.
 func bindingBytes(value any) ([]byte, error) {
 	e := bindingEncoder{}
 	if err := e.value(value, 1); err != nil {
@@ -216,8 +208,6 @@ func (e *bindingEncoder) value(value any, depth int) error {
 			}
 		}
 	case map[string]any:
-		// Even an empty key and null value need four encoded bytes. Bound
-		// key inventory before allocation; remaining bytes are checked on append.
 		if len(v) > wireByteLimit/4 {
 			return errWireValue
 		}
@@ -228,7 +218,7 @@ func (e *bindingEncoder) value(value any, depth int) error {
 			}
 			keys = append(keys, k)
 		}
-		sort.Strings(keys) // Go string order is unsigned UTF-8 byte order.
+		sort.Strings(keys)
 		if err := e.append("o" + strconv.Itoa(len(keys)) + ":"); err != nil {
 			return err
 		}

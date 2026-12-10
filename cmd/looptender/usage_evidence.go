@@ -1,7 +1,5 @@
 package main
 
-// This diagnostic reads an explicit local export. It never queries a provider,
-// reads transcripts, writes runtime state, or participates in supervision.
 import (
 	"bytes"
 	"encoding/json"
@@ -26,19 +24,19 @@ type usageCounters struct {
 	Reasoning *int64 `json:"reasoning"`
 }
 type usageSample struct {
-	Stream   string        `json:"stream"` // opaque lane/session key; not a transcript or path
+	Stream   string        `json:"stream"`
 	Provider string        `json:"provider"`
 	Model    string        `json:"model"`
 	Seq      int64         `json:"seq"`
 	At       time.Time     `json:"at"`
-	Counters usageCounters `json:"counters"` // cumulative; input includes cached, output includes reasoning
+	Counters usageCounters `json:"counters"`
 }
 type usageAvoided struct {
 	At          time.Time `json:"at"`
 	ID          string    `json:"id"`
 	Original    string    `json:"original"`
 	Kind        string    `json:"kind"`
-	Disposition string    `json:"disposition"` // accepted original or suppressed duplicate
+	Disposition string    `json:"disposition"`
 }
 type usagePair struct {
 	CoverageComplete   bool   `json:"coverageComplete"`
@@ -59,7 +57,7 @@ type usageExport struct {
 	From      time.Time      `json:"from"`
 	To        time.Time      `json:"to"`
 	Method    string         `json:"method"`
-	Evidence  string         `json:"evidence"` // local evidence label, never a URL/path
+	Evidence  string         `json:"evidence"`
 	Semantics string         `json:"semantics"`
 	Samples   []usageSample  `json:"samples"`
 	Actions   []usageAvoided `json:"actions"`
@@ -80,7 +78,6 @@ func loadUsageEvidence(dir, loop string, now time.Time) usageMeasurement {
 	return loadUsageEvidenceWithOpen(dir, loop, now, openUsageEvidence)
 }
 
-// The opener seam permits deterministic replacement-race fixtures.
 func loadUsageEvidenceWithOpen(dir, loop string, now time.Time, open func(string) (*os.File, error)) usageMeasurement {
 	p := filepath.Join(dir, "usage-evidence.json")
 	info, err := os.Lstat(p)
@@ -130,7 +127,6 @@ func parseUsageEvidence(raw []byte, loop string, now time.Time) usageMeasurement
 	return projectUsageEvidence(raw, loop, now, nil)
 }
 
-// Capture runs only after the complete export passes validation and display bounds.
 func projectUsageEvidence(raw []byte, loop string, now time.Time, capture func(usageExport, map[string]*usageAccum, map[string][]usageSample)) usageMeasurement {
 	bad := unavailableUsage("Usage evidence unavailable; invalid, conflicting or unsupported export.")
 	if len(raw) > usageEvidenceLimit || !usageEvidenceFields(raw) {
@@ -203,7 +199,7 @@ func projectUsageEvidence(raw []byte, loop string, now time.Time, capture func(u
 			}
 			if reset {
 				excluded++
-				a.intervals++ // withheld from complete comparison coverage
+				a.intervals++
 				continue
 			}
 			day := s.At.UTC().Format("2006-01-02") + " / " + key + " / " + s.Provider + " / " + s.Model

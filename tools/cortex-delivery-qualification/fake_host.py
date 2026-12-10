@@ -45,7 +45,7 @@ def hooks(cwd: Path, event: str, payload: dict) -> int:
 
 
 def load(cwd: Path, excludes):
-    loaded = []  # (path, type, reason, parent)
+    loaded = []
 
     def follow(path: Path, depth: int):
         if MODE == "no-imports" or depth > 4:
@@ -95,7 +95,6 @@ def claude(argv):
     if blocked and MODE != "ignore-block":
         emit({"type": "system", "subtype": "informational", "level": "warning",
               "content": "blocked " + prompt, "prompt_submit_outcome": {"kind": "blocked_by_hook"}})
-        # Like the real host, the result text repeats the refusing hook command.
         emit({"type": "result", "subtype": "success", "is_error": False, "total_cost_usd": 0,
               "usage": {"input_tokens": 0, "output_tokens": 0},
               "result": f"blocked by hook [python3 {cwd}/.claude/cxt3_hook.py]"})

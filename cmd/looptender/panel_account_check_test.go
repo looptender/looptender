@@ -134,7 +134,6 @@ func TestPanelAccountCheckCapabilityGuardsAndExecution(t *testing.T) {
 	}
 	h := &panelHandler{state: s, guard: newDockGuard(54321), page: newDockServer(54321, s, reader), changes: c}
 
-	// Capability flag only advertised when full changes (--allow-changes) are enabled.
 	for _, mode := range []string{"read_only", "controls_only", "allow_changes"} {
 		switch mode {
 		case "read_only":
@@ -157,7 +156,6 @@ func TestPanelAccountCheckCapabilityGuardsAndExecution(t *testing.T) {
 		}
 	}
 
-	// Guard checks on POST api/v1/account-checks/<id>/run.
 	for _, kind := range []string{"origin", "csrf", "controls_only", "wrong_action", "bad_step", "valid"} {
 		body := `{"action":"account_check"}`
 		step := "run"
@@ -200,7 +198,6 @@ func TestPanelAccountCheckCapabilityGuardsAndExecution(t *testing.T) {
 		t.Fatalf("account observation not saved: %+v", f.Entries[0].Last)
 	}
 
-	// Mismatched startup environment records context_changed without calling CLI.
 	c.quotaEnv = append(append([]string{}, os.Environ()...), "ANTHROPIC_API_KEY=fictional-other")
 	beforeCalls := calls
 	reply := c.runAccountCheck(e.ID)
@@ -213,10 +210,6 @@ func TestPanelAccountCheckCapabilityGuardsAndExecution(t *testing.T) {
 	}
 }
 
-// A check recorded in another environment leaves an Antigravity card with
-// attention context_changed. With the binding holding in the panel's
-// environment, the panel's check clears it without asking a CLI, and its reply
-// does not claim a login was checked.
 func TestPanelAccountCheckClearsAntigravityCheckFromElsewhere(t *testing.T) {
 	t.Setenv("BB_THREAD_ID", "thr_example_owner")
 	dir, e := accountFixture(t, "antigravity")
@@ -259,9 +252,6 @@ func TestPanelAccountCheckClearsAntigravityCheckFromElsewhere(t *testing.T) {
 	}
 }
 
-// A check that ran here but finds the selected executable gone (a CLI
-// upgrade, say) is refused, and its reply and the card both name accounts
-// update: a check or a review cannot clear it.
 func TestPanelAccountCheckNamesUpdateWhenPathsAreGone(t *testing.T) {
 	t.Setenv("BB_THREAD_ID", "thr_example_owner")
 	dir, e := accountFixture(t, "codex")

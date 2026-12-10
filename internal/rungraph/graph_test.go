@@ -27,7 +27,6 @@ func id(prefix string, n int) string { return fmt.Sprintf("%s%032x", prefix, n) 
 
 var enabled = Gate{Enabled: true}
 
-// update applies fn through the store and fails the test on any error.
 func update(t *testing.T, dir string, fn func(*Graph) (bool, error)) {
 	t.Helper()
 	if err := Update(dir, at, fn); err != nil {
@@ -60,7 +59,6 @@ func TestLegacyStateHasNoGraphAndUnchangedUpdatesCreateNone(t *testing.T) {
 	if g, availability := Load(dir); availability != Missing || g.LoopID != "" {
 		t.Fatalf("%s %#v", availability, g)
 	}
-	// A disabled or held legacy loop has no run to record.
 	for _, gate := range []Gate{{}, {Enabled: true, Paused: true}, {Enabled: true, Stop: true}, {Enabled: true, AwaitingUser: true}, {Enabled: true, PendingTransfer: true}} {
 		sync(t, dir, gate, "", 1)
 	}
@@ -84,7 +82,6 @@ func TestRunBoundariesFollowSavedControlState(t *testing.T) {
 	if !strings.HasPrefix(loop, "supervision_") || len(loop) != 44 || g.CurrentRun != id("run_", 1) || g.Runs[0].Origin != rd.Explicit || g.Runs[0].Source != SourceControl {
 		t.Fatalf("%#v", g)
 	}
-	// Holds, repeated enables and later checks keep the run.
 	for _, step := range []struct {
 		gate Gate
 		op   string
@@ -95,15 +92,12 @@ func TestRunBoundariesFollowSavedControlState(t *testing.T) {
 	if g = load(t, dir); g.LoopID != loop || g.CurrentRun != id("run_", 1) || len(g.Runs) != 1 || g.Completed {
 		t.Fatalf("a non-boundary operation changed the run: %#v", g)
 	}
-	// Completion closes it once; a boundary whose command-time write was lost
-	// is recorded by the next check with its own source.
 	sync(t, dir, Gate{Enabled: true, Completed: true}, "", 2)
 	sync(t, dir, Gate{Enabled: true, Completed: true}, "complete", 2)
 	g = load(t, dir)
 	if !g.Completed || g.Runs[0].ClosedAt.IsZero() || g.Runs[0].ClosedSource != SourceReconciled || g.CurrentRun != id("run_", 1) {
 		t.Fatalf("%#v", g)
 	}
-	// Enable does not reopen completed work; clearing completion does.
 	sync(t, dir, Gate{Enabled: true, Completed: true}, "enable", 2)
 	if g = load(t, dir); len(g.Runs) != 1 {
 		t.Fatal("enable reopened a completed run")
@@ -117,12 +111,10 @@ func TestRunBoundariesFollowSavedControlState(t *testing.T) {
 
 func TestAdoptionCompletionWithoutARunAndRoutineInvocation(t *testing.T) {
 	dir := t.TempDir()
-	// An enabled legacy loop with no hold is adopted by a later check.
 	sync(t, dir, enabled, "", 1)
 	if g := load(t, dir); g.Runs[0].Origin != rd.Adopted || g.Runs[0].Source != SourceReconciled {
 		t.Fatalf("%#v", g.Runs)
 	}
-	// A legacy loop already completed records completion without inventing a run.
 	dir = t.TempDir()
 	sync(t, dir, Gate{Enabled: true, Completed: true}, "", 1)
 	g := load(t, dir)
@@ -141,7 +133,6 @@ func TestAdoptionCompletionWithoutARunAndRoutineInvocation(t *testing.T) {
 	if status != Found || n.Type != InvocationNode || len(n.Edges) != 2 || n.Edges[0].To != id("run_", 1) || n.Edges[1].Type != EdgeRoutine || n.Edges[1].To != RoutineNodeRef(routine) {
 		t.Fatalf("%s %#v", status, n)
 	}
-	// A malformed supplied identity is refused and nothing is written.
 	before, _ := os.ReadFile(filepath.Join(dir, FileName))
 	bad := rd.RoutineRef{Source: "example-scheduler", Routine: "has space"}
 	err := Update(t.TempDir(), at, func(g *Graph) (bool, error) {
@@ -158,13 +149,11 @@ func TestRunReferenceSurvivesReconstructionAndAttemptsStayDistinct(t *testing.T)
 	sync(t, dir, enabled, "start", 1)
 	first := Attempt{ID: id("attempt_", 1), Target: "primary", Action: "wake", Mode: "auto", GoalID: goal, GoalRevision: 2, RecordedAt: at}
 	update(t, dir, func(g *Graph) (bool, error) { return true, g.Begin(first) })
-	// Everything below reads only the directory, as a new process would. The
-	// first intent has no recorded return: it stays unconfirmed.
 	g := load(t, dir)
 	if g.CurrentRun != id("run_", 1) || len(g.Attempts) != 1 || g.Attempts[0].Outcome != rd.Intent || !g.Attempts[0].ReturnedAt.IsZero() || g.Attempts[0].Run != id("run_", 1) {
 		t.Fatalf("%#v", g)
 	}
-	sync(t, dir, enabled, "", 2) // the restarted supervisor's first check
+	sync(t, dir, enabled, "", 2)
 	if err := Update(dir, at, func(g *Graph) (bool, error) { return true, g.Begin(first) }); !errors.Is(err, rd.ErrInvalid) {
 		t.Fatal("a retained attempt ID was reused after reconstruction")
 	}
@@ -192,14 +181,12 @@ func TestRunReferenceSurvivesReconstructionAndAttemptsStayDistinct(t *testing.T)
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
-	// A send intent needs an open run.
 	sync(t, dir, Gate{Enabled: true, Completed: true}, "complete", 2)
 	third := first
 	third.ID = id("attempt_", 3)
 	if err := Update(dir, at, func(g *Graph) (bool, error) { return true, g.Begin(third) }); !errors.Is(err, rd.ErrInvalid) {
 		t.Fatal("an intent was recorded for a closed run")
 	}
-	// A late return for the closed run is still recorded and reopens nothing.
 	update(t, dir, func(g *Graph) (bool, error) { return g.Finish(first.ID, rd.AdapterError, at) })
 	if g = load(t, dir); !g.Completed || g.Attempts[0].Outcome != rd.AdapterError || len(g.Runs) != 1 {
 		t.Fatalf("%#v", g)
@@ -214,7 +201,7 @@ func TestLookupResolvesRecordedReferencesDirectly(t *testing.T) {
 		for _, l := range []Link{
 			session("primary", "bb", "thr_example_a", SourceConfigured),
 			session("example-fallback", "claude", "11111111-2222-3333-4444-555555555555", SourceRunnerFile),
-			session("primary", "bb", "thr_example_a", SourceConfigured), // repeated checks add nothing
+			session("primary", "bb", "thr_example_a", SourceConfigured),
 			{Kind: rd.GoalLink, GoalID: goal, GoalRevision: 1, Source: SourceGoal, RecordedAt: at},
 			{Kind: rd.GoalLink, GoalID: goal, GoalRevision: 2, Source: SourceGoal, RecordedAt: at.Add(time.Minute)},
 		} {
@@ -242,7 +229,6 @@ func TestLookupResolvesRecordedReferencesDirectly(t *testing.T) {
 		return strings.Join(out, " ")
 	}
 	chatA, chatB := SessionRef("bb", "thr_example_a"), SessionRef("claude", "11111111-2222-3333-4444-555555555555")
-	// loop → current run → chat/session
 	loop, status := g.Lookup(g.LoopID)
 	if status != Found || loop.Type != LoopNode {
 		t.Fatal(status)
@@ -257,8 +243,6 @@ func TestLookupResolvesRecordedReferencesDirectly(t *testing.T) {
 	if got := refs(g.Follow(current, EdgeSession)); got != chatA {
 		t.Fatalf("current run sessions: %q", got)
 	}
-	// One run recorded two chats; the later run reuses the first. Each edge
-	// keeps its target alias and source, and nothing links chat to chat.
 	earlier, _ := g.Lookup(id("run_", 1))
 	if got := refs(g.Follow(earlier, EdgeSession)); got != chatA+" "+chatB {
 		t.Fatalf("earlier run sessions: %q", got)
@@ -276,7 +260,6 @@ func TestLookupResolvesRecordedReferencesDirectly(t *testing.T) {
 	if other.Source != SourceRunnerFile || other.Edges[0].Target != "example-fallback" {
 		t.Fatalf("%#v", other)
 	}
-	// run → goal revision, run → attempt → run, run → predecessor, registration → loop
 	if got := refs(g.Follow(earlier, EdgeGoalRevision)); got != GoalRevisionRef(goal, 1)+" "+GoalRevisionRef(goal, 2) {
 		t.Fatalf("goal revisions: %q", got)
 	}
@@ -294,7 +277,6 @@ func TestLookupResolvesRecordedReferencesDirectly(t *testing.T) {
 	if status != Found || registered.Registration.Source != SourceRegistered || refs(g.Follow(registered, EdgeLoop)) != g.LoopID {
 		t.Fatalf("%s %#v", status, registered)
 	}
-	// A reference that was never recorded stays explicit.
 	for _, ref := range []string{id("run_", 9), SessionRef("bb", "thr_example_z"), "loop_88888888888888888888888888888888", ""} {
 		if n, status := g.Lookup(ref); status != NotRecorded || n.Ref != "" {
 			t.Fatalf("%q: %s", ref, status)
@@ -360,18 +342,15 @@ func TestRetentionIsBoundedAndExpiryStaysExplicit(t *testing.T) {
 	if len(g.Runs) != MaxRuns || g.Dropped != (Dropped{Runs: 3, Attempts: 3, Links: 3, Unrecorded: 0}) || g.Runs[0].ID != id("run_", 3) || g.CurrentRun != id("run_", MaxRuns+2) {
 		t.Fatalf("runs=%d dropped=%#v first=%s", len(g.Runs), g.Dropped, g.Runs[0].ID)
 	}
-	// Dropped records are not recreated, and their absence is not "never recorded".
 	for _, ref := range []string{id("run_", 0), id("attempt_", 1), SessionRef("bb", "thr_example_1"), id("run_", 99)} {
 		if _, status := g.Lookup(ref); status != NotRecordedOrExpired {
 			t.Fatalf("%s: %s", ref, status)
 		}
 	}
-	// The oldest retained run still names its dropped predecessor, which does not resolve.
 	oldest, _ := g.Lookup(id("run_", 3))
 	if oldest.Run.Reopens != id("run_", 2) || len(g.Follow(oldest, EdgeReopens)) != 0 {
 		t.Fatalf("%#v", oldest.Run)
 	}
-	// One long run keeps its newest attempts and links only.
 	for n := 0; n < MaxAttempts+MaxLinks; n++ {
 		update(t, dir, func(g *Graph) (bool, error) {
 			if _, err := g.Relate(session("primary", "bb", fmt.Sprintf("thr_long_%d", n), SourceConfigured)); err != nil {
@@ -409,7 +388,6 @@ func TestStoredRecordIsPrivateVersionedAndReplaceableUnderAnOpenReader(t *testin
 	if json.Unmarshal(b, &raw) != nil || raw["schemaVersion"] != float64(SchemaVersion) || raw["attempts"] == nil || raw["links"] == nil || raw["registrations"] == nil {
 		t.Fatalf("%s", b)
 	}
-	// A reader holding the previous snapshot does not block replacement.
 	reader, err := control.OpenPrivateSnapshot(path)
 	if err != nil {
 		t.Fatal(err)
@@ -527,7 +505,6 @@ func TestUnusableRecordsStayExplicitAndAreNeverRewritten(t *testing.T) {
 			}
 		})
 	}
-	// A directory or symlink in the record's place is never followed or replaced.
 	aliased := t.TempDir()
 	if err := os.Mkdir(filepath.Join(aliased, FileName), 0o700); err != nil {
 		t.Fatal(err)
@@ -560,7 +537,6 @@ func TestConflictWithSavedControlStaysExplicitUntilRecorded(t *testing.T) {
 	if g.Conflict(enabled) != "" || g.Conflict(Gate{Enabled: true, Paused: true}) != "" {
 		t.Fatal("a hold is not a conflict")
 	}
-	// The completion was saved but its graph write was lost.
 	if got := g.Conflict(Gate{Enabled: true, Completed: true}); got != ConflictCompletionNotRecorded {
 		t.Fatal(got)
 	}
@@ -583,7 +559,6 @@ func TestNewIDAndGate(t *testing.T) {
 	}
 }
 
-// A dropped registry reference must not read as one that was never used.
 func TestDroppedRegistryReferenceIsExpiredNotUnrecorded(t *testing.T) {
 	dir := t.TempDir()
 	update(t, dir, func(g *Graph) (bool, error) { return g.Register(id("loop_", 0), SourceRegistered, at) })
@@ -603,8 +578,6 @@ func TestDroppedRegistryReferenceIsExpiredNotUnrecorded(t *testing.T) {
 	}
 }
 
-// Tokens may contain ":", so references join their parts with "/", which no
-// token can contain.
 func TestReferencesOfDifferentIdentitiesNeverCollide(t *testing.T) {
 	if SessionRef("example:a", "b") == SessionRef("example", "a:b") {
 		t.Fatal("session references collide")
@@ -657,7 +630,6 @@ func TestSkipsAreKeptOncePerRunAndBounded(t *testing.T) {
 	if len(g.Unrecorded) != MaxUnrecorded || g.Dropped.Unrecorded != 2 || len(run.Unrecorded) != MaxUnrecorded || run.Unrecorded[0].Target != "target-2" {
 		t.Fatalf("%d kept, %d dropped", len(g.Unrecorded), g.Dropped.Unrecorded)
 	}
-	// A skip leaves with its run.
 	sync(t, dir, Gate{Enabled: true, Completed: true}, "complete", 0)
 	for n := 2; n <= MaxRuns+1; n++ {
 		sync(t, dir, enabled, "resume", n)
@@ -668,8 +640,6 @@ func TestSkipsAreKeptOncePerRunAndBounded(t *testing.T) {
 	}
 }
 
-// Routine → runs → chats: one scheduler entry opens a run, triggers it again,
-// and after completion opens the next. Triggers never open or close a run.
 func TestRoutineResolvesToItsInvocationsAndRuns(t *testing.T) {
 	dir := t.TempDir()
 	nightly := func(invocation string) rd.RoutineRef {
@@ -685,17 +655,16 @@ func TestRoutineResolvesToItsInvocationsAndRuns(t *testing.T) {
 			return g.Sync(Boundary{Gate: enabled, Operation: operation, At: at, NewRunID: id("run_", run), Routine: r})
 		})
 	}
-	// A trigger with no run records nothing and creates no graph.
 	trigger(nightly("inv-0"))
 	if _, availability := Load(dir); availability != Missing {
 		t.Fatal("a trigger alone created a graph")
 	}
 	open("enable", 1, nightly("inv-1"))
-	trigger(nightly("inv-1")) // the opening invocation is already on the run
+	trigger(nightly("inv-1"))
 	trigger(nightly("inv-2"))
-	trigger(nightly("inv-2")) // a repeated trigger is one link
+	trigger(nightly("inv-2"))
 	trigger(rd.RoutineRef{Source: "example-scheduler", Routine: "hourly"})
-	trigger(rd.RoutineRef{Source: "example-scheduler", Routine: "hourly"}) // no invocation ID: indistinguishable
+	trigger(rd.RoutineRef{Source: "example-scheduler", Routine: "hourly"})
 	update(t, dir, func(g *Graph) (bool, error) {
 		return g.Relate(session("primary", "bb", "thr_example_a", SourceConfigured))
 	})
@@ -704,7 +673,7 @@ func TestRoutineResolvesToItsInvocationsAndRuns(t *testing.T) {
 		t.Fatalf("runs=%d links=%d", len(g.Runs), len(g.Links))
 	}
 	sync(t, dir, Gate{Enabled: true, Completed: true}, "complete", 0)
-	trigger(nightly("inv-3")) // after completion: related to no run, reopens nothing
+	trigger(nightly("inv-3"))
 	if g = load(t, dir); len(g.Runs) != 1 || len(g.Links) != 3 || !g.Completed {
 		t.Fatal("a trigger after completion changed the graph")
 	}
@@ -724,14 +693,12 @@ func TestRoutineResolvesToItsInvocationsAndRuns(t *testing.T) {
 	if status != Found || routine.Type != RoutineNode || routine.Source != SourceControl {
 		t.Fatalf("%s %#v", status, routine)
 	}
-	// routine → runs, each once, and → its invocations
 	if got := refs(routine, EdgeRun); got != id("run_", 1)+" "+id("run_", 2) {
 		t.Fatalf("routine runs: %q", got)
 	}
-	if got := refs(routine, EdgeInvocation); got != InvocationRef(nightly("inv-1"))+" "+InvocationRef(nightly("inv-4"))+" "+InvocationRef(nightly("inv-2")) { // opening invocations, then later triggers
+	if got := refs(routine, EdgeInvocation); got != InvocationRef(nightly("inv-1"))+" "+InvocationRef(nightly("inv-4"))+" "+InvocationRef(nightly("inv-2")) {
 		t.Fatalf("routine invocations: %q", got)
 	}
-	// run → the invocation that opened it and the triggers it saw → back to the routine
 	first, _ := g.Lookup(id("run_", 1))
 	if got := refs(first, EdgeInvocation); got != InvocationRef(nightly("inv-1"))+" "+InvocationRef(nightly("inv-2"))+" routine:example-scheduler/hourly/" {
 		t.Fatalf("run invocations: %q", got)
@@ -740,11 +707,9 @@ func TestRoutineResolvesToItsInvocationsAndRuns(t *testing.T) {
 	if invocation.Source != SourceExternal || refs(invocation, EdgeRun) != id("run_", 1) || refs(invocation, EdgeRoutine) != RoutineNodeRef(nightly("")) {
 		t.Fatalf("%#v", invocation)
 	}
-	// routine → run → chat
 	if chats := g.Follow(g.Follow(routine, EdgeRun)[0], EdgeSession); len(chats) != 1 || chats[0].Ref != SessionRef("bb", "thr_example_a") {
 		t.Fatalf("%#v", chats)
 	}
-	// A routine and an invocation never share a reference, and unknown ones stay explicit.
 	if hourly, status := g.Lookup("routine:example-scheduler/hourly"); status != Found || hourly.Type != RoutineNode || refs(hourly, EdgeInvocation) != "routine:example-scheduler/hourly/" {
 		t.Fatalf("%s %#v", status, hourly)
 	}
@@ -753,7 +718,6 @@ func TestRoutineResolvesToItsInvocationsAndRuns(t *testing.T) {
 			t.Fatalf("%s: %s", ref, status)
 		}
 	}
-	// A malformed identity is refused and nothing is written.
 	before, _ := os.ReadFile(filepath.Join(dir, FileName))
 	if err := Update(dir, at, func(g *Graph) (bool, error) {
 		return g.Trigger(rd.RoutineRef{Source: "example-scheduler", Routine: "has space"}, at)
@@ -765,8 +729,6 @@ func TestRoutineResolvesToItsInvocationsAndRuns(t *testing.T) {
 	}
 }
 
-// A scheduler that sends a new invocation ID on every check must not push
-// out an earlier run, a chat link or a goal link.
 func TestTriggersAreBoundedOnTheirOwnAndEvictNothingElse(t *testing.T) {
 	dir := t.TempDir()
 	trigger := func(n int) {
@@ -790,7 +752,7 @@ func TestTriggersAreBoundedOnTheirOwnAndEvictNothingElse(t *testing.T) {
 		g.Relate(session("primary", "bb", "thr_example_a", SourceConfigured))
 		return g.Relate(Link{Kind: rd.GoalLink, GoalID: goal, GoalRevision: 1, Source: SourceGoal, RecordedAt: at})
 	})
-	const checks = 400 // more than every link bound
+	const checks = 400
 	for n := 0; n < checks; n++ {
 		trigger(n)
 	}
@@ -802,11 +764,9 @@ func TestTriggersAreBoundedOnTheirOwnAndEvictNothingElse(t *testing.T) {
 			kept = append(kept, strings.TrimPrefix(e.To, "routine:example-scheduler/nightly/"))
 		}
 	}
-	// The first trigger and the newest seven stay; the rest are counted.
 	if strings.Join(kept, " ") != "inv-0 inv-393 inv-394 inv-395 inv-396 inv-397 inv-398 inv-399" || g.Dropped.Triggers != checks-MaxTriggersPerRun {
 		t.Fatalf("kept %v, dropped %+v", kept, g.Dropped)
 	}
-	// Nothing else moved: every run, send, chat link and goal link is still there.
 	if len(g.Runs) != 6 || len(g.Attempts) != 5 || g.Dropped.Runs != 0 || g.Dropped.Links != 0 || g.Dropped.Attempts != 0 {
 		t.Fatalf("runs=%d attempts=%d dropped=%+v", len(g.Runs), len(g.Attempts), g.Dropped)
 	}
@@ -816,12 +776,9 @@ func TestTriggersAreBoundedOnTheirOwnAndEvictNothingElse(t *testing.T) {
 			t.Fatalf("%s lost its chat or goal link", r.ID)
 		}
 	}
-	// A dropped trigger is expired, not never recorded.
 	if _, status := g.Lookup("routine:example-scheduler/nightly/inv-200"); status != NotRecordedOrExpired {
 		t.Fatal(status)
 	}
-	// When the shared link bound is reached by chat links, triggers go first
-	// and the chat links stay.
 	for n := 0; n < MaxLinks; n++ {
 		update(t, dir, func(g *Graph) (bool, error) {
 			return g.Relate(session("primary", "bb", fmt.Sprintf("thr_fill_%d", n), SourceConfigured))
@@ -851,7 +808,6 @@ func TestRegistryAddRecordsNeverEvictControlRecordsAndAreUpgraded(t *testing.T) 
 	}
 	register(1, SourceRegistered)
 	register(2, SourceRegistered)
-	// Repeated remove/add: many add-only references.
 	for n := 100; n < 100+3*MaxRegistrations; n++ {
 		register(n, SourceRegistryAdd)
 	}
@@ -860,8 +816,6 @@ func TestRegistryAddRecordsNeverEvictControlRecordsAndAreUpgraded(t *testing.T) 
 		g.Registrations[0].Source != SourceRegistered || g.Dropped.Registrations != uint64(2*MaxRegistrations+2) {
 		t.Fatalf("%d kept, first %s, dropped %d", len(g.Registrations), g.Registrations[0].ID, g.Dropped.Registrations)
 	}
-	// A control operation through an add-only reference upgrades it; a later
-	// add of a control-recorded reference changes nothing.
 	last := 100 + 3*MaxRegistrations - 1
 	register(last, SourceRegistered)
 	register(1, SourceRegistryAdd)
@@ -891,7 +845,6 @@ func TestUpdateExistingNeverCreatesARuntimeFile(t *testing.T) {
 	if err := record(); err != nil || len(load(t, dir).Registrations) != 1 {
 		t.Fatal(err)
 	}
-	// The lock file exists but the graph is gone or unusable: nothing is written.
 	path := filepath.Join(dir, FileName)
 	os.Remove(path)
 	if err := record(); err != nil {
@@ -911,13 +864,11 @@ func TestUpdateExistingNeverCreatesARuntimeFile(t *testing.T) {
 
 func key(n int) string { return fmt.Sprintf("%024x", n) }
 
-// The waiting record is one check's verified child listing for the open run.
 func TestWaitingRecordIsReplacedWholeAndBelongsToTheOpenRun(t *testing.T) {
 	dir := t.TempDir()
 	wait := func(listing string, children ...Child) error {
 		return Update(dir, at, func(g *Graph) (bool, error) { return g.Wait("primary", listing, children, at) })
 	}
-	// No run: nothing is recorded and no graph is created.
 	if err := wait(ListingComplete, Child{Key: key(1), Status: ChildActive}); err != nil {
 		t.Fatal(err)
 	}
@@ -949,7 +900,6 @@ func TestWaitingRecordIsReplacedWholeAndBelongsToTheOpenRun(t *testing.T) {
 	if status != Found || child.Type != ChildNode || len(child.Edges) != 1 || child.Edges[0].Type != EdgeBlocks || child.Edges[0].To != id("run_", 1) || child.Edges[0].Target != "primary" {
 		t.Fatalf("%s %#v", status, child)
 	}
-	// A new listing replaces the old one; a child no longer listed is not recorded.
 	if err := wait(ListingComplete, Child{Key: key(2), Status: ChildActive}); err != nil {
 		t.Fatal(err)
 	}
@@ -957,7 +907,6 @@ func TestWaitingRecordIsReplacedWholeAndBelongsToTheOpenRun(t *testing.T) {
 	if _, status := g.Lookup(ChildRef(key(1))); status != NotRecorded || len(g.Waiting.Children) != 1 {
 		t.Fatal(status)
 	}
-	// An incomplete listing stores no child and no blocked-by edge.
 	if err := wait("partial", Child{Key: key(2), Status: ChildActive}); err != nil {
 		t.Fatal(err)
 	}
@@ -966,7 +915,6 @@ func TestWaitingRecordIsReplacedWholeAndBelongsToTheOpenRun(t *testing.T) {
 	if g.Waiting.Listing != ListingIncomplete || len(g.Waiting.Children) != 0 || len(g.Follow(run, EdgeBlockedBy)) != 0 {
 		t.Fatalf("%#v", g.Waiting)
 	}
-	// Refused records leave the earlier one in place.
 	many := make([]Child, MaxChildren+1)
 	for i := range many {
 		many[i] = Child{Key: key(1000 + i), Status: ChildActive}
@@ -987,11 +935,10 @@ func TestWaitingRecordIsReplacedWholeAndBelongsToTheOpenRun(t *testing.T) {
 	if g = load(t, dir); g.Waiting.Listing != ListingIncomplete {
 		t.Fatal("a refused listing replaced the record")
 	}
-	// The record belongs to the open run: closing or reopening clears it.
 	if err := wait(ListingComplete, Child{Key: key(1), Status: ChildActive}); err != nil {
 		t.Fatal(err)
 	}
-	sync(t, dir, Gate{Enabled: true, Paused: true}, "pause", 9) // a hold keeps the run and the record
+	sync(t, dir, Gate{Enabled: true, Paused: true}, "pause", 9)
 	if g = load(t, dir); g.Waiting == nil {
 		t.Fatal("a hold cleared the waiting record")
 	}
@@ -1008,8 +955,6 @@ func TestWaitingRecordIsReplacedWholeAndBelongsToTheOpenRun(t *testing.T) {
 	}
 }
 
-// A graph written before the waiting record existed is read as it is and
-// upgraded by its next write. A version 1 file cannot carry the record.
 func TestSchemaVersionOneIsReadAndUpgraded(t *testing.T) {
 	dir := t.TempDir()
 	sync(t, dir, enabled, "start", 1)
@@ -1027,7 +972,6 @@ func TestSchemaVersionOneIsReadAndUpgraded(t *testing.T) {
 	if g.SchemaVersion != 1 || g.CurrentRun != id("run_", 1) {
 		t.Fatalf("%#v", g)
 	}
-	// An unchanged update leaves the old file alone.
 	update(t, dir, func(g *Graph) (bool, error) { return false, nil })
 	if after, _ := os.ReadFile(path); !bytes.Equal(after, old) {
 		t.Fatal("a version 1 graph was rewritten without a change")
@@ -1045,11 +989,6 @@ func TestSchemaVersionOneIsReadAndUpgraded(t *testing.T) {
 	}
 }
 
-// Version 3 adds an attempt's supervision context length. A version 3 file
-// is reported as unsupported, not corrupt, by a build that knows version 2
-// at most (as "newer schema" above checks for any later version). An older
-// file is upgraded by its next write, and one that claims a length is not
-// trusted.
 func TestSchemaVersionThreeAddsContextBytes(t *testing.T) {
 	dir := t.TempDir()
 	sync(t, dir, enabled, "start", 1)
@@ -1078,7 +1017,6 @@ func TestSchemaVersionThreeAddsContextBytes(t *testing.T) {
 		t.Fatalf("a version 4 file is %s", availability)
 	}
 
-	// A version 2 file without one is read and upgraded by its next write.
 	dir = t.TempDir()
 	sync(t, dir, enabled, "start", 1)
 	path = filepath.Join(dir, FileName)

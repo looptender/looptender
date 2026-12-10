@@ -20,9 +20,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Selection is an explicit reviewed manual invocation, not a PID discovery rule.
-// Build/start/executable image expectations must be supplied from independent
-// rollout evidence. The helper never retargets a failed selection.
 type Selection struct {
 	ConfigPath       string   `json:"configPath"`
 	StatePath        string   `json:"statePath"`
@@ -59,9 +56,6 @@ type fileEvidence struct {
 	Digest   string
 }
 
-// contextDigest binds the current operator/owner selection without publishing
-// values. It does NOT reconstruct a legacy process's historic environment or
-// authorize replacement with an inferred account/provider context.
 func currentContextDigest() string {
 	names := []string{"BB_THREAD_ID", "BB_PROJECT_ID", "BB_ENVIRONMENT_ID", "BB_CLI", "HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "LOOPTENDER_SESSION_DIR", "KEEPGOING_SESSION_DIR", "LOOPTENDER_REGISTRY_DIR", "KEEPGOING_REGISTRY_DIR", "LOOPTENDER_ROUTES_FILE", "KEEPGOING_ROUTES_FILE", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"}
 	values := make([][3]string, 0, len(names))
@@ -106,8 +100,6 @@ func snapshotPath(path string, limit int64, privateFile bool) ([]byte, fileEvide
 	return raw, fileEvidence{path, identity(&st), digest(raw)}, nil
 }
 
-// object parses structured fields only. Duplicate keys at any depth reject;
-// consumed keys additionally reject decoder-style case/Unicode aliases.
 func object(raw []byte, consumed ...string) (map[string]json.RawMessage, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
@@ -272,9 +264,6 @@ func acquireApp(ctx context.Context, sel Selection, deps appDeps) (*appGuard, er
 	}
 	g := &appGuard{selection: sel, deps: deps, dir: dir, directory: id, locks: map[string]int{}, identities: map[string]Identity{}, caller: os.Getenv("BB_THREAD_ID"), contextDigest: currentContextDigest()}
 	fail := func(e error) (*appGuard, error) { g.Close(); return nil, e }
-	// Explicitly reject the known manager marker and manager invocation. This is
-	// not a discovery guarantee for arbitrary third-party respawners: the rollout
-	// selection must independently establish manual launch ownership.
 	if !absent(dir, "service-launchd.json") || !absent(dir, "service-systemd.json") {
 		return fail(ErrUnavailable)
 	}
@@ -300,7 +289,6 @@ func acquireApp(ctx context.Context, sel Selection, deps appDeps) (*appGuard, er
 			}
 		}
 	}
-	// Daemon lock is inspected now but acquired only after native exit.
 	fd, native, e := openRecord(dir, "daemon.lock", unix.O_RDWR)
 	if e != nil {
 		return fail(e)
@@ -401,12 +389,10 @@ func (g *appGuard) Verify(ctx context.Context) (Binding, error) {
 	if after.Executable != g.selection.Executable || !reflect.DeepEqual(after.Arguments, g.selection.Arguments) {
 		return b, ErrUnavailable
 	}
-	_, image, e := snapshotPath(after.Executable, 128<<20, false)
+	_, image, e := snapshotPath(after.Executable, 256<<20, false)
 	if e != nil || image.Digest != g.selection.ExecutableDigest {
 		return b, ErrUnavailable
 	}
-	// Native source/lock/endpoint identity supplements the byte digest. Only
-	// current reviewed source snapshots are claimed, never old mapped source.
 	composite, _ := json.Marshal(struct {
 		Sources                   []fileEvidence
 		Directory                 Identity
@@ -417,8 +403,6 @@ func (g *appGuard) Verify(ctx context.Context) (Binding, error) {
 	}{sources, g.directory, g.identities, endpointBefore, image, target, bbTarget, g.contextDigest})
 	b = Binding{StateIdentity: g.directory, ConfigIdentity: sources[0].Identity, ExecutableIdentity: image.Identity, Target: target, BBTarget: bbTarget, Caller: g.caller, ContextDigest: g.contextDigest, ConfigPath: g.selection.ConfigPath, StatePath: g.selection.StatePath, SourceDigest: digest(composite), ControlDigest: ctl.Digest, ControlIdentity: ctl.Identity,
 		Owner: owner, Generation: generation, PID: snap.ProcessID, Build: snap.Version, StartedAt: g.selection.StartedAt, StateID: snap.StateID, Executable: after.Executable, ExecutableDigest: image.Digest, Arguments: append([]string(nil), after.Arguments...), Token: after.Token}
-	// Detect source/control replacement during authentication, using freshly
-	// read regular snapshots. Cooperating mutations remain excluded by guards.
 	finalSources, err := sourceEvidence(g.selection)
 	if err != nil || !reflect.DeepEqual(finalSources, sources) {
 		return Binding{}, ErrUnavailable
@@ -467,7 +451,7 @@ func (g *appGuard) Retired(ctx context.Context, b Binding) (Evidence, error) {
 		unix.Close(fd)
 		return Evidence{}, ErrUnavailable
 	}
-	g.locks["daemon.lock"] = fd // retain until all verification/publication finishes
+	g.locks["daemon.lock"] = fd
 	_, ctl, e := snapshotPath(filepath.Join(g.selection.StatePath, control.FileName), 1<<20, true)
 	if e != nil {
 		return Evidence{}, e
@@ -490,9 +474,6 @@ func (g *appGuard) Close() error {
 	return result
 }
 
-// PrepareApplication authenticates one exact manual selection under guards and
-// creates its canonical incarnation attempt. Existing/missing/spent attempts are
-// never automatically replaced. A separately retained ticket remains mandatory.
 func PrepareApplication(ctx context.Context, sel Selection) (Ticket, error) {
 	if !Supported() {
 		return Ticket{}, ErrUnavailable
@@ -519,8 +500,6 @@ func prepareApplicationWith(ctx context.Context, sel Selection, deps appDeps, h 
 	}
 	defer unix.Close(fd)
 	key := incarnationKey(b)
-	// A separate durable anchor survives removal/corruption of the attempt
-	// directory. Explicit prepare cannot manufacture a new ticket for it.
 	anchorID, e := create(fd, key+".reserved", []byte(key), h)
 	if e != nil {
 		return Ticket{}, ErrSpent
@@ -528,8 +507,6 @@ func prepareApplicationWith(ctx context.Context, sel Selection, deps appDeps, h 
 	if e = directorySync(fd, "incarnation-reservation-sync", h); e != nil {
 		return Ticket{}, e
 	}
-	// The durable anchor contents do not publish the vault name in its parent.
-	// Sync the held state directory too, including an existing partial vault.
 	if e = directorySync(g.dir, "incarnation-vault-parent-sync", h); e != nil {
 		return Ticket{}, e
 	}
@@ -541,8 +518,6 @@ func prepareApplicationWith(ctx context.Context, sel Selection, deps appDeps, h 
 	return ticket, nil
 }
 
-// RetireApplication consumes only an existing ticket. It never prepares another
-// ticket or launches a replacement. Unsupported native platforms refuse.
 func RetireApplication(ctx context.Context, t Ticket, sel Selection) error {
 	if !Supported() {
 		return ErrUnavailable

@@ -10,8 +10,6 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-// An event written while another appender holds the log's lock too long is
-// written all the same, and says the lock was not obtained.
 func TestEventWrittenWithoutTheLockSaysSo(t *testing.T) {
 	dir := t.TempDir()
 	if err := Append(dir, Event{Loop: "example-loop", Event: "daemon", Reason: "started"}); err != nil {

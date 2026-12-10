@@ -1,13 +1,7 @@
-// Package displayname selects bounded display labels from saved structured
-// metadata. Labels never identify a loop for decisions, controls or history.
 package displayname
 
 import "github.com/looptender/looptender/internal/state"
 
-// Resolve applies the shared display-name policy. The caller supplies bounded,
-// validated state records; nameErr suppresses automatic title selection when
-// display-name provenance could not be read safely. A title for another thread
-// never supplies the current name. This function performs no I/O.
 func Resolve(slug, thread string, name *state.DisplayName, nameErr error, title *state.ThreadTitle) (label, source string) {
 	label, source = slug, "slug"
 	auto := nameErr == nil && (name == nil || state.AutoDisplayNameSource(name.Source))

@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-// Exercise the actual collector defer, not merely the outer protocol's mapping.
-// Close the owned executable handle, then refuse before scratch/process creation.
 func TestSharedPathsCollectorCleanupPrecedence(t *testing.T) {
 	for _, late := range []string{"none", "cancel", "expiry"} {
 		t.Run(late, func(t *testing.T) {
@@ -69,7 +67,6 @@ func TestSharedPathsScratchCloseErrorLatch(t *testing.T) {
 	if e = s.empty("empty-dir"); e == nil || !s.cleanupFailed {
 		t.Fatal("scratch close error erased")
 	}
-	// Explicit owned cleanup; an earlier error cannot become clean settlement.
 	if e = s.cleanup(); e != nil {
 		t.Fatal(e)
 	}

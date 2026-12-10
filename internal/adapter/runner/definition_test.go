@@ -12,20 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-// exampleInterface is the documented interface of a fictional agent, the only
-// thing exampleDefinition was written from:
-//
-//	example-agent run --json [--model M] [--session ID]
-//	    Reads the prompt on standard input and prints JSON lines. The last
-//	    line of type "result" has "status" (ok, failed or needs_input),
-//	    "session", and on failure "error" with a "code" and an HTTP "status".
-//	    Exits 0 when ok, 1 when failed, 2 when it needs input.
-//	example-agent check --json [--model M]
-//	    One small request, with the same result line.
-//	example-agent limits --json
-//	    Prints {"blocked": bool, "resets_at": RFC 3339 time}.
-//
-// The codes it documents: quota_exceeded, unauthorized, overloaded.
 const exampleDefinitionYAML = `version: 1
 loop:
   name: example-loop
@@ -62,8 +48,6 @@ loop:
       capabilities: {exact_resume: true, can_be_stopped: true, structured_errors: true, structured_waiting: true}
 `
 
-// exampleAgent loads the example definition through the configuration
-// parser, as a loop would.
 func exampleAgent(t *testing.T, cli, workdir string, edit func(*config.Custom)) config.Agent {
 	t.Helper()
 	cfg, err := config.Parse([]byte(fmt.Sprintf(exampleDefinitionYAML, cli, workdir)))
@@ -91,7 +75,6 @@ func exampleResult(status, extra string) string {
 	return `{"type":"note","status":"ok"}` + "\n" + `{"type":"result","status":"` + status + `","session":"` + exampleSessionToken + `"` + extra + `}` + "\n"
 }
 
-// A defined agent is a specification like a built-in one.
 func TestDefinitionBecomesASpecification(t *testing.T) {
 	spec, set := exampleSpec(t, nil)
 	if spec.Name != "custom" || spec.Provider != "example-agent" || spec.DefaultCLI != "example-agent" || spec.Prompt != PromptStdin || spec.MaxOutput != config.DefaultCustomOutput ||
@@ -107,7 +90,6 @@ func TestDefinitionBecomesASpecification(t *testing.T) {
 	if spec.Limits == nil || spec.Probe.Command == nil || spec.Probe.Judge == nil {
 		t.Fatal("probe or limit lookup missing")
 	}
-	// It is not in the registry of built-in agents and is built per loop.
 	if _, ok := SpecFor("custom"); ok {
 		t.Fatal("a defined agent is registered as built in")
 	}
@@ -119,8 +101,6 @@ func TestDefinitionBecomesASpecification(t *testing.T) {
 	}
 }
 
-// Command lines, written out. A setting with no value takes its optional
-// group with it, and a value is always exactly one argument.
 func TestDefinitionCommandLines(t *testing.T) {
 	spec, set := exampleSpec(t, nil)
 	for _, tc := range []struct {
@@ -140,8 +120,6 @@ func TestDefinitionCommandLines(t *testing.T) {
 			t.Errorf("%s: %q", tc.name, got)
 		}
 	}
-	// The probe: the prompt is on standard input, never an argument, and the
-	// probe's own model replaces the turn's.
 	argv, stdin := spec.Probe.Command(ProbeRequest{CLI: "ignored", Model: "cheap-model", Prompt: "PROBE PROMPT"})
 	if !reflect.DeepEqual(argv, []string{"example-agent", "check", "--json", "--model", "cheap-model"}) || stdin != "PROBE PROMPT" {
 		t.Errorf("probe: %q stdin %q", argv, stdin)
@@ -150,8 +128,6 @@ func TestDefinitionCommandLines(t *testing.T) {
 		t.Errorf("probe without a model: %q", argv)
 	}
 
-	// With prompt: file the command names the private prompt file and
-	// standard input is empty.
 	spec, set = exampleSpec(t, func(c *config.Custom) {
 		c.Definition.Prompt = "file"
 		c.Definition.Start = append(c.Definition.Start, config.Arg{Parts: []string{"--prompt-file={prompt_file}"}})
@@ -171,8 +147,6 @@ func TestDefinitionCommandLines(t *testing.T) {
 	}
 }
 
-// What a finished turn means comes from exit codes and declared codes in JSON
-// fields only. Anything else, however plainly worded, is unknown.
 func TestDefinitionReadings(t *testing.T) {
 	spec, _ := exampleSpec(t, nil)
 	turn := func(out string, code int) Status {
@@ -196,20 +170,17 @@ func TestDefinitionReadings(t *testing.T) {
 		{"an undeclared code with a status the code table knows", turn(exampleResult("failed", `,"error":{"code":"internal","status":429}`), 1), exampleSessionToken, false, false, decide.ErrRateLimit},
 		{"an undeclared code", turn(exampleResult("failed", `,"error":{"code":"internal"}`), 1), exampleSessionToken, false, false, decide.ErrUnknown},
 		{"a declared exit code", turn(``, 75), "", false, false, decide.ErrNetwork},
-		// A restriction or a refusal in any field outranks what the others say.
 		{"HTTP 403 is a restriction, not a login", turn(exampleResult("failed", `,"error":{"code":"internal","status":403}`), 1), exampleSessionToken, false, false, decide.ErrRestricted},
 		{"HTTP 401 is still a login", turn(exampleResult("failed", `,"error":{"code":"internal","status":401}`), 1), exampleSessionToken, false, false, decide.ErrAuth},
 		{"a declared limit code beside HTTP 403", turn(exampleResult("failed", `,"error":{"code":"quota_exceeded","status":403}`), 1), exampleSessionToken, false, false, decide.ErrRestricted},
 		{"a declared login code beside HTTP 403", turn(exampleResult("failed", `,"error":{"code":"unauthorized","status":403}`), 1), exampleSessionToken, false, false, decide.ErrRestricted},
 		{"HTTP 403 beside a declared exit code", turn(exampleResult("failed", `,"error":{"status":403}`), 75), exampleSessionToken, false, false, decide.ErrRestricted},
-		// Prose that says what happened, in every place prose could be.
 		{"prose in the code field", turn(exampleResult("failed", `,"error":{"code":"quota exceeded: rate limit reached, try again later"}`), 1), exampleSessionToken, false, false, decide.ErrUnknown},
 		{"prose in another field", turn(exampleResult("failed", `,"message":"quota_exceeded rate_limit 429 unauthorized"`), 1), exampleSessionToken, false, false, decide.ErrUnknown},
 		{"prose that is not JSON", turn("quota_exceeded\nstatus: ok\nrate limit reached\n", 1), "", false, false, decide.ErrUnknown},
 		{"a status that is text", turn(exampleResult("failed", `,"error":{"status":"429 Too Many Requests"}`), 1), exampleSessionToken, false, false, decide.ErrUnknown},
 		{"the code under another object", turn(exampleResult("failed", `,"details":{"error":{"code":"quota_exceeded"}}`), 1), exampleSessionToken, false, false, decide.ErrUnknown},
 		{"a declared code on a line that is not the result", turn(`{"type":"note","error":{"code":"quota_exceeded"}}`+"\n"+exampleResult("failed", ""), 1), exampleSessionToken, false, false, decide.ErrUnknown},
-		// A session identity must be a token; it becomes an argument.
 		{"a session that looks like a flag", turn(`{"type":"result","status":"ok","session":"--dangerous"}`, 0), "", true, false, decide.ErrUnknown},
 		{"a session with spaces", turn(`{"type":"result","status":"ok","session":"a b"}`, 0), "", true, false, decide.ErrUnknown},
 		{"a session that is not text", turn(`{"type":"result","status":"ok","session":{"id":"x"}}`, 0), "", true, false, decide.ErrUnknown},
@@ -223,11 +194,9 @@ func TestDefinitionReadings(t *testing.T) {
 		}
 	}
 
-	// A field alone never overrides the exit record. With no exit codes in
-	// the definition, finished and waiting both need a readable exit code 0.
 	fieldOnly, _ := exampleSpec(t, func(c *config.Custom) {
 		d := &c.Definition
-		d.Finished = config.Match{ExitCodes: []int{0}, Field: "status", Equals: []string{"ok"}} // as the parser defaults a field-only rule
+		d.Finished = config.Match{ExitCodes: []int{0}, Field: "status", Equals: []string{"ok"}}
 		d.Waiting = &config.Match{ExitCodes: []int{0}, Field: "status", Equals: []string{"needs_input"}}
 	})
 	for _, tc := range []struct {
@@ -248,8 +217,6 @@ func TestDefinitionReadings(t *testing.T) {
 		}
 	}
 
-	// Undeclared means unknown: without the rules or their capabilities the
-	// same output says nothing.
 	bare, _ := exampleSpec(t, func(c *config.Custom) {
 		d := &c.Definition
 		d.Errors, d.Waiting, d.Session, d.Resume = nil, nil, nil, nil
@@ -265,7 +232,6 @@ func TestDefinitionReadings(t *testing.T) {
 		t.Errorf("inputs %s", got)
 	}
 
-	// The probe is judged by the same rules.
 	for _, tc := range []struct {
 		out   string
 		code  int
@@ -284,10 +250,6 @@ func TestDefinitionReadings(t *testing.T) {
 	}
 }
 
-// The session identity may come from a file the agent writes under its
-// working directory: one small token in a regular file.
-// A definition can declare its agent's own refusal and restriction codes.
-// Either wins over a limit reported in another field of the same result.
 func TestDefinitionDeclaredRefusalsAndRestrictions(t *testing.T) {
 	spec, _ := exampleSpec(t, func(c *config.Custom) {
 		c.Definition.Errors.Classes["content_blocked"] = "refused"
@@ -319,9 +281,6 @@ func TestDefinitionDeclaredRefusalsAndRestrictions(t *testing.T) {
 	}
 }
 
-// A declared refusal or restriction wins over a matching finished rule: a
-// turn the agent reports as finished but declined is not counted as done. Any
-// other declared code leaves a finished turn finished, as before.
 func TestDeclinedTurnIsNotFinished(t *testing.T) {
 	spec, _ := exampleSpec(t, func(c *config.Custom) {
 		c.Definition.Finished = config.Match{ExitCodes: []int{0}, Field: "status", Equals: []string{"ok"}}
@@ -379,7 +338,6 @@ func TestDefinitionSessionFile(t *testing.T) {
 			t.Errorf("%q: session %q", content[:min(len(content), 20)], got)
 		}
 	}
-	// A directory in its place is not read.
 	os.Remove(path)
 	os.Mkdir(path, 0o700)
 	if got := read(); got != "" {
@@ -387,7 +345,6 @@ func TestDefinitionSessionFile(t *testing.T) {
 	}
 }
 
-// doctor's summary of what a definition lets keepgoing do.
 func TestAbilitiesFollowTheDefinition(t *testing.T) {
 	full, _ := exampleSpec(t, nil)
 	can, cannot := full.Abilities()

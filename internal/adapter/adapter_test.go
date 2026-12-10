@@ -10,20 +10,15 @@ func TestClassifyCode(t *testing.T) {
 	cases := map[string]decide.ErrorClass{
 		"429": decide.ErrRateLimit, "rate_limit": decide.ErrRateLimit, "usage_limit": decide.ErrRateLimit,
 		"401": decide.ErrAuth, "authentication_error": decide.ErrAuth, "oauth_token_expired": decide.ErrAuth,
-		// Forbidden is a provider's decision about the account or the work,
-		// not an expired login and not a limit.
 		"403": decide.ErrRestricted, "permission_denied": decide.ErrRestricted, "permission_error": decide.ErrRestricted,
 		"forbidden": decide.ErrRestricted, "restricted": decide.ErrRestricted,
 		"oauth_org_not_allowed": decide.ErrRestricted,
-		// The model or the provider declining the turn itself.
-		"refusal": decide.ErrRefused, "refused": decide.ErrRefused, "policy": decide.ErrRefused,
+		"refusal":               decide.ErrRefused, "refused": decide.ErrRefused, "policy": decide.ErrRefused,
 		"cyberPolicy": decide.ErrRefused, "misalignmentPolicyViolation": decide.ErrRefused,
-		// Prose about a refusal must not classify.
 		"I can't help with that": decide.ErrUnknown, "policy violation": decide.ErrUnknown, "refused by policy": decide.ErrUnknown,
 		"529": decide.ErrOverloaded, "overloaded_error": decide.ErrOverloaded,
 		"ECONNRESET": decide.ErrNetwork,
 		"":           decide.ErrUnknown, "500": decide.ErrUnknown, "boom": decide.ErrUnknown,
-		// Prose must never classify, even when it contains the words.
 		"usage limit reached": decide.ErrUnknown, "Merged PR about rate limits": decide.ErrUnknown,
 	}
 	for in, want := range cases {
@@ -33,14 +28,11 @@ func TestClassifyCode(t *testing.T) {
 	}
 }
 
-// A refusal or restriction in any field outranks every other class, in any
-// order; otherwise the first known field decides, as before.
 func TestClassifyPrefersARefusalOrRestrictionInAnyField(t *testing.T) {
 	for _, tc := range []struct {
 		codes []string
 		want  decide.ErrorClass
 	}{
-		// BB's Claude Code provider reports 401 and 403 with the same category.
 		{[]string{"unauthorized", "403", "unknown"}, decide.ErrRestricted},
 		{[]string{"unauthorized", "401", "authentication_failed"}, decide.ErrAuth},
 		{[]string{"unauthorized", "", "oauth_org_not_allowed"}, decide.ErrRestricted},

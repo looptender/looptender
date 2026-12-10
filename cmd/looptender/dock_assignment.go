@@ -49,7 +49,5 @@ func dockAssignmentsOf(st *statusOut) dockAssignments {
 		}
 		text += ". Next: " + s.Coordination.NextAction
 	}
-	// Only validated local summary fields are present; private records never enter
-	// dockLoop, even when the identifier display is enabled.
 	return dockAssignments{AssignmentSummary: s, Text: text}
 }

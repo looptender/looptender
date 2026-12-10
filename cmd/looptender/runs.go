@@ -24,11 +24,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// runs is an offline projection of graph.json. It reads private records
-// without any lock, never creates a file or directory, runs no adapter or
-// provider command, and changes no control. Graph evidence is historical;
-// lock states are read-only point-in-time OS diagnostics.
-
 const (
 	runsSchemaVersion = 2
 	runsDefaultLimit  = 10
@@ -36,34 +31,28 @@ const (
 	runsLatestSends   = 3
 )
 
-// Evidence labels for a chat/session reference.
 const (
-	evidenceConfigured  = "configured"  // the open run's link for the saved active target, still matching configuration
-	evidenceObserved    = "observed"    // the open run's link for the saved active target, still matching the runner's saved resume ID
-	evidenceHistorical  = "historical"  // a closed run, another target, a superseded chat, or no saved active target to compare
-	evidenceUnavailable = "unavailable" // nothing recorded
+	evidenceConfigured  = "configured"
+	evidenceObserved    = "observed"
+	evidenceHistorical  = "historical"
+	evidenceUnavailable = "unavailable"
 )
 
-// Record availability. not_recorded means the file does not exist, which is
-// different from a default: nothing is reported in its place.
 const (
-	recordAvailable   = "available"
-	recordRecorded    = "recorded"
-	recordNotRecorded = "not_recorded"
-	recordUnavailable = "unavailable"
-	// Registration reasons when Registration is not_recorded.
+	recordAvailable        = "available"
+	recordRecorded         = "recorded"
+	recordNotRecorded      = "not_recorded"
+	recordUnavailable      = "unavailable"
 	registrationNoRunYet   = "registered_no_run_yet"
 	registrationNotInGraph = "not_recorded_in_graph"
 )
 
-// runsRefPattern is every character a recorded reference can contain. --id is
-// refused outside it, so it can be echoed without forging output lines.
 var runsRefPattern = regexp.MustCompile(`^[A-Za-z0-9._:@/-]{1,512}$`)
 
 type runsReport struct {
 	SchemaVersion int        `json:"schemaVersion"`
 	ReadAt        time.Time  `json:"readAt"`
-	View          string     `json:"view"` // loop, node or registry
+	View          string     `json:"view"`
 	Loops         []runsLoop `json:"loops"`
 	Node          *runsNode  `json:"node,omitempty"`
 	Omitted       int        `json:"omitted"`
@@ -71,31 +60,22 @@ type runsReport struct {
 }
 
 type runsLoop struct {
-	RegistrationID string `json:"registrationId,omitempty"`
-	// Registration says whether the graph has seen this registry reference
-	// used: recorded, not_recorded, or unavailable when the graph is.
-	Registration string `json:"registration,omitempty"`
-	// RegistrationReason distinguishes a loop registered before its first run
-	// (registered_no_run_yet) from one whose existing graph has not recorded
-	// the reference (not_recorded_in_graph).
-	RegistrationReason string `json:"registrationReason,omitempty"`
-	// Binding is set with a registry selector: available when the registered
-	// configuration still names this loop and runtime directory, otherwise
-	// unavailable, and then nothing is read from the registered directory.
-	Binding           string                `json:"binding,omitempty"`
-	Loop              string                `json:"loop,omitempty"`
-	Registrations     []runsRegistrationRef `json:"registrations,omitempty"`
-	Graph             runsGraph             `json:"graph"`
-	Control           runsControl           `json:"control"`
-	Conflict          string                `json:"conflict,omitempty"`
-	ActiveTarget      runsTarget            `json:"activeTarget"`
-	Current           *runsRun              `json:"current,omitempty"`
-	Recent            []runsRun             `json:"recent"`
-	OmittedRuns       int                   `json:"omittedRuns"`
-	Blocker           runsBlocker           `json:"blocker"`
-	DaemonAcquisition *runsDaemonSample     `json:"daemonAcquisition,omitempty"`
-	// CurrentDelivery is independently read loop cache, never recorded run evidence.
-	CurrentDelivery *deliveryView `json:"currentDelivery,omitempty"`
+	RegistrationID     string                `json:"registrationId,omitempty"`
+	Registration       string                `json:"registration,omitempty"`
+	RegistrationReason string                `json:"registrationReason,omitempty"`
+	Binding            string                `json:"binding,omitempty"`
+	Loop               string                `json:"loop,omitempty"`
+	Registrations      []runsRegistrationRef `json:"registrations,omitempty"`
+	Graph              runsGraph             `json:"graph"`
+	Control            runsControl           `json:"control"`
+	Conflict           string                `json:"conflict,omitempty"`
+	ActiveTarget       runsTarget            `json:"activeTarget"`
+	Current            *runsRun              `json:"current,omitempty"`
+	Recent             []runsRun             `json:"recent"`
+	OmittedRuns        int                   `json:"omittedRuns"`
+	Blocker            runsBlocker           `json:"blocker"`
+	DaemonAcquisition  *runsDaemonSample     `json:"daemonAcquisition,omitempty"`
+	CurrentDelivery    *deliveryView         `json:"currentDelivery,omitempty"`
 }
 
 type runsRegistrationRef struct {
@@ -117,8 +97,6 @@ type runsControl struct {
 	State        string `json:"state,omitempty"`
 }
 
-// The saved active target alias from state.json. It is what the last check
-// recorded, not a live observation of where the loop is running.
 type runsTarget struct {
 	Availability string `json:"availability"`
 	Alias        string `json:"alias,omitempty"`
@@ -130,22 +108,17 @@ type runsUnavailable struct {
 }
 
 type runsRun struct {
-	ID           string          `json:"id"`
-	State        string          `json:"state"` // open or completion_declared
-	Origin       rd.Origin       `json:"origin"`
-	RecordedAt   time.Time       `json:"recordedAt"`
-	Source       rungraph.Source `json:"source"`
-	ClosedAt     *time.Time      `json:"closedAt,omitempty"`
-	ClosedSource rungraph.Source `json:"closedSource,omitempty"`
-	Reopens      string          `json:"reopens,omitempty"`
-	// Invocation is the routine invocation carried by the operation that
-	// opened this run. Triggers are later invocations recorded while it was
-	// open; none of them opened, reopened or closed it.
-	Invocation      string        `json:"invocation,omitempty"`
-	Triggers        []runsTrigger `json:"triggers"`
-	OmittedTriggers int           `json:"omittedTriggers"`
-	// SessionEvidence is unavailable when Sessions is empty, otherwise the
-	// strongest label among them.
+	ID                   string           `json:"id"`
+	State                string           `json:"state"`
+	Origin               rd.Origin        `json:"origin"`
+	RecordedAt           time.Time        `json:"recordedAt"`
+	Source               rungraph.Source  `json:"source"`
+	ClosedAt             *time.Time       `json:"closedAt,omitempty"`
+	ClosedSource         rungraph.Source  `json:"closedSource,omitempty"`
+	Reopens              string           `json:"reopens,omitempty"`
+	Invocation           string           `json:"invocation,omitempty"`
+	Triggers             []runsTrigger    `json:"triggers"`
+	OmittedTriggers      int              `json:"omittedTriggers"`
 	SessionEvidence      string           `json:"sessionEvidence"`
 	Sessions             []runsSession    `json:"sessions"`
 	OmittedSessions      int              `json:"omittedSessions"`
@@ -185,22 +158,20 @@ type runsAttempts struct {
 }
 
 type runsAttempt struct {
-	ID         string     `json:"id"`
-	Run        string     `json:"run"`
-	Target     string     `json:"target"`
-	Action     string     `json:"action"`
-	Mode       string     `json:"mode"`
-	Outcome    rd.Outcome `json:"outcome"`
-	RecordedAt time.Time  `json:"recordedAt"`
-	ReturnedAt *time.Time `json:"returnedAt,omitempty"`
-	GoalRef    string     `json:"goalRef,omitempty"`
-	// Session is the one chat/session recorded for this attempt's run and
-	// target alias. It is derived from those two recorded fields.
-	Session runsAttemptSession `json:"session"`
+	ID         string             `json:"id"`
+	Run        string             `json:"run"`
+	Target     string             `json:"target"`
+	Action     string             `json:"action"`
+	Mode       string             `json:"mode"`
+	Outcome    rd.Outcome         `json:"outcome"`
+	RecordedAt time.Time          `json:"recordedAt"`
+	ReturnedAt *time.Time         `json:"returnedAt,omitempty"`
+	GoalRef    string             `json:"goalRef,omitempty"`
+	Session    runsAttemptSession `json:"session"`
 }
 
 type runsAttemptSession struct {
-	Availability string `json:"availability"` // recorded, ambiguous or unavailable
+	Availability string `json:"availability"`
 	Ref          string `json:"ref,omitempty"`
 }
 
@@ -210,26 +181,19 @@ type runsUnrecorded struct {
 }
 
 type runsNode struct {
-	Ref string `json:"ref"`
-	// Status is found, not_recorded, not_recorded_or_expired, or unavailable
-	// when the graph exists but cannot be read, or when a child reference is
-	// in a listing that is not current; Reason then says why.
-	Status       rungraph.Status `json:"status"`
-	Reason       string          `json:"reason,omitempty"`
-	Type         string          `json:"type,omitempty"`
-	RecordedAt   *time.Time      `json:"recordedAt,omitempty"`
-	Source       rungraph.Source `json:"source,omitempty"`
-	Run          *runsRun        `json:"run,omitempty"`
-	Attempt      *runsAttempt    `json:"attempt,omitempty"`
-	Edges        []runsEdge      `json:"edges"`
-	OmittedEdges int             `json:"omittedEdges"`
-	// Attempts lists, for a chat/session node, the sends recorded for it
-	// through its run and target alias. Newest first.
-	Attempts        []runsAttempt `json:"attempts,omitempty"`
-	OmittedAttempts int           `json:"omittedAttempts,omitempty"`
-	// AmbiguousAttempts counts sends in this chat's runs, for its target
-	// alias, that cannot be attributed because the alias named several chats.
-	AmbiguousAttempts int `json:"ambiguousAttempts,omitempty"`
+	Ref               string          `json:"ref"`
+	Status            rungraph.Status `json:"status"`
+	Reason            string          `json:"reason,omitempty"`
+	Type              string          `json:"type,omitempty"`
+	RecordedAt        *time.Time      `json:"recordedAt,omitempty"`
+	Source            rungraph.Source `json:"source,omitempty"`
+	Run               *runsRun        `json:"run,omitempty"`
+	Attempt           *runsAttempt    `json:"attempt,omitempty"`
+	Edges             []runsEdge      `json:"edges"`
+	OmittedEdges      int             `json:"omittedEdges"`
+	Attempts          []runsAttempt   `json:"attempts,omitempty"`
+	OmittedAttempts   int             `json:"omittedAttempts,omitempty"`
+	AmbiguousAttempts int             `json:"ambiguousAttempts,omitempty"`
 }
 
 type runsEdge struct {
@@ -238,8 +202,7 @@ type runsEdge struct {
 	Target     string          `json:"target,omitempty"`
 	Source     rungraph.Source `json:"source"`
 	RecordedAt time.Time       `json:"recordedAt"`
-	// Resolves is false when the referenced node is no longer retained.
-	Resolves bool `json:"resolves"`
+	Resolves   bool            `json:"resolves"`
 }
 
 var runsLimitations = []string{
@@ -255,10 +218,9 @@ func runsCommand(e env, args []string) int {
 	return runsCommandWithDelivery(e, args, readDeliveryStatus)
 }
 
-// The reader is per invocation: ordinary/shared run readers never collect delivery.
 func runsCommandWithDelivery(e env, args []string, deliveryReader func(*config.Config, time.Time) *deliveryView) int {
 	fs := flag.NewFlagSet("runs", flag.ContinueOnError)
-	fs.SetOutput(io.Discard) // Never echo parser or config values.
+	fs.SetOutput(io.Discard)
 	path := fs.String("c", "", configFlagHelp("configuration used to locate state_dir; --delivery also validates cached PR attribution"))
 	dir := fs.String("state-dir", "", "read this directory without loading configuration")
 	registration := fs.String("registry-id", "", "select a registered loop by its loop_ reference")
@@ -318,8 +280,6 @@ func runsCommandWithDelivery(e env, args []string, deliveryReader func(*config.C
 			e.errf("runs: registry or registration unavailable; list the registry before retrying")
 			return exitFailed
 		}
-		// Every entry of this registry may be consulted to see whether a
-		// blocking conversation is itself a registered loop.
 		allEntries, allKnown := runsEntries(regDir, "", true)
 		if *all {
 			r.View = "registry"
@@ -331,7 +291,7 @@ func runsCommandWithDelivery(e env, args []string, deliveryReader func(*config.C
 			}
 			limitRuns := *limit
 			if *all {
-				limitRuns = 0 // The registry view shows each loop's current run only.
+				limitRuns = 0
 			}
 			loop, c, bad := readRegisteredRuns(entry, allEntries, allKnown, *limit, limitRuns, *stale)
 			failed = failed || bad
@@ -351,8 +311,6 @@ func runsCommandWithDelivery(e env, args []string, deliveryReader func(*config.C
 	default:
 		c := runsContext{dir: *dir, limit: *limit, staleAfter: *stale}
 		if set["directory"] {
-			// An explicitly named registry is consulted only to see whether a
-			// blocking conversation is itself a registered loop.
 			regDir, err := registryDirectory(*directory)
 			if err != nil {
 				e.errf("runs: registry unavailable; inspect the private registry")
@@ -416,24 +374,16 @@ func runsCommandWithDelivery(e env, args []string, deliveryReader func(*config.C
 			}
 		}
 	}
-	// A missing graph, a hold or an unknown reference is a valid answer.
-	// Records that exist but cannot be read are a partial result.
 	if failed {
 		return exitFailed
 	}
 	return exitOK
 }
 
-// readRegisteredRuns reads one registered loop's runs as runs --registry-id
-// and --all do. It revalidates the binding as registered status does: if the
-// configuration now names another loop or runtime directory, the registered
-// directory's runs are not reported under this name and the context is nil.
 func readRegisteredRuns(entry registry.Entry, allEntries []registry.Entry, allKnown bool, limit, limitRuns int, stale time.Duration) (runsLoop, *runsContext, bool) {
 	return readRegisteredRunsWith(entry, allEntries, allKnown, limit, limitRuns, stale, nil)
 }
 
-// readRegisteredRunsWith is readRegisteredRuns with configurations the caller
-// has already validated for every registry entry; nil validates on demand.
 func readRegisteredRunsWith(entry registry.Entry, allEntries []registry.Entry, allKnown bool, limit, limitRuns int, stale time.Duration, validated map[string]*config.Config) (runsLoop, *runsContext, bool) {
 	var cfg *config.Config
 	var bound bool
@@ -515,43 +465,29 @@ func runsEntries(dir, id string, all bool) ([]registry.Entry, bool) {
 	return f.Entries, err == nil
 }
 
-// runsContext is one loop's read. cfg is nil with --state-dir: then nothing
-// can be compared with configuration.
 type runsContext struct {
-	dir       string
-	cfg       *config.Config
-	limit     int
-	g         rungraph.Graph
-	available rungraph.Availability
-	active    string
-	// registry is consulted only to resolve a blocking conversation to a
-	// registered loop. viaRegistry selects the registered-view display rules.
+	dir                  string
+	cfg                  *config.Config
+	limit                int
+	g                    rungraph.Graph
+	available            rungraph.Availability
+	active               string
 	registry             []registry.Entry
 	registryKnown        bool
 	viaRegistry          bool
 	selectedRegistration string
 	staleAfter           time.Duration
-	// candidateList is the registry's validated BB loops, built once.
-	candidateList    []runsCandidate
-	candidatesLoaded bool
-	// validated, when not nil, holds every registry entry's configuration
-	// already validated by the caller (nil for an entry that did not
-	// validate), so a read of many loops loads each configuration once.
-	validated map[string]*config.Config
-	// waiting is the one blocker answer every view of this loop uses.
-	waiting runsBlocker
+	candidateList        []runsCandidate
+	candidatesLoaded     bool
+	validated            map[string]*config.Config
+	waiting              runsBlocker
 }
 
-// absent reports whether a record file does not exist, without creating or
-// following anything.
 func absent(dir, name string) bool {
 	_, err := snapshot.Lstat(filepath.Join(dir, name))
 	return errors.Is(err, os.ErrNotExist)
 }
 
-// readLoop reads one state directory. Each file is an independent snapshot;
-// none is locked and none is created. A file that does not exist is reported
-// as not_recorded, never as the default it would be read as.
 func (c *runsContext) readLoop(limitRuns int) (runsLoop, bool) {
 	loop := runsLoop{Recent: []runsRun{}}
 	c.g, c.available = rungraph.Load(c.dir)
@@ -608,12 +544,6 @@ func (c *runsContext) readLoop(limitRuns int) (runsLoop, bool) {
 	return loop, failed
 }
 
-// current reports whether a session link still names the chat its target
-// alias resolves to now. A headless link is compared with the runner's saved
-// resume ID on disk. A configured link is compared with the loaded
-// configuration; without one (--state-dir) it counts only when it is the
-// alias's single chat in the run, because nothing says which of several is
-// in use.
 func (c *runsContext) current(run rungraph.Node, e rungraph.Edge) bool {
 	_, id, _ := strings.Cut(strings.TrimPrefix(e.To, "session:"), "/")
 	if e.Source == rungraph.SourceRunnerFile {
@@ -621,8 +551,6 @@ func (c *runsContext) current(run rungraph.Node, e rungraph.Edge) bool {
 		return err == nil && saved != "" && saved == id
 	}
 	if e.Source == rungraph.SourceCreated {
-		// A thread keepgoing created for a handoff: current while it is the
-		// one on record for that fallback.
 		st, err := state.Load(c.dir)
 		return err == nil && st.CreatedThreadFor(e.Target) == id
 	}
@@ -668,7 +596,6 @@ func (c *runsContext) projectRun(id string) runsRun {
 					evidence = evidenceObserved
 				}
 			}
-			// The strongest label covers every session, shown or not.
 			if rank[evidence] > rank[out.SessionEvidence] {
 				out.SessionEvidence = evidence
 			}
@@ -688,7 +615,6 @@ func (c *runsContext) projectRun(id string) runsRun {
 		case rungraph.EdgeAttempt:
 			attempts = append(attempts, e.To)
 		case rungraph.EdgeInvocation:
-			// The run's own opening invocation is always its first such edge.
 			if r.Routine != nil && out.Invocation == "" {
 				out.Invocation = e.To
 				continue
@@ -732,8 +658,6 @@ func projectAttempt(g *rungraph.Graph, a rungraph.Attempt) runsAttempt {
 			continue
 		}
 		if out.Session.Ref != "" && out.Session.Ref != e.To {
-			// The alias named more than one chat during this run, so the
-			// recorded fields cannot say which one this send went to.
 			out.Session = runsAttemptSession{Availability: "ambiguous"}
 			break
 		}
@@ -742,10 +666,6 @@ func projectAttempt(g *rungraph.Graph, a rungraph.Attempt) runsAttempt {
 	return out
 }
 
-// readNode resolves one exact reference. Nothing is searched or inferred. A
-// graph that exists but cannot be read answers unavailable, because the
-// reference may be in it; only a readable or absent graph can answer
-// not_recorded.
 func (c *runsContext) readNode(ref string) *runsNode {
 	out := &runsNode{Ref: ref, Edges: []runsEdge{}}
 	if c.available == rungraph.Unsupported || c.available == rungraph.Corrupt {
@@ -773,9 +693,6 @@ func (c *runsContext) readNode(ref string) *runsNode {
 		at := n.RecordedAt
 		out.RecordedAt = &at
 	}
-	// Child edges follow the loop view's answer. A listing that is not
-	// current there is not followable here, and a child that is listed but
-	// does not hold the run is not presented as blocking it.
 	show, holds := c.waiting.childEdges()
 	if n.Type == rungraph.ChildNode && !show {
 		return &runsNode{Ref: ref, Status: recordUnavailable, Reason: c.waiting.Reason, Edges: []runsEdge{}}
@@ -804,9 +721,6 @@ func (c *runsContext) readNode(ref string) *runsNode {
 		a := projectAttempt(g, *n.Attempt)
 		out.Attempt = &a
 	case rungraph.SessionNode:
-		// Back from a chat to the sends recorded for it. A send belongs here
-		// when this is the only chat its run recorded for its target alias.
-		// Sends for an alias that named several chats are counted, not guessed.
 		linked := map[[2]string]bool{}
 		for _, e := range n.Edges {
 			if e.Type == rungraph.EdgeRun {
@@ -830,9 +744,6 @@ func (c *runsContext) readNode(ref string) *runsNode {
 	return out
 }
 
-// runsSafe keeps recorded strings from forging terminal output. Recorded
-// references are already printable; target aliases come from configuration
-// and a hand-edited record could hold anything.
 func runsSafe(s string) string {
 	return strings.Map(func(r rune) rune {
 		if r < 0x21 || r > 0x7e {

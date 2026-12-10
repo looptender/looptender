@@ -21,22 +21,12 @@ import (
 	"github.com/looptender/looptender/internal/testexec"
 )
 
-// TestScenarioIncidentAdoptsInstalledBuild is the incident under a real
-// background daemon started through a `current` link, with a new build
-// installed (the link moved) just before the handoff check, and two child
-// moves failing in that check. The daemon hands off, ownership follows, and
-// at the safe point after the check it moves to the new build with the
-// followed owner, as the same process; the new build finishes the child
-// moves. A build that declares an older state format is then refused, and
-// the daemon carries on. The daemon runs on the wall clock, so the world's
-// clock follows it.
 func TestScenarioIncidentAdoptsInstalledBuild(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs a background daemon on the wall clock")
 	}
 	t.Parallel()
 	w := NewWorld(t, time.Now())
-	// The daemon runs stand-ins of its own between the harness's steps.
 	w.AllowSignalExits = true
 	w.Init(incidentEvents...)
 	w.Fallbacks(fallbacksFile(codexNewThreadFallback), func(l map[string]any) {
@@ -44,7 +34,6 @@ func TestScenarioIncidentAdoptsInstalledBuild(t *testing.T) {
 		errs, _ := l["errors"].(map[string]any)
 		errs["failover_on"] = []string{"rate_limit"}
 		l["probe"] = map[string]any{"cli": w.BinPath("claude")}
-		// Checks run when the test changes control.json, not on a timer.
 		l["daemon"] = map[string]any{"interval": "1h", "control_poll": "200ms"}
 	})
 	install, launch := adoptionBuilds(t)
@@ -54,8 +43,6 @@ func TestScenarioIncidentAdoptsInstalledBuild(t *testing.T) {
 	s := checked("daemon: first check", nil)
 	w.Check(s, "first wake, owned by the coordinator", all(sentExactly(s, Send{Kind: "tell", Thread: primaryThread, Mode: "auto"}), ownerIs(w, primaryThread, 1)))
 
-	// A new build is installed; the coordinator's lanes run and it reaches
-	// its limit; the first two parent changes fail.
 	install("b")
 	startLanes(w)
 	if err := os.WriteFile(filepath.Join(w.world, "fail.update"), []byte("2"), 0o600); err != nil {
@@ -69,9 +56,6 @@ func TestScenarioIncidentAdoptsInstalledBuild(t *testing.T) {
 	})
 	o, reason := adoption()
 	if o == "refused" && strings.Contains(reason, "a directory of the launch path") {
-		// The install tree is beside this package's sources, not in the
-		// shared temporary directory, so a CI checkout passes the check. In
-		// CI a refusal fails the test: the regression must run there.
 		if os.Getenv("CI") != "" {
 			t.Fatalf("the daemon refused the fixture's directories in CI, so the adoption regression did not run: %s", reason)
 		}
@@ -84,11 +68,6 @@ func TestScenarioIncidentAdoptsInstalledBuild(t *testing.T) {
 	snap, err := daemoninfo.Query(context.Background(), stateDir)
 	w.Check(s, "the same process supervises", check(err == nil && snap.ProcessID == started, "daemon %+v %v, started %d", snap, err, started))
 
-	// The new build finishes the moves the old one could not make. The
-	// daemon runs its next check by itself (control.json changed with the
-	// owner), so the test waits for the moves to be on record, nudging it,
-	// before it records the step: a step read in the middle of a check sees
-	// some moves and not others.
 	moved := func() bool {
 		var moves []Move
 		readLines(t, filepath.Join(w.world, "moves.jsonl"), &moves)
@@ -106,7 +85,6 @@ func TestScenarioIncidentAdoptsInstalledBuild(t *testing.T) {
 	s = checked("daemon: next check on the new build", nil)
 	converged(w, s)
 
-	// A build that declares an older state format is never switched to.
 	install("older")
 	nudge()
 	s = checked("daemon: an older build installed", func() bool { o, _ := adoption(); return o == "refused" })
@@ -123,7 +101,6 @@ func TestScenarioIncidentAdoptsInstalledBuild(t *testing.T) {
 	oldThreadRefused(w)
 }
 
-// goTool is the go command that built this test, or a skip.
 func goTool(t *testing.T) string {
 	t.Helper()
 	if p, err := exec.LookPath("go"); err == nil {
@@ -139,12 +116,6 @@ func goTool(t *testing.T) string {
 	return p
 }
 
-// adoptionBuilds installs the builds a daemon scenario switches between,
-// beside this package's sources: "a" (a copy of the suite's build), "b"
-// (the same source with another version label, so different contents) and
-// "older" (a script that speaks the handover and declares an older state
-// format). install moves the `current` link; launch is the path the daemon
-// is started by, through that link.
 func adoptionBuilds(t *testing.T) (install func(label string), launch string) {
 	t.Helper()
 	dir := adoptFixtureDir(t)
@@ -159,9 +130,6 @@ func adoptionBuilds(t *testing.T) (install func(label string), launch string) {
 			t.Fatal(err)
 		}
 	}
-	// The running build is a copy of the suite's; the new one is the same
-	// source with another version label, so its contents differ. Each is
-	// run once before the daemon can, so no step is the first to run it.
 	for _, label := range []string{"a", "b"} {
 		dst := filepath.Join(dir, "builds", label, "looptender")
 		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
@@ -186,8 +154,6 @@ func adoptionBuilds(t *testing.T) (install func(label string), launch string) {
 			t.Fatal(err)
 		}
 	}
-	// Speaks the handover, accepts the configuration, and declares a state
-	// format older than any this build reads.
 	older := filepath.Join(dir, "builds", "older", "looptender")
 	if err := os.MkdirAll(filepath.Dir(older), 0o700); err != nil {
 		t.Fatal(err)
@@ -205,22 +171,15 @@ func adoptionBuilds(t *testing.T) (install func(label string), launch string) {
 	return install, launch
 }
 
-// daemonRun is a background daemon started for a world, with what the
-// scenario needs to step it.
 type daemonRun struct {
 	stateDir string
 	pid      int
 	checks   int
-	// checked waits for the daemon's next recorded check (and more, when
-	// given), then records the step at the wall clock.
-	checked func(label string, more func() bool) *Step
-	// nudge starts the daemon's next pass: a changed control.json does.
+	checked  func(label string, more func() bool) *Step
 	nudge    func()
 	adoption func() (outcome, reason string)
 }
 
-// startDaemon starts a background daemon for the world's loop through
-// launch, from the coordinator's thread, and kills it at the end.
 func startDaemon(t *testing.T, w *World, launch string) *daemonRun {
 	t.Helper()
 	stateDir := w.runtimeDir()
@@ -239,8 +198,6 @@ func startDaemon(t *testing.T, w *World, launch string) *daemonRun {
 		t.Fatalf("start: %v %s", err, out)
 	}
 	d := &daemonRun{stateDir: stateDir, pid: started.PID}
-	// A background daemon's own output goes to the null device; what it
-	// did is in its records. A failure prints them.
 	t.Cleanup(func() {
 		if !t.Failed() {
 			return
@@ -251,8 +208,6 @@ func startDaemon(t *testing.T, w *World, launch string) *daemonRun {
 		}
 	})
 
-	// checked waits for the daemon's next recorded check after the given
-	// number of checks, then records the step at the wall clock.
 	d.checked = func(label string, more func() bool) *Step {
 		t.Helper()
 		deadline := time.Now().Add(30 * time.Second)
@@ -271,7 +226,6 @@ func startDaemon(t *testing.T, w *World, launch string) *daemonRun {
 		w.At(time.Now().UTC())
 		return w.record(label, Result{}, nil)
 	}
-	// nudge starts the daemon's next pass: a changed control.json does.
 	d.nudge = func() {
 		now := time.Now()
 		if err := os.Chtimes(filepath.Join(stateDir, "control.json"), now, now); err != nil {
@@ -290,7 +244,6 @@ func startDaemon(t *testing.T, w *World, launch string) *daemonRun {
 	return d
 }
 
-// countTicks counts the checks recorded in runs.jsonl.
 func countTicks(stateDir string) int {
 	b, err := os.ReadFile(filepath.Join(stateDir, state.LogName))
 	if err != nil {
@@ -299,10 +252,6 @@ func countTicks(stateDir string) int {
 	return strings.Count(string(b), `"event":"tick"`)
 }
 
-// adoptFixtureDir is a directory the daemon's directory checks accept: the
-// build's link chain must pass through directories only this user can
-// write, which a shared temporary directory (sticky, world-writable) is
-// not. One beside this package's sources is used, and removed afterwards.
 func adoptFixtureDir(t *testing.T) string {
 	t.Helper()
 	d, err := os.MkdirTemp(".", ".adopt-fixture-")
@@ -320,12 +269,6 @@ func adoptFixtureDir(t *testing.T) string {
 	return abs
 }
 
-// stopBackgroundDaemon stops a detached background daemon (PID and its process
-// group, PGID == pid) and waits until every process in the group exits and
-// the daemon/tick locks are released before t.TempDir() cleanup runs.
-// proc.Wait() alone cannot wait on a process started via `start --background`
-// because the `start` helper exits and the OS reparents the daemon (Wait
-// immediately returns ECHILD).
 func stopBackgroundDaemon(t *testing.T, pid int, stateDir string) {
 	t.Helper()
 	if pid <= 1 || pid == os.Getpid() || pid == syscall.Getpgrp() {
@@ -341,9 +284,6 @@ func stopBackgroundDaemon(t *testing.T, pid int, stateDir string) {
 		}
 	}
 	groupAlive := func() bool {
-		// Signal/probe only the detached process group (-pid), never raw pid,
-		// so PID reuse after exit cannot touch an unrelated process; ESRCH and
-		// EPERM both indicate our process group is gone.
 		return syscall.Kill(-pid, 0) == nil
 	}
 	locksHeld := func() bool {
@@ -384,7 +324,6 @@ func stopBackgroundDaemon(t *testing.T, pid int, stateDir string) {
 }
 
 func TestStopBackgroundDaemonReapsGroupBeforeTempDir(t *testing.T) {
-	// Guards against invalid/self/own-pgrp targets must return without signaling.
 	stopBackgroundDaemon(t, 1, "")
 	stopBackgroundDaemon(t, os.Getpid(), "")
 	stopBackgroundDaemon(t, syscall.Getpgrp(), "")
@@ -397,8 +336,6 @@ func TestStopBackgroundDaemonReapsGroupBeforeTempDir(t *testing.T) {
 			t.Fatal(err)
 		}
 		pidFile := filepath.Join(root, "leader.pid")
-		// Detached session leader + child process ignoring SIGTERM while creating
-		// files inside TempDir, mimicking an active daemon pass/child on cleanup.
 		script := filepath.Join(root, "daemon.sh")
 		body := "#!/bin/sh\n" +
 			"trap '' TERM\n" +

@@ -69,8 +69,6 @@ func TestDeliveryWarningSurvivesHeldChecksAndFreshStatus(t *testing.T) {
 			if command == "complete" {
 				f.run("complete")
 			}
-			// Each run reloads config/control/state. Status also works from a copied
-			// ledger alone; no in-memory sender state or provider log is required.
 			code, out, errs = f.run("status", "--json")
 			if code != 0 {
 				t.Fatalf("%s %s", out, errs)
@@ -129,7 +127,6 @@ func TestNotificationStatusUnavailableAndSetupFailure(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "delivery history unavailable") || !strings.Contains(out, "awaiting user") {
 		t.Fatalf("%d %s %s", code, out, errs)
 	}
-	// Diagnostic storage failure must not undo an already-saved hold or send twice.
 	subscribeCompletion(t, f)
 	t.Setenv("KEEPGOING_WEBHOOK_SECRET", secret)
 	if code, _, errs = f.run("complete"); code != 0 || !strings.Contains(errs, "delivery history unavailable") {
@@ -143,9 +140,6 @@ func TestNotificationStatusUnavailableAndSetupFailure(t *testing.T) {
 		t.Fatal("corrupt ledger caused replay")
 	}
 	ctl, err := control.Load(cfg.Loop.StateDir)
-	// Completion is saved despite the diagnostic failure, and it ends the
-	// wait on a person. The report of that wait was never delivered, so its
-	// note must survive the completion.
 	if err != nil || !ctl.Completed || ctl.AwaitingUser || ctl.OpenQuestion == nil {
 		t.Fatal("diagnostic failure lost the completion, or the open question", ctl)
 	}

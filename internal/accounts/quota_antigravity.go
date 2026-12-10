@@ -8,9 +8,6 @@ import (
 	"time"
 )
 
-// Separate cache so Claude/Codex readers never see Antigravity evidence and a
-// refresh cannot overwrite their files. Retrieval timestamps are not claimed as
-// provider observation times.
 const AntigravityQuotaName = "antigravity-subscription-quota.json"
 const AntigravityQuotaSource = "agy:/usage"
 

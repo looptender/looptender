@@ -1,7 +1,5 @@
 package main
 
-// A freeze is an incompatible, evidence-preserving restrictive record, not a
-// repaired control.File. Old struct decoders reject its top-level array.
 import (
 	"bytes"
 	"crypto/rand"
@@ -58,7 +56,6 @@ func readFreezeSnapshot(dir string) (freezeSnapshot, error) {
 	if err != nil {
 		return s, errFreezeUnavailable
 	}
-	// Keep the caller's path too: later checks must catch replaced aliases.
 	s.directory = resolved
 	s.path = filepath.Join(abs, control.FileName)
 	s.dir, err = os.Stat(abs)
@@ -108,28 +105,23 @@ func parseControlFreeze(raw []byte, directory, directoryID, source string) error
 	if _, err := hex.DecodeString(r.Incident); err != nil {
 		return errFreezeUnavailable
 	}
-	// Never accept a nested or damaged envelope as original evidence.
 	if bytes.HasPrefix(bytes.TrimSpace(r.Raw), []byte("[")) {
 		return errFreezeUnavailable
 	}
 	return nil
 }
 
-// pauseDamagedControl intercepts only malformed content or a reserved array.
-// Healthy records keep the ordinary control/history path and its exact errors.
 func pauseDamagedControl(e env, cfg *config.Config) (bool, int) {
-	// Refuse unsafe file kinds before the ordinary loader can follow or block.
 	info, err := os.Lstat(filepath.Join(cfg.Loop.StateDir, control.FileName))
 	if errors.Is(err, os.ErrNotExist) {
 		return false, 0
-	} // existing missing-control semantics
+	}
 	if err != nil || !info.Mode().IsRegular() {
 		e.errf("control.json unreadable or not a regular file; pause unavailable")
 		return true, exitFailed
 	}
 	s, err := readFreezeSnapshot(cfg.Loop.StateDir)
 	if err != nil {
-		// Do not hand a raced path to an ordinary loader after a failed safe read.
 		e.errf("control.json safe read unavailable; pause not acknowledged")
 		return true, exitFailed
 	}
@@ -144,8 +136,6 @@ func pauseDamagedControl(e env, cfg *config.Config) (bool, int) {
 	return pauseDamagedSnapshot(e, cfg, s, array)
 }
 
-// The preflight snapshot is deliberately retained across lock acquisition: a
-// changed or replaced record must be retried, even if it is now readable.
 func pauseDamagedSnapshot(e env, cfg *config.Config, s freezeSnapshot, array bool) (bool, int) {
 	fail := func(err error) (bool, int) { e.errf("%v", err); return true, exitFailed }
 	if !freezeSupported() {
@@ -179,7 +169,6 @@ func pauseDamagedSnapshot(e env, cfg *config.Config, s freezeSnapshot, array boo
 		if err := parseControlFreeze(s.raw, s.directory, freezeNativeID(s.dir), source); err != nil {
 			return fail(err)
 		}
-		// A previous rename may have succeeded with uncertain directory durability.
 		if err := syncFreezeDirectory(s.directory); err != nil {
 			return fail(errFreezeUnavailable)
 		}
@@ -208,7 +197,6 @@ func pauseDamagedSnapshot(e env, cfg *config.Config, s freezeSnapshot, array boo
 	return true, exitOK
 }
 
-// Hooks are values passed by fixtures, never mutable production globals.
 type freezePublication struct {
 	write   func(*os.File, []byte) (int, error)
 	sync    func(*os.File) error
@@ -241,7 +229,6 @@ func publishControlFreezeWith(path string, wire []byte, verify func() error, ops
 	if ops.replace(name, path) != nil {
 		return errFreezeUnavailable
 	}
-	// Never restore the old record after publication, even on an uncertain sync.
 	if ops.syncDir(filepath.Dir(path)) != nil {
 		return errFreezeUnavailable
 	}
@@ -255,8 +242,6 @@ func validateOrdinaryPauseRecord(raw []byte) error {
 	return nil
 }
 
-// Do not normalize unsupported valid JSON while classifying malformed input.
-// This checks encoding shape only; it never reconstructs ownership or holds.
 func ordinaryPauseRecord(raw []byte) bool {
 	if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
 		return false
@@ -271,8 +256,6 @@ func ordinaryPauseRecord(raw []byte) bool {
 	return control.ExactJSONShape(d, reflect.TypeOf(control.File{}))
 }
 
-// Read-only guidance: reserved arrays are never a normal control.File. A
-// malformed or wrong-binding array is unsupported, not a confirmed freeze.
 func controlFreezeDiagnostic(cfg *config.Config) (string, string) {
 	s, err := readFreezeSnapshot(cfg.Loop.StateDir)
 	if err != nil || !bytes.HasPrefix(bytes.TrimSpace(s.raw), []byte("[")) {

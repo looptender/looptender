@@ -28,7 +28,7 @@ import (
 )
 
 type initOptions struct {
-	configureCreation                                    func(*initCreation) // per-call test seam; normal init supplies nil
+	configureCreation                                    func(*initCreation)
 	memoryWork, memoryID, memoryPrevious, memoryOriginal string
 	noMemory                                             bool
 	memoryInheritedFrom                                  string
@@ -37,61 +37,51 @@ type initOptions struct {
 	noProgressTimeout                                    time.Duration
 	maxSends                                             int64
 	name, project, directory, task, taskFile             string
-	displayName                                          string                // --display-name: the line of work's name every list shows
-	succeeds                                             string                // --succeeds: the configuration of the loop this one continues
-	reviewCarry                                          *reviewLevelCarryPlan // the earlier loop's review level, as carried (init_review_level.go)
-	// The decisions record (init_decisions.go): --decisions-record names
-	// a file, --create-decisions-record creates it empty, and
-	// --no-decisions-record declines one inherited through --succeeds.
-	decisionsPath                                  string
-	createDecisions, noDecisions                   bool
-	decisions                                      *initDecisionsPlan
-	memoryDirPath                                  string
-	noMemoryDir                                    bool
-	memoryDir                                      *initMemoryDirPlan
-	feedbackRecords                                *initFeedbackRecordsPlan
-	succeedsVia                                    string // --succeeds-via: the declaration was asked through the BB plugin (via.go)
-	acceptPredecessorHold                          bool   // --accept-predecessor-hold: a person continues it despite a succession hold
-	predecessorLocked                              bool   // the --succeeds loop's tick and control locks are held for the record
-	deadline                                       string
-	agent, thread, provider, account, group, model string
-	modelPolicyPath                                string          // --model-policy: a file holding the loop.model_policy section
-	noModelPolicy                                  bool            // --no-model-policy: decline the --succeeds loop's policy
-	modelPolicyFrom                                string          // the loop whose policy was carried over, "" for none
-	routes                                         string          // standard or own; "" is own
-	accountID                                      string          // --account: a catalog entry the person names for the first route
-	accountEntry                                   *accounts.Entry // the entry named or picked; nil for none
-	fallbacks                                      []initFallback
-	// newThread is the takeover fallback asked for (Provider "none" when
-	// declined); offer is a usable provider found when none was asked for.
-	newThread newThreadChoice
-	offer     *newThreadOffer
-	// detectTakeover lets a script ask which provider is usable; without
-	// it, a script's init runs no bb command, as before.
-	detectTakeover                               bool
-	stall, wake, backoff, interval               time.Duration
-	nudges, reprompts, probeCap                  int
-	nonInteractive, dryRun, withGoal, allowShare bool
-	noIdleSpacing                                bool            // --no-idle-spacing: leave progress.idle_spacing out
-	idleSpacing                                  initIdleSpacing // what the plan did about it
+	displayName                                          string
+	succeeds                                             string
+	reviewCarry                                          *reviewLevelCarryPlan
+	decisionsPath                                        string
+	createDecisions, noDecisions                         bool
+	decisions                                            *initDecisionsPlan
+	memoryDirPath                                        string
+	noMemoryDir                                          bool
+	memoryDir                                            *initMemoryDirPlan
+	feedbackRecords                                      *initFeedbackRecordsPlan
+	succeedsVia                                          string
+	acceptPredecessorHold                                bool
+	predecessorLocked                                    bool
+	deadline                                             string
+	agent, thread, provider, account, group, model       string
+	modelPolicyPath                                      string
+	noModelPolicy                                        bool
+	modelPolicyFrom                                      string
+	routes                                               string
+	accountID                                            string
+	accountEntry                                         *accounts.Entry
+	fallbacks                                            []initFallback
+	newThread                                            newThreadChoice
+	offer                                                *newThreadOffer
+	detectTakeover                                       bool
+	stall, wake, backoff, interval                       time.Duration
+	nudges, reprompts, probeCap                          int
+	nonInteractive, dryRun, withGoal, allowShare         bool
+	noIdleSpacing                                        bool
+	idleSpacing                                          initIdleSpacing
 
-	// progress.repositories: --repository as given, and the list chosen by
-	// chooseInitRepositories (init_repositories.go).
 	repositoryFlags        repositoryFlags
 	repositories           []initRepository
-	repositoriesNotCarried string // why the continued loop's repositories were not carried, "" when they were or none were asked
+	repositoriesNotCarried string
 }
 
 type initFallback struct {
 	kind, group, account string
-	accountEntry         *accounts.Entry // picked by number in the wizard; nil for none
+	accountEntry         *accounts.Entry
 }
 
 func initLoop(e env, args []string) int {
 	return setupLoop(e, args, os.Stdin, exec.LookPath)
 }
 
-// setupLoop discovers executables, but never invokes an agent or reads its login.
 func setupLoop(e env, args []string, input io.Reader, lookPath func(string) (string, error)) int {
 	return setupLoopWithCreation(e, args, input, lookPath, nil)
 }
@@ -212,8 +202,6 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		e.errf("init: %v", err)
 		return exitUsage
 	}
-	// A script gets a takeover only by asking for it. When it did not, and
-	// another provider is usable, it is told how.
 	if o.nonInteractive && o.detectTakeover && o.agent == "bb" && !visited["new-thread-provider"] && len(o.fallbacks) == 0 && o.routes != config.RoutesStandard {
 		o.offer = detectNewThreadOffer(e.ctx, strings.TrimSpace(o.provider), lookPath)
 	}
@@ -241,8 +229,6 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		return exitUsage
 	}
 	planInitFeedbackRecords(e, &o, cfg)
-	// Setting up a loop on a session another enabled loop supervises is
-	// refused here, in the preview too, rather than at the first start.
 	others := findOtherLoops(cfg)
 	if msg := refuseSecondLoop(cfg, others, "init"); msg != "" && !o.allowShare {
 		e.errf("%s", msg)
@@ -251,10 +237,6 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		}
 		return exitFailed
 	}
-	// A new loop starts with fresh limits and counters and none of the
-	// earlier loop's holds: continuing one held for a refused, restricted or
-	// policy-blocked turn, or at a loop-wide limit, needs a person. Judged
-	// here, before anything is written, and in the preview too.
 	releasePredecessor, code, refused := initSuccessionGuard(e, o, cfg, asJSON)
 	if refused {
 		return code
@@ -281,7 +263,6 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 				e.errf("init: %v", err)
 				return exitFailed
 			}
-			// stdout carries the one JSON object.
 			initRecordNames(e, o, filepath.Join(o.directory, config.FileName), e.stderr)
 			initRecordDecisions(e, o, cfg.Loop.StateDir, e.stderr)
 			initRecordReviewLevel(e, o, cfg.Loop.StateDir)
@@ -413,7 +394,6 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 		if err != nil {
 			return "", fmt.Errorf("input ended; no setup written (use --non-interactive for scripts): %w", err)
 		}
-		// Enter terminates a wizard answer; other task whitespace is content.
 		return strings.TrimSuffix(strings.TrimSuffix(s, "\n"), "\r"), nil
 	}
 	ask := func(label, value string) (string, error) {
@@ -503,7 +483,6 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 		case "antigravity":
 			fmt.Fprintln(e.stdout, "Antigravity uses the agy CLI over ACP and inherits its existing login. Separate account directories, per-loop model flags, and fallbacks are unsupported.")
 		default:
-			// A directory or an account given as a flag is not asked again.
 			if !visited["account"] && !visited["account-dir"] {
 				entry, dir, err := initPickAccount(e.stdout, ask, o.agent, "", true)
 				if err != nil {
@@ -533,8 +512,6 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 	if err := str("group", "Primary quota pool label", &o.group, groupDef); err != nil {
 		return err
 	}
-	// The model and effort policy: a file the person wrote, or none. With
-	// --succeeds the continued loop's policy is carried over unasked.
 	if !visited["model-policy"] && !visited["no-model-policy"] && o.succeeds == "" {
 		path, err := ask("Model and effort policy file (label, loop, lanes as loop.model_policy; blank for none)", "")
 		if err != nil {
@@ -547,8 +524,6 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 			o.modelPolicyPath = path
 		}
 	}
-	// The offer to follow the standard list: yes unless declined, and only
-	// when asked. A script follows it only with --routes standard.
 	if !visited["routes"] && !visited["fallback"] && initCanFollow(o.agent) {
 		if applies, total := initStandardOffer(o, lookPath); applies > 0 {
 			verb := "apply"
@@ -569,11 +544,8 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 			}
 		}
 	}
-	// A BB loop is offered a takeover on another provider, when one is
-	// usable: yes unless declined.
 	if o.agent == "bb" && !visited["new-thread-provider"] && !visited["fallback"] && o.routes != config.RoutesStandard {
 		if offer := detectNewThreadOffer(e.ctx, o.provider, lookPath); offer != nil {
-			// What yes means, before the question.
 			printNewThreadPlan(e.stdout, o.provider, offerCandidate(*offer, o.newThread.Permission), initNewThreadOff)
 			fmt.Fprintln(e.stdout, takeoverReadiness(nil, offer.Provider, offer.Provider, time.Now()))
 			choice, err := ask(fmt.Sprintf("On a usage limit, start a new conversation on %s that takes over this loop, with its child lanes? (yes/no)", offer.Provider), "yes")
@@ -717,7 +689,6 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	if strings.TrimSpace(o.task) == "" {
 		return fail(errors.New("task must not be empty"))
 	}
-	// Validate names before using them as path components.
 	if o.name == "" || len(o.name) > 64 || strings.Trim(o.name, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" || o.name[0] == '-' {
 		return fail(errors.New("name must be 1-64 lowercase letters, digits, or hyphens, starting with a letter or digit"))
 	}
@@ -865,11 +836,6 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	} else if o.newThread.Model != "" || o.newThread.Reasoning != "" || o.newThread.Permission != "" {
 		return fail(errors.New("--new-thread-model, --new-thread-reasoning and --new-thread-permission-mode need --new-thread-provider"))
 	}
-	// Keep the output small and explicit, especially failover_on: [] (the
-	// config struct's omitempty would otherwise restore the default on reload).
-	// New setups space idle wakes that change nothing, unless declined. An
-	// existing configuration is never touched, and one without the key
-	// behaves as before.
 	var spacing *config.IdleSpacing
 	spacing, o.idleSpacing = setupIdleSpacing(o.noIdleSpacing, false)
 	loop := map[string]any{"name": o.name, "state_dir": filepath.Join(o.directory, "state"), "adapter": primary.Adapter, "provider": primary.Provider, "group": primary.Group, "prompt_file": "prompt.md",
@@ -927,9 +893,6 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 			return fail(err)
 		}
 	case o.succeeds != "" && !o.noModelPolicy:
-		// The continued loop's policy is carried over as it is, so a
-		// handoff does not silently drop it. An unreadable predecessor
-		// carries nothing here; the succession checks refuse it.
 		if pred, perr := config.Load(o.succeeds); perr == nil && pred.Loop.ModelPolicy != nil {
 			p := *pred.Loop.ModelPolicy
 			policy, o.modelPolicyFrom = &p, pred.Loop.Name
@@ -1044,14 +1007,8 @@ func initAgent(kind, account, group, model, project string, lookPath func(string
 
 const initAntigravityNotice = "Antigravity runs as a standalone primary ACP loop (agy acp --stdio). Existing login and permissions are inherited; permission requests hold for a person; fallbacks, switch-back, and IDE-chat attachment are unavailable."
 
-// Cursor's desktop launcher is named cursor; its headless CLI is agent.
-// initCanFollow reports whether a loop of this agent can follow the
-// standard route list.
 func initCanFollow(agent string) bool { return agent == "bb" || agent == "claude" || agent == "codex" }
 
-// initStandardOffer is how many of the standard list's routes would apply
-// to the loop being set up, and how many of its routes are switched on. Nothing is offered when
-// none would apply, or when the loop cannot be described yet.
 func initStandardOffer(o *initOptions, lookPath func(string) (string, error)) (int, int) {
 	path, err := config.StandardRoutesPath()
 	if err != nil {
@@ -1075,8 +1032,6 @@ func initStandardOffer(o *initOptions, lookPath func(string) (string, error)) (i
 	return len(candidateIDs(fb)), switchedOn(r)
 }
 
-// standardRoutesWritten is the number of routes in the standard list, when
-// one is written and can be used.
 func standardRoutesWritten() (int, bool) {
 	path, err := config.StandardRoutesPath()
 	if err != nil {
@@ -1119,7 +1074,6 @@ func existingDirectory(p string) (string, error) {
 	return p, nil
 }
 
-// Resolve existing ancestors, so a symlink cannot hide a checkout destination.
 func canonicalFuturePath(p string) (string, error) {
 	return canonicalFuturePathWith(p, os.Lstat, filepath.EvalSymlinks)
 }
@@ -1150,8 +1104,6 @@ func pathWithin(parent, child string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// Reserve a new directory exclusively. Never overwrite even an empty existing
-// setup, and never change permissions on existing directories.
 func writeInit(dir string, files map[string][]byte, spec *control.GoalSpec) (*control.Goal, error) {
 	return writeInitWithCreation(dir, files, spec, nil)
 }
@@ -1197,8 +1149,6 @@ func writeInitDefault(dir string, files map[string][]byte, spec *control.GoalSpe
 			return nil, closeErr
 		}
 	}
-	// The prompt file just written follows policy updates until it is
-	// edited (prompt.RecordPolicy).
 	if b, ok := files["prompt.md"]; ok {
 		promptFile := filepath.Join(dir, "prompt.md")
 		created = append(created, prompt.PolicyRecordPath(promptFile))
@@ -1212,8 +1162,6 @@ func writeInitDefault(dir string, files map[string][]byte, spec *control.GoalSpe
 		if err := os.Mkdir(stateDir, 0o700); err != nil {
 			return nil, err
 		}
-		// Only remove files owned by this new setup on failure; never recursively
-		// delete an unexpected writer's files. A crash can leave a disabled partial setup.
 		created = append(created, stateDir, filepath.Join(stateDir, "tick.lock"), filepath.Join(stateDir, "control.lock"), filepath.Join(stateDir, control.GoalName))
 		l, err := lock.Acquire(stateDir)
 		if err != nil {
@@ -1244,8 +1192,6 @@ func keepgoingExecutable() string {
 	return p
 }
 
-// Single quoting avoids shell expansion of task-controlled paths. Windows
-// instructions use PowerShell's literal-string syntax.
 func commandQuote(s string) string { return loopcontext.Quote(s) }
 
 func initCommandPrefix() string {
@@ -1256,9 +1202,6 @@ func initCommandPrefix() string {
 	return prefix
 }
 
-// initPrompt is the prompt file setup writes: the current standing wake
-// policy, then the task. Sends replace the policy part with the running
-// build's wording while it stays as written here (prompt.MatchPolicy).
 func initPrompt(task, cfgPath string) string {
 	return prompt.GeneratedPrompt(initCommandPrefix(), commandQuote(cfgPath), task)
 }
@@ -1285,12 +1228,6 @@ func printInitAccount(w io.Writer, a config.Agent) {
 	}
 }
 
-// initPickAccount offers the accounts catalog's entries for a route of this
-// kind by number. A headless route (withDir) may instead take a directory or
-// a blank answer for the current login; a BB thread route takes a number or
-// a blank answer for none. It returns the entry picked, if any, and the
-// account directory to use. With no entries to offer it asks only what it
-// asked before. The catalog is only read.
 func initPickAccount(w io.Writer, ask func(label, value string) (string, error), kind, bbProvider string, withDir bool) (*accounts.Entry, string, error) {
 	f := setupCatalog()
 	choices := setupAccountChoices(f, kind, bbProvider)
@@ -1330,7 +1267,6 @@ func initPickAccount(w io.Writer, ask func(label, value string) (string, error),
 	}
 }
 
-// Signal cancellation must also exit a wizard blocked waiting for terminal input.
 func readInitLine(ctx context.Context, r *bufio.Reader) (string, error) {
 	type result struct {
 		line string
@@ -1346,9 +1282,6 @@ func readInitLine(ctx context.Context, r *bufio.Reader) (string, error) {
 	}
 }
 
-// initRecordNames records, once the setup is written, the display name a
-// person gave (--display-name) and the loop this one continues (--succeeds).
-// Failures are warnings: the setup stands, and each can be recorded later.
 func initRecordNames(e env, o initOptions, cfgPath string, tell io.Writer) {
 	if o.displayName != "" {
 		if cfg, err := config.Load(cfgPath); err != nil || state.SaveDisplayName(cfg.Loop.StateDir, o.displayName, state.DisplayNameSet, time.Now()) != nil {

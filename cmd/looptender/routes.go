@@ -20,33 +20,21 @@ import (
 	"github.com/looptender/looptender/internal/supervise"
 )
 
-// routeListsOut is the read side for a page that shows and orders routes. It
-// names models, groups and loops. It never carries a conversation ID, an
-// account directory, a working directory or a file path.
 type routeListsOut struct {
 	SchemaVersion int              `json:"schemaVersion"`
-	Kind          string           `json:"kind"` // route_lists
+	Kind          string           `json:"kind"`
 	Standard      standardListView `json:"standard"`
 	Loops         []loopRoutesView `json:"loops"`
 }
 
 type standardListView struct {
-	// State is ok, missing (no list has been written) or unreadable.
-	State string `json:"state"`
-	// Problem is the fixed reason an unreadable list was refused: not_private,
-	// not_owned, not_regular, too_large, inside_checkout, named_twice, unreadable or
-	// invalid. It names no path.
+	State      string             `json:"state"`
 	Problem    string             `json:"problem,omitempty"`
 	Redundancy *redundancyView    `json:"redundancy,omitempty"`
 	Routes     []standardRouteRow `json:"routes"`
-	// Followers are the loops shown here that follow the standard list.
-	Followers []string `json:"followers"`
-	// Can lists the changes this caller may make to the list: add, move,
-	// remove, off and on. When it is empty, CanReason says why:
-	// agent_identity (only a person changes the standard list) or
-	// list_unreadable.
-	Can       []string `json:"can"`
-	CanReason string   `json:"canReason,omitempty"`
+	Followers  []string           `json:"followers"`
+	Can        []string           `json:"can"`
+	CanReason  string             `json:"canReason,omitempty"`
 }
 
 type redundancyView struct {
@@ -66,46 +54,31 @@ type standardRouteRow struct {
 }
 
 type loopRoutesView struct {
-	Loop string `json:"loop"`
-	// List is standard, own or none.
-	List string `json:"list"`
-	// Problem is set when nothing more can be said about the loop:
-	// configuration_unavailable.
-	Problem string `json:"problem,omitempty"`
-	// ListUnreadable: the loop follows the standard list, which cannot be
-	// read; it has no other routes and will not hand off.
-	ListUnreadable        bool           `json:"listUnreadable"`
-	Handoff               string         `json:"handoff"` // on or off
-	AllowsNewConversation bool           `json:"allowsNewConversation"`
-	Current               string         `json:"current"` // id of the route the loop is on
-	First                 *loopRouteRow  `json:"first,omitempty"`
-	Routes                []loopRouteRow `json:"routes"`
-	// Skipped are standard routes that do not apply to this loop, with why.
-	Skipped    []skippedRoute  `json:"skipped"`
-	Redundancy *health.Summary `json:"redundancy,omitempty"`
-	Warnings   []string        `json:"warnings"`
-	// Can lists the changes this caller may make to the loop with routes
-	// --loop: move, remove, off and on for its own list, follow_standard for
-	// a loop that could follow the standard list, and own for one that
-	// does. When it is empty, CanReason says why: no_list, not_owner,
-	// ownership_unknown or configuration_unavailable.
-	Can       []string `json:"can"`
-	CanReason string   `json:"canReason,omitempty"`
+	Loop                  string          `json:"loop"`
+	List                  string          `json:"list"`
+	Problem               string          `json:"problem,omitempty"`
+	ListUnreadable        bool            `json:"listUnreadable"`
+	Handoff               string          `json:"handoff"`
+	AllowsNewConversation bool            `json:"allowsNewConversation"`
+	Current               string          `json:"current"`
+	First                 *loopRouteRow   `json:"first,omitempty"`
+	Routes                []loopRouteRow  `json:"routes"`
+	Skipped               []skippedRoute  `json:"skipped"`
+	Redundancy            *health.Summary `json:"redundancy,omitempty"`
+	Warnings              []string        `json:"warnings"`
+	Can                   []string        `json:"can"`
+	CanReason             string          `json:"canReason,omitempty"`
 }
 
 type loopRouteRow struct {
-	ID       string `json:"id"`
-	Provider string `json:"provider"`
-	Model    string `json:"model,omitempty"`
-	Effort   string `json:"effort,omitempty"`
-	Group    string `json:"group"`
-	// Enter is first for the loop's first route, otherwise same_conversation,
-	// other_conversation, new_conversation, headless or command.
-	Enter string `json:"enter"`
-	// Source is loop for the first route, otherwise standard or own.
-	Source  string `json:"source"`
-	Current bool   `json:"current"`
-	// NotInList: the loop is on this route, and it is no longer in its list.
+	ID        string      `json:"id"`
+	Provider  string      `json:"provider"`
+	Model     string      `json:"model,omitempty"`
+	Effort    string      `json:"effort,omitempty"`
+	Group     string      `json:"group"`
+	Enter     string      `json:"enter"`
+	Source    string      `json:"source"`
+	Current   bool        `json:"current"`
 	NotInList bool        `json:"notInList"`
 	Disabled  bool        `json:"disabled"`
 	Healthy   bool        `json:"healthy"`
@@ -192,10 +165,6 @@ func routesCommand(e env, args []string) int {
 	return exitOK
 }
 
-// routeLists reads the standard list and each loop's effective routes. It
-// only reads: no lock is taken, nothing is probed and nothing is written.
-// routeLoopRef is a loop to show: its config file and, when it came from the
-// registry, its registered name, used if the config cannot be loaded.
 type routeLoopRef struct{ path, name string }
 
 func routeLists(configPaths []routeLoopRef, now time.Time) routeListsOut {
@@ -214,9 +183,6 @@ func routeLists(configPaths []routeLoopRef, now time.Time) routeListsOut {
 func standardList() (view standardListView) {
 	view = standardListView{State: "unreadable", Routes: []standardRouteRow{}, Followers: []string{}, Can: []string{}}
 	var path string
-	// Can offers only what would work now: nothing for an agent or an
-	// unreadable list, only add for an empty or missing list, and no add
-	// while the history cannot be read.
 	defer func() {
 		switch {
 		case os.Getenv("BB_THREAD_ID") != "":
@@ -269,8 +235,6 @@ func agentEffort(a config.Agent) string {
 	return ""
 }
 
-// routeEnter names how a loop enters one of its routes, from the resolved
-// candidate, so a list of the loop's own reads the same way as the standard.
 func routeEnter(l config.Loop, c config.Candidate) string {
 	switch {
 	case c.BB != nil && c.BB.NewThread:
@@ -424,16 +388,11 @@ func dash(s string) string {
 	return s
 }
 
-// effectiveRoutes is the list a loop's current target is looked up in: for a
-// loop that follows the standard list and is on a route no longer in it, that
-// route from its saved record as well.
 func effectiveRoutes(cfg *config.Config, st state.File) *config.Fallbacks {
 	fb, _ := supervise.EffectiveRoutes(cfg, st)
 	return fb
 }
 
-// currentRoutes is effectiveRoutes with the loop's state read here. When the
-// state cannot be read, the configured list is used.
 func currentRoutes(cfg *config.Config) *config.Fallbacks {
 	st, err := state.Load(cfg.Loop.StateDir)
 	if err != nil {
@@ -442,8 +401,6 @@ func currentRoutes(cfg *config.Config) *config.Fallbacks {
 	return effectiveRoutes(cfg, st)
 }
 
-// followsStandardRefusal is what a fallbacks command says for a loop that
-// follows the standard route list, which has no fallbacks file to edit.
 func followsStandardRefusal(sub string) string {
 	if sub == "handoff" {
 		return "This loop follows the standard route list. To turn handoff on or off, edit errors.failover_on in the loop's configuration file."
@@ -451,10 +408,6 @@ func followsStandardRefusal(sub string) string {
 	return "This loop follows the standard route list. Change that list instead with looptender routes add, move, remove, off or on."
 }
 
-// loopCan is what this caller may do to a loop with routes --loop, offering
-// only what would work now: follow_standard for a bb, claude or codex loop
-// on its first route while a standard list with routes exists, and own for
-// a following loop whose list can be read and gives it routes.
 func loopCan(cfg *config.Config, current string) ([]string, string) {
 	l := cfg.Loop
 	can, reason := ownListCan(l.StateDir)
@@ -480,11 +433,6 @@ func loopCan(cfg *config.Config, current string) ([]string, string) {
 	return can, ""
 }
 
-// ownListCan is what this caller may change in a loop's own list: all of it
-// for the loop's owner, or a person outside BB, and nothing for another
-// thread, or for any thread when the loop has no recorded owner;
-// loopRoutes narrows it by what the loop has. It only reads; the write
-// checks again under the lock.
 func ownListCan(stateDir string) ([]string, string) {
 	f, err := control.Load(stateDir)
 	if err != nil {
@@ -500,7 +448,6 @@ func ownListCan(stateDir string) ([]string, string) {
 	return []string{"move", "remove", "off", "on"}, ""
 }
 
-// routesProblemText says what to do about each refusal reason.
 func routesProblemText(code string) string {
 	switch code {
 	case config.RoutesNotPrivate:

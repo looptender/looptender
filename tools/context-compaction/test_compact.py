@@ -169,12 +169,10 @@ class Journey(unittest.TestCase):
     def test_acceptance_completion_receipt_and_restart_no_replay(self):
         self.assertEqual(self.run_step(False)['action'], 'eligible_manual_request')
         self.assertFalse(self.journal.path.exists()); self.assertFalse(self.commands.sends())
-        # Reservation is on disk BEFORE the mutating command.
         self.commands.on_send = lambda _: self.assertEqual(self.state()['attempts'][-1]['state'], 'unknown')
         self.assertEqual(self.run_step()['action'], 'request_accepted_not_completed')
         self.assertEqual(self.state()['attempts'][0]['state'], 'accepted')
         self.g['request'] = 'new_direction'
-        # A newer grant direction cannot unreserve a submitted attempt.
         self.assertEqual(self.run_step()['action'], 'hold_pending_attempt')
         self.commands.completion()
         self.assertEqual(self.run_step(receipt=self.receipt())['action'], 'completion_and_receipt_recorded')
@@ -291,9 +289,6 @@ class Journey(unittest.TestCase):
         world.write_text(json.dumps(w))
         args = [sys.executable, '-B', str(SCRIPTS / 'compact.py'), '--grant', str(self.grant), '--journal', str(self.journal.path), '--execute']
         env = dict(os.environ, COMPACT_FIXTURE=str(world))
-        # Pay the host's first-execution assessment before exercising the real
-        # two-second command deadline. This is only the isolated stand-in, not
-        # a retry or warm-up of an installed BB/provider command.
         warm = subprocess.run([str(executable), 'status', '--json'], env=env, capture_output=True, text=True, timeout=30)
         self.assertEqual(warm.returncode, 0, warm.stderr or warm.stdout)
         self.assertEqual(json.loads(warm.stdout), w['status'])

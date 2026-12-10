@@ -19,8 +19,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// newManageFixture is a codex loop with three hand-commented fallbacks and
-// automatic handoff on.
 func newManageFixture(t *testing.T) addFixture {
 	t.Helper()
 	t.Setenv("BB_THREAD_ID", "")
@@ -97,8 +95,6 @@ func (f addFixture) ids(t *testing.T) string {
 	return strings.Join(ids, ",")
 }
 
-// records is every runtime record a fallback command may touch, so a
-// refusal can be shown to have left all of them alone.
 func (f addFixture) records(t *testing.T) string {
 	t.Helper()
 	stateDir := filepath.Join(f.destination, "state")
@@ -115,7 +111,7 @@ func (f addFixture) records(t *testing.T) string {
 		entries, _ := os.ReadDir(filepath.Join(stateDir, dir))
 		for _, e := range entries {
 			name := e.Name()
-			if dir == "removed-targets" { // timestamped
+			if dir == "removed-targets" {
 				name = name[:strings.LastIndex(name, "-")]
 			}
 			b.WriteString(dir + "/" + name + "\n")
@@ -139,7 +135,6 @@ func (f addFixture) modes(t *testing.T) {
 func TestFallbacksHandoffOnAndOff(t *testing.T) {
 	f := newManageFixture(t)
 	before := f.files(t)
-	// Declined, default and ended input write nothing; so does a dry run.
 	for name, input := range map[string]string{"declined": "no\n", "default": "\n", "ended": ""} {
 		code, out, errOut := f.manage(t, input, "handoff", "off")
 		if name == "ended" && code != exitUsage || name != "ended" && (code != exitOK || !strings.Contains(out, "Cancelled: nothing written.")) || f.files(t) != before {
@@ -168,7 +163,6 @@ func TestFallbacksHandoffOnAndOff(t *testing.T) {
 	if code, out, _ := f.manage(t, "", "handoff", "off"); code != exitOK || !strings.Contains(out, "already off. Nothing was changed.") {
 		t.Fatalf("%d %s", code, out)
 	}
-	// JSON: preview equals the written result; a repeat is "unchanged".
 	var preview, changed, again fallbackEditReport
 	code, out, errOut = f.manage(t, "", "handoff", "on", "--json", "--dry-run")
 	if err := json.Unmarshal([]byte(out), &preview); code != exitOK || err != nil {
@@ -194,7 +188,6 @@ func TestFallbacksHandoffOnAndOff(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &again); code != exitOK || err != nil || again.Outcome != "unchanged" || len(again.Files) != 0 {
 		t.Fatalf("%d %s", code, out)
 	}
-	// An absent key means rate_limit; turning handoff off writes it explicitly.
 	lines := strings.Split(string(mustRead(t, f.cfg)), "\n")
 	for i, l := range lines {
 		if strings.Contains(l, "failover_on") {
@@ -211,7 +204,6 @@ func TestFallbacksHandoffOnAndOff(t *testing.T) {
 	if cfg, err := config.Load(f.cfg); err != nil || len(cfg.Loop.Errors.FailoverOn) != 0 || !strings.Contains(string(mustRead(t, f.cfg)), "failover_on: []") {
 		t.Fatalf("default handoff not turned off: %v", err)
 	}
-	// On a fallback, turning handoff off says the loop stays where it is.
 	if _, _, errOut := f.manage(t, "", "handoff", "on", "--yes"); errOut != "" {
 		t.Fatal(errOut)
 	}
@@ -293,8 +285,6 @@ func TestFallbacksRemove(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(failures, "example.out")); err != nil {
 		t.Fatalf("saved failure output was removed: %v", err)
 	}
-	// The session a later fallback with this id would resume is moved aside,
-	// and its rejected-handoff count is cleared; other targets keep theirs.
 	if _, err := os.Stat(filepath.Join(cfg.Loop.StateDir, "targets", "second")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("removed fallback's session directory is still in place: %v", err)
 	}
@@ -313,7 +303,6 @@ func TestFallbacksRemove(t *testing.T) {
 		t.Error("keepgoing.yaml was rewritten")
 	}
 
-	// Refusals leave everything as it is.
 	if err := state.Save(cfg.Loop.StateDir, state.File{ActiveTarget: "third"}); err != nil {
 		t.Fatal(err)
 	}
@@ -335,8 +324,6 @@ func TestFallbacksRemove(t *testing.T) {
 	}
 }
 
-// Removing a loop's only fallback takes the fallback setup with it, so that
-// what fallbacks add or arm set up can be undone without editing YAML.
 func TestFallbacksRemoveLastFallback(t *testing.T) {
 	f := newManageFixture(t)
 	for _, id := range []string{"third", "second"} {
@@ -525,8 +512,6 @@ func TestFallbacksManageGuards(t *testing.T) {
 			if code != exitFailed || stdout != "" || !strings.Contains(stderr, "owned by BB thread thr_example_owner") || f.files(t) != before {
 				t.Fatalf("%s --yes: %d %q %s", sub, code, stdout, stderr)
 			}
-			// A dry run writes nothing: it is shown, says who can make the
-			// change, and never advises --take-over.
 			code, stdout, stderr = f.manage(t, "", sub, append(args, "--dry-run")...)
 			if code != exitOK || !strings.Contains(stdout, notOwnerNote) || !strings.Contains(stdout, "Dry run: nothing written.") || strings.Contains(stdout+stderr, "take-over") || f.files(t) != before {
 				t.Fatalf("%s --dry-run: %d %q %s", sub, code, stdout, stderr)
@@ -597,7 +582,6 @@ func TestFallbacksManageGuards(t *testing.T) {
 		if err := l.Release(); err != nil {
 			t.Fatal(err)
 		}
-		// The loop hands off to the fallback after the preview.
 		if err := state.Save(cfg.Loop.StateDir, state.File{ActiveTarget: "second"}); err != nil {
 			t.Fatal(err)
 		}
@@ -670,7 +654,6 @@ func TestFallbacksHandoffKeepsOtherClassesAndComments(t *testing.T) {
 			}
 		})
 	}
-	// Turning a custom list off says it will not come back, and keeps the comment.
 	f := newManageFixture(t)
 	set(t, f, "failover_on: [rate_limit, overloaded] # keep this note")
 	listBefore := string(mustRead(t, f.cfg))
@@ -688,9 +671,6 @@ func TestFallbacksHandoffKeepsOtherClassesAndComments(t *testing.T) {
 	}
 }
 
-// Only a comment block directly above an entry belongs to it. Headings and
-// notes set apart by a blank line are layout and stay where they are, and
-// every byte outside the entry's own lines is left as it was.
 func TestFallbacksRemoveAndMoveLeaveDetachedCommentsAndLayout(t *testing.T) {
 	for _, eol := range []string{"\n", "\r\n"} {
 		name := map[string]string{"\n": "LF", "\r\n": "CRLF"}[eol]
@@ -771,7 +751,6 @@ func TestFallbacksRemoveDecidesRecordsUnderTheLockAndCanBeFinished(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Nothing is recorded at the preview; a check records the fallback before the answer.
 	plan, err := planFallbackRemove(cfg, "second")
 	if err != nil || plan.leftovers.any() {
 		t.Fatalf("%v %+v", err, plan.leftovers)
@@ -788,8 +767,6 @@ func TestFallbacksRemoveDecidesRecordsUnderTheLockAndCanBeFinished(t *testing.T)
 		t.Fatalf("a record written after the preview survived the removal: %v %+v", err, after.Candidates)
 	}
 
-	// The health write fails after the file is written: the error says so, and
-	// running the command again finishes the job.
 	if err := os.MkdirAll(filepath.Join(cfg.Loop.StateDir, "targets", "third"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -820,14 +797,12 @@ func TestFallbacksRemoveDecidesRecordsUnderTheLockAndCanBeFinished(t *testing.T)
 	if f.files(t) != filesBefore {
 		t.Fatal("a cleanup rewrote the YAML files")
 	}
-	// With nothing left, the id is simply unknown again; odd ids never reach the filesystem.
 	for _, id := range []string{"third", "../first", "primary"} {
 		before := f.records(t)
 		if code, out, errOut := f.manage(t, "", "remove", id, "--yes"); code != exitUsage || out != "" || !strings.Contains(errOut, "No fallback has the id") || f.records(t) != before {
 			t.Fatalf("%s: %d %s", id, code, errOut)
 		}
 	}
-	// An unreadable state file is reported as that, not as a handoff.
 	if err := os.WriteFile(filepath.Join(cfg.Loop.StateDir, state.FileName), []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}

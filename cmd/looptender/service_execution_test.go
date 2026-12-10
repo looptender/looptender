@@ -56,7 +56,6 @@ func TestServiceExecutionHealth(t *testing.T) {
 		{"success", ""}, {"exit-code", "unit_result"}, {"exec-condition", "unit_result"}, {"PRIVATE", "unit_result_unavailable"},
 	} {
 		x := describeSystemdExecution(tt.result, "0", "0")
-		// An active unit and responsive daemon must not hide an earlier result.
 		r := serviceReport{Backend: "systemd", Recorded: true, DefinitionPresent: true, Registration: "loaded", ActiveState: "active", UnitFileState: "enabled", Execution: &x, Daemon: &daemonStatus{State: "responsive", BinaryComparison: "match"}}
 		h := assessServiceHealth(r)
 		if tt.want == "" {

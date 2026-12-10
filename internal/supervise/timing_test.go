@@ -13,7 +13,6 @@ import (
 	"github.com/looptender/looptender/internal/probe"
 )
 
-// timingWorld is a loop running on its first route, with fallbacks.
 func timingWorld(t *testing.T, timing *config.Timing) *world {
 	t.Helper()
 	w := newWorld(t, true, true)
@@ -30,8 +29,6 @@ func timingOn(every, near time.Duration) *config.Timing {
 	return &config.Timing{Enabled: true, Windows: []string{"seven_day"}, NearReset: config.Duration{Duration: near}, ProbeEvery: config.Duration{Duration: every}}
 }
 
-// tickTimes runs a check at each offset from t0 and returns the probes made,
-// with the first route's probes carrying a reading of both windows.
 func tickTimes(t *testing.T, w *world, weekResets, shortResets time.Time, offsets ...time.Duration) []string {
 	t.Helper()
 	w.probes = nil
@@ -65,8 +62,6 @@ func primaryProbes(probes []string) []string {
 	return out
 }
 
-// With timing off, or present but not turned on, the probes are exactly
-// today's: the route in use is never probed on a schedule.
 func TestTimingOffProbesExactlyAsToday(t *testing.T) {
 	week, short := t0.Add(80*time.Hour), t0.Add(3*time.Hour)
 	offsets := []time.Duration{0, time.Hour, 5 * time.Hour, 13 * time.Hour, 25 * time.Hour}
@@ -88,8 +83,6 @@ func TestTimingOffProbesExactlyAsToday(t *testing.T) {
 	}
 }
 
-// With timing on, the first route is probed on its own cadence while the loop
-// runs on it, its readings build the history, and the day's cap holds.
 func TestTimingProbesTheRouteInUseOnItsCadenceWithinTheDailyCap(t *testing.T) {
 	week, short := t0.Add(80*time.Hour), t0.Add(3*time.Hour)
 	w := timingWorld(t, timingOn(2*time.Hour, 6*time.Hour))
@@ -105,7 +98,6 @@ func TestTimingProbesTheRouteInUseOnItsCadenceWithinTheDailyCap(t *testing.T) {
 	if e == nil || e.ProbesToday != 3 || e.UsageHistory == nil || len(e.UsageHistory.Find("seven_day").Samples) != 3 {
 		t.Fatalf("recorded: %+v", e)
 	}
-	// The day's cap: six scheduled probes of this route a day, then none.
 	w.cfg.Loop.Timing.ProbeEvery = config.Duration{Duration: time.Hour}
 	got = primaryProbes(tickTimes(t, w, week, short, 5*time.Hour, 6*time.Hour, 7*time.Hour, 8*time.Hour, 9*time.Hour))
 	if len(got) != 3 {
@@ -117,15 +109,9 @@ func TestTimingProbesTheRouteInUseOnItsCadenceWithinTheDailyCap(t *testing.T) {
 	}
 }
 
-// One probe is made as a named window's reported reset comes within
-// near_reset, once per window instance; a window that is not named never
-// causes one.
 func TestTimingProbesOnceAsANamedWindowNearsItsReset(t *testing.T) {
 	week, short := t0.Add(20*time.Hour), t0.Add(2*time.Hour)
 	w := timingWorld(t, timingOn(24*time.Hour, 6*time.Hour))
-	// 12:00 the cadence probe; 13:00 the five-hour window is near its reset
-	// but not named; 02:00 the next day the weekly reset is 6 h away; 03:00
-	// that instance has had its probe.
 	got := primaryProbes(tickTimes(t, w, week, short, 0, time.Hour, 14*time.Hour, 15*time.Hour, 16*time.Hour))
 	if len(got) != 2 {
 		t.Fatalf("want the cadence probe and one near the reset: %v", got)
@@ -140,7 +126,6 @@ func TestTimingProbesOnceAsANamedWindowNearsItsReset(t *testing.T) {
 	}
 }
 
-// A dry run and a check outside the loop's window make no timing probe.
 func TestTimingProbeOnlyWhenScheduledProbesRun(t *testing.T) {
 	week, short := t0.Add(80*time.Hour), t0.Add(3*time.Hour)
 	w := timingWorld(t, timingOn(time.Hour, 6*time.Hour))

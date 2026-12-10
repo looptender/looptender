@@ -13,8 +13,6 @@ import (
 	"time"
 )
 
-// envTurnACP selects the ACP worker in the detached wrapper. Its value is an
-// antigravityTurnSpec; it is never passed on to the agent.
 const envTurnACP = "KEEPGOING_RUN_TURN_ACP"
 
 const antigravityStderrLimit = 64 << 10
@@ -27,9 +25,6 @@ type antigravityTurnSpec struct {
 	WriteMs     int64  `json:"writeMs"`
 }
 
-// antigravityPipeWriter bounds every frame write to the agent's stdin pipe so
-// a prompt larger than the OS pipe buffer cannot block indefinitely if the
-// agent stops reading.
 type antigravityPipeWriter struct {
 	w       *os.File
 	timeout time.Duration
@@ -45,34 +40,19 @@ func (p *antigravityPipeWriter) Write(b []byte) (int, error) {
 	return n, err
 }
 
-// runAntigravityACPTurn is the detached worker for one prompt. It owns the
-// agent process tree it starts: stdin and stdout are private pipes to this
-// process, and stderr is copied into a size-bounded file nothing reads. The
-// prompt reservation and any human-input evidence are saved by the hold
-// checkpoint before the corresponding frames leave. Afterwards the worker
-// saves one outcome record and the agent's exit status.
-//
-// Four waits are bounded by terminating the agent's process group or job:
-// session setup, individual stdin frame writes, draining after a permission
-// cancellation, and process exit after the turn. Operator stop terminates the
-// agent tree and wrapper group/job through the wrapper's owned stop channel.
 func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 	d := Dir(dir)
 	var spec antigravityTurnSpec
 	if json.Unmarshal([]byte(raw), &spec) != nil || !validStopID(spec.Turn) ||
 		spec.HandshakeMs <= 0 || spec.ExitMs <= 0 || spec.CancelMs <= 0 || spec.WriteMs <= 0 {
-		return 2 // not a turn Send started: touch nothing
+		return 2
 	}
 	current := func() bool {
 		turn, ok, err := d.antigravityTurn()
 		return err == nil && ok && turn == spec.Turn
 	}
-	// The exit record is shared by the target. Only the current turn's worker
-	// may write it; a worker overtaken by a later turn leaves it alone.
-	var agentErr *os.File // the agent's stderr file, once opened
+	var agentErr *os.File
 	record := func(code int) int {
-		// Closed before the exit code can be seen: the next start may move
-		// the file, and on Windows an open file cannot be moved.
 		if agentErr != nil {
 			agentErr.Close()
 		}
@@ -89,7 +69,6 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 	}
 	turnDir := d.antigravityTurnDir(spec.Turn)
 	out := antigravityOutcome{turn: spec.Turn, failed: true}
-	// Refuse to run for anything but the turn Send recorded last.
 	if !current() {
 		return 2
 	}
@@ -115,7 +94,6 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 	}
 	defer stderr.Close()
 	agentErr = stderr
-	// Explicit pipes, so this process decides when each end closes and bounds stderr.
 	agentIn, toAgent, err := os.Pipe()
 	if err != nil {
 		return fail(2)
@@ -170,8 +148,6 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 		_ = fromAgent.Close()
 	}
 
-	// Session setup must finish within its limit. The checkpoint marks the end
-	// of setup: it runs just before the prompt is written.
 	var setupOnce, cancelOnce sync.Once
 	setupDone := make(chan struct{})
 	cancelStart := make(chan struct{})
@@ -208,8 +184,6 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 	checkpoint := func(ctx context.Context, c AntigravityACPCheckpoint) error {
 		if c.BeforePrompt {
 			setupOnce.Do(func() { close(setupDone) })
-			// Setup can take long enough for a later turn to be recorded. A
-			// worker that is no longer current must not write its prompt.
 			if !current() {
 				return errAntigravityRecords
 			}
@@ -234,13 +208,8 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 	if !acpIdentifier(out.session) {
 		out.session = ""
 	}
-	// The outcome is saved before the wait for exit, so a worker that dies
-	// while waiting leaves it behind with an unknown exit status.
 	saveErr := turnDir.saveAntigravityOutcome(out)
 
-	// Closing stdin tells the agent the conversation is over. Its remaining
-	// output is discarded unread; an agent still running after the limit has
-	// its whole process group or job terminated and its exit recorded unknown.
 	_ = toAgent.Close()
 	go func() { _, _ = io.Copy(io.Discard, fromAgent) }()
 	code := -1
@@ -262,7 +231,7 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 	}
 	_ = errRead.Close()
 	if saveErr != nil && code == 0 {
-		code = 2 // never report a clean exit without a saved outcome
+		code = 2
 	}
 	return record(code)
 }
@@ -273,7 +242,7 @@ func exitCodeOf(err error) int {
 	}
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
-		return ee.ExitCode() // -1 when ended by a signal: unknown
+		return ee.ExitCode()
 	}
 	return -1
 }

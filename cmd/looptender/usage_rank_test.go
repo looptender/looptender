@@ -157,7 +157,6 @@ func TestUsageRankCLIReadOnlyAndPrivacy(t *testing.T) {
 			t.Fatal("path leaked")
 		}
 	}
-	// Strict nested duplicate JSON keys cannot bypass the shared validator.
 	raw := bytes.Replace(b, []byte(`"version":1`), []byte(`"version":1,"version":1`), 1)
 	r := rankUsageEvidence([]usageRankInput{{raw: raw, kind: "imported"}}, usageFixture().To)
 	if len(r.Rows) != 0 {
@@ -173,7 +172,7 @@ func TestUsageRankBounds(t *testing.T) {
 	if len(rankUsageEvidence(inputs, x.To).Rows) != 0 {
 		t.Fatal("source bound exceeded")
 	}
-	x.Samples[3].Counters.Cached = usageNumber(900) // invalid snapshot subset
+	x.Samples[3].Counters.Cached = usageNumber(900)
 	if len(rankUsageEvidence([]usageRankInput{rankFixture(x)}, x.To).Rows) != 0 {
 		t.Fatal("incompatible subset accepted")
 	}
@@ -214,7 +213,6 @@ func TestUsageRankAutomaticAndUnavailableSources(t *testing.T) {
 	if strings.Contains(out.String(), dir) {
 		t.Fatal("private directory leaked")
 	}
-	// The safe reader refuses links rather than following another evidence source.
 	path := filepath.Join(dir, "linked")
 	if err := os.Symlink(filepath.Join(dir, usageCollectionFile), path); err != nil {
 		t.Fatal(err)

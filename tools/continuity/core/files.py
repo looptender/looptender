@@ -14,8 +14,6 @@ OPERATION_END = float("inf")
 def private_read(path, limit=MAX_BYTES):
     path = Path(path)
     require(path.is_absolute(), "absolute_path_required")
-    # A FIFO can replace the path before open; acquire without waiting for a
-    # writer, then reject nonregular descriptors before any read.
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
         s = os.fstat(fd)
@@ -32,8 +30,6 @@ def private_read(path, limit=MAX_BYTES):
 def file_hash(path, maximum=LIMIT, collect=False, *, deadline=None):
     deadline = OPERATION_END if deadline is None else deadline
     require(Path(path).is_absolute(), "absolute_path_required")
-    # A FIFO can replace the path before open; acquire without waiting for a
-    # writer, then reject nonregular descriptors before any read.
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
         info = os.fstat(fd)

@@ -17,6 +17,7 @@ var (
 		"kind":          {},
 		"scope":         {},
 		"appliesTo":     {},
+		"fireOn":        {},
 		"claim":         {},
 		"status":        {},
 		"observedAt":    {},
@@ -37,9 +38,6 @@ var (
 	}
 )
 
-// decodeStrictRecord parses a single JSON object into a Record, rejecting
-// duplicate keys, case-aliased or unknown fields, excess nesting depth,
-// trailing values, and unsupported schema versions.
 func decodeStrictRecord(raw []byte, relPath string, blockIndex int) (Record, error) {
 	if len(raw) > MaxBlockBytes {
 		return Record{}, refuse(
@@ -83,7 +81,6 @@ func decodeStrictRecord(raw []byte, relPath string, blockIndex int) (Record, err
 		return Record{}, err
 	}
 
-	// schemaVersion (required exact integer; v2 additionally requires feedback)
 	svRaw, hasSV := obj["schemaVersion"]
 	if !hasSV {
 		return Record{}, refuse(
@@ -126,6 +123,11 @@ func decodeStrictRecord(raw []byte, relPath string, blockIndex int) (Record, err
 	if rec.AppliesTo, rerr = optionalStringSliceField(obj, "appliesTo", relPath, blockIndex); rerr != nil {
 		return Record{}, rerr
 	}
+	if fv, has := obj["fireOn"]; has {
+		if rec.FireOn, rerr = decodeFireOn(fv, relPath, blockIndex); rerr != nil {
+			return Record{}, inSection(rerr, "fireOn")
+		}
+	}
 	if rec.Claim, rerr = requireStringField(obj, "claim", relPath, blockIndex); rerr != nil {
 		return Record{}, rerr
 	}
@@ -141,50 +143,48 @@ func decodeStrictRecord(raw []byte, relPath string, blockIndex int) (Record, err
 	}
 	obsTime, perr := time.Parse(time.RFC3339, obsStr)
 	if perr != nil {
-		return Record{}, refuse(
+		return Record{}, withField(refuse(
 			RefusalInvalidField,
 			"observedAt must be a valid RFC3339 timestamp",
 			fmt.Sprintf("%s block %d (%s) has invalid observedAt", relPath, blockIndex, rec.ID),
-		)
+		), "observedAt")
 	}
 	rec.ObservedAt = obsTime.UTC()
 
-	// provenance (required object)
 	provVal, hasProv := obj["provenance"]
 	if !hasProv {
-		return Record{}, refuse(
+		return Record{}, withField(refuse(
 			RefusalInvalidField,
 			"record is missing required provenance object",
 			fmt.Sprintf("%s block %d (%s) missing provenance", relPath, blockIndex, rec.ID),
-		)
+		), "provenance")
 	}
 	provObj, ok := provVal.(map[string]any)
 	if !ok {
-		return Record{}, refuse(
+		return Record{}, withField(refuse(
 			RefusalInvalidField,
 			"provenance must be a JSON object",
 			fmt.Sprintf("%s block %d (%s) provenance is not an object", relPath, blockIndex, rec.ID),
-		)
+		), "provenance")
 	}
 	if err := checkExactKeys(provObj, allowedProvenanceKeys, "provenance", relPath, blockIndex); err != nil {
 		return Record{}, err
 	}
 	provKindStr, rerr := requireStringField(provObj, "kind", relPath, blockIndex)
 	if rerr != nil {
-		return Record{}, rerr
+		return Record{}, inSection(rerr, "provenance")
 	}
 	rec.Provenance.Kind = ProvenanceKind(provKindStr)
 	if rec.Provenance.SourceRef, rerr = requireStringField(provObj, "sourceRef", relPath, blockIndex); rerr != nil {
-		return Record{}, rerr
+		return Record{}, inSection(rerr, "provenance")
 	}
 	if rec.Provenance.RecordedBy, rerr = optionalStringField(provObj, "recordedBy", relPath, blockIndex); rerr != nil {
-		return Record{}, rerr
+		return Record{}, inSection(rerr, "provenance")
 	}
 	if rec.Provenance.VerbatimStatement, rerr = optionalStringField(provObj, "verbatimStatement", relPath, blockIndex); rerr != nil {
-		return Record{}, rerr
+		return Record{}, inSection(rerr, "provenance")
 	}
 
-	// optional arrays: supersedes, conflictsWith
 	if rec.Supersedes, rerr = optionalStringSliceField(obj, "supersedes", relPath, blockIndex); rerr != nil {
 		return Record{}, rerr
 	}
@@ -192,28 +192,27 @@ func decodeStrictRecord(raw []byte, relPath string, blockIndex int) (Record, err
 		return Record{}, rerr
 	}
 
-	// optional object: verification
 	if verVal, hasVer := obj["verification"]; hasVer {
 		verObj, ok := verVal.(map[string]any)
 		if !ok {
-			return Record{}, refuse(
+			return Record{}, withField(refuse(
 				RefusalInvalidField,
 				"verification must be a JSON object",
 				fmt.Sprintf("%s block %d (%s) verification is not an object", relPath, blockIndex, rec.ID),
-			)
+			), "verification")
 		}
 		if err := checkExactKeys(verObj, allowedVerificationKeys, "verification", relPath, blockIndex); err != nil {
 			return Record{}, err
 		}
 		verKindStr, rerr := requireStringField(verObj, "kind", relPath, blockIndex)
 		if rerr != nil {
-			return Record{}, rerr
+			return Record{}, inSection(rerr, "verification")
 		}
 		ver := &Verification{
 			Kind: EvidenceKind(verKindStr),
 		}
 		if ver.Ref, rerr = optionalStringField(verObj, "ref", relPath, blockIndex); rerr != nil {
-			return Record{}, rerr
+			return Record{}, inSection(rerr, "verification")
 		}
 		rec.Verification = ver
 	}
@@ -221,7 +220,7 @@ func decodeStrictRecord(raw []byte, relPath string, blockIndex int) (Record, err
 	if sv == FeedbackSchemaVersion {
 		rec.Feedback, rerr = decodeFeedback(obj["feedback"], relPath, blockIndex)
 		if rerr != nil {
-			return Record{}, rerr
+			return Record{}, inSection(rerr, "feedback")
 		}
 	}
 	return rec, nil
@@ -372,19 +371,19 @@ func parseStrictInt(v any) (int, bool) {
 func requireStringField(obj map[string]any, key, relPath string, blockIndex int) (string, error) {
 	v, ok := obj[key]
 	if !ok {
-		return "", refuse(
+		return "", withField(refuse(
 			RefusalInvalidField,
 			"record is missing a required string field",
 			fmt.Sprintf("%s block %d missing required field %q", relPath, blockIndex, key),
-		)
+		), key)
 	}
 	s, ok := v.(string)
 	if !ok {
-		return "", refuse(
+		return "", withField(refuse(
 			RefusalInvalidField,
 			"record field must be a string",
 			fmt.Sprintf("%s block %d field %q is not a string", relPath, blockIndex, key),
-		)
+		), key)
 	}
 	return s, nil
 }
@@ -396,11 +395,11 @@ func optionalStringField(obj map[string]any, key, relPath string, blockIndex int
 	}
 	s, ok := v.(string)
 	if !ok {
-		return "", refuse(
+		return "", withField(refuse(
 			RefusalInvalidField,
 			"optional record field must be a string",
 			fmt.Sprintf("%s block %d field %q is not a string", relPath, blockIndex, key),
-		)
+		), key)
 	}
 	return s, nil
 }
@@ -412,28 +411,28 @@ func optionalStringSliceField(obj map[string]any, key, relPath string, blockInde
 	}
 	arr, ok := v.([]any)
 	if !ok {
-		return nil, refuse(
+		return nil, withField(refuse(
 			RefusalInvalidField,
 			"record reference list must be an array of strings",
 			fmt.Sprintf("%s block %d field %q is not an array", relPath, blockIndex, key),
-		)
+		), key)
 	}
 	if len(arr) > MaxRefsPerRecord {
-		return nil, refuse(
+		return nil, withField(refuse(
 			RefusalInputBound,
 			"record reference list exceeds maximum bound",
 			fmt.Sprintf("%s block %d field %q exceeds %d items", relPath, blockIndex, key, MaxRefsPerRecord),
-		)
+		), key)
 	}
 	out := make([]string, len(arr))
 	for i, elem := range arr {
 		s, ok := elem.(string)
 		if !ok {
-			return nil, refuse(
+			return nil, withField(refuse(
 				RefusalInvalidField,
 				"record reference list entry must be a string",
 				fmt.Sprintf("%s block %d field %q[%d] is not a string", relPath, blockIndex, key, i),
-			)
+			), key)
 		}
 		out[i] = s
 	}

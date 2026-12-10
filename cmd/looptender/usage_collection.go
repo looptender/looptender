@@ -53,8 +53,6 @@ func usageSource(cfg *config.Config) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Called only by tickOnce while holding the existing tick/ownership fence.
-// Reports never call this. No new service, account poller or lane discovery.
 func collectUsageAfterTick(ctx context.Context, cfg *config.Config, res supervise.Result, dry bool) {
 	if usageSource(cfg) == "" || dry || !cfg.Loop.UsageCollection || !res.Recorded || res.Target != "primary" || res.Handoff != nil {
 		return
@@ -115,14 +113,13 @@ func collectUsage(ctx context.Context, cfg *config.Config, now time.Time, fetch 
 	r, err := readUsageCollection(dir)
 	if err != nil && !os.IsNotExist(err) {
 		return err
-	} // damage holds; no rescan
+	}
 	if !r.Attempt.IsZero() && now.Sub(r.Attempt) < usageCollectionSpacing {
 		return nil
 	}
 	if r.Source != source {
 		r = usageCollection{Version: 1, Source: source, Export: usageExport{Version: 1, Loop: cfg.Loop.Name, Method: "observational", Evidence: "automatic-BB-token-metadata", Semantics: "cumulative-inclusive-v1"}}
 	}
-	// The attempt and its spacing survive failures/restarts, before any query.
 	r.Attempt = now
 	r.Outcome = "pending"
 	r.Requests++
@@ -153,8 +150,6 @@ func collectUsage(ctx context.Context, cfg *config.Config, now time.Time, fetch 
 }
 
 func applyUsagePage(r usageCollection, p usagePage, now time.Time) (usageCollection, error) {
-	// Strict increasing sequences reject conflicting repeats or reordering as a
-	// whole page. Replayed committed pages cannot add usage or advance a cursor.
 	last := r.Cursor
 	if last == 0 && len(p.Samples) > 1 {
 		return r, errors.New("bootstrap limit")
@@ -166,8 +161,6 @@ func applyUsagePage(r usageCollection, p usagePage, now time.Time) (usageCollect
 		last = s.Seq
 	}
 	rows := append(append([]usageSample{}, r.Export.Samples...), p.Samples...)
-	// A bounded rolling view, not an all-history ledger. Retained first samples
-	// remain baselines, and old intervals are never claimed as complete coverage.
 	cut := now.Add(-24 * time.Hour)
 	kept := []usageSample{}
 	for _, s := range rows {
@@ -178,7 +171,6 @@ func applyUsagePage(r usageCollection, p usagePage, now time.Time) (usageCollect
 	if len(kept) > 128 {
 		kept = kept[len(kept)-128:]
 	}
-	// Bound distinct sessions too; drop oldest samples until at most 16 remain.
 	for {
 		ids := map[string]bool{}
 		for _, s := range kept {

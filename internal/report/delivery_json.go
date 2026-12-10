@@ -6,9 +6,6 @@ import (
 	"io"
 )
 
-// validDeliveryJSON rejects ambiguity before Go's case-insensitive struct
-// decoding can collapse it. Apply the same rule to both history versions so an
-// unrelated save cannot repair or normalize a damaged older record either.
 func validDeliveryJSON(body []byte) bool {
 	return deliveryJSONObject(body, 0)
 }
@@ -50,8 +47,6 @@ func deliveryJSONObject(body []byte, level int) bool {
 			return false
 		}
 		if (level == 0 && key == "records") || (level == 1 && key == "attempts") {
-			// Previous writers can encode an empty slice as null. Preserve that
-			// representation; typed invariants still require attempts for sends.
 			var items []json.RawMessage
 			if json.Unmarshal(raw, &items) != nil {
 				return false

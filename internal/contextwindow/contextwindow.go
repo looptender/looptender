@@ -1,18 +1,3 @@
-// Package contextwindow decides, from recorded facts only, whether a loop
-// would reset its conversation because the context window is nearly full:
-// the context-threshold reset of the roadmap. It is a pure function: it
-// reads its input and nothing else, changes nothing and keeps no state.
-//
-// This build only previews the decision. Nothing resets, compacts, sends or
-// asks for a checkpoint because of it; status shows what it would do at the
-// next turn boundary. It is a package of its own, not part of timing or
-// decide: timing moves a loop between routes on one usage allowance, while
-// this is about one conversation's context, and decide must not read a
-// context reading at all.
-//
-// Propose, in propose.go, is the second rule here: whether the latest
-// reading proposes a handoff against propose_handoff_at_tokens. It is shown
-// in status only and is just as pure.
 package contextwindow
 
 import (
@@ -22,166 +7,112 @@ import (
 	"time"
 )
 
-// Fixed limits of the rule. They are stated in every decision.
 const (
-	// SafetyLimit is a wall-clock bound on the latest reading's age, kept
-	// only as a safety limit. Freshness itself is whether a turn is known to
-	// have run since the reading: an idle session's context does not grow,
-	// so a reading taken at a turn's end stays current however long the
-	// session stays idle, up to this.
 	SafetyLimit = 24 * time.Hour
-	// MinInterval is the least time between resets. Each reset costs sends
-	// at the largest context; a conversation that refills its window in
-	// under this needs a person, not more resets.
 	MinInterval = 6 * time.Hour
-	// DailyCap is the most resets in one UTC day.
-	DailyCap = 2
+	DailyCap    = 2
 )
 
-// Rules, in the order they are tried. The first that applies decides. These
-// names are stable.
 const (
-	RuleConfiguration = "configuration" // no threshold is set
-	RuleControls      = "controls"      // stop, pause and holds win
-	RuleReading       = "reading"       // the reading must be there, sound and fresh
-	RuleSession       = "session"       // idle after a turn that ended normally
-	RuleLanes         = "lanes"         // no lane may be working or unverified
-	RuleThreshold     = "threshold"     // at or above the threshold
-	RuleSpacing       = "spacing"       // spaced and capped
-	RuleWouldReset    = "would_reset"   // every rule above passed
+	RuleConfiguration = "configuration"
+	RuleControls      = "controls"
+	RuleReading       = "reading"
+	RuleSession       = "session"
+	RuleLanes         = "lanes"
+	RuleThreshold     = "threshold"
+	RuleSpacing       = "spacing"
+	RuleWouldReset    = "would_reset"
 )
 
-// Reason codes. These are stable.
 const (
-	// RuleConfiguration.
-	NotConfigured = "not_configured"
-	// RuleControls.
-	Stopped            = "stopped"
-	Paused             = "paused"
-	Held               = "held"
-	ControlsUnreadable = "controls_unreadable"
-	// RuleReading.
+	NotConfigured       = "not_configured"
+	Stopped             = "stopped"
+	Paused              = "paused"
+	Held                = "held"
+	ControlsUnreadable  = "controls_unreadable"
 	NotSupported        = "not_supported"
 	NoReading           = "no_reading"
 	MalformedReading    = "malformed_reading"
 	EstimateFlagMissing = "estimate_flag_missing"
-	FreshnessUnknown    = "freshness_unknown" // the record cannot show whether a turn ran since
-	ReadingTooOld       = "reading_too_old"   // a turn has run since the reading
-	PastSafetyLimit     = "past_safety_limit" // older than SafetyLimit
-	// RuleSession.
-	NoObservation = "no_observation"
-	InError       = "in_error"
-	LimitWait     = "limit_wait"
-	Retrying      = "retrying"
-	Refusal       = "refusal"
-	AwaitingInput = "awaiting_input"
-	NotIdle       = "not_idle"
-	// RuleLanes.
-	LanesActive     = "lanes_active"
-	LanesUnverified = "lanes_unverified"
-	// RuleThreshold.
-	BelowThreshold = "below_threshold"
-	// RuleSpacing.
-	TooSoon      = "too_soon"
-	DailyCapUsed = "daily_cap_used"
-	// RuleWouldReset.
-	AtOrAboveThreshold = "at_or_above_threshold"
+	FreshnessUnknown    = "freshness_unknown"
+	ReadingTooOld       = "reading_too_old"
+	PastSafetyLimit     = "past_safety_limit"
+	NoObservation       = "no_observation"
+	InError             = "in_error"
+	LimitWait           = "limit_wait"
+	Retrying            = "retrying"
+	Refusal             = "refusal"
+	AwaitingInput       = "awaiting_input"
+	NotIdle             = "not_idle"
+	LanesActive         = "lanes_active"
+	LanesUnverified     = "lanes_unverified"
+	BelowThreshold      = "below_threshold"
+	TooSoon             = "too_soon"
+	DailyCapUsed        = "daily_cap_used"
+	AtOrAboveThreshold  = "at_or_above_threshold"
 )
 
-// Reading is the latest recorded context window reading of the active
-// target's conversation. Estimated is nil when the record does not say
-// whether the provider marked the figures as an estimate.
 type Reading struct {
-	UsedTokens   int64
-	WindowTokens int64
-	Estimated    *bool
-	At           time.Time
-	// Malformed: the record's layout is not one this build reads.
-	Malformed bool
-	// TurnEndsTracked: the record keeps TurnEndSeenAt, the last check that
-	// saw the turn end (zero: none since the record began).
+	UsedTokens      int64
+	WindowTokens    int64
+	Estimated       *bool
+	At              time.Time
+	Malformed       bool
 	TurnEndsTracked bool
 	TurnEndSeenAt   time.Time
 }
 
-// Controls are the person's controls of the loop.
 type Controls struct {
 	Stop, Paused bool
-	// Held: disabled, awaiting a person or completed.
-	Held       bool
-	Unreadable bool
+	Held         bool
+	Unreadable   bool
 }
 
-// Session is the last observation of the active target.
 type Session struct {
-	// Observed: a check observed the active target. State is its observed
-	// state: idle, active, error, pending, stopping or unknown.
-	Observed bool
-	State    string
-	// AwaitingInput: the session asked a person something.
-	AwaitingInput bool
-	// LimitWait: a provider limit is being waited out. Retrying: a failed
-	// turn is being retried, or a provider retry was seen. Refusal: the last
-	// turn was refused or a refusal hold is in place.
+	Observed                     bool
+	State                        string
+	AwaitingInput                bool
 	LimitWait, Retrying, Refusal bool
 }
 
-// Lanes are the lanes the last check saw.
 type Lanes struct {
-	// Working counts lanes active or awaiting input. Unverified: the
-	// listing was incomplete, missing, or older than the last check.
 	Working    int
 	Unverified bool
 }
 
-// Input is everything the decision reads.
 type Input struct {
-	Now time.Time
-	// ResetAt is the threshold, a share of the window; nil: not configured.
-	ResetAt *float64
-	// Supported: the active target's agent reports a context window reading.
-	Supported bool
-	// Reading is nil when none is recorded for the active target.
-	Reading *Reading
-	// LastSentAt is when looptender last sent anything to the loop's
-	// target; zero when never. A send starts a turn.
-	LastSentAt time.Time
-	Controls   Controls
-	Session    Session
-	Lanes      Lanes
-	// LastReset is the last reset-related action and ResetsToday how many
-	// were made this UTC day. This build makes none, so status passes nil
-	// and 0.
+	Now         time.Time
+	ResetAt     *float64
+	Supported   bool
+	Reading     *Reading
+	LastSentAt  time.Time
+	Controls    Controls
+	Session     Session
+	Lanes       Lanes
 	LastReset   *time.Time
 	ResetsToday int
 }
 
-// Decision is what the rule would do, and why.
 type Decision struct {
-	WouldReset bool
-	Rule       string
-	Reason     string
-	// Facts the sentence is built from.
-	Threshold  float64
-	Share      float64 // used of the window, when there is a sound reading
-	UsedTokens int64
-	Window     int64
-	Estimated  *bool
-	ReadingAge time.Duration
-	// SentSince: a send was made at or after the reading. TurnEndSince: a
-	// turn end was seen after it.
+	WouldReset              bool
+	Rule                    string
+	Reason                  string
+	Threshold               float64
+	Share                   float64
+	UsedTokens              int64
+	Window                  int64
+	Estimated               *bool
+	ReadingAge              time.Duration
 	SentSince, TurnEndSince bool
 	SinceReset              *time.Duration
 	Lanes                   int
 	State                   string
-	// The rule's fixed limits.
-	SafetyLimit time.Duration
-	MinInterval time.Duration
-	DailyCap    int
-	ResetsToday int
+	SafetyLimit             time.Duration
+	MinInterval             time.Duration
+	DailyCap                int
+	ResetsToday             int
 }
 
-// Decide returns what the rule would do at the next turn boundary.
 func Decide(in Input) Decision {
 	d := Decision{SafetyLimit: SafetyLimit, MinInterval: MinInterval, DailyCap: DailyCap, ResetsToday: in.ResetsToday, State: in.Session.State, Lanes: in.Lanes.Working}
 	no := func(rule, reason string) Decision { d.Rule, d.Reason = rule, reason; return d }
@@ -222,8 +153,6 @@ func Decide(in Input) Decision {
 	case !r.TurnEndsTracked:
 		return no(RuleReading, FreshnessUnknown)
 	}
-	// A reading taken in the check that sent is taken as the turn that send
-	// began starts, so it is current only when strictly after the send.
 	d.SentSince = !in.LastSentAt.IsZero() && !in.LastSentAt.Before(r.At)
 	d.TurnEndSince = r.TurnEndSeenAt.After(r.At)
 	switch {
@@ -268,8 +197,6 @@ func Decide(in Input) Decision {
 	return no(RuleWouldReset, AtOrAboveThreshold)
 }
 
-// Text is the decision in words, without the preview marker the caller
-// adds. duration words a duration ("12m").
 func (d Decision) Text(duration func(time.Duration) string) string {
 	pct := func(f float64) int { return int(math.Floor(f*100 + 1e-9)) }
 	figures := func() string {
@@ -336,7 +263,6 @@ func (d Decision) Text(duration func(time.Duration) string) string {
 	return "would not reset: " + d.Reason
 }
 
-// source keeps BB's word: an estimate is never shown as a measurement.
 func (d Decision) source() string {
 	switch {
 	case d.Estimated == nil:
@@ -347,7 +273,6 @@ func (d Decision) source() string {
 	return "reported by BB"
 }
 
-// digits writes 48000 as "48,000".
 func digits(n int64) string {
 	s := strconv.FormatInt(n, 10)
 	for i := len(s) - 3; i > 0; i -= 3 {

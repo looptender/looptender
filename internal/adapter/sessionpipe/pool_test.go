@@ -102,7 +102,6 @@ func TestParsePoolStatus(t *testing.T) {
 			if got != tc.want {
 				t.Fatalf("got %+v, want %+v", got, tc.want)
 			}
-			// Redaction check: serialized summary never retains emails, labels or UUIDs.
 			b, err := json.Marshal(got)
 			if err != nil {
 				t.Fatal(err)
@@ -228,13 +227,11 @@ func TestSettingsUsesPoolPort(t *testing.T) {
 func TestSettingsFileUsesPoolPort(t *testing.T) {
 	dir := t.TempDir()
 
-	// Missing file is not an error and not pointed.
 	got, err := SettingsFileUsesPoolPort(filepath.Join(dir, "missing.json"), 47812)
 	if err != nil || got {
 		t.Fatalf("missing file: (%v, %v)", got, err)
 	}
 
-	// Regular settings file matching port.
 	p := filepath.Join(dir, "settings.json")
 	if err := os.WriteFile(p, []byte(`{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:47812"}}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -244,7 +241,6 @@ func TestSettingsFileUsesPoolPort(t *testing.T) {
 		t.Fatalf("regular file: (%v, %v)", got, err)
 	}
 
-	// Non-regular target (directory) is refused without reading.
 	sub := filepath.Join(dir, "subdir")
 	if err := os.Mkdir(sub, 0o700); err != nil {
 		t.Fatal(err)
@@ -253,7 +249,6 @@ func TestSettingsFileUsesPoolPort(t *testing.T) {
 		t.Fatalf("directory: %v, want ErrNotRegular", err)
 	}
 
-	// Symlink target is refused without following it.
 	link := filepath.Join(dir, "link.json")
 	if err := os.Symlink(p, link); err != nil {
 		t.Fatal(err)

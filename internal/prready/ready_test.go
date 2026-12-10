@@ -235,7 +235,6 @@ func TestLatestReviewAndAppIdentity(t *testing.T) {
 	if r := evaluate(s); !r.Ready {
 		t.Fatal(r)
 	}
-	// Same name from another app is a distinct observed obligation.
 	for _, c := range []*Checks{&s.HeadChecks, &s.MergeChecks} {
 		v := c.Checks[0]
 		v.ID += 10

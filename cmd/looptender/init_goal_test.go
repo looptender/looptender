@@ -85,8 +85,6 @@ func TestInitGoalPreviewCreateAndRevisedPrompt(t *testing.T) {
 			if err != nil || message.GoalID != g.ID || message.GoalRevision != 1 || strings.Contains(message.Text, task) {
 				t.Fatal("first goal message", err)
 			}
-			// A completed hold must survive a goal edit. Fresh readers compose the new
-			// revision, but the edit itself does not resume or declare task acceptance.
 			if _, err := control.Update(cfg.Loop.StateDir, func(c *control.File) { c.Completed = true }); err != nil {
 				t.Fatal(err)
 			}
@@ -133,8 +131,6 @@ func TestInitGoalWizardAndExplicitOptOut(t *testing.T) {
 		t.Run("choice-"+answer, func(t *testing.T) {
 			f := newSetupFixture(t)
 			args := append(f.args(), "--non-interactive=false")
-			// All existing wizard inputs are supplied as flags or accept defaults.
-			// Goal choice is first because task/name/project/agent already have flags.
 			input := strings.Join([]string{answer, "", "", "", "", "", "", "", "", "", "", "", ""}, "\n")
 			code, out, stderr := f.run(t, args, input)
 			if code != 0 {
@@ -163,9 +159,6 @@ func TestInitGoalRejectsInvalidTaskAndCleansFailedCreation(t *testing.T) {
 		}
 	}
 	f := newSetupFixture(t)
-	// Obtain a valid planned configuration, then make the goal write fail after
-	// the configuration and state directory exist. No disabled partial setup is
-	// left by this ordinary failure; existing destinations remain untouched.
 	o := initOptions{name: "example-loop", project: f.project, directory: f.destination, task: "Fictional task and acceptance", agent: "codex", withGoal: true}
 	o.stall = config.DefaultStallAfter
 	o.wake = config.DefaultMinWakeInterval

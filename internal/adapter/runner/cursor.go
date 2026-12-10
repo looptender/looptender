@@ -21,47 +21,31 @@ import (
 	"github.com/looptender/looptender/internal/lock"
 )
 
-// Cursor runs one print-mode turn per send. Only provider lifecycle fields and
-// the owned wrapper's exit status establish completion, never response text.
-// The documented print interface has no structured failure taxonomy; failures
-// remain unknown and cannot trigger failover.
 type Cursor struct {
-	cfg  config.Cursor
-	dir  Dir
-	spec Spec
-	// Deterministic fixture interleavings only; never set by configuration.
+	cfg           config.Cursor
+	dir           Dir
+	spec          Spec
 	operationTest func(string, Status)
 	coordination  *cursorCoordination
 }
 
 func NewCursor(cfg config.Cursor, dir string) *Cursor {
 	c := &Cursor{cfg: cfg, dir: Dir(dir), spec: *cursorTurnSpec}
-	// Bind the receiver, not a configuration snapshot or a global callback:
-	// later reads use this Cursor's current configured version allowlist.
 	c.spec.missingSession = c.freshStartAllowed
 	return c
 }
 func (c *Cursor) Name() string { return "cursor" }
 
-// CursorOutcome deliberately excludes message, tool and error prose.
 type CursorOutcome struct {
-	SessionID     string
-	Success       bool
-	UnsafeSession bool
-	// ConnectionLost means the stream's last connection record for this
-	// session said the CLI was reconnecting. It is diagnostic evidence from a
-	// structured record seen in one inspected CLI version. It never changes
-	// the error class, which stays unknown.
+	SessionID      string
+	Success        bool
+	UnsafeSession  bool
 	ConnectionLost bool
 }
 
 const cursorMaxOutput = 8 << 20
 const cursorMaxEvent = 2 << 20
 
-// ParseCursorEvents accepts the documented stream-json initialization and
-// terminal success pair. A stream ending after a complete initialization can
-// retain that session for a retry, but never establishes success. Conflicting
-// identities prevent resumption into a different conversation.
 func ParseCursorEvents(stdout []byte) CursorOutcome {
 	var out CursorOutcome
 	if len(stdout) > cursorMaxOutput {
@@ -95,9 +79,6 @@ func ParseCursorEvents(stdout []byte) CursorOutcome {
 		}
 		documented := lifecycle || typ == "user" || typ == "assistant" || typ == "tool_call"
 		if !documented {
-			// Connection records are not part of the published schema. Read only
-			// their subtype, only for the initialized session, and never let one
-			// invalidate the turn.
 			if typ == "connection" && initialized && cursorString(fields, "session_id", &session) && session == out.SessionID && cursorString(fields, "subtype", &subtype) {
 				switch subtype {
 				case "reconnecting":
@@ -143,9 +124,6 @@ func ParseCursorEvents(stdout []byte) CursorOutcome {
 	return out
 }
 
-// cursorObject rejects duplicate top-level keys instead of accepting JSON's
-// last-key-wins ambiguity. Nested payloads are retained as raw JSON and never
-// interpreted as provider lifecycle records.
 func cursorObject(line []byte) (map[string]json.RawMessage, error) {
 	d := json.NewDecoder(bytes.NewReader(line))
 	token, err := d.Token()
@@ -185,9 +163,6 @@ func cursorString(fields map[string]json.RawMessage, key string, value *string) 
 	return ok && len(raw) > 0 && raw[0] == '"' && json.Unmarshal(raw, value) == nil
 }
 
-// cursorTurnSpec is the immutable template for private per-instance specs. It is
-// deliberately unregistered: Cursor keeps its own send/version rule, observation
-// mapping and interfaces, with no probes, reset or limit lookup.
 var cursorTurnSpec = &Spec{
 	Name:        "cursor",
 	MaxOutput:   cursorMaxOutput,
@@ -219,15 +194,12 @@ func cursorReading(st Status) Reading {
 	detail.Source = "cursor_events"
 	completed := st.Phase == Finished && st.ExitCodeKnown && st.ExitCode == 0 && out.Success
 	if !completed && out.ConnectionLost {
-		// Diagnostic only; the error class remains unknown.
 		detail.Category = "connection_error"
 	}
 	return Reading{Session: out.SessionID, UnsafeSession: out.UnsafeSession,
 		Completed: completed, Class: decide.ErrUnknown, Evidence: evidence.Clean(detail)}
 }
 
-// remember publishes only a newly admitted identity. The helpers do not widen
-// shared-guard restoration. Both production callers hold operation ownership.
 func (c *Cursor) remember(r Reading) (string, error) {
 	id, err := admitTurnIdentity(&c.spec, c.dir, r)
 	if errors.Is(err, errUnsafeSession) {
@@ -246,8 +218,6 @@ func (c *Cursor) remember(r Reading) (string, error) {
 
 var errCursorOperationBusy = errors.New("cursor: another operation is in progress")
 
-// The separate operation guard spans version queries and wrapper waiting.
-// A turn guard is never retained here; the wrapper needs only turn.lock.
 func (c *Cursor) operation() (*lock.Lock, error) {
 	guard, err := lock.AcquireNamed(string(c.dir), lock.CursorOperation)
 	if err == lock.ErrHeld {
@@ -265,8 +235,6 @@ func (c *Cursor) operationPoint(stage string, st Status) {
 	}
 }
 
-// Private failure seams for deterministic fixture IO, with ordinary production
-// publication semantics. A failed version write never restores the old marker.
 var saveCursorSession = func(dir Dir, id string) error { return dir.SaveSession(id) }
 var removeCursorVersion = os.Remove
 var publishCursorVersion = func(path string, b []byte) error {
@@ -283,7 +251,6 @@ func (c *Cursor) observeOwned(ctx context.Context) (decide.Observation, error) {
 	}
 	detail := runnerEvidence(st)
 	c.operationPoint("sampled", st)
-	// Defensive detection only: noncooperating writers can still race this read.
 	if err := c.dir.sameGeneration(st); err != nil {
 		return decide.Observation{State: decide.Unknown, ErrorClass: decide.ErrUnknown, Evidence: detail}, err
 	}
@@ -318,8 +285,6 @@ func (c *Cursor) args(session string) []string {
 	return argv
 }
 
-// Send passes task text only through private stdin. It never requests automatic
-// approval, changes workspace trust, or resumes a provider's most recent chat.
 func (c *Cursor) Send(ctx context.Context, prompt string, mode adapter.Mode) error {
 	return c.sendCoordinated(ctx, prompt, mode)
 }
@@ -347,10 +312,6 @@ func (c *Cursor) sendOwned(ctx context.Context, prompt string, mode adapter.Mode
 	if err := admitSendIdentity(&c.spec, st, sendIdentity{session: session}); err != nil {
 		return err
 	}
-	// Record which CLI version runs this turn. If the turn fails before it
-	// starts, the fresh-start rule is judged by this version, not by whatever
-	// is installed when the re-prompt comes (the CLI can update itself between).
-	// The previous turn's record is removed first so it can never stand in.
 	version := c.version(ctx)
 	c.operationPoint("version", st)
 	if err := c.dir.sameGeneration(st); err != nil {
@@ -369,17 +330,13 @@ func (c *Cursor) sendOwned(ctx context.Context, prompt string, mode adapter.Mode
 	}
 	c.operationPoint("started", st)
 	if version != "" {
-		// Best effort: without a record a later fresh start is refused.
 		_ = publishCursorVersion(c.dir.path(cursorTurnVersionName), []byte(version+"\n"))
 	}
 	return nil
 }
 
-// cursorTurnVersionName holds the CLI version read when the latest turn started.
 const cursorTurnVersionName = "cursor-version"
 
-// turnVersion returns the version recorded for the latest turn, or "" when
-// there is no record or it is not exactly one version token.
 func (c *Cursor) turnVersion() string {
 	info, err := os.Lstat(c.dir.path(cursorTurnVersionName))
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 128 {
@@ -396,32 +353,11 @@ func (c *Cursor) turnVersion() string {
 	return v
 }
 
-// CursorInspectedVersions lists the CLI versions whose source was read to
-// confirm that the stream's initialization and user records are written before
-// the prompt is submitted, and on which that was then seen in a live run.
 var CursorInspectedVersions = map[string]bool{"2026.09.18-9a7762b": true}
 
 var errCursorNoSession = errors.New("cursor: previous turn has no verified session identity; refusing to start a new conversation")
 
-// freshStartAllowed decides whether a turn that left no session may be followed
-// by a new conversation. That is allowed for one observed shape only: the turn
-// finished with exit code 1, its output file exists and is empty, and the CLI
-// version recorded when that turn started is one known to write its first
-// records before it submits the prompt.
-// A live untrusted-workspace refusal had this shape.
-//
-// The evidence is keepgoing's own record of the turn, not a statement from
-// Cursor that no conversation began: the CLI offers none. A wrapper that
-// discards output and exits 1 is indistinguishable, which is why the shape is
-// this narrow. Any other exit code (including signal-style codes), any output,
-// a missing output file, a crashed wrapper, or a turn whose version is
-// unverified or was not recorded keeps the refusal, and the loop ends in its
-// ordinary hold for a person.
 func (c *Cursor) freshStartAllowed(st Status) error {
-	// An abandoned turn is one no process ever ran: its wrapper was shut out
-	// under the turn lock before it began, and the binary on disk was asked
-	// first whether it keeps that contract. Like a turn that was never
-	// started, it left no conversation that a new one could duplicate.
 	if st.Record.Abandoned {
 		return nil
 	}
@@ -443,15 +379,11 @@ func (c *Cursor) freshStartAllowed(st Status) error {
 	return errors.New("cursor: the previous turn exited with an error before writing any output, but the CLI version that ran it was not recorded or is not a version whose start order has been verified, so a new conversation is refused; see docs/cursor.md before listing the version in cursor.fresh_start_versions")
 }
 
-// version runs only the CLI's version command, bounded in time and output, and
-// returns the token when it has exactly the expected shape.
 func (c *Cursor) version(ctx context.Context) string {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, c.cfg.CLI, "--version")
 	cmd.Dir = c.cfg.Workdir
-	// The provider's program: not the session the supervisor was started
-	// from; the loop's own entries come after, so they win.
 	cmd.Env = append(envvar.WithoutSupervisorSession(os.Environ()), envList(c.cfg.Env)...)
 	cmd.WaitDelay = time.Second
 	out := &boundedBuffer{limit: 128}

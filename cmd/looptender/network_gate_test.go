@@ -36,9 +36,6 @@ func networkTick(t *testing.T, f *fixture) (int, map[string]any) {
 	return code, v
 }
 
-// Through the real CLI with a stand-in connectivity command: while it fails,
-// an errored thread is not re-prompted, the check says why, exits 0 and
-// spends nothing; when it passes, the next check re-prompts at once.
 func TestNetworkDownGatesRepromptsEndToEnd(t *testing.T) {
 	f := newFixture(t)
 	networkConfig(t, f, "")
@@ -72,10 +69,8 @@ func TestNetworkDownGatesRepromptsEndToEnd(t *testing.T) {
 	}
 }
 
-// The check can be pointed at a command or turned off. With it off, recovery
-// is attempted whatever the network is doing, as before this change.
 func TestNetworkCheckConfiguration(t *testing.T) {
-	t.Setenv("LOOPTENDER_NET_PROBE", "exit 1") // the default check would say down
+	t.Setenv("LOOPTENDER_NET_PROBE", "exit 1")
 	for _, tc := range []struct {
 		name, network, action string
 	}{
@@ -109,8 +104,6 @@ func TestNetworkCheckConfiguration(t *testing.T) {
 	}
 }
 
-// doctor runs the connectivity check once, so a target this machine cannot
-// reach is found before it makes a loop wait. --offline does not run it.
 func TestDoctorTestsTheConnectivityCheck(t *testing.T) {
 	check := func(t *testing.T, f *fixture, args ...string) string {
 		t.Helper()
@@ -150,8 +143,6 @@ func TestDoctorTestsTheConnectivityCheck(t *testing.T) {
 	}
 }
 
-// doctor names what a target that redirects, or asks for a network sign-in,
-// returned, since that reads as offline and a redirect is never followed.
 func TestDoctorNamesARedirect(t *testing.T) {
 	for want, status := range map[string]int{"got a redirect from the configured URL": http.StatusFound, "got 511 Network Authentication Required from the configured URL": http.StatusNetworkAuthenticationRequired} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -168,9 +159,6 @@ func TestDoctorNamesARedirect(t *testing.T) {
 	}
 }
 
-// A dry run previews the decision without making the connectivity request,
-// and an explicit tick_timeout of 2m40s, the earlier minimum, still loads:
-// the check has no room, is not made, and validate and status say so.
 func TestDryRunAndSmallTickTimeoutMakeNoConnectivityRequest(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "probed")
 	t.Setenv("LOOPTENDER_NET_PROBE", "touch "+marker+"; exit 1")

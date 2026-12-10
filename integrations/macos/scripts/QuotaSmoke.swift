@@ -1,6 +1,5 @@
 import Foundation
 
-/// Run only with the Go-generated fictional TestQuotaSummaryAndNativeFixture.
 @main struct QuotaSmoke {
  static func main() throws {
   guard CommandLine.arguments.count==2 else { fatalError("Fictional quota JSON path required") }

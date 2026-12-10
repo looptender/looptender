@@ -16,8 +16,6 @@ import (
 const panelAccountQuotaPrefix = "api/v1/accounts/"
 const panelAccountQuotaAction = "subscription_quota"
 
-// The inspected native Claude image is Darwin arm64 only. Capability is a
-// platform prerequisite; the acquisition layer still admits each exact image.
 func panelQuotaProvidersFor(goos, goarch string) []string {
 	providers := []string{"codex", "antigravity"}
 	if goos == "darwin" && goarch == "arm64" {
@@ -36,16 +34,8 @@ func panelQuotaProviderSupported(provider string) bool {
 
 var panelAccountID = regexp.MustCompile(`^[a-f0-9]{32}$`)
 
-// panelAccountsDir is the accounts catalog every panel read uses: panel
-// list and the panel server read it, and panel --account resolves a handle
-// against it, so a handle is always resolved by the catalog that made it. ""
-// is the default catalog; only tests set another.
 var panelAccountsDir string
 
-// panelAccountByIDOrHandle resolves panel --account against the catalog in
-// accountsDir (accountsDirectory's argument): a handle from panel list is
-// looked up; anything else (a catalog ID, or a value the catalog cannot
-// resolve) is used as given, as before handles.
 func panelAccountByIDOrHandle(accountsDir, value string) string {
 	dir, err := accountsDirectory(accountsDir)
 	if err != nil {
@@ -66,9 +56,6 @@ func panelAccountByIDOrHandle(accountsDir, value string) string {
 	return value
 }
 
-// This handler is reached only after the existing panel session, same-origin,
-// fetch metadata, content-type, body bound and allow-changes guards. Reviews
-// perform no RPC; confirmation spends a session-bound single-use form.
 func (c *panelChanges) serveAccountQuota(w http.ResponseWriter, r *http.Request, rest, session string) {
 	id, step, ok := strings.Cut(strings.TrimPrefix(rest, panelAccountQuotaPrefix), "/")
 	if !ok || !panelAccountID.MatchString(id) || (step != "prepare" && step != "confirm") {
@@ -95,31 +82,45 @@ func (c *panelChanges) serveAccountQuota(w http.ResponseWriter, r *http.Request,
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(reply)
 }
-func (c *panelChanges) prepareAccountQuota(session, id string) panelChangeReply {
-	refuse := func() panelChangeReply {
-		return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: "The selected context or its private quota evidence is unavailable. Nothing was refreshed."}}
-	}
+func (c *panelChanges) accountQuotaPrepareSelection(id string) (accountQuotaSelection, bool) {
 	dir, err := accountsDirectory(c.reader.accountsDir)
 	if err != nil {
-		return refuse()
+		return accountQuotaSelection{}, false
 	}
 	s, err := accountQuotaCapture(dir, id, c.quotaEnv)
 	if err != nil || !panelQuotaProviderSupported(s.Entry.Provider) {
-		return refuse()
+		return accountQuotaSelection{}, false
 	}
 	switch s.Entry.Provider {
 	case "claude-code":
 		if _, err := accounts.LoadClaudeQuota(dir); err != nil {
-			return refuse()
+			return accountQuotaSelection{}, false
 		}
 	case "antigravity":
 		if _, err := accounts.LoadAntigravityQuota(dir); err != nil {
-			return refuse()
+			return accountQuotaSelection{}, false
 		}
 	default:
 		if _, err := accounts.LoadQuota(dir); err != nil {
-			return refuse()
+			return accountQuotaSelection{}, false
 		}
+	}
+	return s, true
+}
+func (c *panelChanges) refreshAccountQuotaDirect(id string) panelChangeReply {
+	s, ok := c.accountQuotaPrepareSelection(id)
+	if !ok {
+		return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: "The selected context or its private quota evidence is unavailable. Nothing was refreshed."}}
+	}
+	return c.executeAccountQuota(id, &s)
+}
+func (c *panelChanges) prepareAccountQuota(session, id string) panelChangeReply {
+	refuse := func() panelChangeReply {
+		return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: "The selected context or its private quota evidence is unavailable. Nothing was refreshed."}}
+	}
+	s, ok := c.accountQuotaPrepareSelection(id)
+	if !ok {
+		return refuse()
 	}
 	value, err := panelRandom(32)
 	if err != nil {
@@ -146,15 +147,18 @@ func (c *panelChanges) confirmAccountQuota(session, id, value string) panelChang
 	if !ok || f.session != session || f.key != id || f.action != panelAccountQuotaAction || f.quota == nil || !c.now().Before(f.expires) {
 		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This quota review expired, changed, or was already used. Review again.", Retry: true}}
 	}
+	return c.executeAccountQuota(id, f.quota)
+}
+func (c *panelChanges) executeAccountQuota(id string, quota *accountQuotaSelection) panelChangeReply {
 	dir, err := accountsDirectory(c.reader.accountsDir)
-	if err != nil || !panelQuotaProviderSupported(f.quota.Entry.Provider) {
+	if err != nil || !panelQuotaProviderSupported(quota.Entry.Provider) {
 		return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: "The private account catalog is unavailable. Nothing was refreshed."}}
 	}
 	run := c.quotaRun
 	if run == nil {
 		run = accountQuotaRead
 	}
-	v, err := accountQuotaRefresh(c.ctx, dir, id, f.quota, run, c.quotaEnv, c.now)
+	v, err := accountQuotaRefresh(c.ctx, dir, id, quota, run, c.quotaEnv, c.now)
 	c.reader.forget()
 	result := panelResult{Outcome: "done", Text: "Subscription quota reading saved for this selected context."}
 	if err != nil {
@@ -164,7 +168,7 @@ func (c *panelChanges) confirmAccountQuota(session, id, value string) panelChang
 		}
 	} else if v.FailedRefreshAt != nil {
 		result.Text = "Quota refresh unavailable. Any earlier reading retains its original timestamp."
-	} else if f.quota.Entry.Provider == "claude-code" || f.quota.Entry.Provider == "antigravity" {
+	} else if quota.Entry.Provider == "claude-code" || quota.Entry.Provider == "antigravity" {
 		result.Text = "Usage retrieved for this selected context. Provider freshness remains unknown; the reply may contain cached or seeded usage."
 	}
 	return panelChangeReply{Result: &result}

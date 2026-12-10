@@ -7,8 +7,6 @@ type usage struct {
 	projects, accounts, allowances map[string]int
 }
 
-// Preview evaluates one immutable supplied snapshot. Repeating this call can
-// suggest the same slots: there is no cross-call reservation or execution grant.
 func Preview(in Input) Result {
 	out := Result{EvidenceBasis: "supplied", Authentication: "not_verified", OccupancyScope: "managed_only", ExternalConsumption: "not_covered"}
 	v, state, reason := validate(in)
@@ -18,8 +16,6 @@ func Preview(in Input) Result {
 	}
 	out.Scope, out.Snapshot, out.PolicyRevision, out.At = in.Scope, in.Snapshot, in.PolicyRevision, in.Now
 	u := usage{projects: map[string]int{}, accounts: map[string]int{}, allowances: map[string]int{}}
-	// 1024 rows of at most 1024 slots; bounded totals and weighted products fit
-	// even a 32-bit int. Existing over-cap charges are kept, never clamped away.
 	for _, c := range in.Occupancy.Charges {
 		u.global += c.Slots
 		u.projects[v.members[c.Member].Project] += c.Slots
@@ -120,7 +116,6 @@ func lessProject(v inventory, u usage, a, b string) bool {
 
 func candidate(in Input, v inventory, u usage, d Demand) (Route, int, string) {
 	none := func(s string) (Route, int, string) { return Route{}, 0, s }
-	// A request-level hold/refusal cannot be turned into account failover.
 	if d.Gate != "ready" {
 		return none(d.Gate)
 	}
@@ -139,8 +134,6 @@ func candidate(in Input, v inventory, u usage, d Demand) (Route, int, string) {
 	if u.projects[p] >= v.projects[p].Cap {
 		return none("project_cap")
 	}
-	// Explain every unavailable preferred route with fixed precedence. Return a
-	// stable aggregate reason when no route fits, never an untrusted label.
 	reason := "no_eligible_route"
 	for i, ref := range d.Routes {
 		r := v.routes[ref]

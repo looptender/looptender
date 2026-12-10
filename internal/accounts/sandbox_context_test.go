@@ -12,8 +12,6 @@ import (
 	"time"
 )
 
-// A pinned definition-2 fixture, independent of Context and its current tag.
-// Its sole environment input is the fictional HOME; the catalog salt is public fixture data.
 func definition2Context(f File, e Entry) string {
 	key, _ := hex.DecodeString(f.Salt)
 	h := hmac.New(sha256.New, key)
@@ -84,14 +82,10 @@ func TestContextDefinition2RequiresExplicitSelectionReview(t *testing.T) {
 	if string(before) != string(after) {
 		t.Fatal("read/publication changed catalog")
 	}
-	// The installed v2 reader recognizes the same guard tag on a v3 binding.
-	// Its exact v2 recomputation differs, so its existing Bound refuses rollback reuse.
 	current := Context(f, e, env)
 	if !taggedDefinition(f, current, "looptender accounts context 2") || current == old {
 		t.Fatal("v2 reader would silently accept v3 as pre-tag")
 	}
-	// A malformed keyed tag stays on the existing pre-tag path; it is never
-	// considered a valid protected definition2 binding or accepted cache evidence.
 	b, _ := hex.DecodeString(old)
 	b[len(b)-1] ^= 1
 	e.Context = hex.EncodeToString(b)

@@ -19,8 +19,6 @@ func setResumeDeadline(t *testing.T, f resumeFixture, at time.Time) {
 	resumeWrite(t, f.entry.ConfigPath, append(b, []byte("  limits: {deadline: '"+at.Format(time.RFC3339)+"'}\n")...))
 }
 
-// Check the actual admission paths with saved controls, state and a goal, not
-// just the deadline predicate. Refusals must not reset an error episode either.
 func TestClientResumeDeadline(t *testing.T) {
 	for _, stage := range []string{"expired_prepare", "boundary_prepare", "during_prepare", "before_apply", "after_consume", "future", "absent"} {
 		t.Run(stage, func(t *testing.T) {
@@ -108,7 +106,6 @@ func TestResumeDeadlineReviewAndOutcome(t *testing.T) {
 	f := newResumeFixture(t)
 	setResumeDeadline(t, f, f.at.Add(-time.Hour))
 	before := resumeBytes(t, filepath.Join(f.entry.StateDir, control.FileName))
-	// A nil reader ensures expired review is refused before a daemon/status probe.
 	_, refused := panelReviewForCaller(context.Background(), f.dir, nil, dockKey(f.entry.ID), "resume", "", f.at)
 	if refused == nil || refused.Outcome != "refused" || !strings.Contains(refused.Text, "loop.limits.deadline") || !strings.Contains(refused.Text, "Nothing was changed") {
 		t.Fatalf("review: %+v", refused)

@@ -55,8 +55,6 @@ func TestLinuxACLMetadataDetectsDefaultACLHiddenByModeBits(t *testing.T) {
 	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// Linux POSIX ACL xattr v2: owner rwx, group read, other none.
-	// A default ACL does not change this directory's own mode bits.
 	acl := []byte{2, 0, 0, 0}
 	for _, entry := range []struct{ tag, perm uint16 }{{1, 7}, {4, 4}, {32, 0}} {
 		acl = binary.LittleEndian.AppendUint16(acl, entry.tag)
@@ -78,7 +76,6 @@ func TestLinuxACLMetadataDetectsDefaultACLHiddenByModeBits(t *testing.T) {
 	if doctorCheckByID(t, r, "example.acl").Status != "warning" {
 		t.Fatalf("default ACL was missed: %+v", r)
 	}
-	// Confirm inspection leaves the actual metadata and directory unchanged.
 	buf := make([]byte, len(acl))
 	n, err := syscall.Getxattr(dir, "system.posix_acl_default", buf)
 	if err != nil || n != len(acl) || !reflect.DeepEqual(buf, acl) {

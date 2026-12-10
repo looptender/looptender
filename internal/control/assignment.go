@@ -25,22 +25,18 @@ var assignmentRecordID = regexp.MustCompile(`^assignment_[0-9a-f]{32}$`)
 var ErrAssignment = errors.New("assignment lifecycle unavailable or invalid; inspect the private record; no evidence was replaced")
 
 type AssignmentBinding struct {
-	Loop         string `json:"loop"`
-	Config       string `json:"config"`
-	Runtime      string `json:"runtime"`
-	Coordinator  string `json:"coordinator"`
-	Owner        string `json:"owner"`
-	Generation   uint64 `json:"generation"`
-	Goal         string `json:"goal"`
-	GoalRevision uint64 `json:"goalRevision"`
-	// LocalPrincipal and LocalIncarnation name a tagged local claim's owner
-	// instead of a BB thread (record version 4). Coordinator and Owner are
-	// then empty and Generation is the claim's generation.
+	Loop             string `json:"loop"`
+	Config           string `json:"config"`
+	Runtime          string `json:"runtime"`
+	Coordinator      string `json:"coordinator"`
+	Owner            string `json:"owner"`
+	Generation       uint64 `json:"generation"`
+	Goal             string `json:"goal"`
+	GoalRevision     uint64 `json:"goalRevision"`
 	LocalPrincipal   string `json:"localPrincipal,omitempty"`
 	LocalIncarnation string `json:"localIncarnation,omitempty"`
 }
 
-// Local reports whether a local claim, not a BB thread, owns the binding.
 func (b AssignmentBinding) Local() bool { return b.LocalPrincipal != "" || b.LocalIncarnation != "" }
 
 type AssignmentSpec struct {
@@ -58,7 +54,7 @@ type AssignmentLane struct {
 type AssignmentInventory struct {
 	Domains    *AssignmentDomains `json:"domains,omitempty"`
 	ObservedAt time.Time          `json:"observedAt"`
-	Coverage   string             `json:"coverage"` // observed_direct_children or partial; never descendants/atomic snapshot
+	Coverage   string             `json:"coverage"`
 	Lanes      []AssignmentLane   `json:"lanes"`
 }
 type AssignmentHandoff struct {
@@ -68,7 +64,7 @@ type AssignmentHandoff struct {
 	DeclaredAt         time.Time `json:"declaredAt"`
 	Outcome            string    `json:"outcome"`
 	Availability       string    `json:"availability"`
-	Blocker            string    `json:"blocker"` // none, person, dependency; explicit declaration
+	Blocker            string    `json:"blocker"`
 	EvidenceRefs       []string  `json:"evidenceRefs"`
 	RemainingRefs      []string  `json:"remainingRefs"`
 	DependencyRefs     []string  `json:"dependencyRefs"`
@@ -96,8 +92,6 @@ type AssignmentRecord struct {
 	Revisions []AssignmentRevision `json:"revisions"`
 }
 
-// AssignmentSummary contains no private identities, references, or declarations.
-// Counts are pointers so unavailable evidence cannot be mistaken for zero.
 type AssignmentCounts struct {
 	Assignments       int `json:"assignments"`
 	Unknown           int `json:"unknown"`
@@ -161,7 +155,19 @@ func validAssignmentInventory(i AssignmentInventory) bool {
 	return true
 }
 func ValidAssignmentHandoff(h AssignmentHandoff) bool {
-	if !assignmentID.MatchString(h.Assignment) || h.AssignmentRevision == 0 || !validAssignmentLaneID(h.DeclaredBy) || h.DeclaredAt.IsZero() || !assignmentRefs(h.EvidenceRefs, true) || !assignmentRefs(h.RemainingRefs, false) || !assignmentRefs(h.DependencyRefs, false) {
+	return validAssignmentLaneID(h.DeclaredBy) && validHandoffBody(h)
+}
+
+func ParseLaneHandoff(b []byte, lane string) (AssignmentHandoff, error) {
+	var h AssignmentHandoff
+	if len(b) > AssignmentInputLimit || decodeGoalJSON(b, &h) != nil || lane == "" || h.DeclaredBy != lane || !validHandoffBody(h) {
+		return h, ErrAssignment
+	}
+	return h, nil
+}
+
+func validHandoffBody(h AssignmentHandoff) bool {
+	if !assignmentID.MatchString(h.Assignment) || h.AssignmentRevision == 0 || h.DeclaredAt.IsZero() || !assignmentRefs(h.EvidenceRefs, true) || !assignmentRefs(h.RemainingRefs, false) || !assignmentRefs(h.DependencyRefs, false) {
 		return false
 	}
 	switch h.Availability {
@@ -226,7 +232,6 @@ func validAssignmentRevision(r AssignmentRevision) bool {
 	if !validReviewedSessions(r) {
 		return false
 	}
-	// Partial observations still account for every lane that was observed.
 	for _, l := range r.Inventory.Lanes {
 		if !lanes[l.Thread] {
 			return false
@@ -304,7 +309,6 @@ func LoadAssignments(dir string) (*AssignmentRecord, error) {
 	for n, rev := range r.Revisions {
 		hasPortable = hasPortable || rev.Inventory.Domains != nil
 		hasWake = hasWake || rev.Wake != nil
-		// A record is owned by BB threads or by a local claim, never both.
 		if rev.Binding.Local() != local || (local && (rev.Inventory.Domains == nil || rev.Wake != nil)) {
 			return nil, ErrAssignment
 		}
@@ -366,8 +370,6 @@ func AssignmentSummaryOf(r *AssignmentRecord, b AssignmentBinding) AssignmentSum
 	return s
 }
 
-// CheckAssignmentAwaitUser never clears a hold or declares the whole goal done.
-// Caller holds tick.lock and control.lock; no external query is made here.
 func CheckAssignmentAwaitUser(dir string, b AssignmentBinding) error {
 	r, err := LoadAssignments(dir)
 	if err != nil {
@@ -380,8 +382,6 @@ func CheckAssignmentAwaitUser(dir string, b AssignmentBinding) error {
 	return nil
 }
 
-// WriteAssignments requires tick.lock and checked config source bytes. This is
-// a coordinator declaration, not authenticated lane publication or dispatch.
 func WriteAssignments(dir, caller string, b AssignmentBinding, expectedID string, expected uint64, change func(*AssignmentRevision) error) (*AssignmentRecord, error) {
 	l, err := lock.AcquireNamed(dir, lock.Control)
 	if err != nil {
@@ -400,7 +400,6 @@ func WriteAssignments(dir, caller string, b AssignmentBinding, expectedID string
 		return nil, ErrAssignment
 	}
 	if b.Local() {
-		// A local claim is owned by no BB thread; a BB caller never acts for it.
 		if caller != "" || CheckLocalOwner(dir, b) != nil {
 			return nil, ErrAssignment
 		}
@@ -444,7 +443,6 @@ func WriteAssignments(dir, caller string, b AssignmentBinding, expectedID string
 		if r.ID != expectedID || uint64(len(r.Revisions)) != expected {
 			return nil, ErrAssignment
 		}
-		// Deep copy: callbacks cannot mutate retained history.
 		raw, _ := json.Marshal(r.Revisions[len(r.Revisions)-1])
 		_ = json.Unmarshal(raw, &next)
 		next.Binding = b

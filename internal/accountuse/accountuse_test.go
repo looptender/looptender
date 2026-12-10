@@ -114,7 +114,7 @@ func TestSummarizeLoginFingerprintGrouping(t *testing.T) {
 		},
 		Views: map[string]accounts.QuotaView{
 			e1.ID: claudeQuotaView(now.Add(-20*time.Minute), 70, reset5h, 40, reset7d),
-			e2.ID: claudeQuotaView(now.Add(-5*time.Minute), 89, reset5h, 42, reset7d), // newer reading wins
+			e2.ID: claudeQuotaView(now.Add(-5*time.Minute), 89, reset5h, 42, reset7d),
 			e3.ID: claudeQuotaView(now.Add(-6*time.Minute), 29, reset5h, 20, reset7d),
 		},
 	}
@@ -133,7 +133,6 @@ func TestSummarizeLoginFingerprintGrouping(t *testing.T) {
 	if len(got[0].Loops) != 2 || got[0].Loops[0].Loop != "loop-one" || got[0].Loops[1].Loop != "loop-two" {
 		t.Fatalf("expected both loops under merged login group, got %+v", got[0].Loops)
 	}
-	// Newest reading (89% used, 11% left) from e2 should win and trigger shared warning naming Beta.
 	if got[0].Windows[0].UsedPercent != 89 || got[0].Windows[0].RemainingPercent != 11 {
 		t.Fatalf("expected newest reading 89%% used / 11%% left, got %+v", got[0].Windows[0])
 	}
@@ -174,7 +173,7 @@ func TestLoopPlacementStatedObservedAndUnknownTable(t *testing.T) {
 		name       string
 		cat        accounts.File
 		lo         LoopObservation
-		wantPlaced string // account label, "" if unknown
+		wantPlaced string
 		wantBasis  string
 		wantReason string
 	}{
@@ -269,8 +268,8 @@ func TestWindowProjectionsFiveHourAndWeeklyTable(t *testing.T) {
 	e := testEntry("codex-a", "Codex Alpha", "codex", "explicit_directory", "/private/example/codex-a")
 	cat := testCatalog(e)
 	reset5h := now.Add(3 * time.Hour)
-	reset7dEnough := now.Add(5 * 24 * time.Hour)             // 48h elapsed (>= 12h)
-	reset7dTooEarly := now.Add(7*24*time.Hour - 6*time.Hour) // 6h elapsed (< 12h)
+	reset7dEnough := now.Add(5 * 24 * time.Hour)
+	reset7dTooEarly := now.Add(7*24*time.Hour - 6*time.Hour)
 
 	t.Run("five_hour single reading says not enough readings", func(t *testing.T) {
 		caches := QuotaCache{
@@ -282,7 +281,6 @@ func TestWindowProjectionsFiveHourAndWeeklyTable(t *testing.T) {
 		if got[0].Windows[0].Projection.State != ProjectionNotEnoughReadings || got[0].Windows[0].Projection.Text != "not enough readings" {
 			t.Fatalf("expected not enough readings for 5h, got %+v", got[0].Windows[0].Projection)
 		}
-		// Weekly with 48h elapsed and 40% used projects run-out in 72h (< 120h reset -> beforeReset true).
 		wp := got[0].Windows[1].Projection
 		if wp.State != ProjectionProjected || !wp.BeforeReset || wp.Method != "weekly_elapsed" {
 			t.Fatalf("expected weekly projection before reset, got %+v", wp)
@@ -308,8 +306,6 @@ func TestWindowProjectionsFiveHourAndWeeklyTable(t *testing.T) {
 	})
 
 	t.Run("five_hour slope over >=30 min projects run-out and triggers shared warning within 2h", func(t *testing.T) {
-		// 30 min ago: 50% used; 15 min ago: 60% used; now: 70% used -> 40%/hour.
-		// Remaining 30% -> 45 min until limit (before 3h reset, within 2h warning horizon!).
 		caches := QuotaCache{
 			Views: map[string]accounts.QuotaView{
 				e.ID: codexQuotaView(now, now, 70, reset5h, 20, reset7dEnough),
@@ -331,11 +327,9 @@ func TestWindowProjectionsFiveHourAndWeeklyTable(t *testing.T) {
 		if p5.State != ProjectionProjected || p5.Method != "five_hour_slope" || !p5.BeforeReset {
 			t.Fatalf("expected 5h slope projection before reset, got %+v", p5)
 		}
-		// 45 min == 2700s.
 		if p5.TimeToLimitSeconds == nil || *p5.TimeToLimitSeconds < 2600 || *p5.TimeToLimitSeconds > 2800 {
 			t.Fatalf("expected ~2700s time to limit, got %+v", p5)
 		}
-		// Even though remaining is 30% (>= 15%), projected run-out in 45m <= 2h with 2 loops triggers warning!
 		if got[0].Warning == nil || got[0].Warning.Trigger != "run_out_soon" {
 			t.Fatalf("expected run_out_soon shared warning, got %+v", got[0].Warning)
 		}
@@ -388,11 +382,8 @@ func TestWindowProjectionsFiveHourAndWeeklyTable(t *testing.T) {
 		prevReset := reset5h.Add(-5 * time.Hour)
 		caches := QuotaCache{
 			Views: map[string]accounts.QuotaView{
-				// c1: active 5h at 90% used (10% left), ended weekly window; history from PREVIOUS 5h window must be ignored.
 				c1.ID: codexQuotaView(now.Add(-5*time.Minute), now, 90, reset5h, 99, endedReset),
-				// c2: only 10% left -> NOT eligible as alternative with room.
 				c2.ID: codexQuotaView(now.Add(-5*time.Minute), now, 90, reset5h, 20, reset7dEnough),
-				// c3: unavailable (not checked) and polling not granted.
 			},
 			History: map[string][]WindowSample{
 				c1.ID: {
@@ -472,7 +463,6 @@ func TestWindowProjectionsFiveHourAndWeeklyTable(t *testing.T) {
 			},
 			History: map[string][]WindowSample{
 				c1.ID: {
-					// DurationMinutes is weekly (10080), NOT 5h — must be rejected up front even if Window == "five_hour".
 					{Window: "five_hour", DurationMinutes: WeeklyDurationMinutes, UsedPercent: 20, At: now.Add(-30 * time.Minute), ResetsAt: &reset5h},
 				},
 			},
@@ -482,4 +472,28 @@ func TestWindowProjectionsFiveHourAndWeeklyTable(t *testing.T) {
 			t.Fatalf("non-5h duration sample must be rejected, got %+v", got[0].Windows[0].Projection)
 		}
 	})
+}
+
+func TestSummarizeForwardsFailedRefreshAndEndedWindow(t *testing.T) {
+	now := time.Date(2030, 3, 5, 12, 0, 0, 0, time.UTC)
+	failedAt := now.Add(-10 * time.Minute)
+	endedAt := now.Add(-1 * time.Hour)
+	c1 := testEntry("fail-1", "Claude 2", "claude-code", "explicit_directory", "/private/example/claude-2")
+	cat := testCatalog(c1)
+	qv := claudeQuotaView(now.Add(-2*time.Hour), 100, endedAt, 40, now.Add(24*time.Hour))
+	qv.FailedRefreshAt = &failedAt
+	qv.FailedRefreshReason = "timeout"
+	got := Summarize(cat, QuotaCache{Views: map[string]accounts.QuotaView{c1.ID: qv}}, nil, now)
+	if len(got) != 1 {
+		t.Fatalf("got %d accounts, want 1", len(got))
+	}
+	if got[0].FailedRefreshAt == nil || !got[0].FailedRefreshAt.Equal(failedAt) {
+		t.Fatalf("FailedRefreshAt = %v, want %v", got[0].FailedRefreshAt, failedAt)
+	}
+	if got[0].FailedRefreshText == "" {
+		t.Fatal("FailedRefreshText is empty, want concise reason")
+	}
+	if len(got[0].Windows) < 2 || !got[0].Windows[0].Ended || got[0].Windows[1].Ended {
+		t.Fatalf("windows ended flags = %+v", got[0].Windows)
+	}
 }

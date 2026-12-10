@@ -10,22 +10,12 @@ import (
 	"github.com/looptender/looptender/internal/textfile"
 )
 
-// CaptureMaxBytes is the per-source admission ceiling for this inspection API,
-// not a new limit on ordinary Load. A loop has at most two config sources:
-// its own file plus either its fallback file or a standard list.
 const CaptureMaxBytes int64 = 1 << 20
 
-// CaptureOptions selects a bounded acquisition. MaxBytes zero uses the ceiling;
-// positive values may lower it. StandardRoutesPath must be explicitly selected
-// (absolute) when a loop follows standard routes. Empty means selection unknown,
-// not permission to inspect ambient user configuration. No prompt, WORK, account,
-// credential, executable or runtime file is opened.
 type CaptureOptions struct {
 	MaxBytes           int64
 	StandardRoutesPath string
-	// PrivateNoFollow opts primary/fallback acquisition into setup admission.
-	// Standard routes retain their separate approved link/ownership policy.
-	PrivateNoFollow bool
+	PrivateNoFollow    bool
 }
 
 type SourceKind string
@@ -36,9 +26,6 @@ const (
 	SourceStandardRoutes SourceKind = "standard_routes"
 )
 
-// SourceCapture describes the bytes used for parsing, not current filesystem
-// identity or authority. Paths and hashes are private and excluded from JSON.
-// Problem is a fixed reason; invalid captures never expose YAML/parser errors.
 type SourceCapture struct {
 	Kind    SourceKind `json:"kind"`
 	Path    string     `json:"-"`
@@ -47,13 +34,6 @@ type SourceCapture struct {
 	Problem string     `json:"problem,omitempty"`
 }
 
-// CapturedConfig is an inspection result, not upgrade or runtime permission.
-// Complete means every selected configuration source was acquired and parsed;
-// it says nothing about unrelated files, WORK, inventory, or snapshot atomicity.
-// An unusable standard list preserves normal warning-only config validity but
-// leaves Complete false. Config is private and deliberately not serialized.
-// For later freshness comparison, call LoadCaptured again with the same options;
-// do not substitute the ordinary CheckSources/SourcesUnavailable filesystem APIs.
 type CapturedConfig struct {
 	Config   *Config         `json:"-"`
 	Sources  []SourceCapture `json:"sources"`
@@ -66,16 +46,10 @@ var (
 	ErrCapturedInvalid    = errors.New("captured configuration is invalid")
 )
 
-// LoadCaptured parses, hashes and resolves each source from one bounded read.
-// By default regular-target symlinks are supported; their spelling is the base for
-// relative paths. Standard lists retain their ownership/private-mode rules.
-// This does not authenticate parents or provide a filesystem I/O deadline or a
-// multi-file transaction. A changing source must be reconciled by its caller.
 func LoadCaptured(path string, options CaptureOptions) (CapturedConfig, error) {
 	return loadCaptured(path, options, captureReader(options))
 }
 
-// One acquisition policy shared with immutable edit captures.
 func captureReader(options CaptureOptions) captureRead {
 	read := readConfigCapture
 	if options.PrivateNoFollow {
@@ -107,8 +81,6 @@ func loadCaptured(path string, o CaptureOptions, read captureRead) (CapturedConf
 	acquire := func(kind SourceKind, path string) ([]byte, error) {
 		raw, err := read(kind, path, o.MaxBytes)
 		s := SourceCapture{Kind: kind, Path: path}
-		// Enforce the seam's contract even for an injected acquisition: errors may
-		// never produce a parsed prefix, and a size violation cannot be hidden.
 		if err == nil && int64(len(raw)) > o.MaxBytes {
 			err = textfile.ErrTooLarge
 		}
@@ -228,9 +200,6 @@ func readConfigCapture(kind SourceKind, path string, limit int64) ([]byte, error
 	if kind != SourceStandardRoutes {
 		return textfile.ReadRegular(path, limit)
 	}
-	// Keep the normal standard-list privacy rules, including an owned symlink.
-	// Metadata checks are not content reads. The final target descriptor supplies
-	// both the private-file metadata and bytes; there is no LoadRoutes reread.
 	if insideCheckout(path) {
 		return nil, routesRefusal(RoutesInsideCheckout, "standard route source inside checkout")
 	}
@@ -241,8 +210,6 @@ func readConfigCapture(kind SourceKind, path string, limit int64) ([]byte, error
 	if link.Mode()&os.ModeSymlink != 0 && !ownedByUser(link) {
 		return nil, routesRefusal(RoutesNotOwned, "standard route link not owned")
 	}
-	// Refuse a known non-private target before acquiring its contents, then
-	// repeat the policy on the descriptor metadata returned with the capture.
 	before, err := os.Stat(path)
 	if err != nil {
 		return nil, err

@@ -10,12 +10,8 @@ import (
 	"github.com/looptender/looptender/internal/lock"
 )
 
-// accountOrderNote says, wherever the order is shown or changed, what it does
-// not change.
 const accountOrderNote = "Display order only: no route order, loop, revision or binding was changed."
 
-// accountOrderResolve maps a catalog ID or a handle from accounts list to the
-// catalog ID, or "" when the catalog names neither.
 func accountOrderResolve(f accounts.File, value string) string {
 	if accounts.Find(&f, value) != nil {
 		return value
@@ -26,8 +22,6 @@ func accountOrderResolve(f accounts.File, value string) string {
 	return ""
 }
 
-// accountOrderMove returns order with id moved one place up or down, or to
-// the first or last place.
 func accountOrderMove(order []string, id, move string) ([]string, bool) {
 	at := -1
 	for i, x := range order {
@@ -56,8 +50,6 @@ func accountOrderMove(order []string, id, move string) ([]string, bool) {
 	return out, true
 }
 
-// accountsOrder shows or sets the order Accounts shows entries in. With
-// nothing to change it prints the current order.
 func accountsOrder(e env, dir, set, id, move string, reset, asJSON bool) int {
 	f, err := accounts.Load(dir)
 	if err != nil {

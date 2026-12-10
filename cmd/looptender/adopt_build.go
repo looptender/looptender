@@ -22,53 +22,22 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// A running daemon adopts the build installed at the path it was started
-// from. Between checks, when that path leads to a different file than the
-// one the daemon is running, and the new file passes its own validation of
-// this loop's configuration, the daemon replaces its program image with it
-// (exec): the same process, the same daemon lock, the same holds, owner,
-// state and history. Only the build changes.
-//
-// Rule for which build: the one a person installed at the launch path, and
-// no other. The daemon never looks for builds itself, so it never moves to
-// a build nobody installed there. By default it moves only when the launch
-// path reaches the build through a symbolic link whose target changed (an
-// install pointer such as `current` moved); a file overwritten in place is
-// reported, not adopted, unless loop.daemon.adopt_installed_build is set to
-// true. It refuses a build that declares an older state format than its own
-// (adoptStateFormat), because an older build does not read a newer state
-// directory safely; going back to one is the documented stop, restore and
-// start, by a person. Version labels are never compared.
-
 const (
 	adoptCommandName = "__adopt-build"
-	// adoptProtocol is the handover this build speaks: the flags of
-	// adoptCommandName. A build that answers the probe with another number,
-	// or not at all, is never switched to.
-	adoptProtocol = 1
-	// adoptStateFormat rises whenever the records an earlier build would
-	// rewrite without understanding them change: state.json, control.json,
-	// the incident journal, sends.json, health.json, deliveries.json and
-	// goal.json. TestAdoptStateFormatFollowsTheSchemas fails when their
-	// fields change without a rise; a new value of an existing field does not
-	// fail it, and needs a rise by hand. A daemon does not switch to a
-	// build with a lower number.
+	adoptProtocol    = 1
 	adoptStateFormat = 10
 	adoptRecordName  = "build-adoption.json"
 	adoptProbeLimit  = 10 * time.Second
 	adoptCheckLimit  = 60 * time.Second
-	adoptImageLimit  = 128 << 20
+	adoptImageLimit  = 256 << 20
 )
 
-// Outcomes in the build adoption record.
 const (
-	adoptSwitching = "switching" // the daemon is replacing its image
-	adoptAdopted   = "adopted"   // the new build is running
-	adoptRefused   = "refused"   // the daemon stays on its build; Reason says why
-	adoptReturned  = "returned"  // the new build could not start; the earlier one runs again
-	adoptFailed    = "failed"    // neither build is running: no supervisor
-	// adoptHandedOff: the loop's owner changed during the switch, and the
-	// daemon exited as it does when that happens at any check.
+	adoptSwitching = "switching"
+	adoptAdopted   = "adopted"
+	adoptRefused   = "refused"
+	adoptReturned  = "returned"
+	adoptFailed    = "failed"
 	adoptHandedOff = "handed_off"
 )
 
@@ -77,8 +46,6 @@ type adoptBuildID struct {
 	SHA256 string `json:"sha256,omitempty"`
 }
 
-// adoptRecord is the last build change of a loop's daemon. It holds no
-// paths and no output of the other build: only fixed reasons.
 type adoptRecord struct {
 	Version int          `json:"version"`
 	Outcome string       `json:"outcome"`
@@ -124,32 +91,20 @@ func saveAdoptRecord(dir string, r adoptRecord) error {
 	return snapshot.Replace(f.Name(), filepath.Join(dir, adoptRecordName))
 }
 
-// adoptProbe is a build's answer to `__adopt-build --probe`.
 type adoptProbe struct {
 	Protocol    int    `json:"protocol"`
 	StateFormat int    `json:"stateFormat"`
 	Version     string `json:"version"`
-	// ConfigArg: this build accepts the configuration path after the
-	// handover descriptor (`--handover-fd N -c PATH`), so a process list
-	// still names the loop after a switch. An earlier build answers without
-	// it and is handed only `--handover-fd N`, the one form it accepts.
-	ConfigArg bool `json:"configArg,omitempty"`
+	ConfigArg   bool   `json:"configArg,omitempty"`
 }
 
-// adoptCandidate is the file now installed at the launch path, opened: the
-// checks, the probe, validate and the exec all use this file.
 type adoptCandidate struct {
-	path     string // resolved
+	path     string
 	file     *os.File
 	identity state.FileIdentity
 	sha      string
-	// viaLink: the launch path now leads to a different path than the
-	// running build's, as when a link such as current is moved; false for a
-	// file written over in place.
-	viaLink bool
-	// dirs holds every directory the resolution went through: those that
-	// hold a link of the chain and the one holding the file.
-	dirs []string
+	viaLink  bool
+	dirs     []string
 }
 
 func (c *adoptCandidate) close() {
@@ -158,46 +113,27 @@ func (c *adoptCandidate) close() {
 	}
 }
 
-// buildAdopter is a daemon's watch on its launch path.
 type buildAdopter struct {
-	launch string // absolute path the daemon was started by: argv[0]
-	// from is the running build's own file, symbolic links resolved, for
-	// a new build that cannot start to return to.
-	from string
-	// loop is the loop's name, for the run log; taken from the
-	// configuration at each safe point.
-	loop string
-	// disk is the daemon's disk watch, handed to the new build so a switch
-	// does not start a new low-disk episode; diskSeed is the one handed in.
-	disk, diskSeed *diskWatch
-	image          *state.ExecutableImage
-	cfgPath        string
-	stateDir       string
-	mode           string // daemon, foreground, background, service
-	// expectedStateDir is the service's bound state directory, checked
-	// again by the new build.
+	launch           string
+	from             string
+	loop             string
+	disk, diskSeed   *diskWatch
+	image            *state.ExecutableImage
+	cfgPath          string
+	stateDir         string
+	mode             string
 	expectedStateDir string
 	daemonLock       *lock.Lock
-	// off says why this daemon never adopts a build; "" when it can.
-	off string
-	// skip holds candidate digests already refused, here or recorded, so
-	// a refused build is not probed again at every check. noted holds those
-	// only reported (replaced in place), which a change of setting may still
-	// adopt.
-	skip, noted map[string]bool
-	known       map[state.FileIdentity]string
-	// Stand-ins for tests.
-	run  func(ctx context.Context, c *adoptCandidate, args ...string) ([]byte, int, error)
-	exec func(c *adoptCandidate, argv []string, env []string, keep []*os.File) error
-	dirs func(dirs []string) string
-	// ready says why the loop cannot be handed to a new build now, or "".
-	ready func(lease *ownerLease) string
-	// monitor is the daemon's live diagnostics, whose start and last pass
-	// a switch hands on; nil when they are unavailable.
-	monitor *daemoninfo.Server
-	// lastMoment runs just before the last check of the file; tests only.
-	lastMoment func()
-	now        func() time.Time
+	off              string
+	skip, noted      map[string]bool
+	known            map[state.FileIdentity]string
+	run              func(ctx context.Context, c *adoptCandidate, args ...string) ([]byte, int, error)
+	exec             func(c *adoptCandidate, argv []string, env []string, keep []*os.File) error
+	dirs             func(dirs []string) string
+	ready            func(lease *ownerLease) string
+	monitor          *daemoninfo.Server
+	lastMoment       func()
+	now              func() time.Time
 }
 
 func newBuildAdopter(cfgPath, stateDir, mode, expectedStateDir string, daemonLock *lock.Lock) *buildAdopter {
@@ -218,8 +154,6 @@ func newBuildAdopter(cfgPath, stateDir, mode, expectedStateDir string, daemonLoc
 		a.off = "the daemon lock cannot be handed on"
 	}
 	if a.off == "" {
-		// The running file, found again with links resolved; on some
-		// systems the recorded path is the link it was started through.
 		from, err := filepath.EvalSymlinks(a.image.Path)
 		info, serr := os.Stat(from)
 		if id, ok := state.IdentityOf(info); err != nil || serr != nil || !ok || id != a.image.Identity {
@@ -231,7 +165,6 @@ func newBuildAdopter(cfgPath, stateDir, mode, expectedStateDir string, daemonLoc
 	if r, err := loadAdoptRecord(stateDir); err == nil {
 		switch r.Outcome {
 		case adoptReturned:
-			// From is the build that could not start; To is this one.
 			if r.From.SHA256 != "" {
 				a.skip[r.From.SHA256] = true
 			}
@@ -261,12 +194,6 @@ func runAdoptCommand(ctx context.Context, c *adoptCandidate, args ...string) ([]
 	return out, 0, nil
 }
 
-// adoptCommandEnv is the daemon's environment without BB_THREAD_ID, for
-// the candidate's probe and validate. The daemon's ownership is its lease,
-// checked under its own locks (loopReady); the thread that started it may
-// since have lost ownership to a handoff the supervisor made, which the
-// daemon follows. Validating as that thread would refuse every build
-// installed after such a handoff.
 func adoptCommandEnv(env []string) []string {
 	out := make([]string, 0, len(env))
 	for _, kv := range env {
@@ -277,10 +204,6 @@ func adoptCommandEnv(env []string) []string {
 	return out
 }
 
-// resolveLaunch resolves the launch path one component at a time and
-// returns the file, every directory that held a link on the way (a link to
-// a directory included) and the one holding the file, and whether any link
-// was followed.
 func resolveLaunch(p string) (target string, dirs []string, viaLink bool, err error) {
 	if !filepath.IsAbs(p) {
 		return "", nil, false, errors.New("not absolute")
@@ -317,13 +240,10 @@ func resolveLaunch(p string) (target string, dirs []string, viaLink bool, err er
 	return "", nil, false, errors.New("too many links")
 }
 
-// candidate opens the file installed at the launch path when it is not the
-// running build; nil when it is, or when nothing usable is there. The
-// caller closes it.
 func (a *buildAdopter) candidate() *adoptCandidate {
 	target, dirs, _, err := resolveLaunch(a.launch)
 	if err != nil {
-		return nil // missing or mid-install: look again after the next check
+		return nil
 	}
 	f, err := os.Open(target)
 	if err != nil {
@@ -345,19 +265,15 @@ func (a *buildAdopter) candidate() *adoptCandidate {
 			f.Close()
 			return nil
 		}
-		a.known = map[state.FileIdentity]string{id: sha} // one entry: the latest file seen
+		a.known = map[state.FileIdentity]string{id: sha}
 	}
 	if sha == a.image.Digest() {
 		f.Close()
-		return nil // the same build in another file
+		return nil
 	}
-	// Installed by moving a link: the launch path now leads to another
-	// path than the running build's. A file written over in place is at the
-	// same path.
 	return &adoptCandidate{path: target, file: f, identity: id, sha: sha, viaLink: target != a.from, dirs: dirs}
 }
 
-// adoptDigestFile hashes an open file from its start.
 func adoptDigestFile(f *os.File) (string, error) {
 	h := sha256.New()
 	if _, err := io.Copy(h, io.NewSectionReader(f, 0, adoptImageLimit+1)); err != nil {
@@ -366,8 +282,6 @@ func adoptDigestFile(f *os.File) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// verify says whether the open file is still, by identity and contents, the
-// one that was checked, and still the file at the launch path.
 func (a *buildAdopter) verify(c *adoptCandidate) bool {
 	info, err := c.file.Stat()
 	if err != nil {
@@ -394,11 +308,6 @@ func shortDigest(s string) string {
 	return s
 }
 
-// loopReady says why the loop cannot be handed to a new build now, or "".
-// These are conditions a running daemon rides through (a configuration
-// that does not load or names another state directory, a pending
-// transfer) or ends on (a new owner); a switch never turns one into the
-// end of supervision.
 func (a *buildAdopter) loopReady(lease *ownerLease) string {
 	fresh, err := config.Load(a.cfgPath)
 	switch {
@@ -412,7 +321,6 @@ func (a *buildAdopter) loopReady(lease *ownerLease) string {
 		return "the loop's owner changed"
 	}
 	if _, archived := archivedNow(a.stateDir); archived {
-		// The daemon exits at its next check; a new build would too.
 		return "the loop is archived"
 	}
 	return ""
@@ -422,50 +330,29 @@ const adoptStateDirReason = "the configuration names another state_dir; restart 
 
 var errAdoptChanged = errors.New("changed since it was checked")
 
-// adoptPayload is what a switching daemon hands to the new image, through
-// an inherited pipe, so that nothing of it shows in the process list.
 type adoptPayload struct {
-	Config string `json:"config"`
-	// Loop is the loop's name, for the run log of a build that cannot
-	// load the configuration. Absent from an earlier build's handover.
-	Loop            string `json:"loop,omitempty"`
-	StateDir        string `json:"stateDir"`
-	Mode            string `json:"mode"`
-	LockFD          uint64 `json:"lockFd"`
-	From            string `json:"from"`
-	FromSHA         string `json:"fromSha"`
-	FromLabel       string `json:"fromLabel"`
-	ExpectSHA       string `json:"expectSha"`
-	OwnerThread     string `json:"ownerThread"`
-	OwnerGeneration uint64 `json:"ownerGeneration"`
-	// ExpectedStateDir is a service's bound state directory.
-	ExpectedStateDir string `json:"expectedStateDir,omitempty"`
-	// DiskEpisode is the daemon's low-disk episode, so the new build does
-	// not tell of it again. Absent from an earlier build's handover.
-	DiskEpisode *diskEpisode `json:"diskEpisode,omitempty"`
-	// Returning, when set, is why the build handing over could not start:
-	// this image is the earlier build, taking the daemon back.
-	Returning string `json:"returning,omitempty"`
-	// DaemonStartedAt is when the daemon process started, and
-	// DaemonLastPassStartedAt and DaemonLastPassAt when its last completed
-	// pass began and ended, as the build handing over knew them: the new
-	// build reports the process's start, not the switch, as its own.
-	// Absent from an earlier build's handover.
-	DaemonStartedAt         *time.Time `json:"daemonStartedAt,omitempty"`
-	DaemonLastPassStartedAt *time.Time `json:"daemonLastPassStartedAt,omitempty"`
-	DaemonLastPassAt        *time.Time `json:"daemonLastPassAt,omitempty"`
-	// ConfigArg: the build handing over accepts the configuration path in
-	// its arguments (see adoptProbe.ConfigArg), for a return to it.
-	ConfigArg bool `json:"configArg,omitempty"`
+	Config                  string       `json:"config"`
+	Loop                    string       `json:"loop,omitempty"`
+	StateDir                string       `json:"stateDir"`
+	Mode                    string       `json:"mode"`
+	LockFD                  uint64       `json:"lockFd"`
+	From                    string       `json:"from"`
+	FromSHA                 string       `json:"fromSha"`
+	FromLabel               string       `json:"fromLabel"`
+	ExpectSHA               string       `json:"expectSha"`
+	OwnerThread             string       `json:"ownerThread"`
+	OwnerGeneration         uint64       `json:"ownerGeneration"`
+	ExpectedStateDir        string       `json:"expectedStateDir,omitempty"`
+	DiskEpisode             *diskEpisode `json:"diskEpisode,omitempty"`
+	Returning               string       `json:"returning,omitempty"`
+	DaemonStartedAt         *time.Time   `json:"daemonStartedAt,omitempty"`
+	DaemonLastPassStartedAt *time.Time   `json:"daemonLastPassStartedAt,omitempty"`
+	DaemonLastPassAt        *time.Time   `json:"daemonLastPassAt,omitempty"`
+	ConfigArg               bool         `json:"configArg,omitempty"`
 }
 
 const adoptPayloadLimit = 32 << 10
 
-// handover execs path as argv0 with the payload on an inherited pipe. It
-// returns only when the image was not replaced. withConfig adds the
-// configuration path after the descriptor, for the process list, when the
-// build receiving it accepts that; the payload stays what the new build
-// reads.
 func handover(p adoptPayload, argv0 string, withConfig bool, run func(argv []string, keep []*os.File) error) error {
 	b, err := json.Marshal(p)
 	if err != nil || len(b) > adoptPayloadLimit {
@@ -476,7 +363,7 @@ func handover(p adoptPayload, argv0 string, withConfig bool, run func(argv []str
 		return err
 	}
 	defer r.Close()
-	_, err = w.Write(b) // well under the pipe's buffer: never blocks
+	_, err = w.Write(b)
 	if cerr := w.Close(); err == nil {
 		err = cerr
 	}
@@ -494,9 +381,6 @@ func handover(p adoptPayload, argv0 string, withConfig bool, run func(argv []str
 	return run(argv, []*os.File{r})
 }
 
-// atSafePoint runs after a check has finished and been saved, before the
-// daemon waits for the next one. It returns only when the daemon stays on
-// its build; a switch replaces the process.
 func (a *buildAdopter) atSafePoint(ctx context.Context, cfg *config.Config, lease *ownerLease) {
 	setting := cfg.Loop.Daemon.AdoptInstalledBuild
 	if a == nil || a.off != "" || ctx.Err() != nil || (setting != nil && !*setting) {
@@ -514,8 +398,6 @@ func (a *buildAdopter) atSafePoint(ctx context.Context, cfg *config.Config, leas
 	from := adoptBuildID{Label: version, SHA256: a.image.Digest()}
 	to := adoptBuildID{SHA256: c.sha}
 	if diskspace.Of(a.stateDir).Level() == diskspace.Critical {
-		// A switch writes records: not on a nearly full volume. Said once
-		// for this build; it is tried again after each check.
 		if !a.noted[c.sha+adoptDiskReason] {
 			a.noted[c.sha+adoptDiskReason] = true
 			a.note(adoptRecord{Outcome: adoptRefused, Mode: a.mode, From: from, To: to, Reason: adoptDiskReason})
@@ -523,8 +405,6 @@ func (a *buildAdopter) atSafePoint(ctx context.Context, cfg *config.Config, leas
 		return
 	}
 	if setting == nil && !c.viaLink {
-		// Overwritten in place (go install, go build -o): reported once,
-		// not adopted by default.
 		if !a.noted[c.sha] {
 			a.noted[c.sha] = true
 			a.note(adoptRecord{Outcome: adoptRefused, Mode: a.mode, From: from, To: to, Reason: adoptInPlaceReason})
@@ -536,8 +416,6 @@ func (a *buildAdopter) atSafePoint(ctx context.Context, cfg *config.Config, leas
 		a.note(adoptRecord{Outcome: adoptRefused, Mode: a.mode, From: from, To: to, Reason: reason})
 	}
 	if reason := a.ready(lease); reason != "" {
-		// Not this build's fault: no switch now, nothing refused for good.
-		// A state_dir change lasts until a restart, so it is said once.
 		if reason == adoptStateDirReason && !a.noted[c.sha+reason] {
 			a.noted[c.sha+reason] = true
 			a.note(adoptRecord{Outcome: adoptRefused, Mode: a.mode, From: from, To: to, Reason: reason})
@@ -582,15 +460,13 @@ func (a *buildAdopter) atSafePoint(ctx context.Context, cfg *config.Config, leas
 		refuse(adoptValidateReason)
 		return
 	}
-	// No check of this loop may be running in another process: hold the
-	// tick lock until the image is replaced, which releases it.
 	tick, err := lock.Acquire(a.stateDir)
 	if err != nil {
-		return // busy: try after the next check
+		return
 	}
 	defer tick.Release()
 	if !a.verify(c) || a.ready(lease) != "" {
-		return // changed while it was checked: start over after the next check
+		return
 	}
 	fd, restore, err := a.daemonLock.KeepAcrossExec()
 	if err != nil {
@@ -613,15 +489,12 @@ func (a *buildAdopter) atSafePoint(ctx context.Context, cfg *config.Config, leas
 		if a.lastMoment != nil {
 			a.lastMoment()
 		}
-		if !a.verify(c) { // as close to the exec as it can be
+		if !a.verify(c) {
 			return errAdoptChanged
 		}
 		return a.exec(c, argv, os.Environ(), keep)
 	})
-	// Reached only when the image was not replaced.
 	if errors.Is(err, errAdoptChanged) {
-		// Another file arrived at the last moment: nothing ran; look at
-		// it after the next check.
 		a.note(adoptRecord{Outcome: adoptRefused, Mode: a.mode, From: from, To: to, Reason: adoptChangedReason})
 		return
 	}
@@ -629,9 +502,6 @@ func (a *buildAdopter) atSafePoint(ctx context.Context, cfg *config.Config, leas
 	a.note(adoptRecord{Outcome: adoptRefused, Mode: a.mode, From: from, To: to, Reason: adoptStartReason})
 }
 
-// The reasons a switch is refused that a reader tells apart; see
-// adoptRefusalCauses in build_freshness.go, which says what each means for a
-// person.
 const (
 	adoptTakeOverReason    = "the installed build cannot take over a running daemon; restart supervision to use it"
 	adoptStateFormatReason = "the installed build is older than this loop's state format; going back needs the documented stop, restore and start"
@@ -644,14 +514,11 @@ const adoptDiskReason = "waiting for room: the volume that holds the state direc
 
 const adoptInPlaceReason = "a different build is at the launch path, written over the old file rather than installed by moving a link; restart supervision to use it, or set loop.daemon.adopt_installed_build: true to adopt such builds"
 
-// note saves the record and adds it to runs.jsonl.
 func (a *buildAdopter) note(r adoptRecord) {
 	r.At = a.now().UTC()
 	noteAdoption(a.stateDir, a.loop, r)
 }
 
-// noteAdoption saves the record and adds it to runs.jsonl under the loop's
-// name ("" when the configuration could not be read).
 func noteAdoption(dir, loop string, r adoptRecord) {
 	if r.At.IsZero() {
 		r.At = time.Now().UTC()
@@ -664,16 +531,11 @@ func noteAdoption(dir, loop string, r adoptRecord) {
 	_ = state.Append(dir, state.Event{At: r.At, Loop: loop, Event: "daemon", Reason: "build_" + r.Outcome, Error: r.Reason, Extra: extra})
 }
 
-// adoptBuildCommand is the hidden entry a daemon execs into: the probe, or
-// the rest of a switch. A switch that cannot finish starting returns to the
-// build it came from, once.
 func adoptBuildCommand(e env, args []string) int {
 	if len(args) == 1 && args[0] == "--probe" {
 		_ = json.NewEncoder(e.stdout).Encode(adoptProbe{Protocol: adoptProtocol, StateFormat: adoptStateFormat, Version: version, ConfigArg: adoptConfigArg()})
 		return exitOK
 	}
-	// The configuration path after the descriptor is there for the process
-	// list only: what the build runs is the payload's.
 	if !(len(args) == 2 || adoptConfigArg() && len(args) == 4 && args[2] == "-c" && filepath.IsAbs(args[3])) || args[0] != "--handover-fd" {
 		return exitUsage
 	}
@@ -699,28 +561,17 @@ func (p adoptPayload) valid() bool {
 	return filepath.IsAbs(p.Config) && filepath.IsAbs(p.StateDir) && filepath.IsAbs(p.From) && p.FromSHA != "" && p.ExpectSHA != "" && p.LockFD <= 1<<30
 }
 
-// adoptReturnConfigWait is how long a returning build waits for a
-// configuration that does not load, as an edit in progress; tests shorten it.
 var adoptReturnConfigWait = 30 * time.Second
 
 func (p adoptPayload) run(e env) int {
-	// Armed services never produce an adoption handover. Refuse inherited old
-	// and new forms before config loading, return-to-old-build or lock adoption.
-	// Manual daemon/start lifetimes remain outside service-entry enforcement.
 	if p.Mode == "service" && legacyBudgetEvidence(localServiceHost(), p.StateDir) {
 		e.errf("adopt build: armed or unavailable service budget refuses inherited continuation; no build returned")
 		return exitFailed
 	}
 
 	if p.Mode == "background" {
-		// As in the daemon start --background launched: its output goes
-		// nowhere once it has started.
 		e.stdout, e.stderr = io.Discard, io.Discard
 	}
-	// The new build checks what it needs, and returns to the earlier build
-	// on any failure before supervising begins. The earlier build, coming
-	// back, takes up its loop as it was: it does not refuse what it rode
-	// through before the switch.
 	returning := p.Returning != ""
 	cfg, err := config.Load(p.Config)
 	for deadline := time.Now().Add(adoptReturnConfigWait); err != nil && returning && time.Now().Before(deadline); {
@@ -731,7 +582,7 @@ func (p adoptPayload) run(e env) int {
 		return p.back(e, "the configuration could not be loaded by the new build")
 	}
 	if p.Loop == "" {
-		p.Loop = cfg.Loop.Name // an earlier build's handover does not carry it
+		p.Loop = cfg.Loop.Name
 	}
 	if cfg.Loop.StateDir != p.StateDir {
 		if !returning {
@@ -749,7 +600,6 @@ func (p adoptPayload) run(e env) int {
 	}
 	lease := &ownerLease{thread: p.OwnerThread, generation: p.OwnerGeneration, identity: os.Getenv("BB_THREAD_ID")}
 	if err := checkOwnership(p.StateDir, lease); err != nil {
-		// As at any check: the daemon has handed off and exits.
 		if errors.Is(err, errOwnershipMoved) {
 			noteOwnershipStop(p.StateDir, time.Now())
 		}
@@ -763,8 +613,6 @@ func (p adoptPayload) run(e env) int {
 	}
 	daemonLock, err := lock.Inherit(uintptr(p.LockFD), filepath.Join(p.StateDir, lock.Daemon+".lock"))
 	if err != nil {
-		// The descriptor is still open, so the lock stays held for the
-		// earlier build.
 		return p.back(e, "the daemon lock was not handed over")
 	}
 	if returning {
@@ -777,23 +625,18 @@ func (p adoptPayload) run(e env) int {
 		e.errf("warning: live daemon diagnostics unavailable; supervision will continue")
 	} else {
 		defer monitor.Close()
-		// The same process goes on: its start and last pass are the
-		// earlier build's, not this switch.
 		if adoptConfigArg() {
 			monitor.Continue(timeOrZero(p.DaemonStartedAt), timeOrZero(p.DaemonLastPassStartedAt), timeOrZero(p.DaemonLastPassAt))
 		}
 	}
 	defer daemonLock.Release()
 	a := newBuildAdopter(p.Config, p.StateDir, p.Mode, p.ExpectedStateDir, daemonLock)
-	if adoptConfigArg() { // the earlier form never read it
+	if adoptConfigArg() {
 		a.diskSeed = p.DiskEpisode.watch()
 	}
 	return daemonLoop(e, cfg, p.Config, false, lease, monitor, a)
 }
 
-// keepStateDir is what a returning build does with a configuration that
-// names another state directory, as the earlier daemon did: it keeps its
-// own, and does no provider work on that configuration until a restart.
 func keepStateDir(cfg *config.Config, dir string) {
 	cfg.Loop.StateDir = dir
 	cfg.MarkSourcesStale()
@@ -807,10 +650,6 @@ func (p adoptPayload) toID() adoptBuildID {
 	return adoptBuildID{Label: version, SHA256: p.ExpectSHA}
 }
 
-// back returns to the build the daemon came from, which still holds the
-// daemon lock through the inherited descriptor. A return that fails, or a
-// second one, leaves no supervisor: recorded, and shown by status and
-// doctor.
 func (p adoptPayload) back(e env, reason string) int {
 	if p.Returning != "" {
 		return p.giveUp(e, reason)
@@ -826,7 +665,7 @@ func (p adoptPayload) back(e env, reason string) int {
 	}
 	argv0 := self
 	if len(os.Args) > 0 && filepath.IsAbs(os.Args[0]) {
-		argv0 = os.Args[0] // the launch path, kept for the next install
+		argv0 = os.Args[0]
 	}
 	r := p
 	r.From, r.FromSHA, r.FromLabel, r.ExpectSHA, r.Returning, r.ConfigArg = self, p.ExpectSHA, version, p.FromSHA, reason, adoptConfigArg()
@@ -836,9 +675,6 @@ func (p adoptPayload) back(e env, reason string) int {
 	return p.giveUp(e, reason+"; returning to the earlier build failed")
 }
 
-// openEarlierBuild opens the build a switch came from, for a return, after
-// the same checks as any build: its contents, its owner and mode, its
-// directories.
 func openEarlierBuild(path, sha string) (*adoptCandidate, string) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -866,11 +702,6 @@ func (p adoptPayload) giveUp(e env, reason string) int {
 	return exitFailed
 }
 
-// launchExecutable is the path this command was started by, kept as given,
-// so that a link to the installed build stays a link, when it leads to this
-// process's own file; otherwise the process's own file. A daemon started
-// by that path can follow a new build installed there (some systems report
-// only the link's target as the process's file).
 func launchExecutable() (string, error) {
 	self, err := os.Executable()
 	if err != nil {
@@ -902,8 +733,6 @@ func launchExecutable() (string, error) {
 	return p, nil
 }
 
-// followMode is what the daemon publishes about following new installs
-// (daemoninfo.Snapshot.Adoption).
 func (a *buildAdopter) followMode(cfg *config.Config) string {
 	switch {
 	case a == nil:
@@ -936,20 +765,12 @@ func timeOrZero(t *time.Time) time.Time {
 	return *t
 }
 
-// watch gives the adopter the daemon's live diagnostics, whose start and
-// last pass a switch hands on.
 func (a *buildAdopter) watch(m *daemoninfo.Server) {
 	if a != nil {
 		a.monitor = m
 	}
 }
 
-// adoptEarlierForm, set at link time (-X main.adoptEarlierForm=1) and only
-// by the tests, makes this build speak the handover as builds from before
-// the configuration argument did: its probe answer has no configArg, it
-// accepts exactly `--handover-fd N`, hands only that on, and neither sends
-// nor reads the daemon's start, last pass and low-disk episode. It stands in
-// for a released earlier build in a switch in either direction.
 var adoptEarlierForm string
 
 func adoptConfigArg() bool { return adoptEarlierForm == "" }

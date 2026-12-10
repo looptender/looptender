@@ -37,14 +37,12 @@ type adoptWorld struct {
 	execErr                error
 }
 
-// newAdoptWorld is a daemon whose launch path is a link to an installed
-// file that is not the running test binary.
 func newAdoptWorld(t *testing.T) *adoptWorld {
 	t.Helper()
 	if processExecutableImage == nil {
 		t.Skip("running image unidentified")
 	}
-	volume(t, 50<<30, 500<<30) // room, whatever this machine's disk has
+	volume(t, 50<<30, 500<<30)
 	w := &adoptWorld{dir: t.TempDir(), probe: `{"protocol":1,"stateFormat":10,"version":"v9.0.0-dev.fictional2"}`}
 	w.installed = filepath.Join(w.dir, "builds", "new", "looptender")
 	if err := os.MkdirAll(filepath.Dir(w.installed), 0o700); err != nil {
@@ -69,10 +67,7 @@ func newAdoptWorld(t *testing.T) *adoptWorld {
 	}
 	w.a.launch = w.launch
 	w.a.now = func() time.Time { return time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC) }
-	// The test's temporary directory may sit under a shared one; the
-	// directory checks have their own test.
 	w.a.dirs = func([]string) string { return "" }
-	// The loop's own readiness has its own test.
 	w.a.ready = func(*ownerLease) string { return "" }
 	w.a.run = func(_ context.Context, c *adoptCandidate, args ...string) ([]byte, int, error) {
 		w.runs = append(w.runs, append([]string{c.path}, args...))
@@ -136,9 +131,6 @@ func TestAdoptionSwitchesToTheValidatedInstalledBuild(t *testing.T) {
 		t.Fatalf("execs: %v", w.execs)
 	}
 	argv := w.execs[0]
-	// A build whose probe does not say it accepts the configuration path
-	// (every earlier build) is handed only the descriptor: the one form it
-	// accepts.
 	if argv[0] != resolved || len(argv) != 5 || argv[1] != w.launch || argv[2] != adoptCommandName || argv[3] != "--handover-fd" {
 		t.Fatalf("exec: %v", argv)
 	}
@@ -154,7 +146,6 @@ func TestAdoptionSwitchesToTheValidatedInstalledBuild(t *testing.T) {
 		p.DiskEpisode == nil || p.DiskEpisode.Level != "low" || len(p.DiskEpisode.Told) != 1 {
 		t.Fatalf("payload: %+v", p)
 	}
-	// The exec failed: the daemon carries on, holding its lock, and says so.
 	if r := w.record(t); r == nil || r.Outcome != adoptRefused || !strings.Contains(r.Reason, "could not be started") || r.To.Label != "v9.0.0-dev.fictional2" {
 		t.Fatalf("record: %+v", r)
 	}
@@ -168,22 +159,16 @@ func TestAdoptionSwitchesToTheValidatedInstalledBuild(t *testing.T) {
 	if !strings.Contains(string(b), `"reason":"build_switching"`) || !strings.Contains(string(b), `"reason":"build_refused"`) {
 		t.Fatalf("runs.jsonl: %s", b)
 	}
-	// Refused once, not probed again at the next check.
 	w.a.atSafePoint(context.Background(), &config.Config{}, lease)
 	if len(w.runs) != 2 || len(w.execs) != 1 {
 		t.Fatal("refused build tried again")
 	}
-	// A daemon started later reads the refusal and does not try it either.
 	again := newBuildAdopter(w.a.cfgPath, w.dir, "service", "", w.daemonLock)
 	if !again.skip[sha] {
 		t.Fatal("recorded refusal not carried over")
 	}
 }
 
-// A build that says it accepts the configuration path gets it after the
-// descriptor, so the process list still names the loop after the switch;
-// the payload says this build accepts it too, for a return. The daemon's
-// start and last pass go with the payload.
 func TestAdoptionNamesTheConfigurationForABuildThatAcceptsIt(t *testing.T) {
 	w := newAdoptWorld(t)
 	w.probe = `{"protocol":1,"stateFormat":10,"version":"v9.0.0-dev.fictional2","configArg":true}`
@@ -211,8 +196,6 @@ func TestAdoptionNamesTheConfigurationForABuildThatAcceptsIt(t *testing.T) {
 	}
 }
 
-// A build that could not start and returned is not tried again by the
-// build it returned to: no A, B, A, B.
 func TestReturnedBuildIsNotTriedAgain(t *testing.T) {
 	w := newAdoptWorld(t)
 	sha := installedDigest(t, w.installed)
@@ -228,8 +211,6 @@ func TestReturnedBuildIsNotTriedAgain(t *testing.T) {
 	}
 }
 
-// A build at this loop's state format or a newer one is adopted: only an
-// older format is refused.
 func TestAdoptionAcceptsThisOrANewerStateFormat(t *testing.T) {
 	for _, format := range []int{adoptStateFormat, adoptStateFormat + 1} {
 		t.Run(fmt.Sprint(format), func(t *testing.T) {
@@ -288,20 +269,15 @@ func TestAdoptionRefusals(t *testing.T) {
 	}
 }
 
-// By default only a build installed by moving a link is adopted; a file
-// written over in place is reported. Set to true, both are; false, neither.
 func TestAdoptionDefaultFollowsOnlyAMovedLink(t *testing.T) {
 	on, off := true, false
 	inPlace := func(t *testing.T) *adoptWorld {
 		w := newAdoptWorld(t)
-		// The launch path is the file itself.
 		os.Remove(w.launch)
 		if err := os.Rename(w.installed, w.launch); err != nil {
 			t.Fatal(err)
 		}
 		w.installed = w.launch
-		// The daemon was started from that file, which was then written
-		// over at the same path.
 		w.a.from, _ = filepath.EvalSymlinks(w.launch)
 		return w
 	}
@@ -319,7 +295,6 @@ func TestAdoptionDefaultFollowsOnlyAMovedLink(t *testing.T) {
 		if w.record(t) != nil {
 			t.Fatal("reported again at the next check")
 		}
-		// Not refused for good: setting true adopts it.
 		cfg := &config.Config{}
 		cfg.Loop.Daemon.AdoptInstalledBuild = &on
 		w.a.atSafePoint(context.Background(), cfg, nil)
@@ -375,7 +350,6 @@ func TestAdoptionWaitsOrStaysWithoutRecording(t *testing.T) {
 			run := w.a.run
 			w.a.run = func(ctx context.Context, c *adoptCandidate, args ...string) ([]byte, int, error) {
 				if args[0] == "validate" {
-					// Another file put in place while it was validated.
 					os.Remove(w.installed)
 					os.WriteFile(w.installed, []byte("#!/bin/sh\nexit 1\n"), 0o700)
 				}
@@ -437,7 +411,6 @@ func TestAdoptDirectoriesMustBeThisUsersAndClosed(t *testing.T) {
 	}
 }
 
-// resolveLaunch reports each directory holding a link of the chain.
 func TestResolveLaunchReportsEveryDirectory(t *testing.T) {
 	root, _ := filepath.EvalSymlinks(t.TempDir())
 	builds := filepath.Join(root, "builds", "x")
@@ -463,7 +436,6 @@ func TestResolveLaunchReportsEveryDirectory(t *testing.T) {
 	if _, _, viaLink, _ := resolveLaunch(filepath.Join(builds, "looptender")); viaLink {
 		t.Fatal("a plain file reported as a link")
 	}
-	// A link to a directory: the directory holding it is reported too.
 	elsewhere := filepath.Join(root, "elsewhere")
 	if err := os.Mkdir(elsewhere, 0o700); err != nil {
 		t.Fatal(err)
@@ -477,8 +449,6 @@ func TestResolveLaunchReportsEveryDirectory(t *testing.T) {
 	}
 }
 
-// handedOver runs a payload as the new image would, with execImage stood
-// in for; it returns what was execed and the payload handed on.
 func handedOver(t *testing.T, p adoptPayload) (int, [][]string, []adoptPayload) {
 	t.Helper()
 	var execs [][]string
@@ -488,8 +458,6 @@ func handedOver(t *testing.T, p adoptPayload) (int, [][]string, []adoptPayload) 
 	execImage = func(path string, argv, env []string) error {
 		execs = append(execs, append([]string{path}, argv...))
 		n, _ := strconv.Atoi(argv[len(argv)-1])
-		// A duplicate: the descriptor itself belongs to the code under test,
-		// and an *os.File on it would close it when collected.
 		dup, err := syscall.Dup(n)
 		if err != nil {
 			t.Fatal(err)
@@ -507,8 +475,6 @@ func handedOver(t *testing.T, p adoptPayload) (int, [][]string, []adoptPayload) 
 	return code, execs, payloads
 }
 
-// returnWorld is a new image about to take over: a loop, its daemon lock
-// held and handed on, and an earlier build on disk to return to.
 type returnWorld struct {
 	f       *doctorFixture
 	p       adoptPayload
@@ -554,9 +520,6 @@ func (w *returnWorld) record(t *testing.T) *adoptRecord {
 	return r
 }
 
-// Every failure of the new build's own start checks returns to the
-// earlier build, after checking that build's file, holding the lock
-// throughout; once only.
 func TestNewBuildReturnsOnEveryStartFailure(t *testing.T) {
 	for name, c := range map[string]struct {
 		change func(*testing.T, *returnWorld)
@@ -575,7 +538,6 @@ func TestNewBuildReturnsOnEveryStartFailure(t *testing.T) {
 			}
 		}, "transfer"},
 		"lock not handed over": {func(t *testing.T, w *returnWorld) {
-			// A descriptor on another file: refused, and left open.
 			other, err := os.Open(w.f.config)
 			if err != nil {
 				t.Fatal(err)
@@ -604,7 +566,6 @@ func TestNewBuildReturnsOnEveryStartFailure(t *testing.T) {
 			if !strings.Contains(q.Returning, c.reason) || q.ExpectSHA != w.p.FromSHA || q.LockFD != w.p.LockFD || q.StateDir != w.f.state || q.Mode != "service" {
 				t.Fatalf("handed back: %+v", q)
 			}
-			// The return failed too (stood in): recorded as no supervisor.
 			if r := w.record(t); r.Outcome != adoptFailed || !strings.Contains(r.Reason, "returning to the earlier build failed") {
 				t.Fatalf("record: %+v", r)
 			}
@@ -615,7 +576,6 @@ func TestNewBuildReturnsOnEveryStartFailure(t *testing.T) {
 	}
 }
 
-// The return checks the earlier build's file first, as any build.
 func TestReturnRefusesAChangedEarlierBuild(t *testing.T) {
 	w := newReturnWorld(t)
 	w.p.ExpectSHA = strings.Repeat("b", 64)
@@ -631,9 +591,6 @@ func TestReturnRefusesAChangedEarlierBuild(t *testing.T) {
 	}
 }
 
-// The earlier build, coming back, takes up its loop as it was: it does not
-// fail on what it rode through before the switch. The daemon loop is
-// entered and, its context ended, returns at once.
 func TestReturningBuildTakesUpItsLoop(t *testing.T) {
 	for name, change := range map[string]func(*testing.T, *returnWorld){
 		"state_dir changed": func(t *testing.T, w *returnWorld) {
@@ -678,8 +635,6 @@ func TestReturningBuildTakesUpItsLoop(t *testing.T) {
 	})
 }
 
-// An owner change during the switch ends the daemon as at any check: no
-// return, no "failed", no alarm.
 func TestOwnerChangeDuringTheSwitchHandsOff(t *testing.T) {
 	for _, returning := range []string{"", "fictional reason"} {
 		w := newReturnWorld(t)
@@ -701,9 +656,6 @@ func TestOwnerChangeDuringTheSwitchHandsOff(t *testing.T) {
 	}
 }
 
-// The daemon does not switch while its loop could not be handed over: a
-// configuration that does not load or names another state_dir, a pending
-// transfer, a new owner. Nothing is refused for good.
 func TestAdoptionWaitsWhileTheLoopIsNotReady(t *testing.T) {
 	for name, c := range map[string]struct {
 		change func(*testing.T, *doctorFixture) *ownerLease
@@ -760,8 +712,6 @@ func TestAdoptionWaitsWhileTheLoopIsNotReady(t *testing.T) {
 	}
 }
 
-// The loop's readiness is checked again under the tick lock: a change
-// between the first look and the switch stops it, refusing nothing.
 func TestReadinessIsCheckedAgainUnderTheTickLock(t *testing.T) {
 	w := newAdoptWorld(t)
 	calls := 0
@@ -781,8 +731,6 @@ func TestReadinessIsCheckedAgainUnderTheTickLock(t *testing.T) {
 	}
 }
 
-// A returning build that finds another state_dir keeps its own and does no
-// provider work on that configuration.
 func TestReturningBuildKeepsItsStateDirWithoutProviderWork(t *testing.T) {
 	f := newDoctorFixture(t)
 	f.loop["state_dir"] = filepath.Join(f.root, "elsewhere")
@@ -800,8 +748,6 @@ func TestReturningBuildKeepsItsStateDirWithoutProviderWork(t *testing.T) {
 	}
 }
 
-// A file that arrives in the last moment before the exec is caught by the
-// last check: nothing runs, nothing is refused for good.
 func TestLastCheckBeforeTheExec(t *testing.T) {
 	w := newAdoptWorld(t)
 	w.a.lastMoment = func() {
@@ -820,8 +766,6 @@ func TestLastCheckBeforeTheExec(t *testing.T) {
 	}
 }
 
-// The new image takes the daemon lock over from the old one, and refuses a
-// descriptor that is not that lock.
 func TestDaemonLockIsHandedAcrossExec(t *testing.T) {
 	dir := t.TempDir()
 	l, err := lock.AcquireNamed(dir, lock.Daemon)
@@ -869,8 +813,6 @@ func dupFD(fd uintptr) (uintptr, error) {
 
 func syscallDup(fd int) (int, error) { return syscall.Dup(fd) }
 
-// On a nearly full volume a switch waits, says so once, and goes ahead once
-// there is room.
 func TestAdoptionWaitsForDiskSpace(t *testing.T) {
 	w := newAdoptWorld(t)
 	volume(t, 50<<20, 500<<30)

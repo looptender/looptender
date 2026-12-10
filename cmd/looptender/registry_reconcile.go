@@ -18,8 +18,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// A registry publication is reference evidence only. In particular, registered
-// does not establish a running daemon, successful check or provider access.
 type registryPublication struct {
 	State   string `json:"state"`
 	ID      string `json:"id,omitempty"`
@@ -41,9 +39,6 @@ func captureRegistryBinding(path, expectedThread, caller string) (registryBindin
 	if err != nil {
 		return b, errRegistryBinding
 	}
-	// Preserve this spelling through Load. Cleaning an aliased parent into
-	// its physical config directory can rebase relative state/fallback paths
-	// and inspect a different owner. Match ordinary config.Load semantics.
 	info, err := snapshot.Lstat(abs)
 	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() > 1<<20 {
 		return b, errRegistryBinding
@@ -107,8 +102,6 @@ func captureRegistryBinding(path, expectedThread, caller string) (registryBindin
 			return b, errRegistryBinding
 		}
 	}
-	// Only an opaque digest leaves this command. Private config/owner/target
-	// values are neither registry storage fields nor ordinary client output.
 	raw, _ := json.Marshal(struct {
 		Path, Runtime, Loop, Sources, Target, Caller, ConfigID, RuntimeID string
 		Control                                                           control.File
@@ -126,15 +119,11 @@ func captureRegistryBinding(path, expectedThread, caller string) (registryBindin
 	return registryBinding{cfg: cfg, path: abs, runtime: runtime, target: expectedThread, provider: agent.Provider, digest: hex.EncodeToString(sum[:]), configInfo: info, runtimeInfo: runtimeInfo}, nil
 }
 
-// registerBound keeps registry -> tick -> control lock order, all nonwaiting.
-// No provider/daemon/BB query, control write or runtime repair is performed.
 func registerBound(dir string, b registryBinding, caller string) (registry.Entry, error) {
 	return registerBoundWith(dir, b, caller, registry.AddChecked)
 }
 
 func registerBoundWith(dir string, b registryBinding, caller string, add func(string, string, string, string, func() error) (registry.Entry, error)) (registry.Entry, error) {
-	// These releases belong to the whole publication, not just its check:
-	// AddChecked still has to atomically save after the callback returns.
 	var tick, ctl *lock.Lock
 	defer func() {
 		if ctl != nil {
@@ -165,9 +154,6 @@ func registerBoundWith(dir string, b registryBinding, caller string, add func(st
 		}
 		return nil
 	})
-	// Ordinary Add deduplicates aliases/hard links. Bound publication cannot
-	// reuse another spelling: relative sources may resolve differently there.
-	// An existing-alias match is a no-op in storage, so refusal preserves it.
 	if err == nil && (entry.ConfigPath != b.path || entry.StateDir != b.runtime) {
 		return registry.Entry{}, errRegistryBinding
 	}

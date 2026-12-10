@@ -8,7 +8,6 @@ import (
 	"time"
 )
 
-// No test reads the person's real switch.
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "timing-switch-")
 	if err != nil {
@@ -68,7 +67,6 @@ func TestTimingSwitchFile(t *testing.T) {
 	if len(s.History) != TimingSwitchHistoryLimit || !s.History[len(s.History)-1].At.Equal(s.At) {
 		t.Fatalf("history kept %d, newest %v", len(s.History), s.History[len(s.History)-1])
 	}
-	// An unreadable file: on leaves it, off replaces it.
 	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -83,8 +81,6 @@ func TestTimingSwitchFile(t *testing.T) {
 	}
 }
 
-// Load reads the switch: off or unreadable keeps timing from acting, and the
-// loop's own setting, and its validation, stay as written.
 func TestLoadAppliesTheOwnerTimingSwitch(t *testing.T) {
 	path := useTimingSwitch(t)
 	cfgPath := writeTimingConfig(t, "    reserve: 0.15\n")
@@ -116,7 +112,6 @@ func TestLoadAppliesTheOwnerTimingSwitch(t *testing.T) {
 	if c := load(); c.Loop.TimingActive() || !c.Loop.OwnerTiming.Unreadable || !strings.Contains(c.TimingSummary().Collecting, "cannot be read") {
 		t.Fatalf("unreadable switch: %+v", c.Loop.OwnerTiming)
 	}
-	// Parse, used to compare edits, never reads the switch.
 	raw, _ := os.ReadFile(cfgPath)
 	if p, err := Parse(raw); err != nil || p.Loop.OwnerTiming != (OwnerTiming{}) {
 		t.Fatalf("parse: %+v %v", p, err)
@@ -144,8 +139,6 @@ func TestTimingReserveValidation(t *testing.T) {
 	}
 }
 
-// writeTimingConfig writes a fictional loop with timing on and a fallbacks
-// file, with extra lines added to loop.timing.
 func writeTimingConfig(t *testing.T, extra string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -160,9 +153,6 @@ func writeTimingConfig(t *testing.T, extra string) string {
 	return path
 }
 
-// Each reserve change is kept with from, to, who and how; the newest
-// TimingReserveHistoryLimit stay, and an unreadable record is replaced
-// rather than stopping the next change from being recorded.
 func TestTimingReserveChanges(t *testing.T) {
 	dir := t.TempDir()
 	at := time.Date(2030, 3, 4, 12, 0, 0, 0, time.UTC)

@@ -22,7 +22,6 @@ async function projected(command: unknown, present = true) {
   const agent = { adapter: "bb", bbThread: "thr_example" };
   const status = { loop: "example-loop", target: "primary", controlState: "enabled", control: {}, window: "open", state: {}, primaryAgent: agent, targetAgent: agent,
     buildFreshness: { state: "older", text: "Different supervisor build", action: "Review the supervisor before restarting it.", ...(present ? { command } : {}) } };
-  // This stand-in emits JSON only. None of the command strings is executed.
   await writeStandIn(program, `#!/bin/sh\ncat <<'JSON'\n${JSON.stringify(status)}\nJSON\n`);
   const { bb, harness } = createFakePluginHost({ pluginId: "keepgoing", settings: { keepgoingPath: program, configs: join(dir, "looptender.yaml") } });
   try {

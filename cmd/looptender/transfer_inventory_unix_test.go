@@ -15,8 +15,6 @@ import (
 	"github.com/looptender/looptender/internal/testexec"
 )
 
-// A real child listing is about 1.5 KB per lane, so 150 lanes are well over
-// doctor's 64 KiB limit. The production runners must still list them all.
 func TestTransferInventoryListingLargerThanDoctorLimit(t *testing.T) {
 	root := t.TempDir()
 	const lanes = 150
@@ -64,14 +62,11 @@ esac
 		return code, r
 	}
 	args := []string{"inventory", "-c", config, "--json", "--timeout", "20s"}
-	// Through the command's real wiring, as `keepgoing transfer inventory`
-	// runs it: the listing must use the larger limit there.
 	var out, errs bytes.Buffer
 	code, r := decode(run(context.Background(), append([]string{"transfer"}, args...), &out, &errs), &out, &errs)
 	if code != exitOK || !r.Complete || !r.LanesListed || len(r.Lanes) != lanes {
 		t.Fatalf("%d complete=%t listed=%t lanes=%d notes=%v", code, r.Complete, r.LanesListed, len(r.Lanes), r.Notes)
 	}
-	// Doctor's limit would have lost the whole listing.
 	out.Reset()
 	errs.Reset()
 	code, r = decode(transferInventoryCommand(env{ctx: context.Background(), stdout: &out, stderr: &errs}, args, doctorExec, doctorExec), &out, &errs)

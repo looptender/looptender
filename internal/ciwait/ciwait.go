@@ -1,7 +1,3 @@
-// Package ciwait waits for every CI workflow on an exact commit to finish,
-// using the gh CLI so no token handling lives here. When a run is
-// superseded, for example cancelled by a pull request edit, the newest run
-// of the same workflow on the same commit is followed instead.
 package ciwait
 
 import (
@@ -17,17 +13,14 @@ import (
 	"github.com/looptender/looptender/internal/netretry"
 )
 
-// GH runs gh with args and returns stdout.
 type GH func(ctx context.Context, args ...string) ([]byte, error)
 
-// ExecGH runs the gh binary at path.
 func ExecGH(path string) GH {
 	return func(ctx context.Context, args ...string) ([]byte, error) {
 		return exec.CommandContext(ctx, path, args...).Output()
 	}
 }
 
-// Options select the commit and bound the wait.
 type Options struct {
 	Repo        string
 	PR          int
@@ -35,20 +28,18 @@ type Options struct {
 	Branch      string
 	Interval    time.Duration
 	Timeout     time.Duration
-	NoRunsAfter time.Duration // give up if no run appears for the commit
+	NoRunsAfter time.Duration
 	Net         netretry.Options
 	Sleep       func(ctx context.Context, d time.Duration)
 	Now         func() time.Time
 	Log         func(string)
 }
 
-// Job is one job's outcome.
 type Job struct {
 	Name       string `json:"name"`
 	Conclusion string `json:"conclusion"`
 }
 
-// Run is one workflow run.
 type Run struct {
 	ID         int64   `json:"id"`
 	Workflow   string  `json:"workflow"`
@@ -59,17 +50,15 @@ type Run struct {
 	Superseded []int64 `json:"superseded,omitempty"`
 }
 
-// Report is the result.
 type Report struct {
 	Repo       string `json:"repo"`
 	PR         int    `json:"pr,omitempty"`
 	SHA        string `json:"sha"`
 	Branch     string `json:"branch"`
-	Conclusion string `json:"conclusion"` // success, failure, no_runs, timeout
+	Conclusion string `json:"conclusion"`
 	Runs       []Run  `json:"runs"`
 }
 
-// Exit codes.
 const (
 	ExitSuccess = 0
 	ExitFailure = 1
@@ -77,7 +66,6 @@ const (
 	ExitTimeout = 124
 )
 
-// ExitCode maps a report to the command's exit status.
 func (r Report) ExitCode() int {
 	switch r.Conclusion {
 	case "success":
@@ -116,7 +104,6 @@ func (o *Options) fill() {
 	}
 }
 
-// Wait polls until every workflow's newest run on the commit has completed.
 func Wait(ctx context.Context, gh GH, o Options) (Report, error) {
 	o.fill()
 	call := func(args ...string) ([]byte, error) {

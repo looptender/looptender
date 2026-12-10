@@ -47,7 +47,6 @@ func TestDoctorLoginExitCodesAndWorkingDirectory(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "auth-cli")
 	for _, code := range []int{0, 1, 2} {
-		// Emit a sensitive field to ensure only the status is reported.
 		script := fmt.Sprintf("#!/bin/sh\n[ -f ./expected-project ] || exit 9\nprintf '%%s' '{\"loggedIn\":false,\"email\":\"%s\"}'\nprintf 'private error' >&2\nexit %d\n", doctorPrivate, code)
 		write(t, p, script, 0o700)
 		if err := os.WriteFile(filepath.Join(dir, "expected-project"), nil, 0o600); err != nil {

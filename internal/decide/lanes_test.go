@@ -46,7 +46,6 @@ func TestLaneVerdictFor(t *testing.T) {
 			t.Errorf("%s: %s, want %s", name, got, tc.want)
 		}
 	}
-	// Exactly one verdict permits the retry, and it needs every fact.
 	for i := 0; i < 1<<7; i++ {
 		f := LaneFacts{Verified: i&1 != 0, Errored: i&2 != 0, InputKnown: i&4 != 0, WaitingOnPerson: i&8 != 0, ClassKnown: i&16 != 0, Retrying: i&32 != 0}
 		if i&64 != 0 {
@@ -101,8 +100,6 @@ func TestPlanLanes(t *testing.T) {
 			t.Errorf("%s: try %v give up %v waiting %d", name, p.Try, p.GiveUp, p.Waiting)
 		}
 	}
-	// The plan never names a lane that was not seen working or was given up,
-	// and does not reorder the caller's slice.
 	in := []Lane{lane("z", nil), lane("y", func(l *Lane) { l.SeenWorking = false }), lane("x", func(l *Lane) { l.GivenUp = true })}
 	p := PlanLanes(in, now, LaneLimits{MaxPerCheck: 9, MaxAttempts: 3, Backoff: time.Minute, EpisodeLeft: 9})
 	if strings.Join(p.Try, ",") != "z" || len(p.GiveUp) != 0 || in[0].Hash != "z" || in[2].Hash != "x" {
@@ -131,15 +128,13 @@ func TestLanesAllowed(t *testing.T) {
 	}
 }
 
-// With the episode's retries spent, a lane that is due is given up, so it is
-// reported, instead of waiting for a retry that will never come.
 func TestPlanLanesGivesUpWhenTheEpisodeIsSpent(t *testing.T) {
 	now := time.Date(2030, 3, 4, 12, 0, 0, 0, time.UTC)
 	lanes := []Lane{
 		{Hash: "a", SeenWorking: true, Attempts: 1, LastAt: now.Add(-11 * time.Minute)},
-		{Hash: "b", SeenWorking: true, Attempts: 2, LastAt: now.Add(-time.Minute)}, // inside its spacing
+		{Hash: "b", SeenWorking: true, Attempts: 2, LastAt: now.Add(-time.Minute)},
 		{Hash: "c", SeenWorking: true},
-		{Hash: "d"}, // never seen working
+		{Hash: "d"},
 		{Hash: "e", SeenWorking: true, GivenUp: true},
 	}
 	lim := LaneLimits{MaxPerCheck: 5, MaxAttempts: 3, Backoff: 10 * time.Minute}
@@ -156,9 +151,6 @@ func TestPlanLanesGivesUpWhenTheEpisodeIsSpent(t *testing.T) {
 	}
 }
 
-// A lane the provider keeps answering "nothing to do" for is given up after
-// three such answers, and a lane that keeps failing again after it recovered
-// is bounded by its retries in a day.
 func TestPlanLanesBoundsNoOpsAndRetriesPerDay(t *testing.T) {
 	now := time.Date(2030, 3, 4, 12, 0, 0, 0, time.UTC)
 	lim := LaneLimits{MaxPerCheck: 5, MaxAttempts: 3, Backoff: 10 * time.Minute, EpisodeLeft: 20, MaxNoOps: 3, MaxPerDay: 6}

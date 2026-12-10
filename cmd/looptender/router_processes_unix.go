@@ -21,19 +21,8 @@ import (
 	"github.com/looptender/looptender/internal/router/loopcert"
 )
 
-// The account router's two processes, started by hand only
-// (docs/design/router.md, "The parts"). Nothing starts them, no service
-// runs them, and nothing points an agent at them. They read no login: the
-// router process here knows no subscription, so every decision it gives is
-// "your own login", and the front knows no client, so every request it is
-// sent goes on unchanged. They exist to prove the two processes and the
-// channel between them.
-
-// routerFrontCertName is where a front started with --tls writes the
-// certificate a client would be told to trust. The key is never written.
 const routerFrontCertName = "front-cert.pem"
 
-// routerRunCommand is __router-run / router run: the deciding process.
 func routerRunCommand(e env, args []string) int {
 	fs := flag.NewFlagSet("__router-run", flag.ContinueOnError)
 	fs.SetOutput(e.stderr)
@@ -82,7 +71,6 @@ func routerRunCommand(e env, args []string) int {
 	return exitOK
 }
 
-// routerFrontCommand is __router-front: the forwarding process.
 func routerFrontCommand(e env, args []string) int {
 	fs := flag.NewFlagSet("__router-front", flag.ContinueOnError)
 	fs.SetOutput(e.stderr)
@@ -102,7 +90,6 @@ func routerFrontCommand(e env, args []string) int {
 	}
 	ln, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", *port))
 	if err != nil {
-		// A port that is taken is never traded for another one.
 		e.errf("front: port %d on loopback cannot be listened on", *port)
 		return exitFailed
 	}
@@ -144,11 +131,6 @@ func routerFrontCommand(e env, args []string) int {
 	return exitOK
 }
 
-// writeFrontCertificate writes the certificate a client would be told to
-// trust into the router's directory, which must pass the channel's own
-// check. An older file of that name is removed first, by name, so a link
-// planted there is removed and not followed; the new file is then created,
-// refusing to follow a link or to reuse a file that appeared meanwhile.
 func writeFrontCertificate(dir string, certPEM []byte) error {
 	if _, err := channel.CheckDirectory(dir); err != nil {
 		return err

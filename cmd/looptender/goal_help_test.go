@@ -12,7 +12,6 @@ import (
 func TestGoalHelpWithoutConfiguration(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
-	// Even a broken default configuration must not prevent help or be repaired.
 	const invalidConfig = "PRIVATE-CONFIG: ["
 	if err := os.WriteFile("keepgoing.yaml", []byte(invalidConfig), 0600); err != nil {
 		t.Fatal(err)

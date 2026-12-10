@@ -1,5 +1,3 @@
-// Package servicebudget limits opt-in recognized service entries, not OS spawns
-// or provider sends. Decisions are pure; callers serialize durable publication.
 package servicebudget
 
 import (
@@ -65,8 +63,6 @@ func Seed(p Policy, binding string, s Sample) (Record, error) {
 	return r, nil
 }
 
-// Enter reserves one attempt, or commits a sticky exhaustion latch. A failed
-// publication authorizes no work; it cannot create persistence not on disk.
 func Enter(p Policy, r Record, binding string, s Sample) (next Record, admit bool, err error) {
 	if !r.Valid(p, binding) || !s.Known || s.Domain != r.Domain || s.NS < r.Last || r.Generation == math.MaxUint64 {
 		return Record{}, false, ErrUnavailable
@@ -92,8 +88,6 @@ func Enter(p Policy, r Record, binding string, s Sample) (next Record, admit boo
 	return next, true, nil
 }
 
-// Reset requires command-layer person, identity, digest and lock checks. It
-// explicitly accepts a fresh clock domain, never clears any loop control.
 func Reset(p Policy, r Record, binding string, s Sample) (Record, error) {
 	if !r.Valid(p, binding) || !s.Known || !ValidDigest(s.Domain) || s.NS < 0 || r.Generation == math.MaxUint64 {
 		return Record{}, ErrUnavailable
@@ -103,8 +97,6 @@ func Reset(p Policy, r Record, binding string, s Sample) (Record, error) {
 	return next, e
 }
 
-// DecodeStrict accepts only exact declared JSON field names, no nulls, aliases,
-// duplicates, trailing data or unknown fields. required applies to journal rows.
 func DecodeStrict(b []byte, out any, required bool) error {
 	if len(b) > 65536 {
 		return ErrUnavailable
@@ -160,9 +152,6 @@ func DecodeStrict(b []byte, out any, required bool) error {
 	return nil
 }
 
-// UnmarshalJSON preserves the distinction between an integer zero timestamp
-// and JSON null. encoding/json otherwise converts null slice elements to zero.
-// This is specific to journal entries; DecodeStrict's other callers are unchanged.
 func (r *Record) UnmarshalJSON(b []byte) error {
 	var elements struct {
 		Entries []json.RawMessage `json:"entries"`

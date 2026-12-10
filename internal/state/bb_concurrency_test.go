@@ -33,7 +33,6 @@ func TestSaveAndLoadBBConcurrencySanitizesTokensAndBounds(t *testing.T) {
 		t.Fatalf("unexpected record: %+v", got)
 	}
 
-	// Tampered hostId / hostStatus with shell metacharacters are stripped on read.
 	raw := []byte(`{"checkedAt":"2026-12-01T10:00:00Z","hostId":"host_a; rm -rf ~","hostStatus":"$(whoami)","effectiveLimit":8}`)
 	if err := os.WriteFile(filepath.Join(dir, BBConcurrencyFileName), raw, 0o600); err != nil {
 		t.Fatal(err)
@@ -46,7 +45,6 @@ func TestSaveAndLoadBBConcurrencySanitizesTokensAndBounds(t *testing.T) {
 		t.Fatalf("unsafe tokens not stripped: %+v", got)
 	}
 
-	// Invalid limit fails closed on load.
 	if err := os.WriteFile(filepath.Join(dir, BBConcurrencyFileName), []byte(`{"checkedAt":"2026-12-01T10:00:00Z","effectiveLimit":0}`), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -42,14 +42,12 @@ func cortexRecordsCommand(e env, args []string) int {
 		return cortexRecordsReviseCommand(e, args[1:])
 	}
 	fl := flag.NewFlagSet("cortex records", flag.ContinueOnError)
-	// flag errors echo supplied names and values. Never expose them, even when
-	// --private occurs later in an invalid argument list.
 	fl.SetOutput(io.Discard)
 	var files cortexRecordFiles
 	fl.Var(&files, "file", "absolute Markdown file; repeat for the complete relation set")
 	private := fl.Bool("private", false, "include supplied record text and sources")
 	asJSON := fl.Bool("json", false, "JSON output with the same privacy boundary")
-	format := fl.String("format", "summary", "summary, handoff, packet, feedback or queue (handoff, packet and feedback require --private; queue without it prints counts)")
+	format := fl.String("format", "summary", "summary, handoff, packet, packet-compact, feedback or queue (handoff, packet, packet-compact and feedback require --private; queue without it prints counts)")
 	var scopes cortexRecordScopes
 	fl.Var(&scopes, "scope", "exact supplied scope for packet; repeatable")
 	maxBytes := fl.Int("max-bytes", cortexrecords.DefaultPacketBytes, "packet final UTF-8 byte limit (maximum 4194304)")
@@ -61,37 +59,22 @@ func cortexRecordsCommand(e env, args []string) int {
 		}
 	})
 	if errors.Is(err, flag.ErrHelp) {
-		fmt.Fprintln(e.stdout, "usage: looptender cortex records --file /absolute/memory.md [--file /absolute/other.md] [--private] [--json] [--format summary|handoff|packet|feedback|queue] [--scope SCOPE ...] [--max-bytes N]\n       "+cortexAppendUsage+"\n       "+cortexReviseUsage)
+		fmt.Fprintln(e.stdout, "usage: looptender cortex records --file /absolute/memory.md [--file /absolute/other.md] [--private] [--json] [--format summary|handoff|packet|packet-compact|feedback|queue] [--scope SCOPE ...] [--max-bytes N]\n       "+cortexAppendUsage+"\n       "+cortexReviseUsage)
 		return 0
 	}
-	if err != nil || fl.NArg() != 0 || len(files) == 0 || (*format != "summary" && *format != "handoff" && *format != "packet" && *format != "feedback" && *format != "queue") || (packetFlags && *format != "packet") {
+	if err != nil || fl.NArg() != 0 || len(files) == 0 || (*format != "summary" && *format != "handoff" && *format != "packet" && *format != "packet-compact" && *format != "feedback" && *format != "queue") ||
+		(packetFlags && *format != "packet" && *format != "packet-compact") || (*format == "packet-compact" && *asJSON) {
 		e.errf("cortex records: invalid_arguments")
 		return exitUsage
 	}
-	if (*format == "handoff" || *format == "packet" || *format == "feedback") && !*private {
+	if (*format == "handoff" || *format == "packet" || *format == "packet-compact" || *format == "feedback") && !*private {
 		e.errf("cortex records: private_required")
 		return exitUsage
 	}
-	// failRecord names the supplied record at fault, only under --private:
-	// record IDs are supplied text and stay out of default output.
-	failRecord := func(code, recordID string) int {
-		if !*private {
-			recordID = ""
-		}
-		if *asJSON {
-			b, _ := json.Marshal(struct {
-				Code     string `json:"code"`
-				RecordID string `json:"recordId,omitempty"`
-			}{code, recordID})
-			fmt.Fprintln(e.stdout, string(b))
-		} else if recordID != "" {
-			e.errf("cortex records: %s (record %s)", code, recordID)
-		} else {
-			e.errf("cortex records: %s", code)
-		}
-		return 1
+	failRecord := func(f cortexRecordsFailure) int {
+		return writeCortexRecordsFailure(e, "cortex records", *asJSON, *private, f)
 	}
-	fail := func(code string) int { return failRecord(code, "") }
+	fail := func(code string) int { return failRecord(cortexRecordsFailure{Code: code}) }
 	var inputs []cortexrecords.MarkdownFile
 	total := 0
 	seen := map[string]bool{}
@@ -108,16 +91,18 @@ func cortexRecordsCommand(e env, args []string) int {
 		if total > cortexrecords.MaxTotalBytes {
 			return fail("input_bound_exceeded")
 		}
-		// File aliases are generated, not hashes of private names. The command
-		// never returns the selected path, even in private reports.
 		inputs = append(inputs, cortexrecords.MarkdownFile{RelativePath: fmt.Sprintf("file-%03d.md", i+1), Content: data})
 	}
-	if *format == "packet" {
-		packet, err := cortexrecords.ScopePacket(inputs, cortexrecords.PacketRequest{Scopes: scopes, MaxBytes: *maxBytes, JSON: *asJSON})
+	if *format == "packet" || *format == "packet-compact" {
+		render := cortexrecords.ScopePacket
+		if *format == "packet-compact" {
+			render = cortexrecords.CompactPacket
+		}
+		packet, err := render(inputs, cortexrecords.PacketRequest{Scopes: scopes, MaxBytes: *maxBytes, JSON: *asJSON})
 		if err != nil {
 			var refusal *cortexrecords.RefusalError
 			if errors.As(err, &refusal) {
-				return failRecord(string(refusal.Code), refusal.RecordID)
+				return failRecord(cortexRecordsRefusal(refusal))
 			}
 			return fail("record_input_refused")
 		}
@@ -131,7 +116,7 @@ func cortexRecordsCommand(e env, args []string) int {
 	if err != nil {
 		var refusal *cortexrecords.RefusalError
 		if errors.As(err, &refusal) {
-			return failRecord(string(refusal.Code), refusal.RecordID)
+			return failRecord(cortexRecordsRefusal(refusal))
 		}
 		return fail("record_input_refused")
 	}
@@ -171,6 +156,9 @@ func cortexRecordsCommand(e env, args []string) int {
 	}
 	s := result.Summary
 	summary := fmt.Sprintf("%s; runtime_authority=none\nfiles=%d plain_markdown_files=%d records=%d asserted_superseded=%d conflict_pairs=%d unknown=%d review_needed=%d\n", s.TrustBoundary, s.ScannedFiles, s.PlainMarkdownFiles, s.RecordCount, s.AssertedSupersededCount, s.UnresolvedConflictPairs, s.UnknownCount, s.ReviewNeededCount)
+	if n := s.WarningCounts[cortexrecords.WarnObligationWithoutCue]; n > 0 {
+		summary += fmt.Sprintf("warning: %s=%d (an active lane obligation with neither fireOn nor appliesTo reaches an agent only if it happens to read it; add a cue, and name the work that triggers it in the claim)\n", cortexrecords.WarnObligationWithoutCue, n)
+	}
 	n, err := io.WriteString(e.stdout, summary)
 	if err != nil || n != len(summary) {
 		return 1
@@ -178,8 +166,40 @@ func cortexRecordsCommand(e env, args []string) int {
 	return 0
 }
 
-// cortexRecordsQueueOutput prints what each open feedback item needs next.
-// Without --private it prints counts only; with it, one JSON row per item.
+type cortexRecordsFailure struct {
+	Code     string `json:"code"`
+	RecordID string `json:"recordId,omitempty"`
+	Field    string `json:"field,omitempty"`
+}
+
+func cortexRecordsRefusal(r *cortexrecords.RefusalError) cortexRecordsFailure {
+	return cortexRecordsFailure{Code: string(r.Code), RecordID: r.RecordID, Field: r.Field}
+}
+
+func writeCortexRecordsFailure(e env, command string, asJSON, private bool, f cortexRecordsFailure) int {
+	if !private {
+		f.RecordID = ""
+	}
+	if asJSON {
+		b, _ := json.Marshal(f)
+		fmt.Fprintln(e.stdout, string(b))
+		return 1
+	}
+	var detail []string
+	if f.Field != "" {
+		detail = append(detail, "field "+f.Field)
+	}
+	if f.RecordID != "" {
+		detail = append(detail, "record "+f.RecordID)
+	}
+	if len(detail) > 0 {
+		e.errf("%s: %s (%s)", command, f.Code, strings.Join(detail, ", "))
+	} else {
+		e.errf("%s: %s", command, f.Code)
+	}
+	return 1
+}
+
 func cortexRecordsQueueOutput(e env, result cortexrecords.Result, private, asJSON bool) int {
 	items, counts := cortexrecords.FeedbackQueue(result)
 	var text string

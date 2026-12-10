@@ -32,8 +32,6 @@ GO_BUILD_LINE = re.compile(r'^\s*//go:build\s+(.+?)\s*$', re.M)
 DARWIN_WORD = re.compile(r'\bdarwin\b')
 DARWIN_GOOS_LINE = re.compile(r'^[^\n]*\bruntime\.GOOS\b[^\n]*"darwin"')
 
-# Packages in internal/ whose primary behavior is OS, process, filesystem,
-# launchd, APFS, or Unix socket handling. Run whole package under -race.
 PLATFORM_PACKAGES = (
     './internal/hostcheck',
     './internal/servicebudget',
@@ -53,9 +51,6 @@ PLATFORM_PACKAGES = (
     './internal/adapter/sessionpipe',
 )
 
-# Larger internal/ packages that contain platform-specific *_darwin*_test.go or
-# *_unix*_test.go files alongside large portable suites; run their unix/darwin
-# tests and explicitly selected portable OS-sensitive regressions.
 UNIX_TEST_GLOBS = {
     './internal/prompt': ('internal/prompt/policy_create_test.go',),
     './internal/control': ('internal/control/goal_create_test.go', 'internal/control/goal_record_parse_test.go'),
@@ -79,7 +74,6 @@ UNIX_TEST_GLOBS = {
         'internal/supervise/*_darwin*_test.go', 'internal/supervise/*_unix*_test.go'),
 }
 
-# cmd/looptender test files exercising macOS launchd/service/daemon/socket/freeze/darwin behavior.
 CMD_TEST_GLOBS = (
     'cmd/looptender/shared_paths*_test.go',
     'cmd/looptender/goal_duplicates_test.go',
@@ -95,6 +89,9 @@ CMD_TEST_GLOBS = (
     'cmd/looptender/migrate_admission_unix_test.go',
     'cmd/looptender/cortex_records_test.go',
     'cmd/looptender/cortex_recall_test.go',
+    'cmd/looptender/cortex_check_turn_config_test.go',
+    'cmd/looptender/cortex_lesson_test.go',
+    'cmd/looptender/cortex_obligations_test.go',
     'cmd/looptender/cortex_skills_test.go',
     'cmd/looptender/memory_upgrade_test.go',
     'cmd/looptender/memory_upgrade_file_test.go',

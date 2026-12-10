@@ -9,9 +9,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// A check that waits on a provider limit with a structured reset records
-// that reset, and only that: no margin is guessed. A check that does not
-// wait on a limit clears it.
 func TestALimitWaitRecordsItsReset(t *testing.T) {
 	w := newWorld(t, true, false)
 	w.cfg.Loop.Errors.WaitIfResetWithin = config.Duration{Duration: time.Hour}

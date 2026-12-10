@@ -19,13 +19,8 @@ import (
 	"github.com/looptender/looptender/internal/envvar"
 )
 
-// This experimental protocol is intentionally version-gated. A newer executable
-// must be reviewed before its startup, hooks and usage behavior is trusted.
 const accountClaudeQuotaVersion = "2.1.326"
 
-// A wrapper can drop --await-claim while reporting the same version. Only the
-// inspected native artifact is admitted, before any process is started. Other
-// platform builds and updates require independent startup/handler verification.
 const accountClaudeQuotaDigest = "e214ad76dcc0e846b03be28ed1c2734aacd4e27acb527cb7f8a9e2bed644e837"
 
 var accountClaudeQuotaArgs = []string{
@@ -39,8 +34,6 @@ var accountClaudeQuotaArgs = []string{
 func accountQuotaExecutionEnvironment(e accounts.Entry, env []string) []string {
 	out := accounts.ExecutionEnvironment(e, env)
 	if e.Provider == "claude-code" {
-		// Preserve the caller's provenance in the isolated Claude child. This
-		// read grants no BB lifecycle authority and never claims a session.
 		for _, pair := range env {
 			key, _, _ := strings.Cut(pair, "=")
 			if envvar.IsSupervisorSession(key) {
@@ -51,10 +44,6 @@ func accountQuotaExecutionEnvironment(e accounts.Entry, env []string) []string {
 	return out
 }
 
-// A parked process is never claimed: no user message, resume, model request or
-// hook callback is sent. In the reviewed CLI, claiming starts SessionStart hooks;
-// safe-mode alone would still permit managed hooks. skip_behaviors also excludes
-// the native behavior reader, which otherwise scans persisted conversations.
 func accountClaudeQuotaRead(ctx context.Context, cli string, env []string, workdir string) (raw []byte, resultErr error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -85,9 +74,6 @@ func accountClaudeQuotaEnvironment(env []string) bool {
 	return true
 }
 
-// Launch only bytes copied from the admitted handle, never the selected pathname
-// again. Provider updates may replace that pathname during or after admission.
-// The private image survives until the owned child has been killed and waited.
 func accountClaudeQuotaStage(ctx context.Context, path, digest string) (image string, cleanup func(), resultErr error) {
 	unavailable := errors.New("unverified_cli")
 	if err := ctx.Err(); err != nil {
@@ -158,8 +144,6 @@ func accountClaudeQuotaStage(ctx context.Context, path, digest string) (image st
 	return image, cleanup, nil
 }
 
-// Kept separate so fictional subprocess fixtures can verify the exchange and
-// cancellation without admitting a stand-in through the native-artifact fence.
 func accountClaudeQuotaProcess(ctx context.Context, cli string, env []string, workdir string) (raw []byte, resultErr error) {
 	defer func() {
 		if ctx.Err() != nil {
@@ -194,10 +178,6 @@ func accountClaudeQuotaProcess(ctx context.Context, cli string, env []string, wo
 	return accountClaudeQuotaExchange(out, in)
 }
 
-// Only correlated control responses are accepted, including during startup.
-// Permission/hook requests and ordinary conversation frames are never answered.
-// Provider strings (including error messages, hook commands and account details)
-// are discarded; only fixed local error reasons escape this exchange.
 func accountClaudeQuotaExchange(out io.Reader, in io.Writer) ([]byte, error) {
 	lines := bufio.NewScanner(io.LimitReader(out, 64<<10))
 	lines.Buffer(make([]byte, 4096), 64<<10)
@@ -217,9 +197,6 @@ func accountClaudeQuotaExchange(out io.Reader, in io.Writer) ([]byte, error) {
 			if !ok || !accountClaudeCanonical(frame, "type", "subtype", "response") {
 				return nil, schema
 			}
-			// The pinned native image may emit this UI-only invalidation before
-			// its control reply. Discard the entire notification, including IDs.
-			// It is never answered; all other system/conversation frames refuse.
 			if string(frame["type"]) == `"system"` && string(frame["subtype"]) == `"ui_invalidate"` {
 				continue
 			}
@@ -256,8 +233,6 @@ func accountClaudeQuotaExchange(out io.Reader, in io.Writer) ([]byte, error) {
 		return nil, err
 	}
 	policy, ok := accountClaudeObject(hooks["policy"])
-	// Missing/unknown policy is not evidence of disabled hooks. Refuse even
-	// dormant configured hooks, managed policies or unreadable policy data.
 	if !ok || !accountClaudeCanonical(hooks, "policy") || !accountClaudeCanonical(policy, "allDisabled", "policyHookCount", "policyUnreadable") || string(policy["allDisabled"]) != "true" || string(policy["policyHookCount"]) != "0" ||
 		(string(policy["policyUnreadable"]) != "" && string(policy["policyUnreadable"]) != "false") {
 		return nil, errors.New("isolation_unavailable")
@@ -269,8 +244,6 @@ func accountClaudeQuotaExchange(out io.Reader, in io.Writer) ([]byte, error) {
 	if !accountClaudeCanonical(usage, "behaviors", "rate_limits", "rate_limits_available") || string(usage["behaviors"]) != "null" {
 		return nil, errors.New("isolation_unavailable")
 	}
-	// Never return session tokens/costs, identities, subscription data or any
-	// behavior output. Native cached/seeded data has no provider timestamp.
 	return json.Marshal(map[string]json.RawMessage{
 		"rate_limits_available": usage["rate_limits_available"], "rate_limits": usage["rate_limits"],
 	})
@@ -296,8 +269,6 @@ func accountClaudeCanonical(m map[string]json.RawMessage, keys ...string) bool {
 	return true
 }
 
-// These scopes are independent, even when their durations coincide. Model
-// display names, monetary extra_usage and session costs are not quota percents.
 func accountClaudeQuotaParse(raw []byte, err error) (*accounts.QuotaDetails, string) {
 	if err != nil {
 		if err.Error() == "isolation_unavailable" || err.Error() == "unverified_cli" {

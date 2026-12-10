@@ -27,8 +27,6 @@ func archiveFixtureDir(t *testing.T, f *fixture) string {
 	return cfg.Loop.StateDir
 }
 
-// Archive is for a loop that is not supervising, changes no hold, blocks
-// resume, enable and start until unarchive, which resumes nothing.
 func TestArchiveCommandsKeepHoldsAndBlockResume(t *testing.T) {
 	f := newFixture(t)
 	dir := archiveFixtureDir(t, f)
@@ -67,14 +65,12 @@ func TestArchiveCommandsKeepHoldsAndBlockResume(t *testing.T) {
 	if got, _ := os.ReadFile(filepath.Join(dir, control.FileName)); !bytes.Equal(before, got) {
 		t.Fatal("a refused command changed control.json")
 	}
-	// A tick checks nothing and records nothing.
 	if code, _, errs := f.run("tick"); code != exitOK || !strings.Contains(errs, "loop example-loop is archived; nothing checked") {
 		t.Fatalf("tick: %d %s", code, errs)
 	}
 	if stAfter, _ := os.ReadFile(filepath.Join(dir, state.FileName)); !bytes.Equal(stBefore, stAfter) {
 		t.Fatal("a tick of an archived loop wrote state.json")
 	}
-	// Status, text and JSON; doctor.
 	_, text, _ := f.run("status")
 	if !strings.Contains(text, "archived:  since ") || !strings.Contains(text, "when it was awaiting user (continued elsewhere)") || !strings.Contains(text, "Resume and enable are refused until") {
 		t.Fatalf("status: %s", text)
@@ -91,7 +87,6 @@ func TestArchiveCommandsKeepHoldsAndBlockResume(t *testing.T) {
 	if _, r := doctorOfFixture(t, f); r.Archived == nil || !strings.Contains(doctorText(r), "loop.archived") {
 		t.Fatalf("doctor: %+v", r)
 	}
-	// Unarchive resumes nothing; then resume works.
 	code, out, _ = f.run("unarchive")
 	if code != exitOK || !strings.Contains(out, "Nothing was resumed: it is still awaiting user") {
 		t.Fatalf("unarchive: %d %s", code, out)
@@ -129,10 +124,6 @@ func doctorText(r doctorReport) string {
 	return b.String()
 }
 
-// A daemon of an archived loop exits cleanly, recording why, so a service
-// manager that restarts only failed daemons leaves it stopped. The same
-// holds after a build switch, whose new build runs this loop from its first
-// pass.
 func TestDaemonOfAnArchivedLoopExitsCleanly(t *testing.T) {
 	f := newFixture(t)
 	dir := archiveFixtureDir(t, f)
@@ -163,18 +154,12 @@ func TestDaemonOfAnArchivedLoopExitsCleanly(t *testing.T) {
 	if !strings.Contains(string(runs), `"reason":"archived"`) {
 		t.Fatalf("runs.jsonl: %s", runs)
 	}
-	// The adoption path: a daemon does not hand an archived loop to a new
-	// build (it exits instead).
 	a := newBuildAdopter(f.cfg, dir, "daemon", "", nil)
 	if r := a.loopReady(nil); r != "the loop is archived" {
 		t.Fatalf("loopReady: %q", r)
 	}
 }
 
-// What a build from before archiving sees, and what happens when it resumes
-// an archived loop: control.json alone, which archiving never touched, says
-// the loop is held; after such a resume the record lapses and is shown as
-// such, never as archived.
 func TestOlderBuildReadsAnArchivedLoopAsHeld(t *testing.T) {
 	f := newFixture(t)
 	dir := archiveFixtureDir(t, f)
@@ -183,8 +168,6 @@ func TestOlderBuildReadsAnArchivedLoopAsHeld(t *testing.T) {
 			t.Fatalf("%s: %s", c, errs)
 		}
 	}
-	// The older reader: control.json decoded with only the fields of state
-	// format 6, which have not changed (TestAdoptStateFormatFollowsTheSchemas).
 	raw, _ := os.ReadFile(filepath.Join(dir, control.FileName))
 	var older struct {
 		Enabled, Paused, Stop, AwaitingUser bool
@@ -195,7 +178,6 @@ func TestOlderBuildReadsAnArchivedLoopAsHeld(t *testing.T) {
 	if strings.Contains(string(raw), "archiv") {
 		t.Fatalf("control.json mentions the archive: %s", raw)
 	}
-	// An older build's resume: control.json rewritten from its own fields.
 	var m map[string]any
 	_ = json.Unmarshal(raw, &m)
 	m["paused"] = false
@@ -216,8 +198,6 @@ func TestOlderBuildReadsAnArchivedLoopAsHeld(t *testing.T) {
 	}
 }
 
-// The page and the list: an archived loop is last, needs nobody, offers no
-// control, is not worth a line, and is counted apart.
 func TestDockAndPanelListShowArchivedLoopsApart(t *testing.T) {
 	at := dockNow.Add(-time.Hour)
 	held := dockEvidence{controls: &clientControls{Enabled: true, AwaitingUser: true}}.input()
@@ -243,11 +223,10 @@ func TestDockAndPanelListShowArchivedLoopsApart(t *testing.T) {
 		t.Fatalf("list: %+v", list)
 	}
 	for _, a := range list.CanAll {
-		_ = a // computed from the loops that can: the archived one offers nothing
+		_ = a
 	}
 }
 
-// shared: never calls an archived loop enabled or supervising.
 func TestSharedWarningSaysArchived(t *testing.T) {
 	f := newFixture(t)
 	if code, _, _ := f.run("enable"); code != exitOK {
@@ -269,7 +248,6 @@ func TestSharedWarningSaysArchived(t *testing.T) {
 	}
 }
 
-// One display name, made in one place; cut at the end.
 func TestDisplayNameRuleAndStoredName(t *testing.T) {
 	for in, want := range map[string]string{
 		"looptender-coordinator":                        "looptender-coordinator",
@@ -286,7 +264,6 @@ func TestDisplayNameRuleAndStoredName(t *testing.T) {
 		t.Fatalf("%+v", n)
 	}
 	now := time.Now()
-	// Auto-derived names follow the current observed title, including model labels.
 	if err := state.NoteThreadTitle(dir, "thr_example1", "Example work · Sonnet medium", []string{"claude-code"}, now); err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +280,6 @@ func TestDisplayNameRuleAndStoredName(t *testing.T) {
 	if other := namingOf(l, "thr_another"); other.DisplayName != l.Name || other.ThreadTitle != "" {
 		t.Fatalf("old target label %+v", other)
 	}
-	// A person sets it; paths are hidden.
 	if err := state.SaveDisplayName(dir, "Coordinator for /Users/example/x", state.DisplayNameSet, now); err != nil {
 		t.Fatal(err)
 	}
@@ -312,9 +288,6 @@ func TestDisplayNameRuleAndStoredName(t *testing.T) {
 	}
 }
 
-// A group stop leaves an archived loop as it is and says so; a client resume
-// is refused before any ticket; client status carries the record, with its
-// note only in private mode.
 func TestGroupChangesAndClientsLeaveArchivedLoopsAlone(t *testing.T) {
 	d, byName := clientReviewWorld(t)
 	var e registry.Entry
@@ -359,8 +332,6 @@ func TestGroupChangesAndClientsLeaveArchivedLoopsAlone(t *testing.T) {
 	}
 }
 
-// A person's name is never trimmed, and a title that is only a route
-// qualifier is kept as it is, never replaced by the slug.
 func TestDisplayNameKeepsAPersonsNameAndAnAllRouteTitle(t *testing.T) {
 	dir := t.TempDir()
 	l := config.Loop{Name: "example-loop", StateDir: dir}
@@ -378,8 +349,6 @@ func TestDisplayNameKeepsAPersonsNameAndAnAllRouteTitle(t *testing.T) {
 	}
 }
 
-// panel list text names each loop by its display name and, when that
-// differs, its slug: two loops shown by one name stay apart.
 func TestPanelListTextTellsTwoLoopsWithOneNameApart(t *testing.T) {
 	a := dockEvidence{controls: &clientControls{Enabled: true}}.input()
 	a.Client.Snapshot.Naming = &loopNaming{DisplayName: "Coordinator", NameSource: state.DisplayNameSet, Slug: "example-loop"}
@@ -404,8 +373,6 @@ func TestPanelListTextTellsTwoLoopsWithOneNameApart(t *testing.T) {
 	}
 }
 
-// A BB thread that does not own the loop can neither archive nor unarchive
-// it; the owner and a person outside BB can.
 func TestArchiveIsTheOwnersOrAPersons(t *testing.T) {
 	f := newFixture(t)
 	t.Setenv("BB_THREAD_ID", "thr_exampleowner")
@@ -433,8 +400,6 @@ func TestArchiveIsTheOwnersOrAPersons(t *testing.T) {
 	}
 }
 
-// An archived loop waits on nobody: a paused or awaiting one carries no
-// waiting record and no reason from it, in the dock or the list.
 func TestArchivedLoopCarriesNoWaiting(t *testing.T) {
 	at := dockNow.Add(-time.Hour)
 	for _, c := range []*clientControls{{Enabled: true, Paused: true}, {Enabled: true, AwaitingUser: true}} {
@@ -470,9 +435,6 @@ func TestArchiveNotesInstalledUserService(t *testing.T) {
 
 func TestThreeDayInactiveLoopsFoldReadOnlyAndExcludeBadgeCount(t *testing.T) {
 	d, root := dockFixtureReader(t)
-	// Backdate one awaiting-user loop to 71h59m ago (active) and add one at
-	// 72h00m (inactive) + one overdue loop with checks stopped 72h ago, then
-	// verify reading never mutates any file on disk.
 	var staleEntry, thresholdEntry registry.Entry
 	reg, err := registry.Load(d.directory)
 	if err != nil {
@@ -534,14 +496,12 @@ func TestThreeDayInactiveLoopsFoldReadOnlyAndExcludeBadgeCount(t *testing.T) {
 		t.Fatalf("panel list inactive row: %+v", listFolded)
 	}
 
-	// An awaiting_user loop checked 72h ago drops out of NeedsYou and clears the badge.
 	saveCheckAt(thresholdEntry, dockNow.Add(-72*time.Hour))
 	d.forget()
 	r2 := d.read(context.Background(), false)
 	if len(r2.NeedsYou) != 0 || !r2.AllClear || r2.Inactive != 2 {
 		t.Fatalf("expected badge count 0 and AllClear when held loop is 3d+ inactive: needs=%d allClear=%v inactive=%d", len(r2.NeedsYou), r2.AllClear, r2.Inactive)
 	}
-	// An answering daemon stays active even if LastCheck is old.
 	answering := dockEvidence{controls: &clientControls{Enabled: true}}.input()
 	old := dockNow.Add(-96 * time.Hour)
 	answering.Status.State.CheckedAt = old

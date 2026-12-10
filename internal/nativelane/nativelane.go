@@ -1,0 +1,220 @@
+package nativelane
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"time"
+
+	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/snapshot"
+)
+
+const Version = 1
+
+const (
+	MaxLanes     = 200
+	MaxFileBytes = 1 << 20
+	MaxPrompt    = 256 << 10
+	DirName      = "native-lanes"
+	fileName     = "lanes.json"
+	lockName     = "lanes"
+	handoffName  = "handoff.json"
+	PromptName   = "prompt.md"
+	ReportName   = "report.md"
+	turnDirName  = "turn"
+	worktreeName = "worktree"
+)
+
+const (
+	EnvHandoff = "LOOPTENDER_LANE_HANDOFF"
+	EnvLaneID  = "LOOPTENDER_LANE_ID"
+)
+
+const (
+	Unknown   = "unknown"
+	Running   = "running"
+	Settled   = "settled"
+	NoHandoff = "no_handoff"
+	Errored   = "error"
+)
+
+const BackendHeadless = "headless"
+
+var laneID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+
+func ValidID(id string) bool { return laneID.MatchString(id) }
+
+type Lane struct {
+	ID             string     `json:"id"`
+	Loop           string     `json:"loop"`
+	Route          string     `json:"route"`
+	Adapter        string     `json:"adapter"`
+	Backend        string     `json:"backend"`
+	Repo           string     `json:"repo"`
+	Base           string     `json:"base"`
+	Branch         string     `json:"branch"`
+	Worktree       string     `json:"worktree"`
+	SpawnedAt      time.Time  `json:"spawnedAt"`
+	State          string     `json:"state"`
+	Outcome        string     `json:"outcome,omitempty"`
+	ErrorClass     string     `json:"errorClass,omitempty"`
+	SettledAt      *time.Time `json:"settledAt,omitempty"`
+	AnnouncedAt    *time.Time `json:"announcedAt,omitempty"`
+	NoticeAttempts int        `json:"noticeAttempts,omitempty"`
+}
+
+func (l Lane) Finished() bool {
+	return l.State == Settled || l.State == NoHandoff || l.State == Errored
+}
+
+type File struct {
+	Version   int    `json:"version"`
+	Enabled   bool   `json:"enabled"`
+	MaxActive int    `json:"maxActive"`
+	MaxPerDay int    `json:"maxPerDay"`
+	Lanes     []Lane `json:"lanes"`
+}
+
+var ErrRecord = errors.New("native lanes: the lanes record is unreadable or from a newer build")
+
+func Dir(stateDir string) string { return filepath.Join(stateDir, DirName) }
+
+func LaneDir(stateDir, id string) string { return filepath.Join(Dir(stateDir), id) }
+
+func TurnDir(stateDir, id string) string { return filepath.Join(LaneDir(stateDir, id), turnDirName) }
+
+func HandoffPath(stateDir, id string) string {
+	return filepath.Join(LaneDir(stateDir, id), handoffName)
+}
+
+func Load(stateDir string) (f File, exists bool, err error) {
+	p := filepath.Join(Dir(stateDir), fileName)
+	fi, err := os.Lstat(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return File{Version: Version}, false, nil
+	}
+	if err != nil {
+		return File{}, false, err
+	}
+	if !fi.Mode().IsRegular() || fi.Size() > MaxFileBytes {
+		return File{}, true, ErrRecord
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return File{}, true, err
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&f) != nil || f.Version != Version || len(f.Lanes) > MaxLanes {
+		return File{}, true, ErrRecord
+	}
+	seen := map[string]bool{}
+	for _, l := range f.Lanes {
+		if !ValidID(l.ID) || seen[l.ID] {
+			return File{}, true, ErrRecord
+		}
+		seen[l.ID] = true
+	}
+	return f, true, nil
+}
+
+func save(stateDir string, f File) error {
+	f.Version = Version
+	if f.Lanes == nil {
+		f.Lanes = []Lane{}
+	}
+	b, err := json.MarshalIndent(f, "", "  ")
+	if err != nil {
+		return err
+	}
+	if len(b) > MaxFileBytes {
+		return ErrRecord
+	}
+	if err := os.MkdirAll(Dir(stateDir), 0o700); err != nil {
+		return err
+	}
+	return snapshot.WriteFileAtomic(filepath.Join(Dir(stateDir), fileName), append(b, '\n'), 0o600, true)
+}
+
+var lockWait = 5 * time.Second
+
+func update(stateDir string, fn func(*File) (bool, error)) error {
+	if err := os.MkdirAll(Dir(stateDir), 0o700); err != nil {
+		return err
+	}
+	var held *lock.Lock
+	for deadline := time.Now().Add(lockWait); ; time.Sleep(10 * time.Millisecond) {
+		l, err := lock.AcquireNamed(Dir(stateDir), lockName)
+		if err == nil {
+			held = l
+			break
+		}
+		if !errors.Is(err, lock.ErrHeld) || time.Now().After(deadline) {
+			return fmt.Errorf("native lanes: the lanes record is busy: %w", err)
+		}
+	}
+	defer held.Release()
+	f, _, err := Load(stateDir)
+	if err != nil {
+		return err
+	}
+	write, err := fn(&f)
+	if err != nil || !write {
+		return err
+	}
+	return save(stateDir, f)
+}
+
+func Enable(stateDir string, maxActive, maxPerDay int) error {
+	if maxActive < 1 || maxActive > 50 || maxPerDay < 1 || maxPerDay > 500 {
+		return errors.New("native lanes: --max-active must be 1-50 and --max-per-day 1-500")
+	}
+	return update(stateDir, func(f *File) (bool, error) {
+		f.Enabled, f.MaxActive, f.MaxPerDay = true, maxActive, maxPerDay
+		return true, nil
+	})
+}
+
+func Disable(stateDir string) error {
+	return update(stateDir, func(f *File) (bool, error) {
+		f.Enabled = false
+		return true, nil
+	})
+}
+
+func (f File) Find(id string) (Lane, bool) {
+	for _, l := range f.Lanes {
+		if l.ID == id {
+			return l, true
+		}
+	}
+	return Lane{}, false
+}
+
+type Counts struct {
+	Running, Settled, Unannounced, Unknown int
+}
+
+func (f File) Count() Counts {
+	var c Counts
+	for _, l := range f.Lanes {
+		switch {
+		case l.State == Running:
+			c.Running++
+		case l.State == Unknown:
+			c.Unknown++
+		case l.Finished():
+			c.Settled++
+			if l.AnnouncedAt == nil {
+				c.Unannounced++
+			}
+		}
+	}
+	return c
+}

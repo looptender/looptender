@@ -16,11 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/userdir"
 )
 
-// cortexRootFixture isolates the user directories under a fresh temporary
-// root and makes the platform root differ from the canonical one by giving
-// the configuration directory an entry under the earlier name, as on a
-// computer that ran a build from before the rename. It returns the canonical
-// and platform roots.
 func cortexRootFixture(t *testing.T) (root, canonical, platform string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -72,15 +67,11 @@ func writeTestRegistry(t *testing.T, projectsRoot string, entries map[string]str
 func TestCortexRootResolutionOrder(t *testing.T) {
 	root, canonical, platform := cortexRootFixture(t)
 
-	// 4. Nothing registered anywhere: the canonical root is the default.
 	c, err := chooseCortexRoot()
 	if err != nil || c.Path != canonical || c.Source != cortexRootFromDefault {
 		t.Fatalf("fresh: got %+v, %v; want canonical default", c, err)
 	}
 
-	// 3. A registry only in the platform root, as earlier builds wrote it,
-	// keeps that root in effect even when the canonical root holds project
-	// folders, and doctor reports those folders.
 	writeTestRegistry(t, platform, map[string]string{filepath.Join(root, "work", "example-app"): "example-app"})
 	if err := os.MkdirAll(filepath.Join(canonical, "example-notes", "memory"), 0o700); err != nil {
 		t.Fatal(err)
@@ -103,8 +94,6 @@ func TestCortexRootResolutionOrder(t *testing.T) {
 		t.Fatalf("doctor checks: %+v", r.Checks)
 	}
 
-	// 2. Once the canonical root holds a registry it wins, and the platform
-	// registry is reported as not read.
 	writeTestRegistry(t, canonical, map[string]string{filepath.Join(root, "work", "example-notes"): "example-notes"})
 	c, err = chooseCortexRoot()
 	if err != nil || c.Path != canonical || c.Source != cortexRootFromCanonical {
@@ -120,7 +109,6 @@ func TestCortexRootResolutionOrder(t *testing.T) {
 		t.Fatalf("doctor checks: %+v", r.Checks)
 	}
 
-	// 1. The variable wins over both; under either name.
 	elsewhere := filepath.Join(root, "elsewhere", "projects")
 	t.Setenv("KEEPGOING_CORTEX_ROOT", elsewhere)
 	c, err = chooseCortexRoot()
@@ -131,7 +119,6 @@ func TestCortexRootResolutionOrder(t *testing.T) {
 		t.Fatalf("variable look: %+v", look)
 	}
 
-	// A relative or unclean value is refused, never skipped.
 	for _, bad := range []string{"relative/projects", elsewhere + "/../projects"} {
 		t.Setenv("KEEPGOING_CORTEX_ROOT", "")
 		t.Setenv("LOOPTENDER_CORTEX_ROOT", bad)
@@ -147,7 +134,6 @@ func TestCortexRootResolutionOrder(t *testing.T) {
 			t.Fatalf("doctor on bad variable: %+v", r.Checks)
 		}
 	}
-	// Two names set to different places are refused.
 	t.Setenv("LOOPTENDER_CORTEX_ROOT", elsewhere)
 	t.Setenv("KEEPGOING_CORTEX_ROOT", canonical)
 	if _, err := chooseCortexRoot(); err == nil {
@@ -176,10 +162,6 @@ func TestCortexInitUsesCanonicalRootOnFreshComputer(t *testing.T) {
 	}
 }
 
-// The documented migration path: a computer with a platform registry and
-// canonical project folders but no canonical registry. Registering once with
-// the variable adopts the existing folder unchanged; afterwards the
-// canonical root is used without it, and the platform registry is untouched.
 func TestCortexRootMigrationPathAdoptsCanonicalFolders(t *testing.T) {
 	root, canonical, platform := cortexRootFixture(t)
 	legacyRepo := filepath.Join(root, "work", "example-app")
@@ -236,21 +218,17 @@ func TestMemoryMigrateDefaultFollowsCortexRoot(t *testing.T) {
 		}
 	}
 
-	// Fresh computer: the canonical root.
 	dest, slug, err := defaultProjectMemoryDir(other)
 	if err != nil || dest != filepath.Join(canonical, "example-site", "memory") || slug != "example-site" {
 		t.Fatalf("fresh default = %q %q %v", dest, slug, err)
 	}
 
-	// A registry in the platform root keeps working: a registered project
-	// migrates into its registered slug there.
 	writeTestRegistry(t, platform, map[string]string{registered: "example-registered"})
 	dest, slug, err = defaultProjectMemoryDir(registered)
 	if err != nil || dest != filepath.Join(platform, "example-registered", "memory") || slug != "example-registered" {
 		t.Fatalf("registered default = %q %q %v", dest, slug, err)
 	}
 
-	// A folder name whose slug belongs to another registered project is refused.
 	clash := filepath.Join(root, "elsewhere", "example-registered")
 	if err := os.MkdirAll(clash, 0o700); err != nil {
 		t.Fatal(err)
@@ -259,7 +237,6 @@ func TestMemoryMigrateDefaultFollowsCortexRoot(t *testing.T) {
 		t.Fatalf("slug clash: %v", err)
 	}
 
-	// The earlier default, when present, is mentioned and not written.
 	base, _ := userdir.ConfigHome()
 	earlier := filepath.Join(base, userdir.LegacyName, "project-memory", "example-site")
 	if err := os.MkdirAll(earlier, 0o700); err != nil {
@@ -273,8 +250,6 @@ func TestMemoryMigrateDefaultFollowsCortexRoot(t *testing.T) {
 	if !strings.Contains(out.String(), "Note: "+earlier) {
 		t.Fatalf("earlier default not mentioned: %s", out.String())
 	}
-	// The platform registry is still the one in effect, so that is where
-	// the unregistered project's folder goes.
 	if _, err := os.Lstat(filepath.Join(platform, "example-site", "memory", "WORK.md")); err != nil {
 		t.Fatalf("not migrated into the root in effect: %v", err)
 	}
@@ -295,9 +270,6 @@ func TestMemoryMigrateBoundsFitRealStoresAndNameOverride(t *testing.T) {
 		return code, out.String(), errBuf.String()
 	}
 
-	// A store shaped like a real one (600 notes, folders six deep, one
-	// 3 MiB file) migrates under the defaults. The bounds before this
-	// change (256 files, depth 4, 2 MiB per file) refused it.
 	store := filepath.Join(root, "store")
 	deep := filepath.Join(store, "a", "b", "c", "d", "e", "f")
 	if err := os.MkdirAll(deep, 0o700); err != nil {
@@ -323,7 +295,6 @@ func TestMemoryMigrateBoundsFitRealStoresAndNameOverride(t *testing.T) {
 		t.Fatalf("real-sized store refused under defaults: %d %s", code, errs)
 	}
 
-	// Over a limit: refused before writing, naming the limit and its flag.
 	small := filepath.Join(root, "out", "small")
 	code, _, errs := run("--from", store, "--to", small, "--max-files", "100")
 	if code != exitFailed || !strings.Contains(errs, "more than 100 files") || !strings.Contains(errs, "--max-files N (default 4096, at most 65536)") || !strings.Contains(errs, "nothing was written") {
@@ -345,7 +316,6 @@ func TestMemoryMigrateBoundsFitRealStoresAndNameOverride(t *testing.T) {
 		t.Fatalf("total size refusal: %d %q", code, errs)
 	}
 
-	// Raising a limit lets the same store through; past the ceiling is refused.
 	if code, _, errs := run("--from", store, "--to", small, "--dry-run", "--max-files", "700"); code != exitOK {
 		t.Fatalf("raised limit refused: %d %s", code, errs)
 	}
@@ -356,7 +326,6 @@ func TestMemoryMigrateBoundsFitRealStoresAndNameOverride(t *testing.T) {
 		}
 	}
 
-	// Cortex commands show the refusal without a path.
 	be := &migrateBoundError{Kind: migrateBoundFiles, Limit: 4096}
 	msg := formatCortexErr(fmt.Errorf("%s: %w", store, be), false, "")
 	if strings.Contains(msg, root) || !strings.Contains(msg, "more than 4096 files") {
@@ -364,16 +333,13 @@ func TestMemoryMigrateBoundsFitRealStoresAndNameOverride(t *testing.T) {
 	}
 }
 
-// A root named by the variable inside the tool's own folders is refused
-// before cortex init or memory migrate creates a lock or folder there; the
-// platform root itself is still accepted.
 func TestCortexRootVariableRefusedInsideToolFolders(t *testing.T) {
 	root, _, platform := cortexRootFixture(t)
 	cfg, err := userdir.Config()
 	if err != nil {
 		t.Fatal(err)
 	}
-	loopRegistry := filepath.Join(root, "registry") // LOOPTENDER_REGISTRY_DIR in isolateTestUserDir
+	loopRegistry := filepath.Join(root, "registry")
 	repo := filepath.Join(root, "work", "example-app")
 	src := filepath.Join(root, "src")
 	for _, d := range []string{repo, src, cfg} {
@@ -421,7 +387,6 @@ func TestCortexRootVariableRefusedInsideToolFolders(t *testing.T) {
 		}
 	}
 
-	// The platform root itself is accepted.
 	t.Setenv("LOOPTENDER_CORTEX_ROOT", platform)
 	var out, errBuf bytes.Buffer
 	if code := cortexCommand(env{ctx: context.Background(), stdout: &out, stderr: &errBuf}, []string{"init", "--project", repo, "--slug", "example-app"}); code != exitOK {

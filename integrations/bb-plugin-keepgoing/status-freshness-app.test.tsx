@@ -138,7 +138,6 @@ test('composer bar surfaces warning pill for check_failed/failedChecks on enable
   assert.equal(cardView.queryByText(/^Git progress:/), null, 'Git progress stays deduplicated after refresh failure');
  } finally { summary.lifecycle.unmount(); details.lifecycle.unmount(); card.lifecycle.unmount(); cleanup(); }
 
- // activity === "check_failed" without multi-check count shows "Check failed", while paused loop hides active failure pill.
  const { disk: _d1, ...baseSingle } = row('single').details;
  const { disk: _d2, ...baseHeld } = row('paused-loop').details;
  void _d1; void _d2;

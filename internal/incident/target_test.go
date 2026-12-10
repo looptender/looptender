@@ -35,7 +35,6 @@ func TestRetargetRecordKeepsOnlyHashedTargets(t *testing.T) {
 	if strings.Contains(string(b), "PRIVATE_RETARGET_NOTE") || strings.Contains(string(b), "fictional-fallback") {
 		t.Fatal("note or alias leaked")
 	}
-	// A retarget without both hashed targets is not a recorded move.
 	for _, bad := range []func(*Record){func(r *Record) { r.TargetKeyAfter = "" }, func(r *Record) { r.TargetKey = "fictional-fallback" }, func(r *Record) { r.TargetKeyAfter = r.TargetKey }} {
 		r := sample()
 		r.Kind, r.TargetKeyAfter = "retarget", TargetKey("fictional-fallback")
@@ -81,7 +80,6 @@ func TestProbeResultsAreBoundedTypedAndHashed(t *testing.T) {
 	if err != nil || j.Records[0].TargetKeyAfter != "unavailable" || len(j.Records[0].Probes.Results) != MaxProbes {
 		t.Fatal(j, err)
 	}
-	// A tick that ran no probe is captured-empty, distinct from legacy history.
 	if got := clean(Record{Probes: Probes{Availability: "captured"}}).Probes; got.Availability != "captured" || len(got.Results) != 0 {
 		t.Fatalf("%+v", got)
 	}
@@ -93,7 +91,6 @@ func TestSchemaFourUpgradeLeavesTargetMovesUnavailable(t *testing.T) {
 	r.Sequence = 1
 	r.Decisions = Decisions{Availability: "captured"}
 	b, _ := json.Marshal(Journal{SchemaVersion: 4, NextSequence: 2, Records: []Record{r}})
-	// A schema-4 writer never produced the fields added by schema 5.
 	var raw map[string]any
 	if err := json.Unmarshal(b, &raw); err != nil {
 		t.Fatal(err)
@@ -122,7 +119,6 @@ func TestSchemaFourUpgradeLeavesTargetMovesUnavailable(t *testing.T) {
 	if err != nil || j.SchemaVersion != SchemaVersion || len(j.Records) != 2 || j.Records[0].TargetKeyAfter != "unavailable" || j.Records[0].Probes.Availability != "unavailable" || j.Records[1].Kind != "retarget" {
 		t.Fatal(j, err)
 	}
-	// A legacy file cannot claim a retarget it had no way to record.
 	next.Sequence = 1
 	b, _ = json.Marshal(Journal{SchemaVersion: 4, NextSequence: 2, Records: []Record{next}})
 	if err := os.WriteFile(path, b, 0600); err != nil {
@@ -131,7 +127,6 @@ func TestSchemaFourUpgradeLeavesTargetMovesUnavailable(t *testing.T) {
 	if j, err = Load(dir); err != nil || j.Records[0].Kind != "unavailable" || j.Records[0].TargetKeyAfter != "unavailable" {
 		t.Fatal(j, err)
 	}
-	// A future schema is refused, not downgraded.
 	b, _ = json.Marshal(Journal{SchemaVersion: SchemaVersion + 1, NextSequence: 1, Records: []Record{}})
 	if err := os.WriteFile(path, b, 0600); err != nil {
 		t.Fatal(err)
@@ -141,8 +136,6 @@ func TestSchemaFourUpgradeLeavesTargetMovesUnavailable(t *testing.T) {
 	}
 }
 
-// The limit-wait causes come from the engine's typed rule, so neither a
-// reworded reason nor text appended by the supervisor turns them into "other".
 func TestLimitWaitCausesFollowTheDecisionEngine(t *testing.T) {
 	limited := decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit}
 	in := decide.Input{Obs: limited, Control: decide.Control{Enabled: true}, InWindow: true, MaxReprompts: 2}
@@ -170,7 +163,6 @@ func TestLimitWaitCausesFollowTheDecisionEngine(t *testing.T) {
 			t.Fatalf("%+v", h.Evaluations[0])
 		}
 	}
-	// Reason text alone never labels a wait, and an unknown rule is not stored.
 	if Cause("limit resets in 4h0m0s; waiting") != "other" || DecisionCause(decide.Decision{LimitWait: "PRIVATE_RULE"}) != "unavailable" {
 		t.Fatal("limit wait labelled without a recognised typed rule")
 	}

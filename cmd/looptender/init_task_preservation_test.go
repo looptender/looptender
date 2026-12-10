@@ -61,14 +61,11 @@ func TestInitPreservesTaskBytesThroughCreation(t *testing.T) {
 	}
 }
 
-// Read the artifact itself: preview metadata cannot prove saved task fidelity.
 func assertInitTaskBytes(t *testing.T, f setupFixture, task string, withGoal bool) {
 	t.Helper()
 	name, want := "task.md", []byte(task)
 	if !withGoal {
 		name = "prompt.md"
-		// Existing generated policy and its final newline are framing. Every
-		// byte between them belongs to the task and must survive unchanged.
 		want = []byte(prompt.PolicyHead(initCommandPrefix(), commandQuote(filepath.Join(f.destination, config.FileName))) + task + "\n")
 	}
 	saved, err := os.ReadFile(filepath.Join(f.destination, name))
@@ -78,8 +75,6 @@ func assertInitTaskBytes(t *testing.T, f setupFixture, task string, withGoal boo
 }
 
 func TestInitGoalTaskBoundaryCountsOriginalBytes(t *testing.T) {
-	// Multibyte content plus significant trailing whitespace: trimming first
-	// must not let an over-limit task through or shrink an accepted snapshot.
 	exact := " " + strings.Repeat("界", (initTaskLimit-4)/3) + "\n\t "
 	if len(exact) != initTaskLimit {
 		t.Fatal("invalid boundary fixture")
@@ -129,7 +124,6 @@ func TestInitWizardTaskPreservesAnswerWhitespace(t *testing.T) {
 				f := newSetupFixture(t)
 				task := " \tFictional 界🙂 task with indentation\t "
 				args := append(f.args(), "--non-interactive=false", "--task", "", fmt.Sprintf("--with-goal=%t", withGoal))
-				// Blank task-file answer, one task answer, then existing defaults.
 				input := ending + task + ending + strings.Repeat(ending, 16)
 				code, _, errOut := f.run(t, args, input)
 				if code != 0 {

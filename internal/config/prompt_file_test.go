@@ -58,7 +58,6 @@ func TestPromptFileOnlyScope(t *testing.T) {
 	if e := os.WriteFile(path, raw, 0600); e != nil {
 		t.Fatal(e)
 	}
-	// This limit change must not silently change inline or handoff contracts.
 	l := Loop{Prompt: string(raw)}
 	if s, e := l.PromptText(); e != nil || s != string(raw) {
 		t.Fatal("inline changed")

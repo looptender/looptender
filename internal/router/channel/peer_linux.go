@@ -6,8 +6,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// systemPeerUID asks the system which user the process at the other end of
-// c runs as.
 func systemPeerUID(c *net.UnixConn) (uid int, ok bool) {
 	raw, err := c.SyscallConn()
 	if err != nil {

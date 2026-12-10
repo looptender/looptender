@@ -16,11 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/testexec"
 )
 
-// On a generic process loop the context goes on the resume command's
-// standard input, after the prompt, with no wake header: the stand-in's
-// resume command records exactly what it read. It is not repeated while
-// unchanged, and goes again after a resume. looptender cannot see which
-// conversation the command reaches, so nothing else sends it again.
 func TestPromptContextOnAProcessStandIn(t *testing.T) {
 	w := newWorld(t, true, false)
 	w.cfg.Loop.PromptContext = true

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
@@ -25,8 +26,6 @@ const panelAccountConnectAnotherAction = "connect_another_account"
 const accountConnectLifetime = 10 * time.Minute
 const accountConnectMaxAttempts = 16
 
-// URLs are ephemeral provider-issued continuation links, returned only to the
-// initiating authenticated panel session. Never log/persist them or provider output.
 type panelAccountConnectState struct {
 	ID                 string    `json:"id"`
 	AccountID          string    `json:"accountId"`
@@ -36,6 +35,7 @@ type panelAccountConnectState struct {
 	ExpiresAt          time.Time `json:"expiresAt"`
 	ConnectedAccountID string    `json:"connectedAccountId,omitempty"`
 	AuthorizationURL   string    `json:"authorizationUrl,omitempty"`
+	SignInURL          string    `json:"signInURL,omitempty"`
 }
 type panelAccountConnectReview struct {
 	selection                        accountQuotaSelection
@@ -60,6 +60,60 @@ func panelConnectProvidersFor(goos, arch string) []string {
 	}
 	return out
 }
+
+type accountConnectDigestKey struct {
+	path     string
+	provider string
+	size     int64
+	modTime  int64
+}
+
+var (
+	accountConnectDigestMu    sync.Mutex
+	accountConnectDigestCache = map[accountConnectDigestKey]bool{}
+)
+
+func accountConnectDigestEligible(ctx context.Context, entry accounts.Entry, info os.FileInfo) bool {
+	if info == nil {
+		return false
+	}
+	key := accountConnectDigestKey{
+		path:     entry.CLI,
+		provider: entry.Provider,
+		size:     info.Size(),
+		modTime:  info.ModTime().UnixNano(),
+	}
+	accountConnectDigestMu.Lock()
+	ok, cached := accountConnectDigestCache[key]
+	accountConnectDigestMu.Unlock()
+	if cached {
+		return ok
+	}
+	_, err := accountConnectDigest(ctx, entry)
+	eligible := err == nil
+	if ctx.Err() != nil {
+		return false
+	}
+	accountConnectDigestMu.Lock()
+	if len(accountConnectDigestCache) >= 64 {
+		clear(accountConnectDigestCache)
+	}
+	accountConnectDigestCache[key] = eligible
+	accountConnectDigestMu.Unlock()
+	return eligible
+}
+
+func accountReauthEligible(ctx context.Context, dir, id string, env []string) bool {
+	if !accountConnectEnvironmentAllowed(env) {
+		return false
+	}
+	s, err := accountSelectionForReview(dir, id, env)
+	if err != nil || !panelConnectSupported(s.Entry.Provider) {
+		return false
+	}
+	return accountConnectDigestEligible(ctx, s.Entry, s.CLI)
+}
+
 func panelConnectSupported(provider string) bool {
 	for _, p := range panelConnectProvidersFor(runtime.GOOS, runtime.GOARCH) {
 		if p == provider {
@@ -78,8 +132,6 @@ func accountConnectEnvironmentAllowed(env []string) bool {
 		if v == "" {
 			continue
 		}
-		// Do not borrow credentials or silently remove an explicit authentication
-		// choice. Cloud/gateway/descriptor authentication also defeats directory isolation.
 		if (strings.HasPrefix(k, "CODEX_") && k != "CODEX_HOME" && k != "CODEX_TOOL_CALL_ID" && k != "CODEX_SANDBOX") || (strings.HasPrefix(k, "CLAUDE_") && k != "CLAUDE_CONFIG_DIR") || strings.HasPrefix(k, "AWS_") || strings.HasPrefix(k, "GOOGLE_") || strings.HasPrefix(k, "AZURE_") || strings.HasPrefix(k, "ANTHROPIC_") || strings.HasPrefix(k, "OPENAI_") || k == "CHATGPT_ACCESS_TOKEN" {
 			return false
 		}
@@ -211,6 +263,9 @@ func (c *panelChanges) startAccountConnect(session, id, form string) panelChange
 	if !ok || f.session != session || f.key != id || f.action != panelAccountConnectAction || f.connect == nil || f.connect.caller != c.caller || !c.now().Before(f.expires) {
 		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This sign-in review expired or was already used. Review again.", Retry: true}}
 	}
+	return c.executeAccountConnect(session, id, f.connect)
+}
+func (c *panelChanges) executeAccountConnect(session, id string, review *panelAccountConnectReview) panelChangeReply {
 	dir, err := accountsDirectory(c.reader.accountsDir)
 	if err != nil || !accountConnectEnvironmentAllowed(c.quotaEnv) {
 		return connectRefused("The private selection is unavailable. No sign-in was started.")
@@ -226,16 +281,14 @@ func (c *panelChanges) startAccountConnect(session, id, form string) panelChange
 		}
 	}()
 	current, err := accountSelectionForReview(dir, id, c.quotaEnv)
-	if err != nil || !f.connect.selection.same(current) {
+	if err != nil || !review.selection.same(current) {
 		return connectRefused("The reviewed selection changed. No sign-in was started.")
 	}
-	token := f.connect.attemptID
+	token := review.attemptID
 	c.mu.Lock()
 	if c.connectAttempts == nil {
 		c.connectAttempts = map[string]*panelAccountConnectAttempt{}
 	}
-	// Bounded session memory, including terminal records: no automatic eviction
-	// that could hide a lost reply and encourage another login.
 	if c.connectClosing || c.ctx.Err() != nil {
 		c.mu.Unlock()
 		return connectRefused("This panel is closing. No sign-in was started.")
@@ -249,7 +302,7 @@ func (c *panelChanges) startAccountConnect(session, id, form string) panelChange
 	c.connectAttempts[token] = a
 	c.mu.Unlock()
 	keepGuard = true
-	go c.runAccountConnect(ctx, dir, a, f.connect, guard)
+	go c.runAccountConnect(ctx, dir, a, review, guard)
 	return c.readAccountConnect(session, id, token, false)
 }
 func (c *panelChanges) readAccountConnect(session, id, attempt string, cancel bool) panelChangeReply {
@@ -263,6 +316,7 @@ func (c *panelChanges) readAccountConnect(session, id, attempt string, cancel bo
 		a.view.State = "cancelled"
 		a.view.Reason = "cancelled"
 		a.view.AuthorizationURL = ""
+		a.view.SignInURL = ""
 		a.cancel()
 	}
 	v := a.view
@@ -281,13 +335,12 @@ func (c *panelChanges) runAccountConnect(ctx context.Context, dir string, a *pan
 			a.view.Reason = reason
 		}
 		a.view.AuthorizationURL = ""
+		a.view.SignInURL = ""
 	}()
 	contextDir, identity, err := accountConnectDirectory(dir)
 	if err != nil {
 		return
 	}
-	// Failed/uncertain contexts are deliberately retained, not scanned or erased:
-	// a provider may have committed credentials before its completion reply was lost.
 	entry := review.selection.Entry
 	entry.Mode = "explicit_directory"
 	entry.Directory = contextDir
@@ -311,7 +364,6 @@ func (c *panelChanges) runAccountConnect(ctx context.Context, dir string, a *pan
 		run = accountConnectProvider
 	}
 	env := accountQuotaExecutionEnvironment(entry, c.quotaEnv)
-	// Both providers retain the genuine startup caller, including Codex.
 	if entry.Provider == "codex" {
 		for _, pair := range c.quotaEnv {
 			k, _, _ := strings.Cut(pair, "=")
@@ -321,10 +373,16 @@ func (c *panelChanges) runAccountConnect(ctx context.Context, dir string, a *pan
 		}
 	}
 	err = run(ctx, entry, env, func(u string) {
+		if !validateSignInURL(u) {
+			return
+		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		if a.view.State == "waiting" {
-			a.view.AuthorizationURL = u
+			a.view.SignInURL = u
+			if entry.Provider == "codex" && accountConnectAuthorizationURL(u) {
+				a.view.AuthorizationURL = u
+			}
 		}
 	})
 	if err != nil {
@@ -345,8 +403,6 @@ func (c *panelChanges) runAccountConnect(ctx context.Context, dir string, a *pan
 		reason = "timeout"
 		return
 	}
-	// Cancel and publication serialize on the local attempt mutex. Catalog Update
-	// separately locks/reloads and revalidates the reviewed selection before save.
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if a.view.State != "waiting" {
@@ -393,6 +449,7 @@ func (c *panelChanges) runAccountConnect(ctx context.Context, dir string, a *pan
 	a.view.State = "connected"
 	a.view.Reason = ""
 	a.view.AuthorizationURL = ""
+	a.view.SignInURL = ""
 	state = "connected"
 	reason = ""
 	c.reader.forget()
@@ -406,8 +463,6 @@ func accountConnectDirectory(dir string) (string, os.FileInfo, error) {
 	if err != nil || !st.IsDir() || !config.OwnedByUser(st) || st.Mode().Perm()&0077 != 0 {
 		return "", nil, accounts.ErrInvalid
 	}
-	// MkdirTemp creates an exclusive direct child, with no pre-existing path to
-	// follow, rather than accepting any browser-supplied directory.
 	p, err := os.MkdirTemp(dir, "connection-")
 	if err != nil {
 		return "", nil, err
@@ -428,11 +483,6 @@ func accountConnectLabelAvailable(f accounts.File, label string) bool {
 	return true
 }
 
-// Called by runPanelServer on every return after newPanelChanges succeeds,
-// before its earlier resource-release defers. Close admission under the same
-// mutex used to install attempts, cancel ALL tasks first, then join them all.
-// Owned provider commands kill/wait on cancellation; staging also checks ctx.
-// The done channel closes only after image cleanup and guard release.
 func (c *panelChanges) closeAccountConnect() {
 	c.mu.Lock()
 	c.connectClosing = true

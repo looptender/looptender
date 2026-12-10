@@ -51,7 +51,6 @@ func dockLoopNamed(t *testing.T, r dockReport, name string) dockLoop {
 	return dockLoop{}
 }
 
-// treeDigest fingerprints every file and directory under root.
 func treeDigest(t *testing.T, root string) string {
 	t.Helper()
 	h := sha256.New()
@@ -59,8 +58,6 @@ func treeDigest(t *testing.T, root string) string {
 	return fmt.Sprintf("%x", h.Sum(nil))
 }
 
-// Optional diagnostic records contain the exact values used by the same walk,
-// not values from a later stat/read. Full path and ordinal stay internal.
 type treeDigestRecord struct {
 	Path    string
 	Ordinal int
@@ -132,14 +129,10 @@ func TestDockReportCoversEveryStateFromFixtures(t *testing.T) {
 			t.Errorf("%s: state %q phrase %q evidence %q", name, l.State, l.Phrase, l.Evidence)
 		}
 	}
-	// Loops that want attention come first.
 	if r.Loops[0].Name != "billing-api-migration" || r.Loops[1].Name != "nightly-dependency-bumps" {
 		t.Errorf("order: %s, %s", r.Loops[0].Name, r.Loops[1].Name)
 	}
 
-	// Needs you: the hold's recorded cause and how long it has waited, from
-	// the retained history record of the hold. The note is shown with its
-	// identifiers masked.
 	if len(r.NeedsYou) != 1 {
 		t.Fatalf("%+v", r.NeedsYou)
 	}
@@ -154,7 +147,6 @@ func TestDockReportCoversEveryStateFromFixtures(t *testing.T) {
 	if c := docs.Children; c.Availability != "current" || !c.Holding || c.Working != 3 || c.Stuck != 0 || c.Failed != 1 || c.Phrase != "3 working, 1 failed" {
 		t.Errorf("lanes %+v", c)
 	}
-	// Its failed lane is said in words (design pass 2, new finding 1).
 	if docs.Detail != "On. Its last check sent nothing because lanes are working or waiting. 1 lane failed, as of its last check; the loop is not held for a failed lane, so look at the lane if it should be working." || docs.LanesFailed != "1 lane failed" {
 		t.Errorf("%q", docs.Detail)
 	}
@@ -170,12 +162,10 @@ func TestDockReportCoversEveryStateFromFixtures(t *testing.T) {
 	if f := docs.Fallbacks; f.Availability != "known" || f.Ready != 1 || f.Eligible != 2 || !f.Enough {
 		t.Errorf("%+v", f)
 	}
-	// Its routes: the first route, then the others in configured order.
 	ch := docs.Chain
 	if ch.Availability != "known" || len(ch.HandoffOn) != 1 || ch.HandoffOn[0] != "rate_limit" || len(ch.Entries) != 4 {
 		t.Fatalf("%+v", ch)
 	}
-	// Configuration names are identifiers: the default view has none.
 	for i, readiness := range []string{"main", "ready", "not_ready", "disabled"} {
 		if e := ch.Entries[i]; e.Position != i || e.ID != "" || e.Readiness != readiness || e.Current != (i == 0) || e.InUse != (i == 0) {
 			t.Errorf("route %d: %+v", i, e)
@@ -191,8 +181,6 @@ func TestDockReportCoversEveryStateFromFixtures(t *testing.T) {
 		t.Errorf("%+v", e)
 	}
 
-	// "In use" needs an enabled loop with no hold and a recent check that
-	// recorded the target. Anything else says what is recorded.
 	for name, use := range map[string]string{
 		"billing-api-migration": "Current route, loop held", "mobile-onboarding": "Current route, loop paused", "release-notes-bot": "Current route, loop finished",
 		"data-export-cleanup": "Current route, loop off", "nightly-dependency-bumps": "Current route, no recent check",
@@ -202,7 +190,6 @@ func TestDockReportCoversEveryStateFromFixtures(t *testing.T) {
 		}
 	}
 
-	// The same data by route: one entry per configured model on an account.
 	if e := ch.Entries[1]; e.Route == "" || e.Route == ch.Entries[0].Route || e.Account != "second-account" {
 		t.Errorf("%+v", e)
 	}
@@ -221,9 +208,6 @@ func TestDockReportCoversEveryStateFromFixtures(t *testing.T) {
 		}
 		return strings.Join(out, ",")
 	}
-	// Only the loop that is in use counts as running on the route; held,
-	// paused and stale loops are recorded for it, and off and finished loops
-	// are never "running".
 	if names(opus.RunningNow) != "docs-site-refresh" || names(opus.RecordedFor) != "billing-api-migration,nightly-dependency-bumps,mobile-onboarding" ||
 		len(opus.Standby) != 0 || len(opus.Unknown) != 0 || opus.RunningNow[0].Working != 3 || opus.RunningNow[0].Line != "Supervising \u00B7 3 lanes working" || opus.UseText != "1 loop on it now" {
 		t.Errorf("opus: running %+v recorded %q standby %+v", opus.RunningNow, names(opus.RecordedFor), opus.Standby)
@@ -231,17 +215,12 @@ func TestDockReportCoversEveryStateFromFixtures(t *testing.T) {
 	if len(haiku.RunningNow) != 0 || names(haiku.RecordedFor) != "data-export-cleanup,release-notes-bot" {
 		t.Errorf("haiku: running %q recorded %q", names(haiku.RunningNow), names(haiku.RecordedFor))
 	}
-	// The newest evidence any loop holds wins: a 12-minute-old reading over
-	// nightly-dependency-bumps' stale one, a 47-minute-old passing probe over
-	// the 30- and 32-hour-old ones.
 	if opus.Usage.Availability != "available" || opus.Usage.Windows[0].UsedPercent != 38 || sonnet.Readiness != "ready" || *sonnet.ProbeAge != 47*60 ||
 		len(sonnet.Standby) != 1 || sonnet.Standby[0].Label != "Second choice for" || len(sonnet.Standby[0].Loops) != 4 ||
 		names(sonnet.RunningNow) != "inventory-sync,payments-reconciler,report-builder" {
 		t.Errorf("opus %+v sonnet %+v", opus.Usage, sonnet)
 	}
 
-	// A loop running on a later route whose last probe is old: the current
-	// target is not probed, so it gets no readiness verdict, only the age.
 	pay := dockLoopNamed(t, r, "payments-reconciler")
 	if pay.CurrentRoute.Role != "fallback" || pay.CurrentRoute.Name != "" || pay.Chain.Entries[0].Current {
 		t.Errorf("%+v", pay.CurrentRoute)
@@ -250,12 +229,10 @@ func TestDockReportCoversEveryStateFromFixtures(t *testing.T) {
 		t.Errorf("%+v", e)
 	}
 
-	// Held: the lane listing is the one verified by the check that held it.
 	if c := dockLoopNamed(t, r, "billing-api-migration").Children; c.Availability != "held" || c.Working != 1 || c.Stuck != 1 {
 		t.Errorf("%+v", c)
 	}
 
-	// A limit with its reset, and a send allowance.
 	search := dockLoopNamed(t, r, "search-indexer")
 	if w := search.LimitWait; w == nil || w.Passed || w.ResetsAt == nil || !w.ResetsAt.Equal(dockNow.Add(2*time.Hour+20*time.Minute)) {
 		t.Errorf("%+v", w)
@@ -267,11 +244,6 @@ func TestDockReportCoversEveryStateFromFixtures(t *testing.T) {
 		t.Errorf("%+v %+v", search.Fallbacks, search.Chain.Entries)
 	}
 
-	// Stale evidence is labelled, never shown as current. This loop's own
-	// reading of its first route is 30 hours old, so the page shows the
-	// newer reading another loop holds for that same route, marked as such;
-	// its own old test of the second route still decides its readiness here,
-	// with the other loop's newer result beside it.
 	nightly := dockLoopNamed(t, r, "nightly-dependency-bumps")
 	if nightly.LastCheck.Availability != "stale" || nightly.Chain.Entries[1].Readiness != "not_ready" ||
 		nightly.Chain.Entries[1].Phrase != "Passed its test 30 h ago, too long ago to count as ready; not tested again while no check runs" || strings.Join(nightly.Chain.Entries[1].After, "|") != "Another loop tested it more recently (ready: passed its test 47 min ago)." {
@@ -280,29 +252,25 @@ func TestDockReportCoversEveryStateFromFixtures(t *testing.T) {
 	if u := nightly.Chain.Entries[0].Usage; u.Availability != "available" || !u.FromAnotherLoop || *u.AgeSeconds != 720 || u.Windows[0].UsedPercent != 38 {
 		t.Errorf("%+v", u)
 	}
-	// A loop's own reading, when it is the newest, is not marked as another's.
 	if u := docs.Chain.Entries[0].Usage; u.FromAnotherLoop {
 		t.Errorf("%+v", u)
 	}
-	// A window that has reset is stale, never shown as current.
 	old := dockNow.Add(-25 * time.Hour)
 	if u := dockUsageOf(usageView{State: "stale", Windows: []usageWindowView{{UsageWindow: probe.UsageWindow{Key: "five_hour", Used: 0.9, ResetsAt: &old}, Stale: true}}}, dockNow); u.Availability != "stale" || !u.Windows[0].Stale {
 		t.Errorf("%+v", u)
 	}
 
-	// Missing evidence is explicit.
 	off := dockLoopNamed(t, r, "data-export-cleanup")
 	if off.LastCheck.Availability != "never" || off.Children.Availability != "none_recorded" || off.Fallbacks.Availability != "none_configured" || off.Chain.Availability != "none_configured" || len(off.Chain.Entries) != 1 {
 		t.Errorf("%+v", off)
 	}
 }
 
-// dockEvidence builds one loop's inputs for the phrase tables.
 type dockEvidence struct {
 	controls *clientControls
 	noSnap   bool
 	issues   []string
-	status   func(*statusOut) // nil status when nil and noStatus
+	status   func(*statusOut)
 	noStatus bool
 	blocker  string
 	hold     *dockHold
@@ -329,9 +297,6 @@ func (ev dockEvidence) input() dockInput {
 	return in
 }
 
-// TestDockPhrasesFollowEvidence maps each record the view can be given to the
-// exact words it shows. A phrase that says more than its record does has to
-// be written into this table to pass, where a reviewer sees it.
 func TestDockPhrasesFollowEvidence(t *testing.T) {
 	on := &clientControls{Enabled: true}
 	reset := dockNow.Add(time.Hour)
@@ -426,7 +391,6 @@ func TestDockPhrasesFollowEvidence(t *testing.T) {
 		if l.State != c.state || l.Phrase != c.phrase || l.Detail != c.detail || got != c.need || use != c.use {
 			t.Errorf("%s:\n got  %q | %q | %q | need %q | use %q\n want %q | %q | %q | need %q | use %q", c.name, l.State, l.Phrase, l.Detail, got, use, c.state, c.phrase, c.detail, c.need, c.use)
 		}
-		// Only a loop that is on, unheld, recently checked on this target is in use.
 		if inUse := len(l.Chain.Entries) > 0 && l.Chain.Entries[0].InUse; inUse != (c.use == "In use now") {
 			t.Errorf("%s: inUse %t", c.name, inUse)
 		}
@@ -438,7 +402,6 @@ func TestDockPhrasesFollowEvidence(t *testing.T) {
 		}
 	}
 
-	// The recorded action and outcome of the last check.
 	for _, c := range []struct {
 		check state.Check
 		want  string
@@ -461,7 +424,6 @@ func TestDockPhrasesFollowEvidence(t *testing.T) {
 		}
 	}
 
-	// The last probe of a route that is not ready, tied to when it ran.
 	for _, c := range []struct {
 		ok    bool
 		class string
@@ -476,7 +438,6 @@ func TestDockPhrasesFollowEvidence(t *testing.T) {
 		}
 	}
 
-	// The next check: only a responsive daemon gives a time.
 	next := dockNow.Add(time.Minute)
 	for _, c := range []struct {
 		daemon               daemonStatus
@@ -493,10 +454,7 @@ func TestDockPhrasesFollowEvidence(t *testing.T) {
 		}
 	}
 
-	// With no looptender scheduler on record, what the record shows of past
-	// checks is said: never a time for the next one.
 	const noNext = "No looptender scheduler is on record to say when the next is due."
-	// With checks arriving regularly, it also says they are ticks.
 	const ticks = " Checks come from a scheduler that is not recorded (ticks): each tick runs the build at the path that scheduler calls."
 	minuteAgo, future := dockNow.Add(-70*time.Second), dockNow.Add(time.Hour)
 	for _, c := range []struct {
@@ -522,7 +480,6 @@ func TestDockPhrasesFollowEvidence(t *testing.T) {
 		}
 	}
 
-	// Lanes, from the runs blocker.
 	threeHours := int64(3 * 3600)
 	for _, c := range []struct {
 		blocker              runsBlocker
@@ -563,7 +520,6 @@ func TestDockPhrasesFollowEvidence(t *testing.T) {
 func TestDockNothingNeedsYouOnlyWhenEveryLoopWasRead(t *testing.T) {
 	on := &clientControls{Enabled: true}
 	quiet := dockEvidence{controls: on}.input()
-	// Every loop read, none held: the only case that is all clear.
 	if r := buildDockReport([]dockInput{quiet, quiet}, dockNow, time.Minute, defaultStaleAfter, false, true, 0, true); !r.AllClear || len(r.NeedsYou) != 0 || r.Unread != 0 {
 		t.Errorf("%+v", r)
 	}
@@ -579,8 +535,6 @@ func TestDockNothingNeedsYouOnlyWhenEveryLoopWasRead(t *testing.T) {
 			t.Errorf("%s: allClear %t unread %d needs %+v", name, r.AllClear, r.Unread, r.NeedsYou)
 		}
 	}
-	// A held loop, a read that was cut off, loops left out, and an
-	// unreadable registry are never all clear either.
 	held := dockEvidence{controls: &clientControls{Enabled: true, AwaitingUser: true}}.input()
 	if r := buildDockReport([]dockInput{held}, dockNow, time.Minute, defaultStaleAfter, false, true, 0, true); r.AllClear || r.Unread != 0 || r.NeedsYou[0].Kind != "held" {
 		t.Errorf("%+v", r)
@@ -594,8 +548,6 @@ func TestDockNothingNeedsYouOnlyWhenEveryLoopWasRead(t *testing.T) {
 	if r := buildDockReport(nil, dockNow, time.Minute, defaultStaleAfter, false, false, 0, true); r.AllClear || r.Registry.Availability != "unavailable" || len(r.Loops) != 0 {
 		t.Errorf("registry: %+v", r)
 	}
-	// A loop whose current route could not be read is not "on standby" for
-	// its own first route: it is listed as unknown.
 	unread := dockEvidence{controls: on, noStatus: true}.input()
 	unread.Chain = &dockChainInput{}
 	unread.Chain.Primary.ID = "primary"
@@ -608,19 +560,14 @@ func TestDockNothingNeedsYouOnlyWhenEveryLoopWasRead(t *testing.T) {
 func TestDockHoldWaitAndNoteWithholding(t *testing.T) {
 	in := dockEvidence{controls: &clientControls{Enabled: true, AwaitingUser: true}}.input()
 	in.Status.Control = control.File{UpdatedAt: dockNow.Add(-time.Hour), Note: "  see thr_private0001 in /private/example  "}
-	// Without a history record of the hold starting, the wait is a lower
-	// bound. The note is shown with its identifiers masked.
 	_, need := projectDockLoop(in, dockNow, defaultStaleAfter, false)
 	if need.SinceEvidence != "control_changed" || *need.WaitedSeconds != 3600 || need.Note != "see [hidden] in [hidden]" || !need.NoteMasked || need.MaskedNote != "" || need.NoteWithheld ||
 		need.Action != dockHoldAdviceNote {
 		t.Errorf("%+v", need)
 	}
-	// With identifiers it is whole, and carries the masked text for hiding
-	// identifiers at once.
 	if _, need = projectDockLoop(in, dockNow, defaultStaleAfter, true); need.Note != "see thr_private0001 in /private/example" || !need.NoteMasked || need.MaskedNote != "see [hidden] in [hidden]" || need.NoteWithheld {
 		t.Errorf("%+v", need)
 	}
-	// A note with nothing to mask is the same in both views.
 	in.Status.Control.Note = "Waiting on the design review."
 	for _, ids := range []bool{false, true} {
 		if _, need = projectDockLoop(in, dockNow, defaultStaleAfter, ids); need.Note != "Waiting on the design review." || need.NoteMasked || need.MaskedNote != "" {
@@ -637,7 +584,6 @@ var dockPrivate = regexp.MustCompile(`thr_[A-Za-z0-9]+|loop_[0-9a-f]{32}`)
 
 func TestDockWithholdsIdentifiersNotesAndPathsAndIsBounded(t *testing.T) {
 	d, root := dockFixtureReader(t)
-	// A note carrying a thread ID and a path, far over the size cap.
 	f, _ := registry.Load(d.directory)
 	var billing registry.Entry
 	for _, e := range f.Entries {
@@ -669,21 +615,15 @@ func TestDockWithholdsIdentifiersNotesAndPathsAndIsBounded(t *testing.T) {
 	if err := json.Unmarshal(body, &r); err != nil {
 		t.Fatal(err)
 	}
-	// The note is in the default report, masked and cut to its cap.
 	if n := []rune(r.NeedsYou[0].Note); !strings.HasPrefix(r.NeedsYou[0].Note, "ask in [hidden], see [hidden] long note") || !r.NeedsYou[0].NoteMasked ||
 		len(n) != dockMaxNote || n[len(n)-1] != '…' {
 		t.Errorf("%+v", r.NeedsYou[0])
 	}
-	// On request: the registration, the configured thread and the note, cut
-	// to its cap. Still no configuration or state path of keepgoing's own.
 	d.cache = nil
 	withIDs, err := d.json(true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// thr_example0002 is the thread payments-reconciler is on, which its
-	// registered status prints; a thread that is only on standby
-	// (thr_example0003) and lane threads are never included.
 	for _, want := range []string{billing.ID, dockLoopThread("billing-api-migration"), "thr_example0002", "ask in thr_private0001"} {
 		if !bytes.Contains(withIDs, []byte(want)) {
 			t.Errorf("identifier view lacks %s", want)
@@ -713,8 +653,6 @@ func TestDockRoutesAreCappedAndKeyedByAccount(t *testing.T) {
 	if len(c.Entries) != dockMaxChain+1 || c.Omitted != 9 || c.Availability != "unknown" {
 		t.Errorf("%d entries, %d omitted, %s", len(c.Entries), c.Omitted, c.Availability)
 	}
-	// Two accounts under one group and model are two routes: the key takes
-	// in what selects the account a probe reads, so they never share a reading.
 	a := config.Candidate{ID: "account-a"}
 	a.Provider, a.Group, a.Adapter = "example", "shared-group", "claude"
 	a.Probe.Env = map[string]string{"CLAUDE_CONFIG_DIR": "/fictional/accounts/a"}
@@ -726,19 +664,16 @@ func TestDockRoutesAreCappedAndKeyedByAccount(t *testing.T) {
 	if two.Entries[1].Route == two.Entries[2].Route || two.Entries[1].Route != two.Entries[3].Route {
 		t.Errorf("%s %s %s", two.Entries[1].Route, two.Entries[2].Route, two.Entries[3].Route)
 	}
-	// A recorded failure on the current route is still said.
 	failing := &dockChainInput{Primary: in.Primary, Candidates: []config.Candidate{{ID: "example-fallback"}}}
 	failing.Summary = &fallbacksOut{Candidates: []candidateRow{{ID: "example-fallback", Last: &probe.Result{At: dockNow.Add(-time.Hour), ErrorClass: "auth"}}}}
 	if e := dockHandoffChain(failing, dockRouteUse{Target: "example-fallback", InUse: true, Phrase: "In use now"}, dockTesting{}, dockFallbacks{}, dockNow, false).Entries[1]; !e.Current || e.Readiness != "not_ready" || e.Phrase != "Sign-in failed when tested 1 h ago" {
 		t.Errorf("%+v", e)
 	}
-	// Durations read the same on both sides of a limit.
 	changed := dockNow.Add(-(3*time.Hour + 12*time.Minute))
 	limits := dockLimits(&statusOut{ProgressAllowance: &progressAllowanceStatus{Timeout: "24h0m0s", ChangedAt: &changed}}, dockNow)
 	if len(limits) != 1 || limits[0].Phrase != "3 h 12 min of 24 h" || limits[0].Reached || limits[0].Effect != "" {
 		t.Errorf("%+v", limits)
 	}
-	// A reached limit says what it does to the loop.
 	long := dockNow.Add(-54 * time.Hour)
 	limits = dockLimits(&statusOut{ProgressAllowance: &progressAllowanceStatus{Timeout: "24h0m0s", ChangedAt: &long, Due: true}}, dockNow)
 	if len(limits) != 1 || limits[0].Phrase != "2 days 6 h of 24 h" || !limits[0].Reached || limits[0].Effect != dockNoProgressLimitEffect {
@@ -751,8 +686,6 @@ func TestDockRoutesAreCappedAndKeyedByAccount(t *testing.T) {
 	}
 }
 
-// A read is never cut short by the request that happened to start it, and a
-// read that is cut off by the time limit is never cached or shown as clear.
 func TestDockReadIsNotTiedToARequestAndIncompleteReadsAreNotCached(t *testing.T) {
 	d, _ := dockFixtureReader(t)
 	release := make(chan struct{})
@@ -763,7 +696,6 @@ func TestDockReadIsNotTiedToARequestAndIncompleteReadsAreNotCached(t *testing.T)
 		}
 		return daemonStatus{State: "not_recorded"}
 	}
-	// The time limit passes while loops are still being read.
 	d.timeout = 50 * time.Millisecond
 	body, err := d.json(false)
 	if err != nil {
@@ -779,7 +711,6 @@ func TestDockReadIsNotTiedToARequestAndIncompleteReadsAreNotCached(t *testing.T)
 	if len(d.cache) != 0 {
 		t.Fatal("an incomplete read was cached")
 	}
-	// The next read, allowed to finish, is complete and is what gets cached.
 	close(release)
 	d.timeout = 0
 	if body, err = d.json(false); err != nil {
@@ -791,7 +722,6 @@ func TestDockReadIsNotTiedToARequestAndIncompleteReadsAreNotCached(t *testing.T)
 	if !r.Complete || r.Unread != 0 || len(d.cache) != 1 {
 		t.Fatalf("complete %t unread %d cached %d", r.Complete, r.Unread, len(d.cache))
 	}
-	// When the command itself is exiting, a read is an error, not a report.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	d.ctx, d.cache = ctx, nil
@@ -800,13 +730,10 @@ func TestDockReadIsNotTiedToARequestAndIncompleteReadsAreNotCached(t *testing.T)
 	}
 }
 
-// The loop page beyond its routes: last decision, hold, device, each lane and
-// recent history, from the fixture loops.
 func TestDockLoopPageDecisionHoldDeviceLanesAndHistory(t *testing.T) {
 	d, _ := dockFixtureReader(t)
 	r := d.read(context.Background(), false)
 	docs := dockLoopNamed(t, r, "docs-site-refresh")
-	// The last decision, and when the unbroken run of that result began.
 	if dec := docs.Decision; dec.Availability != "known" || dec.Phrase != "Sent nothing: lanes are working" || dec.Cause != "child_busy" || *dec.AgeSeconds != 180 ||
 		dec.Since == nil || !dec.Since.Equal(dockNow.Add(-57*time.Minute)) {
 		t.Errorf("%+v", dec)
@@ -814,13 +741,9 @@ func TestDockLoopPageDecisionHoldDeviceLanesAndHistory(t *testing.T) {
 	if docs.Hold != (dockHoldState{State: "none", Phrase: "None"}) {
 		t.Errorf("%+v", docs.Hold)
 	}
-	// One device, named only as this computer by default.
 	if docs.Device != (dockDevice{Name: "This computer", Role: "The loop's last check ran here, 3 min ago", Text: "This computer \u00B7 The loop's last check ran here, 3 min ago"}) {
 		t.Errorf("%+v", docs.Device)
 	}
-	// Each lane, the ones that need a person first; a lane that is itself a
-	// registered loop is named and linked. No title is recorded, and no key
-	// is shown by default.
 	lanes := docs.Lanes
 	if lanes.Availability != "current" || len(lanes.Lanes) != 4 || lanes.Omitted != 0 {
 		t.Fatalf("%+v", lanes)
@@ -841,8 +764,6 @@ func TestDockLoopPageDecisionHoldDeviceLanesAndHistory(t *testing.T) {
 	if named != 1 {
 		t.Errorf("%d lanes named as registered loops", named)
 	}
-	// How each route is entered and where it comes from, in the route
-	// lists' vocabulary.
 	for i, want := range []struct{ enter, source string }{{"first", "loop"}, {"other_conversation", "own"}, {"other_conversation", "own"}, {"command", "own"}} {
 		if e := docs.Chain.Entries[i]; e.Enter != want.enter || e.Source != want.source {
 			t.Errorf("route %d: enter %q source %q", i, e.Enter, e.Source)
@@ -855,12 +776,9 @@ func TestDockLoopPageDecisionHoldDeviceLanesAndHistory(t *testing.T) {
 	if dockEnter(1, same, same) != "same_conversation" || dockEnter(1, config.Agent{BB: &config.BB{NewThread: true}}, same) != "new_conversation" {
 		t.Error("same or new conversation not recognised")
 	}
-	// Effort comes from the configured reasoning value, and is unrecorded
-	// where none is configured.
 	if e := docs.Chain.Entries; e[0].Effort != "medium" || e[1].Effort != "" {
 		t.Errorf("%q %q", e[0].Effort, e[1].Effort)
 	}
-	// Recent history, newest first, with a run of identical checks as one line.
 	ev := docs.Events
 	if ev.Availability != "known" || len(ev.Events) != 5 || ev.Pruned {
 		t.Fatalf("%+v", ev)
@@ -880,7 +798,6 @@ func TestDockLoopPageDecisionHoldDeviceLanesAndHistory(t *testing.T) {
 		t.Errorf("%+v", e)
 	}
 
-	// A held loop: the hold in force, since the record of it starting.
 	billing := dockLoopNamed(t, r, "billing-api-migration")
 	if h := billing.Hold; h.State != "held" || h.Phrase != "Held for a person" || h.SinceEvidence != "hold_recorded" || *h.SinceSeconds != 8040 {
 		t.Errorf("%+v", h)
@@ -894,18 +811,15 @@ func TestDockLoopPageDecisionHoldDeviceLanesAndHistory(t *testing.T) {
 	if l := billing.Lanes; l.Availability != "held" || len(l.Lanes) != 2 || l.Lanes[0].State != "waiting" {
 		t.Errorf("%+v", l)
 	}
-	// Paused without a history record of the pause: the wait is a lower bound.
 	if h := dockLoopNamed(t, r, "mobile-onboarding").Hold; h.State != "held" || h.Phrase != "Paused" || h.SinceEvidence != "control_changed" {
 		t.Errorf("%+v", h)
 	}
-	// Nothing recorded is said, not filled in.
 	off := dockLoopNamed(t, r, "data-export-cleanup")
 	if off.Decision.Availability != "unknown" || off.Decision.Phrase != "No check recorded" || off.Events.Availability != "none_recorded" || len(off.Lanes.Lanes) != 0 ||
 		off.Device.Role != "Holds this loop's records; no check is recorded here" {
 		t.Errorf("%+v %+v %+v", off.Decision, off.Events, off.Device)
 	}
 
-	// The hostname and lane keys are identifiers: in the JSON only on request.
 	host, _ := os.Hostname()
 	body, err := d.json(false)
 	if err != nil {
@@ -922,15 +836,11 @@ func TestDockLoopPageDecisionHoldDeviceLanesAndHistory(t *testing.T) {
 	}
 }
 
-// A loop that left its first route: each route it left is said from the
-// record of that departure, on the loop, on the route, on routes sharing its
-// account.
 func TestDockLeftRouteLimit(t *testing.T) {
 	d, _ := dockFixtureReader(t)
 	r := d.read(context.Background(), false)
 	left := dockNow.Add(-32 * time.Hour)
 	say := func(x dockText) string { return x.render(dockNow) }
-	// A reset still ahead: automatic return is on and waits for it.
 	payLoop := dockLoopNamed(t, r, "payments-reconciler")
 	pay := payLoop.Away
 	if pay == nil || pay.Choice != 2 || !pay.Since.Equal(left) || pay.How != dockLeftLimit || len(pay.Departures) != 1 || pay.Return != dockReturnOn || pay.LastReturnTry != nil {
@@ -943,19 +853,15 @@ func TestDockLeftRouteLimit(t *testing.T) {
 	if say(pay.Short) != "On its second route since Sun 3 Mar" || say(pay.Why) != "First choice at a usage limit until Sat 9 Mar" || payLoop.PickerState != "Supervising · on its second route after a usage limit" {
 		t.Errorf("%q %q %q", say(pay.Short), say(pay.Why), payLoop.PickerState)
 	}
-	// The departure is the first note on the route it left; the used-up reading
-	// that says the same is not repeated.
 	if n := payLoop.Chain.Entries[0].Notes; len(n) != 1 || n[0].Tone != "limit" || say(n[0].Text) != say(pay.Departures[0].Text) {
 		t.Errorf("%+v", n)
 	}
-	// A reset that has passed, with no return tried yet.
 	inv := dockLoopNamed(t, r, "inventory-sync").Away
 	if inv == nil || inv.How != dockLeftLimit || inv.Departures[0].atLimit() ||
 		say(inv.Departures[0].Text) != "Hit a usage limit here on Sun 3 Mar, and the loop moved on. The reset the provider reported, Mon 4 Mar, 10:00, has passed. No return has been tried yet." ||
 		say(inv.Why) != "First choice hit a usage limit; its reported reset, Mon 4 Mar, has passed" {
 		t.Errorf("%+v %q", inv, say(inv.Departures[0].Text))
 	}
-	// No reset time reported, and returning switched off.
 	rep := dockLoopNamed(t, r, "report-builder").Away
 	if rep == nil || rep.Departures[0].ResetsAt != nil || !rep.Departures[0].atLimit() ||
 		say(rep.Departures[0].Text) != "Hit a usage limit here on Sun 3 Mar, and the loop moved on. The provider reported no reset time. looptender will not return by itself: returning is switched off for this loop." {
@@ -973,8 +879,6 @@ func TestDockLeftRouteLimit(t *testing.T) {
 	if thread == nil || headless == nil || payFirst == nil {
 		t.Fatalf("routes %v", len(routes))
 	}
-	// The route two loops left carries both records, each in its own words,
-	// the one still at a limit first.
 	if len(thread.LeftBy) != 2 || thread.Attention != "limit" || len(thread.Notes) != 2 ||
 		say(thread.Notes[0].Text) != "report-builder hit a usage limit here on Sun 3 Mar, and moved on. The provider reported no reset time. looptender will not return by itself: returning is switched off for report-builder." ||
 		thread.Notes[0].Tone != "limit" || thread.Notes[1].Tone != "plain" {
@@ -983,19 +887,14 @@ func TestDockLeftRouteLimit(t *testing.T) {
 	if len(payFirst.LeftBy) != 1 || payFirst.Attention != "limit" {
 		t.Errorf("%+v", payFirst)
 	}
-	// A Codex thread and Codex CLI share an account group name but not what
-	// selects the account a test reads, so neither speaks for the other.
 	for _, n := range headless.Notes {
 		if strings.Contains(say(n.Text), "Shares its account") {
 			t.Errorf("%q", say(n.Text))
 		}
 	}
-	// Tested every 4 h and last passed 8 h ago, on a loop that runs its tests:
-	// still ready, and the new test is overdue.
 	if headless.Readiness != "ready_overdue" || headless.Phrase != "Passed its test 8 h ago; a new test is overdue (it is tested every 4 h)" {
 		t.Errorf("%q %q", headless.Readiness, headless.Phrase)
 	}
-	// Why there is no usage reading, where a record shows it.
 	chain := dockLoopNamed(t, r, "inventory-sync").Chain.Entries
 	if chain[2].Usage.Reason != "a passing Codex test does not report usage" || chain[1].Usage.Reason != "" || chain[0].Usage.Reason != "" ||
 		strings.Join(chain[1].After, "|") != "Not tested while it is the loop's route; last tested 32 h ago.|Another loop tested it more recently (ready: passed its test 47 min ago)." {
@@ -1006,8 +905,6 @@ func TestDockLeftRouteLimit(t *testing.T) {
 	}
 }
 
-// The departures review cases: each route left is attributed to the record of
-// its own departure, and the newest record wins.
 func TestDockAwayAttributesEachRouteToItsOwnRecord(t *testing.T) {
 	first, second := "example-first-fallback", "example-second-fallback"
 	chain := &dockChainInput{Candidates: []config.Candidate{{ID: first}, {ID: second}}, FailoverOn: []string{"rate_limit", "auth"}}
@@ -1030,8 +927,8 @@ func TestDockAwayAttributesEachRouteToItsOwnRecord(t *testing.T) {
 		events       []timelineEntry
 		pruned       bool
 		nilHistory   bool
-		hows         []string // by position left, first route first
-		reset        bool     // the first route's departure carries the reset
+		hows         []string
+		reset        bool
 		why          string
 	}{
 		{"a retarget command alone", first, []timelineEntry{move(t1, "retarget", state.Primary, first, "")}, false, false,
@@ -1072,14 +969,11 @@ func TestDockAwayAttributesEachRouteToItsOwnRecord(t *testing.T) {
 			if hasReset != (c.reset && d.Position == 0) {
 				t.Errorf("%s: route %d reset %v", c.name, d.Position, d.ResetsAt)
 			}
-			// Only a departure recorded as a usage limit says so.
 			if strings.Contains(say(d.Text, dockNow), "usage limit") != (d.How == dockLeftLimit) || strings.Contains(say(d.Text, dockNow), "reset") != (d.How == dockLeftLimit && d.Position == 0) {
 				t.Errorf("%s: route %d: %q", c.name, d.Position, say(d.Text, dockNow))
 			}
 		}
 	}
-	// A stopped return, and a reset hundreds of years out, which is said as
-	// reported but not shown.
 	back := *chain
 	back.SwitchBack = true
 	st := &statusOut{Target: first, TargetConfigured: true, State: state.File{PrimaryResetsAt: dockNow.AddDate(300, 0, 0), LastHandoffAt: t1}}
@@ -1090,21 +984,17 @@ func TestDockAwayAttributesEachRouteToItsOwnRecord(t *testing.T) {
 		say(a.Why, dockNow) != "First choice hit a usage limit; the reported reset is more than a year away" {
 		t.Errorf("%+v %q", a, say(a.Departures[0].Text, dockNow))
 	}
-	// Returning is on, but after a retarget alone state records no handoff,
-	// and looptender returns only from a handoff.
 	st = &statusOut{Target: first, TargetConfigured: true}
 	tl = &timelineReport{Events: []timelineEntry{move(t1, "retarget", state.Primary, first, "")}}
 	if a := dockAwayOf(st, &back, nil, tl, dockNow); a.Return != dockReturnNoHandoff ||
 		say(a.Departures[0].Text, dockNow) != "The loop was pointed at another route by a command on Mon 4 Mar. looptender will not return by itself: the loop was moved by a command." {
 		t.Errorf("%+v %q", a, say(a.Departures[0].Text, dockNow))
 	}
-	// With a handoff recorded, the same loop does return, and says so.
 	st.State.LastHandoffAt, st.State.LastSwitchBackTry = t1, t2
 	tl = &timelineReport{Events: []timelineEntry{move(t1, "tick", state.Primary, first, "auth")}}
 	if a := dockAwayOf(st, &back, nil, tl, dockNow); a.Return != dockReturnOn || !strings.HasSuffix(say(a.Departures[0].Text, dockNow), " A return was last tried 3 h ago.") {
 		t.Errorf("%+v %q", a, say(a.Departures[0].Text, dockNow))
 	}
-	// Each departure carries the time of its own hop, not the newest one.
 	st = &statusOut{Target: second, TargetConfigured: true, State: state.File{LastHandoffAt: t2}}
 	tl = &timelineReport{Events: []timelineEntry{move(t1, "tick", state.Primary, first, "auth"), move(t2, "tick", first, second, "rate_limit")}}
 	a := dockAwayOf(st, chain, nil, tl, dockNow)
@@ -1119,8 +1009,6 @@ func TestDockAwayAttributesEachRouteToItsOwnRecord(t *testing.T) {
 
 func say(x dockText, now time.Time) string { return x.render(now) }
 
-// A usage limit on one route is said on another only when both read the same
-// account, not when they merely share an account group's name.
 func TestDockSharedLimitMatchesTheAccountNotTheGroupName(t *testing.T) {
 	a := &dockAway{Choice: 2, Return: dockReturnOff, Departures: []dockDeparture{{Position: 0, How: dockLeftLimit, At: dockPtr(dockNow.Add(-time.Hour))}}}
 	a.finish(dockNow)
@@ -1147,10 +1035,7 @@ func TestDockSharedLimitMatchesTheAccountNotTheGroupName(t *testing.T) {
 	}
 }
 
-// Each record of the loop page's new parts, mapped to the exact words shown.
 func TestDockLoopPagePhrasesFollowEvidence(t *testing.T) {
-	// Every cause the history can record has words, except the two that
-	// mean there is no cause to give.
 	for _, cause := range []string{"disabled", "paused", "awaiting_user", "completed", "retrying", "retry_unverified", "retry_silent", "handoff_deferred", "deadline", "send_limit",
 		"git_limit", "stall_limit", "stall", "idle", "active", "child_input", "child_busy", "child_error", "child_unverified", "input", "stop", "limit_wait", "limit_no_fallback", "limit_failover_disabled"} {
 		if dockReason(cause) == "" {
@@ -1175,7 +1060,6 @@ func TestDockLoopPagePhrasesFollowEvidence(t *testing.T) {
 			t.Errorf("%+v: %q", c, got)
 		}
 	}
-	// A control change is worded from the flags before and after it.
 	on := incident.Controls{Enabled: true}
 	for _, c := range []struct {
 		before, after incident.Controls
@@ -1198,7 +1082,6 @@ func TestDockLoopPagePhrasesFollowEvidence(t *testing.T) {
 	if got := dockControlPhrase(incident.Record{Kind: "control"}); got != "A control change was saved" {
 		t.Errorf("%q", got)
 	}
-	// A report's recorded outcome; acceptance is not a person seeing it.
 	for _, c := range []struct{ outcome, tone, phrase string }{
 		{"http_accepted", "routine", "Report sent: limit wait"}, {"not_sent", "routine", "Report not sent for lack of time: limit wait"}, {"http_failed", "problem", "Report not confirmed: limit wait"},
 	} {
@@ -1208,7 +1091,6 @@ func TestDockLoopPagePhrasesFollowEvidence(t *testing.T) {
 			t.Errorf("%s: %+v", c.outcome, ev)
 		}
 	}
-	// The hold in force, from the control flags.
 	for _, c := range []struct {
 		controls *clientControls
 		state    string
@@ -1222,11 +1104,9 @@ func TestDockLoopPagePhrasesFollowEvidence(t *testing.T) {
 			t.Errorf("%+v: %+v", c.controls, h)
 		}
 	}
-	// The device's role rests on a recorded check, or says there is none.
 	if d := dockDeviceOf(nil, "example-host", false, dockNow); d.Role != "Holds this loop's registration; its records could not be read" || d.Hostname != "" {
 		t.Errorf("%+v", d)
 	}
-	// An unreadable history is unknown, not empty.
 	if ev := dockRecentEvents(nil, nil, dockNow); ev.Availability != "unknown" {
 		t.Errorf("%+v", ev)
 	}
@@ -1238,7 +1118,6 @@ func TestDockLoopPagePhrasesFollowEvidence(t *testing.T) {
 
 func TestDockReadWritesNothing(t *testing.T) {
 	d, root := dockFixtureReader(t)
-	// A registered loop whose runtime directory does not exist yet.
 	cfg := filepath.Join(root, "loops", "never-started", "keepgoing.yaml")
 	dockWrite(t, cfg, dockConfigYAML("never-started", false, 0))
 	var out, errs bytes.Buffer
@@ -1264,8 +1143,6 @@ func TestDockReadWritesNothing(t *testing.T) {
 	}
 }
 
-// dockServe starts the server on a loopback listener and returns its base URL
-// (with token) and the address.
 func dockServe(t *testing.T) (string, string, *dockReader) {
 	t.Helper()
 	d, _ := dockFixtureReader(t)
@@ -1366,7 +1243,6 @@ func TestDockServerRefusesWithoutTokenCrossOriginAndWrites(t *testing.T) {
 			t.Errorf("%s: status %d, %d bytes", c.name, resp.StatusCode, len(body))
 		}
 	}
-	// The page's own same-origin requests are accepted.
 	resp, _ = dockRequest(t, http.MethodGet, api, func(q *http.Request) {
 		q.Header.Set("Origin", "http://"+addr)
 		q.Header.Set("Sec-Fetch-Site", "same-origin")
@@ -1374,7 +1250,6 @@ func TestDockServerRefusesWithoutTokenCrossOriginAndWrites(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Errorf("same origin: %d", resp.StatusCode)
 	}
-	// Nothing but the page, its two assets and the one endpoint exists.
 	for _, path := range []string{"api/v1/pause", "api/v1/dock/", "api/v2/dock", "../", "dockui/index.html", "control"} {
 		if resp, _ := dockRequest(t, http.MethodGet, base+path, nil); resp.StatusCode != http.StatusNotFound {
 			t.Errorf("GET %q: %d", path, resp.StatusCode)
@@ -1388,7 +1263,6 @@ func TestDockPageHasNoExternalReferences(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The SVG namespace is an identifier, not a request.
 		text := strings.ReplaceAll(string(b), "http://www.w3.org/2000/svg", "")
 		for _, banned := range []string{"http://", "https://", "//cdn", "@import", "url(", "innerHTML = d", "eval(", "localStorage", "document.cookie"} {
 			if strings.Contains(text, banned) {
@@ -1398,7 +1272,6 @@ func TestDockPageHasNoExternalReferences(t *testing.T) {
 	}
 }
 
-// dockBuffer is written by the command's goroutine and read by the test.
 type dockBuffer struct {
 	mu sync.Mutex
 	b  bytes.Buffer
@@ -1453,17 +1326,13 @@ func TestDockCommandServesUntilCancelledAndValidatesFlags(t *testing.T) {
 	}
 }
 
-// dockMaximalInput is one loop with every list the view reads at or past its
-// cap and every string at its longest: a long route list of distinct routes,
-// a full history of moves between them, usage readings with many windows, a
-// long lane listing and a long note.
 func dockMaximalInput(i int) dockInput {
 	long := func(prefix string, n int) string {
 		return prefix + strings.Repeat("x", dockMaxText+40-len(prefix)) + fmt.Sprint(n)
 	}
 	in := dockEvidence{controls: &clientControls{Enabled: true}}.input()
 	in.Entry = registry.Entry{ID: fmt.Sprintf("loop_%032x", i), Loop: long("example-loop-", i)}
-	in.Status.Control.Note = strings.Repeat("a long note in thr_example0001 at /example/path ", 200) // both note fields at the cap
+	in.Status.Control.Note = strings.Repeat("a long note in thr_example0001 at /example/path ", 200)
 	cands := make([]config.Candidate, dockMaxChain+20)
 	for j := range cands {
 		c := &cands[j]
@@ -1478,8 +1347,6 @@ func dockMaximalInput(i int) dockInput {
 	in.Chain.Primary.ID = state.Primary
 	in.Chain.Primary.Agent = cands[0].Agent
 	windows := []usageWindowView{}
-	// The longest projection sentences: a run-out time already passed, with
-	// readings ignored, and too early to project, which also brings the note.
 	longest := []projectionView{
 		{State: "projected", UsedAtReset: func() *float64 { f := 9.99; return &f }(), RunsOutAt: dockPtr(dockNow.Add(-1000 * time.Hour)), Readings: 24, Ignored: 24, SpanSeconds: 999 * 3600, now: dockNow},
 		{State: "unavailable", Reason: "too_early", Readings: 24, SpanSeconds: 999 * 3600, ResetsInSeconds: 9999 * 3600, now: dockNow},
@@ -1494,8 +1361,6 @@ func dockMaximalInput(i int) dockInput {
 		in.Chain.Summary.Candidates = append(in.Chain.Summary.Candidates, candidateRow{ID: c.ID, Last: &probe.Result{At: dockNow.Add(-2 * time.Hour), OK: false, ErrorClass: "rate_limit"},
 			Usage: *in.Chain.PrimaryUse})
 	}
-	// Moves along the whole list, to the current route, repeated as far as
-	// the history keeps records.
 	tl := &timelineReport{}
 	ids := []string{state.Primary}
 	for _, c := range cands[:dockMaxChain] {
@@ -1503,7 +1368,6 @@ func dockMaximalInput(i int) dockInput {
 	}
 	steps := len(ids) - 1
 	for k := 0; k < incident.MaxRecords; k++ {
-		// The newest move is the one onto the current route, the last of ids.
 		j := ((k-(incident.MaxRecords-1))%steps + steps + steps - 1) % steps
 		from, to := ids[j], ids[j+1]
 		at := dockNow.Add(-time.Duration(incident.MaxRecords-k) * time.Minute)
@@ -1520,16 +1384,10 @@ func dockMaximalInput(i int) dockInput {
 	return in
 }
 
-// dockMaximalUsageLimit is the longest usage limit a loop can carry, as
-// client status gives it to the dock.
 func dockMaximalUsageLimit(i int, target string) *usageLimitStatus {
 	long := func(prefix string, n int) string {
 		return prefix + strings.Repeat("x", dockMaxText+40-len(prefix)) + fmt.Sprint(n)
 	}
-	// At the longest usage limit a loop can carry: a model's weekly window
-	// with the longest label, an account with the caveat and the longest
-	// quota sentence, and both actions. The other accounts are said once
-	// per read, not here.
 	quotaAt := dockNow.Add(-time.Hour)
 	return (&usageLimitStatus{Target: target, Provider: "claude-code", Window: "weekly_model", WindowKey: strings.Repeat("k", 40), Model: strings.Repeat("m", 30),
 		Words: "weekly limit for " + strings.Repeat("m", 30), ResetsAt: dockNow.Add(100 * time.Hour), ObservedAt: dockNow.Add(-time.Minute),
@@ -1540,16 +1398,10 @@ func dockMaximalUsageLimit(i int, target string) *usageLimitStatus {
 			{Kind: "arm_takeover", Text: usageArmText("antigravity"), Command: "looptender fallbacks arm -c CONFIG", PublicCommand: "looptender fallbacks arm -c CONFIG"}}}).public()
 }
 
-// The largest registry, with every loop maximal, stays well inside the
-// response bound, with and without identifiers. It measured about 5.5 MB
-// with identifiers and ASCII names (6.2 MB with four-byte ones, below), with
-// the longest projection sentence in every usage window; dock.go and
-// docs/dock.md quote.
 func TestDockMaximalRegistryStaysUnderTheResponseBound(t *testing.T) {
 	inputs := make([]dockInput, dockMaxLoops)
 	for i := range inputs {
 		inputs[i] = dockMaximalInput(i)
-		// Every loop at a usage limit too.
 		inputs[i].Client.Snapshot.UsageLimit = dockMaximalUsageLimit(i, inputs[i].Status.Target)
 	}
 	for _, ids := range []bool{false, true} {
@@ -1559,7 +1411,6 @@ func TestDockMaximalRegistryStaysUnderTheResponseBound(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Logf("identifiers %t: %d bytes, %d routes (%d omitted)", ids, len(body), len(r.Routes), r.RoutesOmitted)
-		// The menu reads panel list with a 1 MiB cap.
 		list, err := json.Marshal(buildPanelList(r))
 		if err != nil {
 			t.Fatal(err)
@@ -1588,8 +1439,6 @@ func TestDockMaximalRegistryStaysUnderTheResponseBound(t *testing.T) {
 	}
 }
 
-// The tree row calls a loop's target "coordinator" only when the listing shown
-// has lanes, and sums its lanes people first.
 func TestDockLaneSummaryAndCoordinatorRole(t *testing.T) {
 	threeHours, listedAt := int64(3*3600), dockNow.Add(-3*time.Hour)
 	kids := func(statuses ...string) []runsChild {
@@ -1623,16 +1472,12 @@ func TestDockLaneSummaryAndCoordinatorRole(t *testing.T) {
 			t.Errorf("%s: role %q, summary %q; want %q, %q", c.name, l.Role, l.Summary, c.role, c.summary)
 		}
 	}
-	// An unread loop is never called a coordinator.
 	if l := dockLaneList(runsLoop{Blocker: runsBlocker{Availability: blockerListed, Children: kids("active")}}, false, false, false, nil, dockNow); l.Role != "" || l.Summary != "" {
 		t.Errorf("unknown loop: %+v", l)
 	}
 }
 
-// The review's mutations: each record that must not be worded as more than it
-// is, and the rules every time in a sentence follows.
 func TestDockSentencesSayNoMoreThanTheirRecords(t *testing.T) {
-	// "This result since" needs the check before to have had the same result.
 	at, before := dockNow.Add(-time.Minute), dockNow.Add(-7*time.Minute)
 	st := &statusOut{State: state.File{CheckedAt: at, LastCheck: &state.Check{At: at, Action: "none", Outcome: "succeeded"}}}
 	tick := func(when time.Time, action, cause string) timelineEntry {
@@ -1644,12 +1489,10 @@ func TestDockSentencesSayNoMoreThanTheirRecords(t *testing.T) {
 	if d := dockLastDecision(st, &timelineReport{Events: []timelineEntry{tick(before, "none", "active"), tick(at, "none", "active")}}, dockNow); d.Since == nil || say(d.Sub, dockNow) != "1 min ago \u00B7 this result since 11:53" {
 		t.Errorf("%+v %q", d, say(d.Sub, dockNow))
 	}
-	// Lanes from a listing too old to be current are not listed.
 	stale := runsLoop{Blocker: runsBlocker{Availability: blockerUnknown, Reason: "last_check_older_than_stale_after", Children: []runsChild{{Status: "active"}}}}
 	if l := dockLaneList(stale, true, false, true, nil, dockNow); len(l.Lanes) != 0 || l.Availability != "stale" {
 		t.Errorf("%+v", l)
 	}
-	// Lanes kept from before a hold or pause are listed, but never as current.
 	threeHours, listedAt := int64(3*3600), dockNow.Add(-3*time.Hour)
 	for cause, word := range map[string]string{"paused": "paused", "awaiting_user": "held"} {
 		before := runsLoop{Blocker: runsBlocker{Availability: blockerBeforeHold, LastCheckCause: cause, CheckedAt: &listedAt, AgeSeconds: &threeHours,
@@ -1660,13 +1503,10 @@ func TestDockSentencesSayNoMoreThanTheirRecords(t *testing.T) {
 			t.Errorf("%s: %+v", cause, l)
 		}
 	}
-	// The stuck-lane hold keeps its own wording.
 	stuck := runsLoop{Blocker: runsBlocker{Availability: blockerHeld, CheckedAt: &listedAt, AgeSeconds: &threeHours, Children: []runsChild{{Ref: "child:example1", Status: "awaiting_input"}}}}
 	if l := dockLaneList(stuck, true, false, true, nil, dockNow); l.Availability != "held" || l.Lanes[0].Phrase != "Waiting for an answer" || !strings.HasSuffix(l.Heading, "as of the check that held it, 3 h ago") {
 		t.Errorf("%+v", l)
 	}
-	// "Overdue" only where scheduled tests run: not with tests off, not while
-	// the loop is paused, not for a route the scheduler skips.
 	chain := &dockChainInput{Candidates: []config.Candidate{{ID: "example-fallback"}}, ProbeEvery: time.Hour}
 	chain.Primary.ID = state.Primary
 	chain.Summary = &fallbacksOut{Candidates: []candidateRow{{ID: "example-fallback", Healthy: true, Last: &probe.Result{At: dockNow.Add(-3 * time.Hour), OK: true}}}}
@@ -1697,8 +1537,6 @@ func TestDockSentencesSayNoMoreThanTheirRecords(t *testing.T) {
 		t.Errorf("%q", e.Phrase)
 	}
 
-	// Times: a clock time within 18 hours of the read, a date and time
-	// otherwise, and the year beyond twelve months.
 	for _, c := range []struct {
 		at   time.Time
 		f    string
@@ -1714,7 +1552,6 @@ func TestDockSentencesSayNoMoreThanTheirRecords(t *testing.T) {
 			t.Errorf("%v %s: %q", c.at, c.f, got)
 		}
 	}
-	// A reset hundreds of years out is not a reported time.
 	far := dockNow.AddDate(300, 0, 0)
 	if dockSaneReset(dockNow, &far) || !dockSaneReset(dockNow, dockPtr(dockNow.Add(time.Hour))) || dockSaneReset(dockNow, nil) {
 		t.Error("reset sanity")
@@ -1736,7 +1573,6 @@ func TestDockSentencesSayNoMoreThanTheirRecords(t *testing.T) {
 			t.Errorf("%q: %q", c.classes, got)
 		}
 	}
-	// What a route is called, from its configuration alone.
 	for _, c := range []struct{ tool, model, account, provider, title, titleAccount string }{
 		{"BB thread", "claude-opus-5-5", "second-account", "claude-code", "claude-opus-5-5", "second-account"},
 		{"BB thread", "claude-opus-5-5", "claude-code", "claude-code", "claude-opus-5-5", ""},
@@ -1752,7 +1588,6 @@ func TestDockSentencesSayNoMoreThanTheirRecords(t *testing.T) {
 	if m := strings.Join(dockRouteMeta("BB thread", "example-model", "example-group", "example", "", "same_conversation"), " | "); m != "BB thread | account group example-group | provider example | effort not configured | continues in the same conversation" {
 		t.Errorf("%q", m)
 	}
-	// The default report names no route by its configuration name.
 	d, _ := dockFixtureReader(t)
 	body, err := d.json(false)
 	if err != nil {
@@ -1765,9 +1600,6 @@ func TestDockSentencesSayNoMoreThanTheirRecords(t *testing.T) {
 	}
 }
 
-// A usage limit is said to be shared only between routes with a recorded
-// account identity: with no probe, the usage identity is just the provider
-// and group names, and two routes are not said to share anything.
 func TestDockSharedLimitNeedsARecordedAccountIdentity(t *testing.T) {
 	left := dockNow.Add(-time.Hour)
 	build := func(withProbe bool) dockReport {
@@ -1775,8 +1607,6 @@ func TestDockSharedLimitNeedsARecordedAccountIdentity(t *testing.T) {
 			c := config.Candidate{ID: state.Primary}
 			c.Adapter, c.Provider, c.Group = "bb", "claude-code", "shared-group"
 			c.BB = &config.BB{Model: model}
-			// The kind configuration loading gives a claude-code route with no
-			// probe block; nothing in it selects an account.
 			c.Probe.Kind = "claude"
 			if withProbe {
 				c.Probe.Env = map[string]string{"CLAUDE_CONFIG_DIR": "/fictional/accounts/shared"}
@@ -1814,14 +1644,11 @@ func TestDockSharedLimitNeedsARecordedAccountIdentity(t *testing.T) {
 	if n := shares(r); n != 0 {
 		t.Errorf("%d sharing claims with no recorded account identity", n)
 	}
-	// Both first routes select the same account directory: now they do share it.
 	if n := shares(build(true)); n != 1 {
 		t.Errorf("%d sharing claims with a recorded account identity", n)
 	}
 }
 
-// Routes are sorted by importance before the cap, and every list says how
-// many it left out.
 func TestDockRouteListsAreSortedBeforeTheyAreCapped(t *testing.T) {
 	known := dockTarget{Availability: "known"}
 	limit := &dockAway{Choice: 2, Return: dockReturnOff, Departures: []dockDeparture{{Position: 0, How: dockLeftLimit, At: dockPtr(dockNow.Add(-time.Hour))}}}
@@ -1831,7 +1658,6 @@ func TestDockRouteListsAreSortedBeforeTheyAreCapped(t *testing.T) {
 	entry := func(route string) dockChainEntry {
 		return dockChainEntry{Position: 0, Route: route, Title: route, Readiness: "main", Usage: dockUsageTarget{Availability: "unavailable", Windows: []dockUsageWindow{}}}
 	}
-	// More routes than the cap; the one at a limit comes from the last loop.
 	loops := []dockLoop{}
 	for i := range dockMaxRoutes + 6 {
 		l := dockLoop{Key: fmt.Sprintf("l%d", i), Name: fmt.Sprintf("example-%d", i), State: "supervising", CurrentRoute: known, Chain: dockChain{Entries: []dockChainEntry{entry(fmt.Sprintf("r%03d", i))}}}
@@ -1844,8 +1670,6 @@ func TestDockRouteListsAreSortedBeforeTheyAreCapped(t *testing.T) {
 	if len(routes) != dockMaxRoutes || omitted != 6 || routes[0].Key != fmt.Sprintf("r%03d", dockMaxRoutes+5) || routes[0].Attention != "limit" {
 		t.Errorf("%d routes, %d omitted, first %s %s", len(routes), omitted, routes[0].Key, routes[0].Attention)
 	}
-	// More loops left one route than are listed: the one at a limit is kept,
-	// the newer command moves are cut, and the cut is counted.
 	loops = []dockLoop{}
 	for i := range dockMaxRouteLoops + 4 {
 		a := command
@@ -1859,7 +1683,6 @@ func TestDockRouteListsAreSortedBeforeTheyAreCapped(t *testing.T) {
 	if len(r.LeftBy) != dockMaxRouteLoops || !r.LeftBy[0].atLimit() || r.Attention != "limit" || r.Omitted < 4 || r.More == "" || r.Notes[0].Tone != "limit" {
 		t.Errorf("%d left by, first at limit %t, omitted %d, more %q", len(r.LeftBy), r.LeftBy[0].atLimit(), r.Omitted, r.More)
 	}
-	// A used-up window past the cap of windows shown is still said.
 	windows := []usageWindowView{}
 	for k := range dockMaxWindows + 2 {
 		windows = append(windows, usageWindowView{UsageWindow: probe.UsageWindow{Key: fmt.Sprintf("window_%d", k), Used: 0.1}})
@@ -1871,7 +1694,6 @@ func TestDockRouteListsAreSortedBeforeTheyAreCapped(t *testing.T) {
 	}
 }
 
-// A reported reset more than a year away is said as reported, not as missing.
 func TestDockFarResetsAreSaidAndNotShown(t *testing.T) {
 	far, read := dockNow.AddDate(300, 0, 0), dockNow.Add(-time.Minute)
 	u := dockUsageOf(usageView{State: "available", ObservedAt: &read, Windows: []usageWindowView{{UsageWindow: probe.UsageWindow{Key: "five_hour", Used: 1, ResetsAt: &far}}}}, dockNow)
@@ -1896,8 +1718,6 @@ func TestDockFarResetsAreSaidAndNotShown(t *testing.T) {
 	}
 }
 
-// Through the reader: a loop with scheduled tests switched off is never
-// overdue, and one whose tests for the day are spent says so.
 func TestDockOverdueFollowsTheSchedulersOwnRules(t *testing.T) {
 	d, root := dockFixtureReader(t)
 	headless := func() string {
@@ -1934,8 +1754,6 @@ func TestDockOverdueFollowsTheSchedulersOwnRules(t *testing.T) {
 	}
 }
 
-// Names of four-byte characters cost at most twice their ASCII length, so
-// the largest registry stays inside the bound whatever its names are.
 func TestDockFourByteNamesStayUnderTheResponseBound(t *testing.T) {
 	if got := clip(strings.Repeat("\U0001D4B3", 200), dockMaxText); len(got) > 2*dockMaxText || !strings.HasSuffix(got, "…") || !utf8.ValidString(got) {
 		t.Errorf("%d bytes", len(got))
@@ -1945,12 +1763,6 @@ func TestDockFourByteNamesStayUnderTheResponseBound(t *testing.T) {
 	}
 }
 
-// dockFourByteReport builds the four-byte registry and checks its size.
-// Every loop at a usage limit (limited) is the one case allowed past three
-// quarters, to four fifths: the limit's state, detail and waiting reason
-// add about 0.9 KB a loop, said on the row and in "worth a look", and the
-// maximal four-byte registry had about 2.4 KB of room in all. It stays
-// about 2 MB inside the bound itself.
 func dockFourByteReport(t *testing.T, limited bool) {
 	t.Helper()
 	inputs := make([]dockInput, dockMaxLoops)
@@ -1969,8 +1781,6 @@ func dockFourByteReport(t *testing.T, limited bool) {
 		inputs[i] = in
 	}
 	r := buildDockReport(inputs, dockNow, time.Minute, defaultStaleAfter, true, true, 0, true)
-	// With the account route lists the Accounts page adds, every account
-	// an unnamed context of four-byte names.
 	r.AccountUses, r.AccountUsesOmitted = dockAccountUses(r, accounts.View{State: "available", Complete: true, Cards: []accounts.Card{}}, nil, true, dockNow)
 	body, err := json.Marshal(r)
 	if err != nil {
@@ -1985,9 +1795,6 @@ func dockFourByteReport(t *testing.T, limited bool) {
 	}
 }
 
-// A limit note takes its reset from the limit event, then from the usage
-// reading shown with it, and says "no reset time was reported" only when
-// neither gives one.
 func TestDockLimitNotesTakeTheResetFromTheReading(t *testing.T) {
 	reported := dockNow.Add(5 * 24 * time.Hour)
 	windowReset := dockNow.Add(3 * 24 * time.Hour)
@@ -2044,9 +1851,6 @@ func TestDockLimitNotesTakeTheResetFromTheReading(t *testing.T) {
 	}
 }
 
-// A no-progress flag on a held loop is what the last check before the hold
-// found: the page and panel list say so in the words status uses, and a
-// running loop's flag reads as current.
 func TestDockNoProgressOnAHeldLoopIsNotCurrent(t *testing.T) {
 	const flag = "No progress: 4 checks that found an error or retried the turn with no recorded change to its repositories in 19 h."
 	for _, c := range []struct {
@@ -2076,18 +1880,11 @@ func TestDockNoProgressOnAHeldLoopIsNotCurrent(t *testing.T) {
 	}
 }
 
-// dockControlSaved is a timeline holding one control change, made by caller,
-// that turned on the flags in after.
 func dockControlSaved(op, caller string, at time.Time, before, after incident.Controls) *timelineReport {
 	return &timelineReport{Events: []timelineEntry{{At: at, Kinds: []string{"control"}, Incident: &incident.Record{Kind: "control", CheckStartedAt: at,
 		ControlBefore: &before, ControlAfter: &after, ControlChange: &incident.ControlChange{Operation: op, Caller: caller, SaveObservedAt: at}}}}}
 }
 
-// Every held row says, at the data level, what it waits for and who set it
-// (the journal's role for whoever saved the hold), and carries one line of
-// reason in fixed words, when its facts were read and whether a supervisor
-// answered: the loop's own question is not a hold someone set, and neither
-// is a limit a check reached.
 func TestDockWaitingSaysWhatAndWho(t *testing.T) {
 	on := incident.Controls{Enabled: true}
 	waiting := incident.Controls{Enabled: true, AwaitingUser: true}
@@ -2134,14 +1931,11 @@ func TestDockWaitingSaysWhatAndWho(t *testing.T) {
 			t.Errorf("%s: panel list row %+v %+v", c.name, row, row.Waiting)
 		}
 	}
-	// A hold that started before the retained history: who set it is not
-	// known, and the wait is at least as long as the last control change.
 	in := dockEvidence{controls: &ask, status: func(st *statusOut) { st.Control = control.File{Enabled: true, AwaitingUser: true, UpdatedAt: since} }}.input()
 	row := buildPanelList(buildDockReport([]dockInput{in}, dockNow, time.Minute, defaultStaleAfter, false, true, 0, true)).Loops[0]
 	if row.Waiting == nil || row.Waiting.Kind != "unknown" || row.Waiting.By != "unknown" || !row.Waiting.AtLeast || row.Waiting.Since == nil || !row.Waiting.Since.Equal(since) || row.Reason != "It is held for a person." {
 		t.Errorf("older than history: %+v %+v", row, row.Waiting)
 	}
-	// A provider usage limit waited out.
 	reset := dockNow.Add(5 * time.Hour)
 	in = dockEvidence{controls: &clientControls{Enabled: true}, status: func(st *statusOut) {
 		st.LimitWait = limitWaitStatus{State: "reported", ResetsAt: &reset, DetectedAt: &since}
@@ -2150,15 +1944,11 @@ func TestDockWaitingSaysWhatAndWho(t *testing.T) {
 	if l.State != "waiting_on_limit" || l.Waiting == nil || l.Waiting.Kind != "limit" || l.Waiting.By != "check" || l.Waiting.Since == nil || !l.Waiting.Since.Equal(since) {
 		t.Errorf("limit wait: %s %+v", l.State, l.Waiting)
 	}
-	// A retired loop's own note asks to stop it: the advice never says only
-	// to resume.
 	if !strings.Contains(dockHoldAdviceNote, "or stop it") {
 		t.Errorf("advice %q", dockHoldAdviceNote)
 	}
 }
 
-// The reason a row carries is fixed words: an overdue loop's need names its
-// scheduler (a BB automation's ID), which never reaches panel list.
 func TestDockReasonCarriesNoIdentifier(t *testing.T) {
 	last := dockNow.Add(-3 * time.Hour)
 	msg := "no check has run for 3h (checks normally run every 10m): the computer may have slept, or the BB automation that runs this loop (auto_EXAMPLE123SECRET) may have disabled itself"
@@ -2176,16 +1966,12 @@ func TestDockReasonCarriesNoIdentifier(t *testing.T) {
 	if w := r.Loops[0].Waiting; w == nil || strings.Contains(w.Reason, "auto_EXAMPLE123SECRET") {
 		t.Errorf("report waiting: %+v", w)
 	}
-	// An unreadable control record is its own kind, not stopped checks.
 	r = buildDockReport([]dockInput{dockEvidence{}.input()}, dockNow, time.Minute, defaultStaleAfter, false, true, 0, true)
 	if w := r.Loops[0].Waiting; w == nil || w.Kind != "unreadable" || w.By != "unknown" {
 		t.Errorf("unreadable: %+v", w)
 	}
 }
 
-// A loop is shown as supervising only while nothing says its supervisor is
-// gone: a daemon recorded for it that does not answer is said, whatever its
-// last check's age. A row that waits on nothing carries no waiting record.
 func TestDockSupervisingNeedsASupervisor(t *testing.T) {
 	on := &clientControls{Enabled: true}
 	for state, want := range map[string][2]string{
@@ -2205,8 +1991,6 @@ func TestDockSupervisingNeedsASupervisor(t *testing.T) {
 			t.Errorf("%s: row %+v", state, row)
 		}
 	}
-	// An unavailable daemon also takes precedence over an admission deferral
-	// record left from its last check.
 	unavailAdm := dockEvidence{controls: on, status: func(s *statusOut) {
 		s.Admission = &state.Deferral{Since: dockNow.Add(-20 * time.Minute), CheckedAt: dockNow, Level: "overloaded", DeferAt: "high",
 			Reason: "deferred: this computer is overloaded (load 150.0 on 18 cores, 8.3 per core); new work waits until the load is below high"}
@@ -2225,11 +2009,6 @@ func TestDockSupervisingNeedsASupervisor(t *testing.T) {
 	}
 }
 
-// Expired usage limits (where every recorded window has ended, an undated limit
-// is older than a week, or an inactive loop left no future reset) are treated
-// as historical: they do not count in "at a limit or not ready", do not get
-// red limit banners, and do not sort ahead of healthy routes, while active limits
-// with a future reset (or recent undated limit on a supervising loop) still do.
 func TestDockRoutesExpiredUsageLimitsAreHistorical(t *testing.T) {
 	say := func(x dockText) string { return x.render(dockNow) }
 	oldProbeAt := dockNow.Add(-11 * 24 * time.Hour)
@@ -2284,15 +2063,10 @@ func TestDockRoutesExpiredUsageLimitsAreHistorical(t *testing.T) {
 	on := &clientControls{Enabled: true}
 	stopped := &clientControls{Enabled: true, Stop: true}
 
-	// Route 1: primary ready (with a healthy probe)
 	rPrimary := candWith(state.Primary, "claude-haiku-5-5")
-	// Route 2: claude-fable-5-2 (11d old departed limit without ResetsAt, 11d old rate_limit probe + ended window)
 	rExpiredBoth := candWith("expired-both", "claude-fable-5-2")
-	// Route 3: claude-opus-5-5 (11d old rate_limit probe + ended window, no departure)
 	rExpiredProbe := candWith("expired-probe", "claude-opus-5-5")
-	// Route 4: stopped loop's undated departure & rate_limit probe from 2h ago (> staleAfter)
 	rStopped := candWith("stopped-route", "claude-sonnet-stopped")
-	// Route 5: genuinely active rate-limit route (20 min ago, resets in +3h)
 	rActive := candWith("active-limit", "claude-sonnet-active")
 
 	move := func(at time.Time, from, to string) timelineEntry {
@@ -2310,8 +2084,6 @@ func TestDockRoutesExpiredUsageLimitsAreHistorical(t *testing.T) {
 		}
 	}
 
-	// Active supervising loop that left rExpiredBoth (Primary) 11 days ago (no PrimaryResetsAt)
-	// onto rActive, plus has rExpiredProbe in its chain.
 	inHist := makeLoop("keepgoing-agents-chat", on, rExpiredBoth, rActive, rExpiredProbe, rActive,
 		[]candidateRow{
 			{
@@ -2341,7 +2113,6 @@ func TestDockRoutesExpiredUsageLimitsAreHistorical(t *testing.T) {
 		time.Time{}, oldProbeAt,
 	)
 
-	// Stopped loop whose fallback hit rate_limit 2h ago (> defaultStaleAfter=30m) with no usage reading
 	stoppedAt := dockNow.Add(-2 * time.Hour)
 	inStopped := makeLoop("stopped-loop", stopped, rStopped, rActive, rStopped, rActive,
 		[]candidateRow{
@@ -2351,8 +2122,6 @@ func TestDockRoutesExpiredUsageLimitsAreHistorical(t *testing.T) {
 		time.Time{}, stoppedAt,
 	)
 
-	// Supervising loop with an ACTIVE limit on rActive (tested 20m ago, resets in +3h)
-	// and also an old 11d fallback probe + ended window for rExpiredBoth.
 	inActive := makeLoop("live-loop", on, rPrimary, rPrimary, rActive, rExpiredBoth,
 		[]candidateRow{
 			{ID: rActive.ID, Healthy: false, Last: &probe.Result{At: recentProbeAt, OK: false, ErrorClass: "rate_limit"},
@@ -2382,7 +2151,6 @@ func TestDockRoutesExpiredUsageLimitsAreHistorical(t *testing.T) {
 		byModel[r.Model] = r
 	}
 
-	// Only rActive should be in trouble and listed first!
 	if rep.RoutesSummary.Trouble != 1 || rep.RoutesSummary.Problem != "1 at a limit or not ready, listed first" {
 		t.Fatalf("routes summary: %+v", rep.RoutesSummary)
 	}
@@ -2390,7 +2158,6 @@ func TestDockRoutesExpiredUsageLimitsAreHistorical(t *testing.T) {
 		t.Fatalf("first route: %s attention=%q (want active limit first)", rep.Routes[0].Model, rep.Routes[0].Attention)
 	}
 
-	// Expired limit routes must not carry Attention, not_ready, or red limit notes.
 	for _, model := range []string{"claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-stopped"} {
 		r, ok := byModel[model]
 		if !ok {
@@ -2412,16 +2179,12 @@ func TestDockRoutesExpiredUsageLimitsAreHistorical(t *testing.T) {
 		t.Errorf("claude-fable-5-2 phrase = %q, want window-ended explanation", byModel["claude-fable-5-2"].Phrase)
 	}
 
-	// Active limit still counts, highlights in red (Attention=="limit"), and keeps UsedUp note.
 	act := byModel["claude-sonnet-active"]
 	if act.Attention != "limit" || act.Readiness != "not_ready" || len(act.Notes) == 0 || act.Notes[0].Tone != "limit" {
 		t.Errorf("active limit route degraded: %+v", act)
 	}
 }
 
-// A rate_limit probe with no ended usage window still expires once older than a
-// week (rolling quota lifetime), whereas a recent undated rate_limit probe on an
-// active loop remains not_ready.
 func TestDockRateLimitProbeExpiryWithoutUsageWindow(t *testing.T) {
 	c := config.Candidate{
 		ID: "fallback-a",

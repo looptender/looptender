@@ -55,8 +55,6 @@ func TestCortexSkillsLinksAndUniqueFiles(t *testing.T) {
 			t.Fatal("missing", code, codes)
 		}
 	}
-	// Changing an outside target from absent to present must not change its
-	// classification: the scanner has no authorization to establish brokenness.
 	skillsWrite(t, filepath.Join(base, "unselected-absent/SKILL.md"), "outside-private-body")
 	roots, obs = scanCortexSkills(skillRoots(b))
 	r = cortexskills.Build(roots, obs, true)

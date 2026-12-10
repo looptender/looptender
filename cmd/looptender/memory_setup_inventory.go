@@ -1,7 +1,5 @@
 package main
 
-// Default setup is a config-only observation. Explicit direct-only upgrade may
-// replace one private config; neither operation invokes Python or grants runtime authority.
 import (
 	"context"
 	"encoding/json"
@@ -38,7 +36,6 @@ func memorySetupDependencies() memorySetupDeps {
 
 func memorySetupCommand(e env, args []string, deps memorySetupDeps) int {
 	fs := flag.NewFlagSet("memory setup", flag.ContinueOnError)
-	// flag's default diagnostics echo values, including private paths.
 	fs.SetOutput(io.Discard)
 	source := fs.String("source-root", "", "explicit trusted development resources")
 	private := fs.Bool("private", false, "include allowlisted private observation metadata")
@@ -99,7 +96,6 @@ func memorySetupCommand(e env, args []string, deps memorySetupDeps) int {
 	return memorySetupInventory(e, *source, dirs, selectionErr, configs, *standard, *private, *budget, selection, deps, selected)
 }
 
-// Retained internal selection seam; all acquisition goes through the same v2 adapter.
 func memorySetupSelected(e env, source string, dirs []string, selectionErr error, configs []string, private bool, budget int, selection string) int {
 	deps := memorySetupDependencies()
 	home, err := deps.configHome()
@@ -122,12 +118,10 @@ func memorySetupRequest(dirs, configs []string, standard, selection string) memo
 
 func memorySetupInventory(e env, source string, dirs []string, selectionErr error, configs []string, standard string, private bool, budget int, selection string, deps memorySetupDeps, selected memorySetupReferenceSelection, upgrades ...*memoryUpgradeRequest) int {
 	req := memorySetupRequest(dirs, configs, standard, selection)
-	// Metadata validation precedes directory policy reads and all acquisition.
 	if validateInventoryRequest(&req) != nil {
 		selectionErr = errMemoryInventory
 	}
 	refReq := selected.request(req)
-	// Unrepresentable selection is a whole refusal, not a shortened policy view.
 	if _, err := memorySetupReferenceSelectors(refReq); err != nil {
 		return memorySetupFailure(e, budget, "selection_unavailable")
 	}
@@ -316,7 +310,6 @@ func memorySetupFailure(e env, budget int, reason string) int {
 func memorySetupWrite(e env, report memorySetupReport, budget int) int {
 	raw, err := json.Marshal(report)
 	if err != nil || budget < 1 || budget > memoryMax || len(raw)+1 > budget {
-		// Fixed whole-result refusal, never a prefix or an unbounded v1 envelope.
 		raw, _ = json.Marshal(memorySetupEnvelope(nil, memoryInventoryRequest{}, false, "not_assessed", "output_unavailable"))
 		if budget < 1 || budget > memoryMax || len(raw)+1 > budget {
 			memorySetupDiagnostic(e)
@@ -331,8 +324,6 @@ func memorySetupWrite(e env, report memorySetupReport, budget int) int {
 	return exitFailed
 }
 
-// Upgrade output remains one whole write. A delivery failure after publication
-// is unresolved to the operator; it must never restart the transaction.
 func memoryUpgradeWrite(e env, report memorySetupReport, budget int, ok bool) int {
 	raw, err := json.Marshal(report)
 	if err != nil || budget < 1 || budget > memoryMax || len(raw)+1 > budget {
