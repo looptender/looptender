@@ -485,9 +485,10 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     and the sign-in check then runs once. No login, credential read or model
     request. Later Claude Code updates are followed through the launcher.
   - `{"action": "keep_usage_updated", "account": "<handle>"}` — strictly local
-    person-only; the panel's **Keep usage updated…** grant for this
+    person-only; the panel's **Poll usage…** grant for this
     selection. It also restarts updates that stopped after failed reads,
-    unless the stop is one that cannot heal; then it is not offered.
+    unless the stop is one that cannot heal; then it is not offered. Any
+    usage read for the account that works clears a stop of either kind.
   - `{"action": "check_sign_in", "account": "<handle>"}` — strictly local
     person-only; runs the provider's own status command once (the panel's
     check), recording whether it reports a login.

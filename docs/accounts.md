@@ -1522,20 +1522,28 @@ time of its own and the card keeps saying so.
 **When a read fails.** The earlier reading keeps its own time and the card shows the
 failure with its reason; a failed read is never shown as zero. The next try waits 30
 minutes, then an hour. After six failures in a row, or at once for a failure that
-waiting cannot change (the selected program is not one the reader accepts, its reply is
-not understood, the account has no subscription windows), default updates **stop** for
-that account and the card says so with the reason (label "Updates stopped after failed
-reads", never "selection changed"). They start again when a person chooses
-**Keep usage updated…** (or `--enable`), or when the selection or its program changes.
+waiting cannot change (the selected program is not one the reader accepts, the reply
+has no subscription windows this looptender knows), default updates **stop** for that
+account and the card says so (label "Updates stopped after failed reads", never
+"selection changed"; the reason code stays in the structured `reason` field, not in the
+text). They start again when a person chooses **Poll usage…** (or `--enable`),
+when the selection or its program changes, or after any usage read for that account
+that works: a read a person starts from the panel, Studio or `looptender accounts usage --id`
+clears the stop at once, so the card never says updates stopped next to a reading
+seconds old.
 After a failure that waiting can change (a timeout, a status the provider did not give,
-too many failures in a row), they also start again on their own: six hours after the
+a reply the reader did not understand, too many failures in a row), they also start
+again on their own: six hours after the
 stop, one more read is tried by default. That read is the retry's whole budget: if it
 fails, updates stop again at once for another six hours; if it works, the stop is
 cleared and reads go on every 15 minutes. So an account stopped by a night without
 network recovers by itself, at no more than four reads a day while the failures last.
-A failure that waiting cannot change (the program is not one the reader accepts, its
-reply is not understood, the account has no subscription windows) is not retried by
-waiting. Provider text is discarded by the readers, so a provider's refusal cannot be
+A failure that waiting cannot change (the program is not one the reader accepts, the
+reply has no subscription windows this looptender knows) is not retried by waiting. A
+reply the reader did not understand is not in that group: a provider's answer can take
+a shape for a while that an older reader rejects (an Antigravity `/usage` bucket with an
+empty reset time once its window is untouched did this), and after looptender is updated
+the next read must be allowed to show it works. Provider text is discarded by the readers, so a provider's refusal cannot be
 told from another failed status read; that is why the rule is a budget, and why no
 failure of any kind is retried without a bound.
 
@@ -1555,7 +1563,7 @@ looptender accounts usage-polling [--json]           # the setting, and the auto
 ```
 
 In the panel, **Pause usage updates…** on a card turns that account off and it stays
-off; **Keep usage updated…** turns it on again. Turning the device setting off revokes
+off; **Poll usage…** turns it on again. Turning the device setting off revokes
 every default grant at once and leaves grants a person made. The device setting has no
 control in the panel yet.
 

@@ -4751,7 +4751,7 @@
     } else if (changesOn() && state.server.accountUsageUpdating) {
       var authorized = u && ["enabled", "waiting", "backoff", "paused", "default_pending", "stopped"].indexOf(u.state) >= 0;
       var noReader = u && u.state === "off" && USAGE_NO_FREE_READER.indexOf(u.reason) >= 0;
-      if (!noReader) box.appendChild(button(authorized ? "Pause usage updates…" : "Keep usage updated…", "usage-update-" + c.id, "", function () { accountUsageRequest(c, !authorized, false); }));
+      if (!noReader) box.appendChild(button(authorized ? "Pause usage updates…" : "Poll usage…", "usage-update-" + c.id, "", function () { accountUsageRequest(c, !authorized, false); }));
       if (u && (u.state === "paused" || u.state === "stopped")) box.appendChild(button("Review and enable again…", "usage-update-review-" + c.id, "", function () { accountUsageRequest(c, true, false); }));
     }
     return box;
@@ -5140,7 +5140,7 @@
     helpFold.open = !!state.acctHelpOpen;
     helpFold.appendChild(el("summary", "acct-help-summary", "How checks, quotas, and recorded usage work"));
     var helpBody = el("div", "acct-help-body");
-    helpBody.appendChild(el("p", "sub", "Read now reloads saved evidence. Keep usage updated authorizes a running menu, panel, or dock process to fetch usage in the background. Check login now checks login and plan; manual quota retrieval has its own review and calls no model."));
+    helpBody.appendChild(el("p", "sub", "Read now reloads saved evidence. Poll usage authorizes a running menu, panel, or dock process to fetch usage in the background. Check login now checks login and plan; manual quota retrieval has its own review and calls no model."));
     helpBody.appendChild(el("p", "sub", "Countdown labels update every 15 seconds; a passed reset needs a new reading to confirm availability. View recorded usage shows configured route readings rather than live probes. Login and plan reports do not verify quota, model access, or continuing availability."));
     helpFold.appendChild(helpBody);
     helpFold.addEventListener("toggle", function () { if (helpFold.isConnected) state.acctHelpOpen = helpFold.open; });

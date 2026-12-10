@@ -7,7 +7,7 @@
       {
         "usageUpdating": {
           "state": "off",
-          "text": "Keep usage updated: off"
+          "text": "Poll usage: off"
         },
         "quota": {
           "summary": {
@@ -101,7 +101,7 @@
       {
         "usageUpdating": {
           "state": "off",
-          "text": "Keep usage updated: off"
+          "text": "Poll usage: off"
         },
         "quota": {
           "summary": {
@@ -195,7 +195,7 @@
       {
         "usageUpdating": {
           "state": "off",
-          "text": "Keep usage updated: off"
+          "text": "Poll usage: off"
         },
         "quota": {
           "summary": {
@@ -249,7 +249,7 @@
       {
         "usageUpdating": {
           "state": "off",
-          "text": "Keep usage updated: off"
+          "text": "Poll usage: off"
         },
         "quota": {
           "summary": {
