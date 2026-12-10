@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -121,6 +122,13 @@ func runSuperviseAntigravityStandIn() {
 					}
 				}
 				return
+			case "prompt_error":
+				writeFrame(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      msg.ID,
+					"error":   map[string]any{"code": -32603, "message": "fictional quota exhausted"},
+				})
+				return
 			case "refusal_prose":
 				_, _ = os.Stderr.WriteString("rate limit 429 quota exceeded retry after 60s\n")
 				writeFrame(map[string]any{
@@ -143,6 +151,7 @@ type agySuperviseWorld struct {
 	fixtureDir string
 	targetDir  string
 	workDir    string
+	usage      []runner.AntigravityUsageBucket
 }
 
 func newAGYSuperviseWorld(t *testing.T, withFallback bool) *agySuperviseWorld {
@@ -180,6 +189,11 @@ func (a *agySuperviseWorld) setMode(t *testing.T, mode string) {
 
 func (a *agySuperviseWorld) newRunner(t *testing.T) *runner.Antigravity {
 	t.Helper()
+	return a.runnerAt(t, a.targetDir)
+}
+
+func (a *agySuperviseWorld) runnerAt(t *testing.T, targetDir string) *runner.Antigravity {
+	t.Helper()
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -196,7 +210,13 @@ func (a *agySuperviseWorld) newRunner(t *testing.T) *runner.Antigravity {
 			"KEEPGOING_SUPERVISE_AGY_DIR":    a.fixtureDir,
 			"GORACE":                         "atexit_sleep_ms=0",
 		},
-	}, a.targetDir)
+		ReadUsage: func(context.Context) ([]runner.AntigravityUsageBucket, error) {
+			if a.usage == nil {
+				return nil, errors.New("fictional usage reading unavailable")
+			}
+			return a.usage, nil
+		},
+	}, targetDir)
 }
 
 func (a *agySuperviseWorld) tick(t *testing.T, at time.Time) (Result, error) {
@@ -395,5 +415,92 @@ func TestAntigravityRunnerSuperviseOwnedStop(t *testing.T) {
 	obs := w.waitNotRunning(t)
 	if obs.State == decide.Active {
 		t.Fatalf("expected runner stopped, got %+v", obs)
+	}
+}
+
+func TestAntigravityPrimaryHandsOffAtAProvenLimit(t *testing.T) {
+	w := newAGYSuperviseWorld(t, true)
+	w.probeOK["claude-other"], w.probeOK["codex-main"] = true, true
+	reset := time.Now().Add(3 * time.Hour).UTC().Truncate(time.Second)
+	w.usage = []runner.AntigravityUsageBucket{{ID: "gemini-5h", Remaining: 0, ResetsAt: reset}, {ID: "gemini-weekly", Remaining: 0.5, ResetsAt: reset.Add(24 * time.Hour)}}
+	w.setMode(t, "prompt_error")
+	at := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	if res, err := w.tick(t, at); err != nil || res.Action != string(decide.Wake) {
+		t.Fatalf("tick 1: %+v %v", res, err)
+	}
+	if obs := w.waitNotRunning(t); obs.ErrorClass != decide.ErrRateLimit || !obs.ResetsAt.Equal(reset) {
+		t.Fatalf("limit not proven: %+v", obs)
+	}
+	res, err := w.tick(t, at.Add(10*time.Minute))
+	if err != nil || res.Action != string(decide.Handoff) || res.Target != "claude-other" {
+		t.Fatalf("tick 2: %+v %v", res, err)
+	}
+	if fb := w.adapters["claude-other"]; fb == nil || len(fb.sent) != 1 {
+		t.Fatalf("fallback did not receive the brief: %+v", fb)
+	}
+}
+
+func TestAntigravityPrimaryWithRoomDoesNotHandOff(t *testing.T) {
+	w := newAGYSuperviseWorld(t, true)
+	w.probeOK["claude-other"], w.probeOK["codex-main"] = true, true
+	w.usage = []runner.AntigravityUsageBucket{{ID: "gemini-5h", Remaining: 0.3, ResetsAt: time.Now().Add(time.Hour)}, {ID: "3p-5h", Remaining: 0, ResetsAt: time.Now().Add(time.Hour)}}
+	w.setMode(t, "prompt_error")
+	at := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	if _, err := w.tick(t, at); err != nil {
+		t.Fatal(err)
+	}
+	if obs := w.waitNotRunning(t); obs.ErrorClass != decide.ErrUnknown {
+		t.Fatalf("a spent window of another family proved a limit: %+v", obs)
+	}
+	res, err := w.tick(t, at.Add(10*time.Minute))
+	if err != nil || res.Action == string(decide.Handoff) || res.Target != "primary" {
+		t.Fatalf("unknown error moved the work: %+v %v", res, err)
+	}
+	w.waitNotRunning(t)
+}
+
+func TestAntigravityCandidateTakesOverInANewConversation(t *testing.T) {
+	w := newAGYSuperviseWorld(t, true)
+	w.setMode(t, "ok")
+	candidate := config.Candidate{ID: "antigravity-example", Probe: config.Probe{Kind: "antigravity"}}
+	candidate.Agent = config.Agent{Adapter: "antigravity", Provider: "antigravity", Group: "antigravity", Antigravity: &config.Antigravity{CLI: "agy", Workdir: w.workDir, Model: "gemini-4-carbon"}}
+	w.cfg.FallbackSet.Redundancy.MinHealthy = 1
+	w.cfg.FallbackSet.Candidates = []config.Candidate{candidate}
+	w.probeOK["antigravity-example"] = true
+	w.primary(limited)
+	candidateDir := filepath.Join(w.dir, "targets", "antigravity-example")
+	opts := w.opts(t0)
+	opts.NewAdapter = func(ag config.Agent, stateDir, target string) (adapter.Adapter, error) {
+		if target == "antigravity-example" {
+			return w.runnerAt(t, candidateDir), nil
+		}
+		return w.world.opts(t0).NewAdapter(ag, stateDir, target)
+	}
+	res, err := Tick(context.Background(), w.cfg, opts)
+	if err != nil || res.Action != string(decide.Handoff) || res.Target != "antigravity-example" {
+		t.Fatalf("handoff: %+v %v", res, err)
+	}
+	t.Cleanup(func() { _ = w.runnerAt(t, candidateDir).Stop(context.Background()) })
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		obs, err := w.runnerAt(t, candidateDir).Observe(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if obs.State == decide.Idle {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("candidate turn did not return: %+v", obs)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	var ops []string
+	for _, e := range w.readLog(t) {
+		op, _ := e["op"].(string)
+		ops = append(ops, op)
+	}
+	if got := strings.Join(ops, ","); got != "session/new,session/prompt" {
+		t.Fatalf("ops=%q, want a new conversation with the brief", got)
 	}
 }

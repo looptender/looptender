@@ -1,6 +1,6 @@
 # Antigravity integration
 
-**Standalone adapter (released in v0.3.0).** `adapter: antigravity` runs `agy acp --stdio` through the detached ACP runner (`runner.Antigravity`) with checkpointed prompt reservations, exact `session/resume`, owned process-tree stops, and durable `DeferredInteraction` holds on permission requests. `init --agent antigravity` creates a disabled loop. In unreleased source it also sets the route's [model and effort](#model-and-effort) exactly, refuses Opus, and tells a [usage limit](#usage-limits) from other failures with the model-free `/usage` reading. It is still primary-only: fallbacks and switch-back are designed in [Antigravity in route lists](design/antigravity-routes.md) and not yet built. Timing probes and IDE-chat attachment remain unavailable. One Antigravity login per device: `agy` offers no way to choose a login per launch.
+**Standalone adapter (released in v0.3.0).** `adapter: antigravity` runs `agy acp --stdio` through the detached ACP runner (`runner.Antigravity`) with checkpointed prompt reservations, exact `session/resume`, owned process-tree stops, and durable `DeferredInteraction` holds on permission requests. `init --agent antigravity` creates a disabled loop. In unreleased source it also sets the route's [model and effort](#model-and-effort) exactly, refuses Opus, and tells a [usage limit](#usage-limits) from other failures with the model-free `/usage` reading. It can hand off to [fallbacks](fallbacks.md) at a proven limit, be switched back to with a model-free probe, and be a fallback candidate itself; see [Antigravity in route lists](design/antigravity-routes.md). Timing probes, `switch_at` and IDE-chat attachment remain unavailable. One Antigravity login per device: `agy` offers no way to choose a login per launch.
 
 **Live CLI evidence (`agy 1.5.13`, macOS arm64):** `agy --version`, `agy acp --stdio` `initialize` (`sessionCapabilities.resume: {}`), a two-turn scratch-dir `session/new` → `session/resume` check (`stopReason: "end_turn"`, exit `0`), and `agy --print /usage --mode plan --output-format json` were verified on macOS arm64. The installed macOS two-turn/resume/stop walkthrough is recorded below; live permission holds and manual same-session report completion were also verified; unattended permission recovery and installed Linux/Windows checks remain open; see [Installed testing and debugging](#installed-testing-and-debugging).
 
@@ -66,13 +66,13 @@ An adapter that reads these records reports `DeferredInteraction` while the evid
 
 Adoption is what separates an explicit resume from an automatic restart. While the hold stands, restarts neither observe nor send. If the supervisor fails after saving the hold but before adopting it, the evidence raises the hold once more after the operator resumes; the cost is a second resume, never a lost hold or a send. Once adopted, a resume is not held again by the same evidence. Resuming approves nothing and does not make the cancelled turn eligible to continue. Stop and pause are handled first and leave the evidence unadopted, so it still holds when they are lifted. A hold owned by another rule, such as pending lane input or a missing target, does not adopt it. An adoption file without the evidence it names is treated as unreadable rather than trusted.
 
-Human-input evidence is recorded once per turn. Further permission requests while the same cancelled turn drains add nothing, also after adoption and resume; a runner must keep reporting that turn as running until its worker has exited. Handoff and switch-back send to a target without consulting these records, so a future adapter must stay primary-only or check them first. A deferred interaction does not request an early daemon check; it is held on the next ordinary tick.
+Human-input evidence is recorded once per turn. Further permission requests while the same cancelled turn drains add nothing, also after adoption and resume; a runner must keep reporting that turn as running until its worker has exited. Handoff and switch-back reach an Antigravity target only through its send, which is refused while unadopted evidence stands, so a held target is never sent to. A deferred interaction does not request an early daemon check; it is held on the next ordinary tick.
 
 Permission-hold fixtures exercise the real stream exchange and saved records, with supervisor ticks testing adoption and restart behavior against a stand-in agent. The registered detached runner reports the same observation for configured primary loops. Two live macOS permission-hold and manual recovery walkthroughs are now recorded [below](#manual-recovery-of-permission-held-local-tests); unattended permission recovery remains open.
 
 ## Detached runner
 
-`runner.Antigravity` is a primary-only adapter type for one ACP conversation. YAML configuration and the adapter factory select it with `adapter: antigravity`; guided setup exposes `init --agent antigravity`. The configured executable defaults to `agy`, invoked with `acp --stdio`. Setup creates a disabled loop and does not attach to an existing IDE chat. It has no probe or fallback role yet; it reports usage limits and reset times as [Usage limits](#usage-limits) describes.
+`runner.Antigravity` is an adapter type for one ACP conversation per target. YAML configuration and the adapter factory select it with `adapter: antigravity`; guided setup exposes `init --agent antigravity`. The configured executable defaults to `agy`, invoked with `acp --stdio`. Setup creates a disabled loop and does not attach to an existing IDE chat. It reports usage limits and reset times as [Usage limits](#usage-limits) describes, and is probed as [Routes and probes](#routes-and-probes) describes.
 
 Each send starts one detached worker through the same wrapper the other runners use, and returns without waiting. The worker starts the agent in its own process group (Unix) or nested job object (Windows) with private pipes for stdin, stdout and stderr, drives one `ExchangeAntigravityACP`, and exits:
 
@@ -123,13 +123,23 @@ The ACP answer at a spent quota is not documented, so it is never read. After a 
 
 A real spent window has not been observed: the rule relies on `/usage` reporting exactly 0 left for it. AI credit overages, when the person turned them on, let a turn go on after a window is spent; a turn that succeeds is never read as a limit.
 
+## Routes and probes
+
+An Antigravity loop may have `loop.fallbacks`, `loop.routes: standard` and `loop.switch_back`, and an Antigravity agent may be a fallback candidate, provided it names `antigravity.model`: the model's family decides which quota windows count. A route in the person's order moves on only at a limit proven as [Usage limits](#usage-limits) describes, under the ordinary [handoff](fallbacks.md#handoff) rules, caps and holds.
+
+The probe kind `antigravity` (the default for `provider: antigravity`) sends nothing to the model and creates no conversation. It runs `agy login --status` (exit 1 is an `auth` failure), checks that `agy models` lists the model (with the configured effort, when the model has effort levels), and reads `/usage`: a spent window of the model's family fails the probe as `rate_limit` with its reset; no reading, or no window for the family, fails it as `unknown`. It does not prove the model answers; a takeover that then fails is handled as any [rejected takeover](operations.md#rejected-takeover-briefs). An Opus model is never probed healthy.
+
+A handoff to an Antigravity candidate starts a new ACP conversation with the brief in that candidate's own target directory, and later turns resume it. A switch-back to an Antigravity primary resumes its saved conversation. Either one is refused while that target holds an unadopted permission interruption, as every send is.
+
+Guided `fallbacks add` adds Claude Code, Codex and BB fallbacks to an Antigravity primary that names its model; an Antigravity candidate is written by hand, as in [Candidates](fallbacks.md#candidates).
+
 ## Local and remote workspaces
 
 The adapter starts `agy acp --stdio` on the device running looptender, using the configured working directory and that device's provider context. A remote Antigravity project is a separate execution environment: creating it or attaching a repository does not install either CLI or attach looptender to its chat. The current adapter has no remote-project selector or existing-chat attachment operation. Verify CLI availability on the intended device before setup; do not substitute a local path for a remote workspace.
 
-## Configuration (primary-only standalone loop)
+## Configuration
 
-`adapter: antigravity` is registered as a primary-only standalone loop adapter (`fallbacks`, `switch_back`, and `timing` are rejected). `looptender` runs `agy acp --stdio` with optional `--sandbox`, `--agent`, and `--add-dir` flags, and **never** passes `--dangerously-skip-permissions`:
+`adapter: antigravity` is registered as a loop adapter and a fallback candidate adapter (`timing` and `switch_at` are rejected; `fallbacks` and `switch_back` need `antigravity.model`). `looptender` runs `agy acp --stdio` with optional `--sandbox`, `--agent`, and `--add-dir` flags, and **never** passes `--dangerously-skip-permissions`:
 
 ```yaml
 version: 1
@@ -191,7 +201,7 @@ After building and installing `looptender` from `main` (for example `go install 
 
 - Complete the remaining installed scratch-project checks (live tool permission hold + `looptender resume`) and test on Linux and Windows.
 - Resolve chat-only questions without ACP elicitation (currently indistinguishable from a returned `end_turn`) and permission rules that allow/deny without emitting a request.
-- Fallbacks and switch-back: designed in [Antigravity in route lists](design/antigravity-routes.md) with a model-free probe (`agy login --status`, `agy models`, `/usage`); not yet built. Existing graphical IDE-chat attachment remains a separate investigation.
+- Fallbacks both ways and switch-back run only against stand-in agents and CLIs; no real handoff to or from Antigravity has been observed. Existing graphical IDE-chat attachment remains a separate investigation.
 - A second Antigravity login on one device is not supported: `agy` keeps one login in the system keyring and offers no way to choose one per launch.
 
 ## Verification
@@ -210,7 +220,9 @@ After building and installing `looptender` from `main` (for example `go install 
 
 `go test -race ./internal/adapter/runner -run '^TestAntigravityACPGate(SetsModel|SkipsOptions|FailsClosed|RefusesOpus|RecordsRefusal)|^TestAntigravityFamilyLimit|^TestAntigravityRunner(ReadsUsage|SetsConfiguredModel)'` covers exact model and effort setting, the Opus refusal before any prompt, refusal recording, the family window rule and the usage lookup after a failed turn, against a stand-in ACP agent and fictional readings.
 
-`go test -race ./internal/config -run '^TestAntigravity'` and `go test -race ./internal/adapter/factory -run '^TestFactoryBuildsAntigravityRunner'` verify YAML defaults, path resolution, primary-only constraints, JSON schema definitions, and factory wiring.
+`go test ./internal/probe -run '^TestAntigravity'` runs the model-free probe against stand-in `agy` scripts (Unix only), and `go test -race ./internal/supervise -run '^TestAntigravity(PrimaryHandsOff|PrimaryWithRoom|CandidateTakesOver)'` hands off from an Antigravity primary at a proven limit, keeps it on an unproven failure, and hands off to an Antigravity candidate in a new conversation, through supervisor ticks with a stand-in ACP agent.
+
+`go test -race ./internal/config -run '^TestAntigravity'` and `go test -race ./internal/adapter/factory -run '^TestFactoryBuildsAntigravityRunner'` verify YAML defaults, path resolution, route-list and model constraints, JSON schema definitions, and factory wiring.
 
 ## Manual recovery of permission-held local tests
 

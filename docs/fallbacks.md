@@ -178,6 +178,18 @@ A BB candidate may name the same thread as the primary with a different `model`.
 
 In v0.2.0 a BB candidate may instead set `bb: {new_thread: true, ...}` and name no thread. See [hand off to a new conversation](#hand-off-to-a-new-conversation).
 
+In unreleased source a candidate may be an Antigravity session. It must name its model, which decides which quota windows count, and it is written by hand:
+
+```yaml
+candidates:
+  - id: antigravity-gemini
+    adapter: antigravity
+    provider: antigravity            # probe.kind defaults to antigravity
+    antigravity: {workdir: /private/example-project, model: gemini-4-carbon, effort: medium}
+```
+
+A takeover starts a new ACP conversation with the brief; see [Antigravity routes and probes](antigravity.md#routes-and-probes). Opus is refused. One Antigravity login per device: Antigravity routes share one subscription and, by default, the `antigravity` group, so one never hands off to another.
+
 Also in v0.2.0, a candidate may be an [agent defined in configuration](configuration.md#an-agent-defined-in-configuration) (`adapter: custom`). It needs a `probe` in its definition, or a `command` probe, and is written by hand: guided setup does not create it.
 
 ## Probes
@@ -188,9 +200,10 @@ A probe is one tiny real request: "Reply with exactly: OK", with no tools, one t
 | --- | --- | --- |
 | `claude` | `claude -p` with JSON output (`stream-json` in v0.2.0), no session persistence, restricted tools | exit 0 and the result is not an error |
 | `codex` | `codex exec --json --ephemeral` in a read-only sandbox | exit 0 and a `turn.completed` event. On failure without a recognized code, the Codex app-server's `account/rateLimits/read` decides whether it was a usage limit, and when it resets. |
+| `antigravity` | `agy login --status`, `agy models` and the `/usage` reading; nothing is sent to the model (unreleased) | signed in, the model listed, and no spent window in the model's family. A spent window fails as `rate_limit` with its reset. |
 | `command` | your `probe.command` | exit 0, unless stdout says `{"ok": false}` |
 
-The kind defaults from the provider: `claude-code` uses `claude`, and `codex` uses `codex`. Other providers need `kind: command`.
+The kind defaults from the provider: `claude-code` uses `claude`, `codex` uses `codex`, and `antigravity` uses `antigravity`. Other providers need `kind: command`. The `antigravity` probe proves the login, the model and the quota, not that the model answers.
 
 Other probe settings:
 
@@ -600,6 +613,8 @@ loop:
     early: false              # true: probe before the reported reset, to notice a limit lifted early
   probe: {model: claude-haiku-5-5}   # optional; the switch-back probe uses the primary's own model
 ```
+
+An Antigravity primary (`provider: antigravity`, with `antigravity.model`) is probed with the model-free `antigravity` probe, so its return waits until `/usage` shows room in the model's family again; see [Antigravity routes and probes](antigravity.md#routes-and-probes).
 
 Switch-back returns the loop to the **most preferred route available**: the primary, or a fallback listed before the one the loop is on. On a check it probes at most one route, the most preferred one that is due, and moves only when all of these hold:
 

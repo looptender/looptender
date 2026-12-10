@@ -1,6 +1,6 @@
 # Antigravity in route lists
 
-Status: design, 2026-12-11. The first part (model, Opus rule, limit detection) is built in the pull request that adds this note; fallbacks both ways follow in a second pull request.
+Status: design, 2026-12-11. Built in two pull requests: the model, the Opus rule and limit detection first, then fallbacks both ways.
 
 The owner asked for the best way to put Antigravity (`agy`) in a route list, to behave like the other providers: at a proven limit, the next route in the person's order, and back again when the window resets. This note records what `agy` offers, what was checked and how, and what looptender builds on it.
 
@@ -22,7 +22,7 @@ All checks ran against `agy` 1.5.28 on macOS arm64 on 2026-12-11, in throwaway d
 2. **The route names its model; Opus is refused.** `antigravity.model` and `antigravity.effort` are set with `session/set_config_option` before every prompt, and the prompt is sent only after the agent echoes the requested values. Whether or not a model is configured, the session's model is read from `configOptions`; if it is not reported, or it is an Opus model, no prompt is sent. Configuration naming Opus is refused at validation (owner rule, 2026-12-10: Antigravity's third-party quota is too small to keep a loop going).
 3. **A limit is proven only from `/usage`.** After a turn that failed without a classification, the adapter reads `agy --print /usage --mode plan --output-format json` once, exactly as `accounts usage` does. The route's model family picks the windows (`gemini-*` models use `gemini-5h` and `gemini-weekly`; `claude-*` and `gpt-*` use `3p-5h` and `3p-weekly`). A window with nothing left (`remaining_fraction` 0) and a reset in the future makes the failure a `rate_limit` that resets then (the later reset when both windows are spent). Anything else stays `unknown`, which never moves the work. The ACP error at a limit is never read; its message is prose.
 4. **A refusal is never a limit.** An ACP `stopReason` of `refusal` is recorded as `refused`, which continues in the same session with spacing and never hands off. `/usage` is not read for it.
-5. **Fallbacks both ways (second pull request).** The primary-only rule is lifted.
+5. **Fallbacks both ways.** The primary-only rule is lifted for a route that names `antigravity.model`.
    - **Antigravity first, then others.** An Antigravity route hands off at a proven limit to the next route, under the existing handoff rules, caps and holds. Switch-back probes it with a model-free probe: signed in (`agy login --status`), the model listed (`agy models`), and room in the model family's windows (`/usage`).
    - **Antigravity as a fallback.** An Antigravity candidate is probed the same way and, on a handoff, starts a new ACP conversation with the handoff brief.
    - A deferred permission hold still blocks every send to that target. A candidate with a hold is not probed healthy.
