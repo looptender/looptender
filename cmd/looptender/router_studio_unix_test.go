@@ -28,6 +28,8 @@ type fakeRouterLaunchd struct {
 	mu     sync.Mutex
 	loaded map[string]*runningCommand
 	calls  []string
+	fail   map[string]int
+	silent map[string]bool
 }
 
 func newFakeRouterLaunchd(t *testing.T, h *claudeRouterHarness) *fakeRouterLaunchd {
@@ -56,7 +58,10 @@ func newFakeRouterLaunchd(t *testing.T, h *claudeRouterHarness) *fakeRouterLaunc
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeRouterLaunchd{t: t, h: h, loaded: map[string]*runningCommand{}}
+	f := &fakeRouterLaunchd{t: t, h: h, loaded: map[string]*runningCommand{}, fail: map[string]int{}, silent: map[string]bool{}}
+	prevPause := routerBootstrapPause
+	routerBootstrapPause = time.Millisecond
+	t.Cleanup(func() { routerBootstrapPause = prevPause })
 	f.core, f.front = routerServiceIdentities("launchd", dir)
 	f.host = routerServiceHost{platform: "darwin", home: home, executable: exe, searchPath: "/usr/bin:/bin", uid: uid, run: f.run}
 	prev := routerSwitchingHost
@@ -81,6 +86,15 @@ func (f *fakeRouterLaunchd) run(_ context.Context, args ...string) (int, error) 
 		return 113, nil
 	case "bootstrap":
 		label := strings.TrimSuffix(filepath.Base(args[2]), ".plist")
+		if n := f.fail[label]; n != 0 {
+			f.fail[label] = n - 1
+			return 5, nil
+		}
+		if f.silent[label] {
+			f.loaded[label] = &runningCommand{done: make(chan int, 1), cancel: func() {}}
+			f.loaded[label].done <- 0
+			return 0, nil
+		}
 		switch label {
 		case f.core:
 			f.loaded[label] = f.h.startRouter()
@@ -384,4 +398,175 @@ func dockLineTexts(lines []dockText) []string {
 		out = append(out, string(b))
 	}
 	return out
+}
+
+type studioSwitchingRig struct {
+	h       *claudeRouterHarness
+	fake    *fakeRouterLaunchd
+	main    claudeSub
+	prepare func(bool) panelChangeReply
+	confirm func(string) panelChangeReply
+}
+
+func newStudioSwitchingRig(t *testing.T) *studioSwitchingRig {
+	t.Helper()
+	main := claudeSub{id: "0123456789abcdef0123456789abcdef", label: "main", account: "11111111-2222-4333-8444-555555555555", token: "sk-ant-oat01-fictional-main"}
+	spare := claudeSub{id: "fedcba9876543210fedcba9876543210", label: "spare", account: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", token: "sk-ant-oat01-fictional-spare"}
+	h := newClaudeRouterHarness(t, main, spare)
+	userHome := t.TempDir()
+	if err := os.Symlink(h.subs[0].dir, filepath.Join(userHome, ".claude")); err != nil {
+		t.Fatal(err)
+	}
+	fake := newFakeRouterLaunchd(t, h)
+	w, _ := newStudioWorld(t, "")
+	w.h.changes.controlsOnly = false
+	w.h.changes.caller = ""
+	w.h.changes.supervised = false
+	w.h.changes.personSession = func(string) bool { return true }
+	w.h.changes.reader.routerDir = h.routerDir
+	w.h.changes.reader.accountsDir = h.accountsDir
+	t.Setenv("HOME", userHome)
+	infoRec := w.request(http.MethodGet, studioAPIPrefix, "", nil)
+	var info studioInfo
+	if infoRec.Code != 200 || json.Unmarshal(infoRec.Body.Bytes(), &info) != nil {
+		t.Fatalf("info: %d %s", infoRec.Code, infoRec.Body)
+	}
+	withForm := func(v string) func(*http.Request) {
+		return func(r *http.Request) { r.Header.Set(panelFormHeader, v) }
+	}
+	rig := &studioSwitchingRig{h: h, fake: fake, main: h.subs[0]}
+	rig.prepare = func(enabled bool) panelChangeReply {
+		t.Helper()
+		rec := w.request(http.MethodPost, studioAccountsPrefix+"prepare", `{"action":"set_subscription_switching","enabled":`+strconv.FormatBool(enabled)+`}`, withForm(info.Form))
+		var reply panelChangeReply
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &reply) != nil {
+			t.Fatalf("prepare: %d %s", rec.Code, rec.Body)
+		}
+		return reply
+	}
+	rig.confirm = func(form string) panelChangeReply {
+		t.Helper()
+		rec := w.request(http.MethodPost, studioAccountsPrefix+"confirm", `{"action":"set_subscription_switching"}`, withForm(form))
+		var reply panelChangeReply
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &reply) != nil || reply.Result == nil {
+			t.Fatalf("confirm: %d %s", rec.Code, rec.Body)
+		}
+		return reply
+	}
+	return rig
+}
+
+func (r *studioSwitchingRig) turn(t *testing.T, on bool) panelResult {
+	t.Helper()
+	p := r.prepare(on)
+	if p.Preview == nil {
+		t.Fatalf("no preview: %+v", p.Result)
+	}
+	return *r.confirm(p.Preview.Form).Result
+}
+
+func (r *studioSwitchingRig) nothingLeft(t *testing.T) {
+	t.Helper()
+	r.fake.mu.Lock()
+	loaded := len(r.fake.loaded)
+	r.fake.mu.Unlock()
+	if loaded != 0 {
+		t.Fatalf("jobs left registered: %v", r.fake.calls)
+	}
+	if _, err := os.Stat(filepath.Join(r.h.routerDir, routerServiceRecordName)); !os.IsNotExist(err) {
+		t.Fatal("the service record was left")
+	}
+	core, front := filepath.Join(r.fake.host.home, "Library", "LaunchAgents", r.fake.core+".plist"), filepath.Join(r.fake.host.home, "Library", "LaunchAgents", r.fake.front+".plist")
+	for _, p := range []string{core, front} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Fatalf("%s was left", p)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(r.main.dir, "settings.json")); !os.IsNotExist(err) {
+		t.Fatal("a settings file was changed")
+	}
+}
+
+func TestStudioSwitchingSetupFailures(t *testing.T) {
+	t.Run("a load that keeps failing leaves nothing registered", func(t *testing.T) {
+		r := newStudioSwitchingRig(t)
+		r.fake.fail[r.fake.front] = -1
+		res := r.turn(t, true)
+		if res.Outcome != "refused" || !strings.Contains(res.Text, "nothing of it was left registered") || !strings.Contains(res.Text, "Switching stays off") {
+			t.Fatalf("%+v", res)
+		}
+		r.nothingLeft(t)
+	})
+	t.Run("a load refused once right after removal is tried again", func(t *testing.T) {
+		r := newStudioSwitchingRig(t)
+		r.fake.fail[r.fake.core] = 1
+		if res := r.turn(t, true); res.Outcome != "done" {
+			t.Fatalf("%+v", res)
+		}
+	})
+	t.Run("a service that does not answer is taken down again", func(t *testing.T) {
+		prev := routerFixWait
+		routerFixWait = 300 * time.Millisecond
+		t.Cleanup(func() { routerFixWait = prev })
+		r := newStudioSwitchingRig(t)
+		r.fake.silent[r.fake.front] = true
+		res := r.turn(t, true)
+		if res.Outcome != "refused" || !strings.Contains(res.Text, "did not answer within") || !strings.Contains(res.Text, "nothing of it was left registered") {
+			t.Fatalf("%+v", res)
+		}
+		r.nothingLeft(t)
+	})
+	t.Run("a failed repair registers the previous service again", func(t *testing.T) {
+		r := newStudioSwitchingRig(t)
+		if res := r.turn(t, true); res.Outcome != "done" {
+			t.Fatalf("on: %+v", res)
+		}
+		if res := r.turn(t, false); res.Outcome != "done" {
+			t.Fatalf("off: %+v", res)
+		}
+		before, err := os.ReadFile(filepath.Join(r.h.routerDir, routerServiceRecordName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := filepath.Join(filepath.Dir(r.fake.host.executable), "looptender-next")
+		if err := os.WriteFile(next, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		r.fake.host.executable = next
+		r.fake.fail[r.fake.front] = routerBootstrapTries
+		res := r.turn(t, true)
+		if res.Outcome != "refused" || !strings.Contains(res.Text, "the previous service was registered again") {
+			t.Fatalf("%+v", res)
+		}
+		after, err := os.ReadFile(filepath.Join(r.h.routerDir, routerServiceRecordName))
+		if err != nil || string(after) != string(before) {
+			t.Fatalf("the record was not put back: %v", err)
+		}
+		r.fake.mu.Lock()
+		loaded := r.fake.loaded[r.fake.core] != nil && r.fake.loaded[r.fake.front] != nil
+		r.fake.mu.Unlock()
+		if !loaded {
+			t.Fatalf("the previous jobs are not registered: %v", r.fake.calls)
+		}
+		if _, err := os.Stat(filepath.Join(r.main.dir, "settings.json")); !os.IsNotExist(err) {
+			t.Fatal("a settings file was changed")
+		}
+	})
+	t.Run("router on failing after the install says the service stays and switching is off", func(t *testing.T) {
+		r := newStudioSwitchingRig(t)
+		if err := os.Chmod(r.main.dir, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(r.main.dir, 0o700) })
+		res := r.turn(t, true)
+		if res.Outcome != "refused" || !strings.Contains(res.Text, "The router service is set up, but switching was not turned on") {
+			t.Fatalf("%+v", res)
+		}
+		if _, err := os.Stat(filepath.Join(r.main.dir, "settings.json")); !os.IsNotExist(err) {
+			t.Fatal("a settings file was changed")
+		}
+		if st, _ := readRouterState(r.h.routerDir); st.Enabled {
+			t.Fatal("switching was recorded as on")
+		}
+	})
 }
