@@ -1362,7 +1362,7 @@ Open the panel with controls enabled, choose Connect for the intended account, a
 
 For multiple accounts, choose **Connect another Claude account** or **Connect another Codex account**, enter a distinct label, and review the new connection. The existing selection supplies the CLI and working directory; successful sign-in adds a new entry rather than replacing that selection. Duplicate labels and the catalog limit are checked again before publication. Adding the first provider selection still uses the existing explicit catalog setup; the panel does not discover or import other credentials.
 
-If the reply is lost, **Check connection** checks the already reviewed attempt. It never repeats sign-in. **Cancel sign-in** cancels that attempt; an unknown outcome is not automatically retried. The panel can retain an unused private context after failure rather than risk deleting authentication files of uncertain state. Stopping the panel process stops its owned connection processes; closing a browser tab alone leaves the attempt running until cancellation or its deadline. Opening the native menu, reading status or refreshing the saved account list never starts sign-in.
+If the reply is lost, **Check connection** checks the already reviewed attempt. It never repeats sign-in. Starting a new reviewed sign-in for the same account cancels a sign-in that is still waiting there, so a closed tab never leaves the account locked until the earlier attempt's deadline. In Studio, closing the sign-in dialog cancels its sign-in. **Cancel sign-in** cancels that attempt; an unknown outcome is not automatically retried. The panel can retain an unused private context after failure rather than risk deleting authentication files of uncertain state. Stopping the panel process stops its owned connection processes; closing a browser tab alone leaves the attempt running until cancellation or its deadline. Opening the native menu, reading status or refreshing the saved account list never starts sign-in.
 
 Codex connection requires a supported standalone native CLI on macOS or Linux. Claude connection is limited to the inspected macOS arm64 native Claude Code artifact and Claude subscription login; Console authentication is excluded. Unsupported binaries, wrappers, platform admission and conflicting authentication overrides refuse before sign-in. The provider may require a person to finish authentication; terminal-only fallback is not silently automated. Windows connection is not enabled. The native Connect row opens the selected account through the existing panel-controls confirmation. Source and fictional tests do not establish live provider acceptance.
 
@@ -1389,8 +1389,20 @@ Connect.
 For Claude Code, a sign-in the panel or Studio starts runs with a private
 stand-in for the system `open` (and `xdg-open`) command first on its `PATH`.
 The stand-in opens nothing: it passes the address Claude Code would have opened
-to the panel through a private pipe, and the panel shows it only if it is a
-Claude authorize address that returns to `http://localhost:<port>/callback`.
+to the panel through a private pipe. The panel shows it only if it is a Claude
+authorize address that returns to `http://localhost:<port>/callback`, and only
+if `lsof` shows that port listening in the Claude Code process the panel
+started, so a sign-in can only return to that process. It accepts one address
+per attempt: a second, different write to the pipe, or anything that fails
+those checks, removes the address from view and fails the attempt with "the
+sign-in address did not come from the provider's sign-in".
+
+Limit: the pipe cannot tell who wrote to it, and another program running as
+the same user can see the pipe and write to it, or stop the Claude Code
+process. Such a program can make an attempt fail, but it cannot get a
+different address shown, because the address must return to the listener of
+the Claude Code process the panel started. A program running as your user can
+also read that process's memory or files, which no check here prevents.
 Claude Code also prints a second address meant for its paste-a-code fallback;
 the panel does not show that one, because it has no way to pass a pasted code
 back. If a future Claude Code stops using `open` from `PATH`, the browser opens

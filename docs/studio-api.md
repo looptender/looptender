@@ -506,7 +506,12 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     sign-in runs with a private stand-in for the system `open` command first on
     its `PATH`, so no browser opens by itself; the address Claude Code hands to
     that command (a validated `claude.com` or `claude.ai` authorize address
-    whose return is `http://localhost:<port>/callback`) becomes `signInURL`.
+    whose return is `http://localhost:<port>/callback`, with that port
+    listening in the started Claude Code process) becomes `signInURL`. One
+    address is accepted per attempt; another write fails the attempt with
+    `reason` `sign_in_address_rejected` and clears `signInURL`. Confirming a
+    new `reauth` for the same account cancels a waiting one (`reason`
+    `superseded`).
     Both addresses return to the local sign-in process, so they work in any
     browser or browser profile on the same computer. After a verified sign-in
     the account's sign-in is checked once and, where a model-free usage read
