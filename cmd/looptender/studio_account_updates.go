@@ -186,6 +186,8 @@ func studioStopCannotHealFix(reason string) string {
 	switch reason {
 	case "unverified_cli":
 		return "The selected program is not one the usage reader runs. Select a supported program with looptender accounts update; updates then start on their own."
+	case "isolation_unavailable":
+		return "Claude Code would not give an isolated usage read: a managed hook policy is active or unreadable for this account, or NODE_OPTIONS, NODE_PATH, BUN_OPTIONS, BUN_INSPECT, DYLD_* or LD_* is set where the menu or panel runs. Remove the cause (a managed policy belongs to whoever manages this Claude Code), then turn updates on again with looptender accounts usage-polling --id ACCOUNT_ID --enable."
 	case "no_account", "api_key", "account_type":
 		return "This login is not a subscription the usage reader can read. Sign in to a subscription with the provider's own tool for this account's directory, then select it again with looptender accounts update; updates then start on their own."
 	}
