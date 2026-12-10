@@ -1,0 +1,110 @@
+name: Warm caches
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cache-warm-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  go:
+    name: Warm the Go caches (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      actions: write
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.26.11"
+          cache: false
+      - name: Restore the Go caches saved on main
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/AppData/Local/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.26.11-
+      - name: Build every package and compile every test, plainly and under the race detector
+        shell: bash
+        run: |
+          go build ./...
+          go vet ./...
+          go test -count=1 -run '^$' ./...
+          go test -race -count=1 -run '^$' ./...
+      - name: Save the Go caches
+        id: save
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/AppData/Local/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-${{ github.run_id }}
+      - name: Delete the Go caches this one replaces
+        if: steps.save.outcome == 'success'
+        timeout-minutes: 2
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-${{ github.run_id }}
+          PREFIX: go-${{ runner.os }}-1.26.11-
+        run: |
+          saved=$(gh cache list --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key "$KEEP" --json key --jq "map(select(.key == \"$KEEP\")) | length")
+          if [ "$saved" != 1 ]; then
+            echo "The new cache $KEEP was not stored, so the older ones stay." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh cache list --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key "$PREFIX" --limit 100 --json id,key \
+            --jq ".[] | select(.key != \"$KEEP\") | .id" |
+            while read -r id; do gh cache delete "$id" --repo "$GITHUB_REPOSITORY"; done
+
+  swift:
+    name: Warm the SwiftPM cache (macos-26)
+    runs-on: macos-26
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore SwiftPM build artifacts for macOS menu
+        id: swift-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: integrations/macos/.build
+          key: ${{ runner.os }}-swift-${{ hashFiles('integrations/macos/Package.swift', 'integrations/macos/Package.resolved', 'integrations/macos/Sources/**', 'integrations/macos/Tests/**') }}
+          restore-keys: |
+            ${{ runner.os }}-swift-
+      - name: Build the macOS menu and its tests
+        if: steps.swift-cache.outputs.cache-hit != 'true'
+        run: swift build --build-tests --package-path integrations/macos
+      - name: Save SwiftPM build artifacts for macOS menu
+        if: steps.swift-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: integrations/macos/.build
+          key: ${{ steps.swift-cache.outputs.cache-primary-key }}

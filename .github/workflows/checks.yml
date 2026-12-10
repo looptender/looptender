@@ -77,7 +77,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
-          cache: "npm"
+          cache: ${{ github.event_name != 'merge_group' && 'npm' || '' }}
           cache-dependency-path: integrations/bb-plugin-keepgoing/package-lock.json
       - name: Verify embedded memory resource generation before builds
         working-directory: .
@@ -85,7 +85,18 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: "1.26.11"
-          cache: ${{ github.event_name != 'merge_group' }}
+          cache: false
+      - name: Restore the Go caches saved on main
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/AppData/Local/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.26.11-
       - name: Build CLI for plugin contract fixtures
         working-directory: .
         run: go build -o "$RUNNER_TEMP/keepgoing-plugin-test" ./cmd/looptender
@@ -130,7 +141,19 @@ jobs:
         if: steps.scope.outputs.scope != 'docs'
         with:
           go-version: "1.26.11"
-          cache: ${{ github.event_name != 'merge_group' }}
+          cache: false
+      - name: Restore the Go caches saved on main
+        if: steps.scope.outputs.scope != 'docs'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/AppData/Local/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.26.11-
       - run: go vet ./cmd/looptender
         if: steps.scope.outputs.scope != 'docs'
       - name: Verify embedded resource validation and unsupported memory boundary on Windows
@@ -217,7 +240,19 @@ jobs:
         if: steps.scope.outputs.scope != 'docs'
         with:
           go-version: "1.26.11"
-          cache: ${{ github.event_name != 'merge_group' }}
+          cache: false
+      - name: Restore the Go caches saved on main
+        if: steps.scope.outputs.scope != 'docs'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/AppData/Local/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.26.11-
       - name: Verify bounded regular-file task reads on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -race -v ./internal/textfile -count=1 -timeout=1m
@@ -301,7 +336,19 @@ jobs:
         if: steps.scope.outputs.scope != 'docs'
         with:
           go-version: "1.26.11"
-          cache: ${{ github.event_name != 'merge_group' }}
+          cache: false
+      - name: Restore the Go caches saved on main
+        if: steps.scope.outputs.scope != 'docs'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/AppData/Local/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.26.11-
       - name: Verify the snapshot package on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: go test -race -v ./internal/snapshot -count=1
@@ -375,7 +422,19 @@ jobs:
         if: steps.scope.outputs.scope != 'docs'
         with:
           go-version: "1.26.11"
-          cache: ${{ github.event_name != 'merge_group' }}
+          cache: false
+      - name: Restore the Go caches saved on main
+        if: steps.scope.outputs.scope != 'docs'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/AppData/Local/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.26.11-
       - name: Verify native headless runner lifecycle and owned cancellation
         if: steps.scope.outputs.scope != 'docs'
         run: go test -race -v ./internal/adapter/runner -count=1
@@ -440,7 +499,19 @@ jobs:
         if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'
         with:
           go-version: "1.26.11"
-          cache: ${{ github.event_name != 'merge_group' }}
+          cache: false
+      - name: Restore the Go caches saved on main
+        if: runner.os != 'macOS' && (steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04')
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/AppData/Local/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.26.11-
       - name: Run one disjoint partition of the command package, and a share of the other packages, under the race detector
         run: python3 -u scripts/ci-race.py command ${{ matrix.part }}
         if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'
@@ -515,7 +586,19 @@ jobs:
         if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'
         with:
           go-version: "1.26.11"
-          cache: ${{ runner.os != 'macOS' && github.event_name != 'merge_group' }}
+          cache: false
+      - name: Restore the Go caches saved on main
+        if: runner.os != 'macOS' && (steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04')
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/AppData/Local/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.26.11-
       - name: Check the rule that decides what a change needs
         if: runner.os == 'Linux'
         run: scripts/ci-scope-test.sh

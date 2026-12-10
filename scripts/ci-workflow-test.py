@@ -6,6 +6,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = (ROOT / '.github/workflows/checks.yml').read_text()
+WARM = (ROOT / '.github/workflows/cache-warm.yml').read_text()
 _spec = importlib.util.spec_from_file_location('ci_gate', ROOT / 'scripts/ci-gate.py')
 GATE = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(GATE)
@@ -56,31 +57,76 @@ def validate_linux_clock_qualification(text):
     assert not re.search(r'^        continue-on-error:', step, re.M), 'native Linux qualification cannot be optional'
 
 
-def validate_checks_setup_cache(text):
+GO_CACHE_RESTORE = """        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/AppData/Local/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.26.11-
+"""
+GO_CACHE_SAVE_KEY = "          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-${{ github.run_id }}\n"
+
+
+def job_steps(body):
+    return re.split(r'^      - ', body, flags=re.M)[1:]
+
+
+def validate_go_caches(text):
     jobs = re.findall(r'^  ([a-z][a-z-]*):\n(.*?)(?=^  [a-z][a-z-]*:|\Z)',
                       text.split('\njobs:\n', 1)[1], re.M | re.S)
     checks_setup = []
     for name, body in jobs:
-        for step in re.split(r'^      - ', body, flags=re.M)[1:]:
+        steps = job_steps(body)
+        for index, step in enumerate(steps):
             if not step.startswith('uses: actions/setup-go@'):
                 continue
+            assert re.findall(r'^          cache: (.*)$', step, re.M) == ['false'], f'{name} setup-go must not save its own Go cache'
+            restore = steps[index + 1] if index + 1 < len(steps) else ''
+            assert restore.startswith('name: Restore the Go caches saved on main\n'), f'{name} must restore the Go caches after setup-go'
+            assert restore.endswith(GO_CACHE_RESTORE) or restore.endswith(GO_CACHE_RESTORE + '\n'), f'{name} Go cache restore must match the saved paths and keys'
             if name == 'checks':
-                checks_setup.append(step)
-            else:
-                assert re.findall(r'^          cache: (.*)$', step, re.M) == ["${{ github.event_name != 'merge_group' }}"], f'{name} setup-go cache must be off in the merge queue'
+                checks_setup.append((step, restore))
+        assert not any('uses: actions/cache/save@' in s and 'go-build' in s for s in steps), f'{name} must not save the Go caches'
     assert len(checks_setup) == 1, 'Other checks requires one setup-go step'
-    step = checks_setup[0]
+    step, restore = checks_setup[0]
     assert step.splitlines()[0] == 'uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0', 'Other checks setup-go pin changed'
     assert re.search(r'^          go-version: "1\.26\.11"$', step, re.M), 'Other checks Go version changed'
     assert "        if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'\n" in step, 'Other checks setup condition changed'
-    inputs = re.findall(r'^          cache: (.*)$', step, re.M)
-    assert len(inputs) == 1, 'Other checks setup-go requires a single OS cache comparison'
-    cache = re.fullmatch(r"\$\{\{ runner.os (!=|==) '([^']+)' && github.event_name != 'merge_group' \}\}", inputs[0])
-    assert cache, 'Other checks setup-go requires a single OS cache comparison'
-    operator, target = cache.groups()
-    enabled = {os: os != target if operator == '!=' else os == target for os in ('macOS', 'Linux')}
-    assert enabled == {'macOS': False, 'Linux': True}, 'Other checks cache must be macOS=false Ubuntu=true'
+    assert "        if: runner.os != 'macOS' && (" in restore, 'Other checks must not restore the Go caches on macOS'
 
+
+def validate_cache_warm(warm, checks):
+    trigger = warm.split('\npermissions:', 1)[0]
+    assert 'schedule:' in trigger and 'workflow_dispatch:' in trigger, 'cache warming runs on a schedule and on request'
+    assert not re.search(r'^  (push|pull_request|merge_group):', trigger, re.M), 'cache warming must not run on code events'
+    steps = job_steps(dict(workflow_jobs(warm))['go'])
+    restores = [s for s in steps if s.startswith('name: Restore the Go caches saved on main\n')]
+    assert len(restores) == 1 and restores[0].endswith(GO_CACHE_RESTORE), 'cache warming must restore what checks restore'
+    saves = [s for s in steps if 'uses: actions/cache/save@' in s]
+    assert len(saves) == 1, 'cache warming saves once'
+    swift = job_steps(dict(workflow_jobs(warm))['swift'])
+    swift_key = re.search(r"^          key: (\$\{\{ runner.os \}\}-swift-.*)$", checks, re.M)
+    assert swift_key and any('          key: ' + swift_key[1] + '\n' in s for s in swift if 'id: swift-cache' in s), 'cache warming must build the Swift cache checks restore'
+    swift_saves = [s for s in swift if 'uses: actions/cache/save@' in s]
+    assert len(swift_saves) == 1 and re.search(r'^        continue-on-error: true$', swift_saves[0], re.M), 'a cache save cannot fail cache warming'
+    save = saves[0]
+    assert GO_CACHE_SAVE_KEY in save, 'cache warming must save under the key checks restore'
+    assert GO_CACHE_RESTORE.split('          key:')[0].split('        with:\n')[1] in save, 'cache warming must save the paths checks restore'
+    assert re.search(r'^        continue-on-error: true$', save, re.M), 'a cache save cannot fail cache warming'
+    minutes = re.search(r'^        timeout-minutes: (\d+)$', save, re.M)
+    assert minutes and int(minutes[1]) <= 10, 'the Go cache save needs its own step limit'
+    assert GO_CACHE_RESTORE in checks, 'checks must restore what cache warming saves'
+
+
+def validate_continue_on_error(text):
+    for name, body in workflow_jobs(text):
+        for step in job_steps(body):
+            if re.search(r'^        continue-on-error:', step, re.M):
+                assert 'uses: actions/cache/save@' in step, f'{name}: only a cache save step may continue on error'
 
 
 SWIFT_SAVE_CONDITION = "runner.os == 'macOS' && github.event_name != 'merge_group' && steps.swift-cache.outcome == 'success' && steps.swift-cache.outputs.cache-hit != 'true'"
@@ -104,10 +150,9 @@ def validate_swift_cache_save(text):
     assert not re.search(r'uses: actions/cache@', text), 'cache saving must be its own bounded step'
     checks = dict(workflow_jobs(text))['checks']
     steps = re.split(r'^      - ', checks, flags=re.M)[1:]
-    restores = [s for s in steps if 'uses: actions/cache/restore@' in s]
+    restores = [s for s in steps if 'uses: actions/cache/restore@' in s and 'id: swift-cache' in s]
     saves = [s for s in steps if 'uses: actions/cache/save@' in s]
     assert len(restores) == 1 and len(saves) == 1, 'Swift cache requires one restore and one save'
-    assert re.search(r'^        id: swift-cache$', restores[0], re.M), 'Swift cache restore needs its id'
     save = saves[0]
     assert '        if: ' + SWIFT_SAVE_CONDITION + '\n' in save, 'Swift cache save must skip the merge queue and a hit'
     assert re.search(r'^        continue-on-error: true$', save, re.M), 'Swift cache save cannot fail the job'
@@ -118,7 +163,8 @@ def validate_swift_cache_save(text):
 
 
 def validate(text):
-    validate_checks_setup_cache(text)
+    validate_go_caches(text)
+    validate_continue_on_error(text)
     validate_time_limit_notes(text)
     validate_swift_cache_save(text)
     validate_linux_clock_qualification(text)
@@ -197,20 +243,39 @@ class WorkflowTests(unittest.TestCase):
                 with self.assertRaises(AssertionError):
                     validate_linux_clock_qualification(WORKFLOW[:start] + changed_step + WORKFLOW[end:])
 
-    def test_other_checks_setup_cache_scope_and_mutations(self):
-        validate_checks_setup_cache(WORKFLOW)
-        cache = "          cache: ${{ runner.os != 'macOS' && github.event_name != 'merge_group' }}\n"
-        queue = "          cache: ${{ github.event_name != 'merge_group' }}\n"
+    def test_go_caches_restore_only_and_mutations(self):
+        validate_go_caches(WORKFLOW)
+        restore_key = "          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}\n"
+        macos_guard = "        if: runner.os != 'macOS' && (steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04')\n        uses: actions/cache/restore@"
         mutations = (
-            ('remove', WORKFLOW.replace(cache, '', 1), 'requires a single OS cache comparison'),
-            ('invert', WORKFLOW.replace(cache, cache.replace('!=', '==', 1), 1), 'macOS=false Ubuntu=true'),
-            ('queue-checks', WORKFLOW.replace(cache, "          cache: ${{ runner.os != 'macOS' }}\n", 1), 'requires a single OS cache comparison'),
-            ('queue-other', WORKFLOW.replace(queue, '', 1), 'must be off in the merge queue'),
-            ('queue-other-on', WORKFLOW.replace(queue, '          cache: true\n', 1), 'must be off in the merge queue'),
+            ('setup-go-saves', WORKFLOW.replace('          cache: false\n', '          cache: true\n', 1), 'must not save its own Go cache'),
+            ('no-restore', WORKFLOW.replace('      - name: Restore the Go caches saved on main\n', '      - name: Restore nothing\n', 1), 'must restore the Go caches'),
+            ('other-key', WORKFLOW.replace(restore_key, restore_key.replace('go-', 'gomod-'), 1), 'must match the saved paths and keys'),
+            ('macos', WORKFLOW[::-1].replace(macos_guard[::-1], "        if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'\n        uses: actions/cache/restore@"[::-1], 1)[::-1], 'must not restore the Go caches on macOS'),
         )
         for name, changed, reason in mutations:
             with self.subTest(mutation=name), self.assertRaisesRegex(AssertionError, reason):
-                validate_checks_setup_cache(changed)
+                validate_go_caches(changed)
+
+    def test_cache_warm_saves_what_checks_restore(self):
+        validate_cache_warm(WARM, WORKFLOW)
+        save_key = "${{ github.run_id }}"
+        for name, changed, reason in (
+                ('push', WARM.replace('  workflow_dispatch:\n', '  workflow_dispatch:\n  push:\n', 1), 'must not run on code events'),
+                ('key', WARM.replace(save_key, '${{ github.sha }}', 1), 'save under the key checks restore'),
+                ('fatal', WARM.replace('        continue-on-error: true\n', '', 1), 'cannot fail cache warming'),
+                ('unbounded', WARM.replace('        timeout-minutes: 10\n', '        timeout-minutes: 30\n', 1), 'its own step limit'),
+                ('swift-key', WARM.replace("integrations/macos/Tests/**') }}\n          restore-keys", "integrations/macos/Tests/**', 'go.sum') }}\n          restore-keys", 1), 'build the Swift cache checks restore')):
+            with self.subTest(mutation=name), self.assertRaisesRegex(AssertionError, reason):
+                validate_cache_warm(changed, WORKFLOW)
+
+    def test_only_cache_saves_continue_on_error(self):
+        validate_continue_on_error(WORKFLOW)
+        validate_continue_on_error(WARM)
+        step = "      - name: Run the takeover scenarios that need no Unix-only hook on Windows\n"
+        assert step in WORKFLOW
+        with self.assertRaisesRegex(AssertionError, 'only a cache save step may continue on error'):
+            validate_continue_on_error(WORKFLOW.replace(step, step + '        continue-on-error: true\n', 1))
 
     def test_cursor_cleanup_selection_negative_control(self):
         validate_cursor_supervisor_selection(WORKFLOW)
@@ -250,6 +315,8 @@ class WorkflowTests(unittest.TestCase):
 
     def test_current_workflow(self):
         validate(WORKFLOW)
+        validate_cache_warm(WARM, WORKFLOW)
+        validate_continue_on_error(WARM)
 
     def test_missing_conditional_or_masked_standalone_runner_fails(self):
         for name in ('ci-continuity-test.py', 'ci-continuity.py'):
