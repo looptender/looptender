@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -40,13 +42,14 @@ func TestClaudeQuotaOwnedProcess(t *testing.T) {
 			}
 			cli := filepath.Join(dir, "claude-fixture")
 			script := `#!/bin/sh
+[ "$FIXTURE_MODE" = timeout ] && sleep 0.2
 [ "$CLAUDE_CONFIG_DIR" = "$EXPECTED_HOME" ] || exit 21
 [ "$PWD" = "$EXPECTED_WORK" ] || exit 22
 [ "$BB_THREAD_ID" = thr_example_owner ] || exit 23
 printf '%s\n' "$@" > "$EXPECTED_WORK/argv"
 IFS= read -r init || exit 24
 [ "$init" = '{"request":{"hooks":{},"mcpServers":{},"subtype":"initialize"},"request_id":"quota-init","type":"control_request"}' ] || exit 25
-if [ "$FIXTURE_MODE" = timeout ]; then IFS= read -r unexpected; exit 26; fi
+if [ "$FIXTURE_MODE" = timeout ]; then : > "$EXPECTED_WORK/parked"; IFS= read -r unexpected; exit 26; fi
 if [ "$FIXTURE_MODE" = oversize ]; then i=0; while [ "$i" -lt 7000 ]; do printf '%s' 'fictional-private'; i=$((i+1)); done; exit 27; fi
 if [ "$FIXTURE_MODE" = wrong-id ]; then printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"other","response":{}}}'; IFS= read -r unexpected; exit 28; fi
 printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"quota-init","response":{"claude_code_version":"2.1.326","hooks_applied":true,"session_state":"idle"}}}'
@@ -61,18 +64,24 @@ printf '%s\n' "$unexpected" > "$EXPECTED_WORK/unexpected"
 exit 33
 `
 			testexec.Script(t, cli, script)
-			limit := time.Second
+			var ctx context.Context
+			var fired func() time.Time
 			if mode == "timeout" {
-				limit = 100 * time.Millisecond
+				ctx, fired = deadlineAfterFile(t, filepath.Join(dir, "parked"), 100*time.Millisecond)
+			} else {
+				timed, cancel := context.WithTimeout(context.Background(), time.Second)
+				defer cancel()
+				ctx = timed
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), limit)
-			defer cancel()
 			start := time.Now()
 			run := accountClaudeQuotaProcess
 			if mode == "unverified-wrapper" {
 				run = accountClaudeQuotaRead
 			}
 			raw, err := run(ctx, cli, []string{"CLAUDE_CONFIG_DIR=" + dir, "EXPECTED_HOME=" + dir, "EXPECTED_WORK=" + dir, "BB_THREAD_ID=thr_example_owner", "FIXTURE_MODE=" + mode}, dir)
+			if fired != nil {
+				start = fired()
+			}
 			if time.Since(start) > 2*time.Second {
 				t.Fatal("owned child cleanup exceeded bound")
 			}
@@ -99,6 +108,71 @@ exit 33
 				t.Fatal("child received another request or unbounded graceful shutdown")
 			}
 		})
+	}
+}
+
+type fileArmedDeadline struct {
+	context.Context
+	done  chan struct{}
+	fired atomic.Bool
+}
+
+func (c *fileArmedDeadline) Done() <-chan struct{} { return c.done }
+
+func (c *fileArmedDeadline) Err() error {
+	if c.fired.Load() {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
+func deadlineAfterFile(t *testing.T, path string, limit time.Duration) (context.Context, func() time.Time) {
+	ctx := &fileArmedDeadline{Context: context.Background(), done: make(chan struct{})}
+	stop, finished := make(chan struct{}), make(chan time.Time, 1)
+	go func() {
+		parked := false
+		giveUp := time.After(10 * time.Second)
+		for !parked {
+			if _, err := os.Stat(path); err == nil {
+				parked = true
+				break
+			}
+			select {
+			case <-stop:
+				finished <- time.Time{}
+				return
+			case <-giveUp:
+				ctx.fired.Store(true)
+				close(ctx.done)
+				finished <- time.Time{}
+				return
+			case <-time.After(5 * time.Millisecond):
+			}
+		}
+		select {
+		case <-stop:
+			finished <- time.Time{}
+		case <-time.After(limit):
+			ctx.fired.Store(true)
+			close(ctx.done)
+			finished <- time.Now()
+		}
+	}()
+	var once sync.Once
+	var at time.Time
+	collect := func() {
+		once.Do(func() {
+			close(stop)
+			at = <-finished
+		})
+	}
+	t.Cleanup(collect)
+	return ctx, func() time.Time {
+		collect()
+		if at.IsZero() {
+			t.Fatal("the fixture never reached its blocking read, so the deadline did not test one")
+		}
+		return at
 	}
 }
 
