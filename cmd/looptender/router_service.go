@@ -101,6 +101,7 @@ type routerServiceRecord struct {
 	CoreDefinition  string `json:"coreDefinition"`
 	FrontLabel      string `json:"frontLabel"`
 	FrontDefinition string `json:"frontDefinition"`
+	ExecutableStamp string `json:"executableStamp,omitempty"`
 }
 
 type routerServiceUnitStatus struct {
@@ -154,6 +155,7 @@ func newRouterServiceRecord(h routerServiceHost, dir, accountsDir string, port i
 		CoreDefinition:  filepath.Join(defDir, coreLabel+suffix),
 		FrontLabel:      frontLabel,
 		FrontDefinition: filepath.Join(defDir, frontLabel+suffix),
+		ExecutableStamp: routerExecutableStamp(h.executable),
 	}
 	return rec, validateRouterServiceRecord(h, dir, rec)
 }
@@ -877,7 +879,7 @@ type routerServiceFix struct {
 
 func (f routerServiceFix) key() string {
 	r := f.record
-	return strings.Join([]string{"service", f.need, r.Dir, r.Executable, strconv.Itoa(r.Port), r.AccountsDir, r.Upstream, strconv.FormatBool(r.TLS)}, "\x00")
+	return strings.Join([]string{"service", f.need, r.Dir, r.Executable, strconv.Itoa(r.Port), r.AccountsDir, r.Upstream, strconv.FormatBool(r.TLS), r.ExecutableStamp}, "\x00")
 }
 
 func routerServiceFixFor(ctx context.Context, h routerServiceHost, routerDir, accountsDir string, probe bool) (routerServiceFix, bool) {
@@ -915,12 +917,40 @@ func routerServiceFixFor(ctx context.Context, h routerServiceHost, routerDir, ac
 		fix.need = routerFixInstall
 	case rec.Port <= 0 || rec.Executable != h.executable || validateRouterServiceRecord(h, dir, rec) != nil:
 		fix.need = routerFixRepair
+	case rec.ExecutableStamp != "" && routerExecutableStamp(rec.Executable) != rec.ExecutableStamp:
+		fix.need = routerFixRepair
 	case probe && !routerServiceAnswers(ctx, h, rec):
 		fix.need = routerFixRepair
 	default:
 		fix.record = rec
 	}
+	if fix.need != "" {
+		if p := routerExecutableProblem(h.executable); p != "" {
+			fix.problem = p
+		}
+	}
 	return fix, true
+}
+
+func routerExecutableStamp(path string) string {
+	st, err := os.Stat(path)
+	if err != nil {
+		return ""
+	}
+	return strconv.FormatInt(st.Size(), 10) + "/" + strconv.FormatInt(st.ModTime().UnixNano(), 10)
+}
+
+func routerExecutableProblem(exe string) string {
+	inBuildCache := false
+	for _, part := range strings.Split(filepath.ToSlash(exe), "/") {
+		if strings.HasPrefix(part, "go-build") {
+			inBuildCache = true
+		}
+	}
+	if inBuildCache || serviceOutsideCheckout(filepath.Dir(exe)) != nil {
+		return "Studio is running a looptender build that is not installed (" + exe + "), and a service must not run a file that can be cleaned away. Start Studio from the installed looptender"
+	}
+	return ""
 }
 
 func routerServiceAnswers(ctx context.Context, h routerServiceHost, rec routerServiceRecord) bool {

@@ -487,6 +487,59 @@ func (r *studioSwitchingRig) nothingLeft(t *testing.T) {
 	}
 }
 
+func TestStudioSwitchingExecutable(t *testing.T) {
+	t.Run("a build in a checkout or the build cache is refused", func(t *testing.T) {
+		r := newStudioSwitchingRig(t)
+		for _, dir := range []string{filepath.Join(t.TempDir(), "checkout", "bin"), filepath.Join(t.TempDir(), "go-build1234", "b001", "exe")} {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(dir, "checkout") {
+				if err := os.Mkdir(filepath.Join(filepath.Dir(dir), ".git"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			exe := filepath.Join(dir, "looptender")
+			if err := os.WriteFile(exe, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			r.fake.host.executable = exe
+			if p := r.prepare(true); p.Result == nil || p.Result.Outcome != "refused" || !strings.Contains(p.Result.Text, "not installed") {
+				t.Fatalf("%s: %+v", exe, p.Result)
+			}
+		}
+		r.nothingLeft(t)
+	})
+	t.Run("a binary replaced at the same path is a repair", func(t *testing.T) {
+		r := newStudioSwitchingRig(t)
+		if res := r.turn(t, true); res.Outcome != "done" {
+			t.Fatalf("on: %+v", res)
+		}
+		if res := r.turn(t, false); res.Outcome != "done" {
+			t.Fatalf("off: %+v", res)
+		}
+		if sw := routerSwitchingSummary(t.Context(), r.h.routerDir, r.h.accountsDir); sw == nil || strings.Contains(sw.Text, "router service") {
+			t.Fatalf("summary before the upgrade: %+v", sw)
+		}
+		if err := os.WriteFile(r.fake.host.executable, []byte("#!/bin/sh\n# a newer fictional build\nexit 0\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if sw := routerSwitchingSummary(t.Context(), r.h.routerDir, r.h.accountsDir); sw == nil || !strings.Contains(sw.Text, "also repairs the router service") {
+			t.Fatalf("summary after the upgrade: %+v", sw)
+		}
+		p := r.prepare(true)
+		if text := strings.Join(dockLineTexts(p.Preview.Lines), " "); !strings.Contains(text, "First repairs the router service") {
+			t.Fatalf("%s", text)
+		}
+		if res := r.confirm(p.Preview.Form).Result; res.Outcome != "done" {
+			t.Fatalf("%+v", res)
+		}
+		if sw := routerSwitchingSummary(t.Context(), r.h.routerDir, r.h.accountsDir); sw == nil || !sw.On {
+			t.Fatalf("after the repair: %+v", sw)
+		}
+	})
+}
+
 func TestStudioSwitchingSetupFailures(t *testing.T) {
 	t.Run("a load that keeps failing leaves nothing registered", func(t *testing.T) {
 		r := newStudioSwitchingRig(t)
