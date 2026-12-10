@@ -478,6 +478,30 @@ says what it shows, with how old it is:
     after it starts, so later checks do not make it newer: "seen 9 h ago, in the
     environment a supervisor was started with" means exactly that. It never replaces a
     newer observation.
+- **No `CLAUDE_CONFIG_DIR` is the default directory.** A BB Claude thread with no
+  directory in its environment is on Claude Code's default, `~/.claude`. Both sources
+  record that directory, and it matches the catalog's `inherited` Claude Code entry,
+  the same rule `router on` uses. With no `inherited` entry it reads as a directory no
+  saved account names, and the suggested command adds one with `--selection inherited`.
+  A supervisor run as a service has BB's thread variables cleared, so it records
+  nothing; `route-account note` from the thread does.
+
+### In use and next, on Studio's Accounts page
+
+Studio shows, per provider, the account in use and the next one at a limit, and marks
+those two rows. Both come from structured state only:
+
+- **In use.** With subscription switching on and the router answering, the Claude Code
+  subscription the router last answered on, if within the last hour. Otherwise the
+  accounts loops are placed on by a stated route account or an observation above. With
+  neither, "unknown". Codex BB threads have no observation yet, so Codex usually reads
+  unknown.
+- **Next.** The first account of that provider in the person's order, other than the one
+  in use, whose fresh reading has room in every window. An account whose reading is used
+  up is passed over and named ("Next: Claude 2, after used-up Canterbury"); it keeps its
+  place in the order and comes back when it resets. An account without a fresh reading
+  before one with room makes next "unknown"; no account with room is "none". The order is
+  never changed.
 - **Only from that provider's own thread.** An observation is recorded only where the
   environment is a BB thread (`BB_THREAD_ID`) running Claude Code (`CLAUDECODE`).
   Nothing is inferred for another provider from it, and an unset variable is not read as

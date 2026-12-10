@@ -722,6 +722,72 @@
         "stale": {
           "type": "boolean",
           "description": "True when a saved reading is not being kept current: its automatic updates are not running, or it is older than three default update intervals (45 minutes). Show it as stale, with its age, and draw no verdict from it."
+        },
+        "use": {
+          "type": "string",
+          "enum": [
+            "in_use",
+            "next"
+          ],
+          "description": "Set on the account its provider's sessions are on now (in_use) or the one they would move to at a limit (next), from the core's structured state only. The person's order is never changed by it."
+        }
+      }
+    },
+    "providerUse": {
+      "type": "object",
+      "required": [
+        "provider",
+        "providerName",
+        "inUse",
+        "inUseBasis",
+        "nextState",
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "providerName": {
+          "type": "string"
+        },
+        "inUse": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Ids of the accounts in use; empty when unknown."
+        },
+        "inUseBasis": {
+          "type": "string",
+          "enum": [
+            "router",
+            "loops",
+            "unknown"
+          ],
+          "description": "router: the subscription the account router last answered on; loops: loops whose account is stated or observed; unknown: neither is known."
+        },
+        "next": {
+          "type": "string",
+          "description": "Id of the next account in the person's order with room."
+        },
+        "nextState": {
+          "type": "string",
+          "enum": [
+            "account",
+            "none",
+            "unknown"
+          ]
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Ids of used-up accounts passed over before next, still in their place in the order."
+        },
+        "text": {
+          "type": "string"
         }
       }
     },
@@ -859,6 +925,13 @@
                     "type": "string"
                   }
                 }
+              }
+            },
+            "providers": {
+              "type": "array",
+              "description": "Per provider: which account is in use and which is next at a limit, or unknown.",
+              "items": {
+                "$ref": "#/$defs/providerUse"
               }
             },
             "items": {

@@ -427,7 +427,13 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   subscription switching at a limit: `on`, `available` (a router service is
   recorded), `text` (what it covers and its order, what is missing to turn it
   on, or that turning it on also installs or repairs the router service) and `problems` (subscriptions the router cannot read,
-  or a router that is not answering).
+  or a router that is not answering). `accounts.providers` has one entry per
+  provider: `inUse` (account ids, empty when unknown), `inUseBasis`
+  (`router`, `loops` or `unknown`), `next` and `nextState` (`account`, `none`
+  or `unknown`), `skipped` (used-up account ids passed over, still in their
+  place) and `text`. An account in use or next carries `use` (`in_use` or
+  `next`); the order of `items` is the person's and never changes for it. See
+  [in use and next](accounts.md#in-use-and-next-on-studios-accounts-page).
 - **`POST api/v2/accounts/prepare` and `confirm`:**
   - `{"action": "set_subscription_switching", "enabled": true|false}` —
     person-only. `prepare` is refused when the core runs inside a BB thread or
