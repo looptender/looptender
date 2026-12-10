@@ -208,3 +208,55 @@ func TestStudioWorkLocalIdentifiersAndRedaction(t *testing.T) {
 		}
 	}
 }
+
+func TestStudioWorkOrdersByRecencyAndMarksQuietAndStaleLanes(t *testing.T) {
+	at := func(d time.Duration) *time.Time { v := dockNow.Add(-d); return &v }
+	listed := at(30 * time.Hour)
+	report := dockReport{ReadAt: dockNow, Loops: []dockLoop{
+		{Key: "l000000000001", Name: "example-old-live", State: "supervising", ActivityAt: at(3 * time.Hour)},
+		{Key: "l000000000002", Name: "example-paused", State: "paused", ActivityAt: at(time.Minute),
+			Children: dockChildren{CheckedAt: listed},
+			Lanes:    dockLanes{Availability: "before_hold", Lanes: []dockLane{{Number: 1, State: "failed", Phrase: "Had failed"}}}},
+		{Key: "l000000000003", Name: "example-new-live", State: "waiting_for_you", ActivityAt: at(time.Minute)},
+		{Key: "l000000000004", Name: "example-predecessor", State: "paused", ActivityAt: at(48 * time.Hour)},
+		{Key: "l000000000005", Name: "example-successor", State: "supervising", Lineage: &listLineage{Count: 1, From: "l000000000004"}},
+		{Key: "l000000000006", Name: "example-superseded", State: "off", Hold: dockHoldState{State: "superseded"}, ActivityAt: at(time.Minute)},
+		{Key: "l000000000007", Name: "example-quiet-live", State: "supervising", ActivityAt: at(25 * time.Hour),
+			Children: dockChildren{CheckedAt: at(time.Minute)},
+			Lanes:    dockLanes{Availability: "current", Lanes: []dockLane{{Number: 1, State: "working", Phrase: "Working"}}}},
+	}}
+	work := buildStudioWork(report, studioNativeLanes{read: true})
+	if work.QuietAfterSeconds != 86400 {
+		t.Errorf("quietAfterSeconds=%d", work.QuietAfterSeconds)
+	}
+	want := []struct {
+		key, group string
+		quiet      bool
+	}{
+		{"l000000000003", "live", false},
+		{"l000000000001", "live", false},
+		{"l000000000007", "live", true},
+		{"l000000000005", "live", false},
+		{"l000000000002", "paused", false},
+		{"l000000000006", "handed_off", false},
+		{"l000000000004", "handed_off", true},
+	}
+	if len(work.Items) != len(want) {
+		t.Fatalf("items: %+v", work.Items)
+	}
+	for i, w := range want {
+		it := work.Items[i]
+		if it.Loop != w.key || it.Group != w.group || it.GroupLabel != studioGroupLabels[w.group] || it.Quiet != w.quiet {
+			t.Errorf("item %d: got %s %s %q quiet=%v, want %+v", i, it.Loop, it.Group, it.GroupLabel, it.Quiet, w)
+		}
+	}
+	paused := work.Items[4].Lanes[0]
+	if !paused.Stale || !paused.Quiet || paused.LastBasis != "listed" || paused.LastAt == nil || !paused.LastAt.Equal(*listed) ||
+		!strings.Contains(paused.Reason, "before this loop was held") {
+		t.Errorf("stale lane: %+v", paused)
+	}
+	current := work.Items[2].Lanes[0]
+	if current.Stale || current.Quiet || current.LastBasis != "listed" || current.Reason != "" {
+		t.Errorf("current lane: %+v", current)
+	}
+}

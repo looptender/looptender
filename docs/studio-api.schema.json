@@ -1320,6 +1320,29 @@
         },
         "settledAt": {
           "$ref": "#/$defs/time"
+        },
+        "lastAt": {
+          "$ref": "#/$defs/time"
+        },
+        "lastBasis": {
+          "enum": [
+            "settled",
+            "started",
+            "listed"
+          ],
+          "description": "listed: the time of the check that recorded a BB lane list; Looptender holds no per-lane time for BB lanes."
+        },
+        "stale": {
+          "type": "boolean",
+          "description": "A BB lane from a list recorded before the loop was held; it may have finished or been archived since."
+        },
+        "quiet": {
+          "type": "boolean",
+          "description": "lastAt is older than work.quietAfterSeconds."
+        },
+        "reason": {
+          "type": "string",
+          "description": "A short fixed sentence for a failed, waiting, unrecognised or stale BB lane."
         }
       }
     },
@@ -1343,6 +1366,25 @@
         "omitted": {
           "type": "integer",
           "minimum": 0
+        },
+        "group": {
+          "enum": [
+            "live",
+            "paused",
+            "handed_off"
+          ],
+          "description": "handed_off: superseded or continued by another registered loop; paused: paused, stopped, off, finished or inactive; live: everything else. Items are ordered by group, then lastActiveAt newest first."
+        },
+        "groupLabel": {
+          "type": "string"
+        },
+        "lastActiveAt": {
+          "$ref": "#/$defs/time",
+          "description": "The loop's latest recorded send, handoff, move or progress; absent when none is recorded."
+        },
+        "quiet": {
+          "type": "boolean",
+          "description": "lastActiveAt is older than work.quietAfterSeconds."
         }
       }
     },
@@ -1378,6 +1420,11 @@
           "items": {
             "$ref": "#/$defs/workItem"
           }
+        },
+        "quietAfterSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Age after which an item or lane is quiet. One day."
         }
       }
     },

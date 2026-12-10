@@ -272,6 +272,25 @@ Rules:
   read and `unavailable` when the registry could not. `usage` stays
   `not_reported` and `pullRequests` stays `not_looked_up` until later schemas
   add structured figures; surfaces show a dash, never a zero.
+- **Work order and recency.** Each work item carries `group` (`live`,
+  `paused` or `handed_off`) and its `groupLabel` ("Live", "Paused", "Handed
+  off"). `handed_off` is a loop whose control record says it was superseded,
+  or that another registered loop records as continuing it (an uncancelled
+  succession); `paused` is a paused, stopped, off, finished or inactive loop;
+  everything else is `live`, including a loop waiting for a person.
+  `lastActiveAt` is the loop's latest recorded activity (a send, a handoff, a
+  move or observed progress), never a check time, and is absent when none is
+  recorded. Items are ordered by group (live, paused, handed off), then by
+  `lastActiveAt`, newest first, with unknown last. Each lane carries `lastAt`
+  and `lastBasis`: `settled` or `started` for a Looptender lane, and `listed`
+  for a BB lane, which is the time of the check that recorded the lane list,
+  because Looptender holds no per-lane time for BB lanes. A BB lane from a
+  list recorded before the loop was held is `stale: true`: it may have
+  finished, been retried or been archived since, and Looptender cannot tell
+  without a later check. A BB lane's `reason` is the same short fixed sentence
+  as in `loops[].lanes`. `quiet` is set on an item or lane whose time is older
+  than `work.quietAfterSeconds` (one day); surfaces may de-emphasise quiet rows
+  and hide stale lanes behind a filter, but never drop them from the count.
 
 ## Events
 
