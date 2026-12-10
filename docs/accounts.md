@@ -1526,7 +1526,7 @@ waiting cannot change (the selected program is not one the reader accepts, the r
 has no subscription windows this looptender knows), default updates **stop** for that
 account and the card says so (label "Updates stopped after failed reads", never
 "selection changed"; the reason code stays in the structured `reason` field, not in the
-text). They start again when a person chooses **Keep usage updated…** (or `--enable`),
+text). They start again when a person chooses **Poll usage…** (or `--enable`),
 when the selection or its program changes, or after any usage read for that account
 that works: a read a person starts from the panel, Studio or `looptender accounts usage --id`
 clears the stop at once, so the card never says updates stopped next to a reading
@@ -1563,7 +1563,7 @@ looptender accounts usage-polling [--json]           # the setting, and the auto
 ```
 
 In the panel, **Pause usage updates…** on a card turns that account off and it stays
-off; **Keep usage updated…** turns it on again. Turning the device setting off revokes
+off; **Poll usage…** turns it on again. Turning the device setting off revokes
 every default grant at once and leaves grants a person made. The device setting has no
 control in the panel yet.
 

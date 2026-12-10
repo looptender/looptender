@@ -628,7 +628,7 @@ func TestUsageDefaultCardAndMenuWording(t *testing.T) {
 	t.Run("signed in, nothing granted yet", func(t *testing.T) {
 		dir, _ := signedInFixture(t, "codex")
 		u, eligible := card(t, dir)
-		if u.State != "default_pending" || u.Text != "Keep usage updated: on by default · starts while the menu or a non-offline panel/dock is running" || !eligible {
+		if u.State != "default_pending" || u.Text != "Poll usage: on by default · starts while the menu or a non-offline panel/dock is running" || !eligible {
 			t.Fatalf("%+v eligible=%v", u, eligible)
 		}
 		if p, _ := accounts.LoadUsagePolling(dir); len(p.Entries) != 0 {
@@ -649,7 +649,7 @@ func TestUsageDefaultCardAndMenuWording(t *testing.T) {
 		if err := setAccountUsageDeviceOff(dir, true); err != nil {
 			t.Fatal(err)
 		}
-		if u, eligible := card(t, dir); u.State != "off" || u.Text != "Keep usage updated: off for this device" || eligible {
+		if u, eligible := card(t, dir); u.State != "off" || u.Text != "Poll usage: off for this device" || eligible {
 			t.Fatalf("%+v eligible=%v", u, eligible)
 		}
 	})
@@ -658,7 +658,7 @@ func TestUsageDefaultCardAndMenuWording(t *testing.T) {
 		if err := setAccountUsageOff(dir, e.ID, true); err != nil {
 			t.Fatal(err)
 		}
-		if u, eligible := card(t, dir); u.State != "off" || u.Text != "Keep usage updated: off for this account" || eligible {
+		if u, eligible := card(t, dir); u.State != "off" || u.Text != "Poll usage: off for this account" || eligible {
 			t.Fatalf("%+v eligible=%v", u, eligible)
 		}
 	})
@@ -674,7 +674,7 @@ func TestUsageDefaultCardAndMenuWording(t *testing.T) {
 		if err := accounts.UpdateUsagePolling(dir, func(f *accounts.UsagePolling) error { f.SchedulerAt = &at; return nil }); err != nil {
 			t.Fatal(err)
 		}
-		if u, eligible := card(t, dir); u.State != "enabled" || u.Text != "Keep usage updated: on by default · checks about every 15 minutes" || !eligible || u.NextAt == nil {
+		if u, eligible := card(t, dir); u.State != "enabled" || u.Text != "Poll usage: on by default · checks about every 15 minutes" || !eligible || u.NextAt == nil {
 			t.Fatalf("%+v eligible=%v", u, eligible)
 		}
 	})
@@ -1198,7 +1198,7 @@ func TestUsagePauseRecordsOffBeforeRemovingTheGrant(t *testing.T) {
 	view := accounts.Project(f, at)
 	attachAccountUsageUpdating(&view, dir, os.Environ(), at)
 	u := view.Cards[0].UsageUpdating
-	if calls != 0 || u.State != "off" || u.Text != "Keep usage updated: off for this account" || panelQuotaSummary(dockReport{Accounts: &view, ReadAt: at}).WorkerEligible {
+	if calls != 0 || u.State != "off" || u.Text != "Poll usage: off for this account" || panelQuotaSummary(dockReport{Accounts: &view, ReadAt: at}).WorkerEligible {
 		t.Fatalf("calls %d, card %+v", calls, u)
 	}
 }

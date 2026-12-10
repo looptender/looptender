@@ -87,7 +87,7 @@ func TestUsageStoppedTextIsPlain(t *testing.T) {
 func TestStudioUpdatesTextEndsAsASentence(t *testing.T) {
 	for _, c := range []struct{ in, want string }{
 		{"", ""},
-		{"Keep usage updated: off", "Keep usage updated: off."},
+		{"Poll usage: off", "Poll usage: off."},
 		{"Usage updates stopped after failed reads.", "Usage updates stopped after failed reads."},
 		{"Is it running? ", "Is it running?"},
 	} {
