@@ -14,7 +14,7 @@ SCRIPTS = Path(__file__).parent
 ARMS = ("none", "search", "due")
 lock = Lock()
 state = {"spend": 0.0, "costs": [], "stopped": None, "total": 0, "inflight": 0, "remaining": 0,
-         "finished_here": 0, "checked": False, "check": None, "holds": []}
+         "finished_here": 0, "checks": {}, "holds": []}
 
 def charged(g):
     u = g["usage"]
@@ -96,7 +96,12 @@ def run_one(task, arm, k):
             if limit:
                 dest = hold_dir(sid)
                 (E / "runs" / sid).rename(dest)
-                state["holds"].append({"sid": sid, "moved_to": str(dest), **limit})
+                hold = {"sid": sid, "moved_to": str(dest), **limit}
+                first = E / "runs" / f"{sid}.failed1"
+                if first.exists():
+                    first.rename(dest.parent / f"{dest.name}-failed1")
+                    hold["failed1_moved_to"] = str(dest.parent / f"{dest.name}-failed1")
+                state["holds"].append(hold)
                 state["stopped"] = state["stopped"] or f"usage limit in {sid}"
                 rec.update(held=True, usage_limit=limit)
             elif not infra_failure(sid):
@@ -107,14 +112,15 @@ def run_one(task, arm, k):
             rec.update(spend=round(state["spend"], 2), projection=None if proj is None else round(proj, 1))
             with open(E / "results" / "progress.jsonl", "a") as f:
                 f.write(json.dumps(rec) + "\n")
-            due = state["spend"] >= CHECK_AT or (CHECK_AFTER and state["finished_here"] >= CHECK_AFTER)
-            if due and not state["checked"] and proj is not None:
-                state["checked"] = True
-                state["check"] = {"t": rec["t"], "spend": round(state["spend"], 2), "projection": round(proj, 1),
-                                  "finished_here": state["finished_here"], "passed": proj <= CAP}
-                (E / "results" / "projection-check.json").write_text(json.dumps(state["check"]))
-                if proj > CAP and not state["stopped"]:
-                    state["stopped"] = f"projection {proj:.0f} above {CAP:.0f} at spend {state['spend']:.0f}"
+            triggers = {"spend": state["spend"] >= CHECK_AT,
+                        "sessions": bool(CHECK_AFTER) and state["finished_here"] >= CHECK_AFTER}
+            for name, hit in triggers.items():
+                if hit and name not in state["checks"] and proj is not None:
+                    state["checks"][name] = {"t": rec["t"], "spend": round(state["spend"], 2), "projection": round(proj, 1),
+                                             "finished_here": state["finished_here"], "passed": proj <= CAP}
+                    (E / "results" / "projection-check.json").write_text(json.dumps(state["checks"]))
+                    if proj > CAP and not state["stopped"]:
+                        state["stopped"] = f"projection {proj:.0f} above {CAP:.0f} at spend {state['spend']:.0f}"
         if limit:
             return sid, "held_usage_limit"
         if not infra_failure(sid):
@@ -159,7 +165,7 @@ def main():
         for f in as_completed(futs):
             print(*f.result(), flush=True)
     out = {"spend": state["spend"], "stopped": state["stopped"], "valid_sessions": len(state["costs"]),
-           "remaining": state["remaining"], "projection_check": state["check"], "holds": state["holds"]}
+           "remaining": state["remaining"], "projection_checks": state["checks"], "holds": state["holds"]}
     (E / "results" / "stop.json").write_text(json.dumps(out))
     print(json.dumps(out))
     sys.exit(3 if state["holds"] else 0)

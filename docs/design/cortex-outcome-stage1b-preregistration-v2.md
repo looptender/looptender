@@ -12,8 +12,9 @@ at the commit that adds this file.
 
 ## What happened in version 1
 
-The run started on 2026-12-07 at 07:56:53Z. The first 207 cells of the seeded
-order ran normally. At 11:50:20Z the subscription the sessions ran on reached
+The run started on 2026-12-07 at 07:56:53Z. 207 of the first 208 cells of the
+seeded order ran normally; the exception is position 206, which the limit
+cut off mid-session. At 11:50:20Z the subscription the sessions ran on reached
 its weekly usage limit, and every request after that got HTTP 429
 `usage_limit_reached`.
 
@@ -35,8 +36,11 @@ interim figures have been seen, so they are stated here:
   +15.8.
 
 That interim result is superseded by the analysis over all 558 cells below.
-Nothing in this version was chosen in response to it: version 2 changes no
-task, arm, test or threshold.
+The 207-cell analysis was not a planned interim look: version 1 has none. The
+decision to complete the run was made by the coordinator, with the owner's
+agreement, after those figures were known. Nothing in this version was chosen
+in response to them: version 2 changes no task, arm, test or threshold, and
+runs every cell that version 1 left unrun.
 
 ## Cells to run
 
@@ -66,18 +70,22 @@ the run data.
    counted and stays unrun, and its spend is still charged against the cap.
    Sessions already running finish and are graded or held on their own
    result. Once the limit resets, a restart picks up the unrun cells in the
-   same order under the same rules. Every other API error is still rerun
-   once. `scripts/test_run_all1b.py` checks both behaviours with stand-in
+   same order under the same rules. If the hold happens on a rerun, the
+   failed first attempt moves aside with it, so a restart gives the cell a
+   fresh attempt and one rerun. Every other API error is still rerun once. `scripts/test_run_all1b.py` checks both behaviours with stand-in
    session and grading scripts and no paid session.
 2. **The load wait is part of the runner.** The runner waits before starting
    each session while the one-minute load average is above 20. Version 1 ran
    with this as a logged deviation.
 3. **Projection check for the remaining cells.** Version 1's check fires at
    $350, which version 2 is not expected to reach. Version 2 adds a second
-   check after its first 30 valid sessions. The projection is:
+   check after its first 30 valid sessions. The two checks are separate:
+   each runs once when its own trigger is reached, and either one stops the
+   run if its projection is too high. The projection is:
 
    spend so far + mean cost per valid session × cells remaining × 1.10
 
+   The mean includes version 1's valid sessions as well as version 2's.
    The run stops and reports if that is above $700. The $350 check stays, and
    so does the hard cap with $15 reserved per running session.
 4. **The analysis counts valid sessions only in the cost and process

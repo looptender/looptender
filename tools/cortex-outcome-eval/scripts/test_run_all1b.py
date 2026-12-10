@@ -17,9 +17,14 @@ with open(E / "calls.log", "a+") as f:
 rd = E / "runs" / sid
 rd.mkdir(parents=True)
 kind = "ok"
-if n > int(os.environ.get("FAKE_LIMIT_AFTER", "1000000")):
+prior = n > 1 and sid in open(E / "calls.log").read().splitlines()[:-1]
+if sid in os.environ.get("FAKE_OVERLOADED_THEN_LIMIT", "").split(","):
+    kind = "limit" if prior else "overloaded"
+elif n > int(os.environ.get("FAKE_LIMIT_AFTER", "1000000")):
     kind = "limit"
-if sid in os.environ.get("FAKE_OVERLOADED", "").split(","):
+if sid in os.environ.get("FAKE_OVERLOADED", "").split(",") and not prior:
+    kind = "overloaded"
+elif sid in os.environ.get("FAKE_OVERLOADED", "").split(","):
     kind = "overloaded"
 if kind == "limit":
     ev = {"type": "result", "subtype": "success", "is_error": True, "api_error_status": 429,
@@ -31,6 +36,10 @@ else:
     ev = {"type": "result", "subtype": "success", "is_error": False}
 (rd / "session.jsonl").write_text(json.dumps({"type": "system"}) + "\n" + json.dumps(ev) + "\n")
 (rd / "kind").write_text(kind)
+cost = float(os.environ.get("FAKE_COST", "0.10"))
+if n > int(os.environ.get("FAKE_COST_LATE_AFTER", "1000000")):
+    cost = float(os.environ["FAKE_COST_LATE"])
+(rd / "cost").write_text(str(cost))
 '''
 
 FAKE_GRADE = r'''
@@ -39,7 +48,7 @@ from pathlib import Path
 E = Path(os.environ["EVAL1B_ROOT"])
 rd = E / "runs" / sys.argv[1]
 kind = (rd / "kind").read_text()
-usage = {"complete": True, "cost_usd": 0.0 if kind == "overloaded" else (0.05 if kind == "limit" else float(os.environ.get("FAKE_COST", "0.10"))),
+usage = {"complete": True, "cost_usd": 0.0 if kind == "overloaded" else (0.05 if kind == "limit" else float((rd / "cost").read_text())),
          "is_error": kind != "ok", "subtype": "success",
          "api_error_status": {"limit": 429, "overloaded": 529}.get(kind)}
 (rd / "grade.json").write_text(json.dumps({"usage": usage, "resolved": kind == "ok", "memory_ok": kind == "ok",
@@ -130,7 +139,7 @@ class RunAllUsageLimitTest(unittest.TestCase):
     def test_projection_check_after_n_sessions(self):
         r = self.run_all(EVAL1B_CHECK_AFTER="5", EVAL1B_CAP="700")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        check = json.loads((self.root / "results" / "projection-check.json").read_text())
+        check = json.loads((self.root / "results" / "projection-check.json").read_text())["sessions"]
         self.assertTrue(check["passed"])
         self.assertGreaterEqual(check["finished_here"], 5)
         self.assertAlmostEqual(check["projection"], check["spend"] + 0.10 * (CELLS - check["finished_here"]) * 1.10, places=1)
@@ -138,12 +147,40 @@ class RunAllUsageLimitTest(unittest.TestCase):
     def test_projection_check_stops_above_cap(self):
         r = self.run_all(EVAL1B_CHECK_AFTER="1", EVAL1B_CAP="60", FAKE_COST="5")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        check = json.loads((self.root / "results" / "projection-check.json").read_text())
+        check = json.loads((self.root / "results" / "projection-check.json").read_text())["sessions"]
         self.assertFalse(check["passed"])
         stop = json.loads((self.root / "results" / "stop.json").read_text())
         self.assertTrue(stop["stopped"].startswith("projection "), stop)
         self.assertLess(len(self.graded()), CELLS)
 
+
+    def test_spend_check_still_runs_after_session_check_passes(self):
+        r = self.run_all(EVAL1B_CHECK_AFTER="2", EVAL1B_CHECK_AT="25", EVAL1B_CAP="100",
+                         FAKE_COST_LATE_AFTER="2", FAKE_COST_LATE="10")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        checks = json.loads((self.root / "results" / "projection-check.json").read_text())
+        self.assertTrue(checks["sessions"]["passed"])
+        self.assertFalse(checks["spend"]["passed"])
+        self.assertGreaterEqual(checks["spend"]["spend"], 25)
+        stop = json.loads((self.root / "results" / "stop.json").read_text())
+        self.assertTrue(stop["stopped"].startswith("projection "), stop)
+        self.assertLess(len(self.graded()), CELLS)
+
+    def test_hold_on_a_rerun_moves_the_first_attempt_aside(self):
+        sid = "fixture-a-none-r1"
+        r = self.run_all(FAKE_OVERLOADED_THEN_LIMIT=sid)
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertFalse((self.root / "runs" / f"{sid}.failed1").exists())
+        self.assertFalse((self.root / "runs" / sid).exists())
+        self.assertTrue((self.root / "held" / f"{sid}.1" / "grade.json").exists())
+        self.assertTrue((self.root / "held" / f"{sid}.1-failed1" / "grade.json").exists())
+        self.assertEqual(self.failures(), [])
+        (self.root / "calls.log").unlink()
+        r = self.run_all()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(len(self.graded()), CELLS)
+        self.assertEqual(self.failures(), [])
+        self.assertEqual((self.root / "calls.log").read_text().splitlines().count(sid), 1)
 
 if __name__ == "__main__":
     unittest.main()
