@@ -200,6 +200,9 @@ func TestStudioEmbeddedInThePanelEndToEnd(t *testing.T) {
 		"snapshot":                                    "snapshot",
 		"work/" + laneKey + "/lanes/docs-page":        "laneDoc",
 		"work/" + laneKey + "/lanes/docs-page/report": "laneReport",
+		"work/" + laneKey + "/lanes/docs-page/events": "laneEventsDoc",
+		"schedules": "schedulesDoc",
+		"settings":  "settingsDoc",
 	} {
 		resp, body := get("api/v2/"+rest, nil)
 		if resp.StatusCode != http.StatusOK {

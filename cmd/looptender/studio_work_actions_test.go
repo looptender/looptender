@@ -132,6 +132,7 @@ func TestStudioWorkEventsReadStreamAndExcludedFromSnapshot(t *testing.T) {
 	if evResp.Code != http.StatusOK {
 		t.Fatalf("events %d: %s", evResp.Code, evResp.Body.String())
 	}
+	studioValidateServed(t, "laneEventsDoc", evResp.Body.Bytes())
 	var doc studioLaneEventsDoc
 	if err := json.Unmarshal(evResp.Body.Bytes(), &doc); err != nil {
 		t.Fatal(err)
