@@ -101,6 +101,29 @@ func TestStudioAccountsOfMarksStaleReadings(t *testing.T) {
 	}
 }
 
+func TestStudioKeepUpdatedOnlyForAStopThatCanHeal(t *testing.T) {
+	fc := studioFixContext{provider: "claude-code", launcherVersion: "2.1.341", launcherSupported: true}
+	for _, c := range []struct {
+		reason, action, fix string
+	}{
+		{"quota_failed", studioActionAccountKeepUpdated, ""},
+		{"timeout", studioActionAccountKeepUpdated, ""},
+		{"unverified_cli", "", "Select a supported program"},
+		{"api_key", "", "not a subscription"},
+		{"no_account", "", "not a subscription"},
+		{"unknown_windows", "", "update looptender"},
+		{"schema_unavailable", "", "update looptender"},
+	} {
+		got := studioUpdatesOf(&accounts.UsageUpdating{State: "stopped", Reason: c.reason}, accounts.Status{}, fc)
+		if got.Action != c.action || (c.fix == "" && got.Fix != "") || !strings.Contains(got.Fix, c.fix) {
+			t.Errorf("%s: %+v", c.reason, got)
+		}
+		if usageReadCannotHeal(c.reason) == (c.action == studioActionAccountKeepUpdated) {
+			t.Errorf("%s: table disagrees with usageReadCannotHeal", c.reason)
+		}
+	}
+}
+
 func TestStudioFixForMissingProgram(t *testing.T) {
 	paused := &accounts.UsageUpdating{State: "paused", Reason: "program_missing"}
 	for _, c := range []struct {
