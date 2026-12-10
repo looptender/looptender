@@ -17,9 +17,9 @@ private final class StubEvaluator: PresenceEvaluator {
 }
 
 final class PresenceTests: XCTestCase {
-    private let sampleDigest = String(repeating: "1", count: 64)
-    private let sampleNonce = String(repeating: "2", count: 64)
-    private let sampleKey = String(repeating: "3", count: 64)
+    private let sampleDigest = String(repeating: "ab", count: 32)
+    private let sampleNonce = String(repeating: "cd", count: 32)
+    private let sampleKey = String(repeating: "ef", count: 32)
 
     private func encodeRequest(
         v: Int = 1,
@@ -89,13 +89,18 @@ final class PresenceTests: XCTestCase {
             try encodeRequest(reason: "grant\nwith newline"),
             try encodeRequest(reason: "grant\u{0000}nul"),
             try encodeRequest(reason: String(repeating: "a", count: PresenceCore.maxReasonLength + 1)),
-            try encodeRequest(digest: String(repeating: "A", count: 64)),
+            try encodeRequest(digest: sampleDigest.uppercased()),
+            try encodeRequest(nonce: sampleNonce.uppercased()),
+            try encodeRequest(key: sampleKey.uppercased()),
             try encodeRequest(digest: String(repeating: "1", count: 63)),
             try encodeRequest(nonce: "not-hex"),
             try encodeRequest(key: String(repeating: "g", count: 64)),
             Data(repeating: 0x20, count: PresenceCore.maxRequestBytes + 1)
         ]
+        let valid = try encodeRequest()
+        XCTAssertNotNil(PresenceCore.decodeRequest(valid))
         for payload in badPayloads {
+            XCTAssertNotEqual(payload, valid)
             let stub = StubEvaluator(.confirmed)
             let (output, code) = PresenceCore.run(input: payload, evaluator: stub)
             XCTAssertEqual(code, PresenceCore.exitCodeInvalidRequest)

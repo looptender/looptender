@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestPresenceHelperVerification(t *testing.T) {
@@ -24,11 +25,16 @@ func TestPresenceHelperVerification(t *testing.T) {
 	if pins == nil {
 		t.Fatal("malformed pin", pin)
 	}
-	inert := presenceRequest{V: 2, Digest: exampleDigest, Nonce: exampleDigest, Key: exampleDigest, Reason: "looptender test: never shown"}
+	valid := presenceRequest{V: 1, Digest: strings.Repeat("ab", 32), Nonce: strings.Repeat("cd", 32), Key: strings.Repeat("ef", 32), Reason: "looptender test: never shown"}
+	if !helperWouldAccept(valid) {
+		t.Fatalf("the valid example must be one the helper accepts: %+v", valid)
+	}
+	inert := valid
+	inert.V = 2
 	ask := func(path string, pins []string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		_, err := helperPresence{pins: pins, locate: func() (string, error) { return path, nil }}.Ask(ctx, inert)
+		_, err := malformedOnlyHelper{fail: t.Errorf, helperPresence: helperPresence{pins: pins, locate: func() (string, error) { return path, nil }}}.Ask(ctx, inert)
 		return err
 	}
 
@@ -90,7 +96,7 @@ func TestPresenceHelperVerification(t *testing.T) {
 		t.Fatalf("tampered helper was not refused: %v", err)
 	}
 
-	pinned := helperPresence{pins: pins, locate: func() (string, error) { return helper, nil }}
+	pinned := malformedOnlyHelper{fail: t.Errorf, helperPresence: helperPresence{pins: pins, locate: func() (string, error) { return helper, nil }}}
 	if err := pinned.Available(); err != nil {
 		t.Fatalf("pinned helper Available(): %v", err)
 	}
@@ -110,20 +116,37 @@ func TestPresenceHelperVerification(t *testing.T) {
 		t.Fatalf("group-writable helper must be refused: %v", err)
 	}
 
-	invalidRequests := []presenceRequest{
-		{V: 1, Digest: exampleDigest, Nonce: exampleDigest, Key: exampleDigest, Reason: ""},
-		{V: 1, Digest: exampleDigest, Nonce: exampleDigest, Key: exampleDigest, Reason: "   \t "},
-		{V: 1, Digest: exampleDigest, Nonce: exampleDigest, Key: exampleDigest, Reason: "grant\nnewline"},
-		{V: 1, Digest: exampleDigest, Nonce: exampleDigest, Key: exampleDigest, Reason: strings.Repeat("a", presenceReasonMax+1)},
-		{V: 1, Digest: "not-hex", Nonce: exampleDigest, Key: exampleDigest, Reason: "looptender test: never shown"},
-		{V: 1, Digest: exampleDigest, Nonce: strings.ToUpper(exampleDigest), Key: exampleDigest, Reason: "looptender test: never shown"},
+	malformed := []struct {
+		name   string
+		mutate func(*presenceRequest)
+	}{
+		{"version 2", func(r *presenceRequest) { r.V = 2 }},
+		{"version 0", func(r *presenceRequest) { r.V = 0 }},
+		{"empty reason", func(r *presenceRequest) { r.Reason = "" }},
+		{"whitespace reason", func(r *presenceRequest) { r.Reason = "   \t " }},
+		{"newline in reason", func(r *presenceRequest) { r.Reason = "grant\nnewline" }},
+		{"oversized reason", func(r *presenceRequest) { r.Reason = strings.Repeat("a", presenceReasonMax+1) }},
+		{"non-hex digest", func(r *presenceRequest) { r.Digest = "not-hex" }},
+		{"uppercase digest", func(r *presenceRequest) { r.Digest = strings.ToUpper(r.Digest) }},
+		{"uppercase nonce", func(r *presenceRequest) { r.Nonce = strings.ToUpper(r.Nonce) }},
+		{"uppercase key", func(r *presenceRequest) { r.Key = strings.ToUpper(r.Key) }},
+		{"short nonce", func(r *presenceRequest) { r.Nonce = r.Nonce[1:] }},
+		{"non-hex key", func(r *presenceRequest) { r.Key = strings.Repeat("g", 64) }},
 	}
-	for i, req := range invalidRequests {
+	for _, c := range malformed {
+		req := valid
+		c.mutate(&req)
+		if req == valid {
+			t.Fatalf("malformed case %q is identical to the valid request", c.name)
+		}
+		if helperWouldAccept(req) {
+			t.Fatalf("malformed case %q is one the helper would accept and act on: %+v", c.name, req)
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		_, err := pinned.Ask(ctx, req)
 		cancel()
 		if !errors.Is(err, errPresenceMalformed) {
-			t.Fatalf("invalid request %d: got %v, want errPresenceMalformed", i, err)
+			t.Fatalf("malformed case %q: got %v, want errPresenceMalformed", c.name, err)
 		}
 	}
 
@@ -157,7 +180,7 @@ func TestPresenceHelperVerification(t *testing.T) {
 		t.Fatalf("expected approvals grantable with pinned helper, got %+v", doc)
 	}
 
-	w.h.changes.presence = helperPresence{pins: pins, locate: func() (string, error) { return writable, nil }}
+	w.h.changes.presence = malformedOnlyHelper{fail: t.Errorf, helperPresence: helperPresence{pins: pins, locate: func() (string, error) { return writable, nil }}}
 	rec = w.request(http.MethodGet, studioApprovalsPath, "", nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("api/v2/approvals writable status=%d", rec.Code)
@@ -168,5 +191,50 @@ func TestPresenceHelperVerification(t *testing.T) {
 	}
 	if doc.CanGrant || doc.PresenceAvailable || !strings.Contains(doc.PresenceReason, "writable") {
 		t.Fatalf("expected fail-closed on writable helper, got %+v", doc)
+	}
+}
+
+type malformedOnlyHelper struct {
+	fail func(format string, args ...any)
+	helperPresence
+}
+
+var errWellFormedToRealHelper = errors.New("refused to send a well-formed request to a real presence helper")
+
+func (m malformedOnlyHelper) Ask(ctx context.Context, req presenceRequest) (presenceReply, error) {
+	if helperWouldAccept(req) {
+		m.fail("%v: %+v", errWellFormedToRealHelper, req)
+		return presenceReply{}, errWellFormedToRealHelper
+	}
+	return m.helperPresence.Ask(ctx, req)
+}
+
+func helperWouldAccept(req presenceRequest) bool {
+	return req.V == 1 &&
+		presenceHex64.MatchString(req.Digest) &&
+		presenceHex64.MatchString(req.Nonce) &&
+		presenceHex64.MatchString(req.Key) &&
+		strings.TrimSpace(req.Reason) != "" &&
+		utf8.RuneCountInString(req.Reason) <= presenceReasonMax &&
+		!hasControlRune(req.Reason)
+}
+
+func TestHelperWouldAcceptMatchesHelperValidation(t *testing.T) {
+	valid := presenceRequest{V: 1, Digest: strings.Repeat("ab", 32), Nonce: strings.Repeat("cd", 32), Key: strings.Repeat("ef", 32), Reason: "looptender test: never shown"}
+	if !helperWouldAccept(valid) {
+		t.Fatal("valid request rejected")
+	}
+	allDigits := valid
+	allDigits.Nonce = exampleDigest
+	if !helperWouldAccept(allDigits) || !helperWouldAccept(presenceRequest{V: 1, Digest: exampleDigest, Nonce: strings.ToUpper(exampleDigest), Key: exampleDigest, Reason: "looptender test: never shown"}) {
+		t.Fatal("an uppercased all-digit nonce is still valid and must count as accepted")
+	}
+	var asked, reported bool
+	guarded := malformedOnlyHelper{
+		fail:           func(string, ...any) { reported = true },
+		helperPresence: helperPresence{locate: func() (string, error) { asked = true; return "", errors.New("unreachable") }},
+	}
+	if _, err := guarded.Ask(context.Background(), valid); !errors.Is(err, errWellFormedToRealHelper) || asked || !reported {
+		t.Fatalf("guard let a well-formed request through: err=%v asked=%v reported=%v", err, asked, reported)
 	}
 }
