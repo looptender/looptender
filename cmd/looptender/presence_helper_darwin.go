@@ -151,9 +151,9 @@ func procPIDInfo(pid, flavor int, arg uint64, buf unsafe.Pointer, size uintptr) 
 }
 
 func helperParkedAtExec(pid int) (bool, error) {
-	var threads [8]byte
+	var threads [16]byte
 	n, err := procPIDInfo(pid, procPIDListThreads, 0, unsafe.Pointer(&threads[0]), unsafe.Sizeof(threads))
-	if err != nil || n != len(threads) {
+	if err != nil || n != 8 {
 		return false, err
 	}
 	var info procThreadInfo
