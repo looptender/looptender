@@ -2168,6 +2168,7 @@ func (t *tick) send(a adapter.Adapter, message prompt.Message, mode adapter.Mode
 	attempt := t.graphBegin(target, action, string(mode), message)
 	conversation, _ := conversationKey(a)
 	err := a.Send(t.ctx, message.Text, mode)
+	t.settleOwnSend(a, target, err)
 	outcome := "adapter_returned"
 	var refused adapter.ErrNotStarted
 	switch {

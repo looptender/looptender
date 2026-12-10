@@ -273,6 +273,12 @@ func TestObserveModelFallbackAfterARefusal(t *testing.T) {
 	}
 }
 
+type counts struct{ Requests, Starts, CompletedNotices int64 }
+
+func turnCounts(c *decide.TurnCounts) counts {
+	return counts{c.Requests, c.Starts, c.CompletedNotices}
+}
+
 func TestObserveCountsTurnRequestsAndStarts(t *testing.T) {
 	person := `{"type":"client/turn/requested","data":{"initiator":"user","input":[{"type":"text","text":"PRIVATE_TEXT"}]}}`
 	retry := `{"type":"client/turn/requested","data":{"retryOfRequestId":"request_example"}}`
@@ -288,7 +294,7 @@ func TestObserveCountsTurnRequestsAndStarts(t *testing.T) {
 	} {
 		a, _ := newFake(`{"thread":{"status":"idle"}}`, tc.log, false)
 		obs, _ := a.Observe(context.Background())
-		if obs.Turns == nil || *obs.Turns != tc.want {
+		if obs.Turns == nil || turnCounts(obs.Turns) != turnCounts(&tc.want) {
 			t.Errorf("%s: %+v", tc.name, obs.Turns)
 		}
 	}
@@ -322,7 +328,7 @@ func TestObserveCountsCompletedLaneNotices(t *testing.T) {
 	} {
 		a, _ := newFake(`{"thread":{"status":"idle"}}`, tc.log, false)
 		obs, _ := a.Observe(context.Background())
-		if obs.Turns == nil || *obs.Turns != tc.turns || obs.ChildOutcome != tc.outcome {
+		if obs.Turns == nil || turnCounts(obs.Turns) != turnCounts(&tc.turns) || obs.ChildOutcome != tc.outcome {
 			t.Errorf("%s: %+v %d", tc.name, obs.Turns, obs.ChildOutcome)
 		}
 	}

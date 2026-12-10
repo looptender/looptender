@@ -31,7 +31,7 @@ func TestSendWindowRenewsTheAllowanceAndKeepsTheLifetimeCount(t *testing.T) {
 		}
 		return l, w
 	}
-	if err := RebaseSendWindow(dir, SendWindowBase{Generation: 2, Target: "primary", PersonRequests: 7}); err != nil {
+	if err := RebaseSendWindow(dir, SendWindowBase{Generation: 2, Target: "primary", LogSeq: 7}); err != nil {
 		t.Fatal(err)
 	}
 	for _, s := range []struct{ action, target string }{{"wake", "primary"}, {"stop", "primary"}, {"report:example", "primary"}, {"nudge", "fallback"}, {LaneRetryAction, "primary"}} {
@@ -40,17 +40,17 @@ func TestSendWindowRenewsTheAllowanceAndKeepsTheLifetimeCount(t *testing.T) {
 		}
 	}
 	l, w := window()
-	if w.Told != 1 || *l.Used != 3 || w.Lifetime(*l.Used) != 3 || w.Number != 0 || w.Seq != l.Seq {
+	if w.Unmatched != 1 || *l.Used != 3 || w.Lifetime(*l.Used) != 3 || w.Number != 0 || w.Seq != l.Seq {
 		t.Fatalf("%+v %+v", l, w)
 	}
 	if err := tell("wake", "primary"); !errors.Is(err, ErrSendLimit) {
 		t.Fatalf("an unattended loop was not held at the cap: %v", err)
 	}
-	if err := RenewSendWindow(dir, "person_message", at, SendWindowBase{Generation: 2, Target: "primary", PersonRequests: 10}); err != nil {
+	if err := RenewSendWindow(dir, "person_message", at, SendWindowBase{Generation: 2, Target: "primary", LogSeq: 10}); err != nil {
 		t.Fatal(err)
 	}
 	l, w = window()
-	if *l.Used != 0 || w.Lifetime(*l.Used) != 3 || w.Number != 1 || w.Cause != "person_message" || !w.OpenedAt.Equal(at) || w.Told != 0 || w.PersonBase != 10 || w.Seq != l.Seq {
+	if *l.Used != 0 || w.Lifetime(*l.Used) != 3 || w.Number != 1 || w.Cause != "person_message" || !w.OpenedAt.Equal(at) || w.Unmatched != 0 || w.BaseSeq != 10 || w.Seq != l.Seq {
 		t.Fatalf("%+v %+v", l, w)
 	}
 	if err := tell("wake", "primary"); err != nil {
@@ -59,11 +59,11 @@ func TestSendWindowRenewsTheAllowanceAndKeepsTheLifetimeCount(t *testing.T) {
 	if err := RenewSendWindow(dir, "transfer", at.Add(time.Hour), SendWindowBase{Generation: 3, Target: "primary"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := RebaseSendWindow(dir, SendWindowBase{Generation: 3, Target: "fallback", PersonRequests: 1}); err != nil {
+	if err := RebaseSendWindow(dir, SendWindowBase{Generation: 3, Target: "fallback", LogSeq: 1}); err != nil {
 		t.Fatal(err)
 	}
 	l, w = window()
-	if *l.Used != 0 || w.Lifetime(*l.Used) != 4 || w.Number != 2 || w.Cause != "transfer" || w.Target != "fallback" || w.PersonBase != 1 {
+	if *l.Used != 0 || w.Lifetime(*l.Used) != 4 || w.Number != 2 || w.Cause != "transfer" || w.Target != "fallback" || w.BaseSeq != 1 {
 		t.Fatalf("a rebase lost the window or a renewal lost the count: %+v %+v", l, w)
 	}
 }
@@ -88,7 +88,7 @@ func TestASendTheWindowDidNotSeeLeavesItOutOfStep(t *testing.T) {
 	}
 	l, _ := LoadLedger(dir)
 	w, err := LoadSendWindow(dir)
-	if err != nil || w.Told != 0 || w.Seq == l.Seq {
+	if err != nil || w.Unmatched != 0 || w.Seq == l.Seq {
 		t.Fatalf("a window that missed a send kept counting as if in step: %+v %+v %v", w, l, err)
 	}
 }
@@ -115,8 +115,9 @@ func TestSendWindowRejectsAnImpossibleWindowAndLeavesIt(t *testing.T) {
 		`{"version":1,"number":1,"target":"primary","seq":0}`,
 		`{"version":1,"number":0,"cause":"resume","target":"primary","seq":0}`,
 		`{"version":1,"number":1,"cause":"resume","earlier":-2,"target":"primary","seq":0}`,
-		`{"version":1,"number":0,"target":"primary","told":-1,"seq":0}`,
-		`{"version":1,"number":0,"target":"primary","personBase":-1,"seq":0}`,
+		`{"version":1,"number":0,"target":"primary","unmatched":-1,"seq":0}`,
+		`{"version":1,"number":0,"target":"primary","baseSeq":-1,"seq":0}`,
+		`{"version":1,"number":0,"target":"primary","baseSeq":10,"own":[10],"seq":0}`,
 		`not json`,
 	} {
 		dir := t.TempDir()
@@ -142,5 +143,45 @@ func TestSendWindowRejectsAnImpossibleWindowAndLeavesIt(t *testing.T) {
 		if used, _ := LoadSends(dir); used != 1 {
 			t.Fatalf("used %d", used)
 		}
+	}
+}
+
+func TestOwnSendsAreMatchedBySequenceOrStayUnmatched(t *testing.T) {
+	dir := t.TempDir()
+	if err := RebaseSendWindow(dir, SendWindowBase{Target: "primary", LogSeq: 100}); err != nil {
+		t.Fatal(err)
+	}
+	wake := func() {
+		t.Helper()
+		if _, err := Reserve(dir, 500, 0, SendIntent{Action: "wake", Target: "primary"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, step := range []struct {
+		name      string
+		seq       int64
+		delivered bool
+	}{{"delivered with a sequence", 104, true}, {"queued, no sequence", 0, true}, {"refused before BB recorded it", 0, false}, {"a sequence from before the window", 90, true}} {
+		wake()
+		if err := SettleOwnSend(dir, "primary", step.seq, step.delivered); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+	}
+	if err := SettleOwnSend(dir, "fallback", 105, true); err != nil {
+		t.Fatal(err)
+	}
+	w, err := LoadSendWindow(dir)
+	if err != nil || len(w.Own) != 1 || w.Own[0] != 104 || w.Unmatched != 2 {
+		t.Fatalf("%+v %v", w, err)
+	}
+	for i := range int64(maxOwnSends + 2) {
+		wake()
+		if err := SettleOwnSend(dir, "primary", 200+i, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w, err = LoadSendWindow(dir)
+	if err != nil || len(w.Own) != maxOwnSends || w.Unmatched != 5 {
+		t.Fatalf("a full list dropped an own send instead of keeping it counted: own %d, unmatched %d, %v", len(w.Own), w.Unmatched, err)
 	}
 }

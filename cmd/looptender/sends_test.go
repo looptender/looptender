@@ -124,7 +124,22 @@ func TestStatusShowsARenewedSendAllowance(t *testing.T) {
 		t.Fatalf("%s", out)
 	}
 	code, out, errs = f.run("status")
-	if code != 0 || !strings.Contains(out, "renewed 1 time(s), last at 2026-12-11T01:00:00Z by a person's message; 23 attempts in all") {
+	if code != 0 || !strings.Contains(out, "renewed 1 time(s), last at 2026-12-11T01:00:00Z by a person's message; 23 attempts in all") || strings.Contains(out, "holding back idle wakes") {
 		t.Fatalf("%s %s", out, errs)
+	}
+	if err := state.Save(cfg.Loop.StateDir, state.File{LastCheck: &state.Check{At: at, Action: "none", Reason: decide.SendReserveReason}}); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs = f.run("status")
+	if code != 0 || !strings.Contains(out, "holding back idle wakes that changed nothing: the last 2 sends are kept for useful wakes") {
+		t.Fatalf("%s %s", out, errs)
+	}
+	code, out, errs = f.run("status", "--json")
+	if code != 0 || json.Unmarshal([]byte(out), &st) != nil || !st.SendAllowance.Holding {
+		t.Fatalf("%s %s", out, errs)
+	}
+	sa := studioLoopSendAllowance(cfg)
+	if sa.Reserve != 2 || !sa.HoldingIdleWakes || sa.Renewals != 1 || sa.RenewedBy != decide.SendWindowPersonMessage || sa.RenewedAt == nil || !sa.RenewedAt.Equal(at) || sa.Lifetime != 23 {
+		t.Fatalf("Studio does not show the reserve and renewal: %+v", sa)
 	}
 }

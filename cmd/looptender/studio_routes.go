@@ -17,6 +17,7 @@ import (
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/health"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
@@ -102,11 +103,17 @@ type studioLoopRouteRow struct {
 }
 
 type studioSendAllowance struct {
-	Configured bool  `json:"configured"`
-	Used       int64 `json:"used"`
-	Max        int64 `json:"max,omitempty"`
-	Remaining  int64 `json:"remaining,omitempty"`
-	Unreadable bool  `json:"unreadable,omitempty"`
+	Configured       bool       `json:"configured"`
+	Used             int64      `json:"used"`
+	Max              int64      `json:"max,omitempty"`
+	Remaining        int64      `json:"remaining,omitempty"`
+	Unreadable       bool       `json:"unreadable,omitempty"`
+	Reserve          int64      `json:"reserve,omitempty"`
+	HoldingIdleWakes bool       `json:"holdingIdleWakes,omitempty"`
+	Renewals         int64      `json:"renewals,omitempty"`
+	RenewedBy        string     `json:"renewedBy,omitempty"`
+	RenewedAt        *time.Time `json:"renewedAt,omitempty"`
+	Lifetime         int64      `json:"lifetime,omitempty"`
 }
 
 type studioLoopRoutes struct {
@@ -262,8 +269,18 @@ func studioLoopSendAllowance(cfg *config.Config) *studioSendAllowance {
 	}
 	if maxSends > 0 {
 		sa.Remaining = max(int64(0), maxSends-used)
+		sa.Reserve = decide.SendReserve(maxSends)
+		sa.HoldingIdleWakes = holdingIdleWakes(cfg.Loop.StateDir)
+		if w := describeSendWindow(cfg.Loop.StateDir, used); w != nil && w.Error == "" {
+			sa.Renewals, sa.RenewedBy, sa.RenewedAt, sa.Lifetime = w.Number, w.Cause, w.OpenedAt, *w.Lifetime
+		}
 	}
 	return sa
+}
+
+func holdingIdleWakes(stateDir string) bool {
+	st, err := state.Load(stateDir)
+	return err == nil && st.LastCheck != nil && st.LastCheck.Reason == decide.SendReserveReason
 }
 
 func (s *studioAPI) buildRoutes(identifiers bool) (studioRoutes, error) {

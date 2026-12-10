@@ -767,6 +767,7 @@ type sendAllowanceStatus struct {
 	Remaining *int64            `json:"remaining,omitempty"`
 	Reached   bool              `json:"reached"`
 	Reserve   int64             `json:"reserve"`
+	Holding   bool              `json:"holdingIdleWakes,omitempty"`
 	Window    *sendWindowStatus `json:"window,omitempty"`
 	Error     string            `json:"error,omitempty"`
 }
@@ -1169,6 +1170,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 			fmt.Fprintf(w, "sends:     unavailable (%s)\n", a.Error)
 		} else {
 			fmt.Fprintf(w, "sends:     %d/%d attempts reserved; %d remaining (reached: %t)\n", *a.Used, a.Max, *a.Remaining, a.Reached)
+			if a.Holding {
+				fmt.Fprintf(w, "           holding back idle wakes that changed nothing: the last %d sends are kept for useful wakes\n", a.Reserve)
+			}
 			if line := sendWindowLine(a); line != "" {
 				fmt.Fprintf(w, "           %s\n", line)
 			}
@@ -1514,6 +1518,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 			out.SendAllowance.Reached = used >= l.Limits.MaxSends
 			out.SendAllowance.Reserve = decide.SendReserve(l.Limits.MaxSends)
 			out.SendAllowance.Window = describeSendWindow(l.StateDir, used)
+			out.SendAllowance.Holding = st.LastCheck != nil && st.LastCheck.Reason == decide.SendReserveReason
 		}
 	}
 	if timeout := l.Limits.NoProgressTimeout.Duration; timeout > 0 {

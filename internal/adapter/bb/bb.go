@@ -21,6 +21,7 @@ import (
 
 type Adapter struct {
 	cfg            config.BB
+	sentSeq        int64
 	stateDir       string
 	lanePages      int
 	lanesFile      string
@@ -146,7 +147,7 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 		a.turnEndedAt = sig.turnEndedAt
 		obs.ModelFallback = sig.fallbackSeq
 		obs.ChildOutcome = sig.childOutcome
-		obs.Turns = &decide.TurnCounts{Requests: sig.turnRequests, Starts: sig.turnStarts, CompletedNotices: sig.completedNotices, Person: sig.personRequests}
+		obs.Turns = &decide.TurnCounts{Requests: sig.turnRequests, Starts: sig.turnStarts, CompletedNotices: sig.completedNotices, PersonSeqs: sig.personSeqs, LogSeq: sig.logSeq}
 	}
 	if sig.ok && sig.hasError {
 		obs.Evidence = sig.evidence
@@ -252,14 +253,15 @@ type signals struct {
 	turnRequests     int64
 	turnStarts       int64
 	completedNotices int64
-	personRequests   int64
+	personSeqs       []int64
+	logSeq           int64
 }
 
 func (a *Adapter) signals(ctx context.Context) signals {
 	c, ok := a.scan(ctx)
 	s := signals{class: decide.ErrUnknown, ok: ok, blocked: c.Blocked, resetsAt: c.ResetsAt, window: c.Window, model: c.Model, pending: len(c.Pending) > 0, lastEventAt: c.LastEventAt, turnEndedAt: c.TurnEndedAt, turnStartedMs: c.TurnStartedMs, turnRequestKey: c.TurnRequestKey,
 		turnStartSeq: c.TurnStartSeq, turnOutput: c.TurnStartSeq > 0 && c.OutputTurnSeq == c.TurnStartSeq, toolsRunning: c.ToolsUncertain || len(c.OpenTools) > 0, fallbackSeq: c.FallbackSeq, childOutcome: c.ChildOutcomeSeq,
-		turnRequests: c.TurnRequests, turnStarts: c.TurnStarts, completedNotices: c.CompletedNotices, personRequests: c.PersonRequests}
+		turnRequests: c.TurnRequests, turnStarts: c.TurnStarts, completedNotices: c.CompletedNotices, personSeqs: c.PersonSeqs, logSeq: c.LastSeq}
 	if c.CompletedNotices > 0 {
 		s.childOutcome = c.OpenOutcomeSeq
 	}
@@ -334,7 +336,27 @@ func (a *Adapter) pendingInteraction(ctx context.Context, sig signals) bool {
 }
 
 func (a *Adapter) Send(ctx context.Context, prompt string, mode adapter.Mode) error {
-	return a.call(ctx, prompt, "thread", "tell", a.cfg.Thread, "--message-file", "-", "--mode", string(mode), "--json")
+	a.sentSeq = 0
+	out, err := a.run(ctx, prompt, "thread", "tell", a.cfg.Thread, "--message-file", "-", "--mode", string(mode), "--json")
+	if code, ok := envelopeError(out); ok {
+		return fmt.Errorf("bb thread tell: %s", code)
+	}
+	if err != nil {
+		return fmt.Errorf("bb thread tell: %w", err)
+	}
+	var sent struct {
+		OK       *bool  `json:"ok"`
+		Delivery string `json:"delivery"`
+		Sequence *int64 `json:"messageSequence"`
+	}
+	if json.Unmarshal(out, &sent) == nil && sent.OK != nil && *sent.OK && sent.Delivery == "sent" && sent.Sequence != nil && *sent.Sequence > 0 {
+		a.sentSeq = *sent.Sequence
+	}
+	return nil
+}
+
+func (a *Adapter) SentSequence() (int64, bool) {
+	return a.sentSeq, a.sentSeq > 0
 }
 
 func (a *Adapter) Stop(ctx context.Context) error {

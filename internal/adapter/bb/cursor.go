@@ -38,7 +38,7 @@ type Cursor struct {
 	LastMark         string             `json:"lastMark,omitempty"`
 	TurnSeq          int64              `json:"turnSeq,omitempty"`
 	TurnRequests     int64              `json:"turnRequests,omitempty"`
-	PersonRequests   int64              `json:"personRequests,omitempty"`
+	PersonSeqs       []int64            `json:"personSeqs,omitempty"`
 	TurnStarts       int64              `json:"turnStarts,omitempty"`
 	CompletedNotices int64              `json:"completedNotices,omitempty"`
 	OpenOutcomeSeq   int64              `json:"openOutcomeSeq,omitempty"`
@@ -67,6 +67,8 @@ var (
 )
 
 const maxOpenTools = 64
+
+const maxPersonSeqs = 64
 
 func (c *Cursor) trackItem(e event) {
 	var d struct {
@@ -195,7 +197,10 @@ func (c *Cursor) apply(e event, seenAt time.Time) {
 			c.TurnRequests++
 		}
 		if personRequest(e) {
-			c.PersonRequests++
+			c.PersonSeqs = append(c.PersonSeqs, e.Seq)
+			if len(c.PersonSeqs) > maxPersonSeqs {
+				c.PersonSeqs = c.PersonSeqs[len(c.PersonSeqs)-maxPersonSeqs:]
+			}
 		}
 		c.TurnRequestKey = requestKey(e)
 	case e.Type == "client/thread/start" || e.Type == "client/turn/start":

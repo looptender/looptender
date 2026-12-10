@@ -4,33 +4,41 @@ import "testing"
 
 func TestDecideSendWindow(t *testing.T) {
 	open := func() *SendWindowFacts {
-		return &SendWindowFacts{Generation: 3, Target: "primary", PersonBase: 10, Told: 4, Synced: true}
+		return &SendWindowFacts{Generation: 3, Target: "primary", BaseSeq: 100, Own: []int64{104, 110}, Synced: true}
 	}
 	base := func() SendWindowInput {
-		return SendWindowInput{Max: 200, Used: 150, Window: open(), OwnerKnown: true, Generation: 3, Target: "primary", PersonKnown: true, PersonRequests: 14}
+		return SendWindowInput{Max: 200, Used: 150, Window: open(), OwnerKnown: true, Generation: 3, Target: "primary", PersonKnown: true, PersonSeqs: []int64{90, 104, 110}, LogSeq: 120}
 	}
 	for _, tc := range []struct {
 		name string
 		edit func(*SendWindowInput)
 		want SendWindowDecision
 	}{
-		{"only looptender's own tells: no renewal", func(in *SendWindowInput) {}, SendWindowDecision{}},
-		{"one request beyond looptender's own tells renews", func(in *SendWindowInput) { in.PersonRequests = 15 }, SendWindowDecision{Action: SendWindowRenew, Cause: SendWindowPersonMessage}},
-		{"a failed tell looptender counted masks a message: holds toward the cap", func(in *SendWindowInput) { in.Window.Told = 5; in.PersonRequests = 15 }, SendWindowDecision{}},
-		{"no allowance configured: nothing to renew", func(in *SendWindowInput) { in.Max = 0; in.PersonRequests = 99 }, SendWindowDecision{}},
-		{"no window yet: start counting without renewing", func(in *SendWindowInput) { in.Window = nil; in.PersonRequests = 99 }, SendWindowDecision{Action: SendWindowRebase}},
+		{"only looptender's own tells, matched by sequence: no renewal", func(in *SendWindowInput) {}, SendWindowDecision{}},
+		{"a person's message in the same check as looptender's own wake renews", func(in *SendWindowInput) { in.PersonSeqs = append(in.PersonSeqs, 111) }, SendWindowDecision{Action: SendWindowRenew, Cause: SendWindowPersonMessage}},
+		{"a message from before the window does not renew", func(in *SendWindowInput) { in.PersonSeqs = []int64{99, 100, 104} }, SendWindowDecision{}},
+		{"an own tell without a sequence is offset by the count", func(in *SendWindowInput) {
+			in.Window.Unmatched = 1
+			in.PersonSeqs = append(in.PersonSeqs, 115)
+		}, SendWindowDecision{}},
+		{"a person's message beyond an unmatched own tell renews", func(in *SendWindowInput) {
+			in.Window.Unmatched = 1
+			in.PersonSeqs = append(in.PersonSeqs, 115, 116)
+		}, SendWindowDecision{Action: SendWindowRenew, Cause: SendWindowPersonMessage}},
+		{"no allowance configured: nothing to renew", func(in *SendWindowInput) { in.Max = 0; in.PersonSeqs = []int64{111} }, SendWindowDecision{}},
+		{"no window yet: start counting without renewing", func(in *SendWindowInput) { in.Window = nil; in.PersonSeqs = []int64{111} }, SendWindowDecision{Action: SendWindowRebase}},
 		{"a new owner generation renews", func(in *SendWindowInput) { in.Generation = 4 }, SendWindowDecision{Action: SendWindowRenew, Cause: SendWindowTransfer}},
-		{"a send no window counted: start counting again without renewing", func(in *SendWindowInput) { in.Window.Synced = false; in.PersonRequests = 99 }, SendWindowDecision{Action: SendWindowRebase}},
-		{"a new owner generation renews even when the count is out of step", func(in *SendWindowInput) { in.Window.Synced = false; in.Generation = 4 }, SendWindowDecision{Action: SendWindowRenew, Cause: SendWindowTransfer}},
-		{"a new owner generation beats a moved target", func(in *SendWindowInput) { in.Generation = 4; in.Target = "fallback" }, SendWindowDecision{Action: SendWindowRenew, Cause: SendWindowTransfer}},
 		{"looptender's own handoff raising the generation is not a transfer", func(in *SendWindowInput) { in.Generation, in.OwnerFollowed = 4, true }, SendWindowDecision{Action: SendWindowRebase}},
 		{"a first known owner is not a transfer", func(in *SendWindowInput) { in.Window.Generation = 0; in.Generation = 1 }, SendWindowDecision{Action: SendWindowRebase}},
+		{"a send no window counted: start counting again without renewing", func(in *SendWindowInput) { in.Window.Synced = false; in.PersonSeqs = []int64{111} }, SendWindowDecision{Action: SendWindowRebase}},
+		{"a new owner generation renews even when the count is out of step", func(in *SendWindowInput) { in.Window.Synced = false; in.Generation = 4 }, SendWindowDecision{Action: SendWindowRenew, Cause: SendWindowTransfer}},
+		{"a new owner generation beats a moved target", func(in *SendWindowInput) { in.Generation = 4; in.Target = "fallback" }, SendWindowDecision{Action: SendWindowRenew, Cause: SendWindowTransfer}},
 		{"an older generation does not renew", func(in *SendWindowInput) { in.Generation = 2 }, SendWindowDecision{}},
 		{"an unknown owner does not renew", func(in *SendWindowInput) { in.OwnerKnown = false; in.Generation = 9 }, SendWindowDecision{}},
-		{"another conversation: start counting again without renewing", func(in *SendWindowInput) { in.Target = "fallback"; in.PersonRequests = 99 }, SendWindowDecision{Action: SendWindowRebase}},
-		{"no structured message counts: no renewal", func(in *SendWindowInput) { in.PersonKnown = false; in.PersonRequests = 99 }, SendWindowDecision{}},
-		{"a count that went backwards: start again without renewing", func(in *SendWindowInput) { in.PersonRequests = 2 }, SendWindowDecision{Action: SendWindowRebase}},
-		{"nothing spent in this window: move the baseline only", func(in *SendWindowInput) { in.Used = 0; in.PersonRequests = 15 }, SendWindowDecision{Action: SendWindowRebase}},
+		{"another conversation: start counting again without renewing", func(in *SendWindowInput) { in.Target = "fallback"; in.PersonSeqs = []int64{111} }, SendWindowDecision{Action: SendWindowRebase}},
+		{"no structured message record: no renewal", func(in *SendWindowInput) { in.PersonKnown = false; in.PersonSeqs = []int64{111} }, SendWindowDecision{}},
+		{"a log that went backwards: start again without renewing", func(in *SendWindowInput) { in.LogSeq = 50; in.PersonSeqs = []int64{111} }, SendWindowDecision{Action: SendWindowRebase}},
+		{"nothing spent in this window: move the baseline only", func(in *SendWindowInput) { in.Used = 0; in.PersonSeqs = []int64{111} }, SendWindowDecision{Action: SendWindowRebase}},
 		{"a transfer with nothing spent: move the baseline only", func(in *SendWindowInput) { in.Used = 0; in.Generation = 4 }, SendWindowDecision{Action: SendWindowRebase}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -152,7 +152,8 @@ type TurnCounts struct {
 	Requests         int64
 	Starts           int64
 	CompletedNotices int64
-	Person           int64
+	PersonSeqs       []int64
+	LogSeq           int64
 }
 
 type IdleWait string

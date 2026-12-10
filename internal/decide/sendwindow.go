@@ -1,22 +1,26 @@
 package decide
 
+import "slices"
+
 type SendWindowFacts struct {
 	Generation uint64
 	Target     string
-	PersonBase int64
-	Told       int64
+	BaseSeq    int64
+	Own        []int64
+	Unmatched  int64
 	Synced     bool
 }
 
 type SendWindowInput struct {
-	Max, Used      int64
-	Window         *SendWindowFacts
-	OwnerKnown     bool
-	Generation     uint64
-	OwnerFollowed  bool
-	Target         string
-	PersonKnown    bool
-	PersonRequests int64
+	Max, Used     int64
+	Window        *SendWindowFacts
+	OwnerKnown    bool
+	Generation    uint64
+	OwnerFollowed bool
+	Target        string
+	PersonKnown   bool
+	PersonSeqs    []int64
+	LogSeq        int64
 }
 
 type SendWindowAction string
@@ -55,12 +59,22 @@ func DecideSendWindow(in SendWindowInput) SendWindowDecision {
 		return SendWindowDecision{Action: SendWindowRebase}
 	case !in.PersonKnown:
 		return SendWindowDecision{}
-	case in.PersonRequests < w.PersonBase:
+	case in.LogSeq < w.BaseSeq:
 		return SendWindowDecision{Action: SendWindowRebase}
-	case in.PersonRequests-w.PersonBase > w.Told:
+	case PersonMessagesSince(w, in.PersonSeqs) > w.Unmatched:
 		return renewOrRebase(in, SendWindowPersonMessage)
 	}
 	return SendWindowDecision{}
+}
+
+func PersonMessagesSince(w *SendWindowFacts, seqs []int64) int64 {
+	var n int64
+	for _, s := range seqs {
+		if s > w.BaseSeq && !slices.Contains(w.Own, s) {
+			n++
+		}
+	}
+	return n
 }
 
 func renewOrRebase(in SendWindowInput, cause string) SendWindowDecision {
