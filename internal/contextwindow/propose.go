@@ -10,15 +10,35 @@ const RearmShare = 0.9
 const (
 	ProposeRuleConfiguration = "configuration"
 	ProposeRuleReading       = "reading"
+	ProposeRuleHost          = "host"
 	ProposeRuleThreshold     = "threshold"
 	ProposeRuleOnce          = "once"
 	ProposeRulePropose       = "propose"
 )
 
 const (
-	AlreadyProposed = "already_proposed"
-	ProposeHandoff  = "propose_handoff"
+	AlreadyProposed       = "already_proposed"
+	ProposeHandoff        = "propose_handoff"
+	HostCompacts          = "host_compacts"
+	HostCompactionUnknown = "host_compaction_unknown"
 )
+
+const (
+	CompactionYes     = "yes"
+	CompactionNo      = "no"
+	CompactionUnknown = "unknown"
+)
+
+var hostCompaction = map[string]string{
+	"claude-code": CompactionYes,
+}
+
+func HostCompaction(host string) string {
+	if c, ok := hostCompaction[host]; ok {
+		return c
+	}
+	return CompactionUnknown
+}
 
 type Crossing struct {
 	Threshold  int64
@@ -27,11 +47,13 @@ type Crossing struct {
 }
 
 type ProposeInput struct {
-	Now       time.Time
-	Threshold *int64
-	Supported bool
-	Reading   *Reading
-	Crossing  *Crossing
+	Now        time.Time
+	Threshold  *int64
+	Supported  bool
+	Reading    *Reading
+	Crossing   *Crossing
+	Host       string
+	Compaction string
 }
 
 type Proposal struct {
@@ -46,6 +68,8 @@ type Proposal struct {
 	RearmBelow   int64
 	BeyondWindow bool
 	Crossing     *Crossing
+	Host         string
+	Compaction   string
 }
 
 func RearmLevel(threshold int64) int64 {
@@ -53,7 +77,7 @@ func RearmLevel(threshold int64) int64 {
 }
 
 func Propose(in ProposeInput) Proposal {
-	p := Proposal{Crossing: in.Crossing}
+	p := Proposal{Crossing: in.Crossing, Host: in.Host, Compaction: in.Compaction}
 	no := func(rule, reason string) Proposal { p.Rule, p.Reason = rule, reason; return p }
 	if in.Threshold == nil {
 		p.Crossing = nil
@@ -76,6 +100,15 @@ func Propose(in ProposeInput) Proposal {
 		return no(ProposeRuleReading, EstimateFlagMissing)
 	}
 	p.UsedTokens, p.Window, p.Estimated, p.ReadingAt = r.UsedTokens, r.WindowTokens, r.Estimated, r.At
+	switch in.Compaction {
+	case CompactionNo:
+	case CompactionYes:
+		p.Crossing = nil
+		return no(ProposeRuleHost, HostCompacts)
+	default:
+		p.Crossing, p.Compaction = nil, CompactionUnknown
+		return no(ProposeRuleHost, HostCompactionUnknown)
+	}
 	if in.Now.Sub(r.At) > SafetyLimit {
 		return no(ProposeRuleReading, PastSafetyLimit)
 	}
@@ -125,6 +158,10 @@ func (p Proposal) Text(duration func(time.Duration) string, now time.Time) strin
 			s += "; the threshold is above this conversation's window, so it will never be reached"
 		}
 		return s
+	case HostCompacts:
+		return fmt.Sprintf("no proposal: %s compacts its context on its own, so context size is not a handoff reason (%s)", p.hostName(), figures())
+	case HostCompactionUnknown:
+		return fmt.Sprintf("no proposal: %s is not known to lack automatic compaction, and a handoff is proposed only on a host that does not compact on its own (%s)", p.hostName(), figures())
 	case PastSafetyLimit:
 		return fmt.Sprintf("no proposal: the latest reading is %s old, over the %s limit, so it says nothing about the conversation now", duration(now.Sub(p.ReadingAt)), duration(SafetyLimit))
 	case AlreadyProposed:
@@ -133,6 +170,13 @@ func (p Proposal) Text(duration func(time.Duration) string, now time.Time) strin
 		return fmt.Sprintf("propose a handoff: %s, at or above the %s threshold", figures(), threshold())
 	}
 	return "no proposal: " + p.Reason
+}
+
+func (p Proposal) hostName() string {
+	if p.Host == "" {
+		return "this target's host, which BB did not name,"
+	}
+	return "this target's host (" + p.Host + ")"
 }
 
 func (p Proposal) source() string {

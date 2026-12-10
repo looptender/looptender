@@ -8,6 +8,7 @@ import (
 
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/contextwindow"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -17,7 +18,19 @@ func proposeAt(n int64) *config.ContextWindow {
 	return &config.ContextWindow{ProposeHandoffAtTokens: &v}
 }
 
+func withoutAutoCompaction(t *testing.T, host string) {
+	previous := hostCompaction
+	hostCompaction = func(h string) string {
+		if h == host {
+			return contextwindow.CompactionNo
+		}
+		return previous(h)
+	}
+	t.Cleanup(func() { hostCompaction = previous })
+}
+
 func TestHandoffThresholdChangesNoCheck(t *testing.T) {
+	withoutAutoCompaction(t, "example-agent")
 	steps := []decide.Observation{
 		{State: decide.Idle},
 		{State: decide.Active},
@@ -31,7 +44,7 @@ func TestHandoffThresholdChangesNoCheck(t *testing.T) {
 		w.cfg.Loop.Progress.Repositories = []string{"/fictional/repo"}
 		w.cfg.Loop.ContextWindow = cw
 		p := w.primary(decide.Observation{})
-		a := &contextFake{fakeAdapter: p, reading: adapter.ContextReading{UsedTokens: 360_000, WindowTokens: 1_000_000, Estimated: true}}
+		a := &contextFake{fakeAdapter: p, reading: adapter.ContextReading{UsedTokens: 360_000, WindowTokens: 1_000_000, Estimated: true, Provider: "example-agent"}}
 		var results []Result
 		for i, obs := range steps {
 			p.obs = obs
@@ -70,11 +83,12 @@ func TestHandoffThresholdChangesNoCheck(t *testing.T) {
 }
 
 func TestHandoffProposalOnTheContextRecord(t *testing.T) {
+	withoutAutoCompaction(t, "example-agent")
 	threshold := int64(350_000)
 	st := state.File{}
 	note := func(i int, used int64, th *int64) *state.ContextHandoff {
 		at := t0.Add(time.Duration(i) * time.Minute)
-		st.NoteContext(state.Primary, state.ContextReading{UsedTokens: used, WindowTokens: 1_000_000, At: at})
+		st.NoteContext(state.Primary, state.ContextReading{UsedTokens: used, WindowTokens: 1_000_000, At: at, Provider: "example-agent"})
 		noteHandoffProposal(st.Context, th, at)
 		return st.Context.HandoffProposed
 	}
@@ -116,11 +130,12 @@ func TestHandoffProposalOnTheContextRecord(t *testing.T) {
 }
 
 func TestHandoffProposalWhenTheKeyIsSetAgain(t *testing.T) {
+	withoutAutoCompaction(t, "example-agent")
 	threshold := int64(350_000)
 	st := state.File{}
 	at := func(i int) time.Time { return t0.Add(time.Duration(i) * time.Minute) }
 	note := func(i int, used int64, th *int64) *state.ContextHandoff {
-		st.NoteContext(state.Primary, state.ContextReading{UsedTokens: used, WindowTokens: 1_000_000, At: at(i)})
+		st.NoteContext(state.Primary, state.ContextReading{UsedTokens: used, WindowTokens: 1_000_000, At: at(i), Provider: "example-agent"})
 		noteHandoffProposal(st.Context, th, at(i))
 		return st.Context.HandoffProposed
 	}
@@ -133,5 +148,26 @@ func TestHandoffProposalWhenTheKeyIsSetAgain(t *testing.T) {
 	}
 	if h := note(3, 380_000, &threshold); h == nil || !h.At.Equal(at(3)) {
 		t.Fatalf("the crossing after the key was set again: %+v", h)
+	}
+}
+
+func TestNoHandoffProposalWhereTheHostCompacts(t *testing.T) {
+	withoutAutoCompaction(t, "example-agent")
+	threshold := int64(350_000)
+	at := func(i int) time.Time { return t0.Add(time.Duration(i) * time.Minute) }
+	for _, host := range []string{"claude-code", "example-other", ""} {
+		st := state.File{}
+		st.NoteContext(state.Primary, state.ContextReading{UsedTokens: 360_000, WindowTokens: 1_000_000, At: at(0), Provider: "example-agent"})
+		noteHandoffProposal(st.Context, &threshold, at(0))
+		if st.Context.HandoffProposed == nil {
+			t.Fatalf("%q: no crossing on a host without automatic compaction, so the rest proves nothing", host)
+		}
+		for i, used := range []int64{370_000, 400_000, 300_000, 360_000} {
+			st.NoteContext(state.Primary, state.ContextReading{UsedTokens: used, WindowTokens: 1_000_000, At: at(i + 1), Provider: host})
+			noteHandoffProposal(st.Context, &threshold, at(i+1))
+			if h := st.Context.HandoffProposed; h != nil {
+				t.Fatalf("%q: reading %d at %d kept or made a crossing: %+v", host, i, used, h)
+			}
+		}
 	}
 }

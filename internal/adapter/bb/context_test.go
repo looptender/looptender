@@ -71,3 +71,35 @@ func TestReadContextAcceptsOnlyTheKnownShape(t *testing.T) {
 func ptr[T any](v T) *T { return &v }
 
 var _ adapter.ContextReader = (*Adapter)(nil)
+
+func TestReadContextCarriesTheObservedProvider(t *testing.T) {
+	for _, c := range []struct {
+		name, show, want string
+	}{
+		{"named", `{"thread":{"status":"idle","providerId":"claude-code"}}`, "claude-code"},
+		{"not named", `{"thread":{"status":"idle"}}`, ""},
+		{"unsafe", `{"thread":{"status":"idle","providerId":"claude code\u001b[31m"}}`, ""},
+		{"too long", `{"thread":{"status":"idle","providerId":"` + strings.Repeat("a", 65) + `"}}`, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a, _ := newFake(`{"thread":{"status":"idle","providerId":"example-earlier"}}`, `[]`, false)
+			if _, err := a.Observe(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			b, _ := newFake(c.show, `[]`, false)
+			a.run = func(ctx context.Context, stdin string, args ...string) ([]byte, error) {
+				if len(args) > 1 && args[1] == "context" {
+					return []byte(`{"usage":{"estimated":false,"modelContextWindow":1000,"usedTokens":10}}`), nil
+				}
+				return b.run(ctx, stdin, args...)
+			}
+			if _, err := a.Observe(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			got, err := a.ReadContext(t.Context())
+			if err != nil || got.Provider != c.want || got.UsedTokens != 10 {
+				t.Fatalf("got %+v, %v; want provider %q", got, err, c.want)
+			}
+		})
+	}
+}

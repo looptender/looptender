@@ -86,6 +86,7 @@ type ContextReading struct {
 	UsedTokens   int64
 	WindowTokens int64
 	Estimated    bool
+	Provider     string
 }
 
 type TurnUsageReader interface {
