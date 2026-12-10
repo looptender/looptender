@@ -1,0 +1,102 @@
+package accounts
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+)
+
+func installedClaude(t *testing.T) (home, versions, launcher string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix launcher layout")
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home = filepath.Join(root, "home")
+	versions = filepath.Join(home, ".local", "share", "claude", "versions")
+	launcher = filepath.Join(home, ".local", "bin", "claude")
+	for _, d := range []string{versions, filepath.Dir(launcher)} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return home, versions, launcher
+}
+
+func point(t *testing.T, launcher, target string) {
+	t.Helper()
+	if err := os.WriteFile(target, []byte("fictional"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	next := launcher + ".next"
+	if err := os.Symlink(target, next); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(next, launcher); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProgramPathFollowsTheClaudeLauncher(t *testing.T) {
+	home, versions, launcher := installedClaude(t)
+	current := filepath.Join(versions, "2.1.341")
+	point(t, launcher, current)
+	pruned := filepath.Join(versions, "2.1.326")
+	for name, tc := range map[string]struct {
+		e    Entry
+		want string
+	}{
+		"launcher":                                {Entry{Provider: "claude-code", CLI: launcher}, current},
+		"pruned version in the installed layout":  {Entry{Provider: "claude-code", CLI: pruned}, current},
+		"current version in the installed layout": {Entry{Provider: "claude-code", CLI: current}, current},
+		"other provider":                          {Entry{Provider: "codex", CLI: launcher}, launcher},
+		"elsewhere":                               {Entry{Provider: "claude-code", CLI: filepath.Join(home, "versions", "2.1.326")}, filepath.Join(home, "versions", "2.1.326")},
+	} {
+		if got := ProgramPath(tc.e); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+	if ProgramMissing(Entry{Provider: "claude-code", CLI: pruned}) {
+		t.Error("a pruned version reported missing while the launcher names a build")
+	}
+	other := filepath.Join(home, "other")
+	if err := os.Mkdir(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	point(t, launcher, filepath.Join(other, "claude-elsewhere"))
+	if got := ProgramPath(Entry{Provider: "claude-code", CLI: pruned}); got != pruned {
+		t.Errorf("a launcher outside the versions directory adopted for a versioned selection: %q", got)
+	}
+	if !ProgramMissing(Entry{Provider: "claude-code", CLI: pruned}) {
+		t.Error("pruned version not reported missing")
+	}
+	if err := os.Remove(filepath.Join(other, "claude-elsewhere")); err != nil {
+		t.Fatal(err)
+	}
+	if !ProgramMissing(Entry{Provider: "claude-code", CLI: launcher}) {
+		t.Error("a launcher to nothing not reported missing")
+	}
+}
+
+func TestClaudeLauncherTargetIsNarrow(t *testing.T) {
+	home, versions, launcher := installedClaude(t)
+	current := filepath.Join(versions, "2.1.341")
+	point(t, launcher, current)
+	beta := filepath.Join(filepath.Dir(launcher), "claude-beta")
+	if err := os.Symlink(current, beta); err != nil {
+		t.Fatal(err)
+	}
+	linked := filepath.Join(home, "linked-bin")
+	if err := os.Symlink(filepath.Dir(launcher), linked); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{current, beta, filepath.Join(linked, "claude"), filepath.Join(home, "absent", "claude")} {
+		if got, ok := ClaudeLauncherTarget(path); ok {
+			t.Errorf("%s treated as a launcher: %q", path, got)
+		}
+	}
+}

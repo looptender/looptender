@@ -46,7 +46,7 @@ func accountSelectionForReview(dir, id string, env []string) (accountQuotaSelect
 		}
 		return info, nil
 	}
-	if s.CLI, err = capture(e.CLI, false); err != nil {
+	if s.CLI, err = capture(accounts.ProgramPath(*e), false); err != nil {
 		return s, err
 	}
 	if s.Workdir, err = capture(e.Workdir, true); err != nil {

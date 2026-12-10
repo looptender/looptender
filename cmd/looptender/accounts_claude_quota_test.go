@@ -115,7 +115,12 @@ func TestClaudeQuotaControlBoundary(t *testing.T) {
 		{"reported", good, "", 3},
 		{"ui-invalidation", `{"type":"system","subtype":"ui_invalidate","event":"private-event","session_id":"private-session"}` + "\n" + good, "", 3},
 		{"other-system", `{"type":"system","subtype":"init"}` + "\n" + good, "schema_unavailable", 1},
-		{"version", strings.Replace(good, "2.1.326", "2.1.327", 1), "isolation_unavailable", 1},
+		{"older-version", strings.Replace(good, "2.1.326", "2.1.325", 1), "isolation_unavailable", 1},
+		{"much-older-version", strings.Replace(good, "2.1.326", "1.9.999", 1), "isolation_unavailable", 1},
+		{"malformed-version", strings.Replace(good, `"2.1.326"`, `"2.1.326-private"`, 1), "isolation_unavailable", 1},
+		{"version-not-string", strings.Replace(good, `"2.1.326"`, `2.1326`, 1), "isolation_unavailable", 1},
+		{"missing-version", strings.Replace(good, `"claude_code_version":"2.1.326",`, ``, 1), "isolation_unavailable", 1},
+		{"newer-signed-build", strings.Replace(good, "2.1.326", "2.1.999", 1), "", 3},
 		{"hooks-not-applied", strings.Replace(good, `"hooks_applied":true`, `"hooks_applied":false`, 1), "isolation_unavailable", 1},
 		{"active", strings.Replace(good, `"idle"`, `"running"`, 1), "isolation_unavailable", 1},
 		{"hooks-enabled", strings.Replace(good, `"allDisabled":true`, `"allDisabled":false`, 1), "isolation_unavailable", 2},
@@ -368,5 +373,91 @@ func TestClaudeQuotaStagedAdmission(t *testing.T) {
 				t.Fatal("staged image retained")
 			}
 		})
+	}
+}
+
+func TestClaudeQuotaExchangeChecksHoldForAnySignedVersion(t *testing.T) {
+	for _, version := range []string{"2.1.326", "2.1.341", "2.2.0", "3.0.0"} {
+		good := strings.Replace(claudeQuotaFixture(claudeQuotaInit, claudeQuotaHooks, claudeQuotaUsage), "2.1.326", version, 1)
+		for name, bad := range map[string]string{
+			"hooks-not-applied": strings.Replace(good, `"hooks_applied":true`, `"hooks_applied":false`, 1),
+			"claimed":           strings.Replace(good, `"idle"`, `"running"`, 1),
+			"hooks-enabled":     strings.Replace(good, `"allDisabled":true`, `"allDisabled":false`, 1),
+			"managed-hook":      strings.Replace(good, `"policyHookCount":0`, `"policyHookCount":1`, 1),
+			"behaviors":         strings.Replace(good, `"behaviors":null`, `"behaviors":{"private":"transcript"}`, 1),
+			"model-output":      `{"type":"assistant","message":{"content":"private"}}` + "\n" + good,
+			"permission":        `{"type":"control_request","request_id":"private","request":{"subtype":"can_use_tool"}}` + "\n" + good,
+			"other-system":      `{"type":"system","subtype":"init"}` + "\n" + good,
+		} {
+			var sent bytes.Buffer
+			if raw, err := accountClaudeQuotaExchange(strings.NewReader(bad), &sent); err == nil || raw != nil {
+				t.Errorf("%s %s accepted", version, name)
+			}
+		}
+		var sent bytes.Buffer
+		if raw, err := accountClaudeQuotaExchange(strings.NewReader(good), &sent); err != nil || raw == nil {
+			t.Errorf("%s refused: %v", version, err)
+		}
+	}
+}
+
+func TestClaudeSignatureDetails(t *testing.T) {
+	good := "Executable=/private/example/claude\nIdentifier=com.anthropic.claude-code\nFormat=Mach-O thin (arm64)\nCodeDirectory v=20500 size=611813 flags=0x10000(runtime) hashes=19108+7 location=embedded\nAuthority=Developer ID Application: Example (Q6L2SF6YDW)\nTeamIdentifier=Q6L2SF6YDW\n"
+	if !accountClaudeSignatureDetails(good) {
+		t.Fatal("signed hardened build refused")
+	}
+	for name, bad := range map[string]string{
+		"no-runtime":     strings.Replace(good, "flags=0x10000(runtime)", "flags=0x0(none)", 1),
+		"adhoc":          strings.Replace(good, "flags=0x10000(runtime)", "flags=0x2(adhoc)", 1),
+		"other-team":     strings.Replace(good, "TeamIdentifier=Q6L2SF6YDW", "TeamIdentifier=EXAMPLE123", 1),
+		"no-team":        strings.Replace(good, "TeamIdentifier=Q6L2SF6YDW\n", "TeamIdentifier=not set\n", 1),
+		"other-id":       strings.Replace(good, "Identifier=com.anthropic.claude-code", "Identifier=com.example.claude-code", 1),
+		"prefixed-id":    strings.Replace(good, "Identifier=com.anthropic.claude-code", "Identifier=com.anthropic.claude-code.example", 1),
+		"malformed-flag": strings.Replace(good, "flags=0x10000(runtime)", "flags=0xZZ(runtime)", 1),
+		"empty":          "",
+	} {
+		if accountClaudeSignatureDetails(bad) {
+			t.Errorf("%s accepted", name)
+		}
+	}
+}
+
+func TestClaudeCodesignRefusesWhatAnthropicDidNotSign(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		if err := accountClaudeCodesign(context.Background(), "/bin/sh"); err == nil || err.Error() != "unverified_cli" {
+			t.Fatalf("verified on a platform without a verifier: %v", err)
+		}
+		return
+	}
+	dir := t.TempDir()
+	platform := filepath.Join(dir, "platform")
+	raw, err := os.ReadFile("/bin/ls")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(platform, raw, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	adhoc := filepath.Join(dir, "adhoc")
+	if err := os.WriteFile(adhoc, raw, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("/usr/bin/codesign", "--force", "--sign", "-", "--identifier", "com.anthropic.claude-code", "--options", "runtime", adhoc).CombinedOutput(); err != nil {
+		t.Fatalf("ad-hoc fixture: %v %s", err, out)
+	}
+	script := filepath.Join(dir, "script")
+	testexec.Script(t, script, "#!/bin/sh\n")
+	for _, path := range []string{platform, adhoc, script, filepath.Join(dir, "absent")} {
+		if err := accountClaudeCodesign(context.Background(), path); err == nil || err.Error() != "unverified_cli" {
+			t.Errorf("%s verified: %v", filepath.Base(path), err)
+		}
+	}
+}
+
+func TestClaudeVersionMinimum(t *testing.T) {
+	for version, want := range map[string]bool{"2.1.326": true, "2.1.341": true, "2.2.0": true, "10.0.0": true, "2.1.325": false, "2.0.999": false, "1.99.999": false, "2.1": false, "2.1.326.1": false, "v2.1.326": false, "": false} {
+		if got := accountClaudeVersionSupported(version); got != want {
+			t.Errorf("%q: %v, want %v", version, got, want)
+		}
 	}
 }
