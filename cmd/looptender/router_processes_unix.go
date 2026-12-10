@@ -31,18 +31,34 @@ func routerRunCommand(e env, args []string) int {
 		return exitUsage
 	}
 	var cat *accounts.File
+	watch := &catalogWatch{files: []string{filepath.Join(*accountsDir, accounts.FileName), filepath.Join(*accountsDir, accounts.OrderFileName), filepath.Join(*dir, routerStateFileName)}}
+	set := []string{}
 	if *accountsDir != "" {
-		f, err := accounts.Load(*accountsDir)
+		watch.changed()
+		f, err := loadRouterCatalog(*accountsDir)
 		if err != nil {
 			e.errf("router: cannot load accounts catalog: %v", err)
 			return exitFailed
 		}
-		saved, _ := accounts.LoadOrder(*accountsDir)
-		f.Entries = routerOrderedEntries(f, saved)
 		cat = &f
+		if st, err := readRouterState(*dir); err == nil {
+			set = append(set, st.Accounts...)
+		}
 	}
 	home, _ := os.UserHomeDir()
-	handler := buildRouterHandler(*dir, cat, home)
+	handler := buildRouterHandler(*dir, cat, set, home)
+	if cat != nil {
+		handler.refresh = func() {
+			if !watch.changed() {
+				return
+			}
+			f, err := loadRouterCatalog(*accountsDir)
+			st, serr := readRouterState(*dir)
+			if err == nil && serr == nil {
+				handler.update(f, append([]string{}, st.Accounts...))
+			}
+		}
+	}
 	srv, err := channel.Listen(*dir)
 	if err != nil {
 		e.errf("router: %v", err)

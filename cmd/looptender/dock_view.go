@@ -81,6 +81,7 @@ type dockReport struct {
 	accountReserves          map[string]int
 	accountCanReauth         map[string]bool
 	accountUpdating          map[string]dockAccountUpdating
+	routerSwitching          *studioSwitching
 }
 
 type dockRoutesLine struct {

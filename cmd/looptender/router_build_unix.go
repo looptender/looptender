@@ -4,15 +4,25 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/router/channel"
 	"github.com/looptender/looptender/internal/router/core"
+	"github.com/looptender/looptender/internal/router/front"
 	"github.com/looptender/looptender/internal/router/login"
 )
 
@@ -21,24 +31,50 @@ var routerLoginStore = login.Config{}
 type routerHandler struct {
 	*core.Router
 	reader  *login.Reader
-	order   []string
-	entries map[string]accounts.Entry
+	home    string
 	pointer *pointerStateCache
+
+	mu      sync.Mutex
+	entries []accounts.Entry
+
+	refreshMu sync.Mutex
+	refresh   func()
+}
+
+func (h *routerHandler) fresh() {
+	if h.refresh == nil {
+		return
+	}
+	h.refreshMu.Lock()
+	defer h.refreshMu.Unlock()
+	h.refresh()
+}
+
+func (h *routerHandler) Decide(ctx context.Context, ask front.Ask) (front.Decision, error) {
+	h.fresh()
+	return h.Router.Decide(ctx, ask)
 }
 
 func (h *routerHandler) Status() channel.Status {
+	h.fresh()
 	c := h.Router.Counts()
 	st := channel.Status{Decisions: c.Decisions, Routed: c.Routed, NoRoom: c.NoRoom, LoginUnavailable: c.LoginUnavailable}
 	states := map[string]login.State{}
 	if h.reader != nil {
 		states = h.reader.States()
 	}
-	for _, id := range h.order {
+	h.mu.Lock()
+	byID := make(map[string]accounts.Entry, len(h.entries))
+	for _, e := range h.entries {
+		byID[e.ID] = e
+	}
+	h.mu.Unlock()
+	for _, id := range h.Router.Order() {
 		s, ok := states[id]
 		if !ok {
 			s = login.State{State: "not_read"}
 		}
-		e := h.entries[id]
+		e := byID[id]
 		dir := ""
 		if e.Mode == "explicit_directory" {
 			dir = e.Directory
@@ -60,46 +96,125 @@ func (h *routerHandler) RetryLogin(subscription string) int {
 	return h.reader.Retry(subscription)
 }
 
-func buildRouterHandler(routerDir string, cat *accounts.File, home string) *routerHandler {
-	h := &routerHandler{pointer: &pointerStateCache{dir: routerDir}, entries: map[string]accounts.Entry{}}
+func routerInSet(set []string, id string) bool {
+	for _, s := range set {
+		if s == id {
+			return true
+		}
+	}
+	return false
+}
+
+func routerAllEntries(cat accounts.File) []accounts.Entry {
+	var out []accounts.Entry
+	for _, entry := range cat.Entries {
+		if entry.Provider == login.ProviderClaude {
+			out = append(out, entry)
+		}
+	}
+	return out
+}
+
+func routerAllIDs(cat accounts.File) []string {
+	ids := []string{}
+	for _, e := range routerAllEntries(cat) {
+		ids = append(ids, e.ID)
+	}
+	return ids
+}
+
+func routerSubscriptions(cat accounts.File, set []string) (order []string, subs []login.Subscription, entries []accounts.Entry) {
+	for _, entry := range cat.Entries {
+		if entry.Provider != login.ProviderClaude || !routerInSet(set, entry.ID) {
+			continue
+		}
+		dir := entry.Directory
+		if entry.Mode != "explicit_directory" {
+			dir = ""
+		}
+		order = append(order, entry.ID)
+		entries = append(entries, entry)
+		subs = append(subs, login.Subscription{ID: entry.ID, Provider: entry.Provider, Dir: dir})
+	}
+	return order, subs, entries
+}
+
+func buildRouterHandler(routerDir string, cat *accounts.File, set []string, home string) *routerHandler {
+	h := &routerHandler{pointer: &pointerStateCache{dir: routerDir}, home: home}
 	var cfg core.Config
 	if cat != nil {
-		var subs []login.Subscription
-		for _, entry := range cat.Entries {
-			if entry.Provider != login.ProviderClaude {
-				continue
-			}
-			dir := entry.Directory
-			if entry.Mode != "explicit_directory" {
-				dir = ""
-			}
-			cfg.Order = append(cfg.Order, entry.ID)
-			h.entries[entry.ID] = entry
-			subs = append(subs, login.Subscription{ID: entry.ID, Provider: entry.Provider, Dir: dir})
-		}
+		order, subs, entries := routerSubscriptions(*cat, set)
 		lc := routerLoginStore
 		lc.Subscriptions = subs
 		lc.Home = home
 		lc.ReadAccount = true
 		h.reader = login.New(lc)
+		h.entries = entries
 		cfg.Logins = h.reader
-		h.order = cfg.Order
-		entries := append([]accounts.Entry(nil), cat.Entries...)
-		cfg.HomeFor = func(client string) (string, bool) {
-			ps, ok := h.pointer.load()
-			if !ok {
-				return "", false
-			}
-			for _, pe := range ps.Entries {
-				if pe.ClientID == client {
-					return routerHomeSubscription(entries, filepath.Dir(pe.Path), home)
-				}
-			}
-			return "", false
-		}
+		cfg.Order = order
+		cfg.HomeFor = h.homeFor
 	}
 	h.Router = core.New(cfg)
 	return h
+}
+
+func (h *routerHandler) update(cat accounts.File, set []string) {
+	if h.reader == nil {
+		return
+	}
+	order, subs, entries := routerSubscriptions(cat, set)
+	h.mu.Lock()
+	h.entries = entries
+	h.mu.Unlock()
+	h.reader.SetSubscriptions(subs)
+	h.Router.SetOrder(order)
+}
+
+func (h *routerHandler) homeFor(client string) (string, bool) {
+	ps, ok := h.pointer.load()
+	if !ok {
+		return "", false
+	}
+	for _, pe := range ps.Entries {
+		if pe.ClientID == client {
+			h.mu.Lock()
+			entries := h.entries
+			h.mu.Unlock()
+			return routerHomeSubscription(entries, filepath.Dir(pe.Path), h.home)
+		}
+	}
+	return "", false
+}
+
+type catalogWatch struct {
+	files []string
+	seen  string
+}
+
+func (w *catalogWatch) changed() bool {
+	sig := ""
+	for _, path := range w.files {
+		if st, err := os.Stat(path); err == nil {
+			sig += st.ModTime().String() + "/" + strconv.FormatInt(st.Size(), 10) + ";"
+		} else {
+			sig += "-;"
+		}
+	}
+	if sig == w.seen {
+		return false
+	}
+	w.seen = sig
+	return true
+}
+
+func loadRouterCatalog(dir string) (accounts.File, error) {
+	f, err := accounts.Load(dir)
+	if err != nil {
+		return f, err
+	}
+	saved, _ := accounts.LoadOrder(dir)
+	f.Entries = routerOrderedEntries(f, saved)
+	return f, nil
 }
 
 func routerOrderedEntries(f accounts.File, saved []string) []accounts.Entry {
@@ -259,4 +374,288 @@ func routerLoginText(state, dir string) string {
 	default:
 		return "its login cannot be read right now" + pass
 	}
+}
+
+type routerOnPlan struct {
+	IDs       []string
+	FrontURL  string
+	TLS       bool
+	Settings  string
+	ClaudeDir string
+	Home      string
+	Order     []string
+}
+
+type routerOnInputs struct {
+	Record    routerServiceRecord
+	Recorded  bool
+	Catalog   *accounts.File
+	Set       []string
+	ClaudeDir string
+	UserHome  string
+}
+
+func planRouterOn(in routerOnInputs) (routerOnPlan, string) {
+	if !in.Recorded {
+		return routerOnPlan{}, "the router service is not installed. Install it once with `looptender router service install`, then run `looptender router on` again"
+	}
+	if in.Record.Port <= 0 {
+		return routerOnPlan{}, "the router service was installed without a fixed port. Install it again with `looptender router service install`, then run `looptender router on` again"
+	}
+	if in.Catalog == nil {
+		return routerOnPlan{}, "the accounts catalog cannot be read. Check it with `looptender accounts list`"
+	}
+	entries := routerAllEntries(*in.Catalog)
+	if in.Set != nil {
+		_, _, entries = routerSubscriptions(*in.Catalog, in.Set)
+	}
+	if len(entries) < 2 {
+		if in.Set != nil {
+			return routerOnPlan{}, fmt.Sprintf("switching needs at least two Claude Code subscriptions in the router's set; %d in it. Add one with `looptender router account add --account <label>`", len(entries))
+		}
+		return routerOnPlan{}, fmt.Sprintf("switching needs at least two connected Claude Code subscriptions; %d connected. Connect another with `looptender accounts connect --provider claude-code --label <name>`", len(entries))
+	}
+	dir := in.ClaudeDir
+	if dir == "" {
+		if in.UserHome == "" {
+			return routerOnPlan{}, "the home directory is unknown. Name Claude Code's directory with `looptender router on --claude-dir <directory>`"
+		}
+		dir = filepath.Join(in.UserHome, ".claude")
+	}
+	home, ok := routerHomeSubscription(entries, dir, in.UserHome)
+	if !ok && in.Set != nil {
+		all := routerAllEntries(*in.Catalog)
+		if id, found := routerHomeSubscription(all, dir, in.UserHome); found {
+			return routerOnPlan{}, "the Claude Code directory " + dir + " belongs to a subscription that is not in the router's set. Add it with `looptender router account add --account " + shellQuote(routerEntryLabel(all, id)) + "`"
+		}
+	}
+	if !ok {
+		add := "looptender accounts add --provider claude-code --selection explicit_directory --account-dir " + shellQuote(dir) + " --label <name>"
+		if in.UserHome != "" && canonicalDir(dir) == canonicalDir(filepath.Join(in.UserHome, ".claude")) {
+			add = "looptender accounts add --provider claude-code --selection inherited --label <name>"
+		}
+		return routerOnPlan{}, "the Claude Code directory " + dir + " is not a connected subscription, so its sessions have no home to come back to. Add it with `" + add + "`"
+	}
+	scheme := "http"
+	if in.Record.TLS {
+		scheme = "https"
+	}
+	p := routerOnPlan{
+		FrontURL:  fmt.Sprintf("%s://127.0.0.1:%d", scheme, in.Record.Port),
+		TLS:       in.Record.TLS,
+		Settings:  filepath.Join(dir, "settings.json"),
+		ClaudeDir: dir,
+		Home:      home,
+	}
+	for _, e := range entries {
+		p.Order = append(p.Order, routerEntryLabel(entries, e.ID))
+		p.IDs = append(p.IDs, e.ID)
+	}
+	return p, ""
+}
+
+func routerEntryLabel(entries []accounts.Entry, id string) string {
+	for _, e := range entries {
+		if e.ID == id && e.Label != "" {
+			return e.Label
+		}
+	}
+	return id
+}
+
+func routerFrontAnswers(ctx context.Context, frontURL, certFile string) bool {
+	tr := &http.Transport{Proxy: nil, DisableKeepAlives: true}
+	if strings.HasPrefix(frontURL, "https://") {
+		pem, err := os.ReadFile(certFile)
+		if err != nil {
+			return false
+		}
+		roots := x509.NewCertPool()
+		if !roots.AppendCertsFromPEM(pem) {
+			return false
+		}
+		tr.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, frontURL+front.HealthPath, nil)
+	if err != nil {
+		return false
+	}
+	resp, err := (&http.Client{Transport: tr}).Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var body struct {
+		Front int `json:"front"`
+	}
+	return resp.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&body) == nil && body.Front == front.Protocol
+}
+
+func routerJoinAfterConnect(id, provider string) string {
+	dir, err := resolveRouterDir("")
+	if err != nil {
+		return ""
+	}
+	return routerJoinIn(dir, id, provider)
+}
+
+func routerJoinIn(dir, id, provider string) string {
+	if provider != login.ProviderClaude {
+		return ""
+	}
+	if _, err := channel.CheckDirectory(dir); err != nil {
+		return ""
+	}
+	st, err := readRouterState(dir)
+	if err != nil {
+		return ""
+	}
+	if !st.Enabled {
+		return "Subscription switching is off; turn it on with `looptender router on`."
+	}
+	if routerInSet(st.Accounts, id) {
+		return "Subscription switching is on and will use it."
+	}
+	st.Accounts = append(st.Accounts, id)
+	if writePrivateJSON(filepath.Join(dir, routerStateFileName), st) != nil {
+		return "Subscription switching is on, but it could not be added to the router's set; add it with `looptender router account add --account " + id + "`."
+	}
+	return "Subscription switching is on and will use it. " + routerPlanTermsLine
+}
+
+func routerAccountCommand(e env, args []string) int {
+	if len(args) == 0 || (args[0] != "add" && args[0] != "remove" && args[0] != "list") {
+		e.errf("usage: router account add|remove|list [--account LABEL] [--dir DIR] [--accounts DIR]")
+		return exitUsage
+	}
+	op := args[0]
+	fs := flag.NewFlagSet("router account "+op, flag.ContinueOnError)
+	fs.SetOutput(e.stderr)
+	dirFlag := fs.String("dir", "", "the router's private directory")
+	accountsFlag := fs.String("accounts", "", "accounts catalog directory (default: the one the router service uses)")
+	account := fs.String("account", "", "label or id of a connected Claude Code subscription")
+	if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || (op != "list" && *account == "") {
+		e.errf("usage: router account add|remove|list [--account LABEL] [--dir DIR] [--accounts DIR]")
+		return exitUsage
+	}
+	if op != "list" && supervisedCaller() {
+		e.errf("router: refused inside a supervised session or BB thread; run from an ordinary terminal")
+		return exitFailed
+	}
+	dir, err := resolveRouterDir(*dirFlag)
+	if err != nil {
+		e.errf("router: cannot resolve state directory")
+		return exitFailed
+	}
+	if err := ensurePrivateDir(dir); err != nil {
+		e.errf("router: %v", err)
+		return exitFailed
+	}
+	accDir := *accountsFlag
+	if accDir == "" {
+		if rec, ok, err := readRouterServiceRecord(dir); err == nil && ok {
+			accDir = rec.AccountsDir
+		}
+	}
+	if accDir == "" {
+		accDir, _ = accountsDirectory("")
+	}
+	cat, err := loadRouterCatalog(accDir)
+	if err != nil {
+		e.errf("router: the accounts catalog cannot be read")
+		return exitFailed
+	}
+	all := routerAllEntries(cat)
+	st, err := readRouterState(dir)
+	if err != nil {
+		e.errf("router: the router state cannot be read")
+		return exitFailed
+	}
+	if op == "list" {
+		if len(st.Accounts) == 0 {
+			fmt.Fprintln(e.stdout, "router set: empty; no subscription is switched to until `looptender router on` or `looptender router account add --account <label>` adds one")
+		}
+		for _, en := range all {
+			mark := "out"
+			if routerInSet(st.Accounts, en.ID) {
+				mark = "in"
+			}
+			fmt.Fprintf(e.stdout, "  %s: %s\n", routerEntryLabel(all, en.ID), mark)
+		}
+		return exitOK
+	}
+	id := ""
+	for _, en := range all {
+		if en.ID == *account || en.Label == *account {
+			id = en.ID
+		}
+	}
+	if id == "" {
+		e.errf("router: no connected Claude Code subscription is named %q", *account)
+		return exitFailed
+	}
+	set := append([]string{}, st.Accounts...)
+	label := routerEntryLabel(all, id)
+	if op == "add" {
+		if !routerInSet(set, id) {
+			set = append(set, id)
+		}
+		st.Accounts = set
+		if err := writePrivateJSON(filepath.Join(dir, routerStateFileName), st); err != nil {
+			e.errf("router: the router state could not be saved")
+			return exitFailed
+		}
+		fmt.Fprintln(e.stdout, routerPlanTermsLine)
+		fmt.Fprintf(e.stdout, "router: %s is in the router's set\n", label)
+		return exitOK
+	}
+	if ps, err := readPointerState(dir); err == nil {
+		userHome, _ := os.UserHomeDir()
+		for _, pe := range ps.Entries {
+			if h, ok := routerHomeSubscription(all, filepath.Dir(pe.Path), userHome); ok && h == id {
+				e.errf("router: %s is the own subscription of %s, which switching is on for; turn switching off with `looptender router off` first", label, filepath.Dir(pe.Path))
+				return exitFailed
+			}
+		}
+	}
+	next := []string{}
+	for _, s := range set {
+		if s != id {
+			next = append(next, s)
+		}
+	}
+	st.Accounts = next
+	if err := writePrivateJSON(filepath.Join(dir, routerStateFileName), st); err != nil {
+		e.errf("router: the router state could not be saved")
+		return exitFailed
+	}
+	fmt.Fprintf(e.stdout, "router: %s is out of the router's set\n", label)
+	return exitOK
+}
+
+func routerSetFromCatalog(routerDir, accountsDir string) ([]string, string) {
+	if accountsDir == "" {
+		if rec, ok, err := readRouterServiceRecord(routerDir); err == nil && ok {
+			accountsDir = rec.AccountsDir
+		}
+	}
+	if accountsDir == "" {
+		accountsDir, _ = accountsDirectory("")
+	}
+	cat, err := loadRouterCatalog(accountsDir)
+	if err != nil {
+		return []string{}, "Router set: empty, because the accounts catalog cannot be read. Add subscriptions with `looptender router account add --account <label>`."
+	}
+	all := routerAllEntries(cat)
+	if len(all) == 0 {
+		return []string{}, "Router set: empty. Add subscriptions with `looptender router account add --account <label>`."
+	}
+	ids, labels := []string{}, []string{}
+	for _, e := range all {
+		ids = append(ids, e.ID)
+		labels = append(labels, routerEntryLabel(all, e.ID))
+	}
+	return ids, "Router set: " + strings.Join(labels, ", ") + ". Change it with `looptender router account add|remove`."
 }

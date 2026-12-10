@@ -604,6 +604,7 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 	if rs, ok := readRouterSummary(ctx, d.routerDir, d.routerOffline); ok {
 		r.Router = &rs
 	}
+	r.routerSwitching = routerSwitchingSummary(ctx, d.routerDir)
 	if n := hostNotices(&h, now); len(n) > 0 {
 		r.Notices = append(n, r.Notices...)
 	}

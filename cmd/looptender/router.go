@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/router/channel"
 	"github.com/looptender/looptender/internal/router/pointer"
@@ -30,7 +31,8 @@ const (
 )
 
 type routerStateFile struct {
-	Enabled bool `json:"enabled"`
+	Enabled  bool     `json:"enabled"`
+	Accounts []string `json:"accounts"`
 }
 
 type pointerEntry struct {
@@ -69,7 +71,7 @@ func (s *stringListFlag) Set(v string) error {
 
 func routerCommand(e env, args []string) int {
 	if len(args) == 0 {
-		e.errf("usage: router status|on|off|retry|run|front|service [flags]")
+		e.errf("usage: router status|on|off|retry|account|run|front|service [flags]")
 		return exitUsage
 	}
 	sub, rest := args[0], args[1:]
@@ -82,6 +84,8 @@ func routerCommand(e env, args []string) int {
 		return routerOffCommand(e, rest)
 	case "retry":
 		return routerRetryCommand(e, rest)
+	case "account":
+		return routerAccountCommand(e, rest)
 	case "run":
 		return routerRunCommand(e, rest)
 	case "front":
@@ -89,7 +93,7 @@ func routerCommand(e env, args []string) int {
 	case "service":
 		return routerServiceCommand(e, rest, localRouterServiceHost())
 	default:
-		e.errf("usage: router status|on|off|retry|run|front|service [flags]")
+		e.errf("usage: router status|on|off|retry|account|run|front|service [flags]")
 		return exitUsage
 	}
 }
@@ -102,6 +106,10 @@ func routerRetryCommand(e env, args []string) int {
 	if fs.Parse(args) != nil || fs.NArg() != 0 {
 		e.errf("usage: router retry [--account LABEL] [--dir DIR]")
 		return exitUsage
+	}
+	if supervisedCaller() {
+		e.errf("router: refused inside a supervised session or BB thread; a person runs `looptender router retry` from an ordinary terminal")
+		return exitFailed
 	}
 	dir, err := resolveRouterDir(*dirFlag)
 	if err != nil {
@@ -249,10 +257,16 @@ func routerOnCommand(e env, args []string) int {
 	frontURL := fs.String("front-url", "", "loopback URL of the running front (for example http://127.0.0.1:PORT)")
 	useTLS := fs.Bool("tls", false, "include front-cert.pem from the router directory in pointed settings")
 	allowUnstarted := fs.Bool("allow-unstarted", false, "enable even when the router socket is not currently answering")
+	accountsFlag := fs.String("accounts", "", "accounts catalog whose Claude Code subscriptions form the router's set when none is chosen yet (default: the service's, else the default catalog)")
+	claudeDir := fs.String("claude-dir", "", "Claude Code directory whose sessions are switched (default ~/.claude, the one BB's Claude threads use)")
 	var settingsFiles stringListFlag
 	fs.Var(&settingsFiles, "settings", "settings file to point at the front (repeatable)")
 	if fs.Parse(args) != nil || fs.NArg() != 0 {
-		e.errf("usage: router on [--dir DIR] [--front-url URL] [--tls] [--settings FILE]... [--allow-unstarted]")
+		e.errf("usage: router on [--claude-dir DIR] | [--dir DIR] [--front-url URL] [--tls] [--settings FILE]... [--allow-unstarted]")
+		return exitUsage
+	}
+	if *claudeDir != "" && (len(settingsFiles) > 0 || *frontURL != "") {
+		e.errf("router: --claude-dir cannot be combined with --settings or --front-url")
 		return exitUsage
 	}
 
@@ -266,9 +280,44 @@ func routerOnCommand(e env, args []string) int {
 		return exitFailed
 	}
 
+	var plan *routerOnPlan
+	if len(settingsFiles) == 0 && *frontURL == "" {
+		rec, recorded, err := readRouterServiceRecord(dir)
+		if err != nil {
+			e.errf("router: not turned on: the router service record cannot be read: %v", err)
+			return exitFailed
+		}
+		accDir := rec.AccountsDir
+		if accDir == "" {
+			accDir, _ = accountsDirectory("")
+		}
+		var cat *accounts.File
+		if f, err := loadRouterCatalog(accDir); err == nil {
+			cat = &f
+		}
+		userHome, _ := os.UserHomeDir()
+		cur, _ := readRouterState(dir)
+		p, refusal := planRouterOn(routerOnInputs{Record: rec, Recorded: recorded, Catalog: cat, Set: cur.Accounts, ClaudeDir: *claudeDir, UserHome: userHome})
+		if refusal != "" {
+			e.errf("router: not turned on, nothing changed: %s.", refusal)
+			return exitFailed
+		}
+		if !*allowUnstarted && !routerFrontAnswers(e.ctx, p.FrontURL, filepath.Join(dir, routerFrontCertName)) {
+			e.errf("router: not turned on, nothing changed: the router service is installed but its front does not answer at %s. Check it with `looptender router service status`.", p.FrontURL)
+			return exitFailed
+		}
+		*frontURL, *useTLS = p.FrontURL, p.TLS
+		settingsFiles = stringListFlag{p.Settings}
+		plan = &p
+	}
+
 	if !*allowUnstarted {
 		c, err := net.DialTimeout("unix", filepath.Join(dir, channel.SocketName), 200*time.Millisecond)
 		if err != nil {
+			if plan != nil {
+				e.errf("router: not turned on, nothing changed: the router service is installed but the router does not answer. Check it with `looptender router service status`.")
+				return exitFailed
+			}
 			e.errf("router: router process is not answering in %s; start `looptender router run --dir %s` first", dir, dir)
 			return exitFailed
 		}
@@ -352,7 +401,17 @@ func routerOnCommand(e env, args []string) int {
 		e.errf("router: could not save pointer state: %v", err)
 		return exitFailed
 	}
-	if err := writePrivateJSON(filepath.Join(dir, routerStateFileName), routerStateFile{Enabled: true}); err != nil {
+	nextState, _ := readRouterState(dir)
+	nextState.Enabled = true
+	var setNote string
+	if nextState.Accounts == nil {
+		if plan != nil {
+			nextState.Accounts = plan.IDs
+		} else {
+			nextState.Accounts, setNote = routerSetFromCatalog(dir, *accountsFlag)
+		}
+	}
+	if err := writePrivateJSON(filepath.Join(dir, routerStateFileName), nextState); err != nil {
 		rollback()
 		e.errf("router: could not save router state: %v", err)
 		return exitFailed
@@ -360,6 +419,13 @@ func routerOnCommand(e env, args []string) int {
 
 	fmt.Fprintln(e.stdout, routerPlanTermsLine)
 	fmt.Fprintf(e.stdout, "router: on (%d pointed)\n", len(ps.Entries))
+	if setNote != "" {
+		fmt.Fprintln(e.stdout, setNote)
+	}
+	if plan != nil {
+		fmt.Fprintf(e.stdout, "Subscription switching is on for Claude Code sessions that use %s, including BB's Claude threads. New sessions are covered; sessions already running are covered after they restart.\n", plan.ClaudeDir)
+		fmt.Fprintf(e.stdout, "Order: %s. Turn it off with `looptender router off`.\n", strings.Join(plan.Order, ", "))
+	}
 	return exitOK
 }
 
@@ -423,7 +489,9 @@ func routerOffCommand(e env, args []string) int {
 		e.errf("router: could not save pointer state: %v", err)
 		return exitFailed
 	}
-	if err := writePrivateJSON(filepath.Join(dir, routerStateFileName), routerStateFile{Enabled: false}); err != nil {
+	offState, _ := readRouterState(dir)
+	offState.Enabled = false
+	if err := writePrivateJSON(filepath.Join(dir, routerStateFileName), offState); err != nil {
 		e.errf("router: could not save router state: %v", err)
 		return exitFailed
 	}

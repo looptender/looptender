@@ -156,7 +156,7 @@ Everything else is unchanged: two processes, streams held by the front, the rout
 
 To a person this is one switch: **switch subscriptions at a limit, on or off**. It is off until turned on.
 
-- **On:** `looptender router on`. **Off:** `looptender router off`. The same switch is in the panel and the menu (later slices).
+- **On:** `looptender router on`. **Off:** `looptender router off`. The same switch is on Studio's Accounts page; the menu follows.
 - **What "on" needs first:** at least two connected subscriptions of one provider ([Connecting a subscription](#connecting-a-subscription)), and the background service. If either is missing, `router on` says which and the one command for it, and changes nothing.
 - **How it is done is chosen once, in setup, not each time.** The three mechanisms below (looptender's own router, sessionpipe's pool, or nothing) stay underneath. `router on` uses looptender's own unless setup recorded the pool.
 - **When it takes effect:**
@@ -406,7 +406,7 @@ An upgrade replaces the router at once. It replaces the front only when the fron
 
 ### Claude Code on macOS, as built
 
-- **Which subscriptions.** Every Claude Code entry of the accounts catalog given to `router run --accounts`, in the person's saved account order (`looptender accounts order`). An `explicit_directory` entry is that directory; an `inherited` entry is Claude Code's default directory. There is no separate opt-in into the router's set yet (step 5 of [Connecting a subscription](#connecting-a-subscription)): connecting a Claude Code subscription to the catalog makes it routable. The separate opt-in is planned with the one-step `router on`.
+- **Which subscriptions.** Every Claude Code entry of the accounts catalog given to `router run --accounts`, in the person's saved account order (`looptender accounts order`). An `explicit_directory` entry is that directory; an `inherited` entry is Claude Code's default directory. Only the subscriptions in the router's set are used (step 5 of [Connecting a subscription](#connecting-a-subscription)); it is kept in `router.json` and survives `router off`. The one-step `router on` fills it with the connected Claude Code subscriptions it names, `accounts connect` adds a new one while switching is on, and `router account add|remove|list` changes it. A router state with no set (one written before the set existed) uses no subscription: the explicit `router on` fills an empty set from the catalog it is given and prints it, and a subscription connected later is used only after it joins the set. `router run` checks the catalog, its order and the set before every decision and status, so a change applies to the next request without a restart. A Studio confirm applies only the plan shown at prepare; if the set, catalog or order changed in between, it asks the person to review again.
 - **Which is a session's own.** A pointed settings file belongs to the subscription whose directory holds it. A settings file in a directory that is no catalog entry is never routed: its requests pass through.
 - **The login.** The keychain item Claude Code wrote for that directory (`Claude Code-credentials`, with a suffix for a directory other than the default), read with `/usr/bin/security` under a 5-second limit, only when a decision names that subscription and no unexpired copy is held. The access token and its expiry are kept in memory; the refresh token is parsed past and dropped.
 - **The account id** for the one body rewrite: `oauthAccount.accountUuid` from that directory's `.claude.json` (the home directory's for the default one), read at the same moment, kept in memory only, never shown.
@@ -423,6 +423,16 @@ An upgrade replaces the router at once. It replaces the front only when the fron
 | No account id | the account id cannot be read; sign in again | passes through | after 5 minutes |
 
 Tests never run `/usr/bin/security`: the store is replaced by a stand-in, and the classification of its exit codes is a table test.
+
+### Turning it on, as built
+
+The person's steps, once:
+
+1. Connect each subscription with `looptender accounts connect --provider claude-code --label <name>` (the default directory, which BB's Claude threads use, is added with `looptender accounts add --provider claude-code --selection inherited --label <name>`).
+2. `looptender router service install`: registers the router and the front with launchd or systemd. By default the front listens on a fixed loopback port for this user (28000 plus the user id modulo 1000, outside the ephemeral ranges) and the router reads the default accounts catalog.
+3. `looptender router on`, or the "Switch subscriptions at a limit" switch on Studio's Accounts page (a person-only review: prepare, then confirm). It points `~/.claude/settings.json` (or `--claude-dir`) at the front. Before it changes anything it checks, and names the one command for whatever is missing: the service is installed with a fixed port, at least two Claude Code subscriptions are in the set, the directory is one of them, and the front and the router answer. It prints the plan-terms line.
+
+`looptender router off`, or the same switch, rewrites the pointer back. `router status` and the Accounts page show the state, the order and any subscription whose login cannot be used, with how to clear it.
 
 ### The idle-subscription problem
 

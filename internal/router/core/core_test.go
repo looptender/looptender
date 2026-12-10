@@ -188,3 +188,21 @@ func TestHomeForResolvesClientsAddedLater(t *testing.T) {
 		t.Fatalf("after a 429 on the home subscription decision = %+v, want spare", d)
 	}
 }
+
+func TestSetOrderKeepsStateOfKeptSubscriptions(t *testing.T) {
+	l := &logins{}
+	r, now := newRouter(l)
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Model: "m", Status: 429})
+	if d := decide(t, r, front.Ask{Client: "client-main", Conversation: "c1", Model: "m"}); d.Subscription != "spare" {
+		t.Fatalf("before: %+v", d)
+	}
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Model: "m", Subscription: "spare", Status: 200})
+	r.SetOrder([]string{"main", "third", "fourth", "third"})
+	if got := r.Order(); len(got) != 3 || got[0] != "main" || got[1] != "third" || got[2] != "fourth" {
+		t.Fatalf("Order() = %v", got)
+	}
+	d := decide(t, r, front.Ask{Client: "client-main", Conversation: "c1", Model: "m"})
+	if d.Subscription != "third" {
+		t.Fatalf("after removing the pinned spare and with main still held: %+v at %v", d, *now)
+	}
+}

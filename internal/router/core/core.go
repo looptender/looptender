@@ -70,6 +70,44 @@ func (r *Router) Counts() Counts {
 	return r.counts
 }
 
+func (r *Router) SetOrder(ids []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	have := make(map[string]route.Subscription, len(r.st.Order))
+	for _, s := range r.st.Order {
+		have[s.ID] = s
+	}
+	keep := make(map[string]bool, len(ids))
+	order := make([]route.Subscription, 0, len(ids))
+	for _, id := range ids {
+		if keep[id] {
+			continue
+		}
+		keep[id] = true
+		s, ok := have[id]
+		if !ok {
+			s = route.Subscription{ID: id}
+		}
+		order = append(order, s)
+	}
+	r.st.Order = order
+	for k, p := range r.st.Pins {
+		if !keep[p.Subscription] {
+			delete(r.st.Pins, k)
+		}
+	}
+}
+
+func (r *Router) Order() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]string, 0, len(r.st.Order))
+	for _, s := range r.st.Order {
+		out = append(out, s.ID)
+	}
+	return out
+}
+
 func (r *Router) home(client string) (string, bool) {
 	if h, ok := r.cfg.Home[client]; ok {
 		return h, true
@@ -103,7 +141,10 @@ func (r *Router) Decide(ctx context.Context, ask front.Ask) (front.Decision, err
 	if ask.ExcludeOwn {
 		exclude = append(exclude, home)
 	}
-	for range r.cfg.Order {
+	r.mu.Lock()
+	tries := len(r.st.Order)
+	r.mu.Unlock()
+	for range tries {
 		r.mu.Lock()
 		d := route.Choose(r.st, r.cfg.Settings, route.Request{Conversation: key, Model: ask.Model, Now: now, Exclude: exclude})
 		if d.Reason == route.NoRoom {

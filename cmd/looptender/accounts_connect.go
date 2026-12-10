@@ -80,6 +80,7 @@ type accountConnectDeps struct {
 	environ   []string
 	terminal  func(asJSON bool) bool
 	now       func() time.Time
+	router    func(id, provider string) string
 }
 
 func accountConnectDefaults() accountConnectDeps {
@@ -95,7 +96,8 @@ func accountConnectDefaults() accountConnectDeps {
 		terminal: func(asJSON bool) bool {
 			return isTerminal(os.Stdin) && (asJSON || isTerminal(os.Stdout))
 		},
-		now: func() time.Time { return time.Now().UTC() },
+		now:    func() time.Time { return time.Now().UTC() },
+		router: routerJoinAfterConnect,
 	}
 }
 
@@ -333,6 +335,11 @@ func accountsConnect(e env, dir string, o accountConnectOptions, d accountConnec
 		note = fmt.Sprintf("A different account from the %s logins that could be checked; %d could not be.", o.provider, unchecked)
 	default:
 		out.SameAccount = "not_checked"
+	}
+	if d.router != nil {
+		if join := d.router(entry.ID, o.provider); join != "" {
+			note += "\n" + join
+		}
 	}
 	return finish(exitOK, fmt.Sprintf("Connected %q (%s) as account %s.\n%s\n%s\nTo check the selected login, run:\n  looptender accounts check --directory %s --id %s\nTo request its usage, run separately:\n  looptender accounts usage --directory %s --id %s\nNo route or loop was changed.", o.label, o.provider, entry.ID, note, accountConnectUsageNote, shellQuote(dir), entry.ID, shellQuote(dir), entry.ID))
 }
