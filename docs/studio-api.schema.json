@@ -1433,7 +1433,7 @@
         },
         "quiet": {
           "type": "boolean",
-          "description": "lastAt is older than work.quietAfterSeconds."
+          "description": "lastAt is older than work.quietAfterSeconds; never set on a lane from a current list whose state needs a person (error, unknown, no_handoff or failed)."
         },
         "reason": {
           "type": "string",
@@ -1481,7 +1481,7 @@
         },
         "quiet": {
           "type": "boolean",
-          "description": "lastActiveAt is older than work.quietAfterSeconds, or the item is paused or handed off with no recorded activity."
+          "description": "lastActiveAt is older than work.quietAfterSeconds, or the item is paused or handed off with no recorded activity; never set on a loop that needs a person."
         }
       }
     },
