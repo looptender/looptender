@@ -194,6 +194,7 @@ func TestStudioSchedulesGetListNextRunsAndRedaction(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET schedules = %d %s", rec.Code, rec.Body)
 	}
+	studioValidateServed(t, "schedulesDoc", rec.Body.Bytes())
 	var doc studioSchedules
 	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
 		t.Fatalf("decode: %v", err)

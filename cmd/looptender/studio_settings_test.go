@@ -163,6 +163,7 @@ loop:
 	}
 
 	var doc studioSettingsDocument
+	studioValidateServed(t, "settingsDoc", rec.Body.Bytes())
 	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
 		t.Fatal(err)
 	}
@@ -190,6 +191,7 @@ loop:
 		t.Fatalf("GET settings?identifiers=1: %d %s", recIDs.Code, recIDs.Body)
 	}
 	var docIDs studioSettingsDocument
+	studioValidateServed(t, "settingsDoc", recIDs.Body.Bytes())
 	if err := json.Unmarshal(recIDs.Body.Bytes(), &docIDs); err != nil {
 		t.Fatal(err)
 	}
