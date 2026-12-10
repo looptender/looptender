@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -26,7 +27,22 @@ const (
 	studioWorkPrefix  = "api/v2/work/"
 	studioReportMax   = 64 << 10
 	studioWorkNotRead = "unavailable"
+	studioQuietAfter  = 24 * time.Hour
 )
+
+const (
+	studioGroupLive      = "live"
+	studioGroupPaused    = "paused"
+	studioGroupHandedOff = "handed_off"
+)
+
+var studioGroupLabels = map[string]string{
+	studioGroupLive:      "Live",
+	studioGroupPaused:    "Paused or idle",
+	studioGroupHandedOff: "Handed off",
+}
+
+var studioGroupOrder = map[string]int{studioGroupLive: 0, studioGroupPaused: 1, studioGroupHandedOff: 2}
 
 var (
 	errStudioNoLane   = errors.New("No such lane.")
@@ -53,19 +69,29 @@ type studioWorkLane struct {
 	ErrorClass string     `json:"errorClass,omitempty"`
 	StartedAt  *time.Time `json:"startedAt,omitempty"`
 	SettledAt  *time.Time `json:"settledAt,omitempty"`
+	LastAt     *time.Time `json:"lastAt,omitempty"`
+	LastBasis  string     `json:"lastBasis,omitempty"`
+	Stale      bool       `json:"stale,omitempty"`
+	Quiet      bool       `json:"quiet,omitempty"`
+	Reason     string     `json:"reason,omitempty"`
 }
 
 type studioWorkItem struct {
-	Loop    string           `json:"loop"`
-	Lanes   []studioWorkLane `json:"lanes"`
-	Omitted int              `json:"omitted"`
+	Loop         string           `json:"loop"`
+	Group        string           `json:"group"`
+	GroupLabel   string           `json:"groupLabel"`
+	LastActiveAt *time.Time       `json:"lastActiveAt,omitempty"`
+	Quiet        bool             `json:"quiet,omitempty"`
+	Lanes        []studioWorkLane `json:"lanes"`
+	Omitted      int              `json:"omitted"`
 }
 
 type studioWork struct {
-	Availability string           `json:"availability"`
-	Usage        string           `json:"usage"`
-	PullRequests string           `json:"pullRequests"`
-	Items        []studioWorkItem `json:"items"`
+	Availability      string           `json:"availability"`
+	Usage             string           `json:"usage"`
+	PullRequests      string           `json:"pullRequests"`
+	QuietAfterSeconds int64            `json:"quietAfterSeconds"`
+	Items             []studioWorkItem `json:"items"`
 }
 
 type studioNativeLanes struct {
@@ -146,11 +172,31 @@ func studioNativeLane(l nativelane.Lane, identifiers bool) studioWorkLane {
 	if identifiers {
 		out.Route = l.Route
 	}
+	out.LastAt, out.LastBasis = &started, "started"
 	if l.SettledAt != nil {
 		settled := l.SettledAt.UTC()
 		out.SettledAt = &settled
+		out.LastAt, out.LastBasis = &settled, "settled"
 	}
 	return out
+}
+
+func studioQuiet(at *time.Time, now time.Time) bool {
+	return at != nil && !now.IsZero() && now.Sub(*at) > studioQuietAfter
+}
+
+func studioWorkGroup(l dockLoop, succeeded map[string]bool) string {
+	switch {
+	case l.Hold.State == "superseded" || succeeded[l.Key]:
+		return studioGroupHandedOff
+	case l.Inactive:
+		return studioGroupPaused
+	}
+	switch l.State {
+	case "paused", "stopped", "off", "finished":
+		return studioGroupPaused
+	}
+	return studioGroupLive
 }
 
 func studioChildLane(ln dockLane, identifiers bool) studioWorkLane {
@@ -166,7 +212,15 @@ func studioChildLane(ln dockLane, identifiers bool) studioWorkLane {
 }
 
 func buildStudioWork(r dockReport, native studioNativeLanes) studioWork {
-	out := studioWork{Availability: "available", Usage: "not_reported", PullRequests: "not_looked_up", Items: []studioWorkItem{}}
+	out := studioWork{Availability: "available", Usage: "not_reported", PullRequests: "not_looked_up",
+		QuietAfterSeconds: int64(studioQuietAfter / time.Second), Items: []studioWorkItem{}}
+	now := r.ReadAt
+	succeeded := map[string]bool{}
+	for _, l := range r.Loops {
+		if l.Lineage != nil && l.Lineage.From != "" {
+			succeeded[l.Lineage.From] = true
+		}
+	}
 	switch {
 	case !native.read:
 		out.Availability = studioWorkNotRead
@@ -177,23 +231,50 @@ func buildStudioWork(r dockReport, native studioNativeLanes) studioWork {
 		if l.Archived != nil {
 			continue
 		}
-		item := studioWorkItem{Loop: l.Key, Lanes: []studioWorkLane{}}
+		group := studioWorkGroup(l, succeeded)
+		item := studioWorkItem{Loop: l.Key, Group: group, GroupLabel: studioGroupLabels[group], Lanes: []studioWorkLane{}}
+		if l.ActivityAt != nil {
+			at := l.ActivityAt.UTC()
+			item.LastActiveAt = &at
+			item.Quiet = studioQuiet(&at, now)
+		}
 		add := func(lane studioWorkLane) {
 			if len(item.Lanes) >= studioMaxLanes {
 				item.Omitted++
 				return
 			}
+			lane.Quiet = studioQuiet(lane.LastAt, now)
 			item.Lanes = append(item.Lanes, lane)
 		}
 		for _, ln := range native.byLoop[l.Key] {
 			add(studioNativeLane(ln, r.Identifiers))
 		}
+		availability := studioLaneAvailability(l.Lanes.Availability)
 		for _, ln := range l.Lanes.Lanes {
-			add(studioChildLane(ln, r.Identifiers))
+			lane := studioChildLane(ln, r.Identifiers)
+			lane.Stale = availability == "stale"
+			lane.Reason = studioLaneReason(ln.State, availability)
+			if at := l.Children.CheckedAt; at != nil {
+				listed := at.UTC()
+				lane.LastAt, lane.LastBasis = &listed, "listed"
+			}
+			add(lane)
 		}
 		item.Omitted += l.Lanes.Omitted
 		out.Items = append(out.Items, item)
 	}
+	sort.SliceStable(out.Items, func(i, j int) bool {
+		a, b := out.Items[i], out.Items[j]
+		if studioGroupOrder[a.Group] != studioGroupOrder[b.Group] {
+			return studioGroupOrder[a.Group] < studioGroupOrder[b.Group]
+		}
+		switch {
+		case a.LastActiveAt == nil || b.LastActiveAt == nil:
+			return a.LastActiveAt != nil && b.LastActiveAt == nil
+		default:
+			return a.LastActiveAt.After(*b.LastActiveAt)
+		}
+	})
 	return out
 }
 
