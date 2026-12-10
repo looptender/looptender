@@ -85,7 +85,8 @@ scoped to `/s/<segment>/`, obtained once from the one-time opening address.
 ```
 
 - `changes`: `off` (a `--read-only` panel), `controls` (pause, stop and
-  resume, the default) or `all` (a panel started with `--allow-changes`).
+  resume, the default), `all` (a panel started with `--allow-changes`) or
+  `remote` (a session through `looptender studio remote`).
 - `person`: whether this session was opened by a person (no agent identity on
   the opening process), which resume needs on a panel a person started.
 - `presence`: whether an OS presence check (Touch ID or password) is available
@@ -418,8 +419,21 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   `true` only when Looptender can launch isolated sign-in for that account, and
   `false` for inherited or unsupported providers such as `antigravity` or
   `cursor`); each loop carries optional `routeMode` (`standard`, `own`, `none`)
-  and `routeCan` (`follow_standard`, `own`).
+  and `routeCan` (`follow_standard`, `own`). `accounts.switching` (absent on
+  Windows, and where the router has no directory or no subscription is saved) is
+  subscription switching at a limit: `on`, `available` (subscriptions are
+  recorded for the router), `text` (what it covers and its order, or what is
+  missing to turn it on) and `problems` (subscriptions the router cannot read,
+  or a router that is not answering).
 - **`POST api/v2/accounts/prepare` and `confirm`:**
+  - `{"action": "set_subscription_switching", "enabled": true|false}` —
+    person-only. `prepare` lists what changes: turning on points the Claude
+    Code settings at the local router, after checking the router's front
+    answers; turning off points them back at the provider's own address.
+    `prepare` is refused when switching is already in that state or cannot be
+    turned on, and `confirm` asks for a review again when the subscriptions,
+    their order or the router changed since `prepare`. It never touches a
+    running session.
   - `{"action": "set_default_route_order", "enabled": true|false}` — person-only;
     toggles `account-routing.json` and, when enabling, previews and projects the
     current account order onto `routes.yaml` for bound routes.
