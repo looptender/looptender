@@ -35,7 +35,8 @@ type dockAccountUpdating struct {
 var studioUpdatesLabel = map[string]string{
 	usageDefaultNeedsReview:    "review needed",
 	usageDefaultUnverifiable:   "program not verified",
-	usageDefaultProgramGone:    "program missing",
+	"program_missing":          "program missing",
+	"program_unsupported":      "build not supported",
 	accounts.StatusNotSignedIn: "not signed in",
 	accounts.StatusNotChecked:  "sign-in not checked",
 	accounts.StatusCheckFailed: "sign-in check failed",

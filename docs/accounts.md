@@ -1392,11 +1392,7 @@ immediately.
 
 An account that needs review, is not signed in, whose check failed, whose provider has
 not passed a required sign-in check, or whose context changed gets nothing: no grant is
-issued, and a default grant it had is revoked. When the selected program itself is gone, usually
-because the provider's updater removed the version a selection names, the card says
-"Updates not running · program missing" (reason `program_missing`); reviewing the
-selection cannot fix that, and `looptender accounts update --id ACCOUNT_ID --cli PATH`
-selects the current program. Each card says which of these applies,
+issued, and a default grant it had is revoked. Each card says which of these applies,
 and its short label keeps "Updates off" for an off a person chose (this device or this
 account); anything else reads "Updates not running" with what is missing, for example
 "Updates not running · not signed in". Every such card carries the fixed reason code.

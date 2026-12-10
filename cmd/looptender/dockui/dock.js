@@ -1961,7 +1961,7 @@
     no_usage_reader: "No usage reading \u00B7 provider has none", paid_probe_only: "Not read \u00B7 only a paid probe here",
     unsupported_provider: "No free usage reading here", opt_in_provider: "Not read \u00B7 not on by default",
     unsupported: "Not read \u00B7 sign-in not checked", needs_review: "Updates not running \u00B7 needs review",
-    selection_unverifiable: "Updates not running \u00B7 program not verified", program_missing: "Updates not running \u00B7 program missing", not_signed_in: "Updates not running \u00B7 not signed in",
+    selection_unverifiable: "Updates not running \u00B7 program not verified", not_signed_in: "Updates not running \u00B7 not signed in",
     not_checked: "Updates not running \u00B7 check sign-in once", check_failed: "Updates not running \u00B7 sign-in check failed" };
   var USAGE_NO_FREE_READER = ["no_usage_reader", "paid_probe_only", "unsupported_provider"];
   function usageUpdateShort(u) {
