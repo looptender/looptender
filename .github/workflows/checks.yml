@@ -85,6 +85,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: "1.26.11"
+          cache: ${{ github.event_name != 'merge_group' }}
       - name: Build CLI for plugin contract fixtures
         working-directory: .
         run: go build -o "$RUNNER_TEMP/keepgoing-plugin-test" ./cmd/looptender
@@ -109,7 +110,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -129,6 +130,7 @@ jobs:
         if: steps.scope.outputs.scope != 'docs'
         with:
           go-version: "1.26.11"
+          cache: ${{ github.event_name != 'merge_group' }}
       - run: go vet ./cmd/looptender
         if: steps.scope.outputs.scope != 'docs'
       - name: Verify embedded resource validation and unsupported memory boundary on Windows
@@ -184,7 +186,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          LIMIT_MINUTES: "12"
+          LIMIT_MINUTES: "18"
         run: bash scripts/ci-timeout-note.sh
 
   windows-tasks:
@@ -215,6 +217,7 @@ jobs:
         if: steps.scope.outputs.scope != 'docs'
         with:
           go-version: "1.26.11"
+          cache: ${{ github.event_name != 'merge_group' }}
       - name: Verify bounded regular-file task reads on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -race -v ./internal/textfile -count=1 -timeout=1m
@@ -298,6 +301,7 @@ jobs:
         if: steps.scope.outputs.scope != 'docs'
         with:
           go-version: "1.26.11"
+          cache: ${{ github.event_name != 'merge_group' }}
       - name: Verify the snapshot package on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: go test -race -v ./internal/snapshot -count=1
@@ -351,7 +355,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -371,6 +375,7 @@ jobs:
         if: steps.scope.outputs.scope != 'docs'
         with:
           go-version: "1.26.11"
+          cache: ${{ github.event_name != 'merge_group' }}
       - name: Verify native headless runner lifecycle and owned cancellation
         if: steps.scope.outputs.scope != 'docs'
         run: go test -race -v ./internal/adapter/runner -count=1
@@ -399,7 +404,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          LIMIT_MINUTES: "12"
+          LIMIT_MINUTES: "18"
         run: bash scripts/ci-timeout-note.sh
 
   race:
@@ -435,6 +440,7 @@ jobs:
         if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'
         with:
           go-version: "1.26.11"
+          cache: ${{ github.event_name != 'merge_group' }}
       - name: Run one disjoint partition of the command package, and a share of the other packages, under the race detector
         run: python3 -u scripts/ci-race.py command ${{ matrix.part }}
         if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'
@@ -509,7 +515,7 @@ jobs:
         if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'
         with:
           go-version: "1.26.11"
-          cache: ${{ runner.os != 'macOS' }}
+          cache: ${{ runner.os != 'macOS' && github.event_name != 'merge_group' }}
       - name: Check the rule that decides what a change needs
         if: runner.os == 'Linux'
         run: scripts/ci-scope-test.sh
@@ -586,9 +592,10 @@ jobs:
           python3 scripts/smoke-release.py "$RUNNER_TEMP/keepgoing-smoke"
           python3 -B scripts/smoke-memory-package.py "$RUNNER_TEMP/keepgoing-smoke"
           python3 -u scripts/smoke-recovery.py "$RUNNER_TEMP/keepgoing-smoke" --include-cursor
-      - name: Cache SwiftPM build artifacts for macOS menu
+      - name: Restore SwiftPM build artifacts for macOS menu
+        id: swift-cache
         if: runner.os == 'macOS' && steps.scope.outputs.scope != 'docs' && needs.plan.outputs.run_swift != 'false'
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: integrations/macos/.build
           key: ${{ runner.os }}-swift-${{ hashFiles('integrations/macos/Package.swift', 'integrations/macos/Package.resolved', 'integrations/macos/Sources/**', 'integrations/macos/Tests/**') }}
@@ -603,6 +610,14 @@ jobs:
           swift build --package-path integrations/macos
           swift test --package-path integrations/macos
           python3 integrations/macos/scripts/smoke-contract.py "$RUNNER_TEMP/keepgoing-smoke"
+      - name: Save SwiftPM build artifacts for macOS menu outside the merge queue
+        if: runner.os == 'macOS' && github.event_name != 'merge_group' && steps.swift-cache.outcome == 'success' && steps.swift-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: integrations/macos/.build
+          key: ${{ steps.swift-cache.outputs.cache-primary-key }}
       - name: Build the presence helper and verify its signature checks
         if: runner.os == 'macOS' && steps.scope.outputs.scope != 'docs' && needs.plan.outputs.run_swift != 'false'
         run: |
