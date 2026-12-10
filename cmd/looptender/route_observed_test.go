@@ -282,7 +282,6 @@ func TestRouteAccountNoteCommand(t *testing.T) {
 	for _, c := range []struct{ name, thread, marker, dir, want string }{
 		{"not a BB thread", "", "1", claudeDir, "not a BB thread running Claude Code"},
 		{"a BB thread of another provider", "thr_example0002", "", claudeDir, "not a BB thread running Claude Code"},
-		{"no directory named", "thr_example0002", "1", "", "there is nothing to observe"},
 		{"not a path", "thr_example0002", "1", "relative", "not an absolute path"},
 	} {
 		t.Setenv("BB_THREAD_ID", c.thread)
@@ -321,6 +320,27 @@ func TestRouteAccountNoteCommand(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "state-codex", state.RouteAccountFileName)); err == nil {
 		t.Fatal("recorded for a Codex loop")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	defaultCfg := filepath.Join(root, "default.yaml")
+	if err := os.WriteFile(defaultCfg, []byte(strings.Replace(body, "state_dir: state", "state_dir: state-default", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "state-default"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs = run("note", "-c", defaultCfg)
+	if code != exitOK || !strings.Contains(out, "--selection inherited") || strings.Contains(out+errs, home) {
+		t.Fatalf("the default login: %d %q %q", code, out, errs)
+	}
+	rec, err := state.LoadRouteAccount(filepath.Join(root, "state-default"))
+	if err != nil || rec == nil {
+		t.Fatalf("%+v %v", rec, err)
+	}
+	if o, ok := rec.For("claude-code"); !ok || o.DirectoryDigest != state.RouteDirectoryDigest(rec.Key, "claude-code", filepath.Join(home, ".claude")) {
+		t.Fatalf("%+v", o)
 	}
 }
 

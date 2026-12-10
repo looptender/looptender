@@ -1,6 +1,7 @@
 package supervise
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -18,7 +19,6 @@ func TestCheckRecordsTheObservedAccountDirectory(t *testing.T) {
 	for name, env := range map[string][3]string{
 		"not a BB thread":                {"", "1", dir},
 		"a BB thread of another agent":   {"thr_example0001", "", dir},
-		"no directory named":             {"thr_example0001", "1", ""},
 		"a directory that is not a path": {"thr_example0001", "1", "relative"},
 	} {
 		t.Setenv("BB_THREAD_ID", env[0])
@@ -58,6 +58,27 @@ func TestCheckRecordsTheObservedAccountDirectory(t *testing.T) {
 	runTick(t, w, t0.Add(51*time.Hour))
 	rec, _ = state.LoadRouteAccount(w.dir)
 	if o, _ := rec.For("claude-code"); o.Source != state.RouteAccountFromThread || o.DirectoryDigest != state.RouteDirectoryDigest(rec.Key, "claude-code", other) {
+		t.Fatalf("%+v", o)
+	}
+}
+
+func TestCheckRecordsTheDefaultLoginWhenNoDirectoryIsNamed(t *testing.T) {
+	w := newWorld(t, true, false)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	routeAccountCapturedAt = func() time.Time { return t0.Add(-time.Hour) }
+	t.Cleanup(func() { routeAccountCapturedAt = func() time.Time { return processStart } })
+	t.Setenv("BB_THREAD_ID", "thr_example0001")
+	t.Setenv("CLAUDECODE", "1")
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	w.primary(decide.Observation{State: decide.Idle})
+	runTick(t, w, t0)
+	rec, err := state.LoadRouteAccount(w.dir)
+	if err != nil || rec == nil {
+		t.Fatalf("%+v %v", rec, err)
+	}
+	o, ok := rec.For("claude-code")
+	if !ok || o.Selection != "explicit_directory" || o.DirectoryDigest != state.RouteDirectoryDigest(rec.Key, "claude-code", filepath.Join(home, ".claude")) {
 		t.Fatalf("%+v", o)
 	}
 }

@@ -153,6 +153,9 @@ func TestLoopPlacementStatedObservedAndUnknownTable(t *testing.T) {
 	eDup := testEntry("claude-dup", "Alpha Dup", "claude-code", "explicit_directory", dirA)
 	cat := testCatalog(eA, eB)
 	catAmb := testCatalog(eA, eDup)
+	home := "/private/example/home"
+	eDefault := testEntry("claude-default", "Default", "claude-code", "inherited", "")
+	catDefault := testCatalog(eA, eDefault)
 
 	keyHex := hex.EncodeToString(make([]byte, 32))
 	mkRec := func(dir string, at time.Time) *state.RouteAccount {
@@ -222,6 +225,21 @@ func TestLoopPlacementStatedObservedAndUnknownTable(t *testing.T) {
 			wantPlaced: "",
 			wantBasis:  BasisUnknown,
 			wantReason: "ambiguous",
+		},
+		{
+			name:       "the default login places on the inherited entry",
+			cat:        catDefault,
+			lo:         LoopObservation{Loop: "l8", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, Observed: mkRec(home+"/.claude", now.Add(-time.Hour))},
+			wantPlaced: "Default",
+			wantBasis:  BasisObserved,
+		},
+		{
+			name:       "the default login without a known home stays unknown",
+			cat:        catDefault,
+			lo:         LoopObservation{Loop: "l9", ActiveProvider: "claude-code", ActiveIsBB: true, Observed: mkRec(home+"/.claude", now.Add(-time.Hour))},
+			wantPlaced: "",
+			wantBasis:  BasisUnknown,
+			wantReason: "no_entry",
 		},
 		{
 			name:       "no observation never guessed",

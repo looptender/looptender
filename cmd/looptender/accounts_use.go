@@ -76,6 +76,7 @@ func loopObservationForConfig(cfg *config.Config, activeTarget string, catalog a
 		StatedRouteValid: statedValid,
 		Observed:         rec,
 		ObservedErr:      recErr,
+		Home:             userHomeDir(),
 	}
 }
 
@@ -305,6 +306,7 @@ func buildDockAccountUse(r dockReport, catalog *accounts.File, quotaViews map[st
 			Loop:           l.Name,
 			ActiveProvider: active.acct.provider,
 			ActiveIsBB:     active.acct.selection == "bb_thread",
+			Home:           userHomeDir(),
 		}
 		if a := active.CatalogAccount; a != nil && a.Assigned == "by_you" && a.Account != "" {
 			lo.StatedAccountID = a.Account

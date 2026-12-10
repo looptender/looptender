@@ -119,11 +119,13 @@ func observeRouteAccount(provider string, rec *state.RouteAccount, recErr error,
 		return unknown("catalog_unavailable")
 	}
 	var found []accounts.Entry
+	home := userHomeDir()
 	for _, e := range catalog.Entries {
-		if e.Provider != provider || e.Mode != obs.Selection {
+		dir := accounts.ObservedDirectory(e, home)
+		if e.Provider != provider || obs.Selection != "explicit_directory" {
 			continue
 		}
-		if e.Directory != "" && state.RouteDirectoryDigest(rec.Key, provider, e.Directory) == obs.DirectoryDigest {
+		if dir != "" && state.RouteDirectoryDigest(rec.Key, provider, dir) == obs.DirectoryDigest {
 			found = append(found, e)
 		}
 	}
@@ -134,6 +136,9 @@ func observeRouteAccount(provider string, rec *state.RouteAccount, recErr error,
 		out.State = observedNoEntry
 		out.Text = "running on a directory no saved account names."
 		out.Command = "looptender accounts add --label NAME --provider " + provider + ` --selection explicit_directory --account-dir "$` + observedVariable[provider] + `"`
+		if def := accounts.ClaudeDefaultDirectory(home); provider == "claude-code" && def != "" && state.RouteDirectoryDigest(rec.Key, provider, def) == obs.DirectoryDigest {
+			out.Command = "looptender accounts add --label NAME --provider claude-code --selection inherited"
+		}
 		return out
 	}
 	e := found[0]
@@ -279,7 +284,10 @@ func routeAccountCommand(e env, args []string) int {
 	}
 	seen := os.Getenv(observedVariable[a.Provider])
 	if seen == "" {
-		e.errf("route-account note: this thread's environment names no Claude directory (it is on Claude's default login), so there is nothing to observe; nothing recorded")
+		seen = accounts.ClaudeDefaultDirectory(userHomeDir())
+	}
+	if seen == "" {
+		e.errf("route-account note: this thread is on Claude's default login and the home directory is unknown; nothing recorded")
 		return exitFailed
 	}
 	if !filepath.IsAbs(seen) || len(seen) > 4096 {
@@ -293,4 +301,9 @@ func routeAccountCommand(e env, args []string) int {
 	}
 	printRouteAccount(e.stdout, describeRouteAccount(cfg.Loop.StateDir, a, now), now)
 	return exitOK
+}
+
+func userHomeDir() string {
+	home, _ := os.UserHomeDir()
+	return home
 }

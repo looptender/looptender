@@ -68,6 +68,7 @@ type LoopObservation struct {
 	ObservedMatchID     string
 	ObservedMatchAt     *time.Time
 	ObservedMatchSource string
+	Home                string
 }
 
 type AccountRef struct {
@@ -386,10 +387,11 @@ func placeLoop[G comparable](lo LoopObservation, catalog accounts.File, groupByE
 	}
 	var matches []string
 	for _, e := range catalog.Entries {
-		if e.Provider != lo.ActiveProvider || e.Mode != obs.Selection || e.Directory == "" {
+		dir := accounts.ObservedDirectory(e, lo.Home)
+		if e.Provider != lo.ActiveProvider || obs.Selection != "explicit_directory" || dir == "" {
 			continue
 		}
-		if state.RouteDirectoryDigest(lo.Observed.Key, lo.ActiveProvider, e.Directory) == obs.DirectoryDigest {
+		if state.RouteDirectoryDigest(lo.Observed.Key, lo.ActiveProvider, dir) == obs.DirectoryDigest {
 			matches = append(matches, e.ID)
 		}
 	}

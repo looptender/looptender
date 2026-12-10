@@ -1,6 +1,7 @@
 package supervise
 
 import (
+	"github.com/looptender/looptender/internal/accounts"
 	"os"
 	"path/filepath"
 	"time"
@@ -48,6 +49,10 @@ func (t *tick) noteRouteAccount(agent config.Agent) {
 		return
 	}
 	dir := os.Getenv("CLAUDE_CONFIG_DIR")
+	if dir == "" {
+		home, _ := os.UserHomeDir()
+		dir = accounts.ClaudeDefaultDirectory(home)
+	}
 	if dir == "" || !filepath.IsAbs(dir) || len(dir) > 4096 {
 		return
 	}
