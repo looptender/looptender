@@ -599,7 +599,7 @@ After a handoff or a succession, the loops of one line of work, and the threads 
 2. A supersession's successor thread (`transfer supersede`), to the loop on that thread.
 3. A successor-thread declaration (`looptender successor`), to the loop on that thread.
 
-The answer is `current` (exit 0) with that loop and thread, and every superseded loop is listed with where its work went. `--thread` prints only that thread's ID and a newline, for a script that messages whoever carries the work now (see [callbacks that outlive a handoff](coordinating-lanes.md#callbacks-that-outlive-a-handoff)); for any other answer, or a current loop with no single BB thread, it prints nothing on stdout, writes the answer to stderr and exits 1. Anything it cannot settle exits 1 and is named, never resolved by guessing:
+The answer is `current` (exit 0) with that loop and thread, and every superseded loop is listed with where its work went. `--thread` prints only that thread's ID and a newline, for a script that messages whoever carries the work now (see [callbacks that outlive a handoff](coordinating-lanes.md#callbacks-that-outlive-a-handoff)); for any other answer, a current loop with no single BB thread, or an answer that lists a problem, it prints nothing on stdout, writes the answer to stderr and exits 1. A loop with a pending transfer, or bound to a BB thread its configuration does not name, counts as a record not read, so the answer is `broken` (with or without `--thread`). Anything it cannot settle exits 1 and is named, never resolved by guessing:
 
 - `ambiguous`: two live lines of work, or a loop continued by two loops.
 - `pending`: a thread is named as the successor, and no registered loop is on it yet. The thread is given.

@@ -479,7 +479,10 @@ to=$(looptender registry current --loop 'example-app · release prep' --thread) 
 ```
 
 `--thread` prints the current thread's ID only when exactly one registered
-loop carries the work and it runs on one BB thread. Otherwise it prints nothing,
+loop carries the work, it runs on one BB thread, and the answer lists no
+problem. A loop with a pending transfer, or bound to a BB thread its
+configuration does not name, is not settled; neither is an answer in which
+another registered loop could not be read. In each of these cases it prints nothing,
 writes why to stderr and exits 1, so the `&&` stops the message instead of
 sending it to a guessed thread. A callback that cannot resolve a thread keeps
 its result in a file for a person or the coordinator to find; it never falls

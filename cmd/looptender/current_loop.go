@@ -341,6 +341,12 @@ func currentNodes(entries []registry.Entry) []currentNode {
 			continue
 		}
 		n.ControlState, n.SupersededBy, n.Supervising = ctl.Summary(), ctl.SupersededBy, ctl.Supervising()
+		switch {
+		case ctl.PendingTransfer != nil:
+			n.Unreadable = "a transfer of it is pending, so which BB thread it is on is not settled; finish it with looptender transfer recover"
+		case ctl.BBTarget != "" && ctl.BBTarget != n.Configured:
+			n.Unreadable = "the BB thread it is bound to differs from the one its configuration names"
+		}
 		a, err := control.LoadArchive(e.StateDir)
 		if err != nil {
 			n.Unreadable = "its archive record (archive.json) could not be read"
@@ -467,14 +473,15 @@ func registryCurrent(e env, args []string) int {
 	}
 	switch {
 	case *threadOnly:
-		if out.Outcome != currentFound || len(out.Current) != 1 || out.Current[0].Thread == "" {
+		thread, why := currentThreadOf(out.currentAnswer)
+		if thread == "" {
 			fmt.Fprint(e.stderr, out.Text)
-			if out.Outcome == currentFound {
-				fmt.Fprintln(e.stderr, "  No single BB thread carries the work now, so no thread ID is printed.")
+			if why != "" {
+				fmt.Fprintln(e.stderr, "  "+why)
 			}
 			return exitFailed
 		}
-		fmt.Fprintln(e.stdout, out.Current[0].Thread)
+		fmt.Fprintln(e.stdout, thread)
 		return exitOK
 	case *asJSON:
 		if json.NewEncoder(e.stdout).Encode(out) != nil {
@@ -487,6 +494,18 @@ func registryCurrent(e env, args []string) int {
 		return exitFailed
 	}
 	return exitOK
+}
+
+func currentThreadOf(a currentAnswer) (string, string) {
+	switch {
+	case a.Outcome != currentFound:
+		return "", ""
+	case len(a.Current) != 1 || a.Current[0].Thread == "":
+		return "", "No single BB thread carries the work now, so no thread ID is printed."
+	case len(a.Problems) > 0:
+		return "", "The answer has a problem listed above, so no thread ID is printed."
+	}
+	return a.Current[0].Thread, ""
 }
 
 func refText(r currentLoopRef) string {
