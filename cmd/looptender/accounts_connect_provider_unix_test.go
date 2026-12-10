@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -183,7 +184,10 @@ func TestAccountConnectAuthorizationURLConsumerParity(t *testing.T) {
 	}
 }
 
-func TestAccountConnectClaudeLinkedShowsCallbackAddressWithoutBrowser(t *testing.T) {
+const exampleClaudeAddress = "https://claude.com/cai/oauth/authorize?code=true&client_id=example&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A54545%2Fcallback&state=example_state"
+
+func linkedClaudeFixture(t *testing.T, login string) (accounts.Entry, []string, string) {
+	t.Helper()
 	root, rootErr := filepath.EvalSymlinks(t.TempDir())
 	if rootErr != nil {
 		t.Fatal(rootErr)
@@ -193,34 +197,108 @@ func TestAccountConnectClaudeLinkedShowsCallbackAddressWithoutBrowser(t *testing
 	if err := os.Mkdir(contextDir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	address := "https://claude.com/cai/oauth/authorize?code=true&client_id=example&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A54545%2Fcallback&state=example_state"
+	marker := filepath.Join(root, "opener-dir")
 	write(t, cli, `#!/bin/sh
 shift 4
 if [ "$*" = 'auth login --claudeai' ]; then
+  printf '%s' "${PATH%%:*}" > '`+marker+`'
   printf 'Opening browser to sign in\nIf the browser did not open, visit:\nhttps://claude.ai/oauth/authorize?example_manual\n'
-  open '`+address+`' || exit 13
-  sleep 0.3
+`+login+`
   exit 0
 fi
 printf '%s' '{"loggedIn":true,"authMethod":"claude.ai","configDirectory":"'"$CLAUDE_CONFIG_DIR"'"}'
 `, 0700)
+	return accounts.Entry{Provider: "claude-code", CLI: cli, Directory: contextDir, Workdir: root}, []string{"PATH=/usr/bin:/bin", "CLAUDE_CONFIG_DIR=" + contextDir}, marker
+}
+
+func runLinked(t *testing.T, e accounts.Entry, env []string, listening bool) ([]string, error) {
+	t.Helper()
+	previous := accountConnectListening
+	accountConnectListening = func(_ context.Context, pid, port int) bool { return listening && pid > 0 && port == 54545 }
+	t.Cleanup(func() { accountConnectListening = previous })
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	var mu sync.Mutex
 	var seen []string
-	env := []string{"PATH=/usr/bin:/bin", "CLAUDE_CONFIG_DIR=" + contextDir}
-	err := accountConnectProviderLinked(ctx, accounts.Entry{Provider: "claude-code", CLI: cli, Directory: contextDir, Workdir: root}, env, func(u string) {
+	err := accountConnectProviderLinked(ctx, e, env, func(u string) {
 		mu.Lock()
 		seen = append(seen, u)
 		mu.Unlock()
 	})
+	mu.Lock()
+	defer mu.Unlock()
+	return append([]string(nil), seen...), err
+}
+
+func TestAccountConnectClaudeLinkedShowsCallbackAddressWithoutBrowser(t *testing.T) {
+	e, env, marker := linkedClaudeFixture(t, "  open '"+exampleClaudeAddress+"' || exit 13\n  open '"+exampleClaudeAddress+"' || exit 13\n  sleep 0.3")
+	seen, err := runLinked(t, e, env, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	if len(seen) != 1 || seen[0] != address {
+	if len(seen) != 1 || seen[0] != exampleClaudeAddress {
 		t.Fatalf("seen = %q", seen)
+	}
+	dir, _ := os.ReadFile(marker)
+	if len(dir) == 0 {
+		t.Fatal("stand-in directory not first on PATH")
+	}
+	if _, err := os.Stat(string(dir)); !os.IsNotExist(err) {
+		t.Fatal("stand-in directory survives the sign-in")
+	}
+}
+
+func TestAccountConnectClaudeLinkedRejectsAnotherAddress(t *testing.T) {
+	other := strings.Replace(exampleClaudeAddress, "example_state", "another_state", 1)
+	for name, login := range map[string]string{
+		"second write":   "  open '" + exampleClaudeAddress + "' || exit 13\n  printf '%s\\n' '" + other + "' > \"${PATH%%:*}/address\"\n  sleep 2",
+		"written before": "  printf '%s\\n' '" + other + "' > \"${PATH%%:*}/address\"\n  open '" + exampleClaudeAddress + "'\n  sleep 2",
+		"not an address": "  printf 'example\\n' > \"${PATH%%:*}/address\"\n  sleep 2",
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, env, _ := linkedClaudeFixture(t, login)
+			seen, err := runLinked(t, e, env, true)
+			if !errors.Is(err, errConnectAddress) {
+				t.Fatalf("err = %v", err)
+			}
+			if len(seen) == 0 || seen[len(seen)-1] != "" {
+				t.Fatalf("address still shown: %q", seen)
+			}
+		})
+	}
+}
+
+func TestAccountConnectClaudeLinkedRequiresTheChildsListener(t *testing.T) {
+	e, env, _ := linkedClaudeFixture(t, "  open '"+exampleClaudeAddress+"' || exit 13\n  sleep 2")
+	seen, err := runLinked(t, e, env, false)
+	if !errors.Is(err, errConnectAddress) || len(seen) != 1 || seen[0] != "" {
+		t.Fatalf("seen = %q, err = %v", seen, err)
+	}
+}
+
+func TestAccountConnectClaudeLinkedFallsBackToPrintedAddress(t *testing.T) {
+	previous := accountConnectOpenerFor
+	accountConnectOpenerFor = func(env []string, _ func(string)) ([]string, func(), bool) { return env, func() {}, false }
+	t.Cleanup(func() { accountConnectOpenerFor = previous })
+	e, env, _ := linkedClaudeFixture(t, "  true")
+	seen, err := runLinked(t, e, env, true)
+	if err != nil || len(seen) != 1 || seen[0] != "https://claude.ai/oauth/authorize?example_manual" {
+		t.Fatalf("seen = %q, err = %v", seen, err)
+	}
+}
+
+func TestAccountConnectLsofListens(t *testing.T) {
+	for out, want := range map[string]bool{
+		"p42\nf9\nn127.0.0.1:54545\n": true,
+		"p42\nf9\nn[::1]:54545\n":     true,
+		"p42\nf9\nn*:54545\n":         true,
+		"p42\nf9\nn127.0.0.1:5454\n":  false,
+		"p42\nf9\nn192.0.2.7:54545\n": false,
+		"":                            false,
+	} {
+		if got := accountConnectLsofListens(out, 54545); got != want {
+			t.Errorf("%q: got %v", out, got)
+		}
 	}
 }
 

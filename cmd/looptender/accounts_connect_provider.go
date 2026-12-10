@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -106,20 +107,83 @@ func accountConnectProvider(ctx context.Context, e accounts.Entry, env []string,
 	return errConnectProtocol
 }
 
+var (
+	errConnectAddress       = errors.New("sign-in address not from the provider's sign-in")
+	accountConnectOpenerFor = accountConnectOpener
+	accountConnectListening = accountConnectPortListening
+)
+
 func accountConnectProviderLinked(ctx context.Context, e accounts.Entry, env []string, progress func(string)) error {
 	if e.Provider != "claude-code" || !accountConnectEnvironmentAllowed(env) {
 		return accountConnectProvider(ctx, e, env, progress)
 	}
-	linked, stop, ok := accountConnectOpener(env, func(u string) {
-		if progress != nil && accountConnectClaudeAuthorizationURL(u) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	show := func(u string) {
+		if progress != nil {
 			progress(u)
+		}
+	}
+	var mu sync.Mutex
+	pid := 0
+	running := make(chan struct{})
+	first, rejected := "", false
+	reject := func() {
+		rejected = true
+		show("")
+		cancel()
+	}
+	linked, stop, ok := accountConnectOpenerFor(env, func(u string) {
+		select {
+		case <-running:
+		case <-ctx.Done():
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case rejected, first != "" && u == first:
+		case first != "" || pid == 0 || !accountConnectClaudeAuthorizationURL(u):
+			reject()
+		case !accountConnectListening(ctx, pid, accountConnectCallbackPort(u)):
+			reject()
+		default:
+			first = u
+			show(u)
 		}
 	})
 	if !ok {
 		return accountConnectClaude(ctx, e, env, progress)
 	}
-	defer stop()
-	return accountConnectClaude(ctx, e, linked, nil)
+	err := accountConnectClaudeStarted(ctx, e, linked, nil, func(p int) {
+		mu.Lock()
+		pid = p
+		mu.Unlock()
+		close(running)
+	})
+	cancel()
+	stop()
+	mu.Lock()
+	defer mu.Unlock()
+	if rejected {
+		return errConnectAddress
+	}
+	return err
+}
+
+func accountConnectCallbackPort(raw string) int {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return 0
+	}
+	back, err := url.Parse(u.Query().Get("redirect_uri"))
+	if err != nil {
+		return 0
+	}
+	port, err := strconv.Atoi(back.Port())
+	if err != nil || port < 1 || port > 65535 {
+		return 0
+	}
+	return port
 }
 
 func accountConnectPathFirst(env []string, dir string) []string {
@@ -237,6 +301,10 @@ func (s *signInURLScanner) flush() {
 }
 
 func accountConnectClaude(ctx context.Context, e accounts.Entry, env []string, progress func(string)) error {
+	return accountConnectClaudeStarted(ctx, e, env, progress, nil)
+}
+
+func accountConnectClaudeStarted(ctx context.Context, e accounts.Entry, env []string, progress func(string), started func(int)) error {
 	cmd := exec.CommandContext(ctx, e.CLI, "--setting-sources", "", "--settings", `{"disableAllHooks":true}`, "auth", "login", "--claudeai")
 	cmd.Env, cmd.Dir = env, e.Workdir
 	cmd.WaitDelay = time.Second
@@ -248,7 +316,13 @@ func accountConnectClaude(ctx context.Context, e accounts.Entry, env []string, p
 	output := &signInURLScanner{remaining: 64 << 10, progress: progress}
 	cmd.Stdout = output
 	cmd.Stderr = output
-	if err = cmd.Run(); err != nil {
+	if err = cmd.Start(); err != nil {
+		return errConnectProtocol
+	}
+	if started != nil {
+		started(cmd.Process.Pid)
+	}
+	if err = cmd.Wait(); err != nil {
 		return errConnectProtocol
 	}
 	output.flush()

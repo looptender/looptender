@@ -4,12 +4,17 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 )
 
 func accountConnectOpener(env []string, found func(string)) ([]string, func(), bool) {
@@ -64,12 +69,62 @@ func accountConnectOpener(env []string, found func(string)) ([]string, func(), b
 			found(strings.TrimSuffix(string(line), "\n"))
 		}
 	}()
+	var once sync.Once
 	stop := func() {
-		stopped.Store(true)
-		_, _ = f.Write([]byte("\n"))
-		<-done
-		f.Close()
-		os.RemoveAll(dir)
+		once.Do(func() {
+			stopped.Store(true)
+			_, _ = f.Write([]byte("\n"))
+			<-done
+			f.Close()
+			os.RemoveAll(dir)
+		})
 	}
 	return accountConnectPathFirst(env, dir), stop, true
+}
+
+func accountConnectPortListening(ctx context.Context, pid, port int) bool {
+	if pid <= 0 || port <= 0 {
+		return false
+	}
+	for i := 0; i < 10; i++ {
+		if accountConnectPortListeningOnce(ctx, pid, port) {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	return false
+}
+
+func accountConnectPortListeningOnce(ctx context.Context, pid, port int) bool {
+	for _, tool := range []string{"/usr/sbin/lsof", "/usr/bin/lsof"} {
+		if st, err := os.Stat(tool); err != nil || !st.Mode().IsRegular() {
+			continue
+		}
+		run, cancel := context.WithTimeout(ctx, 3*time.Second)
+		cmd := exec.CommandContext(run, tool, "-a", "-p", strconv.Itoa(pid), "-iTCP:"+strconv.Itoa(port), "-sTCP:LISTEN", "-nP", "-Fn")
+		cmd.Env = []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin"}
+		out, _ := cmd.Output()
+		cancel()
+		return accountConnectLsofListens(string(out), port)
+	}
+	return false
+}
+
+func accountConnectLsofListens(out string, port int) bool {
+	suffix := ":" + strconv.Itoa(port)
+	for _, line := range strings.Split(out, "\n") {
+		name, ok := strings.CutPrefix(line, "n")
+		if !ok || !strings.HasSuffix(name, suffix) {
+			continue
+		}
+		switch strings.TrimSuffix(name, suffix) {
+		case "127.0.0.1", "[::1]", "localhost", "*":
+			return true
+		}
+	}
+	return false
 }

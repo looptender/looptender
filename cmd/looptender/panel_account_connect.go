@@ -392,11 +392,16 @@ func (c *panelChanges) runAccountConnect(ctx context.Context, dir string, a *pan
 		}
 	}
 	err = run(ctx, entry, env, func(u string) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if u == "" {
+			a.view.SignInURL = ""
+			a.view.AuthorizationURL = ""
+			return
+		}
 		if !validateSignInURL(u) {
 			return
 		}
-		c.mu.Lock()
-		defer c.mu.Unlock()
 		if a.view.State == "waiting" {
 			a.view.SignInURL = u
 			if entry.Provider == "codex" && accountConnectAuthorizationURL(u) {
@@ -412,6 +417,8 @@ func (c *panelChanges) runAccountConnect(ctx context.Context, dir string, a *pan
 				state = "cancelled"
 				reason = "cancelled"
 			}
+		} else if errors.Is(err, errConnectAddress) {
+			reason = "sign_in_address_rejected"
 		} else if errors.Is(err, errConnectProtocol) {
 			reason = "provider_protocol_unavailable"
 		}
