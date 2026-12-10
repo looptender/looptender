@@ -313,3 +313,35 @@ func TestEnteringTheLoopsThreadFromAnotherThreadIsVerified(t *testing.T) {
 		t.Fatalf("from another thread into the opted-in route: %+v wants=%v activated=%d", res, f.inPlaceWant, f.activated)
 	}
 }
+
+func TestUnflaggedSameThreadSwitchBackSendFailureHolds(t *testing.T) {
+	w := newWorld(t, true, true)
+	w.cfg.Loop.Agent.BB.Model = "example-large-model"
+	w.cfg.FallbackSet.Candidates[1].BB = &config.BB{Thread: "thr_primary", Model: "example-small-model"}
+	w.cfg.Loop.SwitchBack = config.SwitchBack{Enabled: true, MinAfter: config.Duration{Duration: time.Hour}, RetryEvery: config.Duration{Duration: 30 * time.Minute}}
+	w.cfg.Loop.Probe = config.Probe{Kind: "command", Command: []string{"x"}}
+	obs := limited
+	obs.ResetsAt = t0.Add(2 * time.Hour)
+	p := w.primary(obs)
+	reg := &health.Registry{Candidates: map[string]*health.Entry{}}
+	for _, id := range []string{"claude-other", "codex-main"} {
+		reg.Record(id, probe.Result{At: t0.Add(-time.Hour), Tier: probe.Scheduled, OK: true})
+	}
+	reg.Save(w.dir)
+	w.probeOK = map[string]bool{"claude-other": true, "codex-main": true}
+	if res := runTick(t, w, t0); res.Target != "claude-other" {
+		t.Fatalf("setup: %+v", res)
+	}
+	w.adapters["claude-other"].obs = decide.Observation{State: decide.Idle}
+	p.obs = decide.Observation{State: decide.Idle}
+	p.sendErr = errors.New("bb thread tell: thread_busy")
+	w.probeOK[state.Primary] = true
+	res := runTick(t, w, t0.Add(2*time.Hour+time.Minute))
+	if res.Action != string(decide.AwaitUser) || p.activated != 1 || len(p.inPlaceWant) != 0 || !strings.Contains(res.Reason, "switched the thread of primary") {
+		t.Fatalf("%+v activated=%d", res, p.activated)
+	}
+	if st, _ := state.Load(w.dir); st.Target() != "claude-other" {
+		t.Errorf("target %s", st.Target())
+	}
+	stillHeld(t, w, t0.Add(3*time.Hour))
+}
