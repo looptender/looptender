@@ -50,7 +50,7 @@ func accountQuotaCapture(dir, id string, env []string) (accountQuotaSelection, e
 		}
 		return i, nil
 	}
-	if s.CLI, err = check(e.CLI, false); err != nil {
+	if s.CLI, err = check(accounts.ProgramPath(*e), false); err != nil {
 		return s, err
 	}
 	if s.Workdir, err = check(e.Workdir, true); err != nil {

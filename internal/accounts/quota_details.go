@@ -141,7 +141,7 @@ func QuotaReasonText(reason string) string {
 	case "unsupported":
 		return "This CLI does not support the quota read."
 	case "unverified_cli":
-		return "This native CLI build is not verified for isolated quota reads."
+		return "The selected program was not run: the reader could not verify it as the provider's own build. For Claude Code that means Anthropic's signed build, 2.1.326 or later, on macOS; update Claude Code or select its launcher."
 	case "isolation_unavailable":
 		return "The CLI could not establish an isolated model-free quota read."
 	case "quota_unavailable":

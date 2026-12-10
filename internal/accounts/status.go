@@ -27,7 +27,7 @@ func ProgramMissing(e Entry) bool {
 	if !supported(e.Provider) || e.CLI == "" {
 		return false
 	}
-	_, err := os.Lstat(e.CLI)
+	_, err := os.Stat(ProgramPath(e))
 	return errors.Is(err, fs.ErrNotExist)
 }
 
@@ -70,6 +70,7 @@ func cardStatus(c Card) Status {
 			ActionText: "Select the current one with looptender accounts update, keeping the other fields, then check again. A review cannot fix this."}
 		if c.Provider == "claude-code" {
 			s.Text = "The selected Claude Code program no longer exists: Claude Code removes old versions when it updates."
+			s.ActionText = "Select the launcher (~/.local/bin/claude) with looptender accounts update, keeping the other fields, then check again; the launcher follows later updates. A review cannot fix this."
 		}
 		return s
 	case review && (supported(c.Provider) || SignInCheckedExternally(c.Provider)):

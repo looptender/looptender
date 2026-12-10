@@ -12,6 +12,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,9 +22,17 @@ import (
 	"github.com/looptender/looptender/internal/envvar"
 )
 
-const accountClaudeQuotaVersion = "2.1.326"
+const accountClaudeSignInVersion = "2.1.326"
 
-const accountClaudeQuotaDigest = "e214ad76dcc0e846b03be28ed1c2734aacd4e27acb527cb7f8a9e2bed644e837"
+const accountClaudeSignInDigest = "e214ad76dcc0e846b03be28ed1c2734aacd4e27acb527cb7f8a9e2bed644e837"
+
+const accountClaudeQuotaMinimumVersion = "2.1.326"
+
+const accountClaudeSignatureRequirement = `anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "Q6L2SF6YDW" and identifier "com.anthropic.claude-code"`
+
+var accountClaudeVersionPattern = regexp.MustCompile(`^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,6}$`)
+
+var accountClaudeSignature = accountClaudeCodesign
 
 var accountClaudeQuotaArgs = []string{
 	"--print", "--input-format", "stream-json", "--output-format", "stream-json",
@@ -55,11 +66,14 @@ func accountClaudeQuotaRead(ctx context.Context, cli string, env []string, workd
 	if !accountClaudeQuotaEnvironment(env) {
 		return nil, errors.New("isolation_unavailable")
 	}
-	image, cleanup, err := accountClaudeQuotaStage(ctx, cli, accountClaudeQuotaDigest)
+	image, _, cleanup, err := accountClaudeQuotaAdmit(ctx, accounts.ProgramPath(accounts.Entry{Provider: "claude-code", CLI: cli}), func(string) bool { return true })
 	if err != nil {
 		return nil, err
 	}
 	defer cleanup()
+	if err := accountClaudeSignature(ctx, image); err != nil {
+		return nil, err
+	}
 	return accountClaudeQuotaProcess(ctx, image, env, workdir)
 }
 
@@ -74,23 +88,98 @@ func accountClaudeQuotaEnvironment(env []string) bool {
 	return true
 }
 
-func accountClaudeQuotaStage(ctx context.Context, path, digest string) (image string, cleanup func(), resultErr error) {
+func accountClaudeCodesign(ctx context.Context, image string) error {
+	unverified := errors.New("unverified_cli")
+	if runtime.GOOS != "darwin" {
+		return unverified
+	}
+	verify := exec.CommandContext(ctx, "/usr/bin/codesign", "--verify", "--strict", "-R="+accountClaudeSignatureRequirement, image)
+	verify.Env, verify.Stdout, verify.Stderr = []string{"PATH=/usr/bin:/bin"}, io.Discard, io.Discard
+	if err := verify.Run(); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return unverified
+	}
+	show := exec.CommandContext(ctx, "/usr/bin/codesign", "--display", "--verbose=2", image)
+	show.Env, show.Stdout = []string{"PATH=/usr/bin:/bin"}, io.Discard
+	var details strings.Builder
+	show.Stderr = &details
+	if err := show.Run(); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return unverified
+	}
+	if !accountClaudeSignatureDetails(details.String()) {
+		return unverified
+	}
+	return nil
+}
+
+func accountClaudeSignatureDetails(text string) bool {
+	if len(text) > 64<<10 {
+		return false
+	}
+	identifier, team, runtimeFlag := false, false, false
+	for _, line := range strings.Split(text, "\n") {
+		switch {
+		case line == "Identifier=com.anthropic.claude-code":
+			identifier = true
+		case line == "TeamIdentifier=Q6L2SF6YDW":
+			team = true
+		case strings.HasPrefix(line, "CodeDirectory "):
+			for _, field := range strings.Fields(line) {
+				value, ok := strings.CutPrefix(field, "flags=0x")
+				if !ok {
+					continue
+				}
+				hexDigits, _, _ := strings.Cut(value, "(")
+				flags, err := strconv.ParseUint(hexDigits, 16, 32)
+				runtimeFlag = err == nil && flags&0x10000 != 0
+			}
+		}
+	}
+	return identifier && team && runtimeFlag
+}
+
+func accountClaudeVersionSupported(version string) bool {
+	if !accountClaudeVersionPattern.MatchString(version) {
+		return false
+	}
+	have, least := strings.Split(version, "."), strings.Split(accountClaudeQuotaMinimumVersion, ".")
+	for i := range have {
+		x, _ := strconv.Atoi(have[i])
+		y, _ := strconv.Atoi(least[i])
+		if x != y {
+			return x > y
+		}
+	}
+	return true
+}
+
+func accountClaudeQuotaStage(ctx context.Context, path, digest string) (string, func(), error) {
+	image, _, cleanup, err := accountClaudeQuotaAdmit(ctx, path, func(got string) bool { return got == digest })
+	return image, cleanup, err
+}
+
+func accountClaudeQuotaAdmit(ctx context.Context, path string, admit func(digest string) bool) (image, digest string, cleanup func(), resultErr error) {
 	unavailable := errors.New("unverified_cli")
 	if err := ctx.Err(); err != nil {
-		return "", nil, err
+		return "", "", nil, err
 	}
 	f, err := accountClaudeQuotaOpen(path)
 	if err != nil {
-		return "", nil, unavailable
+		return "", "", nil, unavailable
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil || !st.Mode().IsRegular() || st.Size() > 512<<20 {
-		return "", nil, unavailable
+		return "", "", nil, unavailable
 	}
 	dir, err := os.MkdirTemp("", "looptender-claude-quota-")
 	if err != nil {
-		return "", nil, unavailable
+		return "", "", nil, unavailable
 	}
 	cleanup = func() { os.RemoveAll(dir) }
 	defer func() {
@@ -101,7 +190,7 @@ func accountClaudeQuotaStage(ctx context.Context, path, digest string) (image st
 	image = filepath.Join(dir, "claude")
 	staged, err := os.OpenFile(image, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
-		return "", cleanup, unavailable
+		return "", "", cleanup, unavailable
 	}
 	defer staged.Close()
 	h := sha256.New()
@@ -109,16 +198,16 @@ func accountClaudeQuotaStage(ctx context.Context, path, digest string) (image st
 	var total int64
 	for {
 		if err := ctx.Err(); err != nil {
-			return "", cleanup, err
+			return "", "", cleanup, err
 		}
 		n, readErr := f.Read(buf)
 		total += int64(n)
 		if total > 512<<20 {
-			return "", cleanup, unavailable
+			return "", "", cleanup, unavailable
 		}
 		if n > 0 {
 			if _, err := staged.Write(buf[:n]); err != nil {
-				return "", cleanup, unavailable
+				return "", "", cleanup, unavailable
 			}
 			h.Write(buf[:n])
 		}
@@ -126,22 +215,23 @@ func accountClaudeQuotaStage(ctx context.Context, path, digest string) (image st
 			break
 		}
 		if readErr != nil {
-			return "", cleanup, unavailable
+			return "", "", cleanup, unavailable
 		}
 	}
-	if hex.EncodeToString(h.Sum(nil)) != digest {
-		return "", cleanup, unavailable
+	digest = hex.EncodeToString(h.Sum(nil))
+	if !admit(digest) {
+		return "", "", cleanup, unavailable
 	}
 	if err := staged.Close(); err != nil {
-		return "", cleanup, unavailable
+		return "", "", cleanup, unavailable
 	}
 	if err := os.Chmod(image, 0500); err != nil {
-		return "", cleanup, unavailable
+		return "", "", cleanup, unavailable
 	}
 	if err := ctx.Err(); err != nil {
-		return "", cleanup, err
+		return "", "", cleanup, err
 	}
-	return image, cleanup, nil
+	return image, digest, cleanup, nil
 }
 
 func accountClaudeQuotaProcess(ctx context.Context, cli string, env []string, workdir string) (raw []byte, resultErr error) {
@@ -225,7 +315,7 @@ func accountClaudeQuotaExchange(out io.Reader, in io.Writer) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !accountClaudeCanonical(init, "claude_code_version", "hooks_applied", "session_state") || string(init["claude_code_version"]) != `"`+accountClaudeQuotaVersion+`"` || string(init["hooks_applied"]) != "true" || string(init["session_state"]) != `"idle"` {
+	if !accountClaudeCanonical(init, "claude_code_version", "hooks_applied", "session_state") || !accountClaudeInitVersionSupported(init["claude_code_version"]) || string(init["hooks_applied"]) != "true" || string(init["session_state"]) != `"idle"` {
 		return nil, errors.New("isolation_unavailable")
 	}
 	hooks, err := request("quota-hooks", "get_hooks_listing", map[string]any{})
@@ -247,6 +337,11 @@ func accountClaudeQuotaExchange(out io.Reader, in io.Writer) ([]byte, error) {
 	return json.Marshal(map[string]json.RawMessage{
 		"rate_limits_available": usage["rate_limits_available"], "rate_limits": usage["rate_limits"],
 	})
+}
+
+func accountClaudeInitVersionSupported(raw json.RawMessage) bool {
+	var version string
+	return json.Unmarshal(raw, &version) == nil && accountClaudeVersionSupported(version)
 }
 
 func accountClaudeObject(raw []byte) (map[string]json.RawMessage, bool) {

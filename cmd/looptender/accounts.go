@@ -158,7 +158,7 @@ func accountsCommand(e env, args []string, run accountRun) int {
 				return exitFailed
 			}
 			selected.CLI, err = filepath.Abs(resolved)
-			if err == nil {
+			if _, launcher := accounts.ClaudeLauncherTarget(selected.CLI); err == nil && !(launcher && *provider == "claude-code") {
 				selected.CLI, err = filepath.EvalSymlinks(selected.CLI)
 			}
 			if err != nil {
@@ -354,7 +354,7 @@ func accountCheckRun(ctx context.Context, dir, id, caller string, run accountRun
 		call := func(args ...string) ([]byte, error) {
 			c, cancel := context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
-			return run(c, selected.CLI, args, effective, selected.Workdir)
+			return run(c, accounts.ProgramPath(selected), args, effective, selected.Workdir)
 		}
 		raw, callErr := call("--version")
 		adapter := "claude"
@@ -512,8 +512,9 @@ func accountContextExists(e accounts.Entry) bool {
 	if e.Provider != "claude-code" && e.Provider != "codex" && e.Provider != "antigravity" {
 		return true
 	}
-	cli, err := filepath.EvalSymlinks(e.CLI)
-	if err != nil || cli != e.CLI {
+	program := accounts.ProgramPath(e)
+	cli, err := filepath.EvalSymlinks(program)
+	if err != nil || cli != program {
 		return false
 	}
 	work, err := existingDirectory(e.Workdir)

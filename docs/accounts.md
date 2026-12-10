@@ -614,7 +614,40 @@ Update retains the opaque ID, assigns a new revision and clears old status.
 It does not rename/move a provider directory. A changed context is not silently
 accepted by check: review and update it explicitly first.
 
-Context binding includes provider, canonical executable and working directory,
+### Following the Claude Code launcher
+
+Claude Code installs each version as its own file (for example
+`~/.local/share/claude/versions/2.1.341`), points a launcher at the current one
+(`~/.local/bin/claude`), and deletes old versions on its own, often several times a
+week. looptender follows the launcher, so a Claude Code selection keeps working
+across updates without being changed:
+
+- A selection that names the launcher itself (the last component a symbolic link
+  named `claude`, in a directory not reached through a link) is resolved to the
+  build the launcher names at each check, review and read. `accounts add` and
+  `accounts update` keep such a launcher as given instead of resolving it.
+- A selection that names a versioned file in the standard layout,
+  `…/.local/share/claude/versions/<version>`, follows `…/.local/bin/claude` from the
+  same `.local` directory when that launcher names a file in the same `versions`
+  directory, but only once the recorded version no longer exists. A version that
+  is still installed stays pinned. Nothing is rewritten: the selection keeps its
+  recorded path, and so its binding.
+- Any other path is used as recorded, as before.
+
+The binding records the selection's path, so it holds across updates. The selection
+snapshot and the usage grant's stamp record the resolved build's own file, so an
+update counts as a changed program: a read in progress when the build changes is
+not published, and a default usage grant is issued again for the new build. Every
+read verifies the resolved build's signature on its private copy, as described in
+[selected-context reads](#read-selected-context-subscription-quota).
+
+The sign-in check (`--version`, `auth status --json`) runs the resolved build.
+Sign-in through looptender (`accounts connect`) is still limited to the build it
+was checked against.
+
+
+Context binding includes provider, canonical executable (or the Claude Code
+launcher, below) and working directory,
 selection mode/account directory, home/config locations and the environment
 variables that can select the selected provider's login. Values are
 fingerprinted with a per-catalog keyed digest, never copied into storage.
@@ -929,21 +962,34 @@ login evidence remain independent. Changing credentials inside the same
 selected directory cannot be detected as an identity change by this mechanism.
 
 **Experimental Claude selected-context reads** use a separate, explicitly
-initiated native control exchange. The current acquisition allowlist admits only
-the inspected Claude Code 2.1.326 native artifact; wrappers, other platform
-artifacts and upgrades return unavailable before launch until independently
-verified. Admitted bytes are copied through the selected open handle into a fresh
-private directory, verified there and launched from that private image; replacing
-the selected path cannot substitute an unreviewed executable. Admission opens
-nonblocking without following a final symlink and verifies a regular file; a
-FIFO replacement cannot stall the read before its deadline. The image is
+initiated native control exchange. It runs only Anthropic's own signed Claude
+Code, on macOS. The selected program is first resolved through the Claude Code
+launcher where one applies (see [following the Claude Code launcher](#following-the-claude-code-launcher)).
+The resolved file is opened nonblocking without following a final symlink,
+checked to be a regular file, and copied through that open handle into a fresh
+private directory (mode 0700, the copy 0500). `/usr/bin/codesign --verify --strict`
+then checks that copy against the requirement `anchor apple generic`, a
+Developer ID certificate chain, leaf organizational unit `Q6L2SF6YDW` and
+identifier `com.anthropic.claude-code`, and `codesign --display` must report that
+identifier and team and the hardened-runtime flag. Only that verified copy is
+launched; replacing the selected path afterwards cannot substitute another
+program. An unsigned, ad-hoc signed, modified or other-team build is refused
+with `unverified_cli` before anything runs. Other platforms have no verifier yet
+and refuse. Builds are not admitted by digest. The check is offline: it does
+not ask whether the certificate was revoked or the build notarized. A FIFO replacement cannot stall
+the read before its deadline. The image is
 removed only after the owned child exits. No wrapper is substituted and no login
 or default is changed.
 The process stays parked with `--await-claim`, safe mode, disabled hooks, no
 session persistence, empty tools and strict empty MCP configuration. It receives
 only `initialize`, a disabled-hook-policy check, then
 `get_usage` with `skip_behaviors:true`. It never receives `claim_session`, a user
-message, resume, hook response or model request. An unrecognized version,
+message, resume, hook response or model request. The version comes from the
+verified copy's own `initialize` reply and must be 2.1.326 or later, so an older
+signed build is refused; a file name is never trusted for it. A signature says
+who built a program, not how it behaves, so these exchange checks are the guard
+on behaviour for every build: a later build that answers differently is refused
+(`isolation_unavailable` or `schema_unavailable`), never guessed at. An unrecognized version,
 managed/unreadable hook policy, unexpected conversation/control request, malformed
 response or incorrect correlation refuses the read. Runtime preload injection
 also refuses. The pinned native UI invalidation notification is discarded without
@@ -1373,8 +1419,8 @@ section, granted by default instead of one account at a time.
 **What is read, and what it costs.** Only the model-free readers the manual
 "Refresh subscription quota…" already uses, and only the readers that verify what
 program they are about to run: Codex `account/rateLimits/read` through
-`codex app-server`, the isolated native Claude usage exchange (which runs only on the
-one inspected build), and Antigravity's read-only `/usage` exchange (after verifying
+`codex app-server`, the isolated native Claude usage exchange (which runs only
+Anthropic's signed Claude Code), and Antigravity's read-only `/usage` exchange (after verifying
 `agy --version` reports a recognized Antigravity semver token and `agy --help` exposes
 `--disable-slash-commands`, `--print`, `--mode`, and `--output-format` before running
 `--print /usage --mode plan`). None of these start a model turn, a probe, a login or
@@ -1411,8 +1457,10 @@ One reason names the program, because a review cannot fix it:
 - `program_missing`: the selected executable no longer exists. Claude Code removes old
   versions when it updates, so a selection that names a versioned file stops working
   when that version is pruned. The card's status says so (state `program_missing`,
-  ahead of any review), and the fix is an explicit `looptender accounts update` with
-  the current program; see [change a selection deliberately](#change-a-selection-deliberately).
+  ahead of any review). A Claude Code selection in the standard installed layout
+  follows the launcher instead (see [following the Claude Code launcher](#following-the-claude-code-launcher)),
+  so this appears only when no launcher names a build; the fix is an explicit
+  `looptender accounts update` that selects the launcher.
 
 `looptender accounts list` run from an agent session (Claude Code, BB or another
 harness) sees that session's own `CLAUDE_` and other variables, which are part of the
@@ -1543,9 +1591,10 @@ it treats a default grant as an ordinary one (5-minute cadence, no stop), and it
 be read, nothing is granted or read automatically, a person's own grants included, until
 it is repaired or removed, and the cards say the settings are unavailable.
 
-**Limits.** The Claude reader accepts one Claude Code build on macOS arm64; after a
-Claude Code update those cards read "unverified CLI" and stop until looptender ships a
-newer reader. A person who paused an account before this build is not remembered: that
+**Limits.** The Claude reader runs only Anthropic's signed Claude Code 2.1.326 or
+later, on macOS. A build that fails the signature check reads "unverified CLI"; a
+signed build whose usage exchange differs reads as unrecognized; both stop until the
+selected program changes (for example after the next Claude Code update). A person who paused an account before this build is not remembered: that
 pause removed the grant and left no record, so the default applies until they pause it
 again. Fixture-tested only: no live provider read was made for this change.
 
