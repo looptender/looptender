@@ -261,19 +261,16 @@ func TestPanelCallerSubprocessRetainsOriginalThreadAcrossReuse(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &served); err != nil {
 		t.Fatal(err)
 	}
+	if served.RouteChanges != "bb_caller" || served.PersonActions {
+		t.Fatalf("a reused panel promoted its caller: %+v", served)
+	}
 	w := panelChangeWorld{dir: proc.dir, page: page, cookie: cookie, rec: rec, form: served.Form, origin: "http://127.0.0.1:" + strconv.Itoa(rec.Port)}
-	_, denied := w.post(t, dockKey(other.ID), "prepare", w.form, `{"action":"archive"}`, nil)
-	if denied.Preview != nil || denied.Result == nil || denied.Result.Outcome != "refused" {
-		t.Fatalf("later caller promoted: %+v", denied)
-	}
-	_, p := w.post(t, dockKey(own.ID), "prepare", w.form, `{"action":"archive"}`, nil)
-	if p.Preview == nil {
-		t.Fatalf("startup caller lost: %+v", p)
-	}
 	for _, e := range []registry.Entry{own, other} {
-		resp, held := w.post(t, dockKey(e.ID), "prepare", w.form, `{"action":"resume"}`, nil)
-		if resp.StatusCode != http.StatusForbidden || held.Preview != nil || !controlOf(t, e).Paused {
-			t.Fatalf("a panel a conversation started offered resume: %d %+v", resp.StatusCode, held)
+		for _, action := range []string{"resume", "archive"} {
+			resp, held := w.post(t, dockKey(e.ID), "prepare", w.form, `{"action":"`+action+`"}`, nil)
+			if resp.StatusCode != http.StatusForbidden || held.Preview != nil || !controlOf(t, e).Paused {
+				t.Fatalf("a panel a conversation started offered %s: %d %+v", action, resp.StatusCode, held)
+			}
 		}
 	}
 }

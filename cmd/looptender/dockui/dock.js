@@ -3751,7 +3751,7 @@
       })
       .catch(function (err) {
         if (seq !== state.changeSerial) return;
-        state.change = { key: key, action: action, issueFp: curFp, issueBaseFp: curBaseFp, issueIdsMode: curIdsMode, result: err && err.status === 403
+        state.change = { key: key, action: action, issueFp: curFp, issueBaseFp: curBaseFp, issueIdsMode: curIdsMode, result: err && err.status === 403 && (action === "resume" || action === "archive" || action === "unarchive")
           ? { outcome: "refused", retry: false, text: "Refused: only a person can do this, and this panel was not opened by one. Open the panel from an ordinary terminal outside BB. Nothing was changed." }
           : { outcome: "refused", retry: action !== "set_send_allowance" && action !== "set_timing_reserve", text: "The review could not be prepared: the panel did not answer. Nothing was changed." } };
       })

@@ -143,4 +143,21 @@ func TestStudioRefusesResumeOnAPanelABBThreadStarted(t *testing.T) {
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "not opened by a person") || !controlOf(t, held).AwaitingUser {
 		t.Fatalf("a panel a BB thread started reviewed a resume: %d %s", rec.Code, rec.Body)
 	}
+	if _, err := control.Update(held.StateDir, func(c *control.File) {
+		c.Ownership = &control.Ownership{ThreadID: "thr_example_agent", Generation: 1}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{panelChangesPrefix, studioLoopsPrefix} {
+		for _, action := range []string{"resume", "archive", "unarchive"} {
+			rec := w.request(http.MethodPost, path+dockKey(held.ID)+"/prepare", `{"action":"`+action+`"}`, func(r *http.Request) { r.Header.Set(panelFormHeader, s.Form) })
+			if rec.Code != http.StatusForbidden || strings.Contains(rec.Body.String(), "preview") {
+				t.Fatalf("a panel a BB thread started reviewed %s of its own loop at %s: %d %s", action, path, rec.Code, rec.Body)
+			}
+		}
+	}
+	rec = w.request(http.MethodPost, panelChangesPrefix+dockKey(held.ID)+"/prepare", `{"action":"pause"}`, func(r *http.Request) { r.Header.Set(panelFormHeader, s.Form) })
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"preview"`) {
+		t.Fatalf("a panel a BB thread started cannot pause: %d %s", rec.Code, rec.Body)
+	}
 }

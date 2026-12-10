@@ -581,7 +581,7 @@ async function notifyScenario(label, setup) {
   w.close();
 }
 
-{
+for (const personActions of [false, true]) {
   const vc = new VirtualConsole(); vc.on("jsdomError", () => {});
   const dom = new JSDOM(html, { runScripts: "outside-only", pretendToBeVisual: true, url: "http://127.0.0.1:1/s/token/", virtualConsole: vc });
   const w = dom.window;
@@ -590,10 +590,11 @@ async function notifyScenario(label, setup) {
   old.inactive = true;
   old.can = ["pause", "stop", "archive", "resume"];
   const key = old.key;
+  const posts = [];
   w.fetch = async (url, opts) => {
     const path = String(url).split("?")[0].replace(/^.*\/s\/[^/]+\//, "");
-    if (opts && opts.method === "POST") return { ok: false, status: 403, json: async () => ({}), text: async () => "refused" };
-    const server = { ...clone(fixture.server), changes: "on", form: "form-value", personActions: false };
+    if (opts && opts.method === "POST") { posts.push(path); return { ok: false, status: 403, json: async () => ({}), text: async () => "refused" }; }
+    const server = { ...clone(fixture.server), changes: "on", form: "form-value", personActions };
     const found = { "api/v1/dock": d, "api/v1/server": server, "api/v1/usage": fixture.usage }[path];
     return { ok: found !== undefined, status: found !== undefined ? 200 : 404, json: async () => clone(found), text: async () => JSON.stringify(found) };
   };
@@ -602,9 +603,31 @@ async function notifyScenario(label, setup) {
   const tick = () => new Promise((r) => setTimeout(r, 25));
   const settle = async () => { await tick(); await tick(); await tick(); await tick(); };
   await settle();
-  const row = w.document.querySelector(`#pane .work-older [data-loop="${key}"] .work-quick-actions`);
-  if (!row) failures.push("person-only: folded row missing");
-  else if (row.querySelector('[data-focus="act-archive"]') || row.querySelector('[data-focus="act-resume"]')) failures.push("person-only: a session no person opened is offered resume or archive");
+  const tag = "person-only (personActions " + personActions + "): ";
+  if (!personActions) {
+    const row = w.document.querySelector(`#pane .work-older [data-loop="${key}"] .work-quick-actions`);
+    if (!row) failures.push(tag + "folded row missing");
+    else if (row.querySelector('[data-focus="act-archive"]') || row.querySelector('[data-focus="act-resume"]')) failures.push(tag + "a session no person opened is offered resume or archive");
+  }
+  w.location.hash = "#/loop/" + key;
+  await settle();
+  const pane = w.document.getElementById("pane");
+  for (const a of ["pause", "stop"]) if (!pane.querySelector(`[data-focus="act-${a}"]`)) failures.push(tag + "loop page does not offer " + a);
+  for (const a of ["resume", "archive"]) if (!!pane.querySelector(`[data-focus="act-${a}"]`) !== personActions) failures.push(tag + "loop page offers " + a + " wrongly");
+  const click = async (a) => {
+    const b = pane.querySelector(`[data-focus="act-${a}"]`);
+    if (!b) return null;
+    b.click();
+    await settle();
+    return w.document.querySelector('#pane [data-focus="change-result"]');
+  };
+  const paused = await click("pause");
+  if (!paused || !/the panel did not answer/.test(paused.textContent) || /only a person/.test(paused.textContent) || !pane.querySelector('[data-focus="change-retry"]')) failures.push(tag + "a refused pause did not keep the old message and retry: " + (paused && paused.textContent));
+  if (personActions) {
+    const resumed = await click("resume");
+    if (!resumed || !/only a person can do this/.test(resumed.textContent) || pane.querySelector('[data-focus="change-retry"]')) failures.push(tag + "a refused resume did not say only a person can: " + (resumed && resumed.textContent));
+  }
+  if (!posts.length || posts.some((p) => !p.endsWith("/prepare"))) failures.push(tag + "unexpected posts: " + posts.join(","));
   w.close();
 }
 
