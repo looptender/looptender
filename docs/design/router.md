@@ -718,6 +718,54 @@ No answer carried a header that looked like a warning. The session did not notic
 
 **Still unverified:** how long a prompt cache lives; a session that gains the trust entry while running, and the trust entry in a settings file; a session pointed at the provider's own address by the setting; interactive sessions; other Claude Code builds; a job with nobody at the screen reading a login (V8); whether the official tool can refresh an idle login without a model request (V7); whether a cache follows a conversation across accounts (V9); the forms of the limit header values (V10); the paths an interactive session asks for (V16); everything about routed Codex requests (X4 to X6); and what the provider does with routed traffic over time.
 
+### BB's Claude threads against stand-ins (2026-12-10)
+
+`TestRouterBBThreadAcrossALimit` runs the real `router run` and `router front` in process against a stand-in provider and a stand-in keychain, with fictional tokens and account ids. A temporary home stands in for the person's, with `~/.claude` as BB's directory and main's subscription, and a second subscription, spare, in a directory of its own; `router on` is run with no flags.
+
+| Step | Seen |
+|---|---|
+| Main answers 429 with its limit headers | The same request goes to spare; the thread gets a 200 |
+| The thread's next turn | Straight to spare; main is not asked |
+| A new thread while main is held | Spare |
+| A new thread after main's reset | Main again (switch-back; a pinned thread returns at its next cold point, which this test does not wait for) |
+| The router stopped | A new thread passes through on its own login; with that login at its limit, the provider's own 429 reaches the thread |
+| `router off` | BB's settings file is gone again, as before `router on` |
+
+This is the shape of a BB Claude thread's requests as V1 to V5 saw them; BB itself and a real provider are not involved.
+
+### Live check of subscription switching in BB (to run)
+
+Not run. The coordinator schedules it with the owner (D4: the owner's own subscriptions, each logged in to a directory of its own, at most four real requests, stopping at the first rejection or warning). It checks the as-built path on one Mac: two Claude Max subscriptions, BB's Claude threads, the first at its limit. Account names stay out of this public document; below the first subscription is **main** (the one BB's threads use) and the second is **spare**.
+
+**Before: the owner, at a terminal outside BB (about 10 minutes, no model request).**
+
+1. Install the build under test and check it: `looptender version`.
+2. Confirm which directory BB's Claude threads use. Since 2026-12-10 it is the default `~/.claude`; check that the BB project has no `CLAUDE_CONFIG_DIR` setting. If it has one, use `--claude-dir <that directory>` in step 7 instead.
+3. Log main in to that directory, if it is not already: `claude auth login` (or `CLAUDE_CONFIG_DIR=<directory> claude auth login`). Then `looptender accounts add --provider claude-code --selection inherited --label main`.
+4. Connect spare to a directory of its own: `looptender accounts connect --provider claude-code --label spare`. Sign in with the second subscription in the browser. It must not say "same account".
+5. No keychain dialog is expected: on 2026-11-24 reading the item Claude Code wrote worked without one from a terminal and from a launchd job (V8). If one appears at any point, choose **Deny** and stop; the router then holds spare until `looptender router retry`, and every thread stays on its own login.
+6. `looptender router service install`, then `looptender router service status`: both units registered, answering.
+7. `looptender router on`. It prints the plan-terms line, "Subscription switching is on for Claude Code sessions that use …", and "Order: main, spare." If it refuses, it names the missing step; do that step and run it again. (Or turn it on from Studio's Accounts page: the switch, then **Turn on**.)
+8. `looptender router status`: on, answering, pointed 1, main "not needed yet", spare "not needed yet".
+9. Quit and reopen BB so its Claude threads start with the pointer (sessions already running are covered only after they restart).
+
+**Part A: no real limit needed (no extra requests beyond ordinary use).**
+
+10. Send one message in a new BB Claude thread. It answers as before. `router status`: decisions go up, routed 0; main is the one serving.
+11. Stop the router only: `launchctl kill TERM gui/$(id -u)/<core label from router service status>` (launchd restarts it; to keep it down, `router service remove` and re-install afterwards). Send a message in the same thread: it answers on main, unchanged (router down means pass-through). Start it again.
+12. `looptender router off`, send a message: answers. `~/.claude/settings.json` is back to its earlier bytes. `looptender router on` again.
+
+**Part B: the switch at a real limit (at most four real requests, the coordinator counts them).** Run only when main is at a usage limit by itself (do not exhaust it on purpose), and stop at the first rejection, warning or unexpected answer.
+
+13. With main at its limit, send one message in a BB Claude thread (request 1 is main's 429, request 2 is the same request on spare). The thread answers without a limit message. `router status`: routed 1, spare "login readable".
+14. Send one more message in the same thread (request 3): it goes to spare directly.
+15. Start a new BB Claude thread and send one message (request 4): it goes to spare while main is held.
+16. After main's window resets, a new thread goes to main again; an old thread returns to main at its next cold point. This needs no extra request beyond ordinary use; check it with `router status` the next day.
+
+**Record for each step:** pass or fail, the time, and `router status` output with labels only. Never record a token, an account id, an e-mail address or a request body.
+
+**Stop and turn it off (`looptender router off`) on:** any 401 or 403 in a routed turn, any warning from the provider, a keychain dialog during a turn, a thread that hangs or shows a connection error, or anything the person did not expect.
+
 ## What must be verified
 
 This is the list as it stood before the checks above; results are in [Verification results](#verification-results). No login, account switch or settings change was made to write it.
