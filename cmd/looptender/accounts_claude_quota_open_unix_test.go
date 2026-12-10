@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,7 +35,7 @@ func TestClaudeQuotaAdmissionRefusesFIFOAndSymlink(t *testing.T) {
 			defer cancel()
 			done := make(chan error, 1)
 			go func() {
-				_, cleanup, err := accountClaudeQuotaStage(ctx, path, accountClaudeSignInDigest)
+				_, cleanup, err := accountClaudeQuotaStage(ctx, path, strings.Repeat("0", 64))
 				if cleanup != nil {
 					cleanup()
 				}

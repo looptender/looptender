@@ -62,6 +62,7 @@ type panelChanges struct {
 	checkRun        accountRun
 	connectRun      accountConnectRun
 	connectAdmit    accountConnectAdmit
+	connectVerify   accountConnectVerifier
 	connectClosing  bool
 	connectAttempts map[string]*panelAccountConnectAttempt
 	laneRun         doctorRun

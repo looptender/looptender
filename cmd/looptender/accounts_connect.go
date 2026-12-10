@@ -74,7 +74,8 @@ func accountConnectEnvironment(environ []string) []string {
 type accountConnectDeps struct {
 	supported func(provider string) bool
 	admit     accountConnectAdmit
-	stage     func(ctx context.Context, path, digest string) (string, func(), error)
+	stage     func(ctx context.Context, e accounts.Entry, digest string) (string, func(), error)
+	verify    accountConnectVerifier
 	run       accountConnectRun
 	check     func(ctx context.Context, dir, id string) error
 	environ   []string
@@ -87,7 +88,8 @@ func accountConnectDefaults() accountConnectDeps {
 	return accountConnectDeps{
 		supported: panelConnectSupported,
 		admit:     accountConnectDigest,
-		stage:     accountClaudeQuotaStage,
+		stage:     accountConnectStage,
+		verify:    accountConnectVerify,
 		run:       accountConnectProvider,
 		check: func(ctx context.Context, dir, id string) error {
 			return accountCheck(ctx, dir, id, os.Getenv("BB_THREAD_ID"), accountExec, time.Now().UTC())
@@ -144,7 +146,7 @@ func accountConnectTemplate(f accounts.File, o accountConnectOptions) (accounts.
 	if err == nil {
 		resolved, err = filepath.Abs(resolved)
 	}
-	if err == nil {
+	if _, launcher := accounts.ClaudeLauncherTarget(resolved); err == nil && !(launcher && o.provider == "claude-code") {
 		resolved, err = filepath.EvalSymlinks(resolved)
 	}
 	if err != nil {
@@ -227,7 +229,7 @@ func accountsConnect(e env, dir string, o accountConnectOptions, d accountConnec
 		text := "The provider's executable is not one looptender can run a sign-in with: it must be the provider's own standalone program."
 		manual := "codex login"
 		if o.provider == "claude-code" {
-			text = "looptender runs the sign-in only with Claude Code " + accountClaudeSignInVersion + ", the build it was checked against, and this is another one."
+			text = "looptender runs the sign-in only with Anthropic's signed Claude Code " + accountClaudeQuotaMinimumVersion + " or later, on macOS, and this is not one."
 			manual = "claude auth login"
 		}
 		return refuse("unverified_cli", text+" You can still sign in yourself in a directory of its own ("+manual+", with "+accountDirectoryVariable(o.provider)+" set to it) and add it with `looptender accounts add --selection explicit_directory --account-dir`.")
@@ -238,7 +240,7 @@ func accountsConnect(e env, dir string, o accountConnectOptions, d accountConnec
 	}
 	entry.Directory = contextDir
 	staging, cancel := context.WithTimeout(e.ctx, 5*time.Second)
-	image, cleanup, err := d.stage(staging, original, digest)
+	image, cleanup, err := d.stage(staging, entry, digest)
 	cancel()
 	if err != nil {
 		os.Remove(contextDir)
@@ -248,6 +250,15 @@ func accountsConnect(e env, dir string, o accountConnectOptions, d accountConnec
 
 	running := entry
 	running.CLI = image
+	runEnv := accountQuotaExecutionEnvironment(running, accountConnectEnvironment(d.environ))
+	verifying, cancel := context.WithTimeout(e.ctx, 15*time.Second)
+	err = d.verify(verifying, entry, image, runEnv)
+	cancel()
+	if err != nil {
+		accountConnectRemoveOwn(contextDir, o.provider)
+		os.Remove(contextDir)
+		return refuse("unverified_cli", "The provider's executable did not pass the check of its signature and version, so no sign-in was started. looptender runs the sign-in only with Anthropic's signed Claude Code "+accountClaudeQuotaMinimumVersion+" or later, on macOS.")
+	}
 	ctx, cancel := context.WithTimeout(e.ctx, accountConnectLifetime)
 	defer cancel()
 	if !o.asJSON {
@@ -257,7 +268,7 @@ func accountsConnect(e env, dir string, o accountConnectOptions, d accountConnec
 			fmt.Fprintln(e.stdout, "If no browser opens within a minute, press Ctrl-C: the directory is kept and the two commands to finish by hand are shown.")
 		}
 	}
-	err = d.run(ctx, running, accountQuotaExecutionEnvironment(running, accountConnectEnvironment(d.environ)), func(address string) {
+	err = d.run(ctx, running, runEnv, func(address string) {
 		if !o.asJSON {
 			fmt.Fprintf(e.stdout, "If no browser opened, open this address to sign in:\n%s\n", address)
 		}

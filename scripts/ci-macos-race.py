@@ -83,6 +83,7 @@ CMD_TEST_GLOBS = (
     'cmd/looptender/sessionpipe_pending_test.go',
     'cmd/looptender/accounts_quota_provenance_test.go',
     'cmd/looptender/accounts_claude_quota_test.go',
+    'cmd/looptender/accounts_connect_signed_test.go',
     'cmd/looptender/panel_quota_consumer_test.go',
     'cmd/looptender/quota_consumer_diagnostics_controls_test.go',
     'cmd/looptender/ownership_report_test.go',

@@ -38,9 +38,10 @@ func newConnectRig(t *testing.T, provider string) *connectRig {
 	g.deps = accountConnectDeps{
 		supported: func(string) bool { return true },
 		admit:     func(context.Context, accounts.Entry) (string, error) { return "digest", nil },
-		stage: func(_ context.Context, path, _ string) (string, func(), error) {
-			return path + ".staged", func() {}, nil
+		stage: func(_ context.Context, e accounts.Entry, _ string) (string, func(), error) {
+			return e.CLI + ".staged", func() {}, nil
 		},
+		verify: func(context.Context, accounts.Entry, string, []string) error { return nil },
 		run: func(_ context.Context, e accounts.Entry, env []string, progress func(string)) error {
 			g.ran, g.ranEnv = append(g.ran, e), append(g.ranEnv, env)
 			progress("https://auth.example.com/sign-in?attempt=one")
@@ -165,7 +166,9 @@ func TestAccountsConnectRefusals(t *testing.T) {
 			g.deps.admit = func(context.Context, accounts.Entry) (string, error) { return "", errConnectProtocol }
 		}, want: "CODEX_HOME set to it"},
 		{name: "an executable that changed", o: accountConnectOptions{provider: "codex", label: "Example spare"}, change: func(g *connectRig) {
-			g.deps.stage = func(context.Context, string, string) (string, func(), error) { return "", nil, errors.New("changed") }
+			g.deps.stage = func(context.Context, accounts.Entry, string) (string, func(), error) {
+				return "", nil, errors.New("changed")
+			}
 		}, want: "changed while it was being checked"},
 		{name: "a template of another provider", o: accountConnectOptions{provider: "claude-code", label: "Example spare", like: "-"}, want: "--like"},
 	}

@@ -25,7 +25,8 @@ import (
 var errConnectProtocol = errors.New("provider sign-in protocol unavailable")
 
 func accountConnectDigest(ctx context.Context, e accounts.Entry) (string, error) {
-	f, err := accountClaudeQuotaOpen(e.CLI)
+	path := accounts.ProgramPath(e)
+	f, err := accountClaudeQuotaOpen(path)
 	if err != nil {
 		return "", errConnectProtocol
 	}
@@ -64,10 +65,30 @@ func accountConnectDigest(ctx context.Context, e accounts.Entry) (string, error)
 		}
 	}
 	digest := hex.EncodeToString(h.Sum(nil))
-	if e.Provider == "claude-code" && digest != accountClaudeSignInDigest {
+	if e.Provider == "claude-code" && accountClaudeSignature(ctx, path) != nil {
 		return "", errConnectProtocol
 	}
 	return digest, nil
+}
+
+type accountConnectVerifier func(ctx context.Context, e accounts.Entry, image string, env []string) error
+
+func accountConnectStage(ctx context.Context, e accounts.Entry, digest string) (string, func(), error) {
+	return accountClaudeQuotaStage(ctx, accounts.ProgramPath(e), digest)
+}
+
+func accountConnectVerify(ctx context.Context, e accounts.Entry, image string, env []string) error {
+	if e.Provider != "claude-code" {
+		return nil
+	}
+	if err := accountClaudeSignature(ctx, image); err != nil {
+		return errConnectProtocol
+	}
+	raw, err := accountExec(ctx, image, []string{"--version"}, env, e.Workdir)
+	if err != nil || !accountClaudeVersionSupported(doctorAgentVersion("claude", raw)) {
+		return errConnectProtocol
+	}
+	return nil
 }
 func accountConnectNativeMagic(b []byte) bool {
 	return len(b) >= 4 && (bytes.Equal(b[:4], []byte{0x7f, 'E', 'L', 'F'}) || bytes.Equal(b[:4], []byte{0xcf, 0xfa, 0xed, 0xfe}) || bytes.Equal(b[:4], []byte{0xfe, 0xed, 0xfa, 0xcf}))

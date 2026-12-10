@@ -920,6 +920,17 @@ The [Claude usage reader](accounts.md#read-selected-context-subscription-quota) 
 
 2026-12-10: 2.1.334, 2.1.337 and 2.1.341 (macOS arm64) passed `codesign` with the requirement, and each completed the parked exchange in the sandbox with no canary fired. Each `initialize` reported its own version, `hooks_applied:true` and `session_state:"idle"`, the hook policy `allDisabled:true` with no policy hooks, and `get_usage` `behaviors:null`; the only other frame was `ui_invalidate`. The full read in step 3 passed through the launcher to 2.1.341 in 3 s, and the Apple-binary control was refused.
 
+### Claude sign-in: signature admission
+
+`accounts connect` and the panel's Connect admit Claude Code for sign-in the same way: through the launcher, a private copy, the same `codesign` requirement and 2.1.326 or later from the copy's own `--version`. Unit tests cover that only the verified copy signs in, from the CLI and the panel; that `--version` runs with the new login's folder as `CLAUDE_CONFIG_DIR`; that a refused copy starts no sign-in and leaves no `connection-*` folder; the version floor; admission through the launcher and a pruned selection; and that a new entry keeps the launcher. CI has no Anthropic-signed build and runs no real sign-in, so acceptance is by hand, with a spare account the person holds:
+
+1. Update Claude Code so the launcher points at 2.1.326 or later, and confirm `codesign --verify --strict` accepts the build it points at.
+2. Run `looptender accounts connect --provider claude-code --label "spare"` (or the panel's Connect) and complete Claude's own browser sign-in.
+3. The new entry must name the launcher, its folder must be a new `connection-*` folder, and `accounts list` must show it signed in. No other account's folder or selection changes.
+4. Control: point a test selection at a copy of an Apple binary. Connect must refuse before any sign-in starts and leave no `connection-*` folder.
+
+As of 2026-12-10 this has not been run: no real sign-in was done for this change.
+
 ### Migration review checklist fixtures (v0.4.0)
 
 `TestTransferReconcile` uses fictional BB metadata and disposable Git worktrees to exercise read-only mapping and private publication. The initial regression failed on base because the command did not exist. Cases cover unchanged controls/holds and Git metadata, declaration/activity separation, retained absent dormant work, missing unfinished rows, stale digest/revision, ownership, duplicate/partial listings, parent mismatch, changed snapshots, interrupted reads, corrupt goal evidence and symlink/nonregular inputs/records. `TestMigrationReview` covers interrupted publication checks, identity/ownership and history/file bounds. Status reads are diagnostic only and disclose no assignment text or paths. The transfer-prefix command cases are selected by the existing native Windows transfer/recovery job; selection is not a claim that a pending head has executed there. No live BB migration, worker reassignment, task/goal/hold changes, installed runtime upgrade, rendered UI, or platform service acceptance follows from these fixtures. Record exact-head execution evidence separately in the PR.
