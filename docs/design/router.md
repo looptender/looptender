@@ -606,6 +606,8 @@ Grok Build (formerly Cursor; its identifiers in looptender stay `cursor`) was ad
 - G5: a limit answer that can be told apart from every other error, and the forms of `grok usage --json`.
 - And a second Grok Build login of another account. The owner has one, so there is nothing to switch to yet.
 
+G1 was checked with a stand-in on 2026-12-11 ([Grok Build through ACP](grok-build-acp.md#inside-a-conversation-through-the-router-g1)): `--cli-chat-proxy-base-url` sent an external-auth login's token and its inference (`POST /responses`, HTTP/1.1 to an `http://` address) to the stand-in. A grok.com browser or device-code login was not tested, so G1 stays open for the subscription login. That note recommends switching at launch through `GROK_HOME` before this profile.
+
 **Until then**, Grok Build is treated as Antigravity is: looptender may show its usage from `grok usage --json` once a Grok release reads it on the shell route without the background service ([the check](../cursor.md#grok-usage-on-1-0-106)) and a person agrees to that read, warns before a window runs out, and at the limit goes on to the later steps of the order (a smaller model, then a takeover to another provider). Its catalog entries stay `externally_managed`, as [accounts.md](../accounts.md) describes.
 
 ### Order
