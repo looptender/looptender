@@ -84,9 +84,11 @@ The script builds the `looptender-presence` product of the Swift package in `int
   - a spoofed script that would answer "confirmed", which also never runs;
   - a link or group/world-writable copy;
   - a tampered copy;
-  - invalid requests (wrong version, empty or whitespace-only reason, control characters, oversized reason, malformed hex) and unexpected CLI arguments, all exiting `2` without prompting.
+  - invalid requests (wrong version, empty or whitespace-only reason, control characters, oversized reason, malformed or uppercase hex in the digest, nonce or key) and unexpected CLI arguments, all exiting `2` without prompting.
 
-  The spoof and the other pin are also refused with the codesign screen bypassed, which shows the check at exec on its own. The test never sends a request the helper acts on, so nothing prompts.
+  The spoof and the other pin are also refused with the codesign screen bypassed, which shows the check at exec on its own.
+
+  The test never sends a request the helper acts on, so nothing prompts. Its example digest, nonce and key contain hex letters, so an uppercased value really is invalid. Each invalid case must differ from the valid example and fail a copy of the helper's request rules before it is sent. Every request to the real helper goes through a guard that refuses, without sending, any request the helper would accept. A test that needs a request the helper acts on must use a stub evaluator, as `LooptenderPresenceTests` does, and never the built or installed helper.
 - **Release (not done in this change).** The release job cross-compiles on Ubuntu. Shipping the helper needs a macOS job before it that:
   1. runs the script once per architecture (or a universal build, pinning both slice hashes);
   2. uploads the helpers and hashes as artifacts.
