@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -51,10 +50,6 @@ type accountClaudeImageCache struct {
 }
 
 var accountClaudeImages = &accountClaudeImageCache{}
-
-func accountClaudeImageRoot() string {
-	return filepath.Join(os.TempDir(), "looptender-claude-usage-"+strconv.Itoa(os.Getuid()))
-}
 
 func (c *accountClaudeImageCache) verified(ctx context.Context, path string) (string, error) {
 	unverified := errors.New("unverified_cli")

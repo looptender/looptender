@@ -38,6 +38,10 @@ var accountClaudeQuotaArgs = []string{
 	"--tools", "", "--disable-slash-commands",
 }
 
+func accountClaudeImageRoot() string {
+	return filepath.Join(os.TempDir(), "looptender-claude-usage-"+strconv.Itoa(os.Getuid()))
+}
+
 func accountQuotaExecutionEnvironment(e accounts.Entry, env []string) []string {
 	out := accounts.ExecutionEnvironment(e, env)
 	if e.Provider == "claude-code" {
