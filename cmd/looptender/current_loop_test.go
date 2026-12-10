@@ -38,6 +38,43 @@ func TestRegistryCurrentFollowsRecords(t *testing.T) {
 	if code != exitOK || v.Outcome != currentFound || len(v.Current) != 1 || v.Current[0].Thread != "thr_primary" {
 		t.Fatalf("live loop: %d %+v", code, v)
 	}
+	thread := func(args ...string) (int, string, string) {
+		var out, errb bytes.Buffer
+		code := run(context.Background(), append([]string{"registry", "current", "--thread"}, args...), &out, &errb)
+		return code, out.String(), errb.String()
+	}
+	if code, out, errs := thread("--loop", "example-loop"); code != exitOK || out != "thr_primary\n" || errs != "" {
+		t.Fatalf("thread only: %d %q %q", code, out, errs)
+	}
+	if code, out, errs := thread("--loop", "no-such-loop"); code != exitFailed || out != "" || errs == "" {
+		t.Fatalf("thread only, unknown loop: %d %q %q", code, out, errs)
+	}
+	for name, unsettled := range map[string]func(*control.File){
+		"a pending transfer": func(c *control.File) {
+			c.PendingTransfer, c.BBTarget = &control.PendingBBTransfer{Version: 1, ID: "move_example", From: "thr_primary", To: "thr_other"}, "thr_other"
+		},
+		"a bound thread the configuration does not name": func(c *control.File) { c.BBTarget = "thr_other" },
+	} {
+		if _, err := control.Update(dir, unsettled); err != nil {
+			t.Fatal(err)
+		}
+		if code, out, errs := thread("--loop", "example-loop"); code != exitFailed || out != "" || errs == "" {
+			t.Fatalf("thread only, %s: %d %q %q", name, code, out, errs)
+		}
+		if code, v := current("--loop", "example-loop"); code != exitFailed || v.Outcome != currentBroken {
+			t.Fatalf("%s: %d %+v", name, code, v)
+		}
+		if _, err := control.Update(dir, func(c *control.File) { c.PendingTransfer, c.BBTarget = nil, "" }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if code, out, _ := thread("--loop", "example-loop"); code != exitOK || out != "thr_primary\n" {
+		t.Fatalf("settled again: %d %q", code, out)
+	}
+	var both bytes.Buffer
+	if code := run(context.Background(), []string{"registry", "current", "--thread", "--json", "--loop", "example-loop"}, &bytes.Buffer{}, &both); code != exitUsage {
+		t.Fatalf("--thread with --json: %d %s", code, both.String())
+	}
 	if code, v := current("--loop", "no-such-loop"); code != exitFailed || v.Outcome != currentNone {
 		t.Fatalf("unknown loop: %d %+v", code, v)
 	}
@@ -50,6 +87,9 @@ func TestRegistryCurrentFollowsRecords(t *testing.T) {
 	code, v = current("--loop", "example-loop")
 	if code != exitFailed || v.Outcome != currentPending || len(v.Pending) != 1 || v.Pending[0].ToThread != "thr_successor" || v.Pending[0].Loop != "example-loop" {
 		t.Fatalf("declared, no successor loop: %d %+v", code, v)
+	}
+	if code, out, errs := thread("--loop", "example-loop"); code != exitFailed || out != "" || !strings.Contains(errs, "thr_successor") {
+		t.Fatalf("thread only, pending successor: %d %q %q", code, out, errs)
 	}
 	var text bytes.Buffer
 	run(context.Background(), []string{"registry", "current", "--loop", "example-loop"}, &text, &bytes.Buffer{})
