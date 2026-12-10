@@ -580,6 +580,34 @@ Antigravity does not fit the proxy shape, and the design does not force it to.
 - If Antigravity later documents a login directory or profile chosen at launch, it becomes a catalog `explicit_directory` provider and gains switching **at launch** (a headless route starting on the subscription with room), which the catalog and routes already model. Switching inside a running conversation would still need an endpoint override.
 - Its own list: A1, any supported way to select a login per launch; A2, any endpoint override for the subscription login; A3, what its limit answer looks like through `agy`.
 
+### Grok Build
+
+Grok Build (formerly Cursor; its identifiers in looptender stay `cursor`) was added to the list by the owner on 2026-12-11. What follows was read on 2026-12-11 from its public documentation ([settings reference](https://docs.grok.com/build/settings/reference), [enterprise](https://docs.grok.com/build/enterprise), [network configuration](https://docs.grok.com/build/agents-window/enterprise/network-configuration), [headless scripting](https://docs.grok.com/build/cli/headless-scripting)) and from the help of the installed CLI (`grok` 1.0.106), run with network access denied. Nothing was signed in, read from a login, or sent to the provider. **[docs]** is the public documentation, **[help]** the CLI's own help text; everything is [unverified] until a stand-in check shows it.
+
+| A profile says | Grok Build |
+|---|---|
+| **A usage or quota reading** | `grok usage [--json]`: "Print your plan's usage limit", which "needs Grok's background service" [help]. The documentation pages read do not mention it; what it reports (windows, resets) is not known, and it was not run, because it reads the signed-in account from the provider. |
+| **A login directory chosen at launch** | `GROK_HOME`, default `~/.grok`: "Home for config, auth, sessions, skills, plugins, and logs" [docs]. No flag for it [help]. |
+| **Where the login lives** | `auth.json` in that home [docs, named on the enterprise page only]; a keyring is not mentioned. |
+| **Who refreshes it** | The browser and device-code logins are "Refreshable" [docs]; that the CLI refreshes them itself is implied, not stated. |
+| **How the agent is pointed at a local address** | `GROK_XAI_API_BASE_URL` is "for API-key auth" only. A `base_url` under `[model.<id>]` in `config.toml` is a "Provider endpoint", and `GROK_MODELS_BASE_URL` / `GROK_MODELS_LIST_URL` move the model list [docs]. Whether any of them carries the grok.com subscription login to another address is **not documented**. |
+| **The real upstream** | Subscription inference and settings go to `cli-chat-proxy.grok.com`, sign-in to `auth.x.ai`; `api.x.ai` only with an API key [docs]. Inference streams over HTTP/2 bidirectional streaming by default, falling back to HTTP/1.1 server-sent events [docs]. |
+| **Identifying a conversation** | A session id can be chosen at start (`--session-id <uuid>`) [help]; whether it appears on the wire is not documented. |
+| **Naming the account in a request** | Not documented. |
+| **A limit answer** | Not documented: no status, error type or reset time. |
+| **A long-lived token** | `XAI_API_KEY` is API-key use, billed apart from the subscription; none for a subscription login is documented. |
+
+**Whether a router profile is possible.** Not on what is documented. Grok Build has the two things the catalog needs to connect a second subscription beside the first (a login directory per launch, and a usage command), but none of the three things the front needs is documented for the subscription login: an endpoint override that keeps that login, a way to tell which conversation and account a request belongs to, and a structured limit answer. A profile would need, in order:
+
+- G1: an override that sends subscription inference, with its own login, to a loopback address. A stand-in check with a made-up login in a `GROK_HOME` made for the test can answer it without a request to the provider, as X1 did for Codex.
+- G2: a transport the front can forward. The front forwards one request and streams one answer; HTTP/2 bidirectional streaming is new ground for it, so the client must fall back to server-sent events behind the front, or the front grows a second transport.
+- G3: the login read from `auth.json` without a prompt and without refreshing it.
+- G4: the conversation and the account named in the request, so routing can be sticky and the account swapped with the login.
+- G5: a limit answer that can be told apart from every other error, and the forms of `grok usage --json`.
+- And a second Grok Build login of another account. The owner has one, so there is nothing to switch to yet.
+
+**Until then**, Grok Build is treated as Antigravity is: looptender may show its usage from `grok usage --json` once a person agrees to that read, warns before a window runs out, and at the limit goes on to the later steps of the order (a smaller model, then a takeover to another provider). Its catalog entries stay `externally_managed`, as [accounts.md](../accounts.md) describes.
+
 ### Order
 
 Claude Code first, because it is the owner's daily limit and its first slice exists. Then Codex: the reading suggests it is cheaper than Claude Code was, as a second profile on the same front, provided X1 and X2 hold; its stand-in check can run as soon as a second Codex login exists. Antigravity last, and as the smaller job described above, not as a router provider.
