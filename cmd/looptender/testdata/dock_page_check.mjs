@@ -20,6 +20,7 @@ if (!source.includes(marker)) throw new Error("dock.js no longer has the render 
 const js = source.replace(marker, "} catch (err) {\n      window.__renderError = err;\n      retainedRouteEditor = null;");
 const html = readFileSync(`${dir}/index.html`, "utf8");
 const fixture = JSON.parse(readFileSync(`${dir}/fixture.json`, "utf8"));
+fixture.server = { ...fixture.server, personActions: true };
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
@@ -577,6 +578,33 @@ async function notifyScenario(label, setup) {
       if (!res || !/Archived: moved into the archived list/.test(res.textContent)) failures.push("confirming inline Archive on #/ did not render result: " + (res && res.textContent));
     }
   }
+  w.close();
+}
+
+{
+  const vc = new VirtualConsole(); vc.on("jsdomError", () => {});
+  const dom = new JSDOM(html, { runScripts: "outside-only", pretendToBeVisual: true, url: "http://127.0.0.1:1/s/token/", virtualConsole: vc });
+  const w = dom.window;
+  const d = clone(fixture.dock);
+  const old = d.loops[0];
+  old.inactive = true;
+  old.can = ["pause", "stop", "archive", "resume"];
+  const key = old.key;
+  w.fetch = async (url, opts) => {
+    const path = String(url).split("?")[0].replace(/^.*\/s\/[^/]+\//, "");
+    if (opts && opts.method === "POST") return { ok: false, status: 403, json: async () => ({}), text: async () => "refused" };
+    const server = { ...clone(fixture.server), changes: "on", form: "form-value", personActions: false };
+    const found = { "api/v1/dock": d, "api/v1/server": server, "api/v1/usage": fixture.usage }[path];
+    return { ok: found !== undefined, status: found !== undefined ? 200 : 404, json: async () => clone(found), text: async () => JSON.stringify(found) };
+  };
+  w.TextEncoder = TextEncoder; w.scrollTo = () => {}; w.focus = () => {}; w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} }); w.Element.prototype.scrollIntoView = () => {};
+  w.eval(js);
+  const tick = () => new Promise((r) => setTimeout(r, 25));
+  const settle = async () => { await tick(); await tick(); await tick(); await tick(); };
+  await settle();
+  const row = w.document.querySelector(`#pane .work-older [data-loop="${key}"] .work-quick-actions`);
+  if (!row) failures.push("person-only: folded row missing");
+  else if (row.querySelector('[data-focus="act-archive"]') || row.querySelector('[data-focus="act-resume"]')) failures.push("person-only: a session no person opened is offered resume or archive");
   w.close();
 }
 

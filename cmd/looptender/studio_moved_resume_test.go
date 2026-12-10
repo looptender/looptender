@@ -98,3 +98,49 @@ func TestStudioResumesAMovedLoopFromNeedsYouForAPersonOnly(t *testing.T) {
 		t.Fatalf("resume did not clear only the hold: %+v", after)
 	}
 }
+
+func TestStudioRefusesResumeOnAPanelABBThreadStarted(t *testing.T) {
+	w, d := newStudioWorld(t, "")
+	f, err := registry.Load(d.directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var held registry.Entry
+	for _, e := range f.Entries {
+		if e.Loop == "billing-api-migration" {
+			held = e
+		}
+	}
+	if _, err := control.Update(held.StateDir, func(c *control.File) {
+		c.Paused, c.Stop, c.Completed, c.Note, c.Ownership = false, false, false, "", nil
+		c.AwaitingUser = true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	served := func() dockServed {
+		t.Helper()
+		rec := w.request(http.MethodGet, dockServerPath, "", nil)
+		var s dockServed
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &s) != nil {
+			t.Fatalf("server: %d %s", rec.Code, rec.Body)
+		}
+		return s
+	}
+	person, err := w.h.state.newSessionFor(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.session = person
+	if s := served(); !s.PersonActions {
+		t.Fatalf("a person's session on a panel a person started cannot resume: %+v", s)
+	}
+	w.h.changes.caller = "thr_example_agent"
+	s := served()
+	if s.PersonActions || s.Form == "" {
+		t.Fatalf("a panel a BB thread started offers resume: %+v", s)
+	}
+	rec := w.request(http.MethodPost, studioLoopsPrefix+dockKey(held.ID)+"/prepare", `{"action":"resume"}`, func(r *http.Request) { r.Header.Set(panelFormHeader, s.Form) })
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "not opened by a person") || !controlOf(t, held).AwaitingUser {
+		t.Fatalf("a panel a BB thread started reviewed a resume: %d %s", rec.Code, rec.Body)
+	}
+}

@@ -818,7 +818,7 @@
       }
       kv.appendChild(tgtCell);
       boxEl.appendChild(kv);
-      if (changesOn() && loopObj && list(loopObj.can).indexOf("resume") >= 0 && loopObj.hold && loopObj.hold.state === "held") {
+      if (changesOn() && loopObj && loopCan(loopObj).indexOf("resume") >= 0 && loopObj.hold && loopObj.hold.state === "held") {
         var optRow = el("div", "task-actions");
         optRow.appendChild(button("Review parent resume…", "act-resume-" + nItem.key, "", function () {
           prepareChange(nItem.key, "resume", undefined, fpFull, fpBase, idsMode);
@@ -841,7 +841,7 @@
       boxEl.appendChild(dkv);
       if (changesOn() && loopObj) {
         var actRow = el("div", "task-actions");
-        if (list(loopObj.can).indexOf("archive") >= 0) actRow.appendChild(button("Archive loop…", "act-archive-" + nItem.key, "", function () { prepareChange(nItem.key, "archive", undefined, fpFull, fpBase, idsMode); }, readPaused));
+        if (loopCan(loopObj).indexOf("archive") >= 0) actRow.appendChild(button("Archive loop…", "act-archive-" + nItem.key, "", function () { prepareChange(nItem.key, "archive", undefined, fpFull, fpBase, idsMode); }, readPaused));
         if (list(loopObj.can).indexOf("stop") >= 0) actRow.appendChild(button("Stop…", "act-stop-" + nItem.key, "", function () { prepareChange(nItem.key, "stop", undefined, fpFull, fpBase, idsMode); }, readPaused));
         if (readPaused && actRow.childNodes.length) actRow.appendChild(el("span", "sub", "Actions paused until a complete read confirms current state."));
         if (actRow.childNodes.length) boxEl.appendChild(actRow);
@@ -971,7 +971,7 @@
       var supBtn = button("Inspect supervision", "inspect-supervision-" + nItem.key, "", function () { toggleDrawer("supervision"); });
       supBtn.setAttribute("aria-pressed", String(!!(state.activeDrawer && state.activeDrawer.key === nItem.key && state.activeDrawer.mode === "supervision")));
       actRow.appendChild(supBtn);
-    } else if (cat === "decisions" && changesOn() && loopObj && list(loopObj.can).indexOf("resume") >= 0) {
+    } else if (cat === "decisions" && changesOn() && loopObj && loopCan(loopObj).indexOf("resume") >= 0) {
       actRow.appendChild(button("Review resume\u2026", "act-resume-" + nItem.key, "", function () {
         if (onOverview) window.location.hash = "#/loop/" + nItem.key;
         prepareChange(nItem.key, "resume", undefined, fpFull, fpBase, idsMode);
@@ -2716,7 +2716,7 @@
     var foot = el("div", "work-quick-actions");
     foot.appendChild(link("#/loop/" + l.key, "Inspect " + l.name, "work-inspect"));
     if (folded && changesOn()) {
-      var can = list(l.can);
+      var can = loopCan(l);
       ["unarchive", "archive", "resume"].forEach(function (act) {
         if (can.indexOf(act) >= 0) {
           var label = l.observed && OBSERVED_ACTION_LABEL[act] ? OBSERVED_ACTION_LABEL[act] : ACTION_LABEL[act];
@@ -3599,6 +3599,11 @@
 
   var ACTION_LABEL = { pause: "Pause", stop: "Stop", resume: "Resume", archive: "Archive", unarchive: "Unarchive" };
   var OBSERVED_ACTION_LABEL = { pause: "Pause checking", resume: "Resume checking" };
+  function loopCan(l) {
+    var personOnly = { resume: true, archive: true, unarchive: true };
+    var person = !!(state.server && state.server.personActions);
+    return list(l && l.can).filter(function (a) { return person || !personOnly[a]; });
+  }
   function changesOn() { return !panelGone() && !!(state.server && state.server.changes === "on" && state.server.form); }
   function panelGone() { return !!(state.failed && state.data && state.failedKind !== "schema" && (state.failedLong || state.failCount >= 3)); }
   function pageOlderLine(d) {
@@ -3744,9 +3749,11 @@
         if (seq !== state.changeSerial) return;
         state.change = d.preview ? { key: key, action: action, preview: d.preview, issueFp: curFp, issueBaseFp: curBaseFp, issueIdsMode: curIdsMode } : { key: key, action: action, result: d.result, issueFp: curFp, issueBaseFp: curBaseFp, issueIdsMode: curIdsMode };
       })
-      .catch(function () {
+      .catch(function (err) {
         if (seq !== state.changeSerial) return;
-        state.change = { key: key, action: action, issueFp: curFp, issueBaseFp: curBaseFp, issueIdsMode: curIdsMode, result: { outcome: "refused", retry: action !== "set_send_allowance" && action !== "set_timing_reserve", text: "The review could not be prepared: the panel did not answer. Nothing was changed." } };
+        state.change = { key: key, action: action, issueFp: curFp, issueBaseFp: curBaseFp, issueIdsMode: curIdsMode, result: err && err.status === 403
+          ? { outcome: "refused", retry: false, text: "Refused: only a person can do this, and this panel was not opened by one. Open the panel from an ordinary terminal outside BB. Nothing was changed." }
+          : { outcome: "refused", retry: action !== "set_send_allowance" && action !== "set_timing_reserve", text: "The review could not be prepared: the panel did not answer. Nothing was changed." } };
       })
       .then(function () {
         if (seq !== state.changeSerial) return;
@@ -3908,7 +3915,7 @@
       box.appendChild(el("p", "change-line", "Preparing the review…"));
       return box;
     }
-    var can = list(l.can);
+    var can = loopCan(l);
     var bc = !all && l.buildChange && l.buildChange.action ? l.buildChange : null;
     var allowance = !all && changesOn() && state.server.sendAllowanceEdit === true;
     if (!can.length && !bc && !allowance) return c ? box : null;
