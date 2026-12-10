@@ -1966,7 +1966,7 @@
   var USAGE_UPDATE_WHY = { device_off: "Updates off \u00B7 this device", account_off: "Updates off \u00B7 turned off here",
     no_usage_reader: "No usage reading \u00B7 provider has none", paid_probe_only: "Not read \u00B7 only a paid probe here",
     unsupported_provider: "No free usage reading here", opt_in_provider: "Not read \u00B7 not on by default",
-    unsupported: "Not read \u00B7 sign-in not checked", needs_review: "Updates not running \u00B7 needs review",
+    unsupported: "Not read \u00B7 no sign-in check here", needs_review: "Updates not running \u00B7 needs review",
     selection_unverifiable: "Updates not running \u00B7 program not verified", not_signed_in: "Updates not running \u00B7 not signed in",
     program_missing: "Updates not running \u00B7 program missing",
     not_checked: "Updates not running \u00B7 check sign-in once", check_failed: "Updates not running \u00B7 sign-in check failed" };

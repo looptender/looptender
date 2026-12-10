@@ -48,9 +48,9 @@ var studioUpdatesLabel = map[string]string{
 	usageDefaultUnverifiable:   "program not verified",
 	"program_missing":          "program missing",
 	accounts.StatusNotSignedIn: "not signed in",
-	accounts.StatusNotChecked:  "sign-in not checked",
+	accounts.StatusNotChecked:  "needs a sign-in check",
 	accounts.StatusCheckFailed: "sign-in check failed",
-	accounts.StatusUnsupported: "sign-in not checked",
+	accounts.StatusUnsupported: "no sign-in check here",
 	usageDefaultDeviceOff:      "off on this device",
 	usageDefaultAccountOff:     "turned off",
 	usageDefaultNoReader:       "no usage reading",
@@ -178,10 +178,10 @@ func studioFixFor(state, reason string, status accounts.Status, fc studioFixCont
 		return panelAccountSelectionAction, ""
 	case state == "stopped" && usageReadCannotHeal(reason):
 		return "", studioStopCannotHealFix(reason)
-	case state == "stopped", state == "paused", reason == usageDefaultAccountOff, reason == usageDefaultDeviceOff:
-		return studioActionAccountKeepUpdated, ""
 	case reason == accounts.StatusNotChecked, reason == accounts.StatusCheckFailed:
 		return studioActionAccountCheck, ""
+	case state == "stopped", state == "paused", reason == usageDefaultAccountOff, reason == usageDefaultDeviceOff:
+		return studioActionAccountKeepUpdated, ""
 	case reason == accounts.StatusNotSignedIn:
 		if fc.canReauth {
 			return studioActionAccountReauth, ""
