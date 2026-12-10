@@ -16,6 +16,7 @@ const (
 	accountUsageDefaultStopAfter  = 6
 	accountUsageDefaultReview     = time.Minute
 	accountUsageDefaultRetryAfter = 6 * time.Hour
+	accountUsageShellRouteAfter   = 24 * time.Hour
 )
 
 const (
@@ -31,6 +32,8 @@ const (
 	usageDefaultStoppedReason = "stopped_after_failures"
 	usageDefaultNoReader      = "no_usage_reader"
 	usageDefaultPaidOnly      = "paid_probe_only"
+	usageDefaultNoGrok        = "grok_missing"
+	usageReadShellRoute       = "shell_route"
 )
 
 type usageDefaultCandidate struct {
@@ -39,6 +42,8 @@ type usageDefaultCandidate struct {
 	Supported      bool
 	ByDefault      bool
 	SignInOptional bool
+	SignInSeparate bool
+	ReaderMissing  bool
 	Stamped        bool
 	AccountOff     bool
 	HasGrant       bool
@@ -67,12 +72,14 @@ func usageDefaultGrant(deviceOff bool, c usageDefaultCandidate) (bool, string) {
 		return false, usageDefaultNoProgram
 	case !c.Bound || c.Status == accounts.StatusNeedsReview:
 		return false, usageDefaultNeedsReview
-	case !c.SignInOptional && c.Status != accounts.StatusSignedIn:
+	case c.ReaderMissing:
+		return false, usageDefaultNoGrok
+	case !c.SignInSeparate && !c.SignInOptional && c.Status != accounts.StatusSignedIn:
 		if c.Status == "" {
 			return false, accounts.StatusNotChecked
 		}
 		return false, c.Status
-	case c.SignInOptional && c.Status != accounts.StatusSignedIn && c.Status != accounts.StatusUnsupported && c.Status != accounts.StatusNotChecked && c.Status != "":
+	case !c.SignInSeparate && c.SignInOptional && c.Status != accounts.StatusSignedIn && c.Status != accounts.StatusUnsupported && c.Status != accounts.StatusNotChecked && c.Status != "":
 		return false, c.Status
 	case !c.Stamped:
 		return false, usageDefaultUnverifiable
@@ -87,11 +94,15 @@ func usageDefaultGrant(deviceOff bool, c usageDefaultCandidate) (bool, string) {
 }
 
 func usageDefaultProvider(provider string) bool {
-	return provider == "codex" || provider == "claude-code" || provider == "antigravity"
+	return provider == "codex" || provider == "claude-code" || provider == "antigravity" || provider == "cursor"
 }
 
 func usageDefaultSignInOptional(provider string) bool {
 	return provider == "antigravity"
+}
+
+func usageDefaultSignInSeparate(provider string) bool {
+	return provider == "cursor"
 }
 
 func usageDefaultReader(provider string) string {
@@ -101,8 +112,15 @@ func usageDefaultReader(provider string) string {
 	return usageDefaultNoReader
 }
 
+func usageDefaultRetryAfter(reason string) time.Duration {
+	if reason == usageReadShellRoute {
+		return accountUsageShellRouteAfter
+	}
+	return accountUsageDefaultRetryAfter
+}
+
 func usageDefaultRetryDue(reason string, stoppedAt, at time.Time) bool {
-	return !usageReadCannotHeal(reason) && !at.Before(stoppedAt.Add(accountUsageDefaultRetryAfter))
+	return !usageReadCannotHeal(reason) && !at.Before(stoppedAt.Add(usageDefaultRetryAfter(reason)))
 }
 
 func usageDefaultRetrying(f accounts.UsageRefresh, id, grant string) bool {
@@ -128,7 +146,7 @@ func usageReadCannotHeal(reason string) bool {
 }
 
 func usageDefaultStops(failures int, reason string) bool {
-	return usageReadCannotHeal(reason) || failures >= accountUsageDefaultStopAfter
+	return usageReadCannotHeal(reason) || reason == usageReadShellRoute || failures >= accountUsageDefaultStopAfter
 }
 
 func usageDefaultJitter(id string, at time.Time) time.Duration {
@@ -169,7 +187,7 @@ func accountUsageDefaultCandidates(dir string, env []string, at time.Time) (ids 
 	accounts.AttachQuota(&view, accounts.QuotaViews(dir, catalog, env, at))
 	cands, selections = map[string]usageDefaultCandidate{}, map[string]accountQuotaSelection{}
 	for _, card := range view.Cards {
-		c := usageDefaultCandidate{Status: card.Status.State, Supported: panelQuotaProviderSupported(card.Provider), ByDefault: usageDefaultProvider(card.Provider), SignInOptional: usageDefaultSignInOptional(card.Provider), AccountOff: refresh.AccountOff(card.ID)}
+		c := usageDefaultCandidate{Status: card.Status.State, Supported: panelQuotaProviderSupported(card.Provider), ByDefault: usageDefaultProvider(card.Provider), SignInOptional: usageDefaultSignInOptional(card.Provider), SignInSeparate: usageDefaultSignInSeparate(card.Provider), AccountOff: refresh.AccountOff(card.ID)}
 		if !c.Supported {
 			c.Reader = usageDefaultReader(card.Provider)
 		}
@@ -181,6 +199,7 @@ func accountUsageDefaultCandidates(dir string, env []string, at time.Time) (ids 
 		} else if _, bound := accounts.Bound(catalog, entryOf(catalog, card.ID), env); bound {
 			c.Bound = true
 		}
+		c.ReaderMissing = errors.Is(err, errGrokProgramAbsent)
 		c.ProgramMissing = accounts.ProgramMissing(entryOf(catalog, card.ID))
 		for _, p := range polling.Entries {
 			if p.ID != card.ID {

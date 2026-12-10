@@ -116,10 +116,7 @@ var usageDefaultIdleText = map[string]string{
 	usageDefaultStoppedReason:  "Usage updates stopped after failed reads",
 	usageDefaultNoReader:       "Keep usage updated: unavailable · this provider offers no structured usage or quota reading, free or paid, so nothing is read",
 	usageDefaultPaidOnly:       "Keep usage updated: off · on this platform the only usage reading for this provider is a probe, a small paid request, which is never made automatically",
-}
-
-var usageDefaultNoReaderText = map[string]string{
-	"cursor": "Keep usage updated: unavailable · Grok Build (formerly Cursor) offers no structured usage or quota reading, free or paid, so nothing is read",
+	usageDefaultNoGrok:         "Usage updates not running: the grok command was not found on PATH. Updates start on their own once it is installed",
 }
 
 var usageDefaultPausedWhy = map[string]string{
@@ -134,18 +131,22 @@ var usageDefaultPausedWhy = map[string]string{
 	usageDefaultNoReader:       "there is no usage read for this provider",
 	usageDefaultPaidOnly:       "the only usage read for this provider here is a paid probe",
 	usageDefaultOptIn:          "this provider is not on by default",
+	usageDefaultNoGrok:         "the grok command was not found on PATH",
 	accounts.StatusUnsupported: "sign-in is not checked for this provider",
 }
 
 func usageDefaultPausedHeals(reason string) bool {
 	switch reason {
-	case usageDefaultNeedsReview, usageDefaultUnverifiable, usageDefaultNoProgram, accounts.StatusNotSignedIn, accounts.StatusNotChecked, accounts.StatusCheckFailed:
+	case usageDefaultNeedsReview, usageDefaultUnverifiable, usageDefaultNoProgram, usageDefaultNoGrok, accounts.StatusNotSignedIn, accounts.StatusNotChecked, accounts.StatusCheckFailed:
 		return true
 	}
 	return false
 }
 
 func usageStoppedText(stop accounts.UsageStopped) string {
+	if stop.Reason == usageReadShellRoute {
+		return "No usage reading on this install: Grok answered on its shell route, which gives none. Checked again once a day, and at once when the grok program changes"
+	}
 	text := "Usage updates stopped after failed reads (" + stop.Reason + ")"
 	if usageReadCannotHeal(stop.Reason) {
 		return text + "; waiting will not change this. They start again when the selected program or its selection changes, or when you turn them on again here"
@@ -207,7 +208,7 @@ func attachAccountUsageUpdating(view *accounts.View, dir string, env []string, a
 				status.State = "stopped"
 				status.Text = usageStoppedText(stopped)
 				if !usageReadCannotHeal(stopped.Reason) {
-					next := stopped.At.Add(accountUsageDefaultRetryAfter)
+					next := stopped.At.Add(usageDefaultRetryAfter(stopped.Reason))
 					status.NextAt = &next
 				}
 				break
@@ -231,6 +232,10 @@ func attachAccountUsageUpdating(view *accounts.View, dir string, env []string, a
 						status.Reason = q.FailedRefreshReason
 						status.Text = "Usage updates waiting: the last read worked, but the selected CLI context does not expose subscription quota. Earlier evidence retains its time; reads are retried."
 					}
+					if q := c.Quota; q != nil && q.FailedRefreshReason == usageReadShellRoute {
+						status.Reason = q.FailedRefreshReason
+						status.Text = usageStoppedText(accounts.UsageStopped{Reason: usageReadShellRoute})
+					}
 				}
 			}
 			break
@@ -246,9 +251,6 @@ func attachAccountUsageUpdating(view *accounts.View, dir string, env []string, a
 		}
 		status.Reason = reason
 		if text := usageDefaultIdleText[reason]; text != "" {
-			status.Text = text
-		}
-		if text := usageDefaultNoReaderText[c.Provider]; reason == usageDefaultNoReader && text != "" {
 			status.Text = text
 		}
 	}

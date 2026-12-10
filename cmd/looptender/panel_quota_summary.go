@@ -46,7 +46,7 @@ func panelQuotaSummary(r dockReport) *panelQuotaList {
 	out.State = r.Accounts.State
 	out.Complete = r.Accounts.Complete
 	for _, c := range r.Accounts.Cards {
-		if c.Provider != "codex" && c.Provider != "claude-code" && c.Provider != "antigravity" {
+		if !accounts.QuotaReadable(c.Provider) {
 			continue
 		}
 		if c.UsageUpdating != nil {
@@ -54,6 +54,9 @@ func panelQuotaSummary(r dockReport) *panelQuotaList {
 			case "enabled", "waiting", "backoff", "default_pending", "stopped":
 				out.WorkerEligible = true
 			}
+		}
+		if c.Provider == "cursor" {
+			continue
 		}
 		if len(out.Accounts) >= 16 {
 			out.Omitted++

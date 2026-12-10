@@ -174,7 +174,31 @@ So on this install the command takes the shell route. It is free: it makes no mo
 
 Limit detection has no structured source either. A headless run exits 1 for an authentication failure, a network error and a runtime error alike, and the `error` in its `json` output is free text. Grok's `StopFailure` hook has a `rate_limit` class, but that class also covers capacity errors (503 and 529), and using it would mean installing a hook in the person's Grok configuration. A Grok Build failure therefore stays `unknown` and never triggers failover.
 
-A Grok Build usage reader waits until a Grok release gives the shell route a structured usage reading. Until then the Accounts row keeps "No usage reading · provider has none" ([accounts.md](accounts.md)).
+<a id="grok-usage-reader"></a>
+
+### The Grok Build usage reader
+
+Looptender reads Grok Build usage only from what `grok usage --json` prints, so the Accounts row fills in on an install that answers on the daemon route and stays empty on one that refuses, as this one does.
+
+**Where the shape comes from.** The daemon-route reply was never seen on this install. Its shape was taken on 2026-12-11 from the source and tests of a public BB usage plugin, [robertsinke/bb-plugin-grok-usage](https://github.com/robertsinke/bb-plugin-grok-usage) at commit `b9957da`, which has no licence file, so nothing is copied from it. Its README calls `grok usage --json` "the supported report". Grok's own documentation does not describe the reply. Public issue reports ([get-bb/bb#3313](https://github.com/get-bb/bb/issues/3313), [quailyquaily/mistermorph#93](https://github.com/quailyquaily/mistermorph/issues/93), [ELU-Labs/elu#57](https://github.com/ELU-Labs/elu/pull/57)) confirm the shell-route refusal, not the fields.
+
+The reader accepts one JSON object whose fields are only `status`, `plan`, `period`, `usedPercent`, `resetsAt`, `payAsYouGo` and `partialFailure`:
+
+| Reply | Accounts row |
+| --- | --- |
+| `status` `ok`, `period` `weekly` or `monthly`, a non-negative `usedPercent`, `resetsAt` an RFC 3339 time with a zone or null, `partialFailure` null or absent | One window, "Grok Build · 7-day" or "Grok Build · monthly", with the percent used (above 100 is shown as 100) and the reset. `plan` and `payAsYouGo` are checked for type and not shown |
+| A non-null `partialFailure` | No reading: "marked its usage reading incomplete" |
+| `status` `apiKey`; `managedByTeam`, `selfMetered` or `modelEndpoint`; `noBillingData` | No reading: an API-key login; usage managed elsewhere; no supported quota detail |
+| The refusal text on stderr or stdout, whatever the exit code | No reading on this install (reason `shell_route`) |
+| Any other field, status, period or type; malformed JSON; more than one value; exit 0 with no JSON; another exit code | No reading, with its reason |
+
+No reading is ever shown as a number. A failed read keeps an earlier reading with its own time, as for every provider.
+
+**What the read does.** It finds `grok` on the PATH of the environment the panel or menu runs in, runs `grok --version` and refuses to go on unless the reply is one `grok X.Y.Z` line, then runs `grok usage --json` with no input and a 15-second limit, 64 KiB of output and 16 KiB of error output. It is the same bounded, model-free kind of read as the Codex and Antigravity readers. It never starts Grok's background service, sets `GROK_SHARED_DAEMON`, edits Grok's configuration, opens `auth.json`, drives `/usage` in a terminal, or calls a billing endpoint: which route answers is Grok's decision. Which Grok login answered is not verified, and the reply gives no time of its own, so the card shows the retrieval time and says provider freshness is unknown.
+
+**How often.** By default, once the Grok Build entry is bound and `grok` is found, like Antigravity, and every 15 minutes after that. The `agent` sign-in check does not gate it, because that check is of a different program's login. A shell-route refusal stops default reads at once and is checked again once a day, or at once when the `grok` program changes (its path, size or modification time); a read a person turned on waits a day after a refusal too. Other failures back off and stop as [accounts.md](accounts.md) describes. The macOS menu's own usage list still shows only Codex, Claude Code and Antigravity, but a Grok Build entry with updates on keeps the menu's reader running.
+
+**Limits.** A reading feeds the same account-usage views as the other providers: a window at 100% with a reset still ahead shows as at its limit until that reset, as other providers' readings do. It does not classify a turn's failure: a failed Grok Build turn is still `unknown` and never triggers failover.
 
 <a id="why-cursor-is-not-a-fallback-candidate"></a>
 

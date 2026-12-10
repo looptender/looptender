@@ -152,6 +152,14 @@ func QuotaReasonText(reason string) string {
 		return "Quota detail was not recognized. No usage is assumed."
 	case "time_unavailable":
 		return "The reading's time cannot be established."
+	case "shell_route":
+		return "Grok Build answered on its shell route, which gives no usage reading on this install. No usage is assumed."
+	case "partial_reading":
+		return "The provider marked its usage reading incomplete. No usage is assumed."
+	case "account_type":
+		return "This login's usage is managed outside the subscription reading, for example by a team. No usage is assumed."
+	case "api_key":
+		return "An API-key login has no subscription usage reading. No usage is assumed."
 	default:
 		return "Quota reading unavailable."
 	}
@@ -166,8 +174,9 @@ func SummarizeQuota(v QuotaView, now time.Time) QuotaSummary {
 	}
 	claude := v.Source == ClaudeQuotaSource && v.Freshness == "provider_unknown" && v.RetrievedAt != nil && v.ObservedAt == nil
 	antigravity := v.Source == AntigravityQuotaSource && v.Freshness == "provider_unknown" && v.RetrievedAt != nil && v.ObservedAt == nil
+	grok := v.Source == GrokQuotaSource && v.Freshness == "provider_unknown" && v.RetrievedAt != nil && v.ObservedAt == nil
 	codex := v.Source == QuotaSource && (v.Freshness == "fresh" || v.Freshness == "stale") && v.ObservedAt != nil && v.RetrievedAt == nil
-	if !claude && !antigravity && !codex {
+	if !claude && !antigravity && !grok && !codex {
 		s.State, s.Freshness, s.Text = "unavailable", "unavailable", QuotaReasonText("schema_unavailable")
 		return s
 	}
@@ -180,7 +189,7 @@ func SummarizeQuota(v QuotaView, now time.Time) QuotaSummary {
 	}
 	s.Provenance = &QuotaProvenance{Version: 1, RetrievedAt: *at}
 	s.Text = "Saved selected-context quota; provider observation time is unavailable. Collection time does not verify provider freshness. Account identity and live thread binding are not verified."
-	if claude || antigravity {
+	if claude || antigravity || grok {
 		s.Text = "Saved selected-context quota; provider freshness unknown. Retrieval may return cached or seeded data. Account identity and live thread binding are not verified."
 	}
 	d := v.Details
@@ -226,6 +235,13 @@ func SummarizeQuota(v QuotaView, now time.Time) QuotaSummary {
 					"3p-weekly":     "Claude/GPT · 7-day",
 					"3p-5h":         "Claude/GPT · 5-hour",
 				}[b.Key]
+				if row.Name == "" {
+					s.Partial = true
+					continue
+				}
+			}
+			if grok {
+				row.Name = map[string]string{GrokWeeklyBucket: "Grok Build · 7-day", GrokMonthlyBucket: "Grok Build · monthly"}[b.Key]
 				if row.Name == "" {
 					s.Partial = true
 					continue

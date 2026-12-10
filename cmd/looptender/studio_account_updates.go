@@ -62,6 +62,8 @@ var studioUpdatesLabel = map[string]string{
 	"selection_changed":        "selection changed",
 	"quota_unavailable":        "no quota from the CLI",
 	"read_failed":              "last read failed",
+	usageReadShellRoute:        "no reading on this install",
+	usageDefaultNoGrok:         "grok not found",
 }
 
 func studioUpdatesOf(u *accounts.UsageUpdating, status accounts.Status, fc studioFixContext) studioAccountUpdates {
@@ -84,6 +86,9 @@ func studioUpdatesOf(u *accounts.UsageUpdating, status accounts.Status, fc studi
 	case "stopped":
 		out.State = studioUpdatesNotRunning
 		out.Label = studioUpdatesLabel["stopped"]
+		if out.Reason == usageReadShellRoute {
+			out.State, out.Label = studioUpdatesNone, studioUpdatesLabel[usageReadShellRoute]
+		}
 	case "paused":
 		out.State = studioUpdatesNotRunning
 		if out.Reason == "" {
@@ -165,6 +170,10 @@ func studioFixFor(state, reason string, status accounts.Status, fc studioFixCont
 			return "", "The installed Claude Code (" + fc.launcherVersion + ") is older than the usage reader supports. Update Claude Code, then use the fix here."
 		}
 		return "", "No Claude Code launcher was found on PATH or at ~/.local/bin/claude. Install or update Claude Code, then use the fix here."
+	case reason == usageReadShellRoute:
+		return "", "Nothing to fix here. This Grok install answers grok usage on its shell route, which gives no reading; looptender does not start Grok's background service or change its settings to get one. It checks again once a day, and at once when the grok program changes."
+	case reason == usageDefaultNoGrok:
+		return "", "Install Grok Build's grok command on this device's PATH; updates then start on their own."
 	case reason == usageDefaultNeedsReview || status.Action == panelAccountSelectionAction:
 		return panelAccountSelectionAction, ""
 	case state == "stopped" && usageReadCannotHeal(reason):

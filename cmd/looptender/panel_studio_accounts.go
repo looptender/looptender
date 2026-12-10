@@ -218,6 +218,8 @@ func studioAccountCLICommand(action string, entry accounts.Entry) (string, strin
 			cmd = cli + " usage exchange (read-only, no model request)"
 		case "antigravity":
 			cmd = cli + " /usage (read-only plan mode)"
+		case "cursor":
+			cmd = "grok usage --json"
 		}
 	case studioActionAccountReauth:
 		switch entry.Provider {

@@ -606,7 +606,7 @@ Grok Build (formerly Cursor; its identifiers in looptender stay `cursor`) was ad
 - G5: a limit answer that can be told apart from every other error, and the forms of `grok usage --json`.
 - And a second Grok Build login of another account. The owner has one, so there is nothing to switch to yet.
 
-**Until then**, Grok Build is treated as Antigravity is: looptender may show its usage from `grok usage --json` once a Grok release reads it on the shell route without the background service ([the check](../cursor.md#grok-usage-on-1-0-106)) and a person agrees to that read, warns before a window runs out, and at the limit goes on to the later steps of the order (a smaller model, then a takeover to another provider). Its catalog entries stay `externally_managed`, as [accounts.md](../accounts.md) describes.
+**Until then**, Grok Build is treated as Antigravity is: looptender shows its usage from `grok usage --json` on installs where Grok answers on the daemon route, and nothing where it refuses ([the reader](../cursor.md#grok-usage-reader)), warns before a window runs out, and at the limit goes on to the later steps of the order (a smaller model, then a takeover to another provider). Its catalog entries stay `externally_managed`, as [accounts.md](../accounts.md) describes.
 
 ### Order
 
