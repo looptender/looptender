@@ -16,7 +16,7 @@ const base = { readAt: "2026-01-01T00:00:00Z", completed: false, targetThread: "
 const loop = (over: object = {}, d: object = {}) => ({ loop: "example-loop", configPath: "/private/example/looptender.yaml", controlState: "enabled", note: null, target: "primary", supervising: true, lastState: "ok", lastSendAttemptAt: "0001-01-01T00:00:00Z", checkedAt: null, handoffs: 0, fallbacks: null, referenceSource: "plugin_setting", details: { ...base, ...d }, ...over });
 let n = 0;
 const details = (loops: object[]) => renderSlot({ component: seg.details! }, { threadId: `thr_held_${++n}`, projectId: "proj_example", environment: null, segments: [], isExpanded: true, onToggle() {} }, { rpc: { forThread: () => ({ loops, errors: [] }) } });
-const WHERE = "in Looptender Studio's Needs you list (looptender panel), or from a terminal outside BB with looptender resume";
+const WHERE = "in Looptender Studio's Needs you list (looptender panel --studio, opened outside BB), or from a terminal outside BB with looptender resume";
 
 test("a held loop says it once, in its own state's words, with the same structure; the command is in Details", async () => {
   const cases: [string, string][] = [

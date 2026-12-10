@@ -57,3 +57,13 @@ func TestCheckInPlace(t *testing.T) {
 		t.Error("SwitchesInPlace")
 	}
 }
+
+func TestLoopSwitchInPlaceRefused(t *testing.T) {
+	cfg := strings.Replace(valid, "thread: thr_example123", "thread: thr_example123\n    switch_in_place: true", 1)
+	if cfg == valid {
+		t.Fatal("fixture changed")
+	}
+	if _, err := Parse([]byte(cfg)); err == nil || !strings.Contains(err.Error(), "loop.bb.switch_in_place is for fallback candidates only") {
+		t.Errorf("loop.bb.switch_in_place: %v", err)
+	}
+}

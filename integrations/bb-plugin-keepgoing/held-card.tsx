@@ -1,6 +1,6 @@
 import type { LoopView } from "./server";
 
-const WHERE = "in Looptender Studio's Needs you list (looptender panel), or from a terminal outside BB with looptender resume";
+const WHERE = "in Looptender Studio's Needs you list (looptender panel --studio, opened outside BB), or from a terminal outside BB with looptender resume";
 
 const WAIT_FOR: Record<string, string> = { "host-session": "the login session", network: "the network", time: "a time", "limit-reset": "a usage-limit reset" };
 export const waitFor = (until: string): string => WAIT_FOR[until.split(":")[0]!] ?? "a condition";

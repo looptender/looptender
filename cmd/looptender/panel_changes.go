@@ -221,6 +221,8 @@ type panelChangeReply struct {
 }
 
 var panelActions = map[string]string{"pause": "Pause", "stop": "Stop", "resume": "Resume", "archive": "Archive", "unarchive": "Unarchive"}
+var panelPersonOnlyActions = map[string]bool{"resume": true, "archive": true, "unarchive": true}
+
 var panelDone = map[string]string{"pause": "paused", "stop": "stopped", "resume": "resumed", "archive": "archived", "unarchive": "unarchived"}
 
 var panelAnyCallerActions = map[string]bool{"pause": true, "stop": true}
@@ -400,7 +402,7 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 		http.Error(w, panelPersonOnlyRefusal, http.StatusForbidden)
 		return
 	}
-	if action == "resume" && !c.isPersonStudioSession(session) {
+	if panelPersonOnlyActions[action] && !c.isPersonStudioSession(session) {
 		http.Error(w, panelPersonOnlyRefusal, http.StatusForbidden)
 		return
 	}

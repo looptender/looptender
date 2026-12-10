@@ -1,6 +1,6 @@
 # The account router (design)
 
-Status: design, approved by the owner on 2026-11-24 (see [Decisions](#decisions)). The routing decision and the forwarding front are built against stand-ins and used by nothing. The provider assumptions for Claude Code were checked on 2026-11-24 ([Verification results](#verification-results)): the premise holds, and several parts of this document were changed to match what was seen.
+Status: design, approved by the owner on 2026-11-24 (see [Decisions](#decisions)). Phases 1 to 5 are built. Phase 6 has started for Claude Code on macOS: `looptender router run --accounts <catalog>` reads each Claude Code subscription's login from its keychain item when it is needed, maps each pointed settings file to its home subscription, and routes; it is tested against stand-ins only. The provider assumptions for Claude Code were checked on 2026-11-24 ([Verification results](#verification-results)): the premise holds, and several parts of this document were changed to match what was seen.
 
 ## Why
 
@@ -92,11 +92,12 @@ Recorded 2026-11-24. The owner's answers are quoted; where the owner delegated, 
 | D12 | Which providers | Codex and Antigravity too, not only Claude Code. The owner: "also codex! and antigravity". Order: Claude Code, then Codex, then Antigravity; see [Providers](#providers) for what each allows. | Owner |
 | D13 | What a person operates | One switch, not a set of modes. The owner: "we should integrate where it does the thing where it switches between subs when you hit limits etc behavior you can turn on or off to keep going". See [What the person sees](#what-the-person-sees). | Owner |
 | D14 | Connecting a subscription | One easy step for every provider. The owner: "lmk when we ready to log into our subs easily". See [Connecting a subscription](#connecting-a-subscription). | Owner |
-| Open | Idle subscriptions (2): a long-lived token held by looptender, or a spare that sometimes needs a person | Undecided until verification says whether it is needed (V7). It becomes necessary if V1 is false; see [If the session's own login does not reach the front](#if-the-sessions-own-login-does-not-reach-the-front). | |
+| Open | Idle subscriptions (2): a long-lived token held by looptender, or a spare that sometimes needs a person | For now the conservative choice: a spare that sometimes needs a person. looptender holds no long-lived token; an expired spare login is skipped and `router status` names the command that refreshes it (R7). Revisited after V7. | Coordinator, 2026-12-10 |
 
 Later notes:
 
 - 2026-11-24: V11 held at launch; the loopback certificate is now the default (see [Verification results](#verification-results)). D6 is kept above as it was decided.
+- 2026-12-10: D5 carried out: the sentence from open question 4 is in AGENTS.md, in the same change as the first code that reads a Claude Code login from the macOS keychain.
 
 ## What is taken from sessionpipe's pool
 
@@ -403,6 +404,26 @@ An upgrade replaces the router at once. It replaces the front only when the fron
 - The front receives a token only inside a decision, uses it for that one request, and may keep it in memory for the same conversation until its expiry so that a router restart does not move the conversation. Neither process writes a token to disk, a log, an environment variable, a command line or a notice.
 - When the session's own subscription is chosen (the common case), nothing is read at all: the request passes through.
 
+### Claude Code on macOS, as built
+
+- **Which subscriptions.** Every Claude Code entry of the accounts catalog given to `router run --accounts`, in the person's saved account order (`looptender accounts order`). An `explicit_directory` entry is that directory; an `inherited` entry is Claude Code's default directory. There is no separate opt-in into the router's set yet (step 5 of [Connecting a subscription](#connecting-a-subscription)): connecting a Claude Code subscription to the catalog makes it routable. The separate opt-in is planned with the one-step `router on`.
+- **Which is a session's own.** A pointed settings file belongs to the subscription whose directory holds it. A settings file in a directory that is no catalog entry is never routed: its requests pass through.
+- **The login.** The keychain item Claude Code wrote for that directory (`Claude Code-credentials`, with a suffix for a directory other than the default), read with `/usr/bin/security` under a 5-second limit, only when a decision names that subscription and no unexpired copy is held. The access token and its expiry are kept in memory; the refresh token is parsed past and dropped.
+- **The account id** for the one body rewrite: `oauthAccount.accountUuid` from that directory's `.claude.json` (the home directory's for the default one), read at the same moment, kept in memory only, never shown.
+- **Which client a request is.** `router front` reads the client secrets' digests (never a secret) from `pointer-state.json` in the router's private directory. It checks the file's time and size on every request and reads it again when it changed, so a settings file pointed after the front started is recognised. This is a second file the front reads besides its start-up record, read-only.
+- **When the login cannot be used,** the subscription is skipped and the request goes on, on the next subscription with room or on the session's own login. The failed read is remembered, so the keychain is not asked again on every request: after a refusal or an unanswered prompt the subscription is held until a person runs `looptender router retry` (so a person who clicked Deny is not asked again); after any other failure it is read again after five minutes at the earliest. At most one read per subscription runs at a time. `router status` names the subscription, what the person can do, and how the hold ends:
+
+| Seen | `router status` says | Request | Read again |
+|---|---|---|---|
+| No item | no login found, and the sign-in command for its directory | passes through | after 5 minutes |
+| Keychain locked (no screen to ask) | the keychain is locked | passes through | after 5 minutes |
+| A permission prompt nobody answered in 5 s | the keychain asked and nobody answered | passes through | after `router retry` |
+| Access refused | keychain access was refused | passes through | after `router retry` |
+| Login expired | expired and not refreshed, and the command that opens Claude Code in that directory so it refreshes itself | passes through | after 5 minutes |
+| No account id | the account id cannot be read; sign in again | passes through | after 5 minutes |
+
+Tests never run `/usr/bin/security`: the store is replaced by a stand-in, and the classification of its exit codes is a table test.
+
 ### The idle-subscription problem
 
 A subscription nobody is running sessions in has nobody refreshing its token. Access tokens are short-lived, so a spare subscription's token will usually be expired at the moment it is first needed. Three ways to deal with it:
@@ -610,7 +631,7 @@ Each phase is one or two small draft pull requests.
 3. **Router process, private channel, state**, and `looptender router status`. Still stand-ins.
 4. **The pointer**: write and remove with byte-exact restore, the pointer check, `router on|off`, the uninstall order. Tested in temporary directories only.
 5. **Services** on macOS and Linux. Windows follows the first release.
-6. **Reading a real login.** Before it: V1, V3, V8, V13 and V14 answered; AGENTS.md amended (open question 4); the owner's answers to questions 1 to 4. the per-system store readers, the idle-subscription decision, and the verifications below, run with the owner.
+6. **Reading a real login.** Claude Code on macOS is built ([as built](#claude-code-on-macos-as-built)); Linux and Windows readers and Codex follow. Before it: V1, V3, V8, V13 and V14 answered, AGENTS.md amended (open question 4), and the owner's answers to questions 1 to 4. It holds the per-system store readers, the idle-subscription decision, and the verifications below, run with the owner.
 7. **Surfaces**: doctor, panel, menu, notices, the usage records.
 8. **Per-conversation and per-lane choice**; the #512 hand-off.
 9. **Other providers.**
