@@ -1,0 +1,1 @@
+- **"Keep usage updated" is now "Poll usage":** The account control, its review, the status text on account cards and rows, the macOS menu hint and the docs say "Poll usage" (for example "Poll usage: on by default · checks about every 15 minutes"). Action names, JSON fields and settings keep their names, so `keep_usage_updated` and `accounts usage-polling` are unchanged.

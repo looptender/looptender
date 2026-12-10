@@ -828,7 +828,7 @@ unsupported sources do not become zero usage, and no baseline estimate is create
 
 ### Explicit automatic account usage
 
-Accounts offers **Keep usage updated…** and **Pause usage updates…** in a panel
+Accounts offers **Poll usage…** and **Pause usage updates…** in a panel
 with changes allowed. Confirmation authorizes only the reviewed selection;
 subsequent model-free reads need no confirmation. A running macOS menu or non-offline panel/
 dock process owns a separate worker, elected across processes by a catalog lock.

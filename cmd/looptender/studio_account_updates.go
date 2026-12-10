@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
@@ -70,7 +71,7 @@ func studioUpdatesOf(u *accounts.UsageUpdating, status accounts.Status, fc studi
 	if u == nil {
 		return studioAccountUpdates{State: studioUpdatesUnknown}
 	}
-	out := studioAccountUpdates{Reason: u.Reason, Text: u.Text}
+	out := studioAccountUpdates{Reason: u.Reason, Text: studioSentence(u.Text)}
 	switch u.State {
 	case "enabled":
 		out.State = studioUpdatesRunning
@@ -111,6 +112,14 @@ func studioUpdatesOf(u *accounts.UsageUpdating, status accounts.Status, fc studi
 	}
 	out.Action, out.Fix = studioFixFor(u.State, out.Reason, status, fc)
 	return out
+}
+
+func studioSentence(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" || strings.HasSuffix(s, ".") || strings.HasSuffix(s, "!") || strings.HasSuffix(s, "?") {
+		return s
+	}
+	return s + "."
 }
 
 func studioUpdatesRefresh(state string) bool {
@@ -208,5 +217,5 @@ func studioStopCannotHealFix(reason string) string {
 	case "no_account", "api_key", "account_type":
 		return "This login is not a subscription the usage reader can read. Sign in to a subscription with the provider's own tool for this account's directory, then select it again with looptender accounts update; updates then start on their own."
 	}
-	return "This looptender cannot read the provider's answer for this account. Turning updates on again would stop at the next read; update looptender instead."
+	return "This looptender cannot read the provider's answer for this account. Updates start again after a successful read, or with a looptender that reads it."
 }
