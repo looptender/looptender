@@ -36,6 +36,34 @@ type observedAccount struct {
 	ObservedAt     *time.Time `json:"observedAt,omitempty"`
 	Source         string     `json:"source,omitempty"`
 	LoginCheckedAt *time.Time `json:"loginCheckedAt,omitempty"`
+	Configured     string     `json:"configured,omitempty"`
+	Differs        bool       `json:"differs,omitempty"`
+}
+
+func (o *observedAccount) againstConfigured(statedID string, catalog *accounts.File) *observedAccount {
+	if o == nil || statedID == "" || (o.State != observedDirectoryOf && o.State != observedNoEntry) || o.Card == statedID {
+		return o
+	}
+	label := statedID
+	if catalog != nil {
+		if e := accounts.Find(catalog, statedID); e != nil {
+			label, statedID = clip(e.Label, 120), e.ID
+		}
+	}
+	if o.Card == statedID {
+		return o
+	}
+	o.Configured, o.Differs = label, true
+	if o.State == observedDirectoryOf {
+		_, checked, _ := strings.Cut(o.Text, " · ")
+		o.Text = "running on the directory of " + o.Label + ", not " + label + " that its route names, so its limits are " + o.Label + "'s"
+		if checked != "" {
+			o.Text += " · " + checked
+		}
+	} else {
+		o.Text = "running on a directory no saved account names, not " + label + " that its route names."
+	}
+	return o
 }
 
 func (o *observedAccount) known() bool {
@@ -138,7 +166,7 @@ func describeRouteAccount(stateDir string, a config.Agent, now time.Time) *obser
 			logins, _ = accounts.LoadLogins(dir)
 		}
 	}
-	return observeRouteAccount(a.Provider, rec, recErr, catalog, logins, now)
+	return observeRouteAccount(a.Provider, rec, recErr, catalog, logins, now).againstConfigured(a.Account, catalog)
 }
 
 func observedProviderName(provider string) string {

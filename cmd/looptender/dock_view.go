@@ -1536,6 +1536,12 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 	l.Chain = dockHandoffChain(in.Chain, use, dockTestingOf(dockNoteState(l), st, in.Chain), l.Fallbacks, now, identifiers)
 	if len(l.Chain.Entries) > 0 {
 		l.RouteAccount = l.Chain.Entries[0].ObservedAccount
+		for _, e := range l.Chain.Entries {
+			if e.Current {
+				l.RouteAccount = e.ObservedAccount
+				break
+			}
+		}
 	}
 	l.Away = dockAwayOf(st, in.Chain, l.Chain.Entries, in.Timeline, now)
 	l.CheckedBy = dockCheckedByOf(snap, st, in.ServiceFile)

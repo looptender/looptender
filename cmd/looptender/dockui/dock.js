@@ -1515,7 +1515,10 @@
           }
         }
         var oa = entryItem.observedAccount;
-        if (rRec.bindingKind === "none" && oa) {
+        if (rRec.bindingKind !== "none" && oa && oa.differs) {
+          rRec.bindingKind = "mismatch";
+          rRec.bindingNote = "Observed: " + oa.text + (oa.seen ? " (" + oa.seen + ")" : "");
+        } else if (rRec.bindingKind === "none" && oa) {
           var oaSeen = oa.seen ? " (" + oa.seen + ")" : "";
           if (oa.state === "directory_of" && oa.card) {
             rRec.accountId = "acct:" + oa.card;
