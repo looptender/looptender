@@ -147,6 +147,62 @@ func TestStudioAccountsRefreshQuotaFlowAndGuards(t *testing.T) {
 	}
 }
 
+func TestStudioAccountsReviewSelectionFlow(t *testing.T) {
+	w, acctDir, _, hCodex, quotaCalls, admitCalls, connectCalls := setupStudioAccountCLIFixture(t, true, true)
+	withForm := func(v string) func(*http.Request) {
+		return func(r *http.Request) { r.Header.Set(panelFormHeader, v) }
+	}
+	var info studioInfo
+	if rec := w.request(http.MethodGet, studioAPIPrefix, "", nil); rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &info) != nil {
+		t.Fatalf("info: %d %s", rec.Code, rec.Body)
+	}
+	before, err := accounts.Load(acctDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := accountOrderResolve(before, hCodex)
+	revision := accounts.Find(&before, id).Revision
+
+	prepBody := fmt.Sprintf(`{"action":"review_selection","account":%q}`, hCodex)
+	if rec := w.request(http.MethodPost, studioAccountsPrefix+"prepare", prepBody, withForm("wrong-csrf")); rec.Code != http.StatusForbidden {
+		t.Fatalf("wrong CSRF = %d, want 403", rec.Code)
+	}
+	prepRec := w.request(http.MethodPost, studioAccountsPrefix+"prepare", prepBody, withForm(info.Form))
+	var prep panelChangeReply
+	if prepRec.Code != http.StatusOK || json.Unmarshal(prepRec.Body.Bytes(), &prep) != nil || prep.Preview == nil {
+		t.Fatalf("prepare review_selection: %d %s", prepRec.Code, prepRec.Body)
+	}
+	if prep.Preview.Action != studioActionAccountReview || prep.Preview.Key != hCodex || !strings.Contains(prep.Preview.Summary, "Review the selection") {
+		t.Fatalf("preview = %+v", prep.Preview)
+	}
+	if after, _ := accounts.Load(acctDir); accounts.Find(&after, id).Revision != revision {
+		t.Fatal("prepare changed the selection")
+	}
+	if rec := w.request(http.MethodPost, studioAccountsPrefix+"confirm", `{"action":"refresh_quota"}`, withForm(prep.Preview.Form)); !strings.Contains(rec.Body.String(), "review_again") {
+		t.Fatalf("cross-action confirm: %s", rec.Body)
+	}
+	prepRec = w.request(http.MethodPost, studioAccountsPrefix+"prepare", prepBody, withForm(info.Form))
+	prep = panelChangeReply{}
+	if json.Unmarshal(prepRec.Body.Bytes(), &prep) != nil || prep.Preview == nil {
+		t.Fatalf("prepare 2: %s", prepRec.Body)
+	}
+	confRec := w.request(http.MethodPost, studioAccountsPrefix+"confirm", `{"action":"review_selection"}`, withForm(prep.Preview.Form))
+	var conf panelChangeReply
+	if json.Unmarshal(confRec.Body.Bytes(), &conf) != nil || conf.Result == nil || conf.Result.Outcome != "done" {
+		t.Fatalf("confirm review_selection: %d %s", confRec.Code, confRec.Body)
+	}
+	after, err := accounts.Load(acctDir)
+	if err != nil || accounts.Find(&after, id).Revision == revision {
+		t.Fatalf("selection not revised: %v", err)
+	}
+	if rec := w.request(http.MethodPost, studioAccountsPrefix+"confirm", `{"action":"review_selection"}`, withForm(prep.Preview.Form)); !strings.Contains(rec.Body.String(), "review_again") {
+		t.Fatalf("replay confirm: %s", rec.Body)
+	}
+	if quotaCalls.Load() != 0 || admitCalls.Load() != 0 || connectCalls.Load() != 0 {
+		t.Fatalf("review queried a provider: quota=%d admit=%d connect=%d", quotaCalls.Load(), admitCalls.Load(), connectCalls.Load())
+	}
+}
+
 func TestStudioAccountsReauthFlowStatusCancelAndRace(t *testing.T) {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		t.Skip("immutable executable admission unsupported on this platform")
@@ -298,6 +354,8 @@ func TestStudioAccountsCLIActionsNonPerson403(t *testing.T) {
 				{studioAccountsPrefix + "refresh", fmt.Sprintf(`{"account":%q}`, hCodex)},
 				{studioAccountsPrefix + "prepare", fmt.Sprintf(`{"action":"reauth","account":%q}`, hCodex)},
 				{studioAccountsPrefix + "confirm", `{"action":"reauth"}`},
+				{studioAccountsPrefix + "prepare", fmt.Sprintf(`{"action":"review_selection","account":%q}`, hCodex)},
+				{studioAccountsPrefix + "confirm", `{"action":"review_selection"}`},
 				{studioAccountsPrefix + "reauth/status", fmt.Sprintf(`{"account":%q,"attemptId":"0123456789abcdef0123456789abcdef"}`, hCodex)},
 				{studioAccountsPrefix + "reauth/cancel", fmt.Sprintf(`{"account":%q,"attemptId":"0123456789abcdef0123456789abcdef"}`, hCodex)},
 			} {

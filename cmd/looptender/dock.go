@@ -501,6 +501,13 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 					cancel()
 				}
 				result.accountCanReauth = canReauth
+				updating := make(map[string]dockAccountUpdating, len(view.Cards))
+				for _, card := range view.Cards {
+					if h := f.Handle(card.ID); h != "" {
+						updating[h] = dockAccountUpdating{updating: card.UsageUpdating, status: card.Status}
+					}
+				}
+				result.accountUpdating = updating
 			}
 		}
 		dockLinkAccountRoutes(&view, result)

@@ -4,6 +4,8 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
+	"io/fs"
+	"os"
 	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
@@ -25,6 +27,7 @@ const (
 	usageDefaultOptIn         = "opt_in_provider"
 	usageDefaultNeedsReview   = "needs_review"
 	usageDefaultUnverifiable  = "selection_unverifiable"
+	usageDefaultProgramGone   = "program_missing"
 	usageDefaultByPerson      = "granted_by_person"
 	usageDefaultAlready       = "already_granted"
 	usageDefaultStoppedReason = "stopped_after_failures"
@@ -39,6 +42,7 @@ type usageDefaultCandidate struct {
 	ByDefault      bool
 	SignInOptional bool
 	Stamped        bool
+	ProgramMissing bool
 	AccountOff     bool
 	HasGrant       bool
 	DefaultGrant   bool
@@ -70,6 +74,8 @@ func usageDefaultGrant(deviceOff bool, c usageDefaultCandidate) (bool, string) {
 		return false, c.Status
 	case c.SignInOptional && c.Status != accounts.StatusSignedIn && c.Status != accounts.StatusUnsupported && c.Status != accounts.StatusNotChecked && c.Status != "":
 		return false, c.Status
+	case !c.Stamped && c.ProgramMissing:
+		return false, usageDefaultProgramGone
 	case !c.Stamped:
 		return false, usageDefaultUnverifiable
 	case c.HasGrant && !c.DefaultGrant && c.GrantMatches:
@@ -176,6 +182,7 @@ func accountUsageDefaultCandidates(dir string, env []string, at time.Time) (ids 
 			selections[card.ID] = s
 		} else if _, bound := accounts.Bound(catalog, entryOf(catalog, card.ID), env); bound {
 			c.Bound = true
+			c.ProgramMissing = usageProgramMissing(entryOf(catalog, card.ID))
 		}
 		for _, p := range polling.Entries {
 			if p.ID != card.ID {
@@ -192,6 +199,14 @@ func accountUsageDefaultCandidates(dir string, env []string, at time.Time) (ids 
 		cands[card.ID] = c
 	}
 	return ids, cands, selections, refresh, true
+}
+
+func usageProgramMissing(e accounts.Entry) bool {
+	if e.Mode == "externally_managed" || e.CLI == "" {
+		return false
+	}
+	_, err := os.Lstat(e.CLI)
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 func entryOf(f accounts.File, id string) accounts.Entry {

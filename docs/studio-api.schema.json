@@ -664,6 +664,55 @@
         "canReauth": {
           "type": "boolean",
           "description": "True only when Looptender can launch isolated sign-in for this account in the current environment."
+        },
+        "updates": {
+          "$ref": "#/$defs/accountUpdates"
+        },
+        "stale": {
+          "type": "boolean",
+          "description": "True when a saved reading is not being kept current: its automatic updates are not running, or it is older than three default update intervals (45 minutes). Show it as stale, with its age, and draw no verdict from it."
+        }
+      }
+    },
+    "accountUpdates": {
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "description": "Whether automatic usage updates are keeping this account's reading current, and why not.",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "running",
+            "starting",
+            "retrying",
+            "not_running",
+            "off",
+            "none",
+            "unknown"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "description": "Fixed reason code, for example needs_review, program_missing, selection_unverifiable, not_signed_in, scheduler_not_running, quota_unavailable or account_off."
+        },
+        "label": {
+          "type": "string",
+          "description": "A few words for the reason, for a short label such as \"not updating · program missing\"."
+        },
+        "text": {
+          "type": "string",
+          "description": "The full sentence, for a tooltip or detail view."
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "review_selection",
+            "refresh_quota",
+            "reauth"
+          ],
+          "description": "The Accounts action that fixes it, when Studio has one. All three are person-only, through prepare and confirm."
         }
       }
     },

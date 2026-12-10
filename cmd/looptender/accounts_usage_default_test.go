@@ -77,6 +77,7 @@ func TestUsageDefaultGrantTable(t *testing.T) {
 			c.HasGrant, c.DefaultGrant, c.GrantMatches, c.Stopped, c.RetryDue, c.Bound = true, true, true, true, true, false
 		}), false, "needs_review", false},
 		{"the program or a directory could not be verified", false, with(func(c *usageDefaultCandidate) { c.Stamped = false }), false, "selection_unverifiable", false},
+		{"the selected program is gone after a provider update", false, with(func(c *usageDefaultCandidate) { c.Stamped, c.ProgramMissing = false, true }), false, "program_missing", false},
 		{"a grant a person made, matching", false, with(func(c *usageDefaultCandidate) { c.HasGrant, c.GrantMatches = true, true }), false, "granted_by_person", false},
 		{"a grant a person made, no longer matching while eligible: re-issued by default", false, with(func(c *usageDefaultCandidate) { c.HasGrant = true }), true, "", false},
 		{"a grant a person made, no longer matching, with account_off: kept off", false, with(func(c *usageDefaultCandidate) { c.HasGrant, c.AccountOff = true, true }), false, "account_off", false},
