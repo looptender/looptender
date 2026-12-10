@@ -220,8 +220,10 @@ Rules:
   quota for, not signed in without isolated sign-in, the menu and panel
   closed, unreadable settings, an installed Claude Code older than the
   usage reader supports, and a stop that turning updates on again cannot heal
-  (a program the reader does not run, a login that is not a subscription, or
-  an answer this looptender cannot read). `stale` is true when a saved
+  (a program the reader does not run, Claude Code refusing an isolated read
+  because of a managed hook policy or the environment the menu or panel runs
+  in, a login that is not a subscription, or an answer this looptender cannot
+  read). `stale` is true when a saved
   reading is not being kept current: its updates are not `running`,
   `starting` or `retrying`, or it is older than three default update
   intervals (45 minutes). This is the one place the threshold is set. A

@@ -109,10 +109,16 @@ func TestStudioKeepUpdatedOnlyForAStopThatCanHeal(t *testing.T) {
 		{"quota_failed", studioActionAccountKeepUpdated, ""},
 		{"timeout", studioActionAccountKeepUpdated, ""},
 		{"unverified_cli", "", "Select a supported program"},
+		{"isolation_unavailable", "", "managed hook policy"},
 		{"api_key", "", "not a subscription"},
 		{"no_account", "", "not a subscription"},
-		{"unknown_windows", "", "update looptender"},
+		{"account_type", "", "not a subscription"},
+		{"unsupported", "", "update looptender"},
+		{"unsupported_provider", "", "update looptender"},
 		{"schema_unavailable", "", "update looptender"},
+		{"output_limit", "", "update looptender"},
+		{"unknown_bucket", "", "update looptender"},
+		{"unknown_windows", "", "update looptender"},
 	} {
 		got := studioUpdatesOf(&accounts.UsageUpdating{State: "stopped", Reason: c.reason}, accounts.Status{}, fc)
 		if got.Action != c.action || (c.fix == "" && got.Fix != "") || !strings.Contains(got.Fix, c.fix) {
