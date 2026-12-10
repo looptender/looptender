@@ -78,12 +78,26 @@ func antigravityStandIn() {
 		_ = json.Unmarshal(raw, &s)
 		return s
 	}
+	current := map[string]string{"model": "gemini-4-carbon", "thought_level": "high"}
+	if mode == "opus-default" {
+		current["model"] = "claude-opus-5-5"
+	}
+	options := func() []any {
+		return []any{map[string]any{"id": "model", "currentValue": current["model"]}, map[string]any{"id": "thought_level", "currentValue": current["thought_level"]}}
+	}
 	for {
 		f, ok := read()
 		if !ok {
 			break
 		}
 		switch f.Method {
+		case "session/set_config_option":
+			id, value := text(f.Params["configId"]), text(f.Params["value"])
+			note(map[string]any{"event": "config", "id": id, "value": value})
+			if mode != "ignore-config" {
+				current[id] = value
+			}
+			send(map[string]any{"id": f.ID, "result": map[string]any{"configOptions": options()}})
 		case "initialize":
 			if mode == "hang" {
 				time.Sleep(60 * time.Second)
@@ -105,14 +119,14 @@ func antigravityStandIn() {
 			if mode == "slow-setup" {
 				awaitRelease()
 			}
-			send(map[string]any{"id": f.ID, "result": map[string]any{"sessionId": antigravitySession}})
+			send(map[string]any{"id": f.ID, "result": map[string]any{"sessionId": antigravitySession, "configOptions": options()}})
 			if mode == "block-prompt" {
 				time.Sleep(60 * time.Second)
 				os.Exit(0)
 			}
 		case "session/resume":
 			note(map[string]any{"event": "resume", "session": text(f.Params["sessionId"])})
-			send(map[string]any{"id": f.ID, "result": map[string]any{}})
+			send(map[string]any{"id": f.ID, "result": map[string]any{"configOptions": options()}})
 		case "session/prompt":
 			var parts []struct{ Text string }
 			_ = json.Unmarshal(f.Params["prompt"], &parts)
@@ -154,6 +168,8 @@ func antigravityStandIn() {
 				send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": "cancelled"}})
 			case "refusal":
 				send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": "refusal"}})
+			case "prompt-error":
+				send(map[string]any{"id": f.ID, "error": map[string]any{"code": -32603, "message": "fictional quota exhausted 429"}})
 			case "loud-stderr":
 				_, _ = os.Stderr.WriteString(strings.Repeat("stderr-noise\n", 30000))
 				send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": "end_turn"}})
@@ -392,7 +408,7 @@ func TestAntigravityRunnerHoldsACancelledInteractionAcrossRestarts(t *testing.T)
 	}
 }
 
-func TestAntigravityRunnerFailuresStayUnknown(t *testing.T) {
+func TestAntigravityRunnerFailuresAreNeverLimits(t *testing.T) {
 	for mode, tc := range map[string]struct {
 		phase    Phase
 		reserved bool
@@ -407,7 +423,11 @@ func TestAntigravityRunnerFailuresStayUnknown(t *testing.T) {
 			w.send(t, "fictional task")
 			waitFor(t, w.a.dir, tc.phase)
 			obs := w.observe(t)
-			if !unknownError(obs) {
+			if mode == "refusal" {
+				if obs.State != decide.Error || obs.ErrorClass != decide.ErrRefused {
+					t.Fatalf("refusal: %+v", obs)
+				}
+			} else if !unknownError(obs) {
 				t.Fatalf("%+v", obs)
 			}
 			if obs.ResetsAt != (time.Time{}) || obs.Retrying {

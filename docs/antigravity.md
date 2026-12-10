@@ -1,6 +1,6 @@
 # Antigravity integration
 
-**Primary-only standalone adapter (released in v0.3.0).** `adapter: antigravity` runs `agy acp --stdio` through the detached ACP runner (`runner.Antigravity`) with checkpointed prompt reservations, exact `session/resume`, owned process-tree stops, and durable `DeferredInteraction` holds on permission requests. `init --agent antigravity` creates a disabled loop. Fallbacks, switch-back, timing probes, and IDE-chat attachment remain unavailable.
+**Standalone adapter (released in v0.3.0).** `adapter: antigravity` runs `agy acp --stdio` through the detached ACP runner (`runner.Antigravity`) with checkpointed prompt reservations, exact `session/resume`, owned process-tree stops, and durable `DeferredInteraction` holds on permission requests. `init --agent antigravity` creates a disabled loop. In unreleased source it also sets the route's [model and effort](#model-and-effort) exactly, refuses Opus, and tells a [usage limit](#usage-limits) from other failures with the model-free `/usage` reading. It is still primary-only: fallbacks and switch-back are designed in [Antigravity in route lists](design/antigravity-routes.md) and not yet built. Timing probes and IDE-chat attachment remain unavailable. One Antigravity login per device: `agy` offers no way to choose a login per launch.
 
 **Live CLI evidence (`agy 1.5.13`, macOS arm64):** `agy --version`, `agy acp --stdio` `initialize` (`sessionCapabilities.resume: {}`), a two-turn scratch-dir `session/new` → `session/resume` check (`stopReason: "end_turn"`, exit `0`), and `agy --print /usage --mode plan --output-format json` were verified on macOS arm64. The installed macOS two-turn/resume/stop walkthrough is recorded below; live permission holds and manual same-session report completion were also verified; unattended permission recovery and installed Linux/Windows checks remain open; see [Installed testing and debugging](#installed-testing-and-debugging).
 
@@ -72,7 +72,7 @@ Permission-hold fixtures exercise the real stream exchange and saved records, wi
 
 ## Detached runner
 
-`runner.Antigravity` is a primary-only adapter type for one ACP conversation. YAML configuration and the adapter factory select it with `adapter: antigravity`; guided setup exposes `init --agent antigravity`. The configured executable defaults to `agy`, invoked with `acp --stdio`. Setup creates a disabled loop and does not attach to an existing IDE chat. It has no probe, usage-limit, reset-time or fallback role.
+`runner.Antigravity` is a primary-only adapter type for one ACP conversation. YAML configuration and the adapter factory select it with `adapter: antigravity`; guided setup exposes `init --agent antigravity`. The configured executable defaults to `agy`, invoked with `acp --stdio`. Setup creates a disabled loop and does not attach to an existing IDE chat. It has no probe or fallback role yet; it reports usage limits and reset times as [Usage limits](#usage-limits) describes.
 
 Each send starts one detached worker through the same wrapper the other runners use, and returns without waiting. The worker starts the agent in its own process group (Unix) or nested job object (Windows) with private pipes for stdin, stdout and stderr, drives one `ExchangeAntigravityACP`, and exits:
 
@@ -86,7 +86,7 @@ Each send starts one detached worker through the same wrapper the other runners 
 - **Saved hold.** After the worker has exited, unadopted human-input evidence is reported as `DeferredInteraction`, and a send is refused until the supervisor adopts it. A cancelled turn still running is reported as running until it drains or hits `CancelTimeout`. After adoption the turn is an ordinary unknown failure.
 - **Fail closed.** Unreadable or disagreeing records (another turn, another conversation, a return without a reservation, a stray protocol output file) make the observation unknown with a fixed error and refuse sends.
 
-An observation is idle only when the worker recorded exit 0, the reservation exists without human-input evidence, and the outcome says the turn returned. Everything else that is not running is an error of class `unknown`: other stop reasons, protocol failures, a killed or failed agent, a missing outcome. No structured field in this path classifies a failure, so none is classified; stderr and message text are never read.
+An observation is idle only when the worker recorded exit 0, the reservation exists without human-input evidence, and the outcome says the turn returned. Everything else that is not running is an error: `refused` for the ACP stop reason `refusal`, `rate_limit` when [Usage limits](#usage-limits) proves one, and `unknown` for the rest (other stop reasons, protocol failures, a killed or failed agent, a missing outcome). The worker writes `acp-turn-facts.json` beside the outcome with the session's model and whether the turn was refused or refused to start on an Opus model; it holds no prompt or response text. Stderr and message text are never read.
 
 Time limits: observing, sending and stopping inside a check do bounded file work and return; stop waits at most three seconds for the worker's acknowledgement, as for the other runners, and each honours a cancelled check. Inside the worker, four limits are enforced by terminating the agent's entire process group (Unix) or nested job object (Windows) and closing the pipes: session setup (`HandshakeTimeout`, default two minutes), individual stdin frame writes (`WriteTimeout`, default ten seconds, preventing pipe-buffer deadlock on large prompts), draining after a permission cancellation (`CancelTimeout`, default ten seconds, so a saved hold is surfaced promptly), and agent exit after the turn (`ExitTimeout`, default ten seconds); all four are configurable up to ten minutes. Active streaming turns are bounded per frame (1 MiB) and by permission-request count (64), not by a whole-turn frame or byte total.
 
@@ -111,6 +111,18 @@ Verified against an installed `agy 1.5.13` binary on macOS arm64 (2026-11-19):
 - **Two-turn exact resume (scratch temp dir):** `session/new` returned a 36-byte conversation ID and `session/prompt` returned `stopReason: "end_turn"` with exit `0`; a fresh `agy acp --stdio` process calling `session/resume` with that exact ID returned `stopReason: "end_turn"` (with cached read tokens confirming conversation continuity) and exit `0`.
 - **Model-free `/usage`:** `agy --print /usage --mode plan --output-format json` returned `status: "SUCCESS"`, `num_turns: 0`, `command.name: "usage"`, buckets `gemini-weekly`, `gemini-5h`, `3p-weekly`, `3p-5h`, and exit `0`, matching the parser in `cmd/looptender/accounts_antigravity_quota.go`.
 
+## Model and effort
+
+`antigravity.model` and `antigravity.effort` name an ACP config option value, for example `gemini-4-carbon` and `medium` (the values `session/new` lists under `configOptions`, not the `agy models` IDs with an effort suffix). Before every prompt the worker sends `session/set_config_option` for each one that differs and waits for the agent to echo the requested value; a refusal or a different echo ends the turn before the prompt is sent. A resumed session starts on the agent's default model again (seen with `agy` 1.5.28), which is why the model is set every turn.
+
+Whether or not a model is configured, the session's model is read from `configOptions`. If it is not reported, or it is an Opus model, the prompt is not sent and the turn fails as `unknown`; nothing reaches the model. Configuration naming an Opus model is refused at validation: Antigravity's third-party quota is too small to keep a loop going, so Opus runs on Claude Code.
+
+## Usage limits
+
+The ACP answer at a spent quota is not documented, so it is never read. After a turn fails without another classification, the adapter reads `agy --print /usage --mode plan --output-format json` once: the same model-free reading, checks and parser as `looptender accounts usage`. The session's model picks the windows: `gemini-*` models use `gemini-5h` and `gemini-weekly`, `claude-*` and `gpt-*` models use `3p-5h` and `3p-weekly`. A window with nothing left (`remaining_fraction` 0) and a reset in the future makes the failure a `rate_limit` that resets then (the later reset when both windows are spent), with evidence source `antigravity_usage`. Anything else (room left, a reading that fails or does not parse, a model of neither family, a turn refused or stopped before its model was known) leaves the failure `unknown`, which never hands off. A refusal never triggers the reading.
+
+A real spent window has not been observed: the rule relies on `/usage` reporting exactly 0 left for it. AI credit overages, when the person turned them on, let a turn go on after a window is spent; a turn that succeeds is never read as a limit.
+
 ## Local and remote workspaces
 
 The adapter starts `agy acp --stdio` on the device running looptender, using the configured working directory and that device's provider context. A remote Antigravity project is a separate execution environment: creating it or attaching a repository does not install either CLI or attach looptender to its chat. The current adapter has no remote-project selector or existing-chat attachment operation. Verify CLI availability on the intended device before setup; do not substitute a local path for a remote workspace.
@@ -132,6 +144,8 @@ loop:
     agent: ""          # optional; passes --agent <name>
     add_dir: []        # optional; repeatable --add-dir (max 16)
     env: {}            # optional extra environment variables
+    model: gemini-4-carbon # optional; set exactly before every prompt; Opus is refused
+    effort: medium     # optional; the thought_level option
   prompt: Complete the fictional example task.
 ```
 
@@ -177,7 +191,8 @@ After building and installing `looptender` from `main` (for example `go install 
 
 - Complete the remaining installed scratch-project checks (live tool permission hold + `looptender resume`) and test on Linux and Windows.
 - Resolve chat-only questions without ACP elicitation (currently indistinguishable from a returned `end_turn`) and permission rules that allow/deny without emitting a request.
-- Establish typed authentication, exact account/model probe evidence, and separate-account isolation before enabling fallbacks or switch-back. Existing graphical IDE-chat attachment remains a separate investigation.
+- Fallbacks and switch-back: designed in [Antigravity in route lists](design/antigravity-routes.md) with a model-free probe (`agy login --status`, `agy models`, `/usage`); not yet built. Existing graphical IDE-chat attachment remains a separate investigation.
+- A second Antigravity login on one device is not supported: `agy` keeps one login in the system keyring and offers no way to choose one per launch.
 
 ## Verification
 
@@ -192,6 +207,8 @@ After building and installing `looptender` from `main` (for example `go install 
 `go test -race ./internal/adapter/runner -run '^TestAntigravityRunner'` runs the detached runner against a stand-in ACP agent across two-turn exact resume, permission holds, `CancelTimeout`, `WriteTimeout`, descendant process-group/job termination, 64 KiB stderr cap, `acp-turns/` pruning, `ClearUnconfirmed` recovery, and malformed record rejection on macOS, Linux, and Windows CI.
 
 `go test -race ./internal/supervise -run '^TestAntigravityRunnerSupervise'` and `go test -race ./internal/adapter/conformance -run '^TestAntigravityRunnerKeepsTheContract'` run full supervisor ticks and the shared adapter conformance suite directly against `runner.Antigravity` with a stand-in ACP agent: two-turn exact resume across rebuilt adapters, permission-request hold/adoption/resume, unknown error non-failover, owned stop, and all applicable adapter conformance contracts (with zero known gaps, including `bounded-output`).
+
+`go test -race ./internal/adapter/runner -run '^TestAntigravityACPGate(SetsModel|SkipsOptions|FailsClosed|RefusesOpus|RecordsRefusal)|^TestAntigravityFamilyLimit|^TestAntigravityRunner(ReadsUsage|SetsConfiguredModel)'` covers exact model and effort setting, the Opus refusal before any prompt, refusal recording, the family window rule and the usage lookup after a failed turn, against a stand-in ACP agent and fictional readings.
 
 `go test -race ./internal/config -run '^TestAntigravity'` and `go test -race ./internal/adapter/factory -run '^TestFactoryBuildsAntigravityRunner'` verify YAML defaults, path resolution, primary-only constraints, JSON schema definitions, and factory wiring.
 

@@ -1,15 +1,19 @@
 package factory
 
 import (
+	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 
+	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/adapter/bb"
 	"github.com/looptender/looptender/internal/adapter/process"
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/envvar"
 )
 
 func New(a config.Agent, stateDir, target string) (adapter.Adapter, error) {
@@ -42,9 +46,12 @@ func New(a config.Agent, stateDir, target string) (adapter.Adapter, error) {
 			cmd = append(cmd, "--add-dir", addDir)
 		}
 		return runner.NewAntigravity(runner.AntigravityConfig{
-			Command: cmd,
-			Workdir: a.Antigravity.Workdir,
-			Env:     a.Antigravity.Env,
+			Command:   cmd,
+			Workdir:   a.Antigravity.Workdir,
+			Env:       a.Antigravity.Env,
+			Model:     a.Antigravity.Model,
+			Effort:    a.Antigravity.Effort,
+			ReadUsage: AntigravityUsage(cli, a.Antigravity.Env, a.Antigravity.Workdir),
 		}, dir), nil
 	}
 	if h, ok := runner.New(a, dir); ok {
@@ -57,3 +64,25 @@ func New(a config.Agent, stateDir, target string) (adapter.Adapter, error) {
 }
 
 type Func func(a config.Agent, stateDir, target string) (adapter.Adapter, error)
+
+func AntigravityUsage(cli string, extra map[string]string, workdir string) func(context.Context) ([]runner.AntigravityUsageBucket, error) {
+	return func(ctx context.Context) ([]runner.AntigravityUsageBucket, error) {
+		env := envvar.WithoutSupervisorSession(os.Environ())
+		for k, v := range extra {
+			env = append(env, k+"="+v)
+		}
+		raw, err := accounts.ReadAntigravityUsage(ctx, cli, env, workdir)
+		if err != nil {
+			return nil, err
+		}
+		rows, ok := accounts.AntigravityUsageRemaining(raw)
+		if !ok {
+			return nil, fmt.Errorf("antigravity usage reading was not in the expected form")
+		}
+		out := make([]runner.AntigravityUsageBucket, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, runner.AntigravityUsageBucket{ID: r.ID, Remaining: r.Remaining, ResetsAt: r.ResetsAt})
+		}
+		return out, nil
+	}
+}

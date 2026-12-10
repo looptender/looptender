@@ -16,9 +16,9 @@ import (
 )
 
 func acpExchangeStream(saved bool, after ...string) string {
-	open := `{"jsonrpc":"2.0","id":"keepgoing-open","result":{"sessionId":"` + acpFixtureSession + `"}}`
+	open := `{"jsonrpc":"2.0","id":"keepgoing-open","result":{"sessionId":"` + acpFixtureSession + `","configOptions":[{"id":"model","currentValue":"gemini-4-carbon"}]}}`
 	if saved {
-		open = `{"jsonrpc":"2.0","id":"keepgoing-open","result":{}}`
+		open = `{"jsonrpc":"2.0","id":"keepgoing-open","result":{"configOptions":[{"id":"model","currentValue":"gemini-4-carbon"}]}}`
 	}
 	return strings.Join(append([]string{acpInitResponse, open}, after...), "\n") + "\n"
 }
@@ -361,7 +361,7 @@ func TestAntigravityACPExchangeBidirectionalPipe(t *testing.T) {
 			if err := readMethod("session/resume"); err != nil {
 				return err
 			}
-			if err := write(`{"jsonrpc":"2.0","id":"keepgoing-open","result":{}}`); err != nil {
+			if err := write(`{"jsonrpc":"2.0","id":"keepgoing-open","result":{"configOptions":[{"id":"model","currentValue":"gemini-4-carbon"}]}}`); err != nil {
 				return err
 			}
 			if err := readMethod("session/prompt"); err != nil {

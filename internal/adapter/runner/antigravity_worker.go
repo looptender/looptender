@@ -23,6 +23,8 @@ type antigravityTurnSpec struct {
 	ExitMs      int64  `json:"exitMs"`
 	CancelMs    int64  `json:"cancelMs"`
 	WriteMs     int64  `json:"writeMs"`
+	Model       string `json:"model,omitempty"`
+	Effort      string `json:"effort,omitempty"`
 }
 
 type antigravityPipeWriter struct {
@@ -199,7 +201,7 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 		timeout: time.Duration(spec.WriteMs) * time.Millisecond,
 		onTrip:  abortAgent,
 	}
-	result, exErr := ExchangeAntigravityACP(context.Background(), fromAgent, writer, saved, cwd, string(prompt), checkpoint)
+	result, exErr := ExchangeAntigravityACPWith(context.Background(), fromAgent, writer, saved, cwd, string(prompt), AntigravityACPSettings{Model: spec.Model, Effort: spec.Effort}, checkpoint)
 	close(exchangeDone)
 	timers.Wait()
 	out.session, out.needsUser = result.SessionID, result.NeedsUser
@@ -208,6 +210,7 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 	if !acpIdentifier(out.session) {
 		out.session = ""
 	}
+	_ = turnDir.saveAntigravityFacts(antigravityFacts{turn: spec.Turn, model: result.Model, refused: result.Refused, modelBlocked: result.ModelBlocked})
 	saveErr := turnDir.saveAntigravityOutcome(out)
 
 	_ = toAgent.Close()

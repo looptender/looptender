@@ -1,0 +1,35 @@
+# Antigravity in route lists
+
+Status: design, 2026-12-11. The first part (model, Opus rule, limit detection) is built in the pull request that adds this note; fallbacks both ways follow in a second pull request.
+
+The owner asked for the best way to put Antigravity (`agy`) in a route list, to behave like the other providers: at a proven limit, the next route in the person's order, and back again when the window resets. This note records what `agy` offers, what was checked and how, and what looptender builds on it.
+
+## What was checked
+
+All checks ran against `agy` 1.5.28 on macOS arm64 on 2026-12-11, in throwaway directories. No prompt was sent, so no model quota was used. The public documentation ([install](https://antigravity.google/docs/install/), [CLI reference](https://antigravity.google/docs/cli/reference/), [headless](https://antigravity.google/docs/cli/headless/), [ACP](https://antigravity.google/docs/ide/extensions/acp), [usage](https://antigravity.google/docs/cli/commands/usage), [plans](https://antigravity.google/docs/plans/)) was read the same day.
+
+| Question | Answer | Source |
+| --- | --- | --- |
+| A1: can a login be chosen per launch? | **No supported way.** The documentation keeps one login in the operating system's keyring. `agy acp` has undocumented `--gemini-dir` and `--app-data-dir` flags, but a fresh `--gemini-dir` still reached the person's login (`session/new` succeeded), so the login is not stored there. Only a different `HOME` hid the login (`agy login --status` exit 1; ACP `session/new` answered `-32000 "Authentication required"`), because it also hides the keychain. That changes the whole environment the agent and its tools run in, so it is not a login selector. | docs, help, local run |
+| A2: is there an endpoint override for the subscription login? | **Not documented.** `GOOGLE_GEMINI_BASE_URL` is documented only for the Gemini API key path. `agy acp --help` lists an undocumented `--cloud_code_endpoint`; nothing is built on it. | docs, help |
+| A3: what does a limit look like? | **Not documented.** No error code, stop reason or headless status is documented for a spent quota. The documented, model-free reading is `/usage`: one row per window with what is left and when it resets, for two model groups (Gemini, and Claude and GPT), each with a 5-hour and a weekly window. | docs, live `/usage` |
+| Can looptender choose the model? | **Yes, exactly.** `session/new` and `session/resume` return ACP `configOptions` with the current `model` and `thought_level`. `session/set_config_option` changes them and answers with the new values; an unknown model is refused with `-32602`. A resumed session starts on the default model again, so the model is set on every turn. | local run |
+| Can a model be confirmed without a session? | **Yes.** `agy models` lists the account's model IDs (with an effort suffix) and `agy login --status` exits 0 only when signed in. Neither sends a prompt or creates a conversation. | local run |
+
+## Decisions
+
+1. **One Antigravity login per device.** Without a per-launch login, two Antigravity subscriptions cannot be switched by looptender. The accounts catalog keeps accepting only `inherited` for Antigravity. A route list can still hold Antigravity routes on that one login, and the order moves to the next route when it is spent. Remaining caveat, stated once: *a second Antigravity login on the same device is not supported, because `agy` offers no way to choose a login per launch.*
+2. **The route names its model; Opus is refused.** `antigravity.model` and `antigravity.effort` are set with `session/set_config_option` before every prompt, and the prompt is sent only after the agent echoes the requested values. Whether or not a model is configured, the session's model is read from `configOptions`; if it is not reported, or it is an Opus model, no prompt is sent. Configuration naming Opus is refused at validation (owner rule, 2026-12-10: Antigravity's third-party quota is too small to keep a loop going).
+3. **A limit is proven only from `/usage`.** After a turn that failed without a classification, the adapter reads `agy --print /usage --mode plan --output-format json` once, exactly as `accounts usage` does. The route's model family picks the windows (`gemini-*` models use `gemini-5h` and `gemini-weekly`; `claude-*` and `gpt-*` use `3p-5h` and `3p-weekly`). A window with nothing left (`remaining_fraction` 0) and a reset in the future makes the failure a `rate_limit` that resets then (the later reset when both windows are spent). Anything else stays `unknown`, which never moves the work. The ACP error at a limit is never read; its message is prose.
+4. **A refusal is never a limit.** An ACP `stopReason` of `refusal` is recorded as `refused`, which continues in the same session with spacing and never hands off. `/usage` is not read for it.
+5. **Fallbacks both ways (second pull request).** The primary-only rule is lifted.
+   - **Antigravity first, then others.** An Antigravity route hands off at a proven limit to the next route, under the existing handoff rules, caps and holds. Switch-back probes it with a model-free probe: signed in (`agy login --status`), the model listed (`agy models`), and room in the model family's windows (`/usage`).
+   - **Antigravity as a fallback.** An Antigravity candidate is probed the same way and, on a handoff, starts a new ACP conversation with the handoff brief.
+   - A deferred permission hold still blocks every send to that target. A candidate with a hold is not probed healthy.
+6. **Nothing here depends on BB.** The adapter, probe and limit reading run the `agy` CLI directly.
+
+## Not run live
+
+- No real Antigravity quota was spent, so the limit path has not been seen end to end: what `agy acp` answers at a spent window, and whether `/usage` then reports exactly 0 left, are not captured. The rule above needs only the second.
+- AI credit overages (`useG1Credits`) let a turn continue after a window is spent; a turn that succeeds is never read as a limit, so overages are left to the person's setting.
+- Linux and Windows `agy` were not run.
