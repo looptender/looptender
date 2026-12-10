@@ -167,10 +167,12 @@ savings.
   [explicit coordinator helper](../integrations/bb-plugin-keepgoing/skills/keepgoing/references/compaction-workflow.md)
   implements bounded manual attempts and continuity receipts with fictional
   tests; independent contract review and installed/live acceptance remain open.
+  Design decided by the owner 2026-12-07, implementation not started: [opt-in compact lifecycle](design/compact-lifecycle-and-successors.md#part-1-compact-lifecycle) ([decisions](design/compact-lifecycle-and-successors.md#decisions)).
 - [ ] Review successor creation separately: explicit opt-in, one owner, preserved
   goal/tasks/approvals/holds/pending obligations, bounded creation, no retry of
   an unknown outcome and verified continuity. Retain the existing fallback-only
   creation contract until that dedicated change is reviewed; no blanket archive.
+  Design decided by the owner 2026-12-07, implementation not started: [successor creation](design/compact-lifecycle-and-successors.md#part-2-successor-creation) ([decisions](design/compact-lifecycle-and-successors.md#decisions)).
 - [ ] Remove unsupported consumption/savings claims from status and Usage,
   preserving independent counts/context diagnostics. Source regressions are
   separate from installed-client and live-provider acceptance. Unreleased,
