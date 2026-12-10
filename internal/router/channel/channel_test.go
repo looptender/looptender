@@ -551,3 +551,26 @@ func TestDirectoryReplacedBeforeBind(t *testing.T) {
 		t.Fatalf("a directory replaced between the check and the bind: %v", err)
 	}
 }
+
+type statusHandler struct {
+	handler
+	st Status
+}
+
+func (h *statusHandler) Status() Status { return h.st }
+
+func TestStatus(t *testing.T) {
+	dir := privateDir(t)
+	want := Status{Subscriptions: []SubscriptionStatus{{ID: "spare", Login: "locked", At: time.Date(2030, 1, 7, 12, 0, 0, 0, time.UTC)}}, Clients: 1, Decisions: 3, Routed: 1}
+	serve(t, dir, &statusHandler{st: want})
+	got, err := NewClient(dir).Status(context.Background())
+	if err != nil || len(got.Subscriptions) != 1 || got.Subscriptions[0] != want.Subscriptions[0] || got.Decisions != 3 || got.Routed != 1 || got.Clients != 1 {
+		t.Fatalf("Status() = %+v, %v", got, err)
+	}
+
+	plain := privateDir(t)
+	serve(t, plain, &handler{outcomes: make(chan front.Outcome, 1)})
+	if _, err := NewClient(plain).Status(context.Background()); err == nil {
+		t.Fatal("a router without status answered one")
+	}
+}

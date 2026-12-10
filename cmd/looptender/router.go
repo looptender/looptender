@@ -46,11 +46,15 @@ type pointerStateFile struct {
 }
 
 type routerStatusOut struct {
-	Enabled      bool   `json:"enabled"`
-	Directory    string `json:"directory"`
-	Answering    bool   `json:"answering"`
-	PointedCount int    `json:"pointedCount"`
-	HasFrontCert bool   `json:"hasFrontCert"`
+	Enabled          bool                    `json:"enabled"`
+	Directory        string                  `json:"directory"`
+	Answering        bool                    `json:"answering"`
+	PointedCount     int                     `json:"pointedCount"`
+	HasFrontCert     bool                    `json:"hasFrontCert"`
+	Subscriptions    []routerSubscriptionOut `json:"subscriptions,omitempty"`
+	Decisions        int64                   `json:"decisions,omitempty"`
+	Routed           int64                   `json:"routed,omitempty"`
+	LoginUnavailable int64                   `json:"loginUnavailable,omitempty"`
 }
 
 type stringListFlag []string
@@ -123,6 +127,12 @@ func routerStatusCommand(e env, args []string) int {
 		stateWord = "on"
 	}
 	fmt.Fprintf(e.stdout, "router: %s (directory %s, answering %v, pointed %d)\n", stateWord, out.Directory, out.Answering, out.PointedCount)
+	for _, s := range out.Subscriptions {
+		fmt.Fprintf(e.stdout, "  %s: %s\n", s.Label, s.Text)
+	}
+	if out.Answering && len(out.Subscriptions) > 0 {
+		fmt.Fprintf(e.stdout, "  decisions %d, routed %d, login not usable %d\n", out.Decisions, out.Routed, out.LoginUnavailable)
+	}
 	return exitOK
 }
 
@@ -146,6 +156,12 @@ func readRouterStatus(dir string) routerStatusOut {
 		if c, err := net.DialTimeout("unix", filepath.Join(dir, channel.SocketName), 200*time.Millisecond); err == nil {
 			_ = c.Close()
 			out.Answering = true
+		}
+		if out.Answering {
+			if st, ok := routerStatusFromChannel(context.Background(), dir); ok {
+				out.Decisions, out.Routed, out.LoginUnavailable = st.Decisions, st.Routed, st.LoginUnavailable
+				out.Subscriptions = routerSubscriptionsOut(st.Subscriptions)
+			}
 		}
 	}
 	return out

@@ -25,6 +25,7 @@ type Logins interface {
 type Config struct {
 	Order    []string
 	Home     map[string]string
+	HomeFor  func(client string) (string, bool)
 	Settings route.Settings
 	Logins   Logins
 	Now      func() time.Time
@@ -69,6 +70,16 @@ func (r *Router) Counts() Counts {
 	return r.counts
 }
 
+func (r *Router) home(client string) (string, bool) {
+	if h, ok := r.cfg.Home[client]; ok {
+		return h, true
+	}
+	if r.cfg.HomeFor != nil {
+		return r.cfg.HomeFor(client)
+	}
+	return "", false
+}
+
 func conversation(client, id string) string {
 	if id == "" {
 		return ""
@@ -82,8 +93,8 @@ func (r *Router) Decide(ctx context.Context, ask front.Ask) (front.Decision, err
 	now := r.cfg.Now()
 	r.mu.Lock()
 	r.counts.Decisions++
-	home, known := r.cfg.Home[ask.Client]
 	r.mu.Unlock()
+	home, known := r.home(ask.Client)
 	if !known {
 		return ownDecision, nil
 	}
@@ -132,6 +143,7 @@ func (r *Router) Decide(ctx context.Context, ask front.Ask) (front.Decision, err
 
 func (r *Router) Report(o front.Outcome) {
 	now := r.cfg.Now()
+	home, known := r.home(o.Client)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	switch o.Event {
@@ -146,7 +158,6 @@ func (r *Router) Report(o front.Outcome) {
 	}
 	sub := o.Subscription
 	if sub == "" {
-		home, known := r.cfg.Home[o.Client]
 		if !known {
 			return
 		}

@@ -31,7 +31,29 @@ type request struct {
 
 type reply struct {
 	Decision *front.Decision `json:"decision,omitempty"`
+	Status   *Status         `json:"status,omitempty"`
 	Refused  string          `json:"refused,omitempty"`
+}
+
+type SubscriptionStatus struct {
+	ID    string    `json:"id"`
+	Label string    `json:"label,omitempty"`
+	Dir   string    `json:"dir,omitempty"`
+	Login string    `json:"login"`
+	At    time.Time `json:"at,omitempty"`
+}
+
+type Status struct {
+	Subscriptions    []SubscriptionStatus `json:"subscriptions"`
+	Clients          int                  `json:"clients"`
+	Decisions        int64                `json:"decisions"`
+	Routed           int64                `json:"routed"`
+	NoRoom           int64                `json:"noRoom"`
+	LoginUnavailable int64                `json:"loginUnavailable"`
+}
+
+type StatusHandler interface {
+	Status() Status
 }
 
 type Handler interface {
@@ -186,6 +208,14 @@ func (s *Server) answer(c *net.UnixConn, h Handler) {
 		}
 	case rq.Op == "report" && rq.Outcome != nil:
 		h.Report(*rq.Outcome)
+	case rq.Op == "status":
+		sh, ok := h.(StatusHandler)
+		if !ok {
+			out.Refused = "request"
+			break
+		}
+		st := sh.Status()
+		out.Status = &st
 	default:
 		out.Refused = "request"
 	}
@@ -290,4 +320,15 @@ func (c *Client) Report(o front.Outcome) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	c.exchange(ctx, request{Op: "report", Outcome: &o})
+}
+
+func (c *Client) Status(ctx context.Context) (Status, error) {
+	out, err := c.exchange(ctx, request{Op: "status"})
+	if err != nil {
+		return Status{}, err
+	}
+	if out.Status == nil {
+		return Status{}, errors.New("the router gave no status")
+	}
+	return *out.Status, nil
 }
