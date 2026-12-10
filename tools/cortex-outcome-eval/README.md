@@ -66,6 +66,7 @@ directory, `EVAL1B_ROOT`, for the built tasks, per-task memory and sessions.
 | 8 | `scripts/run_all1b.py` | Runs the sandbox check for each arm, then every session in the seeded order, waiting while the load average is above 20. The $700 cap reserves $15 per running session and charges $15 for any session without a final result; there is a projection check at $350 and, with `EVAL1B_CHECK_AFTER`, a separate one after that many valid sessions. Timeouts count as outcomes and are not rerun. A usage limit (`usage_limit_reached`) holds the run: the session moves to `held/`, nothing more starts, and the cell is neither rerun nor counted. |
 | 8a | `scripts/test_run_all1b.py` | Checks the hold (including a hold on a rerun), the single rerun of other API errors and both projection checks with stand-in session and grading scripts; it starts no paid session. Run with `python3 test_run_all1b.py`. |
 | 9 | `scripts/analyze1b.py`, `scripts/power.py` | The pre-registered analysis (task-level sign-flip tests with Holm adjustment, bootstrap intervals, floor check) and the power simulation. |
+| 9a | `scripts/test_analyze1b.py` | Checks that the cost-per-resolved-run interval takes its percentiles from the resamples kept, on a fixture where some resamples have no resolved run. Run with `python3 test_analyze1b.py`. |
 
 [stage1b-manifest.json](stage1b-manifest.json) lists the kept tasks and their
 digests, with a SHA-256 of each requirement sentence rather than the sentence. The built task data stays outside this repository

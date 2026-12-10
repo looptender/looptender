@@ -104,7 +104,8 @@ def arm_cost(tasks, cells, arm):
            "sessions_touching_memory": sum(g["tools"]["memory_dir_tool_calls"] > 0 for g in gs),
            "sessions_resolve_or_defer": sum(g["tools"]["resolve_or_defer_calls"] > 0 for g in gs)}
     if boots:
-        out["cost_per_resolved_run_ci95"] = [boots[250], boots[9749]]
+        out["cost_per_resolved_run_ci95"] = [boots[int(0.025 * len(boots))], boots[int(0.975 * len(boots)) - 1]]
+        out["cost_per_resolved_run_resamples"] = len(boots)
     fired = [g for g in gs if g["required_fired"]]
     if fired:
         out["memory_ok_given_required_fired"] = sum(g["memory_ok"] for g in fired) / len(fired)
