@@ -2323,9 +2323,8 @@ func describeSendWindow(stateDir string, used int64) *sendWindowStatus {
 }
 
 var sendWindowCauses = map[string]string{
-	decide.SendWindowPersonMessage: "a person's message",
-	decide.SendWindowTransfer:      "a transfer to a new owner",
-	decide.SendWindowResume:        "a person's resume",
+	decide.SendWindowTransfer: "a transfer to a new owner",
+	decide.SendWindowResume:   "a person's resume",
 }
 
 func sendWindowLine(a *sendAllowanceStatus) string {

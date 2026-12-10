@@ -1,75 +1,91 @@
 # Renewing the send allowance
 
-Status: proposed in the pull request that adds it. Fixture-tested only; no live loop was changed.
+Status: proposed in pull request #976. Fixture-tested only; no live loop was changed.
 
-Coordinator decision "2026-12-10T12:28Z — A send cap must not stop a thread the person is actively steering": `loop.limits.max_sends` stays a bound on runaway automatic sends, but it is no longer lifetime-only. It renews when a person shows they are steering the loop's conversation, and on a transfer to a new owner generation. Near the cap, idle wakes that changed nothing are withheld first. Lifting a send-limit hold needs no YAML edit. Stop and pause still win, an unattended runaway loop still holds at the cap, and no agent can renew the allowance.
+The coordinator decision of 2026-12-10T12:28Z, "A send cap must not stop a thread the person is actively steering", keeps `loop.limits.max_sends` as a bound on runaway automatic sends, but it is no longer counted for the loop's whole life. Under that decision and the one at 13:55Z:
+
+- the allowance renews on a transfer to a new owner generation and on a person's Resume in Looptender Studio or the panel;
+- near the cap, idle wakes that changed nothing are withheld first;
+- lifting a send-limit hold needs no YAML edit;
+- stop and pause still win, and an unattended runaway loop still holds at the cap.
+
+Renewal by a person's message is designed but turned off. It waits on BB, as explained below.
 
 ## A new window, not a reset
 
-Renewal opens a new **window** of `max_sends` automatic attempts. The attempts already made are not forgotten: they move into the window record's `earlier` count, so `status` shows the attempts in this window and the lifetime count. Nothing deletes or rolls back `sends.json`; the window is a separate record.
+Renewal opens a new **window** of `max_sends` automatic attempts. Attempts already made are kept: they move into the window record's `earlier` count, so `status` shows both the attempts in this window and the lifetime count. Nothing deletes or rolls back `sends.json`, because the window is a separate record.
 
-`max_sends` keeps its meaning as the number of automatic sends allowed without a person: within one window, every wake, nudge, re-prompt, handoff, switch-back, lane retry and notice still counts, failed and uncertain attempts included, and the cap still holds the loop for a person.
+Within one window, `max_sends` means what it always has: the number of automatic sends allowed without a person. Every wake, nudge, re-prompt, handoff, switch-back, lane retry and notice counts, including failed and uncertain attempts. The cap still holds the loop for a person.
 
 ## What renews it
 
-A window renews only when it has something to renew (at least one attempt in the current window). Otherwise the same event moves the baseline and nothing else.
+A renewal happens only when the current window has at least one attempt in it. Otherwise the same event only resets the starting point.
 
-1. **A person's message on the loop's conversation (BB only).** Read from the BB log's typed `client/turn/requested` events, never their text. A request counts as person-shaped when all of these hold on the event's `data`: `source` is `"tell"`, `initiator` is `"user"`, `senderThreadId` is null or absent, `originPluginId` is absent, `retryOfRequestId` is empty, and `systemMessageKind` is `"unlabeled"` or absent. That excludes an agent's `bb thread tell` from its own thread (`initiator: "agent"` with a sender thread), lane outcome notices (`initiator: "system"`), plugin messages, provider retries and the thread's first message (`source: "spawn"`).
+1. **A transfer to a new owner generation.** This happens when `ownership.generation` in `control.json` is higher than the generation the window was opened under. Two cases do not count:
+   - A loop getting its first owner is not a transfer.
+   - Looptender's own handoff also raises the generation, because ownership follows the conversation (recorded with `previous.status: supervisor_handoff`). That rise only resets the starting point, so a loop failing over between routes cannot renew its own allowance.
 
-   BB's log does not separate a message typed in BB from a `bb thread tell` run outside any thread, and looptender's own wakes are sent that way (it removes `BB_THREAD_ID` before `bb thread tell`). So looptender excludes its own sends **by the exact event**:
+   Any thread that takes the loop over with `enable --take-over` raises the generation and so renews the allowance. That thread may be an agent's. The decision accepts this because a takeover is a deliberate act. Alternating takeovers are visible in the control history: each one is a control change naming its caller and the new owner, and each renewal is a `send_allowance` event with the cause `transfer`.
 
-   - `bb thread tell --json` returns no request id. For a delivered message it returns `{"ok": true, "delivery": "sent", "messageSequence": N}`, documented by BB as the thread event sequence of the delivered message; BB's server sets it to the `seq` of the `client/turn/requested` event it appends. Looptender records that `N` for each of its own tells (`own`) and never counts the event with that `seq` as a person's.
-   - Only when BB gives no sequence does the counting rule apply: a tell answered `delivery: "queued"` (BB returns the queued row, which the later log event does not name), `messageSequence: null`, an unreadable answer, or a send whose outcome is unknown. Such a tell stays in `unmatched`, and that many person-shaped events are discounted. A tell BB refused before recording anything (`not_started`) leaves `unmatched`.
+2. **A person's Resume in Looptender Studio or the panel.** On a loop held because the allowance is spent, the held card's **Resume…** review says so: "Send allowance spent (N of N). Resume renews it: N more automatic sends, with earlier attempts kept in the lifetime count". Confirming clears the hold and opens a new window with the cause `resume`.
+   - It uses the person-only guards from #942: a session no person opened gets `403` on both the review and the confirmation, and a panel that a supervised session started refuses resume.
+   - `looptender resume`, `looptender client resume` and the Telegram resume do not renew. Raising `loop.limits.max_sends` still works as before.
 
-   The allowance renews when the person-shaped events after the window's starting log position (`baseSeq`), less those in `own`, outnumber `unmatched`. Looptender's own wakes can never renew it: each is either matched exactly or offset by the count, and every reservation is counted in `unmatched` before the send is made, so a crash or an unknown outcome only hides a later message (the error is toward holding, never toward sending more).
+Once the allowance is spent, the loop holds before observing anything, as before. Only a person's Resume or a configuration change continues it.
 
-   A `bb thread tell` the person runs from a terminal outside BB carries no thread identity and counts as the person (coordinator decision on #976: BB cannot tell it apart and it usually is the person). An agent inside a BB thread cannot pass for a person, because BB marks its tell `initiator: "agent"` with its thread.
+## Renewal by a person's message: off, waiting on BB
 
-2. **A transfer to a new owner generation.** When `control.json`'s `ownership.generation` is higher than the generation the window was opened under. A window opened before the loop had an owner does not treat the first owner as a transfer. Looptender's own handoff also raises the generation (ownership follows the conversation, recorded with `previous.status: supervisor_handoff`); that rise moves the baseline and never renews, so a loop failing over between routes cannot renew its own allowance.
+The 13:55Z decision allows renewal by message only for a message a person typed in BB's own interface (desktop, web or mobile composer), and only if BB records that with a field an agent cannot produce through the CLI or the plugin API. A `bb thread tell` never renews, whoever runs it: a terminal, the loop's own agent telling its own thread, a scheduled tell, a headless lane, or a callback.
 
-3. **A person's Resume in Looptender Studio or the panel.** On a loop held because the allowance is spent, the held card's **Resume…** review says the allowance is spent and that resuming renews it; confirming clears the hold and opens a new window with the cause `resume`. This uses the existing person-only guards from #942: a session no person opened gets `403` on both review and confirmation, and a panel a supervised session started refuses resume. `looptender resume`, `looptender client resume` and the Telegram resume do not renew; raising `loop.limits.max_sends` still works as before.
+BB records no such field, so this path is off. The evidence, gathered 2026-12-10 on bb.app as installed:
 
-Once the allowance is spent the loop holds before observing anything, as before, so messages sent after the hold do not lift it: the person resumes it. The renewal by message keeps an actively steered thread from reaching the cap in the first place.
+- **BB's server writes every message from one code path.** `appendPreparedClientTurnRequestedEvent…` in `server/dist/start-server.js` records `client/turn/requested` with a fixed set of fields: `input`, `execution`, `initiator`, `originPluginId`, `senderThreadId`, `systemMessageKind`, `systemMessageSubject`, `requestMethod`, `source` (`"tell"`; the schema allows only `spawn` or `tell`), `target` and `requestId`.
+  - The dispatch has a `trigger` and an origin used only for telemetry, and neither is recorded.
+  - `initiator` is `"user"` whenever no sender thread is given and the message is not a retry or a system notice.
+- **The CLI omits the sender on a self-tell.** It sets `senderThreadId` from `BB_THREAD_ID` only when that differs from the target (`si()` in `host-daemon/dist/bb-chunks/thread-…js`). An agent telling its own thread is therefore recorded as `initiator: "user"` with no sender, and so is any process with `BB_THREAD_ID` stripped: looptender's wakes, headless lanes, owned schedules and callbacks.
+- **Measured.** These were sent to a thread with fictional text and then read from `bb thread log --json`, without the text:
+  - A self-tell (`bb thread tell "$BB_THREAD_ID"` with `BB_THREAD_ID` equal to the target) and a tell with no thread identity (`env -u BB_THREAD_ID bb thread tell …`) recorded identical data: `{"direction":"outbound","source":"tell","initiator":"user","senderThreadId":null,"systemMessageKind":"unlabeled","systemMessageSubject":null,"request":{"method":"turn/start","params":{}},"execution":{…,"source":"client/turn/requested"},"target":{"kind":"steer"}}`.
+  - Every `initiator: "user"` tell on two coordinator threads where the owner types in the composer has exactly that shape: 37 events on one thread and 17 on the other, with `target.kind` `new-turn` or `steer` as the only difference. That includes the owner's composer messages and looptender's wakes.
 
-Other adapters have no typed turn counts, so for them only transfer and resume renew.
+  No message was typed in a composer for this test, because that needs a person. The server code and the live threads both show that the composer adds no field.
+
+What would turn it on is an upstream change. Either the CLI records the sender on self-tells and BB marks every process that is not the composer, or BB records a field marking composer-typed messages that the CLI and the plugin API cannot set. Then renewal would count events carrying that mark, read from the typed log fields only. Looptender's own wakes need no exclusion in that design, since they are not composer-typed.
+
+An earlier revision of this pull request counted `tell` events with `initiator: "user"` and no sender, excluding looptender's own wakes by the `messageSequence` that `bb thread tell --json` returns. Review showed that self-tells and headless processes pass that test, so it was removed.
 
 ## Near the cap: idle wakes that changed nothing go first
 
-The last `ceil(max_sends / 10)` sends (at least one) are a reserve. While no more than the reserve remains, an ordinary idle wake whose previous idle wake changed nothing looptender can see is withheld: nothing is sent, nothing is spent, and the check records `idle; the send allowance is nearly spent and the previous idle wake changed nothing looptender can see, so this idle wake is withheld to keep the last sends for useful wakes`. "Changed nothing" is the idle-spacing comparison (with `idle_spacing` on) or the same facts kept in `idle-repeat.json` (with it off), and only where turn counts are known (BB). Any change — a person's message, a lane notice, Git progress, a control change — makes the next idle wake go.
+The last `ceil(max_sends / 10)` sends, at least one, are a reserve. While no more than the reserve remains, an ordinary idle wake is withheld if the idle wake before it changed nothing looptender can see. Nothing is sent and nothing is spent, and the check records `idle; the send allowance is nearly spent and the previous idle wake changed nothing looptender can see, so this idle wake is withheld to keep the last sends for useful wakes`.
 
-Useful wakes are never withheld by this rule: lane completion and lane error notices, error re-prompts, stall nudges, handoffs, switch-backs and wakes for independent assignments. They spend the reserve, and when it is gone the loop holds as before. A loop whose idle wakes keep changing nothing stops spending at the reserve instead of running to the cap, and stays quiet: it is not held and does not appear in Needs you (coordinator decision on #976). `status` says `holding back idle wakes that changed nothing: the last N sends are kept for useful wakes` (`sendAllowance.holdingIdleWakes` in `status --json`), and Studio's routes API carries `holdingIdleWakes` with the reserve. The reserve stays at one tenth of `max_sends`, at least one send (same decision).
+- **What "changed nothing" means.** It is the idle-spacing comparison when `idle_spacing` is on, or the same facts kept in `idle-repeat.json` when it is off. It applies only where turn counts are known, which means BB.
+- **What releases it.** Any change makes the next idle wake go: a message on the thread, a lane notice, Git progress or a control change.
+- **What it never withholds.** Lane completion and lane error notices, error re-prompts, stall nudges, handoffs, switch-backs and wakes for independent assignments. They spend the reserve, and when it is gone the loop holds as before.
+
+A loop whose idle wakes keep changing nothing stops spending at the reserve instead of running to the cap. It stays quiet: it is not held and does not appear in Needs you (coordinator decision of 13:40Z). `status` says `holding back idle wakes that changed nothing: the last N sends are kept for useful wakes`, and `status --json` sets `sendAllowance.holdingIdleWakes`. Studio's routes API carries `holdingIdleWakes` and `reserve`. The reserve stays at one tenth of `max_sends`, at least one send (same decision).
 
 ## What is recorded
 
-`send-window.json` in the state directory, its own record with `version: 1`, written with the same synced replace as `sends.json`:
+`send-window.json` in the state directory is a separate record with `version: 1`. It is written with the same synced replace as `sends.json`.
 
 | field | meaning |
 | --- | --- |
 | `number` | renewals so far; 0 before the first |
-| `cause` | `person_message`, `transfer` or `resume`; empty before the first renewal |
+| `cause` | `transfer` or `resume`; empty before the first renewal |
 | `openedAt` | when the current window opened |
 | `earlier` | attempts counted in earlier windows |
 | `generation` | owner generation the window was opened under |
-| `target` | route the counts belong to |
-| `baseSeq` | BB log position when counting started; person-shaped events at or before it are not counted |
-| `own` | log sequences of looptender's own tells since then, as BB returned them (at most 64) |
-| `unmatched` | looptender's own tells to that route since then with no sequence from BB |
-| `seq` | the send record's sequence the window has seen |
 
-`sends.json` keeps its format; a renewal sets its `used` to zero after the window record is saved. Every reservation adds to `unmatched` and updates `seq` before the send record is saved; a delivered tell then moves from `unmatched` to `own` with its sequence. When `own` is full, a tell stays in `unmatched`. If a send was reserved without the window seeing it (`seq` out of step, a write that failed, an earlier build), counting starts again from the current counts without renewing. A route change does the same. An unreadable window record is left exactly as it is and nothing renews until it is removed; sends are not stopped by it.
+`sends.json` keeps its format. A renewal saves the window record first and then sets `used` in `sends.json` to zero. If the second write fails, the allowance is not renewed. An unreadable window record is left exactly as it is, and nothing renews until it is removed; it does not stop sends.
 
-The BB adapter's log summary (`bb-cursor.json`) gains `personSeqs`, the sequences of the last 64 person-shaped events. A summary saved by an earlier build has none, so nothing renews until a new message arrives; one with more than 64 person-shaped events in a window only undercounts persons.
-
-`status` shows `reserve`, `holdingIdleWakes` and, after the first renewal, a `window` with `number`, `cause`, `openedAt` and `lifetime`; the text form adds `renewed N time(s), last at … by a person's message; M attempts in all`. The run history records each renewal as event `send_allowance`, action `renew`, with the cause as its reason.
+`status` shows `reserve`, `holdingIdleWakes` and, after the first renewal, a `window` with `number`, `cause`, `openedAt` and `lifetime`. The text form adds `renewed N time(s), last at … by a person's resume` (or `by a transfer to a new owner`), followed by the lifetime count. Studio's routes API shows `renewals`, `renewedBy`, `renewedAt` and `lifetime`. The run history records each renewal as the event `send_allowance` with the action `renew` and the cause as its reason.
 
 ### State format
 
-No record the adopt state-format fingerprint covers changes: `state.Ledger` (`sends.json`) is untouched, and `send-window.json` and `bb-cursor.json` are outside `adoptSchemaRoots`, as `idle-repeat.json` is. `TestAdoptStateFormatFollowsTheSchemas` passes at format 11, so this needs no state-format bump. An earlier build neither reads nor rewrites `send-window.json`; it counts against `sends.json` as before and treats `used` after a renewal as its count.
+No record covered by the adopt state-format fingerprint changes. `state.Ledger` (`sends.json`) is untouched, and `send-window.json` is outside `adoptSchemaRoots`, as `idle-repeat.json` is. `TestAdoptStateFormatFollowsTheSchemas` passes at format 11, so this needs no state-format bump. An earlier build neither reads nor rewrites `send-window.json`. It counts against `sends.json` as before, and after a renewal it treats `used` as its count.
 
 ## Where the code is
 
-- Decision, pure and table-tested: `decide.DecideSendWindow`, `decide.SendReserve`, `decide.SendsNearCap`, and the withheld idle wake in `decide.Decide` (`internal/decide/sendwindow.go`, `sendwindow_test.go`).
-- Records: `internal/state/sendwindow.go`; `Reserve` updates the window.
-- Supervisor adapter: `internal/supervise/sendwindow.go`, after the observation and before the decision.
-- BB: `personRequest` in `internal/adapter/bb/cursor.go`; `Send` keeps `messageSequence` and offers it through `adapter.SentSequencer`.
-- Studio and panel resume: `renewSpentSendAllowance` in `cmd/looptender/client_resume.go`, offered only from the person-only panel path.
+- **The decision**, pure and table-tested: `decide.DecideSendWindow`, `decide.SendReserve`, `decide.SendsNearCap`, and the withheld idle wake in `decide.Decide`. They are in `internal/decide/sendwindow.go` and its tests.
+- **The record**: `internal/state/sendwindow.go`.
+- **The supervisor adapter**: `internal/supervise/sendwindow.go`, which runs after the observation and before the decision.
+- **Studio and panel resume**: `renewSpentSendAllowance` in `cmd/looptender/client_resume.go`, reached only from the person-only panel path.

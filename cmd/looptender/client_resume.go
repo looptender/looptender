@@ -376,13 +376,9 @@ func renewSpentSendAllowance(stateDir string, limit int64, f control.File, at ti
 	if err != nil || used < limit {
 		return err
 	}
-	st, err := state.Load(stateDir)
-	if err != nil {
-		return err
-	}
-	base := state.SendWindowBase{Target: st.Target()}
+	var generation uint64
 	if f.Ownership != nil {
-		base.Generation = f.Ownership.Generation
+		generation = f.Ownership.Generation
 	}
-	return state.RenewSendWindow(stateDir, decide.SendWindowResume, at, base)
+	return state.RenewSendWindow(stateDir, decide.SendWindowResume, at, generation)
 }

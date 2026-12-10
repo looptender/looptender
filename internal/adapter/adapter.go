@@ -25,10 +25,6 @@ type Adapter interface {
 	Stop(ctx context.Context) error
 }
 
-type SentSequencer interface {
-	SentSequence() (seq int64, known bool)
-}
-
 type ConversationKeyer interface {
 	ConversationKey() (key string, known bool)
 }

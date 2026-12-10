@@ -44,10 +44,7 @@ type fakeAdapter struct {
 	onLaneRead  func(ctx context.Context)
 	inPlace     []decide.InPlaceVerdict
 	inPlaceWant []decide.InPlaceWant
-	sentSeq     int64
 }
-
-func (f *fakeAdapter) SentSequence() (int64, bool) { return f.sentSeq, f.sentSeq > 0 }
 
 func (f *fakeAdapter) SwitchInPlace(_ context.Context, want decide.InPlaceWant) decide.InPlaceVerdict {
 	f.inPlaceWant = append(f.inPlaceWant, want)

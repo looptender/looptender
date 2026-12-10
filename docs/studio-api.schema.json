@@ -2108,7 +2108,7 @@
         },
         "renewedBy": {
           "type": "string",
-          "enum": ["person_message", "transfer", "resume"]
+          "enum": ["transfer", "resume"]
         },
         "renewedAt": {
           "type": "string",
