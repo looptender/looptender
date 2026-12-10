@@ -46,8 +46,29 @@ const (
 )
 
 type State struct {
-	State string    `json:"state"`
-	At    time.Time `json:"at"`
+	State  string    `json:"state"`
+	At     time.Time `json:"at"`
+	Until  time.Time `json:"until,omitempty"`
+	Person bool      `json:"person,omitempty"`
+}
+
+const DefaultBackoff = 5 * time.Minute
+
+type hold struct {
+	err    error
+	until  time.Time
+	person bool
+}
+
+func holdKind(err error) (person, backoff bool) {
+	switch {
+	case errors.Is(err, ErrUnknownSubscription):
+		return false, false
+	case errors.Is(err, ErrDenied), errors.Is(err, ErrPrompt):
+		return true, false
+	default:
+		return false, true
+	}
 }
 
 func StateOf(err error) string {
@@ -108,17 +129,20 @@ type Config struct {
 	OwnUID        func() int
 	Home          string
 	ReadAccount   bool
+	Backoff       time.Duration
 }
 
 type Reader struct {
-	cfg    Config
-	subs   map[string]Subscription
-	osName string
-	now    func() time.Time
-	ownUID func() int
-	mu     sync.Mutex
-	cached map[string]core.Login
-	states map[string]State
+	cfg     Config
+	subs    map[string]Subscription
+	osName  string
+	now     func() time.Time
+	ownUID  func() int
+	mu      sync.Mutex
+	cached  map[string]core.Login
+	states  map[string]State
+	holds   map[string]hold
+	flights map[string]*sync.Mutex
 }
 
 var _ core.Logins = (*Reader)(nil)
@@ -143,14 +167,59 @@ func New(cfg Config) *Reader {
 		ownUID = defaultOwnUID
 	}
 	return &Reader{
-		cfg:    cfg,
-		subs:   subs,
-		osName: osName,
-		now:    now,
-		ownUID: ownUID,
-		cached: make(map[string]core.Login),
-		states: make(map[string]State),
+		cfg:     cfg,
+		subs:    subs,
+		osName:  osName,
+		now:     now,
+		ownUID:  ownUID,
+		cached:  make(map[string]core.Login),
+		states:  make(map[string]State),
+		holds:   make(map[string]hold),
+		flights: make(map[string]*sync.Mutex),
 	}
+}
+
+func (r *Reader) Retry(subscription string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for id := range r.holds {
+		if subscription == "" || id == subscription {
+			delete(r.holds, id)
+			if st, ok := r.states[id]; ok {
+				st.Until, st.Person = time.Time{}, false
+				r.states[id] = st
+			}
+			n++
+		}
+	}
+	return n
+}
+
+func (r *Reader) flight(subscription string) *sync.Mutex {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	m, ok := r.flights[subscription]
+	if !ok {
+		m = &sync.Mutex{}
+		r.flights[subscription] = m
+	}
+	return m
+}
+
+func (r *Reader) ready(subscription string, now time.Time) (core.Login, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if c, ok := r.cached[subscription]; ok && c.Authorization != "" && c.Expires.After(now) {
+		return c, true, nil
+	}
+	if h, ok := r.holds[subscription]; ok {
+		if h.person || now.Before(h.until) {
+			return core.Login{}, true, h.err
+		}
+		delete(r.holds, subscription)
+	}
+	return core.Login{}, false, nil
 }
 
 func (r *Reader) States() map[string]State {
@@ -164,9 +233,23 @@ func (r *Reader) States() map[string]State {
 }
 
 func (r *Reader) record(subscription string, err error, at time.Time) {
+	st := State{State: StateOf(err), At: at}
+	person, backoff := holdKind(err)
 	r.mu.Lock()
-	r.states[subscription] = State{State: StateOf(err), At: at}
-	r.mu.Unlock()
+	defer r.mu.Unlock()
+	switch {
+	case person:
+		st.Person = true
+		r.holds[subscription] = hold{err: err, person: true}
+	case backoff:
+		wait := r.cfg.Backoff
+		if wait <= 0 {
+			wait = DefaultBackoff
+		}
+		st.Until = at.Add(wait)
+		r.holds[subscription] = hold{err: err, until: st.Until}
+	}
+	r.states[subscription] = st
 }
 
 func (r *Reader) Login(ctx context.Context, subscription string) (core.Login, error) {
@@ -174,14 +257,16 @@ func (r *Reader) Login(ctx context.Context, subscription string) (core.Login, er
 	if !ok {
 		return core.Login{}, &Error{Subscription: subscription, Kind: ErrUnknownSubscription}
 	}
-	now := r.now()
-
-	r.mu.Lock()
-	if c, ok := r.cached[subscription]; ok && c.Authorization != "" && c.Expires.After(now) {
-		r.mu.Unlock()
-		return c, nil
+	if got, done, err := r.ready(subscription, r.now()); done {
+		return got, err
 	}
-	r.mu.Unlock()
+	f := r.flight(subscription)
+	f.Lock()
+	defer f.Unlock()
+	now := r.now()
+	if got, done, err := r.ready(subscription, now); done {
+		return got, err
+	}
 
 	var (
 		got core.Login
@@ -210,6 +295,7 @@ func (r *Reader) Login(ctx context.Context, subscription string) (core.Login, er
 
 	r.mu.Lock()
 	r.cached[subscription] = got
+	delete(r.holds, subscription)
 	r.states[subscription] = State{State: StateReadable, At: now}
 	r.mu.Unlock()
 	return got, nil

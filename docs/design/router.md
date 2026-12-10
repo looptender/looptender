@@ -406,20 +406,21 @@ An upgrade replaces the router at once. It replaces the front only when the fron
 
 ### Claude Code on macOS, as built
 
-- **Which subscriptions.** The Claude Code entries of the accounts catalog given to `router run --accounts`, in the person's saved account order (`looptender accounts order`). An `explicit_directory` entry is that directory; an `inherited` entry is Claude Code's default directory.
+- **Which subscriptions.** Every Claude Code entry of the accounts catalog given to `router run --accounts`, in the person's saved account order (`looptender accounts order`). An `explicit_directory` entry is that directory; an `inherited` entry is Claude Code's default directory. There is no separate opt-in into the router's set yet (step 5 of [Connecting a subscription](#connecting-a-subscription)): connecting a Claude Code subscription to the catalog makes it routable. The separate opt-in is planned with the one-step `router on`.
 - **Which is a session's own.** A pointed settings file belongs to the subscription whose directory holds it. A settings file in a directory that is no catalog entry is never routed: its requests pass through.
 - **The login.** The keychain item Claude Code wrote for that directory (`Claude Code-credentials`, with a suffix for a directory other than the default), read with `/usr/bin/security` under a 5-second limit, only when a decision names that subscription and no unexpired copy is held. The access token and its expiry are kept in memory; the refresh token is parsed past and dropped.
 - **The account id** for the one body rewrite: `oauthAccount.accountUuid` from that directory's `.claude.json` (the home directory's for the default one), read at the same moment, kept in memory only, never shown.
-- **When the login cannot be used,** the subscription is skipped for that decision and the request goes on, on the next subscription with room or on the session's own login. `router status` names the subscription and what the person can do:
+- **Which client a request is.** `router front` reads the client secrets' digests (never a secret) from `pointer-state.json` in the router's private directory. It checks the file's time and size on every request and reads it again when it changed, so a settings file pointed after the front started is recognised. This is a second file the front reads besides its start-up record, read-only.
+- **When the login cannot be used,** the subscription is skipped and the request goes on, on the next subscription with room or on the session's own login. The failed read is remembered, so the keychain is not asked again on every request: after a refusal or an unanswered prompt the subscription is held until a person runs `looptender router retry` (so a person who clicked Deny is not asked again); after any other failure it is read again after five minutes at the earliest. At most one read per subscription runs at a time. `router status` names the subscription, what the person can do, and how the hold ends:
 
-| Seen | `router status` says | Request |
-|---|---|---|
-| No item | no login found, and the sign-in command for its directory | passes through |
-| Keychain locked (no screen to ask) | the keychain is locked | passes through |
-| A permission prompt nobody answered in 5 s | the keychain asked and nobody answered | passes through |
-| Access refused | keychain access was refused | passes through |
-| Login expired | expired and not refreshed, and the command that opens Claude Code in that directory so it refreshes itself | passes through |
-| No account id | the account id cannot be read; sign in again | passes through |
+| Seen | `router status` says | Request | Read again |
+|---|---|---|---|
+| No item | no login found, and the sign-in command for its directory | passes through | after 5 minutes |
+| Keychain locked (no screen to ask) | the keychain is locked | passes through | after 5 minutes |
+| A permission prompt nobody answered in 5 s | the keychain asked and nobody answered | passes through | after `router retry` |
+| Access refused | keychain access was refused | passes through | after `router retry` |
+| Login expired | expired and not refreshed, and the command that opens Claude Code in that directory so it refreshes itself | passes through | after 5 minutes |
+| No account id | the account id cannot be read; sign in again | passes through | after 5 minutes |
 
 Tests never run `/usr/bin/security`: the store is replaced by a stand-in, and the classification of its exit codes is a table test.
 
@@ -630,7 +631,7 @@ Each phase is one or two small draft pull requests.
 3. **Router process, private channel, state**, and `looptender router status`. Still stand-ins.
 4. **The pointer**: write and remove with byte-exact restore, the pointer check, `router on|off`, the uninstall order. Tested in temporary directories only.
 5. **Services** on macOS and Linux. Windows follows the first release.
-6. **Reading a real login.** Claude Code on macOS is built ([as built](#claude-code-on-macos-as-built)); Linux and Windows readers and Codex follow. Before it: V1, V3, V8, V13 and V14 answered; AGENTS.md amended (open question 4); the owner's answers to questions 1 to 4. the per-system store readers, the idle-subscription decision, and the verifications below, run with the owner.
+6. **Reading a real login.** Claude Code on macOS is built ([as built](#claude-code-on-macos-as-built)); Linux and Windows readers and Codex follow. Before it: V1, V3, V8, V13 and V14 answered, AGENTS.md amended (open question 4), and the owner's answers to questions 1 to 4. It holds the per-system store readers, the idle-subscription decision, and the verifications below, run with the owner.
 7. **Surfaces**: doctor, panel, menu, notices, the usage records.
 8. **Per-conversation and per-lane choice**; the #512 hand-off.
 9. **Other providers.**

@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -171,4 +173,93 @@ func TestClaudeAccountRead(t *testing.T) {
 			t.Fatalf("error = %v, want ErrNoAccount", err)
 		}
 	})
+}
+
+func TestFailedReadsAreHeld(t *testing.T) {
+	start := time.Unix(1_900_000_000, 0)
+	cases := []struct {
+		name   string
+		err    error
+		person bool
+	}{
+		{name: "denied", err: ErrDenied, person: true},
+		{name: "prompt", err: ErrPrompt, person: true},
+		{name: "locked", err: ErrLocked},
+		{name: "missing", err: ErrNotFound},
+		{name: "unavailable", err: errors.New("exit 9")},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			now := start
+			reads := 0
+			fail := true
+			r := New(Config{OS: "darwin", Now: func() time.Time { return now }, Backoff: time.Minute,
+				Keychain: func(context.Context, string) ([]byte, error) {
+					reads++
+					if fail {
+						return nil, c.err
+					}
+					return []byte(fmt.Sprintf(`{"claudeAiOauth":{"accessToken":"fictional","expiresAt":%d}}`, now.Add(time.Hour).UnixMilli())), nil
+				},
+				Subscriptions: []Subscription{{ID: "spare", Provider: ProviderClaude, Account: "x"}}})
+			ctx := context.Background()
+			for i := 0; i < 5; i++ {
+				if _, err := r.Login(ctx, "spare"); err == nil {
+					t.Fatal("a held subscription returned a login")
+				}
+			}
+			if reads != 1 {
+				t.Fatalf("reads = %d after five asks, want 1", reads)
+			}
+			st := r.States()["spare"]
+			if st.Person != c.person || (!c.person && !st.Until.Equal(start.Add(time.Minute))) {
+				t.Fatalf("state = %+v", st)
+			}
+			fail = false
+			now = start.Add(2 * time.Minute)
+			_, err := r.Login(ctx, "spare")
+			if c.person {
+				if err == nil || reads != 1 {
+					t.Fatalf("a hold for a person ended by itself: reads=%d err=%v", reads, err)
+				}
+				if n := r.Retry("spare"); n != 1 {
+					t.Fatalf("Retry cleared %d", n)
+				}
+				_, err = r.Login(ctx, "spare")
+			}
+			if err != nil || reads != 2 {
+				t.Fatalf("after the hold: reads=%d err=%v", reads, err)
+			}
+			if st := r.States()["spare"]; st.State != StateReadable || st.Person || !st.Until.IsZero() {
+				t.Fatalf("state after success = %+v", st)
+			}
+		})
+	}
+}
+
+func TestConcurrentReadsAreSingleFlight(t *testing.T) {
+	now := time.Unix(1_900_000_000, 0)
+	var reads atomic.Int32
+	release := make(chan struct{})
+	r := New(Config{OS: "darwin", Now: func() time.Time { return now },
+		Keychain: func(context.Context, string) ([]byte, error) {
+			reads.Add(1)
+			<-release
+			return nil, ErrDenied
+		},
+		Subscriptions: []Subscription{{ID: "spare", Provider: ProviderClaude, Account: "x"}}})
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r.Login(context.Background(), "spare")
+		}()
+	}
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	wg.Wait()
+	if n := reads.Load(); n != 1 {
+		t.Fatalf("eight concurrent asks read the keychain %d times", n)
+	}
 }

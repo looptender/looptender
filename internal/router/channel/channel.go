@@ -27,20 +27,24 @@ type request struct {
 	Op       string         `json:"op"`
 	Ask      *front.Ask     `json:"ask,omitempty"`
 	Outcome  *front.Outcome `json:"outcome,omitempty"`
+	Retry    *string        `json:"retry,omitempty"`
 }
 
 type reply struct {
 	Decision *front.Decision `json:"decision,omitempty"`
 	Status   *Status         `json:"status,omitempty"`
+	Cleared  *int            `json:"cleared,omitempty"`
 	Refused  string          `json:"refused,omitempty"`
 }
 
 type SubscriptionStatus struct {
-	ID    string    `json:"id"`
-	Label string    `json:"label,omitempty"`
-	Dir   string    `json:"dir,omitempty"`
-	Login string    `json:"login"`
-	At    time.Time `json:"at,omitempty"`
+	ID     string    `json:"id"`
+	Label  string    `json:"label,omitempty"`
+	Dir    string    `json:"dir,omitempty"`
+	Login  string    `json:"login"`
+	At     time.Time `json:"at,omitempty"`
+	Until  time.Time `json:"until,omitempty"`
+	Person bool      `json:"person,omitempty"`
 }
 
 type Status struct {
@@ -54,6 +58,10 @@ type Status struct {
 
 type StatusHandler interface {
 	Status() Status
+}
+
+type RetryHandler interface {
+	RetryLogin(subscription string) int
 }
 
 type Handler interface {
@@ -208,6 +216,14 @@ func (s *Server) answer(c *net.UnixConn, h Handler) {
 		}
 	case rq.Op == "report" && rq.Outcome != nil:
 		h.Report(*rq.Outcome)
+	case rq.Op == "retry" && rq.Retry != nil:
+		rh, ok := h.(RetryHandler)
+		if !ok {
+			out.Refused = "request"
+			break
+		}
+		n := rh.RetryLogin(*rq.Retry)
+		out.Cleared = &n
 	case rq.Op == "status":
 		sh, ok := h.(StatusHandler)
 		if !ok {
@@ -331,4 +347,15 @@ func (c *Client) Status(ctx context.Context) (Status, error) {
 		return Status{}, errors.New("the router gave no status")
 	}
 	return *out.Status, nil
+}
+
+func (c *Client) RetryLogin(ctx context.Context, subscription string) (int, error) {
+	out, err := c.exchange(ctx, request{Op: "retry", Retry: &subscription})
+	if err != nil {
+		return 0, err
+	}
+	if out.Cleared == nil {
+		return 0, errors.New("the router did not retry")
+	}
+	return *out.Cleared, nil
 }

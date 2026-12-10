@@ -43,7 +43,7 @@ func (h *routerHandler) Status() channel.Status {
 		if e.Mode == "explicit_directory" {
 			dir = e.Directory
 		}
-		st.Subscriptions = append(st.Subscriptions, channel.SubscriptionStatus{ID: id, Label: e.Label, Dir: dir, Login: s.State, At: s.At})
+		st.Subscriptions = append(st.Subscriptions, channel.SubscriptionStatus{ID: id, Label: e.Label, Dir: dir, Login: s.State, At: s.At, Until: s.Until, Person: s.Person})
 	}
 	if h.pointer != nil {
 		if ps, ok := h.pointer.load(); ok {
@@ -51,6 +51,13 @@ func (h *routerHandler) Status() channel.Status {
 		}
 	}
 	return st
+}
+
+func (h *routerHandler) RetryLogin(subscription string) int {
+	if h.reader == nil {
+		return 0
+	}
+	return h.reader.Retry(subscription)
 }
 
 func buildRouterHandler(routerDir string, cat *accounts.File, home string) *routerHandler {
@@ -192,11 +199,13 @@ func routerStatusFromChannel(ctx context.Context, dir string) (channel.Status, b
 }
 
 type routerSubscriptionOut struct {
-	ID    string    `json:"id"`
-	Label string    `json:"label"`
-	Login string    `json:"login"`
-	At    time.Time `json:"at,omitempty"`
-	Text  string    `json:"text"`
+	ID     string    `json:"id"`
+	Label  string    `json:"label"`
+	Login  string    `json:"login"`
+	At     time.Time `json:"at,omitempty"`
+	Until  time.Time `json:"until,omitempty"`
+	Person bool      `json:"person,omitempty"`
+	Text   string    `json:"text"`
 }
 
 func routerSubscriptionsOut(subs []channel.SubscriptionStatus) []routerSubscriptionOut {
@@ -206,7 +215,14 @@ func routerSubscriptionsOut(subs []channel.SubscriptionStatus) []routerSubscript
 		if label == "" {
 			label = s.ID
 		}
-		out = append(out, routerSubscriptionOut{ID: s.ID, Label: label, Login: s.Login, At: s.At, Text: routerLoginText(s.Login, s.Dir)})
+		text := routerLoginText(s.Login, s.Dir)
+		switch {
+		case s.Person:
+			text += ". Not read again until you run `looptender router retry --account " + shellQuote(label) + "`"
+		case !s.Until.IsZero():
+			text += ". Read again after " + s.Until.Local().Format("15:04") + ", or now with `looptender router retry --account " + shellQuote(label) + "`"
+		}
+		out = append(out, routerSubscriptionOut{ID: s.ID, Label: label, Login: s.Login, At: s.At, Until: s.Until, Person: s.Person, Text: text})
 	}
 	return out
 }

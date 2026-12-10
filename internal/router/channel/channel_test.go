@@ -559,6 +559,13 @@ type statusHandler struct {
 
 func (h *statusHandler) Status() Status { return h.st }
 
+func (h *statusHandler) RetryLogin(sub string) int {
+	if sub == "" || sub == "spare" {
+		return 1
+	}
+	return 0
+}
+
 func TestStatus(t *testing.T) {
 	dir := privateDir(t)
 	want := Status{Subscriptions: []SubscriptionStatus{{ID: "spare", Login: "locked", At: time.Date(2030, 1, 7, 12, 0, 0, 0, time.UTC)}}, Clients: 1, Decisions: 3, Routed: 1}
@@ -566,6 +573,13 @@ func TestStatus(t *testing.T) {
 	got, err := NewClient(dir).Status(context.Background())
 	if err != nil || len(got.Subscriptions) != 1 || got.Subscriptions[0] != want.Subscriptions[0] || got.Decisions != 3 || got.Routed != 1 || got.Clients != 1 {
 		t.Fatalf("Status() = %+v, %v", got, err)
+	}
+
+	if n, err := NewClient(dir).RetryLogin(context.Background(), "spare"); err != nil || n != 1 {
+		t.Fatalf("RetryLogin = %d, %v", n, err)
+	}
+	if n, err := NewClient(dir).RetryLogin(context.Background(), "other"); err != nil || n != 0 {
+		t.Fatalf("RetryLogin(other) = %d, %v", n, err)
 	}
 
 	plain := privateDir(t)

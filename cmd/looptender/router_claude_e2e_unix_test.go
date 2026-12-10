@@ -391,3 +391,61 @@ func TestRouterHomeSubscription(t *testing.T) {
 		}
 	}
 }
+
+func TestRouterDoesNotRereadAFailedKeychainItem(t *testing.T) {
+	cases := []struct {
+		name   string
+		err    error
+		person bool
+	}{
+		{name: "refused", err: login.ErrDenied, person: true},
+		{name: "prompt", err: login.ErrPrompt, person: true},
+		{name: "locked", err: login.ErrLocked},
+		{name: "missing", err: login.ErrNotFound},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			home := claudeSub{id: "0123456789abcdef0123456789abcdef", label: "main", account: "11111111-2222-4333-8444-555555555555", token: "sk-ant-oat01-fictional-main"}
+			spare := claudeSub{id: "fedcba9876543210fedcba9876543210", label: "spare", account: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", token: "sk-ant-oat01-fictional-spare"}
+			h := newClaudeRouterHarness(t, home, spare)
+			home, spare = h.subs[0], h.subs[1]
+			h.keychain.set(spare.dir, nil, c.err)
+			h.up.Script(home.token, limitStep(time.Now().Add(time.Hour)))
+			h.startRouter()
+			_, frontURL := h.startFront("0")
+			baseURL, secret := h.point(frontURL, filepath.Join(home.dir, "settings.json"))
+
+			for i := 0; i < 4; i++ {
+				session := fmt.Sprintf("8888888%d-2222-4333-8444-555555555555", i)
+				if code, _ := sendTurn(t, baseURL, secret, home.token, home.account, session); code != http.StatusTooManyRequests {
+					t.Fatalf("turn %d: %d", i, code)
+				}
+			}
+			h.keychain.mu.Lock()
+			reads := h.keychain.reads
+			h.keychain.mu.Unlock()
+			if reads != 1 {
+				t.Fatalf("the keychain was read %d times over four turns, want 1", reads)
+			}
+			_, stdout, _ := runRouterCLI(t, "status", "--dir", h.routerDir)
+			if !strings.Contains(stdout, "`looptender router retry --account spare`") {
+				t.Fatalf("status does not say how to clear the hold: %q", stdout)
+			}
+			if c.person && !strings.Contains(stdout, "Not read again until you run") {
+				t.Fatalf("status does not say a person must act: %q", stdout)
+			}
+
+			h.keychain.set(spare.dir, claudeItem(spare.token, time.Now().Add(time.Hour)), nil)
+			if code, stdout, stderr := runRouterCLI(t, "retry", "--dir", h.routerDir, "--account", "spare"); code != exitOK || !strings.Contains(stdout, "1 held login") {
+				t.Fatalf("retry: %d %q %q", code, stdout, stderr)
+			}
+			if code, _ := sendTurn(t, baseURL, secret, home.token, home.account, "99999999-2222-4333-8444-555555555555"); code != http.StatusOK {
+				t.Fatalf("turn after retry: %d", code)
+			}
+			if h.up.Served(spare.token) != 1 {
+				t.Fatalf("spare served %d after retry", h.up.Served(spare.token))
+			}
+			runRouterCLI(t, "off", "--dir", h.routerDir)
+		})
+	}
+}
