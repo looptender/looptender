@@ -42,6 +42,8 @@ var studioGroupLabels = map[string]string{
 	studioGroupHandedOff: "Handed off",
 }
 
+var studioLaneNeedsPerson = map[string]bool{"error": true, "unknown": true, "no_handoff": true, "failed": true}
+
 var studioGroupOrder = map[string]int{studioGroupLive: 0, studioGroupPaused: 1, studioGroupHandedOff: 2}
 
 var (
@@ -252,7 +254,7 @@ func buildStudioWork(r dockReport, native studioNativeLanes) studioWork {
 				item.Omitted++
 				return
 			}
-			lane.Quiet = studioQuiet(lane.LastAt, now)
+			lane.Quiet = studioQuiet(lane.LastAt, now) && (lane.Stale || !studioLaneNeedsPerson[lane.State])
 			item.Lanes = append(item.Lanes, lane)
 		}
 		for _, ln := range native.byLoop[l.Key] {

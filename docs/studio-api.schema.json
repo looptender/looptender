@@ -1396,7 +1396,7 @@
         },
         "quiet": {
           "type": "boolean",
-          "description": "lastAt is older than work.quietAfterSeconds."
+          "description": "lastAt is older than work.quietAfterSeconds; never set on a lane from a current list whose state needs a person (error, unknown, no_handoff or failed)."
         },
         "reason": {
           "type": "string",

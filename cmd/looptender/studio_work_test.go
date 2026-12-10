@@ -227,7 +227,10 @@ func TestStudioWorkOrdersByRecencyAndMarksQuietAndStaleLanes(t *testing.T) {
 			Children: dockChildren{CheckedAt: at(time.Minute)},
 			Lanes:    dockLanes{Availability: "current", Lanes: []dockLane{{Number: 1, State: "working", Phrase: "Working"}}}},
 	}, NeedsYou: []dockNeed{{Key: "l000000000009"}}}
-	work := buildStudioWork(report, studioNativeLanes{read: true})
+	settled := dockNow.Add(-30 * time.Hour)
+	work := buildStudioWork(report, studioNativeLanes{read: true, byLoop: map[string][]nativelane.Lane{"l000000000007": {
+		{ID: "flaky-test", State: nativelane.Errored, ErrorClass: "auth", SpawnedAt: dockNow.Add(-31 * time.Hour), SettledAt: &settled},
+	}}})
 	if work.QuietAfterSeconds != 86400 {
 		t.Errorf("quietAfterSeconds=%d", work.QuietAfterSeconds)
 	}
@@ -259,7 +262,10 @@ func TestStudioWorkOrdersByRecencyAndMarksQuietAndStaleLanes(t *testing.T) {
 		!strings.Contains(paused.Reason, "before this loop was held") {
 		t.Errorf("stale lane: %+v", paused)
 	}
-	current := work.Items[2].Lanes[0]
+	if failed := work.Items[2].Lanes[0]; failed.Quiet || failed.State != nativelane.Errored {
+		t.Errorf("a failed lane on a current list is quiet: %+v", failed)
+	}
+	current := work.Items[2].Lanes[1]
 	if current.Stale || current.Quiet || current.LastBasis != "listed" || current.Reason != "" {
 		t.Errorf("current lane: %+v", current)
 	}
