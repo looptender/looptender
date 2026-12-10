@@ -27,8 +27,12 @@ type contextHandoff struct {
 	ReadingAt       *time.Time `json:"readingAt,omitempty"`
 	ProposedAt      *time.Time `json:"proposedAt,omitempty"`
 	BeyondWindow    bool       `json:"beyondWindow,omitempty"`
+	Host            string     `json:"host,omitempty"`
+	HostCompaction  string     `json:"hostCompaction,omitempty"`
 	Text            string     `json:"text"`
 }
+
+var hostCompaction = contextwindow.HostCompaction
 
 const contextHandoffNote = "status only: looptender starts, sends, moves and holds nothing because of it"
 
@@ -39,6 +43,7 @@ func contextHandoffOf(cfg *config.Config, st state.File, now time.Time) contextH
 		estimated := r.Latest.Estimated
 		in.Reading = &contextwindow.Reading{UsedTokens: r.Latest.UsedTokens, WindowTokens: r.Latest.WindowTokens, Estimated: &estimated, At: r.Latest.At,
 			Malformed: r.Version != state.ContextVersion}
+		in.Host, in.Compaction = r.Latest.Provider, hostCompaction(r.Latest.Provider)
 		if h := r.HandoffProposed; h != nil {
 			in.Crossing = &contextwindow.Crossing{Threshold: h.Threshold, UsedTokens: h.UsedTokens, At: h.At}
 		}
@@ -52,6 +57,7 @@ func contextHandoffOf(cfg *config.Config, st state.File, now time.Time) contextH
 	out.ThresholdTokens, out.RearmAtTokens, out.BeyondWindow = p.Threshold, p.RearmBelow, p.BeyondWindow
 	if !p.ReadingAt.IsZero() {
 		at := p.ReadingAt.UTC()
+		out.Host, out.HostCompaction = p.Host, p.Compaction
 		out.UsedTokens, out.WindowTokens, out.Estimated, out.ReadingAt = p.UsedTokens, p.Window, p.Estimated, &at
 	}
 	if p.Crossing != nil {

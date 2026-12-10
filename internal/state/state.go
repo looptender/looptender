@@ -413,6 +413,7 @@ type ContextReading struct {
 	WindowTokens int64     `json:"windowTokens"`
 	Estimated    bool      `json:"estimated"`
 	At           time.Time `json:"at"`
+	Provider     string    `json:"provider,omitempty"`
 }
 
 type ContextDay struct {

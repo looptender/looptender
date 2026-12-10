@@ -45,10 +45,10 @@ func TestContextHandoffOnlyWithTheKey(t *testing.T) {
 		t.Fatalf("%v: %s", err, out)
 	}
 	h := w.ContextHandoff
-	if !h.Propose || h.Reason != "propose_handoff" || h.Estimated == nil || !*h.Estimated || h.UsedTokens != 48_000 || h.ThresholdTokens != 40_000 {
+	if h.Propose || h.Reason != "host_compaction_unknown" || h.HostCompaction != "unknown" || h.Host != "" || h.Estimated == nil || !*h.Estimated || h.UsedTokens != 48_000 || h.ThresholdTokens != 40_000 {
 		t.Fatalf("contextHandoff %+v", h)
 	}
-	if _, text, _ := f.run("status"); !strings.Contains(text, "context handoff: propose a handoff: about 48,000 of 200,000 tokens used (estimated by BB, ") {
+	if _, text, _ := f.run("status"); !strings.Contains(text, "context handoff: no proposal: this target's host, which BB did not name, is not known to lack automatic compaction") {
 		t.Fatalf("status with the key:\n%s", text)
 	}
 }
@@ -61,17 +61,18 @@ func TestContextHandoffCheckAndStatusAgree(t *testing.T) {
 	}
 	write(t, f.cfg, string(cfg)+"  context_window:\n    propose_handoff_at_tokens: 40000\n", 0o600)
 	f.run("enable")
+	write(t, filepath.Join(f.bbDir, "thr_primary.show"), `{"thread":{"status":"idle","providerId":"claude-code"}}`, 0o600)
 	write(t, filepath.Join(f.bbDir, "thr_primary.context"), `{"usage":{"estimated":true,"modelContextWindow":200000,"usedTokens":48000}}`, 0o600)
 	if v := f.tick(); v["action"] != "wake" {
 		t.Fatalf("wake: %v", v)
 	}
-	st, err := state.Load(filepath.Join(f.dir, "state"))
-	if err != nil || st.Context == nil || st.Context.HandoffProposed == nil {
-		t.Fatalf("no crossing recorded: %v %+v", err, st.Context)
+	dir := filepath.Join(f.dir, "state")
+	st, err := state.Load(dir)
+	if err != nil || st.Context == nil || st.Context.Latest.Provider != "claude-code" || st.Context.Latest.UsedTokens != 48_000 {
+		t.Fatalf("reading %v %+v", err, st.Context)
 	}
-	h := st.Context.HandoffProposed
-	if h.Threshold != 40_000 || h.UsedTokens != 48_000 || !h.At.Equal(st.Context.Latest.At) {
-		t.Fatalf("crossing %+v, latest %+v", h, st.Context.Latest)
+	if st.Context.HandoffProposed != nil {
+		t.Fatalf("a crossing recorded on a host that compacts on its own: %+v", st.Context.HandoffProposed)
 	}
 	handoff := func() *contextHandoff {
 		t.Helper()
@@ -84,15 +85,18 @@ func TestContextHandoffCheckAndStatusAgree(t *testing.T) {
 		}
 		return w.ContextHandoff
 	}
-	if c := handoff(); !c.Propose || c.Reason != "propose_handoff" || c.ProposedAt == nil || !c.ProposedAt.Equal(h.At) || !c.ReadingAt.Equal(h.At) {
-		t.Fatalf("status after the recording check: %+v", c)
+	if c := handoff(); c.Propose || c.Rule != "host" || c.Reason != "host_compacts" || c.Host != "claude-code" || c.HostCompaction != "yes" || c.ProposedAt != nil {
+		t.Fatalf("status after the check: %+v", c)
 	}
-	h.At = h.At.Add(-time.Minute)
-	st.Context.Latest.UsedTokens = 52_000
-	if err := state.Save(filepath.Join(f.dir, "state"), st); err != nil {
+	st.Context.HandoffProposed = &state.ContextHandoff{Threshold: 40_000, UsedTokens: 45_000, At: st.Context.Latest.At.Add(-time.Minute)}
+	if err := state.Save(dir, st); err != nil {
 		t.Fatal(err)
 	}
-	if c := handoff(); c.Propose || c.Reason != "already_proposed" || c.ProposedAt == nil || !c.ProposedAt.Equal(h.At) {
-		t.Fatalf("status after a later reading: %+v", c)
+	if c := handoff(); c.Propose || c.Reason != "host_compacts" || c.ProposedAt != nil {
+		t.Fatalf("status with an earlier build's crossing: %+v", c)
+	}
+	f.tick()
+	if st, err = state.Load(dir); err != nil || st.Context == nil || st.Context.HandoffProposed != nil {
+		t.Fatalf("the next check kept an earlier build's crossing: %v %+v", err, st.Context)
 	}
 }

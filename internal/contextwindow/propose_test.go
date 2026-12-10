@@ -42,6 +42,7 @@ func TestPropose(t *testing.T) {
 		crossing  *Crossing
 		textHas   string
 		textLacks string
+		asGiven   bool
 	}{
 		{name: "key unset", in: ProposeInput{Supported: true, Reading: reported(900_000, 1_000_000), Crossing: held},
 			rule: ProposeRuleConfiguration, reason: NotConfigured, textHas: "not configured"},
@@ -89,11 +90,33 @@ func TestPropose(t *testing.T) {
 			rule: ProposeRuleThreshold, reason: BelowThreshold},
 		{name: "another threshold's crossing is dropped", in: ProposeInput{Threshold: tokens(400_000), Supported: true, Reading: reported(410_000, 1_000_000), Crossing: held},
 			propose: true, rule: ProposeRulePropose, reason: ProposeHandoff, crossing: &Crossing{Threshold: 400_000, UsedTokens: 410_000, At: proposeNow.Add(-time.Minute)}},
+		{name: "host compacts on its own", in: ProposeInput{Threshold: tokens(350_000), Supported: true, Reading: reported(360_000, 1_000_000), Crossing: held,
+			Host: "claude-code", Compaction: CompactionYes}, asGiven: true,
+			rule: ProposeRuleHost, reason: HostCompacts, textHas: "no proposal: this target's host (claude-code) compacts its context on its own, so context size is not a handoff reason (360,000 of 1,000,000 tokens used"},
+		{name: "host compacts, below the threshold", in: ProposeInput{Threshold: tokens(350_000), Supported: true, Reading: reported(100_000, 1_000_000),
+			Host: "claude-code", Compaction: CompactionYes}, asGiven: true,
+			rule: ProposeRuleHost, reason: HostCompacts},
+		{name: "host compaction unknown", in: ProposeInput{Threshold: tokens(350_000), Supported: true, Reading: reported(360_000, 1_000_000), Crossing: held,
+			Host: "example-agent", Compaction: CompactionUnknown}, asGiven: true,
+			rule: ProposeRuleHost, reason: HostCompactionUnknown, textHas: "this target's host (example-agent) is not known to lack automatic compaction"},
+		{name: "host not named", in: ProposeInput{Threshold: tokens(350_000), Supported: true, Reading: reported(360_000, 1_000_000)}, asGiven: true,
+			rule: ProposeRuleHost, reason: HostCompactionUnknown, textHas: "this target's host, which BB did not name, is not known"},
+		{name: "unrecognised compaction value", in: ProposeInput{Threshold: tokens(350_000), Supported: true, Reading: reported(360_000, 1_000_000),
+			Host: "example-agent", Compaction: "sometimes"}, asGiven: true,
+			rule: ProposeRuleHost, reason: HostCompactionUnknown},
+		{name: "host without automatic compaction proposes", in: ProposeInput{Threshold: tokens(350_000), Supported: true, Reading: reported(360_000, 1_000_000),
+			Host: "example-agent", Compaction: CompactionNo}, asGiven: true,
+			propose: true, rule: ProposeRulePropose, reason: ProposeHandoff, crossing: &Crossing{Threshold: 350_000, UsedTokens: 360_000, At: proposeNow.Add(-time.Minute)}},
+		{name: "host compacts, stale reading", in: ProposeInput{Threshold: tokens(350_000), Supported: true, Reading: stale, Compaction: CompactionYes}, asGiven: true,
+			rule: ProposeRuleHost, reason: HostCompacts},
 		{name: "beyond the window", in: ProposeInput{Threshold: tokens(350_000), Supported: true, Reading: reported(100_000, 200_000)},
 			rule: ProposeRuleThreshold, reason: BelowThreshold, textHas: "will never be reached"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			c.in.Now = proposeNow
+			if !c.asGiven {
+				c.in.Compaction = CompactionNo
+			}
 			p := Propose(c.in)
 			if p.Propose != c.propose || p.Rule != c.rule || p.Reason != c.reason {
 				t.Fatalf("got propose=%v %s/%s, want %v %s/%s", p.Propose, p.Rule, p.Reason, c.propose, c.rule, c.reason)
@@ -118,13 +141,21 @@ func TestProposeOncePerCrossing(t *testing.T) {
 	for i, used := range []int64{300_000, 350_000, 380_000, 340_000, 315_001, 360_000, 314_999, 352_000, 390_000} {
 		r := reported(used, 1_000_000)
 		r.At = proposeNow.Add(time.Duration(i-20) * time.Minute)
-		p := Propose(ProposeInput{Now: proposeNow, Threshold: tokens(350_000), Supported: true, Reading: r, Crossing: crossing})
+		p := Propose(ProposeInput{Now: proposeNow, Threshold: tokens(350_000), Supported: true, Reading: r, Crossing: crossing, Compaction: CompactionNo})
 		crossing = p.Crossing
 		got = append(got, p.Propose)
 	}
 	want := []bool{false, true, false, false, false, false, false, true, false}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("proposed %v, want %v", got, want)
+	}
+}
+
+func TestHostCompaction(t *testing.T) {
+	for host, want := range map[string]string{"claude-code": CompactionYes, "": CompactionUnknown, "example-agent": CompactionUnknown, "Claude-Code": CompactionUnknown} {
+		if got := HostCompaction(host); got != want {
+			t.Errorf("HostCompaction(%q) = %q, want %q", host, got, want)
+		}
 	}
 }
 
