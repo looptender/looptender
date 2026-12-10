@@ -107,6 +107,7 @@ var usageDefaultIdleText = map[string]string{
 	usageDefaultUnsupported:    "Keep usage updated: no model-free usage read for this provider here",
 	usageDefaultNeedsReview:    "Usage updates not running: this selection needs review",
 	usageDefaultUnverifiable:   "Usage updates not running: the selected program or directory could not be verified",
+	usageDefaultNoProgram:      "Usage updates not running: the selected program no longer exists. Select the current one with looptender accounts update; updates then start on their own",
 	accounts.StatusNotSignedIn: "Usage updates not running: not signed in",
 	accounts.StatusNotChecked:  "Usage updates not running: check this account once to turn them on",
 	accounts.StatusCheckFailed: "Usage updates not running: the last sign-in check failed",
@@ -125,6 +126,7 @@ var usageDefaultPausedWhy = map[string]string{
 	usageDefaultDeviceOff:      "default updates are off for this device",
 	usageDefaultNeedsReview:    "the selection needs review",
 	usageDefaultUnverifiable:   "the selected program or directory could not be verified",
+	usageDefaultNoProgram:      "the selected program no longer exists",
 	accounts.StatusNotSignedIn: "it is not signed in",
 	accounts.StatusNotChecked:  "its sign-in has not been checked",
 	accounts.StatusCheckFailed: "the last sign-in check failed",
@@ -137,7 +139,7 @@ var usageDefaultPausedWhy = map[string]string{
 
 func usageDefaultPausedHeals(reason string) bool {
 	switch reason {
-	case usageDefaultNeedsReview, usageDefaultUnverifiable, accounts.StatusNotSignedIn, accounts.StatusNotChecked, accounts.StatusCheckFailed:
+	case usageDefaultNeedsReview, usageDefaultUnverifiable, usageDefaultNoProgram, accounts.StatusNotSignedIn, accounts.StatusNotChecked, accounts.StatusCheckFailed:
 		return true
 	}
 	return false

@@ -25,6 +25,7 @@ const (
 	usageDefaultOptIn         = "opt_in_provider"
 	usageDefaultNeedsReview   = "needs_review"
 	usageDefaultUnverifiable  = "selection_unverifiable"
+	usageDefaultNoProgram     = "program_missing"
 	usageDefaultByPerson      = "granted_by_person"
 	usageDefaultAlready       = "already_granted"
 	usageDefaultStoppedReason = "stopped_after_failures"
@@ -46,6 +47,7 @@ type usageDefaultCandidate struct {
 	Stopped        bool
 	RetryDue       bool
 	Reader         string
+	ProgramMissing bool
 }
 
 func usageDefaultGrant(deviceOff bool, c usageDefaultCandidate) (bool, string) {
@@ -61,6 +63,8 @@ func usageDefaultGrant(deviceOff bool, c usageDefaultCandidate) (bool, string) {
 		return false, usageDefaultUnsupported
 	case !c.ByDefault:
 		return false, usageDefaultOptIn
+	case c.ProgramMissing:
+		return false, usageDefaultNoProgram
 	case !c.Bound || c.Status == accounts.StatusNeedsReview:
 		return false, usageDefaultNeedsReview
 	case !c.SignInOptional && c.Status != accounts.StatusSignedIn:
@@ -177,6 +181,7 @@ func accountUsageDefaultCandidates(dir string, env []string, at time.Time) (ids 
 		} else if _, bound := accounts.Bound(catalog, entryOf(catalog, card.ID), env); bound {
 			c.Bound = true
 		}
+		c.ProgramMissing = accounts.ProgramMissing(entryOf(catalog, card.ID))
 		for _, p := range polling.Entries {
 			if p.ID != card.ID {
 				continue
