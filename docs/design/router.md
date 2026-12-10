@@ -567,9 +567,9 @@ Codex fits the same shape, and more easily than Claude Code: it keeps its own si
 - X1: the ChatGPT bearer and account id are really sent to a custom base URL. **Holds.**
 - X2: whether a custom base URL still uses the WebSocket form of the request, which the front does not forward. **Settled:** a custom provider entry sends a POST.
 - X3: which other calls (usage, sign-in refresh) go to other hosts and so never pass the front. **Answered:** only the model request and `/models` reach the base URL.
-- X4: the provider accepts a request whose bearer and `chatgpt-account-id` were both changed to another subscription's. Needs real requests.
-- X5: what a switch costs: whether the prompt cache key is per account. Needs real requests.
-- X6: the exact header names and the limit answer, against a real response. Needs real requests; the client's side holds against a stand-in.
+- X4: the provider accepts a request whose bearer and `chatgpt-account-id` were both changed to another subscription's. Not answered by the first live check (2026-12-11): the one routed request was most likely refused or at that login's limit and was served on the session's own login.
+- X5: what a switch costs: whether the prompt cache key is per account. Not answered by the first live check.
+- X6: the exact header names and the limit answer, against a real response. The header forms are answered by the first live check; the limit answer has not been seen from the provider. The client's side holds against a stand-in.
 - X7: that reading `auth.json` or the keyring from another program works without a prompt. **Holds for `auth.json`**; the keyring is not read.
 
 #### Codex, as built
@@ -591,7 +591,7 @@ Codex trusts an extra certificate only from its launch environment (`CODEX_CA_CE
 - **Keeping the built-in behaviour.** Codex decides that a provider is OpenAI's by its `name`, and only then compresses the request body and sends `x-codex-routing-hint` [source, observed]. The entry is therefore named `OpenAI`, and repeats the built-in provider's `supports_standalone_web_search`, `include_internal_metadata` and the organisation and project headers. Against the stand-in, the model request then carried the same headers as one on the built-in provider, except `version`, and was sent as a POST where the built-in provider asks for a WebSocket first. The address deliberately does not end in `/backend-api/codex`: with that ending Codex first asks `chatgpt.com` directly where to route the workspace [observed], which could send requests past the front.
 - **What the front cannot read.** The model request's body is compressed, so the front does not learn the model from it, and the router decides for Codex without one. A model a subscription cannot serve is therefore not skipped ahead of time (R19 applies only after the provider's answer).
 - **Off.** `router off` first rewrites the profile to the provider's own address with the secret removed and rotated, then deletes the file. A profile someone changed since it was written is left as it is and named.
-- **Still to verify with the owner:** X4 to X6 (at most four real requests between two Codex logins of different accounts), and whether a running Codex session reads its profile again.
+- **Still to verify:** X4 and X5, which a first live check on 2026-12-11 did not answer (see [Codex against the provider](#codex-against-the-provider-2026-12-11)); the limit answer of X6; and whether a running Codex session reads its profile again.
 
 ### Antigravity
 
@@ -748,9 +748,31 @@ Codex CLI 0.173.0, `codex exec` sessions in a Codex home made for the test, hold
 | Certificate | **Holds from the launch environment** | With `CODEX_CA_CERTIFICATE` naming the front's kind of leaf certificate, an `https` base URL on loopback worked; without it the handshake failed, no request was sent, and the client kept reconnecting. `config.toml` offers no such setting. |
 | Profile | **Holds** | With `-p looptender`, `$CODEX_HOME/looptender.config.toml` layered over a `config.toml` that names no provider sent the session to the stand-in over `https` with `CODEX_CA_CERTIFICATE` set. Without `-p`, nothing reached the stand-in. |
 | Provider name | **Observed** | An entry named `OpenAI` made the request compressed and carry `x-codex-routing-hint`, as on the built-in provider; any other name sent neither. With a base URL ending in `/backend-api/codex`, Codex asked `chatgpt.com` for workspace routing first and, refused, failed the turn. |
-| X4, X5, X6 | Not run | They need real requests with a second account's login. |
+| X4, X5, X6 | See below | Three real requests, 2026-12-11. |
 
-**Still unverified:** how long a prompt cache lives; a session that gains the trust entry while running, and the trust entry in a settings file; a session pointed at the provider's own address by the setting; interactive sessions; other Claude Code builds; a job with nobody at the screen reading a login (V8); whether the official tool can refresh an idle login without a model request (V7); whether a cache follows a conversation across accounts (V9); the forms of the limit header values (V10); the paths an interactive session asks for (V16); everything about routed Codex requests (X4 to X6), the forms of Codex's limit header values, whether a running Codex session reads `config.toml` again, and Codex's paths for voice and other WebSocket calls, which the front does not forward; and what the provider does with routed traffic over time.
+**Still unverified:** how long a prompt cache lives; a session that gains the trust entry while running, and the trust entry in a settings file; a session pointed at the provider's own address by the setting; interactive sessions; other Claude Code builds; a job with nobody at the screen reading a login (V8); whether the official tool can refresh an idle login without a model request (V7); whether a cache follows a conversation across accounts (V9); the forms of the limit header values (V10); the paths an interactive session asks for (V16); whether the provider accepts a routed Codex request (X4) and whether a cache follows it (X5), Codex's limit answer from the provider (X6), whether a running Codex session reads `config.toml` again, and Codex's paths for voice and other WebSocket calls, which the front does not forward; and what the provider does with routed traffic over time.
+
+### Codex against the provider (2026-12-11)
+
+The owner allowed at most four real requests between two Codex logins of different accounts and different plans, stopping at the first rejection, warning or unexpected answer. The front and the router ran from this branch's build on loopback with a router directory, catalog and pointer record made for the check; neither login's `config.toml` or `auth.json` was written, and no profile was written into either home. A small client read the first login's `auth.json` into memory, replayed the request body captured from the stand-in (the one-word prompt, sent uncompressed) to the front's `https` address with the client secret, and printed only the status, the `x-codex-*` rate headers, the names of the other `x-codex-*` headers, the error type of a refusal, whether the stream completed and whether the provider reported any cached input. The router's order put the second login first, so a new conversation from the first login's session would be placed on it.
+
+| # | Request | What was seen |
+|---|---|---|
+| 1 | Client secret, new conversation | 200, completed. The router counted the decision as routed to the second login, but the rate headers matched those of request 3, which carried the first login's plan type. |
+| 2 | No client secret, the same conversation | 200, completed, passed through on the first login. |
+| 3 | Client secret, new conversation | 200, completed, plan type of the first login. The router did not route it, although its order put the second login first. |
+
+Three requests were sent; the fourth was not. Request 3 was sent before the result of request 1 had been understood.
+
+**What happened to request 1.** Replaying the same three requests at a stand-in, with made-up logins whose account ids have the same form, routed requests 1 and 3 to the second login. Against the provider, request 3 stayed on the first login, so after request 1 the router had stopped offering the second login, and the answers that reached the client all came from the first login. The front missed no decisions. The only answers to a borrowed login that the front retries on the session's own login without showing the client anything are a 401 and a 429 with `usage_limit_reached`. Request 1 was therefore most likely refused on the second login, with a 401 or as that login's usage limit, and then served on the first login. Which of the two it was was not recorded, because the front tells the router and nobody else.
+
+| # | Result |
+|---|---|
+| X4 | **Not answered.** The one request routed to the second login was most likely refused or answered at that login's limit, and was served on the session's own login instead, which is the designed fall back. Whether the provider accepts a bearer and `chatgpt-account-id` from another account remains open. Until it is answered, a routed Codex request may well be served on the session's own login. |
+| X5 | **Not answered.** All three answers came from one account. Each reported cached input, the first included, under a prompt cache key that account had not used before, so part of a prompt is cached without that key. |
+| X6 | **Header forms answered; limit answer not seen.** The rate headers are `x-codex-primary-used-percent` (an integer, `0`), `x-codex-primary-window-minutes` (`10080`), `x-codex-primary-reset-at` (Unix seconds), `x-codex-primary-reset-after-seconds`, and the same four for `secondary`, where the window was `0`, the reset time empty and the percentage `0`: that plan had one weekly window and no five-hour window. Also present: `x-codex-active-limit`, `x-codex-primary-over-secondary-limit-percent`, `x-codex-credits-unlimited`, `x-codex-credits-balance`, `x-codex-credits-has-credits`, `x-codex-plan-type`, `x-codex-safety-buffering-enabled`, `x-codex-safety-buffering-faster-model` and `x-codex-turn-state`. The router reads the weekly window and skips the empty one. No 429 reached the client. |
+
+**What the check showed about the router.** A subscription the router has stopped offering after a 401 or a limit still shows in `router status` as "login readable, can take requests", and nothing records which login served a routed request or why a borrowed login was refused. A person cannot tell from the router's own output that routing is not taking place. Before X4 is asked again, the status should show such a hold, and the check should read which login answered from the router rather than from the answer's headers.
 
 ### BB's Claude threads against stand-ins (2026-12-10)
 
