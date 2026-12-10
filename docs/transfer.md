@@ -142,6 +142,18 @@ Goal identity/history, send accounting, no-progress accounting and report/incide
 
 After a successful move, inspect status and diagnostics from the destination or terminal. Only an explicit `resume` clears the holds, using the existing control semantics. The destination is then the loop's target, so it cannot run that `resume` itself: a person runs it from an ordinary terminal or the panel ([why](operations.md#the-supervised-session-cannot-clear-its-own-hold)); `enable` is separately needed if the loop was disabled. Do not resume work that still requires a person or was already complete.
 
+Apply (and a `recover` that finishes one) ends by listing the takeover steps looptender leaves to the agent or person, as reminders only. `--json` carries them as `remainingSteps`, each with `step`, `text`, an optional `command` with `<config>` and other placeholders to fill in, and `needsPerson` on the one that needs a person's OK:
+
+| `step` | Reminder |
+| --- | --- |
+| `start_supervisor` | Start the supervisor from the destination thread: `looptender start --background -c <config>`. Starting clears no hold. If the old owner's supervisor is still on its way out, start waits briefly for it ([details](operations.md#a-start-right-after-a-transfer)). |
+| `rename_thread` | Rename the destination thread to say what the work is ([names](glossary.md#names)). |
+| `update_current_record` | Update the project's Current record so it names the destination thread. |
+| `lanes` | Re-parent or replace stalled lanes: apply moves only the source's live direct children, within its cap ([below](#child-threads-move-with-the-loop)), so check for lanes it left or that are blocked, and preview replacements with `looptender transfer replace-children -c <config> --dry-run` first. |
+| `retire_predecessor` | Copy what the predecessor still holds, then archive it only with a person's OK. |
+
+Apart from the child move described below, looptender does none of these itself: it does not start a supervisor, rename, archive, message or create a thread here. The list is the same for every apply; it does not check which steps were already done.
+
 <a id="explicit-provider-change-unreleased-source"></a>
 
 ## Explicit provider change
