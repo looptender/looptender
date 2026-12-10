@@ -854,3 +854,128 @@ func writeRouterServiceReport(e env, rep routerServiceReport, asJSON bool, code 
 	}
 	return code
 }
+
+const (
+	routerFixInstall = "install"
+	routerFixRepair  = "repair"
+	routerFixWait    = 20 * time.Second
+)
+
+var routerSwitchingHost = localRouterServiceHost
+
+type routerServiceFix struct {
+	need   string
+	record routerServiceRecord
+}
+
+func (f routerServiceFix) key() string {
+	if f.need == "" {
+		return ""
+	}
+	return "\x00service\x00" + f.record.Executable + "\x00" + strconv.Itoa(f.record.Port)
+}
+
+func routerServiceFixFor(ctx context.Context, h routerServiceHost, routerDir, accountsDir string, probe bool) (routerServiceFix, bool) {
+	if (h.platform != "darwin" && h.platform != "linux") || h.uid < 0 || h.home == "" || h.executable == "" {
+		return routerServiceFix{}, false
+	}
+	dir, err := canonicalFuturePath(routerDir)
+	if err != nil {
+		return routerServiceFix{}, false
+	}
+	rec, recorded, err := readRouterServiceRecord(dir)
+	if err != nil {
+		return routerServiceFix{}, false
+	}
+	port := rec.Port
+	if port <= 0 {
+		port = routerDefaultPort(h.uid)
+	}
+	accDir := rec.AccountsDir
+	if accDir == "" && accountsDir != "" {
+		if accDir, err = canonicalFuturePath(accountsDir); err != nil {
+			return routerServiceFix{}, false
+		}
+	}
+	want, err := newRouterServiceRecord(h, dir, accDir, port, rec.Upstream, rec.TLS)
+	if err != nil {
+		return routerServiceFix{}, false
+	}
+	fix := routerServiceFix{record: want}
+	switch {
+	case !recorded:
+		fix.need = routerFixInstall
+	case rec.Port <= 0 || rec.Executable != h.executable || validateRouterServiceRecord(h, dir, rec) != nil:
+		fix.need = routerFixRepair
+	case probe && !routerServiceAnswers(ctx, h, rec):
+		fix.need = routerFixRepair
+	default:
+		fix.record = rec
+	}
+	return fix, true
+}
+
+func routerServiceAnswers(ctx context.Context, h routerServiceHost, rec routerServiceRecord) bool {
+	qctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if routerServiceRegistration(qctx, h, rec, rec.CoreLabel, rec.CoreDefinition) != "loaded" ||
+		routerServiceRegistration(qctx, h, rec, rec.FrontLabel, rec.FrontDefinition) != "loaded" {
+		return false
+	}
+	if _, err := channel.CheckDirectory(rec.Dir); err != nil {
+		return false
+	}
+	c, err := net.DialTimeout("unix", filepath.Join(rec.Dir, channel.SocketName), 200*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	_ = c.Close()
+	scheme := "http"
+	if rec.TLS {
+		scheme = "https"
+	}
+	return routerFrontAnswers(ctx, fmt.Sprintf("%s://127.0.0.1:%d", scheme, rec.Port), filepath.Join(rec.Dir, routerFrontCertName))
+}
+
+func routerServiceApplyFix(ctx context.Context, h routerServiceHost, fix routerServiceFix) string {
+	rec := fix.record
+	args := []string{"install", "--dir", rec.Dir, "--port", strconv.Itoa(rec.Port)}
+	if rec.AccountsDir != "" {
+		args = append(args, "--accounts", rec.AccountsDir)
+	}
+	if rec.Upstream != "" {
+		args = append(args, "--upstream", rec.Upstream)
+	}
+	if rec.TLS {
+		args = append(args, "--tls")
+	}
+	var out, errOut bytes.Buffer
+	if routerServiceCommand(env{ctx: ctx, stdout: &out, stderr: &errOut}, args, h) != exitOK {
+		msg := strings.TrimPrefix(strings.TrimSpace(errOut.String()), "router service: ")
+		if msg == "" {
+			msg = "the service manager refused it"
+		}
+		return msg
+	}
+	deadline := time.Now().Add(routerFixWait)
+	for {
+		if routerServiceAnswers(ctx, h, rec) {
+			return ""
+		}
+		if time.Now().After(deadline) {
+			return "it is registered but has not answered yet"
+		}
+		select {
+		case <-ctx.Done():
+			return "it is registered but has not answered yet"
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+}
+
+func (h routerServiceHost) managerWords() string {
+	if h.backend() == "systemd" {
+		return "systemd user services"
+	}
+	return "launchd jobs"
+}

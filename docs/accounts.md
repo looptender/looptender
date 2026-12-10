@@ -413,6 +413,16 @@ warning above):
       --selection explicit_directory --account-dir /private/example/claude-personal \
       --cli /usr/local/bin/claude --workdir /projects/example --json
 
+**Switching between them at a limit.** With two or more Claude Code
+subscriptions connected, the "Switch subscriptions at a limit" switch on
+Studio's Accounts page lets a session at its limit continue on the next one
+with room. The first time it is turned on, the same reviewed step installs the
+router's background service (two launchd jobs on macOS, two systemd user
+services on Linux) and then points `~/.claude/settings.json` at it; no
+terminal is needed. Only a person can turn it on, from Studio opened outside
+BB. Turning it off leaves the service installed and idle. See
+[turning it on](design/router.md#turning-it-on-as-built).
+
 **Several Codex accounts.** Use a separate CODEX_HOME for each account and add
 one explicit_directory entry per home, in the same way. Codex keeps its
 credentials under that home ([fallbacks](fallbacks.md)), so separate homes are

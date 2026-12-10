@@ -514,7 +514,7 @@ func (c *panelChanges) prepareStudioAccount(session string, req studioAccountAct
 			return c.studioNonPersonRefused(session, "Only a person can turn subscription switching on or off. Nothing was changed.")
 		}
 		want := *req.Enabled
-		plan, outcome, refusal, key := routerSwitchingPrepare(c.readerContext(), c.reader.routerDir, want)
+		plan, outcome, refusal, key := routerSwitchingPrepare(c.readerContext(), c.reader.routerDir, c.reader.accountsDir, want)
 		if refusal != "" {
 			return panelChangeReply{Result: &panelResult{Outcome: outcome, Text: refusal}}
 		}
@@ -681,7 +681,7 @@ func (c *panelChanges) confirmStudioAccount(session, action, value string) panel
 		if !person {
 			return c.studioNonPersonRefused(session, "Only a person can turn subscription switching on or off. Nothing was changed.")
 		}
-		text, outcome := routerSwitchingApply(c.readerContext(), c.reader.routerDir, review.switchingOn, review.switchingKey)
+		text, outcome := routerSwitchingApply(c.readerContext(), c.reader.routerDir, c.reader.accountsDir, review.switchingOn, review.switchingKey)
 		c.reader.forget()
 		return panelChangeReply{Result: &panelResult{Outcome: outcome, Text: text, Retry: outcome == "review_again"}}
 	case studioActionDefaultRouteOrder:

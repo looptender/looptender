@@ -157,7 +157,7 @@ Everything else is unchanged: two processes, streams held by the front, the rout
 To a person this is one switch: **switch subscriptions at a limit, on or off**. It is off until turned on.
 
 - **On:** `looptender router on`. **Off:** `looptender router off`. The same switch is on Studio's Accounts page; the menu follows.
-- **What "on" needs first:** at least two connected subscriptions of one provider ([Connecting a subscription](#connecting-a-subscription)), and the background service. If either is missing, `router on` says which and the one command for it, and changes nothing.
+- **What "on" needs first:** at least two connected subscriptions of one provider ([Connecting a subscription](#connecting-a-subscription)), and the background service. Missing subscriptions: `router on` and the switch say which, and change nothing. A missing or broken service: the Studio switch installs or repairs it as the first step of the same reviewed action; `router on` in a terminal names `router service install` and changes nothing.
 - **How it is done is chosen once, in setup, not each time.** The three mechanisms below (looptender's own router, sessionpipe's pool, or nothing) stay underneath. `router on` uses looptender's own unless setup recorded the pool.
 - **When it takes effect:**
   - A session started after `router on` is covered.
@@ -268,7 +268,7 @@ Two inputs: its source, and an isolated lab that ran version 0.18.2 against a st
 | S12 | A 401 on an account | The pool refreshes that account's token itself and retries; with a fresh token it rests the account 60 s and moves on | [observed] | R8: we never refresh. Read the store again once, else the session's own login. |
 | S13 | A 5xx | Passed through; the account rests 60 s, which moves its sessions to another account if one has room | [observed] pass-through, [source] the move | R18: a 5xx never causes a switch. It is counted per subscription. |
 | S14 | Every account is full | The upstream's 429 when an account can still be asked; otherwise the pool's own 429 text | [observed], [source] | R10: always the provider's own answer for the session's own login. |
-| S15 | Turning the pool on with no daemon installs a service as a side effect | A settings command that also registers a background job | [observed] | `router on` refuses until `router service install` has been run and the front answers. |
+| S15 | Turning the pool on with no daemon installs a service as a side effect | A settings command that also registers a background job | [observed] | `router on` refuses until `router service install` has been run and the front answers. The Studio switch may install or repair the service, but only as a step its review names (what runs, where it listens, that it outlives BB and Studio), confirmed by a person; nothing is registered at prepare, and a confirm whose review did not name the install asks for a review again. |
 | S16 | The pool's listener lives inside a daemon that exits if an unrelated control socket cannot be bound | Pool on, nothing listening | [observed] | The front is its own process and shares no fate with the router or any other part of looptender. |
 | S17 | Rotating the pool's bearer | Sessions holding the old one fail after 10 minutes | [source] | A client secret stays valid until its sessions end; an unknown secret is passed through, not refused. |
 | S18 | The session's own login is replaced by the pool's bearer | Nothing to fall back to: a single point of failure by construction | [source] | The pointer sets no token. |
@@ -378,7 +378,7 @@ So: **B + C + D**. B makes a dead router invisible. D shrinks a dead front to a 
 
 ## Keeping it alive
 
-The commands `looptender router front` and `looptender router run` are the product. Registration with a service manager is a thin helper around them (`looptender router service install|remove|status`), following the existing `looptender service` code.
+The commands `looptender router front` and `looptender router run` are the product. Registration with a service manager is a thin helper around them (`looptender router service install|remove|status`), following the existing `looptender service` code. Studio's switch calls the same install when the service is missing or broken ([Turning it on, as built](#turning-it-on-as-built)). As built, the front is an ordinary `KeepAlive` launchd job (or `Restart=always` systemd service) listening on its fixed port; socket activation, below, is not built.
 
 | | Front | Router |
 |---|---|---|
@@ -429,10 +429,13 @@ Tests never run `/usr/bin/security`: the store is replaced by a stand-in, and th
 The person's steps, once:
 
 1. Connect each subscription with `looptender accounts connect --provider claude-code --label <name>` (the default directory, which BB's Claude threads use, is added with `looptender accounts add --provider claude-code --selection inherited --label <name>`).
-2. `looptender router service install`: registers the router and the front with launchd or systemd. By default the front listens on a fixed loopback port for this user (28000 plus the user id modulo 1000, outside the ephemeral ranges) and the router reads the default accounts catalog.
-3. `looptender router on`, or the "Switch subscriptions at a limit" switch on Studio's Accounts page (a person-only review: prepare, then confirm). It points `~/.claude/settings.json` (or `--claude-dir`) at the front. Before it changes anything it checks, and names the one command for whatever is missing: the service is installed with a fixed port, at least two Claude Code subscriptions are in the set, the directory is one of them, and the front and the router answer. It prints the plan-terms line.
+2. Turn on the "Switch subscriptions at a limit" switch on Studio's Accounts page. It is a person-only review: prepare shows every step and changes nothing; confirm carries them out.
+   - **The service, if needed.** When no router service is recorded, or the recorded one is broken (no fixed port, another looptender executable, a record that does not match this user, a unit that is not loaded, or a router or front that does not answer), the first step installs or repairs it with the same code as `looptender router service install`: two launchd jobs (`KeepAlive`, `RunAtLoad`) in `~/Library/LaunchAgents` registered in the `user/<uid>` domain on macOS, or two systemd user services on Linux, running the looptender that Studio runs. launchd or systemd owns them, not BB or Studio, so quitting or restarting either leaves the router running; `BB_THREAD_ID` is cleared in their environment. The front listens on a fixed loopback port for this user (28000 plus the user id modulo 1000, outside the ephemeral ranges), and the router reads the catalog Studio shows. A repair keeps the recorded port, catalog, upstream and TLS choice. Confirm then waits up to 20 seconds for both to answer; if they do not, switching stays off and the result says so.
+   - **On.** Then, as `looptender router on`: it points `~/.claude/settings.json` at the front. Before it changes anything it checks that at least two Claude Code subscriptions are in the set, the directory is one of them, and the front and the router answer. The review shows the plan-terms line.
+   - **Who.** The Studio session must be a person's, and the Studio process must not run inside a BB thread or a supervised session (`BB_THREAD_ID` or the supervised-loop variable set): prepare and confirm both refuse there, as do `router on` and `router service install` themselves. Nothing turns switching on by itself: `looptender install` never registers or enables the router.
+   - **From a terminal**, the same is `looptender router service install`, then `looptender router on`. `router on` never installs the service; when it is missing it says so and changes nothing.
 
-`looptender router off`, or the same switch, rewrites the pointer back. `router status` and the Accounts page show the state, the order and any subscription whose login cannot be used, with how to clear it.
+`looptender router off`, or the same switch, rewrites the pointer back. The switch leaves the service installed: with no settings pointing at it, it forwards nothing, and removing it would unload the front under any request still streaming through it. `looptender router service remove` takes it away. `router status` and the Accounts page show the state, the order and any subscription whose login cannot be used; when the router stops answering while switching is on, the page says to turn the switch off and on again, which repairs it.
 
 ### The idle-subscription problem
 

@@ -13,15 +13,16 @@ import (
 	"github.com/looptender/looptender/internal/router/login"
 )
 
-func routerSwitchingInputs(routerDir string) (string, routerOnInputs, routerStateFile, *pointerStateFile) {
+func routerSwitchingInputs(routerDir, accountsDir string) (string, routerOnInputs, routerStateFile, *pointerStateFile, string) {
 	dir, err := resolveRouterDir(routerDir)
 	if err != nil {
-		return "", routerOnInputs{}, routerStateFile{}, nil
+		return "", routerOnInputs{}, routerStateFile{}, nil, ""
 	}
 	rec, recorded, _ := readRouterServiceRecord(dir)
+	defAcc, _ := accountsDirectory(accountsDir)
 	accDir := rec.AccountsDir
 	if accDir == "" {
-		accDir, _ = accountsDirectory("")
+		accDir = defAcc
 	}
 	var cat *accounts.File
 	if f, err := loadRouterCatalog(accDir); err == nil {
@@ -30,11 +31,19 @@ func routerSwitchingInputs(routerDir string) (string, routerOnInputs, routerStat
 	st, _ := readRouterState(dir)
 	ps, _ := readPointerState(dir)
 	userHome, _ := os.UserHomeDir()
-	return dir, routerOnInputs{Record: rec, Recorded: recorded, Catalog: cat, Set: st.Accounts, UserHome: userHome}, st, ps
+	return dir, routerOnInputs{Record: rec, Recorded: recorded, Catalog: cat, Set: st.Accounts, UserHome: userHome}, st, ps, defAcc
 }
 
-func routerSwitchingSummary(ctx context.Context, routerDir string) *studioSwitching {
-	dir, in, st, ps := routerSwitchingInputs(routerDir)
+func routerSwitchingService(ctx context.Context, dir, defAcc string, in *routerOnInputs, probe bool) (routerServiceFix, bool) {
+	fix, ok := routerServiceFixFor(ctx, routerSwitchingHost(), dir, defAcc, probe)
+	if ok && fix.need != "" {
+		in.Record, in.Recorded = fix.record, true
+	}
+	return fix, ok
+}
+
+func routerSwitchingSummary(ctx context.Context, routerDir, accountsDir string) *studioSwitching {
+	dir, in, st, ps, defAcc := routerSwitchingInputs(routerDir, accountsDir)
 	if dir == "" {
 		return nil
 	}
@@ -49,6 +58,7 @@ func routerSwitchingSummary(ctx context.Context, routerDir string) *studioSwitch
 	out := &studioSwitching{Available: in.Recorded}
 	pointed := ps != nil && len(ps.Entries) > 0
 	out.On = st.Enabled && pointed
+	fix, _ := routerSwitchingService(ctx, dir, defAcc, &in, false)
 	plan, refusal := planRouterOn(in)
 	switch {
 	case out.On:
@@ -67,12 +77,18 @@ func routerSwitchingSummary(ctx context.Context, routerDir string) *studioSwitch
 				}
 			}
 		} else {
-			out.Problems = append(out.Problems, "The router is not answering, so every session is on its own subscription. Check it with `looptender router service status`.")
+			out.Problems = append(out.Problems, "The router is not answering, so every session is on its own subscription. Turn switching off and on again to repair it.")
 		}
 	case refusal != "":
 		out.Text = "Off. To turn it on: " + refusal + "."
 	default:
 		out.Text = "Off. Ready to turn on for " + plan.ClaudeDir + ", order " + strings.Join(plan.Order, ", ") + "."
+		switch fix.need {
+		case routerFixInstall:
+			out.Text += " Turning it on also installs the router service."
+		case routerFixRepair:
+			out.Text += " Turning it on also repairs the router service."
+		}
 	}
 	return out
 }
@@ -81,8 +97,11 @@ func routerPlanKey(p routerOnPlan) string {
 	return p.Settings + "\x00" + p.FrontURL + "\x00" + strings.Join(p.IDs, ",")
 }
 
-func routerSwitchingPrepare(ctx context.Context, routerDir string, want bool) ([]string, string, string, string) {
-	dir, in, st, ps := routerSwitchingInputs(routerDir)
+func routerSwitchingPrepare(ctx context.Context, routerDir, accountsDir string, want bool) ([]string, string, string, string) {
+	if supervisedCaller() {
+		return nil, "refused", "Only a person can turn subscription switching on or off, from Studio opened outside BB. Nothing was changed.", ""
+	}
+	dir, in, st, ps, defAcc := routerSwitchingInputs(routerDir, accountsDir)
 	if dir == "" {
 		return nil, "refused", "The router's directory cannot be found. Nothing was changed.", ""
 	}
@@ -98,28 +117,56 @@ func routerSwitchingPrepare(ctx context.Context, routerDir string, want bool) ([
 		return []string{
 			"Claude Code sessions go back to their own subscription at once: the pointer in their settings is rewritten to the provider's own address.",
 			"Running sessions that started while it was on stay on their own login; nothing is cut.",
+			"The router service stays installed and idle, so turning switching on again needs no setup.",
 		}, "", "", ""
 	}
+	fix, managed := routerSwitchingService(ctx, dir, defAcc, &in, true)
 	plan, refusal := planRouterOn(in)
 	if refusal != "" {
 		return nil, "refused", "Not turned on: " + refusal + ". Nothing was changed.", ""
 	}
-	if !routerFrontAnswers(ctx, plan.FrontURL, filepath.Join(dir, routerFrontCertName)) {
+	if !managed && !routerFrontAnswers(ctx, plan.FrontURL, filepath.Join(dir, routerFrontCertName)) {
 		return nil, "refused", "Not turned on: the router service is installed but its front does not answer at " + plan.FrontURL + ". Check it with `looptender router service status`. Nothing was changed.", ""
 	}
-	return []string{
-		"Points " + plan.Settings + " at the local router, so Claude Code sessions that use " + plan.ClaudeDir + ", including BB's Claude threads, continue on the next subscription with room when theirs is at a limit.",
-		"Order: " + strings.Join(plan.Order, ", ") + ". New sessions are covered; sessions already running are covered after they restart.",
+	lines := []string{}
+	host := routerSwitchingHost()
+	switch fix.need {
+	case routerFixInstall:
+		lines = append(lines, "First installs the router service: two "+host.managerWords()+" that run "+fix.record.Executable+", start at login and keep running when BB or Studio quits. The front listens on "+plan.FrontURL+" only.")
+	case routerFixRepair:
+		lines = append(lines, "First repairs the router service: registers its two "+host.managerWords()+" again to run "+fix.record.Executable+", with the front on "+plan.FrontURL+".")
+	}
+	lines = append(lines,
+		"Points "+plan.Settings+" at the local router, so Claude Code sessions that use "+plan.ClaudeDir+", including BB's Claude threads, continue on the next subscription with room when theirs is at a limit.",
+		"Order: "+strings.Join(plan.Order, ", ")+". New sessions are covered; sessions already running are covered after they restart.",
 		"A refusal, a policy block or an account restriction never moves a session.",
 		routerPlanTermsLine,
-	}, "", "", routerPlanKey(plan)
+	)
+	return lines, "", "", routerPlanKey(plan) + fix.key()
 }
 
-func routerSwitchingApply(ctx context.Context, routerDir string, want bool, key string) (string, string) {
+func routerSwitchingApply(ctx context.Context, routerDir, accountsDir string, want bool, key string) (string, string) {
+	if want && supervisedCaller() {
+		return "Only a person can turn subscription switching on or off, from Studio opened outside BB. Nothing was changed.", "refused"
+	}
+	installed := false
 	if want {
-		_, in, _, _ := routerSwitchingInputs(routerDir)
-		if plan, refusal := planRouterOn(in); refusal != "" || routerPlanKey(plan) != key {
+		dir, in, _, _, defAcc := routerSwitchingInputs(routerDir, accountsDir)
+		if dir == "" {
+			return "The router's directory cannot be found. Nothing was changed.", "refused"
+		}
+		fix, _ := routerSwitchingService(ctx, dir, defAcc, &in, true)
+		plan, refusal := planRouterOn(in)
+		planKey := routerPlanKey(plan)
+		reviewed := key == planKey+fix.key() || (fix.need == "" && strings.HasPrefix(key, planKey+"\x00service\x00"))
+		if refusal != "" || !reviewed {
 			return "The subscriptions, their order or the router changed since this review. Review again; nothing was changed.", "review_again"
+		}
+		if fix.need != "" {
+			if msg := routerServiceApplyFix(ctx, routerSwitchingHost(), fix); msg != "" {
+				return "Not turned on: the router service could not be set up (" + msg + "). Switching stays off.", "refused"
+			}
+			installed = true
 		}
 	}
 	var out, errOut bytes.Buffer
@@ -140,10 +187,16 @@ func routerSwitchingApply(ctx context.Context, routerDir string, want bool, key 
 		if msg == "" {
 			msg = "the router command failed"
 		}
+		if installed {
+			return "The router service is set up, but switching was not turned on: " + msg, "refused"
+		}
 		return "Not changed: " + msg, "refused"
 	}
 	if want {
-		return "Subscription switching is on. Turn it off here or with `looptender router off`.", "done"
+		if installed {
+			return "Subscription switching is on. The router service is set up and keeps running when BB or Studio quits.", "done"
+		}
+		return "Subscription switching is on.", "done"
 	}
 	return "Subscription switching is off. Sessions use their own subscription.", "done"
 }

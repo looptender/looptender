@@ -424,19 +424,23 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   `cursor`); each loop carries optional `routeMode` (`standard`, `own`, `none`)
   and `routeCan` (`follow_standard`, `own`). `accounts.switching` (absent on
   Windows, and where the router has no directory or no subscription is saved) is
-  subscription switching at a limit: `on`, `available` (subscriptions are
-  recorded for the router), `text` (what it covers and its order, or what is
-  missing to turn it on) and `problems` (subscriptions the router cannot read,
+  subscription switching at a limit: `on`, `available` (a router service is
+  recorded), `text` (what it covers and its order, what is missing to turn it
+  on, or that turning it on also installs or repairs the router service) and `problems` (subscriptions the router cannot read,
   or a router that is not answering).
 - **`POST api/v2/accounts/prepare` and `confirm`:**
   - `{"action": "set_subscription_switching", "enabled": true|false}` —
-    person-only. `prepare` lists what changes: turning on points the Claude
-    Code settings at the local router, after checking the router's front
-    answers; turning off points them back at the provider's own address.
-    `prepare` is refused when switching is already in that state or cannot be
-    turned on, and `confirm` asks for a review again when the subscriptions,
-    their order or the router changed since `prepare`. It never touches a
-    running session.
+    person-only, and refused when the core runs inside a BB thread or a
+    supervised session. `prepare` lists what changes and changes nothing:
+    turning on first installs or repairs the router service when it is
+    missing or does not answer (naming the executable and the loopback
+    address), then points the Claude Code settings at the local router;
+    turning off points them back at the provider's own address and leaves the
+    service installed. `prepare` is refused when switching is already in that
+    state or cannot be turned on, and `confirm` asks for a review again when
+    the subscriptions, their order or the router changed since `prepare`, or
+    when the service now needs an install the review did not name. It never
+    touches a running session.
   - `{"action": "set_default_route_order", "enabled": true|false}` — person-only;
     toggles `account-routing.json` and, when enabling, previews and projects the
     current account order onto `routes.yaml` for bound routes.
