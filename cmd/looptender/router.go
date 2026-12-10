@@ -57,6 +57,8 @@ type routerStatusOut struct {
 	Decisions        int64                   `json:"decisions,omitempty"`
 	Routed           int64                   `json:"routed,omitempty"`
 	LoginUnavailable int64                   `json:"loginUnavailable,omitempty"`
+	Serving          string                  `json:"serving,omitempty"`
+	ServingAt        *time.Time              `json:"servingAt,omitempty"`
 }
 
 type stringListFlag []string
@@ -214,6 +216,10 @@ func readRouterStatus(dir string) routerStatusOut {
 			if st, ok := routerStatusFromChannel(context.Background(), dir); ok {
 				out.Decisions, out.Routed, out.LoginUnavailable = st.Decisions, st.Routed, st.LoginUnavailable
 				out.Subscriptions = routerSubscriptionsOut(st.Subscriptions)
+				if st.Serving != "" && !st.ServingAt.IsZero() {
+					at := st.ServingAt
+					out.Serving, out.ServingAt = st.Serving, &at
+				}
 			}
 		}
 	}

@@ -120,6 +120,19 @@ func (r *Router) Readings() map[string]Reading {
 	return out
 }
 
+func (r *Router) Serving() (string, time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var id string
+	var at time.Time
+	for sub, when := range r.served {
+		if when.After(at) || (when.Equal(at) && sub < id) {
+			id, at = sub, when
+		}
+	}
+	return id, at
+}
+
 func (r *Router) Order() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()

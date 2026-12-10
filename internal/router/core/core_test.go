@@ -234,3 +234,29 @@ func TestReadingsGiveEachSubscriptionsLatestWindowsAndLastServed(t *testing.T) {
 		t.Fatal("readings share the router's state")
 	}
 }
+
+func TestServingIsTheLastSubscriptionThatAnswered(t *testing.T) {
+	l := &logins{fail: map[string]bool{}}
+	r, now := newRouter(l)
+	if id, at := r.Serving(); id != "" || !at.IsZero() {
+		t.Fatalf("before any answer: %q %s", id, at)
+	}
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Status: 200})
+	if id, at := r.Serving(); id != "main" || !at.Equal(*now) {
+		t.Fatalf("an answer on the session's own login: %q %s", id, at)
+	}
+	*now = now.Add(time.Minute)
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Status: 429})
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Subscription: "spare", Status: 500})
+	if id, _ := r.Serving(); id != "main" {
+		t.Fatalf("a limit or an error changed what is serving: %q", id)
+	}
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Subscription: "spare", Status: 200})
+	if id, at := r.Serving(); id != "spare" || !at.Equal(*now) {
+		t.Fatalf("after a move: %q %s", id, at)
+	}
+	r.Report(front.Outcome{Client: "client-unknown", Conversation: "c9", Status: 200})
+	if id, _ := r.Serving(); id != "spare" {
+		t.Fatalf("an unknown client changed what is serving: %q", id)
+	}
+}

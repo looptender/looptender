@@ -59,6 +59,7 @@ func (h *routerHandler) Status() channel.Status {
 	h.fresh()
 	c := h.Router.Counts()
 	st := channel.Status{Decisions: c.Decisions, Routed: c.Routed, NoRoom: c.NoRoom, LoginUnavailable: c.LoginUnavailable}
+	st.Serving, st.ServingAt = h.Router.Serving()
 	states := map[string]login.State{}
 	if h.reader != nil {
 		states = h.reader.States()

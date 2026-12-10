@@ -64,6 +64,8 @@ type Status struct {
 	Routed           int64                `json:"routed"`
 	NoRoom           int64                `json:"noRoom"`
 	LoginUnavailable int64                `json:"loginUnavailable"`
+	Serving          string               `json:"serving,omitempty"`
+	ServingAt        time.Time            `json:"servingAt,omitzero"`
 }
 
 type StatusHandler interface {
