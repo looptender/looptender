@@ -76,6 +76,8 @@ func InPlaceAfter(want InPlaceWant, before ThreadOptions, refused bool, after Th
 		return InPlaceUnknown
 	case after.Provider != before.Provider || after.Permission != before.Permission:
 		return InPlaceUnknown
+	case want.Model == "" && after.Model != before.Model, want.Reasoning == "" && after.Reasoning != before.Reasoning:
+		return InPlaceUnknown
 	case !atBoundary(after):
 		return InPlaceUnknown
 	case want.matches(after):

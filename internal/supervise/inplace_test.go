@@ -1,6 +1,7 @@
 package supervise
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -145,5 +146,99 @@ func TestSwitchBackInPlace(t *testing.T) {
 	res = runTick(t, w, t0.Add(2*time.Hour+time.Minute))
 	if res.Target == state.Primary || len(p.sent) != 0 || !strings.Contains(res.Reason, "turn boundary") {
 		t.Fatalf("not idle: %+v", res)
+	}
+}
+
+func TestSendFailureAfterASameThreadSwitchHolds(t *testing.T) {
+	w, f := inPlaceWorld(t, limited, decide.InPlaceConfirmed)
+	f.sendErr = errors.New("bb thread tell: thread_busy")
+	res := runTick(t, w, t0)
+	if res.Action != string(decide.AwaitUser) || !strings.Contains(res.Reason, "could not be sent") || !strings.Contains(res.Reason, "retarget claude-other") {
+		t.Fatalf("flagged: %+v", res)
+	}
+	if c, made := w.adapters["codex-main"]; made && len(c.sent) != 0 {
+		t.Errorf("went on to another route: %v", c.sent)
+	}
+	if st, _ := state.Load(w.dir); st.Target() != state.Primary {
+		t.Errorf("target %s", st.Target())
+	}
+
+	w = newWorld(t, true, true)
+	w.cfg.FallbackSet.Candidates[1].BB = &config.BB{Thread: "thr_primary", Model: "example-small-model"}
+	w.primary(limited)
+	legacy := &fakeAdapter{obs: decide.Observation{State: decide.Idle}, sendErr: errors.New("bb thread tell: thread_busy")}
+	w.adapters["claude-other"] = legacy
+	reg := &health.Registry{Candidates: map[string]*health.Entry{}}
+	for _, id := range []string{"claude-other", "codex-main"} {
+		reg.Record(id, probe.Result{At: t0.Add(-time.Hour), Tier: probe.Scheduled, OK: true})
+	}
+	reg.Save(w.dir)
+	w.probeOK = map[string]bool{"claude-other": true, "codex-main": true}
+	res = runTick(t, w, t0)
+	if res.Action != string(decide.AwaitUser) || legacy.activated != 1 || len(legacy.inPlaceWant) != 0 || !strings.Contains(res.Reason, "could not be sent") {
+		t.Fatalf("unflagged: %+v activated=%d", res, legacy.activated)
+	}
+}
+
+func TestSwitchBackSendFailureAfterAnInPlaceSwitchHolds(t *testing.T) {
+	w, _ := inPlaceWorld(t, limited, decide.InPlaceConfirmed)
+	w.cfg.Loop.SwitchBack = config.SwitchBack{Enabled: true, MinAfter: config.Duration{Duration: time.Hour}, RetryEvery: config.Duration{Duration: 30 * time.Minute}}
+	w.cfg.Loop.Probe = config.Probe{Kind: "command", Command: []string{"x"}}
+	w.adapters[state.Primary].obs.ResetsAt = t0.Add(2 * time.Hour)
+	if res := runTick(t, w, t0); res.Target != "claude-other" {
+		t.Fatalf("setup: %+v", res)
+	}
+	p := w.adapters[state.Primary]
+	p.obs = decide.Observation{State: decide.Idle}
+	p.inPlace = []decide.InPlaceVerdict{decide.InPlaceConfirmed}
+	p.sendErr = errors.New("bb thread tell: thread_busy")
+	w.probeOK[state.Primary] = true
+	res := runTick(t, w, t0.Add(2*time.Hour+time.Minute))
+	if res.Action != string(decide.AwaitUser) || !strings.Contains(res.Reason, "could not be sent") || !strings.Contains(res.Reason, "retarget primary") {
+		t.Fatalf("%+v", res)
+	}
+	if st, _ := state.Load(w.dir); st.Target() != "claude-other" {
+		t.Errorf("target %s", st.Target())
+	}
+}
+
+func TestEnteringTheLoopsThreadFromAnotherThreadIsVerified(t *testing.T) {
+	w, f := inPlaceWorld(t, limited)
+	w.cfg.Loop.SwitchBack = config.SwitchBack{Enabled: true, MinAfter: config.Duration{Duration: time.Hour}, RetryEvery: config.Duration{Duration: 30 * time.Minute}}
+	w.cfg.Loop.Probe = config.Probe{Kind: "command", Command: []string{"x"}}
+	w.adapters[state.Primary].obs.ResetsAt = t0.Add(2 * time.Hour)
+	w.probeOK["claude-other"] = false
+	if res := runTick(t, w, t0); res.Target != "codex-main" || len(f.inPlaceWant) != 0 {
+		t.Fatalf("setup: %+v", res)
+	}
+	w.adapters["codex-main"].obs = decide.Observation{State: decide.Idle}
+	p := w.adapters[state.Primary]
+	p.obs = decide.Observation{State: decide.Idle}
+	p.inPlace = []decide.InPlaceVerdict{decide.InPlaceNotIdle, decide.InPlaceConfirmed}
+	w.probeOK[state.Primary] = true
+	res := runTick(t, w, t0.Add(2*time.Hour+time.Minute))
+	if res.Target == state.Primary || p.activated != 0 || len(p.sent) != 0 || !strings.Contains(res.Reason, "turn boundary") {
+		t.Fatalf("mid-turn: %+v activated=%d", res, p.activated)
+	}
+	res = runTick(t, w, t0.Add(3*time.Hour))
+	if res.Action != "switch_back" || res.Target != state.Primary || p.activated != 0 || len(p.sent) != 1 {
+		t.Fatalf("switch-back: %+v activated=%d", res, p.activated)
+	}
+	if got := p.inPlaceWant[1]; got.Model != "example-large-model" || got.Reasoning != "high" {
+		t.Errorf("want %+v", got)
+	}
+
+	w, f = inPlaceWorld(t, decide.Observation{State: decide.Idle}, decide.InPlaceConfirmed)
+	st, _ := state.Load(w.dir)
+	st.ActiveTarget = "codex-main"
+	if err := state.Save(w.dir, st); err != nil {
+		t.Fatal(err)
+	}
+	w.adapters["codex-main"] = &fakeAdapter{obs: limited}
+	w.cfg.FallbackSet.Redundancy.MinHealthy = 1
+	w.probeOK = map[string]bool{"claude-other": true}
+	res = runTick(t, w, t0)
+	if res.Target != "claude-other" || len(f.inPlaceWant) != 1 || f.activated != 0 || len(f.sent) != 1 {
+		t.Fatalf("from another thread into the opted-in route: %+v wants=%v activated=%d", res, f.inPlaceWant, f.activated)
 	}
 }
