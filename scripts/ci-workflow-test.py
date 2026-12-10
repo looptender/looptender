@@ -67,7 +67,7 @@ def validate_checks_setup_cache(text):
             if name == 'checks':
                 checks_setup.append(step)
             else:
-                assert not re.search(r'^          cache:', step, re.M), 'setup-go cache input outside Other checks'
+                assert re.findall(r'^          cache: (.*)$', step, re.M) == ["${{ github.event_name != 'merge_group' }}"], f'{name} setup-go cache must be off in the merge queue'
     assert len(checks_setup) == 1, 'Other checks requires one setup-go step'
     step = checks_setup[0]
     assert step.splitlines()[0] == 'uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0', 'Other checks setup-go pin changed'
@@ -75,11 +75,12 @@ def validate_checks_setup_cache(text):
     assert "        if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'\n" in step, 'Other checks setup condition changed'
     inputs = re.findall(r'^          cache: (.*)$', step, re.M)
     assert len(inputs) == 1, 'Other checks setup-go requires a single OS cache comparison'
-    cache = re.fullmatch(r"\$\{\{ runner.os (!=|==) '([^']+)' \}\}", inputs[0])
+    cache = re.fullmatch(r"\$\{\{ runner.os (!=|==) '([^']+)' && github.event_name != 'merge_group' \}\}", inputs[0])
     assert cache, 'Other checks setup-go requires a single OS cache comparison'
     operator, target = cache.groups()
     enabled = {os: os != target if operator == '!=' else os == target for os in ('macOS', 'Linux')}
     assert enabled == {'macOS': False, 'Linux': True}, 'Other checks cache must be macOS=false Ubuntu=true'
+
 
 
 SWIFT_SAVE_CONDITION = "runner.os == 'macOS' && github.event_name != 'merge_group' && steps.swift-cache.outcome == 'success' && steps.swift-cache.outputs.cache-hit != 'true'"
@@ -198,13 +199,14 @@ class WorkflowTests(unittest.TestCase):
 
     def test_other_checks_setup_cache_scope_and_mutations(self):
         validate_checks_setup_cache(WORKFLOW)
-        cache = "          cache: ${{ runner.os != 'macOS' }}\n"
+        cache = "          cache: ${{ runner.os != 'macOS' && github.event_name != 'merge_group' }}\n"
+        queue = "          cache: ${{ github.event_name != 'merge_group' }}\n"
         mutations = (
             ('remove', WORKFLOW.replace(cache, '', 1), 'requires a single OS cache comparison'),
-            ('invert', WORKFLOW.replace(cache, cache.replace('!=', '=='), 1), 'macOS=false Ubuntu=true'),
-            ('outside-scope', WORKFLOW.replace('          go-version: "1.26.11"\n',
-                                               '          go-version: "1.26.11"\n' + cache, 1),
-             'cache input outside Other checks'),
+            ('invert', WORKFLOW.replace(cache, cache.replace('!=', '==', 1), 1), 'macOS=false Ubuntu=true'),
+            ('queue-checks', WORKFLOW.replace(cache, "          cache: ${{ runner.os != 'macOS' }}\n", 1), 'requires a single OS cache comparison'),
+            ('queue-other', WORKFLOW.replace(queue, '', 1), 'must be off in the merge queue'),
+            ('queue-other-on', WORKFLOW.replace(queue, '          cache: true\n', 1), 'must be off in the merge queue'),
         )
         for name, changed, reason in mutations:
             with self.subTest(mutation=name), self.assertRaisesRegex(AssertionError, reason):
@@ -240,7 +242,7 @@ class WorkflowTests(unittest.TestCase):
         for name, changed, check in (
                 ('note-drift', WORKFLOW.replace('LIMIT_MINUTES: "30"', 'LIMIT_MINUTES: "20"', 1), validate_time_limit_notes),
                 ('combined', WORKFLOW.replace('actions/cache/restore@', 'actions/cache@', 1), validate_swift_cache_save),
-                ('queue', WORKFLOW.replace("github.event_name != 'merge_group'", "github.event_name != 'push'", 1), validate_swift_cache_save),
+                ('queue', WORKFLOW.replace(SWIFT_SAVE_CONDITION, SWIFT_SAVE_CONDITION.replace("!= 'merge_group'", "!= 'push'"), 1), validate_swift_cache_save),
                 ('fatal', WORKFLOW.replace(guard, guard.replace('continue-on-error: true', 'continue-on-error: false'), 1), validate_swift_cache_save),
                 ('unbounded', WORKFLOW.replace(guard, guard.replace('timeout-minutes: 4', 'timeout-minutes: 20'), 1), validate_swift_cache_save)):
             with self.subTest(mutation=name), self.assertRaises(AssertionError):
