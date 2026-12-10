@@ -206,9 +206,19 @@ Rules:
   `running`, `starting`, `retrying`, `not_running`, `off` (a person turned
   them off), `none` (the provider has no free reading) or `unknown`; with a
   fixed `reason` code, a few-word `label` (`program missing`, `review needed`,
-  `menu and panel closed`), the full sentence in `text`, and, when Studio can
-  fix it, `action`: `review_selection`, `refresh_quota` or `reauth`, each
-  person-only through `prepare` and `confirm`. `stale` is true when a saved
+  `menu and panel closed`), the full sentence in `text`, and either the
+  Accounts `action` that fixes it or, where Studio has none, `fix`: one
+  sentence saying what the person does. Actions are `use_current_program`
+  (a missing Claude Code program, offered only when the installed launcher
+  names a version the usage reader supports),
+  `review_selection` (needs review), `keep_usage_updated` (turned off, paused
+  after a selection change, or stopped after failed reads), `check_sign_in`
+  (sign-in not checked or the check failed) and `reauth` (not signed in, where
+  isolated sign-in is available), each person-only through `prepare` and
+  `confirm`. Reasons with only a `fix`: a lapsed login the CLI reports no
+  quota for, not signed in without isolated sign-in, the menu and panel
+  closed, unreadable settings, and an installed Claude Code older than the
+  usage reader supports. `stale` is true when a saved
   reading is not being kept current: its updates are not `running`,
   `starting` or `retrying`, or it is older than three default update
   intervals (45 minutes). This is the one place the threshold is set. A
@@ -427,8 +437,30 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     provider is queried), and `confirm` (`{"action": "review_selection"}`)
     publishes a new selection revision once. It fixes `needs_review`. It does
     not fix `program_missing`: when the selected program is gone, `prepare` is
-    refused, and the program is changed with `looptender accounts update --id
-    ACCOUNT_ID --cli PATH`.
+    refused; use `use_current_program`.
+  - `{"action": "use_current_program", "account": "<handle>"}` — strictly
+    local person-only, Claude Code only. `prepare` finds the Claude Code
+    launcher (a `claude` link on this Studio's `PATH`, or
+    `~/.local/bin/claude`) and offers it only when the build it names is one
+    the usage reader would run: a supported version carrying Anthropic's code
+    signature. Otherwise it is refused and names the build. A selection that
+    names a versioned file in the standard layout follows the launcher on its
+    own and is not `program_missing`, so this is for a program outside that
+    layout.
+    The preview is path-free: the old program's version, whether it is still
+    installed, and the launcher's current version. `confirm`
+    (`{"action": "use_current_program"}`) makes the same change as
+    `looptender accounts update --cli` with the launcher, pinned to the
+    reviewed revision: provider, label, mode, account directory and working
+    directory stay, the selection is rebound to this Studio's environment,
+    and the sign-in check then runs once. No login, credential read or model
+    request. Later Claude Code updates are followed through the launcher.
+  - `{"action": "keep_usage_updated", "account": "<handle>"}` — strictly local
+    person-only; the panel's **Keep usage updated…** grant for this
+    selection. It also restarts updates that stopped after failed reads.
+  - `{"action": "check_sign_in", "account": "<handle>"}` — strictly local
+    person-only; runs the provider's own status command once (the panel's
+    check), recording whether it reports a login.
   - `{"action": "reauth", "account": "<handle>"}` — strictly local person-only;
     `prepare` returns a short one-sentence `preview.summary` naming the account
     and CLI context, the concise reviewed CLI context line in `preview.lines`,
@@ -443,7 +475,7 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     the owned attempt with `POST api/v2/accounts/reauth/status` or `POST
     api/v2/accounts/reauth/cancel` carrying `X-Keepgoing-Form: <Info.form>` and
     `{"account": "<handle>", "attemptId": "<id>"}`.
-  - **Guards for `refresh`, `refresh_quota`, `review_selection`, and `reauth`:** never auto-run on
+  - **Guards for `refresh`, `refresh_quota`, `review_selection`, `use_current_program`, `keep_usage_updated`, `check_sign_in`, and `reauth`:** never auto-run on
     `GET`; `refresh`, `prepare`, `confirm`, `reauth/status`, and `reauth/cancel`
     return `403` with an actionable plain-text explanation for any non-person
     session (BB thread, supervised loop, `--studio-dir`, read-only, or

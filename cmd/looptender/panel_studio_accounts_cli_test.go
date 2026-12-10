@@ -365,6 +365,12 @@ func TestStudioAccountsCLIActionsNonPerson403(t *testing.T) {
 				{studioAccountsPrefix + "confirm", `{"action":"reauth"}`},
 				{studioAccountsPrefix + "prepare", fmt.Sprintf(`{"action":"review_selection","account":%q}`, hCodex)},
 				{studioAccountsPrefix + "confirm", `{"action":"review_selection"}`},
+				{studioAccountsPrefix + "prepare", fmt.Sprintf(`{"action":"use_current_program","account":%q}`, hCodex)},
+				{studioAccountsPrefix + "confirm", `{"action":"use_current_program"}`},
+				{studioAccountsPrefix + "prepare", fmt.Sprintf(`{"action":"keep_usage_updated","account":%q}`, hCodex)},
+				{studioAccountsPrefix + "confirm", `{"action":"keep_usage_updated"}`},
+				{studioAccountsPrefix + "prepare", fmt.Sprintf(`{"action":"check_sign_in","account":%q}`, hCodex)},
+				{studioAccountsPrefix + "confirm", `{"action":"check_sign_in"}`},
 				{studioAccountsPrefix + "reauth/status", fmt.Sprintf(`{"account":%q,"attemptId":"0123456789abcdef0123456789abcdef"}`, hCodex)},
 				{studioAccountsPrefix + "reauth/cancel", fmt.Sprintf(`{"account":%q,"attemptId":"0123456789abcdef0123456789abcdef"}`, hCodex)},
 			} {

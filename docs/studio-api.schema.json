@@ -717,11 +717,18 @@
         "action": {
           "type": "string",
           "enum": [
+            "use_current_program",
             "review_selection",
+            "keep_usage_updated",
+            "check_sign_in",
             "refresh_quota",
             "reauth"
           ],
-          "description": "The Accounts action that fixes it, when Studio has one. All three are person-only, through prepare and confirm."
+          "description": "The Accounts action that fixes it, when Studio has one. All are person-only, through prepare and confirm."
+        },
+        "fix": {
+          "type": "string",
+          "description": "When Studio has no action for the reason, one sentence saying what the person does."
         }
       }
     },
