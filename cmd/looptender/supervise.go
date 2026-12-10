@@ -1032,6 +1032,12 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if wd := out.Withdrawn; wd != nil {
 		fmt.Fprintf(w, "question:  %s (%s)\n", wd.Text, when(wd.At))
 	}
+	if r := ctl.SelfResumed; r != nil {
+		fmt.Fprintf(w, "self-resumed: %s\n", selfResumeText(*r))
+	}
+	if h := ctl.AwaitingOrigin; h != nil && ctl.AwaitingUser && ctl.Ownership != nil && h.Thread == ctl.Ownership.ThreadID && h.Generation == ctl.Ownership.Generation {
+		fmt.Fprintf(w, "hold origin: %s by %s at owner generation %d; the owning thread may clear it with looptender resume\n", strings.ReplaceAll(h.Kind, "_", " "), h.Thread, h.Generation)
+	}
 	if a := out.Archived; a != nil {
 		fmt.Fprintf(w, "archived:  %s; listed apart, needs nobody, and checked by no daemon. Resume and enable are refused until `looptender unarchive -c %s`, which resumes nothing\n", archiveSince(a), shellQuote(cfg.Path()))
 	}
@@ -1822,6 +1828,7 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		"await-user": func(f *control.File) { f.AwaitingUser = true },
 	}[cmd]
 	bbPushAwaitTransition := false
+	selfResumed := ""
 	newEpisode, openQuestion := false, false
 	var settledBriefs []control.Brief
 	endedQuestion := ""
@@ -1834,7 +1841,7 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 	}
 	f, err := updateControlAnnotated(cfg.Loop.StateDir, cmd, func(f *control.File) error {
 		newEpisode, openQuestion, settledBriefs, endedQuestion = false, false, nil, ""
-		bbPushAwaitTransition = false
+		bbPushAwaitTransition, selfResumed = false, ""
 		before = *f
 		if cmd == "resume" && f.Question != nil {
 			endedQuestion = f.Question.ID
@@ -1864,14 +1871,23 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 				}
 				return err
 			}
-			if err := checkHoldClearer(cfg, os.Getenv("BB_THREAD_ID")); err != nil {
-				return err
+			holdErr := checkHoldClearer(cfg, os.Getenv("BB_THREAD_ID"))
+			if holdErr != nil {
+				hold, err := control.DecideSelfResume(control.SelfResumeRequest{Caller: caller, Control: *f, EarlierTransferHold: earlierTransferHold(cfg.Loop.StateDir, *f)})
+				if err != nil {
+					return fmt.Errorf("%w; %v. Nothing changed", holdErr, err)
+				}
+				selfResumed = hold
 			}
 			if err := cfg.CheckSources(); err != nil {
 				return fmt.Errorf("resume refused: configuration changed or unavailable; reload it before resuming: %w", err)
 			}
 			if err := resumeDeadlineRefusal(cfg, time.Now().UTC()); err != nil {
 				return fmt.Errorf("resume refused; nothing changed: %w", err)
+			}
+			if selfResumed != "" {
+				control.ApplySelfResume(f, selfResumed, time.Now())
+				return nil
 			}
 			if err := resumeEpisode(cfg.Loop.StateDir, f.EpisodeHold, time.Now().UTC(), cfg.Loop.Errors.MaxReprompts, f.BriefHold...); err != nil {
 				return fmt.Errorf("%w, so nothing was changed and the loop is still %s: %v", errEpisodeState, f.Summary(), err)
@@ -1915,6 +1931,10 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		if !transfer {
 			fn(f)
 		}
+		if cmd == "await-user" {
+			owner, generation := ownerOf(*f)
+			f.AwaitingOrigin = control.AwaitOrigin(wasAwaiting, before.AwaitingOrigin, controlCaller(*f) == "owner_thread", owner, generation, time.Now())
+		}
 		bbPushAwaitTransition = cmd == "await-user" && !wasAwaiting
 		openQuestion = cmd == "complete" && wasAwaiting
 		if note != "" {
@@ -1925,6 +1945,9 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		return nil
 	}, func(f control.File, c *incident.ControlChange) {
 		c.Caller, c.NewEpisode = controlCaller(f), newEpisode
+		if selfResumed != "" {
+			c.Operation = "self_resume"
+		}
 	}, suppliedRoutine(e.ctx))
 	historyFailed := errors.Is(err, errControlHistory)
 	if historyFailed {
@@ -1941,7 +1964,14 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 	if cmd == "await-user" {
 		noteOwnQuestion(cfg, before, f, note)
 	}
-	if err := state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "control", Action: cmd, Reason: f.Summary()}); err != nil {
+	action := cmd
+	if selfResumed != "" {
+		action = "self_resume"
+		if selfResumed == control.HoldOriginOwnerRequest {
+			_ = control.RemoveSelfHold(cfg.Loop.StateDir, control.OwnQuestionFileName)
+		}
+	}
+	if err := state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "control", Action: action, Reason: f.Summary()}); err != nil {
 		e.errf("%v", err)
 		return exitFailed
 	}
@@ -1963,6 +1993,12 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		}
 	}
 	fmt.Fprintf(e.stdout, "%s: %s\n", cfg.Loop.Name, f.Summary())
+	if r := f.SelfResumed; selfResumed != "" && r != nil {
+		fmt.Fprintf(e.stdout, "self-resume: %s\n", selfResumeText(*r))
+		if !f.Supervising() {
+			fmt.Fprintf(e.stdout, "the loop is still %s: a self-resume clears only its own hold, and a person lifts the rest\n", f.Summary())
+		}
+	}
 	if openQuestion && f.OpenQuestion != nil {
 		fmt.Fprintln(e.stdout, "completion ended the wait for a person; `status` retains the prior question as history, which does not require a resume")
 	}

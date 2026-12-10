@@ -31,7 +31,7 @@ var adoptSchemaFingerprints = map[int]string{
 	8:  "dc0fdbf1d2be4518c6c9f86fe07451868b39170ec166b04d7af4077c5824a16d",
 	9:  "ef515a2aa8c900903127b17740f67b6676cbd89098963868b7d3d10814e006d0",
 	10: "c980303d8c8ed338608f2428426cfa8e94b99d208d3e583c49562abef0350291",
-	11: "bb53332b553e7ac40d350d2eafcd633df818254ce9853fb4fd16daf38ade1968",
+	11: "6e50a7d2014b9f95985ba199c701114f03b8402e9ae22e8d870dbea16a6f8ca8",
 }
 
 func schemaFingerprint(roots ...reflect.Type) (string, []string) {
@@ -123,5 +123,30 @@ func TestSchemaFingerprintSeesANestedField(t *testing.T) {
 	again, _ := schemaFingerprint(reflect.TypeOf(schemaBefore{}))
 	if before == after || before != again {
 		t.Fatalf("fingerprint blind or unstable: %v", fields)
+	}
+}
+
+func TestAdoptStateFormatCoversSelfResumeFields(t *testing.T) {
+	got, fields := schemaFingerprint(adoptSchemaRoots...)
+	for _, want := range []string{
+		"control.File.awaitingOrigin.kind:string",
+		"control.File.awaitingOrigin.generation:uint64",
+		"control.File.selfResumed.hold:string",
+		"control.File.selfResumed.generation:uint64",
+		"control.File.pendingTransfer.hold:string",
+	} {
+		found := false
+		for _, f := range fields {
+			if f == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("the state-format fingerprint does not cover %s", want)
+		}
+	}
+	if adoptStateFormat <= 10 || got == adoptSchemaFingerprints[10] {
+		t.Fatalf("a format-10 build, whose pause refuses a control.json with these fields, would still be adopted (format %d)", adoptStateFormat)
 	}
 }

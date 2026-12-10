@@ -5,10 +5,12 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/looptender/looptender/internal/control"
 )
 
 func TestRemainingTakeoverSteps(t *testing.T) {
-	steps := remainingTakeoverSteps("thr_source", "thr_destination")
+	steps := remainingTakeoverSteps("thr_source", "thr_destination", takeoverNotHeld)
 	var ids []string
 	for _, s := range steps {
 		ids = append(ids, s.Step)
@@ -20,9 +22,9 @@ func TestRemainingTakeoverSteps(t *testing.T) {
 		step, text, command string
 		needsPerson         bool
 	}{
-		{"start_supervisor", "Start the supervisor from thr_destination; starting clears no hold", "looptender start --background -c <config>", false},
+		{"start_supervisor", "Start the supervisor from thr_destination; the loop is not held, so it runs from the first check", "looptender start --background -c <config>", false},
 		{"rename_thread", "Rename thr_destination to say what the work is", "bb thread update thr_destination --title \"<project> · <goal> (<provider>)\"", false},
-		{"update_current_record", "Update the project's Current record to name thr_destination", "", false},
+		{"update_current_record", "Update your project's record of which thread coordinates it to name thr_destination", "", false},
 		{"lanes", "Re-parent or replace stalled lanes; preview replacements first", "looptender transfer replace-children -c <config> --dry-run", false},
 		{"retire_predecessor", "Copy what thr_source still holds, then archive it only with a person's OK", "", true},
 	}
@@ -46,7 +48,7 @@ func TestTransferApplyListsRemainingTakeoverSteps(t *testing.T) {
 			if code != exitOK {
 				t.Fatal(out)
 			}
-			want := remainingTakeoverSteps("thr_source", "thr_destination")
+			want := remainingTakeoverSteps("thr_source", "thr_destination", takeoverPersonHold)
 			if asJSON {
 				var res struct {
 					RemainingSteps []takeoverStep `json:"remainingSteps"`
@@ -58,15 +60,43 @@ func TestTransferApplyListsRemainingTakeoverSteps(t *testing.T) {
 			}
 			for _, line := range []string{
 				"Remaining takeover steps (looptender does none of them):",
-				"  1. Start the supervisor from thr_destination; starting clears no hold: looptender start --background -c <config>\n",
+				"  1. Start the supervisor from thr_destination; the loop is held, and a person lifts that hold with Resume… in Needs you in Looptender Studio: looptender start --background -c <config>\n",
 				"  2. Rename thr_destination to say what the work is: bb thread update thr_destination --title",
-				"  3. Update the project's Current record to name thr_destination.\n",
+				"  3. Update your project's record of which thread coordinates it to name thr_destination.\n",
 				"  4. Re-parent or replace stalled lanes; preview replacements first: looptender transfer replace-children -c <config> --dry-run\n",
 				"  5. Copy what thr_source still holds, then archive it only with a person's OK.\n",
 			} {
 				if !strings.Contains(out, line) {
 					t.Fatalf("missing %q in %q", line, out)
 				}
+			}
+		})
+	}
+}
+
+func TestTakeoverStartStepFollowsTheHold(t *testing.T) {
+	owner := &control.Ownership{ThreadID: "thr_destination", Generation: 8}
+	origin := &control.HoldOrigin{Kind: control.HoldOriginTransfer, Thread: "thr_destination", Generation: 8}
+	tests := []struct {
+		name string
+		f    control.File
+		want string
+		text string
+	}{
+		{"running", control.File{Enabled: true, Ownership: owner}, takeoverNotHeld, "the loop is not held"},
+		{"the transfer's own hold", control.File{Enabled: true, AwaitingUser: true, AwaitingOrigin: origin, Ownership: owner}, takeoverSelfHold, "may run itself with looptender resume -c <config>"},
+		{"the transfer's hold under a pause", control.File{Enabled: true, Paused: true, AwaitingUser: true, AwaitingOrigin: origin, Ownership: owner}, takeoverPersonHold, "Resume… in Needs you in Looptender Studio"},
+		{"a person's pause", control.File{Enabled: true, Paused: true, Ownership: owner}, takeoverPersonHold, "Resume… in Needs you in Looptender Studio"},
+		{"an earlier await-user", control.File{Enabled: true, AwaitingUser: true, Ownership: owner}, takeoverPersonHold, "Resume… in Needs you in Looptender Studio"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			hold := takeoverHold(tc.f, "thr_destination")
+			if hold != tc.want {
+				t.Fatalf("hold = %q, want %q", hold, tc.want)
+			}
+			if got := remainingTakeoverSteps("thr_source", "thr_destination", hold)[0].Text; !strings.Contains(got, tc.text) {
+				t.Fatalf("start step %q", got)
 			}
 		})
 	}

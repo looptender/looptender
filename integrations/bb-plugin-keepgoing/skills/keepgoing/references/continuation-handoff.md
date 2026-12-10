@@ -245,18 +245,24 @@ that would fence the destination too.
 
 Finish with the actual loop/target/owner and transfer ID, lane-ID verification
 result, references attached, remaining work/safety gaps and timestamped status.
-Say explicitly **transferred and held** when that is the state. Prepare the exact
-config/host and status review for the person to resume. Point them first to
-**Resume…** in Needs you in Looptender Studio (the menu-bar item, or
-`looptender panel --studio` from a terminal outside BB; a panel started from a
-BB thread refuses resume); `looptender resume -c CONFIG`
-from an ordinary terminal outside BB is the alternative. Explain
-which holds that would clear and any deadline/limit that first needs review.
+A `--take-over` apply adds no hold: a loop that was running carries on under the
+destination, and say **transferred and running**. Say **transferred and held**
+when a hold from before the move is still there; that hold stays a person's.
+Prepare the exact config/host and status review for the person to resume it.
+Point them first to **Resume…** in Needs you in Looptender Studio (the menu-bar
+item, or `looptender panel --studio` from a terminal outside BB; a panel started
+from a BB thread refuses resume); `looptender resume -c CONFIG` from an ordinary
+terminal outside BB is the alternative. Explain which holds that
+would clear and any deadline/limit that first needs review. The one hold this
+thread may clear itself, as the loop's owner, is the one an earlier build's apply
+left (status shows no other hold, question or note): run
+`looptender resume -c CONFIG` from this thread; it refuses anything else.
 Resume does not start a missing daemon: inspect existing service/daemon ownership
 and prepare the supported start command only if needed. Never start a duplicate
 controller or bypass a person-only start gate. Do not ask for generic migration
 approval again. Person resume/start is a distinct gate; do not execute it, strip
-identity, change limits or clear holds. After the person acts, verify fresh
+identity, change limits or clear holds other than through that refusing
+self-resume. After the person acts, verify fresh
 successful check evidence on the destination; daemon responsiveness or enabled
 alone is not operational supervision.
 

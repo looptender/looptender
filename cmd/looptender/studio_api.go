@@ -162,6 +162,7 @@ type studioLoop struct {
 	Inactive       bool                  `json:"inactive"`
 	Archived       bool                  `json:"archived"`
 	Ignored        bool                  `json:"ignored,omitempty"`
+	SelfResumed    *selfResumeView       `json:"selfResumed,omitempty"`
 }
 
 type studioBurn struct {
@@ -502,7 +503,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 			Can: studioCan(l.Can), RouteMode: studioLoopRouteMode(l), RouteCan: studioLoopRouteCan(l), Sends: studioSendsOf(l),
 			Limits: studioLoopLimitsOf(l), BuildFreshness: studioBuildFreshnessOf(l.BuildFreshness), Assignments: studioAssignmentsOf(l.Assignments),
 			Repository: studioLoopRepositoryOf(l, r.Identifiers),
-			Inactive:   l.Inactive, Archived: l.Archived != nil, Ignored: l.Archived != nil}
+			Inactive:   l.Inactive, Archived: l.Archived != nil, Ignored: l.Archived != nil, SelfResumed: studioSelfResumeOf(l.SelfResumed, r.Identifiers)}
 		if w := l.Waiting; w != nil && w.Reason != "" {
 			row.Reason = w.Reason
 		}
