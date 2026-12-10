@@ -221,11 +221,12 @@ func TestStudioWorkOrdersByRecencyAndMarksQuietAndStaleLanes(t *testing.T) {
 		{Key: "l000000000004", Name: "example-predecessor", State: "paused", ActivityAt: at(48 * time.Hour)},
 		{Key: "l000000000005", Name: "example-successor", State: "supervising", Lineage: &listLineage{Count: 1, From: "l000000000004"}},
 		{Key: "l000000000008", Name: "example-never-active", State: "off"},
+		{Key: "l000000000009", Name: "example-waiting-long", State: "waiting_for_you", ActivityAt: at(40 * time.Hour)},
 		{Key: "l000000000006", Name: "example-superseded", State: "off", Hold: dockHoldState{State: "superseded"}, ActivityAt: at(time.Minute)},
 		{Key: "l000000000007", Name: "example-quiet-live", State: "supervising", ActivityAt: at(25 * time.Hour),
 			Children: dockChildren{CheckedAt: at(time.Minute)},
 			Lanes:    dockLanes{Availability: "current", Lanes: []dockLane{{Number: 1, State: "working", Phrase: "Working"}}}},
-	}}
+	}, NeedsYou: []dockNeed{{Key: "l000000000009"}}}
 	work := buildStudioWork(report, studioNativeLanes{read: true})
 	if work.QuietAfterSeconds != 86400 {
 		t.Errorf("quietAfterSeconds=%d", work.QuietAfterSeconds)
@@ -237,6 +238,7 @@ func TestStudioWorkOrdersByRecencyAndMarksQuietAndStaleLanes(t *testing.T) {
 		{"l000000000003", "live", false},
 		{"l000000000001", "live", false},
 		{"l000000000007", "live", true},
+		{"l000000000009", "live", false},
 		{"l000000000005", "live", false},
 		{"l000000000002", "paused", false},
 		{"l000000000008", "paused", true},
@@ -252,7 +254,7 @@ func TestStudioWorkOrdersByRecencyAndMarksQuietAndStaleLanes(t *testing.T) {
 			t.Errorf("item %d: got %s %s %q quiet=%v, want %+v", i, it.Loop, it.Group, it.GroupLabel, it.Quiet, w)
 		}
 	}
-	paused := work.Items[4].Lanes[0]
+	paused := work.Items[5].Lanes[0]
 	if !paused.Stale || !paused.Quiet || paused.LastBasis != "listed" || paused.LastAt == nil || !paused.LastAt.Equal(*listed) ||
 		!strings.Contains(paused.Reason, "before this loop was held") {
 		t.Errorf("stale lane: %+v", paused)

@@ -1444,7 +1444,7 @@
         },
         "quiet": {
           "type": "boolean",
-          "description": "lastActiveAt is older than work.quietAfterSeconds, or the item is paused or handed off with no recorded activity."
+          "description": "lastActiveAt is older than work.quietAfterSeconds, or the item is paused or handed off with no recorded activity; never set on a loop that needs a person."
         }
       }
     },

@@ -215,6 +215,10 @@ func buildStudioWork(r dockReport, native studioNativeLanes) studioWork {
 	out := studioWork{Availability: "available", Usage: "not_reported", PullRequests: "not_looked_up",
 		QuietAfterSeconds: int64(studioQuietAfter / time.Second), Items: []studioWorkItem{}}
 	now := r.ReadAt
+	needs := map[string]bool{}
+	for _, n := range r.NeedsYou {
+		needs[n.Key] = true
+	}
 	succeeded := map[string]bool{}
 	for _, l := range r.Loops {
 		if l.Lineage != nil && l.Lineage.From != "" {
@@ -239,6 +243,9 @@ func buildStudioWork(r dockReport, native studioNativeLanes) studioWork {
 			item.Quiet = studioQuiet(&at, now)
 		} else {
 			item.Quiet = group != studioGroupLive
+		}
+		if needs[l.Key] {
+			item.Quiet = false
 		}
 		add := func(lane studioWorkLane) {
 			if len(item.Lanes) >= studioMaxLanes {

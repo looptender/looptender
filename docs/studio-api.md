@@ -311,7 +311,8 @@ Rules:
   without a later check. A BB lane's `reason` is the same short fixed sentence
   as in `loops[].lanes`. `quiet` is set on an item or lane whose time is older
   than `work.quietAfterSeconds` (one day), and on a paused or handed-off item
-  with no recorded activity; it is the only rule for de-emphasising a row.
+  with no recorded activity, but never on a loop that needs a person; it is
+  the only rule for de-emphasising a row.
   Surfaces may hide stale lanes behind a filter, but still count them and say
   how many are hidden.
 
