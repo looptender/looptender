@@ -12,7 +12,7 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 )
 
-func programFixture(t *testing.T, name string, env []string) (string, accounts.Entry) {
+func programFixture(t *testing.T, provider, name string, env []string) (string, accounts.Entry) {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -29,7 +29,7 @@ func programFixture(t *testing.T, name string, env []string) (string, accounts.E
 	dir := filepath.Join(root, "catalog")
 	var e accounts.Entry
 	if err := accounts.Update(dir, func(f *accounts.File) error {
-		e = accounts.NewEntry(*f, accounts.Entry{Label: "Example workshop", Provider: "claude-code", Mode: "inherited", CLI: cli, Workdir: root}, "thr_example_actual", time.Now().UTC(), env)
+		e = accounts.NewEntry(*f, accounts.Entry{Label: "Example workshop", Provider: provider, Mode: "inherited", CLI: cli, Workdir: root}, "thr_example_actual", time.Now().UTC(), env)
 		o := accounts.Observation{Revision: e.Revision, Context: e.Context, At: time.Now().UTC(), Auth: "reported_present", Plan: "max"}
 		e.Last, e.Attempt = &o, &o
 		f.Entries = append(f.Entries, e)
@@ -42,7 +42,14 @@ func programFixture(t *testing.T, name string, env []string) (string, accounts.E
 
 func TestUsageSaysTheSelectedProgramIsGone(t *testing.T) {
 	at := time.Now().UTC()
-	dir, e := programFixture(t, "2.1.326", os.Environ())
+	dir, e := programFixture(t, "claude-code", "2.1.326", os.Environ())
+	if err := os.Remove(e.CLI); err != nil {
+		t.Fatal(err)
+	}
+	if view := accounts.ReadView(dir, at); len(view.Cards) != 1 || !view.Cards[0].ProgramMissing || view.Cards[0].Status.State != accounts.StatusProgramMissing || !strings.Contains(view.Cards[0].Status.Text, "Claude Code") {
+		t.Fatalf("Claude Code card does not say the program is gone: %+v", view.Cards)
+	}
+	dir, e = programFixture(t, "codex", "codex", os.Environ())
 	if err := os.Remove(e.CLI); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +77,7 @@ func TestAccountsListSaysOnlyThisSessionDiffers(t *testing.T) {
 		{"recorded with a configuration directory the panel lacks", []string{"CLAUDE_CONFIG_DIR=/example/claude"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir, _ := programFixture(t, "2.1.341", append(panelServerEnvironment(), tc.recorded...))
+			dir, _ := programFixture(t, "claude-code", "2.1.341", append(panelServerEnvironment(), tc.recorded...))
 			t.Setenv("CLAUDE_CODE_EXAMPLE_SESSION_SETTING", "fictional")
 			var stdout, stderr bytes.Buffer
 			code := accountsCommand(env{ctx: context.Background(), stdout: &stdout, stderr: &stderr}, []string{"list", "--directory", dir}, nil)
