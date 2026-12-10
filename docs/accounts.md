@@ -1389,7 +1389,7 @@ arm64, and its subscription-only `auth login --claudeai` command. The program is
 resolved through the Claude Code launcher as for usage reads (a selection or
 `--cli` naming `~/.local/bin/claude` is kept as the launcher, and a pruned
 version in the installed layout follows it). Its bytes are hashed when the
-sign-in is reviewed, after `codesign` checks the resolved file. When the sign-in
+sign-in is reviewed, and then `codesign` checks the resolved file. When the sign-in
 starts, those bytes are copied into a private directory and must hash the same.
 That copy must then pass the same `codesign` requirement as the usage reader
 (Developer ID, team `Q6L2SF6YDW`, identifier `com.anthropic.claude-code`,

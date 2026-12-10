@@ -62,6 +62,9 @@ func TestAccountsConnectRunsTheSignInOnlyWithAVerifiedCopy(t *testing.T) {
 				if len(g.entries(t)) != 1 {
 					t.Fatal("an unverified sign-in added an entry")
 				}
+				if left, _ := filepath.Glob(filepath.Join(g.dir, "connection-*")); len(left) != 0 {
+					t.Fatalf("a refused sign-in left its folder behind: %q", left)
+				}
 				return
 			}
 			if code != exitOK || len(g.ran) != 1 || g.ran[0].CLI != verified[0] {
@@ -179,7 +182,7 @@ func TestPanelAccountConnectClaudeRunsOnlyAVerifiedCopy(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			c.quotaEnv = []string{"HOME=" + e.Workdir}
+			c.quotaEnv = []string{"HOME=" + e.Workdir, "CLAUDE_CONFIG_DIR=" + filepath.Join(e.Workdir, "example-default")}
 			c.caller = "thr_example_owner"
 			c.connectAdmit = func(context.Context, accounts.Entry) (string, error) {
 				raw, err := os.ReadFile(e.CLI)
@@ -187,8 +190,17 @@ func TestPanelAccountConnectClaudeRunsOnlyAVerifiedCopy(t *testing.T) {
 				return hex.EncodeToString(sum[:]), err
 			}
 			var verified, ran string
-			c.connectVerify = func(_ context.Context, _ accounts.Entry, image string, _ []string) error {
+			c.connectVerify = func(_ context.Context, selected accounts.Entry, image string, env []string) error {
 				verified = image
+				configDir := ""
+				for _, pair := range env {
+					if v, ok := strings.CutPrefix(pair, "CLAUDE_CONFIG_DIR="); ok {
+						configDir = v
+					}
+				}
+				if selected.Directory == "" || configDir != selected.Directory || filepath.Dir(configDir) != dir || !strings.HasPrefix(filepath.Base(configDir), "connection-") {
+					t.Errorf("verified outside the new login's folder: %q for %q", configDir, selected.Directory)
+				}
 				if refuse {
 					return errors.New("unverified")
 				}
@@ -206,6 +218,9 @@ func TestPanelAccountConnectClaudeRunsOnlyAVerifiedCopy(t *testing.T) {
 			if refuse {
 				if ran != "" || a.view.Reason != "unverified_cli" {
 					t.Fatalf("an unverified copy signed in: ran %q, reason %q", ran, a.view.Reason)
+				}
+				if left, _ := filepath.Glob(filepath.Join(dir, "connection-*")); len(left) != 0 {
+					t.Fatalf("a refused sign-in left its folder behind: %q", left)
 				}
 				return
 			}

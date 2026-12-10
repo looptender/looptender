@@ -349,6 +349,7 @@ func (c *panelChanges) runAccountConnect(ctx context.Context, dir string, a *pan
 	cancel()
 	if err != nil {
 		reason = "unverified_cli"
+		os.Remove(contextDir)
 		return
 	}
 	defer cleanup()
@@ -361,6 +362,7 @@ func (c *panelChanges) runAccountConnect(ctx context.Context, dir string, a *pan
 	cancel()
 	if err != nil {
 		reason = "unverified_cli"
+		os.Remove(contextDir)
 		return
 	}
 	entry.CLI = image
