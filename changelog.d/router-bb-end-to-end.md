@@ -1,0 +1,1 @@
+- Account router: an end-to-end test of a BB Claude thread's directory pointed at the router, through a limit, the next turn, a new thread, switch-back after the reset, and the router stopped; and a live verification checklist for two real subscriptions in `docs/design/router.md`, marked "to run".
