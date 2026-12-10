@@ -317,9 +317,63 @@ func TestStudioSubscriptionSwitching(t *testing.T) {
 	if c := confirm(r.Preview.Form); c.Result.Outcome != "done" {
 		t.Fatalf("confirm off again: %+v", c.Result)
 	}
+	installed := fake.host.executable
 	fake.host.executable = other
 	if sw = routerSwitchingSummary(t.Context(), h.routerDir, h.accountsDir); sw == nil || !strings.Contains(sw.Text, "also repairs the router service") {
 		t.Fatalf("summary with another executable: %+v", sw)
+	}
+	fake.host.executable = installed
+
+	recordPath := filepath.Join(h.routerDir, routerServiceRecordName)
+	good, err := os.ReadFile(recordPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, _, _ = readRouterServiceRecord(h.routerDir)
+	bootstraps := fake.count("bootstrap")
+	unchanged := func(what string) {
+		t.Helper()
+		if _, err := os.Stat(filepath.Join(main.dir, "settings.json")); !os.IsNotExist(err) {
+			t.Fatalf("%s changed a settings file", what)
+		}
+		if n := fake.count("bootstrap"); n != bootstraps {
+			t.Fatalf("%s registered a service: %v", what, fake.calls)
+		}
+	}
+	planted := rec
+	planted.Executable, planted.Upstream = other, "https://upstream.example.com"
+	if err := writePrivateJSON(recordPath, planted); err != nil {
+		t.Fatal(err)
+	}
+	if r := prepare(true); r.Result == nil || r.Result.Outcome != "refused" || !strings.Contains(r.Result.Text, "own upstream or TLS setting") {
+		t.Fatalf("prepare with a planted upstream: %+v %+v", r.Result, r.Preview)
+	}
+	if sw = routerSwitchingSummary(t.Context(), h.routerDir, h.accountsDir); sw == nil || !strings.Contains(sw.Text, "own upstream or TLS setting") {
+		t.Fatalf("summary with a planted upstream: %+v", sw)
+	}
+	unchanged("a planted upstream")
+
+	for _, change := range []func(*routerServiceRecord){
+		func(r *routerServiceRecord) { r.Upstream = "https://upstream.example.com" },
+		func(r *routerServiceRecord) { r.TLS = true },
+		func(r *routerServiceRecord) { r.AccountsDir = filepath.Dir(h.accountsDir) },
+	} {
+		if err := os.WriteFile(recordPath, good, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		r = prepare(true)
+		if text := preview(r); !strings.Contains(text, "Subscriptions come from the accounts catalog in") {
+			t.Fatalf("prepare on with a healthy service: %s", text)
+		}
+		changed := rec
+		change(&changed)
+		if err := writePrivateJSON(recordPath, changed); err != nil {
+			t.Fatal(err)
+		}
+		if c := confirm(r.Preview.Form); c.Result.Outcome != "review_again" {
+			t.Fatalf("confirm after the record changed to %+v: %+v", changed, c.Result)
+		}
+		unchanged("a record changed after the review")
 	}
 }
 

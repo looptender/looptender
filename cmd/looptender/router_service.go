@@ -864,15 +864,14 @@ const (
 var routerSwitchingHost = localRouterServiceHost
 
 type routerServiceFix struct {
-	need   string
-	record routerServiceRecord
+	need    string
+	problem string
+	record  routerServiceRecord
 }
 
 func (f routerServiceFix) key() string {
-	if f.need == "" {
-		return ""
-	}
-	return "\x00service\x00" + f.record.Executable + "\x00" + strconv.Itoa(f.record.Port)
+	r := f.record
+	return strings.Join([]string{"service", f.need, r.Dir, r.Executable, strconv.Itoa(r.Port), r.AccountsDir, r.Upstream, strconv.FormatBool(r.TLS)}, "\x00")
 }
 
 func routerServiceFixFor(ctx context.Context, h routerServiceHost, routerDir, accountsDir string, probe bool) (routerServiceFix, bool) {
@@ -887,17 +886,20 @@ func routerServiceFixFor(ctx context.Context, h routerServiceHost, routerDir, ac
 	if err != nil {
 		return routerServiceFix{}, false
 	}
+	if recorded && (rec.Upstream != "" || rec.TLS) {
+		return routerServiceFix{record: rec, problem: "the router service was set up with its own upstream or TLS setting, which Studio does not set up or keep. Change it from a terminal with `looptender router service install`"}, true
+	}
 	port := rec.Port
 	if port <= 0 {
 		port = routerDefaultPort(h.uid)
 	}
-	accDir := rec.AccountsDir
-	if accDir == "" && accountsDir != "" {
+	accDir := ""
+	if accountsDir != "" {
 		if accDir, err = canonicalFuturePath(accountsDir); err != nil {
 			return routerServiceFix{}, false
 		}
 	}
-	want, err := newRouterServiceRecord(h, dir, accDir, port, rec.Upstream, rec.TLS)
+	want, err := newRouterServiceRecord(h, dir, accDir, port, "", false)
 	if err != nil {
 		return routerServiceFix{}, false
 	}
@@ -942,12 +944,6 @@ func routerServiceApplyFix(ctx context.Context, h routerServiceHost, fix routerS
 	args := []string{"install", "--dir", rec.Dir, "--port", strconv.Itoa(rec.Port)}
 	if rec.AccountsDir != "" {
 		args = append(args, "--accounts", rec.AccountsDir)
-	}
-	if rec.Upstream != "" {
-		args = append(args, "--upstream", rec.Upstream)
-	}
-	if rec.TLS {
-		args = append(args, "--tls")
 	}
 	var out, errOut bytes.Buffer
 	if routerServiceCommand(env{ctx: ctx, stdout: &out, stderr: &errOut}, args, h) != exitOK {

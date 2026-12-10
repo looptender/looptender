@@ -37,6 +37,12 @@ func routerSwitchingInputs(routerDir, accountsDir string) (string, routerOnInput
 func routerSwitchingService(ctx context.Context, dir, defAcc string, in *routerOnInputs, probe bool) (routerServiceFix, bool) {
 	fix, ok := routerServiceFixFor(ctx, routerSwitchingHost(), dir, defAcc, probe)
 	if ok && fix.need != "" {
+		if fix.record.AccountsDir != in.Record.AccountsDir {
+			in.Catalog = nil
+			if f, err := loadRouterCatalog(fix.record.AccountsDir); err == nil {
+				in.Catalog = &f
+			}
+		}
 		in.Record, in.Recorded = fix.record, true
 	}
 	return fix, ok
@@ -79,6 +85,8 @@ func routerSwitchingSummary(ctx context.Context, routerDir, accountsDir string) 
 		} else {
 			out.Problems = append(out.Problems, "The router is not answering, so every session is on its own subscription. Turn switching off and on again to repair it.")
 		}
+	case fix.problem != "":
+		out.Text = "Off. To turn it on: " + fix.problem + "."
 	case refusal != "":
 		out.Text = "Off. To turn it on: " + refusal + "."
 	default:
@@ -121,6 +129,9 @@ func routerSwitchingPrepare(ctx context.Context, routerDir, accountsDir string, 
 		}, "", "", ""
 	}
 	fix, managed := routerSwitchingService(ctx, dir, defAcc, &in, true)
+	if fix.problem != "" {
+		return nil, "refused", "Not turned on: " + fix.problem + ". Nothing was changed.", ""
+	}
 	plan, refusal := planRouterOn(in)
 	if refusal != "" {
 		return nil, "refused", "Not turned on: " + refusal + ". Nothing was changed.", ""
@@ -132,9 +143,12 @@ func routerSwitchingPrepare(ctx context.Context, routerDir, accountsDir string, 
 	host := routerSwitchingHost()
 	switch fix.need {
 	case routerFixInstall:
-		lines = append(lines, "First installs the router service: two "+host.managerWords()+" that run "+fix.record.Executable+", start at login and keep running when BB or Studio quits. The front listens on "+plan.FrontURL+" only.")
+		lines = append(lines, "First installs the router service: two "+host.managerWords()+" that run "+fix.record.Executable+", start at login and keep running when BB or Studio quits. The front listens on "+plan.FrontURL+" only and forwards to the provider's own address.")
 	case routerFixRepair:
-		lines = append(lines, "First repairs the router service: registers its two "+host.managerWords()+" again to run "+fix.record.Executable+", with the front on "+plan.FrontURL+".")
+		lines = append(lines, "First repairs the router service: registers its two "+host.managerWords()+" again to run "+fix.record.Executable+". The front listens on "+plan.FrontURL+" only and forwards to the provider's own address.")
+	}
+	if managed && in.Record.AccountsDir != "" {
+		lines = append(lines, "Subscriptions come from the accounts catalog in "+in.Record.AccountsDir+".")
 	}
 	lines = append(lines,
 		"Points "+plan.Settings+" at the local router, so Claude Code sessions that use "+plan.ClaudeDir+", including BB's Claude threads, continue on the next subscription with room when theirs is at a limit.",
@@ -142,7 +156,7 @@ func routerSwitchingPrepare(ctx context.Context, routerDir, accountsDir string, 
 		"A refusal, a policy block or an account restriction never moves a session.",
 		routerPlanTermsLine,
 	)
-	return lines, "", "", routerPlanKey(plan) + fix.key()
+	return lines, "", "", routerPlanKey(plan) + "\x00" + fix.key()
 }
 
 func routerSwitchingApply(ctx context.Context, routerDir, accountsDir string, want bool, key string) (string, string) {
@@ -157,9 +171,7 @@ func routerSwitchingApply(ctx context.Context, routerDir, accountsDir string, wa
 		}
 		fix, _ := routerSwitchingService(ctx, dir, defAcc, &in, true)
 		plan, refusal := planRouterOn(in)
-		planKey := routerPlanKey(plan)
-		reviewed := key == planKey+fix.key() || (fix.need == "" && strings.HasPrefix(key, planKey+"\x00service\x00"))
-		if refusal != "" || !reviewed {
+		if fix.problem != "" || refusal != "" || key != routerPlanKey(plan)+"\x00"+fix.key() {
 			return "The subscriptions, their order or the router changed since this review. Review again; nothing was changed.", "review_again"
 		}
 		if fix.need != "" {
