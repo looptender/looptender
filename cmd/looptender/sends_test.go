@@ -8,8 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -89,5 +91,55 @@ func TestInitMaxSendsPreviewAndValidation(t *testing.T) {
 	}
 	if _, err := os.Stat(bad.destination); !os.IsNotExist(err) {
 		t.Fatal("invalid setup wrote files")
+	}
+}
+
+func TestStatusShowsARenewedSendAllowance(t *testing.T) {
+	f := newFixture(t)
+	original, err := os.ReadFile(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, f.cfg, string(original)+"  limits: {max_sends: 20}\n", 0600)
+	cfg, err := config.Load(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(cfg.Loop.StateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(cfg.Loop.StateDir, state.SendsName), `{"version":1,"used":20}`+"\n", 0600)
+	at := time.Date(2026, 12, 11, 1, 0, 0, 0, time.UTC)
+	if err := state.RenewSendWindow(cfg.Loop.StateDir, decide.SendWindowTransfer, at, 2); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(cfg.Loop.StateDir, state.SendsName), `{"version":1,"used":3,"seq":1}`+"\n", 0600)
+	code, out, errs := f.run("status", "--json")
+	var st statusOut
+	if code != 0 || json.Unmarshal([]byte(out), &st) != nil || st.SendAllowance == nil || st.SendAllowance.Reserve != 2 {
+		t.Fatalf("%s %s", out, errs)
+	}
+	w := st.SendAllowance.Window
+	if w == nil || w.Number != 1 || w.Cause != decide.SendWindowTransfer || w.OpenedAt == nil || !w.OpenedAt.Equal(at) || w.Lifetime == nil || *w.Lifetime != 23 {
+		t.Fatalf("%s", out)
+	}
+	code, out, errs = f.run("status")
+	if code != 0 || !strings.Contains(out, "renewed 1 time(s), last at 2026-12-11T01:00:00Z by a transfer to a new owner; 23 attempts in all") || strings.Contains(out, "holding back idle wakes") {
+		t.Fatalf("%s %s", out, errs)
+	}
+	if err := state.Save(cfg.Loop.StateDir, state.File{LastCheck: &state.Check{At: at, Action: "none", Reason: decide.SendReserveReason}}); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs = f.run("status")
+	if code != 0 || !strings.Contains(out, "holding back idle wakes that changed nothing: the last 2 sends are kept for useful wakes") {
+		t.Fatalf("%s %s", out, errs)
+	}
+	code, out, errs = f.run("status", "--json")
+	if code != 0 || json.Unmarshal([]byte(out), &st) != nil || !st.SendAllowance.Holding {
+		t.Fatalf("%s %s", out, errs)
+	}
+	sa := studioLoopSendAllowance(cfg)
+	if sa.Reserve != 2 || !sa.HoldingIdleWakes || sa.Renewals != 1 || sa.RenewedBy != decide.SendWindowTransfer || sa.RenewedAt == nil || !sa.RenewedAt.Equal(at) || sa.Lifetime != 23 {
+		t.Fatalf("Studio does not show the reserve and renewal: %+v", sa)
 	}
 }

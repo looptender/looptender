@@ -135,7 +135,7 @@ func TestTheGateHoldsOnlySendsAndHandoffs(t *testing.T) {
 	}
 	for _, d := range []decide.Decision{
 		{Action: decide.AwaitUser, Reason: "loop deadline reached; revise loop.limits.deadline before resuming"},
-		{Action: decide.AwaitUser, Reason: "loop send limit reached; increase loop.limits.max_sends before resuming"},
+		{Action: decide.AwaitUser, Reason: decide.SendLimitReason},
 		{Action: decide.Stop, Reason: "stop requested"},
 		{Action: decide.AwaitUser, Reason: "error persisted after re-prompts"},
 		{Action: decide.None, Reason: "paused"},

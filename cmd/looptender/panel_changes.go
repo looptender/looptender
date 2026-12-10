@@ -579,6 +579,13 @@ func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockR
 			p.Stop, p.Lines = stopChoicesFor(ctx, cfg, p.Lines)
 		}
 	}
+	if action == "resume" {
+		if cfg, ok := clientConfig(entry); ok {
+			if line := spentSendAllowanceLine(entry.StateDir, cfg.Loop.Limits.MaxSends); line != "" {
+				p.Lines = append(p.Lines, txt(line))
+			}
+		}
+	}
 	return panelReviewed{preview: p, entry: entry, loop: loop.Name, digest: controlDigest(ctl)}, nil
 }
 
@@ -645,11 +652,11 @@ func (c *panelChanges) confirm(session, key, action, value string, opts holdOpti
 
 func panelApply(ctx context.Context, registryDir, id, action, origin, caller, expect string, opts holdOptions) clientHoldReport {
 	if action == "resume" {
-		prepared, _ := clientResume(ctx, registryDir, id, "prepare-resume", "", false, caller, origin, expect, time.Now, nil)
+		prepared, _ := clientResume(ctx, registryDir, id, "prepare-resume", "", false, caller, origin, expect, time.Now, nil, false)
 		if prepared.Ticket == "" {
 			return prepared.clientHoldReport
 		}
-		done, _ := clientResume(ctx, registryDir, id, "resume", prepared.Ticket, false, caller, origin, expect, time.Now, nil)
+		done, _ := clientResume(ctx, registryDir, id, "resume", prepared.Ticket, false, caller, origin, expect, time.Now, nil, true)
 		return done.clientHoldReport
 	}
 	if action == "archive" || action == "unarchive" {
@@ -1042,4 +1049,16 @@ func (c *panelChanges) serveStudioLoopArchive(w http.ResponseWriter, r *http.Req
 	reply.SchemaVersion = studioSchemaVersion
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(reply)
+}
+
+func spentSendAllowanceLine(stateDir string, limit int64) string {
+	if limit <= 0 {
+		return ""
+	}
+	used, err := state.LoadSends(stateDir)
+	if err != nil || used < limit {
+		return ""
+	}
+	n := strconv.FormatInt(limit, 10)
+	return "Send allowance spent (" + strconv.FormatInt(used, 10) + " of " + n + "). Resume renews it: " + n + " more automatic sends, with earlier attempts kept in the lifetime count."
 }

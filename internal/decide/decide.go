@@ -90,6 +90,8 @@ type Input struct {
 	InWindow          bool
 	NoProgressReached bool
 	SendLimitReached  bool
+	SendsNearCap      bool
+	IdleUnchanged     bool
 	DeadlineReached   bool
 
 	UnchangedFor    time.Duration
@@ -251,9 +253,14 @@ type Decision struct {
 	IdleWake            bool
 	IdleWait            IdleWait
 	IdleHold            bool
+	SendReserveWithheld bool
 	QuotaSwitch         bool
 	ReserveSwitch       bool
 }
+
+const SendLimitReason = "loop send limit reached; resume from Needs you in Looptender Studio to renew the allowance, or raise loop.limits.max_sends"
+
+const SendReserveReason = "idle; the send allowance is nearly spent and the previous idle wake changed nothing looptender can see, so this idle wake is withheld to keep the last sends for useful wakes"
 
 const SessionLostReason = "the saved session cannot be used, so looptender cannot tell which conversation to continue and will not start a new one by itself; run looptender session reset to start a new conversation on purpose, then resume"
 
@@ -382,7 +389,7 @@ func decideRules(in Input) Decision {
 		return Decision{Action: AwaitUser, Reason: "loop deadline reached; revise loop.limits.deadline before resuming"}
 	}
 	if in.SendLimitReached {
-		return Decision{Action: AwaitUser, Reason: "loop send limit reached; increase loop.limits.max_sends before resuming"}
+		return Decision{Action: AwaitUser, Reason: SendLimitReason}
 	}
 	if in.NoProgressReached {
 		return Decision{Action: AwaitUser, Reason: "no Git progress within loop.limits.no_progress_timeout; inspect work and progress tracking before resuming"}
@@ -479,6 +486,9 @@ func decideRules(in Input) Decision {
 				return none("assignment wake spacing")
 			}
 			return Decision{Action: Wake, Reason: "independent assignments need coordinator", IdleWake: true, AssignmentWake: true}
+		}
+		if in.SendsNearCap && in.IdleUnchanged && !childErrorNoticeDue(in) {
+			return Decision{Action: None, Reason: SendReserveReason, SendReserveWithheld: true}
 		}
 		return Decision{Action: Wake, Reason: IdleWakeReason, IdleWake: true}
 	case Active:

@@ -225,7 +225,7 @@ func TestClientApplyResumeIsRefusedFromAnotherConversation(t *testing.T) {
 	if after := controlOf(t, e); !reflect.DeepEqual(after, before) || !after.Paused {
 		t.Fatalf("the loop changed: %+v", after)
 	}
-	if r, _ := clientResume(context.Background(), d.directory, e.ID, "prepare-resume", "", false, "thr_example_other", "", "", time.Now, nil); r.Ticket != "" {
+	if r, _ := clientResume(context.Background(), d.directory, e.ID, "prepare-resume", "", false, "thr_example_other", "", "", time.Now, nil, false); r.Ticket != "" {
 		t.Fatal("prepare-resume allowed what client apply refused")
 	}
 	if r := panelApply(context.Background(), d.directory, e.ID, "resume", "", "thr_example_other", controlDigest(before), holdOptions{}); r.ControlSave == "confirmed" {
@@ -249,14 +249,14 @@ func TestAStaleResumeLeavesAnotherClientsTicket(t *testing.T) {
 	if r, code := applyClientHold(context.Background(), d.directory, e.ID, "stop"); code != 0 || r.ControlSave != "confirmed" {
 		t.Fatalf("%+v", r)
 	}
-	other, _ := clientResume(context.Background(), d.directory, e.ID, "prepare-resume", "", false, "", "", "", time.Now, nil)
+	other, _ := clientResume(context.Background(), d.directory, e.ID, "prepare-resume", "", false, "", "", "", time.Now, nil, false)
 	if other.Ticket == "" {
 		t.Fatalf("%+v", other)
 	}
 	if code, reply, _ := runClientReview(t, "apply", "resume", "--loop", key, "--expect", review.Preview.Expect, "--directory", d.directory, "--json"); code != exitFailed || reply.Result.Outcome != "review_again" {
 		t.Fatalf("%d %+v", code, reply.Result)
 	}
-	if r, code := clientResume(context.Background(), d.directory, e.ID, "resume", other.Ticket, false, "", "", "", time.Now, nil); code != exitOK || r.ControlSave != "confirmed" {
+	if r, code := clientResume(context.Background(), d.directory, e.ID, "resume", other.Ticket, false, "", "", "", time.Now, nil, false); code != exitOK || r.ControlSave != "confirmed" {
 		t.Fatalf("the other client's ticket was replaced: %d %+v", code, r)
 	}
 }

@@ -940,7 +940,10 @@ without side effects on `GET`.
   `routes` (candidates in order with `rank`, `provider`, `providerName`,
   `model`, `effort`, `enter`, `source`, `switchAt`, `current`, `notInList`,
   `disabled`, `healthy`, `lastCheck`), `skipped`, `redundancy`, `warnings`,
-  `sendAllowance` (`configured`, `used`, `max`, `remaining`, `unreadable`),
+  `sendAllowance` (`configured`, `used`, `max`, `remaining`, `unreadable`,
+  and, unreleased, `reserve`, `holdingIdleWakes`, `renewals`, `renewedBy`,
+  `renewedAt` and `lifetime`; see
+  [renewing the send allowance](design/send-allowance-renewal.md)),
   `timing` (`switch`, `own`, `active`, `reservePercent`, `reserve`, `preview`,
   `changes`), and `can`.
 - `GET api/v2/routes/preview` evaluates the pure failover planner

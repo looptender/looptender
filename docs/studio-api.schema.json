@@ -2094,6 +2094,29 @@
         },
         "unreadable": {
           "type": "boolean"
+        },
+        "reserve": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "holdingIdleWakes": {
+          "type": "boolean"
+        },
+        "renewals": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "renewedBy": {
+          "type": "string",
+          "enum": ["transfer", "resume"]
+        },
+        "renewedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lifetime": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },

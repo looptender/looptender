@@ -318,7 +318,7 @@ func TestGroupChangesAndClientsLeaveArchivedLoopsAlone(t *testing.T) {
 			t.Fatal("the archived loop would be stopped")
 		}
 	}
-	r, _ := clientResume(context.Background(), d.directory, e.ID, "prepare-resume", "", false, "", "", "", time.Now, nil)
+	r, _ := clientResume(context.Background(), d.directory, e.ID, "prepare-resume", "", false, "", "", "", time.Now, nil, false)
 	if len(r.Issues) == 0 || r.Issues[0] != "archived" || r.Ticket != "" {
 		t.Fatalf("prepare-resume: %+v", r)
 	}
