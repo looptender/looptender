@@ -76,8 +76,11 @@ jobs:
             exit 0
           fi
           gh cache list --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key "$PREFIX" --limit 100 --json id,key \
-            --jq ".[] | select(.key != \"$KEEP\") | .id" |
-            while read -r id; do gh cache delete "$id" --repo "$GITHUB_REPOSITORY"; done
+            --jq ".[] | select(.key != \"$KEEP\") | \"\\(.id) \\(.key)\"" |
+            while read -r id key; do
+              gh cache delete "$id" --repo "$GITHUB_REPOSITORY"
+              echo "Deleted the replaced cache $key" | tee -a "$GITHUB_STEP_SUMMARY"
+            done
 
   swift:
     name: Warm the SwiftPM cache (macos-26)
