@@ -109,7 +109,7 @@ func TestStudioKeepUpdatedOnlyForAStopThatCanHeal(t *testing.T) {
 		{"quota_failed", studioActionAccountKeepUpdated, ""},
 		{"timeout", studioActionAccountKeepUpdated, ""},
 		{"unverified_cli", "", "Select a supported program"},
-		{"isolation_unavailable", "", "managed hook policy"},
+		{"isolation_unavailable", "", "did not confirm an isolated session"},
 		{"api_key", "", "not a subscription"},
 		{"no_account", "", "not a subscription"},
 		{"account_type", "", "not a subscription"},
