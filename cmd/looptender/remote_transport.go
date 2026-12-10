@@ -141,6 +141,7 @@ func forgetRemoteNode(ctx context.Context, dir string) error {
 		srv := &tsnet.Server{Dir: state, Hostname: remoteNodeName(), ControlURL: remoteControlURL, Logf: remoteNodeLogf, UserLogf: remoteNodeLogf}
 		if srv.Start() == nil {
 			if lc, err := srv.LocalClient(); err == nil {
+				waitRemoteNodeLogin(ctx, lc, 10*time.Second)
 				lctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 				_ = lc.Logout(lctx)
 				cancel()
@@ -149,6 +150,21 @@ func forgetRemoteNode(ctx context.Context, dir string) error {
 		}
 	}
 	return os.RemoveAll(state)
+}
+
+func waitRemoteNodeLogin(ctx context.Context, lc *local.Client, limit time.Duration) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	for {
+		if st, err := lc.StatusWithoutPeers(ctx); err == nil && st.BackendState != "NoState" {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
 }
 
 const remoteLoginHeader = "Tailscale-User-Login"
