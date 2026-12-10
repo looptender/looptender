@@ -4246,11 +4246,13 @@
         },
         "renewedBy": {
           "type": "string",
-          "enum": ["transfer", "resume"]
+          "enum": [
+            "transfer",
+            "resume"
+          ]
         },
         "renewedAt": {
-          "type": "string",
-          "format": "date-time"
+          "$ref": "#/$defs/time"
         },
         "lifetime": {
           "type": "integer",
