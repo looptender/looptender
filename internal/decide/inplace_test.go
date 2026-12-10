@@ -68,6 +68,17 @@ func TestInPlaceAfter(t *testing.T) {
 			t.Errorf("%s: %s, want %s", name, got, tc.v)
 		}
 	}
+	modelOnly := InPlaceWant{Provider: "claude-code", Model: "example-small-model"}
+	if got := InPlaceAfter(modelOnly, before, false, with(before, func(o *ThreadOptions) { o.Model = "example-small-model" })); got != InPlaceConfirmed {
+		t.Errorf("model only, effort kept: %s", got)
+	}
+	if got := InPlaceAfter(modelOnly, before, false, with(before, func(o *ThreadOptions) { o.Model, o.Reasoning = "example-small-model", "medium" })); got != InPlaceUnknown {
+		t.Errorf("model only, effort changed: %s", got)
+	}
+	effortOnly := InPlaceWant{Provider: "claude-code", Reasoning: "low"}
+	if got := InPlaceAfter(effortOnly, before, false, with(before, func(o *ThreadOptions) { o.Model, o.Reasoning = "example-small-model", "low" })); got != InPlaceUnknown {
+		t.Errorf("effort only, model changed: %s", got)
+	}
 	if !InPlaceConfirmed.Switched() || !InPlaceAlreadySet.Switched() || InPlaceUnknown.Switched() || InPlaceRefused.Switched() {
 		t.Error("Switched")
 	}
