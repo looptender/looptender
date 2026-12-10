@@ -73,14 +73,15 @@ def holm(ps, alpha=0.05):
 
 def arm_cost(tasks, cells, arm):
     rng = random.Random(SEED)
-    gs = [g for t in tasks for g in cells[(t, arm)] if g["usage"].get("complete")]
+    valid = lambda g: g["usage"].get("complete") and not infra(g)
+    gs = [g for t in tasks for g in cells[(t, arm)] if valid(g)]
     if not gs:
         return {}
     tot = lambda k: sum(g["usage"][k] for g in gs)
     split = {k: tot(k) for k in ("uncached_input", "cache_write", "cache_read", "output")}
     allin = split["uncached_input"] + split["cache_write"] + split["cache_read"]
-    per_task = {t: ([g["usage"]["cost_usd"] for g in cells[(t, arm)] if g["usage"].get("complete")],
-                    [g["resolved"] for g in cells[(t, arm)] if g["usage"].get("complete")]) for t in tasks}
+    per_task = {t: ([g["usage"]["cost_usd"] for g in cells[(t, arm)] if valid(g)],
+                    [g["resolved"] for g in cells[(t, arm)] if valid(g)]) for t in tasks}
     per_task = {t: v for t, v in per_task.items() if v[0]}
     keys = list(per_task)
     boots = []
@@ -141,7 +142,8 @@ def main():
         "consistency": consistency(tasks, cells),
         "cost": {a: arm_cost(tasks, cells, a) for a in ARMS},
     }
-    (E / "results" / "analysis.json").write_text(json.dumps(res, indent=1))
+    out = Path(os.environ.get("EVAL1B_ANALYSIS_OUT", E / "results" / "analysis.json"))
+    out.write_text(json.dumps(res, indent=1))
     print(json.dumps(res, indent=1))
 
 main()

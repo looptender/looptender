@@ -46,7 +46,8 @@ of this repository; the pre-registration fixes them by digest.
 ## Stage 1b
 
 The scripts for Stage 1b, pre-registered in
-[docs/design/cortex-outcome-stage1b-preregistration.md](../../docs/design/cortex-outcome-stage1b-preregistration.md).
+[docs/design/cortex-outcome-stage1b-preregistration.md](../../docs/design/cortex-outcome-stage1b-preregistration.md),
+amended by [version 2](../../docs/design/cortex-outcome-stage1b-preregistration-v2.md), which completes the run after a usage limit stopped it.
 They use `EVAL_ROOT` (Stage 1's clones, environments and corpora) and a second
 directory, `EVAL1B_ROOT`, for the built tasks, per-task memory and sessions.
 `evallib.py` adds samber/lo and python-attrs/attrs as `REPOS_ALL`.
@@ -62,7 +63,8 @@ directory, `EVAL1B_ROOT`, for the built tasks, per-task memory and sessions.
 | 5b | `scripts/sandbox_check1b.py` | Runs a short Haiku session under a session's exact settings and fails unless every protected path is unreadable and the tools a session needs still work. |
 | 6 | `scripts/due_hook.py` | The `due` arm's `PreToolUse` hook: runs `cortex due --path` and `--command` for what a tool call touches and adds each newly matched obligation to the context once. |
 | 7 | `scripts/grade1b.py` | Grades a session in two passes (reference tests, then with the hidden memory test) and records usage, tool use and which required records the hook fired. |
-| 8 | `scripts/run_all1b.py` | Runs the sandbox check for each arm, then every session in the seeded order. The $700 cap reserves $15 per running session and charges $15 for any session without a final result; there is a projection check at $350. Timeouts count as outcomes and are not rerun. |
+| 8 | `scripts/run_all1b.py` | Runs the sandbox check for each arm, then every session in the seeded order, waiting while the load average is above 20. The $700 cap reserves $15 per running session and charges $15 for any session without a final result; there is a projection check at $350 and, with `EVAL1B_CHECK_AFTER`, after that many valid sessions. Timeouts count as outcomes and are not rerun. A usage limit (`usage_limit_reached`) holds the run: the session moves to `held/`, nothing more starts, and the cell is neither rerun nor counted. |
+| 8a | `scripts/test_run_all1b.py` | Checks the hold, the single rerun of other API errors and the projection checks with stand-in session and grading scripts; it starts no paid session. Run with `python3 test_run_all1b.py`. |
 | 9 | `scripts/analyze1b.py`, `scripts/power.py` | The pre-registered analysis (task-level sign-flip tests with Holm adjustment, bootstrap intervals, floor check) and the power simulation. |
 
 [stage1b-manifest.json](stage1b-manifest.json) lists the kept tasks and their
