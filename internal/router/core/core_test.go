@@ -166,3 +166,25 @@ func TestReadingNearFullSendsNewConversationsElsewhere(t *testing.T) {
 		t.Fatalf("an unreadable figure was taken as a reading at %v: %+v", *now2, d)
 	}
 }
+
+func TestHomeForResolvesClientsAddedLater(t *testing.T) {
+	now := t0
+	l := &logins{now: &now}
+	homes := map[string]string{}
+	r := core.New(core.Config{
+		Order:   []string{"main", "spare"},
+		HomeFor: func(c string) (string, bool) { h, ok := homes[c]; return h, ok },
+		Logins:  l,
+		Now:     func() time.Time { return now },
+	})
+	ask := front.Ask{Client: "client-late", Conversation: "c1", Model: "m"}
+	if d := decide(t, r, ask); !d.Own || !d.Expires.IsZero() {
+		t.Fatalf("unknown client decision = %+v, want plain own", d)
+	}
+	homes["client-late"] = "main"
+	r.Report(front.Outcome{Client: "client-late", Conversation: "c1", Model: "m", Status: 429})
+	d := decide(t, r, ask)
+	if d.Own || d.Subscription != "spare" {
+		t.Fatalf("after a 429 on the home subscription decision = %+v, want spare", d)
+	}
+}

@@ -17,6 +17,14 @@ func readRegularFile(path string, ownUID int) ([]byte, error) {
 }
 
 func readCheckedFile(path string, ownUID int, requirePrivate bool) ([]byte, error) {
+	return readCheckedFileCapped(path, ownUID, requirePrivate, maxCredentialBytes)
+}
+
+func readCappedFile(path string, ownUID int, limit int64) ([]byte, error) {
+	return readCheckedFileCapped(path, ownUID, false, limit)
+}
+
+func readCheckedFileCapped(path string, ownUID int, requirePrivate bool, limit int64) ([]byte, error) {
 	dirPath := filepath.Dir(path)
 	dirInfo, err := os.Lstat(dirPath)
 	if err != nil {
@@ -45,7 +53,7 @@ func readCheckedFile(path string, ownUID int, requirePrivate bool) ([]byte, erro
 	if !sameOwner(st, ownUID) || (requirePrivate && st.Mode().Perm()&0o077 != 0) {
 		return nil, ErrUntrustedFile
 	}
-	if st.Size() > maxCredentialBytes {
+	if st.Size() > limit {
 		return nil, ErrInvalid
 	}
 
@@ -63,11 +71,11 @@ func readCheckedFile(path string, ownUID int, requirePrivate bool) ([]byte, erro
 		return nil, ErrUntrustedFile
 	}
 
-	b, err := io.ReadAll(io.LimitReader(f, maxCredentialBytes+1))
+	b, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
 		return nil, ErrUnavailable
 	}
-	if len(b) > maxCredentialBytes {
+	if int64(len(b)) > limit {
 		return nil, ErrInvalid
 	}
 	return b, nil
