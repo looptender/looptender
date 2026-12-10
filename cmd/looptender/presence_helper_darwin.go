@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -94,6 +96,11 @@ const (
 	csKill       = 0x00000200
 	csRuntime    = 0x00010000
 	cdhashLength = 20
+
+	procInfoCallPIDInfo = 2
+	procPIDThreadInfo   = 5
+	procPIDListThreads  = 6
+	threadStateWaiting  = 3
 )
 
 func csops(pid, op int, buf unsafe.Pointer, size uintptr) error {
@@ -119,6 +126,59 @@ func verifyRunningHelper(pid int, pins []string) error {
 		return errPresenceHelperUntrusted
 	}
 	return nil
+}
+
+type procThreadInfo struct {
+	UserTime    uint64
+	SystemTime  uint64
+	CPUUsage    int32
+	Policy      int32
+	RunState    int32
+	Flags       int32
+	SleepTime   int32
+	CurPri      int32
+	Priority    int32
+	MaxPriority int32
+	Name        [64]byte
+}
+
+func procPIDInfo(pid, flavor int, arg uint64, buf unsafe.Pointer, size uintptr) (int, error) {
+	n, _, e := unix.Syscall6(unix.SYS_PROC_INFO, procInfoCallPIDInfo, uintptr(pid), uintptr(flavor), uintptr(arg), uintptr(buf), size)
+	if e != 0 {
+		return 0, e
+	}
+	return int(n), nil
+}
+
+func helperParkedAtExec(pid int) (bool, error) {
+	var threads [8]byte
+	n, err := procPIDInfo(pid, procPIDListThreads, 0, unsafe.Pointer(&threads[0]), unsafe.Sizeof(threads))
+	if err != nil || n != len(threads) {
+		return false, err
+	}
+	var info procThreadInfo
+	n, err = procPIDInfo(pid, procPIDThreadInfo, binary.NativeEndian.Uint64(threads[:]), unsafe.Pointer(&info), unsafe.Sizeof(info))
+	if err != nil || n != int(unsafe.Sizeof(info)) {
+		return false, err
+	}
+	return info.RunState == threadStateWaiting, nil
+}
+
+func awaitHelperParked(ctx context.Context, pid int) error {
+	for {
+		parked, err := helperParkedAtExec(pid)
+		if err != nil {
+			return fmt.Errorf("%w (its stop at exec could not be read: %v)", errPresenceHelperUntrusted, err)
+		}
+		if parked {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("%w (it did not settle at exec)", errPresenceHelperUntrusted)
+		case <-time.After(time.Millisecond):
+		}
+	}
 }
 
 func runPresenceHelper(ctx context.Context, path string, pins []string, req presenceRequest) (presenceReply, error) {
@@ -169,6 +229,10 @@ func runPresenceHelper(ctx context.Context, path string, pins []string, req pres
 		return presenceReply{}, fmt.Errorf("%w (it did not stop at exec)", errPresenceHelperUntrusted)
 	}
 	if err := verifyRunningHelper(pid, pins); err != nil {
+		stop()
+		return presenceReply{}, err
+	}
+	if err := awaitHelperParked(ctx, pid); err != nil {
 		stop()
 		return presenceReply{}, err
 	}

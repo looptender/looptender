@@ -238,3 +238,40 @@ func TestHelperWouldAcceptMatchesHelperValidation(t *testing.T) {
 		t.Fatalf("guard let a well-formed request through: err=%v asked=%v reported=%v", err, asked, reported)
 	}
 }
+
+func TestHelperParkedAtExecNeedsAWaitingThread(t *testing.T) {
+	cases := []struct {
+		name   string
+		args   []string
+		parked bool
+	}{
+		{"running", []string{"/bin/sh", "-c", "while :; do :; done"}, false},
+		{"sleeping", []string{"/bin/sleep", "30"}, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			cmd := exec.Command(c.args[0], c.args[1:]...)
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				_ = cmd.Process.Kill()
+				_ = cmd.Wait()
+			})
+			deadline := time.Now().Add(5 * time.Second)
+			for {
+				parked, err := helperParkedAtExec(cmd.Process.Pid)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if parked == c.parked {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("parked=%v, want %v", parked, c.parked)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		})
+	}
+}
