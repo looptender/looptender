@@ -12,12 +12,14 @@ task, arm, k = sys.argv[1], sys.argv[2], sys.argv[3]
 sid = f"{task}-{arm}-r{k}"
 with open(E / "calls.log", "a+") as f:
     fcntl.flock(f, fcntl.LOCK_EX)
-    f.write(sid + "\n"); f.flush(); f.seek(0)
-    n = len(f.read().splitlines())
+    f.seek(0)
+    before = f.read().splitlines()
+    f.write(sid + "\n"); f.flush()
+n = len(before) + 1
+prior = sid in before
 rd = E / "runs" / sid
 rd.mkdir(parents=True)
 kind = "ok"
-prior = n > 1 and sid in open(E / "calls.log").read().splitlines()[:-1]
 if sid in os.environ.get("FAKE_OVERLOADED_THEN_LIMIT", "").split(","):
     kind = "limit" if prior else "overloaded"
 elif n > int(os.environ.get("FAKE_LIMIT_AFTER", "1000000")):
