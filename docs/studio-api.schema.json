@@ -554,6 +554,43 @@
             ]
           },
           "description": "Route-mode transitions the loop supports via POST api/v2/loops/<key>/prepare and confirm."
+        },
+        "selfResumed": {
+          "type": "object",
+          "required": [
+            "by",
+            "hold",
+            "generation",
+            "at",
+            "text"
+          ],
+          "description": "The last time the thread that owns the loop cleared a hold of its own with looptender resume, as distinct from a person's resume. Absent when it never has.",
+          "properties": {
+            "by": {
+              "const": "owner_thread"
+            },
+            "thread": {
+              "type": "string",
+              "description": "The owning thread, only when identifiers are shown."
+            },
+            "hold": {
+              "enum": [
+                "transfer",
+                "owner_request"
+              ],
+              "description": "transfer: the hold a transfer left. owner_request: the thread's own await-user request."
+            },
+            "generation": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "at": {
+              "$ref": "#/$defs/time"
+            },
+            "text": {
+              "type": "string"
+            }
+          }
         }
       }
     },

@@ -169,6 +169,7 @@ type dockLoop struct {
 	Build             dockBuild              `json:"build"`
 	WakePolicy        dockText               `json:"wakePolicy,omitempty"`
 	AlsoWaiting       string                 `json:"alsoWaiting,omitempty"`
+	SelfResumed       *selfResumeView        `json:"selfResumed,omitempty"`
 	CheckedBy         dockCheckedBy          `json:"checkedBy"`
 	Versions          dockLoopVersions       `json:"versions"`
 	BuildFreshness    *buildFreshness        `json:"buildFreshness,omitempty"`
@@ -1268,6 +1269,9 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 		l.Identifiers = &dockIdentifiers{RegistrationID: in.Entry.ID}
 	}
 	snap := in.Client.Snapshot
+	if snap != nil {
+		l.SelfResumed = snap.SelfResumed
+	}
 	for _, code := range in.Client.Issues {
 		if len(l.Issues) < dockMaxIssues {
 			l.Issues = append(l.Issues, dockIssue(code))

@@ -27,6 +27,8 @@ type File struct {
 	StopLanesAt         *time.Time         `json:"stopLanesAt,omitempty"`
 	StopLanesDropQueued bool               `json:"stopLanesDropQueued,omitempty"`
 	AwaitingUser        bool               `json:"awaitingUser"`
+	AwaitingOrigin      *HoldOrigin        `json:"awaitingOrigin,omitempty"`
+	SelfResumed         *SelfResume        `json:"selfResumed,omitempty"`
 	Completed           bool               `json:"completed,omitempty"`
 	Completion          *Completion        `json:"completion,omitempty"`
 	Note                string             `json:"note,omitempty"`
@@ -85,6 +87,9 @@ func saveRet(stateDir string, f File, now time.Time) (File, error) {
 		now = f.UpdatedAt.Add(time.Nanosecond)
 	}
 	f.UpdatedAt = now.UTC()
+	if !f.AwaitingUser {
+		f.AwaitingOrigin = nil
+	}
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return f, err
 	}

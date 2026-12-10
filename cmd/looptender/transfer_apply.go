@@ -264,6 +264,7 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 			if cfg.CheckSources() != nil {
 				return errors.New("configuration changed before transfer")
 			}
+			p.Hold = control.TransferHold(f.AwaitingUser, *takeOver)
 			f.PendingTransfer = &p
 			f.BBTarget = p.From
 			f.AwaitingUser = true
@@ -325,7 +326,11 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 			return err
 		}
 		f.PendingTransfer = nil
-		return control.BindBBTarget(f, p.To)
+		if err := control.BindBBTarget(f, p.To); err != nil {
+			return err
+		}
+		control.FinishTransferHold(f, p.Hold, time.Now())
+		return nil
 	})
 	if err != nil && !errors.Is(err, errControlHistory) {
 		return pendingFail(err)
@@ -341,13 +346,13 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 		Generation               uint64               `json:"ownerGeneration"`
 		ModelAccountVerification string               `json:"modelAccountVerification"`
 		Children                 *transferChildResult `json:"children,omitempty"`
-	}{"applied", p.ID, p.From, p.To, true, f.Ownership.Generation, "unavailable", children}
+	}{"applied", p.ID, p.From, p.To, f.AwaitingUser, f.Ownership.Generation, "unavailable", children}
 	if *asJSON {
 		if json.NewEncoder(e.stdout).Encode(result) != nil {
 			return exitFailed
 		}
 	} else {
-		fmt.Fprintf(e.stdout, "Transferred %s -> %s; awaiting explicit resume (owner generation %d).\n", p.From, p.To, f.Ownership.Generation)
+		fmt.Fprintf(e.stdout, "Transferred %s -> %s (owner generation %d); %s.\n", p.From, p.To, f.Ownership.Generation, transferHoldText(p.Hold, f))
 		if p.Version == 2 {
 			fmt.Fprintln(e.stdout, "Destination labels recorded; account annotation, probe and timing settings cleared. Account and model identity remain unverified.")
 		} else {
@@ -457,4 +462,18 @@ func transferPrivatePaths(path string, cfg *config.Config) error {
 		}
 	}
 	return nil
+}
+
+func transferHoldText(hold string, f control.File) string {
+	switch {
+	case hold == control.TransferHoldRelease && f.Supervising():
+		return "the loop carries on: the transfer added no hold"
+	case hold == control.TransferHoldRelease:
+		return "the transfer added no hold; the loop is still " + f.Summary() + " from before"
+	case hold == control.TransferHoldTransfer:
+		return "awaiting resume; the thread it moved to owns it now and may resume it with looptender resume, or a person resumes it"
+	case hold == control.TransferHoldKept:
+		return "the loop was already awaiting a person and still is; the transfer changed no hold"
+	}
+	return "awaiting explicit resume"
 }

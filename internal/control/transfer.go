@@ -17,6 +17,7 @@ type PendingBBTransfer struct {
 	Model        string `json:"model,omitempty"`
 	Reasoning    string `json:"reasoning,omitempty"`
 	Group        string `json:"group,omitempty"`
+	Hold         string `json:"hold,omitempty"`
 }
 
 var transferID = regexp.MustCompile(`^move_[0-9a-f]{32}$`)
@@ -24,7 +25,7 @@ var digest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var ErrTransferPending = errors.New("BB transfer is pending; use transfer recover before enabling, resuming or changing goals")
 
 func (p *PendingBBTransfer) Valid() bool {
-	return p != nil && (p.Version == 1 || p.Version == 2) && p.validRoute() && transferID.MatchString(p.ID) && ownerID.MatchString(p.From) && ownerID.MatchString(p.To) && p.From != p.To && digest.MatchString(p.Before) && digest.MatchString(p.After) && p.Before != p.After
+	return p != nil && (p.Version == 1 || p.Version == 2) && p.validRoute() && transferID.MatchString(p.ID) && ownerID.MatchString(p.From) && ownerID.MatchString(p.To) && p.From != p.To && digest.MatchString(p.Before) && digest.MatchString(p.After) && p.Before != p.After && (p.Hold == "" || p.Hold == TransferHoldKept || p.Hold == TransferHoldRelease || p.Hold == TransferHoldTransfer)
 }
 func CheckTransferReady(f File) error {
 	if f.SupersededBy != "" {

@@ -168,7 +168,7 @@ func waitCmd(e env, cfg *config.Config, until, note string, forDur time.Duration
 		h.Before = *f
 		h.Thread, h.Generation = ownerOf(*f)
 		h.Caller = controlCaller(*f)
-		f.AwaitingUser, f.Note = true, label
+		f.AwaitingUser, f.Note, f.AwaitingOrigin = true, label, nil
 		return nil
 	}, func(f control.File, c *incident.ControlChange) { c.Caller = controlCaller(f) })
 	if err != nil && !errors.Is(err, errControlHistory) {

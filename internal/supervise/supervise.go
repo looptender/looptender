@@ -2004,7 +2004,7 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		}
 		var raised, superseded string
 		if _, err := control.Update(loop.StateDir, func(f *control.File) {
-			f.AwaitingUser, f.Note = true, d.Reason
+			f.AwaitingUser, f.Note, f.AwaitingOrigin = true, d.Reason, nil
 			f.EpisodeHold = f.EpisodeHold || d.EpisodeSpent
 			if kind == "" {
 				return
@@ -2384,7 +2384,7 @@ func (t *tick) holdForBriefs() error {
 	}
 	briefs := t.unsettledBriefs
 	if _, err := control.Update(t.loop.StateDir, func(f *control.File) {
-		f.AwaitingUser, f.Note = true, reason
+		f.AwaitingUser, f.Note, f.AwaitingOrigin = true, reason, nil
 		f.BriefHold = append(f.BriefHold, briefs...)
 	}); err != nil {
 		t.st = t.stBeforeRecords

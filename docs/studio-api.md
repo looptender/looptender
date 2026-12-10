@@ -251,6 +251,11 @@ Rules:
   - `assignments`: active assignment summary (`availability`, optional
     `coverage`, `revision`, `observedAt`, `recordedAt`, `counts`, `text`).
   - `ignored`: `true` when the loop is archived/ignored (omitted otherwise).
+  - `selfResumed`: the last time the thread that owns the loop cleared a hold
+    of its own with `looptender resume` ([self-resume](operations.md#the-owning-thread-can-clear-its-own-hold)),
+    as distinct from a person's resume: `by` (`owner_thread`), `hold`
+    (`transfer` or `owner_request`), `generation`, `at`, `text`, and `thread`
+    only with identifiers. Omitted when it never has.
   - `repository`: local `?identifiers=1` and local embedded Studio only
     (`path`, optional `paths` when multiple repositories are tracked, and
     optional GitHub `url` when `pr_backlog.repo` is configured as a valid

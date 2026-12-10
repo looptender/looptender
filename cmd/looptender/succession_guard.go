@@ -312,7 +312,7 @@ func refuseStartForSuccession(e env, cfg *config.Config, command string, asJSON 
 func holdForSuccession(e env, cfg *config.Config, from, code string) {
 	note := "the loop this one continued (" + from + ") has a succession hold: " + code + "; the succession was cancelled. A person resolves the hold there, or records a new succession with archive -c ITS_CONFIG --succeeded-by THIS_CONFIG " + acceptPredecessorHoldFlag + " from an ordinary terminal outside BB"
 	if _, err := updateControlWithHistory(cfg.Loop.StateDir, "await-user", func(f *control.File) error {
-		f.AwaitingUser = true
+		f.AwaitingUser, f.AwaitingOrigin = true, nil
 		if f.Note == "" {
 			f.Note = note
 		}

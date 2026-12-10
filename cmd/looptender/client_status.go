@@ -47,6 +47,7 @@ type clientSnapshot struct {
 	ExternalScheduler  string               `json:"externalScheduler"`
 	Archived           *archiveView         `json:"archived,omitempty"`
 	Wait               *waitView            `json:"wait,omitempty"`
+	SelfResumed        *selfResumeView      `json:"selfResumed,omitempty"`
 	ArchiveLapsed      *archiveView         `json:"archiveLapsed,omitempty"`
 	Naming             *loopNaming          `json:"naming,omitempty"`
 	Lineage            *listLineage         `json:"lineage,omitempty"`
@@ -281,6 +282,7 @@ func readClientStatus(ctx context.Context, directory, id string, private, offlin
 			}
 			s.Wait = wt
 		}
+		s.SelfResumed = selfResumeViewOf(ctl.SelfResumed, private)
 		for _, a := range []*archiveView{s.Archived, s.ArchiveLapsed} {
 			if a != nil && !private {
 				a.Note = ""

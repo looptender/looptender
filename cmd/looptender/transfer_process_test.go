@@ -109,8 +109,15 @@ func TestTransferProcessCrashStopRecoveryAndNewTargetOnly(t *testing.T) {
 	if ctl.PendingTransfer != nil || ctl.BBTarget != "thr_destination" || !ctl.Stop || !ctl.AwaitingUser {
 		t.Fatal("recovery lost stop/hold")
 	}
+	if code, out := transferProcess(t, "thr_destination", "", "resume", "-c", path); code != 0 || !strings.Contains(out, "self-resume: thr_destination") {
+		t.Fatal("the new owner could not clear the hold its transfer left", code, out)
+	}
+	ctl, _ = control.Load(dir)
+	if !ctl.Stop || ctl.AwaitingUser || ctl.SelfResumed == nil {
+		t.Fatal("self-resume lifted a person's stop or kept the transfer hold", ctl)
+	}
 	if code, out := transferProcess(t, "thr_destination", "", "resume", "-c", path); code == 0 || !strings.Contains(out, "supervised session") {
-		t.Fatal("the destination cleared its own hold", code, out)
+		t.Fatal("the destination cleared a person's stop", code, out)
 	}
 	if code, out := transferProcess(t, "", "", "resume", "-c", path); code != 0 {
 		t.Fatal(code, out)
