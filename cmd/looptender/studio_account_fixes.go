@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/lock"
@@ -20,6 +22,46 @@ const (
 type dockClaudeLauncher struct {
 	version   string
 	supported bool
+	unsigned  bool
+}
+
+type studioSignatureKey struct {
+	path  string
+	size  int64
+	mtime time.Time
+}
+
+var studioLauncherSignatures = struct {
+	sync.Mutex
+	signed map[studioSignatureKey]bool
+}{signed: map[studioSignatureKey]bool{}}
+
+func studioLauncherSigned(ctx context.Context, target string) (bool, bool) {
+	info, err := os.Stat(target)
+	if err != nil || !info.Mode().IsRegular() {
+		return false, false
+	}
+	key := studioSignatureKey{path: target, size: info.Size(), mtime: info.ModTime()}
+	studioLauncherSignatures.Lock()
+	signed, known := studioLauncherSignatures.signed[key]
+	studioLauncherSignatures.Unlock()
+	if known {
+		return signed, true
+	}
+	err = accountClaudeSignature(ctx, target)
+	if err != nil && ctx.Err() != nil {
+		return false, false
+	}
+	signed = err == nil
+	studioLauncherSignatures.Lock()
+	for k := range studioLauncherSignatures.signed {
+		if k.path == target {
+			delete(studioLauncherSignatures.signed, k)
+		}
+	}
+	studioLauncherSignatures.signed[key] = signed
+	studioLauncherSignatures.Unlock()
+	return signed, true
 }
 
 type studioLauncherReview struct {
@@ -62,13 +104,19 @@ func studioClaudeLauncher(env []string) (launcher, target string, ok bool) {
 	return "", "", false
 }
 
-func studioClaudeLauncherSupported(env []string) (string, bool) {
+func studioClaudeLauncherOffer(ctx context.Context, env []string) dockClaudeLauncher {
 	_, target, ok := studioClaudeLauncher(env)
 	if !ok {
-		return "", false
+		return dockClaudeLauncher{}
 	}
-	version := filepath.Base(target)
-	return version, accountClaudeVersionSupported(version)
+	l := dockClaudeLauncher{version: filepath.Base(target)}
+	if !accountClaudeVersionSupported(l.version) {
+		return l
+	}
+	signed, known := studioLauncherSigned(ctx, target)
+	l.supported = signed && known
+	l.unsigned = known && !signed
+	return l
 }
 
 func studioProgramName(e accounts.Entry) string {

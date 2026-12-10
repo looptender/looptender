@@ -210,7 +210,9 @@ Rules:
   Accounts `action` that fixes it or, where Studio has none, `fix`: one
   sentence saying what the person does. Actions are `use_current_program`
   (a missing Claude Code program, offered only when the installed launcher
-  names a version the usage reader supports),
+  names a version the usage reader supports that carries Anthropic's code
+  signature; the signature is checked once per build, by path, size and
+  modification time),
   `review_selection` (needs review), `keep_usage_updated` (turned off, paused
   after a selection change, or stopped after failed reads that waiting could
   heal), `check_sign_in`

@@ -643,7 +643,7 @@ func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRoute
 			row.Warning = a.Warning.Text
 		}
 		row.Windows = studioWindowsOf(a.Windows, a.QuotaState == "reported")
-		row.Updates = studioAccountUpdatesFor(a, updating, canReauth, launcher.version, launcher.supported)
+		row.Updates = studioAccountUpdatesFor(a, updating, canReauth, launcher)
 		row.Stale = studioReadingStale(a.ReadAt, row.Updates, now)
 		out.Items = append(out.Items, row)
 	}

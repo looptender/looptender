@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
 )
@@ -130,11 +131,11 @@ func TestStudioUseCurrentClaudeCodeRefusesABuildTheReaderWouldNotRun(t *testing.
 	for _, c := range []struct {
 		name, build string
 		signed      bool
-		supported   bool
+		offer       dockClaudeLauncher
 		want        string
 	}{
-		{"older than the reader supports", "2.1.300", true, false, "older than the usage reader supports"},
-		{"not signed by Anthropic", "2.1.341", false, true, "code signature"},
+		{"older than the reader supports", "2.1.300", true, dockClaudeLauncher{version: "2.1.300"}, "older than the usage reader supports"},
+		{"not signed by Anthropic", "2.1.341", false, dockClaudeLauncher{version: "2.1.341", unsigned: true}, "code signature"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w, acctDir, hClaude, _, _, _, _ := setupStudioAccountCLIFixture(t, true, true)
@@ -150,10 +151,51 @@ func TestStudioUseCurrentClaudeCodeRefusesABuildTheReaderWouldNotRun(t *testing.
 			if got.Preview != nil || got.Result == nil || got.Result.Outcome != "refused" || !strings.Contains(got.Result.Text, c.want) || !strings.Contains(got.Result.Text, c.build) {
 				t.Fatalf("offered: %+v", got)
 			}
-			if v, ok := studioClaudeLauncherSupported(w.h.changes.quotaEnv); ok != c.supported || v != c.build {
-				t.Fatalf("supported = %q %v", v, ok)
+			if got := studioClaudeLauncherOffer(context.Background(), w.h.changes.quotaEnv); got != c.offer {
+				t.Fatalf("offer = %+v", got)
 			}
 		})
+	}
+}
+
+func TestStudioLauncherOfferChecksTheSignatureOncePerBuild(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, launcher := studioLauncherHome(t, root, "2.1.341")
+	env := []string{"HOME=" + home}
+	target, _ := filepath.EvalSymlinks(launcher)
+	calls := studioSignedClaude(t, true)
+	want := dockClaudeLauncher{version: "2.1.341", supported: true}
+	for range 3 {
+		if got := studioClaudeLauncherOffer(context.Background(), env); got != want {
+			t.Fatalf("offer = %+v", got)
+		}
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("signature checked %d times for one build", calls.Load())
+	}
+	later := time.Now().Add(time.Minute)
+	if err := os.Chtimes(target, later, later); err != nil {
+		t.Fatal(err)
+	}
+	studioSignedClaude(t, false)
+	if got := studioClaudeLauncherOffer(context.Background(), env); got != (dockClaudeLauncher{version: "2.1.341", unsigned: true}) {
+		t.Fatalf("offer after the build changed = %+v", got)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := os.Chtimes(target, later.Add(time.Minute), later.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	accountClaudeSignature = func(ctx context.Context, _ string) error { return ctx.Err() }
+	if got := studioClaudeLauncherOffer(ctx, env); got != (dockClaudeLauncher{version: "2.1.341"}) {
+		t.Fatalf("offer on a cancelled check = %+v", got)
+	}
+	calls = studioSignedClaude(t, true)
+	if got := studioClaudeLauncherOffer(context.Background(), env); got != want || calls.Load() != 1 {
+		t.Fatalf("a cancelled check was cached: %+v after %d calls", got, calls.Load())
 	}
 }
 
