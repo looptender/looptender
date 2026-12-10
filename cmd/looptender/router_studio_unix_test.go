@@ -263,7 +263,7 @@ func TestStudioSubscriptionSwitching(t *testing.T) {
 			t.Fatalf("definition outside LaunchAgents: %s", def)
 		}
 		b, err := os.ReadFile(def)
-		if err != nil || !strings.Contains(string(b), "<key>KeepAlive</key><true/>") || !strings.Contains(string(b), "<key>BB_THREAD_ID</key><string></string>") {
+		if err != nil || !strings.Contains(string(b), "<key>KeepAlive</key><true/>") || !strings.Contains(string(b), "<key>BB_THREAD_ID</key><string></string><key>LOOPTENDER_SUPERVISED_LOOP</key><string></string>") {
 			t.Fatalf("definition %s: %v %s", def, err, b)
 		}
 	}

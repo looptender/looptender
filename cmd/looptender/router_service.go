@@ -22,6 +22,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/router/channel"
 )
 
@@ -381,7 +382,7 @@ func routerServiceDefinitions(h routerServiceHost, rec routerServiceRecord) (cor
 				b.WriteString("After=" + after + "\nWants=" + after + "\n")
 			}
 			b.WriteString("\n[Service]\nType=exec\nExecStart=" + strings.Join(q, " ") +
-				"\nEnvironment=" + systemdQuote("PATH="+h.searchPath) + " \"BB_THREAD_ID=\"\n" +
+				"\nEnvironment=" + systemdQuote("PATH="+h.searchPath) + " \"BB_THREAD_ID=\" \"" + control.SupervisedLoopVar + "=\"\n" +
 				"Restart=always\nRestartSec=5s\nTimeoutStopSec=10s\nStandardOutput=null\nStandardError=null\n\n[Install]\nWantedBy=default.target\n")
 			return []byte(b.String())
 		}
@@ -408,7 +409,7 @@ func routerServiceDefinitions(h routerServiceHost, rec routerServiceRecord) (cor
 		}
 		b.WriteString("</array>\n<key>EnvironmentVariables</key><dict><key>PATH</key>")
 		str(h.searchPath)
-		b.WriteString("<key>BB_THREAD_ID</key><string></string></dict>\n")
+		b.WriteString("<key>BB_THREAD_ID</key><string></string><key>" + control.SupervisedLoopVar + "</key><string></string></dict>\n")
 		b.WriteString("<key>LimitLoadToSessionType</key><string>Background</string>\n")
 		b.WriteString("<key>RunAtLoad</key><true/>\n<key>KeepAlive</key><true/>\n<key>ThrottleInterval</key><integer>30</integer>\n")
 		b.WriteString("<key>StandardOutPath</key><string>/dev/null</string><key>StandardErrorPath</key><string>/dev/null</string>\n</dict></plist>\n")
