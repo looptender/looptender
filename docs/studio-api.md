@@ -212,13 +212,16 @@ Rules:
   (a missing Claude Code program, offered only when the installed launcher
   names a version the usage reader supports),
   `review_selection` (needs review), `keep_usage_updated` (turned off, paused
-  after a selection change, or stopped after failed reads), `check_sign_in`
+  after a selection change, or stopped after failed reads that waiting could
+  heal), `check_sign_in`
   (sign-in not checked or the check failed) and `reauth` (not signed in, where
   isolated sign-in is available), each person-only through `prepare` and
   `confirm`. Reasons with only a `fix`: a lapsed login the CLI reports no
   quota for, not signed in without isolated sign-in, the menu and panel
-  closed, unreadable settings, and an installed Claude Code older than the
-  usage reader supports. `stale` is true when a saved
+  closed, unreadable settings, an installed Claude Code older than the
+  usage reader supports, and a stop that turning updates on again cannot heal
+  (a program the reader does not run, a login that is not a subscription, or
+  an answer this looptender cannot read). `stale` is true when a saved
   reading is not being kept current: its updates are not `running`,
   `starting` or `retrying`, or it is older than three default update
   intervals (45 minutes). This is the one place the threshold is set. A
@@ -464,7 +467,8 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     request. Later Claude Code updates are followed through the launcher.
   - `{"action": "keep_usage_updated", "account": "<handle>"}` — strictly local
     person-only; the panel's **Keep usage updated…** grant for this
-    selection. It also restarts updates that stopped after failed reads.
+    selection. It also restarts updates that stopped after failed reads,
+    unless the stop is one that cannot heal; then it is not offered.
   - `{"action": "check_sign_in", "account": "<handle>"}` — strictly local
     person-only; runs the provider's own status command once (the panel's
     check), recording whether it reports a login.

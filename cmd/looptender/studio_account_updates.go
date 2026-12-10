@@ -159,6 +159,8 @@ func studioFixFor(state, reason string, status accounts.Status, fc studioFixCont
 		return "", "No Claude Code launcher was found on PATH or at ~/.local/bin/claude. Install or update Claude Code, then use the fix here."
 	case reason == usageDefaultNeedsReview || status.Action == panelAccountSelectionAction:
 		return panelAccountSelectionAction, ""
+	case state == "stopped" && usageReadCannotHeal(reason):
+		return "", studioStopCannotHealFix(reason)
 	case state == "stopped", state == "paused", reason == usageDefaultAccountOff, reason == usageDefaultDeviceOff:
 		return studioActionAccountKeepUpdated, ""
 	case reason == accounts.StatusNotChecked, reason == accounts.StatusCheckFailed:
@@ -178,4 +180,14 @@ func studioFixFor(state, reason string, status accounts.Status, fc studioFixCont
 		return "", "The selected program or a directory changed in place. Select it again with looptender accounts update."
 	}
 	return "", ""
+}
+
+func studioStopCannotHealFix(reason string) string {
+	switch reason {
+	case "unverified_cli":
+		return "The selected program is not one the usage reader runs. Select a supported program with looptender accounts update; updates then start on their own."
+	case "no_account", "api_key", "account_type":
+		return "This login is not a subscription the usage reader can read. Sign in to a subscription with the provider's own tool for this account's directory, then select it again with looptender accounts update; updates then start on their own."
+	}
+	return "This looptender cannot read the provider's answer for this account. Turning updates on again would stop at the next read; update looptender instead."
 }
