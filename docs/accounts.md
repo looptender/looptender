@@ -648,8 +648,8 @@ The binding records the selection's path, so it holds across updates. The select
 snapshot and the usage grant's stamp record the resolved build's own file, so an
 update counts as a changed program: a read in progress when the build changes is
 not published, and a default usage grant is issued again for the new build. Every
-read verifies the resolved build's signature on its private copy, as described in
-[selected-context reads](#read-selected-context-subscription-quota).
+read runs only a private copy of the resolved build whose signature was verified, as
+described in [selected-context reads](#read-selected-context-subscription-quota).
 
 In Studio, a Claude Code row whose program is missing (a path outside that layout,
 or one with no launcher to follow) offers **Use current Claude Code…**. It points
@@ -986,15 +986,56 @@ initiated native control exchange. It runs only Anthropic's own signed Claude
 Code, on macOS. The selected program is first resolved through the Claude Code
 launcher where one applies (see [following the Claude Code launcher](#following-the-claude-code-launcher)).
 The resolved file is opened nonblocking without following a final symlink,
-checked to be a regular file, and copied through that open handle into a fresh
-private directory (mode 0700, the copy 0500). `/usr/bin/codesign --verify --strict`
+checked to be a regular file, hashed (SHA-256) through that open handle, and copied
+through it into a private directory named by that hash (mode 0700, the copy 0500),
+inside a per-user directory that must be a real directory owned by the user with mode
+0700. It is under `TMPDIR` when that is set (on macOS a per-user directory), and
+otherwise under the user's cache directory, never a shared `/tmp`, where another user
+could take the name first and block reads. `/usr/bin/codesign --verify --strict`
 then checks that copy against the requirement `anchor apple generic`, a
 Developer ID certificate chain, leaf organizational unit `Q6L2SF6YDW` and
 identifier `com.anthropic.claude-code`, and `codesign --display` must report that
 identifier and team and the hardened-runtime flag. Only that verified copy is
 launched; replacing the selected path afterwards cannot substitute another
 program. An unsigned, ad-hoc signed, modified or other-team build is refused
-with `unverified_cli` before anything runs. Other platforms have no verifier yet
+with `unverified_cli` before anything runs, and its copy is removed.
+
+The verified copy is kept, one per build, so a read does not copy and check
+300 MB every time. Each process that reads usage keeps in memory the identity of
+the selected file (device, inode, size, modification and change times) with its
+hash, and the identity of each copy it verified itself. A later read in that
+process runs the copy without checking it again only while both identities are
+unchanged and the directories are still private. Anything else is checked again:
+a changed selected file is hashed again, and a different hash means another
+build, which gets its own copy and its own signature check. A copy this process
+has not verified (one another process made, or one whose identity changed) is
+opened without following a symlink, must be a regular file of mode 0500 with one
+link, owned by the user, must hash to the build's hash, and must pass the
+signature check, before it runs. A copy whose hash does not match is removed and
+that read is refused with `unverified_cli`; the next read makes a fresh copy.
+Trust is never written to disk: a new process checks the signature of a kept copy
+once before using it.
+
+macOS cannot start a program from an open file, so the copy is started by its path.
+The copy's identity (including its change time, which a rename or a rename back also
+changes) is checked again immediately before and immediately after it starts; if
+either differs, the started process is stopped before it is sent anything and the read
+is refused. The private directory's time is updated only after the read ends. What
+this cannot exclude: another process running as the same user can swap a file in for
+the instant of the start. That program then runs briefly as the user, receives no
+request, and its output is never used. A process running as the user could run that
+program anyway, so this guards the reading, not the account. Copies unused for a day are removed when another build is
+copied.
+
+Measured on an Apple silicon Mac on 2026-12-11 (Claude Code 2.1.341, a 314 MB
+build; a few reads each, not a load test): before this change a read took about
+2.8 s of wall time and about 0.5 s of CPU (0.17 s copying and hashing in
+looptender, 0.15 s in `codesign`, 0.2 s in Claude Code) and wrote 314 MB. With a
+kept copy it takes 0.5–0.9 s and about 0.13 s of CPU and writes nothing; the first
+read in a new process that finds a kept copy hashes and checks it (about 0.9 s,
+0.55 s of CPU). Most of the old wall time was the first launch of a freshly
+written executable, which every read paid; the cause on the system side was not
+measured. Other platforms have no verifier yet
 and refuse. Builds are not admitted by digest. The check is offline: it does
 not ask whether the certificate was revoked or the build notarized. A FIFO replacement cannot stall
 the read before its deadline. The image is
@@ -1495,6 +1536,18 @@ for the device, or paused for that account). Unrecognized binaries fail pre-flig
 `unverified_cli` without running `--print /usage` and stop default updates
 immediately.
 
+A passed pre-flight is remembered in memory by the process that reads, for that
+program path and its identity (device, inode, size, modification and change times,
+mode and owner of the file the path names), for at most an hour, so a rewrite in place
+that keeps the size and modification time still runs both checks again. A read within that hour runs only
+`--print /usage`; a changed file, a failed usage read or the end of the hour runs both
+checks again. Only a pre-flight followed by a successful usage read is remembered.
+Measured on 2026-12-11 (a few reads): a read took about 3.1 s and 0.5 s of CPU in three
+processes (`--version` 0.09 s, `--help` 0.08 s, `/usage` 0.35 s of CPU); a read within
+the hour takes about 2.8 s and 0.34 s of CPU in one. A Codex read is one
+`codex app-server` process, about 0.5 s and 0.23 s of CPU, and has nothing repeated to
+remove.
+
 **Which accounts.** An account is read by default only while all of these hold:
 
 - for Codex and Claude Code, its card says **Signed in** from a sign-in check a person
@@ -1547,11 +1600,18 @@ longer matches after the in-place upgrade, so accounts are not stranded in "upda
 paused" across routine CLI updates (unless paused for that account or turned off for
 the device). A matching person grant stays untouched at its 5-minute cadence.
 
-**How often.** About every 15 minutes per account, plus up to 3 minutes of jitter so
-accounts do not start together; never more often than 15 minutes for a default grant. A
-grant a person made keeps its 5 minutes. A five-hour window moves a few percent in 15
-minutes at most, and it is three short provider processes an hour under a person's
-login. The reading's retrieval time is always shown; for Claude the provider gives no
+**How often.** An idle account is read about every 15 minutes, plus up to 3 minutes of
+jitter so accounts do not start together. An account in use is read about every
+5 minutes, plus up to a minute of jitter: in use means a running loop uses it (a
+registered loop that is enabled and not paused, stopped, held, completed or archived,
+whose route names that account or was last observed on it, including other entries
+signed in to the same login). Which accounts are in use is worked out again at most
+once a minute by the process that reads. An account that becomes in use is read within
+5 minutes of its last read; one that stops being in use has one more read at the
+5-minute spacing and then returns to 15. A failed read keeps the backoff below whether
+or not the account is in use. A grant a person made keeps its 5 minutes. Each read is
+one short provider process under a person's login, so an account in use costs about
+twelve an hour and an idle one about four. The reading's retrieval time is always shown; for Claude the provider gives no
 time of its own and the card keeps saying so.
 
 **When a read fails.** The earlier reading keeps its own time and the card shows the
@@ -1571,7 +1631,7 @@ a reply the reader did not understand, too many failures in a row), they also st
 again on their own: six hours after the
 stop, one more read is tried by default. That read is the retry's whole budget: if it
 fails, updates stop again at once for another six hours; if it works, the stop is
-cleared and reads go on every 15 minutes. So an account stopped by a night without
+cleared and reads go on at their usual spacing. So an account stopped by a night without
 network recovers by itself, at no more than four reads a day while the failures last.
 A failure that waiting cannot change (the program is not one the reader accepts, the
 reply has no subscription windows this looptender knows) is not retried by waiting. A
