@@ -1370,3 +1370,39 @@ func TestCodexBorrowDropsTheSessionsOrganisation(t *testing.T) {
 		t.Fatalf("the session's own request lost its organisation or project: %v", sent[1])
 	}
 }
+
+func TestACutNonLimitIsNeverALimit(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		profile front.Profile
+		call    call
+		header  map[string]string
+		body    string
+	}{
+		{"codex", front.Codex(), call{path: "/responses", body: codexBody, header: codexHeaders}, nil, `{"error":{"type":"usage_limit_rea`},
+		{"claude", front.ClaudeCode(), call{}, unifiedAllowed, `{"type":"error","error":{"type":"rate_limit_er`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cut := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				io.Copy(io.Discard, r.Body)
+				for k, v := range c.header {
+					w.Header().Set(k, v)
+				}
+				w.Header().Set("Content-Length", "4096")
+				w.WriteHeader(http.StatusTooManyRequests)
+				io.WriteString(w, c.body)
+				w.(http.Flusher).Flush()
+				panic(http.ErrAbortHandler)
+			}))
+			t.Cleanup(cut.Close)
+			u, _ := url.Parse(cut.URL)
+			p := c.profile
+			g := start(t, func(cfg *front.Config) { cfg.Profile, cfg.Upstream = p, u })
+			g.do(c.call)
+			o := g.router.outcome(t)
+			if o.Status != 429 || o.Limit || o.Event != front.StreamCut {
+				t.Fatalf("a 429 cut mid-body was reported as %+v", o)
+			}
+		})
+	}
+}

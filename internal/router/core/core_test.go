@@ -110,7 +110,7 @@ func TestReport(t *testing.T) {
 		t.Fatalf("after a server error: %+v", d)
 	}
 	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Status: 200, Limits: limitHeaders(*now, "0.40")})
-	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Status: 429, RetryAfter: "600"})
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Status: 429, Limit: true, RetryAfter: "600"})
 	if d := decide(t, r, ask); d.Subscription != "spare" {
 		t.Fatalf("after a limit at home: %+v", d)
 	}
@@ -146,7 +146,7 @@ func TestReport(t *testing.T) {
 	if c := r.Counts(); c.StreamCuts != 1 || c.Timeouts != 1 || c.Unreachable != 1 || c.RetriesExhausted != 1 {
 		t.Fatalf("counts %+v", c)
 	}
-	r.Report(front.Outcome{Client: "client-unknown", Status: 429})
+	r.Report(front.Outcome{Client: "client-unknown", Status: 429, Limit: true})
 }
 
 func TestReadingNearFullSendsNewConversationsElsewhere(t *testing.T) {
@@ -182,7 +182,7 @@ func TestHomeForResolvesClientsAddedLater(t *testing.T) {
 		t.Fatalf("unknown client decision = %+v, want plain own", d)
 	}
 	homes["client-late"] = "main"
-	r.Report(front.Outcome{Client: "client-late", Conversation: "c1", Model: "m", Status: 429})
+	r.Report(front.Outcome{Client: "client-late", Conversation: "c1", Model: "m", Status: 429, Limit: true})
 	d := decide(t, r, ask)
 	if d.Own || d.Subscription != "spare" {
 		t.Fatalf("after a 429 on the home subscription decision = %+v, want spare", d)
@@ -192,7 +192,7 @@ func TestHomeForResolvesClientsAddedLater(t *testing.T) {
 func TestSetOrderKeepsStateOfKeptSubscriptions(t *testing.T) {
 	l := &logins{}
 	r, now := newRouter(l)
-	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Model: "m", Status: 429})
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Model: "m", Status: 429, Limit: true})
 	if d := decide(t, r, front.Ask{Client: "client-main", Conversation: "c1", Model: "m"}); d.Subscription != "spare" {
 		t.Fatalf("before: %+v", d)
 	}
@@ -239,7 +239,7 @@ func TestProvidersAreNeverMixed(t *testing.T) {
 
 	reset := strconv.FormatInt(now.Add(3*time.Hour).Unix(), 10)
 	full := map[string]string{"x-codex-primary-used-percent": "100", "x-codex-primary-window-minutes": "300", "x-codex-primary-reset-at": reset}
-	r.Report(front.Outcome{Client: "client-main", Provider: "codex", Status: 429, Limits: full})
+	r.Report(front.Outcome{Client: "client-main", Provider: "codex", Status: 429, Limit: true, Limits: full})
 	if d := decide(t, r, front.Ask{Client: "client-main", Provider: "claude-code", Conversation: "c5"}); !d.Own {
 		t.Fatalf("a Codex answer seen on a Claude Code client changed its home: %+v", d)
 	}
@@ -247,7 +247,7 @@ func TestProvidersAreNeverMixed(t *testing.T) {
 	if d := decide(t, r, front.Ask{Client: "client-work", Provider: "codex", Conversation: "c6"}); !d.Own {
 		t.Fatalf("a 429 that is not a usage limit moved a new conversation: %+v", d)
 	}
-	r.Report(front.Outcome{Client: "client-work", Provider: "codex", Status: 429, Limits: full})
+	r.Report(front.Outcome{Client: "client-work", Provider: "codex", Status: 429, Limit: true, Limits: full})
 	if d := decide(t, r, front.Ask{Client: "client-work", Provider: "codex", Conversation: "c7"}); d.Subscription != "side" {
 		t.Fatalf("a Codex usage limit with its windows did not move a new conversation: %+v", d)
 	}
@@ -296,7 +296,7 @@ func TestStandingsNameWhyASubscriptionIsNotOffered(t *testing.T) {
 	}
 
 	reset := now.Add(3 * time.Hour)
-	r.Report(front.Outcome{Client: "client-main", Conversation: "c3", Subscription: "third", Status: 429, ErrorType: "usage_limit_reached", Limits: map[string]string{
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c3", Subscription: "third", Status: 429, Limit: true, ErrorType: "usage_limit_reached", Limits: map[string]string{
 		"anthropic-ratelimit-unified-5h-utilization": "1.0",
 		"anthropic-ratelimit-unified-5h-reset":       strconv.FormatInt(reset.Unix(), 10),
 	}})
@@ -344,7 +344,8 @@ func TestOwnRefusalNeverMovesTheSession(t *testing.T) {
 		{"own 401", front.Outcome{Status: 401, ErrorType: "invalid_token"}, "", false, true},
 		{"own 403", front.Outcome{Status: 403, ErrorType: "account_restricted"}, "restricted", false, false},
 		{"own 429 not a limit", front.Outcome{Status: 429, Event: front.NotALimit}, "", false, true},
-		{"own limit", front.Outcome{Status: 429, Limits: limit}, "limit", true, false},
+		{"own 429 cut mid-body", front.Outcome{Status: 429, Event: front.StreamCut}, "", false, true},
+		{"own limit", front.Outcome{Status: 429, Limit: true, Limits: limit}, "limit", true, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			l := &logins{fail: map[string]bool{}}
@@ -374,7 +375,7 @@ func TestOwnRefusalNeverMovesTheSession(t *testing.T) {
 	l := &logins{fail: map[string]bool{}}
 	r, _ := newRouter(l)
 	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Status: 403})
-	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Status: 429, Limits: limit})
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Status: 429, Limit: true, Limits: limit})
 	if d := decide(t, r, front.Ask{Client: "client-main", Conversation: "c1", Retry: true, ExcludeOwn: true}); !d.Own {
 		t.Fatalf("a restricted session at its limit was moved to another subscription: %+v", d)
 	}

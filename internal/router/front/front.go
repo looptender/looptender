@@ -66,6 +66,7 @@ type Outcome struct {
 	RetryAfter   string
 	Limits       map[string]string
 	Event        string
+	Limit        bool
 	ErrorType    string
 	RequestBytes int64
 }
@@ -542,7 +543,7 @@ func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			resp.Body, o.Event = answer, RetryExhausted
 			break
 		}
-		borrowed.ErrorType = refusal(other, next)
+		borrowed.ErrorType, borrowed.Event = refusal(other, next), ""
 		classify(p, other, &borrowed)
 		if other.StatusCode >= 400 {
 			f.report(tg, borrowed, next, other, "")
@@ -601,10 +602,12 @@ func errorType(resp *http.Response) string {
 }
 
 func classify(p Profile, resp *http.Response, o *Outcome) bool {
+	o.Limit = false
 	if resp.StatusCode != http.StatusTooManyRequests {
 		return false
 	}
 	if limitAnswer(p, resp) {
+		o.Limit = true
 		return true
 	}
 	o.Event = NotALimit
@@ -683,9 +686,7 @@ func (f *Front) finish(w http.ResponseWriter, r *http.Request, tg target, body i
 		f.failed(w, r, tg, o, d, err)
 		return
 	}
-	if resp.StatusCode == http.StatusTooManyRequests && !limitAnswer(tg.profile, resp) {
-		o.Event = NotALimit
-	}
+	classify(tg.profile, resp, &o)
 	f.stream(w, r, tg, resp, o, d)
 }
 

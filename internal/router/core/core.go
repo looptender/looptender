@@ -293,7 +293,7 @@ func (r *Router) Report(o front.Outcome) {
 	}
 	key := conversation(o.Client, o.Conversation)
 	switch {
-	case o.Status == 429 && o.Event == front.NotALimit:
+	case o.Status == 429 && !o.Limit:
 	case o.Status == 429:
 		route.Observe(&r.st, set, sub, route.Observation{Kind: route.Limited, At: now, RetryAfter: retryAfter(o.RetryAfter)})
 	case o.Status == 401 && o.Subscription != "":
