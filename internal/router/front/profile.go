@@ -3,6 +3,7 @@ package front
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
 	"path"
 	"regexp"
 	"strings"
@@ -19,6 +20,7 @@ type Profile struct {
 	LimitPrefixes      []string
 	Body               func(body []byte) (model, conversation string)
 	Rewrite            func(body []byte, to string) (out []byte, ok bool)
+	LimitAnswer        func(header http.Header, body []byte) bool
 }
 
 var accountID = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
@@ -34,19 +36,56 @@ func ClaudeCode() Profile {
 		LimitPrefixes:      []string{"anthropic-ratelimit-"},
 		Body:               func(body []byte) (string, string) { m, c, _, _, _ := claudeBody(body); return m, c },
 		Rewrite:            claudeRewrite,
+		LimitAnswer:        claudeLimitAnswer,
 	}
 }
 
 func Codex() Profile {
 	return Profile{
 		Name:               "codex",
-		Forwarded:          []string{"/responses", "/models"},
-		Routed:             map[string]bool{"/responses": true},
+		Forwarded:          []string{"/"},
+		Refused:            []string{"/oauth/", "/token", "api_key", "api-key", "apikey", "billing", "payment", "checkout"},
+		Routed:             map[string]bool{"/responses": true, "/responses/compact": true},
 		ConversationHeader: "Session-Id",
 		AccountHeader:      "Chatgpt-Account-Id",
+		DropWithLogin:      []string{"Openai-Organization", "Openai-Project"},
 		LimitPrefixes:      []string{"x-codex-"},
 		Body:               func(body []byte) (string, string) { return topString(body, "model"), "" },
+		LimitAnswer:        codexLimitAnswer,
 	}
+}
+
+var claudeLimitStatus = regexp.MustCompile(`^anthropic-ratelimit-unified-([0-9a-z_]+-)?status$`)
+
+func claudeLimitAnswer(header http.Header, _ []byte) bool {
+	if values, ok := header[http.CanonicalHeaderKey("anthropic-ratelimit-unified-status")]; ok {
+		return rejected(values)
+	}
+	for name, values := range header {
+		lower := strings.ToLower(name)
+		if claudeLimitStatus.MatchString(lower) && !strings.Contains(lower, "overage") && rejected(values) {
+			return true
+		}
+	}
+	return false
+}
+
+func rejected(values []string) bool {
+	for _, v := range values {
+		if strings.EqualFold(strings.TrimSpace(v), "rejected") {
+			return true
+		}
+	}
+	return false
+}
+
+func codexLimitAnswer(_ http.Header, body []byte) bool {
+	var answer struct {
+		Error *struct {
+			Type string `json:"type"`
+		} `json:"error"`
+	}
+	return json.Unmarshal(body, &answer) == nil && answer.Error != nil && answer.Error.Type == "usage_limit_reached"
 }
 
 func (p Profile) forwards(decoded string) bool {

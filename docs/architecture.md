@@ -102,12 +102,12 @@ internal/ciwait             wait for CI on an exact commit
 internal/prready            bounded read-only head/base/check/review evidence; conservative readiness subset
 internal/outcome            pure delivery stages of one PR (implemented to verified) from GitHub, install, git ancestry and verification evidence the command reads
 internal/router/route       the account router's decision, pure: which subscription serves a request of a conversation; nothing uses it yet (design/router.md)
-internal/router/front       the account router's forwarding front: one fixed upstream, a bounded wait for a decision, unchanged pass-through on any failure; what it knows of a provider is a Profile (Claude Code, and Codex on paper); standard library only, reads and writes no file; nothing starts it yet
-internal/router/limits      a provider's limit headers, as the front reports them, read into the routing decision's windows; pure
+internal/router/front       the account router's forwarding front: one fixed upstream per provider (Claude Code at the root, Codex mounted under /codex), a bounded wait for a decision, unchanged pass-through on any failure; what it knows of a provider is a Profile; standard library only, reads and writes no file
+internal/router/limits      a provider's limit headers (Claude Code's and Codex's), as the front reports them, read into the routing decision's windows; pure
 internal/router/core        the account router's deciding process without the outside: the routing decision, what the front reports, and an interface for logins that nothing here implements
 internal/router/channel     the private channel between the front and the router: a Unix socket in a directory closed to everyone else, the peer checked to be the same user; Unix only
 internal/router/loopcert    the front's loopback certificate: a self-signed leaf that cannot sign others, valid for loopback names only
-internal/router/pointer     the settings that send a session to the front, as text edits of a settings file: point, un-point by rewriting (the secret taken out and rotated), remove with the original bytes restored; nothing calls it yet
+internal/router/pointer     what sends a session to the front: for Claude Code, text edits of a settings file (point, un-point by rewriting with the secret taken out and rotated, remove with the original bytes restored); for Codex, a profile file of looptender's own that a launch opts into
 internal/router/standin     test-only stand-in for a provider's API that records header names and the shape of a credential, never a value
 ```
 
@@ -322,6 +322,7 @@ Runtime records live in `state_dir`, outside any repository. Managed service def
 | `decisions-record.json`, `shared-rules-record.json`, `feedback-records.json`, `memory-dir.json` | operator / setup | pointer-only references (`lstat`-only, no symlinks, outside Git checkouts and loop state directories) to a loop's decisions record, shared rules record, feedback records file and project-scoped memory directory; never opened or read by supervision, surfaced by pointer in `prompt_goal` wakes and handoff briefs |
 | `sends.json` | the tool | versioned total reserved send attempts while `max_sends` is enabled; independent of diagnostic state, saved before adapter sends under the tick lock |
 | `progress.json` | the tool | versioned Git source/fingerprint hashes, last verified change and observation time for the optional no-progress timeout; independent of diagnostic/per-turn counters |
+| `lane-progress.json` | the tool | with `progress.lanes`: an identity of the target and its session, when its continuous record began, the last verified direct-lane list (hashed lane keys and execution states) and lanes that left it with when they left (together at most 200, oldest departures dropped first), the newest lane activity seen, the check that held the loop, the lane activity that last extended `progress.json`, the extensions used, when the last was made, the last Git progress before them and when a check last saw Git progress; never lane ids, titles or text |
 | `check-executable.json` | the check | private path/build and executable identity, separate from status; written only when changed |
 | `state.json` | the tool | fingerprint, last progress, last send, re-prompt budget, active target, retry/recovery stall grace, last check decision/outcome and build label; latest returned automatic prompt provenance |
 | `admission.json` | the tool | active per-computer load deferral record (since, last check, level, threshold, reason); removed when load admits again |

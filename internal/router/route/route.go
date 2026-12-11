@@ -77,6 +77,7 @@ type Request struct {
 	Model        string
 	Now          time.Time
 	Exclude      []string
+	Home         string
 }
 
 type Reason string
@@ -136,7 +137,7 @@ func has(list []string, v string) bool {
 }
 
 func levelOf(s Subscription, set Settings, rq Request, placed bool) level {
-	if s.Disabled || s.NeedsPerson != "" || has(rq.Exclude, s.ID) || has(s.Unavailable, rq.Model) {
+	if s.Disabled || (s.NeedsPerson != "" && s.ID != rq.Home) || has(rq.Exclude, s.ID) || has(s.Unavailable, rq.Model) {
 		return shut
 	}
 	if !holdEnd(s, set, rq.Now).IsZero() {
@@ -449,4 +450,39 @@ func Observe(st *State, set Settings, id string, o Observation) {
 	case Cleared:
 		s.NeedsPerson = ""
 	}
+}
+
+const (
+	OffDisabled   = "disabled"
+	OffAuth       = "auth_refused"
+	OffRestricted = "restricted"
+	OffLimit      = "limit"
+)
+
+func Off(s Subscription, set Settings, now time.Time) (string, time.Time) {
+	switch {
+	case s.Disabled:
+		return OffDisabled, time.Time{}
+	case s.NeedsPerson == NeedsLogin:
+		return OffAuth, time.Time{}
+	case s.NeedsPerson != "":
+		return OffRestricted, time.Time{}
+	}
+	if t := holdEnd(s, set, now); !t.IsZero() {
+		return OffLimit, t
+	}
+	full, until := false, time.Time{}
+	for _, w := range s.Windows {
+		if w.Model != "" || !counts(w, "", now, set) || w.UsedPercent < set.Hard {
+			continue
+		}
+		full = true
+		if w.ResetsAt.After(until) {
+			until = w.ResetsAt
+		}
+	}
+	if full {
+		return OffLimit, until
+	}
+	return "", time.Time{}
 }

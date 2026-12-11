@@ -28,6 +28,8 @@ type AntigravityConfig struct {
 	Model            string
 	Effort           string
 	ReadUsage        func(ctx context.Context) ([]AntigravityUsageBucket, error)
+	Profile          string
+	Authenticate     bool
 }
 
 type Antigravity struct {
@@ -39,7 +41,12 @@ func NewAntigravity(cfg AntigravityConfig, dir string) *Antigravity {
 	return &Antigravity{cfg: cfg, dir: Dir(dir)}
 }
 
-func (a *Antigravity) Name() string { return "antigravity" }
+func (a *Antigravity) Name() string {
+	if a.cfg.Profile == ACPProfileGrok {
+		return "cursor"
+	}
+	return "antigravity"
+}
 
 const (
 	antigravityTurnName       = "acp-turn.json"
@@ -524,6 +531,8 @@ func (a *Antigravity) Send(ctx context.Context, prompt string, mode adapter.Mode
 		WriteMs:     write.Milliseconds(),
 		Model:       a.cfg.Model,
 		Effort:      a.cfg.Effort,
+		Profile:     a.cfg.Profile,
+		SignedIn:    a.cfg.Profile == ACPProfileGrok && a.cfg.Authenticate && GrokStoredLogin(a.cfg.Env),
 	})
 	key, err := a.dir.startWithKey(a.cfg.Command, workdir, prompt, envList(a.cfg.Env), string(spec), stopKey)
 	if err != nil {

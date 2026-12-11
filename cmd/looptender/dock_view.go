@@ -1826,6 +1826,12 @@ func dockHoldNeed(st *statusOut, hold *dockHold, identifiers bool) *dockNeed {
 	case "git_limit":
 		n.Waiting, n.By = "limit", "check"
 		n.Reason, n.Action = "No Git progress within its time limit.", "See why, then resume or mark it finished."
+		if st != nil && st.ProgressAllowance != nil && st.ProgressAllowance.Lanes {
+			n.Reason = "No Git or lane progress within its time limit."
+			if x := st.ProgressAllowance.LaneExtensions; x != nil && x.Used >= x.Max {
+				n.Reason = "No Git progress within its time limit, and its lane extensions are spent."
+			}
+		}
 	case "stall_limit":
 		n.Waiting, n.By = "limit", "check"
 		n.Reason, n.Action = "No progress after repeated nudges.", "See why, then resume or mark it finished."
@@ -2170,6 +2176,9 @@ func dockLimits(st *statusOut, now time.Time) []dockLimit {
 	}
 	if p := st.ProgressAllowance; p != nil {
 		l := dockLimit{Label: "Time without Git progress", Reached: p.Due}
+		if p.Lanes {
+			l.Label = "Time without Git or lane progress"
+		}
 		switch {
 		case p.Error != "":
 			l.Unknown, l.Phrase = true, "Unknown (limit "+dockLimitDuration(p.Timeout)+")"
@@ -2177,9 +2186,21 @@ func dockLimits(st *statusOut, now time.Time) []dockLimit {
 			l.Phrase = "Not measured yet (limit " + dockLimitDuration(p.Timeout) + ")"
 		case p.ChangedAt != nil:
 			l.Phrase = dockDuration(now.Sub(*p.ChangedAt)) + " of " + dockLimitDuration(p.Timeout)
+			if p.Lanes {
+				l.Phrase += " · last: " + progressEvidenceWords(p.ChangedBy)
+				if p.ExtendedUntil != nil && p.GitChangedAt != nil {
+					l.Phrase += " · extended by lane activity; Git progress " + dockDuration(now.Sub(*p.GitChangedAt)) + " ago"
+				}
+				if x := p.LaneExtensions; x != nil {
+					l.Phrase += fmt.Sprintf(" · lane extensions %d of %d", x.Used, x.Max)
+				}
+			}
 		}
 		if p.Due {
 			l.Effect = dockNoProgressLimitEffect
+			if p.Lanes {
+				l.Effect = dockNoLaneProgressLimitEffect
+			}
 		}
 		out = append(out, l)
 	}
@@ -2197,6 +2218,8 @@ func dockLimits(st *statusOut, now time.Time) []dockLimit {
 	}
 	return out
 }
+
+const dockNoLaneProgressLimitEffect = "a check holds the loop for a person and sends nothing. It stays held until a person resumes it, and resuming holds it again unless Git changed, or a lane started or finished a turn within the timeout while lane extensions remain."
 
 const dockNoProgressLimitEffect = "a check holds the loop for a person and sends nothing. It stays held until a person resumes it, and resuming with no new Git change holds it again."
 

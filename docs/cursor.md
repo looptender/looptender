@@ -132,11 +132,45 @@ migration, without a retained move fence. It does not close races with new
 files created after enumeration, or recursively inspect external registered state directories (which retain their existing daemon/tick
 checks). Native platform execution and deployment remain separate acceptance.
 
+<a id="the-acp-transport"></a>
+
+## The ACP transport
+
+**Experimental: offline fixtures only; not run against a live provider.** With `cursor.transport: acp`, looptender drives Grok Build through the Agent Client Protocol on the same runner as [Antigravity](antigravity.md), instead of print mode. The research behind it is [Grok Build through ACP](design/grok-build-acp.md).
+
+The three checks the design note sets before this transport is relied on are **not met**. Until a person has done them, treat it as experimental:
+
+1. **A real permission request.** No `session/request_permission` frame from Grok Build has been seen; its shape is taken from the ACP documentation.
+2. **A first live turn and resume** on a real login.
+3. **`authenticate` is safe with a stored grok.com login.** It is unknown whether `authenticate` with a grok.com login (as opposed to the external-token login used in the research) completes on its own or starts a browser or device sign-in. That is why it is off unless a person turns it on.
+
+Also unverified: whether Grok Build advertises ACP's `auth/status` (capability `auth.status`), a read-only request for the sign-in state. If it does, a later change could let the probe ask it instead of leaving a needed sign-in for a turn to find; today nothing sends `auth/status`.
+
+```yaml
+  adapter: cursor
+  cursor:
+    transport: acp
+    cli: grok
+    workdir: ~/src/example-app
+    model: example-model
+    env:
+      GROK_HOME: /home/example/.config/grok-home
+```
+
+- **Launch.** Each turn starts `grok agent --no-leader stdio` (with `--model` when one is configured) through the detached worker. `cli` defaults to `grok` for this transport. looptender never passes `--always-approve` or any other approval flag; a permission request holds the loop for a person, as for Antigravity.
+- **Sign-in.** looptender never signs in. Whether sign-in is needed is read only from the structured answer to opening the session: `session/new` or `session/resume` failing with JSON-RPC `-32000` (ACP's "authentication required" code; the message text is not read). What `initialize` offers is not taken as a sign-in request, so a signed-in login runs turns with the opt-in off. With `cursor.authenticate` off (the default), that `-32000` ends the turn as an `auth` failure and nothing else is sent. With `cursor.authenticate: true`, looptender sends ACP `authenticate` once, only when the agent offered exactly one sign-in method and `$GROK_HOME/auth.json` (default `~/.grok/auth.json`) exists as a non-empty regular file, and then opens the session again; a second `-32000` ends as `auth`. The stored-login guard is a file-presence check only: the file is never read, so it does not show that the login is valid, and what `authenticate` does with a stale or revoked login (refresh it, fail, or start a browser or device sign-in) is unknown. An `authenticate` that fails or gets no answer before the handshake timeout ends as `auth` and is never sent again by a re-prompt. Several offered sign-in methods are `unknown`. An `auth` failure holds the loop for a person unless the loop lists `auth` in `errors.failover_on`, in which case it moves to a confirmed fallback like any listed class. Sign in with Grok Build's own login command in that `GROK_HOME`. `doctor` says whether the opt-in is on, reports the same file check and runs only `--version`.
+- **`GROK_HOME`.** If set, it must be an absolute path; a leading `~/` is expanded when the configuration is loaded. A relative path is refused, because looptender and Grok Build would resolve it from different directories.
+- **Model and session.** A configured model must be the session's current model, or the turn fails before the prompt. Later turns resume the saved session exactly; a resume that fails never starts a new conversation.
+- **Grok Build's own notifications.** Notifications in Grok Build's `_x.ai/` namespace carry no lifecycle and are ignored, up to a bound before the prompt. Any `_x.ai/` request that expects an answer fails the turn closed.
+- **Errors.** Only the JSON-RPC error `-32003` answering the prompt is a limit: it becomes `rate_limit`. Its reset is read only from `data.resetsAt` when that is an RFC 3339 time in the future, as ACP's quota extension sends it; then the ordinary limit-wait rules apply. Grok Build has sent no such field (its `data` was a string, and it advertises no `quota` capability), so in practice the reset is unknown, and Grok Build has already retried inside the turn. Grok Build has only been seen sending `-32003` for an HTTP 429; if it ever used that code for an account or plan restriction, looptender would read it as a limit, which is a known gap. A `refusal` stop reason is `refused` and never moves work. Every other error, including `-32603` with any HTTP status (overload, server error, a forbidden request), is `unknown` and uses the ordinary bounded re-prompts. No message text is read.
+- **A limit with no reset time.** The loop hands off when a confirmed fallback can take the work. Otherwise it re-prompts once and then holds for a person; `resume` allows one more try. See [a limit with no reset time](operations.md#a-limit-with-no-reset-time).
+- **Not yet.** A loop with this transport still has no fallbacks or switch-back, Grok Build is still not a fallback candidate, and the accounts catalog has no Grok Build account directory. Those are the next change. Quota and reset times stay unreadable: Grok Build offers no usage reading.
+
 ## Permissions and unsupported recovery
 
 looptender never adds `--force`, `--yolo`, `--approve-mcps`, or `--trust`. Grok Build's existing workspace trust, permissions and approval configuration still apply. Print mode can edit permitted workspace files and run permitted commands; it rejects actions that require interactive approval. Existing unrestricted settings can allow more actions. This adapter does not offer an interactive permission bridge or infer a permission wait from response prose. See [Grok Build's headless permissions](https://cursor.com/docs/cli/headless).
 
-Grok Build documents failures that emit only a nonzero exit and stderr, potentially without terminal JSON. All failures therefore remain `unknown`; quota, reset, authentication and network text are not classified. Unknown errors use looptender's bounded retry policy and never trigger failover. A Grok Build loop cannot configure fallbacks/switch-back, and Grok Build is rejected as a fallback candidate. See [Grok Build's output schema](https://cursor.com/docs/cli/reference/output-format) and [what is missing for a probe](#why-cursor-is-not-a-fallback-candidate).
+In print mode, Grok Build documents failures that emit only a nonzero exit and stderr, potentially without terminal JSON. All print-mode failures therefore remain `unknown` ([the ACP transport](#the-acp-transport) classifies a rate limit and a refusal); quota, reset, authentication and network text are not classified. Unknown errors use looptender's bounded retry policy and never trigger failover. A Grok Build loop cannot configure fallbacks/switch-back, and Grok Build is rejected as a fallback candidate. See [Grok Build's output schema](https://cursor.com/docs/cli/reference/output-format) and [what is missing for a probe](#why-cursor-is-not-a-fallback-candidate).
 
 ## What the inspected CLI exposes
 
