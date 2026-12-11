@@ -300,7 +300,7 @@ func extractAccountUsageHistory(cfg *config.Config, catalog accounts.File, h *he
 	}
 }
 
-func buildDockAccountUse(r dockReport, catalog *accounts.File, quotaViews map[string]accounts.QuotaView, logins map[string]accounts.LoginEntry, pollingGranted map[string]bool, history map[string][]accountuse.WindowSample, now time.Time) []accountuse.AccountUse {
+func buildDockAccountUse(r dockReport, catalog *accounts.File, quotaViews map[string]accounts.QuotaView, logins map[string]accounts.LoginEntry, pollingGranted map[string]bool, history map[string][]accountuse.WindowSample, askBB bool, now time.Time) []accountuse.AccountUse {
 	if catalog == nil {
 		return nil
 	}
@@ -336,7 +336,7 @@ func buildDockAccountUse(r dockReport, catalog *accounts.File, quotaViews map[st
 			lo.ObservedMatchID = o.Card
 			lo.ObservedMatchAt = o.ObservedAt
 			lo.ObservedMatchSource = o.Source
-		} else if lo.ActiveIsBB && active.acct.bb.Thread != "" && (o == nil || o.Reason == "not_observed") {
+		} else if askBB && lo.ActiveIsBB && active.acct.bb.Thread != "" && (o == nil || o.Reason == "not_observed") {
 			bbRefs[len(loopObs)] = active.acct.bb
 		}
 		loopObs = append(loopObs, lo)

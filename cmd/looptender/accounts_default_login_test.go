@@ -89,7 +89,7 @@ func TestAccountsUsePlacesUnrecordedBBThreadsOnTheDefaultLogin(t *testing.T) {
 	}
 }
 
-func TestDockAskBBOnlyForBBThreadsWithNothingObservedAndNeverWaits(t *testing.T) {
+func TestDockAsksBBOnlyWhenAllowedAndNeverWaits(t *testing.T) {
 	now := time.Date(2030, 6, 10, 12, 0, 0, 0, time.UTC)
 	catalog := &accounts.File{Entries: []accounts.Entry{{ID: "acct-codex", Label: "Codex Default", Provider: "codex", Mode: "inherited"}}}
 	entry := func(thread string, observed *observedAccount) dockChainEntry {
@@ -107,7 +107,13 @@ func TestDockAskBBOnlyForBBThreadsWithNothingObservedAndNeverWaits(t *testing.T)
 		return map[string]time.Time{"thr_example_codex": now.Add(-time.Minute)}
 	}
 	t.Cleanup(func() { bbDefaultLogins = prev })
-	uses := buildDockAccountUse(r, catalog, nil, nil, nil, nil, now)
+	if uses := buildDockAccountUse(r, catalog, nil, nil, nil, nil, false, now); len(asked) != 0 || len(uses) != 1 || len(uses[0].Loops) != 0 {
+		t.Fatalf("a reader that may not ask BB asked %+v: %+v", asked, uses)
+	}
+	if d := (dockReader{}); d.askBB {
+		t.Fatal("a dock reader asks BB by default")
+	}
+	uses := buildDockAccountUse(r, catalog, nil, nil, nil, nil, true, now)
 	if len(asked) != 1 || asked[0].Thread != "thr_example_codex" || waited {
 		t.Fatalf("asked %+v, waited %t", asked, waited)
 	}
