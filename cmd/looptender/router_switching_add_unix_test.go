@@ -135,7 +135,7 @@ func TestStudioSwitchingAddsTheDefaultLogin(t *testing.T) {
 	if code, _ := s.post("prepare", `{"action":"set_subscription_switching","enabled":true,"label":"x"}`, s.form); code != http.StatusBadRequest {
 		t.Fatalf("a name on another action: %d", code)
 	}
-	if r := s.prepare(addBody("main")); r.Result == nil || r.Result.Outcome != "refused" || !strings.Contains(r.Result.Text, "already named") {
+	if r := s.prepare(addBody("main")); r.Result == nil || r.Result.Outcome != "name_refused" || !strings.Contains(r.Result.Text, "already named") {
 		t.Fatalf("a taken name: %+v", r)
 	}
 	if n := len(s.catalog().Entries); n != 2 {

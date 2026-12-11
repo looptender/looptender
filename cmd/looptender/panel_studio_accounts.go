@@ -559,9 +559,9 @@ func (c *panelChanges) prepareStudioAccount(session string, req studioAccountAct
 		if req.Action == studioActionAddDefaultLogin {
 			kind = routerNeedDefaultLogin
 		}
-		plan, refusal, key := routerSwitchingAddPrepare(c.readerContext(), c.reader.routerDir, c.reader.accountsDir, kind, req.Label)
+		plan, outcome, refusal, key := routerSwitchingAddPrepare(c.readerContext(), c.reader.routerDir, c.reader.accountsDir, kind, req.Label)
 		if refusal != "" {
-			return studioAccountRefused(refusal)
+			return panelChangeReply{Result: &panelResult{Outcome: outcome, Text: refusal}}
 		}
 		review.addLabel, review.addKey = req.Label, key
 		if kind == routerNeedDefaultLogin {

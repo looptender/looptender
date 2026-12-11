@@ -282,15 +282,17 @@ type routerSwitchingAddition struct {
 	key      string
 }
 
-func routerSwitchingAdditionFor(ctx context.Context, routerDir, accountsDir, kind, label string) (routerSwitchingAddition, string) {
+const routerAddNameRefused = "name_refused"
+
+func routerSwitchingAdditionFor(ctx context.Context, routerDir, accountsDir, kind, label string) (routerSwitchingAddition, string, string) {
 	dir, in, st, _, defAcc := routerSwitchingInputs(routerDir, accountsDir)
 	if dir == "" {
-		return routerSwitchingAddition{}, "The router's directory cannot be found. Nothing was changed."
+		return routerSwitchingAddition{}, "refused", "The router's directory cannot be found. Nothing was changed."
 	}
 	routerSwitchingService(ctx, dir, defAcc, &in, false)
 	_, _, need := planRouterOnNeed(in)
 	if need.kind != kind || in.Catalog == nil {
-		return routerSwitchingAddition{}, "Switching no longer needs this. Turn the switch on again to see what it needs. Nothing was changed."
+		return routerSwitchingAddition{}, "refused", "Switching no longer needs this. Turn the switch on again to see what it needs. Nothing was changed."
 	}
 	catDir := in.Record.AccountsDir
 	if catDir == "" {
@@ -307,30 +309,30 @@ func routerSwitchingAdditionFor(ctx context.Context, routerDir, accountsDir, kin
 		a.id = need.id
 		a.label = routerEntryLabel(routerAllEntries(cat), need.id)
 		if !a.joinSet {
-			return routerSwitchingAddition{}, "The router has no set of its own to add to. Nothing was changed."
+			return routerSwitchingAddition{}, "refused", "The router has no set of its own to add to. Nothing was changed."
 		}
 	case routerNeedDefaultLogin:
 		switch {
 		case !accounts.Text(label, 120) || strings.TrimSpace(label) != label || label == "":
-			return routerSwitchingAddition{}, "Give the account a name: plain text of at most 120 characters, with no space at either end. Nothing was changed."
-		case len(cat.Entries) >= accounts.MaxEntries:
-			return routerSwitchingAddition{}, "The account catalog is full. Nothing was changed."
+			return routerSwitchingAddition{}, routerAddNameRefused, "Give the account a name: plain text of at most 120 characters, with no space at either end. Nothing was changed."
 		case !accountConnectLabelAvailable(cat, label):
-			return routerSwitchingAddition{}, "Another account is already named " + label + ". Choose another name. Nothing was changed."
+			return routerSwitchingAddition{}, routerAddNameRefused, "Another account is already named " + label + ". Choose another name. Nothing was changed."
+		case len(cat.Entries) >= accounts.MaxEntries:
+			return routerSwitchingAddition{}, "refused", "The account catalog is full. Nothing was changed."
 		}
 		tmpl, err := accountConnectTemplate(cat, accountConnectOptions{provider: login.ProviderClaude})
 		if err == nil && tmpl.ID == "" && in.UserHome != "" {
 			tmpl, err = accountConnectTemplate(cat, accountConnectOptions{provider: login.ProviderClaude, cli: tmpl.CLI, workdir: in.UserHome})
 		}
 		if err != nil {
-			return routerSwitchingAddition{}, "Claude Code's program could not be found for this account. Nothing was changed."
+			return routerSwitchingAddition{}, "refused", "Claude Code's program could not be found for this account. Nothing was changed."
 		}
 		if info, err := os.Stat(tmpl.CLI); err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
-			return routerSwitchingAddition{}, "Claude Code's program " + tmpl.CLI + " is not there or cannot run. Nothing was changed."
+			return routerSwitchingAddition{}, "refused", "Claude Code's program " + tmpl.CLI + " is not there or cannot run. Nothing was changed."
 		}
 		wd, err := existingDirectory(tmpl.Workdir)
 		if err != nil {
-			return routerSwitchingAddition{}, "The working directory " + tmpl.Workdir + " is not there. Nothing was changed."
+			return routerSwitchingAddition{}, "refused", "The working directory " + tmpl.Workdir + " is not there. Nothing was changed."
 		}
 		if tmpl.ID != "" {
 			a.template = tmpl.Label
@@ -339,19 +341,19 @@ func routerSwitchingAdditionFor(ctx context.Context, routerDir, accountsDir, kin
 		a.entry = accounts.Entry{Label: label, Provider: login.ProviderClaude, Mode: "inherited", CLI: tmpl.CLI, Workdir: wd}
 		keyParts = append(keyParts, label, tmpl.CLI, wd)
 	default:
-		return routerSwitchingAddition{}, "Nothing was changed."
+		return routerSwitchingAddition{}, "refused", "Nothing was changed."
 	}
 	a.key = strings.Join(keyParts, "\x00")
-	return a, ""
+	return a, "", ""
 }
 
-func routerSwitchingAddPrepare(ctx context.Context, routerDir, accountsDir, kind, label string) ([]string, string, string) {
+func routerSwitchingAddPrepare(ctx context.Context, routerDir, accountsDir, kind, label string) ([]string, string, string, string) {
 	if supervisedCaller() {
-		return nil, "Only a person can add an account for subscription switching, from Studio opened outside BB. Nothing was changed.", ""
+		return nil, "refused", "Only a person can add an account for subscription switching, from Studio opened outside BB. Nothing was changed.", ""
 	}
-	a, refusal := routerSwitchingAdditionFor(ctx, routerDir, accountsDir, kind, label)
+	a, outcome, refusal := routerSwitchingAdditionFor(ctx, routerDir, accountsDir, kind, label)
 	if refusal != "" {
-		return nil, refusal, ""
+		return nil, outcome, refusal, ""
 	}
 	var lines []string
 	if kind == routerNeedDefaultLogin {
@@ -372,14 +374,14 @@ func routerSwitchingAddPrepare(ctx context.Context, routerDir, accountsDir, kind
 		lines = append(lines, "Adds "+a.label+" to the router's set, so switching can bring this computer's default Claude Code sessions back to it.")
 	}
 	lines = append(lines, "Switching stays off. Next, the review for turning it on opens.")
-	return lines, "", a.key
+	return lines, "", "", a.key
 }
 
 func routerSwitchingAddApply(ctx context.Context, routerDir, accountsDir, kind, label, key string) (string, string) {
 	if supervisedCaller() {
 		return "Only a person can add an account for subscription switching, from Studio opened outside BB. Nothing was changed.", "refused"
 	}
-	a, refusal := routerSwitchingAdditionFor(ctx, routerDir, accountsDir, kind, label)
+	a, _, refusal := routerSwitchingAdditionFor(ctx, routerDir, accountsDir, kind, label)
 	if refusal != "" || key != a.key {
 		return "The accounts, the router's set or Claude Code's program changed since this review. Review again; nothing was changed.", "review_again"
 	}
