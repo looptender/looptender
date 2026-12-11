@@ -1,6 +1,9 @@
 package factory
 
 import (
+	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -55,5 +58,40 @@ func TestPolledAntigravityBuckets(t *testing.T) {
 	}
 	if at, _, found := AntigravityPolledUsage(nil, t.TempDir())(); found || !at.IsZero() {
 		t.Fatal("an empty accounts directory gave a reading")
+	}
+}
+
+func TestAntigravityUsageBindingFollowsTheRoutesProgramEnvAndLogin(t *testing.T) {
+	bin := t.TempDir()
+	for _, name := range []string{"agy-example", "agy-other"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("HOME", t.TempDir())
+	catalog := t.TempDir()
+	base := AntigravityUsageBinding("agy-example", map[string]string{"AGY_PROFILE": "one"}, "/work/example", catalog)()
+	if len(base) != 64 || base != AntigravityUsageBinding("agy-example", map[string]string{"AGY_PROFILE": "one"}, "/work/example", catalog)() {
+		t.Fatalf("binding %q is not a stable digest", base)
+	}
+	for name, got := range map[string]string{
+		"another cli":      AntigravityUsageBinding("agy-other", map[string]string{"AGY_PROFILE": "one"}, "/work/example", catalog)(),
+		"another env name": AntigravityUsageBinding("agy-example", map[string]string{"AGY_PROFILE": "one", "AGY_EXTRA": "x"}, "/work/example", catalog)(),
+		"another login":    AntigravityUsageBinding("agy-example", map[string]string{"AGY_PROFILE": "two"}, "/work/example", catalog)(),
+	} {
+		if got == base {
+			t.Fatalf("%s kept the binding", name)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(bin, "agy-example"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && AntigravityUsageBinding("agy-example", map[string]string{"AGY_PROFILE": "one"}, "/work/example", catalog)() == base {
+		t.Fatal("a replaced program kept the binding")
+	}
+	t.Setenv("HOME", t.TempDir())
+	if AntigravityUsageBinding("agy-example", map[string]string{"AGY_PROFILE": "one"}, "/work/example", catalog)() == base {
+		t.Fatal("another home kept the binding")
 	}
 }

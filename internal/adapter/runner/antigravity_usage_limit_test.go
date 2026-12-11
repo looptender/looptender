@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -159,6 +160,28 @@ func TestAntigravityRunnerReadsUsageBeforeASendOncePerFreshWindow(t *testing.T) 
 		}
 		if reads != 1 {
 			t.Fatalf("reads %d", reads)
+		}
+	})
+	t.Run("a reading taken for another binding is taken again", func(t *testing.T) {
+		w := newAntigravityWorld(t, "ok", false)
+		w.a.cfg.Model = "gemini-4-carbon"
+		binding := strings.Repeat("a", 64)
+		w.a.cfg.UsageBinding = func() string { return binding }
+		reads := 0
+		w.a.cfg.ReadUsage = func(context.Context) ([]AntigravityUsageBucket, error) {
+			reads++
+			return room, nil
+		}
+		if obs := w.observe(t); obs.State != decide.Idle || reads != 1 {
+			t.Fatalf("first reading: %+v reads %d", obs, reads)
+		}
+		if saved, ok := w.a.dir.antigravityUsageReading(); !ok || saved.Binding != binding {
+			t.Fatalf("saved %+v %v", saved, ok)
+		}
+		w.observe(t)
+		binding = strings.Repeat("b", 64)
+		if obs := w.observe(t); obs.State != decide.Idle || reads != 2 {
+			t.Fatalf("mismatched binding reused: %+v reads %d", obs, reads)
 		}
 	})
 	t.Run("a failed turn is never turned into a limit", func(t *testing.T) {

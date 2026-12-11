@@ -2,9 +2,14 @@ package factory
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"sort"
 	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
@@ -48,13 +53,14 @@ func New(a config.Agent, stateDir, target string) (adapter.Adapter, error) {
 			cmd = append(cmd, "--add-dir", addDir)
 		}
 		return runner.NewAntigravity(runner.AntigravityConfig{
-			Command:     cmd,
-			Workdir:     a.Antigravity.Workdir,
-			Env:         a.Antigravity.Env,
-			Model:       a.Antigravity.Model,
-			Effort:      a.Antigravity.Effort,
-			ReadUsage:   AntigravityUsage(cli, a.Antigravity.Env, a.Antigravity.Workdir),
-			PolledUsage: AntigravityPolledUsage(a.Antigravity.Env, ""),
+			Command:      cmd,
+			Workdir:      a.Antigravity.Workdir,
+			Env:          a.Antigravity.Env,
+			Model:        a.Antigravity.Model,
+			Effort:       a.Antigravity.Effort,
+			ReadUsage:    AntigravityUsage(cli, a.Antigravity.Env, a.Antigravity.Workdir),
+			PolledUsage:  AntigravityPolledUsage(a.Antigravity.Env, ""),
+			UsageBinding: AntigravityUsageBinding(cli, a.Antigravity.Env, a.Antigravity.Workdir, ""),
 		}, dir), nil
 	}
 	if h, ok := runner.New(a, dir); ok {
@@ -87,6 +93,38 @@ func AntigravityUsage(cli string, extra map[string]string, workdir string) func(
 			out = append(out, runner.AntigravityUsageBucket{ID: r.ID, Remaining: r.Remaining, Resets: r.ResetsAt})
 		}
 		return out, nil
+	}
+}
+
+func AntigravityUsageBinding(cli string, extra map[string]string, workdir, dir string) func() string {
+	return func() string {
+		env := envvar.WithoutSupervisorSession(os.Environ())
+		names := make([]string, 0, len(extra))
+		for k, v := range extra {
+			env = append(env, k+"="+v)
+			names = append(names, k)
+		}
+		sort.Strings(names)
+		program := ""
+		if path, err := exec.LookPath(cli); err == nil {
+			if id, ok := accounts.ProgramIdentity(path); ok {
+				program = path + "\n" + id
+			}
+		}
+		d := dir
+		if d == "" {
+			d, _ = userdir.Config("accounts")
+		}
+		var catalog accounts.File
+		if d != "" {
+			if f, err := accounts.Load(d); err == nil {
+				catalog = f
+			}
+		}
+		login := accounts.Context(catalog, accounts.Entry{Provider: "antigravity", Mode: "inherited", CLI: cli, Workdir: workdir}, env)
+		h := sha256.New()
+		_ = json.NewEncoder(h).Encode([]any{cli, program, names, login})
+		return hex.EncodeToString(h.Sum(nil))
 	}
 }
 

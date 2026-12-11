@@ -19,12 +19,13 @@ const (
 )
 
 type AntigravityUsageReading struct {
-	ReadAt time.Time
-	Read   bool
-	Family string
-	Spent  bool
-	Resets time.Time
-	Window string
+	ReadAt  time.Time
+	Read    bool
+	Family  string
+	Spent   bool
+	Resets  time.Time
+	Window  string
+	Binding string
 }
 
 type AntigravityUsageVerdict struct {
@@ -63,22 +64,29 @@ func (a *Antigravity) usageLimit(ctx context.Context, obs decide.Observation) de
 		return obs
 	}
 	now := time.Now()
+	binding := ""
+	if a.cfg.UsageBinding != nil {
+		binding = a.cfg.UsageBinding()
+	}
+	usable := func(r AntigravityUsageReading) bool {
+		return r.Family == family && r.Binding == binding && !r.ReadAt.After(now) && now.Sub(r.ReadAt) <= AntigravityUsageFresh
+	}
 	fresh := func(at time.Time) bool { return !at.After(now) && now.Sub(at) <= AntigravityUsageFresh }
 	r, ok := a.dir.antigravityUsageReading()
-	ok = ok && r.Family == family && fresh(r.ReadAt)
-	if held, kept := unsavedAntigravityReading(a.dir); kept && held.Family == family && fresh(held.ReadAt) && (!ok || held.ReadAt.After(r.ReadAt)) {
+	ok = ok && usable(r)
+	if held, kept := unsavedAntigravityReading(a.dir); kept && usable(held) && (!ok || held.ReadAt.After(r.ReadAt)) {
 		r, ok = held, true
 	}
 	if a.cfg.PolledUsage != nil {
 		if at, buckets, polled := a.cfg.PolledUsage(); polled && fresh(at) && (!ok || at.After(r.ReadAt)) {
-			r, ok = antigravityReadingFrom(at, family, buckets), true
+			r, ok = antigravityReadingFrom(at, family, binding, buckets), true
 			a.dir.keepAntigravityUsageReading(r)
 		}
 	}
 	if !ok {
-		r = AntigravityUsageReading{ReadAt: now, Family: family}
+		r = AntigravityUsageReading{ReadAt: now, Family: family, Binding: binding}
 		if buckets, err := a.cfg.ReadUsage(ctx); err == nil {
-			r = antigravityReadingFrom(now, family, buckets)
+			r = antigravityReadingFrom(now, family, binding, buckets)
 		}
 		a.dir.keepAntigravityUsageReading(r)
 	}
@@ -108,9 +116,9 @@ func (d Dir) keepAntigravityUsageReading(r AntigravityUsageReading) {
 	}
 }
 
-func antigravityReadingFrom(at time.Time, family string, buckets []AntigravityUsageBucket) AntigravityUsageReading {
+func antigravityReadingFrom(at time.Time, family, binding string, buckets []AntigravityUsageBucket) AntigravityUsageReading {
 	room := AntigravityFamilyLimit(buckets, family, time.Now())
-	return AntigravityUsageReading{ReadAt: at, Read: true, Family: family, Spent: room.Spent, Resets: room.Resets, Window: room.Window.Key}
+	return AntigravityUsageReading{ReadAt: at, Read: true, Family: family, Spent: room.Spent, Resets: room.Resets, Window: room.Window.Key, Binding: binding}
 }
 
 func (d Dir) saveAntigravityUsageReading(r AntigravityUsageReading) error {
@@ -126,7 +134,8 @@ func (d Dir) saveAntigravityUsageReading(r AntigravityUsageReading) error {
 		Spent      bool   `json:"spent"`
 		ResetsAtMs int64  `json:"resetsAtMs"`
 		Window     string `json:"window"`
-	}{1, r.ReadAt.UnixMilli(), r.Read, r.Family, r.Spent, resets, r.Window})
+		Binding    string `json:"binding"`
+	}{1, r.ReadAt.UnixMilli(), r.Read, r.Family, r.Spent, resets, r.Window, r.Binding})
 	if err != nil {
 		return err
 	}
@@ -151,7 +160,7 @@ func (d Dir) saveAntigravityUsageReading(r AntigravityUsageReading) error {
 }
 
 func (d Dir) antigravityUsageReading() (AntigravityUsageReading, bool) {
-	fields, err := d.readAntigravityObject(antigravityUsageReadingName, 7)
+	fields, err := d.readAntigravityObject(antigravityUsageReadingName, 8)
 	if err != nil || fields == nil {
 		return AntigravityUsageReading{}, false
 	}
@@ -161,6 +170,7 @@ func (d Dir) antigravityUsageReading() (AntigravityUsageReading, bool) {
 		!acpString(fields, "family", &r.Family) || (r.Family != "gemini" && r.Family != "3p") ||
 		!acpFlag(fields, "spent", &r.Spent) || !acpInt(fields, "resetsAtMs", &resets) || resets < 0 ||
 		!acpString(fields, "window", &r.Window) || (r.Window != "" && r.Window != "five_hour" && r.Window != "seven_day") ||
+		!acpString(fields, "binding", &r.Binding) || !antigravityUsageBinding(r.Binding) ||
 		(r.Spent && (!r.Read || resets == 0 || r.Window == "")) {
 		return AntigravityUsageReading{}, false
 	}
@@ -169,4 +179,19 @@ func (d Dir) antigravityUsageReading() (AntigravityUsageReading, bool) {
 		r.Resets = time.UnixMilli(resets)
 	}
 	return r, true
+}
+
+func antigravityUsageBinding(b string) bool {
+	if b == "" {
+		return true
+	}
+	if len(b) != 64 {
+		return false
+	}
+	for _, c := range b {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
