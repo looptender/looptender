@@ -9,6 +9,7 @@ import (
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/allowance"
+	"github.com/looptender/looptender/internal/router/login"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/usageburn"
 )
@@ -68,6 +69,8 @@ type LoopObservation struct {
 	ObservedMatchID     string
 	ObservedMatchAt     *time.Time
 	ObservedMatchSource string
+	Home                string
+	EntryLoginSettings  map[string]string
 }
 
 type AccountRef struct {
@@ -386,12 +389,12 @@ func placeLoop[G comparable](lo LoopObservation, catalog accounts.File, groupByE
 	}
 	var matches []string
 	for _, e := range catalog.Entries {
-		if e.Provider != lo.ActiveProvider || e.Mode != obs.Selection || e.Directory == "" {
-			continue
-		}
-		if state.RouteDirectoryDigest(lo.Observed.Key, lo.ActiveProvider, e.Directory) == obs.DirectoryDigest {
+		if RecordMatches(e, lo.ActiveProvider, obs, lo.Observed.Key, lo.Home) {
 			matches = append(matches, e.ID)
 		}
+	}
+	if len(matches) == 1 && lo.EntryLoginSettings[matches[0]] != "" {
+		return loopPlacement[G]{unknownReason: "login_setting", observedAt: &at, observedSource: obs.Source}
 	}
 	switch len(matches) {
 	case 0:
@@ -851,4 +854,29 @@ func formatShortDuration(d time.Duration) string {
 		return fmt.Sprintf("%dh", h)
 	}
 	return fmt.Sprintf("%dh %dm", h, m)
+}
+
+func RecordMatches(e accounts.Entry, provider string, obs state.RouteAccountObservation, key, home string) bool {
+	if e.Provider != provider || obs.Provider != provider {
+		return false
+	}
+	if provider == login.ProviderClaude {
+		dir := login.ClaudeSelectedDirectory(e.Mode, e.Directory)
+		switch obs.Selection {
+		case state.RouteAccountInherited:
+			return login.ClaudeSameLogin(dir, "")
+		case state.RouteAccountExplicit:
+			return !login.ClaudeSameLogin(dir, "") && state.RouteDirectoryDigest(key, provider, dir) == obs.DirectoryDigest
+		}
+		return false
+	}
+	if obs.Selection == state.RouteAccountInherited {
+		return e.Mode == "inherited"
+	}
+	dir := accounts.ObservedDirectory(e, home)
+	switch obs.Selection {
+	case state.RouteAccountExplicit:
+		return dir != "" && state.RouteDirectoryDigest(key, provider, dir) == obs.DirectoryDigest
+	}
+	return false
 }

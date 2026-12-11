@@ -3105,10 +3105,10 @@ for (const tc of [
   const w = dom.window;
   const errs = [];
   const baseRungs = [
-    { id: "r_pri", rank: 1, primary: true, provider: "claude-code", model: "claude-sonnet", accountLabel: "Rocinante", host: "Headless", takeover: "headless", probe: { status: "ok" }, limit: { active: false }, health: "ok", runningLoops: 1, switchAt: 0.85, usedPercent: 62, badge: "running", badgeTone: "brand", badgeLabel: "Running · 1 loop", capability: "Headless", reachable: true },
+    { id: "r_pri", rank: 1, primary: true, provider: "claude-code", model: "claude-sonnet", accountLabel: "Example Alpha", host: "Headless", takeover: "headless", probe: { status: "ok" }, limit: { active: false }, health: "ok", runningLoops: 1, switchAt: 0.85, usedPercent: 62, badge: "running", badgeTone: "brand", badgeLabel: "Running · 1 loop", capability: "Headless", reachable: true },
     { id: "r_low", rank: 2, primary: false, provider: "codex", model: "gpt-5.2-codex", accountLabel: "Tycho", host: "Headless", takeover: "headless", probe: { status: "ok" }, limit: { active: false }, health: "ok", runningLoops: 0, switchAt: 0.30, usedPercent: 18, badge: "ready", badgeTone: "neutral", badgeLabel: "Ready", capability: "Headless", reachable: true },
     { id: "r_agy", rank: 3, primary: false, provider: "antigravity", model: "gemini-pro", accountLabel: "Eros", host: "Headless", takeover: "headless", probe: { status: "ok" }, limit: { active: false }, health: "ok", runningLoops: 0, switchAt: 0.40, usedPercent: 35, badge: "ready", badgeTone: "neutral", badgeLabel: "Ready", capability: "Headless", reachable: true },
-    { id: "r_last", rank: 4, primary: false, provider: "claude-code", model: "claude-opus", accountLabel: "Nauvoo", host: "Headless", takeover: "headless", probe: { status: "ok" }, limit: { active: false }, health: "ok", runningLoops: 0, switchAt: 0, badge: "ready", badgeTone: "neutral", badgeLabel: "Ready", capability: "Headless", reachable: true }
+    { id: "r_last", rank: 4, primary: false, provider: "claude-code", model: "claude-opus", accountLabel: "Example Beta", host: "Headless", takeover: "headless", probe: { status: "ok" }, limit: { active: false }, health: "ok", runningLoops: 0, switchAt: 0, badge: "ready", badgeTone: "neutral", badgeLabel: "Ready", capability: "Headless", reachable: true }
   ];
   let savedOrder = baseRungs.map((r) => r.id);
   let savedDisabled = [];

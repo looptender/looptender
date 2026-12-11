@@ -471,17 +471,62 @@ says what it shows, with how old it is:
 - **It is as old as it says.** BB applies the directory to each agent process when it
   starts, so what one process saw says nothing about a later one. Two sources, and both
   carry their age on every surface:
-  - `looptender route-account note -c CONFIG`, run in a BB Claude thread, records what
-    that thread runs with at that turn. This is the better source.
-  - A supervisor started from a BB Claude thread records the directory it was started
+  - `looptender route-account note -c CONFIG`, run in the loop's own BB Claude thread,
+    records what that thread runs with at that turn. This is the better source.
+  - A supervisor started from the loop's own BB Claude thread records the directory it was started
     with, **dated at the supervisor's start**. A process's environment does not change
     after it starts, so later checks do not make it newer: "seen 9 h ago, in the
     environment a supervisor was started with" means exactly that. It never replaces a
     newer observation.
+
+  Both record only when `BB_THREAD_ID` is the thread the loop's configuration names. A
+  supervisor or command run from another thread (a coordinator starting a lane's
+  supervisor, for example) records nothing: that thread's project can give BB another
+  directory.
+- **No `CLAUDE_CONFIG_DIR` is the default login; any value is a directory.** A BB
+  Claude thread with no directory in its environment is on Claude Code's default login.
+  Both sources record that the variable was unset (no directory is stored), and it
+  matches only the catalog's `inherited` Claude Code entry. A thread with
+  `CLAUDE_CONFIG_DIR` set to any value, `~/.claude` included, is recorded as that
+  directory and matches only an `explicit_directory` entry naming it: Claude Code keeps
+  the login of a named directory under a different key from the default login's, even
+  when the directory is `~/.claude`. Matching uses the router's own rule for that key
+  (`ClaudeKeychainService` with `ClaudeSelectedDirectory`), not a copy. With no matching
+  entry it reads as no saved account, and the suggested command adds one with
+  `--selection inherited` or `--selection explicit_directory`.
+  A supervisor run as a service has BB's thread variables cleared, so it records
+  nothing; `route-account note` from the thread does.
+- **Anything else that can choose the login records nothing.** A directory says which
+  login Claude Code uses only when nothing else chooses one, so the check fails closed,
+  by parts of names rather than a fixed list. For Claude Code, any `ANTHROPIC_*`
+  variable (except the model names) and `AWS_BEARER_TOKEN_BEDROCK` reads as a choice, and
+  so does any `CLAUDE_*` or `CLAUDE_CODE_*` variable whose name after the prefix
+  contains `OAUTH`, `API_KEY`, `KEY`, `TOKEN`, `AUTH`, `CREDENTIAL`, `ACCOUNT`,
+  `SECURE`, `LOGIN`, `PROFILE`, `BEDROCK`, `VERTEX`, `FOUNDRY` or `CONFIG`, or starts
+  with `USE_`. `CLAUDE_CONFIG_DIR` itself is the directory, and
+  `CLAUDE_CODE_MESSAGING_TOKEN`, which a Claude Code session's harness sets for its own
+  messages, is not a login. For Codex, any `OPENAI_*` or `CODEX_*` variable other than
+  `CODEX_HOME` and the sandbox markers reads as a choice. Claude Code's settings files
+  are read too, for key names only: `settings.json` and `settings.local.json` in the
+  directory in use and in the thread's working directory and each folder above it
+  (under `.claude`), and the managed settings file. A top-level key whose name contains
+  `auth`, `key`, `token`, `login`, `credential`, `helper`, `provider`, `account`,
+  `profile` or `base_url` (except `includeCoAuthoredBy`, a commit setting), an `env` key
+  that reads as a choice or `CLAUDE_CONFIG_DIR`, or a file that cannot be read, records
+  nothing (a settings path that is not a regular file, or a link to one, counts as
+  unreadable and is never opened, so a pipe or device there cannot stall a check), and `route-account note` names what it found. Values are never read or
+  shown.
+
+  When a record is read, the settings of the account it matches are checked again
+  (Claude Code's `settings.json` in that account's directory and the managed file;
+  Codex's `config.toml` in its directory and the system files
+  `/etc/codex/managed_config.toml` and `/etc/codex/requirements.toml`, by the same key
+  names), so a setting added since the record makes the loop "unknown". The project's
+  own settings are checked only when the record is made. Claude Code's macOS
+  managed-preferences profile is not read, so a login chosen there is not seen.
 - **Only from that provider's own thread.** An observation is recorded only where the
   environment is a BB thread (`BB_THREAD_ID`) running Claude Code (`CLAUDECODE`).
-  Nothing is inferred for another provider from it, and an unset variable is not read as
-  "the default login": it records nothing. **Codex routes are not observed yet** (no
+  Nothing is inferred for another provider from it. **Codex routes are not observed yet** (no
   marker has been verified on a Codex thread) and keep reading "Unassigned". A
   supervisor run as a service records nothing either.
 - **A directory cannot be passed in.** The command takes no directory and no provider:
@@ -492,9 +537,6 @@ says what it shows, with how old it is:
   decides on it. It is also one thread's report, or one supervisor's start, not a
   statement about every thread BB runs: a session that began before BB was given another
   directory still reports the old one.
-- **On Claude's default login there is nothing to observe.** When BB gives its Claude
-  threads no directory, the command records nothing and says so, and the loop keeps
-  reading "unknown".
 - **What is kept.** `route-account.json` in the loop's state directory: the provider, a
   digest of the directory under a random key kept in the same file, the time and the
   source. The path is not stored in plain text, and none appears in status, the panel or
@@ -529,6 +571,46 @@ says what it shows, with how old it is:
   loop's current route, not always its first one.
 - **What it does not do.** Nothing decides on it, nothing is switched, and no provider is
   contacted. Looptender has no control over which directory BB uses.
+
+### In use and next, on Studio's Accounts page
+
+Studio shows, per provider, the account in use and the next one at a limit, and marks
+those two rows. Both come from structured state only:
+
+- **In use.** Every account a loop is placed on by a stated route account or an
+  observation above. With subscription switching on and the router answering, also the
+  Claude Code subscription the router last answered on, if within the last hour, named
+  "(router)" beside the loops' accounts. The router's answer can be for any session in
+  the directories it covers, including one that is not a loop, so it never hides or
+  replaces a loop's account, and an account in use is never "next". With neither,
+  "unknown". Each account placed by an observation shows its age ("seen 3 h ago", the
+  oldest when several loops are on it), and the router's answer shows when it was
+  given ("answered 5 min ago"); a stated account shows none.
+- **Next.** Where work goes when the account in use is full, by the router's own rules:
+  an account is full from 98% used in any window and avoided from 90%, the same
+  thresholds the router uses (one function in `internal/router/route` serves both).
+  - **With switching on and the router answering,** next is the router's own answer: the
+    account the router would place new work on if the one it last answered on were full,
+    from its own readings, holds and balancing, among Claude Code subscriptions only
+    (`router status --json` reports it as `next`, with each subscription's `room`).
+    Accounts it passes over are named: used up, paused (held after a limit, turned off,
+    or waiting for a person), nearly full, or "login held". The
+    router's own login state counts too, as when it places work: a subscription whose
+    login it holds (unreadable, denied, expired, waiting for a person) is passed over
+    and named "login held" whatever its room reads (`loginHeld` in `router status
+    --json`), and one whose login it has not read yet makes next "unknown", because the router
+    cannot say whether it could use it (`nextState` `unknown` in `router status
+    --json`). An older router that reports no next, an answer that depends on the model
+    (a model-only window past 90%), or a next that is an account a loop is on also reads
+    "unknown".
+  - **Otherwise** (Codex, Antigravity, or Claude Code with switching off), the line says
+    "Next in order: …": the first account of that provider in the person's order, other than
+    the ones in use, whose fresh reading is under 90% in every window; failing that, the
+    first under 98%, marked "nearly full". Used-up accounts are passed over and named
+    ("Next: Claude 2, after used-up Example C"); they keep their place in the order and
+    come back when they reset. An account without a fresh reading before the answer, or a
+    model-only window past 90%, makes next "unknown"; no account with room is "none". The
+    order is never changed.
 
 ## Say which account a route uses
 

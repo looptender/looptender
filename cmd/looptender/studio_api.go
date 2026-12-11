@@ -198,6 +198,7 @@ type studioAccount struct {
 	FailedRefreshAt   *time.Time           `json:"failedRefreshAt,omitempty"`
 	FailedRefreshText string               `json:"failedRefreshText,omitempty"`
 	Loops             []string             `json:"loops"`
+	Use               string               `json:"use,omitempty"`
 	Warning           string               `json:"warning,omitempty"`
 	ReservePercent    int                  `json:"reservePercent,omitempty"`
 	CanReauth         bool                 `json:"canReauth"`
@@ -211,15 +212,28 @@ type studioSwitching struct {
 	Available bool     `json:"available"`
 	Text      string   `json:"text,omitempty"`
 	Problems  []string `json:"problems,omitempty"`
+	serving   string
+	servingAt time.Time
+	router    *studioRouterView
+}
+
+type studioRouterView struct {
+	order     []string
+	rooms     map[string]string
+	model     map[string]bool
+	held      map[string]bool
+	next      string
+	nextState string
 }
 
 type studioAccounts struct {
-	State             string           `json:"state"`
-	Complete          bool             `json:"complete"`
-	DefaultRouteOrder bool             `json:"defaultRouteOrder,omitempty"`
-	Switching         *studioSwitching `json:"switching,omitempty"`
-	Items             []studioAccount  `json:"items"`
-	Omitted           int              `json:"omitted,omitempty"`
+	State             string              `json:"state"`
+	Complete          bool                `json:"complete"`
+	DefaultRouteOrder bool                `json:"defaultRouteOrder,omitempty"`
+	Switching         *studioSwitching    `json:"switching,omitempty"`
+	Providers         []studioProviderUse `json:"providers,omitempty"`
+	Items             []studioAccount     `json:"items"`
+	Omitted           int                 `json:"omitted,omitempty"`
 }
 
 type studioSnapshot struct {
@@ -473,6 +487,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 		NeedsYou: []studioNeed{}, Loops: []studioLoop{}}
 	out.Accounts = studioAccountsOf(r.AccountUse, r.accountOrder, r.accountDefaultRouteOrder, r.accountReserves, r.accountCanReauth, r.accountUpdating, r.claudeLauncher, r.ReadAt)
 	out.Accounts.Switching = r.routerSwitching
+	studioPlaceAccounts(&out.Accounts, r.AccountUse, r.routerSwitching, r.ReadAt)
 	accountOf := map[string]string{}
 	basisOf := map[string]string{}
 	for _, a := range r.AccountUse {

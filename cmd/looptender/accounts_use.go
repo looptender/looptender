@@ -69,14 +69,26 @@ func loopObservationForConfig(cfg *config.Config, activeTarget string, catalog a
 	}
 	rec, recErr := state.LoadRouteAccount(cfg.Loop.StateDir)
 	return accountuse.LoopObservation{
-		Loop:             cfg.Loop.Name,
-		ActiveProvider:   active.Provider,
-		ActiveIsBB:       active.BB != nil,
-		StatedAccountID:  statedID,
-		StatedRouteValid: statedValid,
-		Observed:         rec,
-		ObservedErr:      recErr,
+		Loop:               cfg.Loop.Name,
+		ActiveProvider:     active.Provider,
+		ActiveIsBB:         active.BB != nil,
+		StatedAccountID:    statedID,
+		StatedRouteValid:   statedValid,
+		Observed:           rec,
+		ObservedErr:        recErr,
+		Home:               userHomeDir(),
+		EntryLoginSettings: entryLoginSettings(catalog, userHomeDir()),
 	}
+}
+
+func entryLoginSettings(catalog accounts.File, home string) map[string]string {
+	out := map[string]string{}
+	for _, e := range catalog.Entries {
+		if s := accounts.EntryLoginSetting(e, home); s != "" {
+			out[e.ID] = s
+		}
+	}
+	return out
 }
 
 func cleanResolvedPath(p string) string {
@@ -305,6 +317,7 @@ func buildDockAccountUse(r dockReport, catalog *accounts.File, quotaViews map[st
 			Loop:           l.Name,
 			ActiveProvider: active.acct.provider,
 			ActiveIsBB:     active.acct.selection == "bb_thread",
+			Home:           userHomeDir(),
 		}
 		if a := active.CatalogAccount; a != nil && a.Assigned == "by_you" && a.Account != "" {
 			lo.StatedAccountID = a.Account

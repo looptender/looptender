@@ -77,6 +77,12 @@ func routerSwitchingSummary(ctx context.Context, routerDir, accountsDir string) 
 			out.Text += " Order: " + strings.Join(plan.Order, ", ") + "."
 		}
 		if status := readRouterStatus(dir); status.Answering {
+			if status.ServingAt != nil && in.Catalog != nil {
+				out.serving, out.servingAt = in.Catalog.Handle(status.Serving), *status.ServingAt
+			}
+			if in.Catalog != nil {
+				out.router = studioRouterViewOf(*in.Catalog, status)
+			}
 			for _, s := range status.Subscriptions {
 				if s.Login != login.StateReadable && s.Login != "not_read" {
 					out.Problems = append(out.Problems, s.Label+": "+s.Text+".")
@@ -213,4 +219,27 @@ func routerSwitchingApply(ctx context.Context, routerDir, accountsDir string, wa
 		return "Subscription switching is on.", "done"
 	}
 	return "Subscription switching is off. Sessions use their own subscription.", "done"
+}
+
+func studioRouterViewOf(catalog accounts.File, status routerStatusOut) *studioRouterView {
+	v := &studioRouterView{rooms: map[string]string{}, model: map[string]bool{}, held: map[string]bool{}, nextState: status.NextState}
+	provider := map[string]string{}
+	for _, e := range catalog.Entries {
+		provider[e.ID] = e.Provider
+	}
+	for _, s := range status.Subscriptions {
+		h := catalog.Handle(s.ID)
+		if h == "" {
+			return nil
+		}
+		if provider[s.ID] != login.ProviderClaude {
+			continue
+		}
+		v.order = append(v.order, h)
+		v.rooms[h], v.model[h], v.held[h] = s.Room, s.Model, s.Held
+	}
+	if status.Next != "" {
+		v.next = catalog.Handle(status.Next)
+	}
+	return v
 }
