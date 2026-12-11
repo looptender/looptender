@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
@@ -199,5 +200,44 @@ func TestStudioMoveIsAPersonsAndStrict(t *testing.T) {
 	}
 	if remoteActionAllowed(studioMoveAction) {
 		t.Fatal("move must not be a remote action")
+	}
+}
+
+func TestStudioMoveConfirmSeesThreadsAndWaitingMoves(t *testing.T) {
+	w, stateDir, key, route, form := studioMoveFixture(t)
+	body := fmt.Sprintf(`{"action":"move","route":%q}`, route)
+	prep := studioMoveCall(t, w, key, "prepare", body, form)
+	st, err := state.Load(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.NewThreadsCreated++
+	if err := state.Save(stateDir, st); err != nil {
+		t.Fatal(err)
+	}
+	if conf := studioMoveCall(t, w, key, "confirm", body, prep.Preview.Form); conf.Result == nil || conf.Result.Outcome != "review_again" {
+		t.Fatalf("confirm after a thread was started = %+v", conf)
+	}
+	prep = studioMoveCall(t, w, key, "prepare", body, form)
+	if err := control.SaveMove(stateDir, control.MoveRequest{ID: "move-example", Route: "example-waiting", From: "primary", RequestedAt: time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)}); err != nil {
+		t.Fatal(err)
+	}
+	if conf := studioMoveCall(t, w, key, "confirm", body, prep.Preview.Form); conf.Result == nil || conf.Result.Outcome != "review_again" {
+		t.Fatalf("confirm after another move was asked = %+v", conf)
+	}
+	prep = studioMoveCall(t, w, key, "prepare", body, form)
+	text := ""
+	for _, l := range prep.Preview.Lines {
+		b, _ := json.Marshal(l)
+		text += string(b)
+	}
+	if !strings.Contains(text, "Replaces the move to example-waiting already waiting.") {
+		t.Fatalf("review does not say it replaces the waiting move: %s", text)
+	}
+	if conf := studioMoveCall(t, w, key, "confirm", body, prep.Preview.Form); conf.Result == nil || conf.Result.Outcome != "done" {
+		t.Fatalf("confirm = %+v", conf)
+	}
+	if m, err := control.LoadMove(stateDir); err != nil || m == nil || m.Route != route {
+		t.Fatalf("move request = %+v, %v", m, err)
 	}
 }

@@ -30,6 +30,8 @@ type panelStudioLoopMoveReview struct {
 	from      string
 	newThread bool
 	inPlace   bool
+	threadsBy int
+	replaces  string
 }
 
 type studioMoveRequest struct {
@@ -116,6 +118,17 @@ func (c *panelChanges) studioMovePreview(key, route string) (registry.Entry, *co
 	return entry, cfg, p, ""
 }
 
+func studioMoveWaiting(stateDir string) (string, bool) {
+	m, err := control.LoadMove(stateDir)
+	if err != nil {
+		return "", false
+	}
+	if m == nil {
+		return "", true
+	}
+	return m.Route, true
+}
+
 func studioMoveRefusalText(v decide.MoveVerdict, route string) string {
 	text := v.Reason(route)
 	if text != "" {
@@ -132,8 +145,15 @@ func (c *panelChanges) prepareStudioLoopMove(session, key, route string) panelCh
 	if refused != "" {
 		return studioAccountRefused(refused)
 	}
+	replaces, ok := studioMoveWaiting(cfg.Loop.StateDir)
+	if !ok {
+		return studioAccountRefused("A move already waiting for this loop cannot be read. Nothing was asked.")
+	}
 	lines := []dockText{
 		txt("Moves from " + p.Current + " to " + route + " on the loop's next check, at most once."),
+	}
+	if replaces != "" {
+		lines = append(lines, txt("Replaces the move to "+replaces+" already waiting."))
 	}
 	switch {
 	case p.NewThread:
@@ -153,7 +173,7 @@ func (c *panelChanges) prepareStudioLoopMove(session, key, route string) panelCh
 		return studioAccountRefused("A review could not be created. Nothing was asked.")
 	}
 	expires := c.now().Add(panelHoldFormTTL)
-	review := &panelStudioLoopMoveReview{entry: entry, route: route, from: p.Current, newThread: p.NewThread, inPlace: p.InPlace}
+	review := &panelStudioLoopMoveReview{entry: entry, route: route, from: p.Current, newThread: p.NewThread, inPlace: p.InPlace, threadsBy: p.NewThreadsBy, replaces: replaces}
 	c.keep(value, panelForm{session: session, key: key, action: studioMoveAction, expires: expires, studioLoopMove: review})
 	return panelChangeReply{Preview: &panelPreview{Action: studioMoveAction, Key: key, Title: "Move " + entry.Loop + " to " + route + "?", Lines: lines, Confirm: "Move", Form: value, ExpiresAt: expires}}
 }
@@ -174,8 +194,9 @@ func (c *panelChanges) confirmStudioLoopMove(session, key, route, value string) 
 	if refused != "" {
 		return studioAccountRefused(refused)
 	}
-	if p.Current != review.from || p.NewThread != review.newThread || p.InPlace != review.inPlace {
-		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "The loop's route or this route's settings changed since this review. Review again; nothing was asked.", Retry: true}}
+	replaces, ok := studioMoveWaiting(cfg.Loop.StateDir)
+	if p.Current != review.from || p.NewThread != review.newThread || p.InPlace != review.inPlace || p.NewThreadsBy != review.threadsBy || !ok || replaces != review.replaces {
+		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "The loop's route, this route's settings, the threads it has started or the move already waiting changed since this review. Review again; nothing was asked.", Retry: true}}
 	}
 	id, err := panelRandom(16)
 	if err != nil {
