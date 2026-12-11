@@ -243,6 +243,7 @@ type tick struct {
 	networkOffline           bool
 	networkGated             bool
 	progressCounted          time.Duration
+	laneActivityAt           time.Time
 	probeSucceeded           bool
 	sessionRecovered         bool
 	savedSends               int64
@@ -657,8 +658,12 @@ func (t *tick) run() error {
 				t.progress = &p
 			}
 		}
+		if loop.Progress.Lanes {
+			p = t.countLaneProgress(p, timeout, target, agent)
+			t.progress = &p
+		}
 		if p.Reached(t.now, timeout) {
-			d := t.decide("progress_limit", decide.Input{Control: gate, NoProgressReached: true})
+			d := t.decide("progress_limit", decide.Input{Control: gate, NoProgressReached: true, LanesTracked: loop.Progress.Lanes})
 			res.Action, res.Reason = string(d.Action), d.Reason
 			res.State, res.Window = "not observed", "not checked"
 			var actErr error
@@ -705,6 +710,9 @@ func (t *tick) run() error {
 	t.observedTarget = target
 	obs, err := t.observe(a)
 	t.graphChildren(agent.Adapter, target, obs, err != nil)
+	if err == nil {
+		t.observeLaneProgress(obs)
+	}
 	t.incidentObservation = incident.Observed(obs, agent.Adapter, err != nil)
 	t.awaitingInput = obs.AwaitingInput
 	if err != nil {
@@ -827,6 +835,10 @@ func (t *tick) run() error {
 		}
 		if t.progress != nil {
 			t.st.LastProgressAt = t.progress.ChangedAt
+		}
+		if loop.Progress.Lanes && t.laneActivityAt.After(t.st.LastProgressAt) {
+			t.st.LastProgressAt, t.st.Nudges = t.laneActivityAt, 0
+			progressed = progressed || !t.laneActivityAt.Before(t.now)
 		}
 		unchangedFor = t.now.Sub(t.st.LastProgressAt)
 		res.UnchangedFor = unchangedFor.Truncate(time.Second).String()

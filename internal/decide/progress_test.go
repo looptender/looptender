@@ -1,6 +1,9 @@
 package decide
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestNoProgressPrecedence(t *testing.T) {
 	for _, state := range []State{Idle, Active, Pending, Error, Unknown, Stopping} {
@@ -21,5 +24,21 @@ func TestNoProgressPrecedence(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestNoProgressReasonNamesLanesWhenCounted(t *testing.T) {
+	in := Input{Control: Control{Enabled: true}, Obs: Observation{State: Idle}, NoProgressReached: true}
+	if got := Decide(in); got.Action != AwaitUser || strings.Contains(got.Reason, "lane") {
+		t.Fatalf("git only: %+v", got)
+	}
+	in.LanesTracked = true
+	got := Decide(in)
+	if got.Action != AwaitUser || got.Reason != NoLaneProgressReason || !strings.HasPrefix(got.Reason, "no Git progress within ") {
+		t.Fatalf("lanes: %+v", got)
+	}
+	in.LanesTracked, in.NoProgressReached = true, false
+	if got := Decide(in); got.Action == AwaitUser {
+		t.Fatalf("lanes tracked alone held: %+v", got)
 	}
 }

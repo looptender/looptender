@@ -2170,6 +2170,9 @@ func dockLimits(st *statusOut, now time.Time) []dockLimit {
 	}
 	if p := st.ProgressAllowance; p != nil {
 		l := dockLimit{Label: "Time without Git progress", Reached: p.Due}
+		if p.Lanes {
+			l.Label = "Time without Git or lane progress"
+		}
 		switch {
 		case p.Error != "":
 			l.Unknown, l.Phrase = true, "Unknown (limit "+dockLimitDuration(p.Timeout)+")"
@@ -2177,9 +2180,15 @@ func dockLimits(st *statusOut, now time.Time) []dockLimit {
 			l.Phrase = "Not measured yet (limit " + dockLimitDuration(p.Timeout) + ")"
 		case p.ChangedAt != nil:
 			l.Phrase = dockDuration(now.Sub(*p.ChangedAt)) + " of " + dockLimitDuration(p.Timeout)
+			if p.Lanes {
+				l.Phrase += " · last: " + progressEvidenceWords(p.ChangedBy)
+			}
 		}
 		if p.Due {
 			l.Effect = dockNoProgressLimitEffect
+			if p.Lanes {
+				l.Effect = dockNoLaneProgressLimitEffect
+			}
 		}
 		out = append(out, l)
 	}
@@ -2197,6 +2206,8 @@ func dockLimits(st *statusOut, now time.Time) []dockLimit {
 	}
 	return out
 }
+
+const dockNoLaneProgressLimitEffect = "a check holds the loop for a person and sends nothing. It stays held until a person resumes it, and resuming holds it again unless Git changed or a lane started or finished a turn since."
 
 const dockNoProgressLimitEffect = "a check holds the loop for a person and sends nothing. It stays held until a person resumes it, and resuming with no new Git change holds it again."
 

@@ -202,6 +202,7 @@ type SwitchBack struct {
 
 type Progress struct {
 	Repositories        []string     `yaml:"repositories,omitempty"`
+	Lanes               bool         `yaml:"lanes,omitempty"`
 	StallAfter          Duration     `yaml:"stall_after,omitempty"`
 	MinWakeInterval     Duration     `yaml:"min_wake_interval,omitempty"`
 	MaxNudges           int          `yaml:"max_nudges,omitempty"`

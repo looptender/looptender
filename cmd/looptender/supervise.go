@@ -757,6 +757,8 @@ type progressAllowanceStatus struct {
 	Due             bool       `json:"due"`
 	Error           string     `json:"error,omitempty"`
 	BaselinePending bool       `json:"baselinePending,omitempty"`
+	Lanes           bool       `json:"lanes,omitempty"`
+	ChangedBy       string     `json:"changedBy,omitempty"`
 }
 
 const sendRecordProblem = "sends.json cannot be read, so no check sends anything; restore it from a copy. Deleting it loses the record of sends not yet counted, which may then be repeated, and resets the count against loop.limits.max_sends"
@@ -1185,7 +1187,11 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		case a.BaselinePending:
 			fmt.Fprintf(w, "progress:  %s timeout; awaiting first verified baseline\n", a.Timeout)
 		default:
-			fmt.Fprintf(w, "progress:  %s timeout; last verified change %s (due: %t; next tick rechecks Git)\n", a.Timeout, a.ChangedAt.Format(time.RFC3339), a.Due)
+			if a.Lanes {
+				fmt.Fprintf(w, "progress:  %s timeout; last verified progress %s, %s (due: %t; next tick rechecks Git and lanes)\n", a.Timeout, a.ChangedAt.Format(time.RFC3339), progressEvidenceWords(a.ChangedBy), a.Due)
+			} else {
+				fmt.Fprintf(w, "progress:  %s timeout; last verified change %s (due: %t; next tick rechecks Git)\n", a.Timeout, a.ChangedAt.Format(time.RFC3339), a.Due)
+			}
 		}
 	}
 	if out.Deadline != "" {
@@ -1536,6 +1542,9 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 			a.Error = "repository list changed; next tick must rebase without replenishing time"
 		default:
 			a.ChangedAt, a.ObservedAt, a.Due = &p.ChangedAt, &p.ObservedAt, p.Reached(now, timeout)
+			if l.Progress.Lanes {
+				a.Lanes, a.ChangedBy = true, progressChangedBy(l.StateDir, p.ChangedAt)
+			}
 		}
 	}
 	out.NoProgress.explainNoCheck(ctl, out.ProgressAllowance)

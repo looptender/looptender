@@ -177,6 +177,9 @@
                 "type": "string"
               }
             },
+            "lanes": {
+              "type": "boolean"
+            },
             "stall_after": {
               "$ref": "#/$defs/duration"
             },
