@@ -165,6 +165,8 @@ type Antigravity struct {
 	Sandbox bool              `yaml:"sandbox,omitempty"`
 	AddDirs []string          `yaml:"add_dir,omitempty"`
 	Env     map[string]string `yaml:"env,omitempty"`
+	Model   string            `yaml:"model,omitempty"`
+	Effort  string            `yaml:"effort,omitempty"`
 }
 
 type Sessionpipe struct {
@@ -358,6 +360,17 @@ func (a Agent) validate(where string) []error {
 				break
 			}
 		}
+		if m := a.Antigravity.Model; m != "" {
+			switch {
+			case !ValidAntigravityOption(m):
+				add("antigravity.model must be an Antigravity model option such as gemini-4-carbon")
+			case AntigravityOpusModel(m):
+				add("antigravity.model %q: %s", m, AntigravityOpusRefusal)
+			}
+		}
+		if e := a.Antigravity.Effort; e != "" && !ValidAntigravityOption(e) {
+			add("antigravity.effort must be an Antigravity thinking level such as medium")
+		}
 	case a.Adapter == SessionpipeAdapter && a.Sessionpipe != nil:
 		if _, _, ok := SplitSessionpipeRef(a.Sessionpipe.Session); !ok {
 			add("sessionpipe.session must be <harness>:<id> as sessionpipe names the session, for example claude-code:8c132906-8c3f-4814-870a-afc3d05e1d2e")
@@ -397,6 +410,8 @@ func (a Agent) Model() string {
 		return a.Codex.Model
 	case a.Custom != nil:
 		return a.Custom.Values["model"]
+	case a.Antigravity != nil:
+		return a.Antigravity.Model
 	}
 	return ""
 }

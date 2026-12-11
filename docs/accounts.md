@@ -1600,11 +1600,19 @@ longer matches after the in-place upgrade, so accounts are not stranded in "upda
 paused" across routine CLI updates (unless paused for that account or turned off for
 the device). A matching person grant stays untouched at its 5-minute cadence.
 
-**How often.** About every 15 minutes per account, plus up to 3 minutes of jitter so
-accounts do not start together; never more often than 15 minutes for a default grant. A
-grant a person made keeps its 5 minutes. A five-hour window moves a few percent in 15
-minutes at most, and it is three short provider processes an hour under a person's
-login. The reading's retrieval time is always shown; for Claude the provider gives no
+**How often.** An idle account is read about every 15 minutes, plus up to 3 minutes of
+jitter so accounts do not start together. An account in use is read about every
+5 minutes, plus up to a minute of jitter: in use means a running loop uses it (a
+registered loop that is enabled and not paused, stopped, held, completed or archived,
+whose route names that account or was last observed on it, including other entries
+signed in to the same login), or the [account router](design/router.md) answered a
+request on it in the last 10 minutes. Which accounts are in use is worked out again at most
+once a minute by the process that reads. An account that becomes in use is read within
+5 minutes of its last read; one that stops being in use has one more read at the
+5-minute spacing and then returns to 15. A failed read keeps the backoff below whether
+or not the account is in use. A grant a person made keeps its 5 minutes. Each read is
+one short provider process under a person's login, so an account in use costs about
+twelve an hour and an idle one about four. The reading's retrieval time is always shown; for Claude the provider gives no
 time of its own and the card keeps saying so.
 
 **When a read fails.** The earlier reading keeps its own time and the card shows the
@@ -1624,7 +1632,7 @@ a reply the reader did not understand, too many failures in a row), they also st
 again on their own: six hours after the
 stop, one more read is tried by default. That read is the retry's whole budget: if it
 fails, updates stop again at once for another six hours; if it works, the stop is
-cleared and reads go on every 15 minutes. So an account stopped by a night without
+cleared and reads go on at their usual spacing. So an account stopped by a night without
 network recovers by itself, at no more than four reads a day while the failures last.
 A failure that waiting cannot change (the program is not one the reader accepts, the
 reply has no subscription windows this looptender knows) is not retried by waiting. A
@@ -1634,6 +1642,30 @@ empty reset time once its window is untouched did this), and after looptender is
 the next read must be allowed to show it works. Provider text is discarded by the readers, so a provider's refusal cannot be
 told from another failed status read; that is why the rule is a budget, and why no
 failure of any kind is retried without a bound.
+
+**Readings from the account router.** While the account router is on, it sees the
+rate-limit headers on every Claude answer it passes on (`anthropic-ratelimit-unified-5h-*`
+and `-7d-*`). It keeps the latest per subscription in memory and gives it, with the
+time of the answer, in its local status. The panel or dock asks the router for that
+status at most every 15 seconds, with a half-second limit, and only when the router is
+turned on. Each window keeps the time of the answer that carried it: an answer without a
+window's header leaves that window at its earlier time. A header window is used only when
+it is newer than the last usage read; when at least one is, the Accounts card shows those
+windows in place of the usage read: source `router:response_headers`, labelled "From a
+live response … via the account router". Its observation time is that of the oldest
+window shown, never the newest answer's ("fresh" for 30 minutes, then "stale"). A header
+window older than the usage read never replaces it, as in the router's own routing. The headers
+carry only the 5-hour and 7-day windows, so while a header reading is shown, other
+windows from the last usage read (for example a model-specific 7-day window) are not
+shown, and the reading is marked partial. A usage read that is newer again takes
+its place back. A header reading is used only when the last usage read has not refused (it was never
+read, or the last read timed out, was cancelled or got no status); a refused read
+(`unverified_cli`, `isolation_unavailable`, `quota_unavailable`, an unknown bucket or reply)
+stays on the card with its reason. It is never used for an account whose selection needs
+review or whose context changed, never for a provider other than Claude Code, and never
+saved: it is gone when the router stops. Nothing is read with a token for this. The
+headers come from answers the person's own sessions asked for. The macOS menu keeps
+showing the last usage read, because its build accepts only the usage readers' sources.
 
 **Who runs it, and when it stops.** The same owners as below: the macOS menu's leased
 child, and a non-offline panel or dock process. Nothing is installed or left running for

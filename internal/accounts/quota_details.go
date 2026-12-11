@@ -167,7 +167,8 @@ func SummarizeQuota(v QuotaView, now time.Time) QuotaSummary {
 	claude := v.Source == ClaudeQuotaSource && v.Freshness == "provider_unknown" && v.RetrievedAt != nil && v.ObservedAt == nil
 	antigravity := v.Source == AntigravityQuotaSource && v.Freshness == "provider_unknown" && v.RetrievedAt != nil && v.ObservedAt == nil
 	codex := v.Source == QuotaSource && (v.Freshness == "fresh" || v.Freshness == "stale") && v.ObservedAt != nil && v.RetrievedAt == nil
-	if !claude && !antigravity && !codex {
+	router := v.Source == RouterQuotaSource && (v.Freshness == "fresh" || v.Freshness == "stale") && v.ObservedAt != nil && v.RetrievedAt == nil
+	if !claude && !antigravity && !codex && !router {
 		s.State, s.Freshness, s.Text = "unavailable", "unavailable", QuotaReasonText("schema_unavailable")
 		return s
 	}
@@ -175,13 +176,16 @@ func SummarizeQuota(v QuotaView, now time.Time) QuotaSummary {
 	s.ObservedAt = v.ObservedAt
 	s.RetrievedAt = v.RetrievedAt
 	at := v.RetrievedAt
-	if codex {
+	if codex || router {
 		at = v.ObservedAt
 	}
 	s.Provenance = &QuotaProvenance{Version: 1, RetrievedAt: *at}
 	s.Text = "Saved selected-context quota; provider observation time is unavailable. Collection time does not verify provider freshness. Account identity and live thread binding are not verified."
 	if claude || antigravity {
 		s.Text = "Saved selected-context quota; provider freshness unknown. Retrieval may return cached or seeded data. Account identity and live thread binding are not verified."
+	}
+	if router {
+		s.Text = "Read from the rate-limit headers of a live response the account router passed on, at the time that response arrived. It is newer than the last usage read; windows the headers do not carry are not shown while it is."
 	}
 	d := v.Details
 	if d == nil {
@@ -212,7 +216,7 @@ func SummarizeQuota(v QuotaView, now time.Time) QuotaSummary {
 			}
 			used, remaining := w.UsedPercent, QuotaRemaining(w.UsedPercent)
 			row := QuotaSummaryRow{Name: label + " · " + name, Text: QuotaPercentText(used) + " used · " + QuotaPercentText(remaining) + " remaining", UsedPercent: &used, RemainingPercent: &remaining, ResetsAt: w.ResetsAt}
-			if claude {
+			if claude || router {
 				row.Name = map[string]string{"five_hour": "5-hour", "seven_day": "7-day", "seven_day_oauth_apps": "7-day OAuth apps", "seven_day_opus": "7-day Opus", "seven_day_sonnet": "7-day Sonnet"}[b.Key]
 				if row.Name == "" {
 					s.Partial = true
