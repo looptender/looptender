@@ -110,7 +110,7 @@ func TestReport(t *testing.T) {
 		t.Fatalf("after a server error: %+v", d)
 	}
 	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Status: 200, Limits: limitHeaders(*now, "0.40")})
-	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Status: 429, RetryAfter: "600"})
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Status: 429, Limit: true, RetryAfter: "600"})
 	if d := decide(t, r, ask); d.Subscription != "spare" {
 		t.Fatalf("after a limit at home: %+v", d)
 	}
@@ -128,7 +128,7 @@ func TestReport(t *testing.T) {
 	if d := decide(t, r, quiet); !d.Own {
 		t.Fatalf("a quiet conversation did not return home: %+v", d)
 	}
-	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Subscription: "spare", Status: 403})
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Subscription: "spare", Status: 403, ErrorType: "permission_error"})
 	if d := decide(t, r, ask); d.Subscription == "spare" {
 		t.Fatalf("after the spare was refused: %+v", d)
 	}
@@ -146,7 +146,7 @@ func TestReport(t *testing.T) {
 	if c := r.Counts(); c.StreamCuts != 1 || c.Timeouts != 1 || c.Unreachable != 1 || c.RetriesExhausted != 1 {
 		t.Fatalf("counts %+v", c)
 	}
-	r.Report(front.Outcome{Client: "client-unknown", Status: 429})
+	r.Report(front.Outcome{Client: "client-unknown", Status: 429, Limit: true})
 }
 
 func TestReadingNearFullSendsNewConversationsElsewhere(t *testing.T) {
@@ -182,7 +182,7 @@ func TestHomeForResolvesClientsAddedLater(t *testing.T) {
 		t.Fatalf("unknown client decision = %+v, want plain own", d)
 	}
 	homes["client-late"] = "main"
-	r.Report(front.Outcome{Client: "client-late", Conversation: "c1", Model: "m", Status: 429})
+	r.Report(front.Outcome{Client: "client-late", Conversation: "c1", Model: "m", Status: 429, Limit: true})
 	d := decide(t, r, ask)
 	if d.Own || d.Subscription != "spare" {
 		t.Fatalf("after a 429 on the home subscription decision = %+v, want spare", d)
@@ -192,7 +192,7 @@ func TestHomeForResolvesClientsAddedLater(t *testing.T) {
 func TestSetOrderKeepsStateOfKeptSubscriptions(t *testing.T) {
 	l := &logins{}
 	r, now := newRouter(l)
-	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Model: "m", Status: 429})
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Model: "m", Status: 429, Limit: true})
 	if d := decide(t, r, front.Ask{Client: "client-main", Conversation: "c1", Model: "m"}); d.Subscription != "spare" {
 		t.Fatalf("before: %+v", d)
 	}
@@ -204,6 +204,192 @@ func TestSetOrderKeepsStateOfKeptSubscriptions(t *testing.T) {
 	d := decide(t, r, front.Ask{Client: "client-main", Conversation: "c1", Model: "m"})
 	if d.Subscription != "third" {
 		t.Fatalf("after removing the pinned spare and with main still held: %+v at %v", d, *now)
+	}
+}
+
+func TestProvidersAreNeverMixed(t *testing.T) {
+	l := &logins{fail: map[string]bool{}}
+	now := t0
+	l.now = &now
+	kind := map[string]string{"main": "claude-code", "spare": "claude-code", "work": "codex", "side": "codex"}
+	r := core.New(core.Config{
+		Order:    []string{"main", "work", "spare", "side"},
+		Home:     map[string]string{"client-main": "main", "client-work": "work"},
+		Provider: func(s string) string { return kind[s] },
+		Logins:   l,
+		Now:      func() time.Time { return now },
+	})
+	codex := front.Ask{Client: "client-work", Provider: "codex", Conversation: "c1", Model: "model-small", Retry: true, ExcludeOwn: true}
+	if d := decide(t, r, codex); d.Subscription != "side" {
+		t.Fatalf("a Codex session at its limit went to %+v", d)
+	}
+	claude := front.Ask{Client: "client-main", Provider: "claude-code", Conversation: "c2", Retry: true, ExcludeOwn: true}
+	if d := decide(t, r, claude); d.Subscription != "spare" {
+		t.Fatalf("a Claude Code session at its limit went to %+v", d)
+	}
+	if d := decide(t, r, front.Ask{Client: "client-main", Provider: "codex", Conversation: "c3", Retry: true, ExcludeOwn: true}); !d.Own {
+		t.Fatalf("a Claude Code client asking on the Codex path was routed: %+v", d)
+	}
+	if d := decide(t, r, front.Ask{Client: "client-work", Conversation: "c4", Retry: true, ExcludeOwn: true}); d.Subscription != "side" {
+		t.Fatalf("an ask that names no provider left the home's provider: %+v", d)
+	}
+	if len(l.asked) != 3 || l.asked[0] != "side" || l.asked[1] != "spare" || l.asked[2] != "side" {
+		t.Fatalf("logins read %v", l.asked)
+	}
+
+	reset := strconv.FormatInt(now.Add(3*time.Hour).Unix(), 10)
+	full := map[string]string{"x-codex-primary-used-percent": "100", "x-codex-primary-window-minutes": "300", "x-codex-primary-reset-at": reset}
+	r.Report(front.Outcome{Client: "client-main", Provider: "codex", Status: 429, Limit: true, Limits: full})
+	if d := decide(t, r, front.Ask{Client: "client-main", Provider: "claude-code", Conversation: "c5"}); !d.Own {
+		t.Fatalf("a Codex answer seen on a Claude Code client changed its home: %+v", d)
+	}
+	r.Report(front.Outcome{Client: "client-work", Provider: "codex", Status: 429, Event: front.NotALimit})
+	if d := decide(t, r, front.Ask{Client: "client-work", Provider: "codex", Conversation: "c6"}); !d.Own {
+		t.Fatalf("a 429 that is not a usage limit moved a new conversation: %+v", d)
+	}
+	r.Report(front.Outcome{Client: "client-work", Provider: "codex", Status: 429, Limit: true, Limits: full})
+	if d := decide(t, r, front.Ask{Client: "client-work", Provider: "codex", Conversation: "c7"}); d.Subscription != "side" {
+		t.Fatalf("a Codex usage limit with its windows did not move a new conversation: %+v", d)
+	}
+}
+
+func TestStandingsNameWhyASubscriptionIsNotOffered(t *testing.T) {
+	l := &logins{fail: map[string]bool{}}
+	r, now := newRouter(l)
+	standing := func(id string) core.Standing {
+		for _, s := range r.Standings() {
+			if s.ID == id {
+				return s
+			}
+		}
+		t.Fatalf("no standing for %s", id)
+		return core.Standing{}
+	}
+	for _, id := range []string{"main", "spare", "third"} {
+		if s := standing(id); s.Off != "" || s.Served.Count != 0 || s.Refused != nil {
+			t.Fatalf("a fresh router shows %+v", s)
+		}
+	}
+
+	ask := front.Ask{Client: "client-main", Conversation: "c1", Retry: true, ExcludeOwn: true}
+	if d := decide(t, r, ask); d.Subscription != "spare" {
+		t.Fatalf("decided %+v", d)
+	}
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Subscription: "spare", Status: 200, Limits: limitHeaders(*now, "0.2")})
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Subscription: "spare", Status: 200, Event: front.StreamCut})
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Status: 200})
+	if s := standing("spare"); s.Served.Count != 1 || !s.Served.Last.Equal(*now) || s.Off != "" {
+		t.Fatalf("served on spare: %+v", s)
+	}
+	if s := standing("main"); s.Served.Count != 0 {
+		t.Fatalf("a request on the session's own login counted as routed: %+v", s)
+	}
+
+	*now = now.Add(time.Minute)
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c2", Subscription: "spare", Status: 401, ErrorType: "invalid_token"})
+	s := standing("spare")
+	if s.Off != "auth_refused" || s.Refused == nil || s.Refused.Status != 401 || s.Refused.ErrorType != "invalid_token" || !s.Refused.At.Equal(*now) {
+		t.Fatalf("a refused borrow shows %+v", s)
+	}
+	if d := decide(t, r, front.Ask{Client: "client-main", Conversation: "c3", Retry: true, ExcludeOwn: true}); d.Subscription != "third" {
+		t.Fatalf("a subscription shown as refused was still offered: %+v", d)
+	}
+
+	reset := now.Add(3 * time.Hour)
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c3", Subscription: "third", Status: 429, Limit: true, ErrorType: "usage_limit_reached", Limits: map[string]string{
+		"anthropic-ratelimit-unified-5h-utilization": "1.0",
+		"anthropic-ratelimit-unified-5h-reset":       strconv.FormatInt(reset.Unix(), 10),
+	}})
+	if s := standing("third"); s.Off != "limit" || !s.Until.Equal(reset) || s.Refused == nil || s.Refused.Status != 429 {
+		t.Fatalf("a borrow at its limit shows %+v", s)
+	}
+
+	if n := r.Clear("third"); n != 0 {
+		t.Fatalf("clearing a subscription held only by its limit cleared %d", n)
+	}
+	if n := r.Clear(""); n != 1 {
+		t.Fatalf("cleared %d", n)
+	}
+	if s := standing("spare"); s.Off != "" || s.Refused == nil || s.Refused.Status != 401 {
+		t.Fatalf("after clearing: %+v", s)
+	}
+	if s := standing("third"); s.Off != "limit" {
+		t.Fatalf("clearing lifted a usage limit: %+v", s)
+	}
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c4", Subscription: "spare", Status: 403, ErrorType: "permission_error"})
+	if n := r.Clear(""); n != 0 {
+		t.Fatalf("clearing lifted a restriction: %d", n)
+	}
+	if s := standing("spare"); s.Off != "restricted" || s.Refused.Status != 403 {
+		t.Fatalf("a restriction after clearing: %+v", s)
+	}
+
+	r.SetOrder([]string{"main", "third"})
+	r.SetOrder([]string{"main", "spare", "third"})
+	if s := standing("spare"); s.Served.Count != 0 || s.Refused != nil {
+		t.Fatalf("a subscription removed from the order kept its record: %+v", s)
+	}
+}
+
+func TestOwnRefusalNeverMovesTheSession(t *testing.T) {
+	reset := strconv.FormatInt(t0.Add(3*time.Hour).Unix(), 10)
+	limit := map[string]string{"anthropic-ratelimit-unified-5h-utilization": "1.0", "anthropic-ratelimit-unified-5h-reset": reset}
+	for _, c := range []struct {
+		name      string
+		own       front.Outcome
+		off       string
+		homeMoves bool
+		lent      bool
+	}{
+		{"own 401", front.Outcome{Status: 401, ErrorType: "invalid_token"}, "", false, true},
+		{"own 403", front.Outcome{Status: 403, ErrorType: "account_restricted"}, "restricted", false, false},
+		{"own 403 without the provider's error", front.Outcome{Status: 403}, "", false, true},
+		{"lender's 403 without the provider's error", front.Outcome{Status: 403, Subscription: "main"}, "", false, true},
+		{"lender's 403 with the provider's error", front.Outcome{Status: 403, Subscription: "main", ErrorType: "permission_error"}, "restricted", false, false},
+		{"own 429 not a limit", front.Outcome{Status: 429, Event: front.NotALimit}, "", false, true},
+		{"own 429 cut mid-body", front.Outcome{Status: 429, Event: front.StreamCut}, "", false, true},
+		{"own limit", front.Outcome{Status: 429, Limit: true, Limits: limit}, "limit", true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l := &logins{fail: map[string]bool{}}
+			r, _ := newRouter(l)
+			o := c.own
+			o.Client, o.Conversation = "client-main", "c1"
+			r.Report(o)
+			var main core.Standing
+			for _, s := range r.Standings() {
+				if s.ID == "main" {
+					main = s
+				}
+			}
+			if main.Off != c.off || (main.Refused != nil) != (c.own.Subscription != "") {
+				t.Fatalf("home after an own answer: %+v", main)
+			}
+			if next := decide(t, r, front.Ask{Client: "client-main", Conversation: "c2"}); next.Own == c.homeMoves {
+				t.Fatalf("the session's next request: want moved %v, got %+v", c.homeMoves, next)
+			}
+			lent := decide(t, r, front.Ask{Client: "client-spare", Conversation: "c4", Retry: true, ExcludeOwn: true})
+			if c.lent != (lent.Subscription == "main") {
+				t.Fatalf("lending the home to another session: want %v, got %+v", c.lent, lent)
+			}
+		})
+	}
+
+	l := &logins{fail: map[string]bool{}}
+	r, _ := newRouter(l)
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Status: 403, ErrorType: "permission_error"})
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Status: 429, Limit: true, Limits: limit})
+	if d := decide(t, r, front.Ask{Client: "client-main", Conversation: "c1", Retry: true, ExcludeOwn: true}); !d.Own {
+		t.Fatalf("a restricted session at its limit was moved to another subscription: %+v", d)
+	}
+
+	r, _ = newRouter(l)
+	r.Report(front.Outcome{Client: "client-spare", Conversation: "c1", Subscription: "main", Status: 401})
+	if d := decide(t, r, front.Ask{Client: "client-main", Conversation: "c2"}); !d.Own {
+		t.Fatalf("a home refused when lent moved its own session: %+v", d)
+	}
+	if d := decide(t, r, front.Ask{Client: "client-spare", Conversation: "c3", Retry: true, ExcludeOwn: true}); d.Subscription == "main" {
+		t.Fatalf("a login refused when lent was lent again: %+v", d)
 	}
 }
 

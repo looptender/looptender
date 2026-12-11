@@ -306,7 +306,7 @@ func TestRouterEndToEndRoutedFailoverWithLoginReader(t *testing.T) {
 
 	up := &standin.Upstream{}
 	const ownToken = "sk-ant-oat01-example-own-limit"
-	up.Script(ownToken, standin.Step{Status: http.StatusTooManyRequests, Header: map[string]string{"Retry-After": "60"}, Body: `{"error":"rate_limit"}`})
+	up.Script(ownToken, standin.Step{Status: http.StatusTooManyRequests, Header: map[string]string{"Retry-After": "60", "Anthropic-Ratelimit-Unified-Status": "rejected"}, Body: `{"error":"rate_limit"}`})
 	up.Script(spareToken, standin.Step{Events: 2})
 	provider := httptest.NewServer(up)
 	defer provider.Close()

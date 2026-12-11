@@ -21,6 +21,11 @@ import (
 
 const routerFrontCertName = "front-cert.pem"
 
+const (
+	routerCodexPrefix   = "/codex"
+	routerCodexUpstream = "https://chatgpt.com/backend-api/codex"
+)
+
 func routerRunCommand(e env, args []string) int {
 	fs := flag.NewFlagSet("__router-run", flag.ContinueOnError)
 	fs.SetOutput(e.stderr)
@@ -82,16 +87,22 @@ func routerFrontCommand(e env, args []string) int {
 	fs.SetOutput(e.stderr)
 	dir := fs.String("dir", "", "the router's private directory")
 	port := fs.Int("port", 0, "loopback port to listen on; 0 picks a free one")
-	upstream := fs.String("upstream", "https://api.anthropic.com", "the one address requests are forwarded to")
+	upstream := fs.String("upstream", "https://api.anthropic.com", "the address Claude Code requests are forwarded to")
+	codexUpstream := fs.String("codex-upstream", routerCodexUpstream, "the address Codex requests under "+routerCodexPrefix+" are forwarded to")
 	useTLS := fs.Bool("tls", false, "serve TLS with a new loopback certificate, written to the directory")
 	drain := fs.Duration("drain", 20*time.Second, "how long open requests may finish at a stop")
 	if fs.Parse(args) != nil || fs.NArg() != 0 || *dir == "" {
-		e.errf("usage: __router-front --dir DIR [--port N] [--upstream URL] [--tls]")
+		e.errf("usage: __router-front --dir DIR [--port N] [--upstream URL] [--codex-upstream URL] [--tls]")
 		return exitUsage
 	}
 	u, err := url.Parse(*upstream)
 	if err != nil {
 		e.errf("front: the upstream address cannot be read")
+		return exitUsage
+	}
+	cu, err := url.Parse(*codexUpstream)
+	if err != nil {
+		e.errf("front: the Codex upstream address cannot be read")
 		return exitUsage
 	}
 	ln, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", *port))
@@ -100,7 +111,8 @@ func routerFrontCommand(e env, args []string) int {
 		return exitFailed
 	}
 	clients := &pointerStateCache{dir: *dir}
-	f, err := front.New(front.Config{Upstream: u, Port: ln.Addr().(*net.TCPAddr).Port, Client: clients.lookup}, channel.NewClient(*dir))
+	mounts := []front.Mount{{Prefix: routerCodexPrefix, Profile: front.Codex(), Upstream: cu}}
+	f, err := front.New(front.Config{Upstream: u, Mounts: mounts, Port: ln.Addr().(*net.TCPAddr).Port, Client: clients.lookup}, channel.NewClient(*dir))
 	if err != nil {
 		ln.Close()
 		e.errf("front: %v", err)
