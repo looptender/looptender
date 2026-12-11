@@ -303,6 +303,21 @@ func TestLoopPlacementStatedObservedAndUnknownTable(t *testing.T) {
 			wantBasis:  BasisObserved,
 		},
 		{
+			name:       "a BB Claude thread with no record is not an explicit entry at ~/.claude",
+			cat:        catHomeDir,
+			lo:         LoopObservation{Loop: "l30", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true}},
+			wantPlaced: "",
+			wantBasis:  BasisUnknown,
+			wantReason: "no_entry",
+		},
+		{
+			name:       "a BB Claude thread with no record is the inherited entry beside an explicit ~/.claude",
+			cat:        catBoth,
+			lo:         LoopObservation{Loop: "l31", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true}},
+			wantPlaced: "Default",
+			wantBasis:  BasisObserved,
+		},
+		{
 			name:       "a BB Codex thread with no directory variable is on the default login",
 			cat:        catCodex,
 			lo:         LoopObservation{Loop: "l11", ActiveProvider: "codex", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true}},

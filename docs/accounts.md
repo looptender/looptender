@@ -558,9 +558,11 @@ says what it shows, with how old it is:
   TypeScript files for that call, leaving out the plugin SDK, documentation and type
   declarations; a linked file or folder in a plugin counts as unreadable.
 
-  The account is then the one catalog entry of that provider whose directory is the
-  default: an `inherited` entry, or one naming `~/.codex` or `~/.claude`. Two such entries
-  read "ambiguous" and none reads as no saved account. In `accounts use` the loop is
+  The account is then the one catalog entry of that provider on the default login, by
+  the same rule as a record of an unset directory: for Claude Code only an `inherited`
+  entry (an `explicit_directory` entry naming `~/.claude` is a different login); for
+  Codex an `inherited` entry or one naming `~/.codex`, since Codex keeps its login in
+  the directory. Two such entries read "ambiguous" and none reads as no saved account. In `accounts use` the loop is
   `observed` with `observedSource` `bb_environment` ("from BB's settings" in text), dated
   when the settings were read. `accounts use` waits for the read. Studio's Accounts page
   never waits: it uses the last read, at most three minutes old, and starts a new one in

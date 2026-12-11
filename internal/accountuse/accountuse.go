@@ -376,11 +376,14 @@ func placeLoop[G comparable](lo LoopObservation, catalog accounts.File, groupByE
 	return pl
 }
 
+func defaultLogin(provider string) state.RouteAccountObservation {
+	return state.RouteAccountObservation{Provider: provider, Selection: state.RouteAccountInherited}
+}
+
 func isDefaultEntry(catalog accounts.File, id, provider, home string) bool {
-	def := accounts.DefaultDirectory(provider, home)
 	for _, e := range catalog.Entries {
 		if e.ID == id {
-			return def != "" && filepath.Clean(accounts.ObservedDirectory(e, home)) == def
+			return RecordMatches(e, provider, defaultLogin(provider), "", home)
 		}
 	}
 	return false
@@ -476,9 +479,8 @@ func placeRecorded[G comparable](lo LoopObservation, catalog accounts.File, grou
 }
 
 func placeOnDefaultLogin[G comparable](lo LoopObservation, catalog accounts.File, groupByEntryID map[string]G, now time.Time) loopPlacement[G] {
-	def := accounts.DefaultDirectory(lo.ActiveProvider, lo.Home)
 	bs := lo.BBSettings
-	if !lo.ActiveIsBB || bs == nil || !bs.Readable || def == "" || bs.names(accounts.LoginDirectoryVariable(lo.ActiveProvider)) {
+	if !lo.ActiveIsBB || bs == nil || !bs.Readable || bs.names(accounts.LoginDirectoryVariable(lo.ActiveProvider)) {
 		return loopPlacement[G]{unknownReason: "not_observed"}
 	}
 	at := bs.At.UTC()
@@ -487,7 +489,7 @@ func placeOnDefaultLogin[G comparable](lo LoopObservation, catalog accounts.File
 	}
 	var matches []string
 	for _, e := range catalog.Entries {
-		if e.Provider == lo.ActiveProvider && filepath.Clean(accounts.ObservedDirectory(e, lo.Home)) == def {
+		if RecordMatches(e, lo.ActiveProvider, defaultLogin(lo.ActiveProvider), "", lo.Home) {
 			matches = append(matches, e.ID)
 		}
 	}
@@ -969,7 +971,8 @@ func RecordMatches(e accounts.Entry, provider string, obs state.RouteAccountObse
 		return false
 	}
 	if obs.Selection == state.RouteAccountInherited {
-		return e.Mode == "inherited"
+		def := accounts.DefaultDirectory(provider, home)
+		return e.Mode == "inherited" || (e.Mode == "explicit_directory" && def != "" && filepath.Clean(e.Directory) == def)
 	}
 	dir := accounts.ObservedDirectory(e, home)
 	switch obs.Selection {
