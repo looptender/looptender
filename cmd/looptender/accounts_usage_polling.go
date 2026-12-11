@@ -236,7 +236,7 @@ func accountUsagePollDue(ctx context.Context, dir string, env []string, now func
 		}
 		count++
 		v, err := accountQuotaRefresh(batch, dir, p.ID, &s, run, env, now)
-		failed := err != nil || v.State != "reported" || v.FailedRefreshAt != nil
+		failed := !accountUsageReadWorked(v, err)
 		read := accounts.UsageRead{At: at, ID: p.ID, Default: byDefault, Outcome: accounts.UsageReadReported}
 		if failed {
 			read.Outcome, read.Reason = accounts.UsageReadFailed, accountUsageFailureReason(v, err)

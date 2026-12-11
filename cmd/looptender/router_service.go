@@ -22,6 +22,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/router/channel"
 )
 
@@ -101,6 +102,7 @@ type routerServiceRecord struct {
 	CoreDefinition  string `json:"coreDefinition"`
 	FrontLabel      string `json:"frontLabel"`
 	FrontDefinition string `json:"frontDefinition"`
+	ExecutableStamp string `json:"executableStamp,omitempty"`
 }
 
 type routerServiceUnitStatus struct {
@@ -154,6 +156,7 @@ func newRouterServiceRecord(h routerServiceHost, dir, accountsDir string, port i
 		CoreDefinition:  filepath.Join(defDir, coreLabel+suffix),
 		FrontLabel:      frontLabel,
 		FrontDefinition: filepath.Join(defDir, frontLabel+suffix),
+		ExecutableStamp: routerExecutableStamp(h.executable),
 	}
 	return rec, validateRouterServiceRecord(h, dir, rec)
 }
@@ -379,7 +382,7 @@ func routerServiceDefinitions(h routerServiceHost, rec routerServiceRecord) (cor
 				b.WriteString("After=" + after + "\nWants=" + after + "\n")
 			}
 			b.WriteString("\n[Service]\nType=exec\nExecStart=" + strings.Join(q, " ") +
-				"\nEnvironment=" + systemdQuote("PATH="+h.searchPath) + " \"BB_THREAD_ID=\"\n" +
+				"\nEnvironment=" + systemdQuote("PATH="+h.searchPath) + " \"BB_THREAD_ID=\" \"" + control.SupervisedLoopVar + "=\"\n" +
 				"Restart=always\nRestartSec=5s\nTimeoutStopSec=10s\nStandardOutput=null\nStandardError=null\n\n[Install]\nWantedBy=default.target\n")
 			return []byte(b.String())
 		}
@@ -406,7 +409,7 @@ func routerServiceDefinitions(h routerServiceHost, rec routerServiceRecord) (cor
 		}
 		b.WriteString("</array>\n<key>EnvironmentVariables</key><dict><key>PATH</key>")
 		str(h.searchPath)
-		b.WriteString("<key>BB_THREAD_ID</key><string></string></dict>\n")
+		b.WriteString("<key>BB_THREAD_ID</key><string></string><key>" + control.SupervisedLoopVar + "</key><string></string></dict>\n")
 		b.WriteString("<key>LimitLoadToSessionType</key><string>Background</string>\n")
 		b.WriteString("<key>RunAtLoad</key><true/>\n<key>KeepAlive</key><true/>\n<key>ThrottleInterval</key><integer>30</integer>\n")
 		b.WriteString("<key>StandardOutPath</key><string>/dev/null</string><key>StandardErrorPath</key><string>/dev/null</string>\n</dict></plist>\n")
@@ -605,12 +608,12 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 	if rec.Backend == "launchd" {
 		_, _ = h.run(e.ctx, "bootout", rec.launchdDomain()+"/"+rec.FrontLabel)
 		_, _ = h.run(e.ctx, "bootout", rec.launchdDomain()+"/"+rec.CoreLabel)
-		if code, err := h.run(e.ctx, "bootstrap", rec.launchdDomain(), rec.CoreDefinition); err != nil || code != 0 {
+		if code, err := routerLaunchdBootstrap(e.ctx, h, rec, rec.CoreDefinition); err != nil || code != 0 {
 			rollbackFiles()
 			e.errf("router service: launchd bootstrap core failed (exit %d, err %v)", code, err)
 			return exitFailed
 		}
-		if code, err := h.run(e.ctx, "bootstrap", rec.launchdDomain(), rec.FrontDefinition); err != nil || code != 0 {
+		if code, err := routerLaunchdBootstrap(e.ctx, h, rec, rec.FrontDefinition); err != nil || code != 0 {
 			_, _ = h.run(e.ctx, "bootout", rec.launchdDomain()+"/"+rec.CoreLabel)
 			rollbackFiles()
 			e.errf("router service: launchd bootstrap front failed (exit %d, err %v)", code, err)
@@ -853,4 +856,252 @@ func writeRouterServiceReport(e env, rep routerServiceReport, asJSON bool, code 
 		fmt.Fprintln(e.stdout, "  lingering: off (`loginctl enable-linger` keeps user services running after logout)")
 	}
 	return code
+}
+
+const (
+	routerFixInstall = "install"
+	routerFixRepair  = "repair"
+)
+
+var (
+	routerSwitchingHost  = localRouterServiceHost
+	routerApplyBudget    = 20 * time.Second
+	routerFixRollback    = 6 * time.Second
+	routerFixWait        = 12 * time.Second
+	routerBootstrapTries = 4
+	routerBootstrapPause = 500 * time.Millisecond
+)
+
+type routerServiceFix struct {
+	need    string
+	problem string
+	record  routerServiceRecord
+}
+
+func (f routerServiceFix) key() string {
+	r := f.record
+	return strings.Join([]string{"service", f.need, r.Dir, r.Executable, strconv.Itoa(r.Port), r.AccountsDir, r.Upstream, strconv.FormatBool(r.TLS), r.ExecutableStamp}, "\x00")
+}
+
+func routerServiceFixFor(ctx context.Context, h routerServiceHost, routerDir, accountsDir string, probe bool) (routerServiceFix, bool) {
+	if (h.platform != "darwin" && h.platform != "linux") || h.uid < 0 || h.home == "" || h.executable == "" {
+		return routerServiceFix{}, false
+	}
+	dir, err := canonicalFuturePath(routerDir)
+	if err != nil {
+		return routerServiceFix{}, false
+	}
+	rec, recorded, err := readRouterServiceRecord(dir)
+	if err != nil {
+		return routerServiceFix{}, false
+	}
+	if recorded && (rec.Upstream != "" || rec.TLS) {
+		return routerServiceFix{record: rec, problem: "the router service was set up with its own upstream or TLS setting, which Studio does not set up or keep. Change it from a terminal with `looptender router service install`"}, true
+	}
+	port := rec.Port
+	if port <= 0 {
+		port = routerDefaultPort(h.uid)
+	}
+	accDir := ""
+	if accountsDir != "" {
+		if accDir, err = canonicalFuturePath(accountsDir); err != nil {
+			return routerServiceFix{}, false
+		}
+	}
+	want, err := newRouterServiceRecord(h, dir, accDir, port, "", false)
+	if err != nil {
+		return routerServiceFix{}, false
+	}
+	fix := routerServiceFix{record: want}
+	switch {
+	case !recorded:
+		fix.need = routerFixInstall
+	case rec.Port <= 0 || rec.Executable != h.executable || validateRouterServiceRecord(h, dir, rec) != nil:
+		fix.need = routerFixRepair
+	case rec.ExecutableStamp != "" && routerExecutableStamp(rec.Executable) != rec.ExecutableStamp:
+		fix.need = routerFixRepair
+	case probe && !routerServiceAnswers(ctx, h, rec):
+		fix.need = routerFixRepair
+	default:
+		fix.record = rec
+	}
+	if fix.need != "" {
+		if p := routerExecutableProblem(h.executable); p != "" {
+			fix.problem = p
+		}
+	}
+	return fix, true
+}
+
+func routerExecutableStamp(path string) string {
+	st, err := os.Stat(path)
+	if err != nil {
+		return ""
+	}
+	return strconv.FormatInt(st.Size(), 10) + "/" + strconv.FormatInt(st.ModTime().UnixNano(), 10)
+}
+
+func routerExecutableProblem(exe string) string {
+	inBuildCache := false
+	for _, part := range strings.Split(filepath.ToSlash(exe), "/") {
+		if strings.HasPrefix(part, "go-build") {
+			inBuildCache = true
+		}
+	}
+	if inBuildCache || serviceOutsideCheckout(filepath.Dir(exe)) != nil {
+		return "Studio is running a looptender build that is not installed (" + exe + "), and a service must not run a file that can be cleaned away. Start Studio from the installed looptender"
+	}
+	return ""
+}
+
+func routerServiceAnswers(ctx context.Context, h routerServiceHost, rec routerServiceRecord) bool {
+	qctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if routerServiceRegistration(qctx, h, rec, rec.CoreLabel, rec.CoreDefinition) != "loaded" ||
+		routerServiceRegistration(qctx, h, rec, rec.FrontLabel, rec.FrontDefinition) != "loaded" {
+		return false
+	}
+	if _, err := channel.CheckDirectory(rec.Dir); err != nil {
+		return false
+	}
+	c, err := net.DialTimeout("unix", filepath.Join(rec.Dir, channel.SocketName), 200*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	_ = c.Close()
+	scheme := "http"
+	if rec.TLS {
+		scheme = "https"
+	}
+	return routerFrontAnswers(ctx, fmt.Sprintf("%s://127.0.0.1:%d", scheme, rec.Port), filepath.Join(rec.Dir, routerFrontCertName))
+}
+
+func routerServiceApplyFix(ctx context.Context, h routerServiceHost, fix routerServiceFix) string {
+	rec := fix.record
+	recordPath := filepath.Join(rec.Dir, routerServiceRecordName)
+	type saved struct {
+		path string
+		b    []byte
+		had  bool
+	}
+	var before []saved
+	for _, p := range []string{rec.CoreDefinition, rec.FrontDefinition, recordPath} {
+		b, had, err := readOptionalServiceBytes(p)
+		if err != nil {
+			return "its files cannot be read: " + err.Error()
+		}
+		before = append(before, saved{p, b, had})
+	}
+	wasLoaded := before[0].had && before[1].had &&
+		routerServiceRegistration(ctx, h, rec, rec.CoreLabel, rec.CoreDefinition) == "loaded" &&
+		routerServiceRegistration(ctx, h, rec, rec.FrontLabel, rec.FrontDefinition) == "loaded"
+	putBack := func(installed bool) string {
+		rctx, cancel := context.WithTimeout(context.Background(), routerFixRollback)
+		defer cancel()
+		if installed {
+			routerServiceUnload(rctx, h, rec)
+		}
+		for _, f := range before {
+			if f.had {
+				_ = writeRegularServiceFile(f.path, f.b, 0o600)
+			} else {
+				_ = removeRegularFile(f.path)
+			}
+		}
+		if !wasLoaded {
+			if installed && rec.Backend == "systemd" {
+				_, _ = h.run(rctx, "daemon-reload")
+			}
+			return "nothing of it was left registered"
+		}
+		if routerServiceLoad(rctx, h, rec) {
+			return "the previous service was registered again"
+		}
+		return "the previous service could not be registered again; run `looptender router service status`"
+	}
+	args := []string{"install", "--dir", rec.Dir, "--port", strconv.Itoa(rec.Port)}
+	if rec.AccountsDir != "" {
+		args = append(args, "--accounts", rec.AccountsDir)
+	}
+	var out, errOut bytes.Buffer
+	if routerServiceCommand(env{ctx: ctx, stdout: &out, stderr: &errOut}, args, h) != exitOK {
+		msg := strings.TrimPrefix(strings.TrimSpace(errOut.String()), "router service: ")
+		if msg == "" {
+			msg = "the service manager refused it"
+		}
+		return msg + "; " + putBack(false)
+	}
+	wait := routerFixWait
+	if dl, ok := ctx.Deadline(); ok && time.Until(dl)-routerFixRollback < wait {
+		wait = time.Until(dl) - routerFixRollback
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		if routerServiceAnswers(ctx, h, rec) {
+			return ""
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return fmt.Sprintf("it did not answer within %d seconds, so it was taken down again and %s", int(wait.Seconds()+0.5), putBack(true))
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+}
+
+func routerLaunchdBootstrap(ctx context.Context, h routerServiceHost, rec routerServiceRecord, def string) (int, error) {
+	var code int
+	var err error
+	for attempt := 0; attempt < routerBootstrapTries; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return code, err
+			case <-time.After(routerBootstrapPause):
+			}
+		}
+		code, err = h.run(ctx, "bootstrap", rec.launchdDomain(), def)
+		if err == nil && code == 0 {
+			return 0, nil
+		}
+	}
+	return code, err
+}
+
+func routerServiceLoad(ctx context.Context, h routerServiceHost, rec routerServiceRecord) bool {
+	if rec.Backend == "launchd" {
+		for _, def := range []string{rec.CoreDefinition, rec.FrontDefinition} {
+			if code, err := routerLaunchdBootstrap(ctx, h, rec, def); err != nil || code != 0 {
+				return false
+			}
+		}
+		return true
+	}
+	if code, err := h.run(ctx, "daemon-reload"); err != nil || code != 0 {
+		return false
+	}
+	for _, label := range []string{rec.CoreLabel, rec.FrontLabel} {
+		if code, err := h.run(ctx, "enable", "--now", label); err != nil || code != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func routerServiceUnload(ctx context.Context, h routerServiceHost, rec routerServiceRecord) {
+	if rec.Backend == "launchd" {
+		_, _ = h.run(ctx, "bootout", rec.launchdDomain()+"/"+rec.FrontLabel)
+		_, _ = h.run(ctx, "bootout", rec.launchdDomain()+"/"+rec.CoreLabel)
+		return
+	}
+	_, _ = h.run(ctx, "disable", "--now", rec.FrontLabel)
+	_, _ = h.run(ctx, "disable", "--now", rec.CoreLabel)
+}
+
+func (h routerServiceHost) managerWords() string {
+	if h.backend() == "systemd" {
+		return "systemd user services"
+	}
+	return "launchd jobs"
 }

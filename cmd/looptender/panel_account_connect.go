@@ -26,6 +26,8 @@ const panelAccountConnectAnotherAction = "connect_another_account"
 const accountConnectLifetime = 10 * time.Minute
 const accountConnectMaxAttempts = 16
 
+var accountConnectFollowUpRetry = 2 * time.Second
+
 type panelAccountConnectState struct {
 	ID                 string    `json:"id"`
 	AccountID          string    `json:"accountId"`
@@ -256,7 +258,7 @@ func (c *panelChanges) prepareAccountConnectLabel(session, id, label string) pan
 		title = "Connect another account: " + label + "?"
 		publication = "Only after verified sign-in will a new row named " + label + " be added. The template row " + s.Entry.Label + " and its selected context remain unchanged. Existing credentials, routes and defaults are retained. This does not connect a BB provider account."
 	}
-	return panelChangeReply{Preview: &panelPreview{AttemptID: attemptID, Action: panelAccountConnectAction, Key: id, Title: title, Confirm: "Start provider sign-in", Form: token, ExpiresAt: expires, Lines: []dockText{txt("Starts the provider's own browser sign-in in a new private account context. Complete sign-in personally. No model or quota request is made."), txt(accountConnectChoices), txt(publication), txt(accountConnectUsageNote), txt("A lost reply never restarts sign-in. Cancel stops this owned attempt; provider-written credentials may remain in its private context. Manual-code or organization-required terminal flows may need a terminal.")}, Lost: "The sign-in start reply was lost. Do not start again automatically; inspect this selection before a new review.", Refused: "Sign-in was not started."}}
+	return panelChangeReply{Preview: &panelPreview{AttemptID: attemptID, Action: panelAccountConnectAction, Key: id, Title: title, Confirm: "Start provider sign-in", Form: token, ExpiresAt: expires, Lines: []dockText{txt("Starts the provider's own sign-in in a new private account context and shows its sign-in address here: open it, or copy it into the browser profile you sign in with. Complete sign-in personally. After sign-in, the account's sign-in is checked and its usage read once; no model request is made."), txt(accountConnectChoices), txt(publication), txt(accountConnectUsageNote), txt("A lost reply never restarts sign-in. Cancel stops this owned attempt; provider-written credentials may remain in its private context. Manual-code or organization-required terminal flows may need a terminal.")}, Lost: "The sign-in start reply was lost. Do not start again automatically; inspect this selection before a new review.", Refused: "Sign-in was not started."}}
 }
 func (c *panelChanges) startAccountConnect(session, id, form string) panelChangeReply {
 	f, ok := c.take(form)
@@ -270,6 +272,7 @@ func (c *panelChanges) executeAccountConnect(session, id string, review *panelAc
 	if err != nil || !accountConnectEnvironmentAllowed(c.quotaEnv) {
 		return connectRefused("The private selection is unavailable. No sign-in was started.")
 	}
+	c.supersedeAccountConnect(id)
 	guard, err := accounts.CheckGuard(dir, id)
 	if err != nil {
 		return connectRefused("A check, refresh or sign-in already owns this selection. No sign-in was started.")
@@ -305,6 +308,30 @@ func (c *panelChanges) executeAccountConnect(session, id string, review *panelAc
 	go c.runAccountConnect(ctx, dir, a, review, guard)
 	return c.readAccountConnect(session, id, token, false)
 }
+func (c *panelChanges) supersedeAccountConnect(id string) {
+	c.mu.Lock()
+	var earlier []*panelAccountConnectAttempt
+	for _, a := range c.connectAttempts {
+		if a.view.AccountID == id && a.caller == c.caller && a.view.State == "waiting" {
+			a.view.State = "cancelled"
+			a.view.Reason = "superseded"
+			a.view.AuthorizationURL = ""
+			a.view.SignInURL = ""
+			a.cancel()
+			earlier = append(earlier, a)
+		}
+	}
+	c.mu.Unlock()
+	deadline := time.After(5 * time.Second)
+	for _, a := range earlier {
+		select {
+		case <-a.done:
+		case <-deadline:
+			return
+		}
+	}
+}
+
 func (c *panelChanges) readAccountConnect(session, id, attempt string, cancel bool) panelChangeReply {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -324,6 +351,12 @@ func (c *panelChanges) readAccountConnect(session, id, attempt string, cancel bo
 }
 func (c *panelChanges) runAccountConnect(ctx context.Context, dir string, a *panelAccountConnectAttempt, review *panelAccountConnectReview, guard *lock.Lock) {
 	defer close(a.done)
+	published := ""
+	defer func() {
+		if published != "" {
+			c.accountConnectFollowUp(published)
+		}
+	}()
 	defer guard.Release()
 	defer a.cancel()
 	state, reason := "failed", "sign_in_unavailable"
@@ -374,7 +407,7 @@ func (c *panelChanges) runAccountConnect(ctx context.Context, dir string, a *pan
 	}
 	run := c.connectRun
 	if run == nil {
-		run = accountConnectProvider
+		run = accountConnectProviderLinked
 	}
 	env := accountQuotaExecutionEnvironment(entry, c.quotaEnv)
 	if entry.Provider == "codex" {
@@ -386,11 +419,16 @@ func (c *panelChanges) runAccountConnect(ctx context.Context, dir string, a *pan
 		}
 	}
 	err = run(ctx, entry, env, func(u string) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if u == "" {
+			a.view.SignInURL = ""
+			a.view.AuthorizationURL = ""
+			return
+		}
 		if !validateSignInURL(u) {
 			return
 		}
-		c.mu.Lock()
-		defer c.mu.Unlock()
 		if a.view.State == "waiting" {
 			a.view.SignInURL = u
 			if entry.Provider == "codex" && accountConnectAuthorizationURL(u) {
@@ -406,6 +444,8 @@ func (c *panelChanges) runAccountConnect(ctx context.Context, dir string, a *pan
 				state = "cancelled"
 				reason = "cancelled"
 			}
+		} else if errors.Is(err, errConnectAddress) {
+			reason = "sign_in_address_rejected"
 		} else if errors.Is(err, errConnectProtocol) {
 			reason = "provider_protocol_unavailable"
 		}
@@ -465,7 +505,47 @@ func (c *panelChanges) runAccountConnect(ctx context.Context, dir string, a *pan
 	a.view.SignInURL = ""
 	state = "connected"
 	reason = ""
+	published = publishedID
 	c.reader.forget()
+}
+
+func (c *panelChanges) accountConnectClosing() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.connectClosing || c.ctx.Err() != nil
+}
+
+func (c *panelChanges) accountConnectFollowUp(id string) {
+	for try := 0; ; try++ {
+		if c.accountConnectClosing() {
+			return
+		}
+		r := c.runAccountCheck(id)
+		if r.Result == nil || r.Result.Text != panelAccountCheckBusy || try >= 4 {
+			break
+		}
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-time.After(accountConnectFollowUpRetry):
+		}
+	}
+	dir, err := accountsDirectory(c.reader.accountsDir)
+	if err != nil || c.accountConnectClosing() {
+		return
+	}
+	f, err := accounts.Load(dir)
+	if err != nil {
+		return
+	}
+	e := accounts.Find(&f, id)
+	if e == nil || !panelQuotaProviderSupported(e.Provider) {
+		return
+	}
+	if refresh, err := accounts.LoadUsageRefresh(dir); err != nil || refresh.AccountOff(id) {
+		return
+	}
+	c.refreshAccountQuotaDirect(id)
 }
 func accountConnectDirectory(dir string) (string, os.FileInfo, error) {
 	real, err := filepath.EvalSymlinks(dir)

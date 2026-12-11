@@ -72,7 +72,7 @@ func TestPanelAccountUsageUpdatesReviewedOptInAndRevocation(t *testing.T) {
 		}
 	}
 	code, review := request("prepare", panelAccountUsageEnable, c.prepareValue(session), nil)
-	if code != 200 || review.Preview == nil || review.Preview.Confirm != "Keep usage updated" {
+	if code != 200 || review.Preview == nil || review.Preview.Confirm != "Poll usage" {
 		t.Fatal(code, review)
 	}
 	settings, _ := accounts.LoadUsagePolling(dir)

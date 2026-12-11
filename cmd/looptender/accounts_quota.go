@@ -175,6 +175,9 @@ func accountQuotaRefreshInternal(ctx context.Context, dir, id string, expected *
 	if trace != nil {
 		result.receipt, result.receiptReason = trace.publish(dir, s, a, env)
 	}
+	if accountUsageReadWorked(result.view, nil) {
+		clearAccountUsageStop(dir, id)
+	}
 	return result, nil
 }
 
