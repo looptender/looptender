@@ -106,6 +106,14 @@ func TestGrokACPGateAuthenticatesOnlyWithAStoredLogin(t *testing.T) {
 	if err != nil || !got.TurnReturned || strings.Contains(written, "authenticate") {
 		t.Fatalf("an agent that asks for no sign-in is not authenticated: %+v %v", got, err)
 	}
+	got, err, _ = grokExchange(t, "", GrokACPSettings{Authenticate: true}, grokInit, `{"jsonrpc":"2.0","id":7,"method":"_x.ai/fs/read_file","params":{}}`)
+	if err == nil || got.SignInNeeded {
+		t.Fatalf("a protocol fault after authenticate is not a sign-in failure: %+v %v", got, err)
+	}
+	got, err, _ = grokExchange(t, "", GrokACPSettings{Authenticate: true}, grokInit)
+	if err == nil || !got.SignInNeeded {
+		t.Fatalf("an unanswered authenticate is a sign-in failure: %+v %v", got, err)
+	}
 	got, err, _ = grokExchange(t, "", GrokACPSettings{Authenticate: true}, grokInit, `{"jsonrpc":"2.0","id":"keepgoing-auth","error":{"code":-32000,"message":"Authentication required"}}`)
 	if err == nil || !got.SignInNeeded {
 		t.Fatalf("a refused sign-in: %+v %v", got, err)
@@ -200,6 +208,10 @@ func grokStandIn() {
 			switch mode {
 			case "limited":
 				send(grokLimited)
+			case "limited_reset":
+				send(`{"jsonrpc":"2.0","id":"keepgoing-prompt","error":{"code":-32003,"message":"Rate limited","data":{"poolId":"example-pool","meterId":"example-meter","resetsAt":"` + time.Now().Add(3*time.Hour).UTC().Format(time.RFC3339) + `"}}}`)
+			case "limited_past":
+				send(`{"jsonrpc":"2.0","id":"keepgoing-prompt","error":{"code":-32003,"message":"Rate limited","data":{"resetsAt":"2020-01-02T03:04:05Z"}}}`)
 			case "overloaded":
 				send(grokHTTPError(503))
 			case "refused":
@@ -305,5 +317,54 @@ func TestGrokRunnerAuthenticatesOnlyWhenAPersonOptedIn(t *testing.T) {
 		if (err == nil) != tc.authenticated {
 			t.Errorf("%s: authenticate sent %v", tc.name, err == nil)
 		}
+	}
+}
+
+func TestGrokReadsAQuotaResetOnlyWhenItIsAFutureRFC3339Time(t *testing.T) {
+	for _, tc := range []struct {
+		mode  string
+		reset bool
+	}{
+		{"limited", false},
+		{"limited_reset", true},
+		{"limited_past", false},
+	} {
+		a := newGrokRunner(t, tc.mode, true)
+		if err := a.Send(context.Background(), "fictional task", "auto"); err != nil {
+			t.Fatalf("%s: send: %v", tc.mode, err)
+		}
+		obs := settle(t, a)
+		if obs.ErrorClass != decide.ErrRateLimit || obs.ResetUnknown == tc.reset || obs.ResetsAt.IsZero() != !tc.reset {
+			t.Errorf("%s: %+v", tc.mode, obs)
+		}
+		if tc.reset && (obs.ResetsAt.Before(time.Now().Add(2*time.Hour)) || obs.ResetsAt.After(time.Now().Add(4*time.Hour))) {
+			t.Errorf("%s: reset %v", tc.mode, obs.ResetsAt)
+		}
+	}
+}
+
+func TestACPQuotaResetIsStrict(t *testing.T) {
+	for _, tc := range []struct {
+		data string
+		ok   bool
+	}{
+		{`{"resetsAt":"2030-01-02T03:04:05Z"}`, true},
+		{`{"resetsAt":"2030-01-02T03:04:05+02:00","poolId":"example"}`, true},
+		{`"API error (status 429 Too Many Requests)"`, false},
+		{`{"resetsAt":"in an hour"}`, false},
+		{`{"resetsAt":1893553445}`, false},
+		{`{"resetsAt":"2030-01-02 03:04:05"}`, false},
+		{`{"resetsAt":"0001-01-01T00:00:00Z"}`, false},
+		{`{}`, false},
+		{`null`, false},
+	} {
+		body := map[string]json.RawMessage{"code": json.RawMessage(`-32003`), "data": json.RawMessage(tc.data)}
+		at, ok := acpQuotaReset(body)
+		if ok != tc.ok || ok == at.IsZero() {
+			t.Errorf("%s: %v %v", tc.data, at, ok)
+		}
+	}
+	if _, ok := acpFutureReset(time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC), time.Date(2031, 1, 1, 0, 0, 0, 0, time.UTC)); ok {
+		t.Error("a past reset was accepted")
 	}
 }

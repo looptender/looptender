@@ -257,7 +257,7 @@ extension MenuBuilder {
         if q.retrievedAt != nil { children.append(quotaStatus("Provider freshness unknown; usage may be cached or seeded.")) }
         if let source = q.source { children.append(quotaStatus("Source: \(source)")) }
         if q.state == "reported" { children.append(quotaStatus(q.text)) }
-        children.append(quotaStatus("Refresh usage: open this account in Accounts to review retrieval or Keep usage updated settings."))
+        children.append(quotaStatus("Refresh usage: open this account in Accounts to review retrieval or Poll usage settings."))
         children.append(quotaStatus(quotaAccountNote))
         let windows = q.rows.filter { quotaWindow($0) }
         let active = windows.filter { !quotaEnded($0, now: now) }
