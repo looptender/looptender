@@ -18,30 +18,27 @@ func grokProbe(t *testing.T, want GrokACPSettings, frames ...string) (GrokACPPro
 
 func TestGrokProbeSendsNoSessionOrPrompt(t *testing.T) {
 	for _, tc := range []struct {
-		name    string
-		want    GrokACPSettings
-		frames  []string
-		ready   bool
-		listed  bool
-		signIn  bool
-		methods string
+		name   string
+		want   GrokACPSettings
+		frames []string
+		ready  bool
+		listed bool
 	}{
-		{"signed in and listed", GrokACPSettings{Model: "grok-example", Authenticate: true}, []string{grokInitListed, grokSetup, grokAuthOK}, true, true, false, "initialize,authenticate"},
-		{"no model configured", GrokACPSettings{Authenticate: true}, []string{grokInitListed, grokAuthOK}, true, true, false, "initialize,authenticate"},
-		{"model not listed", GrokACPSettings{Model: "grok-other", Authenticate: true}, []string{grokInitListed, grokAuthOK}, true, false, false, "initialize,authenticate"},
-		{"model list missing", GrokACPSettings{Model: "grok-example", Authenticate: true}, []string{grokInit, grokAuthOK}, true, false, false, "initialize,authenticate"},
-		{"no stored login", GrokACPSettings{Model: "grok-example"}, []string{grokInitListed}, false, false, true, "initialize"},
-		{"authenticate refused", GrokACPSettings{Model: "grok-example", Authenticate: true}, []string{grokInitListed, `{"jsonrpc":"2.0","id":"keepgoing-auth","error":{"code":-32000,"message":"Authentication required"}}`}, false, false, true, "initialize,authenticate"},
-		{"no sign-in offered", GrokACPSettings{}, []string{grokInitNoAuth}, true, true, false, "initialize"},
-		{"several sign-in methods", GrokACPSettings{Authenticate: true}, []string{strings.Replace(grokInitListed, `[{"id":"grok.com","name":"Example sign-in"}]`, `[{"id":"grok.com","name":"A"},{"id":"other","name":"B"}]`, 1)}, false, false, false, "initialize"},
-		{"authenticate never answered", GrokACPSettings{Authenticate: true}, []string{grokInitListed}, false, false, true, "initialize,authenticate"},
-		{"an x.ai request", GrokACPSettings{Authenticate: true}, []string{grokInitListed, `{"jsonrpc":"2.0","id":3,"method":"_x.ai/fs/read_file","params":{}}`}, false, false, false, "initialize,authenticate"},
+		{"listed", GrokACPSettings{Model: "grok-example"}, []string{grokInitListed, grokSetup}, true, true},
+		{"opted in, still no authenticate", GrokACPSettings{Model: "grok-example", Authenticate: true}, []string{grokInitListed}, true, true},
+		{"no model configured", GrokACPSettings{}, []string{grokInitListed}, true, true},
+		{"model not listed", GrokACPSettings{Model: "grok-other"}, []string{grokInitListed}, true, false},
+		{"model list missing", GrokACPSettings{Model: "grok-example"}, []string{grokInit}, true, false},
+		{"no sign-in offered", GrokACPSettings{}, []string{grokInitNoAuth}, true, true},
+		{"several sign-in methods", GrokACPSettings{}, []string{strings.Replace(grokInitListed, `[{"id":"grok.com","name":"Example sign-in"}]`, `[{"id":"grok.com","name":"A"},{"id":"other","name":"B"}]`, 1)}, false, false},
+		{"no answer", GrokACPSettings{}, nil, false, false},
+		{"an x.ai request", GrokACPSettings{}, []string{`{"jsonrpc":"2.0","id":3,"method":"_x.ai/fs/read_file","params":{}}`, grokInitListed}, false, false},
 	} {
 		got, err, methods := grokProbe(t, tc.want, tc.frames...)
-		if got.Ready != tc.ready || got.ModelListed != tc.listed || got.SignInNeeded != tc.signIn || (err == nil) != tc.ready {
+		if got.Ready != tc.ready || got.ModelListed != tc.listed || (err == nil) != tc.ready {
 			t.Errorf("%s: %+v err=%v", tc.name, got, err)
 		}
-		if strings.Join(methods, ",") != tc.methods {
+		if strings.Join(methods, ",") != "initialize" {
 			t.Errorf("%s: sent %v", tc.name, methods)
 		}
 	}

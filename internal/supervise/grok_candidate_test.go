@@ -145,13 +145,16 @@ func TestGrokBuildCandidateHandoffAuthenticatesWithAStoredLoginAndOptIn(t *testi
 	}
 	t.Cleanup(func() { _ = grok().Stop(context.Background()) })
 	waitGrokIdle(t, grok)
-	if got := w.ops(t); got != "authenticate,session/new,session/prompt" {
+	if got := w.ops(t); got != "session/new refused,authenticate,session/new,session/prompt" {
 		t.Fatalf("ops=%q, want authenticate before the new conversation", got)
 	}
 	for _, e := range w.readLog(t) {
 		if e["op"] == "authenticate" && e["methodId"] != "example.com" {
 			t.Fatalf("authenticate named %v", e["methodId"])
 		}
+	}
+	if runner.Dir(candidateDir).GrokAuthLatched() {
+		t.Fatal("the authenticate latch stayed after the session opened")
 	}
 }
 

@@ -532,7 +532,7 @@ func (a *Antigravity) Send(ctx context.Context, prompt string, mode adapter.Mode
 		Model:       a.cfg.Model,
 		Effort:      a.cfg.Effort,
 		Profile:     a.cfg.Profile,
-		SignedIn:    a.cfg.Profile == ACPProfileGrok && a.cfg.Authenticate && GrokStoredLogin(a.cfg.Env),
+		SignedIn:    a.cfg.Profile == ACPProfileGrok && a.cfg.Authenticate && GrokStoredLogin(a.cfg.Env) && !a.dir.GrokAuthLatched(),
 	})
 	key, err := a.dir.startWithKey(a.cfg.Command, workdir, prompt, envList(a.cfg.Env), string(spec), stopKey)
 	if err != nil {

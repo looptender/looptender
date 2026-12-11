@@ -57,7 +57,7 @@ func runGrok(ctx context.Context, c config.Candidate, res Result) Result {
 	if err := cmd.Start(); err != nil {
 		return fail(decide.ErrUnknown, "not runnable")
 	}
-	out, err := runner.ProbeGrokACP(ctx, stdout, stdin, runner.GrokACPSettings{Model: model, Authenticate: c.Cursor.Authenticate && runner.GrokStoredLogin(envMap)})
+	out, err := runner.ProbeGrokACP(ctx, stdout, stdin, runner.GrokACPSettings{Model: model})
 	_ = stdin.Close()
 	_ = cmd.Process.Kill()
 	_ = cmd.Wait()
@@ -65,8 +65,6 @@ func runGrok(ctx context.Context, c config.Candidate, res Result) Result {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		res.TimedOut = true
 		return fail(decide.ErrUnknown, "timeout")
-	case out.SignInNeeded:
-		return fail(decide.ErrAuth, "grok agent: sign-in needed")
 	case err != nil || !out.Ready:
 		return fail(decide.ErrUnknown, "grok agent: handshake failed")
 	case !out.ModelListed:

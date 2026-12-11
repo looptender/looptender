@@ -11,23 +11,18 @@ import (
 const grokACPModelLimit = 256
 
 type GrokACPProbe struct {
-	Ready        bool
-	ModelListed  bool
-	SignInNeeded bool
+	Ready       bool
+	ModelListed bool
 }
 
 func ProbeGrokACP(ctx context.Context, r io.Reader, w io.Writer, want GrokACPSettings) (GrokACPProbe, error) {
 	var out GrokACPProbe
-	g, err := NewGrokACPGate("", GrokACPSettings{Authenticate: want.Authenticate})
+	g, err := NewGrokACPGate("", GrokACPSettings{})
 	if err != nil || ctx == nil || r == nil || w == nil || (want.Model != "" && !acpIdentifier(want.Model)) {
 		return out, errors.New("acp: probe configuration failed")
 	}
 	fail := func(stage string) (GrokACPProbe, error) {
-		if g.auth == "sent" && (stage == "read" || stage == "cancelled") {
-			g.out.SignInNeeded = true
-		}
 		_ = g.fail()
-		out.SignInNeeded = g.out.SignInNeeded
 		return out, errors.New("acp: probe " + stage + " failed")
 	}
 	write := func(frame []byte) bool {
@@ -59,13 +54,6 @@ func ProbeGrokACP(ctx context.Context, r io.Reader, w io.Writer, want GrokACPSet
 		outgoing, err := g.Receive(frame)
 		if err != nil || len(outgoing) > 0 {
 			return fail("protocol")
-		}
-		if g.auth == "pending" {
-			b, err := g.Authenticate()
-			if err != nil || !write(b) {
-				return fail("write")
-			}
-			continue
 		}
 		if g.readyToOpen() {
 			out.Ready = true
