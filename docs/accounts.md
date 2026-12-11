@@ -1638,11 +1638,18 @@ longer matches after the in-place upgrade, so accounts are not stranded in "upda
 paused" across routine CLI updates (unless paused for that account or turned off for
 the device). A matching person grant stays untouched at its 5-minute cadence.
 
-**How often.** About every 15 minutes per account, plus up to 3 minutes of jitter so
-accounts do not start together; never more often than 15 minutes for a default grant. A
-grant a person made keeps its 5 minutes. A five-hour window moves a few percent in 15
-minutes at most, and it is three short provider processes an hour under a person's
-login. The reading's retrieval time is always shown; for Claude the provider gives no
+**How often.** An idle account is read about every 15 minutes, plus up to 3 minutes of
+jitter so accounts do not start together. An account in use is read about every
+5 minutes, plus up to a minute of jitter: in use means a running loop uses it (a
+registered loop that is enabled and not paused, stopped, held, completed or archived,
+whose route names that account or was last observed on it, including other entries
+signed in to the same login). Which accounts are in use is worked out again at most
+once a minute by the process that reads. An account that becomes in use is read within
+5 minutes of its last read; one that stops being in use has one more read at the
+5-minute spacing and then returns to 15. A failed read keeps the backoff below whether
+or not the account is in use. A grant a person made keeps its 5 minutes. Each read is
+one short provider process under a person's login, so an account in use costs about
+twelve an hour and an idle one about four. The reading's retrieval time is always shown; for Claude the provider gives no
 time of its own and the card keeps saying so.
 
 **When a read fails.** The earlier reading keeps its own time and the card shows the
@@ -1662,7 +1669,7 @@ a reply the reader did not understand, too many failures in a row), they also st
 again on their own: six hours after the
 stop, one more read is tried by default. That read is the retry's whole budget: if it
 fails, updates stop again at once for another six hours; if it works, the stop is
-cleared and reads go on every 15 minutes. So an account stopped by a night without
+cleared and reads go on at their usual spacing. So an account stopped by a night without
 network recovers by itself, at no more than four reads a day while the failures last.
 A failure that waiting cannot change (the program is not one the reader accepts, the
 reply has no subscription windows this looptender knows) is not retried by waiting. A
