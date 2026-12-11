@@ -513,7 +513,8 @@ says what it shows, with how old it is:
   `auth`, `key`, `token`, `login`, `credential`, `helper`, `provider`, `account`,
   `profile` or `base_url` (except `includeCoAuthoredBy`, a commit setting), an `env` key
   that reads as a choice or `CLAUDE_CONFIG_DIR`, or a file that cannot be read, records
-  nothing, and `route-account note` names what it found. Values are never read or
+  nothing (a settings path that is not a regular file, or a link to one, counts as
+  unreadable and is never opened, so a pipe or device there cannot stall a check), and `route-account note` names what it found. Values are never read or
   shown.
 
   When a record is read, the settings of the account it matches are checked again

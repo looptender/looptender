@@ -129,14 +129,32 @@ func claudeManagedSettings() []string {
 }
 
 func readLoginSettings(path string) ([]byte, bool, error) {
-	f, err := os.Open(path)
+	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, false, nil
 	}
 	if err != nil {
 		return nil, true, err
 	}
+	if info.Mode()&fs.ModeSymlink != 0 {
+		if info, err = os.Stat(path); err != nil {
+			return nil, true, err
+		}
+	}
+	if !info.Mode().IsRegular() {
+		return nil, true, errors.New("not a regular file")
+	}
+	if info.Size() > maxLoginSettingsBytes {
+		return nil, true, errors.New("too large")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, true, err
+	}
 	defer f.Close()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return nil, true, errors.New("not a regular file")
+	}
 	b, err := io.ReadAll(io.LimitReader(f, maxLoginSettingsBytes+1))
 	if err != nil {
 		return nil, true, err
