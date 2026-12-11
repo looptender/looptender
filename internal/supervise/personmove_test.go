@@ -31,6 +31,18 @@ func moveReports(w *world) []string {
 	return out
 }
 
+func moveOutcomeIs(t *testing.T, w *world, outcome, route string, at time.Time) {
+	t.Helper()
+	o, err := control.LoadMoveOutcome(w.dir)
+	if err != nil || o == nil || o.Outcome != outcome || o.Route != route || !o.At.Equal(at) {
+		t.Fatalf("recorded outcome = %+v, %v; want %s for %s at %v", o, err, outcome, route, at)
+	}
+	got := moveReports(w)
+	if len(got) == 0 || got[len(got)-1] != o.Outcome+": "+w.cfg.Loop.Name+": "+o.Text {
+		t.Fatalf("recorded outcome %q does not match the last report %v", o.Text, got)
+	}
+}
+
 func moveRequestGone(t *testing.T, w *world) {
 	t.Helper()
 	if _, err := os.Stat(filepath.Join(w.dir, control.MoveFileName)); !os.IsNotExist(err) {
@@ -57,6 +69,7 @@ func TestPersonMoveToAnOptedInRouteStartsOneThread(t *testing.T) {
 	if got := moveReports(w); len(got) != 1 || !strings.HasPrefix(got[0], "moved: ") || !strings.Contains(got[0], "claude-other") {
 		t.Fatalf("reports %v", got)
 	}
+	moveOutcomeIs(t, w, "moved", "claude-other", t0)
 	for i := 1; i <= 3; i++ {
 		mustThreadTick(t, w, f, t0.Add(time.Duration(i)*time.Minute))
 	}
@@ -95,6 +108,7 @@ func TestPersonMoveThatCannotHappenIsDroppedNotHeld(t *testing.T) {
 	if got := moveReports(w); len(got) != 1 || !strings.HasPrefix(got[0], "not_moved: ") {
 		t.Fatalf("reports %v", got)
 	}
+	moveOutcomeIs(t, w, "not_moved", "codex-main", t0)
 	probes := exactProbes(w, "codex-main")
 	mustThreadTick(t, w, f, t0.Add(time.Minute))
 	if exactProbes(w, "codex-main") != probes {
@@ -179,6 +193,7 @@ func TestPersonMoveRefusals(t *testing.T) {
 			if got := moveReports(w); len(got) != 1 || !strings.HasPrefix(got[0], "refused: ") || !strings.Contains(got[0], c.want) {
 				t.Fatalf("reports %v", got)
 			}
+			moveOutcomeIs(t, w, "refused", c.route, t0)
 		})
 	}
 }
@@ -209,6 +224,7 @@ func TestPersonMoveWithAnUnknownOutcomeHoldsAndIsNeverRetried(t *testing.T) {
 	if got := moveReports(w); len(got) != 1 || !strings.HasPrefix(got[0], "held: ") {
 		t.Fatalf("reports %v", got)
 	}
+	moveOutcomeIs(t, w, "held", "claude-other", t0)
 	control.Update(w.dir, func(c *control.File) { c.AwaitingUser = false })
 	askMove(t, w, "claude-other", t0.Add(2*time.Minute))
 	mustThreadTick(t, w, f, t0.Add(2*time.Minute))

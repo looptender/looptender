@@ -193,6 +193,7 @@ type dockLoop struct {
 	Cortex            *dockCortexView        `json:"cortex,omitempty"`
 	Timing            *dockTimingView        `json:"timing,omitempty"`
 	repositories      []string
+	move              *studioLoopMove
 	repoSlug          string
 	contextLimit      *studioLoopLimit
 }
@@ -853,6 +854,7 @@ type dockInput struct {
 	Timing       *dockTimingView
 	Repositories []string
 	RepoSlug     string
+	Move         *studioLoopMove
 }
 
 type dockHold struct {
@@ -1286,6 +1288,7 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 	l.Cortex = in.Cortex
 	l.Timing = in.Timing
 	l.repositories = in.Repositories
+	l.move = in.Move
 	l.repoSlug = in.RepoSlug
 	if st != nil {
 		l.contextLimit = studioContextLimitOf(st)

@@ -6,11 +6,11 @@ The review can only see what the panel can read without probing: stop, pause and
 
 A person can pick one of a loop's configured routes in Looptender Studio and ask the loop to move there. On the loop's next check, looptender briefs that route and makes it current, using the same handoff it uses at a limit. No limit has to be reached first. On Antigravity and Grok Build (formerly Cursor), where looptender cannot read a limit, this is the manual handoff BB threads already get from BB's own interface.
 
-This change adds the request, the decision and the Studio API. The **Move to…** control in Studio's Work detail panel is a separate pull request in looptender-studio.
+The request, the decision and the Studio API came first. The **Move to…** control in Studio's loop detail follows, with the snapshot fields below.
 
 ## What it may move to
 
-A loop whose current route is observed only is not offered a move: the review refuses with "this loop's route is observed only; looptender does not send on it, so a move is not offered yet", and a check drops a request for such a loop as `observed_only`. Observed only is the code's own definition (`config.ObservedOnly`): a route looptender watches and never sends on, today a `sessionpipe` target. The owner decided on 2026-12-12 to refuse these for now and to revisit the rule after a live move on an ordinary loop.
+A loop whose current route is observed only is not offered a move: the review refuses with "this loop's route is observed only; looptender does not send on it, so a move is not offered yet", and a check drops a request for such a loop as `observed_only`. Observed only is the code's own definition (`config.ObservedOnly`): a route looptender watches and never sends on, today a `sessionpipe` target. This was decided on 2026-12-12: refuse them for now, and revisit the rule after a live move on an ordinary loop. Antigravity and Grok Build are not observed only: looptender already sends on them, so a move there adds no new kind of send.
 
 The target is a fallback candidate already in the loop's route list: its own `fallbacks.yaml`, or the resolved list when the loop follows `routes: standard`. It must not be disabled and must not be the current route. Nothing is configured by the move: no route, account, candidate, opt-in or limit is added or changed.
 
@@ -42,6 +42,8 @@ Only a person, in a local Studio session:
    - `held`: the handoff holds the loop for a person, for example after a conversation creation whose outcome is unknown.
    - `failed`: the handoff returned an error.
    - `refused`: the request was dropped before any handoff, with the verdict's reason, or because the check stopped before it could decide (its state, its session claim or its window could not be read, or it ended early). No exit after the request is taken drops it silently.
+
+   The check also writes that outcome, its reason, the route and the time to `move-outcome.json` beside the request, privately (`0600`), replacing the last one. It is a separate file, so `state.json` keeps its format. Studio reads it; nothing decides from it.
 
 ## The decision
 
@@ -110,9 +112,17 @@ A later step, not built, would bind the file to what Studio issued:
 - **Cost.** A new private state file and format; a write path shared by the panel process and the supervisor, with a second lock next to the control lock; and a missing, unreadable or stale record drops every move, which needs its own report and tests.
 - **Limit.** Against an agent running as the same user, it helps only if the key or the record lives where that agent cannot reach, such as a separate user or a store that needs the person's presence, like the enrollment grants.
 
-## Not in this change
+## In Studio
 
-- The Studio **Move to…** control, and the snapshot fields Studio would use to show a waiting request and which routes can be chosen. They come with the Studio pull request and the schema copy it needs.
+Each loop in the Studio snapshot carries:
+
+- `moveTo`: the routes a person may pick, each with its `mode` (`new_thread`, `in_place` or `own_session`). These are the enabled fallback routes other than the current one. There are none for an ignored loop, an inactive loop (one no check has read recently, so a request would expire first) or a loop whose current route is observed only. Listing a route promises nothing: the review checks every condition and may refuse.
+- `moveWaiting`: a confirmed request the next check has not taken yet.
+- `moveOutcome`: the last recorded outcome, for a day after it happened, with local paths masked.
+
+Loop detail shows these under **Route**. **Move to…** lists the routes; picking one opens the same review as every other loop change, with the lines core wrote. A refusal is shown with its reason. The page changes nothing on its own: the waiting request and the outcome appear only when the snapshot carries them.
+
+## Not in this change
 - A CLI command.
 - Moving to the first route.
 - Moving a loop whose current route is observed only.

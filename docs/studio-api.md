@@ -440,7 +440,14 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   `true` only when Looptender can launch isolated sign-in for that account, and
   `false` for inherited or unsupported providers such as `antigravity` or
   `cursor`); each loop carries optional `routeMode` (`standard`, `own`, `none`)
-  and `routeCan` (`follow_standard`, `own`). `accounts.switching` (absent on
+  and `routeCan` (`follow_standard`, `own`), and for a person's move to
+  another route ([design](design/person-move.md#in-studio)) optional `moveTo`
+  (routes it may be asked to move to, each `id` and `mode`: `new_thread`,
+  `in_place` or `own_session`; absent for an ignored or inactive loop and for
+  an observed-only route), `moveWaiting` (`route`, `from`, `requestedAt` of a
+  confirmed request the next check has not taken) and `moveOutcome` (`route`,
+  `outcome` — `moved`, `not_moved`, `held`, `failed` or `refused` — `text`
+  with local paths masked, and `at`; shown for a day). `accounts.switching` (absent on
   Windows, and where the router has no directory or no subscription is saved) is
   subscription switching at a limit: `on`, `available` (a router service is
   recorded), `text` (what it covers and its order, what is missing to turn it

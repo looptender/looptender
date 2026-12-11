@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestMoveRequestIsTakenOnce(t *testing.T) {
@@ -99,4 +100,32 @@ func TestMoveRequestRefusesBadRecords(t *testing.T) {
 			t.Fatal("a request was written through a symlink")
 		}
 	})
+}
+
+func TestMoveOutcomeIsKeptPrivatelyAndChecked(t *testing.T) {
+	dir := t.TempDir()
+	at := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
+	if o, err := LoadMoveOutcome(dir); o != nil || err != nil {
+		t.Fatalf("empty dir: %v %v", o, err)
+	}
+	if err := SaveMoveOutcome(dir, MoveOutcome{Outcome: "teleported", Text: "x", At: at}); err == nil {
+		t.Fatal("an unknown outcome was saved")
+	}
+	long := strings.Repeat("é", moveOutcomeTextMax)
+	if err := SaveMoveOutcome(dir, MoveOutcome{ID: "move-1", Route: "example-fallback", From: "primary", Outcome: "refused", Text: long, At: at}); err != nil {
+		t.Fatal(err)
+	}
+	o, err := LoadMoveOutcome(dir)
+	if err != nil || o == nil || o.Outcome != "refused" || o.Route != "example-fallback" || len(o.Text) > moveOutcomeTextMax || !utf8.ValidString(o.Text) || !o.At.Equal(at) {
+		t.Fatalf("outcome = %+v, %v", o, err)
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	if err := os.Chmod(filepath.Join(dir, MoveOutcomeFileName), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if o, err := LoadMoveOutcome(dir); o != nil || err == nil {
+		t.Fatalf("a world-readable outcome was read: %+v", o)
+	}
 }

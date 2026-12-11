@@ -19,6 +19,7 @@ func (t *tick) takeMove() {
 	req, err := control.TakeMove(t.loop.StateDir)
 	if err != nil {
 		t.warn("a move request could not be read and was dropped: %v", err)
+		t.recordMoveOutcome(control.MoveOutcome{Outcome: "refused", Text: "a move request could not be read and was dropped; nothing moved"})
 		t.report(personMoveReason, t.loop.Name+": a move request could not be read and was dropped; nothing moved", map[string]any{"outcome": "refused"})
 		return
 	}
@@ -120,7 +121,15 @@ func (t *tick) settleMove(outcome, reason string) {
 	if outcome != "moved" {
 		t.warn("move to %s: %s", req.Route, reason)
 	}
+	t.recordMoveOutcome(control.MoveOutcome{ID: req.ID, Route: req.Route, From: req.From, Outcome: outcome, Text: reason})
 	t.report(personMoveReason, t.loop.Name+": "+reason, map[string]any{"route": req.Route, "from": req.From, "outcome": outcome, "request": req.ID})
+}
+
+func (t *tick) recordMoveOutcome(o control.MoveOutcome) {
+	o.At = t.now
+	if err := control.SaveMoveOutcome(t.loop.StateDir, o); err != nil {
+		t.warn("the move outcome could not be recorded: %v", err)
+	}
 }
 
 func (t *tick) settleMoveAtEnd() {
@@ -161,4 +170,31 @@ func (t *tick) notMovedReason(route string) string {
 		text += " (this check ran out of time)"
 	}
 	return text
+}
+
+type MoveTarget struct {
+	ID   string
+	Mode string
+}
+
+func MoveTargets(cfg *config.Config, st state.File) []MoveTarget {
+	fb, _ := EffectiveRoutes(cfg, st)
+	if fb == nil || currentObservedOnly(cfg, fb, st.Target()) {
+		return nil
+	}
+	var out []MoveTarget
+	for _, c := range fb.Candidates {
+		if c.Disabled || c.ID == st.Target() || c.ID == state.Primary {
+			continue
+		}
+		mode := "own_session"
+		switch {
+		case isNewThread(c):
+			mode = "new_thread"
+		case c.BB != nil && c.BB.SwitchInPlace:
+			mode = "in_place"
+		}
+		out = append(out, MoveTarget{ID: c.ID, Mode: mode})
+	}
+	return out
 }

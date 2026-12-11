@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/lock"
@@ -67,33 +68,9 @@ func TakeMove(stateDir string) (*MoveRequest, error) {
 }
 
 func readMove(path string) (*MoveRequest, error) {
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
+	raw, err := readPrivateSmall(path, MoveFileName)
+	if raw == nil || err != nil {
 		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, errors.New(MoveFileName + " is not a regular file")
-	}
-	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
-		return nil, errors.New(MoveFileName + " is readable or writable by others")
-	}
-	if !ownedByUser(info) {
-		return nil, errors.New(MoveFileName + " is not owned by this user")
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	raw, err := io.ReadAll(io.LimitReader(f, moveFileLimit+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) > moveFileLimit {
-		return nil, errors.New(MoveFileName + " is too large")
 	}
 	var m MoveRequest
 	d := json.NewDecoder(bytes.NewReader(raw))
@@ -105,4 +82,89 @@ func readMove(path string) (*MoveRequest, error) {
 		return nil, errors.New(MoveFileName + " is incomplete")
 	}
 	return &m, nil
+}
+
+const MoveOutcomeFileName = "move-outcome.json"
+
+const moveOutcomeTextMax = 600
+
+type MoveOutcome struct {
+	ID      string    `json:"id,omitempty"`
+	Route   string    `json:"route,omitempty"`
+	From    string    `json:"from,omitempty"`
+	Outcome string    `json:"outcome"`
+	Text    string    `json:"text"`
+	At      time.Time `json:"at"`
+}
+
+var moveOutcomes = map[string]bool{"moved": true, "not_moved": true, "held": true, "failed": true, "refused": true}
+
+func SaveMoveOutcome(stateDir string, o MoveOutcome) error {
+	if !moveOutcomes[o.Outcome] || o.At.IsZero() {
+		return errors.New("move outcome incomplete")
+	}
+	if len(o.Text) > moveOutcomeTextMax {
+		o.Text = strings.ToValidUTF8(o.Text[:moveOutcomeTextMax], "")
+	}
+	l, err := lock.AcquireNamed(stateDir, lock.Control)
+	if err != nil {
+		return err
+	}
+	defer l.Release()
+	path := filepath.Join(stateDir, MoveOutcomeFileName)
+	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
+		return errors.New(MoveOutcomeFileName + " is not a regular file")
+	}
+	o.At = o.At.UTC()
+	b, err := json.MarshalIndent(o, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeAtomic(path, append(b, '\n'), 0o600)
+}
+
+func LoadMoveOutcome(stateDir string) (*MoveOutcome, error) {
+	raw, err := readPrivateSmall(filepath.Join(stateDir, MoveOutcomeFileName), MoveOutcomeFileName)
+	if raw == nil || err != nil {
+		return nil, err
+	}
+	var o MoveOutcome
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&o); err != nil || d.Decode(new(any)) != io.EOF || !moveOutcomes[o.Outcome] || o.At.IsZero() || len(o.Text) > moveOutcomeTextMax {
+		return nil, errors.New(MoveOutcomeFileName + " is not a move outcome")
+	}
+	return &o, nil
+}
+
+func readPrivateSmall(path, name string) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New(name + " is not a regular file")
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		return nil, errors.New(name + " is readable or writable by others")
+	}
+	if !ownedByUser(info) {
+		return nil, errors.New(name + " is not owned by this user")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, moveFileLimit+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > moveFileLimit {
+		return nil, errors.New(name + " is too large")
+	}
+	return raw, nil
 }

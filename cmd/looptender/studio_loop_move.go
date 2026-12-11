@@ -8,11 +8,13 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/displayname"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/supervise"
@@ -118,7 +120,7 @@ func (c *panelChanges) studioMovePreview(key, route string) (registry.Entry, *co
 	return entry, cfg, p, ""
 }
 
-func studioMoveWaiting(stateDir string) (string, bool) {
+func studioMoveAlreadyWaiting(stateDir string) (string, bool) {
 	m, err := control.LoadMove(stateDir)
 	if err != nil {
 		return "", false
@@ -145,7 +147,7 @@ func (c *panelChanges) prepareStudioLoopMove(session, key, route string) panelCh
 	if refused != "" {
 		return studioAccountRefused(refused)
 	}
-	replaces, ok := studioMoveWaiting(cfg.Loop.StateDir)
+	replaces, ok := studioMoveAlreadyWaiting(cfg.Loop.StateDir)
 	if !ok {
 		return studioAccountRefused("A move already waiting for this loop cannot be read. Nothing was asked.")
 	}
@@ -194,7 +196,7 @@ func (c *panelChanges) confirmStudioLoopMove(session, key, route, value string) 
 	if refused != "" {
 		return studioAccountRefused(refused)
 	}
-	replaces, ok := studioMoveWaiting(cfg.Loop.StateDir)
+	replaces, ok := studioMoveAlreadyWaiting(cfg.Loop.StateDir)
 	if p.Current != review.from || p.NewThread != review.newThread || p.InPlace != review.inPlace || p.NewThreadsBy != review.threadsBy || !ok || replaces != review.replaces {
 		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "The loop's route, this route's settings, the threads it has started or the move already waiting changed since this review. Review again; nothing was asked.", Retry: true}}
 	}
@@ -207,4 +209,60 @@ func (c *panelChanges) confirmStudioLoopMove(session, key, route, value string) 
 	}
 	c.reader.forget()
 	return panelChangeReply{Result: &panelResult{Outcome: "done", Text: entry.Loop + " moves to " + route + " on its next check."}}
+}
+
+const studioMoveOutcomeShown = 24 * time.Hour
+
+type studioMoveTarget struct {
+	ID   string `json:"id"`
+	Mode string `json:"mode"`
+}
+
+type studioMoveWaiting struct {
+	Route       string    `json:"route"`
+	From        string    `json:"from,omitempty"`
+	RequestedAt time.Time `json:"requestedAt"`
+}
+
+type studioMoveOutcome struct {
+	Route   string    `json:"route,omitempty"`
+	Outcome string    `json:"outcome"`
+	Text    string    `json:"text"`
+	At      time.Time `json:"at"`
+}
+
+type studioLoopMove struct {
+	to      []studioMoveTarget
+	waiting *studioMoveWaiting
+	outcome *studioMoveOutcome
+}
+
+func studioLoopMoveOf(cfg *config.Config, now time.Time) *studioLoopMove {
+	if cfg == nil {
+		return nil
+	}
+	out := &studioLoopMove{}
+	if st, err := state.Load(cfg.Loop.StateDir); err == nil {
+		for _, t := range supervise.MoveTargets(cfg, st) {
+			out.to = append(out.to, studioMoveTarget{ID: t.ID, Mode: t.Mode})
+		}
+	}
+	if m, err := control.LoadMove(cfg.Loop.StateDir); err == nil && m != nil {
+		out.waiting = &studioMoveWaiting{Route: m.Route, From: m.From, RequestedAt: m.RequestedAt}
+	}
+	if o, err := control.LoadMoveOutcome(cfg.Loop.StateDir); err == nil && o != nil && now.Sub(o.At) <= studioMoveOutcomeShown {
+		text, _ := displayname.MaskLocalPaths(o.Text)
+		out.outcome = &studioMoveOutcome{Route: o.Route, Outcome: o.Outcome, Text: text, At: o.At}
+	}
+	return out
+}
+
+func (s *studioLoop) setMove(m *studioLoopMove) {
+	if m == nil {
+		return
+	}
+	if !s.Archived && !s.Inactive {
+		s.MoveTo = m.to
+	}
+	s.MoveWaiting, s.MoveOutcome = m.waiting, m.outcome
 }
