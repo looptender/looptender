@@ -71,6 +71,15 @@ func TestPanelAccountConnectIsolatedPublicationAndLostReply(t *testing.T) {
 			originalCLI := e.CLI
 			started := make(chan accounts.Entry, 1)
 			release := make(chan struct{})
+			var checked, read []string
+			c.checkRun = func(_ context.Context, _ string, args []string, _ []string, _ string) ([]byte, error) {
+				checked = append(checked, strings.Join(args, " "))
+				return nil, errors.New("example check unavailable")
+			}
+			c.quotaRun = func(_ context.Context, provider, _ string, _ []string, _ string) ([]byte, error) {
+				read = append(read, provider)
+				return nil, errors.New("example read unavailable")
+			}
 			c.connectRun = func(ctx context.Context, selected accounts.Entry, env []string, progress func(string)) error {
 				if selected.CLI == originalCLI || selected.Directory == "" || selected.Directory == e.Directory || selected.Workdir != e.Workdir {
 					return errors.New("not isolated")
@@ -110,16 +119,14 @@ func TestPanelAccountConnectIsolatedPublicationAndLostReply(t *testing.T) {
 			if c.readAccountConnect("wrong-session", e.ID, a.view.ID, false).Connect != nil {
 				t.Fatal("cross-session disclosure")
 			}
-			if p := c.prepareAccountConnect("example-session", e.ID); p.Preview == nil {
-				t.Fatal("could not prepare second review")
-			} else if c.startAccountConnect("example-session", e.ID, p.Preview.Form).Connect != nil {
-				t.Fatal("concurrent selection admission")
-			}
 			close(release)
 			connectWait(t, a)
 			v := c.readAccountConnect("example-session", e.ID, a.view.ID, false).Connect
 			if v.State != "connected" || !panelAccountID.MatchString(v.ConnectedAccountID) {
 				t.Fatal(v)
+			}
+			if len(checked) == 0 || !reflect.DeepEqual(read, []string{"codex"}) {
+				t.Fatalf("sign-in check %q and usage read %q after connection", checked, read)
 			}
 			after, err := accounts.Load(dir)
 			if err != nil {
@@ -146,6 +153,15 @@ func TestPanelAccountConnectFailureCancelAndDrift(t *testing.T) {
 	for _, kind := range []string{"failure", "cancel", "server-close", "revision", "directory", "cli"} {
 		t.Run(kind, func(t *testing.T) {
 			c, dir, e := connectFixture(t)
+			followed := 0
+			c.checkRun = func(context.Context, string, []string, []string, string) ([]byte, error) {
+				followed++
+				return nil, errors.New("example check unavailable")
+			}
+			c.quotaRun = func(context.Context, string, string, []string, string) ([]byte, error) {
+				followed++
+				return nil, errors.New("example read unavailable")
+			}
 			started := make(chan accounts.Entry, 1)
 			release := make(chan struct{})
 			c.connectRun = func(ctx context.Context, selected accounts.Entry, _ []string, _ func(string)) error {
@@ -196,6 +212,9 @@ func TestPanelAccountConnectFailureCancelAndDrift(t *testing.T) {
 			view := c.readAccountConnect("example-session", e.ID, a.view.ID, false).Connect
 			if view.State == "connected" || view.AuthorizationURL != "" || view.ConnectedAccountID != "" {
 				t.Fatal(view)
+			}
+			if followed != 0 {
+				t.Fatal("sign-in check or usage read after an unfinished sign-in")
 			}
 			if kind != "revision" {
 				after, _ := os.ReadFile(filepath.Join(dir, accounts.FileName))
@@ -453,4 +472,52 @@ func TestPanelAccountConnectAdditivePreviewAndCloseJoin(t *testing.T) {
 		t.Fatal("shutdown published", v)
 	}
 	c.closeAccountConnect()
+}
+
+func TestPanelAccountConnectNewAttemptReplacesAWaitingOne(t *testing.T) {
+	c, _, e := connectFixture(t)
+	runs := make(chan struct{}, 2)
+	c.connectRun = func(ctx context.Context, _ accounts.Entry, _ []string, _ func(string)) error {
+		runs <- struct{}{}
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	first := connectStart(t, c, e, "")
+	<-runs
+	second := connectStart(t, c, e, "")
+	<-runs
+	connectWait(t, first)
+	if v := c.readAccountConnect("example-session", e.ID, first.view.ID, false).Connect; v.State != "cancelled" || v.Reason != "superseded" {
+		t.Fatalf("earlier attempt = %+v", v)
+	}
+	if v := c.readAccountConnect("example-session", e.ID, second.view.ID, false).Connect; v.State != "waiting" {
+		t.Fatalf("new attempt = %+v", v)
+	}
+	c.readAccountConnect("example-session", e.ID, second.view.ID, true)
+	connectWait(t, second)
+}
+
+func TestPanelAccountConnectSkipsTheReadWhenUpdatesAreOff(t *testing.T) {
+	c, dir, e := connectFixture(t)
+	if err := accounts.UpdateUsageRefresh(dir, func(f *accounts.UsageRefresh) error {
+		f.AccountsOff = append(f.AccountsOff, e.ID)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	checked, read := 0, 0
+	c.checkRun = func(context.Context, string, []string, []string, string) ([]byte, error) {
+		checked++
+		return nil, errors.New("example check unavailable")
+	}
+	c.quotaRun = func(context.Context, string, string, []string, string) ([]byte, error) {
+		read++
+		return nil, errors.New("example read unavailable")
+	}
+	c.connectRun = func(context.Context, accounts.Entry, []string, func(string)) error { return nil }
+	a := connectStart(t, c, e, "")
+	connectWait(t, a)
+	if checked == 0 || read != 0 {
+		t.Fatalf("checked %d, read %d", checked, read)
+	}
 }
