@@ -298,7 +298,7 @@ func (r *Router) Report(o front.Outcome) {
 		route.Observe(&r.st, set, sub, route.Observation{Kind: route.Limited, At: now, RetryAfter: retryAfter(o.RetryAfter)})
 	case o.Status == 401 && o.Subscription != "":
 		route.Observe(&r.st, set, sub, route.Observation{Kind: route.Unauthorized, At: now})
-	case o.Status == 403 && (o.Subscription != "" || o.ErrorType != ""):
+	case o.Status == 403 && o.ErrorType != "":
 		route.Observe(&r.st, set, sub, route.Observation{Kind: route.Restricted, At: now})
 	case o.Status >= 200 && o.Status < 300 && o.Event == "":
 		why, ok := r.pending[key]

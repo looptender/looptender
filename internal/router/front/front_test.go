@@ -481,8 +481,25 @@ func TestBorrowedRefusalGoesOnceOnOwn(t *testing.T) {
 			o := g.router.outcome(t)
 			got[o.Subscription] = o
 		}
-		if got["spare"].Status != status || got[""].Status != 200 {
+		if got["spare"].Status != status || got[""].Status != 200 || got["spare"].ErrorType != "" {
 			t.Fatalf("%d: outcomes %+v", status, got)
+		}
+	}
+
+	for _, c := range []struct{ body, want string }{
+		{`<html><body>Just a moment...</body></html>`, ""},
+		{`{"type":"error","error":{"type":"permission_error"}}`, "permission_error"},
+	} {
+		g := start(t, nil)
+		g.up.Script(spareLogin, standin.Step{Status: 403, Body: c.body})
+		g.router.set(always(to("spare", spareLogin)))
+		if n := events(g.ok(call{})); n != 3 || g.up.Served(ownLogin) != 1 {
+			t.Fatalf("a lender's 403 was not retried on own: %d events", n)
+		}
+		for range 2 {
+			if o := g.router.outcome(t); o.Subscription == "spare" && o.ErrorType != c.want {
+				t.Fatalf("a lender's 403 reported as %+v, want error type %q", o, c.want)
+			}
 		}
 	}
 

@@ -128,7 +128,7 @@ func TestReport(t *testing.T) {
 	if d := decide(t, r, quiet); !d.Own {
 		t.Fatalf("a quiet conversation did not return home: %+v", d)
 	}
-	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Subscription: "spare", Status: 403})
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Subscription: "spare", Status: 403, ErrorType: "permission_error"})
 	if d := decide(t, r, ask); d.Subscription == "spare" {
 		t.Fatalf("after the spare was refused: %+v", d)
 	}
@@ -316,7 +316,7 @@ func TestStandingsNameWhyASubscriptionIsNotOffered(t *testing.T) {
 	if s := standing("third"); s.Off != "limit" {
 		t.Fatalf("clearing lifted a usage limit: %+v", s)
 	}
-	r.Report(front.Outcome{Client: "client-main", Conversation: "c4", Subscription: "spare", Status: 403})
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c4", Subscription: "spare", Status: 403, ErrorType: "permission_error"})
 	if n := r.Clear(""); n != 0 {
 		t.Fatalf("clearing lifted a restriction: %d", n)
 	}
@@ -344,6 +344,8 @@ func TestOwnRefusalNeverMovesTheSession(t *testing.T) {
 		{"own 401", front.Outcome{Status: 401, ErrorType: "invalid_token"}, "", false, true},
 		{"own 403", front.Outcome{Status: 403, ErrorType: "account_restricted"}, "restricted", false, false},
 		{"own 403 without the provider's error", front.Outcome{Status: 403}, "", false, true},
+		{"lender's 403 without the provider's error", front.Outcome{Status: 403, Subscription: "main"}, "", false, true},
+		{"lender's 403 with the provider's error", front.Outcome{Status: 403, Subscription: "main", ErrorType: "permission_error"}, "restricted", false, false},
 		{"own 429 not a limit", front.Outcome{Status: 429, Event: front.NotALimit}, "", false, true},
 		{"own 429 cut mid-body", front.Outcome{Status: 429, Event: front.StreamCut}, "", false, true},
 		{"own limit", front.Outcome{Status: 429, Limit: true, Limits: limit}, "limit", true, false},
@@ -360,7 +362,7 @@ func TestOwnRefusalNeverMovesTheSession(t *testing.T) {
 					main = s
 				}
 			}
-			if main.Off != c.off || main.Refused != nil {
+			if main.Off != c.off || (main.Refused != nil) != (c.own.Subscription != "") {
 				t.Fatalf("home after an own answer: %+v", main)
 			}
 			if next := decide(t, r, front.Ask{Client: "client-main", Conversation: "c2"}); next.Own == c.homeMoves {
