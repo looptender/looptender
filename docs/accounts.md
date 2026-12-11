@@ -413,6 +413,16 @@ warning above):
       --selection explicit_directory --account-dir /private/example/claude-personal \
       --cli /usr/local/bin/claude --workdir /projects/example --json
 
+**Switching between them at a limit.** With two or more Claude Code
+subscriptions connected, the "Switch subscriptions at a limit" switch on
+Studio's Accounts page lets a session at its limit continue on the next one
+with room. The first time it is turned on, the same reviewed step installs the
+router's background service (two launchd jobs on macOS, two systemd user
+services on Linux) and then points `~/.claude/settings.json` at it; no
+terminal is needed. Only a person can turn it on, from Studio opened outside
+BB. Turning it off leaves the service installed and idle. See
+[turning it on](design/router.md#turning-it-on-as-built).
+
 **Several Codex accounts.** Use a separate CODEX_HOME for each account and add
 one explicit_directory entry per home, in the same way. Codex keeps its
 credentials under that home ([fallbacks](fallbacks.md)), so separate homes are
@@ -1358,11 +1368,11 @@ Tested with stand-ins only. No real sign-in was run for this change.
 
 The Accounts row offers **Connect Claude** or **Connect Codex** when quota is unavailable. This is an action, not a diagnosis: a missing quota reading can also mean an unsupported source or a failed request. A structured missing-login observation is shown separately as **Sign-in required**.
 
-Open the panel with controls enabled, choose Connect for the intended account, and review the change before starting sign-in. Finish authentication on the provider's page. Looptender does not ask for your password or copy credentials from another account. Each attempt creates a private, separate provider context. Only confirmed sign-in and an unchanged reviewed selection allow publication to that account's catalog entry. Its label, provider, executable and working directory are retained; routes and held loops are not changed. Retrieve quota separately after connection succeeds.
+Open the panel with controls enabled, choose Connect for the intended account, and review the change before starting sign-in. The panel and Studio do not open a browser for you: while the sign-in waits, they show the provider's sign-in address with **Copy link** and **Open link**, so you can paste it into the browser profile you use for that account. The address returns to the sign-in process on this computer, so any browser or profile here works. Finish authentication on the provider's page. Looptender does not ask for your password or copy credentials from another account. Each attempt creates a private, separate provider context. Only confirmed sign-in and an unchanged reviewed selection allow publication to that account's catalog entry. Its label, provider, executable and working directory are retained; routes and held loops are not changed. After a verified sign-in the panel checks the account's sign-in once and reads its usage once where a model-free read exists, so default usage updates start without another click.
 
 For multiple accounts, choose **Connect another Claude account** or **Connect another Codex account**, enter a distinct label, and review the new connection. The existing selection supplies the CLI and working directory; successful sign-in adds a new entry rather than replacing that selection. Duplicate labels and the catalog limit are checked again before publication. Adding the first provider selection still uses the existing explicit catalog setup; the panel does not discover or import other credentials.
 
-If the reply is lost, **Check connection** checks the already reviewed attempt. It never repeats sign-in. **Cancel sign-in** cancels that attempt; an unknown outcome is not automatically retried. The panel can retain an unused private context after failure rather than risk deleting authentication files of uncertain state. Stopping the panel process stops its owned connection processes; closing a browser tab alone leaves the attempt running until cancellation or its deadline. Opening the native menu, reading status or refreshing the saved account list never starts sign-in.
+If the reply is lost, **Check connection** checks the already reviewed attempt. It never repeats sign-in. Starting a new reviewed sign-in for the same account cancels a sign-in that is still waiting there, so a closed tab never leaves the account locked until the earlier attempt's deadline. In Studio, closing the sign-in dialog cancels its sign-in. **Cancel sign-in** cancels that attempt; an unknown outcome is not automatically retried. The panel can retain an unused private context after failure rather than risk deleting authentication files of uncertain state. Stopping the panel process stops its owned connection processes; closing a browser tab alone leaves the attempt running until cancellation or its deadline. Opening the native menu, reading status or refreshing the saved account list never starts sign-in.
 
 Codex connection requires a supported standalone native CLI on macOS or Linux. Claude connection is limited to the inspected macOS arm64 native Claude Code artifact and Claude subscription login; Console authentication is excluded. Unsupported binaries, wrappers, platform admission and conflicting authentication overrides refuse before sign-in. The provider may require a person to finish authentication; terminal-only fallback is not silently automated. Windows connection is not enabled. The native Connect row opens the selected account through the existing panel-controls confirmation. Source and fictional tests do not establish live provider acceptance.
 
@@ -1381,8 +1391,33 @@ directory; its ID, name, provider, executable and working directory stay fixed.
 directory as a template, reviews a new name, and appends a separate catalog ID
 on success. Names must be distinct without regard to case; the catalog's
 64-selection limit still applies. The template and unrelated rows are retained.
-Neither operation changes routes, defaults or any BB connection. Retrieve quota
-separately after sign-in; no model or quota request runs as part of Connect.
+Neither operation changes routes, defaults or any BB connection. After a
+verified sign-in the panel runs the account's sign-in check once and, where a
+model-free usage read exists, one usage read; no model request runs as part of
+Connect.
+
+For Claude Code, a sign-in the panel or Studio starts runs with a private
+stand-in for the system `open` (and `xdg-open`) command first on its `PATH`.
+The stand-in opens nothing: it passes the address Claude Code would have opened
+to the panel through a private pipe. The panel shows it only if it is a Claude
+authorize address that returns to `http://localhost:<port>/callback`, and only
+if `lsof` shows that port listening in the Claude Code process the panel
+started, so a sign-in can only return to that process. It accepts one address
+per attempt: a second, different write to the pipe, or anything that fails
+those checks, removes the address from view and fails the attempt with "the
+sign-in address did not come from the provider's sign-in".
+
+Limit: the pipe cannot tell who wrote to it, and another program running as
+the same user can see the pipe and write to it, or stop the Claude Code
+process. Such a program can make an attempt fail, but it cannot get a
+different address shown, because the address must return to the listener of
+the Claude Code process the panel started. A program running as your user can
+also read that process's memory or files, which no check here prevents.
+Claude Code also prints a second address meant for its paste-a-code fallback;
+the panel does not show that one, because it has no way to pass a pasted code
+back. If a future Claude Code stops using `open` from `PATH`, the browser opens
+as before and no address is shown. `looptender accounts connect` in a terminal
+is unchanged: it lets Claude Code open the default browser.
 
 Claude sign-in runs Anthropic's signed Claude Code, 2.1.326 or later, on Darwin
 arm64, and its subscription-only `auth login --claudeai` command. The program is

@@ -424,19 +424,28 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   `cursor`); each loop carries optional `routeMode` (`standard`, `own`, `none`)
   and `routeCan` (`follow_standard`, `own`). `accounts.switching` (absent on
   Windows, and where the router has no directory or no subscription is saved) is
-  subscription switching at a limit: `on`, `available` (subscriptions are
-  recorded for the router), `text` (what it covers and its order, or what is
-  missing to turn it on) and `problems` (subscriptions the router cannot read,
+  subscription switching at a limit: `on`, `available` (a router service is
+  recorded), `text` (what it covers and its order, what is missing to turn it
+  on, or that turning it on also installs or repairs the router service) and `problems` (subscriptions the router cannot read,
   or a router that is not answering).
 - **`POST api/v2/accounts/prepare` and `confirm`:**
   - `{"action": "set_subscription_switching", "enabled": true|false}` —
-    person-only. `prepare` lists what changes: turning on points the Claude
-    Code settings at the local router, after checking the router's front
-    answers; turning off points them back at the provider's own address.
-    `prepare` is refused when switching is already in that state or cannot be
-    turned on, and `confirm` asks for a review again when the subscriptions,
-    their order or the router changed since `prepare`. It never touches a
-    running session.
+    person-only. `prepare` is refused when the core runs inside a BB thread or
+    a supervised session, and so is `confirm` when turning on. `prepare` lists
+    what changes and changes nothing: turning on first installs or repairs the
+    router service when it is missing, broken, does not answer or runs a
+    replaced binary (naming install or repair, the executable, the loopback
+    address and the accounts catalog), then points the Claude Code settings at
+    the local router; turning off points them back at the provider's own
+    address and leaves the service installed. `prepare` is refused when
+    switching is already in that state, cannot be turned on, the recorded
+    service has its own upstream or TLS setting, or the core is a build inside
+    a Git checkout or Go's build cache. `confirm` asks for a review again when
+    any value it would act on changed since `prepare`: the subscriptions, their
+    order, the settings file, install or repair, the executable, the port or
+    the catalog. A setup that fails or does not answer is taken down again, and
+    a failed repair puts the previous service back. It never touches a running
+    session.
   - `{"action": "set_default_route_order", "enabled": true|false}` — person-only;
     toggles `account-routing.json` and, when enabling, previews and projects the
     current account order onto `routes.yaml` for bound routes.
@@ -499,10 +508,24 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     (`{"action": "reauth"}`) starts the existing isolated provider sign-in flow
     and returns both `result` and `connect` (`id`, `accountId`, `provider`,
     `state`, `expiresAt`, optional `authorizationUrl` for Codex, and optional
-    `signInURL`). When the spawned provider CLI prints a validated `https://`
-    sign-in link on stdout or stderr, `connect.signInURL` exposes it in memory
-    only while `state` is `waiting` (cleared on completion, cancellation, or
-    expiry, and never written to logs, audit files, or disk). Poll or cancel
+    `signInURL`). `connect.signInURL` is the provider's sign-in address, held
+    in memory only while `state` is `waiting` (cleared on completion,
+    cancellation, or expiry, and never written to logs, audit files, or disk).
+    For Codex it is the `authUrl` the app server returns. For Claude Code, the
+    sign-in runs with a private stand-in for the system `open` command first on
+    its `PATH`, so no browser opens by itself; the address Claude Code hands to
+    that command (a validated `claude.com` or `claude.ai` authorize address
+    whose return is `http://localhost:<port>/callback`, with that port
+    listening in the started Claude Code process) becomes `signInURL`. One
+    address is accepted per attempt; another write fails the attempt with
+    `reason` `sign_in_address_rejected` and clears `signInURL`. Confirming a
+    new `reauth` for the same account cancels a waiting one (`reason`
+    `superseded`).
+    Both addresses return to the local sign-in process, so they work in any
+    browser or browser profile on the same computer. After a verified sign-in
+    the account's sign-in is checked once and, where a model-free usage read
+    exists, its usage is read once, so default usage updates can start without
+    another click. Poll or cancel
     the owned attempt with `POST api/v2/accounts/reauth/status` or `POST
     api/v2/accounts/reauth/cancel` carrying `X-Keepgoing-Form: <Info.form>` and
     `{"account": "<handle>", "attemptId": "<id>"}`.
