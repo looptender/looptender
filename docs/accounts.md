@@ -569,11 +569,14 @@ says what it shows, with how old it is:
 
   A plugin adds a provider variable from its code (`experimental_contributeEnv`), not
   from its manifest, so looptender reads each enabled plugin's JavaScript and
-  TypeScript files for that call, leaving out the plugin SDK, documentation and type
-  declarations; a linked file or folder in a plugin counts as unreadable. Each plugin's
-  folder is read at most once every ten minutes (the result is reused in between, while
-  the list of enabled plugins is read every time), and a plugin with more than 5,000
-  such files, a file over 16 MB or more than 256 MB of them in all reads as unknown.
+  TypeScript files for that call, leaving out type declarations (`.d.ts`), `.git` and
+  the plugin SDK (any `node_modules/@get-bb` folder, so a plugin that kept its own code
+  there would not be found); a linked file or folder in a plugin counts as unreadable.
+  A plugin with more than 5,000 such files, a file over 16 MB or more than 256 MB of them
+  in all reads as unknown. Each plugin's folder is read at most once every ten minutes,
+  and the result is reused in between, whether it found the call, found nothing, or could
+  not finish (over a cap, a link, a read error); a read cut short by a cancelled request
+  is not kept. The list of enabled plugins is read every time.
 
   The account is then the one catalog entry of that provider on the default login, by
   the same rule as a record of an unset directory: for Claude Code only an `inherited`

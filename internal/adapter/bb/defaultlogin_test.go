@@ -281,3 +281,56 @@ func TestPluginScanStopsAtItsCaps(t *testing.T) {
 		t.Fatal("a file over the cap was scanned")
 	}
 }
+
+func TestPluginScanKeepsAFailedScanForTenMinutes(t *testing.T) {
+	now := time.Date(2030, 1, 7, 12, 0, 0, 0, time.UTC)
+	scans := &PluginScans{Now: func() time.Time { return now }}
+	f := cleanBB()
+	reads := 0
+	tree := fstest.MapFS{"server.js": {Data: make([]byte, maxPluginFileBytes+1)}}
+	run := func() error {
+		p := f.probe()
+		p.Scans = scans
+		p.FS = func(root string) fs.FS {
+			reads++
+			return tree
+		}
+		return p.Machine(context.Background())
+	}
+	f.plugins = `{"plugins":[{"id":"example","enabled":true,"rootDir":"/example/plugins/example"}]}`
+	for _, step := range []time.Duration{0, 2 * time.Minute, 7 * time.Minute} {
+		now = now.Add(step)
+		if err := run(); err == nil {
+			t.Fatal("an over-cap plugin read as contributing nothing")
+		}
+	}
+	if reads != 1 {
+		t.Fatalf("a failed scan ran %d times within ten minutes", reads)
+	}
+	now = now.Add(2 * time.Minute)
+	if err := run(); err == nil || reads != 2 {
+		t.Fatalf("not scanned again after ten minutes: %d %v", reads, err)
+	}
+}
+
+func TestPluginScanDoesNotKeepACancelledScan(t *testing.T) {
+	scans := &PluginScans{}
+	f := cleanBB()
+	reads := 0
+	f.plugins = `{"plugins":[{"id":"example","enabled":true,"rootDir":"/example/plugins/example"}]}`
+	run := func(ctx context.Context) error {
+		p := f.probe()
+		p.Scans = scans
+		p.FS = func(root string) fs.FS {
+			reads++
+			return fstest.MapFS{"server.js": {Data: []byte("export default {}")}}
+		}
+		return p.Machine(ctx)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_ = run(ctx)
+	if _, _, cached := scans.get("/example/plugins/example"); cached {
+		t.Fatal("a cancelled scan was kept")
+	}
+}

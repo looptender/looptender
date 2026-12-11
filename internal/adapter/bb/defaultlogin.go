@@ -44,6 +44,7 @@ type PluginScans struct {
 type pluginScan struct {
 	at    time.Time
 	found bool
+	err   error
 }
 
 var sharedPluginScans = &PluginScans{}
@@ -55,24 +56,24 @@ func (c *PluginScans) now() time.Time {
 	return time.Now()
 }
 
-func (c *PluginScans) get(root string) (bool, bool) {
+func (c *PluginScans) get(root string) (bool, error, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	got, ok := c.seen[root]
 	now := c.now()
 	if !ok || now.Before(got.at) || now.Sub(got.at) > PluginScanEvery {
-		return false, false
+		return false, nil, false
 	}
-	return got.found, true
+	return got.found, got.err, true
 }
 
-func (c *PluginScans) put(root string, found bool) {
+func (c *PluginScans) put(root string, found bool, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.seen == nil {
 		c.seen = map[string]pluginScan{}
 	}
-	c.seen[root] = pluginScan{at: c.now(), found: found}
+	c.seen[root] = pluginScan{at: c.now(), found: found, err: err}
 }
 
 var pluginCodeExtensions = map[string]bool{
@@ -241,19 +242,21 @@ func (p *DefaultLoginProbe) pluginsContributeNothing(ctx context.Context) error 
 		if !filepath.IsAbs(pl.RootDir) {
 			return fmt.Errorf("plugin %s has no directory", pl.ID)
 		}
-		found, cached := false, false
+		var (
+			found, cached bool
+			scanErr       error
+		)
 		if p.Scans != nil {
-			found, cached = p.Scans.get(pl.RootDir)
+			found, scanErr, cached = p.Scans.get(pl.RootDir)
 		}
 		if !cached {
-			var err error
-			found, err = pluginContributesEnv(ctx, p.FS(pl.RootDir))
-			if err != nil {
-				return fmt.Errorf("plugin %s: %w", pl.ID, err)
+			found, scanErr = pluginContributesEnv(ctx, p.FS(pl.RootDir))
+			if p.Scans != nil && ctx.Err() == nil {
+				p.Scans.put(pl.RootDir, found, scanErr)
 			}
-			if p.Scans != nil {
-				p.Scans.put(pl.RootDir, found)
-			}
+		}
+		if scanErr != nil {
+			return fmt.Errorf("plugin %s: %w", pl.ID, scanErr)
 		}
 		if found {
 			return fmt.Errorf("plugin %s contributes provider environment", pl.ID)
