@@ -24,6 +24,11 @@ const maxRouteAccountBytes = 16 << 10
 const routeAccountDefinition = "looptender route account directory v1"
 
 const (
+	RouteAccountExplicit  = "explicit_directory"
+	RouteAccountInherited = "inherited"
+)
+
+const (
 	RouteAccountFromSupervisor = "supervisor_environment"
 	RouteAccountFromThread     = "thread_command"
 )
@@ -83,7 +88,11 @@ func validRouteAccount(r *RouteAccount) bool {
 			return false
 		case o.Source != RouteAccountFromSupervisor && o.Source != RouteAccountFromThread:
 			return false
-		case o.Selection != "explicit_directory" || err != nil || len(digest) != 16:
+		case o.Selection == RouteAccountExplicit && (err != nil || len(digest) != 16):
+			return false
+		case o.Selection == RouteAccountInherited && o.DirectoryDigest != "":
+			return false
+		case o.Selection != RouteAccountExplicit && o.Selection != RouteAccountInherited:
 			return false
 		}
 		seen[o.Provider] = true
@@ -125,6 +134,14 @@ func NoteRouteAccount(stateDir, provider, dir, source string, capturedAt, now ti
 	if dir == "" {
 		return false, fmt.Errorf("%s: no directory was named", RouteAccountFileName)
 	}
+	return noteRouteAccount(stateDir, provider, dir, source, capturedAt, now)
+}
+
+func NoteRouteAccountUnset(stateDir, provider, source string, capturedAt, now time.Time) (bool, error) {
+	return noteRouteAccount(stateDir, provider, "", source, capturedAt, now)
+}
+
+func noteRouteAccount(stateDir, provider, dir, source string, capturedAt, now time.Time) (bool, error) {
 	rec, err := LoadRouteAccount(stateDir)
 	if err != nil || rec == nil {
 		key := make([]byte, 32)
@@ -133,8 +150,11 @@ func NoteRouteAccount(stateDir, provider, dir, source string, capturedAt, now ti
 		}
 		rec = &RouteAccount{SchemaVersion: 1, Key: hex.EncodeToString(key)}
 	}
-	o := RouteAccountObservation{Provider: provider, Selection: "explicit_directory", DirectoryDigest: RouteDirectoryDigest(rec.Key, provider, dir), ObservedAt: capturedAt.UTC(), Source: source}
-	if o.DirectoryDigest == "" {
+	o := RouteAccountObservation{Provider: provider, Selection: RouteAccountInherited, ObservedAt: capturedAt.UTC(), Source: source}
+	if dir != "" {
+		o.Selection, o.DirectoryDigest = RouteAccountExplicit, RouteDirectoryDigest(rec.Key, provider, dir)
+	}
+	if dir != "" && o.DirectoryDigest == "" {
 		return false, fmt.Errorf("%s: the directory is not an absolute path", RouteAccountFileName)
 	}
 	if o.ObservedAt.After(now.Add(routeAccountClockSlack)) {

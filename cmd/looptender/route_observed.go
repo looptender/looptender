@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
+	"github.com/looptender/looptender/internal/accountuse"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -121,11 +122,7 @@ func observeRouteAccount(provider string, rec *state.RouteAccount, recErr error,
 	var found []accounts.Entry
 	home := userHomeDir()
 	for _, e := range catalog.Entries {
-		dir := accounts.ObservedDirectory(e, home)
-		if e.Provider != provider || obs.Selection != "explicit_directory" {
-			continue
-		}
-		if dir != "" && state.RouteDirectoryDigest(rec.Key, provider, dir) == obs.DirectoryDigest {
+		if accountuse.RecordMatches(e, provider, obs, rec.Key, home) {
 			found = append(found, e)
 		}
 	}
@@ -136,8 +133,9 @@ func observeRouteAccount(provider string, rec *state.RouteAccount, recErr error,
 		out.State = observedNoEntry
 		out.Text = "running on a directory no saved account names."
 		out.Command = "looptender accounts add --label NAME --provider " + provider + ` --selection explicit_directory --account-dir "$` + observedVariable[provider] + `"`
-		if def := accounts.ClaudeDefaultDirectory(home); provider == "claude-code" && def != "" && state.RouteDirectoryDigest(rec.Key, provider, def) == obs.DirectoryDigest {
-			out.Command = "looptender accounts add --label NAME --provider claude-code --selection inherited"
+		if obs.Selection == state.RouteAccountInherited {
+			out.Text = "running on the default login, which no saved account names."
+			out.Command = "looptender accounts add --label NAME --provider " + provider + " --selection inherited"
 		}
 		return out
 	}
@@ -291,19 +289,18 @@ func routeAccountCommand(e env, args []string) int {
 		return exitFailed
 	}
 	seen := os.Getenv(observedVariable[a.Provider])
-	if seen == "" {
-		seen = accounts.ClaudeDefaultDirectory(userHomeDir())
-	}
-	if seen == "" {
-		e.errf("route-account note: this thread is on Claude's default login and the home directory is unknown; nothing recorded")
-		return exitFailed
-	}
-	if !filepath.IsAbs(seen) || len(seen) > 4096 {
+	if seen != "" && (!filepath.IsAbs(seen) || len(seen) > 4096) {
 		e.errf("route-account note: the directory is not an absolute path; nothing recorded")
 		return exitFailed
 	}
 	now := time.Now()
-	if _, err := state.NoteRouteAccount(cfg.Loop.StateDir, a.Provider, seen, state.RouteAccountFromThread, now, now); err != nil {
+	note := func() (bool, error) {
+		if seen == "" {
+			return state.NoteRouteAccountUnset(cfg.Loop.StateDir, a.Provider, state.RouteAccountFromThread, now, now)
+		}
+		return state.NoteRouteAccount(cfg.Loop.StateDir, a.Provider, seen, state.RouteAccountFromThread, now, now)
+	}
+	if _, err := note(); err != nil {
 		e.errf("route-account note: not recorded: %v", err)
 		return exitFailed
 	}

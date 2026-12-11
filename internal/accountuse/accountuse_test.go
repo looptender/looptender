@@ -156,6 +156,9 @@ func TestLoopPlacementStatedObservedAndUnknownTable(t *testing.T) {
 	home := "/private/example/home"
 	eDefault := testEntry("claude-default", "Default", "claude-code", "inherited", "")
 	catDefault := testCatalog(eA, eDefault)
+	eHomeDir := testEntry("claude-home-dir", "Home dir", "claude-code", "explicit_directory", home+"/.claude")
+	catHomeDir := testCatalog(eA, eHomeDir)
+	catBoth := testCatalog(eDefault, eHomeDir)
 
 	keyHex := hex.EncodeToString(make([]byte, 32))
 	mkRec := func(dir string, at time.Time) *state.RouteAccount {
@@ -168,6 +171,19 @@ func TestLoopPlacementStatedObservedAndUnknownTable(t *testing.T) {
 				DirectoryDigest: state.RouteDirectoryDigest(keyHex, "claude-code", dir),
 				ObservedAt:      at,
 				Source:          state.RouteAccountFromThread,
+			}},
+		}
+	}
+
+	mkUnset := func(at time.Time) *state.RouteAccount {
+		return &state.RouteAccount{
+			SchemaVersion: 1,
+			Key:           keyHex,
+			Observations: []state.RouteAccountObservation{{
+				Provider:   "claude-code",
+				Selection:  state.RouteAccountInherited,
+				ObservedAt: at,
+				Source:     state.RouteAccountFromThread,
 			}},
 		}
 	}
@@ -229,17 +245,39 @@ func TestLoopPlacementStatedObservedAndUnknownTable(t *testing.T) {
 		{
 			name:       "the default login places on the inherited entry",
 			cat:        catDefault,
-			lo:         LoopObservation{Loop: "l8", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, Observed: mkRec(home+"/.claude", now.Add(-time.Hour))},
+			lo:         LoopObservation{Loop: "l8", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, Observed: mkUnset(now.Add(-time.Hour))},
 			wantPlaced: "Default",
 			wantBasis:  BasisObserved,
 		},
 		{
-			name:       "the default login without a known home stays unknown",
+			name:       "a directory set to ~/.claude is not the default login",
 			cat:        catDefault,
-			lo:         LoopObservation{Loop: "l9", ActiveProvider: "claude-code", ActiveIsBB: true, Observed: mkRec(home+"/.claude", now.Add(-time.Hour))},
+			lo:         LoopObservation{Loop: "l9", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, Observed: mkRec(home+"/.claude", now.Add(-time.Hour))},
 			wantPlaced: "",
 			wantBasis:  BasisUnknown,
 			wantReason: "no_entry",
+		},
+		{
+			name:       "the default login is not an explicit entry at ~/.claude",
+			cat:        catHomeDir,
+			lo:         LoopObservation{Loop: "l10", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, Observed: mkUnset(now.Add(-time.Hour))},
+			wantPlaced: "",
+			wantBasis:  BasisUnknown,
+			wantReason: "no_entry",
+		},
+		{
+			name:       "a directory set to ~/.claude is the explicit entry naming it",
+			cat:        catBoth,
+			lo:         LoopObservation{Loop: "l11", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, Observed: mkRec(home+"/.claude", now.Add(-time.Hour))},
+			wantPlaced: "Home dir",
+			wantBasis:  BasisObserved,
+		},
+		{
+			name:       "the default login beside an explicit ~/.claude entry is the inherited one",
+			cat:        catBoth,
+			lo:         LoopObservation{Loop: "l12", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, Observed: mkUnset(now.Add(-time.Hour))},
+			wantPlaced: "Default",
+			wantBasis:  BasisObserved,
 		},
 		{
 			name:       "no observation never guessed",

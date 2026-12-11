@@ -483,11 +483,17 @@ says what it shows, with how old it is:
   supervisor or command run from another thread (a coordinator starting a lane's
   supervisor, for example) records nothing: that thread's project can give BB another
   directory.
-- **No `CLAUDE_CONFIG_DIR` is the default directory.** A BB Claude thread with no
-  directory in its environment is on Claude Code's default, `~/.claude`. Both sources
-  record that directory, and it matches the catalog's `inherited` Claude Code entry,
-  the same rule `router on` uses. With no `inherited` entry it reads as a directory no
-  saved account names, and the suggested command adds one with `--selection inherited`.
+- **No `CLAUDE_CONFIG_DIR` is the default login; any value is a directory.** A BB
+  Claude thread with no directory in its environment is on Claude Code's default login.
+  Both sources record that the variable was unset (no directory is stored), and it
+  matches only the catalog's `inherited` Claude Code entry. A thread with
+  `CLAUDE_CONFIG_DIR` set to any value, `~/.claude` included, is recorded as that
+  directory and matches only an `explicit_directory` entry naming it: Claude Code keeps
+  the login of a named directory under a different key from the default login's, even
+  when the directory is `~/.claude`. Matching uses the router's own rule for that key
+  (`ClaudeKeychainService` with `ClaudeSelectedDirectory`), not a copy. With no matching
+  entry it reads as no saved account, and the suggested command adds one with
+  `--selection inherited` or `--selection explicit_directory`.
   A supervisor run as a service has BB's thread variables cleared, so it records
   nothing; `route-account note` from the thread does.
 - **Another way of choosing the login records nothing.** A directory says which login

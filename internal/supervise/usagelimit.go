@@ -52,14 +52,16 @@ func (t *tick) noteRouteAccount(agent config.Agent) {
 		return
 	}
 	dir := os.Getenv("CLAUDE_CONFIG_DIR")
-	if dir == "" {
-		home, _ := os.UserHomeDir()
-		dir = accounts.ClaudeDefaultDirectory(home)
-	}
-	if dir == "" || !filepath.IsAbs(dir) || len(dir) > 4096 {
+	var err error
+	switch {
+	case dir == "":
+		_, err = state.NoteRouteAccountUnset(t.loop.StateDir, agent.Provider, state.RouteAccountFromSupervisor, routeAccountCapturedAt(), t.now)
+	case filepath.IsAbs(dir) && len(dir) <= 4096:
+		_, err = state.NoteRouteAccount(t.loop.StateDir, agent.Provider, dir, state.RouteAccountFromSupervisor, routeAccountCapturedAt(), t.now)
+	default:
 		return
 	}
-	if _, err := state.NoteRouteAccount(t.loop.StateDir, agent.Provider, dir, state.RouteAccountFromSupervisor, routeAccountCapturedAt(), t.now); err != nil {
+	if err != nil {
 		t.warn("the route account observation could not be recorded: %v", err)
 	}
 }

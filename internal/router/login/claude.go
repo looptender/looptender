@@ -113,6 +113,17 @@ func (r *Reader) readClaudeAccount(sub Subscription) (string, error) {
 	return strings.TrimSpace(doc.OAuthAccount.AccountUUID), nil
 }
 
+func ClaudeSelectedDirectory(mode, dir string) string {
+	if mode != "explicit_directory" {
+		return ""
+	}
+	return dir
+}
+
+func ClaudeSameLogin(a, b string) bool {
+	return ClaudeKeychainService(a) == ClaudeKeychainService(b)
+}
+
 func ClaudeKeychainService(dir string) string {
 	if strings.TrimSpace(dir) == "" {
 		return claudeKeychainBase

@@ -82,7 +82,29 @@ func TestCheckRecordsTheDefaultLoginWhenNoDirectoryIsNamed(t *testing.T) {
 		t.Fatalf("%+v %v", rec, err)
 	}
 	o, ok := rec.For("claude-code")
-	if !ok || o.Selection != "explicit_directory" || o.DirectoryDigest != state.RouteDirectoryDigest(rec.Key, "claude-code", filepath.Join(home, ".claude")) {
+	if !ok || o.Selection != state.RouteAccountInherited || o.DirectoryDigest != "" {
+		t.Fatalf("%+v", o)
+	}
+}
+
+func TestCheckRecordsADirectorySetToTheDefaultAsExplicit(t *testing.T) {
+	w := newWorld(t, true, false)
+	clearLoginOverrides(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	routeAccountCapturedAt = func() time.Time { return t0.Add(-time.Hour) }
+	t.Cleanup(func() { routeAccountCapturedAt = func() time.Time { return processStart } })
+	t.Setenv("BB_THREAD_ID", "thr_primary")
+	t.Setenv("CLAUDECODE", "1")
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+	w.primary(decide.Observation{State: decide.Idle})
+	runTick(t, w, t0)
+	rec, err := state.LoadRouteAccount(w.dir)
+	if err != nil || rec == nil {
+		t.Fatalf("%+v %v", rec, err)
+	}
+	o, ok := rec.For("claude-code")
+	if !ok || o.Selection != state.RouteAccountExplicit || o.DirectoryDigest != state.RouteDirectoryDigest(rec.Key, "claude-code", filepath.Join(home, ".claude")) {
 		t.Fatalf("%+v", o)
 	}
 }

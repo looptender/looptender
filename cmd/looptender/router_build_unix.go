@@ -162,10 +162,7 @@ func routerSubscriptions(cat accounts.File, set []string) (order []string, subs 
 		if entry.Provider != login.ProviderClaude || !routerInSet(set, entry.ID) {
 			continue
 		}
-		dir := entry.Directory
-		if entry.Mode != "explicit_directory" {
-			dir = ""
-		}
+		dir := login.ClaudeSelectedDirectory(entry.Mode, entry.Directory)
 		order = append(order, entry.ID)
 		entries = append(entries, entry)
 		subs = append(subs, login.Subscription{ID: entry.ID, Provider: entry.Provider, Dir: dir})

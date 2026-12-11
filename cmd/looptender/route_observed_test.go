@@ -357,7 +357,16 @@ func TestRouteAccountNoteCommand(t *testing.T) {
 	if err != nil || rec == nil {
 		t.Fatalf("%+v %v", rec, err)
 	}
-	if o, ok := rec.For("claude-code"); !ok || o.DirectoryDigest != state.RouteDirectoryDigest(rec.Key, "claude-code", filepath.Join(home, ".claude")) {
+	if o, ok := rec.For("claude-code"); !ok || o.Selection != state.RouteAccountInherited || o.DirectoryDigest != "" {
+		t.Fatalf("%+v", o)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+	code, out, errs = run("note", "-c", defaultCfg)
+	if code != exitOK || !strings.Contains(out, "--selection explicit_directory") {
+		t.Fatalf("a directory set to the default: %d %q %q", code, out, errs)
+	}
+	rec, _ = state.LoadRouteAccount(filepath.Join(root, "state-default"))
+	if o, ok := rec.For("claude-code"); !ok || o.Selection != state.RouteAccountExplicit || o.DirectoryDigest != state.RouteDirectoryDigest(rec.Key, "claude-code", filepath.Join(home, ".claude")) {
 		t.Fatalf("%+v", o)
 	}
 }
