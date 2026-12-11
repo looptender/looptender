@@ -160,9 +160,25 @@ warning.
 Claude Code and Codex have status checks for their selected executable.
 Grok Build, BB and other providers may be selected as externally_managed entries,
 without CLI, account-directory or working-directory flags. `externally_managed`
-is the only selection they accept, and `add` and `update` choose it when
-`--selection` is left out; any other selection is refused with a message naming
-the flag. BB and other cards say external or unsupported; use their own
+is the only selection BB and other providers accept, and `add` and `update`
+choose it when `--selection` is left out; any other selection is refused with a
+message naming the flag.
+
+**A second Grok Build login (unreleased).** Grok Build keeps each login in its
+own `GROK_HOME`. Sign in with Grok Build's own login command in a new folder
+(`GROK_HOME=FOLDER grok login`), then add that folder:
+
+    looptender accounts add --label "example-grok-b" --provider cursor \
+      --selection explicit_directory --account-dir FOLDER
+
+The entry takes no `--cli` or `--workdir`. A route that runs with
+`cursor.transport: acp` and `env: {GROK_HOME: FOLDER}` is bound to it. `accounts
+check` on such an entry records not checked and runs nothing: Grok Build has no
+status command for a home, and looptender never reads the stored login. The
+[grok probe](cursor.md#the-acp-transport) checks that a login file exists there
+and completes the sign-in handshake without a model request. A conversation
+started under one `GROK_HOME` cannot be resumed under another, so moving to
+another login always starts a new conversation. BB and other cards say external or unsupported; use their own
 controls. This is not generic API authentication.
 
 **Grok Build (unreleased).** `accounts check` on a Grok Build entry finds `agent` on

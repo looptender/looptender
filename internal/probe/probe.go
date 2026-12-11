@@ -67,6 +67,9 @@ func Run(ctx context.Context, c config.Candidate, tier Tier, timeout time.Durati
 	if c.Probe.Kind == KindAntigravity {
 		return runAntigravity(ctx, c, res)
 	}
+	if c.Probe.Kind == KindGrok {
+		return runGrok(ctx, c, res)
+	}
 	var argv []string
 	env := append(append(envvar.ProbeTier.Pairs(string(tier)), envvar.ProbeModel.Pairs(model)...), envvar.Candidate.Pairs(c.ID)...)
 	for k, v := range c.ProbeEnv() {

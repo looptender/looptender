@@ -155,7 +155,9 @@ checks). Native platform execution and deployment remain separate acceptance.
 - **Grok Build's own notifications.** Notifications in Grok Build's `_x.ai/` namespace carry no lifecycle and are ignored, up to a bound before the prompt. Any `_x.ai/` request that expects an answer fails the turn closed.
 - **Errors.** Only the JSON-RPC error `-32003` answering the prompt is a limit: it becomes `rate_limit` with no reset time, because Grok Build reports none and has already retried inside the turn. A `refusal` stop reason is `refused` and never moves work. Every other error, including `-32603` with any HTTP status (overload, server error, a forbidden request), is `unknown` and uses the ordinary bounded re-prompts. No message text is read.
 - **A limit with no reset time.** The loop hands off when a confirmed fallback can take the work, and otherwise holds for a person at once; `resume` sends one more prompt. See [a limit with no reset time](operations.md#a-limit-with-no-reset-time).
-- **Not yet.** A loop with this transport still has no fallbacks or switch-back, Grok Build is still not a fallback candidate, and the accounts catalog has no Grok Build account directory. Those are the next change. Quota and reset times stay unreadable: Grok Build offers no usage reading.
+- **Moving to another route.** A loop with this transport may have fallbacks and switch-back, and Grok Build through ACP may be a fallback candidate, written by hand ([candidates](fallbacks.md#candidates)). At a rate limit the loop moves to the next confirmed route in the person's order and starts a new conversation there with the brief; a conversation is never carried to another login, because a session saved under one `GROK_HOME` cannot be resumed under another. A refusal or an `unknown` failure never moves work.
+- **Another login.** Each Grok Build login lives in its own `GROK_HOME`. Sign in yourself with Grok Build's own login command in a new folder, add it as an [account directory](accounts.md) and set `env: {GROK_HOME: ...}` on the route. looptender never signs in, copies or reads a login.
+- **The probe.** The `grok` probe (the default for this transport) launches the same command, sends `initialize`, and `authenticate` only when a stored login file exists, then checks that the configured model is in the `initialize` model list. It opens no session and sends nothing to a model, so it proves the sign-in and the model offer, not that the model answers or that a limit has lifted. Quota and reset times stay unreadable: Grok Build offers no usage reading. See [switching back](fallbacks.md#switching-back) for what that means for a return.
 
 ## Permissions and unsupported recovery
 
@@ -185,14 +187,16 @@ Read-only inspection of Cursor CLI `2026.09.18-9a7762b` on macOS 26.4 (arm64): i
 
 ## Why Grok Build is not a fallback candidate
 
-A fallback is only used after an exact probe has confirmed that this account and this model work now, and the loop only leaves a target on a classified error. Grok Build's CLI does not provide that contract:
+This section is about the print transport. Through [ACP](#the-acp-transport), Grok Build may be a fallback candidate and a loop may have fallbacks.
+
+A fallback is only used after an exact probe has confirmed that this account and this model work now, and the loop only leaves a target on a classified error. Grok Build's print mode does not provide that contract:
 
 1. **No structured model identity.** A probe turn would report a display name. The only mapping from the configured model ID to that name is the human-readable catalog, which looptender does not parse, so a probe cannot confirm it exercised the configured model.
-2. **No account bound to a turn.** `status` can name the stored login, but a print-mode turn reports only `apiKeySource`, and there is no documented way to run two Grok Build accounts side by side (looptender's other fallbacks rely on a separate account directory per candidate).
+2. **No account bound to a turn.** `status` can name the stored login, but a print-mode turn reports only `apiKeySource`.
 3. **No failure classes.** A failed probe or turn is an exit code and stderr text. Rate limit, authentication, overload and network cannot be told apart, so a Grok Build target could never justify a handoff away from it either.
 4. **No check without a model request.** `status` confirms a login, not model access or remaining quota.
 
-Until Grok Build exposes these, `fallbacks.yaml` and guided `fallbacks add` keep refusing Grok Build, and a Grok Build loop keeps refusing fallbacks.
+So `fallbacks.yaml` and guided `fallbacks add` refuse a print-mode Grok Build candidate, and a print-mode Grok Build loop refuses fallbacks.
 
 ## Connection loss during a turn
 

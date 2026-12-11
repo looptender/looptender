@@ -107,7 +107,9 @@ func Text(s string, max int) bool {
 func supported(p string) bool {
 	return p == "claude-code" || p == "codex" || p == "antigravity"
 }
-func explicitDirectorySupported(p string) bool { return p == "claude-code" || p == "codex" }
+func explicitDirectorySupported(p string) bool {
+	return p == "claude-code" || p == "codex" || p == "cursor"
+}
 
 func SignInCheckedExternally(p string) bool { return p == "cursor" }
 func validToken(s string) bool              { b, e := hex.DecodeString(s); return e == nil && len(b) == 16 }
@@ -134,6 +136,10 @@ func validEntry(e Entry) bool {
 	}
 	if supported(e.Provider) {
 		if !filepath.IsAbs(e.CLI) || !Text(e.CLI, 4096) || !filepath.IsAbs(e.Workdir) || !Text(e.Workdir, 4096) || e.Mode == "externally_managed" {
+			return false
+		}
+	} else if e.Provider == "cursor" && e.Mode == "explicit_directory" {
+		if e.CLI != "" || e.Workdir != "" {
 			return false
 		}
 	} else if e.Mode != "externally_managed" || e.CLI != "" || e.Workdir != "" {
@@ -343,6 +349,8 @@ func contextDigest(f File, e Entry, m map[string]string, definition string, wind
 			m[environmentKey("CLAUDE_CONFIG_DIR", windows)] = e.Directory
 		case "codex":
 			m[environmentKey("CODEX_HOME", windows)] = e.Directory
+		case "cursor":
+			m[environmentKey("GROK_HOME", windows)] = e.Directory
 		}
 	}
 	keys := make([]string, 0, len(m))
@@ -841,6 +849,8 @@ func executionEnvironmentForOS(e Entry, env []string, windows bool) []string {
 		key = "CLAUDE_CONFIG_DIR"
 	case "codex":
 		key = "CODEX_HOME"
+	case "cursor":
+		key = "GROK_HOME"
 	default:
 		return env
 	}

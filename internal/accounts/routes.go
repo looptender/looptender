@@ -42,6 +42,9 @@ func RouteSelection(a config.Agent) (selection, dir string) {
 		}
 		return "inherited", ""
 	case a.Cursor != nil:
+		if d := a.Cursor.Env["GROK_HOME"]; d != "" {
+			return "explicit_directory", filepath.Clean(d)
+		}
 		return "inherited", ""
 	}
 	return "externally_managed", ""

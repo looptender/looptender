@@ -537,8 +537,11 @@ func accountSignOutCommand(e accounts.Entry) string {
 }
 
 func accountDirectoryVariable(provider string) string {
-	if provider == "codex" {
+	switch provider {
+	case "codex":
 		return "CODEX_HOME"
+	case "cursor":
+		return "GROK_HOME"
 	}
 	return "CLAUDE_CONFIG_DIR"
 }

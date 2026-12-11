@@ -158,7 +158,7 @@ var contracts = map[string]Contract{
 		Completion: Source{true, "the stream-json initialization and terminal result success pair, and exit code 0"},
 		Waiting:    notEstablished,
 		Errors:     Source{true, "with cursor.transport acp, the JSON-RPC error -32003 answering session/prompt (rate limit, reset unknown) and the stopReason refusal; the print transport reports no structured failure classes"},
-		Limits:     Source{From: "a usage limit is reported on standard error only"},
+		Limits:     Source{From: "with cursor.transport acp, -32003 marks a rate limit and gives no reset time; the print transport reports a usage limit on standard error only"},
 		Stop:       StopOwnedProcess,
 		Continuity: Continuity{SameSession: Supported, AttachExisting: Unsupported, ExplicitTransfer: Unsupported, SuccessorLink: NotEstablished, HostCoordination: Unsupported},
 		Suite:      Conformance{Runs: true},
