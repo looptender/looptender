@@ -158,3 +158,39 @@ func TestChildWorkStillHoldsAParentThatIsNotInError(t *testing.T) {
 		}
 	}
 }
+
+func TestAnIdleUsageLimitWaitsForRunningChildrenUnlessAWakeIsDue(t *testing.T) {
+	limited := func(i *Input) {
+		i.Obs.State, i.Obs.ErrorClass, i.Obs.IdleUsageLimit = Error, ErrRateLimit, true
+		i.Failover = Failover{Eligible: true, Available: true, ResetIn: 3 * time.Hour}
+	}
+	for name, tc := range map[string]struct {
+		mut    func(*Input)
+		action Action
+		reason string
+	}{
+		"children running":                   {func(i *Input) { i.Obs.ActiveChildren = 2 }, None, "child work running"},
+		"children running, unverified":       {func(i *Input) { i.Obs.ActiveChildren, i.Obs.ChildrenUnverified = 1, true }, None, "child work running"},
+		"scan failed":                        {func(i *Input) { i.Obs.ChildrenUnverified = true }, None, "child status unverified"},
+		"no children":                        {func(*Input) {}, Handoff, ""},
+		"children running, assignment ready": {func(i *Input) { i.Obs.ActiveChildren, i.AssignmentReady = 1, 1 }, Handoff, ""},
+		"children running, lane settled":     {func(i *Input) { i.Obs.ActiveChildren, i.UnannouncedLanes, i.MaxLaneNotices = 1, 1, 3 }, Handoff, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			in := base()
+			limited(&in)
+			tc.mut(&in)
+			d := Decide(in)
+			if d.Action != tc.action || (tc.reason != "" && d.Reason != tc.reason) {
+				t.Fatalf("%+v", d)
+			}
+		})
+	}
+	in := base()
+	in.Obs.State, in.Obs.ErrorClass = Error, ErrRateLimit
+	in.Failover = Failover{Eligible: true, Available: true, ResetIn: 3 * time.Hour}
+	in.Obs.ActiveChildren = 1
+	if d := Decide(in); d.Action != Handoff {
+		t.Fatalf("a failed turn's limit no longer outranks running children: %+v", d)
+	}
+}

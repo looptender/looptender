@@ -695,17 +695,6 @@ func studioWindowFrom(w accountuse.WindowUse, name string, reported bool) studio
 	return sw
 }
 
-func studioWindowHasDuplicateNames(windows []accountuse.WindowUse) bool {
-	seen := make(map[string]bool, len(windows))
-	for _, w := range windows {
-		if seen[w.Name] {
-			return true
-		}
-		seen[w.Name] = true
-	}
-	return false
-}
-
 func studioWindowMoreConstrained(a, b accountuse.WindowUse) bool {
 	if a.Ended != b.Ended {
 		return !a.Ended
@@ -722,47 +711,66 @@ func studioWindowMoreConstrained(a, b accountuse.WindowUse) bool {
 	return false
 }
 
-func studioWindowsOf(windows []accountuse.WindowUse, reported bool) []studioWindow {
-	out := []studioWindow{}
-	if !studioWindowHasDuplicateNames(windows) {
-		for j, w := range windows {
-			if j >= studioMaxWindows {
-				break
-			}
-			out = append(out, studioWindowFrom(w, w.Name, reported))
-		}
-		return out
+var studioBucketWindows = map[string]string{
+	"five_hour":            "5h",
+	"seven_day":            "Week",
+	"seven_day_opus":       "Opus week",
+	"seven_day_sonnet":     "Sonnet week",
+	"seven_day_oauth_apps": "Apps week",
+	"gemini-5h":            "Gemini 5h",
+	"gemini-weekly":        "Gemini week",
+	"3p-5h":                "Other 5h",
+	"3p-weekly":            "Other week",
+}
+
+func studioWindowLabel(w accountuse.WindowUse) string {
+	if l, ok := studioBucketWindows[w.Bucket]; ok {
+		return l
 	}
-	byKind := map[string]accountuse.WindowUse{}
-	var kinds []string
+	switch w.Kind {
+	case "five_hour":
+		return "5h"
+	case "weekly":
+		return "Week"
+	}
+	if w.DurationMinutes != nil && *w.DurationMinutes >= 28*24*60 && *w.DurationMinutes <= 31*24*60 {
+		return "Month"
+	}
+	name := strings.TrimSpace(strings.ReplaceAll(w.Name, "_", " "))
+	if name == "" {
+		return "Window"
+	}
+	return strings.ToUpper(name[:1]) + name[1:]
+}
+
+func studioWindowsOf(windows []accountuse.WindowUse, reported bool) []studioWindow {
+	byLabel := map[string]accountuse.WindowUse{}
+	var labels []string
 	for _, w := range windows {
-		key := w.Kind
-		if key == "" {
-			key = w.Name
-		}
-		prev, ok := byKind[key]
+		label := studioWindowLabel(w)
+		prev, ok := byLabel[label]
 		if !ok {
-			byKind[key] = w
-			kinds = append(kinds, key)
+			byLabel[label] = w
+			labels = append(labels, label)
 			continue
 		}
 		if studioWindowMoreConstrained(w, prev) {
-			byKind[key] = w
+			byLabel[label] = w
 		}
 	}
-	chosen := make([]accountuse.WindowUse, 0, len(kinds))
-	for _, key := range kinds {
-		chosen = append(chosen, byKind[key])
+	chosen := make([]accountuse.WindowUse, 0, len(labels))
+	for _, label := range labels {
+		chosen = append(chosen, byLabel[label])
 	}
 	sort.SliceStable(chosen, func(i, j int) bool {
 		return studioWindowMoreConstrained(chosen[i], chosen[j])
 	})
-	names := []string{"primary", "secondary"}
+	out := []studioWindow{}
 	for i, w := range chosen {
-		if i >= len(names) {
+		if i >= studioMaxWindows {
 			break
 		}
-		out = append(out, studioWindowFrom(w, names[i], reported))
+		out = append(out, studioWindowFrom(w, studioWindowLabel(w), reported))
 	}
 	return out
 }
