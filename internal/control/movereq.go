@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/looptender/looptender/internal/lock"
@@ -75,6 +76,12 @@ func readMove(path string) (*MoveRequest, error) {
 	}
 	if !info.Mode().IsRegular() {
 		return nil, errors.New(MoveFileName + " is not a regular file")
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		return nil, errors.New(MoveFileName + " is readable or writable by others")
+	}
+	if !ownedByUser(info) {
+		return nil, errors.New(MoveFileName + " is not owned by this user")
 	}
 	f, err := os.Open(path)
 	if err != nil {

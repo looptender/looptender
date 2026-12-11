@@ -3,6 +3,8 @@ package control
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -62,6 +64,25 @@ func TestMoveRequestRefusesBadRecords(t *testing.T) {
 			}
 		})
 	}
+	t.Run("readable by others", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("no unix permission bits")
+		}
+		dir := t.TempDir()
+		path := filepath.Join(dir, MoveFileName)
+		if err := os.WriteFile(path, []byte(`{"id":"m","route":"r","from":"primary","requestedAt":"2026-12-11T09:00:00Z"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, 0o640); err != nil {
+			t.Fatal(err)
+		}
+		if m, err := TakeMove(dir); m != nil || err == nil || !strings.Contains(err.Error(), "by others") {
+			t.Fatalf("take = %+v, %v", m, err)
+		}
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("a rejected request must be removed by take: %v", err)
+		}
+	})
 	t.Run("symlink", func(t *testing.T) {
 		dir := t.TempDir()
 		target := filepath.Join(t.TempDir(), "elsewhere.json")
