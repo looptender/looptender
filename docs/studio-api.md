@@ -237,10 +237,14 @@ Rules:
   `exhausted`, `stable`, `not_enough_readings` or `unavailable`; with
   `projected`, `percentPerHour` is the rate from recent readings, `exhaustsAt`
   when the window runs out at that rate, and `beforeReset` whether that comes
-  before `resetsAt`. When an account reports duplicate window names (such as
-  Antigravity's per-model buckets), Studio selects the most constrained active
-  window per kind (preferring non-ended windows, higher `usedPercent`, and
-  earlier `resetsAt`) and labels up to two buckets `primary` and `secondary`.
+  before `resetsAt`. A window's `name` says what it is, in title case:
+  `5h`, `Week`, `Month`, or a model family and kind such as `Gemini 5h`,
+  `Other week` (Antigravity's third-party models) or `Opus week`. A provider's
+  own name is used, title-cased, only for a window that is none of these.
+  Families are never merged: when two windows would get the same name, the
+  most constrained one is kept (preferring non-ended windows, higher
+  `usedPercent`, then earlier `resetsAt`). Windows are listed tightest first,
+  by the same order.
   `loops` names the loops that use the account and `warning` is set when
   several share a window that is running out. A loop names its `account`
   (absent when unknown; when an active, non-archived loop has no explicit
