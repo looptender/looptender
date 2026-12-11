@@ -143,7 +143,7 @@ func antigravityStandIn() {
 				os.Exit(0)
 			case "exit-early":
 				os.Exit(3)
-			case "permission", "permission-hang":
+			case "permission", "permission-hang", "permission-error":
 				send(map[string]any{"id": 7, "method": "session/request_permission", "params": map[string]any{
 					"sessionId": session, "toolCall": map[string]any{"toolCallId": "fictional-tool-1"},
 					"options": []map[string]string{{"optionId": "allow", "name": "Allow once", "kind": "allow_once"}, {"optionId": "reject", "name": "Reject", "kind": "reject_once"}}}})
@@ -165,7 +165,13 @@ func antigravityStandIn() {
 					}
 				}
 				note(map[string]any{"event": "permission-reply", "result": replied})
-				send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": "cancelled"}})
+				if mode == "permission-error" {
+					send(map[string]any{"id": f.ID, "error": map[string]any{"code": -32603, "message": "fictional quota exhausted"}})
+				} else {
+					send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": "cancelled"}})
+				}
+			case "max_tokens", "max_turn_requests", "cancelled":
+				send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": mode}})
 			case "refusal":
 				send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": "refusal"}})
 			case "prompt-error":

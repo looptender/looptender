@@ -46,6 +46,8 @@ func TestAntigravityRouteListsNeedAModelAndTimingStaysOff(t *testing.T) {
 		{"fallbacks", "  fallbacks: fallbacks.yaml\n", "antigravity.model is required when an Antigravity loop has fallbacks"},
 		{"switch_back", "  switch_back:\n    enabled: true\n", "antigravity.model is required when an Antigravity loop has fallbacks"},
 		{"timing", "  timing:\n    enabled: true\n", "loop.timing is not supported for Antigravity loops"},
+		{"model of no family", "  fallbacks: fallbacks.yaml\n  antigravity_model: example-orchestrator\n", "has no known quota family"},
+		{"switch_back with a command probe", "  antigravity_model: gemini-4-carbon\n  switch_back:\n    enabled: true\n  probe:\n    kind: command\n    command: [example-probe]\n", "loop.probe.kind must be antigravity for an Antigravity primary"},
 		{"missing workdir", "", "antigravity.workdir is required"},
 	}
 	for _, tc := range cases {
@@ -55,7 +57,13 @@ func TestAntigravityRouteListsNeedAModelAndTimingStaysOff(t *testing.T) {
 			if tc.name == "missing workdir" {
 				workdir = ""
 			}
-			body := "version: 1\nloop:\n  name: example\n  state_dir: state\n  adapter: antigravity\n  antigravity:\n" + workdir + "    cli: agy\n" + tc.extra + "  prompt: Fictional task.\n"
+			extra, model, _ := strings.Cut(tc.extra, "  antigravity_model: ")
+			if model != "" {
+				m, rest, _ := strings.Cut(model, "\n")
+				workdir += "    model: " + m + "\n"
+				extra += rest
+			}
+			body := "version: 1\nloop:\n  name: example\n  state_dir: state\n  adapter: antigravity\n  antigravity:\n" + workdir + "    cli: agy\n" + extra + "  prompt: Fictional task.\n"
 			p := filepath.Join(root, "loop.yaml")
 			if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
 				t.Fatal(err)
@@ -125,6 +133,9 @@ func TestAntigravityCandidates(t *testing.T) {
 		"with a model":    "    antigravity: {workdir: /example/project, model: gemini-4-carbon}\n|",
 		"without a model": "    antigravity: {workdir: /example/project}\n|antigravity.model is required for an Antigravity candidate",
 		"opus":            "    antigravity: {workdir: /example/project, model: claude-opus-5-5}\n|Opus is not used on Antigravity",
+		"no family":       "    antigravity: {workdir: /example/project, model: example-orchestrator}\n|has no known quota family",
+		"command probe":   "    antigravity: {workdir: /example/project, model: gemini-4-carbon}\n    probe: {kind: command, command: [example-probe]}\n|probe.kind must be antigravity for an Antigravity candidate",
+		"claude probe":    "    antigravity: {workdir: /example/project, model: gemini-4-carbon}\n    probe: {kind: claude}\n|probe.kind must be antigravity for an Antigravity candidate",
 	} {
 		t.Run(name, func(t *testing.T) {
 			candidate, want, _ := strings.Cut(tc, "|")

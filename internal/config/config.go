@@ -928,8 +928,16 @@ func (c *Config) Validate() error {
 	if l.Adapter == "cursor" && (l.HasRouteList() || l.SwitchBack.Enabled) {
 		add("Grok Build (formerly Cursor) currently supports standalone primary loops only; fallbacks and switch-back are unverified")
 	}
-	if l.Adapter == "antigravity" && l.Antigravity != nil && (l.HasRouteList() || l.SwitchBack.Enabled) && l.Antigravity.Model == "" {
-		add("antigravity.model is required when an Antigravity loop has fallbacks or switch-back: the model's quota family decides when the route is spent")
+	if l.Adapter == "antigravity" && l.Antigravity != nil && (l.HasRouteList() || l.SwitchBack.Enabled) {
+		switch {
+		case l.Antigravity.Model == "":
+			add("antigravity.model is required when an Antigravity loop has fallbacks or switch-back: the model's quota family decides when the route is spent")
+		case AntigravityModelFamily(l.Antigravity.Model) == "":
+			add("antigravity.model %q has no known quota family (gemini-, claude- or gpt-), so the antigravity probe can never pass for it", l.Antigravity.Model)
+		}
+		if l.SwitchBack.Enabled && l.Probe.Kind != "antigravity" {
+			add("loop.probe.kind must be antigravity for an Antigravity primary: only that probe checks its login, model and quota")
+		}
 	}
 	if ObservedOnly(l.Adapter) {
 		if l.HasRouteList() || l.SwitchBack.Enabled {

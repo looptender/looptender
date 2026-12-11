@@ -759,6 +759,8 @@ The re-prompt decision is now carried out with `bb thread retry <thread> --json`
 
 A fallback can pass its exact probe and still not take the loop: its adapter cannot be built, its model cannot be applied, or the brief send fails or is unsupported. The same can happen to the primary on switch-back. v0.2.0 counts those rejections so the same target is not probed and sent to on every check.
 
+A send whose outcome is unknown is not a rejection. When an adapter reports that it launched the agent and could not confirm the start (an Antigravity worker whose start record could not be written, for example), the brief may be running there. The loop holds for a person on that check, tries no other fallback, and retries nothing; the hold names the target and says how to continue on it with `retarget` or stay with `resume`. The same applies to switch-back.
+
 **Handoff.** Each fallback has its own count and spacing within one error episode:
 
 - After a rejection, that fallback is skipped until `errors.backoff` has passed. Skipped means not probed and not sent to.

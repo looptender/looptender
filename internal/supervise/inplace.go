@@ -1,6 +1,7 @@
 package supervise
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/looptender/looptender/internal/adapter"
@@ -28,7 +29,10 @@ func setsModel(a config.Agent) bool {
 	return a.Adapter == "bb" && a.BB != nil && (a.BB.Model != "" || a.BB.Reasoning != "")
 }
 
-func (t *tick) unsentBrief(from, to config.Agent, switched, onRoute bool) decide.UnsentHold {
+func (t *tick) unsentBrief(from, to config.Agent, switched, onRoute bool, err error) decide.UnsentHold {
+	if errors.Is(err, adapter.ErrSendUnconfirmed) {
+		return decide.UnsentUnknown
+	}
 	if to.Adapter != "bb" || to.BB == nil || to.BB.Thread == "" {
 		return decide.UnsentNoHold
 	}
@@ -53,6 +57,10 @@ func (t *tick) inPlaceHoldReason() string {
 	remedy := fmt.Sprintf("Nothing is retried. Check the thread in BB: to continue on %s, run `looptender retarget %s` and then `looptender resume`; to stay on %s, set the thread's model back in BB and run `looptender resume`",
 		t.inPlaceHold, t.inPlaceHold, t.st.Target())
 	switch t.inPlaceUnsent {
+	case decide.UnsentUnknown:
+		return fmt.Sprintf("The brief to %s may have started there: its agent was launched and the start could not be confirmed. Nothing is retried and no other route is tried. "+
+			"Check %s's target directory: to continue on %s, run `looptender retarget %s` and then `looptender resume`; otherwise stop that turn and run `looptender resume`, and the loop stays on %s",
+			t.inPlaceHold, t.inPlaceHold, t.inPlaceHold, t.inPlaceHold, t.st.Target())
 	case decide.UnsentSwitched:
 		return fmt.Sprintf("looptender switched the thread of %s to its model and reasoning level, and the brief to %s could not be sent, so that thread now runs %s's model while the loop stays on %s. ",
 			t.inPlaceHold, t.inPlaceHold, t.inPlaceHold, t.st.Target()) + remedy
