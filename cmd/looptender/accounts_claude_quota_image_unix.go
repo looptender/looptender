@@ -256,6 +256,9 @@ func accountClaudeDigest(ctx context.Context, f *os.File) (string, error) {
 }
 
 func accountClaudePrivateRoot(root string) error {
+	if err := os.MkdirAll(filepath.Dir(root), 0700); err != nil {
+		return err
+	}
 	if err := os.Mkdir(root, 0700); err != nil && !errors.Is(err, os.ErrExist) {
 		return err
 	}

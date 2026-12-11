@@ -281,3 +281,25 @@ func TestClaudeReadRefusesAKeptCopyWithTheWrongMode(t *testing.T) {
 		t.Fatal("a writable kept copy was kept")
 	}
 }
+
+func TestClaudeCopyDirectoryAvoidsTheSharedTemporaryDirectory(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("TMPDIR", "")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
+	root := accountClaudeImageRoot()
+	if !strings.HasPrefix(root, home+string(filepath.Separator)) {
+		t.Fatalf("without TMPDIR the copies go to %q, not the user's cache", root)
+	}
+	if err := accountClaudePrivateRoot(root); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(root); err != nil || info.Mode().Perm() != 0700 {
+		t.Fatalf("root %v %v", info, err)
+	}
+	private := t.TempDir()
+	t.Setenv("TMPDIR", private)
+	if got := accountClaudeImageRoot(); filepath.Dir(got) != private {
+		t.Fatalf("with TMPDIR the copies go to %q", got)
+	}
+}

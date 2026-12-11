@@ -978,8 +978,10 @@ launcher where one applies (see [following the Claude Code launcher](#following-
 The resolved file is opened nonblocking without following a final symlink,
 checked to be a regular file, hashed (SHA-256) through that open handle, and copied
 through it into a private directory named by that hash (mode 0700, the copy 0500),
-inside a per-user directory under the temporary directory that must be a real
-directory owned by the user with mode 0700. `/usr/bin/codesign --verify --strict`
+inside a per-user directory that must be a real directory owned by the user with mode
+0700. It is under `TMPDIR` when that is set (on macOS a per-user directory), and
+otherwise under the user's cache directory, never a shared `/tmp`, where another user
+could take the name first and block reads. `/usr/bin/codesign --verify --strict`
 then checks that copy against the requirement `anchor apple generic`, a
 Developer ID certificate chain, leaf organizational unit `Q6L2SF6YDW` and
 identifier `com.anthropic.claude-code`, and `codesign --display` must report that

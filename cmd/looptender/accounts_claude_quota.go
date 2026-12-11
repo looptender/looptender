@@ -39,7 +39,14 @@ var accountClaudeQuotaArgs = []string{
 }
 
 func accountClaudeImageRoot() string {
-	return filepath.Join(os.TempDir(), "looptender-claude-usage-"+strconv.Itoa(os.Getuid()))
+	name := "looptender-claude-usage-" + strconv.Itoa(os.Getuid())
+	if dir := os.Getenv("TMPDIR"); filepath.IsAbs(dir) {
+		return filepath.Join(dir, name)
+	}
+	if dir, err := os.UserCacheDir(); err == nil && filepath.IsAbs(dir) {
+		return filepath.Join(dir, name)
+	}
+	return filepath.Join(os.TempDir(), name)
 }
 
 func accountQuotaExecutionEnvironment(e accounts.Entry, env []string) []string {
