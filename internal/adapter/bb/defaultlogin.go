@@ -45,6 +45,7 @@ type DefaultLoginProbe struct {
 	failed   map[string]bool
 	global   []string
 	host     string
+	folders  map[string]string
 }
 
 func NewDefaultLoginProbe(cli string) *DefaultLoginProbe {
@@ -94,6 +95,7 @@ func (p *DefaultLoginProbe) Thread(ctx context.Context, thread string) ([]string
 		} `json:"thread"`
 		Environment *struct {
 			HostID string `json:"hostId"`
+			Path   string `json:"path"`
 		} `json:"environment"`
 	}
 	if err := p.runJSON(ctx, &show, "thread", "show", thread, "--json"); err != nil {
@@ -105,6 +107,13 @@ func (p *DefaultLoginProbe) Thread(ctx context.Context, thread string) ([]string
 	if show.Environment == nil || show.Environment.HostID != p.host {
 		return nil, errors.New("the thread does not run on this machine")
 	}
+	if !filepath.IsAbs(show.Environment.Path) {
+		return nil, errors.New("bb did not name the thread's folder")
+	}
+	if p.folders == nil {
+		p.folders = map[string]string{}
+	}
+	p.folders[thread] = filepath.Clean(show.Environment.Path)
 	project := show.Thread.ProjectID
 	if p.failed[project] {
 		return nil, errors.New("the project's variables could not be read")
@@ -120,6 +129,10 @@ func (p *DefaultLoginProbe) Thread(ctx context.Context, thread string) ([]string
 		p.projects[project] = names
 	}
 	return mergeNames(p.global, names), nil
+}
+
+func (p *DefaultLoginProbe) ThreadFolder(thread string) string {
+	return p.folders[thread]
 }
 
 func mergeNames(a, b []string) []string {

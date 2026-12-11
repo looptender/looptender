@@ -536,11 +536,17 @@ says what it shows, with how old it is:
   observations.
   - **Settings that choose a login make the account unknown.** When BB's machine
     variables (`bb machine env list`, for every project or for the thread's project)
-    name any of `CLAUDE_SECURESTORAGE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`,
-    `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` for a Claude thread, or
-    `CODEX_API_KEY` or `OPENAI_API_KEY` for a Codex thread, the loop reads "unknown",
+    name any variable from the login-related families above, the loop reads "unknown",
     even with a record: a recorded directory does not win over a setting that chooses
-    the login another way. BB shows names, not values.
+    the login another way. BB shows names, not values. The project folder BB gives the
+    thread (`bb thread show`), and each folder above it, are read the same way: Claude
+    Code's `.claude/settings.json` and `settings.local.json` and Codex's
+    `.codex/config.toml` (its `model_provider`, `model_providers`, `profile`,
+    `preferred_auth_method`, `forced_login_method`, `forced_chatgpt_workspace_id`,
+    `chatgpt_base_url` and `cli_auth_credentials_store` keys, by name only). So are the
+    account's own settings: `settings.json` in its Claude Code directory and the managed
+    settings file, or `config.toml` in its Codex directory. Any of these, or a file that
+    cannot be read, reads "unknown".
   - **A record that disagrees with BB's settings is unknown.** A record of the default
     login while BB's settings now name `CLAUDE_CONFIG_DIR` (or `CODEX_HOME`), or a
     record of a named directory while they name none, reads "unknown": BB's threads
@@ -570,8 +576,8 @@ says what it shows, with how old it is:
   start, or after a quiet spell, reads "unknown". Settings changed in BB since the last
   read are not seen until the next one.
 
-  Gaps remain. A variable set in the environment BB itself was started from is not in
-  these settings, so starting BB from a shell that sets one makes this placement wrong.
+  Gaps remain. The environment BB itself was started from cannot be read, so a login
+  variable set in the shell that started BB is not seen and the placement can be wrong.
   A plugin that adds variables through a helper of another name, or from code outside
   its folder, is not found. A supervisor started from another thread records nothing for
   the loop (above), so such a loop depends on its own thread's note or on these

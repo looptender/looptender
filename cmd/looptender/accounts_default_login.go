@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"path/filepath"
 	"sync"
 	"time"
 
+	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/accountuse"
 	bbadapter "github.com/looptender/looptender/internal/adapter/bb"
 	"github.com/looptender/looptender/internal/config"
@@ -24,6 +26,7 @@ type bbThreadRef struct {
 type bbSettingsProbe interface {
 	Machine(ctx context.Context) error
 	Thread(ctx context.Context, thread string) ([]string, error)
+	ThreadFolder(thread string) string
 }
 
 var newBBSettingsProbe = func(cli string) bbSettingsProbe { return bbadapter.NewDefaultLoginProbe(cli) }
@@ -33,6 +36,7 @@ var bbLoginSettings = bbLoginSettingsFromBB
 type bbThreadSettings struct {
 	readable bool
 	names    []string
+	folder   string
 }
 
 type bbSettingsSnapshot struct {
@@ -94,7 +98,7 @@ func bbLoginSettingsFromBB(refs []bbThreadRef, now time.Time, wait bool) map[str
 			out[t] = accountuse.BBSettings{At: now}
 			continue
 		}
-		out[t] = accountuse.BBSettings{At: snap.at, Readable: got.readable, Names: got.names}
+		out[t] = accountuse.BBSettings{At: snap.at, Readable: got.readable, Names: got.names, Folder: got.folder}
 	}
 	return out
 }
@@ -123,7 +127,7 @@ func readBBSettings(cli string, threads []string, now time.Time) *bbSettingsSnap
 			continue
 		}
 		names, err := p.Thread(ctx, t)
-		snap.threads[t] = bbThreadSettings{readable: err == nil, names: names}
+		snap.threads[t] = bbThreadSettings{readable: err == nil, names: names, folder: p.ThreadFolder(t)}
 	}
 	return snap
 }
@@ -155,7 +159,25 @@ func applyBBSettings(obs []accountuse.LoopObservation, refs map[int]bbThreadRef,
 	found := bbLoginSettings(list, now, wait)
 	for i, r := range refs {
 		if bs, ok := found[r.Thread]; ok {
+			bs.Setting = bbProjectLoginSetting(obs[i].ActiveProvider, bs)
 			obs[i].BBSettings = &bs
 		}
 	}
+}
+
+func bbProjectLoginSetting(provider string, bs accountuse.BBSettings) string {
+	if !bs.Readable {
+		return ""
+	}
+	if !filepath.IsAbs(bs.Folder) {
+		return "the thread's folder is unknown"
+	}
+	dirs := accounts.ProjectDirectories(bs.Folder)
+	switch provider {
+	case "claude-code":
+		return accounts.ClaudeSettingsSelector(accounts.ClaudeSettingsPaths("", dirs...))
+	case "codex":
+		return accounts.CodexConfigSelector(accounts.CodexConfigPaths("", dirs...))
+	}
+	return ""
 }

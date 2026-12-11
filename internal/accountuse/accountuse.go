@@ -81,6 +81,8 @@ type BBSettings struct {
 	At       time.Time
 	Readable bool
 	Names    []string
+	Folder   string
+	Setting  string
 }
 
 func (b *BBSettings) names(names ...string) bool {
@@ -366,6 +368,9 @@ func placeLoop[G comparable](lo LoopObservation, catalog accounts.File, groupByE
 	if accounts.LoginSelector(lo.ActiveProvider, bs.Names) != "" {
 		return loopPlacement[G]{unknownReason: "bb_login_variable"}
 	}
+	if bs.Setting != "" {
+		return loopPlacement[G]{unknownReason: "login_setting"}
+	}
 	pl := placeRecorded(lo, catalog, groupByEntryID, now)
 	if pl.unknownReason != "" || pl.use.ObservedSource == SourceBBEnvironment || pl.entry == "" {
 		return pl
@@ -499,6 +504,9 @@ func placeOnDefaultLogin[G comparable](lo LoopObservation, catalog accounts.File
 	g, found := groupByEntryID[firstOr(matches)]
 	if len(matches) == 0 || !found {
 		return loopPlacement[G]{unknownReason: "no_entry", observedAt: &at, observedSource: SourceBBEnvironment}
+	}
+	if lo.EntryLoginSettings[matches[0]] != "" {
+		return loopPlacement[G]{unknownReason: "login_setting", observedAt: &at, observedSource: SourceBBEnvironment}
 	}
 	return loopPlacement[G]{
 		group: g,

@@ -62,7 +62,7 @@ func cleanBB() *fakeBB {
 			{"id":"own-plugin","enabled":true,"rootDir":"/example/plugins/own"},
 			{"id":"proxy","enabled":false,"rootDir":"/example/plugins/proxy"}
 		]}`,
-		thread: `{"thread":{"id":"thr_example","projectId":"proj_example"},"environment":{"hostId":"host_example"}}`,
+		thread: `{"thread":{"id":"thr_example","projectId":"proj_example"},"environment":{"hostId":"host_example","path":"/example/projects/example"}}`,
 		pluginTree: map[string]fstest.MapFS{
 			"/example/plugins/provider-codex": {"dist/server.js": {Data: []byte("bb.providers.register()")}},
 			"/example/plugins/own": {
@@ -157,6 +157,9 @@ func TestBBSettingsUnverifiable(t *testing.T) {
 		{name: "the machine list fails", change: func(f *fakeBB) { f.failOn = "machine list" }},
 		{name: "the thread runs on another machine", thread: true, change: func(f *fakeBB) {
 			f.thread = `{"thread":{"id":"thr_example","projectId":"proj_example"},"environment":{"hostId":"host_other"}}`
+		}},
+		{name: "the thread has no folder", thread: true, change: func(f *fakeBB) {
+			f.thread = `{"thread":{"id":"thr_example","projectId":"proj_example"},"environment":{"hostId":"host_example","path":""}}`
 		}},
 		{name: "the thread has no environment", thread: true, change: func(f *fakeBB) {
 			f.thread = `{"thread":{"id":"thr_example","projectId":"proj_example"},"environment":null}`

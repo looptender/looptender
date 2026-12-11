@@ -53,7 +53,7 @@ func TestAccountsUsePlacesUnrecordedBBThreadsOnTheDefaultLogin(t *testing.T) {
 	prev := bbLoginSettings
 	bbLoginSettings = func(refs []bbThreadRef, _ time.Time, _ bool) map[string]accountuse.BBSettings {
 		asked = append(asked, refs...)
-		return map[string]accountuse.BBSettings{"thr_example_loop-bare": {At: read, Readable: true}}
+		return map[string]accountuse.BBSettings{"thr_example_loop-bare": {At: read, Readable: true, Folder: workdir}}
 	}
 	t.Cleanup(func() { bbLoginSettings = prev })
 
@@ -99,12 +99,13 @@ func TestDockAsksBBOnlyWhenAllowedAndNeverWaits(t *testing.T) {
 		{Name: "loop-codex", Chain: dockChain{Entries: []dockChainEntry{entry("thr_example_codex", nil)}}},
 		{Name: "loop-stale", Chain: dockChain{Entries: []dockChainEntry{entry("thr_example_stale", &observedAccount{State: observedUnknown, Reason: "stale"})}}},
 	}}
+	folder := t.TempDir()
 	var asked []bbThreadRef
 	waited := false
 	prev := bbLoginSettings
 	bbLoginSettings = func(refs []bbThreadRef, _ time.Time, wait bool) map[string]accountuse.BBSettings {
 		asked, waited = append(asked, refs...), wait
-		return map[string]accountuse.BBSettings{"thr_example_codex": {At: now.Add(-time.Minute), Readable: true}}
+		return map[string]accountuse.BBSettings{"thr_example_codex": {At: now.Add(-time.Minute), Readable: true, Folder: folder}}
 	}
 	t.Cleanup(func() { bbLoginSettings = prev })
 	if uses := buildDockAccountUse(r, catalog, nil, nil, nil, nil, false, now); len(asked) != 0 || len(uses) != 1 || len(uses[0].Loops) != 0 {
@@ -123,6 +124,7 @@ func TestDockAsksBBOnlyWhenAllowedAndNeverWaits(t *testing.T) {
 }
 
 type countingProbe struct {
+	folder           string
 	machine, threads int
 	fail             map[string]bool
 	names            map[string][]string
@@ -135,6 +137,13 @@ func (p *countingProbe) Thread(_ context.Context, thread string) ([]string, erro
 		return nil, errors.New("example failure")
 	}
 	return p.names[thread], nil
+}
+
+func (p *countingProbe) ThreadFolder(thread string) string {
+	if p.fail[thread] {
+		return ""
+	}
+	return p.folder
 }
 
 func TestBBSettingsCacheWaitsOnlyWhenAsked(t *testing.T) {
@@ -187,5 +196,45 @@ func waitForBBSettingsRead(t *testing.T, at time.Time) {
 			t.Fatal("the background read did not finish")
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestBBProjectSettingsThatChooseALoginAreFound(t *testing.T) {
+	ClaudeManaged := accounts.ClaudeManagedSettings
+	accounts.ClaudeManagedSettings = func() []string { return nil }
+	t.Cleanup(func() { accounts.ClaudeManagedSettings = ClaudeManaged })
+	write := func(dir, name, body string) {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plain := t.TempDir()
+	write(plain, ".claude/settings.json", `{"model":"example"}`)
+	write(plain, ".codex/config.toml", "model = \"example\"\n")
+	claude := t.TempDir()
+	write(claude, ".claude/settings.local.json", `{"apiKeyHelper":"/example/helper"}`)
+	parent := t.TempDir()
+	write(parent, ".codex/config.toml", "model_provider = \"example\"\n")
+	child := filepath.Join(parent, "worktree")
+	if err := os.MkdirAll(child, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, provider, folder string
+		found                  bool
+	}{
+		{"plain Claude project", "claude-code", plain, false},
+		{"plain Codex project", "codex", plain, false},
+		{"a Claude key helper in the project", "claude-code", claude, true},
+		{"a Codex provider in a folder above", "codex", child, true},
+		{"no folder", "claude-code", "", true},
+	} {
+		got := bbProjectLoginSetting(c.provider, accountuse.BBSettings{Readable: true, Folder: c.folder})
+		if (got != "") != c.found {
+			t.Errorf("%s: %q", c.name, got)
+		}
 	}
 }

@@ -318,6 +318,22 @@ func TestLoopPlacementStatedObservedAndUnknownTable(t *testing.T) {
 			wantBasis:  BasisObserved,
 		},
 		{
+			name:       "project settings that can choose the login make a BB thread unknown",
+			cat:        catDefault,
+			lo:         LoopObservation{Loop: "l33", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true, Setting: "apiKeyHelper in settings.json"}},
+			wantPlaced: "",
+			wantBasis:  BasisUnknown,
+			wantReason: "login_setting",
+		},
+		{
+			name:       "the default login's own settings that can choose the login make it unknown",
+			cat:        catDefault,
+			lo:         LoopObservation{Loop: "l34", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true}, EntryLoginSettings: map[string]string{eDefault.ID: "forceLoginMethod in settings.json"}},
+			wantPlaced: "",
+			wantBasis:  BasisUnknown,
+			wantReason: "login_setting",
+		},
+		{
 			name:       "a BB Codex thread with no directory variable is on the default login",
 			cat:        catCodex,
 			lo:         LoopObservation{Loop: "l11", ActiveProvider: "codex", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true}},

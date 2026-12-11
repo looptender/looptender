@@ -306,6 +306,7 @@ func buildDockAccountUse(r dockReport, catalog *accounts.File, quotaViews map[st
 	}
 	var loopObs []accountuse.LoopObservation
 	bbRefs := map[int]bbThreadRef{}
+	loginSettings := entryLoginSettings(*catalog, userHomeDir())
 	for _, l := range r.Loops {
 		if l.Archived != nil {
 			continue
@@ -324,10 +325,11 @@ func buildDockAccountUse(r dockReport, catalog *accounts.File, quotaViews map[st
 			continue
 		}
 		lo := accountuse.LoopObservation{
-			Loop:           l.Name,
-			ActiveProvider: active.acct.provider,
-			ActiveIsBB:     active.acct.selection == "bb_thread",
-			Home:           userHomeDir(),
+			Loop:               l.Name,
+			ActiveProvider:     active.acct.provider,
+			ActiveIsBB:         active.acct.selection == "bb_thread",
+			Home:               userHomeDir(),
+			EntryLoginSettings: loginSettings,
 		}
 		if a := active.CatalogAccount; a != nil && a.Assigned == "by_you" && a.Account != "" {
 			lo.StatedAccountID = a.Account
