@@ -285,7 +285,7 @@ func (c *panelChanges) prepareStudioKeepUpdated(session, accountID, handle strin
 	c.keep(inner.Preview.Form, f)
 	inner.Preview.Action = studioActionAccountKeepUpdated
 	inner.Preview.Key = handle
-	inner.Preview.Summary = "Keep usage updated for " + entry.Label + ": free reads at least five minutes apart."
+	inner.Preview.Summary = "Poll usage for " + entry.Label + ": free reads at least five minutes apart."
 	inner.Preview.Details = inner.Preview.Lines
 	inner.Preview.Lines = []dockText{txt("Turns automatic usage reads on again for " + entry.Label + " (" + studioProviderName(entry.Provider) + "), also after they stopped after failed reads.")}
 	return inner

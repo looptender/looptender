@@ -59,7 +59,7 @@ func (c *panelChanges) prepareAccountUsageUpdates(session, id, action string) pa
 		form.quota = &s
 	}
 	c.keep(value, form)
-	title, confirm := "Keep usage updated for "+s.Entry.Label+"?", "Keep usage updated"
+	title, confirm := "Poll usage for "+s.Entry.Label+"?", "Poll usage"
 	lines := []dockText{txt("Authorizes ongoing model-free usage reads for this exact selection, at least five minutes apart, with bounded failure backoff. No confirmation is needed for each read. No login or ordinary model turn is started."), txt("Keep the macOS menu running, or a non-offline panel/dock process. The menu owns a bounded child while open or closed; it stops on menu exit, sleep or Low Power Mode. Panel polling continues with a hidden tab until process or idle shutdown. No persistent service is installed."), txt("Provider freshness may remain unknown. Selection, environment, executable or directory changes invalidate this authorization. Pause usage updates to revoke it; an already reserved read may finish.")}
 	if action == panelAccountUsageDisable {
 		title, confirm = "Pause automatic usage updates?", "Pause usage updates"
@@ -80,7 +80,7 @@ func (c *panelChanges) confirmAccountUsageUpdates(session, id, action, value str
 		return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: "The selection changed or private settings are unavailable. Nothing was enabled."}}
 	}
 	c.reader.forget()
-	text := "Keep usage updated is enabled for this selection. A running menu/panel/dock scheduler checks due work without further confirmation."
+	text := "Poll usage is enabled for this selection. A running menu/panel/dock scheduler checks due work without further confirmation."
 	if action == panelAccountUsageDisable {
 		text = "Automatic usage updates paused. Saved evidence retains its time."
 	}

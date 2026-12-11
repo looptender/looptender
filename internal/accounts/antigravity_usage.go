@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -28,6 +29,46 @@ var (
 		regexp.MustCompile(`(?m)(?:^|\s)--output-format(?:\s|$|,)`),
 	}
 )
+
+const AntigravityPreflightFor = time.Hour
+
+type antigravityPreflight struct {
+	identity string
+	at       time.Time
+}
+
+type AntigravityPreflightCache struct {
+	mu     sync.Mutex
+	passes map[string]antigravityPreflight
+}
+
+var AntigravityPreflights = &AntigravityPreflightCache{}
+
+func (c *AntigravityPreflightCache) Identity(cli string) (string, bool) {
+	return ProgramIdentity(cli)
+}
+
+func (c *AntigravityPreflightCache) Passed(cli string, identity string, now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	p, ok := c.passes[cli]
+	return ok && p.identity == identity && !now.Before(p.at) && now.Sub(p.at) < AntigravityPreflightFor
+}
+
+func (c *AntigravityPreflightCache) Pass(cli string, identity string, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.passes == nil {
+		c.passes = map[string]antigravityPreflight{}
+	}
+	c.passes[cli] = antigravityPreflight{identity: identity, at: now}
+}
+
+func (c *AntigravityPreflightCache) Forget(cli string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.passes, cli)
+}
 
 func runBoundedAntigravityCmd(ctx context.Context, cli string, args, env []string, workdir string, captureStderr bool) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, cli, args...)
@@ -70,6 +111,14 @@ func ReadAntigravityUsage(ctx context.Context, cli string, env []string, workdir
 			raw, resultErr = nil, ctx.Err()
 		}
 	}()
+	identity, known := AntigravityPreflights.Identity(cli)
+	if known && AntigravityPreflights.Passed(cli, identity, time.Now()) {
+		raw, err := runBoundedAntigravityCmd(ctx, cli, antigravityUsageArgs, env, workdir, false)
+		if err != nil {
+			AntigravityPreflights.Forget(cli)
+		}
+		return raw, err
+	}
 	verOut, err := runBoundedAntigravityCmd(ctx, cli, []string{"--version"}, env, workdir, false)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -90,7 +139,11 @@ func ReadAntigravityUsage(ctx context.Context, cli string, env []string, workdir
 	if !antigravityHelpSupported(string(helpOut)) {
 		return nil, ErrAntigravityUnverifiedCLI
 	}
-	return runBoundedAntigravityCmd(ctx, cli, antigravityUsageArgs, env, workdir, false)
+	raw, err = runBoundedAntigravityCmd(ctx, cli, antigravityUsageArgs, env, workdir, false)
+	if after, same := AntigravityPreflights.Identity(cli); err == nil && known && same && after == identity {
+		AntigravityPreflights.Pass(cli, identity, time.Now())
+	}
+	return raw, err
 }
 
 func ParseAntigravityUsage(raw []byte, err error) (*QuotaDetails, string) {
