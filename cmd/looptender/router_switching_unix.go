@@ -314,7 +314,7 @@ func routerSwitchingAdditionFor(ctx context.Context, routerDir, accountsDir, kin
 	case routerNeedDefaultLogin:
 		switch {
 		case !accounts.Text(label, 120) || strings.TrimSpace(label) != label || label == "":
-			return routerSwitchingAddition{}, routerAddNameRefused, "Give the account a name: plain text of at most 120 characters, with no space at either end. Nothing was changed."
+			return routerSwitchingAddition{}, routerAddNameRefused, "Give the account a name: plain text of at most 120 bytes (a letter outside English can take two to four), with no space at either end. Nothing was changed."
 		case !accountConnectLabelAvailable(cat, label):
 			return routerSwitchingAddition{}, routerAddNameRefused, "Another account is already named " + label + ". Choose another name. Nothing was changed."
 		case len(cat.Entries) >= accounts.MaxEntries:
