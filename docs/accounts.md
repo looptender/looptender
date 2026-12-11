@@ -178,7 +178,26 @@ status command for a home, and looptender never reads the stored login. The
 [grok probe](cursor.md#the-acp-transport) checks that a login file exists there
 and completes the sign-in handshake without a model request. A conversation
 started under one `GROK_HOME` cannot be resumed under another, so moving to
-another login always starts a new conversation. BB and other cards say external or unsupported; use their own
+another login always starts a new conversation.
+
+**Catalog schema 3 (unreleased).** Adding the first Grok Build account
+directory promotes the private `accounts.json` to schema 3, and it stays at 3
+even if that entry is removed later. Only such an entry promotes it: a
+catalog without one keeps its schema, and reading a catalog never rewrites it.
+A build from before this change refuses a schema-3 catalog as a whole, so
+every account command and the panel's Accounts view fail under it, including
+`accounts remove`. That makes adding a Grok Build account directory one-way
+for older builds:
+
+- **Before adding one,** stop every older reader that shares the catalog,
+  including a running panel and daemon, keep a private copy of `accounts.json`
+  outside the checkout, upgrade them all, and restart them on the new binary.
+- **To roll back,** stop the new readers and writers, restore that copy, and
+  restart the older binaries. Anything recorded after the copy is lost. Do not
+  relabel a schema-3 file or delete the entry by hand to make an older build
+  accept it.
+
+No migration or rollback has been run for this change. BB and other cards say external or unsupported; use their own
 controls. This is not generic API authentication.
 
 **Grok Build (unreleased).** `accounts check` on a Grok Build entry finds `agent` on
