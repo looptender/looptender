@@ -152,7 +152,7 @@ func (r *Router) Clear(subscription string) int {
 	defer r.mu.Unlock()
 	n := 0
 	for _, s := range r.st.Order {
-		if s.NeedsPerson == "" || (subscription != "" && s.ID != subscription) {
+		if s.NeedsPerson != route.NeedsLogin || (subscription != "" && s.ID != subscription) {
 			continue
 		}
 		route.Observe(&r.st, r.cfg.Settings, s.ID, route.Observation{Kind: route.Cleared, At: now})

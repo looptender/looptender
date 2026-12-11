@@ -304,18 +304,24 @@ func TestStandingsNameWhyASubscriptionIsNotOffered(t *testing.T) {
 		t.Fatalf("a borrow at its limit shows %+v", s)
 	}
 
-	r.Report(front.Outcome{Client: "client-main", Conversation: "c4", Subscription: "spare", Status: 403})
 	if n := r.Clear("third"); n != 0 {
 		t.Fatalf("clearing a subscription held only by its limit cleared %d", n)
 	}
 	if n := r.Clear(""); n != 1 {
 		t.Fatalf("cleared %d", n)
 	}
-	if s := standing("spare"); s.Off != "" || s.Refused == nil || s.Refused.Status != 403 {
+	if s := standing("spare"); s.Off != "" || s.Refused == nil || s.Refused.Status != 401 {
 		t.Fatalf("after clearing: %+v", s)
 	}
 	if s := standing("third"); s.Off != "limit" {
 		t.Fatalf("clearing lifted a usage limit: %+v", s)
+	}
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c4", Subscription: "spare", Status: 403})
+	if n := r.Clear(""); n != 0 {
+		t.Fatalf("clearing lifted a restriction: %d", n)
+	}
+	if s := standing("spare"); s.Off != "restricted" || s.Refused.Status != 403 {
+		t.Fatalf("a restriction after clearing: %+v", s)
 	}
 
 	r.SetOrder([]string{"main", "third"})
