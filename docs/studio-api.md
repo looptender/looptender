@@ -1216,7 +1216,13 @@ The panel listens on `127.0.0.1` only. Reaching Studio from another device is
 off by default and served separately by `looptender studio remote` over a
 private tailnet with WebAuthn passkeys ([Studio from your phone](studio-remote.md)).
 
-`looptender panel --studio` opens a session that lands on `studio/`.
+`looptender panel` opens a session that lands on `studio/` (and
+`looptender panel --loop NAME` on `studio/?loop=KEY`); the single-use
+opening page in between is what sets the session cookie, as the security
+review requires, and it is not a redirect from the panel root.
+`looptender panel --classic` lands on the classic panel page, and
+`--account` still opens the classic page, where account sign-in lives. The
+`studio` to `studio/` redirect stays only for old links.
 `looptender panel --studio-dir DIR` still serves a directory of static files
 at the same path instead of the embedded Studio, for development and
 fixtures. Anything that can write to that directory runs its script in the
