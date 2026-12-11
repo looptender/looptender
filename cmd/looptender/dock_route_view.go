@@ -99,7 +99,7 @@ var dockReasons = map[string]string{
 	"handoff_deferred":          "a move to another route was put off for lack of time",
 	"deadline":                  "its deadline was reached",
 	"send_limit":                "its limit on messages sent was reached",
-	"git_limit":                 "no Git progress within its time limit",
+	"git_limit":                 "no progress within its time limit (Git, and lanes where they count)",
 	"stall_limit":               "no progress after repeated nudges",
 	incident.IdleHoldCause:      "idle wakes in a row changed nothing looptender watches",
 	"stall_limit_held":          "no progress after nudges held back because the turn looked hung",
