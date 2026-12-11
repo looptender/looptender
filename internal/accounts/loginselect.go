@@ -20,12 +20,15 @@ var claudeNotLogin = map[string]bool{
 	"ANTHROPIC_DEFAULT_OPUS_MODEL":   true,
 	"ANTHROPIC_DEFAULT_SONNET_MODEL": true,
 	"ANTHROPIC_DEFAULT_HAIKU_MODEL":  true,
+	"CLAUDE_CODE_MESSAGING_TOKEN":    true,
 }
 
 var codexNotLogin = map[string]bool{
 	"CODEX_SANDBOX":                  true,
 	"CODEX_SANDBOX_NETWORK_DISABLED": true,
 }
+
+var claudeLoginWords = []string{"OAUTH", "API_KEY", "KEY", "TOKEN", "AUTH", "CREDENTIAL", "ACCOUNT", "SECURE", "LOGIN", "PROFILE", "BEDROCK", "VERTEX", "FOUNDRY", "CONFIG"}
 
 func selectsLogin(provider, name string) bool {
 	n := strings.ToUpper(strings.TrimSpace(name))
@@ -34,17 +37,26 @@ func selectsLogin(provider, name string) bool {
 	}
 	switch provider {
 	case "claude-code":
-		switch {
-		case claudeNotLogin[n]:
+		if claudeNotLogin[n] {
 			return false
-		case strings.HasPrefix(n, "ANTHROPIC_"):
+		}
+		if strings.HasPrefix(n, "ANTHROPIC_") || strings.HasPrefix(n, "AWS_BEARER_TOKEN_BEDROCK") {
 			return true
-		case strings.HasPrefix(n, "CLAUDE_CODE_") && (strings.Contains(n, "OAUTH") || strings.Contains(n, "API_KEY") || strings.Contains(n, "USE_")):
+		}
+		rest, ok := strings.CutPrefix(n, "CLAUDE_CODE_")
+		if !ok {
+			rest, ok = strings.CutPrefix(n, "CLAUDE_")
+		}
+		if !ok {
+			return false
+		}
+		if strings.HasPrefix(rest, "USE_") {
 			return true
-		case strings.HasPrefix(n, "CLAUDE_") && strings.Contains(n, "CONFIG"):
-			return true
-		case strings.HasPrefix(n, "AWS_BEARER_TOKEN_BEDROCK"):
-			return true
+		}
+		for _, w := range claudeLoginWords {
+			if strings.Contains(rest, w) {
+				return true
+			}
 		}
 	case "codex":
 		if codexNotLogin[n] {
@@ -88,17 +100,20 @@ func EnvironmentNames(environ []string) []string {
 
 const maxLoginSettingsBytes = 1 << 20
 
-var claudeSettingsLoginKeys = []string{"apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "forceLoginMethod", "forceLoginOrgUUID"}
+var settingsLoginWords = []string{"auth", "key", "token", "login", "credential", "helper", "provider", "account", "profile", "base_url", "baseurl"}
 
-var codexConfigLoginKeys = map[string]bool{
-	"model_provider":              true,
-	"model_providers":             true,
-	"preferred_auth_method":       true,
-	"forced_login_method":         true,
-	"forced_chatgpt_workspace_id": true,
-	"profile":                     true,
-	"chatgpt_base_url":            true,
-	"cli_auth_credentials_store":  true,
+var claudeSettingsNotLogin = map[string]bool{
+	"includeCoAuthoredBy": true,
+}
+
+func settingsKeySelectsLogin(key string) bool {
+	k := strings.ToLower(strings.Trim(key, `"' `))
+	for _, w := range settingsLoginWords {
+		if strings.Contains(k, w) {
+			return true
+		}
+	}
+	return false
 }
 
 var ClaudeManagedSettings = claudeManagedSettings
@@ -113,15 +128,42 @@ func claudeManagedSettings() []string {
 	return []string{"/etc/claude-code/managed-settings.json"}
 }
 
+var CodexManagedConfig = codexManagedConfig
+
+func codexManagedConfig() []string {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	return []string{"/etc/codex/managed_config.toml", "/etc/codex/requirements.toml"}
+}
+
 func readLoginSettings(path string) ([]byte, bool, error) {
-	f, err := os.Open(path)
+	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, false, nil
 	}
 	if err != nil {
 		return nil, true, err
 	}
+	if info.Mode()&fs.ModeSymlink != 0 {
+		if info, err = os.Stat(path); err != nil {
+			return nil, true, err
+		}
+	}
+	if !info.Mode().IsRegular() {
+		return nil, true, errors.New("not a regular file")
+	}
+	if info.Size() > maxLoginSettingsBytes {
+		return nil, true, errors.New("too large")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, true, err
+	}
 	defer f.Close()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return nil, true, errors.New("not a regular file")
+	}
 	b, err := io.ReadAll(io.LimitReader(f, maxLoginSettingsBytes+1))
 	if err != nil {
 		return nil, true, err
@@ -145,8 +187,13 @@ func ClaudeSettingsSelector(paths []string) string {
 		if json.Unmarshal(b, &doc) != nil {
 			return "unreadable " + filepath.Base(p)
 		}
-		for _, k := range claudeSettingsLoginKeys {
-			if _, ok := doc[k]; ok {
+		keys := make([]string, 0, len(doc))
+		for k := range doc {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			if !claudeSettingsNotLogin[k] && settingsKeySelectsLogin(k) {
 				return k + " in " + filepath.Base(p)
 			}
 		}
@@ -191,33 +238,53 @@ func CodexConfigSelector(paths []string) string {
 func codexConfigLoginKey(b []byte) string {
 	sc := bufio.NewScanner(bytes.NewReader(b))
 	sc.Buffer(make([]byte, 0, 64<<10), maxLoginSettingsBytes)
+	toolTable := false
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 		if strings.HasPrefix(line, "[") {
-			header := strings.Trim(line, "[] \t")
-			for _, part := range strings.Split(header, ".") {
-				if k := strings.Trim(part, `"' `); codexConfigLoginKeys[k] {
+			parts := tomlKeyParts(strings.Trim(line, "[] \t"))
+			toolTable = len(parts) > 0 && parts[0] == "mcp_servers"
+			if toolTable {
+				continue
+			}
+			for _, k := range parts {
+				if settingsKeySelectsLogin(k) {
 					return k
 				}
 			}
 			continue
 		}
 		key, _, ok := strings.Cut(line, "=")
-		if !ok {
+		if !ok || toolTable {
 			continue
 		}
-		parts := strings.Split(strings.TrimSpace(key), ".")
-		if k := strings.Trim(parts[len(parts)-1], `"' `); codexConfigLoginKeys[k] {
-			return k
+		parts := tomlKeyParts(key)
+		if len(parts) > 0 && parts[0] == "mcp_servers" {
+			continue
+		}
+		for _, k := range parts {
+			if settingsKeySelectsLogin(k) {
+				return k
+			}
 		}
 	}
 	if sc.Err() != nil {
 		return "unreadable"
 	}
 	return ""
+}
+
+func tomlKeyParts(key string) []string {
+	var out []string
+	for _, part := range strings.Split(strings.TrimSpace(key), ".") {
+		if k := strings.Trim(part, `"' `); k != "" {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 func ClaudeSettingsPaths(configDir string, projectDirs ...string) []string {
@@ -243,7 +310,7 @@ func CodexConfigPaths(codexHome string, projectDirs ...string) []string {
 			out = append(out, filepath.Join(d, ".codex", "config.toml"))
 		}
 	}
-	return out
+	return append(out, CodexManagedConfig()...)
 }
 
 func ProjectDirectories(dir string) []string {

@@ -50,6 +50,7 @@ type SubscriptionStatus struct {
 	ServedAt time.Time `json:"servedAt,omitzero"`
 	Room     string    `json:"room,omitempty"`
 	Model    bool      `json:"modelDependent,omitempty"`
+	Held     bool      `json:"loginHeld,omitempty"`
 }
 
 type Window struct {

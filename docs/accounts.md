@@ -497,25 +497,33 @@ says what it shows, with how old it is:
   A supervisor run as a service has BB's thread variables cleared, so it records
   nothing; `route-account note` from the thread does.
 - **Anything else that can choose the login records nothing.** A directory says which
-  login Claude Code uses only when nothing else chooses one, so the check fails closed:
-  any variable in the thread's environment from a login-related family reads as a
-  choice, except a short list known not to affect login (the model names). For Claude
-  Code the families are `ANTHROPIC_*`, `CLAUDE_CODE_*` names with `OAUTH`, `API_KEY` or
-  `USE_` (which covers the Bedrock, Vertex and Foundry selectors), `CLAUDE_*CONFIG*`
-  other than `CLAUDE_CONFIG_DIR`, and `AWS_BEARER_TOKEN_BEDROCK`; for Codex,
-  `OPENAI_*` and `CODEX_*` other than `CODEX_HOME`. Claude Code's settings files are
-  read too, for key names only: `settings.json` and `settings.local.json` in the
+  login Claude Code uses only when nothing else chooses one, so the check fails closed,
+  by parts of names rather than a fixed list. For Claude Code, any `ANTHROPIC_*`
+  variable (except the model names) and `AWS_BEARER_TOKEN_BEDROCK` reads as a choice, and
+  so does any `CLAUDE_*` or `CLAUDE_CODE_*` variable whose name after the prefix
+  contains `OAUTH`, `API_KEY`, `KEY`, `TOKEN`, `AUTH`, `CREDENTIAL`, `ACCOUNT`,
+  `SECURE`, `LOGIN`, `PROFILE`, `BEDROCK`, `VERTEX`, `FOUNDRY` or `CONFIG`, or starts
+  with `USE_`. `CLAUDE_CONFIG_DIR` itself is the directory, and
+  `CLAUDE_CODE_MESSAGING_TOKEN`, which a Claude Code session's harness sets for its own
+  messages, is not a login. For Codex, any `OPENAI_*` or `CODEX_*` variable other than
+  `CODEX_HOME` and the sandbox markers reads as a choice. Claude Code's settings files
+  are read too, for key names only: `settings.json` and `settings.local.json` in the
   directory in use and in the thread's working directory and each folder above it
-  (under `.claude`), and the managed settings file. An `apiKeyHelper`,
-  `awsAuthRefresh`, `awsCredentialExport`, `forceLoginMethod` or `forceLoginOrgUUID`
-  key, an `env` key from those families or `CLAUDE_CONFIG_DIR`, or a file that cannot
-  be read, records nothing, and `route-account note` names what it found. Values are
-  never read or shown.
+  (under `.claude`), and the managed settings file. A top-level key whose name contains
+  `auth`, `key`, `token`, `login`, `credential`, `helper`, `provider`, `account`,
+  `profile` or `base_url` (except `includeCoAuthoredBy`, a commit setting), an `env` key
+  that reads as a choice or `CLAUDE_CONFIG_DIR`, or a file that cannot be read, records
+  nothing (a settings path that is not a regular file, or a link to one, counts as
+  unreadable and is never opened, so a pipe or device there cannot stall a check), and `route-account note` names what it found. Values are never read or
+  shown.
 
   When a record is read, the settings of the account it matches are checked again
   (Claude Code's `settings.json` in that account's directory and the managed file;
-  Codex's `config.toml`), so a setting added since the record makes the loop
-  "unknown". The project's own settings are checked only when the record is made.
+  Codex's `config.toml` in its directory and the system files
+  `/etc/codex/managed_config.toml` and `/etc/codex/requirements.toml`, by the same key
+  names), so a setting added since the record makes the loop "unknown". The project's
+  own settings are checked only when the record is made. Claude Code's macOS
+  managed-preferences profile is not read, so a login chosen there is not seen.
 - **Only from that provider's own thread.** An observation is recorded only where the
   environment is a BB thread (`BB_THREAD_ID`) running Claude Code (`CLAUDECODE`).
   Nothing is inferred for another provider from it. **Codex threads record nothing** (no

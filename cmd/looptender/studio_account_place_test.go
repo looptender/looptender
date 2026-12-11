@@ -28,6 +28,17 @@ func TestStudioPlaceAccounts(t *testing.T) {
 		}
 		return v
 	}
+	heldRouter := func(next string, held []string, rooms map[string]string, order ...string) *studioRouterView {
+		v := openRouter(next, order...)
+		v.held = map[string]bool{}
+		for _, h := range held {
+			v.held[h] = true
+		}
+		for h, r := range rooms {
+			v.rooms[h] = r
+		}
+		return v
+	}
 	modelRow := func(id string, used float64) studioAccount {
 		a := row(id, "claude-code", 10)
 		a.Windows = append(a.Windows, studioWindow{Name: "Weekly (example model)", Kind: "other", UsedPercent: pct(used)})
@@ -126,6 +137,14 @@ func TestStudioPlaceAccounts(t *testing.T) {
 			switching: &studioSwitching{On: true, serving: "c3", servingAt: now.Add(-time.Minute), router: openRouter("c2", "c1", "c2", "c3")},
 			want:      []want{{provider: "claude-code", inUse: []string{"c1", "c3"}, basis: "loops_and_router", router: "c3", next: "c2", state: "account", text: "In use: Example c1, Example c3 (router, answered 1 min ago). Next: Example c2."}},
 			uses2:     map[string]string{"c1": studioUseInUse, "c3": studioUseInUse, "c2": studioUseNext},
+		},
+		{
+			name:      "a held login is passed over as login held whatever its room reads",
+			items:     []studioAccount{row("c1", "claude-code", 20), row("c2", "claude-code", 10), row("c3", "claude-code", 30), row("c4", "claude-code", 5)},
+			uses:      []accountuse.AccountUse{use("c1", accountuse.BasisObserved), use("c2"), use("c3"), use("c4")},
+			switching: &studioSwitching{On: true, router: heldRouter("c4", []string{"c2", "c3"}, map[string]string{"c3": "avoided"}, "c1", "c2", "c3", "c4")},
+			want:      []want{{provider: "claude-code", inUse: []string{"c1"}, basis: "loops", next: "c4", state: "account", text: "In use: Example c1. Next: Example c4, after login held Example c2, Example c3."}},
+			uses2:     map[string]string{"c1": studioUseInUse, "c4": studioUseNext},
 		},
 		{
 			name:      "the router alone",

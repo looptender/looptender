@@ -21,7 +21,7 @@ Each cell is a status and an evidence level:
 | `fixture` | Tests with stand-in executables or fake adapters only. |
 | `none` | Nothing exercises it. |
 
-Antigravity is a registered, primary-only standalone ACP adapter that sets its route's model exactly, refuses Opus and proves a usage limit from the model-free `/usage` reading. Each matrix cell retains its own capability and evidence status; see [Antigravity integration](antigravity.md#installed-testing-and-debugging) for version/platform-specific installed and live checks and remaining gaps. Fallbacks, switch-back, timing probes and IDE-chat attachment remain unavailable; registration does not establish unattended permission recovery or installed Linux/Windows acceptance.
+Antigravity is a registered standalone ACP adapter that sets its route's model exactly, refuses Opus, proves a usage limit from the model-free `/usage` reading, and can hand off, be switched back to, and be a fallback candidate. Each matrix cell retains its own capability and evidence status; see [Antigravity integration](antigravity.md#installed-testing-and-debugging) for version/platform-specific installed and live checks and remaining gaps. Timing probes, `switch_at` and IDE-chat attachment remain unavailable; registration does not establish unattended permission recovery or installed Linux/Windows acceptance.
 
 The last column is every [agent defined in configuration](configuration.md#an-agent-defined-in-configuration). What such an agent can do depends on what its definition declares, so most of its cells are `partial` and say which declaration the behaviour needs. All of its evidence is `fixture`: no real agent has been run from a definition.
 
@@ -62,10 +62,10 @@ The generated "Grok Build (formerly Cursor) headless" column is the existing
 | [Explicit independent-work coordinator wake](#explicit-independent-work-coordinator-wake) | yes · fixture | n/a | n/a | n/a | missing · none | n/a | n/a | n/a |
 | [Child failure notice and report](#child-failure-notice-and-report) | yes · fixture | n/a | n/a | n/a | missing · none | n/a | n/a | n/a |
 | [Lane recovery: retry a failed child's turn](#lane-recovery-retry-a-failed-childs-turn) | yes · fixture | missing · none | missing · none | missing · none | missing · none | missing · none | n/a | missing · none |
-| [Handoff away from it](#handoff-away-from-it) | yes · live | yes · fixture | yes · fixture | missing · none | missing · none | yes · fixture | n/a | yes · fixture |
-| [Handoff to it](#handoff-to-it) | yes · live | yes · fixture | yes · fixture | missing · none | missing · none | yes · fixture | n/a | partial · fixture |
-| [Switch-back](#switch-back) | yes · fixture | yes · fixture | yes · fixture | missing · none | missing · none | yes · fixture | n/a | yes · fixture |
-| [Probes](#probes) | yes · live | yes · live | yes · live | missing · none | missing · none | yes · fixture | n/a | partial · fixture |
+| [Handoff away from it](#handoff-away-from-it) | yes · live | yes · fixture | yes · fixture | missing · none | missing · fixture | yes · fixture | n/a | yes · fixture |
+| [Handoff to it](#handoff-to-it) | yes · live | yes · fixture | yes · fixture | missing · none | yes · fixture | yes · fixture | n/a | partial · fixture |
+| [Switch-back](#switch-back) | yes · fixture | yes · fixture | yes · fixture | missing · none | partial · fixture | yes · fixture | n/a | yes · fixture |
+| [Probes](#probes) | yes · live | yes · live | yes · live | missing · none | partial · fixture | yes · fixture | n/a | partial · fixture |
 | [Quota readings](#quota-readings) | partial · live | yes · live | partial · live | missing · none | missing · none | missing · none | missing · none | missing · none |
 | [Context window reading](#context-window-reading) | yes · fixture | missing · none | missing · none | missing · none | missing · none | missing · none | missing · none | missing · none |
 | [Supervision context in sends](#supervision-context-in-sends) | yes · fixture | yes · fixture | yes · fixture | yes · fixture | missing · none | yes · fixture | n/a | yes · fixture |
@@ -84,7 +84,7 @@ Separately opt in to current goal/review-bound attestation and completed acknowl
 - **Claude Code headless:** n/a. Requires a BB primary and explicit assignment lifecycle.
 - **Codex headless:** n/a. Requires a BB primary and explicit assignment lifecycle.
 - **Grok Build (formerly Cursor) headless:** n/a. Requires a BB primary and explicit assignment lifecycle.
-- **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
+- **Antigravity ACP:** missing, evidence none. Not supported by the Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** n/a. Requires a BB primary and explicit assignment lifecycle.
 - **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions](sessionpipe.md#observed-sessions)
 - **Agent defined in configuration:** n/a. Requires a BB primary and explicit assignment lifecycle.
@@ -136,7 +136,7 @@ Stop honouring a provider's "retrying" notice when nothing fresh stands behind i
 - **Claude Code headless:** n/a. A headless turn is one process that is running, finished or gone. The CLI retries inside that process and reports no retry notice that could go stale.
 - **Codex headless:** n/a. A headless turn is one process that is running, finished or gone. The CLI retries inside that process and reports no retry notice that could go stale.
 - **Grok Build (formerly Cursor) headless:** n/a. A headless turn is one process that is running, finished or gone. The CLI retries inside that process and reports no retry notice that could go stale.
-- **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
+- **Antigravity ACP:** missing, evidence none. Not supported by the Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** n/a. The status contract has no retry notice.
 - **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions](sessionpipe.md#observed-sessions)
 - **Agent defined in configuration:** n/a. A turn is one process that is running, finished or gone, as for the built-in headless agents.
@@ -149,7 +149,7 @@ After an error, send the task prompt again, with backoff, up to errors.max_repro
 - **Claude Code headless:** yes, evidence fixture. Run end to end with a stand-in CLI. [`TestScenarioHeadlessOutage`](../internal/scenario/headless_outage_test.go)
 - **Codex headless:** yes, evidence fixture. Run end to end with a stand-in CLI. [`TestScenarioHeadlessOutage`](../internal/scenario/headless_outage_test.go)
 - **Grok Build (formerly Cursor) headless:** yes, evidence live. A failed turn is re-prompted in its verified session. Live once after a usage-limit failure and after a stop; connection loss is fixture-only (including stand-in any-duration outage recovery). [cursor.md](cursor.md) [`TestCursorRecoversInitializedSessionAfterWrapperCrash`](../internal/adapter/runner/cursor_recovery_test.go) [`TestCursorConnectionLossKeepsSessionAndStaysUnknown`](../internal/adapter/runner/cursor_test.go) [`TestScenarioHeadlessOutage`](../internal/scenario/headless_outage_test.go)
-- **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
+- **Antigravity ACP:** missing, evidence none. Not supported by the Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** yes, evidence fixture. The decision is the same for every adapter and is tested with a fake adapter, not with this one. [`TestErrorRepromptsThenAwaitsUser`](../internal/supervise/supervise_test.go)
 - **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). An errored session is recorded and never re-prompted. [`TestObservedTargetIsNeverWoken`](../internal/decide/observed_test.go)
 - **Agent defined in configuration:** yes, evidence fixture. Run end to end with a stand-in agent. [`TestDefinedAgentJourney`](../internal/scenario/defined_agent_test.go)
@@ -175,7 +175,7 @@ Ask the provider to retry the failed turn itself, instead of sending a new promp
 - **Claude Code headless:** missing, evidence none. A re-prompt is always a new turn in the resumed session.
 - **Codex headless:** missing, evidence none. A re-prompt is always a new turn in the resumed session.
 - **Grok Build (formerly Cursor) headless:** missing, evidence none. A re-prompt is always a new turn in the resumed session.
-- **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
+- **Antigravity ACP:** missing, evidence none. Not supported by the Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** missing, evidence none. The contract has a resume command only.
 - **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions](sessionpipe.md#observed-sessions)
 - **Agent defined in configuration:** missing, evidence none. A re-prompt is always a new turn.
@@ -188,7 +188,7 @@ Tell an outage from a provider failure, wait it out without spending re-prompts 
 - **Claude Code headless:** yes, evidence fixture. As for BB. The wake that ran into the outage is spent; nothing else is, and no hold is raised. Run end to end with a stand-in CLI. [`TestScenarioHeadlessOutage`](../internal/scenario/headless_outage_test.go) [operations.md#network-outages](operations.md#network-outages)
 - **Codex headless:** yes, evidence fixture. As for Claude Code. [`TestScenarioHeadlessOutage`](../internal/scenario/headless_outage_test.go) [operations.md#network-outages](operations.md#network-outages)
 - **Grok Build (formerly Cursor) headless:** yes, evidence fixture. As for Claude Code and Codex, with connection/reconnecting records and no provider probe: the wake that ran into the outage is spent, nothing else is, and no hold is raised. Run end to end with a stand-in CLI (`agent`). No live outage has been observed. [`TestScenarioHeadlessOutage`](../internal/scenario/headless_outage_test.go) [`TestOutageDoesNotSpendRepromptsOrProbes`](../internal/supervise/network_test.go) [operations.md#network-outages](operations.md#network-outages)
-- **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
+- **Antigravity ACP:** missing, evidence none. Not supported by the Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** yes, evidence fixture. The decision is the same for every adapter and is tested with a fake adapter, not with this one. [`TestOutageDoesNotSpendRepromptsOrProbes`](../internal/supervise/network_test.go) [operations.md#network-outages](operations.md#network-outages)
 - **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions](sessionpipe.md#observed-sessions)
 - **Agent defined in configuration:** yes, evidence fixture. As for the built-in headless agents. The turn that ran into the outage is spent; nothing else is sent and no hold is raised until the network returns. Run end to end with a stand-in agent. [`TestDefinedAgentOutage`](../internal/scenario/defined_agent_test.go) [operations.md#network-outages](operations.md#network-outages)
@@ -201,7 +201,7 @@ Normally hold a parent that is not in error while conversations it started are s
 - **Claude Code headless:** n/a. A headless turn has no child conversations outside its own process. Subagents the CLI starts live and end inside the turn.
 - **Codex headless:** n/a. A headless turn has no child conversations outside its own process. Subagents the CLI starts live and end inside the turn.
 - **Grok Build (formerly Cursor) headless:** n/a. A headless turn has no child conversations outside its own process. Subagents the CLI starts live and end inside the turn.
-- **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
+- **Antigravity ACP:** missing, evidence none. Not supported by the Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** partial, evidence fixture. A background count in the status JSON holds the loop. No child identities are reported. [`TestObserveJSON`](../internal/adapter/process/process_test.go)
 - **Sessionpipe (observed):** partial, evidence fixture. Only the count of background work a turn's end reports. Subagent events are tier 1 and are not read. [`TestObserveTierZeroLifecycle`](../internal/adapter/sessionpipe/sessionpipe_test.go)
 - **Agent defined in configuration:** n/a. A definition cannot declare work that outlives a turn, so none is assumed.
@@ -214,7 +214,7 @@ Permit one existing coordinator wake alongside healthy busy direct children, onl
 - **Claude Code headless:** n/a. This BB direct-child assignment contract is not supported by this adapter.
 - **Codex headless:** n/a. This BB direct-child assignment contract is not supported by this adapter.
 - **Grok Build (formerly Cursor) headless:** n/a. This BB direct-child assignment contract is not supported by this adapter.
-- **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
+- **Antigravity ACP:** missing, evidence none. Not supported by the Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** n/a. This BB direct-child assignment contract is not supported by this adapter.
 - **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions](sessionpipe.md#observed-sessions)
 - **Agent defined in configuration:** n/a. This BB direct-child assignment contract is not supported by this adapter.
@@ -227,7 +227,7 @@ Tell the parent conversation, and optionally the owner, when a child fails.
 - **Claude Code headless:** n/a. No child conversations.
 - **Codex headless:** n/a. No child conversations.
 - **Grok Build (formerly Cursor) headless:** n/a. No child conversations.
-- **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
+- **Antigravity ACP:** missing, evidence none. Not supported by the Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** n/a. No child identities are reported.
 - **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions](sessionpipe.md#observed-sessions)
 - **Agent defined in configuration:** n/a. No child conversations.
@@ -240,7 +240,7 @@ Ask the provider to retry the failed turn of a lane (a direct child conversation
 - **Claude Code headless:** missing, evidence none. No child conversations to recover.
 - **Codex headless:** missing, evidence none. No child conversations to recover.
 - **Grok Build (formerly Cursor) headless:** missing, evidence none. No child conversations to recover.
-- **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
+- **Antigravity ACP:** missing, evidence none. Not supported by the Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** missing, evidence none. No child identities are reported.
 - **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions](sessionpipe.md#observed-sessions)
 - **Agent defined in configuration:** missing, evidence none. A defined agent reports no child conversations to recover.
@@ -253,7 +253,7 @@ When it is the active target and hits a configured error class, move the loop to
 - **Claude Code headless:** yes, evidence fixture. The decision is the same for every adapter and is tested with a fake adapter, not with this one. [`TestHandoffToFirstCandidatePassingExactProbe`](../internal/supervise/supervise_test.go)
 - **Codex headless:** yes, evidence fixture. The decision is the same for every adapter and is tested with a fake adapter, not with this one. [`TestHandoffToFirstCandidatePassingExactProbe`](../internal/supervise/supervise_test.go)
 - **Grok Build (formerly Cursor) headless:** missing, evidence none. Configuration refuses fallbacks for a Cursor loop, and every Cursor failure is unknown, which never fails over. [cursor.md](cursor.md)
-- **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
+- **Antigravity ACP:** missing, evidence fixture. Fallbacks are accepted, but every Antigravity failure but a refusal is unknown: agy's error does not tell a usage limit from a restriction, so it never fails over, even with its model family's window spent. [antigravity.md#usage-limits](antigravity.md#usage-limits) [`TestAntigravityPrimaryAtASpentWindowDoesNotHandOff`](../internal/supervise/antigravity_runner_test.go) [`TestAntigravityPrimaryWithRoomDoesNotHandOff`](../internal/supervise/antigravity_runner_test.go)
 - **Generic process:** yes, evidence fixture. The decision is the same for every adapter and is tested with a fake adapter, not with this one. [`TestHandoffToFirstCandidatePassingExactProbe`](../internal/supervise/supervise_test.go)
 - **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). Configuration refuses fallbacks, routes, switch-back and timing for it. [`TestSessionpipeTargetIsStandaloneAndPromptless`](../internal/config/sessionpipe_test.go)
 - **Agent defined in configuration:** yes, evidence fixture. The decision is the same for every adapter and is tested with a fake adapter, not with this one. [`TestHandoffToFirstCandidatePassingExactProbe`](../internal/supervise/supervise_test.go)
@@ -266,7 +266,7 @@ Be a fallback candidate that takes the work over after an exact probe.
 - **Claude Code headless:** yes, evidence fixture. Guided setup creates it; run only against stand-in CLIs. [fallbacks.md](fallbacks.md)
 - **Codex headless:** yes, evidence fixture. Guided setup creates it; run only against stand-in CLIs. [fallbacks.md](fallbacks.md)
 - **Grok Build (formerly Cursor) headless:** missing, evidence none. Cursor fallback candidates are refused: there is no account and model probe contract. [cursor.md](cursor.md)
-- **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
+- **Antigravity ACP:** yes, evidence fixture. Written by hand with antigravity.model and the antigravity probe; the first handoff brief starts a new ACP conversation, and a later handoff to the same candidate resumes it. Guided setup does not create it. Run only against a stand-in ACP agent. [fallbacks.md#candidates](fallbacks.md#candidates) [`TestAntigravityCandidateTakesOverInANewConversation`](../internal/supervise/antigravity_runner_test.go)
 - **Generic process:** yes, evidence fixture. The decision is the same for every adapter and is tested with a fake adapter, not with this one. [`TestHandoffToFirstCandidatePassingExactProbe`](../internal/supervise/supervise_test.go)
 - **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). Configuration refuses fallbacks, routes, switch-back and timing for it. [`TestSessionpipeTargetIsStandaloneAndPromptless`](../internal/config/sessionpipe_test.go)
 - **Agent defined in configuration:** partial, evidence fixture. With a probe in the definition, or a command probe. Guided setup does not create it; the candidate is written by hand. [`TestCustomAgentDefinition`](../internal/config/custom_test.go) [configuration.md#an-agent-defined-in-configuration](configuration.md#an-agent-defined-in-configuration)
@@ -279,7 +279,7 @@ Return to the primary once its limit has lifted, when enabled.
 - **Claude Code headless:** yes, evidence fixture. The decision is the same for every adapter and is tested with a fake adapter, not with this one. [`TestSwitchBackAfterThePrimaryResets`](../internal/supervise/supervise_test.go)
 - **Codex headless:** yes, evidence fixture. The decision is the same for every adapter and is tested with a fake adapter, not with this one. [`TestSwitchBackAfterThePrimaryResets`](../internal/supervise/supervise_test.go)
 - **Grok Build (formerly Cursor) headless:** missing, evidence none. Refused with fallbacks. [cursor.md](cursor.md)
-- **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
+- **Antigravity ACP:** partial, evidence fixture. Configuration accepts it and the primary is probed with the model-free antigravity probe, but no test switches back to an Antigravity primary, resumes its saved conversation or meets its deferred hold; an Antigravity primary also never leaves on its own, since no failure on it is a limit. [`TestSwitchBackAfterThePrimaryResets`](../internal/supervise/supervise_test.go) [`TestAntigravityProbeIsModelFree`](../internal/probe/antigravity_test.go)
 - **Generic process:** yes, evidence fixture. The decision is the same for every adapter and is tested with a fake adapter, not with this one. [`TestSwitchBackAfterThePrimaryResets`](../internal/supervise/supervise_test.go)
 - **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). Configuration refuses fallbacks, routes, switch-back and timing for it. [`TestSessionpipeTargetIsStandaloneAndPromptless`](../internal/config/sessionpipe_test.go)
 - **Agent defined in configuration:** yes, evidence fixture. The decision is the same for every adapter and is tested with a fake adapter, not with this one. [`TestSwitchBackAfterThePrimaryResets`](../internal/supervise/supervise_test.go)
@@ -292,7 +292,7 @@ Check a candidate's account and model with a small real request before relying o
 - **Claude Code headless:** yes, evidence live. One real healthy probe. [integrations.md#agent-providers](integrations.md#agent-providers) [`TestClaudeProbe`](../internal/probe/probe_test.go)
 - **Codex headless:** yes, evidence live. A real probe, and a real probe on a limited account. [integrations.md#agent-providers](integrations.md#agent-providers) [`TestCodexProbe`](../internal/probe/probe_test.go)
 - **Grok Build (formerly Cursor) headless:** missing, evidence none. No probe contract. [cursor.md](cursor.md)
-- **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
+- **Antigravity ACP:** partial, evidence fixture. Model-free, so it sends no request to the model: agy login --status, the model in agy models, and room in the model family's /usage windows. It does not prove the model answers. Run only against stand-in CLIs. [fallbacks.md#probes](fallbacks.md#probes) [`TestAntigravityProbeIsModelFree`](../internal/probe/antigravity_test.go)
 - **Generic process:** yes, evidence fixture. A command probe. [`TestCommandProbe`](../internal/probe/probe_test.go)
 - **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). Configuration refuses fallbacks, routes, switch-back and timing for it. [`TestSessionpipeTargetIsStandaloneAndPromptless`](../internal/config/sessionpipe_test.go)
 - **Agent defined in configuration:** partial, evidence fixture. With a probe in the definition: one small request with the prompt passed as a turn's is, judged by the finished and error rules. [`TestCustomProbe`](../internal/probe/custom_test.go)
@@ -305,7 +305,7 @@ Record how much of a usage window is used, from structured fields a probe alread
 - **Claude Code headless:** yes, evidence live. One real manual probe recorded a reading. [integrations.md#agent-providers](integrations.md#agent-providers) [`TestClaudeProbeJudgesStreamAndPlainOutputAlike`](../internal/probe/probe_test.go)
 - **Codex headless:** partial, evidence live. Structured usage is collected after successful probes and unknown failures, without another model call. Successful-probe collection is fixture-tested; the failed-probe limit lookup has live evidence. [`TestCodexProbeRecordsUsageFromSuccessfulAndUnknownProbes`](../internal/probe/probe_test.go)
 - **Grok Build (formerly Cursor) headless:** missing, evidence none. No probe contract.
-- **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
+- **Antigravity ACP:** missing, evidence none. Not supported by the Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** missing, evidence none. A command probe reports health only.
 - **Sessionpipe (observed):** missing, evidence none. sessionpipe reports usage windows only at tier 1, which also carries words and paths, so none are read. [sessionpipe.md#observed-sessions](sessionpipe.md#observed-sessions)
 - **Agent defined in configuration:** missing, evidence none. No usage reading is taken. A limit lookup, when defined, only says whether an unclassified failure is a usage limit and when it resets. [`TestDefinedAgentLimitLookup`](../internal/adapter/runner/definition_unix_test.go)
@@ -318,7 +318,7 @@ Record how much of the model's context window the supervised conversation uses, 
 - **Claude Code headless:** missing, evidence none. Unavailable: no reading is taken.
 - **Codex headless:** missing, evidence none. Unavailable. The per-turn token counts in the event stream are recorded as turn usage, which is not a context window size.
 - **Grok Build (formerly Cursor) headless:** missing, evidence none. Unavailable: no reading is taken.
-- **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
+- **Antigravity ACP:** missing, evidence none. Not supported by the Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** missing, evidence none. Unavailable: no reading is taken.
 - **Sessionpipe (observed):** missing, evidence none. sessionpipe reports no context window size.
 - **Agent defined in configuration:** missing, evidence none. Unavailable: a definition declares no context window reading.
@@ -331,7 +331,7 @@ With `loop.prompt_context` (off by default), append the loop's supervision conte
 - **Claude Code headless:** yes, evidence fixture. Last in the turn's prompt, on standard input or in the private prompt file, with no wake header. The turn that a `session reset` starts, a new conversation, carries it again. Never in a probe's request. Run against a stand-in CLI only. [`TestScenarioPromptContextHeadless`](../internal/scenario/prompt_context_test.go) [`TestPromptContextAfterASessionReset`](../internal/supervise/promptcontext_test.go) [operations.md#supervision-context-in-sends](operations.md#supervision-context-in-sends)
 - **Codex headless:** yes, evidence fixture. As for Claude Code, through the same runner. The scenario runs with Claude Code's stand-in only. [`TestPromptContextAfterASessionReset`](../internal/supervise/promptcontext_test.go) [operations.md#supervision-context-in-sends](operations.md#supervision-context-in-sends)
 - **Grok Build (formerly Cursor) headless:** yes, evidence fixture. Last in the prompt the Grok Build (formerly Cursor) runner sends. `session reset` is not available for Grok Build and looptender cannot see a new Grok Build conversation, so only the events above send it again. The decision is the same for every adapter and is tested with a fake adapter, not with this one. [`TestPromptContextResendRules`](../internal/supervise/promptcontext_test.go) [operations.md#supervision-context-in-sends](operations.md#supervision-context-in-sends)
-- **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
+- **Antigravity ACP:** missing, evidence none. Not supported by the Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** yes, evidence fixture. Last on the resume command's standard input, after the prompt. The status, stop and probe commands never receive it. looptender cannot see which conversation the command reaches, so a new one there does not send it again; a pause and resume does. [`TestPromptContextOnAProcessStandIn`](../internal/supervise/promptcontext_process_unix_test.go) [operations.md#supervision-context-in-sends](operations.md#supervision-context-in-sends)
 - **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions](sessionpipe.md#observed-sessions)
 - **Agent defined in configuration:** yes, evidence fixture. Last in the prompt, passed as the definition declares, with no wake header. With exact_resume, the turn a `session reset` starts carries it again; without it every turn starts a new session, so every turn carries it. The decision is the same for every adapter and is tested with a fake adapter, not with this one. [`TestPromptContextAfterASessionReset`](../internal/supervise/promptcontext_test.go) [operations.md#supervision-context-in-sends](operations.md#supervision-context-in-sends)
@@ -344,7 +344,7 @@ Record the token counts the agent reports for each finished turn, for status onl
 - **Claude Code headless:** missing, evidence none. Not captured: no Claude Code result object with usage fields has been recorded, so none is read. [`TestClaudeReportsNoTurnUsage`](../internal/adapter/runner/turnusage_test.go)
 - **Codex headless:** yes, evidence fixture. The typed usage object of `turn.completed` in `codex exec --json`: input, cached input, cache write input, output and reasoning output tokens. Only plain integers up to ten billion are kept; anything else is absent. Each turn is counted once, by its run record. The parser runs against fixtures only. [`TestCodexTurnUsageReadsOnlyTypedCounts`](../internal/adapter/runner/turnusage_test.go) [`TestTurnUsageChangesNoDecision`](../internal/supervise/turnusage_test.go) [operations.md#turn-usage-reading](operations.md#turn-usage-reading)
 - **Grok Build (formerly Cursor) headless:** missing, evidence none. Unavailable: the agent reports no per-turn token counts that are read.
-- **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
+- **Antigravity ACP:** missing, evidence none. Not supported by the Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** missing, evidence none. Unavailable: the agent reports no per-turn token counts that are read.
 - **Sessionpipe (observed):** missing, evidence none. sessionpipe reports no per-turn token counts at tier 0.
 - **Agent defined in configuration:** missing, evidence none. Unavailable: a definition declares no per-turn token counts.
@@ -357,7 +357,7 @@ Take the work over in a conversation that did not exist before the handoff.
 - **Claude Code headless:** yes, evidence fixture. A headless candidate has no saved session, so the handoff brief starts one. [`TestClaudeTurnLifecycle`](../internal/adapter/runner/runner_test.go)
 - **Codex headless:** yes, evidence fixture. A headless candidate has no saved session, so the handoff brief starts one. [`TestCodexTurn`](../internal/adapter/runner/runner_test.go)
 - **Grok Build (formerly Cursor) headless:** missing, evidence none. Not a fallback candidate.
-- **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
+- **Antigravity ACP:** missing, evidence none. Not supported by the Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** n/a. The resume command decides which conversation receives the brief.
 - **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). Configuration refuses fallbacks, routes, switch-back and timing for it. [`TestSessionpipeTargetIsStandaloneAndPromptless`](../internal/config/sessionpipe_test.go)
 - **Agent defined in configuration:** yes, evidence fixture. A candidate has no saved session, so the handoff brief starts one. [`TestDefinedAgentTurnLifecycle`](../internal/adapter/runner/definition_unix_test.go)
@@ -370,7 +370,7 @@ Record runs, sends and the conversation reference, and show them offline.
 - **Claude Code headless:** yes, evidence fixture. The runner's saved resume ID, labelled observed. [`TestHeadlessTargetRecordsItsSavedSession`](../internal/supervise/graph_test.go)
 - **Codex headless:** yes, evidence fixture. The runner's saved resume ID, labelled observed. [`TestHeadlessTargetRecordsItsSavedSession`](../internal/supervise/graph_test.go)
 - **Grok Build (formerly Cursor) headless:** yes, evidence fixture. The runner's saved resume ID, labelled observed. [`TestHeadlessTargetRecordsItsSavedSession`](../internal/supervise/graph_test.go)
-- **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
+- **Antigravity ACP:** missing, evidence none. Not supported by the Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** partial, evidence fixture. Runs and sends are recorded. No conversation reference exists to record. [`TestHeadlessTargetRecordsNoChildListing`](../internal/supervise/graph_test.go)
 - **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions](sessionpipe.md#observed-sessions)
 - **Agent defined in configuration:** partial, evidence fixture. Runs and sends are recorded. The session identifier is the agent's own shape and is not shown. [`TestDefinitionBecomesASpecification`](../internal/adapter/runner/definition_test.go)
@@ -396,7 +396,7 @@ On a person's request (`keepgoing stop --lanes`), stop the conversations the sup
 - **Claude Code headless:** n/a. Not applicable: a headless turn has no child conversations outside its own process. The stop goes ahead and its report says lanes do not apply.
 - **Codex headless:** n/a. Not applicable: a headless turn has no child conversations outside its own process. The stop goes ahead and its report says lanes do not apply.
 - **Grok Build (formerly Cursor) headless:** n/a. Not applicable: a headless turn has no child conversations outside its own process. The stop goes ahead and its report says lanes do not apply.
-- **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
+- **Antigravity ACP:** missing, evidence none. Not supported by the Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** n/a. Not applicable: no child identities are reported. The stop goes ahead and its report says lanes do not apply.
 - **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions](sessionpipe.md#observed-sessions)
 - **Agent defined in configuration:** n/a. Not applicable: a defined agent reports no child conversations. The stop goes ahead and its report says lanes do not apply.

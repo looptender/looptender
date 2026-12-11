@@ -137,6 +137,9 @@ type studioRepository struct {
 type studioLoop struct {
 	Key            string                `json:"key"`
 	Name           string                `json:"name"`
+	InternalName   string                `json:"internalName,omitempty"`
+	Project        string                `json:"project,omitempty"`
+	NameSource     string                `json:"nameSource,omitempty"`
 	State          string                `json:"state"`
 	Phrase         string                `json:"phrase"`
 	Reason         string                `json:"reason"`
@@ -218,6 +221,7 @@ type studioRouterView struct {
 	order     []string
 	rooms     map[string]string
 	model     map[string]bool
+	held      map[string]bool
 	next      string
 	nextState string
 }
@@ -262,6 +266,20 @@ func studioLoopName(l dockLoop) string {
 		return l.Naming.DisplayName
 	}
 	return l.Name
+}
+
+func studioLoopProject(l dockLoop, identifiers bool) string {
+	if !identifiers || l.Naming == nil {
+		return ""
+	}
+	return l.Naming.Project
+}
+
+func studioLoopNameSource(l dockLoop) string {
+	if l.Naming == nil || strings.TrimSpace(l.Naming.DisplayName) == "" {
+		return "slug"
+	}
+	return l.Naming.NameSource
 }
 
 func studioSendsOf(l dockLoop) *studioSends {
@@ -512,7 +530,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 		needs[n.Key] = true
 	}
 	for _, l := range r.Loops {
-		row := studioLoop{Key: l.Key, Name: studioLoopName(l), State: l.State, Phrase: l.Phrase, Reason: l.Detail, NeedsYou: needs[l.Key],
+		row := studioLoop{Key: l.Key, Name: studioLoopName(l), InternalName: l.Name, Project: studioLoopProject(l, r.Identifiers), NameSource: studioLoopNameSource(l), State: l.State, Phrase: l.Phrase, Reason: l.Detail, NeedsYou: needs[l.Key],
 			Provider: l.Provider, ProviderName: studioProviderName(l.Provider), Model: l.Model, Account: accountOf[l.Name], AccountBasis: basisOf[l.Name], AccountNote: studioAccountNote(l, basisOf[l.Name]), CheckedAt: l.LastCheck.At, Supervisor: l.Supervisor,
 			Can: studioCan(l.Can), RouteMode: studioLoopRouteMode(l), RouteCan: studioLoopRouteCan(l), Sends: studioSendsOf(l),
 			Limits: studioLoopLimitsOf(l), BuildFreshness: studioBuildFreshnessOf(l.BuildFreshness), Assignments: studioAssignmentsOf(l.Assignments),

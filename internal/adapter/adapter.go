@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 
@@ -146,6 +147,8 @@ type TurnRetry struct {
 type ErrUnsupported struct{ Op string }
 
 func (e ErrUnsupported) Error() string { return e.Op + " is not supported by this adapter" }
+
+var ErrSendUnconfirmed = errors.New("the agent may have started the turn, but its start was not confirmed")
 
 type ErrNotStarted struct{ Reason string }
 

@@ -101,6 +101,11 @@ func (h *routerHandler) Status() channel.Status {
 		dir := login.ClaudeSelectedDirectory(e.Mode, e.Directory)
 		room := rooms[id]
 		sub := channel.SubscriptionStatus{ID: id, Label: e.Label, Dir: dir, Login: s.State, At: s.At, Until: s.Until, Person: s.Person, Room: routerRoomName[room.Room], Model: room.ModelDependent}
+		if h.reader != nil {
+			if ok, known := h.reader.Usable(id); known && !ok {
+				sub.Held = true
+			}
+		}
 		if r, ok := readings[id]; ok {
 			sub.ReadAt, sub.ServedAt = r.ReadAt, r.ServedAt
 			for _, w := range r.Windows {
@@ -357,6 +362,7 @@ type routerSubscriptionOut struct {
 	Person bool      `json:"person,omitempty"`
 	Room   string    `json:"room,omitempty"`
 	Model  bool      `json:"modelDependent,omitempty"`
+	Held   bool      `json:"loginHeld,omitempty"`
 	Text   string    `json:"text"`
 }
 
@@ -374,7 +380,7 @@ func routerSubscriptionsOut(subs []channel.SubscriptionStatus) []routerSubscript
 		case !s.Until.IsZero():
 			text += ". Read again after " + s.Until.Local().Format("15:04") + ", or now with `looptender router retry --account " + shellQuote(label) + "`"
 		}
-		out = append(out, routerSubscriptionOut{ID: s.ID, Label: label, Login: s.Login, At: s.At, Until: s.Until, Person: s.Person, Room: s.Room, Model: s.Model, Text: text})
+		out = append(out, routerSubscriptionOut{ID: s.ID, Label: label, Login: s.Login, At: s.At, Until: s.Until, Person: s.Person, Room: s.Room, Model: s.Model, Held: s.Held, Text: text})
 	}
 	return out
 }
