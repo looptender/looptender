@@ -569,34 +569,29 @@ func planRouterOnNeed(in routerOnInputs) (routerOnPlan, string, routerOnNeed) {
 	if in.Set != nil {
 		_, _, entries = routerSubscriptions(*in.Catalog, in.Set, in.UserHome, login.ProviderClaude)
 	}
+	dir := in.ClaudeDir
+	if dir == "" && in.UserHome != "" {
+		dir = filepath.Join(in.UserHome, ".claude")
+	}
+	if dir != "" && len(entries)+1 >= 2 {
+		if _, ok := routerHomeSubscription(entries, dir, in.UserHome, login.ProviderClaude); !ok {
+			refusal, need := routerOnMissingHome(in, dir)
+			return routerOnPlan{}, refusal, need
+		}
+	}
 	if len(entries) < 2 {
 		if in.Set != nil {
 			return routerOnPlan{}, fmt.Sprintf("switching needs at least two Claude Code subscriptions in the router's set; %d in it. Add one with `looptender router account add --account <label>`", len(entries)), routerOnNeed{}
 		}
 		return routerOnPlan{}, fmt.Sprintf("switching needs at least two connected Claude Code subscriptions; %d connected. Connect another with `looptender accounts connect --provider claude-code --label <name>`", len(entries)), routerOnNeed{}
 	}
-	dir := in.ClaudeDir
 	if dir == "" {
-		if in.UserHome == "" {
-			return routerOnPlan{}, "the home directory is unknown. Name Claude Code's directory with `looptender router on --claude-dir <directory>`", routerOnNeed{}
-		}
-		dir = filepath.Join(in.UserHome, ".claude")
+		return routerOnPlan{}, "the home directory is unknown. Name Claude Code's directory with `looptender router on --claude-dir <directory>`", routerOnNeed{}
 	}
 	home, ok := routerHomeSubscription(entries, dir, in.UserHome, login.ProviderClaude)
-	if !ok && in.Set != nil {
-		all := routerAllEntries(*in.Catalog)
-		if id, found := routerHomeSubscription(all, dir, in.UserHome, login.ProviderClaude); found {
-			return routerOnPlan{}, "the Claude Code directory " + dir + " belongs to a subscription that is not in the router's set. Add it with `looptender router account add --account " + shellQuote(routerEntryLabel(all, id)) + "`", routerOnNeed{kind: routerNeedRouterSet, id: id}
-		}
-	}
 	if !ok {
-		add := "looptender accounts add --provider claude-code --selection explicit_directory --account-dir " + shellQuote(dir) + " --label <name>"
-		need := routerOnNeed{}
-		if in.UserHome != "" && canonicalDir(dir) == canonicalDir(filepath.Join(in.UserHome, ".claude")) {
-			add = "looptender accounts add --provider claude-code --selection inherited --label <name>"
-			need.kind = routerNeedDefaultLogin
-		}
-		return routerOnPlan{}, "the Claude Code directory " + dir + " is not a connected subscription, so its sessions have no home to come back to. Add it with `" + add + "`", need
+		refusal, need := routerOnMissingHome(in, dir)
+		return routerOnPlan{}, refusal, need
 	}
 	scheme := "http"
 	if in.Record.TLS {
@@ -614,6 +609,22 @@ func planRouterOnNeed(in routerOnInputs) (routerOnPlan, string, routerOnNeed) {
 		p.IDs = append(p.IDs, e.ID)
 	}
 	return p, "", routerOnNeed{}
+}
+
+func routerOnMissingHome(in routerOnInputs, dir string) (string, routerOnNeed) {
+	if in.Set != nil {
+		all := routerAllEntries(*in.Catalog)
+		if id, found := routerHomeSubscription(all, dir, in.UserHome, login.ProviderClaude); found {
+			return "the Claude Code directory " + dir + " belongs to a subscription that is not in the router's set. Add it with `looptender router account add --account " + shellQuote(routerEntryLabel(all, id)) + "`", routerOnNeed{kind: routerNeedRouterSet, id: id}
+		}
+	}
+	add := "looptender accounts add --provider claude-code --selection explicit_directory --account-dir " + shellQuote(dir) + " --label <name>"
+	need := routerOnNeed{}
+	if in.UserHome != "" && canonicalDir(dir) == canonicalDir(filepath.Join(in.UserHome, ".claude")) {
+		add = "looptender accounts add --provider claude-code --selection inherited --label <name>"
+		need.kind = routerNeedDefaultLogin
+	}
+	return "the Claude Code directory " + dir + " is not a connected subscription, so its sessions have no home to come back to. Add it with `" + add + "`", need
 }
 
 type routerCodexPlan struct {

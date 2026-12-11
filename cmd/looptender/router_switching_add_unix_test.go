@@ -220,3 +220,57 @@ func TestStudioSwitchingAddsTheDefaultLoginToTheRoutersSet(t *testing.T) {
 		t.Fatalf("adding to the set changed the catalog: %d entries", n)
 	}
 }
+
+func (s *switchingAddWorld) removeAccount(id string) {
+	s.t.Helper()
+	if err := accounts.Update(s.h.accountsDir, func(f *accounts.File) error {
+		kept := f.Entries[:0]
+		for _, e := range f.Entries {
+			if e.ID != id {
+				kept = append(kept, e)
+			}
+		}
+		f.Entries = kept
+		return nil
+	}); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func TestStudioSwitchingCountsTheDefaultLoginBeforeRefusing(t *testing.T) {
+	s, cli := newSwitchingAddWorld(t)
+	s.removeAccount(s.h.subs[1].id)
+	if r := s.switchOn(); r.Result == nil || r.Result.Outcome != "needs_default_login" {
+		t.Fatalf("one subscription without the default login: %+v", r)
+	}
+	if err := writePrivateJSON(filepath.Join(s.h.routerDir, routerStateFileName), routerStateFile{Accounts: []string{s.h.subs[0].id}}); err != nil {
+		t.Fatal(err)
+	}
+	if r := s.switchOn(); r.Result == nil || r.Result.Outcome != "needs_default_login" {
+		t.Fatalf("a set of one without the default login: %+v", r)
+	}
+	work := s.catalog().Entries[0].Workdir
+	if err := accounts.Update(s.h.accountsDir, func(f *accounts.File) error {
+		f.Entries = append(f.Entries, accounts.NewEntry(*f, accounts.Entry{Label: "Example default", Provider: login.ProviderClaude, Mode: "inherited", CLI: cli, Workdir: work}, "", s.w.h.changes.now(), nil))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if r := s.switchOn(); r.Result == nil || r.Result.Outcome != "needs_router_set" {
+		t.Fatalf("a set of one with the default-login account outside it: %+v", r)
+	}
+	r := s.prepare(`{"action":"add_to_router_set"}`)
+	if r.Preview == nil {
+		t.Fatalf("review: %+v", r.Result)
+	}
+	if res := s.confirm("add_to_router_set", r.Preview.Form); res.Outcome != "done" {
+		t.Fatalf("confirm: %+v", res)
+	}
+	if r := s.switchOn(); r.Preview == nil {
+		t.Fatalf("turning on with two in the set: %+v", r.Result)
+	}
+	s.removeAccount(s.h.subs[0].id)
+	if r := s.switchOn(); r.Result == nil || r.Result.Outcome != "refused" || !strings.Contains(r.Result.Text, "at least two") {
+		t.Fatalf("the default login alone: %+v", r)
+	}
+}
