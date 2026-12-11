@@ -1,6 +1,7 @@
 package pointer
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -28,6 +29,10 @@ func read(path string) (b []byte, mode os.FileMode, exists bool, err error) {
 }
 
 func write(path string, b []byte, mode os.FileMode) error {
+	return writeChecked(path, b, mode, nil)
+}
+
+func writeChecked(path string, b []byte, mode os.FileMode, unchanged func() bool) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".looptender-pointer-*")
 	if err != nil {
 		return err
@@ -43,6 +48,9 @@ func write(path string, b []byte, mode os.FileMode) error {
 	if err == nil {
 		err = os.Chmod(name, mode)
 	}
+	if err == nil && unchanged != nil && !unchanged() {
+		err = ErrChanged
+	}
 	if err == nil {
 		err = os.Rename(name, path)
 	}
@@ -52,8 +60,36 @@ func write(path string, b []byte, mode os.FileMode) error {
 	return err
 }
 
+func createExclusive(path string, b []byte, mode os.FileMode) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".looptender-pointer-*")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	defer os.Remove(name)
+	_, err = tmp.Write(b)
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(name, mode)
+	}
+	if err == nil {
+		if lerr := os.Link(name, path); lerr != nil {
+			if os.IsExist(lerr) {
+				return ErrChanged
+			}
+			return lerr
+		}
+	}
+	return err
+}
+
 func PointFile(path string, p Pointer) (Record, error) {
-	b, _, _, err := read(path)
+	b, _, exists, err := read(path)
 	if err != nil {
 		return Record{}, err
 	}
@@ -61,7 +97,15 @@ func PointFile(path string, p Pointer) (Record, error) {
 	if err != nil {
 		return Record{}, err
 	}
-	if err := write(path, out, 0o600); err != nil {
+	if !exists {
+		err = createExclusive(path, out, 0o600)
+	} else {
+		err = writeChecked(path, out, 0o600, func() bool {
+			now, _, still, rerr := read(path)
+			return rerr == nil && still && bytes.Equal(now, b)
+		})
+	}
+	if err != nil {
 		return Record{}, err
 	}
 	return rec, nil

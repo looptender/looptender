@@ -1315,7 +1315,8 @@
     var isEnabled = !!r.enabled;
     var isAnswering = !!r.answering;
     var pointed = typeof r.pointedCount === "number" && r.pointedCount >= 0 ? r.pointedCount : 0;
-    var needsAttention = (isEnabled || pointed > 0) && !isAnswering;
+    var failing = !!r.failing;
+    var needsAttention = ((isEnabled || pointed > 0) && !isAnswering) || failing;
     var tone = needsAttention ? "attn" : (isAnswering && (isEnabled || pointed > 0) ? "good" : "calm");
     var stateLabel = isAnswering ? "Answering" : "Not answering";
     var wrap = el("section", "panel router-card" + (needsAttention ? " is-attn" : ""));
@@ -1334,9 +1335,12 @@
     ];
     if (r.directory && r.directory !== "private") meta.push("directory " + r.directory);
     wrap.appendChild(el("p", "sub router-meta", meta.join(" \u00B7 ")));
-    if (needsAttention) {
+    if (needsAttention && !failing) {
       wrap.appendChild(el("p", "router-warning", "Router is enabled or pointed while its socket is not answering. Check looptender router status, start the router, or run looptender router off."));
     }
+    list(r.notes).forEach(function (note) {
+      if (typeof note === "string" && note) wrap.appendChild(el("p", failing ? "router-warning" : "sub router-note", note));
+    });
     return wrap;
   }
 

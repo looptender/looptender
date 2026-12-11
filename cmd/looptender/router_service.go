@@ -652,6 +652,15 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 }
 
 func routerServiceRemove(e env, h routerServiceHost, rec routerServiceRecord, recorded, dryRun, asJSON bool) int {
+	folders, err := routerBBCodexPointed(rec.Dir)
+	if err != nil {
+		e.errf("router service: not removed, nothing changed: the router's pointer state cannot be read, so it is not known whether a Codex folder used only by BB still needs the front: %v", err)
+		return exitFailed
+	}
+	if len(folders) > 0 {
+		e.errf("router service: not removed, nothing changed: BB's Codex threads in %s go only through the router's front and would fail for good without it. Run `looptender router off` first.", strings.Join(folders, ", "))
+		return exitFailed
+	}
 	_, coreErr := os.Lstat(rec.CoreDefinition)
 	_, frontErr := os.Lstat(rec.FrontDefinition)
 	rep := routerServiceReport{

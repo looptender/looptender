@@ -279,7 +279,7 @@ func (h *routerHandler) homeFor(client string) (string, bool) {
 			h.mu.Lock()
 			entries := h.entries
 			h.mu.Unlock()
-			return routerHomeSubscription(entries, filepath.Dir(pe.Path), h.home, routerPointerProvider(pe.Path))
+			return routerHomeSubscription(entries, filepath.Dir(pe.Path), h.home, routerPointerProvider(pe))
 		}
 	}
 	return "", false
@@ -328,8 +328,8 @@ func routerOrderedEntries(f accounts.File, saved []string) []accounts.Entry {
 	return out
 }
 
-func routerPointerProvider(path string) string {
-	if filepath.Base(path) == pointer.CodexProfileFile {
+func routerPointerProvider(pe pointerEntry) string {
+	if pointer.IsCodex(pe.Record.Kind) || filepath.Base(pe.Path) == pointer.CodexProfileFile {
 		return login.ProviderCodex
 	}
 	return login.ProviderClaude
@@ -543,6 +543,9 @@ type routerOnInputs struct {
 	Set       []string
 	ClaudeDir string
 	UserHome  string
+	ShellHome string
+	Pointers  map[string]pointerEntry
+	RouteUses func(codexHome, accountID string) []string
 }
 
 func planRouterOn(in routerOnInputs) (routerOnPlan, string) {
@@ -609,9 +612,10 @@ type routerCodexPlan struct {
 	Profile   string
 	CodexHome string
 	Order     []string
+	BBOnly    bool
 }
 
-func planCodexRouterOn(in routerOnInputs, codexHome string) (routerCodexPlan, string) {
+func planCodexRouterOn(in routerOnInputs, codexHome string, bbOnly bool) (routerCodexPlan, string) {
 	if !in.Recorded {
 		return routerCodexPlan{}, "the router service is not installed. Install it once with `looptender router service install`, then run `looptender router on --codex-home " + shellQuote(codexHome) + "` again"
 	}
@@ -625,13 +629,27 @@ func planCodexRouterOn(in routerOnInputs, codexHome string) (routerCodexPlan, st
 	if len(entries) < 2 {
 		return routerCodexPlan{}, fmt.Sprintf("switching needs at least two Codex subscriptions in the router's set; %d in it. Add one with `looptender router account add --account <label>`", len(entries))
 	}
-	if _, ok := routerHomeSubscription(entries, codexHome, in.UserHome, login.ProviderCodex); !ok {
+	homeID, ok := routerHomeSubscription(entries, codexHome, in.UserHome, login.ProviderCodex)
+	if !ok {
 		return routerCodexPlan{}, "the Codex home " + codexHome + " is not a Codex subscription in the router's set, so its sessions have no home to come back to. Connect it with `looptender accounts connect --provider codex --label <name>` or add it with `looptender router account add --account <label>`"
 	}
 	p := routerCodexPlan{
 		FrontURL:  fmt.Sprintf("https://127.0.0.1:%d%s", in.Record.Port, routerCodexPrefix),
 		Profile:   filepath.Join(codexHome, pointer.CodexProfileFile),
 		CodexHome: codexHome,
+		BBOnly:    bbOnly,
+	}
+	if bbOnly {
+		var uses []string
+		if in.RouteUses != nil {
+			uses = in.RouteUses(codexHome, homeID)
+		}
+		_, profileErr := os.Lstat(filepath.Join(codexHome, pointer.CodexProfileFile))
+		check := routerBBFolderCheck{Entries: entries, ID: homeID, CodexHome: codexHome, UserHome: in.UserHome, ShellHome: in.ShellHome, RouteUses: uses, Pointers: in.Pointers, ProfileHas: profileErr == nil}
+		if refusal := routerBBCodexFolderRefusal(check); refusal != "" {
+			return routerCodexPlan{}, refusal
+		}
+		p.Profile = filepath.Join(codexHome, routerCodexConfigName)
 	}
 	for _, e := range entries {
 		p.Order = append(p.Order, routerEntryLabel(entries, e.ID))
@@ -799,7 +817,7 @@ func routerAccountCommand(e env, args []string) int {
 	if ps, err := readPointerState(dir); err == nil {
 		userHome, _ := os.UserHomeDir()
 		for _, pe := range ps.Entries {
-			if h, ok := routerHomeSubscription(all, filepath.Dir(pe.Path), userHome, routerPointerProvider(pe.Path)); ok && h == id {
+			if h, ok := routerHomeSubscription(all, filepath.Dir(pe.Path), userHome, routerPointerProvider(pe)); ok && h == id {
 				e.errf("router: %s is the own subscription of %s, which switching is on for; turn switching off with `looptender router off` first", label, filepath.Dir(pe.Path))
 				return exitFailed
 			}
