@@ -216,6 +216,7 @@ func (a *agySuperviseWorld) runnerAt(t *testing.T, targetDir string) *runner.Ant
 	return runner.NewAntigravity(runner.AntigravityConfig{
 		Command:          []string{self},
 		Workdir:          a.workDir,
+		Model:            "gemini-4-carbon",
 		HandshakeTimeout: 10 * time.Second,
 		ExitTimeout:      5 * time.Second,
 		CancelTimeout:    5 * time.Second,
@@ -433,16 +434,17 @@ func TestAntigravityRunnerSuperviseOwnedStop(t *testing.T) {
 	}
 }
 
-func TestAntigravityPrimaryAtASpentWindowDoesNotHandOff(t *testing.T) {
+func TestAntigravityFailedTurnAtASpentWindowDoesNotHandOff(t *testing.T) {
 	w := newAGYSuperviseWorld(t, true)
 	w.probeOK["claude-other"], w.probeOK["codex-main"] = true, true
 	reset := time.Now().Add(3 * time.Hour).UTC().Truncate(time.Second)
-	w.usage = []runner.AntigravityUsageBucket{{ID: "gemini-5h", Remaining: 0, Resets: reset}, {ID: "gemini-weekly", Remaining: 0.5, Resets: reset.Add(24 * time.Hour)}}
+	w.usage = []runner.AntigravityUsageBucket{{ID: "gemini-5h", Remaining: 0.2, Resets: reset}, {ID: "gemini-weekly", Remaining: 0.5, Resets: reset.Add(24 * time.Hour)}}
 	w.setMode(t, "prompt_error")
 	at := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
 	if res, err := w.tick(t, at); err != nil || res.Action != string(decide.Wake) {
 		t.Fatalf("tick 1: %+v %v", res, err)
 	}
+	w.usage = []runner.AntigravityUsageBucket{{ID: "gemini-5h", Remaining: 0, Resets: reset}, {ID: "gemini-weekly", Remaining: 0.5, Resets: reset.Add(24 * time.Hour)}}
 	obs := w.waitNotRunning(t)
 	if obs.ErrorClass != decide.ErrUnknown || !obs.ResetsAt.IsZero() || obs.Evidence.Code != "usage_limit_reached" {
 		t.Fatalf("a spent window was read as a limit, or not shown: %+v", obs)
@@ -457,6 +459,39 @@ func TestAntigravityPrimaryAtASpentWindowDoesNotHandOff(t *testing.T) {
 		}
 	}
 	w.waitNotRunning(t)
+}
+
+func TestAntigravityPrimaryAtASpentWindowBeforeASend(t *testing.T) {
+	for name, tc := range map[string]struct {
+		resetIn time.Duration
+		action  decide.Action
+		target  string
+	}{
+		"hands off when the reset is far": {3 * time.Hour, decide.Handoff, "claude-other"},
+		"waits when the reset is near":    {10 * time.Minute, decide.None, "primary"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newAGYSuperviseWorld(t, true)
+			w.probeOK["claude-other"], w.probeOK["codex-main"] = true, true
+			at := time.Now().UTC().Truncate(time.Second)
+			reset := at.Add(tc.resetIn)
+			w.usage = []runner.AntigravityUsageBucket{{ID: "gemini-5h", Remaining: 0, Resets: reset}, {ID: "gemini-weekly", Remaining: 0.5, Resets: reset.Add(48 * time.Hour)}}
+			w.setMode(t, "ok")
+			res, err := w.tick(t, at)
+			if err != nil || res.Action != string(tc.action) || res.Target != tc.target {
+				t.Fatalf("tick: %+v %v", res, err)
+			}
+			if obs, _ := w.newRunner(t).Observe(context.Background()); obs.ErrorClass != decide.ErrRateLimit || !obs.ResetsAt.Equal(reset) {
+				t.Fatalf("observation %+v", obs)
+			}
+			if _, err := os.Stat(filepath.Join(w.fixtureDir, "log.jsonl")); err == nil {
+				t.Fatal("the spent Antigravity route was started")
+			}
+			if fb := w.adapters["claude-other"]; (tc.action == decide.Handoff) != (fb != nil && len(fb.sent) == 1) {
+				t.Fatalf("fallback sends: %+v", fb)
+			}
+		})
+	}
 }
 
 func TestAntigravityPrimaryWithRoomDoesNotHandOff(t *testing.T) {

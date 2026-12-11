@@ -298,7 +298,7 @@ type AntigravityRemaining struct {
 
 func AntigravityUsageRemaining(raw []byte) ([]AntigravityRemaining, bool) {
 	details, reason := ParseAntigravityUsage(raw, nil)
-	if details == nil || reason != "" {
+	if details == nil || reason != "" || details.Partial {
 		return nil, false
 	}
 	var response struct {

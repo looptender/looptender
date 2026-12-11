@@ -188,7 +188,7 @@ candidates:
     antigravity: {workdir: /private/example-project, model: gemini-4-carbon, effort: medium}
 ```
 
-The first takeover starts a new ACP conversation with the brief, and a later one resumes it; see [Antigravity routes and probes](antigravity.md#routes-and-probes). Opus is refused. One Antigravity login per device: Antigravity routes share one subscription and, by default, the `antigravity` group, so one never hands off to another, even between the Gemini and the Claude and GPT windows. An Antigravity route does not hand off at all, because no failure on it is read as a limit.
+The first takeover starts a new ACP conversation with the brief, and a later one resumes it; see [Antigravity routes and probes](antigravity.md#routes-and-probes). Opus is refused. One Antigravity login per device: Antigravity routes share one subscription and, by default, the `antigravity` group, so one never hands off to another, even between the Gemini and the Claude and GPT windows. An Antigravity route hands off only at a limit read from `/usage` before a send, never because a turn failed.
 
 In unreleased source a candidate may also be Grok Build (formerly Cursor) through ACP. It is written by hand, with its own `GROK_HOME` when it uses another login:
 
@@ -627,7 +627,7 @@ loop:
   probe: {model: claude-haiku-5-5}   # optional; the switch-back probe uses the primary's own model
 ```
 
-An Antigravity primary (`provider: antigravity`, with `antigravity.model`) is probed with the model-free `antigravity` probe, so a return to it waits until `/usage` shows room in the model's family. An Antigravity primary never hands off by itself, because no failure on it is read as a limit; see [Antigravity routes and probes](antigravity.md#routes-and-probes).
+An Antigravity primary (`provider: antigravity`, with `antigravity.model`) is probed with the model-free `antigravity` probe, so a return to it waits until `/usage` shows room in the model's family. An Antigravity primary leaves only at a limit read from `/usage` before a send, never because a turn failed; see [Antigravity routes and probes](antigravity.md#routes-and-probes).
 
 A Grok Build primary through ACP is probed with the model-free `grok` probe, which cannot see whether its limit has lifted, and Grok Build reports no reset time. So a return happens on `min_after` and the growing `retry_every` spacing alone; if the primary is still limited, the first turn there ends in another rate limit (after Grok Build's own retries) and the loop moves on again. Leave switch-back off for such a primary unless returning on that schedule is what you want.
 

@@ -28,6 +28,8 @@ type AntigravityConfig struct {
 	Model            string
 	Effort           string
 	ReadUsage        func(ctx context.Context) ([]AntigravityUsageBucket, error)
+	PolledUsage      func() (time.Time, []AntigravityUsageBucket, bool)
+	UsageBinding     func() string
 	Profile          string
 	Authenticate     bool
 }
@@ -86,7 +88,7 @@ func (d Dir) readAntigravityObject(name string, n int) (map[string]json.RawMessa
 func (d Dir) readAntigravityObjectOpened(name string, n int, afterOpen func()) (map[string]json.RawMessage, error) {
 	p := d.path(name)
 	stat, open := snapshot.Lstat, snapshot.Open
-	if name == antigravityTurnName {
+	if name == antigravityTurnName || name == antigravityUsageReadingName {
 		stat, open = snapshot.LstatRecord, snapshot.OpenRecord
 	}
 	info, err := stat(p)
@@ -400,7 +402,7 @@ func (a *Antigravity) Observe(ctx context.Context) (decide.Observation, error) {
 	}
 	switch v.st.Phase {
 	case NeverRun:
-		return decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone, Evidence: detail}, nil
+		return a.usageLimit(ctx, decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone, Evidence: detail}), nil
 	case Running:
 		return decide.Observation{State: decide.Active, ErrorClass: decide.ErrNone, Evidence: detail}, nil
 	}
@@ -418,7 +420,7 @@ func (a *Antigravity) Observe(ctx context.Context) (decide.Observation, error) {
 	returned := v.st.Phase == Finished && v.st.ExitCodeKnown && v.st.ExitCode == 0 &&
 		v.hasHold && !v.hold.NeedsUser && v.hasOut && v.out.returned
 	if returned {
-		return decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone, Evidence: detail}, nil
+		return a.usageLimit(ctx, decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone, Evidence: detail}), nil
 	}
 	return a.classifyFailed(ctx, v, failed), nil
 }

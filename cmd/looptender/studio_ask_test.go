@@ -423,3 +423,36 @@ func TestStudioAskDropsInvalidProposalsAndBlocksRemote(t *testing.T) {
 		}
 	}
 }
+
+func TestStudioWeeklyRoomCountsOnlyTheAccountWideWeek(t *testing.T) {
+	pct := func(v float64) *float64 { return &v }
+	var snap studioSnapshot
+	snap.Accounts.Items = []studioAccount{
+		{ID: "claude-a", Windows: []studioWindow{
+			{Name: "5h", Kind: "five_hour", RemainingPercent: pct(10)},
+			{Name: "Week", Kind: "weekly", RemainingPercent: pct(60)},
+			{Name: "Opus week", Kind: "other", RemainingPercent: pct(5)},
+			{Name: "Sonnet week", Kind: "other", RemainingPercent: pct(4)},
+			{Name: "Apps week", Kind: "other", RemainingPercent: pct(3)},
+		}},
+		{ID: "antigravity-a", Windows: []studioWindow{
+			{Name: "Gemini week", Kind: "weekly", RemainingPercent: pct(70)},
+			{Name: "Other week", Kind: "weekly", RemainingPercent: pct(2)},
+		}},
+		{ID: "claude-b", Windows: []studioWindow{{Name: "Opus week", Kind: "other", RemainingPercent: pct(1)}}},
+	}
+	raw, err := json.Marshal(snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	room := studioWeeklyRoom(raw)
+	if v := room["claude-a"]; v == nil || *v != 60 {
+		t.Errorf("claude-a weekly room = %v, want 60 from the account-wide Week only", v)
+	}
+	if v := room["antigravity-a"]; v == nil || *v != 70 {
+		t.Errorf("antigravity-a weekly room = %v, want 70 from Gemini week, not Other week", v)
+	}
+	if v, ok := room["claude-b"]; ok {
+		t.Errorf("claude-b weekly room = %v, want none from a per-model week", *v)
+	}
+}

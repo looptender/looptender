@@ -758,3 +758,20 @@ func TestUsefulContinuationTitleSurvivesUncertainCreation(t *testing.T) {
 		t.Fatal("ordinary check attempted naming")
 	}
 }
+
+func TestAnIdleUsageLimitWithRunningChildrenWaitsAndCreatesNoThread(t *testing.T) {
+	w, p, f := newThreadWorld(t)
+	p.obs = decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit, IdleUsageLimit: true, ResetsAt: t0.Add(3 * time.Hour), ActiveChildren: 1}
+	res := mustThreadTick(t, w, f, t0)
+	if res.Action != string(decide.None) || !strings.Contains(res.Reason, "child work running") || res.Target != state.Primary {
+		t.Fatalf("%+v", res)
+	}
+	st, _ := state.Load(w.dir)
+	if len(f.spawned) != 0 || st.NewThreadsCreated != 0 || st.NewThreadIntent != nil || st.Handoffs != 0 || len(p.sent) != 0 {
+		t.Fatalf("spawned=%d state=%+v sent=%d", len(f.spawned), st, len(p.sent))
+	}
+	p.obs.ActiveChildren = 0
+	if res := mustThreadTick(t, w, f, t0.Add(time.Minute)); res.Action != string(decide.Handoff) {
+		t.Fatalf("once the children finish the limit applies: %+v", res)
+	}
+}
