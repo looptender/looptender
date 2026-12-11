@@ -1,21 +1,22 @@
 package main
 
 import (
-	"time"
+	"fmt"
 
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/state"
 )
 
-func progressChangedBy(stateDir string, changedAt time.Time) string {
+func progressChangedBy(stateDir string, p state.Progress) (string, int, bool) {
 	lp, err := state.LoadLaneProgress(stateDir)
-	switch {
-	case err != nil:
-		return "unknown"
-	case lp != nil && lp.Counted != nil && lp.Counted.At.Equal(changedAt):
-		return lp.Counted.Kind
+	if err != nil {
+		return "unknown", 0, false
 	}
-	return decide.GitProgressEvidence
+	used := state.LaneExtensionsUsed(p, lp)
+	if lp != nil && lp.Counted != nil && lp.Counted.At.Equal(p.ChangedAt) {
+		return lp.Counted.Kind, used, true
+	}
+	return decide.GitProgressEvidence, used, true
 }
 
 func progressEvidenceWords(kind string) string {
@@ -32,4 +33,11 @@ func progressEvidenceWords(kind string) string {
 		return "a Git change or the start of the count"
 	}
 	return "unknown evidence"
+}
+
+func laneExtensionsWords(x *laneExtensionsStatus) string {
+	if x == nil {
+		return "lane extensions unknown"
+	}
+	return fmt.Sprintf("lane extensions %d of %d used since the last Git progress", x.Used, x.Max)
 }

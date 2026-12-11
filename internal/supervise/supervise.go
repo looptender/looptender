@@ -243,7 +243,8 @@ type tick struct {
 	networkOffline           bool
 	networkGated             bool
 	progressCounted          time.Duration
-	laneActivityAt           time.Time
+	progressPrevObserved     time.Time
+	laneExtensionsOut        bool
 	probeSucceeded           bool
 	sessionRecovered         bool
 	savedSends               int64
@@ -659,11 +660,16 @@ func (t *tick) run() error {
 			}
 		}
 		if loop.Progress.Lanes {
-			p = t.countLaneProgress(p, timeout, target, agent)
+			var yield bool
+			p, yield = t.countLaneProgress(p, timeout, target, agent)
 			t.progress = &p
+			if yield {
+				res.Yielded, res.Reason, res.State, res.Window = true, "yielded: busy check reports other work", "not observed", "not checked"
+				return t.record(nil)
+			}
 		}
 		if p.Reached(t.now, timeout) {
-			d := t.decide("progress_limit", decide.Input{Control: gate, NoProgressReached: true, LanesTracked: loop.Progress.Lanes})
+			d := t.decide("progress_limit", decide.Input{Control: gate, NoProgressReached: true, LanesTracked: loop.Progress.Lanes, LaneExtensionsOut: t.laneExtensionsOut})
 			res.Action, res.Reason = string(d.Action), d.Reason
 			res.State, res.Window = "not observed", "not checked"
 			var actErr error
@@ -711,7 +717,7 @@ func (t *tick) run() error {
 	obs, err := t.observe(a)
 	t.graphChildren(agent.Adapter, target, obs, err != nil)
 	if err == nil {
-		t.observeLaneProgress(obs)
+		t.observeLaneProgress(obs, target, agent)
 	}
 	t.incidentObservation = incident.Observed(obs, agent.Adapter, err != nil)
 	t.awaitingInput = obs.AwaitingInput
@@ -835,10 +841,6 @@ func (t *tick) run() error {
 		}
 		if t.progress != nil {
 			t.st.LastProgressAt = t.progress.ChangedAt
-		}
-		if loop.Progress.Lanes && t.laneActivityAt.After(t.st.LastProgressAt) {
-			t.st.LastProgressAt, t.st.Nudges = t.laneActivityAt, 0
-			progressed = progressed || !t.laneActivityAt.Before(t.now)
 		}
 		unchangedFor = t.now.Sub(t.st.LastProgressAt)
 		res.UnchangedFor = unchangedFor.Truncate(time.Second).String()
@@ -2761,6 +2763,7 @@ func (t *tick) observeProgress() (state.Progress, error) {
 		return state.Progress{}, state.ErrProgressLedger
 	}
 	if previous != nil {
+		t.progressPrevObserved = previous.ObservedAt
 		t.progressCounted = t.now.Sub(previous.ObservedAt)
 		if missed := t.missedTime(); missed > 0 {
 			credited := *previous

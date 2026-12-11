@@ -37,6 +37,10 @@ func TestNoProgressReasonNamesLanesWhenCounted(t *testing.T) {
 	if got.Action != AwaitUser || got.Reason != NoLaneProgressReason || !strings.HasPrefix(got.Reason, "no Git progress within ") {
 		t.Fatalf("lanes: %+v", got)
 	}
+	in.LaneExtensionsOut = true
+	if got := Decide(in); got.Reason != LaneExtensionsSpentReason || !strings.HasPrefix(got.Reason, "no Git progress within ") {
+		t.Fatalf("spent: %+v", got)
+	}
 	in.LanesTracked, in.NoProgressReached = true, false
 	if got := Decide(in); got.Action == AwaitUser {
 		t.Fatalf("lanes tracked alone held: %+v", got)

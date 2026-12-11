@@ -90,6 +90,7 @@ type Input struct {
 	InWindow          bool
 	NoProgressReached bool
 	LanesTracked      bool
+	LaneExtensionsOut bool
 	SendLimitReached  bool
 	SendsNearCap      bool
 	IdleUnchanged     bool
@@ -391,6 +392,9 @@ func decideRules(in Input) Decision {
 	}
 	if in.SendLimitReached {
 		return Decision{Action: AwaitUser, Reason: SendLimitReason}
+	}
+	if in.NoProgressReached && in.LanesTracked && in.LaneExtensionsOut {
+		return Decision{Action: AwaitUser, Reason: LaneExtensionsSpentReason}
 	}
 	if in.NoProgressReached && in.LanesTracked {
 		return Decision{Action: AwaitUser, Reason: NoLaneProgressReason}

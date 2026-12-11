@@ -14,6 +14,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/wakecache"
 )
@@ -203,6 +204,7 @@ type SwitchBack struct {
 type Progress struct {
 	Repositories        []string     `yaml:"repositories,omitempty"`
 	Lanes               bool         `yaml:"lanes,omitempty"`
+	LaneExtensions      int          `yaml:"lane_extensions,omitempty"`
 	StallAfter          Duration     `yaml:"stall_after,omitempty"`
 	MinWakeInterval     Duration     `yaml:"min_wake_interval,omitempty"`
 	MaxNudges           int          `yaml:"max_nudges,omitempty"`
@@ -211,6 +213,13 @@ type Progress struct {
 	FlagAfterErrors     *FlagCount   `yaml:"flag_after_errors,omitempty"`
 	IdleSpacing         *IdleSpacing `yaml:"idle_spacing,omitempty"`
 	PromptCacheLifetime Duration     `yaml:"prompt_cache_lifetime,omitempty"`
+}
+
+func (p Progress) LaneExtensionsAllowed() int {
+	if p.LaneExtensions > 0 {
+		return p.LaneExtensions
+	}
+	return decide.DefaultLaneExtensions
 }
 
 func (p Progress) CacheLifetime() time.Duration {
@@ -714,6 +723,12 @@ func (c *Config) Validate() error {
 		if len(l.Progress.Repositories) == 0 {
 			add("loop.limits.no_progress_timeout requires progress.repositories")
 		}
+	}
+	if n := l.Progress.LaneExtensions; n < 0 || n > decide.MaxLaneExtensions {
+		add("progress.lane_extensions must be from 0 (the default, %d) to %d", decide.DefaultLaneExtensions, decide.MaxLaneExtensions)
+	}
+	if l.Progress.LaneExtensions != 0 && !l.Progress.Lanes {
+		add("progress.lane_extensions requires progress.lanes")
 	}
 	if l.Limits.MaxSends < 0 {
 		add("loop.limits.max_sends must be nonnegative")

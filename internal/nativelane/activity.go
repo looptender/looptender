@@ -13,3 +13,10 @@ func LastActivity(f File) (at time.Time, finished bool) {
 	}
 	return at, finished
 }
+
+func SettledTime(ended, spawned, now time.Time) time.Time {
+	if ended.IsZero() || ended.After(now) || ended.Before(spawned) {
+		return now.UTC()
+	}
+	return ended.UTC()
+}

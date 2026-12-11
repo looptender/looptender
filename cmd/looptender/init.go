@@ -66,7 +66,8 @@ type initOptions struct {
 	nudges, reprompts, probeCap                          int
 	nonInteractive, dryRun, withGoal, allowShare         bool
 	noIdleSpacing                                        bool
-	noLaneProgress                                       bool
+	laneProgress                                         bool
+	laneExtensions                                       int
 	idleSpacing                                          initIdleSpacing
 
 	repositoryFlags        repositoryFlags
@@ -149,7 +150,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.BoolVar(&o.nonInteractive, "non-interactive", false, "require missing inputs as flags; do not prompt")
 	fs.BoolVar(&o.dryRun, "dry-run", false, "preview the resolved setup without writing files")
 	fs.BoolVar(&o.noIdleSpacing, "no-idle-spacing", false, "leave progress.idle_spacing out of the new configuration: an idle session is then woken at every eligible check (setup otherwise writes first 10m, max 50m)")
-	fs.BoolVar(&o.noLaneProgress, "no-lane-progress", false, "leave progress.lanes out of the new configuration: only Git changes then count as progress, and a coordinator whose lanes do the work is held by its no-progress timeout (setup otherwise counts a lane starting or finishing a turn)")
+	fs.BoolVar(&o.laneProgress, "lane-progress", false, "opt in: also count a lane starting or finishing a turn as progress for --no-progress-timeout, a bounded number of times without Git progress (progress.lanes; for a coordinator whose lanes do the work; with --succeeds, the continued loop's setting is carried)")
 	fs.BoolVar(&o.allowShare, "allow-second-loop", false, "set up this loop even though another enabled loop supervises the same session")
 	fs.BoolVar(&asJSON, "json", false, "print a versioned setup result; requires --non-interactive")
 	if err := fs.Parse(args); err != nil {
@@ -298,11 +299,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fmt.Fprintf(e.stdout, "Limits: stall nudge spacing >= %s; stall %s; %d nudges; %d error re-prompts with %s backoff; check every %s\n", o.wake, o.stall, o.nudges, o.reprompts, o.backoff, o.interval)
 	fmt.Fprintln(e.stdout, o.idleSpacing.Text)
 	if o.noProgressTimeout > 0 {
-		if o.noLaneProgress {
-			fmt.Fprintf(e.stdout, "No-progress timeout: %s without verified Git changes (includes downtime; resume does not reset)\n", o.noProgressTimeout)
-		} else {
-			fmt.Fprintf(e.stdout, "No-progress timeout: %s without verified Git changes or a lane starting or finishing a turn (includes downtime; resume does not reset)\n", o.noProgressTimeout)
-		}
+		fmt.Fprintf(e.stdout, "No-progress timeout: %s without verified Git changes (includes downtime; resume does not reset)\n", o.noProgressTimeout)
+	}
+	if o.laneProgress {
+		fmt.Fprintf(e.stdout, "Lane progress: on; a lane starting or finishing a turn extends the no-progress timeout, at most %d time(s) without Git progress\n", config.Progress{Lanes: true, LaneExtensions: o.laneExtensions}.LaneExtensionsAllowed())
 	}
 	if o.maxSends > 0 {
 		fmt.Fprintf(e.stdout, "Send limit: %d total attempts (failed attempts count; resume does not reset)\n", o.maxSends)
@@ -672,6 +672,9 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	if _, err := state.FingerprintContext(ctx, []string{o.project}); err != nil {
 		return fail(fmt.Errorf("project needs readable Git worktree metadata and an initial commit: %w", err))
 	}
+	if lanes, extensions, ok := predecessorLaneProgress(o.succeeds); ok && lanes {
+		o.laneProgress, o.laneExtensions = true, extensions
+	}
 	inherited, notCarried := predecessorRepositories(o.succeeds)
 	if len(o.repositoryFlags) == 0 {
 		o.repositoriesNotCarried = notCarried
@@ -845,7 +848,7 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	var spacing *config.IdleSpacing
 	spacing, o.idleSpacing = setupIdleSpacing(o.noIdleSpacing, false)
 	loop := map[string]any{"name": o.name, "state_dir": filepath.Join(o.directory, "state"), "adapter": primary.Adapter, "provider": primary.Provider, "group": primary.Group, "prompt_file": "prompt.md",
-		"progress": config.Progress{Repositories: repositoryPaths(o.repositories), StallAfter: config.Duration{Duration: o.stall}, MinWakeInterval: config.Duration{Duration: o.wake}, MaxNudges: o.nudges, IdleSpacing: spacing, Lanes: !o.noLaneProgress},
+		"progress": config.Progress{Repositories: repositoryPaths(o.repositories), StallAfter: config.Duration{Duration: o.stall}, MinWakeInterval: config.Duration{Duration: o.wake}, MaxNudges: o.nudges, IdleSpacing: spacing, Lanes: o.laneProgress, LaneExtensions: o.laneExtensions},
 		"errors":   map[string]any{"max_reprompts": o.reprompts, "backoff": o.backoff.String(), "failover_on": []string{}}, "daemon": config.Daemon{Interval: config.Duration{Duration: o.interval}}}
 	if primary.Account != "" {
 		loop["account"] = primary.Account

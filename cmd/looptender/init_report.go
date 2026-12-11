@@ -199,7 +199,7 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 	if o.noProgressTimeout != 0 {
 		r.Limits.NoProgressTimeout = o.noProgressTimeout.String()
 	}
-	r.Limits.LaneProgress = !o.noLaneProgress
+	r.Limits.LaneProgress = o.laneProgress
 	if o.dryRun {
 		r.Outcome = "preview"
 	}

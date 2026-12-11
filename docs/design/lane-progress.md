@@ -1,56 +1,112 @@
 # Lane progress for coordinator loops
 
-Unreleased, fixture-tested only.
+Unreleased, opt-in, fixture-tested only.
 
 ## The gap
 
-`loop.limits.no_progress_timeout` holds a loop when the Git fingerprint of `progress.repositories` has not changed for the timeout. A [coordinator](../glossary.md) does not commit in its own checkout: its lanes do the work, in their own conversations and worktrees, and their pull requests merge on the remote. A coordinator loop was held at "3 days without Git progress of 24h" on a day its lanes merged many pull requests, and a person's Resume held it again at once, because nothing the timeout reads had changed. Stall nudges read the same fingerprint.
+`loop.limits.no_progress_timeout` holds a loop when the Git fingerprint of `progress.repositories` has not changed for the timeout. A [coordinator](../glossary.md) does not commit in its own checkout. Its lanes do the work, in their own conversations and worktrees, and their pull requests merge on the remote.
+
+A coordinator loop was held at "3 days without Git progress of 24h" on a day its lanes merged many pull requests. A person's Resume then held it again at once, because nothing the timeout reads had changed.
 
 ## What counts
 
-With `progress.lanes: true`, a check counts as progress, besides a Git change:
+With `progress.lanes: true`, these count as lane activity:
 
-| Evidence | Source | Counted when |
+| Activity | Source | When |
 | --- | --- | --- |
-| A lane started | the adapter's verified list of direct lanes (`DirectChildren`, complete) | a lane not in the previous verified list appears, in any state but error |
-| A lane finished a turn | the same list | a lane listed `active` before is `idle` now |
+| A lane started | the adapter's complete, verified list of direct lanes (`DirectChildren`; BB today) | a lane not on this record's list appears already `active` |
+| A lane finished a turn | the same list | a lane `active` at the previous check is `idle` now |
 | A Looptender lane started | the loop's `lanes.json` | its `spawnedAt` |
-| A Looptender lane finished | the loop's `lanes.json` | its `settledAt`, for `settled` and `no_handoff` |
+| A Looptender lane finished | the loop's `lanes.json` | its `settledAt`, for `settled` and `no_handoff`; taken from the turn's own end time when its record has one |
 
-Nothing else counts. A lane that goes into error, an errored lane retried, an idle lane woken, a lane stopped by a person, a lane archived, and a lane that stays in one long turn are not progress. A coordinator that keeps waking with no lane starting or finishing is held as before. Only structured state is read: execution states and lane records. No transcript, message text, handoff text or pull request is read.
+None of the following counts:
 
-Left out on purpose:
+- a lane in error, or an errored lane being retried;
+- an idle lane being woken;
+- a lane stopped by a person;
+- a lane that appears idle, pending or stopping;
+- a lane that left the list (archived) and came back;
+- a lane that is only working.
 
-- **Lanes' worktrees.** A Looptender lane's worktree is a worktree of a tracked repository, so the existing fingerprint already covers it when the repository is in `progress.repositories`. A BB lane's worktree is not known to looptender without new reach.
-- **Remote refs.** A merged pull request changes a remote ref, which only a fetch would show. looptender does not fetch, and adding it is new reach for a weaker signal than a lane finishing.
-- **Lane outcome notices.** BB's child outcome notice is a sequence on the coordinator's own thread; the roster change that comes with it is the structured fact, so the notice adds nothing.
-- **A lane being active.** Counting a lane that is merely working would let one stuck lane keep a coordinator alive indefinitely. Only the start and the end of a turn count.
+Only structured state is read: execution states, lane records and turn-end times. No transcript, message text, handoff text or pull request is read.
 
-## How it is measured
+These sources were left out on purpose:
 
-The progress check still comes first in a check, before any observation of the session. It reads two local records: `lane-progress.json` (the last verified roster, as hashed lane keys and states, and the newest lane evidence a check saw) and `lanes.json`. When either holds lane evidence newer than the last change in `progress.json`, that change time moves forward to it. It never moves back, never past the last observation, and offline time is still credited as before.
+- **Lanes' worktrees.** A Looptender lane's worktree belongs to a tracked repository, so the Git fingerprint already covers it. Reading a BB lane's worktree would be new reach.
+- **Remote refs.** Only a fetch would show a merged pull request, and looptender does not fetch.
+- **BB's child outcome notices.** The change in the lane list that comes with a notice is the structured fact; the notice adds nothing.
 
-When the timeout is reached on those records, a loop that counts lanes looks once more before it holds: it settles its Looptender lanes from their local turn records, and reads the direct-lane roster from the adapter if the adapter can list it (the same read-only listing the [assignment revalidation](../assignments.md) uses; BB today). New evidence clears the hold; an unreadable, incomplete or late read does not, since unknown evidence never grants time. So a person who resumes a loop after a lane has started or finished is not held again at once, and one who resumes with nothing new is.
+## The bound
 
-After each ordinary observation, the check records the roster it saw and the lane evidence in it. Stall nudges use the same evidence: a lane starting or finishing a turn resets the nudge count and the time since progress, as a Git change does.
+Counting a lane turn as progress, with no limit, would remove the bound. A coordinator that only asks a lane "status?" at every wake makes the lane finish a short turn each time. The same happens with a lane stuck polling itself, or with spawning throwaway lanes. Any of these would reset the timer forever.
+
+Lane activity therefore never resets the timer. It may only **extend** it, under two rules:
+
+- **At most once per window.** An extension happens only at a check where the timeout is reached. It needs activity newer than the last change and within the last timeout, and it moves the timer to that activity. So the next extension is at least one timeout away.
+- **A hard cap between Git changes.** `progress.lane_extensions` (default 3, at most 20) extensions are allowed before the Git fingerprint of `progress.repositories` moves again. When they are spent, the loop holds as it would without the key. A Git change renews them, and that includes a Looptender lane's commits in a tracked repository. An edit to the repository list does not.
+
+A loop with `progress.lanes` therefore holds after at most `lane_extensions + 1` timeouts without Git progress, whatever its lanes do. The default of 3 lets a coordinator with a 24h timeout run up to four days on lane activity alone. That is longer than the real held coordinator needed, and short enough to catch a coordinator its lanes keep busy without anything landing. Table tests cover a flapping lane, a poke-and-reply loop, a self-waking lane and throwaway spawns. Each one ends in a hold within that bound.
+
+Stall nudges are not changed: they still count Git only.
+
+## The record and when it counts
+
+`lane-progress.json` holds:
+
+- an identity of the target and its session;
+- when this continuous record began;
+- the last lane list, as hashed keys and states, with lanes that left marked `gone`;
+- the newest lane activity it has seen;
+- the check that held the loop;
+- the extensions used, with the fingerprint and sources at the last extension.
+
+Every ordinary observation rewrites it, when the timeout is on.
+
+The record is a fresh start that grants nothing when any of these holds:
+
+- it names another target or session, as after a handoff, a successor taking over, or lanes re-parented to another coordinator;
+- it is older than two check intervals plus one check's time budget, which covers a gap while the key was off;
+- it cannot be read.
+
+A fresh start keeps the count of extensions used, so changing the target or switching the key off and on does not renew it. Looptender lanes count only from the start of the current record.
+
+The one exception to the age rule is the record written by the check that held the loop, as long as no progress check has run since. A person's Resume, however long after, compares the lanes against it. A lane that finished during the hold counts if it finished within the last timeout. A Looptender lane counts at its real end time.
+
+## What the check before a hold writes
+
+When the timeout is reached, the check first looks for activity in its records. Only if they show none does it do the following:
+
+1. **Busy check.** It runs the busy check (`loop.yield`) and yields if that reports other work. A yield holds nothing and reads nothing.
+2. **Settle Looptender lanes.** It settles them, writing `lanes.json`: each finished lane gets its state, and `settledAt` from its turn's end time where the turn record has it, otherwise the check's time.
+3. **Read the lane list.** It reads the direct-lane list from the adapter (`AssignmentChildren`). This read changes nothing on the provider's side.
+4. **Write the records.** It writes `lane-progress.json` with that list, and `progress.json` if activity extends the timer.
+5. **Hold if nothing counted.** It marks the record as taken at the hold.
+
+Nothing is sent. A read that fails, is incomplete or comes too late grants nothing.
 
 ## Who gets it
 
-Off by default. An existing configuration behaves exactly as before: a no-progress timeout is a bound a person chose, and widening what resets it is theirs to decide. Turning it on is one line, `progress.lanes: true`.
+It is off by default. Existing configurations behave exactly as before: a no-progress timeout is a bound a person chose, and widening what extends it is theirs to decide.
 
-A new setup writes `progress.lanes: true`, because a new loop that has lanes is a coordinator and one that has none is not affected. `init --no-lane-progress` leaves it out. Setup does not guess from a loop's history whether it coordinates, and no command adds the key to an existing configuration.
-
-A binary from before this key refuses a configuration that sets it.
+- **New setup:** `init --lane-progress` writes `progress.lanes: true`. Without the flag the key is not written.
+- **Continuing a loop:** a loop set up with `--succeeds`, including a handoff successor, carries the continued loop's `lanes` and `lane_extensions` and nothing else.
+- **Upgrade and rollback:** a binary from before these keys refuses a configuration that sets them. Remove them before going back (see [upgrading and rolling back](../operations.md#upgrading-and-rolling-back)).
 
 ## What a person sees
 
-- A hold reads `no Git progress within loop.limits.no_progress_timeout, and no lane started or finished a turn; …`. It keeps the `no Git progress within` prefix that history and Studio classify by.
-- `status` prints `last verified progress <time>, a lane finished a turn` (or which other evidence counted), and `status --json` adds `lanes: true` and `changedBy` to `progressAllowance`: `git` (a Git change or the start of the count), `lane_started`, `lane_finished`, `looptender_lane_started`, `looptender_lane_finished`, or `unknown` when the lane record cannot be read.
-- Studio's limit row is named **Time without Git or lane progress** and adds `last: <evidence>`.
+- **The hold reason** reads `no Git progress within loop.limits.no_progress_timeout, and no lane started or finished a turn; …`, or `…, and the lane extensions allowed without Git progress (progress.lane_extensions) are spent; …`. Both keep the `no Git progress within` prefix that history classifies by.
+- **`status`** prints `last verified progress <time>, a lane finished a turn; lane extensions 1 of 3 used since the last Git progress`.
+- **`status --json`** adds `lanes`, `changedBy` and `laneExtensions` (`used`, `max`) to `progressAllowance`. `changedBy` is one of:
+  - `git`: a Git change or the start of the count;
+  - `lane_started` or `lane_finished`;
+  - `looptender_lane_started` or `looptender_lane_finished`;
+  - `unknown`.
+- **Studio** names the row **Time without Git or lane progress**, with `last: …` and `lane extensions n of m`. Needs you and the history label say lanes count.
 
 ## Not covered
 
 - No live coordinator has run with the key.
 - The [no-progress flag](../dock.md#the-no-progress-flag) still counts Git changes only.
-- Adapters other than BB do not list direct lanes; for them only Looptender lanes count.
-- A lane that starts and finishes between two checks is counted once, as started.
+- Adapters other than BB do not list direct lanes. For them, only Looptender lanes count.
+- A lane that starts and finishes between two checks is not counted for that turn.
+- A BB lane's turn that ended during a hold is dated at the check that saw it, because BB's list gives no end time.

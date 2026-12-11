@@ -31,3 +31,21 @@ func TestLastActivity(t *testing.T) {
 		})
 	}
 }
+
+func TestSettledTimeUsesTheTurnsOwnEnd(t *testing.T) {
+	spawned := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	now := spawned.Add(48 * time.Hour)
+	ended := spawned.Add(2 * time.Hour)
+	for name, c := range map[string]struct{ ended, want time.Time }{
+		"real end during a hold": {ended, ended},
+		"no end recorded":        {time.Time{}, now},
+		"end after now":          {now.Add(time.Minute), now},
+		"end before the spawn":   {spawned.Add(-time.Minute), now},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := SettledTime(c.ended, spawned, now); !got.Equal(c.want) {
+				t.Fatalf("got %v, want %v", got, c.want)
+			}
+		})
+	}
+}
