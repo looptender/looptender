@@ -91,7 +91,7 @@ func t(path, test string) Ref { return Ref{Path: path, Test: test} }
 func d(path string) Ref       { return Ref{Path: path} }
 
 var (
-	notRegistered = Cell{Status: Missing, Evidence: None, Note: "Not supported by the primary-only Antigravity ACP adapter.", Refs: []Ref{d("docs/antigravity.md")}}
+	notRegistered = Cell{Status: Missing, Evidence: None, Note: "Not supported by the Antigravity ACP adapter.", Refs: []Ref{d("docs/antigravity.md")}}
 	headless      = []string{"claude", "codex", "cursor"}
 )
 
@@ -221,35 +221,39 @@ var Matrix = []Behaviour{
 		}, same(Cell{Missing, None, "No child conversations to recover.", nil}, headless...), same(Cell{Missing, None, "No child identities are reported.", nil}, "process"))},
 	{ID: "handoff_source", Title: "Handoff away from it", What: "When it is the active target and hits a configured error class, move the loop to a confirmed fallback.",
 		Cells: merge(map[string]Cell{
-			"bb":      {Yes, Live, "A rate-limited primary handed off on a live loop.", []Ref{d(runsLive), t(superTest, "TestHandoffToFirstCandidatePassingExactProbe")}},
-			"claude":  {Yes, Fixture, fakeDecision, []Ref{t(superTest, "TestHandoffToFirstCandidatePassingExactProbe")}},
-			"codex":   {Yes, Fixture, fakeDecision, []Ref{t(superTest, "TestHandoffToFirstCandidatePassingExactProbe")}},
-			"cursor":  {Missing, None, "Configuration refuses fallbacks for a Cursor loop, and every Cursor failure is unknown, which never fails over.", []Ref{d("docs/cursor.md")}},
-			"process": {Yes, Fixture, fakeDecision, []Ref{t(superTest, "TestHandoffToFirstCandidatePassingExactProbe")}},
+			"bb":          {Yes, Live, "A rate-limited primary handed off on a live loop.", []Ref{d(runsLive), t(superTest, "TestHandoffToFirstCandidatePassingExactProbe")}},
+			"claude":      {Yes, Fixture, fakeDecision, []Ref{t(superTest, "TestHandoffToFirstCandidatePassingExactProbe")}},
+			"codex":       {Yes, Fixture, fakeDecision, []Ref{t(superTest, "TestHandoffToFirstCandidatePassingExactProbe")}},
+			"cursor":      {Missing, None, "Configuration refuses fallbacks for a Cursor loop, and every Cursor failure is unknown, which never fails over.", []Ref{d("docs/cursor.md")}},
+			"antigravity": {Missing, Fixture, "Fallbacks are accepted, but every Antigravity failure but a refusal is unknown: agy's error does not tell a usage limit from a restriction, so it never fails over, even with its model family's window spent.", []Ref{d("docs/antigravity.md#usage-limits"), t("internal/supervise/antigravity_runner_test.go", "TestAntigravityPrimaryAtASpentWindowDoesNotHandOff"), t("internal/supervise/antigravity_runner_test.go", "TestAntigravityPrimaryWithRoomDoesNotHandOff")}},
+			"process":     {Yes, Fixture, fakeDecision, []Ref{t(superTest, "TestHandoffToFirstCandidatePassingExactProbe")}},
 		})},
 	{ID: "handoff_target", Title: "Handoff to it", What: "Be a fallback candidate that takes the work over after an exact probe.",
 		Cells: merge(map[string]Cell{
-			"bb":      {Yes, Live, "An existing thread; its model can be switched before the brief.", []Ref{d(runsLive), t(bbTest, "TestSendStopActivate")}},
-			"claude":  {Yes, Fixture, "Guided setup creates it; run only against stand-in CLIs.", []Ref{d("docs/fallbacks.md")}},
-			"codex":   {Yes, Fixture, "Guided setup creates it; run only against stand-in CLIs.", []Ref{d("docs/fallbacks.md")}},
-			"cursor":  {Missing, None, "Cursor fallback candidates are refused: there is no account and model probe contract.", []Ref{d("docs/cursor.md")}},
-			"process": {Yes, Fixture, fakeDecision, []Ref{t(superTest, "TestHandoffToFirstCandidatePassingExactProbe")}},
+			"bb":          {Yes, Live, "An existing thread; its model can be switched before the brief.", []Ref{d(runsLive), t(bbTest, "TestSendStopActivate")}},
+			"claude":      {Yes, Fixture, "Guided setup creates it; run only against stand-in CLIs.", []Ref{d("docs/fallbacks.md")}},
+			"codex":       {Yes, Fixture, "Guided setup creates it; run only against stand-in CLIs.", []Ref{d("docs/fallbacks.md")}},
+			"cursor":      {Missing, None, "Cursor fallback candidates are refused: there is no account and model probe contract.", []Ref{d("docs/cursor.md")}},
+			"antigravity": {Yes, Fixture, "Written by hand with antigravity.model and the antigravity probe; the first handoff brief starts a new ACP conversation, and a later handoff to the same candidate resumes it. Guided setup does not create it. Run only against a stand-in ACP agent.", []Ref{d("docs/fallbacks.md#candidates"), t("internal/supervise/antigravity_runner_test.go", "TestAntigravityCandidateTakesOverInANewConversation")}},
+			"process":     {Yes, Fixture, fakeDecision, []Ref{t(superTest, "TestHandoffToFirstCandidatePassingExactProbe")}},
 		})},
 	{ID: "switch_back", Title: "Switch-back", What: "Return to the primary once its limit has lifted, when enabled.",
 		Cells: merge(map[string]Cell{
-			"bb":      {Yes, Fixture, fakeDecision, []Ref{t(superTest, "TestSwitchBackAfterThePrimaryResets")}},
-			"claude":  {Yes, Fixture, fakeDecision, []Ref{t(superTest, "TestSwitchBackAfterThePrimaryResets")}},
-			"codex":   {Yes, Fixture, fakeDecision, []Ref{t(superTest, "TestSwitchBackAfterThePrimaryResets")}},
-			"cursor":  {Missing, None, "Refused with fallbacks.", []Ref{d("docs/cursor.md")}},
-			"process": {Yes, Fixture, fakeDecision, []Ref{t(superTest, "TestSwitchBackAfterThePrimaryResets")}},
+			"bb":          {Yes, Fixture, fakeDecision, []Ref{t(superTest, "TestSwitchBackAfterThePrimaryResets")}},
+			"claude":      {Yes, Fixture, fakeDecision, []Ref{t(superTest, "TestSwitchBackAfterThePrimaryResets")}},
+			"codex":       {Yes, Fixture, fakeDecision, []Ref{t(superTest, "TestSwitchBackAfterThePrimaryResets")}},
+			"cursor":      {Missing, None, "Refused with fallbacks.", []Ref{d("docs/cursor.md")}},
+			"antigravity": {Partial, Fixture, "Configuration accepts it and the primary is probed with the model-free antigravity probe, but no test switches back to an Antigravity primary, resumes its saved conversation or meets its deferred hold; an Antigravity primary also never leaves on its own, since no failure on it is a limit.", []Ref{t(superTest, "TestSwitchBackAfterThePrimaryResets"), t("internal/probe/antigravity_test.go", "TestAntigravityProbeIsModelFree")}},
+			"process":     {Yes, Fixture, fakeDecision, []Ref{t(superTest, "TestSwitchBackAfterThePrimaryResets")}},
 		})},
 	{ID: "probes", Title: "Probes", What: "Check a candidate's account and model with a small real request before relying on it.",
 		Cells: merge(map[string]Cell{
-			"bb":      {Yes, Live, "A BB candidate is probed through its provider's CLI (Claude Code or Codex), not through BB.", []Ref{d(providers), t("internal/probe/probe_test.go", "TestClaudeProbe")}},
-			"claude":  {Yes, Live, "One real healthy probe.", []Ref{d(providers), t("internal/probe/probe_test.go", "TestClaudeProbe")}},
-			"codex":   {Yes, Live, "A real probe, and a real probe on a limited account.", []Ref{d(providers), t("internal/probe/probe_test.go", "TestCodexProbe")}},
-			"cursor":  {Missing, None, "No probe contract.", []Ref{d("docs/cursor.md")}},
-			"process": {Yes, Fixture, "A command probe.", []Ref{t("internal/probe/probe_test.go", "TestCommandProbe")}},
+			"bb":          {Yes, Live, "A BB candidate is probed through its provider's CLI (Claude Code or Codex), not through BB.", []Ref{d(providers), t("internal/probe/probe_test.go", "TestClaudeProbe")}},
+			"claude":      {Yes, Live, "One real healthy probe.", []Ref{d(providers), t("internal/probe/probe_test.go", "TestClaudeProbe")}},
+			"codex":       {Yes, Live, "A real probe, and a real probe on a limited account.", []Ref{d(providers), t("internal/probe/probe_test.go", "TestCodexProbe")}},
+			"cursor":      {Missing, None, "No probe contract.", []Ref{d("docs/cursor.md")}},
+			"antigravity": {Partial, Fixture, "Model-free, so it sends no request to the model: agy login --status, the model in agy models, and room in the model family's /usage windows. It does not prove the model answers. Run only against stand-in CLIs.", []Ref{d("docs/fallbacks.md#probes"), t("internal/probe/antigravity_test.go", "TestAntigravityProbeIsModelFree")}},
+			"process":     {Yes, Fixture, "A command probe.", []Ref{t("internal/probe/probe_test.go", "TestCommandProbe")}},
 		})},
 	{ID: "quota", Title: "Quota readings", What: "Record how much of a usage window is used, from structured fields a probe already returns.",
 		Cells: merge(map[string]Cell{
