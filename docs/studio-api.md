@@ -432,8 +432,8 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   (`router`, `loops`, `loops_and_router` or `unknown`), `servedByRouter` (the router's
   last answer, one of `inUse`), `next` and `nextState` (`account`, `none`
   or `unknown`), `nextBasis` (`router` for the router's own answer, `order` for the
-  next with room in the person's order, which nothing switches to by itself), `skipped` (used-up account ids passed over, still in their
-  place) and `text`. An account in use or next carries `use` (`in_use` or
+  first account with room in the person's order), `skipped` (used-up account ids passed over, still in their
+  place) and `text` (with the age of each observation and of the router's answer). An account in use or next carries `use` (`in_use` or
   `next`); the order of `items` is the person's and never changes for it. See
   [in use and next](accounts.md#in-use-and-next-on-studios-accounts-page).
 - **`POST api/v2/accounts/prepare` and `confirm`:**

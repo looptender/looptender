@@ -40,6 +40,14 @@ func TestStudioPlaceAccounts(t *testing.T) {
 		}
 		return u
 	}
+	seenUse := func(handle string, ago ...time.Duration) accountuse.AccountUse {
+		u := accountuse.AccountUse{Handle: handle, Entries: []accountuse.AccountRef{{Handle: handle}}}
+		for i, d := range ago {
+			at := now.Add(-d)
+			u.Loops = append(u.Loops, accountuse.LoopUse{Loop: "example-seen-" + handle + string(rune('a'+i)), Basis: accountuse.BasisObserved, BBThread: true, ObservedAt: &at})
+		}
+		return u
+	}
 	type want struct {
 		provider string
 		inUse    []string
@@ -108,7 +116,7 @@ func TestStudioPlaceAccounts(t *testing.T) {
 			items:     []studioAccount{row("c1", "claude-code", 100), row("c2", "claude-code", 30), row("c3", "claude-code", 5)},
 			uses:      []accountuse.AccountUse{use("c1", accountuse.BasisObserved), use("c2"), use("c3")},
 			switching: &studioSwitching{On: true, serving: "c2", servingAt: now.Add(-5 * time.Minute), router: openRouter("c3", "c1", "c2", "c3")},
-			want:      []want{{provider: "claude-code", inUse: []string{"c1", "c2"}, basis: "loops_and_router", router: "c2", next: "c3", state: "account", text: "In use: Example c1, Example c2 (router). Next: Example c3."}},
+			want:      []want{{provider: "claude-code", inUse: []string{"c1", "c2"}, basis: "loops_and_router", router: "c2", next: "c3", state: "account", text: "In use: Example c1, Example c2 (router, answered 5 min ago). Next: Example c3."}},
 			uses2:     map[string]string{"c1": studioUseInUse, "c2": studioUseInUse, "c3": studioUseNext},
 		},
 		{
@@ -116,7 +124,7 @@ func TestStudioPlaceAccounts(t *testing.T) {
 			items:     []studioAccount{row("c1", "claude-code", 20), row("c2", "claude-code", 10), row("c3", "claude-code", 30)},
 			uses:      []accountuse.AccountUse{use("c1", accountuse.BasisObserved), use("c2"), use("c3")},
 			switching: &studioSwitching{On: true, serving: "c3", servingAt: now.Add(-time.Minute), router: openRouter("c2", "c1", "c2", "c3")},
-			want:      []want{{provider: "claude-code", inUse: []string{"c1", "c3"}, basis: "loops_and_router", router: "c3", next: "c2", state: "account", text: "In use: Example c1, Example c3 (router). Next: Example c2."}},
+			want:      []want{{provider: "claude-code", inUse: []string{"c1", "c3"}, basis: "loops_and_router", router: "c3", next: "c2", state: "account", text: "In use: Example c1, Example c3 (router, answered 1 min ago). Next: Example c2."}},
 			uses2:     map[string]string{"c1": studioUseInUse, "c3": studioUseInUse, "c2": studioUseNext},
 		},
 		{
@@ -124,7 +132,7 @@ func TestStudioPlaceAccounts(t *testing.T) {
 			items:     []studioAccount{row("c1", "claude-code", 20), row("c2", "claude-code", 10)},
 			uses:      []accountuse.AccountUse{use("c1"), use("c2")},
 			switching: &studioSwitching{On: true, serving: "c2", servingAt: now.Add(-time.Minute), router: openRouter("c1", "c1", "c2")},
-			want:      []want{{provider: "claude-code", inUse: []string{"c2"}, basis: "router", router: "c2", next: "c1", state: "account", text: "In use: Example c2 (router). Next: Example c1."}},
+			want:      []want{{provider: "claude-code", inUse: []string{"c2"}, basis: "router", router: "c2", next: "c1", state: "account", text: "In use: Example c2 (router, answered 1 min ago). Next: Example c1."}},
 			uses2:     map[string]string{"c2": studioUseInUse, "c1": studioUseNext},
 		},
 		{
@@ -132,7 +140,7 @@ func TestStudioPlaceAccounts(t *testing.T) {
 			items:     []studioAccount{row("c1", "claude-code", 20), row("c2", "claude-code", 10)},
 			uses:      []accountuse.AccountUse{use("c1", accountuse.BasisStated), use("c2")},
 			switching: &studioSwitching{On: true, serving: "c1", servingAt: now.Add(-time.Minute), router: openRouter("c2", "c1", "c2")},
-			want:      []want{{provider: "claude-code", inUse: []string{"c1"}, basis: "loops_and_router", router: "c1", next: "c2", state: "account", text: "In use: Example c1 (router, and a loop). Next: Example c2."}},
+			want:      []want{{provider: "claude-code", inUse: []string{"c1"}, basis: "loops_and_router", router: "c1", next: "c2", state: "account", text: "In use: Example c1 (router, answered 1 min ago, and a loop). Next: Example c2."}},
 			uses2:     map[string]string{"c1": studioUseInUse, "c2": studioUseNext},
 		},
 		{
@@ -168,7 +176,7 @@ func TestStudioPlaceAccounts(t *testing.T) {
 			items:     []studioAccount{row("c1", "claude-code", 10), row("c2", "claude-code", 10), row("c3", "claude-code", 10), row("c4", "claude-code", 10)},
 			uses:      []accountuse.AccountUse{use("c1"), use("c2"), use("c3"), use("c4")},
 			switching: &studioSwitching{On: true, serving: "c1", servingAt: now.Add(-time.Minute), router: &studioRouterView{order: []string{"c1", "c2", "c3", "c4"}, rooms: map[string]string{"c1": "open", "c2": "full", "c3": "paused", "c4": "open"}, model: map[string]bool{}, next: "c4", nextState: "account"}},
-			want:      []want{{provider: "claude-code", inUse: []string{"c1"}, basis: "router", router: "c1", next: "c4", state: "account", skipped: []string{"c2"}, text: "In use: Example c1 (router). Next: Example c4, after used-up Example c2, paused Example c3."}},
+			want:      []want{{provider: "claude-code", inUse: []string{"c1"}, basis: "router", router: "c1", next: "c4", state: "account", skipped: []string{"c2"}, text: "In use: Example c1 (router, answered 1 min ago). Next: Example c4, after used-up Example c2, paused Example c3."}},
 			uses2:     map[string]string{"c1": studioUseInUse, "c4": studioUseNext},
 		},
 		{
@@ -176,7 +184,7 @@ func TestStudioPlaceAccounts(t *testing.T) {
 			items:     []studioAccount{row("c1", "claude-code", 10), row("c2", "claude-code", 10)},
 			uses:      []accountuse.AccountUse{use("c1"), use("c2", accountuse.BasisObserved)},
 			switching: &studioSwitching{On: true, serving: "c1", servingAt: now.Add(-time.Minute), router: &studioRouterView{order: []string{"c1", "c2"}, rooms: map[string]string{"c1": "open", "c2": "open"}, model: map[string]bool{}, next: "c2", nextState: "account"}},
-			want:      []want{{provider: "claude-code", inUse: []string{"c1", "c2"}, basis: "loops_and_router", router: "c1", state: "unknown", text: "In use: Example c1 (router), Example c2. Next: unknown, the router would go to an account a loop is on."}},
+			want:      []want{{provider: "claude-code", inUse: []string{"c1", "c2"}, basis: "loops_and_router", router: "c1", state: "unknown", text: "In use: Example c1 (router, answered 1 min ago), Example c2. Next: unknown, the router would go to an account a loop is on."}},
 			uses2:     map[string]string{"c1": studioUseInUse, "c2": studioUseInUse},
 		},
 		{
@@ -184,7 +192,7 @@ func TestStudioPlaceAccounts(t *testing.T) {
 			items:     []studioAccount{row("c1", "claude-code", 10), row("c2", "claude-code", 10)},
 			uses:      []accountuse.AccountUse{use("c1"), use("c2")},
 			switching: &studioSwitching{On: true, serving: "c1", servingAt: now.Add(-time.Minute), router: &studioRouterView{order: []string{"c1", "c2"}, rooms: map[string]string{"c1": "open", "c2": "open"}, model: map[string]bool{"c2": true}, next: "c2", nextState: "account"}},
-			want:      []want{{provider: "claude-code", inUse: []string{"c1"}, basis: "router", router: "c1", state: "unknown", text: "In use: Example c1 (router). Next: unknown, it depends on the model."}},
+			want:      []want{{provider: "claude-code", inUse: []string{"c1"}, basis: "router", router: "c1", state: "unknown", text: "In use: Example c1 (router, answered 1 min ago). Next: unknown, it depends on the model."}},
 			uses2:     map[string]string{"c1": studioUseInUse},
 		},
 		{
@@ -192,15 +200,23 @@ func TestStudioPlaceAccounts(t *testing.T) {
 			items:     []studioAccount{row("c1", "claude-code", 10), row("c2", "claude-code", 10)},
 			uses:      []accountuse.AccountUse{use("c1"), use("c2")},
 			switching: &studioSwitching{On: true, serving: "c1", servingAt: now.Add(-time.Minute), router: &studioRouterView{order: []string{"c1", "c2"}, rooms: map[string]string{"c1": "open", "c2": "open"}, model: map[string]bool{}, nextState: "unknown"}},
-			want:      []want{{provider: "claude-code", inUse: []string{"c1"}, basis: "router", router: "c1", state: "unknown", text: "In use: Example c1 (router). Next: unknown, the router has not read the next account's login."}},
+			want:      []want{{provider: "claude-code", inUse: []string{"c1"}, basis: "router", router: "c1", state: "unknown", text: "In use: Example c1 (router, answered 1 min ago). Next: unknown, the router has not read the next account's login."}},
 			uses2:     map[string]string{"c1": studioUseInUse},
+		},
+		{
+			name:      "an observation shows its age, the oldest when there are several",
+			items:     []studioAccount{row("c1", "claude-code", 10), row("c2", "claude-code", 10), row("c3", "claude-code", 10)},
+			uses:      []accountuse.AccountUse{seenUse("c1", time.Hour, 3*time.Hour), seenUse("c2", 2*time.Hour), use("c3")},
+			switching: &studioSwitching{On: true, serving: "c2", servingAt: now.Add(-time.Minute), router: openRouter("c3", "c1", "c2", "c3")},
+			want:      []want{{provider: "claude-code", inUse: []string{"c1", "c2"}, basis: "loops_and_router", router: "c2", next: "c3", state: "account", text: "In use: Example c1 (seen 3 h ago), Example c2 (router, answered 1 min ago, and a loop seen 2 h ago). Next: Example c3."}},
+			uses2:     map[string]string{"c1": studioUseInUse, "c2": studioUseInUse, "c3": studioUseNext},
 		},
 		{
 			name:      "the router has nowhere to go",
 			items:     []studioAccount{row("c1", "claude-code", 10), row("c2", "claude-code", 10)},
 			uses:      []accountuse.AccountUse{use("c1"), use("c2")},
 			switching: &studioSwitching{On: true, serving: "c1", servingAt: now.Add(-time.Minute), router: &studioRouterView{order: []string{"c1", "c2"}, rooms: map[string]string{"c1": "open", "c2": "full"}, model: map[string]bool{}, nextState: "none"}},
-			want:      []want{{provider: "claude-code", inUse: []string{"c1"}, basis: "router", router: "c1", state: "none", skipped: []string{"c2"}, text: "In use: Example c1 (router). Next: none; Example c2 used up."}},
+			want:      []want{{provider: "claude-code", inUse: []string{"c1"}, basis: "router", router: "c1", state: "none", skipped: []string{"c2"}, text: "In use: Example c1 (router, answered 1 min ago). Next: none; Example c2 used up."}},
 			uses2:     map[string]string{"c1": studioUseInUse},
 		},
 		{

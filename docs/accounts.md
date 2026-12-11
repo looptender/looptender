@@ -575,7 +575,9 @@ those two rows. Both come from structured state only:
   "(router)" beside the loops' accounts. The router's answer can be for any session in
   the directories it covers, including one that is not a loop, so it never hides or
   replaces a loop's account, and an account in use is never "next". With neither,
-  "unknown".
+  "unknown". Each account placed by an observation shows its age ("seen 3 h ago", the
+  oldest when several loops are on it), and the router's answer shows when it was
+  given ("answered 5 min ago"); a stated account shows none.
 - **Next.** Where work goes when the account in use is full, by the router's own rules:
   an account is full from 98% used in any window and avoided from 90%, the same
   thresholds the router uses (one function in `internal/router/route` serves both).

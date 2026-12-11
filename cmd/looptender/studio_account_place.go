@@ -27,6 +27,9 @@ type studioProviderUse struct {
 	Skipped      []string `json:"skipped,omitempty"`
 	Text         string   `json:"text"`
 	routerLoop   bool
+	routerAt     time.Time
+	seen         map[string]time.Time
+	now          time.Time
 	passed       []string
 	paused       []string
 	nearlyFull   bool
@@ -111,6 +114,7 @@ func studioPlaceAccounts(out *studioAccounts, uses []accountuse.AccountUse, swit
 	inUse := map[string][]int{}
 	fromLoops := map[string]bool{}
 	loopRow := map[int]bool{}
+	seenAt := map[int]time.Time{}
 	routerRow := map[string]int{}
 	for _, u := range uses {
 		i, ok := rowOf[u.Handle]
@@ -127,6 +131,11 @@ func studioPlaceAccounts(out *studioAccounts, uses []accountuse.AccountUse, swit
 			}
 			fromLoops[p] = true
 			loopRow[i] = true
+			if l.Basis == accountuse.BasisObserved && l.ObservedAt != nil {
+				if at, ok := seenAt[i]; !ok || l.ObservedAt.Before(at) {
+					seenAt[i] = *l.ObservedAt
+				}
+			}
 		}
 	}
 	if switching != nil && switching.On && switching.serving != "" && !switching.servingAt.IsZero() && now.Sub(switching.servingAt) <= studioServingFresh {
@@ -151,16 +160,19 @@ func studioPlaceAccounts(out *studioAccounts, uses []accountuse.AccountUse, swit
 	}
 	for _, p := range providers {
 		rows := byProvider[p]
-		pu := studioProviderUse{Provider: p, ProviderName: studioProviderName(p), InUse: []string{}, InUseBasis: "unknown", NextState: "unknown"}
+		pu := studioProviderUse{Provider: p, ProviderName: studioProviderName(p), InUse: []string{}, InUseBasis: "unknown", NextState: "unknown", seen: map[string]time.Time{}, now: now}
 		using := inUse[p]
 		for _, i := range rows {
 			if studioContainsInt(using, i) {
 				out.Items[i].Use = studioUseInUse
 				pu.InUse = append(pu.InUse, out.Items[i].ID)
+				if at, ok := seenAt[i]; ok {
+					pu.seen[out.Items[i].ID] = at
+				}
 			}
 		}
 		if i, ok := routerRow[p]; ok {
-			pu.Router, pu.routerLoop = out.Items[i].ID, loopRow[i]
+			pu.Router, pu.routerLoop, pu.routerAt = out.Items[i].ID, loopRow[i], switching.servingAt
 		}
 		if len(using) > 0 {
 			pu.InUseBasis = basis(p)
@@ -294,11 +306,19 @@ func studioProviderUseText(pu studioProviderUse, items []studioAccount, rowOf ma
 	}
 	parts := make([]string, 0, len(pu.InUse))
 	for _, id := range pu.InUse {
+		seen := ""
+		if at, ok := pu.seen[id]; ok {
+			seen = "seen " + dockAgo(pu.now, at)
+		}
 		switch {
+		case id == pu.Router && pu.routerLoop && seen != "":
+			parts = append(parts, label(id)+" (router, answered "+dockAgo(pu.now, pu.routerAt)+", and a loop "+seen+")")
 		case id == pu.Router && pu.routerLoop:
-			parts = append(parts, label(id)+" (router, and a loop)")
+			parts = append(parts, label(id)+" (router, answered "+dockAgo(pu.now, pu.routerAt)+", and a loop)")
 		case id == pu.Router:
-			parts = append(parts, label(id)+" (router)")
+			parts = append(parts, label(id)+" (router, answered "+dockAgo(pu.now, pu.routerAt)+")")
+		case seen != "":
+			parts = append(parts, label(id)+" ("+seen+")")
 		default:
 			parts = append(parts, label(id))
 		}

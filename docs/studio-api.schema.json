@@ -774,7 +774,7 @@
         },
         "next": {
           "type": "string",
-          "description": "Id of the next account in the person's order with room."
+          "description": "Id of the next account: the account router's own answer when nextBasis is router, or the first account with room in the person's order when it is order."
         },
         "nextState": {
           "type": "string",
@@ -790,7 +790,7 @@
             "router",
             "order"
           ],
-          "description": "router: the account router's own answer for where work goes when the account it serves is full; order: the next account with room in the person's order; the router does not switch to it."
+          "description": "router: the account router's own answer for where work goes when the account it serves is full, using only subscriptions whose login it can use; order: the first account with room in the person's order."
         },
         "skipped": {
           "type": "array",
