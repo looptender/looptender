@@ -154,9 +154,12 @@ func skillScanFailure(code string) string {
 	return code
 }
 
-func (s *skillScanner) incomplete(root int, code string) {
+func (s *skillScanner) incomplete(root int, code, at string) {
 	if s.roots[root].Code == "observed" {
 		s.roots[root].Code = skillScanFailure(code)
+		if rel, err := filepath.Rel(s.roots[root].Path, at); err == nil {
+			s.roots[root].StoppedAt = filepath.ToSlash(rel)
+		}
 	}
 }
 
@@ -215,12 +218,12 @@ func (s *skillScanner) walk(root int, dir *os.File, physical, display, link stri
 	defer dir.Close()
 	var st unix.Stat_t
 	if unix.Fstat(int(dir.Fd()), &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFDIR {
-		s.incomplete(root, "unsafe_type")
+		s.incomplete(root, "unsafe_type", display)
 		return
 	}
 	key := fmt.Sprintf("%d:%d", st.Dev, st.Ino)
 	if ancestors[key] {
-		s.incomplete(root, "cycle_unknown")
+		s.incomplete(root, "cycle_unknown", display)
 		return
 	}
 	ancestors[key] = true
@@ -228,11 +231,11 @@ func (s *skillScanner) walk(root int, dir *os.File, physical, display, link stri
 	remaining := cortexskills.MaxEntries - s.entries
 	entries, err := dir.ReadDir(remaining + 1)
 	if err != nil && err != io.EOF {
-		s.incomplete(root, "read_unknown")
+		s.incomplete(root, "read_unknown", display)
 		return
 	}
 	if len(entries) > remaining {
-		s.incomplete(root, "entry_limit")
+		s.incomplete(root, "entry_limit", display)
 		s.entries = cortexskills.MaxEntries
 		return
 	}
@@ -242,7 +245,7 @@ func (s *skillScanner) walk(root int, dir *os.File, physical, display, link stri
 	for _, entry := range entries {
 		if entry.Name() == "SKILL.md" {
 			if !validSkillPath(filepath.Join(physical, "SKILL.md")) || !validSkillPath(filepath.Join(display, "SKILL.md")) {
-				s.incomplete(root, "path_limit")
+				s.incomplete(root, "path_limit", display)
 				return
 			}
 			f, target, code := skillAcquire(int(dir.Fd()), "SKILL.md")
@@ -262,20 +265,26 @@ func (s *skillScanner) walk(root int, dir *os.File, physical, display, link stri
 	for _, entry := range entries {
 		var entryStat unix.Stat_t
 		if err := s.statEntry(int(dir.Fd()), entry.Name(), &entryStat, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-			s.incomplete(root, skillReadCode(err))
+			s.incomplete(root, skillReadCode(err), filepath.Join(display, entry.Name()))
 			continue
 		}
 		if entryStat.Mode&unix.S_IFMT == unix.S_IFREG {
 			continue
 		}
+		if cortexskills.NotInstalled(entry.Name()) {
+			if rel, err := filepath.Rel(s.roots[root].Path, filepath.Join(display, entry.Name())); err == nil {
+				s.roots[root].Skipped = append(s.roots[root].Skipped, filepath.ToSlash(rel))
+			}
+			continue
+		}
 		p := filepath.Join(physical, entry.Name())
 		d := filepath.Join(display, entry.Name())
 		if depth >= cortexskills.MaxDepth {
-			s.incomplete(root, "depth_limit")
+			s.incomplete(root, "depth_limit", d)
 			continue
 		}
 		if !validSkillPath(p) || !validSkillPath(d) {
-			s.incomplete(root, "path_limit")
+			s.incomplete(root, "path_limit", d)
 			continue
 		}
 		f, target, code := skillAcquire(int(dir.Fd()), entry.Name())
@@ -287,7 +296,7 @@ func (s *skillScanner) walk(root int, dir *os.File, physical, display, link stri
 		info, err := f.Stat()
 		if err != nil {
 			f.Close()
-			s.incomplete(root, "read_unknown")
+			s.incomplete(root, "read_unknown", d)
 			continue
 		}
 		if !info.IsDir() {

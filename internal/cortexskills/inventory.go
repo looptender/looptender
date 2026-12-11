@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	MaxRoots       = 25
+	MaxRoots       = 64
 	MaxEntries     = 2048
 	MaxFiles       = 256
 	MaxDepth       = 4
@@ -31,17 +31,26 @@ type Observation struct {
 	ModTime                                      time.Time
 }
 type Root struct {
-	Path, Scope, Layout, Code string
-	Entries                   int
+	Path, Scope, Layout, Code, StoppedAt string
+	Entries                              int
+	Skipped                              []string
 }
+
+func NotInstalled(name string) bool {
+	return name == ".trash" || name == ".staging"
+}
+
 type RootView struct {
-	Alias           string `json:"alias"`
-	Scope           string `json:"scope"`
-	Layout          string `json:"layout"`
-	State           string `json:"state"`
-	Coverage        string `json:"coverage"`
-	ObservedEntries int    `json:"observedEntries"`
-	Path            string `json:"path,omitempty"`
+	Alias           string   `json:"alias"`
+	Scope           string   `json:"scope"`
+	Layout          string   `json:"layout"`
+	State           string   `json:"state"`
+	Coverage        string   `json:"coverage"`
+	ObservedEntries int      `json:"observedEntries"`
+	SkippedFolders  int      `json:"skippedFolders,omitempty"`
+	Path            string   `json:"path,omitempty"`
+	StoppedAt       string   `json:"stoppedAt,omitempty"`
+	Skipped         []string `json:"skipped,omitempty"`
 }
 type SkillView struct {
 	Alias        string `json:"alias"`
@@ -183,9 +192,11 @@ func Build(roots []Root, obs []Observation, private bool) Report {
 			coverage = "incomplete"
 			r.Coverage = "incomplete"
 		}
-		v := RootView{Alias: fmt.Sprintf("root-%03d", i+1), Scope: x.Scope, Layout: x.Layout, State: x.Code, Coverage: coverage, ObservedEntries: x.Entries}
+		v := RootView{Alias: fmt.Sprintf("root-%03d", i+1), Scope: x.Scope, Layout: x.Layout, State: x.Code, Coverage: coverage, ObservedEntries: x.Entries, SkippedFolders: len(x.Skipped)}
 		if private {
 			v.Path = x.Path
+			v.StoppedAt = x.StoppedAt
+			v.Skipped = x.Skipped
 		}
 		r.Roots = append(r.Roots, v)
 	}

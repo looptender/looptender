@@ -27,8 +27,36 @@ func validSkillPath(p string) bool {
 	return filepath.IsAbs(p) && filepath.Clean(p) == p && len(p) <= cortexskills.MaxPathBytes && len(strings.Split(p, string(filepath.Separator))) <= 64 && !strings.ContainsRune(p, 0)
 }
 
-var skillLayouts = []struct{ code, path string }{
-	{"claude", ".claude/skills"}, {"codex", ".codex/skills"}, {"gemini", ".gemini/skills"}, {"antigravity_cli", ".gemini/antigravity-cli/skills"}, {"agents", ".agents/skills"},
+type skillLayout struct {
+	code, path    string
+	user, project bool
+}
+
+var skillLayouts = []skillLayout{
+	{"claude", ".claude/skills", true, true},
+	{"codex", ".codex/skills", true, true},
+	{"gemini", ".gemini/skills", true, true},
+	{"antigravity_cli", ".gemini/antigravity-cli/skills", true, true},
+	{"agents", ".agents/skills", true, true},
+	{"cursor", ".cursor/skills", true, true},
+	{"grok", ".grok/skills", true, true},
+	{"antigravity", ".gemini/config/skills", true, false},
+	{"antigravity_ide_legacy", ".gemini/antigravity/skills", true, false},
+	{"copilot", ".copilot/skills", true, false},
+	{"opencode", ".config/opencode/skills", true, false},
+	{"github", ".github/skills", false, true},
+	{"opencode_project", ".opencode/skills", false, true},
+	{"agent_legacy", ".agent/skills", false, true},
+}
+
+func skillLayoutsFor(scope string) []skillLayout {
+	out := []skillLayout{}
+	for _, l := range skillLayouts {
+		if scope == "user" && l.user || scope == "project" && l.project {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 func cortexSkillsCommand(e env, args []string) int {
@@ -50,7 +78,7 @@ func cortexSkillsCommandScan(e env, args []string, home func() (string, error), 
 	}
 	fl := flag.NewFlagSet("skills inventory", flag.ContinueOnError)
 	fl.SetOutput(io.Discard)
-	user := fl.Bool("user", true, "observe five user layouts")
+	user := fl.Bool("user", true, "observe the user layouts")
 	private := fl.Bool("private", false, "include names and paths")
 	asJSON := fl.Bool("json", false, "JSON output")
 	var projects cortexSkillProjects
@@ -66,7 +94,7 @@ func cortexSkillsCommandScan(e env, args []string, home func() (string, error), 
 	}
 	roots := []cortexskills.Root{}
 	add := func(base, scope string) bool {
-		for _, l := range skillLayouts {
+		for _, l := range skillLayoutsFor(scope) {
 			p := filepath.Join(base, filepath.FromSlash(l.path))
 			if !validSkillPath(p) {
 				return false
