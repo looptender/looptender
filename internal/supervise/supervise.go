@@ -59,7 +59,7 @@ type Options struct {
 	AccountReserve   func(accountID string) (int, bool)
 	AccountCheck     func(ctx context.Context, account string)
 	Fingerprint      func([]string) (string, error)
-	ReadProgress     func(repositories []string, leaveOut map[string]bool) (state.ProgressRead, error)
+	ReadProgress     func(repositories []string, plan state.ReadPlan) (state.ProgressRead, error)
 	NewAdapter       factory.Func
 	Probe            ProbeFunc
 	Reporter         report.Reporter
@@ -170,6 +170,8 @@ type tick struct {
 	unreadPrevious           *state.UnreadRecord
 	unreadErr                error
 	unreadNext               *state.UnreadRecord
+	progressExisted          bool
+	laneHoldMark             *state.LaneProgress
 	usageWarn                *usageWarning
 	usageView                *state.UsageWatch
 	assignment               *assignmentDelivery
@@ -336,13 +338,13 @@ func Tick(ctx context.Context, cfg *config.Config, opts Options) (Result, error)
 	}
 	if opts.ReadProgress == nil {
 		if fp := opts.Fingerprint; fp != nil {
-			opts.ReadProgress = func(repositories []string, _ map[string]bool) (state.ProgressRead, error) {
+			opts.ReadProgress = func(repositories []string, _ state.ReadPlan) (state.ProgressRead, error) {
 				f, err := fp(repositories)
 				return state.ProgressRead{Fingerprint: f}, err
 			}
 		} else {
-			opts.ReadProgress = func(repositories []string, leaveOut map[string]bool) (state.ProgressRead, error) {
-				return state.ReadProgress(context.Background(), repositories, leaveOut)
+			opts.ReadProgress = func(repositories []string, plan state.ReadPlan) (state.ProgressRead, error) {
+				return state.ReadProgress(context.Background(), repositories, plan)
 			}
 		}
 	}
@@ -674,6 +676,7 @@ func (t *tick) run() error {
 			return t.record(err)
 		}
 		t.progress = &p
+		t.resetUnreadDeferrals()
 		if t.gitMoved {
 			if err := state.NoteGitProgress(loop.StateDir, t.now, t.opts.DryRun); err != nil {
 				t.warn("lane progress could not record the Git change; lane extensions are not renewed in this check: %v", err)
@@ -701,6 +704,7 @@ func (t *tick) run() error {
 			t.warn("the no-progress hold is deferred: %s could not be read by Git at this check, so whether it progressed is unknown; see status", worktreeWords(len(t.unreadNext.Worktrees)))
 		}
 		if verdict.Hold {
+			t.markLaneHold()
 			d := t.decide("progress_limit", decide.Input{Control: gate, NoProgressReached: true, LanesTracked: loop.Progress.Lanes, LaneExtensionsOut: t.laneExtensionsOut, UnreadTreatedUnchanged: verdict.AssumedUnchanged})
 			res.Action, res.Reason = string(d.Action), d.Reason
 			res.State, res.Window = "not observed", "not checked"
@@ -2805,6 +2809,7 @@ func (t *tick) observeProgress() (state.Progress, error) {
 	if previous != nil && t.now.Before(previous.ObservedAt) {
 		return state.Progress{}, state.ErrProgressLedger
 	}
+	t.progressExisted = previous != nil
 	if previous != nil {
 		t.progressPrevObserved = previous.ObservedAt
 		t.progressCounted = t.now.Sub(previous.ObservedAt)

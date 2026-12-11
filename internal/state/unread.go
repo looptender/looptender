@@ -25,7 +25,7 @@ type UnreadEntry struct {
 type UnreadRecord struct {
 	Version   int           `json:"version"`
 	At        time.Time     `json:"at"`
-	ChangedAt time.Time     `json:"changedAt,omitzero"`
+	StartAt   string        `json:"startAt,omitempty"`
 	Deferred  int           `json:"deferred,omitempty"`
 	Worktrees []UnreadEntry `json:"worktrees,omitempty"`
 }
@@ -51,7 +51,7 @@ func LoadUnread(dir string) (*UnreadRecord, error) {
 
 func SaveUnread(dir string, r *UnreadRecord) error {
 	path := filepath.Join(dir, UnreadName)
-	if r == nil || (len(r.Worktrees) == 0 && r.Deferred == 0) {
+	if r == nil {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
@@ -64,17 +64,17 @@ func SaveUnread(dir string, r *UnreadRecord) error {
 	return saveAllowance(dir, UnreadName, b)
 }
 
-func (r *UnreadRecord) LeaveOut() map[string]bool {
+func (r *UnreadRecord) Plan() ReadPlan {
 	if r == nil {
-		return nil
+		return ReadPlan{}
 	}
-	out := map[string]bool{}
+	plan := ReadPlan{LeaveOut: map[string]bool{}, StartAt: r.StartAt}
 	for _, e := range r.Worktrees {
 		if e.LeaveOut > 0 {
-			out[e.Key] = true
+			plan.LeaveOut[e.Key] = true
 		}
 	}
-	return out
+	return plan
 }
 
 func (r *UnreadRecord) ShortestRun() int {
@@ -92,7 +92,7 @@ func NextUnread(previous *UnreadRecord, read []UnreadTree, now time.Time) Unread
 	before := map[string]UnreadEntry{}
 	next := UnreadRecord{Version: 1, At: now}
 	if previous != nil {
-		next.ChangedAt, next.Deferred = previous.ChangedAt, previous.Deferred
+		next.Deferred = previous.Deferred
 		for _, e := range previous.Worktrees {
 			before[e.Key] = e
 		}

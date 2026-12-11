@@ -40,7 +40,7 @@ func TestOneSlowWorktreeIsUnreadNotAFailedRead(t *testing.T) {
 		t.Fatal("control: the strict fingerprint, which a check used before, did not fail on the slow worktree")
 	}
 	started := time.Now()
-	r, err := ReadProgress(context.Background(), []string{repo}, nil)
+	r, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{})
 	if err != nil {
 		t.Fatalf("one slow worktree failed the whole read: %v", err)
 	}
@@ -72,7 +72,7 @@ func TestTheCheckBudgetLeavesTheRestUnread(t *testing.T) {
 		}
 		return treeDigest(ctx, tree)
 	})
-	r, err := ReadProgress(ctx, []string{repo}, nil)
+	r, err := ReadProgress(ctx, []string{repo}, ReadPlan{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestTheCheckBudgetLeavesTheRestUnread(t *testing.T) {
 func TestALeftOutWorktreeIsNotRead(t *testing.T) {
 	repo := worktreesRepo(t, 2)
 	left := filepath.Join(filepath.Dir(repo), "lane-1")
-	first, err := ReadProgress(context.Background(), []string{repo}, nil)
+	first, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{})
 	if err != nil || len(first.Unread) != 0 {
 		t.Fatal(err, first.Unread)
 	}
@@ -110,7 +110,7 @@ func TestALeftOutWorktreeIsNotRead(t *testing.T) {
 		}
 		return treeDigest(ctx, tree)
 	})
-	r, err := ReadProgress(context.Background(), []string{repo}, map[string]bool{key: true})
+	r, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{LeaveOut: map[string]bool{key: true}})
 	if err != nil || len(r.Unread) != 1 || r.Unread[0].Code != GitBackedOff {
 		t.Fatal(err, r.Unread)
 	}
@@ -127,16 +127,16 @@ func TestAPrunableWorktreeIsUnreadAndRepositoryPositionsFollowTheConfiguration(t
 	if err := os.Remove(filepath.Join(stale, ".git")); err != nil {
 		t.Fatal(err)
 	}
-	repos, want := []string{repo, plain, repo}, 1
+	repos, want := []string{repo, plain, repo + "/"}, 1
 	if repo < plain {
-		repos, want = []string{plain, repo, plain}, 2
+		repos, want = []string{plain, repo, plain + "/"}, 2
 	}
-	r, err := ReadProgress(context.Background(), repos, nil)
+	r, err := ReadProgress(context.Background(), repos, ReadPlan{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r.Unread) != 1 || r.Unread[0].Code != GitWorktreePrunablePresent || r.Unread[0].Repository != want || r.Unread[0].Repositories != 3 || r.Unread[0].Worktree != 2 {
-		t.Fatalf("unread %+v, want repository %d of 3 as configured", r.Unread, want)
+	if len(r.Unread) != 1 || r.Unread[0].Code != GitWorktreePrunablePresent || r.Unread[0].Repository != want || r.Unread[0].Repositories != 2 || r.Unread[0].Worktree != 2 {
+		t.Fatalf("unread %+v, want repository %d of 2 distinct, as configured", r.Unread, want)
 	}
 }
 
@@ -172,7 +172,7 @@ func TestNextUnreadBacksOffATimingOutWorktree(t *testing.T) {
 	var leaveOuts []int
 	for check := 0; check < 20; check++ {
 		read := slow
-		if r.LeaveOut()["k1"] {
+		if r.Plan().LeaveOut["k1"] {
 			read = off
 		}
 		next := NextUnread(r, []UnreadTree{read}, at.Add(time.Duration(check)*5*time.Minute))
@@ -213,13 +213,77 @@ func TestUnreadRecordRoundTripsAndRefusesDamage(t *testing.T) {
 	if err := SaveUnread(dir, &UnreadRecord{Version: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := LoadUnread(dir); r != nil || err != nil {
-		t.Fatal("an empty record was kept", r, err)
+	if r, err := LoadUnread(dir); r == nil || err != nil || len(r.Worktrees) != 0 {
+		t.Fatal("an empty record was not kept", r, err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, UnreadName), []byte(`{"version":1,"worktrees":[{"key":"k","checks":0}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := LoadUnread(dir); !errors.Is(err, ErrUnreadRecord) {
 		t.Fatalf("damaged record: %v", err)
+	}
+}
+
+func TestHangingWorktreesBackOffAndNoWorktreeIsStarvedByTheBudget(t *testing.T) {
+	repo := worktreesRepo(t, 6)
+	hanging := map[string]bool{"lane-0": true, "lane-1": true, "lane-2": true, "lane-3": true}
+	swapTreeTimeout(t, 300*time.Millisecond)
+	swapTreeDigest(t, 1, func(ctx context.Context, tree string) (string, error) {
+		if hanging[filepath.Base(tree)] {
+			<-ctx.Done()
+			return "", fmt.Errorf("git status: %w", ctx.Err())
+		}
+		return treeDigest(ctx, tree)
+	})
+	read, timedOut, backedOff := map[string]int{}, map[string]bool{}, map[string]bool{}
+	var rec *UnreadRecord
+	at := time.Date(2026, 12, 11, 8, 0, 0, 0, time.UTC)
+	for check := 0; check < 6; check++ {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		r, err := ReadProgress(ctx, []string{repo}, rec.Plan())
+		cancel()
+		if err != nil {
+			t.Fatalf("check %d: %v", check, err)
+		}
+		unread := map[string]bool{}
+		for _, u := range r.Unread {
+			unread[u.Key] = true
+		}
+		trees, err := Worktrees(context.Background(), repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tree := range trees {
+			if !unread[treeKey(tree)] {
+				read[filepath.Base(tree)]++
+			}
+		}
+		for _, u := range r.Unread {
+			switch u.Code {
+			case GitTimedOut:
+				timedOut[filepath.Base(u.Path)] = true
+			case GitBackedOff:
+				backedOff[filepath.Base(u.Path)] = true
+			}
+		}
+		next := NextUnread(rec, r.Unread, at.Add(time.Duration(check)*5*time.Minute))
+		next.StartAt = r.NextStart
+		rec = &next
+	}
+	for _, tree := range []string{"lane-4", "lane-5"} {
+		if read[tree] == 0 {
+			t.Errorf("%s was never read in six checks: read %v", tree, read)
+		}
+	}
+	if read[filepath.Base(repo)] == 0 {
+		t.Errorf("the main worktree was never read: %v", read)
+	}
+	for tree := range hanging {
+		if !timedOut[tree] {
+			t.Errorf("%s never counted its own timeout, so backoff never started: timed out %v", tree, timedOut)
+		}
+	}
+	if len(backedOff) == 0 {
+		t.Errorf("no hanging worktree was backed off: %v", backedOff)
 	}
 }

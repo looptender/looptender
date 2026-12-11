@@ -274,8 +274,8 @@ func TestCheckSaysWhichWorktreeGitCannotReadAndGoesOn(t *testing.T) {
 			if _, out, _ := f.run("tick"); tickResult(t, out)["outcome"] != "succeeded" || tickResult(t, out)["unreadWorktrees"] != nil {
 				t.Fatalf("after the fix: %s", out)
 			}
-			if _, err := os.Stat(filepath.Join(dir, "git-unread.json")); !os.IsNotExist(err) {
-				t.Fatalf("the record was not removed once every worktree was read: %v", err)
+			if b, err := os.ReadFile(filepath.Join(dir, "git-unread.json")); err != nil || strings.Contains(string(b), "worktrees") || strings.Contains(string(b), staleName) {
+				t.Fatalf("the record still names a worktree once every worktree was read: %s %v", b, err)
 			}
 			if _, status, _ := f.run("status"); strings.Contains(status, "git:       ") {
 				t.Fatalf("status still shows the worktree after the fix:\n%s", status)
