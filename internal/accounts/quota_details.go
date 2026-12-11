@@ -152,8 +152,6 @@ func QuotaReasonText(reason string) string {
 		return "Quota detail was not recognized. No usage is assumed."
 	case "time_unavailable":
 		return "The reading's time cannot be established."
-	case "shell_route":
-		return "Grok Build answered on its shell route, which gives no usage reading on this install. No usage is assumed."
 	case "partial_reading":
 		return "The provider marked its usage reading incomplete. No usage is assumed."
 	case "account_type":

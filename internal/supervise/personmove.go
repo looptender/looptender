@@ -1,0 +1,164 @@
+package supervise
+
+import (
+	"strings"
+	"time"
+
+	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/state"
+)
+
+const personMoveReason = "person_move"
+
+func (t *tick) takeMove() {
+	if t.opts.DryRun {
+		return
+	}
+	req, err := control.TakeMove(t.loop.StateDir)
+	if err != nil {
+		t.warn("a move request could not be read and was dropped: %v", err)
+		t.report(personMoveReason, t.loop.Name+": a move request could not be read and was dropped; nothing moved", map[string]any{"outcome": "refused"})
+		return
+	}
+	t.move = req
+}
+
+func (t *tick) personMoveVerdict(target string, obs decide.Observation, in decide.Input, d decide.Decision, skipOnce bool) (config.Candidate, decide.MoveVerdict) {
+	req := t.move
+	mi := decide.MoveInput{
+		Control:          in.Control,
+		RequestAge:       t.now.Sub(req.RequestedAt),
+		Route:            req.Route,
+		From:             req.From,
+		Current:          target,
+		ObservedOnly:     t.observedOnly(),
+		Decided:          d.Action,
+		SkipHandoffOnce:  skipOnce,
+		Obs:              obs,
+		RefusalStreak:    in.RefusalStreak,
+		DeclineHeld:      in.DeclineAcknowledged,
+		NewThreadPending: t.st.NewThreadIntent != nil,
+		NetworkDown:      in.NetworkDown,
+		AdmissionDefer:   t.admission.Defer,
+	}
+	c := moveCandidate(&mi, t.fb, t.st, t.loop.Limits.MaxNewThreads, t.now)
+	v := decide.PersonMove(mi)
+	if v == decide.MoveAllowed && t.networkDown() {
+		mi.NetworkDown = true
+		v = decide.PersonMove(mi)
+	}
+	return c, v
+}
+
+func (t *tick) settleMoveIfUnsettled() {
+	if t.move == nil || t.moveSettled {
+		return
+	}
+	t.settleMove("refused", "the check stopped before it could decide (its state, its session claim or its window could not be read), so the move to "+t.move.Route+" was dropped")
+}
+
+func moveCandidate(mi *decide.MoveInput, fb *config.Fallbacks, st state.File, maxNewThreads int, now time.Time) config.Candidate {
+	var c config.Candidate
+	if fb != nil {
+		c, mi.Configured = fb.Find(mi.Route)
+		mi.Disabled = c.Disabled
+	}
+	if mi.Configured && isNewThread(c) {
+		mi.NewThread = true
+		mi.NewThreadGate = decide.NewThreadGate(st.NewThreadsCreated, maxNewThreads, now.Sub(st.LastNewThreadAt), config.MinNewThreadInterval, !st.LastNewThreadAt.IsZero())
+	}
+	return c
+}
+
+func currentObservedOnly(cfg *config.Config, fb *config.Fallbacks, current string) bool {
+	if config.ObservedOnly(cfg.Loop.Adapter) {
+		return true
+	}
+	if current == state.Primary {
+		return false
+	}
+	c, ok := fb.Find(current)
+	return ok && config.ObservedOnly(c.Adapter)
+}
+
+type MovePreview struct {
+	Candidate     config.Candidate
+	Current       string
+	Verdict       decide.MoveVerdict
+	NewThread     bool
+	InPlace       bool
+	NewThreadsMax int
+	NewThreadsBy  int
+}
+
+func PreviewPersonMove(cfg *config.Config, st state.File, gate decide.Control, route string, now time.Time) MovePreview {
+	fb, _ := EffectiveRoutes(cfg, st)
+	mi := decide.MoveInput{
+		Control:          gate,
+		Route:            route,
+		From:             st.Target(),
+		Current:          st.Target(),
+		ObservedOnly:     currentObservedOnly(cfg, fb, st.Target()),
+		Decided:          decide.None,
+		DeclineHeld:      st.DeclineHeldTarget != "",
+		NewThreadPending: st.NewThreadIntent != nil,
+	}
+	c := moveCandidate(&mi, fb, st, cfg.Loop.Limits.MaxNewThreads, now)
+	p := MovePreview{Candidate: c, Current: mi.Current, Verdict: decide.PersonMove(mi), NewThread: mi.NewThread, NewThreadsMax: cfg.Loop.Limits.MaxNewThreads, NewThreadsBy: st.NewThreadsCreated}
+	p.InPlace = !p.NewThread && c.BB != nil && c.BB.SwitchInPlace
+	return p
+}
+
+func (t *tick) settleMove(outcome, reason string) {
+	if t.move == nil || t.moveSettled {
+		return
+	}
+	t.moveSettled = true
+	req := t.move
+	if outcome != "moved" {
+		t.warn("move to %s: %s", req.Route, reason)
+	}
+	t.report(personMoveReason, t.loop.Name+": "+reason, map[string]any{"route": req.Route, "from": req.From, "outcome": outcome, "request": req.ID})
+}
+
+func (t *tick) settleMoveAtEnd() {
+	if t.move == nil || t.moveSettled {
+		return
+	}
+	if gate := t.ctl.Gate(); gate.Stop || !gate.Enabled || gate.Paused || gate.AwaitingUser || gate.Completed {
+		v := decide.MoveHeld
+		if gate.Stop {
+			v = decide.MoveStopped
+		}
+		t.settleMove("refused", v.Reason(t.move.Route))
+		return
+	}
+	why := strings.TrimSpace(t.res.Reason)
+	if why == "" {
+		why = "no reason recorded"
+	}
+	t.settleMove("refused", "the check ended before the move to "+t.move.Route+" ("+why+"), so it was dropped")
+}
+
+func (t *tick) movedNote(to string) string {
+	note := t.res.Handoff
+	text := "moved to " + to + " as a person asked"
+	if note != nil && note.NewThread != "" {
+		text += " in a new BB thread"
+	}
+	return text
+}
+
+func (t *tick) notMovedReason(route string) string {
+	text := "the move to " + route + " did not happen"
+	if note := t.res.Handoff; note != nil && len(note.Skipped) > 0 {
+		text += " (" + strings.Join(note.Skipped, "; ") + ")"
+	} else if note != nil && len(note.Tried) > 0 {
+		text += " (its probe did not confirm it could take over)"
+	} else if t.probesDeferred {
+		text += " (this check ran out of time)"
+	}
+	return text
+}
