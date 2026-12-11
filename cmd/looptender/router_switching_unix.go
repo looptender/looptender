@@ -282,6 +282,8 @@ type routerSwitchingAddition struct {
 	key      string
 }
 
+var routerSwitchingEnviron = os.Environ
+
 const routerAddNameRefused = "name_refused"
 
 func routerSwitchingAdditionFor(ctx context.Context, routerDir, accountsDir, kind, label string) (routerSwitchingAddition, string, string) {
@@ -319,6 +321,12 @@ func routerSwitchingAdditionFor(ctx context.Context, routerDir, accountsDir, kin
 			return routerSwitchingAddition{}, routerAddNameRefused, "Another account is already named " + label + ". Choose another name. Nothing was changed."
 		case len(cat.Entries) >= accounts.MaxEntries:
 			return routerSwitchingAddition{}, "refused", "The account catalog is full. Nothing was changed."
+		}
+		if setting := accounts.EntryLoginSetting(accounts.Entry{Provider: login.ProviderClaude, Mode: "inherited"}, in.UserHome); setting != "" {
+			return routerSwitchingAddition{}, "refused", "Not added: " + setting + " can choose how Claude Code signs in with this computer's default login, so it could not be tracked as one subscription. Nothing was changed."
+		}
+		if name := accounts.LoginSelector(login.ProviderClaude, accounts.EnvironmentNames(routerSwitchingEnviron())); name != "" {
+			return routerSwitchingAddition{}, "refused", "Not added: " + name + " is set where Studio runs and can choose how Claude Code signs in, so this login could not be tracked as one subscription. Nothing was changed."
 		}
 		tmpl, err := accountConnectTemplate(cat, accountConnectOptions{provider: login.ProviderClaude})
 		if err == nil && tmpl.ID == "" && in.UserHome != "" {
@@ -396,7 +404,7 @@ func routerSwitchingAddApply(ctx context.Context, routerDir, accountsDir, kind, 
 					return accounts.ErrChanged
 				}
 			}
-			e := accounts.NewEntry(*f, a.entry, "", time.Now().UTC(), os.Environ())
+			e := accounts.NewEntry(*f, a.entry, "", time.Now().UTC(), routerSwitchingEnviron())
 			f.Entries = append(f.Entries, e)
 			id = e.ID
 			return nil

@@ -43,6 +43,10 @@ func newSwitchingAddWorld(t *testing.T) (*switchingAddWorld, string) {
 		t.Fatal(err)
 	}
 	newFakeRouterLaunchd(t, h)
+	prevManaged, prevEnviron := accounts.ClaudeManagedSettings, routerSwitchingEnviron
+	accounts.ClaudeManagedSettings = func() []string { return nil }
+	routerSwitchingEnviron = func() []string { return []string{"PATH=/usr/bin:/bin"} }
+	t.Cleanup(func() { accounts.ClaudeManagedSettings, routerSwitchingEnviron = prevManaged, prevEnviron })
 	w, _ := newStudioWorld(t, "")
 	w.h.changes.controlsOnly = false
 	w.h.changes.caller = ""
@@ -272,5 +276,34 @@ func TestStudioSwitchingCountsTheDefaultLoginBeforeRefusing(t *testing.T) {
 	s.removeAccount(s.h.subs[0].id)
 	if r := s.switchOn(); r.Result == nil || r.Result.Outcome != "refused" || !strings.Contains(r.Result.Text, "at least two") {
 		t.Fatalf("the default login alone: %+v", r)
+	}
+}
+
+func TestStudioSwitchingRefusesADefaultLoginChosenElsewhere(t *testing.T) {
+	s, _ := newSwitchingAddWorld(t)
+	addBody := `{"action":"add_default_login","label":"Example default"}`
+	home, _ := os.UserHomeDir()
+	settings := filepath.Join(home, ".claude", "settings.json")
+	if err := os.WriteFile(settings, []byte(`{"apiKeyHelper":"example-helper","model":"example"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := s.prepare(addBody)
+	if r.Result == nil || r.Result.Outcome != "refused" || !strings.Contains(r.Result.Text, "apiKeyHelper") || strings.Contains(r.Result.Text, "example-helper") {
+		t.Fatalf("a settings helper: %+v", r)
+	}
+	if err := os.Remove(settings); err != nil {
+		t.Fatal(err)
+	}
+	routerSwitchingEnviron = func() []string { return []string{"PATH=/usr/bin:/bin", "CLAUDE_CODE_OAUTH_TOKEN=example-secret"} }
+	r = s.prepare(addBody)
+	if r.Result == nil || r.Result.Outcome != "refused" || !strings.Contains(r.Result.Text, "CLAUDE_CODE_OAUTH_TOKEN") || strings.Contains(r.Result.Text, "example-secret") {
+		t.Fatalf("a token variable: %+v", r)
+	}
+	if n := len(s.catalog().Entries); n != 2 {
+		t.Fatalf("a refusal changed the catalog: %d entries", n)
+	}
+	routerSwitchingEnviron = func() []string { return []string{"PATH=/usr/bin:/bin"} }
+	if r := s.prepare(addBody); r.Preview == nil {
+		t.Fatalf("with neither: %+v", r.Result)
 	}
 }
