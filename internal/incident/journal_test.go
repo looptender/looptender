@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -94,8 +95,64 @@ func TestJournalRefusesInvalidHistoryWithoutReplacement(t *testing.T) {
 	}
 }
 
+func TestConcurrentAppendsWaitForTheJournalLock(t *testing.T) {
+	dir := t.TempDir()
+	const writers, each = 8, 25
+	errs := make(chan error, writers*each)
+	var wg sync.WaitGroup
+	for range writers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range each {
+				errs <- Append(dir, sample())
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	j, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.NextSequence != writers*each+1 {
+		t.Fatalf("next sequence %d after %d appends", j.NextSequence, writers*each)
+	}
+}
+
+func TestAppendWaitsForABriefHolderAndGivesUpOnAStuckOne(t *testing.T) {
+	dir := t.TempDir()
+	brief, err := lock.AcquireNamed(dir, "incident")
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(50*time.Millisecond, func() { brief.Release() })
+	if err := Append(dir, sample()); err != nil {
+		t.Fatal(err)
+	}
+	old := lockWait
+	lockWait = 30 * time.Millisecond
+	t.Cleanup(func() { lockWait = old })
+	stuck, err := lock.AcquireNamed(dir, "incident")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stuck.Release()
+	if err := Append(dir, sample()); !errors.Is(err, ErrUnavailable) {
+		t.Fatal(err)
+	}
+}
+
 func TestJournalContentionAndAlias(t *testing.T) {
 	dir := t.TempDir()
+	old := lockWait
+	lockWait = 0
+	t.Cleanup(func() { lockWait = old })
 	l, err := lock.AcquireNamed(dir, "incident")
 	if err != nil {
 		t.Fatal(err)

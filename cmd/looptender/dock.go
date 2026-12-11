@@ -523,6 +523,8 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 		if catalog != nil {
 			sum := summarizeAccountUse(ctx, *catalog, useLoops, accountuse.QuotaCache{Views: qViews, Logins: logins, PollingGranted: pollingGranted}, d.askBB && !d.routerOffline, false, d.clock())
 			result.AccountUse = sum.Accounts
+			result.accountUnknown = sum.UnknownLoops
+			result.accountLoopsRead = ctx.Err() == nil
 		}
 		result.SharedAccountNeeds = dockSharedAccountWarnings(result.AccountUse)
 		result.RouteLadder = dockStandardRouteLadder(d.directory, catalog, view, qViews, logins, d.clock())

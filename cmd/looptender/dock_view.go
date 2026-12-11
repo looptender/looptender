@@ -77,6 +77,8 @@ type dockReport struct {
 	Router                   *routerSummary           `json:"router,omitempty"`
 	usage                    dockUsagePage
 	accountOrder             []string
+	accountUnknown           []accountuse.LoopUse
+	accountLoopsRead         bool
 	accountDefaultRouteOrder bool
 	accountReserves          map[string]int
 	accountCanReauth         map[string]bool

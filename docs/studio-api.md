@@ -461,7 +461,11 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   last answer, one of `inUse`), `next` and `nextState` (`account`, `none`
   or `unknown`), `nextBasis` (`router` for the router's own answer, `order` for the
   first account with room in the person's order), `skipped` (used-up account ids passed over, still in their
-  place) and `text` (with the age of each observation and of the router's answer). An account in use or next carries `use` (`in_use` or
+  place), `unknown` (the provider's loops whose account is unknown: `loop`, `reason`, the
+  code `accounts use --json` gives such as `read_pending`, `bb_unreachable` or `no_entry`,
+  a short `label` and a `detail` sentence), `noLoops` (true only when every loop was
+  read and none runs on that provider) and `text` (with the age of each observation and of the router's answer, or the
+  reasons counted when nothing is in use). An account in use or next carries `use` (`in_use` or
   `next`); the order of `items` is the person's and never changes for it. See
   [in use and next](accounts.md#in-use-and-next-on-studios-accounts-page).
 - **`POST api/v2/accounts/prepare` and `confirm`:**

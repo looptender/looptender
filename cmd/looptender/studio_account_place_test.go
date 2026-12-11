@@ -254,7 +254,7 @@ func TestStudioPlaceAccounts(t *testing.T) {
 			for _, a := range out.Items {
 				order = append(order, a.ID)
 			}
-			studioPlaceAccounts(&out, c.uses, c.switching, now)
+			studioPlaceAccounts(&out, c.uses, studioLoopsRead{}, c.switching, now)
 			for i, a := range out.Items {
 				if a.ID != order[i] {
 					t.Fatalf("the order changed: %v", out.Items)
