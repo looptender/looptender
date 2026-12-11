@@ -241,10 +241,18 @@ Rules:
   `5h`, `Week`, `Month`, or a model family and kind such as `Gemini 5h`,
   `Other week` (Antigravity's third-party models) or `Opus week`. A provider's
   own name is used, title-cased, only for a window that is none of these.
-  Families are never merged: when two windows would get the same name, the
-  most constrained one is kept (preferring non-ended windows, higher
-  `usedPercent`, then earlier `resetsAt`). Windows are listed tightest first,
-  by the same order.
+  Names come from the provider's bucket when it has one (Claude Code,
+  Antigravity), else from the window's kind or duration. Codex reports no
+  model family, so its windows are named by duration only. A Codex window
+  read without a duration keeps Codex's own name, `Primary` or `Secondary`:
+  Codex does not say which of the two is shorter, so Looptender does not
+  guess. Windows that get the same name are merged, keeping the most
+  constrained (preferring non-ended windows, higher `usedPercent`, then
+  earlier `resetsAt`); for Codex this merges the 5h, or the weekly, windows
+  of several limit buckets into one. Windows are listed tightest first, by
+  the same order. Ask's weekly room counts only windows of kind `weekly`
+  that are not a per-model week (`Opus week`, `Sonnet week`, `Apps week`,
+  `Other week`), as before these names.
   `loops` names the loops that use the account and `warning` is set when
   several share a window that is running out. A loop names its `account`
   (absent when unknown; when an active, non-archived loop has no explicit
