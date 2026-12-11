@@ -23,6 +23,7 @@ type studioProviderUse struct {
 	Router       string   `json:"servedByRouter,omitempty"`
 	Next         string   `json:"next,omitempty"`
 	NextState    string   `json:"nextState"`
+	NextBasis    string   `json:"nextBasis,omitempty"`
 	Skipped      []string `json:"skipped,omitempty"`
 	Text         string   `json:"text"`
 	routerLoop   bool
@@ -163,9 +164,15 @@ func studioPlaceAccounts(out *studioAccounts, uses []accountuse.AccountUse, swit
 		}
 		if len(using) > 0 {
 			pu.InUseBasis = basis(p)
-			if p == "claude-code" && switching != nil && switching.On && switching.router != nil {
-				studioNextFromRouter(&pu, out.Items, rowOf, using, switching.router)
+			if p == "claude-code" && switching != nil && switching.On {
+				pu.NextBasis = "router"
+				if switching.router != nil {
+					studioNextFromRouter(&pu, out.Items, rowOf, using, switching.router)
+				} else {
+					pu.NextState, pu.unknownWhy = "unknown", "the router has not said"
+				}
 			} else {
+				pu.NextBasis = "order"
 				studioNextFromReadings(&pu, out.Items, rows, using, now)
 			}
 			if pu.NextState == "account" {
@@ -303,16 +310,20 @@ func studioProviderUseText(pu studioProviderUse, items []studioAccount, rowOf ma
 	if len(pu.passed) > 0 {
 		after = append(after, "nearly full "+labels(pu.passed))
 	}
+	next, suffix := "Next: ", ""
+	if pu.NextBasis == "order" {
+		next, suffix = "Next in order: ", " (no switching)"
+	}
 	switch pu.NextState {
 	case "account":
-		text += "Next: " + label(pu.Next)
+		text += next + label(pu.Next)
 		if pu.nearlyFull {
 			text += " (nearly full)"
 		}
 		if len(after) > 0 {
 			text += ", after " + strings.Join(after, ", ")
 		}
-		return text + "."
+		return text + suffix + "."
 	case "none":
 		var why []string
 		if len(pu.Skipped) > 0 {
@@ -322,14 +333,14 @@ func studioProviderUseText(pu studioProviderUse, items []studioAccount, rowOf ma
 			why = append(why, labels(pu.paused)+" paused")
 		}
 		if len(why) > 0 {
-			return text + "Next: none; " + strings.Join(why, ", ") + "."
+			return text + next + "none; " + strings.Join(why, ", ") + suffix + "."
 		}
-		return text + "Next: none."
+		return text + next + "none" + suffix + "."
 	}
 	if pu.unknownWhy != "" {
-		return text + "Next: unknown, " + pu.unknownWhy + "."
+		return text + next + "unknown, " + pu.unknownWhy + suffix + "."
 	}
-	return text + "Next: unknown, no fresh reading."
+	return text + next + "unknown, no fresh reading" + suffix + "."
 }
 
 func studioContainsInt(s []int, v int) bool {

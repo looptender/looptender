@@ -784,6 +784,14 @@
             "unknown"
           ]
         },
+        "nextBasis": {
+          "type": "string",
+          "enum": [
+            "router",
+            "order"
+          ],
+          "description": "router: the account router's own answer for where work goes when the account it serves is full; order: the next account with room in the person's order; the router does not switch to it."
+        },
         "skipped": {
           "type": "array",
           "items": {

@@ -568,7 +568,9 @@ those two rows. Both come from structured state only:
     older router that reports no next, an answer that depends on the model (a
     model-only window past 90%), or a next that is an account a loop is on reads
     "unknown".
-  - **Otherwise,** the first account of that provider in the person's order, other than
+  - **Otherwise** (Codex, Antigravity, or Claude Code with switching off), nothing
+    switches accounts at a limit by itself, so the line says "Next in order: … (no
+    switching)": the first account of that provider in the person's order, other than
     the ones in use, whose fresh reading is under 90% in every window; failing that, the
     first under 98%, marked "nearly full". Used-up accounts are passed over and named
     ("Next: Claude 2, after used-up Canterbury"); they keep their place in the order and
