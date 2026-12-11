@@ -18,6 +18,7 @@ const (
 	grokSession    = "01a26235-0000-7000-8000-fictional0001"
 	grokInit       = `{"jsonrpc":"2.0","id":"keepgoing-init","result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"list":{},"resume":{},"close":{}}},"authMethods":[{"id":"grok.com","name":"Example sign-in"}],"_meta":{"agentVersion":"0.0.0-fictional"}}}`
 	grokInitNoAuth = `{"jsonrpc":"2.0","id":"keepgoing-init","result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"resume":{}}},"authMethods":[]}}`
+	grokAuthNeeded = `{"jsonrpc":"2.0","id":"keepgoing-open","error":{"code":-32000,"message":"Authentication required","data":"no auth method id provided"}}`
 	grokAuthOK     = `{"jsonrpc":"2.0","id":"keepgoing-auth","result":{"_meta":{"auth_mode":"External","email":null}}}`
 	grokSetup      = `{"jsonrpc":"2.0","method":"_x.ai/session/setup","params":{"method":"session/new","phase":"auth","sessionId":null}}`
 	grokRetry      = `{"jsonrpc":"2.0","method":"_x.ai/session_notification","params":{"sessionId":"` + grokSession + `","update":{"sessionUpdate":"retry_state","type":"retrying","error_type":"rate_limited"}}}`
@@ -67,17 +68,17 @@ func TestGrokACPGateReadsOnlyA429AsALimit(t *testing.T) {
 		returned bool
 		failed   bool
 	}{
-		{"end_turn", []string{grokInit, grokAuthOK, grokSetup, opened, grokPromptOK}, false, true, false},
-		{"429 as -32003", []string{grokInit, grokSetup, grokAuthOK, opened, grokRetry, grokLimited}, true, false, false},
-		{"403", []string{grokInit, grokAuthOK, opened, grokHTTPError(403)}, false, false, true},
-		{"500", []string{grokInit, grokAuthOK, opened, grokHTTPError(500)}, false, false, true},
-		{"503", []string{grokInit, grokAuthOK, opened, grokHTTPError(503)}, false, false, true},
-		{"529", []string{grokInit, grokAuthOK, opened, grokHTTPError(529)}, false, false, true},
-		{"refusal", []string{grokInit, grokAuthOK, opened, `{"jsonrpc":"2.0","id":"keepgoing-prompt","result":{"stopReason":"refusal"}}`}, false, false, false},
-		{"-32003 answering the session open", []string{grokInit, grokAuthOK, `{"jsonrpc":"2.0","id":"keepgoing-open","error":{"code":-32003,"message":"Rate limited"}}`}, false, false, true},
-		{"-32003 with a foreign id", []string{grokInit, grokAuthOK, opened, `{"jsonrpc":"2.0","id":"other","error":{"code":-32003,"message":"Rate limited"}}`}, false, false, true},
-		{"-32003 as a string", []string{grokInit, grokAuthOK, opened, `{"jsonrpc":"2.0","id":"keepgoing-prompt","error":{"code":"-32003","message":"Rate limited"}}`}, false, false, true},
-		{"an x.ai request", []string{grokInit, grokAuthOK, opened, `{"jsonrpc":"2.0","id":7,"method":"_x.ai/fs/read_file","params":{"path":"/example"}}`}, false, false, true},
+		{"end_turn", []string{grokInit, grokSetup, opened, grokPromptOK}, false, true, false},
+		{"429 as -32003", []string{grokInit, grokSetup, opened, grokRetry, grokLimited}, true, false, false},
+		{"403", []string{grokInit, opened, grokHTTPError(403)}, false, false, true},
+		{"500", []string{grokInit, opened, grokHTTPError(500)}, false, false, true},
+		{"503", []string{grokInit, opened, grokHTTPError(503)}, false, false, true},
+		{"529", []string{grokInit, opened, grokHTTPError(529)}, false, false, true},
+		{"refusal", []string{grokInit, opened, `{"jsonrpc":"2.0","id":"keepgoing-prompt","result":{"stopReason":"refusal"}}`}, false, false, false},
+		{"-32003 answering the session open", []string{grokInit, `{"jsonrpc":"2.0","id":"keepgoing-open","error":{"code":-32003,"message":"Rate limited"}}`}, false, false, true},
+		{"-32003 with a foreign id", []string{grokInit, opened, `{"jsonrpc":"2.0","id":"other","error":{"code":-32003,"message":"Rate limited"}}`}, false, false, true},
+		{"-32003 as a string", []string{grokInit, opened, `{"jsonrpc":"2.0","id":"keepgoing-prompt","error":{"code":"-32003","message":"Rate limited"}}`}, false, false, true},
+		{"an x.ai request", []string{grokInit, opened, `{"jsonrpc":"2.0","id":7,"method":"_x.ai/fs/read_file","params":{"path":"/example"}}`}, false, false, true},
 	} {
 		got, err, _ := grokExchange(t, "", signedIn, tc.frames...)
 		if got.RateLimited != tc.limited || got.TurnReturned != tc.returned || (err != nil) != tc.failed {
@@ -89,67 +90,90 @@ func TestGrokACPGateReadsOnlyA429AsALimit(t *testing.T) {
 	}
 }
 
-func TestGrokACPGateAuthenticatesOnlyWithAStoredLogin(t *testing.T) {
+func TestGrokACPGateAuthenticatesOnlyWhenTheOpenSaysSignInIsNeeded(t *testing.T) {
 	opened := grokOpened(grokSession, "grok-example")
-	got, err, written := grokExchange(t, "", GrokACPSettings{}, grokInit, grokAuthOK, opened, grokPromptOK)
-	if err == nil || !got.SignInNeeded || strings.Contains(written, "authenticate") || strings.Contains(written, "session/new") {
-		t.Fatalf("without a stored login nothing is authenticated or opened: %+v %v %q", got, err, written)
+	optIn := GrokACPSettings{Authenticate: true}
+	got, err, written := grokExchange(t, "", GrokACPSettings{}, grokInit, opened, grokPromptOK)
+	if err != nil || !got.TurnReturned || strings.Join(methodsSent(t, written), ",") != "initialize,session/new,session/prompt" {
+		t.Fatalf("a signed-in login runs a turn with the opt-in off: %+v %v %q", got, err, written)
 	}
-	got, err, written = grokExchange(t, "", GrokACPSettings{Authenticate: true}, grokInit, grokAuthOK, opened, grokPromptOK)
+	got, err, written = grokExchange(t, "", optIn, grokInit, opened, grokPromptOK)
+	if err != nil || !got.TurnReturned || strings.Contains(written, "authenticate") {
+		t.Fatalf("an offered method alone is never authenticated: %+v %v %q", got, err, written)
+	}
+	got, err, written = grokExchange(t, "", GrokACPSettings{}, grokInit, grokAuthNeeded, grokAuthOK, opened, grokPromptOK)
+	if err == nil || !got.SignInNeeded || strings.Contains(written, "authenticate") || strings.Contains(written, "session/prompt") {
+		t.Fatalf("sign-in needed with the opt-in off holds: %+v %v %q", got, err, written)
+	}
+	got, err, written = grokExchange(t, "", optIn, grokInit, grokAuthNeeded, grokAuthOK, opened, grokPromptOK)
 	if err != nil || !got.TurnReturned {
-		t.Fatalf("signed in: %+v %v", got, err)
+		t.Fatalf("opted in: %+v %v", got, err)
 	}
-	if sent := methodsSent(t, written); strings.Join(sent, ",") != "initialize,authenticate,session/new,session/prompt" {
+	if sent := methodsSent(t, written); strings.Join(sent, ",") != "initialize,session/new,authenticate,session/new,session/prompt" {
 		t.Fatalf("order: %v", sent)
 	}
-	got, err, written = grokExchange(t, "", GrokACPSettings{}, grokInitNoAuth, opened, grokPromptOK)
-	if err != nil || !got.TurnReturned || strings.Contains(written, "authenticate") {
-		t.Fatalf("an agent that asks for no sign-in is not authenticated: %+v %v", got, err)
+	got, err, written = grokExchange(t, "", optIn, grokInit, grokAuthNeeded, grokAuthOK, grokAuthNeeded, opened, grokPromptOK)
+	if err == nil || !got.SignInNeeded || strings.Count(written, "authenticate") != 1 {
+		t.Fatalf("authenticate is sent once: %+v %v %q", got, err, written)
 	}
-	got, err, _ = grokExchange(t, "", GrokACPSettings{Authenticate: true}, grokInit, `{"jsonrpc":"2.0","id":7,"method":"_x.ai/fs/read_file","params":{}}`)
+	got, err, written = grokExchange(t, "", optIn, grokInitNoAuth, grokAuthNeeded, opened, grokPromptOK)
+	if err == nil || !got.SignInNeeded || strings.Contains(written, "authenticate") {
+		t.Fatalf("no offered method: %+v %v", got, err)
+	}
+	other := strings.Replace(grokAuthNeeded, "-32000", "-32001", 1)
+	got, err, _ = grokExchange(t, "", optIn, grokInit, other, opened, grokPromptOK)
+	if err == nil || got.SignInNeeded {
+		t.Fatalf("another error code is not sign-in: %+v %v", got, err)
+	}
+	text := strings.Replace(grokAuthNeeded, `"code":-32000`, `"code":-32603`, 1)
+	got, err, _ = grokExchange(t, "", optIn, grokInit, text, opened, grokPromptOK)
+	if err == nil || got.SignInNeeded {
+		t.Fatalf("the message text alone is not sign-in: %+v %v", got, err)
+	}
+	got, err, _ = grokExchange(t, "", optIn, grokInit, grokAuthNeeded, `{"jsonrpc":"2.0","id":7,"method":"_x.ai/fs/read_file","params":{}}`)
 	if err == nil || got.SignInNeeded {
 		t.Fatalf("a protocol fault after authenticate is not a sign-in failure: %+v %v", got, err)
 	}
-	got, err, _ = grokExchange(t, "", GrokACPSettings{Authenticate: true}, grokInit)
+	got, err, _ = grokExchange(t, "", optIn, grokInit, grokAuthNeeded)
 	if err == nil || !got.SignInNeeded {
 		t.Fatalf("an unanswered authenticate is a sign-in failure: %+v %v", got, err)
 	}
-	got, err, _ = grokExchange(t, "", GrokACPSettings{Authenticate: true}, grokInit, `{"jsonrpc":"2.0","id":"keepgoing-auth","error":{"code":-32000,"message":"Authentication required"}}`)
+	got, err, _ = grokExchange(t, "", optIn, grokInit, grokAuthNeeded, `{"jsonrpc":"2.0","id":"keepgoing-auth","error":{"code":-32000,"message":"Authentication required"}}`)
 	if err == nil || !got.SignInNeeded {
 		t.Fatalf("a refused sign-in: %+v %v", got, err)
 	}
 	two := strings.Replace(grokInit, `[{"id":"grok.com","name":"Example sign-in"}]`, `[{"id":"grok.com","name":"A"},{"id":"other","name":"B"}]`, 1)
-	got, err, written = grokExchange(t, "", GrokACPSettings{Authenticate: true}, two, grokAuthOK)
+	got, err, written = grokExchange(t, "", optIn, two, opened)
 	if err == nil || got.SignInNeeded || strings.Contains(written, "authenticate") {
 		t.Fatalf("two sign-in methods are never chosen between, and are not a sign-in failure: %+v %v", got, err)
 	}
 }
 
 func TestGrokACPGateChecksTheModelAndResumesExactly(t *testing.T) {
-	got, err, written := grokExchange(t, "", GrokACPSettings{Authenticate: true, Model: "grok-other"}, grokInit, grokAuthOK, grokOpened(grokSession, "grok-example"), grokPromptOK)
+	got, err, written := grokExchange(t, "", GrokACPSettings{Authenticate: true, Model: "grok-other"}, grokInit, grokOpened(grokSession, "grok-example"), grokPromptOK)
 	if err == nil || !got.ModelMismatch || strings.Contains(written, "session/prompt") {
 		t.Fatalf("another model is never prompted: %+v %v", got, err)
 	}
 	update := `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"` + grokSession + `","update":{"sessionUpdate":"session_info_update"}}}`
-	got, err, written = grokExchange(t, grokSession, GrokACPSettings{Authenticate: true}, grokInit, grokAuthOK, update, grokOpened(grokSession, "grok-example"), grokPromptOK)
+	got, err, written = grokExchange(t, grokSession, GrokACPSettings{Authenticate: true}, grokInit, update, grokOpened(grokSession, "grok-example"), grokPromptOK)
 	if err != nil || !got.TurnReturned || got.SessionID != grokSession || !strings.Contains(written, `"method":"session/resume"`) || strings.Contains(written, "session/new") {
 		t.Fatalf("resume: %+v %v %q", got, err, written)
 	}
 	foreign := strings.Replace(update, grokSession, "another-session", 1)
-	if _, err, _ = grokExchange(t, grokSession, GrokACPSettings{Authenticate: true}, grokInit, grokAuthOK, foreign, grokOpened(grokSession, "grok-example"), grokPromptOK); err == nil {
+	if _, err, _ = grokExchange(t, grokSession, GrokACPSettings{Authenticate: true}, grokInit, foreign, grokOpened(grokSession, "grok-example"), grokPromptOK); err == nil {
 		t.Fatal("an update for another session during resume is refused")
 	}
 }
 
 func TestGrokACPGateBoundsSetupNotifications(t *testing.T) {
-	frames := []string{grokInit, grokAuthOK}
+	frames := []string{grokInit}
 	for i := 0; i <= grokACPSetupFrameLimit; i++ {
 		frames = append(frames, grokSetup)
 	}
 	if _, err, _ := grokExchange(t, "", GrokACPSettings{Authenticate: true}, append(frames, grokOpened(grokSession, "grok-example"), grokPromptOK)...); err == nil {
 		t.Fatal("setup notifications are bounded")
 	}
-	frames = []string{grokInit, grokAuthOK, grokOpened(grokSession, "grok-example")}
+	frames = []string{grokInit, grokOpened(grokSession, "grok-example")}
 	for i := 0; i <= grokACPSetupFrameLimit; i++ {
 		frames = append(frames, grokRetry)
 	}
@@ -180,6 +204,8 @@ func grokStandIn() {
 	mode := os.Getenv("KEEPGOING_GROK_MODE")
 	in := json.NewDecoder(os.Stdin)
 	send := func(s string) { _, _ = os.Stdout.WriteString(s + "\n") }
+	_, stored := os.Stat(filepath.Join(os.Getenv("GROK_HOME"), "auth.json"))
+	signedIn := stored == nil && mode != "auth_needed" && mode != "auth_hangs"
 	for {
 		var req map[string]any
 		if in.Decode(&req) != nil {
@@ -197,11 +223,20 @@ func grokStandIn() {
 				time.Sleep(30 * time.Second)
 				os.Exit(0)
 			}
+			signedIn = true
 			send(grokAuthOK)
 		case "session/new":
+			if !signedIn {
+				send(grokAuthNeeded)
+				continue
+			}
 			send(grokSetup)
 			send(grokOpened(grokSession, "grok-example"))
 		case "session/resume":
+			if !signedIn {
+				send(grokAuthNeeded)
+				continue
+			}
 			send(grokOpened(grokSession, "grok-example"))
 		case "session/prompt":
 			send(grokRetry)
@@ -300,9 +335,11 @@ func TestGrokRunnerAuthenticatesOnlyWhenAPersonOptedIn(t *testing.T) {
 		class         decide.ErrorClass
 		authenticated bool
 	}{
-		{"stored login, no opt-in", "ok", true, false, decide.ErrAuth, false},
-		{"opt-in, no stored login", "ok", false, true, decide.ErrAuth, false},
-		{"opt-in and stored login", "ok", true, true, decide.ErrNone, true},
+		{"signed in, no opt-in", "ok", true, false, decide.ErrNone, false},
+		{"signed in, opt-in", "ok", true, true, decide.ErrNone, false},
+		{"sign-in needed, no opt-in", "auth_needed", true, false, decide.ErrAuth, false},
+		{"sign-in needed, opt-in, no stored login", "ok", false, true, decide.ErrAuth, false},
+		{"sign-in needed, opt-in and stored login", "auth_needed", true, true, decide.ErrNone, true},
 		{"authenticate never answers", "auth_hangs", true, true, decide.ErrAuth, true},
 	} {
 		a := newGrokRunnerWith(t, tc.mode, tc.signedIn, tc.optIn, 3*time.Second)

@@ -152,7 +152,7 @@ var contracts = map[string]Contract{
 	"cursor": {
 		Adapter:    "cursor",
 		Transport:  TurnPerProcess,
-		Start:      "agent -p --output-format stream-json with the prompt on private stdin; with cursor.transport acp, grok agent --no-leader stdio: initialize, authenticate only with a stored login, session/new or session/resume, then session/prompt",
+		Start:      "agent -p --output-format stream-json with the prompt on private stdin; with cursor.transport acp, grok agent --no-leader stdio: initialize, session/new or session/resume (authenticate once, only with cursor.authenticate and a stored login, after the open answers -32000), then session/prompt",
 		Resume:     ResumeExactSession,
 		Prompt:     PromptStdin,
 		Completion: Source{true, "the stream-json initialization and terminal result success pair, and exit code 0"},

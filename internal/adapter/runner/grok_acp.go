@@ -24,6 +24,7 @@ const (
 	grokACPAuthMethodLimit = 16
 	grokACPRateLimitedCode = acpQuotaExceededCode
 	grokACPAuthRequest     = "keepgoing-auth"
+	acpAuthRequiredCode    = -32000
 )
 
 type GrokACPSettings struct {
@@ -135,14 +136,11 @@ func (g *GrokACPGate) Receive(frame []byte) ([][]byte, error) {
 		if err != nil {
 			return outgoing, err
 		}
-		if g.method != "" {
-			if !g.want.Authenticate {
-				g.out.SignInNeeded = true
-				return nil, g.fail()
-			}
-			g.auth = "pending"
-		}
 		return outgoing, nil
+	case in.phase == "opening":
+		if _, failed := fields["error"]; failed {
+			return nil, g.receiveOpenError(fields)
+		}
 	case in.phase == "prompting":
 		if _, failed := fields["error"]; failed {
 			return nil, g.receivePromptError(fields)
@@ -200,6 +198,29 @@ func (g *GrokACPGate) receiveAuth(fields map[string]json.RawMessage) error {
 		return g.fail()
 	}
 	g.auth = "done"
+	return nil
+}
+
+func (g *GrokACPGate) receiveOpenError(fields map[string]json.RawMessage) error {
+	_, result := fields["result"]
+	_, params := fields["params"]
+	if !acpStringEquals(fields, "id", "keepgoing-open") || result || params {
+		return g.fail()
+	}
+	body, err := cursorObject(fields["error"])
+	if err != nil {
+		return g.fail()
+	}
+	var code int
+	if json.Unmarshal(body["code"], &code) != nil || code != acpAuthRequiredCode {
+		return g.fail()
+	}
+	if g.auth != "" || g.method == "" || !g.want.Authenticate {
+		g.out.SignInNeeded = true
+		return g.fail()
+	}
+	g.auth = "pending"
+	g.inner.phase = "initialized"
 	return nil
 }
 
