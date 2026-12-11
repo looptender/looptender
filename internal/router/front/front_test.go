@@ -339,7 +339,7 @@ func TestBorrowedLimitIsRetriedOnceOnOwn(t *testing.T) {
 }
 
 func TestOwnLimitBorrowsOnceAndNeverShowsTheLendersRefusal(t *testing.T) {
-	for _, status := range []int{401, 403, 429, 500} {
+	for _, status := range []int{401, 403, 429} {
 		g := start(t, func(c *front.Config) { c.Profile = front.Codex() })
 		g.router.set(func(_ context.Context, a front.Ask) (front.Decision, error) {
 			if a.Retry {
@@ -437,8 +437,36 @@ func TestRejectedLogin(t *testing.T) {
 	}
 }
 
+func TestBorrowedServerErrorIsNeverSentTwice(t *testing.T) {
+	for _, status := range []int{400, 500, 502, 504, 529} {
+		g := start(t, nil)
+		g.up.Script(spareLogin, standin.Step{Status: status, Body: `{"answer":"provider"}`})
+		g.router.set(always(to("spare", spareLogin)))
+		resp, body, _ := g.do(call{})
+		if resp.StatusCode != status || body != `{"answer":"provider"}` || len(g.up.Records()) != 1 {
+			t.Fatalf("%d: got %d %q, sent %d", status, resp.StatusCode, body, len(g.up.Records()))
+		}
+		if o := g.router.outcome(t); o.Status != status || o.Subscription != "spare" {
+			t.Fatalf("%d: outcome %+v", status, o)
+		}
+	}
+
+	g := start(t, nil)
+	g.router.set(func(_ context.Context, a front.Ask) (front.Decision, error) {
+		if a.Retry {
+			return to("spare", spareLogin), nil
+		}
+		return front.Decision{Own: true}, nil
+	})
+	g.up.Script(ownLogin, standin.Step{Status: 429, Header: unifiedRejected, Body: `{"own":"limit"}`})
+	g.up.Script(spareLogin, standin.Step{Status: 502, Body: `{"spare":"gateway"}`})
+	if resp, body, _ := g.do(call{}); resp.StatusCode != 502 || body != `{"spare":"gateway"}` || len(g.up.Records()) != 2 {
+		t.Fatalf("a lender's 502 after an own limit: %d %q, sent %d", resp.StatusCode, body, len(g.up.Records()))
+	}
+}
+
 func TestBorrowedRefusalGoesOnceOnOwn(t *testing.T) {
-	for _, status := range []int{400, 403, 429, 500, 529} {
+	for _, status := range []int{401, 403, 429} {
 		g := start(t, nil)
 		g.up.Script(spareLogin, standin.Step{Status: status, Body: `{"answer":"provider"}`})
 		g.router.set(always(to("spare", spareLogin)))

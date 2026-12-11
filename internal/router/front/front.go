@@ -508,7 +508,7 @@ func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	o.ErrorType = refusal(resp, d)
 	limit := classify(p, resp, &o)
 	switch {
-	case !d.Own && resp.StatusCode >= 400:
+	case !d.Own && refused(resp.StatusCode):
 		f.Forget(client, conversation)
 		f.report(tg, o, d, resp, "")
 		discard(resp)
@@ -546,7 +546,7 @@ func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		borrowed.ErrorType, borrowed.Event = refusal(other, next), ""
 		classify(p, other, &borrowed)
-		if other.StatusCode >= 400 {
+		if refused(other.StatusCode) {
 			f.report(tg, borrowed, next, other, "")
 			discard(other)
 			resp.Body, o.Event = answer, RetryExhausted
@@ -613,6 +613,10 @@ func classify(p Profile, resp *http.Response, o *Outcome) bool {
 	}
 	o.Event = NotALimit
 	return false
+}
+
+func refused(status int) bool {
+	return status == http.StatusUnauthorized || status == http.StatusForbidden || status == http.StatusTooManyRequests
 }
 
 func discard(resp *http.Response) {
