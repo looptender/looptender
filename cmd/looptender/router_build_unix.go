@@ -545,15 +545,25 @@ type routerOnInputs struct {
 	UserHome  string
 }
 
+type routerOnNeed struct {
+	kind string
+	id   string
+}
+
 func planRouterOn(in routerOnInputs) (routerOnPlan, string) {
+	p, refusal, _ := planRouterOnNeed(in)
+	return p, refusal
+}
+
+func planRouterOnNeed(in routerOnInputs) (routerOnPlan, string, routerOnNeed) {
 	if !in.Recorded {
-		return routerOnPlan{}, "the router service is not installed. Install it once with `looptender router service install`, then run `looptender router on` again"
+		return routerOnPlan{}, "the router service is not installed. Install it once with `looptender router service install`, then run `looptender router on` again", routerOnNeed{}
 	}
 	if in.Record.Port <= 0 {
-		return routerOnPlan{}, "the router service was installed without a fixed port. Install it again with `looptender router service install`, then run `looptender router on` again"
+		return routerOnPlan{}, "the router service was installed without a fixed port. Install it again with `looptender router service install`, then run `looptender router on` again", routerOnNeed{}
 	}
 	if in.Catalog == nil {
-		return routerOnPlan{}, "the accounts catalog cannot be read. Check it with `looptender accounts list`"
+		return routerOnPlan{}, "the accounts catalog cannot be read. Check it with `looptender accounts list`", routerOnNeed{}
 	}
 	entries := routerAllEntries(*in.Catalog)
 	if in.Set != nil {
@@ -561,14 +571,14 @@ func planRouterOn(in routerOnInputs) (routerOnPlan, string) {
 	}
 	if len(entries) < 2 {
 		if in.Set != nil {
-			return routerOnPlan{}, fmt.Sprintf("switching needs at least two Claude Code subscriptions in the router's set; %d in it. Add one with `looptender router account add --account <label>`", len(entries))
+			return routerOnPlan{}, fmt.Sprintf("switching needs at least two Claude Code subscriptions in the router's set; %d in it. Add one with `looptender router account add --account <label>`", len(entries)), routerOnNeed{}
 		}
-		return routerOnPlan{}, fmt.Sprintf("switching needs at least two connected Claude Code subscriptions; %d connected. Connect another with `looptender accounts connect --provider claude-code --label <name>`", len(entries))
+		return routerOnPlan{}, fmt.Sprintf("switching needs at least two connected Claude Code subscriptions; %d connected. Connect another with `looptender accounts connect --provider claude-code --label <name>`", len(entries)), routerOnNeed{}
 	}
 	dir := in.ClaudeDir
 	if dir == "" {
 		if in.UserHome == "" {
-			return routerOnPlan{}, "the home directory is unknown. Name Claude Code's directory with `looptender router on --claude-dir <directory>`"
+			return routerOnPlan{}, "the home directory is unknown. Name Claude Code's directory with `looptender router on --claude-dir <directory>`", routerOnNeed{}
 		}
 		dir = filepath.Join(in.UserHome, ".claude")
 	}
@@ -576,15 +586,17 @@ func planRouterOn(in routerOnInputs) (routerOnPlan, string) {
 	if !ok && in.Set != nil {
 		all := routerAllEntries(*in.Catalog)
 		if id, found := routerHomeSubscription(all, dir, in.UserHome, login.ProviderClaude); found {
-			return routerOnPlan{}, "the Claude Code directory " + dir + " belongs to a subscription that is not in the router's set. Add it with `looptender router account add --account " + shellQuote(routerEntryLabel(all, id)) + "`"
+			return routerOnPlan{}, "the Claude Code directory " + dir + " belongs to a subscription that is not in the router's set. Add it with `looptender router account add --account " + shellQuote(routerEntryLabel(all, id)) + "`", routerOnNeed{kind: routerNeedRouterSet, id: id}
 		}
 	}
 	if !ok {
 		add := "looptender accounts add --provider claude-code --selection explicit_directory --account-dir " + shellQuote(dir) + " --label <name>"
+		need := routerOnNeed{}
 		if in.UserHome != "" && canonicalDir(dir) == canonicalDir(filepath.Join(in.UserHome, ".claude")) {
 			add = "looptender accounts add --provider claude-code --selection inherited --label <name>"
+			need.kind = routerNeedDefaultLogin
 		}
-		return routerOnPlan{}, "the Claude Code directory " + dir + " is not a connected subscription, so its sessions have no home to come back to. Add it with `" + add + "`"
+		return routerOnPlan{}, "the Claude Code directory " + dir + " is not a connected subscription, so its sessions have no home to come back to. Add it with `" + add + "`", need
 	}
 	scheme := "http"
 	if in.Record.TLS {
@@ -601,7 +613,7 @@ func planRouterOn(in routerOnInputs) (routerOnPlan, string) {
 		p.Order = append(p.Order, routerEntryLabel(entries, e.ID))
 		p.IDs = append(p.IDs, e.ID)
 	}
-	return p, ""
+	return p, "", routerOnNeed{}
 }
 
 type routerCodexPlan struct {

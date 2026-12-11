@@ -472,6 +472,19 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     the catalog. A setup that fails or does not answer is taken down again, and
     a failed repair puts the previous service back. It never touches a running
     session.
+    When the only missing step is this computer's default Claude Code login
+    as an account, `prepare` returns `result.outcome` `needs_default_login`
+    instead of `refused`. When that login is an account but not in the
+    router's set, it returns `needs_router_set`. Neither text names a terminal
+    command.
+  - `{"action": "add_default_login", "label": "<name>"}` and
+    `{"action": "add_to_router_set"}`: person-only, with the same refusals as
+    turning switching on. `add_default_login` adds a Claude Code entry with
+    selection `inherited` under that name, reading no credential, and adds it
+    to the router's set when the router keeps one. `add_to_router_set` adds
+    the existing default-login account to the set. Each is refused when
+    switching no longer needs it. `label` is accepted only on
+    `add_default_login` `prepare`. Neither turns switching on.
   - `{"action": "set_default_route_order", "enabled": true|false}` — person-only;
     toggles `account-routing.json` and, when enabling, previews and projects the
     current account order onto `routes.yaml` for bound routes.
