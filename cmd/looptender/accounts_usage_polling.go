@@ -288,9 +288,6 @@ func accountUsagePollDue(ctx context.Context, dir string, env []string, now func
 				if byDefault {
 					delay = usageDefaultDelay(q.Failures, q.ID, at)
 				}
-				if failed && read.Reason == usageReadShellRoute {
-					delay = accountUsageShellRouteAfter
-				}
 				if q.Failures == 0 && inUse[q.ID] {
 					delay = usageInUseDelay(q.ID, at)
 				}

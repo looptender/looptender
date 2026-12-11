@@ -287,6 +287,8 @@ type tick struct {
 	waiting                  *graphWaiting
 	hostEpisode              *hostEpisode
 	hostEpisodeWas           hostEpisode
+	move                     *control.MoveRequest
+	moveSettled              bool
 }
 
 func (t *tick) warn(format string, a ...any) {
@@ -593,6 +595,8 @@ func (t *tick) run() error {
 	}
 	res.Control = ctl.Summary()
 	t.ctl = ctl
+	t.takeMove()
+	defer t.settleMoveIfUnsettled()
 	t.briefHold, t.stopRequested = ctl.BriefHold, ctl.Stop
 	if ctl.Stop && ctl.StopLanesAt != nil {
 		t.stopLanesFor = ctl.StopLanesAt.UTC()
@@ -1008,6 +1012,20 @@ func (t *tick) run() error {
 		t.decisionInput = in
 		d = t.decide("network_down", in)
 	}
+	personMoved := false
+	if t.move != nil && !t.opts.DryRun {
+		if c, v := t.personMoveVerdict(target, obs, in, d, t.st.SkipHandoffOnce); v == decide.MoveAllowed {
+			d = decide.Decision{Action: decide.Handoff, Reason: v.Reason(c.ID)}
+			summary = health.Summary{Healthy: []string{c.ID}}
+			personMoved = true
+		} else {
+			why := v.Reason(t.move.Route)
+			if v == decide.MoveCheckHeld && d.Reason != "" {
+				why += " (" + string(d.Action) + ": " + d.Reason + ")"
+			}
+			t.settleMove("refused", why)
+		}
+	}
 	d = t.gateHostSession(obs, in, d)
 	d = t.gateObservedWake(d, agent)
 	d = decide.GateAdmission(t.admission, d)
@@ -1020,6 +1038,10 @@ func (t *tick) run() error {
 	}
 	if in.DeclineAcknowledged && !t.opts.DryRun && !(d.Action == decide.Reprompt && d.Reason == decide.DeclineAcknowledgedReason) {
 		t.st.DeclineHeldTarget, t.st.DeclineHeldAt = "", time.Time{}
+	}
+	if personMoved && d.Action != decide.Handoff {
+		t.settleMove("refused", "the move to "+t.move.Route+" was dropped: "+d.Reason)
+		personMoved = false
 	}
 	handoffAttempted := d.Action == decide.Handoff
 	res.Action, res.Reason = string(d.Action), d.Reason
@@ -1070,6 +1092,9 @@ func (t *tick) run() error {
 		} else if d.ReserveSwitch {
 			handoffReason = "personal_reserve"
 		}
+		if personMoved {
+			handoffReason = personMoveReason
+		}
 		moved, err := t.handoff(target, agent, obs, summary, handoffReason)
 		if moved && err == nil && !t.opts.DryRun {
 			left, resets := target, obs.ResetsAt
@@ -1086,17 +1111,29 @@ func (t *tick) run() error {
 			}
 			t.dropReturnsFrom(t.st.Target())
 			t.st.NoteLeftRoute(left, t.now, resets)
+			if personMoved {
+				t.settleMove("moved", t.movedNote(t.st.Target()))
+			}
 		}
 		if err != nil {
 			actErr = err
+			if personMoved {
+				t.settleMove("failed", "the move to "+t.move.Route+" failed: "+err.Error())
+			}
 		} else if !moved {
 			why := " (no fallback could take over; see probes and warnings)"
-			if t.probesDeferred {
+			if t.probesDeferred && !personMoved {
 				t.st.HandoffDeferrals++
 			}
 			switch {
 			case t.inPlaceHold != "":
 				d = decide.Decision{Action: decide.AwaitUser, Reason: t.inPlaceHoldReason()}
+				why = ""
+			case personMoved && t.newThreadUnresolved && t.st.NewThreadIntent != nil:
+				d = decide.Decision{Action: decide.AwaitUser, Reason: unsettledReason(t.st.NewThreadIntent)}
+				why = ""
+			case personMoved:
+				d = decide.Decision{Action: decide.None, Reason: t.notMovedReason(t.move.Route)}
 				why = ""
 			case t.probesDeferred && t.st.HandoffDeferrals <= t.deferralCap():
 				in.HandoffDeferred = true
@@ -1127,6 +1164,11 @@ func (t *tick) run() error {
 				}
 			}
 			d.Reason += why
+			if personMoved && d.Action == decide.AwaitUser {
+				t.settleMove("held", "the move to "+t.move.Route+" holds the loop for a person: "+d.Reason)
+			} else if personMoved {
+				t.settleMove("not_moved", d.Reason)
+			}
 			res.Action, res.Reason = string(d.Action), d.Reason
 			if !t.opts.DryRun {
 				actErr = t.act(a, d)
@@ -2308,6 +2350,7 @@ type failureReport struct {
 }
 
 func (t *tick) record(actErr error) error {
+	t.settleMoveAtEnd()
 	t.st.LimitResetsAt = t.limitResetsAt
 	if t.st.LastSendAttemptAt.After(t.wakeAtStart) && !t.heldNudge {
 		t.st.LastSentAt = t.st.LastSendAttemptAt

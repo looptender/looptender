@@ -144,9 +144,6 @@ func usageDefaultPausedHeals(reason string) bool {
 }
 
 func usageStoppedText(stop accounts.UsageStopped) string {
-	if stop.Reason == usageReadShellRoute {
-		return "No usage reading on this install: Grok answered on its shell route, which gives none. Checked again once a day, and at once when the grok program changes"
-	}
 	if usageReadCannotHeal(stop.Reason) {
 		return "Usage updates stopped after failed reads. Waiting will not change this. They start again after a successful read, when the selected program or its selection changes, or when you turn them on again here."
 	}
@@ -207,7 +204,7 @@ func attachAccountUsageUpdating(view *accounts.View, dir string, env []string, a
 				status.State = "stopped"
 				status.Text = usageStoppedText(stopped)
 				if !usageReadCannotHeal(stopped.Reason) {
-					next := stopped.At.Add(usageDefaultRetryAfter(stopped.Reason))
+					next := stopped.At.Add(accountUsageDefaultRetryAfter)
 					status.NextAt = &next
 				}
 				break
@@ -233,10 +230,6 @@ func attachAccountUsageUpdating(view *accounts.View, dir string, env []string, a
 					if q := c.Quota; q != nil && q.FailedRefreshReason == "quota_unavailable" {
 						status.Reason = q.FailedRefreshReason
 						status.Text = "Usage updates waiting: the last read worked, but the selected CLI context does not expose subscription quota. Earlier evidence retains its time; reads are retried."
-					}
-					if q := c.Quota; q != nil && q.FailedRefreshReason == usageReadShellRoute {
-						status.Reason = q.FailedRefreshReason
-						status.Text = usageStoppedText(accounts.UsageStopped{Reason: usageReadShellRoute})
 					}
 				}
 			}

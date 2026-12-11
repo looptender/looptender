@@ -1974,7 +1974,6 @@
   function usageUpdateShort(u) {
     if (!u) return "";
     if (u.state === "backoff" && u.reason === "quota_unavailable") return "No quota from the CLI \u00B7 retrying";
-    if (u.reason === "shell_route") return "No usage reading on this install \u00B7 checked daily";
     if (u.state === "off" && USAGE_UPDATE_WHY[u.reason]) return USAGE_UPDATE_WHY[u.reason];
     if (u.state === "paused" && USAGE_UPDATE_WHY[u.reason]) return "Updates paused \u00B7 " + USAGE_UPDATE_WHY[u.reason].split(" \u00B7 ").pop();
     if (u.state === "stopped" && u.nextAttemptAt) return "Updates stopped \u00B7 retries on their own";

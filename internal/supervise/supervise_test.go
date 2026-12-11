@@ -119,6 +119,7 @@ type world struct {
 	probeClass map[string]string
 	probes     []string
 	reports    []report.Event
+	moveFrom   string
 }
 
 func (w *world) Report(_ context.Context, e report.Event) error {
