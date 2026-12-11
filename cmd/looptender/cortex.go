@@ -42,6 +42,12 @@ func safeErr(format string, args ...any) error {
 
 var errCortexSlugConflict = errors.New("cortex slug conflict")
 
+var errCortexRegistryReplaced = errors.New("projects registry replaced during read")
+
+const cortexRegistryReadAttempts = 8
+
+var cortexRegistryOpen = openMigrateNoFollow
+
 func formatCortexErr(err error, private bool, fallback string) string {
 	if err == nil {
 		return ""
@@ -435,6 +441,18 @@ func cortexProjectsRoot() (string, error) {
 }
 
 func loadCortexRegistry(projectsBase string) (cortexRegistry, error) {
+	for attempt := 1; ; attempt++ {
+		reg, err := loadCortexRegistryOnce(projectsBase)
+		if !errors.Is(err, errCortexRegistryReplaced) {
+			return reg, err
+		}
+		if attempt >= cortexRegistryReadAttempts {
+			return cortexRegistry{SchemaVersion: cortexSchemaVersion, Projects: map[string]cortexProjectEntry{}}, safeErr("projects registry changed during read or is invalid")
+		}
+	}
+}
+
+func loadCortexRegistryOnce(projectsBase string) (cortexRegistry, error) {
 	empty := cortexRegistry{
 		SchemaVersion: cortexSchemaVersion,
 		Projects:      map[string]cortexProjectEntry{},
@@ -466,7 +484,7 @@ func loadCortexRegistry(projectsBase string) (cortexRegistry, error) {
 	if linfo.Size() > cortexRegistryMaxBytes {
 		return empty, safeErr("projects registry exceeds size limit")
 	}
-	f, err := openMigrateNoFollow(regPath)
+	f, err := cortexRegistryOpen(regPath)
 	if err != nil {
 		return empty, safeErr("projects registry could not be opened")
 	}
@@ -475,8 +493,11 @@ func loadCortexRegistry(projectsBase string) (cortexRegistry, error) {
 	if err != nil {
 		return empty, safeErr("projects registry could not be examined")
 	}
-	if !finfo.Mode().IsRegular() || !os.SameFile(linfo, finfo) || finfo.Size() > cortexRegistryMaxBytes {
+	if !finfo.Mode().IsRegular() || finfo.Size() > cortexRegistryMaxBytes {
 		return empty, safeErr("projects registry changed during read or is invalid")
+	}
+	if !os.SameFile(linfo, finfo) {
+		return empty, errCortexRegistryReplaced
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, cortexRegistryMaxBytes+1))
 	if err != nil || len(raw) > cortexRegistryMaxBytes {
