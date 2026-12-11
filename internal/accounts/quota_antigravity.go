@@ -33,6 +33,10 @@ func LoadAntigravityQuota(dir string) (QuotaFile, error) {
 }
 
 func decodeAntigravityQuotaFile(raw []byte) (QuotaFile, error) {
+	return decodeDetailsQuotaFile(raw, validAntigravityQuota)
+}
+
+func decodeDetailsQuotaFile(raw []byte, valid func(QuotaFile) bool) (QuotaFile, error) {
 	empty := QuotaFile{SchemaVersion: 2, Entries: []QuotaEntry{}}
 	var wire antigravityQuotaFile
 	d := json.NewDecoder(bytes.NewReader(raw))
@@ -48,7 +52,7 @@ func decodeAntigravityQuotaFile(raw []byte) (QuotaFile, error) {
 		}
 		q.Entries = append(q.Entries, x)
 	}
-	if !validAntigravityQuota(q) {
+	if !valid(q) {
 		return empty, ErrInvalid
 	}
 	return q, nil
@@ -93,13 +97,13 @@ func validAntigravityQuota(q QuotaFile) bool {
 }
 
 func PublishAntigravityQuota(dir string, selected Entry, bound string, a QuotaAttempt, env []string, verify func() error) error {
-	if selected.Provider != "antigravity" || !validAntigravityQuota(QuotaFile{SchemaVersion: 2, Entries: []QuotaEntry{{ID: selected.ID, Revision: selected.Revision, Context: bound, Attempt: a, Success: successAntigravityAttempt(a)}}}) {
+	if selected.Provider != "antigravity" || !validAntigravityQuota(QuotaFile{SchemaVersion: 2, Entries: []QuotaEntry{{ID: selected.ID, Revision: selected.Revision, Context: bound, Attempt: a, Success: successDetailsAttempt(a)}}}) {
 		return ErrInvalid
 	}
 	return publishQuotaFile(dir, AntigravityQuotaName, selected, bound, a, env, verify, LoadAntigravityQuota, encodeAntigravityQuotaFile)
 }
 
-func successAntigravityAttempt(a QuotaAttempt) *QuotaAttempt {
+func successDetailsAttempt(a QuotaAttempt) *QuotaAttempt {
 	if a.Reason != "" {
 		return nil
 	}
@@ -107,7 +111,11 @@ func successAntigravityAttempt(a QuotaAttempt) *QuotaAttempt {
 }
 
 func encodeAntigravityQuotaFile(q QuotaFile) ([]byte, error) {
-	if !validAntigravityQuota(q) {
+	return encodeDetailsQuotaFile(q, validAntigravityQuota)
+}
+
+func encodeDetailsQuotaFile(q QuotaFile, valid func(QuotaFile) bool) ([]byte, error) {
+	if !valid(q) {
 		return nil, ErrInvalid
 	}
 	wire := antigravityQuotaFile{SchemaVersion: 1, Entries: []antigravityQuotaEntry{}}

@@ -90,7 +90,8 @@ func (v QuotaView) Polled() QuotaView {
 
 func ValidQuotaReason(s string) bool {
 	switch s {
-	case "", "unsupported_provider", "unsupported", "timeout", "cancelled", "status_unavailable", "schema_unavailable", "no_windows", "unknown_bucket", "unknown_windows", "isolation_unavailable", "quota_unavailable", "unverified_cli":
+	case "", "unsupported_provider", "unsupported", "timeout", "cancelled", "status_unavailable", "schema_unavailable", "no_windows", "unknown_bucket", "unknown_windows", "isolation_unavailable", "quota_unavailable", "unverified_cli",
+		"shell_route", "partial_reading", "account_type", "api_key":
 		return true
 	}
 	return false
@@ -325,6 +326,7 @@ func QuotaViews(dir string, catalog File, env []string, now time.Time) map[strin
 	codex, codexErr := LoadQuota(dir)
 	claude, claudeErr := LoadClaudeQuota(dir)
 	antigravity, antigravityErr := LoadAntigravityQuota(dir)
+	grok, grokErr := LoadGrokQuota(dir)
 	out := map[string]QuotaView{}
 	for _, e := range catalog.Entries {
 		v := QuotaView{State: "unavailable", Reason: "not_checked", Freshness: "unavailable", Windows: []QuotaWindow{}}
@@ -334,12 +336,10 @@ func QuotaViews(dir string, catalog File, env []string, now time.Time) map[strin
 			q, err = claude, claudeErr
 		case "antigravity":
 			q, err = antigravity, antigravityErr
+		case "cursor":
+			q, err = grok, grokErr
 		}
-		if SignInCheckedExternally(e.Provider) {
-			_, ok := Bound(catalog, e, env)
-			v.Reason = "unsupported_provider"
-			v.unbound = !ok
-		} else if e.Provider != "codex" && e.Provider != "claude-code" && e.Provider != "antigravity" {
+		if !QuotaReadable(e.Provider) {
 			v.Reason = "unsupported_provider"
 		} else if bound, ok := Bound(catalog, e, env); err != nil {
 			v.Reason = "cache_unavailable"
@@ -394,6 +394,10 @@ func QuotaViews(dir string, catalog File, env []string, now time.Time) map[strin
 						v.Source, v.Freshness = AntigravityQuotaSource, "provider_unknown"
 						v.RetrievedAt, v.ObservedAt = &at, nil
 					}
+					if e.Provider == "cursor" {
+						v.Source, v.Freshness = GrokQuotaSource, "provider_unknown"
+						v.RetrievedAt, v.ObservedAt = &at, nil
+					}
 				}
 				break
 			}
@@ -405,6 +409,10 @@ func QuotaViews(dir string, catalog File, env []string, now time.Time) map[strin
 	return out
 }
 
+func QuotaReadable(provider string) bool {
+	return provider == "codex" || provider == "claude-code" || provider == "antigravity" || provider == "cursor"
+}
+
 func AttachQuota(v *View, readings map[string]QuotaView) {
 	for i := range v.Cards {
 		q, ok := readings[v.Cards[i].ID]
@@ -412,12 +420,13 @@ func AttachQuota(v *View, readings map[string]QuotaView) {
 			continue
 		}
 		switch {
-		case v.Cards[i].Provider == "codex" || v.Cards[i].Provider == "claude-code" || v.Cards[i].Provider == "antigravity":
-			v.Cards[i].Quota = &q
-			v.Cards[i].Status = cardStatus(v.Cards[i])
 		case SignInCheckedExternally(v.Cards[i].Provider):
 			unbound := q.unbound
 			v.Cards[i].unbound = &unbound
+			v.Cards[i].Quota = &q
+			v.Cards[i].Status = cardStatus(v.Cards[i])
+		case QuotaReadable(v.Cards[i].Provider):
+			v.Cards[i].Quota = &q
 			v.Cards[i].Status = cardStatus(v.Cards[i])
 		}
 	}

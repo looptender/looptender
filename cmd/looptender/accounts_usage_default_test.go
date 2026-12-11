@@ -755,7 +755,7 @@ func TestUsageDefaultUnreadableRecordReadsNothing(t *testing.T) {
 
 func TestUsageDefaultAntigravity(t *testing.T) {
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
-	for provider, want := range map[string]bool{"codex": true, "claude-code": true, "antigravity": true, "cursor": false, "": false} {
+	for provider, want := range map[string]bool{"codex": true, "claude-code": true, "antigravity": true, "cursor": true, "bb": false, "": false} {
 		if usageDefaultProvider(provider) != want {
 			t.Fatalf("%q on the default list: %v", provider, !want)
 		}
@@ -1348,7 +1348,7 @@ func TestUsageDefaultCardsSayWhyThereIsNoReader(t *testing.T) {
 	}
 	dir := filepath.Join(t.TempDir(), "catalog")
 	if err := accounts.Update(dir, func(f *accounts.File) error {
-		f.Entries = append(f.Entries, accounts.NewEntry(*f, accounts.Entry{Label: "Example builder", Provider: "cursor", Mode: "externally_managed"}, "thr_example_actual", at, os.Environ()))
+		f.Entries = append(f.Entries, accounts.NewEntry(*f, accounts.Entry{Label: "Example thread host", Provider: "bb", Mode: "externally_managed"}, "thr_example_actual", at, os.Environ()))
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -1360,8 +1360,8 @@ func TestUsageDefaultCardsSayWhyThereIsNoReader(t *testing.T) {
 	view := accounts.Project(f, at)
 	attachAccountUsageUpdating(&view, dir, os.Environ(), at)
 	u := view.Cards[0].UsageUpdating
-	if u.State != "off" || u.Reason != usageDefaultNoReader || !strings.Contains(u.Text, "Grok Build (formerly Cursor) offers no structured usage or quota reading") {
-		t.Fatalf("Grok Build card %+v", u)
+	if u.State != "off" || u.Reason != usageDefaultNoReader || !strings.Contains(u.Text, "offers no structured usage or quota reading") {
+		t.Fatalf("BB card %+v", u)
 	}
 	if accountUsageDefaultWork(dir, os.Environ(), at) {
 		t.Fatal("a provider with no reader is work for a worker")

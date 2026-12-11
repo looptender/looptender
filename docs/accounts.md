@@ -1779,7 +1779,7 @@ terminal instead of a review.
 | Codex | `codex app-server` `account/rateLimits/read`, model-free, every platform | On once a sign-in check says **Signed in** |
 | Claude Code | isolated native usage exchange, model-free, macOS arm64 only | On once **Signed in** on macOS arm64; elsewhere not read, labelled "Not read · only a paid probe here": the only reading there is a fallback or timing probe, a small paid request, never made by this |
 | Antigravity | read-only `agy --print /usage --mode plan`, model-free, after `--version` and `--help` pre-flight | On once bound and verified |
-| Grok Build (formerly Cursor) | none: the CLI exposes no structured usage or quota reading, free or paid ([what it exposes](cursor.md#what-the-inspected-cli-exposes)) | Never; labelled "No usage reading · provider has none", with no switch offered |
+| Grok Build (formerly Cursor) | `grok usage --json` with the `grok` on PATH, after a `--version` check, run as the CLI decides; a reading only where Grok answers on its background-service route ([what it returns](cursor.md#grok-usage-reader)) | On once bound and `grok` is found; the `agent` sign-in check does not gate it. Where Grok answers on its shell route there is no reading: labelled "No usage reading on this install · checked daily" |
 | BB, other | none | Never; labelled the same way |
 
 A missing or stale reading stays unknown, with its reason and the age of what was saved;
@@ -1817,6 +1817,9 @@ when the selection or its program changes, or after any usage read for that acco
 that works: a read a person starts from the panel, Studio or `looptender accounts usage --id`
 clears the stop at once, so the card never says updates stopped next to a reading
 seconds old.
+Grok Build's shell-route refusal is its own case: it stops default reads at once, shows
+no number, and is checked again once a day, or at once when the `grok` program changes;
+a read a person turned on also waits a day after it.
 After a failure that waiting can change (a timeout, a status the provider did not give,
 a reply the reader did not understand, too many failures in a row), they also start
 again on their own: six hours after the

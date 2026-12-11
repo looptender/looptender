@@ -1968,12 +1968,13 @@
     unsupported_provider: "No free usage reading here", opt_in_provider: "Not read \u00B7 not on by default",
     unsupported: "Not read \u00B7 no sign-in check here", needs_review: "Updates not running \u00B7 needs review",
     selection_unverifiable: "Updates not running \u00B7 program not verified", not_signed_in: "Updates not running \u00B7 not signed in",
-    program_missing: "Updates not running \u00B7 program missing",
+    program_missing: "Updates not running \u00B7 program missing", grok_missing: "Updates not running \u00B7 grok not found",
     not_checked: "Updates not running \u00B7 check sign-in once", check_failed: "Updates not running \u00B7 sign-in check failed" };
   var USAGE_NO_FREE_READER = ["no_usage_reader", "paid_probe_only", "unsupported_provider"];
   function usageUpdateShort(u) {
     if (!u) return "";
     if (u.state === "backoff" && u.reason === "quota_unavailable") return "No quota from the CLI \u00B7 retrying";
+    if (u.reason === "shell_route") return "No usage reading on this install \u00B7 checked daily";
     if (u.state === "off" && USAGE_UPDATE_WHY[u.reason]) return USAGE_UPDATE_WHY[u.reason];
     if (u.state === "paused" && USAGE_UPDATE_WHY[u.reason]) return "Updates paused \u00B7 " + USAGE_UPDATE_WHY[u.reason].split(" \u00B7 ").pop();
     if (u.state === "stopped" && u.nextAttemptAt) return "Updates stopped \u00B7 retries on their own";

@@ -98,7 +98,7 @@ func describeUsageLimit(u *state.UsageLimit, cfg *config.Config, held string, no
 		}
 	}
 	for _, e := range catalog.Entries {
-		if e.ID == matched || (e.Provider != "claude-code" && e.Provider != "codex" && e.Provider != "antigravity") {
+		if e.ID == matched || !accounts.QuotaReadable(e.Provider) {
 			continue
 		}
 		a := usageAccount{Handle: catalog.Handle(e.ID), Label: clip(e.Label, 120), Provider: e.Provider, SameProvider: e.Provider == out.Provider}
