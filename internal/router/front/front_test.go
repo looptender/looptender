@@ -1332,9 +1332,30 @@ var unifiedAllowed = map[string]string{
 }
 
 var windowRejected = map[string]string{
-	"Anthropic-Ratelimit-Unified-Status":         "allowed",
 	"Anthropic-Ratelimit-Unified-5h-Status":      "rejected",
 	"Anthropic-Ratelimit-Unified-5h-Utilization": "1.0",
+}
+
+func TestClaudeOverallUnifiedStatusDecides(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		h     map[string]string
+		limit bool
+	}{
+		{"overall rejected", map[string]string{"Anthropic-Ratelimit-Unified-Status": "rejected", "Anthropic-Ratelimit-Unified-5h-Status": "allowed"}, true},
+		{"overall allowed, a window rejected", map[string]string{"Anthropic-Ratelimit-Unified-Status": "allowed", "Anthropic-Ratelimit-Unified-7d-Status": "rejected"}, false},
+		{"no overall, a window rejected", windowRejected, true},
+		{"no overall, only overage rejected", map[string]string{"Anthropic-Ratelimit-Unified-Overage-Status": "rejected"}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g := start(t, nil)
+			g.up.Script(ownLogin, standin.Step{Status: 429, Header: c.h})
+			g.do(call{})
+			if o := g.router.outcome(t); o.Limit != c.limit {
+				t.Fatalf("reported %+v, want limit %v", o, c.limit)
+			}
+		})
+	}
 }
 
 func TestLendersRateLimitThatIsNotAUsageLimitHoldsNothing(t *testing.T) {

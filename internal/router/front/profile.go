@@ -58,15 +58,22 @@ func Codex() Profile {
 var claudeLimitStatus = regexp.MustCompile(`^anthropic-ratelimit-unified-([0-9a-z_]+-)?status$`)
 
 func claudeLimitAnswer(header http.Header, _ []byte) bool {
+	if values, ok := header[http.CanonicalHeaderKey("anthropic-ratelimit-unified-status")]; ok {
+		return rejected(values)
+	}
 	for name, values := range header {
 		lower := strings.ToLower(name)
-		if !claudeLimitStatus.MatchString(lower) || strings.Contains(lower, "overage") {
-			continue
+		if claudeLimitStatus.MatchString(lower) && !strings.Contains(lower, "overage") && rejected(values) {
+			return true
 		}
-		for _, v := range values {
-			if strings.EqualFold(strings.TrimSpace(v), "rejected") {
-				return true
-			}
+	}
+	return false
+}
+
+func rejected(values []string) bool {
+	for _, v := range values {
+		if strings.EqualFold(strings.TrimSpace(v), "rejected") {
+			return true
 		}
 	}
 	return false
