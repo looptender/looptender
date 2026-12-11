@@ -20,8 +20,9 @@ func TestCheckRecordsTheObservedAccountDirectory(t *testing.T) {
 	w.primary(decide.Observation{State: decide.Idle})
 	for name, env := range map[string][3]string{
 		"not a BB thread":                {"", "1", dir},
-		"a BB thread of another agent":   {"thr_example0001", "", dir},
-		"a directory that is not a path": {"thr_example0001", "1", "relative"},
+		"a BB thread of another agent":   {"thr_primary", "", dir},
+		"a directory that is not a path": {"thr_primary", "1", "relative"},
+		"another BB Claude thread":       {"thr_example_other", "1", dir},
 	} {
 		t.Setenv("BB_THREAD_ID", env[0])
 		t.Setenv("CLAUDECODE", env[1])
@@ -31,7 +32,7 @@ func TestCheckRecordsTheObservedAccountDirectory(t *testing.T) {
 			t.Fatalf("%s: recorded %+v %v", name, rec, err)
 		}
 	}
-	t.Setenv("BB_THREAD_ID", "thr_example0001")
+	t.Setenv("BB_THREAD_ID", "thr_primary")
 	t.Setenv("CLAUDECODE", "1")
 	t.Setenv("CLAUDE_CONFIG_DIR", dir)
 	runTick(t, w, t0.Add(time.Minute))
@@ -71,7 +72,7 @@ func TestCheckRecordsTheDefaultLoginWhenNoDirectoryIsNamed(t *testing.T) {
 	t.Setenv("HOME", home)
 	routeAccountCapturedAt = func() time.Time { return t0.Add(-time.Hour) }
 	t.Cleanup(func() { routeAccountCapturedAt = func() time.Time { return processStart } })
-	t.Setenv("BB_THREAD_ID", "thr_example0001")
+	t.Setenv("BB_THREAD_ID", "thr_primary")
 	t.Setenv("CLAUDECODE", "1")
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	w.primary(decide.Observation{State: decide.Idle})
@@ -88,7 +89,7 @@ func TestCheckRecordsTheDefaultLoginWhenNoDirectoryIsNamed(t *testing.T) {
 
 func TestCheckInfersNothingForAnotherProvider(t *testing.T) {
 	w := newWorld(t, true, false)
-	t.Setenv("BB_THREAD_ID", "thr_example0001")
+	t.Setenv("BB_THREAD_ID", "thr_primary")
 	t.Setenv("CLAUDECODE", "1")
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	t.Setenv("CODEX_HOME", "")

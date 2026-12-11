@@ -45,7 +45,7 @@ var processStart = time.Now()
 var routeAccountCapturedAt = func() time.Time { return processStart }
 
 func (t *tick) noteRouteAccount(agent config.Agent) {
-	if t.opts.DryRun || agent.BB == nil || agent.Provider != "claude-code" || os.Getenv("BB_THREAD_ID") == "" || os.Getenv("CLAUDECODE") != "1" {
+	if t.opts.DryRun || agent.BB == nil || agent.BB.Thread == "" || agent.Provider != "claude-code" || os.Getenv("BB_THREAD_ID") != agent.BB.Thread || os.Getenv("CLAUDECODE") != "1" {
 		return
 	}
 	if accounts.LoginOverrideSet(agent.Provider, os.Getenv) != "" {

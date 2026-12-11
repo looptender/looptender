@@ -282,7 +282,8 @@ func TestRouteAccountNoteCommand(t *testing.T) {
 	for _, c := range []struct{ name, thread, marker, dir, want string }{
 		{"not a BB thread", "", "1", claudeDir, "not a BB thread running Claude Code"},
 		{"a BB thread of another provider", "thr_example0002", "", claudeDir, "not a BB thread running Claude Code"},
-		{"not a path", "thr_example0002", "1", "relative", "not an absolute path"},
+		{"not a path", "thr_example0001", "1", "relative", "not an absolute path"},
+		{"another BB Claude thread", "thr_example0002", "1", claudeDir, "not the loop's own BB thread"},
 	} {
 		t.Setenv("BB_THREAD_ID", c.thread)
 		t.Setenv("CLAUDECODE", c.marker)
@@ -298,7 +299,7 @@ func TestRouteAccountNoteCommand(t *testing.T) {
 	}
 	for _, name := range accounts.LoginOverrideVariables("claude-code") {
 		for _, dir := range []string{"", claudeDir} {
-			t.Setenv("BB_THREAD_ID", "thr_example0002")
+			t.Setenv("BB_THREAD_ID", "thr_example0001")
 			t.Setenv("CLAUDECODE", "1")
 			t.Setenv("CLAUDE_CONFIG_DIR", dir)
 			t.Setenv(name, "example-value")
@@ -308,7 +309,7 @@ func TestRouteAccountNoteCommand(t *testing.T) {
 			t.Setenv(name, "")
 		}
 	}
-	t.Setenv("BB_THREAD_ID", "thr_example0002")
+	t.Setenv("BB_THREAD_ID", "thr_example0001")
 	t.Setenv("CLAUDECODE", "1")
 	t.Setenv("CLAUDE_CONFIG_DIR", claudeDir)
 	code, out, errs := run("note", "-c", cfgPath)

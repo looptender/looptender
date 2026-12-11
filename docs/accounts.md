@@ -471,13 +471,18 @@ says what it shows, with how old it is:
 - **It is as old as it says.** BB applies the directory to each agent process when it
   starts, so what one process saw says nothing about a later one. Two sources, and both
   carry their age on every surface:
-  - `looptender route-account note -c CONFIG`, run in a BB Claude thread, records what
-    that thread runs with at that turn. This is the better source.
-  - A supervisor started from a BB Claude thread records the directory it was started
+  - `looptender route-account note -c CONFIG`, run in the loop's own BB Claude thread,
+    records what that thread runs with at that turn. This is the better source.
+  - A supervisor started from the loop's own BB Claude thread records the directory it was started
     with, **dated at the supervisor's start**. A process's environment does not change
     after it starts, so later checks do not make it newer: "seen 9 h ago, in the
     environment a supervisor was started with" means exactly that. It never replaces a
     newer observation.
+
+  Both record only when `BB_THREAD_ID` is the thread the loop's configuration names. A
+  supervisor or command run from another thread (a coordinator starting a lane's
+  supervisor, for example) records nothing: that thread's project can give BB another
+  directory.
 - **No `CLAUDE_CONFIG_DIR` is the default directory.** A BB Claude thread with no
   directory in its environment is on Claude Code's default, `~/.claude`. Both sources
   record that directory, and it matches the catalog's `inherited` Claude Code entry,
