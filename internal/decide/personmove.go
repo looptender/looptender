@@ -13,6 +13,9 @@ const (
 	MoveExpired          MoveVerdict = "expired"
 	MoveUnknownRoute     MoveVerdict = "unknown_route"
 	MoveAlreadyThere     MoveVerdict = "already_there"
+	MoveMovedAway        MoveVerdict = "moved_away"
+	MoveCheckHeld        MoveVerdict = "check_held"
+	MoveSkipOnce         MoveVerdict = "skip_once"
 	MoveDeclined         MoveVerdict = "declined"
 	MoveNewThreadPending MoveVerdict = "new_thread_pending"
 	MoveNewThreadCap     MoveVerdict = "new_thread_cap"
@@ -25,7 +28,10 @@ type MoveInput struct {
 	Control          Control
 	RequestAge       time.Duration
 	Route            string
+	From             string
 	Current          string
+	Decided          Action
+	SkipHandoffOnce  bool
 	Configured       bool
 	Disabled         bool
 	Obs              Observation
@@ -50,8 +56,14 @@ func PersonMove(in MoveInput) MoveVerdict {
 		return MoveUnknownRoute
 	case in.Route == in.Current:
 		return MoveAlreadyThere
+	case in.From == "" || in.From != in.Current:
+		return MoveMovedAway
 	case (in.Obs.State == Error && Declined(in.Obs.ErrorClass)) || in.RefusalStreak > 0 || in.DeclineHeld:
 		return MoveDeclined
+	case in.Decided != None && in.Decided != Wake && in.Decided != Nudge:
+		return MoveCheckHeld
+	case in.SkipHandoffOnce:
+		return MoveSkipOnce
 	case in.NewThreadPending:
 		return MoveNewThreadPending
 	case in.NewThread && in.NewThreadGate == NewThreadCapped:
@@ -80,6 +92,12 @@ func (v MoveVerdict) Reason(route string) string {
 		return route + " is not an enabled route of this loop, so nothing moved"
 	case MoveAlreadyThere:
 		return "the loop is already on " + route
+	case MoveMovedAway:
+		return "the loop left the route the move was reviewed from, so the move to " + route + " was dropped"
+	case MoveCheckHeld:
+		return "this check decided something other than waiting, so the move to " + route + " was dropped"
+	case MoveSkipOnce:
+		return "a person resumed after a brief that may have been delivered, so no route is briefed on this check and the move to " + route + " was dropped"
 	case MoveDeclined:
 		return "the provider refused or restricted this loop, which a move never works around; nothing moved"
 	case MoveNewThreadPending:

@@ -596,6 +596,7 @@ func (t *tick) run() error {
 	res.Control = ctl.Summary()
 	t.ctl = ctl
 	t.takeMove()
+	defer t.settleMoveIfUnsettled()
 	t.briefHold, t.stopRequested = ctl.BriefHold, ctl.Stop
 	if ctl.Stop && ctl.StopLanesAt != nil {
 		t.stopLanesFor = ctl.StopLanesAt.UTC()
@@ -1011,6 +1012,20 @@ func (t *tick) run() error {
 		t.decisionInput = in
 		d = t.decide("network_down", in)
 	}
+	personMoved := false
+	if t.move != nil && !t.opts.DryRun {
+		if c, v := t.personMoveVerdict(target, obs, in, d, t.st.SkipHandoffOnce); v == decide.MoveAllowed {
+			d = decide.Decision{Action: decide.Handoff, Reason: v.Reason(c.ID)}
+			summary = health.Summary{Healthy: []string{c.ID}}
+			personMoved = true
+		} else {
+			why := v.Reason(t.move.Route)
+			if v == decide.MoveCheckHeld && d.Reason != "" {
+				why += " (" + string(d.Action) + ": " + d.Reason + ")"
+			}
+			t.settleMove("refused", why)
+		}
+	}
 	d = t.gateHostSession(obs, in, d)
 	d = t.gateObservedWake(d, agent)
 	d = decide.GateAdmission(t.admission, d)
@@ -1024,15 +1039,9 @@ func (t *tick) run() error {
 	if in.DeclineAcknowledged && !t.opts.DryRun && !(d.Action == decide.Reprompt && d.Reason == decide.DeclineAcknowledgedReason) {
 		t.st.DeclineHeldTarget, t.st.DeclineHeldAt = "", time.Time{}
 	}
-	personMoved := false
-	if t.move != nil && !t.opts.DryRun {
-		if c, v := t.personMoveVerdict(target, obs, in); v == decide.MoveAllowed {
-			d = decide.Decision{Action: decide.Handoff, Reason: v.Reason(c.ID)}
-			summary = health.Summary{Healthy: []string{c.ID}}
-			personMoved = true
-		} else {
-			t.settleMove("refused", v.Reason(t.move.Route))
-		}
+	if personMoved && d.Action != decide.Handoff {
+		t.settleMove("refused", "the move to "+t.move.Route+" was dropped: "+d.Reason)
+		personMoved = false
 	}
 	handoffAttempted := d.Action == decide.Handoff
 	res.Action, res.Reason = string(d.Action), d.Reason

@@ -25,13 +25,16 @@ func (t *tick) takeMove() {
 	t.move = req
 }
 
-func (t *tick) personMoveVerdict(target string, obs decide.Observation, in decide.Input) (config.Candidate, decide.MoveVerdict) {
+func (t *tick) personMoveVerdict(target string, obs decide.Observation, in decide.Input, d decide.Decision, skipOnce bool) (config.Candidate, decide.MoveVerdict) {
 	req := t.move
 	mi := decide.MoveInput{
 		Control:          in.Control,
 		RequestAge:       t.now.Sub(req.RequestedAt),
 		Route:            req.Route,
+		From:             req.From,
 		Current:          target,
+		Decided:          d.Action,
+		SkipHandoffOnce:  skipOnce,
 		Obs:              obs,
 		RefusalStreak:    in.RefusalStreak,
 		DeclineHeld:      in.DeclineAcknowledged,
@@ -40,7 +43,19 @@ func (t *tick) personMoveVerdict(target string, obs decide.Observation, in decid
 		AdmissionDefer:   t.admission.Defer,
 	}
 	c := moveCandidate(&mi, t.fb, t.st, t.loop.Limits.MaxNewThreads, t.now)
-	return c, decide.PersonMove(mi)
+	v := decide.PersonMove(mi)
+	if v == decide.MoveAllowed && t.networkDown() {
+		mi.NetworkDown = true
+		v = decide.PersonMove(mi)
+	}
+	return c, v
+}
+
+func (t *tick) settleMoveIfUnsettled() {
+	if t.move == nil || t.moveSettled {
+		return
+	}
+	t.settleMove("refused", "the check stopped before it could decide (its state, its session claim or its window could not be read), so the move to "+t.move.Route+" was dropped")
 }
 
 func moveCandidate(mi *decide.MoveInput, fb *config.Fallbacks, st state.File, maxNewThreads int, now time.Time) config.Candidate {
@@ -71,7 +86,9 @@ func PreviewPersonMove(cfg *config.Config, st state.File, gate decide.Control, r
 	mi := decide.MoveInput{
 		Control:          gate,
 		Route:            route,
+		From:             st.Target(),
 		Current:          st.Target(),
+		Decided:          decide.None,
 		DeclineHeld:      st.DeclineHeldTarget != "",
 		NewThreadPending: st.NewThreadIntent != nil,
 	}

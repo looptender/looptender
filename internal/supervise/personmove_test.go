@@ -131,13 +131,38 @@ func TestPersonMoveRefusals(t *testing.T) {
 		{"not configured", func(*world, *fakeAdapter) {}, "example-unknown", 0, "not an enabled route"},
 		{"current route", func(*world, *fakeAdapter) {}, state.Primary, 0, "not an enabled route"},
 		{"expired", func(*world, *fakeAdapter) {}, "claude-other", 31 * time.Minute, "more than 30 minutes ago"},
+		{"auth hold of this check", func(_ *world, p *fakeAdapter) {
+			p.obs = decide.Observation{State: decide.Error, ErrorClass: decide.ErrAuth}
+		}, "codex-main", 0, "decided something other than waiting"},
+		{"target gone", func(_ *world, p *fakeAdapter) {
+			p.obs = decide.Observation{State: decide.Idle, Gone: true}
+		}, "codex-main", 0, "decided something other than waiting"},
+		{"unknown error after the re-prompts", func(w *world, p *fakeAdapter) {
+			p.obs = decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown}
+			state.Save(w.dir, state.File{Reprompts: 99, LastRepromptAt: t0.Add(-time.Hour)})
+		}, "codex-main", 0, "decided something other than waiting"},
+		{"unknown error being re-prompted", func(_ *world, p *fakeAdapter) {
+			p.obs = decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown}
+		}, "codex-main", 0, "decided something other than waiting"},
+		{"skip handoff once", func(w *world, _ *fakeAdapter) {
+			state.Save(w.dir, state.File{SkipHandoffOnce: true})
+		}, "codex-main", 0, "may have been delivered"},
+		{"left the reviewed route", func(w *world, _ *fakeAdapter) {
+			w.moveFrom = "claude-other"
+		}, "codex-main", 0, "left the route the move was reviewed from"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			w, p, f := newThreadWorld(t)
 			p.obs = decide.Observation{State: decide.Idle}
 			c.setup(w, p)
-			askMove(t, w, c.route, t0.Add(-c.age))
+			if w.moveFrom != "" {
+				if err := control.SaveMove(w.dir, control.MoveRequest{ID: "move-example", Route: c.route, From: w.moveFrom, RequestedAt: t0.Add(-c.age)}); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				askMove(t, w, c.route, t0.Add(-c.age))
+			}
 			res, _ := threadTick(t, w, f, t0, nil)
 			if len(f.spawned) != 0 || res.Target != state.Primary || exactProbes(w, "claude-other") != 0 || exactProbes(w, "codex-main") != 0 {
 				t.Fatalf("moved: %+v spawns=%d", res, len(f.spawned))
@@ -184,5 +209,21 @@ func TestPersonMoveWithAnUnknownOutcomeHoldsAndIsNeverRetried(t *testing.T) {
 	mustThreadTick(t, w, f, t0.Add(2*time.Minute))
 	if len(f.spawned) != 1 {
 		t.Fatalf("a second creation was attempted: %d", len(f.spawned))
+	}
+}
+
+func TestPersonMoveDroppedByAnEarlyExitIsReported(t *testing.T) {
+	w, p, f := newThreadWorld(t)
+	p.obs = decide.Observation{State: decide.Idle}
+	askMove(t, w, "codex-main", t0)
+	if err := os.WriteFile(filepath.Join(w.dir, state.FileName), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := threadTick(t, w, f, t0, nil); err == nil {
+		t.Fatal("a check with unreadable state succeeded")
+	}
+	moveRequestGone(t, w)
+	if got := moveReports(w); len(got) != 1 || !strings.HasPrefix(got[0], "refused: ") || !strings.Contains(got[0], "stopped before it could decide") {
+		t.Fatalf("reports %v", got)
 	}
 }
