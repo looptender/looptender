@@ -296,3 +296,31 @@ func TestBBProjectSettingsThatChooseALoginAreFound(t *testing.T) {
 		}
 	}
 }
+
+func TestAccountUseStopsWithItsRead(t *testing.T) {
+	f := newAccountUseFixture(t, "loop-one")
+	asked := 0
+	prev := bbLoginSettings
+	bbLoginSettings = func(refs []bbThreadRef, _ time.Time, _ bool) map[string]accountuse.BBSettings {
+		asked += len(refs)
+		return nil
+	}
+	t.Cleanup(func() { bbLoginSettings = prev })
+	ctx, cancel := context.WithCancel(context.Background())
+	loops, _ := registryAccountUseLoops(ctx, f.regDir, nil)
+	if len(loops) != 1 {
+		t.Fatalf("loops %d", len(loops))
+	}
+	catalog, err := accounts.Load(f.accountsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	if again, _ := registryAccountUseLoops(ctx, f.regDir, nil); len(again) != 0 {
+		t.Fatalf("a cancelled read listed %d loops", len(again))
+	}
+	sum := summarizeAccountUse(ctx, catalog, loops, accountuse.QuotaCache{}, true, false, f.now)
+	if asked != 0 || len(placedLoops(sum.Accounts)) != 0 {
+		t.Fatalf("a cancelled read asked BB about %d threads and placed %v", asked, placedLoops(sum.Accounts))
+	}
+}

@@ -441,6 +441,7 @@ func (d *dockReader) bodies(identifiers bool) (dockCached, error) {
 }
 
 func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockReport) {
+	var useLoops []accountUseLoop
 	defer func() {
 		view := accounts.View{State: "unavailable", Complete: false, Cards: []accounts.Card{}}
 		var catalog *accounts.File
@@ -520,7 +521,7 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 		result.Accounts = &view
 		result.AccountUses, result.AccountUsesOmitted = dockAccountUses(result, view, catalog, identifiers, d.clock())
 		if catalog != nil {
-			sum, _ := summarizeAccountUse(*catalog, d.directory, nil, accountuse.QuotaCache{Views: qViews, Logins: logins, PollingGranted: pollingGranted}, d.askBB && !d.routerOffline, false, d.clock())
+			sum := summarizeAccountUse(ctx, *catalog, useLoops, accountuse.QuotaCache{Views: qViews, Logins: logins, PollingGranted: pollingGranted}, d.askBB && !d.routerOffline, false, d.clock())
 			result.AccountUse = sum.Accounts
 		}
 		result.SharedAccountNeeds = dockSharedAccountWarnings(result.AccountUse)
@@ -580,6 +581,15 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 			}
 		}
 	})
+	for i, entry := range entries {
+		var h *health.Registry
+		if inputs[i].Chain != nil {
+			h = inputs[i].Chain.Health
+		}
+		if l, ok := accountUseLoopOf(ctx, entry, validated[entry.ID], h); ok {
+			useLoops = append(useLoops, l)
+		}
+	}
 	r := buildDockReport(inputs, now, d.refresh, d.staleAfter, identifiers, true, omitted, ctx.Err() == nil)
 	r.LaneDisk = projectDockLaneDisk(loadPendingHandoffRequests(panelClientsDir(d.panelDir), now))
 	if lreqs := projectDockLocalEnrollRequests(f.Entries); len(lreqs) > 0 {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -125,7 +126,8 @@ func collectAccountUseWithCurrent(accountsDir, regDir string, envVars []string, 
 	}
 	rep.Catalog = "available"
 	logins, _ := accounts.LoadLogins(resolvedAccounts)
-	sum, registryRead := summarizeAccountUse(catalog, regDir, current, accountuse.QuotaCache{
+	loops, registryRead := registryAccountUseLoops(context.Background(), regDir, current)
+	sum := summarizeAccountUse(context.Background(), catalog, loops, accountuse.QuotaCache{
 		Views:          accounts.QuotaViews(resolvedAccounts, catalog, envVars, now),
 		Logins:         logins,
 		PollingGranted: loadPollingGrantedMap(resolvedAccounts),
@@ -139,12 +141,13 @@ func collectAccountUseWithCurrent(accountsDir, regDir string, envVars []string, 
 }
 
 type accountUseLoop struct {
-	cfg *config.Config
-	st  state.File
-	dir string
+	cfg    *config.Config
+	st     state.File
+	dir    string
+	health *health.Registry
 }
 
-func summarizeAccountUse(catalog accounts.File, regDir string, current *currentLoopAccountInput, caches accountuse.QuotaCache, askBB, waitBB bool, now time.Time) (accountuse.Summary, bool) {
+func registryAccountUseLoops(ctx context.Context, regDir string, current *currentLoopAccountInput) ([]accountUseLoop, bool) {
 	var loops []accountUseLoop
 	seenCurrent := false
 	registryRead := false
@@ -164,40 +167,59 @@ func summarizeAccountUse(catalog accounts.File, regDir string, current *currentL
 				if !ok {
 					continue
 				}
-				ctl, cerr := control.Load(entry.StateDir)
-				if arch, aerr := control.LoadArchive(entry.StateDir); aerr != nil || (arch != nil && (cerr != nil || control.Archived(arch, ctl))) {
-					continue
+				if l, ok := accountUseLoopOf(ctx, entry, cfg, nil); ok {
+					loops = append(loops, l)
 				}
-				st, _ := state.Load(entry.StateDir)
-				loops = append(loops, accountUseLoop{cfg: cfg, st: st, dir: entry.StateDir})
 			}
 		}
 	}
 	if current != nil && current.Cfg != nil && !seenCurrent {
 		loops = append(loops, accountUseLoop{cfg: current.Cfg, st: current.State, dir: current.Cfg.Loop.StateDir})
 	}
+	return loops, registryRead
+}
 
+func accountUseLoopOf(ctx context.Context, entry registry.Entry, cfg *config.Config, h *health.Registry) (accountUseLoop, bool) {
+	if cfg == nil || ctx.Err() != nil {
+		return accountUseLoop{}, false
+	}
+	ctl, cerr := control.Load(entry.StateDir)
+	if arch, aerr := control.LoadArchive(entry.StateDir); aerr != nil || (arch != nil && (cerr != nil || control.Archived(arch, ctl))) {
+		return accountUseLoop{}, false
+	}
+	st, _ := state.Load(entry.StateDir)
+	return accountUseLoop{cfg: cfg, st: st, dir: entry.StateDir, health: h}, true
+}
+
+func summarizeAccountUse(ctx context.Context, catalog accounts.File, loops []accountUseLoop, caches accountuse.QuotaCache, askBB, waitBB bool, now time.Time) accountuse.Summary {
 	history := map[string][]accountuse.WindowSample{}
 	loopObs := make([]accountuse.LoopObservation, 0, len(loops))
 	bbRefs := map[int]bbThreadRef{}
 	sources := make([]bbProgramSource, 0, len(loops))
 	for _, l := range loops {
+		if ctx.Err() != nil {
+			break
+		}
 		lo := loopObservationForConfig(l.cfg, l.st.ActiveTarget, catalog)
 		if ref, ok := bbThreadForSettings(l.cfg, l.st.ActiveTarget, lo); ok && askBB {
 			bbRefs[len(loopObs)] = ref
 		}
 		loopObs = append(loopObs, lo)
 		sources = append(sources, bbProgramSource{stateDir: l.dir, recorded: l.st.BBPath})
-		if h, herr := health.Load(l.dir); herr == nil && h != nil {
+		h := l.health
+		if h == nil {
+			h, _ = health.Load(l.dir)
+		}
+		if h != nil {
 			extractAccountUsageHistory(l.cfg, catalog, h, history)
 		}
 	}
-	if len(bbRefs) > 0 {
+	if len(bbRefs) > 0 && ctx.Err() == nil {
 		resolveBBPrograms(bbRefs, sources)
+		applyBBSettings(loopObs, bbRefs, now, waitBB)
 	}
-	applyBBSettings(loopObs, bbRefs, now, waitBB)
 	caches.History = history
-	return accountuse.SummarizeAll(catalog, caches, loopObs, now), registryRead
+	return accountuse.SummarizeAll(catalog, caches, loopObs, now)
 }
 
 func statusAccountShare(cfg *config.Config, st state.File, now time.Time) *accountShareStatus {
