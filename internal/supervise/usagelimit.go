@@ -1,6 +1,7 @@
 package supervise
 
 import (
+	"github.com/looptender/looptender/internal/accounts"
 	"os"
 	"path/filepath"
 	"time"
@@ -44,14 +45,31 @@ var processStart = time.Now()
 var routeAccountCapturedAt = func() time.Time { return processStart }
 
 func (t *tick) noteRouteAccount(agent config.Agent) {
-	if t.opts.DryRun || agent.BB == nil || agent.Provider != "claude-code" || os.Getenv("BB_THREAD_ID") == "" || os.Getenv("CLAUDECODE") != "1" {
+	if t.opts.DryRun || agent.BB == nil || agent.BB.Thread == "" || agent.Provider != "claude-code" || os.Getenv("BB_THREAD_ID") != agent.BB.Thread || os.Getenv("CLAUDECODE") != "1" {
+		return
+	}
+	if accounts.LoginSelector(agent.Provider, accounts.EnvironmentNames(os.Environ())) != "" {
 		return
 	}
 	dir := os.Getenv("CLAUDE_CONFIG_DIR")
-	if dir == "" || !filepath.IsAbs(dir) || len(dir) > 4096 {
+	cwd, err := os.Getwd()
+	settingsDir := dir
+	if settingsDir == "" {
+		home, _ := os.UserHomeDir()
+		settingsDir = accounts.ClaudeDefaultDirectory(home)
+	}
+	if err != nil || settingsDir == "" || accounts.ClaudeSettingsSelector(accounts.ClaudeSettingsPaths(settingsDir, accounts.ProjectDirectories(cwd)...)) != "" {
 		return
 	}
-	if _, err := state.NoteRouteAccount(t.loop.StateDir, agent.Provider, dir, state.RouteAccountFromSupervisor, routeAccountCapturedAt(), t.now); err != nil {
+	switch {
+	case dir == "":
+		_, err = state.NoteRouteAccountUnset(t.loop.StateDir, agent.Provider, state.RouteAccountFromSupervisor, routeAccountCapturedAt(), t.now)
+	case filepath.IsAbs(dir) && len(dir) <= 4096:
+		_, err = state.NoteRouteAccount(t.loop.StateDir, agent.Provider, dir, state.RouteAccountFromSupervisor, routeAccountCapturedAt(), t.now)
+	default:
+		return
+	}
+	if err != nil {
 		t.warn("the route account observation could not be recorded: %v", err)
 	}
 }

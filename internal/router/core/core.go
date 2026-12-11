@@ -188,6 +188,72 @@ func (r *Router) Readings() map[string]Reading {
 	return out
 }
 
+func (r *Router) Serving() (string, time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var id string
+	var at time.Time
+	for sub, when := range r.served {
+		if when.After(at) || (when.Equal(at) && sub < id) {
+			id, at = sub, when
+		}
+	}
+	return id, at
+}
+
+type SubscriptionRoom struct {
+	ID             string
+	Room           route.Room
+	ModelDependent bool
+}
+
+func (r *Router) Rooms() []SubscriptionRoom {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := r.cfg.Now()
+	out := make([]SubscriptionRoom, 0, len(r.st.Order))
+	for _, s := range r.st.Order {
+		out = append(out, SubscriptionRoom{ID: s.ID, Room: route.SubscriptionRoom(s, r.cfg.Settings, now), ModelDependent: route.ModelDependent(s, r.cfg.Settings, now)})
+	}
+	return out
+}
+
+func (r *Router) Next(exclude []string) route.Decision {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return route.Next(r.st, r.cfg.Settings, exclude, r.cfg.Now())
+}
+
+func (r *Router) NextUsable(provider string, exclude []string, usable func(string) (bool, bool)) (route.Decision, bool) {
+	r.mu.Lock()
+	tries := len(r.st.Order)
+	exclude = append([]string(nil), exclude...)
+	for _, s := range r.st.Order {
+		if !r.serves(s.ID, provider) {
+			exclude = append(exclude, s.ID)
+		}
+	}
+	r.mu.Unlock()
+	for range tries {
+		d := r.Next(exclude)
+		if d.Subscription == "" {
+			return d, true
+		}
+		if usable == nil {
+			return d, false
+		}
+		ok, known := usable(d.Subscription)
+		if !known {
+			return d, false
+		}
+		if ok {
+			return d, true
+		}
+		exclude = append(exclude, d.Subscription)
+	}
+	return route.Decision{}, true
+}
+
 func (r *Router) Order() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()

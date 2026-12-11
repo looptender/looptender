@@ -42,6 +42,8 @@ func runSuperviseAntigravityStandIn() {
 		_ = f.Close()
 	}
 
+	_, authErr := os.Stat(filepath.Join(fixtureDir, "auth-methods"))
+	needsAuth, authenticated := authErr == nil, false
 	for sc.Scan() {
 		var msg struct {
 			ID     any             `json:"id"`
@@ -53,19 +55,32 @@ func runSuperviseAntigravityStandIn() {
 		}
 		switch msg.Method {
 		case "initialize":
-			writeFrame(map[string]any{
-				"jsonrpc": "2.0",
-				"id":      msg.ID,
-				"result": map[string]any{
-					"protocolVersion": 1,
-					"agentCapabilities": map[string]any{
-						"sessionCapabilities": map[string]any{
-							"resume": map[string]any{},
-						},
+			result := map[string]any{
+				"protocolVersion": 1,
+				"agentCapabilities": map[string]any{
+					"sessionCapabilities": map[string]any{
+						"resume": map[string]any{},
 					},
 				},
-			})
+			}
+			if needsAuth {
+				result["authMethods"] = []any{map[string]any{"id": "example.com", "name": "Example sign-in"}}
+			}
+			writeFrame(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": result})
+		case "authenticate":
+			var p struct {
+				MethodID string `json:"methodId"`
+			}
+			_ = json.Unmarshal(msg.Params, &p)
+			appendLog(map[string]any{"op": "authenticate", "methodId": p.MethodID})
+			authenticated = true
+			writeFrame(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": map[string]any{}})
 		case "session/new":
+			if needsAuth && !authenticated {
+				appendLog(map[string]any{"op": "session/new refused"})
+				writeFrame(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "error": map[string]any{"code": -32000, "message": "Authentication required"}})
+				continue
+			}
 			appendLog(map[string]any{"op": "session/new"})
 			writeFrame(map[string]any{
 				"jsonrpc": "2.0",

@@ -54,6 +54,9 @@ type SubscriptionStatus struct {
 	Served     int64     `json:"served,omitempty"`
 	LastServed time.Time `json:"lastServed,omitempty"`
 	Refused    *Refusal  `json:"refused,omitempty"`
+	Room       string    `json:"room,omitempty"`
+	Model      bool      `json:"modelDependent,omitempty"`
+	Held       bool      `json:"loginHeld,omitempty"`
 }
 
 type Window struct {
@@ -76,6 +79,10 @@ type Status struct {
 	Routed           int64                `json:"routed"`
 	NoRoom           int64                `json:"noRoom"`
 	LoginUnavailable int64                `json:"loginUnavailable"`
+	Serving          string               `json:"serving,omitempty"`
+	ServingAt        time.Time            `json:"servingAt,omitzero"`
+	Next             string               `json:"next,omitempty"`
+	NextState        string               `json:"nextState,omitempty"`
 }
 
 type StatusHandler interface {

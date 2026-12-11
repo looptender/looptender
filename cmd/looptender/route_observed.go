@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
+	"github.com/looptender/looptender/internal/accountuse"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -119,11 +120,9 @@ func observeRouteAccount(provider string, rec *state.RouteAccount, recErr error,
 		return unknown("catalog_unavailable")
 	}
 	var found []accounts.Entry
+	home := userHomeDir()
 	for _, e := range catalog.Entries {
-		if e.Provider != provider || e.Mode != obs.Selection {
-			continue
-		}
-		if e.Directory != "" && state.RouteDirectoryDigest(rec.Key, provider, e.Directory) == obs.DirectoryDigest {
+		if accountuse.RecordMatches(e, provider, obs, rec.Key, home) {
 			found = append(found, e)
 		}
 	}
@@ -134,9 +133,18 @@ func observeRouteAccount(provider string, rec *state.RouteAccount, recErr error,
 		out.State = observedNoEntry
 		out.Text = "running on a directory no saved account names."
 		out.Command = "looptender accounts add --label NAME --provider " + provider + ` --selection explicit_directory --account-dir "$` + observedVariable[provider] + `"`
+		if obs.Selection == state.RouteAccountInherited {
+			out.Text = "running on the default login, which no saved account names."
+			out.Command = "looptender accounts add --label NAME --provider " + provider + " --selection inherited"
+		}
 		return out
 	}
 	e := found[0]
+	if setting := accounts.EntryLoginSetting(e, home); setting != "" {
+		out.Reason = "login_setting"
+		out.Text = "unknown: " + observedProviderName(provider) + "'s own settings can choose another login (" + setting + ")."
+		return out
+	}
 	out.Card, out.Handle, out.Label = e.ID, catalog.Handle(e.ID), clip(e.Label, 120)
 	checked := "login never checked"
 	if l, ok := logins[e.ID]; ok && !l.Last.At.IsZero() {
@@ -277,20 +285,48 @@ func routeAccountCommand(e env, args []string) int {
 		e.errf("route-account note: this is not a BB thread running Claude Code, so its environment says nothing about BB's Claude threads; nothing recorded")
 		return exitFailed
 	}
-	seen := os.Getenv(observedVariable[a.Provider])
-	if seen == "" {
-		e.errf("route-account note: this thread's environment names no Claude directory (it is on Claude's default login), so there is nothing to observe; nothing recorded")
+	if os.Getenv("BB_THREAD_ID") != a.BB.Thread {
+		e.errf("route-account note: this is not the loop's own BB thread, and another thread's environment says nothing about it; nothing recorded")
 		return exitFailed
 	}
-	if !filepath.IsAbs(seen) || len(seen) > 4096 {
+	if name := accounts.LoginSelector(a.Provider, accounts.EnvironmentNames(os.Environ())); name != "" {
+		e.errf("route-account note: %s is set in this thread, so its login may not come from a directory; nothing recorded", name)
+		return exitFailed
+	}
+	seen := os.Getenv(observedVariable[a.Provider])
+	settingsDir := seen
+	if settingsDir == "" {
+		settingsDir = accounts.ClaudeDefaultDirectory(userHomeDir())
+	}
+	cwd, cwdErr := os.Getwd()
+	if cwdErr != nil || settingsDir == "" {
+		e.errf("route-account note: the settings Claude Code reads here could not be found; nothing recorded")
+		return exitFailed
+	}
+	if found := accounts.ClaudeSettingsSelector(accounts.ClaudeSettingsPaths(settingsDir, accounts.ProjectDirectories(cwd)...)); found != "" {
+		e.errf("route-account note: Claude Code's settings can choose the login here (%s); nothing recorded", found)
+		return exitFailed
+	}
+	if seen != "" && (!filepath.IsAbs(seen) || len(seen) > 4096) {
 		e.errf("route-account note: the directory is not an absolute path; nothing recorded")
 		return exitFailed
 	}
 	now := time.Now()
-	if _, err := state.NoteRouteAccount(cfg.Loop.StateDir, a.Provider, seen, state.RouteAccountFromThread, now, now); err != nil {
+	note := func() (bool, error) {
+		if seen == "" {
+			return state.NoteRouteAccountUnset(cfg.Loop.StateDir, a.Provider, state.RouteAccountFromThread, now, now)
+		}
+		return state.NoteRouteAccount(cfg.Loop.StateDir, a.Provider, seen, state.RouteAccountFromThread, now, now)
+	}
+	if _, err := note(); err != nil {
 		e.errf("route-account note: not recorded: %v", err)
 		return exitFailed
 	}
 	printRouteAccount(e.stdout, describeRouteAccount(cfg.Loop.StateDir, a, now), now)
 	return exitOK
+}
+
+func userHomeDir() string {
+	home, _ := os.UserHomeDir()
+	return home
 }

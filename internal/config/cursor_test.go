@@ -48,7 +48,7 @@ func TestCursorPrimaryConfiguration(t *testing.T) {
 	}
 }
 
-func TestCursorFallbacksRefusedEvenWithCommandProbe(t *testing.T) {
+func TestCursorFallbacksNeedTheACPTransport(t *testing.T) {
 	raw := `version: 1
 candidates:
   - id: cursor-example
@@ -57,33 +57,64 @@ candidates:
     probe: {kind: command, command: [fictional-probe]}
 `
 	for _, src := range []string{raw, raw + "    disabled: true\n"} {
-		if _, err := ParseFallbacks([]byte(src)); err == nil || !strings.Contains(err.Error(), "Grok Build (formerly Cursor) fallback candidates are not supported") {
+		if _, err := ParseFallbacks([]byte(src)); err == nil || !strings.Contains(err.Error(), "needs cursor.transport: acp") {
 			t.Fatalf("unexpected result: %v", err)
+		}
+	}
+	acp := `version: 1
+candidates:
+  - id: grok-example
+    adapter: cursor
+    provider: cursor
+    cursor: {transport: acp, workdir: ./project, model: example-model, env: {GROK_HOME: /home/example/grok-b}}
+`
+	fb, err := ParseFallbacks([]byte(acp))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := fb.Candidates[0]
+	if c.Probe.Kind != "grok" || c.ProbeCLI() != "grok" || c.ProbeEnv()["GROK_HOME"] != "/home/example/grok-b" || c.ProbeWorkdir() == "" {
+		t.Fatalf("%+v", c)
+	}
+	if _, err := ParseFallbacks([]byte(strings.Replace(acp, "    provider: cursor\n", "    provider: cursor\n    probe: {kind: antigravity}\n", 1))); err == nil {
+		t.Fatal("an Antigravity probe accepted for a Grok Build candidate")
+	}
+	if _, err := ParseFallbacks([]byte(strings.Replace(raw, "probe: {kind: command, command: [fictional-probe]}", "probe: {kind: grok}", 1))); err == nil {
+		t.Fatal("a grok probe accepted for a print-mode candidate")
+	}
+}
+
+func TestCursorLoopsTakeFallbacksOnlyThroughACP(t *testing.T) {
+	acp := strings.Replace(cursorConfig, "  cursor:\n", "  cursor:\n    transport: acp\n", 1)
+	for _, tc := range []struct {
+		raw string
+		ok  bool
+	}{
+		{cursorConfig + "  switch_back: {enabled: true}\n", false},
+		{acp + "  fallbacks: ./fallbacks.yaml\n", true},
+	} {
+		cfg, err := Parse([]byte(tc.raw))
+		if (err == nil) != tc.ok {
+			t.Fatalf("%q: %v", tc.raw, err)
+		}
+		if tc.ok && cfg.Loop.Probe.Kind != "grok" {
+			t.Fatalf("probe kind %q", cfg.Loop.Probe.Kind)
 		}
 	}
 }
 
-func TestCursorSchemaIsPrimaryOnly(t *testing.T) {
-	kg := load(t, "../../schema/looptender.schema.json")
-	props := node(kg.props()["loop"].(map[string]any)).props()
+func TestCursorSchemaAllowsCandidates(t *testing.T) {
+	fb := load(t, "../../schema/fallbacks.schema.json")
+	props := node(fb.props()["candidates"].(map[string]any)["items"].(map[string]any)).props()
+	if _, ok := props["cursor"].(map[string]any); !ok {
+		t.Fatal("fallback schema must describe Grok Build settings")
+	}
 	found := false
 	for _, v := range props["adapter"].(map[string]any)["enum"].([]any) {
-		if v == "cursor" {
-			found = true
-		}
+		found = found || v == "cursor"
 	}
 	if !found {
-		t.Fatal("primary schema does not offer Cursor")
-	}
-	fb := load(t, "../../schema/fallbacks.schema.json")
-	props = node(fb.props()["candidates"].(map[string]any)["items"].(map[string]any)).props()
-	if allowed, ok := props["cursor"].(bool); !ok || allowed {
-		t.Fatal("fallback schema must reject Cursor settings")
-	}
-	for _, v := range props["adapter"].(map[string]any)["enum"].([]any) {
-		if v == "cursor" {
-			t.Fatal("fallback schema offers unsupported adapter")
-		}
+		t.Fatal("fallback schema does not offer cursor")
 	}
 }
 

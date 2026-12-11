@@ -207,7 +207,7 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 	var exErr error
 	var grok GrokACPOutcome
 	if spec.Profile == ACPProfileGrok {
-		grok, exErr = ExchangeGrokACP(context.Background(), fromAgent, writer, saved, cwd, string(prompt), GrokACPSettings{Model: spec.Model, Authenticate: spec.SignedIn}, checkpoint)
+		grok, exErr = ExchangeGrokACP(context.Background(), fromAgent, writer, saved, cwd, string(prompt), GrokACPSettings{Model: spec.Model, Authenticate: spec.SignedIn && !d.GrokAuthLatched(), Latch: d.latchGrokAuth, Release: d.releaseGrokAuth}, checkpoint)
 		result = grok.AntigravityACPOutcome
 	} else {
 		result, exErr = ExchangeAntigravityACPWith(context.Background(), fromAgent, writer, saved, cwd, string(prompt), AntigravityACPSettings{Model: spec.Model, Effort: spec.Effort}, checkpoint)

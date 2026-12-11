@@ -243,8 +243,8 @@ func fallbacksAdd(e env, args []string, input io.Reader, lookPath func(string) (
 		e.errf("config: %v", err)
 		return exitUsage
 	}
-	if cfg.Loop.Adapter == "cursor" {
-		return refuse(errors.New("A Grok Build (formerly Cursor) primary supports standalone loops only; fallbacks are unverified."))
+	if cfg.Loop.Adapter == "cursor" && (cfg.Loop.Cursor == nil || !cfg.Loop.Cursor.ACP()) {
+		return refuse(errors.New("A Grok Build (formerly Cursor) primary takes fallbacks only with cursor.transport: acp; print mode reports no failure classes."))
 	}
 	if cfg.Loop.Adapter == "antigravity" && (cfg.Loop.Antigravity == nil || cfg.Loop.Antigravity.Model == "") {
 		return refuse(errors.New("An Antigravity primary needs antigravity.model before it has fallbacks: the model's quota family decides when it is spent."))
@@ -525,7 +525,7 @@ func (w *fallbackAddWizard) collect() error {
 		{"claude", "can be a fallback"},
 		{"codex", "can be a fallback"},
 		{"bb", "an existing thread can be one"},
-		{"cursor", "cannot be a fallback yet"},
+		{"cursor", "can be a fallback through ACP, written by hand"},
 		{"antigravity", "can be a fallback, written by hand"},
 	} {
 		p, err := w.lookPath(initCLIName(a.kind))
@@ -745,7 +745,7 @@ func fallbackAddAgentSupported(agent string) error {
 	case "claude", "codex", "bb":
 		return nil
 	case "cursor":
-		return errors.New("Grok Build (formerly Cursor) cannot be a fallback yet: its account and model probes are unverified.")
+		return errors.New("Guided add does not write Grok Build (formerly Cursor) candidates yet; write one by hand with adapter: cursor and cursor.transport: acp (see docs/cursor.md#the-acp-transport).")
 	case "antigravity":
 		return errors.New("Guided add does not write Antigravity candidates yet; write one by hand with adapter: antigravity and antigravity.model (see docs/fallbacks.md#candidates).")
 	case "process":
