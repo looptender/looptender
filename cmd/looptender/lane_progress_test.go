@@ -62,3 +62,28 @@ func TestStudioNamesLaneProgressInTheHold(t *testing.T) {
 		t.Fatal(dockReason("git_limit"))
 	}
 }
+
+func TestStatusShowsGitProgressApartFromTheLaneExtension(t *testing.T) {
+	dir := t.TempDir()
+	t0 := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	p := state.Progress{Version: 1, Sources: "s", Fingerprint: "f", ChangedAt: t0, ObservedAt: t0.Add(time.Hour)}
+	lanes := state.LaneProgress{Version: 1, Identity: "id-a", Since: t0, ObservedAt: t0.Add(time.Hour)}
+	p, _, _, err := state.ExtendProgressForLanes(dir, p, lanes, state.ProgressEvidence{Kind: decide.LaneFinished, At: t0.Add(50 * time.Minute)}, time.Hour, 3, t0.Add(time.Hour), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	by, used, git, known := laneProgressOf(dir, p)
+	if !known || used != 1 || !git.Equal(t0) || by != decide.LaneFinished {
+		t.Fatalf("%q %d %v %t", by, used, git, known)
+	}
+	until := p.ChangedAt.Add(time.Hour)
+	words := laneProgressWords(&progressAllowanceStatus{ChangedAt: &p.ChangedAt, GitChangedAt: &git, ExtendedUntil: &until, ChangedBy: by})
+	for _, want := range []string{"last Git progress 2026-12-01T09:00:00Z", "extended by lane activity until 2026-12-01T10:50:00Z", "a lane finished a turn"} {
+		if !strings.Contains(words, want) {
+			t.Fatalf("%q lacks %q", words, want)
+		}
+	}
+	if w := laneProgressWords(&progressAllowanceStatus{ChangedAt: &t0, GitChangedAt: &t0}); strings.Contains(w, "extended") {
+		t.Fatal(w)
+	}
+}

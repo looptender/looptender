@@ -68,18 +68,45 @@ func LaneProgress(prev, cur map[string]string) LaneEvidence {
 	return e
 }
 
-func MergeRoster(prev, cur map[string]string) (map[string]string, bool) {
-	next := make(map[string]string, len(cur))
-	for k, v := range cur {
-		next[k] = v
+func Known(children map[string]string, gone map[string]time.Time) map[string]string {
+	if children == nil && gone == nil {
+		return nil
 	}
-	for k := range prev {
-		if _, ok := next[k]; !ok {
-			next[k] = LaneGone
+	known := make(map[string]string, len(children)+len(gone))
+	for k := range gone {
+		known[k] = LaneGone
+	}
+	for k, v := range children {
+		known[k] = v
+	}
+	return known
+}
+
+func MergeRoster(prev map[string]string, gone map[string]time.Time, cur map[string]string, now time.Time) (map[string]time.Time, bool) {
+	if len(cur) > MaxLaneRoster {
+		return gone, false
+	}
+	next := make(map[string]time.Time, len(gone)+len(prev))
+	for k, at := range gone {
+		if _, back := cur[k]; !back {
+			next[k] = at
 		}
 	}
-	if len(next) > MaxLaneRoster {
-		return cur, false
+	for k := range prev {
+		if _, still := cur[k]; !still {
+			if _, kept := next[k]; !kept {
+				next[k] = now
+			}
+		}
+	}
+	for len(cur)+len(next) > MaxLaneRoster {
+		oldest := ""
+		for k, at := range next {
+			if oldest == "" || at.Before(next[oldest]) || (at.Equal(next[oldest]) && k < oldest) {
+				oldest = k
+			}
+		}
+		delete(next, oldest)
 	}
 	return next, true
 }

@@ -244,6 +244,8 @@ type tick struct {
 	networkGated             bool
 	progressCounted          time.Duration
 	progressPrevObserved     time.Time
+	gitMoved                 bool
+	gitProgressAt            time.Time
 	laneExtensionsOut        bool
 	probeSucceeded           bool
 	sessionRecovered         bool
@@ -653,6 +655,11 @@ func (t *tick) run() error {
 			return t.record(err)
 		}
 		t.progress = &p
+		if t.gitMoved {
+			if err := state.NoteGitProgress(loop.StateDir, t.now, t.opts.DryRun); err != nil {
+				t.warn("lane progress could not record the Git change; lane extensions are not renewed in this check: %v", err)
+			}
+		}
 		if p.Reached(t.now, timeout) && (t.networkDown() || t.outageJustEnded()) {
 			if credited, err := state.CreditProgress(loop.StateDir, p, t.progressCounted, t.opts.DryRun); err == nil {
 				p, t.progressCounted = credited, 0
@@ -660,6 +667,7 @@ func (t *tick) run() error {
 			}
 		}
 		if loop.Progress.Lanes {
+			t.gitProgressAt = t.laneGitTime(p)
 			var yield bool
 			p, yield = t.countLaneProgress(p, timeout, target, agent)
 			t.progress = &p
@@ -841,6 +849,9 @@ func (t *tick) run() error {
 		}
 		if t.progress != nil {
 			t.st.LastProgressAt = t.progress.ChangedAt
+			if loop.Progress.Lanes && !t.gitProgressAt.IsZero() && t.gitProgressAt.Before(t.st.LastProgressAt) {
+				t.st.LastProgressAt = t.gitProgressAt
+			}
 		}
 		unchangedFor = t.now.Sub(t.st.LastProgressAt)
 		res.UnchangedFor = unchangedFor.Truncate(time.Second).String()
@@ -2783,7 +2794,9 @@ func (t *tick) observeProgress() (state.Progress, error) {
 		}
 		return state.Progress{}, fmt.Errorf("could not verify Git progress; no automatic provider work")
 	}
-	return state.ObserveProgress(t.loop.StateDir, previous, state.ProgressSources(repositories), fingerprint, t.now, t.opts.DryRun)
+	sources := state.ProgressSources(repositories)
+	t.gitMoved = previous != nil && previous.Sources == sources && !state.SameProgress(previous.Fingerprint, fingerprint)
+	return state.ObserveProgress(t.loop.StateDir, previous, sources, fingerprint, t.now, t.opts.DryRun)
 }
 
 func (t *tick) newAdapter(a config.Agent, stateDir, target string) (adapter.Adapter, error) {

@@ -38,17 +38,50 @@ func TestLaneProgress(t *testing.T) {
 }
 
 func TestMergeRosterRemembersDepartedLanes(t *testing.T) {
-	next, ok := MergeRoster(map[string]string{"a": "idle", "b": "active"}, map[string]string{"b": "idle"})
-	if !ok || next["a"] != LaneGone || next["b"] != "idle" || len(next) != 2 {
-		t.Fatalf("%v %t", next, ok)
+	t0 := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	gone, ok := MergeRoster(map[string]string{"a": "idle", "b": "active"}, nil, map[string]string{"b": "idle"}, t0)
+	if !ok || len(gone) != 1 || !gone["a"].Equal(t0) {
+		t.Fatalf("%v %t", gone, ok)
 	}
-	big := map[string]string{}
+	gone, ok = MergeRoster(map[string]string{"b": "idle"}, gone, map[string]string{"a": "active", "b": "idle"}, t0.Add(time.Hour))
+	if !ok || len(gone) != 0 {
+		t.Fatalf("a returning lane stayed gone: %v", gone)
+	}
+	if e := LaneProgress(Known(map[string]string{"b": "idle"}, map[string]time.Time{"a": t0}), map[string]string{"a": "active", "b": "idle"}); e.Counted() {
+		t.Fatalf("an unarchived lane counted: %+v", e)
+	}
+}
+
+func TestMergeRosterPrunesTheOldestGoneLanesToFit(t *testing.T) {
+	t0 := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	gone := map[string]time.Time{}
 	for i := 0; i < MaxLaneRoster; i++ {
-		big[fmt.Sprint(i)] = LaneGone
+		gone[fmt.Sprintf("g%03d", i)] = t0.Add(time.Duration(i) * time.Minute)
 	}
-	cur := map[string]string{"new": "idle"}
-	if next, ok := MergeRoster(big, cur); ok || len(next) != 1 {
-		t.Fatalf("overflow kept %d entries, ok %t", len(next), ok)
+	cur := map[string]string{"new1": "active", "new2": "idle", "g199": "active"}
+	next, ok := MergeRoster(map[string]string{"left": "idle"}, gone, cur, t0.Add(time.Hour*24))
+	if !ok || len(next)+len(cur) != MaxLaneRoster {
+		t.Fatalf("size %d ok %t", len(next)+len(cur), ok)
+	}
+	for _, k := range []string{"g000", "g001", "g002"} {
+		if _, kept := next[k]; kept {
+			t.Fatalf("an oldest gone lane %s was kept", k)
+		}
+	}
+	for _, k := range []string{"left", "g198", "g003"} {
+		if _, kept := next[k]; !kept {
+			t.Fatalf("%s was dropped", k)
+		}
+	}
+	if _, kept := next["g199"]; kept {
+		t.Fatal("a returning lane stayed gone")
+	}
+	over := map[string]string{}
+	for i := 0; i <= MaxLaneRoster; i++ {
+		over[fmt.Sprint(i)] = "idle"
+	}
+	if kept, ok := MergeRoster(nil, gone, over, t0); ok || len(kept) != len(gone) {
+		t.Fatalf("an oversized list was merged: %d %t", len(kept), ok)
 	}
 }
 
@@ -144,15 +177,17 @@ func TestLaneActivityWithoutGitEndsInAHold(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			changed, used := t0, 0
-			var prev map[string]string = map[string]string{}
+			prev := map[string]string{}
+			var gone map[string]time.Time
 			var latest time.Time
 			for i := 1; i < 24*6; i++ {
 				now := t0.Add(time.Duration(i) * interval)
 				cur := roster(i)
-				if LaneProgress(prev, cur).Counted() {
+				if LaneProgress(Known(prev, gone), cur).Counted() {
 					latest = now
 				}
-				prev, _ = MergeRoster(prev, cur)
+				gone, _ = MergeRoster(prev, gone, cur, now)
+				prev = cur
 				next, ok := ExtendForLanes(LaneExtension{ChangedAt: changed, EvidenceAt: latest, Now: now, Timeout: timeout, Used: used, Max: maxExt})
 				if ok {
 					changed, used = next, used+1

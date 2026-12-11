@@ -760,6 +760,8 @@ type progressAllowanceStatus struct {
 	Lanes           bool                  `json:"lanes,omitempty"`
 	ChangedBy       string                `json:"changedBy,omitempty"`
 	LaneExtensions  *laneExtensionsStatus `json:"laneExtensions,omitempty"`
+	GitChangedAt    *time.Time            `json:"gitChangedAt,omitempty"`
+	ExtendedUntil   *time.Time            `json:"extendedUntil,omitempty"`
 }
 
 type laneExtensionsStatus struct {
@@ -1194,7 +1196,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 			fmt.Fprintf(w, "progress:  %s timeout; awaiting first verified baseline\n", a.Timeout)
 		default:
 			if a.Lanes {
-				fmt.Fprintf(w, "progress:  %s timeout; last verified progress %s, %s; %s (due: %t; next tick rechecks Git and lanes)\n", a.Timeout, a.ChangedAt.Format(time.RFC3339), progressEvidenceWords(a.ChangedBy), laneExtensionsWords(a.LaneExtensions), a.Due)
+				fmt.Fprintf(w, "progress:  %s timeout; %s; %s (due: %t; next tick rechecks Git and lanes)\n", a.Timeout, laneProgressWords(a), laneExtensionsWords(a.LaneExtensions), a.Due)
 			} else {
 				fmt.Fprintf(w, "progress:  %s timeout; last verified change %s (due: %t; next tick rechecks Git)\n", a.Timeout, a.ChangedAt.Format(time.RFC3339), a.Due)
 			}
@@ -1549,10 +1551,15 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		default:
 			a.ChangedAt, a.ObservedAt, a.Due = &p.ChangedAt, &p.ObservedAt, p.Reached(now, timeout)
 			if l.Progress.Lanes {
-				by, used, known := progressChangedBy(l.StateDir, *p)
+				by, used, git, known := laneProgressOf(l.StateDir, *p)
 				a.Lanes, a.ChangedBy = true, by
 				if known {
 					a.LaneExtensions = &laneExtensionsStatus{Used: used, Max: l.Progress.LaneExtensionsAllowed()}
+					a.GitChangedAt = &git
+					if git.Before(p.ChangedAt) {
+						until := p.ChangedAt.Add(timeout)
+						a.ExtendedUntil = &until
+					}
 				}
 			}
 		}

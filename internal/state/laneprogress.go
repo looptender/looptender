@@ -21,17 +21,19 @@ type ProgressEvidence struct {
 }
 
 type LaneProgress struct {
-	Version     int               `json:"version"`
-	Identity    string            `json:"identity"`
-	Since       time.Time         `json:"since"`
-	ObservedAt  time.Time         `json:"observedAt"`
-	HeldAt      *time.Time        `json:"heldAt,omitempty"`
-	Children    map[string]string `json:"children"`
-	Latest      *ProgressEvidence `json:"latest,omitempty"`
-	Counted     *ProgressEvidence `json:"counted,omitempty"`
-	Extensions  int               `json:"extensions,omitempty"`
-	Sources     string            `json:"sources,omitempty"`
-	Fingerprint string            `json:"fingerprint,omitempty"`
+	Version      int                  `json:"version"`
+	Identity     string               `json:"identity"`
+	Since        time.Time            `json:"since"`
+	ObservedAt   time.Time            `json:"observedAt"`
+	HeldAt       *time.Time           `json:"heldAt,omitempty"`
+	Children     map[string]string    `json:"children"`
+	Gone         map[string]time.Time `json:"gone,omitempty"`
+	Latest       *ProgressEvidence    `json:"latest,omitempty"`
+	Counted      *ProgressEvidence    `json:"counted,omitempty"`
+	Extensions   int                  `json:"extensions,omitempty"`
+	ExtendedAt   time.Time            `json:"extendedAt,omitempty"`
+	GitChangedAt time.Time            `json:"gitChangedAt,omitempty"`
+	GitAt        time.Time            `json:"gitAt,omitempty"`
 }
 
 func validEvidence(e *ProgressEvidence) bool {
@@ -52,7 +54,7 @@ func LoadLaneProgress(dir string) (*LaneProgress, error) {
 	}
 	var p LaneProgress
 	if err != nil || json.Unmarshal(b, &p) != nil || p.Version != 1 || p.Identity == "" || p.Since.IsZero() || p.ObservedAt.IsZero() || p.ObservedAt.Before(p.Since) ||
-		len(p.Children) > decide.MaxLaneRoster || p.Extensions < 0 || !validEvidence(p.Latest) || !validEvidence(p.Counted) {
+		len(p.Children)+len(p.Gone) > decide.MaxLaneRoster || (p.Extensions > 0 && (p.ExtendedAt.IsZero() || p.GitChangedAt.IsZero())) || p.Extensions < 0 || !validEvidence(p.Latest) || !validEvidence(p.Counted) {
 		return nil, ErrLaneProgress
 	}
 	return &p, nil
@@ -88,21 +90,24 @@ func ObserveLanes(dir string, previous *LaneProgress, fresh bool, identity strin
 	}
 	p := LaneProgress{Version: 1, Identity: identity, Since: now, ObservedAt: now}
 	if previous != nil {
-		p.Counted, p.Extensions, p.Sources, p.Fingerprint = previous.Counted, previous.Extensions, previous.Sources, previous.Fingerprint
+		p.Counted, p.Extensions, p.ExtendedAt, p.GitChangedAt, p.GitAt = previous.Counted, previous.Extensions, previous.ExtendedAt, previous.GitChangedAt, previous.GitAt
 	}
 	var e decide.LaneEvidence
 	switch {
 	case !fresh || previous == nil:
 		p.Children = roster
 	default:
-		p.Since, p.Latest = previous.Since, previous.Latest
+		p.Since, p.Latest, p.Gone = previous.Since, previous.Latest, previous.Gone
 		if roster != nil {
-			e = decide.LaneProgress(previous.Children, roster)
-			if previous.Children == nil {
-				p.Children = roster
-			} else if merged, ok := decide.MergeRoster(previous.Children, roster); ok {
-				p.Children = merged
+			if previous.Children != nil {
+				gone, ok := decide.MergeRoster(previous.Children, previous.Gone, roster, now)
+				if !ok {
+					return *previous, decide.LaneEvidence{}, nil
+				}
+				e = decide.LaneProgress(decide.Known(previous.Children, previous.Gone), roster)
+				p.Gone = gone
 			}
+			p.Children = roster
 		}
 	}
 	if e.Counted() {
@@ -139,18 +144,31 @@ func saveLaneProgress(dir string, p LaneProgress) error {
 	return nil
 }
 
-func LaneExtensionsUsed(p Progress, lanes *LaneProgress) int {
-	if lanes == nil {
-		return 0
-	}
-	if lanes.Sources == p.Sources && lanes.Fingerprint != "" && !SameProgress(lanes.Fingerprint, p.Fingerprint) {
+func LaneExtensionsUsed(lanes *LaneProgress) int {
+	if lanes == nil || lanes.GitAt.After(lanes.ExtendedAt) {
 		return 0
 	}
 	return lanes.Extensions
 }
 
+func GitProgressTime(p Progress, lanes *LaneProgress) time.Time {
+	if LaneExtensionsUsed(lanes) == 0 || lanes.GitChangedAt.IsZero() || lanes.GitChangedAt.After(p.ChangedAt) {
+		return p.ChangedAt
+	}
+	return lanes.GitChangedAt
+}
+
+func NoteGitProgress(dir string, now time.Time, dryRun bool) error {
+	lanes, err := LoadLaneProgress(dir)
+	if err != nil || lanes == nil || dryRun {
+		return err
+	}
+	lanes.GitAt = now
+	return saveLaneProgress(dir, *lanes)
+}
+
 func ExtendProgressForLanes(dir string, p Progress, lanes LaneProgress, e ProgressEvidence, timeout time.Duration, max int, now time.Time, dryRun bool) (Progress, LaneProgress, bool, error) {
-	used := LaneExtensionsUsed(p, &lanes)
+	used := LaneExtensionsUsed(&lanes)
 	at, ok := decide.ExtendForLanes(decide.LaneExtension{ChangedAt: p.ChangedAt, EvidenceAt: e.At, Now: now, Timeout: timeout, Used: used, Max: max})
 	if !ok {
 		return p, lanes, false, nil
@@ -158,19 +176,22 @@ func ExtendProgressForLanes(dir string, p Progress, lanes LaneProgress, e Progre
 	if at.After(p.ObservedAt) {
 		at = p.ObservedAt
 	}
+	if used == 0 {
+		lanes.GitChangedAt = p.ChangedAt
+	}
 	p.ChangedAt = at
-	lanes.Extensions, lanes.Sources, lanes.Fingerprint = used+1, p.Sources, p.Fingerprint
+	lanes.Extensions, lanes.ExtendedAt = used+1, now
 	lanes.Counted = &ProgressEvidence{Kind: e.Kind, At: at}
 	if !dryRun {
+		if err := saveLaneProgress(dir, lanes); err != nil {
+			return Progress{}, LaneProgress{}, false, err
+		}
 		b, err := json.Marshal(p)
 		if err != nil {
 			return Progress{}, LaneProgress{}, false, ErrProgressLedger
 		}
 		if err := saveAllowance(dir, ProgressName, b); err != nil {
 			return Progress{}, LaneProgress{}, false, ErrProgressLedger
-		}
-		if err := saveLaneProgress(dir, lanes); err != nil {
-			return p, lanes, true, err
 		}
 	}
 	return p, lanes, true, nil

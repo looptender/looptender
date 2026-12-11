@@ -2188,6 +2188,9 @@ func dockLimits(st *statusOut, now time.Time) []dockLimit {
 			l.Phrase = dockDuration(now.Sub(*p.ChangedAt)) + " of " + dockLimitDuration(p.Timeout)
 			if p.Lanes {
 				l.Phrase += " · last: " + progressEvidenceWords(p.ChangedBy)
+				if p.ExtendedUntil != nil && p.GitChangedAt != nil {
+					l.Phrase += " · extended by lane activity; Git progress " + dockDuration(now.Sub(*p.GitChangedAt)) + " ago"
+				}
 				if x := p.LaneExtensions; x != nil {
 					l.Phrase += fmt.Sprintf(" · lane extensions %d of %d", x.Used, x.Max)
 				}

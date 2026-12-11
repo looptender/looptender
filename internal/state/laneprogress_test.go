@@ -27,7 +27,7 @@ func TestObserveLanesBaselineThenEvidence(t *testing.T) {
 		t.Fatalf("evidence: %+v %+v %v", lp, e, err)
 	}
 	lp, e, _ = ObserveLanes(dir, &lp, true, "id-a", map[string]string{"k2": "active"}, t1.Add(time.Minute), false)
-	if e.Counted() || lp.Children["k1"] != decide.LaneGone {
+	if _, gone := lp.Gone["k1"]; e.Counted() || !gone {
 		t.Fatalf("archived lane: %+v %+v", lp, e)
 	}
 	if _, e, _ = ObserveLanes(dir, &lp, true, "id-a", map[string]string{"k1": "active", "k2": "active"}, t1.Add(2*time.Minute), false); e.Counted() {
@@ -40,13 +40,13 @@ func TestObserveLanesBaselineThenEvidence(t *testing.T) {
 
 func TestStaleOrOtherTargetRecordIsABaselineThatGrantsNothing(t *testing.T) {
 	prev := &LaneProgress{Version: 1, Identity: "id-a", Since: lt0, ObservedAt: lt0, Children: map[string]string{"k1": "active"},
-		Latest: &ProgressEvidence{Kind: decide.LaneStarted, At: lt0}, Counted: &ProgressEvidence{Kind: decide.LaneStarted, At: lt0}, Extensions: 2, Sources: "s", Fingerprint: "f"}
+		Latest: &ProgressEvidence{Kind: decide.LaneStarted, At: lt0}, Counted: &ProgressEvidence{Kind: decide.LaneStarted, At: lt0}, Extensions: 2, ExtendedAt: lt0, GitChangedAt: lt0.Add(-time.Hour)}
 	now := lt0.Add(time.Hour)
 	lp, e, err := ObserveLanes(t.TempDir(), prev, false, "id-b", map[string]string{"k1": "idle", "k2": "active", "k3": "active"}, now, false)
 	if err != nil || e.Counted() || lp.Latest != nil || !lp.Since.Equal(now) || lp.Identity != "id-b" {
 		t.Fatalf("baseline granted evidence: %+v %+v %v", lp, e, err)
 	}
-	if lp.Extensions != 2 || lp.Counted == nil || lp.Sources != "s" || lp.Fingerprint != "f" {
+	if lp.Extensions != 2 || lp.Counted == nil || !lp.ExtendedAt.Equal(lt0) || LaneExtensionsUsed(&lp) != 2 {
 		t.Fatalf("baseline dropped the extension count: %+v", lp)
 	}
 	if _, ok := lp.Evidence(); ok {
@@ -87,14 +87,20 @@ func TestExtendProgressForLanesIsCappedUntilGitMoves(t *testing.T) {
 	dir := t.TempDir()
 	p := Progress{Version: 1, Sources: "s", Fingerprint: "f1", ChangedAt: lt0, ObservedAt: lt0.Add(time.Hour)}
 	lanes := LaneProgress{Version: 1, Identity: "id-a", Since: lt0, ObservedAt: lt0.Add(time.Hour)}
+	if err := saveLaneProgress(dir, lanes); err != nil {
+		t.Fatal(err)
+	}
 	now := lt0.Add(time.Hour)
 	for i := 1; i <= 2; i++ {
 		e := ProgressEvidence{Kind: decide.LaneFinished, At: now.Add(-time.Minute)}
 		var ok bool
 		var err error
 		p, lanes, ok, err = ExtendProgressForLanes(dir, p, lanes, e, time.Hour, 2, now, false)
-		if err != nil || !ok || lanes.Extensions != i || !p.ChangedAt.Equal(e.At) {
+		if err != nil || !ok || lanes.Extensions != i || !p.ChangedAt.Equal(e.At) || !lanes.GitChangedAt.Equal(lt0) {
 			t.Fatalf("extension %d: %+v %+v %t %v", i, p, lanes, ok, err)
+		}
+		if got := GitProgressTime(p, &lanes); !got.Equal(lt0) {
+			t.Fatalf("Git-only time moved with the extension: %v", got)
 		}
 		now = now.Add(time.Hour)
 		p.ObservedAt = now
@@ -106,22 +112,56 @@ func TestExtendProgressForLanesIsCappedUntilGitMoves(t *testing.T) {
 	if saved == nil || !saved.ChangedAt.Equal(p.ChangedAt) {
 		t.Fatalf("progress ledger not saved: %+v", saved)
 	}
-	moved := p
-	moved.Fingerprint = "f2"
-	if LaneExtensionsUsed(moved, &lanes) != 0 {
-		t.Fatal("a Git change did not renew the extensions")
+	if err := NoteGitProgress(dir, now, false); err != nil {
+		t.Fatal(err)
 	}
-	edited := p
-	edited.Sources, edited.Fingerprint = "s2", "f3"
-	if LaneExtensionsUsed(edited, &lanes) != 2 {
-		t.Fatal("a repository-list edit renewed the extensions")
+	loaded, _ := LoadLaneProgress(dir)
+	if LaneExtensionsUsed(loaded) != 0 || loaded.Extensions != 2 {
+		t.Fatalf("a Git change did not renew the extensions: %+v", loaded)
+	}
+	moved := p
+	moved.ChangedAt = now
+	if got := GitProgressTime(moved, loaded); !got.Equal(now) {
+		t.Fatalf("Git-only time after a Git change: %v", got)
+	}
+	p2, l2, ok, err := ExtendProgressForLanes(dir, Progress{Version: 1, Sources: "s", Fingerprint: "f2", ChangedAt: now, ObservedAt: now.Add(time.Hour)}, *loaded, ProgressEvidence{Kind: decide.LaneStarted, At: now.Add(50 * time.Minute)}, time.Hour, 2, now.Add(time.Hour), false)
+	if err != nil || !ok || l2.Extensions != 1 || !l2.GitChangedAt.Equal(now) || !GitProgressTime(p2, &l2).Equal(now) {
+		t.Fatalf("renewed chain: %+v %+v %t %v", p2, l2, ok, err)
 	}
 	dry := t.TempDir()
-	if _, _, ok, err := ExtendProgressForLanes(dry, moved, lanes, ProgressEvidence{Kind: decide.LaneFinished, At: now.Add(-time.Minute)}, time.Hour, 2, now, true); !ok || err != nil {
-		t.Fatalf("dry run: %t %v", ok, err)
+	if _, _, ok, err := ExtendProgressForLanes(dry, moved, *loaded, ProgressEvidence{Kind: decide.LaneFinished, At: now.Add(-time.Minute)}, time.Hour, 2, now.Add(30*time.Minute), true); ok || err != nil {
+		t.Fatalf("dry run, not due: %t %v", ok, err)
 	}
 	if _, err := os.Stat(filepath.Join(dry, ProgressName)); !os.IsNotExist(err) {
 		t.Fatal("a dry run wrote the progress ledger")
+	}
+}
+
+func TestExtendProgressWritesTheLaneRecordFirst(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, LaneProgressName), 0700); err != nil {
+		t.Fatal(err)
+	}
+	p := Progress{Version: 1, Sources: "s", Fingerprint: "f1", ChangedAt: lt0, ObservedAt: lt0.Add(time.Hour)}
+	lanes := LaneProgress{Version: 1, Identity: "id-a", Since: lt0, ObservedAt: lt0.Add(time.Hour)}
+	if _, _, ok, err := ExtendProgressForLanes(dir, p, lanes, ProgressEvidence{Kind: decide.LaneFinished, At: lt0.Add(50 * time.Minute)}, time.Hour, 3, lt0.Add(time.Hour), false); ok || err == nil {
+		t.Fatalf("an unwritable lane record extended: %t %v", ok, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ProgressName)); !os.IsNotExist(err) {
+		t.Fatal("progress.json was extended without the extension being counted")
+	}
+}
+
+func TestObserveLanesKeepsThePreviousRecordWhenTheListCannotFit(t *testing.T) {
+	dir := t.TempDir()
+	prev := &LaneProgress{Version: 1, Identity: "id-a", Since: lt0, ObservedAt: lt0, Children: map[string]string{"k1": "idle"}, Gone: map[string]time.Time{"k0": lt0}}
+	over := map[string]string{}
+	for i := 0; i <= decide.MaxLaneRoster; i++ {
+		over[string(rune('a'+i%26))+time.Duration(i).String()] = "active"
+	}
+	got, e, err := ObserveLanes(dir, prev, true, "id-a", over, lt0.Add(time.Minute), false)
+	if err != nil || e.Counted() || got.Gone["k0"].IsZero() || len(got.Children) != 1 {
+		t.Fatalf("%+v %+v %v", got, e, err)
 	}
 }
 

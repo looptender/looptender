@@ -43,11 +43,11 @@ Counting a lane turn as progress, with no limit, would remove the bound. A coord
 Lane activity therefore never resets the timer. It may only **extend** it, under two rules:
 
 - **At most once per window.** An extension happens only at a check where the timeout is reached. It needs activity newer than the last change and within the last timeout, and it moves the timer to that activity. So the next extension is at least one timeout away.
-- **A hard cap between Git changes.** `progress.lane_extensions` (default 3, at most 20) extensions are allowed before the Git fingerprint of `progress.repositories` moves again. When they are spent, the loop holds as it would without the key. A Git change renews them, and that includes a Looptender lane's commits in a tracked repository. An edit to the repository list does not.
+- **A hard cap between Git changes.** `progress.lane_extensions` (default 3, at most 20) extensions are allowed before Git progresses again. When they are spent, the loop holds as it would without the key. Git progress here is exactly what resets the timer: a check whose fingerprint of `progress.repositories` differs from the previous check's, for the same repository list. That includes a Looptender lane's commits in a tracked repository. An edit to the repository list renews nothing, but the next movement in the new list does.
 
 A loop with `progress.lanes` therefore holds after at most `lane_extensions + 1` timeouts without Git progress, whatever its lanes do. The default of 3 lets a coordinator with a 24h timeout run up to four days on lane activity alone. That is longer than the real held coordinator needed, and short enough to catch a coordinator its lanes keep busy without anything landing. Table tests cover a flapping lane, a poke-and-reply loop, a self-waking lane and throwaway spawns. Each one ends in a hold within that bound.
 
-Stall nudges are not changed: they still count Git only.
+Stall nudges and the hung-turn rule are not changed: they count from the last Git progress, which the record keeps apart from the extended timer, so an extension does not move them.
 
 ## The record and when it counts
 
@@ -55,10 +55,11 @@ Stall nudges are not changed: they still count Git only.
 
 - an identity of the target and its session;
 - when this continuous record began;
-- the last lane list, as hashed keys and states, with lanes that left marked `gone`;
+- the last lane list, as hashed keys and states;
+- lanes that left the list, with when they left; when the list and these together would pass 200, the oldest that left are dropped first, and a list that cannot fit at all grants nothing and leaves the record as it was;
 - the newest lane activity it has seen;
 - the check that held the loop;
-- the extensions used, with the fingerprint and sources at the last extension.
+- the extensions used, when the last one was made, the time of the last Git progress before them, and when a check last saw Git progress.
 
 Every ordinary observation rewrites it, when the timeout is on.
 
@@ -79,7 +80,7 @@ When the timeout is reached, the check first looks for activity in its records. 
 1. **Busy check.** It runs the busy check (`loop.yield`) and yields if that reports other work. A yield holds nothing and reads nothing.
 2. **Settle Looptender lanes.** It settles them, writing `lanes.json`: each finished lane gets its state, and `settledAt` from its turn's end time where the turn record has it, otherwise the check's time.
 3. **Read the lane list.** It reads the direct-lane list from the adapter (`AssignmentChildren`). This read changes nothing on the provider's side.
-4. **Write the records.** It writes `lane-progress.json` with that list, and `progress.json` if activity extends the timer.
+4. **Write the records.** It writes `lane-progress.json` with that list. If activity extends the timer, it writes `lane-progress.json` with the extension counted first and `progress.json` after, so a failed write never leaves an extension on the timer that was not counted.
 5. **Hold if nothing counted.** It marks the record as taken at the hold.
 
 Nothing is sent. A read that fails, is incomplete or comes too late grants nothing.
@@ -95,13 +96,13 @@ It is off by default. Existing configurations behave exactly as before: a no-pro
 ## What a person sees
 
 - **The hold reason** reads `no Git progress within loop.limits.no_progress_timeout, and no lane started or finished a turn; …`, or `…, and the lane extensions allowed without Git progress (progress.lane_extensions) are spent; …`. Both keep the `no Git progress within` prefix that history classifies by.
-- **`status`** prints `last verified progress <time>, a lane finished a turn; lane extensions 1 of 3 used since the last Git progress`.
-- **`status --json`** adds `lanes`, `changedBy` and `laneExtensions` (`used`, `max`) to `progressAllowance`. `changedBy` is one of:
+- **`status`** prints `last Git progress <time>; extended by lane activity until <time> (a lane finished a turn); lane extensions 1 of 3 used since the last Git progress`.
+- **`status --json`** adds `lanes`, `changedBy`, `laneExtensions` (`used`, `max`), `gitChangedAt` and, while an extension is in force, `extendedUntil` to `progressAllowance`. `changedAt` stays the time the limit counts from. `changedBy` is one of:
   - `git`: a Git change or the start of the count;
   - `lane_started` or `lane_finished`;
   - `looptender_lane_started` or `looptender_lane_finished`;
   - `unknown`.
-- **Studio** names the row **Time without Git or lane progress**, with `last: …` and `lane extensions n of m`. Needs you and the history label say lanes count.
+- **Studio** names the row **Time without Git or lane progress**, with `last: …`, how long ago Git progressed while an extension is in force, and `lane extensions n of m`. Needs you and the history label say lanes count.
 
 ## Not covered
 

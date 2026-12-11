@@ -292,3 +292,72 @@ func TestLaneProgressYieldsBeforeTheRecheck(t *testing.T) {
 		t.Fatalf("%+v %v reads %d", res, err, r.reads-reads)
 	}
 }
+
+func TestLaneExtensionLeavesStallTimingOnGit(t *testing.T) {
+	w, r := progressLaneWorld(t, true)
+	r.roster["thr_lane1"] = "active"
+	progressLaneTick(t, w, r, t0)
+	r.roster["thr_lane1"] = "idle"
+	progressLaneTick(t, w, r, t0.Add(30*time.Minute))
+	res := progressLaneTick(t, w, r, t0.Add(time.Hour))
+	if res.Action == "await_user" || res.UnchangedFor != "1h0m0s" {
+		t.Fatalf("extension moved the Git-only time: %+v", res)
+	}
+	st, _ := state.Load(w.dir)
+	if !st.LastProgressAt.Equal(t0) {
+		t.Fatalf("last progress %v", st.LastProgressAt)
+	}
+}
+
+func TestLaneExtensionsRenewOnlyOnGitMovementInTheListedRepositories(t *testing.T) {
+	w, r := progressLaneWorld(t, true)
+	tick := func(now time.Time, fp string, repos ...string) Result {
+		t.Helper()
+		opts := progressOptions(w, now, fp)
+		w.cfg.Loop.Progress.Repositories = repos
+		opts.NewAdapter = func(config.Agent, string, string) (adapter.Adapter, error) { return r, nil }
+		res, err := Tick(context.Background(), w.cfg, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	var now time.Time
+	for i := 0; ; i++ {
+		if i > 48 {
+			t.Fatal("never held")
+		}
+		r.roster["thr_lane1"] = []string{"active", "idle"}[i%2]
+		now = t0.Add(time.Duration(i) * 30 * time.Minute)
+		if res := tick(now, "same", "/example/repo"); res.Action == "await_user" {
+			if res.Reason != decide.LaneExtensionsSpentReason {
+				t.Fatalf("%+v", res)
+			}
+			break
+		}
+	}
+	resumeLoop(w)
+	now = now.Add(time.Minute)
+	if res := tick(now, "other-list", "/example/repo", "/example/other"); res.Action != "await_user" || res.Reason != decide.LaneExtensionsSpentReason {
+		t.Fatalf("a repository-list edit renewed the extensions: %+v", res)
+	}
+	resumeLoop(w)
+	now = now.Add(time.Minute)
+	r.roster["thr_lane1"] = "active"
+	if res := tick(now, "other-list-moved", "/example/repo", "/example/other"); res.Action == "await_user" {
+		t.Fatalf("Git movement in the new list did not clear: %+v", res)
+	}
+	lp, _ := state.LoadLaneProgress(w.dir)
+	if state.LaneExtensionsUsed(lp) != 0 {
+		t.Fatalf("Git movement in the new list did not renew the extensions: %+v", lp)
+	}
+	r.roster["thr_lane1"] = "idle"
+	tick(now.Add(30*time.Minute), "other-list-moved", "/example/repo", "/example/other")
+	if res := tick(now.Add(time.Hour), "other-list-moved", "/example/repo", "/example/other"); res.Action == "await_user" {
+		t.Fatalf("renewed extensions were not available: %+v", res)
+	}
+	lp, _ = state.LoadLaneProgress(w.dir)
+	if state.LaneExtensionsUsed(lp) != 1 {
+		t.Fatalf("lane activity after renewal: %+v", lp)
+	}
+}

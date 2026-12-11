@@ -55,6 +55,17 @@ func (t *tick) laneEvidence(lp *state.LaneProgress) (state.ProgressEvidence, boo
 	return state.ProgressEvidence{Kind: kind, At: at}, true
 }
 
+func (t *tick) laneGitTime(p state.Progress) time.Time {
+	lp, err := state.LoadLaneProgress(t.loop.StateDir)
+	if err != nil {
+		return p.ChangedAt
+	}
+	if t.gitMoved && t.opts.DryRun && lp != nil {
+		lp.GitAt = t.now
+	}
+	return state.GitProgressTime(p, lp)
+}
+
 func (t *tick) countLaneProgress(p state.Progress, timeout time.Duration, target string, agent config.Agent) (state.Progress, bool) {
 	if !p.Reached(t.now, timeout) {
 		return p, false
@@ -90,7 +101,7 @@ func (t *tick) countLaneProgress(p state.Progress, timeout time.Duration, target
 	}
 	roster, read := t.readLaneRoster(target, agent)
 	if !read {
-		t.laneExtensionsOut = prev != nil && state.LaneExtensionsUsed(p, prev) >= t.loop.Progress.LaneExtensionsAllowed()
+		t.laneExtensionsOut = prev != nil && state.LaneExtensionsUsed(prev) >= t.loop.Progress.LaneExtensionsAllowed()
 		return p, false
 	}
 	next, _, err := state.ObserveLanes(t.loop.StateDir, prev, lp != nil, fresh.Identity, roster, t.now, t.opts.DryRun)
@@ -101,7 +112,7 @@ func (t *tick) countLaneProgress(p state.Progress, timeout time.Duration, target
 	if extended, ok := t.extendForLanes(p, next, timeout); ok {
 		return extended, false
 	}
-	t.laneExtensionsOut = state.LaneExtensionsUsed(p, &next) >= t.loop.Progress.LaneExtensionsAllowed()
+	t.laneExtensionsOut = state.LaneExtensionsUsed(&next) >= t.loop.Progress.LaneExtensionsAllowed()
 	if _, err := state.MarkLaneHold(t.loop.StateDir, next, t.now, t.opts.DryRun); err != nil {
 		t.warn("lane progress could not be recorded: %v", err)
 	}
