@@ -254,8 +254,8 @@ func studioLoopName(l dockLoop) string {
 	return l.Name
 }
 
-func studioLoopProject(l dockLoop) string {
-	if l.Naming == nil {
+func studioLoopProject(l dockLoop, identifiers bool) string {
+	if !identifiers || l.Naming == nil {
 		return ""
 	}
 	return l.Naming.Project
@@ -515,7 +515,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 		needs[n.Key] = true
 	}
 	for _, l := range r.Loops {
-		row := studioLoop{Key: l.Key, Name: studioLoopName(l), InternalName: l.Name, Project: studioLoopProject(l), NameSource: studioLoopNameSource(l), State: l.State, Phrase: l.Phrase, Reason: l.Detail, NeedsYou: needs[l.Key],
+		row := studioLoop{Key: l.Key, Name: studioLoopName(l), InternalName: l.Name, Project: studioLoopProject(l, r.Identifiers), NameSource: studioLoopNameSource(l), State: l.State, Phrase: l.Phrase, Reason: l.Detail, NeedsYou: needs[l.Key],
 			Provider: l.Provider, ProviderName: studioProviderName(l.Provider), Model: l.Model, Account: accountOf[l.Name], AccountBasis: basisOf[l.Name], AccountNote: studioAccountNote(l, basisOf[l.Name]), CheckedAt: l.LastCheck.At, Supervisor: l.Supervisor,
 			Can: studioCan(l.Can), RouteMode: studioLoopRouteMode(l), RouteCan: studioLoopRouteCan(l), Sends: studioSendsOf(l),
 			Limits: studioLoopLimitsOf(l), BuildFreshness: studioBuildFreshnessOf(l.BuildFreshness), Assignments: studioAssignmentsOf(l.Assignments),

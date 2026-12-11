@@ -57,8 +57,13 @@ func TestStudioSnapshotProjection(t *testing.T) {
 		t.Errorf("summary %+v, want %+v", s.Summary, want)
 	}
 	api := s.Loops[0]
-	if api.InternalName != "example-api-old-name" || api.Project != "example-api" || api.NameSource != "display_name" {
-		t.Errorf("naming = %q %q %q, want the internal name, project and name source", api.InternalName, api.Project, api.NameSource)
+	if api.InternalName != "example-api-old-name" || api.Project != "" || api.NameSource != "display_name" {
+		t.Errorf("naming = %q %q %q, want the internal name and name source, and no project while identifiers are off", api.InternalName, api.Project, api.NameSource)
+	}
+	withIDs := r
+	withIDs.Identifiers = true
+	if p := buildStudioSnapshot(withIDs, "v0.5.0").Loops[0].Project; p != "example-api" {
+		t.Errorf("project with identifiers on = %q, want example-api", p)
 	}
 	if docs := s.Loops[1]; docs.InternalName != "example-docs" || docs.NameSource != "slug" || docs.Project != "" {
 		t.Errorf("unnamed loop naming = %+v", docs)
