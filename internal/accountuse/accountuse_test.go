@@ -415,8 +415,8 @@ func TestWindowProjectionsFiveHourAndWeeklyTable(t *testing.T) {
 	})
 
 	t.Run("bb claude warning adds non-switchable note and never suggests unperformable switch", func(t *testing.T) {
-		c1 := testEntry("cl-1", "Rocinante", "claude-code", "explicit_directory", "/private/example/cl-1")
-		c2 := testEntry("cl-2", "Nauvoo", "claude-code", "explicit_directory", "/private/example/cl-2")
+		c1 := testEntry("cl-1", "Example Alpha", "claude-code", "explicit_directory", "/private/example/cl-1")
+		c2 := testEntry("cl-2", "Example Beta", "claude-code", "explicit_directory", "/private/example/cl-2")
 		cCat := testCatalog(c1, c2)
 		caches := QuotaCache{
 			Views: map[string]accounts.QuotaView{
@@ -432,8 +432,8 @@ func TestWindowProjectionsFiveHourAndWeeklyTable(t *testing.T) {
 		if got[0].Warning == nil || !strings.Contains(got[0].Warning.Note, "cannot move a BB thread") {
 			t.Fatalf("expected BB non-switchable note, got %+v", got[0].Warning)
 		}
-		if len(got[0].Warning.Alternatives) != 1 || got[0].Warning.Alternatives[0].Label != "Nauvoo" {
-			t.Fatalf("expected Nauvoo alternative, got %+v", got[0].Warning.Alternatives)
+		if len(got[0].Warning.Alternatives) != 1 || got[0].Warning.Alternatives[0].Label != "Example Beta" {
+			t.Fatalf("expected Example Beta alternative, got %+v", got[0].Warning.Alternatives)
 		}
 	})
 

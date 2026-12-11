@@ -595,7 +595,7 @@ those two rows. Both come from structured state only:
     "Next in order: …": the first account of that provider in the person's order, other than
     the ones in use, whose fresh reading is under 90% in every window; failing that, the
     first under 98%, marked "nearly full". Used-up accounts are passed over and named
-    ("Next: Claude 2, after used-up Canterbury"); they keep their place in the order and
+    ("Next: Claude 2, after used-up Example C"); they keep their place in the order and
     come back when they reset. An account without a fresh reading before the answer, or a
     model-only window past 90%, makes next "unknown"; no account with room is "none". The
     order is never changed.

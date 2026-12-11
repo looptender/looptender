@@ -394,7 +394,7 @@ func TestStudioSnapshotSingleAccountProviderAttribution(t *testing.T) {
 			{Key: "l000000000006", Name: "coord-other", State: "supervising", Provider: "example-other"},
 		},
 		AccountUse: []accountuse.AccountUse{
-			{Handle: "h1", Label: "Razorback", Provider: "antigravity", QuotaState: "unavailable"},
+			{Handle: "h1", Label: "Example Gamma", Provider: "antigravity", QuotaState: "unavailable"},
 			{Handle: "h2", Label: "Claude Alpha", Provider: "claude-code", QuotaState: "unavailable"},
 			{Handle: "h3", Label: "Claude Beta", Provider: "claude-code", QuotaState: "unavailable"},
 		},
@@ -410,7 +410,7 @@ func TestStudioSnapshotSingleAccountProviderAttribution(t *testing.T) {
 	for _, l := range s.Loops {
 		byName[l.Name] = l
 	}
-	if byName["coord-a"].Account != "Razorback" || byName["coord-a"].ProviderName != "Antigravity" {
+	if byName["coord-a"].Account != "Example Gamma" || byName["coord-a"].ProviderName != "Antigravity" {
 		t.Errorf("coord-a: %+v", byName["coord-a"])
 	}
 	if byName["coord-inactive"].Account != "" || byName["coord-archived"].Account != "" {
@@ -495,7 +495,7 @@ func TestStudioAccountsAntigravityMultiBucketQuota(t *testing.T) {
 	weekReset := now.Add(5 * 24 * time.Hour)
 	fiveReset := now.Add(3 * time.Hour)
 	retrieved := now.Add(-5 * time.Minute)
-	catalog := accounts.File{Entries: []accounts.Entry{{ID: "ag-example", Label: "Razorback antigravity", Provider: "antigravity"}}}
+	catalog := accounts.File{Entries: []accounts.Entry{{ID: "ag-example", Label: "Example Gamma antigravity", Provider: "antigravity"}}}
 
 	summarize := func(buckets []accounts.QuotaBucket) studioAccount {
 		qv := accounts.QuotaView{
