@@ -857,7 +857,13 @@ Rules:
   `linkTarget` are sent only for `?identifiers=1`, the same rule as lane
   titles and the panel's data; Studio asks for them once it can show
   identifiers (roadmap S6). Without them, `harness`, `scope` and `project`
-  say where a skill lives.
+  say where a skill lives, and `folder` names the skills folder the way a
+  person knows it: `~/` plus the harness folder for your own skills
+  (`~/.claude/skills`), or the project name plus the harness folder for a
+  project's (`example-app/.claude/skills`). `folder` is always sent; it shows
+  no more than `harness`, `scope` and `project` already do.
+- `modifiedAt` is when a readable copy's `SKILL.md` was last modified, as read
+  with its bytes; it is absent for a copy that could not be read.
 - `discovery: not_verified` and `ownership: unknown` hold for every entry:
   being in a folder does not prove a harness loads the skill.
 - Read-only: a `POST` is refused. Nothing here installs, moves, copies, syncs,

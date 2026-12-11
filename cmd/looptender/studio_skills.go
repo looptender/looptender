@@ -29,6 +29,7 @@ type studioSkillRoot struct {
 	Harness string `json:"harness"`
 	Scope   string `json:"scope"`
 	Project string `json:"project,omitempty"`
+	Folder  string `json:"folder,omitempty"`
 	Path    string `json:"path,omitempty"`
 	State   string `json:"state"`
 }
@@ -36,12 +37,14 @@ type studioSkillRoot struct {
 type studioSkillInstall struct {
 	Harness     string `json:"harness"`
 	Scope       string `json:"scope"`
-	Project     string `json:"project,omitempty"`
-	Path        string `json:"path,omitempty"`
-	State       string `json:"state"`
-	Description string `json:"description,omitempty"`
-	Digest      string `json:"digest,omitempty"`
-	LinkTarget  string `json:"linkTarget,omitempty"`
+	Project     string     `json:"project,omitempty"`
+	Folder      string     `json:"folder,omitempty"`
+	Path        string     `json:"path,omitempty"`
+	State       string     `json:"state"`
+	Description string     `json:"description,omitempty"`
+	Digest      string     `json:"digest,omitempty"`
+	ModifiedAt  *time.Time `json:"modifiedAt,omitempty"`
+	LinkTarget  string     `json:"linkTarget,omitempty"`
 }
 
 type studioSkillGroup struct {
@@ -149,25 +152,25 @@ func (s *studioSkillSource) build(identifiers bool) (studioSkills, error) {
 		return studioHomePath(p, home)
 	}
 	type rootInfo struct {
-		harness, scope, project string
+		harness, scope, project, folder string
 	}
 	roots := []cortexskills.Root{}
 	info := []rootInfo{}
-	add := func(base, scope, project string) {
+	add := func(base, scope, project, shownBase string) {
 		for _, l := range skillLayouts {
 			p := filepath.Join(base, filepath.FromSlash(l.path))
 			if !validSkillPath(p) {
 				return
 			}
 			roots = append(roots, cortexskills.Root{Path: p, Scope: scope, Layout: l.code})
-			info = append(info, rootInfo{studioSkillHarness[l.code], scope, project})
+			info = append(info, rootInfo{studioSkillHarness[l.code], scope, project, shownBase + "/" + l.path})
 		}
 	}
 	if validSkillPath(home) {
-		add(home, "user", "")
+		add(home, "user", "", "~")
 	}
 	for _, p := range s.projects() {
-		add(p.Path, "project", p.Slug)
+		add(p.Path, "project", p.Slug, p.Slug)
 	}
 	scanned, obs := s.scan(roots)
 	report := cortexskills.Build(scanned, obs, true)
@@ -177,7 +180,7 @@ func (s *studioSkillSource) build(identifiers bool) (studioSkills, error) {
 		out.Coverage = "incomplete"
 	}
 	for i, r := range report.Roots {
-		out.Roots = append(out.Roots, studioSkillRoot{Harness: info[i].harness, Scope: info[i].scope, Project: info[i].project, Path: shown(r.Path), State: r.State})
+		out.Roots = append(out.Roots, studioSkillRoot{Harness: info[i].harness, Scope: info[i].scope, Project: info[i].project, Folder: info[i].folder, Path: shown(r.Path), State: r.State})
 	}
 	byName := map[string]*studioSkillGroup{}
 	order := []string{}
@@ -198,11 +201,15 @@ func (s *studioSkillSource) build(identifiers bool) (studioSkills, error) {
 			byName[key] = g
 			order = append(order, key)
 		}
-		in := studioSkillInstall{Harness: info[root].harness, Scope: info[root].scope, Project: info[root].project,
+		in := studioSkillInstall{Harness: info[root].harness, Scope: info[root].scope, Project: info[root].project, Folder: info[root].folder,
 			Path: shown(sk.Path), State: sk.State, LinkTarget: shown(sk.LinkTarget)}
 		if sk.State == "observed" {
 			in.Description = cortexskills.Description(obs[i].Data)
 			in.Digest = studioSkillDigest(obs[i].Data)
+			if m := obs[i].ModTime; !m.IsZero() {
+				m = m.UTC()
+				in.ModifiedAt = &m
+			}
 			contentOf[key] = append(contentOf[key], sk.Content)
 		}
 		if sk.State == "broken_link" {
