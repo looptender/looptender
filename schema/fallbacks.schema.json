@@ -225,6 +225,11 @@
           "type": "string",
           "pattern": "^[a-z0-9][a-z0-9._-]{0,79}$",
           "description": "Antigravity thinking level (ACP thought_level option), for example medium."
+        },
+        "limit_after_failure": {
+          "type": "boolean",
+          "default": false,
+          "description": "Proposed, off by default: after a failed turn that stays unknown, a fresh /usage reading showing the model family spent makes it a usage limit instead of a hold."
         }
       }
     },

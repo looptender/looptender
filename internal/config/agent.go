@@ -167,6 +167,8 @@ type Antigravity struct {
 	Env     map[string]string `yaml:"env,omitempty"`
 	Model   string            `yaml:"model,omitempty"`
 	Effort  string            `yaml:"effort,omitempty"`
+
+	LimitAfterFailure bool `yaml:"limit_after_failure,omitempty"`
 }
 
 type Sessionpipe struct {

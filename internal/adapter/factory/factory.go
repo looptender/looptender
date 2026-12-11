@@ -46,12 +46,14 @@ func New(a config.Agent, stateDir, target string) (adapter.Adapter, error) {
 			cmd = append(cmd, "--add-dir", addDir)
 		}
 		return runner.NewAntigravity(runner.AntigravityConfig{
-			Command:   cmd,
-			Workdir:   a.Antigravity.Workdir,
-			Env:       a.Antigravity.Env,
-			Model:     a.Antigravity.Model,
-			Effort:    a.Antigravity.Effort,
-			ReadUsage: AntigravityUsage(cli, a.Antigravity.Env, a.Antigravity.Workdir),
+			Command: cmd,
+			Workdir: a.Antigravity.Workdir,
+			Env:     a.Antigravity.Env,
+			Model:   a.Antigravity.Model,
+			Effort:  a.Antigravity.Effort,
+
+			LimitAfterFailure: a.Antigravity.LimitAfterFailure,
+			ReadUsage:         AntigravityUsage(cli, a.Antigravity.Env, a.Antigravity.Workdir),
 		}, dir), nil
 	}
 	if h, ok := runner.New(a, dir); ok {

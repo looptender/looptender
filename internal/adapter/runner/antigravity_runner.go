@@ -28,6 +28,8 @@ type AntigravityConfig struct {
 	Model            string
 	Effort           string
 	ReadUsage        func(ctx context.Context) ([]AntigravityUsageBucket, error)
+
+	LimitAfterFailure bool
 }
 
 type Antigravity struct {
@@ -409,7 +411,11 @@ func (a *Antigravity) Observe(ctx context.Context) (decide.Observation, error) {
 	if returned {
 		return a.usageLimit(ctx, decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone, Evidence: detail}), nil
 	}
-	return a.classifyFailed(ctx, v, failed), nil
+	obs := a.classifyFailed(ctx, v, failed)
+	if a.cfg.LimitAfterFailure && !(v.hasHold && v.hold.NeedsUser) {
+		return a.usageLimitAfter(ctx, obs), nil
+	}
+	return obs, nil
 }
 
 func (a *Antigravity) limits() (handshake, exit, cancel, write time.Duration) {

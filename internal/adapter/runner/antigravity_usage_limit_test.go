@@ -152,3 +152,51 @@ func TestAntigravityRunnerReadsUsageBeforeASendOncePerFreshWindow(t *testing.T) 
 		}
 	})
 }
+
+func TestAntigravityLimitAfterFailureIsOptIn(t *testing.T) {
+	v := AntigravityUsageVerdict{Limited: true, Resets: time.Now().Add(time.Hour), Window: "seven_day"}
+	for name, tc := range map[string]struct {
+		obs  decide.Observation
+		want decide.ErrorClass
+	}{
+		"unknown failure":     {decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown}, decide.ErrRateLimit},
+		"deferred permission": {decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown, DeferredInteraction: true}, decide.ErrUnknown},
+		"awaiting input":      {decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown, AwaitingInput: true}, decide.ErrUnknown},
+		"refused":             {decide.Observation{State: decide.Error, ErrorClass: decide.ErrRefused}, decide.ErrRefused},
+		"restricted":          {decide.Observation{State: decide.Error, ErrorClass: decide.ErrRestricted}, decide.ErrRestricted},
+		"auth":                {decide.Observation{State: decide.Error, ErrorClass: decide.ErrAuth}, decide.ErrAuth},
+		"idle":                {decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone}, decide.ErrRateLimit},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := AntigravityLimitAfterFailure(tc.obs, v, "gemini"); got.ErrorClass != tc.want {
+				t.Fatalf("got %+v", got)
+			}
+		})
+	}
+	if got := AntigravityLimitAfterFailure(decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown}, AntigravityUsageVerdict{}, "gemini"); got.ErrorClass != decide.ErrUnknown {
+		t.Fatalf("no verdict: %+v", got)
+	}
+	reset := time.Now().Add(3 * time.Hour).UTC().Truncate(time.Second)
+	spent := []AntigravityUsageBucket{{"gemini-5h", 0, reset}}
+	for _, on := range []bool{false, true} {
+		w := newAntigravityWorld(t, "prompt-error", false)
+		w.a.cfg.Model, w.a.cfg.LimitAfterFailure = "gemini-4-carbon", on
+		w.a.cfg.ReadUsage = func(context.Context) ([]AntigravityUsageBucket, error) { return spent, nil }
+		w.send(t, "fictional task")
+		waitFor(t, w.a.dir, Finished)
+		obs := w.observe(t)
+		if want := map[bool]decide.ErrorClass{false: decide.ErrUnknown, true: decide.ErrRateLimit}[on]; obs.ErrorClass != want {
+			t.Fatalf("limit_after_failure %v: %+v", on, obs)
+		}
+	}
+	w := newAntigravityWorld(t, "opus-default", false)
+	w.a.cfg.LimitAfterFailure = true
+	w.a.cfg.ReadUsage = func(context.Context) ([]AntigravityUsageBucket, error) {
+		return []AntigravityUsageBucket{{"3p-5h", 0, reset}}, nil
+	}
+	w.send(t, "fictional task")
+	waitFor(t, w.a.dir, Finished)
+	if obs := w.observe(t); obs.ErrorClass != decide.ErrUnknown {
+		t.Fatalf("an Opus block became a limit: %+v", obs)
+	}
+}

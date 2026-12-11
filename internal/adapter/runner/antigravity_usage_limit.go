@@ -45,7 +45,17 @@ func AntigravityUsageLimit(r AntigravityUsageReading, family string, now time.Ti
 }
 
 func AntigravityLimitObservation(obs decide.Observation, v AntigravityUsageVerdict, family string) decide.Observation {
-	if !v.Limited || obs.State != decide.Idle || obs.ErrorClass != decide.ErrNone {
+	return antigravityLimit(obs, v, family, false)
+}
+
+func AntigravityLimitAfterFailure(obs decide.Observation, v AntigravityUsageVerdict, family string) decide.Observation {
+	return antigravityLimit(obs, v, family, true)
+}
+
+func antigravityLimit(obs decide.Observation, v AntigravityUsageVerdict, family string, afterFailure bool) decide.Observation {
+	idle := obs.State == decide.Idle && obs.ErrorClass == decide.ErrNone
+	failed := afterFailure && obs.State == decide.Error && obs.ErrorClass == decide.ErrUnknown && !obs.DeferredInteraction && !obs.AwaitingInput
+	if !v.Limited || (!idle && !failed) {
 		return obs
 	}
 	label := map[string]string{"gemini": "Gemini", "3p": "Claude and GPT"}[family]
@@ -57,8 +67,22 @@ func AntigravityLimitObservation(obs decide.Observation, v AntigravityUsageVerdi
 }
 
 func (a *Antigravity) usageLimit(ctx context.Context, obs decide.Observation) decide.Observation {
+	if obs.State != decide.Idle || obs.ErrorClass != decide.ErrNone {
+		return obs
+	}
+	return a.readUsageLimit(ctx, obs, AntigravityLimitObservation)
+}
+
+func (a *Antigravity) usageLimitAfter(ctx context.Context, obs decide.Observation) decide.Observation {
+	if obs.State != decide.Error || obs.ErrorClass != decide.ErrUnknown || obs.DeferredInteraction || obs.AwaitingInput || obs.Evidence.Code == "model_not_allowed" {
+		return obs
+	}
+	return a.readUsageLimit(ctx, obs, AntigravityLimitAfterFailure)
+}
+
+func (a *Antigravity) readUsageLimit(ctx context.Context, obs decide.Observation, apply func(decide.Observation, AntigravityUsageVerdict, string) decide.Observation) decide.Observation {
 	family := config.AntigravityModelFamily(a.cfg.Model)
-	if family == "" || a.cfg.ReadUsage == nil || obs.State != decide.Idle || obs.ErrorClass != decide.ErrNone {
+	if family == "" || a.cfg.ReadUsage == nil {
 		return obs
 	}
 	now := time.Now()
@@ -73,7 +97,7 @@ func (a *Antigravity) usageLimit(ctx context.Context, obs decide.Observation) de
 			return obs
 		}
 	}
-	return AntigravityLimitObservation(obs, AntigravityUsageLimit(r, family, time.Now(), AntigravityUsageFresh), family)
+	return apply(obs, AntigravityUsageLimit(r, family, time.Now(), AntigravityUsageFresh), family)
 }
 
 func (d Dir) saveAntigravityUsageReading(r AntigravityUsageReading) error {
