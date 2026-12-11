@@ -220,6 +220,9 @@ func attachAccountUsageUpdating(view *accounts.View, dir string, env []string, a
 				status.Text = "Poll usage: enabled · checks at least 5 minutes apart"
 				if byDefault {
 					status.Text = "Poll usage: on by default · checks about every 15 minutes"
+					if accountUsageInUse(dir, at)[c.ID] {
+						status.Text = "Poll usage: on by default · checks about every 5 minutes while a running loop uses this account"
+					}
 					if usageDefaultRetrying(refresh, p.ID, p.Grant) {
 						status.Text = "Poll usage: on by default · trying again after an earlier stop; one failed read stops it again"
 					}

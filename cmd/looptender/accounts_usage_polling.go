@@ -135,8 +135,9 @@ func accountUsageDeviceCommand(e env, dir, setting string, perAccount, asJSON bo
 		DefaultGrants   int    `json:"defaultGrants"`
 		Stopped         int    `json:"stopped"`
 		DefaultInterval string `json:"defaultInterval"`
+		InUseInterval   string `json:"inUseInterval"`
 		Reads           []read `json:"reads"`
-	}{SchemaVersion: 1, Default: "on", AccountsOff: len(f.AccountsOff), DefaultGrants: len(f.Granted), Stopped: len(f.Stopped), DefaultInterval: accountUsageDefaultCadence.String(), Reads: []read{}}
+	}{SchemaVersion: 1, Default: "on", AccountsOff: len(f.AccountsOff), DefaultGrants: len(f.Granted), Stopped: len(f.Stopped), DefaultInterval: accountUsageDefaultCadence.String(), InUseInterval: accountUsageInUseCadence.String(), Reads: []read{}}
 	if f.Off {
 		out.Default = "off"
 	}
@@ -150,7 +151,7 @@ func accountUsageDeviceCommand(e env, dir, setting string, perAccount, asJSON bo
 	}
 	fmt.Fprintf(e.stdout, "Usage updates by default: %s for this device\n", out.Default)
 	if out.Default == "on" {
-		fmt.Fprintf(e.stdout, "Connected Codex and Claude Code accounts that are signed in, connected Antigravity accounts, and Grok Build (formerly Cursor) accounts where grok is on PATH, whose selection holds here are read about every %s while the menu or a non-offline panel/dock is running. No login, probe or model request is started. Turn it off with --default off, or for one account with --id ACCOUNT_ID --disable.\n", accountUsageDefaultCadence)
+		fmt.Fprintf(e.stdout, "Connected Codex and Claude Code accounts that are signed in, connected Antigravity accounts, and Grok Build (formerly Cursor) accounts where grok is on PATH, whose selection holds here are read about every %s while the menu or a non-offline panel/dock is running, and about every %s while a running loop uses the account. No login, probe or model request is started. Turn it off with --default off, or for one account with --id ACCOUNT_ID --disable.\n", accountUsageDefaultCadence, accountUsageInUseCadence)
 	}
 	fmt.Fprintf(e.stdout, "Accounts turned off: %d; default grants: %d; stopped after failed reads: %d\n", out.AccountsOff, out.DefaultGrants, out.Stopped)
 	if len(out.Reads) == 0 {
@@ -186,7 +187,10 @@ func accountUsagePollDue(ctx context.Context, dir string, env []string, now func
 	if err != nil {
 		return
 	}
-	sort.SliceStable(f.Entries, func(i, j int) bool { return f.Entries[i].NextAt.Before(f.Entries[j].NextAt) })
+	inUse := accountUsageInUse(dir, now().UTC())
+	sort.SliceStable(f.Entries, func(i, j int) bool {
+		return accountUsageDueAt(f.Entries[i], inUse[f.Entries[i].ID]).Before(accountUsageDueAt(f.Entries[j], inUse[f.Entries[j].ID]))
+	})
 	batch, cancel := context.WithTimeout(ctx, 35*time.Second)
 	defer cancel()
 	count := 0
@@ -195,7 +199,7 @@ func accountUsagePollDue(ctx context.Context, dir string, env []string, now func
 		if batch.Err() != nil || count >= 2 {
 			return
 		}
-		if p.NextAt.After(at) {
+		if accountUsageDueAt(p, inUse[p.ID]).After(at) {
 			continue
 		}
 		if p.AttemptAt != nil && p.AttemptAt.After(at) {
@@ -226,7 +230,7 @@ func accountUsagePollDue(ctx context.Context, dir string, env []string, now func
 		err = accounts.UpdateUsagePolling(dir, func(f *accounts.UsagePolling) error {
 			for i := range f.Entries {
 				q := &f.Entries[i]
-				if q.ID == p.ID && q.Grant == p.Grant && !q.NextAt.After(at) {
+				if q.ID == p.ID && q.Grant == p.Grant && !accountUsageDueAt(*q, inUse[q.ID]).After(at) {
 					q.AttemptAt = &at
 					q.NextAt = at.Add(reserve)
 					claimed = true
@@ -286,6 +290,9 @@ func accountUsagePollDue(ctx context.Context, dir string, env []string, now func
 				}
 				if failed && read.Reason == usageReadShellRoute {
 					delay = accountUsageShellRouteAfter
+				}
+				if q.Failures == 0 && inUse[q.ID] {
+					delay = usageInUseDelay(q.ID, at)
 				}
 				q.NextAt = now().UTC().Add(delay)
 			}
