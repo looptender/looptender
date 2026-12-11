@@ -418,32 +418,36 @@ func TestAntigravityRunnerSuperviseOwnedStop(t *testing.T) {
 	}
 }
 
-func TestAntigravityPrimaryHandsOffAtAProvenLimit(t *testing.T) {
+func TestAntigravityPrimaryAtASpentWindowDoesNotHandOff(t *testing.T) {
 	w := newAGYSuperviseWorld(t, true)
 	w.probeOK["claude-other"], w.probeOK["codex-main"] = true, true
 	reset := time.Now().Add(3 * time.Hour).UTC().Truncate(time.Second)
-	w.usage = []runner.AntigravityUsageBucket{{ID: "gemini-5h", Remaining: 0, ResetsAt: reset}, {ID: "gemini-weekly", Remaining: 0.5, ResetsAt: reset.Add(24 * time.Hour)}}
+	w.usage = []runner.AntigravityUsageBucket{{ID: "gemini-5h", Remaining: 0, Resets: reset}, {ID: "gemini-weekly", Remaining: 0.5, Resets: reset.Add(24 * time.Hour)}}
 	w.setMode(t, "prompt_error")
 	at := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
 	if res, err := w.tick(t, at); err != nil || res.Action != string(decide.Wake) {
 		t.Fatalf("tick 1: %+v %v", res, err)
 	}
-	if obs := w.waitNotRunning(t); obs.ErrorClass != decide.ErrRateLimit || !obs.ResetsAt.Equal(reset) {
-		t.Fatalf("limit not proven: %+v", obs)
+	obs := w.waitNotRunning(t)
+	if obs.ErrorClass != decide.ErrUnknown || !obs.ResetsAt.IsZero() || obs.Evidence.Code != "usage_limit_reached" {
+		t.Fatalf("a spent window was read as a limit, or not shown: %+v", obs)
 	}
 	res, err := w.tick(t, at.Add(10*time.Minute))
-	if err != nil || res.Action != string(decide.Handoff) || res.Target != "claude-other" {
-		t.Fatalf("tick 2: %+v %v", res, err)
+	if err != nil || res.Action == string(decide.Handoff) || res.Target != "primary" {
+		t.Fatalf("tick 2 moved the work: %+v %v", res, err)
 	}
-	if fb := w.adapters["claude-other"]; fb == nil || len(fb.sent) != 1 {
-		t.Fatalf("fallback did not receive the brief: %+v", fb)
+	for id, fb := range w.adapters {
+		if id != "primary" && fb != nil && len(fb.sent) != 0 {
+			t.Fatalf("%s received a brief", id)
+		}
 	}
+	w.waitNotRunning(t)
 }
 
 func TestAntigravityPrimaryWithRoomDoesNotHandOff(t *testing.T) {
 	w := newAGYSuperviseWorld(t, true)
 	w.probeOK["claude-other"], w.probeOK["codex-main"] = true, true
-	w.usage = []runner.AntigravityUsageBucket{{ID: "gemini-5h", Remaining: 0.3, ResetsAt: time.Now().Add(time.Hour)}, {ID: "3p-5h", Remaining: 0, ResetsAt: time.Now().Add(time.Hour)}}
+	w.usage = []runner.AntigravityUsageBucket{{ID: "gemini-5h", Remaining: 0.3, Resets: time.Now().Add(time.Hour)}, {ID: "3p-5h", Remaining: 0, Resets: time.Now().Add(time.Hour)}}
 	w.setMode(t, "prompt_error")
 	at := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
 	if _, err := w.tick(t, at); err != nil {

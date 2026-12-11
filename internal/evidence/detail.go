@@ -16,6 +16,7 @@ func Code(raw string) string {
 		"auth", "unauthorized", "unauthenticated", "authentication_error", "permission_denied", "permission_error", "restricted", "forbidden", "oauth_org_not_allowed", "refusal", "refused", "policy", "cyberpolicy", "misalignmentpolicyviolation", "invalid_api_key", "oauth_token_expired",
 		"overloaded", "overloaded_error", "service_unavailable", "capacity", "server_overloaded",
 		"thread_command_failed",
+		"model_not_allowed",
 		"network", "econnreset", "econnrefused", "etimedout", "enotfound", "timeout", "connection_error", "stream-disconnected", "stream_disconnected", "responsestreamdisconnected":
 		return s
 	}

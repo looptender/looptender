@@ -614,7 +614,7 @@ loop:
   probe: {model: claude-haiku-5-5}   # optional; the switch-back probe uses the primary's own model
 ```
 
-An Antigravity primary (`provider: antigravity`, with `antigravity.model`) is probed with the model-free `antigravity` probe, so its return waits until `/usage` shows room in the model's family again; see [Antigravity routes and probes](antigravity.md#routes-and-probes).
+An Antigravity primary (`provider: antigravity`, with `antigravity.model`) is probed with the model-free `antigravity` probe, so a return to it waits until `/usage` shows room in the model's family. An Antigravity primary never hands off by itself, because no failure on it is read as a limit; see [Antigravity routes and probes](antigravity.md#routes-and-probes).
 
 Switch-back returns the loop to the **most preferred route available**: the primary, or a fallback listed before the one the loop is on. On a check it probes at most one route, the most preferred one that is due, and moves only when all of these hold:
 
