@@ -80,12 +80,27 @@ func CheckRoute(f *File, a config.Agent) RouteAccount {
 		out.Check, out.Refused = RouteProviderMismatch, true
 		return out
 	}
-	if _, dir := RouteSelection(a); dir != "" && e.Directory != "" && filepath.Clean(e.Directory) != dir {
+	if _, dir := RouteSelection(a); e.Directory != "" && ((dir == "" && a.Cursor != nil) || (dir != "" && !sameDirectory(e.Directory, dir))) {
 		out.Check, out.Refused = RouteDirectoryMismatch, true
 		return out
 	}
 	out.Check = RouteConsistent
 	return out
+}
+
+func sameDirectory(entry, route string) bool {
+	entry, route = filepath.Clean(entry), filepath.Clean(route)
+	if entry == route {
+		return true
+	}
+	resolved, err := filepath.EvalSymlinks(route)
+	if err != nil {
+		return false
+	}
+	if e, err := filepath.EvalSymlinks(entry); err == nil {
+		entry = e
+	}
+	return filepath.Clean(resolved) == entry
 }
 
 func sameProvider(entry, route string) bool {

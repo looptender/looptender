@@ -613,8 +613,11 @@ recorded. Nothing refuses to run because a route has no `account`.
 - The ID must be in the catalog, the entry must be for the route's provider
   (an `other` entry stands for any provider the catalog has no word for, such
   as a defined agent), and when both the route and the entry name an account
-  or config directory (`CLAUDE_CONFIG_DIR` or `CODEX_HOME` in the route's
-  environment, and the entry's directory) they must be the same directory.
+  or config directory (`CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `GROK_HOME` in the
+  route's environment, and the entry's directory) they must be the same
+  directory, compared after resolving the route's symbolic links. A Grok Build
+  route whose entry names a login folder must set `GROK_HOME`, because without
+  it Grok Build uses its default login.
   For a headless or command route a mismatch is a configuration error:
   `validate` exits 1 and `doctor` reports `agent.<route>.account` as an error.
 - A BB thread route's statement is accepted as given, because BB has no

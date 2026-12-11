@@ -1,6 +1,8 @@
 package accounts
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -57,6 +59,7 @@ func TestCheckRouteComparesOnlyWhatIsStated(t *testing.T) {
 		{"other directory", routeCatalog(), claudeRoute(workID, "/example/accounts/personal"), RouteDirectoryMismatch, "work", true},
 		{"grok home matches its entry", routeCatalog(), grok("/example/grok/work/"), RouteConsistent, "work grok", false},
 		{"grok home names another directory", routeCatalog(), grok("/example/grok/personal"), RouteDirectoryMismatch, "work grok", true},
+		{"grok route names no GROK_HOME", routeCatalog(), grok(""), RouteDirectoryMismatch, "work grok", true},
 		{"grok route on a codex entry", routeCatalog(), with(grok("/example/codex/work"), codexID), RouteProviderMismatch, "work codex", true},
 		{"other provider", routeCatalog(), with(codex, workID), RouteProviderMismatch, "work", true},
 		{"not in catalog", routeCatalog(), claudeRoute(missingID, ""), RouteNotInCatalog, "", true},
@@ -123,5 +126,29 @@ func TestRouteContextKeysProviderSelectionDirectoryAndGroup(t *testing.T) {
 	}
 	if s, d := RouteSelection(inherited); s != "inherited" || d != "" {
 		t.Fatalf("inherited selection %q %q", s, d)
+	}
+}
+
+func TestCheckRouteResolvesTheRoutesSymlinks(t *testing.T) {
+	real, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(real, "grok-home")
+	link := filepath.Join(t.TempDir(), "grok-link")
+	if err := os.Mkdir(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(home, link); err != nil {
+		t.Skip("no symlinks here")
+	}
+	catalog := &File{SchemaVersion: GrokHomeSchema, Entries: []Entry{{ID: grokID, Label: "linked grok", Provider: "cursor", Mode: "explicit_directory", Directory: home}}}
+	route := config.Agent{Adapter: "cursor", Provider: "cursor", Group: "grok", Account: grokID, Cursor: &config.Cursor{Transport: "acp", Workdir: "/example/project", Env: map[string]string{"GROK_HOME": link}}}
+	if got := CheckRoute(catalog, route); got.Check != RouteConsistent || got.Refused {
+		t.Fatalf("a GROK_HOME through a symlink to the entry's directory: %+v", got)
+	}
+	route.Cursor.Env["GROK_HOME"] = filepath.Join(real, "elsewhere")
+	if got := CheckRoute(catalog, route); got.Check != RouteDirectoryMismatch || !got.Refused {
+		t.Fatalf("another directory: %+v", got)
 	}
 }
