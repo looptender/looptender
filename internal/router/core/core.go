@@ -45,6 +45,13 @@ type Router struct {
 	st      route.State
 	pending map[string]route.Reason
 	counts  Counts
+	served  map[string]time.Time
+}
+
+type Reading struct {
+	Windows  []route.Window
+	ReadAt   time.Time
+	ServedAt time.Time
 }
 
 func New(cfg Config) *Router {
@@ -57,7 +64,7 @@ func New(cfg Config) *Router {
 	if cfg.Reuse <= 0 {
 		cfg.Reuse = time.Minute
 	}
-	r := &Router{cfg: cfg, pending: map[string]route.Reason{}, st: route.State{Pins: map[string]route.Pin{}}}
+	r := &Router{cfg: cfg, pending: map[string]route.Reason{}, served: map[string]time.Time{}, st: route.State{Pins: map[string]route.Pin{}}}
 	for _, id := range cfg.Order {
 		r.st.Order = append(r.st.Order, route.Subscription{ID: id})
 	}
@@ -96,6 +103,21 @@ func (r *Router) SetOrder(ids []string) {
 			delete(r.st.Pins, k)
 		}
 	}
+}
+
+func (r *Router) Readings() map[string]Reading {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make(map[string]Reading, len(r.st.Order))
+	for _, s := range r.st.Order {
+		x := Reading{ReadAt: s.ReadAt, ServedAt: r.served[s.ID]}
+		x.Windows = append(x.Windows, s.Windows...)
+		if len(x.Windows) == 0 && x.ServedAt.IsZero() {
+			continue
+		}
+		out[s.ID] = x
+	}
+	return out
 }
 
 func (r *Router) Order() []string {
@@ -222,6 +244,7 @@ func (r *Router) Report(o front.Outcome) {
 			why = route.Pinned
 		}
 		route.Served(&r.st, set, key, sub, why, now)
+		r.served[sub] = now
 	}
 	delete(r.pending, key)
 }
