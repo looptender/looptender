@@ -360,10 +360,18 @@ func TestLoopPlacementStatedObservedAndUnknownTable(t *testing.T) {
 			wantReason: "stale",
 		},
 		{
-			name:       "a recorded directory wins over the BB environment",
+			name:       "a recorded directory while BB settings now name none is unknown",
 			cat:        testCatalog(eA, eB, eDefault),
 			lo:         LoopObservation{Loop: "l17", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true}, Observed: mkRec(dirB, now.Add(-time.Hour))},
-			wantPlaced: "Beta",
+			wantPlaced: "",
+			wantBasis:  BasisUnknown,
+			wantReason: "bb_settings_differ",
+		},
+		{
+			name:       "a recorded default login while BB settings name no directory stands",
+			cat:        testCatalog(eA, eB, eDefault),
+			lo:         LoopObservation{Loop: "l32", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true}, Observed: mkUnset(now.Add(-time.Hour))},
+			wantPlaced: "Default",
 			wantBasis:  BasisObserved,
 		},
 		{

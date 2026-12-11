@@ -541,10 +541,10 @@ says what it shows, with how old it is:
     `CODEX_API_KEY` or `OPENAI_API_KEY` for a Codex thread, the loop reads "unknown",
     even with a record: a recorded directory does not win over a setting that chooses
     the login another way. BB shows names, not values.
-  - **A record of the default login yields to a directory setting.** When the record is
-    the default directory and BB's settings now name `CLAUDE_CONFIG_DIR` (or
-    `CODEX_HOME`), the loop reads "unknown": BB may have been given another directory
-    since the record. A record of another directory is kept.
+  - **A record that disagrees with BB's settings is unknown.** A record of the default
+    login while BB's settings now name `CLAUDE_CONFIG_DIR` (or `CODEX_HOME`), or a
+    record of a named directory while they name none, reads "unknown": BB's threads
+    may have moved since the record. A record that agrees with them stands.
   - **Settings that cannot be read make the account unknown.** A failed `bb` command,
     more than one machine, a thread on another machine, a plugin that can add
     variables of its own or cannot be read, or no reading yet all read "unknown".

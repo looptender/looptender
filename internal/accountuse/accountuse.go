@@ -370,7 +370,7 @@ func placeLoop[G comparable](lo LoopObservation, catalog accounts.File, groupByE
 	if pl.unknownReason != "" || pl.use.ObservedSource == SourceBBEnvironment || pl.entry == "" {
 		return pl
 	}
-	if bs.names(accounts.LoginDirectoryVariable(lo.ActiveProvider)) && isDefaultEntry(catalog, pl.entry, lo.ActiveProvider, lo.Home) {
+	if bs.names(accounts.LoginDirectoryVariable(lo.ActiveProvider)) == isDefaultEntry(catalog, pl.entry, lo.ActiveProvider, lo.Home) {
 		return loopPlacement[G]{unknownReason: "bb_settings_differ", observedAt: pl.observedAt, observedSource: pl.observedSource}
 	}
 	return pl
