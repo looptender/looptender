@@ -102,24 +102,24 @@ func startAccountUsageSchedulerWith(ctx context.Context, directory string, offli
 }
 
 var usageDefaultIdleText = map[string]string{
-	usageDefaultDeviceOff:      "Keep usage updated: off for this device",
-	usageDefaultAccountOff:     "Keep usage updated: off for this account",
-	usageDefaultUnsupported:    "Keep usage updated: no model-free usage read for this provider here",
+	usageDefaultDeviceOff:      "Poll usage: off for this device",
+	usageDefaultAccountOff:     "Poll usage: off for this account",
+	usageDefaultUnsupported:    "Poll usage: no model-free usage read for this provider here",
 	usageDefaultNeedsReview:    "Usage updates not running: this selection needs review",
 	usageDefaultUnverifiable:   "Usage updates not running: the selected program or directory could not be verified",
 	usageDefaultNoProgram:      "Usage updates not running: the selected program no longer exists. Select the current one with looptender accounts update; updates then start on their own",
 	accounts.StatusNotSignedIn: "Usage updates not running: not signed in",
 	accounts.StatusNotChecked:  "Usage updates not running: check this account once to turn them on",
 	accounts.StatusCheckFailed: "Usage updates not running: the last sign-in check failed",
-	usageDefaultOptIn:          "Keep usage updated: off · not on by default for this provider; turn it on here if you want it",
-	accounts.StatusUnsupported: "Keep usage updated: off · sign-in is not checked for this provider, so it is not on by default",
+	usageDefaultOptIn:          "Poll usage: off · not on by default for this provider; turn it on here if you want it",
+	accounts.StatusUnsupported: "Poll usage: off · sign-in is not checked for this provider, so it is not on by default",
 	usageDefaultStoppedReason:  "Usage updates stopped after failed reads",
-	usageDefaultNoReader:       "Keep usage updated: unavailable · this provider offers no structured usage or quota reading, free or paid, so nothing is read",
-	usageDefaultPaidOnly:       "Keep usage updated: off · on this platform the only usage reading for this provider is a probe, a small paid request, which is never made automatically",
+	usageDefaultNoReader:       "Poll usage: unavailable · this provider offers no structured usage or quota reading, free or paid, so nothing is read",
+	usageDefaultPaidOnly:       "Poll usage: off · on this platform the only usage reading for this provider is a probe, a small paid request, which is never made automatically",
 }
 
 var usageDefaultNoReaderText = map[string]string{
-	"cursor": "Keep usage updated: unavailable · Grok Build (formerly Cursor) offers no structured usage or quota reading, free or paid, so nothing is read",
+	"cursor": "Poll usage: unavailable · Grok Build (formerly Cursor) offers no structured usage or quota reading, free or paid, so nothing is read",
 }
 
 var usageDefaultPausedWhy = map[string]string{
@@ -146,11 +146,10 @@ func usageDefaultPausedHeals(reason string) bool {
 }
 
 func usageStoppedText(stop accounts.UsageStopped) string {
-	text := "Usage updates stopped after failed reads (" + stop.Reason + ")"
 	if usageReadCannotHeal(stop.Reason) {
-		return text + "; waiting will not change this. They start again when the selected program or its selection changes, or when you turn them on again here"
+		return "Usage updates stopped after failed reads. Waiting will not change this. They start again after a successful read, when the selected program or its selection changes, or when you turn them on again here."
 	}
-	return text + "; one more read is tried on its own six hours after the stop, or turn them on again here"
+	return "Usage updates stopped after failed reads. One more read is tried on its own six hours after the stop, or turn them on again here."
 }
 
 func attachAccountUsageUpdating(view *accounts.View, dir string, env []string, at time.Time) {
@@ -158,7 +157,7 @@ func attachAccountUsageUpdating(view *accounts.View, dir string, env []string, a
 	_, cands, _, refresh, defaultsOK := accountUsageDefaultCandidates(dir, env, at)
 	for i := range view.Cards {
 		c := &view.Cards[i]
-		status := &accounts.UsageUpdating{State: "off", Text: "Keep usage updated: off"}
+		status := &accounts.UsageUpdating{State: "off", Text: "Poll usage: off"}
 		c.UsageUpdating = status
 		if err != nil || !defaultsOK {
 			status.State = "unavailable"
@@ -183,7 +182,7 @@ func attachAccountUsageUpdating(view *accounts.View, dir string, env []string, a
 				grant, reason := usageDefaultGrant(refresh.Off, cands[c.ID])
 				if grant {
 					status.State = "default_pending"
-					status.Text = "Keep usage updated: on by default · starts while the menu or a non-offline panel/dock is running"
+					status.Text = "Poll usage: on by default · starts while the menu or a non-offline panel/dock is running"
 					break
 				}
 				status.Reason = reason
@@ -201,7 +200,7 @@ func attachAccountUsageUpdating(view *accounts.View, dir string, env []string, a
 				status.Reason = stopped.Reason
 				if usageDefaultRetryDue(stopped.Reason, stopped.At, at) {
 					status.State = "default_pending"
-					status.Text = "Keep usage updated: on by default · one more read after an earlier stop (" + stopped.Reason + "), while the menu or a non-offline panel/dock is running"
+					status.Text = "Poll usage: on by default · one more read after an earlier stop, while the menu or a non-offline panel/dock is running"
 					break
 				}
 				status.State = "stopped"
@@ -217,11 +216,11 @@ func attachAccountUsageUpdating(view *accounts.View, dir string, env []string, a
 			status.Text = "Usage updates paused: keep the menu or a non-offline panel/dock running"
 			if settings.SchedulerAt != nil && !settings.SchedulerAt.After(at) && at.Sub(*settings.SchedulerAt) <= time.Minute {
 				status.State = "enabled"
-				status.Text = "Keep usage updated: enabled · checks at least 5 minutes apart"
+				status.Text = "Poll usage: enabled · checks at least 5 minutes apart"
 				if byDefault {
-					status.Text = "Keep usage updated: on by default · checks about every 15 minutes"
+					status.Text = "Poll usage: on by default · checks about every 15 minutes"
 					if usageDefaultRetrying(refresh, p.ID, p.Grant) {
-						status.Text = "Keep usage updated: on by default · trying again after an earlier stop; one failed read stops it again"
+						status.Text = "Poll usage: on by default · trying again after an earlier stop; one failed read stops it again"
 					}
 				}
 				if p.Failures > 0 {
@@ -241,7 +240,7 @@ func attachAccountUsageUpdating(view *accounts.View, dir string, env []string, a
 		grant, reason := usageDefaultGrant(refresh.Off, cands[c.ID])
 		if grant {
 			status.State = "default_pending"
-			status.Text = "Keep usage updated: on by default · starts while the menu or a non-offline panel/dock is running"
+			status.Text = "Poll usage: on by default · starts while the menu or a non-offline panel/dock is running"
 			continue
 		}
 		status.Reason = reason

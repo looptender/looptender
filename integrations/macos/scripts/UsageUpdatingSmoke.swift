@@ -25,12 +25,12 @@ import Foundation
                   (!["waiting", "paused"].contains(state) || row.detail.contains("updates paused")),
                   (state != "backoff" || row.detail.contains("fetch failed")) else { fatalError("Scheduler evidence hid saved time or introduced authority") }
         }
-        let pending = try Contract.panelList(payload(["state": "off", "text": "Keep usage updated: off", "nextAttemptAt": "2030-03-04T14:00:00Z"]), exit: 0)
+        let pending = try Contract.panelList(payload(["state": "off", "text": "Poll usage: off", "nextAttemptAt": "2030-03-04T14:00:00Z"]), exit: 0)
         let account = pending.accountQuotas!.accounts[0]
         let first = MenuBuilder.quotaAccountRow(account, now: fixtureNow)
         let later = MenuBuilder.quotaAccountRow(account, now: fixtureNow.addingTimeInterval(7200))
         let windowIndex = first.submenu.firstIndex { $0.semanticID?.hasPrefix("quota-window:") == true }!
-        for prefix in ["Keep usage updated: off", "Last successful fetch", "Refresh failed"] {
+        for prefix in ["Poll usage: off", "Last successful fetch", "Refresh failed"] {
             precondition(first.submenu.firstIndex { $0.accessibilityLabel.hasPrefix(prefix) }! < windowIndex)
         }
         precondition(first.submenu.contains { $0.title == "Next eligible fetch in 2 h" })

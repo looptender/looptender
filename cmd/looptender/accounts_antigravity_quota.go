@@ -7,4 +7,5 @@ var (
 	errAntigravityUnverifiedCLI    = accounts.ErrAntigravityUnverifiedCLI
 	accountAntigravityQuotaRead    = accounts.ReadAntigravityUsage
 	accountAntigravityQuotaParse   = accounts.ParseAntigravityUsage
+	accountAntigravityPreflights   = accounts.AntigravityPreflights
 )
