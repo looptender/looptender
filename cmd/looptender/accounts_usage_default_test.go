@@ -470,24 +470,26 @@ func TestUsageDefaultSwitches(t *testing.T) {
 	dir, e := signedInFixture(t, "codex")
 	w := startUsageWorker(t, dir, at)
 	waitUsage(t, func() bool { p, _ := accounts.LoadUsagePolling(dir); return len(p.Entries) == 1 })
+	w.advance(0)
+	early := w.calls.Load()
 	if err := setAccountUsageDeviceOff(dir, true); err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {
 		w.advance(accountUsageDefaultCadence + accountUsageDefaultJitter)
 	}
-	if p, r := usageRecords(t, dir); len(p.Entries) != 0 || len(r.Granted) != 0 || !r.Off || w.calls.Load() != 0 {
+	if p, r := usageRecords(t, dir); len(p.Entries) != 0 || len(r.Granted) != 0 || !r.Off || w.calls.Load() != early {
 		t.Fatalf("device off: %+v %+v calls %d", p.Entries, r, w.calls.Load())
 	}
 	if err := setAccountUsagePolling(dir, e.ID, true, nil, os.Environ(), w.now); err != nil {
 		t.Fatal(err)
 	}
 	w.advance(time.Second)
-	waitUsage(t, func() bool { return w.calls.Load() == 1 })
+	waitUsage(t, func() bool { return w.calls.Load() == early+1 })
 	w.advance(accountUsageCadence + time.Second)
-	waitUsage(t, func() bool { return w.calls.Load() == 2 })
-	waitUsage(t, func() bool { _, r := usageRecords(t, dir); return len(r.Reads) == 2 })
-	if _, r := usageRecords(t, dir); r.Reads[0].Default || r.Reads[1].Default || len(r.Granted) != 0 {
+	waitUsage(t, func() bool { return w.calls.Load() == early+2 })
+	waitUsage(t, func() bool { _, r := usageRecords(t, dir); return len(r.Reads) == int(early)+2 })
+	if _, r := usageRecords(t, dir); r.Reads[early].Default || r.Reads[early+1].Default || len(r.Granted) != 0 {
 		t.Fatalf("a person's grant recorded as default: %+v", r)
 	}
 	if err := setAccountUsagePolling(dir, e.ID, false, nil, os.Environ(), w.now); err != nil {

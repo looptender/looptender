@@ -96,3 +96,36 @@ func TestAntigravitySchemaIncludesPrimaryAndForbidsFallback(t *testing.T) {
 		t.Fatalf("fallbacks.schema.json antigravity=%v, want false", props["antigravity"])
 	}
 }
+
+func TestAntigravityModelAndEffort(t *testing.T) {
+	for name, tc := range map[string]struct {
+		model, effort, want string
+	}{
+		"gemini model":         {"gemini-4-carbon", "medium", ""},
+		"third-party sonnet":   {"claude-sonnet-5-5", "", ""},
+		"opus refused":         {"claude-opus-5-5", "", "Opus is not used on Antigravity"},
+		"opus in any spelling": {"claude-opus", "low", "Opus is not used on Antigravity"},
+		"display name":         {"Gemini 4 Carbon", "", "antigravity.model must be"},
+		"effort with spaces":   {"", "very high", "antigravity.effort must be"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := Agent{Adapter: "antigravity", Antigravity: &Antigravity{Workdir: "/example/project", Model: tc.model, Effort: tc.effort}}
+			errs := a.validate("loop.")
+			got := ""
+			for _, e := range errs {
+				got += e.Error() + "\n"
+			}
+			if (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) {
+				t.Fatalf("got %q want %q", got, tc.want)
+			}
+			if tc.want == "" && (a.Model() != tc.model || a.Effort() != tc.effort) {
+				t.Fatalf("model %q effort %q", a.Model(), a.Effort())
+			}
+		})
+	}
+	for model, family := range map[string]string{"gemini-4-neon": "gemini", "gemini-pro-orchestrator": "gemini", "claude-sonnet-5-5": "3p", "gpt-example": "3p", "example-model": "", "": ""} {
+		if got := AntigravityModelFamily(model); got != family {
+			t.Fatalf("%s: %q", model, got)
+		}
+	}
+}

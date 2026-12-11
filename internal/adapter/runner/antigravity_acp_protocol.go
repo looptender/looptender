@@ -8,6 +8,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/looptender/looptender/internal/config"
 )
 
 const (
@@ -15,13 +17,24 @@ const (
 	antigravityACPPermissionLimit  = 64
 	antigravityACPReadyUpdateLimit = 256
 	antigravityACPCancelFrameLimit = 1024
+	antigravityACPConfigLimit      = 64
 )
+
+type AntigravityACPSettings struct {
+	Model  string
+	Effort string
+}
 
 type AntigravityACPOutcome struct {
 	SessionID    string
 	NeedsUser    bool
 	TurnReturned bool
 	Failed       bool
+	Refused      bool
+	Model        string
+	ModelBlocked bool
+	PromptError  bool
+	ErrorCode    int
 }
 
 type AntigravityACPGate struct {
@@ -31,13 +44,40 @@ type AntigravityACPGate struct {
 	readyUpdates int
 	cancelFrames int
 	permissions  map[string]bool
+	pending      [][2]string
+	model        string
+	wantModel    string
 }
 
 func NewAntigravityACPGate(saved string) (*AntigravityACPGate, error) {
+	return NewAntigravityACPGateWith(saved, AntigravityACPSettings{})
+}
+
+func NewAntigravityACPGateWith(saved string, want AntigravityACPSettings) (*AntigravityACPGate, error) {
 	if saved != "" && !acpIdentifier(saved) {
 		return nil, errors.New("acp: invalid saved session identity")
 	}
-	return &AntigravityACPGate{phase: "new", saved: saved, permissions: map[string]bool{}}, nil
+	if err := want.check(); err != nil {
+		return nil, err
+	}
+	g := &AntigravityACPGate{phase: "new", saved: saved, permissions: map[string]bool{}, wantModel: want.Model}
+	if want.Model != "" {
+		g.pending = append(g.pending, [2]string{"model", want.Model})
+	}
+	if want.Effort != "" {
+		g.pending = append(g.pending, [2]string{"thought_level", want.Effort})
+	}
+	return g, nil
+}
+
+func (s AntigravityACPSettings) check() error {
+	if (s.Model != "" && !config.ValidAntigravityOption(s.Model)) || (s.Effort != "" && !config.ValidAntigravityOption(s.Effort)) {
+		return errors.New("acp: invalid model or effort setting")
+	}
+	if config.AntigravityOpusModel(s.Model) {
+		return errors.New("acp: " + config.AntigravityOpusRefusal)
+	}
+	return nil
 }
 
 func (g *AntigravityACPGate) fail() error {
@@ -95,6 +135,106 @@ func acpOpenSessionFrame(saved, cwd string) ([]byte, error) {
 	return acpRequest("keepgoing-open", method, params)
 }
 
+func (g *AntigravityACPGate) Configure() ([]byte, error) {
+	if g.phase != "configuring" || len(g.pending) == 0 {
+		return nil, g.fail()
+	}
+	option := g.pending[0]
+	b, err := acpRequest("keepgoing-config", "session/set_config_option", map[string]string{
+		"sessionId": g.out.SessionID, "configId": option[0], "value": option[1],
+	})
+	if err != nil {
+		return nil, g.fail()
+	}
+	g.phase = "setting"
+	return b, nil
+}
+
+func (g *AntigravityACPGate) settle(options map[string]string) error {
+	kept := g.pending[:0]
+	for _, option := range g.pending {
+		if options[option[0]] != option[1] {
+			kept = append(kept, option)
+		}
+	}
+	g.pending = kept
+	if len(g.pending) > 0 {
+		g.phase = "configuring"
+		return nil
+	}
+	if !config.ValidAntigravityOption(g.model) || (g.wantModel != "" && g.model != g.wantModel) {
+		return g.fail()
+	}
+	g.out.Model = g.model
+	if config.AntigravityOpusModel(g.model) {
+		err := g.fail()
+		g.out.ModelBlocked = true
+		return err
+	}
+	g.phase = "ready"
+	return nil
+}
+
+func (g *AntigravityACPGate) modelUpdate(update map[string]json.RawMessage) error {
+	options, ok := acpConfigOptions(update)
+	if !ok {
+		return g.fail()
+	}
+	model, reported := options["model"]
+	if !reported || model == g.model {
+		return nil
+	}
+	if g.out.Model == "" && g.phase != "ready" && g.phase != "prompting" && g.phase != "cancelling" {
+		g.model = model
+		return nil
+	}
+	err := g.fail()
+	if config.AntigravityOpusModel(model) {
+		g.out.ModelBlocked = true
+	}
+	return err
+}
+
+func acpErrorCode(raw json.RawMessage) (bool, int) {
+	fields, err := cursorObject(raw)
+	if err != nil {
+		return false, 0
+	}
+	code, err := strconv.ParseInt(string(fields["code"]), 10, 32)
+	if err != nil {
+		return false, 0
+	}
+	return true, int(code)
+}
+
+func acpConfigOptions(payload map[string]json.RawMessage) (map[string]string, bool) {
+	out := map[string]string{}
+	raw, ok := payload["configOptions"]
+	if !ok {
+		return out, true
+	}
+	var options []json.RawMessage
+	if json.Unmarshal(raw, &options) != nil || len(options) > antigravityACPConfigLimit {
+		return nil, false
+	}
+	for _, rawOption := range options {
+		option, err := cursorObject(rawOption)
+		var id, value string
+		if err != nil || !acpString(option, "id", &id) || !acpIdentifier(id) {
+			return nil, false
+		}
+		if _, seen := out[id]; seen {
+			return nil, false
+		}
+		if acpString(option, "currentValue", &value) && config.ValidAntigravityOption(value) {
+			out[id] = value
+		} else {
+			out[id] = ""
+		}
+	}
+	return out, true
+}
+
 func (g *AntigravityACPGate) Prompt(text string) ([]byte, error) {
 	if g.phase != "ready" {
 		return nil, g.fail()
@@ -148,8 +288,14 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 	if json.Unmarshal(id, &request) != nil {
 		return nil, g.fail()
 	}
-	want := map[string]string{"initializing": "keepgoing-init", "opening": "keepgoing-open", "prompting": "keepgoing-prompt", "cancelling": "keepgoing-prompt"}[g.phase]
-	if want == "" || request != want || rpcError {
+	want := map[string]string{"initializing": "keepgoing-init", "opening": "keepgoing-open", "setting": "keepgoing-config", "prompting": "keepgoing-prompt", "cancelling": "keepgoing-prompt"}[g.phase]
+	if want == "" || request != want {
+		return nil, g.fail()
+	}
+	if rpcError {
+		if g.phase == "prompting" && len(g.permissions) == 0 {
+			g.out.PromptError, g.out.ErrorCode = acpErrorCode(fields["error"])
+		}
 		return nil, g.fail()
 	}
 	payload, err := cursorObject(fields["result"])
@@ -183,7 +329,25 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 		} else if _, ok := payload["sessionId"]; ok && !acpStringEquals(payload, "sessionId", session) {
 			return nil, g.fail()
 		}
-		g.out.SessionID, g.phase = session, "ready"
+		options, ok := acpConfigOptions(payload)
+		if !ok {
+			return nil, g.fail()
+		}
+		g.out.SessionID, g.model = session, options["model"]
+		if err := g.settle(options); err != nil {
+			return nil, err
+		}
+	case "setting":
+		options, ok := acpConfigOptions(payload)
+		if !ok || len(g.pending) == 0 || options[g.pending[0][0]] != g.pending[0][1] {
+			return nil, g.fail()
+		}
+		if v, reported := options["model"]; reported {
+			g.model = v
+		}
+		if err := g.settle(options); err != nil {
+			return nil, err
+		}
 	case "prompting", "cancelling":
 		var reason string
 		if !acpString(payload, "stopReason", &reason) {
@@ -192,6 +356,7 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 		switch reason {
 		case "end_turn", "max_tokens", "max_turn_requests", "refusal", "cancelled":
 			g.out.TurnReturned = reason == "end_turn" && !g.out.NeedsUser
+			g.out.Refused = reason == "refusal"
 			g.phase = "done"
 		default:
 			return nil, g.fail()
@@ -202,7 +367,8 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 
 func (g *AntigravityACPGate) receiveMethod(fields map[string]json.RawMessage, id json.RawMessage, hasID bool) ([][]byte, error) {
 	var method string
-	if !acpString(fields, "method", &method) || (g.phase != "ready" && g.phase != "prompting" && g.phase != "cancelling") {
+	setup := g.phase == "ready" || g.phase == "configuring" || g.phase == "setting"
+	if !acpString(fields, "method", &method) || (!setup && g.phase != "prompting" && g.phase != "cancelling") {
 		return nil, g.fail()
 	}
 	params, err := cursorObject(fields["params"])
@@ -214,7 +380,7 @@ func (g *AntigravityACPGate) receiveMethod(fields map[string]json.RawMessage, id
 		if hasID {
 			return nil, g.fail()
 		}
-		if g.phase == "ready" {
+		if setup {
 			if g.readyUpdates >= antigravityACPReadyUpdateLimit {
 				return nil, g.fail()
 			}
@@ -227,6 +393,9 @@ func (g *AntigravityACPGate) receiveMethod(fields map[string]json.RawMessage, id
 		var kind string
 		if !acpString(update, "sessionUpdate", &kind) {
 			return nil, g.fail()
+		}
+		if kind == "config_option_update" {
+			return nil, g.modelUpdate(update)
 		}
 		switch kind {
 		case "user_message_chunk", "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan", "available_commands_update", "current_mode_update", "config_option_update", "session_info_update", "usage_update":
