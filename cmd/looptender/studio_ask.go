@@ -93,7 +93,7 @@ func (a *studioAsk) account(id string) (ask.Account, error) {
 	if e == nil {
 		return ask.Account{}, errors.New("no such account")
 	}
-	return ask.Account{ID: e.ID, Label: e.Label, Provider: e.Provider, Executable: e.CLI, Env: accounts.ExecutionEnvironment(*e, os.Environ())}, nil
+	return studioAskAccount(*e, os.Environ()), nil
 }
 
 type studioAskInfo struct {

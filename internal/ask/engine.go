@@ -62,6 +62,7 @@ type EngineResult struct {
 	Usage         TurnUsage
 	LimitResetsAt *time.Time
 	ErrorClass    string
+	NotStarted    bool
 }
 
 type Engine interface {

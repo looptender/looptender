@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -68,11 +69,11 @@ func ClaudeArgv(t EngineTurn, mcpConfigPath string) []string {
 func (c Claude) Run(ctx context.Context, t EngineTurn) EngineResult {
 	cfg, err := ClaudeMCPConfig(t.Tools)
 	if err != nil {
-		return EngineResult{Outcome: Unknown, ErrorClass: "config"}
+		return EngineResult{Outcome: Unknown, ErrorClass: "config", NotStarted: true}
 	}
 	cfgPath := filepath.Join(t.Workdir, "mcp.json")
 	if err := os.WriteFile(cfgPath, cfg, 0o600); err != nil {
-		return EngineResult{Outcome: Unknown, ErrorClass: "config"}
+		return EngineResult{Outcome: Unknown, ErrorClass: "config", NotStarted: true}
 	}
 	defer os.Remove(cfgPath)
 	timeout := t.Timeout
@@ -89,10 +90,14 @@ func (c Claude) Run(ctx context.Context, t EngineTurn) EngineResult {
 	cmd.WaitDelay = 2 * time.Second
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return EngineResult{Outcome: Unknown, ErrorClass: "start"}
+		return EngineResult{Outcome: Unknown, ErrorClass: "start", NotStarted: true}
 	}
 	if err := cmd.Start(); err != nil {
-		return EngineResult{Outcome: Unavailable, ErrorClass: "start"}
+		class := "start"
+		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
+			class = "program"
+		}
+		return EngineResult{Outcome: Unavailable, ErrorClass: class, NotStarted: true}
 	}
 	var (
 		all      bytes.Buffer
