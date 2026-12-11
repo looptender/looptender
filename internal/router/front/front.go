@@ -544,7 +544,7 @@ func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			resp.Body, o.Event = answer, RetryExhausted
 			break
 		}
-		borrowed.ErrorType, borrowed.Event = refusal(other, next), ""
+		borrowed.ErrorType = refusal(other, next)
 		classify(p, other, &borrowed)
 		if refused(other.StatusCode) {
 			f.report(tg, borrowed, next, other, "")
