@@ -83,6 +83,7 @@ type BBSettings struct {
 	Names    []string
 	Folder   string
 	Setting  string
+	Unread   string
 }
 
 func (b *BBSettings) names(names ...string) bool {
@@ -95,6 +96,12 @@ func (b *BBSettings) names(names ...string) bool {
 	}
 	return false
 }
+
+const (
+	ReasonBBSettingsUnverified = "bb_settings_unverified"
+	ReasonBBReadPending        = "read_pending"
+	ReasonBBUnreachable        = "bb_unreachable"
+)
 
 type AccountRef struct {
 	Handle string `json:"handle"`
@@ -363,7 +370,10 @@ func placeLoop[G comparable](lo LoopObservation, catalog accounts.File, groupByE
 	}
 	bs := lo.BBSettings
 	if !bs.Readable {
-		return loopPlacement[G]{unknownReason: "bb_settings_unverified"}
+		if bs.Unread != "" {
+			return loopPlacement[G]{unknownReason: bs.Unread}
+		}
+		return loopPlacement[G]{unknownReason: ReasonBBSettingsUnverified}
 	}
 	if accounts.LoginSelector(lo.ActiveProvider, bs.Names) != "" {
 		return loopPlacement[G]{unknownReason: "bb_login_variable"}

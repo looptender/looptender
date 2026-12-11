@@ -426,6 +426,27 @@ func TestLoopPlacementStatedObservedAndUnknownTable(t *testing.T) {
 			wantReason: "bb_settings_unverified",
 		},
 		{
+			name:       "BB that could not be run says so",
+			cat:        testCatalog(eA, eB, eDefault),
+			lo:         LoopObservation{Loop: "l22b", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Unread: ReasonBBUnreachable}, Observed: mkRec(dirB, now.Add(-time.Hour))},
+			wantBasis:  BasisUnknown,
+			wantReason: "bb_unreachable",
+		},
+		{
+			name:       "a BB read still running says so",
+			cat:        testCatalog(eA, eB, eDefault),
+			lo:         LoopObservation{Loop: "l22c", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Unread: ReasonBBReadPending}},
+			wantBasis:  BasisUnknown,
+			wantReason: "read_pending",
+		},
+		{
+			name:       "a reason never places a readable thread elsewhere",
+			cat:        catCodex,
+			lo:         LoopObservation{Loop: "l22d", ActiveProvider: "codex", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true, Unread: ReasonBBReadPending}},
+			wantPlaced: "Codex Default",
+			wantBasis:  BasisObserved,
+		},
+		{
 			name:       "a recorded default login is unknown when BB settings name a directory",
 			cat:        catDefault,
 			lo:         LoopObservation{Loop: "l23", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true, Names: []string{"CLAUDE_CONFIG_DIR"}}, Observed: mkUnset(now.Add(-time.Hour))},
