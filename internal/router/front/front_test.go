@@ -1277,6 +1277,33 @@ func TestBorrowedRefusalIsTyped(t *testing.T) {
 
 var unifiedRejected = map[string]string{"Anthropic-Ratelimit-Unified-Status": "rejected"}
 
+var unifiedAllowed = map[string]string{
+	"Anthropic-Ratelimit-Unified-Status":              "allowed",
+	"Anthropic-Ratelimit-Unified-5h-Status":           "allowed",
+	"Anthropic-Ratelimit-Unified-5h-Utilization":      "0.12",
+	"Anthropic-Ratelimit-Unified-7d-Utilization":      "0.40",
+	"Anthropic-Ratelimit-Unified-Overage-Status":      "rejected",
+	"Anthropic-Ratelimit-Unified-Fallback-Percentage": "0.5",
+}
+
+var windowRejected = map[string]string{
+	"Anthropic-Ratelimit-Unified-Status":         "allowed",
+	"Anthropic-Ratelimit-Unified-5h-Status":      "rejected",
+	"Anthropic-Ratelimit-Unified-5h-Utilization": "1.0",
+}
+
+func TestLendersRateLimitThatIsNotAUsageLimitHoldsNothing(t *testing.T) {
+	g := start(t, nil)
+	g.router.set(always(to("spare", spareLogin)))
+	g.up.Script(spareLogin, standin.Step{Status: 429, Header: unifiedAllowed, Body: `{"type":"error","error":{"type":"rate_limit_error"}}`})
+	g.ok(call{})
+	for range 2 {
+		if o := g.router.outcome(t); o.Subscription == "spare" && (o.Status != 429 || o.Event != front.NotALimit) {
+			t.Fatalf("a lender's 429 with an allowed status was reported as %+v", o)
+		}
+	}
+}
+
 func TestOnlyAClassifiedLimitIsALimitOnEveryPath(t *testing.T) {
 	for _, c := range []struct {
 		name    string
@@ -1286,7 +1313,9 @@ func TestOnlyAClassifiedLimitIsALimitOnEveryPath(t *testing.T) {
 		other   standin.Step
 	}{
 		{"claude routed", front.ClaudeCode(), call{}, standin.Step{Status: 429, Header: unifiedRejected}, standin.Step{Status: 429, Body: `{"type":"error","error":{"type":"rate_limit_error"}}`}},
+		{"claude routed, allowed", front.ClaudeCode(), call{}, standin.Step{Status: 429, Header: windowRejected}, standin.Step{Status: 429, Header: unifiedAllowed, Body: `{"type":"error","error":{"type":"rate_limit_error"}}`}},
 		{"claude pass-through", front.ClaudeCode(), call{method: http.MethodGet, path: "/v1/models"}, standin.Step{Status: 429, Header: unifiedRejected}, standin.Step{Status: 429}},
+		{"claude pass-through, allowed", front.ClaudeCode(), call{method: http.MethodGet, path: "/v1/models"}, standin.Step{Status: 429, Header: windowRejected}, standin.Step{Status: 429, Header: unifiedAllowed}},
 		{"codex pass-through", front.Codex(), call{method: http.MethodGet, path: "/models", header: codexHeaders}, standin.Step{Status: 429, Body: `{"error":{"type":"usage_limit_reached"}}`}, standin.Step{Status: 429, Body: `{"error":{"type":"rate_limit_exceeded"}}`}},
 		{"codex other path", front.Codex(), call{path: "/memories/trace_summarize", body: codexBody, header: codexHeaders}, standin.Step{Status: 429, Body: `{"error":{"type":"usage_limit_reached"}}`}, standin.Step{Status: 429}},
 	} {
