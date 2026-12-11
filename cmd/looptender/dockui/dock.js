@@ -2185,10 +2185,13 @@
           var firstW = rowsQ.filter(function (w) { return typeof w.usedPercent === "number"; })[0];
           var qsAtMs = Date.parse(accountQuotaRetrievedAt(qs));
           var isOlder = qs.freshness === "stale" || !isFinite(qsAtMs) || qsAtMs > nowMs || (nowMs - qsAtMs) > 1800000;
-          var freshStr = (qs.provenance || qs.retrievedAt)
+          var fromRouter = qs.source === "router:response_headers";
+          var freshStr = fromRouter
+            ? (isOlder ? "From an older live response via the account router" : "From a live response via the account router")
+            : (qs.provenance || qs.retrievedAt)
             ? (isOlder ? "Retrieved (older \u00B7 provider freshness unknown)" : "Retrieved (provider freshness unknown)")
             : (isOlder ? "Older local read (provider freshness unknown)" : "Local read (provider freshness unknown)");
-          var readWord = (qs.provenance || qs.retrievedAt) ? "retrieved" : "read";
+          var readWord = fromRouter ? "seen in a response" : (qs.provenance || qs.retrievedAt) ? "retrieved" : "read";
           var ageWord = isFinite(qsAtMs) && qsAtMs <= nowMs ? readWord + " " + span((nowMs - qsAtMs) / 1000) + " ago" : readWord + ", time unknown";
           cardBtn.appendChild(metaLine(allEnded ? "Window ended \u00B7 current unknown \u00B7 " + ageWord : (firstW ? pct(firstW.usedPercent) + " used \u00B7 " : "") + ageWord, freshStr + (allEnded ? " \u00B7 Window ended \u00B7 current unknown" : firstW ? " \u00B7 " + pct(firstW.usedPercent) + " used" : "")));
           if (!allEnded && firstW) {
@@ -4244,6 +4247,8 @@
       legacyAt = parseRFC3339(s.retrievedAt);
     } else if (c.provider === "antigravity" && s.source === "agy:/usage" && hasRet && !hasObs && s.freshness === "provider_unknown") {
       legacyAt = parseRFC3339(s.retrievedAt);
+    } else if (c.provider === "claude-code" && s.source === "router:response_headers" && hasObs && !hasRet && (s.freshness === "fresh" || s.freshness === "stale")) {
+      legacyAt = parseRFC3339(s.observedAt);
     }
     if (!legacyAt) return null;
     if (hasOwn.call(s, "provenance")) {
@@ -4284,6 +4289,7 @@
     var age = span(seconds) + " ago";
     if (mode === "checked") return "Last checked " + age + (seconds >= 300 ? " · Older check" : "") + (checkAgain || seconds > 86400 ? " · check again to confirm" : "");
     if (mode === "retrieved") return "Retrieved " + age + (stale || seconds > 1800 ? " · Older reading" : "") + " · Provider freshness unknown";
+    if (mode === "response") return "From a live response " + age + (stale || seconds > 1800 ? " · Older reading" : "") + " · via the account router";
     return "Local read " + age + (stale || seconds > 1800 ? " · Older reading" : " · Saved snapshot") + " · Provider freshness unknown";
   }
   function accountWindowEnded(at, ended, now) {
@@ -4318,7 +4324,7 @@
   }
   function accountQuotaStamp(saved, compact) {
     var at = accountQuotaRetrievedAt(saved);
-    var mode = (saved && (saved.provenance || saved.retrievedAt)) ? "retrieved" : "quota";
+    var mode = saved && saved.source === "router:response_headers" ? "response" : (saved && (saved.provenance || saved.retrievedAt)) ? "retrieved" : "quota";
     var stamp = accountClock(compact ? "span" : "p", "quota-stamp", mode, at);
     stamp.dataset.stale = saved && saved.freshness === "stale" ? "true" : "false";
     return stamp;

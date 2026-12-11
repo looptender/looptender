@@ -1605,7 +1605,8 @@ jitter so accounts do not start together. An account in use is read about every
 5 minutes, plus up to a minute of jitter: in use means a running loop uses it (a
 registered loop that is enabled and not paused, stopped, held, completed or archived,
 whose route names that account or was last observed on it, including other entries
-signed in to the same login). Which accounts are in use is worked out again at most
+signed in to the same login), or the [account router](design/router.md) answered a
+request on it in the last 10 minutes. Which accounts are in use is worked out again at most
 once a minute by the process that reads. An account that becomes in use is read within
 5 minutes of its last read; one that stops being in use has one more read at the
 5-minute spacing and then returns to 15. A failed read keeps the backoff below whether
@@ -1644,6 +1645,30 @@ empty reset time once its window is untouched did this), and after looptender is
 the next read must be allowed to show it works. Provider text is discarded by the readers, so a provider's refusal cannot be
 told from another failed status read; that is why the rule is a budget, and why no
 failure of any kind is retried without a bound.
+
+**Readings from the account router.** While the account router is on, it sees the
+rate-limit headers on every Claude answer it passes on (`anthropic-ratelimit-unified-5h-*`
+and `-7d-*`). It keeps the latest per subscription in memory and gives it, with the
+time of the answer, in its local status. The panel or dock asks the router for that
+status at most every 15 seconds, with a half-second limit, and only when the router is
+turned on. Each window keeps the time of the answer that carried it: an answer without a
+window's header leaves that window at its earlier time. A header window is used only when
+it is newer than the last usage read; when at least one is, the Accounts card shows those
+windows in place of the usage read: source `router:response_headers`, labelled "From a
+live response … via the account router". Its observation time is that of the oldest
+window shown, never the newest answer's ("fresh" for 30 minutes, then "stale"). A header
+window older than the usage read never replaces it, as in the router's own routing. The headers
+carry only the 5-hour and 7-day windows, so while a header reading is shown, other
+windows from the last usage read (for example a model-specific 7-day window) are not
+shown, and the reading is marked partial. A usage read that is newer again takes
+its place back. A header reading is used only when the last usage read has not refused (it was never
+read, or the last read timed out, was cancelled or got no status); a refused read
+(`unverified_cli`, `isolation_unavailable`, `quota_unavailable`, an unknown bucket or reply)
+stays on the card with its reason. It is never used for an account whose selection needs
+review or whose context changed, never for a provider other than Claude Code, and never
+saved: it is gone when the router stops. Nothing is read with a token for this. The
+headers come from answers the person's own sessions asked for. The macOS menu keeps
+showing the last usage read, because its build accepts only the usage readers' sources.
 
 **Who runs it, and when it stops.** The same owners as below: the macOS menu's leased
 child, and a non-offline panel or dock process. Nothing is installed or left running for

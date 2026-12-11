@@ -66,7 +66,7 @@ func panelQuotaSummary(r dockReport) *panelQuotaList {
 		if q == nil {
 			q = &accounts.QuotaView{State: "unavailable", Reason: "unsupported_provider", Freshness: "unavailable"}
 		}
-		out.Accounts = append(out.Accounts, panelQuotaAccount{UsageUpdating: menuUsageUpdating(c.UsageUpdating), ID: c.Handle, Label: clip(c.Label, 120), Provider: c.Provider, Summary: accounts.SummarizeQuota(*q, r.ReadAt)})
+		out.Accounts = append(out.Accounts, panelQuotaAccount{UsageUpdating: menuUsageUpdating(c.UsageUpdating), ID: c.Handle, Label: clip(c.Label, 120), Provider: c.Provider, Summary: accounts.SummarizeQuota(q.Polled(), r.ReadAt)})
 	}
 	return out
 }

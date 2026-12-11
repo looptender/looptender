@@ -69,6 +69,7 @@ func (h *routerHandler) Status() channel.Status {
 		byID[e.ID] = e
 	}
 	h.mu.Unlock()
+	readings := h.Router.Readings()
 	for _, id := range h.Router.Order() {
 		s, ok := states[id]
 		if !ok {
@@ -79,7 +80,16 @@ func (h *routerHandler) Status() channel.Status {
 		if e.Mode == "explicit_directory" {
 			dir = e.Directory
 		}
-		st.Subscriptions = append(st.Subscriptions, channel.SubscriptionStatus{ID: id, Label: e.Label, Dir: dir, Login: s.State, At: s.At, Until: s.Until, Person: s.Person})
+		sub := channel.SubscriptionStatus{ID: id, Label: e.Label, Dir: dir, Login: s.State, At: s.At, Until: s.Until, Person: s.Person}
+		if r, ok := readings[id]; ok {
+			sub.ReadAt, sub.ServedAt = r.ReadAt, r.ServedAt
+			for _, w := range r.Windows {
+				if w.Model == "" {
+					sub.Windows = append(sub.Windows, channel.Window{Name: w.Name, UsedPercent: w.UsedPercent, ResetsAt: w.ResetsAt, At: w.At})
+				}
+			}
+		}
+		st.Subscriptions = append(st.Subscriptions, sub)
 	}
 	if h.pointer != nil {
 		if ps, ok := h.pointer.load(); ok {
