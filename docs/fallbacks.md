@@ -178,7 +178,7 @@ A BB candidate may name the same thread as the primary with a different `model`.
 
 In v0.2.0 a BB candidate may instead set `bb: {new_thread: true, ...}` and name no thread. See [hand off to a new conversation](#hand-off-to-a-new-conversation).
 
-In unreleased source a candidate may be an Antigravity session. It must name its model, which decides which quota windows count, and it is written by hand:
+In unreleased source a candidate may be an Antigravity session. It must name a model of a known family (`gemini-`, `claude-` or `gpt-`), which decides which quota windows count, must use the `antigravity` probe, and is written by hand:
 
 ```yaml
 candidates:
