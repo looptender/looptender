@@ -348,7 +348,7 @@ func TestLimitBeforeFirstByteIsRetriedOnce(t *testing.T) {
 
 func TestLimitOnOwnLoginAsksTheRouter(t *testing.T) {
 	g := start(t, nil)
-	g.up.Script(ownLogin, standin.Step{Status: 429, Body: `{"own":"limit"}`})
+	g.up.Script(ownLogin, standin.Step{Status: 429, Header: unifiedRejected, Body: `{"own":"limit"}`})
 	g.router.set(func(_ context.Context, a front.Ask) (front.Decision, error) {
 		if a.Retry && a.ExcludeOwn {
 			return to("spare", spareLogin), nil
@@ -363,8 +363,8 @@ func TestLimitOnOwnLoginAsksTheRouter(t *testing.T) {
 
 func TestNoRoomPassesTheProvidersAnswer(t *testing.T) {
 	g := start(t, nil)
-	g.up.Script(ownLogin, standin.Step{Status: 429, Header: map[string]string{"Retry-After": "7"}, Body: `{"own":"limit"}`})
-	g.up.Script(spareLogin, standin.Step{Status: 429, Body: `{"spare":"limit"}`})
+	g.up.Script(ownLogin, standin.Step{Status: 429, Header: map[string]string{"Retry-After": "7", "Anthropic-Ratelimit-Unified-Status": "rejected"}, Body: `{"own":"limit"}`})
+	g.up.Script(spareLogin, standin.Step{Status: 429, Header: unifiedRejected, Body: `{"spare":"limit"}`})
 
 	resp, body, _ := g.do(call{})
 	if resp.StatusCode != 429 || body != `{"own":"limit"}` || resp.Header.Get("Retry-After") != "7" || g.up.Served(ownLogin) != 1 {
@@ -1219,5 +1219,50 @@ func TestBorrowedRefusalIsTyped(t *testing.T) {
 		if o := g.router.outcome(t); o.Subscription == "spare" && (o.Status != 401 || o.ErrorType != "") {
 			t.Fatalf("an error type that is not a plain word was reported: %+v", o)
 		}
+	}
+}
+
+var unifiedRejected = map[string]string{"Anthropic-Ratelimit-Unified-Status": "rejected"}
+
+func TestOnlyAClassifiedLimitIsALimitOnEveryPath(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		profile front.Profile
+		call    call
+		limit   standin.Step
+		other   standin.Step
+	}{
+		{"claude routed", front.ClaudeCode(), call{}, standin.Step{Status: 429, Header: unifiedRejected}, standin.Step{Status: 429, Body: `{"type":"error","error":{"type":"rate_limit_error"}}`}},
+		{"claude pass-through", front.ClaudeCode(), call{method: http.MethodGet, path: "/v1/models"}, standin.Step{Status: 429, Header: unifiedRejected}, standin.Step{Status: 429}},
+		{"codex pass-through", front.Codex(), call{method: http.MethodGet, path: "/models", header: codexHeaders}, standin.Step{Status: 429, Body: `{"error":{"type":"usage_limit_reached"}}`}, standin.Step{Status: 429, Body: `{"error":{"type":"rate_limit_exceeded"}}`}},
+		{"codex other path", front.Codex(), call{path: "/memories/trace_summarize", body: codexBody, header: codexHeaders}, standin.Step{Status: 429, Body: `{"error":{"type":"usage_limit_reached"}}`}, standin.Step{Status: 429}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := c.profile
+			g := start(t, func(cfg *front.Config) { cfg.Profile = p })
+			g.router.set(always(front.Decision{Own: true}))
+			g.up.Script(ownLogin, c.other, c.limit)
+			for i, want := range []string{front.NotALimit, ""} {
+				resp, _, err := g.do(c.call)
+				if err != nil || resp.StatusCode != 429 {
+					t.Fatalf("answer %d: %v %v", i, resp, err)
+				}
+				if o := g.router.outcome(t); o.Status != 429 || o.Event != want || o.Subscription != "" {
+					t.Fatalf("answer %d reported as %+v, want event %q", i, o, want)
+				}
+			}
+		})
+	}
+
+	g := start(t, nil)
+	g.router.set(func(_ context.Context, a front.Ask) (front.Decision, error) {
+		if a.Retry {
+			return to("spare", spareLogin), nil
+		}
+		return front.Decision{Own: true}, nil
+	})
+	g.up.Script(ownLogin, standin.Step{Status: 429, Body: `{"type":"error","error":{"type":"rate_limit_error"}}`})
+	if resp, _, _ := g.do(call{}); resp.StatusCode != 429 || g.up.Served(spareLogin) != 0 {
+		t.Fatalf("a 429 without the limit headers moved the request: %d, spare served %d", resp.StatusCode, g.up.Served(spareLogin))
 	}
 }

@@ -567,9 +567,9 @@ const limitPeek = 64 << 10
 
 func limitAnswer(p Profile, resp *http.Response) bool {
 	if p.LimitAnswer == nil {
-		return true
+		return false
 	}
-	return p.LimitAnswer(answerHead(resp))
+	return p.LimitAnswer(resp.Header, answerHead(resp))
 }
 
 var errorTypeShape = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
@@ -639,6 +639,9 @@ func (f *Front) finish(w http.ResponseWriter, r *http.Request, tg target, body i
 	if err != nil {
 		f.failed(w, r, tg, o, d, err)
 		return
+	}
+	if resp.StatusCode == http.StatusTooManyRequests && !limitAnswer(tg.profile, resp) {
+		o.Event = NotALimit
 	}
 	f.stream(w, r, tg, resp, o, d)
 }

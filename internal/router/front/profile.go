@@ -3,6 +3,7 @@ package front
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
 	"path"
 	"regexp"
 	"strings"
@@ -19,7 +20,7 @@ type Profile struct {
 	LimitPrefixes      []string
 	Body               func(body []byte) (model, conversation string)
 	Rewrite            func(body []byte, to string) (out []byte, ok bool)
-	LimitAnswer        func(body []byte) bool
+	LimitAnswer        func(header http.Header, body []byte) bool
 }
 
 var accountID = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
@@ -35,6 +36,7 @@ func ClaudeCode() Profile {
 		LimitPrefixes:      []string{"anthropic-ratelimit-"},
 		Body:               func(body []byte) (string, string) { m, c, _, _, _ := claudeBody(body); return m, c },
 		Rewrite:            claudeRewrite,
+		LimitAnswer:        claudeLimitAnswer,
 	}
 }
 
@@ -52,7 +54,16 @@ func Codex() Profile {
 	}
 }
 
-func codexLimitAnswer(body []byte) bool {
+func claudeLimitAnswer(header http.Header, _ []byte) bool {
+	for name := range header {
+		if strings.HasPrefix(strings.ToLower(name), "anthropic-ratelimit-unified-") {
+			return true
+		}
+	}
+	return false
+}
+
+func codexLimitAnswer(_ http.Header, body []byte) bool {
 	var answer struct {
 		Error *struct {
 			Type string `json:"type"`
