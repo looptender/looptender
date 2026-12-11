@@ -1562,7 +1562,10 @@ window older than the usage read never replaces it, as in the router's own routi
 carry only the 5-hour and 7-day windows, so while a header reading is shown, other
 windows from the last usage read (for example a model-specific 7-day window) are not
 shown, and the reading is marked partial. A usage read that is newer again takes
-its place back. A header reading is never used for an account whose selection needs
+its place back. A header reading is used only when the last usage read has not refused (it was never
+read, or the last read timed out, was cancelled or got no status); a refused read
+(`unverified_cli`, `isolation_unavailable`, `quota_unavailable`, an unknown bucket or reply)
+stays on the card with its reason. It is never used for an account whose selection needs
 review or whose context changed, never for a provider other than Claude Code, and never
 saved: it is gone when the router stops. Nothing is read with a token for this. The
 headers come from answers the person's own sessions asked for. The macOS menu keeps

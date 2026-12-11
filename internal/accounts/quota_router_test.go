@@ -34,6 +34,14 @@ func TestOverlayRouterReading(t *testing.T) {
 		{"poll had a window the headers lack", opus, reading(now, both), true, true},
 		{"never read", QuotaView{State: "unavailable", Reason: "not_checked", Freshness: "unavailable", Windows: []QuotaWindow{}}, reading(now, both), true, false},
 		{"last read timed out", QuotaView{State: "unavailable", Reason: "timeout", Freshness: "unavailable", Windows: []QuotaWindow{}}, reading(now, both), true, false},
+		{"last read cancelled", QuotaView{State: "unavailable", Reason: "cancelled", Freshness: "unavailable", Windows: []QuotaWindow{}}, reading(now, both), true, false},
+		{"provider gave no status", QuotaView{State: "unavailable", Reason: "status_unavailable", Freshness: "unavailable", Windows: []QuotaWindow{}}, reading(now, both), true, false},
+		{"program refused", QuotaView{State: "unavailable", Reason: "unverified_cli", Freshness: "unavailable", Windows: []QuotaWindow{}}, reading(now, both), false, false},
+		{"isolation refused", QuotaView{State: "unavailable", Reason: "isolation_unavailable", Freshness: "unavailable", Windows: []QuotaWindow{}}, reading(now, both), false, false},
+		{"reader unsupported", QuotaView{State: "unavailable", Reason: "unsupported", Freshness: "unavailable", Windows: []QuotaWindow{}}, reading(now, both), false, false},
+		{"no subscription quota", QuotaView{State: "unavailable", Reason: "quota_unavailable", Freshness: "unavailable", Windows: []QuotaWindow{}}, reading(now, both), false, false},
+		{"unknown bucket", QuotaView{State: "unavailable", Reason: "unknown_bucket", Freshness: "unavailable", Windows: []QuotaWindow{}}, reading(now, both), false, false},
+		{"schema refused", QuotaView{State: "unavailable", Reason: "schema_unavailable", Freshness: "unavailable", Windows: []QuotaWindow{}}, reading(now, both), false, false},
 		{"selection needs review", QuotaView{State: "unavailable", Reason: "selection_review_required", Freshness: "unavailable", Windows: []QuotaWindow{}}, reading(now, both), false, false},
 		{"context changed", QuotaView{State: "unavailable", Reason: "context_changed", Freshness: "unavailable", Windows: []QuotaWindow{}}, reading(now, both), false, false},
 		{"unbound", QuotaView{State: "unavailable", Reason: "not_checked", Freshness: "unavailable", Windows: []QuotaWindow{}, unbound: true}, reading(now, both), false, false},
@@ -60,6 +68,16 @@ func TestOverlayRouterReading(t *testing.T) {
 				t.Fatalf("summary %+v", s)
 			}
 		})
+	}
+	refused := poll
+	refused.FailedRefreshReason = "unverified_cli"
+	refused.FailedRefreshAt = &now
+	if _, ok := overlayRouterReading(refused, reading(now, both), now); ok {
+		t.Fatal("a router reading hid a refused usage read")
+	}
+	refused.FailedRefreshReason = "timeout"
+	if got, ok := overlayRouterReading(refused, reading(now, both), now); !ok || got.FailedRefreshReason != "timeout" {
+		t.Fatal("a timed-out read after a success was not overlaid with its failure kept")
 	}
 	old, _ := overlayRouterReading(QuotaView{State: "unavailable", Reason: "not_checked", Freshness: "unavailable", Windows: []QuotaWindow{}}, reading(now.Add(-time.Hour), both), now)
 	if old.Freshness != "stale" || old.Summary.Freshness != "stale" {

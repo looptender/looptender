@@ -39,7 +39,7 @@ func OverlayRouterReadings(views map[string]QuotaView, catalog File, readings ma
 }
 
 func overlayRouterReading(v QuotaView, r RouterReading, now time.Time) (QuotaView, bool) {
-	if v.unbound {
+	if v.unbound || (v.FailedRefreshReason != "" && !routerOverlayAfter(v.FailedRefreshReason)) {
 		return v, false
 	}
 	var polledAt *time.Time
@@ -49,7 +49,7 @@ func overlayRouterReading(v QuotaView, r RouterReading, now time.Time) (QuotaVie
 		if polledAt == nil {
 			polledAt = v.ObservedAt
 		}
-	case v.Reason == "not_checked" || (v.Reason != "" && v.Reason != "unsupported_provider" && ValidQuotaReason(v.Reason)):
+	case v.Reason == "not_checked" || routerOverlayAfter(v.Reason):
 	default:
 		return v, false
 	}
@@ -100,4 +100,8 @@ func overlayRouterReading(v QuotaView, r RouterReading, now time.Time) (QuotaVie
 	summary := SummarizeQuota(out, now)
 	out.Summary = &summary
 	return out, true
+}
+
+func routerOverlayAfter(reason string) bool {
+	return reason == "timeout" || reason == "cancelled" || reason == "status_unavailable"
 }
