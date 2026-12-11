@@ -343,6 +343,7 @@ func TestOwnRefusalNeverMovesTheSession(t *testing.T) {
 	}{
 		{"own 401", front.Outcome{Status: 401, ErrorType: "invalid_token"}, "", false, true},
 		{"own 403", front.Outcome{Status: 403, ErrorType: "account_restricted"}, "restricted", false, false},
+		{"own 403 without the provider's error", front.Outcome{Status: 403}, "", false, true},
 		{"own 429 not a limit", front.Outcome{Status: 429, Event: front.NotALimit}, "", false, true},
 		{"own 429 cut mid-body", front.Outcome{Status: 429, Event: front.StreamCut}, "", false, true},
 		{"own limit", front.Outcome{Status: 429, Limit: true, Limits: limit}, "limit", true, false},
@@ -374,7 +375,7 @@ func TestOwnRefusalNeverMovesTheSession(t *testing.T) {
 
 	l := &logins{fail: map[string]bool{}}
 	r, _ := newRouter(l)
-	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Status: 403})
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Status: 403, ErrorType: "permission_error"})
 	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Status: 429, Limit: true, Limits: limit})
 	if d := decide(t, r, front.Ask{Client: "client-main", Conversation: "c1", Retry: true, ExcludeOwn: true}); !d.Own {
 		t.Fatalf("a restricted session at its limit was moved to another subscription: %+v", d)

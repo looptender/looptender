@@ -517,6 +517,7 @@ func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.failed(w, r, tg, o, own, err)
 			return
 		}
+		o.ErrorType = refusal(resp, own)
 		if classify(p, resp, &o) {
 			o.Event = RetryExhausted
 		}
@@ -633,7 +634,7 @@ func hold(resp *http.Response) (io.ReadCloser, bool) {
 }
 
 func refusal(resp *http.Response, d Decision) string {
-	if d.Own || resp.StatusCode < 400 {
+	if resp.StatusCode < 400 || (d.Own && resp.StatusCode != http.StatusForbidden) {
 		return ""
 	}
 	return errorType(resp)

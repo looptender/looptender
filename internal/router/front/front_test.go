@@ -1406,3 +1406,28 @@ func TestACutNonLimitIsNeverALimit(t *testing.T) {
 		})
 	}
 }
+
+func TestOwnForbiddenIsTypedOnlyOnTheRoutedPathWithTheProvidersError(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		call call
+		body string
+		want string
+	}{
+		{"routed, provider's error", call{}, `{"type":"error","error":{"type":"permission_error"}}`, "permission_error"},
+		{"routed, edge page", call{}, `<html><body>Just a moment...</body></html>`, ""},
+		{"pass-through, provider's error", call{method: http.MethodGet, path: "/api/oauth/profile"}, `{"type":"error","error":{"type":"permission_error"}}`, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g := start(t, nil)
+			g.up.Script(ownLogin, standin.Step{Status: 403, Body: c.body})
+			resp, body, _ := g.do(c.call)
+			if resp.StatusCode != 403 || body != c.body {
+				t.Fatalf("the session saw %d %q", resp.StatusCode, body)
+			}
+			if o := g.router.outcome(t); o.Status != 403 || o.Subscription != "" || o.ErrorType != c.want {
+				t.Fatalf("reported %+v, want error type %q", o, c.want)
+			}
+		})
+	}
+}
