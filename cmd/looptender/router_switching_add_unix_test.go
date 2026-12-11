@@ -308,6 +308,52 @@ func TestStudioSwitchingRefusesADefaultLoginChosenElsewhere(t *testing.T) {
 	}
 }
 
+func TestStudioSwitchingAddAsksForANewReviewWhenAnythingChanges(t *testing.T) {
+	s, cli := newSwitchingAddWorld(t)
+	prepared := func() string {
+		t.Helper()
+		_, _, refusal, key := routerSwitchingAddPrepare(t.Context(), s.h.routerDir, s.h.accountsDir, routerNeedDefaultLogin, "Example default")
+		if refusal != "" {
+			t.Fatal(refusal)
+		}
+		return key
+	}
+	stale := func(what string, label, key string) {
+		t.Helper()
+		if text, outcome := routerSwitchingAddApply(t.Context(), s.h.routerDir, s.h.accountsDir, routerNeedDefaultLogin, label, key); outcome != "review_again" {
+			t.Fatalf("%s: %s %s", what, outcome, text)
+		}
+		if n := len(s.catalog().Entries); n != 2 && what != "catalog" || n != 3 && what == "catalog" {
+			t.Fatalf("%s changed the catalog: %d entries", what, n)
+		}
+	}
+	stale("name", "Example other", prepared())
+
+	key := prepared()
+	other := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(other, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := accounts.Update(s.h.accountsDir, func(f *accounts.File) error {
+		for i := range f.Entries {
+			f.Entries[i].CLI = other
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stale("program", "Example default", key)
+
+	key = prepared()
+	if err := accounts.Update(s.h.accountsDir, func(f *accounts.File) error {
+		f.Entries = append(f.Entries, accounts.NewEntry(*f, accounts.Entry{Label: "Example codex", Provider: "codex", Mode: "inherited", CLI: cli, Workdir: f.Entries[0].Workdir}, "", s.w.h.changes.now(), nil))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stale("catalog", "Example default", key)
+}
+
 func TestStudioSwitchingAddSaysWhenTheSetCouldNotBeWritten(t *testing.T) {
 	s, _ := newSwitchingAddWorld(t)
 	if err := writePrivateJSON(filepath.Join(s.h.routerDir, routerStateFileName), routerStateFile{Accounts: []string{s.h.subs[0].id, s.h.subs[1].id}}); err != nil {
