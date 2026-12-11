@@ -11,7 +11,8 @@ person-only `prepare` and `confirm` endpoints (slice 2 core of the
 ## Turning it on
 
 Ask is off until a person picks a route. The panel says "Ask is off · choose
-a route" and offers the accounts it can answer on, suggesting the smallest
+a route" and lists the catalog's accounts, marking those it can answer on,
+and suggests the smallest
 model (Haiku 5.5 at low effort) on the account with the most weekly room. It
 never picks an account by itself. Routes, caps and history settings are
 changed only from a person's own local Studio session, never by Ask and never

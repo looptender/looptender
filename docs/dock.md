@@ -119,7 +119,7 @@ new can be changed through it. Tested with fictional fixtures only.
 
 ## Opening it with one command: `keepgoing panel`
 
-`keepgoing dock` runs in the foreground and prints an address to copy. `keepgoing panel` is the ordinary way in: it opens the same page in your browser with nothing to copy. Released in v0.2.0; tested with fixtures, real processes and a real browser on macOS. The same tests are meant to run on Linux in CI and have not yet.
+`keepgoing dock` runs in the foreground and prints an address to copy. `keepgoing panel` is the ordinary way in: it opens Looptender Studio in your browser with nothing to copy, and `--classic` opens the same page `dock` serves. Released in v0.2.0; tested with fixtures, real processes and a real browser on macOS. The same tests are meant to run on Linux in CI and have not yet.
 
 **Windows: unverified, so it refuses.** `keepgoing panel`, `panel status` and `panel stop` have never been run on Windows. Until they have, they stop there with a message that says so and points to `keepgoing dock`, which works as before. `keepgoing panel list` starts nothing and works on every platform.
 
@@ -139,7 +139,7 @@ What happens:
 2. The command asks that process, over a private local socket, for an opening. The panel writes a small page into its private directory (mode `0600`, a random name) whose only content sends the browser to an opening address, `http://127.0.0.1:PORT/open/<code>`. The code works once and for 30 seconds.
 3. The page is opened with the default web browser, found as the application that handles `http` links: on macOS through LaunchServices, on Linux through `xdg-settings get default-web-browser` and, failing that, the handler for the `http` scheme. It is never opened by whatever application opens `.html` files, which for many people is an editor and would show the page's source. The browser is given the path of that page and nothing else. No address, code or session is in any program's arguments, where other users of the computer could read them. `LOOPTENDER_PANEL_OPENER` names another program to use (also read under its [earlier name](configuration.md#environment-variables)).
    If no browser can be determined, nothing is launched and no launch page is written: the command prints what `--no-open` prints, and says why.
-4. The browser loads the page and follows it to the opening address. The panel exchanges the code for a session cookie, deletes the launch page, and sends the browser on to the panel. The launch page is deleted after 30 seconds whether or not it was used. A used or expired address, or a page address whose session has ended, shows a short page that says to run `keepgoing panel` again and has a button that copies the command.
+4. The browser loads the page and follows it to the opening address. The panel exchanges the code for a session cookie, deletes the launch page, and sends the browser on to Studio (or to the classic page with `--classic` or `--account`). The launch page is deleted after 30 seconds whether or not it was used. A used or expired address, or a page address whose session has ended, shows a short page that says to run `keepgoing panel` again and has a button that copies the command.
 
 `--no-open` prints the opening address instead, for a person who asked for it. The output says that anyone who can read that terminal can use the address during its 30 seconds.
 
@@ -158,7 +158,7 @@ Two panel processes cannot persist. Each removes only the socket and the record 
 | `--loop NAME` | none | Open that loop in Studio (`studio/?loop=KEY`), or its classic page with `--classic`. A name shared by two loops is refused; pass the registration ID. |
 | `--account ID` | none | Open that account on the classic panel page, which offers its reviewed sign-in; Studio has no per-account page yet. |
 | `--classic` | off | Open the classic panel page instead of Studio. |
-| `--studio` | on | Open Looptender Studio at `studio/` under the session path. It is the default now; the flag is kept so older callers, such as the menu, keep working. It cannot be combined with `--classic`, `--loop` or `--account`. |
+| `--studio` | off | Open Looptender Studio at `studio/` under the session path. It is the default now; the flag is kept so older callers, such as the menu, keep working. It cannot be combined with `--classic`, `--loop` or `--account`. |
 | `--studio-dir DIR` | none | Serve this directory's Studio files at `studio/` in a panel this command starts, in place of the Studio built into the binary; a running panel keeps its own. Files are read through a root that no path or link can leave; names starting with a dot are not served. Because anything that can write to that directory runs its script in your session, no session on such a panel counts as opened by a person: pause and stop work, resume and other person-only changes are refused. |
 | `--no-open` | off | Print the opening address. It still works once, within 30 seconds. |
 | `--idle 30m` | `30m` | Idle limit for a panel this command starts. A running panel keeps its own. |
@@ -764,7 +764,7 @@ prior login/plan observations. Earlier quota is invalidated. Authentication may
 differ from a terminal; identity is not verified. No provider call, login,
 default change, route or loop-control write is part of this action. Quota read
 remains a separate review afterward; the review's result offers **Refresh
-quota now…** as that next step. The native menu opens Studio with changes allowed via **Open Studio** (or an account submenu's **Manage Account in Panel…**); from a terminal, reviewing a selection needs a panel started with `looptender panel --allow-changes`.
+quota now…** as that next step. The native menu opens Studio with changes allowed via **Open Studio**, and an account submenu's **Manage Account in Panel…** opens that account's classic panel page with changes allowed; from a terminal, reviewing a selection needs a panel started with `looptender panel --allow-changes`.
 
 The additive `accountSelectionReview` served capability advertises this action.
 Session/origin-protected `api/v1/account-selections/ID/prepare` and `/confirm`
