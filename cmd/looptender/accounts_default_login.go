@@ -209,11 +209,14 @@ func findBBProgram(name string, sources []bbProgramSource) bbProgram {
 		if err != nil || rec == nil || filepath.Base(rec.Path) != name || !supervise.UsableCLIPath(rec.Path) {
 			continue
 		}
-		if searchPath := absoluteSearchPath(rec.SearchPath); searchPath != "" {
+		if searchPath := rec.SafeSearchPath(); searchPath != "" {
 			return bbProgram{CLI: rec.Path, SearchPath: searchPath}
 		}
 	}
 	for _, src := range sources {
+		if filepath.Base(src.recorded) != name {
+			continue
+		}
 		if cli, ok := supervise.ReachableBBCLI(name, src.recorded); ok {
 			return bbProgram{CLI: cli}
 		}
@@ -221,15 +224,6 @@ func findBBProgram(name string, sources []bbProgramSource) bbProgram {
 	return bbProgram{CLI: name}
 }
 
-func absoluteSearchPath(searchPath string) string {
-	var keep []string
-	for _, dir := range filepath.SplitList(searchPath) {
-		if filepath.IsAbs(dir) {
-			keep = append(keep, dir)
-		}
-	}
-	return strings.Join(keep, string(os.PathListSeparator))
-}
 func bbRef(b *config.BB) bbThreadRef {
 	cli := b.CLI
 	if cli == "" {

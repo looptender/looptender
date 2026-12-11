@@ -31,11 +31,19 @@ func TestStudioPlacesLoopsWhenItsPathHasNoBB(t *testing.T) {
 	if err := state.Save(stateDir, state.File{BBPath: recorded}); err != nil {
 		t.Fatal(err)
 	}
-	daemonPath := filepath.Join(f.root, "elsewhere") + string(os.PathListSeparator) + "relative" + string(os.PathListSeparator) + filepath.Dir(inService)
+	shared := filepath.Join(f.root, "shared")
+	if err := os.Mkdir(shared, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(shared, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	sep := string(os.PathListSeparator)
+	daemonPath := shared + sep + filepath.Join(f.root, "elsewhere") + sep + "relative" + sep + filepath.Dir(inService)
 	if err := state.SaveBBProgram(stateDir, inService, daemonPath); err != nil {
 		t.Fatal(err)
 	}
-	usedPath := filepath.Join(f.root, "elsewhere") + string(os.PathListSeparator) + filepath.Dir(inService)
+	usedPath := filepath.Dir(inService)
 	var asked []bbProgram
 	prev := bbLoginSettings
 	bbLoginSettings = func(refs []bbThreadRef, _ time.Time, _ bool) map[string]accountuse.BBSettings {
@@ -63,7 +71,22 @@ func TestStudioPlacesLoopsWhenItsPathHasNoBB(t *testing.T) {
 	}{
 		{"the program and PATH the loop's supervisor ran", func() {}, bbProgram{CLI: inService, SearchPath: usedPath}, true},
 		{"the program the loop's supervisor recorded", func() { _ = os.Remove(filepath.Join(stateDir, state.BBProgramFileName)) }, bbProgram{CLI: recorded}, true},
-		{"nothing that can run", func() { _ = os.Chmod(recorded, 0o600) }, bbProgram{CLI: "bb"}, false},
+		{"a recorded program that is not bb", func() {
+			other := filepath.Join(filepath.Dir(recorded), "other-tool")
+			if err := os.Rename(recorded, other); err != nil {
+				t.Fatal(err)
+			}
+			if err := state.Save(stateDir, state.File{BBPath: other}); err != nil {
+				t.Fatal(err)
+			}
+		}, bbProgram{CLI: "bb"}, false},
+		{"nothing that can run", func() {
+			if err := state.Save(stateDir, state.File{BBPath: recorded}); err != nil {
+				t.Fatal(err)
+			}
+			_ = os.Rename(filepath.Join(filepath.Dir(recorded), "other-tool"), recorded)
+			_ = os.Chmod(recorded, 0o600)
+		}, bbProgram{CLI: "bb"}, false},
 	} {
 		step.change()
 		asked = nil

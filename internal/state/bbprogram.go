@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 
 	"github.com/looptender/looptender/internal/snapshot"
 )
@@ -25,7 +27,15 @@ type BBProgram struct {
 }
 
 func LoadBBProgram(stateDir string) (*BBProgram, error) {
-	r, err := snapshot.OpenRecord(filepath.Join(stateDir, BBProgramFileName))
+	path := filepath.Join(stateDir, BBProgramFileName)
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil || !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0) || !ownedByUser(info, false) {
+		return nil, fmt.Errorf("%s: not a private regular file of this user", BBProgramFileName)
+	}
+	r, err := snapshot.OpenRecord(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -80,9 +90,37 @@ func SaveBBProgram(stateDir, path, searchPath string) error {
 		os.Remove(name)
 		return err
 	}
-	if err := os.Rename(name, filepath.Join(stateDir, BBProgramFileName)); err != nil {
+	if err := snapshot.Replace(name, filepath.Join(stateDir, BBProgramFileName)); err != nil {
 		os.Remove(name)
 		return err
 	}
 	return nil
+}
+
+func (p BBProgram) SafeSearchPath() string {
+	var keep []string
+	for _, dir := range filepath.SplitList(p.SearchPath) {
+		if safeSearchDir(dir) {
+			keep = append(keep, dir)
+		}
+	}
+	return strings.Join(keep, string(os.PathListSeparator))
+}
+
+func safeSearchDir(dir string) bool {
+	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
+		return false
+	}
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return false
+	}
+	info, err := os.Stat(real)
+	if err != nil || !info.IsDir() {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		return true
+	}
+	return info.Mode().Perm()&0o022 == 0 && ownedByUser(info, true)
 }

@@ -588,11 +588,15 @@ says what it shows, with how old it is:
     Node script on macOS) usually cannot be found or run. When the configured `bb` is a
     bare name that is not on the caller's PATH, the read uses the program a loop's
     supervisor last ran and the PATH it ran it with (`bb-program.json`, below), then the
-    path the supervisor recorded in `state.json` (`bbPath`) on its own; the program must
-    still be an executable regular file owned by you or root and not writable by
-    everyone. Only the absolute folders of that PATH are kept. With none of these, the
-    read fails and the loops read "unknown". Every loop with the same bare name uses the
-    same program.
+    path the supervisor recorded in `state.json` (`bbPath`) on its own. Either program
+    must have the configured name and still be an executable regular file owned by you
+    or root and not writable by everyone. `bb-program.json` must be a private regular
+    file of yours (not a link); otherwise it is ignored. From its PATH only folders that
+    exist, are named by a clean absolute path, are owned by you or root and that no
+    group or other user can write are kept, so `bb`'s `#!/usr/bin/env node` can only
+    find `node` in such a folder. A Homebrew folder writable by the `admin` group is
+    left out this way. With none of these, the read fails and the loops read
+    "unknown". Every loop with the same bare name uses the same program.
   - **Settings that choose a login make the account unknown.** When BB's machine
     variables (`bb machine env list`, for every project or for the thread's project)
     name any variable from the login-related families above, the loop reads "unknown",
