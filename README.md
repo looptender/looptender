@@ -90,7 +90,7 @@ Each session stays where it lives. looptender watches sessions in several tools 
 | **BB threads** | The fullest support: an existing thread you pick, lane awareness, takeover in a new conversation, and a plugin that shows loop state in BB. |
 | **Claude Code** and **Codex** | Headless sessions started and resumed by exact session ID, with wakes, bounded re-prompts, routes, limits and reports. |
 | **Grok Build CLI** (formerly Cursor) | A standalone session as a loop's first route, resumed by exact session ID. [Details](docs/cursor.md). |
-| **Antigravity CLI** | A standalone session as a loop's first route, with quota reads that use no model request. [Details](docs/antigravity.md). |
+| **Antigravity CLI** | A standalone session as a loop's first route, on the model and effort you name (never Opus), with quota reads that use no model request, shown after a failed prompt. A usage limit is not told apart from other failures, so it holds for you. One Antigravity login per device. [Details](docs/antigravity.md). |
 | **sessionpipe** | Observes a session that sessionpipe reports, wakes it when idle if you opt in, and reports loop state to a receiver you run. [Details](docs/sessionpipe.md). |
 | **Other command-line agents** | Describe an agent in configuration by its status and resume commands. [Format](docs/configuration.md#an-agent-defined-in-configuration). |
 

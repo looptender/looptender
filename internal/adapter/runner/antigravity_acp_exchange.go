@@ -15,7 +15,11 @@ type AntigravityACPCheckpoint struct {
 }
 
 func ExchangeAntigravityACP(ctx context.Context, r io.Reader, w io.Writer, saved, cwd, prompt string, checkpoint func(context.Context, AntigravityACPCheckpoint) error) (AntigravityACPOutcome, error) {
-	g, err := NewAntigravityACPGate(saved)
+	return ExchangeAntigravityACPWith(ctx, r, w, saved, cwd, prompt, AntigravityACPSettings{}, checkpoint)
+}
+
+func ExchangeAntigravityACPWith(ctx context.Context, r io.Reader, w io.Writer, saved, cwd, prompt string, want AntigravityACPSettings, checkpoint func(context.Context, AntigravityACPCheckpoint) error) (AntigravityACPOutcome, error) {
+	g, err := NewAntigravityACPGateWith(saved, want)
 	if err != nil {
 		return AntigravityACPOutcome{Failed: true}, errors.New("acp: exchange configuration failed")
 	}
@@ -102,6 +106,14 @@ func ExchangeAntigravityACP(ctx context.Context, r io.Reader, w io.Writer, saved
 			frame, err := g.OpenSession(cwd)
 			if err != nil {
 				return fail("configuration")
+			}
+			if stage := write(frame); stage != "" {
+				return fail(stage)
+			}
+		case "configuring":
+			frame, err := g.Configure()
+			if err != nil {
+				return fail("protocol")
 			}
 			if stage := write(frame); stage != "" {
 				return fail(stage)
