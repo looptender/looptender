@@ -100,6 +100,32 @@ func TestStudioSharedRulesParseTitlesSummariesAndText(t *testing.T) {
 	}
 }
 
+func TestStudioSharedRulesShortenPathsInTitles(t *testing.T) {
+	root, cortex := studioSharedTestRoot(t)
+	home := filepath.Join(root, "home-example")
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	paths, ok := studioSharedRulesPaths()
+	if !ok {
+		t.Fatal("no shared rules paths")
+	}
+	src := "# Shared rules from " + home + "/notes/rules.md\n\nRevision 1 — 2030-01-01\n\n1. **Read " + cortex + "/projects/example-alpha/memory/receipts.md and " + home + "/notes/list.md.** Then act.\n"
+	doc := parseStudioSharedRules([]byte(src), paths)
+	if doc.Title != "Shared rules from ~/notes/rules.md" {
+		t.Errorf("title = %q", doc.Title)
+	}
+	if len(doc.Rules) != 1 || doc.Rules[0].Title != "Read projects/example-alpha/memory/receipts.md and ~/notes/list.md" {
+		t.Fatalf("rules = %+v", doc.Rules)
+	}
+	for _, text := range []string{doc.Title, doc.Rules[0].Title} {
+		if strings.Contains(text, root) {
+			t.Errorf("a title carries a host path: %q", text)
+		}
+	}
+}
+
 func TestStudioSharedReceiptsKeepEachProjectsLatest(t *testing.T) {
 	got := parseStudioSharedReceipts([]byte(studioSharedReceiptsFixture))
 	want := []studio.SharedReceipt{{Project: "Example Alpha", Revision: "3", ReadOn: "2030-01-05"}, {Project: "Example Beta", Revision: "2", ReadOn: "2030-01-03"}}

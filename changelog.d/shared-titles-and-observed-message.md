@@ -1,0 +1,2 @@
+- Fix: in Studio's shared rules view, the document title and each rule title now get the same path shortening as the rule text (the Cortex folder trimmed, the home folder written as `~/`), so no home-folder path leaves in a title.
+- Fix: a route whose account has not been observed no longer says Claude's default login cannot be observed. Since `route-account note` records the default login, the message says it records either the directory BB gives a thread or that the thread runs on the default login.

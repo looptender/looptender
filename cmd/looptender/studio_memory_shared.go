@@ -170,7 +170,7 @@ func parseStudioSharedRules(data []byte, paths studioSharedPaths) studio.MemoryS
 	}
 	for _, line := range lines {
 		if doc.Title == "" && strings.HasPrefix(line, "# ") {
-			doc.Title = studioClip(strings.TrimSpace(strings.TrimPrefix(line, "# ")), studioSharedMaxTitle)
+			doc.Title = studioClip(strings.TrimSpace(paths.trim(strings.TrimPrefix(line, "# "))), studioSharedMaxTitle)
 			continue
 		}
 		if doc.Revision == "" {
@@ -183,7 +183,7 @@ func parseStudioSharedRules(data []byte, paths studioSharedPaths) studio.MemoryS
 			flush()
 			inIntro = false
 			n, _ := strconv.Atoi(m[1])
-			cur = &studio.SharedRule{Number: n, Title: studioClip(strings.TrimRight(strings.TrimSpace(m[2]), ".:"), studioSharedMaxTitle)}
+			cur = &studio.SharedRule{Number: n, Title: studioClip(strings.TrimRight(strings.TrimSpace(paths.trim(m[2])), ".:"), studioSharedMaxTitle)}
 			body = []string{m[3]}
 			continue
 		}

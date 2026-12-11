@@ -48,9 +48,9 @@ func TestObserveRouteAccountTable(t *testing.T) {
 		card     string
 		text     string
 	}{
-		{"no record", "claude-code", nil, nil, catalog, logins, "unknown", "not_observed", "", "unknown: nothing has been observed. If BB gives its Claude threads a directory"},
+		{"no record", "claude-code", nil, nil, catalog, logins, "unknown", "not_observed", "", "unknown: nothing has been observed. `looptender route-account note -c CONFIG`, run in one of BB's Claude threads, records the directory BB gives it (CLAUDE_CONFIG_DIR), or that it runs on Claude's default login."},
 		{"a record that cannot be read", "claude-code", nil, errors.New("x"), catalog, logins, "unknown", "record_unreadable", "", "unknown: the saved observation could not be read."},
-		{"observed for another provider only: nothing is inferred", "codex", record("claude-code", dirA, time.Minute), nil, catalog, logins, "unknown", "not_observed", "", "unknown: nothing has been observed. If BB gives its Claude threads a directory"},
+		{"observed for another provider only: nothing is inferred", "codex", record("claude-code", dirA, time.Minute), nil, catalog, logins, "unknown", "not_observed", "", "unknown: nothing has been observed. `looptender route-account note -c CONFIG`, run in one of BB's Claude threads, records the directory BB gives it (CLAUDE_CONFIG_DIR), or that it runs on Claude's default login."},
 		{"an entry on the default login is never the match for a directory", "codex", record("codex", dirA, time.Minute), nil, catalog, logins, "no_entry", "", "", "running on a directory no saved account names."},
 		{"one entry names the directory", "claude-code", record("claude-code", dirA, time.Minute), nil, catalog, logins, "directory_of", "", idA, "running on the directory of Example A · login last checked 2030-01-01"},
 		{"its login was different at the check before", "claude-code", record("claude-code", dirA, time.Minute), nil, catalog, changed, "directory_of", "", idA, "running on the directory of Example A · login last checked 2030-01-01, when it was a different login than on 2029-12-30"},
