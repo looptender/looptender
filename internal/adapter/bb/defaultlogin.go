@@ -91,11 +91,26 @@ type DefaultLoginProbe struct {
 	failed   map[string]bool
 	global   []string
 	host     string
-	folders  map[string]string
+	places   map[string]threadPlace
 	Scans    *PluginScans
 }
 
+type threadPlace struct {
+	project string
+	folder  string
+	err     error
+}
+
+const (
+	maxThreadsPerList  = 200
+	projectReadsAtOnce = 4
+)
+
 func NewDefaultLoginProbe(cli string) *DefaultLoginProbe {
+	return NewDefaultLoginProbeOn(cli, "")
+}
+
+func NewDefaultLoginProbeOn(cli, searchPath string) *DefaultLoginProbe {
 	if cli == "" {
 		cli = "bb"
 	}
@@ -103,6 +118,7 @@ func NewDefaultLoginProbe(cli string) *DefaultLoginProbe {
 		Run: func(ctx context.Context, args ...string) ([]byte, error) {
 			a := New(config.BB{CLI: cli})
 			a.Timeout = retryPluginTimeout
+			a.searchPath = searchPath
 			return a.exec(ctx, "", args...)
 		},
 		FS:    os.DirFS,
@@ -120,67 +136,160 @@ func (p *DefaultLoginProbe) Machine(ctx context.Context) error {
 	if len(machines) != 1 || machines[0].ID == "" {
 		return fmt.Errorf("bb lists %d machines", len(machines))
 	}
-	global, err := p.loginNames(ctx, "machine", "env", "list", "--json")
-	if err != nil {
-		return err
+	var (
+		global    []string
+		globalErr error
+		done      = make(chan struct{})
+	)
+	go func() {
+		defer close(done)
+		global, globalErr = p.loginNames(ctx, "machine", "env", "list", "--json")
+	}()
+	pluginErr := p.pluginsContributeNothing(ctx)
+	<-done
+	if globalErr != nil {
+		return globalErr
 	}
-	if err := p.pluginsContributeNothing(ctx); err != nil {
-		return err
+	if pluginErr != nil {
+		return pluginErr
 	}
 	p.host, p.global = machines[0].ID, global
 	p.projects, p.failed = map[string][]string{}, map[string]bool{}
 	return nil
 }
 
+func (p *DefaultLoginProbe) Load(ctx context.Context, threads []string) {
+	if p.host == "" {
+		return
+	}
+	if p.places == nil {
+		p.places = map[string]threadPlace{}
+	}
+	var want []string
+	for _, t := range threads {
+		if _, ok := p.places[t]; !ok && t != "" && !slices.Contains(want, t) {
+			want = append(want, t)
+		}
+	}
+	for start := 0; start < len(want); start += maxThreadsPerList {
+		p.listThreads(ctx, want[start:min(start+maxThreadsPerList, len(want))])
+	}
+	p.readProjects(ctx)
+}
+
+func (p *DefaultLoginProbe) listThreads(ctx context.Context, chunk []string) {
+	args := []string{"thread", "list", "--include-archived", "--include-hidden"}
+	for _, t := range chunk {
+		args = append(args, "--thread", t)
+	}
+	args = append(args, "--json")
+	var rows []struct {
+		ID                string `json:"id"`
+		ProjectID         string `json:"projectId"`
+		EnvironmentHostID string `json:"environmentHostId"`
+		EnvironmentPath   string `json:"environmentPath"`
+	}
+	err := p.runJSON(ctx, &rows, args...)
+	if err == nil && rows == nil {
+		err = errors.New("bb did not list threads")
+	}
+	for _, t := range chunk {
+		p.places[t] = threadPlace{err: err}
+		if err != nil {
+			continue
+		}
+		seen := 0
+		for _, r := range rows {
+			if r.ID == t {
+				seen++
+			}
+		}
+		if seen != 1 {
+			p.places[t] = threadPlace{err: errors.New("bb did not name the thread's project")}
+		}
+	}
+	if err != nil {
+		return
+	}
+	for _, r := range rows {
+		pl, ok := p.places[r.ID]
+		if !ok || !slices.Contains(chunk, r.ID) || pl.err != nil {
+			continue
+		}
+		switch {
+		case r.ProjectID == "":
+			pl.err = errors.New("bb did not name the thread's project")
+		case r.EnvironmentHostID != p.host:
+			pl.err = errors.New("the thread does not run on this machine")
+		case !filepath.IsAbs(r.EnvironmentPath):
+			pl.err = errors.New("bb did not name the thread's folder")
+		default:
+			pl.project, pl.folder = r.ProjectID, filepath.Clean(r.EnvironmentPath)
+		}
+		p.places[r.ID] = pl
+	}
+}
+
+func (p *DefaultLoginProbe) readProjects(ctx context.Context) {
+	var todo []string
+	for _, pl := range p.places {
+		if pl.err != nil || pl.project == "" || slices.Contains(todo, pl.project) {
+			continue
+		}
+		if _, ok := p.projects[pl.project]; ok || p.failed[pl.project] {
+			continue
+		}
+		todo = append(todo, pl.project)
+	}
+	slices.Sort(todo)
+	var (
+		mu  sync.Mutex
+		wg  sync.WaitGroup
+		sem = make(chan struct{}, projectReadsAtOnce)
+	)
+	for _, project := range todo {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			names, err := p.loginNames(ctx, "machine", "env", "list", "--project", project, "--json")
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				p.failed[project] = true
+				return
+			}
+			p.projects[project] = names
+		}()
+	}
+	wg.Wait()
+}
+
 func (p *DefaultLoginProbe) Thread(ctx context.Context, thread string) ([]string, error) {
 	if p.host == "" {
 		return nil, errors.New("the machine was not checked")
 	}
-	var show struct {
-		Thread *struct {
-			ID        string `json:"id"`
-			ProjectID string `json:"projectId"`
-		} `json:"thread"`
-		Environment *struct {
-			HostID string `json:"hostId"`
-			Path   string `json:"path"`
-		} `json:"environment"`
-	}
-	if err := p.runJSON(ctx, &show, "thread", "show", thread, "--json"); err != nil {
-		return nil, err
-	}
-	if show.Thread == nil || show.Thread.ID != thread || show.Thread.ProjectID == "" {
+	p.Load(ctx, []string{thread})
+	pl, ok := p.places[thread]
+	if !ok {
 		return nil, errors.New("bb did not name the thread's project")
 	}
-	if show.Environment == nil || show.Environment.HostID != p.host {
-		return nil, errors.New("the thread does not run on this machine")
+	if pl.err != nil {
+		return nil, pl.err
 	}
-	if !filepath.IsAbs(show.Environment.Path) {
-		return nil, errors.New("bb did not name the thread's folder")
-	}
-	if p.folders == nil {
-		p.folders = map[string]string{}
-	}
-	p.folders[thread] = filepath.Clean(show.Environment.Path)
-	project := show.Thread.ProjectID
-	if p.failed[project] {
+	names, read := p.projects[pl.project]
+	if p.failed[pl.project] || !read {
 		return nil, errors.New("the project's variables could not be read")
-	}
-	names, seen := p.projects[project]
-	if !seen {
-		var err error
-		names, err = p.loginNames(ctx, "machine", "env", "list", "--project", project, "--json")
-		if err != nil {
-			p.failed[project] = true
-			return nil, err
-		}
-		p.projects[project] = names
 	}
 	return mergeNames(p.global, names), nil
 }
 
 func (p *DefaultLoginProbe) ThreadFolder(thread string) string {
-	return p.folders[thread]
+	if pl, ok := p.places[thread]; ok && pl.err == nil {
+		return pl.folder
+	}
+	return ""
 }
 
 func mergeNames(a, b []string) []string {

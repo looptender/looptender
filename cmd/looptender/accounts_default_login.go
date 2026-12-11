@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -10,6 +13,8 @@ import (
 	"github.com/looptender/looptender/internal/accountuse"
 	bbadapter "github.com/looptender/looptender/internal/adapter/bb"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/supervise"
 )
 
 const (
@@ -19,17 +24,28 @@ const (
 )
 
 type bbThreadRef struct {
-	CLI    string
-	Thread string
+	CLI        string
+	SearchPath string
+	Thread     string
 }
+
+type bbProgram struct {
+	CLI        string
+	SearchPath string
+}
+
+func (r bbThreadRef) program() bbProgram { return bbProgram{CLI: r.CLI, SearchPath: r.SearchPath} }
 
 type bbSettingsProbe interface {
 	Machine(ctx context.Context) error
+	Load(ctx context.Context, threads []string)
 	Thread(ctx context.Context, thread string) ([]string, error)
 	ThreadFolder(thread string) string
 }
 
-var newBBSettingsProbe = func(cli string) bbSettingsProbe { return bbadapter.NewDefaultLoginProbe(cli) }
+var newBBSettingsProbe = func(p bbProgram) bbSettingsProbe {
+	return bbadapter.NewDefaultLoginProbeOn(p.CLI, p.SearchPath)
+}
 
 var bbLoginSettings = bbLoginSettingsFromBB
 
@@ -41,7 +57,7 @@ type bbThreadSettings struct {
 
 type bbSettingsSnapshot struct {
 	at      time.Time
-	cli     string
+	program bbProgram
 	threads map[string]bbThreadSettings
 }
 
@@ -56,13 +72,13 @@ func bbLoginSettingsFromBB(refs []bbThreadRef, now time.Time, wait bool) map[str
 	if len(refs) == 0 {
 		return out
 	}
-	cli := refs[0].CLI
+	prog := commonBBProgram(refs)
 	var threads []string
 	for _, r := range refs {
 		if r.Thread == "" {
 			continue
 		}
-		if r.CLI != cli {
+		if r.program() != prog {
 			out[r.Thread] = accountuse.BBSettings{At: now}
 			continue
 		}
@@ -71,16 +87,16 @@ func bbLoginSettingsFromBB(refs []bbThreadRef, now time.Time, wait bool) map[str
 	s := &bbSettingsState
 	s.Lock()
 	snap := s.snap
-	if !bbSettingsFresh(snap, cli, threads, now) {
+	if !bbSettingsFresh(snap, prog, threads, now) {
 		if wait {
 			s.Unlock()
-			snap = readBBSettings(cli, threads, now)
+			snap = readBBSettings(prog, threads, now)
 			s.Lock()
 			s.snap = snap
 		} else if !s.running {
 			s.running = true
 			go func() {
-				fresh := readBBSettings(cli, threads, now)
+				fresh := readBBSettings(prog, threads, now)
 				s.Lock()
 				s.snap, s.running = fresh, false
 				s.Unlock()
@@ -88,7 +104,7 @@ func bbLoginSettingsFromBB(refs []bbThreadRef, now time.Time, wait bool) map[str
 		}
 	}
 	s.Unlock()
-	usable := snap != nil && snap.cli == cli && !now.Before(snap.at) && now.Sub(snap.at) <= bbSettingsKeepFor
+	usable := snap != nil && snap.program == prog && !now.Before(snap.at) && now.Sub(snap.at) <= bbSettingsKeepFor
 	for _, t := range threads {
 		got, ok := bbThreadSettings{}, false
 		if usable {
@@ -103,8 +119,8 @@ func bbLoginSettingsFromBB(refs []bbThreadRef, now time.Time, wait bool) map[str
 	return out
 }
 
-func bbSettingsFresh(snap *bbSettingsSnapshot, cli string, threads []string, now time.Time) bool {
-	if snap == nil || snap.cli != cli || now.Before(snap.at) || now.Sub(snap.at) > bbSettingsCacheFor {
+func bbSettingsFresh(snap *bbSettingsSnapshot, prog bbProgram, threads []string, now time.Time) bool {
+	if snap == nil || snap.program != prog || now.Before(snap.at) || now.Sub(snap.at) > bbSettingsCacheFor {
 		return false
 	}
 	for _, t := range threads {
@@ -115,12 +131,15 @@ func bbSettingsFresh(snap *bbSettingsSnapshot, cli string, threads []string, now
 	return true
 }
 
-func readBBSettings(cli string, threads []string, now time.Time) *bbSettingsSnapshot {
-	snap := &bbSettingsSnapshot{at: now, cli: cli, threads: map[string]bbThreadSettings{}}
+func readBBSettings(prog bbProgram, threads []string, now time.Time) *bbSettingsSnapshot {
+	snap := &bbSettingsSnapshot{at: now, program: prog, threads: map[string]bbThreadSettings{}}
 	ctx, cancel := context.WithTimeout(context.Background(), bbSettingsBudget)
 	defer cancel()
-	p := newBBSettingsProbe(cli)
+	p := newBBSettingsProbe(prog)
 	machineOK := p.Machine(ctx) == nil
+	if machineOK {
+		p.Load(ctx, threads)
+	}
 	for _, t := range threads {
 		if !machineOK {
 			snap.threads[t] = bbThreadSettings{}
@@ -132,6 +151,26 @@ func readBBSettings(cli string, threads []string, now time.Time) *bbSettingsSnap
 	return snap
 }
 
+func commonBBProgram(refs []bbThreadRef) bbProgram {
+	count := map[bbProgram]int{}
+	var best bbProgram
+	found := false
+	less := func(a, b bbProgram) bool {
+		return a.CLI < b.CLI || (a.CLI == b.CLI && a.SearchPath < b.SearchPath)
+	}
+	for _, r := range refs {
+		if r.Thread == "" {
+			continue
+		}
+		p := r.program()
+		count[p]++
+		if !found || count[p] > count[best] || (count[p] == count[best] && less(p, best)) {
+			best, found = p, true
+		}
+	}
+	return best
+}
+
 func bbThreadForSettings(cfg *config.Config, activeTarget string, lo accountuse.LoopObservation) (bbThreadRef, bool) {
 	active := activeAgentForLoop(cfg, activeTarget)
 	if active.BB == nil || active.BB.Thread == "" || lo.StatedAccountID != "" {
@@ -140,6 +179,57 @@ func bbThreadForSettings(cfg *config.Config, activeTarget string, lo accountuse.
 	return bbRef(active.BB), true
 }
 
+type bbProgramSource struct {
+	stateDir string
+	recorded string
+}
+
+func resolveBBPrograms(refs map[int]bbThreadRef, sources []bbProgramSource) {
+	resolved := map[string]bbProgram{}
+	for i, r := range refs {
+		if strings.ContainsRune(r.CLI, '/') || strings.ContainsRune(r.CLI, os.PathSeparator) || filepath.IsAbs(r.CLI) {
+			continue
+		}
+		p, ok := resolved[r.CLI]
+		if !ok {
+			p = findBBProgram(r.CLI, sources)
+			resolved[r.CLI] = p
+		}
+		r.CLI, r.SearchPath = p.CLI, p.SearchPath
+		refs[i] = r
+	}
+}
+
+func findBBProgram(name string, sources []bbProgramSource) bbProgram {
+	if _, err := exec.LookPath(name); err == nil {
+		return bbProgram{CLI: name}
+	}
+	for _, src := range sources {
+		rec, err := state.LoadBBProgram(src.stateDir)
+		if err != nil || rec == nil || filepath.Base(rec.Path) != name || !supervise.UsableCLIPath(rec.Path) {
+			continue
+		}
+		if searchPath := absoluteSearchPath(rec.SearchPath); searchPath != "" {
+			return bbProgram{CLI: rec.Path, SearchPath: searchPath}
+		}
+	}
+	for _, src := range sources {
+		if cli, ok := supervise.ReachableBBCLI(name, src.recorded); ok {
+			return bbProgram{CLI: cli}
+		}
+	}
+	return bbProgram{CLI: name}
+}
+
+func absoluteSearchPath(searchPath string) string {
+	var keep []string
+	for _, dir := range filepath.SplitList(searchPath) {
+		if filepath.IsAbs(dir) {
+			keep = append(keep, dir)
+		}
+	}
+	return strings.Join(keep, string(os.PathListSeparator))
+}
 func bbRef(b *config.BB) bbThreadRef {
 	cli := b.CLI
 	if cli == "" {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -89,48 +90,105 @@ func TestAccountsUsePlacesUnrecordedBBThreadsOnTheDefaultLogin(t *testing.T) {
 	}
 }
 
-func TestDockAsksBBOnlyWhenAllowedAndNeverWaits(t *testing.T) {
-	now := time.Date(2030, 6, 10, 12, 0, 0, 0, time.UTC)
-	catalog := &accounts.File{Entries: []accounts.Entry{{ID: "acct-codex", Label: "Codex Default", Provider: "codex", Mode: "inherited"}}}
-	entry := func(thread string, observed *observedAccount) dockChainEntry {
-		return dockChainEntry{Current: true, ObservedAccount: observed, acct: dockAccountFacts{provider: "codex", selection: "bb_thread", bb: bbThreadRef{CLI: "bb", Thread: thread}}}
+type accountUseFixture struct {
+	root, accountsDir, regDir, workdir string
+	now                                time.Time
+}
+
+func newAccountUseFixture(t *testing.T, loops ...string) accountUseFixture {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
 	}
-	r := dockReport{Loops: []dockLoop{
-		{Name: "loop-codex", Chain: dockChain{Entries: []dockChainEntry{entry("thr_example_codex", nil)}}},
-		{Name: "loop-stale", Chain: dockChain{Entries: []dockChainEntry{entry("thr_example_stale", &observedAccount{State: observedUnknown, Reason: "stale"})}}},
-	}}
-	folder := t.TempDir()
-	var asked []bbThreadRef
-	waited := false
+	f := accountUseFixture{root: root, workdir: filepath.Join(root, "workdir"), now: time.Now().UTC().Truncate(time.Second)}
+	f.accountsDir, f.regDir = isolateAccountUseTestUserDir(t, root)
+	t.Setenv("BB_THREAD_ID", "")
+	if err := os.MkdirAll(f.workdir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := accounts.Update(f.accountsDir, func(c *accounts.File) error {
+		c.Entries = append(c.Entries, accounts.NewEntry(*c, accounts.Entry{Label: "Default", Provider: "claude-code", Mode: "inherited", CLI: filepath.Join(root, "never-exec-claude"), Workdir: f.workdir}, "", f.now.Add(-time.Hour), nil))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range loops {
+		cfgPath, stateDir := writeTestLoopConfig(t, filepath.Join(root, "loops", name), name, "")
+		if _, err := registry.Add(f.regDir, name, cfgPath, stateDir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return f
+}
+
+func (f accountUseFixture) stateDir(name string) string {
+	return filepath.Join(f.root, "loops", name, "state")
+}
+
+func (f accountUseFixture) dock(askBB bool) []accountuse.AccountUse {
+	d := &dockReader{accountsDir: f.accountsDir, directory: f.regDir, refresh: 15 * time.Second, staleAfter: defaultStaleAfter, askBB: askBB,
+		now: func() time.Time { return f.now },
+		query: func(ctx context.Context, dir, current string, _ bool) daemonStatus {
+			return inspectDaemon(ctx, dir, current, true)
+		}}
+	return d.read(context.Background(), true).AccountUse
+}
+
+func placedLoops(uses []accountuse.AccountUse) map[string]string {
+	out := map[string]string{}
+	for _, a := range uses {
+		for _, l := range a.Loops {
+			out[l.Loop] = a.Label + " " + l.Basis + " " + l.ObservedSource
+		}
+	}
+	return out
+}
+
+func TestStudioPlacesEveryLoopAccountsUsePlaces(t *testing.T) {
+	f := newAccountUseFixture(t, "loop-one", "loop-two")
+	var waits []bool
 	prev := bbLoginSettings
 	bbLoginSettings = func(refs []bbThreadRef, _ time.Time, wait bool) map[string]accountuse.BBSettings {
-		asked, waited = append(asked, refs...), wait
-		return map[string]accountuse.BBSettings{"thr_example_codex": {At: now.Add(-time.Minute), Readable: true, Folder: folder}}
+		waits = append(waits, wait)
+		out := map[string]accountuse.BBSettings{}
+		for _, r := range refs {
+			out[r.Thread] = accountuse.BBSettings{At: f.now.Add(-time.Minute), Readable: true, Folder: f.workdir}
+		}
+		return out
 	}
 	t.Cleanup(func() { bbLoginSettings = prev })
-	if uses := buildDockAccountUse(r, catalog, nil, nil, nil, nil, false, now); len(asked) != 0 || len(uses) != 1 || len(uses[0].Loops) != 0 {
-		t.Fatalf("a reader that may not ask BB asked %+v: %+v", asked, uses)
+
+	cli := placedLoops(collectAccountUse(f.accountsDir, f.regDir, nil, f.now).Accounts)
+	if len(cli) != 2 || cli["loop-one"] != "Default observed bb_environment" {
+		t.Fatalf("accounts use placed %v", cli)
+	}
+	studio := placedLoops(f.dock(true))
+	if !reflect.DeepEqual(studio, cli) {
+		t.Fatalf("Studio placed %v, accounts use placed %v", studio, cli)
+	}
+	if !reflect.DeepEqual(waits, []bool{true, false}) {
+		t.Fatalf("waits = %v: accounts use waits for BB, Studio never does", waits)
+	}
+	waits = nil
+	if got := placedLoops(f.dock(false)); len(got) != 0 || len(waits) != 0 {
+		t.Fatalf("a reader that may not ask BB placed %v after %d BB reads", got, len(waits))
 	}
 	if d := (dockReader{}); d.askBB {
 		t.Fatal("a dock reader asks BB by default")
-	}
-	uses := buildDockAccountUse(r, catalog, nil, nil, nil, nil, true, now)
-	if len(asked) != 2 || waited {
-		t.Fatalf("asked %+v, waited %t", asked, waited)
-	}
-	if len(uses) != 1 || len(uses[0].Loops) != 1 || uses[0].Loops[0].Loop != "loop-codex" || uses[0].Loops[0].ObservedSource != accountuse.SourceBBEnvironment {
-		t.Fatalf("uses = %+v", uses)
 	}
 }
 
 type countingProbe struct {
 	folder           string
 	machine, threads int
+	loads            int
 	fail             map[string]bool
 	names            map[string][]string
 }
 
-func (p *countingProbe) Machine(context.Context) error { p.machine++; return nil }
+func (p *countingProbe) Machine(context.Context) error  { p.machine++; return nil }
+func (p *countingProbe) Load(context.Context, []string) { p.loads++ }
 func (p *countingProbe) Thread(_ context.Context, thread string) ([]string, error) {
 	p.threads++
 	if p.fail[thread] {
@@ -149,7 +207,7 @@ func (p *countingProbe) ThreadFolder(thread string) string {
 func TestBBSettingsCacheWaitsOnlyWhenAsked(t *testing.T) {
 	probe := &countingProbe{fail: map[string]bool{"thr_example_b": true}, names: map[string][]string{"thr_example_c": {"CODEX_HOME"}}}
 	prevProbe, prevState := newBBSettingsProbe, bbSettingsState.snap
-	newBBSettingsProbe = func(string) bbSettingsProbe { return probe }
+	newBBSettingsProbe = func(bbProgram) bbSettingsProbe { return probe }
 	bbSettingsState.snap = nil
 	t.Cleanup(func() { newBBSettingsProbe, bbSettingsState.snap = prevProbe, prevState })
 	t0 := time.Date(2030, 6, 10, 12, 0, 0, 0, time.UTC)

@@ -581,13 +581,24 @@ says what it shows, with how old it is:
   states no account is checked against BB's settings. Only `accounts use` and Studio's
   Accounts page (the panel server Studio starts) ask BB; checks, `status`, `panel list`,
   control reviews, the remote view and `--offline` never do, and show only recorded
-  observations.
+  observations. `accounts use` and Studio's Accounts page place loops with the same
+  function, from the same registry, records and settings, so they show the same
+  placement; the only difference is that Studio never waits for BB (below).
+  - **Finding bb.** Studio's panel runs with the system's PATH, where a bare `bb` (a
+    Node script on macOS) usually cannot be found or run. When the configured `bb` is a
+    bare name that is not on the caller's PATH, the read uses the program a loop's
+    supervisor last ran and the PATH it ran it with (`bb-program.json`, below), then the
+    path the supervisor recorded in `state.json` (`bbPath`) on its own; the program must
+    still be an executable regular file owned by you or root and not writable by
+    everyone. Only the absolute folders of that PATH are kept. With none of these, the
+    read fails and the loops read "unknown". Every loop with the same bare name uses the
+    same program.
   - **Settings that choose a login make the account unknown.** When BB's machine
     variables (`bb machine env list`, for every project or for the thread's project)
     name any variable from the login-related families above, the loop reads "unknown",
     even with a record: a recorded directory does not win over a setting that chooses
     the login another way. BB shows names, not values. The project folder BB gives the
-    thread (`bb thread show`), and each folder above it, are read the same way: Claude
+    thread (`bb thread list`, one call for every thread), and each folder above it, are read the same way: Claude
     Code's `.claude/settings.json` and `settings.local.json` and Codex's
     `.codex/config.toml`, by key names only and by the same rule as above: a key or
     table name containing `auth`, `key`, `token`, `login`, `credential`, `helper`,
@@ -633,6 +644,14 @@ says what it shows, with how old it is:
   the background when the last is more than two minutes old, so the first view after a
   start, or after a quiet spell, reads "unknown". Settings changed in BB since the last
   read are not seen until the next one.
+
+  One read asks BB for the machine (`bb machine list`), then its variables and its
+  plugins at the same time (`bb machine env list` and `bb plugin list`, with the plugin
+  read above), then every thread at once (`bb thread list --thread …`, at most 200 per
+  call), then each project's variables once, at most four projects at a time. A thread
+  BB does not list, or lists twice, reads "unknown". `accounts use` reads plugins every
+  time it runs, since each run is a new process; the ten-minute reuse applies within
+  Studio's panel.
 
   Gaps remain. The environment BB itself was started from cannot be read, so a login
   variable set in the shell that started BB is not seen and the placement can be wrong.
@@ -686,7 +705,8 @@ Studio shows, per provider, the account in use and the next one at a limit, and 
 those two rows. Both come from structured state only:
 
 - **In use.** Every account a loop is placed on by a stated route account or an
-  observation above, including BB's own settings for a BB thread with no record. With subscription switching on and the router answering, also the
+  observation above, including BB's own settings for a BB thread with no record: the
+  same placement `accounts use` gives. With subscription switching on and the router answering, also the
   Claude Code subscription the router last answered on, if within the last hour, named
   "(router)" beside the loops' accounts. The router's answer can be for any session in
   the directories it covers, including one that is not a loop, so it never hides or
