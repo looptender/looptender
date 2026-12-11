@@ -23,11 +23,12 @@ type UnreadEntry struct {
 }
 
 type UnreadRecord struct {
-	Version   int           `json:"version"`
-	At        time.Time     `json:"at"`
-	StartAt   string        `json:"startAt,omitempty"`
-	Deferred  int           `json:"deferred,omitempty"`
-	Worktrees []UnreadEntry `json:"worktrees,omitempty"`
+	Version   int                     `json:"version"`
+	At        time.Time               `json:"at"`
+	StartAt   string                  `json:"startAt,omitempty"`
+	Lists     map[string]RecordedList `json:"lists,omitempty"`
+	Deferred  int                     `json:"deferred,omitempty"`
+	Worktrees []UnreadEntry           `json:"worktrees,omitempty"`
 }
 
 var ErrUnreadRecord = errors.New("the record of unread worktrees (git-unread.json) cannot be read")
@@ -38,12 +39,22 @@ func LoadUnread(dir string) (*UnreadRecord, error) {
 		return nil, nil
 	}
 	var r UnreadRecord
-	if err != nil || len(b) > 1<<20 || json.Unmarshal(b, &r) != nil || r.Version != 1 || r.Deferred < 0 {
+	if err != nil || len(b) > 8<<20 || json.Unmarshal(b, &r) != nil || r.Version != 1 || r.Deferred < 0 {
 		return nil, ErrUnreadRecord
 	}
 	for _, e := range r.Worktrees {
 		if e.Key == "" || e.Checks < 1 || e.Timeouts < 0 || e.LeaveOut < 0 || e.LeaveOut > maxLeaveOut {
 			return nil, ErrUnreadRecord
+		}
+	}
+	for _, l := range r.Lists {
+		if l.Timeouts < 0 || l.LeaveOut < 0 || l.LeaveOut > maxLeaveOut || len(l.Trees) > maxRecordedTrees {
+			return nil, ErrUnreadRecord
+		}
+		for _, t := range l.Trees {
+			if t.Path == "" || len(t.Path) > maxRecordedPath || t.Place < 1 {
+				return nil, ErrUnreadRecord
+			}
 		}
 	}
 	return &r, nil
@@ -68,7 +79,7 @@ func (r *UnreadRecord) Plan() ReadPlan {
 	if r == nil {
 		return ReadPlan{}
 	}
-	plan := ReadPlan{LeaveOut: map[string]bool{}, StartAt: r.StartAt}
+	plan := ReadPlan{LeaveOut: map[string]bool{}, StartAt: r.StartAt, Lists: r.Lists}
 	for _, e := range r.Worktrees {
 		if e.LeaveOut > 0 {
 			plan.LeaveOut[e.Key] = true

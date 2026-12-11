@@ -199,7 +199,7 @@ func assertGitProgressError(t *testing.T, err error, code string, worktree int, 
 func TestStatGivesUpWhenItsContextEnds(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := statWithin(ctx, filepath.Join(t.TempDir(), "absent")); err == nil {
+	if _, err := statWithin(ctx, t.TempDir(), filepath.Join(t.TempDir(), "absent")); err == nil {
 		t.Fatal("no error")
 	}
 	if _, err := git(ctx, t.TempDir(), "status"); !errors.Is(err, context.Canceled) {

@@ -26,7 +26,14 @@ func (t *tick) readProgress(previous string) (string, error) {
 		return "", err
 	}
 	next := state.NextUnread(t.unreadPrevious, r.Unread, t.now)
-	next.StartAt = r.NextStart
+	next.StartAt, next.Lists = r.NextStart, r.Lists
+	for _, repo := range r.FromRecord {
+		where := "the repository"
+		if r.Repos > 1 {
+			where = fmt.Sprintf("repository %d of %d in progress.repositories", repo, r.Repos)
+		}
+		t.warn("%s did not list its worktrees in time (a worktree may be on a volume that does not answer); this check used the list from the last check whose listing succeeded, so a worktree added since is not seen until a listing succeeds", where)
+	}
 	t.unreadNext = &next
 	t.res.UnreadWorktrees = nil
 	for _, e := range next.Worktrees {

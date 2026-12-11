@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -78,18 +79,56 @@ func TestAWorktreeBehindAClosedDirectoryIsUnreadAndTheRestAreRead(t *testing.T) 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.Chmod(parent, 0o755) })
-	out, err := git(context.Background(), repo, "worktree", "list", "--porcelain")
-	if err != nil || !strings.Contains(out, "prunable") {
-		t.Fatalf("control: git worktree list did not look at the closed worktree: %v\n%s", err, out)
-	}
 	r, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r.Unread) != 1 || filepath.Base(r.Unread[0].Path) != "lane-closed" || r.Unread[0].Code != GitWorktreeUnreadable {
+	if len(r.Unread) != 1 || filepath.Base(r.Unread[0].Path) != "lane-closed" || r.Unread[0].Code != GitWorktreePrunablePresent {
 		t.Fatalf("unread %+v", r.Unread)
 	}
 	if p, _ := parseFingerprint(r.Fingerprint); len(p.digests) != 2 {
 		t.Fatalf("fingerprint %q, want the main worktree and the open lane", r.Fingerprint)
+	}
+}
+
+func TestAGitdirThatNeverEndsCannotHangTheCheckOrGrowItsMemory(t *testing.T) {
+	for _, kind := range []string{"fifo", "dev-zero"} {
+		t.Run(kind, func(t *testing.T) {
+			repo, run := gitRepo(t)
+			lane := filepath.Join(filepath.Dir(repo), "lane-odd")
+			run(repo, nil, "worktree", "add", "-q", lane)
+			gitdir := filepath.Join(repo, ".git", "worktrees", "lane-odd", "gitdir")
+			if err := os.Remove(gitdir); err != nil {
+				t.Fatal(err)
+			}
+			if kind == "fifo" {
+				if err := syscall.Mkfifo(gitdir, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.Symlink("/dev/zero", gitdir); err != nil {
+				t.Fatal(err)
+			}
+			old := listTimeout
+			listTimeout = time.Second
+			t.Cleanup(func() { listTimeout = old })
+			var before, after runtime.MemStats
+			runtime.GC()
+			runtime.ReadMemStats(&before)
+			started := time.Now()
+			_, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{})
+			took := time.Since(started)
+			runtime.GC()
+			runtime.ReadMemStats(&after)
+			var g *GitProgressError
+			if !errors.As(err, &g) || g.Code != GitListingTimedOut {
+				t.Fatalf("got %v, want the listing timed out with no recorded list", err)
+			}
+			if took > listTimeout+gitWaitDelay+2*time.Second {
+				t.Fatalf("the check took %v", took)
+			}
+			if grew := int64(after.HeapAlloc) - int64(before.HeapAlloc); grew > 32<<20 {
+				t.Fatalf("the check's heap grew by %d bytes", grew)
+			}
+		})
 	}
 }

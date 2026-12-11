@@ -1,6 +1,7 @@
 package state
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -44,11 +45,58 @@ type ProgressRead struct {
 	Fingerprint string
 	Unread      []UnreadTree
 	NextStart   string
+	Lists       map[string]RecordedList
+	FromRecord  []int
+	Repos       int
 }
 
 type ReadPlan struct {
 	LeaveOut map[string]bool
 	StartAt  string
+	Lists    map[string]RecordedList
+}
+
+type RecordedTree struct {
+	Path     string `json:"path"`
+	Place    int    `json:"place"`
+	Prunable bool   `json:"prunable,omitempty"`
+}
+
+type RecordedList struct {
+	Trees    []RecordedTree `json:"trees"`
+	Timeouts int            `json:"timeouts,omitempty"`
+	LeaveOut int            `json:"leaveOut,omitempty"`
+}
+
+const (
+	maxRecordedTrees = 1000
+	maxRecordedPath  = 4096
+)
+
+func recordList(listed []listedTree) (RecordedList, bool) {
+	if len(listed) > maxRecordedTrees {
+		return RecordedList{}, false
+	}
+	r := RecordedList{Trees: []RecordedTree{}}
+	for _, t := range listed {
+		if len(t.path) > maxRecordedPath {
+			return RecordedList{}, false
+		}
+		r.Trees = append(r.Trees, RecordedTree{Path: t.path, Place: t.place, Prunable: t.prunable})
+	}
+	return r, true
+}
+
+func (r RecordedList) listed() []listedTree {
+	out := make([]listedTree, 0, len(r.Trees))
+	for _, t := range r.Trees {
+		out = append(out, listedTree{path: t.Path, place: t.Place, prunable: t.Prunable})
+	}
+	return out
+}
+
+func listBackoff(timeouts int) int {
+	return min(1<<min(max(timeouts, 1)-1, 3)-1, maxLeaveOut)
 }
 
 func Fingerprint(repositories []string) (string, error) {
@@ -93,22 +141,32 @@ func ReadProgress(ctx context.Context, repositories []string, plan ReadPlan) (Pr
 	ctx, cancel := context.WithTimeout(ctx, FingerprintTimeout)
 	defer cancel()
 	repos := distinctRepositories(repositories)
+	read := ProgressRead{Lists: map[string]RecordedList{}, Repos: len(repos)}
 	var unread []UnreadTree
 	var trees []listedTree
 	for i, repo := range repos {
-		listed, err := listTrees(ctx, repo)
+		listed, fromRecord, list, err := listRepository(ctx, repo, plan.Lists[filepath.Clean(repo)])
 		if err != nil {
 			var g *GitProgressError
 			if !errors.As(err, &g) {
 				g = gitFailure(GitRepositoryUnreadable, 0, err)
 			}
 			g.Repository, g.Repositories = i+1, len(repos)
-			if g.Code == GitTimedOut && ctx.Err() != nil {
+			if (g.Code == GitTimedOut || g.Code == GitListingTimedOut) && ctx.Err() != nil {
 				g.Code = GitReadingUnfinished
 			}
 			return ProgressRead{}, g
 		}
+		if list != nil {
+			read.Lists[filepath.Clean(repo)] = *list
+		}
+		if fromRecord {
+			read.FromRecord = append(read.FromRecord, i+1)
+		}
 		for _, tree := range listed {
+			if tree.bare {
+				continue
+			}
 			tree.repository, tree.repositories, tree.key = i+1, len(repos), treeKey(tree.path)
 			if plan.LeaveOut[tree.key] {
 				unread = append(unread, tree.unread(GitBackedOff))
@@ -141,7 +199,35 @@ func ReadProgress(ctx context.Context, repositories []string, plan ReadPlan) (Pr
 		}
 		return unread[a].Worktree < unread[b].Worktree
 	})
-	return ProgressRead{Fingerprint: parsed{missing: missing, digests: digests}.String(), Unread: unread, NextStart: next}, nil
+	read.Fingerprint, read.Unread, read.NextStart = parsed{missing: missing, digests: digests}.String(), unread, next
+	return read, nil
+}
+
+var listTimeout = 10 * time.Second
+
+func listRepository(ctx context.Context, repo string, recorded RecordedList) ([]listedTree, bool, *RecordedList, error) {
+	if recorded.LeaveOut > 0 && len(recorded.Trees) > 0 {
+		recorded.LeaveOut--
+		return recorded.listed(), true, &recorded, nil
+	}
+	lctx, cancel := context.WithTimeout(ctx, listTimeout)
+	defer cancel()
+	listed, err := listTrees(lctx, repo)
+	if err == nil {
+		if list, ok := recordList(listed); ok {
+			return listed, false, &list, nil
+		}
+		return listed, false, nil, nil
+	}
+	if !errors.Is(err, context.DeadlineExceeded) || lctx.Err() == nil || ctx.Err() != nil {
+		return nil, false, nil, err
+	}
+	if len(recorded.Trees) == 0 {
+		return nil, false, nil, &GitProgressError{Code: GitListingTimedOut, err: err}
+	}
+	recorded.Timeouts++
+	recorded.LeaveOut = listBackoff(recorded.Timeouts)
+	return recorded.listed(), true, &recorded, nil
 }
 
 func startingAt(trees []listedTree, key string) []listedTree {
@@ -274,7 +360,7 @@ func treeDigest(ctx context.Context, tree string) (string, error) {
 		if name == "" {
 			continue
 		}
-		info, err := statWithin(ctx, filepath.Join(tree, name))
+		info, err := statWithin(ctx, tree, filepath.Join(tree, name))
 		if errors.Is(err, os.ErrNotExist) {
 			fmt.Fprintf(h, "%s:missing\x00", name)
 			continue
@@ -419,22 +505,13 @@ func Worktrees(ctx context.Context, repo string) ([]string, error) {
 }
 
 func treeProblem(ctx context.Context, tree listedTree) (code string, missing bool, err error) {
-	_, err = statWithin(ctx, tree.path)
+	_, err = statWithin(ctx, filepath.Dir(tree.path), tree.path)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled):
 		return "", false, err
-	case errors.Is(err, os.ErrNotExist) && tree.place > 1 && !tree.locked:
+	case tree.prunable && tree.place > 1 && errors.Is(err, os.ErrNotExist):
 		return "", true, nil
-	case err != nil:
-		return GitWorktreeUnreadable, false, nil
-	case tree.place == 1:
-		return "", false, nil
-	}
-	_, err = statWithin(ctx, filepath.Join(tree.path, ".git"))
-	switch {
-	case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled):
-		return "", false, err
-	case errors.Is(err, os.ErrNotExist):
+	case tree.prunable:
 		return GitWorktreePrunablePresent, false, nil
 	case err != nil:
 		return GitWorktreeUnreadable, false, nil
@@ -445,7 +522,7 @@ func treeProblem(ctx context.Context, tree listedTree) (code string, missing boo
 type listedTree struct {
 	path                     string
 	place                    int
-	locked                   bool
+	prunable, bare           bool
 	repository, repositories int
 	key                      string
 }
@@ -457,49 +534,32 @@ func (t listedTree) unread(code string) UnreadTree {
 var listTrees = listWorktrees
 
 func listWorktrees(ctx context.Context, repo string) ([]listedTree, error) {
-	common, err := git(ctx, repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil || common == "" {
-		if err == nil {
-			err = errors.New("git reported no common directory")
-		}
+	out, err := git(ctx, repo, "worktree", "list", "--porcelain", "-z")
+	sep, end := "\x00", "\x00\x00"
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 129 && ctx.Err() == nil {
+		out, err = git(ctx, repo, "worktree", "list", "--porcelain")
+		sep, end = "\n", "\n\n"
+	}
+	if err != nil {
 		return nil, gitFailure(GitRepositoryUnreadable, 0, err)
 	}
 	var trees []listedTree
-	if filepath.Base(common) == ".git" {
-		trees = append(trees, listedTree{path: filepath.Dir(common), place: 1})
-	}
-	admin := filepath.Join(common, "worktrees")
-	entries, err := os.ReadDir(admin)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, gitFailure(GitRepositoryUnreadable, 0, err)
-	}
-	var linked []listedTree
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
+	for i, entry := range strings.Split(strings.TrimRight(out, sep), end) {
+		tree := listedTree{place: i + 1}
+		for _, line := range strings.Split(entry, sep) {
+			switch {
+			case strings.HasPrefix(line, "worktree "):
+				tree.path = strings.TrimPrefix(line, "worktree ")
+			case line == "bare":
+				tree.bare = true
+			case line == "prunable" || strings.HasPrefix(line, "prunable "):
+				tree.prunable = true
+			}
 		}
-		dir := filepath.Join(admin, entry.Name())
-		b, err := os.ReadFile(filepath.Join(dir, "gitdir"))
-		if err != nil {
-			continue
+		if tree.path != "" {
+			trees = append(trees, tree)
 		}
-		dotGit := strings.TrimSpace(string(b))
-		if dotGit == "" {
-			continue
-		}
-		if !filepath.IsAbs(dotGit) {
-			dotGit = filepath.Join(dir, dotGit)
-		}
-		_, lockErr := os.Stat(filepath.Join(dir, "locked"))
-		linked = append(linked, listedTree{path: filepath.Dir(filepath.Clean(dotGit)), locked: lockErr == nil})
-	}
-	sort.Slice(linked, func(a, b int) bool { return linked[a].path < linked[b].path })
-	for _, tree := range linked {
-		tree.place = len(trees) + 1
-		if filepath.Base(common) != ".git" {
-			tree.place++
-		}
-		trees = append(trees, tree)
 	}
 	return trees, nil
 }
@@ -508,29 +568,35 @@ var osStat = os.Stat
 
 var errStatStuck = fmt.Errorf("an earlier look at this path has not returned: %w", context.DeadlineExceeded)
 
-const maxStuckStats = 16
+const maxStuckPerParent = 16
 
-var stuckStats = struct {
+var stuck = struct {
 	sync.Mutex
-	paths map[string]bool
-}{paths: map[string]bool{}}
+	inFlight  map[string]int
+	abandoned map[string]int
+}{inFlight: map[string]int{}, abandoned: map[string]int{}}
 
 func StuckStats() int {
-	stuckStats.Lock()
-	defer stuckStats.Unlock()
-	return len(stuckStats.paths)
+	stuck.Lock()
+	defer stuck.Unlock()
+	n := 0
+	for _, c := range stuck.abandoned {
+		n += c
+	}
+	return n
 }
 
-func statWithin(ctx context.Context, path string) (os.FileInfo, error) {
+func statWithin(ctx context.Context, parent, path string) (os.FileInfo, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	stuckStats.Lock()
-	if stuckStats.paths[path] || len(stuckStats.paths) >= maxStuckStats {
-		stuckStats.Unlock()
+	stuck.Lock()
+	if stuck.abandoned[path] > 0 || stuck.inFlight[parent] >= maxStuckPerParent {
+		stuck.Unlock()
 		return nil, errStatStuck
 	}
-	stuckStats.Unlock()
+	stuck.inFlight[parent]++
+	stuck.Unlock()
 	type result struct {
 		info os.FileInfo
 		err  error
@@ -542,12 +608,16 @@ func statWithin(ctx context.Context, path string) (os.FileInfo, error) {
 		info, err := osStat(path)
 		mu.Lock()
 		defer mu.Unlock()
-		if abandoned {
-			stuckStats.Lock()
-			delete(stuckStats.paths, path)
-			stuckStats.Unlock()
-			return
+		stuck.Lock()
+		if stuck.inFlight[parent]--; stuck.inFlight[parent] <= 0 {
+			delete(stuck.inFlight, parent)
 		}
+		if abandoned {
+			if stuck.abandoned[path]--; stuck.abandoned[path] <= 0 {
+				delete(stuck.abandoned, path)
+			}
+		}
+		stuck.Unlock()
 		done <- result{info, err}
 	}()
 	select {
@@ -562,11 +632,30 @@ func statWithin(ctx context.Context, path string) (os.FileInfo, error) {
 		default:
 		}
 		abandoned = true
-		stuckStats.Lock()
-		stuckStats.paths[path] = true
-		stuckStats.Unlock()
+		stuck.Lock()
+		stuck.abandoned[path]++
+		stuck.Unlock()
 		return nil, ctx.Err()
 	}
+}
+
+const maxGitOutput = 16 << 20
+
+type cappedOutput struct {
+	bytes.Buffer
+	cancel context.CancelFunc
+	over   bool
+}
+
+var errGitOutput = errors.New("git wrote more output than a check reads")
+
+func (c *cappedOutput) Write(p []byte) (int, error) {
+	if c.Len()+len(p) > maxGitOutput {
+		c.over = true
+		c.cancel()
+		return 0, errGitOutput
+	}
+	return c.Buffer.Write(p)
 }
 
 func git(ctx context.Context, dir string, args ...string) (string, error) {
@@ -577,12 +666,17 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd.Env = append(envvar.WithoutSupervisorSession(os.Environ()), "GIT_OPTIONAL_LOCKS=0")
 	cmd.WaitDelay = gitWaitDelay
 	gitProcessGroup(cmd)
-	out, err := cmd.Output()
+	out := &cappedOutput{cancel: cancel}
+	cmd.Stdout = out
+	err := cmd.Run()
+	if out.over {
+		return "", errGitOutput
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
 		return "", err
 	}
-	return strings.TrimRight(string(out), "\n"), nil
+	return strings.TrimRight(out.String(), "\n"), nil
 }

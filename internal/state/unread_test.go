@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -404,25 +406,31 @@ func TestBackoffEscalatesWhenTheBudgetIsTight(t *testing.T) {
 	}
 }
 
-func TestAStuckStatIsNotStartedAgainAndTheirNumberIsCapped(t *testing.T) {
+func TestStuckLooksAreCappedPerParentAndOthersStillRead(t *testing.T) {
 	release := make(chan struct{})
 	var mu sync.Mutex
 	calls := map[string]int{}
 	swapStat(t, func(path string) (os.FileInfo, error) {
+		if !strings.HasPrefix(path, "/example/hung/") {
+			return os.Stat(path)
+		}
 		mu.Lock()
 		calls[path]++
 		mu.Unlock()
 		<-release
 		return nil, os.ErrNotExist
 	})
+	released := false
 	t.Cleanup(func() {
-		close(release)
+		if !released {
+			close(release)
+		}
 		waitNoStuckStats(t)
 	})
 	look := func(path string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 		defer cancel()
-		_, err := statWithin(ctx, path)
+		_, err := statWithin(ctx, filepath.Dir(path), path)
 		return err
 	}
 	for i := 0; i < 3; i++ {
@@ -430,26 +438,76 @@ func TestAStuckStatIsNotStartedAgainAndTheirNumberIsCapped(t *testing.T) {
 			t.Fatalf("look %d: %v", i, err)
 		}
 	}
-	mu.Lock()
-	once := calls["/example/hung/lane-1"]
-	mu.Unlock()
-	if once != 1 {
-		t.Fatalf("a stuck path was looked at %d times", once)
-	}
-	for i := 0; i < 2*maxStuckStats; i++ {
+	for i := 0; i < 2*maxStuckPerParent; i++ {
 		if err := look(fmt.Sprintf("/example/hung/lane-%d", i+2)); !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatal(err)
 		}
 	}
 	mu.Lock()
-	started := len(calls)
+	started, once := len(calls), calls["/example/hung/lane-1"]
 	mu.Unlock()
-	if started != maxStuckStats || StuckStats() != maxStuckStats {
-		t.Fatalf("%d stats started, %d stuck; want the cap of %d", started, StuckStats(), maxStuckStats)
+	if once != 1 || started != maxStuckPerParent || StuckStats() != maxStuckPerParent {
+		t.Fatalf("lane-1 looked at %d times; %d looks started, %d stuck; want 1 and the cap of %d", once, started, StuckStats(), maxStuckPerParent)
+	}
+	repo, run := gitRepo(t)
+	before, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{})
+	if err != nil || len(before.Unread) != 0 {
+		t.Fatalf("a healthy repository elsewhere was not read with the cap full: %v %+v", err, before.Unread)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "b.txt"), []byte("two\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run(repo, nil, "add", "b.txt")
+	run(repo, nil, "commit", "-q", "-m", "second")
+	after, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{})
+	if err != nil || len(after.Unread) != 0 || SameProgress(before.Fingerprint, after.Fingerprint) {
+		t.Fatalf("the healthy repository's commit was not seen: %v %+v", err, after.Unread)
+	}
+	close(release)
+	released = true
+	waitNoStuckStats(t)
+	if err := look("/example/hung/lane-1"); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a released path is still refused: %v", err)
 	}
 }
 
-func TestAHungLinkedWorktreeDoesNotStopTheListing(t *testing.T) {
+func TestOneReturnReleasesOnlyItsOwnLook(t *testing.T) {
+	gates := map[string]chan struct{}{"/example/shared/a": make(chan struct{}), "/example/shared/b": make(chan struct{})}
+	swapStat(t, func(path string) (os.FileInfo, error) {
+		<-gates[path]
+		return nil, os.ErrNotExist
+	})
+	t.Cleanup(func() {
+		for _, g := range gates {
+			select {
+			case <-g:
+			default:
+				close(g)
+			}
+		}
+		waitNoStuckStats(t)
+	})
+	for path := range gates {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		statWithin(ctx, "/example/shared", path)
+		cancel()
+	}
+	close(gates["/example/shared/a"])
+	deadline := time.Now().Add(5 * time.Second)
+	for StuckStats() != 1 {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d stuck after one returned, want 1", StuckStats())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if _, err := statWithin(ctx, "/example/shared", "/example/shared/b"); !errors.Is(err, errStatStuck) {
+		t.Fatalf("the other look was released by a return that was not its own: %v", err)
+	}
+}
+
+func TestAHungWorktreeLookIsTheWorktreesOwn(t *testing.T) {
 	repo := worktreesRepo(t, 3)
 	trees, err := Worktrees(context.Background(), repo)
 	if err != nil {
@@ -473,11 +531,9 @@ func TestAHungLinkedWorktreeDoesNotStopTheListing(t *testing.T) {
 		waitNoStuckStats(t)
 	})
 	swapTreeTimeout(t, 300*time.Millisecond)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	r, err := ReadProgress(ctx, []string{repo}, ReadPlan{})
+	r, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{})
 	if err != nil {
-		t.Fatalf("a hung linked worktree failed the listing: %v", err)
+		t.Fatal(err)
 	}
 	if len(r.Unread) != 1 || r.Unread[0].Path != hung || r.Unread[0].Code != GitTimedOut || r.Unread[0].Worktree != placeIn(t, repo, hung) {
 		t.Fatalf("unread %+v", r.Unread)
@@ -487,28 +543,118 @@ func TestAHungLinkedWorktreeDoesNotStopTheListing(t *testing.T) {
 	}
 }
 
-func TestTheListingFollowsGitWithoutLookingAtTheWorktrees(t *testing.T) {
-	repo := worktreesRepo(t, 4)
-	out, err := git(context.Background(), repo, "worktree", "list", "--porcelain")
+func swapListing(t *testing.T, list func(context.Context, string) ([]listedTree, error), timeout time.Duration) {
+	t.Helper()
+	oldList, oldTimeout := listTrees, listTimeout
+	listTrees, listTimeout = list, timeout
+	t.Cleanup(func() { listTrees, listTimeout = oldList, oldTimeout })
+}
+
+func TestAListingThatDoesNotAnswerUsesTheLastGoodListAndBacksOff(t *testing.T) {
+	repo := worktreesRepo(t, 2)
+	hang := false
+	calls := 0
+	swapListing(t, func(ctx context.Context, r string) ([]listedTree, error) {
+		calls++
+		if hang {
+			<-ctx.Done()
+			return nil, gitFailure(GitRepositoryUnreadable, 0, ctx.Err())
+		}
+		return listWorktrees(ctx, r)
+	}, 100*time.Millisecond)
+	hang = true
+	_, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{})
+	var g *GitProgressError
+	if !errors.As(err, &g) || g.Code != GitListingTimedOut || !strings.Contains(g.Sentence(), "no earlier list") {
+		t.Fatalf("a first check with no recorded list: %v", err)
+	}
+	hang = false
+	first, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var want []string
-	for _, entry := range strings.Split(out, "\n\n") {
-		want = append(want, strings.TrimPrefix(strings.SplitN(entry, "\n", 2)[0], "worktree "))
+	rec := NextUnread(nil, first.Unread, time.Date(2026, 12, 11, 8, 0, 0, 0, time.UTC))
+	rec.Lists = first.Lists
+	hang = true
+	var listings []int
+	for check := 0; check < 14; check++ {
+		calls = 0
+		r, err := ReadProgress(context.Background(), []string{repo}, rec.Plan())
+		if err != nil {
+			t.Fatalf("check %d: a listing that did not answer failed the check despite a recorded list: %v", check, err)
+		}
+		if len(r.FromRecord) != 1 || len(r.Unread) != 0 || r.Fingerprint != first.Fingerprint {
+			t.Fatalf("check %d: %+v", check, r)
+		}
+		listings = append(listings, calls)
+		next := NextUnread(&rec, r.Unread, time.Date(2026, 12, 11, 8, check+1, 0, 0, time.UTC))
+		next.Lists = r.Lists
+		rec = next
 	}
-	listed, err := listWorktrees(context.Background(), repo)
+	want := []int{1, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0}
+	if fmt.Sprint(listings) != fmt.Sprint(want) {
+		t.Fatalf("listings tried %v, want %v (backed off 0, 1, 3, then 7 checks)", listings, want)
+	}
+	hang = false
+	r, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{Lists: map[string]RecordedList{filepath.Clean(repo): {Trees: rec.Lists[filepath.Clean(repo)].Trees, Timeouts: 4}}})
+	if err != nil || len(r.FromRecord) != 0 || r.Lists[filepath.Clean(repo)].Timeouts != 0 {
+		t.Fatalf("a listing that answers again did not start the backoff over: %v %+v", err, r.Lists)
+	}
+}
+
+func oldListedPaths(t *testing.T, repo string) []string {
+	t.Helper()
+	out, err := exec.Command("git", "-C", repo, "worktree", "list", "--porcelain").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got []string
-	for _, tree := range listed {
-		got = append(got, filepath.ToSlash(tree.path))
-		if tree.place != len(got) {
-			t.Fatalf("%s at place %d, want %d", tree.path, tree.place, len(got))
+	var paths []string
+	for _, entry := range strings.Split(strings.TrimRight(string(out), "\n"), "\n\n") {
+		for _, line := range strings.Split(entry, "\n") {
+			if strings.HasPrefix(line, "worktree ") {
+				paths = append(paths, strings.TrimPrefix(line, "worktree "))
+			}
 		}
 	}
-	if fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Fatalf("listed %v, git lists %v", got, want)
+	return paths
+}
+
+func TestFingerprintKeysMatchTheEarlierListing(t *testing.T) {
+	repo, run := gitRepo(t)
+	run(repo, nil, "worktree", "add", "-q", "-b", "lane-one", filepath.Join(filepath.Dir(repo), "lane one"))
+	run(repo, nil, "worktree", "add", "-q", "--detach", filepath.Join(t.TempDir(), "elsewhere"))
+	locked := filepath.Join(filepath.Dir(repo), "lane-locked")
+	run(repo, nil, "worktree", "add", "-q", locked)
+	run(repo, nil, "worktree", "lock", locked)
+	if err := os.MkdirAll(filepath.Join(repo, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "linked-repo")
+	if err := os.Symlink(repo, link); err != nil {
+		t.Fatal(err)
+	}
+	relative := filepath.Join(filepath.Dir(repo), "lane-relative")
+	if exec.Command("git", "-C", repo, "-c", "worktree.useRelativePaths=true", "worktree", "add", "-q", relative).Run() != nil {
+		t.Log("this Git cannot add a worktree with relative paths; that case is not covered here")
+	}
+	for _, configured := range []string{repo, filepath.Join(repo, "sub"), link, filepath.Join(filepath.Dir(repo), "lane one")} {
+		r, err := ReadProgress(context.Background(), []string{configured}, ReadPlan{})
+		if err != nil || len(r.Unread) != 0 {
+			t.Fatalf("%s: %v %+v", configured, err, r.Unread)
+		}
+		p, _ := parseFingerprint(r.Fingerprint)
+		var want []string
+		for _, path := range oldListedPaths(t, configured) {
+			want = append(want, treeKey(path))
+		}
+		var got []string
+		for key := range p.digests {
+			got = append(got, key)
+		}
+		sort.Strings(want)
+		sort.Strings(got)
+		if fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Fatalf("%s: keys %v, the earlier listing gives %v", configured, got, want)
+		}
 	}
 }
