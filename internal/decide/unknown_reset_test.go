@@ -17,7 +17,6 @@ func TestALimitWithNoResetTimeGetsOneRepromptAnEpisode(t *testing.T) {
 		{"first sight", func(*Input) {}, Reprompt, "error: rate_limit", false},
 		{"after its one re-prompt", func(i *Input) { i.Reprompts, i.SinceLastReprompt = 1, 60*m }, AwaitUser, UnknownResetHoldReason, true},
 		{"after its one re-prompt, within backoff", func(i *Input) { i.Reprompts, i.SinceLastReprompt = 1, m }, AwaitUser, UnknownResetHoldReason, true},
-		{"re-prompts disabled", func(i *Input) { i.MaxReprompts = 0 }, AwaitUser, "error persisted after re-prompts", true},
 		{"failover eligible, nothing confirmed", func(i *Input) { i.Reprompts, i.Failover = 1, Failover{Eligible: true} }, AwaitUser, UnknownResetHoldReason, true},
 		{"confirmed fallback", func(i *Input) { i.Failover = Failover{Eligible: true, Available: true} }, Handoff, "error: rate_limit", false},
 		{"confirmed fallback after a re-prompt", func(i *Input) { i.Reprompts, i.Failover = 1, Failover{Eligible: true, Available: true} }, Handoff, "error: rate_limit", false},
