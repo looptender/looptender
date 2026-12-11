@@ -12,7 +12,20 @@ const (
 	CodexProviderURL = "https://chatgpt.com/backend-api/codex"
 	CodexTrustEnv    = "CODEX_CA_CERTIFICATE"
 	KindCodex        = "codex-profile"
+	KindCodexConfig  = "codex-config"
+	CodexStoreLine   = "cli_auth_credentials_store = \"file\"\n"
 )
+
+func IsCodex(kind string) bool {
+	return kind == KindCodex || kind == KindCodexConfig
+}
+
+func codexFile(kind, baseURL, secret string) []byte {
+	if kind == KindCodexConfig {
+		return append([]byte(CodexStoreLine+"\n"), codexProfile(baseURL, secret)...)
+	}
+	return codexProfile(baseURL, secret)
+}
 
 func codexProfile(baseURL, secret string) []byte {
 	var b bytes.Buffer
@@ -46,11 +59,21 @@ func pointCodex(existing []byte, p Pointer) ([]byte, Record, error) {
 	if !plain(p.BaseURL) || !plain(p.Secret) || !strings.HasPrefix(p.BaseURL, "https://") {
 		return nil, Record{}, fmt.Errorf("a Codex pointer needs an https address and a plain secret")
 	}
-	if len(existing) != 0 {
+	kind := KindCodex
+	if p.CodexConfig {
+		kind = KindCodexConfig
+		if len(existing) != 0 && string(existing) != CodexStoreLine {
+			return nil, Record{}, fmt.Errorf("%w: config.toml already holds settings", ErrForeign)
+		}
+	} else if len(existing) != 0 {
 		return nil, Record{}, fmt.Errorf("%w: %s already exists", ErrForeign, CodexProfileFile)
 	}
-	out := codexProfile(p.BaseURL, p.Secret)
-	return out, Record{Kind: KindCodex, Absent: true, Written: digest(out), BaseURL: p.BaseURL, TrustFile: p.TrustFile, SecretDigest: digest([]byte(p.Secret))}, nil
+	out := codexFile(kind, p.BaseURL, p.Secret)
+	rec := Record{Kind: kind, Absent: len(existing) == 0, Written: digest(out), BaseURL: p.BaseURL, TrustFile: p.TrustFile, SecretDigest: digest([]byte(p.Secret))}
+	if !rec.Absent {
+		rec.Original = append([]byte(nil), existing...)
+	}
+	return out, rec, nil
 }
 
 func unpointCodex(current []byte, rec Record) ([]byte, Record, error) {
@@ -60,7 +83,7 @@ func unpointCodex(current []byte, rec Record) ([]byte, Record, error) {
 	if rec.Unpointed {
 		return current, rec, nil
 	}
-	out := codexProfile(CodexProviderURL, Unpointed)
+	out := codexFile(rec.Kind, CodexProviderURL, Unpointed)
 	rec.Unpointed, rec.Written = true, digest(out)
 	return out, rec, nil
 }
@@ -69,5 +92,8 @@ func removeCodex(current []byte, rec Record) ([]byte, bool, error) {
 	if digest(current) != rec.Written {
 		return current, false, nil
 	}
-	return nil, true, nil
+	if rec.Absent {
+		return nil, true, nil
+	}
+	return append([]byte(nil), rec.Original...), false, nil
 }

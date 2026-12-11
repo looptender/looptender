@@ -30,10 +30,11 @@ var ErrChanged = errors.New("the pointer in the settings is not the one that was
 var ErrSettings = errors.New("the settings are not a JSON object")
 
 type Pointer struct {
-	BaseURL   string
-	Secret    string
-	TrustFile string
-	Codex     bool
+	BaseURL     string
+	Secret      string
+	TrustFile   string
+	Codex       bool
+	CodexConfig bool
 }
 
 type Record struct {
@@ -130,7 +131,7 @@ func hasOurs(v string) bool {
 }
 
 func Point(settings []byte, p Pointer) ([]byte, Record, error) {
-	if p.Codex {
+	if p.Codex || p.CodexConfig {
 		return pointCodex(settings, p)
 	}
 	if p.BaseURL == "" || p.Secret == "" || strings.ContainsAny(p.Secret, "\r\n") {
@@ -205,7 +206,7 @@ func ours(settings []byte, rec Record) (bool, error) {
 }
 
 func Unpoint(settings []byte, rec Record) ([]byte, Record, error) {
-	if rec.Kind == KindCodex {
+	if IsCodex(rec.Kind) {
 		return unpointCodex(settings, rec)
 	}
 	if rec.Unpointed {
@@ -231,7 +232,7 @@ func Unpoint(settings []byte, rec Record) ([]byte, Record, error) {
 }
 
 func Remove(settings []byte, rec Record) (out []byte, absent bool, err error) {
-	if rec.Kind == KindCodex {
+	if IsCodex(rec.Kind) {
 		return removeCodex(settings, rec)
 	}
 	if digest(settings) == rec.Written {

@@ -98,3 +98,62 @@ func TestCodexPointerRefusesUnsafeValues(t *testing.T) {
 		}
 	}
 }
+
+func TestCodexConfigForAFolderUsedOnlyByBB(t *testing.T) {
+	bbOnly := madeCodex
+	bbOnly.CodexConfig = true
+	for _, before := range []string{"", CodexStoreLine} {
+		home := t.TempDir()
+		path := filepath.Join(home, "config.toml")
+		if before != "" {
+			if err := os.WriteFile(path, []byte(before), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rec, err := PointFile(path, bbOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(path)
+		text := string(b)
+		if !strings.HasPrefix(text, CodexStoreLine+"\nmodel_provider = \"looptender\"\n") || !strings.Contains(text, "base_url = \"https://127.0.0.1:47000/codex\"\n") || !strings.Contains(text, madeCodex.Secret) {
+			t.Fatalf("config.toml:\n%s", text)
+		}
+		if rec.Kind != KindCodexConfig || rec.Absent != (before == "") || Mode(path) != 0o600 {
+			t.Fatalf("record %+v, mode %v", rec, Mode(path))
+		}
+		var clients Clients
+		clients.Issue("client")
+		next, err := UnpointFile(path, rec, &clients, "client")
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ = os.ReadFile(path)
+		if !strings.HasPrefix(string(b), CodexStoreLine) || !strings.Contains(string(b), "base_url = \""+CodexProviderURL+"\"\n") || strings.Contains(string(b), madeCodex.Secret) {
+			t.Fatalf("unpointed config.toml:\n%s", b)
+		}
+		if err := RemoveFile(path, next, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(path)
+		if before == "" && !os.IsNotExist(err) {
+			t.Fatalf("a config.toml that was not there was left behind: %q", got)
+		}
+		if before != "" && string(got) != before {
+			t.Fatalf("config.toml after removal = %q, want %q", got, before)
+		}
+	}
+
+	home := t.TempDir()
+	path := filepath.Join(home, "config.toml")
+	someone := []byte("model = \"example\"\n")
+	if err := os.WriteFile(path, someone, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := PointFile(path, bbOnly); !errors.Is(err, ErrForeign) {
+		t.Fatalf("pointing a config.toml that holds settings: %v", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != string(someone) {
+		t.Fatal("a refused point changed config.toml")
+	}
+}
