@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"math"
-	"os"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -15,7 +14,6 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
-	"github.com/looptender/looptender/internal/state"
 )
 
 var accountAntigravityQuotaArgs = []string{
@@ -37,7 +35,7 @@ var (
 const accountAntigravityPreflightFor = time.Hour
 
 type accountAntigravityPreflight struct {
-	identity state.FileIdentity
+	identity string
 	at       time.Time
 }
 
@@ -48,22 +46,18 @@ type accountAntigravityPreflightCache struct {
 
 var accountAntigravityPreflights = &accountAntigravityPreflightCache{}
 
-func (c *accountAntigravityPreflightCache) identity(cli string) (state.FileIdentity, bool) {
-	info, err := os.Stat(cli)
-	if err != nil || !info.Mode().IsRegular() {
-		return state.FileIdentity{}, false
-	}
-	return state.IdentityOf(info)
+func (c *accountAntigravityPreflightCache) identity(cli string) (string, bool) {
+	return accountProgramIdentity(cli)
 }
 
-func (c *accountAntigravityPreflightCache) passed(cli string, identity state.FileIdentity, now time.Time) bool {
+func (c *accountAntigravityPreflightCache) passed(cli string, identity string, now time.Time) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	p, ok := c.passes[cli]
 	return ok && p.identity == identity && !now.Before(p.at) && now.Sub(p.at) < accountAntigravityPreflightFor
 }
 
-func (c *accountAntigravityPreflightCache) pass(cli string, identity state.FileIdentity, now time.Time) {
+func (c *accountAntigravityPreflightCache) pass(cli string, identity string, now time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.passes == nil {

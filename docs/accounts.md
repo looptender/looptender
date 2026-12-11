@@ -1500,8 +1500,9 @@ for the device, or paused for that account). Unrecognized binaries fail pre-flig
 immediately.
 
 A passed pre-flight is remembered in memory by the process that reads, for that
-program path and its identity (device, inode, size and modification time of the file
-the path names), for at most an hour. A read within that hour runs only
+program path and its identity (device, inode, size, modification and change times,
+mode and owner of the file the path names), for at most an hour, so a rewrite in place
+that keeps the size and modification time still runs both checks again. A read within that hour runs only
 `--print /usage`; a changed file, a failed usage read or the end of the hour runs both
 checks again. Only a pre-flight followed by a successful usage read is remembered.
 Measured on 2026-12-11 (a few reads): a read took about 3.1 s and 0.5 s of CPU in three

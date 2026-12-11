@@ -484,3 +484,44 @@ func TestAccountAntigravityPreflightRunsOncePerProgram(t *testing.T) {
 		t.Fatal("a pre-flight pass outlived its hour or came from the future")
 	}
 }
+
+func TestAccountAntigravityPreflightNoticesAnInPlaceRewrite(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell fixture")
+	}
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "invocations.log")
+	script := filepath.Join(dir, "fake-agy")
+	body := func(version string) []byte {
+		return []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" + logPath + "'\ncase \"$1\" in\n  --version) printf '%s\\n' '" + version + "'; exit 0 ;;\n  --help) cat <<'EOF' >&2\n" + antigravityHelpFixture + "EOF\n    exit 0 ;;\n  *) cat <<'EOF'\n" + antigravityUsageFixture + "\nEOF\n    ;;\nesac\n")
+	}
+	if err := os.WriteFile(script, body("1.5.21"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := accountAntigravityQuotaRead(context.Background(), script, os.Environ(), dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = os.Remove(logPath)
+	before, err := os.Stat(script)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(script, body("1.5.29"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(script, before.ModTime(), before.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := os.Stat(script); after.Size() != before.Size() || !after.ModTime().Equal(before.ModTime()) || !os.SameFile(before, after) {
+		t.Fatal("the fixture did not keep size, time and file")
+	}
+	if _, err := accountAntigravityQuotaRead(context.Background(), script, os.Environ(), dir); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(logPath)
+	if string(got) != "--version\n--help\n--print /usage --mode plan --output-format json\n" {
+		t.Fatalf("an in-place rewrite with the same size and time skipped the pre-flight: %q", got)
+	}
+}
