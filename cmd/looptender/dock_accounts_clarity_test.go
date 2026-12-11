@@ -275,7 +275,7 @@ function makeFakeCards() {
       plan: { text: "Unavailable", state: "unavailable", freshness: "unavailable" },
       configuredModel: { missing: "not_recorded" }, observedModel: { missing: "not_recorded" },
       routes: "none", needsPerson: true, attention: "no_login",
-      usageUpdating: { state: "off", text: "Keep usage updated: off" }
+      usageUpdating: { state: "off", text: "Poll usage: off" }
     },
     {
       id: cfg.codexID, label: "Core Codex", provider: "codex", selection: "explicit_directory",
@@ -284,7 +284,7 @@ function makeFakeCards() {
       plan: { text: "Not checked", state: "unavailable", freshness: "unavailable", missing: "not_checked" },
       configuredModel: { missing: "not_recorded" }, observedModel: { missing: "not_recorded" },
       routes: "none",
-      usageUpdating: { state: "off", text: "Keep usage updated: off" }
+      usageUpdating: { state: "off", text: "Poll usage: off" }
     },
     {
       id: "44444444444444444444444444444444", label: "Reserve Codex", provider: "codex", selection: "explicit_directory",
@@ -557,7 +557,7 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
             rows: [{ name: "5-hour", text: "38% used \u00B7 62% remaining", usedPercent: 38, remainingPercent: 62, resetsAt: resetFutureIso }]
           }
         },
-        usageUpdating: { state: "off", text: "Keep usage updated: off" }
+        usageUpdating: { state: "off", text: "Poll usage: off" }
       },
       {
         id: cfg.claudeID, label: "Absent Ended Claude", provider: "claude-code", selection: "inherited",
@@ -573,7 +573,7 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
             rows: [{ name: "7-day", text: "70% used \u00B7 30% remaining", usedPercent: 70, remainingPercent: 30, resetsAt: "2020-01-01T10:00:00Z", ended: true }]
           }
         },
-        usageUpdating: { state: "off", text: "Keep usage updated: off" }
+        usageUpdating: { state: "off", text: "Poll usage: off" }
       },
       {
         id: "77777777777777777777777777777777", label: "Absent Rejected Codex", provider: "codex", selection: "explicit_directory",

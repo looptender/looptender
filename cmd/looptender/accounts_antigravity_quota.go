@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
@@ -30,6 +31,46 @@ var (
 		regexp.MustCompile(`(?m)(?:^|\s)--output-format(?:\s|$|,)`),
 	}
 )
+
+const accountAntigravityPreflightFor = time.Hour
+
+type accountAntigravityPreflight struct {
+	identity string
+	at       time.Time
+}
+
+type accountAntigravityPreflightCache struct {
+	mu     sync.Mutex
+	passes map[string]accountAntigravityPreflight
+}
+
+var accountAntigravityPreflights = &accountAntigravityPreflightCache{}
+
+func (c *accountAntigravityPreflightCache) identity(cli string) (string, bool) {
+	return accountProgramIdentity(cli)
+}
+
+func (c *accountAntigravityPreflightCache) passed(cli string, identity string, now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	p, ok := c.passes[cli]
+	return ok && p.identity == identity && !now.Before(p.at) && now.Sub(p.at) < accountAntigravityPreflightFor
+}
+
+func (c *accountAntigravityPreflightCache) pass(cli string, identity string, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.passes == nil {
+		c.passes = map[string]accountAntigravityPreflight{}
+	}
+	c.passes[cli] = accountAntigravityPreflight{identity: identity, at: now}
+}
+
+func (c *accountAntigravityPreflightCache) forget(cli string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.passes, cli)
+}
 
 func runBoundedAntigravityCmd(ctx context.Context, cli string, args, env []string, workdir string, captureStderr bool) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, cli, args...)
@@ -72,6 +113,14 @@ func accountAntigravityQuotaRead(ctx context.Context, cli string, env []string, 
 			raw, resultErr = nil, ctx.Err()
 		}
 	}()
+	identity, known := accountAntigravityPreflights.identity(cli)
+	if known && accountAntigravityPreflights.passed(cli, identity, time.Now()) {
+		raw, err := runBoundedAntigravityCmd(ctx, cli, accountAntigravityQuotaArgs, env, workdir, false)
+		if err != nil {
+			accountAntigravityPreflights.forget(cli)
+		}
+		return raw, err
+	}
 	verOut, err := runBoundedAntigravityCmd(ctx, cli, []string{"--version"}, env, workdir, false)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -92,7 +141,11 @@ func accountAntigravityQuotaRead(ctx context.Context, cli string, env []string, 
 	if !antigravityHelpSupported(string(helpOut)) {
 		return nil, errAntigravityUnverifiedCLI
 	}
-	return runBoundedAntigravityCmd(ctx, cli, accountAntigravityQuotaArgs, env, workdir, false)
+	raw, err = runBoundedAntigravityCmd(ctx, cli, accountAntigravityQuotaArgs, env, workdir, false)
+	if after, same := accountAntigravityPreflights.identity(cli); err == nil && known && same && after == identity {
+		accountAntigravityPreflights.pass(cli, identity, time.Now())
+	}
+	return raw, err
 }
 
 func accountAntigravityQuotaParse(raw []byte, err error) (*accounts.QuotaDetails, string) {

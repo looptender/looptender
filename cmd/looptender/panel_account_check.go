@@ -13,6 +13,7 @@ import (
 
 const panelAccountCheckPrefix = "api/v1/account-checks/"
 const panelAccountCheckAction = "account_check"
+const panelAccountCheckBusy = "Another check or refresh is already running for this selection."
 
 func (c *panelChanges) serveAccountCheck(w http.ResponseWriter, r *http.Request, rest, session string) {
 	id, step, ok := strings.Cut(strings.TrimPrefix(rest, panelAccountCheckPrefix), "/")
@@ -49,7 +50,7 @@ func (c *panelChanges) runAccountCheck(id string) panelChangeReply {
 	if err != nil {
 		switch {
 		case errors.Is(err, lock.ErrHeld):
-			return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: "Another check or refresh is already running for this selection."}}
+			return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: panelAccountCheckBusy}}
 		case errors.Is(err, accounts.ErrChanged):
 			return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This account selection changed; read the saved state again."}}
 		default:

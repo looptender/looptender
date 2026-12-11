@@ -1966,7 +1966,7 @@
   var USAGE_UPDATE_WHY = { device_off: "Updates off \u00B7 this device", account_off: "Updates off \u00B7 turned off here",
     no_usage_reader: "No usage reading \u00B7 provider has none", paid_probe_only: "Not read \u00B7 only a paid probe here",
     unsupported_provider: "No free usage reading here", opt_in_provider: "Not read \u00B7 not on by default",
-    unsupported: "Not read \u00B7 sign-in not checked", needs_review: "Updates not running \u00B7 needs review",
+    unsupported: "Not read \u00B7 no sign-in check here", needs_review: "Updates not running \u00B7 needs review",
     selection_unverifiable: "Updates not running \u00B7 program not verified", not_signed_in: "Updates not running \u00B7 not signed in",
     program_missing: "Updates not running \u00B7 program missing",
     not_checked: "Updates not running \u00B7 check sign-in once", check_failed: "Updates not running \u00B7 sign-in check failed" };
@@ -4751,7 +4751,7 @@
     } else if (changesOn() && state.server.accountUsageUpdating) {
       var authorized = u && ["enabled", "waiting", "backoff", "paused", "default_pending", "stopped"].indexOf(u.state) >= 0;
       var noReader = u && u.state === "off" && USAGE_NO_FREE_READER.indexOf(u.reason) >= 0;
-      if (!noReader) box.appendChild(button(authorized ? "Pause usage updates…" : "Keep usage updated…", "usage-update-" + c.id, "", function () { accountUsageRequest(c, !authorized, false); }));
+      if (!noReader) box.appendChild(button(authorized ? "Pause usage updates…" : "Poll usage…", "usage-update-" + c.id, "", function () { accountUsageRequest(c, !authorized, false); }));
       if (u && (u.state === "paused" || u.state === "stopped")) box.appendChild(button("Review and enable again…", "usage-update-review-" + c.id, "", function () { accountUsageRequest(c, true, false); }));
     }
     return box;
@@ -5140,7 +5140,7 @@
     helpFold.open = !!state.acctHelpOpen;
     helpFold.appendChild(el("summary", "acct-help-summary", "How checks, quotas, and recorded usage work"));
     var helpBody = el("div", "acct-help-body");
-    helpBody.appendChild(el("p", "sub", "Read now reloads saved evidence. Keep usage updated authorizes a running menu, panel, or dock process to fetch usage in the background. Check login now checks login and plan; manual quota retrieval has its own review and calls no model."));
+    helpBody.appendChild(el("p", "sub", "Read now reloads saved evidence. Poll usage authorizes a running menu, panel, or dock process to fetch usage in the background. Check login now checks login and plan; manual quota retrieval has its own review and calls no model."));
     helpBody.appendChild(el("p", "sub", "Countdown labels update every 15 seconds; a passed reset needs a new reading to confirm availability. View recorded usage shows configured route readings rather than live probes. Login and plan reports do not verify quota, model access, or continuing availability."));
     helpFold.appendChild(helpBody);
     helpFold.addEventListener("toggle", function () { if (helpFold.isConnected) state.acctHelpOpen = helpFold.open; });
