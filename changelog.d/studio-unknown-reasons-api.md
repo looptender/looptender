@@ -1,0 +1,1 @@
+- Studio's API gives each provider's loops whose account is unknown, with their reason code, label and meaning (`accounts.providers[].unknown`), and `noLoops` for a provider no loop runs on. Studio's Accounts page shows the codes on the provider line and a note with each reason, its loops and what it means.
