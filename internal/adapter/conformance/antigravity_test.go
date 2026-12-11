@@ -54,7 +54,7 @@ func standInAntigravity(dir string, situation Situation, args []string, generati
 			writeFrame(map[string]any{
 				"jsonrpc": "2.0",
 				"id":      msg.ID,
-				"result":  map[string]any{"sessionId": standInSession},
+				"result":  map[string]any{"sessionId": standInSession, "configOptions": []any{map[string]any{"id": "model", "currentValue": "gemini-4-carbon"}}},
 			})
 		case "session/resume":
 			var p struct {
@@ -65,7 +65,7 @@ func standInAntigravity(dir string, situation Situation, args []string, generati
 			writeFrame(map[string]any{
 				"jsonrpc": "2.0",
 				"id":      msg.ID,
-				"result":  map[string]any{},
+				"result":  map[string]any{"configOptions": []any{map[string]any{"id": "model", "currentValue": "gemini-4-carbon"}}},
 			})
 		case "session/prompt":
 			var p struct {

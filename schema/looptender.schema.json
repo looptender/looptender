@@ -1101,6 +1101,19 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "model": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,79}$",
+          "not": {
+            "pattern": "[Oo][Pp][Uu][Ss]"
+          },
+          "description": "Antigravity model option set with ACP session/set_config_option before every prompt, for example gemini-4-carbon. Opus is refused."
+        },
+        "effort": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,79}$",
+          "description": "Antigravity thinking level (ACP thought_level option), for example medium."
         }
       }
     },

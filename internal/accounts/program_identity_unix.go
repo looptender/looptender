@@ -1,6 +1,6 @@
 //go:build unix
 
-package main
+package accounts
 
 import (
 	"fmt"
@@ -8,7 +8,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func accountProgramIdentity(path string) (string, bool) {
+func ProgramIdentity(path string) (string, bool) {
 	var st unix.Stat_t
 	if unix.Stat(path, &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFREG {
 		return "", false
