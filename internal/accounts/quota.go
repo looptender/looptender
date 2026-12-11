@@ -78,6 +78,14 @@ type QuotaView struct {
 	Windows             []QuotaWindow `json:"windows"`
 	FailedRefreshAt     *time.Time    `json:"failedRefreshAt,omitempty"`
 	FailedRefreshReason string        `json:"failedRefreshReason,omitempty"`
+	polled              *QuotaView
+}
+
+func (v QuotaView) Polled() QuotaView {
+	if v.polled != nil {
+		return *v.polled
+	}
+	return v
 }
 
 func ValidQuotaReason(s string) bool {

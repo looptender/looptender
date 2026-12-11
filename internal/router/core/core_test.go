@@ -392,3 +392,31 @@ func TestOwnRefusalNeverMovesTheSession(t *testing.T) {
 		t.Fatalf("a login refused when lent was lent again: %+v", d)
 	}
 }
+
+func TestReadingsGiveEachSubscriptionsLatestWindowsAndLastServed(t *testing.T) {
+	l := &logins{fail: map[string]bool{}}
+	r, now := newRouter(l)
+	if got := r.Readings(); len(got) != 0 {
+		t.Fatalf("readings before any answer: %+v", got)
+	}
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Status: 200, Limits: limitHeaders(*now, "0.40")})
+	first := *now
+	*now = now.Add(time.Minute)
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Status: 500, Limits: limitHeaders(*now, "0.42")})
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c2", Subscription: "spare", Status: 429})
+	got := r.Readings()
+	main, ok := got["main"]
+	if !ok || len(main.Windows) != 1 || main.Windows[0].Name != "seven_day" || main.Windows[0].UsedPercent != 42 || !main.ReadAt.Equal(*now) || !main.ServedAt.Equal(first) {
+		t.Fatalf("main %+v", main)
+	}
+	if _, ok := got["spare"]; ok {
+		t.Fatalf("a refused subscription was reported as served or read: %+v", got["spare"])
+	}
+	if _, ok := got["third"]; ok {
+		t.Fatal("a subscription nothing was sent to has a reading")
+	}
+	main.Windows[0].UsedPercent = 1
+	if r.Readings()["main"].Windows[0].UsedPercent != 42 {
+		t.Fatal("readings share the router's state")
+	}
+}

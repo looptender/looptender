@@ -69,7 +69,7 @@ func runSuperviseAntigravityStandIn() {
 			writeFrame(map[string]any{
 				"jsonrpc": "2.0",
 				"id":      msg.ID,
-				"result":  map[string]any{"sessionId": superviseAGYSession},
+				"result":  map[string]any{"sessionId": superviseAGYSession, "configOptions": []any{map[string]any{"id": "model", "currentValue": "gemini-4-carbon"}}},
 			})
 		case "session/resume":
 			var p struct {
@@ -80,7 +80,7 @@ func runSuperviseAntigravityStandIn() {
 			writeFrame(map[string]any{
 				"jsonrpc": "2.0",
 				"id":      msg.ID,
-				"result":  map[string]any{},
+				"result":  map[string]any{"configOptions": []any{map[string]any{"id": "model", "currentValue": "gemini-4-carbon"}}},
 			})
 		case "session/prompt":
 			appendLog(map[string]any{"op": "session/prompt", "mode": mode})
@@ -336,7 +336,7 @@ func TestAntigravityRunnerSupervisePermissionHoldAndResume(t *testing.T) {
 	}
 }
 
-func TestAntigravityRunnerSuperviseUnknownErrorNeverFailsOver(t *testing.T) {
+func TestAntigravityRunnerSuperviseRefusalNeverFailsOver(t *testing.T) {
 	w := newAGYSuperviseWorld(t, true)
 	w.setMode(t, "refusal_prose")
 	t0 := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
@@ -346,8 +346,8 @@ func TestAntigravityRunnerSuperviseUnknownErrorNeverFailsOver(t *testing.T) {
 		t.Fatalf("tick 1: res=%+v err=%v", res1, err)
 	}
 	obs1 := w.waitNotRunning(t)
-	if obs1.ErrorClass != decide.ErrUnknown {
-		t.Fatalf("expected unknown error class, got %+v", obs1)
+	if obs1.ErrorClass != decide.ErrRefused {
+		t.Fatalf("expected a refusal, got %+v", obs1)
 	}
 
 	res2, err := w.tick(t, t0.Add(10*time.Minute))
@@ -355,13 +355,13 @@ func TestAntigravityRunnerSuperviseUnknownErrorNeverFailsOver(t *testing.T) {
 		t.Fatalf("tick 2: err=%v", err)
 	}
 	if res2.Action == string(decide.Handoff) || res2.Target != "primary" {
-		t.Fatalf("unknown error must never trigger failover: res=%+v", res2)
+		t.Fatalf("a refusal must never trigger failover: res=%+v", res2)
 	}
-	if obs := w.waitNotRunning(t); obs.ErrorClass != decide.ErrUnknown {
-		t.Fatalf("after retry: expected unknown error class, got %+v", obs)
+	if obs := w.waitNotRunning(t); obs.ErrorClass != decide.ErrRefused {
+		t.Fatalf("after retry: expected a refusal, got %+v", obs)
 	}
 	if fb := w.adapters["fallback"]; fb != nil && len(fb.sent) != 0 {
-		t.Fatalf("fallback received %d sends on unknown error", len(fb.sent))
+		t.Fatalf("fallback received %d sends after a refusal", len(fb.sent))
 	}
 }
 

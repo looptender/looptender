@@ -46,7 +46,8 @@ type Router struct {
 	st      route.State
 	pending map[string]route.Reason
 	counts  Counts
-	served  map[string]Served
+	served  map[string]time.Time
+	routed  map[string]Served
 	refused map[string]Refusal
 }
 
@@ -69,6 +70,12 @@ type Standing struct {
 	Refused *Refusal
 }
 
+type Reading struct {
+	Windows  []route.Window
+	ReadAt   time.Time
+	ServedAt time.Time
+}
+
 func New(cfg Config) *Router {
 	if cfg.Settings == (route.Settings{}) {
 		cfg.Settings = route.Defaults()
@@ -79,7 +86,7 @@ func New(cfg Config) *Router {
 	if cfg.Reuse <= 0 {
 		cfg.Reuse = time.Minute
 	}
-	r := &Router{cfg: cfg, pending: map[string]route.Reason{}, st: route.State{Pins: map[string]route.Pin{}}, served: map[string]Served{}, refused: map[string]Refusal{}}
+	r := &Router{cfg: cfg, pending: map[string]route.Reason{}, st: route.State{Pins: map[string]route.Pin{}}, served: map[string]time.Time{}, routed: map[string]Served{}, refused: map[string]Refusal{}}
 	for _, id := range cfg.Order {
 		r.st.Order = append(r.st.Order, route.Subscription{ID: id})
 	}
@@ -123,6 +130,11 @@ func (r *Router) SetOrder(ids []string) {
 			delete(r.served, id)
 		}
 	}
+	for id := range r.routed {
+		if !keep[id] {
+			delete(r.routed, id)
+		}
+	}
 	for id := range r.refused {
 		if !keep[id] {
 			delete(r.refused, id)
@@ -136,7 +148,7 @@ func (r *Router) Standings() []Standing {
 	defer r.mu.Unlock()
 	out := make([]Standing, 0, len(r.st.Order))
 	for _, s := range r.st.Order {
-		st := Standing{ID: s.ID, Served: r.served[s.ID]}
+		st := Standing{ID: s.ID, Served: r.routed[s.ID]}
 		st.Off, st.Until = route.Off(s, r.cfg.Settings, now)
 		if f, ok := r.refused[s.ID]; ok {
 			st.Refused = &f
@@ -159,6 +171,21 @@ func (r *Router) Clear(subscription string) int {
 		n++
 	}
 	return n
+}
+
+func (r *Router) Readings() map[string]Reading {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make(map[string]Reading, len(r.st.Order))
+	for _, s := range r.st.Order {
+		x := Reading{ReadAt: s.ReadAt, ServedAt: r.served[s.ID]}
+		x.Windows = append(x.Windows, s.Windows...)
+		if len(x.Windows) == 0 && x.ServedAt.IsZero() {
+			continue
+		}
+		out[s.ID] = x
+	}
+	return out
 }
 
 func (r *Router) Order() []string {
@@ -283,8 +310,8 @@ func (r *Router) Report(o front.Outcome) {
 		case o.Status >= 400:
 			r.refused[sub] = Refusal{Status: o.Status, ErrorType: o.ErrorType, At: now}
 		case o.Status >= 200 && o.Status < 300 && o.Event == "":
-			sv := r.served[sub]
-			r.served[sub] = Served{Count: sv.Count + 1, Last: now}
+			sv := r.routed[sub]
+			r.routed[sub] = Served{Count: sv.Count + 1, Last: now}
 		}
 	}
 	set := r.cfg.Settings
@@ -306,6 +333,7 @@ func (r *Router) Report(o front.Outcome) {
 			why = route.Pinned
 		}
 		route.Served(&r.st, set, key, sub, why, now)
+		r.served[sub] = now
 	}
 	delete(r.pending, key)
 }

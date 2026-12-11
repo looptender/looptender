@@ -76,6 +76,7 @@ func (h *routerHandler) Status() channel.Status {
 	for _, sd := range h.Router.Standings() {
 		standing[sd.ID] = sd
 	}
+	readings := h.Router.Readings()
 	for _, id := range h.Router.Order() {
 		s, ok := states[id]
 		if !ok {
@@ -90,6 +91,14 @@ func (h *routerHandler) Status() channel.Status {
 		sub := channel.SubscriptionStatus{ID: id, Label: e.Label, Provider: e.Provider, Dir: dir, Login: s.State, At: s.At, Until: s.Until, Person: s.Person, Off: sd.Off, OffUntil: sd.Until, Served: sd.Served.Count, LastServed: sd.Served.Last}
 		if sd.Refused != nil {
 			sub.Refused = &channel.Refusal{Status: sd.Refused.Status, ErrorType: sd.Refused.ErrorType, At: sd.Refused.At}
+		}
+		if r, ok := readings[id]; ok {
+			sub.ReadAt, sub.ServedAt = r.ReadAt, r.ServedAt
+			for _, w := range r.Windows {
+				if w.Model == "" {
+					sub.Windows = append(sub.Windows, channel.Window{Name: w.Name, UsedPercent: w.UsedPercent, ResetsAt: w.ResetsAt, At: w.At})
+				}
+			}
 		}
 		st.Subscriptions = append(st.Subscriptions, sub)
 	}
