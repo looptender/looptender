@@ -2,10 +2,12 @@ package supervise
 
 import (
 	"strings"
+	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/state"
 )
 
 const personMoveReason = "person_move"
@@ -37,16 +39,46 @@ func (t *tick) personMoveVerdict(target string, obs decide.Observation, in decid
 		NetworkDown:      in.NetworkDown,
 		AdmissionDefer:   t.admission.Defer,
 	}
+	c := moveCandidate(&mi, t.fb, t.st, t.loop.Limits.MaxNewThreads, t.now)
+	return c, decide.PersonMove(mi)
+}
+
+func moveCandidate(mi *decide.MoveInput, fb *config.Fallbacks, st state.File, maxNewThreads int, now time.Time) config.Candidate {
 	var c config.Candidate
-	if t.fb != nil {
-		c, mi.Configured = t.fb.Find(req.Route)
+	if fb != nil {
+		c, mi.Configured = fb.Find(mi.Route)
 		mi.Disabled = c.Disabled
 	}
 	if mi.Configured && isNewThread(c) {
 		mi.NewThread = true
-		mi.NewThreadGate = decide.NewThreadGate(t.st.NewThreadsCreated, t.loop.Limits.MaxNewThreads, t.now.Sub(t.st.LastNewThreadAt), config.MinNewThreadInterval, !t.st.LastNewThreadAt.IsZero())
+		mi.NewThreadGate = decide.NewThreadGate(st.NewThreadsCreated, maxNewThreads, now.Sub(st.LastNewThreadAt), config.MinNewThreadInterval, !st.LastNewThreadAt.IsZero())
 	}
-	return c, decide.PersonMove(mi)
+	return c
+}
+
+type MovePreview struct {
+	Candidate     config.Candidate
+	Current       string
+	Verdict       decide.MoveVerdict
+	NewThread     bool
+	InPlace       bool
+	NewThreadsMax int
+	NewThreadsBy  int
+}
+
+func PreviewPersonMove(cfg *config.Config, st state.File, gate decide.Control, route string, now time.Time) MovePreview {
+	fb, _ := EffectiveRoutes(cfg, st)
+	mi := decide.MoveInput{
+		Control:          gate,
+		Route:            route,
+		Current:          st.Target(),
+		DeclineHeld:      st.DeclineHeldTarget != "",
+		NewThreadPending: st.NewThreadIntent != nil,
+	}
+	c := moveCandidate(&mi, fb, st, cfg.Loop.Limits.MaxNewThreads, now)
+	p := MovePreview{Candidate: c, Current: mi.Current, Verdict: decide.PersonMove(mi), NewThread: mi.NewThread, NewThreadsMax: cfg.Loop.Limits.MaxNewThreads, NewThreadsBy: st.NewThreadsCreated}
+	p.InPlace = !p.NewThread && c.BB != nil && c.BB.SwitchInPlace
+	return p
 }
 
 func (t *tick) settleMove(outcome, reason string) {

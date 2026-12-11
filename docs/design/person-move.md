@@ -2,6 +2,8 @@
 
 Status: proposed in a draft pull request. Fixture-tested only; no live loop was changed.
 
+The review can only see what the panel can read without probing: stop, pause and holds, the route list, the current route, a declined-route hold, an unsettled conversation creation and the new-thread cap and spacing. The provider's state, a refusal streak, the network and the host's admission limit are checked only by the next check, which drops the request with the reason if any of them refuses.
+
 A person can pick one of a loop's configured routes in Looptender Studio and ask the loop to move there. On the loop's next check, looptender briefs that route and makes it current, using the same handoff it uses at a limit. No limit has to be reached first. On Antigravity and Grok Build (formerly Cursor), where looptender cannot read a limit, this is the manual handoff BB threads already get from BB's own interface.
 
 This change adds the request, the decision and the Studio API. The **Move to…** control in Studio's Work detail panel is a separate pull request in looptender-studio.
@@ -23,14 +25,14 @@ Only a person, in a local Studio session:
 ## The flow
 
 1. **Review.** `POST /api/v2/loops/<key>/prepare` with `{"action":"move","route":"<candidate id>"}`. Looptender checks the conditions it can see now (below) and returns a review that states exactly what will happen.
-2. **Confirm.** `POST …/confirm` with the review's form value, before it expires. The loop's registration and configuration must be unchanged since the review, and the conditions are checked again. Looptender then writes a move request into the loop's `control.json`:
+2. **Confirm.** `POST …/confirm` with the review's form value, before it expires. The loop's registration must be unchanged since the review, the current route and the target's mode (new thread, in place, own session) must be the same, and the conditions are checked again. Looptender then writes the move request to `move-request.json` in the loop's state directory, under the control lock:
 
    ```json
-   "moveRequest": {"id": "…", "route": "example-fallback", "from": "primary", "requestedAt": "…"}
+   {"id": "…", "route": "example-fallback", "from": "primary", "requestedAt": "…"}
    ```
 
    Writing the request changes nothing else. A request already waiting is replaced only by a new confirmed review.
-3. **Next check.** The check reads the request, removes it from `control.json` before anything is attempted, and decides with a pure function, `decide.PersonMove`. A request is acted on at most once, whatever the outcome.
+3. **Next check.** The check reads the request, removes the file before anything is attempted, and decides with a pure function, `decide.PersonMove`. A request is acted on at most once, whatever the outcome.
 4. **Move.** If allowed, the check runs the existing handoff with that one candidate and the reason `person_move`. Brief, exact probe, session claim, switch in place or activation, conversation creation and the unknown-outcome hold are the existing code, unchanged.
 5. **Record.** The check reports a `person_move` event with the route and the outcome (`moved`, `not_moved` with the handoff's notes, or `refused` with the reason), and the check result's reason says the same.
 
