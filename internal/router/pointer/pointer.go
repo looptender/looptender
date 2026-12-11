@@ -33,9 +33,11 @@ type Pointer struct {
 	BaseURL   string
 	Secret    string
 	TrustFile string
+	Codex     bool
 }
 
 type Record struct {
+	Kind          string `json:"kind,omitempty"`
 	Original      []byte `json:"original"`
 	Absent        bool   `json:"absent,omitempty"`
 	Written       string `json:"written"`
@@ -128,6 +130,9 @@ func hasOurs(v string) bool {
 }
 
 func Point(settings []byte, p Pointer) ([]byte, Record, error) {
+	if p.Codex {
+		return pointCodex(settings, p)
+	}
 	if p.BaseURL == "" || p.Secret == "" || strings.ContainsAny(p.Secret, "\r\n") {
 		return nil, Record{}, errors.New("a pointer needs an address and a secret")
 	}
@@ -200,6 +205,9 @@ func ours(settings []byte, rec Record) (bool, error) {
 }
 
 func Unpoint(settings []byte, rec Record) ([]byte, Record, error) {
+	if rec.Kind == KindCodex {
+		return unpointCodex(settings, rec)
+	}
 	if rec.Unpointed {
 		if is, err := ours(settings, rec); err != nil || !is {
 			return nil, rec, ErrChanged
@@ -223,6 +231,9 @@ func Unpoint(settings []byte, rec Record) ([]byte, Record, error) {
 }
 
 func Remove(settings []byte, rec Record) (out []byte, absent bool, err error) {
+	if rec.Kind == KindCodex {
+		return removeCodex(settings, rec)
+	}
 	if digest(settings) == rec.Written {
 		return append([]byte(nil), rec.Original...), rec.Absent, nil
 	}
