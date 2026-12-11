@@ -20,7 +20,7 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/` | `Info` |
 | `/s/<segment>/api/v2/snapshot` | `Snapshot` |
 | `/s/<segment>/api/v2/events` | server-sent events (below) |
-| `/s/<segment>/api/v2/loops/<key>/prepare` | `POST`: prepare a loop change (`pause`, `stop`, `resume`, `archive`/`ignore`, `unarchive`/`unignore`, `follow_standard`, `own`), or a bulk change on `<key> = all` (`pause`, `stop`); returns a review |
+| `/s/<segment>/api/v2/loops/<key>/prepare` | `POST`: prepare a loop change (`pause`, `stop`, `resume`, `archive`/`ignore`, `unarchive`/`unignore`, `follow_standard`, `own`, `move`), or a bulk change on `<key> = all` (`pause`, `stop`); returns a review |
 | `/s/<segment>/api/v2/loops/<key>/confirm` | `POST`: carry out a reviewed loop or bulk (`all`) change, once |
 | `/s/<segment>/api/v2/accounts/prepare` | `POST`: prepare an Accounts routing, personal reserve, quota refresh, or re-authentication action, returns a review |
 | `/s/<segment>/api/v2/accounts/confirm` | `POST`: carry out a reviewed Accounts action, once |
@@ -588,6 +588,23 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   - `{"action": "own"}` and `{"action": "follow_standard"}` — person-only;
     switches a loop between its own `fallbacks.yaml` and `loop.routes: standard`
     using the existing `routes own` / `routes follow-standard` rules.
+  - `{"action": "move", "route": "<candidate id>"}` — person-only, local
+    only; asks the loop to move to one of its enabled fallback routes on its
+    next check ([design](design/person-move.md)). The review states the route
+    it leaves, whether a new BB thread is started (with the loop's count and
+    cap), the thread is switched in place or the route's own session is
+    briefed, and that the move is dropped if stop, pause or a hold comes first
+    or it waits more than 30 minutes. When a move is already waiting, the
+    review says it replaces it. Conditions the panel can see now (stop,
+    pause, hold, an observed-only current route, unknown or disabled route,
+    already there, a declined route, a
+    conversation creation with an unknown outcome, the new-thread cap and
+    spacing) refuse the review with the reason and "Nothing was asked.";
+    `confirm` checks them again and returns `review_again` if the loop's
+    route, the target's mode, the number of BB threads the loop has started
+    or the move already waiting changed. Confirm writes `move-request.json` in
+    the loop's state directory and nothing else. `primary` is not a target,
+    and any other field, an empty route or one over 128 bytes is a `400`.
 
 Remote devices (via `looptender studio remote`, off by default; see
 [Studio from your phone](studio-remote.md)): session-only actions (`pause`,
