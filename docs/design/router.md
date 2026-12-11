@@ -582,6 +582,7 @@ Antigravity does not fit the proxy shape, and the design does not force it to.
 - **What switching means there, then:** a person signs out and in with the official tool (`/logout`, then sign in), and looptender's part is everything around that: it shows each window's use and reset from the usage command the catalog already reads, warns before a window runs out, names the moment and the exact command, and at the limit goes on to the later steps of the order in [What the person sees](#what-the-person-sees) (a smaller model, then a takeover to another provider). looptender does not sign out or in.
 - If Antigravity later documents a login directory or profile chosen at launch, it becomes a catalog `explicit_directory` provider and gains switching **at launch** (a headless route starting on the subscription with room), which the catalog and routes already model. Switching inside a running conversation would still need an endpoint override.
 - Its own list: A1, any supported way to select a login per launch; A2, any endpoint override for the subscription login; A3, what its limit answer looks like through `agy`.
+- Answered on 2026-12-11 with `agy` 1.5.28 in [Antigravity in route lists](antigravity-routes.md): A1, no supported way (one keyring login; the undocumented data-directory flags do not separate it); A2, none documented for the subscription login; A3, not documented and not distinguishable from a restriction, so a failure stays unknown and the `/usage` reading is shown as evidence only.
 
 ### Grok Build
 

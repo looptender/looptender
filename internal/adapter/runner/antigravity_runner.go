@@ -25,6 +25,9 @@ type AntigravityConfig struct {
 	ExitTimeout      time.Duration
 	CancelTimeout    time.Duration
 	WriteTimeout     time.Duration
+	Model            string
+	Effort           string
+	ReadUsage        func(ctx context.Context) ([]AntigravityUsageBucket, error)
 }
 
 type Antigravity struct {
@@ -406,7 +409,7 @@ func (a *Antigravity) Observe(ctx context.Context) (decide.Observation, error) {
 	if returned {
 		return decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone, Evidence: detail}, nil
 	}
-	return failed, nil
+	return a.classifyFailed(ctx, v, failed), nil
 }
 
 func (a *Antigravity) limits() (handshake, exit, cancel, write time.Duration) {
@@ -519,6 +522,8 @@ func (a *Antigravity) Send(ctx context.Context, prompt string, mode adapter.Mode
 		ExitMs:      exit.Milliseconds(),
 		CancelMs:    cancel.Milliseconds(),
 		WriteMs:     write.Milliseconds(),
+		Model:       a.cfg.Model,
+		Effort:      a.cfg.Effort,
 	})
 	key, err := a.dir.startWithKey(a.cfg.Command, workdir, prompt, envList(a.cfg.Env), string(spec), stopKey)
 	if err != nil {
