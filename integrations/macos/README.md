@@ -258,7 +258,7 @@ paths never wait for provider IO. Quota details show
 enabled/backoff/paused state and the next eligible fetch, separately from the
 last successful fetch and provider freshness. Panel idle shutdown stops its worker.
 Choose **Open Account in Panel…** for full details, reviewed manual retrieval or
-**Keep usage updated…** settings. Unsupported or corrupt data never becomes zero quota. Native menu
+**Poll usage…** settings. Unsupported or corrupt data never becomes zero quota. Native menu
 polling remains saved-evidence only without those explicit grants; rebuilding does not replace or restart a
 running menu. See [quota capability limits](../../docs/accounts.md#read-selected-context-subscription-quota).
 

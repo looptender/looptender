@@ -1234,7 +1234,7 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   const id = "a".repeat(32); let ref = "b".repeat(32), revision = 1;
   const dom = new JSDOM(html, {runScripts:"outside-only",pretendToBeVisual:true,url:"http://127.0.0.1:1/s/token/#/accounts/"+id,virtualConsole:vc});
   const w=dom.window, posts=[];
-  const card={id,label:"Example usage updates",provider:"codex",selection:"inherited",auth:{text:"Login reported",state:"reported_present",freshness:"fresh"},plan:{text:"Plan unknown",state:"unavailable",freshness:"unavailable"},configuredModel:{text:"Not recorded",state:"unavailable",freshness:"unavailable"},observedModel:{text:"Not recorded",state:"unavailable",freshness:"unavailable"},uses:"unavailable",identity:"selected_context_only",needsPerson:false,usageUpdating:{state:"off",text:"Keep usage updated: off"}};
+  const card={id,label:"Example usage updates",provider:"codex",selection:"inherited",auth:{text:"Login reported",state:"reported_present",freshness:"fresh"},plan:{text:"Plan unknown",state:"unavailable",freshness:"unavailable"},configuredModel:{text:"Not recorded",state:"unavailable",freshness:"unavailable"},observedModel:{text:"Not recorded",state:"unavailable",freshness:"unavailable"},uses:"unavailable",identity:"selected_context_only",needsPerson:false,usageUpdating:{state:"off",text:"Poll usage: off"}};
   card.quota={state:"reported",summary:{state:"reported",text:"Saved selected-context quota",source:"codex account/rateLimits/read",observedAt:"2030-03-04T12:00:00Z",freshness:"fresh",rows:[{name:"5-hour",text:"60% used · 40% remaining",usedPercent:60,remainingPercent:40,resetsAt:"2030-03-04T13:00:00Z"}]}};
   let accountClockNow=Date.parse("2030-03-04T12:00:00Z");w.Date.now=()=>accountClockNow;
   const clockTicks=[];const realInterval=w.setInterval.bind(w);w.setInterval=(fn,ms,...args)=>{if(ms===15000)clockTicks.push(fn);return realInterval(fn,ms,...args);};
@@ -1245,8 +1245,8 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
       const action=JSON.parse(opts.body).action, step=path.split("/").pop();posts.push({action,step});
       if(!path.startsWith("api/v1/account-usage-updates/")) errs.push("unasked provider/control request");
       found={schemaVersion:1};
-      if(step==="prepare")found.preview={action,key:id,title:"Review usage updates",confirm:action==="enable_usage_updates"?"Keep usage updated":"Pause usage updates",form:"c".repeat(64),expiresAt:"2030-01-01T00:00:00Z",lines:[[{t:"Only this selection. Keep a panel running; no per-poll confirmation."}]],lost:"Read settings again",refused:"Unchanged"};
-      else{ref=(++revision).toString(16).padStart(32,"0");card.usageUpdating=action==="enable_usage_updates"?{state:"enabled",text:"Keep usage updated: enabled",nextAttemptAt:"2030-01-01T01:00:00Z"}:{state:"off",text:"Keep usage updated: off"};found.result={outcome:"done",text:"Usage update setting saved"};}
+      if(step==="prepare")found.preview={action,key:id,title:"Review usage updates",confirm:action==="enable_usage_updates"?"Poll usage":"Pause usage updates",form:"c".repeat(64),expiresAt:"2030-01-01T00:00:00Z",lines:[[{t:"Only this selection. Keep a panel running; no per-poll confirmation."}]],lost:"Read settings again",refused:"Unchanged"};
+      else{ref=(++revision).toString(16).padStart(32,"0");card.usageUpdating=action==="enable_usage_updates"?{state:"enabled",text:"Poll usage: enabled",nextAttemptAt:"2030-01-01T01:00:00Z"}:{state:"off",text:"Poll usage: off"};found.result={outcome:"done",text:"Usage update setting saved"};}
     }else if(path==="api/v1/server")found=server;
     else if(path==="api/v1/saved-accounts")found={schemaVersion:1,reference:ref,readAt:fixture.dock.readAt,accounts:{state:"available",complete:true,cards:[clone(card)]}};
     else if(path==="api/v1/dock"){found=clone(fixture.dock);found.accountsReference=ref;found.selectedAccounts=1;found.accounts={state:"available",complete:true,cards:[]};}
@@ -1258,10 +1258,10 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   const button=text=>[...w.document.querySelectorAll("button")].find(b=>b.textContent===text);
   const click=async text=>{const b=button(text);if(!b){errs.push("missing button "+text);return;}b.click();await settle();};
   if(posts.length)errs.push("render started acquisition");
-  await click("Keep usage updated…");
+  await click("Poll usage…");
   if(posts.length!==1||posts[0].step!=="prepare")errs.push("enable skipped review");
   await click("Cancel");if(posts.length!==1)errs.push("cancel changed setting");
-  await click("Keep usage updated…");await click("Keep usage updated");await click("Close");
+  await click("Poll usage…");await click("Poll usage");await click("Close");
   if(!w.document.querySelector(".account-usage-updating").textContent.includes("enabled"))errs.push("enabled status missing");
   const disclosure=w.document.querySelector(".account-card details");disclosure.open=true;const summary=disclosure.querySelector("summary");summary.focus();
   if(!w.document.querySelector(".account-quota").textContent.includes("40% remaining"))errs.push("usage controls hid saved quota");
@@ -1282,8 +1282,8 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
     [{state:"paused",reason:"needs_review",text:"Fixture review"},"Updates paused \u00B7 needs review",true]]){
     card.usageUpdating=u;ref=(++revision).toString(16).padStart(32,"0");w.document.getElementById("refresh").click();await settle();
     if(!w.document.body.textContent.includes(want))errs.push(u.reason+" not labelled "+want);
-    if(!!(button("Keep usage updated…")||button("Pause usage updates…"))!==offer)errs.push(u.reason+(offer?" offers no switch":" offers a switch for a reader that does not exist"));}
-  server.changes="off";w.document.getElementById("refresh").click();await settle();if(button("Pause usage updates…")||button("Keep usage updated…"))errs.push("read-only setting action offered");
+    if(!!(button("Poll usage…")||button("Pause usage updates…"))!==offer)errs.push(u.reason+(offer?" offers no switch":" offers a switch for a reader that does not exist"));}
+  server.changes="off";w.document.getElementById("refresh").click();await settle();if(button("Pause usage updates…")||button("Poll usage…"))errs.push("read-only setting action offered");
   if(w.__renderError)errs.push(String(w.__renderError));dom.window.close();for(const e of errs)failures.push("usage updates: "+e);
 }
 
@@ -1301,14 +1301,14 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
       auth: { text: "Selected CLI reports login", state: "reported_present", freshness: "fresh" },
       plan: { text: "Pro", state: "reported", value: "pro", freshness: "fresh" },
       quota: { state: "reported", summary: { state: "reported", text: "Saved", source: "codex account/rateLimits/read", observedAt: "2030-03-04T12:00:00Z", freshness: "fresh", rows: [{ name: "5-hour", text: "38% used · 62% remaining", usedPercent: 38, remainingPercent: 62, resetsAt: "2099-01-01T00:00:00Z" }] } },
-      usageUpdating: { state: "enabled", text: "Keep usage updated: enabled" }
+      usageUpdating: { state: "enabled", text: "Poll usage: enabled" }
     },
     {
       id: "10000000000000000000000000000002", label: "Studio Claude", provider: "claude-code", selection: "inherited",
       auth: { text: "Selected CLI reports login", state: "reported_present", freshness: "fresh" },
       plan: { text: "Max", state: "reported", value: "max", freshness: "fresh" },
       quota: { state: "reported", summary: { state: "reported", text: "Retrieved", source: "claude:get_usage", retrievedAt: "2030-03-04T12:00:00Z", freshness: "provider_unknown", rows: [{ name: "7-day", text: "100% used · 0% remaining", usedPercent: 100, remainingPercent: 0, resetsAt: "2099-01-02T00:00:00Z" }] } },
-      usageUpdating: { state: "off", text: "Keep usage updated: off" }
+      usageUpdating: { state: "off", text: "Poll usage: off" }
     },
     {
       id: "10000000000000000000000000000003", label: "Ended Agy", provider: "antigravity", selection: "inherited",
@@ -1873,7 +1873,7 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
     configuredModel: { text: "Not recorded", state: "unavailable", freshness: "unavailable", missing: "not_recorded" },
     observedModel: { text: "Not recorded", state: "unavailable", freshness: "unavailable", missing: "not_recorded" },
     quota: { state: summary.state || "reported", source: summary.source, freshness: summary.freshness, summary },
-    usageUpdating: { state: "off", text: "Keep usage updated: off" },
+    usageUpdating: { state: "off", text: "Poll usage: off" },
     ...extra,
   });
   const legacyCodex = clone(baseCards[0].quota.summary);
@@ -1894,7 +1894,7 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   badPresentNull.text = "SHOULD_NEVER_APPEAR_PRESENT_NULL";
 
   const provCards = [
-    { ...baseCards[0], usageUpdating: { state: "enabled", text: "Keep usage updated: enabled" } }, // #588 v1 codex fresh + resets 2030-03-17
+    { ...baseCards[0], usageUpdating: { state: "enabled", text: "Poll usage: enabled" } }, // #588 v1 codex fresh + resets 2030-03-17
     baseCards[1], // #588 v1 codex stale + ended primary + failedRefreshAt
     baseCards[2], // #588 unavailable no_windows
     mkCard("99000000000000000000000000000001", "Legacy Codex", "codex", legacyCodex),
@@ -2067,14 +2067,14 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
       auth: { text: "Selected CLI reports login", state: "reported_present", freshness: "fresh" },
       plan: { text: "Max", state: "reported", value: "max", freshness: "fresh" },
       quota: { state: "reported", summary: { state: "reported", text: "Retrieved", source: "claude:get_usage", retrievedAt: "2030-03-04T12:00:00Z", freshness: "provider_unknown", rows: [{ name: "7-day", text: "90% used · 10% remaining", usedPercent: 90, remainingPercent: 10, resetsAt: "2099-01-02T00:00:00Z" }] } },
-      usageUpdating: { state: "enabled", text: "Keep usage updated: enabled" }
+      usageUpdating: { state: "enabled", text: "Poll usage: enabled" }
     },
     {
       id: "20000000000000000000000000000002", label: "Reserve Claude", provider: "claude-code", selection: "explicit_directory",
       auth: { text: "Selected CLI reports login", state: "reported_present", freshness: "fresh" },
       plan: { text: "Pro", state: "reported", value: "pro", freshness: "fresh" },
       quota: { state: "reported", summary: { state: "reported", text: "Retrieved", source: "claude:get_usage", retrievedAt: "2030-03-04T12:00:00Z", freshness: "provider_unknown", rows: [{ name: "7-day", text: "20% used · 80% remaining", usedPercent: 20, remainingPercent: 80, resetsAt: "2099-01-02T00:00:00Z" }] } },
-      usageUpdating: { state: "off", text: "Keep usage updated: off" }
+      usageUpdating: { state: "off", text: "Poll usage: off" }
     }
   ];
   const shDock = {

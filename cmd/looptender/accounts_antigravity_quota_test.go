@@ -404,3 +404,124 @@ func TestAccountsAddRejectsAntigravityExplicitDirectory(t *testing.T) {
 		t.Fatalf("got exit %d stderr=%q, want exitUsage (%d)", code, errBuf.String(), exitUsage)
 	}
 }
+
+func TestAccountAntigravityPreflightRunsOncePerProgram(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell fixture")
+	}
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "invocations.log")
+	script := filepath.Join(dir, "fake-agy")
+	write := func(version, usage string) {
+		body := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" + logPath + "'\ncase \"$1\" in\n  --version) printf '%s\\n' '" + version + "'; exit 0 ;;\n  --help) cat <<'EOF' >&2\n" + antigravityHelpFixture + "EOF\n    exit 0 ;;\n  *) " + usage + " ;;\nesac\n"
+		if err := os.WriteFile(script+".next", []byte(body), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(script+".next", script); err != nil {
+			t.Fatal(err)
+		}
+	}
+	failMarker := filepath.Join(dir, "fail")
+	good := "[ -f '" + failMarker + "' ] && exit 3\n    cat <<'EOF'\n" + antigravityUsageFixture + "\nEOF\n"
+	read := func() error {
+		_, err := accountAntigravityQuotaRead(context.Background(), script, os.Environ(), dir)
+		return err
+	}
+	expect := func(want string) {
+		t.Helper()
+		got, _ := os.ReadFile(logPath)
+		_ = os.Remove(logPath)
+		if string(got) != want {
+			t.Fatalf("invocations=%q, want %q", got, want)
+		}
+	}
+	full := "--version\n--help\n--print /usage --mode plan --output-format json\n"
+	usage := "--print /usage --mode plan --output-format json\n"
+	write("1.5.21", good)
+	for i, want := range []string{full, usage, usage} {
+		if err := read(); err != nil {
+			t.Fatalf("read %d: %v", i, err)
+		}
+		expect(want)
+	}
+	write("1.5.22", good)
+	if err := read(); err != nil {
+		t.Fatal(err)
+	}
+	expect(full)
+	if err := os.WriteFile(failMarker, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := read(); err == nil {
+		t.Fatal("failed usage read succeeded")
+	}
+	expect(usage)
+	if err := read(); err == nil {
+		t.Fatal("failed usage read succeeded")
+	}
+	expect(full)
+	if err := os.Remove(failMarker); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{full, usage} {
+		if err := read(); err != nil {
+			t.Fatal(err)
+		}
+		expect(want)
+	}
+	write("codex-cli 0.77.0", good)
+	if err := read(); !errors.Is(err, errAntigravityUnverifiedCLI) {
+		t.Fatalf("a changed program was not checked again: %v", err)
+	}
+	expect("--version\n")
+	identity, ok := accountAntigravityPreflights.Identity(script)
+	if !ok {
+		t.Fatal("no identity")
+	}
+	at := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	accountAntigravityPreflights.Pass(script, identity, at)
+	if !accountAntigravityPreflights.Passed(script, identity, at.Add(59*time.Minute)) || accountAntigravityPreflights.Passed(script, identity, at.Add(time.Hour)) || accountAntigravityPreflights.Passed(script, identity, at.Add(-time.Minute)) {
+		t.Fatal("a pre-flight pass outlived its hour or came from the future")
+	}
+}
+
+func TestAccountAntigravityPreflightNoticesAnInPlaceRewrite(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell fixture")
+	}
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "invocations.log")
+	script := filepath.Join(dir, "fake-agy")
+	body := func(version string) []byte {
+		return []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" + logPath + "'\ncase \"$1\" in\n  --version) printf '%s\\n' '" + version + "'; exit 0 ;;\n  --help) cat <<'EOF' >&2\n" + antigravityHelpFixture + "EOF\n    exit 0 ;;\n  *) cat <<'EOF'\n" + antigravityUsageFixture + "\nEOF\n    ;;\nesac\n")
+	}
+	if err := os.WriteFile(script, body("1.5.21"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := accountAntigravityQuotaRead(context.Background(), script, os.Environ(), dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = os.Remove(logPath)
+	before, err := os.Stat(script)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(script, body("1.5.29"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(script, before.ModTime(), before.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := os.Stat(script); after.Size() != before.Size() || !after.ModTime().Equal(before.ModTime()) || !os.SameFile(before, after) {
+		t.Fatal("the fixture did not keep size, time and file")
+	}
+	if _, err := accountAntigravityQuotaRead(context.Background(), script, os.Environ(), dir); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(logPath)
+	if string(got) != "--version\n--help\n--print /usage --mode plan --output-format json\n" {
+		t.Fatalf("an in-place rewrite with the same size and time skipped the pre-flight: %q", got)
+	}
+}
