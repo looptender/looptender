@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -23,10 +24,17 @@ import (
 	"github.com/looptender/looptender/internal/testexec"
 )
 
+const startBackgroundIterationLimit = 90 * time.Second
+
 func TestStartBackgroundProcess(t *testing.T) {
 	if runtime.GOOS != "windows" && runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		t.Skip("detached process integration")
 	}
+	iterationDeadline := time.AfterFunc(startBackgroundIterationLimit, func() {
+		debug.SetTraceback("all")
+		panic(fmt.Sprintf("TestStartBackgroundProcess iteration did not finish within %s", startBackgroundIterationLimit))
+	})
+	defer iterationDeadline.Stop()
 	dir := t.TempDir()
 	t.Setenv("BB_THREAD_ID", "thr_start_fixture")
 	t.Setenv(backgroundLaunchEnv, "child")
