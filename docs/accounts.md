@@ -549,12 +549,13 @@ says what it shows, with how old it is:
     the login another way. BB shows names, not values. The project folder BB gives the
     thread (`bb thread show`), and each folder above it, are read the same way: Claude
     Code's `.claude/settings.json` and `settings.local.json` and Codex's
-    `.codex/config.toml` (its `model_provider`, `model_providers`, `profile`,
-    `preferred_auth_method`, `forced_login_method`, `forced_chatgpt_workspace_id`,
-    `chatgpt_base_url` and `cli_auth_credentials_store` keys, by name only). So are the
-    account's own settings: `settings.json` in its Claude Code directory and the managed
-    settings file, or `config.toml` in its Codex directory. Any of these, or a file that
-    cannot be read, reads "unknown".
+    `.codex/config.toml`, by key names only and by the same rule as above: a key or
+    table name containing `auth`, `key`, `token`, `login`, `credential`, `helper`,
+    `provider`, `account`, `profile` or `base_url` (outside `mcp_servers`, which starts
+    tools, not Codex's login). So are the account's own settings: `settings.json` in its
+    Claude Code directory and the managed settings file, or `config.toml` in its Codex
+    directory and Codex's managed and requirements files under `/etc/codex`. Any of
+    these, or a file that cannot be read, reads "unknown".
   - **A record that disagrees with BB's settings is unknown.** A record of the default
     login while BB's settings now name `CLAUDE_CONFIG_DIR` (or `CODEX_HOME`), or a
     record of a named directory while they name none, reads "unknown": BB's threads
@@ -592,6 +593,11 @@ says what it shows, with how old it is:
 
   Gaps remain. The environment BB itself was started from cannot be read, so a login
   variable set in the shell that started BB is not seen and the placement can be wrong.
+  BB shows variable names, not values, so a `CLAUDE_CONFIG_DIR` (or `CODEX_HOME`) that
+  BB's settings still name but now point somewhere else is not seen: the record stands
+  until the thread notes again, and the line's age says how old it is. Variables set
+  with `bb-app env set`, and a login chosen in Claude Code's macOS managed-preferences
+  profile, are not read either.
   A plugin that adds variables through a helper of another name, or from code outside
   its folder, is not found. A supervisor started from another thread records nothing for
   the loop (above), so such a loop depends on its own thread's note or on these
