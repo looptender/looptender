@@ -897,11 +897,6 @@ func (t *tick) run() error {
 		t.st.DeclineHeldTarget, t.st.DeclineHeldAt = "", time.Time{}
 	}
 	in.DeclineAcknowledged = restricted && t.st.DeclineHeldTarget == target
-	unknownReset := obs.State == decide.Error && obs.ErrorClass == decide.ErrRateLimit && obs.ResetUnknown
-	if !unknownReset || t.st.LimitHeldTarget != target {
-		t.st.LimitHeldTarget = ""
-	}
-	in.LimitAcknowledged = unknownReset && t.st.LimitHeldTarget == target
 	if ctl.Question != nil && !t.opts.DryRun {
 		t.withdrawQuestion(ctl.Question.ID)
 	}
@@ -972,9 +967,6 @@ func (t *tick) run() error {
 	}
 	if in.DeclineAcknowledged && !t.opts.DryRun && !(d.Action == decide.Reprompt && d.Reason == decide.DeclineAcknowledgedReason) {
 		t.st.DeclineHeldTarget, t.st.DeclineHeldAt = "", time.Time{}
-	}
-	if in.LimitAcknowledged && !t.opts.DryRun && !(d.Action == decide.Reprompt && d.Reason == decide.LimitAcknowledgedReason) {
-		t.st.LimitHeldTarget = ""
 	}
 	handoffAttempted := d.Action == decide.Handoff
 	res.Action, res.Reason = string(d.Action), d.Reason
@@ -2039,9 +2031,6 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		if d.Reason == decide.DeclineAcknowledgedReason {
 			t.st.DeclineHeldTarget, t.st.DeclineHeldAt = "", time.Time{}
 		}
-		if d.Reason == decide.LimitAcknowledgedReason {
-			t.st.LimitHeldTarget = ""
-		}
 		before := decide.Counters{Nudges: t.st.Nudges, Reprompts: t.st.Reprompts, LastSendAt: t.st.LastSendAttemptAt, LastRepromptAt: t.st.LastRepromptAt}
 		c := decide.Attempted(d.Action, before, t.now)
 		if d.Reason == decide.RefusedContinueReason {
@@ -2103,9 +2092,6 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		}
 		if d.Reason == decide.RestrictedReason {
 			t.st.DeclineHeldTarget, t.st.DeclineHeldAt = t.res.Target, t.now
-		}
-		if d.Reason == decide.UnknownResetHoldReason {
-			t.st.LimitHeldTarget = t.res.Target
 		}
 		data := map[string]any{"target": t.res.Target}
 		if len(t.awaitingChildren) > 0 {

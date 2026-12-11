@@ -107,7 +107,6 @@ type Input struct {
 
 	SwitchBackReady     bool
 	DeclineAcknowledged bool
-	LimitAcknowledged   bool
 	RefusalStreak       int
 	SinceRefusal        time.Duration
 	RefusalAskAfter     int
@@ -611,8 +610,7 @@ const (
 	RefusalWaitReason         = "the model or provider declined this turn; waiting before continuing"
 	RefusalAskReason          = "refusal streak: how should this loop proceed?"
 	DeclineAcknowledgedReason = "resumed by a person after a restriction; one re-prompt"
-	UnknownResetHoldReason    = "rate limited and the provider reported no reset time; no confirmed fallback, so waiting for a person"
-	LimitAcknowledgedReason   = "resumed by a person after a limit with no reset time; one re-prompt"
+	UnknownResetHoldReason    = "rate limited with no reported reset time and no confirmed fallback; one re-prompt did not clear it, so waiting for a person"
 )
 
 func RefusalSpacing(streak int) time.Duration {
@@ -679,11 +677,8 @@ func decideError(in Input) Decision {
 	if o.ErrorClass == ErrRateLimit && f.ResetIn > 0 {
 		return limitWait(WaitFailoverDisabled, "limit resets in "+f.ResetIn.Round(time.Minute).String()+"; failover disabled; waiting")
 	}
-	if o.ErrorClass == ErrRateLimit && o.ResetUnknown {
-		if in.LimitAcknowledged {
-			return Decision{Action: Reprompt, Reason: LimitAcknowledgedReason}
-		}
-		return Decision{Action: AwaitUser, Reason: UnknownResetHoldReason}
+	if o.ErrorClass == ErrRateLimit && o.ResetUnknown && in.Reprompts >= 1 {
+		return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: UnknownResetHoldReason}
 	}
 	if o.ErrorClass == ErrAuth {
 		return Decision{Action: AwaitUser, Reason: "auth error"}

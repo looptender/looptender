@@ -95,7 +95,6 @@ type File struct {
 	ReturnProbes             []time.Time              `json:"returnProbes,omitempty"`
 	DeclineHeldTarget        string                   `json:"declineHeldTarget,omitempty"`
 	DeclineHeldAt            time.Time                `json:"declineHeldAt,omitempty"`
-	LimitHeldTarget          string                   `json:"limitHeldTarget,omitempty"`
 	Refusals                 RefusalGauge             `json:"refusals,omitzero"`
 	ChildErrorsAnnounced     []decide.CoveredChild    `json:"childErrorsNoticed,omitempty"`
 	ChildErrorsAnnouncedV1   []string                 `json:"childErrorsAnnounced,omitempty"`
