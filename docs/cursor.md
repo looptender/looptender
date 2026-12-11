@@ -152,11 +152,12 @@ The three checks the design note sets before this transport is relied on are **n
     workdir: ~/src/example-app
     model: example-model
     env:
-      GROK_HOME: ~/.config/example/grok-home
+      GROK_HOME: /home/example/.config/grok-home
 ```
 
 - **Launch.** Each turn starts `grok agent --no-leader stdio` (with `--model` when one is configured) through the detached worker. `cli` defaults to `grok` for this transport. looptender never passes `--always-approve` or any other approval flag; a permission request holds the loop for a person, as for Antigravity.
 - **Sign-in.** looptender never signs in. ACP `authenticate` is sent only with `cursor.authenticate: true` (default off), only when the agent offers exactly one sign-in method, and only when `$GROK_HOME/auth.json` (default `~/.grok/auth.json`) exists as a non-empty regular file, which is checked but never read. Without the opt-in or the file, a session that asks for sign-in ends as an `auth` failure and nothing else is sent; it holds for a person like any `auth` error and is not retried. An `authenticate` that fails or gets no answer before the handshake timeout also ends as `auth`, so it is never sent again by a re-prompt. Several offered sign-in methods are `unknown`, not `auth`, since nothing failed to sign in. Sign in with Grok Build's own login command in that `GROK_HOME`. `doctor` says whether the opt-in is on, reports the same file check and runs only `--version`.
+- **`GROK_HOME`.** If set, it must be an absolute path; a leading `~/` is expanded when the configuration is loaded. A relative path is refused, because looptender and Grok Build would resolve it from different directories.
 - **Model and session.** A configured model must be the session's current model, or the turn fails before the prompt. Later turns resume the saved session exactly; a resume that fails never starts a new conversation.
 - **Grok Build's own notifications.** Notifications in Grok Build's `_x.ai/` namespace carry no lifecycle and are ignored, up to a bound before the prompt. Any `_x.ai/` request that expects an answer fails the turn closed.
 - **Errors.** Only the JSON-RPC error `-32003` answering the prompt is a limit: it becomes `rate_limit` with no reset time, because Grok Build reports none and has already retried inside the turn. Grok Build has only been seen sending `-32003` for an HTTP 429; if it ever used that code for an account or plan restriction, looptender would read it as a limit, which is a known gap. A `refusal` stop reason is `refused` and never moves work. Every other error, including `-32603` with any HTTP status (overload, server error, a forbidden request), is `unknown` and uses the ordinary bounded re-prompts. No message text is read.

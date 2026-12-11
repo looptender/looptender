@@ -177,3 +177,39 @@ func TestCursorAuthenticateIsAnACPOptIn(t *testing.T) {
 		}
 	}
 }
+
+func TestCursorGrokHomeIsAbsolute(t *testing.T) {
+	acp := strings.Replace(cursorConfig, "  cursor:\n", "  cursor:\n    transport: acp\n", 1)
+	for _, tc := range []struct {
+		home string
+		ok   bool
+	}{
+		{"/home/example/grok-b", true},
+		{"~/example/grok-b", true},
+		{"example/grok-b", false},
+		{"./grok-b", false},
+		{"", false},
+	} {
+		raw := strings.Replace(acp, "    model: example-model\n", "    model: example-model\n    env: {GROK_HOME: \""+tc.home+"\"}\n", 1)
+		if _, err := Parse([]byte(raw)); (err == nil) != tc.ok {
+			t.Errorf("%q: %v", tc.home, err)
+		}
+	}
+	root := t.TempDir()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip("no home directory")
+	}
+	p := filepath.Join(root, "keepgoing.yaml")
+	raw := strings.Replace(acp, "    model: example-model\n", "    model: example-model\n    env: {GROK_HOME: \"~/example/grok-b\"}\n", 1)
+	if err := os.WriteFile(p, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Loop.Cursor.Env["GROK_HOME"]; got != filepath.Join(home, "example", "grok-b") {
+		t.Fatalf("GROK_HOME %q", got)
+	}
+}
