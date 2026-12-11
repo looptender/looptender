@@ -275,26 +275,81 @@ func TestStudioMoveRefusesAnObservedOnlyRoute(t *testing.T) {
 	}
 }
 
-func TestStudioSnapshotShowsMoveTargetsWaitingAndOutcome(t *testing.T) {
-	w, stateDir, key, route, form := studioMoveFixture(t)
-	loop := func() studioLoop {
-		t.Helper()
-		w.h.changes.reader.forget()
-		w.h.studio.forget()
-		var snap studioSnapshot
-		if rec := w.request(http.MethodGet, studioSnapshotPath, "", nil); rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &snap) != nil || len(snap.Loops) != 1 {
-			t.Fatalf("snapshot: %d %s", rec.Code, rec.Body)
-		}
-		return snap.Loops[0]
+func studioMoveSnapshotLoop(t *testing.T, w studioWorld, identifiers bool) (studioLoop, string) {
+	t.Helper()
+	w.h.changes.reader.forget()
+	w.h.studio.forget()
+	path := studioSnapshotPath
+	if identifiers {
+		path += "?identifiers=1"
 	}
+	rec := w.request(http.MethodGet, path, "", nil)
+	var snap studioSnapshot
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &snap) != nil || len(snap.Loops) != 1 {
+		t.Fatalf("snapshot: %d %s", rec.Code, rec.Body)
+	}
+	raw, _ := json.Marshal(snap.Loops[0])
+	return snap.Loops[0], string(raw)
+}
+
+func TestStudioSnapshotMoveFieldsWithholdIdentifiersAndRawText(t *testing.T) {
+	w, stateDir, key, route, form := studioMoveFixture(t)
+	body := fmt.Sprintf(`{"action":"move","route":%q}`, route)
+	prep := studioMoveCall(t, w, key, "prepare", body, form)
+	if l, _ := studioMoveSnapshotLoop(t, w, true); l.MoveWaiting != nil {
+		t.Fatal("a review alone shows a waiting move")
+	}
+	studioMoveCall(t, w, key, "confirm", body, prep.Preview.Form)
+	l, _ := studioMoveSnapshotLoop(t, w, true)
+	if l.MoveWaiting == nil || l.MoveWaiting.Route != route || l.MoveWaiting.From != "primary" || l.MoveWaiting.Drop != "inactive" || !strings.Contains(l.MoveWaiting.Text, "nothing will take it") {
+		t.Fatalf("waiting with identifiers on an inactive loop = %+v", l.MoveWaiting)
+	}
+	if len(l.MoveTo) != 0 {
+		t.Fatalf("an inactive loop offers a move: %+v", l.MoveTo)
+	}
+	off, raw := studioMoveSnapshotLoop(t, w, false)
+	if off.MoveWaiting == nil || off.MoveWaiting.Route != "" || off.MoveWaiting.From != "" || strings.Contains(raw, route) {
+		t.Fatalf("identifiers off still carries the route: %s", raw)
+	}
+	if _, err := control.TakeMove(stateDir); err != nil {
+		t.Fatal(err)
+	}
+	at := l.MoveWaiting.RequestedAt.Add(-time.Minute)
+	if err := control.SaveMoveOutcome(stateDir, control.MoveOutcome{ID: "moveexample", Route: route, From: "primary", Outcome: "refused", Reason: "check_held", At: at}); err != nil {
+		t.Fatal(err)
+	}
+	off, raw = studioMoveSnapshotLoop(t, w, false)
+	o := off.MoveOutcome
+	if o == nil || o.Outcome != "refused" || o.Reason != "check_held" || o.Route != "" || o.Text != "The check decided something other than waiting, so the move was dropped." {
+		t.Fatalf("outcome with identifiers off = %+v", o)
+	}
+	for _, leak := range []string{route, "thr_", "moveexample", "await_user", stateDir} {
+		if strings.Contains(raw, leak) {
+			t.Errorf("identifiers off carries %q: %s", leak, raw)
+		}
+	}
+	if on, _ := studioMoveSnapshotLoop(t, w, true); on.MoveOutcome == nil || on.MoveOutcome.Route != route || on.MoveOutcome.Text != o.Text {
+		t.Fatalf("outcome with identifiers on = %+v", on.MoveOutcome)
+	}
+	if err := control.SaveMoveOutcome(stateDir, control.MoveOutcome{Route: route, Outcome: "moved", Reason: "moved", At: at.Add(-25 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ := studioMoveSnapshotLoop(t, w, true); l.MoveOutcome != nil {
+		t.Fatalf("an outcome older than a day is still shown: %+v", l.MoveOutcome)
+	}
+}
+
+func TestStudioLoopMoveOffersOnlyAllowedMovesAndFlagsDrops(t *testing.T) {
+	_, stateDir, _, route, _ := studioMoveFixture(t)
 	cfg, err := config.Load(filepath.Join(filepath.Dir(stateDir), "looptender.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := studioLoopMoveOf(cfg, time.Now())
+	now := time.Date(2030, 3, 4, 12, 0, 0, 0, time.UTC)
+	m := studioLoopMoveOf(cfg, now)
 	found := false
 	for _, target := range m.to {
-		if target.ID == "primary" || target.ID == "" || (target.Mode != "new_thread" && target.Mode != "in_place" && target.Mode != "own_session") {
+		if target.ID == "primary" || (target.Mode != "new_thread" && target.Mode != "in_place" && target.Mode != "own_session") {
 			t.Errorf("bad move target %+v", target)
 		}
 		found = found || target.ID == route
@@ -303,42 +358,54 @@ func TestStudioSnapshotShowsMoveTargetsWaitingAndOutcome(t *testing.T) {
 		t.Fatalf("targets %+v lack %s", m.to, route)
 	}
 	active := studioLoop{}
-	active.setMove(m)
+	active.setMove(m, true)
 	if len(active.MoveTo) != len(m.to) {
-		t.Fatalf("an active loop does not offer its targets: %+v", active.MoveTo)
+		t.Fatalf("an active loop with identifiers does not offer its targets: %+v", active.MoveTo)
 	}
-	l := loop()
-	if !l.Inactive || len(l.MoveTo) != 0 || l.MoveWaiting != nil || l.MoveOutcome != nil {
-		t.Fatalf("a loop no check has read offers a move or shows one: inactive=%v to=%+v waiting=%+v outcome=%+v", l.Inactive, l.MoveTo, l.MoveWaiting, l.MoveOutcome)
+	hidden := studioLoop{}
+	hidden.setMove(m, false)
+	if len(hidden.MoveTo) != 0 {
+		t.Fatalf("identifiers off offers targets: %+v", hidden.MoveTo)
 	}
-	body := fmt.Sprintf(`{"action":"move","route":%q}`, route)
-	prep := studioMoveCall(t, w, key, "prepare", body, form)
-	if l := loop(); l.MoveWaiting != nil {
-		t.Fatal("a review alone shows a waiting move")
-	}
-	studioMoveCall(t, w, key, "confirm", body, prep.Preview.Form)
-	l = loop()
-	if l.MoveWaiting == nil || l.MoveWaiting.Route != route || l.MoveWaiting.From != "primary" || l.MoveWaiting.RequestedAt.IsZero() {
-		t.Fatalf("waiting = %+v", l.MoveWaiting)
-	}
-	if _, err := control.TakeMove(stateDir); err != nil {
+	if err := control.SaveMove(stateDir, control.MoveRequest{ID: "move-example", Route: route, From: "primary", RequestedAt: now.Add(-time.Minute)}); err != nil {
 		t.Fatal(err)
 	}
-	at := l.MoveWaiting.RequestedAt.Add(-time.Minute)
-	if err := control.SaveMoveOutcome(stateDir, control.MoveOutcome{ID: "move-example", Route: route, From: "primary", Outcome: "failed", Text: "the move to " + route + " failed: open /Users/example/private/state/brief.json: permission denied", At: at}); err != nil {
-		t.Fatal(err)
+	for _, c := range []struct {
+		name string
+		ctl  control.File
+		at   time.Time
+		drop string
+	}{
+		{"open and recent", control.File{Enabled: true}, now.Add(-time.Minute), ""},
+		{"expired", control.File{Enabled: true}, now.Add(-31 * time.Minute), "expired"},
+		{"from the future", control.File{Enabled: true}, now.Add(time.Minute), "expired"},
+		{"paused", control.File{Enabled: true, Paused: true}, now.Add(-time.Minute), "held"},
+		{"held", control.File{Enabled: true, AwaitingUser: true}, now.Add(-time.Minute), "held"},
+		{"off", control.File{}, now.Add(-time.Minute), "held"},
+		{"stopped", control.File{Enabled: true, Stop: true}, now.Add(-time.Minute), "stopped"},
+	} {
+		if err := control.Save(stateDir, c.ctl); err != nil {
+			t.Fatal(err)
+		}
+		if err := control.SaveMove(stateDir, control.MoveRequest{ID: "move-example", Route: route, From: "primary", RequestedAt: c.at}); err != nil {
+			t.Fatal(err)
+		}
+		m := studioLoopMoveOf(cfg, now)
+		if m.waiting == nil || m.waiting.Drop != c.drop {
+			t.Errorf("%s: waiting = %+v", c.name, m.waiting)
+		}
+		if (c.drop == "held" || c.drop == "stopped") == (len(m.to) != 0) {
+			t.Errorf("%s: offers %+v", c.name, m.to)
+		}
+		l := studioLoop{}
+		l.setMove(m, true)
+		if want := studioMoveDropText[c.drop]; l.MoveWaiting == nil || l.MoveWaiting.Text != want {
+			t.Errorf("%s: text = %+v", c.name, l.MoveWaiting)
+		}
 	}
-	l = loop()
-	if l.MoveWaiting != nil || l.MoveOutcome == nil || l.MoveOutcome.Outcome != "failed" || l.MoveOutcome.Route != route || !l.MoveOutcome.At.Equal(at) {
-		t.Fatalf("outcome = %+v waiting = %+v", l.MoveOutcome, l.MoveWaiting)
-	}
-	if strings.Contains(l.MoveOutcome.Text, "/Users/example") || !strings.Contains(l.MoveOutcome.Text, "permission denied") {
-		t.Fatalf("outcome text carries a local path or lost its reason: %q", l.MoveOutcome.Text)
-	}
-	if err := control.SaveMoveOutcome(stateDir, control.MoveOutcome{Route: route, Outcome: "moved", Text: "old", At: at.Add(-25 * time.Hour)}); err != nil {
-		t.Fatal(err)
-	}
-	if l := loop(); l.MoveOutcome != nil {
-		t.Fatalf("an outcome older than a day is still shown: %+v", l.MoveOutcome)
+	for reason := range studioMoveOutcomeText {
+		if strings.ContainsAny(studioMoveOutcomeText[reason], "/<>") {
+			t.Errorf("%s: %q", reason, studioMoveOutcomeText[reason])
+		}
 	}
 }

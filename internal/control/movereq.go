@@ -7,10 +7,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
-	"strings"
 	"time"
 
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/lock"
 )
 
@@ -86,25 +87,41 @@ func readMove(path string) (*MoveRequest, error) {
 
 const MoveOutcomeFileName = "move-outcome.json"
 
-const moveOutcomeTextMax = 600
+const moveOutcomeClockSlack = time.Minute
 
 type MoveOutcome struct {
 	ID      string    `json:"id,omitempty"`
 	Route   string    `json:"route,omitempty"`
 	From    string    `json:"from,omitempty"`
 	Outcome string    `json:"outcome"`
-	Text    string    `json:"text"`
+	Reason  string    `json:"reason"`
 	At      time.Time `json:"at"`
 }
 
 var moveOutcomes = map[string]bool{"moved": true, "not_moved": true, "held": true, "failed": true, "refused": true}
 
+var moveTokenRE = regexp.MustCompile(`^[a-z][a-z_]{0,39}$`)
+
+var moveIDRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+func validMoveOutcome(o MoveOutcome, now time.Time) bool {
+	return moveOutcomes[o.Outcome] && moveTokenRE.MatchString(o.Reason) && !o.At.IsZero() && !o.At.After(now.Add(moveOutcomeClockSlack)) &&
+		(o.ID == "" || moveIDRE.MatchString(o.ID)) &&
+		(o.Route == "" || config.ValidRouteID(o.Route)) &&
+		(o.From == "" || o.From == "primary" || config.ValidRouteID(o.From))
+}
+
 func SaveMoveOutcome(stateDir string, o MoveOutcome) error {
-	if !moveOutcomes[o.Outcome] || o.At.IsZero() {
-		return errors.New("move outcome incomplete")
+	o.At = o.At.UTC()
+	if !validMoveOutcome(o, o.At) {
+		return errors.New("move outcome incomplete or not understood")
 	}
-	if len(o.Text) > moveOutcomeTextMax {
-		o.Text = strings.ToValidUTF8(o.Text[:moveOutcomeTextMax], "")
+	b, err := json.MarshalIndent(o, "", "  ")
+	if err != nil {
+		return err
+	}
+	if len(b)+1 > moveFileLimit {
+		return errors.New("move outcome too large")
 	}
 	l, err := lock.AcquireNamed(stateDir, lock.Control)
 	if err != nil {
@@ -115,15 +132,10 @@ func SaveMoveOutcome(stateDir string, o MoveOutcome) error {
 	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
 		return errors.New(MoveOutcomeFileName + " is not a regular file")
 	}
-	o.At = o.At.UTC()
-	b, err := json.MarshalIndent(o, "", "  ")
-	if err != nil {
-		return err
-	}
 	return writeAtomic(path, append(b, '\n'), 0o600)
 }
 
-func LoadMoveOutcome(stateDir string) (*MoveOutcome, error) {
+func LoadMoveOutcome(stateDir string, now time.Time) (*MoveOutcome, error) {
 	raw, err := readPrivateSmall(filepath.Join(stateDir, MoveOutcomeFileName), MoveOutcomeFileName)
 	if raw == nil || err != nil {
 		return nil, err
@@ -131,7 +143,7 @@ func LoadMoveOutcome(stateDir string) (*MoveOutcome, error) {
 	var o MoveOutcome
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
-	if err := d.Decode(&o); err != nil || d.Decode(new(any)) != io.EOF || !moveOutcomes[o.Outcome] || o.At.IsZero() || len(o.Text) > moveOutcomeTextMax {
+	if err := d.Decode(&o); err != nil || d.Decode(new(any)) != io.EOF || !validMoveOutcome(o, now) {
 		return nil, errors.New(MoveOutcomeFileName + " is not a move outcome")
 	}
 	return &o, nil

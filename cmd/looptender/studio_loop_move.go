@@ -14,7 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
-	"github.com/looptender/looptender/internal/displayname"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/supervise"
@@ -133,7 +132,11 @@ func studioMoveAlreadyWaiting(stateDir string) (string, bool) {
 
 func studioMoveRefusalText(v decide.MoveVerdict, route string) string {
 	text := v.Reason(route)
-	if text != "" {
+	switch {
+	case text == "":
+	case strings.HasPrefix(text, route):
+		text = "The route " + text
+	default:
 		text = strings.ToUpper(text[:1]) + text[1:]
 	}
 	return text + ". Nothing was asked."
@@ -219,14 +222,17 @@ type studioMoveTarget struct {
 }
 
 type studioMoveWaiting struct {
-	Route       string    `json:"route"`
+	Route       string    `json:"route,omitempty"`
 	From        string    `json:"from,omitempty"`
 	RequestedAt time.Time `json:"requestedAt"`
+	Drop        string    `json:"drop,omitempty"`
+	Text        string    `json:"text"`
 }
 
 type studioMoveOutcome struct {
 	Route   string    `json:"route,omitempty"`
 	Outcome string    `json:"outcome"`
+	Reason  string    `json:"reason"`
 	Text    string    `json:"text"`
 	At      time.Time `json:"at"`
 }
@@ -237,32 +243,105 @@ type studioLoopMove struct {
 	outcome *studioMoveOutcome
 }
 
+var studioMoveDropText = map[string]string{
+	"":         "Waits for the loop's next check.",
+	"expired":  "It has waited more than 30 minutes, so the next check drops it.",
+	"stopped":  "Stop was requested, so the next check drops it.",
+	"held":     "The loop is paused, off, completed or holding for you, so the next check drops it.",
+	"inactive": "No check has read this loop recently, so nothing will take it.",
+}
+
+var studioMoveOutcomeText = map[string]string{
+	"moved":              "Moved as a person asked.",
+	"moved_new_thread":   "Moved to a new BB thread as a person asked.",
+	"not_moved":          "The route could not take over, so nothing moved.",
+	"held":               "The move's outcome is unknown, so the loop holds for you.",
+	"failed":             "The move failed; the loop's log has the error.",
+	"unreadable":         "The move request could not be read, so it was dropped.",
+	"check_stopped":      "The check stopped before it could decide, so the move was dropped.",
+	"gate_changed":       "A later step of the check did not hand off, so the move was dropped.",
+	"stopped":            "Stop was requested, so the move was dropped.",
+	"expired":            "It waited more than 30 minutes, so the move was dropped.",
+	"observed_only":      "This loop's route is observed only, so the move was dropped.",
+	"unknown_route":      "The route is no longer an enabled route of this loop, so the move was dropped.",
+	"already_there":      "The loop was already on that route.",
+	"moved_away":         "The loop left the route the move was reviewed from, so the move was dropped.",
+	"check_held":         "The check decided something other than waiting, so the move was dropped.",
+	"skip_once":          "A person resumed after a brief that may have been delivered, so the move was dropped.",
+	"declined":           "The provider refused or restricted this loop, so the move was dropped.",
+	"new_thread_pending": "A BB thread creation with an unknown outcome is on record, so the move was dropped.",
+	"new_thread_cap":     "The loop has started its maximum of new BB threads, so the move was dropped.",
+	"new_thread_spacing": "The last new BB thread was less than an hour ago, so the move was dropped.",
+	"network_down":       "The network was down, so the move was dropped.",
+	"admission":          "The host was at its admission limit, so the move was dropped.",
+}
+
+var studioMoveOutcomeFallback = map[string]string{
+	"moved":     "Moved as a person asked.",
+	"not_moved": "The route could not take over, so nothing moved.",
+	"held":      "The move's outcome is unknown, so the loop holds for you.",
+	"failed":    "The move failed; the loop's log has the error.",
+	"refused":   "The move was dropped.",
+}
+
 func studioLoopMoveOf(cfg *config.Config, now time.Time) *studioLoopMove {
 	if cfg == nil {
 		return nil
 	}
 	out := &studioLoopMove{}
-	if st, err := state.Load(cfg.Loop.StateDir); err == nil {
-		for _, t := range supervise.MoveTargets(cfg, st) {
+	ctl, ctlErr := control.Load(cfg.Loop.StateDir)
+	gate := ctl.Gate()
+	if st, err := state.Load(cfg.Loop.StateDir); err == nil && ctlErr == nil {
+		for _, t := range supervise.MoveTargets(cfg, st, gate, now) {
 			out.to = append(out.to, studioMoveTarget{ID: t.ID, Mode: t.Mode})
 		}
 	}
 	if m, err := control.LoadMove(cfg.Loop.StateDir); err == nil && m != nil {
-		out.waiting = &studioMoveWaiting{Route: m.Route, From: m.From, RequestedAt: m.RequestedAt}
+		w := &studioMoveWaiting{Route: m.Route, From: m.From, RequestedAt: m.RequestedAt}
+		age := now.Sub(m.RequestedAt)
+		switch {
+		case ctlErr == nil && gate.Stop:
+			w.Drop = "stopped"
+		case ctlErr == nil && (!gate.Enabled || gate.Paused || gate.AwaitingUser || gate.Completed):
+			w.Drop = "held"
+		case age < 0 || age > decide.PersonMoveTTL:
+			w.Drop = "expired"
+		}
+		out.waiting = w
 	}
-	if o, err := control.LoadMoveOutcome(cfg.Loop.StateDir); err == nil && o != nil && now.Sub(o.At) <= studioMoveOutcomeShown {
-		text, _ := displayname.MaskLocalPaths(o.Text)
-		out.outcome = &studioMoveOutcome{Route: o.Route, Outcome: o.Outcome, Text: text, At: o.At}
+	if o, err := control.LoadMoveOutcome(cfg.Loop.StateDir, now); err == nil && o != nil && now.Sub(o.At) <= studioMoveOutcomeShown {
+		text, ok := studioMoveOutcomeText[o.Reason]
+		if !ok {
+			text = studioMoveOutcomeFallback[o.Outcome]
+		}
+		out.outcome = &studioMoveOutcome{Route: o.Route, Outcome: o.Outcome, Reason: o.Reason, Text: text, At: o.At}
 	}
 	return out
 }
 
-func (s *studioLoop) setMove(m *studioLoopMove) {
+func (s *studioLoop) setMove(m *studioLoopMove, identifiers bool) {
 	if m == nil {
 		return
 	}
-	if !s.Archived && !s.Inactive {
+	if identifiers && !s.Archived && !s.Inactive {
 		s.MoveTo = m.to
 	}
-	s.MoveWaiting, s.MoveOutcome = m.waiting, m.outcome
+	if m.waiting != nil {
+		w := *m.waiting
+		if w.Drop == "" && (s.Inactive || s.Archived) {
+			w.Drop = "inactive"
+		}
+		w.Text = studioMoveDropText[w.Drop]
+		if !identifiers {
+			w.Route, w.From = "", ""
+		}
+		s.MoveWaiting = &w
+	}
+	if m.outcome != nil {
+		o := *m.outcome
+		if !identifiers {
+			o.Route = ""
+		}
+		s.MoveOutcome = &o
+	}
 }

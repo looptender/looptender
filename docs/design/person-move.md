@@ -43,7 +43,7 @@ Only a person, in a local Studio session:
    - `failed`: the handoff returned an error.
    - `refused`: the request was dropped before any handoff, with the verdict's reason, or because the check stopped before it could decide (its state, its session claim or its window could not be read, or it ended early). No exit after the request is taken drops it silently.
 
-   The check also writes that outcome, its reason, the route and the time to `move-outcome.json` beside the request, privately (`0600`), replacing the last one. It is a separate file, so `state.json` keeps its format. Studio reads it; nothing decides from it.
+   The check also writes that outcome to `move-outcome.json` beside the request, privately (`0600`), replacing the last one: the outcome, a fixed reason code (the verdict, or `moved`, `moved_new_thread`, `not_moved`, `held`, `failed`, `gate_changed`, `check_stopped`, `unreadable`), the route, the route it was reviewed from and the time. It never holds the check's free text (a decision's reason or an error), which stays in the loop's own report and log. It is a separate file, so `state.json` keeps its format. Studio reads it; nothing decides from it. A file with any other field, a reason that is not a code, a route outside the route-id characters or a time in the future is not read.
 
 ## The decision
 
@@ -116,9 +116,11 @@ A later step, not built, would bind the file to what Studio issued:
 
 Each loop in the Studio snapshot carries:
 
-- `moveTo`: the routes a person may pick, each with its `mode` (`new_thread`, `in_place` or `own_session`). These are the enabled fallback routes other than the current one. There are none for an ignored loop, an inactive loop (one no check has read recently, so a request would expire first) or a loop whose current route is observed only. Listing a route promises nothing: the review checks every condition and may refuse.
-- `moveWaiting`: a confirmed request the next check has not taken yet.
-- `moveOutcome`: the last recorded outcome, for a day after it happened, with local paths masked.
+- `moveTo`: the routes a move would be allowed to now, each with its `mode` (`new_thread`, `in_place` or `own_session`). Core runs the review's own check for each enabled route other than the current one, with the loop's controls and state, and lists only those it would allow. So a stopped, paused, held or completed loop, a declined route, a creation with an unknown outcome on record, and a route at the new-thread cap or within the hour are not offered. There are none for an ignored or inactive loop (one no check has read recently, so a request would expire first). The review still checks everything the snapshot cannot see.
+- `moveWaiting`: a confirmed request the next check has not taken yet, with `drop` when that check will not act on it: `expired` (older than 30 minutes, or dated in the future), `stopped`, `held` (paused, off, completed or holding for a person) or `inactive` (no check is reading the loop).
+- `moveOutcome`: the last recorded outcome for a day after it happened, as a fixed sentence chosen by its reason code.
+
+Route ids can name accounts, so they are sent only with identifiers: with identifiers withheld (remote devices, and Ask's snapshot tools, which go to Ask's provider) there is no `moveTo`, and `moveWaiting` and `moveOutcome` carry no `route` or `from`. The sentences never contain a route, thread id, path or error text.
 
 Loop detail shows these under **Route**. **Move to…** lists the routes; picking one opens the same review as every other loop change, with the lines core wrote. A refusal is shown with its reason. The page changes nothing on its own: the waiting request and the outcome appear only when the snapshot carries them.
 

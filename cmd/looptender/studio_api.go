@@ -542,7 +542,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 		if w := l.Waiting; w != nil && w.Reason != "" {
 			row.Reason = w.Reason
 		}
-		row.setMove(l.move)
+		row.setMove(l.move, r.Identifiers)
 		if u := l.UsageBurn; u != nil {
 			row.UsageBurn = u.Words
 		}

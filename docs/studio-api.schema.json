@@ -589,24 +589,39 @@
               }
             }
           },
-          "description": "Routes a person may ask this loop to move to with the move action: enabled fallback routes other than the current one. Absent for an ignored or inactive loop, and for a loop whose current route is observed only. Prepare still checks every condition and may refuse."
+          "description": "Routes the move review would allow now. Only with identifiers; absent for an ignored or inactive loop and whenever the review would refuse for a reason the snapshot can see."
         },
         "moveWaiting": {
           "type": "object",
           "required": [
-            "route",
-            "requestedAt"
+            "requestedAt",
+            "text"
           ],
           "properties": {
             "route": {
-              "type": "string"
+              "type": "string",
+              "description": "Only with identifiers."
             },
             "from": {
               "type": "string",
-              "description": "The route the move was reviewed from."
+              "description": "The route the move was reviewed from. Only with identifiers."
             },
             "requestedAt": {
               "$ref": "#/$defs/time"
+            },
+            "drop": {
+              "type": "string",
+              "enum": [
+                "expired",
+                "stopped",
+                "held",
+                "inactive"
+              ],
+              "description": "Present when the next check will not act on the request."
+            },
+            "text": {
+              "type": "string",
+              "description": "A fixed sentence with no identifiers."
             }
           },
           "description": "A confirmed move the loop's next check has not taken yet."
@@ -615,13 +630,14 @@
           "type": "object",
           "required": [
             "outcome",
+            "reason",
             "text",
             "at"
           ],
           "properties": {
             "route": {
               "type": "string",
-              "description": "Absent when the request could not be read."
+              "description": "Only with identifiers."
             },
             "outcome": {
               "type": "string",
@@ -633,9 +649,13 @@
                 "refused"
               ]
             },
+            "reason": {
+              "type": "string",
+              "description": "A fixed code: a move verdict, or moved, moved_new_thread, not_moved, held, failed, gate_changed, check_stopped or unreadable."
+            },
             "text": {
               "type": "string",
-              "description": "The check's reason, with local paths masked."
+              "description": "A fixed sentence chosen by the reason, with no identifiers, paths or error text."
             },
             "at": {
               "$ref": "#/$defs/time"

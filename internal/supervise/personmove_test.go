@@ -31,15 +31,15 @@ func moveReports(w *world) []string {
 	return out
 }
 
-func moveOutcomeIs(t *testing.T, w *world, outcome, route string, at time.Time) {
+func moveOutcomeIs(t *testing.T, w *world, outcome, code, route string, at time.Time) {
 	t.Helper()
-	o, err := control.LoadMoveOutcome(w.dir)
-	if err != nil || o == nil || o.Outcome != outcome || o.Route != route || !o.At.Equal(at) {
-		t.Fatalf("recorded outcome = %+v, %v; want %s for %s at %v", o, err, outcome, route, at)
+	o, err := control.LoadMoveOutcome(w.dir, at)
+	if err != nil || o == nil || o.Outcome != outcome || o.Route != route || !o.At.Equal(at) || (code != "" && o.Reason != code) || o.Reason == "" {
+		t.Fatalf("recorded outcome = %+v, %v; want %s/%s for %s at %v", o, err, outcome, code, route, at)
 	}
 	got := moveReports(w)
-	if len(got) == 0 || got[len(got)-1] != o.Outcome+": "+w.cfg.Loop.Name+": "+o.Text {
-		t.Fatalf("recorded outcome %q does not match the last report %v", o.Text, got)
+	if len(got) == 0 || !strings.HasPrefix(got[len(got)-1], o.Outcome+": ") {
+		t.Fatalf("recorded outcome %+v does not match the last report %v", o, got)
 	}
 }
 
@@ -69,7 +69,7 @@ func TestPersonMoveToAnOptedInRouteStartsOneThread(t *testing.T) {
 	if got := moveReports(w); len(got) != 1 || !strings.HasPrefix(got[0], "moved: ") || !strings.Contains(got[0], "claude-other") {
 		t.Fatalf("reports %v", got)
 	}
-	moveOutcomeIs(t, w, "moved", "claude-other", t0)
+	moveOutcomeIs(t, w, "moved", "moved_new_thread", "claude-other", t0)
 	for i := 1; i <= 3; i++ {
 		mustThreadTick(t, w, f, t0.Add(time.Duration(i)*time.Minute))
 	}
@@ -108,7 +108,7 @@ func TestPersonMoveThatCannotHappenIsDroppedNotHeld(t *testing.T) {
 	if got := moveReports(w); len(got) != 1 || !strings.HasPrefix(got[0], "not_moved: ") {
 		t.Fatalf("reports %v", got)
 	}
-	moveOutcomeIs(t, w, "not_moved", "codex-main", t0)
+	moveOutcomeIs(t, w, "not_moved", "not_moved", "codex-main", t0)
 	probes := exactProbes(w, "codex-main")
 	mustThreadTick(t, w, f, t0.Add(time.Minute))
 	if exactProbes(w, "codex-main") != probes {
@@ -193,7 +193,13 @@ func TestPersonMoveRefusals(t *testing.T) {
 			if got := moveReports(w); len(got) != 1 || !strings.HasPrefix(got[0], "refused: ") || !strings.Contains(got[0], c.want) {
 				t.Fatalf("reports %v", got)
 			}
-			moveOutcomeIs(t, w, "refused", c.route, t0)
+			code := ""
+			for part, verdict := range map[string]string{"decided something other than waiting": "check_held", "left the route": "moved_away", "observed only": "observed_only", "may have been delivered": "skip_once", "more than 30 minutes": "expired"} {
+				if strings.Contains(c.want, part) {
+					code = verdict
+				}
+			}
+			moveOutcomeIs(t, w, "refused", code, c.route, t0)
 		})
 	}
 }
@@ -224,7 +230,7 @@ func TestPersonMoveWithAnUnknownOutcomeHoldsAndIsNeverRetried(t *testing.T) {
 	if got := moveReports(w); len(got) != 1 || !strings.HasPrefix(got[0], "held: ") {
 		t.Fatalf("reports %v", got)
 	}
-	moveOutcomeIs(t, w, "held", "claude-other", t0)
+	moveOutcomeIs(t, w, "held", "held", "claude-other", t0)
 	control.Update(w.dir, func(c *control.File) { c.AwaitingUser = false })
 	askMove(t, w, "claude-other", t0.Add(2*time.Minute))
 	mustThreadTick(t, w, f, t0.Add(2*time.Minute))
@@ -246,5 +252,49 @@ func TestPersonMoveDroppedByAnEarlyExitIsReported(t *testing.T) {
 	moveRequestGone(t, w)
 	if got := moveReports(w); len(got) != 1 || !strings.HasPrefix(got[0], "refused: ") || !strings.Contains(got[0], "stopped before it could decide") {
 		t.Fatalf("reports %v", got)
+	}
+}
+
+func TestMoveTargetsListOnlyWhatTheReviewAllows(t *testing.T) {
+	w, _, _ := newThreadWorld(t)
+	open := decide.Control{Enabled: true}
+	ids := func(ts []MoveTarget) string {
+		var out []string
+		for _, m := range ts {
+			out = append(out, m.ID+"="+m.Mode)
+		}
+		return strings.Join(out, ",")
+	}
+	all := ids(MoveTargets(w.cfg, state.File{}, open, t0))
+	if !strings.Contains(all, "claude-other=new_thread") || !strings.Contains(all, "codex-main=") || strings.Contains(all, "primary") {
+		t.Fatalf("targets = %s", all)
+	}
+	for name, gate := range map[string]decide.Control{
+		"paused":    {Enabled: true, Paused: true},
+		"stopped":   {Enabled: true, Stop: true},
+		"held":      {Enabled: true, AwaitingUser: true},
+		"completed": {Enabled: true, Completed: true},
+		"disabled":  {},
+	} {
+		if got := MoveTargets(w.cfg, state.File{}, gate, t0); len(got) != 0 {
+			t.Errorf("%s: %s", name, ids(got))
+		}
+	}
+	capped := state.File{NewThreadsCreated: w.cfg.Loop.Limits.MaxNewThreads, LastNewThreadAt: t0.Add(-2 * time.Hour)}
+	if got := ids(MoveTargets(w.cfg, capped, open, t0)); strings.Contains(got, "claude-other") || !strings.Contains(got, "codex-main") {
+		t.Fatalf("at the new-thread cap: %s", got)
+	}
+	soon := state.File{NewThreadsCreated: 1, LastNewThreadAt: t0.Add(-time.Minute)}
+	if got := ids(MoveTargets(w.cfg, soon, open, t0)); strings.Contains(got, "claude-other") {
+		t.Fatalf("within the hour: %s", got)
+	}
+	if got := MoveTargets(w.cfg, state.File{DeclineHeldTarget: state.Primary}, open, t0); len(got) != 0 {
+		t.Fatalf("declined: %s", ids(got))
+	}
+	if got := MoveTargets(w.cfg, state.File{NewThreadIntent: &state.NewThreadIntent{}}, open, t0); len(got) != 0 {
+		t.Fatalf("an unknown creation on record: %s", ids(got))
+	}
+	if got := ids(MoveTargets(w.cfg, state.File{ActiveTarget: "codex-main"}, open, t0)); strings.Contains(got, "codex-main") {
+		t.Fatalf("the current route is offered: %s", got)
 	}
 }

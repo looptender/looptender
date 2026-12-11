@@ -442,12 +442,15 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   `cursor`); each loop carries optional `routeMode` (`standard`, `own`, `none`)
   and `routeCan` (`follow_standard`, `own`), and for a person's move to
   another route ([design](design/person-move.md#in-studio)) optional `moveTo`
-  (routes it may be asked to move to, each `id` and `mode`: `new_thread`,
-  `in_place` or `own_session`; absent for an ignored or inactive loop and for
-  an observed-only route), `moveWaiting` (`route`, `from`, `requestedAt` of a
-  confirmed request the next check has not taken) and `moveOutcome` (`route`,
-  `outcome` — `moved`, `not_moved`, `held`, `failed` or `refused` — `text`
-  with local paths masked, and `at`; shown for a day). `accounts.switching` (absent on
+  (the routes a move would be allowed to now, each `id` and `mode`:
+  `new_thread`, `in_place` or `own_session`; only with identifiers, and absent
+  for an ignored or inactive loop and whenever the review would refuse),
+  `moveWaiting` (`requestedAt`, `text`, `drop` — `expired`, `stopped`, `held`
+  or `inactive` when the next check will not act on it — and, with identifiers,
+  `route` and `from`) and `moveOutcome` (`outcome` — `moved`, `not_moved`,
+  `held`, `failed` or `refused` — a fixed `reason` code, a fixed `text`
+  sentence with no identifiers, `at`, and with identifiers `route`; shown for a
+  day). `accounts.switching` (absent on
   Windows, and where the router has no directory or no subscription is saved) is
   subscription switching at a limit: `on`, `available` (a router service is
   recorded), `text` (what it covers and its order, what is missing to turn it
