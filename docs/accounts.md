@@ -519,8 +519,11 @@ says what it shows, with how old it is:
 
   When a record is read, the settings of the account it matches are checked again
   (Claude Code's `settings.json` in that account's directory and the managed file;
-  Codex's `config.toml`), so a setting added since the record makes the loop
-  "unknown". The project's own settings are checked only when the record is made.
+  Codex's `config.toml` in its directory and the system files
+  `/etc/codex/managed_config.toml` and `/etc/codex/requirements.toml`, by the same key
+  names), so a setting added since the record makes the loop "unknown". The project's
+  own settings are checked only when the record is made. Claude Code's macOS
+  managed-preferences profile is not read, so a login chosen there is not seen.
 - **Only from that provider's own thread.** An observation is recorded only where the
   environment is a BB thread (`BB_THREAD_ID`) running Claude Code (`CLAUDECODE`).
   Nothing is inferred for another provider from it. **Codex routes are not observed yet** (no

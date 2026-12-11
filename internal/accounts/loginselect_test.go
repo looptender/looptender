@@ -91,6 +91,20 @@ func TestClaudeSettingsSelector(t *testing.T) {
 }
 
 func TestCodexConfigSelector(t *testing.T) {
+	managed := t.TempDir()
+	CodexManagedConfig = func() []string {
+		return []string{filepath.Join(managed, "managed_config.toml"), filepath.Join(managed, "requirements.toml")}
+	}
+	t.Cleanup(func() { CodexManagedConfig = codexManagedConfig })
+	if err := os.WriteFile(filepath.Join(managed, "requirements.toml"), []byte("forced_login_method = \"api\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := CodexConfigSelector(CodexConfigPaths(t.TempDir())); got == "" {
+		t.Fatal("a managed requirements file that chooses the login was not read")
+	}
+	if err := os.Remove(filepath.Join(managed, "requirements.toml")); err != nil {
+		t.Fatal(err)
+	}
 	dir := t.TempDir()
 	p := filepath.Join(dir, "config.toml")
 	for body, want := range map[string]bool{

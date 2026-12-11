@@ -128,6 +128,15 @@ func claudeManagedSettings() []string {
 	return []string{"/etc/claude-code/managed-settings.json"}
 }
 
+var CodexManagedConfig = codexManagedConfig
+
+func codexManagedConfig() []string {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	return []string{"/etc/codex/managed_config.toml", "/etc/codex/requirements.toml"}
+}
+
 func readLoginSettings(path string) ([]byte, bool, error) {
 	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -301,7 +310,7 @@ func CodexConfigPaths(codexHome string, projectDirs ...string) []string {
 			out = append(out, filepath.Join(d, ".codex", "config.toml"))
 		}
 	}
-	return out
+	return append(out, CodexManagedConfig()...)
 }
 
 func ProjectDirectories(dir string) []string {
