@@ -64,6 +64,9 @@ func Run(ctx context.Context, c config.Candidate, tier Tier, timeout time.Durati
 	res := Result{At: time.Now().UTC(), Tier: tier, Kind: c.Probe.Kind, Model: model, UsageIdentity: UsageIdentity(c)}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	if c.Probe.Kind == KindAntigravity {
+		return runAntigravity(ctx, c, res)
+	}
 	var argv []string
 	env := append(append(envvar.ProbeTier.Pairs(string(tier)), envvar.ProbeModel.Pairs(model)...), envvar.Candidate.Pairs(c.ID)...)
 	for k, v := range c.ProbeEnv() {

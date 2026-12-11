@@ -528,13 +528,14 @@ func (a *Antigravity) Send(ctx context.Context, prompt string, mode adapter.Mode
 	key, err := a.dir.startWithKey(a.cfg.Command, workdir, prompt, envList(a.cfg.Env), string(spec), stopKey)
 	if err != nil {
 		var none notSpawned
-		if errors.As(err, &none) {
-			_ = record(antigravityNotStartedName, struct {
-				Version int    `json:"version"`
-				Turn    string `json:"turn"`
-			}{1, turn})
-			a.dir.pruneAntigravityTurns(turn, v.turn)
+		if !errors.As(err, &none) {
+			return fmt.Errorf("%w: %w", adapter.ErrSendUnconfirmed, err)
 		}
+		_ = record(antigravityNotStartedName, struct {
+			Version int    `json:"version"`
+			Turn    string `json:"turn"`
+		}{1, turn})
+		a.dir.pruneAntigravityTurns(turn, v.turn)
 		return err
 	}
 	err = record(antigravityStartedName, struct {
@@ -542,10 +543,11 @@ func (a *Antigravity) Send(ctx context.Context, prompt string, mode adapter.Mode
 		Turn    string `json:"turn"`
 		StopKey string `json:"stopKey"`
 	}{1, turn, key})
-	if err == nil {
-		a.dir.pruneAntigravityTurns(turn, v.turn)
+	if err != nil {
+		return fmt.Errorf("%w: %w", adapter.ErrSendUnconfirmed, err)
 	}
-	return err
+	a.dir.pruneAntigravityTurns(turn, v.turn)
+	return nil
 }
 
 func (a *Antigravity) Stop(ctx context.Context) error {

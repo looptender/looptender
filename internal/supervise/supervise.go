@@ -1513,7 +1513,7 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 		if err := t.send(ta, brief, adapter.ModeAuto, id, "handoff"); err != nil {
 			t.warn("handoff to %s: send: %v", id, err)
 			t.rejectHandoffBrief(id)
-			if h := t.unsentBrief(fromAgent, c.Agent, switched, onRoute); h != decide.UnsentNoHold {
+			if h := t.unsentBrief(fromAgent, c.Agent, switched, onRoute, err); h != decide.UnsentNoHold {
 				t.inPlaceHold, t.inPlaceUnsent = id, h
 				return false, nil
 			}
@@ -1859,7 +1859,7 @@ func (t *tick) switchBack(from string) (bool, error) {
 		t.warn("switch-back: send to %s: %v", to, err)
 		undoOwner()
 		t.rejectSwitchBack(from, to)
-		if h := t.unsentBrief(fromAgent, toAgent, switched, onRoute); h != decide.UnsentNoHold {
+		if h := t.unsentBrief(fromAgent, toAgent, switched, onRoute, err); h != decide.UnsentNoHold {
 			t.inPlaceHold, t.inPlaceUnsent = to, h
 		}
 		return false, nil

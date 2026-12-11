@@ -99,6 +99,7 @@ const (
 	UnsentNoHold    UnsentHold = ""
 	UnsentSwitched  UnsentHold = "switched"
 	UnsentAlreadyOn UnsentHold = "already_on"
+	UnsentUnknown   UnsentHold = "unknown"
 )
 
 func HoldUnsentBrief(u UnsentBrief) UnsentHold {

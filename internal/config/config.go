@@ -584,6 +584,8 @@ func (c *Config) applyDefaults() {
 			l.Probe.Kind = "claude"
 		case "codex":
 			l.Probe.Kind = "codex"
+		case "antigravity":
+			l.Probe.Kind = "antigravity"
 		}
 	}
 	if l.AssignmentCoordination != nil && l.AssignmentCoordination.MaxEvidenceAge.Duration == 0 {
@@ -926,8 +928,16 @@ func (c *Config) Validate() error {
 	if l.Adapter == "cursor" && (l.HasRouteList() || l.SwitchBack.Enabled) {
 		add("Grok Build (formerly Cursor) currently supports standalone primary loops only; fallbacks and switch-back are unverified")
 	}
-	if l.Adapter == "antigravity" && (l.HasRouteList() || l.SwitchBack.Enabled) {
-		add("Antigravity currently supports standalone primary loops only; fallbacks and switch-back are unverified")
+	if l.Adapter == "antigravity" && l.Antigravity != nil && (l.HasRouteList() || l.SwitchBack.Enabled) {
+		switch {
+		case l.Antigravity.Model == "":
+			add("antigravity.model is required when an Antigravity loop has fallbacks or switch-back: the model's quota family decides when the route is spent")
+		case AntigravityModelFamily(l.Antigravity.Model) == "":
+			add("antigravity.model %q has no known quota family (gemini-, claude- or gpt-), so the antigravity probe can never pass for it", l.Antigravity.Model)
+		}
+		if l.SwitchBack.Enabled && l.Probe.Kind != "antigravity" {
+			add("loop.probe.kind must be antigravity for an Antigravity primary: only that probe checks its login, model and quota")
+		}
 	}
 	if ObservedOnly(l.Adapter) {
 		if l.HasRouteList() || l.SwitchBack.Enabled {
@@ -952,14 +962,18 @@ func (c *Config) Validate() error {
 	if l.SwitchBack.Enabled {
 		switch l.Probe.Kind {
 		case "claude", "codex":
+		case "antigravity":
+			if l.Adapter != "antigravity" {
+				add("loop.probe.kind antigravity probes only an Antigravity primary")
+			}
 		case "command":
 			if len(l.Probe.Command) == 0 {
 				add("loop.probe.command is required for a command probe")
 			}
 		case "":
-			add("loop.switch_back needs a way to probe the primary: set loop.provider to claude-code or codex, or set loop.probe")
+			add("loop.switch_back needs a way to probe the primary: set loop.provider to claude-code, codex or antigravity, or set loop.probe")
 		default:
-			add("loop.probe.kind must be claude, codex, or command")
+			add("loop.probe.kind must be claude, codex, antigravity, or command")
 		}
 		if !l.HasRouteList() {
 			add("loop.switch_back needs loop.fallbacks; without fallbacks the loop never leaves the primary")

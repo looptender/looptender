@@ -182,6 +182,12 @@ scoped to `/s/<segment>/`, obtained once from the one-time opening address.
 Rules:
 
 - `name` is the loop's one display name, the same on every surface.
+- `internalName` is the loop's own name, the one the CLI takes; `project` is
+  the project its first repository names, when known, and is withheld like
+  `repository` while identifiers are off; `nameSource` says where
+  `name` came from (`slug` when it is only the internal name). Studio builds a
+  `Project · Role` title from these and shows `internalName` only in a loop's
+  detail.
 - Missing evidence is never a zero: `sends` is absent when the loop has no
   send bound or it could not be read; `usedPercent` is absent without a
   reading; `lanes.availability` is `available`, `partial`, `stale`,

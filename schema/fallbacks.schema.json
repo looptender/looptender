@@ -98,7 +98,9 @@
             "$ref": "#/$defs/codex"
           },
           "cursor": false,
-          "antigravity": false,
+          "antigravity": {
+            "$ref": "#/$defs/antigravity"
+          },
           "sessionpipe": false,
           "custom": {
             "$ref": "#/$defs/custom"
@@ -127,6 +129,7 @@
                 "enum": [
                   "claude",
                   "codex",
+                  "antigravity",
                   "custom",
                   "command"
                 ]
@@ -176,6 +179,55 @@
     }
   },
   "$defs": {
+    "antigravity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workdir"
+      ],
+      "properties": {
+        "cli": {
+          "type": "string",
+          "default": "agy"
+        },
+        "workdir": {
+          "type": "string"
+        },
+        "agent": {
+          "type": "string"
+        },
+        "sandbox": {
+          "type": "boolean"
+        },
+        "add_dir": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "model": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,79}$",
+          "not": {
+            "pattern": "[Oo][Pp][Uu][Ss]"
+          },
+          "description": "Antigravity model option set with ACP session/set_config_option before every prompt, for example gemini-4-carbon. Opus is refused."
+        },
+        "effort": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,79}$",
+          "description": "Antigravity thinking level (ACP thought_level option), for example medium."
+        }
+      }
+    },
     "duration": {
       "type": "string",
       "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
