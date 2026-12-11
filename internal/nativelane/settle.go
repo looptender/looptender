@@ -18,6 +18,7 @@ type Turn struct {
 	Running bool
 	Clean   bool
 	Class   decide.ErrorClass
+	EndedAt time.Time
 }
 
 type Handoff struct {
@@ -84,13 +85,14 @@ func readTurn(ctx context.Context, stateDir string, l Lane, resolve Resolver) Tu
 	if err != nil {
 		return Turn{}
 	}
+	ended, _ := runner.Dir(TurnDir(stateDir, l.ID)).FinishedAt()
 	switch obs.State {
 	case decide.Active:
 		return Turn{Read: true, Running: true}
 	case decide.Idle:
-		return Turn{Read: true, Clean: true}
+		return Turn{Read: true, Clean: true, EndedAt: ended}
 	case decide.Error:
-		return Turn{Read: true, Class: obs.ErrorClass}
+		return Turn{Read: true, Class: obs.ErrorClass, EndedAt: ended}
 	}
 	return Turn{}
 }
@@ -137,25 +139,30 @@ func Settle(ctx context.Context, stateDir string, resolve Resolver, now time.Tim
 	if err != nil || !exists {
 		return Summary{Exists: exists}, err
 	}
-	reads := map[string][3]string{}
+	type read struct {
+		state, outcome, class string
+		at                    time.Time
+	}
+	reads := map[string]read{}
 	for _, l := range f.Lanes {
 		if l.State != Running {
 			continue
 		}
-		state, outcome, class := Classify(readTurn(ctx, stateDir, l, resolve), readHandoff(stateDir, l.ID))
+		turn := readTurn(ctx, stateDir, l, resolve)
+		state, outcome, class := Classify(turn, readHandoff(stateDir, l.ID))
 		if state != Running {
-			reads[l.ID] = [3]string{state, outcome, class}
+			reads[l.ID] = read{state, outcome, class, SettledTime(turn.EndedAt, l.SpawnedAt, now)}
 		}
 	}
 	apply := func(f *File) bool {
 		changed := false
-		at := now.UTC()
 		for i := range f.Lanes {
 			r, ok := reads[f.Lanes[i].ID]
 			if !ok || f.Lanes[i].State != Running {
 				continue
 			}
-			f.Lanes[i].State, f.Lanes[i].Outcome, f.Lanes[i].ErrorClass, f.Lanes[i].SettledAt = r[0], r[1], r[2], &at
+			at := r.at
+			f.Lanes[i].State, f.Lanes[i].Outcome, f.Lanes[i].ErrorClass, f.Lanes[i].SettledAt = r.state, r.outcome, r.class, &at
 			changed = true
 		}
 		return changed

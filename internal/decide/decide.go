@@ -90,6 +90,8 @@ type Input struct {
 	Control           Control
 	InWindow          bool
 	NoProgressReached bool
+	LanesTracked      bool
+	LaneExtensionsOut bool
 	SendLimitReached  bool
 	SendsNearCap      bool
 	IdleUnchanged     bool
@@ -391,6 +393,12 @@ func decideRules(in Input) Decision {
 	}
 	if in.SendLimitReached {
 		return Decision{Action: AwaitUser, Reason: SendLimitReason}
+	}
+	if in.NoProgressReached && in.LanesTracked && in.LaneExtensionsOut {
+		return Decision{Action: AwaitUser, Reason: LaneExtensionsSpentReason}
+	}
+	if in.NoProgressReached && in.LanesTracked {
+		return Decision{Action: AwaitUser, Reason: NoLaneProgressReason}
 	}
 	if in.NoProgressReached {
 		return Decision{Action: AwaitUser, Reason: "no Git progress within loop.limits.no_progress_timeout; inspect work and progress tracking before resuming"}
