@@ -1,0 +1,1 @@
+- Accounts: the check of BB plugins for provider variables skips links directly inside a `node_modules/.bin` folder (package command shims) instead of reading the whole BB setting as unknown. A plugin installed with its development packages, such as the keepgoing BB plugin, had made every BB loop read unknown. Any other link in a plugin still reads unknown.

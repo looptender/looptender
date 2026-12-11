@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"os"
@@ -9,7 +10,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/looptender/looptender/internal/accountuse"
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/envvar"
@@ -35,6 +38,8 @@ func TestMain(m *testing.M) {
 	os.Setenv(panelOpenerEnv, "/usr/bin/true")
 	os.Setenv(backgroundLaunchEnv, "child")
 	panelPeerAgent = func(net.Conn) bool { return false }
+	routerLiveStatus = func(context.Context) routerLive { return routerLive{} }
+	bbLoginSettings = func([]bbThreadRef, time.Time, bool) map[string]accountuse.BBSettings { return nil }
 	private, err := os.MkdirTemp("", "keepgoing-test-user")
 	if err != nil {
 		panic(err)

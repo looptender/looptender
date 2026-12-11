@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -154,7 +155,13 @@ type Cursor struct {
 	Model              string            `yaml:"model,omitempty"`
 	Env                map[string]string `yaml:"env,omitempty"`
 	FreshStartVersions []string          `yaml:"fresh_start_versions,omitempty"`
+	Transport          string            `yaml:"transport,omitempty"`
+	Authenticate       bool              `yaml:"authenticate,omitempty"`
 }
+
+const CursorTransportACP = "acp"
+
+func (c *Cursor) ACP() bool { return c != nil && c.Transport == CursorTransportACP }
 
 var CursorVersionPattern = regexp.MustCompile(`^[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9a-f]{7,40}$`)
 
@@ -165,6 +172,8 @@ type Antigravity struct {
 	Sandbox bool              `yaml:"sandbox,omitempty"`
 	AddDirs []string          `yaml:"add_dir,omitempty"`
 	Env     map[string]string `yaml:"env,omitempty"`
+	Model   string            `yaml:"model,omitempty"`
+	Effort  string            `yaml:"effort,omitempty"`
 }
 
 type Sessionpipe struct {
@@ -202,6 +211,9 @@ var Adapters = []string{"bb", "process", "claude", "codex", "cursor", "antigravi
 func (a *Agent) applyDefaults() {
 	if a.Cursor != nil && a.Cursor.CLI == "" {
 		a.Cursor.CLI = "agent"
+		if a.Cursor.ACP() {
+			a.Cursor.CLI = "grok"
+		}
 	}
 	if a.Antigravity != nil && a.Antigravity.CLI == "" {
 		a.Antigravity.CLI = "agy"
@@ -336,6 +348,20 @@ func (a Agent) validate(where string) []error {
 		if a.Cursor.Workdir == "" {
 			add("cursor.workdir is required")
 		}
+		switch a.Cursor.Transport {
+		case "", "print", CursorTransportACP:
+		default:
+			add("cursor.transport must be print or acp")
+		}
+		if home, ok := a.Cursor.Env["GROK_HOME"]; ok && !strings.HasPrefix(home, "~/") && !filepath.IsAbs(home) {
+			add("cursor.env.GROK_HOME must be an absolute path (a leading ~/ is expanded)")
+		}
+		if a.Cursor.Authenticate && !a.Cursor.ACP() {
+			add("cursor.authenticate applies to the acp transport only")
+		}
+		if a.Cursor.ACP() && len(a.Cursor.FreshStartVersions) > 0 {
+			add("cursor.fresh_start_versions applies to the print transport only")
+		}
 		if len(a.Cursor.FreshStartVersions) > 16 {
 			add("cursor.fresh_start_versions: at most 16 versions")
 		}
@@ -357,6 +383,17 @@ func (a Agent) validate(where string) []error {
 				add("antigravity.add_dir: entries must be non-empty")
 				break
 			}
+		}
+		if m := a.Antigravity.Model; m != "" {
+			switch {
+			case !ValidAntigravityOption(m):
+				add("antigravity.model must be an Antigravity model option such as gemini-4-carbon")
+			case AntigravityOpusModel(m):
+				add("antigravity.model %q: %s", m, AntigravityOpusRefusal)
+			}
+		}
+		if e := a.Antigravity.Effort; e != "" && !ValidAntigravityOption(e) {
+			add("antigravity.effort must be an Antigravity thinking level such as medium")
 		}
 	case a.Adapter == SessionpipeAdapter && a.Sessionpipe != nil:
 		if _, _, ok := SplitSessionpipeRef(a.Sessionpipe.Session); !ok {
@@ -397,6 +434,8 @@ func (a Agent) Model() string {
 		return a.Codex.Model
 	case a.Custom != nil:
 		return a.Custom.Values["model"]
+	case a.Antigravity != nil:
+		return a.Antigravity.Model
 	}
 	return ""
 }
@@ -434,6 +473,14 @@ func (a *Agent) resolvePaths(base string) {
 	if a.Cursor != nil {
 		a.Cursor.Workdir = resolve(base, a.Cursor.Workdir)
 		a.Cursor.CLI = resolveExec(base, a.Cursor.CLI)
+		if home, ok := a.Cursor.Env["GROK_HOME"]; ok && strings.HasPrefix(home, "~/") {
+			env := make(map[string]string, len(a.Cursor.Env))
+			for k, v := range a.Cursor.Env {
+				env[k] = v
+			}
+			env["GROK_HOME"] = resolve(base, home)
+			a.Cursor.Env = env
+		}
 	}
 	if a.Antigravity != nil {
 		a.Antigravity.Workdir = resolve(base, a.Antigravity.Workdir)

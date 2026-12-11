@@ -316,6 +316,15 @@
         "name": {
           "type": "string"
         },
+        "internalName": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "nameSource": {
+          "type": "string"
+        },
         "state": {
           "$ref": "#/$defs/loopState"
         },
@@ -722,6 +731,85 @@
         "stale": {
           "type": "boolean",
           "description": "True when a saved reading is not being kept current: its automatic updates are not running, or it is older than three default update intervals (45 minutes). Show it as stale, with its age, and draw no verdict from it."
+        },
+        "use": {
+          "type": "string",
+          "enum": [
+            "in_use",
+            "next"
+          ],
+          "description": "Set on the account its provider's sessions are on now (in_use) or the one they would move to at a limit (next), from the core's structured state only. The person's order is never changed by it."
+        }
+      }
+    },
+    "providerUse": {
+      "type": "object",
+      "required": [
+        "provider",
+        "providerName",
+        "inUse",
+        "inUseBasis",
+        "nextState",
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "providerName": {
+          "type": "string"
+        },
+        "inUse": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Ids of the accounts in use; empty when unknown."
+        },
+        "inUseBasis": {
+          "type": "string",
+          "enum": [
+            "router",
+            "loops",
+            "loops_and_router",
+            "unknown"
+          ],
+          "description": "router: only the subscription the account router last answered on, within the last hour; loops: accounts loops are stated or observed on; loops_and_router: both, side by side; unknown: neither is known."
+        },
+        "servedByRouter": {
+          "type": "string",
+          "description": "Id of the subscription the account router last answered on, within the last hour; one of inUse."
+        },
+        "next": {
+          "type": "string",
+          "description": "Id of the next account: the account router's own answer when nextBasis is router, or the first account with room in the person's order when it is order."
+        },
+        "nextState": {
+          "type": "string",
+          "enum": [
+            "account",
+            "none",
+            "unknown"
+          ]
+        },
+        "nextBasis": {
+          "type": "string",
+          "enum": [
+            "router",
+            "order"
+          ],
+          "description": "router: the account router's own answer for where work goes when the account it serves is full, using only subscriptions whose login it can use; order: the first account with room in the person's order."
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Ids of used-up accounts passed over before next, still in their place in the order."
+        },
+        "text": {
+          "type": "string"
         }
       }
     },
@@ -859,6 +947,13 @@
                     "type": "string"
                   }
                 }
+              }
+            },
+            "providers": {
+              "type": "array",
+              "description": "Per provider: which account is in use and which is next at a limit, or unknown.",
+              "items": {
+                "$ref": "#/$defs/providerUse"
               }
             },
             "items": {
@@ -1833,6 +1928,14 @@
         "project": {
           "type": "string"
         },
+        "folder": {
+          "type": "string",
+          "description": "The skills folder, always sent: ~/ plus the harness folder for your own skills, or the project name plus the harness folder for a project's."
+        },
+        "location": {
+          "type": "string",
+          "description": "The folder plus the subfolders between it and the skill, with long segments cut; unique within a group."
+        },
         "path": {
           "type": "string",
           "description": "Only with identifiers=1; the home directory is written ~."
@@ -1854,6 +1957,10 @@
         "digest": {
           "type": "string",
           "pattern": "^sha256:[0-9a-f]{12}$"
+        },
+        "modifiedAt": {
+          "$ref": "#/$defs/time",
+          "description": "When SKILL.md was last modified, for a readable copy."
         },
         "linkTarget": {
           "type": "string",
@@ -1881,12 +1988,32 @@
         "project": {
           "type": "string"
         },
+        "folder": {
+          "type": "string",
+          "description": "The skills folder, always sent: ~/ plus the harness folder for your own skills, or the project name plus the harness folder for a project's."
+        },
         "path": {
           "type": "string",
           "description": "Only with identifiers=1."
         },
         "state": {
           "type": "string"
+        },
+        "skills": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many skill folders were found in this folder."
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Subfolders passed over on purpose (.trash, .staging), relative to the folder."
+        },
+        "stoppedAt": {
+          "type": "string",
+          "description": "For a partial read, the subfolder, relative to the folder, where reading stopped."
         }
       }
     },

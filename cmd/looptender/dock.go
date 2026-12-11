@@ -343,6 +343,7 @@ type dockReader struct {
 	panelDir      string
 	routerDir     string
 	routerOffline bool
+	askBB         bool
 	services      dockServiceFiles
 }
 
@@ -440,7 +441,7 @@ func (d *dockReader) bodies(identifiers bool) (dockCached, error) {
 }
 
 func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockReport) {
-	var usageHistory map[string][]accountuse.WindowSample
+	var useLoops []accountUseLoop
 	defer func() {
 		view := accounts.View{State: "unavailable", Complete: false, Cards: []accounts.Card{}}
 		var catalog *accounts.File
@@ -451,6 +452,7 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 			if f, err := accounts.Load(dir); err == nil {
 				view, catalog = accounts.Project(f, d.clock()), &f
 				qViews = accounts.QuotaViews(dir, f, os.Environ(), d.clock())
+				accounts.OverlayRouterReadings(qViews, f, routerLiveNow(ctx, d.clock()).readings, d.clock())
 				accounts.AttachQuota(&view, qViews)
 				attachAccountUsageUpdating(&view, dir, os.Environ(), d.clock())
 				if loadedLogins, err := accounts.LoadLogins(dir); err == nil {
@@ -518,7 +520,10 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 		dockLinkAccountRoutes(&view, result)
 		result.Accounts = &view
 		result.AccountUses, result.AccountUsesOmitted = dockAccountUses(result, view, catalog, identifiers, d.clock())
-		result.AccountUse = buildDockAccountUse(result, catalog, qViews, logins, pollingGranted, usageHistory, d.clock())
+		if catalog != nil {
+			sum := summarizeAccountUse(ctx, *catalog, useLoops, accountuse.QuotaCache{Views: qViews, Logins: logins, PollingGranted: pollingGranted}, d.askBB && !d.routerOffline, false, d.clock())
+			result.AccountUse = sum.Accounts
+		}
 		result.SharedAccountNeeds = dockSharedAccountWarnings(result.AccountUse)
 		result.RouteLadder = dockStandardRouteLadder(d.directory, catalog, view, qViews, logins, d.clock())
 	}()
@@ -576,12 +581,13 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 			}
 		}
 	})
-	if catalog != nil {
-		usageHistory = map[string][]accountuse.WindowSample{}
-		for i := range entries {
-			if cfg := validated[entries[i].ID]; cfg != nil && inputs[i].Chain != nil && inputs[i].Chain.Health != nil {
-				extractAccountUsageHistory(cfg, *catalog, inputs[i].Chain.Health, usageHistory)
-			}
+	for i, entry := range entries {
+		var h *health.Registry
+		if inputs[i].Chain != nil {
+			h = inputs[i].Chain.Health
+		}
+		if l, ok := accountUseLoopOf(ctx, entry, validated[entry.ID], h); ok {
+			useLoops = append(useLoops, l)
 		}
 	}
 	r := buildDockReport(inputs, now, d.refresh, d.staleAfter, identifiers, true, omitted, ctx.Err() == nil)

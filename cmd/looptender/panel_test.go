@@ -969,8 +969,17 @@ func TestPanelCommandStartsOneServerReusesItAndStops(t *testing.T) {
 	}
 	printed := out[strings.Index(out, prefix):]
 	printed = printed[:strings.IndexAny(printed, " \n")]
-	if target, _ := panelRedeem(t, printed); !strings.HasSuffix(target, "#/loop/"+list.Loops[0].Key) {
+	if target, _ := panelRedeem(t, printed); !strings.HasSuffix(target, "/studio/?loop="+list.Loops[0].Key) {
 		t.Fatalf("--loop goes to %s", target)
+	}
+	code, out, errs = w.open("--no-open", "--classic", "--loop", list.Loops[0].Name)
+	if code != exitOK || !strings.Contains(out, prefix) {
+		t.Fatalf("--classic --no-open: %d %s %s", code, out, errs)
+	}
+	printed = out[strings.Index(out, prefix):]
+	printed = printed[:strings.IndexAny(printed, " \n")]
+	if target, _ := panelRedeem(t, printed); !strings.HasSuffix(target, "#/loop/"+list.Loops[0].Key) {
+		t.Fatalf("--classic --loop goes to %s", target)
 	}
 	if code, _, errs := w.open("--loop", "no-such-loop"); code != exitFailed || !strings.Contains(errs, "no registered loop has that name") {
 		t.Fatalf("unknown loop: %d %s", code, errs)

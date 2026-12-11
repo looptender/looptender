@@ -282,8 +282,8 @@ func TestRouteAccountNoteCommand(t *testing.T) {
 	for _, c := range []struct{ name, thread, marker, dir, want string }{
 		{"not a BB thread", "", "1", claudeDir, "not a BB thread running Claude Code"},
 		{"a BB thread of another provider", "thr_example0002", "", claudeDir, "not a BB thread running Claude Code"},
-		{"no directory named", "thr_example0002", "1", "", "there is nothing to observe"},
-		{"not a path", "thr_example0002", "1", "relative", "not an absolute path"},
+		{"not a path", "thr_example0001", "1", "relative", "not an absolute path"},
+		{"another BB Claude thread", "thr_example0002", "1", claudeDir, "not the loop's own BB thread"},
 	} {
 		t.Setenv("BB_THREAD_ID", c.thread)
 		t.Setenv("CLAUDECODE", c.marker)
@@ -292,7 +292,24 @@ func TestRouteAccountNoteCommand(t *testing.T) {
 			t.Fatalf("%s: %d %s", c.name, code, errs)
 		}
 	}
-	t.Setenv("BB_THREAD_ID", "thr_example0002")
+	for _, p := range []string{"claude-code", "codex"} {
+		for _, name := range accounts.LoginSelectors(p, accounts.EnvironmentNames(os.Environ())) {
+			t.Setenv(name, "")
+		}
+	}
+	for _, name := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_PROFILE", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN", "ANTHROPIC_EXAMPLE_NEW"} {
+		for _, dir := range []string{"", claudeDir} {
+			t.Setenv("BB_THREAD_ID", "thr_example0001")
+			t.Setenv("CLAUDECODE", "1")
+			t.Setenv("CLAUDE_CONFIG_DIR", dir)
+			t.Setenv(name, "example-value")
+			if code, _, errs := run("note", "-c", cfgPath); code != exitFailed || !strings.Contains(errs, name+" is set") || recorded() != nil {
+				t.Fatalf("%s with %q: %d %s", name, dir, code, errs)
+			}
+			t.Setenv(name, "")
+		}
+	}
+	t.Setenv("BB_THREAD_ID", "thr_example0001")
 	t.Setenv("CLAUDECODE", "1")
 	t.Setenv("CLAUDE_CONFIG_DIR", claudeDir)
 	code, out, errs := run("note", "-c", cfgPath)
@@ -321,6 +338,36 @@ func TestRouteAccountNoteCommand(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "state-codex", state.RouteAccountFileName)); err == nil {
 		t.Fatal("recorded for a Codex loop")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	defaultCfg := filepath.Join(root, "default.yaml")
+	if err := os.WriteFile(defaultCfg, []byte(strings.Replace(body, "state_dir: state", "state_dir: state-default", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "state-default"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs = run("note", "-c", defaultCfg)
+	if code != exitOK || !strings.Contains(out, "--selection inherited") || strings.Contains(out+errs, home) {
+		t.Fatalf("the default login: %d %q %q", code, out, errs)
+	}
+	rec, err := state.LoadRouteAccount(filepath.Join(root, "state-default"))
+	if err != nil || rec == nil {
+		t.Fatalf("%+v %v", rec, err)
+	}
+	if o, ok := rec.For("claude-code"); !ok || o.Selection != state.RouteAccountInherited || o.DirectoryDigest != "" {
+		t.Fatalf("%+v", o)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+	code, out, errs = run("note", "-c", defaultCfg)
+	if code != exitOK || !strings.Contains(out, "--selection explicit_directory") {
+		t.Fatalf("a directory set to the default: %d %q %q", code, out, errs)
+	}
+	rec, _ = state.LoadRouteAccount(filepath.Join(root, "state-default"))
+	if o, ok := rec.For("claude-code"); !ok || o.Selection != state.RouteAccountExplicit || o.DirectoryDigest != state.RouteDirectoryDigest(rec.Key, "claude-code", filepath.Join(home, ".claude")) {
+		t.Fatalf("%+v", o)
 	}
 }
 

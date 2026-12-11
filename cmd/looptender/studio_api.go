@@ -137,6 +137,9 @@ type studioRepository struct {
 type studioLoop struct {
 	Key            string                `json:"key"`
 	Name           string                `json:"name"`
+	InternalName   string                `json:"internalName,omitempty"`
+	Project        string                `json:"project,omitempty"`
+	NameSource     string                `json:"nameSource,omitempty"`
 	State          string                `json:"state"`
 	Phrase         string                `json:"phrase"`
 	Reason         string                `json:"reason"`
@@ -195,6 +198,7 @@ type studioAccount struct {
 	FailedRefreshAt   *time.Time           `json:"failedRefreshAt,omitempty"`
 	FailedRefreshText string               `json:"failedRefreshText,omitempty"`
 	Loops             []string             `json:"loops"`
+	Use               string               `json:"use,omitempty"`
 	Warning           string               `json:"warning,omitempty"`
 	ReservePercent    int                  `json:"reservePercent,omitempty"`
 	CanReauth         bool                 `json:"canReauth"`
@@ -208,15 +212,28 @@ type studioSwitching struct {
 	Available bool     `json:"available"`
 	Text      string   `json:"text,omitempty"`
 	Problems  []string `json:"problems,omitempty"`
+	serving   string
+	servingAt time.Time
+	router    *studioRouterView
+}
+
+type studioRouterView struct {
+	order     []string
+	rooms     map[string]string
+	model     map[string]bool
+	held      map[string]bool
+	next      string
+	nextState string
 }
 
 type studioAccounts struct {
-	State             string           `json:"state"`
-	Complete          bool             `json:"complete"`
-	DefaultRouteOrder bool             `json:"defaultRouteOrder,omitempty"`
-	Switching         *studioSwitching `json:"switching,omitempty"`
-	Items             []studioAccount  `json:"items"`
-	Omitted           int              `json:"omitted,omitempty"`
+	State             string              `json:"state"`
+	Complete          bool                `json:"complete"`
+	DefaultRouteOrder bool                `json:"defaultRouteOrder,omitempty"`
+	Switching         *studioSwitching    `json:"switching,omitempty"`
+	Providers         []studioProviderUse `json:"providers,omitempty"`
+	Items             []studioAccount     `json:"items"`
+	Omitted           int                 `json:"omitted,omitempty"`
 }
 
 type studioSnapshot struct {
@@ -249,6 +266,20 @@ func studioLoopName(l dockLoop) string {
 		return l.Naming.DisplayName
 	}
 	return l.Name
+}
+
+func studioLoopProject(l dockLoop, identifiers bool) string {
+	if !identifiers || l.Naming == nil {
+		return ""
+	}
+	return l.Naming.Project
+}
+
+func studioLoopNameSource(l dockLoop) string {
+	if l.Naming == nil || strings.TrimSpace(l.Naming.DisplayName) == "" {
+		return "slug"
+	}
+	return l.Naming.NameSource
 }
 
 func studioSendsOf(l dockLoop) *studioSends {
@@ -456,6 +487,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 		NeedsYou: []studioNeed{}, Loops: []studioLoop{}}
 	out.Accounts = studioAccountsOf(r.AccountUse, r.accountOrder, r.accountDefaultRouteOrder, r.accountReserves, r.accountCanReauth, r.accountUpdating, r.claudeLauncher, r.ReadAt)
 	out.Accounts.Switching = r.routerSwitching
+	studioPlaceAccounts(&out.Accounts, r.AccountUse, r.routerSwitching, r.ReadAt)
 	accountOf := map[string]string{}
 	basisOf := map[string]string{}
 	for _, a := range r.AccountUse {
@@ -498,7 +530,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 		needs[n.Key] = true
 	}
 	for _, l := range r.Loops {
-		row := studioLoop{Key: l.Key, Name: studioLoopName(l), State: l.State, Phrase: l.Phrase, Reason: l.Detail, NeedsYou: needs[l.Key],
+		row := studioLoop{Key: l.Key, Name: studioLoopName(l), InternalName: l.Name, Project: studioLoopProject(l, r.Identifiers), NameSource: studioLoopNameSource(l), State: l.State, Phrase: l.Phrase, Reason: l.Detail, NeedsYou: needs[l.Key],
 			Provider: l.Provider, ProviderName: studioProviderName(l.Provider), Model: l.Model, Account: accountOf[l.Name], AccountBasis: basisOf[l.Name], AccountNote: studioAccountNote(l, basisOf[l.Name]), CheckedAt: l.LastCheck.At, Supervisor: l.Supervisor,
 			Can: studioCan(l.Can), RouteMode: studioLoopRouteMode(l), RouteCan: studioLoopRouteCan(l), Sends: studioSendsOf(l),
 			Limits: studioLoopLimitsOf(l), BuildFreshness: studioBuildFreshnessOf(l.BuildFreshness), Assignments: studioAssignmentsOf(l.Assignments),
@@ -663,17 +695,6 @@ func studioWindowFrom(w accountuse.WindowUse, name string, reported bool) studio
 	return sw
 }
 
-func studioWindowHasDuplicateNames(windows []accountuse.WindowUse) bool {
-	seen := make(map[string]bool, len(windows))
-	for _, w := range windows {
-		if seen[w.Name] {
-			return true
-		}
-		seen[w.Name] = true
-	}
-	return false
-}
-
 func studioWindowMoreConstrained(a, b accountuse.WindowUse) bool {
 	if a.Ended != b.Ended {
 		return !a.Ended
@@ -690,47 +711,66 @@ func studioWindowMoreConstrained(a, b accountuse.WindowUse) bool {
 	return false
 }
 
-func studioWindowsOf(windows []accountuse.WindowUse, reported bool) []studioWindow {
-	out := []studioWindow{}
-	if !studioWindowHasDuplicateNames(windows) {
-		for j, w := range windows {
-			if j >= studioMaxWindows {
-				break
-			}
-			out = append(out, studioWindowFrom(w, w.Name, reported))
-		}
-		return out
+var studioBucketWindows = map[string]string{
+	"five_hour":            "5h",
+	"seven_day":            "Week",
+	"seven_day_opus":       "Opus week",
+	"seven_day_sonnet":     "Sonnet week",
+	"seven_day_oauth_apps": "Apps week",
+	"gemini-5h":            "Gemini 5h",
+	"gemini-weekly":        "Gemini week",
+	"3p-5h":                "Other 5h",
+	"3p-weekly":            "Other week",
+}
+
+func studioWindowLabel(w accountuse.WindowUse) string {
+	if l, ok := studioBucketWindows[w.Bucket]; ok {
+		return l
 	}
-	byKind := map[string]accountuse.WindowUse{}
-	var kinds []string
+	switch w.Kind {
+	case "five_hour":
+		return "5h"
+	case "weekly":
+		return "Week"
+	}
+	if w.DurationMinutes != nil && *w.DurationMinutes >= 28*24*60 && *w.DurationMinutes <= 31*24*60 {
+		return "Month"
+	}
+	name := strings.TrimSpace(strings.ReplaceAll(w.Name, "_", " "))
+	if name == "" {
+		return "Window"
+	}
+	return strings.ToUpper(name[:1]) + name[1:]
+}
+
+func studioWindowsOf(windows []accountuse.WindowUse, reported bool) []studioWindow {
+	byLabel := map[string]accountuse.WindowUse{}
+	var labels []string
 	for _, w := range windows {
-		key := w.Kind
-		if key == "" {
-			key = w.Name
-		}
-		prev, ok := byKind[key]
+		label := studioWindowLabel(w)
+		prev, ok := byLabel[label]
 		if !ok {
-			byKind[key] = w
-			kinds = append(kinds, key)
+			byLabel[label] = w
+			labels = append(labels, label)
 			continue
 		}
 		if studioWindowMoreConstrained(w, prev) {
-			byKind[key] = w
+			byLabel[label] = w
 		}
 	}
-	chosen := make([]accountuse.WindowUse, 0, len(kinds))
-	for _, key := range kinds {
-		chosen = append(chosen, byKind[key])
+	chosen := make([]accountuse.WindowUse, 0, len(labels))
+	for _, label := range labels {
+		chosen = append(chosen, byLabel[label])
 	}
 	sort.SliceStable(chosen, func(i, j int) bool {
 		return studioWindowMoreConstrained(chosen[i], chosen[j])
 	})
-	names := []string{"primary", "secondary"}
+	out := []studioWindow{}
 	for i, w := range chosen {
-		if i >= len(names) {
+		if i >= studioMaxWindows {
 			break
 		}
-		out = append(out, studioWindowFrom(w, names[i], reported))
+		out = append(out, studioWindowFrom(w, studioWindowLabel(w), reported))
 	}
 	return out
 }

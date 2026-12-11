@@ -19,6 +19,7 @@ type accountQuotaRun func(context.Context, string, string, []string, string) ([]
 type accountQuotaSelection struct {
 	Entry                   accounts.Entry
 	Bound                   string
+	Program                 string
 	CLI, Workdir, Directory os.FileInfo
 }
 
@@ -36,7 +37,7 @@ func accountQuotaCapture(dir, id string, env []string) (accountQuotaSelection, e
 		return accountQuotaSelection{}, accounts.ErrChanged
 	}
 	s := accountQuotaSelection{Entry: *e, Bound: bound}
-	if e.Provider != "codex" && e.Provider != "claude-code" && e.Provider != "antigravity" {
+	if !accounts.QuotaReadable(e.Provider) {
 		return s, nil
 	}
 	check := func(path string, wantDir bool) (os.FileInfo, error) {
@@ -49,6 +50,15 @@ func accountQuotaCapture(dir, id string, env []string) (accountQuotaSelection, e
 			return nil, accounts.ErrChanged
 		}
 		return i, nil
+	}
+	if e.Provider == "cursor" {
+		program, err := accountGrokLookPath(accounts.ExecutionEnvironment(*e, env))
+		if err != nil {
+			return s, errGrokProgramAbsent
+		}
+		s.Program = program
+		s.CLI, err = check(program, false)
+		return s, err
 	}
 	if s.CLI, err = check(accounts.ProgramPath(*e), false); err != nil {
 		return s, err
@@ -64,7 +74,7 @@ func accountQuotaCapture(dir, id string, env []string) (accountQuotaSelection, e
 	return s, nil
 }
 func (s accountQuotaSelection) same(t accountQuotaSelection) bool {
-	if !accounts.SameSelection(s.Entry, t.Entry) || s.Bound != t.Bound {
+	if !accounts.SameSelection(s.Entry, t.Entry) || s.Bound != t.Bound || s.Program != t.Program {
 		return false
 	}
 	for _, p := range [][2]os.FileInfo{{s.CLI, t.CLI}, {s.Workdir, t.Workdir}, {s.Directory, t.Directory}} {
@@ -83,6 +93,8 @@ func accountQuotaRead(ctx context.Context, provider, cli string, env []string, w
 		return accountClaudeQuotaRead(ctx, cli, env, workdir)
 	case "antigravity":
 		return accountAntigravityQuotaRead(ctx, cli, env, workdir)
+	case "cursor":
+		return accountGrokQuotaRead(ctx, cli, env, workdir)
 	case "codex":
 		return accountCodexRPC(ctx, cli, env, workdir, "account/rateLimits/read", map[string]bool{"excludeResetCreditDetails": true})
 	default:
@@ -119,6 +131,8 @@ func accountQuotaRefreshInternal(ctx context.Context, dir, id string, expected *
 		load, publish = accounts.LoadClaudeQuota, accounts.PublishClaudeQuota
 	case "antigravity":
 		load, publish = accounts.LoadAntigravityQuota, accounts.PublishAntigravityQuota
+	case "cursor":
+		load, publish = accounts.LoadGrokQuota, accounts.PublishGrokQuota
 	}
 	if _, err := load(dir); err != nil {
 		return accountQuotaRefreshResult{view: unavailable}, err
@@ -130,18 +144,24 @@ func accountQuotaRefreshInternal(ctx context.Context, dir, id string, expected *
 		trace = newQuotaReceiptTrace(clock)
 		trace.expected = &quotaReceiptExecution{cli: s.Entry.CLI, workdir: s.Entry.Workdir, environment: append([]string(nil), executionEnv...)}
 	}
-	if s.Entry.Provider != "codex" && s.Entry.Provider != "claude-code" && s.Entry.Provider != "antigravity" {
+	if !accounts.QuotaReadable(s.Entry.Provider) {
 		a.Reason = "unsupported_provider"
 	} else {
 		c, cancel := context.WithTimeout(ctx, 15*time.Second)
 		c = context.WithValue(c, quotaReceiptContextKey{}, trace)
-		raw, err := run(c, s.Entry.Provider, s.Entry.CLI, executionEnv, s.Entry.Workdir)
+		cli := s.Entry.CLI
+		if s.Program != "" {
+			cli = s.Program
+		}
+		raw, err := run(c, s.Entry.Provider, cli, executionEnv, s.Entry.Workdir)
 		cancel()
 		switch s.Entry.Provider {
 		case "claude-code":
 			a.Details, a.Reason = accountClaudeQuotaParse(raw, err)
 		case "antigravity":
 			a.Details, a.Reason = accountAntigravityQuotaParse(raw, err)
+		case "cursor":
+			a.Details, a.Reason = accountGrokQuotaParse(raw, err)
 		default:
 			a.Details, a.Reason = accountQuotaDetailsParse(raw, err)
 			if a.Reason == "" {

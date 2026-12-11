@@ -17,11 +17,16 @@ const (
 
 type dockAccountFacts struct {
 	provider, selection, dir, group string
+	bb                              bbThreadRef
 }
 
 func dockAccountFactsOf(a config.Agent) dockAccountFacts {
 	selection, dir := accounts.RouteSelection(a)
-	return dockAccountFacts{provider: a.Provider, selection: selection, dir: dir, group: a.Group}
+	f := dockAccountFacts{provider: a.Provider, selection: selection, dir: dir, group: a.Group}
+	if a.BB != nil {
+		f.bb = bbRef(a.BB)
+	}
+	return f
 }
 
 type dockAccountUse struct {

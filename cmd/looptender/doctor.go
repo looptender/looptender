@@ -413,6 +413,7 @@ func doctor(e env, args []string, run doctorRun) int {
 		r.add("supervisor.follows_installs", level, "Daemon follows new installs: "+text+".", fix)
 	}
 	doctorFailedChecks(&r, st, stateErr == nil)
+	doctorUnreadWorktrees(&r, cfg.Loop)
 	doctorDaemonClaims(&r, st, stateErr == nil, d)
 	held := loopHeld(ctl, ctlErr != nil)
 	if r.Archived != nil {
@@ -707,7 +708,11 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 		r.add(prefix+".account", "unavailable", "Grok Build (formerly Cursor) quota, usage windows and reset times have no structured interface and are not checked. Account identity is never displayed; existing CLI configuration and environment are inherited.", "")
 		r.add(prefix+".models", "unavailable", doctorCursorModels(a.Cursor.Model), "Check the model with Grok Build's own model listing; doctor does not parse it.")
 		r.add(prefix+".workspace", "unavailable", "Whether Grok Build trusts the configured project directory cannot be checked. In a directory it does not trust, every turn exits with an error before it starts; keepgoing never passes a trust or approval flag.", "Open the project once with Grok Build's own CLI and answer its trust question before starting supervision.")
-		r.add(prefix+".capabilities", "unavailable", initCursorNotice, "Review the Grok Build integration limits before starting supervision.")
+		if a.Cursor.ACP() {
+			r.add(prefix+".capabilities", "unavailable", grokACPNotice, "Review docs/cursor.md#the-acp-transport before starting supervision.")
+		} else {
+			r.add(prefix+".capabilities", "unavailable", initCursorNotice, "Review the Grok Build integration limits before starting supervision.")
+		}
 	case a.Antigravity != nil:
 		cli, workdir, env = a.Antigravity.CLI, a.Antigravity.Workdir, a.Antigravity.Env
 		r.add(prefix+".account", "unavailable", "Antigravity login is inherited from the environment; doctor does not verify account identity or query /usage. Use `looptender accounts usage` for model-free quota reads.", "")
@@ -816,7 +821,7 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 	out, err := call("--version")
 	if err != nil {
 		r.add(prefix+".version", "unavailable", "CLI version command failed, timed out, or exceeded its output limit.", "Check the executable and supported --version interface; raw output is withheld.")
-	} else if v := doctorAgentVersion(a.Adapter, out); v != "" && a.Cursor != nil {
+	} else if v := doctorAgentVersion(a.Adapter, out); v != "" && a.Cursor != nil && !a.Cursor.ACP() {
 		doctorCursorVersion(r, prefix+".version", v)
 	} else if v != "" {
 		r.add(prefix+".version", "ok", "CLI version: "+v+". Compatibility is not inferred from the version alone.", "")
@@ -840,6 +845,8 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 	} else if a.Claude != nil {
 		out, err := call("auth", "status", "--json")
 		doctorClaudeLogin(r, prefix+".login", out, err)
+	} else if a.Cursor != nil && a.Cursor.ACP() {
+		doctorGrokACPLogin(r, prefix+".login", env, a.Cursor.Authenticate)
 	} else if a.Cursor != nil {
 		if doctorCursorEnvCredential(env) {
 			r.add(prefix+".login", "unavailable", "A Grok Build API key or token is supplied through the environment. The status command describes the stored login, which may not be the credential a turn uses, so it was not queried.", "Verify the key with Grok Build; doctor does not read or test it.")

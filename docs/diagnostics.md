@@ -474,3 +474,5 @@ They use the activity retention tier and do not collapse. Loading older journals
 remains read-only; the next append upgrades them, and older binaries refuse the
 new schema. See [operational limits and rollback](operations.md#daemon-lifecycle-and-refused-check-history)
 for missing-stop cases, refused startup/config-load limits and write failures.
+
+One decision cause is new without a schema change: `limit_reset_unknown`, a [limit with no reset time](operations.md#a-limit-with-no-reset-time) held for a person after its one re-prompt. A build from before it reads it as `unavailable`.

@@ -34,9 +34,9 @@ func acpTestGate(t *testing.T, saved string) *AntigravityACPGate {
 	if _, err := g.OpenSession(t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
-	result := `{"sessionId":"` + acpFixtureSession + `"}`
+	result := `{"sessionId":"` + acpFixtureSession + `","configOptions":[{"id":"model","currentValue":"gemini-4-carbon"}]}`
 	if saved != "" {
-		result = `{}`
+		result = `{"configOptions":[{"id":"model","currentValue":"gemini-4-carbon"}]}`
 	}
 	acpTestReceive(t, g, `{"jsonrpc":"2.0","id":"keepgoing-open","result":`+result+`}`)
 	if _, err := g.Prompt("fictional task"); err != nil {
@@ -96,10 +96,10 @@ func TestAntigravityACPHandshakeAndExactSession(t *testing.T) {
 				t.Fatal(err)
 			}
 			wantMethod := "session/new"
-			result := `{"sessionId":"` + acpFixtureSession + `"}`
+			result := `{"sessionId":"` + acpFixtureSession + `","configOptions":[{"id":"model","currentValue":"gemini-4-carbon"}]}`
 			if saved != "" {
 				wantMethod = "session/resume"
-				result = `{}`
+				result = `{"configOptions":[{"id":"model","currentValue":"gemini-4-carbon"}]}`
 			}
 			if open.Method != wantMethod || open.Params.Cwd != cwd || open.Params.SessionID != saved || open.Params.MCPServers == nil || len(open.Params.MCPServers) != 0 {
 				t.Fatalf("setup: %s", frame)
@@ -357,7 +357,7 @@ func TestAntigravityACPTerminalAndBounds(t *testing.T) {
 		_, _ = g.Initialize()
 		acpTestReceive(t, g, acpInitResponse)
 		_, _ = g.OpenSession(t.TempDir())
-		acpTestReceive(t, g, `{"jsonrpc":"2.0","id":"keepgoing-open","result":{"sessionId":"`+acpFixtureSession+`"}}`)
+		acpTestReceive(t, g, `{"jsonrpc":"2.0","id":"keepgoing-open","result":{"sessionId":"`+acpFixtureSession+`","configOptions":[{"id":"model","currentValue":"gemini-4-carbon"}]}}`)
 		frame := fmt.Sprintf(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":%q,"update":{"sessionUpdate":"available_commands_update"}}}`, acpFixtureSession)
 		for i := 0; i < antigravityACPReadyUpdateLimit; i++ {
 			acpTestReceive(t, g, frame)
@@ -382,7 +382,7 @@ func TestAntigravityACPTerminalAndBounds(t *testing.T) {
 		_, _ = g.Initialize()
 		acpTestReceive(t, g, acpInitResponse)
 		_, _ = g.OpenSession(t.TempDir())
-		acpTestReceive(t, g, `{"jsonrpc":"2.0","id":"keepgoing-open","result":{"sessionId":"example"}}`)
+		acpTestReceive(t, g, `{"jsonrpc":"2.0","id":"keepgoing-open","result":{"sessionId":"example","configOptions":[{"id":"model","currentValue":"gemini-4-carbon"}]}}`)
 		b, err := g.Prompt(string(bytes.Repeat([]byte{0}, antigravityACPFrameLimit/2)))
 		if err == nil || b != nil || !g.Outcome().Failed {
 			t.Fatal("escaped prompt overflow accepted")
@@ -427,9 +427,9 @@ func TestAntigravityACPReadyUpdatesAndResumeFailure(t *testing.T) {
 					}
 					return
 				}
-				result := `{"sessionId":"` + acpFixtureSession + `"}`
+				result := `{"sessionId":"` + acpFixtureSession + `","configOptions":[{"id":"model","currentValue":"gemini-4-carbon"}]}`
 				if saved != "" {
-					result = `{}`
+					result = `{"configOptions":[{"id":"model","currentValue":"gemini-4-carbon"}]}`
 				}
 				acpTestReceive(t, g, `{"jsonrpc":"2.0","id":"keepgoing-open","result":`+result+`}`)
 				session := acpFixtureSession

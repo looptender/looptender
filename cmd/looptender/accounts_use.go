@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -40,7 +41,7 @@ func accountsUseCommand(e env, accountsDir, regDir string, asJSON bool, now time
 }
 
 func collectAccountUse(accountsDir, regDir string, envVars []string, now time.Time) accountUseReport {
-	return collectAccountUseWithCurrent(accountsDir, regDir, envVars, nil, now)
+	return collectAccountUseWithCurrent(accountsDir, regDir, envVars, nil, true, now)
 }
 
 type currentLoopAccountInput struct {
@@ -69,14 +70,26 @@ func loopObservationForConfig(cfg *config.Config, activeTarget string, catalog a
 	}
 	rec, recErr := state.LoadRouteAccount(cfg.Loop.StateDir)
 	return accountuse.LoopObservation{
-		Loop:             cfg.Loop.Name,
-		ActiveProvider:   active.Provider,
-		ActiveIsBB:       active.BB != nil,
-		StatedAccountID:  statedID,
-		StatedRouteValid: statedValid,
-		Observed:         rec,
-		ObservedErr:      recErr,
+		Loop:               cfg.Loop.Name,
+		ActiveProvider:     active.Provider,
+		ActiveIsBB:         active.BB != nil,
+		StatedAccountID:    statedID,
+		StatedRouteValid:   statedValid,
+		Observed:           rec,
+		ObservedErr:        recErr,
+		Home:               userHomeDir(),
+		EntryLoginSettings: entryLoginSettings(catalog, userHomeDir()),
 	}
+}
+
+func entryLoginSettings(catalog accounts.File, home string) map[string]string {
+	out := map[string]string{}
+	for _, e := range catalog.Entries {
+		if s := accounts.EntryLoginSetting(e, home); s != "" {
+			out[e.ID] = s
+		}
+	}
+	return out
 }
 
 func cleanResolvedPath(p string) string {
@@ -94,7 +107,7 @@ func sameCleanStateDir(a, b string) bool {
 	return cleanResolvedPath(a) == cleanResolvedPath(b)
 }
 
-func collectAccountUseWithCurrent(accountsDir, regDir string, envVars []string, current *currentLoopAccountInput, now time.Time) accountUseReport {
+func collectAccountUseWithCurrent(accountsDir, regDir string, envVars []string, current *currentLoopAccountInput, askBB bool, now time.Time) accountUseReport {
 	now = now.UTC()
 	rep := accountUseReport{
 		SchemaVersion: 1,
@@ -112,26 +125,41 @@ func collectAccountUseWithCurrent(accountsDir, regDir string, envVars []string, 
 		return rep
 	}
 	rep.Catalog = "available"
-
-	quotaViews := accounts.QuotaViews(resolvedAccounts, catalog, envVars, now)
 	logins, _ := accounts.LoadLogins(resolvedAccounts)
-	pollingGranted := loadPollingGrantedMap(resolvedAccounts)
-	history := map[string][]accountuse.WindowSample{}
+	loops, registryRead := registryAccountUseLoops(context.Background(), regDir, current)
+	sum := summarizeAccountUse(context.Background(), catalog, loops, accountuse.QuotaCache{
+		Views:          accounts.QuotaViews(resolvedAccounts, catalog, envVars, now),
+		Logins:         logins,
+		PollingGranted: loadPollingGrantedMap(resolvedAccounts),
+	}, askBB, true, now)
+	if registryRead {
+		rep.Registry = "available"
+	}
+	rep.Accounts = sum.Accounts
+	rep.UnknownLoops = sum.UnknownLoops
+	return rep
+}
 
-	var loopObs []accountuse.LoopObservation
+type accountUseLoop struct {
+	cfg    *config.Config
+	st     state.File
+	dir    string
+	health *health.Registry
+}
+
+func registryAccountUseLoops(ctx context.Context, regDir string, current *currentLoopAccountInput) ([]accountUseLoop, bool) {
+	var loops []accountUseLoop
 	seenCurrent := false
+	registryRead := false
 	if resolvedReg, rerr := registryDirectory(regDir); rerr == nil {
 		if reg, lerr := registry.Load(resolvedReg); lerr == nil {
-			rep.Registry = "available"
+			registryRead = true
 			for _, entry := range reg.Entries {
 				if current != nil && current.Cfg != nil &&
 					(entry.Loop == current.Cfg.Loop.Name || sameCleanStateDir(entry.StateDir, current.Cfg.Loop.StateDir)) {
 					if !seenCurrent {
 						seenCurrent = true
-						loopObs = append(loopObs, loopObservationForConfig(current.Cfg, current.State.ActiveTarget, catalog))
-						if h, herr := health.Load(current.Cfg.Loop.StateDir); herr == nil && h != nil {
-							extractAccountUsageHistory(current.Cfg, catalog, h, history)
-						}
+						loops = append(loops, accountUseLoop{cfg: current.Cfg, st: current.State, dir: current.Cfg.Loop.StateDir})
 					}
 					continue
 				}
@@ -139,34 +167,59 @@ func collectAccountUseWithCurrent(accountsDir, regDir string, envVars []string, 
 				if !ok {
 					continue
 				}
-				ctl, cerr := control.Load(entry.StateDir)
-				if arch, aerr := control.LoadArchive(entry.StateDir); aerr != nil || (arch != nil && (cerr != nil || control.Archived(arch, ctl))) {
-					continue
-				}
-				st, _ := state.Load(entry.StateDir)
-				loopObs = append(loopObs, loopObservationForConfig(cfg, st.ActiveTarget, catalog))
-				if h, herr := health.Load(entry.StateDir); herr == nil && h != nil {
-					extractAccountUsageHistory(cfg, catalog, h, history)
+				if l, ok := accountUseLoopOf(ctx, entry, cfg, nil); ok {
+					loops = append(loops, l)
 				}
 			}
 		}
 	}
 	if current != nil && current.Cfg != nil && !seenCurrent {
-		loopObs = append(loopObs, loopObservationForConfig(current.Cfg, current.State.ActiveTarget, catalog))
-		if h, herr := health.Load(current.Cfg.Loop.StateDir); herr == nil && h != nil {
-			extractAccountUsageHistory(current.Cfg, catalog, h, history)
+		loops = append(loops, accountUseLoop{cfg: current.Cfg, st: current.State, dir: current.Cfg.Loop.StateDir})
+	}
+	return loops, registryRead
+}
+
+func accountUseLoopOf(ctx context.Context, entry registry.Entry, cfg *config.Config, h *health.Registry) (accountUseLoop, bool) {
+	if cfg == nil || ctx.Err() != nil {
+		return accountUseLoop{}, false
+	}
+	ctl, cerr := control.Load(entry.StateDir)
+	if arch, aerr := control.LoadArchive(entry.StateDir); aerr != nil || (arch != nil && (cerr != nil || control.Archived(arch, ctl))) {
+		return accountUseLoop{}, false
+	}
+	st, _ := state.Load(entry.StateDir)
+	return accountUseLoop{cfg: cfg, st: st, dir: entry.StateDir, health: h}, true
+}
+
+func summarizeAccountUse(ctx context.Context, catalog accounts.File, loops []accountUseLoop, caches accountuse.QuotaCache, askBB, waitBB bool, now time.Time) accountuse.Summary {
+	history := map[string][]accountuse.WindowSample{}
+	loopObs := make([]accountuse.LoopObservation, 0, len(loops))
+	bbRefs := map[int]bbThreadRef{}
+	sources := make([]bbProgramSource, 0, len(loops))
+	for _, l := range loops {
+		if ctx.Err() != nil {
+			break
+		}
+		lo := loopObservationForConfig(l.cfg, l.st.ActiveTarget, catalog)
+		if ref, ok := bbThreadForSettings(l.cfg, l.st.ActiveTarget, lo); ok && askBB {
+			bbRefs[len(loopObs)] = ref
+		}
+		loopObs = append(loopObs, lo)
+		sources = append(sources, bbProgramSource{stateDir: l.dir, recorded: l.st.BBPath})
+		h := l.health
+		if h == nil {
+			h, _ = health.Load(l.dir)
+		}
+		if h != nil {
+			extractAccountUsageHistory(l.cfg, catalog, h, history)
 		}
 	}
-
-	sum := accountuse.SummarizeAll(catalog, accountuse.QuotaCache{
-		Views:          quotaViews,
-		History:        history,
-		Logins:         logins,
-		PollingGranted: pollingGranted,
-	}, loopObs, now)
-	rep.Accounts = sum.Accounts
-	rep.UnknownLoops = sum.UnknownLoops
-	return rep
+	if len(bbRefs) > 0 && ctx.Err() == nil {
+		resolveBBPrograms(bbRefs, sources)
+		applyBBSettings(loopObs, bbRefs, now, waitBB)
+	}
+	caches.History = history
+	return accountuse.SummarizeAll(catalog, caches, loopObs, now)
 }
 
 func statusAccountShare(cfg *config.Config, st state.File, now time.Time) *accountShareStatus {
@@ -177,7 +230,7 @@ func statusAccountShareFrom(cfg *config.Config, st state.File, accountsDir, regD
 	if cfg == nil || cfg.Loop.Name == "" {
 		return nil
 	}
-	rep := collectAccountUseWithCurrent(accountsDir, regDir, envVars, &currentLoopAccountInput{Cfg: cfg, State: st}, now)
+	rep := collectAccountUseWithCurrent(accountsDir, regDir, envVars, &currentLoopAccountInput{Cfg: cfg, State: st}, false, now)
 	if rep.Catalog != "available" || rep.Registry != "available" {
 		return nil
 	}
@@ -279,51 +332,6 @@ func extractAccountUsageHistory(cfg *config.Config, catalog accounts.File, h *he
 	}
 }
 
-func buildDockAccountUse(r dockReport, catalog *accounts.File, quotaViews map[string]accounts.QuotaView, logins map[string]accounts.LoginEntry, pollingGranted map[string]bool, history map[string][]accountuse.WindowSample, now time.Time) []accountuse.AccountUse {
-	if catalog == nil {
-		return nil
-	}
-	var loopObs []accountuse.LoopObservation
-	for _, l := range r.Loops {
-		if l.Archived != nil {
-			continue
-		}
-		var active *dockChainEntry
-		for i := range l.Chain.Entries {
-			if l.Chain.Entries[i].Current {
-				active = &l.Chain.Entries[i]
-				break
-			}
-		}
-		if active == nil && len(l.Chain.Entries) > 0 {
-			active = &l.Chain.Entries[0]
-		}
-		if active == nil {
-			continue
-		}
-		lo := accountuse.LoopObservation{
-			Loop:           l.Name,
-			ActiveProvider: active.acct.provider,
-			ActiveIsBB:     active.acct.selection == "bb_thread",
-		}
-		if a := active.CatalogAccount; a != nil && a.Assigned == "by_you" && a.Account != "" {
-			lo.StatedAccountID = a.Account
-			lo.StatedRouteValid = a.Check == accounts.RouteConsistent || a.Check == accounts.RouteNotVerified
-		} else if o := active.ObservedAccount; o != nil && o.State == observedDirectoryOf && o.Card != "" && o.ObservedAt != nil {
-			lo.ObservedMatchID = o.Card
-			lo.ObservedMatchAt = o.ObservedAt
-			lo.ObservedMatchSource = o.Source
-		}
-		loopObs = append(loopObs, lo)
-	}
-	return accountuse.Summarize(*catalog, accountuse.QuotaCache{
-		Views:          quotaViews,
-		History:        history,
-		Logins:         logins,
-		PollingGranted: pollingGranted,
-	}, loopObs, now)
-}
-
 func writeAccountUseText(w io.Writer, rep accountUseReport) {
 	if rep.Catalog != "available" {
 		fmt.Fprintln(w, "Accounts catalog is unavailable.")
@@ -350,6 +358,9 @@ func writeAccountUseText(w io.Writer, rep accountUseReport) {
 				tag := l.Basis
 				if l.Basis == accountuse.BasisObserved && l.ObservedAt != nil {
 					tag += " " + dockAgo(rep.ReadAt, *l.ObservedAt)
+				}
+				if l.ObservedSource == accountuse.SourceBBEnvironment {
+					tag += ", from BB's settings"
 				}
 				parts = append(parts, fmt.Sprintf("%s (%s)", l.Loop, tag))
 			}

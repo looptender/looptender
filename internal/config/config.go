@@ -14,6 +14,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/wakecache"
 )
@@ -202,6 +203,9 @@ type SwitchBack struct {
 
 type Progress struct {
 	Repositories        []string     `yaml:"repositories,omitempty"`
+	Lanes               bool         `yaml:"lanes,omitempty"`
+	LaneExtensions      int          `yaml:"lane_extensions,omitempty"`
+	UnreadChecks        int          `yaml:"unread_worktree_checks,omitempty"`
 	StallAfter          Duration     `yaml:"stall_after,omitempty"`
 	MinWakeInterval     Duration     `yaml:"min_wake_interval,omitempty"`
 	MaxNudges           int          `yaml:"max_nudges,omitempty"`
@@ -210,6 +214,20 @@ type Progress struct {
 	FlagAfterErrors     *FlagCount   `yaml:"flag_after_errors,omitempty"`
 	IdleSpacing         *IdleSpacing `yaml:"idle_spacing,omitempty"`
 	PromptCacheLifetime Duration     `yaml:"prompt_cache_lifetime,omitempty"`
+}
+
+func (p Progress) LaneExtensionsAllowed() int {
+	if p.LaneExtensions > 0 {
+		return p.LaneExtensions
+	}
+	return decide.DefaultLaneExtensions
+}
+
+func (p Progress) UnreadChecksAllowed() int {
+	if p.UnreadChecks > 0 {
+		return p.UnreadChecks
+	}
+	return decide.DefaultUnreadChecks
 }
 
 func (p Progress) CacheLifetime() time.Duration {
@@ -584,6 +602,12 @@ func (c *Config) applyDefaults() {
 			l.Probe.Kind = "claude"
 		case "codex":
 			l.Probe.Kind = "codex"
+		case "antigravity":
+			l.Probe.Kind = "antigravity"
+		case "cursor":
+			if l.Cursor != nil && l.Cursor.ACP() {
+				l.Probe.Kind = "grok"
+			}
 		}
 	}
 	if l.AssignmentCoordination != nil && l.AssignmentCoordination.MaxEvidenceAge.Duration == 0 {
@@ -713,6 +737,15 @@ func (c *Config) Validate() error {
 		if len(l.Progress.Repositories) == 0 {
 			add("loop.limits.no_progress_timeout requires progress.repositories")
 		}
+	}
+	if n := l.Progress.LaneExtensions; n < 0 || n > decide.MaxLaneExtensions {
+		add("progress.lane_extensions must be from 0 (the default, %d) to %d", decide.DefaultLaneExtensions, decide.MaxLaneExtensions)
+	}
+	if n := l.Progress.UnreadChecks; n < 0 || n > decide.MaxUnreadChecks {
+		add("progress.unread_worktree_checks must be from 0 (the default, %d) to %d", decide.DefaultUnreadChecks, decide.MaxUnreadChecks)
+	}
+	if l.Progress.LaneExtensions != 0 && !l.Progress.Lanes {
+		add("progress.lane_extensions requires progress.lanes")
 	}
 	if l.Limits.MaxSends < 0 {
 		add("loop.limits.max_sends must be nonnegative")
@@ -923,11 +956,19 @@ func (c *Config) Validate() error {
 	if len(l.RoutesAllow) > 0 && !l.FollowsStandard() {
 		add("loop.routes_allow applies only with loop.routes: %s", RoutesStandard)
 	}
-	if l.Adapter == "cursor" && (l.HasRouteList() || l.SwitchBack.Enabled) {
-		add("Grok Build (formerly Cursor) currently supports standalone primary loops only; fallbacks and switch-back are unverified")
+	if l.Adapter == "cursor" && (l.Cursor == nil || !l.Cursor.ACP()) && (l.HasRouteList() || l.SwitchBack.Enabled) {
+		add("Grok Build (formerly Cursor) supports fallbacks and switch-back only with cursor.transport: acp")
 	}
-	if l.Adapter == "antigravity" && (l.HasRouteList() || l.SwitchBack.Enabled) {
-		add("Antigravity currently supports standalone primary loops only; fallbacks and switch-back are unverified")
+	if l.Adapter == "antigravity" && l.Antigravity != nil && (l.HasRouteList() || l.SwitchBack.Enabled) {
+		switch {
+		case l.Antigravity.Model == "":
+			add("antigravity.model is required when an Antigravity loop has fallbacks or switch-back: the model's quota family decides when the route is spent")
+		case AntigravityModelFamily(l.Antigravity.Model) == "":
+			add("antigravity.model %q has no known quota family (gemini-, claude- or gpt-), so the antigravity probe can never pass for it", l.Antigravity.Model)
+		}
+		if l.SwitchBack.Enabled && l.Probe.Kind != "antigravity" {
+			add("loop.probe.kind must be antigravity for an Antigravity primary: only that probe checks its login, model and quota")
+		}
 	}
 	if ObservedOnly(l.Adapter) {
 		if l.HasRouteList() || l.SwitchBack.Enabled {
@@ -952,14 +993,22 @@ func (c *Config) Validate() error {
 	if l.SwitchBack.Enabled {
 		switch l.Probe.Kind {
 		case "claude", "codex":
+		case "antigravity":
+			if l.Adapter != "antigravity" {
+				add("loop.probe.kind antigravity probes only an Antigravity primary")
+			}
+		case "grok":
+			if l.Adapter != "cursor" || l.Cursor == nil || !l.Cursor.ACP() {
+				add("loop.probe.kind grok probes only a Grok Build primary with cursor.transport: acp")
+			}
 		case "command":
 			if len(l.Probe.Command) == 0 {
 				add("loop.probe.command is required for a command probe")
 			}
 		case "":
-			add("loop.switch_back needs a way to probe the primary: set loop.provider to claude-code or codex, or set loop.probe")
+			add("loop.switch_back needs a way to probe the primary: set loop.provider to claude-code, codex, antigravity or cursor (with cursor.transport: acp), or set loop.probe")
 		default:
-			add("loop.probe.kind must be claude, codex, or command")
+			add("loop.probe.kind must be claude, codex, antigravity, grok, or command")
 		}
 		if !l.HasRouteList() {
 			add("loop.switch_back needs loop.fallbacks; without fallbacks the loop never leaves the primary")

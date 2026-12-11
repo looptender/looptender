@@ -25,6 +25,13 @@ type AntigravityConfig struct {
 	ExitTimeout      time.Duration
 	CancelTimeout    time.Duration
 	WriteTimeout     time.Duration
+	Model            string
+	Effort           string
+	ReadUsage        func(ctx context.Context) ([]AntigravityUsageBucket, error)
+	PolledUsage      func() (time.Time, []AntigravityUsageBucket, bool)
+	UsageBinding     func() string
+	Profile          string
+	Authenticate     bool
 }
 
 type Antigravity struct {
@@ -36,7 +43,12 @@ func NewAntigravity(cfg AntigravityConfig, dir string) *Antigravity {
 	return &Antigravity{cfg: cfg, dir: Dir(dir)}
 }
 
-func (a *Antigravity) Name() string { return "antigravity" }
+func (a *Antigravity) Name() string {
+	if a.cfg.Profile == ACPProfileGrok {
+		return "cursor"
+	}
+	return "antigravity"
+}
 
 const (
 	antigravityTurnName       = "acp-turn.json"
@@ -76,7 +88,7 @@ func (d Dir) readAntigravityObject(name string, n int) (map[string]json.RawMessa
 func (d Dir) readAntigravityObjectOpened(name string, n int, afterOpen func()) (map[string]json.RawMessage, error) {
 	p := d.path(name)
 	stat, open := snapshot.Lstat, snapshot.Open
-	if name == antigravityTurnName {
+	if name == antigravityTurnName || name == antigravityUsageReadingName {
 		stat, open = snapshot.LstatRecord, snapshot.OpenRecord
 	}
 	info, err := stat(p)
@@ -390,9 +402,13 @@ func (a *Antigravity) Observe(ctx context.Context) (decide.Observation, error) {
 	}
 	switch v.st.Phase {
 	case NeverRun:
-		return decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone, Evidence: detail}, nil
+		return a.usageLimit(ctx, decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone, Evidence: detail}), nil
 	case Running:
 		return decide.Observation{State: decide.Active, ErrorClass: decide.ErrNone, Evidence: detail}, nil
+	}
+	if session, err := a.dir.antigravitySession(); err == nil && a.grokHomeMoved(session) {
+		failed.SessionLost = true
+		return failed, nil
 	}
 	detail.Source = "antigravity_acp"
 	detail = evidence.Clean(detail)
@@ -404,9 +420,9 @@ func (a *Antigravity) Observe(ctx context.Context) (decide.Observation, error) {
 	returned := v.st.Phase == Finished && v.st.ExitCodeKnown && v.st.ExitCode == 0 &&
 		v.hasHold && !v.hold.NeedsUser && v.hasOut && v.out.returned
 	if returned {
-		return decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone, Evidence: detail}, nil
+		return a.usageLimit(ctx, decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone, Evidence: detail}), nil
 	}
-	return failed, nil
+	return a.classifyFailed(ctx, v, failed), nil
 }
 
 func (a *Antigravity) limits() (handshake, exit, cancel, write time.Duration) {
@@ -467,6 +483,9 @@ func (a *Antigravity) Send(ctx context.Context, prompt string, mode adapter.Mode
 	if err != nil {
 		return err
 	}
+	if a.grokHomeMoved(session) {
+		return errGrokHomeMoved
+	}
 	workdir, err := filepath.Abs(a.cfg.Workdir)
 	if err != nil || a.cfg.Workdir == "" {
 		return errors.New("antigravity: a working directory is required")
@@ -492,6 +511,12 @@ func (a *Antigravity) Send(ctx context.Context, prompt string, mode adapter.Mode
 	turnDir := a.dir.antigravityTurnDir(turn)
 	if err := os.MkdirAll(string(turnDir), 0o700); err != nil {
 		return err
+	}
+	if a.cfg.Profile == ACPProfileGrok && session == "" {
+		if err := a.dir.saveGrokSessionHome(grokHome(a.cfg.Env)); err != nil {
+			_ = os.RemoveAll(string(turnDir))
+			return errors.New("grok: could not record the GROK_HOME of the new conversation")
+		}
 	}
 	record := func(name string, val any) error {
 		b, _ := json.Marshal(val)
@@ -519,17 +544,22 @@ func (a *Antigravity) Send(ctx context.Context, prompt string, mode adapter.Mode
 		ExitMs:      exit.Milliseconds(),
 		CancelMs:    cancel.Milliseconds(),
 		WriteMs:     write.Milliseconds(),
+		Model:       a.cfg.Model,
+		Effort:      a.cfg.Effort,
+		Profile:     a.cfg.Profile,
+		SignedIn:    a.cfg.Profile == ACPProfileGrok && a.cfg.Authenticate && GrokStoredLogin(a.cfg.Env) && !a.dir.GrokAuthLatched(),
 	})
 	key, err := a.dir.startWithKey(a.cfg.Command, workdir, prompt, envList(a.cfg.Env), string(spec), stopKey)
 	if err != nil {
 		var none notSpawned
-		if errors.As(err, &none) {
-			_ = record(antigravityNotStartedName, struct {
-				Version int    `json:"version"`
-				Turn    string `json:"turn"`
-			}{1, turn})
-			a.dir.pruneAntigravityTurns(turn, v.turn)
+		if !errors.As(err, &none) {
+			return fmt.Errorf("%w: %w", adapter.ErrSendUnconfirmed, err)
 		}
+		_ = record(antigravityNotStartedName, struct {
+			Version int    `json:"version"`
+			Turn    string `json:"turn"`
+		}{1, turn})
+		a.dir.pruneAntigravityTurns(turn, v.turn)
 		return err
 	}
 	err = record(antigravityStartedName, struct {
@@ -537,10 +567,11 @@ func (a *Antigravity) Send(ctx context.Context, prompt string, mode adapter.Mode
 		Turn    string `json:"turn"`
 		StopKey string `json:"stopKey"`
 	}{1, turn, key})
-	if err == nil {
-		a.dir.pruneAntigravityTurns(turn, v.turn)
+	if err != nil {
+		return fmt.Errorf("%w: %w", adapter.ErrSendUnconfirmed, err)
 	}
-	return err
+	a.dir.pruneAntigravityTurns(turn, v.turn)
+	return nil
 }
 
 func (a *Antigravity) Stop(ctx context.Context) error {

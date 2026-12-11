@@ -132,11 +132,47 @@ migration, without a retained move fence. It does not close races with new
 files created after enumeration, or recursively inspect external registered state directories (which retain their existing daemon/tick
 checks). Native platform execution and deployment remain separate acceptance.
 
+<a id="the-acp-transport"></a>
+
+## The ACP transport
+
+**Experimental: offline fixtures only; not run against a live provider.** With `cursor.transport: acp`, looptender drives Grok Build through the Agent Client Protocol on the same runner as [Antigravity](antigravity.md), instead of print mode. The research behind it is [Grok Build through ACP](design/grok-build-acp.md).
+
+The three checks the design note sets before this transport is relied on are **not met**. Until a person has done them, treat it as experimental:
+
+1. **A real permission request.** No `session/request_permission` frame from Grok Build has been seen; its shape is taken from the ACP documentation.
+2. **A first live turn and resume** on a real login.
+3. **`authenticate` is safe with a stored grok.com login.** It is unknown whether `authenticate` with a grok.com login (as opposed to the external-token login used in the research) completes on its own or starts a browser or device sign-in. That is why it is off unless a person turns it on.
+
+Also unverified: whether Grok Build advertises ACP's `auth/status` (capability `auth.status`), a read-only request for the sign-in state. If it does, a later change could let the probe ask it instead of leaving a needed sign-in for a turn to find; today nothing sends `auth/status`.
+
+```yaml
+  adapter: cursor
+  cursor:
+    transport: acp
+    cli: grok
+    workdir: ~/src/example-app
+    model: example-model
+    env:
+      GROK_HOME: /home/example/.config/grok-home
+```
+
+- **Launch.** Each turn starts `grok agent --no-leader stdio` (with `--model` when one is configured) through the detached worker. `cli` defaults to `grok` for this transport. looptender never passes `--always-approve` or any other approval flag; a permission request holds the loop for a person, as for Antigravity.
+- **Sign-in.** looptender never signs in. Whether sign-in is needed is read only from the structured answer to opening the session: `session/new` or `session/resume` failing with JSON-RPC `-32000` (ACP's "authentication required" code; the message text is not read). What `initialize` offers is not taken as a sign-in request, so a signed-in login runs turns with the opt-in off. With `cursor.authenticate` off (the default), that `-32000` ends the turn as an `auth` failure and nothing else is sent. With `cursor.authenticate: true`, looptender sends ACP `authenticate` once, only when the agent offered exactly one sign-in method and `$GROK_HOME/auth.json` (default `~/.grok/auth.json`) exists as a non-empty regular file, and then opens the session again; a second `-32000` ends as `auth`. The stored-login guard is a file-presence check only: the file is never read, so it does not show that the login is valid, and what `authenticate` does with a stale or revoked login (refresh it, fail, or start a browser or device sign-in) is unknown. Before sending `authenticate` it records a latch in the route's target directory, and removes it only when the session then opens. While the latch is there, no turn on that route sends `authenticate` again, so one that failed, got no answer before the handshake timeout, or whose outcome is unknown ends as `auth`, and the next `-32000` does too, until a person resumes the loop, which clears the latches of every route. Several offered sign-in methods are `unknown`. An `auth` failure holds the loop for a person unless the loop lists `auth` in `errors.failover_on`, in which case it moves to a confirmed fallback like any listed class. Sign in with Grok Build's own login command in that `GROK_HOME`. `doctor` says whether the opt-in is on, reports the same file check and runs only `--version`.
+- **`GROK_HOME`.** If set, it must be an absolute path; a leading `~/` is expanded when the configuration is loaded. A relative path is refused, because looptender and Grok Build would resolve it from different directories.
+- **Model and session.** A configured model must be the session's current model, or the turn fails before the prompt. Later turns resume the saved session exactly; a resume that fails never starts a new conversation.
+- **Grok Build's own notifications.** Notifications in Grok Build's `_x.ai/` namespace carry no lifecycle and are ignored, up to a bound before the prompt. Any `_x.ai/` request that expects an answer fails the turn closed.
+- **Errors.** Only the JSON-RPC error `-32003` answering the prompt is a limit: it becomes `rate_limit`. Its reset is read only from `data.resetsAt` when that is an RFC 3339 time in the future, as ACP's quota extension sends it; then the ordinary limit-wait rules apply. Grok Build has sent no such field (its `data` was a string, and it advertises no `quota` capability), so in practice the reset is unknown, and Grok Build has already retried inside the turn. Grok Build has only been seen sending `-32003` for an HTTP 429; if it ever used that code for an account or plan restriction, looptender would read it as a limit, which is a known gap. A `refusal` stop reason is `refused` and never moves work. Every other error, including `-32603` with any HTTP status (overload, server error, a forbidden request), is `unknown` and uses the ordinary bounded re-prompts. No message text is read.
+- **A limit with no reset time.** The loop hands off when a confirmed fallback can take the work. Otherwise it re-prompts once and then holds for a person; `resume` allows one more try. See [a limit with no reset time](operations.md#a-limit-with-no-reset-time).
+- **Moving to another route.** A loop with this transport may have fallbacks and switch-back, and Grok Build through ACP may be a fallback candidate, written by hand ([candidates](fallbacks.md#candidates)). At a rate limit the loop moves to the next confirmed route in the person's order and starts a new conversation there with the brief; a conversation is never carried to another login. looptender records the `GROK_HOME` a route's conversation was started under, next to its saved session; if the route's `GROK_HOME` is later changed, it sends no `session/resume` there and the loop holds for a person (the saved session cannot be used). Run `looptender session reset` to start a new conversation under the new `GROK_HOME` on purpose, then resume. A refusal or an `unknown` failure never moves work.
+- **Another login.** Each Grok Build login lives in its own `GROK_HOME`. Sign in yourself with Grok Build's own login command in a new folder, add it as an [account directory](accounts.md) and set `env: {GROK_HOME: ...}` on the route. looptender never signs in, copies or reads a login.
+- **The probe.** The `grok` probe (the default for this transport) launches the same command, sends `initialize` and nothing else, and checks that the configured model is in the `initialize` model list; several offered sign-in methods fail it as `unknown`. It never sends `authenticate`: it opens no session, so it never receives the `-32000` that says sign-in is needed. It sends nothing to a model, so it proves the handshake and the model offer, not the sign-in, that the model answers or that a limit has lifted; a turn finds a needed sign-in. Quota and reset times stay unreadable: Grok Build offers no usage reading. See [switching back](fallbacks.md#switching-back) for what that means for a return.
+
 ## Permissions and unsupported recovery
 
 looptender never adds `--force`, `--yolo`, `--approve-mcps`, or `--trust`. Grok Build's existing workspace trust, permissions and approval configuration still apply. Print mode can edit permitted workspace files and run permitted commands; it rejects actions that require interactive approval. Existing unrestricted settings can allow more actions. This adapter does not offer an interactive permission bridge or infer a permission wait from response prose. See [Grok Build's headless permissions](https://cursor.com/docs/cli/headless).
 
-Grok Build documents failures that emit only a nonzero exit and stderr, potentially without terminal JSON. All failures therefore remain `unknown`; quota, reset, authentication and network text are not classified. Unknown errors use looptender's bounded retry policy and never trigger failover. A Grok Build loop cannot configure fallbacks/switch-back, and Grok Build is rejected as a fallback candidate. See [Grok Build's output schema](https://cursor.com/docs/cli/reference/output-format) and [what is missing for a probe](#why-cursor-is-not-a-fallback-candidate).
+In print mode, Grok Build documents failures that emit only a nonzero exit and stderr, potentially without terminal JSON. All print-mode failures therefore remain `unknown` ([the ACP transport](#the-acp-transport) classifies a rate limit and a refusal); quota, reset, authentication and network text are not classified. Unknown errors use looptender's bounded retry policy and never trigger failover. A Grok Build loop cannot configure fallbacks/switch-back, and Grok Build is rejected as a fallback candidate. See [Grok Build's output schema](https://cursor.com/docs/cli/reference/output-format) and [what is missing for a probe](#why-cursor-is-not-a-fallback-candidate).
 
 ## What the inspected CLI exposes
 
@@ -174,20 +210,46 @@ So on this install the command takes the shell route. It is free: it makes no mo
 
 Limit detection has no structured source either. A headless run exits 1 for an authentication failure, a network error and a runtime error alike, and the `error` in its `json` output is free text. Grok's `StopFailure` hook has a `rate_limit` class, but that class also covers capacity errors (503 and 529), and using it would mean installing a hook in the person's Grok configuration. A Grok Build failure therefore stays `unknown` and never triggers failover.
 
-A Grok Build usage reader waits until a Grok release gives the shell route a structured usage reading. Until then the Accounts row keeps "No usage reading · provider has none" ([accounts.md](accounts.md)).
+<a id="grok-usage-reader"></a>
+
+### The Grok Build usage reader
+
+Looptender reads Grok Build usage only from what `grok usage --json` prints, so the Accounts row fills in on an install that answers on the daemon route and stays empty on one that refuses, as this one does.
+
+**Where the shape comes from.** The daemon-route reply was never seen on this install. Its shape was taken on 2026-12-11 from the source and tests of a public BB usage plugin, [robertsinke/bb-plugin-grok-usage](https://github.com/robertsinke/bb-plugin-grok-usage) at commit `b9957da`, which has no licence file, so nothing is copied from it. Its README calls `grok usage --json` "the supported report". Grok's own documentation does not describe the reply. Public issue reports ([get-bb/bb#3313](https://github.com/get-bb/bb/issues/3313), [quailyquaily/mistermorph#93](https://github.com/quailyquaily/mistermorph/issues/93), [ELU-Labs/elu#57](https://github.com/ELU-Labs/elu/pull/57)) confirm the shell-route refusal, not the fields.
+
+The reader accepts one JSON object whose fields are only `status`, `plan`, `period`, `usedPercent`, `resetsAt`, `payAsYouGo` and `partialFailure`:
+
+| Reply | Accounts row |
+| --- | --- |
+| `status` `ok`, `period` `weekly` or `monthly`, a non-negative `usedPercent`, `resetsAt` an RFC 3339 time with a zone or null, `partialFailure` null or absent | One window, "Grok Build · 7-day" or "Grok Build · monthly", with the percent used (above 100 is shown as 100) and the reset. `plan` and `payAsYouGo` are checked for type and not shown |
+| A non-null `partialFailure` | No reading: "marked its usage reading incomplete" |
+| `status` `apiKey`; `managedByTeam`, `selfMetered` or `modelEndpoint`; `noBillingData` | No reading: an API-key login; usage managed elsewhere; no supported quota detail |
+| The refusal text on stderr or stdout, whatever the exit code | No reading on this install (reason `shell_route`) |
+| Any other field, status, period or type; malformed JSON; more than one value; exit 0 with no JSON; another exit code | No reading, with its reason |
+
+No reading is ever shown as a number. A failed read keeps an earlier reading with its own time, as for every provider.
+
+**What the read does.** It finds `grok` on the PATH of the environment the panel or menu runs in, runs `grok --version` and refuses to go on unless the reply is one `grok X.Y.Z` line, then runs `grok usage --json` with no input and a 15-second limit, 64 KiB of output and 16 KiB of error output. It is the same bounded, model-free kind of read as the Codex and Antigravity readers. It never starts Grok's background service, sets `GROK_SHARED_DAEMON`, edits Grok's configuration, opens `auth.json`, drives `/usage` in a terminal, or calls a billing endpoint: which route answers is Grok's decision. Which Grok login answered is not verified, and the reply gives no time of its own, so the card shows the retrieval time and says provider freshness is unknown.
+
+**How often.** By default, once the Grok Build entry is bound and `grok` is found, like Antigravity, and every 15 minutes after that. The `agent` sign-in check does not gate it, because that check is of a different program's login. A shell-route refusal stops default reads at once and is checked again once a day, or at once when the `grok` program changes (its path, size or modification time); a read a person turned on waits a day after a refusal too. Other failures back off and stop as [accounts.md](accounts.md) describes. The macOS menu's own usage list still shows only Codex, Claude Code and Antigravity, but a Grok Build entry with updates on keeps the menu's reader running.
+
+**Limits.** A reading feeds the same account-usage views as the other providers: a window at 100% with a reset still ahead shows as at its limit until that reset, as other providers' readings do. It does not classify a turn's failure: a failed Grok Build turn is still `unknown` and never triggers failover.
 
 <a id="why-cursor-is-not-a-fallback-candidate"></a>
 
 ## Why Grok Build is not a fallback candidate
 
-A fallback is only used after an exact probe has confirmed that this account and this model work now, and the loop only leaves a target on a classified error. Grok Build's CLI does not provide that contract:
+This section is about the print transport. Through [ACP](#the-acp-transport), Grok Build may be a fallback candidate and a loop may have fallbacks.
+
+A fallback is only used after an exact probe has confirmed that this account and this model work now, and the loop only leaves a target on a classified error. Grok Build's print mode does not provide that contract:
 
 1. **No structured model identity.** A probe turn would report a display name. The only mapping from the configured model ID to that name is the human-readable catalog, which looptender does not parse, so a probe cannot confirm it exercised the configured model.
-2. **No account bound to a turn.** `status` can name the stored login, but a print-mode turn reports only `apiKeySource`, and there is no documented way to run two Grok Build accounts side by side (looptender's other fallbacks rely on a separate account directory per candidate).
+2. **No account bound to a turn.** `status` can name the stored login, but a print-mode turn reports only `apiKeySource`.
 3. **No failure classes.** A failed probe or turn is an exit code and stderr text. Rate limit, authentication, overload and network cannot be told apart, so a Grok Build target could never justify a handoff away from it either.
 4. **No check without a model request.** `status` confirms a login, not model access or remaining quota.
 
-Until Grok Build exposes these, `fallbacks.yaml` and guided `fallbacks add` keep refusing Grok Build, and a Grok Build loop keeps refusing fallbacks.
+So `fallbacks.yaml` and guided `fallbacks add` refuse a print-mode Grok Build candidate, and a print-mode Grok Build loop refuses fallbacks.
 
 ## Connection loss during a turn
 

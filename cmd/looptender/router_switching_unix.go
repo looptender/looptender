@@ -5,9 +5,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/router/login"
@@ -65,7 +67,10 @@ func routerSwitchingSummary(ctx context.Context, routerDir, accountsDir string) 
 	pointed := ps != nil && len(ps.Entries) > 0
 	out.On = st.Enabled && pointed
 	fix, _ := routerSwitchingService(ctx, dir, defAcc, &in, false)
-	plan, refusal := planRouterOn(in)
+	plan, refusal, need := planRouterOnNeed(in)
+	if text := routerSwitchingNeedText(in, need); text != "" {
+		refusal = text
+	}
 	switch {
 	case out.On:
 		dirs := []string{}
@@ -77,6 +82,12 @@ func routerSwitchingSummary(ctx context.Context, routerDir, accountsDir string) 
 			out.Text += " Order: " + strings.Join(plan.Order, ", ") + "."
 		}
 		if status := readRouterStatus(dir); status.Answering {
+			if status.ServingAt != nil && in.Catalog != nil {
+				out.serving, out.servingAt = in.Catalog.Handle(status.Serving), *status.ServingAt
+			}
+			if in.Catalog != nil {
+				out.router = studioRouterViewOf(*in.Catalog, status)
+			}
 			for _, s := range status.Subscriptions {
 				if s.Login != login.StateReadable && s.Login != "not_read" {
 					out.Problems = append(out.Problems, s.Label+": "+s.Text+".")
@@ -132,7 +143,10 @@ func routerSwitchingPrepare(ctx context.Context, routerDir, accountsDir string, 
 	if fix.problem != "" {
 		return nil, "refused", "Not turned on: " + fix.problem + ". Nothing was changed.", ""
 	}
-	plan, refusal := planRouterOn(in)
+	plan, refusal, need := planRouterOnNeed(in)
+	if text := routerSwitchingNeedText(in, need); text != "" {
+		return nil, routerSwitchingNeedOutcome[need.kind], "Not turned on yet: " + text + ". Nothing was changed.", ""
+	}
 	if refusal != "" {
 		return nil, "refused", "Not turned on: " + refusal + ". Nothing was changed.", ""
 	}
@@ -213,4 +227,217 @@ func routerSwitchingApply(ctx context.Context, routerDir, accountsDir string, wa
 		return "Subscription switching is on.", "done"
 	}
 	return "Subscription switching is off. Sessions use their own subscription.", "done"
+}
+
+func studioRouterViewOf(catalog accounts.File, status routerStatusOut) *studioRouterView {
+	v := &studioRouterView{rooms: map[string]string{}, model: map[string]bool{}, held: map[string]bool{}, nextState: status.NextState}
+	provider := map[string]string{}
+	for _, e := range catalog.Entries {
+		provider[e.ID] = e.Provider
+	}
+	for _, s := range status.Subscriptions {
+		h := catalog.Handle(s.ID)
+		if h == "" {
+			return nil
+		}
+		if provider[s.ID] != login.ProviderClaude {
+			continue
+		}
+		v.order = append(v.order, h)
+		v.rooms[h], v.model[h], v.held[h] = s.Room, s.Model, s.Held
+	}
+	if status.Next != "" {
+		v.next = catalog.Handle(status.Next)
+	}
+	return v
+}
+
+var routerSwitchingNeedOutcome = map[string]string{
+	routerNeedDefaultLogin: "needs_default_login",
+	routerNeedRouterSet:    "needs_router_set",
+}
+
+func routerSwitchingNeedText(in routerOnInputs, need routerOnNeed) string {
+	switch need.kind {
+	case routerNeedDefaultLogin:
+		return "this computer's default Claude Code login (" + filepath.Join(in.UserHome, ".claude") + ") is not an account yet, so its sessions have no home to come back to; add it as an account from the switch"
+	case routerNeedRouterSet:
+		if in.Catalog == nil {
+			return ""
+		}
+		return "the account " + routerEntryLabel(routerAllEntries(*in.Catalog), need.id) + " holds this computer's default Claude Code login but is not in the router's set; add it to the set from the switch"
+	}
+	return ""
+}
+
+type routerSwitchingAddition struct {
+	kind     string
+	catalog  string
+	router   string
+	entry    accounts.Entry
+	template string
+	id       string
+	label    string
+	joinSet  bool
+	key      string
+}
+
+var (
+	routerSwitchingEnviron = os.Environ
+	routerSetWrite         = writePrivateJSON
+)
+
+const (
+	routerAddNameRefused = "name_refused"
+	routerAddedNotInSet  = "added_not_in_set"
+)
+
+func routerSwitchingAdditionFor(ctx context.Context, routerDir, accountsDir, kind, label string) (routerSwitchingAddition, string, string) {
+	dir, in, st, _, defAcc := routerSwitchingInputs(routerDir, accountsDir)
+	if dir == "" {
+		return routerSwitchingAddition{}, "refused", "The router's directory cannot be found. Nothing was changed."
+	}
+	routerSwitchingService(ctx, dir, defAcc, &in, false)
+	_, _, need := planRouterOnNeed(in)
+	if need.kind != kind || in.Catalog == nil {
+		return routerSwitchingAddition{}, "refused", "Switching no longer needs this. Turn the switch on again to see what it needs. Nothing was changed."
+	}
+	catDir := in.Record.AccountsDir
+	if catDir == "" {
+		catDir = defAcc
+	}
+	a := routerSwitchingAddition{kind: kind, catalog: catDir, router: dir, joinSet: st.Accounts != nil}
+	cat := *in.Catalog
+	keyParts := []string{kind, catDir, dir, strings.Join(st.Accounts, ",")}
+	for _, e := range cat.Entries {
+		keyParts = append(keyParts, e.ID+"/"+e.Revision)
+	}
+	switch kind {
+	case routerNeedRouterSet:
+		a.id = need.id
+		a.label = routerEntryLabel(routerAllEntries(cat), need.id)
+		if !a.joinSet {
+			return routerSwitchingAddition{}, "refused", "The router has no set of its own to add to. Nothing was changed."
+		}
+	case routerNeedDefaultLogin:
+		switch {
+		case !accounts.Text(label, 120) || strings.TrimSpace(label) != label || label == "":
+			return routerSwitchingAddition{}, routerAddNameRefused, "Give the account a name: plain text of at most 120 bytes (a letter outside English can take two to four), with no space at either end. Nothing was changed."
+		case !accountConnectLabelAvailable(cat, label):
+			return routerSwitchingAddition{}, routerAddNameRefused, "Another account is already named " + label + ". Choose another name. Nothing was changed."
+		case len(cat.Entries) >= accounts.MaxEntries:
+			return routerSwitchingAddition{}, "refused", "The account catalog is full. Nothing was changed."
+		}
+		if setting := accounts.EntryLoginSetting(accounts.Entry{Provider: login.ProviderClaude, Mode: "inherited"}, in.UserHome); setting != "" {
+			return routerSwitchingAddition{}, "refused", "Not added: " + setting + " can choose how Claude Code signs in with this computer's default login, so it could not be tracked as one subscription. Nothing was changed."
+		}
+		if name := accounts.LoginSelector(login.ProviderClaude, accounts.EnvironmentNames(routerSwitchingEnviron())); name != "" {
+			return routerSwitchingAddition{}, "refused", "Not added: " + name + " is set where Studio runs and can choose how Claude Code signs in, so this login could not be tracked as one subscription. Nothing was changed."
+		}
+		tmpl, err := accountConnectTemplate(cat, accountConnectOptions{provider: login.ProviderClaude})
+		if err == nil && tmpl.ID == "" && in.UserHome != "" {
+			tmpl, err = accountConnectTemplate(cat, accountConnectOptions{provider: login.ProviderClaude, cli: tmpl.CLI, workdir: in.UserHome})
+		}
+		if err != nil {
+			return routerSwitchingAddition{}, "refused", "Claude Code's program could not be found for this account. Nothing was changed."
+		}
+		if info, err := os.Stat(tmpl.CLI); err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+			return routerSwitchingAddition{}, "refused", "Claude Code's program " + tmpl.CLI + " is not there or cannot run. Nothing was changed."
+		}
+		wd, err := existingDirectory(tmpl.Workdir)
+		if err != nil {
+			return routerSwitchingAddition{}, "refused", "The working directory " + tmpl.Workdir + " is not there. Nothing was changed."
+		}
+		if tmpl.ID != "" {
+			a.template = tmpl.Label
+		}
+		a.label = label
+		a.entry = accounts.Entry{Label: label, Provider: login.ProviderClaude, Mode: "inherited", CLI: tmpl.CLI, Workdir: wd}
+		keyParts = append(keyParts, label, tmpl.CLI, wd)
+	default:
+		return routerSwitchingAddition{}, "refused", "Nothing was changed."
+	}
+	a.key = strings.Join(keyParts, "\x00")
+	return a, "", ""
+}
+
+func routerSwitchingAddPrepare(ctx context.Context, routerDir, accountsDir, kind, label string) ([]string, string, string, string) {
+	if supervisedCaller() {
+		return nil, "refused", "Only a person can add an account for subscription switching, from Studio opened outside BB. Nothing was changed.", ""
+	}
+	a, outcome, refusal := routerSwitchingAdditionFor(ctx, routerDir, accountsDir, kind, label)
+	if refusal != "" {
+		return nil, outcome, refusal, ""
+	}
+	var lines []string
+	if kind == routerNeedDefaultLogin {
+		home, _ := os.UserHomeDir()
+		from := "found on this computer"
+		if a.template != "" {
+			from = "taken from " + a.template
+		}
+		lines = append(lines,
+			"Adds a Claude Code account named "+a.label+" for this computer's default login, "+filepath.Join(home, ".claude")+", with CLAUDE_CONFIG_DIR unset (selection inherited), to the accounts catalog in "+a.catalog+".",
+			"Runs Claude Code from "+a.entry.CLI+" in "+a.entry.Workdir+", "+from+".",
+			"Reads no credential and signs nothing in. Its sign-in and usage are checked later, like any other account's.",
+		)
+		if a.joinSet {
+			lines = append(lines, "Adds it to the router's set, so switching can bring this login's sessions back to it.")
+		}
+	} else {
+		lines = append(lines, "Adds "+a.label+" to the router's set, so switching can bring this computer's default Claude Code sessions back to it.")
+	}
+	lines = append(lines, "Switching stays off. Next, the review for turning it on opens.")
+	return lines, "", "", a.key
+}
+
+func routerSwitchingAddApply(ctx context.Context, routerDir, accountsDir, kind, label, key string) (string, string) {
+	if supervisedCaller() {
+		return "Only a person can add an account for subscription switching, from Studio opened outside BB. Nothing was changed.", "refused"
+	}
+	a, _, refusal := routerSwitchingAdditionFor(ctx, routerDir, accountsDir, kind, label)
+	if refusal != "" || key != a.key {
+		return "The accounts, the router's set or Claude Code's program changed since this review. Review again; nothing was changed.", "review_again"
+	}
+	id := a.id
+	if kind == routerNeedDefaultLogin {
+		err := accounts.Update(a.catalog, func(f *accounts.File) error {
+			if len(f.Entries) >= accounts.MaxEntries || !accountConnectLabelAvailable(*f, a.label) {
+				return accounts.ErrChanged
+			}
+			for _, e := range f.Entries {
+				if e.Provider == login.ProviderClaude && e.Mode == "inherited" {
+					return accounts.ErrChanged
+				}
+			}
+			e := accounts.NewEntry(*f, a.entry, "", time.Now().UTC(), routerSwitchingEnviron())
+			f.Entries = append(f.Entries, e)
+			id = e.ID
+			return nil
+		})
+		if err != nil {
+			if errors.Is(err, accounts.ErrChanged) {
+				return "The accounts changed since this review. Review again; nothing was changed.", "review_again"
+			}
+			return "The account could not be added. Nothing was changed.", "refused"
+		}
+		if !a.joinSet {
+			return "Added " + a.label + " as this computer's default Claude Code login.", "done"
+		}
+	}
+	st, err := readRouterState(a.router)
+	if err == nil && !routerInSet(st.Accounts, id) {
+		st.Accounts = append(st.Accounts, id)
+		err = routerSetWrite(filepath.Join(a.router, routerStateFileName), st)
+	}
+	if err != nil {
+		if kind == routerNeedDefaultLogin {
+			return "Added " + a.label + " as an account, but it could not be added to the router's set. Turn the switch on again to add it.", routerAddedNotInSet
+		}
+		return "The router's set could not be saved. Nothing was changed.", "refused"
+	}
+	if kind == routerNeedDefaultLogin {
+		return "Added " + a.label + " as this computer's default Claude Code login, in the router's set.", "done"
+	}
+	return "Added " + a.label + " to the router's set.", "done"
 }

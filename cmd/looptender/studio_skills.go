@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -26,22 +27,29 @@ const (
 )
 
 type studioSkillRoot struct {
-	Harness string `json:"harness"`
-	Scope   string `json:"scope"`
-	Project string `json:"project,omitempty"`
-	Path    string `json:"path,omitempty"`
-	State   string `json:"state"`
+	Harness string   `json:"harness"`
+	Scope   string   `json:"scope"`
+	Project string   `json:"project,omitempty"`
+	Folder  string   `json:"folder,omitempty"`
+	Path    string   `json:"path,omitempty"`
+	State   string   `json:"state"`
+	Skills  int      `json:"skills"`
+	Skipped []string `json:"skipped,omitempty"`
+	Stopped string   `json:"stoppedAt,omitempty"`
 }
 
 type studioSkillInstall struct {
-	Harness     string `json:"harness"`
-	Scope       string `json:"scope"`
-	Project     string `json:"project,omitempty"`
-	Path        string `json:"path,omitempty"`
-	State       string `json:"state"`
-	Description string `json:"description,omitempty"`
-	Digest      string `json:"digest,omitempty"`
-	LinkTarget  string `json:"linkTarget,omitempty"`
+	Harness     string     `json:"harness"`
+	Scope       string     `json:"scope"`
+	Project     string     `json:"project,omitempty"`
+	Folder      string     `json:"folder,omitempty"`
+	Location    string     `json:"location,omitempty"`
+	Path        string     `json:"path,omitempty"`
+	State       string     `json:"state"`
+	Description string     `json:"description,omitempty"`
+	Digest      string     `json:"digest,omitempty"`
+	ModifiedAt  *time.Time `json:"modifiedAt,omitempty"`
+	LinkTarget  string     `json:"linkTarget,omitempty"`
 }
 
 type studioSkillGroup struct {
@@ -86,11 +94,20 @@ type studioSkillProject struct {
 }
 
 var studioSkillHarness = map[string]string{
-	"claude":          "Claude Code",
-	"codex":           "Codex",
-	"gemini":          "Gemini",
-	"antigravity_cli": "Antigravity",
-	"agents":          "Agents",
+	"claude":                 "Claude Code",
+	"codex":                  "Codex",
+	"gemini":                 "Gemini",
+	"antigravity_cli":        "Antigravity",
+	"agents":                 "Agents",
+	"cursor":                 "Grok Build",
+	"grok":                   "Grok Build",
+	"antigravity":            "Antigravity",
+	"antigravity_ide_legacy": "Antigravity",
+	"copilot":                "Copilot",
+	"opencode":               "opencode",
+	"github":                 "Copilot",
+	"opencode_project":       "opencode",
+	"agent_legacy":           "Antigravity",
 }
 
 func newStudioSkillSource() *studioSkillSource {
@@ -149,25 +166,25 @@ func (s *studioSkillSource) build(identifiers bool) (studioSkills, error) {
 		return studioHomePath(p, home)
 	}
 	type rootInfo struct {
-		harness, scope, project string
+		harness, scope, project, folder string
 	}
 	roots := []cortexskills.Root{}
 	info := []rootInfo{}
-	add := func(base, scope, project string) {
-		for _, l := range skillLayouts {
+	add := func(base, scope, project, shownBase string) {
+		for _, l := range skillLayoutsFor(scope) {
 			p := filepath.Join(base, filepath.FromSlash(l.path))
 			if !validSkillPath(p) {
 				return
 			}
 			roots = append(roots, cortexskills.Root{Path: p, Scope: scope, Layout: l.code})
-			info = append(info, rootInfo{studioSkillHarness[l.code], scope, project})
+			info = append(info, rootInfo{studioSkillHarness[l.code], scope, project, shownBase + "/" + l.path})
 		}
 	}
 	if validSkillPath(home) {
-		add(home, "user", "")
+		add(home, "user", "", "~")
 	}
 	for _, p := range s.projects() {
-		add(p.Path, "project", p.Slug)
+		add(p.Path, "project", p.Slug, p.Slug)
 	}
 	scanned, obs := s.scan(roots)
 	report := cortexskills.Build(scanned, obs, true)
@@ -177,8 +194,16 @@ func (s *studioSkillSource) build(identifiers bool) (studioSkills, error) {
 		out.Coverage = "incomplete"
 	}
 	for i, r := range report.Roots {
-		out.Roots = append(out.Roots, studioSkillRoot{Harness: info[i].harness, Scope: info[i].scope, Project: info[i].project, Path: shown(r.Path), State: r.State})
+		out.Roots = append(out.Roots, studioSkillRoot{Harness: info[i].harness, Scope: info[i].scope, Project: info[i].project, Folder: info[i].folder, Path: shown(r.Path), State: r.State,
+			Stopped: studioSkillShortPath(r.StoppedAt)})
+		for _, k := range r.Skipped {
+			out.Roots[i].Skipped = append(out.Roots[i].Skipped, studioSkillShortPath(k))
+		}
 	}
+	for _, o := range obs {
+		out.Roots[o.Root].Skills++
+	}
+	locations := map[string]map[string]bool{}
 	byName := map[string]*studioSkillGroup{}
 	order := []string{}
 	contentOf := map[string][]string{}
@@ -198,11 +223,19 @@ func (s *studioSkillSource) build(identifiers bool) (studioSkills, error) {
 			byName[key] = g
 			order = append(order, key)
 		}
-		in := studioSkillInstall{Harness: info[root].harness, Scope: info[root].scope, Project: info[root].project,
+		in := studioSkillInstall{Harness: info[root].harness, Scope: info[root].scope, Project: info[root].project, Folder: info[root].folder,
 			Path: shown(sk.Path), State: sk.State, LinkTarget: shown(sk.LinkTarget)}
+		if locations[key] == nil {
+			locations[key] = map[string]bool{}
+		}
+		in.Location = studioSkillLocation(info[root].folder, scanned[root].Path, sk.Path, locations[key])
 		if sk.State == "observed" {
 			in.Description = cortexskills.Description(obs[i].Data)
 			in.Digest = studioSkillDigest(obs[i].Data)
+			if m := obs[i].ModTime; !m.IsZero() {
+				m = m.UTC()
+				in.ModifiedAt = &m
+			}
 			contentOf[key] = append(contentOf[key], sk.Content)
 		}
 		if sk.State == "broken_link" {
@@ -224,6 +257,32 @@ func (s *studioSkillSource) build(identifiers bool) (studioSkills, error) {
 		out.Skills = append(out.Skills, *g)
 	}
 	return out, nil
+}
+
+func studioSkillLocation(folder, root, path string, seen map[string]bool) string {
+	label := folder
+	if rel, err := filepath.Rel(root, filepath.Dir(filepath.Dir(path))); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+		label = folder + "/" + studioSkillShortPath(filepath.ToSlash(rel))
+	}
+	unique := label
+	for n := 2; seen[unique]; n++ {
+		unique = fmt.Sprintf("%s (%d)", label, n)
+	}
+	seen[unique] = true
+	return unique
+}
+
+func studioSkillShortPath(rel string) string {
+	if rel == "" || rel == "." {
+		return ""
+	}
+	parts := strings.Split(rel, "/")
+	for i, p := range parts {
+		if r := []rune(p); len(r) > 20 {
+			parts[i] = string(r[:8]) + "…"
+		}
+	}
+	return strings.Join(parts, "/")
 }
 
 func studioSkillDigest(data []byte) string {

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -41,6 +42,8 @@ func runSuperviseAntigravityStandIn() {
 		_ = f.Close()
 	}
 
+	_, authErr := os.Stat(filepath.Join(fixtureDir, "auth-methods"))
+	needsAuth, authenticated := authErr == nil, false
 	for sc.Scan() {
 		var msg struct {
 			ID     any             `json:"id"`
@@ -52,24 +55,37 @@ func runSuperviseAntigravityStandIn() {
 		}
 		switch msg.Method {
 		case "initialize":
-			writeFrame(map[string]any{
-				"jsonrpc": "2.0",
-				"id":      msg.ID,
-				"result": map[string]any{
-					"protocolVersion": 1,
-					"agentCapabilities": map[string]any{
-						"sessionCapabilities": map[string]any{
-							"resume": map[string]any{},
-						},
+			result := map[string]any{
+				"protocolVersion": 1,
+				"agentCapabilities": map[string]any{
+					"sessionCapabilities": map[string]any{
+						"resume": map[string]any{},
 					},
 				},
-			})
+			}
+			if needsAuth {
+				result["authMethods"] = []any{map[string]any{"id": "example.com", "name": "Example sign-in"}}
+			}
+			writeFrame(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": result})
+		case "authenticate":
+			var p struct {
+				MethodID string `json:"methodId"`
+			}
+			_ = json.Unmarshal(msg.Params, &p)
+			appendLog(map[string]any{"op": "authenticate", "methodId": p.MethodID})
+			authenticated = true
+			writeFrame(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": map[string]any{}})
 		case "session/new":
+			if needsAuth && !authenticated {
+				appendLog(map[string]any{"op": "session/new refused"})
+				writeFrame(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "error": map[string]any{"code": -32000, "message": "Authentication required"}})
+				continue
+			}
 			appendLog(map[string]any{"op": "session/new"})
 			writeFrame(map[string]any{
 				"jsonrpc": "2.0",
 				"id":      msg.ID,
-				"result":  map[string]any{"sessionId": superviseAGYSession},
+				"result":  map[string]any{"sessionId": superviseAGYSession, "configOptions": []any{map[string]any{"id": "model", "currentValue": "gemini-4-carbon"}}},
 			})
 		case "session/resume":
 			var p struct {
@@ -80,7 +96,7 @@ func runSuperviseAntigravityStandIn() {
 			writeFrame(map[string]any{
 				"jsonrpc": "2.0",
 				"id":      msg.ID,
-				"result":  map[string]any{},
+				"result":  map[string]any{"configOptions": []any{map[string]any{"id": "model", "currentValue": "gemini-4-carbon"}}},
 			})
 		case "session/prompt":
 			appendLog(map[string]any{"op": "session/prompt", "mode": mode})
@@ -121,6 +137,13 @@ func runSuperviseAntigravityStandIn() {
 					}
 				}
 				return
+			case "prompt_error":
+				writeFrame(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      msg.ID,
+					"error":   map[string]any{"code": -32603, "message": "fictional quota exhausted"},
+				})
+				return
 			case "refusal_prose":
 				_, _ = os.Stderr.WriteString("rate limit 429 quota exceeded retry after 60s\n")
 				writeFrame(map[string]any{
@@ -143,6 +166,7 @@ type agySuperviseWorld struct {
 	fixtureDir string
 	targetDir  string
 	workDir    string
+	usage      []runner.AntigravityUsageBucket
 }
 
 func newAGYSuperviseWorld(t *testing.T, withFallback bool) *agySuperviseWorld {
@@ -180,6 +204,11 @@ func (a *agySuperviseWorld) setMode(t *testing.T, mode string) {
 
 func (a *agySuperviseWorld) newRunner(t *testing.T) *runner.Antigravity {
 	t.Helper()
+	return a.runnerAt(t, a.targetDir)
+}
+
+func (a *agySuperviseWorld) runnerAt(t *testing.T, targetDir string) *runner.Antigravity {
+	t.Helper()
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -187,6 +216,7 @@ func (a *agySuperviseWorld) newRunner(t *testing.T) *runner.Antigravity {
 	return runner.NewAntigravity(runner.AntigravityConfig{
 		Command:          []string{self},
 		Workdir:          a.workDir,
+		Model:            "gemini-4-carbon",
 		HandshakeTimeout: 10 * time.Second,
 		ExitTimeout:      5 * time.Second,
 		CancelTimeout:    5 * time.Second,
@@ -196,7 +226,13 @@ func (a *agySuperviseWorld) newRunner(t *testing.T) *runner.Antigravity {
 			"KEEPGOING_SUPERVISE_AGY_DIR":    a.fixtureDir,
 			"GORACE":                         "atexit_sleep_ms=0",
 		},
-	}, a.targetDir)
+		ReadUsage: func(context.Context) ([]runner.AntigravityUsageBucket, error) {
+			if a.usage == nil {
+				return nil, errors.New("fictional usage reading unavailable")
+			}
+			return a.usage, nil
+		},
+	}, targetDir)
 }
 
 func (a *agySuperviseWorld) tick(t *testing.T, at time.Time) (Result, error) {
@@ -336,7 +372,7 @@ func TestAntigravityRunnerSupervisePermissionHoldAndResume(t *testing.T) {
 	}
 }
 
-func TestAntigravityRunnerSuperviseUnknownErrorNeverFailsOver(t *testing.T) {
+func TestAntigravityRunnerSuperviseRefusalNeverFailsOver(t *testing.T) {
 	w := newAGYSuperviseWorld(t, true)
 	w.setMode(t, "refusal_prose")
 	t0 := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
@@ -346,8 +382,8 @@ func TestAntigravityRunnerSuperviseUnknownErrorNeverFailsOver(t *testing.T) {
 		t.Fatalf("tick 1: res=%+v err=%v", res1, err)
 	}
 	obs1 := w.waitNotRunning(t)
-	if obs1.ErrorClass != decide.ErrUnknown {
-		t.Fatalf("expected unknown error class, got %+v", obs1)
+	if obs1.ErrorClass != decide.ErrRefused {
+		t.Fatalf("expected a refusal, got %+v", obs1)
 	}
 
 	res2, err := w.tick(t, t0.Add(10*time.Minute))
@@ -355,13 +391,13 @@ func TestAntigravityRunnerSuperviseUnknownErrorNeverFailsOver(t *testing.T) {
 		t.Fatalf("tick 2: err=%v", err)
 	}
 	if res2.Action == string(decide.Handoff) || res2.Target != "primary" {
-		t.Fatalf("unknown error must never trigger failover: res=%+v", res2)
+		t.Fatalf("a refusal must never trigger failover: res=%+v", res2)
 	}
-	if obs := w.waitNotRunning(t); obs.ErrorClass != decide.ErrUnknown {
-		t.Fatalf("after retry: expected unknown error class, got %+v", obs)
+	if obs := w.waitNotRunning(t); obs.ErrorClass != decide.ErrRefused {
+		t.Fatalf("after retry: expected a refusal, got %+v", obs)
 	}
 	if fb := w.adapters["fallback"]; fb != nil && len(fb.sent) != 0 {
-		t.Fatalf("fallback received %d sends on unknown error", len(fb.sent))
+		t.Fatalf("fallback received %d sends after a refusal", len(fb.sent))
 	}
 }
 
@@ -395,5 +431,130 @@ func TestAntigravityRunnerSuperviseOwnedStop(t *testing.T) {
 	obs := w.waitNotRunning(t)
 	if obs.State == decide.Active {
 		t.Fatalf("expected runner stopped, got %+v", obs)
+	}
+}
+
+func TestAntigravityFailedTurnAtASpentWindowDoesNotHandOff(t *testing.T) {
+	w := newAGYSuperviseWorld(t, true)
+	w.probeOK["claude-other"], w.probeOK["codex-main"] = true, true
+	reset := time.Now().Add(3 * time.Hour).UTC().Truncate(time.Second)
+	w.usage = []runner.AntigravityUsageBucket{{ID: "gemini-5h", Remaining: 0.2, Resets: reset}, {ID: "gemini-weekly", Remaining: 0.5, Resets: reset.Add(24 * time.Hour)}}
+	w.setMode(t, "prompt_error")
+	at := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	if res, err := w.tick(t, at); err != nil || res.Action != string(decide.Wake) {
+		t.Fatalf("tick 1: %+v %v", res, err)
+	}
+	w.usage = []runner.AntigravityUsageBucket{{ID: "gemini-5h", Remaining: 0, Resets: reset}, {ID: "gemini-weekly", Remaining: 0.5, Resets: reset.Add(24 * time.Hour)}}
+	obs := w.waitNotRunning(t)
+	if obs.ErrorClass != decide.ErrUnknown || !obs.ResetsAt.IsZero() || obs.Evidence.Code != "usage_limit_reached" {
+		t.Fatalf("a spent window was read as a limit, or not shown: %+v", obs)
+	}
+	res, err := w.tick(t, at.Add(10*time.Minute))
+	if err != nil || res.Action == string(decide.Handoff) || res.Target != "primary" {
+		t.Fatalf("tick 2 moved the work: %+v %v", res, err)
+	}
+	for id, fb := range w.adapters {
+		if id != "primary" && fb != nil && len(fb.sent) != 0 {
+			t.Fatalf("%s received a brief", id)
+		}
+	}
+	w.waitNotRunning(t)
+}
+
+func TestAntigravityPrimaryAtASpentWindowBeforeASend(t *testing.T) {
+	for name, tc := range map[string]struct {
+		resetIn time.Duration
+		action  decide.Action
+		target  string
+	}{
+		"hands off when the reset is far": {3 * time.Hour, decide.Handoff, "claude-other"},
+		"waits when the reset is near":    {10 * time.Minute, decide.None, "primary"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newAGYSuperviseWorld(t, true)
+			w.probeOK["claude-other"], w.probeOK["codex-main"] = true, true
+			at := time.Now().UTC().Truncate(time.Second)
+			reset := at.Add(tc.resetIn)
+			w.usage = []runner.AntigravityUsageBucket{{ID: "gemini-5h", Remaining: 0, Resets: reset}, {ID: "gemini-weekly", Remaining: 0.5, Resets: reset.Add(48 * time.Hour)}}
+			w.setMode(t, "ok")
+			res, err := w.tick(t, at)
+			if err != nil || res.Action != string(tc.action) || res.Target != tc.target {
+				t.Fatalf("tick: %+v %v", res, err)
+			}
+			if obs, _ := w.newRunner(t).Observe(context.Background()); obs.ErrorClass != decide.ErrRateLimit || !obs.ResetsAt.Equal(reset) {
+				t.Fatalf("observation %+v", obs)
+			}
+			if _, err := os.Stat(filepath.Join(w.fixtureDir, "log.jsonl")); err == nil {
+				t.Fatal("the spent Antigravity route was started")
+			}
+			if fb := w.adapters["claude-other"]; (tc.action == decide.Handoff) != (fb != nil && len(fb.sent) == 1) {
+				t.Fatalf("fallback sends: %+v", fb)
+			}
+		})
+	}
+}
+
+func TestAntigravityPrimaryWithRoomDoesNotHandOff(t *testing.T) {
+	w := newAGYSuperviseWorld(t, true)
+	w.probeOK["claude-other"], w.probeOK["codex-main"] = true, true
+	w.usage = []runner.AntigravityUsageBucket{{ID: "gemini-5h", Remaining: 0.3, Resets: time.Now().Add(time.Hour)}, {ID: "3p-5h", Remaining: 0, Resets: time.Now().Add(time.Hour)}}
+	w.setMode(t, "prompt_error")
+	at := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	if _, err := w.tick(t, at); err != nil {
+		t.Fatal(err)
+	}
+	if obs := w.waitNotRunning(t); obs.ErrorClass != decide.ErrUnknown {
+		t.Fatalf("a spent window of another family proved a limit: %+v", obs)
+	}
+	res, err := w.tick(t, at.Add(10*time.Minute))
+	if err != nil || res.Action == string(decide.Handoff) || res.Target != "primary" {
+		t.Fatalf("unknown error moved the work: %+v %v", res, err)
+	}
+	w.waitNotRunning(t)
+}
+
+func TestAntigravityCandidateTakesOverInANewConversation(t *testing.T) {
+	w := newAGYSuperviseWorld(t, true)
+	w.setMode(t, "ok")
+	candidate := config.Candidate{ID: "antigravity-example", Probe: config.Probe{Kind: "antigravity"}}
+	candidate.Agent = config.Agent{Adapter: "antigravity", Provider: "antigravity", Group: "antigravity", Antigravity: &config.Antigravity{CLI: "agy", Workdir: w.workDir, Model: "gemini-4-carbon"}}
+	w.cfg.FallbackSet.Redundancy.MinHealthy = 1
+	w.cfg.FallbackSet.Candidates = []config.Candidate{candidate}
+	w.probeOK["antigravity-example"] = true
+	w.primary(limited)
+	candidateDir := filepath.Join(w.dir, "targets", "antigravity-example")
+	opts := w.opts(t0)
+	opts.NewAdapter = func(ag config.Agent, stateDir, target string) (adapter.Adapter, error) {
+		if target == "antigravity-example" {
+			return w.runnerAt(t, candidateDir), nil
+		}
+		return w.world.opts(t0).NewAdapter(ag, stateDir, target)
+	}
+	res, err := Tick(context.Background(), w.cfg, opts)
+	if err != nil || res.Action != string(decide.Handoff) || res.Target != "antigravity-example" {
+		t.Fatalf("handoff: %+v %v", res, err)
+	}
+	t.Cleanup(func() { _ = w.runnerAt(t, candidateDir).Stop(context.Background()) })
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		obs, err := w.runnerAt(t, candidateDir).Observe(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if obs.State == decide.Idle {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("candidate turn did not return: %+v", obs)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	var ops []string
+	for _, e := range w.readLog(t) {
+		op, _ := e["op"].(string)
+		ops = append(ops, op)
+	}
+	if got := strings.Join(ops, ","); got != "session/new,session/prompt" {
+		t.Fatalf("ops=%q, want a new conversation with the brief", got)
 	}
 }

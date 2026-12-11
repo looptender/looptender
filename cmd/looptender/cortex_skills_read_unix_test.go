@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender/internal/cortexskills"
 	"golang.org/x/sys/unix"
@@ -298,5 +299,78 @@ func TestCortexSkillsVanishedChildCoverage(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCortexSkillsRecordWhenAReadableCopyWasModified(t *testing.T) {
+	base := skillsTemp(t)
+	a := filepath.Join(base, "a")
+	file := filepath.Join(a, "real/SKILL.md")
+	skillsWrite(t, file, skillFixture)
+	when := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
+	if err := os.Chtimes(file, when, when); err != nil {
+		t.Fatal(err)
+	}
+	skillLink(t, "missing", filepath.Join(a, "broken"))
+	_, obs := scanCortexSkills(skillRoots(a))
+	seen := 0
+	for _, o := range obs {
+		switch o.Code {
+		case "observed":
+			seen++
+			if !o.ModTime.Equal(when) {
+				t.Errorf("modified time %v, want %v", o.ModTime, when)
+			}
+		default:
+			if !o.ModTime.IsZero() {
+				t.Errorf("%s copy has a modified time", o.Code)
+			}
+		}
+	}
+	if seen != 1 {
+		t.Fatalf("readable copies: %d", seen)
+	}
+}
+
+func TestCortexSkillsSkipSyncTrashAndStagingButReadOtherHiddenFolders(t *testing.T) {
+	base := skillsTemp(t)
+	root := filepath.Join(base, "skills")
+	skillsWrite(t, filepath.Join(root, "example/SKILL.md"), skillFixture)
+	skillsWrite(t, filepath.Join(root, ".system/bundled/SKILL.md"), skillFixture)
+	skillsWrite(t, filepath.Join(root, ".trash/123/removed/SKILL.md"), skillFixture)
+	skillsWrite(t, filepath.Join(root, "synced/account/.staging/1/.replaced-1/deeper/SKILL.md"), skillFixture)
+	skillsWrite(t, filepath.Join(root, "synced/account/shared/SKILL.md"), skillFixture)
+	roots, obs := scanCortexSkills(skillRoots(root))
+	if roots[0].Code != "observed" || strings.Join(roots[0].Skipped, ",") != ".trash,synced/account/.staging" {
+		t.Fatalf("root: %+v", roots[0])
+	}
+	paths := []string{}
+	for _, o := range obs {
+		rel, _ := filepath.Rel(root, o.Path)
+		paths = append(paths, rel)
+	}
+	if strings.Join(paths, ",") != ".system/bundled/SKILL.md,example/SKILL.md,synced/account/shared/SKILL.md" {
+		t.Fatalf("read: %v", paths)
+	}
+	r := cortexskills.Build(roots, obs, false)
+	if r.Roots[0].SkippedFolders != 2 || r.Roots[0].Skipped != nil || r.Coverage != "complete_selected_scope" {
+		t.Fatalf("report: %+v", r.Roots[0])
+	}
+}
+
+func TestCortexSkillsSayWhereADepthLimitStoppedTheRead(t *testing.T) {
+	base := skillsTemp(t)
+	root := filepath.Join(base, "skills")
+	skillsWrite(t, filepath.Join(root, "a/b/c/d/e/SKILL.md"), skillFixture)
+	skillsWrite(t, filepath.Join(root, "shallow/SKILL.md"), skillFixture)
+	roots, obs := scanCortexSkills(skillRoots(root))
+	if roots[0].Code != "depth_limit" || roots[0].StoppedAt != "a/b/c/d/e" || len(obs) != 1 {
+		t.Fatalf("root: %+v %d", roots[0], len(obs))
+	}
+	if r := cortexskills.Build(roots, obs, true); r.Roots[0].StoppedAt != "a/b/c/d/e" {
+		t.Fatalf("private report: %+v", r.Roots[0])
+	}
+	if r := cortexskills.Build(roots, obs, false); r.Roots[0].StoppedAt != "" {
+		t.Fatalf("redacted report: %+v", r.Roots[0])
 	}
 }

@@ -186,6 +186,16 @@ func accountsCommand(e env, args []string, run accountRun) int {
 			if *mode != "explicit_directory" && *accountDir != "" {
 				return exitUsage
 			}
+		} else if *provider == "cursor" && *mode == "explicit_directory" {
+			if *cli != "" || *workdir != "" || *accountDir == "" {
+				e.errf("accounts: a cursor account directory takes --account-dir naming its GROK_HOME, and no --cli or --workdir")
+				return exitUsage
+			}
+			selected.Directory, err = existingDirectory(*accountDir)
+			if err != nil {
+				e.errf("accounts: selected account directory unavailable")
+				return exitFailed
+			}
 		} else {
 			for _, f := range []struct {
 				name, value string
@@ -342,6 +352,9 @@ func accountCheckRun(ctx context.Context, dir, id, caller string, run accountRun
 	bound, accepted := accounts.Bound(f, selected, effective)
 	if !accountContextExists(selected) || !accepted {
 		o.Reason = "context_changed"
+	} else if selected.Provider == "cursor" && selected.Mode == "explicit_directory" {
+		o.Context = bound
+		o.Reason = "not_checked"
 	} else if selected.Provider == "cursor" {
 		o.Context = bound
 		o, executable = accountCursorCheck(ctx, o, run, accounts.ExecutionEnvironment(selected, effective))
@@ -660,7 +673,14 @@ func accountSelectionProblem(provider, label string, mode *string, selectionGive
 		return "--selection must be inherited, explicit_directory or externally_managed"
 	}
 	switch provider {
-	case "cursor", "bb", "other":
+	case "cursor":
+		if !selectionGiven {
+			*mode = "externally_managed"
+		}
+		if *mode != "externally_managed" && *mode != "explicit_directory" {
+			return "--selection must be externally_managed for cursor, or explicit_directory with --account-dir naming a GROK_HOME: Grok Build's sign-in is managed outside looptender"
+		}
+	case "bb", "other":
 		if !selectionGiven {
 			*mode = "externally_managed"
 		}

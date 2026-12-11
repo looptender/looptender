@@ -474,13 +474,13 @@ func TestAccountAntigravityPreflightRunsOncePerProgram(t *testing.T) {
 		t.Fatalf("a changed program was not checked again: %v", err)
 	}
 	expect("--version\n")
-	identity, ok := accountAntigravityPreflights.identity(script)
+	identity, ok := accountAntigravityPreflights.Identity(script)
 	if !ok {
 		t.Fatal("no identity")
 	}
 	at := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
-	accountAntigravityPreflights.pass(script, identity, at)
-	if !accountAntigravityPreflights.passed(script, identity, at.Add(59*time.Minute)) || accountAntigravityPreflights.passed(script, identity, at.Add(time.Hour)) || accountAntigravityPreflights.passed(script, identity, at.Add(-time.Minute)) {
+	accountAntigravityPreflights.Pass(script, identity, at)
+	if !accountAntigravityPreflights.Passed(script, identity, at.Add(59*time.Minute)) || accountAntigravityPreflights.Passed(script, identity, at.Add(time.Hour)) || accountAntigravityPreflights.Passed(script, identity, at.Add(-time.Minute)) {
 		t.Fatal("a pre-flight pass outlived its hour or came from the future")
 	}
 }

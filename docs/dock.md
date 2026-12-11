@@ -124,8 +124,9 @@ new can be changed through it. Tested with fictional fixtures only.
 **Windows: unverified, so it refuses.** `keepgoing panel`, `panel status` and `panel stop` have never been run on Windows. Until they have, they stop there with a message that says so and points to `keepgoing dock`, which works as before. `keepgoing panel list` starts nothing and works on every platform.
 
 ```sh
-keepgoing panel                  # start the panel if needed, and open it
-keepgoing panel --loop NAME      # open one loop's page (a name, registration ID or key)
+keepgoing panel                  # start the panel if needed, and open Looptender Studio
+keepgoing panel --loop NAME      # open one loop in Studio (a name, registration ID or key)
+keepgoing panel --classic        # open the classic panel page instead
 keepgoing panel --no-open        # print a single-use address and start no browser
 keepgoing panel status           # running or not, since when, the port, the idle limit
 keepgoing panel stop             # stop the panel's background process
@@ -154,8 +155,10 @@ Two panel processes cannot persist. Each removes only the socket and the record 
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--loop NAME` | none | Open that loop's page. A name shared by two loops is refused; pass the registration ID. |
-| `--studio` | off | Open Looptender Studio at `studio/` under the session path instead of the panel page. |
+| `--loop NAME` | none | Open that loop in Studio (`studio/?loop=KEY`), or its classic page with `--classic`. A name shared by two loops is refused; pass the registration ID. |
+| `--account ID` | none | Open that account on the classic panel page, which offers its reviewed sign-in; Studio has no per-account page yet. |
+| `--classic` | off | Open the classic panel page instead of Studio. |
+| `--studio` | on | Open Looptender Studio at `studio/` under the session path. It is the default now; the flag is kept so older callers, such as the menu, keep working. It cannot be combined with `--classic`, `--loop` or `--account`. |
 | `--studio-dir DIR` | none | Serve this directory's Studio files at `studio/` in a panel this command starts, in place of the Studio built into the binary; a running panel keeps its own. Files are read through a root that no path or link can leave; names starting with a dot are not served. Because anything that can write to that directory runs its script in your session, no session on such a panel counts as opened by a person: pause and stop work, resume and other person-only changes are refused. |
 | `--no-open` | off | Print the opening address. It still works once, within 30 seconds. |
 | `--idle 30m` | `30m` | Idle limit for a panel this command starts. A running panel keeps its own. |
@@ -403,6 +406,7 @@ It is shown only for a loop that is on. An off, stopped or finished loop reads "
 - Without `progress.repositories`: "Not available: no progress source is configured".
 - Before any check has recorded the repositories: "Not available: no check has recorded its progress repositories yet".
 - **When the flag and the limit disagree.** The flag's start (`progressChangedAt`, in the loop's state) is written only by a check that gets as far as looking at the session. `no_progress_timeout` keeps its own record (`progress.json`), written earlier in each check. A check of a held loop, or one that stops because the limit is reached, ends before the flag's step. So a loop that was held, or reached its limit, before its state first recorded `progressChangedAt` can show "Time without Git progress: 2 days 6 h of 24 h" and no flag. The flag then does not say that no check has recorded the repositories. It says "Not counted yet: checks start this count only once they look at the session, and they do not while the loop is held" (or "…they stop before that while its no-progress limit is reached", or "no check has looked at the session since this count began"), followed, when the limit has a record, by "The time without Git progress under its limits comes from the limit's own record". The two times also differ when both exist: the limit's is moved forward for sleep and outages, the flag's never is.
+- **A loop that counts lanes.** Unreleased. With `progress.lanes`, the limit's row is named "Time without Git or lane progress" and adds what last moved it ("last: a lane finished a turn", or "a Git change or the start of the count"), while an extension is in force how long ago Git last progressed, and the lane extensions used ("lane extensions 1 of 3"); Needs you says "No Git or lane progress within its time limit." or, with the extensions spent, "No Git progress within its time limit, and its lane extensions are spent."; and history labels the hold "no progress within its time limit (Git, and lanes where they count)". The flag does not count lanes: it still counts messages and errors against Git changes only, so a coordinator whose lanes keep the limit extended can show the flag raised. See [lane progress](design/lane-progress.md).
 - With the change time ahead of the computer's clock: "Not available: the progress time is ahead of this computer's clock".
 - With any record it reads dated after the clock (the clock stepped back): "Not available: some of its records are dated after this computer's clock". No count or span measured to now could be exact then.
 - A window under a minute reads "in the last minute".

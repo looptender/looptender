@@ -107,3 +107,40 @@ func TestAccountsAddExternallyManagedSelection(t *testing.T) {
 		t.Fatalf("full catalog modified: len=%d, err=%v", len(f.Entries), err)
 	}
 }
+
+func TestAccountsAddGrokBuildAccountDirectory(t *testing.T) {
+	run := func(dir string, args ...string) (int, string) {
+		var out, errs bytes.Buffer
+		code := accountsCommand(env{ctx: context.Background(), stdout: &out, stderr: &errs}, append([]string{"add", "--directory", dir}, args...), nil)
+		return code, errs.String()
+	}
+	dir := filepath.Join(t.TempDir(), "accounts")
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, errs := run(dir, "--provider", "cursor", "--label", "Example Grok B", "--selection", "explicit_directory", "--account-dir", home); code != exitOK {
+		t.Fatalf("add = %d, %q", code, errs)
+	}
+	f, err := accounts.Load(dir)
+	if err != nil || len(f.Entries) != 1 {
+		t.Fatalf("%+v %v", f.Entries, err)
+	}
+	e := f.Entries[0]
+	if e.Mode != "explicit_directory" || e.Directory != home || e.CLI != "" || e.Workdir != "" {
+		t.Fatalf("%+v", e)
+	}
+	got := accounts.ExecutionEnvironment(e, []string{"GROK_HOME=/example/other", "PATH=/example/bin"})
+	if strings.Join(got, ",") != "PATH=/example/bin,GROK_HOME="+home {
+		t.Fatalf("environment %v", got)
+	}
+	for _, bad := range [][]string{
+		{"--provider", "cursor", "--label", "No dir", "--selection", "explicit_directory"},
+		{"--provider", "cursor", "--label", "With cli", "--selection", "explicit_directory", "--account-dir", home, "--cli", "/example/grok"},
+		{"--provider", "cursor", "--label", "Inherited", "--selection", "inherited"},
+	} {
+		if code, _ := run(dir, bad...); code == exitOK {
+			t.Fatalf("%v accepted", bad)
+		}
+	}
+}

@@ -135,6 +135,12 @@ func (f *Fallbacks) applyDefaults() {
 				c.Probe.Kind = "claude"
 			case "codex":
 				c.Probe.Kind = "codex"
+			case "antigravity":
+				c.Probe.Kind = "antigravity"
+			case "cursor":
+				if c.Cursor != nil && c.Cursor.ACP() {
+					c.Probe.Kind = "grok"
+				}
 			}
 			if c.Adapter == CustomAdapter && c.Custom != nil && c.Custom.Definition.Probe != nil {
 				c.Probe.Kind = CustomAdapter
@@ -184,17 +190,33 @@ func (f *Fallbacks) Validate() error {
 			add("%sswitch_at %v", where, err)
 		}
 		errs = append(errs, c.Agent.validate(where)...)
-		if c.Adapter == "cursor" {
-			add("%sGrok Build (formerly Cursor) fallback candidates are not supported; exact account/model probes are unverified", where)
+		if c.Adapter == "cursor" && (c.Cursor == nil || !c.Cursor.ACP()) {
+			add("%sa Grok Build (formerly Cursor) fallback candidate needs cursor.transport: acp; print mode has no failure classes or model-free probe", where)
 		}
-		if c.Adapter == "antigravity" {
-			add("%sAntigravity fallback candidates are not supported; exact account/model probes are unverified", where)
+		if c.Adapter == "antigravity" && c.Antigravity != nil {
+			switch {
+			case c.Antigravity.Model == "":
+				add("%santigravity.model is required for an Antigravity candidate: the model's quota family decides whether it has room", where)
+			case AntigravityModelFamily(c.Antigravity.Model) == "":
+				add("%santigravity.model %q has no known quota family (gemini-, claude- or gpt-), so the antigravity probe can never pass for it", where, c.Antigravity.Model)
+			}
+			if c.Probe.Kind != "antigravity" {
+				add("%sprobe.kind must be antigravity for an Antigravity candidate: only that probe checks its login, model and quota", where)
+			}
 		}
 		if ObservedOnly(c.Adapter) {
 			add("%sa sessionpipe target is observed, never woken, so it cannot be a fallback candidate", where)
 		}
 		switch c.Probe.Kind {
 		case "claude", "codex":
+		case "antigravity":
+			if c.Adapter != "antigravity" {
+				add("%sprobe.kind antigravity probes only an Antigravity candidate", where)
+			}
+		case "grok":
+			if c.Adapter != "cursor" || c.Cursor == nil || !c.Cursor.ACP() {
+				add("%sprobe.kind grok probes only a Grok Build candidate with cursor.transport: acp", where)
+			}
 		case CustomAdapter:
 			switch {
 			case c.Adapter != CustomAdapter || c.Custom == nil || c.Custom.Definition.Probe == nil:
@@ -212,9 +234,9 @@ func (f *Fallbacks) Validate() error {
 				}
 			}
 		case "":
-			add("%sprobe.kind is required for provider %q (claude, codex, custom, or command)", where, c.Provider)
+			add("%sprobe.kind is required for provider %q (claude, codex, antigravity, grok, custom, or command)", where, c.Provider)
 		default:
-			add("%sprobe.kind must be claude, codex, custom, or command", where)
+			add("%sprobe.kind must be claude, codex, antigravity, grok, custom, or command", where)
 		}
 	}
 	return errors.Join(errs...)
@@ -253,6 +275,10 @@ func (c Candidate) ProbeWorkdir() string {
 		return c.Codex.Workdir
 	case c.Custom != nil:
 		return c.Custom.Workdir
+	case c.Antigravity != nil:
+		return c.Antigravity.Workdir
+	case c.Cursor != nil:
+		return c.Cursor.Workdir
 	}
 	return ""
 }
@@ -265,6 +291,10 @@ func (c Candidate) ProbeCLI() string {
 		return c.Claude.CLI
 	case c.Codex != nil && c.Probe.Kind == "codex":
 		return c.Codex.CLI
+	case c.Antigravity != nil && c.Probe.Kind == "antigravity":
+		return c.Antigravity.CLI
+	case c.Cursor != nil && c.Probe.Kind == "grok":
+		return c.Cursor.CLI
 	}
 	return ""
 }
@@ -284,6 +314,14 @@ func (c Candidate) ProbeEnv() map[string]string {
 	case CustomAdapter:
 		if c.Custom != nil {
 			inherited = c.Custom.Env
+		}
+	case "antigravity":
+		if c.Antigravity != nil {
+			inherited = c.Antigravity.Env
+		}
+	case "cursor":
+		if c.Cursor != nil {
+			inherited = c.Cursor.Env
 		}
 	}
 	for k, v := range inherited {

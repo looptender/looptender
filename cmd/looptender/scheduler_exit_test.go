@@ -185,7 +185,7 @@ func TestTickSurvivesRegisteredWorktreeMissingFromDisk(t *testing.T) {
 	}
 }
 
-func TestCheckSaysWhichWorktreeStopsGitProgress(t *testing.T) {
+func TestCheckSaysWhichWorktreeGitCannotReadAndGoesOn(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
@@ -216,14 +216,18 @@ func TestCheckSaysWhichWorktreeStopsGitProgress(t *testing.T) {
 			}
 			schedulerConfig(t, f, fmt.Sprintf("  progress: {repositories: [%q]}\n%s", repo, limits))
 			f.run("enable")
-			code, out, _ := f.run("tick")
-			r := tickResult(t, out)
 			want := "worktree 2 of `git worktree list` in the repository is marked prunable by Git but its directory still exists"
-			if code != exitOK || r["outcome"] != "failed" || !strings.Contains(fmt.Sprint(r["reason"]), want) {
-				t.Fatalf("exit %d %v", code, r)
+			var out string
+			var code int
+			for i := 0; i < 3; i++ {
+				code, out, _ = f.run("tick")
+				r := tickResult(t, out)
+				if code != exitOK || r["outcome"] != "succeeded" || r["action"] != "wake" || !strings.Contains(fmt.Sprint(r["warnings"]), want) || r["unreadWorktrees"] == nil {
+					t.Fatalf("check %d: one unreadable worktree failed the check: exit %d %v", i, code, r)
+				}
 			}
-			if f.read("thr_primary.told") != "" {
-				t.Fatal("the check did not fail closed")
+			if f.read("thr_primary.told") == "" {
+				t.Fatal("the loop was not supervised: no wake")
 			}
 			dir := filepath.Join(f.dir, "state")
 			saved, err := os.ReadFile(filepath.Join(dir, "state.json"))
@@ -234,52 +238,47 @@ func TestCheckSaysWhichWorktreeStopsGitProgress(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			record, err := os.ReadFile(filepath.Join(dir, "git-progress.json"))
+			record, err := os.ReadFile(filepath.Join(dir, "git-unread.json"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, statusJSON, _ := f.run("status", "--json")
-			if !strings.Contains(string(saved), want) || !strings.Contains(string(record), `"code":"worktree_prunable_but_present"`) || !strings.Contains(string(record), "git worktree prune") ||
-				!strings.Contains(statusJSON, `"gitProgress"`) || !strings.Contains(string(runs), want) {
-				t.Fatalf("check record or runs.jsonl lacks the reason:\n%s\n%s", saved, runs)
+			if _, err := os.Stat(filepath.Join(dir, "git-progress.json")); !os.IsNotExist(err) {
+				t.Fatalf("a check that went on recorded a failed Git read: %v", err)
 			}
-			if limits != "" && !strings.Contains(string(runs), "git worktree prune") {
-				t.Fatalf("runs.jsonl lacks the fix:\n%s", runs)
+			staleName := "stale-worktree"
+			if !strings.Contains(string(runs), `"unreadWorktrees"`) || !strings.Contains(string(runs), staleName) || !strings.Contains(string(record), staleName) || !strings.Contains(string(record), `"checks":3`) {
+				t.Fatalf("the run log or the record lacks the worktree's path:\n%s\n%s", runs, record)
 			}
 			_, status, _ := f.run("status")
-			if !strings.Contains(status, "git:       could not verify progress at the last check: "+want) || !strings.Contains(status, "git worktree prune") {
+			if !strings.Contains(status, "git:       "+want+", unread for 3 checks in a row") || !strings.Contains(status, staleName) {
 				t.Fatalf("status:\n%s", status)
 			}
+			_, statusJSON, _ := f.run("status", "--json")
+			if !strings.Contains(statusJSON, `"unreadWorktrees"`) {
+				t.Fatalf("status --json:\n%s", statusJSON)
+			}
+			_, doctor, _ := f.run("doctor", "--offline", "--json")
+			if !strings.Contains(doctor, `"progress.worktree_unread"`) || !strings.Contains(doctor, staleName) || !strings.Contains(doctor, "git worktree remove") {
+				t.Fatalf("doctor:\n%s", doctor)
+			}
 			var pout, perr bytes.Buffer
-			if code := run(context.Background(), []string{"panel", "list", "--json", "--directory", filepath.Join(f.dir, "registry")}, &pout, &perr); code != exitOK ||
-				!strings.Contains(pout.String(), "Checks cannot verify Git progress") || !strings.Contains(pout.String(), "git worktree prune") {
+			if code := run(context.Background(), []string{"panel", "list", "--json", "--directory", filepath.Join(f.dir, "registry")}, &pout, &perr); code != exitOK {
 				t.Fatalf("panel: %d %s %s", code, pout.String(), perr.String())
 			}
-			for name, b := range map[string]string{"tick": out, "state.json": string(saved), "git-progress.json": string(record), "runs.jsonl": string(runs), "status": status, "status --json": statusJSON, "panel": pout.String()} {
-				if strings.Contains(b, stale) || strings.Contains(b, "stale-worktree") {
+			for name, b := range map[string]string{"tick": out, "state.json": string(saved), "status --json": statusJSON, "panel": pout.String()} {
+				if strings.Contains(b, stale) || strings.Contains(b, staleName) {
 					t.Fatalf("%s names the worktree path", name)
 				}
 			}
-			if limits == "" {
-				git("worktree", "prune")
-			} else {
-				cmd := exec.Command("git", "worktree", "repair", stale)
-				cmd.Dir = repo
-				if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), ".git file broken") {
-					t.Fatalf("repair: %v %s", err, out)
-				}
-				if _, err := os.Stat(filepath.Join(stale, ".git")); err != nil {
-					t.Fatalf("repair did not recreate the .git file: %v", err)
-				}
-			}
-			if _, out, _ := f.run("tick"); tickResult(t, out)["outcome"] != "succeeded" {
+			git("worktree", "prune")
+			if _, out, _ := f.run("tick"); tickResult(t, out)["outcome"] != "succeeded" || tickResult(t, out)["unreadWorktrees"] != nil {
 				t.Fatalf("after the fix: %s", out)
 			}
-			if _, err := os.Stat(filepath.Join(dir, "git-progress.json")); !os.IsNotExist(err) {
-				t.Fatalf("the record was not removed by a passing check: %v", err)
+			if b, err := os.ReadFile(filepath.Join(dir, "git-unread.json")); err != nil || strings.Contains(string(b), "worktrees") || strings.Contains(string(b), staleName) {
+				t.Fatalf("the record still names a worktree once every worktree was read: %s %v", b, err)
 			}
 			if _, status, _ := f.run("status"); strings.Contains(status, "git:       ") {
-				t.Fatalf("status still shows the reason after the fix:\n%s", status)
+				t.Fatalf("status still shows the worktree after the fix:\n%s", status)
 			}
 		})
 	}

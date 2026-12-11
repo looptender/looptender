@@ -56,7 +56,9 @@ type Observation struct {
 	RetryKnown          bool
 	RetryUnverified     bool
 	ResetsAt            time.Time
+	ResetUnknown        bool
 	LimitWindow         LimitWindow
+	IdleUsageLimit      bool
 	TurnModel           string
 	AwaitingInput       bool
 	DeferredInteraction bool
@@ -89,10 +91,14 @@ type Input struct {
 	Control           Control
 	InWindow          bool
 	NoProgressReached bool
-	SendLimitReached  bool
-	SendsNearCap      bool
-	IdleUnchanged     bool
-	DeadlineReached   bool
+	LanesTracked      bool
+	LaneExtensionsOut bool
+
+	UnreadTreatedUnchanged bool
+	SendLimitReached       bool
+	SendsNearCap           bool
+	IdleUnchanged          bool
+	DeadlineReached        bool
 
 	UnchangedFor    time.Duration
 	ProgressTracked bool
@@ -392,7 +398,11 @@ func decideRules(in Input) Decision {
 		return Decision{Action: AwaitUser, Reason: SendLimitReason}
 	}
 	if in.NoProgressReached {
-		return Decision{Action: AwaitUser, Reason: "no Git progress within loop.limits.no_progress_timeout; inspect work and progress tracking before resuming"}
+		d := noProgressDecision(in)
+		if in.UnreadTreatedUnchanged {
+			d.Reason += UnreadTreatedUnchangedNote
+		}
+		return d
 	}
 	if o.Gone {
 		return Decision{Action: AwaitUser, Reason: "target gone (archived, deleted, or not found)"}
@@ -412,21 +422,18 @@ func decideRules(in Input) Decision {
 	if o.AwaitingInput {
 		return none("waiting on a person (pending interaction)")
 	}
-	if o.State != Error {
+	if o.State != Error || o.IdleUsageLimit {
+		idle := o.State == Idle || o.IdleUsageLimit
 		if o.ActiveChildren > 0 {
-			if childErrorWake(in) {
-				return Decision{Action: Wake, Reason: ChildErrorWakeReason, ChildErrorWake: true}
+			asIdle := in
+			if o.IdleUsageLimit {
+				asIdle.Obs.State = Idle
 			}
-			if laneSettledWake(in) {
-				return Decision{Action: Wake, Reason: LaneSettledWakeReason, LaneSettledWake: true}
-			}
-			if usageWarningWake(in) {
-				return Decision{Action: Wake, Reason: UsageWarningWakeReason, UsageWarningWake: true}
-			}
-			if hostOverloadWake(in) {
-				return Decision{Action: Wake, Reason: HostOverloadWakeReason, HostOverloadWake: true}
-			}
-			if in.AssignmentReady <= 0 || o.State != Idle || o.ChildrenUnverified {
+			if d, wake := childrenWake(asIdle); wake {
+				if !o.IdleUsageLimit {
+					return d
+				}
+			} else if in.AssignmentReady <= 0 || !idle || o.ChildrenUnverified {
 				return none("child work running")
 			}
 		}
@@ -609,6 +616,7 @@ const (
 	RefusalWaitReason         = "the model or provider declined this turn; waiting before continuing"
 	RefusalAskReason          = "refusal streak: how should this loop proceed?"
 	DeclineAcknowledgedReason = "resumed by a person after a restriction; one re-prompt"
+	UnknownResetHoldReason    = "rate limited with no reported reset time and no confirmed fallback; one re-prompt did not clear it, so waiting for a person"
 )
 
 func RefusalSpacing(streak int) time.Duration {
@@ -674,6 +682,9 @@ func decideError(in Input) Decision {
 	}
 	if o.ErrorClass == ErrRateLimit && f.ResetIn > 0 {
 		return limitWait(WaitFailoverDisabled, "limit resets in "+f.ResetIn.Round(time.Minute).String()+"; failover disabled; waiting")
+	}
+	if o.ErrorClass == ErrRateLimit && o.ResetUnknown && in.Reprompts >= 1 {
+		return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: UnknownResetHoldReason}
 	}
 	if o.ErrorClass == ErrAuth {
 		return Decision{Action: AwaitUser, Reason: "auth error"}
@@ -950,4 +961,18 @@ func classOrUnknown(c ErrorClass) ErrorClass {
 		return ErrUnknown
 	}
 	return c
+}
+
+func childrenWake(in Input) (Decision, bool) {
+	switch {
+	case childErrorWake(in):
+		return Decision{Action: Wake, Reason: ChildErrorWakeReason, ChildErrorWake: true}, true
+	case laneSettledWake(in):
+		return Decision{Action: Wake, Reason: LaneSettledWakeReason, LaneSettledWake: true}, true
+	case usageWarningWake(in):
+		return Decision{Action: Wake, Reason: UsageWarningWakeReason, UsageWarningWake: true}, true
+	case hostOverloadWake(in):
+		return Decision{Action: Wake, Reason: HostOverloadWakeReason, HostOverloadWake: true}, true
+	}
+	return Decision{}, false
 }

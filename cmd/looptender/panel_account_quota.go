@@ -17,7 +17,7 @@ const panelAccountQuotaPrefix = "api/v1/accounts/"
 const panelAccountQuotaAction = "subscription_quota"
 
 func panelQuotaProvidersFor(goos, goarch string) []string {
-	providers := []string{"codex", "antigravity"}
+	providers := []string{"codex", "antigravity", "cursor"}
 	if goos == "darwin" && goarch == "arm64" {
 		providers = append(providers, "claude-code")
 	}
@@ -100,6 +100,10 @@ func (c *panelChanges) accountQuotaPrepareSelection(id string) (accountQuotaSele
 		if _, err := accounts.LoadAntigravityQuota(dir); err != nil {
 			return accountQuotaSelection{}, false
 		}
+	case "cursor":
+		if _, err := accounts.LoadGrokQuota(dir); err != nil {
+			return accountQuotaSelection{}, false
+		}
 	default:
 		if _, err := accounts.LoadQuota(dir); err != nil {
 			return accountQuotaSelection{}, false
@@ -138,6 +142,10 @@ func (c *panelChanges) prepareAccountQuota(session, id string) panelChangeReply 
 		title, confirm = "Retrieve Antigravity usage for "+s.Entry.Label+"?", "Retrieve usage"
 		lines = []dockText{txt("Retrieves Antigravity /usage through the selected agy CLI in read-only plan mode. This is a model-free slash command: no ordinary turn is started and no login is started."), txt("Provider freshness is unknown: retrieval may return cached usage. Retrieval time is not the provider's observation time. Route observations remain separate.")}
 	}
+	if s.Entry.Provider == "cursor" {
+		title, confirm = "Retrieve Grok Build usage for "+s.Entry.Label+"?", "Retrieve usage"
+		lines = []dockText{txt("Runs grok usage --json with the grok program on this device's PATH, exactly as Grok decides to answer it. Looptender starts no background service, changes no Grok setting and reads no Grok login file. No model request and no login is started."), txt("Grok answers on its background-service route only on some installs; elsewhere it gives no reading and nothing is shown. Provider freshness is unknown, and which Grok login answered is not verified.")}
+	}
 	return panelChangeReply{Preview: &panelPreview{Action: panelAccountQuotaAction, Key: id, Title: title, Confirm: confirm, Form: value, ExpiresAt: expires,
 		Lines: lines,
 		Lost:  "The quota refresh reply was lost. Read the cached state before trying again; nothing is retried automatically.", Refused: "The quota request was refused before it ran. Nothing was refreshed."}}
@@ -168,7 +176,7 @@ func (c *panelChanges) executeAccountQuota(id string, quota *accountQuotaSelecti
 		}
 	} else if v.FailedRefreshAt != nil {
 		result.Text = "Quota refresh unavailable. Any earlier reading retains its original timestamp."
-	} else if quota.Entry.Provider == "claude-code" || quota.Entry.Provider == "antigravity" {
+	} else if quota.Entry.Provider == "claude-code" || quota.Entry.Provider == "antigravity" || quota.Entry.Provider == "cursor" {
 		result.Text = "Usage retrieved for this selected context. Provider freshness remains unknown; the reply may contain cached or seeded usage."
 	}
 	return panelChangeReply{Result: &result}

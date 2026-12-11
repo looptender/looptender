@@ -160,10 +160,46 @@ warning.
 Claude Code and Codex have status checks for their selected executable.
 Grok Build, BB and other providers may be selected as externally_managed entries,
 without CLI, account-directory or working-directory flags. `externally_managed`
-is the only selection they accept, and `add` and `update` choose it when
-`--selection` is left out; any other selection is refused with a message naming
-the flag. BB and other cards say external or unsupported; use their own
-controls. This is not generic API authentication.
+is the only selection BB and other providers accept, and `add` and `update`
+choose it when `--selection` is left out; any other selection is refused with a
+message naming the flag. BB and other cards say external or unsupported; use
+their own controls. This is not generic API authentication.
+
+**A second Grok Build login (unreleased).** Grok Build keeps each login in its
+own `GROK_HOME`. Sign in with Grok Build's own login command in a new folder
+(`GROK_HOME=FOLDER grok login`), then add that folder:
+
+    looptender accounts add --label "example-grok-b" --provider cursor \
+      --selection explicit_directory --account-dir FOLDER
+
+The entry takes no `--cli` or `--workdir`. A route that runs with
+`cursor.transport: acp` and `env: {GROK_HOME: FOLDER}` is bound to it. `accounts
+check` on such an entry records not checked and runs nothing: Grok Build has no
+status command for a home, and looptender never reads the stored login. The
+[grok probe](cursor.md#the-acp-transport) completes the `initialize` handshake
+there without a model request or sign-in. looptender records the `GROK_HOME`
+each conversation was started under and never resumes it under another, so
+moving to another login always starts a new conversation, and changing a
+route's `GROK_HOME` holds the loop until a person resets its session.
+
+**Catalog schema 3 (unreleased).** Adding the first Grok Build account
+directory promotes the private `accounts.json` to schema 3, and it stays at 3
+even if that entry is removed later. Only such an entry promotes it: a
+catalog without one keeps its schema, and reading a catalog never rewrites it.
+A build from before this change refuses a schema-3 catalog as a whole, so
+every account command and the panel's Accounts view fail under it, including
+`accounts remove`. That makes adding a Grok Build account directory one-way
+for older builds:
+
+- **Before adding one,** stop every older reader that shares the catalog,
+  including a running panel and daemon, keep a private copy of `accounts.json`
+  outside the checkout, upgrade them all, and restart them on the new binary.
+- **To roll back,** stop the new readers and writers, restore that copy, and
+  restart the older binaries. Anything recorded after the copy is lost. Do not
+  relabel a schema-3 file or delete the entry by hand to make an older build
+  accept it.
+
+No migration or rollback has been run for this change.
 
 **Grok Build (unreleased).** `accounts check` on a Grok Build entry finds `agent` on
 the PATH of the environment the check runs in, runs `agent --version` and
@@ -419,7 +455,11 @@ Studio's Accounts page lets a session at its limit continue on the next one
 with room. The first time it is turned on, the same reviewed step installs the
 router's background service (two launchd jobs on macOS, two systemd user
 services on Linux) and then points `~/.claude/settings.json` at it; no
-terminal is needed. Only a person can turn it on, from Studio opened outside
+terminal is needed. If this computer's default Claude Code login is not an
+account yet, and it would be the first or second subscription, the same dialog
+asks for a name and adds it first, reading no credential. It refuses, naming
+the setting, when a setting or variable such as `apiKeyHelper` or
+`CLAUDE_CODE_OAUTH_TOKEN` can choose that login. Only a person can turn it on, from Studio opened outside
 BB. Turning it off leaves the service installed and idle. See
 [turning it on](design/router.md#turning-it-on-as-built).
 
@@ -471,19 +511,64 @@ says what it shows, with how old it is:
 - **It is as old as it says.** BB applies the directory to each agent process when it
   starts, so what one process saw says nothing about a later one. Two sources, and both
   carry their age on every surface:
-  - `looptender route-account note -c CONFIG`, run in a BB Claude thread, records what
-    that thread runs with at that turn. This is the better source.
-  - A supervisor started from a BB Claude thread records the directory it was started
+  - `looptender route-account note -c CONFIG`, run in the loop's own BB Claude thread,
+    records what that thread runs with at that turn. This is the better source.
+  - A supervisor started from the loop's own BB Claude thread records the directory it was started
     with, **dated at the supervisor's start**. A process's environment does not change
     after it starts, so later checks do not make it newer: "seen 9 h ago, in the
     environment a supervisor was started with" means exactly that. It never replaces a
     newer observation.
+
+  Both record only when `BB_THREAD_ID` is the thread the loop's configuration names. A
+  supervisor or command run from another thread (a coordinator starting a lane's
+  supervisor, for example) records nothing: that thread's project can give BB another
+  directory.
+- **No `CLAUDE_CONFIG_DIR` is the default login; any value is a directory.** A BB
+  Claude thread with no directory in its environment is on Claude Code's default login.
+  Both sources record that the variable was unset (no directory is stored), and it
+  matches only the catalog's `inherited` Claude Code entry. A thread with
+  `CLAUDE_CONFIG_DIR` set to any value, `~/.claude` included, is recorded as that
+  directory and matches only an `explicit_directory` entry naming it: Claude Code keeps
+  the login of a named directory under a different key from the default login's, even
+  when the directory is `~/.claude`. Matching uses the router's own rule for that key
+  (`ClaudeKeychainService` with `ClaudeSelectedDirectory`), not a copy. With no matching
+  entry it reads as no saved account, and the suggested command adds one with
+  `--selection inherited` or `--selection explicit_directory`.
+  A supervisor run as a service has BB's thread variables cleared, so it records
+  nothing; `route-account note` from the thread does.
+- **Anything else that can choose the login records nothing.** A directory says which
+  login Claude Code uses only when nothing else chooses one, so the check fails closed,
+  by parts of names rather than a fixed list. For Claude Code, any `ANTHROPIC_*`
+  variable (except the model names) and `AWS_BEARER_TOKEN_BEDROCK` reads as a choice, and
+  so does any `CLAUDE_*` or `CLAUDE_CODE_*` variable whose name after the prefix
+  contains `OAUTH`, `API_KEY`, `KEY`, `TOKEN`, `AUTH`, `CREDENTIAL`, `ACCOUNT`,
+  `SECURE`, `LOGIN`, `PROFILE`, `BEDROCK`, `VERTEX`, `FOUNDRY` or `CONFIG`, or starts
+  with `USE_`. `CLAUDE_CONFIG_DIR` itself is the directory, and
+  `CLAUDE_CODE_MESSAGING_TOKEN`, which a Claude Code session's harness sets for its own
+  messages, is not a login. For Codex, any `OPENAI_*` or `CODEX_*` variable other than
+  `CODEX_HOME` and the sandbox markers reads as a choice. Claude Code's settings files
+  are read too, for key names only: `settings.json` and `settings.local.json` in the
+  directory in use and in the thread's working directory and each folder above it
+  (under `.claude`), and the managed settings file. A top-level key whose name contains
+  `auth`, `key`, `token`, `login`, `credential`, `helper`, `provider`, `account`,
+  `profile` or `base_url` (except `includeCoAuthoredBy`, a commit setting), an `env` key
+  that reads as a choice or `CLAUDE_CONFIG_DIR`, or a file that cannot be read, records
+  nothing (a settings path that is not a regular file, or a link to one, counts as
+  unreadable and is never opened, so a pipe or device there cannot stall a check), and `route-account note` names what it found. Values are never read or
+  shown.
+
+  When a record is read, the settings of the account it matches are checked again
+  (Claude Code's `settings.json` in that account's directory and the managed file;
+  Codex's `config.toml` in its directory and the system files
+  `/etc/codex/managed_config.toml` and `/etc/codex/requirements.toml`, by the same key
+  names), so a setting added since the record makes the loop "unknown". The project's
+  own settings are checked only when the record is made. Claude Code's macOS
+  managed-preferences profile is not read, so a login chosen there is not seen.
 - **Only from that provider's own thread.** An observation is recorded only where the
   environment is a BB thread (`BB_THREAD_ID`) running Claude Code (`CLAUDECODE`).
-  Nothing is inferred for another provider from it, and an unset variable is not read as
-  "the default login": it records nothing. **Codex routes are not observed yet** (no
-  marker has been verified on a Codex thread) and keep reading "Unassigned". A
-  supervisor run as a service records nothing either.
+  Nothing is inferred for another provider from it. **Codex threads record nothing** (no
+  marker has been verified on a Codex thread); they are placed only from BB's own
+  settings, below. A supervisor run as a service records nothing either.
 - **A directory cannot be passed in.** The command takes no directory and no provider:
   it records only what the calling thread's own environment shows.
 - **It is only what a local process reported.** Looptender cannot check that the process
@@ -492,9 +577,100 @@ says what it shows, with how old it is:
   decides on it. It is also one thread's report, or one supervisor's start, not a
   statement about every thread BB runs: a session that began before BB was given another
   directory still reports the old one.
-- **On Claude's default login there is nothing to observe.** When BB gives its Claude
-  threads no directory, the command records nothing and says so, and the loop keeps
-  reading "unknown".
+- **BB's own settings, when Studio or `accounts use` asks.** A BB thread whose route
+  states no account is checked against BB's settings. Only `accounts use` and Studio's
+  Accounts page (the panel server Studio starts) ask BB; checks, `status`, `panel list`,
+  control reviews, the remote view and `--offline` never do, and show only recorded
+  observations. `accounts use` and Studio's Accounts page place loops with the same
+  function, from the same registry, records and settings, so they show the same
+  placement; the only difference is that Studio never waits for BB (below).
+  - **Finding bb.** Studio's panel runs with the system's PATH, where a bare `bb` (a
+    Node script on macOS) usually cannot be found or run. When the configured `bb` is a
+    bare name that is not on the caller's PATH, the read uses the program a loop's
+    supervisor last ran and the PATH it ran it with (`bb-program.json`, below), then the
+    path the supervisor recorded in `state.json` (`bbPath`) on its own. Either program
+    must have the configured name and still be an executable regular file owned by you
+    or root and not writable by everyone. `bb-program.json` must be a private regular
+    file of yours (not a link); otherwise it is ignored. From its PATH only folders that
+    exist, are named by a clean absolute path, are owned by you or root and that no
+    group or other user can write are kept, so `bb`'s `#!/usr/bin/env node` can only
+    find `node` in such a folder. A Homebrew folder writable by the `admin` group is
+    left out this way. With none of these, the read fails and the loops read
+    "unknown". Every loop with the same bare name uses the same program.
+  - **Settings that choose a login make the account unknown.** When BB's machine
+    variables (`bb machine env list`, for every project or for the thread's project)
+    name any variable from the login-related families above, the loop reads "unknown",
+    even with a record: a recorded directory does not win over a setting that chooses
+    the login another way. BB shows names, not values. The project folder BB gives the
+    thread (`bb thread list`, one call for every thread), and each folder above it, are read the same way: Claude
+    Code's `.claude/settings.json` and `settings.local.json` and Codex's
+    `.codex/config.toml`, by key names only and by the same rule as above: a key or
+    table name containing `auth`, `key`, `token`, `login`, `credential`, `helper`,
+    `provider`, `account`, `profile` or `base_url` (outside `mcp_servers`, which starts
+    tools, not Codex's login). So are the account's own settings: `settings.json` in its
+    Claude Code directory and the managed settings file, or `config.toml` in its Codex
+    directory and Codex's managed and requirements files under `/etc/codex`. Any of
+    these, or a file that cannot be read, reads "unknown".
+  - **A record that disagrees with BB's settings is unknown.** A record of the default
+    login while BB's settings now name `CLAUDE_CONFIG_DIR` (or `CODEX_HOME`), or a
+    record of a named directory while they name none, reads "unknown": BB's threads
+    may have moved since the record. A record that agrees with them stands.
+  - **Settings that cannot be read make the account unknown.** A failed `bb` command,
+    more than one machine, a thread on another machine, a plugin that can add
+    variables of its own or cannot be read, or no reading yet all read "unknown".
+  - **With no record, the default login.** A loop with no record for its provider (a
+    Codex thread, or a Claude thread nothing has been noted from) is placed on the
+    default login, `~/.claude` or `~/.codex`, only when the settings were read and name
+    none of the variables above, nor `CLAUDE_CONFIG_DIR` or `CODEX_HOME`.
+
+  A plugin adds a provider variable from its code (`experimental_contributeEnv`), not
+  from its manifest, so looptender reads each enabled plugin's JavaScript and
+  TypeScript files for that call, leaving out type declarations (`.d.ts`), `.git` and
+  the plugin SDK (any `node_modules/@get-bb` folder, so a plugin that kept its own code
+  there would not be found). A link directly inside a `node_modules/.bin` folder (a
+  package's command shim, such as `tsc` or `esbuild`) is skipped: not followed, not
+  read and not a failure. Any other linked file or folder in a plugin counts as
+  unreadable.
+  A plugin with more than 5,000 such files, a file over 16 MB or more than 256 MB of them
+  in all reads as unknown. Each plugin's folder is read at most once every ten minutes,
+  and the result is reused in between, whether it found the call, found nothing, or could
+  not finish (over a cap, a link, a read error); a read cut short by a cancelled request
+  is not kept. The list of enabled plugins is read every time.
+
+  The account is then the one catalog entry of that provider on the default login, by
+  the same rule as a record of an unset directory: for Claude Code only an `inherited`
+  entry (an `explicit_directory` entry naming `~/.claude` is a different login); for
+  Codex an `inherited` entry or one naming `~/.codex`, since Codex keeps its login in
+  the directory. Two such entries read "ambiguous" and none reads as no saved account. In `accounts use` the loop is
+  `observed` with `observedSource` `bb_environment` ("from BB's settings" in text), dated
+  when the settings were read. `accounts use` waits for the read. Studio's Accounts page
+  never waits: it uses the last read, at most three minutes old, and starts a new one in
+  the background when the last is more than two minutes old, so the first view after a
+  start, or after a quiet spell, reads "unknown". Settings changed in BB since the last
+  read are not seen until the next one.
+
+  One read asks BB for the machine (`bb machine list`), then its variables and its
+  plugins at the same time (`bb machine env list` and `bb plugin list`, with the plugin
+  read above), then every thread at once (`bb thread list --thread …`, at most 200 per
+  call), then each project's variables once, at most four projects at a time. A thread
+  BB does not list, or lists twice, reads "unknown". The machine and folder of each
+  thread come from the `environmentHostId` and `environmentPath` fields of that list,
+  which `bb thread list --help` does not document (bb 0.51.0 returns them); a `bb` that
+  leaves them out makes every thread read "unknown", never a placement. `accounts use` reads plugins every
+  time it runs, since each run is a new process; the ten-minute reuse applies within
+  Studio's panel.
+
+  Gaps remain. The environment BB itself was started from cannot be read, so a login
+  variable set in the shell that started BB is not seen and the placement can be wrong.
+  BB shows variable names, not values, so a `CLAUDE_CONFIG_DIR` (or `CODEX_HOME`) that
+  BB's settings still name but now point somewhere else is not seen: the record stands
+  until the thread notes again, and the line's age says how old it is. Variables set
+  with `bb-app env set`, and a login chosen in Claude Code's macOS managed-preferences
+  profile, are not read either.
+  A plugin that adds variables through a helper of another name, or from code outside
+  its folder, is not found. A supervisor started from another thread records nothing for
+  the loop (above), so such a loop depends on its own thread's note or on these
+  settings.
 - **What is kept.** `route-account.json` in the loop's state directory: the provider, a
   digest of the directory under a random key kept in the same file, the time and the
   source. The path is not stored in plain text, and none appears in status, the panel or
@@ -529,6 +705,47 @@ says what it shows, with how old it is:
   loop's current route, not always its first one.
 - **What it does not do.** Nothing decides on it, nothing is switched, and no provider is
   contacted. Looptender has no control over which directory BB uses.
+
+### In use and next, on Studio's Accounts page
+
+Studio shows, per provider, the account in use and the next one at a limit, and marks
+those two rows. Both come from structured state only:
+
+- **In use.** Every account a loop is placed on by a stated route account or an
+  observation above, including BB's own settings for a BB thread with no record: the
+  same placement `accounts use` gives. With subscription switching on and the router answering, also the
+  Claude Code subscription the router last answered on, if within the last hour, named
+  "(router)" beside the loops' accounts. The router's answer can be for any session in
+  the directories it covers, including one that is not a loop, so it never hides or
+  replaces a loop's account, and an account in use is never "next". With neither,
+  "unknown". Each account placed by an observation shows its age ("seen 3 h ago", the
+  oldest when several loops are on it), and the router's answer shows when it was
+  given ("answered 5 min ago"); a stated account shows none.
+- **Next.** Where work goes when the account in use is full, by the router's own rules:
+  an account is full from 98% used in any window and avoided from 90%, the same
+  thresholds the router uses (one function in `internal/router/route` serves both).
+  - **With switching on and the router answering,** next is the router's own answer: the
+    account the router would place new work on if the one it last answered on were full,
+    from its own readings, holds and balancing, among Claude Code subscriptions only
+    (`router status --json` reports it as `next`, with each subscription's `room`).
+    Accounts it passes over are named: used up, paused (held after a limit, turned off,
+    or waiting for a person), nearly full, or "login held". The
+    router's own login state counts too, as when it places work: a subscription whose
+    login it holds (unreadable, denied, expired, waiting for a person) is passed over
+    and named "login held" whatever its room reads (`loginHeld` in `router status
+    --json`), and one whose login it has not read yet makes next "unknown", because the router
+    cannot say whether it could use it (`nextState` `unknown` in `router status
+    --json`). An older router that reports no next, an answer that depends on the model
+    (a model-only window past 90%), or a next that is an account a loop is on also reads
+    "unknown".
+  - **Otherwise** (Codex, Antigravity, or Claude Code with switching off), the line says
+    "Next in order: …": the first account of that provider in the person's order, other than
+    the ones in use, whose fresh reading is under 90% in every window; failing that, the
+    first under 98%, marked "nearly full". Used-up accounts are passed over and named
+    ("Next: Claude 2, after used-up Example C"); they keep their place in the order and
+    come back when they reset. An account without a fresh reading before the answer, or a
+    model-only window past 90%, makes next "unknown"; no account with room is "none". The
+    order is never changed.
 
 ## Say which account a route uses
 
@@ -577,8 +794,11 @@ recorded. Nothing refuses to run because a route has no `account`.
 - The ID must be in the catalog, the entry must be for the route's provider
   (an `other` entry stands for any provider the catalog has no word for, such
   as a defined agent), and when both the route and the entry name an account
-  or config directory (`CLAUDE_CONFIG_DIR` or `CODEX_HOME` in the route's
-  environment, and the entry's directory) they must be the same directory.
+  or config directory (`CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `GROK_HOME` in the
+  route's environment, and the entry's directory) they must be the same
+  directory, compared after resolving the route's symbolic links. A Grok Build
+  route whose entry names a login folder must set `GROK_HOME`, because without
+  it Grok Build uses its default login.
   For a headless or command route a mismatch is a configuration error:
   `validate` exits 1 and `doctor` reports `agent.<route>.account` as an error.
 - A BB thread route's statement is accepted as given, because BB has no
@@ -882,7 +1102,8 @@ The protocol follows [official app-server authentication documentation](https://
 The plan allowlist follows Codex CLI 0.163.0's generated `GetAccountResponse`
 `PlanType` enum, excluding `unknown`; future values stay unavailable until reviewed.
 No shared adapter/package boundary changes. Panel refresh remains snapshot-only.
-The updated reader accepts private catalog schemas 1 and 2. Schema 1 remains
+The reader accepts private catalog schemas 1, 2 and 3 (schema 3 is described in
+"Catalog schema 3" under [Select an existing context](#select-an-existing-context)). Schema 1 remains
 unchanged for legacy-compatible writes: no-op updates, Claude-only checks and
 observations with no plan omit absent `planObservedAt` and `planReason` fields.
 Reading a catalog never upgrades or rewrites it.
@@ -891,8 +1112,8 @@ A write that records either new field or a newly recognized plan tier promotes
 the entire catalog to schema 2. This includes a Codex `pro` timestamp even though
 old readers recognize the word `pro`, and a failed or no-plan Codex read that
 records only `planReason`. Schema 2 stays at version 2 if evidence is later
-cleared. Schema 1 containing new metadata or tiers, unsupported future schemas,
-and malformed catalogs are refused without rewriting them. The CLI/panel JSON
+cleared. Schema 1 containing new metadata or tiers, a schema below 3 containing a Grok
+Build login folder, unsupported future schemas, and malformed catalogs are refused without rewriting them. The CLI/panel JSON
 projection retains its existing schema; this version change concerns private
 `accounts.json` storage only.
 
@@ -1396,8 +1617,11 @@ This removes the entry from the catalog and nothing else.
   then reports the route that names a missing account.
 - It does not sign the login out and does not delete its directory. For a
   directory of its own it prints the provider's sign-out command, for you to
-  run. For this computer's own login (an `inherited` entry) it prints none,
-  because that would sign out every session using it, and says so.
+  run. For a Grok Build directory it knows no sign-out command: it says the
+  login stays signed in under that `GROK_HOME` and leaves signing out to
+  Grok Build's own tool. For this computer's own login (an `inherited` entry)
+  it prints none, because that would sign out every session using it, and
+  says so.
 
 `looptender accounts list` shows each entry with its provider, label and the
 last reported login state; `accounts check` refreshes that state and `accounts
@@ -1589,7 +1813,7 @@ terminal instead of a review.
 | Codex | `codex app-server` `account/rateLimits/read`, model-free, every platform | On once a sign-in check says **Signed in** |
 | Claude Code | isolated native usage exchange, model-free, macOS arm64 only | On once **Signed in** on macOS arm64; elsewhere not read, labelled "Not read · only a paid probe here": the only reading there is a fallback or timing probe, a small paid request, never made by this |
 | Antigravity | read-only `agy --print /usage --mode plan`, model-free, after `--version` and `--help` pre-flight | On once bound and verified |
-| Grok Build (formerly Cursor) | none: the CLI exposes no structured usage or quota reading, free or paid ([what it exposes](cursor.md#what-the-inspected-cli-exposes)) | Never; labelled "No usage reading · provider has none", with no switch offered |
+| Grok Build (formerly Cursor) | `grok usage --json` with the `grok` on PATH, after a `--version` check, run as the CLI decides; a reading only where Grok answers on its background-service route ([what it returns](cursor.md#grok-usage-reader)) | On once bound and `grok` is found; the `agent` sign-in check does not gate it. Where Grok answers on its shell route there is no reading: labelled "No usage reading on this install · checked daily" |
 | BB, other | none | Never; labelled the same way |
 
 A missing or stale reading stays unknown, with its reason and the age of what was saved;
@@ -1605,7 +1829,8 @@ jitter so accounts do not start together. An account in use is read about every
 5 minutes, plus up to a minute of jitter: in use means a running loop uses it (a
 registered loop that is enabled and not paused, stopped, held, completed or archived,
 whose route names that account or was last observed on it, including other entries
-signed in to the same login). Which accounts are in use is worked out again at most
+signed in to the same login), or the [account router](design/router.md) answered a
+request on it in the last 10 minutes. Which accounts are in use is worked out again at most
 once a minute by the process that reads. An account that becomes in use is read within
 5 minutes of its last read; one that stops being in use has one more read at the
 5-minute spacing and then returns to 15. A failed read keeps the backoff below whether
@@ -1626,6 +1851,9 @@ when the selection or its program changes, or after any usage read for that acco
 that works: a read a person starts from the panel, Studio or `looptender accounts usage --id`
 clears the stop at once, so the card never says updates stopped next to a reading
 seconds old.
+Grok Build's shell-route refusal is its own case: it stops default reads at once, shows
+no number, and is checked again once a day, or at once when the `grok` program changes;
+a read a person turned on also waits a day after it.
 After a failure that waiting can change (a timeout, a status the provider did not give,
 a reply the reader did not understand, too many failures in a row), they also start
 again on their own: six hours after the
@@ -1641,6 +1869,30 @@ empty reset time once its window is untouched did this), and after looptender is
 the next read must be allowed to show it works. Provider text is discarded by the readers, so a provider's refusal cannot be
 told from another failed status read; that is why the rule is a budget, and why no
 failure of any kind is retried without a bound.
+
+**Readings from the account router.** While the account router is on, it sees the
+rate-limit headers on every Claude answer it passes on (`anthropic-ratelimit-unified-5h-*`
+and `-7d-*`). It keeps the latest per subscription in memory and gives it, with the
+time of the answer, in its local status. The panel or dock asks the router for that
+status at most every 15 seconds, with a half-second limit, and only when the router is
+turned on. Each window keeps the time of the answer that carried it: an answer without a
+window's header leaves that window at its earlier time. A header window is used only when
+it is newer than the last usage read; when at least one is, the Accounts card shows those
+windows in place of the usage read: source `router:response_headers`, labelled "From a
+live response … via the account router". Its observation time is that of the oldest
+window shown, never the newest answer's ("fresh" for 30 minutes, then "stale"). A header
+window older than the usage read never replaces it, as in the router's own routing. The headers
+carry only the 5-hour and 7-day windows, so while a header reading is shown, other
+windows from the last usage read (for example a model-specific 7-day window) are not
+shown, and the reading is marked partial. A usage read that is newer again takes
+its place back. A header reading is used only when the last usage read has not refused (it was never
+read, or the last read timed out, was cancelled or got no status); a refused read
+(`unverified_cli`, `isolation_unavailable`, `quota_unavailable`, an unknown bucket or reply)
+stays on the card with its reason. It is never used for an account whose selection needs
+review or whose context changed, never for a provider other than Claude Code, and never
+saved: it is gone when the router stops. Nothing is read with a token for this. The
+headers come from answers the person's own sessions asked for. The macOS menu keeps
+showing the last usage read, because its build accepts only the usage readers' sources.
 
 **Who runs it, and when it stops.** The same owners as below: the macOS menu's leased
 child, and a non-offline panel or dock process. Nothing is installed or left running for

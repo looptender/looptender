@@ -89,6 +89,14 @@ var accountCursorLookPath = func(env []string) (string, error) {
 }
 
 func accountCursorLookPathForOS(env []string, windows bool) (string, error) {
+	names := []string{"agent"}
+	if windows {
+		names = []string{"agent.exe", "agent.cmd"}
+	}
+	return accountLookPathForOS(env, windows, names)
+}
+
+func accountLookPathForOS(env []string, windows bool, names []string) (string, error) {
 	path := ""
 	for _, pair := range env {
 		name, value, ok := strings.Cut(pair, "=")
@@ -98,10 +106,6 @@ func accountCursorLookPathForOS(env []string, windows bool) (string, error) {
 		if name == "PATH" || (windows && strings.EqualFold(name, "PATH")) {
 			path = value
 		}
-	}
-	names := []string{"agent"}
-	if windows {
-		names = []string{"agent.exe", "agent.cmd"}
 	}
 	for _, dir := range filepath.SplitList(path) {
 		if dir == "" || !filepath.IsAbs(dir) {

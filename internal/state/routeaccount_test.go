@@ -145,7 +145,8 @@ func TestRouteAccountRecordRefusesWhatItDoesNotUnderstand(t *testing.T) {
 		"a passed-in dir":  one(`"selection":"explicit_directory","directoryDigest":"` + digest + `","observedAt":"2030-01-01T00:00:00Z","source":"plugin"`),
 		"no time":          one(`"selection":"explicit_directory","directoryDigest":"` + digest + `","source":"thread_command"`),
 		"explicit, no dir": one(`"selection":"explicit_directory","observedAt":"2030-01-01T00:00:00Z","source":"thread_command"`),
-		"a default login":  one(`"selection":"inherited","observedAt":"2030-01-01T00:00:00Z","source":"thread_command"`),
+		"unset, a dir":     one(`"selection":"inherited","directoryDigest":"` + digest + `","observedAt":"2030-01-01T00:00:00Z","source":"thread_command"`),
+		"other selection":  one(`"selection":"guess","observedAt":"2030-01-01T00:00:00Z","source":"thread_command"`),
 		"provider twice":   `{"schemaVersion":1,"key":"` + key + `","observations":[{"provider":"claude-code",` + good + `},{"provider":"claude-code",` + good + `}]}`,
 	} {
 		dir := t.TempDir()
@@ -155,5 +156,31 @@ func TestRouteAccountRecordRefusesWhatItDoesNotUnderstand(t *testing.T) {
 		if rec, err := LoadRouteAccount(dir); err == nil || rec != nil {
 			t.Fatalf("%s: read as %+v", name, rec)
 		}
+	}
+}
+
+func TestRouteAccountRecordKeepsAnUnsetDirectoryApartFromTheDefault(t *testing.T) {
+	stateDir := t.TempDir()
+	home := t.TempDir()
+	at := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	if ok, err := NoteRouteAccountUnset(stateDir, "claude-code", RouteAccountFromThread, at, at); !ok || err != nil {
+		t.Fatalf("unset not recorded: %v %v", ok, err)
+	}
+	rec, err := LoadRouteAccount(stateDir)
+	if err != nil || rec == nil {
+		t.Fatalf("%+v %v", rec, err)
+	}
+	o, _ := rec.For("claude-code")
+	if o.Selection != RouteAccountInherited || o.DirectoryDigest != "" {
+		t.Fatalf("unset recorded as %+v", o)
+	}
+	set := at.Add(time.Minute)
+	if ok, err := NoteRouteAccount(stateDir, "claude-code", filepath.Join(home, ".claude"), RouteAccountFromThread, set, set); !ok || err != nil {
+		t.Fatalf("set not recorded: %v %v", ok, err)
+	}
+	rec, _ = LoadRouteAccount(stateDir)
+	o, _ = rec.For("claude-code")
+	if o.Selection != RouteAccountExplicit || o.DirectoryDigest == "" {
+		t.Fatalf("a directory set to the default recorded as %+v", o)
 	}
 }

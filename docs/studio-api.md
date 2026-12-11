@@ -182,6 +182,12 @@ scoped to `/s/<segment>/`, obtained once from the one-time opening address.
 Rules:
 
 - `name` is the loop's one display name, the same on every surface.
+- `internalName` is the loop's own name, the one the CLI takes; `project` is
+  the project its first repository names, when known, and is withheld like
+  `repository` while identifiers are off; `nameSource` says where
+  `name` came from (`slug` when it is only the internal name). Studio builds a
+  `Project · Role` title from these and shows `internalName` only in a loop's
+  detail.
 - Missing evidence is never a zero: `sends` is absent when the loop has no
   send bound or it could not be read; `usedPercent` is absent without a
   reading; `lanes.availability` is `available`, `partial`, `stale`,
@@ -237,10 +243,22 @@ Rules:
   `exhausted`, `stable`, `not_enough_readings` or `unavailable`; with
   `projected`, `percentPerHour` is the rate from recent readings, `exhaustsAt`
   when the window runs out at that rate, and `beforeReset` whether that comes
-  before `resetsAt`. When an account reports duplicate window names (such as
-  Antigravity's per-model buckets), Studio selects the most constrained active
-  window per kind (preferring non-ended windows, higher `usedPercent`, and
-  earlier `resetsAt`) and labels up to two buckets `primary` and `secondary`.
+  before `resetsAt`. A window's `name` says what it is, in title case:
+  `5h`, `Week`, `Month`, or a model family and kind such as `Gemini 5h`,
+  `Other week` (Antigravity's third-party models) or `Opus week`. A provider's
+  own name is used, title-cased, only for a window that is none of these.
+  Names come from the provider's bucket when it has one (Claude Code,
+  Antigravity), else from the window's kind or duration. Codex reports no
+  model family, so its windows are named by duration only. A Codex window
+  read without a duration keeps Codex's own name, `Primary` or `Secondary`:
+  Codex does not say which of the two is shorter, so Looptender does not
+  guess. Windows that get the same name are merged, keeping the most
+  constrained (preferring non-ended windows, higher `usedPercent`, then
+  earlier `resetsAt`); for Codex this merges the 5h, or the weekly, windows
+  of several limit buckets into one. Windows are listed tightest first, by
+  the same order. Ask's weekly room counts only windows of kind `weekly`
+  that are not a per-model week (`Opus week`, `Sonnet week`, `Apps week`,
+  `Other week`), as before these names.
   `loops` names the loops that use the account and `warning` is set when
   several share a window that is running out. A loop names its `account`
   (absent when unknown; when an active, non-archived loop has no explicit
@@ -427,7 +445,15 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   subscription switching at a limit: `on`, `available` (a router service is
   recorded), `text` (what it covers and its order, what is missing to turn it
   on, or that turning it on also installs or repairs the router service) and `problems` (subscriptions the router cannot read,
-  or a router that is not answering).
+  or a router that is not answering). `accounts.providers` has one entry per
+  provider: `inUse` (account ids, empty when unknown), `inUseBasis`
+  (`router`, `loops`, `loops_and_router` or `unknown`), `servedByRouter` (the router's
+  last answer, one of `inUse`), `next` and `nextState` (`account`, `none`
+  or `unknown`), `nextBasis` (`router` for the router's own answer, `order` for the
+  first account with room in the person's order), `skipped` (used-up account ids passed over, still in their
+  place) and `text` (with the age of each observation and of the router's answer). An account in use or next carries `use` (`in_use` or
+  `next`); the order of `items` is the person's and never changes for it. See
+  [in use and next](accounts.md#in-use-and-next-on-studios-accounts-page).
 - **`POST api/v2/accounts/prepare` and `confirm`:**
   - `{"action": "set_subscription_switching", "enabled": true|false}` —
     person-only. `prepare` is refused when the core runs inside a BB thread or
@@ -446,6 +472,25 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     the catalog. A setup that fails or does not answer is taken down again, and
     a failed repair puts the previous service back. It never touches a running
     session.
+    When this computer's default Claude Code login is not an account and
+    adding it would make at least two subscriptions, `prepare` returns
+    `result.outcome` `needs_default_login` instead of `refused`, before it
+    counts subscriptions. When that login is an account but not in the
+    router's set, and adding it would make at least two in the set, it returns
+    `needs_router_set`. Neither text names a terminal command.
+  - `{"action": "add_default_login", "label": "<name>"}` and
+    `{"action": "add_to_router_set"}`: person-only, with the same refusals as
+    turning switching on. `add_default_login` adds a Claude Code entry with
+    selection `inherited` under that name, reading no credential, and adds it
+    to the router's set when the router keeps one. `add_to_router_set` adds
+    the existing default-login account to the set. Each is refused when
+    switching no longer needs it. `add_default_login` returns `name_refused`
+    for a name that is empty, over 120 bytes, padded with spaces or taken,
+    and `refused` (naming the setting or variable, never its value) when a
+    login setting or variable can choose that login. When the entry is added
+    but the router's set cannot be written, `confirm` returns
+    `added_not_in_set`. `label` is accepted only on `add_default_login`
+    `prepare`. Neither turns switching on.
   - `{"action": "set_default_route_order", "enabled": true|false}` — person-only;
     toggles `account-routing.json` and, when enabling, previews and projects the
     current account order onto `routes.yaml` for bound routes.
@@ -810,10 +855,13 @@ the document's JSON.
 `GET api/v2/skills` is the document behind Studio's Skills page: the agent
 skills installed in each harness's skill folder, grouped by name. The panel
 reads them with the [skill inventory](cortex-skills.md) code that `looptender
-cortex skills inventory` uses, over the five user layouts (`~/.claude/skills`,
-`~/.codex/skills`, `~/.gemini/skills`, `~/.gemini/antigravity-cli/skills`,
-`~/.agents/skills`) and the same layouts in up to four projects from the Cortex
-project registry, in slug order.
+cortex skills inventory` uses, over its
+[user and project layouts](cortex-skills.md) (eleven folders in your home, such
+as `~/.claude/skills`, `~/.cursor/skills` and `~/.copilot/skills`, and ten in
+each of up to four projects from the Cortex project registry, in slug order).
+`harness` names the tool that documents each folder: Claude Code, Codex,
+Gemini, Antigravity, Grok Build, Copilot, opencode, or Agents for the shared
+`.agents/skills`.
 
 ```json
 {
@@ -821,17 +869,22 @@ project registry, in slug order.
   "coverage": "complete_selected_scope", "discovery": "not_verified",
   "ownership": "unknown", "comparison": "skill_md_bytes_only",
   "identifiers": false,
-  "roots": [ { "harness": "Claude Code", "scope": "user", "state": "observed" },
+  "roots": [ { "harness": "Claude Code", "scope": "user",
+               "folder": "~/.claude/skills", "state": "observed", "skills": 3,
+               "skipped": [".trash"] },
              { "harness": "Codex", "scope": "project", "project": "example-app",
-               "state": "missing" } ],
+               "folder": "example-app/.codex/skills", "state": "missing",
+               "skills": 0 } ],
   "skills": [
     { "name": "deploy", "nameDeclared": true, "duplicate": true,
       "conflict": true, "broken": 0,
       "installations": [
         { "harness": "Claude Code", "scope": "user", "state": "observed",
+          "folder": "~/.claude/skills", "location": "~/.claude/skills",
           "description": "Ship the example app to staging.",
           "digest": "sha256:3f2a9c0d41be" },
         { "harness": "Agents", "scope": "user", "state": "observed",
+          "folder": "~/.agents/skills", "location": "~/.agents/skills",
           "description": "Ship the example app to staging.",
           "digest": "sha256:91c4e07a2d55" } ] }
   ],
@@ -857,7 +910,25 @@ Rules:
   `linkTarget` are sent only for `?identifiers=1`, the same rule as lane
   titles and the panel's data; Studio asks for them once it can show
   identifiers (roadmap S6). Without them, `harness`, `scope` and `project`
-  say where a skill lives.
+  say where a skill lives, and `folder` names the skills folder the way a
+  person knows it: `~/` plus the harness folder for your own skills
+  (`~/.claude/skills`), or the project name plus the harness folder for a
+  project's (`example-app/.claude/skills`). `folder` is always sent; it shows
+  no more than `harness`, `scope` and `project` already do.
+- **Every folder is accounted for.** Each root carries `skills`, how many
+  skill folders were found in it, so an empty folder (`observed`, `skills: 0`)
+  is told apart from one that does not exist (`missing`) and from one that was
+  not fully read (any other `state`). For a partial read, `stoppedAt` is the
+  folder, relative to the root, where reading stopped. `skipped` lists the
+  folders passed over on purpose (`.trash` and `.staging`, see
+  [the inventory](cortex-skills.md)).
+- **Each copy has its own label.** `location` is `folder` plus the subfolders
+  between it and the skill (`~/.claude/skills/synced/0a1b2c3d…`), and is unique
+  within a group: a path segment longer than 20 characters is cut to its first
+  8 and `…`, and if two labels still match, the later one gets ` (2)`, ` (3)`
+  and so on. `stoppedAt` and `skipped` are shortened the same way.
+- `modifiedAt` is when a readable copy's `SKILL.md` was last modified, as read
+  with its bytes; it is absent for a copy that could not be read.
 - `discovery: not_verified` and `ownership: unknown` hold for every entry:
   being in a folder does not prove a harness loads the skill.
 - Read-only: a `POST` is refused. Nothing here installs, moves, copies, syncs,
@@ -1095,7 +1166,7 @@ refused.
 | Path | What |
 | --- | --- |
 | `GET api/v2/ask` | status: `state`, `route`, `today`, `perDay`, `resetsAt`, questions per account today, whether history is kept |
-| `GET api/v2/ask/settings` | the config (routes, caps, retention), the accounts Ask can answer on with their models and weekly room, and a suggested route |
+| `GET api/v2/ask/settings` | the config (routes, caps, retention), every catalog account with whether Ask can answer on it, its models and weekly room, and a suggested route; `500` with an `error` when the accounts list cannot be read |
 | `POST api/v2/ask/settings` | `{"config": {...}}`; a person changes routes, caps or retention |
 | `POST api/v2/ask` | `{"question": "...", "conversation": "<id>"}` asks; `{"conversation": "<id>", "larger": "<exchange id>"}` reruns an answer on the next route. Returns `202` with `conversation` and `exchange` ids; `409` when Ask is off, `429` when it is answering or at its daily cap |
 | `GET api/v2/ask/<conversation>` | the conversation as stored |
@@ -1165,7 +1236,13 @@ The panel listens on `127.0.0.1` only. Reaching Studio from another device is
 off by default and served separately by `looptender studio remote` over a
 private tailnet with WebAuthn passkeys ([Studio from your phone](studio-remote.md)).
 
-`looptender panel --studio` opens a session that lands on `studio/`.
+`looptender panel` opens a session that lands on `studio/` (and
+`looptender panel --loop NAME` on `studio/?loop=KEY`); the single-use
+opening page in between is what sets the session cookie, as the security
+review requires, and it is not a redirect from the panel root.
+`looptender panel --classic` lands on the classic panel page, and
+`--account` still opens the classic page, where account sign-in lives. The
+`studio` to `studio/` redirect stays only for old links.
 `looptender panel --studio-dir DIR` still serves a directory of static files
 at the same path instead of the embedded Studio, for development and
 fixtures. Anything that can write to that directory runs its script in the

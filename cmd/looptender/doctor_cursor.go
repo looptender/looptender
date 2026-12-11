@@ -55,3 +55,23 @@ func doctorCursorLogin(r *doctorReport, id string, raw []byte, cmdErr error) {
 	}
 	r.add(id, "unavailable", loginUnverified, fix)
 }
+
+const grokACPNotice = "Grok Build (formerly Cursor) runs through ACP (`grok agent --no-leader stdio`) in a separate conversation. Experimental. ACP authenticate is sent only with cursor.authenticate: true, after opening a session reports authentication required. A rate limit (JSON-RPC -32003) is classified with no reset time: it moves to a confirmed fallback, or gets one re-prompt and then holds the loop for a person; a refusal never moves work; every other failure is unknown. Permission requests hold the loop for a person. Quota, reset times and the model catalog are not read."
+
+func doctorGrokACPLogin(r *doctorReport, id string, env map[string]string, optIn bool) {
+	const fix = "Sign in with Grok Build's own login command for this GROK_HOME; doctor never signs in or reads the credential."
+	stored := runner.GrokStoredLogin(env)
+	if !optIn {
+		state := "no stored Grok Build login file was found for this GROK_HOME"
+		if stored {
+			state = "a stored Grok Build login file exists for this GROK_HOME but was not read"
+		}
+		r.add(id, "unavailable", "cursor.authenticate is off, so looptender never sends ACP authenticate: a signed-in login runs turns, and a session whose open is answered with authentication required (-32000) ends as an auth failure. Whether authenticate is safe with a stored grok.com login is unverified; "+state+".", "Set cursor.authenticate: true only after checking by hand that authenticate with this login completes without starting a browser or device sign-in.")
+		return
+	}
+	if stored {
+		r.add(id, "ok", "A stored Grok Build login file exists for this GROK_HOME, so authenticate may be sent once if opening a session reports authentication required. Only its presence was checked: the file was not read, so whether the login is valid, and what authenticate does with a stale one, is unknown.", "")
+		return
+	}
+	r.add(id, "unavailable", "No stored Grok Build login file was found for this GROK_HOME, so a turn whose open is answered with authentication required (-32000) ends as an auth failure without authenticate.", fix)
+}

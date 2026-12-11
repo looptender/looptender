@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -208,7 +209,7 @@ func TestFrontChannelAndRouterTogether(t *testing.T) {
 	const ownLogin, spareLogin = "sk-ant-oat01-own-login", "sk-ant-oat01-spare-login"
 	const ownAccount, spareAccount = "99999999-2222-4333-8444-555555555555", "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
 	up := &standin.Upstream{}
-	up.Script(ownLogin, standin.Step{Status: 429, Header: map[string]string{"Retry-After": "600"}, Body: `{"own":"limit"}`})
+	up.Script(ownLogin, standin.Step{Status: 429, Header: map[string]string{"Retry-After": "600", "Anthropic-Ratelimit-Unified-Status": "rejected"}, Body: `{"own":"limit"}`})
 	var mu sync.Mutex
 	var bodies []string
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -568,10 +569,11 @@ func (h *statusHandler) RetryLogin(sub string) int {
 
 func TestStatus(t *testing.T) {
 	dir := privateDir(t)
-	want := Status{Subscriptions: []SubscriptionStatus{{ID: "spare", Login: "locked", At: time.Date(2030, 1, 7, 12, 0, 0, 0, time.UTC)}}, Clients: 1, Decisions: 3, Routed: 1}
+	at := time.Date(2030, 1, 7, 12, 0, 0, 0, time.UTC)
+	want := Status{Subscriptions: []SubscriptionStatus{{ID: "spare", Login: "locked", At: at, ReadAt: at, ServedAt: at.Add(-time.Minute), Windows: []Window{{Name: "five_hour", UsedPercent: 42.5, ResetsAt: at.Add(time.Hour), At: at}}}}, Clients: 1, Decisions: 3, Routed: 1}
 	serve(t, dir, &statusHandler{st: want})
 	got, err := NewClient(dir).Status(context.Background())
-	if err != nil || len(got.Subscriptions) != 1 || got.Subscriptions[0] != want.Subscriptions[0] || got.Decisions != 3 || got.Routed != 1 || got.Clients != 1 {
+	if err != nil || len(got.Subscriptions) != 1 || !reflect.DeepEqual(got.Subscriptions[0], want.Subscriptions[0]) || got.Decisions != 3 || got.Routed != 1 || got.Clients != 1 {
 		t.Fatalf("Status() = %+v, %v", got, err)
 	}
 

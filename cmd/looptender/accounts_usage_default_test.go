@@ -224,6 +224,15 @@ func startUsageWorker(t *testing.T, dir string, at time.Time) *usageWorkerFixtur
 	return w
 }
 
+func waitUsageDefaultGrant(t *testing.T, dir string) {
+	t.Helper()
+	waitUsage(t, func() bool {
+		p, _ := accounts.LoadUsagePolling(dir)
+		r, _ := accounts.LoadUsageRefresh(dir)
+		return len(p.Entries) == 1 && r.DefaultGrant(p.Entries[0].ID, p.Entries[0].Grant)
+	})
+}
+
 func usageRecords(t *testing.T, dir string) (accounts.UsagePolling, accounts.UsageRefresh) {
 	t.Helper()
 	p, err := accounts.LoadUsagePolling(dir)
@@ -241,7 +250,7 @@ func TestUsageDefaultReadsASignedInAccountWithoutAGrant(t *testing.T) {
 	dir, e := signedInFixture(t, "codex")
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	w := startUsageWorker(t, dir, at)
-	waitUsage(t, func() bool { p, _ := accounts.LoadUsagePolling(dir); return len(p.Entries) == 1 })
+	waitUsageDefaultGrant(t, dir)
 	p, r := usageRecords(t, dir)
 	if !r.DefaultGrant(e.ID, p.Entries[0].Grant) || p.Entries[0].NextAt.Before(at) || p.Entries[0].NextAt.After(at.Add(accountUsageDefaultJitter)) {
 		t.Fatalf("grant %+v %+v", p.Entries, r.Granted)
@@ -386,7 +395,7 @@ func TestUsageDefaultFailuresBackOffStopAndAreNeverZero(t *testing.T) {
 		dir, e := signedInFixture(t, "codex")
 		w := startUsageWorker(t, dir, at)
 		w.fail.Store(true)
-		waitUsage(t, func() bool { p, _ := accounts.LoadUsagePolling(dir); return len(p.Entries) == 1 })
+		waitUsageDefaultGrant(t, dir)
 		for i := 1; i <= accountUsageDefaultStopAfter+4; i++ {
 			w.advance(time.Hour + accountUsageDefaultJitter + time.Second)
 			want := int32(min(i, accountUsageDefaultStopAfter))
@@ -433,7 +442,7 @@ func TestUsageDefaultFailuresBackOffStopAndAreNeverZero(t *testing.T) {
 		dir, e := signedInFixture(t, "codex")
 		w := startUsageWorker(t, dir, at)
 		w.failWith.Store("unsupported")
-		waitUsage(t, func() bool { p, _ := accounts.LoadUsagePolling(dir); return len(p.Entries) == 1 })
+		waitUsageDefaultGrant(t, dir)
 		for range 5 {
 			w.advance(time.Hour + accountUsageDefaultJitter + time.Second)
 		}
@@ -447,7 +456,7 @@ func TestUsageDefaultFailuresBackOffStopAndAreNeverZero(t *testing.T) {
 		dir, e := signedInFixture(t, "codex")
 		w := startUsageWorker(t, dir, at)
 		w.reply.Store(`not a reply the reader understands`)
-		waitUsage(t, func() bool { p, _ := accounts.LoadUsagePolling(dir); return len(p.Entries) == 1 })
+		waitUsageDefaultGrant(t, dir)
 		for i := 1; i <= accountUsageDefaultStopAfter; i++ {
 			w.advance(time.Hour + accountUsageDefaultJitter + time.Second)
 			waitUsage(t, func() bool { return w.calls.Load() == int32(i) })
@@ -469,7 +478,7 @@ func TestUsageDefaultSwitches(t *testing.T) {
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	dir, e := signedInFixture(t, "codex")
 	w := startUsageWorker(t, dir, at)
-	waitUsage(t, func() bool { p, _ := accounts.LoadUsagePolling(dir); return len(p.Entries) == 1 })
+	waitUsageDefaultGrant(t, dir)
 	w.advance(0)
 	early := w.calls.Load()
 	if err := setAccountUsageDeviceOff(dir, true); err != nil {
@@ -573,7 +582,7 @@ func TestUsageDefaultMenuOwnedWorkerStartsWithoutAGrant(t *testing.T) {
 		if _, err := io.WriteString(owner, accountUsageOwnerHello); err != nil {
 			t.Fatal(err)
 		}
-		waitUsage(t, func() bool { p, _ := accounts.LoadUsagePolling(dir); return len(p.Entries) == 1 })
+		waitUsageDefaultGrant(t, dir)
 		clock.Add(int64(accountUsageDefaultJitter + time.Second))
 		ticks <- now()
 		select {
@@ -746,7 +755,7 @@ func TestUsageDefaultUnreadableRecordReadsNothing(t *testing.T) {
 
 func TestUsageDefaultAntigravity(t *testing.T) {
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
-	for provider, want := range map[string]bool{"codex": true, "claude-code": true, "antigravity": true, "cursor": false, "": false} {
+	for provider, want := range map[string]bool{"codex": true, "claude-code": true, "antigravity": true, "cursor": true, "bb": false, "": false} {
 		if usageDefaultProvider(provider) != want {
 			t.Fatalf("%q on the default list: %v", provider, !want)
 		}
@@ -784,7 +793,7 @@ func TestUsageDefaultAntigravity(t *testing.T) {
 
 			w := startUsageWorker(t, dir, at)
 			w.reply.Store(antigravityUsageFixture)
-			waitUsage(t, func() bool { p, _ := accounts.LoadUsagePolling(dir); return len(p.Entries) == 1 })
+			waitUsageDefaultGrant(t, dir)
 			p, r := usageRecords(t, dir)
 			if !r.DefaultGrant(e.ID, p.Entries[0].Grant) {
 				t.Fatalf("expected default grant, got %+v %+v", p.Entries, r)
@@ -809,7 +818,7 @@ func TestUsageDefaultAntigravity(t *testing.T) {
 		dir, e := accountFixture(t, "antigravity")
 		w := startUsageWorker(t, dir, at)
 		w.reply.Store(antigravityUsageFixture)
-		waitUsage(t, func() bool { p, _ := accounts.LoadUsagePolling(dir); return len(p.Entries) == 1 })
+		waitUsageDefaultGrant(t, dir)
 		if err := setAccountUsagePolling(dir, e.ID, true, nil, os.Environ(), w.now); err != nil {
 			t.Fatal(err)
 		}
@@ -1261,7 +1270,7 @@ func TestUsageDefaultStopRetriesOnItsOwn(t *testing.T) {
 	dir, e := signedInFixture(t, "codex")
 	w := startUsageWorker(t, dir, at)
 	w.fail.Store(true)
-	waitUsage(t, func() bool { p, _ := accounts.LoadUsagePolling(dir); return len(p.Entries) == 1 })
+	waitUsageDefaultGrant(t, dir)
 	for i := 1; i <= accountUsageDefaultStopAfter; i++ {
 		w.advance(time.Hour + accountUsageDefaultJitter + time.Second)
 		waitUsage(t, func() bool { return w.calls.Load() == int32(i) })
@@ -1313,7 +1322,7 @@ func TestUsageDefaultStopRetriesOnItsOwn(t *testing.T) {
 		dir, _ := signedInFixture(t, "codex")
 		w := startUsageWorker(t, dir, at)
 		w.failWith.Store("unsupported")
-		waitUsage(t, func() bool { p, _ := accounts.LoadUsagePolling(dir); return len(p.Entries) == 1 })
+		waitUsageDefaultGrant(t, dir)
 		w.advance(accountUsageDefaultJitter + time.Second)
 		waitUsage(t, func() bool { _, r := usageRecords(t, dir); return len(r.Stopped) == 1 })
 		for range 12 {
@@ -1339,7 +1348,7 @@ func TestUsageDefaultCardsSayWhyThereIsNoReader(t *testing.T) {
 	}
 	dir := filepath.Join(t.TempDir(), "catalog")
 	if err := accounts.Update(dir, func(f *accounts.File) error {
-		f.Entries = append(f.Entries, accounts.NewEntry(*f, accounts.Entry{Label: "Example builder", Provider: "cursor", Mode: "externally_managed"}, "thr_example_actual", at, os.Environ()))
+		f.Entries = append(f.Entries, accounts.NewEntry(*f, accounts.Entry{Label: "Example thread host", Provider: "bb", Mode: "externally_managed"}, "thr_example_actual", at, os.Environ()))
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -1351,8 +1360,8 @@ func TestUsageDefaultCardsSayWhyThereIsNoReader(t *testing.T) {
 	view := accounts.Project(f, at)
 	attachAccountUsageUpdating(&view, dir, os.Environ(), at)
 	u := view.Cards[0].UsageUpdating
-	if u.State != "off" || u.Reason != usageDefaultNoReader || !strings.Contains(u.Text, "Grok Build (formerly Cursor) offers no structured usage or quota reading") {
-		t.Fatalf("Grok Build card %+v", u)
+	if u.State != "off" || u.Reason != usageDefaultNoReader || !strings.Contains(u.Text, "offers no structured usage or quota reading") {
+		t.Fatalf("BB card %+v", u)
 	}
 	if accountUsageDefaultWork(dir, os.Environ(), at) {
 		t.Fatal("a provider with no reader is work for a worker")

@@ -21,7 +21,7 @@ func accountUsageStamp(s accountQuotaSelection) string {
 	for _, item := range []struct {
 		path string
 		info os.FileInfo
-	}{{s.Entry.CLI, s.CLI}, {s.Entry.Workdir, s.Workdir}, {s.Entry.Directory, s.Directory}} {
+	}{{accountQuotaProgram(s), s.CLI}, {s.Entry.Workdir, s.Workdir}, {s.Entry.Directory, s.Directory}} {
 		if item.info == nil && item.path == "" {
 			continue
 		}
@@ -32,10 +32,17 @@ func accountUsageStamp(s accountQuotaSelection) string {
 		fmt.Fprintf(h, "%s\x00", id)
 	}
 	if s.CLI != nil {
-		fmt.Fprintf(h, "%s\x00%d\x00%d\x00%d", s.Entry.CLI, s.CLI.Size(), s.CLI.ModTime().UnixNano(), s.CLI.Mode())
+		fmt.Fprintf(h, "%s\x00%d\x00%d\x00%d", accountQuotaProgram(s), s.CLI.Size(), s.CLI.ModTime().UnixNano(), s.CLI.Mode())
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
+func accountQuotaProgram(s accountQuotaSelection) string {
+	if s.Program != "" {
+		return s.Program
+	}
+	return s.Entry.CLI
+}
+
 func accountUsageMatches(p accounts.UsagePoll, s accountQuotaSelection) bool {
 	stamp := accountUsageStamp(s)
 	return stamp != "" && p.ID == s.Entry.ID && p.Revision == s.Entry.Revision && p.Binding == s.Bound && p.Executable == stamp
@@ -144,7 +151,7 @@ func accountUsageDeviceCommand(e env, dir, setting string, perAccount, asJSON bo
 	}
 	fmt.Fprintf(e.stdout, "Usage updates by default: %s for this device\n", out.Default)
 	if out.Default == "on" {
-		fmt.Fprintf(e.stdout, "Connected Codex and Claude Code accounts that are signed in, and connected Antigravity accounts, whose selection holds here are read about every %s while the menu or a non-offline panel/dock is running, and about every %s while a running loop uses the account. No login, probe or model request is started. Turn it off with --default off, or for one account with --id ACCOUNT_ID --disable.\n", accountUsageDefaultCadence, accountUsageInUseCadence)
+		fmt.Fprintf(e.stdout, "Connected Codex and Claude Code accounts that are signed in, connected Antigravity accounts, and Grok Build (formerly Cursor) accounts where grok is on PATH, whose selection holds here are read about every %s while the menu or a non-offline panel/dock is running, and about every %s while a running loop or the account router uses the account. No login, probe or model request is started. Turn it off with --default off, or for one account with --id ACCOUNT_ID --disable.\n", accountUsageDefaultCadence, accountUsageInUseCadence)
 	}
 	fmt.Fprintf(e.stdout, "Accounts turned off: %d; default grants: %d; stopped after failed reads: %d\n", out.AccountsOff, out.DefaultGrants, out.Stopped)
 	if len(out.Reads) == 0 {
@@ -280,6 +287,9 @@ func accountUsagePollDue(ctx context.Context, dir string, env []string, now func
 				}
 				if byDefault {
 					delay = usageDefaultDelay(q.Failures, q.ID, at)
+				}
+				if failed && read.Reason == usageReadShellRoute {
+					delay = accountUsageShellRouteAfter
 				}
 				if q.Failures == 0 && inUse[q.ID] {
 					delay = usageInUseDelay(q.ID, at)

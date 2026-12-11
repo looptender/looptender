@@ -295,3 +295,45 @@ func TestSetSubscriptionsForgetsChangedEntries(t *testing.T) {
 		t.Fatalf("changed entry was not read again: reads=%d err=%v", reads, err)
 	}
 }
+
+func TestUsableReadsNothing(t *testing.T) {
+	now := time.Unix(1_900_000_000, 0)
+	const acct = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+	valid := fmt.Sprintf(`{"claudeAiOauth":{"accessToken":"fictional-usable-token","expiresAt":%d}}`, now.Add(time.Hour).UnixMilli())
+	for _, c := range []struct {
+		name      string
+		err       error
+		wantOK    bool
+		wantKnown bool
+	}{
+		{"readable", nil, true, true},
+		{"denied", ErrDenied, false, true},
+		{"locked", ErrLocked, false, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			calls := 0
+			r := New(Config{
+				OS:  "darwin",
+				Now: func() time.Time { return now },
+				Keychain: func(context.Context, string) ([]byte, error) {
+					calls++
+					if c.err != nil {
+						return nil, c.err
+					}
+					return []byte(valid), nil
+				},
+				Subscriptions: []Subscription{{ID: "spare", Provider: ProviderClaude, Account: acct}},
+			})
+			if ok, known := r.Usable("spare"); ok || known || calls != 0 {
+				t.Fatalf("before any read: ok=%v known=%v calls=%d", ok, known, calls)
+			}
+			_, _ = r.Login(context.Background(), "spare")
+			if ok, known := r.Usable("spare"); ok != c.wantOK || known != c.wantKnown || calls != 1 {
+				t.Fatalf("after a read: ok=%v known=%v calls=%d", ok, known, calls)
+			}
+			if ok, known := r.Usable("other"); ok || !known {
+				t.Fatalf("an unknown subscription: ok=%v known=%v", ok, known)
+			}
+		})
+	}
+}
