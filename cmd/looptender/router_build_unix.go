@@ -62,6 +62,7 @@ func (h *routerHandler) Status() channel.Status {
 	h.fresh()
 	c := h.Router.Counts()
 	st := channel.Status{Decisions: c.Decisions, Routed: c.Routed, NoRoom: c.NoRoom, LoginUnavailable: c.LoginUnavailable}
+	st.Serving, st.ServingAt = h.Router.Serving()
 	states := map[string]login.State{}
 	if h.reader != nil {
 		states = h.reader.States()
@@ -77,18 +78,42 @@ func (h *routerHandler) Status() channel.Status {
 		standing[sd.ID] = sd
 	}
 	readings := h.Router.Readings()
+	rooms := map[string]core.SubscriptionRoom{}
+	for _, r := range h.Router.Rooms() {
+		rooms[r.ID] = r
+	}
+	var exclude []string
+	if st.Serving != "" {
+		exclude = []string{st.Serving}
+	}
+	var usable func(string) (bool, bool)
+	if h.reader != nil {
+		usable = h.reader.Usable
+	}
+	switch d, known := h.Router.NextUsable(login.ProviderClaude, exclude, usable); {
+	case !known:
+		st.NextState = "unknown"
+	case d.Subscription != "":
+		st.Next, st.NextState = d.Subscription, "account"
+	default:
+		st.NextState = "none"
+	}
 	for _, id := range h.Router.Order() {
 		s, ok := states[id]
 		if !ok {
 			s = login.State{State: "not_read"}
 		}
 		e := byID[id]
-		dir := ""
-		if e.Mode == "explicit_directory" {
-			dir = e.Directory
+		dir := login.ClaudeSelectedDirectory(e.Mode, e.Directory)
+		room := rooms[id]
+		sub := channel.SubscriptionStatus{ID: id, Label: e.Label, Dir: dir, Login: s.State, At: s.At, Until: s.Until, Person: s.Person, Room: routerRoomName[room.Room], Model: room.ModelDependent}
+		if h.reader != nil {
+			if ok, known := h.reader.Usable(id); known && !ok {
+				sub.Held = true
+			}
 		}
 		sd := standing[id]
-		sub := channel.SubscriptionStatus{ID: id, Label: e.Label, Provider: e.Provider, Dir: dir, Login: s.State, At: s.At, Until: s.Until, Person: s.Person, Off: sd.Off, OffUntil: sd.Until, Served: sd.Served.Count, LastServed: sd.Served.Last}
+		sub.Provider, sub.Off, sub.OffUntil, sub.Served, sub.LastServed = e.Provider, sd.Off, sd.Until, sd.Served.Count, sd.Served.Last
 		if sd.Refused != nil {
 			sub.Refused = &channel.Refusal{Status: sd.Refused.Status, ErrorType: sd.Refused.ErrorType, At: sd.Refused.At}
 		}
@@ -108,6 +133,14 @@ func (h *routerHandler) Status() channel.Status {
 		}
 	}
 	return st
+}
+
+var routerRoomName = map[route.Room]string{
+	route.RoomOpen:    "open",
+	route.RoomAvoided: "avoided",
+	route.RoomFull:    "full",
+	route.RoomPaused:  "paused",
+	route.RoomUnread:  "unread",
 }
 
 func (h *routerHandler) RetryLogin(subscription string) int {
@@ -180,10 +213,7 @@ func routerSubscriptions(cat accounts.File, set []string, home string, providers
 		if !slices.Contains(providers, entry.Provider) || !routerInSet(set, entry.ID) {
 			continue
 		}
-		dir := entry.Directory
-		if entry.Mode != "explicit_directory" {
-			dir = ""
-		}
+		dir := login.ClaudeSelectedDirectory(entry.Mode, entry.Directory)
 		if entry.Provider == login.ProviderCodex {
 			if dir = routerEntryDir(entry, home); dir == "" {
 				continue
@@ -389,6 +419,9 @@ type routerSubscriptionOut struct {
 	Served     int64            `json:"served,omitempty"`
 	LastServed time.Time        `json:"lastServed,omitempty"`
 	Refused    *channel.Refusal `json:"refused,omitempty"`
+	Room       string           `json:"room,omitempty"`
+	Model      bool             `json:"modelDependent,omitempty"`
+	Held       bool             `json:"loginHeld,omitempty"`
 	Text       string           `json:"text"`
 }
 
@@ -419,7 +452,7 @@ func routerSubscriptionsOut(subs []channel.SubscriptionStatus) []routerSubscript
 			}
 			text += " at " + s.Refused.At.Local().Format("15:04")
 		}
-		out = append(out, routerSubscriptionOut{ID: s.ID, Label: label, Login: s.Login, At: s.At, Until: s.Until, Person: s.Person, Off: s.Off, OffUntil: s.OffUntil, Served: s.Served, LastServed: s.LastServed, Refused: s.Refused, Text: text})
+		out = append(out, routerSubscriptionOut{ID: s.ID, Label: label, Login: s.Login, At: s.At, Until: s.Until, Person: s.Person, Off: s.Off, OffUntil: s.OffUntil, Served: s.Served, LastServed: s.LastServed, Refused: s.Refused, Room: s.Room, Model: s.Model, Held: s.Held, Text: text})
 	}
 	return out
 }

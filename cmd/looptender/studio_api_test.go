@@ -405,7 +405,7 @@ func TestStudioSnapshotSingleAccountProviderAttribution(t *testing.T) {
 			{Key: "l000000000006", Name: "coord-other", State: "supervising", Provider: "example-other"},
 		},
 		AccountUse: []accountuse.AccountUse{
-			{Handle: "h1", Label: "Razorback", Provider: "antigravity", QuotaState: "unavailable"},
+			{Handle: "h1", Label: "Example Gamma", Provider: "antigravity", QuotaState: "unavailable"},
 			{Handle: "h2", Label: "Claude Alpha", Provider: "claude-code", QuotaState: "unavailable"},
 			{Handle: "h3", Label: "Claude Beta", Provider: "claude-code", QuotaState: "unavailable"},
 		},
@@ -421,7 +421,7 @@ func TestStudioSnapshotSingleAccountProviderAttribution(t *testing.T) {
 	for _, l := range s.Loops {
 		byName[l.Name] = l
 	}
-	if byName["coord-a"].Account != "Razorback" || byName["coord-a"].ProviderName != "Antigravity" {
+	if byName["coord-a"].Account != "Example Gamma" || byName["coord-a"].ProviderName != "Antigravity" {
 		t.Errorf("coord-a: %+v", byName["coord-a"])
 	}
 	if byName["coord-inactive"].Account != "" || byName["coord-archived"].Account != "" {
@@ -506,7 +506,7 @@ func TestStudioAccountsAntigravityMultiBucketQuota(t *testing.T) {
 	weekReset := now.Add(5 * 24 * time.Hour)
 	fiveReset := now.Add(3 * time.Hour)
 	retrieved := now.Add(-5 * time.Minute)
-	catalog := accounts.File{Entries: []accounts.Entry{{ID: "ag-example", Label: "Razorback antigravity", Provider: "antigravity"}}}
+	catalog := accounts.File{Entries: []accounts.Entry{{ID: "ag-example", Label: "Example Gamma antigravity", Provider: "antigravity"}}}
 
 	summarize := func(buckets []accounts.QuotaBucket) studioAccount {
 		qv := accounts.QuotaView{
@@ -532,6 +532,13 @@ func TestStudioAccountsAntigravityMultiBucketQuota(t *testing.T) {
 	}
 	reversedBuckets := []accounts.QuotaBucket{standardBuckets[3], standardBuckets[2], standardBuckets[1], standardBuckets[0]}
 
+	names := func(ws []studioWindow) []string {
+		var out []string
+		for _, w := range ws {
+			out = append(out, w.Name)
+		}
+		return out
+	}
 	for _, tc := range []struct {
 		name    string
 		buckets []accounts.QuotaBucket
@@ -541,15 +548,20 @@ func TestStudioAccountsAntigravityMultiBucketQuota(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			acct := summarize(tc.buckets)
-			if len(acct.Windows) != 2 {
-				t.Fatalf("windows=%+v, want 2 deduplicated windows", acct.Windows)
+			if len(acct.Windows) != 4 {
+				t.Fatalf("windows=%v, want every family and window kept", names(acct.Windows))
 			}
 			p, s := acct.Windows[0], acct.Windows[1]
-			if p.Name != "primary" || p.UsedPercent == nil || *p.UsedPercent != 17.2 || p.ResetsAt == nil || !p.ResetsAt.Equal(weekReset) {
-				t.Fatalf("primary=%+v, want 17.2%% with weekReset (must not be masked by 0%% 3p bucket)", p)
+			if p.Name != "Gemini week" || p.UsedPercent == nil || *p.UsedPercent != 17.2 || p.ResetsAt == nil || !p.ResetsAt.Equal(weekReset) {
+				t.Fatalf("first=%+v, want Gemini week at 17.2%% leading", p)
 			}
-			if s.Name != "secondary" || s.UsedPercent == nil || *s.UsedPercent != 1.2 || s.ResetsAt == nil || !s.ResetsAt.Equal(fiveReset) {
-				t.Fatalf("secondary=%+v, want 1.2%% with fiveReset", s)
+			if s.Name != "Gemini 5h" || s.UsedPercent == nil || *s.UsedPercent != 1.2 || s.ResetsAt == nil || !s.ResetsAt.Equal(fiveReset) {
+				t.Fatalf("second=%+v, want Gemini 5h at 1.2%%", s)
+			}
+			rest := names(acct.Windows[2:])
+			slices.Sort(rest)
+			if !slices.Equal(rest, []string{"Other 5h", "Other week"}) {
+				t.Fatalf("other models=%v, want Other 5h and Other week kept apart from Gemini", rest)
 			}
 		})
 	}
@@ -557,29 +569,38 @@ func TestStudioAccountsAntigravityMultiBucketQuota(t *testing.T) {
 	fiveHigher := []accounts.QuotaBucket{
 		{Key: "gemini-weekly", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 17.2, DurationMinutes: &weekMin, ResetsAt: &weekReset}}},
 		{Key: "gemini-5h", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 45, DurationMinutes: &fiveMin, ResetsAt: &fiveReset}}},
-		{Key: "3p-weekly", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 0, DurationMinutes: &weekMin}}},
+		{Key: "3p-weekly", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 60, DurationMinutes: &weekMin}}},
 		{Key: "3p-5h", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 0, DurationMinutes: &fiveMin}}},
 	}
 	acct := summarize(fiveHigher)
-	if len(acct.Windows) != 2 || acct.Windows[0].Name != "primary" || acct.Windows[0].UsedPercent == nil || *acct.Windows[0].UsedPercent != 45 || acct.Windows[0].ResetsAt == nil || !acct.Windows[0].ResetsAt.Equal(fiveReset) {
-		t.Fatalf("fiveHigher primary=%+v, want 45%% with fiveReset", acct.Windows)
+	if got := names(acct.Windows); !slices.Equal(got, []string{"Other week", "Gemini 5h", "Gemini week", "Other 5h"}) {
+		t.Fatalf("order=%v, want the tightest window first", got)
 	}
-	if acct.Windows[1].Name != "secondary" || acct.Windows[1].UsedPercent == nil || *acct.Windows[1].UsedPercent != 17.2 {
-		t.Fatalf("fiveHigher secondary=%+v, want 17.2%%", acct.Windows[1])
-	}
+}
 
-	fiveZero := []accounts.QuotaBucket{
-		{Key: "gemini-weekly", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 17.2, DurationMinutes: &weekMin, ResetsAt: &weekReset}}},
-		{Key: "gemini-5h", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 0, DurationMinutes: &fiveMin, ResetsAt: &fiveReset}}},
-		{Key: "3p-weekly", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 0, DurationMinutes: &weekMin}}},
-		{Key: "3p-5h", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 0, DurationMinutes: &fiveMin}}},
+func TestStudioWindowsAreNamedByWhatTheyAre(t *testing.T) {
+	five, week, month := int64(300), int64(10080), int64(43200)
+	cases := []struct {
+		in   accountuse.WindowUse
+		want string
+	}{
+		{accountuse.WindowUse{Name: "primary", Kind: "five_hour", DurationMinutes: &five}, "5h"},
+		{accountuse.WindowUse{Name: "secondary", Kind: "weekly", DurationMinutes: &week}, "Week"},
+		{accountuse.WindowUse{Bucket: "seven_day_opus", Name: "primary", Kind: "other", DurationMinutes: &week}, "Opus week"},
+		{accountuse.WindowUse{Name: "secondary", Kind: "other", DurationMinutes: &month}, "Month"},
+		{accountuse.WindowUse{Name: "daily_tokens", Kind: "other"}, "Daily tokens"},
 	}
-	acct = summarize(fiveZero)
-	if len(acct.Windows) != 2 || acct.Windows[0].Name != "primary" || acct.Windows[0].UsedPercent == nil || *acct.Windows[0].UsedPercent != 17.2 {
-		t.Fatalf("fiveZero primary=%+v, want 17.2%%", acct.Windows)
+	for _, tc := range cases {
+		if got := studioWindowLabel(tc.in); got != tc.want {
+			t.Errorf("%+v: got %q, want %q", tc.in, got, tc.want)
+		}
 	}
-	if acct.Windows[1].Name != "secondary" || acct.Windows[1].UsedPercent == nil || *acct.Windows[1].UsedPercent != 0 || acct.Windows[1].ResetsAt == nil || !acct.Windows[1].ResetsAt.Equal(fiveReset) {
-		t.Fatalf("fiveZero secondary=%+v, want 0%% with fiveReset", acct.Windows[1])
+	got := studioWindowsOf([]accountuse.WindowUse{
+		{Name: "primary", Kind: "five_hour", UsedPercent: 12, DurationMinutes: &five},
+		{Name: "secondary", Kind: "weekly", UsedPercent: 51, DurationMinutes: &week},
+	}, true)
+	if len(got) != 2 || got[0].Name != "Week" || got[1].Name != "5h" {
+		t.Fatalf("windows=%+v, want Week then 5h", got)
 	}
 }
 

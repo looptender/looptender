@@ -222,6 +222,20 @@ func (r *Reader) ready(subscription string, now time.Time) (core.Login, bool, er
 	return core.Login{}, false, nil
 }
 
+func (r *Reader) Usable(subscription string) (usable, known bool) {
+	r.mu.Lock()
+	_, ok := r.subs[subscription]
+	r.mu.Unlock()
+	if !ok {
+		return false, true
+	}
+	got, done, err := r.ready(subscription, r.now())
+	if !done {
+		return false, false
+	}
+	return err == nil && got.Authorization != "", true
+}
+
 func (r *Reader) States() map[string]State {
 	r.mu.Lock()
 	defer r.mu.Unlock()

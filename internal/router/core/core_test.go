@@ -420,3 +420,82 @@ func TestReadingsGiveEachSubscriptionsLatestWindowsAndLastServed(t *testing.T) {
 		t.Fatal("readings share the router's state")
 	}
 }
+
+func TestServingIsTheLastSubscriptionThatAnswered(t *testing.T) {
+	l := &logins{fail: map[string]bool{}}
+	r, now := newRouter(l)
+	if id, at := r.Serving(); id != "" || !at.IsZero() {
+		t.Fatalf("before any answer: %q %s", id, at)
+	}
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Status: 200})
+	if id, at := r.Serving(); id != "main" || !at.Equal(*now) {
+		t.Fatalf("an answer on the session's own login: %q %s", id, at)
+	}
+	*now = now.Add(time.Minute)
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Status: 429})
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Subscription: "spare", Status: 500})
+	if id, _ := r.Serving(); id != "main" {
+		t.Fatalf("a limit or an error changed what is serving: %q", id)
+	}
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Subscription: "spare", Status: 200})
+	if id, at := r.Serving(); id != "spare" || !at.Equal(*now) {
+		t.Fatalf("after a move: %q %s", id, at)
+	}
+	r.Report(front.Outcome{Client: "client-unknown", Conversation: "c9", Status: 200})
+	if id, _ := r.Serving(); id != "spare" {
+		t.Fatalf("an unknown client changed what is serving: %q", id)
+	}
+}
+
+func TestNextUsableFollowsTheLoginsTheRouterCanUse(t *testing.T) {
+	r, _ := newRouter(&logins{})
+	type login struct{ ok, known bool }
+	for _, c := range []struct {
+		name      string
+		exclude   []string
+		logins    map[string]login
+		want      string
+		wantKnown bool
+	}{
+		{"usable", []string{"main"}, map[string]login{"spare": {true, true}}, "spare", true},
+		{"held is passed over, as Decide does", []string{"main"}, map[string]login{"spare": {false, true}, "third": {true, true}}, "third", true},
+		{"not read yet is unknown", []string{"main"}, map[string]login{"spare": {false, false}}, "spare", false},
+		{"passed over, then not read yet", []string{"main"}, map[string]login{"spare": {false, true}, "third": {false, false}}, "third", false},
+		{"every login held", []string{"main"}, map[string]login{"spare": {false, true}, "third": {false, true}}, "", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d, known := r.NextUsable("", c.exclude, func(id string) (bool, bool) {
+				l := c.logins[id]
+				return l.ok, l.known
+			})
+			if d.Subscription != c.want || known != c.wantKnown {
+				t.Fatalf("got %q known=%v, want %q known=%v", d.Subscription, known, c.want, c.wantKnown)
+			}
+		})
+	}
+	if _, known := r.NextUsable("", []string{"main"}, nil); known {
+		t.Fatal("no login reader must read as unknown")
+	}
+}
+
+func TestNextUsableStaysWithinTheProvider(t *testing.T) {
+	now := t0
+	kind := map[string]string{"main": "claude-code", "spare": "claude-code", "work": "codex", "side": "codex"}
+	r := core.New(core.Config{
+		Order:    []string{"main", "work", "side", "spare"},
+		Provider: func(s string) string { return kind[s] },
+		Logins:   &logins{},
+		Now:      func() time.Time { return now },
+	})
+	usable := func(string) (bool, bool) { return true, true }
+	if d, known := r.NextUsable("claude-code", []string{"main"}, usable); d.Subscription != "spare" || !known {
+		t.Fatalf("Claude Code next went to %q known=%v", d.Subscription, known)
+	}
+	if d, known := r.NextUsable("codex", []string{"work"}, usable); d.Subscription != "side" || !known {
+		t.Fatalf("Codex next went to %q known=%v", d.Subscription, known)
+	}
+	held := func(id string) (bool, bool) { return id != "spare", true }
+	if d, known := r.NextUsable("claude-code", []string{"main"}, held); d.Subscription != "" || !known {
+		t.Fatalf("with the only other Claude Code login held, next went to %q known=%v", d.Subscription, known)
+	}
+}

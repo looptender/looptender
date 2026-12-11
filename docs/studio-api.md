@@ -243,10 +243,22 @@ Rules:
   `exhausted`, `stable`, `not_enough_readings` or `unavailable`; with
   `projected`, `percentPerHour` is the rate from recent readings, `exhaustsAt`
   when the window runs out at that rate, and `beforeReset` whether that comes
-  before `resetsAt`. When an account reports duplicate window names (such as
-  Antigravity's per-model buckets), Studio selects the most constrained active
-  window per kind (preferring non-ended windows, higher `usedPercent`, and
-  earlier `resetsAt`) and labels up to two buckets `primary` and `secondary`.
+  before `resetsAt`. A window's `name` says what it is, in title case:
+  `5h`, `Week`, `Month`, or a model family and kind such as `Gemini 5h`,
+  `Other week` (Antigravity's third-party models) or `Opus week`. A provider's
+  own name is used, title-cased, only for a window that is none of these.
+  Names come from the provider's bucket when it has one (Claude Code,
+  Antigravity), else from the window's kind or duration. Codex reports no
+  model family, so its windows are named by duration only. A Codex window
+  read without a duration keeps Codex's own name, `Primary` or `Secondary`:
+  Codex does not say which of the two is shorter, so Looptender does not
+  guess. Windows that get the same name are merged, keeping the most
+  constrained (preferring non-ended windows, higher `usedPercent`, then
+  earlier `resetsAt`); for Codex this merges the 5h, or the weekly, windows
+  of several limit buckets into one. Windows are listed tightest first, by
+  the same order. Ask's weekly room counts only windows of kind `weekly`
+  that are not a per-model week (`Opus week`, `Sonnet week`, `Apps week`,
+  `Other week`), as before these names.
   `loops` names the loops that use the account and `warning` is set when
   several share a window that is running out. A loop names its `account`
   (absent when unknown; when an active, non-archived loop has no explicit
@@ -433,7 +445,15 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   subscription switching at a limit: `on`, `available` (a router service is
   recorded), `text` (what it covers and its order, what is missing to turn it
   on, or that turning it on also installs or repairs the router service) and `problems` (subscriptions the router cannot read,
-  or a router that is not answering).
+  or a router that is not answering). `accounts.providers` has one entry per
+  provider: `inUse` (account ids, empty when unknown), `inUseBasis`
+  (`router`, `loops`, `loops_and_router` or `unknown`), `servedByRouter` (the router's
+  last answer, one of `inUse`), `next` and `nextState` (`account`, `none`
+  or `unknown`), `nextBasis` (`router` for the router's own answer, `order` for the
+  first account with room in the person's order), `skipped` (used-up account ids passed over, still in their
+  place) and `text` (with the age of each observation and of the router's answer). An account in use or next carries `use` (`in_use` or
+  `next`); the order of `items` is the person's and never changes for it. See
+  [in use and next](accounts.md#in-use-and-next-on-studios-accounts-page).
 - **`POST api/v2/accounts/prepare` and `confirm`:**
   - `{"action": "set_subscription_switching", "enabled": true|false}` —
     person-only. `prepare` is refused when the core runs inside a BB thread or
