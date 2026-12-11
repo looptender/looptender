@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/looptender/looptender/internal/decide"
@@ -21,7 +22,7 @@ const (
 	grokACPFactsName       = "acp-grok-facts.json"
 	grokACPSetupFrameLimit = 1024
 	grokACPAuthMethodLimit = 16
-	grokACPRateLimitedCode = -32003
+	grokACPRateLimitedCode = acpQuotaExceededCode
 	grokACPAuthRequest     = "keepgoing-auth"
 )
 
@@ -33,6 +34,7 @@ type GrokACPSettings struct {
 type GrokACPOutcome struct {
 	AntigravityACPOutcome
 	RateLimited   bool
+	QuotaReset    time.Time
 	SignInNeeded  bool
 	ModelMismatch bool
 }
@@ -216,6 +218,7 @@ func (g *GrokACPGate) receivePromptError(fields map[string]json.RawMessage) erro
 		return g.fail()
 	}
 	g.out.RateLimited = true
+	g.out.QuotaReset, _ = acpQuotaReset(body)
 	g.inner.out.TurnReturned = false
 	g.inner.phase = "done"
 	return nil
@@ -344,6 +347,7 @@ func ExchangeGrokACP(ctx context.Context, r io.Reader, w io.Writer, saved, cwd, 
 type grokFacts struct {
 	turn                                              string
 	rateLimited, signInNeeded, modelMismatch, refused bool
+	resetsAt                                          time.Time
 }
 
 func (d Dir) saveGrokFacts(f grokFacts) error {
@@ -354,7 +358,8 @@ func (d Dir) saveGrokFacts(f grokFacts) error {
 		SignInNeeded  bool   `json:"signInNeeded"`
 		ModelMismatch bool   `json:"modelMismatch"`
 		Refused       bool   `json:"refused"`
-	}{1, f.turn, f.rateLimited, f.signInNeeded, f.modelMismatch, f.refused})
+		ResetsAtMs    int64  `json:"resetsAtMs"`
+	}{1, f.turn, f.rateLimited, f.signInNeeded, f.modelMismatch, f.refused, resetsMs(f.resetsAt)})
 	if err != nil {
 		return err
 	}
@@ -363,7 +368,7 @@ func (d Dir) saveGrokFacts(f grokFacts) error {
 }
 
 func (d Dir) grokFacts(turn string) (grokFacts, bool) {
-	fields, err := d.readAntigravityObject(grokACPFactsName, 6)
+	fields, err := d.readAntigravityObject(grokACPFactsName, 7)
 	if err != nil || fields == nil {
 		return grokFacts{}, false
 	}
@@ -386,6 +391,13 @@ func (d Dir) grokFacts(turn string) (grokFacts, bool) {
 		!flag("rateLimited", &f.rateLimited) || !flag("signInNeeded", &f.signInNeeded) || !flag("modelMismatch", &f.modelMismatch) || !flag("refused", &f.refused) {
 		return grokFacts{}, false
 	}
+	var resets int64
+	if json.Unmarshal(fields["resetsAtMs"], &resets) != nil || resets < 0 || (resets > 0 && !f.rateLimited) {
+		return grokFacts{}, false
+	}
+	if resets > 0 {
+		f.resetsAt = time.UnixMilli(resets).UTC()
+	}
 	return f, true
 }
 
@@ -403,7 +415,12 @@ func (a *Antigravity) classifyGrok(v antigravityView, failed decide.Observation)
 		failed.ErrorClass = decide.ErrRefused
 		failed.Evidence = evidence.Clean(evidence.Detail{Source: "grok_acp", Code: "refusal", ExitCode: exit})
 	case facts.rateLimited:
-		failed.ErrorClass, failed.ResetUnknown = decide.ErrRateLimit, true
+		failed.ErrorClass = decide.ErrRateLimit
+		if at, ok := acpFutureReset(facts.resetsAt, time.Now()); ok {
+			failed.ResetsAt = at
+		} else {
+			failed.ResetUnknown = true
+		}
 		failed.Evidence = evidence.Clean(evidence.Detail{Source: "grok_acp", Code: "rate_limited", ExitCode: exit})
 	case facts.signInNeeded:
 		failed.ErrorClass = decide.ErrAuth
@@ -426,4 +443,11 @@ func GrokStoredLogin(env map[string]string) bool {
 	}
 	info, err := os.Lstat(filepath.Join(home, "auth.json"))
 	return err == nil && info.Mode().IsRegular() && info.Size() > 0
+}
+
+func resetsMs(at time.Time) int64 {
+	if at.IsZero() {
+		return 0
+	}
+	return at.UnixMilli()
 }
