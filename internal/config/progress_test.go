@@ -155,3 +155,26 @@ func TestLaneProgressConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestUnreadWorktreeChecksConfig(t *testing.T) {
+	for _, tc := range []struct {
+		block string
+		valid bool
+		want  int
+	}{
+		{"{}", true, 3},
+		{"{unread_worktree_checks: 0}", true, 3},
+		{"{unread_worktree_checks: 1}", true, 1},
+		{"{unread_worktree_checks: 20}", true, 20},
+		{"{unread_worktree_checks: 21}", false, 0},
+		{"{unread_worktree_checks: -1}", false, 0},
+	} {
+		c, err := Parse([]byte(valid + "  progress: " + tc.block + "\n"))
+		if (err == nil) != tc.valid {
+			t.Fatalf("%s: %v", tc.block, err)
+		}
+		if err == nil && c.Loop.Progress.UnreadChecksAllowed() != tc.want {
+			t.Fatalf("%s: %d", tc.block, c.Loop.Progress.UnreadChecksAllowed())
+		}
+	}
+}

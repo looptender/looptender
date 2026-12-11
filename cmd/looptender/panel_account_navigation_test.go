@@ -24,6 +24,30 @@ func TestPanelAccountOpeningSelectsOnlyThatAccount(t *testing.T) {
 	}
 }
 
+func TestPanelOpeningsLandOnStudioUnlessClassic(t *testing.T) {
+	id := strings.Repeat("b", 32)
+	for key, want := range map[string]string{
+		studioOpeningKey(""):              "/s/x/studio/",
+		studioOpeningKey("l0123456789ab"): "/s/x/studio/?loop=l0123456789ab",
+		studioOpenKey:                     "/s/x/studio/",
+		"":                                "/s/x/",
+		"l0123456789ab":                   "/s/x/#/loop/l0123456789ab",
+		"a" + id:                          "/s/x/#/accounts/" + id,
+	} {
+		if !panelOpeningKeyValid(key) {
+			t.Errorf("%q refused", key)
+		}
+		if got := panelOpeningTarget("/s/x/", key); got != want {
+			t.Errorf("%q opens %q, want %q", key, got, want)
+		}
+	}
+	for _, key := range []string{studioOpenKey + "/", studioOpenKey + "/studio", studioOpenKey + "/../x", "lnothex", "studio/l0123456789ab/x", studioOpeningKey("a" + id)} {
+		if panelOpeningKeyValid(key) {
+			t.Errorf("%q accepted", key)
+		}
+	}
+}
+
 func TestPanelAccountConnectCapabilityIsExplicit(t *testing.T) {
 	c, _, _ := connectFixture(t)
 	state, err := newPanelState(54321, time.Hour, time.Now)

@@ -74,10 +74,10 @@ const panelLaunchPage = `<!doctype html>
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="refresh" content="0; url=%[1]s">
-<title>Opening the looptender panel</title>
+<title>Opening looptender</title>
 </head>
 <body>
-<p>Opening the looptender panel. <a href="%[1]s">Continue</a> if nothing happens.</p>
+<p>Opening looptender. <a href="%[1]s">Continue</a> if nothing happens.</p>
 </body>
 </html>
 `
@@ -97,7 +97,7 @@ const panelOpenedPage = `<!doctype html>
 </head>
 <body>
 <main class="notice">
-  <p>Opening the looptender panel. <a href="%[1]s">Continue</a> if nothing happens.</p>
+  <p>Opening looptender. <a href="%[1]s">Continue</a> if nothing happens.</p>
 </main>
 </body>
 </html>
@@ -153,12 +153,38 @@ func (s *panelState) base() string { return fmt.Sprintf("http://127.0.0.1:%d", s
 
 func (s *panelState) pagePath() string { return "/s/" + s.segment + "/" }
 
+func panelPageKeyValid(key string) bool {
+	return panelKeyPattern.MatchString(key) || (strings.HasPrefix(key, "a") && panelAccountID.MatchString(strings.TrimPrefix(key, "a")))
+}
+
+func panelOpeningKeyValid(key string) bool {
+	if page, ok := strings.CutPrefix(key, studioOpenKey+"/"); ok {
+		return panelKeyPattern.MatchString(page)
+	}
+	return key == "" || key == studioOpenKey || panelPageKeyValid(key)
+}
+
+func panelOpeningTarget(pagePath, key string) string {
+	page, studio := strings.CutPrefix(key, studioOpenKey+"/")
+	switch {
+	case key == studioOpenKey:
+		return pagePath + studioPagePrefix
+	case studio:
+		return pagePath + studioPagePrefix + "?loop=" + page
+	case strings.HasPrefix(key, "a"):
+		return pagePath + "#/accounts/" + strings.TrimPrefix(key, "a")
+	case key != "":
+		return pagePath + "#/loop/" + key
+	}
+	return pagePath
+}
+
 func (s *panelState) mint(key string, asFile bool) (address, file string, err error) {
 	return s.mintFor(key, asFile, false)
 }
 
 func (s *panelState) mintFor(key string, asFile, person bool) (address, file string, err error) {
-	if key != "" && key != studioOpenKey && !panelKeyPattern.MatchString(key) && !(strings.HasPrefix(key, "a") && panelAccountID.MatchString(strings.TrimPrefix(key, "a"))) {
+	if !panelOpeningKeyValid(key) {
 		return "", "", errors.New("not a panel page key")
 	}
 	code, err := panelRandom(32)
@@ -551,14 +577,7 @@ func (h *panelHandler) open(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: panelCookieName, Value: session, Path: h.state.pagePath(), HttpOnly: true, SameSite: http.SameSiteStrictMode})
-	target := h.state.pagePath()
-	if opening.key == studioOpenKey {
-		target += studioPagePrefix
-	} else if strings.HasPrefix(opening.key, "a") {
-		target += "#/accounts/" + strings.TrimPrefix(opening.key, "a")
-	} else if opening.key != "" {
-		target += "#/loop/" + opening.key
-	}
+	target := panelOpeningTarget(h.state.pagePath(), opening.key)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	fmt.Fprintf(w, panelOpenedPage, target)
 }

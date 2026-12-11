@@ -93,10 +93,12 @@ type Input struct {
 	NoProgressReached bool
 	LanesTracked      bool
 	LaneExtensionsOut bool
-	SendLimitReached  bool
-	SendsNearCap      bool
-	IdleUnchanged     bool
-	DeadlineReached   bool
+
+	UnreadTreatedUnchanged bool
+	SendLimitReached       bool
+	SendsNearCap           bool
+	IdleUnchanged          bool
+	DeadlineReached        bool
 
 	UnchangedFor    time.Duration
 	ProgressTracked bool
@@ -395,14 +397,12 @@ func decideRules(in Input) Decision {
 	if in.SendLimitReached {
 		return Decision{Action: AwaitUser, Reason: SendLimitReason}
 	}
-	if in.NoProgressReached && in.LanesTracked && in.LaneExtensionsOut {
-		return Decision{Action: AwaitUser, Reason: LaneExtensionsSpentReason}
-	}
-	if in.NoProgressReached && in.LanesTracked {
-		return Decision{Action: AwaitUser, Reason: NoLaneProgressReason}
-	}
 	if in.NoProgressReached {
-		return Decision{Action: AwaitUser, Reason: "no Git progress within loop.limits.no_progress_timeout; inspect work and progress tracking before resuming"}
+		d := noProgressDecision(in)
+		if in.UnreadTreatedUnchanged {
+			d.Reason += UnreadTreatedUnchangedNote
+		}
+		return d
 	}
 	if o.Gone {
 		return Decision{Action: AwaitUser, Reason: "target gone (archived, deleted, or not found)"}

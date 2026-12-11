@@ -20,6 +20,7 @@ const (
 	GitFileMetadataUnavailable = "file_metadata_unavailable"
 	GitTimedOut                = "timed_out"
 	GitReadingUnfinished       = "reading_unfinished"
+	GitListingTimedOut         = "listing_timed_out"
 )
 
 type GitProgressError struct {
@@ -57,6 +58,7 @@ func (e *GitProgressError) Sentence() string {
 		GitWorktreeCommandFailed:   "could not be read by git log, status or diff",
 		GitFileMetadataUnavailable: "has a changed file whose size and time could not be read",
 		GitTimedOut:                "did not answer Git in time",
+		GitListingTimedOut:         "did not list its worktrees in time, and no earlier list of them is recorded",
 	}[e.Code]
 	if what == "" {
 		what = "could not be read"
@@ -91,7 +93,9 @@ func (e *GitProgressError) Fix() string {
 	case GitFileMetadataUnavailable:
 		return "Check the permissions of the changed files in that worktree"
 	case GitTimedOut:
-		return fmt.Sprintf("Check that the repository's volume answers; a check gives each git command at most %d seconds", int(gitTimeout/time.Second))
+		return fmt.Sprintf("Check that the worktree's volume answers; a check gives one worktree %d seconds, plus up to %d for git to exit, within about a minute for every worktree together, and counts a worktree that does not answer as unchanged", int(treeTimeout/time.Second), int((gitWaitDelay+time.Second)/time.Second))
+	case GitListingTimedOut:
+		return fmt.Sprintf("Check that the volumes of the repository's worktrees answer (`git worktree list` there); a check gives the listing %d seconds, and once one listing succeeds, later checks use its list when the listing does not answer", int(listTimeout/time.Second))
 	case GitReadingUnfinished:
 		return "Check that the repository's volume answers, and remove worktrees that are no longer used; a check gives Git at most a minute to read every worktree"
 	}
@@ -165,4 +169,4 @@ func LoadProgressUnavailable(dir string, checkedAt time.Time) *ProgressUnavailab
 }
 
 var knownGitProgressCode = map[string]bool{GitWorktreePrunablePresent: true, GitWorktreeUnreadable: true, GitRepositoryUnreadable: true,
-	GitWorktreeCommandFailed: true, GitFileMetadataUnavailable: true, GitTimedOut: true, GitReadingUnfinished: true}
+	GitWorktreeCommandFailed: true, GitFileMetadataUnavailable: true, GitTimedOut: true, GitReadingUnfinished: true, GitListingTimedOut: true}

@@ -1214,7 +1214,7 @@ refused.
 | Path | What |
 | --- | --- |
 | `GET api/v2/ask` | status: `state`, `route`, `today`, `perDay`, `resetsAt`, questions per account today, whether history is kept |
-| `GET api/v2/ask/settings` | the config (routes, caps, retention), the accounts Ask can answer on with their models and weekly room, and a suggested route |
+| `GET api/v2/ask/settings` | the config (routes, caps, retention), every catalog account with whether Ask can answer on it, its models and weekly room, and a suggested route; `500` with an `error` when the accounts list cannot be read |
 | `POST api/v2/ask/settings` | `{"config": {...}}`; a person changes routes, caps or retention |
 | `POST api/v2/ask` | `{"question": "...", "conversation": "<id>"}` asks; `{"conversation": "<id>", "larger": "<exchange id>"}` reruns an answer on the next route. Returns `202` with `conversation` and `exchange` ids; `409` when Ask is off, `429` when it is answering or at its daily cap |
 | `GET api/v2/ask/<conversation>` | the conversation as stored |
@@ -1284,7 +1284,13 @@ The panel listens on `127.0.0.1` only. Reaching Studio from another device is
 off by default and served separately by `looptender studio remote` over a
 private tailnet with WebAuthn passkeys ([Studio from your phone](studio-remote.md)).
 
-`looptender panel --studio` opens a session that lands on `studio/`.
+`looptender panel` opens a session that lands on `studio/` (and
+`looptender panel --loop NAME` on `studio/?loop=KEY`); the single-use
+opening page in between is what sets the session cookie, as the security
+review requires, and it is not a redirect from the panel root.
+`looptender panel --classic` lands on the classic panel page, and
+`--account` still opens the classic page, where account sign-in lives. The
+`studio` to `studio/` redirect stays only for old links.
 `looptender panel --studio-dir DIR` still serves a directory of static files
 at the same path instead of the embedded Studio, for development and
 fixtures. Anything that can write to that directory runs its script in the

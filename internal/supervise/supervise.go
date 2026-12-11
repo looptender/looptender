@@ -59,6 +59,7 @@ type Options struct {
 	AccountReserve   func(accountID string) (int, bool)
 	AccountCheck     func(ctx context.Context, account string)
 	Fingerprint      func([]string) (string, error)
+	ReadProgress     func(repositories []string, plan state.ReadPlan) (state.ProgressRead, error)
 	NewAdapter       factory.Func
 	Probe            ProbeFunc
 	Reporter         report.Reporter
@@ -146,6 +147,8 @@ type Result struct {
 	Admission               *AdmissionNote   `json:"admission,omitempty"`
 	NetworkDownFor          string           `json:"networkDownFor,omitempty"`
 	MissingWorktrees        int              `json:"missingWorktrees,omitempty"`
+	UnreadWorktrees         []UnreadNote     `json:"unreadWorktrees,omitempty"`
+	ProgressHoldDeferred    bool             `json:"progressHoldDeferred,omitempty"`
 	Recorded                bool             `json:"-"`
 }
 
@@ -163,6 +166,12 @@ type tick struct {
 	admission                decide.Admission
 	overloadNotice           bool
 	progressUnavailable      *state.ProgressUnavailable
+	unreadLoaded             bool
+	unreadPrevious           *state.UnreadRecord
+	unreadErr                error
+	unreadNext               *state.UnreadRecord
+	progressExisted          bool
+	laneHoldMark             *state.LaneProgress
 	usageWarn                *usageWarning
 	usageView                *state.UsageWatch
 	assignment               *assignmentDelivery
@@ -326,6 +335,18 @@ func Tick(ctx context.Context, cfg *config.Config, opts Options) (Result, error)
 	}
 	if opts.Now.IsZero() {
 		opts.Now = time.Now()
+	}
+	if opts.ReadProgress == nil {
+		if fp := opts.Fingerprint; fp != nil {
+			opts.ReadProgress = func(repositories []string, _ state.ReadPlan) (state.ProgressRead, error) {
+				f, err := fp(repositories)
+				return state.ProgressRead{Fingerprint: f}, err
+			}
+		} else {
+			opts.ReadProgress = func(repositories []string, plan state.ReadPlan) (state.ProgressRead, error) {
+				return state.ReadProgress(context.Background(), repositories, plan)
+			}
+		}
 	}
 	if opts.Fingerprint == nil {
 		opts.Fingerprint = state.Fingerprint
@@ -655,6 +676,7 @@ func (t *tick) run() error {
 			return t.record(err)
 		}
 		t.progress = &p
+		t.resetUnreadDeferrals()
 		if t.gitMoved {
 			if err := state.NoteGitProgress(loop.StateDir, t.now, t.opts.DryRun); err != nil {
 				t.warn("lane progress could not record the Git change; lane extensions are not renewed in this check: %v", err)
@@ -676,8 +698,14 @@ func (t *tick) run() error {
 				return t.record(nil)
 			}
 		}
-		if p.Reached(t.now, timeout) {
-			d := t.decide("progress_limit", decide.Input{Control: gate, NoProgressReached: true, LanesTracked: loop.Progress.Lanes, LaneExtensionsOut: t.laneExtensionsOut})
+		verdict := t.unreadVerdict(p, timeout)
+		if verdict.Defer {
+			res.ProgressHoldDeferred = true
+			t.warn("the no-progress hold is deferred: %s could not be read by Git at this check, so whether it progressed is unknown; see status", worktreeWords(len(t.unreadNext.Worktrees)))
+		}
+		if verdict.Hold {
+			t.markLaneHold()
+			d := t.decide("progress_limit", decide.Input{Control: gate, NoProgressReached: true, LanesTracked: loop.Progress.Lanes, LaneExtensionsOut: t.laneExtensionsOut, UnreadTreatedUnchanged: verdict.AssumedUnchanged})
 			res.Action, res.Reason = string(d.Action), d.Reason
 			res.State, res.Window = "not observed", "not checked"
 			var actErr error
@@ -819,7 +847,7 @@ func (t *tick) run() error {
 		if t.progress != nil {
 			f = t.progress.Fingerprint
 		} else {
-			f, err = t.opts.Fingerprint(loop.Progress.Repositories)
+			f, err = t.readProgress(t.st.Fingerprint)
 		}
 		if err != nil {
 			res.Reason = "could not fingerprint repositories; no action taken"
@@ -2329,6 +2357,11 @@ func (t *tick) record(actErr error) error {
 		return errors.Join(actErr, err)
 	}
 	if !t.opts.DryRun {
+		if t.unreadNext != nil {
+			if err := state.SaveUnread(t.loop.StateDir, t.unreadNext); err != nil {
+				t.warn("which worktrees Git could not read was not recorded: %v", err)
+			}
+		}
 		if u := t.progressUnavailable; u != nil {
 			u.At = t.now
 		}
@@ -2385,6 +2418,9 @@ func (t *tick) record(actErr error) error {
 	}
 	if c := t.st.LastCheck.ConfigUnavailable; c != nil {
 		extra["configUnavailable"] = c
+	}
+	if n := t.unreadNext; n != nil && len(n.Worktrees) > 0 {
+		extra["unreadWorktrees"] = n.Worktrees
 	}
 	if len(extra) > 0 {
 		ev.Extra = extra
@@ -2773,6 +2809,7 @@ func (t *tick) observeProgress() (state.Progress, error) {
 	if previous != nil && t.now.Before(previous.ObservedAt) {
 		return state.Progress{}, state.ErrProgressLedger
 	}
+	t.progressExisted = previous != nil
 	if previous != nil {
 		t.progressPrevObserved = previous.ObservedAt
 		t.progressCounted = t.now.Sub(previous.ObservedAt)
@@ -2787,7 +2824,11 @@ func (t *tick) observeProgress() (state.Progress, error) {
 		}
 	}
 	repositories := state.ProgressRepositories(t.loop.Progress.Repositories)
-	fingerprint, err := t.opts.Fingerprint(repositories)
+	carried := ""
+	if previous != nil {
+		carried = previous.Fingerprint
+	}
+	fingerprint, err := t.readProgress(carried)
 	if err != nil {
 		if u := state.ProgressUnavailableOf(err); u != nil {
 			return state.Progress{}, progressError{text: "could not verify Git progress: " + u.Text + "; no automatic provider work. " + u.Fix, cause: err}
@@ -2879,6 +2920,7 @@ func (t *tick) observe(a adapter.Adapter) (decide.Observation, error) {
 	if c, ok := a.(adapter.CLIPather); ok && !t.opts.DryRun && !t.opts.StopOnly {
 		if p := c.CLIPath(); p != "" {
 			t.st.BBPath = p
+			recordBBProgram(t.loop.StateDir, p, os.Getenv("PATH"))
 		}
 	}
 	return obs, err
