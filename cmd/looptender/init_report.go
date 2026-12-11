@@ -116,6 +116,7 @@ type initNewThread struct {
 }
 type initLimits struct {
 	NoProgressTimeout string   `json:"noProgressTimeout,omitempty"`
+	LaneProgress      bool     `json:"laneProgress"`
 	MaxSends          int64    `json:"maxSends,omitempty"`
 	WakeEvery         string   `json:"wakeEvery"`
 	StallAfter        string   `json:"stallAfter"`
@@ -198,6 +199,7 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 	if o.noProgressTimeout != 0 {
 		r.Limits.NoProgressTimeout = o.noProgressTimeout.String()
 	}
+	r.Limits.LaneProgress = o.laneProgress
 	if o.dryRun {
 		r.Outcome = "preview"
 	}

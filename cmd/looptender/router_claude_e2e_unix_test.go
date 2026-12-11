@@ -375,17 +375,22 @@ func TestRouterHomeSubscription(t *testing.T) {
 		{ID: "a-codex", Provider: login.ProviderCodex, Mode: "explicit_directory", Directory: spareDir},
 	}
 	cases := []struct {
-		dir, home, want string
-		ok              bool
+		dir, home, want, provider string
+		ok                        bool
 	}{
 		{dir: filepath.Join(home, ".claude"), home: home, want: "b-default", ok: true},
 		{dir: spareDir, home: home, want: "c-spare", ok: true},
 		{dir: spareDir + "/", home: home, want: "c-spare", ok: true},
 		{dir: filepath.Join(home, ".claude"), home: "", ok: false},
 		{dir: filepath.Join(home, "elsewhere"), home: home, ok: false},
+		{dir: spareDir, home: home, provider: login.ProviderCodex, want: "a-codex", ok: true},
+		{dir: filepath.Join(home, ".codex"), home: home, provider: login.ProviderCodex, ok: false},
 	}
 	for _, c := range cases {
-		got, ok := routerHomeSubscription(entries, c.dir, c.home)
+		if c.provider == "" {
+			c.provider = login.ProviderClaude
+		}
+		got, ok := routerHomeSubscription(entries, c.dir, c.home, c.provider)
 		if got != c.want || ok != c.ok {
 			t.Errorf("routerHomeSubscription(%q, home %q) = %q, %v; want %q, %v", c.dir, c.home, got, ok, c.want, c.ok)
 		}
@@ -441,7 +446,7 @@ func TestRouterDoesNotRereadAFailedKeychainItem(t *testing.T) {
 				t.Fatalf("retry from a BB thread: %d %q", code, stderr)
 			}
 			t.Setenv("BB_THREAD_ID", "")
-			if code, stdout, stderr := runRouterCLI(t, "retry", "--dir", h.routerDir, "--account", "spare"); code != exitOK || !strings.Contains(stdout, "1 held login") {
+			if code, stdout, stderr := runRouterCLI(t, "retry", "--dir", h.routerDir, "--account", "spare"); code != exitOK || !strings.Contains(stdout, "1 held") {
 				t.Fatalf("retry: %d %q %q", code, stdout, stderr)
 			}
 			if code, _ := sendTurn(t, baseURL, secret, home.token, home.account, "99999999-2222-4333-8444-555555555555"); code != http.StatusOK {

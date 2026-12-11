@@ -99,6 +99,22 @@ spent window. The `-32003` mapping is real; what a real 429 means is not. Until
 one real limit answer has been seen, the class is "rate limited, reset
 unknown", not "window spent until T".
 
+**ACP quota extension.** ACP's unstable quota extension (`unstable_quota`),
+now in the Claude Code and Codex ACP adapters, fails a limit-stopped turn
+with the same `-32003`, carrying `data: {poolId, meterId, resetsAt}`. Grok
+Build does not use it in the recorded runs: its `initialize` advertises no
+`quota` capability (only `loadSession`, `promptCapabilities`,
+`mcpCapabilities`, `sessionCapabilities` with `list`, `resume` and `close`,
+and `auth`) [observed], and every `-32003` it sent had a plain string as
+`data` ("API error (status 429 Too Many Requests): …") [observed]. The runner
+still reads `data.resetsAt` strictly: an object whose `resetsAt` is an RFC
+3339 time in the future becomes a limit with that reset, which the ordinary
+limit-wait rules then use. Anything else (a string, a number, a past or
+malformed time, no `resetsAt`) keeps the reset unknown. That reader is
+profile-neutral (`internal/adapter/runner/acp_quota.go`), so any ACP agent on
+the shared runner can use it. A later `quota/status` reader belongs there too,
+asked only when `initialize` advertises `quota`, and never as a model request.
+
 ## What the `cursor` adapter lacks, and what ACP would close
 
 The adapter runs `agent -p --output-format stream-json [--model M] [--resume=ID]`

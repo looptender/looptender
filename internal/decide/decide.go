@@ -56,6 +56,7 @@ type Observation struct {
 	RetryKnown          bool
 	RetryUnverified     bool
 	ResetsAt            time.Time
+	ResetUnknown        bool
 	LimitWindow         LimitWindow
 	TurnModel           string
 	AwaitingInput       bool
@@ -89,6 +90,8 @@ type Input struct {
 	Control           Control
 	InWindow          bool
 	NoProgressReached bool
+	LanesTracked      bool
+	LaneExtensionsOut bool
 	SendLimitReached  bool
 	SendsNearCap      bool
 	IdleUnchanged     bool
@@ -391,6 +394,12 @@ func decideRules(in Input) Decision {
 	if in.SendLimitReached {
 		return Decision{Action: AwaitUser, Reason: SendLimitReason}
 	}
+	if in.NoProgressReached && in.LanesTracked && in.LaneExtensionsOut {
+		return Decision{Action: AwaitUser, Reason: LaneExtensionsSpentReason}
+	}
+	if in.NoProgressReached && in.LanesTracked {
+		return Decision{Action: AwaitUser, Reason: NoLaneProgressReason}
+	}
 	if in.NoProgressReached {
 		return Decision{Action: AwaitUser, Reason: "no Git progress within loop.limits.no_progress_timeout; inspect work and progress tracking before resuming"}
 	}
@@ -609,6 +618,7 @@ const (
 	RefusalWaitReason         = "the model or provider declined this turn; waiting before continuing"
 	RefusalAskReason          = "refusal streak: how should this loop proceed?"
 	DeclineAcknowledgedReason = "resumed by a person after a restriction; one re-prompt"
+	UnknownResetHoldReason    = "rate limited with no reported reset time and no confirmed fallback; one re-prompt did not clear it, so waiting for a person"
 )
 
 func RefusalSpacing(streak int) time.Duration {
@@ -674,6 +684,9 @@ func decideError(in Input) Decision {
 	}
 	if o.ErrorClass == ErrRateLimit && f.ResetIn > 0 {
 		return limitWait(WaitFailoverDisabled, "limit resets in "+f.ResetIn.Round(time.Minute).String()+"; failover disabled; waiting")
+	}
+	if o.ErrorClass == ErrRateLimit && o.ResetUnknown && in.Reprompts >= 1 {
+		return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: UnknownResetHoldReason}
 	}
 	if o.ErrorClass == ErrAuth {
 		return Decision{Action: AwaitUser, Reason: "auth error"}
