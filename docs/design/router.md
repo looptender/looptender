@@ -474,7 +474,7 @@ The decision is a pure function with table tests, like the existing decision eng
 - **New conversations** go to the first subscription in order that is known to have room. A subscription of which nothing has been read yet is unknown, which is not "has room": it is never preferred to one known to have room, and new conversations are never spread onto it. It is used, in the person's order, when nothing known has room, which is how a spare that was never used gets its first request.
 - **Two thresholds**, because a switch is not free:
   - **Soft (default 90% of any window):** new conversations go elsewhere. A pinned conversation moves only at a **cold point**: its first request after it has been quiet for longer than its prompt cache lasts. That lifetime is taken from the request's cache settings, never from a fixed guess: five minutes where a request names no longer one, and the longer one where it does. One hour is what is expected of the extended lifetime, not something verified here (see V9: the one observation that looked like a long-lived cache has another explanation). A rule by cost (move when what would be written anew is small) may replace the fixed time once the cost of a move has been measured across accounts.
-  - **Hard (default 98%, or the provider answering 429 with its limit headers):** the conversation moves on its next request, mid-turn if need be. Stopping is worse than a cache miss.
+  - **Hard (default 98%, or the provider answering 429 with its unified status `rejected`):** the conversation moves on its next request, mid-turn if need be. Stopping is worse than a cache miss.
 - **Switch-back after a reset.** When a more preferred subscription has room again, new conversations use it at once, and pinned conversations return at their next cold point. Never mid-turn: nothing is gained by it.
 - **What a switch costs a session:**
   - *Prompt cache:* a cache belongs to the account and the content, not to a conversation (V9): two routed requests of a new conversation were both full cache reads of something written earlier on the same subscription by another session. So a move costs less than the whole context when the serving subscription already holds the shared start of the prompt (system prompt and tools, about 18,000 tokens in the check) from its other sessions; what is always written anew is the conversation's own history. Whether a cache also follows a conversation across accounts was not observable; the provider documents caches as separate per organisation, so the design assumes it does not.
@@ -847,7 +847,7 @@ The first check's request 1 is consistent with this. A session on the account wi
 
 | Step | Seen |
 |---|---|
-| Main answers 429 with its limit headers | The same request goes to spare; the thread gets a 200 |
+| Main answers 429 with its unified status `rejected` | The same request goes to spare; the thread gets a 200 |
 | The thread's next turn | Straight to spare; main is not asked |
 | A new thread while main is held | Spare |
 | A new thread after main's reset | Main again (switch-back; a pinned thread returns at its next cold point, which this test does not wait for) |
