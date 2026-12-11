@@ -260,3 +260,34 @@ func TestServingIsTheLastSubscriptionThatAnswered(t *testing.T) {
 		t.Fatalf("an unknown client changed what is serving: %q", id)
 	}
 }
+
+func TestNextUsableFollowsTheLoginsTheRouterCanUse(t *testing.T) {
+	r, _ := newRouter(&logins{})
+	type login struct{ ok, known bool }
+	for _, c := range []struct {
+		name      string
+		exclude   []string
+		logins    map[string]login
+		want      string
+		wantKnown bool
+	}{
+		{"usable", []string{"main"}, map[string]login{"spare": {true, true}}, "spare", true},
+		{"held is passed over, as Decide does", []string{"main"}, map[string]login{"spare": {false, true}, "third": {true, true}}, "third", true},
+		{"not read yet is unknown", []string{"main"}, map[string]login{"spare": {false, false}}, "spare", false},
+		{"passed over, then not read yet", []string{"main"}, map[string]login{"spare": {false, true}, "third": {false, false}}, "third", false},
+		{"every login held", []string{"main"}, map[string]login{"spare": {false, true}, "third": {false, true}}, "", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d, known := r.NextUsable(c.exclude, func(id string) (bool, bool) {
+				l := c.logins[id]
+				return l.ok, l.known
+			})
+			if d.Subscription != c.want || known != c.wantKnown {
+				t.Fatalf("got %q known=%v, want %q known=%v", d.Subscription, known, c.want, c.wantKnown)
+			}
+		})
+	}
+	if _, known := r.NextUsable([]string{"main"}, nil); known {
+		t.Fatal("no login reader must read as unknown")
+	}
+}

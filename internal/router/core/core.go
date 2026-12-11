@@ -156,6 +156,31 @@ func (r *Router) Next(exclude []string) route.Decision {
 	return route.Next(r.st, r.cfg.Settings, exclude, r.cfg.Now())
 }
 
+func (r *Router) NextUsable(exclude []string, usable func(string) (bool, bool)) (route.Decision, bool) {
+	r.mu.Lock()
+	tries := len(r.st.Order)
+	r.mu.Unlock()
+	exclude = append([]string(nil), exclude...)
+	for range tries {
+		d := r.Next(exclude)
+		if d.Subscription == "" {
+			return d, true
+		}
+		if usable == nil {
+			return d, false
+		}
+		ok, known := usable(d.Subscription)
+		if !known {
+			return d, false
+		}
+		if ok {
+			return d, true
+		}
+		exclude = append(exclude, d.Subscription)
+	}
+	return route.Decision{}, true
+}
+
 func (r *Router) Order() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()

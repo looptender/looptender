@@ -219,6 +219,10 @@ func studioNextFromReadings(pu *studioProviderUse, items []studioAccount, rows, 
 
 func studioNextFromRouter(pu *studioProviderUse, items []studioAccount, rowOf map[string]int, using []int, rv *studioRouterView) {
 	pu.NextState, pu.unknownWhy = "unknown", "the router has not said"
+	if rv.nextState == "unknown" {
+		pu.unknownWhy = "the router has not read the next account's login"
+		return
+	}
 	if rv.nextState != "account" && rv.nextState != "none" {
 		return
 	}
@@ -310,9 +314,9 @@ func studioProviderUseText(pu studioProviderUse, items []studioAccount, rowOf ma
 	if len(pu.passed) > 0 {
 		after = append(after, "nearly full "+labels(pu.passed))
 	}
-	next, suffix := "Next: ", ""
+	next := "Next: "
 	if pu.NextBasis == "order" {
-		next, suffix = "Next in order: ", " (no switching)"
+		next = "Next in order: "
 	}
 	switch pu.NextState {
 	case "account":
@@ -323,7 +327,7 @@ func studioProviderUseText(pu studioProviderUse, items []studioAccount, rowOf ma
 		if len(after) > 0 {
 			text += ", after " + strings.Join(after, ", ")
 		}
-		return text + suffix + "."
+		return text + "."
 	case "none":
 		var why []string
 		if len(pu.Skipped) > 0 {
@@ -333,14 +337,14 @@ func studioProviderUseText(pu studioProviderUse, items []studioAccount, rowOf ma
 			why = append(why, labels(pu.paused)+" paused")
 		}
 		if len(why) > 0 {
-			return text + next + "none; " + strings.Join(why, ", ") + suffix + "."
+			return text + next + "none; " + strings.Join(why, ", ") + "."
 		}
-		return text + next + "none" + suffix + "."
+		return text + next + "none" + "."
 	}
 	if pu.unknownWhy != "" {
-		return text + next + "unknown, " + pu.unknownWhy + suffix + "."
+		return text + next + "unknown, " + pu.unknownWhy + "."
 	}
-	return text + next + "unknown, no fresh reading" + suffix + "."
+	return text + next + "unknown, no fresh reading" + "."
 }
 
 func studioContainsInt(s []int, v int) bool {

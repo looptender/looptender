@@ -80,9 +80,16 @@ func (h *routerHandler) Status() channel.Status {
 	if st.Serving != "" {
 		exclude = []string{st.Serving}
 	}
-	if d := h.Router.Next(exclude); d.Subscription != "" {
+	var usable func(string) (bool, bool)
+	if h.reader != nil {
+		usable = h.reader.Usable
+	}
+	switch d, known := h.Router.NextUsable(exclude, usable); {
+	case !known:
+		st.NextState = "unknown"
+	case d.Subscription != "":
 		st.Next, st.NextState = d.Subscription, "account"
-	} else {
+	default:
 		st.NextState = "none"
 	}
 	for _, id := range h.Router.Order() {
@@ -91,10 +98,7 @@ func (h *routerHandler) Status() channel.Status {
 			s = login.State{State: "not_read"}
 		}
 		e := byID[id]
-		dir := ""
-		if e.Mode == "explicit_directory" {
-			dir = e.Directory
-		}
+		dir := login.ClaudeSelectedDirectory(e.Mode, e.Directory)
 		room := rooms[id]
 		sub := channel.SubscriptionStatus{ID: id, Label: e.Label, Dir: dir, Login: s.State, At: s.At, Until: s.Until, Person: s.Person, Room: routerRoomName[room.Room], Model: room.ModelDependent}
 		if r, ok := readings[id]; ok {

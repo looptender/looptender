@@ -583,13 +583,16 @@ those two rows. Both come from structured state only:
     account the router would place new work on if the one it last answered on were full,
     from its own readings, holds and balancing (`router status --json` reports it as
     `next`, with each subscription's `room`). Accounts it passes over are named: used up,
-    paused (held after a limit, turned off, or waiting for a person) or nearly full. An
-    older router that reports no next, an answer that depends on the model (a
-    model-only window past 90%), or a next that is an account a loop is on reads
+    paused (held after a limit, turned off, or waiting for a person) or nearly full. The
+    router's own login state counts too, as when it places work: a subscription whose
+    login it holds (unreadable, denied, expired, waiting for a person) is passed over,
+    and one whose login it has not read yet makes next "unknown", because the router
+    cannot say whether it could use it (`nextState` `unknown` in `router status
+    --json`). An older router that reports no next, an answer that depends on the model
+    (a model-only window past 90%), or a next that is an account a loop is on also reads
     "unknown".
-  - **Otherwise** (Codex, Antigravity, or Claude Code with switching off), nothing
-    switches accounts at a limit by itself, so the line says "Next in order: … (no
-    switching)": the first account of that provider in the person's order, other than
+  - **Otherwise** (Codex, Antigravity, or Claude Code with switching off), the line says
+    "Next in order: …": the first account of that provider in the person's order, other than
     the ones in use, whose fresh reading is under 90% in every window; failing that, the
     first under 98%, marked "nearly full". Used-up accounts are passed over and named
     ("Next: Claude 2, after used-up Canterbury"); they keep their place in the order and
