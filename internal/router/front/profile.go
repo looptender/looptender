@@ -48,6 +48,7 @@ func Codex() Profile {
 		Routed:             map[string]bool{"/responses": true, "/responses/compact": true},
 		ConversationHeader: "Session-Id",
 		AccountHeader:      "Chatgpt-Account-Id",
+		DropWithLogin:      []string{"Openai-Organization", "Openai-Project"},
 		LimitPrefixes:      []string{"x-codex-"},
 		Body:               func(body []byte) (string, string) { return topString(body, "model"), "" },
 		LimitAnswer:        codexLimitAnswer,

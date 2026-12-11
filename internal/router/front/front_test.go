@@ -1319,3 +1319,25 @@ func TestOnlyAClassifiedLimitIsALimitOnEveryPath(t *testing.T) {
 		t.Fatalf("a 429 without the limit headers moved the request: %d, spare served %d", resp.StatusCode, g.up.Served(spareLogin))
 	}
 }
+
+func TestCodexBorrowDropsTheSessionsOrganisation(t *testing.T) {
+	g := start(t, func(c *front.Config) { c.Profile = front.Codex() })
+	h := map[string]string{"OpenAI-Organization": "org-made-up", "OpenAI-Project": "proj-made-up"}
+	for k, v := range codexHeaders {
+		h[k] = v
+	}
+	g.router.set(always(to("spare", spareLogin)))
+	g.ok(call{path: "/responses", body: codexBody, header: h})
+	g.router.set(always(front.Decision{Own: true}))
+	g.ok(call{path: "/responses", body: codexBody, header: h, conversation: "33333333-2222-4333-8444-555555555555"})
+	_, sent := g.sent()
+	if len(sent) != 2 {
+		t.Fatalf("sent %d", len(sent))
+	}
+	if sent[0].Get("Openai-Organization") != "" || sent[0].Get("Openai-Project") != "" || sent[0].Get("Authorization") != "Bearer "+spareLogin {
+		t.Fatalf("a borrowed request carried the session's organisation or project: %v", sent[0])
+	}
+	if sent[1].Get("Openai-Organization") != "org-made-up" || sent[1].Get("Openai-Project") != "proj-made-up" {
+		t.Fatalf("the session's own request lost its organisation or project: %v", sent[1])
+	}
+}
