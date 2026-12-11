@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
@@ -65,12 +66,13 @@ func (a *Antigravity) usageLimit(ctx context.Context, obs decide.Observation) de
 	fresh := func(at time.Time) bool { return !at.After(now) && now.Sub(at) <= AntigravityUsageFresh }
 	r, ok := a.dir.antigravityUsageReading()
 	ok = ok && r.Family == family && fresh(r.ReadAt)
+	if held, kept := unsavedAntigravityReading(a.dir); kept && held.Family == family && fresh(held.ReadAt) && (!ok || held.ReadAt.After(r.ReadAt)) {
+		r, ok = held, true
+	}
 	if a.cfg.PolledUsage != nil {
 		if at, buckets, polled := a.cfg.PolledUsage(); polled && fresh(at) && (!ok || at.After(r.ReadAt)) {
 			r, ok = antigravityReadingFrom(at, family, buckets), true
-			if err := a.dir.saveAntigravityUsageReading(r); err != nil {
-				return obs
-			}
+			a.dir.keepAntigravityUsageReading(r)
 		}
 	}
 	if !ok {
@@ -78,11 +80,32 @@ func (a *Antigravity) usageLimit(ctx context.Context, obs decide.Observation) de
 		if buckets, err := a.cfg.ReadUsage(ctx); err == nil {
 			r = antigravityReadingFrom(now, family, buckets)
 		}
-		if err := a.dir.saveAntigravityUsageReading(r); err != nil {
-			return obs
-		}
+		a.dir.keepAntigravityUsageReading(r)
 	}
 	return AntigravityLimitObservation(obs, AntigravityUsageLimit(r, family, time.Now(), AntigravityUsageFresh), family)
+}
+
+var unsavedAntigravityReadings = struct {
+	sync.Mutex
+	m map[Dir]AntigravityUsageReading
+}{m: map[Dir]AntigravityUsageReading{}}
+
+func unsavedAntigravityReading(d Dir) (AntigravityUsageReading, bool) {
+	unsavedAntigravityReadings.Lock()
+	defer unsavedAntigravityReadings.Unlock()
+	r, ok := unsavedAntigravityReadings.m[d]
+	return r, ok
+}
+
+func (d Dir) keepAntigravityUsageReading(r AntigravityUsageReading) {
+	err := d.saveAntigravityUsageReading(r)
+	unsavedAntigravityReadings.Lock()
+	defer unsavedAntigravityReadings.Unlock()
+	if err != nil {
+		unsavedAntigravityReadings.m[d] = r
+	} else {
+		delete(unsavedAntigravityReadings.m, d)
+	}
 }
 
 func antigravityReadingFrom(at time.Time, family string, buckets []AntigravityUsageBucket) AntigravityUsageReading {

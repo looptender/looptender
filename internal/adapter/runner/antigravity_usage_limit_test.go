@@ -141,6 +141,26 @@ func TestAntigravityRunnerReadsUsageBeforeASendOncePerFreshWindow(t *testing.T) 
 			t.Fatalf("unreadable reading used: %+v reads %d", obs, reads)
 		}
 	})
+	t.Run("a reading that cannot be saved still holds the send and is not read again", func(t *testing.T) {
+		w := newAntigravityWorld(t, "ok", false)
+		w.a.cfg.Model = "gemini-4-carbon"
+		if err := os.MkdirAll(filepath.Join(string(w.a.dir), antigravityUsageReadingName), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		reads := 0
+		w.a.cfg.ReadUsage = func(context.Context) ([]AntigravityUsageBucket, error) {
+			reads++
+			return spent, nil
+		}
+		for i := 0; i < 3; i++ {
+			if obs := w.observe(t); obs.ErrorClass != decide.ErrRateLimit || !obs.ResetsAt.Equal(reset) {
+				t.Fatalf("unsaved reading not acted on: %+v", obs)
+			}
+		}
+		if reads != 1 {
+			t.Fatalf("reads %d", reads)
+		}
+	})
 	t.Run("a failed turn is never turned into a limit", func(t *testing.T) {
 		w := newAntigravityWorld(t, "prompt-error", false)
 		w.a.cfg.Model = "gemini-4-carbon"
