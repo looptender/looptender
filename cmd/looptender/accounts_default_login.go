@@ -11,9 +11,9 @@ import (
 )
 
 const (
-	defaultLoginCacheFor = 2 * time.Minute
-	defaultLoginKeepFor  = 10 * time.Minute
-	defaultLoginBudget   = 20 * time.Second
+	bbSettingsCacheFor = 2 * time.Minute
+	bbSettingsKeepFor  = 10 * time.Minute
+	bbSettingsBudget   = 20 * time.Second
 )
 
 type bbThreadRef struct {
@@ -21,52 +21,62 @@ type bbThreadRef struct {
 	Thread string
 }
 
-type defaultLoginProbe interface {
+type bbSettingsProbe interface {
 	Machine(ctx context.Context) error
-	Thread(ctx context.Context, thread string) error
+	Thread(ctx context.Context, thread string) ([]string, error)
 }
 
-var newDefaultLoginProbe = func(cli string) defaultLoginProbe { return bbadapter.NewDefaultLoginProbe(cli) }
+var newBBSettingsProbe = func(cli string) bbSettingsProbe { return bbadapter.NewDefaultLoginProbe(cli) }
 
-var bbDefaultLogins = defaultLoginsFromBB
+var bbLoginSettings = bbLoginSettingsFromBB
 
-type defaultLoginSnapshot struct {
+type bbThreadSettings struct {
+	readable bool
+	names    []string
+}
+
+type bbSettingsSnapshot struct {
 	at      time.Time
 	cli     string
-	checked map[string]bool
+	threads map[string]bbThreadSettings
 }
 
-var defaultLoginState struct {
+var bbSettingsState struct {
 	sync.Mutex
-	snap    *defaultLoginSnapshot
+	snap    *bbSettingsSnapshot
 	running bool
 }
 
-func defaultLoginsFromBB(refs []bbThreadRef, now time.Time, wait bool) map[string]time.Time {
-	out := map[string]time.Time{}
+func bbLoginSettingsFromBB(refs []bbThreadRef, now time.Time, wait bool) map[string]accountuse.BBSettings {
+	out := map[string]accountuse.BBSettings{}
 	if len(refs) == 0 {
 		return out
 	}
 	cli := refs[0].CLI
-	threads := make([]string, 0, len(refs))
+	var threads []string
 	for _, r := range refs {
-		if r.CLI == cli && r.Thread != "" {
-			threads = append(threads, r.Thread)
+		if r.Thread == "" {
+			continue
 		}
+		if r.CLI != cli {
+			out[r.Thread] = accountuse.BBSettings{At: now}
+			continue
+		}
+		threads = append(threads, r.Thread)
 	}
-	s := &defaultLoginState
+	s := &bbSettingsState
 	s.Lock()
 	snap := s.snap
-	if !defaultLoginFresh(snap, cli, threads, now) {
+	if !bbSettingsFresh(snap, cli, threads, now) {
 		if wait {
 			s.Unlock()
-			snap = checkDefaultLogins(cli, threads, now)
+			snap = readBBSettings(cli, threads, now)
 			s.Lock()
 			s.snap = snap
 		} else if !s.running {
 			s.running = true
 			go func() {
-				fresh := checkDefaultLogins(cli, threads, now)
+				fresh := readBBSettings(cli, threads, now)
 				s.Lock()
 				s.snap, s.running = fresh, false
 				s.Unlock()
@@ -74,47 +84,53 @@ func defaultLoginsFromBB(refs []bbThreadRef, now time.Time, wait bool) map[strin
 		}
 	}
 	s.Unlock()
-	if snap == nil || snap.cli != cli || now.Before(snap.at) || now.Sub(snap.at) > defaultLoginKeepFor {
-		return out
-	}
+	usable := snap != nil && snap.cli == cli && !now.Before(snap.at) && now.Sub(snap.at) <= bbSettingsKeepFor
 	for _, t := range threads {
-		if snap.checked[t] {
-			out[t] = snap.at
+		got, ok := bbThreadSettings{}, false
+		if usable {
+			got, ok = snap.threads[t]
 		}
+		if !ok {
+			out[t] = accountuse.BBSettings{At: now}
+			continue
+		}
+		out[t] = accountuse.BBSettings{At: snap.at, Readable: got.readable, Names: got.names}
 	}
 	return out
 }
 
-func defaultLoginFresh(snap *defaultLoginSnapshot, cli string, threads []string, now time.Time) bool {
-	if snap == nil || snap.cli != cli || now.Before(snap.at) || now.Sub(snap.at) > defaultLoginCacheFor {
+func bbSettingsFresh(snap *bbSettingsSnapshot, cli string, threads []string, now time.Time) bool {
+	if snap == nil || snap.cli != cli || now.Before(snap.at) || now.Sub(snap.at) > bbSettingsCacheFor {
 		return false
 	}
 	for _, t := range threads {
-		if _, ok := snap.checked[t]; !ok {
+		if _, ok := snap.threads[t]; !ok {
 			return false
 		}
 	}
 	return true
 }
 
-func checkDefaultLogins(cli string, threads []string, now time.Time) *defaultLoginSnapshot {
-	snap := &defaultLoginSnapshot{at: now, cli: cli, checked: map[string]bool{}}
-	ctx, cancel := context.WithTimeout(context.Background(), defaultLoginBudget)
+func readBBSettings(cli string, threads []string, now time.Time) *bbSettingsSnapshot {
+	snap := &bbSettingsSnapshot{at: now, cli: cli, threads: map[string]bbThreadSettings{}}
+	ctx, cancel := context.WithTimeout(context.Background(), bbSettingsBudget)
 	defer cancel()
-	p := newDefaultLoginProbe(cli)
+	p := newBBSettingsProbe(cli)
 	machineOK := p.Machine(ctx) == nil
 	for _, t := range threads {
-		snap.checked[t] = machineOK && p.Thread(ctx, t) == nil
+		if !machineOK {
+			snap.threads[t] = bbThreadSettings{}
+			continue
+		}
+		names, err := p.Thread(ctx, t)
+		snap.threads[t] = bbThreadSettings{readable: err == nil, names: names}
 	}
 	return snap
 }
 
-func bbThreadNeedingDefaultLogin(cfg *config.Config, activeTarget string, lo accountuse.LoopObservation) (bbThreadRef, bool) {
+func bbThreadForSettings(cfg *config.Config, activeTarget string, lo accountuse.LoopObservation) (bbThreadRef, bool) {
 	active := activeAgentForLoop(cfg, activeTarget)
-	if active.BB == nil || active.BB.Thread == "" || lo.StatedAccountID != "" || lo.ObservedMatchID != "" || lo.ObservedErr != nil {
-		return bbThreadRef{}, false
-	}
-	if _, ok := lo.Observed.For(lo.ActiveProvider); ok {
+	if active.BB == nil || active.BB.Thread == "" || lo.StatedAccountID != "" {
 		return bbThreadRef{}, false
 	}
 	return bbRef(active.BB), true
@@ -128,7 +144,7 @@ func bbRef(b *config.BB) bbThreadRef {
 	return bbThreadRef{CLI: cli, Thread: b.Thread}
 }
 
-func applyDefaultLogins(obs []accountuse.LoopObservation, refs map[int]bbThreadRef, now time.Time, wait bool) {
+func applyBBSettings(obs []accountuse.LoopObservation, refs map[int]bbThreadRef, now time.Time, wait bool) {
 	if len(refs) == 0 {
 		return
 	}
@@ -136,10 +152,10 @@ func applyDefaultLogins(obs []accountuse.LoopObservation, refs map[int]bbThreadR
 	for _, r := range refs {
 		list = append(list, r)
 	}
-	found := bbDefaultLogins(list, now, wait)
+	found := bbLoginSettings(list, now, wait)
 	for i, r := range refs {
-		if at, ok := found[r.Thread]; ok {
-			obs[i].DefaultLoginAt = &at
+		if bs, ok := found[r.Thread]; ok {
+			obs[i].BBSettings = &bs
 		}
 	}
 }

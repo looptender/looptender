@@ -134,7 +134,7 @@ func collectAccountUseWithCurrent(accountsDir, regDir string, envVars []string, 
 	bbRefs := map[int]bbThreadRef{}
 	addLoop := func(cfg *config.Config, activeTarget string) {
 		lo := loopObservationForConfig(cfg, activeTarget, catalog)
-		if ref, ok := bbThreadNeedingDefaultLogin(cfg, activeTarget, lo); ok && askBB {
+		if ref, ok := bbThreadForSettings(cfg, activeTarget, lo); ok && askBB {
 			bbRefs[len(loopObs)] = ref
 		}
 		loopObs = append(loopObs, lo)
@@ -178,7 +178,7 @@ func collectAccountUseWithCurrent(accountsDir, regDir string, envVars []string, 
 		}
 	}
 
-	applyDefaultLogins(loopObs, bbRefs, now, true)
+	applyBBSettings(loopObs, bbRefs, now, true)
 	sum := accountuse.SummarizeAll(catalog, accountuse.QuotaCache{
 		Views:          quotaViews,
 		History:        history,
@@ -336,12 +336,13 @@ func buildDockAccountUse(r dockReport, catalog *accounts.File, quotaViews map[st
 			lo.ObservedMatchID = o.Card
 			lo.ObservedMatchAt = o.ObservedAt
 			lo.ObservedMatchSource = o.Source
-		} else if askBB && lo.ActiveIsBB && active.acct.bb.Thread != "" && (o == nil || o.Reason == "not_observed") {
+		}
+		if askBB && lo.ActiveIsBB && lo.StatedAccountID == "" && active.acct.bb.Thread != "" {
 			bbRefs[len(loopObs)] = active.acct.bb
 		}
 		loopObs = append(loopObs, lo)
 	}
-	applyDefaultLogins(loopObs, bbRefs, now, false)
+	applyBBSettings(loopObs, bbRefs, now, false)
 	return accountuse.Summarize(*catalog, accountuse.QuotaCache{
 		Views:          quotaViews,
 		History:        history,

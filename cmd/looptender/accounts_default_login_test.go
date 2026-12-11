@@ -50,12 +50,12 @@ func TestAccountsUsePlacesUnrecordedBBThreadsOnTheDefaultLogin(t *testing.T) {
 
 	var asked []bbThreadRef
 	read := now.Add(-time.Minute)
-	prev := bbDefaultLogins
-	bbDefaultLogins = func(refs []bbThreadRef, _ time.Time, _ bool) map[string]time.Time {
+	prev := bbLoginSettings
+	bbLoginSettings = func(refs []bbThreadRef, _ time.Time, _ bool) map[string]accountuse.BBSettings {
 		asked = append(asked, refs...)
-		return map[string]time.Time{"thr_example_loop-bare": read}
+		return map[string]accountuse.BBSettings{"thr_example_loop-bare": {At: read, Readable: true}}
 	}
-	t.Cleanup(func() { bbDefaultLogins = prev })
+	t.Cleanup(func() { bbLoginSettings = prev })
 
 	rep := collectAccountUse(accountsDir, regDir, nil, now)
 	if len(asked) != 1 || asked[0].Thread != "thr_example_loop-bare" || asked[0].CLI != "bb" {
@@ -101,12 +101,12 @@ func TestDockAsksBBOnlyWhenAllowedAndNeverWaits(t *testing.T) {
 	}}
 	var asked []bbThreadRef
 	waited := false
-	prev := bbDefaultLogins
-	bbDefaultLogins = func(refs []bbThreadRef, _ time.Time, wait bool) map[string]time.Time {
+	prev := bbLoginSettings
+	bbLoginSettings = func(refs []bbThreadRef, _ time.Time, wait bool) map[string]accountuse.BBSettings {
 		asked, waited = append(asked, refs...), wait
-		return map[string]time.Time{"thr_example_codex": now.Add(-time.Minute)}
+		return map[string]accountuse.BBSettings{"thr_example_codex": {At: now.Add(-time.Minute), Readable: true}}
 	}
-	t.Cleanup(func() { bbDefaultLogins = prev })
+	t.Cleanup(func() { bbLoginSettings = prev })
 	if uses := buildDockAccountUse(r, catalog, nil, nil, nil, nil, false, now); len(asked) != 0 || len(uses) != 1 || len(uses[0].Loops) != 0 {
 		t.Fatalf("a reader that may not ask BB asked %+v: %+v", asked, uses)
 	}
@@ -114,7 +114,7 @@ func TestDockAsksBBOnlyWhenAllowedAndNeverWaits(t *testing.T) {
 		t.Fatal("a dock reader asks BB by default")
 	}
 	uses := buildDockAccountUse(r, catalog, nil, nil, nil, nil, true, now)
-	if len(asked) != 1 || asked[0].Thread != "thr_example_codex" || waited {
+	if len(asked) != 2 || waited {
 		t.Fatalf("asked %+v, waited %t", asked, waited)
 	}
 	if len(uses) != 1 || len(uses[0].Loops) != 1 || uses[0].Loops[0].Loop != "loop-codex" || uses[0].Loops[0].ObservedSource != accountuse.SourceBBEnvironment {
@@ -125,54 +125,61 @@ func TestDockAsksBBOnlyWhenAllowedAndNeverWaits(t *testing.T) {
 type countingProbe struct {
 	machine, threads int
 	fail             map[string]bool
+	names            map[string][]string
 }
 
 func (p *countingProbe) Machine(context.Context) error { p.machine++; return nil }
-func (p *countingProbe) Thread(_ context.Context, thread string) error {
+func (p *countingProbe) Thread(_ context.Context, thread string) ([]string, error) {
 	p.threads++
 	if p.fail[thread] {
-		return errors.New("example failure")
+		return nil, errors.New("example failure")
 	}
-	return nil
+	return p.names[thread], nil
 }
 
-func TestDefaultLoginCacheWaitsOnlyWhenAsked(t *testing.T) {
-	probe := &countingProbe{fail: map[string]bool{"thr_example_b": true}}
-	prevProbe, prevState := newDefaultLoginProbe, defaultLoginState.snap
-	newDefaultLoginProbe = func(string) defaultLoginProbe { return probe }
-	defaultLoginState.snap = nil
-	t.Cleanup(func() { newDefaultLoginProbe, defaultLoginState.snap = prevProbe, prevState })
+func TestBBSettingsCacheWaitsOnlyWhenAsked(t *testing.T) {
+	probe := &countingProbe{fail: map[string]bool{"thr_example_b": true}, names: map[string][]string{"thr_example_c": {"CODEX_HOME"}}}
+	prevProbe, prevState := newBBSettingsProbe, bbSettingsState.snap
+	newBBSettingsProbe = func(string) bbSettingsProbe { return probe }
+	bbSettingsState.snap = nil
+	t.Cleanup(func() { newBBSettingsProbe, bbSettingsState.snap = prevProbe, prevState })
 	t0 := time.Date(2030, 6, 10, 12, 0, 0, 0, time.UTC)
-	refs := []bbThreadRef{{CLI: "bb", Thread: "thr_example_a"}, {CLI: "bb", Thread: "thr_example_b"}}
+	refs := []bbThreadRef{{CLI: "bb", Thread: "thr_example_a"}, {CLI: "bb", Thread: "thr_example_b"}, {CLI: "bb", Thread: "thr_example_c"}}
 
-	got := defaultLoginsFromBB(refs, t0, true)
-	if len(got) != 1 || !got["thr_example_a"].Equal(t0) || probe.machine != 1 || probe.threads != 2 {
-		t.Fatalf("first read %v, probe %+v", got, probe)
+	got := bbLoginSettingsFromBB(refs, t0, true)
+	if !got["thr_example_a"].Readable || got["thr_example_b"].Readable || !got["thr_example_c"].Readable || len(got["thr_example_c"].Names) != 1 || !got["thr_example_a"].At.Equal(t0) || probe.machine != 1 || probe.threads != 3 {
+		t.Fatalf("first read %+v, probe %+v", got, probe)
 	}
-	if got := defaultLoginsFromBB(refs, t0.Add(time.Minute), true); len(got) != 1 || probe.machine != 1 {
-		t.Fatalf("cached read %v, probe %+v", got, probe)
+	if got := bbLoginSettingsFromBB(refs, t0.Add(time.Minute), true); !got["thr_example_a"].Readable || probe.machine != 1 {
+		t.Fatalf("cached read %+v, probe %+v", got, probe)
 	}
-	got = defaultLoginsFromBB(refs, t0.Add(5*time.Minute), false)
-	if len(got) != 1 || !got["thr_example_a"].Equal(t0) {
-		t.Fatalf("a read that does not wait returns the last reading, got %v", got)
+	got = bbLoginSettingsFromBB(refs, t0.Add(150*time.Second), false)
+	if !got["thr_example_a"].Readable || !got["thr_example_a"].At.Equal(t0) {
+		t.Fatalf("a read that does not wait returns the last reading, got %+v", got)
 	}
-	waitForDefaultLoginRead(t, t0.Add(5*time.Minute))
+	waitForBBSettingsRead(t, t0.Add(150*time.Second))
 	if probe.machine != 2 {
 		t.Fatalf("probe %+v", probe)
 	}
-	if got := defaultLoginsFromBB(refs, t0.Add(20*time.Minute), false); len(got) != 0 {
-		t.Fatalf("a reading older than ten minutes was used: %v", got)
+	got = bbLoginSettingsFromBB(refs, t0.Add(20*time.Minute), false)
+	if got["thr_example_a"].Readable {
+		t.Fatalf("a reading older than ten minutes was used: %+v", got)
 	}
-	waitForDefaultLoginRead(t, t0.Add(20*time.Minute))
+	waitForBBSettingsRead(t, t0.Add(20*time.Minute))
+	got = bbLoginSettingsFromBB([]bbThreadRef{{CLI: "bb", Thread: "thr_example_new"}}, t0.Add(20*time.Minute), false)
+	if bs, ok := got["thr_example_new"]; !ok || bs.Readable {
+		t.Fatalf("a thread not read yet must be unverified: %+v", got)
+	}
+	waitForBBSettingsRead(t, t0.Add(20*time.Minute))
 }
 
-func waitForDefaultLoginRead(t *testing.T, at time.Time) {
+func waitForBBSettingsRead(t *testing.T, at time.Time) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		defaultLoginState.Lock()
-		done := !defaultLoginState.running && defaultLoginState.snap != nil && defaultLoginState.snap.at.Equal(at)
-		defaultLoginState.Unlock()
+		bbSettingsState.Lock()
+		done := !bbSettingsState.running && bbSettingsState.snap != nil && bbSettingsState.snap.at.Equal(at)
+		bbSettingsState.Unlock()
 		if done {
 			return
 		}

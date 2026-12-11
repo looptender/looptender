@@ -9,12 +9,21 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/config"
 )
 
-var directoryVariables = []string{"CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "CODEX_HOME"}
+func loginRelated(name string) bool {
+	for _, p := range []string{"claude-code", "codex"} {
+		if strings.EqualFold(name, accounts.LoginDirectoryVariable(p)) || accounts.LoginSelector(p, []string{name}) != "" {
+			return true
+		}
+	}
+	return false
+}
 
 const (
 	maxPluginFiles     = 50000
@@ -32,7 +41,9 @@ type CLIRunner func(ctx context.Context, args ...string) ([]byte, error)
 type DefaultLoginProbe struct {
 	Run      CLIRunner
 	FS       func(root string) fs.FS
-	projects map[string]bool
+	projects map[string][]string
+	failed   map[string]bool
+	global   []string
 	host     string
 }
 
@@ -60,20 +71,21 @@ func (p *DefaultLoginProbe) Machine(ctx context.Context) error {
 	if len(machines) != 1 || machines[0].ID == "" {
 		return fmt.Errorf("bb lists %d machines", len(machines))
 	}
-	if err := p.envUnset(ctx, "machine", "env", "list", "--json"); err != nil {
+	global, err := p.loginNames(ctx, "machine", "env", "list", "--json")
+	if err != nil {
 		return err
 	}
 	if err := p.pluginsContributeNothing(ctx); err != nil {
 		return err
 	}
-	p.host = machines[0].ID
-	p.projects = map[string]bool{}
+	p.host, p.global = machines[0].ID, global
+	p.projects, p.failed = map[string][]string{}, map[string]bool{}
 	return nil
 }
 
-func (p *DefaultLoginProbe) Thread(ctx context.Context, thread string) error {
+func (p *DefaultLoginProbe) Thread(ctx context.Context, thread string) ([]string, error) {
 	if p.host == "" {
-		return errors.New("the machine was not checked")
+		return nil, errors.New("the machine was not checked")
 	}
 	var show struct {
 		Thread *struct {
@@ -85,51 +97,65 @@ func (p *DefaultLoginProbe) Thread(ctx context.Context, thread string) error {
 		} `json:"environment"`
 	}
 	if err := p.runJSON(ctx, &show, "thread", "show", thread, "--json"); err != nil {
-		return err
+		return nil, err
 	}
 	if show.Thread == nil || show.Thread.ID != thread || show.Thread.ProjectID == "" {
-		return errors.New("bb did not name the thread's project")
+		return nil, errors.New("bb did not name the thread's project")
 	}
 	if show.Environment == nil || show.Environment.HostID != p.host {
-		return errors.New("the thread does not run on this machine")
+		return nil, errors.New("the thread does not run on this machine")
 	}
 	project := show.Thread.ProjectID
-	if ok, seen := p.projects[project]; seen {
-		if !ok {
-			return errors.New("the project sets a directory variable or could not be read")
-		}
-		return nil
+	if p.failed[project] {
+		return nil, errors.New("the project's variables could not be read")
 	}
-	err := p.envUnset(ctx, "machine", "env", "list", "--project", project, "--json")
-	p.projects[project] = err == nil
-	return err
+	names, seen := p.projects[project]
+	if !seen {
+		var err error
+		names, err = p.loginNames(ctx, "machine", "env", "list", "--project", project, "--json")
+		if err != nil {
+			p.failed[project] = true
+			return nil, err
+		}
+		p.projects[project] = names
+	}
+	return mergeNames(p.global, names), nil
 }
 
-func (p *DefaultLoginProbe) envUnset(ctx context.Context, args ...string) error {
+func mergeNames(a, b []string) []string {
+	out := append([]string(nil), a...)
+	for _, n := range b {
+		if !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func (p *DefaultLoginProbe) loginNames(ctx context.Context, args ...string) ([]string, error) {
 	var list struct {
 		Variables          *[]json.RawMessage `json:"variables"`
 		InheritedVariables *[]json.RawMessage `json:"inheritedVariables"`
 	}
 	if err := p.runJSON(ctx, &list, args...); err != nil {
-		return err
+		return nil, err
 	}
 	if list.Variables == nil || list.InheritedVariables == nil {
-		return errors.New("bb did not list machine variables")
+		return nil, errors.New("bb did not list machine variables")
 	}
+	var out []string
 	for _, raw := range append(append([]json.RawMessage{}, *list.Variables...), *list.InheritedVariables...) {
 		var v struct {
 			Name *string `json:"name"`
 		}
 		if json.Unmarshal(raw, &v) != nil || v.Name == nil {
-			return errors.New("bb listed a variable without a name")
+			return nil, errors.New("bb listed a variable without a name")
 		}
-		for _, name := range directoryVariables {
-			if strings.EqualFold(*v.Name, name) {
-				return fmt.Errorf("%s is set", name)
-			}
+		if name := strings.ToUpper(*v.Name); loginRelated(name) && !slices.Contains(out, name) {
+			out = append(out, name)
 		}
 	}
-	return nil
+	return out, nil
 }
 
 func (p *DefaultLoginProbe) pluginsContributeNothing(ctx context.Context) error {

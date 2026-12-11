@@ -74,7 +74,24 @@ type LoopObservation struct {
 	ObservedMatchSource string
 	Home                string
 	EntryLoginSettings  map[string]string
-	DefaultLoginAt      *time.Time
+	BBSettings          *BBSettings
+}
+
+type BBSettings struct {
+	At       time.Time
+	Readable bool
+	Names    []string
+}
+
+func (b *BBSettings) names(names ...string) bool {
+	for _, n := range names {
+		for _, have := range b.Names {
+			if strings.EqualFold(have, n) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type AccountRef struct {
@@ -335,9 +352,41 @@ type loopPlacement[G any] struct {
 	unknownReason  string
 	observedAt     *time.Time
 	observedSource string
+	entry          string
 }
 
 func placeLoop[G comparable](lo LoopObservation, catalog accounts.File, groupByEntryID map[string]G, now time.Time) loopPlacement[G] {
+	if lo.StatedAccountID != "" || !lo.ActiveIsBB || lo.BBSettings == nil {
+		return placeRecorded(lo, catalog, groupByEntryID, now)
+	}
+	bs := lo.BBSettings
+	if !bs.Readable {
+		return loopPlacement[G]{unknownReason: "bb_settings_unverified"}
+	}
+	if accounts.LoginSelector(lo.ActiveProvider, bs.Names) != "" {
+		return loopPlacement[G]{unknownReason: "bb_login_variable"}
+	}
+	pl := placeRecorded(lo, catalog, groupByEntryID, now)
+	if pl.unknownReason != "" || pl.use.ObservedSource == SourceBBEnvironment || pl.entry == "" {
+		return pl
+	}
+	if bs.names(accounts.LoginDirectoryVariable(lo.ActiveProvider)) && isDefaultEntry(catalog, pl.entry, lo.ActiveProvider, lo.Home) {
+		return loopPlacement[G]{unknownReason: "bb_settings_differ", observedAt: pl.observedAt, observedSource: pl.observedSource}
+	}
+	return pl
+}
+
+func isDefaultEntry(catalog accounts.File, id, provider, home string) bool {
+	def := accounts.DefaultDirectory(provider, home)
+	for _, e := range catalog.Entries {
+		if e.ID == id {
+			return def != "" && filepath.Clean(accounts.ObservedDirectory(e, home)) == def
+		}
+	}
+	return false
+}
+
+func placeRecorded[G comparable](lo LoopObservation, catalog accounts.File, groupByEntryID map[string]G, now time.Time) loopPlacement[G] {
 	if lo.StatedAccountID != "" {
 		if !lo.StatedRouteValid {
 			return loopPlacement[G]{unknownReason: "stated_route_invalid"}
@@ -363,6 +412,7 @@ func placeLoop[G comparable](lo LoopObservation, catalog accounts.File, groupByE
 		}
 		if g, ok := groupByEntryID[lo.ObservedMatchID]; ok {
 			return loopPlacement[G]{
+				entry: lo.ObservedMatchID,
 				group: g,
 				use: LoopUse{
 					Loop:           lo.Loop,
@@ -409,6 +459,7 @@ func placeLoop[G comparable](lo LoopObservation, catalog accounts.File, groupByE
 			return loopPlacement[G]{unknownReason: "no_entry", observedAt: &at, observedSource: obs.Source}
 		}
 		return loopPlacement[G]{
+			entry: matches[0],
 			group: g,
 			use: LoopUse{
 				Loop:           lo.Loop,
@@ -426,10 +477,11 @@ func placeLoop[G comparable](lo LoopObservation, catalog accounts.File, groupByE
 
 func placeOnDefaultLogin[G comparable](lo LoopObservation, catalog accounts.File, groupByEntryID map[string]G, now time.Time) loopPlacement[G] {
 	def := accounts.DefaultDirectory(lo.ActiveProvider, lo.Home)
-	if !lo.ActiveIsBB || lo.DefaultLoginAt == nil || def == "" {
+	bs := lo.BBSettings
+	if !lo.ActiveIsBB || bs == nil || !bs.Readable || def == "" || bs.names(accounts.LoginDirectoryVariable(lo.ActiveProvider)) {
 		return loopPlacement[G]{unknownReason: "not_observed"}
 	}
-	at := lo.DefaultLoginAt.UTC()
+	at := bs.At.UTC()
 	if now.Sub(at) > ObservedMaxAge || at.Sub(now) > ObservedClockSlack {
 		return loopPlacement[G]{unknownReason: "stale", observedAt: &at, observedSource: SourceBBEnvironment}
 	}

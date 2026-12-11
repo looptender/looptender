@@ -76,17 +76,17 @@ func cleanBB() *fakeBB {
 	}
 }
 
-func TestDefaultLoginConfirmedWhenNothingSetsADirectory(t *testing.T) {
+func TestBBSettingsNameNoLoginVariable(t *testing.T) {
 	f := cleanBB()
 	p := f.probe()
 	if err := p.Machine(context.Background()); err != nil {
 		t.Fatalf("Machine: %v", err)
 	}
-	if err := p.Thread(context.Background(), "thr_example"); err != nil {
-		t.Fatalf("Thread: %v", err)
-	}
-	if err := p.Thread(context.Background(), "thr_example"); err != nil {
-		t.Fatalf("Thread again: %v", err)
+	for range 2 {
+		names, err := p.Thread(context.Background(), "thr_example")
+		if err != nil || len(names) != 0 {
+			t.Fatalf("Thread: %v %v", names, err)
+		}
 	}
 	projectReads := 0
 	for _, c := range f.calls {
@@ -99,19 +99,47 @@ func TestDefaultLoginConfirmedWhenNothingSetsADirectory(t *testing.T) {
 	}
 }
 
-func TestDefaultLoginUnknown(t *testing.T) {
+func TestBBSettingsNameEveryLoginVariable(t *testing.T) {
+	for _, name := range []string{"CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE", "CLAUDE_CODE_USE_BEDROCK", "ANTHROPIC_EXAMPLE_NEW", "CODEX_HOME", "CODEX_API_KEY", "OPENAI_API_KEY", "OPENAI_EXAMPLE_NEW"} {
+		for _, where := range []string{"global", "project", "inherited"} {
+			f := cleanBB()
+			list := `{"variables":[{"name":"` + name + `"}],"inheritedVariables":[]}`
+			switch where {
+			case "global":
+				f.global = list
+			case "project":
+				f.project = list
+			default:
+				f.project = `{"variables":[],"inheritedVariables":[{"name":"` + strings.ToLower(name) + `"}]}`
+			}
+			p := f.probe()
+			if err := p.Machine(context.Background()); err != nil {
+				t.Fatalf("%s %s: Machine: %v", name, where, err)
+			}
+			names, err := p.Thread(context.Background(), "thr_example")
+			if err != nil || len(names) != 1 || names[0] != name {
+				t.Fatalf("%s %s: %v %v", name, where, names, err)
+			}
+		}
+	}
+	f := cleanBB()
+	f.global = `{"variables":[{"name":"EXAMPLE_UNRELATED"},{"name":"ANTHROPIC_MODEL"}],"inheritedVariables":[]}`
+	p := f.probe()
+	if err := p.Machine(context.Background()); err != nil {
+		t.Fatalf("Machine: %v", err)
+	}
+	if names, err := p.Thread(context.Background(), "thr_example"); err != nil || len(names) != 0 {
+		t.Fatalf("names with nothing to do with login: %v %v", names, err)
+	}
+}
+
+func TestBBSettingsUnverifiable(t *testing.T) {
 	cases := []struct {
 		name   string
 		change func(*fakeBB)
 		thread bool
 	}{
 		{name: "a second machine", change: func(f *fakeBB) { f.machines = `[{"id":"host_example"},{"id":"host_other"}]` }},
-		{name: "CODEX_HOME set for every project", change: func(f *fakeBB) {
-			f.global = `{"variables":[{"name":"CODEX_HOME"}],"inheritedVariables":[]}`
-		}},
-		{name: "CLAUDE_CONFIG_DIR set for every project", change: func(f *fakeBB) {
-			f.global = `{"variables":[{"name":"CLAUDE_CONFIG_DIR"}],"inheritedVariables":[]}`
-		}},
 		{name: "a variable without a name", change: func(f *fakeBB) {
 			f.global = `{"variables":[{"key":"CODEX_HOME"}],"inheritedVariables":[]}`
 		}},
@@ -127,9 +155,6 @@ func TestDefaultLoginUnknown(t *testing.T) {
 		}},
 		{name: "the plugin list fails", change: func(f *fakeBB) { f.failOn = "plugin list" }},
 		{name: "the machine list fails", change: func(f *fakeBB) { f.failOn = "machine list" }},
-		{name: "the project sets CODEX_HOME", thread: true, change: func(f *fakeBB) {
-			f.project = `{"variables":[],"inheritedVariables":[{"name":"codex_home"}]}`
-		}},
 		{name: "the thread runs on another machine", thread: true, change: func(f *fakeBB) {
 			f.thread = `{"thread":{"id":"thr_example","projectId":"proj_example"},"environment":{"hostId":"host_other"}}`
 		}},
@@ -151,7 +176,7 @@ func TestDefaultLoginUnknown(t *testing.T) {
 				if merr == nil {
 					t.Fatal("the machine check passed")
 				}
-				if p.Thread(context.Background(), "thr_example") == nil {
+				if _, err := p.Thread(context.Background(), "thr_example"); err == nil {
 					t.Fatal("a thread passed after the machine check failed")
 				}
 				return
@@ -159,7 +184,7 @@ func TestDefaultLoginUnknown(t *testing.T) {
 			if merr != nil {
 				t.Fatalf("Machine: %v", merr)
 			}
-			if p.Thread(context.Background(), "thr_example") == nil {
+			if _, err := p.Thread(context.Background(), "thr_example"); err == nil {
 				t.Fatal("the thread check passed")
 			}
 		})

@@ -298,28 +298,28 @@ func TestLoopPlacementStatedObservedAndUnknownTable(t *testing.T) {
 		{
 			name:       "a BB Claude thread with no directory variable is on the default login",
 			cat:        catDefault,
-			lo:         LoopObservation{Loop: "l10", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, DefaultLoginAt: &bbRead},
+			lo:         LoopObservation{Loop: "l10", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true}},
 			wantPlaced: "Default",
 			wantBasis:  BasisObserved,
 		},
 		{
 			name:       "a BB Codex thread with no directory variable is on the default login",
 			cat:        catCodex,
-			lo:         LoopObservation{Loop: "l11", ActiveProvider: "codex", ActiveIsBB: true, Home: home, DefaultLoginAt: &bbRead},
+			lo:         LoopObservation{Loop: "l11", ActiveProvider: "codex", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true}},
 			wantPlaced: "Codex Default",
 			wantBasis:  BasisObserved,
 		},
 		{
 			name:       "an entry naming the default directory and an inherited entry are ambiguous",
 			cat:        catCodexBoth,
-			lo:         LoopObservation{Loop: "l12", ActiveProvider: "codex", ActiveIsBB: true, Home: home, DefaultLoginAt: &bbRead},
+			lo:         LoopObservation{Loop: "l12", ActiveProvider: "codex", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true}},
 			wantBasis:  BasisUnknown,
 			wantReason: "ambiguous",
 		},
 		{
 			name:       "no entry for the default login stays unknown",
 			cat:        catCodexNone,
-			lo:         LoopObservation{Loop: "l13", ActiveProvider: "codex", ActiveIsBB: true, Home: home, DefaultLoginAt: &bbRead},
+			lo:         LoopObservation{Loop: "l13", ActiveProvider: "codex", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true}},
 			wantBasis:  BasisUnknown,
 			wantReason: "no_entry",
 		},
@@ -333,23 +333,86 @@ func TestLoopPlacementStatedObservedAndUnknownTable(t *testing.T) {
 		{
 			name:       "a loop that is not a BB thread is never placed by the BB environment",
 			cat:        catCodex,
-			lo:         LoopObservation{Loop: "l15", ActiveProvider: "codex", Home: home, DefaultLoginAt: &bbRead},
+			lo:         LoopObservation{Loop: "l15", ActiveProvider: "codex", Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true}},
 			wantBasis:  BasisUnknown,
 			wantReason: "not_observed",
 		},
 		{
 			name:       "an old BB environment reading is stale",
 			cat:        catCodex,
-			lo:         LoopObservation{Loop: "l16", ActiveProvider: "codex", ActiveIsBB: true, Home: home, DefaultLoginAt: &oldRead},
+			lo:         LoopObservation{Loop: "l16", ActiveProvider: "codex", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: oldRead, Readable: true}},
 			wantBasis:  BasisUnknown,
 			wantReason: "stale",
 		},
 		{
 			name:       "a recorded directory wins over the BB environment",
 			cat:        testCatalog(eA, eB, eDefault),
-			lo:         LoopObservation{Loop: "l17", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, DefaultLoginAt: &bbRead, Observed: mkRec(dirB, now.Add(-time.Hour))},
+			lo:         LoopObservation{Loop: "l17", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true}, Observed: mkRec(dirB, now.Add(-time.Hour))},
 			wantPlaced: "Beta",
 			wantBasis:  BasisObserved,
+		},
+		{
+			name:       "BB settings naming a token make a recorded directory unknown",
+			cat:        testCatalog(eA, eB, eDefault),
+			lo:         LoopObservation{Loop: "l18", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true, Names: []string{"ANTHROPIC_API_KEY"}}, Observed: mkRec(dirB, now.Add(-time.Hour))},
+			wantBasis:  BasisUnknown,
+			wantReason: "bb_login_variable",
+		},
+		{
+			name:       "BB settings naming the keychain directory make the default login unknown",
+			cat:        catDefault,
+			lo:         LoopObservation{Loop: "l19", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true, Names: []string{"CLAUDE_SECURESTORAGE_CONFIG_DIR"}}},
+			wantBasis:  BasisUnknown,
+			wantReason: "bb_login_variable",
+		},
+		{
+			name:       "a Codex key in BB settings makes a Codex thread unknown",
+			cat:        catCodex,
+			lo:         LoopObservation{Loop: "l20", ActiveProvider: "codex", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true, Names: []string{"OPENAI_API_KEY"}}},
+			wantBasis:  BasisUnknown,
+			wantReason: "bb_login_variable",
+		},
+		{
+			name:       "a Claude token in BB settings says nothing about a Codex thread",
+			cat:        catCodex,
+			lo:         LoopObservation{Loop: "l21", ActiveProvider: "codex", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true, Names: []string{"CLAUDE_CODE_OAUTH_TOKEN"}}},
+			wantPlaced: "Codex Default",
+			wantBasis:  BasisObserved,
+		},
+		{
+			name:       "unverifiable BB settings make a recorded directory unknown",
+			cat:        testCatalog(eA, eB, eDefault),
+			lo:         LoopObservation{Loop: "l22", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead}, Observed: mkRec(dirB, now.Add(-time.Hour))},
+			wantBasis:  BasisUnknown,
+			wantReason: "bb_settings_unverified",
+		},
+		{
+			name:       "a recorded default login is unknown when BB settings name a directory",
+			cat:        catDefault,
+			lo:         LoopObservation{Loop: "l23", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true, Names: []string{"CLAUDE_CONFIG_DIR"}}, Observed: mkUnset(now.Add(-time.Hour))},
+			wantBasis:  BasisUnknown,
+			wantReason: "bb_settings_differ",
+		},
+		{
+			name:       "a recorded named directory stands when BB settings name a directory",
+			cat:        testCatalog(eA, eB, eDefault),
+			lo:         LoopObservation{Loop: "l24", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true, Names: []string{"CLAUDE_CONFIG_DIR"}}, Observed: mkRec(dirB, now.Add(-time.Hour))},
+			wantPlaced: "Beta",
+			wantBasis:  BasisObserved,
+		},
+		{
+			name:       "no record and a directory in BB settings is never the default login",
+			cat:        catCodex,
+			lo:         LoopObservation{Loop: "l25", ActiveProvider: "codex", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true, Names: []string{"CODEX_HOME"}}},
+			wantBasis:  BasisUnknown,
+			wantReason: "not_observed",
+		},
+		{
+			name:       "a stated account stands whatever BB settings say",
+			cat:        cat,
+			lo:         LoopObservation{Loop: "l26", ActiveProvider: "claude-code", ActiveIsBB: true, StatedAccountID: eA.ID, StatedRouteValid: true, BBSettings: &BBSettings{At: bbRead, Names: []string{"ANTHROPIC_API_KEY"}}},
+			wantPlaced: "Alpha",
+			wantBasis:  BasisStated,
 		},
 		{
 			name:       "no observation never guessed",
@@ -630,7 +693,7 @@ func TestDefaultLoginPlacementNamesTheBBEnvironment(t *testing.T) {
 	now := time.Date(2030, 6, 10, 12, 0, 0, 0, time.UTC)
 	read := now.Add(-time.Minute)
 	cat := testCatalog(testEntry("codex-default", "Codex Default", "codex", "inherited", ""))
-	sum := SummarizeAll(cat, QuotaCache{}, []LoopObservation{{Loop: "l1", ActiveProvider: "codex", ActiveIsBB: true, Home: "/private/example/home", DefaultLoginAt: &read}}, now)
+	sum := SummarizeAll(cat, QuotaCache{}, []LoopObservation{{Loop: "l1", ActiveProvider: "codex", ActiveIsBB: true, Home: "/private/example/home", BBSettings: &BBSettings{At: read, Readable: true}}}, now)
 	if len(sum.Accounts) != 1 || len(sum.Accounts[0].Loops) != 1 {
 		t.Fatalf("loop not placed: %+v", sum)
 	}
