@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -52,6 +53,7 @@ type routerStatusOut struct {
 	Directory        string                  `json:"directory"`
 	Answering        bool                    `json:"answering"`
 	PointedCount     int                     `json:"pointedCount"`
+	BBCodexFolders   []string                `json:"bbCodexFolders,omitempty"`
 	HasFrontCert     bool                    `json:"hasFrontCert"`
 	Subscriptions    []routerSubscriptionOut `json:"subscriptions,omitempty"`
 	Decisions        int64                   `json:"decisions,omitempty"`
@@ -187,6 +189,9 @@ func routerStatusCommand(e env, args []string) int {
 	for _, s := range out.Subscriptions {
 		fmt.Fprintf(e.stdout, "  %s: %s\n", s.Label, s.Text)
 	}
+	for _, folder := range out.BBCodexFolders {
+		fmt.Fprintf(e.stdout, "  %s.\n", routerBBCodexDownText(folder))
+	}
 	if out.Answering && len(out.Subscriptions) > 0 {
 		fmt.Fprintf(e.stdout, "  decisions %d, routed %d, login not usable %d\n", out.Decisions, out.Routed, out.LoginUnavailable)
 	}
@@ -206,6 +211,12 @@ func readRouterStatus(dir string) routerStatusOut {
 		}
 		if ps, err := readPointerState(dir); err == nil {
 			out.PointedCount = len(ps.Entries)
+			for _, entry := range ps.Entries {
+				if entry.Record.Kind == pointer.KindCodexConfig {
+					out.BBCodexFolders = append(out.BBCodexFolders, filepath.Dir(entry.Path))
+				}
+			}
+			sort.Strings(out.BBCodexFolders)
 		}
 		if _, err := os.Lstat(filepath.Join(dir, routerFrontCertName)); err == nil {
 			out.HasFrontCert = true
@@ -269,10 +280,15 @@ func routerOnCommand(e env, args []string) int {
 	accountsFlag := fs.String("accounts", "", "accounts catalog whose Claude Code subscriptions form the router's set when none is chosen yet (default: the service's, else the default catalog)")
 	claudeDir := fs.String("claude-dir", "", "Claude Code directory whose sessions are switched (default ~/.claude, the one BB's Claude threads use)")
 	codexHome := fs.String("codex-home", "", "Codex home whose sessions started with the looptender profile are switched")
+	bbOnly := fs.Bool("bb-only", false, "with --codex-home: prepare a Codex folder used only by BB's threads, pointing its own config.toml at the router after you confirm")
 	var settingsFiles stringListFlag
 	fs.Var(&settingsFiles, "settings", "settings file to point at the front (repeatable)")
 	if fs.Parse(args) != nil || fs.NArg() != 0 {
-		e.errf("usage: router on [--claude-dir DIR | --codex-home DIR] | [--dir DIR] [--front-url URL] [--tls] [--settings FILE]... [--allow-unstarted]")
+		e.errf("usage: router on [--claude-dir DIR | --codex-home DIR [--bb-only]] | [--dir DIR] [--front-url URL] [--tls] [--settings FILE]... [--allow-unstarted]")
+		return exitUsage
+	}
+	if *bbOnly && *codexHome == "" {
+		e.errf("router: --bb-only needs --codex-home")
 		return exitUsage
 	}
 	if *claudeDir != "" && (len(settingsFiles) > 0 || *frontURL != "") {
@@ -317,7 +333,7 @@ func routerOnCommand(e env, args []string) int {
 		}
 		userHome, _ := os.UserHomeDir()
 		cur, _ := readRouterState(dir)
-		p, refusal := planCodexRouterOn(routerOnInputs{Record: rec, Recorded: recorded, Catalog: cat, Set: cur.Accounts, UserHome: userHome}, home)
+		p, refusal := planCodexRouterOn(routerOnInputs{Record: rec, Recorded: recorded, Catalog: cat, Set: cur.Accounts, UserHome: userHome}, home, *bbOnly)
 		if refusal != "" {
 			e.errf("router: not turned on, nothing changed: %s.", refusal)
 			return exitFailed
@@ -329,6 +345,11 @@ func routerOnCommand(e env, args []string) int {
 		*frontURL, *useTLS = p.FrontURL, true
 		settingsFiles = stringListFlag{p.Profile}
 		codexPlan = &p
+		if p.BBOnly {
+			if code, ok := confirmBBCodexFolder(e, p, filepath.Join(dir, routerFrontCertName)); !ok {
+				return code
+			}
+		}
 	} else if len(settingsFiles) == 0 && *frontURL == "" {
 		rec, recorded, err := readRouterServiceRecord(dir)
 		if err != nil {
@@ -430,10 +451,11 @@ func routerOnCommand(e env, args []string) int {
 			return exitFailed
 		}
 		rec, err := pointer.PointFile(absPath, pointer.Pointer{
-			BaseURL:   *frontURL,
-			Secret:    secret,
-			TrustFile: trustFile,
-			Codex:     codexPlan != nil,
+			BaseURL:     *frontURL,
+			Secret:      secret,
+			TrustFile:   trustFile,
+			Codex:       codexPlan != nil && !codexPlan.BBOnly,
+			CodexConfig: codexPlan != nil && codexPlan.BBOnly,
 		})
 		if err != nil {
 			rollback()
@@ -471,11 +493,16 @@ func routerOnCommand(e env, args []string) int {
 	if setNote != "" {
 		fmt.Fprintln(e.stdout, setNote)
 	}
-	if codexPlan != nil {
+	if codexPlan != nil && codexPlan.BBOnly {
+		fmt.Fprintf(e.stdout, "Subscription switching is on for BB's Codex threads that run in %s.\n", codexPlan.CodexHome)
+		fmt.Fprint(e.stdout, routerBBCodexEnvText(codexPlan.CodexHome, trustFile))
+		fmt.Fprintln(e.stdout, routerBBCodexDownText(codexPlan.CodexHome)+".")
+		fmt.Fprintf(e.stdout, "Order: %s. Turn it off with `looptender router off`.\n", strings.Join(codexPlan.Order, ", "))
+	} else if codexPlan != nil {
 		fmt.Fprintf(e.stdout, "Subscription switching is on for Codex sessions that use %s and start with its looptender profile and the router's certificate:\n", codexPlan.CodexHome)
 		fmt.Fprintf(e.stdout, "  CODEX_HOME=%s %s=%s codex -p %s\n", shellQuote(codexPlan.CodexHome), pointer.CodexTrustEnv, shellQuote(trustFile), pointer.CodexProfile)
 		fmt.Fprintf(e.stdout, "A headless Codex loop uses it with extra_args [\"-p\", %q] and env %s: %s.\n", pointer.CodexProfile, pointer.CodexTrustEnv, trustFile)
-		fmt.Fprintln(e.stdout, "Sessions started without the profile, BB's Codex threads among them, are not switched and are unchanged.")
+		fmt.Fprintln(e.stdout, "Sessions started without the profile are not switched and are unchanged. BB's Codex threads are switched only in a folder of their own: `looptender router on --codex-home DIR --bb-only`.")
 		fmt.Fprintf(e.stdout, "A launch with -p %s goes only through the router's front: while the front is not running it fails and does not fall back to its own login. After `looptender router off`, remove -p %s and %s from those launches.\n", pointer.CodexProfile, pointer.CodexProfile, pointer.CodexTrustEnv)
 		fmt.Fprintf(e.stdout, "Order: %s. Turn it off with `looptender router off`.\n", strings.Join(codexPlan.Order, ", "))
 	}
@@ -521,15 +548,20 @@ func routerOffCommand(e env, args []string) int {
 
 	var failed int
 	codexProfiles := 0
+	var bbFolders, changed []string
 	for path, entry := range ps.Entries {
-		if entry.Record.Kind == pointer.KindCodex {
+		switch entry.Record.Kind {
+		case pointer.KindCodex:
 			codexProfiles++
+		case pointer.KindCodexConfig:
+			bbFolders = append(bbFolders, filepath.Dir(entry.Path))
 		}
 		nextRec, err := pointer.UnpointFile(entry.Path, entry.Record, &ps.Clients, entry.ClientID)
 		if err != nil {
 			if errors.Is(err, pointer.ErrChanged) {
 				_ = ps.Clients.Rotate(entry.ClientID)
 				delete(ps.Entries, path)
+				changed = append(changed, entry.Path)
 				continue
 			}
 			failed++
@@ -560,6 +592,16 @@ func routerOffCommand(e env, args []string) int {
 		return exitFailed
 	}
 	fmt.Fprintln(e.stdout, "router: off")
+	sort.Strings(changed)
+	for _, path := range changed {
+		fmt.Fprintf(e.stdout, "%s was changed since looptender wrote it and is left as it is. Remove its pointer to the router yourself.\n", path)
+	}
+	sort.Strings(bbFolders)
+	for _, folder := range bbFolders {
+		fmt.Fprintf(e.stdout, "BB's Codex threads in %s now use that folder's own login directly. To give them back their previous Codex login, unset the two variables you set for BB, with the same --project if you used one:\n", folder)
+		fmt.Fprintln(e.stdout, "  bb machine env unset CODEX_HOME --project <project-id>")
+		fmt.Fprintf(e.stdout, "  bb machine env unset %s --project <project-id>\n", pointer.CodexTrustEnv)
+	}
 	if codexProfiles > 0 {
 		fmt.Fprintf(e.stdout, "Codex launches that still pass -p %s no longer find its profile. Remove -p %s and %s from them, headless loops' extra_args and env included.\n", pointer.CodexProfile, pointer.CodexProfile, pointer.CodexTrustEnv)
 	}

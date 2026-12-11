@@ -97,7 +97,16 @@ func codexProfileValue(t *testing.T, text, key string) string {
 	return ""
 }
 
-func TestRouterRoutesCodexFileLogins(t *testing.T) {
+type codexRouterHarness struct {
+	*claudeRouterHarness
+	main        claudeSub
+	work, side  codexSub
+	port        int
+	writeRecord func(tls bool)
+}
+
+func newCodexRouterHarness(t *testing.T) codexRouterHarness {
+	t.Helper()
 	main := claudeSub{id: "0123456789abcdef0123456789abcdef", label: "main", account: "11111111-2222-4333-8444-555555555555", token: "sk-ant-oat01-fictional-main"}
 	h := newClaudeRouterHarness(t, main)
 	main = h.subs[0]
@@ -137,6 +146,12 @@ func TestRouterRoutesCodexFileLogins(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	return codexRouterHarness{claudeRouterHarness: h, main: main, work: work, side: side, port: port, writeRecord: writeRecord}
+}
+
+func TestRouterRoutesCodexFileLogins(t *testing.T) {
+	ch := newCodexRouterHarness(t)
+	h, main, work, side, port, writeRecord := ch.claudeRouterHarness, ch.main, ch.work, ch.side, ch.port, ch.writeRecord
 	configBytes := []byte("model = \"example\"\n")
 	if err := os.WriteFile(filepath.Join(work.dir, "config.toml"), configBytes, 0o600); err != nil {
 		t.Fatal(err)
@@ -162,7 +177,7 @@ func TestRouterRoutesCodexFileLogins(t *testing.T) {
 		t.Fatal("a refused on left a profile behind")
 	}
 	code, onOut, errOut := runRouterCLI(t, "on", "--dir", h.routerDir, "--codex-home", work.dir)
-	if code != exitOK || !strings.Contains(onOut, "codex -p looptender") || !strings.Contains(onOut, pointer.CodexTrustEnv) || !strings.Contains(onOut, "BB's Codex threads among them, are not switched") || !strings.Contains(onOut, "does not fall back to its own login") {
+	if code != exitOK || !strings.Contains(onOut, "codex -p looptender") || !strings.Contains(onOut, pointer.CodexTrustEnv) || !strings.Contains(onOut, "BB's Codex threads are switched only in a folder of their own") || !strings.Contains(onOut, "does not fall back to its own login") {
 		t.Fatalf("on: %d %q %q", code, onOut, errOut)
 	}
 	profile, err := os.ReadFile(filepath.Join(work.dir, pointer.CodexProfileFile))
@@ -285,10 +300,13 @@ func TestRouterLoginTextNamesCodex(t *testing.T) {
 	if got := routerLoginText(login.StateUnsupported, "", login.ProviderCodex); !strings.Contains(got, "cli_auth_credentials_store") {
 		t.Fatalf("%q", got)
 	}
-	if got := routerPointerProvider("/tmp/codex-home/looptender.config.toml"); got != login.ProviderCodex {
+	if got := routerPointerProvider(pointerEntry{Path: "/tmp/codex-home/looptender.config.toml"}); got != login.ProviderCodex {
 		t.Fatal(got)
 	}
-	if got := routerPointerProvider("/tmp/claude-home/settings.json"); got != login.ProviderClaude {
+	if got := routerPointerProvider(pointerEntry{Path: "/tmp/claude-home/settings.json"}); got != login.ProviderClaude {
+		t.Fatal(got)
+	}
+	if got := routerPointerProvider(pointerEntry{Path: "/tmp/codex-bb/config.toml", Record: pointer.Record{Kind: pointer.KindCodexConfig}}); got != login.ProviderCodex {
 		t.Fatal(got)
 	}
 	if got := routerLoginText(login.StateExpired, "", login.ProviderClaude); !strings.Contains(got, "Claude Code refreshes it") {
