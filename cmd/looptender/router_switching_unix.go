@@ -282,9 +282,15 @@ type routerSwitchingAddition struct {
 	key      string
 }
 
-var routerSwitchingEnviron = os.Environ
+var (
+	routerSwitchingEnviron = os.Environ
+	routerSetWrite         = writePrivateJSON
+)
 
-const routerAddNameRefused = "name_refused"
+const (
+	routerAddNameRefused = "name_refused"
+	routerAddedNotInSet  = "added_not_in_set"
+)
 
 func routerSwitchingAdditionFor(ctx context.Context, routerDir, accountsDir, kind, label string) (routerSwitchingAddition, string, string) {
 	dir, in, st, _, defAcc := routerSwitchingInputs(routerDir, accountsDir)
@@ -422,11 +428,11 @@ func routerSwitchingAddApply(ctx context.Context, routerDir, accountsDir, kind, 
 	st, err := readRouterState(a.router)
 	if err == nil && !routerInSet(st.Accounts, id) {
 		st.Accounts = append(st.Accounts, id)
-		err = writePrivateJSON(filepath.Join(a.router, routerStateFileName), st)
+		err = routerSetWrite(filepath.Join(a.router, routerStateFileName), st)
 	}
 	if err != nil {
 		if kind == routerNeedDefaultLogin {
-			return "Added " + a.label + " as an account, but it could not be added to the router's set. Turn the switch on again to add it.", "refused"
+			return "Added " + a.label + " as an account, but it could not be added to the router's set. Turn the switch on again to add it.", routerAddedNotInSet
 		}
 		return "The router's set could not be saved. Nothing was changed.", "refused"
 	}

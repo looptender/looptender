@@ -307,3 +307,27 @@ func TestStudioSwitchingRefusesADefaultLoginChosenElsewhere(t *testing.T) {
 		t.Fatalf("with neither: %+v", r.Result)
 	}
 }
+
+func TestStudioSwitchingAddSaysWhenTheSetCouldNotBeWritten(t *testing.T) {
+	s, _ := newSwitchingAddWorld(t)
+	if err := writePrivateJSON(filepath.Join(s.h.routerDir, routerStateFileName), routerStateFile{Accounts: []string{s.h.subs[0].id, s.h.subs[1].id}}); err != nil {
+		t.Fatal(err)
+	}
+	_, _, refusal, key := routerSwitchingAddPrepare(t.Context(), s.h.routerDir, s.h.accountsDir, routerNeedDefaultLogin, "Example default")
+	if refusal != "" {
+		t.Fatal(refusal)
+	}
+	prev := routerSetWrite
+	routerSetWrite = func(string, any) error { return os.ErrPermission }
+	text, outcome := routerSwitchingAddApply(t.Context(), s.h.routerDir, s.h.accountsDir, routerNeedDefaultLogin, "Example default", key)
+	routerSetWrite = prev
+	if outcome != "added_not_in_set" || !strings.Contains(text, "could not be added to the router's set") {
+		t.Fatalf("a failed set write: %s %s", outcome, text)
+	}
+	if n := len(s.catalog().Entries); n != 3 {
+		t.Fatalf("the account was not added: %d entries", n)
+	}
+	if r := s.switchOn(); r.Result == nil || r.Result.Outcome != "needs_router_set" {
+		t.Fatalf("after a failed set write: %+v", r)
+	}
+}
