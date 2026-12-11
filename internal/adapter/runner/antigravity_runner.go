@@ -29,6 +29,7 @@ type AntigravityConfig struct {
 	Effort           string
 	ReadUsage        func(ctx context.Context) ([]AntigravityUsageBucket, error)
 	Profile          string
+	Authenticate     bool
 }
 
 type Antigravity struct {
@@ -531,7 +532,7 @@ func (a *Antigravity) Send(ctx context.Context, prompt string, mode adapter.Mode
 		Model:       a.cfg.Model,
 		Effort:      a.cfg.Effort,
 		Profile:     a.cfg.Profile,
-		SignedIn:    a.cfg.Profile == ACPProfileGrok && GrokStoredLogin(a.cfg.Env),
+		SignedIn:    a.cfg.Profile == ACPProfileGrok && a.cfg.Authenticate && GrokStoredLogin(a.cfg.Env),
 	})
 	key, err := a.dir.startWithKey(a.cfg.Command, workdir, prompt, envList(a.cfg.Env), string(spec), stopKey)
 	if err != nil {

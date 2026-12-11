@@ -182,6 +182,13 @@ func grokStandIn() {
 			send(grokSetup)
 			send(grokInit)
 		case "authenticate":
+			if f := os.Getenv("KEEPGOING_GROK_AUTH_LOG"); f != "" {
+				_ = os.WriteFile(f, []byte("authenticate"), 0o600)
+			}
+			if mode == "auth_hangs" {
+				time.Sleep(30 * time.Second)
+				os.Exit(0)
+			}
 			send(grokAuthOK)
 		case "session/new":
 			send(grokSetup)
@@ -206,6 +213,11 @@ func grokStandIn() {
 
 func newGrokRunner(t *testing.T, mode string, signedIn bool) *Antigravity {
 	t.Helper()
+	return newGrokRunnerWith(t, mode, signedIn, true, 20*time.Second)
+}
+
+func newGrokRunnerWith(t *testing.T, mode string, signedIn, optIn bool, handshake time.Duration) *Antigravity {
+	t.Helper()
 	root := filepath.Join(t.TempDir(), "café-项目")
 	home := filepath.Join(root, "grok-home")
 	if err := os.MkdirAll(home, 0o700); err != nil {
@@ -218,8 +230,8 @@ func newGrokRunner(t *testing.T, mode string, signedIn bool) *Antigravity {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := map[string]string{"KEEPGOING_TEST_HELPER": "grok-acp", "KEEPGOING_GROK_MODE": mode, "GROK_HOME": home}
-	a := NewAntigravity(AntigravityConfig{Command: []string{self, "agent", "--no-leader", "stdio"}, Workdir: root, Env: env, Profile: ACPProfileGrok, HandshakeTimeout: 20 * time.Second, ExitTimeout: 10 * time.Second}, filepath.Join(root, "target"))
+	env := map[string]string{"KEEPGOING_TEST_HELPER": "grok-acp", "KEEPGOING_GROK_MODE": mode, "GROK_HOME": home, "KEEPGOING_GROK_AUTH_LOG": filepath.Join(root, "auth-sent")}
+	a := NewAntigravity(AntigravityConfig{Command: []string{self, "agent", "--no-leader", "stdio"}, Workdir: root, Env: env, Profile: ACPProfileGrok, Authenticate: optIn, HandshakeTimeout: handshake, ExitTimeout: 10 * time.Second}, filepath.Join(root, "target"))
 	t.Cleanup(func() { _ = a.Stop(context.Background()) })
 	return a
 }
@@ -263,6 +275,35 @@ func TestGrokRunnerClassifiesOnlyARateLimit(t *testing.T) {
 		obs := settle(t, a)
 		if obs.State != tc.state || obs.ErrorClass != tc.class || obs.ResetUnknown != tc.reset || !obs.ResetsAt.IsZero() {
 			t.Errorf("%s signed in %v: %+v", tc.mode, tc.signedIn, obs)
+		}
+	}
+}
+
+func TestGrokRunnerAuthenticatesOnlyWhenAPersonOptedIn(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		mode          string
+		signedIn      bool
+		optIn         bool
+		class         decide.ErrorClass
+		authenticated bool
+	}{
+		{"stored login, no opt-in", "ok", true, false, decide.ErrAuth, false},
+		{"opt-in, no stored login", "ok", false, true, decide.ErrAuth, false},
+		{"opt-in and stored login", "ok", true, true, decide.ErrNone, true},
+		{"authenticate never answers", "auth_hangs", true, true, decide.ErrAuth, true},
+	} {
+		a := newGrokRunnerWith(t, tc.mode, tc.signedIn, tc.optIn, 3*time.Second)
+		if err := a.Send(context.Background(), "fictional task", "auto"); err != nil {
+			t.Fatalf("%s: send: %v", tc.name, err)
+		}
+		obs := settle(t, a)
+		if obs.ErrorClass != tc.class {
+			t.Errorf("%s: %+v", tc.name, obs)
+		}
+		_, err := os.Stat(filepath.Join(a.cfg.Workdir, "auth-sent"))
+		if (err == nil) != tc.authenticated {
+			t.Errorf("%s: authenticate sent %v", tc.name, err == nil)
 		}
 	}
 }

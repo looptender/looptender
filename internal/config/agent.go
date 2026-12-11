@@ -155,6 +155,7 @@ type Cursor struct {
 	Env                map[string]string `yaml:"env,omitempty"`
 	FreshStartVersions []string          `yaml:"fresh_start_versions,omitempty"`
 	Transport          string            `yaml:"transport,omitempty"`
+	Authenticate       bool              `yaml:"authenticate,omitempty"`
 }
 
 const CursorTransportACP = "acp"
@@ -350,6 +351,9 @@ func (a Agent) validate(where string) []error {
 		case "", "print", CursorTransportACP:
 		default:
 			add("cursor.transport must be print or acp")
+		}
+		if a.Cursor.Authenticate && !a.Cursor.ACP() {
+			add("cursor.authenticate applies to the acp transport only")
 		}
 		if a.Cursor.ACP() && len(a.Cursor.FreshStartVersions) > 0 {
 			add("cursor.fresh_start_versions applies to the print transport only")

@@ -19,10 +19,11 @@ func GrokACPCommand(c config.Cursor) []string {
 
 func GrokACP(c config.Cursor, dir string) *runner.Antigravity {
 	return runner.NewAntigravity(runner.AntigravityConfig{
-		Command: GrokACPCommand(c),
-		Workdir: c.Workdir,
-		Env:     c.Env,
-		Model:   c.Model,
-		Profile: runner.ACPProfileGrok,
+		Command:      GrokACPCommand(c),
+		Workdir:      c.Workdir,
+		Env:          c.Env,
+		Model:        c.Model,
+		Profile:      runner.ACPProfileGrok,
+		Authenticate: c.Authenticate,
 	}, dir)
 }

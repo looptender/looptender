@@ -845,7 +845,7 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 		out, err := call("auth", "status", "--json")
 		doctorClaudeLogin(r, prefix+".login", out, err)
 	} else if a.Cursor != nil && a.Cursor.ACP() {
-		doctorGrokACPLogin(r, prefix+".login", env)
+		doctorGrokACPLogin(r, prefix+".login", env, a.Cursor.Authenticate)
 	} else if a.Cursor != nil {
 		if doctorCursorEnvCredential(env) {
 			r.add(prefix+".login", "unavailable", "A Grok Build API key or token is supplied through the environment. The status command describes the stored login, which may not be the credential a turn uses, so it was not queried.", "Verify the key with Grok Build; doctor does not read or test it.")

@@ -157,3 +157,23 @@ func TestCursorTransportIsPrintOrACP(t *testing.T) {
 		})
 	}
 }
+
+func TestCursorAuthenticateIsAnACPOptIn(t *testing.T) {
+	acp := strings.Replace(cursorConfig, "  cursor:\n", "  cursor:\n    transport: acp\n", 1)
+	for _, tc := range []struct {
+		raw string
+		ok  bool
+	}{
+		{acp, true},
+		{strings.Replace(acp, "    transport: acp\n", "    transport: acp\n    authenticate: true\n", 1), true},
+		{strings.Replace(cursorConfig, "  cursor:\n", "  cursor:\n    authenticate: true\n", 1), false},
+	} {
+		cfg, err := Parse([]byte(tc.raw))
+		if (err == nil) != tc.ok {
+			t.Fatalf("%q: %v", tc.raw, err)
+		}
+		if err == nil && cfg.Loop.Cursor.Authenticate != strings.Contains(tc.raw, "authenticate: true") {
+			t.Fatalf("authenticate %v", cfg.Loop.Cursor.Authenticate)
+		}
+	}
+}
