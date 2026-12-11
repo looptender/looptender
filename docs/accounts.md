@@ -921,7 +921,8 @@ The protocol follows [official app-server authentication documentation](https://
 The plan allowlist follows Codex CLI 0.163.0's generated `GetAccountResponse`
 `PlanType` enum, excluding `unknown`; future values stay unavailable until reviewed.
 No shared adapter/package boundary changes. Panel refresh remains snapshot-only.
-The updated reader accepts private catalog schemas 1 and 2. Schema 1 remains
+The reader accepts private catalog schemas 1, 2 and 3 (schema 3 is described in
+"Catalog schema 3" under [Select an existing context](#select-an-existing-context)). Schema 1 remains
 unchanged for legacy-compatible writes: no-op updates, Claude-only checks and
 observations with no plan omit absent `planObservedAt` and `planReason` fields.
 Reading a catalog never upgrades or rewrites it.
@@ -930,8 +931,8 @@ A write that records either new field or a newly recognized plan tier promotes
 the entire catalog to schema 2. This includes a Codex `pro` timestamp even though
 old readers recognize the word `pro`, and a failed or no-plan Codex read that
 records only `planReason`. Schema 2 stays at version 2 if evidence is later
-cleared. Schema 1 containing new metadata or tiers, unsupported future schemas,
-and malformed catalogs are refused without rewriting them. The CLI/panel JSON
+cleared. Schema 1 containing new metadata or tiers, a schema below 3 containing a Grok
+Build login folder, unsupported future schemas, and malformed catalogs are refused without rewriting them. The CLI/panel JSON
 projection retains its existing schema; this version change concerns private
 `accounts.json` storage only.
 
