@@ -13,14 +13,27 @@ looptender cortex skills inventory --user=false --project /absolute/example/proj
 looptender cortex skills inventory --project /absolute/example/project --private
 ```
 
-By default it selects exactly these five paths relative to the user's home:
+By default it selects these eleven paths relative to the user's home:
 `.claude/skills`, `.codex/skills`, `.gemini/skills`,
-`.gemini/antigravity-cli/skills`, and `.agents/skills`. `--user=false` excludes
-these. Each explicit `--project` adds the same five relative layouts below that
-absolute, clean directory, up to four projects. At least one selection is required.
-These project layouts are observations, **not a claim that a harness searches
+`.gemini/antigravity-cli/skills`, `.agents/skills`, `.cursor/skills`,
+`.grok/skills`, `.gemini/config/skills`, `.gemini/antigravity/skills`,
+`.copilot/skills` and `.config/opencode/skills`. `--user=false` excludes
+these. Each explicit `--project` adds ten relative layouts below that absolute,
+clean directory, up to four projects: `.claude/skills`, `.codex/skills`,
+`.gemini/skills`, `.gemini/antigravity-cli/skills`, `.agents/skills`,
+`.cursor/skills`, `.grok/skills`, `.github/skills`, `.opencode/skills` and
+`.agent/skills`. At least one selection is required. Which harness documents
+each path is in [the table below](#discovery-documentation-reviewed).
+These layouts are observations, **not a claim that a harness searches
 those locations**. There is no implicit current-project selection, ancestor
 search, configuration lookup, plugin/cache search or addition of other roots.
+
+Two folder names are never entered: `.trash`, where Claude Code moves skills
+it stopped syncing, and `.staging`, the temporary copies its sync keeps while
+replacing a skill. Neither holds an installed skill. Each one passed over is
+listed in the root's `skipped` (with `--private`; otherwise only the
+`skippedFolders` count), so it is never silently left out. Other hidden folders,
+such as Codex's bundled `.system`, are read like any other folder.
 
 ## Output and comparison scope
 
@@ -53,7 +66,9 @@ in text and escaped in JSON. JSON uses `schemaVersion: 1`.
 
 An initially absent selected root is `missing`; an enumerated child disappearing
 is `changed_during_scan`, with incomplete coverage and exit 1. Later traversal
-failures retain the first root-level failure, including depth/entry limits.
+failures retain the first root-level failure, including depth/entry limits;
+with `--private`, `stoppedAt` gives the folder, relative to the root, where
+that first failure happened.
 Permission refusal is `unreadable`;
 unsupported acquisition, unresolved links, malformed metadata and scan limits
 remain incomplete rather than empty or absent. Exit 0 means the bounded selected
@@ -96,7 +111,7 @@ layout can be observed, while installs into unselected caches remain unresolved.
 Selecting a project whose own ancestor is a symlink is refused; this is an
 intentional restriction. There is no flag to relax traversal safeguards.
 
-Budgets per invocation: at most 25 selected roots, 2,048 directory entries,
+Budgets per invocation: at most 64 selected roots, 2,048 directory entries,
 256 file-read attempts, directory traversal depth four below each selected root,
 64 KiB per `SKILL.md`, 8 MiB aggregate bytes, 4,096 bytes and 64 components per
 selected/acquired path. Reads may consume one extra byte to detect overflow.
@@ -124,16 +139,20 @@ or historical cache is used.
 
 ## Discovery documentation reviewed
 
-Primary documentation checked **2026-12-03** describes different harness rules.
-This table supplies context, not a runtime discovery result; inventory does not
-invoke those harnesses or implement their precedence rules.
+Primary documentation was checked **2026-12-03** for the first five layouts and
+**2026-12-11** for the rest. Harnesses describe different rules. This table
+supplies context, not a runtime discovery result; inventory does not invoke
+those harnesses or implement their precedence rules.
 
-| Source | Documented locations relevant to this selection | Limits of this inventory |
+| Source | Documented locations relevant to this selection | Not inspected |
 | --- | --- | --- |
-| [Claude Code skills](https://code.claude.com/docs/en/skills) | Personal `.claude/skills` and project `.claude/skills`; skill-folder symlinks are supported. | Managed, plugin, synced and ancestor discovery are not inspected. This is not evidence of Claude support for `.agents/skills`. |
-| [Codex skills](https://learn.chatgpt.com/docs/build-skills) (redirected from the official developer skills page) | User and repository `.agents/skills`, including repository ancestor discovery and skill-folder symlinks. | The requested `.codex/skills` layout is observed without claiming current documented discovery. Admin and bundled locations are omitted. |
-| [Gemini CLI skills](https://geminicli.com/docs/cli/skills/) | User/workspace `.gemini/skills` and `.agents/skills`; its documentation specifies its own tier/alias precedence. | Extensions, built-ins and active choice are not inspected. Its precedence is not generalized to other harnesses. |
-| [Antigravity skills](https://antigravity.google/docs/skills) | CLI workspace `.agents/skills`, global `.gemini/config/skills`, and compatibility `.gemini/antigravity-cli/skills` and `.gemini/skills`. | CLI and App differ. The requested roots omit config/plugin locations; those are not silently added. No universal shared-root support is claimed. |
+| [Claude Code skills](https://code.claude.com/docs/en/skills) | Personal `~/.claude/skills` and project `.claude/skills`; skill-folder symlinks are supported. Account skills are downloaded into `~/.claude/skills/synced/`, and skills that stop syncing move to `~/.claude/skills/.trash/`. | Synced skills are read as folders below `~/.claude/skills`; `.trash` is not. Managed (enterprise settings directory), plugin, `--add-dir`, nested-subdirectory and ancestor locations are not inspected. Not evidence of Claude support for `.agents/skills`. |
+| [Codex skills](https://learn.chatgpt.com/docs/build-skills) (redirected from the official developer skills page) | User and repository `.agents/skills`, including repository ancestor discovery and skill-folder symlinks. | The `.codex/skills` layout is observed without claiming current documented discovery. Admin locations are omitted; bundled skills are seen only if they sit inside a selected root. |
+| [Gemini CLI skills](https://geminicli.com/docs/cli/skills/) | User/workspace `.gemini/skills` and `.agents/skills`; its documentation specifies its own tier/alias precedence. | Extensions, built-ins and active choice. Its precedence is not generalized to other harnesses. |
+| [Antigravity skills](https://antigravity.google/docs/skills) | App, CLI and IDE global `~/.gemini/config/skills`; IDE legacy `~/.gemini/antigravity/skills`; CLI-only `~/.gemini/antigravity-cli/skills` and `~/.gemini/skills`; workspace `.agents/skills` with backward-compatible `.agent/skills`. | Plugin skills (`~/.gemini/config/plugins/<plugin>/skills`), parent-folder discovery up to the repository root, and personal skills uploaded for remote agents. |
+| [Grok Build (formerly Cursor) skills](https://docs.grok.com/build/agents-window/skills) (redirected from `cursor.com/docs/context/skills`) | Agents Window: user `~/.cursor/skills` and `~/.agents/skills`, project `.cursor/skills` and `.agents/skills`, and the Claude and Codex folders for compatibility. Terminal UI: user `~/.grok/skills` and `~/.agents/skills`, project `.grok/skills`. | Plugin and marketplace skills, built-in skills (no file location is documented), `[skills] paths` configuration, nested `.cursor/skills` folders deeper in a repository, and cloud-synced copies. |
+| [GitHub Copilot skills](https://docs.github.com/en/copilot/concepts/agents/about-agent-skills) and [Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills) | Personal `~/.copilot/skills` or `~/.agents/skills`; project `.github/skills`, `.claude/skills` or `.agents/skills`. | Locations added with `/skills add`, plugin skills, and skills in a dotfiles repository for cloud sessions. |
+| [opencode skills](https://opencode.ai/docs/skills/) | Global `~/.config/opencode/skills`, with `~/.claude/skills` and `~/.agents/skills` for compatibility; project `.opencode/skills`, `.claude/skills` and `.agents/skills`. It skips hidden folders itself. | Ancestor search to the filesystem root, directories and catalogs named in `opencode.json`, built-in skills, and skills shared by a connected Console workspace. |
 
 ## Verification and remaining acceptance
 

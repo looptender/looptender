@@ -331,3 +331,46 @@ func TestCortexSkillsRecordWhenAReadableCopyWasModified(t *testing.T) {
 		t.Fatalf("readable copies: %d", seen)
 	}
 }
+
+func TestCortexSkillsSkipSyncTrashAndStagingButReadOtherHiddenFolders(t *testing.T) {
+	base := skillsTemp(t)
+	root := filepath.Join(base, "skills")
+	skillsWrite(t, filepath.Join(root, "example/SKILL.md"), skillFixture)
+	skillsWrite(t, filepath.Join(root, ".system/bundled/SKILL.md"), skillFixture)
+	skillsWrite(t, filepath.Join(root, ".trash/123/removed/SKILL.md"), skillFixture)
+	skillsWrite(t, filepath.Join(root, "synced/account/.staging/1/.replaced-1/deeper/SKILL.md"), skillFixture)
+	skillsWrite(t, filepath.Join(root, "synced/account/shared/SKILL.md"), skillFixture)
+	roots, obs := scanCortexSkills(skillRoots(root))
+	if roots[0].Code != "observed" || strings.Join(roots[0].Skipped, ",") != ".trash,synced/account/.staging" {
+		t.Fatalf("root: %+v", roots[0])
+	}
+	paths := []string{}
+	for _, o := range obs {
+		rel, _ := filepath.Rel(root, o.Path)
+		paths = append(paths, rel)
+	}
+	if strings.Join(paths, ",") != ".system/bundled/SKILL.md,example/SKILL.md,synced/account/shared/SKILL.md" {
+		t.Fatalf("read: %v", paths)
+	}
+	r := cortexskills.Build(roots, obs, false)
+	if r.Roots[0].SkippedFolders != 2 || r.Roots[0].Skipped != nil || r.Coverage != "complete_selected_scope" {
+		t.Fatalf("report: %+v", r.Roots[0])
+	}
+}
+
+func TestCortexSkillsSayWhereADepthLimitStoppedTheRead(t *testing.T) {
+	base := skillsTemp(t)
+	root := filepath.Join(base, "skills")
+	skillsWrite(t, filepath.Join(root, "a/b/c/d/e/SKILL.md"), skillFixture)
+	skillsWrite(t, filepath.Join(root, "shallow/SKILL.md"), skillFixture)
+	roots, obs := scanCortexSkills(skillRoots(root))
+	if roots[0].Code != "depth_limit" || roots[0].StoppedAt != "a/b/c/d/e" || len(obs) != 1 {
+		t.Fatalf("root: %+v %d", roots[0], len(obs))
+	}
+	if r := cortexskills.Build(roots, obs, true); r.Roots[0].StoppedAt != "a/b/c/d/e" {
+		t.Fatalf("private report: %+v", r.Roots[0])
+	}
+	if r := cortexskills.Build(roots, obs, false); r.Roots[0].StoppedAt != "" {
+		t.Fatalf("redacted report: %+v", r.Roots[0])
+	}
+}

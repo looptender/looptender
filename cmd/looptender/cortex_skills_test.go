@@ -75,7 +75,7 @@ func TestCortexSkillsPrivacyOverlapAndDifferences(t *testing.T) {
 				if json.Unmarshal([]byte(out), &r) != nil {
 					t.Fatal("JSON")
 				}
-				if r.UniqueFiles != 3 || r.UniqueContents != 2 || r.ReadableInstallations != 6 || len(r.Roots) != 10 {
+				if r.UniqueFiles != 3 || r.UniqueContents != 2 || r.ReadableInstallations != 6 || len(r.Roots) != 21 {
 					t.Fatalf("overlap counts %+v", r)
 				}
 				if r.Discovery != "not_verified" || r.Ownership != "unknown" {

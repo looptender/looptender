@@ -855,10 +855,13 @@ the document's JSON.
 `GET api/v2/skills` is the document behind Studio's Skills page: the agent
 skills installed in each harness's skill folder, grouped by name. The panel
 reads them with the [skill inventory](cortex-skills.md) code that `looptender
-cortex skills inventory` uses, over the five user layouts (`~/.claude/skills`,
-`~/.codex/skills`, `~/.gemini/skills`, `~/.gemini/antigravity-cli/skills`,
-`~/.agents/skills`) and the same layouts in up to four projects from the Cortex
-project registry, in slug order.
+cortex skills inventory` uses, over its
+[user and project layouts](cortex-skills.md) (eleven folders in your home, such
+as `~/.claude/skills`, `~/.cursor/skills` and `~/.copilot/skills`, and ten in
+each of up to four projects from the Cortex project registry, in slug order).
+`harness` names the tool that documents each folder: Claude Code, Codex,
+Gemini, Antigravity, Grok Build, Copilot, opencode, or Agents for the shared
+`.agents/skills`.
 
 ```json
 {
@@ -866,17 +869,22 @@ project registry, in slug order.
   "coverage": "complete_selected_scope", "discovery": "not_verified",
   "ownership": "unknown", "comparison": "skill_md_bytes_only",
   "identifiers": false,
-  "roots": [ { "harness": "Claude Code", "scope": "user", "state": "observed" },
+  "roots": [ { "harness": "Claude Code", "scope": "user",
+               "folder": "~/.claude/skills", "state": "observed", "skills": 3,
+               "skipped": [".trash"] },
              { "harness": "Codex", "scope": "project", "project": "example-app",
-               "state": "missing" } ],
+               "folder": "example-app/.codex/skills", "state": "missing",
+               "skills": 0 } ],
   "skills": [
     { "name": "deploy", "nameDeclared": true, "duplicate": true,
       "conflict": true, "broken": 0,
       "installations": [
         { "harness": "Claude Code", "scope": "user", "state": "observed",
+          "folder": "~/.claude/skills", "location": "~/.claude/skills",
           "description": "Ship the example app to staging.",
           "digest": "sha256:3f2a9c0d41be" },
         { "harness": "Agents", "scope": "user", "state": "observed",
+          "folder": "~/.agents/skills", "location": "~/.agents/skills",
           "description": "Ship the example app to staging.",
           "digest": "sha256:91c4e07a2d55" } ] }
   ],
@@ -907,6 +915,18 @@ Rules:
   (`~/.claude/skills`), or the project name plus the harness folder for a
   project's (`example-app/.claude/skills`). `folder` is always sent; it shows
   no more than `harness`, `scope` and `project` already do.
+- **Every folder is accounted for.** Each root carries `skills`, how many
+  skill folders were found in it, so an empty folder (`observed`, `skills: 0`)
+  is told apart from one that does not exist (`missing`) and from one that was
+  not fully read (any other `state`). For a partial read, `stoppedAt` is the
+  folder, relative to the root, where reading stopped. `skipped` lists the
+  folders passed over on purpose (`.trash` and `.staging`, see
+  [the inventory](cortex-skills.md)).
+- **Each copy has its own label.** `location` is `folder` plus the subfolders
+  between it and the skill (`~/.claude/skills/synced/0a1b2c3d…`), and is unique
+  within a group: a path segment longer than 20 characters is cut to its first
+  8 and `…`, and if two labels still match, the later one gets ` (2)`, ` (3)`
+  and so on. `stoppedAt` and `skipped` are shortened the same way.
 - `modifiedAt` is when a readable copy's `SKILL.md` was last modified, as read
   with its bytes; it is absent for a copy that could not be read.
 - `discovery: not_verified` and `ownership: unknown` hold for every entry:
