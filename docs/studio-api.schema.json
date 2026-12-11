@@ -1292,6 +1292,147 @@
         "omitted": {
           "type": "integer",
           "minimum": 0
+        },
+        "sharedRules": {
+          "$ref": "#/$defs/memorySharedRulesLink"
+        }
+      }
+    },
+    "memorySharedRulesLink": {
+      "type": "object",
+      "description": "The store's MEMORY.md line that links to the shared rules file, without its link.",
+      "required": [
+        "title",
+        "line"
+      ],
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "line": {
+          "type": "string"
+        }
+      }
+    },
+    "memorySharedRule": {
+      "type": "object",
+      "required": [
+        "number",
+        "title",
+        "summary",
+        "text"
+      ],
+      "properties": {
+        "number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "title": {
+          "type": "string",
+          "description": "The rule's bold title, without its closing full stop."
+        },
+        "summary": {
+          "type": "string",
+          "description": "The rule's first sentence."
+        },
+        "text": {
+          "type": "string",
+          "description": "The rule's full text after its title, as written."
+        }
+      }
+    },
+    "memorySharedReceipt": {
+      "type": "object",
+      "required": [
+        "project",
+        "revision",
+        "readOn"
+      ],
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "readOn": {
+          "type": "string",
+          "description": "The receipt's date, YYYY-MM-DD."
+        }
+      }
+    },
+    "memoryShared": {
+      "type": "object",
+      "description": "GET memory/shared: the shared owner rules, read-only.",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "file",
+        "title",
+        "intro",
+        "modifiedAt",
+        "rules",
+        "omitted"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "file": {
+          "type": "string",
+          "description": "Name of the rules file, such as RULES.md; never a path."
+        },
+        "title": {
+          "type": "string"
+        },
+        "intro": {
+          "type": "string",
+          "description": "Text between the title and the first rule, without the revision line."
+        },
+        "revision": {
+          "type": "string",
+          "description": "The number on the file's Revision line, when it has one."
+        },
+        "revisedOn": {
+          "type": "string",
+          "description": "The date on the file's Revision line, YYYY-MM-DD."
+        },
+        "modifiedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/memorySharedRule"
+          }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "receipts": {
+          "type": "object",
+          "description": "Present when a project store holds a readable read-receipts record.",
+          "required": [
+            "file",
+            "projects"
+          ],
+          "properties": {
+            "file": {
+              "type": "string",
+              "description": "Name of the receipts record; never a path."
+            },
+            "projects": {
+              "type": "array",
+              "description": "Each project's latest receipt.",
+              "items": {
+                "$ref": "#/$defs/memorySharedReceipt"
+              }
+            }
+          }
         }
       }
     },
@@ -1595,6 +1736,10 @@
           "items": {
             "$ref": "#/$defs/memoryRef"
           }
+        },
+        "sharedRules": {
+          "type": "boolean",
+          "description": "The claim names the shared rules file; the file's path is written as shared/memory/RULES.md, which Studio links to the Shared view."
         }
       }
     },

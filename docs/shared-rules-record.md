@@ -78,7 +78,7 @@ Transfer and retarget keep the loop's state directory, and with it the reference
 
 ## What looptender does with it
 
-The reference is `shared-rules-record.json` in the loop's state directory: the path, who named it and when, and the file's modification time and size when it was named. looptender never opens, reads, copies or writes the record, and never recreates a missing one. The path goes only to the loop's own agent, in a wake or a brief. It never goes into reports, webhooks, Telegram, `status` or the panel. Naming, changing or losing the record sends nothing, sets or clears no hold, and refuses no other command.
+The reference is `shared-rules-record.json` in the loop's state directory: the path, who named it and when, and the file's modification time and size when it was named. Supervision never opens, reads, copies or writes the record, and never recreates a missing one. Separately, Studio's Memory page shows the Cortex file `shared/memory/RULES.md` beside the `projects/` folder read-only, on this device only, when a person opens it ([shared rules](studio-api.md#shared-rules)); it never follows a loop's reference to do so. The path goes only to the loop's own agent, in a wake or a brief. It never goes into reports, webhooks, Telegram, `status` or the panel. Naming, changing or losing the record sends nothing, sets or clears no hold, and refuses no other command.
 
 The static test that guards the decisions record covers this record's code too: `internal/control/shared_rules_record.go` and `cmd/looptender/shared_rules_record.go`. `LoadSharedRulesRecord` may be called only from the files that test checks.
 

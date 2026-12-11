@@ -607,7 +607,7 @@ reads them, search ranks files as `cortex recall --query` does, typed records
 are evaluated as `cortex records` evaluates them, and `due` uses `cortex due`
 at a wake. Nothing here adds search or writes.
 
-All five are `GET` only, behind the same guard and session as the rest of
+All six are `GET` only, behind the same guard and session as the rest of
 `api/v2`; a `POST` to any of them is a `405`. None writes, and none returns a path, transcript text or prompt
 text; `file` is a name within the store.
 
@@ -634,6 +634,7 @@ system, so `..` cannot name a file outside the store.
 | `/s/<segment>/api/v2/memory/due` | `memoryDue` | obligations as `cortex due` lists them: `state` `due` or `upcoming`, a short `label`, the `trigger` in words, and the `actions` a person could confirm; `firedAt` is in the schema but this build never sends it, because the core records no fire time |
 | `/s/<segment>/api/v2/memory/decisions` | `memoryDecisions` | the most recent current decisions, newest first |
 | `/s/<segment>/api/v2/memory/record/<id>` | `memoryRecord` | one record: claim, the person's words, provenance (source, time, author, file, digest), what it supersedes, what supersedes it, and related records |
+| `/s/<segment>/api/v2/memory/shared` | `memoryShared` | the shared owner rules beside the Cortex projects folder, one entry per numbered rule, with the revision, the file's modification time and each project's latest read receipt ([below](#shared-rules)) |
 
 What the store holds: each Markdown note without a `cortex-record` fence is
 one record (a note that only mentions the word stays a note), with the id of
@@ -677,9 +678,45 @@ Example `memory/index`:
   memory change, Studio shows them as "confirm on your device" and changes
   nothing.
 
+### Shared rules
+
+The rules a person keeps for every project live in one file,
+`shared/memory/RULES.md`, beside the Cortex `projects/` folder (on macOS and
+Linux, `~/.config/looptender/shared/memory/RULES.md` by default, or next to
+`LOOPTENDER_CORTEX_ROOT`). `memory/shared` reads it read-only, with the same
+reader as `cortex recall`: no symbolic link anywhere on the path, a regular
+file, at most 256 KiB. It ignores `?project=`.
+
+- `title` is the first `# ` heading; `revision` and `revisedOn` come from a
+  `Revision: <n> — <YYYY-MM-DD>` line; `intro` is the text before the first
+  rule or `##` heading.
+- Each line `<n>. **<title>** <text>` starts a rule; the rule runs to the next
+  rule or heading. `summary` is its first sentence. At most 64 rules are
+  sent; `omitted` counts the rest.
+- Paths inside the folder that holds `projects/` and `shared/` lose that
+  prefix, so the document carries no home folder.
+- `receipts` is present when the first project store, in slug order, that
+  holds a readable `shared-owner-rules-record.md` has one. Each line
+  `- <revision> — <project> [<thread id>] — <YYYY-MM-DD>…` is a receipt; the
+  document keeps each project's latest and drops thread ids.
+- No file, or one that cannot be read safely, is a `404` ("No shared rules
+  file.").
+
+Links to the file are marked instead of shown as paths. The `MEMORY.md` line
+that links to the shared rules file is left out of `entries` and sent as
+`sharedRules` (`{title, line}`) on `memory/index`. A record whose claim or the
+person's words name the file gets `sharedRules: true`, and the path (or a
+Markdown link to it) reads `shared/memory/RULES.md`, which Studio turns into a
+link to its Shared view.
+
+This is a Studio read of Cortex memory. It is separate from the per-loop
+[shared rules record](shared-rules-record.md) pointer, which supervision still
+never opens.
+
 In-process, a core that serves these also implements Studio's optional
 `MemoryBackend` interface (`MemoryIndex`, `MemoryRecall(q)`, `MemoryDue`,
-`MemoryDecisions`, `MemoryRecord(id)`), each returning the document's JSON.
+`MemoryDecisions`, `MemoryRecord(id)`) and `MemorySharedBackend`
+(`MemoryShared`), each returning the document's JSON.
 
 ## Work (read-only)
 
