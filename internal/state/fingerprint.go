@@ -25,56 +25,138 @@ const (
 
 const fingerprintPrefix = "kg3"
 
+const GitBackedOff = "backed_off"
+
+type UnreadTree struct {
+	Key          string `json:"key"`
+	Path         string `json:"path"`
+	Repository   int    `json:"repository"`
+	Repositories int    `json:"repositories"`
+	Worktree     int    `json:"worktree"`
+	Code         string `json:"code"`
+}
+
+func (u UnreadTree) Problem() *GitProgressError {
+	return &GitProgressError{Code: u.Code, Repository: u.Repository, Repositories: u.Repositories, Worktree: u.Worktree}
+}
+
+type ProgressRead struct {
+	Fingerprint string
+	Unread      []UnreadTree
+}
+
 func Fingerprint(repositories []string) (string, error) {
 	return FingerprintContext(context.Background(), repositories)
 }
 
 func FingerprintContext(ctx context.Context, repositories []string) (string, error) {
+	r, err := ReadProgress(ctx, repositories, nil)
+	if err != nil {
+		return "", err
+	}
+	if len(r.Unread) > 0 {
+		return "", r.Unread[0].Problem()
+	}
+	return r.Fingerprint, nil
+}
+
+func treeKey(path string) string {
+	key := sha256.Sum256([]byte(path))
+	return hex.EncodeToString(key[:8])
+}
+
+func ReadProgress(ctx context.Context, repositories []string, leaveOut map[string]bool) (ProgressRead, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return ProgressRead{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, FingerprintTimeout)
 	defer cancel()
 	missing := 0
 	digests := map[string]string{}
+	var unread []UnreadTree
+	var trees []listedTree
+	seen := map[string]bool{}
 	for i, repo := range repositories {
-		placed := func(g *GitProgressError) error {
+		if seen[filepath.Clean(repo)] {
+			continue
+		}
+		seen[filepath.Clean(repo)] = true
+		listed, gone, err := listWorktrees(ctx, repo)
+		if err != nil {
+			var g *GitProgressError
+			if !errors.As(err, &g) {
+				g = gitFailure(GitRepositoryUnreadable, 0, err)
+			}
 			g.Repository, g.Repositories = i+1, len(repositories)
 			if g.Code == GitTimedOut && ctx.Err() != nil {
 				g.Code = GitReadingUnfinished
 			}
-			return g
-		}
-		trees, gone, err := listWorktrees(ctx, repo)
-		if err != nil {
-			var g *GitProgressError
-			if errors.As(err, &g) {
-				return "", placed(g)
-			}
-			return "", placed(gitFailure(GitRepositoryUnreadable, 0, err))
+			return ProgressRead{}, g
 		}
 		missing += gone
-		results := digestTrees(ctx, trees)
-		for k, tree := range trees {
-			if err := results[k].err; err != nil {
-				var g *GitProgressError
-				if errors.As(err, &g) {
-					g.Worktree = tree.place
-					return "", placed(g)
-				}
-				return "", placed(gitFailure(GitWorktreeCommandFailed, tree.place, err))
+		for _, tree := range listed {
+			tree.repository, tree.repositories, tree.key = i+1, len(repositories), treeKey(tree.path)
+			switch {
+			case tree.problem != "":
+				unread = append(unread, tree.unread(tree.problem))
+			case leaveOut[tree.key]:
+				unread = append(unread, tree.unread(GitBackedOff))
+			default:
+				trees = append(trees, tree)
 			}
-			key := sha256.Sum256([]byte(tree.path))
-			digests[hex.EncodeToString(key[:8])] = results[k].digest
 		}
 	}
-	return parsed{missing: missing, digests: digests}.String(), nil
+	results := digestTrees(ctx, trees)
+	for k, tree := range trees {
+		if err := results[k].err; err != nil {
+			code := GitWorktreeCommandFailed
+			var g *GitProgressError
+			if errors.As(err, &g) {
+				code = g.Code
+			}
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+				code = GitTimedOut
+				if ctx.Err() != nil {
+					code = GitReadingUnfinished
+				}
+			}
+			unread = append(unread, tree.unread(code))
+			continue
+		}
+		digests[tree.key] = results[k].digest
+	}
+	sort.SliceStable(unread, func(a, b int) bool {
+		if unread[a].Repository != unread[b].Repository {
+			return unread[a].Repository < unread[b].Repository
+		}
+		return unread[a].Worktree < unread[b].Worktree
+	})
+	return ProgressRead{Fingerprint: parsed{missing: missing, digests: digests}.String(), Unread: unread}, nil
+}
+
+func CarryUnread(previous, current string, unread []UnreadTree) string {
+	if len(unread) == 0 {
+		return current
+	}
+	was, wasOK := parseFingerprint(previous)
+	is, isOK := parseFingerprint(current)
+	if !wasOK || !isOK {
+		return current
+	}
+	for _, u := range unread {
+		if digest, ok := was.digests[u.Key]; ok {
+			is.digests[u.Key] = digest
+		}
+	}
+	return is.String()
 }
 
 var fingerprintWorkers = 4
+
+var treeTimeout = 20 * time.Second
 
 var readTreeDigest = treeDigest
 
@@ -85,6 +167,9 @@ type treeResult struct {
 
 func digestTrees(ctx context.Context, trees []listedTree) []treeResult {
 	results := make([]treeResult, len(trees))
+	if len(trees) == 0 {
+		return results
+	}
 	next := make(chan int)
 	var wg sync.WaitGroup
 	workers := fingerprintWorkers
@@ -103,7 +188,9 @@ func digestTrees(ctx context.Context, trees []listedTree) []treeResult {
 					results[k].err = err
 					continue
 				}
-				results[k].digest, results[k].err = readTreeDigest(ctx, trees[k].path)
+				tctx, cancel := context.WithTimeout(ctx, treeTimeout)
+				results[k].digest, results[k].err = readTreeDigest(tctx, trees[k].path)
+				cancel()
 			}
 		}()
 	}
@@ -270,14 +357,23 @@ func Worktrees(ctx context.Context, repo string) ([]string, error) {
 	listed, _, err := listWorktrees(ctx, repo)
 	trees := make([]string, 0, len(listed))
 	for _, t := range listed {
+		if t.problem != "" && err == nil {
+			err = gitFailure(t.problem, t.place, errors.New("registered worktree cannot be read"))
+		}
 		trees = append(trees, t.path)
 	}
 	return trees, err
 }
 
 type listedTree struct {
-	path  string
-	place int
+	path                     string
+	place                    int
+	repository, repositories int
+	key, problem             string
+}
+
+func (t listedTree) unread(code string) UnreadTree {
+	return UnreadTree{Key: t.key, Path: t.path, Repository: t.repository, Repositories: t.repositories, Worktree: t.place, Code: code}
 }
 
 func listWorktrees(ctx context.Context, repo string) (trees []listedTree, missing int, err error) {
@@ -303,13 +399,16 @@ func listWorktrees(ctx context.Context, repo string) (trees []listedTree, missin
 			missing++
 			continue
 		}
-		if prunable {
-			return nil, 0, gitFailure(GitWorktreePrunablePresent, i+1, errors.New("registered worktree is marked prunable but its directory still exists"))
+		listed := listedTree{path: tree, place: i + 1}
+		switch {
+		case prunable:
+			listed.problem = GitWorktreePrunablePresent
+		case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled):
+			listed.problem = GitReadingUnfinished
+		case err != nil:
+			listed.problem = GitWorktreeUnreadable
 		}
-		if err != nil {
-			return nil, 0, gitFailure(GitWorktreeUnreadable, i+1, fmt.Errorf("registered worktree cannot be inspected and is not marked prunable: %w", err))
-		}
-		trees = append(trees, listedTree{path: tree, place: i + 1})
+		trees = append(trees, listed)
 	}
 	return trees, missing, nil
 }

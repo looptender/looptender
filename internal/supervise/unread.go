@@ -1,0 +1,69 @@
+package supervise
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/state"
+)
+
+type UnreadNote struct {
+	Repository   int    `json:"repository,omitempty"`
+	Repositories int    `json:"repositories,omitempty"`
+	Worktree     int    `json:"worktree"`
+	Code         string `json:"code"`
+	Checks       int    `json:"checks"`
+}
+
+func (t *tick) readProgress(previous string) (string, error) {
+	if !t.unreadLoaded {
+		t.unreadLoaded = true
+		t.unreadPrevious, t.unreadErr = state.LoadUnread(t.loop.StateDir)
+	}
+	r, err := t.opts.ReadProgress(t.loop.Progress.Repositories, t.unreadPrevious.LeaveOut())
+	if err != nil {
+		return "", err
+	}
+	next := state.NextUnread(t.unreadPrevious, r.Unread, t.now)
+	t.unreadNext = &next
+	t.res.UnreadWorktrees = nil
+	for _, e := range next.Worktrees {
+		t.res.UnreadWorktrees = append(t.res.UnreadWorktrees, UnreadNote{Repository: e.Repository, Repositories: e.Repositories, Worktree: e.Worktree, Code: e.Code, Checks: e.Checks})
+	}
+	if n := len(next.Worktrees); n > 0 {
+		first := next.Worktrees[0].Problem().Sentence()
+		if n > 1 {
+			first += fmt.Sprintf(", and %d more", n-1)
+		}
+		t.warn("%s of progress.repositories could not be read by Git at this check and count as unchanged, neither progress nor its absence: %s; see status", worktreeWords(n), first)
+	}
+	return state.CarryUnread(previous, r.Fingerprint, r.Unread), nil
+}
+
+func (t *tick) unreadVerdict(p state.Progress, timeout time.Duration) decide.UnreadVerdict {
+	reached := p.Reached(t.now, timeout)
+	n := t.unreadNext
+	if n == nil {
+		return decide.UnreadHold(decide.UnreadInput{Reached: reached})
+	}
+	if !n.ChangedAt.Equal(p.ChangedAt) {
+		n.ChangedAt, n.Deferred = p.ChangedAt, 0
+	}
+	if t.unreadErr != nil {
+		n.Deferred = max(n.Deferred, decide.MaxUnreadChecks)
+	}
+	v := decide.UnreadHold(decide.UnreadInput{Reached: reached, Unread: len(n.Worktrees), ShortestRun: n.ShortestRun(), Deferred: n.Deferred,
+		Bound: t.loop.Progress.UnreadChecksAllowed(), RecordUnknown: t.unreadErr != nil})
+	if v.Defer {
+		n.Deferred++
+	}
+	return v
+}
+
+func worktreeWords(n int) string {
+	if n == 1 {
+		return "1 worktree"
+	}
+	return fmt.Sprintf("%d worktrees", n)
+}

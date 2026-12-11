@@ -669,6 +669,7 @@ type statusOut struct {
 	BuildFreshness           *buildFreshness            `json:"buildFreshness,omitempty"`
 	SupervisorStartRefused   *startRefusal              `json:"supervisorStartRefused,omitempty"`
 	GitProgress              *state.ProgressUnavailable `json:"gitProgress,omitempty"`
+	UnreadWorktrees          []unreadWorktreeOut        `json:"unreadWorktrees,omitempty"`
 	DiskSpace                diskSpaceStatus            `json:"diskSpace"`
 	Host                     *hostStatus                `json:"host,omitempty"`
 	Admission                *state.Deferral            `json:"admission,omitempty"`
@@ -1318,6 +1319,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		if g := out.GitProgress; g != nil {
 			fmt.Fprintf(w, "git:       could not verify progress at the last check: %s. %s.\n", g.Text, g.Fix)
 		}
+		for _, u := range out.UnreadWorktrees {
+			fmt.Fprintf(w, "git:       %s\n", u.line())
+		}
 		fmt.Fprintf(w, "progress:  %s\n", when(st.LastProgressAt))
 		lastSent := st.LastSentAt
 		if lastSent.IsZero() && st.LastHeldNudgeAt.IsZero() {
@@ -1658,6 +1662,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	}
 	out.SupervisorStartRefused = currentStartRefusal(l.StateDir, st.CheckedAt, out.Daemon)
 	out.GitProgress = state.LoadProgressUnavailable(l.StateDir, st.CheckedAt)
+	out.UnreadWorktrees, _ = loadUnreadWorktrees(l.StateDir)
 	out.DiskSpace = describeDiskSpace(l.StateDir)
 	h := readHost(context.Background())
 	out.Host = &h

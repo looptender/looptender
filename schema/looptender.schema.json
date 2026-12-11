@@ -185,6 +185,11 @@
               "minimum": 0,
               "maximum": 20
             },
+            "unread_worktree_checks": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            },
             "stall_after": {
               "$ref": "#/$defs/duration"
             },
