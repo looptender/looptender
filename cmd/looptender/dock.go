@@ -451,6 +451,7 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 			if f, err := accounts.Load(dir); err == nil {
 				view, catalog = accounts.Project(f, d.clock()), &f
 				qViews = accounts.QuotaViews(dir, f, os.Environ(), d.clock())
+				accounts.OverlayRouterReadings(qViews, f, routerLiveNow(ctx, d.clock()).readings, d.clock())
 				accounts.AttachQuota(&view, qViews)
 				attachAccountUsageUpdating(&view, dir, os.Environ(), d.clock())
 				if loadedLogins, err := accounts.LoadLogins(dir); err == nil {
