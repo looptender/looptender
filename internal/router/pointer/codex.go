@@ -20,6 +20,25 @@ func IsCodex(kind string) bool {
 	return kind == KindCodex || kind == KindCodexConfig
 }
 
+const codexTable = "[model_providers." + CodexProfile + "]"
+
+func CodexConfigFile(baseURL, secret string) []byte {
+	return codexFile(KindCodexConfig, baseURL, secret)
+}
+
+func CodexPointerPresent(b []byte) bool {
+	for _, line := range strings.Split(string(b), "\n") {
+		if strings.TrimSpace(line) == codexTable {
+			return true
+		}
+	}
+	return false
+}
+
+func CodexPointerLines() string {
+	return "the line `model_provider = \"" + CodexProfile + "\"` and the whole `" + codexTable + "` table, from that header to the next line starting with `[` or the end of the file"
+}
+
 func codexFile(kind, baseURL, secret string) []byte {
 	if kind == KindCodexConfig {
 		return append([]byte(CodexStoreLine+"\n"), codexProfile(baseURL, secret)...)
@@ -30,7 +49,7 @@ func codexFile(kind, baseURL, secret string) []byte {
 func codexProfile(baseURL, secret string) []byte {
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "model_provider = %s\n\n", quoted(CodexProfile))
-	fmt.Fprintf(&b, "[model_providers.%s]\n", CodexProfile)
+	fmt.Fprintf(&b, "%s\n", codexTable)
 	fmt.Fprintf(&b, "name = %s\n", quoted("OpenAI"))
 	fmt.Fprintf(&b, "base_url = %s\n", quoted(baseURL))
 	b.WriteString("wire_api = \"responses\"\n")
@@ -38,7 +57,9 @@ func codexProfile(baseURL, secret string) []byte {
 	b.WriteString("supports_websockets = false\n")
 	b.WriteString("supports_standalone_web_search = true\n")
 	b.WriteString("include_internal_metadata = true\n")
-	fmt.Fprintf(&b, "http_headers = { %s = %s }\n", quoted(SecretHeader), quoted(secret))
+	if secret != Unpointed {
+		fmt.Fprintf(&b, "http_headers = { %s = %s }\n", quoted(SecretHeader), quoted(secret))
+	}
 	b.WriteString("env_http_headers = { \"OpenAI-Organization\" = \"OPENAI_ORGANIZATION\", \"OpenAI-Project\" = \"OPENAI_PROJECT\" }\n")
 	return b.Bytes()
 }

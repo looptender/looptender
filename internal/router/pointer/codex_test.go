@@ -57,7 +57,7 @@ func TestCodexProfileFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ = os.ReadFile(path)
-	if !strings.Contains(string(b), "base_url = \""+CodexProviderURL+"\"\n") || strings.Contains(string(b), madeCodex.Secret) || !strings.Contains(string(b), "\""+Unpointed+"\"") {
+	if !strings.Contains(string(b), "base_url = \""+CodexProviderURL+"\"\n") || strings.Contains(string(b), madeCodex.Secret) || strings.Contains(string(b), SecretHeader) {
 		t.Fatalf("unpointed profile:\n%s", b)
 	}
 	if err := RemoveFile(path, next, 0o600); err != nil {
@@ -129,7 +129,7 @@ func TestCodexConfigForAFolderUsedOnlyByBB(t *testing.T) {
 			t.Fatal(err)
 		}
 		b, _ = os.ReadFile(path)
-		if !strings.HasPrefix(string(b), CodexStoreLine) || !strings.Contains(string(b), "base_url = \""+CodexProviderURL+"\"\n") || strings.Contains(string(b), madeCodex.Secret) {
+		if !strings.HasPrefix(string(b), CodexStoreLine) || !strings.Contains(string(b), "base_url = \""+CodexProviderURL+"\"\n") || strings.Contains(string(b), madeCodex.Secret) || strings.Contains(string(b), SecretHeader) || !CodexPointerPresent(b) {
 			t.Fatalf("unpointed config.toml:\n%s", b)
 		}
 		if err := RemoveFile(path, next, 0o600); err != nil {
@@ -155,5 +155,39 @@ func TestCodexConfigForAFolderUsedOnlyByBB(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(path); string(got) != string(someone) {
 		t.Fatal("a refused point changed config.toml")
+	}
+}
+
+func TestCodexPointFileNeverOverwritesAFileThatAppears(t *testing.T) {
+	bbOnly := madeCodex
+	bbOnly.CodexConfig = true
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := createExclusive(path, []byte("model = \"first\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := createExclusive(path, CodexConfigFile(bbOnly.BaseURL, bbOnly.Secret), 0o600); !errors.Is(err, ErrChanged) {
+		t.Fatalf("an exclusive create over a file that appeared: %v", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "model = \"first\"\n" {
+		t.Fatalf("the file that appeared was overwritten: %q", got)
+	}
+	if err := writeChecked(path, []byte("x"), 0o600, func() bool { return false }); !errors.Is(err, ErrChanged) {
+		t.Fatalf("a write after the file changed: %v", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "model = \"first\"\n" {
+		t.Fatalf("a changed file was overwritten: %q", got)
+	}
+	entries, _ := os.ReadDir(filepath.Dir(path))
+	if len(entries) != 1 {
+		t.Fatalf("temporary files were left behind: %v", entries)
+	}
+}
+
+func TestCodexPointerPresent(t *testing.T) {
+	if !CodexPointerPresent(CodexConfigFile("https://127.0.0.1:47000/codex", "made-up-client-secret")) {
+		t.Fatal("a written pointer is not seen")
+	}
+	if CodexPointerPresent([]byte(CodexStoreLine + "model = \"example\"\n[projects.\"/example\"]\ntrust_level = \"trusted\"\n")) {
+		t.Fatal("a file without the pointer is seen as pointed")
 	}
 }
