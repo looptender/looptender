@@ -193,8 +193,16 @@ func (f *Fallbacks) Validate() error {
 		if c.Adapter == "cursor" && (c.Cursor == nil || !c.Cursor.ACP()) {
 			add("%sa Grok Build (formerly Cursor) fallback candidate needs cursor.transport: acp; print mode has no failure classes or model-free probe", where)
 		}
-		if c.Adapter == "antigravity" && c.Antigravity != nil && c.Antigravity.Model == "" {
-			add("%santigravity.model is required for an Antigravity candidate: the model's quota family decides whether it has room", where)
+		if c.Adapter == "antigravity" && c.Antigravity != nil {
+			switch {
+			case c.Antigravity.Model == "":
+				add("%santigravity.model is required for an Antigravity candidate: the model's quota family decides whether it has room", where)
+			case AntigravityModelFamily(c.Antigravity.Model) == "":
+				add("%santigravity.model %q has no known quota family (gemini-, claude- or gpt-), so the antigravity probe can never pass for it", where, c.Antigravity.Model)
+			}
+			if c.Probe.Kind != "antigravity" {
+				add("%sprobe.kind must be antigravity for an Antigravity candidate: only that probe checks its login, model and quota", where)
+			}
 		}
 		if ObservedOnly(c.Adapter) {
 			add("%sa sessionpipe target is observed, never woken, so it cannot be a fallback candidate", where)

@@ -104,6 +104,60 @@ func TestAntigravityACPGateFailsClosedOnModel(t *testing.T) {
 	}
 }
 
+func TestAntigravityACPGateKeepsTheConfiguredModel(t *testing.T) {
+	want := AntigravityACPSettings{Model: "gemini-4-neon", Effort: "medium"}
+	update := func(model string) string {
+		return `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"` + acpFixtureSession + `","update":{"sessionUpdate":"config_option_update","configOptions":[{"id":"model","currentValue":"` + model + `"}]}}}`
+	}
+	t.Run("an effort reply that reports another model", func(t *testing.T) {
+		g, _ := acpOpenedGate(t, want, acpModelOptions)
+		_, _ = g.Configure()
+		acpTestReceive(t, g, `{"jsonrpc":"2.0","id":"keepgoing-config","result":{"configOptions":[{"id":"model","currentValue":"gemini-4-neon"},{"id":"thought_level","currentValue":"high"}]}}`)
+		_, _ = g.Configure()
+		if _, err := g.Receive([]byte(`{"jsonrpc":"2.0","id":"keepgoing-config","result":{"configOptions":[{"id":"model","currentValue":"gemini-4-carbon"},{"id":"thought_level","currentValue":"medium"}]}}`)); err == nil {
+			t.Fatalf("accepted a model change: phase %s", g.phase)
+		}
+		if _, err := g.Prompt("fictional task"); err == nil {
+			t.Fatal("prompted on the wrong model")
+		}
+	})
+	t.Run("a model update before the model is set", func(t *testing.T) {
+		g, _ := acpOpenedGate(t, want, acpModelOptions)
+		acpTestReceive(t, g, update("gemini-4-ion"))
+		_, _ = g.Configure()
+		acpTestReceive(t, g, `{"jsonrpc":"2.0","id":"keepgoing-config","result":{"configOptions":[{"id":"model","currentValue":"gemini-4-neon"}]}}`)
+		_, _ = g.Configure()
+		acpTestReceive(t, g, `{"jsonrpc":"2.0","id":"keepgoing-config","result":{"configOptions":[{"id":"thought_level","currentValue":"medium"}]}}`)
+		if g.phase != "ready" || g.Outcome().Model != "gemini-4-neon" {
+			t.Fatalf("phase %s outcome %+v", g.phase, g.Outcome())
+		}
+	})
+	for name, model := range map[string]string{"another model": "gemini-4-carbon", "an opus model": "claude-opus-5-5"} {
+		t.Run(name+" while prompting", func(t *testing.T) {
+			g, _ := acpOpenedGate(t, AntigravityACPSettings{Model: "gemini-4-carbon", Effort: "high"}, acpModelOptions)
+			acpTestReceive(t, g, update("gemini-4-carbon"))
+			if _, err := g.Prompt("fictional task"); err != nil {
+				t.Fatal(err)
+			}
+			if model == "gemini-4-carbon" {
+				model = "gemini-4-neon"
+			}
+			if _, err := g.Receive([]byte(update(model))); err == nil {
+				t.Fatal("accepted a model change mid-turn")
+			}
+			if out := g.End(); !out.Failed || out.TurnReturned || out.ModelBlocked != (model == "claude-opus-5-5") {
+				t.Fatalf("outcome %+v", out)
+			}
+		})
+	}
+	t.Run("an unreadable update", func(t *testing.T) {
+		g, _ := acpOpenedGate(t, AntigravityACPSettings{}, acpModelOptions)
+		if _, err := g.Receive([]byte(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"` + acpFixtureSession + `","update":{"sessionUpdate":"config_option_update","configOptions":7}}}`)); err == nil {
+			t.Fatal("accepted an unreadable update")
+		}
+	})
+}
+
 func TestAntigravityACPGateRefusesOpusSettings(t *testing.T) {
 	for _, want := range []AntigravityACPSettings{{Model: "claude-opus-5-5"}, {Model: "Claude-Opus"}, {Model: "bad value"}, {Effort: "very high"}} {
 		if _, err := NewAntigravityACPGateWith("", want); err == nil {
@@ -147,15 +201,15 @@ func TestAntigravityFamilyLimit(t *testing.T) {
 		"unlisted bucket is not used": {[]AntigravityUsageBucket{{"gemini-daily", 0, soon}}, "gemini", false, time.Time{}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			l, w := AntigravityFamilyLimit(tc.buckets, tc.family, now)
-			if l.Blocked != tc.blocked || !l.ResetsAt.Equal(tc.reset) || w.Key != tc.key {
-				t.Fatalf("got %+v %+v", l, w)
+			r := AntigravityFamilyLimit(tc.buckets, tc.family, now)
+			if r.Spent != tc.blocked || !r.Resets.Equal(tc.reset) || r.Window.Key != tc.key {
+				t.Fatalf("got %+v", r)
 			}
 		})
 	}
 }
 
-func TestAntigravityRunnerReadsUsageOnlyAfterAnUnclassifiedFailure(t *testing.T) {
+func TestAntigravityRunnerReadsUsageOnceAfterAPromptErrorAndNeverInfersALimit(t *testing.T) {
 	reset := time.Now().Add(3 * time.Hour).UTC().Truncate(time.Second)
 	spent := []AntigravityUsageBucket{{"gemini-5h", 0, reset}, {"gemini-weekly", 0.6, reset.Add(48 * time.Hour)}, {"3p-5h", 0, reset}, {"3p-weekly", 0, reset}}
 	room := []AntigravityUsageBucket{{"gemini-5h", 0.2, reset}, {"gemini-weekly", 0.6, reset}}
@@ -165,15 +219,21 @@ func TestAntigravityRunnerReadsUsageOnlyAfterAnUnclassifiedFailure(t *testing.T)
 		readErr error
 		class   decide.ErrorClass
 		reads   int
+		shown   bool
 	}{
-		"prompt error at a spent window":  {"prompt-error", spent, nil, decide.ErrRateLimit, 1},
-		"exit at a spent window":          {"nonzero", spent, nil, decide.ErrRateLimit, 1},
-		"prompt error with room":          {"prompt-error", room, nil, decide.ErrUnknown, 1},
-		"usage unavailable":               {"prompt-error", nil, errors.New("fictional"), decide.ErrUnknown, 1},
-		"refusal at a spent window":       {"refusal", spent, nil, decide.ErrRefused, 0},
-		"opus default at a spent window":  {"opus-default", spent, nil, decide.ErrUnknown, 0},
-		"garbage before a model is known": {"garbage", spent, nil, decide.ErrUnknown, 0},
-		"returned turn":                   {"ok", spent, nil, decide.ErrNone, 0},
+		"prompt error at a spent window":      {"prompt-error", spent, nil, decide.ErrUnknown, 1, true},
+		"prompt error with room":              {"prompt-error", room, nil, decide.ErrUnknown, 1, false},
+		"usage unavailable":                   {"prompt-error", nil, errors.New("fictional"), decide.ErrUnknown, 1, false},
+		"crash at a spent window":             {"exit-early", spent, nil, decide.ErrUnknown, 0, false},
+		"nonzero exit at a spent window":      {"nonzero", spent, nil, decide.ErrUnknown, 0, false},
+		"max_tokens at a spent window":        {"max_tokens", spent, nil, decide.ErrUnknown, 0, false},
+		"max_turn_requests at a spent window": {"max_turn_requests", spent, nil, decide.ErrUnknown, 0, false},
+		"cancelled at a spent window":         {"cancelled", spent, nil, decide.ErrUnknown, 0, false},
+		"error after a held permission":       {"permission-error", spent, nil, decide.ErrUnknown, 0, false},
+		"refusal at a spent window":           {"refusal", spent, nil, decide.ErrRefused, 0, false},
+		"opus default at a spent window":      {"opus-default", spent, nil, decide.ErrUnknown, 0, false},
+		"garbage before a model is known":     {"garbage", spent, nil, decide.ErrUnknown, 0, false},
+		"returned turn":                       {"ok", spent, nil, decide.ErrNone, 0, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newAntigravityWorld(t, tc.mode, false)
@@ -184,18 +244,24 @@ func TestAntigravityRunnerReadsUsageOnlyAfterAnUnclassifiedFailure(t *testing.T)
 			}
 			w.send(t, "fictional task")
 			waitFor(t, w.a.dir, Finished)
-			obs := w.observe(t)
+			var obs decide.Observation
+			for i := 0; i < 3; i++ {
+				obs = w.observe(t)
+			}
 			if obs.ErrorClass != tc.class || reads != tc.reads {
 				t.Fatalf("class %s reads %d: %+v", obs.ErrorClass, reads, obs)
 			}
-			if tc.class == decide.ErrRateLimit {
-				if !obs.ResetsAt.Equal(reset) || obs.LimitWindow.Key != "five_hour" || obs.Evidence.Source != "antigravity_usage" {
-					t.Fatalf("limit evidence %+v", obs)
-				}
-			} else if !obs.ResetsAt.IsZero() {
-				t.Fatalf("invented a reset: %+v", obs)
+			if !obs.ResetsAt.IsZero() {
+				t.Fatalf("a reset would let the loop wait or hand off: %+v", obs)
+			}
+			shown := obs.Evidence.Source == "antigravity_usage" && obs.Evidence.Code == "usage_limit_reached" && obs.LimitWindow.Key == "five_hour"
+			if shown != tc.shown {
+				t.Fatalf("usage evidence shown %v: %+v", shown, obs)
 			}
 			if tc.mode == "opus-default" {
+				if obs.Evidence.Source != "antigravity_acp" || obs.Evidence.Code != "model_not_allowed" {
+					t.Fatalf("Opus block not shown: %+v", obs.Evidence)
+				}
 				for _, e := range w.events(t) {
 					if e["event"] == "prompt" {
 						t.Fatal("prompted an Opus session")
@@ -204,6 +270,59 @@ func TestAntigravityRunnerReadsUsageOnlyAfterAnUnclassifiedFailure(t *testing.T)
 			}
 		})
 	}
+}
+
+func TestAntigravityUsageCheckIsBoundedAfterTheFailure(t *testing.T) {
+	reset := time.Now().Add(3 * time.Hour)
+	spent := []AntigravityUsageBucket{{"gemini-5h", 0, reset}}
+	for name, tc := range map[string]struct {
+		ended time.Time
+		reads int
+	}{
+		"just failed":       {time.Now().Add(-time.Second), 1},
+		"failed long ago":   {time.Now().Add(-antigravityUsageCheckWait - time.Minute), 0},
+		"failure in future": {time.Now().Add(time.Hour), 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := Dir(t.TempDir())
+			facts := antigravityFacts{turn: "fictional-turn", model: "gemini-4-neon", promptError: true, errorCode: -32603, endedAt: tc.ended}
+			if err := dir.saveAntigravityFacts(facts); err != nil {
+				t.Fatal(err)
+			}
+			got, ok := dir.antigravityFacts("fictional-turn")
+			if !ok || got.errorCode != -32603 || !got.promptError || got.endedAt.UnixMilli() != tc.ended.UnixMilli() {
+				t.Fatalf("facts %+v %v", got, ok)
+			}
+			reads := 0
+			a := &Antigravity{cfg: AntigravityConfig{ReadUsage: func(context.Context) ([]AntigravityUsageBucket, error) {
+				reads++
+				return spent, nil
+			}}}
+			for i := 0; i < 3; i++ {
+				check, ok := a.usageAfterPromptError(context.Background(), dir, got)
+				if ok != (tc.reads == 1) || (ok && (!check.spent || !check.readAt.After(got.endedAt))) {
+					t.Fatalf("check %+v %v", check, ok)
+				}
+			}
+			if reads != tc.reads {
+				t.Fatalf("reads %d", reads)
+			}
+		})
+	}
+	t.Run("a claimed read that never finished is not repeated", func(t *testing.T) {
+		dir := Dir(t.TempDir())
+		facts := antigravityFacts{turn: "fictional-turn", model: "gemini-4-neon", promptError: true, endedAt: time.Now().Add(-time.Second)}
+		if _, err := dir.saveAntigravityUsageCheck(antigravityUsageClaimName, antigravityUsageCheck{turn: facts.turn, readAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		a := &Antigravity{cfg: AntigravityConfig{ReadUsage: func(context.Context) ([]AntigravityUsageBucket, error) {
+			t.Fatal("read again")
+			return nil, nil
+		}}}
+		if _, ok := a.usageAfterPromptError(context.Background(), dir, facts); ok {
+			t.Fatal("used an unfinished read")
+		}
+	})
 }
 
 func TestAntigravityRunnerSetsConfiguredModelEachTurn(t *testing.T) {

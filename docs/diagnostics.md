@@ -475,4 +475,4 @@ remains read-only; the next append upgrades them, and older binaries refuse the
 new schema. See [operational limits and rollback](operations.md#daemon-lifecycle-and-refused-check-history)
 for missing-stop cases, refused startup/config-load limits and write failures.
 
-Two decision causes are new without a schema change: `limit_reset_unknown`, a [limit with no reset time](operations.md#a-limit-with-no-reset-time) held for a person, and `limit_acknowledged`, the one re-prompt a `resume` asks for after it. A build from before them reads either as `unavailable`.
+One decision cause is new without a schema change: `limit_reset_unknown`, a [limit with no reset time](operations.md#a-limit-with-no-reset-time) held for a person after its one re-prompt. A build from before it reads it as `unavailable`.

@@ -56,7 +56,7 @@ func doctorCursorLogin(r *doctorReport, id string, raw []byte, cmdErr error) {
 	r.add(id, "unavailable", loginUnverified, fix)
 }
 
-const grokACPNotice = "Grok Build (formerly Cursor) runs through ACP (`grok agent --no-leader stdio`) in a separate conversation. A rate limit (JSON-RPC -32003) is classified with no reset time and holds the loop for a person unless a confirmed fallback can take the work; a refusal never moves work; every other failure is unknown. Permission requests hold the loop for a person. Quota, reset times and the model catalog are not read."
+const grokACPNotice = "Grok Build (formerly Cursor) runs through ACP (`grok agent --no-leader stdio`) in a separate conversation. A rate limit (JSON-RPC -32003) is classified with no reset time: it moves to a confirmed fallback, or gets one re-prompt and then holds the loop for a person; a refusal never moves work; every other failure is unknown. Permission requests hold the loop for a person. Quota, reset times and the model catalog are not read."
 
 func doctorGrokACPLogin(r *doctorReport, id string, env map[string]string) {
 	const fix = "Sign in with Grok Build's own login command for this GROK_HOME; doctor never signs in or reads the credential."

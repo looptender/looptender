@@ -32,7 +32,7 @@ var readAntigravityUsage = func(ctx context.Context, cli string, env []string, w
 	}
 	out := make([]runner.AntigravityUsageBucket, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, runner.AntigravityUsageBucket{ID: r.ID, Remaining: r.Remaining, ResetsAt: r.ResetsAt})
+		out = append(out, runner.AntigravityUsageBucket{ID: r.ID, Remaining: r.Remaining, Resets: r.ResetsAt})
 	}
 	return out, nil
 }
@@ -108,11 +108,11 @@ func runAntigravity(ctx context.Context, c config.Candidate, res Result) Result 
 	case err != nil:
 		return fail(decide.ErrUnknown, "agy /usage: unavailable")
 	}
-	limits, window := runner.AntigravityFamilyLimit(buckets, family, time.Now())
-	if limits.Blocked {
-		t := limits.ResetsAt
+	room := runner.AntigravityFamilyLimit(buckets, family, time.Now())
+	if room.Spent {
+		t := room.Resets
 		res.ResetsAt = &t
-		return fail(decide.ErrRateLimit, "agy /usage: "+window.Key+" spent")
+		return fail(decide.ErrRateLimit, "agy /usage: "+room.Window.Key+" spent")
 	}
 	seen := false
 	for _, b := range buckets {

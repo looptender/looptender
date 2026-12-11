@@ -388,7 +388,7 @@ func (d Dir) grokFacts(turn string) (grokFacts, bool) {
 }
 
 func (a *Antigravity) classifyGrok(v antigravityView, failed decide.Observation) decide.Observation {
-	if !v.hasTurn {
+	if !v.hasTurn || (v.hasHold && v.hold.NeedsUser) {
 		return failed
 	}
 	facts, ok := v.turnDir.grokFacts(v.turn)

@@ -3,6 +3,7 @@ package supervise
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -405,6 +406,32 @@ func TestScheduledProbesRunWhenDueOnly(t *testing.T) {
 	runTick(t, w, t0.Add(10*time.Hour))
 	if len(w.probes) != 4 {
 		t.Errorf("probed while paused: %v", w.probes)
+	}
+}
+
+func TestHandoffWithAnUnconfirmedSendHoldsAndTriesNoOtherCandidate(t *testing.T) {
+	w := newWorld(t, true, true)
+	w.primary(limited)
+	reg := &health.Registry{Candidates: map[string]*health.Entry{}}
+	for _, id := range []string{"claude-other", "codex-main"} {
+		reg.Record(id, probe.Result{At: t0.Add(-time.Hour), Tier: probe.Scheduled, OK: true})
+	}
+	reg.Save(w.dir)
+	w.probeOK = map[string]bool{"claude-other": true, "codex-main": true}
+	w.adapters["claude-other"] = &fakeAdapter{sendErr: fmt.Errorf("%w: fictional start record unwritable", adapter.ErrSendUnconfirmed)}
+	res := runTick(t, w, t0)
+	if res.Action != string(decide.AwaitUser) || res.Target != state.Primary || !strings.Contains(res.Reason, "may have started") {
+		t.Fatalf("an unconfirmed send did not hold: %+v", res)
+	}
+	if len(w.adapters["claude-other"].sent) != 1 {
+		t.Fatalf("claude-other sends %d", len(w.adapters["claude-other"].sent))
+	}
+	if c := w.adapters["codex-main"]; c != nil && len(c.sent) != 0 {
+		t.Fatal("tried the next candidate after an unconfirmed send")
+	}
+	res = runTick(t, w, t0.Add(time.Hour))
+	if c := w.adapters["codex-main"]; (c != nil && len(c.sent) != 0) || len(w.adapters["claude-other"].sent) != 1 {
+		t.Fatalf("a later check sent again: %+v", res)
 	}
 }
 

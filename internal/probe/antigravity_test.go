@@ -45,8 +45,8 @@ func stubUsage(t *testing.T, buckets []runner.AntigravityUsageBucket, err error)
 
 func TestAntigravityProbeIsModelFree(t *testing.T) {
 	reset := time.Now().Add(2 * time.Hour).UTC().Truncate(time.Second)
-	room := []runner.AntigravityUsageBucket{{ID: "gemini-5h", Remaining: 0.4, ResetsAt: reset}, {ID: "gemini-weekly", Remaining: 0.7, ResetsAt: reset}, {ID: "3p-5h", Remaining: 0, ResetsAt: reset}}
-	spent := []runner.AntigravityUsageBucket{{ID: "gemini-5h", Remaining: 0, ResetsAt: reset}, {ID: "gemini-weekly", Remaining: 0.7, ResetsAt: reset.Add(time.Hour)}}
+	room := []runner.AntigravityUsageBucket{{ID: "gemini-5h", Remaining: 0.4, Resets: reset}, {ID: "gemini-weekly", Remaining: 0.7, Resets: reset}, {ID: "3p-5h", Remaining: 0, Resets: reset}}
+	spent := []runner.AntigravityUsageBucket{{ID: "gemini-5h", Remaining: 0, Resets: reset}, {ID: "gemini-weekly", Remaining: 0.7, Resets: reset.Add(time.Hour)}}
 	for name, tc := range map[string]struct {
 		login   int
 		models  string
