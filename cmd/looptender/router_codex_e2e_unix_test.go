@@ -162,7 +162,7 @@ func TestRouterRoutesCodexFileLogins(t *testing.T) {
 		t.Fatal("a refused on left a profile behind")
 	}
 	code, onOut, errOut := runRouterCLI(t, "on", "--dir", h.routerDir, "--codex-home", work.dir)
-	if code != exitOK || !strings.Contains(onOut, "codex -p looptender") || !strings.Contains(onOut, pointer.CodexTrustEnv) || !strings.Contains(onOut, "BB's Codex threads among them, are not switched") {
+	if code != exitOK || !strings.Contains(onOut, "codex -p looptender") || !strings.Contains(onOut, pointer.CodexTrustEnv) || !strings.Contains(onOut, "BB's Codex threads among them, are not switched") || !strings.Contains(onOut, "does not fall back to its own login") {
 		t.Fatalf("on: %d %q %q", code, onOut, errOut)
 	}
 	profile, err := os.ReadFile(filepath.Join(work.dir, pointer.CodexProfileFile))
@@ -258,7 +258,7 @@ func TestRouterRoutesCodexFileLogins(t *testing.T) {
 		t.Fatalf("retry dropped the record of the refusal: %+v", cleared)
 	}
 
-	if code, offOut, errOut := runRouterCLI(t, "off", "--dir", h.routerDir); code != exitOK {
+	if code, offOut, errOut := runRouterCLI(t, "off", "--dir", h.routerDir); code != exitOK || !strings.Contains(offOut, "no longer find its profile") {
 		t.Fatalf("off: %d %q %q", code, offOut, errOut)
 	}
 	if _, err := os.Lstat(filepath.Join(work.dir, pointer.CodexProfileFile)); !os.IsNotExist(err) {
