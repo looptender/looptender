@@ -11,6 +11,7 @@ const (
 	MoveStopped          MoveVerdict = "stopped"
 	MoveHeld             MoveVerdict = "held"
 	MoveExpired          MoveVerdict = "expired"
+	MoveObservedOnly     MoveVerdict = "observed_only"
 	MoveUnknownRoute     MoveVerdict = "unknown_route"
 	MoveAlreadyThere     MoveVerdict = "already_there"
 	MoveMovedAway        MoveVerdict = "moved_away"
@@ -30,6 +31,7 @@ type MoveInput struct {
 	Route            string
 	From             string
 	Current          string
+	ObservedOnly     bool
 	Decided          Action
 	SkipHandoffOnce  bool
 	Configured       bool
@@ -52,6 +54,8 @@ func PersonMove(in MoveInput) MoveVerdict {
 		return MoveHeld
 	case in.RequestAge < 0 || in.RequestAge > PersonMoveTTL:
 		return MoveExpired
+	case in.ObservedOnly:
+		return MoveObservedOnly
 	case in.Route == "" || !in.Configured || in.Disabled:
 		return MoveUnknownRoute
 	case in.Route == in.Current:
@@ -88,6 +92,8 @@ func (v MoveVerdict) Reason(route string) string {
 		return "the loop is paused, disabled, completed or holding for a person, so the move to " + route + " was dropped"
 	case MoveExpired:
 		return "the move to " + route + " was asked for more than 30 minutes ago and was dropped"
+	case MoveObservedOnly:
+		return "this loop's route is observed only; looptender does not send on it, so a move is not offered yet"
 	case MoveUnknownRoute:
 		return route + " is not an enabled route of this loop, so nothing moved"
 	case MoveAlreadyThere:

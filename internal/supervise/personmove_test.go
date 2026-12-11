@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter/bb"
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/state"
@@ -147,6 +148,10 @@ func TestPersonMoveRefusals(t *testing.T) {
 		{"skip handoff once", func(w *world, _ *fakeAdapter) {
 			state.Save(w.dir, state.File{SkipHandoffOnce: true})
 		}, "codex-main", 0, "may have been delivered"},
+		{"observed-only route", func(w *world, p *fakeAdapter) {
+			w.cfg.Loop.Adapter = config.SessionpipeAdapter
+			p.obs = decide.Observation{State: decide.Idle}
+		}, "codex-main", 0, "observed only; looptender does not send on it"},
 		{"left the reviewed route", func(w *world, _ *fakeAdapter) {
 			w.moveFrom = "claude-other"
 		}, "codex-main", 0, "left the route the move was reviewed from"},

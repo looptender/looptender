@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -239,5 +240,36 @@ func TestStudioMoveConfirmSeesThreadsAndWaitingMoves(t *testing.T) {
 	}
 	if m, err := control.LoadMove(stateDir); err != nil || m == nil || m.Route != route {
 		t.Fatalf("move request = %+v, %v", m, err)
+	}
+}
+
+func TestStudioMoveRefusesAnObservedOnlyRoute(t *testing.T) {
+	w, _, _, _, _, cfgPath := setupStudioAccountsFixture(t, true, true)
+	cfg, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stateDir := cfg.Loop.StateDir
+	body := fmt.Sprintf("version: 1\nloop:\n  name: example-follower\n  state_dir: %s\n  adapter: sessionpipe\n  sessionpipe:\n    session: codex:01a10860-a43f-7ce2-b12f-a7911ae8a880\n    events_file: events.jsonl\n", stateDir)
+	if err := os.WriteFile(cfgPath, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.Load(cfgPath); err != nil {
+		t.Fatal(err)
+	}
+	w.h.changes.reader.forget()
+	var info studioInfo
+	_ = json.Unmarshal(w.request(http.MethodGet, studioAPIPrefix, "", nil).Body.Bytes(), &info)
+	var snap studioSnapshot
+	if rec := w.request(http.MethodGet, studioSnapshotPath, "", nil); rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &snap) != nil || len(snap.Loops) != 1 {
+		t.Fatalf("snapshot: %d %s", rec.Code, rec.Body)
+	}
+	reply := studioMoveCall(t, w, snap.Loops[0].Key, "prepare", `{"action":"move","route":"codex-headless"}`, info.Form)
+	want := "This loop's route is observed only; looptender does not send on it, so a move is not offered yet. Nothing was asked."
+	if reply.Preview != nil || reply.Result == nil || reply.Result.Outcome != "refused" || reply.Result.Text != want {
+		t.Fatalf("prepare = %+v", reply.Result)
+	}
+	if m, _ := control.LoadMove(stateDir); m != nil {
+		t.Fatal("a refused review recorded a move")
 	}
 }

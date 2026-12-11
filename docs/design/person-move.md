@@ -1,6 +1,6 @@
 # Moving a loop to a route a person chooses
 
-Status: proposed in a draft pull request. Fixture-tested only; no live loop was changed.
+Status: decided by the owner on 2026-12-12 and merged with this change. Fixture-tested only; no live loop was changed. A move on a live loop is the owner's to try.
 
 The review can only see what the panel can read without probing: stop, pause and holds, the route list, the current route, a declined-route hold, an unsettled conversation creation and the new-thread cap and spacing. The provider's state, a refusal streak, what the check itself decides, the network and the host's admission limit are checked only by the next check, which drops the request with the reason if any of them refuses. The target's health record is not consulted by the review or the check; only the handoff's exact probe of the target is.
 
@@ -9,6 +9,8 @@ A person can pick one of a loop's configured routes in Looptender Studio and ask
 This change adds the request, the decision and the Studio API. The **Move to…** control in Studio's Work detail panel is a separate pull request in looptender-studio.
 
 ## What it may move to
+
+A loop whose current route is observed only is not offered a move: the review refuses with "this loop's route is observed only; looptender does not send on it, so a move is not offered yet", and a check drops a request for such a loop as `observed_only`. Observed only is the code's own definition (`config.ObservedOnly`): a route looptender watches and never sends on, today a `sessionpipe` target. The owner decided on 2026-12-12 to refuse these for now and to revisit the rule after a live move on an ordinary loop.
 
 The target is a fallback candidate already in the loop's route list: its own `fallbacks.yaml`, or the resolved list when the loop follows `routes: standard`. It must not be disabled and must not be the current route. Nothing is configured by the move: no route, account, candidate, opt-in or limit is added or changed.
 
@@ -50,6 +52,7 @@ Only a person, in a local Studio session:
 | Stop requested | `stopped` | Request dropped; stop runs as usual |
 | Paused, disabled, completed or holding for a person | `held` | Request dropped; nothing sent |
 | Request older than 30 minutes | `expired` | Request dropped |
+| The loop's current route is observed only (looptender never sends on it) | `observed_only` | Request dropped |
 | Route not configured, or disabled | `unknown_route` | Request dropped |
 | Route is the current route | `already_there` | Request dropped |
 | The current route is not the one the move was reviewed from (a limit handoff or switch-back ran in between) | `moved_away` | Request dropped |
@@ -95,10 +98,22 @@ A review the conditions already refuse is a refusal with the reason, not a revie
 
 ## AGENTS.md
 
-A person's move to an opted-in candidate is a handoff to a fallback candidate that opted in with `bb.new_thread`, so it falls under the first case in which looptender creates a conversation. The sentence names only that a handoff happened, not what started it, so it stays true. A wording that says so explicitly is proposed in the pull request for the owner to decide; this change does not edit AGENTS.md.
+A person's move to an opted-in candidate is a handoff to a fallback candidate that opted in with `bb.new_thread`, so it falls under the first case in which looptender creates a conversation. On the owner's word (2026-12-12), AGENTS.md now says so: "whether a limit started it or a person moved the loop from Studio".
+
+## Who wrote the request file
+
+The check reads `move-request.json` only if it is a private regular file owned by the user running the check. That is the protection the owner chose on 2026-12-12. It does not show that Studio issued the request: any process running as the same user, an agent included, could write a well-formed file.
+
+A later step, not built, would bind the file to what Studio issued:
+
+- **How.** On confirm, the core records the issued request (its id, loop key, route, the route it was reviewed from and the time, with an HMAC over them under a key the panel process holds) in a record outside every loop's state directory, for example in the panel's own state directory. At the check, the supervisor acts only on a request whose id and fields match an unexpired entry, then marks the entry used.
+- **Cost.** A new private state file and format; a write path shared by the panel process and the supervisor, with a second lock next to the control lock; and a missing, unreadable or stale record drops every move, which needs its own report and tests.
+- **Limit.** Against an agent running as the same user, it helps only if the key or the record lives where that agent cannot reach, such as a separate user or a store that needs the person's presence, like the enrollment grants.
 
 ## Not in this change
 
 - The Studio **Move to…** control, and the snapshot fields Studio would use to show a waiting request and which routes can be chosen. They come with the Studio pull request and the schema copy it needs.
 - A CLI command.
 - Moving to the first route.
+- Moving a loop whose current route is observed only.
+- Binding the request file to what Studio issued (above).

@@ -596,7 +596,8 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     briefed, and that the move is dropped if stop, pause or a hold comes first
     or it waits more than 30 minutes. When a move is already waiting, the
     review says it replaces it. Conditions the panel can see now (stop,
-    pause, hold, unknown or disabled route, already there, a declined route, a
+    pause, hold, an observed-only current route, unknown or disabled route,
+    already there, a declined route, a
     conversation creation with an unknown outcome, the new-thread cap and
     spacing) refuse the review with the reason and "Nothing was asked.";
     `confirm` checks them again and returns `review_again` if the loop's

@@ -57,6 +57,11 @@ func TestPersonMove(t *testing.T) {
 		{"expired", with(func(in *MoveInput) { in.RequestAge = PersonMoveTTL + time.Second }), MoveExpired},
 		{"at the expiry", with(func(in *MoveInput) { in.RequestAge = PersonMoveTTL }), MoveAllowed},
 		{"from the future", with(func(in *MoveInput) { in.RequestAge = -time.Second }), MoveExpired},
+		{"observed-only route", with(func(in *MoveInput) { in.ObservedOnly = true }), MoveObservedOnly},
+		{"observed-only route with no routes configured", with(func(in *MoveInput) { in.ObservedOnly, in.Configured = true, false }), MoveObservedOnly},
+		{"pause wins over an observed-only route", with(func(in *MoveInput) { in.ObservedOnly, in.Control.Paused = true, true }), MoveHeld},
+		{"stop wins over an observed-only route", with(func(in *MoveInput) { in.ObservedOnly, in.Control.Stop = true, true }), MoveStopped},
+		{"an expired request on an observed-only route", with(func(in *MoveInput) { in.ObservedOnly, in.RequestAge = true, PersonMoveTTL+time.Second }), MoveExpired},
 		{"not configured", with(func(in *MoveInput) { in.Configured = false }), MoveUnknownRoute},
 		{"disabled route", with(func(in *MoveInput) { in.Disabled = true }), MoveUnknownRoute},
 		{"no route", with(func(in *MoveInput) { in.Route = "" }), MoveUnknownRoute},
@@ -82,6 +87,12 @@ func TestPersonMove(t *testing.T) {
 				t.Fatalf("PersonMove = %s, want %s", got, c.want)
 			}
 		})
+	}
+}
+
+func TestPersonMoveObservedOnlyReasonIsPlain(t *testing.T) {
+	if r := MoveObservedOnly.Reason("example-fallback"); r != "this loop's route is observed only; looptender does not send on it, so a move is not offered yet" {
+		t.Errorf("reason = %q", r)
 	}
 }
 

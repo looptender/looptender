@@ -33,6 +33,7 @@ func (t *tick) personMoveVerdict(target string, obs decide.Observation, in decid
 		Route:            req.Route,
 		From:             req.From,
 		Current:          target,
+		ObservedOnly:     t.observedOnly(),
 		Decided:          d.Action,
 		SkipHandoffOnce:  skipOnce,
 		Obs:              obs,
@@ -71,6 +72,17 @@ func moveCandidate(mi *decide.MoveInput, fb *config.Fallbacks, st state.File, ma
 	return c
 }
 
+func currentObservedOnly(cfg *config.Config, fb *config.Fallbacks, current string) bool {
+	if config.ObservedOnly(cfg.Loop.Adapter) {
+		return true
+	}
+	if current == state.Primary {
+		return false
+	}
+	c, ok := fb.Find(current)
+	return ok && config.ObservedOnly(c.Adapter)
+}
+
 type MovePreview struct {
 	Candidate     config.Candidate
 	Current       string
@@ -88,6 +100,7 @@ func PreviewPersonMove(cfg *config.Config, st state.File, gate decide.Control, r
 		Route:            route,
 		From:             st.Target(),
 		Current:          st.Target(),
+		ObservedOnly:     currentObservedOnly(cfg, fb, st.Target()),
 		Decided:          decide.None,
 		DeclineHeld:      st.DeclineHeldTarget != "",
 		NewThreadPending: st.NewThreadIntent != nil,
