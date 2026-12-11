@@ -223,6 +223,11 @@
           ],
           "default": "print",
           "description": "print runs agent -p per turn; acp runs grok agent --no-leader stdio through the shared ACP runner"
+        },
+        "authenticate": {
+          "type": "boolean",
+          "default": false,
+          "description": "acp only: send ACP authenticate when the agent offers one sign-in method and a stored login file exists in GROK_HOME; off until a person has checked it is safe with their login"
         }
       }
     },
