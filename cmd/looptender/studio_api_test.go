@@ -32,7 +32,7 @@ func TestStudioSnapshotProjection(t *testing.T) {
 	r := dockReport{ReadAt: now, Complete: true,
 		NeedsYou: []dockNeed{{Kind: "waiting", Waiting: "asked", By: "agent", Key: "l000000000001", Loop: "Example API", Reason: "Its own thread asked for a person", Since: &now}},
 		Loops: []dockLoop{
-			{Key: "l000000000001", Name: "example-api-old-name", Naming: &loopNaming{DisplayName: "Example API"}, State: "waiting_for_you", Phrase: "Waiting for you",
+			{Key: "l000000000001", Name: "example-api-old-name", Naming: &loopNaming{DisplayName: "Example API", NameSource: "display_name", Project: "example-api"}, State: "waiting_for_you", Phrase: "Waiting for you",
 				Detail: "detail", Waiting: &dockWaiting{Reason: "Its own thread asked for a person"}, Can: []string{"resume", "stop", "build_replace"},
 				Limits: []dockLimit{{Label: "Messages sent", Used: &used, Max: &max}}, Supervisor: "answering", Provider: "claude-code", Model: "claude-opus-5-5",
 				Lanes:     dockLanes{Availability: "available", Lanes: []dockLane{{Number: 1, State: "working", Phrase: "Working", Title: "docs page"}, {Number: 2, State: "failed", Phrase: "Failed"}}},
@@ -57,6 +57,12 @@ func TestStudioSnapshotProjection(t *testing.T) {
 		t.Errorf("summary %+v, want %+v", s.Summary, want)
 	}
 	api := s.Loops[0]
+	if api.InternalName != "example-api-old-name" || api.Project != "example-api" || api.NameSource != "display_name" {
+		t.Errorf("naming = %q %q %q, want the internal name, project and name source", api.InternalName, api.Project, api.NameSource)
+	}
+	if docs := s.Loops[1]; docs.InternalName != "example-docs" || docs.NameSource != "slug" || docs.Project != "" {
+		t.Errorf("unnamed loop naming = %+v", docs)
+	}
 	if api.Name != "Example API" || api.Reason != "Its own thread asked for a person" || api.Sends == nil || api.Sends.Used != 141 || api.Sends.Max != 200 {
 		t.Errorf("loop: %+v", api)
 	}
