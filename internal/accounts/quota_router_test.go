@@ -25,18 +25,18 @@ func TestOverlayRouterReading(t *testing.T) {
 		applied bool
 		partial bool
 	}{
-		{"newer than the poll", poll, RouterReading{ReadAt: now.Add(-time.Minute), Windows: both}, true, false},
-		{"older than the poll", poll, RouterReading{ReadAt: polled.Add(-time.Second), Windows: both}, false, false},
-		{"as old as the poll", poll, RouterReading{ReadAt: polled, Windows: both}, false, false},
-		{"from the future", poll, RouterReading{ReadAt: now.Add(time.Minute), Windows: both}, false, false},
-		{"no known window", poll, RouterReading{ReadAt: now, Windows: []RouterWindow{{Name: "model_week", UsedPercent: 1}}}, false, false},
-		{"unreadable figure", poll, RouterReading{ReadAt: now, Windows: []RouterWindow{{Name: "five_hour", UsedPercent: math.NaN()}}}, false, false},
-		{"poll had a window the headers lack", opus, RouterReading{ReadAt: now, Windows: both}, true, true},
-		{"never read", QuotaView{State: "unavailable", Reason: "not_checked", Freshness: "unavailable", Windows: []QuotaWindow{}}, RouterReading{ReadAt: now, Windows: both}, true, false},
-		{"last read timed out", QuotaView{State: "unavailable", Reason: "timeout", Freshness: "unavailable", Windows: []QuotaWindow{}}, RouterReading{ReadAt: now, Windows: both}, true, false},
-		{"selection needs review", QuotaView{State: "unavailable", Reason: "selection_review_required", Freshness: "unavailable", Windows: []QuotaWindow{}}, RouterReading{ReadAt: now, Windows: both}, false, false},
-		{"context changed", QuotaView{State: "unavailable", Reason: "context_changed", Freshness: "unavailable", Windows: []QuotaWindow{}}, RouterReading{ReadAt: now, Windows: both}, false, false},
-		{"unbound", QuotaView{State: "unavailable", Reason: "not_checked", Freshness: "unavailable", Windows: []QuotaWindow{}, unbound: true}, RouterReading{ReadAt: now, Windows: both}, false, false},
+		{"newer than the poll", poll, reading(now.Add(-time.Minute), both), true, false},
+		{"older than the poll", poll, reading(polled.Add(-time.Second), both), false, false},
+		{"as old as the poll", poll, reading(polled, both), false, false},
+		{"from the future", poll, reading(now.Add(time.Minute), both), false, false},
+		{"no known window", poll, reading(now, []RouterWindow{{Name: "model_week", UsedPercent: 1}}), false, false},
+		{"unreadable figure", poll, reading(now, []RouterWindow{{Name: "five_hour", UsedPercent: math.NaN()}}), false, false},
+		{"poll had a window the headers lack", opus, reading(now, both), true, true},
+		{"never read", QuotaView{State: "unavailable", Reason: "not_checked", Freshness: "unavailable", Windows: []QuotaWindow{}}, reading(now, both), true, false},
+		{"last read timed out", QuotaView{State: "unavailable", Reason: "timeout", Freshness: "unavailable", Windows: []QuotaWindow{}}, reading(now, both), true, false},
+		{"selection needs review", QuotaView{State: "unavailable", Reason: "selection_review_required", Freshness: "unavailable", Windows: []QuotaWindow{}}, reading(now, both), false, false},
+		{"context changed", QuotaView{State: "unavailable", Reason: "context_changed", Freshness: "unavailable", Windows: []QuotaWindow{}}, reading(now, both), false, false},
+		{"unbound", QuotaView{State: "unavailable", Reason: "not_checked", Freshness: "unavailable", Windows: []QuotaWindow{}, unbound: true}, reading(now, both), false, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got, ok := overlayRouterReading(c.view, c.reading, now)
@@ -61,7 +61,7 @@ func TestOverlayRouterReading(t *testing.T) {
 			}
 		})
 	}
-	old, _ := overlayRouterReading(QuotaView{State: "unavailable", Reason: "not_checked", Freshness: "unavailable", Windows: []QuotaWindow{}}, RouterReading{ReadAt: now.Add(-time.Hour), Windows: both}, now)
+	old, _ := overlayRouterReading(QuotaView{State: "unavailable", Reason: "not_checked", Freshness: "unavailable", Windows: []QuotaWindow{}}, reading(now.Add(-time.Hour), both), now)
 	if old.Freshness != "stale" || old.Summary.Freshness != "stale" {
 		t.Fatalf("an hour-old reading is %q", old.Freshness)
 	}
@@ -74,9 +74,45 @@ func TestOverlayRouterReadingsOnlyForClaudeEntries(t *testing.T) {
 	for _, e := range catalog.Entries {
 		views[e.ID] = QuotaView{State: "unavailable", Reason: "not_checked", Freshness: "unavailable", Windows: []QuotaWindow{}}
 	}
-	r := RouterReading{ReadAt: now, Windows: []RouterWindow{{Name: "five_hour", UsedPercent: 1}}}
+	r := reading(now, []RouterWindow{{Name: "five_hour", UsedPercent: 1}})
 	OverlayRouterReadings(views, catalog, map[string]RouterReading{"claude-entry": r, "codex-entry": r, "missing": r}, now)
 	if views["claude-entry"].Source != RouterQuotaSource || views["codex-entry"].Source != "" || len(views) != 2 {
 		t.Fatalf("%+v", views)
+	}
+}
+
+func reading(at time.Time, windows []RouterWindow) RouterReading {
+	out := RouterReading{ReadAt: at}
+	for _, w := range windows {
+		w.At = at
+		out.Windows = append(out.Windows, w)
+	}
+	return out
+}
+
+func TestOverlayRouterReadingKeepsEachWindowsOwnTime(t *testing.T) {
+	now := time.Date(2030, 1, 7, 13, 2, 0, 0, time.UTC)
+	week := int64(10080)
+	polled := now.Add(-32 * time.Minute)
+	poll := QuotaView{State: "reported", Source: ClaudeQuotaSource, Freshness: "provider_unknown", RetrievedAt: &polled, Windows: []QuotaWindow{}, Details: &QuotaDetails{Buckets: []QuotaBucket{
+		{Key: "seven_day", Windows: []QuotaMeter{{Name: "primary", UsedPercent: 30, DurationMinutes: &week}}},
+	}}}
+	mixed := RouterReading{ReadAt: now.Add(-2 * time.Minute), Windows: []RouterWindow{
+		{Name: "five_hour", UsedPercent: 42, At: now.Add(-2 * time.Minute)},
+		{Name: "seven_day", UsedPercent: 80, At: now.Add(-3 * time.Hour)},
+	}}
+	got, ok := overlayRouterReading(poll, mixed, now)
+	if !ok || len(got.Details.Buckets) != 1 || got.Details.Buckets[0].Key != "five_hour" || !got.Details.Partial || !got.ObservedAt.Equal(now.Add(-2*time.Minute)) {
+		t.Fatalf("an older router window replaced a newer poll of it, or the reading lost its partial mark: %+v", got.Details)
+	}
+	fresh, ok := overlayRouterReading(QuotaView{State: "unavailable", Reason: "not_checked", Freshness: "unavailable", Windows: []QuotaWindow{}}, mixed, now)
+	if !ok || len(fresh.Details.Buckets) != 2 || !fresh.ObservedAt.Equal(now.Add(-3*time.Hour)) || fresh.Freshness != "stale" {
+		t.Fatalf("a three-hour-old window was stamped with the newest response time: %v %s", fresh.ObservedAt, fresh.Freshness)
+	}
+	if _, ok := overlayRouterReading(poll, RouterReading{ReadAt: now, Windows: []RouterWindow{{Name: "seven_day", UsedPercent: 80, At: now.Add(-time.Hour)}}}, now); ok {
+		t.Fatal("a router window older than the poll was shown")
+	}
+	if _, ok := overlayRouterReading(poll, RouterReading{ReadAt: now, Windows: []RouterWindow{{Name: "five_hour", UsedPercent: 1}}}, now); ok {
+		t.Fatal("a window with no time of its own was shown")
 	}
 }

@@ -16,6 +16,7 @@ type RouterWindow struct {
 	Name        string
 	UsedPercent float64
 	ResetsAt    time.Time
+	At          time.Time
 }
 
 var routerQuotaWindows = []struct {
@@ -38,17 +39,15 @@ func OverlayRouterReadings(views map[string]QuotaView, catalog File, readings ma
 }
 
 func overlayRouterReading(v QuotaView, r RouterReading, now time.Time) (QuotaView, bool) {
-	if v.unbound || !quotaTime(r.ReadAt) || r.ReadAt.After(now) {
+	if v.unbound {
 		return v, false
 	}
+	var polledAt *time.Time
 	switch {
 	case v.State == "reported":
-		at := v.RetrievedAt
-		if at == nil {
-			at = v.ObservedAt
-		}
-		if at != nil && !r.ReadAt.After(*at) {
-			return v, false
+		polledAt = v.RetrievedAt
+		if polledAt == nil {
+			polledAt = v.ObservedAt
 		}
 	case v.Reason == "not_checked" || (v.Reason != "" && v.Reason != "unsupported_provider" && ValidQuotaReason(v.Reason)):
 	default:
@@ -62,10 +61,14 @@ func overlayRouterReading(v QuotaView, r RouterReading, now time.Time) (QuotaVie
 	}
 	d := &QuotaDetails{Buckets: []QuotaBucket{}}
 	seen := map[string]bool{}
+	var oldest time.Time
 	for _, k := range routerQuotaWindows {
 		w, ok := byName[k.key]
-		if !ok || math.IsNaN(w.UsedPercent) || math.IsInf(w.UsedPercent, 0) || w.UsedPercent < 0 {
+		if !ok || math.IsNaN(w.UsedPercent) || math.IsInf(w.UsedPercent, 0) || w.UsedPercent < 0 || !quotaTime(w.At) || w.At.After(now) || (polledAt != nil && !w.At.After(*polledAt)) {
 			continue
+		}
+		if oldest.IsZero() || w.At.Before(oldest) {
+			oldest = w.At
 		}
 		used := math.Min(w.UsedPercent, 100)
 		minutes := k.minutes
@@ -87,7 +90,7 @@ func overlayRouterReading(v QuotaView, r RouterReading, now time.Time) (QuotaVie
 			}
 		}
 	}
-	at := r.ReadAt.UTC()
+	at := oldest.UTC()
 	age := int64(now.Sub(at) / time.Second)
 	polled := v.Polled()
 	out := QuotaView{State: "reported", Source: RouterQuotaSource, ObservedAt: &at, AgeSeconds: &age, Freshness: "fresh", Windows: []QuotaWindow{}, Details: d, FailedRefreshAt: v.FailedRefreshAt, FailedRefreshReason: v.FailedRefreshReason, polled: &polled}

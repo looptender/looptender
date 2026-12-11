@@ -37,7 +37,7 @@ func TestRouterLiveTakesReadingsAndServedTimesFromStatus(t *testing.T) {
 		{ID: "nothing"},
 	}})
 	r, ok := live.readings["read-and-served"]
-	if !ok || !r.ReadAt.Equal(at) || len(r.Windows) != 1 || r.Windows[0].UsedPercent != 42 || len(live.readings) != 1 {
+	if !ok || !r.ReadAt.Equal(at) || len(r.Windows) != 1 || r.Windows[0].UsedPercent != 42 || !r.Windows[0].At.Equal(at) || len(live.readings) != 1 {
 		t.Fatalf("readings %+v", live.readings)
 	}
 	if len(live.served) != 2 {
@@ -80,7 +80,7 @@ func TestUsageInUseIncludesAccountsTheRouterServed(t *testing.T) {
 func TestDockAccountsShowTheRouterReading(t *testing.T) {
 	dir, e := signedInFixture(t, "claude-code")
 	now := time.Now().UTC()
-	stubRouterLive(t, routerLive{readings: map[string]accounts.RouterReading{e.ID: {ReadAt: now.Add(-time.Minute), Windows: []accounts.RouterWindow{{Name: "five_hour", UsedPercent: 37, ResetsAt: now.Add(time.Hour)}}}}})
+	stubRouterLive(t, routerLive{readings: map[string]accounts.RouterReading{e.ID: {ReadAt: now.Add(-time.Minute), Windows: []accounts.RouterWindow{{Name: "five_hour", UsedPercent: 37, ResetsAt: now.Add(time.Hour), At: now.Add(-time.Minute)}}}}})
 	reader := &dockReader{accountsDir: dir, now: func() time.Time { return now }}
 	r := reader.read(context.Background(), false)
 	if r.Accounts == nil || len(r.Accounts.Cards) != 1 {

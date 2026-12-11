@@ -40,7 +40,7 @@ func routerLiveOf(st channel.Status) routerLive {
 		}
 		r := accounts.RouterReading{ReadAt: s.ReadAt}
 		for _, w := range s.Windows {
-			r.Windows = append(r.Windows, accounts.RouterWindow{Name: w.Name, UsedPercent: w.UsedPercent, ResetsAt: w.ResetsAt})
+			r.Windows = append(r.Windows, accounts.RouterWindow{Name: w.Name, UsedPercent: w.UsedPercent, ResetsAt: w.ResetsAt, At: w.At})
 		}
 		out.readings[s.ID] = r
 	}

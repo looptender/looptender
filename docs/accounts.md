@@ -1552,11 +1552,13 @@ rate-limit headers on every Claude answer it passes on (`anthropic-ratelimit-uni
 and `-7d-*`). It keeps the latest per subscription in memory and gives it, with the
 time of the answer, in its local status. The panel or dock asks the router for that
 status at most every 15 seconds, with a half-second limit, and only when the router is
-turned on. When a subscription's header reading is newer than its last usage read, the
-Accounts card shows the header reading in its place: source `router:response_headers`,
-labelled "From a live response … via the account router", with the time the answer
-arrived as its observation time ("fresh" for 30 minutes, then "stale"). The newer reading
-outranks the older for the same window, as the router's own routing does. The headers
+turned on. Each window keeps the time of the answer that carried it: an answer without a
+window's header leaves that window at its earlier time. A header window is used only when
+it is newer than the last usage read; when at least one is, the Accounts card shows those
+windows in place of the usage read: source `router:response_headers`, labelled "From a
+live response … via the account router". Its observation time is that of the oldest
+window shown, never the newest answer's ("fresh" for 30 minutes, then "stale"). A header
+window older than the usage read never replaces it, as in the router's own routing. The headers
 carry only the 5-hour and 7-day windows, so while a header reading is shown, other
 windows from the last usage read (for example a model-specific 7-day window) are not
 shown, and the reading is marked partial. A usage read that is newer again takes
