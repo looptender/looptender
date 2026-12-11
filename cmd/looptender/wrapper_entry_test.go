@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"os"
@@ -35,6 +36,7 @@ func TestMain(m *testing.M) {
 	os.Setenv(panelOpenerEnv, "/usr/bin/true")
 	os.Setenv(backgroundLaunchEnv, "child")
 	panelPeerAgent = func(net.Conn) bool { return false }
+	routerLiveStatus = func(context.Context) routerLive { return routerLive{} }
 	private, err := os.MkdirTemp("", "keepgoing-test-user")
 	if err != nil {
 		panic(err)
