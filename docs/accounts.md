@@ -176,10 +176,11 @@ The entry takes no `--cli` or `--workdir`. A route that runs with
 `cursor.transport: acp` and `env: {GROK_HOME: FOLDER}` is bound to it. `accounts
 check` on such an entry records not checked and runs nothing: Grok Build has no
 status command for a home, and looptender never reads the stored login. The
-[grok probe](cursor.md#the-acp-transport) checks that a login file exists there
-and completes the sign-in handshake without a model request. A conversation
-started under one `GROK_HOME` cannot be resumed under another, so moving to
-another login always starts a new conversation.
+[grok probe](cursor.md#the-acp-transport) completes the `initialize` handshake
+there without a model request or sign-in. looptender records the `GROK_HOME`
+each conversation was started under and never resumes it under another, so
+moving to another login always starts a new conversation, and changing a
+route's `GROK_HOME` holds the loop until a person resets its session.
 
 **Catalog schema 3 (unreleased).** Adding the first Grok Build account
 directory promotes the private `accounts.json` to schema 3, and it stays at 3

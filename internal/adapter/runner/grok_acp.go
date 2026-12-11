@@ -460,7 +460,7 @@ func (a *Antigravity) classifyGrok(v antigravityView, failed decide.Observation)
 	return failed
 }
 
-func GrokStoredLogin(env map[string]string) bool {
+func grokHome(env map[string]string) string {
 	home := env["GROK_HOME"]
 	if home == "" {
 		home = os.Getenv("GROK_HOME")
@@ -468,9 +468,17 @@ func GrokStoredLogin(env map[string]string) bool {
 	if home == "" {
 		user, err := os.UserHomeDir()
 		if err != nil || user == "" {
-			return false
+			return ""
 		}
 		home = filepath.Join(user, ".grok")
+	}
+	return filepath.Clean(home)
+}
+
+func GrokStoredLogin(env map[string]string) bool {
+	home := grokHome(env)
+	if home == "" {
+		return false
 	}
 	info, err := os.Lstat(filepath.Join(home, "auth.json"))
 	return err == nil && info.Mode().IsRegular() && info.Size() > 0

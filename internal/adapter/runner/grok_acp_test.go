@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -466,5 +467,46 @@ func TestGrokAuthenticateIsLatchedUntilAPersonResumes(t *testing.T) {
 	}
 	if _, err := os.Stat(authLog); err != nil || a.dir.GrokAuthLatched() {
 		t.Fatalf("after a person resumed authenticate is sent once and the latch released: %v latched %v", err, a.dir.GrokAuthLatched())
+	}
+}
+
+func TestGrokSessionIsBoundToTheGrokHomeItWasCreatedUnder(t *testing.T) {
+	a := newGrokRunner(t, "ok", true)
+	if err := a.Send(context.Background(), "fictional task", "auto"); err != nil {
+		t.Fatal(err)
+	}
+	if obs := settle(t, a); obs.State != decide.Idle {
+		t.Fatalf("first turn: %+v", obs)
+	}
+	if s, err := a.dir.antigravitySession(); err != nil || s != grokSession {
+		t.Fatalf("session %q %v", s, err)
+	}
+	moved := func(home string) *Antigravity {
+		cfg := a.cfg
+		cfg.Env = maps.Clone(a.cfg.Env)
+		cfg.Env["GROK_HOME"] = home
+		return NewAntigravity(cfg, string(a.dir))
+	}
+	other := filepath.Join(t.TempDir(), "grok-home-b")
+	b := moved(other)
+	obs, err := b.Observe(context.Background())
+	if err != nil || !obs.SessionLost {
+		t.Fatalf("another GROK_HOME: %+v %v", obs, err)
+	}
+	if err := b.Send(context.Background(), "fictional task", "auto"); !errors.Is(err, errGrokHomeMoved) {
+		t.Fatalf("send under another GROK_HOME: %v", err)
+	}
+	if obs, _ := b.Observe(context.Background()); !obs.SessionLost || obs.State == decide.Active {
+		t.Fatalf("nothing was started: %+v", obs)
+	}
+	same := moved(a.cfg.Env["GROK_HOME"] + string(filepath.Separator))
+	if obs, err := same.Observe(context.Background()); err != nil || obs.SessionLost {
+		t.Fatalf("the same GROK_HOME, cleaned: %+v %v", obs, err)
+	}
+	if err := os.Remove(a.dir.path(grokACPSessionHomeName)); err != nil {
+		t.Fatal(err)
+	}
+	if obs, _ := a.Observe(context.Background()); !obs.SessionLost {
+		t.Fatalf("a saved session with no recorded GROK_HOME is not resumed: %+v", obs)
 	}
 }

@@ -404,6 +404,10 @@ func (a *Antigravity) Observe(ctx context.Context) (decide.Observation, error) {
 	case Running:
 		return decide.Observation{State: decide.Active, ErrorClass: decide.ErrNone, Evidence: detail}, nil
 	}
+	if session, err := a.dir.antigravitySession(); err == nil && a.grokHomeMoved(session) {
+		failed.SessionLost = true
+		return failed, nil
+	}
 	detail.Source = "antigravity_acp"
 	detail = evidence.Clean(detail)
 	failed.Evidence = detail
@@ -477,6 +481,9 @@ func (a *Antigravity) Send(ctx context.Context, prompt string, mode adapter.Mode
 	if err != nil {
 		return err
 	}
+	if a.grokHomeMoved(session) {
+		return errGrokHomeMoved
+	}
 	workdir, err := filepath.Abs(a.cfg.Workdir)
 	if err != nil || a.cfg.Workdir == "" {
 		return errors.New("antigravity: a working directory is required")
@@ -502,6 +509,12 @@ func (a *Antigravity) Send(ctx context.Context, prompt string, mode adapter.Mode
 	turnDir := a.dir.antigravityTurnDir(turn)
 	if err := os.MkdirAll(string(turnDir), 0o700); err != nil {
 		return err
+	}
+	if a.cfg.Profile == ACPProfileGrok && session == "" {
+		if err := a.dir.saveGrokSessionHome(grokHome(a.cfg.Env)); err != nil {
+			_ = os.RemoveAll(string(turnDir))
+			return errors.New("grok: could not record the GROK_HOME of the new conversation")
+		}
 	}
 	record := func(name string, val any) error {
 		b, _ := json.Marshal(val)
