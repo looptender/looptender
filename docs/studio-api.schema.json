@@ -316,6 +316,15 @@
         "name": {
           "type": "string"
         },
+        "internalName": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "nameSource": {
+          "type": "string"
+        },
         "state": {
           "$ref": "#/$defs/loopState"
         },
