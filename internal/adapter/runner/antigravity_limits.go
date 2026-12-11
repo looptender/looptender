@@ -164,7 +164,10 @@ func (a *Antigravity) classifyFailed(ctx context.Context, v antigravityView, fai
 		failed.ErrorClass = decide.ErrRefused
 		failed.Evidence = evidence.Clean(evidence.Detail{Source: "antigravity_acp", Code: "refusal", ExitCode: exit})
 		return failed
-	case facts.modelBlocked, !facts.promptError:
+	case facts.modelBlocked:
+		failed.Evidence = evidence.Clean(evidence.Detail{Source: "antigravity_acp", Code: "model_not_allowed", ExitCode: exit})
+		return failed
+	case !facts.promptError:
 		return failed
 	}
 	check, ok := a.usageAfterPromptError(ctx, v.turnDir, facts)

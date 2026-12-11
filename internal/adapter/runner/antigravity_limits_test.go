@@ -259,6 +259,9 @@ func TestAntigravityRunnerReadsUsageOnceAfterAPromptErrorAndNeverInfersALimit(t 
 				t.Fatalf("usage evidence shown %v: %+v", shown, obs)
 			}
 			if tc.mode == "opus-default" {
+				if obs.Evidence.Source != "antigravity_acp" || obs.Evidence.Code != "model_not_allowed" {
+					t.Fatalf("Opus block not shown: %+v", obs.Evidence)
+				}
 				for _, e := range w.events(t) {
 					if e["event"] == "prompt" {
 						t.Fatal("prompted an Opus session")
