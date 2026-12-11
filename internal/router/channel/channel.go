@@ -48,6 +48,8 @@ type SubscriptionStatus struct {
 	Windows  []Window  `json:"windows,omitempty"`
 	ReadAt   time.Time `json:"readAt,omitzero"`
 	ServedAt time.Time `json:"servedAt,omitzero"`
+	Room     string    `json:"room,omitempty"`
+	Model    bool      `json:"modelDependent,omitempty"`
 }
 
 type Window struct {
@@ -66,6 +68,8 @@ type Status struct {
 	LoginUnavailable int64                `json:"loginUnavailable"`
 	Serving          string               `json:"serving,omitempty"`
 	ServingAt        time.Time            `json:"servingAt,omitzero"`
+	Next             string               `json:"next,omitempty"`
+	NextState        string               `json:"nextState,omitempty"`
 }
 
 type StatusHandler interface {

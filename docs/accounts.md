@@ -557,12 +557,24 @@ those two rows. Both come from structured state only:
   the directories it covers, including one that is not a loop, so it never hides or
   replaces a loop's account, and an account in use is never "next". With neither,
   "unknown".
-- **Next.** The first account of that provider in the person's order, other than the one
-  in use, whose fresh reading has room in every window. An account whose reading is used
-  up is passed over and named ("Next: Claude 2, after used-up Canterbury"); it keeps its
-  place in the order and comes back when it resets. An account without a fresh reading
-  before one with room makes next "unknown"; no account with room is "none". The order is
-  never changed.
+- **Next.** Where work goes when the account in use is full, by the router's own rules:
+  an account is full from 98% used in any window and avoided from 90%, the same
+  thresholds the router uses (one function in `internal/router/route` serves both).
+  - **With switching on and the router answering,** next is the router's own answer: the
+    account the router would place new work on if the one it last answered on were full,
+    from its own readings, holds and balancing (`router status --json` reports it as
+    `next`, with each subscription's `room`). Accounts it passes over are named: used up,
+    paused (held after a limit, turned off, or waiting for a person) or nearly full. An
+    older router that reports no next, an answer that depends on the model (a
+    model-only window past 90%), or a next that is an account a loop is on reads
+    "unknown".
+  - **Otherwise,** the first account of that provider in the person's order, other than
+    the ones in use, whose fresh reading is under 90% in every window; failing that, the
+    first under 98%, marked "nearly full". Used-up accounts are passed over and named
+    ("Next: Claude 2, after used-up Canterbury"); they keep their place in the order and
+    come back when they reset. An account without a fresh reading before the answer, or a
+    model-only window past 90%, makes next "unknown"; no account with room is "none". The
+    order is never changed.
 
 ## Say which account a route uses
 

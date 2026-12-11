@@ -133,6 +133,29 @@ func (r *Router) Serving() (string, time.Time) {
 	return id, at
 }
 
+type SubscriptionRoom struct {
+	ID             string
+	Room           route.Room
+	ModelDependent bool
+}
+
+func (r *Router) Rooms() []SubscriptionRoom {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := r.cfg.Now()
+	out := make([]SubscriptionRoom, 0, len(r.st.Order))
+	for _, s := range r.st.Order {
+		out = append(out, SubscriptionRoom{ID: s.ID, Room: route.SubscriptionRoom(s, r.cfg.Settings, now), ModelDependent: route.ModelDependent(s, r.cfg.Settings, now)})
+	}
+	return out
+}
+
+func (r *Router) Next(exclude []string) route.Decision {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return route.Next(r.st, r.cfg.Settings, exclude, r.cfg.Now())
+}
+
 func (r *Router) Order() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()

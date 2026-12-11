@@ -24,6 +24,7 @@ import (
 	"github.com/looptender/looptender/internal/router/core"
 	"github.com/looptender/looptender/internal/router/front"
 	"github.com/looptender/looptender/internal/router/login"
+	"github.com/looptender/looptender/internal/router/route"
 )
 
 var routerLoginStore = login.Config{}
@@ -71,6 +72,19 @@ func (h *routerHandler) Status() channel.Status {
 	}
 	h.mu.Unlock()
 	readings := h.Router.Readings()
+	rooms := map[string]core.SubscriptionRoom{}
+	for _, r := range h.Router.Rooms() {
+		rooms[r.ID] = r
+	}
+	var exclude []string
+	if st.Serving != "" {
+		exclude = []string{st.Serving}
+	}
+	if d := h.Router.Next(exclude); d.Subscription != "" {
+		st.Next, st.NextState = d.Subscription, "account"
+	} else {
+		st.NextState = "none"
+	}
 	for _, id := range h.Router.Order() {
 		s, ok := states[id]
 		if !ok {
@@ -81,7 +95,8 @@ func (h *routerHandler) Status() channel.Status {
 		if e.Mode == "explicit_directory" {
 			dir = e.Directory
 		}
-		sub := channel.SubscriptionStatus{ID: id, Label: e.Label, Dir: dir, Login: s.State, At: s.At, Until: s.Until, Person: s.Person}
+		room := rooms[id]
+		sub := channel.SubscriptionStatus{ID: id, Label: e.Label, Dir: dir, Login: s.State, At: s.At, Until: s.Until, Person: s.Person, Room: routerRoomName[room.Room], Model: room.ModelDependent}
 		if r, ok := readings[id]; ok {
 			sub.ReadAt, sub.ServedAt = r.ReadAt, r.ServedAt
 			for _, w := range r.Windows {
@@ -98,6 +113,14 @@ func (h *routerHandler) Status() channel.Status {
 		}
 	}
 	return st
+}
+
+var routerRoomName = map[route.Room]string{
+	route.RoomOpen:    "open",
+	route.RoomAvoided: "avoided",
+	route.RoomFull:    "full",
+	route.RoomPaused:  "paused",
+	route.RoomUnread:  "unread",
 }
 
 func (h *routerHandler) RetryLogin(subscription string) int {
@@ -331,6 +354,8 @@ type routerSubscriptionOut struct {
 	At     time.Time `json:"at,omitempty"`
 	Until  time.Time `json:"until,omitempty"`
 	Person bool      `json:"person,omitempty"`
+	Room   string    `json:"room,omitempty"`
+	Model  bool      `json:"modelDependent,omitempty"`
 	Text   string    `json:"text"`
 }
 
@@ -348,7 +373,7 @@ func routerSubscriptionsOut(subs []channel.SubscriptionStatus) []routerSubscript
 		case !s.Until.IsZero():
 			text += ". Read again after " + s.Until.Local().Format("15:04") + ", or now with `looptender router retry --account " + shellQuote(label) + "`"
 		}
-		out = append(out, routerSubscriptionOut{ID: s.ID, Label: label, Login: s.Login, At: s.At, Until: s.Until, Person: s.Person, Text: text})
+		out = append(out, routerSubscriptionOut{ID: s.ID, Label: label, Login: s.Login, At: s.At, Until: s.Until, Person: s.Person, Room: s.Room, Model: s.Model, Text: text})
 	}
 	return out
 }

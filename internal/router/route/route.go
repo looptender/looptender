@@ -142,26 +142,73 @@ func levelOf(s Subscription, set Settings, rq Request, placed bool) level {
 	if !holdEnd(s, set, rq.Now).IsZero() {
 		return shut
 	}
-	lv := open
-	if s.LatchUntil.After(rq.Now) {
+	extra := 0.0
+	if placed {
+		extra = float64(s.Placed) * set.PlacedShare
+	}
+	lv := windowsLevel(s.Windows, set, rq.Model, rq.Now, extra)
+	if lv == open && s.LatchUntil.After(rq.Now) {
 		lv = soft
 	}
-	for _, w := range s.Windows {
-		if !counts(w, rq.Model, rq.Now, set) {
+	return lv
+}
+
+func windowsLevel(ws []Window, set Settings, model string, now time.Time, extra float64) level {
+	lv := open
+	for _, w := range ws {
+		if !counts(w, model, now, set) {
 			continue
 		}
-		used := w.UsedPercent
-		if used >= set.Hard {
+		if w.UsedPercent >= set.Hard {
 			return shut
 		}
-		if placed {
-			used += float64(s.Placed) * set.PlacedShare
-		}
-		if used >= set.Soft {
+		if w.UsedPercent+extra >= set.Soft {
 			lv = soft
 		}
 	}
 	return lv
+}
+
+type Room int
+
+const (
+	RoomOpen Room = iota
+	RoomAvoided
+	RoomFull
+)
+
+func RoomOf(ws []Window, set Settings, model string, now time.Time) Room {
+	return Room(windowsLevel(ws, set, model, now, 0))
+}
+
+const (
+	RoomPaused Room = iota + RoomFull + 1
+	RoomUnread
+)
+
+func SubscriptionRoom(s Subscription, set Settings, now time.Time) Room {
+	rq := Request{Now: now}
+	if s.Disabled || s.NeedsPerson != "" || !holdEnd(s, set, now).IsZero() {
+		return RoomPaused
+	}
+	lv := levelOf(s, set, rq, true)
+	if lv == open && len(s.Windows) == 0 {
+		return RoomUnread
+	}
+	return Room(lv)
+}
+
+func ModelDependent(s Subscription, set Settings, now time.Time) bool {
+	for _, w := range s.Windows {
+		if w.Model != "" && counts(w, w.Model, now, set) && w.UsedPercent >= set.Soft {
+			return true
+		}
+	}
+	return false
+}
+
+func Next(st State, set Settings, exclude []string, now time.Time) Decision {
+	return place(st, set, Request{Now: now, Exclude: exclude}, Placed)
 }
 
 func roomAt(s Subscription, set Settings, rq Request) time.Time {

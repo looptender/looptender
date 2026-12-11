@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/accountuse"
+	"github.com/looptender/looptender/internal/router/route"
 )
 
 const (
@@ -25,6 +26,10 @@ type studioProviderUse struct {
 	Skipped      []string `json:"skipped,omitempty"`
 	Text         string   `json:"text"`
 	routerLoop   bool
+	passed       []string
+	paused       []string
+	nearlyFull   bool
+	unknownWhy   string
 }
 
 type studioRoom int
@@ -32,13 +37,18 @@ type studioRoom int
 const (
 	studioRoomUnknown studioRoom = iota
 	studioRoomYes
+	studioRoomAvoided
 	studioRoomUsedUp
+	studioRoomPaused
+	studioRoomModel
 )
 
-func studioAccountRoom(a studioAccount) studioRoom {
+func studioAccountRoom(a studioAccount, now time.Time) studioRoom {
 	if a.State != "reported" || a.Stale || len(a.Windows) == 0 {
 		return studioRoomUnknown
 	}
+	set := route.Defaults()
+	var ws []route.Window
 	for _, w := range a.Windows {
 		if w.Ended {
 			continue
@@ -46,11 +56,33 @@ func studioAccountRoom(a studioAccount) studioRoom {
 		if w.UsedPercent == nil {
 			return studioRoomUnknown
 		}
-		if *w.UsedPercent >= 100 {
-			return studioRoomUsedUp
+		if w.Kind == "other" {
+			if *w.UsedPercent >= set.Soft {
+				return studioRoomModel
+			}
+			continue
 		}
+		rw := route.Window{Name: w.Name, UsedPercent: *w.UsedPercent, At: now}
+		if w.ResetsAt != nil {
+			rw.ResetsAt = *w.ResetsAt
+		}
+		ws = append(ws, rw)
+	}
+	switch route.RoomOf(ws, set, "", now) {
+	case route.RoomFull:
+		return studioRoomUsedUp
+	case route.RoomAvoided:
+		return studioRoomAvoided
 	}
 	return studioRoomYes
+}
+
+var studioRouterRoom = map[string]studioRoom{
+	"open":    studioRoomYes,
+	"unread":  studioRoomYes,
+	"avoided": studioRoomAvoided,
+	"full":    studioRoomUsedUp,
+	"paused":  studioRoomPaused,
 }
 
 func studioPlaceAccounts(out *studioAccounts, uses []accountuse.AccountUse, switching *studioSwitching, now time.Time) {
@@ -131,29 +163,105 @@ func studioPlaceAccounts(out *studioAccounts, uses []accountuse.AccountUse, swit
 		}
 		if len(using) > 0 {
 			pu.InUseBasis = basis(p)
-			pu.NextState = "none"
-			for _, i := range rows {
-				if studioContainsInt(using, i) {
-					continue
-				}
-				room := studioAccountRoom(out.Items[i])
-				if room == studioRoomUsedUp {
-					pu.Skipped = append(pu.Skipped, out.Items[i].ID)
-					continue
-				}
-				if room == studioRoomUnknown {
-					pu.NextState = "unknown"
-					break
-				}
-				pu.NextState = "account"
-				pu.Next = out.Items[i].ID
-				out.Items[i].Use = studioUseNext
-				break
+			if p == "claude-code" && switching != nil && switching.On && switching.router != nil {
+				studioNextFromRouter(&pu, out.Items, rowOf, using, switching.router)
+			} else {
+				studioNextFromReadings(&pu, out.Items, rows, using, now)
+			}
+			if pu.NextState == "account" {
+				out.Items[rowOf[pu.Next]].Use = studioUseNext
 			}
 		}
 		pu.Text = studioProviderUseText(pu, out.Items, rowOf)
 		out.Providers = append(out.Providers, pu)
 	}
+}
+
+func studioNextFromReadings(pu *studioProviderUse, items []studioAccount, rows, using []int, now time.Time) {
+	pu.NextState = "none"
+	avoided := -1
+	for _, i := range rows {
+		if studioContainsInt(using, i) {
+			continue
+		}
+		switch studioAccountRoom(items[i], now) {
+		case studioRoomUsedUp:
+			pu.Skipped = append(pu.Skipped, items[i].ID)
+			continue
+		case studioRoomAvoided:
+			if avoided < 0 {
+				avoided = i
+			}
+			pu.passed = append(pu.passed, items[i].ID)
+			continue
+		case studioRoomUnknown:
+			pu.NextState, pu.passed = "unknown", nil
+			return
+		case studioRoomModel:
+			pu.NextState, pu.passed, pu.unknownWhy = "unknown", nil, "it depends on the model"
+			return
+		}
+		pu.NextState, pu.Next = "account", items[i].ID
+		return
+	}
+	if avoided >= 0 {
+		pu.NextState, pu.Next, pu.passed = "account", items[avoided].ID, nil
+		pu.nearlyFull = true
+	}
+}
+
+func studioNextFromRouter(pu *studioProviderUse, items []studioAccount, rowOf map[string]int, using []int, rv *studioRouterView) {
+	pu.NextState, pu.unknownWhy = "unknown", "the router has not said"
+	if rv.nextState != "account" && rv.nextState != "none" {
+		return
+	}
+	for _, h := range rv.order {
+		if rv.model[h] {
+			pu.unknownWhy = "it depends on the model"
+			return
+		}
+		if _, ok := rowOf[h]; !ok {
+			return
+		}
+	}
+	inUse := map[string]bool{}
+	for _, i := range using {
+		inUse[items[i].ID] = true
+	}
+	if rv.nextState == "account" {
+		i, ok := rowOf[rv.next]
+		if !ok {
+			return
+		}
+		if inUse[items[i].ID] {
+			pu.unknownWhy = "the router would go to an account a loop is on"
+			return
+		}
+	}
+	for _, h := range rv.order {
+		id := items[rowOf[h]].ID
+		if inUse[id] {
+			continue
+		}
+		if rv.nextState == "account" && id == items[rowOf[rv.next]].ID {
+			pu.NextState, pu.Next = "account", id
+			pu.nearlyFull = studioRouterRoom[rv.rooms[h]] == studioRoomAvoided
+			return
+		}
+		switch studioRouterRoom[rv.rooms[h]] {
+		case studioRoomUsedUp:
+			pu.Skipped = append(pu.Skipped, id)
+		case studioRoomPaused:
+			pu.paused = append(pu.paused, id)
+		case studioRoomAvoided:
+			pu.passed = append(pu.passed, id)
+		}
+	}
+	if rv.nextState == "none" {
+		pu.NextState = "none"
+		return
+	}
+	pu.Skipped, pu.paused, pu.passed = nil, nil, nil
 }
 
 func studioProviderUseText(pu studioProviderUse, items []studioAccount, rowOf map[string]int) string {
@@ -185,18 +293,41 @@ func studioProviderUseText(pu studioProviderUse, items []studioAccount, rowOf ma
 		}
 	}
 	text := "In use: " + strings.Join(parts, ", ") + ". "
+	var after []string
+	if len(pu.Skipped) > 0 {
+		after = append(after, "used-up "+labels(pu.Skipped))
+	}
+	if len(pu.paused) > 0 {
+		after = append(after, "paused "+labels(pu.paused))
+	}
+	if len(pu.passed) > 0 {
+		after = append(after, "nearly full "+labels(pu.passed))
+	}
 	switch pu.NextState {
 	case "account":
 		text += "Next: " + label(pu.Next)
-		if len(pu.Skipped) > 0 {
-			text += ", after used-up " + labels(pu.Skipped)
+		if pu.nearlyFull {
+			text += " (nearly full)"
+		}
+		if len(after) > 0 {
+			text += ", after " + strings.Join(after, ", ")
 		}
 		return text + "."
 	case "none":
+		var why []string
 		if len(pu.Skipped) > 0 {
-			return text + "Next: none; " + labels(pu.Skipped) + " used up."
+			why = append(why, labels(pu.Skipped)+" used up")
+		}
+		if len(pu.paused) > 0 {
+			why = append(why, labels(pu.paused)+" paused")
+		}
+		if len(why) > 0 {
+			return text + "Next: none; " + strings.Join(why, ", ") + "."
 		}
 		return text + "Next: none."
+	}
+	if pu.unknownWhy != "" {
+		return text + "Next: unknown, " + pu.unknownWhy + "."
 	}
 	return text + "Next: unknown, no fresh reading."
 }

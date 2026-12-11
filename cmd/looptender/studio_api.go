@@ -211,6 +211,15 @@ type studioSwitching struct {
 	Problems  []string `json:"problems,omitempty"`
 	serving   string
 	servingAt time.Time
+	router    *studioRouterView
+}
+
+type studioRouterView struct {
+	order     []string
+	rooms     map[string]string
+	model     map[string]bool
+	next      string
+	nextState string
 }
 
 type studioAccounts struct {
