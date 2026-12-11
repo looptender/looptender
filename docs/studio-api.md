@@ -619,7 +619,7 @@ with `-2`, `-3`, …) and display name, and never returns host paths.
 accepts `?project=<slug>` (or `?slug=<slug>`), defaulting to the first project
 in sorted slug order when omitted. An unknown or invalid slug returns `404`
 ("No such memory store."); when no loop names a readable store, every memory
-path returns `404` ("No memory store is named."). Ask's memory tools read the
+path except `memory/shared` returns `404` ("No memory store is named."). Ask's memory tools read the
 default (first sorted) store when multiple projects exist.
 
 Record ids follow `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` (`memoryRecordId` in
@@ -693,14 +693,25 @@ file, at most 256 KiB. It ignores `?project=`.
 - Each line `<n>. **<title>** <text>` starts a rule; the rule runs to the next
   rule or heading. `summary` is its first sentence. At most 64 rules are
   sent; `omitted` counts the rest.
-- Paths inside the folder that holds `projects/` and `shared/` lose that
-  prefix, so the document carries no home folder.
+- In the intro and the rules, a path inside the folder that holds `projects/`
+  and `shared/` loses that folder (`projects/example/memory/notes.md`), and
+  any other path inside the home folder starts with `~/` instead. Other
+  absolute paths, outside the home folder, are sent as written.
+- The title and each rule's title are cut at 200 bytes, the revision at 32,
+  and the intro and each rule's text at 4096, on a character boundary.
 - `receipts` is present when the first project store, in slug order, that
   holds a readable `shared-owner-rules-record.md` has one. Each line
   `- <revision> — <project> [<thread id>] — <YYYY-MM-DD>…` is a receipt; the
   document keeps each project's latest and drops thread ids.
-- No file, or one that cannot be read safely, is a `404` ("No shared rules
-  file.").
+- No file is a `404` ("No shared rules file."). A file that is there but
+  cannot be read safely (a symbolic link on the path, not a regular file, or
+  over 256 KiB) is a `404` ("The shared rules file cannot be read safely.").
+- The file does not belong to a project, so `memory/shared` answers even when
+  no loop names a memory store; the "No memory store is named." rule above
+  applies to the other five paths. Receipts then are left out.
+- On macOS this is not the folder `shared-rules set` allows
+  (`~/Library/Application Support/keepgoing/shared/memory/`); Studio shows only
+  the file beside the Cortex `projects/` folder.
 
 Links to the file are marked instead of shown as paths. The `MEMORY.md` line
 that links to the shared rules file is left out of `entries` and sent as

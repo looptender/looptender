@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/looptender/looptender-studio/studio"
 	"github.com/looptender/looptender/internal/cortexrecall"
@@ -137,8 +138,45 @@ func TestStudioMemorySharedReadsTheFileBesideProjects(t *testing.T) {
 	if err := os.Symlink(target, filepath.Join(dir, "RULES.md")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.MemoryShared(context.Background()); err != errStudioMemoryNoShared {
+	if _, err := m.MemoryShared(context.Background()); err != errStudioMemoryShareRead {
 		t.Fatalf("a symbolic link was followed: %v", err)
+	}
+	os.Remove(filepath.Join(dir, "RULES.md"))
+	if err := os.WriteFile(filepath.Join(dir, "RULES.md"), []byte(strings.Repeat("x", studioSharedMaxBytes+1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.MemoryShared(context.Background()); err != errStudioMemoryShareRead {
+		t.Fatalf("an over-size file: %v", err)
+	}
+}
+
+func TestStudioSharedRulesWriteHomePathsWithATildeAndClipFields(t *testing.T) {
+	root, cortex := studioSharedTestRoot(t)
+	home := filepath.Join(root, "home")
+	paths, ok := studioSharedRulesPaths()
+	if !ok {
+		t.Fatal("no paths")
+	}
+	long := strings.Repeat("é", 300)
+	src := "# " + long + "\n\nSee " + home + "/private/intro.md.\n\nRevision: " + strings.Repeat("1.", 30) + "1 — 2030-01-05\n\n" +
+		"1. **" + long + ".** Notes at " + home + "/private/notes.md and " + cortex + "/projects/example-alpha/memory/a.md and /srv/example/rules.md.\n"
+	doc := parseStudioSharedRules([]byte(src), paths)
+	if len(doc.Rules) != 1 {
+		t.Fatalf("rules = %+v", doc.Rules)
+	}
+	if want := "Notes at ~/private/notes.md and projects/example-alpha/memory/a.md and /srv/example/rules.md."; doc.Rules[0].Text != want {
+		t.Errorf("text = %q", doc.Rules[0].Text)
+	}
+	if doc.Intro != "See ~/private/intro.md." {
+		t.Errorf("intro = %q", doc.Intro)
+	}
+	if len(doc.Title) > studioSharedMaxTitle || len(doc.Rules[0].Title) > studioSharedMaxTitle || len(doc.Revision) > studioSharedMaxRevision || doc.Title == "" || doc.Revision == "" {
+		t.Errorf("unclipped: title %d, rule title %d, revision %d", len(doc.Title), len(doc.Rules[0].Title), len(doc.Revision))
+	}
+	for _, f := range []string{doc.Title, doc.Rules[0].Title, doc.Revision} {
+		if !utf8.ValidString(f) {
+			t.Errorf("cut inside a character: %q", f)
+		}
 	}
 }
 

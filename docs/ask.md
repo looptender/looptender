@@ -41,6 +41,12 @@ The turn gets exactly one tool server, Ask's own, and nothing else:
 | `decisions` | `api/v2/memory/decisions` | `decisions` |
 | `record` | `api/v2/memory/record/<id>` | `record <id>` |
 
+`memory_index` also carries the `MEMORY.md` line that links to the shared
+owner rules, as `sharedRules` (`{title, line}`), and `record` marks a record
+that names that file with `sharedRules: true`, writing its path as
+`shared/memory/RULES.md`. Ask has no tool that reads the rules themselves
+(`memory/shared`).
+
 The tools run inside the core, behind a private per-turn socket; the
 `looptender ask-tools --mcp` process the CLI starts only relays to it. The
 core records every call with its read time, and an answer's source chips come

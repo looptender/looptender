@@ -24,6 +24,8 @@ const (
 	studioSharedMaxRules     = 64
 	studioSharedMaxSummary   = 300
 	studioSharedMaxReceipts  = 64
+	studioSharedMaxTitle     = 200
+	studioSharedMaxRevision  = 32
 )
 
 var (
@@ -32,12 +34,14 @@ var (
 	studioSharedReceiptLine  = regexp.MustCompile(`^\s*[-*]\s+([0-9]+(?:\.[0-9]+)*)\s+[—–-]+\s+(.+?)\s+[—–-]+\s+(\d{4}-\d{2}-\d{2})\b`)
 	studioSharedThreadID     = regexp.MustCompile(`^[a-z]+_[a-z0-9]+$`)
 	errStudioMemoryNoShared  = studioMemoryError("No shared rules file.")
+	errStudioMemoryShareRead = studioMemoryError("The shared rules file cannot be read safely.")
 )
 
 type studioSharedPaths struct {
 	file     string
 	forms    []string
 	prefixes []string
+	homes    []string
 }
 
 func studioSharedRulesPaths() (studioSharedPaths, bool) {
@@ -65,6 +69,13 @@ func studioSharedRulesPaths() (studioSharedPaths, bool) {
 				out.prefixes = append(out.prefixes, tilde+"/")
 			}
 		}
+	}
+	if home != "" && filepath.IsAbs(home) {
+		out.homes = append(out.homes, filepath.ToSlash(filepath.Clean(home))+"/")
+		if resolved, err := filepath.EvalSymlinks(home); err == nil && filepath.Clean(resolved) != filepath.Clean(home) {
+			out.homes = append(out.homes, filepath.ToSlash(filepath.Clean(resolved))+"/")
+		}
+		sort.SliceStable(out.homes, func(i, j int) bool { return len(out.homes[i]) > len(out.homes[j]) })
 	}
 	sort.SliceStable(out.forms, func(i, j int) bool { return len(out.forms[i]) > len(out.forms[j]) })
 	sort.SliceStable(out.prefixes, func(i, j int) bool { return len(out.prefixes[i]) > len(out.prefixes[j]) })
@@ -98,6 +109,9 @@ func (p studioSharedPaths) trim(text string) string {
 	for _, prefix := range p.prefixes {
 		text = strings.ReplaceAll(text, prefix, "")
 	}
+	for _, home := range p.homes {
+		text = strings.ReplaceAll(text, home, "~/")
+	}
 	return text
 }
 
@@ -108,7 +122,10 @@ func (m *studioMemory) MemoryShared(_ context.Context) (json.RawMessage, error) 
 	}
 	data, err := readCortexRecordFile(paths.file, studioSharedMaxBytes)
 	if err != nil {
-		return nil, errStudioMemoryNoShared
+		if _, lerr := os.Lstat(paths.file); os.IsNotExist(lerr) {
+			return nil, errStudioMemoryNoShared
+		}
+		return nil, errStudioMemoryShareRead
 	}
 	doc := parseStudioSharedRules(data, paths)
 	doc.SchemaVersion = studioSchemaVersion
@@ -153,12 +170,12 @@ func parseStudioSharedRules(data []byte, paths studioSharedPaths) studio.MemoryS
 	}
 	for _, line := range lines {
 		if doc.Title == "" && strings.HasPrefix(line, "# ") {
-			doc.Title = strings.TrimSpace(strings.TrimPrefix(line, "# "))
+			doc.Title = studioClip(strings.TrimSpace(strings.TrimPrefix(line, "# ")), studioSharedMaxTitle)
 			continue
 		}
 		if doc.Revision == "" {
 			if m := studioSharedRevisionLine.FindStringSubmatch(line); m != nil {
-				doc.Revision, doc.RevisedOn = m[1], m[2]
+				doc.Revision, doc.RevisedOn = studioClip(m[1], studioSharedMaxRevision), m[2]
 				continue
 			}
 		}
@@ -166,7 +183,7 @@ func parseStudioSharedRules(data []byte, paths studioSharedPaths) studio.MemoryS
 			flush()
 			inIntro = false
 			n, _ := strconv.Atoi(m[1])
-			cur = &studio.SharedRule{Number: n, Title: strings.TrimRight(strings.TrimSpace(m[2]), ".:")}
+			cur = &studio.SharedRule{Number: n, Title: studioClip(strings.TrimRight(strings.TrimSpace(m[2]), ".:"), studioSharedMaxTitle)}
 			body = []string{m[3]}
 			continue
 		}
