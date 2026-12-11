@@ -403,6 +403,68 @@ func TestCortexRegistryLockingAndConcurrency(t *testing.T) {
 	}
 }
 
+func TestCortexRegistryReadRetriesWhenReplaced(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectsBase := filepath.Join(root, "projects")
+	entry := func(slug string) cortexRegistry {
+		repo := filepath.Join(root, "work", slug)
+		return cortexRegistry{Projects: map[string]cortexProjectEntry{
+			repo: {Slug: slug, RepoPath: repo, MemoryDir: filepath.Join(projectsBase, slug, "memory")},
+		}}
+	}
+	if err := saveCortexRegistry(projectsBase, entry("first-app")); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cortexRegistryOpen = openMigrateNoFollow })
+
+	for _, tc := range []struct {
+		name     string
+		replaces int
+		wantErr  bool
+		wantOpen int
+	}{
+		{"replaced once", 1, false, 2},
+		{"replaced on every attempt", cortexRegistryReadAttempts, true, cortexRegistryReadAttempts},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opens := 0
+			cortexRegistryOpen = func(path string) (*os.File, error) {
+				opens++
+				if opens <= tc.replaces {
+					if err := saveCortexRegistry(projectsBase, entry("second-app")); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return openMigrateNoFollow(path)
+			}
+			reg, err := loadCortexRegistry(projectsBase)
+			if opens != tc.wantOpen {
+				t.Fatalf("opens = %d, want %d", opens, tc.wantOpen)
+			}
+			if tc.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "changed during read") {
+					t.Fatalf("expected changed-during-read error after bounded retries, got %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("read after one replacement: %v", err)
+			}
+			if len(reg.Projects) != 1 {
+				t.Fatalf("expected one project, got %d", len(reg.Projects))
+			}
+			for _, ent := range reg.Projects {
+				if ent.Slug != "second-app" {
+					t.Fatalf("expected the replacing registry, got slug %q", ent.Slug)
+				}
+			}
+		})
+	}
+}
+
 func TestCortexRefusesProjectInsideLoopStateSubdir(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
