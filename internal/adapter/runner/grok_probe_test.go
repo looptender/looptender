@@ -33,6 +33,8 @@ func TestGrokProbeSendsNoSessionOrPrompt(t *testing.T) {
 		{"no stored login", GrokACPSettings{Model: "grok-example"}, []string{grokInitListed}, false, false, true, "initialize"},
 		{"authenticate refused", GrokACPSettings{Model: "grok-example", Authenticate: true}, []string{grokInitListed, `{"jsonrpc":"2.0","id":"keepgoing-auth","error":{"code":-32000,"message":"Authentication required"}}`}, false, false, true, "initialize,authenticate"},
 		{"no sign-in offered", GrokACPSettings{}, []string{grokInitNoAuth}, true, true, false, "initialize"},
+		{"several sign-in methods", GrokACPSettings{Authenticate: true}, []string{strings.Replace(grokInitListed, `[{"id":"grok.com","name":"Example sign-in"}]`, `[{"id":"grok.com","name":"A"},{"id":"other","name":"B"}]`, 1)}, false, false, false, "initialize"},
+		{"authenticate never answered", GrokACPSettings{Authenticate: true}, []string{grokInitListed}, false, false, true, "initialize,authenticate"},
 		{"an x.ai request", GrokACPSettings{Authenticate: true}, []string{grokInitListed, `{"jsonrpc":"2.0","id":3,"method":"_x.ai/fs/read_file","params":{}}`}, false, false, false, "initialize,authenticate"},
 	} {
 		got, err, methods := grokProbe(t, tc.want, tc.frames...)

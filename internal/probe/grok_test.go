@@ -20,6 +20,13 @@ const (
 
 func grokCandidate(t *testing.T, auth string, signedIn bool) (config.Candidate, string) {
 	t.Helper()
+	c, log := grokCandidateWith(t, auth, signedIn)
+	c.Cursor.Authenticate = true
+	return c, log
+}
+
+func grokCandidateWith(t *testing.T, auth string, signedIn bool) (config.Candidate, string) {
+	t.Helper()
 	log := filepath.Join(t.TempDir(), "calls")
 	cli := fake(t, `echo "args $*" >> '`+log+`'
 echo "home $GROK_HOME" >> '`+log+`'
@@ -51,15 +58,19 @@ func TestGrokProbeIsModelFree(t *testing.T) {
 		detail   string
 		calls    string
 	}{
-		"healthy":          {grokProbeAuth, true, nil, true, "", "no model request", "initialize,authenticate"},
-		"no stored login":  {grokProbeAuth, false, nil, false, "auth", "sign-in needed", "initialize"},
-		"sign-in refused":  {`{"jsonrpc":"2.0","id":"keepgoing-auth","error":{"code":-32000,"message":"Authentication required"}}`, true, nil, false, "auth", "sign-in needed", "initialize,authenticate"},
-		"model not listed": {grokProbeAuth, true, func(c *config.Candidate) { c.Cursor.Model = "grok-other" }, false, "unknown", "model not listed", "initialize,authenticate"},
-		"print transport":  {grokProbeAuth, true, func(c *config.Candidate) { c.Cursor.Transport = "" }, false, "unknown", "not a Grok Build ACP agent", ""},
-		"malformed answer": {`not json`, true, nil, false, "unknown", "handshake failed", "initialize,authenticate"},
+		"healthy":                 {grokProbeAuth, true, nil, true, "", "no model request", "initialize,authenticate"},
+		"no stored login":         {grokProbeAuth, false, nil, false, "auth", "sign-in needed", "initialize"},
+		"stored login, no opt-in": {grokProbeAuth, true, nil, false, "auth", "sign-in needed", "initialize"},
+		"sign-in refused":         {`{"jsonrpc":"2.0","id":"keepgoing-auth","error":{"code":-32000,"message":"Authentication required"}}`, true, nil, false, "auth", "sign-in needed", "initialize,authenticate"},
+		"model not listed":        {grokProbeAuth, true, func(c *config.Candidate) { c.Cursor.Model = "grok-other" }, false, "unknown", "model not listed", "initialize,authenticate"},
+		"print transport":         {grokProbeAuth, true, func(c *config.Candidate) { c.Cursor.Transport = "" }, false, "unknown", "not a Grok Build ACP agent", ""},
+		"malformed answer":        {`not json`, true, nil, false, "unknown", "handshake failed", "initialize,authenticate"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, log := grokCandidate(t, tc.auth, tc.signedIn)
+			if name == "stored login, no opt-in" {
+				c.Cursor.Authenticate = false
+			}
 			if tc.edit != nil {
 				tc.edit(&c)
 			}

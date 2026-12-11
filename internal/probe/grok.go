@@ -57,7 +57,7 @@ func runGrok(ctx context.Context, c config.Candidate, res Result) Result {
 	if err := cmd.Start(); err != nil {
 		return fail(decide.ErrUnknown, "not runnable")
 	}
-	out, err := runner.ProbeGrokACP(ctx, stdout, stdin, runner.GrokACPSettings{Model: model, Authenticate: runner.GrokStoredLogin(envMap)})
+	out, err := runner.ProbeGrokACP(ctx, stdout, stdin, runner.GrokACPSettings{Model: model, Authenticate: c.Cursor.Authenticate && runner.GrokStoredLogin(envMap)})
 	_ = stdin.Close()
 	_ = cmd.Process.Kill()
 	_ = cmd.Wait()

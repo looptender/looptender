@@ -23,6 +23,9 @@ func ProbeGrokACP(ctx context.Context, r io.Reader, w io.Writer, want GrokACPSet
 		return out, errors.New("acp: probe configuration failed")
 	}
 	fail := func(stage string) (GrokACPProbe, error) {
+		if g.auth == "sent" && (stage == "read" || stage == "cancelled") {
+			g.out.SignInNeeded = true
+		}
 		_ = g.fail()
 		out.SignInNeeded = g.out.SignInNeeded
 		return out, errors.New("acp: probe " + stage + " failed")
