@@ -191,6 +191,14 @@ func (d Dir) path(name string) string { return filepath.Join(string(d), name) }
 
 func (d Dir) Status() (Status, error) { return d.statusWithOutputLimit(0) }
 
+func (d Dir) FinishedAt() (time.Time, bool) {
+	fi, err := os.Stat(d.path("exit"))
+	if err != nil || !fi.Mode().IsRegular() {
+		return time.Time{}, false
+	}
+	return fi.ModTime().UTC(), true
+}
+
 var afterStatusRecordRead, beforeStatusFinished func()
 
 func (d Dir) statusWithOutputLimit(limit int64) (Status, error) {

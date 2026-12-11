@@ -243,6 +243,10 @@ type tick struct {
 	networkOffline           bool
 	networkGated             bool
 	progressCounted          time.Duration
+	progressPrevObserved     time.Time
+	gitMoved                 bool
+	gitProgressAt            time.Time
+	laneExtensionsOut        bool
 	probeSucceeded           bool
 	sessionRecovered         bool
 	savedSends               int64
@@ -651,14 +655,29 @@ func (t *tick) run() error {
 			return t.record(err)
 		}
 		t.progress = &p
+		if t.gitMoved {
+			if err := state.NoteGitProgress(loop.StateDir, t.now, t.opts.DryRun); err != nil {
+				t.warn("lane progress could not record the Git change; lane extensions are not renewed in this check: %v", err)
+			}
+		}
 		if p.Reached(t.now, timeout) && (t.networkDown() || t.outageJustEnded()) {
 			if credited, err := state.CreditProgress(loop.StateDir, p, t.progressCounted, t.opts.DryRun); err == nil {
 				p, t.progressCounted = credited, 0
 				t.progress = &p
 			}
 		}
+		if loop.Progress.Lanes {
+			t.gitProgressAt = t.laneGitTime(p)
+			var yield bool
+			p, yield = t.countLaneProgress(p, timeout, target, agent)
+			t.progress = &p
+			if yield {
+				res.Yielded, res.Reason, res.State, res.Window = true, "yielded: busy check reports other work", "not observed", "not checked"
+				return t.record(nil)
+			}
+		}
 		if p.Reached(t.now, timeout) {
-			d := t.decide("progress_limit", decide.Input{Control: gate, NoProgressReached: true})
+			d := t.decide("progress_limit", decide.Input{Control: gate, NoProgressReached: true, LanesTracked: loop.Progress.Lanes, LaneExtensionsOut: t.laneExtensionsOut})
 			res.Action, res.Reason = string(d.Action), d.Reason
 			res.State, res.Window = "not observed", "not checked"
 			var actErr error
@@ -705,6 +724,9 @@ func (t *tick) run() error {
 	t.observedTarget = target
 	obs, err := t.observe(a)
 	t.graphChildren(agent.Adapter, target, obs, err != nil)
+	if err == nil {
+		t.observeLaneProgress(obs, target, agent)
+	}
 	t.incidentObservation = incident.Observed(obs, agent.Adapter, err != nil)
 	t.awaitingInput = obs.AwaitingInput
 	if err != nil {
@@ -827,6 +849,9 @@ func (t *tick) run() error {
 		}
 		if t.progress != nil {
 			t.st.LastProgressAt = t.progress.ChangedAt
+			if loop.Progress.Lanes && !t.gitProgressAt.IsZero() && t.gitProgressAt.Before(t.st.LastProgressAt) {
+				t.st.LastProgressAt = t.gitProgressAt
+			}
 		}
 		unchangedFor = t.now.Sub(t.st.LastProgressAt)
 		res.UnchangedFor = unchangedFor.Truncate(time.Second).String()
@@ -2749,6 +2774,7 @@ func (t *tick) observeProgress() (state.Progress, error) {
 		return state.Progress{}, state.ErrProgressLedger
 	}
 	if previous != nil {
+		t.progressPrevObserved = previous.ObservedAt
 		t.progressCounted = t.now.Sub(previous.ObservedAt)
 		if missed := t.missedTime(); missed > 0 {
 			credited := *previous
@@ -2768,7 +2794,9 @@ func (t *tick) observeProgress() (state.Progress, error) {
 		}
 		return state.Progress{}, fmt.Errorf("could not verify Git progress; no automatic provider work")
 	}
-	return state.ObserveProgress(t.loop.StateDir, previous, state.ProgressSources(repositories), fingerprint, t.now, t.opts.DryRun)
+	sources := state.ProgressSources(repositories)
+	t.gitMoved = previous != nil && previous.Sources == sources && !state.SameProgress(previous.Fingerprint, fingerprint)
+	return state.ObserveProgress(t.loop.StateDir, previous, sources, fingerprint, t.now, t.opts.DryRun)
 }
 
 func (t *tick) newAdapter(a config.Agent, stateDir, target string) (adapter.Adapter, error) {

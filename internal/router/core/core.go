@@ -26,6 +26,7 @@ type Config struct {
 	Order    []string
 	Home     map[string]string
 	HomeFor  func(client string) (string, bool)
+	Provider func(subscription string) string
 	Settings route.Settings
 	Logins   Logins
 	Now      func() time.Time
@@ -46,6 +47,27 @@ type Router struct {
 	pending map[string]route.Reason
 	counts  Counts
 	served  map[string]time.Time
+	routed  map[string]Served
+	refused map[string]Refusal
+}
+
+type Served struct {
+	Count int64
+	Last  time.Time
+}
+
+type Refusal struct {
+	Status    int
+	ErrorType string
+	At        time.Time
+}
+
+type Standing struct {
+	ID      string
+	Off     string
+	Until   time.Time
+	Served  Served
+	Refused *Refusal
 }
 
 type Reading struct {
@@ -64,7 +86,7 @@ func New(cfg Config) *Router {
 	if cfg.Reuse <= 0 {
 		cfg.Reuse = time.Minute
 	}
-	r := &Router{cfg: cfg, pending: map[string]route.Reason{}, served: map[string]time.Time{}, st: route.State{Pins: map[string]route.Pin{}}}
+	r := &Router{cfg: cfg, pending: map[string]route.Reason{}, st: route.State{Pins: map[string]route.Pin{}}, served: map[string]time.Time{}, routed: map[string]Served{}, refused: map[string]Refusal{}}
 	for _, id := range cfg.Order {
 		r.st.Order = append(r.st.Order, route.Subscription{ID: id})
 	}
@@ -103,6 +125,52 @@ func (r *Router) SetOrder(ids []string) {
 			delete(r.st.Pins, k)
 		}
 	}
+	for id := range r.served {
+		if !keep[id] {
+			delete(r.served, id)
+		}
+	}
+	for id := range r.routed {
+		if !keep[id] {
+			delete(r.routed, id)
+		}
+	}
+	for id := range r.refused {
+		if !keep[id] {
+			delete(r.refused, id)
+		}
+	}
+}
+
+func (r *Router) Standings() []Standing {
+	now := r.cfg.Now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]Standing, 0, len(r.st.Order))
+	for _, s := range r.st.Order {
+		st := Standing{ID: s.ID, Served: r.routed[s.ID]}
+		st.Off, st.Until = route.Off(s, r.cfg.Settings, now)
+		if f, ok := r.refused[s.ID]; ok {
+			st.Refused = &f
+		}
+		out = append(out, st)
+	}
+	return out
+}
+
+func (r *Router) Clear(subscription string) int {
+	now := r.cfg.Now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for _, s := range r.st.Order {
+		if s.NeedsPerson != route.NeedsLogin || (subscription != "" && s.ID != subscription) {
+			continue
+		}
+		route.Observe(&r.st, r.cfg.Settings, s.ID, route.Observation{Kind: route.Cleared, At: now})
+		n++
+	}
+	return n
 }
 
 func (r *Router) Readings() map[string]Reading {
@@ -156,11 +224,16 @@ func (r *Router) Next(exclude []string) route.Decision {
 	return route.Next(r.st, r.cfg.Settings, exclude, r.cfg.Now())
 }
 
-func (r *Router) NextUsable(exclude []string, usable func(string) (bool, bool)) (route.Decision, bool) {
+func (r *Router) NextUsable(provider string, exclude []string, usable func(string) (bool, bool)) (route.Decision, bool) {
 	r.mu.Lock()
 	tries := len(r.st.Order)
-	r.mu.Unlock()
 	exclude = append([]string(nil), exclude...)
+	for _, s := range r.st.Order {
+		if !r.serves(s.ID, provider) {
+			exclude = append(exclude, s.ID)
+		}
+	}
+	r.mu.Unlock()
 	for range tries {
 		d := r.Next(exclude)
 		if d.Subscription == "" {
@@ -216,7 +289,10 @@ func (r *Router) Decide(ctx context.Context, ask front.Ask) (front.Decision, err
 	r.counts.Decisions++
 	r.mu.Unlock()
 	home, known := r.home(ask.Client)
-	if !known {
+	if !known || !r.serves(home, ask.Provider) {
+		return ownDecision, nil
+	}
+	if r.restricted(home) {
 		return ownDecision, nil
 	}
 	key := conversation(ask.Client, ask.Conversation)
@@ -226,10 +302,15 @@ func (r *Router) Decide(ctx context.Context, ask front.Ask) (front.Decision, err
 	}
 	r.mu.Lock()
 	tries := len(r.st.Order)
+	for _, s := range r.st.Order {
+		if !r.serves(s.ID, ask.Provider) || !r.serves(s.ID, r.providerOf(home)) {
+			exclude = append(exclude, s.ID)
+		}
+	}
 	r.mu.Unlock()
 	for range tries {
 		r.mu.Lock()
-		d := route.Choose(r.st, r.cfg.Settings, route.Request{Conversation: key, Model: ask.Model, Now: now, Exclude: exclude})
+		d := route.Choose(r.st, r.cfg.Settings, route.Request{Conversation: key, Model: ask.Model, Now: now, Exclude: exclude, Home: home})
 		if d.Reason == route.NoRoom {
 			r.counts.NoRoom++
 			r.mu.Unlock()
@@ -287,17 +368,30 @@ func (r *Router) Report(o front.Outcome) {
 		}
 		sub = home
 	}
+	if !r.serves(sub, o.Provider) {
+		return
+	}
+	if o.Subscription != "" {
+		switch {
+		case o.Status >= 400:
+			r.refused[sub] = Refusal{Status: o.Status, ErrorType: o.ErrorType, At: now}
+		case o.Status >= 200 && o.Status < 300 && o.Event == "":
+			sv := r.routed[sub]
+			r.routed[sub] = Served{Count: sv.Count + 1, Last: now}
+		}
+	}
 	set := r.cfg.Settings
-	if reading := limits.Claude(o.Limits, now); len(reading.Windows) > 0 {
+	if reading := limits.For(o.Provider, o.Limits, now); len(reading.Windows) > 0 {
 		route.Observe(&r.st, set, sub, route.Observation{Kind: route.Reading, At: now, Windows: reading.Windows})
 	}
 	key := conversation(o.Client, o.Conversation)
 	switch {
+	case o.Status == 429 && !o.Limit:
 	case o.Status == 429:
 		route.Observe(&r.st, set, sub, route.Observation{Kind: route.Limited, At: now, RetryAfter: retryAfter(o.RetryAfter)})
-	case o.Status == 401:
+	case o.Status == 401 && o.Subscription != "":
 		route.Observe(&r.st, set, sub, route.Observation{Kind: route.Unauthorized, At: now})
-	case o.Status == 403:
+	case o.Status == 403 && o.ErrorType != "":
 		route.Observe(&r.st, set, sub, route.Observation{Kind: route.Restricted, At: now})
 	case o.Status >= 200 && o.Status < 300 && o.Event == "":
 		why, ok := r.pending[key]
@@ -308,6 +402,28 @@ func (r *Router) Report(o front.Outcome) {
 		r.served[sub] = now
 	}
 	delete(r.pending, key)
+}
+
+func (r *Router) restricted(subscription string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, s := range r.st.Order {
+		if s.ID == subscription {
+			return s.NeedsPerson == route.NeedsRestricted
+		}
+	}
+	return false
+}
+
+func (r *Router) providerOf(subscription string) string {
+	if r.cfg.Provider == nil {
+		return ""
+	}
+	return r.cfg.Provider(subscription)
+}
+
+func (r *Router) serves(subscription, provider string) bool {
+	return provider == "" || r.cfg.Provider == nil || r.cfg.Provider(subscription) == provider
 }
 
 func retryAfter(v string) time.Duration {

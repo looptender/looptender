@@ -38,19 +38,25 @@ type reply struct {
 }
 
 type SubscriptionStatus struct {
-	ID       string    `json:"id"`
-	Label    string    `json:"label,omitempty"`
-	Dir      string    `json:"dir,omitempty"`
-	Login    string    `json:"login"`
-	At       time.Time `json:"at,omitempty"`
-	Until    time.Time `json:"until,omitempty"`
-	Person   bool      `json:"person,omitempty"`
-	Windows  []Window  `json:"windows,omitempty"`
-	ReadAt   time.Time `json:"readAt,omitzero"`
-	ServedAt time.Time `json:"servedAt,omitzero"`
-	Room     string    `json:"room,omitempty"`
-	Model    bool      `json:"modelDependent,omitempty"`
-	Held     bool      `json:"loginHeld,omitempty"`
+	ID         string    `json:"id"`
+	Label      string    `json:"label,omitempty"`
+	Provider   string    `json:"provider,omitempty"`
+	Dir        string    `json:"dir,omitempty"`
+	Login      string    `json:"login"`
+	At         time.Time `json:"at,omitempty"`
+	Until      time.Time `json:"until,omitempty"`
+	Person     bool      `json:"person,omitempty"`
+	Windows    []Window  `json:"windows,omitempty"`
+	ReadAt     time.Time `json:"readAt,omitzero"`
+	ServedAt   time.Time `json:"servedAt,omitzero"`
+	Off        string    `json:"off,omitempty"`
+	OffUntil   time.Time `json:"offUntil,omitempty"`
+	Served     int64     `json:"served,omitempty"`
+	LastServed time.Time `json:"lastServed,omitempty"`
+	Refused    *Refusal  `json:"refused,omitempty"`
+	Room       string    `json:"room,omitempty"`
+	Model      bool      `json:"modelDependent,omitempty"`
+	Held       bool      `json:"loginHeld,omitempty"`
 }
 
 type Window struct {
@@ -58,6 +64,12 @@ type Window struct {
 	UsedPercent float64   `json:"usedPercent"`
 	ResetsAt    time.Time `json:"resetsAt,omitzero"`
 	At          time.Time `json:"at"`
+}
+
+type Refusal struct {
+	Status    int       `json:"status"`
+	ErrorType string    `json:"errorType,omitempty"`
+	At        time.Time `json:"at"`
 }
 
 type Status struct {

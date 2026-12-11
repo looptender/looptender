@@ -131,3 +131,27 @@ func TestPromptCacheLifetimeConfig(t *testing.T) {
 		t.Fatalf("refusal does not name the key and its bounds: %v", err)
 	}
 }
+
+func TestLaneProgressConfig(t *testing.T) {
+	for _, tc := range []struct {
+		block string
+		valid bool
+		want  int
+	}{
+		{"{}", true, 3},
+		{"{lanes: true}", true, 3},
+		{"{lanes: true, lane_extensions: 5}", true, 5},
+		{"{lanes: true, lane_extensions: 20}", true, 20},
+		{"{lanes: true, lane_extensions: 21}", false, 0},
+		{"{lanes: true, lane_extensions: -1}", false, 0},
+		{"{lane_extensions: 2}", false, 0},
+	} {
+		c, err := Parse([]byte(valid + "  progress: " + tc.block + "\n"))
+		if (err == nil) != tc.valid {
+			t.Fatalf("%s: %v", tc.block, err)
+		}
+		if err == nil && c.Loop.Progress.LaneExtensionsAllowed() != tc.want {
+			t.Fatalf("%s: %d", tc.block, c.Loop.Progress.LaneExtensionsAllowed())
+		}
+	}
+}

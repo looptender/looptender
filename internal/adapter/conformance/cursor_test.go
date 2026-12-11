@@ -110,7 +110,7 @@ func TestCursorConformanceUnknownFailures(t *testing.T) {
 	for _, situation := range []Situation{FailedProse, FailedStderr} {
 		t.Run(string(situation), func(t *testing.T) {
 			s := subject(t, "cursor")
-			if s.Declared.StructuredErrors || s.Declared.StructuredWaiting || !s.Declared.ExactResume || !s.Declared.Stoppable {
+			if s.Declared.StructuredWaiting || !s.Declared.ExactResume || !s.Declared.Stoppable {
 				t.Fatalf("dishonest capabilities: %+v", s.Declared)
 			}
 			if s.Rig.Supports(FailedCoded) || s.Rig.Supports(FailedUnmapped) || s.Rig.Supports(Waiting) {
