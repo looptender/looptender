@@ -38,6 +38,17 @@ var accountClaudeQuotaArgs = []string{
 	"--tools", "", "--disable-slash-commands",
 }
 
+func accountClaudeImageRoot() string {
+	name := "looptender-claude-usage-" + strconv.Itoa(os.Getuid())
+	if dir := os.Getenv("TMPDIR"); filepath.IsAbs(dir) {
+		return filepath.Join(dir, name)
+	}
+	if dir, err := os.UserCacheDir(); err == nil && filepath.IsAbs(dir) {
+		return filepath.Join(dir, name)
+	}
+	return filepath.Join(os.TempDir(), name)
+}
+
 func accountQuotaExecutionEnvironment(e accounts.Entry, env []string) []string {
 	out := accounts.ExecutionEnvironment(e, env)
 	if e.Provider == "claude-code" {
@@ -62,15 +73,12 @@ func accountClaudeQuotaRead(ctx context.Context, cli string, env []string, workd
 	if !accountClaudeQuotaEnvironment(env) {
 		return nil, errors.New("isolation_unavailable")
 	}
-	image, _, cleanup, err := accountClaudeQuotaAdmit(ctx, accounts.ProgramPath(accounts.Entry{Provider: "claude-code", CLI: cli}), func(string) bool { return true })
+	image, unchanged, used, err := accountClaudeImages.verified(ctx, accounts.ProgramPath(accounts.Entry{Provider: "claude-code", CLI: cli}))
 	if err != nil {
 		return nil, err
 	}
-	defer cleanup()
-	if err := accountClaudeSignature(ctx, image); err != nil {
-		return nil, err
-	}
-	return accountClaudeQuotaProcess(ctx, image, env, workdir)
+	defer used()
+	return accountClaudeQuotaProcessChecked(ctx, image, env, workdir, unchanged)
 }
 
 func accountClaudeQuotaEnvironment(env []string) bool {
@@ -173,7 +181,12 @@ func accountClaudeQuotaAdmit(ctx context.Context, path string, admit func(digest
 	if err != nil || !st.Mode().IsRegular() || st.Size() > 512<<20 {
 		return "", "", nil, unavailable
 	}
-	dir, err := os.MkdirTemp("", "looptender-claude-quota-")
+	return accountClaudeQuotaCopy(ctx, f, "", "looptender-claude-quota-", admit)
+}
+
+func accountClaudeQuotaCopy(ctx context.Context, f io.Reader, parent, prefix string, admit func(digest string) bool) (image, digest string, cleanup func(), resultErr error) {
+	unavailable := errors.New("unverified_cli")
+	dir, err := os.MkdirTemp(parent, prefix)
 	if err != nil {
 		return "", "", nil, unavailable
 	}
@@ -231,6 +244,10 @@ func accountClaudeQuotaAdmit(ctx context.Context, path string, admit func(digest
 }
 
 func accountClaudeQuotaProcess(ctx context.Context, cli string, env []string, workdir string) (raw []byte, resultErr error) {
+	return accountClaudeQuotaProcessChecked(ctx, cli, env, workdir, nil)
+}
+
+func accountClaudeQuotaProcessChecked(ctx context.Context, cli string, env []string, workdir string, unchanged func() error) (raw []byte, resultErr error) {
 	defer func() {
 		if ctx.Err() != nil {
 			raw, resultErr = nil, ctx.Err()
@@ -248,10 +265,20 @@ func accountClaudeQuotaProcess(ctx context.Context, cli string, env []string, wo
 	if err != nil {
 		return nil, err
 	}
+	if unchanged != nil {
+		if err := unchanged(); err != nil {
+			return nil, err
+		}
+	}
 	if err = cmd.Start(); err != nil {
 		return nil, err
 	}
 	defer func() { cmd.Process.Kill(); out.Close(); cmd.Wait() }()
+	if unchanged != nil {
+		if err := unchanged(); err != nil {
+			return nil, err
+		}
+	}
 	done := make(chan struct{})
 	defer close(done)
 	go func() {
