@@ -543,6 +543,9 @@ type routerOnInputs struct {
 	Set       []string
 	ClaudeDir string
 	UserHome  string
+	ShellHome string
+	Pointers  map[string]pointerEntry
+	RouteUses func(codexHome, accountID string) []string
 }
 
 func planRouterOn(in routerOnInputs) (routerOnPlan, string) {
@@ -637,7 +640,13 @@ func planCodexRouterOn(in routerOnInputs, codexHome string, bbOnly bool) (router
 		BBOnly:    bbOnly,
 	}
 	if bbOnly {
-		if refusal := routerBBCodexFolderRefusal(entries, homeID, codexHome, in.UserHome); refusal != "" {
+		var uses []string
+		if in.RouteUses != nil {
+			uses = in.RouteUses(codexHome, homeID)
+		}
+		_, profileErr := os.Lstat(filepath.Join(codexHome, pointer.CodexProfileFile))
+		check := routerBBFolderCheck{Entries: entries, ID: homeID, CodexHome: codexHome, UserHome: in.UserHome, ShellHome: in.ShellHome, RouteUses: uses, Pointers: in.Pointers, ProfileHas: profileErr == nil}
+		if refusal := routerBBCodexFolderRefusal(check); refusal != "" {
 			return routerCodexPlan{}, refusal
 		}
 		p.Profile = filepath.Join(codexHome, routerCodexConfigName)

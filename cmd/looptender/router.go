@@ -41,6 +41,7 @@ type pointerEntry struct {
 	Path         string         `json:"path"`
 	OriginalMode os.FileMode    `json:"originalMode"`
 	Record       pointer.Record `json:"record"`
+	Changed      bool           `json:"changed,omitempty"`
 }
 
 type pointerStateFile struct {
@@ -54,6 +55,9 @@ type routerStatusOut struct {
 	Answering        bool                    `json:"answering"`
 	PointedCount     int                     `json:"pointedCount"`
 	BBCodexFolders   []string                `json:"bbCodexFolders,omitempty"`
+	BBCodexFailing   bool                    `json:"bbCodexFailing,omitempty"`
+	ChangedPointers  []string                `json:"changedPointers,omitempty"`
+	LeftoverPointers []string                `json:"leftoverPointers,omitempty"`
 	HasFrontCert     bool                    `json:"hasFrontCert"`
 	Subscriptions    []routerSubscriptionOut `json:"subscriptions,omitempty"`
 	Decisions        int64                   `json:"decisions,omitempty"`
@@ -189,8 +193,8 @@ func routerStatusCommand(e env, args []string) int {
 	for _, s := range out.Subscriptions {
 		fmt.Fprintf(e.stdout, "  %s: %s\n", s.Label, s.Text)
 	}
-	for _, folder := range out.BBCodexFolders {
-		fmt.Fprintf(e.stdout, "  %s.\n", routerBBCodexDownText(folder))
+	for _, line := range routerBBCodexLines(out) {
+		fmt.Fprintf(e.stdout, "  %s\n", line)
 	}
 	if out.Answering && len(out.Subscriptions) > 0 {
 		fmt.Fprintf(e.stdout, "  decisions %d, routed %d, login not usable %d\n", out.Decisions, out.Routed, out.LoginUnavailable)
@@ -212,11 +216,22 @@ func readRouterStatus(dir string) routerStatusOut {
 		if ps, err := readPointerState(dir); err == nil {
 			out.PointedCount = len(ps.Entries)
 			for _, entry := range ps.Entries {
-				if entry.Record.Kind == pointer.KindCodexConfig {
+				switch {
+				case entry.Record.Unpointed:
+					out.LeftoverPointers = append(out.LeftoverPointers, entry.Path)
+				case entry.Changed:
+					out.ChangedPointers = append(out.ChangedPointers, entry.Path)
+				}
+				if entry.Record.Kind == pointer.KindCodexConfig && !entry.Record.Unpointed {
 					out.BBCodexFolders = append(out.BBCodexFolders, filepath.Dir(entry.Path))
 				}
 			}
 			sort.Strings(out.BBCodexFolders)
+			sort.Strings(out.ChangedPointers)
+			sort.Strings(out.LeftoverPointers)
+			if len(out.BBCodexFolders) > 0 {
+				out.BBCodexFailing = !routerFrontAnswersForDir(dir)
+			}
 		}
 		if _, err := os.Lstat(filepath.Join(dir, routerFrontCertName)); err == nil {
 			out.HasFrontCert = true
@@ -259,6 +274,9 @@ func readRouterSummary(ctx context.Context, flagDir string, offline bool) (route
 		Enabled:      st.Enabled,
 		PointedCount: st.PointedCount,
 		Service:      svc,
+		BBCodex:      len(st.BBCodexFolders),
+		Failing:      st.BBCodexFailing,
+		Notes:        routerBBCodexLines(st),
 	}, true
 }
 
@@ -289,6 +307,10 @@ func routerOnCommand(e env, args []string) int {
 	}
 	if *bbOnly && *codexHome == "" {
 		e.errf("router: --bb-only needs --codex-home")
+		return exitUsage
+	}
+	if *bbOnly && *allowUnstarted {
+		e.errf("router: --bb-only cannot be combined with --allow-unstarted: a folder used only by BB fails while the front is not running")
 		return exitUsage
 	}
 	if *claudeDir != "" && (len(settingsFiles) > 0 || *frontURL != "") {
@@ -333,7 +355,16 @@ func routerOnCommand(e env, args []string) int {
 		}
 		userHome, _ := os.UserHomeDir()
 		cur, _ := readRouterState(dir)
-		p, refusal := planCodexRouterOn(routerOnInputs{Record: rec, Recorded: recorded, Catalog: cat, Set: cur.Accounts, UserHome: userHome}, home, *bbOnly)
+		in := routerOnInputs{Record: rec, Recorded: recorded, Catalog: cat, Set: cur.Accounts, UserHome: userHome}
+		if *bbOnly {
+			ps, err := readPointerState(dir)
+			if err != nil {
+				e.errf("router: not turned on, nothing changed: cannot read pointer state: %v", err)
+				return exitFailed
+			}
+			in.ShellHome, in.Pointers, in.RouteUses = os.Getenv("CODEX_HOME"), ps.Entries, routerCodexRouteUses
+		}
+		p, refusal := planCodexRouterOn(in, home, *bbOnly)
 		if refusal != "" {
 			e.errf("router: not turned on, nothing changed: %s.", refusal)
 			return exitFailed
@@ -548,19 +579,28 @@ func routerOffCommand(e env, args []string) int {
 
 	var failed int
 	codexProfiles := 0
-	var bbFolders, changed []string
+	var bbFolders, changed, stillPointed []string
 	for path, entry := range ps.Entries {
-		switch entry.Record.Kind {
-		case pointer.KindCodex:
+		if entry.Record.Kind == pointer.KindCodex {
 			codexProfiles++
-		case pointer.KindCodexConfig:
-			bbFolders = append(bbFolders, filepath.Dir(entry.Path))
 		}
 		nextRec, err := pointer.UnpointFile(entry.Path, entry.Record, &ps.Clients, entry.ClientID)
 		if err != nil {
 			if errors.Is(err, pointer.ErrChanged) {
+				if pointer.IsCodex(entry.Record.Kind) && routerCodexPointerRemains(entry.Path) {
+					entry.Changed = true
+					ps.Entries[path] = entry
+					stillPointed = append(stillPointed, entry.Path)
+					continue
+				}
 				_ = ps.Clients.Rotate(entry.ClientID)
 				delete(ps.Entries, path)
+				if pointer.IsCodex(entry.Record.Kind) {
+					if entry.Record.Kind == pointer.KindCodexConfig {
+						bbFolders = append(bbFolders, filepath.Dir(entry.Path))
+					}
+					continue
+				}
 				changed = append(changed, entry.Path)
 				continue
 			}
@@ -576,6 +616,9 @@ func routerOffCommand(e env, args []string) int {
 			continue
 		}
 		delete(ps.Entries, path)
+		if entry.Record.Kind == pointer.KindCodexConfig {
+			bbFolders = append(bbFolders, filepath.Dir(entry.Path))
+		}
 	}
 
 	if err := writePrivateJSON(filepath.Join(dir, pointerStateFileName), ps); err != nil {
@@ -591,7 +634,15 @@ func routerOffCommand(e env, args []string) int {
 	if failed > 0 {
 		return exitFailed
 	}
-	fmt.Fprintln(e.stdout, "router: off")
+	if len(stillPointed) > 0 {
+		fmt.Fprintf(e.stdout, "router: off, but %d file(s) still point at the router\n", len(stillPointed))
+	} else {
+		fmt.Fprintln(e.stdout, "router: off")
+	}
+	sort.Strings(stillPointed)
+	for _, path := range stillPointed {
+		fmt.Fprintln(e.stdout, routerChangedPointerText(path, true)+".")
+	}
 	sort.Strings(changed)
 	for _, path := range changed {
 		fmt.Fprintf(e.stdout, "%s was changed since looptender wrote it and is left as it is. Remove its pointer to the router yourself.\n", path)
@@ -606,6 +657,18 @@ func routerOffCommand(e env, args []string) int {
 		fmt.Fprintf(e.stdout, "Codex launches that still pass -p %s no longer find its profile. Remove -p %s and %s from them, headless loops' extra_args and env included.\n", pointer.CodexProfile, pointer.CodexProfile, pointer.CodexTrustEnv)
 	}
 	return exitOK
+}
+
+func routerCodexPointerRemains(path string) bool {
+	st, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return false
+	}
+	if err != nil || !st.Mode().IsRegular() {
+		return true
+	}
+	b, err := os.ReadFile(path)
+	return err != nil || pointer.CodexPointerPresent(b)
 }
 
 func ensurePrivateDir(dir string) error {

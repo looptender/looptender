@@ -7,10 +7,12 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/router/login"
+	"github.com/looptender/looptender/internal/router/pointer"
 )
 
 func routerSwitchingInputs(routerDir, accountsDir string) (string, routerOnInputs, routerStateFile, *pointerStateFile, string) {
@@ -68,15 +70,18 @@ func routerSwitchingSummary(ctx context.Context, routerDir, accountsDir string) 
 	plan, refusal := planRouterOn(in)
 	switch {
 	case out.On:
-		dirs := []string{}
-		for _, pe := range ps.Entries {
-			dirs = append(dirs, filepath.Dir(pe.Path))
-		}
-		out.Text = "On for Claude Code sessions in " + strings.Join(dirs, ", ") + "."
+		out.Text = "On for " + routerPointedDescription(ps) + "."
 		if refusal == "" {
 			out.Text += " Order: " + strings.Join(plan.Order, ", ") + "."
 		}
-		if status := readRouterStatus(dir); status.Answering {
+		status := readRouterStatus(dir)
+		notes := routerBBCodexLines(status)
+		if status.BBCodexFailing || len(status.ChangedPointers) > 0 || len(status.LeftoverPointers) > 0 {
+			out.Problems = append(out.Problems, notes...)
+		} else if len(notes) > 0 {
+			out.Text += " " + strings.Join(notes, " ")
+		}
+		if status.Answering {
 			if status.ServingAt != nil && in.Catalog != nil {
 				out.serving, out.servingAt = in.Catalog.Handle(status.Serving), *status.ServingAt
 			}
@@ -91,6 +96,9 @@ func routerSwitchingSummary(ctx context.Context, routerDir, accountsDir string) 
 		} else {
 			out.Problems = append(out.Problems, "The router is not answering, so every session is on its own subscription. Turn switching off and on again to repair it.")
 		}
+	case ps != nil && len(ps.Entries) > 0 && len(routerBBCodexLines(readRouterStatus(dir))) > 0:
+		out.Text = "Off, but some files still point at the router."
+		out.Problems = append(out.Problems, routerBBCodexLines(readRouterStatus(dir))...)
 	case fix.problem != "":
 		out.Text = "Off. To turn it on: " + fix.problem + "."
 	case refusal != "":
@@ -218,7 +226,37 @@ func routerSwitchingApply(ctx context.Context, routerDir, accountsDir string, wa
 		}
 		return "Subscription switching is on.", "done"
 	}
+	if notes := routerOffNotes(out.String()); notes != "" {
+		return "Subscription switching is off.\n" + notes, "done"
+	}
 	return "Subscription switching is off. Sessions use their own subscription.", "done"
+}
+
+func routerOffNotes(stdout string) string {
+	lines := strings.Split(strings.TrimSpace(stdout), "\n")
+	if len(lines) > 0 && lines[0] == "router: off" {
+		lines = lines[1:]
+	} else if len(lines) > 0 && strings.HasPrefix(lines[0], "router: off, but ") {
+		lines[0] = "It is off, but " + strings.TrimPrefix(lines[0], "router: off, but ") + "."
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n"))
+}
+
+func routerPointedDescription(ps *pointerStateFile) string {
+	var parts []string
+	for _, pe := range ps.Entries {
+		dir := filepath.Dir(pe.Path)
+		switch pe.Record.Kind {
+		case pointer.KindCodexConfig:
+			parts = append(parts, "BB's Codex threads in "+dir)
+		case pointer.KindCodex:
+			parts = append(parts, "Codex sessions started with -p "+pointer.CodexProfile+" in "+dir)
+		default:
+			parts = append(parts, "Claude Code sessions in "+dir)
+		}
+	}
+	sort.Strings(parts)
+	return strings.Join(parts, "; ")
 }
 
 func studioRouterViewOf(catalog accounts.File, status routerStatusOut) *studioRouterView {

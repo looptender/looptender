@@ -314,6 +314,18 @@ const expectations = [
       return /Not answering/.test(t) && /Enabled/.test(t) && /1 pointed/.test(t) && /service not installed/.test(t) && /socket is not answering/.test(warn)
         ? null : "not-answering router card missing expected fields or warning: " + t;
     } }]],
+  ["router with a failing BB Codex folder shows the folder's note as a warning", (d) => {
+    d.router = { directory: "private", answering: true, enabled: true, pointedCount: 1, service: "loaded", bbCodexFolders: 1, failing: true, notes: ["BB's Codex threads in /example/codex-bb are failing now: the router's front does not answer."] };
+    return d;
+  },
+    [{ hash: "#/", fn: (w) => {
+      const card = w.document.querySelector("#pane .router-card");
+      if (!card) return "router card missing when configured";
+      if (!card.classList.contains("is-attn")) return "missing is-attn class while a BB Codex folder is failing";
+      const warn = text(w, "#pane .router-card .router-warning");
+      return /\/example\/codex-bb are failing now/.test(warn) && !/socket is not answering/.test(warn)
+        ? null : "failing BB Codex folder warning missing: " + warn;
+    } }]],
   ["loop detail renders neutral Cortex Linked pill, leaves Overview untouched, and leaks zero paths", (d) => target(d, (l) => {
     l.cortex = { slug: "example-app", state: "linked", linkedCount: 3, targetCount: 3, changedAt: "2030-01-01T00:00:00Z" };
   }),
