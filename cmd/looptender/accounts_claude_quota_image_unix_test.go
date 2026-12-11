@@ -232,3 +232,52 @@ func TestClaudeReadRefusesACopySwappedBeforeOrAfterLaunch(t *testing.T) {
 		t.Fatalf("the launched program received a request: %q", got)
 	}
 }
+
+func TestClaudeReadRefusesASwapDuringTheSignatureCheck(t *testing.T) {
+	source, _ := claudeImageFixture(t)
+	accountClaudeSignature = func(_ context.Context, image string) error {
+		aside := image + ".aside"
+		if err := os.Rename(image, aside); err != nil {
+			return err
+		}
+		return os.Rename(aside, image)
+	}
+	if got, err := accountClaudeImages.admitted(context.Background(), source); err == nil || got != "" {
+		t.Fatalf("a copy moved during its signature check was admitted: %q", got)
+	}
+}
+
+func TestClaudeReadRefusesAHardLinkAfterTrust(t *testing.T) {
+	source, checks := claudeImageFixture(t)
+	image, err := accountClaudeImages.admitted(context.Background(), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(image, filepath.Join(t.TempDir(), "linked")); err != nil {
+		t.Skip("hard links unavailable here")
+	}
+	if got, err := accountClaudeImages.admitted(context.Background(), source); err == nil || got != "" || len(*checks) != 1 {
+		t.Fatalf("a hard-linked copy was used: %q %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Dir(image)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("a hard-linked copy was kept")
+	}
+}
+
+func TestClaudeReadRefusesAKeptCopyWithTheWrongMode(t *testing.T) {
+	source, checks := claudeImageFixture(t)
+	image, err := accountClaudeImages.admitted(context.Background(), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accountClaudeImages = &accountClaudeImageCache{}
+	if err := os.Chmod(image, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := accountClaudeImages.admitted(context.Background(), source); err == nil || got != "" || len(*checks) != 1 {
+		t.Fatalf("a writable kept copy was used: %q %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Dir(image)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("a writable kept copy was kept")
+	}
+}
