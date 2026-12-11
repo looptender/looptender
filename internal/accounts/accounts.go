@@ -892,20 +892,30 @@ func environmentKey(name string, windows bool) string {
 }
 
 func ObservedDirectory(e Entry, home string) string {
-	switch {
-	case e.Mode == "explicit_directory":
+	switch e.Mode {
+	case "explicit_directory":
 		return e.Directory
-	case e.Mode == "inherited" && e.Provider == "claude-code" && filepath.IsAbs(home):
+	case "inherited":
+		return DefaultDirectory(e.Provider, home)
+	}
+	return ""
+}
+
+func DefaultDirectory(provider, home string) string {
+	if !filepath.IsAbs(home) {
+		return ""
+	}
+	switch provider {
+	case "claude-code":
 		return filepath.Join(home, ".claude")
+	case "codex":
+		return filepath.Join(home, ".codex")
 	}
 	return ""
 }
 
 func ClaudeDefaultDirectory(home string) string {
-	if !filepath.IsAbs(home) {
-		return ""
-	}
-	return filepath.Join(home, ".claude")
+	return DefaultDirectory("claude-code", home)
 }
 
 var loginDirectoryVariable = map[string]string{

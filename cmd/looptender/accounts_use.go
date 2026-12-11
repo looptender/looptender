@@ -40,7 +40,7 @@ func accountsUseCommand(e env, accountsDir, regDir string, asJSON bool, now time
 }
 
 func collectAccountUse(accountsDir, regDir string, envVars []string, now time.Time) accountUseReport {
-	return collectAccountUseWithCurrent(accountsDir, regDir, envVars, nil, now)
+	return collectAccountUseWithCurrent(accountsDir, regDir, envVars, nil, true, now)
 }
 
 type currentLoopAccountInput struct {
@@ -106,7 +106,7 @@ func sameCleanStateDir(a, b string) bool {
 	return cleanResolvedPath(a) == cleanResolvedPath(b)
 }
 
-func collectAccountUseWithCurrent(accountsDir, regDir string, envVars []string, current *currentLoopAccountInput, now time.Time) accountUseReport {
+func collectAccountUseWithCurrent(accountsDir, regDir string, envVars []string, current *currentLoopAccountInput, askBB bool, now time.Time) accountUseReport {
 	now = now.UTC()
 	rep := accountUseReport{
 		SchemaVersion: 1,
@@ -131,6 +131,14 @@ func collectAccountUseWithCurrent(accountsDir, regDir string, envVars []string, 
 	history := map[string][]accountuse.WindowSample{}
 
 	var loopObs []accountuse.LoopObservation
+	bbRefs := map[int]bbThreadRef{}
+	addLoop := func(cfg *config.Config, activeTarget string) {
+		lo := loopObservationForConfig(cfg, activeTarget, catalog)
+		if ref, ok := bbThreadForSettings(cfg, activeTarget, lo); ok && askBB {
+			bbRefs[len(loopObs)] = ref
+		}
+		loopObs = append(loopObs, lo)
+	}
 	seenCurrent := false
 	if resolvedReg, rerr := registryDirectory(regDir); rerr == nil {
 		if reg, lerr := registry.Load(resolvedReg); lerr == nil {
@@ -140,7 +148,7 @@ func collectAccountUseWithCurrent(accountsDir, regDir string, envVars []string, 
 					(entry.Loop == current.Cfg.Loop.Name || sameCleanStateDir(entry.StateDir, current.Cfg.Loop.StateDir)) {
 					if !seenCurrent {
 						seenCurrent = true
-						loopObs = append(loopObs, loopObservationForConfig(current.Cfg, current.State.ActiveTarget, catalog))
+						addLoop(current.Cfg, current.State.ActiveTarget)
 						if h, herr := health.Load(current.Cfg.Loop.StateDir); herr == nil && h != nil {
 							extractAccountUsageHistory(current.Cfg, catalog, h, history)
 						}
@@ -156,7 +164,7 @@ func collectAccountUseWithCurrent(accountsDir, regDir string, envVars []string, 
 					continue
 				}
 				st, _ := state.Load(entry.StateDir)
-				loopObs = append(loopObs, loopObservationForConfig(cfg, st.ActiveTarget, catalog))
+				addLoop(cfg, st.ActiveTarget)
 				if h, herr := health.Load(entry.StateDir); herr == nil && h != nil {
 					extractAccountUsageHistory(cfg, catalog, h, history)
 				}
@@ -164,12 +172,13 @@ func collectAccountUseWithCurrent(accountsDir, regDir string, envVars []string, 
 		}
 	}
 	if current != nil && current.Cfg != nil && !seenCurrent {
-		loopObs = append(loopObs, loopObservationForConfig(current.Cfg, current.State.ActiveTarget, catalog))
+		addLoop(current.Cfg, current.State.ActiveTarget)
 		if h, herr := health.Load(current.Cfg.Loop.StateDir); herr == nil && h != nil {
 			extractAccountUsageHistory(current.Cfg, catalog, h, history)
 		}
 	}
 
+	applyBBSettings(loopObs, bbRefs, now, true)
 	sum := accountuse.SummarizeAll(catalog, accountuse.QuotaCache{
 		Views:          quotaViews,
 		History:        history,
@@ -189,7 +198,7 @@ func statusAccountShareFrom(cfg *config.Config, st state.File, accountsDir, regD
 	if cfg == nil || cfg.Loop.Name == "" {
 		return nil
 	}
-	rep := collectAccountUseWithCurrent(accountsDir, regDir, envVars, &currentLoopAccountInput{Cfg: cfg, State: st}, now)
+	rep := collectAccountUseWithCurrent(accountsDir, regDir, envVars, &currentLoopAccountInput{Cfg: cfg, State: st}, false, now)
 	if rep.Catalog != "available" || rep.Registry != "available" {
 		return nil
 	}
@@ -291,11 +300,13 @@ func extractAccountUsageHistory(cfg *config.Config, catalog accounts.File, h *he
 	}
 }
 
-func buildDockAccountUse(r dockReport, catalog *accounts.File, quotaViews map[string]accounts.QuotaView, logins map[string]accounts.LoginEntry, pollingGranted map[string]bool, history map[string][]accountuse.WindowSample, now time.Time) []accountuse.AccountUse {
+func buildDockAccountUse(r dockReport, catalog *accounts.File, quotaViews map[string]accounts.QuotaView, logins map[string]accounts.LoginEntry, pollingGranted map[string]bool, history map[string][]accountuse.WindowSample, askBB bool, now time.Time) []accountuse.AccountUse {
 	if catalog == nil {
 		return nil
 	}
 	var loopObs []accountuse.LoopObservation
+	bbRefs := map[int]bbThreadRef{}
+	loginSettings := entryLoginSettings(*catalog, userHomeDir())
 	for _, l := range r.Loops {
 		if l.Archived != nil {
 			continue
@@ -314,10 +325,11 @@ func buildDockAccountUse(r dockReport, catalog *accounts.File, quotaViews map[st
 			continue
 		}
 		lo := accountuse.LoopObservation{
-			Loop:           l.Name,
-			ActiveProvider: active.acct.provider,
-			ActiveIsBB:     active.acct.selection == "bb_thread",
-			Home:           userHomeDir(),
+			Loop:               l.Name,
+			ActiveProvider:     active.acct.provider,
+			ActiveIsBB:         active.acct.selection == "bb_thread",
+			Home:               userHomeDir(),
+			EntryLoginSettings: loginSettings,
 		}
 		if a := active.CatalogAccount; a != nil && a.Assigned == "by_you" && a.Account != "" {
 			lo.StatedAccountID = a.Account
@@ -327,8 +339,12 @@ func buildDockAccountUse(r dockReport, catalog *accounts.File, quotaViews map[st
 			lo.ObservedMatchAt = o.ObservedAt
 			lo.ObservedMatchSource = o.Source
 		}
+		if askBB && lo.ActiveIsBB && lo.StatedAccountID == "" && active.acct.bb.Thread != "" {
+			bbRefs[len(loopObs)] = active.acct.bb
+		}
 		loopObs = append(loopObs, lo)
 	}
+	applyBBSettings(loopObs, bbRefs, now, false)
 	return accountuse.Summarize(*catalog, accountuse.QuotaCache{
 		Views:          quotaViews,
 		History:        history,
@@ -363,6 +379,9 @@ func writeAccountUseText(w io.Writer, rep accountUseReport) {
 				tag := l.Basis
 				if l.Basis == accountuse.BasisObserved && l.ObservedAt != nil {
 					tag += " " + dockAgo(rep.ReadAt, *l.ObservedAt)
+				}
+				if l.ObservedSource == accountuse.SourceBBEnvironment {
+					tag += ", from BB's settings"
 				}
 				parts = append(parts, fmt.Sprintf("%s (%s)", l.Loop, tag))
 			}

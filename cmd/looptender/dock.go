@@ -343,6 +343,7 @@ type dockReader struct {
 	panelDir      string
 	routerDir     string
 	routerOffline bool
+	askBB         bool
 	services      dockServiceFiles
 }
 
@@ -519,7 +520,7 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 		dockLinkAccountRoutes(&view, result)
 		result.Accounts = &view
 		result.AccountUses, result.AccountUsesOmitted = dockAccountUses(result, view, catalog, identifiers, d.clock())
-		result.AccountUse = buildDockAccountUse(result, catalog, qViews, logins, pollingGranted, usageHistory, d.clock())
+		result.AccountUse = buildDockAccountUse(result, catalog, qViews, logins, pollingGranted, usageHistory, d.askBB && !d.routerOffline, d.clock())
 		result.SharedAccountNeeds = dockSharedAccountWarnings(result.AccountUse)
 		result.RouteLadder = dockStandardRouteLadder(d.directory, catalog, view, qViews, logins, d.clock())
 	}()

@@ -737,7 +737,7 @@ func runPanelServer(parent context.Context, c panelServerConfig) int {
 	if c.usageDirectory != "" {
 		accountDir = c.usageDirectory
 	}
-	reader := &dockReader{ctx: ctx, directory: c.registry, refresh: c.refresh, staleAfter: c.staleAfter, query: inspectDaemon, versions: true, panelDir: c.dir, accountsDir: accountDir}
+	reader := &dockReader{ctx: ctx, directory: c.registry, refresh: c.refresh, staleAfter: c.staleAfter, query: inspectDaemon, versions: true, panelDir: c.dir, accountsDir: accountDir, askBB: !c.offline}
 	if c.changes {
 		reader.builds = newBuildSession(c.dir, c.registry)
 		defer reader.builds.close()
