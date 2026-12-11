@@ -23,6 +23,7 @@ func (t *tick) readProgress(previous string) (string, error) {
 	}
 	r, err := t.opts.ReadProgress(t.loop.Progress.Repositories, t.unreadPrevious.Plan())
 	if err != nil {
+		t.keepUnreadRecord(r.Lists)
 		return "", err
 	}
 	next := state.NextUnread(t.unreadPrevious, r.Unread, t.now)
@@ -47,6 +48,26 @@ func (t *tick) readProgress(previous string) (string, error) {
 		t.warn("%s of progress.repositories could not be read by Git at this check and count as unchanged, neither progress nor its absence: %s; see status", worktreeWords(n), first)
 	}
 	return state.CarryUnread(previous, r.Fingerprint, r.Unread), nil
+}
+
+func (t *tick) keepUnreadRecord(lists map[string]state.RecordedList) {
+	next := state.UnreadRecord{Version: 1}
+	if p := t.unreadPrevious; p != nil {
+		next = *p
+	}
+	next.At = t.now
+	merged := map[string]state.RecordedList{}
+	for k, v := range next.Lists {
+		merged[k] = v
+	}
+	for k, v := range lists {
+		merged[k] = v
+	}
+	if len(merged) == 0 {
+		merged = nil
+	}
+	next.Lists = merged
+	t.unreadNext = &next
 }
 
 func (t *tick) unreadRecordUnknown() bool {

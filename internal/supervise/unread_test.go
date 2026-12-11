@@ -365,3 +365,32 @@ func TestAnUnreadableRecordGrantsNoDeferral(t *testing.T) {
 		t.Fatalf("%+v %v", res, err)
 	}
 }
+
+func TestACheckThatFailsWholeStillRecordsListingTimeouts(t *testing.T) {
+	w := newWorld(t, true, false)
+	w.primary(decide.Observation{State: decide.Idle})
+	s := &slowWorktree{quiet: "100.c.aa", slow: "100.c.bb", unread: true}
+	if _, err := slowTick(t, w, s, t0); err != nil {
+		t.Fatal(err)
+	}
+	listed := state.RecordedList{Trees: []state.RecordedTree{{Path: "/example/a", Place: 1}}, Timeouts: 2, LeaveOut: 1}
+	w.cfg.Loop.Limits.NoProgressTimeout = config.Duration{Duration: time.Hour}
+	w.cfg.Loop.Progress.Repositories = []string{"/example/a", "/example/b"}
+	opts := w.opts(t0.Add(5 * time.Minute))
+	opts.ReadProgress = func([]string, state.ReadPlan) (state.ProgressRead, error) {
+		return state.ProgressRead{Lists: map[string]state.RecordedList{"/example/a": listed}}, &state.GitProgressError{Code: state.GitListingTimedOut, Repository: 2, Repositories: 2}
+	}
+	if _, err := Tick(context.Background(), w.cfg, opts); err == nil {
+		t.Fatal("a check whose listing has no record did not fail")
+	}
+	rec, err := state.LoadUnread(w.dir)
+	if err != nil || rec == nil {
+		t.Fatalf("%+v %v", rec, err)
+	}
+	if got := rec.Lists["/example/a"]; got.Timeouts != 2 || got.LeaveOut != 1 || !rec.At.Equal(t0.Add(5*time.Minute)) {
+		t.Fatalf("the listing timeout was not recorded at a failed check: %+v", rec)
+	}
+	if len(rec.Worktrees) != 1 || rec.Worktrees[0].Key != slowTree || rec.Worktrees[0].Timeouts != 1 {
+		t.Fatalf("the worktree backoff was lost at a failed check: %+v", rec.Worktrees)
+	}
+}

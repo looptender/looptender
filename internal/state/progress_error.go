@@ -93,7 +93,7 @@ func (e *GitProgressError) Fix() string {
 	case GitFileMetadataUnavailable:
 		return "Check the permissions of the changed files in that worktree"
 	case GitTimedOut:
-		return fmt.Sprintf("Check that the worktree's volume answers; a check gives one worktree %d seconds, plus up to %d for git to exit, within about a minute for every worktree together, and counts a worktree that does not answer as unchanged", int(treeTimeout/time.Second), int(gitWaitDelay/time.Second))
+		return fmt.Sprintf("Check that the worktree's volume answers; a check gives one worktree %d seconds, plus up to %d for git to exit, within about a minute for every worktree together, and counts a worktree that does not answer as unchanged", int(treeTimeout/time.Second), int((gitWaitDelay+time.Second)/time.Second))
 	case GitListingTimedOut:
 		return fmt.Sprintf("Check that the volumes of the repository's worktrees answer (`git worktree list` there); a check gives the listing %d seconds, and once one listing succeeds, later checks use its list when the listing does not answer", int(listTimeout/time.Second))
 	case GitReadingUnfinished:

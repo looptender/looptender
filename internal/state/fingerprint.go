@@ -90,7 +90,7 @@ func recordList(listed []listedTree) (RecordedList, bool) {
 func (r RecordedList) listed() []listedTree {
 	out := make([]listedTree, 0, len(r.Trees))
 	for _, t := range r.Trees {
-		out = append(out, listedTree{path: t.Path, place: t.Place, prunable: t.Prunable})
+		out = append(out, listedTree{path: t.Path, place: t.Place, prunable: t.Prunable, recorded: true})
 	}
 	return out
 }
@@ -144,26 +144,49 @@ func ReadProgress(ctx context.Context, repositories []string, plan ReadPlan) (Pr
 	read := ProgressRead{Lists: map[string]RecordedList{}, Repos: len(repos)}
 	var unread []UnreadTree
 	var trees []listedTree
+	type listing struct {
+		listed     []listedTree
+		fromRecord bool
+		list       *RecordedList
+		err        error
+	}
+	listings := make([]listing, len(repos))
+	phase, endPhase := context.WithTimeout(ctx, listPhase)
+	slots := make(chan struct{}, listWorkers)
+	var wg sync.WaitGroup
 	for i, repo := range repos {
-		listed, fromRecord, list, err := listRepository(ctx, repo, plan.Lists[filepath.Clean(repo)])
-		if err != nil {
-			var g *GitProgressError
-			if !errors.As(err, &g) {
-				g = gitFailure(GitRepositoryUnreadable, 0, err)
-			}
-			g.Repository, g.Repositories = i+1, len(repos)
-			if (g.Code == GitTimedOut || g.Code == GitListingTimedOut) && ctx.Err() != nil {
-				g.Code = GitReadingUnfinished
-			}
-			return ProgressRead{}, g
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			l := &listings[i]
+			l.listed, l.fromRecord, l.list, l.err = listRepository(phase, repo, plan.Lists[filepath.Clean(repo)])
+		}()
+	}
+	wg.Wait()
+	endPhase()
+	var failed error
+	for i, repo := range repos {
+		l := listings[i]
+		if l.list != nil {
+			read.Lists[filepath.Clean(repo)] = *l.list
 		}
-		if list != nil {
-			read.Lists[filepath.Clean(repo)] = *list
+		if l.err != nil {
+			if failed == nil {
+				var g *GitProgressError
+				if !errors.As(l.err, &g) {
+					g = gitFailure(GitRepositoryUnreadable, 0, l.err)
+				}
+				g.Repository, g.Repositories = i+1, len(repos)
+				failed = g
+			}
+			continue
 		}
-		if fromRecord {
+		if l.fromRecord {
 			read.FromRecord = append(read.FromRecord, i+1)
 		}
-		for _, tree := range listed {
+		for _, tree := range l.listed {
 			if tree.bare {
 				continue
 			}
@@ -174,6 +197,9 @@ func ReadProgress(ctx context.Context, repositories []string, plan ReadPlan) (Pr
 			}
 			trees = append(trees, tree)
 		}
+	}
+	if failed != nil {
+		return ProgressRead{Lists: read.Lists, Repos: len(repos)}, failed
 	}
 	trees = startingAt(trees, plan.StartAt)
 	results := digestTrees(ctx, trees)
@@ -203,7 +229,12 @@ func ReadProgress(ctx context.Context, repositories []string, plan ReadPlan) (Pr
 	return read, nil
 }
 
-var listTimeout = 10 * time.Second
+var (
+	listTimeout = 10 * time.Second
+	listPhase   = 15 * time.Second
+)
+
+const listWorkers = 8
 
 func listRepository(ctx context.Context, repo string, recorded RecordedList) ([]listedTree, bool, *RecordedList, error) {
 	if recorded.LeaveOut > 0 && len(recorded.Trees) > 0 {
@@ -219,7 +250,7 @@ func listRepository(ctx context.Context, repo string, recorded RecordedList) ([]
 		}
 		return listed, false, nil, nil
 	}
-	if !errors.Is(err, context.DeadlineExceeded) || lctx.Err() == nil || ctx.Err() != nil {
+	if !errors.Is(err, context.DeadlineExceeded) {
 		return nil, false, nil, err
 	}
 	if len(recorded.Trees) == 0 {
@@ -509,7 +540,7 @@ func treeProblem(ctx context.Context, tree listedTree) (code string, missing boo
 	switch {
 	case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled):
 		return "", false, err
-	case tree.prunable && tree.place > 1 && errors.Is(err, os.ErrNotExist):
+	case (tree.prunable || tree.recorded) && tree.place > 1 && errors.Is(err, os.ErrNotExist):
 		return "", true, nil
 	case tree.prunable:
 		return GitWorktreePrunablePresent, false, nil
@@ -522,7 +553,7 @@ func treeProblem(ctx context.Context, tree listedTree) (code string, missing boo
 type listedTree struct {
 	path                     string
 	place                    int
-	prunable, bare           bool
+	prunable, bare, recorded bool
 	repository, repositories int
 	key                      string
 }
@@ -658,7 +689,51 @@ func (c *cappedOutput) Write(p []byte) (int, error) {
 	return c.Buffer.Write(p)
 }
 
+var (
+	startGit = (*exec.Cmd).Start
+	waitGit  = (*exec.Cmd).Wait
+	gitGrace = gitWaitDelay + time.Second
+)
+
+const maxAbandonedGit = 8
+
+var errGitStuck = fmt.Errorf("an earlier git in this directory has not exited: %w", context.DeadlineExceeded)
+
+var abandonedGit = struct {
+	sync.Mutex
+	dirs  map[string]int
+	total int
+}{dirs: map[string]int{}}
+
+func AbandonedGits() int {
+	abandonedGit.Lock()
+	defer abandonedGit.Unlock()
+	return abandonedGit.total
+}
+
+func abandonGit(dir string, done <-chan error) {
+	abandonedGit.Lock()
+	abandonedGit.dirs[dir]++
+	abandonedGit.total++
+	abandonedGit.Unlock()
+	go func() {
+		<-done
+		abandonedGit.Lock()
+		if abandonedGit.dirs[dir]--; abandonedGit.dirs[dir] <= 0 {
+			delete(abandonedGit.dirs, dir)
+		}
+		abandonedGit.total--
+		abandonedGit.Unlock()
+	}()
+}
+
 func git(ctx context.Context, dir string, args ...string) (string, error) {
+	abandonedGit.Lock()
+	refused := abandonedGit.dirs[dir] > 0 || abandonedGit.total >= maxAbandonedGit
+	abandonedGit.Unlock()
+	if refused {
+		return "", errGitStuck
+	}
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", args...)
@@ -668,7 +743,28 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	gitProcessGroup(cmd)
 	out := &cappedOutput{cancel: cancel}
 	cmd.Stdout = out
-	err := cmd.Run()
+	start, wait, graceFor := startGit, waitGit, gitGrace
+	if err := start(cmd); err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		return "", err
+	}
+	done := make(chan error, 1)
+	go func() { done <- wait(cmd) }()
+	var err error
+	select {
+	case err = <-done:
+	case <-ctx.Done():
+		grace := time.NewTimer(graceFor)
+		select {
+		case err = <-done:
+			grace.Stop()
+		case <-grace.C:
+			abandonGit(dir, done)
+			return "", ctx.Err()
+		}
+	}
 	if out.over {
 		return "", errGitOutput
 	}

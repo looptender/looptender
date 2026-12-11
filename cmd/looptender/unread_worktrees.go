@@ -67,5 +67,5 @@ func doctorUnreadWorktrees(r *doctorReport, l config.Loop) {
 	}
 	r.add("progress.worktree_unread", "warning",
 		fmt.Sprintf("Git could not read %d worktree(s) of progress.repositories for %s or more in a row; checks count them as unchanged, so work there is not seen as progress: %s.", len(long), checksWords(bound), strings.Join(long, "; ")),
-		"Check that the worktree's volume is mounted and answers (`git -C <path> status`); move a worktree on a slow or busy disk to a faster one; remove one no longer used with `git worktree remove <path>`, or `git worktree prune` when its directory is gone.")
+		"Check that the worktree's volume is mounted and answers (`git -C <path> status`); move a worktree on a slow or busy disk to a faster one; remove one no longer used with `git worktree remove <path>`.")
 }

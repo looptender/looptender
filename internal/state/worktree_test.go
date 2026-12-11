@@ -441,7 +441,7 @@ func TestFingerprintNamesAWorktreeWhoseOwnGitTimedOut(t *testing.T) {
 	if u.Text != wantText {
 		t.Errorf("text %q, want %q", u.Text, wantText)
 	}
-	if !strings.Contains(u.Fix, "one worktree 20 seconds, plus up to 2 for git to exit") {
+	if !strings.Contains(u.Fix, "one worktree 20 seconds, plus up to 3 for git to exit") {
 		t.Errorf("fix %q", u.Fix)
 	}
 }
