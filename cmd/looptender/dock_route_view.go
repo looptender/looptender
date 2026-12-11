@@ -110,6 +110,7 @@ var dockReasons = map[string]string{
 	"refused_wait":              "the model or provider declined the turn; waiting before a continue",
 	"refusal_ask":               "the model or provider declined turn after turn; a person is asked how to proceed",
 	"decline_acknowledged":      "resumed by a person after a restriction; one re-prompt",
+	"limit_reset_unknown":       "rate limited with no reported reset time and no confirmed fallback; one re-prompt did not clear it",
 	"stall":                     "no progress for a while",
 	"child_input":               "a lane is waiting for an answer",
 	"child_busy":                "lanes are working",

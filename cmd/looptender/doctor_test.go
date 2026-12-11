@@ -566,3 +566,50 @@ func TestDoctorBBConcurrencyLimitCases(t *testing.T) {
 		}
 	})
 }
+
+func TestDoctorGrokBuildACPChecksOnlyTheStoredLoginFile(t *testing.T) {
+	for _, signedIn := range []bool{true, false} {
+		home := t.TempDir()
+		if signedIn {
+			if err := os.WriteFile(filepath.Join(home, "auth.json"), []byte(`{"fictional":true}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		f := cursorDoctorFixture(t, map[string]any{"transport": "acp", "authenticate": true, "env": map[string]string{"GROK_HOME": home}})
+		var calls [][]string
+		code, r, _ := f.run(t, func(_ context.Context, _ string, args []string, _ map[string]string, _ string) ([]byte, error) {
+			calls = append(calls, args)
+			return []byte("1.0.106\n"), nil
+		})
+		if code != 0 || !reflect.DeepEqual(calls, [][]string{{"--version"}}) {
+			t.Fatalf("signed in %v: code=%d calls=%v", signedIn, code, calls)
+		}
+		login, want := doctorCheckByID(t, r, "agent.primary.login"), "unavailable"
+		if signedIn {
+			want = "ok"
+		}
+		if login.Status != want {
+			t.Fatalf("signed in %v: %+v", signedIn, login)
+		}
+		if c := doctorCheckByID(t, r, "agent.primary.capabilities"); !strings.Contains(c.Message, "-32003") {
+			t.Fatalf("capabilities %+v", c)
+		}
+		if v := doctorCheckByID(t, r, "agent.primary.version"); strings.Contains(v.Message, "inspected") {
+			t.Fatalf("version %+v", v)
+		}
+	}
+}
+
+func TestDoctorGrokBuildACPWithoutOptInSaysAuthenticateIsOff(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "auth.json"), []byte(`{"fictional":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := cursorDoctorFixture(t, map[string]any{"transport": "acp", "env": map[string]string{"GROK_HOME": home}})
+	_, r, _ := f.run(t, func(_ context.Context, _ string, args []string, _ map[string]string, _ string) ([]byte, error) {
+		return []byte("1.0.106\n"), nil
+	})
+	if login := doctorCheckByID(t, r, "agent.primary.login"); login.Status != "unavailable" || !strings.Contains(login.Message, "cursor.authenticate is off") {
+		t.Fatalf("%+v", login)
+	}
+}
