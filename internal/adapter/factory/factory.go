@@ -31,6 +31,9 @@ func New(a config.Agent, stateDir, target string) (adapter.Adapter, error) {
 	case "process":
 		return process.New(*a.Process), nil
 	case "cursor":
+		if a.Cursor.ACP() {
+			return GrokACP(*a.Cursor, dir), nil
+		}
 		return runner.NewCursor(*a.Cursor, dir), nil
 	case "sessionpipe":
 		if a.Sessionpipe == nil {

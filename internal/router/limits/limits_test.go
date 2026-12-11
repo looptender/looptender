@@ -86,3 +86,40 @@ func TestClaudeUnknownIsNotAReading(t *testing.T) {
 		t.Errorf("status %q", r.Status)
 	}
 }
+
+func TestCodex(t *testing.T) {
+	fiveHour, week := now.Add(2*time.Hour), now.Add(3*24*time.Hour)
+	r := Codex(map[string]string{
+		"x-codex-primary-used-percent":     "42.5",
+		"x-codex-primary-window-minutes":   "300",
+		"x-codex-primary-reset-at":         at(fiveHour),
+		"x-codex-secondary-used-percent":   "100",
+		"x-codex-secondary-window-minutes": "10080",
+		"x-codex-secondary-reset-at":       at(week),
+		"x-codex-credits-balance":          "12",
+	}, now)
+	if len(r.Windows) != 2 {
+		t.Fatalf("%+v", r)
+	}
+	if w := r.Windows[0]; w.Name != "five_hour" || w.UsedPercent != 42.5 || !w.ResetsAt.Equal(fiveHour) || !w.At.Equal(now) {
+		t.Fatalf("five-hour window %+v", w)
+	}
+	if w := r.Windows[1]; w.Name != "seven_day" || w.UsedPercent != 100 || !w.ResetsAt.Equal(week) {
+		t.Fatalf("weekly window %+v", w)
+	}
+	for _, bad := range []map[string]string{
+		{"x-codex-primary-used-percent": "42", "x-codex-primary-window-minutes": "60"},
+		{"x-codex-primary-used-percent": "-1", "x-codex-primary-window-minutes": "300"},
+		{"x-codex-primary-used-percent": "1e3", "x-codex-primary-window-minutes": "300"},
+		{"x-codex-primary-used-percent": "250", "x-codex-primary-window-minutes": "300"},
+		{"x-codex-primary-window-minutes": "300"},
+		{"x-codex-primary-used-percent": "10", "x-codex-primary-window-minutes": "300", "x-codex-secondary-used-percent": "20", "x-codex-secondary-window-minutes": "300"},
+	} {
+		if got := Codex(bad, now); len(got.Windows) != 0 {
+			t.Fatalf("%v read as %+v", bad, got)
+		}
+	}
+	if w := Codex(map[string]string{"x-codex-primary-used-percent": "5", "x-codex-primary-window-minutes": "300", "x-codex-primary-reset-at": "soon"}, now).Windows; len(w) != 1 || !w[0].ResetsAt.IsZero() {
+		t.Fatalf("an unreadable reset: %+v", w)
+	}
+}
