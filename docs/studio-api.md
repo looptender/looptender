@@ -608,8 +608,10 @@ are evaluated as `cortex records` evaluates them, and `due` uses `cortex due`
 at a wake. Nothing here adds search or writes.
 
 All six are `GET` only, behind the same guard and session as the rest of
-`api/v2`; a `POST` to any of them is a `405`. None writes, and none returns a path, transcript text or prompt
-text; `file` is a name within the store.
+`api/v2`; a `POST` to any of them is a `405`. None writes, and none returns transcript text or prompt
+text or a host path of its own; `file` is a name within the store, and
+`memory/shared` passes on paths written in the rules text, shortened as
+described under [Shared rules](#shared-rules).
 
 Which store: the core collects every distinct, stat-present Cortex memory
 directory named across registered loops, derives a deterministic slug (deduped
@@ -682,10 +684,15 @@ Example `memory/index`:
 
 The rules a person keeps for every project live in one file,
 `shared/memory/RULES.md`, beside the Cortex `projects/` folder (on macOS and
-Linux, `~/.config/looptender/shared/memory/RULES.md` by default, or next to
-`LOOPTENDER_CORTEX_ROOT`). `memory/shared` reads it read-only, with the same
-reader as `cortex recall`: no symbolic link anywhere on the path, a regular
-file, at most 256 KiB. It ignores `?project=`.
+Linux, `~/.config/looptender/shared/memory/RULES.md` by default, under
+`$XDG_CONFIG_HOME` when set, next to `LOOPTENDER_CORTEX_ROOT` when set, or in
+Application Support on macOS when the Cortex registry lives there).
+`memory/shared` reads it read-only, with the same reader as `cortex recall`:
+no symbolic link from the Cortex root's parent folder down to the file
+(folders above it are resolved first, as for `cortex recall`), a regular
+file, at most 256 KiB. It ignores `?project=`. Any Studio session can read
+it, and so can a device signed in through `looptender studio remote`; no
+Ask tool reads it.
 
 - `title` is the first `# ` heading; `revision` and `revisedOn` come from a
   `Revision: <n> — <YYYY-MM-DD>` line; `intro` is the text before the first
@@ -701,7 +708,8 @@ file, at most 256 KiB. It ignores `?project=`.
   and the intro and each rule's text at 4096, on a character boundary.
 - `receipts` is present when the first project store, in slug order, that
   holds a readable `shared-owner-rules-record.md` has one. Each line
-  `- <revision> — <project> [<thread id>] — <YYYY-MM-DD>…` is a receipt; the
+  `- <revision> — <project> <thread id> — <YYYY-MM-DD>…` (the thread id
+  optional) is a receipt; the
   document keeps each project's latest and drops thread ids.
 - No file is a `404` ("No shared rules file."). A file that is there but
   cannot be read safely (a symbolic link on the path, not a regular file, or
@@ -709,11 +717,14 @@ file, at most 256 KiB. It ignores `?project=`.
 - The file does not belong to a project, so `memory/shared` answers even when
   no loop names a memory store; the "No memory store is named." rule above
   applies to the other five paths. Receipts then are left out.
-- On macOS this is not the folder `shared-rules set` allows
-  (`~/Library/Application Support/keepgoing/shared/memory/`); Studio shows only
-  the file beside the Cortex `projects/` folder.
+- On macOS this is the folder `shared-rules set` allows
+  (`~/Library/Application Support/looptender/shared/memory/`) only when the
+  Cortex registry lives in Application Support; otherwise Studio shows a
+  different file from the one a loop names.
 
-Links to the file are marked instead of shown as paths. The `MEMORY.md` line
+On `memory/index` and `memory/record`, links to the file are marked instead
+of shown as paths; `recall`, `decisions` and `due` summaries keep the path as
+written. The `MEMORY.md` line
 that links to the shared rules file is left out of `entries` and sent as
 `sharedRules` (`{title, line}`) on `memory/index`. A record whose claim or the
 person's words name the file gets `sharedRules: true`, and the path (or a

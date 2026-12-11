@@ -84,11 +84,15 @@ oversized directory that could not be listed within the remaining budget.
 
 Studio's Skills page reads the same inventory through
 [`GET api/v2/skills`](studio-api.md#skills-read-only), grouped by name. That
-projection adds two things this command leaves out: each skill's frontmatter
-`description`, cut to one plain line, and a 12-digit SHA-256 `digest` of its
-`SKILL.md`, so differing copies can be told apart without showing either body.
-Paths and link targets are identifiers there and are sent only when the
-reader asks for them. It is read-only like this command.
+projection adds each skill's frontmatter `description`, cut to one plain
+line, and a 12-digit SHA-256 `digest` of its `SKILL.md`, so differing copies
+can be told apart without showing either body. It also always sends skill names,
+each skill's `folder` and `location` (folder names relative to a root, long
+segments shortened), its `modifiedAt`, and each root's `skipped` and
+`stoppedAt`; this command shows names, `skipped` and `stoppedAt` only with
+`--private`. Full paths and link
+targets are identifiers there and are sent only when the reader asks for
+them. It is read-only like this command.
 
 ## Acquisition boundary
 
