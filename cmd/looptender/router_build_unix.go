@@ -426,7 +426,7 @@ func routerOffText(off string, until time.Time, label string) string {
 	case route.OffAuth:
 		return "not offered: the provider refused its login on a borrowed request. Offered again after " + retry
 	case route.OffRestricted:
-		return "not offered: the provider restricted it; it holds for a person. Offered again after " + retry
+		return "not lent to other sessions: the provider restricted it; its own sessions stay on their own login and are never moved"
 	case route.OffDisabled:
 		return "not offered: turned off"
 	default:

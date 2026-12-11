@@ -324,3 +324,61 @@ func TestStandingsNameWhyASubscriptionIsNotOffered(t *testing.T) {
 		t.Fatalf("a subscription removed from the order kept its record: %+v", s)
 	}
 }
+
+func TestOwnRefusalNeverMovesTheSession(t *testing.T) {
+	reset := strconv.FormatInt(t0.Add(3*time.Hour).Unix(), 10)
+	limit := map[string]string{"anthropic-ratelimit-unified-5h-utilization": "1.0", "anthropic-ratelimit-unified-5h-reset": reset}
+	for _, c := range []struct {
+		name      string
+		own       front.Outcome
+		off       string
+		homeMoves bool
+		lent      bool
+	}{
+		{"own 401", front.Outcome{Status: 401, ErrorType: "invalid_token"}, "", false, true},
+		{"own 403", front.Outcome{Status: 403, ErrorType: "account_restricted"}, "restricted", false, false},
+		{"own 429 not a limit", front.Outcome{Status: 429, Event: front.NotALimit}, "", false, true},
+		{"own limit", front.Outcome{Status: 429, Limits: limit}, "limit", true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l := &logins{fail: map[string]bool{}}
+			r, _ := newRouter(l)
+			o := c.own
+			o.Client, o.Conversation = "client-main", "c1"
+			r.Report(o)
+			var main core.Standing
+			for _, s := range r.Standings() {
+				if s.ID == "main" {
+					main = s
+				}
+			}
+			if main.Off != c.off || main.Refused != nil {
+				t.Fatalf("home after an own answer: %+v", main)
+			}
+			if next := decide(t, r, front.Ask{Client: "client-main", Conversation: "c2"}); next.Own == c.homeMoves {
+				t.Fatalf("the session's next request: want moved %v, got %+v", c.homeMoves, next)
+			}
+			lent := decide(t, r, front.Ask{Client: "client-spare", Conversation: "c4", Retry: true, ExcludeOwn: true})
+			if c.lent != (lent.Subscription == "main") {
+				t.Fatalf("lending the home to another session: want %v, got %+v", c.lent, lent)
+			}
+		})
+	}
+
+	l := &logins{fail: map[string]bool{}}
+	r, _ := newRouter(l)
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Status: 403})
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c1", Status: 429, Limits: limit})
+	if d := decide(t, r, front.Ask{Client: "client-main", Conversation: "c1", Retry: true, ExcludeOwn: true}); !d.Own {
+		t.Fatalf("a restricted session at its limit was moved to another subscription: %+v", d)
+	}
+
+	r, _ = newRouter(l)
+	r.Report(front.Outcome{Client: "client-spare", Conversation: "c1", Subscription: "main", Status: 401})
+	if d := decide(t, r, front.Ask{Client: "client-main", Conversation: "c2"}); !d.Own {
+		t.Fatalf("a home refused when lent moved its own session: %+v", d)
+	}
+	if d := decide(t, r, front.Ask{Client: "client-spare", Conversation: "c3", Retry: true, ExcludeOwn: true}); d.Subscription == "main" {
+		t.Fatalf("a login refused when lent was lent again: %+v", d)
+	}
+}

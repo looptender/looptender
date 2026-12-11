@@ -199,6 +199,9 @@ func (r *Router) Decide(ctx context.Context, ask front.Ask) (front.Decision, err
 	if !known || !r.serves(home, ask.Provider) {
 		return ownDecision, nil
 	}
+	if r.restricted(home) {
+		return ownDecision, nil
+	}
 	key := conversation(ask.Client, ask.Conversation)
 	exclude := append([]string(nil), ask.Exclude...)
 	if ask.ExcludeOwn {
@@ -214,7 +217,7 @@ func (r *Router) Decide(ctx context.Context, ask front.Ask) (front.Decision, err
 	r.mu.Unlock()
 	for range tries {
 		r.mu.Lock()
-		d := route.Choose(r.st, r.cfg.Settings, route.Request{Conversation: key, Model: ask.Model, Now: now, Exclude: exclude})
+		d := route.Choose(r.st, r.cfg.Settings, route.Request{Conversation: key, Model: ask.Model, Now: now, Exclude: exclude, Home: home})
 		if d.Reason == route.NoRoom {
 			r.counts.NoRoom++
 			r.mu.Unlock()
@@ -293,7 +296,7 @@ func (r *Router) Report(o front.Outcome) {
 	case o.Status == 429 && o.Event == front.NotALimit:
 	case o.Status == 429:
 		route.Observe(&r.st, set, sub, route.Observation{Kind: route.Limited, At: now, RetryAfter: retryAfter(o.RetryAfter)})
-	case o.Status == 401:
+	case o.Status == 401 && o.Subscription != "":
 		route.Observe(&r.st, set, sub, route.Observation{Kind: route.Unauthorized, At: now})
 	case o.Status == 403:
 		route.Observe(&r.st, set, sub, route.Observation{Kind: route.Restricted, At: now})
@@ -305,6 +308,17 @@ func (r *Router) Report(o front.Outcome) {
 		route.Served(&r.st, set, key, sub, why, now)
 	}
 	delete(r.pending, key)
+}
+
+func (r *Router) restricted(subscription string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, s := range r.st.Order {
+		if s.ID == subscription {
+			return s.NeedsPerson == route.NeedsRestricted
+		}
+	}
+	return false
 }
 
 func (r *Router) providerOf(subscription string) string {

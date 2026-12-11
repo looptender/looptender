@@ -77,6 +77,7 @@ type Request struct {
 	Model        string
 	Now          time.Time
 	Exclude      []string
+	Home         string
 }
 
 type Reason string
@@ -136,7 +137,7 @@ func has(list []string, v string) bool {
 }
 
 func levelOf(s Subscription, set Settings, rq Request, placed bool) level {
-	if s.Disabled || s.NeedsPerson != "" || has(rq.Exclude, s.ID) || has(s.Unavailable, rq.Model) {
+	if s.Disabled || (s.NeedsPerson != "" && s.ID != rq.Home) || has(rq.Exclude, s.ID) || has(s.Unavailable, rq.Model) {
 		return shut
 	}
 	if !holdEnd(s, set, rq.Now).IsZero() {

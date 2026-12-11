@@ -484,6 +484,7 @@ The decision is a pure function with table tests, like the existing decision eng
 - **No trading back and forth.** A subscription that caused a move counts as full until its window resets or a fresh reading (from an answer, not an estimate) shows it below 85%. Two nearly full subscriptions therefore cannot pass conversations between them on noisy readings.
 - **The cost of a hard switch is shown.** `router status` lists each switch with the size of the request that was sent uncached and the change in the new subscription's window around it, so a large context moving mid-turn is visible as the share of a window it spent.
 - **Holds.** A 429 holds a subscription until the reset it names (believed for at most an hour without a named reset time); the hold is saved.
+- **A session's own refusal moves nothing.** Only a limit answer on a session's own login can move that session. Its own 401 (for Codex, the routine sign before it refreshes its login), its own 403 and its own 429 that is not a limit reach the session as the provider sent them; its next requests stay on its own login. An own 403 also withholds that subscription from being lent to other sessions, and while it is withheld the session itself is never routed, at a limit or not: a restriction is not routed around. A subscription refused when lent (a borrowed 401) is withheld from lending only; its own sessions keep using it.
 
 ## State that persists
 
