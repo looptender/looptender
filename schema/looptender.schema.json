@@ -1058,6 +1058,15 @@
             "type": "string",
             "pattern": "^[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}-[0-9a-f]{7,40}$"
           }
+        },
+        "transport": {
+          "type": "string",
+          "enum": [
+            "print",
+            "acp"
+          ],
+          "default": "print",
+          "description": "print runs agent -p per turn; acp runs grok agent --no-leader stdio through the shared ACP runner"
         }
       }
     },

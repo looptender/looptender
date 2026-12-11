@@ -154,7 +154,12 @@ type Cursor struct {
 	Model              string            `yaml:"model,omitempty"`
 	Env                map[string]string `yaml:"env,omitempty"`
 	FreshStartVersions []string          `yaml:"fresh_start_versions,omitempty"`
+	Transport          string            `yaml:"transport,omitempty"`
 }
+
+const CursorTransportACP = "acp"
+
+func (c *Cursor) ACP() bool { return c != nil && c.Transport == CursorTransportACP }
 
 var CursorVersionPattern = regexp.MustCompile(`^[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9a-f]{7,40}$`)
 
@@ -204,6 +209,9 @@ var Adapters = []string{"bb", "process", "claude", "codex", "cursor", "antigravi
 func (a *Agent) applyDefaults() {
 	if a.Cursor != nil && a.Cursor.CLI == "" {
 		a.Cursor.CLI = "agent"
+		if a.Cursor.ACP() {
+			a.Cursor.CLI = "grok"
+		}
 	}
 	if a.Antigravity != nil && a.Antigravity.CLI == "" {
 		a.Antigravity.CLI = "agy"
@@ -337,6 +345,14 @@ func (a Agent) validate(where string) []error {
 	case a.Adapter == "cursor" && a.Cursor != nil:
 		if a.Cursor.Workdir == "" {
 			add("cursor.workdir is required")
+		}
+		switch a.Cursor.Transport {
+		case "", "print", CursorTransportACP:
+		default:
+			add("cursor.transport must be print or acp")
+		}
+		if a.Cursor.ACP() && len(a.Cursor.FreshStartVersions) > 0 {
+			add("cursor.fresh_start_versions applies to the print transport only")
 		}
 		if len(a.Cursor.FreshStartVersions) > 16 {
 			add("cursor.fresh_start_versions: at most 16 versions")

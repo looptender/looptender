@@ -57,6 +57,8 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	case "antigravity-acp":
 		antigravityStandIn()
+	case "grok-acp":
+		grokStandIn()
 	case "antigravity-sleeper":
 		marker := os.Getenv("KEEPGOING_AGY_CHILD_MARKER")
 		if marker != "" {

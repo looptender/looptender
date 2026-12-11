@@ -1069,6 +1069,7 @@ runtime files.
 
 - **The agent is waiting on a person.** A pending interaction is reported once as `await_user`, and nothing is sent until it is answered. `keepgoing await-user --note` reports at once and holds the loop until `keepgoing resume`.
 - **The session stays stalled.** After `progress.max_nudges` nudges without visible progress, the loop is marked awaiting user and reports `await_user`.
+- **A route is limited with no reset time and nothing can take the work.** The loop holds at once and a `resume` asks for one more try. See [a limit with no reset time](#a-limit-with-no-reset-time).
 - **The turn was restricted, or refused again and again.** A provider that denied permission holds the loop at once with its own note, one `await_user` report and a question; a `resume` asks for exactly one more try. A refused turn is continued in the same session with growing spacing, and holds with a question only after `refusal.ask_after` refusals in a row. Neither is handed off. See [a refused or restricted turn](#a-refused-or-restricted-turn).
 - **The target is gone.** An archived, deleted, or missing target marks the loop awaiting user and reports `await_user`.
 - **The saved session cannot be used.** For an agent defined in configuration that continues a session, a saved identifier that is no longer usable, with a last turn that did not report one, holds the loop and reports `await_user`. keepgoing does not start a new conversation by itself. See [starting a new conversation on purpose](#starting-a-new-conversation-on-purpose).
@@ -1212,6 +1213,17 @@ Released in v0.2.0; **offline fixtures only**. A provider limit with a reported 
 - **Older builds.** Once a `limit_wait` delivery or a marked check is recorded, v0.1.5 and earlier refuse `deliveries.json` (unknown event label) and `incidents.json` (newer schema) rather than rewrite them. Do not run an older build against the same state directory.
 
 The payload carries the loop name, the target alias, the reset time, the reason the threshold and the report's number within the wait. It carries no task text, transcript or thread ID. This is the same content class as the existing `handoff` report.
+
+### A limit with no reset time
+
+**Fixture-tested only; not verified against a live provider limit.** Some routes report a usage limit as a structured class but give no reset time. Today that is Grok Build launched through [ACP](cursor.md#the-acp-transport): its JSON-RPC error `-32003` names a rate limit and nothing else, and the CLI has already retried the request up to 15 times inside the turn before answering. Re-prompting such a route on a timer would repeat that burst against a limit nobody can see the end of, so looptender does not:
+
+- **Move if a route is confirmed.** With `rate_limit` in `errors.failover_on` and a confirmed fallback, the loop hands off exactly as for any other limit.
+- **Otherwise hold at once.** With no confirmed fallback, or failover off, the loop is held for a person: one `await_user` report with the cause `limit_reset_unknown`. No re-prompt is spent first, unlike an `unknown` error or a limit from an adapter that cannot say whether a reset was reported.
+- **A person resumes.** `keepgoing resume` on that route asks for exactly one re-prompt (cause `limit_acknowledged`). If the route is still limited, the loop holds again with the same cause. The acknowledgement is used up by that re-prompt and is dropped if the session recovers, starts a turn by hand or fails some other way first.
+- **Holds win.** Stop, pause, completion and the loop-wide bounds keep their precedence. Nothing is polled at the provider and no check is scheduled for a reset that was never reported.
+
+The hold is kept in `state.json` (`limitHeldTarget`). A build from before this change ignores the field and drops it when it next saves.
 
 ## pr-ready
 

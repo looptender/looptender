@@ -55,3 +55,14 @@ func doctorCursorLogin(r *doctorReport, id string, raw []byte, cmdErr error) {
 	}
 	r.add(id, "unavailable", loginUnverified, fix)
 }
+
+const grokACPNotice = "Grok Build (formerly Cursor) runs through ACP (`grok agent --no-leader stdio`) in a separate conversation. A rate limit (JSON-RPC -32003) is classified with no reset time and holds the loop for a person unless a confirmed fallback can take the work; a refusal never moves work; every other failure is unknown. Permission requests hold the loop for a person. Quota, reset times and the model catalog are not read."
+
+func doctorGrokACPLogin(r *doctorReport, id string, env map[string]string) {
+	const fix = "Sign in with Grok Build's own login command for this GROK_HOME; doctor never signs in or reads the credential."
+	if runner.GrokStoredLogin(env) {
+		r.add(id, "ok", "A stored Grok Build login file exists for this GROK_HOME. Only its presence was checked: the file was not read, and the account, model access and quota were not tested.", "")
+		return
+	}
+	r.add(id, "unavailable", "No stored Grok Build login file was found for this GROK_HOME, so turns will not authenticate and the loop will hold for a person.", fix)
+}

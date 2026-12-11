@@ -121,3 +121,39 @@ func TestCursorFreshStartVersionsAreValidated(t *testing.T) {
 		})
 	}
 }
+
+func TestCursorTransportIsPrintOrACP(t *testing.T) {
+	for _, tc := range []struct {
+		name, extra string
+		ok          bool
+		cli         string
+	}{
+		{"default", "", true, "agent"},
+		{"print", "    transport: print\n", true, "agent"},
+		{"acp", "    transport: acp\n", true, "grok"},
+		{"acp with its own cli", "    transport: acp\n    cli: /opt/example/grok\n", true, "/opt/example/grok"},
+		{"unknown", "    transport: websocket\n", false, ""},
+		{"acp with print-only versions", "    transport: acp\n    fresh_start_versions: [\"2030.01.02-abcdef0\"]\n", false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := filepath.Join(t.TempDir(), "keepgoing.yaml")
+			raw := strings.Replace(cursorConfig, "    model: example-model\n", "    model: example-model\n"+tc.extra, 1)
+			if err := os.WriteFile(p, []byte(raw), 0600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := Load(p)
+			if (err == nil) != tc.ok {
+				t.Fatalf("load: %v", err)
+			}
+			if err != nil {
+				if !strings.Contains(err.Error(), "cursor.") {
+					t.Fatalf("error does not name the field: %v", err)
+				}
+				return
+			}
+			if got := filepath.Base(cfg.Loop.Agent.Cursor.CLI); got != filepath.Base(tc.cli) {
+				t.Fatalf("cli %q", cfg.Loop.Agent.Cursor.CLI)
+			}
+		})
+	}
+}

@@ -66,6 +66,9 @@ func (d Dir) antigravityFacts(turn string) (antigravityFacts, bool) {
 }
 
 func (a *Antigravity) classifyFailed(ctx context.Context, v antigravityView, failed decide.Observation) decide.Observation {
+	if a.cfg.Profile == ACPProfileGrok {
+		return a.classifyGrok(v, failed)
+	}
 	if !v.hasTurn {
 		return failed
 	}

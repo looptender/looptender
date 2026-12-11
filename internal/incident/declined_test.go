@@ -14,6 +14,8 @@ func TestDeclinedCauses(t *testing.T) {
 		decide.RefusalWaitReason:         "refused_wait",
 		decide.RefusalAskReason:          "refusal_ask",
 		decide.DeclineAcknowledgedReason: "decline_acknowledged",
+		decide.UnknownResetHoldReason:    "limit_reset_unknown",
+		decide.LimitAcknowledgedReason:   "limit_acknowledged",
 	} {
 		if got := Cause(reason); got != want || cleanCause(got) != want {
 			t.Errorf("%q: cause %q (kept as %q), want %q", reason, got, cleanCause(got), want)
