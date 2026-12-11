@@ -808,7 +808,42 @@
           },
           "description": "Ids of used-up accounts passed over before next, still in their place in the order."
         },
+        "unknown": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/unknownLoop"
+          },
+          "description": "Loops of this provider whose account is unknown, each with the reason code accounts use gives (reason), a short label and a sentence saying what it means (detail, absent for a reason this build has no words for)."
+        },
+        "noLoops": {
+          "type": "boolean",
+          "description": "True when every loop was read and none runs on this provider; inUse is then empty."
+        },
         "text": {
+          "type": "string"
+        }
+      }
+    },
+    "unknownLoop": {
+      "type": "object",
+      "required": [
+        "loop",
+        "reason",
+        "label"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "loop": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "description": "The placement reason code, as in accounts use --json: read_pending, bb_unreachable, bb_settings_unverified, no_entry, stale, not_observed, ambiguous and others."
+        },
+        "label": {
+          "type": "string"
+        },
+        "detail": {
           "type": "string"
         }
       }
