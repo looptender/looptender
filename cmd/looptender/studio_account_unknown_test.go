@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -75,24 +76,31 @@ func TestStudioProviderLineCarriesWhyEachLoopIsUnknown(t *testing.T) {
 	if claude.Text != "In use: unknown (no saved account: 2 loops; observation too old: 1 loop). Next: unknown." {
 		t.Fatalf("Claude Code line %q", claude.Text)
 	}
-	if len(claude.unknown) != 3 || claude.unknown[0].Loop != "loop-a" || claude.unknown[0].Reason != "no_entry" || claude.unknown[0].Label != "no saved account" || claude.unknown[0].Detail == "" {
-		t.Fatalf("Claude Code unknown loops %+v", claude.unknown)
+	if len(claude.Unknown) != 3 || claude.Unknown[0].Loop != "loop-a" || claude.Unknown[0].Reason != "no_entry" || claude.Unknown[0].Label != "no saved account" || claude.Unknown[0].Detail == "" {
+		t.Fatalf("Claude Code unknown loops %+v", claude.Unknown)
 	}
 	codex := by["codex"]
 	if !strings.Contains(codex.Text, "BB not read: 1 loop") || !strings.Contains(codex.Text, "example_new_reason: 1 loop") {
 		t.Fatalf("Codex line %q", codex.Text)
 	}
-	if codex.unknown[1].Reason != "example_new_reason" || codex.unknown[1].Detail != "" {
-		t.Fatalf("an unlabelled reason %+v", codex.unknown[1])
+	if codex.Unknown[1].Reason != "example_new_reason" || codex.Unknown[1].Detail != "" {
+		t.Fatalf("an unlabelled reason %+v", codex.Unknown[1])
+	}
+	for _, pu := range out.Providers {
+		body, err := json.Marshal(pu)
+		if err != nil {
+			t.Fatal(err)
+		}
+		studioValidateServed(t, "providerUse", body)
 	}
 	agy := by["antigravity"]
-	if !agy.noLoops || agy.Text != "In use: no loop runs on it. Next: unknown." || len(agy.unknown) != 0 {
+	if !agy.NoLoops || agy.Text != "In use: no loop runs on it. Next: unknown." || len(agy.Unknown) != 0 {
 		t.Fatalf("Antigravity %+v", agy)
 	}
 
 	out = studioAccounts{Items: []studioAccount{{ID: "acct-agy", Label: "Example annex", Provider: "antigravity"}}}
 	studioPlaceAccounts(&out, nil, studioLoopsRead{}, nil, now)
-	if pu := out.Providers[0]; pu.noLoops || pu.Text != "In use: unknown. Next: unknown." {
+	if pu := out.Providers[0]; pu.NoLoops || pu.Text != "In use: unknown. Next: unknown." {
 		t.Fatalf("a read that did not see every loop must not say none runs: %+v", pu)
 	}
 }

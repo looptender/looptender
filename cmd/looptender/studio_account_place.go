@@ -16,16 +16,18 @@ const (
 )
 
 type studioProviderUse struct {
-	Provider     string   `json:"provider"`
-	ProviderName string   `json:"providerName"`
-	InUse        []string `json:"inUse"`
-	InUseBasis   string   `json:"inUseBasis"`
-	Router       string   `json:"servedByRouter,omitempty"`
-	Next         string   `json:"next,omitempty"`
-	NextState    string   `json:"nextState"`
-	NextBasis    string   `json:"nextBasis,omitempty"`
-	Skipped      []string `json:"skipped,omitempty"`
-	Text         string   `json:"text"`
+	Provider     string              `json:"provider"`
+	ProviderName string              `json:"providerName"`
+	InUse        []string            `json:"inUse"`
+	InUseBasis   string              `json:"inUseBasis"`
+	Router       string              `json:"servedByRouter,omitempty"`
+	Next         string              `json:"next,omitempty"`
+	NextState    string              `json:"nextState"`
+	NextBasis    string              `json:"nextBasis,omitempty"`
+	Skipped      []string            `json:"skipped,omitempty"`
+	Unknown      []studioUnknownLoop `json:"unknown,omitempty"`
+	NoLoops      bool                `json:"noLoops,omitempty"`
+	Text         string              `json:"text"`
 	routerLoop   bool
 	routerAt     time.Time
 	seen         map[string]time.Time
@@ -35,8 +37,6 @@ type studioProviderUse struct {
 	held         []string
 	nearlyFull   bool
 	unknownWhy   string
-	unknown      []studioUnknownLoop
-	noLoops      bool
 }
 
 type studioRoom int
@@ -164,7 +164,7 @@ func studioPlaceAccounts(out *studioAccounts, uses []accountuse.AccountUse, loop
 	}
 	for _, p := range providers {
 		rows := byProvider[p]
-		pu := studioProviderUse{Provider: p, ProviderName: studioProviderName(p), InUse: []string{}, InUseBasis: "unknown", NextState: "unknown", unknown: unknownBy[p], seen: map[string]time.Time{}, now: now}
+		pu := studioProviderUse{Provider: p, ProviderName: studioProviderName(p), InUse: []string{}, InUseBasis: "unknown", NextState: "unknown", Unknown: unknownBy[p], seen: map[string]time.Time{}, now: now}
 		using := inUse[p]
 		for _, i := range rows {
 			if studioContainsInt(using, i) {
@@ -195,7 +195,7 @@ func studioPlaceAccounts(out *studioAccounts, uses []accountuse.AccountUse, loop
 				out.Items[rowOf[pu.Next]].Use = studioUseNext
 			}
 		}
-		pu.noLoops = loops.all && len(using) == 0 && len(pu.unknown) == 0 && !studioProviderHasLoops(uses, p)
+		pu.NoLoops = loops.all && len(using) == 0 && len(pu.Unknown) == 0 && !studioProviderHasLoops(uses, p)
 		pu.Text = studioProviderUseText(pu, out.Items, rowOf)
 		out.Providers = append(out.Providers, pu)
 	}
@@ -311,10 +311,10 @@ func studioProviderUseText(pu studioProviderUse, items []studioAccount, rowOf ma
 		return strings.Join(out, ", ")
 	}
 	if len(pu.InUse) == 0 {
-		if pu.noLoops {
+		if pu.NoLoops {
 			return "In use: no loop runs on it. Next: unknown."
 		}
-		if why := studioUnknownSummary(pu.unknown); why != "" {
+		if why := studioUnknownSummary(pu.Unknown); why != "" {
 			return "In use: unknown (" + why + "). Next: unknown."
 		}
 		return "In use: unknown. Next: unknown."
