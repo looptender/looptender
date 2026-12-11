@@ -172,7 +172,6 @@ func (g *GrokACPGate) readAuthMethods(fields map[string]json.RawMessage) error {
 		return nil
 	case 1:
 	default:
-		g.out.SignInNeeded = true
 		return g.fail()
 	}
 	m, err := cursorObject(methods[0])
@@ -228,6 +227,9 @@ func ExchangeGrokACP(ctx context.Context, r io.Reader, w io.Writer, saved, cwd, 
 		return GrokACPOutcome{AntigravityACPOutcome: AntigravityACPOutcome{Failed: true}}, errors.New("acp: exchange configuration failed")
 	}
 	fail := func(stage string) (GrokACPOutcome, error) {
+		if g.auth == "sent" {
+			g.out.SignInNeeded = true
+		}
 		_ = g.fail()
 		if stage == "cancelled" {
 			return g.Outcome(), errors.New("acp: exchange cancelled")

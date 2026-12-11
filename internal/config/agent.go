@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -155,6 +156,7 @@ type Cursor struct {
 	Env                map[string]string `yaml:"env,omitempty"`
 	FreshStartVersions []string          `yaml:"fresh_start_versions,omitempty"`
 	Transport          string            `yaml:"transport,omitempty"`
+	Authenticate       bool              `yaml:"authenticate,omitempty"`
 }
 
 const CursorTransportACP = "acp"
@@ -351,6 +353,12 @@ func (a Agent) validate(where string) []error {
 		default:
 			add("cursor.transport must be print or acp")
 		}
+		if home, ok := a.Cursor.Env["GROK_HOME"]; ok && !strings.HasPrefix(home, "~/") && !filepath.IsAbs(home) {
+			add("cursor.env.GROK_HOME must be an absolute path (a leading ~/ is expanded)")
+		}
+		if a.Cursor.Authenticate && !a.Cursor.ACP() {
+			add("cursor.authenticate applies to the acp transport only")
+		}
 		if a.Cursor.ACP() && len(a.Cursor.FreshStartVersions) > 0 {
 			add("cursor.fresh_start_versions applies to the print transport only")
 		}
@@ -465,6 +473,14 @@ func (a *Agent) resolvePaths(base string) {
 	if a.Cursor != nil {
 		a.Cursor.Workdir = resolve(base, a.Cursor.Workdir)
 		a.Cursor.CLI = resolveExec(base, a.Cursor.CLI)
+		if home, ok := a.Cursor.Env["GROK_HOME"]; ok && strings.HasPrefix(home, "~/") {
+			env := make(map[string]string, len(a.Cursor.Env))
+			for k, v := range a.Cursor.Env {
+				env[k] = v
+			}
+			env["GROK_HOME"] = resolve(base, home)
+			a.Cursor.Env = env
+		}
 	}
 	if a.Antigravity != nil {
 		a.Antigravity.Workdir = resolve(base, a.Antigravity.Workdir)

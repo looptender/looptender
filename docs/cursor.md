@@ -136,7 +136,13 @@ checks). Native platform execution and deployment remain separate acceptance.
 
 ## The ACP transport
 
-**Offline fixtures only; not run against a live provider.** With `cursor.transport: acp`, looptender drives Grok Build through the Agent Client Protocol on the same runner as [Antigravity](antigravity.md), instead of print mode. The research behind it is [Grok Build through ACP](design/grok-build-acp.md).
+**Experimental: offline fixtures only; not run against a live provider.** With `cursor.transport: acp`, looptender drives Grok Build through the Agent Client Protocol on the same runner as [Antigravity](antigravity.md), instead of print mode. The research behind it is [Grok Build through ACP](design/grok-build-acp.md).
+
+The three checks the design note sets before this transport is relied on are **not met**. Until a person has done them, treat it as experimental:
+
+1. **A real permission request.** No `session/request_permission` frame from Grok Build has been seen; its shape is taken from the ACP documentation.
+2. **A first live turn and resume** on a real login.
+3. **`authenticate` is safe with a stored grok.com login.** It is unknown whether `authenticate` with a grok.com login (as opposed to the external-token login used in the research) completes on its own or starts a browser or device sign-in. That is why it is off unless a person turns it on.
 
 ```yaml
   adapter: cursor
@@ -146,14 +152,15 @@ checks). Native platform execution and deployment remain separate acceptance.
     workdir: ~/src/example-app
     model: example-model
     env:
-      GROK_HOME: ~/.config/example/grok-home
+      GROK_HOME: /home/example/.config/grok-home
 ```
 
 - **Launch.** Each turn starts `grok agent --no-leader stdio` (with `--model` when one is configured) through the detached worker. `cli` defaults to `grok` for this transport. looptender never passes `--always-approve` or any other approval flag; a permission request holds the loop for a person, as for Antigravity.
-- **Sign-in.** looptender never signs in. It only checks that `$GROK_HOME/auth.json` (default `~/.grok/auth.json`) exists as a non-empty regular file; it does not read it. When the agent offers exactly one sign-in method and that file exists, looptender sends `authenticate` with that method. With no stored login, several methods, or a failed `authenticate`, the turn ends as an authentication failure and nothing is sent. Sign in with Grok Build's own login command in that `GROK_HOME`. `doctor` reports the same file check and runs only `--version`.
+- **Sign-in.** looptender never signs in. ACP `authenticate` is sent only with `cursor.authenticate: true` (default off), only when the agent offers exactly one sign-in method, and only when `$GROK_HOME/auth.json` (default `~/.grok/auth.json`) exists as a non-empty regular file, which is checked but never read. Without the opt-in or the file, a session that asks for sign-in ends as an `auth` failure and nothing else is sent; it holds for a person like any `auth` error and is not retried. An `authenticate` that fails or gets no answer before the handshake timeout also ends as `auth`, so it is never sent again by a re-prompt. Several offered sign-in methods are `unknown`, not `auth`, since nothing failed to sign in. Sign in with Grok Build's own login command in that `GROK_HOME`. `doctor` says whether the opt-in is on, reports the same file check and runs only `--version`.
+- **`GROK_HOME`.** If set, it must be an absolute path; a leading `~/` is expanded when the configuration is loaded. A relative path is refused, because looptender and Grok Build would resolve it from different directories.
 - **Model and session.** A configured model must be the session's current model, or the turn fails before the prompt. Later turns resume the saved session exactly; a resume that fails never starts a new conversation.
 - **Grok Build's own notifications.** Notifications in Grok Build's `_x.ai/` namespace carry no lifecycle and are ignored, up to a bound before the prompt. Any `_x.ai/` request that expects an answer fails the turn closed.
-- **Errors.** Only the JSON-RPC error `-32003` answering the prompt is a limit: it becomes `rate_limit` with no reset time, because Grok Build reports none and has already retried inside the turn. A `refusal` stop reason is `refused` and never moves work. Every other error, including `-32603` with any HTTP status (overload, server error, a forbidden request), is `unknown` and uses the ordinary bounded re-prompts. No message text is read.
+- **Errors.** Only the JSON-RPC error `-32003` answering the prompt is a limit: it becomes `rate_limit` with no reset time, because Grok Build reports none and has already retried inside the turn. Grok Build has only been seen sending `-32003` for an HTTP 429; if it ever used that code for an account or plan restriction, looptender would read it as a limit, which is a known gap. A `refusal` stop reason is `refused` and never moves work. Every other error, including `-32603` with any HTTP status (overload, server error, a forbidden request), is `unknown` and uses the ordinary bounded re-prompts. No message text is read.
 - **A limit with no reset time.** The loop hands off when a confirmed fallback can take the work. Otherwise it re-prompts once and then holds for a person; `resume` allows one more try. See [a limit with no reset time](operations.md#a-limit-with-no-reset-time).
 - **Moving to another route.** A loop with this transport may have fallbacks and switch-back, and Grok Build through ACP may be a fallback candidate, written by hand ([candidates](fallbacks.md#candidates)). At a rate limit the loop moves to the next confirmed route in the person's order and starts a new conversation there with the brief; a conversation is never carried to another login, because a session saved under one `GROK_HOME` cannot be resumed under another. A refusal or an `unknown` failure never moves work.
 - **Another login.** Each Grok Build login lives in its own `GROK_HOME`. Sign in yourself with Grok Build's own login command in a new folder, add it as an [account directory](accounts.md) and set `env: {GROK_HOME: ...}` on the route. looptender never signs in, copies or reads a login.
