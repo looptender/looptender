@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"sync"
 	"time"
 
@@ -17,7 +18,18 @@ const (
 	accountUsageInUseReview  = time.Minute
 )
 
-var accountUsageInUseSource = accountUsageLoopAccounts
+var accountUsageInUseSource = accountUsageAccountsInUse
+
+func accountUsageAccountsInUse(dir string, now time.Time) map[string]bool {
+	out := accountUsageLoopAccounts(dir, now)
+	for id := range routerServedRecently(routerLiveNow(context.Background(), now), now) {
+		if out == nil {
+			out = map[string]bool{}
+		}
+		out[id] = true
+	}
+	return out
+}
 
 type accountUsageInUseCache struct {
 	mu  sync.Mutex
