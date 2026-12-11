@@ -33,6 +33,8 @@ type AntigravityACPOutcome struct {
 	Refused      bool
 	Model        string
 	ModelBlocked bool
+	PromptError  bool
+	ErrorCode    int
 }
 
 type AntigravityACPGate struct {
@@ -172,6 +174,18 @@ func (g *AntigravityACPGate) settle(options map[string]string) error {
 	return nil
 }
 
+func acpErrorCode(raw json.RawMessage) (bool, int) {
+	fields, err := cursorObject(raw)
+	if err != nil {
+		return false, 0
+	}
+	code, err := strconv.ParseInt(string(fields["code"]), 10, 32)
+	if err != nil {
+		return false, 0
+	}
+	return true, int(code)
+}
+
 func acpConfigOptions(payload map[string]json.RawMessage) (map[string]string, bool) {
 	out := map[string]string{}
 	raw, ok := payload["configOptions"]
@@ -254,7 +268,13 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 		return nil, g.fail()
 	}
 	want := map[string]string{"initializing": "keepgoing-init", "opening": "keepgoing-open", "setting": "keepgoing-config", "prompting": "keepgoing-prompt", "cancelling": "keepgoing-prompt"}[g.phase]
-	if want == "" || request != want || rpcError {
+	if want == "" || request != want {
+		return nil, g.fail()
+	}
+	if rpcError {
+		if g.phase == "prompting" && len(g.permissions) == 0 {
+			g.out.PromptError, g.out.ErrorCode = acpErrorCode(fields["error"])
+		}
 		return nil, g.fail()
 	}
 	payload, err := cursorObject(fields["result"])

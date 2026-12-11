@@ -81,7 +81,7 @@ func AntigravityUsage(cli string, extra map[string]string, workdir string) func(
 		}
 		out := make([]runner.AntigravityUsageBucket, 0, len(rows))
 		for _, r := range rows {
-			out = append(out, runner.AntigravityUsageBucket{ID: r.ID, Remaining: r.Remaining, ResetsAt: r.ResetsAt})
+			out = append(out, runner.AntigravityUsageBucket{ID: r.ID, Remaining: r.Remaining, Resets: r.ResetsAt})
 		}
 		return out, nil
 	}
