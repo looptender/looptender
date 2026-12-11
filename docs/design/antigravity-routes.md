@@ -24,8 +24,8 @@ All checks ran against `agy` 1.5.28 on macOS arm64 on 2026-12-11, in throwaway d
 4. **A refusal is never a limit.** An ACP `stopReason` of `refusal` is recorded as `refused`, which continues in the same session with spacing and never hands off. `/usage` is not read for it.
 5. **Fallbacks both ways.** The primary-only rule is lifted for a route that names `antigravity.model`.
    - **Antigravity first, then others.** An Antigravity route would hand off at a proven limit to the next route; until a limit can be proven (decision 3) it holds instead. Switch-back probes it with a model-free probe: signed in (`agy login --status`), the model listed (`agy models`), and room in the model family's windows (`/usage`).
-   - **Antigravity as a fallback.** An Antigravity candidate is probed the same way and, on a handoff, starts a new ACP conversation with the handoff brief.
-   - A deferred permission hold still blocks every send to that target. A candidate with a hold is not probed healthy.
+   - **Antigravity as a fallback.** An Antigravity candidate is probed the same way. Its first handoff starts a new ACP conversation with the brief; a later handoff to it resumes that conversation.
+   - A deferred permission hold still blocks every send to that target. The probe does not read holds, so a candidate with one can be probed healthy; its send is refused and counts as a rejected takeover.
 6. **Nothing here depends on BB.** The adapter, probe and limit reading run the `agy` CLI directly.
 
 ## Not run live
