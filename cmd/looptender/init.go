@@ -648,10 +648,7 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 		return fail(errors.New("cursor does not support --fallback; configure a primary-only loop"))
 	}
 	if o.agent == "antigravity" && len(o.fallbacks) > 0 {
-		return fail(errors.New("antigravity does not support --fallback; configure a primary-only loop"))
-	}
-	if o.agent == "antigravity" && strings.TrimSpace(o.model) != "" {
-		return fail(errors.New("antigravity ACP does not support --model yet; omit --model"))
+		return fail(errors.New("antigravity does not support --fallback in init; set up the loop, then add fallbacks with fallbacks add (antigravity.model must be set)"))
 	}
 	if o.project == "" {
 		o.project, err = os.Getwd()
@@ -997,7 +994,7 @@ func initAgent(kind, account, group, model, project string, lookPath func(string
 		a.Cursor = &config.Cursor{CLI: cli, Workdir: project, Model: model}
 	case "antigravity":
 		a.Provider = "antigravity"
-		a.Antigravity = &config.Antigravity{CLI: cli, Workdir: project}
+		a.Antigravity = &config.Antigravity{CLI: cli, Workdir: project, Model: model}
 	}
 	if a.Group == "" {
 		a.Group = a.Provider

@@ -246,8 +246,8 @@ func fallbacksAdd(e env, args []string, input io.Reader, lookPath func(string) (
 	if cfg.Loop.Adapter == "cursor" {
 		return refuse(errors.New("A Grok Build (formerly Cursor) primary supports standalone loops only; fallbacks are unverified."))
 	}
-	if cfg.Loop.Adapter == "antigravity" {
-		return refuse(errors.New("An Antigravity primary supports standalone loops only; fallbacks are unavailable."))
+	if cfg.Loop.Adapter == "antigravity" && (cfg.Loop.Antigravity == nil || cfg.Loop.Antigravity.Model == "") {
+		return refuse(errors.New("An Antigravity primary needs antigravity.model before it has fallbacks: the model's quota family decides when it is spent."))
 	}
 	if cfg.Loop.FollowsStandard() {
 		return refuse(errors.New(followsStandardRefusal("add")))
@@ -526,7 +526,7 @@ func (w *fallbackAddWizard) collect() error {
 		{"codex", "can be a fallback"},
 		{"bb", "an existing thread can be one"},
 		{"cursor", "cannot be a fallback yet"},
-		{"antigravity", "cannot be a fallback yet"},
+		{"antigravity", "can be a fallback, written by hand"},
 	} {
 		p, err := w.lookPath(initCLIName(a.kind))
 		if err != nil {
@@ -747,7 +747,7 @@ func fallbackAddAgentSupported(agent string) error {
 	case "cursor":
 		return errors.New("Grok Build (formerly Cursor) cannot be a fallback yet: its account and model probes are unverified.")
 	case "antigravity":
-		return errors.New("Antigravity cannot be a fallback yet: only standalone primary loops are supported.")
+		return errors.New("Guided add does not write Antigravity candidates yet; write one by hand with adapter: antigravity and antigravity.model (see docs/fallbacks.md#candidates).")
 	case "process":
 		return errors.New("Guided add supports claude, codex and bb only.\n  A process candidate still needs a hand-written entry; see docs/fallbacks.md.")
 	case "":

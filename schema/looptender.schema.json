@@ -622,6 +622,7 @@
               "enum": [
                 "claude",
                 "codex",
+                "antigravity",
                 "command"
               ]
             },
