@@ -36,6 +36,7 @@ type Adapter struct {
 	lanes          map[string]laneSummary
 	laneKey        []byte
 	cliPath        string
+	searchPath     string
 	hostID         string
 	providerID     string
 	signalExits    int
@@ -460,6 +461,13 @@ func (a *Adapter) exec(ctx context.Context, stdin string, args ...string) ([]byt
 	if len(args) >= 2 && args[0] == "thread" && args[1] == "tell" {
 		cmd.Env = sendEnv(os.Environ())
 	}
+	if a.searchPath != "" {
+		base := cmd.Env
+		if base == nil {
+			base = os.Environ()
+		}
+		cmd.Env = withSearchPath(base, a.searchPath)
+	}
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
@@ -487,6 +495,16 @@ func (a *Adapter) exec(ctx context.Context, stdin string, args ...string) ([]byt
 }
 
 const threadIdentityVar = "BB_THREAD_ID"
+
+func withSearchPath(environ []string, searchPath string) []string {
+	env := make([]string, 0, len(environ)+1)
+	for _, kv := range environ {
+		if name, _, _ := strings.Cut(kv, "="); !strings.EqualFold(name, "PATH") {
+			env = append(env, kv)
+		}
+	}
+	return append(env, "PATH="+searchPath)
+}
 
 func sendEnv(environ []string) []string {
 	env := make([]string, 0, len(environ))

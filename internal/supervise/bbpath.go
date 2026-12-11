@@ -14,26 +14,35 @@ func stopAgent(a config.Agent, st state.File) (agent config.Agent, reachable boo
 	if a.Adapter != "bb" || a.BB == nil {
 		return a, true
 	}
-	cli := a.BB.CLI
+	cli, ok := ReachableBBCLI(a.BB.CLI, st.BBPath)
+	if !ok {
+		return a, false
+	}
+	if cli != a.BB.CLI && cli != config.DefaultBBCLI {
+		bb := *a.BB
+		bb.CLI = cli
+		a.BB = &bb
+	}
+	return a, true
+}
+
+func ReachableBBCLI(cli, recorded string) (string, bool) {
 	if cli == "" {
 		cli = config.DefaultBBCLI
 	}
 	if strings.ContainsRune(cli, '/') || strings.ContainsRune(cli, os.PathSeparator) || filepath.IsAbs(cli) {
-		return a, true
+		return cli, true
 	}
 	if _, err := exec.LookPath(cli); err == nil {
-		return a, true
+		return cli, true
 	}
-	if !usableCLIPath(st.BBPath) {
-		return a, false
+	if !UsableCLIPath(recorded) {
+		return cli, false
 	}
-	bb := *a.BB
-	bb.CLI = st.BBPath
-	a.BB = &bb
-	return a, true
+	return recorded, true
 }
 
-func usableCLIPath(p string) bool {
+func UsableCLIPath(p string) bool {
 	if p == "" || !filepath.IsAbs(p) {
 		return false
 	}
@@ -58,4 +67,11 @@ func StopReachable(cfg *config.Config) bool {
 	_, agent := t.resolve(st.Target())
 	_, ok := stopAgent(agent, st)
 	return ok
+}
+
+func recordBBProgram(stateDir, path, searchPath string) {
+	if rec, err := state.LoadBBProgram(stateDir); err == nil && rec != nil && rec.Path == path && rec.SearchPath == searchPath {
+		return
+	}
+	_ = state.SaveBBProgram(stateDir, path, searchPath)
 }
