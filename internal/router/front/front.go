@@ -505,39 +505,53 @@ func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	o.ErrorType = refusal(resp, d)
-	limit := resp.StatusCode == http.StatusTooManyRequests
-	if limit && !limitAnswer(p, resp) {
-		o.Event = NotALimit
-		f.stream(w, r, tg, resp, o, d)
-		return
-	}
-	if limit || (resp.StatusCode == http.StatusUnauthorized && !d.Own) {
+	limit := classify(p, resp, &o)
+	switch {
+	case !d.Own && resp.StatusCode >= 400:
 		f.Forget(client, conversation)
-		next := own
-		if limit {
-			a.Retry, a.ExcludeOwn = true, d.Own
-			if !d.Own {
-				a.Exclude = []string{d.Subscription}
-			}
-			next = f.ask(r.Context(), a, f.cfg.RetryWait)
+		f.report(tg, o, d, resp, "")
+		discard(resp)
+		o.ErrorType, o.Event, d = "", "", own
+		if resp, err = f.send(r.Context(), r, tg, bytes.NewReader(body), int64(len(body)), own); err != nil {
+			f.failed(w, r, tg, o, own, err)
+			return
 		}
-		if !(next.Own && d.Own) {
-			f.report(tg, o, d, resp, "")
-			io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-			resp.Body.Close()
-			sent, d = f.shaped(p, body, next)
-			if resp, err = f.send(r.Context(), r, tg, bytes.NewReader(sent), int64(len(sent)), d); err != nil {
-				f.failed(w, r, tg, o, d, err)
-				return
-			}
-			o.ErrorType = refusal(resp, d)
-			if resp.StatusCode == http.StatusTooManyRequests {
-				o.Event = RetryExhausted
-				if !limitAnswer(p, resp) {
-					o.Event = NotALimit
-				}
-			}
+		if classify(p, resp, &o) {
+			o.Event = RetryExhausted
 		}
+	case d.Own && limit:
+		f.Forget(client, conversation)
+		a.Retry, a.ExcludeOwn = true, true
+		next := f.ask(r.Context(), a, f.cfg.RetryWait)
+		if next.Own {
+			break
+		}
+		sent, next = f.shaped(p, body, next)
+		if next.Own {
+			break
+		}
+		answer, whole := hold(resp)
+		if !whole {
+			break
+		}
+		f.report(tg, o, own, resp, "")
+		borrowed := o
+		other, err := f.send(r.Context(), r, tg, bytes.NewReader(sent), int64(len(sent)), next)
+		if err != nil {
+			f.report(tg, borrowed, next, nil, Unreachable)
+			resp.Body, o.Event = answer, RetryExhausted
+			break
+		}
+		borrowed.ErrorType = refusal(other, next)
+		classify(p, other, &borrowed)
+		if other.StatusCode >= 400 {
+			f.report(tg, borrowed, next, other, "")
+			discard(other)
+			resp.Body, o.Event = answer, RetryExhausted
+			break
+		}
+		resp.Body.Close()
+		resp, o, d = other, borrowed, next
 	}
 	f.stream(w, r, tg, resp, o, d)
 }
@@ -584,6 +598,35 @@ func errorType(resp *http.Response) string {
 		return ""
 	}
 	return v.Error.Type
+}
+
+func classify(p Profile, resp *http.Response, o *Outcome) bool {
+	if resp.StatusCode != http.StatusTooManyRequests {
+		return false
+	}
+	if limitAnswer(p, resp) {
+		return true
+	}
+	o.Event = NotALimit
+	return false
+}
+
+func discard(resp *http.Response) {
+	io.Copy(io.Discard, io.LimitReader(resp.Body, limitPeek))
+	resp.Body.Close()
+}
+
+func hold(resp *http.Response) (io.ReadCloser, bool) {
+	held, _ := io.ReadAll(io.LimitReader(resp.Body, limitPeek+1))
+	if len(held) > limitPeek {
+		resp.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.MultiReader(bytes.NewReader(held), resp.Body), resp.Body}
+		return nil, false
+	}
+	resp.Body.Close()
+	return io.NopCloser(bytes.NewReader(held)), true
 }
 
 func refusal(resp *http.Response, d Decision) string {

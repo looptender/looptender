@@ -313,36 +313,61 @@ func TestRouterGoneMidStream(t *testing.T) {
 	}
 }
 
-func TestLimitBeforeFirstByteIsRetriedOnce(t *testing.T) {
-	g := start(t, func(c *front.Config) { c.FirstWait, c.MaxWait = 30*time.Millisecond, 30*time.Millisecond })
+func TestBorrowedLimitIsRetriedOnceOnOwn(t *testing.T) {
+	g := start(t, nil)
 	g.up.Script(spareLogin, standin.Step{Status: 429, Header: map[string]string{"Retry-After": "120", "Anthropic-Ratelimit-Unified-Status": "rejected"}, Body: `{"type":"error"}`})
-	g.router.set(func(ctx context.Context, a front.Ask) (front.Decision, error) {
-		if !a.Retry {
-			return to("spare", spareLogin), nil
-		}
-		select {
-		case <-time.After(80 * time.Millisecond):
-		case <-ctx.Done():
-			return front.Decision{}, ctx.Err()
-		}
-		return to("third", thirdLogin), nil
-	})
+	g.router.set(always(to("spare", spareLogin)))
 	if n := events(g.ok(call{})); n != 3 {
 		t.Fatalf("got %d events", n)
 	}
-	asks := g.router.asked()
-	if len(asks) != 2 || !asks[1].Retry || len(asks[1].Exclude) != 1 || asks[1].Exclude[0] != "spare" || asks[1].ExcludeOwn {
-		t.Fatalf("asks %+v", asks)
+	if asks := g.router.asked(); len(asks) != 1 {
+		t.Fatalf("the router was asked again after a borrowed limit: %+v", asks)
+	}
+	if g.up.Served(ownLogin) != 1 || g.up.Served(thirdLogin) != 0 {
+		t.Fatalf("own %d, third %d", g.up.Served(ownLogin), g.up.Served(thirdLogin))
 	}
 	first, second := g.router.outcome(t), g.router.outcome(t)
 	if first.Status != 429 {
 		first, second = second, first
 	}
-	if first.Subscription != "spare" || first.Status != 429 || first.RetryAfter != "120" || first.Limits["anthropic-ratelimit-unified-status"] != "rejected" {
+	if first.Subscription != "spare" || first.RetryAfter != "120" || first.Limits["anthropic-ratelimit-unified-status"] != "rejected" {
 		t.Fatalf("first outcome %+v", first)
 	}
-	if second.Subscription != "third" || second.Status != 200 || second.Event != "" {
+	if second.Subscription != "" || second.Status != 200 || second.Event != "" {
 		t.Fatalf("second outcome %+v", second)
+	}
+}
+
+func TestOwnLimitBorrowsOnceAndNeverShowsTheLendersRefusal(t *testing.T) {
+	for _, status := range []int{401, 403, 429, 500} {
+		g := start(t, func(c *front.Config) { c.Profile = front.Codex() })
+		g.router.set(func(_ context.Context, a front.Ask) (front.Decision, error) {
+			if a.Retry {
+				return to("spare", spareLogin), nil
+			}
+			return front.Decision{Own: true}, nil
+		})
+		own := `{"error":{"type":"usage_limit_reached","message":"own"}}`
+		g.up.Script(ownLogin, standin.Step{Status: 429, Header: map[string]string{"Retry-After": "9"}, Body: own})
+		g.up.Script(spareLogin, standin.Step{Status: status, Body: `{"error":{"type":"made_up_refusal"}}`})
+		resp, body, err := g.do(call{path: "/responses", body: codexBody, header: codexHeaders})
+		if err != nil || resp.StatusCode != 429 || body != own || resp.Header.Get("Retry-After") != "9" {
+			t.Fatalf("%d: the session saw %v %q, want its own limit answer", status, resp, body)
+		}
+		if len(g.router.asked()) != 2 || g.up.Served(ownLogin) != 1 || g.up.Served(spareLogin) != 1 {
+			t.Fatalf("%d: asked %d, own %d, spare %d", status, len(g.router.asked()), g.up.Served(ownLogin), g.up.Served(spareLogin))
+		}
+		got := map[string]front.Outcome{}
+		for range 3 {
+			o := g.router.outcome(t)
+			got[o.Subscription+"/"+o.Event] = o
+		}
+		if o, ok := got["spare/"]; status != 429 && (!ok || o.Status != status || o.ErrorType != "made_up_refusal") {
+			t.Fatalf("%d: the lender's refusal was not recorded against it: %+v", status, got)
+		}
+		if o, ok := got["/"+front.RetryExhausted]; !ok || o.Status != 429 {
+			t.Fatalf("%d: no exhausted retry on own: %+v", status, got)
+		}
 	}
 }
 
@@ -412,19 +437,45 @@ func TestRejectedLogin(t *testing.T) {
 	}
 }
 
-func TestRefusalAndServerErrorAreNotLimits(t *testing.T) {
-	for _, status := range []int{403, 500, 529} {
+func TestBorrowedRefusalGoesOnceOnOwn(t *testing.T) {
+	for _, status := range []int{400, 403, 429, 500, 529} {
 		g := start(t, nil)
 		g.up.Script(spareLogin, standin.Step{Status: status, Body: `{"answer":"provider"}`})
 		g.router.set(always(to("spare", spareLogin)))
+		if n := events(g.ok(call{})); n != 3 {
+			t.Fatalf("%d: got %d events", status, n)
+		}
+		if len(g.router.asked()) != 1 || g.up.Served(spareLogin) != 1 || g.up.Served(ownLogin) != 1 {
+			t.Fatalf("%d: asked %d, spare %d, own %d", status, len(g.router.asked()), g.up.Served(spareLogin), g.up.Served(ownLogin))
+		}
+		got := map[string]front.Outcome{}
+		for range 2 {
+			o := g.router.outcome(t)
+			got[o.Subscription] = o
+		}
+		if got["spare"].Status != status || got[""].Status != 200 {
+			t.Fatalf("%d: outcomes %+v", status, got)
+		}
+	}
+
+	g := start(t, nil)
+	g.up.Script(spareLogin, standin.Step{Status: 403, Body: `{"answer":"spare"}`})
+	g.up.Script(ownLogin, standin.Step{Status: 403, Body: `{"answer":"own"}`})
+	g.router.set(always(to("spare", spareLogin)))
+	if resp, body, _ := g.do(call{}); resp.StatusCode != 403 || body != `{"answer":"own"}` || len(g.up.Records()) != 2 {
+		t.Fatalf("own refusal after a borrowed one: %d %q, sent %d", resp.StatusCode, body, len(g.up.Records()))
+	}
+}
+
+func TestServerErrorOnOwnIsNotRetried(t *testing.T) {
+	for _, status := range []int{403, 500, 529} {
+		g := start(t, nil)
+		g.up.Script(ownLogin, standin.Step{Status: status, Body: `{"answer":"provider"}`})
 		resp, body, _ := g.do(call{})
-		if resp.StatusCode != status || body != `{"answer":"provider"}` {
-			t.Fatalf("%d: got %d %q", status, resp.StatusCode, body)
+		if resp.StatusCode != status || body != `{"answer":"provider"}` || len(g.up.Records()) != 1 {
+			t.Fatalf("%d: got %d %q, sent %d", status, resp.StatusCode, body, len(g.up.Records()))
 		}
-		if len(g.router.asked()) != 1 || len(g.up.Records()) != 1 {
-			t.Fatalf("%d: asked %d, sent %d", status, len(g.router.asked()), len(g.up.Records()))
-		}
-		if o := g.router.outcome(t); o.Status != status || o.Subscription != "spare" {
+		if o := g.router.outcome(t); o.Status != status || o.Subscription != "" {
 			t.Fatalf("%d: outcome %+v", status, o)
 		}
 	}
@@ -1204,11 +1255,13 @@ func TestBorrowedRefusalIsTyped(t *testing.T) {
 	for k, v := range codexHeaders {
 		h[k] = v
 	}
-	if resp, _, err := z.do(call{path: "/responses", body: codexBody, header: h}); err != nil || resp.StatusCode != 429 || z.up.Served(ownLogin) != 0 {
-		t.Fatalf("an answer in an encoding the front cannot read moved the request: %v %v", resp, err)
+	if resp, _, err := z.do(call{path: "/responses", body: codexBody, header: h}); err != nil || resp.StatusCode != 200 || z.up.Served(ownLogin) != 1 {
+		t.Fatalf("a borrowed answer the front cannot read did not go on own: %v %v", resp, err)
 	}
-	if o := z.router.outcome(t); o.Event != front.NotALimit || o.ErrorType != "" || o.Subscription != "spare" {
-		t.Fatalf("unreadable answer reported as %+v", o)
+	for range 2 {
+		if o := z.router.outcome(t); o.Subscription == "spare" && (o.Event != front.NotALimit || o.ErrorType != "") {
+			t.Fatalf("unreadable answer reported as %+v", o)
+		}
 	}
 
 	g := start(t, func(cfg *front.Config) { cfg.Profile = front.Codex() })
