@@ -79,6 +79,7 @@ type studioMemoryIndexDoc struct {
 	File          string                    `json:"file"`
 	Entries       []studio.IndexEntry       `json:"entries"`
 	Omitted       int                       `json:"omitted"`
+	SharedRules   *studio.SharedRulesLink   `json:"sharedRules,omitempty"`
 }
 
 type studioMemoryStore struct {
@@ -461,12 +462,18 @@ func (s *studioMemoryStore) index(projects []studioMemoryProject) studioMemoryIn
 			content = f.Content
 		}
 	}
+	shared, sharedOK := studioSharedRulesPaths()
 	for _, line := range strings.Split(strings.ToValidUTF8(string(content), ""), "\n") {
 		m := studioMemoryIndexLine.FindStringSubmatch(line)
 		if m == nil {
 			continue
 		}
 		target, _, _ := strings.Cut(m[2], "#")
+		if sharedOK && out.SharedRules == nil && shared.isRules(target) {
+			text, _ := shared.mark(strings.TrimSpace(m[3]))
+			out.SharedRules = &studio.SharedRulesLink{Title: strings.TrimSpace(m[1]), Line: text}
+			continue
+		}
 		if target == "" || path.IsAbs(target) || strings.Contains(target, "\\") {
 			continue
 		}
@@ -588,6 +595,20 @@ func (s *studioMemoryStore) decisions() studio.MemoryDecisions {
 }
 
 func (s *studioMemoryStore) record(id string) (studio.MemoryRecord, error) {
+	r, err := s.recordDoc(id)
+	if err != nil {
+		return r, err
+	}
+	if shared, ok := studioSharedRulesPaths(); ok {
+		var inClaim, inWords bool
+		r.Claim, inClaim = shared.mark(r.Claim)
+		r.Words, inWords = shared.mark(r.Words)
+		r.SharedRules = inClaim || inWords
+	}
+	return r, nil
+}
+
+func (s *studioMemoryStore) recordDoc(id string) (studio.MemoryRecord, error) {
 	if i, ok := s.recordIDs[id]; ok {
 		r := s.records[i]
 		source := r.Provenance.SourceRef
@@ -707,6 +728,8 @@ func (m *studioMemory) serve(ctx context.Context, rest string, query url.Values)
 		body, err = m.MemoryDueFor(ctx, project)
 	case tail == "decisions":
 		body, err = m.MemoryDecisionsFor(ctx, project)
+	case tail == "shared":
+		body, err = m.MemoryShared(ctx)
 	case strings.HasPrefix(tail, "record/"):
 		body, err = m.MemoryRecordFor(ctx, project, strings.TrimPrefix(tail, "record/"))
 	default:

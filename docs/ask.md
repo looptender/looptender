@@ -11,7 +11,8 @@ person-only `prepare` and `confirm` endpoints (slice 2 core of the
 ## Turning it on
 
 Ask is off until a person picks a route. The panel says "Ask is off · choose
-a route" and offers the accounts it can answer on, suggesting the smallest
+a route" and lists the catalog's accounts, marking those it can answer on,
+and suggests the smallest
 model (Haiku 5.5 at low effort) on the account with the most weekly room. It
 never picks an account by itself. Routes, caps and history settings are
 changed only from a person's own local Studio session, never by Ask and never
@@ -40,6 +41,12 @@ The turn gets exactly one tool server, Ask's own, and nothing else:
 | `cortex_due` | `api/v2/memory/due` | `cortex due` |
 | `decisions` | `api/v2/memory/decisions` | `decisions` |
 | `record` | `api/v2/memory/record/<id>` | `record <id>` |
+
+`memory_index` also carries the `MEMORY.md` line that links to the shared
+owner rules, as `sharedRules` (`{title, line}`), and `record` marks a record
+that names that file with `sharedRules: true`, writing its path as
+`shared/memory/RULES.md`. Ask has no tool that reads the rules themselves
+(`memory/shared`).
 
 The tools run inside the core, behind a private per-turn socket; the
 `looptender ask-tools --mcp` process the CLI starts only relays to it. The

@@ -78,8 +78,8 @@ func (o *observedAccount) known() bool {
 }
 
 var observedUnknownText = map[string]string{
-	"not_observed":        "unknown: nothing has been observed. If BB gives its Claude threads a directory (CLAUDE_CONFIG_DIR), `looptender route-account note -c CONFIG`, run in one of them, records it; on Claude's default login there is nothing to observe.",
-	"stale":               "unknown: the last observation is more than a day old, and BB may have been given another directory since. If BB gives its Claude threads a directory, `looptender route-account note -c CONFIG`, run in one of them, records it again.",
+	"not_observed":        "unknown: nothing has been observed. `looptender route-account note -c CONFIG`, run in one of BB's Claude threads, records the directory BB gives it (CLAUDE_CONFIG_DIR), or that it runs on Claude's default login.",
+	"stale":               "unknown: the last observation is more than a day old, and BB may have been given another directory since. `looptender route-account note -c CONFIG`, run in one of BB's Claude threads, records it again.",
 	"record_unreadable":   "unknown: the saved observation could not be read.",
 	"catalog_unavailable": "unknown: the accounts catalog could not be read.",
 	"ambiguous":           "unknown: more than one saved account names what was observed.",

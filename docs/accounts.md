@@ -201,7 +201,8 @@ for older builds:
 
 No migration or rollback has been run for this change.
 
-**Grok Build (unreleased).** `accounts check` on a Grok Build entry finds `agent` on
+**Grok Build (unreleased).** `accounts check` on an externally_managed Grok Build entry
+(an account directory naming a `GROK_HOME` records not checked and runs nothing) finds `agent` on
 the PATH of the environment the check runs in, runs `agent --version` and
 `agent status --format json`, and names the executable it ran in its output
 (`executable` in `--json`; the panel's result line), never in the catalog.
@@ -376,7 +377,8 @@ Above the cards, **Add an account** gives the `accounts add` command to copy
 for three cases: another subscription of a provider you use (sign in with the
 provider's own tool in a new folder, then name that folder as an
 explicit_directory entry), a provider that manages its own login (Grok Build, BB:
-externally_managed), and an API key (its own entry; the key is never taken).
+externally_managed; a second Grok Build login is an explicit_directory entry naming
+its `GROK_HOME`), and an API key (its own entry; the key is never taken).
 Values the page cannot know are placeholders (`ACCOUNT_LABEL`, `PROVIDER`,
 `FOLDER`), each explained in one line. It is open when there are no accounts,
 under three sentences on what an account, a route and a loop's order are, and
@@ -497,9 +499,10 @@ computer, which is BB's login only when they share it
 ## Which account a BB route is observed on
 
 BB runs its agents itself and reports no account for a thread, so a BB route that
-states no account used to read "Unassigned · Account unknown" everywhere. One thing can
-be observed without reading any credential: the Claude directory (`CLAUDE_CONFIG_DIR`)
-in the environment BB gives a Claude Code thread. Looptender records that per loop and
+states no account used to read "Unassigned · Account unknown" everywhere. Two things can
+be observed without reading any credential: the Claude directory (`CLAUDE_CONFIG_DIR`),
+or its absence, in the environment BB gives a Claude Code thread; and, when `accounts use`
+or Studio asks, BB's own settings for the thread (below). Looptender records that per loop and
 says what it shows, with how old it is:
 
     account (a BB Claude thread): running on the directory of Example studio · login last checked 2030-01-01 (seen 5 min ago, in a BB thread's turn)
@@ -554,11 +557,11 @@ says what it shows, with how old it is:
   `profile` or `base_url` (except `includeCoAuthoredBy`, a commit setting), an `env` key
   that reads as a choice or `CLAUDE_CONFIG_DIR`, or a file that cannot be read, records
   nothing (a settings path that is not a regular file, or a link to one, counts as
-  unreadable and is never opened, so a pipe or device there cannot stall a check), and `route-account note` names what it found. Values are never read or
-  shown.
+  unreadable and is never opened, so a pipe or device there cannot stall a check), and `route-account note` names what it found. Values are read only as part of
+  parsing the file; they are never used, kept or shown.
 
   When a record is read, the settings of the account it matches are checked again
-  (Claude Code's `settings.json` in that account's directory and the managed file;
+  (Claude Code's `settings.json` and `settings.local.json` in that account's directory and the managed file;
   Codex's `config.toml` in its directory and the system files
   `/etc/codex/managed_config.toml` and `/etc/codex/requirements.toml`, by the same key
   names), so a setting added since the record makes the loop "unknown". The project's
@@ -578,8 +581,9 @@ says what it shows, with how old it is:
   statement about every thread BB runs: a session that began before BB was given another
   directory still reports the old one.
 - **BB's own settings, when Studio or `accounts use` asks.** A BB thread whose route
-  states no account is checked against BB's settings. Only `accounts use` and Studio's
-  Accounts page (the panel server Studio starts) ask BB; checks, `status`, `panel list`,
+  states no account is checked against BB's settings. Only `accounts use` and a panel process not
+  started with `--offline` (the one Studio starts) ask BB, on any read of that process's
+  data, whichever page or client makes it; checks, `status`, `panel list`,
   control reviews, the remote view and `--offline` never do, and show only recorded
   observations. `accounts use` and Studio's Accounts page place loops with the same
   function, from the same registry, records and settings, so they show the same
@@ -602,7 +606,7 @@ says what it shows, with how old it is:
     name any variable from the login-related families above, the loop reads "unknown",
     even with a record: a recorded directory does not win over a setting that chooses
     the login another way. BB shows names, not values. The project folder BB gives the
-    thread (`bb thread list`, one call for every thread), and each folder above it, are read the same way: Claude
+    thread (`bb thread list`, one call per 200 threads), and each folder above it, are read the same way: Claude
     Code's `.claude/settings.json` and `settings.local.json` and Codex's
     `.codex/config.toml`, by key names only and by the same rule as above: a key or
     table name containing `auth`, `key`, `token`, `login`, `credential`, `helper`,
@@ -679,7 +683,9 @@ says what it shows, with how old it is:
   others may read, or a link, is not trusted). It is not part of the state format; an
   older build ignores it.
 - **When it says unknown.** Nothing observed; the observation is more than a day old;
-  the record or the catalog cannot be read; or more than one entry names the directory.
+  the record or the catalog cannot be read; more than one entry names the directory;
+  a setting or variable can choose the login; or BB's settings cannot be read or
+  disagree with the record (see BB's own settings above).
   A stored observation dated in the future (a clock that jumped) reads "unknown" and is
   replaced by the next capture.
   Each says which, and how to observe again.
@@ -703,8 +709,8 @@ says what it shows, with how old it is:
   route's account, or another saved entry with the same recorded login (the same
   login fingerprint, so the same limits), or none at all, shows nothing extra. Status and the map describe the
   loop's current route, not always its first one.
-- **What it does not do.** Nothing decides on it, nothing is switched, and no provider is
-  contacted. Looptender has no control over which directory BB uses.
+- **What it does not do.** Nothing decides on it, nothing is switched, and no model provider is
+  contacted; only BB's own list commands are run, when `accounts use` or Studio asks. Looptender has no control over which directory BB uses.
 
 ### In use and next, on Studio's Accounts page
 
@@ -999,8 +1005,9 @@ and this action does not verify account identity. Confirmation clears prior
 login/plan observations and invalidates prior quota. It makes no provider call,
 changes no login/default or loop control, and does not refresh quota. Review
 **Refresh subscription quota…** separately afterward. The native menu opens
-Studio with changes allowed through **Open Studio** (or an account submenu's
-**Manage Account in Panel…**); it cannot revise a selection itself. Read-only panels offer guidance without a write action.
+Studio with changes allowed through **Open Studio**, and an account submenu's
+**Manage Account in Panel…** opens that account's classic panel page with
+changes allowed; the menu cannot revise a selection itself. Read-only panels offer guidance without a write action.
 
 The single-use review pins the current revision, startup caller, effective
 context and native path identities. Drift, a concurrent check/refresh, expiry or
@@ -1813,7 +1820,7 @@ terminal instead of a review.
 | Codex | `codex app-server` `account/rateLimits/read`, model-free, every platform | On once a sign-in check says **Signed in** |
 | Claude Code | isolated native usage exchange, model-free, macOS arm64 only | On once **Signed in** on macOS arm64; elsewhere not read, labelled "Not read · only a paid probe here": the only reading there is a fallback or timing probe, a small paid request, never made by this |
 | Antigravity | read-only `agy --print /usage --mode plan`, model-free, after `--version` and `--help` pre-flight | On once bound and verified |
-| Grok Build (formerly Cursor) | `grok usage --json` with the `grok` on PATH, after a `--version` check, run as the CLI decides; a reading only where Grok answers on its background-service route ([what it returns](cursor.md#grok-usage-reader)) | On once bound and `grok` is found; the `agent` sign-in check does not gate it. Where Grok answers on its shell route there is no reading: labelled "No usage reading on this install · checked daily" |
+| Grok Build (formerly Cursor) | `grok usage --json` with the `grok` on PATH, after a `--version` check, run from the home directory with the account's environment (its `GROK_HOME` for a directory entry), at most 15 s and 64 KiB of output; a reading only where Grok answers on its background-service route ([what it returns](cursor.md#grok-usage-reader)) | On once bound and `grok` is found; the `agent` sign-in check does not gate it. Where Grok answers on its shell route there is no reading: labelled "No usage reading on this install · checked daily" |
 | BB, other | none | Never; labelled the same way |
 
 A missing or stale reading stays unknown, with its reason and the age of what was saved;
@@ -1866,7 +1873,9 @@ reply has no subscription windows this looptender knows) is not retried by waiti
 reply the reader did not understand is not in that group: a provider's answer can take
 a shape for a while that an older reader rejects (an Antigravity `/usage` bucket with an
 empty reset time once its window is untouched did this), and after looptender is updated
-the next read must be allowed to show it works. Provider text is discarded by the readers, so a provider's refusal cannot be
+the next read must be allowed to show it works. Provider text is discarded by the readers, with one exception: Grok Build's reader
+matches the one fixed sentence `grok` prints on its shell route
+([what it returns](cursor.md#grok-usage-reader)). Any other refusal cannot be
 told from another failed status read; that is why the rule is a budget, and why no
 failure of any kind is retried without a bound.
 
