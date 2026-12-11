@@ -456,8 +456,10 @@ with room. The first time it is turned on, the same reviewed step installs the
 router's background service (two launchd jobs on macOS, two systemd user
 services on Linux) and then points `~/.claude/settings.json` at it; no
 terminal is needed. If this computer's default Claude Code login is not an
-account yet, the same dialog asks for a name and adds it first, reading no
-credential. Only a person can turn it on, from Studio opened outside
+account yet, and it would be the first or second subscription, the same dialog
+asks for a name and adds it first, reading no credential. It refuses, naming
+the setting, when a setting or variable such as `apiKeyHelper` or
+`CLAUDE_CODE_OAUTH_TOKEN` can choose that login. Only a person can turn it on, from Studio opened outside
 BB. Turning it off leaves the service installed and idle. See
 [turning it on](design/router.md#turning-it-on-as-built).
 
