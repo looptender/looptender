@@ -477,7 +477,15 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     `result.outcome` `needs_default_login` instead of `refused`, before it
     counts subscriptions. When that login is an account but not in the
     router's set, and adding it would make at least two in the set, it returns
-    `needs_router_set`. Neither text names a terminal command.
+    `needs_router_set`. Neither text names a terminal command. For
+    `needs_default_login`, `result.text` is one line on why the login needs a
+    name, and `result.lines` has two entries: `Login folder: <path>` and
+    whether the login was compared with the accounts already listed. It never
+    is today: no sign-in check runs before the entry is added, so a login that
+    is the same subscription as a listed account is listed twice and the router
+    treats the two as separate subscriptions. While either step is missing,
+    `accounts.switching.text` is a short state, `Off · 1 step left: name the
+    default login` or `Off · 1 step left: add <account> to the router's set`.
   - `{"action": "add_default_login", "label": "<name>"}` and
     `{"action": "add_to_router_set"}`: person-only, with the same refusals as
     turning switching on. `add_default_login` adds a Claude Code entry with
