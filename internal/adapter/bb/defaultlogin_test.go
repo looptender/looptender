@@ -3,12 +3,14 @@ package bb
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 )
 
 type fakeBB struct {
@@ -232,5 +234,50 @@ func TestPluginScanRefusesALink(t *testing.T) {
 	found, err := pluginContributesEnv(context.Background(), os.DirFS(root))
 	if err == nil || found {
 		t.Fatalf("a linked folder was read as contributing nothing: found=%v err=%v", found, err)
+	}
+}
+
+func TestPluginScanRunsAtMostEveryTenMinutes(t *testing.T) {
+	now := time.Date(2030, 1, 7, 12, 0, 0, 0, time.UTC)
+	scans := &PluginScans{Now: func() time.Time { return now }}
+	f := cleanBB()
+	reads := 0
+	tree := fstest.MapFS{"server.js": {Data: []byte("export default {}")}}
+	run := func() error {
+		p := f.probe()
+		p.Scans = scans
+		p.FS = func(root string) fs.FS {
+			reads++
+			return tree
+		}
+		return p.Machine(context.Background())
+	}
+	f.plugins = `{"plugins":[{"id":"example","enabled":true,"rootDir":"/example/plugins/example"}]}`
+	for _, step := range []time.Duration{0, 2 * time.Minute, 7 * time.Minute} {
+		now = now.Add(step)
+		if err := run(); err != nil {
+			t.Fatalf("Machine: %v", err)
+		}
+	}
+	if reads != 1 {
+		t.Fatalf("scanned %d times within ten minutes", reads)
+	}
+	now = now.Add(2 * time.Minute)
+	if err := run(); err != nil || reads != 2 {
+		t.Fatalf("not scanned again after ten minutes: %d %v", reads, err)
+	}
+}
+
+func TestPluginScanStopsAtItsCaps(t *testing.T) {
+	many := fstest.MapFS{}
+	for i := range maxPluginFiles + 1 {
+		many[fmt.Sprintf("lib/f%05d.js", i)] = &fstest.MapFile{Data: []byte("x")}
+	}
+	if _, err := pluginContributesEnv(context.Background(), many); err == nil {
+		t.Fatal("more files than the cap were scanned")
+	}
+	big := fstest.MapFS{"server.js": {Data: make([]byte, maxPluginFileBytes+1)}}
+	if _, err := pluginContributesEnv(context.Background(), big); err == nil {
+		t.Fatal("a file over the cap was scanned")
 	}
 }

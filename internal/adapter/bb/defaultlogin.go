@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/config"
@@ -26,10 +28,52 @@ func loginRelated(name string) bool {
 }
 
 const (
-	maxPluginFiles     = 50000
-	maxPluginFileBytes = 64 << 20
-	maxListOutput      = 4 << 20
+	maxPluginFiles      = 5000
+	maxPluginFileBytes  = 16 << 20
+	maxPluginTotalBytes = 256 << 20
+	maxListOutput       = 4 << 20
+	PluginScanEvery     = 10 * time.Minute
 )
+
+type PluginScans struct {
+	mu   sync.Mutex
+	Now  func() time.Time
+	seen map[string]pluginScan
+}
+
+type pluginScan struct {
+	at    time.Time
+	found bool
+}
+
+var sharedPluginScans = &PluginScans{}
+
+func (c *PluginScans) now() time.Time {
+	if c.Now != nil {
+		return c.Now()
+	}
+	return time.Now()
+}
+
+func (c *PluginScans) get(root string) (bool, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	got, ok := c.seen[root]
+	now := c.now()
+	if !ok || now.Before(got.at) || now.Sub(got.at) > PluginScanEvery {
+		return false, false
+	}
+	return got.found, true
+}
+
+func (c *PluginScans) put(root string, found bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.seen == nil {
+		c.seen = map[string]pluginScan{}
+	}
+	c.seen[root] = pluginScan{at: c.now(), found: found}
+}
 
 var pluginCodeExtensions = map[string]bool{
 	".js": true, ".mjs": true, ".cjs": true, ".jsx": true,
@@ -46,6 +90,7 @@ type DefaultLoginProbe struct {
 	global   []string
 	host     string
 	folders  map[string]string
+	Scans    *PluginScans
 }
 
 func NewDefaultLoginProbe(cli string) *DefaultLoginProbe {
@@ -58,7 +103,8 @@ func NewDefaultLoginProbe(cli string) *DefaultLoginProbe {
 			a.Timeout = retryPluginTimeout
 			return a.exec(ctx, "", args...)
 		},
-		FS: os.DirFS,
+		FS:    os.DirFS,
+		Scans: sharedPluginScans,
 	}
 }
 
@@ -195,9 +241,19 @@ func (p *DefaultLoginProbe) pluginsContributeNothing(ctx context.Context) error 
 		if !filepath.IsAbs(pl.RootDir) {
 			return fmt.Errorf("plugin %s has no directory", pl.ID)
 		}
-		found, err := pluginContributesEnv(ctx, p.FS(pl.RootDir))
-		if err != nil {
-			return fmt.Errorf("plugin %s: %w", pl.ID, err)
+		found, cached := false, false
+		if p.Scans != nil {
+			found, cached = p.Scans.get(pl.RootDir)
+		}
+		if !cached {
+			var err error
+			found, err = pluginContributesEnv(ctx, p.FS(pl.RootDir))
+			if err != nil {
+				return fmt.Errorf("plugin %s: %w", pl.ID, err)
+			}
+			if p.Scans != nil {
+				p.Scans.put(pl.RootDir, found)
+			}
 		}
 		if found {
 			return fmt.Errorf("plugin %s contributes provider environment", pl.ID)
@@ -207,7 +263,7 @@ func (p *DefaultLoginProbe) pluginsContributeNothing(ctx context.Context) error 
 }
 
 func pluginContributesEnv(ctx context.Context, fsys fs.FS) (bool, error) {
-	files, found := 0, false
+	files, total, found := 0, int64(0), false
 	err := fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -236,6 +292,9 @@ func pluginContributesEnv(ctx context.Context, fsys fs.FS) (bool, error) {
 		}
 		if info.Size() > maxPluginFileBytes {
 			return fmt.Errorf("%s is too large to check", path)
+		}
+		if total += info.Size(); total > maxPluginTotalBytes {
+			return errors.New("too much code to check")
 		}
 		data, err := fs.ReadFile(fsys, path)
 		if err != nil {
