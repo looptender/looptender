@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -340,8 +341,10 @@ func TestBackoffEscalatesWhenTheBudgetIsTight(t *testing.T) {
 	listTrees = func(context.Context, string) ([]listedTree, error) { return append([]listedTree{}, listed...), nil }
 	t.Cleanup(func() { listTrees = old })
 	swapTreeTimeout(t, 150*time.Millisecond)
+	var tries atomic.Int64
 	swapTreeDigest(t, 4, func(ctx context.Context, tree string) (string, error) {
 		if hanging[tree] {
+			tries.Add(1)
 			<-ctx.Done()
 			return "", fmt.Errorf("git status: %w", ctx.Err())
 		}
@@ -351,13 +354,16 @@ func TestBackoffEscalatesWhenTheBudgetIsTight(t *testing.T) {
 	budget := 300 * time.Millisecond
 	longest := map[string]int{}
 	var took []time.Duration
+	var tried []int64
 	var rec *UnreadRecord
 	at := time.Date(2026, 12, 11, 8, 0, 0, 0, time.UTC)
 	for check := 0; check < 60; check++ {
 		ctx, cancel := context.WithTimeout(context.Background(), budget)
 		started := time.Now()
+		tries.Store(0)
 		r, err := ReadProgress(ctx, []string{root}, rec.Plan())
 		took = append(took, time.Since(started))
+		tried = append(tried, tries.Load())
 		cancel()
 		if err != nil {
 			t.Fatalf("check %d: %v", check, err)
@@ -386,7 +392,14 @@ func TestBackoffEscalatesWhenTheBudgetIsTight(t *testing.T) {
 	if first := mean(took[:3]); first < budget*9/10 {
 		t.Fatalf("control: the first checks took %v, so the budget was never tight", first)
 	}
-	if last := mean(took[40:]); last > budget*3/4 {
+	var late int64
+	for _, n := range tried[40:] {
+		late += n
+	}
+	if late > 30 {
+		t.Fatalf("once backed off, %d reads of hanging worktrees in 20 checks, want about 15 (each once every eighth check)", late)
+	}
+	if last := mean(took[40:]); last > budget*9/10 {
 		t.Fatalf("once backed off, checks still took %v of a %v budget", last, budget)
 	}
 }
@@ -417,8 +430,11 @@ func TestAStuckStatIsNotStartedAgainAndTheirNumberIsCapped(t *testing.T) {
 			t.Fatalf("look %d: %v", i, err)
 		}
 	}
-	if calls["/example/hung/lane-1"] != 1 {
-		t.Fatalf("a stuck path was looked at %d times", calls["/example/hung/lane-1"])
+	mu.Lock()
+	once := calls["/example/hung/lane-1"]
+	mu.Unlock()
+	if once != 1 {
+		t.Fatalf("a stuck path was looked at %d times", once)
 	}
 	for i := 0; i < 2*maxStuckStats; i++ {
 		if err := look(fmt.Sprintf("/example/hung/lane-%d", i+2)); !errors.Is(err, context.DeadlineExceeded) {
