@@ -17,8 +17,6 @@ import (
 
 const grokDaemonFixture = `{"status":"ok","plan":"Example Plus","period":"monthly","usedPercent":41.26,"resetsAt":"2031-03-14T09:30:00Z","payAsYouGo":{"mode":"disabled"},"partialFailure":null}`
 
-const grokRefusalFixture = "Error: `grok usage` can't show your plan's usage here yet. Run /usage inside grok instead."
-
 func grokFixture(body string) string {
 	return strings.Replace(grokDaemonFixture, `"period":"monthly","usedPercent":41.26`, body, 1)
 }
@@ -48,7 +46,7 @@ func TestAccountGrokQuotaParse(t *testing.T) {
 		{"duplicate key", strings.Replace(grokDaemonFixture, `"status":"ok"`, `"status":"ok","status":"ok"`, 1), "", 0, false, nil, "schema_unavailable"},
 		{"unknown field", strings.Replace(grokDaemonFixture, `"status":"ok"`, `"status":"ok","windows":[]`, 1), "", 0, false, nil, "schema_unavailable"},
 		{"empty output", "", "", 0, false, nil, "schema_unavailable"},
-		{"refusal on stdout", grokRefusalFixture, "", 0, false, nil, "schema_unavailable"},
+		{"prose on stdout", "Error: `grok usage` can't show your plan's usage here yet. Run /usage inside grok instead.", "", 0, false, nil, "schema_unavailable"},
 		{"array", `[` + grokDaemonFixture + `]`, "", 0, false, nil, "schema_unavailable"},
 		{"unknown status", strings.Replace(grokDaemonFixture, `"status":"ok"`, `"status":"fine"`, 1), "", 0, false, nil, "schema_unavailable"},
 		{"status missing", strings.Replace(grokDaemonFixture, `"status":"ok",`, "", 1), "", 0, false, nil, "schema_unavailable"},
@@ -103,8 +101,7 @@ func TestAccountGrokQuotaParseErrors(t *testing.T) {
 		err    error
 		reason string
 	}{
-		{errGrokShellRoute, "shell_route"},
-		{exit, "quota_unavailable"},
+		{exit, "status_unavailable"},
 		{errAntigravityUnverifiedCLI, "unverified_cli"},
 		{errGrokProgramAbsent, "unverified_cli"},
 		{errAntigravityQuotaOutputLimit, "schema_unavailable"},
@@ -131,11 +128,14 @@ func TestAccountGrokQuotaReadRoutes(t *testing.T) {
 	}{
 		{"daemon route", "grok 1.0.106 (0a1b2c3d4e5f)", "printf '%s\\n' '" + grokDaemonFixture + "'", "", "--version\nusage --json\n"},
 		{"daemon route on a unified build", "grok 2.0.7 (0a1b2c3d4e5f, public 1.0.98) [unified]", "printf '%s\\n' '" + grokDaemonFixture + "'", "", "--version\nusage --json\n"},
-		{"refusal exit 1", "grok 1.0.106 (0a1b2c3d4e5f)", "printf '%s\\n' \"" + strings.ReplaceAll(grokRefusalFixture, "`", "\\`") + "\" >&2; exit 1", "shell_route", "--version\nusage --json\n"},
-		{"refusal exit 0", "grok 1.0.106 (0a1b2c3d4e5f)", "printf '%s\\n' \"" + strings.ReplaceAll(grokRefusalFixture, "`", "\\`") + "\"; exit 0", "shell_route", "--version\nusage --json\n"},
+		{"former refusal text exit 1", "grok 1.0.106 (0a1b2c3d4e5f)", "printf '%s\\n' \"Error: \\`grok usage\\` can't show your plan's usage here yet. Run /usage inside grok instead.\" >&2; exit 1", "status_unavailable", "--version\nusage --json\n"},
+		{"former refusal text exit 0", "grok 1.0.106 (0a1b2c3d4e5f)", "printf '%s\\n' \"Error: \\`grok usage\\` can't show your plan's usage here yet. Run /usage inside grok instead.\"; exit 0", "schema_unavailable", "--version\nusage --json\n"},
+		{"structured status after a failed exit", "grok 1.0.106 (0a1b2c3d4e5f)", "printf '%s\\n' '{\"status\":\"apiKey\"}'; exit 1", "status_unavailable", "--version\nusage --json\n"},
+		{"structured status", "grok 1.0.106 (0a1b2c3d4e5f)", "printf '%s\\n' '{\"status\":\"apiKey\"}'", "api_key", "--version\nusage --json\n"},
+		{"structured partial reading", "grok 1.0.106 (0a1b2c3d4e5f)", "printf '%s\\n' '{\"status\":\"ok\",\"period\":\"weekly\",\"usedPercent\":7,\"partialFailure\":\"meter\"}'", "partial_reading", "--version\nusage --json\n"},
 		{"exit 0 with no JSON", "grok 1.0.106 (0a1b2c3d4e5f)", "exit 0", "schema_unavailable", "--version\nusage --json\n"},
 		{"exit 0 with prose", "grok 1.0.106 (0a1b2c3d4e5f)", "printf 'Monthly usage: 41%%\\n'", "schema_unavailable", "--version\nusage --json\n"},
-		{"other failure", "grok 1.0.106 (0a1b2c3d4e5f)", "printf 'fictional failure\\n' >&2; exit 1", "quota_unavailable", "--version\nusage --json\n"},
+		{"other failure", "grok 1.0.106 (0a1b2c3d4e5f)", "printf 'fictional failure\\n' >&2; exit 1", "status_unavailable", "--version\nusage --json\n"},
 		{"output too large", "grok 1.0.106 (0a1b2c3d4e5f)", "head -c 70000 /dev/zero | tr '\\0' 'a'", "schema_unavailable", "--version\nusage --json\n"},
 		{"another program", "agent 2026.09.18", "printf '%s\\n' '" + grokDaemonFixture + "'", "unverified_cli", "--version\n"},
 		{"two version lines", "grok 1.0.106\nextra", "printf '%s\\n' '" + grokDaemonFixture + "'", "unverified_cli", "--version\n"},
@@ -236,13 +236,14 @@ func TestGrokQuotaReadingFillsTheAccountsRow(t *testing.T) {
 		t.Fatalf("a used-up Grok Build window with a reset is not at its limit: %+v", uses)
 	}
 
-	run = func(context.Context, string, string, []string, string) ([]byte, error) { return nil, errGrokShellRoute }
+	exit := exec.Command("sh", "-c", "exit 1").Run()
+	run = func(context.Context, string, string, []string, string) ([]byte, error) { return nil, exit }
 	v, err = accountQuotaRefresh(context.Background(), dir, e.ID, nil, run, os.Environ(), func() time.Time { return at.Add(time.Hour) })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.FailedRefreshReason != "shell_route" || !strings.Contains(accounts.QuotaReasonText(v.FailedRefreshReason), "shell route") {
-		t.Fatalf("view after a refusal %+v", v)
+	if v.FailedRefreshReason != "status_unavailable" || accounts.QuotaReasonText(v.FailedRefreshReason) != "Quota reading unavailable." {
+		t.Fatalf("view after a failed exit %+v", v)
 	}
 }
 
@@ -266,71 +267,44 @@ func TestGrokQuotaWithoutAReadingShowsNoNumber(t *testing.T) {
 	}
 }
 
-func TestGrokShellRouteIsCheckedDaily(t *testing.T) {
-	at := time.Date(2031, 3, 10, 12, 0, 0, 0, time.UTC)
-	if !usageDefaultStops(1, usageReadShellRoute) || usageReadCannotHeal(usageReadShellRoute) {
-		t.Fatal("a refusal should stop default reads at once and still be retried")
-	}
-	if usageDefaultRetryDue(usageReadShellRoute, at, at.Add(23*time.Hour)) || !usageDefaultRetryDue(usageReadShellRoute, at, at.Add(24*time.Hour)) {
-		t.Fatal("a refusal is checked again after a day, not before")
+func TestGrokUnknownReadBacksOff(t *testing.T) {
+	for _, reason := range []string{"status_unavailable", "schema_unavailable"} {
+		if usageDefaultStops(1, reason) || usageReadCannotHeal(reason) || !usageDefaultStops(accountUsageDefaultStopAfter, reason) {
+			t.Fatalf("%s should back off, stop after %d failures and still be retried", reason, accountUsageDefaultStopAfter)
+		}
 	}
 
-	dir, e, program := grokAccountFixture(t)
+	dir, _, _ := grokAccountFixture(t)
+	at := time.Date(2031, 3, 10, 12, 0, 0, 0, time.UTC)
+	if !usageDefaultRetryDue("shell_route", at, at.Add(accountUsageDefaultRetryAfter)) || usageDefaultRetryDue("shell_route", at, at.Add(accountUsageDefaultRetryAfter-time.Minute)) {
+		t.Fatal("a stop saved with the former shell_route reason is retried like any other")
+	}
 	w := &usageWorkerFixture{t: t, dir: dir, ticks: make(chan time.Time)}
 	w.clock.Store(at.UnixNano())
 	run := func(context.Context, string, string, []string, string) ([]byte, error) {
 		w.calls.Add(1)
-		return nil, errGrokShellRoute
+		return []byte("Error: `grok usage` can't show your plan's usage here yet. Run /usage inside grok instead.\n"), exec.Command("sh", "-c", "exit 1").Run()
 	}
 	w.stop = startAccountUsageSchedulerWith(context.Background(), dir, false, w.now, run, w.ticks)
 	t.Cleanup(w.stop)
 	waitUsage(t, func() bool { p, _ := accounts.LoadUsagePolling(dir); return len(p.Entries) == 1 })
 	w.advance(accountUsageDefaultJitter + time.Second)
-	waitUsage(t, func() bool { _, r := usageRecords(t, dir); return len(r.Stopped) == 1 })
+	waitUsage(t, func() bool {
+		p, _ := accounts.LoadUsagePolling(dir)
+		return len(p.Entries) == 1 && p.Entries[0].Failures == 1
+	})
+	p, _ := accounts.LoadUsagePolling(dir)
+	if w.calls.Load() != 1 || p.Entries[0].NextAt.Before(w.now().Add(2*accountUsageDefaultCadence)) {
+		t.Fatalf("after one unknown read: %d reads, next %v at %v", w.calls.Load(), p.Entries[0].NextAt, w.now())
+	}
 	_, r := usageRecords(t, dir)
-	if r.Stopped[0].Reason != usageReadShellRoute || w.calls.Load() != 1 {
-		t.Fatalf("stop %+v after %d reads", r.Stopped, w.calls.Load())
+	if len(r.Stopped) != 0 {
+		t.Fatalf("one unknown read stopped updates: %+v", r.Stopped)
 	}
-	f, _ := accounts.Load(dir)
-	view := accounts.Project(f, w.now())
-	accounts.AttachQuota(&view, accounts.QuotaViews(dir, f, os.Environ(), w.now()))
-	attachAccountUsageUpdating(&view, dir, os.Environ(), w.now())
-	u := view.Cards[0].UsageUpdating
-	if u.State != "stopped" || u.Reason != usageReadShellRoute || u.NextAt == nil || !u.NextAt.Equal(r.Stopped[0].At.Add(24*time.Hour)) || !strings.Contains(u.Text, "No usage reading on this install") {
-		t.Fatalf("card %+v", u)
-	}
-	if got := studioUpdatesOf(u, view.Cards[0].Status, studioFixContext{provider: e.Provider}); got.State != studioUpdatesNone || got.Label != "no reading on this install" || got.Action != "" || !strings.Contains(got.Fix, "once a day") {
-		t.Fatalf("studio %+v", got)
-	}
-	for range 12 {
-		w.advance(time.Hour)
-	}
+	w.advance(accountUsageDefaultCadence + time.Minute)
 	if n := w.calls.Load(); n != 1 {
-		t.Fatalf("a refusal was read again within the day: %d reads", n)
+		t.Fatalf("an unknown read was retried sooner than the back-off: %d reads", n)
 	}
-
-	later := w.now().Add(time.Minute)
-	if err := os.WriteFile(program, []byte("fictional stand-in, updated"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(program, later, later); err != nil {
-		t.Fatal(err)
-	}
-	for range 3 {
-		w.advance(accountUsageDefaultJitter + time.Second)
-	}
-	waitUsage(t, func() bool { return w.calls.Load() == 2 })
-
-	for range 11 {
-		w.advance(time.Hour)
-	}
-	if n := w.calls.Load(); n != 2 {
-		t.Fatalf("read again within a day of the second refusal: %d reads", n)
-	}
-	for range 14 {
-		w.advance(time.Hour)
-	}
-	waitUsage(t, func() bool { return w.calls.Load() == 3 })
 }
 
 func TestGrokMissingNamesTheProgram(t *testing.T) {
