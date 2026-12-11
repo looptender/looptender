@@ -197,6 +197,8 @@ func (a *studioAsk) serveSettings(w http.ResponseWriter, r *http.Request, h *pan
 	studioAskJSON(w, http.StatusOK, out)
 }
 
+var studioModelWeek = map[string]bool{"Opus week": true, "Sonnet week": true, "Apps week": true, "Other week": true}
+
 func studioWeeklyRoom(snapshot []byte) map[string]*float64 {
 	var snap studioSnapshot
 	out := map[string]*float64{}
@@ -205,8 +207,7 @@ func studioWeeklyRoom(snapshot []byte) map[string]*float64 {
 	}
 	for _, acct := range snap.Accounts.Items {
 		for _, win := range acct.Windows {
-			name := strings.ToLower(win.Kind + " " + win.Name)
-			if acct.ID != "" && win.RemainingPercent != nil && strings.Contains(name, "week") {
+			if acct.ID != "" && win.RemainingPercent != nil && win.Kind == "weekly" && !studioModelWeek[win.Name] {
 				v := *win.RemainingPercent
 				if cur := out[acct.ID]; cur == nil || v < *cur {
 					out[acct.ID] = &v
