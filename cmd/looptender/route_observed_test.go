@@ -291,6 +291,23 @@ func TestRouteAccountNoteCommand(t *testing.T) {
 			t.Fatalf("%s: %d %s", c.name, code, errs)
 		}
 	}
+	for _, p := range []string{"claude-code", "codex"} {
+		for _, name := range accounts.LoginOverrideVariables(p) {
+			t.Setenv(name, "")
+		}
+	}
+	for _, name := range accounts.LoginOverrideVariables("claude-code") {
+		for _, dir := range []string{"", claudeDir} {
+			t.Setenv("BB_THREAD_ID", "thr_example0002")
+			t.Setenv("CLAUDECODE", "1")
+			t.Setenv("CLAUDE_CONFIG_DIR", dir)
+			t.Setenv(name, "example-value")
+			if code, _, errs := run("note", "-c", cfgPath); code != exitFailed || !strings.Contains(errs, name+" is set") || recorded() != nil {
+				t.Fatalf("%s with %q: %d %s", name, dir, code, errs)
+			}
+			t.Setenv(name, "")
+		}
+	}
 	t.Setenv("BB_THREAD_ID", "thr_example0002")
 	t.Setenv("CLAUDECODE", "1")
 	t.Setenv("CLAUDE_CONFIG_DIR", claudeDir)

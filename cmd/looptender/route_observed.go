@@ -282,6 +282,10 @@ func routeAccountCommand(e env, args []string) int {
 		e.errf("route-account note: this is not a BB thread running Claude Code, so its environment says nothing about BB's Claude threads; nothing recorded")
 		return exitFailed
 	}
+	if name := accounts.LoginOverrideSet(a.Provider, os.Getenv); name != "" {
+		e.errf("route-account note: %s is set in this thread, so its login may not come from a directory; nothing recorded", name)
+		return exitFailed
+	}
 	seen := os.Getenv(observedVariable[a.Provider])
 	if seen == "" {
 		seen = accounts.ClaudeDefaultDirectory(userHomeDir())

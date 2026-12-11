@@ -48,6 +48,9 @@ func (t *tick) noteRouteAccount(agent config.Agent) {
 	if t.opts.DryRun || agent.BB == nil || agent.Provider != "claude-code" || os.Getenv("BB_THREAD_ID") == "" || os.Getenv("CLAUDECODE") != "1" {
 		return
 	}
+	if accounts.LoginOverrideSet(agent.Provider, os.Getenv) != "" {
+		return
+	}
 	dir := os.Getenv("CLAUDE_CONFIG_DIR")
 	if dir == "" {
 		home, _ := os.UserHomeDir()

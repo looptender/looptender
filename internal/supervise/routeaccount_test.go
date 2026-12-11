@@ -5,12 +5,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/state"
 )
 
 func TestCheckRecordsTheObservedAccountDirectory(t *testing.T) {
 	w := newWorld(t, true, false)
+	clearLoginOverrides(t)
 	dir := t.TempDir()
 	started := t0.Add(-time.Hour)
 	routeAccountCapturedAt = func() time.Time { return started }
@@ -64,6 +66,7 @@ func TestCheckRecordsTheObservedAccountDirectory(t *testing.T) {
 
 func TestCheckRecordsTheDefaultLoginWhenNoDirectoryIsNamed(t *testing.T) {
 	w := newWorld(t, true, false)
+	clearLoginOverrides(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	routeAccountCapturedAt = func() time.Time { return t0.Add(-time.Hour) }
@@ -97,5 +100,40 @@ func TestCheckInfersNothingForAnotherProvider(t *testing.T) {
 	tk.noteRouteAccount(agent)
 	if rec, err := state.LoadRouteAccount(w.dir); rec != nil || err != nil {
 		t.Fatalf("recorded for a Codex route from a Claude thread: %+v %v", rec, err)
+	}
+}
+
+func TestCheckRecordsNothingWhenAnotherVariableChoosesTheLogin(t *testing.T) {
+	for _, name := range accounts.LoginOverrideVariables("claude-code") {
+		for _, dir := range []string{"", "named"} {
+			t.Run(name+"/"+dir, func(t *testing.T) {
+				w := newWorld(t, true, false)
+				t.Setenv("HOME", t.TempDir())
+				clearLoginOverrides(t)
+				routeAccountCapturedAt = func() time.Time { return t0.Add(-time.Hour) }
+				t.Cleanup(func() { routeAccountCapturedAt = func() time.Time { return processStart } })
+				t.Setenv("BB_THREAD_ID", w.cfg.Loop.Agent.BB.Thread)
+				t.Setenv("CLAUDECODE", "1")
+				if dir != "" {
+					dir = t.TempDir()
+				}
+				t.Setenv("CLAUDE_CONFIG_DIR", dir)
+				w.primary(decide.Observation{State: decide.Idle})
+				t.Setenv(name, "example-value")
+				runTick(t, w, t0)
+				if rec, err := state.LoadRouteAccount(w.dir); rec != nil || err != nil {
+					t.Fatalf("recorded %+v %v", rec, err)
+				}
+			})
+		}
+	}
+}
+
+func clearLoginOverrides(t *testing.T) {
+	t.Helper()
+	for _, p := range []string{"claude-code", "codex"} {
+		for _, name := range accounts.LoginOverrideVariables(p) {
+			t.Setenv(name, "")
+		}
 	}
 }

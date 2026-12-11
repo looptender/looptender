@@ -485,6 +485,13 @@ says what it shows, with how old it is:
   saved account names, and the suggested command adds one with `--selection inherited`.
   A supervisor run as a service has BB's thread variables cleared, so it records
   nothing; `route-account note` from the thread does.
+- **Another way of choosing the login records nothing.** A directory says which login
+  Claude Code uses only when nothing else chooses one. When the thread's environment
+  has `CLAUDE_SECURESTORAGE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` or
+  `ANTHROPIC_AUTH_TOKEN`, neither source records anything, with or without
+  `CLAUDE_CONFIG_DIR`, and `route-account note` names the variable. For Codex the same
+  variables are `CODEX_API_KEY` and `OPENAI_API_KEY`. Only the names are checked, never
+  the values.
 - **Only from that provider's own thread.** An observation is recorded only where the
   environment is a BB thread (`BB_THREAD_ID`) running Claude Code (`CLAUDECODE`).
   Nothing is inferred for another provider from it. **Codex routes are not observed yet** (no
