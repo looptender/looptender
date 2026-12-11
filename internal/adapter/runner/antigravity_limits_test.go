@@ -104,6 +104,60 @@ func TestAntigravityACPGateFailsClosedOnModel(t *testing.T) {
 	}
 }
 
+func TestAntigravityACPGateKeepsTheConfiguredModel(t *testing.T) {
+	want := AntigravityACPSettings{Model: "gemini-4-neon", Effort: "medium"}
+	update := func(model string) string {
+		return `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"` + acpFixtureSession + `","update":{"sessionUpdate":"config_option_update","configOptions":[{"id":"model","currentValue":"` + model + `"}]}}}`
+	}
+	t.Run("an effort reply that reports another model", func(t *testing.T) {
+		g, _ := acpOpenedGate(t, want, acpModelOptions)
+		_, _ = g.Configure()
+		acpTestReceive(t, g, `{"jsonrpc":"2.0","id":"keepgoing-config","result":{"configOptions":[{"id":"model","currentValue":"gemini-4-neon"},{"id":"thought_level","currentValue":"high"}]}}`)
+		_, _ = g.Configure()
+		if _, err := g.Receive([]byte(`{"jsonrpc":"2.0","id":"keepgoing-config","result":{"configOptions":[{"id":"model","currentValue":"gemini-4-carbon"},{"id":"thought_level","currentValue":"medium"}]}}`)); err == nil {
+			t.Fatalf("accepted a model change: phase %s", g.phase)
+		}
+		if _, err := g.Prompt("fictional task"); err == nil {
+			t.Fatal("prompted on the wrong model")
+		}
+	})
+	t.Run("a model update before the model is set", func(t *testing.T) {
+		g, _ := acpOpenedGate(t, want, acpModelOptions)
+		acpTestReceive(t, g, update("gemini-4-ion"))
+		_, _ = g.Configure()
+		acpTestReceive(t, g, `{"jsonrpc":"2.0","id":"keepgoing-config","result":{"configOptions":[{"id":"model","currentValue":"gemini-4-neon"}]}}`)
+		_, _ = g.Configure()
+		acpTestReceive(t, g, `{"jsonrpc":"2.0","id":"keepgoing-config","result":{"configOptions":[{"id":"thought_level","currentValue":"medium"}]}}`)
+		if g.phase != "ready" || g.Outcome().Model != "gemini-4-neon" {
+			t.Fatalf("phase %s outcome %+v", g.phase, g.Outcome())
+		}
+	})
+	for name, model := range map[string]string{"another model": "gemini-4-carbon", "an opus model": "claude-opus-5-5"} {
+		t.Run(name+" while prompting", func(t *testing.T) {
+			g, _ := acpOpenedGate(t, AntigravityACPSettings{Model: "gemini-4-carbon", Effort: "high"}, acpModelOptions)
+			acpTestReceive(t, g, update("gemini-4-carbon"))
+			if _, err := g.Prompt("fictional task"); err != nil {
+				t.Fatal(err)
+			}
+			if model == "gemini-4-carbon" {
+				model = "gemini-4-neon"
+			}
+			if _, err := g.Receive([]byte(update(model))); err == nil {
+				t.Fatal("accepted a model change mid-turn")
+			}
+			if out := g.End(); !out.Failed || out.TurnReturned || out.ModelBlocked != (model == "claude-opus-5-5") {
+				t.Fatalf("outcome %+v", out)
+			}
+		})
+	}
+	t.Run("an unreadable update", func(t *testing.T) {
+		g, _ := acpOpenedGate(t, AntigravityACPSettings{}, acpModelOptions)
+		if _, err := g.Receive([]byte(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"` + acpFixtureSession + `","update":{"sessionUpdate":"config_option_update","configOptions":7}}}`)); err == nil {
+			t.Fatal("accepted an unreadable update")
+		}
+	})
+}
+
 func TestAntigravityACPGateRefusesOpusSettings(t *testing.T) {
 	for _, want := range []AntigravityACPSettings{{Model: "claude-opus-5-5"}, {Model: "Claude-Opus"}, {Model: "bad value"}, {Effort: "very high"}} {
 		if _, err := NewAntigravityACPGateWith("", want); err == nil {

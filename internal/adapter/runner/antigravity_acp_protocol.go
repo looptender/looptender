@@ -46,6 +46,7 @@ type AntigravityACPGate struct {
 	permissions  map[string]bool
 	pending      [][2]string
 	model        string
+	wantModel    string
 }
 
 func NewAntigravityACPGate(saved string) (*AntigravityACPGate, error) {
@@ -59,7 +60,7 @@ func NewAntigravityACPGateWith(saved string, want AntigravityACPSettings) (*Anti
 	if err := want.check(); err != nil {
 		return nil, err
 	}
-	g := &AntigravityACPGate{phase: "new", saved: saved, permissions: map[string]bool{}}
+	g := &AntigravityACPGate{phase: "new", saved: saved, permissions: map[string]bool{}, wantModel: want.Model}
 	if want.Model != "" {
 		g.pending = append(g.pending, [2]string{"model", want.Model})
 	}
@@ -161,7 +162,7 @@ func (g *AntigravityACPGate) settle(options map[string]string) error {
 		g.phase = "configuring"
 		return nil
 	}
-	if !config.ValidAntigravityOption(g.model) {
+	if !config.ValidAntigravityOption(g.model) || (g.wantModel != "" && g.model != g.wantModel) {
 		return g.fail()
 	}
 	g.out.Model = g.model
@@ -172,6 +173,26 @@ func (g *AntigravityACPGate) settle(options map[string]string) error {
 	}
 	g.phase = "ready"
 	return nil
+}
+
+func (g *AntigravityACPGate) modelUpdate(update map[string]json.RawMessage) error {
+	options, ok := acpConfigOptions(update)
+	if !ok {
+		return g.fail()
+	}
+	model, reported := options["model"]
+	if !reported || model == g.model {
+		return nil
+	}
+	if g.out.Model == "" && g.phase != "ready" && g.phase != "prompting" && g.phase != "cancelling" {
+		g.model = model
+		return nil
+	}
+	err := g.fail()
+	if config.AntigravityOpusModel(model) {
+		g.out.ModelBlocked = true
+	}
+	return err
 }
 
 func acpErrorCode(raw json.RawMessage) (bool, int) {
@@ -372,6 +393,9 @@ func (g *AntigravityACPGate) receiveMethod(fields map[string]json.RawMessage, id
 		var kind string
 		if !acpString(update, "sessionUpdate", &kind) {
 			return nil, g.fail()
+		}
+		if kind == "config_option_update" {
+			return nil, g.modelUpdate(update)
 		}
 		switch kind {
 		case "user_message_chunk", "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan", "available_commands_update", "current_mode_update", "config_option_update", "session_info_update", "usage_update":
