@@ -653,7 +653,10 @@ says what it shows, with how old it is:
   plugins at the same time (`bb machine env list` and `bb plugin list`, with the plugin
   read above), then every thread at once (`bb thread list --thread …`, at most 200 per
   call), then each project's variables once, at most four projects at a time. A thread
-  BB does not list, or lists twice, reads "unknown". `accounts use` reads plugins every
+  BB does not list, or lists twice, reads "unknown". The machine and folder of each
+  thread come from the `environmentHostId` and `environmentPath` fields of that list,
+  which `bb thread list --help` does not document (bb 0.51.0 returns them); a `bb` that
+  leaves them out makes every thread read "unknown", never a placement. `accounts use` reads plugins every
   time it runs, since each run is a new process; the ten-minute reuse applies within
   Studio's panel.
 

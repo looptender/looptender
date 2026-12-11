@@ -454,3 +454,24 @@ func TestBBSettingsReadEveryThreadInOneList(t *testing.T) {
 		t.Fatalf("lists %d, project reads %v", lists, projects)
 	}
 }
+
+func TestBBSettingsThreadsWithoutHostAndFolderReadUnknown(t *testing.T) {
+	f := cleanBB()
+	p := f.probe()
+	rows := `[{"id":"thr_example_a","projectId":"proj_example"},{"id":"thr_example_b","projectId":"proj_example","environmentId":"env_example"}]`
+	p.Run = func(ctx context.Context, args ...string) ([]byte, error) {
+		if args[0] == "thread" {
+			return []byte(rows), nil
+		}
+		return f.run(ctx, args...)
+	}
+	if err := p.Machine(context.Background()); err != nil {
+		t.Fatalf("Machine: %v", err)
+	}
+	p.Load(context.Background(), []string{"thr_example_a", "thr_example_b"})
+	for _, th := range []string{"thr_example_a", "thr_example_b"} {
+		if names, err := p.Thread(context.Background(), th); err == nil || p.ThreadFolder(th) != "" {
+			t.Errorf("%s was read without its machine and folder: %v", th, names)
+		}
+	}
+}
