@@ -429,7 +429,8 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   on, or that turning it on also installs or repairs the router service) and `problems` (subscriptions the router cannot read,
   or a router that is not answering). `accounts.providers` has one entry per
   provider: `inUse` (account ids, empty when unknown), `inUseBasis`
-  (`router`, `loops` or `unknown`), `next` and `nextState` (`account`, `none`
+  (`router`, `loops`, `loops_and_router` or `unknown`), `servedByRouter` (the router's
+  last answer, one of `inUse`), `next` and `nextState` (`account`, `none`
   or `unknown`), `skipped` (used-up account ids passed over, still in their
   place) and `text`. An account in use or next carries `use` (`in_use` or
   `next`); the order of `items` is the person's and never changes for it. See

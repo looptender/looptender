@@ -763,9 +763,14 @@
           "enum": [
             "router",
             "loops",
+            "loops_and_router",
             "unknown"
           ],
-          "description": "router: the subscription the account router last answered on; loops: loops whose account is stated or observed; unknown: neither is known."
+          "description": "router: only the subscription the account router last answered on, within the last hour; loops: accounts loops are stated or observed on; loops_and_router: both, side by side; unknown: neither is known."
+        },
+        "servedByRouter": {
+          "type": "string",
+          "description": "Id of the subscription the account router last answered on, within the last hour; one of inUse."
         },
         "next": {
           "type": "string",

@@ -19,10 +19,12 @@ type studioProviderUse struct {
 	ProviderName string   `json:"providerName"`
 	InUse        []string `json:"inUse"`
 	InUseBasis   string   `json:"inUseBasis"`
+	Router       string   `json:"servedByRouter,omitempty"`
 	Next         string   `json:"next,omitempty"`
 	NextState    string   `json:"nextState"`
 	Skipped      []string `json:"skipped,omitempty"`
 	Text         string   `json:"text"`
+	routerLoop   bool
 }
 
 type studioRoom int
@@ -74,22 +76,15 @@ func studioPlaceAccounts(out *studioAccounts, uses []accountuse.AccountUse, swit
 		}
 	}
 	inUse := map[string][]int{}
-	basis := map[string]string{}
-	if switching != nil && switching.On && switching.serving != "" && !switching.servingAt.IsZero() && now.Sub(switching.servingAt) <= studioServingFresh {
-		if i, ok := rowOf[switching.serving]; ok && studioCanonicalProvider(out.Items[i].Provider) == "claude-code" {
-			inUse["claude-code"] = []int{i}
-			basis["claude-code"] = "router"
-		}
-	}
+	fromLoops := map[string]bool{}
+	loopRow := map[int]bool{}
+	routerRow := map[string]int{}
 	for _, u := range uses {
 		i, ok := rowOf[u.Handle]
 		if !ok {
 			continue
 		}
 		p := studioCanonicalProvider(out.Items[i].Provider)
-		if basis[p] == "router" {
-			continue
-		}
 		for _, l := range u.Loops {
 			if l.Basis != accountuse.BasisStated && l.Basis != accountuse.BasisObserved {
 				continue
@@ -97,8 +92,29 @@ func studioPlaceAccounts(out *studioAccounts, uses []accountuse.AccountUse, swit
 			if !studioContainsInt(inUse[p], i) {
 				inUse[p] = append(inUse[p], i)
 			}
-			basis[p] = "loops"
+			fromLoops[p] = true
+			loopRow[i] = true
 		}
+	}
+	if switching != nil && switching.On && switching.serving != "" && !switching.servingAt.IsZero() && now.Sub(switching.servingAt) <= studioServingFresh {
+		if i, ok := rowOf[switching.serving]; ok && studioCanonicalProvider(out.Items[i].Provider) == "claude-code" {
+			routerRow["claude-code"] = i
+			if !studioContainsInt(inUse["claude-code"], i) {
+				inUse["claude-code"] = append(inUse["claude-code"], i)
+			}
+		}
+	}
+	basis := func(p string) string {
+		_, router := routerRow[p]
+		switch {
+		case router && fromLoops[p]:
+			return "loops_and_router"
+		case router:
+			return "router"
+		case fromLoops[p]:
+			return "loops"
+		}
+		return "unknown"
 	}
 	for _, p := range providers {
 		rows := byProvider[p]
@@ -110,8 +126,11 @@ func studioPlaceAccounts(out *studioAccounts, uses []accountuse.AccountUse, swit
 				pu.InUse = append(pu.InUse, out.Items[i].ID)
 			}
 		}
+		if i, ok := routerRow[p]; ok {
+			pu.Router, pu.routerLoop = out.Items[i].ID, loopRow[i]
+		}
 		if len(using) > 0 {
-			pu.InUseBasis = basis[p]
+			pu.InUseBasis = basis(p)
 			pu.NextState = "none"
 			for _, i := range rows {
 				if studioContainsInt(using, i) {
@@ -154,11 +173,18 @@ func studioProviderUseText(pu studioProviderUse, items []studioAccount, rowOf ma
 	if len(pu.InUse) == 0 {
 		return "In use: unknown. Next: unknown."
 	}
-	text := "In use: " + labels(pu.InUse)
-	if pu.InUseBasis == "router" {
-		text += " (router)"
+	parts := make([]string, 0, len(pu.InUse))
+	for _, id := range pu.InUse {
+		switch {
+		case id == pu.Router && pu.routerLoop:
+			parts = append(parts, label(id)+" (router, and a loop)")
+		case id == pu.Router:
+			parts = append(parts, label(id)+" (router)")
+		default:
+			parts = append(parts, label(id))
+		}
 	}
-	text += ". "
+	text := "In use: " + strings.Join(parts, ", ") + ". "
 	switch pu.NextState {
 	case "account":
 		text += "Next: " + label(pu.Next)

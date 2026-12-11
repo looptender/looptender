@@ -550,11 +550,13 @@ says what it shows, with how old it is:
 Studio shows, per provider, the account in use and the next one at a limit, and marks
 those two rows. Both come from structured state only:
 
-- **In use.** With subscription switching on and the router answering, the Claude Code
-  subscription the router last answered on, if within the last hour. Otherwise the
-  accounts loops are placed on by a stated route account or an observation above. With
-  neither, "unknown". Codex BB threads have no observation yet, so Codex usually reads
-  unknown.
+- **In use.** Every account a loop is placed on by a stated route account or an
+  observation above. With subscription switching on and the router answering, also the
+  Claude Code subscription the router last answered on, if within the last hour, named
+  "(router)" beside the loops' accounts. The router's answer can be for any session in
+  the directories it covers, including one that is not a loop, so it never hides or
+  replaces a loop's account, and an account in use is never "next". With neither,
+  "unknown".
 - **Next.** The first account of that provider in the person's order, other than the one
   in use, whose fresh reading has room in every window. An account whose reading is used
   up is passed over and named ("Next: Claude 2, after used-up Canterbury"); it keeps its
