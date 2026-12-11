@@ -119,7 +119,7 @@ new can be changed through it. Tested with fictional fixtures only.
 
 ## Opening it with one command: `keepgoing panel`
 
-`keepgoing dock` runs in the foreground and prints an address to copy. `keepgoing panel` is the ordinary way in: it opens the same page in your browser with nothing to copy. Released in v0.2.0; tested with fixtures, real processes and a real browser on macOS. The same tests are meant to run on Linux in CI and have not yet.
+`keepgoing dock` runs in the foreground and prints an address to copy. `keepgoing panel` is the ordinary way in: it opens Looptender Studio in your browser with nothing to copy, and `--classic` opens the same page `dock` serves. Released in v0.2.0; tested with fixtures, real processes and a real browser on macOS. The same tests are meant to run on Linux in CI and have not yet.
 
 **Windows: unverified, so it refuses.** `keepgoing panel`, `panel status` and `panel stop` have never been run on Windows. Until they have, they stop there with a message that says so and points to `keepgoing dock`, which works as before. `keepgoing panel list` starts nothing and works on every platform.
 
@@ -764,7 +764,7 @@ prior login/plan observations. Earlier quota is invalidated. Authentication may
 differ from a terminal; identity is not verified. No provider call, login,
 default change, route or loop-control write is part of this action. Quota read
 remains a separate review afterward; the review's result offers **Refresh
-quota now…** as that next step. The native menu opens Studio with changes allowed via **Open Studio** (or an account submenu's **Manage Account in Panel…**); from a terminal, reviewing a selection needs a panel started with `looptender panel --allow-changes`.
+quota now…** as that next step. The native menu opens Studio with changes allowed via **Open Studio**, and an account submenu's **Manage Account in Panel…** opens that account's classic panel page with changes allowed; from a terminal, reviewing a selection needs a panel started with `looptender panel --allow-changes`.
 
 The additive `accountSelectionReview` served capability advertises this action.
 Session/origin-protected `api/v1/account-selections/ID/prepare` and `/confirm`

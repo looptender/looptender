@@ -999,8 +999,9 @@ and this action does not verify account identity. Confirmation clears prior
 login/plan observations and invalidates prior quota. It makes no provider call,
 changes no login/default or loop control, and does not refresh quota. Review
 **Refresh subscription quota…** separately afterward. The native menu opens
-Studio with changes allowed through **Open Studio** (or an account submenu's
-**Manage Account in Panel…**); it cannot revise a selection itself. Read-only panels offer guidance without a write action.
+Studio with changes allowed through **Open Studio**, and an account submenu's
+**Manage Account in Panel…** opens that account's classic panel page with
+changes allowed; the menu cannot revise a selection itself. Read-only panels offer guidance without a write action.
 
 The single-use review pins the current revision, startup caller, effective
 context and native path identities. Drift, a concurrent check/refresh, expiry or
