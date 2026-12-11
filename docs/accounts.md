@@ -1431,8 +1431,11 @@ This removes the entry from the catalog and nothing else.
   then reports the route that names a missing account.
 - It does not sign the login out and does not delete its directory. For a
   directory of its own it prints the provider's sign-out command, for you to
-  run. For this computer's own login (an `inherited` entry) it prints none,
-  because that would sign out every session using it, and says so.
+  run. For a Grok Build directory it knows no sign-out command: it says the
+  login stays signed in under that `GROK_HOME` and leaves signing out to
+  Grok Build's own tool. For this computer's own login (an `inherited` entry)
+  it prints none, because that would sign out every session using it, and
+  says so.
 
 `looptender accounts list` shows each entry with its provider, label and the
 last reported login state; `accounts check` refreshes that state and `accounts
