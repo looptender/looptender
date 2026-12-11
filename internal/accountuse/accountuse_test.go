@@ -159,6 +159,14 @@ func TestLoopPlacementStatedObservedAndUnknownTable(t *testing.T) {
 	eHomeDir := testEntry("claude-home-dir", "Home dir", "claude-code", "explicit_directory", home+"/.claude")
 	catHomeDir := testCatalog(eA, eHomeDir)
 	catBoth := testCatalog(eDefault, eHomeDir)
+	eCodexDefault := testEntry("codex-default", "Codex Default", "codex", "inherited", "")
+	eCodexExplicit := testEntry("codex-explicit", "Codex Explicit", "codex", "explicit_directory", home+"/.codex")
+	eCodexOther := testEntry("codex-other", "Codex Other", "codex", "explicit_directory", "/private/example/codex-b")
+	catCodex := testCatalog(eA, eCodexDefault, eCodexOther)
+	catCodexBoth := testCatalog(eCodexDefault, eCodexExplicit)
+	catCodexNone := testCatalog(eCodexOther)
+	bbRead := now.Add(-time.Minute)
+	oldRead := now.Add(-25 * time.Hour)
 
 	keyHex := hex.EncodeToString(make([]byte, 32))
 	mkRec := func(dir string, at time.Time) *state.RouteAccount {
@@ -285,6 +293,62 @@ func TestLoopPlacementStatedObservedAndUnknownTable(t *testing.T) {
 			cat:        catBoth,
 			lo:         LoopObservation{Loop: "l12", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, Observed: mkUnset(now.Add(-time.Hour))},
 			wantPlaced: "Default",
+			wantBasis:  BasisObserved,
+		},
+		{
+			name:       "a BB Claude thread with no directory variable is on the default login",
+			cat:        catDefault,
+			lo:         LoopObservation{Loop: "l10", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, DefaultLoginAt: &bbRead},
+			wantPlaced: "Default",
+			wantBasis:  BasisObserved,
+		},
+		{
+			name:       "a BB Codex thread with no directory variable is on the default login",
+			cat:        catCodex,
+			lo:         LoopObservation{Loop: "l11", ActiveProvider: "codex", ActiveIsBB: true, Home: home, DefaultLoginAt: &bbRead},
+			wantPlaced: "Codex Default",
+			wantBasis:  BasisObserved,
+		},
+		{
+			name:       "an entry naming the default directory and an inherited entry are ambiguous",
+			cat:        catCodexBoth,
+			lo:         LoopObservation{Loop: "l12", ActiveProvider: "codex", ActiveIsBB: true, Home: home, DefaultLoginAt: &bbRead},
+			wantBasis:  BasisUnknown,
+			wantReason: "ambiguous",
+		},
+		{
+			name:       "no entry for the default login stays unknown",
+			cat:        catCodexNone,
+			lo:         LoopObservation{Loop: "l13", ActiveProvider: "codex", ActiveIsBB: true, Home: home, DefaultLoginAt: &bbRead},
+			wantBasis:  BasisUnknown,
+			wantReason: "no_entry",
+		},
+		{
+			name:       "an unconfirmed BB environment is never guessed",
+			cat:        catCodex,
+			lo:         LoopObservation{Loop: "l14", ActiveProvider: "codex", ActiveIsBB: true, Home: home},
+			wantBasis:  BasisUnknown,
+			wantReason: "not_observed",
+		},
+		{
+			name:       "a loop that is not a BB thread is never placed by the BB environment",
+			cat:        catCodex,
+			lo:         LoopObservation{Loop: "l15", ActiveProvider: "codex", Home: home, DefaultLoginAt: &bbRead},
+			wantBasis:  BasisUnknown,
+			wantReason: "not_observed",
+		},
+		{
+			name:       "an old BB environment reading is stale",
+			cat:        catCodex,
+			lo:         LoopObservation{Loop: "l16", ActiveProvider: "codex", ActiveIsBB: true, Home: home, DefaultLoginAt: &oldRead},
+			wantBasis:  BasisUnknown,
+			wantReason: "stale",
+		},
+		{
+			name:       "a recorded directory wins over the BB environment",
+			cat:        testCatalog(eA, eB, eDefault),
+			lo:         LoopObservation{Loop: "l17", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, DefaultLoginAt: &bbRead, Observed: mkRec(dirB, now.Add(-time.Hour))},
+			wantPlaced: "Beta",
 			wantBasis:  BasisObserved,
 		},
 		{
@@ -559,5 +623,19 @@ func TestSummarizeForwardsFailedRefreshAndEndedWindow(t *testing.T) {
 	}
 	if len(got[0].Windows) < 2 || !got[0].Windows[0].Ended || got[0].Windows[1].Ended {
 		t.Fatalf("windows ended flags = %+v", got[0].Windows)
+	}
+}
+
+func TestDefaultLoginPlacementNamesTheBBEnvironment(t *testing.T) {
+	now := time.Date(2030, 6, 10, 12, 0, 0, 0, time.UTC)
+	read := now.Add(-time.Minute)
+	cat := testCatalog(testEntry("codex-default", "Codex Default", "codex", "inherited", ""))
+	sum := SummarizeAll(cat, QuotaCache{}, []LoopObservation{{Loop: "l1", ActiveProvider: "codex", ActiveIsBB: true, Home: "/private/example/home", DefaultLoginAt: &read}}, now)
+	if len(sum.Accounts) != 1 || len(sum.Accounts[0].Loops) != 1 {
+		t.Fatalf("loop not placed: %+v", sum)
+	}
+	got := sum.Accounts[0].Loops[0]
+	if got.ObservedSource != SourceBBEnvironment || got.ObservedAt == nil || !got.ObservedAt.Equal(read) || !got.BBThread {
+		t.Fatalf("placement = %+v", got)
 	}
 }

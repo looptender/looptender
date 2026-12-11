@@ -131,6 +131,14 @@ func collectAccountUseWithCurrent(accountsDir, regDir string, envVars []string, 
 	history := map[string][]accountuse.WindowSample{}
 
 	var loopObs []accountuse.LoopObservation
+	bbRefs := map[int]bbThreadRef{}
+	addLoop := func(cfg *config.Config, activeTarget string) {
+		lo := loopObservationForConfig(cfg, activeTarget, catalog)
+		if ref, ok := bbThreadNeedingDefaultLogin(cfg, activeTarget, lo); ok {
+			bbRefs[len(loopObs)] = ref
+		}
+		loopObs = append(loopObs, lo)
+	}
 	seenCurrent := false
 	if resolvedReg, rerr := registryDirectory(regDir); rerr == nil {
 		if reg, lerr := registry.Load(resolvedReg); lerr == nil {
@@ -140,7 +148,7 @@ func collectAccountUseWithCurrent(accountsDir, regDir string, envVars []string, 
 					(entry.Loop == current.Cfg.Loop.Name || sameCleanStateDir(entry.StateDir, current.Cfg.Loop.StateDir)) {
 					if !seenCurrent {
 						seenCurrent = true
-						loopObs = append(loopObs, loopObservationForConfig(current.Cfg, current.State.ActiveTarget, catalog))
+						addLoop(current.Cfg, current.State.ActiveTarget)
 						if h, herr := health.Load(current.Cfg.Loop.StateDir); herr == nil && h != nil {
 							extractAccountUsageHistory(current.Cfg, catalog, h, history)
 						}
@@ -156,7 +164,7 @@ func collectAccountUseWithCurrent(accountsDir, regDir string, envVars []string, 
 					continue
 				}
 				st, _ := state.Load(entry.StateDir)
-				loopObs = append(loopObs, loopObservationForConfig(cfg, st.ActiveTarget, catalog))
+				addLoop(cfg, st.ActiveTarget)
 				if h, herr := health.Load(entry.StateDir); herr == nil && h != nil {
 					extractAccountUsageHistory(cfg, catalog, h, history)
 				}
@@ -164,12 +172,13 @@ func collectAccountUseWithCurrent(accountsDir, regDir string, envVars []string, 
 		}
 	}
 	if current != nil && current.Cfg != nil && !seenCurrent {
-		loopObs = append(loopObs, loopObservationForConfig(current.Cfg, current.State.ActiveTarget, catalog))
+		addLoop(current.Cfg, current.State.ActiveTarget)
 		if h, herr := health.Load(current.Cfg.Loop.StateDir); herr == nil && h != nil {
 			extractAccountUsageHistory(current.Cfg, catalog, h, history)
 		}
 	}
 
+	applyDefaultLogins(loopObs, bbRefs, now)
 	sum := accountuse.SummarizeAll(catalog, accountuse.QuotaCache{
 		Views:          quotaViews,
 		History:        history,
@@ -363,6 +372,9 @@ func writeAccountUseText(w io.Writer, rep accountUseReport) {
 				tag := l.Basis
 				if l.Basis == accountuse.BasisObserved && l.ObservedAt != nil {
 					tag += " " + dockAgo(rep.ReadAt, *l.ObservedAt)
+				}
+				if l.ObservedSource == accountuse.SourceBBEnvironment {
+					tag += ", from BB's settings"
 				}
 				parts = append(parts, fmt.Sprintf("%s (%s)", l.Loop, tag))
 			}

@@ -518,9 +518,9 @@ says what it shows, with how old it is:
   "unknown". The project's own settings are checked only when the record is made.
 - **Only from that provider's own thread.** An observation is recorded only where the
   environment is a BB thread (`BB_THREAD_ID`) running Claude Code (`CLAUDECODE`).
-  Nothing is inferred for another provider from it. **Codex routes are not observed yet** (no
-  marker has been verified on a Codex thread) and keep reading "Unassigned". A
-  supervisor run as a service records nothing either.
+  Nothing is inferred for another provider from it. **Codex threads record nothing** (no
+  marker has been verified on a Codex thread); they are placed only from BB's own
+  settings, below. A supervisor run as a service records nothing either.
 - **A directory cannot be passed in.** The command takes no directory and no provider:
   it records only what the calling thread's own environment shows.
 - **It is only what a local process reported.** Looptender cannot check that the process
@@ -529,6 +529,29 @@ says what it shows, with how old it is:
   decides on it. It is also one thread's report, or one supervisor's start, not a
   statement about every thread BB runs: a session that began before BB was given another
   directory still reports the old one.
+- **With no record, BB's own settings.** A BB thread whose loop has no record for its
+  provider (a Codex thread, or a Claude thread nothing has been noted from) is placed on
+  the default login, `~/.claude` or `~/.codex`, only when all of these hold:
+  - BB lists exactly one machine, and the thread runs on it;
+  - BB's machine variables, for every project and for the thread's project
+    (`bb machine env list`), name none of `CLAUDE_CONFIG_DIR`,
+    `CLAUDE_SECURESTORAGE_CONFIG_DIR` and `CODEX_HOME` (BB shows names, not values);
+  - no enabled BB plugin can add a provider variable of its own. A plugin does that from
+    its code (`experimental_contributeEnv`), not from its manifest, so looptender reads
+    each enabled plugin's JavaScript and TypeScript files for that call, leaving out the
+    plugin SDK, documentation and type declarations. A plugin that has it, or one that
+    cannot be read, makes the answer unknown.
+
+  The account is then the one catalog entry of that provider whose directory is the
+  default: an `inherited` entry, or one naming `~/.codex` or `~/.claude`. Two such entries
+  read "ambiguous" and none reads as no saved account. In `accounts use` the loop is
+  `observed` with `observedSource` `bb_environment` ("from BB's settings" in text), dated
+  when the settings were read, and Studio counts it for "in use"; the settings are read
+  again after two minutes. `status` and the panel's map still show only recorded
+  observations. Any other answer, or a failed `bb` command, leaves the loop "unknown".
+  One gap remains: a directory variable set in the environment BB itself was started
+  from is not in these settings, so starting BB from a shell that sets one makes this
+  placement wrong.
 - **What is kept.** `route-account.json` in the loop's state directory: the provider, a
   digest of the directory under a random key kept in the same file, the time and the
   source. The path is not stored in plain text, and none appears in status, the panel or
@@ -570,7 +593,7 @@ Studio shows, per provider, the account in use and the next one at a limit, and 
 those two rows. Both come from structured state only:
 
 - **In use.** Every account a loop is placed on by a stated route account or an
-  observation above. With subscription switching on and the router answering, also the
+  observation above, including BB's own settings for a BB thread with no record. With subscription switching on and the router answering, also the
   Claude Code subscription the router last answered on, if within the last hour, named
   "(router)" beside the loops' accounts. The router's answer can be for any session in
   the directories it covers, including one that is not a loop, so it never hides or

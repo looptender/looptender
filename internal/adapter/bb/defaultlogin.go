@@ -1,0 +1,223 @@
+package bb
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/looptender/looptender/internal/config"
+)
+
+var directoryVariables = []string{"CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "CODEX_HOME"}
+
+const (
+	maxPluginFiles     = 50000
+	maxPluginFileBytes = 64 << 20
+	maxListOutput      = 4 << 20
+)
+
+var pluginCodeExtensions = map[string]bool{
+	".js": true, ".mjs": true, ".cjs": true, ".jsx": true,
+	".ts": true, ".mts": true, ".cts": true, ".tsx": true,
+}
+
+type CLIRunner func(ctx context.Context, args ...string) ([]byte, error)
+
+type DefaultLoginProbe struct {
+	Run      CLIRunner
+	FS       func(root string) fs.FS
+	projects map[string]bool
+	host     string
+}
+
+func NewDefaultLoginProbe(cli string) *DefaultLoginProbe {
+	if cli == "" {
+		cli = "bb"
+	}
+	return &DefaultLoginProbe{
+		Run: func(ctx context.Context, args ...string) ([]byte, error) {
+			a := New(config.BB{CLI: cli})
+			a.Timeout = retryPluginTimeout
+			return a.exec(ctx, "", args...)
+		},
+		FS: os.DirFS,
+	}
+}
+
+func (p *DefaultLoginProbe) Machine(ctx context.Context) error {
+	var machines []struct {
+		ID string `json:"id"`
+	}
+	if err := p.runJSON(ctx, &machines, "machine", "list", "--json"); err != nil {
+		return err
+	}
+	if len(machines) != 1 || machines[0].ID == "" {
+		return fmt.Errorf("bb lists %d machines", len(machines))
+	}
+	if err := p.envUnset(ctx, "machine", "env", "list", "--json"); err != nil {
+		return err
+	}
+	if err := p.pluginsContributeNothing(ctx); err != nil {
+		return err
+	}
+	p.host = machines[0].ID
+	p.projects = map[string]bool{}
+	return nil
+}
+
+func (p *DefaultLoginProbe) Thread(ctx context.Context, thread string) error {
+	if p.host == "" {
+		return errors.New("the machine was not checked")
+	}
+	var show struct {
+		Thread *struct {
+			ID        string `json:"id"`
+			ProjectID string `json:"projectId"`
+		} `json:"thread"`
+		Environment *struct {
+			HostID string `json:"hostId"`
+		} `json:"environment"`
+	}
+	if err := p.runJSON(ctx, &show, "thread", "show", thread, "--json"); err != nil {
+		return err
+	}
+	if show.Thread == nil || show.Thread.ID != thread || show.Thread.ProjectID == "" {
+		return errors.New("bb did not name the thread's project")
+	}
+	if show.Environment == nil || show.Environment.HostID != p.host {
+		return errors.New("the thread does not run on this machine")
+	}
+	project := show.Thread.ProjectID
+	if ok, seen := p.projects[project]; seen {
+		if !ok {
+			return errors.New("the project sets a directory variable or could not be read")
+		}
+		return nil
+	}
+	err := p.envUnset(ctx, "machine", "env", "list", "--project", project, "--json")
+	p.projects[project] = err == nil
+	return err
+}
+
+func (p *DefaultLoginProbe) envUnset(ctx context.Context, args ...string) error {
+	var list struct {
+		Variables          *[]json.RawMessage `json:"variables"`
+		InheritedVariables *[]json.RawMessage `json:"inheritedVariables"`
+	}
+	if err := p.runJSON(ctx, &list, args...); err != nil {
+		return err
+	}
+	if list.Variables == nil || list.InheritedVariables == nil {
+		return errors.New("bb did not list machine variables")
+	}
+	for _, raw := range append(append([]json.RawMessage{}, *list.Variables...), *list.InheritedVariables...) {
+		var v struct {
+			Name *string `json:"name"`
+		}
+		if json.Unmarshal(raw, &v) != nil || v.Name == nil {
+			return errors.New("bb listed a variable without a name")
+		}
+		for _, name := range directoryVariables {
+			if strings.EqualFold(*v.Name, name) {
+				return fmt.Errorf("%s is set", name)
+			}
+		}
+	}
+	return nil
+}
+
+func (p *DefaultLoginProbe) pluginsContributeNothing(ctx context.Context) error {
+	var list struct {
+		Plugins *[]struct {
+			ID      string `json:"id"`
+			Enabled *bool  `json:"enabled"`
+			RootDir string `json:"rootDir"`
+		} `json:"plugins"`
+	}
+	if err := p.runJSON(ctx, &list, "plugin", "list", "--json"); err != nil {
+		return err
+	}
+	if list.Plugins == nil {
+		return errors.New("bb did not list plugins")
+	}
+	for _, pl := range *list.Plugins {
+		if pl.Enabled == nil {
+			return fmt.Errorf("plugin %s has no enabled state", pl.ID)
+		}
+		if !*pl.Enabled {
+			continue
+		}
+		if !filepath.IsAbs(pl.RootDir) {
+			return fmt.Errorf("plugin %s has no directory", pl.ID)
+		}
+		found, err := pluginContributesEnv(ctx, p.FS(pl.RootDir))
+		if err != nil {
+			return fmt.Errorf("plugin %s: %w", pl.ID, err)
+		}
+		if found {
+			return fmt.Errorf("plugin %s contributes provider environment", pl.ID)
+		}
+	}
+	return nil
+}
+
+func pluginContributesEnv(ctx context.Context, fsys fs.FS) (bool, error) {
+	files, found := 0, false
+	err := fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if d.IsDir() {
+			if path == "node_modules/@get-bb" || strings.HasSuffix(path, "/node_modules/@get-bb") || d.Name() == ".git" {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !pluginCodeExtensions[filepath.Ext(path)] || strings.HasSuffix(path, ".d.ts") {
+			return nil
+		}
+		if files++; files > maxPluginFiles {
+			return errors.New("too many files to check")
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if info.Size() > maxPluginFileBytes {
+			return fmt.Errorf("%s is too large to check", path)
+		}
+		data, err := fs.ReadFile(fsys, path)
+		if err != nil {
+			return err
+		}
+		if bytes.Contains(data, []byte("contributeEnv")) {
+			found = true
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return found, err
+}
+
+func (p *DefaultLoginProbe) runJSON(ctx context.Context, v any, args ...string) error {
+	out, err := p.Run(ctx, args...)
+	if err != nil {
+		return fmt.Errorf("bb %s: %w", strings.Join(args, " "), err)
+	}
+	if len(out) > maxListOutput {
+		return fmt.Errorf("bb %s: output too large", strings.Join(args, " "))
+	}
+	if err := json.Unmarshal(out, v); err != nil {
+		return fmt.Errorf("bb %s: %w", strings.Join(args, " "), err)
+	}
+	return nil
+}

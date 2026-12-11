@@ -3,6 +3,7 @@ package accountuse
 import (
 	"fmt"
 	"math"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -33,6 +34,8 @@ const (
 	BasisStated   = "stated"
 	BasisObserved = "observed"
 	BasisUnknown  = "unknown"
+
+	SourceBBEnvironment = "bb_environment"
 )
 
 const (
@@ -71,6 +74,7 @@ type LoopObservation struct {
 	ObservedMatchSource string
 	Home                string
 	EntryLoginSettings  map[string]string
+	DefaultLoginAt      *time.Time
 }
 
 type AccountRef struct {
@@ -376,12 +380,12 @@ func placeLoop[G comparable](lo LoopObservation, catalog accounts.File, groupByE
 	if lo.ObservedErr != nil {
 		return loopPlacement[G]{unknownReason: "record_unreadable"}
 	}
-	if lo.Observed == nil || lo.ActiveProvider == "" {
+	if lo.ActiveProvider == "" {
 		return loopPlacement[G]{unknownReason: "not_observed"}
 	}
 	obs, ok := lo.Observed.For(lo.ActiveProvider)
 	if !ok {
-		return loopPlacement[G]{unknownReason: "not_observed"}
+		return placeOnDefaultLogin(lo, catalog, groupByEntryID, now)
 	}
 	at := obs.ObservedAt.UTC()
 	if now.Sub(at) > ObservedMaxAge || at.Sub(now) > ObservedClockSlack {
@@ -418,6 +422,48 @@ func placeLoop[G comparable](lo LoopObservation, catalog accounts.File, groupByE
 	default:
 		return loopPlacement[G]{unknownReason: "ambiguous", observedAt: &at, observedSource: obs.Source}
 	}
+}
+
+func placeOnDefaultLogin[G comparable](lo LoopObservation, catalog accounts.File, groupByEntryID map[string]G, now time.Time) loopPlacement[G] {
+	def := accounts.DefaultDirectory(lo.ActiveProvider, lo.Home)
+	if !lo.ActiveIsBB || lo.DefaultLoginAt == nil || def == "" {
+		return loopPlacement[G]{unknownReason: "not_observed"}
+	}
+	at := lo.DefaultLoginAt.UTC()
+	if now.Sub(at) > ObservedMaxAge || at.Sub(now) > ObservedClockSlack {
+		return loopPlacement[G]{unknownReason: "stale", observedAt: &at, observedSource: SourceBBEnvironment}
+	}
+	var matches []string
+	for _, e := range catalog.Entries {
+		if e.Provider == lo.ActiveProvider && filepath.Clean(accounts.ObservedDirectory(e, lo.Home)) == def {
+			matches = append(matches, e.ID)
+		}
+	}
+	if len(matches) > 1 {
+		return loopPlacement[G]{unknownReason: "ambiguous", observedAt: &at, observedSource: SourceBBEnvironment}
+	}
+	g, found := groupByEntryID[firstOr(matches)]
+	if len(matches) == 0 || !found {
+		return loopPlacement[G]{unknownReason: "no_entry", observedAt: &at, observedSource: SourceBBEnvironment}
+	}
+	return loopPlacement[G]{
+		group: g,
+		use: LoopUse{
+			Loop:           lo.Loop,
+			Basis:          BasisObserved,
+			Provider:       lo.ActiveProvider,
+			BBThread:       true,
+			ObservedAt:     &at,
+			ObservedSource: SourceBBEnvironment,
+		},
+	}
+}
+
+func firstOr(ids []string) string {
+	if len(ids) == 0 {
+		return ""
+	}
+	return ids[0]
 }
 
 func quotaReadTime(v accounts.QuotaView) *time.Time {
