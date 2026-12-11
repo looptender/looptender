@@ -140,6 +140,11 @@ func observeRouteAccount(provider string, rec *state.RouteAccount, recErr error,
 		return out
 	}
 	e := found[0]
+	if setting := accounts.EntryLoginSetting(e, home); setting != "" {
+		out.Reason = "login_setting"
+		out.Text = "unknown: " + observedProviderName(provider) + "'s own settings can choose another login (" + setting + ")."
+		return out
+	}
 	out.Card, out.Handle, out.Label = e.ID, catalog.Handle(e.ID), clip(e.Label, 120)
 	checked := "login never checked"
 	if l, ok := logins[e.ID]; ok && !l.Last.At.IsZero() {
@@ -284,11 +289,24 @@ func routeAccountCommand(e env, args []string) int {
 		e.errf("route-account note: this is not the loop's own BB thread, and another thread's environment says nothing about it; nothing recorded")
 		return exitFailed
 	}
-	if name := accounts.LoginOverrideSet(a.Provider, os.Getenv); name != "" {
+	if name := accounts.LoginSelector(a.Provider, accounts.EnvironmentNames(os.Environ())); name != "" {
 		e.errf("route-account note: %s is set in this thread, so its login may not come from a directory; nothing recorded", name)
 		return exitFailed
 	}
 	seen := os.Getenv(observedVariable[a.Provider])
+	settingsDir := seen
+	if settingsDir == "" {
+		settingsDir = accounts.ClaudeDefaultDirectory(userHomeDir())
+	}
+	cwd, cwdErr := os.Getwd()
+	if cwdErr != nil || settingsDir == "" {
+		e.errf("route-account note: the settings Claude Code reads here could not be found; nothing recorded")
+		return exitFailed
+	}
+	if found := accounts.ClaudeSettingsSelector(accounts.ClaudeSettingsPaths(settingsDir, accounts.ProjectDirectories(cwd)...)); found != "" {
+		e.errf("route-account note: Claude Code's settings can choose the login here (%s); nothing recorded", found)
+		return exitFailed
+	}
 	if seen != "" && (!filepath.IsAbs(seen) || len(seen) > 4096) {
 		e.errf("route-account note: the directory is not an absolute path; nothing recorded")
 		return exitFailed

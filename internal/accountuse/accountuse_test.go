@@ -250,6 +250,14 @@ func TestLoopPlacementStatedObservedAndUnknownTable(t *testing.T) {
 			wantBasis:  BasisObserved,
 		},
 		{
+			name:       "settings that can choose the login make a record unknown",
+			cat:        catDefault,
+			lo:         LoopObservation{Loop: "l13", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, Observed: mkUnset(now.Add(-time.Hour)), EntryLoginSettings: map[string]string{eDefault.ID: "apiKeyHelper in settings.json"}},
+			wantPlaced: "",
+			wantBasis:  BasisUnknown,
+			wantReason: "login_setting",
+		},
+		{
 			name:       "a directory set to ~/.claude is not the default login",
 			cat:        catDefault,
 			lo:         LoopObservation{Loop: "l9", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, Observed: mkRec(home+"/.claude", now.Add(-time.Hour))},

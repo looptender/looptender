@@ -70,6 +70,7 @@ type LoopObservation struct {
 	ObservedMatchAt     *time.Time
 	ObservedMatchSource string
 	Home                string
+	EntryLoginSettings  map[string]string
 }
 
 type AccountRef struct {
@@ -391,6 +392,9 @@ func placeLoop[G comparable](lo LoopObservation, catalog accounts.File, groupByE
 		if RecordMatches(e, lo.ActiveProvider, obs, lo.Observed.Key, lo.Home) {
 			matches = append(matches, e.ID)
 		}
+	}
+	if len(matches) == 1 && lo.EntryLoginSettings[matches[0]] != "" {
+		return loopPlacement[G]{unknownReason: "login_setting", observedAt: &at, observedSource: obs.Source}
 	}
 	switch len(matches) {
 	case 0:

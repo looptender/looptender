@@ -882,29 +882,11 @@ func ClaudeDefaultDirectory(home string) string {
 	return filepath.Join(home, ".claude")
 }
 
-var loginOverrideVariables = map[string][]string{
-	"claude-code": {"CLAUDE_SECURESTORAGE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"},
-	"codex":       {"CODEX_API_KEY", "OPENAI_API_KEY"},
-}
-
 var loginDirectoryVariable = map[string]string{
 	"claude-code": "CLAUDE_CONFIG_DIR",
 	"codex":       "CODEX_HOME",
 }
 
-func LoginOverrideVariables(provider string) []string {
-	return append([]string(nil), loginOverrideVariables[provider]...)
-}
-
 func LoginDirectoryVariable(provider string) string {
 	return loginDirectoryVariable[provider]
-}
-
-func LoginOverrideSet(provider string, getenv func(string) string) string {
-	for _, name := range loginOverrideVariables[provider] {
-		if getenv(name) != "" {
-			return name
-		}
-	}
-	return ""
 }

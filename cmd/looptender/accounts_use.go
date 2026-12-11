@@ -69,15 +69,26 @@ func loopObservationForConfig(cfg *config.Config, activeTarget string, catalog a
 	}
 	rec, recErr := state.LoadRouteAccount(cfg.Loop.StateDir)
 	return accountuse.LoopObservation{
-		Loop:             cfg.Loop.Name,
-		ActiveProvider:   active.Provider,
-		ActiveIsBB:       active.BB != nil,
-		StatedAccountID:  statedID,
-		StatedRouteValid: statedValid,
-		Observed:         rec,
-		ObservedErr:      recErr,
-		Home:             userHomeDir(),
+		Loop:               cfg.Loop.Name,
+		ActiveProvider:     active.Provider,
+		ActiveIsBB:         active.BB != nil,
+		StatedAccountID:    statedID,
+		StatedRouteValid:   statedValid,
+		Observed:           rec,
+		ObservedErr:        recErr,
+		Home:               userHomeDir(),
+		EntryLoginSettings: entryLoginSettings(catalog, userHomeDir()),
 	}
+}
+
+func entryLoginSettings(catalog accounts.File, home string) map[string]string {
+	out := map[string]string{}
+	for _, e := range catalog.Entries {
+		if s := accounts.EntryLoginSetting(e, home); s != "" {
+			out[e.ID] = s
+		}
+	}
+	return out
 }
 
 func cleanResolvedPath(p string) string {

@@ -293,11 +293,11 @@ func TestRouteAccountNoteCommand(t *testing.T) {
 		}
 	}
 	for _, p := range []string{"claude-code", "codex"} {
-		for _, name := range accounts.LoginOverrideVariables(p) {
+		for _, name := range accounts.LoginSelectors(p, accounts.EnvironmentNames(os.Environ())) {
 			t.Setenv(name, "")
 		}
 	}
-	for _, name := range accounts.LoginOverrideVariables("claude-code") {
+	for _, name := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_PROFILE", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN", "ANTHROPIC_EXAMPLE_NEW"} {
 		for _, dir := range []string{"", claudeDir} {
 			t.Setenv("BB_THREAD_ID", "thr_example0001")
 			t.Setenv("CLAUDECODE", "1")

@@ -1,6 +1,7 @@
 package supervise
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -127,7 +128,7 @@ func TestCheckInfersNothingForAnotherProvider(t *testing.T) {
 }
 
 func TestCheckRecordsNothingWhenAnotherVariableChoosesTheLogin(t *testing.T) {
-	for _, name := range accounts.LoginOverrideVariables("claude-code") {
+	for _, name := range exampleLoginSelectors {
 		for _, dir := range []string{"", "named"} {
 			t.Run(name+"/"+dir, func(t *testing.T) {
 				w := newWorld(t, true, false)
@@ -155,8 +156,55 @@ func TestCheckRecordsNothingWhenAnotherVariableChoosesTheLogin(t *testing.T) {
 func clearLoginOverrides(t *testing.T) {
 	t.Helper()
 	for _, p := range []string{"claude-code", "codex"} {
-		for _, name := range accounts.LoginOverrideVariables(p) {
+		for _, name := range accounts.LoginSelectors(p, accounts.EnvironmentNames(os.Environ())) {
 			t.Setenv(name, "")
+		}
+	}
+}
+
+var exampleLoginSelectors = []string{
+	"CLAUDE_SECURESTORAGE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
+	"ANTHROPIC_PROFILE", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
+	"CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
+	"CLAUDE_CODE_USE_FOUNDRY", "ANTHROPIC_FOUNDRY_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_EXAMPLE_NEW",
+}
+
+func TestCheckRecordsNothingWhenClaudeSettingsChooseTheLogin(t *testing.T) {
+	for name, body := range map[string]string{
+		"apiKeyHelper":          `{"apiKeyHelper":"/example/helper"}`,
+		"an env login variable": `{"env":{"ANTHROPIC_PROFILE":"example"}}`,
+		"an env directory":      `{"env":{"CLAUDE_CONFIG_DIR":"/example/dir"}}`,
+		"not json":              `{`,
+	} {
+		for _, where := range []string{"user", "project"} {
+			t.Run(name+"/"+where, func(t *testing.T) {
+				w := newWorld(t, true, false)
+				home := t.TempDir()
+				t.Setenv("HOME", home)
+				clearLoginOverrides(t)
+				routeAccountCapturedAt = func() time.Time { return t0.Add(-time.Hour) }
+				t.Cleanup(func() { routeAccountCapturedAt = func() time.Time { return processStart } })
+				t.Setenv("BB_THREAD_ID", w.cfg.Loop.Agent.BB.Thread)
+				t.Setenv("CLAUDECODE", "1")
+				t.Setenv("CLAUDE_CONFIG_DIR", "")
+				dir := filepath.Join(home, ".claude")
+				if where == "project" {
+					project := t.TempDir()
+					t.Chdir(project)
+					dir = filepath.Join(project, ".claude")
+				}
+				if err := os.MkdirAll(dir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(body), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				w.primary(decide.Observation{State: decide.Idle})
+				runTick(t, w, t0)
+				if rec, err := state.LoadRouteAccount(w.dir); rec != nil || err != nil {
+					t.Fatalf("recorded %+v %v", rec, err)
+				}
+			})
 		}
 	}
 }

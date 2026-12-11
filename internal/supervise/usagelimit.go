@@ -48,11 +48,19 @@ func (t *tick) noteRouteAccount(agent config.Agent) {
 	if t.opts.DryRun || agent.BB == nil || agent.BB.Thread == "" || agent.Provider != "claude-code" || os.Getenv("BB_THREAD_ID") != agent.BB.Thread || os.Getenv("CLAUDECODE") != "1" {
 		return
 	}
-	if accounts.LoginOverrideSet(agent.Provider, os.Getenv) != "" {
+	if accounts.LoginSelector(agent.Provider, accounts.EnvironmentNames(os.Environ())) != "" {
 		return
 	}
 	dir := os.Getenv("CLAUDE_CONFIG_DIR")
-	var err error
+	cwd, err := os.Getwd()
+	settingsDir := dir
+	if settingsDir == "" {
+		home, _ := os.UserHomeDir()
+		settingsDir = accounts.ClaudeDefaultDirectory(home)
+	}
+	if err != nil || settingsDir == "" || accounts.ClaudeSettingsSelector(accounts.ClaudeSettingsPaths(settingsDir, accounts.ProjectDirectories(cwd)...)) != "" {
+		return
+	}
 	switch {
 	case dir == "":
 		_, err = state.NoteRouteAccountUnset(t.loop.StateDir, agent.Provider, state.RouteAccountFromSupervisor, routeAccountCapturedAt(), t.now)
