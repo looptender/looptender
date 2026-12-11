@@ -113,10 +113,17 @@ func (t *tick) countLaneProgress(p state.Progress, timeout time.Duration, target
 		return extended, false
 	}
 	t.laneExtensionsOut = state.LaneExtensionsUsed(&next) >= t.loop.Progress.LaneExtensionsAllowed()
-	if _, err := state.MarkLaneHold(t.loop.StateDir, next, t.now, t.opts.DryRun); err != nil {
+	t.laneHoldMark = &next
+	return p, false
+}
+
+func (t *tick) markLaneHold() {
+	if t.laneHoldMark == nil {
+		return
+	}
+	if _, err := state.MarkLaneHold(t.loop.StateDir, *t.laneHoldMark, t.now, t.opts.DryRun); err != nil {
 		t.warn("lane progress could not be recorded: %v", err)
 	}
-	return p, false
 }
 
 func (t *tick) extendForLanes(p state.Progress, lp state.LaneProgress, timeout time.Duration) (state.Progress, bool) {

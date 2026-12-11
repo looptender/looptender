@@ -142,6 +142,8 @@ type procThreadInfo struct {
 	Name        [64]byte
 }
 
+var procInfo = procPIDInfo
+
 func procPIDInfo(pid, flavor int, arg uint64, buf unsafe.Pointer, size uintptr) (int, error) {
 	n, _, e := unix.Syscall6(unix.SYS_PROC_INFO, procInfoCallPIDInfo, uintptr(pid), uintptr(flavor), uintptr(arg), uintptr(buf), size)
 	if e != 0 {
@@ -152,12 +154,15 @@ func procPIDInfo(pid, flavor int, arg uint64, buf unsafe.Pointer, size uintptr) 
 
 func helperParkedAtExec(pid int) (bool, error) {
 	var threads [16]byte
-	n, err := procPIDInfo(pid, procPIDListThreads, 0, unsafe.Pointer(&threads[0]), unsafe.Sizeof(threads))
+	n, err := procInfo(pid, procPIDListThreads, 0, unsafe.Pointer(&threads[0]), unsafe.Sizeof(threads))
 	if err != nil || n != 8 {
 		return false, err
 	}
 	var info procThreadInfo
-	n, err = procPIDInfo(pid, procPIDThreadInfo, binary.NativeEndian.Uint64(threads[:]), unsafe.Pointer(&info), unsafe.Sizeof(info))
+	n, err = procInfo(pid, procPIDThreadInfo, binary.NativeEndian.Uint64(threads[:]), unsafe.Pointer(&info), unsafe.Sizeof(info))
+	if errors.Is(err, unix.ESRCH) {
+		return false, nil
+	}
 	if err != nil || n != int(unsafe.Sizeof(info)) {
 		return false, err
 	}

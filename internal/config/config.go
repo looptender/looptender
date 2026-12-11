@@ -205,6 +205,7 @@ type Progress struct {
 	Repositories        []string     `yaml:"repositories,omitempty"`
 	Lanes               bool         `yaml:"lanes,omitempty"`
 	LaneExtensions      int          `yaml:"lane_extensions,omitempty"`
+	UnreadChecks        int          `yaml:"unread_worktree_checks,omitempty"`
 	StallAfter          Duration     `yaml:"stall_after,omitempty"`
 	MinWakeInterval     Duration     `yaml:"min_wake_interval,omitempty"`
 	MaxNudges           int          `yaml:"max_nudges,omitempty"`
@@ -220,6 +221,13 @@ func (p Progress) LaneExtensionsAllowed() int {
 		return p.LaneExtensions
 	}
 	return decide.DefaultLaneExtensions
+}
+
+func (p Progress) UnreadChecksAllowed() int {
+	if p.UnreadChecks > 0 {
+		return p.UnreadChecks
+	}
+	return decide.DefaultUnreadChecks
 }
 
 func (p Progress) CacheLifetime() time.Duration {
@@ -732,6 +740,9 @@ func (c *Config) Validate() error {
 	}
 	if n := l.Progress.LaneExtensions; n < 0 || n > decide.MaxLaneExtensions {
 		add("progress.lane_extensions must be from 0 (the default, %d) to %d", decide.DefaultLaneExtensions, decide.MaxLaneExtensions)
+	}
+	if n := l.Progress.UnreadChecks; n < 0 || n > decide.MaxUnreadChecks {
+		add("progress.unread_worktree_checks must be from 0 (the default, %d) to %d", decide.DefaultUnreadChecks, decide.MaxUnreadChecks)
 	}
 	if l.Progress.LaneExtensions != 0 && !l.Progress.Lanes {
 		add("progress.lane_extensions requires progress.lanes")
