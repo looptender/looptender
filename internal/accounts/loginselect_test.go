@@ -25,6 +25,17 @@ func TestLoginSelectorFailsClosed(t *testing.T) {
 		{"claude-code", "CLAUDE_CODE_USE_FOUNDRY", true},
 		{"claude-code", "CLAUDE_SECURESTORAGE_CONFIG_DIR", true},
 		{"claude-code", "AWS_BEARER_TOKEN_BEDROCK", true},
+		{"claude-code", "CLAUDE_CODE_CREDENTIALS", true},
+		{"claude-code", "CLAUDE_CODE_ACCOUNT_UUID", true},
+		{"claude-code", "CLAUDE_CODE_SESSION_ACCESS_TOKEN", true},
+		{"claude-code", "CLAUDE_CODE_SKIP_BEDROCK_AUTH", true},
+		{"claude-code", "CLAUDE_SECURE_STORAGE", true},
+		{"claude-code", "CLAUDE_CODE_EXAMPLE_LOGIN_MODE", true},
+		{"claude-code", "CLAUDE_CODE_USE_EXAMPLE", true},
+		{"claude-code", "CLAUDE_EXAMPLE_PROFILE", true},
+		{"claude-code", "CLAUDE_CODE_MESSAGING_TOKEN", false},
+		{"claude-code", "CLAUDE_CODE_ENTRYPOINT", false},
+		{"claude-code", "CLAUDE_CODE_SESSION_ID", false},
 		{"claude-code", "ANTHROPIC_MODEL", false},
 		{"claude-code", "CLAUDE_CONFIG_DIR", false},
 		{"claude-code", "CLAUDE_CODE_MAX_RETRIES", false},
@@ -41,6 +52,9 @@ func TestLoginSelectorFailsClosed(t *testing.T) {
 		if got := LoginSelector(c.provider, []string{c.name}) != ""; got != c.selects {
 			t.Errorf("%s %s: selects=%v, want %v", c.provider, c.name, got, c.selects)
 		}
+	}
+	if !claudeNotLogin["CLAUDE_CODE_MESSAGING_TOKEN"] || len(claudeNotLogin) != 6 {
+		t.Fatalf("exceptions: %v", claudeNotLogin)
 	}
 	if got := EnvironmentNames([]string{"A=1", "B=", "=x", "C"}); len(got) != 1 || got[0] != "A" {
 		t.Fatalf("names: %v", got)
