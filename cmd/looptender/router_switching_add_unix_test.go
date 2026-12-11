@@ -102,7 +102,9 @@ func (s *switchingAddWorld) catalog() accounts.File {
 
 func TestStudioSwitchingAddsTheDefaultLogin(t *testing.T) {
 	s, cli := newSwitchingAddWorld(t)
-	addBody := func(label string) string { return `{"action":"add_default_login","label":` + strconv.Quote(label) + `}` }
+	addBody := func(label string) string {
+		return `{"action":"add_default_login","label":` + strconv.Quote(label) + `}`
+	}
 
 	sw := routerSwitchingSummary(t.Context(), s.h.routerDir, s.h.accountsDir)
 	if sw == nil || !strings.Contains(sw.Text, "is not an account yet") || strings.Contains(sw.Text, "`") {
