@@ -124,8 +124,9 @@ new can be changed through it. Tested with fictional fixtures only.
 **Windows: unverified, so it refuses.** `keepgoing panel`, `panel status` and `panel stop` have never been run on Windows. Until they have, they stop there with a message that says so and points to `keepgoing dock`, which works as before. `keepgoing panel list` starts nothing and works on every platform.
 
 ```sh
-keepgoing panel                  # start the panel if needed, and open it
-keepgoing panel --loop NAME      # open one loop's page (a name, registration ID or key)
+keepgoing panel                  # start the panel if needed, and open Looptender Studio
+keepgoing panel --loop NAME      # open one loop in Studio (a name, registration ID or key)
+keepgoing panel --classic        # open the classic panel page instead
 keepgoing panel --no-open        # print a single-use address and start no browser
 keepgoing panel status           # running or not, since when, the port, the idle limit
 keepgoing panel stop             # stop the panel's background process
@@ -154,8 +155,10 @@ Two panel processes cannot persist. Each removes only the socket and the record 
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--loop NAME` | none | Open that loop's page. A name shared by two loops is refused; pass the registration ID. |
-| `--studio` | off | Open Looptender Studio at `studio/` under the session path instead of the panel page. |
+| `--loop NAME` | none | Open that loop in Studio (`studio/?loop=KEY`), or its classic page with `--classic`. A name shared by two loops is refused; pass the registration ID. |
+| `--account ID` | none | Open that account on the classic panel page, which offers its reviewed sign-in; Studio has no per-account page yet. |
+| `--classic` | off | Open the classic panel page instead of Studio. |
+| `--studio` | on | Open Looptender Studio at `studio/` under the session path. It is the default now; the flag is kept so older callers, such as the menu, keep working. It cannot be combined with `--classic`, `--loop` or `--account`. |
 | `--studio-dir DIR` | none | Serve this directory's Studio files at `studio/` in a panel this command starts, in place of the Studio built into the binary; a running panel keeps its own. Files are read through a root that no path or link can leave; names starting with a dot are not served. Because anything that can write to that directory runs its script in your session, no session on such a panel counts as opened by a person: pause and stop work, resume and other person-only changes are refused. |
 | `--no-open` | off | Print the opening address. It still works once, within 30 seconds. |
 | `--idle 30m` | `30m` | Idle limit for a panel this command starts. A running panel keeps its own. |

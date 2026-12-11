@@ -134,7 +134,7 @@ looptender stop -c /private/example-loop/looptender.yaml
 looptender panel
 ```
 
-`stop` ends the supervised conversation at the next check, `resume` clears a hold, and `panel` opens the local page for every loop. The [setup guide](docs/setup.md) covers scripted setup, accounts, limits and Windows.
+`stop` ends the supervised conversation at the next check, `resume` clears a hold, and `panel` opens Looptender Studio, the local pages for every loop. The [setup guide](docs/setup.md) covers scripted setup, accounts, limits and Windows.
 
 ## Documentation
 
