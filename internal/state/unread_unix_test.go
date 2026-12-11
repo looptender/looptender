@@ -64,3 +64,32 @@ func TestAWorktreeWhoseFSMonitorHangsIsUnreadAndLeavesNoChild(t *testing.T) {
 		}
 	}
 }
+
+func TestAWorktreeBehindAClosedDirectoryIsUnreadAndTheRestAreRead(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a closed directory")
+	}
+	repo, run := gitRepo(t)
+	parent := t.TempDir()
+	closed := filepath.Join(parent, "lane-closed")
+	run(repo, nil, "worktree", "add", "-q", closed)
+	run(repo, nil, "worktree", "add", "-q", filepath.Join(filepath.Dir(repo), "lane-open"))
+	if err := os.Chmod(parent, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(parent, 0o755) })
+	out, err := git(context.Background(), repo, "worktree", "list", "--porcelain")
+	if err != nil || !strings.Contains(out, "prunable") {
+		t.Fatalf("control: git worktree list did not look at the closed worktree: %v\n%s", err, out)
+	}
+	r, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Unread) != 1 || filepath.Base(r.Unread[0].Path) != "lane-closed" || r.Unread[0].Code != GitWorktreeUnreadable {
+		t.Fatalf("unread %+v", r.Unread)
+	}
+	if p, _ := parseFingerprint(r.Fingerprint); len(p.digests) != 2 {
+		t.Fatalf("fingerprint %q, want the main worktree and the open lane", r.Fingerprint)
+	}
+}

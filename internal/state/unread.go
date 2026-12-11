@@ -114,7 +114,7 @@ func NextUnread(previous *UnreadRecord, read []UnreadTree, now time.Time) Unread
 			e.Timeouts++
 			e.LeaveOut = min(1<<min(e.Timeouts-1, 3)-1, maxLeaveOut)
 		default:
-			e.Timeouts, e.LeaveOut = 0, 0
+			e.LeaveOut = 0
 		}
 		next.Worktrees = append(next.Worktrees, e)
 	}

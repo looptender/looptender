@@ -96,7 +96,7 @@ func ReadProgress(ctx context.Context, repositories []string, plan ReadPlan) (Pr
 	var unread []UnreadTree
 	var trees []listedTree
 	for i, repo := range repos {
-		listed, err := listWorktrees(ctx, repo)
+		listed, err := listTrees(ctx, repo)
 		if err != nil {
 			var g *GitProgressError
 			if !errors.As(err, &g) {
@@ -225,17 +225,12 @@ func readTree(ctx context.Context, tree listedTree) treeResult {
 		}
 		return GitTimedOut, true
 	}
-	_, err := statWithin(tctx, tree.path)
-	if code, ok := stopped(err); ok {
-		return treeResult{code: code}
+	code, missing, err := treeProblem(tctx, tree)
+	if c, ok := stopped(err); ok {
+		return treeResult{code: c}
 	}
-	switch {
-	case tree.prunable && tree.place > 1 && errors.Is(err, os.ErrNotExist):
-		return treeResult{missing: true}
-	case tree.prunable:
-		return treeResult{code: GitWorktreePrunablePresent}
-	case err != nil:
-		return treeResult{code: GitWorktreeUnreadable}
+	if missing || code != "" {
+		return treeResult{code: code, missing: missing}
 	}
 	digest, err := readTreeDigest(tctx, tree.path)
 	if err == nil {
@@ -409,24 +404,48 @@ func Worktrees(ctx context.Context, repo string) ([]string, error) {
 	}
 	trees := make([]string, 0, len(listed))
 	for _, t := range listed {
-		_, serr := statWithin(ctx, t.path)
-		switch {
-		case t.prunable && t.place > 1 && errors.Is(serr, os.ErrNotExist):
+		code, missing, serr := treeProblem(ctx, t)
+		if missing {
 			continue
-		case t.prunable && err == nil:
-			err = gitFailure(GitWorktreePrunablePresent, t.place, errors.New("registered worktree is marked prunable but its directory still exists"))
-		case serr != nil && err == nil:
+		}
+		if err == nil && serr != nil {
 			err = gitFailure(GitWorktreeUnreadable, t.place, serr)
+		} else if err == nil && code != "" {
+			err = gitFailure(code, t.place, errors.New("registered worktree cannot be read"))
 		}
 		trees = append(trees, t.path)
 	}
 	return trees, err
 }
 
+func treeProblem(ctx context.Context, tree listedTree) (code string, missing bool, err error) {
+	_, err = statWithin(ctx, tree.path)
+	switch {
+	case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled):
+		return "", false, err
+	case errors.Is(err, os.ErrNotExist) && tree.place > 1 && !tree.locked:
+		return "", true, nil
+	case err != nil:
+		return GitWorktreeUnreadable, false, nil
+	case tree.place == 1:
+		return "", false, nil
+	}
+	_, err = statWithin(ctx, filepath.Join(tree.path, ".git"))
+	switch {
+	case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled):
+		return "", false, err
+	case errors.Is(err, os.ErrNotExist):
+		return GitWorktreePrunablePresent, false, nil
+	case err != nil:
+		return GitWorktreeUnreadable, false, nil
+	}
+	return "", false, nil
+}
+
 type listedTree struct {
 	path                     string
 	place                    int
-	prunable                 bool
+	locked                   bool
 	repository, repositories int
 	key                      string
 }
@@ -435,43 +454,117 @@ func (t listedTree) unread(code string) UnreadTree {
 	return UnreadTree{Key: t.key, Path: t.path, Repository: t.repository, Repositories: t.repositories, Worktree: t.place, Code: code}
 }
 
+var listTrees = listWorktrees
+
 func listWorktrees(ctx context.Context, repo string) ([]listedTree, error) {
-	out, err := git(ctx, repo, "worktree", "list", "--porcelain")
-	if err != nil {
+	common, err := git(ctx, repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil || common == "" {
+		if err == nil {
+			err = errors.New("git reported no common directory")
+		}
 		return nil, gitFailure(GitRepositoryUnreadable, 0, err)
 	}
 	var trees []listedTree
-	for i, entry := range strings.Split(out, "\n\n") {
-		tree := listedTree{place: i + 1}
-		for _, line := range strings.Split(entry, "\n") {
-			switch {
-			case strings.HasPrefix(line, "worktree "):
-				tree.path = strings.TrimPrefix(line, "worktree ")
-			case line == "prunable" || strings.HasPrefix(line, "prunable "):
-				tree.prunable = true
-			}
+	if filepath.Base(common) == ".git" {
+		trees = append(trees, listedTree{path: filepath.Dir(common), place: 1})
+	}
+	admin := filepath.Join(common, "worktrees")
+	entries, err := os.ReadDir(admin)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, gitFailure(GitRepositoryUnreadable, 0, err)
+	}
+	var linked []listedTree
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
 		}
-		if tree.path != "" {
-			trees = append(trees, tree)
+		dir := filepath.Join(admin, entry.Name())
+		b, err := os.ReadFile(filepath.Join(dir, "gitdir"))
+		if err != nil {
+			continue
 		}
+		dotGit := strings.TrimSpace(string(b))
+		if dotGit == "" {
+			continue
+		}
+		if !filepath.IsAbs(dotGit) {
+			dotGit = filepath.Join(dir, dotGit)
+		}
+		_, lockErr := os.Stat(filepath.Join(dir, "locked"))
+		linked = append(linked, listedTree{path: filepath.Dir(filepath.Clean(dotGit)), locked: lockErr == nil})
+	}
+	sort.Slice(linked, func(a, b int) bool { return linked[a].path < linked[b].path })
+	for _, tree := range linked {
+		tree.place = len(trees) + 1
+		if filepath.Base(common) != ".git" {
+			tree.place++
+		}
+		trees = append(trees, tree)
 	}
 	return trees, nil
 }
 
+var osStat = os.Stat
+
+var errStatStuck = fmt.Errorf("an earlier look at this path has not returned: %w", context.DeadlineExceeded)
+
+const maxStuckStats = 16
+
+var stuckStats = struct {
+	sync.Mutex
+	paths map[string]bool
+}{paths: map[string]bool{}}
+
+func StuckStats() int {
+	stuckStats.Lock()
+	defer stuckStats.Unlock()
+	return len(stuckStats.paths)
+}
+
 func statWithin(ctx context.Context, path string) (os.FileInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	stuckStats.Lock()
+	if stuckStats.paths[path] || len(stuckStats.paths) >= maxStuckStats {
+		stuckStats.Unlock()
+		return nil, errStatStuck
+	}
+	stuckStats.Unlock()
 	type result struct {
 		info os.FileInfo
 		err  error
 	}
+	var mu sync.Mutex
+	abandoned := false
 	done := make(chan result, 1)
 	go func() {
-		info, err := os.Stat(path)
+		info, err := osStat(path)
+		mu.Lock()
+		defer mu.Unlock()
+		if abandoned {
+			stuckStats.Lock()
+			delete(stuckStats.paths, path)
+			stuckStats.Unlock()
+			return
+		}
 		done <- result{info, err}
 	}()
 	select {
 	case r := <-done:
 		return r.info, r.err
 	case <-ctx.Done():
+		mu.Lock()
+		defer mu.Unlock()
+		select {
+		case r := <-done:
+			return r.info, r.err
+		default:
+		}
+		abandoned = true
+		stuckStats.Lock()
+		stuckStats.paths[path] = true
+		stuckStats.Unlock()
 		return nil, ctx.Err()
 	}
 }

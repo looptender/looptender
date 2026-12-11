@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -190,9 +192,15 @@ func TestNextUnreadBacksOffATimingOutWorktree(t *testing.T) {
 	if next := NextUnread(r, nil, at.Add(time.Hour)); len(next.Worktrees) != 0 {
 		t.Fatalf("a worktree read again is still unread: %+v", next)
 	}
-	other := NextUnread(r, []UnreadTree{{Key: "k1", Code: GitWorktreeCommandFailed}}, at.Add(time.Hour))
-	if e := other.Worktrees[0]; e.LeaveOut != 0 || e.Timeouts != 0 || e.Checks != 21 {
-		t.Fatalf("another failure kept the backoff: %+v", e)
+	for _, code := range []string{GitReadingUnfinished, GitWorktreeCommandFailed} {
+		cut := NextUnread(r, []UnreadTree{{Key: "k1", Code: code}}, at.Add(time.Hour))
+		if e := cut.Worktrees[0]; e.LeaveOut != 0 || e.Timeouts != r.Worktrees[0].Timeouts || e.Checks != 21 {
+			t.Fatalf("%s: %+v; only a successful read starts the timeouts over", code, e)
+		}
+		again := NextUnread(&cut, []UnreadTree{{Key: "k1", Code: GitTimedOut}}, at.Add(2*time.Hour))
+		if e := again.Worktrees[0]; e.LeaveOut != maxLeaveOut {
+			t.Fatalf("%s then a timeout: %+v, want the longest backoff", code, e)
+		}
 	}
 }
 
@@ -238,7 +246,7 @@ func TestHangingWorktreesBackOffAndNoWorktreeIsStarvedByTheBudget(t *testing.T) 
 	read, timedOut, backedOff := map[string]int{}, map[string]bool{}, map[string]bool{}
 	var rec *UnreadRecord
 	at := time.Date(2026, 12, 11, 8, 0, 0, 0, time.UTC)
-	for check := 0; check < 6; check++ {
+	for check := 0; check < 10; check++ {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		r, err := ReadProgress(ctx, []string{repo}, rec.Plan())
 		cancel()
@@ -272,7 +280,7 @@ func TestHangingWorktreesBackOffAndNoWorktreeIsStarvedByTheBudget(t *testing.T) 
 	}
 	for _, tree := range []string{"lane-4", "lane-5"} {
 		if read[tree] == 0 {
-			t.Errorf("%s was never read in six checks: read %v", tree, read)
+			t.Errorf("%s was never read in ten checks: read %v", tree, read)
 		}
 	}
 	if read[filepath.Base(repo)] == 0 {
@@ -283,7 +291,208 @@ func TestHangingWorktreesBackOffAndNoWorktreeIsStarvedByTheBudget(t *testing.T) 
 			t.Errorf("%s never counted its own timeout, so backoff never started: timed out %v", tree, timedOut)
 		}
 	}
-	if len(backedOff) == 0 {
-		t.Errorf("no hanging worktree was backed off: %v", backedOff)
+	for tree := range hanging {
+		if !backedOff[tree] {
+			t.Errorf("%s was never backed off: backed off %v", tree, backedOff)
+		}
+	}
+}
+
+func swapStat(t *testing.T, stat func(string) (os.FileInfo, error)) {
+	t.Helper()
+	old := osStat
+	osStat = stat
+	t.Cleanup(func() { osStat = old })
+}
+
+func waitNoStuckStats(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for StuckStats() != 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d stuck stats were never released", StuckStats())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestBackoffEscalatesWhenTheBudgetIsTight(t *testing.T) {
+	root := t.TempDir()
+	var listed []listedTree
+	hanging := map[string]bool{}
+	for i := 0; i < 130; i++ {
+		dir := filepath.Join(root, fmt.Sprintf("lane-%03d", i))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, ".git"), []byte("gitdir: /example/admin\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		listed = append(listed, listedTree{path: dir, place: i + 1})
+		if i%21 == 7 {
+			hanging[dir] = true
+		}
+	}
+	if len(hanging) != 6 {
+		t.Fatalf("%d hanging", len(hanging))
+	}
+	old := listTrees
+	listTrees = func(context.Context, string) ([]listedTree, error) { return append([]listedTree{}, listed...), nil }
+	t.Cleanup(func() { listTrees = old })
+	swapTreeTimeout(t, 150*time.Millisecond)
+	swapTreeDigest(t, 4, func(ctx context.Context, tree string) (string, error) {
+		if hanging[tree] {
+			<-ctx.Done()
+			return "", fmt.Errorf("git status: %w", ctx.Err())
+		}
+		time.Sleep(4 * time.Millisecond)
+		return "100.c.aa", nil
+	})
+	budget := 300 * time.Millisecond
+	longest := map[string]int{}
+	var took []time.Duration
+	var rec *UnreadRecord
+	at := time.Date(2026, 12, 11, 8, 0, 0, 0, time.UTC)
+	for check := 0; check < 60; check++ {
+		ctx, cancel := context.WithTimeout(context.Background(), budget)
+		started := time.Now()
+		r, err := ReadProgress(ctx, []string{root}, rec.Plan())
+		took = append(took, time.Since(started))
+		cancel()
+		if err != nil {
+			t.Fatalf("check %d: %v", check, err)
+		}
+		next := NextUnread(rec, r.Unread, at.Add(time.Duration(check)*5*time.Minute))
+		next.StartAt = r.NextStart
+		rec = &next
+		for _, e := range rec.Worktrees {
+			if hanging[e.Path] {
+				longest[e.Path] = max(longest[e.Path], e.LeaveOut)
+			}
+		}
+	}
+	for tree := range hanging {
+		if longest[tree] != maxLeaveOut {
+			t.Errorf("%s: longest backoff %d checks, want %d", filepath.Base(tree), longest[tree], maxLeaveOut)
+		}
+	}
+	mean := func(d []time.Duration) time.Duration {
+		var sum time.Duration
+		for _, x := range d {
+			sum += x
+		}
+		return sum / time.Duration(len(d))
+	}
+	if first := mean(took[:3]); first < budget*9/10 {
+		t.Fatalf("control: the first checks took %v, so the budget was never tight", first)
+	}
+	if last := mean(took[40:]); last > budget*3/4 {
+		t.Fatalf("once backed off, checks still took %v of a %v budget", last, budget)
+	}
+}
+
+func TestAStuckStatIsNotStartedAgainAndTheirNumberIsCapped(t *testing.T) {
+	release := make(chan struct{})
+	var mu sync.Mutex
+	calls := map[string]int{}
+	swapStat(t, func(path string) (os.FileInfo, error) {
+		mu.Lock()
+		calls[path]++
+		mu.Unlock()
+		<-release
+		return nil, os.ErrNotExist
+	})
+	t.Cleanup(func() {
+		close(release)
+		waitNoStuckStats(t)
+	})
+	look := func(path string) error {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		defer cancel()
+		_, err := statWithin(ctx, path)
+		return err
+	}
+	for i := 0; i < 3; i++ {
+		if err := look("/example/hung/lane-1"); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("look %d: %v", i, err)
+		}
+	}
+	if calls["/example/hung/lane-1"] != 1 {
+		t.Fatalf("a stuck path was looked at %d times", calls["/example/hung/lane-1"])
+	}
+	for i := 0; i < 2*maxStuckStats; i++ {
+		if err := look(fmt.Sprintf("/example/hung/lane-%d", i+2)); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal(err)
+		}
+	}
+	mu.Lock()
+	started := len(calls)
+	mu.Unlock()
+	if started != maxStuckStats || StuckStats() != maxStuckStats {
+		t.Fatalf("%d stats started, %d stuck; want the cap of %d", started, StuckStats(), maxStuckStats)
+	}
+}
+
+func TestAHungLinkedWorktreeDoesNotStopTheListing(t *testing.T) {
+	repo := worktreesRepo(t, 3)
+	trees, err := Worktrees(context.Background(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hung := ""
+	for _, tree := range trees {
+		if filepath.Base(tree) == "lane-1" {
+			hung = tree
+		}
+	}
+	release := make(chan struct{})
+	swapStat(t, func(path string) (os.FileInfo, error) {
+		if strings.HasPrefix(path, hung) {
+			<-release
+		}
+		return os.Stat(path)
+	})
+	t.Cleanup(func() {
+		close(release)
+		waitNoStuckStats(t)
+	})
+	swapTreeTimeout(t, 300*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	r, err := ReadProgress(ctx, []string{repo}, ReadPlan{})
+	if err != nil {
+		t.Fatalf("a hung linked worktree failed the listing: %v", err)
+	}
+	if len(r.Unread) != 1 || r.Unread[0].Path != hung || r.Unread[0].Code != GitTimedOut || r.Unread[0].Worktree != placeIn(t, repo, hung) {
+		t.Fatalf("unread %+v", r.Unread)
+	}
+	if p, _ := parseFingerprint(r.Fingerprint); len(p.digests) != 3 {
+		t.Fatalf("fingerprint %q, want the other three worktrees", r.Fingerprint)
+	}
+}
+
+func TestTheListingFollowsGitWithoutLookingAtTheWorktrees(t *testing.T) {
+	repo := worktreesRepo(t, 4)
+	out, err := git(context.Background(), repo, "worktree", "list", "--porcelain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for _, entry := range strings.Split(out, "\n\n") {
+		want = append(want, strings.TrimPrefix(strings.SplitN(entry, "\n", 2)[0], "worktree "))
+	}
+	listed, err := listWorktrees(context.Background(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, tree := range listed {
+		got = append(got, filepath.ToSlash(tree.path))
+		if tree.place != len(got) {
+			t.Fatalf("%s at place %d, want %d", tree.path, tree.place, len(got))
+		}
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("listed %v, git lists %v", got, want)
 	}
 }
