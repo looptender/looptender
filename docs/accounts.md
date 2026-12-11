@@ -1002,7 +1002,17 @@ link, owned by the user, must hash to the build's hash, and must pass the
 signature check, before it runs. A copy whose hash does not match is removed and
 that read is refused with `unverified_cli`; the next read makes a fresh copy.
 Trust is never written to disk: a new process checks the signature of a kept copy
-once before using it. Copies unused for a day are removed when another build is
+once before using it.
+
+macOS cannot start a program from an open file, so the copy is started by its path.
+The copy's identity (including its change time, which a rename or a rename back also
+changes) is checked again immediately before and immediately after it starts; if
+either differs, the started process is stopped before it is sent anything and the read
+is refused. The private directory's time is updated only after the read ends. What
+this cannot exclude: another process running as the same user can swap a file in for
+the instant of the start. That program then runs briefly as the user, receives no
+request, and its output is never used. A process running as the user could run that
+program anyway, so this guards the reading, not the account. Copies unused for a day are removed when another build is
 copied.
 
 Measured on an Apple silicon Mac on 2026-12-11 (Claude Code 2.1.341, a 314 MB

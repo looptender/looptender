@@ -66,11 +66,12 @@ func accountClaudeQuotaRead(ctx context.Context, cli string, env []string, workd
 	if !accountClaudeQuotaEnvironment(env) {
 		return nil, errors.New("isolation_unavailable")
 	}
-	image, err := accountClaudeImages.verified(ctx, accounts.ProgramPath(accounts.Entry{Provider: "claude-code", CLI: cli}))
+	image, unchanged, used, err := accountClaudeImages.verified(ctx, accounts.ProgramPath(accounts.Entry{Provider: "claude-code", CLI: cli}))
 	if err != nil {
 		return nil, err
 	}
-	return accountClaudeQuotaProcess(ctx, image, env, workdir)
+	defer used()
+	return accountClaudeQuotaProcessChecked(ctx, image, env, workdir, unchanged)
 }
 
 func accountClaudeQuotaEnvironment(env []string) bool {
@@ -236,6 +237,10 @@ func accountClaudeQuotaCopy(ctx context.Context, f io.Reader, parent, prefix str
 }
 
 func accountClaudeQuotaProcess(ctx context.Context, cli string, env []string, workdir string) (raw []byte, resultErr error) {
+	return accountClaudeQuotaProcessChecked(ctx, cli, env, workdir, nil)
+}
+
+func accountClaudeQuotaProcessChecked(ctx context.Context, cli string, env []string, workdir string, unchanged func() error) (raw []byte, resultErr error) {
 	defer func() {
 		if ctx.Err() != nil {
 			raw, resultErr = nil, ctx.Err()
@@ -253,10 +258,20 @@ func accountClaudeQuotaProcess(ctx context.Context, cli string, env []string, wo
 	if err != nil {
 		return nil, err
 	}
+	if unchanged != nil {
+		if err := unchanged(); err != nil {
+			return nil, err
+		}
+	}
 	if err = cmd.Start(); err != nil {
 		return nil, err
 	}
 	defer func() { cmd.Process.Kill(); out.Close(); cmd.Wait() }()
+	if unchanged != nil {
+		if err := unchanged(); err != nil {
+			return nil, err
+		}
+	}
 	done := make(chan struct{})
 	defer close(done)
 	go func() {

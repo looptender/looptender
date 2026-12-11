@@ -51,7 +51,33 @@ type accountClaudeImageCache struct {
 
 var accountClaudeImages = &accountClaudeImageCache{}
 
-func (c *accountClaudeImageCache) verified(ctx context.Context, path string) (string, error) {
+func (c *accountClaudeImageCache) verified(ctx context.Context, path string) (string, func() error, func(), error) {
+	image, err := c.admitted(ctx, path)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	dir := filepath.Dir(image)
+	c.mu.Lock()
+	want := c.images[image]
+	c.mu.Unlock()
+	unchanged := func() error {
+		var st unix.Stat_t
+		if accountClaudePrivateDir(dir) != nil || unix.Lstat(image, &st) != nil || accountClaudeFileIDOf(&st) != want {
+			c.mu.Lock()
+			delete(c.images, image)
+			c.mu.Unlock()
+			return errors.New("unverified_cli")
+		}
+		return nil
+	}
+	used := func() {
+		now := time.Now()
+		_ = os.Chtimes(dir, now, now)
+	}
+	return image, unchanged, used, nil
+}
+
+func (c *accountClaudeImageCache) admitted(ctx context.Context, path string) (string, error) {
 	unverified := errors.New("unverified_cli")
 	if err := ctx.Err(); err != nil {
 		return "", err
@@ -87,8 +113,6 @@ func (c *accountClaudeImageCache) verified(ctx context.Context, path string) (st
 	dir := filepath.Join(root, known.digest)
 	image := filepath.Join(dir, "claude")
 	if c.current(dir, image) {
-		now := time.Now()
-		_ = os.Chtimes(dir, now, now)
 		return image, nil
 	}
 	delete(c.images, image)

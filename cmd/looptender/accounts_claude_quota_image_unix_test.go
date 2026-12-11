@@ -34,7 +34,7 @@ func claudeImageFixture(t *testing.T) (source string, checks *[]string) {
 func TestClaudeReadKeepsOneVerifiedCopy(t *testing.T) {
 	source, checks := claudeImageFixture(t)
 	ctx := context.Background()
-	first, err := accountClaudeImages.verified(ctx, source)
+	first, err := accountClaudeImages.admitted(ctx, source)
 	if err != nil || len(*checks) != 1 || (*checks)[0] != first {
 		t.Fatalf("first read: %q %v %q", first, err, *checks)
 	}
@@ -51,18 +51,18 @@ func TestClaudeReadKeepsOneVerifiedCopy(t *testing.T) {
 		}
 	}
 	before, _ := os.Stat(first)
-	again, err := accountClaudeImages.verified(ctx, source)
+	again, err := accountClaudeImages.admitted(ctx, source)
 	if err != nil || again != first || len(*checks) != 1 {
 		t.Fatalf("unchanged program verified again: %q %v %d", again, err, len(*checks))
 	}
 	accountClaudeImages = &accountClaudeImageCache{}
-	other, err := accountClaudeImages.verified(ctx, source)
+	other, err := accountClaudeImages.admitted(ctx, source)
 	after, _ := os.Stat(first)
 	if err != nil || other != first || len(*checks) != 2 || !os.SameFile(before, after) {
 		t.Fatalf("another process must verify the kept copy itself, without copying it again: %q %v %d", other, err, len(*checks))
 	}
 	testexec.Script(t, source, "#!/bin/sh\nprintf second\n")
-	updated, err := accountClaudeImages.verified(ctx, source)
+	updated, err := accountClaudeImages.admitted(ctx, source)
 	if err != nil || updated == first || len(*checks) != 3 {
 		t.Fatalf("an updated program was not verified: %q %v %d", updated, err, len(*checks))
 	}
@@ -71,7 +71,7 @@ func TestClaudeReadKeepsOneVerifiedCopy(t *testing.T) {
 func TestClaudeReadRefusesAChangedCopy(t *testing.T) {
 	source, checks := claudeImageFixture(t)
 	ctx := context.Background()
-	image, err := accountClaudeImages.verified(ctx, source)
+	image, err := accountClaudeImages.admitted(ctx, source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestClaudeReadRefusesAChangedCopy(t *testing.T) {
 	if err := os.Chmod(image, 0500); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := accountClaudeImages.verified(ctx, source); err == nil || err.Error() != "unverified_cli" || got != "" {
+	if got, err := accountClaudeImages.admitted(ctx, source); err == nil || err.Error() != "unverified_cli" || got != "" {
 		t.Fatalf("a changed copy was admitted: %q %v", got, err)
 	}
 	if _, err := os.Stat(filepath.Dir(image)); !errors.Is(err, os.ErrNotExist) {
@@ -93,7 +93,7 @@ func TestClaudeReadRefusesAChangedCopy(t *testing.T) {
 	if len(*checks) != 1 {
 		t.Fatalf("a changed copy reached the signature check: %d", len(*checks))
 	}
-	again, err := accountClaudeImages.verified(ctx, source)
+	again, err := accountClaudeImages.admitted(ctx, source)
 	if err != nil || again != image || len(*checks) != 2 {
 		t.Fatalf("a fresh copy was not made and verified: %q %v %d", again, err, len(*checks))
 	}
@@ -111,7 +111,7 @@ func TestClaudeReadNeverKeepsAnUnsignedCopy(t *testing.T) {
 		return errors.New("unverified_cli")
 	}
 	for i := 0; i < 2; i++ {
-		if got, err := accountClaudeImages.verified(context.Background(), source); err == nil || got != "" {
+		if got, err := accountClaudeImages.admitted(context.Background(), source); err == nil || got != "" {
 			t.Fatalf("an unsigned program was admitted: %q", got)
 		}
 	}
@@ -129,7 +129,7 @@ func TestClaudeReadRefusesAnUnsafeDirectory(t *testing.T) {
 	if err := os.Mkdir(accountClaudeImageRoot(), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := accountClaudeImages.verified(context.Background(), source); err == nil || got != "" || len(*checks) != 0 {
+	if got, err := accountClaudeImages.admitted(context.Background(), source); err == nil || got != "" || len(*checks) != 0 {
 		t.Fatalf("a shared directory was used: %q %v", got, err)
 	}
 	if err := os.Remove(accountClaudeImageRoot()); err != nil {
@@ -139,7 +139,7 @@ func TestClaudeReadRefusesAnUnsafeDirectory(t *testing.T) {
 	if err := os.Symlink(elsewhere, accountClaudeImageRoot()); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := accountClaudeImages.verified(context.Background(), source); err == nil || got != "" {
+	if got, err := accountClaudeImages.admitted(context.Background(), source); err == nil || got != "" {
 		t.Fatalf("a linked directory was used: %q %v", got, err)
 	}
 	link := filepath.Join(t.TempDir(), "claude-link")
@@ -149,7 +149,7 @@ func TestClaudeReadRefusesAnUnsafeDirectory(t *testing.T) {
 	if err := os.Remove(accountClaudeImageRoot()); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := accountClaudeImages.verified(context.Background(), link); err == nil || got != "" {
+	if got, err := accountClaudeImages.admitted(context.Background(), link); err == nil || got != "" {
 		t.Fatalf("a final symlink was followed: %q %v", got, err)
 	}
 }
@@ -172,7 +172,7 @@ func TestClaudeReadPrunesUnusedCopies(t *testing.T) {
 			}
 		}
 	}
-	if _, err := accountClaudeImages.verified(context.Background(), source); err != nil {
+	if _, err := accountClaudeImages.admitted(context.Background(), source); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := os.ReadDir(root)
@@ -185,5 +185,50 @@ func TestClaudeReadPrunesUnusedCopies(t *testing.T) {
 	}
 	if len(names) != 2 || !strings.Contains(strings.Join(names, " "), "recent-build") {
 		t.Fatalf("kept %v", names)
+	}
+}
+
+func TestClaudeReadRefusesACopySwappedBeforeOrAfterLaunch(t *testing.T) {
+	source, checks := claudeImageFixture(t)
+	ctx := context.Background()
+	image, unchanged, used, err := accountClaudeImages.verified(ctx, source)
+	if err != nil || unchanged() != nil {
+		t.Fatalf("verified copy: %v", err)
+	}
+	used()
+	other := filepath.Join(filepath.Dir(image), "other")
+	if err := os.WriteFile(other, []byte("#!/bin/sh\nprintf first\n"), 0500); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(other, image); err != nil {
+		t.Fatal(err)
+	}
+	if err := unchanged(); err == nil || err.Error() != "unverified_cli" {
+		t.Fatalf("a copy replaced after the check was accepted: %v", err)
+	}
+	if _, _, _, err := accountClaudeImages.verified(ctx, source); err == nil || len(*checks) != 1 {
+		t.Fatalf("a replaced copy was trusted: %v %d", err, len(*checks))
+	}
+	if _, _, _, err := accountClaudeImages.verified(ctx, source); err != nil || len(*checks) != 2 {
+		t.Fatalf("a fresh copy was not made and checked: %v %d", err, len(*checks))
+	}
+
+	dir := t.TempDir()
+	log := filepath.Join(dir, "received")
+	script := filepath.Join(dir, "claude-fixture")
+	testexec.Script(t, script, "#!/bin/sh\nwhile IFS= read -r line; do printf '%s\\n' \"$line\" >> '"+log+"'; done\n")
+	calls := 0
+	raw, err := accountClaudeQuotaProcessChecked(ctx, script, nil, dir, func() error {
+		calls++
+		if calls == 2 {
+			return errors.New("unverified_cli")
+		}
+		return nil
+	})
+	if raw != nil || err == nil || err.Error() != "unverified_cli" || calls != 2 {
+		t.Fatalf("a launch whose program changed was used: %q %v %d", raw, err, calls)
+	}
+	if got, _ := os.ReadFile(log); len(got) != 0 {
+		t.Fatalf("the launched program received a request: %q", got)
 	}
 }

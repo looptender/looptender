@@ -11,6 +11,6 @@ type accountClaudeImageCache struct{}
 
 var accountClaudeImages = &accountClaudeImageCache{}
 
-func (*accountClaudeImageCache) verified(context.Context, string) (string, error) {
-	return "", errors.New("unverified_cli")
+func (*accountClaudeImageCache) verified(context.Context, string) (string, func() error, func(), error) {
+	return "", nil, nil, errors.New("unverified_cli")
 }
