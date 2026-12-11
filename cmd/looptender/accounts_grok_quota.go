@@ -19,10 +19,7 @@ import (
 
 var accountGrokQuotaArgs = []string{"usage", "--json"}
 
-const grokShellRouteText = "can't show your plan's usage here yet"
-
 var (
-	errGrokShellRoute    = errors.New("shell_route")
 	errGrokProgramAbsent = errors.New("grok_missing")
 	grokVersionPattern   = regexp.MustCompile(`^grok [0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}(?: \([0-9A-Za-z.,: -]{1,80}\))?(?: \[[a-z]{1,16}\])?$`)
 	grokResetPattern     = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})$`)
@@ -86,12 +83,9 @@ func accountGrokQuotaRead(ctx context.Context, cli string, env []string, workdir
 	if !grokVersionPattern.MatchString(strings.TrimSpace(string(version))) {
 		return nil, errAntigravityUnverifiedCLI
 	}
-	stdout, stderr, err := runBoundedGrokCmd(ctx, cli, accountGrokQuotaArgs, env, workdir)
+	stdout, _, err := runBoundedGrokCmd(ctx, cli, accountGrokQuotaArgs, env, workdir)
 	if errors.Is(err, errAntigravityQuotaOutputLimit) || ctx.Err() != nil {
 		return nil, err
-	}
-	if bytes.Contains(stdout, []byte(grokShellRouteText)) || bytes.Contains(stderr, []byte(grokShellRouteText)) {
-		return nil, errGrokShellRoute
 	}
 	if err != nil {
 		return nil, err
@@ -106,14 +100,10 @@ func accountGrokQuotaParse(raw []byte, err error) (*accounts.QuotaDetails, strin
 			return nil, "cancelled"
 		case errors.Is(err, context.DeadlineExceeded):
 			return nil, "timeout"
-		case errors.Is(err, errGrokShellRoute):
-			return nil, "shell_route"
 		case errors.Is(err, errAntigravityQuotaOutputLimit):
 			return nil, "schema_unavailable"
 		case errors.Is(err, errAntigravityUnverifiedCLI), errors.Is(err, errGrokProgramAbsent):
 			return nil, "unverified_cli"
-		case errors.As(err, new(*exec.ExitError)):
-			return nil, "quota_unavailable"
 		default:
 			return nil, "status_unavailable"
 		}
