@@ -334,3 +334,41 @@ func TestPluginScanDoesNotKeepACancelledScan(t *testing.T) {
 		t.Fatal("a cancelled scan was kept")
 	}
 }
+
+func TestPluginScanSkipsLinksUnderNodeModulesBin(t *testing.T) {
+	root := t.TempDir()
+	elsewhere := t.TempDir()
+	if err := os.WriteFile(filepath.Join(elsewhere, "cli.js"), []byte("bb.providers.experimental_contributeEnv('codex', f)"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"node_modules/.bin", "node_modules/example-tool/node_modules/.bin", "lib/.bin", "node_modules/example-tool/bin"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "server.js"), []byte("export default {}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := func(rel string) {
+		t.Helper()
+		if err := os.Symlink(filepath.Join(elsewhere, "cli.js"), filepath.Join(root, rel)); err != nil {
+			t.Skipf("links unavailable: %v", err)
+		}
+	}
+	link("node_modules/.bin/example-tool")
+	link("node_modules/example-tool/node_modules/.bin/example-inner")
+	found, err := pluginContributesEnv(context.Background(), os.DirFS(root))
+	if err != nil || found {
+		t.Fatalf("links under node_modules/.bin were not skipped: found=%v err=%v", found, err)
+	}
+	for _, rel := range []string{"lib/.bin/example-tool", "node_modules/example-tool/bin/example-tool"} {
+		link(rel)
+		found, err := pluginContributesEnv(context.Background(), os.DirFS(root))
+		if err == nil || found {
+			t.Fatalf("a link at %s was read as contributing nothing: found=%v err=%v", rel, found, err)
+		}
+		if err := os.Remove(filepath.Join(root, rel)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

@@ -608,7 +608,10 @@ says what it shows, with how old it is:
   from its manifest, so looptender reads each enabled plugin's JavaScript and
   TypeScript files for that call, leaving out type declarations (`.d.ts`), `.git` and
   the plugin SDK (any `node_modules/@get-bb` folder, so a plugin that kept its own code
-  there would not be found); a linked file or folder in a plugin counts as unreadable.
+  there would not be found). A link directly inside a `node_modules/.bin` folder (a
+  package's command shim, such as `tsc` or `esbuild`) is skipped: not followed, not
+  read and not a failure. Any other linked file or folder in a plugin counts as
+  unreadable.
   A plugin with more than 5,000 such files, a file over 16 MB or more than 256 MB of them
   in all reads as unknown. Each plugin's folder is read at most once every ten minutes,
   and the result is reused in between, whether it found the call, found nothing, or could

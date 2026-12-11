@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	pathpkg "path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -265,6 +266,11 @@ func (p *DefaultLoginProbe) pluginsContributeNothing(ctx context.Context) error 
 	return nil
 }
 
+func pluginBinLink(path string) bool {
+	dir := pathpkg.Dir(path)
+	return pathpkg.Base(dir) == ".bin" && pathpkg.Base(pathpkg.Dir(dir)) == "node_modules"
+}
+
 func pluginContributesEnv(ctx context.Context, fsys fs.FS) (bool, error) {
 	files, total, found := 0, int64(0), false
 	err := fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, err error) error {
@@ -275,6 +281,9 @@ func pluginContributesEnv(ctx context.Context, fsys fs.FS) (bool, error) {
 			return ctx.Err()
 		}
 		if d.Type()&fs.ModeSymlink != 0 {
+			if pluginBinLink(path) {
+				return nil
+			}
 			return fmt.Errorf("%s is a link, which is not followed", path)
 		}
 		if d.IsDir() {
