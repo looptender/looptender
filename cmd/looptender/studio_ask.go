@@ -76,8 +76,16 @@ func newStudioAsk(api *studioAPI, accountsDir, panelDir string, now func() time.
 	return a
 }
 
+func (a *studioAsk) catalog() (accounts.File, error) {
+	dir, err := accountsDirectory(a.accountsDir)
+	if err != nil {
+		return accounts.File{}, err
+	}
+	return accounts.Load(dir)
+}
+
 func (a *studioAsk) account(id string) (ask.Account, error) {
-	f, err := accounts.Load(a.accountsDir)
+	f, err := a.catalog()
 	if err != nil {
 		return ask.Account{}, err
 	}
@@ -179,8 +187,12 @@ func (a *studioAsk) serveSettings(w http.ResponseWriter, r *http.Request, h *pan
 		studioAskError(w, http.StatusConflict, err.Error())
 		return
 	}
+	f, err := a.catalog()
+	if err != nil {
+		studioAskError(w, http.StatusInternalServerError, "the accounts list could not be read, so Ask cannot offer an account; check Accounts")
+		return
+	}
 	out := studioAskSettings{Config: cfg, Choices: []studioAskChoice{}, Status: a.svc.Status()}
-	f, _ := accounts.Load(a.accountsDir)
 	weekly := map[string]*float64{}
 	if body, err := h.studio.snapshot(r.Context()); err == nil {
 		weekly = studioWeeklyRoom(body)

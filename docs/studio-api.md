@@ -1146,7 +1146,7 @@ refused.
 | Path | What |
 | --- | --- |
 | `GET api/v2/ask` | status: `state`, `route`, `today`, `perDay`, `resetsAt`, questions per account today, whether history is kept |
-| `GET api/v2/ask/settings` | the config (routes, caps, retention), the accounts Ask can answer on with their models and weekly room, and a suggested route |
+| `GET api/v2/ask/settings` | the config (routes, caps, retention), every catalog account with whether Ask can answer on it, its models and weekly room, and a suggested route; `500` with an `error` when the accounts list cannot be read |
 | `POST api/v2/ask/settings` | `{"config": {...}}`; a person changes routes, caps or retention |
 | `POST api/v2/ask` | `{"question": "...", "conversation": "<id>"}` asks; `{"conversation": "<id>", "larger": "<exchange id>"}` reruns an answer on the next route. Returns `202` with `conversation` and `exchange` ids; `409` when Ask is off, `429` when it is answering or at its daily cap |
 | `GET api/v2/ask/<conversation>` | the conversation as stored |
