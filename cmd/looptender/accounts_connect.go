@@ -513,6 +513,8 @@ func accountsDisconnect(e env, dir, id, label string, force, asJSON bool, uses f
 		fmt.Fprintln(e.stdout, "It was this computer's own login for that provider, which other sessions use. It is still signed in, and no sign-out command is shown: signing it out would sign those sessions out too.")
 	case signOut != "":
 		fmt.Fprintf(e.stdout, "Its login was not signed out and its directory was not removed. To sign it out yourself:\n  %s\n", signOut)
+	case removed.Directory != "":
+		fmt.Fprintf(e.stdout, "Its login was not signed out and its directory was not removed: it is still signed in under %s=%s. looptender knows no sign-out command for it; use the provider's own tool.\n", accountDirectoryVariable(removed.Provider), shellQuote(removed.Directory))
 	}
 	if force {
 		fmt.Fprintln(e.stdout, "A loop that names this account still names it; `looptender doctor` reports such a route.")
@@ -537,8 +539,11 @@ func accountSignOutCommand(e accounts.Entry) string {
 }
 
 func accountDirectoryVariable(provider string) string {
-	if provider == "codex" {
+	switch provider {
+	case "codex":
 		return "CODEX_HOME"
+	case "cursor":
+		return "GROK_HOME"
 	}
 	return "CLAUDE_CONFIG_DIR"
 }

@@ -146,7 +146,7 @@ func TestFallbacksAddWizardMatchesFlags(t *testing.T) {
 	if a, b := normalize(flags), normalize(wizard); a != b {
 		t.Fatalf("wizard and flags differ:\n%s\n---\n%s", a, b)
 	}
-	for _, want := range []string{"looked up only; nothing was run", "cannot be a fallback yet", "Step 1 of 4: Provider", "Step 4 of 4: Handoff", "turned ON by this change", "Write this fallback?"} {
+	for _, want := range []string{"looked up only; nothing was run", "can be a fallback through ACP, written by hand", "Step 1 of 4: Provider", "Step 4 of 4: Handoff", "turned ON by this change", "Write this fallback?"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("wizard output missing %q", want)
 		}
@@ -308,7 +308,7 @@ func TestFallbacksAddRefusesUnsupportedCombinations(t *testing.T) {
 		args []string
 		want string
 	}{
-		"cursor":             {[]string{"--agent", "cursor"}, "Grok Build (formerly Cursor) cannot be a fallback yet"},
+		"cursor":             {[]string{"--agent", "cursor"}, "Guided add does not write Grok Build (formerly Cursor) candidates yet"},
 		"process":            {[]string{"--agent", "process"}, "claude, codex and bb only"},
 		"unknown agent":      {[]string{"--agent", "example"}, "Unknown agent"},
 		"primary group":      {with("--group", "codex"), "is the primary's"},
@@ -360,7 +360,7 @@ func TestFallbacksAddRefusesUnsupportedCombinations(t *testing.T) {
 		c.cfg, c.fallbacks = filepath.Join(c.destination, config.FileName), filepath.Join(c.destination, "fallbacks.yaml")
 		was := c.files(t)
 		code, _, errOut := c.add(t, "", "--non-interactive", "--agent", "codex")
-		if code != exitUsage || !strings.Contains(errOut, "Grok Build (formerly Cursor) primary supports standalone loops only") || c.files(t) != was {
+		if code != exitUsage || !strings.Contains(errOut, "takes fallbacks only with cursor.transport: acp") || c.files(t) != was {
 			t.Fatalf("%d %s", code, errOut)
 		}
 	})
@@ -684,7 +684,7 @@ func TestFallbacksAddWizardRepromptsInsteadOfStopping(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("%d %s\n%s", code, stderr, out)
 	}
-	for _, want := range []string{"! Grok Build (formerly Cursor) cannot be a fallback yet", "! Guided add supports", "! Account directory: not an existing directory", "is the primary's", "already used by fallback", "! Quota group labels", "Quota group [codex-b]", "! The model must be", "! The probe model must be", "! The position must be a number between 1 and 2.", "! Please answer yes or no."} {
+	for _, want := range []string{"! Guided add does not write Grok Build (formerly Cursor) candidates yet", "! Guided add supports", "! Account directory: not an existing directory", "is the primary's", "already used by fallback", "! Quota group labels", "Quota group [codex-b]", "! The model must be", "! The probe model must be", "! The position must be a number between 1 and 2.", "! Please answer yes or no."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("wizard output missing %q", want)
 		}

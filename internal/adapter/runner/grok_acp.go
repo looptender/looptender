@@ -30,6 +30,8 @@ const (
 type GrokACPSettings struct {
 	Model        string
 	Authenticate bool
+	Latch        func() error
+	Release      func() error
 }
 
 type GrokACPOutcome struct {
@@ -333,6 +335,10 @@ func ExchangeGrokACP(ctx context.Context, r io.Reader, w io.Writer, saved, cwd, 
 		}
 		switch {
 		case g.auth == "pending":
+			if want.Latch == nil || want.Latch() != nil {
+				g.out.SignInNeeded = true
+				return fail("checkpoint")
+			}
 			frame, err := g.Authenticate()
 			if err != nil {
 				return fail("protocol")
@@ -349,6 +355,10 @@ func ExchangeGrokACP(ctx context.Context, r io.Reader, w io.Writer, saved, cwd, 
 				return fail(stage)
 			}
 		case g.inner.phase == "ready":
+			if g.auth == "done" && want.Release != nil {
+				_ = want.Release()
+				g.auth = "released"
+			}
 			frame, err := g.inner.Prompt(prompt)
 			if err != nil {
 				return fail("configuration")
@@ -450,7 +460,7 @@ func (a *Antigravity) classifyGrok(v antigravityView, failed decide.Observation)
 	return failed
 }
 
-func GrokStoredLogin(env map[string]string) bool {
+func grokHome(env map[string]string) string {
 	home := env["GROK_HOME"]
 	if home == "" {
 		home = os.Getenv("GROK_HOME")
@@ -458,9 +468,17 @@ func GrokStoredLogin(env map[string]string) bool {
 	if home == "" {
 		user, err := os.UserHomeDir()
 		if err != nil || user == "" {
-			return false
+			return ""
 		}
 		home = filepath.Join(user, ".grok")
+	}
+	return filepath.Clean(home)
+}
+
+func GrokStoredLogin(env map[string]string) bool {
+	home := grokHome(env)
+	if home == "" {
+		return false
 	}
 	info, err := os.Lstat(filepath.Join(home, "auth.json"))
 	return err == nil && info.Mode().IsRegular() && info.Size() > 0

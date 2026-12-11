@@ -19,6 +19,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/adapter/bb"
 	"github.com/looptender/looptender/internal/adapter/factory"
+	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/daemoninfo"
@@ -1776,6 +1777,9 @@ func resumeEpisode(stateDir string, episodeHold bool, at time.Time, maxBriefs in
 	}
 	if len(briefs) > 0 {
 		st.SkipHandoffOnce = true
+	}
+	if err := runner.ReleaseGrokAuthLatches(stateDir); err != nil {
+		return err
 	}
 	if reflect.DeepEqual(before, st) {
 		return nil

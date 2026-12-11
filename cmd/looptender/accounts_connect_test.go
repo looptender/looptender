@@ -376,6 +376,36 @@ func TestAccountsDisconnect(t *testing.T) {
 	}
 }
 
+func TestDisconnectingAGrokBuildDirectorySaysItStaysSignedIn(t *testing.T) {
+	dir, _ := accountFixture(t, "codex")
+	home := filepath.Join(filepath.Dir(dir), "grok-home")
+	if err := os.Mkdir(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	if err := accounts.Update(dir, func(f *accounts.File) error {
+		e := accounts.NewEntry(*f, accounts.Entry{Label: "Example grok", Provider: "cursor", Mode: "explicit_directory", Directory: home}, "thr_example_actual", time.Now().UTC(), nil)
+		id = e.ID
+		f.Entries = append(f.Entries, e)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var out, errs bytes.Buffer
+	code := accountsDisconnect(env{ctx: context.Background(), stdout: &out, stderr: &errs}, dir, id, "", false, false, func(string, string) ([]string, bool) { return nil, true })
+	if code != exitOK {
+		t.Fatalf("exit %d: %s", code, errs.String())
+	}
+	for _, want := range []string{`Disconnected "Example grok"`, "still signed in under GROK_HOME=" + shellQuote(home), "not signed out"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, out.String())
+		}
+	}
+	if _, err := os.Stat(home); err != nil {
+		t.Fatal("disconnect removed the login's directory")
+	}
+}
+
 func TestAccountUses(t *testing.T) {
 	const id = "0123456789abcdef0123456789abcdef"
 	f := newManageFixture(t)

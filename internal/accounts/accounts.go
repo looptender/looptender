@@ -67,6 +67,19 @@ type File struct {
 	Entries       []Entry `json:"entries"`
 }
 
+const GrokHomeSchema = 3
+
+func needsGrokHomeSchema(f File) bool {
+	for _, e := range f.Entries {
+		if e.Provider == "cursor" && e.Mode == "explicit_directory" {
+			return true
+		}
+	}
+	return false
+}
+
+func knownSchema(v int) bool { return v >= 1 && v <= GrokHomeSchema }
+
 func needsPlanSchema(f File) bool {
 	for _, e := range f.Entries {
 		for _, o := range []*Observation{e.Last, e.Attempt} {
@@ -107,7 +120,9 @@ func Text(s string, max int) bool {
 func supported(p string) bool {
 	return p == "claude-code" || p == "codex" || p == "antigravity"
 }
-func explicitDirectorySupported(p string) bool { return p == "claude-code" || p == "codex" }
+func explicitDirectorySupported(p string) bool {
+	return p == "claude-code" || p == "codex" || p == "cursor"
+}
 
 func SignInCheckedExternally(p string) bool { return p == "cursor" }
 func validToken(s string) bool              { b, e := hex.DecodeString(s); return e == nil && len(b) == 16 }
@@ -134,6 +149,10 @@ func validEntry(e Entry) bool {
 	}
 	if supported(e.Provider) {
 		if !filepath.IsAbs(e.CLI) || !Text(e.CLI, 4096) || !filepath.IsAbs(e.Workdir) || !Text(e.Workdir, 4096) || e.Mode == "externally_managed" {
+			return false
+		}
+	} else if e.Provider == "cursor" && e.Mode == "explicit_directory" {
+		if e.CLI != "" || e.Workdir != "" {
 			return false
 		}
 	} else if e.Mode != "externally_managed" || e.CLI != "" || e.Workdir != "" {
@@ -343,6 +362,8 @@ func contextDigest(f File, e Entry, m map[string]string, definition string, wind
 			m[environmentKey("CLAUDE_CONFIG_DIR", windows)] = e.Directory
 		case "codex":
 			m[environmentKey("CODEX_HOME", windows)] = e.Directory
+		case "cursor":
+			m[environmentKey("GROK_HOME", windows)] = e.Directory
 		}
 	}
 	keys := make([]string, 0, len(m))
@@ -454,7 +475,7 @@ func Load(dir string) (File, error) {
 	var f File
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
-	if d.Decode(&f) != nil || d.Decode(new(any)) != io.EOF || (f.SchemaVersion != 1 && f.SchemaVersion != 2) || (f.SchemaVersion == 1 && needsPlanSchema(f)) || !validToken(f.Salt) || f.Entries == nil || len(f.Entries) > MaxEntries {
+	if d.Decode(&f) != nil || d.Decode(new(any)) != io.EOF || !knownSchema(f.SchemaVersion) || (f.SchemaVersion == 1 && needsPlanSchema(f)) || (f.SchemaVersion < GrokHomeSchema && needsGrokHomeSchema(f)) || !validToken(f.Salt) || f.Entries == nil || len(f.Entries) > MaxEntries {
 		return File{}, ErrInvalid
 	}
 	ids := map[string]bool{}
@@ -493,7 +514,7 @@ func Update(dir string, fn func(*File) error) error {
 	if err = fn(&f); err != nil {
 		return err
 	}
-	if (f.SchemaVersion != 1 && f.SchemaVersion != 2) || len(f.Entries) > MaxEntries {
+	if !knownSchema(f.SchemaVersion) || len(f.Entries) > MaxEntries {
 		return ErrInvalid
 	}
 	ids := map[string]bool{}
@@ -503,8 +524,11 @@ func Update(dir string, fn func(*File) error) error {
 		}
 		ids[e.ID] = true
 	}
-	if loadedSchema == 2 || needsPlanSchema(f) {
-		f.SchemaVersion = 2
+	if loadedSchema >= 2 || needsPlanSchema(f) {
+		f.SchemaVersion = max(f.SchemaVersion, 2)
+	}
+	if loadedSchema == GrokHomeSchema || needsGrokHomeSchema(f) {
+		f.SchemaVersion = GrokHomeSchema
 	}
 	raw, err := json.Marshal(f)
 	if err != nil || len(raw) > MaxBytes {
@@ -841,6 +865,8 @@ func executionEnvironmentForOS(e Entry, env []string, windows bool) []string {
 		key = "CLAUDE_CONFIG_DIR"
 	case "codex":
 		key = "CODEX_HOME"
+	case "cursor":
+		key = "GROK_HOME"
 	default:
 		return env
 	}

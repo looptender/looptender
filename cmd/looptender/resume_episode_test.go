@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/incident"
@@ -419,5 +420,28 @@ func TestStatusCountsWorkedAgainEpisodes(t *testing.T) {
 	}
 	if _, out, _ := f.run("status"); !strings.Contains(out, "worked-again episodes: 2 (last ") {
 		t.Fatalf("status:\n%s", out)
+	}
+}
+
+func TestResumeReleasesTheGrokBuildAuthenticateLatch(t *testing.T) {
+	dir := t.TempDir()
+	if err := state.Save(dir, state.File{}); err != nil {
+		t.Fatal(err)
+	}
+	target := runner.Dir(filepath.Join(dir, "targets", "grok-example"))
+	if err := os.MkdirAll(string(target), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(string(target), "acp-grok-auth-latch"), []byte("authenticate sent\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !target.GrokAuthLatched() {
+		t.Fatal("latch not seen")
+	}
+	if err := resumeEpisode(dir, true, time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC), 2); err != nil {
+		t.Fatal(err)
+	}
+	if target.GrokAuthLatched() {
+		t.Fatal("a person's resume left the authenticate latch in place")
 	}
 }

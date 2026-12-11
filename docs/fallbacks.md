@@ -190,6 +190,18 @@ candidates:
 
 The first takeover starts a new ACP conversation with the brief, and a later one resumes it; see [Antigravity routes and probes](antigravity.md#routes-and-probes). Opus is refused. One Antigravity login per device: Antigravity routes share one subscription and, by default, the `antigravity` group, so one never hands off to another, even between the Gemini and the Claude and GPT windows. An Antigravity route hands off only at a limit read from `/usage` before a send, never because a turn failed.
 
+In unreleased source a candidate may also be Grok Build (formerly Cursor) through ACP. It is written by hand, with its own `GROK_HOME` when it uses another login:
+
+```yaml
+candidates:
+  - id: grok-second-login
+    adapter: cursor
+    provider: cursor                 # probe.kind defaults to grok
+    cursor: {transport: acp, workdir: /private/example-project, model: grok-example, env: {GROK_HOME: /private/example-grok-b}}
+```
+
+A takeover starts a new ACP conversation with the brief. A print-mode (`transport: print`) Grok Build candidate is refused. See [the ACP transport](cursor.md#the-acp-transport).
+
 Also in v0.2.0, a candidate may be an [agent defined in configuration](configuration.md#an-agent-defined-in-configuration) (`adapter: custom`). It needs a `probe` in its definition, or a `command` probe, and is written by hand: guided setup does not create it.
 
 ## Probes
@@ -201,9 +213,10 @@ A probe is one tiny real request: "Reply with exactly: OK", with no tools, one t
 | `claude` | `claude -p` with JSON output (`stream-json` in v0.2.0), no session persistence, restricted tools | exit 0 and the result is not an error |
 | `codex` | `codex exec --json --ephemeral` in a read-only sandbox | exit 0 and a `turn.completed` event. On failure without a recognized code, the Codex app-server's `account/rateLimits/read` decides whether it was a usage limit, and when it resets. |
 | `antigravity` | `agy login --status`, `agy models` and the `/usage` reading; nothing is sent to the model (unreleased) | signed in, the model listed, and no spent window in the model's family. A spent window fails as `rate_limit` with its reset. |
+| `grok` | `grok agent --no-leader stdio`: `initialize` only, in its `GROK_HOME`; never `authenticate`, no session is opened and nothing is sent to the model (unreleased) | the handshake completes and the model is in the `initialize` model list. It cannot see whether sign-in is needed; a turn finds that out. |
 | `command` | your `probe.command` | exit 0, unless stdout says `{"ok": false}` |
 
-The kind defaults from the provider: `claude-code` uses `claude`, `codex` uses `codex`, and `antigravity` uses `antigravity`. Other providers need `kind: command`. The `antigravity` probe proves the login, the model and the quota, not that the model answers.
+The kind defaults from the provider: `claude-code` uses `claude`, `codex` uses `codex`, `antigravity` uses `antigravity`, and `cursor` with `cursor.transport: acp` uses `grok`. Other providers need `kind: command`. The `antigravity` probe proves the login, the model and the quota, not that the model answers. The `grok` probe proves the sign-in handshake and that the model is offered, not that the model answers or that a limit has lifted: Grok Build has no usage reading.
 
 Other probe settings:
 
@@ -615,6 +628,8 @@ loop:
 ```
 
 An Antigravity primary (`provider: antigravity`, with `antigravity.model`) is probed with the model-free `antigravity` probe, so a return to it waits until `/usage` shows room in the model's family. An Antigravity primary leaves only at a limit read from `/usage` before a send, never because a turn failed; see [Antigravity routes and probes](antigravity.md#routes-and-probes).
+
+A Grok Build primary through ACP is probed with the model-free `grok` probe, which cannot see whether its limit has lifted, and Grok Build reports no reset time. So a return happens on `min_after` and the growing `retry_every` spacing alone; if the primary is still limited, the first turn there ends in another rate limit (after Grok Build's own retries) and the loop moves on again. Leave switch-back off for such a primary unless returning on that schedule is what you want.
 
 Switch-back returns the loop to the **most preferred route available**: the primary, or a fallback listed before the one the loop is on. On a check it probes at most one route, the most preferred one that is due, and moves only when all of these hold:
 

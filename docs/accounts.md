@@ -160,10 +160,46 @@ warning.
 Claude Code and Codex have status checks for their selected executable.
 Grok Build, BB and other providers may be selected as externally_managed entries,
 without CLI, account-directory or working-directory flags. `externally_managed`
-is the only selection they accept, and `add` and `update` choose it when
-`--selection` is left out; any other selection is refused with a message naming
-the flag. BB and other cards say external or unsupported; use their own
-controls. This is not generic API authentication.
+is the only selection BB and other providers accept, and `add` and `update`
+choose it when `--selection` is left out; any other selection is refused with a
+message naming the flag. BB and other cards say external or unsupported; use
+their own controls. This is not generic API authentication.
+
+**A second Grok Build login (unreleased).** Grok Build keeps each login in its
+own `GROK_HOME`. Sign in with Grok Build's own login command in a new folder
+(`GROK_HOME=FOLDER grok login`), then add that folder:
+
+    looptender accounts add --label "example-grok-b" --provider cursor \
+      --selection explicit_directory --account-dir FOLDER
+
+The entry takes no `--cli` or `--workdir`. A route that runs with
+`cursor.transport: acp` and `env: {GROK_HOME: FOLDER}` is bound to it. `accounts
+check` on such an entry records not checked and runs nothing: Grok Build has no
+status command for a home, and looptender never reads the stored login. The
+[grok probe](cursor.md#the-acp-transport) completes the `initialize` handshake
+there without a model request or sign-in. looptender records the `GROK_HOME`
+each conversation was started under and never resumes it under another, so
+moving to another login always starts a new conversation, and changing a
+route's `GROK_HOME` holds the loop until a person resets its session.
+
+**Catalog schema 3 (unreleased).** Adding the first Grok Build account
+directory promotes the private `accounts.json` to schema 3, and it stays at 3
+even if that entry is removed later. Only such an entry promotes it: a
+catalog without one keeps its schema, and reading a catalog never rewrites it.
+A build from before this change refuses a schema-3 catalog as a whole, so
+every account command and the panel's Accounts view fail under it, including
+`accounts remove`. That makes adding a Grok Build account directory one-way
+for older builds:
+
+- **Before adding one,** stop every older reader that shares the catalog,
+  including a running panel and daemon, keep a private copy of `accounts.json`
+  outside the checkout, upgrade them all, and restart them on the new binary.
+- **To roll back,** stop the new readers and writers, restore that copy, and
+  restart the older binaries. Anything recorded after the copy is lost. Do not
+  relabel a schema-3 file or delete the entry by hand to make an older build
+  accept it.
+
+No migration or rollback has been run for this change.
 
 **Grok Build (unreleased).** `accounts check` on a Grok Build entry finds `agent` on
 the PATH of the environment the check runs in, runs `agent --version` and
@@ -659,8 +695,11 @@ recorded. Nothing refuses to run because a route has no `account`.
 - The ID must be in the catalog, the entry must be for the route's provider
   (an `other` entry stands for any provider the catalog has no word for, such
   as a defined agent), and when both the route and the entry name an account
-  or config directory (`CLAUDE_CONFIG_DIR` or `CODEX_HOME` in the route's
-  environment, and the entry's directory) they must be the same directory.
+  or config directory (`CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `GROK_HOME` in the
+  route's environment, and the entry's directory) they must be the same
+  directory, compared after resolving the route's symbolic links. A Grok Build
+  route whose entry names a login folder must set `GROK_HOME`, because without
+  it Grok Build uses its default login.
   For a headless or command route a mismatch is a configuration error:
   `validate` exits 1 and `doctor` reports `agent.<route>.account` as an error.
 - A BB thread route's statement is accepted as given, because BB has no
@@ -964,7 +1003,8 @@ The protocol follows [official app-server authentication documentation](https://
 The plan allowlist follows Codex CLI 0.163.0's generated `GetAccountResponse`
 `PlanType` enum, excluding `unknown`; future values stay unavailable until reviewed.
 No shared adapter/package boundary changes. Panel refresh remains snapshot-only.
-The updated reader accepts private catalog schemas 1 and 2. Schema 1 remains
+The reader accepts private catalog schemas 1, 2 and 3 (schema 3 is described in
+"Catalog schema 3" under [Select an existing context](#select-an-existing-context)). Schema 1 remains
 unchanged for legacy-compatible writes: no-op updates, Claude-only checks and
 observations with no plan omit absent `planObservedAt` and `planReason` fields.
 Reading a catalog never upgrades or rewrites it.
@@ -973,8 +1013,8 @@ A write that records either new field or a newly recognized plan tier promotes
 the entire catalog to schema 2. This includes a Codex `pro` timestamp even though
 old readers recognize the word `pro`, and a failed or no-plan Codex read that
 records only `planReason`. Schema 2 stays at version 2 if evidence is later
-cleared. Schema 1 containing new metadata or tiers, unsupported future schemas,
-and malformed catalogs are refused without rewriting them. The CLI/panel JSON
+cleared. Schema 1 containing new metadata or tiers, a schema below 3 containing a Grok
+Build login folder, unsupported future schemas, and malformed catalogs are refused without rewriting them. The CLI/panel JSON
 projection retains its existing schema; this version change concerns private
 `accounts.json` storage only.
 
@@ -1478,8 +1518,11 @@ This removes the entry from the catalog and nothing else.
   then reports the route that names a missing account.
 - It does not sign the login out and does not delete its directory. For a
   directory of its own it prints the provider's sign-out command, for you to
-  run. For this computer's own login (an `inherited` entry) it prints none,
-  because that would sign out every session using it, and says so.
+  run. For a Grok Build directory it knows no sign-out command: it says the
+  login stays signed in under that `GROK_HOME` and leaves signing out to
+  Grok Build's own tool. For this computer's own login (an `inherited` entry)
+  it prints none, because that would sign out every session using it, and
+  says so.
 
 `looptender accounts list` shows each entry with its provider, label and the
 last reported login state; `accounts check` refreshes that state and `accounts

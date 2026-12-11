@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,6 +41,9 @@ func grokExchange(t *testing.T, saved string, want GrokACPSettings, frames ...st
 	var out bytes.Buffer
 	in := strings.NewReader(strings.Join(frames, "\n") + "\n")
 	cwd := filepath.Join(t.TempDir(), "café-项目")
+	if want.Latch == nil {
+		want.Latch = func() error { return nil }
+	}
 	got, err := ExchangeGrokACP(context.Background(), in, &out, saved, cwd, "fictional task", want, func(context.Context, AntigravityACPCheckpoint) error { return nil })
 	return got, err, out.String()
 }
@@ -278,7 +283,7 @@ func newGrokRunnerWith(t *testing.T, mode string, signedIn, optIn bool, handshak
 		t.Fatal(err)
 	}
 	env := map[string]string{"KEEPGOING_TEST_HELPER": "grok-acp", "KEEPGOING_GROK_MODE": mode, "GROK_HOME": home, "KEEPGOING_GROK_AUTH_LOG": filepath.Join(root, "auth-sent")}
-	a := NewAntigravity(AntigravityConfig{Command: []string{self, "agent", "--no-leader", "stdio"}, Workdir: root, Env: env, Profile: ACPProfileGrok, Authenticate: optIn, HandshakeTimeout: handshake, ExitTimeout: 10 * time.Second}, filepath.Join(root, "target"))
+	a := NewAntigravity(AntigravityConfig{Command: []string{self, "agent", "--no-leader", "stdio"}, Workdir: root, Env: env, Profile: ACPProfileGrok, Authenticate: optIn, HandshakeTimeout: handshake, ExitTimeout: 10 * time.Second}, filepath.Join(root, "state", "targets", "primary"))
 	t.Cleanup(func() { _ = a.Stop(context.Background()) })
 	return a
 }
@@ -403,5 +408,105 @@ func TestACPQuotaResetIsStrict(t *testing.T) {
 	}
 	if _, ok := acpFutureReset(time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC), time.Date(2031, 1, 1, 0, 0, 0, 0, time.UTC)); ok {
 		t.Error("a past reset was accepted")
+	}
+}
+
+func TestGrokGateLatchesBeforeAuthenticateAndReleasesAfterTheOpen(t *testing.T) {
+	opened := grokOpened(grokSession, "grok-example")
+	var calls []string
+	want := GrokACPSettings{Authenticate: true, Latch: func() error { calls = append(calls, "latch"); return nil }, Release: func() error { calls = append(calls, "release"); return nil }}
+	got, err, _ := grokExchange(t, "", want, grokInit, grokAuthNeeded, grokAuthOK, opened, grokPromptOK)
+	if err != nil || !got.TurnReturned || strings.Join(calls, ",") != "latch,release" {
+		t.Fatalf("signed in after authenticate: %+v %v %v", got, err, calls)
+	}
+	calls = nil
+	got, err, _ = grokExchange(t, "", want, grokInit, grokAuthNeeded, grokAuthOK, grokAuthNeeded)
+	if err == nil || !got.SignInNeeded || strings.Join(calls, ",") != "latch" {
+		t.Fatalf("still needs sign-in: the latch stays: %+v %v %v", got, err, calls)
+	}
+	calls = nil
+	got, err, written := grokExchange(t, "", GrokACPSettings{Authenticate: true, Latch: func() error { return os.ErrPermission }}, grokInit, grokAuthNeeded, grokAuthOK, opened, grokPromptOK)
+	if err == nil || !got.SignInNeeded || strings.Contains(written, "authenticate") {
+		t.Fatalf("a latch that cannot be recorded sends nothing: %+v %v %q", got, err, written)
+	}
+}
+
+func TestGrokAuthenticateIsLatchedUntilAPersonResumes(t *testing.T) {
+	a := newGrokRunnerWith(t, "auth_hangs", true, true, 3*time.Second)
+	state := filepath.Dir(filepath.Dir(string(a.dir)))
+	if err := a.Send(context.Background(), "fictional task", "auto"); err != nil {
+		t.Fatal(err)
+	}
+	if obs := settle(t, a); obs.ErrorClass != decide.ErrAuth || !a.dir.GrokAuthLatched() {
+		t.Fatalf("unanswered authenticate: %+v latched %v", obs, a.dir.GrokAuthLatched())
+	}
+	authLog := filepath.Join(a.cfg.Workdir, "auth-sent")
+	again := func() decide.Observation {
+		t.Helper()
+		_ = os.Remove(authLog)
+		cfg := a.cfg
+		cfg.Env = maps.Clone(a.cfg.Env)
+		cfg.Env["KEEPGOING_GROK_MODE"] = "auth_needed"
+		b := NewAntigravity(cfg, string(a.dir))
+		if err := b.Send(context.Background(), "fictional task", "auto"); err != nil {
+			t.Fatal(err)
+		}
+		return settle(t, b)
+	}
+	if obs := again(); obs.ErrorClass != decide.ErrAuth {
+		t.Fatalf("latched: %+v", obs)
+	}
+	if _, err := os.Stat(authLog); err == nil {
+		t.Fatal("authenticate was sent again while latched")
+	}
+	if err := ReleaseGrokAuthLatches(state); err != nil || a.dir.GrokAuthLatched() {
+		t.Fatalf("release: %v", err)
+	}
+	if obs := again(); obs.ErrorClass != decide.ErrNone {
+		t.Fatalf("after a person resumed: %+v", obs)
+	}
+	if _, err := os.Stat(authLog); err != nil || a.dir.GrokAuthLatched() {
+		t.Fatalf("after a person resumed authenticate is sent once and the latch released: %v latched %v", err, a.dir.GrokAuthLatched())
+	}
+}
+
+func TestGrokSessionIsBoundToTheGrokHomeItWasCreatedUnder(t *testing.T) {
+	a := newGrokRunner(t, "ok", true)
+	if err := a.Send(context.Background(), "fictional task", "auto"); err != nil {
+		t.Fatal(err)
+	}
+	if obs := settle(t, a); obs.State != decide.Idle {
+		t.Fatalf("first turn: %+v", obs)
+	}
+	if s, err := a.dir.antigravitySession(); err != nil || s != grokSession {
+		t.Fatalf("session %q %v", s, err)
+	}
+	moved := func(home string) *Antigravity {
+		cfg := a.cfg
+		cfg.Env = maps.Clone(a.cfg.Env)
+		cfg.Env["GROK_HOME"] = home
+		return NewAntigravity(cfg, string(a.dir))
+	}
+	other := filepath.Join(t.TempDir(), "grok-home-b")
+	b := moved(other)
+	obs, err := b.Observe(context.Background())
+	if err != nil || !obs.SessionLost {
+		t.Fatalf("another GROK_HOME: %+v %v", obs, err)
+	}
+	if err := b.Send(context.Background(), "fictional task", "auto"); !errors.Is(err, errGrokHomeMoved) {
+		t.Fatalf("send under another GROK_HOME: %v", err)
+	}
+	if obs, _ := b.Observe(context.Background()); !obs.SessionLost || obs.State == decide.Active {
+		t.Fatalf("nothing was started: %+v", obs)
+	}
+	same := moved(a.cfg.Env["GROK_HOME"] + string(filepath.Separator))
+	if obs, err := same.Observe(context.Background()); err != nil || obs.SessionLost {
+		t.Fatalf("the same GROK_HOME, cleaned: %+v %v", obs, err)
+	}
+	if err := os.Remove(a.dir.path(grokACPSessionHomeName)); err != nil {
+		t.Fatal(err)
+	}
+	if obs, _ := a.Observe(context.Background()); !obs.SessionLost {
+		t.Fatalf("a saved session with no recorded GROK_HOME is not resumed: %+v", obs)
 	}
 }
