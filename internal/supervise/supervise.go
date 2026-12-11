@@ -2879,6 +2879,7 @@ func (t *tick) observe(a adapter.Adapter) (decide.Observation, error) {
 	if c, ok := a.(adapter.CLIPather); ok && !t.opts.DryRun && !t.opts.StopOnly {
 		if p := c.CLIPath(); p != "" {
 			t.st.BBPath = p
+			recordBBProgram(t.loop.StateDir, p, os.Getenv("PATH"))
 		}
 	}
 	return obs, err

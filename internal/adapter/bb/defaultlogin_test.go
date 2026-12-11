@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -22,10 +23,13 @@ type fakeBB struct {
 	failOn     string
 	calls      []string
 	pluginTree map[string]fstest.MapFS
+	mu         sync.Mutex
 }
 
 func (f *fakeBB) run(_ context.Context, args ...string) ([]byte, error) {
 	cmd := strings.Join(args, " ")
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.calls = append(f.calls, cmd)
 	if f.failOn != "" && strings.HasPrefix(cmd, f.failOn) {
 		return nil, errors.New("exit status 1")
@@ -39,7 +43,7 @@ func (f *fakeBB) run(_ context.Context, args ...string) ([]byte, error) {
 		return []byte(f.project), nil
 	case cmd == "plugin list --json":
 		return []byte(f.plugins), nil
-	case cmd == "thread show thr_example --json":
+	case cmd == "thread list --include-archived --include-hidden --thread thr_example --json":
 		return []byte(f.thread), nil
 	}
 	return nil, errors.New("unexpected command " + cmd)
@@ -64,7 +68,7 @@ func cleanBB() *fakeBB {
 			{"id":"own-plugin","enabled":true,"rootDir":"/example/plugins/own"},
 			{"id":"proxy","enabled":false,"rootDir":"/example/plugins/proxy"}
 		]}`,
-		thread: `{"thread":{"id":"thr_example","projectId":"proj_example"},"environment":{"hostId":"host_example","path":"/example/projects/example"}}`,
+		thread: `[{"id":"thr_example","projectId":"proj_example","environmentHostId":"host_example","environmentPath":"/example/projects/example"}]`,
 		pluginTree: map[string]fstest.MapFS{
 			"/example/plugins/provider-codex": {"dist/server.js": {Data: []byte("bb.providers.register()")}},
 			"/example/plugins/own": {
@@ -158,16 +162,26 @@ func TestBBSettingsUnverifiable(t *testing.T) {
 		{name: "the plugin list fails", change: func(f *fakeBB) { f.failOn = "plugin list" }},
 		{name: "the machine list fails", change: func(f *fakeBB) { f.failOn = "machine list" }},
 		{name: "the thread runs on another machine", thread: true, change: func(f *fakeBB) {
-			f.thread = `{"thread":{"id":"thr_example","projectId":"proj_example"},"environment":{"hostId":"host_other"}}`
+			f.thread = `[{"id":"thr_example","projectId":"proj_example","environmentHostId":"host_other","environmentPath":"/example/projects/example"}]`
 		}},
 		{name: "the thread has no folder", thread: true, change: func(f *fakeBB) {
-			f.thread = `{"thread":{"id":"thr_example","projectId":"proj_example"},"environment":{"hostId":"host_example","path":""}}`
+			f.thread = `[{"id":"thr_example","projectId":"proj_example","environmentHostId":"host_example","environmentPath":""}]`
 		}},
 		{name: "the thread has no environment", thread: true, change: func(f *fakeBB) {
-			f.thread = `{"thread":{"id":"thr_example","projectId":"proj_example"},"environment":null}`
+			f.thread = `[{"id":"thr_example","projectId":"proj_example"}]`
 		}},
+		{name: "the thread has no project", thread: true, change: func(f *fakeBB) {
+			f.thread = `[{"id":"thr_example","environmentHostId":"host_example","environmentPath":"/example/projects/example"}]`
+		}},
+		{name: "bb lists the thread twice", thread: true, change: func(f *fakeBB) {
+			f.thread = strings.Replace(f.thread, "]", ","+f.thread[1:], 1)
+		}},
+		{name: "bb answers with an error object", thread: true, change: func(f *fakeBB) {
+			f.thread = `{"ok":false,"error":{"code":"example","message":"example"}}`
+		}},
+		{name: "the thread list fails", thread: true, change: func(f *fakeBB) { f.failOn = "thread list" }},
 		{name: "bb answers for another thread", thread: true, change: func(f *fakeBB) {
-			f.thread = `{"thread":{"id":"thr_other","projectId":"proj_example"},"environment":{"hostId":"host_example"}}`
+			f.thread = `[{"id":"thr_other","projectId":"proj_example","environmentHostId":"host_example","environmentPath":"/example/projects/example"}]`
 		}},
 		{name: "the project list fails", thread: true, change: func(f *fakeBB) { f.failOn = "machine env list --project" }},
 	}
@@ -369,6 +383,95 @@ func TestPluginScanSkipsLinksUnderNodeModulesBin(t *testing.T) {
 		}
 		if err := os.Remove(filepath.Join(root, rel)); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+func TestBBSettingsReadEveryThreadInOneList(t *testing.T) {
+	f := cleanBB()
+	var mu sync.Mutex
+	var calls []string
+	rows := `[
+		{"id":"thr_example_a","projectId":"proj_example_one","environmentHostId":"host_example","environmentPath":"/example/projects/a"},
+		{"id":"thr_example_b","projectId":"proj_example_one","environmentHostId":"host_example","environmentPath":"/example/projects/b"},
+		{"id":"thr_example_c","projectId":"proj_example_two","environmentHostId":"host_example","environmentPath":"/example/projects/c"},
+		{"id":"thr_example_d","projectId":"proj_example_three","environmentHostId":"host_other","environmentPath":"/example/projects/d"}
+	]`
+	p := f.probe()
+	p.Run = func(ctx context.Context, args ...string) ([]byte, error) {
+		cmd := strings.Join(args, " ")
+		mu.Lock()
+		calls = append(calls, cmd)
+		mu.Unlock()
+		switch {
+		case strings.HasPrefix(cmd, "thread list "):
+			return []byte(rows), nil
+		case cmd == "machine env list --project proj_example_one --json":
+			return []byte(`{"variables":[{"name":"CODEX_HOME"}],"inheritedVariables":[]}`), nil
+		case cmd == "machine env list --project proj_example_two --json":
+			return []byte(`{"variables":[],"inheritedVariables":[]}`), nil
+		}
+		return f.run(ctx, args...)
+	}
+	if err := p.Machine(context.Background()); err != nil {
+		t.Fatalf("Machine: %v", err)
+	}
+	threads := []string{"thr_example_a", "thr_example_b", "thr_example_c", "thr_example_d", "thr_example_missing"}
+	p.Load(context.Background(), threads)
+	got := map[string]string{}
+	for _, th := range threads {
+		names, err := p.Thread(context.Background(), th)
+		got[th] = fmt.Sprintf("%v %t %s", names, err != nil, p.ThreadFolder(th))
+	}
+	want := map[string]string{
+		"thr_example_a":       "[CODEX_HOME] false /example/projects/a",
+		"thr_example_b":       "[CODEX_HOME] false /example/projects/b",
+		"thr_example_c":       "[] false /example/projects/c",
+		"thr_example_d":       "[] true ",
+		"thr_example_missing": "[] true ",
+	}
+	for th, w := range want {
+		if got[th] != w {
+			t.Errorf("%s: got %q, want %q", th, got[th], w)
+		}
+	}
+	lists, projects := 0, map[string]int{}
+	for _, c := range calls {
+		if strings.HasPrefix(c, "thread list ") {
+			lists++
+			if c != "thread list --include-archived --include-hidden --thread thr_example_a --thread thr_example_b --thread thr_example_c --thread thr_example_d --thread thr_example_missing --json" {
+				t.Errorf("thread list call %q", c)
+			}
+		}
+		if strings.Contains(c, "--project") {
+			projects[c]++
+		}
+		if strings.HasPrefix(c, "thread show") {
+			t.Errorf("asked about one thread at a time: %q", c)
+		}
+	}
+	if lists != 1 || len(projects) != 2 || projects["machine env list --project proj_example_one --json"] != 1 {
+		t.Fatalf("lists %d, project reads %v", lists, projects)
+	}
+}
+
+func TestBBSettingsThreadsWithoutHostAndFolderReadUnknown(t *testing.T) {
+	f := cleanBB()
+	p := f.probe()
+	rows := `[{"id":"thr_example_a","projectId":"proj_example"},{"id":"thr_example_b","projectId":"proj_example","environmentId":"env_example"}]`
+	p.Run = func(ctx context.Context, args ...string) ([]byte, error) {
+		if args[0] == "thread" {
+			return []byte(rows), nil
+		}
+		return f.run(ctx, args...)
+	}
+	if err := p.Machine(context.Background()); err != nil {
+		t.Fatalf("Machine: %v", err)
+	}
+	p.Load(context.Background(), []string{"thr_example_a", "thr_example_b"})
+	for _, th := range []string{"thr_example_a", "thr_example_b"} {
+		if names, err := p.Thread(context.Background(), th); err == nil || p.ThreadFolder(th) != "" {
+			t.Errorf("%s was read without its machine and folder: %v", th, names)
 		}
 	}
 }
