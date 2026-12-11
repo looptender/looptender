@@ -16,7 +16,6 @@ const (
 	accountUsageDefaultStopAfter  = 6
 	accountUsageDefaultReview     = time.Minute
 	accountUsageDefaultRetryAfter = 6 * time.Hour
-	accountUsageShellRouteAfter   = 24 * time.Hour
 )
 
 const (
@@ -33,7 +32,6 @@ const (
 	usageDefaultNoReader      = "no_usage_reader"
 	usageDefaultPaidOnly      = "paid_probe_only"
 	usageDefaultNoGrok        = "grok_missing"
-	usageReadShellRoute       = "shell_route"
 )
 
 type usageDefaultCandidate struct {
@@ -112,15 +110,8 @@ func usageDefaultReader(provider string) string {
 	return usageDefaultNoReader
 }
 
-func usageDefaultRetryAfter(reason string) time.Duration {
-	if reason == usageReadShellRoute {
-		return accountUsageShellRouteAfter
-	}
-	return accountUsageDefaultRetryAfter
-}
-
 func usageDefaultRetryDue(reason string, stoppedAt, at time.Time) bool {
-	return !usageReadCannotHeal(reason) && !at.Before(stoppedAt.Add(usageDefaultRetryAfter(reason)))
+	return !usageReadCannotHeal(reason) && !at.Before(stoppedAt.Add(accountUsageDefaultRetryAfter))
 }
 
 func usageDefaultRetrying(f accounts.UsageRefresh, id, grant string) bool {
@@ -146,7 +137,7 @@ func usageReadCannotHeal(reason string) bool {
 }
 
 func usageDefaultStops(failures int, reason string) bool {
-	return usageReadCannotHeal(reason) || reason == usageReadShellRoute || failures >= accountUsageDefaultStopAfter
+	return usageReadCannotHeal(reason) || failures >= accountUsageDefaultStopAfter
 }
 
 func usageDefaultJitter(id string, at time.Time) time.Duration {
