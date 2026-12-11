@@ -2,7 +2,7 @@
 
 Status: proposed in a draft pull request. Fixture-tested only; no live loop was changed.
 
-The review can only see what the panel can read without probing: stop, pause and holds, the route list, the current route, a declined-route hold, an unsettled conversation creation and the new-thread cap and spacing. The provider's state, a refusal streak, the network and the host's admission limit are checked only by the next check, which drops the request with the reason if any of them refuses.
+The review can only see what the panel can read without probing: stop, pause and holds, the route list, the current route, a declined-route hold, an unsettled conversation creation and the new-thread cap and spacing. The provider's state, a refusal streak, what the check itself decides, the network and the host's admission limit are checked only by the next check, which drops the request with the reason if any of them refuses. The target's health record is not consulted by the review or the check; only the handoff's exact probe of the target is.
 
 A person can pick one of a loop's configured routes in Looptender Studio and ask the loop to move there. On the loop's next check, looptender briefs that route and makes it current, using the same handoff it uses at a limit. No limit has to be reached first. On Antigravity and Grok Build (formerly Cursor), where looptender cannot read a limit, this is the manual handoff BB threads already get from BB's own interface.
 
@@ -25,16 +25,21 @@ Only a person, in a local Studio session:
 ## The flow
 
 1. **Review.** `POST /api/v2/loops/<key>/prepare` with `{"action":"move","route":"<candidate id>"}`. Looptender checks the conditions it can see now (below) and returns a review that states exactly what will happen.
-2. **Confirm.** `POST …/confirm` with the review's form value, before it expires. The loop's registration must be unchanged since the review, the current route and the target's mode (new thread, in place, own session) must be the same, and the conditions are checked again. Looptender then writes the move request to `move-request.json` in the loop's state directory, under the control lock:
+2. **Confirm.** `POST …/confirm` with the review's form value, before it expires. The loop's registration must be unchanged since the review, the current route, the target's mode (new thread, in place, own session), the number of BB threads the loop has started and the move already waiting, if any, must be the same, and the conditions are checked again. Looptender then writes the move request to `move-request.json` in the loop's state directory, under the control lock:
 
    ```json
    {"id": "…", "route": "example-fallback", "from": "primary", "requestedAt": "…"}
    ```
 
-   Writing the request changes nothing else. A request already waiting is replaced only by a new confirmed review.
-3. **Next check.** The check reads the request, removes the file before anything is attempted, and decides with a pure function, `decide.PersonMove`. A request is acted on at most once, whatever the outcome.
+   The file is written with mode `0600`. Writing the request changes nothing else. A request already waiting is replaced only by a new confirmed review, and that review says so ("Replaces the move to … already waiting").
+3. **Next check.** The check reads the request, removes the file before anything is attempted, and decides with a pure function, `decide.PersonMove`. A request is acted on at most once, whatever the outcome. A file that is not a regular file, is readable or writable by group or others, is not owned by the user running the check, or does not parse is removed and reported as `refused`; nothing moves.
 4. **Move.** If allowed, the check runs the existing handoff with that one candidate and the reason `person_move`. Brief, exact probe, session claim, switch in place or activation, conversation creation and the unknown-outcome hold are the existing code, unchanged.
-5. **Record.** The check reports a `person_move` event with the route and the outcome (`moved`, `not_moved` with the handoff's notes, or `refused` with the reason), and the check result's reason says the same.
+5. **Record.** Every request taken is reported once, as a `person_move` event with the route, the route it was reviewed from, the request id and one outcome; the check result's reason says the same:
+   - `moved`: the handoff made the route current.
+   - `not_moved`: the handoff could not take over; the reason gives its notes.
+   - `held`: the handoff holds the loop for a person, for example after a conversation creation whose outcome is unknown.
+   - `failed`: the handoff returned an error.
+   - `refused`: the request was dropped before any handoff, with the verdict's reason, or because the check stopped before it could decide (its state, its session claim or its window could not be read, or it ended early). No exit after the request is taken drops it silently.
 
 ## The decision
 
@@ -47,15 +52,18 @@ Only a person, in a local Studio session:
 | Request older than 30 minutes | `expired` | Request dropped |
 | Route not configured, or disabled | `unknown_route` | Request dropped |
 | Route is the current route | `already_there` | Request dropped |
+| The current route is not the one the move was reviewed from (a limit handoff or switch-back ran in between) | `moved_away` | Request dropped |
 | The current route is refused, restricted or held for either | `declined` | Request dropped; the existing hold applies |
+| This check's own decision is anything but waiting, wake or nudge (a hold for a person, an auth error, a gone conversation, an unknown error, a re-prompt, a handoff or switch-back) | `check_held` | Request dropped with that decision's reason; the decision runs as usual |
+| A person resumed after a brief that may have been delivered (`skipHandoffOnce`) | `skip_once` | Request dropped; no route is briefed on this check |
 | A conversation creation with an unknown outcome is on record | `new_thread_pending` | Request dropped; the existing hold applies |
 | Opted-in candidate and the per-loop cap is used | `new_thread_cap` | Request dropped |
 | Opted-in candidate within an hour of the last creation | `new_thread_spacing` | Request dropped |
-| Network down | `network_down` | Request dropped |
+| Network down (probed on every check where a move is waiting) | `network_down` | Request dropped |
 | The host's admission limit defers provider work | `admission` | Request dropped |
 | Otherwise | `allowed` | Handoff to that one route |
 
-Stop and pause win because they are checked first. A check that stops early for stop, pause, disabled, completion or a hold also drops a waiting request, so a resumed loop never acts on a move asked for before the pause.
+Stop and pause win because they are checked first. A move is acted on only when the check's own decision is to wait, wake or nudge, so it never overrides a hold or turns an unknown error into a handoff. It is decided before the host-session and admission gates, which still apply to the handoff it starts. If the check's final action is not the handoff (a gate turned it into something else), the request is dropped with that reason. A check that stops early for stop, pause, disabled, completion or a hold also drops a waiting request, so a resumed loop never acts on a move asked for before the pause.
 
 `declined` means `obs.State` is `error` with the class `refused` or `restricted`, a refusal streak is counting, or looptender is holding the loop on a declined target. A move is never a way around a provider's safeguards.
 
