@@ -35,8 +35,8 @@ type studioSkillRoot struct {
 }
 
 type studioSkillInstall struct {
-	Harness     string `json:"harness"`
-	Scope       string `json:"scope"`
+	Harness     string     `json:"harness"`
+	Scope       string     `json:"scope"`
 	Project     string     `json:"project,omitempty"`
 	Folder      string     `json:"folder,omitempty"`
 	Path        string     `json:"path,omitempty"`
