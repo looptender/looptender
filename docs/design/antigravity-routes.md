@@ -28,6 +28,10 @@ All checks ran against `agy` 1.5.28 on macOS arm64 on 2026-12-11, in throwaway d
    - A deferred permission hold still blocks every send to that target. The probe does not read holds, so a candidate with one can be probed healthy; its send is refused and counts as a rejected takeover.
 6. **Nothing here depends on BB.** The adapter, probe and limit reading run the `agy` CLI directly.
 
+## Rejected: a limit read after a failed turn
+
+An option was built and removed before review (coordinator decision, 2026-12-11): `antigravity.limit_after_failure` would have let a failed turn that stays `unknown` become a usage limit when a fresh reading showed the model family spent. It is rejected and must not be built elsewhere. `agy` answers a policy block or an account restriction with the same kind of error as a spent quota, so whenever the window happened to be spent, a refusal or a restriction would move the work to another route, which AGENTS.md forbids. A failed turn on Antigravity stays `unknown` and holds; only a reading taken while the session is idle can make a limit.
+
 ## Not run live
 
 - No real Antigravity quota was spent, so the limit path has not been seen end to end: what `agy acp` answers at a spent window, and whether `/usage` then reports exactly 0 left, are not captured.

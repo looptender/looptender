@@ -28,6 +28,7 @@ type AntigravityConfig struct {
 	Model            string
 	Effort           string
 	ReadUsage        func(ctx context.Context) ([]AntigravityUsageBucket, error)
+	PolledUsage      func() (time.Time, []AntigravityUsageBucket, bool)
 }
 
 type Antigravity struct {

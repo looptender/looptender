@@ -62,18 +62,32 @@ func (a *Antigravity) usageLimit(ctx context.Context, obs decide.Observation) de
 		return obs
 	}
 	now := time.Now()
+	fresh := func(at time.Time) bool { return !at.After(now) && now.Sub(at) <= AntigravityUsageFresh }
 	r, ok := a.dir.antigravityUsageReading()
-	if !ok || r.Family != family || r.ReadAt.After(now) || now.Sub(r.ReadAt) > AntigravityUsageFresh {
+	ok = ok && r.Family == family && fresh(r.ReadAt)
+	if a.cfg.PolledUsage != nil {
+		if at, buckets, polled := a.cfg.PolledUsage(); polled && fresh(at) && (!ok || at.After(r.ReadAt)) {
+			r, ok = antigravityReadingFrom(at, family, buckets), true
+			if err := a.dir.saveAntigravityUsageReading(r); err != nil {
+				return obs
+			}
+		}
+	}
+	if !ok {
 		r = AntigravityUsageReading{ReadAt: now, Family: family}
 		if buckets, err := a.cfg.ReadUsage(ctx); err == nil {
-			room := AntigravityFamilyLimit(buckets, family, time.Now())
-			r.Read, r.Spent, r.Resets, r.Window = true, room.Spent, room.Resets, room.Window.Key
+			r = antigravityReadingFrom(now, family, buckets)
 		}
 		if err := a.dir.saveAntigravityUsageReading(r); err != nil {
 			return obs
 		}
 	}
 	return AntigravityLimitObservation(obs, AntigravityUsageLimit(r, family, time.Now(), AntigravityUsageFresh), family)
+}
+
+func antigravityReadingFrom(at time.Time, family string, buckets []AntigravityUsageBucket) AntigravityUsageReading {
+	room := AntigravityFamilyLimit(buckets, family, time.Now())
+	return AntigravityUsageReading{ReadAt: at, Read: true, Family: family, Spent: room.Spent, Resets: room.Resets, Window: room.Window.Key}
 }
 
 func (d Dir) saveAntigravityUsageReading(r AntigravityUsageReading) error {

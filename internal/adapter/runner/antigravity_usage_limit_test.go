@@ -152,3 +152,57 @@ func TestAntigravityRunnerReadsUsageBeforeASendOncePerFreshWindow(t *testing.T) 
 		}
 	})
 }
+
+func TestAntigravityRunnerReusesANewerPolledReading(t *testing.T) {
+	reset := time.Now().Add(3 * time.Hour).UTC().Truncate(time.Second)
+	room := []AntigravityUsageBucket{{"gemini-5h", 0.4, reset}}
+	spent := []AntigravityUsageBucket{{"gemini-5h", 0, reset}}
+	for name, tc := range map[string]struct {
+		polledAge time.Duration
+		polled    bool
+		reads     int
+	}{
+		"fresh polled reading":  {time.Minute, true, 0},
+		"stale polled reading":  {AntigravityUsageFresh + time.Minute, true, 1},
+		"no polled reading":     {0, false, 1},
+		"future polled reading": {-time.Minute, true, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newAntigravityWorld(t, "ok", false)
+			w.a.cfg.Model = "gemini-4-carbon"
+			reads := 0
+			w.a.cfg.ReadUsage = func(context.Context) ([]AntigravityUsageBucket, error) {
+				reads++
+				return spent, nil
+			}
+			polledAt := time.Now().Add(-tc.polledAge)
+			w.a.cfg.PolledUsage = func() (time.Time, []AntigravityUsageBucket, bool) { return polledAt, room, tc.polled }
+			obs := w.observe(t)
+			if reads != tc.reads || (tc.reads == 0) != (obs.State == decide.Idle) {
+				t.Fatalf("reads %d obs %+v", reads, obs)
+			}
+		})
+	}
+	t.Run("a polled reading newer than the saved one replaces it", func(t *testing.T) {
+		w := newAntigravityWorld(t, "ok", false)
+		w.a.cfg.Model = "gemini-4-carbon"
+		w.a.cfg.ReadUsage = func(context.Context) ([]AntigravityUsageBucket, error) { t.Fatal("read again"); return nil, nil }
+		saved := AntigravityUsageReading{ReadAt: time.Now().Add(-5 * time.Minute), Read: true, Family: "gemini", Spent: true, Resets: reset, Window: "five_hour"}
+		if err := w.a.dir.saveAntigravityUsageReading(saved); err != nil {
+			t.Fatal(err)
+		}
+		w.a.cfg.PolledUsage = func() (time.Time, []AntigravityUsageBucket, bool) { return time.Now().Add(-time.Minute), room, true }
+		if obs := w.observe(t); obs.State != decide.Idle {
+			t.Fatalf("older saved reading won: %+v", obs)
+		}
+		w.a.cfg.PolledUsage = func() (time.Time, []AntigravityUsageBucket, bool) {
+			return time.Now().Add(-9 * time.Minute), room, true
+		}
+		if err := w.a.dir.saveAntigravityUsageReading(saved); err != nil {
+			t.Fatal(err)
+		}
+		if obs := w.observe(t); obs.ErrorClass != decide.ErrRateLimit {
+			t.Fatalf("older polled reading won: %+v", obs)
+		}
+	})
+}

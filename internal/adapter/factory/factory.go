@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/adapter"
@@ -14,6 +15,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/envvar"
+	"github.com/looptender/looptender/internal/userdir"
 )
 
 func New(a config.Agent, stateDir, target string) (adapter.Adapter, error) {
@@ -46,12 +48,13 @@ func New(a config.Agent, stateDir, target string) (adapter.Adapter, error) {
 			cmd = append(cmd, "--add-dir", addDir)
 		}
 		return runner.NewAntigravity(runner.AntigravityConfig{
-			Command:   cmd,
-			Workdir:   a.Antigravity.Workdir,
-			Env:       a.Antigravity.Env,
-			Model:     a.Antigravity.Model,
-			Effort:    a.Antigravity.Effort,
-			ReadUsage: AntigravityUsage(cli, a.Antigravity.Env, a.Antigravity.Workdir),
+			Command:     cmd,
+			Workdir:     a.Antigravity.Workdir,
+			Env:         a.Antigravity.Env,
+			Model:       a.Antigravity.Model,
+			Effort:      a.Antigravity.Effort,
+			ReadUsage:   AntigravityUsage(cli, a.Antigravity.Env, a.Antigravity.Workdir),
+			PolledUsage: AntigravityPolledUsage(a.Antigravity.Env, ""),
 		}, dir), nil
 	}
 	if h, ok := runner.New(a, dir); ok {
@@ -85,4 +88,63 @@ func AntigravityUsage(cli string, extra map[string]string, workdir string) func(
 		}
 		return out, nil
 	}
+}
+
+func AntigravityPolledUsage(extra map[string]string, dir string) func() (time.Time, []runner.AntigravityUsageBucket, bool) {
+	if len(extra) != 0 {
+		return nil
+	}
+	return func() (time.Time, []runner.AntigravityUsageBucket, bool) {
+		d := dir
+		if d == "" {
+			var err error
+			if d, err = userdir.Config("accounts"); err != nil {
+				return time.Time{}, nil, false
+			}
+		}
+		catalog, err := accounts.Load(d)
+		if err != nil {
+			return time.Time{}, nil, false
+		}
+		quota, err := accounts.LoadAntigravityQuota(d)
+		if err != nil {
+			return time.Time{}, nil, false
+		}
+		return PolledAntigravityBuckets(catalog, quota)
+	}
+}
+
+func PolledAntigravityBuckets(catalog accounts.File, quota accounts.QuotaFile) (time.Time, []runner.AntigravityUsageBucket, bool) {
+	var at time.Time
+	var details *accounts.QuotaDetails
+	for _, q := range quota.Entries {
+		s := q.Success
+		if s == nil || s.Reason != "" || s.Details == nil || s.Details.Partial || !s.At.After(at) {
+			continue
+		}
+		for _, e := range catalog.Entries {
+			if e.ID == q.ID && e.Provider == "antigravity" && e.Mode == "inherited" && e.Revision == q.Revision && e.Context == q.Context {
+				at, details = s.At, s.Details
+			}
+		}
+	}
+	if details == nil {
+		return time.Time{}, nil, false
+	}
+	out := make([]runner.AntigravityUsageBucket, 0, len(details.Buckets))
+	for _, b := range details.Buckets {
+		if len(b.Windows) != 1 {
+			return time.Time{}, nil, false
+		}
+		w := b.Windows[0]
+		if w.UsedPercent >= 100 {
+			return time.Time{}, nil, false
+		}
+		bucket := runner.AntigravityUsageBucket{ID: b.Key, Remaining: (100 - w.UsedPercent) / 100}
+		if w.ResetsAt != nil {
+			bucket.Resets = *w.ResetsAt
+		}
+		out = append(out, bucket)
+	}
+	return at, out, true
 }
