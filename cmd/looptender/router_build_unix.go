@@ -90,7 +90,7 @@ func (h *routerHandler) Status() channel.Status {
 	if h.reader != nil {
 		usable = h.reader.Usable
 	}
-	switch d, known := h.Router.NextUsable(exclude, usable); {
+	switch d, known := h.Router.NextUsable(login.ProviderClaude, exclude, usable); {
 	case !known:
 		st.NextState = "unknown"
 	case d.Subscription != "":
