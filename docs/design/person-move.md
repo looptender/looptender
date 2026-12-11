@@ -1,0 +1,94 @@
+# Moving a loop to a route a person chooses
+
+Status: proposed in a draft pull request. Fixture-tested only; no live loop was changed.
+
+A person can pick one of a loop's configured routes in Looptender Studio and ask the loop to move there. On the loop's next check, looptender briefs that route and makes it current, using the same handoff it uses at a limit. No limit has to be reached first. On Antigravity and Grok Build (formerly Cursor), where looptender cannot read a limit, this is the manual handoff BB threads already get from BB's own interface.
+
+This change adds the request, the decision and the Studio API. The **Move to…** control in Studio's Work detail panel is a separate pull request in looptender-studio.
+
+## What it may move to
+
+The target is a fallback candidate already in the loop's route list: its own `fallbacks.yaml`, or the resolved list when the loop follows `routes: standard`. It must not be disabled and must not be the current route. Nothing is configured by the move: no route, account, candidate, opt-in or limit is added or changed.
+
+The first route (`primary`) is not a move target in this change. Returning to it is what switch-back already does.
+
+## Who may ask
+
+Only a person, in a local Studio session:
+
+- The review and the confirmation are refused for any session no person opened, including agents, BB threads and supervised sessions, with the same check and wording as the route-mode change (`studioAccountWho(session).Caller` must be `person`).
+- A remote session is refused: `move` is not a remote action, so the remote server answers "not available from a remote device".
+- There is no CLI command in this change.
+
+## The flow
+
+1. **Review.** `POST /api/v2/loops/<key>/prepare` with `{"action":"move","route":"<candidate id>"}`. Looptender checks the conditions it can see now (below) and returns a review that states exactly what will happen.
+2. **Confirm.** `POST …/confirm` with the review's form value, before it expires. The loop's registration and configuration must be unchanged since the review, and the conditions are checked again. Looptender then writes a move request into the loop's `control.json`:
+
+   ```json
+   "moveRequest": {"id": "…", "route": "example-fallback", "from": "primary", "requestedAt": "…"}
+   ```
+
+   Writing the request changes nothing else. A request already waiting is replaced only by a new confirmed review.
+3. **Next check.** The check reads the request, removes it from `control.json` before anything is attempted, and decides with a pure function, `decide.PersonMove`. A request is acted on at most once, whatever the outcome.
+4. **Move.** If allowed, the check runs the existing handoff with that one candidate and the reason `person_move`. Brief, exact probe, session claim, switch in place or activation, conversation creation and the unknown-outcome hold are the existing code, unchanged.
+5. **Record.** The check reports a `person_move` event with the route and the outcome (`moved`, `not_moved` with the handoff's notes, or `refused` with the reason), and the check result's reason says the same.
+
+## The decision
+
+`decide.PersonMove` is a pure function with table tests. It takes the request, the control gate, the observation and the facts below, and returns one verdict. The first matching row wins.
+
+| Condition | Verdict | Effect |
+| --- | --- | --- |
+| Stop requested | `stopped` | Request dropped; stop runs as usual |
+| Paused, disabled, completed or holding for a person | `held` | Request dropped; nothing sent |
+| Request older than 30 minutes | `expired` | Request dropped |
+| Route not configured, or disabled | `unknown_route` | Request dropped |
+| Route is the current route | `already_there` | Request dropped |
+| The current route is refused, restricted or held for either | `declined` | Request dropped; the existing hold applies |
+| A conversation creation with an unknown outcome is on record | `new_thread_pending` | Request dropped; the existing hold applies |
+| Opted-in candidate and the per-loop cap is used | `new_thread_cap` | Request dropped |
+| Opted-in candidate within an hour of the last creation | `new_thread_spacing` | Request dropped |
+| Network down | `network_down` | Request dropped |
+| The host's admission limit defers provider work | `admission` | Request dropped |
+| Otherwise | `allowed` | Handoff to that one route |
+
+Stop and pause win because they are checked first. A check that stops early for stop, pause, disabled, completion or a hold also drops a waiting request, so a resumed loop never acts on a move asked for before the pause.
+
+`declined` means `obs.State` is `error` with the class `refused` or `restricted`, a refusal streak is counting, or looptender is holding the loop on a declined target. A move is never a way around a provider's safeguards.
+
+## The rules it keeps
+
+Every existing handoff rule is unchanged:
+
+- **Conversation creation.** A conversation is created only for a candidate that opted in with `bb.new_thread`. It counts in the same per-loop cap (`loop.limits.max_new_threads`) and the same one-hour spacing, recorded in the same state.
+- **Unknown outcome.** An attempt whose outcome is unknown holds the loop for a person and is never retried, through the existing `newThreadIntent` record. The request is already gone, so nothing retries it.
+- **Candidates without the opt-in.** They move only where the existing handoff can do so without creating anything: a switch in place, or the candidate's own configured session. If the handoff cannot, nothing moves, and the result says why from the handoff's notes, for example "the thread is mid-turn" or "its probe failed".
+- **The conversation left behind.** Looptender never stops, archives, re-parents or messages it.
+- **Sends.** The brief is an automatic send. It needs and spends the send allowance like any handoff brief.
+
+## After the move
+
+The move is not a pin. The routing rule still holds: work does not stop while any route can take it, and a loop returns to the most preferred available route. Switch-back runs under the loop's existing `switch_back` policy (`min_after`, `min_on_route`, probes per day), counted from the move. A later limit on the new route hands off as usual. To keep a loop on a route, a person changes the route list, as before.
+
+## What the review says
+
+The review names the loop by its Studio title and states:
+
+- the route it moves to, and the route it leaves;
+- whether a new BB thread is started ("Starts a new BB thread: 1 of 3 this loop may start, at least an hour apart") or the same conversation continues on the new route ("Switches this thread in place" or "Briefs the route's own session");
+- that the conversation it leaves is not stopped, archived or messaged;
+- that it happens on the next check, at most once, and is dropped if stop, pause or a hold comes first;
+- that switch-back rules are unchanged.
+
+A review the conditions already refuse is a refusal with the reason, not a review.
+
+## AGENTS.md
+
+A person's move to an opted-in candidate is a handoff to a fallback candidate that opted in with `bb.new_thread`, so it falls under the first case in which looptender creates a conversation. The sentence names only that a handoff happened, not what started it, so it stays true. A wording that says so explicitly is proposed in the pull request for the owner to decide; this change does not edit AGENTS.md.
+
+## Not in this change
+
+- The Studio **Move to…** control, and the snapshot fields Studio would use to show a waiting request and which routes can be chosen. They come with the Studio pull request and the schema copy it needs.
+- A CLI command.
+- Moving to the first route.
