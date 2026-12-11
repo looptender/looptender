@@ -106,6 +106,14 @@ func TestGrokACPGateAuthenticatesOnlyWithAStoredLogin(t *testing.T) {
 	if err != nil || !got.TurnReturned || strings.Contains(written, "authenticate") {
 		t.Fatalf("an agent that asks for no sign-in is not authenticated: %+v %v", got, err)
 	}
+	got, err, _ = grokExchange(t, "", GrokACPSettings{Authenticate: true}, grokInit, `{"jsonrpc":"2.0","id":7,"method":"_x.ai/fs/read_file","params":{}}`)
+	if err == nil || got.SignInNeeded {
+		t.Fatalf("a protocol fault after authenticate is not a sign-in failure: %+v %v", got, err)
+	}
+	got, err, _ = grokExchange(t, "", GrokACPSettings{Authenticate: true}, grokInit)
+	if err == nil || !got.SignInNeeded {
+		t.Fatalf("an unanswered authenticate is a sign-in failure: %+v %v", got, err)
+	}
 	got, err, _ = grokExchange(t, "", GrokACPSettings{Authenticate: true}, grokInit, `{"jsonrpc":"2.0","id":"keepgoing-auth","error":{"code":-32000,"message":"Authentication required"}}`)
 	if err == nil || !got.SignInNeeded {
 		t.Fatalf("a refused sign-in: %+v %v", got, err)

@@ -227,7 +227,7 @@ func ExchangeGrokACP(ctx context.Context, r io.Reader, w io.Writer, saved, cwd, 
 		return GrokACPOutcome{AntigravityACPOutcome: AntigravityACPOutcome{Failed: true}}, errors.New("acp: exchange configuration failed")
 	}
 	fail := func(stage string) (GrokACPOutcome, error) {
-		if g.auth == "sent" {
+		if g.auth == "sent" && (stage == "read" || stage == "cancelled") {
 			g.out.SignInNeeded = true
 		}
 		_ = g.fail()
