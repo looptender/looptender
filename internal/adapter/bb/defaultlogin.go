@@ -176,6 +176,9 @@ func pluginContributesEnv(ctx context.Context, fsys fs.FS) (bool, error) {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("%s is a link, which is not followed", path)
+		}
 		if d.IsDir() {
 			if path == "node_modules/@get-bb" || strings.HasSuffix(path, "/node_modules/@get-bb") || d.Name() == ".git" {
 				return fs.SkipDir

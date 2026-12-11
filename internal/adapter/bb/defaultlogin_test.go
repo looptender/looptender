@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -187,5 +189,20 @@ func TestPluginScanReadsOnlyThePluginsOwnCode(t *testing.T) {
 				t.Fatalf("got %v, %v; want %v", got, err, tc.want)
 			}
 		})
+	}
+}
+
+func TestPluginScanRefusesALink(t *testing.T) {
+	root := t.TempDir()
+	elsewhere := t.TempDir()
+	if err := os.WriteFile(filepath.Join(elsewhere, "server.js"), []byte("bb.providers.experimental_contributeEnv('codex', f)"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, filepath.Join(root, "dist")); err != nil {
+		t.Skipf("links unavailable: %v", err)
+	}
+	found, err := pluginContributesEnv(context.Background(), os.DirFS(root))
+	if err == nil || found {
+		t.Fatalf("a linked folder was read as contributing nothing: found=%v err=%v", found, err)
 	}
 }
