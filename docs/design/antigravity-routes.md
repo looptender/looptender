@@ -1,6 +1,6 @@
 # Antigravity in route lists
 
-Status: design, 2026-12-11. The first part (model, Opus rule, limit detection) is built in the pull request that adds this note; fallbacks both ways follow in a second pull request.
+Status: design, 2026-12-11. Built in two pull requests: the model, the Opus rule and limit detection first, then fallbacks both ways.
 
 The owner asked for the best way to put Antigravity (`agy`) in a route list, to behave like the other providers: at a proven limit, the next route in the person's order, and back again when the window resets. This note records what `agy` offers, what was checked and how, and what looptender builds on it.
 
@@ -18,14 +18,14 @@ All checks ran against `agy` 1.5.28 on macOS arm64 on 2026-12-11, in throwaway d
 
 ## Decisions
 
-1. **One Antigravity login per device.** Without a per-launch login, two Antigravity subscriptions cannot be switched by looptender. The accounts catalog keeps accepting only `inherited` for Antigravity. A route list can still hold Antigravity routes on that one login, and the order moves to the next route when it is spent. Remaining caveat, stated once: *a second Antigravity login on the same device is not supported, because `agy` offers no way to choose a login per launch.*
+1. **One Antigravity login per device.** Without a per-launch login, two Antigravity subscriptions cannot be switched by looptender. The accounts catalog keeps accepting only `inherited` for Antigravity. A route list can hold Antigravity routes on that one login, but one never hands off to another: guided setup puts an Antigravity primary in the `antigravity` group, candidates default to it, and a handoff skips candidates in the active route's group. With no proven limit (decision 3), no Antigravity route hands off at all. Remaining caveat, stated once: *a second Antigravity login on the same device is not supported, because `agy` offers no way to choose a login per launch.*
 2. **The route names its model; Opus is refused.** `antigravity.model` and `antigravity.effort` are set with `session/set_config_option` before every prompt, and the prompt is sent only after the agent echoes the requested values. Whether or not a model is configured, the session's model is read from `configOptions`; if it is not reported, or it is an Opus model, no prompt is sent. Configuration naming Opus is refused at validation (owner rule, 2026-12-10: Antigravity's third-party quota is too small to keep a loop going).
 3. **No limit is inferred; the reading is shown.** Because nothing structured tells a limit from a restriction, every Antigravity failure but a refusal stays `unknown`, which holds and never moves the work. After a prompt answered with a JSON-RPC error (never a crash, stop reason or held turn), the adapter takes one `/usage` reading within two minutes of the turn ending, saves it with the turn, and shows a spent window for the route's model family as evidence. A spent window alone does not prove the turn hit it: other work on the same login can spend it while the turn failed for another reason. A rule that would prove it (a reading with room before the prompt and a spent one after the error) is a decision left open; see [Antigravity](../antigravity.md#usage-limits).
 4. **A refusal is never a limit.** An ACP `stopReason` of `refusal` is recorded as `refused`, which continues in the same session with spacing and never hands off. `/usage` is not read for it.
-5. **Fallbacks both ways (second pull request).** The primary-only rule is lifted.
-   - **Antigravity first, then others.** An Antigravity route would hand off at a proven limit to the next route; until a limit can be proven (decision 3) it holds instead, under the existing handoff rules, caps and holds. Switch-back probes it with a model-free probe: signed in (`agy login --status`), the model listed (`agy models`), and room in the model family's windows (`/usage`).
-   - **Antigravity as a fallback.** An Antigravity candidate is probed the same way and, on a handoff, starts a new ACP conversation with the handoff brief.
-   - A deferred permission hold still blocks every send to that target. A candidate with a hold is not probed healthy.
+5. **Fallbacks both ways.** The primary-only rule is lifted for a route that names `antigravity.model`.
+   - **Antigravity first, then others.** An Antigravity route would hand off at a proven limit to the next route; until a limit can be proven (decision 3) it holds instead. Switch-back probes it with a model-free probe: signed in (`agy login --status`), the model listed (`agy models`), and room in the model family's windows (`/usage`).
+   - **Antigravity as a fallback.** An Antigravity candidate is probed the same way. Its first handoff starts a new ACP conversation with the brief; a later handoff to it resumes that conversation.
+   - A deferred permission hold still blocks every send to that target. The probe does not read holds, so a candidate with one can be probed healthy; its send is refused and counts as a rejected takeover.
 6. **Nothing here depends on BB.** The adapter, probe and limit reading run the `agy` CLI directly.
 
 ## Not run live

@@ -143,7 +143,7 @@ func TestInitAntigravityRejectsUnsupportedOptionsWithoutWrites(t *testing.T) {
 		reason string
 	}{
 		{"account", []string{"--account-dir", "fictional-account"}, "does not support --account-dir"},
-		{"model", []string{"--model", "example-model"}, "does not support --model"},
+		{"opus model", []string{"--model", "claude-opus-5-5"}, "Opus is not used on Antigravity"},
 		{"fallback", []string{"--fallback", "codex:another-pool"}, "does not support --fallback"},
 		{"antigravity fallback", []string{"--agent", "codex", "--fallback", "antigravity:another-pool"}, "fallback must be claude or codex"},
 		{"thread", []string{"--thread", "thr_fixture"}, "only used with bb"},
@@ -162,8 +162,8 @@ func TestInitAntigravityRejectsUnsupportedOptionsWithoutWrites(t *testing.T) {
 	}
 }
 
-func TestFallbacksAddRejectsAntigravity(t *testing.T) {
-	if err := fallbackAddAgentSupported("antigravity"); err == nil || !strings.Contains(err.Error(), "Antigravity cannot be a fallback yet") {
+func TestFallbacksAddAntigravityNeedsAModel(t *testing.T) {
+	if err := fallbackAddAgentSupported("antigravity"); err == nil || !strings.Contains(err.Error(), "write one by hand") {
 		t.Fatalf("fallbackAddAgentSupported(antigravity) = %v", err)
 	}
 
@@ -175,7 +175,7 @@ func TestFallbacksAddRejectsAntigravity(t *testing.T) {
 	cfgPath := filepath.Join(f.destination, config.FileName)
 	var out, errBuf bytes.Buffer
 	code = fallbacksAdd(env{context.Background(), &out, &errBuf}, []string{"-c", cfgPath, "--agent", "codex"}, strings.NewReader(""), f.lookPath, nil)
-	if code == 0 || !strings.Contains(errBuf.String(), "An Antigravity primary supports standalone loops only") {
+	if code == 0 || !strings.Contains(errBuf.String(), "An Antigravity primary needs antigravity.model before it has fallbacks") {
 		t.Fatalf("fallbacks add on antigravity primary: %d %q %q", code, out.String(), errBuf.String())
 	}
 }
