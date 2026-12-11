@@ -112,8 +112,8 @@ func TestGrokACPGateAuthenticatesOnlyWithAStoredLogin(t *testing.T) {
 	}
 	two := strings.Replace(grokInit, `[{"id":"grok.com","name":"Example sign-in"}]`, `[{"id":"grok.com","name":"A"},{"id":"other","name":"B"}]`, 1)
 	got, err, written = grokExchange(t, "", GrokACPSettings{Authenticate: true}, two, grokAuthOK)
-	if err == nil || !got.SignInNeeded || strings.Contains(written, "authenticate") {
-		t.Fatalf("two sign-in methods are never chosen between: %+v %v", got, err)
+	if err == nil || got.SignInNeeded || strings.Contains(written, "authenticate") {
+		t.Fatalf("two sign-in methods are never chosen between, and are not a sign-in failure: %+v %v", got, err)
 	}
 }
 

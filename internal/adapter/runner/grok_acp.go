@@ -172,7 +172,6 @@ func (g *GrokACPGate) readAuthMethods(fields map[string]json.RawMessage) error {
 		return nil
 	case 1:
 	default:
-		g.out.SignInNeeded = true
 		return g.fail()
 	}
 	m, err := cursorObject(methods[0])
