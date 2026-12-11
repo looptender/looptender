@@ -592,7 +592,11 @@ says what it shows, with how old it is:
     Node script on macOS) usually cannot be found or run. When the configured `bb` is a
     bare name that is not on the caller's PATH, the read uses the program a loop's
     supervisor last ran and the PATH it ran it with (`bb-program.json`, below), then the
-    path the supervisor recorded in `state.json` (`bbPath`) on its own. Either program
+    path the supervisor recorded in `state.json` (`bbPath`) on its own. A `bb` that is
+    found (a path in the configuration, or a bare name on the caller's PATH) but starts
+    with `#!/usr/bin/env node` while `node` is not on the caller's PATH is run with the
+    PATH of a `bb-program.json` that names the same file; with no such record it is run
+    as it is, fails, and its loops read "BB not read". Either program
     must have the configured name and still be an executable regular file owned by you
     or root and not writable by everyone. `bb-program.json` must be a private regular
     file of yours (not a link); otherwise it is ignored. From its PATH only folders that
@@ -724,7 +728,14 @@ those two rows. Both come from structured state only:
   "(router)" beside the loops' accounts. The router's answer can be for any session in
   the directories it covers, including one that is not a loop, so it never hides or
   replaces a loop's account, and an account in use is never "next". With neither,
-  "unknown". Each account placed by an observation shows its age ("seen 3 h ago", the
+  "unknown", followed by why, counted over that provider's loops: "In use: unknown
+  (no saved account: 4 loops; observation too old: 1 loop)". The reasons are those
+  `accounts use --json` gives each unknown loop (`reason`), in words: "reading BB"
+  (`read_pending`, the background read has not finished), "BB not read"
+  (`bb_unreachable`, `bb` could not run or did not report one machine), "BB settings
+  unverified", "no saved account", "observation too old", "not observed" and the
+  others above. A provider no loop runs on reads "In use: no loop runs on it", but
+  only when every loop was read. Each account placed by an observation shows its age ("seen 3 h ago", the
   oldest when several loops are on it), and the router's answer shows when it was
   given ("answered 5 min ago"); a stated account shows none.
 - **Next.** Where work goes when the account in use is full, by the router's own rules:

@@ -487,7 +487,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 		NeedsYou: []studioNeed{}, Loops: []studioLoop{}}
 	out.Accounts = studioAccountsOf(r.AccountUse, r.accountOrder, r.accountDefaultRouteOrder, r.accountReserves, r.accountCanReauth, r.accountUpdating, r.claudeLauncher, r.ReadAt)
 	out.Accounts.Switching = r.routerSwitching
-	studioPlaceAccounts(&out.Accounts, r.AccountUse, r.routerSwitching, r.ReadAt)
+	studioPlaceAccounts(&out.Accounts, r.AccountUse, studioLoopsRead{unknown: r.accountUnknown, all: r.accountLoopsRead}, r.routerSwitching, r.ReadAt)
 	accountOf := map[string]string{}
 	basisOf := map[string]string{}
 	for _, a := range r.AccountUse {
