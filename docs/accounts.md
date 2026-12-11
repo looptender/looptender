@@ -162,7 +162,8 @@ Grok Build, BB and other providers may be selected as externally_managed entries
 without CLI, account-directory or working-directory flags. `externally_managed`
 is the only selection BB and other providers accept, and `add` and `update`
 choose it when `--selection` is left out; any other selection is refused with a
-message naming the flag.
+message naming the flag. BB and other cards say external or unsupported; use
+their own controls. This is not generic API authentication.
 
 **A second Grok Build login (unreleased).** Grok Build keeps each login in its
 own `GROK_HOME`. Sign in with Grok Build's own login command in a new folder
@@ -197,8 +198,7 @@ for older builds:
   relabel a schema-3 file or delete the entry by hand to make an older build
   accept it.
 
-No migration or rollback has been run for this change. BB and other cards say external or unsupported; use their own
-controls. This is not generic API authentication.
+No migration or rollback has been run for this change.
 
 **Grok Build (unreleased).** `accounts check` on a Grok Build entry finds `agent` on
 the PATH of the environment the check runs in, runs `agent --version` and
