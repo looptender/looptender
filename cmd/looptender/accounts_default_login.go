@@ -12,7 +12,7 @@ import (
 
 const (
 	bbSettingsCacheFor = 2 * time.Minute
-	bbSettingsKeepFor  = 10 * time.Minute
+	bbSettingsKeepFor  = 3 * time.Minute
 	bbSettingsBudget   = 20 * time.Second
 )
 

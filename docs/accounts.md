@@ -529,31 +529,51 @@ says what it shows, with how old it is:
   decides on it. It is also one thread's report, or one supervisor's start, not a
   statement about every thread BB runs: a session that began before BB was given another
   directory still reports the old one.
-- **With no record, BB's own settings.** A BB thread whose loop has no record for its
-  provider (a Codex thread, or a Claude thread nothing has been noted from) is placed on
-  the default login, `~/.claude` or `~/.codex`, only when all of these hold:
-  - BB lists exactly one machine, and the thread runs on it;
-  - BB's machine variables, for every project and for the thread's project
-    (`bb machine env list`), name none of `CLAUDE_CONFIG_DIR`,
-    `CLAUDE_SECURESTORAGE_CONFIG_DIR` and `CODEX_HOME` (BB shows names, not values);
-  - no enabled BB plugin can add a provider variable of its own. A plugin does that from
-    its code (`experimental_contributeEnv`), not from its manifest, so looptender reads
-    each enabled plugin's JavaScript and TypeScript files for that call, leaving out the
-    plugin SDK, documentation and type declarations. A plugin that has it, or one that
-    cannot be read, makes the answer unknown.
+- **BB's own settings, when Studio or `accounts use` asks.** A BB thread whose route
+  states no account is checked against BB's settings. Only `accounts use` and Studio's
+  Accounts page (the panel server Studio starts) ask BB; checks, `status`, `panel list`,
+  control reviews, the remote view and `--offline` never do, and show only recorded
+  observations.
+  - **Settings that choose a login make the account unknown.** When BB's machine
+    variables (`bb machine env list`, for every project or for the thread's project)
+    name any of `CLAUDE_SECURESTORAGE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`,
+    `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` for a Claude thread, or
+    `CODEX_API_KEY` or `OPENAI_API_KEY` for a Codex thread, the loop reads "unknown",
+    even with a record: a recorded directory does not win over a setting that chooses
+    the login another way. BB shows names, not values.
+  - **A record of the default login yields to a directory setting.** When the record is
+    the default directory and BB's settings now name `CLAUDE_CONFIG_DIR` (or
+    `CODEX_HOME`), the loop reads "unknown": BB may have been given another directory
+    since the record. A record of another directory is kept.
+  - **Settings that cannot be read make the account unknown.** A failed `bb` command,
+    more than one machine, a thread on another machine, a plugin that can add
+    variables of its own or cannot be read, or no reading yet all read "unknown".
+  - **With no record, the default login.** A loop with no record for its provider (a
+    Codex thread, or a Claude thread nothing has been noted from) is placed on the
+    default login, `~/.claude` or `~/.codex`, only when the settings were read and name
+    none of the variables above, nor `CLAUDE_CONFIG_DIR` or `CODEX_HOME`.
+
+  A plugin adds a provider variable from its code (`experimental_contributeEnv`), not
+  from its manifest, so looptender reads each enabled plugin's JavaScript and
+  TypeScript files for that call, leaving out the plugin SDK, documentation and type
+  declarations; a linked file or folder in a plugin counts as unreadable.
 
   The account is then the one catalog entry of that provider whose directory is the
   default: an `inherited` entry, or one naming `~/.codex` or `~/.claude`. Two such entries
   read "ambiguous" and none reads as no saved account. In `accounts use` the loop is
   `observed` with `observedSource` `bb_environment` ("from BB's settings" in text), dated
   when the settings were read. `accounts use` waits for the read. Studio's Accounts page
-  never waits: it uses the last read, at most ten minutes old, and starts a new one in
+  never waits: it uses the last read, at most three minutes old, and starts a new one in
   the background when the last is more than two minutes old, so the first view after a
-  start reads "unknown". Checks, `status` and the panel's map never ask BB for this and
-  show only recorded observations. Any other answer, or a failed `bb` command, leaves the loop "unknown".
-  One gap remains: a directory variable set in the environment BB itself was started
-  from is not in these settings, so starting BB from a shell that sets one makes this
-  placement wrong.
+  start, or after a quiet spell, reads "unknown". Settings changed in BB since the last
+  read are not seen until the next one.
+
+  Gaps remain. A variable set in the environment BB itself was started from is not in
+  these settings, so starting BB from a shell that sets one makes this placement wrong.
+  A plugin that adds variables through a helper of another name, or from code outside
+  its folder, is not found. A supervisor started from another thread records nothing for
+  the loop (above), so such a loop depends on its own thread's note or on these
+  settings.
 - **What is kept.** `route-account.json` in the loop's state directory: the provider, a
   digest of the directory under a random key kept in the same file, the time and the
   source. The path is not stored in plain text, and none appears in status, the panel or

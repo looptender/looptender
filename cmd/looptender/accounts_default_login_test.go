@@ -161,16 +161,16 @@ func TestBBSettingsCacheWaitsOnlyWhenAsked(t *testing.T) {
 	if probe.machine != 2 {
 		t.Fatalf("probe %+v", probe)
 	}
-	got = bbLoginSettingsFromBB(refs, t0.Add(20*time.Minute), false)
+	got = bbLoginSettingsFromBB(refs, t0.Add(10*time.Minute), false)
 	if got["thr_example_a"].Readable {
-		t.Fatalf("a reading older than ten minutes was used: %+v", got)
+		t.Fatalf("a reading older than three minutes was used: %+v", got)
 	}
-	waitForBBSettingsRead(t, t0.Add(20*time.Minute))
-	got = bbLoginSettingsFromBB([]bbThreadRef{{CLI: "bb", Thread: "thr_example_new"}}, t0.Add(20*time.Minute), false)
+	waitForBBSettingsRead(t, t0.Add(10*time.Minute))
+	got = bbLoginSettingsFromBB([]bbThreadRef{{CLI: "bb", Thread: "thr_example_new"}}, t0.Add(10*time.Minute), false)
 	if bs, ok := got["thr_example_new"]; !ok || bs.Readable {
 		t.Fatalf("a thread not read yet must be unverified: %+v", got)
 	}
-	waitForBBSettingsRead(t, t0.Add(20*time.Minute))
+	waitForBBSettingsRead(t, t0.Add(10*time.Minute))
 }
 
 func waitForBBSettingsRead(t *testing.T, at time.Time) {
