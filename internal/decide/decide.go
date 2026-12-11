@@ -57,6 +57,7 @@ type Observation struct {
 	RetryUnverified     bool
 	ResetsAt            time.Time
 	LimitWindow         LimitWindow
+	IdleUsageLimit      bool
 	TurnModel           string
 	AwaitingInput       bool
 	DeferredInteraction bool
@@ -412,21 +413,18 @@ func decideRules(in Input) Decision {
 	if o.AwaitingInput {
 		return none("waiting on a person (pending interaction)")
 	}
-	if o.State != Error {
+	if o.State != Error || o.IdleUsageLimit {
+		idle := o.State == Idle || o.IdleUsageLimit
 		if o.ActiveChildren > 0 {
-			if childErrorWake(in) {
-				return Decision{Action: Wake, Reason: ChildErrorWakeReason, ChildErrorWake: true}
+			asIdle := in
+			if o.IdleUsageLimit {
+				asIdle.Obs.State = Idle
 			}
-			if laneSettledWake(in) {
-				return Decision{Action: Wake, Reason: LaneSettledWakeReason, LaneSettledWake: true}
-			}
-			if usageWarningWake(in) {
-				return Decision{Action: Wake, Reason: UsageWarningWakeReason, UsageWarningWake: true}
-			}
-			if hostOverloadWake(in) {
-				return Decision{Action: Wake, Reason: HostOverloadWakeReason, HostOverloadWake: true}
-			}
-			if in.AssignmentReady <= 0 || o.State != Idle || o.ChildrenUnverified {
+			if d, wake := childrenWake(asIdle); wake {
+				if !o.IdleUsageLimit {
+					return d
+				}
+			} else if in.AssignmentReady <= 0 || !idle || o.ChildrenUnverified {
 				return none("child work running")
 			}
 		}
@@ -950,4 +948,18 @@ func classOrUnknown(c ErrorClass) ErrorClass {
 		return ErrUnknown
 	}
 	return c
+}
+
+func childrenWake(in Input) (Decision, bool) {
+	switch {
+	case childErrorWake(in):
+		return Decision{Action: Wake, Reason: ChildErrorWakeReason, ChildErrorWake: true}, true
+	case laneSettledWake(in):
+		return Decision{Action: Wake, Reason: LaneSettledWakeReason, LaneSettledWake: true}, true
+	case usageWarningWake(in):
+		return Decision{Action: Wake, Reason: UsageWarningWakeReason, UsageWarningWake: true}, true
+	case hostOverloadWake(in):
+		return Decision{Action: Wake, Reason: HostOverloadWakeReason, HostOverloadWake: true}, true
+	}
+	return Decision{}, false
 }

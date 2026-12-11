@@ -72,7 +72,7 @@ var Adapters = []Adapter{
 	{ID: "antigravity", Title: "Antigravity ACP", Registered: true,
 		Files: []string{"internal/adapter/runner/antigravity_protocol.go", "internal/adapter/runner/antigravity_acp_protocol.go", "internal/adapter/runner/antigravity_acp_exchange.go", "internal/adapter/runner/antigravity_acp_hold.go",
 			"internal/adapter/runner/antigravity_runner.go", "internal/adapter/runner/antigravity_worker.go", "internal/adapter/runner/antigravity_limits.go", "internal/adapter/runner/antigravity_usage_limit.go"},
-		Inputs: []string{"AwaitingInput", "Background", "DeferredInteraction", "ErrorClass", "Evidence", "LimitWindow", "ResetsAt", "State", "Turn"}},
+		Inputs: []string{"AwaitingInput", "Background", "DeferredInteraction", "ErrorClass", "Evidence", "IdleUsageLimit", "LimitWindow", "ResetsAt", "State", "Turn"}},
 	{ID: "process", Title: "Generic process", Registered: true,
 		Files:  []string{"internal/adapter/process/process.go"},
 		Inputs: []string{"AwaitingInput", "Background", "ErrorClass", "Evidence", "Gone", "Queued", "State"}},
@@ -85,7 +85,7 @@ var Adapters = []Adapter{
 }
 
 var ObservationFields = []string{"ActiveChildIDs", "ActiveChildren", "AwaitingChildren", "AwaitingInput", "Background", "ChildOutcome", "ChildTitles", "ChildrenUnverified", "DeferredInteraction", "DirectChildren", "ErrorClass",
-	"ErrorTurn", "ErrorTurnOutput", "ErroredChildren", "Evidence", "Gone", "HealthyChildren", "LimitWindow", "ModelFallback", "Queued", "ResetsAt", "RetryDeclined", "RetryExpired", "RetryKnown", "RetryUnverified", "Retrying", "SessionLost", "State", "Title", "Turn", "TurnModel", "TurnUnknown", "Turns"}
+	"ErrorTurn", "ErrorTurnOutput", "ErroredChildren", "Evidence", "Gone", "HealthyChildren", "IdleUsageLimit", "LimitWindow", "ModelFallback", "Queued", "ResetsAt", "RetryDeclined", "RetryExpired", "RetryKnown", "RetryUnverified", "Retrying", "SessionLost", "State", "Title", "Turn", "TurnModel", "TurnUnknown", "Turns"}
 
 func t(path, test string) Ref { return Ref{Path: path, Test: test} }
 func d(path string) Ref       { return Ref{Path: path} }

@@ -50,7 +50,7 @@ func AntigravityLimitObservation(obs decide.Observation, v AntigravityUsageVerdi
 	}
 	label := map[string]string{"gemini": "Gemini", "3p": "Claude and GPT"}[family]
 	words := map[string]string{"five_hour": " 5-hour limit", "seven_day": " weekly limit"}[v.Window]
-	obs.State, obs.ErrorClass = decide.Error, decide.ErrRateLimit
+	obs.State, obs.ErrorClass, obs.IdleUsageLimit = decide.Error, decide.ErrRateLimit, true
 	obs.ResetsAt, obs.LimitWindow = v.Resets, decide.CleanLimitWindow(v.Window, label+words, "")
 	obs.Evidence = evidence.Clean(evidence.Detail{Source: "antigravity_usage", Code: "usage_limit_reached"})
 	return obs
