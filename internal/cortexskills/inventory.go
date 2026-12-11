@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -27,6 +28,7 @@ type Observation struct {
 	Root                                         int
 	Path, DirectoryID, LinkTarget, Code, FileKey string
 	Data                                         []byte
+	ModTime                                      time.Time
 }
 type Root struct {
 	Path, Scope, Layout, Code string

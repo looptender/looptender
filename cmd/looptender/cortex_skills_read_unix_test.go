@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender/internal/cortexskills"
 	"golang.org/x/sys/unix"
@@ -298,5 +299,35 @@ func TestCortexSkillsVanishedChildCoverage(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCortexSkillsRecordWhenAReadableCopyWasModified(t *testing.T) {
+	base := skillsTemp(t)
+	a := filepath.Join(base, "a")
+	file := filepath.Join(a, "real/SKILL.md")
+	skillsWrite(t, file, skillFixture)
+	when := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
+	if err := os.Chtimes(file, when, when); err != nil {
+		t.Fatal(err)
+	}
+	skillLink(t, "missing", filepath.Join(a, "broken"))
+	_, obs := scanCortexSkills(skillRoots(a))
+	seen := 0
+	for _, o := range obs {
+		switch o.Code {
+		case "observed":
+			seen++
+			if !o.ModTime.Equal(when) {
+				t.Errorf("modified time %v, want %v", o.ModTime, when)
+			}
+		default:
+			if !o.ModTime.IsZero() {
+				t.Errorf("%s copy has a modified time", o.Code)
+			}
+		}
+	}
+	if seen != 1 {
+		t.Fatalf("readable copies: %d", seen)
 	}
 }

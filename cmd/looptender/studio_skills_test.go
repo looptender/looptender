@@ -33,7 +33,7 @@ func studioSkillFixture() *studioSkillSource {
 			}
 			path := func(root int, dir string) string { return filepath.Join(roots[root].Path, dir, "SKILL.md") }
 			return roots, []cortexskills.Observation{
-				{Root: 0, Path: path(0, "deploy"), DirectoryID: "deploy", Code: "observed", FileKey: "f1", Data: deploy},
+				{Root: 0, Path: path(0, "deploy"), DirectoryID: "deploy", Code: "observed", FileKey: "f1", Data: deploy, ModTime: dockNow.Add(-2 * time.Hour)},
 				{Root: 4, Path: path(4, "deploy"), DirectoryID: "deploy", Code: "observed", FileKey: "f2", Data: deployOther},
 				{Root: 1, Path: path(1, "review"), DirectoryID: "review", Code: "observed", FileKey: "f3", Data: review},
 				{Root: 5, Path: path(5, "review"), DirectoryID: "review", Code: "observed", FileKey: "f4", Data: review},
@@ -68,6 +68,21 @@ func TestStudioSkillsGroupsByNameWithoutBodies(t *testing.T) {
 	}
 	if !review.Duplicate || review.Conflict || review.Installations[1].Scope != "project" || review.Installations[0].Description != "Review a pull request in two passes." {
 		t.Errorf("review: %+v", review)
+	}
+	if out.Roots[0].Folder != "~/.claude/skills" || out.Roots[5].Folder != "example-app/.claude/skills" || out.Roots[0].Path != "" {
+		t.Errorf("root folders: %+v %+v", out.Roots[0], out.Roots[5])
+	}
+	if d := deploy.Installations[0]; d.Folder != "~/.claude/skills" || d.Path != "" || d.ModifiedAt == nil || !d.ModifiedAt.Equal(dockNow.Add(-2*time.Hour)) {
+		t.Errorf("deploy copy folder and time: %+v", d)
+	}
+	if d := deploy.Installations[1]; d.Folder != "~/.agents/skills" || d.ModifiedAt != nil {
+		t.Errorf("a copy read without a time got one: %+v", d)
+	}
+	if r := review.Installations[1]; r.Folder != "example-app/.claude/skills" {
+		t.Errorf("project copy folder: %+v", r)
+	}
+	if gone.Installations[0].ModifiedAt != nil {
+		t.Error("a broken link got a modified time")
 	}
 	if gone.NameDeclared || gone.Broken != 1 || gone.Installations[0].Digest != "" || gone.Installations[0].Harness != "Antigravity" {
 		t.Errorf("gone: %+v", gone)

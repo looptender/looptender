@@ -1928,6 +1928,10 @@
         "project": {
           "type": "string"
         },
+        "folder": {
+          "type": "string",
+          "description": "The skills folder, always sent: ~/ plus the harness folder for your own skills, or the project name plus the harness folder for a project's."
+        },
         "path": {
           "type": "string",
           "description": "Only with identifiers=1; the home directory is written ~."
@@ -1949,6 +1953,10 @@
         "digest": {
           "type": "string",
           "pattern": "^sha256:[0-9a-f]{12}$"
+        },
+        "modifiedAt": {
+          "$ref": "#/$defs/time",
+          "description": "When SKILL.md was last modified, for a readable copy."
         },
         "linkTarget": {
           "type": "string",
@@ -1975,6 +1983,10 @@
         },
         "project": {
           "type": "string"
+        },
+        "folder": {
+          "type": "string",
+          "description": "The skills folder, always sent: ~/ plus the harness folder for your own skills, or the project name plus the harness folder for a project's."
         },
         "path": {
           "type": "string",

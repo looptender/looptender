@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/looptender/looptender/internal/cortexskills"
 	"golang.org/x/sys/unix"
@@ -160,8 +161,12 @@ func (s *skillScanner) incomplete(root int, code string) {
 }
 
 func (s *skillScanner) add(root int, path, target, code string, data []byte, key string) {
+	s.addAt(root, path, target, code, data, key, time.Time{})
+}
+
+func (s *skillScanner) addAt(root int, path, target, code string, data []byte, key string, mod time.Time) {
 	code = skillScanFailure(code)
-	s.obs = append(s.obs, cortexskills.Observation{Root: root, Path: path, DirectoryID: filepath.Base(filepath.Dir(path)), LinkTarget: target, Code: code, Data: data, FileKey: key})
+	s.obs = append(s.obs, cortexskills.Observation{Root: root, Path: path, DirectoryID: filepath.Base(filepath.Dir(path)), LinkTarget: target, Code: code, Data: data, FileKey: key, ModTime: mod})
 }
 func (s *skillScanner) read(root int, f *os.File, display, target string) {
 	defer f.Close()
@@ -204,7 +209,7 @@ func (s *skillScanner) read(root int, f *os.File, display, target string) {
 		s.add(root, display, target, "read_unknown", nil, "")
 		return
 	}
-	s.add(root, display, target, "observed", data, fmt.Sprintf("%d:%d", native.Dev, native.Ino))
+	s.addAt(root, display, target, "observed", data, fmt.Sprintf("%d:%d", native.Dev, native.Ino), after.ModTime().UTC())
 }
 func (s *skillScanner) walk(root int, dir *os.File, physical, display, link string, hops, depth int, ancestors map[string]bool) {
 	defer dir.Close()
