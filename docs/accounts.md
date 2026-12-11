@@ -546,9 +546,11 @@ says what it shows, with how old it is:
   default: an `inherited` entry, or one naming `~/.codex` or `~/.claude`. Two such entries
   read "ambiguous" and none reads as no saved account. In `accounts use` the loop is
   `observed` with `observedSource` `bb_environment` ("from BB's settings" in text), dated
-  when the settings were read, and Studio counts it for "in use"; the settings are read
-  again after two minutes. `status` and the panel's map still show only recorded
-  observations. Any other answer, or a failed `bb` command, leaves the loop "unknown".
+  when the settings were read. `accounts use` waits for the read. Studio's Accounts page
+  never waits: it uses the last read, at most ten minutes old, and starts a new one in
+  the background when the last is more than two minutes old, so the first view after a
+  start reads "unknown". Checks, `status` and the panel's map never ask BB for this and
+  show only recorded observations. Any other answer, or a failed `bb` command, leaves the loop "unknown".
   One gap remains: a directory variable set in the environment BB itself was started
   from is not in these settings, so starting BB from a shell that sets one makes this
   placement wrong.

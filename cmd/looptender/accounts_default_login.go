@@ -12,6 +12,7 @@ import (
 
 const (
 	defaultLoginCacheFor = 2 * time.Minute
+	defaultLoginKeepFor  = 10 * time.Minute
 	defaultLoginBudget   = 20 * time.Second
 )
 
@@ -20,54 +21,92 @@ type bbThreadRef struct {
 	Thread string
 }
 
-var bbDefaultLogins = defaultLoginsFromBB
-
-var defaultLoginCache struct {
-	sync.Mutex
-	at      time.Time
-	cli     string
-	machine error
-	probe   *bbadapter.DefaultLoginProbe
-	threads map[string]time.Time
-	failed  map[string]bool
+type defaultLoginProbe interface {
+	Machine(ctx context.Context) error
+	Thread(ctx context.Context, thread string) error
 }
 
-func defaultLoginsFromBB(refs []bbThreadRef, now time.Time) map[string]time.Time {
+var newDefaultLoginProbe = func(cli string) defaultLoginProbe { return bbadapter.NewDefaultLoginProbe(cli) }
+
+var bbDefaultLogins = defaultLoginsFromBB
+
+type defaultLoginSnapshot struct {
+	at      time.Time
+	cli     string
+	checked map[string]bool
+}
+
+var defaultLoginState struct {
+	sync.Mutex
+	snap    *defaultLoginSnapshot
+	running bool
+}
+
+func defaultLoginsFromBB(refs []bbThreadRef, now time.Time, wait bool) map[string]time.Time {
 	out := map[string]time.Time{}
 	if len(refs) == 0 {
 		return out
 	}
-	c := &defaultLoginCache
-	c.Lock()
-	defer c.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), defaultLoginBudget)
-	defer cancel()
 	cli := refs[0].CLI
-	if c.probe == nil || c.cli != cli || now.Sub(c.at) > defaultLoginCacheFor || c.at.After(now) {
-		c.at, c.cli = now, cli
-		c.probe = bbadapter.NewDefaultLoginProbe(cli)
-		c.machine = c.probe.Machine(ctx)
-		c.threads, c.failed = map[string]time.Time{}, map[string]bool{}
+	threads := make([]string, 0, len(refs))
+	for _, r := range refs {
+		if r.CLI == cli && r.Thread != "" {
+			threads = append(threads, r.Thread)
+		}
 	}
-	if c.machine != nil {
+	s := &defaultLoginState
+	s.Lock()
+	snap := s.snap
+	if !defaultLoginFresh(snap, cli, threads, now) {
+		if wait {
+			s.Unlock()
+			snap = checkDefaultLogins(cli, threads, now)
+			s.Lock()
+			s.snap = snap
+		} else if !s.running {
+			s.running = true
+			go func() {
+				fresh := checkDefaultLogins(cli, threads, now)
+				s.Lock()
+				s.snap, s.running = fresh, false
+				s.Unlock()
+			}()
+		}
+	}
+	s.Unlock()
+	if snap == nil || snap.cli != cli || now.Before(snap.at) || now.Sub(snap.at) > defaultLoginKeepFor {
 		return out
 	}
-	for _, r := range refs {
-		if r.CLI != cli || r.Thread == "" || c.failed[r.Thread] {
-			continue
+	for _, t := range threads {
+		if snap.checked[t] {
+			out[t] = snap.at
 		}
-		if at, ok := c.threads[r.Thread]; ok {
-			out[r.Thread] = at
-			continue
-		}
-		if c.probe.Thread(ctx, r.Thread) != nil {
-			c.failed[r.Thread] = true
-			continue
-		}
-		c.threads[r.Thread] = c.at
-		out[r.Thread] = c.at
 	}
 	return out
+}
+
+func defaultLoginFresh(snap *defaultLoginSnapshot, cli string, threads []string, now time.Time) bool {
+	if snap == nil || snap.cli != cli || now.Before(snap.at) || now.Sub(snap.at) > defaultLoginCacheFor {
+		return false
+	}
+	for _, t := range threads {
+		if _, ok := snap.checked[t]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func checkDefaultLogins(cli string, threads []string, now time.Time) *defaultLoginSnapshot {
+	snap := &defaultLoginSnapshot{at: now, cli: cli, checked: map[string]bool{}}
+	ctx, cancel := context.WithTimeout(context.Background(), defaultLoginBudget)
+	defer cancel()
+	p := newDefaultLoginProbe(cli)
+	machineOK := p.Machine(ctx) == nil
+	for _, t := range threads {
+		snap.checked[t] = machineOK && p.Thread(ctx, t) == nil
+	}
+	return snap
 }
 
 func bbThreadNeedingDefaultLogin(cfg *config.Config, activeTarget string, lo accountuse.LoopObservation) (bbThreadRef, bool) {
@@ -78,14 +117,18 @@ func bbThreadNeedingDefaultLogin(cfg *config.Config, activeTarget string, lo acc
 	if _, ok := lo.Observed.For(lo.ActiveProvider); ok {
 		return bbThreadRef{}, false
 	}
-	cli := active.BB.CLI
+	return bbRef(active.BB), true
+}
+
+func bbRef(b *config.BB) bbThreadRef {
+	cli := b.CLI
 	if cli == "" {
 		cli = config.DefaultBBCLI
 	}
-	return bbThreadRef{CLI: cli, Thread: active.BB.Thread}, true
+	return bbThreadRef{CLI: cli, Thread: b.Thread}
 }
 
-func applyDefaultLogins(obs []accountuse.LoopObservation, refs map[int]bbThreadRef, now time.Time) {
+func applyDefaultLogins(obs []accountuse.LoopObservation, refs map[int]bbThreadRef, now time.Time, wait bool) {
 	if len(refs) == 0 {
 		return
 	}
@@ -93,10 +136,9 @@ func applyDefaultLogins(obs []accountuse.LoopObservation, refs map[int]bbThreadR
 	for _, r := range refs {
 		list = append(list, r)
 	}
-	found := bbDefaultLogins(list, now)
+	found := bbDefaultLogins(list, now, wait)
 	for i, r := range refs {
 		if at, ok := found[r.Thread]; ok {
-			at := at
 			obs[i].DefaultLoginAt = &at
 		}
 	}

@@ -40,7 +40,7 @@ func accountsUseCommand(e env, accountsDir, regDir string, asJSON bool, now time
 }
 
 func collectAccountUse(accountsDir, regDir string, envVars []string, now time.Time) accountUseReport {
-	return collectAccountUseWithCurrent(accountsDir, regDir, envVars, nil, now)
+	return collectAccountUseWithCurrent(accountsDir, regDir, envVars, nil, true, now)
 }
 
 type currentLoopAccountInput struct {
@@ -106,7 +106,7 @@ func sameCleanStateDir(a, b string) bool {
 	return cleanResolvedPath(a) == cleanResolvedPath(b)
 }
 
-func collectAccountUseWithCurrent(accountsDir, regDir string, envVars []string, current *currentLoopAccountInput, now time.Time) accountUseReport {
+func collectAccountUseWithCurrent(accountsDir, regDir string, envVars []string, current *currentLoopAccountInput, askBB bool, now time.Time) accountUseReport {
 	now = now.UTC()
 	rep := accountUseReport{
 		SchemaVersion: 1,
@@ -134,7 +134,7 @@ func collectAccountUseWithCurrent(accountsDir, regDir string, envVars []string, 
 	bbRefs := map[int]bbThreadRef{}
 	addLoop := func(cfg *config.Config, activeTarget string) {
 		lo := loopObservationForConfig(cfg, activeTarget, catalog)
-		if ref, ok := bbThreadNeedingDefaultLogin(cfg, activeTarget, lo); ok {
+		if ref, ok := bbThreadNeedingDefaultLogin(cfg, activeTarget, lo); ok && askBB {
 			bbRefs[len(loopObs)] = ref
 		}
 		loopObs = append(loopObs, lo)
@@ -178,7 +178,7 @@ func collectAccountUseWithCurrent(accountsDir, regDir string, envVars []string, 
 		}
 	}
 
-	applyDefaultLogins(loopObs, bbRefs, now)
+	applyDefaultLogins(loopObs, bbRefs, now, true)
 	sum := accountuse.SummarizeAll(catalog, accountuse.QuotaCache{
 		Views:          quotaViews,
 		History:        history,
@@ -198,7 +198,7 @@ func statusAccountShareFrom(cfg *config.Config, st state.File, accountsDir, regD
 	if cfg == nil || cfg.Loop.Name == "" {
 		return nil
 	}
-	rep := collectAccountUseWithCurrent(accountsDir, regDir, envVars, &currentLoopAccountInput{Cfg: cfg, State: st}, now)
+	rep := collectAccountUseWithCurrent(accountsDir, regDir, envVars, &currentLoopAccountInput{Cfg: cfg, State: st}, false, now)
 	if rep.Catalog != "available" || rep.Registry != "available" {
 		return nil
 	}
@@ -305,6 +305,7 @@ func buildDockAccountUse(r dockReport, catalog *accounts.File, quotaViews map[st
 		return nil
 	}
 	var loopObs []accountuse.LoopObservation
+	bbRefs := map[int]bbThreadRef{}
 	for _, l := range r.Loops {
 		if l.Archived != nil {
 			continue
@@ -335,9 +336,12 @@ func buildDockAccountUse(r dockReport, catalog *accounts.File, quotaViews map[st
 			lo.ObservedMatchID = o.Card
 			lo.ObservedMatchAt = o.ObservedAt
 			lo.ObservedMatchSource = o.Source
+		} else if lo.ActiveIsBB && active.acct.bb.Thread != "" && (o == nil || o.Reason == "not_observed") {
+			bbRefs[len(loopObs)] = active.acct.bb
 		}
 		loopObs = append(loopObs, lo)
 	}
+	applyDefaultLogins(loopObs, bbRefs, now, false)
 	return accountuse.Summarize(*catalog, accountuse.QuotaCache{
 		Views:          quotaViews,
 		History:        history,

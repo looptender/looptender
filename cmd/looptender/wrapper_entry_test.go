@@ -38,7 +38,7 @@ func TestMain(m *testing.M) {
 	os.Setenv(backgroundLaunchEnv, "child")
 	panelPeerAgent = func(net.Conn) bool { return false }
 	routerLiveStatus = func(context.Context) routerLive { return routerLive{} }
-	bbDefaultLogins = func([]bbThreadRef, time.Time) map[string]time.Time { return nil }
+	bbDefaultLogins = func([]bbThreadRef, time.Time, bool) map[string]time.Time { return nil }
 	private, err := os.MkdirTemp("", "keepgoing-test-user")
 	if err != nil {
 		panic(err)
