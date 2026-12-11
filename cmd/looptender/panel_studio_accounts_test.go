@@ -633,3 +633,52 @@ func TestStudioNonPersonRefusalsExplainReasonWithoutLeakingThreadID(t *testing.T
 	}
 	_, _ = hA, hB
 }
+
+func TestStudioAccountsReserveStaleConfirmCannotOverwriteNewerValue(t *testing.T) {
+	w, acctDir, _, hA, _, _ := setupStudioAccountsFixture(t, true, true)
+	infoRec := w.request(http.MethodGet, studioAPIPrefix, "", nil)
+	var info studioInfo
+	_ = json.Unmarshal(infoRec.Body.Bytes(), &info)
+	withForm := func(v string) func(*http.Request) {
+		return func(r *http.Request) { r.Header.Set(panelFormHeader, v) }
+	}
+	prepare := func(pct int) string {
+		t.Helper()
+		rec := w.request(http.MethodPost, studioAccountsPrefix+"prepare", fmt.Sprintf(`{"action":"set_account_reserve","account":%q,"reservePercent":%d}`, hA, pct), withForm(info.Form))
+		var reply panelChangeReply
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &reply) != nil || reply.Preview == nil {
+			t.Fatalf("prepare %d: %d %s", pct, rec.Code, rec.Body)
+		}
+		return reply.Preview.Form
+	}
+	confirm := func(form string) string {
+		t.Helper()
+		rec := w.request(http.MethodPost, studioAccountsPrefix+"confirm", `{"action":"set_account_reserve"}`, withForm(form))
+		var reply panelChangeReply
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &reply) != nil || reply.Result == nil {
+			t.Fatalf("confirm: %d %s", rec.Code, rec.Body)
+		}
+		return reply.Result.Outcome
+	}
+
+	older := prepare(30)
+	newer := prepare(40)
+	if got := confirm(newer); got != "done" {
+		t.Fatalf("newer confirm = %q, want done", got)
+	}
+	if got := confirm(older); got != "review_again" {
+		t.Fatalf("stale confirm = %q, want review_again", got)
+	}
+	rf, err := accounts.LoadReserves(acctDir)
+	if err != nil {
+		t.Fatalf("LoadReserves: %v", err)
+	}
+	f, _ := accounts.Load(acctDir)
+	idA, _ := f.ByHandle(hA)
+	if rf.Reserves[idA] != 40 {
+		t.Fatalf("reserve = %d, want 40", rf.Reserves[idA])
+	}
+	if n := len(rf.History); n != 1 {
+		t.Fatalf("history len = %d, want 1", n)
+	}
+}

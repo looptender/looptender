@@ -261,9 +261,12 @@ catalog order) and replaced by the next `--set` or `--move`.
 In a panel started with `--allow-changes`, Accounts shows a handle and ↑ ↓
 buttons on each card. Drag a card by its handle with a pointer, or use the
 buttons from the keyboard, a screen reader or touch (the handle is a drag grip
-only and is hidden from assistive technology); the page saves the whole order at once
-and says that route order and loops are not changed. Moving is offered on the
-unfiltered list only.
+only and is hidden from assistive technology); while the order is display-only
+the page saves the whole order as soon as a row moves, with no Save button, and
+shows Saving…, Saved or why it failed under the moved row's buttons. When the
+order is linked to the default route order, moving opens a review that lists the
+loops it changes. Moving is offered on the unfiltered list only. The personal
+usage reserve slider in the same table saves when you let go of it, the same way.
 
 ## Explicit status check
 

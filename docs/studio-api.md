@@ -501,6 +501,13 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     saves per-account personal usage reserves (5% steps) in
     `account-reserves.json` with a bounded 20-entry audit trail; lowering a
     reserve is person-only, while raising is permitted in `--allow-changes` mode.
+    `confirm` applies the change only if, under the reserves lock, the reserve
+    is still the value `prepare` read; otherwise it returns `review_again` and
+    changes nothing. Studio's Accounts page calls `prepare` and then `confirm`
+    when the person lets go of the slider, with no dialog, one save at a time
+    per account, and never confirms a review that a newer value replaced. It
+    does the same for `set_account_order` while `defaultRouteOrder` is off;
+    while it is on, reordering opens the review.
     Turn-boundary personal reserve enforcement is merged in supervision (`#913`,
     fixture-tested).
   - `{"action": "refresh_quota", "account": "<handle>"}` — strictly local
