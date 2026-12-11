@@ -32,6 +32,7 @@ type studioProviderUse struct {
 	now          time.Time
 	passed       []string
 	paused       []string
+	held         []string
 	nearlyFull   bool
 	unknownWhy   string
 }
@@ -271,6 +272,10 @@ func studioNextFromRouter(pu *studioProviderUse, items []studioAccount, rowOf ma
 			pu.nearlyFull = studioRouterRoom[rv.rooms[h]] == studioRoomAvoided
 			return
 		}
+		if rv.held[h] {
+			pu.held = append(pu.held, id)
+			continue
+		}
 		switch studioRouterRoom[rv.rooms[h]] {
 		case studioRoomUsedUp:
 			pu.Skipped = append(pu.Skipped, id)
@@ -284,7 +289,7 @@ func studioNextFromRouter(pu *studioProviderUse, items []studioAccount, rowOf ma
 		pu.NextState = "none"
 		return
 	}
-	pu.Skipped, pu.paused, pu.passed = nil, nil, nil
+	pu.Skipped, pu.paused, pu.passed, pu.held = nil, nil, nil, nil
 }
 
 func studioProviderUseText(pu studioProviderUse, items []studioAccount, rowOf map[string]int) string {
@@ -334,6 +339,9 @@ func studioProviderUseText(pu studioProviderUse, items []studioAccount, rowOf ma
 	if len(pu.passed) > 0 {
 		after = append(after, "nearly full "+labels(pu.passed))
 	}
+	if len(pu.held) > 0 {
+		after = append(after, "login held "+labels(pu.held))
+	}
 	next := "Next: "
 	if pu.NextBasis == "order" {
 		next = "Next in order: "
@@ -355,6 +363,9 @@ func studioProviderUseText(pu studioProviderUse, items []studioAccount, rowOf ma
 		}
 		if len(pu.paused) > 0 {
 			why = append(why, labels(pu.paused)+" paused")
+		}
+		if len(pu.held) > 0 {
+			why = append(why, labels(pu.held)+" login held")
 		}
 		if len(why) > 0 {
 			return text + next + "none; " + strings.Join(why, ", ") + "."

@@ -222,14 +222,14 @@ func routerSwitchingApply(ctx context.Context, routerDir, accountsDir string, wa
 }
 
 func studioRouterViewOf(catalog accounts.File, status routerStatusOut) *studioRouterView {
-	v := &studioRouterView{rooms: map[string]string{}, model: map[string]bool{}, nextState: status.NextState}
+	v := &studioRouterView{rooms: map[string]string{}, model: map[string]bool{}, held: map[string]bool{}, nextState: status.NextState}
 	for _, s := range status.Subscriptions {
 		h := catalog.Handle(s.ID)
 		if h == "" {
 			return nil
 		}
 		v.order = append(v.order, h)
-		v.rooms[h], v.model[h] = s.Room, s.Model
+		v.rooms[h], v.model[h], v.held[h] = s.Room, s.Model, s.Held
 	}
 	if status.Next != "" {
 		v.next = catalog.Handle(status.Next)

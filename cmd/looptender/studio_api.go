@@ -218,6 +218,7 @@ type studioRouterView struct {
 	order     []string
 	rooms     map[string]string
 	model     map[string]bool
+	held      map[string]bool
 	next      string
 	nextState string
 }
