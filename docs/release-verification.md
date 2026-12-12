@@ -15,6 +15,66 @@ Every release archive is checked for three things:
 - **Third-party notices.** `THIRD_PARTY_NOTICES` reproduces the terms of the Go runtime and standard library and of every module linked into the executable. `scripts/build-release.sh` runs `scripts/third-party-notices.sh --check` first and stops when the file does not match the modules of the six release targets, so a module added without its notice cannot be released. Pull-request CI runs the same check. After adding or updating a module, run `scripts/third-party-notices.sh`, read the result and commit it.
 - **Homebrew formula.** The tap is a separate repository. Its license field names the Sustainable Use License, and its install check confirms these files are present ([v0.2.0 evidence](#v020-release-and-package-evidence)).
 
+## v0.5.0 candidate: upgrade from v0.4.0 and rollback
+
+**Fixture-level, one platform run natively.** Run on 2026-12-12 on macOS arm64 against `main` at `c75dfd06` (#1045). This is not a release record: nothing was installed on a real device, tagged or published, and no provider, BB or real configuration directory was used. Stand-in `bb`, `claude` and `codex` from the scenario suite answered every agent command, and `HOME`, the XDG directories and `TMPDIR` pointed into a scratch directory.
+
+**Builds.** Old: the published `keepgoing_0.4.0_darwin_arm64.tar.gz`, downloaded with `gh release download` into a new empty directory outside the checkout. Its SHA-256 `82b07d69…a7` matched the release's `checksums.txt` and the value recorded below, and its executable (`97f8af7b…6660b`) reported `v0.4.0` and `__adopt-build --probe` `{"protocol":1,"stateFormat":8}`. New: `go build` of `c75dfd06`, labelled `main-c75dfd062cd3` (SHA-256 `30cce1f1…`), probe `{"protocol":1,"stateFormat":11}`. The incident journal schema is 15 in both.
+
+**How to repeat it.** `internal/scenario/testdata/released/v0.4.0/generate.sh <empty-dir>` downloads and checks the archive against the pinned archive and executable SHA-256, and has v0.4.0 create the state. `upgrade-proof.sh <same-dir>` does the rest and writes `report.txt`. The committed fixtures from the first script are what `TestScenarioUpgradeFromV040` runs with no network ([testing](testing.md#scenario-suite-t2)). Pull-request CI runs it on Linux, in the Ubuntu race partition that runs the scenario package. CI's macOS jobs run only the platform packages, so on macOS it was run locally.
+
+**State made by v0.4.0.** Five loops: a BB loop held for a person after one re-prompt, with a BB fallback on another provider, probe health and a goal at revision 2; a paused BB loop; a completed BB loop whose completion names goal revision 1; a BB loop with a working session and no hold; and a headless Claude Code loop stopped by a person, with its turn files. `limits.max_sends` is set on all five. Also an accounts catalog with two entries, five registry entries and the session claims. In all, 6 sends to the stand-ins.
+
+**Upgrade: 62 checks passed, none failed.**
+- A v0.4.0 daemon was started for the working loop from an install layout: `bin/looptender` → `current/looptender`, with `current` → `builds/v0.4.0`. Its first check sent one wake. That was before any upgrade: the session had been working since the fixture's clock, 11 days earlier. The daemon was then stopped with `daemon-shutdown`, every state directory was copied, and the daemon was started again, as [upgrading and rolling back](operations.md#upgrading-and-rolling-back) says.
+- `current` moved to `builds/main`. After its next check the daemon recorded `adopted` from `v0.4.0` (`97f8af7b…`) to `main-c75dfd062cd3` (`30cce1f1…`). `lsof` showed the same process ID executing `builds/main/looptender`, and the next check ran on the new build.
+- On the new build, every loop passed `validate`, `status` and `timeline` with exit 0. `doctor` exited 0 on all five. Its warnings are all explained:
+  - `supervisor.version`: the last check used another build label, as it must right after an upgrade.
+  - `wake_policy`: prompts written at policy version 9 are sent with this build's version 14. The prompts name the old binary's own path because the fixture ran `init` with it directly; an install's link would name the same program.
+  - `heartbeat`: the fixture's checks are 11 days old.
+  - `routes.single`: the loops were set up with one route.
+  - `agent.primary.login`: unavailable, because the login check is not answered by the stand-in.
+- A check on each held loop exited 0. Each `control.json` was byte-identical (all holds and notes kept), the goal kept revisions 1 and 2, the completion still named revision 1, and the journals stayed at schema 15 with their earlier records.
+- **Nothing was sent because of the upgrade**: 7 sends before `current` moved, 7 after the adoption, the checks and every command above.
+- The new build's first writes added one state-format field (`childHashesKeyed`, in the working loop's `state.json`) and files outside the state format that v0.4.0 ignores (`bb-program.json`, `bb-concurrency.json`, `git-unread.json`, `lanes.key`, `send-window.json`, `build-adoption.json`).
+- With `current` moved back to `builds/v0.4.0` under the running new build, the daemon refused it (`the installed build is older than this loop's state format; going back needs the documented stop, restore and start`) and carried on.
+
+**Rollback.**
+- **The supported way back: restore the backup.** After `daemon-shutdown`, restoring every state directory from the copy and moving `current` back gave this: v0.4.0's `status` and `timeline` exited 0 on all five; `control.json` matched the backup; a check on each held loop exited 0 and sent nothing; and a v0.4.0 daemon started from `current` ran checks, with 0 sends.
+- **What a rollback does not undo.** Anything the new build did after the backup is lost: checks, journal records, and sends made and counted. Files the new build created outside the state format stay in place, unread by v0.4.0. That includes those listed above and the per-user files of Studio, Cortex, the account router and usage reserves. Those per-user files were not exercised here.
+- **v0.4.0 without the backup does not fail closed.** On the directories the new build had written, `status`, `validate`, `timeline`, `tick` and `pause` all exited 0, and its checks sent nothing in this run. Its first check of the working loop dropped `childHashesKeyed` from `state.json`, and it would drop the other fields added since format 8 the same way (listed in [operations](operations.md#upgrading-and-rolling-back)). That loses data quietly rather than refusing. It cannot be changed in a published binary, so the release notes must say it and point to the backup.
+- **The one loop v0.4.0 refuses** is one whose `control.json` holds a tagged local claim (a JSON array). Tested with a crafted claim record, not a real enrolled claim: `status`, `tick`, `pause` and `resume` each exited 1 (`control.json could not be read …`, `cannot unmarshal array …`), nothing was sent and the file was left byte for byte.
+
+**Builds of `main` between v0.4.0 and now, from code.** The field list the state-format test fingerprints was computed with its own walk at v0.4.0 and at each merge that changed the format:
+
+| Commit | PR | Format | Fields |
+| --- | --- | --- | --- |
+| v0.4.0 | | 8 | 645 |
+| `322fe2a0` | #765 | 9 | 655 |
+| `5e65a629` | #788 | 10 | 658 |
+| `9ce2ec69` | #807 | 10 | 665 |
+| `d295d899` | #799 | 10 | 667 |
+| `5d54da19` | #805 | 10 | 668 |
+| `6bdef557` | #960 | 11 | 670 |
+| `4fd07668` | #957 | 11 | 679 |
+
+`main` today has the same 679.
+
+- **Every step only adds fields.** None is removed, renamed or retyped, so today's build reads a state directory from any of those builds. Adopting `main` from such a build therefore carries no more risk than adopting it from v0.4.0.
+- **What differs is the reverse case.** Format 10 meant four field sets (merges on 2026-12-06 between 05:20Z and 07:01Z). Format 11 meant two: #960, merged at 2026-12-10T07:44Z, lacked #957's `control.json` fields until 10:33Z. A running daemon adopts a build of the same format number, so installing an earlier build of the same number over a later one is not refused, and that build then drops the fields it lacks at its next write. This is not a v0.5.0 path. Recommended line for the notes: upgrades are claimed from v0.4.0 only; builds of `main` from between the releases are not tested, and installing an older one over a newer one is not refused when they share a format number.
+
+**Not tested.**
+- Windows: a daemon there keeps its build by design, and rollback on Windows was not run.
+- Linux natively: CI runs the fixture test there, but the daemon script was run on macOS only.
+- The fixture test in CI on macOS: it ran there only locally.
+- A service-managed daemon (launchd or systemd), and scheduler-run checks.
+- A live loop, a real provider or BB.
+- Upgrading from any intermediate `main` build: the analysis above is from code only.
+- v0.3.0 or earlier straight to v0.5.0.
+- A loop under a real enrolled local claim.
+- The per-user files outside state directories.
+- The candidate's own release archive: this used `go build` with the default cgo setting, while the archives are built with `CGO_ENABLED=0`.
+
 ## v0.4.0 release and package evidence
 
 [v0.4.0](https://github.com/looptender/looptender/releases/tag/v0.4.0) tags `99e098fd7b7ce1d4d253c43cc20cb676bf211e8b`, the merge of #693 (2026-12-01T05:24:43Z), and includes **BB plugin v0.5.0** and **macOS menu app 0.2.0** source. The [Build and publish job](https://github.com/looptender/looptender/actions/runs/46590221782) passed on that commit (published 2026-12-01T06:33:42Z): embedded memory resource check, `go test ./...`, six archive builds via `scripts/build-release.sh`, checksum verification, native Linux amd64 package smoke checks (`smoke-release.py`, `smoke-memory-package.py`, `smoke-recovery.py`), and publication.

@@ -36,6 +36,8 @@ JSON has `schemaVersion: 1`, `version` (this doctor's binary), `checkedAt`, `sta
 
 <a id="cursor-diagnostics"></a>
 
+For a headless Claude Code, Codex, Grok Build or Antigravity route whose working directory is missing or is not a directory, `agent.<target>.workdir` is an `error`, and doctor does not run the CLI there: its version and login checks are `unavailable`. Doctor never creates the directory. Before this check, the version check alone failed and did not say why.
+
 ## Grok Build diagnostics
 
 For a Grok Build loop, doctor resolves the configured `agent` executable and may read `--version`; `--offline` skips that call. It recognizes the date/hash version shape without treating it as a verified compatibility range. Account identity, login health and quota state remain unavailable. The `agent.<target>.capabilities` check also describes the missing IDE attachment, interactive permission bridge and quota/reset/fallback support. Doctor never runs Grok Build login, model-list or prompt commands. These source-only checks do not establish real-provider readiness; see [Grok Build evidence](cursor.md).

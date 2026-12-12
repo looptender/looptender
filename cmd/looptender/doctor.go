@@ -809,6 +809,14 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 		return
 	}
 	r.add(prefix+".cli", "ok", "Configured CLI resolves to an executable.", "")
+	if workdir != "" {
+		if info, err := os.Stat(workdir); err != nil || !info.IsDir() {
+			r.add(prefix+".workdir", "error", "The working directory is missing or not a directory, so no turn can start there.", "Create it or correct the adapter's workdir; doctor does not create it.")
+			r.add(prefix+".login", "unavailable", "Login status is not queried without the working directory.", "")
+			r.add(prefix+".version", "unavailable", "CLI version is not queried without the working directory.", "")
+			return
+		}
+	}
 	if offline {
 		r.add(prefix+".login", "unavailable", "Login status query skipped in offline mode.", "")
 		r.add(prefix+".version", "unavailable", "CLI version query skipped in offline mode.", "")
