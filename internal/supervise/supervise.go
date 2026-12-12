@@ -199,6 +199,9 @@ type tick struct {
 	idleRepeat               *state.IdleRepeatRecord
 	idleRepeatAfterWake      string
 	idleRepeatUnchanged      bool
+	idleTurns                adapter.TurnRecorder
+	idleFactParts            []string
+	idleReadAfterWake        bool
 	incidentLimitWaitReport  string
 	incidentTurnRetry        string
 	turnRetryAlreadyQueued   bool
@@ -947,6 +950,7 @@ func (t *tick) run() error {
 	in.AssignmentReady = t.assignmentObservation(a, obs)
 	in.UsageWarning = t.usageWatchObservation()
 	in.HostOverload = t.hostOverloadObservation(obs)
+	t.idleTurns, _ = a.(adapter.TurnRecorder)
 	in.IdleSpacing = t.idleSpacingInput(obs, ctl)
 	in.SendsNearCap, in.IdleUnchanged = t.sendWindowInput(obs, ctl, target, in.IdleSpacing)
 	restricted := obs.State == decide.Error && obs.ErrorClass == decide.ErrRestricted

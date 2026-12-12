@@ -65,6 +65,10 @@ type SignalExitReporter interface {
 	SignalExits() int
 }
 
+type TurnRecorder interface {
+	LastTurn() (id string, ok bool)
+}
+
 type TurnEndReader interface {
 	LastTurnEndedAt() (at time.Time, ok bool)
 }

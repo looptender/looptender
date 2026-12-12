@@ -32,7 +32,8 @@ The matrix below is generated from one Go table, [`internal/adapter/capability`]
 - `decide.Observation` gains a field the table does not list. A new decision input cannot be introduced silently.
 - An adapter's source refers to an Observation field the table does not list for it, or stops referring to one it lists. An adapter cannot start reporting a new input without its column changing.
 - The adapter factory builds an adapter the table does not register, or the other way round.
-- An adapter gains or loses the optional activate, wake-poll or context window reading interface, or a check records a session reference for a different set of adapters than the table says.
+- An adapter gains or loses the optional activate, wake-poll, context window reading or last-turn record interface, or a check records a session reference for a different set of adapters than the table says. The idle wake spacing row is `yes` exactly for the adapters with a turn fact: BB's turn counts or a runner's last-turn record.
+- A BB cell with live evidence does not say on which provider (Claude Code or Codex) it was seen, or a provider is given evidence other than live or fixture. Fixture and none evidence is the same for every provider, because the stand-in `bb` is provider-neutral.
 - A cell is empty, an implemented cell has no evidence or no reference, or a reference names a file or test that does not exist.
 - An agent on the runner contract, built in or defined in configuration, sets a field the table does not list for it: its real runner is run over sample turns and the fields it set are compared with the table. For defined agents a definition that declares everything must produce exactly the column's inputs, and one that declares nothing must produce only state, error class and evidence.
 - This document's matrix differs from the table.
@@ -46,35 +47,41 @@ To change the matrix, edit the table and run `KEEPGOING_UPDATE_ADAPTERS_DOC=1 go
 The generated "Grok Build (formerly Cursor) headless" column is the existing
 `cursor` adapter, not the unverified Grok Build TUI. See [compatibility](cursor.md).
 
+BB is one adapter whatever provider the thread runs, so it has one cell per
+behaviour, shown in two columns: BB thread on Claude Code and BB thread on Codex.
+Both columns share the status; live evidence is shown only on the provider it
+was seen on, and the detail below says where it came from.
+
 <!-- capability-matrix:begin -->
-| Behaviour | BB thread | Claude Code headless | Codex headless | Grok Build (formerly Cursor) headless or ACP | Antigravity ACP | Generic process | Sessionpipe (observed) | Agent defined in configuration |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [Explicit whole-objective completion guard](#explicit-whole-objective-completion-guard) | yes · fixture | n/a | n/a | n/a | missing · none | n/a | n/a | n/a |
-| [Observe state](#observe-state) | yes · live | yes · fixture | yes · fixture | yes · live | yes · fixture | yes · fixture | yes · fixture | yes · fixture |
-| [Structured error classes](#structured-error-classes) | yes · live | yes · fixture | yes · live | partial · fixture | partial · fixture | yes · fixture | missing · fixture | partial · fixture |
-| [Refusals continue, restrictions hold](#refusals-continue-restrictions-hold) | partial · fixture | yes · fixture | partial · fixture | partial · fixture | partial · fixture | yes · fixture | missing · none | partial · fixture |
-| [Stale retry-notice expiry](#stale-retry-notice-expiry) | yes · live | n/a | n/a | n/a | missing · none | n/a | n/a | n/a |
-| [Recover a failed turn: re-prompt](#recover-a-failed-turn-re-prompt) | yes · fixture | yes · fixture | yes · fixture | yes · live | missing · none | yes · fixture | n/a | yes · fixture |
-| [Recover a failed turn: exact session resume](#recover-a-failed-turn-exact-session-resume) | n/a | yes · fixture | yes · fixture | yes · live | yes · fixture | n/a | n/a | partial · fixture |
-| [Recover a failed turn: retry the turn](#recover-a-failed-turn-retry-the-turn) | yes · fixture | missing · none | missing · none | missing · none | missing · none | missing · none | n/a | missing · none |
-| [Connection loss and the network check](#connection-loss-and-the-network-check) | yes · fixture | yes · fixture | yes · fixture | yes · fixture | missing · none | yes · fixture | n/a | yes · fixture |
-| [Child-work awareness](#child-work-awareness) | yes · live | n/a | n/a | n/a | missing · none | partial · fixture | partial · fixture | n/a |
-| [Explicit independent-work coordinator wake](#explicit-independent-work-coordinator-wake) | yes · fixture | n/a | n/a | n/a | missing · none | n/a | n/a | n/a |
-| [Child failure notice and report](#child-failure-notice-and-report) | yes · fixture | n/a | n/a | n/a | missing · none | n/a | n/a | n/a |
-| [Lane recovery: retry a failed child's turn](#lane-recovery-retry-a-failed-childs-turn) | yes · fixture | missing · none | missing · none | missing · none | missing · none | missing · none | n/a | missing · none |
-| [Handoff away from it](#handoff-away-from-it) | yes · live | yes · fixture | yes · fixture | partial · fixture | yes · fixture | yes · fixture | n/a | yes · fixture |
-| [Handoff to it](#handoff-to-it) | yes · live | yes · fixture | yes · fixture | partial · fixture | yes · fixture | yes · fixture | n/a | partial · fixture |
-| [Switch-back](#switch-back) | yes · fixture | yes · fixture | yes · fixture | partial · fixture | partial · fixture | yes · fixture | n/a | yes · fixture |
-| [Probes](#probes) | yes · live | yes · live | yes · live | partial · fixture | partial · fixture | yes · fixture | n/a | partial · fixture |
-| [Quota readings](#quota-readings) | partial · live | yes · live | partial · live | missing · none | missing · none | missing · none | missing · none | missing · none |
-| [Context window reading](#context-window-reading) | yes · fixture | missing · none | missing · none | missing · none | missing · none | missing · none | missing · none | missing · none |
-| [Supervision context in sends](#supervision-context-in-sends) | yes · fixture | yes · fixture | yes · fixture | yes · fixture | missing · none | yes · fixture | n/a | yes · fixture |
-| [Turn usage reading](#turn-usage-reading) | missing · none | missing · none | yes · fixture | missing · none | missing · none | missing · none | missing · none | missing · none |
-| [Handoff into a new conversation](#handoff-into-a-new-conversation) | yes · fixture | yes · fixture | yes · fixture | partial · fixture | missing · none | n/a | n/a | yes · fixture |
-| [Run graph and looptender runs](#run-graph-and-looptender-runs) | yes · live | yes · fixture | yes · fixture | yes · fixture | missing · none | partial · fixture | n/a | partial · fixture |
-| [Stop and owned cancellation](#stop-and-owned-cancellation) | yes · live | yes · fixture | yes · fixture | yes · live | yes · fixture | partial · fixture | n/a | partial · fixture |
-| [Stop the lanes too](#stop-the-lanes-too) | yes · fixture | n/a | n/a | n/a | missing · none | n/a | n/a | n/a |
-| [Permission prompts](#permission-prompts) | yes · live | missing · none | missing · none | missing · none | yes · fixture | yes · fixture | yes · fixture | partial · fixture |
+| Behaviour | BB thread · Claude Code | BB thread · Codex | Claude Code headless | Codex headless | Grok Build (formerly Cursor) headless or ACP | Antigravity ACP | Generic process | Sessionpipe (observed) | Agent defined in configuration |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [Explicit whole-objective completion guard](#explicit-whole-objective-completion-guard) | yes · fixture | yes · fixture | n/a | n/a | n/a | missing · none | n/a | n/a | n/a |
+| [Observe state](#observe-state) | yes · live | yes · live | yes · fixture | yes · fixture | yes · live | yes · fixture | yes · fixture | yes · fixture | yes · fixture |
+| [Structured error classes](#structured-error-classes) | yes · live | yes · fixture | yes · fixture | yes · live | partial · fixture | partial · fixture | yes · fixture | missing · fixture | partial · fixture |
+| [Refusals continue, restrictions hold](#refusals-continue-restrictions-hold) | partial · fixture | partial · fixture | yes · fixture | partial · fixture | partial · fixture | partial · fixture | yes · fixture | missing · none | partial · fixture |
+| [Stale retry-notice expiry](#stale-retry-notice-expiry) | yes · fixture | yes · fixture | n/a | n/a | n/a | missing · none | n/a | n/a | n/a |
+| [Recover a failed turn: re-prompt](#recover-a-failed-turn-re-prompt) | yes · fixture | yes · fixture | yes · fixture | yes · fixture | yes · live | missing · none | yes · fixture | n/a | yes · fixture |
+| [Recover a failed turn: exact session resume](#recover-a-failed-turn-exact-session-resume) | n/a | n/a | yes · fixture | yes · fixture | yes · live | yes · fixture | n/a | n/a | partial · fixture |
+| [Recover a failed turn: retry the turn](#recover-a-failed-turn-retry-the-turn) | yes · fixture | yes · fixture | missing · none | missing · none | missing · none | missing · none | missing · none | n/a | missing · none |
+| [Connection loss and the network check](#connection-loss-and-the-network-check) | yes · fixture | yes · fixture | yes · fixture | yes · fixture | yes · fixture | missing · none | yes · fixture | n/a | yes · fixture |
+| [Idle wake spacing](#idle-wake-spacing) | yes · fixture | yes · fixture | yes · fixture | yes · fixture | partial · fixture | partial · fixture | partial · fixture | n/a | yes · fixture |
+| [Child-work awareness](#child-work-awareness) | yes · live | yes · fixture | n/a | n/a | n/a | missing · none | partial · fixture | partial · fixture | n/a |
+| [Explicit independent-work coordinator wake](#explicit-independent-work-coordinator-wake) | yes · fixture | yes · fixture | n/a | n/a | n/a | missing · none | n/a | n/a | n/a |
+| [Child failure notice and report](#child-failure-notice-and-report) | yes · fixture | yes · fixture | n/a | n/a | n/a | missing · none | n/a | n/a | n/a |
+| [Lane recovery: retry a failed child's turn](#lane-recovery-retry-a-failed-childs-turn) | yes · fixture | yes · fixture | missing · none | missing · none | missing · none | missing · none | missing · none | n/a | missing · none |
+| [Handoff away from it](#handoff-away-from-it) | yes · live | yes · fixture | yes · fixture | yes · fixture | partial · fixture | yes · fixture | yes · fixture | n/a | yes · fixture |
+| [Handoff to it](#handoff-to-it) | yes · live | yes · fixture | yes · fixture | yes · fixture | partial · fixture | yes · fixture | yes · fixture | n/a | partial · fixture |
+| [Switch-back](#switch-back) | yes · fixture | yes · fixture | yes · fixture | yes · fixture | partial · fixture | partial · fixture | yes · fixture | n/a | yes · fixture |
+| [Probes](#probes) | yes · live | yes · live | yes · live | yes · live | partial · fixture | partial · fixture | yes · fixture | n/a | partial · fixture |
+| [Quota readings](#quota-readings) | partial · live | partial · live | yes · live | partial · live | missing · none | missing · none | missing · none | missing · none | missing · none |
+| [Context window reading](#context-window-reading) | yes · fixture | yes · fixture | missing · none | missing · none | missing · none | missing · none | missing · none | missing · none | missing · none |
+| [Supervision context in sends](#supervision-context-in-sends) | yes · fixture | yes · fixture | yes · fixture | yes · fixture | yes · fixture | missing · none | yes · fixture | n/a | yes · fixture |
+| [Turn usage reading](#turn-usage-reading) | missing · none | missing · none | missing · none | yes · fixture | missing · none | missing · none | missing · none | missing · none | missing · none |
+| [Handoff into a new conversation](#handoff-into-a-new-conversation) | yes · fixture | yes · fixture | yes · fixture | yes · fixture | partial · fixture | missing · none | n/a | n/a | yes · fixture |
+| [Run graph and looptender runs](#run-graph-and-looptender-runs) | yes · live | yes · fixture | yes · fixture | yes · fixture | yes · fixture | missing · none | partial · fixture | n/a | partial · fixture |
+| [Stop and owned cancellation](#stop-and-owned-cancellation) | yes · live | yes · fixture | yes · fixture | yes · fixture | yes · live | yes · fixture | partial · fixture | n/a | partial · fixture |
+| [Stop the lanes too](#stop-the-lanes-too) | yes · fixture | yes · fixture | n/a | n/a | n/a | missing · none | n/a | n/a | n/a |
+| [Permission prompts](#permission-prompts) | yes · live | yes · live | missing · none | missing · none | missing · none | yes · fixture | yes · fixture | yes · fixture | partial · fixture |
 
 ### Explicit whole-objective completion guard
 
@@ -93,7 +100,7 @@ Separately opt in to current goal/review-bound attestation and completed acknowl
 
 Report idle, active, error or unknown from structured status, never from transcript text.
 
-- **BB thread:** yes, evidence live. Thread status, log events and the interaction list. [integrations.md#agent-providers](integrations.md#agent-providers) [`TestObserveIdle`](../internal/adapter/bb/bb_test.go)
+- **BB thread:** yes, evidence live. Thread status, log events and the interaction list. By provider: on Claude Code live, on Codex live. A supervised coordinator has run on a BB Codex thread for several days, as well as on BB Claude Code threads. [integrations.md#agent-providers](integrations.md#agent-providers) [`TestObserveIdle`](../internal/adapter/bb/bb_test.go)
 - **Claude Code headless:** yes, evidence fixture. The turn's process state, exit code and result object. [`TestClaudeTurnLifecycle`](../internal/adapter/runner/runner_test.go)
 - **Codex headless:** yes, evidence fixture. The turn's process state, exit code and event stream. [`TestCodexTurn`](../internal/adapter/runner/runner_test.go)
 - **Grok Build (formerly Cursor) headless or ACP:** yes, evidence live. The turn's process state, exit code and bounded event stream. Live once, on one CLI version on macOS. [cursor.md](cursor.md) [`TestCursorLifecycleOnThisPlatform`](../internal/adapter/runner/cursor_test.go)
@@ -106,7 +113,7 @@ Report idle, active, error or unknown from structured status, never from transcr
 
 Classify a failure as rate_limit, auth, restricted, refused, overloaded or network from structured fields. Anything else is unknown, and unknown never fails over.
 
-- **BB thread:** yes, evidence live. From real provider error and rate-limit events. [integrations.md#agent-providers](integrations.md#agent-providers) [`TestObserveStructuredRateLimit`](../internal/adapter/bb/bb_test.go)
+- **BB thread:** yes, evidence live. From real provider error and rate-limit events. By provider: on Claude Code live, on Codex fixture. No Codex limit inside a BB thread has been seen classified by looptender. [integrations.md#agent-providers](integrations.md#agent-providers) [`TestObserveStructuredRateLimit`](../internal/adapter/bb/bb_test.go)
 - **Claude Code headless:** yes, evidence fixture. From api_error_status, terminal_reason and subtype. A real usage-limit result has not been captured. [`TestClaudeErrorClassification`](../internal/adapter/runner/runner_test.go)
 - **Codex headless:** yes, evidence live. Live for a usage limit, read from the app-server's structured snapshot because the event stream carries it only as prose. Other classes are fixture-only. [integrations.md#agent-providers](integrations.md#agent-providers) [`TestCodexTurnLimitClassifiedFromAppServerNotProse`](../internal/adapter/runner/runner_test.go)
 - **Grok Build (formerly Cursor) headless or ACP:** partial, evidence fixture. With cursor.transport acp only: the JSON-RPC error -32003 answering session/prompt is rate_limit (Grok sends it for an HTTP 429 and for nothing else seen: 403, 500, 503 and 529 are -32603 and stay unknown); its reset is read only from a future RFC 3339 data.resetsAt, which Grok has not sent, so it is unknown in practice; a stored login missing or refused is auth. Stand-in frames only; a real limit has not been captured. The print transport has no structured error contract: a live usage limit and an untrusted directory were both an exit code and stderr text, so every failure there is unknown. [cursor.md#the-acp-transport](cursor.md#the-acp-transport) [`TestGrokACPGateReadsOnlyA429AsALimit`](../internal/adapter/runner/grok_acp_test.go) [`TestGrokRunnerClassifiesOnlyARateLimit`](../internal/adapter/runner/grok_acp_test.go) [`TestGrokReadsAQuotaResetOnlyWhenItIsAFutureRFC3339Time`](../internal/adapter/runner/grok_acp_test.go) [`TestCursorFailuresRemainUnknown`](../internal/adapter/runner/cursor_test.go)
@@ -132,7 +139,7 @@ Recognise, from a structured field, a provider denying permission (restricted) o
 
 Stop honouring a provider's "retrying" notice when nothing fresh stands behind it.
 
-- **BB thread:** yes, evidence live. The age-based expiry is running on one live loop. Dropping a fresh notice at once when BB's retry plugin has declined the failure and has nothing pending is fixture-tested only. [operations.md#bb-retry-and-stall-handling](operations.md#bb-retry-and-stall-handling) [`TestStaleRetryNoticeOnErroredThreadExpires`](../internal/adapter/bb/stale_retry_test.go) [`TestDeclinedRetryNoticeIsDroppedAtOnce`](../internal/adapter/bb/retry_plugin_test.go)
+- **BB thread:** yes, evidence live. The age-based expiry is running on one live loop. Dropping a fresh notice at once when BB's retry plugin has declined the failure and has nothing pending is fixture-tested only. By provider: on Claude Code fixture, on Codex fixture. The provider of the one live loop is not recorded, so neither provider column claims it. [operations.md#bb-retry-and-stall-handling](operations.md#bb-retry-and-stall-handling) [`TestStaleRetryNoticeOnErroredThreadExpires`](../internal/adapter/bb/stale_retry_test.go) [`TestDeclinedRetryNoticeIsDroppedAtOnce`](../internal/adapter/bb/retry_plugin_test.go)
 - **Claude Code headless:** n/a. A headless turn is one process that is running, finished or gone. The CLI retries inside that process and reports no retry notice that could go stale.
 - **Codex headless:** n/a. A headless turn is one process that is running, finished or gone. The CLI retries inside that process and reports no retry notice that could go stale.
 - **Grok Build (formerly Cursor) headless or ACP:** n/a. A headless turn is one process that is running, finished or gone. The CLI retries inside that process and reports no retry notice that could go stale.
@@ -193,11 +200,24 @@ Tell an outage from a provider failure, wait it out without spending re-prompts 
 - **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions](sessionpipe.md#observed-sessions)
 - **Agent defined in configuration:** yes, evidence fixture. As for the built-in headless agents. The turn that ran into the outage is spent; nothing else is sent and no hold is raised until the network returns. Run end to end with a stand-in agent. [`TestDefinedAgentOutage`](../internal/scenario/defined_agent_test.go) [operations.md#network-outages](operations.md#network-outages)
 
+### Idle wake spacing
+
+With `progress.idle_spacing`, space idle wakes after which nothing looptender watches changed, from structured facts only, and with `hold_after` hold in place of a wake only when the comparison is complete. A changed fact (a hold released, a goal revision, a lane result, Git progress, a resume, another turn) wakes at the next check; an error, a limit, stop and pause follow their own rules first.
+
+- **BB thread:** yes, evidence fixture. The turn fact is BB's count of turn requests and starts: the wake's own turn is expected, and any other turn, such as a person's message, starts the count over. The wake goes to the same thread. With `prompt_goal_on_change` the goal is one line; the wake policy and task are sent in full. [`TestIdleSpacingSpacesUnchangedIdleWakes`](../cmd/looptender/idle_spacing_test.go) [`TestIdleSpacingHoldAfterHoldsAndResumeWakes`](../cmd/looptender/idle_spacing_test.go) [configuration.md#spacing-idle-wakes-that-changed-nothing](configuration.md#spacing-idle-wakes-that-changed-nothing)
+- **Claude Code headless:** yes, evidence fixture. The turn fact is the runner's record of its last turn. A turn that finished with exit code 0 leaves the session idle; the turn the wake started is expected, and any other turn starts the count over, so `hold_after` can hold. Each wake resumes the exact saved session. With `prompt_goal_on_change` the goal is one line; the wake policy and task are sent in full. Run with a stand-in CLI over a simulated idle day at the default 5-minute check interval. [`TestScenarioHeadlessIdleDay`](../internal/scenario/headless_idle_day_test.go) [`TestScenarioHeadlessIdleSpacingMustWake`](../internal/scenario/headless_idle_day_test.go) [`TestIdleSpacingInputFactsFromTheRunnersLastTurn`](../internal/supervise/idlespacing_test.go) [configuration.md#spacing-idle-wakes-that-changed-nothing](configuration.md#spacing-idle-wakes-that-changed-nothing)
+- **Codex headless:** yes, evidence fixture. As for Claude Code. [`TestScenarioHeadlessIdleDay`](../internal/scenario/headless_idle_day_test.go) [`TestScenarioHeadlessIdleSpacingMustWake`](../internal/scenario/headless_idle_day_test.go) [configuration.md#spacing-idle-wakes-that-changed-nothing](configuration.md#spacing-idle-wakes-that-changed-nothing)
+- **Grok Build (formerly Cursor) headless or ACP:** partial, evidence fixture. Spaced by the same rule, but the adapter reports no turn fact, so the comparison is incomplete: `hold_after` never holds, and a turn started by another kind of wake is not seen. Each wake resumes the saved session. [`TestHeadlessIdleSpacingKeepsTheMustWakeCases`](../internal/decide/idle_spacing_test.go) [`TestIdleSpacingFactsWithoutATurnFactAreIncomplete`](../internal/supervise/idlespacing_test.go) [configuration.md#spacing-idle-wakes-that-changed-nothing](configuration.md#spacing-idle-wakes-that-changed-nothing)
+- **Antigravity ACP:** partial, evidence fixture. Spaced by the same rule, but the adapter reports no turn fact, so the comparison is incomplete: `hold_after` never holds, and a turn started by another kind of wake is not seen. Each wake resumes the saved ACP session. [`TestHeadlessIdleSpacingKeepsTheMustWakeCases`](../internal/decide/idle_spacing_test.go) [`TestIdleSpacingFactsWithoutATurnFactAreIncomplete`](../internal/supervise/idlespacing_test.go) [configuration.md#spacing-idle-wakes-that-changed-nothing](configuration.md#spacing-idle-wakes-that-changed-nothing)
+- **Generic process:** partial, evidence fixture. Spaced by the same rule, but the adapter reports no turn fact, so the comparison is incomplete: `hold_after` never holds, and a turn started by another kind of wake is not seen. The resume command owns the session. [`TestHeadlessIdleSpacingKeepsTheMustWakeCases`](../internal/decide/idle_spacing_test.go) [`TestIdleSpacingFactsWithoutATurnFactAreIncomplete`](../internal/supervise/idlespacing_test.go) [configuration.md#spacing-idle-wakes-that-changed-nothing](configuration.md#spacing-idle-wakes-that-changed-nothing)
+- **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions](sessionpipe.md#observed-sessions)
+- **Agent defined in configuration:** yes, evidence fixture. The same runner record as Claude Code and Codex. A wake resumes the saved session only when the definition declares exact resume; otherwise each wake starts a new conversation. [`TestIdleSpacingInputFactsFromTheRunnersLastTurn`](../internal/supervise/idlespacing_test.go) [configuration.md#spacing-idle-wakes-that-changed-nothing](configuration.md#spacing-idle-wakes-that-changed-nothing)
+
 ### Child-work awareness
 
 Normally hold a parent that is not in error while conversations it started are still working, and say which. A parent in error is recovered regardless.
 
-- **BB thread:** yes, evidence live. Direct child threads are listed and verified on each check. [run-discovery.md#live-check-waiting-on](run-discovery.md#live-check-waiting-on) [`TestObserveActiveChildSuppressesParentUntilFinished`](../internal/adapter/bb/children_test.go)
+- **BB thread:** yes, evidence live. Direct child threads are listed and verified on each check. By provider: on Claude Code live, on Codex fixture. Lanes under a Codex parent, or under a parent on another provider, have not been seen live. [run-discovery.md#live-check-waiting-on](run-discovery.md#live-check-waiting-on) [`TestObserveActiveChildSuppressesParentUntilFinished`](../internal/adapter/bb/children_test.go)
 - **Claude Code headless:** n/a. A headless turn has no child conversations outside its own process. Subagents the CLI starts live and end inside the turn.
 - **Codex headless:** n/a. A headless turn has no child conversations outside its own process. Subagents the CLI starts live and end inside the turn.
 - **Grok Build (formerly Cursor) headless or ACP:** n/a. A headless turn has no child conversations outside its own process. Subagents the CLI starts live and end inside the turn.
@@ -249,7 +269,7 @@ Ask the provider to retry the failed turn of a lane (a direct child conversation
 
 When it is the active target and hits a configured error class, move the loop to a confirmed fallback.
 
-- **BB thread:** yes, evidence live. A rate-limited primary handed off on a live loop. [run-discovery.md#live-check](run-discovery.md#live-check) [`TestHandoffToFirstCandidatePassingExactProbe`](../internal/supervise/supervise_test.go)
+- **BB thread:** yes, evidence live. A rate-limited primary handed off on a live loop. By provider: on Claude Code live, on Codex fixture. No handoff away from a BB Codex thread has been seen. [run-discovery.md#live-check](run-discovery.md#live-check) [`TestHandoffToFirstCandidatePassingExactProbe`](../internal/supervise/supervise_test.go)
 - **Claude Code headless:** yes, evidence fixture. The decision is the same for every adapter and is tested with a fake adapter, not with this one. [`TestHandoffToFirstCandidatePassingExactProbe`](../internal/supervise/supervise_test.go)
 - **Codex headless:** yes, evidence fixture. The decision is the same for every adapter and is tested with a fake adapter, not with this one. [`TestHandoffToFirstCandidatePassingExactProbe`](../internal/supervise/supervise_test.go)
 - **Grok Build (formerly Cursor) headless or ACP:** partial, evidence fixture. With cursor.transport acp only: a rate limit (-32003, no reset time) hands off to a confirmed fallback; with none the loop holds for a person. The print transport refuses fallbacks. A real limit has not been captured. [cursor.md#the-acp-transport](cursor.md#the-acp-transport) [`TestALimitWithNoResetTimeHandsOffToAConfirmedFallback`](../internal/supervise/unknown_reset_test.go) [`TestCursorLoopsTakeFallbacksOnlyThroughACP`](../internal/config/cursor_test.go)
@@ -262,7 +282,7 @@ When it is the active target and hits a configured error class, move the loop to
 
 Be a fallback candidate that takes the work over after an exact probe.
 
-- **BB thread:** yes, evidence live. An existing thread; its model can be switched before the brief. [run-discovery.md#live-check](run-discovery.md#live-check) [`TestSendStopActivate`](../internal/adapter/bb/bb_test.go)
+- **BB thread:** yes, evidence live. An existing thread; its model can be switched before the brief. By provider: on Claude Code live, on Codex fixture. No BB Codex thread has been seen taking work over. [run-discovery.md#live-check](run-discovery.md#live-check) [`TestSendStopActivate`](../internal/adapter/bb/bb_test.go)
 - **Claude Code headless:** yes, evidence fixture. Guided setup creates it; run only against stand-in CLIs. [fallbacks.md](fallbacks.md)
 - **Codex headless:** yes, evidence fixture. Guided setup creates it; run only against stand-in CLIs. [fallbacks.md](fallbacks.md)
 - **Grok Build (formerly Cursor) headless or ACP:** partial, evidence fixture. With cursor.transport acp only, written by hand, with its own GROK_HOME for another account; confirmed by the model-free grok probe. Guided setup does not create it. Run only against stand-in agents. [cursor.md#the-acp-transport](cursor.md#the-acp-transport) [`TestCursorFallbacksNeedTheACPTransport`](../internal/config/cursor_test.go) [`TestGrokProbeIsModelFree`](../internal/probe/grok_test.go)
@@ -288,7 +308,7 @@ Return to the primary once its limit has lifted, when enabled.
 
 Check a candidate's account and model with a small real request before relying on it.
 
-- **BB thread:** yes, evidence live. A BB candidate is probed through its provider's CLI (Claude Code or Codex), not through BB. [integrations.md#agent-providers](integrations.md#agent-providers) [`TestClaudeProbe`](../internal/probe/probe_test.go)
+- **BB thread:** yes, evidence live. A BB candidate is probed through its provider's CLI (Claude Code or Codex), not through BB. By provider: on Claude Code live, on Codex live. A BB candidate is probed through its provider's CLI; the Claude Code and Codex probes have both run live. [integrations.md#agent-providers](integrations.md#agent-providers) [`TestClaudeProbe`](../internal/probe/probe_test.go)
 - **Claude Code headless:** yes, evidence live. One real healthy probe. [integrations.md#agent-providers](integrations.md#agent-providers) [`TestClaudeProbe`](../internal/probe/probe_test.go)
 - **Codex headless:** yes, evidence live. A real probe, and a real probe on a limited account. [integrations.md#agent-providers](integrations.md#agent-providers) [`TestCodexProbe`](../internal/probe/probe_test.go)
 - **Grok Build (formerly Cursor) headless or ACP:** partial, evidence fixture. With cursor.transport acp only, and model-free: grok agent --no-leader stdio, initialize only (never authenticate), and the model in the initialize model list. No session is opened and no request reaches a model, so it proves neither that the model answers nor that a limit has lifted. Run only against stand-in agents. [cursor.md#the-acp-transport](cursor.md#the-acp-transport) [`TestGrokProbeIsModelFree`](../internal/probe/grok_test.go) [`TestGrokProbeSendsNoSessionOrPrompt`](../internal/adapter/runner/grok_probe_test.go)
@@ -301,7 +321,7 @@ Check a candidate's account and model with a small real request before relying o
 
 Record how much of a usage window is used, from structured fields a probe already returns.
 
-- **BB thread:** partial, evidence live. Readings come from the candidate's provider probe. BB's own rate-limit events supply reset times only. [fallbacks.md](fallbacks.md) [integrations.md#agent-providers](integrations.md#agent-providers)
+- **BB thread:** partial, evidence live. Readings come from the candidate's provider probe. BB's own rate-limit events supply reset times only. By provider: on Claude Code live, on Codex live. Readings come from each provider's probe; both have been recorded live. [fallbacks.md](fallbacks.md) [integrations.md#agent-providers](integrations.md#agent-providers)
 - **Claude Code headless:** yes, evidence live. One real manual probe recorded a reading. [integrations.md#agent-providers](integrations.md#agent-providers) [`TestClaudeProbeJudgesStreamAndPlainOutputAlike`](../internal/probe/probe_test.go)
 - **Codex headless:** partial, evidence live. Structured usage is collected after successful probes and unknown failures, without another model call. Successful-probe collection is fixture-tested; the failed-probe limit lookup has live evidence. [`TestCodexProbeRecordsUsageFromSuccessfulAndUnknownProbes`](../internal/probe/probe_test.go)
 - **Grok Build (formerly Cursor) headless or ACP:** missing, evidence none. No probe contract.
@@ -366,7 +386,7 @@ Take the work over in a conversation that did not exist before the handoff.
 
 Record runs, sends and the conversation reference, and show them offline.
 
-- **BB thread:** yes, evidence live. The configured thread, labelled configured. [run-discovery.md#live-check](run-discovery.md#live-check) [`TestTickRecordsRunIntentBeforeSendSessionAndGoal`](../internal/supervise/graph_test.go)
+- **BB thread:** yes, evidence live. The configured thread, labelled configured. By provider: on Claude Code live, on Codex fixture. The live check's target was a BB Claude Code thread. [run-discovery.md#live-check](run-discovery.md#live-check) [`TestTickRecordsRunIntentBeforeSendSessionAndGoal`](../internal/supervise/graph_test.go)
 - **Claude Code headless:** yes, evidence fixture. The runner's saved resume ID, labelled observed. [`TestHeadlessTargetRecordsItsSavedSession`](../internal/supervise/graph_test.go)
 - **Codex headless:** yes, evidence fixture. The runner's saved resume ID, labelled observed. [`TestHeadlessTargetRecordsItsSavedSession`](../internal/supervise/graph_test.go)
 - **Grok Build (formerly Cursor) headless or ACP:** yes, evidence fixture. The runner's saved resume ID, labelled observed. [`TestHeadlessTargetRecordsItsSavedSession`](../internal/supervise/graph_test.go)
@@ -379,7 +399,7 @@ Record runs, sends and the conversation reference, and show them offline.
 
 Stop a running turn on request, signalling only a process looptender itself started and still owns.
 
-- **BB thread:** yes, evidence live. bb thread stop on the configured thread. [integrations.md#agent-providers](integrations.md#agent-providers) [`TestSendStopActivate`](../internal/adapter/bb/bb_test.go)
+- **BB thread:** yes, evidence live. bb thread stop on the configured thread. By provider: on Claude Code live, on Codex fixture. No stop of a BB Codex thread has been seen. [integrations.md#agent-providers](integrations.md#agent-providers) [`TestSendStopActivate`](../internal/adapter/bb/bb_test.go)
 - **Claude Code headless:** yes, evidence fixture. The live turn wrapper stops its own process group on a private per-turn request. A saved PID never authorizes a signal. [`TestStopKillsTurnAndCrashIsUnknown`](../internal/adapter/runner/runner_test.go) [testing.md#lifecycle-and-platform-review](testing.md#lifecycle-and-platform-review)
 - **Codex headless:** yes, evidence fixture. The same wrapper as Claude Code. [`TestStopKillsTurnAndCrashIsUnknown`](../internal/adapter/runner/runner_test.go)
 - **Grok Build (formerly Cursor) headless or ACP:** yes, evidence live. The same wrapper. Live once on macOS; a helper process Cursor leaves running per project is not managed. [cursor.md](cursor.md) [`TestCursorOwnedStopOnThisPlatform`](../internal/adapter/runner/cursor_test.go)
@@ -405,7 +425,7 @@ On a person's request (`keepgoing stop --lanes`), stop the conversations the sup
 
 Notice that the agent is waiting for a person to approve something, hold, and report it once.
 
-- **BB thread:** yes, evidence live. From the interaction list; shapes come from real lifecycle events. [integrations.md#agent-providers](integrations.md#agent-providers) [`TestPendingInteractionMeansWaitingOnAPerson`](../internal/adapter/bb/bb_test.go)
+- **BB thread:** yes, evidence live. From the interaction list; shapes come from real lifecycle events. By provider: on Claude Code live, on Codex live. Permission prompts have been seen on BB threads on both providers. [integrations.md#agent-providers](integrations.md#agent-providers) [`TestPendingInteractionMeansWaitingOnAPerson`](../internal/adapter/bb/bb_test.go)
 - **Claude Code headless:** missing, evidence none. permission_mode is passed to the CLI. A headless turn cannot wait for approval and reports no typed permission state. [configuration.md](configuration.md)
 - **Codex headless:** missing, evidence none. The sandbox setting is passed to the CLI. No typed permission state is read. [configuration.md](configuration.md)
 - **Grok Build (formerly Cursor) headless or ACP:** missing, evidence none. No force or approval flag is added, and print mode has no typed permission-wait signal. A rejection has not been observed live. [cursor.md](cursor.md)
@@ -451,7 +471,7 @@ Unless a row says otherwise, none of these is fixed. Each needs a decision or is
 | **Closed in v0.2.0: an outage ended in a hold that needed a person.** Re-prompts were spent into a dead network, and nothing acted when it returned. The connectivity check now waits the outage out. What remains: the idle wake that runs into the outage is still sent, and a provider outage with a working network is still re-prompted into. | Every adapter | The scenario above; [network outages](operations.md#network-outages) |
 | **Closed in v0.2.0: `resume` did not recover an error hold on a headless loop.** The spent re-prompts were kept, so the loop held again at once and the way out was `retarget primary`, then `resume`. An explicit `resume` now starts a new error episode. | Headless Claude Code, Codex, Cursor | [`TestResumeStartsANewErrorEpisodeAndRefundsNoLoopWideLimit`](../cmd/looptender/resume_episode_test.go); [what `resume` starts over](operations.md#what-resume-starts-over) |
 | **Guarded since v0.3.0: a prior attempt with no usable session identity no longer starts fresh conversations on re-prompt.** Finished/crashed attempts hold; direct sends refuse. Explicit session reset permits one fresh attempt and preserves holds. An abandoned wrapper that provably ran no agent may retry. Unknown/malformed turn records remain unavailable; no identity is inferred from transcript or provider files. Deleted turn history cannot be reconstructed. | Headless Claude Code, Codex and configured agents declaring exact resume | [`TestScenarioHeadlessFirstTurnFails`](../internal/scenario/headless_outage_test.go) |
-| **An idle headless session is woken at every check**, with the whole task prompt, until it declares completion or a limit stops it. | Headless Claude Code, Codex, Cursor | The scenario above; [operations](operations.md#bounds-on-repeated-work) |
+| **Narrowed: an idle headless session is woken at every check** only without `progress.idle_spacing`, which setup has written since v0.4.0; with it, headless loops are spaced by the same rule as BB (288 wakes a day down to 31 at setup's values). Unreleased: Claude Code and Codex headless report their last turn, so `hold_after` can hold them. What remains: every wake carries the whole wake policy and task, and only the goal has a one-line form (`prompt_goal_on_change`). | Headless Claude Code, Codex; Cursor without a turn fact | [Idle wake spacing](#idle-wake-spacing); [`TestScenarioHeadlessIdleDay`](../internal/scenario/headless_idle_day_test.go) |
 | **No typed permission state.** A headless turn cannot wait for approval, and a denial is not reported as waiting on a person. | Headless Claude Code, Codex, Cursor | Matrix, permission prompts |
 | **A session the provider no longer has is not recognised.** It fails as `unknown` until the re-prompts are spent. | Headless Claude Code, Codex, Cursor | Reasoning from the code; not tested against a real expired session |
 | **Cursor reports every failure as `unknown`**, so it has no limits, no handoff and no probes. | Cursor | Matrix |

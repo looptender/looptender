@@ -226,6 +226,14 @@ func TestOptionalInterfacesMatchTheAdapters(t *testing.T) {
 		if listed := byID("context").Cells[a.ID].Status == Yes; reads != a.ContextReader || reads != listed {
 			t.Errorf("%s: ContextReader=%v; the capability table says %v and the context row says %v", a.ID, reads, a.ContextReader, listed)
 		}
+		_, records := impl.(adapter.TurnRecorder)
+		counts := false
+		for _, in := range a.Inputs {
+			counts = counts || in == "Turns"
+		}
+		if listed := byID("idle_spacing").Cells[a.ID].Status == Yes; records != a.TurnRecorder || listed != (records || counts) {
+			t.Errorf("%s: TurnRecorder=%v and turn counts %v; the capability table says %v and the idle_spacing row says %v", a.ID, records, counts, a.TurnRecorder, listed)
+		}
 		_, stops := impl.(adapter.LaneStopper)
 		if listed := byID("stop_lanes").Cells[a.ID].Status == Yes; stops != a.LaneStopper || stops != listed {
 			t.Errorf("%s: LaneStopper=%v; the capability table says %v and the stop_lanes row says %v", a.ID, stops, a.LaneStopper, listed)
@@ -284,6 +292,37 @@ func TestCellsAreCompleteAndTheirReferencesExist(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestBBEvidenceIsSplitByProvider(t *testing.T) {
+	for id, p := range BBByProvider {
+		row := byID(id)
+		if row.ID == "" {
+			t.Errorf("%s: no such row", id)
+			continue
+		}
+		if c := row.Cells["bb"]; c.Evidence != Live {
+			t.Errorf("%s: BB evidence is %s, the same on every provider; only live evidence is split", id, c.Evidence)
+		}
+		if p.Note == "" {
+			t.Errorf("%s: say where the live evidence by provider comes from", id)
+		}
+		for _, e := range []Evidence{p.ClaudeCode, p.Codex} {
+			if e != Live && e != Fixture {
+				t.Errorf("%s: per-provider evidence %q; a BB cell with live evidence has stand-in tests for every provider", id, e)
+			}
+		}
+	}
+	for _, row := range Matrix {
+		if row.Cells["bb"].Evidence == Live {
+			if _, ok := BBByProvider[row.ID]; !ok {
+				t.Errorf("%s: BB evidence is live but the table does not say on which provider", row.ID)
+			}
+		}
+	}
+	if len(BBProviders) != 2 || BBProviders[0].ID != "claude-code" || BBProviders[1].ID != "codex" {
+		t.Fatalf("BB provider columns %v", BBProviders)
 	}
 }
 
