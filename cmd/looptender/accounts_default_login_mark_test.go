@@ -19,7 +19,7 @@ func TestAccountsDefaultLoginClearIsAPersonsStep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cli := filepath.Join(root, "fixture-cli")
+	cli := filepath.Join(root, "fixture-cli.exe")
 	if err := os.WriteFile(cli, []byte("fictional stand-in"), 0o700); err != nil {
 		t.Fatal(err)
 	}
