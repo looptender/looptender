@@ -209,6 +209,8 @@ Each rule in [AGENTS.md](../../AGENTS.md#engineering), answered:
   supervisor marker present, and in a Studio session a supervised process
   started. Withdraw is open to anyone, never prompts, and takes effect on the
   next check. Without a grant, a send to that loop is refused.
+  That terminal check is cooperative and is not enough for a pair that may
+  cause wakes: see [the terminal check](#the-terminal-check-does-not-prove-a-person).
 - **Nothing reads transcript text.** The supervisor never parses a body; the
   engine reads counts and pair caps. The body is text one agent wrote for
   another, stored and shown, like the goal text a wake already carries. No
@@ -331,12 +333,36 @@ or lift a hold. A stopped, paused, held or disabled recipient's check returns
 before messages are read, so it receives nothing. A sender whose own loop is
 stopped, paused, disabled or awaiting a person is refused.
 
-**A person opts each pair in.** `looptender messages allow --from <loop> --to
-<loop>`, run from an ordinary terminal, refused when `BB_THREAD_ID` or
-`LOOPTENDER_SUPERVISED_LOOP` is present, as `--accept-predecessor-hold` is. Each
-direction is its own pair, so a report and its reply need two. `messages
-withdraw` is open to anyone and takes effect on the next send. No Studio page
-in this slice; `messages list` shows the queue.
+**Each pair is allowed from a terminal.** `looptender messages allow --from
+<loop> --to <loop>`, refused when `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP`
+or `KEEPGOING_SUPERVISED_LOOP` is present in the process or its parents, the
+check used for lowering a review level. Each direction is its own pair, so a
+report and its reply need two. `messages withdraw` is open to anyone and takes
+effect on the next send. No Studio page in this slice; `messages list` shows
+the queue.
+
+#### The terminal check does not prove a person
+
+The independent review of the first slice (pull request #1063) confirmed
+two ways past it:
+
+- **An interactive agent session.** A person who starts Claude Code, Codex or
+  another harness in a terminal gives it none of those variables. That agent
+  can run `allow` and is taken for a person, with no trick needed. The same
+  session can `send` as any loop whose configuration it can name, and `read`
+  any loop's messages.
+- **A detached process.** An agent's process that clears the variables and
+  detaches from its parent passes the same way.
+
+For the first slice this is accepted, because a message causes no wake and
+changes nothing. What a bypass gains is a text channel between agents that
+already share the device, and a sender name it chooses.
+
+**Slice 2 must not ship on this check.** A message that can cause a wake needs
+its pair allowed through Studio, confirmed by the person's presence (the
+operating system's user-presence check, as enrollment grants use), before any
+wake-causing pair exists. The decision recorded for question 2 below is
+subject to this.
 
 **Who may send.** The caller must be the sending loop's owner: its BB owner
 thread, or its own headless session, which carries `LOOPTENDER_SUPERVISED_LOOP`
@@ -414,7 +440,9 @@ going as you recommend": question 2 (a message may cause a wake only in slice
 minutes per recipient, counted in `max_sends`) and question 5 (two loops that
 have a pair stop using `bb thread tell` with each other; it stays for answering
 a thread that messaged you and for threads that are not loops). Slice 2 is not
-started.
+started, and it needs a presence-confirmed allow in Studio first (coordinator,
+2026-12-12, after the review of #1063); see
+[the terminal check](#the-terminal-check-does-not-prove-a-person).
 
 1. **Build it, or use Cortex and `bb thread tell`?** Recommended: build the
    [first slice](#first-slice-for-a-coordinator-without-bb) now, start the
