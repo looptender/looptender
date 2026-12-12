@@ -27,6 +27,9 @@ each path is in [the table below](#discovery-documentation-reviewed).
 These layouts are observations, **not a claim that a harness searches
 those locations**. There is no implicit current-project selection, ancestor
 search, configuration lookup, plugin/cache search or addition of other roots.
+Studio's Skills page adds one kind of root this command does not: the `skills/`
+subfolder of each account login folder a standard route uses, read with the same
+code and labelled by route ([Studio API](studio-api.md#route-folders)).
 
 Two folder names are never entered: `.trash`, where Claude Code moves skills
 it stopped syncing, and `.staging`, the temporary copies its sync keeps while
