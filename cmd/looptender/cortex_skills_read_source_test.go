@@ -119,8 +119,14 @@ func skillSourceVisit(node ast.Node, imports map[string]string, local map[string
 				sel(id.Name+"."+x.Sel.Name, false)
 			}
 		case *ast.CallExpr:
-			if id, ok := x.Fun.(*ast.Ident); ok && !local[id.Name] {
-				call(id.Name)
+			switch fun := ast.Unparen(x.Fun).(type) {
+			case *ast.Ident:
+				if !local[fun.Name] {
+					call(fun.Name)
+				}
+			case *ast.SelectorExpr, *ast.FuncLit, *ast.ArrayType, *ast.MapType, *ast.ChanType, *ast.FuncType, *ast.InterfaceType:
+			default:
+				call(types.ExprString(fun))
 			}
 		}
 		return true
@@ -200,7 +206,7 @@ func skillSourceSelectorCalls(pkg *skillSourcePackage, file *ast.File, rule skil
 		if !ok {
 			return true
 		}
-		sel, ok := c.Fun.(*ast.SelectorExpr)
+		sel, ok := ast.Unparen(c.Fun).(*ast.SelectorExpr)
 		if !ok {
 			return true
 		}
@@ -357,6 +363,51 @@ func TestSkillScannerReachesTheFilesystemOnlyThroughItsHooks(t *testing.T) {
 					t.Errorf("helper %s calls %s", h, name)
 				}
 			})
+		}
+	}
+}
+
+func TestSkillSourceRulesRejectCallsThroughOtherCalleeForms(t *testing.T) {
+	const decls = `package main
+
+type peeker struct{}
+
+func (peeker) Peek(string) {}
+
+type reviewFn func(string)
+
+func reviewLstat(string) {}
+
+`
+	rule := skillSourceRule{file: "rule.go", types: []string{"skillScanner"}}
+	for name, c := range map[string]struct {
+		body  string
+		wants bool
+	}{
+		"B1 parenthesised method": {"var rp peeker\n\t(rp.Peek)(p)", true},
+		"B2 indexed function":     {"[]reviewFn{reviewLstat}[0](p)", true},
+		"B3 parenthesised name":   {"(reviewLstat)(p)", true},
+		"builtin in parentheses":  {"_ = (len)(p)", false},
+		"conversion":              {"_ = []byte(p)", false},
+	} {
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, "rule.go", decls+"func scan(p string) {\n\t"+c.body+"\n}\n", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pkg := &skillSourcePackage{fset: fset, files: []*ast.File{f}, info: &types.Info{Selections: map[*ast.SelectorExpr]*types.Selection{}, Uses: map[*ast.Ident]types.Object{}}}
+		if pkg.types, err = (&types.Config{}).Check("main", fset, pkg.files, pkg.info); err != nil {
+			t.Fatal(err)
+		}
+		local := map[string]bool{"scan": true}
+		problems := skillSourceSelectorCalls(pkg, f, rule)
+		skillSourceVisit(f, map[string]string{}, local, "", func(string, bool) {}, func(callee string) {
+			if !skillSourceBuiltins[callee] {
+				problems = append(problems, "calls "+callee)
+			}
+		})
+		if got := len(problems) != 0; got != c.wants {
+			t.Errorf("%s: problems %v, want any: %v", name, problems, c.wants)
 		}
 	}
 }
