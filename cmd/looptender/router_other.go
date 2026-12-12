@@ -25,10 +25,17 @@ func routerSwitchingApply(_ context.Context, _, _ string, _ bool, _ string) (str
 	return "Subscription switching is not supported on this system yet. Nothing was changed.", "refused"
 }
 
-func routerSwitchingAddPrepare(_ context.Context, _, _, _, _ string) ([]string, string, string, string) {
+func routerSwitchingAddPrepare(_ context.Context, _, _, _, _, _ string) ([]string, string, string, string) {
 	return nil, "refused", "Subscription switching is not supported on this system yet. Nothing was changed.", ""
 }
 
-func routerSwitchingAddApply(_ context.Context, _, _, _, _, _ string) (string, string) {
+func routerSwitchingAddApply(_ context.Context, _, _, _, _, _, _ string) (string, string) {
 	return "Subscription switching is not supported on this system yet. Nothing was changed.", "refused"
 }
+
+type routerDefaultLoginChoice struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+func routerDefaultLoginChoices(_, _ string) []routerDefaultLoginChoice { return nil }

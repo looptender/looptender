@@ -199,6 +199,32 @@ for older builds:
   relabel a schema-3 file or delete the entry by hand to make an older build
   accept it.
 
+**Catalog schema 4 (unreleased): the default login is a listed account.**
+When this computer's default Claude Code login (`~/.claude`, CLAUDE_CONFIG_DIR
+unset) is signed in to the same subscription as a Claude Code account that has
+a login folder of its own, a person can say so from Studio instead of adding
+the default login as a second account. That sets `"defaultLogin": true` on
+that one entry. At most one entry carries it, only a Claude Code
+`explicit_directory` entry can, and while it is set no `inherited` Claude Code
+entry can be added (`accounts add` refuses it and names the way out). Nothing
+reads a credential or compares accounts to decide it: the person's choice is
+the only source. With the mark set:
+
+- subscription switching treats a session in `~/.claude` as being on the
+  marked account, so it is never moved to that account and the account is
+  listed and ordered once;
+- usage that a route or BB thread records on the default login counts toward
+  the marked account.
+
+The mark promotes `accounts.json` to schema 4 while it is set; clearing it
+writes schema 3 again. A build from before this change refuses a schema-4
+catalog as a whole, as with schema 3, so before installing an older build run
+`looptender accounts default-login --clear` (person only, refused in a BB
+thread or supervised session) and turn the step in Studio again after
+upgrading. `looptender accounts default-login` with no flag shows which
+account is marked. Removing the marked account, or changing its selection to
+`inherited`, removes the mark with it.
+
 No migration or rollback has been run for this change.
 
 **Grok Build (unreleased).** `accounts check` on an externally_managed Grok Build entry
@@ -1123,8 +1149,8 @@ The protocol follows [official app-server authentication documentation](https://
 The plan allowlist follows Codex CLI 0.163.0's generated `GetAccountResponse`
 `PlanType` enum, excluding `unknown`; future values stay unavailable until reviewed.
 No shared adapter/package boundary changes. Panel refresh remains snapshot-only.
-The reader accepts private catalog schemas 1, 2 and 3 (schema 3 is described in
-"Catalog schema 3" under [Select an existing context](#select-an-existing-context)). Schema 1 remains
+The reader accepts private catalog schemas 1 to 4 (schemas 3 and 4 are described in
+"Catalog schema 3" and "Catalog schema 4" under [Select an existing context](#select-an-existing-context)). Schema 1 remains
 unchanged for legacy-compatible writes: no-op updates, Claude-only checks and
 observations with no plan omit absent `planObservedAt` and `planReason` fields.
 Reading a catalog never upgrades or rewrites it.

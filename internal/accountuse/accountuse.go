@@ -362,6 +362,7 @@ type loopPlacement[G any] struct {
 	observedAt     *time.Time
 	observedSource string
 	entry          string
+	inherited      bool
 }
 
 func placeLoop[G comparable](lo LoopObservation, catalog accounts.File, groupByEntryID map[string]G, now time.Time) loopPlacement[G] {
@@ -385,7 +386,11 @@ func placeLoop[G comparable](lo LoopObservation, catalog accounts.File, groupByE
 	if pl.unknownReason != "" || pl.use.ObservedSource == SourceBBEnvironment || pl.entry == "" {
 		return pl
 	}
-	if bs.names(accounts.LoginDirectoryVariable(lo.ActiveProvider)) == isDefaultEntry(catalog, pl.entry, lo.ActiveProvider, lo.Home) {
+	onDefault := isDefaultEntry(catalog, pl.entry, lo.ActiveProvider, lo.Home)
+	if pl.inherited && markedDefault(catalog, pl.entry) {
+		onDefault = true
+	}
+	if bs.names(accounts.LoginDirectoryVariable(lo.ActiveProvider)) == onDefault {
 		return loopPlacement[G]{unknownReason: "bb_settings_differ", observedAt: pl.observedAt, observedSource: pl.observedSource}
 	}
 	return pl
@@ -395,9 +400,15 @@ func defaultLogin(provider string) state.RouteAccountObservation {
 	return state.RouteAccountObservation{Provider: provider, Selection: state.RouteAccountInherited}
 }
 
+func markedDefault(catalog accounts.File, id string) bool {
+	m := accounts.DefaultLoginEntry(catalog)
+	return m != nil && m.ID == id
+}
+
 func isDefaultEntry(catalog accounts.File, id, provider, home string) bool {
 	for _, e := range catalog.Entries {
 		if e.ID == id {
+			e.DefaultLogin = false
 			return RecordMatches(e, provider, defaultLogin(provider), "", home)
 		}
 	}
@@ -477,8 +488,9 @@ func placeRecorded[G comparable](lo LoopObservation, catalog accounts.File, grou
 			return loopPlacement[G]{unknownReason: "no_entry", observedAt: &at, observedSource: obs.Source}
 		}
 		return loopPlacement[G]{
-			entry: matches[0],
-			group: g,
+			entry:     matches[0],
+			inherited: obs.Selection == state.RouteAccountInherited,
+			group:     g,
 			use: LoopUse{
 				Loop:           lo.Loop,
 				Basis:          BasisObserved,
@@ -982,7 +994,7 @@ func RecordMatches(e accounts.Entry, provider string, obs state.RouteAccountObse
 		dir := login.ClaudeSelectedDirectory(e.Mode, e.Directory)
 		switch obs.Selection {
 		case state.RouteAccountInherited:
-			return login.ClaudeSameLogin(dir, "")
+			return login.ClaudeSameLogin(dir, "") || (e.DefaultLogin && e.Mode == "explicit_directory")
 		case state.RouteAccountExplicit:
 			return !login.ClaudeSameLogin(dir, "") && state.RouteDirectoryDigest(key, provider, dir) == obs.DirectoryDigest
 		}

@@ -347,10 +347,22 @@ func routerHomeSubscription(entries []accounts.Entry, settingsDir, home, provide
 		}
 	}
 	if len(matches) == 0 {
-		return "", false
+		return routerMarkedHome(entries, want, home, provider)
 	}
 	sort.Strings(matches)
 	return matches[0], true
+}
+
+func routerMarkedHome(entries []accounts.Entry, settingsDir, home, provider string) (string, bool) {
+	if provider != login.ProviderClaude || home == "" || settingsDir != canonicalDir(filepath.Join(home, ".claude")) {
+		return "", false
+	}
+	for _, e := range entries {
+		if e.Provider == provider && e.DefaultLogin && e.Mode == "explicit_directory" {
+			return e.ID, true
+		}
+	}
+	return "", false
 }
 
 func canonicalDir(dir string) string {

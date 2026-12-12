@@ -64,6 +64,7 @@ type panelStudioAccountReview struct {
 	switchingOn       bool
 	switchingKey      string
 	addLabel          string
+	addAccount        string
 	addKey            string
 	launcher          *studioLauncherReview
 }
@@ -95,10 +96,13 @@ func decodeStudioAccountRequest(body io.Reader, prepare bool) (studioAccountActi
 	}
 	switch req.Action {
 	case studioActionAddDefaultLogin, studioActionAddToRouterSet:
-		if req.Enabled != nil || len(req.IDs) > 0 || req.Account != "" || req.ReservePercent != nil {
+		if req.Enabled != nil || len(req.IDs) > 0 || req.ReservePercent != nil {
 			return studioAccountActionRequest{}, false
 		}
-		if prepare && req.Action == studioActionAddDefaultLogin && (len(req.Label) > 480 || req.Label == "") {
+		if req.Account != "" && !(prepare && req.Action == studioActionAddDefaultLogin && req.Label == "" && studioAccountTokenPattern.MatchString(req.Account)) {
+			return studioAccountActionRequest{}, false
+		}
+		if prepare && req.Action == studioActionAddDefaultLogin && req.Account == "" && (len(req.Label) > 480 || req.Label == "") {
 			return studioAccountActionRequest{}, false
 		}
 		return req, true
@@ -539,7 +543,11 @@ func (c *panelChanges) prepareStudioAccount(session string, req studioAccountAct
 		want := *req.Enabled
 		plan, outcome, refusal, key := routerSwitchingPrepare(c.readerContext(), c.reader.routerDir, c.reader.accountsDir, want)
 		if refusal != "" {
-			return panelChangeReply{Result: &panelResult{Outcome: outcome, Text: refusal, Lines: plan}}
+			r := &panelResult{Outcome: outcome, Text: refusal, Lines: plan}
+			if outcome == "needs_default_login" {
+				r.Choices = routerDefaultLoginChoices(c.reader.routerDir, c.reader.accountsDir)
+			}
+			return panelChangeReply{Result: r}
 		}
 		review.switchingOn = want
 		review.switchingKey = key
@@ -559,14 +567,17 @@ func (c *panelChanges) prepareStudioAccount(session string, req studioAccountAct
 		if req.Action == studioActionAddDefaultLogin {
 			kind = routerNeedDefaultLogin
 		}
-		plan, outcome, refusal, key := routerSwitchingAddPrepare(c.readerContext(), c.reader.routerDir, c.reader.accountsDir, kind, req.Label)
+		plan, outcome, refusal, key := routerSwitchingAddPrepare(c.readerContext(), c.reader.routerDir, c.reader.accountsDir, kind, req.Label, req.Account)
 		if refusal != "" {
 			return panelChangeReply{Result: &panelResult{Outcome: outcome, Text: refusal}}
 		}
-		review.addLabel, review.addKey = req.Label, key
-		if kind == routerNeedDefaultLogin {
-			title, confirm = "Add this computer's default Claude Code login as an account?", "Add account"
-		} else {
+		review.addLabel, review.addAccount, review.addKey = req.Label, req.Account, key
+		switch {
+		case kind == routerNeedDefaultLogin && req.Account != "":
+			title, confirm = "Use this account for the default login?", "Use it"
+		case kind == routerNeedDefaultLogin:
+			title, confirm = "Add the default login as an account?", "Add account"
+		default:
 			title, confirm = "Add this account to the router's set?", "Add to the set"
 		}
 		for _, l := range plan {
@@ -736,7 +747,7 @@ func (c *panelChanges) confirmStudioAccount(session, action, value string) panel
 		if action == studioActionAddDefaultLogin {
 			kind = routerNeedDefaultLogin
 		}
-		text, outcome := routerSwitchingAddApply(c.readerContext(), c.reader.routerDir, c.reader.accountsDir, kind, review.addLabel, review.addKey)
+		text, outcome := routerSwitchingAddApply(c.readerContext(), c.reader.routerDir, c.reader.accountsDir, kind, review.addLabel, review.addAccount, review.addKey)
 		c.reader.forget()
 		return panelChangeReply{Result: &panelResult{Outcome: outcome, Text: text, Retry: outcome == "review_again"}}
 	case studioActionDefaultRouteOrder:

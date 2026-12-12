@@ -267,7 +267,7 @@ func routerOnCommand(e env, args []string) int {
 	useTLS := fs.Bool("tls", false, "include front-cert.pem from the router directory in pointed settings")
 	allowUnstarted := fs.Bool("allow-unstarted", false, "enable even when the router socket is not currently answering")
 	accountsFlag := fs.String("accounts", "", "accounts catalog whose Claude Code subscriptions form the router's set when none is chosen yet (default: the service's, else the default catalog)")
-	claudeDir := fs.String("claude-dir", "", "Claude Code directory whose sessions are switched (default ~/.claude, the one BB's Claude threads use)")
+	claudeDir := fs.String("claude-dir", "", "Claude Code directory whose sessions are switched (default ~/.claude; BB's Claude threads use it unless BB sets CLAUDE_CONFIG_DIR)")
 	codexHome := fs.String("codex-home", "", "Codex home whose sessions started with the looptender profile are switched")
 	var settingsFiles stringListFlag
 	fs.Var(&settingsFiles, "settings", "settings file to point at the front (repeatable)")
@@ -480,7 +480,7 @@ func routerOnCommand(e env, args []string) int {
 		fmt.Fprintf(e.stdout, "Order: %s. Turn it off with `looptender router off`.\n", strings.Join(codexPlan.Order, ", "))
 	}
 	if plan != nil {
-		fmt.Fprintf(e.stdout, "Subscription switching is on for Claude Code sessions that use %s, including BB's Claude threads. New sessions are covered; sessions already running are covered after they restart.\n", plan.ClaudeDir)
+		fmt.Fprintf(e.stdout, "Subscription switching is on for Claude Code sessions that use %s, BB's Claude threads among them when they use it (BB uses ~/.claude unless it sets CLAUDE_CONFIG_DIR). New sessions are covered; sessions already running are covered after they restart.\n", plan.ClaudeDir)
 		fmt.Fprintf(e.stdout, "Order: %s. Turn it off with `looptender router off`.\n", strings.Join(plan.Order, ", "))
 	}
 	return exitOK

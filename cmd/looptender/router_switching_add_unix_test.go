@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -118,7 +119,7 @@ func TestStudioSwitchingAddsTheDefaultLogin(t *testing.T) {
 	if r.Result == nil || r.Result.Outcome != "needs_default_login" || strings.Contains(r.Result.Text, "`") {
 		t.Fatalf("turning on without the default login: %+v", r)
 	}
-	if want := "Switching moves a session to another subscription at its limit, and back again. Each Claude login needs a name in Accounts for that, and the login the claude command uses by default on this computer has none yet."; r.Result.Text != want {
+	if want := "Which account is the default claude login?"; r.Result.Text != want {
 		t.Fatalf("why line = %q, want %q", r.Result.Text, want)
 	}
 	for _, gone := range []string{"no home to come back to", "from the switch", "Nothing was changed"} {
@@ -126,7 +127,7 @@ func TestStudioSwitchingAddsTheDefaultLogin(t *testing.T) {
 			t.Fatalf("why line still says %q: %q", gone, r.Result.Text)
 		}
 	}
-	if len(r.Result.Lines) != 2 || r.Result.Lines[0] != "Login folder: "+filepath.Join(os.Getenv("HOME"), ".claude") || !strings.HasPrefix(r.Result.Lines[1], "Not compared with the accounts already listed") {
+	if len(r.Result.Lines) != 2 || r.Result.Lines[0] != "Login folder: "+filepath.Join(os.Getenv("HOME"), ".claude") || !strings.HasPrefix(r.Result.Lines[1], "Not checked: no sign-in runs.") {
 		t.Fatalf("lines = %q", r.Result.Lines)
 	}
 
@@ -141,7 +142,7 @@ func TestStudioSwitchingAddsTheDefaultLogin(t *testing.T) {
 	if r := s.prepare(addBody("Example default")); r.Result == nil || r.Result.Outcome != "refused" {
 		t.Fatalf("a panel inside a BB thread was not refused: %+v", r)
 	}
-	if text, outcome := routerSwitchingAddApply(t.Context(), s.h.routerDir, s.h.accountsDir, routerNeedDefaultLogin, "Example default", ""); outcome != "refused" {
+	if text, outcome := routerSwitchingAddApply(t.Context(), s.h.routerDir, s.h.accountsDir, routerNeedDefaultLogin, "Example default", "", ""); outcome != "refused" {
 		t.Fatalf("apply inside a BB thread: %s %s", outcome, text)
 	}
 	t.Setenv("BB_THREAD_ID", "")
@@ -327,7 +328,7 @@ func TestStudioSwitchingAddAsksForANewReviewWhenAnythingChanges(t *testing.T) {
 	s, cli := newSwitchingAddWorld(t)
 	prepared := func() string {
 		t.Helper()
-		_, _, refusal, key := routerSwitchingAddPrepare(t.Context(), s.h.routerDir, s.h.accountsDir, routerNeedDefaultLogin, "Example default")
+		_, _, refusal, key := routerSwitchingAddPrepare(t.Context(), s.h.routerDir, s.h.accountsDir, routerNeedDefaultLogin, "Example default", "")
 		if refusal != "" {
 			t.Fatal(refusal)
 		}
@@ -335,7 +336,7 @@ func TestStudioSwitchingAddAsksForANewReviewWhenAnythingChanges(t *testing.T) {
 	}
 	stale := func(what string, label, key string) {
 		t.Helper()
-		if text, outcome := routerSwitchingAddApply(t.Context(), s.h.routerDir, s.h.accountsDir, routerNeedDefaultLogin, label, key); outcome != "review_again" {
+		if text, outcome := routerSwitchingAddApply(t.Context(), s.h.routerDir, s.h.accountsDir, routerNeedDefaultLogin, label, "", key); outcome != "review_again" {
 			t.Fatalf("%s: %s %s", what, outcome, text)
 		}
 		if n := len(s.catalog().Entries); n != 2 && what != "catalog" || n != 3 && what == "catalog" {
@@ -374,13 +375,13 @@ func TestStudioSwitchingAddSaysWhenTheSetCouldNotBeWritten(t *testing.T) {
 	if err := writePrivateJSON(filepath.Join(s.h.routerDir, routerStateFileName), routerStateFile{Accounts: []string{s.h.subs[0].id, s.h.subs[1].id}}); err != nil {
 		t.Fatal(err)
 	}
-	_, _, refusal, key := routerSwitchingAddPrepare(t.Context(), s.h.routerDir, s.h.accountsDir, routerNeedDefaultLogin, "Example default")
+	_, _, refusal, key := routerSwitchingAddPrepare(t.Context(), s.h.routerDir, s.h.accountsDir, routerNeedDefaultLogin, "Example default", "")
 	if refusal != "" {
 		t.Fatal(refusal)
 	}
 	prev := routerSetWrite
 	routerSetWrite = func(string, any) error { return os.ErrPermission }
-	text, outcome := routerSwitchingAddApply(t.Context(), s.h.routerDir, s.h.accountsDir, routerNeedDefaultLogin, "Example default", key)
+	text, outcome := routerSwitchingAddApply(t.Context(), s.h.routerDir, s.h.accountsDir, routerNeedDefaultLogin, "Example default", "", key)
 	routerSetWrite = prev
 	if outcome != "added_not_in_set" || !strings.Contains(text, "could not be added to the router's set") {
 		t.Fatalf("a failed set write: %s %s", outcome, text)
@@ -390,5 +391,118 @@ func TestStudioSwitchingAddSaysWhenTheSetCouldNotBeWritten(t *testing.T) {
 	}
 	if r := s.switchOn(); r.Result == nil || r.Result.Outcome != "needs_router_set" {
 		t.Fatalf("after a failed set write: %+v", r)
+	}
+}
+
+func TestStudioSwitchingTakesAListedAccountAsTheDefaultLogin(t *testing.T) {
+	s, _ := newSwitchingAddWorld(t)
+	main, spare := s.h.subs[0], s.h.subs[1]
+	pick := func(id string) string { return `{"action":"add_default_login","account":` + strconv.Quote(id) + `}` }
+
+	r := s.switchOn()
+	if r.Result == nil || r.Result.Outcome != "needs_default_login" {
+		t.Fatalf("turning on: %+v", r)
+	}
+	if len(r.Result.Choices) != 2 || r.Result.Choices[0] != (routerDefaultLoginChoice{ID: main.id, Label: "main"}) || r.Result.Choices[1] != (routerDefaultLoginChoice{ID: spare.id, Label: "spare"}) {
+		t.Fatalf("choices = %+v", r.Result.Choices)
+	}
+
+	s.w.h.changes.personSession = func(string) bool { return false }
+	s.w.h.changes.caller = "thr_example_agent"
+	if r := s.prepare(pick(main.id)); r.Result == nil || r.Result.Outcome != "refused" {
+		t.Fatalf("a non-person session was not refused: %+v", r)
+	}
+	s.w.h.changes.caller = ""
+	s.w.h.changes.personSession = func(string) bool { return true }
+	t.Setenv("BB_THREAD_ID", "thr_example_agent")
+	if r := s.prepare(pick(main.id)); r.Result == nil || r.Result.Outcome != "refused" {
+		t.Fatalf("a panel inside a BB thread was not refused: %+v", r)
+	}
+	if text, outcome := routerSwitchingAddApply(t.Context(), s.h.routerDir, s.h.accountsDir, routerNeedDefaultLogin, "", main.id, ""); outcome != "refused" {
+		t.Fatalf("apply inside a BB thread: %s %s", outcome, text)
+	}
+	t.Setenv("BB_THREAD_ID", "")
+
+	if code, _ := s.post("prepare", `{"action":"add_default_login","label":"Example default","account":`+strconv.Quote(main.id)+`}`, s.form); code != http.StatusBadRequest {
+		t.Fatalf("a name and an account together: %d", code)
+	}
+	if code, _ := s.post("prepare", `{"action":"add_to_router_set","account":`+strconv.Quote(main.id)+`}`, s.form); code != http.StatusBadRequest {
+		t.Fatalf("an account on the set step: %d", code)
+	}
+	if r := s.prepare(pick("00000000000000000000000000000000")); r.Result == nil || r.Result.Outcome != "refused" || !strings.Contains(r.Result.Text, "cannot be the default login") {
+		t.Fatalf("an unknown account: %+v", r)
+	}
+	before := s.catalog()
+	if accounts.DefaultLoginEntry(before) != nil || len(before.Entries) != 2 {
+		t.Fatalf("refusals changed the catalog: %+v", before.Entries)
+	}
+
+	r = s.prepare(pick(main.id))
+	if r.Preview == nil {
+		t.Fatalf("no review: %+v", r.Result)
+	}
+	text := strings.Join(dockLineTexts(r.Preview.Lines), " ")
+	for _, want := range []string{"Marks main", "Adds no account", "never moved to main", "Reads no credential", "accounts default-login --clear"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("review lacks %q: %s", want, text)
+		}
+	}
+	if res := s.confirm("add_default_login", r.Preview.Form); res.Outcome != "done" {
+		t.Fatalf("confirm: %+v", res)
+	}
+	after := s.catalog()
+	if len(after.Entries) != 2 || after.SchemaVersion != accounts.DefaultLoginSchema {
+		t.Fatalf("marking added an account or kept the old schema: %d entries, schema %d", len(after.Entries), after.SchemaVersion)
+	}
+	if m := accounts.DefaultLoginEntry(after); m == nil || m.ID != main.id || m.Revision != before.Entries[0].Revision {
+		t.Fatalf("marked = %+v", m)
+	}
+
+	sw := routerSwitchingSummary(t.Context(), s.h.routerDir, s.h.accountsDir)
+	if sw == nil || strings.Contains(sw.Text, "step left") || !strings.Contains(sw.Text, "order main, spare.") {
+		t.Fatalf("summary after marking: %+v", sw)
+	}
+	if r := s.switchOn(); r.Preview == nil || !strings.Contains(strings.Join(dockLineTexts(r.Preview.Lines), " "), "Order: main, spare.") {
+		t.Fatalf("turning on after marking: %+v", r)
+	}
+
+	if r := s.prepare(`{"action":"add_default_login","label":"Example default"}`); r.Result == nil || r.Result.Outcome != "refused" || !strings.Contains(r.Result.Text, "no longer needs") {
+		t.Fatalf("a new name after marking: %+v", r)
+	}
+	if r := s.prepare(pick(spare.id)); r.Result == nil || r.Result.Outcome != "refused" || !strings.Contains(r.Result.Text, "no longer needs") {
+		t.Fatalf("a second mark: %+v", r)
+	}
+	err := accounts.Update(s.h.accountsDir, func(f *accounts.File) error {
+		f.Entries = append(f.Entries, accounts.NewEntry(*f, accounts.Entry{Label: "Example default", Provider: login.ProviderClaude, Mode: "inherited", CLI: after.Entries[0].CLI, Workdir: after.Entries[0].Workdir}, "", s.w.h.changes.now(), nil))
+		return nil
+	})
+	if !errors.Is(err, accounts.ErrDefaultLoginMarked) {
+		t.Fatalf("an inherited account beside the mark: %v", err)
+	}
+	if n := len(s.catalog().Entries); n != 2 {
+		t.Fatalf("a duplicate was added: %d entries", n)
+	}
+}
+
+func TestStudioSwitchingMarkReviewGoesStaleWhenTheCatalogChanges(t *testing.T) {
+	s, _ := newSwitchingAddWorld(t)
+	main := s.h.subs[0]
+	s.switchOn()
+	r := s.prepare(`{"action":"add_default_login","account":` + strconv.Quote(main.id) + `}`)
+	if r.Preview == nil {
+		t.Fatalf("no review: %+v", r.Result)
+	}
+	cat := s.catalog()
+	if err := accounts.Update(s.h.accountsDir, func(f *accounts.File) error {
+		f.Entries = append(f.Entries, accounts.NewEntry(*f, accounts.Entry{Label: "Example default", Provider: login.ProviderClaude, Mode: "inherited", CLI: cat.Entries[0].CLI, Workdir: cat.Entries[0].Workdir}, "", s.w.h.changes.now(), nil))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if res := s.confirm("add_default_login", r.Preview.Form); res.Outcome != "review_again" {
+		t.Fatalf("confirm after an inherited account appeared: %+v", res)
+	}
+	if accounts.DefaultLoginEntry(s.catalog()) != nil {
+		t.Fatal("a stale review marked an account")
 	}
 }

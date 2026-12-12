@@ -33,6 +33,7 @@ const FileName = "accounts.json"
 
 var ErrInvalid = errors.New("accounts storage unavailable or invalid")
 var ErrChanged = errors.New("accounts selection changed; review again")
+var ErrDefaultLoginMarked = errors.New("another Claude Code account is marked as this computer's default login")
 
 type Observation struct {
 	PlanReason string     `json:"planReason,omitempty"`
@@ -47,19 +48,20 @@ type Observation struct {
 	Caller     string     `json:"caller"`
 }
 type Entry struct {
-	ID        string       `json:"id"`
-	Label     string       `json:"label"`
-	Provider  string       `json:"provider"`
-	Mode      string       `json:"selection"`
-	CLI       string       `json:"executable"`
-	Directory string       `json:"accountDirectory"`
-	Workdir   string       `json:"workdir"`
-	Revision  string       `json:"revision"`
-	Context   string       `json:"context"`
-	UpdatedAt time.Time    `json:"updatedAt"`
-	UpdatedBy string       `json:"updatedBy"`
-	Last      *Observation `json:"lastObservation"`
-	Attempt   *Observation `json:"lastAttempt"`
+	ID           string       `json:"id"`
+	Label        string       `json:"label"`
+	Provider     string       `json:"provider"`
+	Mode         string       `json:"selection"`
+	CLI          string       `json:"executable"`
+	Directory    string       `json:"accountDirectory"`
+	Workdir      string       `json:"workdir"`
+	Revision     string       `json:"revision"`
+	Context      string       `json:"context"`
+	UpdatedAt    time.Time    `json:"updatedAt"`
+	UpdatedBy    string       `json:"updatedBy"`
+	Last         *Observation `json:"lastObservation"`
+	Attempt      *Observation `json:"lastAttempt"`
+	DefaultLogin bool         `json:"defaultLogin,omitempty"`
 }
 type File struct {
 	SchemaVersion int     `json:"schemaVersion"`
@@ -78,7 +80,48 @@ func needsGrokHomeSchema(f File) bool {
 	return false
 }
 
-func knownSchema(v int) bool { return v >= 1 && v <= GrokHomeSchema }
+const DefaultLoginSchema = 4
+
+func needsDefaultLoginSchema(f File) bool {
+	for _, e := range f.Entries {
+		if e.DefaultLogin {
+			return true
+		}
+	}
+	return false
+}
+
+func knownSchema(v int) bool { return v >= 1 && v <= DefaultLoginSchema }
+
+func DefaultLoginEntry(f File) *Entry {
+	for i := range f.Entries {
+		if f.Entries[i].DefaultLogin {
+			return &f.Entries[i]
+		}
+	}
+	return nil
+}
+
+func validDefaultLogin(f File) error {
+	marked := 0
+	for _, e := range f.Entries {
+		if e.DefaultLogin {
+			marked++
+		}
+	}
+	if marked == 0 {
+		return nil
+	}
+	if marked > 1 {
+		return ErrInvalid
+	}
+	for _, e := range f.Entries {
+		if e.Provider == "claude-code" && e.Mode == "inherited" {
+			return ErrDefaultLoginMarked
+		}
+	}
+	return nil
+}
 
 func needsPlanSchema(f File) bool {
 	for _, e := range f.Entries {
@@ -145,6 +188,9 @@ func validEntry(e Entry) bool {
 		return false
 	}
 	if e.Mode != "explicit_directory" && e.Directory != "" {
+		return false
+	}
+	if e.DefaultLogin && (e.Provider != "claude-code" || e.Mode != "explicit_directory") {
 		return false
 	}
 	if supported(e.Provider) {
@@ -475,7 +521,7 @@ func Load(dir string) (File, error) {
 	var f File
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
-	if d.Decode(&f) != nil || d.Decode(new(any)) != io.EOF || !knownSchema(f.SchemaVersion) || (f.SchemaVersion == 1 && needsPlanSchema(f)) || (f.SchemaVersion < GrokHomeSchema && needsGrokHomeSchema(f)) || !validToken(f.Salt) || f.Entries == nil || len(f.Entries) > MaxEntries {
+	if d.Decode(&f) != nil || d.Decode(new(any)) != io.EOF || !knownSchema(f.SchemaVersion) || (f.SchemaVersion == 1 && needsPlanSchema(f)) || (f.SchemaVersion < GrokHomeSchema && needsGrokHomeSchema(f)) || (f.SchemaVersion < DefaultLoginSchema && needsDefaultLoginSchema(f)) || !validToken(f.Salt) || f.Entries == nil || len(f.Entries) > MaxEntries {
 		return File{}, ErrInvalid
 	}
 	ids := map[string]bool{}
@@ -484,6 +530,9 @@ func Load(dir string) (File, error) {
 			return File{}, ErrInvalid
 		}
 		ids[e.ID] = true
+	}
+	if validDefaultLogin(f) != nil {
+		return File{}, ErrInvalid
 	}
 	return f, nil
 }
@@ -524,11 +573,17 @@ func Update(dir string, fn func(*File) error) error {
 		}
 		ids[e.ID] = true
 	}
+	if err := validDefaultLogin(f); err != nil {
+		return err
+	}
 	if loadedSchema >= 2 || needsPlanSchema(f) {
 		f.SchemaVersion = max(f.SchemaVersion, 2)
 	}
-	if loadedSchema == GrokHomeSchema || needsGrokHomeSchema(f) {
+	if loadedSchema >= GrokHomeSchema || needsGrokHomeSchema(f) {
 		f.SchemaVersion = GrokHomeSchema
+	}
+	if needsDefaultLoginSchema(f) {
+		f.SchemaVersion = DefaultLoginSchema
 	}
 	raw, err := json.Marshal(f)
 	if err != nil || len(raw) > MaxBytes {
@@ -589,6 +644,7 @@ func NewEntry(f File, e Entry, caller string, now time.Time, env []string) Entry
 func Revise(f File, old Entry, e Entry, caller string, now time.Time, env []string) Entry {
 	e = NewEntry(f, e, caller, now, env)
 	e.ID = old.ID
+	e.DefaultLogin = old.DefaultLogin && e.Provider == "claude-code" && e.Mode == "explicit_directory"
 	return e
 }
 
