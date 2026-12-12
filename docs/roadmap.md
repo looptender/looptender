@@ -11,6 +11,20 @@ and scheduling are planned capabilities within that broader direction.
 
 For current installation and command names, see the [README](../README.md#install). Release **v0.4.0** and BB plugin **v0.5.0** are published from the same tag ([notes](releases/v0.4.0.md)); the [release record](release-verification.md#v040-release-and-package-evidence) says what was verified and what was not. The previous release, **v0.3.0** with BB plugin v0.4.0, has [published package evidence](release-verification.md#v030-release-and-package-evidence). Tagged plugin installation, live walkthroughs and other unverified acceptance gates remain open. Earlier milestone and verification records retain their original package labels, and no checkbox changes without closed acceptance evidence. Documentation and packaging changes do not close live acceptance gaps.
 
+## Versions up to 1.0 (proposed, not decided)
+
+A proposal for the owner to edit; nothing below is decided, and the order of the sections that follow is unchanged. The next release is v0.5.0, cut from `main` (owner, 2026-12-12: no fixes-only v0.4.1). The detail, the exit criteria and the proposed meaning of 1.0 are in the [v0.5.0 release plan](releases/v0.5.0-plan.md#6-versions-up-to-10-proposed-not-decided).
+
+| Version | What an installer can rely on | Draws on |
+| --- | --- | --- |
+| v0.5.0 | Studio, account switching and Cortex to try on macOS; alpha | Studio S1–S7, Accounts, Cortex, Preferred routes |
+| v0.6.0 | One live-verified journey on macOS: set up, run, switch accounts at a limit, return | Next: first loop in five minutes; delivery priorities 0–1; section 7; Studio S8 |
+| v0.7.0 | The same journey on Linux, Windows and every supported agent | Section 6; section 12 evidence, platforms and reach; schedules; lanes |
+| v0.8.0 | Upgrades and rollback promised and tested; boundaries frozen | Section 12 provider terms and owner decisions; contributor terms |
+| v1.0.0 | Stable: the promises hold until 2.0 | All of the above |
+
+Every 0.x release is alpha. The version number says what a release promises as a whole; the evidence labels (implemented, fixture-tested, installed on one device, live-verified) say how far one feature has been proven.
+
 ## Shared agent engineering direction
 
 Adopt one shared coding workflow across Looptender-coordinated work: clear APIs
