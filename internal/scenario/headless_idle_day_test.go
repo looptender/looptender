@@ -1,6 +1,7 @@
 package scenario
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -156,6 +157,12 @@ func runHeadlessMustWake(t *testing.T, cli string) {
 	s = tick(5 * time.Minute)
 	w.Check(s, "spaced again", all(action(s, "none"), nothingSent(s)))
 
+	anotherRecordedTurn(t, w)
+	s = tick(time.Minute)
+	w.Check(s, "a turn no idle wake started, as a lane-result wake leaves one, wakes at once", all(action(s, "wake"), sentExactly(s, resumed)))
+	s = tick(5 * time.Minute)
+	w.Check(s, "spaced after that wake", all(action(s, "none"), nothingSent(s)))
+
 	w.Must("goal", "revise", "-c", w.Config, "--id", goalID(t, w), "--revision", "1", "--file", spec)
 	s = tick(time.Minute)
 	w.Check(s, "a goal revision wakes at once, with the full goal", all(action(s, "wake"), sentExactly(s, resumed), check(!strings.Contains(s.Sent[0].Message, shortGoal), "short goal after a revision")))
@@ -180,6 +187,27 @@ func runHeadlessMustWake(t *testing.T, cli string) {
 	w.Control("stop")
 	s = tick(time.Hour)
 	w.Check(s, "stop wins", all(action(s, "none"), nothingSent(s)))
+}
+
+func anotherRecordedTurn(t *testing.T, w *World) {
+	t.Helper()
+	path := filepath.Join(filepath.Dir(w.Config), "state", "targets", "primary", "run.json")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec map[string]any
+	if err := json.Unmarshal(b, &rec); err != nil {
+		t.Fatal(err)
+	}
+	rec["stopKey"] = "stop_example_other_turn"
+	rec["startedAt"] = w.Now.Format(time.RFC3339Nano)
+	if b, err = json.Marshal(rec); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func goalID(t *testing.T, w *World) string {

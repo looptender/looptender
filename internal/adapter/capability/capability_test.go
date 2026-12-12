@@ -295,6 +295,17 @@ func TestCellsAreCompleteAndTheirReferencesExist(t *testing.T) {
 	}
 }
 
+func TestNoCellIsSilentlyReplaced(t *testing.T) {
+	if len(Overwritten) != 0 {
+		t.Fatalf("cells set in Matrix but replaced from customCells or sessionpipeCells: %v; move them into those tables", Overwritten)
+	}
+	for row, want := range map[string]Status{"idle_spacing": Partial, "reprompt": NA} {
+		if got := byID(row).Cells["sessionpipe"].Status; got != want {
+			t.Errorf("%s/sessionpipe is %s, want %s", row, got, want)
+		}
+	}
+}
+
 func TestBBEvidenceIsSplitByProvider(t *testing.T) {
 	for id, p := range BBByProvider {
 		row := byID(id)

@@ -252,7 +252,6 @@ var Matrix = []Behaviour{
 			"cursor":      {Partial, Fixture, noTurnFact + " Each wake resumes the saved session.", []Ref{t("internal/decide/idle_spacing_test.go", "TestHeadlessIdleSpacingKeepsTheMustWakeCases"), t(idleSuperTest, "TestIdleSpacingFactsWithoutATurnFactAreIncomplete"), d(idleDoc)}},
 			"antigravity": {Partial, Fixture, noTurnFact + " Each wake resumes the saved ACP session.", []Ref{t("internal/decide/idle_spacing_test.go", "TestHeadlessIdleSpacingKeepsTheMustWakeCases"), t(idleSuperTest, "TestIdleSpacingFactsWithoutATurnFactAreIncomplete"), d(idleDoc)}},
 			"process":     {Partial, Fixture, noTurnFact + " The resume command owns the session.", []Ref{t("internal/decide/idle_spacing_test.go", "TestHeadlessIdleSpacingKeepsTheMustWakeCases"), t(idleSuperTest, "TestIdleSpacingFactsWithoutATurnFactAreIncomplete"), d(idleDoc)}},
-			"sessionpipe": {Partial, Fixture, "Only with `sessionpipe.send: wake_only`: idle wakes are spaced by the same rule and never held, because `hold_after` is set aside for an observed session.", []Ref{t("internal/decide/idle_spacing_test.go", "TestObservedWakeIsSpacedButNeverHeld"), d(idleDoc)}},
 		}},
 	{ID: "child_awareness", Title: "Child-work awareness", What: "Normally hold a parent that is not in error while conversations it started are still working, and say which. A parent in error is recovered regardless.",
 		Cells: merge(map[string]Cell{
@@ -436,12 +435,21 @@ var (
 		"context":          {Missing, None, "sessionpipe reports no context window size.", nil},
 		"turn_usage":       {Missing, None, "sessionpipe reports no per-turn token counts at tier 0.", nil},
 		"stop":             {NA, None, "looptender never stops an observed session. A stop request ends checking; the session is not signalled.", []Ref{t(spDecide, "TestObservedTargetIsNeverWoken"), t(spTest, "TestSendAndStopAreUnsupported")}},
+		"idle_spacing":     {Partial, Fixture, "Only with `sessionpipe.send: wake_only`: idle wakes are spaced by the same rule and never held, because `hold_after` is set aside for an observed session.", []Ref{t("internal/decide/idle_spacing_test.go", "TestObservedWakeIsSpacedButNeverHeld"), d(idleDoc)}},
 		"permissions":      {Yes, Fixture, "attention.needed of kind permission, question or elicitation reads as waiting on a person until attention.cleared or the session's next turn event. Nothing is answered.", []Ref{t(spTest, "TestObserveWaitingOnPerson")}},
 	}
 )
 
+var Overwritten []string
+
 func init() {
 	for i := range Matrix {
+		_, custom := customCells[Matrix[i].ID]
+		for id, replaced := range map[string]bool{"custom": custom, "sessionpipe": true} {
+			if _, set := Matrix[i].Cells[id]; set && replaced {
+				Overwritten = append(Overwritten, Matrix[i].ID+"/"+id)
+			}
+		}
 		if c, ok := customCells[Matrix[i].ID]; ok {
 			Matrix[i].Cells["custom"] = c
 		}
