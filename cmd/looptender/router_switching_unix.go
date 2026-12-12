@@ -167,6 +167,7 @@ func routerSwitchingPrepare(ctx context.Context, routerDir, accountsDir string, 
 	lines = append(lines,
 		"Points "+plan.Settings+" at the local router, so Claude Code sessions that use "+plan.ClaudeDir+" continue on the next subscription with room when theirs is at a limit. BB's Claude threads are among them only when nothing in BB sets CLAUDE_CONFIG_DIR for them.",
 		"Order: "+strings.Join(plan.Order, ", ")+". New sessions are covered; sessions already running are covered after they restart.",
+		routerSpreadLine,
 		"A refusal, a policy block or an account restriction never moves a session.",
 		routerPlanTermsLine,
 	)
