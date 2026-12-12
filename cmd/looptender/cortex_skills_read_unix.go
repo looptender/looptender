@@ -319,7 +319,7 @@ func (s *skillScanner) walk(root int, dir *os.File, physical, display, link stri
 	}
 }
 func scanCortexSkills(roots []cortexskills.Root) ([]cortexskills.Root, []cortexskills.Observation) {
-	return scanCortexSkillsWithStat(roots, unix.Fstatat)
+	return scanCortexSkillsWithSys(roots, nativeSkillSys.stat, nativeSkillSys)
 }
 
 func scanCortexSkillsWithStat(roots []cortexskills.Root, statEntry func(int, string, *unix.Stat_t, int) error) ([]cortexskills.Root, []cortexskills.Observation) {

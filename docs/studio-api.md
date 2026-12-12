@@ -1082,9 +1082,14 @@ document adds one root per such folder, after the user and project roots:
   route's `rank`, `providerName`, `model` and `effort`; its `id` is added only
   with `?identifiers=1`. The account's name and id are never sent. Route roots
   and their copies carry no `path` or `linkTarget`, even with identifiers,
-  and with identifiers a `path` or `linkTarget` from any other folder is also
-  withheld when it lies inside the accounts directory (a relative link target
-  is resolved first), so no account folder name is sent.
+  and with identifiers a `path` or `linkTarget` from any other folder is sent
+  only when its real location is shown to be outside the accounts directory.
+  The location is found one folder at a time, following links, starting from
+  the real folder a link sits in (a relative target is tried from every
+  folder between the copy and its root). The comparison ignores letter case,
+  and nothing inside the accounts directory is examined to make it. If the
+  location cannot be found or compared, the value is withheld, so no account
+  folder name is sent.
 - **Compared with the default folder.** `defaultFolder` is the folder the
   same harness loads without a login folder (`~/.claude/skills` or
   `~/.codex/skills`). Studio compares the two by skill name and digest.

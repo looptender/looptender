@@ -329,8 +329,12 @@ func (s *studioSkillSource) build(identifiers bool) (studioSkills, error) {
 			info = append(info, rootInfo{harness: studioSkillHarness[f.Layout], scope: "route", folder: studioSkillRouteLabel(f.Routes), defaultFolder: def, routes: refs})
 		}
 	}
+	var guard *studioSkillGuard
+	if identifiers && s.routes != nil {
+		guard = newStudioSkillGuard(read.AccountsDir)
+	}
 	shownFor := func(root int, p string) string {
-		if info[root].scope == "route" || studioSkillInside(read.AccountsDir, p) {
+		if info[root].scope == "route" || guard != nil && !guard.outside(p) {
 			return ""
 		}
 		return shown(p)
@@ -378,7 +382,10 @@ func (s *studioSkillSource) build(identifiers bool) (studioSkills, error) {
 			order = append(order, key)
 		}
 		in := studioSkillInstall{Harness: info[root].harness, Scope: info[root].scope, Project: info[root].project, Folder: info[root].folder,
-			Path: shownFor(root, sk.Path), State: sk.State, LinkTarget: shownFor(root, studioSkillLinkCheck(read.AccountsDir, sk.Path, sk.LinkTarget))}
+			Path: shownFor(root, sk.Path), State: sk.State, LinkTarget: shown(sk.LinkTarget)}
+		if info[root].scope == "route" || guard != nil && !guard.linkOutside(scanned[root].Path, sk.Path, sk.LinkTarget) {
+			in.LinkTarget = ""
+		}
 		if locations[key] == nil {
 			locations[key] = map[string]bool{}
 		}
@@ -497,24 +504,4 @@ func (s *studioAPI) skillsBody(ctx context.Context, identifiers bool) ([]byte, e
 		return nil, errStudioSkillsUnread
 	}
 	return s.skills.read(identifiers)
-}
-
-func studioSkillInside(dir, p string) bool {
-	if dir == "" || p == "" || !filepath.IsAbs(p) {
-		return false
-	}
-	rel, err := filepath.Rel(dir, filepath.Clean(p))
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}
-
-func studioSkillLinkCheck(dir, path, target string) string {
-	if target == "" || filepath.IsAbs(target) {
-		return target
-	}
-	for _, base := range []string{filepath.Dir(path), filepath.Dir(filepath.Dir(path))} {
-		if studioSkillInside(dir, filepath.Join(base, target)) {
-			return ""
-		}
-	}
-	return target
 }
