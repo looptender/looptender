@@ -159,14 +159,24 @@ func TestOpenEveryProviderWithAStandIn(t *testing.T) {
 	}
 }
 
-func TestOpenNeverLaunchesClaudeDesktop(t *testing.T) {
+func TestOpenClaudeDesktopOnTheDefaultFolderOnly(t *testing.T) {
 	f := newOpenFixture(t, "claude", nil)
-	f.pause(t)
-	if code, _, errOut := f.open(t, "--launch", "claude-desktop"); code == 0 || !strings.Contains(errOut, "opened a different conversation") {
-		t.Fatalf("desktop: %d %s", code, errOut)
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(f.root, "example-account"))
+	for _, w := range f.report(t).Ways {
+		if w.ID == "claude-desktop" && (w.Allowed || w.Unavailable != "" || !w.DefaultLoginOnly) {
+			t.Fatalf("desktop on the default folder: %+v", w)
+		}
 	}
-	if _, err := os.Stat(f.record); !os.IsNotExist(err) {
-		t.Fatal("Claude desktop was launched")
+	if code, _, errOut := f.open(t, "--launch", "claude-desktop"); code == 0 || !strings.Contains(errOut, "pause") {
+		t.Fatalf("desktop before pause: %d %s", code, errOut)
+	}
+	f.pause(t)
+	if code, out, errOut := f.open(t, "--launch", "claude-desktop"); code != 0 {
+		t.Fatalf("desktop: %d %s %s", code, out, errOut)
+	}
+	got := f.recorded(t)
+	if !strings.Contains(got, "args:--desktop --resume "+openExampleSession+"\n") || !strings.Contains(got, "claude:\n") {
+		t.Fatalf("desktop launch: %q", got)
 	}
 }
 
@@ -299,13 +309,16 @@ func TestOpenRouteOnANonDefaultConfigDirectory(t *testing.T) {
 		if w.Setup != openClaudeSetupText {
 			t.Errorf("%s: a folder never set up is not flagged: %q", w.ID, w.Setup)
 		}
-		if w.ID == "claude-desktop" && (w.Allowed || w.Note != sessionopen.DesktopWithheld) {
+		if w.ID == "claude-desktop" && (w.Allowed || w.Note != sessionopen.DesktopOtherFolder) {
 			t.Errorf("desktop offered on another login: %+v", w)
 		}
 	}
 	f.pause(t)
-	if code, _, errOut := f.open(t, "--launch", "claude-desktop"); code == 0 || !strings.Contains(errOut, "Withheld") {
+	if code, _, errOut := f.open(t, "--launch", "claude-desktop"); code == 0 || !strings.Contains(errOut, "different conversation") {
 		t.Fatalf("desktop on another login: %d %s", code, errOut)
+	}
+	if _, err := os.Stat(f.record); !os.IsNotExist(err) {
+		t.Fatal("Claude desktop was launched for an account folder")
 	}
 	if code, _, errOut := f.open(t, "--launch", "claude-code-terminal"); code != 0 || !strings.Contains(errOut, "first-run setup") {
 		t.Fatalf("terminal: %d %s", code, errOut)

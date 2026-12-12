@@ -28,7 +28,7 @@ Each way is either **view** (opening it sends nothing) or **continue** (it lets 
 | Way | Provider | Kind | Use | Command | Rests on |
 | --- | --- | --- | --- | --- | --- |
 | `claude-code-terminal` | Claude Code | terminal | continue | `cd <workdir> && CLAUDE_CONFIG_DIR=<dir> claude --resume <id>` | [Sessions](https://code.claude.com/docs/en/sessions) |
-| `claude-desktop` | Claude Code | app | continue | `claude --desktop --resume <id>`: listed, always withheld ([why](#claude-desktop)) | [Desktop: coming from the CLI](https://code.claude.com/docs/en/desktop#coming-from-the-cli) |
+| `claude-desktop` | Claude Code | app | continue | `cd <workdir> && claude --desktop --resume <id>` (default config folder only, [why](#claude-desktop)) | [Desktop: coming from the CLI](https://code.claude.com/docs/en/desktop#coming-from-the-cli) |
 | `codex-app` | Codex | app | view | `open codex://threads/<id>` (default login only) | [Codex commands](https://learn.chatgpt.com/docs/reference/commands) |
 | `codex-terminal` | Codex | terminal | continue | `cd <workdir> && CODEX_HOME=<dir> codex resume <id>` | [Codex CLI commands](https://learn.chatgpt.com/docs/developer-commands?surface=cli) |
 | `antigravity-terminal` | Antigravity | terminal | continue | `cd <workdir> && agy --conversation <id>` | [Antigravity CLI reference](https://antigravity.google/docs/cli/reference/) |
@@ -42,15 +42,21 @@ Not supported, and `open` says so: BB threads (open them in BB), Grok Build on t
 
 ### Claude desktop
 
-Claude desktop is listed and never offered. On 2026-12-12 the owner ran `CLAUDE_CONFIG_DIR=<account folder> claude --desktop --resume <id>` for a headless loop's session. The CLI printed "Opening session <id> in Claude Desktop", but the app showed a different conversation. It did the same after the app was signed in to the same account as the loop. `claude --resume <id>` in a terminal, with the same folder, opened the session.
+Claude desktop is offered only when the loop's route keeps its sessions in the default config folder: no `CLAUDE_CONFIG_DIR`, or one that names `~/.claude`. The launch removes `CLAUDE_CONFIG_DIR` from the environment it inherits, so a variable in the person's own shell cannot point it elsewhere. On a route with its own config folder, the way is listed and withheld, and the terminal command is the way to continue the session.
 
-What the documentation and the installed app say:
+What people saw on 2026-12-12:
 
-- Claude's [desktop page](https://code.claude.com/docs/en/desktop#coming-from-the-cli) documents `claude --desktop --resume <id>` and says "Settings in `~/.claude.json` and `~/.claude/settings.json` are shared". It names only the default paths, and says nothing about a session under another `CLAUDE_CONFIG_DIR`.
-- The [sessions page](https://code.claude.com/docs/en/sessions) lists `CLAUDE_CONFIG_DIR` as the CLI's way to move storage off `~/.claude`. It does not say Desktop reads it.
-- The installed app keeps its own copy of Claude Code and its own session index under `~/Library/Application Support/Claude/` (`claude-code`, `claude-code-sessions`), and the CLI's handoff says "The app uses its own sign-in". These were seen from folder names and the CLI's own messages; no login or session file was opened.
+- `CLAUDE_CONFIG_DIR=<account folder> claude --desktop --resume <id>` for a headless loop's session printed "Opening session <id> in Claude Desktop", but the app showed a different conversation. It did the same after the app was signed in to the same account as the loop.
+- `claude --resume <id>` in a terminal, with the same folder, opened the session.
+- `claude --desktop --resume <id>` for a command-line session in the default `~/.claude`, with no `CLAUDE_CONFIG_DIR`, opened the session in Claude desktop.
 
-So the likely cause is that the handoff passes only the session ID, and the app looks for it in its own store and the default `~/.claude`, not in the route's folder. That is an inference. No documented way exists to open a session under a non-default config folder in Claude desktop, and the owner's test shows it opening the wrong conversation. Until a test shows otherwise, use the terminal command. Whether it works on the default `~/.claude` folder has not been tested either.
+What Claude's [desktop documentation](https://code.claude.com/docs/en/desktop) says:
+
+- `claude --desktop --resume <id>` opens a command-line session in the app. Claude Code does not move a session that is open in another terminal or still running, which is one more reason a continue way waits for no running turn.
+- `CLAUDE_CONFIG_DIR` is a variable Desktop reads for the whole app. You set it where you set variables for dev servers (your shell profile on macOS, or the local environment editor), then quit and reopen Desktop. The installed app's own message says the same: "set CLAUDE_CONFIG_DIR in Desktop Settings", or symlink `~/.claude`.
+- No setting, deep link or `--desktop` option names a config folder for one session.
+
+So Desktop reads one config folder at a time, chosen when the app starts. The handoff from the CLI passes the session ID only, and an app reading another folder shows something else. The one documented way to open an account folder's session there is to point the whole app at that folder and reopen it. That changes Claude desktop for every session the person has, and nobody has tested it with a loop's session. Looptender does not do it, does not offer it, and never starts or quits the app.
 
 ## One session, two places
 

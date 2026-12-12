@@ -38,6 +38,7 @@ type Way struct {
 	Dir              string   `json:"dir,omitempty"`
 	Command          string   `json:"command"`
 	DefaultLoginOnly bool     `json:"defaultLoginOnly,omitempty"`
+	Clear            string   `json:"-"`
 	Unavailable      string   `json:"unavailable,omitempty"`
 	Doc              string   `json:"doc"`
 }
@@ -74,11 +75,11 @@ type entry struct {
 	url         func(session string) string
 	argv        func(cli, session string) []string
 	defaultOnly bool
-	withheld    string
+	otherHome   string
 	doc         string
 }
 
-const DesktopWithheld = "Withheld: in a person's test on 2026-12-12, claude --desktop --resume opened a different conversation in Claude desktop, on the route's own config folder and again with the app signed in to the same account. Use the terminal command."
+const DesktopOtherFolder = "Withheld: this route keeps its sessions in its own CLAUDE_CONFIG_DIR, and Claude desktop reads one config folder for the whole app. In a person's test on 2026-12-12 it opened a different conversation for such a session; a session in the default folder opened correctly. Use the terminal command."
 
 var table = []entry{
 	{
@@ -92,7 +93,7 @@ var table = []entry{
 		kind: App, use: Continue, defaultCLI: "claude", accountEnv: "CLAUDE_CONFIG_DIR", defaultHome: ".claude",
 		argv:        func(cli, s string) []string { return []string{cli, "--desktop", "--resume", s} },
 		defaultOnly: true,
-		withheld:    DesktopWithheld,
+		otherHome:   DesktopOtherFolder,
 		doc:         "https://code.claude.com/docs/en/desktop#coming-from-the-cli",
 	},
 	{
@@ -202,10 +203,14 @@ func build(e entry, in Input) Way {
 		}
 		w.Command = commandLine(w.Dir, w.Env, w.Argv)
 	}
-	if e.withheld != "" {
-		w.Unavailable = e.withheld
-	} else if e.defaultOnly && account != "" && !isDefaultHome(account, in.UserHome, e.defaultHome) {
-		w.Unavailable = "This route signs in with its own " + e.accountEnv + "; whether " + e.label + " honours one is not verified. Use the terminal command."
+	if e.defaultOnly && w.Argv != nil {
+		w.Clear = e.accountEnv
+	}
+	if e.defaultOnly && account != "" && !isDefaultHome(account, in.UserHome, e.defaultHome) {
+		w.Unavailable = e.otherHome
+		if w.Unavailable == "" {
+			w.Unavailable = "This route signs in with its own " + e.accountEnv + "; whether " + e.label + " honours one is not verified. Use the terminal command."
+		}
 	}
 	return w
 }

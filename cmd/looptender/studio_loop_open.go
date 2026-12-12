@@ -269,6 +269,7 @@ func (c *panelChanges) confirmStudioLoopOpen(session, key string, req studioOpen
 	} else {
 		cmd = exec.Command(w.Argv[0], w.Argv[1:]...)
 		cmd.Dir = w.Dir
+		cmd.Env = openEnviron(w.Way)
 	}
 	if err := studioOpenStart(cmd); err != nil {
 		return studioAccountRefused(w.Label + " could not be started. Nothing was opened.")

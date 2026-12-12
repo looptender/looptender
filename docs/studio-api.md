@@ -649,7 +649,8 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     paused for a person.
   - `{"action": "open_session", "way": "<way id>"}` — person-only, local
     only; opens the loop's saved session in a provider's app (`claude-desktop`
-    or `codex-app`) on this computer. Studio never opens a terminal: a
+    or `codex-app`, each only on the default config folder) on this
+    computer. Studio never opens a terminal: a
     terminal way is refused with "copy the command". The review repeats the
     way's note (view only while a turn runs; default login only; first-run
     setup still to do). A way whose `allowed` is false is refused with its

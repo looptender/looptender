@@ -65,7 +65,7 @@ func TestStudioShowsTheSessionAndHowToOpenIt(t *testing.T) {
 	if term.Allowed || term.Launch || !strings.Contains(term.Note, "Pause the loop first") {
 		t.Errorf("terminal before pause %+v", term)
 	}
-	if desk.Launch || desk.Allowed || !desk.DefaultLoginOnly || desk.Setup != openClaudeSetupText || desk.Note != sessionopen.DesktopWithheld {
+	if desk.Launch || desk.Allowed || !desk.DefaultLoginOnly || desk.Setup != openClaudeSetupText || !strings.Contains(desk.Note, "Pause the loop first") {
 		t.Errorf("desktop before pause %+v", desk)
 	}
 }
@@ -96,8 +96,42 @@ func TestStudioPauseForAPersonThenOpen(t *testing.T) {
 	if r := studioMoveCall(t, w, key, "prepare", `{"action":"open_session","way":"claude-code-terminal"}`, form); r.Result == nil || !strings.Contains(r.Result.Text, "does not open a terminal") {
 		t.Fatalf("terminal from Studio: %+v", r)
 	}
-	if r := studioMoveCall(t, w, key, "prepare", `{"action":"open_session","way":"claude-desktop"}`, form); r.Preview != nil || r.Result == nil || !strings.Contains(r.Result.Text, "different conversation") {
-		t.Fatalf("Claude desktop from Studio: %+v", r)
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(stateDir, "example-account"))
+	var started []string
+	var startedEnv []string
+	var startedDir string
+	studioOpenStart = func(c *exec.Cmd) error {
+		started, startedEnv, startedDir = c.Args, c.Env, c.Dir
+		return nil
+	}
+	prep = studioMoveCall(t, w, key, "prepare", `{"action":"open_session","way":"claude-desktop"}`, form)
+	if prep.Preview == nil || prep.Preview.Confirm != "Open" || started != nil {
+		t.Fatalf("Claude desktop review on the default folder: %+v %+v", prep, prep.Result)
+	}
+	if done := studioMoveCall(t, w, key, "confirm", `{"action":"open_session","way":"claude-desktop"}`, prep.Preview.Form); done.Result == nil || done.Result.Outcome != "done" {
+		t.Fatalf("Claude desktop confirm %+v", done)
+	}
+	if len(started) != 4 || started[1] != "--desktop" || started[2] != "--resume" || started[3] != openExampleSession || startedDir == "" {
+		t.Fatalf("Claude desktop started %q in %q", started, startedDir)
+	}
+	for _, kv := range startedEnv {
+		if strings.HasPrefix(kv, "CLAUDE_CONFIG_DIR=") {
+			t.Fatalf("Claude desktop inherited %s", kv)
+		}
+	}
+	started = nil
+	claude := filepath.Join(stateDir, "targets", "claude-headless")
+	if err := os.MkdirAll(claude, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(claude, "session"), []byte(openExampleSession+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.Save(stateDir, state.File{ActiveTarget: "claude-headless"}); err != nil {
+		t.Fatal(err)
+	}
+	if r := studioMoveCall(t, w, key, "prepare", `{"action":"open_session","way":"claude-desktop"}`, form); r.Preview != nil || r.Result == nil || !strings.Contains(r.Result.Text, sessionopen.DesktopOtherFolder) {
+		t.Fatalf("Claude desktop on an account folder: %+v", r)
 	}
 	codex := filepath.Join(stateDir, "targets", "codex-headless")
 	if err := os.MkdirAll(codex, 0o700); err != nil {
@@ -124,11 +158,6 @@ func TestStudioPauseForAPersonThenOpen(t *testing.T) {
 	}
 	if err := state.Save(stateDir, state.File{ActiveTarget: "primary"}); err != nil {
 		t.Fatal(err)
-	}
-	var started []string
-	studioOpenStart = func(c *exec.Cmd) error {
-		started = c.Args
-		return nil
 	}
 	prep = studioMoveCall(t, w, key, "prepare", `{"action":"open_session","way":"codex-app"}`, form)
 	if prep.Preview == nil || prep.Preview.Confirm != "Open" {

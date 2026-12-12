@@ -57,11 +57,11 @@ func TestWaysPerProvider(t *testing.T) {
 				if w.Doc == "" || !strings.HasPrefix(w.Doc, "https://") {
 					t.Errorf("%s has no doc link", w.ID)
 				}
-				if w.Unavailable != "" && w.ID != "claude-desktop" {
+				if w.Unavailable != "" {
 					t.Errorf("%s unavailable on the default login: %s", w.ID, w.Unavailable)
 				}
-				if w.ID == "claude-desktop" && w.Unavailable != DesktopWithheld {
-					t.Errorf("Claude desktop offered: %+v", w)
+				if w.ID == "claude-desktop" && (w.Clear != "CLAUDE_CONFIG_DIR" || len(w.Env) != 0) {
+					t.Errorf("Claude desktop would inherit a config folder: %+v", w)
 				}
 				got[w.ID] = w.Command
 			}
@@ -87,14 +87,14 @@ func TestNonDefaultConfigDirectoryKeepsTheTerminalAndWithholdsTheApp(t *testing.
 					t.Errorf("%s: terminal way %+v", tc.adapter, w)
 				}
 			case tc.app:
-				if !w.DefaultLoginOnly || w.Unavailable == "" || len(w.Env) != 0 {
+				if !w.DefaultLoginOnly || w.Unavailable == "" || len(w.Env) != 0 || (w.ID == "claude-desktop" && w.Unavailable != DesktopOtherFolder) {
 					t.Errorf("%s: app way on another login %+v", tc.adapter, w)
 				}
 			}
 		}
 		same := Ways(Input{Adapter: tc.adapter, Env: map[string]string{tc.env: "/home/example/." + map[string]string{"claude": "claude", "codex": "codex"}[tc.adapter]}, Session: fictionalSession, UserHome: "/home/example", GOOS: "darwin"})
 		for _, w := range same.Ways {
-			if w.Unavailable != "" && w.ID != "claude-desktop" {
+			if w.Unavailable != "" {
 				t.Errorf("%s: the default directory named explicitly was refused: %+v", tc.adapter, w)
 			}
 		}

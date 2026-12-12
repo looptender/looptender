@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
@@ -330,10 +331,7 @@ func openLaunch(e env, r openReport, id string) int {
 	} else {
 		cmd = exec.Command(way.Argv[0], way.Argv[1:]...)
 		cmd.Dir = way.Dir
-		cmd.Env = os.Environ()
-		for _, v := range way.Env {
-			cmd.Env = append(cmd.Env, v.Name+"="+v.Value)
-		}
+		cmd.Env = openEnviron(way.Way)
 	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, e.stdout, e.stderr
 	if err := cmd.Run(); err != nil {
@@ -425,4 +423,18 @@ func openTurnText(turn string) string {
 		return "no turn has run yet"
 	}
 	return "unknown; whether a turn is running could not be read"
+}
+
+func openEnviron(w sessionopen.Way) []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		if w.Clear != "" && strings.HasPrefix(kv, w.Clear+"=") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	for _, v := range w.Env {
+		env = append(env, v.Name+"="+v.Value)
+	}
+	return env
 }
