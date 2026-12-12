@@ -27,3 +27,7 @@ func shellWord(s string) string {
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
+
+func MoreMessagesLine(loops int, configPath string) string {
+	return fmt.Sprintf("Looptender loop message: %d more loop(s) also left messages; they ride a later wake. List: looptender messages list -c %s", loops, shellWord(configPath))
+}

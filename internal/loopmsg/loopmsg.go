@@ -33,16 +33,18 @@ const (
 
 	StateQueued    = "queued"
 	StateDelivered = "delivered"
-	StateRead      = "read"
-	StateExpired   = "expired"
 
 	MaxBodyBytes = 2048
 	MaxQueued    = 32
 	MaxPerDay    = 20
 	MaxHistory   = 64
 	MaxFileBytes = 256 * 1024
+	MaxReadBytes = 2 * MaxFileBytes
 	MaxPairs     = 256
 	Expiry       = 7 * 24 * time.Hour
+
+	stateChangeHeadroom = 160
+	carryFile           = "loop-messages.json"
 
 	pairsFile = "pairs.json"
 	lockWait  = 2 * time.Second
@@ -52,6 +54,7 @@ var (
 	ErrInvalid    = errors.New("the messages record is unreadable or invalid; nothing was written; a person can inspect it")
 	ErrNotAllowed = errors.New("no person has allowed messages from this loop to that loop")
 	ErrFull       = errors.New("the recipient already has the most queued messages it may hold")
+	ErrTooLarge   = errors.New("the recipient's mailbox has no room for a message this size; a shorter one may fit, and room returns as messages are read or expire")
 	ErrDailyCap   = errors.New("this pair has sent the most messages allowed today (UTC)")
 	ErrBody       = errors.New("the message body must be 1 to 2048 bytes of UTF-8 text without control characters other than newline and tab")
 	ErrKind       = errors.New("the kind must be report or reply")
@@ -78,8 +81,6 @@ type Message struct {
 	Body        string     `json:"body"`
 	State       string     `json:"state"`
 	DeliveredAt *time.Time `json:"deliveredAt,omitempty"`
-	ReadAt      *time.Time `json:"readAt,omitempty"`
-	ExpiredAt   *time.Time `json:"expiredAt,omitempty"`
 }
 
 type SentCount struct {
@@ -89,10 +90,18 @@ type SentCount struct {
 }
 
 type Box struct {
-	SchemaVersion int         `json:"schemaVersion"`
-	Recipient     string      `json:"recipient"`
-	Messages      []Message   `json:"messages"`
-	Sent          []SentCount `json:"sent"`
+	Recipient  string
+	Messages   []Message
+	Sent       []SentCount
+	Unreadable int
+	bad        []json.RawMessage
+}
+
+type boxFile struct {
+	SchemaVersion int               `json:"schemaVersion"`
+	Recipient     string            `json:"recipient"`
+	Messages      []json.RawMessage `json:"messages"`
+	Sent          []SentCount       `json:"sent"`
 }
 
 type Pair struct {
@@ -162,13 +171,9 @@ func validMessage(m Message, recipient string) bool {
 	}
 	switch m.State {
 	case StateQueued:
-		return m.DeliveredAt == nil && m.ReadAt == nil && m.ExpiredAt == nil
+		return m.DeliveredAt == nil
 	case StateDelivered:
-		return m.DeliveredAt != nil && m.ReadAt == nil && m.ExpiredAt == nil
-	case StateRead:
-		return m.DeliveredAt != nil && m.ReadAt != nil && m.ExpiredAt == nil
-	case StateExpired:
-		return m.ExpiredAt != nil && m.ReadAt == nil
+		return m.DeliveredAt != nil
 	}
 	return false
 }
@@ -200,7 +205,7 @@ func readFile(path string) ([]byte, bool, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, false, nil
 	}
-	if err != nil || !info.Mode().IsRegular() || !private(info) || info.Size() > MaxFileBytes {
+	if err != nil || !info.Mode().IsRegular() || !private(info) || info.Size() > MaxReadBytes {
 		return nil, false, ErrInvalid
 	}
 	f, err := snapshot.OpenRecord(path)
@@ -215,8 +220,8 @@ func readFile(path string) ([]byte, bool, error) {
 	if err != nil || !os.SameFile(info, finfo) {
 		return nil, false, ErrInvalid
 	}
-	data, err := io.ReadAll(io.LimitReader(f, MaxFileBytes+1))
-	if err != nil || len(data) > MaxFileBytes {
+	data, err := io.ReadAll(io.LimitReader(f, MaxReadBytes+1))
+	if err != nil || len(data) > MaxReadBytes {
 		return nil, false, ErrInvalid
 	}
 	return data, true, nil
@@ -232,7 +237,7 @@ func decodeStrict(data []byte, v any) error {
 }
 
 func loadBox(dir, recipient string) (Box, error) {
-	empty := Box{SchemaVersion: SchemaVersion, Recipient: recipient, Messages: []Message{}, Sent: []SentCount{}}
+	empty := Box{Recipient: recipient, Messages: []Message{}, Sent: []SentCount{}}
 	if !keyPattern.MatchString(recipient) {
 		return Box{}, ErrInvalid
 	}
@@ -244,28 +249,30 @@ func loadBox(dir, recipient string) (Box, error) {
 	if err != nil || !found {
 		return empty, err
 	}
-	var b Box
-	if decodeStrict(data, &b) != nil || b.SchemaVersion != SchemaVersion || b.Recipient != recipient {
+	var f boxFile
+	if decodeStrict(data, &f) != nil || f.SchemaVersion != SchemaVersion || f.Recipient != recipient {
 		return Box{}, ErrInvalid
 	}
-	seen := map[string]bool{}
-	for _, m := range b.Messages {
-		if !validMessage(m, recipient) || seen[m.ID] {
-			return Box{}, ErrInvalid
-		}
-		seen[m.ID] = true
-	}
-	for _, s := range b.Sent {
+	for _, s := range f.Sent {
 		if !keyPattern.MatchString(s.From) || s.Count < 0 || len(s.Day) != 10 {
 			return Box{}, ErrInvalid
 		}
 	}
-	if b.Messages == nil {
-		b.Messages = []Message{}
+	b := empty
+	if f.Sent != nil {
+		b.Sent = f.Sent
 	}
-	if b.Sent == nil {
-		b.Sent = []SentCount{}
+	seen := map[string]bool{}
+	for _, raw := range f.Messages {
+		var m Message
+		if decodeStrict(raw, &m) != nil || !validMessage(m, recipient) || seen[m.ID] {
+			b.bad = append(b.bad, raw)
+			continue
+		}
+		seen[m.ID] = true
+		b.Messages = append(b.Messages, m)
 	}
+	b.Unreadable = len(b.bad)
 	return b, nil
 }
 
@@ -332,14 +339,21 @@ func acquire(dir string) (*lock.Lock, error) {
 	}
 }
 
+func encode(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
 func writeJSON(path string, v any) error {
-	data, err := json.MarshalIndent(v, "", "  ")
+	data, err := encode(v)
 	if err != nil {
 		return err
-	}
-	data = append(data, '\n')
-	if len(data) > MaxFileBytes {
-		return ErrFull
 	}
 	return snapshot.WriteFileAtomic(path, data, 0o600, true)
 }
@@ -349,16 +363,17 @@ func dayOf(t time.Time) string {
 }
 
 func expire(b *Box, now time.Time) {
-	for i := range b.Messages {
-		m := &b.Messages[i]
-		if (m.State == StateQueued || m.State == StateDelivered) && !now.Before(m.SentAt.Add(Expiry)) {
-			at := now
-			m.State, m.ExpiredAt = StateExpired, &at
+	kept := b.Messages[:0]
+	for _, m := range b.Messages {
+		if now.Before(m.SentAt.Add(Expiry)) {
+			kept = append(kept, m)
 		}
 	}
+	b.Messages = kept
 }
 
 func prune(b *Box, now time.Time) {
+	expire(b, now)
 	today := dayOf(now)
 	sent := b.Sent[:0]
 	for _, s := range b.Sent {
@@ -367,19 +382,19 @@ func prune(b *Box, now time.Time) {
 		}
 	}
 	b.Sent = sent
-	history := 0
+	delivered := 0
 	for _, m := range b.Messages {
-		if m.State != StateQueued {
-			history++
+		if m.State == StateDelivered {
+			delivered++
 		}
 	}
-	if history <= MaxHistory {
+	drop := delivered - MaxHistory
+	if drop <= 0 {
 		return
 	}
-	drop := history - MaxHistory
 	kept := b.Messages[:0]
 	for _, m := range b.Messages {
-		if drop > 0 && m.State != StateQueued {
+		if drop > 0 && m.State == StateDelivered {
 			drop--
 			continue
 		}
@@ -388,9 +403,38 @@ func prune(b *Box, now time.Time) {
 	b.Messages = kept
 }
 
+func fileOf(b Box) (boxFile, error) {
+	f := boxFile{SchemaVersion: SchemaVersion, Recipient: b.Recipient, Messages: []json.RawMessage{}, Sent: b.Sent}
+	if f.Sent == nil {
+		f.Sent = []SentCount{}
+	}
+	for _, m := range b.Messages {
+		raw, err := json.Marshal(m)
+		if err != nil {
+			return boxFile{}, err
+		}
+		f.Messages = append(f.Messages, raw)
+	}
+	f.Messages = append(f.Messages, b.bad...)
+	return f, nil
+}
+
 func saveBox(dir string, b Box, now time.Time) error {
 	prune(&b, now)
-	return writeJSON(boxPath(dir, b.Recipient), b)
+	f, err := fileOf(b)
+	if err != nil {
+		return err
+	}
+	return writeJSON(boxPath(dir, b.Recipient), f)
+}
+
+func fits(b Box) bool {
+	f, err := fileOf(b)
+	if err != nil {
+		return false
+	}
+	data, err := encode(f)
+	return err == nil && len(data)+stateChangeHeadroom*(len(b.Messages)+len(b.bad)) <= MaxFileBytes
 }
 
 func queued(b Box) int {
@@ -452,7 +496,7 @@ func Send(dir string, req SendRequest, now time.Time) (Message, error) {
 	if err != nil {
 		return Message{}, err
 	}
-	expire(&b, now)
+	prune(&b, now)
 	if queued(b) >= MaxQueued {
 		return Message{}, ErrFull
 	}
@@ -472,6 +516,10 @@ func Send(dir string, req SendRequest, now time.Time) (Message, error) {
 	}
 	m := Message{ID: id, From: req.From, To: req.To, Kind: req.Kind, ReplyTo: req.ReplyTo, SentAt: now, Body: req.Body, State: StateQueued}
 	b.Messages = append(b.Messages, m)
+	prune(&b, now)
+	if !fits(b) {
+		return Message{}, ErrTooLarge
+	}
 	if idx >= 0 {
 		b.Sent[idx].Count++
 	} else {
@@ -504,7 +552,7 @@ func Deliverable(dir, recipient string, now time.Time) ([]Message, error) {
 	return out, nil
 }
 
-func MarkDelivered(dir, recipient string, ids []string, now time.Time) error {
+func setState(dir, recipient string, ids []string, from, to string, now time.Time) error {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -524,13 +572,26 @@ func MarkDelivered(dir, recipient string, ids []string, now time.Time) error {
 	}
 	for i := range b.Messages {
 		m := &b.Messages[i]
-		if want[m.ID] && m.State == StateQueued {
+		if !want[m.ID] || m.State != from {
+			continue
+		}
+		m.State = to
+		if to == StateDelivered {
 			at := now
-			m.State, m.DeliveredAt = StateDelivered, &at
+			m.DeliveredAt = &at
+		} else {
+			m.DeliveredAt = nil
 		}
 	}
-	expire(&b, now)
 	return saveBox(dir, b, now)
+}
+
+func MarkDelivered(dir, recipient string, ids []string, now time.Time) error {
+	return setState(dir, recipient, ids, StateQueued, StateDelivered, now)
+}
+
+func Requeue(dir, recipient string, ids []string, now time.Time) error {
+	return setState(dir, recipient, ids, StateDelivered, StateQueued, now)
 }
 
 func Read(dir, recipient, id, fromName string, now time.Time) ([]Message, error) {
@@ -547,24 +608,23 @@ func Read(dir, recipient, id, fromName string, now time.Time) ([]Message, error)
 	if err != nil {
 		return nil, err
 	}
+	pairs, perr := LoadPairs(dir)
+	prune(&b, now)
 	var out []Message
-	for i := range b.Messages {
-		m := &b.Messages[i]
-		switch {
-		case id != "" && m.ID == id && (m.State == StateDelivered || m.State == StateRead):
-		case fromName != "" && m.From.Name == fromName && m.State == StateDelivered:
-		default:
+	kept := b.Messages[:0]
+	for _, m := range b.Messages {
+		readable := m.State == StateDelivered || (m.State == StateQueued && perr == nil && pairs.Allowed(m.From.Key, recipient))
+		match := (id != "" && m.ID == id) || (fromName != "" && m.From.Name == fromName)
+		if readable && match {
+			out = append(out, m)
 			continue
 		}
-		if m.State == StateDelivered {
-			at := now
-			m.State, m.ReadAt = StateRead, &at
-		}
-		out = append(out, *m)
+		kept = append(kept, m)
 	}
 	if len(out) == 0 {
 		return nil, ErrNotFound
 	}
+	b.Messages = kept
 	if err := saveBox(dir, b, now); err != nil {
 		return nil, err
 	}
@@ -626,4 +686,45 @@ func Withdraw(dir, fromKey, toKey string) (bool, error) {
 	}
 	p.Pairs = kept
 	return true, writeJSON(filepath.Join(dir, pairsFile), p)
+}
+
+const (
+	ProblemUnreadable = "mailbox_unreadable"
+	ProblemUnwritable = "mailbox_unwritable"
+)
+
+type CarryProblem struct {
+	At      time.Time `json:"at"`
+	Problem string    `json:"problem"`
+}
+
+func carryPath(stateDir string) string {
+	return filepath.Join(stateDir, carryFile)
+}
+
+func SaveCarryProblem(stateDir string, p CarryProblem) error {
+	if p.Problem != ProblemUnreadable && p.Problem != ProblemUnwritable {
+		return ErrInvalid
+	}
+	return writeJSON(carryPath(stateDir), p)
+}
+
+func ClearCarryProblem(stateDir string) error {
+	err := os.Remove(carryPath(stateDir))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+func LoadCarryProblem(stateDir string) (*CarryProblem, error) {
+	data, found, err := readFile(carryPath(stateDir))
+	if err != nil || !found {
+		return nil, err
+	}
+	var p CarryProblem
+	if decodeStrict(data, &p) != nil || p.At.IsZero() || (p.Problem != ProblemUnreadable && p.Problem != ProblemUnwritable) {
+		return nil, ErrInvalid
+	}
+	return &p, nil
 }

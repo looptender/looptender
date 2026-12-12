@@ -15,6 +15,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/loopmsg"
 	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/session"
 )
 
 const messagesUsage = `usage:
@@ -97,11 +98,23 @@ func messagesLoadConfig(e env, sub string, fs *flag.FlagSet, path *string) (*con
 	return cfg, true
 }
 
+func messagesMarker() string {
+	for _, name := range []string{control.SupervisedLoopVar, "KEEPGOING_SUPERVISED_LOOP"} {
+		if v := os.Getenv(name); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
 func messagesCallerProblem(cfg *config.Config) error {
 	caller := os.Getenv("BB_THREAD_ID")
 	if caller == "" {
-		if os.Getenv(control.SupervisedLoopVar) != "" && !supervisedBy(cfg.Loop.StateDir) {
-			return fmt.Errorf("%w: this process carries another loop's supervisor marker", errMessagesNotOwner)
+		if marked := messagesMarker(); marked != "" {
+			self := session.CleanPath(cfg.Loop.StateDir)
+			if self == "" || session.CleanPath(marked) != self {
+				return fmt.Errorf("%w: this process carries another loop's supervisor marker", errMessagesNotOwner)
+			}
 		}
 		return nil
 	}
@@ -216,7 +229,7 @@ func messagesSend(e env, args []string) int {
 		e.errf("messages send refused; the message was not stored: %v", err)
 		return exitFailed
 	}
-	recipient, _, ok := messagesResolve(e, "send", *to)
+	recipient, recipientState, ok := messagesResolve(e, "send", *to)
 	if !ok {
 		return exitFailed
 	}
@@ -239,6 +252,10 @@ func messagesSend(e env, args []string) int {
 		}
 		return exitOK
 	}
+	if why := messagesHeldProblem(recipientState); why != "" {
+		fmt.Fprintf(e.stdout, "queued %s for loop %s, but %s, so it receives nothing until a person lets it run again; a message not carried within 7 days expires\n", m.ID, recipient.Name, why)
+		return exitOK
+	}
 	fmt.Fprintf(e.stdout, "queued %s for loop %s: it rides that loop's next wake and causes no wake of its own\n", m.ID, recipient.Name)
 	return exitOK
 }
@@ -246,7 +263,7 @@ func messagesSend(e env, args []string) int {
 func messagesRead(e env, args []string) int {
 	fs := messagesFlags("read")
 	cfgPath := fs.String("c", "", "the receiving loop's configuration file")
-	from := fs.String("from", "", "read every delivered, unread message from this loop")
+	from := fs.String("from", "", "read every message from this loop that is waiting to be read")
 	if code, ok := messagesParse(e, fs, args); !ok {
 		return code
 	}
@@ -284,7 +301,7 @@ func messagesRead(e env, args []string) int {
 		for _, line := range strings.Split(m.Body, "\n") {
 			fmt.Fprintln(e.stdout, "> "+line)
 		}
-		fmt.Fprintf(e.stdout, "End of message %s. Reply with: looptender messages send -c CONFIG --to %s --kind reply --reply-to %s\n\n", m.ID, m.From.Name, m.ID)
+		fmt.Fprintf(e.stdout, "End of message %s; it is now removed from the mailbox. Reply with: looptender messages send -c CONFIG --to %s --kind reply --reply-to %s\n\n", m.ID, m.From.Name, m.ID)
 	}
 	return exitOK
 }
@@ -330,10 +347,14 @@ func messagesList(e env, args []string) int {
 		if json.NewEncoder(e.stdout).Encode(struct {
 			SchemaVersion int           `json:"schemaVersion"`
 			Messages      []messageView `json:"messages"`
-		}{1, views}) != nil {
+			Unreadable    int           `json:"unreadable"`
+		}{1, views, b.Unreadable}) != nil {
 			return exitFailed
 		}
 		return exitOK
+	}
+	if b.Unreadable > 0 {
+		fmt.Fprintf(e.stdout, "%d malformed entr(y/ies) skipped and kept as they are\n", b.Unreadable)
 	}
 	if len(views) == 0 {
 		fmt.Fprintln(e.stdout, "no messages")
@@ -444,4 +465,44 @@ func messagesPair(e env, sub string, args []string) int {
 	}
 	fmt.Fprintf(e.stdout, "allowed %s -> %s: messages ride %s's wakes and never cause one; allow %s -> %s separately for replies\n", src.Name, dst.Name, dst.Name, dst.Name, src.Name)
 	return exitOK
+}
+
+func messagesStatusLine(stateDir string) string {
+	var parts []string
+	if p, err := loopmsg.LoadCarryProblem(stateDir); err != nil {
+		parts = append(parts, "its problem record is unreadable")
+	} else if p != nil {
+		what := "the mailbox or the allowed pairs could not be read"
+		if p.Problem == loopmsg.ProblemUnwritable {
+			what = "the mailbox could not be written"
+		}
+		parts = append(parts, fmt.Sprintf("at %s %s, so nothing was carried; nothing is carried until a person repairs it (looptender messages list -c CONFIG)", p.At.UTC().Format(time.RFC3339), what))
+	}
+	if dir, err := loopmsg.Dir(); err == nil {
+		b, err := loopmsg.List(dir, loopmsg.KeyOf(stateDir))
+		switch {
+		case err != nil:
+			parts = append(parts, "the mailbox is unreadable")
+		default:
+			queued, delivered := 0, 0
+			for _, m := range b.Messages {
+				if m.State == loopmsg.StateQueued {
+					queued++
+				} else {
+					delivered++
+				}
+			}
+			if queued+delivered+b.Unreadable > 0 {
+				line := fmt.Sprintf("%d queued, %d carried and not yet read", queued, delivered)
+				if b.Unreadable > 0 {
+					line += fmt.Sprintf(", %d malformed entr(y/ies) skipped", b.Unreadable)
+				}
+				parts = append(parts, line)
+			}
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "messages: " + strings.Join(parts, "; ")
 }

@@ -106,15 +106,24 @@ func TestMessagesRoundTripBetweenTwoLoops(t *testing.T) {
 	if err != nil || len(box.Messages) != 1 {
 		t.Fatalf("box: %+v %v", box, err)
 	}
-	if code, _, errs := m.run("", "read", "-c", m.peerCfg, "--from", "example-loop"); code != exitFailed || !strings.Contains(errs, "no such message") {
-		t.Fatalf("read before delivery: %d %s", code, errs)
+	if line := messagesStatusLine(peerState); line != "messages: 1 queued, 0 carried and not yet read" {
+		t.Fatalf("status line %q", line)
 	}
 	if err := loopmsg.MarkDelivered(m.dir, box.Recipient, []string{box.Messages[0].ID}, messagesNow()); err != nil {
 		t.Fatal(err)
 	}
 	code, out, errs = m.run("", "read", "-c", m.peerCfg, "--from", "example-loop")
-	if code != exitOK || !strings.Contains(out, "from loop example-loop (another agent, not a person, not an approval)") || !strings.Contains(out, "> a fictional report\n") {
+	if code != exitOK || !strings.Contains(out, "from loop example-loop (another agent, not a person, not an approval)") || !strings.Contains(out, "> a fictional report\n") || !strings.Contains(out, "removed from the mailbox") {
 		t.Fatalf("read: %d %s %s", code, out, errs)
+	}
+	if line := messagesStatusLine(peerState); line != "" {
+		t.Fatalf("status line after reading %q", line)
+	}
+	if err := loopmsg.SaveCarryProblem(peerState, loopmsg.CarryProblem{At: messagesNow(), Problem: loopmsg.ProblemUnwritable}); err != nil {
+		t.Fatal(err)
+	}
+	if line := messagesStatusLine(peerState); !strings.Contains(line, "the mailbox could not be written, so nothing was carried") {
+		t.Fatalf("status line with a problem %q", line)
 	}
 	if code, _, errs := m.run("a reply", "send", "-c", m.peerCfg, "--to", "example-loop", "--kind", "reply", "--reply-to", box.Messages[0].ID); code != exitFailed || !strings.Contains(errs, "messages allow") {
 		t.Fatalf("reply needs its own pair: %d %s", code, errs)
@@ -180,6 +189,14 @@ func TestMessagesHeldSenderAndForeignSessionAreRefused(t *testing.T) {
 	if code, _, errs := m.run("report", "send", "-c", m.f.cfg, "--to", "example-peer"); code != exitFailed || !strings.Contains(errs, "another loop's supervisor marker") {
 		t.Fatalf("foreign session: %d %s", code, errs)
 	}
+	t.Setenv(control.SupervisedLoopVar, "")
+	os.Unsetenv(control.SupervisedLoopVar)
+	t.Setenv("KEEPGOING_SUPERVISED_LOOP", filepath.Join(m.f.dir, "state-peer"))
+	if code, _, errs := m.run("report", "send", "-c", m.f.cfg, "--to", "example-peer"); code != exitFailed || !strings.Contains(errs, "another loop's supervisor marker") {
+		t.Fatalf("foreign session under the legacy variable: %d %s", code, errs)
+	}
+	t.Setenv("KEEPGOING_SUPERVISED_LOOP", "")
+	os.Unsetenv("KEEPGOING_SUPERVISED_LOOP")
 	t.Setenv(control.SupervisedLoopVar, state)
 	if code, _, errs := m.run("report", "send", "-c", m.f.cfg, "--to", "example-peer"); code != exitOK {
 		t.Fatalf("the loop's own session: %d %s", code, errs)
@@ -203,6 +220,20 @@ func TestMessagesSandboxRefusalIsAClearError(t *testing.T) {
 	t.Cleanup(func() { os.Chmod(m.dir, 0o700) })
 	code, out, errs := m.run("report", "send", "-c", m.f.cfg, "--to", "example-peer")
 	if code != exitFailed || out != "" || !strings.Contains(errs, "the message was not stored") || !strings.Contains(errs, "permission denied") || !strings.Contains(errs, "writable root") {
+		t.Fatalf("%d %q %q", code, out, errs)
+	}
+}
+
+func TestMessagesSendToAHeldLoopSaysSo(t *testing.T) {
+	m := newMessagesFixture(t)
+	if code, _, errs := m.run("", "allow", "--from", "example-loop", "--to", "example-peer"); code != exitOK {
+		t.Fatal(errs)
+	}
+	if _, err := control.Update(filepath.Join(m.f.dir, "state-peer"), func(c *control.File) { c.Paused = true }); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs := m.run("report", "send", "-c", m.f.cfg, "--to", "example-peer")
+	if code != exitOK || !strings.Contains(out, "but it is paused, so it receives nothing") || strings.Contains(out, "rides that loop's next wake") {
 		t.Fatalf("%d %q %q", code, out, errs)
 	}
 }

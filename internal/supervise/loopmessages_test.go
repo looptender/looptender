@@ -205,9 +205,84 @@ func TestAnUnreadableMailboxDoesNotStopTheWake(t *testing.T) {
 	}
 	found := false
 	for _, w := range res.Warnings {
-		found = found || strings.Contains(w, "loop messages could not be read")
+		found = found || strings.Contains(w, "could not be read; nothing was carried")
 	}
 	if !found {
 		t.Fatalf("no warning: %v", res.Warnings)
+	}
+	if p, err := loopmsg.LoadCarryProblem(m.cfg.Loop.StateDir); err != nil || p == nil || p.Problem != loopmsg.ProblemUnreadable {
+		t.Fatalf("problem record %+v %v", p, err)
+	}
+}
+
+func TestTheHostOverloadNoticeCarriesNoMessages(t *testing.T) {
+	m := newMessageWorld(t, true)
+	m.p.obs = decide.Observation{State: decide.Idle}
+	m.send(t, t0)
+	setHost(t, true, 150)
+	res := runTick(t, m.world, t0)
+	if res.Reason != decide.HostOverloadWakeReason || len(m.p.sent) != 1 || strings.Contains(m.p.sent[0], "loop-messages") {
+		t.Fatalf("%+v %q", res, m.p.sent)
+	}
+	if st := m.states(t); st[loopmsg.StateQueued] != 1 {
+		t.Fatalf("message not kept for a later wake: %v", st)
+	}
+}
+
+func TestWakeLinesAreCapped(t *testing.T) {
+	m := newMessageWorld(t, false)
+	for i := range maxMessageLines + 3 {
+		peer := loopmsg.LoopOf(filepath.Join(t.TempDir(), "peer"), fmt.Sprintf("example-peer-%d", i))
+		if _, err := loopmsg.Allow(m.dir, peer, m.self, "person", t0); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := loopmsg.Send(m.dir, loopmsg.SendRequest{From: peer, To: m.self, Kind: loopmsg.KindReport, Body: messageBody}, t0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res := runTick(t, m.world, t0)
+	text := m.p.sent[0]
+	if n := strings.Count(text, "unread from loop example-peer-"); n != maxMessageLines || !strings.Contains(text, "3 more loop(s) also left messages") {
+		t.Fatalf("%d lines: %q", n, text)
+	}
+	if res.LoopMessages != maxMessageLines {
+		t.Fatalf("carried %d", res.LoopMessages)
+	}
+	if st := m.states(t); st[loopmsg.StateQueued] != 3 || st[loopmsg.StateDelivered] != maxMessageLines {
+		t.Fatalf("%v", st)
+	}
+}
+
+func TestAnUnwritableMailboxCarriesNothingAndSaysSo(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	m := newMessageWorld(t, true)
+	m.send(t, t0)
+	if err := os.Chmod(m.dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(m.dir, 0o700) })
+	for i := range 2 {
+		runTick(t, m.world, t0.Add(time.Duration(i)*2*time.Hour))
+	}
+	for _, text := range m.p.sent {
+		if strings.Contains(text, "loop-messages") {
+			t.Fatalf("a line was carried for a mailbox that cannot be marked: %q", text)
+		}
+	}
+	p, err := loopmsg.LoadCarryProblem(m.cfg.Loop.StateDir)
+	if err != nil || p == nil || p.Problem != loopmsg.ProblemUnwritable {
+		t.Fatalf("problem record %+v %v", p, err)
+	}
+	if err := os.Chmod(m.dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runTick(t, m.world, t0.Add(5*time.Hour))
+	if p, _ := loopmsg.LoadCarryProblem(m.cfg.Loop.StateDir); p != nil {
+		t.Fatalf("problem kept after a good carry: %+v", p)
+	}
+	if n := len(m.p.sent); !strings.Contains(m.p.sent[n-1], "loop-messages") {
+		t.Fatal("not carried once writable again")
 	}
 }

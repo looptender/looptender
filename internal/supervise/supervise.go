@@ -164,6 +164,7 @@ func (e progressError) Unwrap() error { return e.cause }
 
 type tick struct {
 	nativeLanes nativelane.Summary
+	messages    messageCarry
 
 	admission                decide.Admission
 	overloadNotice           bool
@@ -2075,7 +2076,7 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 			text = prompt.HostOverloadOnly(t.decisionInput.Obs.ActiveChildren)
 			usageCarried = false
 		}
-		text, messageIDs := t.messageNoticeText(text)
+		t.planMessages(d)
 		var stepCarried bool
 		if !text.NoticeOnly {
 			text.Text, stepCarried = t.withModelStepNote(text.Text)
@@ -2110,7 +2111,9 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		if d.Action == decide.Reprompt {
 			t.res.Recovery = string(decide.RecoverByPrompt)
 		}
+		text = t.carryMessages(text)
 		err = t.send(a, text, mode, t.res.Target, string(d.Action))
+		t.messagesSent(err)
 		t.noteBacklog(backlogNotice, err)
 		t.reserve = reserveReports + t.reserveNetwork
 		var refused adapter.ErrNotStarted
@@ -2119,7 +2122,6 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		}
 		t.childNoticeSent(childErrors, err)
 		t.laneNoticeSent(laneIDs, err)
-		t.messageNoticeSent(messageIDs, err)
 		t.usageWarningSent(usageCarried, err)
 		if d.HostOverloadWake && err == nil {
 			t.hostEp().OverloadToldAt = t.now
