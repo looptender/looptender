@@ -297,3 +297,48 @@ func TestReviseKeepsTheMarkOnlyWhileItStillApplies(t *testing.T) {
 		t.Fatal("an inherited account kept the mark")
 	}
 }
+
+func TestAGrokHomeRemovedWhileMarkedNoLongerKeepsSchema3(t *testing.T) {
+	dir, main, _ := explicitClaudeCatalog(t)
+	var grok string
+	if err := Update(dir, func(f *File) error {
+		e := NewEntry(*f, Entry{Label: "Example Grok", Provider: "cursor", Mode: "explicit_directory", Directory: filepath.Join(dir, "grok")}, "", time.Now().UTC(), nil)
+		grok = e.ID
+		f.Entries = append(f.Entries, e)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if f, _ := Load(dir); f.SchemaVersion != GrokHomeSchema {
+		t.Fatalf("with a Grok Build home: schema %d", f.SchemaVersion)
+	}
+	if err := mark(dir, main.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := Update(dir, func(f *File) error {
+		kept := f.Entries[:0]
+		for _, e := range f.Entries {
+			if e.ID != grok {
+				kept = append(kept, e)
+			}
+		}
+		f.Entries = kept
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if f, _ := Load(dir); f.SchemaVersion != DefaultLoginSchema {
+		t.Fatalf("still marked: schema %d", f.SchemaVersion)
+	}
+	if err := Update(dir, func(f *File) error { DefaultLoginEntry(*f).DefaultLogin = false; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	f, err := Load(dir)
+	if err != nil || f.SchemaVersion != 1 {
+		t.Fatalf("cleared after the Grok Build home was removed: schema %d err %v, want 1", f.SchemaVersion, err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(dir, FileName))
+	if !readableByV040(t, raw) {
+		t.Fatal("v0.4.0 cannot read the cleared catalog")
+	}
+}

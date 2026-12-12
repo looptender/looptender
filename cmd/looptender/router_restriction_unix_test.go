@@ -240,7 +240,7 @@ func TestTheDefaultLoginsRefusalHoldOutlivesARouterRestartUntilAPersonLiftsIt(t 
 		t.Fatal(err)
 	}
 	ps := pointerStateFile{Entries: map[string]pointerEntry{"default": {ClientID: "client-default", Path: filepath.Join(home, ".claude", "settings.json")}}}
-	if err := writePrivateJSON(filepath.Join(dir, pointerStateFileName), ps); err != nil {
+	if err := writePrivateJSON(filepath.Join(dir, pointerStateFileName), &ps); err != nil {
 		t.Fatal(err)
 	}
 

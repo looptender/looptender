@@ -440,7 +440,10 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   `true` only when Looptender can launch isolated sign-in for that account, and
   `false` for inherited or unsupported providers such as `antigravity` or
   `cursor`) and `defaultLogin` (true on the account a person marked as the
-  default Claude Code login; their statement, not checked); each loop carries optional `routeMode` (`standard`, `own`, `none`)
+  default Claude Code login; their statement, not checked), with
+  `defaultLoginHeldAt` when the provider refused a session on the default
+  login (held until a person lifts it; the marked account is not restricted by
+  it) and `defaultLoginHeldUnsaved` while that hold is not saved yet; each loop carries optional `routeMode` (`standard`, `own`, `none`)
   and `routeCan` (`follow_standard`, `own`), and for a person's move to
   another route ([design](design/person-move.md#in-studio)) optional `moveTo`
   (the routes a move would be allowed to now, each `id` and `mode`:
