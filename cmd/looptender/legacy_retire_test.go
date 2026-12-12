@@ -6,6 +6,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/looptender/looptender/internal/legacyretire"
@@ -65,6 +68,23 @@ func TestLegacyRetireCommandRefusesUnsupportedAndUnbounded(t *testing.T) {
 		code := legacyRetireCommandWith(env{ctx: context.Background(), stdout: &out, stderr: &errs}, args, f)
 		if code == exitOK || f.reads+f.prepares+f.writes+f.executes+f.reconciles != 0 {
 			t.Fatal(code, f)
+		}
+	}
+}
+func TestLegacyRetireReleaseBuildRefusesBeforeReadingOrWriting(t *testing.T) {
+	if legacyretire.Supported() {
+		t.Skip("native Darwin backend present in this build")
+	}
+	dir := t.TempDir()
+	ticket, selection := filepath.Join(dir, "ticket.json"), filepath.Join(dir, "selection.json")
+	for _, args := range [][]string{{"prepare", "--selection", selection, "--ticket", ticket}, {"execute", "--selection", selection, "--ticket", ticket}, {"reconcile", "--ticket", ticket}} {
+		var out, errs bytes.Buffer
+		code := legacyRetireCommandWith(env{ctx: context.Background(), stdout: &out, stderr: &errs}, args, localRetirementBackend{})
+		if code != exitFailed || out.Len() != 0 || strings.TrimSpace(errs.String()) != "legacy-retire requires the reviewed Darwin native backend; no action taken" {
+			t.Fatal(args[0], code, out.String(), errs.String())
+		}
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+			t.Fatal(args[0], entries, err)
 		}
 	}
 }

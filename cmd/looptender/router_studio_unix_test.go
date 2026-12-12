@@ -245,7 +245,7 @@ func TestStudioSubscriptionSwitching(t *testing.T) {
 	}
 
 	r := prepare(true)
-	if text := preview(r); !strings.Contains(text, routerPlanTermsLine) || !strings.Contains(text, "First installs the router service") {
+	if text := preview(r); !strings.Contains(text, routerPlanTermsLine) || !strings.Contains(text, routerSpreadLine) || !strings.Contains(text, "First installs the router service") {
 		t.Fatalf("prepare on: %s", text)
 	}
 	if c := confirm(r.Preview.Form); c.Result.Outcome != "done" || !strings.Contains(c.Result.Text, "router service is set up") {

@@ -639,6 +639,11 @@ jobs:
         run: |
           python3 scripts/ci-macos-race-test.py
           python3 scripts/ci-macos-race.py --check
+      - name: Check that every cgo-only Darwin file has a stated release-build counterpart
+        if: runner.os == 'Linux'
+        run: |
+          python3 scripts/ci-cgo-parity-test.py
+          python3 scripts/ci-cgo-parity.py --check
       - name: Check generated adapters documentation on docs-only pull requests
         if: runner.os == 'Linux' && (needs.plan.outputs.scope == 'docs' || steps.scope.outputs.scope == 'docs')
         run: python3 scripts/ci-go-test-ran.py go test ./internal/adapter/capability -run '^TestDocumentMatchesTheTable$' -count=1
@@ -667,6 +672,12 @@ jobs:
       - name: Run macOS-specific Go packages and OS/service tests under the race detector
         if: runner.os == 'macOS' && steps.scope.outputs.scope != 'docs' && needs.plan.outputs.run_macos_race != 'false'
         run: python3 -u scripts/ci-macos-race.py
+      - name: Run the release-style macOS build without cgo and check that legacy-retire refuses
+        if: runner.os == 'macOS' && steps.scope.outputs.scope != 'docs'
+        run: |
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/keepgoing-nocgo" ./cmd/looptender
+          python3 scripts/ci-cgo-parity.py --smoke "$RUNNER_TEMP/keepgoing-nocgo"
+          CGO_ENABLED=0 python3 scripts/ci-go-test-ran.py go test ./internal/legacyretire -run '^TestReleaseBuildBackendRefusesEveryNativeCall$' -count=1
       - name: Smoke check setup and recovery with local fixtures
         if: steps.scope.outputs.scope != 'docs' && needs.plan.outputs.scope != 'docs' && needs.plan.outputs.scope != 'dockui' && needs.plan.outputs.run_smoke != 'false'
         run: |
