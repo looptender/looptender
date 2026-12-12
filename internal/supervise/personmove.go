@@ -19,6 +19,7 @@ func (t *tick) takeMove() {
 	req, err := control.TakeMove(t.loop.StateDir)
 	if err != nil {
 		t.warn("a move request could not be read and was dropped: %v", err)
+		t.recordMoveOutcome(control.MoveOutcome{Outcome: "refused", Reason: "unreadable"})
 		t.report(personMoveReason, t.loop.Name+": a move request could not be read and was dropped; nothing moved", map[string]any{"outcome": "refused"})
 		return
 	}
@@ -56,7 +57,7 @@ func (t *tick) settleMoveIfUnsettled() {
 	if t.move == nil || t.moveSettled {
 		return
 	}
-	t.settleMove("refused", "the check stopped before it could decide (its state, its session claim or its window could not be read), so the move to "+t.move.Route+" was dropped")
+	t.settleMove("refused", "check_stopped", "the check stopped before it could decide (its state, its session claim or its window could not be read), so the move to "+t.move.Route+" was dropped")
 }
 
 func moveCandidate(mi *decide.MoveInput, fb *config.Fallbacks, st state.File, maxNewThreads int, now time.Time) config.Candidate {
@@ -95,6 +96,10 @@ type MovePreview struct {
 
 func PreviewPersonMove(cfg *config.Config, st state.File, gate decide.Control, route string, now time.Time) MovePreview {
 	fb, _ := EffectiveRoutes(cfg, st)
+	return previewMove(cfg, fb, st, gate, route, now)
+}
+
+func previewMove(cfg *config.Config, fb *config.Fallbacks, st state.File, gate decide.Control, route string, now time.Time) MovePreview {
 	mi := decide.MoveInput{
 		Control:          gate,
 		Route:            route,
@@ -111,7 +116,7 @@ func PreviewPersonMove(cfg *config.Config, st state.File, gate decide.Control, r
 	return p
 }
 
-func (t *tick) settleMove(outcome, reason string) {
+func (t *tick) settleMove(outcome, code, reason string) {
 	if t.move == nil || t.moveSettled {
 		return
 	}
@@ -120,7 +125,24 @@ func (t *tick) settleMove(outcome, reason string) {
 	if outcome != "moved" {
 		t.warn("move to %s: %s", req.Route, reason)
 	}
+	t.recordMoveOutcome(control.MoveOutcome{ID: req.ID, Route: req.Route, From: req.From, Outcome: outcome, Reason: code})
 	t.report(personMoveReason, t.loop.Name+": "+reason, map[string]any{"route": req.Route, "from": req.From, "outcome": outcome, "request": req.ID})
+}
+
+func (t *tick) recordMoveOutcome(o control.MoveOutcome) {
+	o.At = t.now
+	if !config.ValidRouteID(o.Route) {
+		o.Route = ""
+	}
+	if o.From != state.Primary && !config.ValidRouteID(o.From) {
+		o.From = ""
+	}
+	if len(o.ID) > 64 || strings.Trim(o.ID, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != "" {
+		o.ID = ""
+	}
+	if err := control.SaveMoveOutcome(t.loop.StateDir, o); err != nil {
+		t.warn("the move outcome could not be recorded: %v", err)
+	}
 }
 
 func (t *tick) settleMoveAtEnd() {
@@ -132,14 +154,21 @@ func (t *tick) settleMoveAtEnd() {
 		if gate.Stop {
 			v = decide.MoveStopped
 		}
-		t.settleMove("refused", v.Reason(t.move.Route))
+		t.settleMove("refused", string(v), v.Reason(t.move.Route))
 		return
 	}
 	why := strings.TrimSpace(t.res.Reason)
 	if why == "" {
 		why = "no reason recorded"
 	}
-	t.settleMove("refused", "the check ended before the move to "+t.move.Route+" ("+why+"), so it was dropped")
+	t.settleMove("refused", "check_stopped", "the check ended before the move to "+t.move.Route+" ("+why+"), so it was dropped")
+}
+
+func (t *tick) movedCode() string {
+	if note := t.res.Handoff; note != nil && note.NewThread != "" {
+		return "moved_new_thread"
+	}
+	return "moved"
 }
 
 func (t *tick) movedNote(to string) string {
@@ -161,4 +190,32 @@ func (t *tick) notMovedReason(route string) string {
 		text += " (this check ran out of time)"
 	}
 	return text
+}
+
+type MoveTarget struct {
+	ID   string
+	Mode string
+}
+
+func MoveTargets(cfg *config.Config, st state.File, gate decide.Control, now time.Time) []MoveTarget {
+	fb, _ := EffectiveRoutes(cfg, st)
+	if fb == nil {
+		return nil
+	}
+	var out []MoveTarget
+	for _, c := range fb.Candidates {
+		p := previewMove(cfg, fb, st, gate, c.ID, now)
+		if p.Verdict != decide.MoveAllowed {
+			continue
+		}
+		mode := "own_session"
+		switch {
+		case p.NewThread:
+			mode = "new_thread"
+		case p.InPlace:
+			mode = "in_place"
+		}
+		out = append(out, MoveTarget{ID: c.ID, Mode: mode})
+	}
+	return out
 }
