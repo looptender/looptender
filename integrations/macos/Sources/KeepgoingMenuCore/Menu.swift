@@ -175,6 +175,7 @@ public enum MenuCommand: Equatable {
     case openLoop(key: String)
     case stopPanel
     case toggleNoticeKind(String)
+    case toggleSection(String)
     case notifySet(kind: String, on: Bool)
     case notifyHeartbeat(notifying: Bool, pid: Int32)
     case relaunchMenu
@@ -341,7 +342,7 @@ public enum MenuBuilder {
         return nil
     }
 
-    public static func build(_ reading: MenuReading, now: Date, notice: String? = nil, refreshing: Bool = false, panel: PanelStatus? = nil, update: UpdateOffer? = nil, notices: NoticeView? = nil, buildStamp: MenuBuildStamp? = nil, launchWarning: String? = nil) -> MenuModel {
+    public static func build(_ reading: MenuReading, now: Date, notice: String? = nil, refreshing: Bool = false, panel: PanelStatus? = nil, update: UpdateOffer? = nil, notices: NoticeView? = nil, buildStamp: MenuBuildStamp? = nil, launchWarning: String? = nil, fold: SectionFold = SectionFold()) -> MenuModel {
         var rows = [action("Open Studio", .openStudio, symbol: "macwindow", help: "Opens Looptender Studio in your browser: what needs you, loops, lanes and accounts. Pause, stop and resume each go through a review.")]
         if let launchWarning, !launchWarning.isEmpty { rows.append(status(launchWarning)) }
         if let buildStamp { rows.append(contentsOf: identityRows(buildStamp, reading: reading, update: update)) }
@@ -375,9 +376,8 @@ public enum MenuBuilder {
             }
             let installed = list.installedBuild.map(Contract.text)
             let ordered = loopsByActivity(list.loops, now: now)
-            let groups: [(String, [PanelLoop])] = [("Needs you", ordered.filter { group($0) == .needsYou }), ("Working", ordered.filter { group($0) == .working })]
-            let others = ordered.filter { group($0) == .other }
-            let listedLoops = groups.flatMap { $0.1.prefix(maxLoops) } + others.prefix(maxLoops * 2)
+            let grouped = sections(ordered)
+            let listedLoops = grouped.flatMap { $0.1.prefix(maxLoops) }
             let names = disambiguatedTitles(listedLoops)
             if let quota = list.accountQuotas {
                 let all = quotaRows(quota, now: now)
@@ -392,14 +392,8 @@ public enum MenuBuilder {
             let behind = notOnInstalledCount(list.loops)
             if behind > 0 { rows.append(status(behind == 1 ? "1 supervisor not on the installed build" : "\(behind) supervisors not on the installed build")) }
             if !list.loops.isEmpty { rows.append(separator) }
-            for (title, loops) in groups where !loops.isEmpty {
-                rows.append(status(title))
-                for loop in loops.prefix(maxLoops) { rows.append(loopRow(loop, title: names[loop.key], installed: installed, now: now)) }
-            }
-            if !others.isEmpty {
-                rows.append(MenuRow(kind: .action, title: "Other loops (\(others.count))", detail: "", symbol: "tray.full", accessibilityLabel: "Other loops, \(others.count)",
-                                    accessibilityHelp: "Shows paused, off, stopped, finished and archived loops.", toolTip: "", command: nil,
-                                    submenu: others.prefix(maxLoops * 2).map { loopRow($0, title: names[$0.key], installed: installed, now: now) }))
+            for (section, loops) in grouped {
+                rows.append(contentsOf: sectionRows(section, loops, open: fold.isOpen(section)) { loopRow($0, title: names[$0.key], installed: installed, now: now) })
             }
             if list.canAll?.contains("pause") == true {
                 rows.append(separator)
@@ -518,7 +512,7 @@ public enum MenuBuilder {
         case .notifySet(let kind, let on):
             return NoticeKinds.all.contains { $0.kind == kind } ? ["panel", "notify", "set", "--kind", kind, on ? "--on" : "--off"] : nil
         case .notifyHeartbeat(let notifying, let pid): return pid > 0 ? ["panel", "notify", "heartbeat", "--notifying=" + (notifying ? "true" : "false"), "--pid=" + String(pid)] : nil
-        case .quit, .relaunchMenu, .toggleAutoUpdate, .toggleNoticeKind: return nil
+        case .quit, .relaunchMenu, .toggleAutoUpdate, .toggleNoticeKind, .toggleSection: return nil
         }
     }
 

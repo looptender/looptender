@@ -22,10 +22,11 @@ final class SectionsTests: XCTestCase {
             loop(3, "paused-one", "paused", "Paused"), loop(4, "off-one", "off", "Off"), loop(5, "done", "finished", "Finished"),
             loop(6, "stopped-one", "stopped", "Stopped"), loop(7, "old", archived: true), loop(8, "api", "waiting_on_limit", "Waiting on a limit"),
         ]))
-        XCTAssertEqual(titles(m).prefix(8).map { $0 }, ["Open Studio", "1 loop needs you", "Needs you", "docs", "Working", "ci-watch", "api", "Other loops (5)"])
-        let other = m.rows.first { $0.title.hasPrefix("Other loops") }!
-        XCTAssertEqual(other.submenu.map(\.title), ["paused-one", "off-one", "done", "stopped-one", "old"])
-        XCTAssertEqual(other.submenu.map(\.detail), ["Paused", "Off", "Finished", "Stopped", "Archived"])
+        XCTAssertEqual(titles(m).prefix(10).map { $0 }, ["Open Studio", "1 loop needs you", "Needs you (1)", "docs", "Working (2)", "ci-watch", "api", "Paused (2)", "Finished (2)", "Archived (1)"])
+        func inside(_ title: String) -> [String] { m.rows.first { $0.title == title }!.submenu.filter { $0.kind == .loop }.map { $0.title + " " + $0.detail } }
+        XCTAssertEqual(inside("Paused (2)"), ["paused-one Paused", "off-one Off"])
+        XCTAssertEqual(inside("Finished (2)"), ["done Finished", "stopped-one Stopped"])
+        XCTAssertEqual(inside("Archived (1)"), ["old Archived"])
         XCTAssertEqual(m.rows.filter { $0.kind == .loop }.map(\.title), ["docs", "ci-watch", "api"])
     }
 
@@ -40,7 +41,8 @@ final class SectionsTests: XCTestCase {
         XCTAssertEqual(m.badge, "1")
         XCTAssertEqual(m.iconAccessibilityLabel, "looptender, 1 loop needs you")
         XCTAssertEqual(m.rows.filter { $0.kind == .loop }.map(\.title), ["live"], "never in the top two groups")
-        XCTAssertEqual(m.rows.first { $0.title.hasPrefix("Other loops") }?.submenu.map(\.detail), ["Replaced", "Archived"])
+        XCTAssertEqual(m.rows.first { $0.title == "Finished (1)" }?.submenu.first?.detail, "Replaced")
+        XCTAssertEqual(m.rows.first { $0.title == "Archived (1)" }?.submenu.first?.detail, "Archived")
         let none = build(list([stale, archived], needsYou: 2))
         XCTAssertEqual(none.badge, "")
         XCTAssertFalse(titles(none).contains { $0.contains("need") })
@@ -213,8 +215,8 @@ extension SectionsTests {
         let input = [unknown, tied, pausedOld, future, working, malformed, old, pausedNew, recent]
         let m = build(list(input))
         XCTAssertEqual(m.rows.filter { $0.kind == .loop }.map(\.title), ["recent", "tied", "old", "malformed", "future", "unknown", "working"])
-        let other = m.rows.first { $0.title == "Other loops (2)" }!
-        XCTAssertEqual(other.submenu.map(\.title), ["paused new", "paused old"])
+        let other = m.rows.first { $0.title == "Paused (2)" }!
+        XCTAssertEqual(other.submenu.filter { $0.kind == .loop }.map(\.title), ["paused new", "paused old"])
         let later = MenuBuilder.build(.read(list(Array(input.reversed())), at: now.addingTimeInterval(600)), now: now.addingTimeInterval(600))
         XCTAssertEqual(later.rows.filter { $0.kind == .loop }.map(\.title), m.rows.filter { $0.kind == .loop }.map(\.title))
         XCTAssertTrue(m.rows.filter { $0.kind == .loop }.allSatisfy { !$0.title.contains("2030") && !$0.detail.contains("2030") })

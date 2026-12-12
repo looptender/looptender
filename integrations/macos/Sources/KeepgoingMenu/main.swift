@@ -148,6 +148,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var failures = 0
     var timer: Timer?
     var shown: [MenuRow] = []
+    static let foldKey = "menuSectionsOpen"
+    lazy var fold = SectionFold(saved: UserDefaults.standard.dictionary(forKey: MenuApp.foldKey) as? [String: Bool] ?? [:])
     var menuOpen = false
     var notice: String?
     var loading = false
@@ -289,7 +291,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func render() {
         let offer = updater.map { UpdateOffer(availableLabel: flow?.installed?.label, automatic: $0.automatic, failure: $0.lastFailure, noMenuLabel: flow?.noMenuLabel) }
         let model = MenuBuilder.build(reading, now: Date(), notice: notice, refreshing: loading, panel: panel, update: renderPath == nil ? offer : nil,
-                                       notices: renderPath == nil ? NoticeView(recent: tracker.recent, on: NoticeSettings.map(notify)) : nil, buildStamp: buildStamp, launchWarning: launchWarning)
+                                       notices: renderPath == nil ? NoticeView(recent: tracker.recent, on: NoticeSettings.map(notify)) : nil, buildStamp: buildStamp, launchWarning: launchWarning, fold: renderPath == nil ? fold : SectionFold())
         if let button = item.button {
             let mark = flow?.installed != nil && renderPath == nil ? "\u{2022}" : ""
             let title = [model.badge, mark].filter { !$0.isEmpty }.joined(separator: " ")
@@ -371,6 +373,12 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         case .toggleAutoUpdate:
             if let updater { updater.automatic.toggle() }
+            render()
+            return
+        case .toggleSection(let raw):
+            guard let section = LoopSection(rawValue: raw) else { return }
+            fold = fold.toggled(section)
+            UserDefaults.standard.set(fold.saved, forKey: MenuApp.foldKey)
             render()
             return
         case .review(let action, let key):
