@@ -42,7 +42,7 @@ func (d Dir) AntigravityACPHold() (AntigravityACPHold, bool, error) {
 }
 
 func readAntigravityHold(read func(string) (acpHoldID, bool, error)) (AntigravityACPHold, bool, error) {
-	reserved, hasReserved, err := read(antigravityACPReservedName)
+	adopted, hasAdopted, err := read(antigravityACPAdoptedName)
 	if err != nil {
 		return AntigravityACPHold{}, false, err
 	}
@@ -50,7 +50,7 @@ func readAntigravityHold(read func(string) (acpHoldID, bool, error)) (Antigravit
 	if err != nil {
 		return AntigravityACPHold{}, false, err
 	}
-	adopted, hasAdopted, err := read(antigravityACPAdoptedName)
+	reserved, hasReserved, err := read(antigravityACPReservedName)
 	if err != nil {
 		return AntigravityACPHold{}, false, err
 	}

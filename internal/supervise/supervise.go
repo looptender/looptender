@@ -1023,7 +1023,7 @@ func (t *tick) run() error {
 			if v == decide.MoveCheckHeld && d.Reason != "" {
 				why += " (" + string(d.Action) + ": " + d.Reason + ")"
 			}
-			t.settleMove("refused", why)
+			t.settleMove("refused", string(v), why)
 		}
 	}
 	d = t.gateHostSession(obs, in, d)
@@ -1040,7 +1040,7 @@ func (t *tick) run() error {
 		t.st.DeclineHeldTarget, t.st.DeclineHeldAt = "", time.Time{}
 	}
 	if personMoved && d.Action != decide.Handoff {
-		t.settleMove("refused", "the move to "+t.move.Route+" was dropped: "+d.Reason)
+		t.settleMove("refused", "gate_changed", "the move to "+t.move.Route+" was dropped: "+d.Reason)
 		personMoved = false
 	}
 	handoffAttempted := d.Action == decide.Handoff
@@ -1112,13 +1112,13 @@ func (t *tick) run() error {
 			t.dropReturnsFrom(t.st.Target())
 			t.st.NoteLeftRoute(left, t.now, resets)
 			if personMoved {
-				t.settleMove("moved", t.movedNote(t.st.Target()))
+				t.settleMove("moved", t.movedCode(), t.movedNote(t.st.Target()))
 			}
 		}
 		if err != nil {
 			actErr = err
 			if personMoved {
-				t.settleMove("failed", "the move to "+t.move.Route+" failed: "+err.Error())
+				t.settleMove("failed", "failed", "the move to "+t.move.Route+" failed: "+err.Error())
 			}
 		} else if !moved {
 			why := " (no fallback could take over; see probes and warnings)"
@@ -1165,9 +1165,9 @@ func (t *tick) run() error {
 			}
 			d.Reason += why
 			if personMoved && d.Action == decide.AwaitUser {
-				t.settleMove("held", "the move to "+t.move.Route+" holds the loop for a person: "+d.Reason)
+				t.settleMove("held", "held", "the move to "+t.move.Route+" holds the loop for a person: "+d.Reason)
 			} else if personMoved {
-				t.settleMove("not_moved", d.Reason)
+				t.settleMove("not_moved", "not_moved", d.Reason)
 			}
 			res.Action, res.Reason = string(d.Action), d.Reason
 			if !t.opts.DryRun {

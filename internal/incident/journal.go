@@ -193,7 +193,7 @@ func Load(dir string) (Journal, error) {
 }
 
 func Append(dir string, r Record) error {
-	l, err := lock.AcquireNamed(dir, "incident")
+	l, err := acquire(dir)
 	if err != nil {
 		return ErrUnavailable
 	}
@@ -237,6 +237,19 @@ func Append(dir string, r Record) error {
 		return ErrUnavailable
 	}
 	return nil
+}
+
+var lockWait = 2 * time.Second
+
+func acquire(dir string) (*lock.Lock, error) {
+	deadline := time.Now().Add(lockWait)
+	for {
+		l, err := lock.AcquireNamed(dir, "incident")
+		if err == nil || !errors.Is(err, lock.ErrHeld) || time.Now().After(deadline) {
+			return l, err
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 func (j *Journal) encode() ([]byte, error) {
