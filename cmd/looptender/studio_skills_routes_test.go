@@ -138,8 +138,8 @@ func TestStudioSkillsRouteFoldersShowRouteIDsButNoPathsWithIdentifiers(t *testin
 	if r.Routes[0].ID != "claude-second" || r.Path != "" {
 		t.Fatalf("route root with identifiers: %+v", r)
 	}
-	if out.Roots[0].Path != "~/.claude/skills" {
-		t.Errorf("your folder lost its path: %+v", out.Roots[0])
+	if out.Roots[0].Path != "" {
+		t.Errorf("a folder that does not exist was sent with a path: %+v", out.Roots[0])
 	}
 	body, _ := json.Marshal(out)
 	studioValidateServed(t, "skills", body)
@@ -156,7 +156,7 @@ func TestStudioSkillsWithoutAReaderReadNoRouteFolders(t *testing.T) {
 	}
 }
 
-func TestStudioSkillsLinkTargetsIntoTheAccountsDirectoryAreWithheld(t *testing.T) {
+func TestStudioSkillsLinkTargetsThatCannotBeResolvedAreWithheld(t *testing.T) {
 	src := studioSkillRouteFixture()
 	scan := src.scan
 	src.scan = func(roots []cortexskills.Root) ([]cortexskills.Root, []cortexskills.Observation) {
@@ -174,7 +174,7 @@ func TestStudioSkillsLinkTargetsIntoTheAccountsDirectoryAreWithheld(t *testing.T
 		t.Fatal(err)
 	}
 	body, _ := json.Marshal(out)
-	if strings.Contains(string(body), "acct-example") || !strings.Contains(string(body), "/srv/example/skills/out") {
+	if strings.Contains(string(body), "acct-example") || strings.Contains(string(body), "/srv/example") || strings.Contains(string(body), "linkTarget") {
 		t.Fatalf("link targets: %s", body)
 	}
 }

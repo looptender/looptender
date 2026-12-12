@@ -10,32 +10,41 @@ import (
 
 const studioSkillGuardHops = 16
 
-type studioSkillGuard struct {
-	accounts string
+type studioSkillGuardSys struct {
 	lstat    func(string) (os.FileInfo, error)
 	readlink func(string) (string, error)
-	known    map[string]studioSkillGuardResult
 }
 
-type studioSkillGuardResult struct {
-	canonical string
-	ok        bool
+var nativeStudioSkillGuardSys = studioSkillGuardSys{lstat: os.Lstat, readlink: os.Readlink}
+
+type studioSkillGuard struct {
+	sys      studioSkillGuardSys
+	accounts string
+	home     string
+	known    map[string]string
 }
 
-func newStudioSkillGuard(accountsDir string) *studioSkillGuard {
-	g := &studioSkillGuard{lstat: os.Lstat, readlink: os.Readlink, known: map[string]studioSkillGuardResult{}}
-	if accountsDir == "" || !filepath.IsAbs(accountsDir) {
+func newStudioSkillGuard(accountsDir, home string) *studioSkillGuard {
+	return newStudioSkillGuardWith(accountsDir, home, nativeStudioSkillGuardSys)
+}
+
+func newStudioSkillGuardWith(accountsDir, home string, sys studioSkillGuardSys) *studioSkillGuard {
+	g := &studioSkillGuard{sys: sys, known: map[string]string{}}
+	if !filepath.IsAbs(accountsDir) {
 		return g
 	}
-	g.accounts = studioSkillCanonicalDir(filepath.Clean(accountsDir))
+	g.accounts = g.canonicalAccounts(accountsDir)
+	if filepath.IsAbs(home) {
+		g.home, _ = g.resolve(home)
+	}
 	return g
 }
 
-func studioSkillCanonicalDir(dir string) string {
+func (g *studioSkillGuard) canonicalAccounts(dir string) string {
 	rest := []string{}
-	for p := dir; ; p = filepath.Dir(p) {
-		canonical, err := filepath.EvalSymlinks(p)
-		if err == nil && filepath.IsAbs(canonical) {
+	for p := filepath.Clean(dir); ; p = filepath.Dir(p) {
+		canonical, err := g.walk(p, false)
+		if err == nil {
 			return filepath.Join(append([]string{canonical}, rest...)...)
 		}
 		if !errors.Is(err, fs.ErrNotExist) || p == filepath.Dir(p) {
@@ -46,90 +55,81 @@ func studioSkillCanonicalDir(dir string) string {
 }
 
 func (g *studioSkillGuard) inside(p string) bool {
-	a, b := strings.ToLower(g.accounts), strings.ToLower(p)
-	rel, err := filepath.Rel(a, b)
+	rel, err := filepath.Rel(strings.ToLower(g.accounts), strings.ToLower(p))
 	return err != nil || rel == "." || !(rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
-func (g *studioSkillGuard) outside(p string) bool {
-	if g == nil || g.accounts == "" || p == "" || !filepath.IsAbs(p) {
-		return false
-	}
-	p = filepath.Clean(p)
-	r, seen := g.known[p]
-	if !seen {
-		canonical, ok := g.resolve(p)
-		r = studioSkillGuardResult{canonical, ok}
-		g.known[p] = r
-	}
-	return r.ok && !g.inside(r.canonical)
-}
+var errStudioSkillGuardRefused = errors.New("refused")
 
-func (g *studioSkillGuard) resolve(p string) (string, bool) {
-	parts := studioSkillGuardParts(p)
+func (g *studioSkillGuard) walk(p string, guarded bool) (string, error) {
+	if !filepath.IsAbs(p) {
+		return "", errStudioSkillGuardRefused
+	}
+	parts := strings.Split(p, string(filepath.Separator))
 	cur := string(filepath.Separator)
 	hops := 0
-	for i := 0; i < len(parts); i++ {
-		if g.inside(cur) {
-			return "", false
+	for len(parts) > 0 {
+		part := parts[0]
+		parts = parts[1:]
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			cur = filepath.Dir(cur)
+			continue
 		}
-		next := filepath.Join(cur, parts[i])
-		info, err := g.lstat(next)
-		if errors.Is(err, fs.ErrNotExist) {
-			return filepath.Join(append([]string{cur}, parts[i:]...)...), true
+		if guarded && g.inside(cur) {
+			return "", errStudioSkillGuardRefused
 		}
+		next := filepath.Join(cur, part)
+		info, err := g.sys.lstat(next)
 		if err != nil {
-			return "", false
+			return "", err
 		}
 		if info.Mode()&os.ModeSymlink == 0 {
 			cur = next
 			continue
 		}
 		if hops++; hops > studioSkillGuardHops {
-			return "", false
+			return "", errStudioSkillGuardRefused
 		}
-		target, err := g.readlink(next)
-		if err != nil {
-			return "", false
+		target, err := g.sys.readlink(next)
+		if err != nil || target == "" {
+			return "", errStudioSkillGuardRefused
 		}
-		if !filepath.IsAbs(target) {
-			target = filepath.Join(cur, target)
+		if filepath.IsAbs(target) {
+			cur = string(filepath.Separator)
 		}
-		parts = append(studioSkillGuardParts(filepath.Clean(target)), parts[i+1:]...)
-		cur = string(filepath.Separator)
-		i = -1
+		parts = append(strings.Split(target, string(filepath.Separator)), parts...)
 	}
-	return cur, !g.inside(cur)
+	if guarded && g.inside(cur) {
+		return "", errStudioSkillGuardRefused
+	}
+	return cur, nil
 }
 
-func studioSkillGuardParts(p string) []string {
-	out := []string{}
-	for _, part := range strings.Split(filepath.Clean(p), string(filepath.Separator)) {
-		if part != "" {
-			out = append(out, part)
-		}
+func (g *studioSkillGuard) resolve(p string) (string, bool) {
+	if g == nil || g.accounts == "" {
+		return "", false
 	}
-	return out
+	if c, ok := g.known[p]; ok {
+		return c, c != ""
+	}
+	c, err := g.walk(p, true)
+	if err != nil {
+		c = ""
+	}
+	g.known[p] = c
+	return c, c != ""
 }
 
-func (g *studioSkillGuard) linkOutside(rootPath, path, target string) bool {
-	if target == "" {
-		return true
+func (g *studioSkillGuard) shown(p string) string {
+	c, ok := g.resolve(p)
+	if !ok {
+		return ""
 	}
-	if filepath.IsAbs(target) {
-		return g.outside(target)
+	if g.home != "" {
+		return studioHomePath(c, g.home)
 	}
-	stop := filepath.Dir(filepath.Clean(rootPath))
-	for dir := filepath.Dir(filepath.Clean(path)); ; dir = filepath.Dir(dir) {
-		if !g.outside(dir) {
-			return false
-		}
-		base := g.known[dir].canonical
-		if !g.outside(filepath.Join(base, target)) {
-			return false
-		}
-		if dir == stop || dir == filepath.Dir(dir) {
-			return true
-		}
-	}
+	return c
 }

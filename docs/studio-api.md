@@ -1014,7 +1014,7 @@ Rules:
   that leaves the selected folders (`external_link_unknown`) or was not
   followed (`link_chain_unknown`) is not counted: its target may well exist.
 - **Paths are identifiers.** `path` (with the home directory written `~`) and
-  `linkTarget` are sent only for `?identifiers=1`, the same rule as lane
+  `linkTarget` (resolved and limited as [below](#route-folders)) are sent only for `?identifiers=1`, the same rule as lane
   titles and the panel's data; Studio asks for them once it can show
   identifiers (roadmap S6). Without them, `harness`, `scope` and `project`
   say where a skill lives, and `folder` names the skills folder the way a
@@ -1082,14 +1082,19 @@ document adds one root per such folder, after the user and project roots:
   route's `rank`, `providerName`, `model` and `effort`; its `id` is added only
   with `?identifiers=1`. The account's name and id are never sent. Route roots
   and their copies carry no `path` or `linkTarget`, even with identifiers,
-  and with identifiers a `path` or `linkTarget` from any other folder is sent
-  only when its real location is shown to be outside the accounts directory.
-  The location is found one folder at a time, following links, starting from
-  the real folder a link sits in (a relative target is tried from every
-  folder between the copy and its root). The comparison ignores letter case,
-  and nothing inside the accounts directory is examined to make it. If the
-  location cannot be found or compared, the value is withheld, so no account
-  folder name is sent.
+  and with identifiers a `path` or `linkTarget` from any other folder is never
+  the text as written. It is the location the copy really resolves to: its
+  `SKILL.md`, or for `linkTarget` the folder if the file cannot be reached. That
+  location is resolved one name at a time the way the system does it, with `..`
+  taken from where a link really leads and no cleaning of the text first, and
+  `~` stands for the home folder. It is sent only when it exists and lies
+  outside the accounts directory, compared without regard to letter case. It is
+  withheld in every other case: a dangling link (even one to a folder outside
+  the accounts directory, a loss accepted to keep this rule simple), a location
+  that cannot be resolved or passes more than 16 links, anything inside the
+  accounts directory, and a copy the inventory marked `unsafe_path`. Nothing
+  inside the accounts directory is examined to decide, so a link that passes
+  through an account folder is withheld even when it leads back out.
 - **Compared with the default folder.** `defaultFolder` is the folder the
   same harness loads without a login folder (`~/.claude/skills` or
   `~/.codex/skills`). Studio compares the two by skill name and digest.

@@ -331,11 +331,14 @@ func (s *studioSkillSource) build(identifiers bool) (studioSkills, error) {
 	}
 	var guard *studioSkillGuard
 	if identifiers && s.routes != nil {
-		guard = newStudioSkillGuard(read.AccountsDir)
+		guard = newStudioSkillGuard(read.AccountsDir, home)
 	}
 	shownFor := func(root int, p string) string {
-		if info[root].scope == "route" || guard != nil && !guard.outside(p) {
+		if info[root].scope == "route" {
 			return ""
+		}
+		if guard != nil {
+			return guard.shown(p)
 		}
 		return shown(p)
 	}
@@ -383,8 +386,14 @@ func (s *studioSkillSource) build(identifiers bool) (studioSkills, error) {
 		}
 		in := studioSkillInstall{Harness: info[root].harness, Scope: info[root].scope, Project: info[root].project, Folder: info[root].folder,
 			Path: shownFor(root, sk.Path), State: sk.State, LinkTarget: shown(sk.LinkTarget)}
-		if info[root].scope == "route" || guard != nil && !guard.linkOutside(scanned[root].Path, sk.Path, sk.LinkTarget) {
+		switch {
+		case info[root].scope == "route" || sk.LinkTarget == "" || sk.State == "unsafe_path":
 			in.LinkTarget = ""
+			if sk.State == "unsafe_path" {
+				in.Path = ""
+			}
+		case guard != nil:
+			in.LinkTarget = firstNonEmptyText(guard.shown(sk.Path), guard.shown(filepath.Dir(sk.Path)))
 		}
 		if locations[key] == nil {
 			locations[key] = map[string]bool{}
