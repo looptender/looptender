@@ -500,6 +500,155 @@ func TestNextUsableStaysWithinTheProvider(t *testing.T) {
 	}
 }
 
+func TestRestrictionOutlivesARestartAndOnlyALiftEndsIt(t *testing.T) {
+	reset := strconv.FormatInt(t0.Add(3*time.Hour).Unix(), 10)
+	full := map[string]string{"anthropic-ratelimit-unified-5h-utilization": "1.0", "anthropic-ratelimit-unified-5h-reset": reset}
+	empty := map[string]string{"anthropic-ratelimit-unified-5h-utilization": "0.0", "anthropic-ratelimit-unified-5h-reset": reset}
+	l := &logins{fail: map[string]bool{}}
+	before, _ := newRouter(l)
+	before.Report(front.Outcome{Client: "client-main", Conversation: "c1", Subscription: "spare", Status: 403, ErrorType: "permission_error"})
+	held := before.Restrictions()
+	if at, ok := held["spare"]; !ok || !at.Equal(t0) || len(held) != 1 {
+		t.Fatalf("a restriction was recorded as %+v", held)
+	}
+
+	now := t0.Add(time.Hour)
+	l.now = &now
+	r := core.New(core.Config{
+		Order:      []string{"main", "spare", "third"},
+		Home:       map[string]string{"client-main": "main", "client-spare": "spare", "client-third": "third"},
+		Logins:     l,
+		Now:        func() time.Time { return now },
+		Restricted: held,
+	})
+	standing := func(id string) core.Standing {
+		for _, s := range r.Standings() {
+			if s.ID == id {
+				return s
+			}
+		}
+		t.Fatalf("no standing for %s", id)
+		return core.Standing{}
+	}
+	stillHeld := func(after string) {
+		t.Helper()
+		if s := standing("spare"); s.Off != "restricted" || !s.Restricted.Equal(t0) {
+			t.Fatalf("after %s the restriction shows %+v", after, s)
+		}
+		for i := range 6 {
+			c := "x" + strconv.Itoa(i)
+			if d := decide(t, r, front.Ask{Client: "client-third", Conversation: c, Retry: true, ExcludeOwn: true}); d.Subscription == "spare" {
+				t.Fatalf("after %s a restricted subscription was lent: %+v", after, d)
+			}
+			if d := decide(t, r, front.Ask{Client: "client-third", Conversation: c}); d.Subscription == "spare" {
+				t.Fatalf("after %s a restricted subscription took a new conversation: %+v", after, d)
+			}
+		}
+		if d := decide(t, r, front.Ask{Client: "client-spare", Conversation: "own", Retry: true, ExcludeOwn: true}); !d.Own || d.Subscription != "" {
+			t.Fatalf("after %s a restricted subscription's own session was moved: %+v", after, d)
+		}
+	}
+	stillHeld("a restart")
+
+	r.Report(front.Outcome{Client: "client-spare", Conversation: "own", Status: 429, Limit: true, Limits: full})
+	stillHeld("its own limit")
+	r.Report(front.Outcome{Client: "client-spare", Conversation: "own", Status: 200, Limits: empty})
+	stillHeld("a successful request and a usage reset")
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c2", Subscription: "spare", Status: 401, ErrorType: "invalid_token"})
+	stillHeld("a refused login")
+	if n := r.Clear(""); n != 0 {
+		t.Fatalf("a login retry cleared %d", n)
+	}
+	if n := r.Clear("spare"); n != 0 {
+		t.Fatalf("a login retry of the subscription cleared %d", n)
+	}
+	stillHeld("a login retry")
+	r.Report(front.Outcome{Client: "client-main", Conversation: "c3", Subscription: "spare", Status: 403, ErrorType: "permission_error"})
+	stillHeld("a second restriction")
+	r.SetOrder([]string{"main", "third"})
+	r.SetOrder([]string{"main", "spare", "third"})
+	stillHeld("leaving and rejoining the set")
+
+	if r.Lift("third") {
+		t.Fatal("lifting a subscription with no restriction said it lifted one")
+	}
+	if !r.Lift("spare") {
+		t.Fatal("the lift did not lift the restriction")
+	}
+	if s := standing("spare"); s.Off != "" || !s.Restricted.IsZero() || len(r.Restrictions()) != 0 {
+		t.Fatalf("after the lift: %+v %+v", s, r.Restrictions())
+	}
+}
+
+func TestOnlyATypedForbiddenRecordsARestriction(t *testing.T) {
+	reset := strconv.FormatInt(t0.Add(3*time.Hour).Unix(), 10)
+	limit := map[string]string{"anthropic-ratelimit-unified-5h-utilization": "1.0", "anthropic-ratelimit-unified-5h-reset": reset}
+	for _, c := range []struct {
+		name string
+		o    front.Outcome
+		want bool
+	}{
+		{"a usage limit", front.Outcome{Status: 429, Limit: true, Limits: limit, ErrorType: "rate_limit_error"}, false},
+		{"a lent usage limit", front.Outcome{Subscription: "spare", Status: 429, Limit: true, Limits: limit, ErrorType: "rate_limit_error"}, false},
+		{"a 429 that is not a limit", front.Outcome{Status: 429, Event: front.NotALimit}, false},
+		{"an unclassified server error", front.Outcome{Status: 500}, false},
+		{"an unclassified lent error", front.Outcome{Subscription: "spare", Status: 529, ErrorType: "overloaded_error"}, false},
+		{"a 403 with no error type", front.Outcome{Status: 403}, false},
+		{"a lent 403 with no error type", front.Outcome{Subscription: "spare", Status: 403}, false},
+		{"a refused login", front.Outcome{Subscription: "spare", Status: 401, ErrorType: "authentication_error"}, false},
+		{"an answer cut mid-stream", front.Outcome{Status: 200, Event: front.StreamCut}, false},
+		{"a timeout", front.Outcome{Event: front.UpstreamTimeout}, false},
+		{"a typed 403", front.Outcome{Status: 403, ErrorType: "permission_error"}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, _ := newRouter(&logins{fail: map[string]bool{}})
+			o := c.o
+			o.Client, o.Conversation = "client-main", "c1"
+			r.Report(o)
+			if got := len(r.Restrictions()) > 0; got != c.want {
+				t.Fatalf("restriction recorded: %v, want %v (%+v)", got, c.want, r.Restrictions())
+			}
+		})
+	}
+}
+
+func TestASavedRestrictionKeepsItsOwnSessionsHomeOutsideTheSet(t *testing.T) {
+	reset := strconv.FormatInt(t0.Add(3*time.Hour).Unix(), 10)
+	limit := map[string]string{"anthropic-ratelimit-unified-5h-utilization": "1.0", "anthropic-ratelimit-unified-5h-reset": reset}
+	for _, c := range []struct {
+		name       string
+		restricted map[string]time.Time
+		live       bool
+		retry      bool
+	}{
+		{"saved, a new conversation", map[string]time.Time{"spare": t0}, false, false},
+		{"saved, at its limit", map[string]time.Time{"spare": t0}, false, true},
+		{"seen live, a new conversation", nil, true, false},
+		{"seen live, at its limit", nil, true, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			now := t0
+			l := &logins{fail: map[string]bool{}, now: &now}
+			r := core.New(core.Config{
+				Order:      []string{"main", "third"},
+				Home:       map[string]string{"client-spare": "spare"},
+				Logins:     l,
+				Now:        func() time.Time { return now },
+				Restricted: c.restricted,
+			})
+			if c.live {
+				r.Report(front.Outcome{Client: "client-spare", Conversation: "c0", Subscription: "spare", Status: 403, ErrorType: "permission_error"})
+			}
+			if c.retry {
+				r.Report(front.Outcome{Client: "client-spare", Conversation: "c1", Status: 429, Limit: true, Limits: limit})
+			}
+			if d := decide(t, r, front.Ask{Client: "client-spare", Conversation: "c1", Retry: c.retry, ExcludeOwn: c.retry}); !d.Own || d.Subscription != "" {
+				t.Fatalf("a restricted home outside the set had its session moved: %+v", d)
+			}
+		})
+	}
+}
+
 func TestAStatedDefaultLoginIsNeverChargedToTheMarkedAccount(t *testing.T) {
 	reset := strconv.FormatInt(t0.Add(3*time.Hour).Unix(), 10)
 	full := map[string]string{"anthropic-ratelimit-unified-5h-utilization": "1.0", "anthropic-ratelimit-unified-5h-reset": reset}
