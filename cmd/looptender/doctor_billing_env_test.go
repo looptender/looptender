@@ -3,7 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -104,27 +107,12 @@ func TestDoctorWarnsOfInheritedBillingVariableWithoutItsValue(t *testing.T) {
 }
 
 func TestDoctorAndTurnAuditShareTheClaudeBillingList(t *testing.T) {
-	candidates := []string{
-		"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
-		"CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_CODE_USE_MANTLE",
-		"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE", "ANTHROPIC_BASE_URL",
-		"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_POWERSHELL_TOOL", "CODEX_API_KEY", "EXAMPLE_UNRELATED",
-	}
-	for _, v := range billingenv.Claude {
-		candidates = append(candidates, v.Name)
-	}
-	environ := map[string]string{}
-	var environList []string
-	for _, name := range candidates {
-		if _, dup := environ[name]; !dup {
-			environ[name] = billingStandIn
-			environList = append(environList, name+"="+billingStandIn)
-		}
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in claude is a POSIX shell script")
 	}
 	r := doctorReport{}
-	doctorBillingEnvironment(&r, "fallback-a", config.Agent{Adapter: "claude", Claude: &config.Claude{Workdir: "/example/work"}}, func(name string) (string, bool) {
-		v, ok := environ[name]
-		return v, ok
+	doctorBillingEnvironment(&r, "fallback-a", config.Agent{Adapter: "claude", Claude: &config.Claude{Workdir: "/example/work"}}, func(string) (string, bool) {
+		return billingStandIn, true
 	})
 	warned := map[string]bool{}
 	for _, c := range r.Checks {
@@ -132,27 +120,49 @@ func TestDoctorAndTurnAuditShareTheClaudeBillingList(t *testing.T) {
 			warned[strings.ToUpper(strings.TrimPrefix(c.ID, "agent.fallback-a.environment."))] = true
 		}
 	}
-	kept := map[string]bool{}
-	for _, kv := range turnaudit.SubscriptionOnlyEnv(environList) {
-		name, _, _ := strings.Cut(kv, "=")
-		kept[name] = true
+	for _, name := range []string{"CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_CODE_USE_MANTLE", "ANTHROPIC_PROFILE"} {
+		if !warned[name] {
+			t.Fatalf("doctor does not warn about %s", name)
+		}
+	}
+	set := map[string]bool{}
+	for name := range warned {
+		set[name] = true
+	}
+	for _, v := range billingenv.Claude {
+		set[v.Name] = true
+	}
+	for _, name := range []string{"ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_POWERSHELL_TOOL", "CODEX_API_KEY", "ANTHROPIC_EXAMPLE_NEW", "CLAUDE_CODE_USE_EXAMPLE", "EXAMPLE_UNRELATED"} {
+		set[name] = true
+	}
+	for name := range set {
+		t.Setenv(name, billingStandIn)
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\ncat >/dev/null\nnames=$(env | sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/\\1/p' | tr '\\n' ' ')\nprintf '{\"is_error\":false,\"result\":\"%s\",\"total_cost_usd\":0}\\n' \"$names\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin")
+	reply, err := turnaudit.ClaudeCLI{Model: "example-model"}.Judge(context.Background(), "example system", "example prompt", 0.01)
+	if err != nil {
+		t.Fatal(err)
+	}
+	received := map[string]bool{}
+	for _, name := range strings.Fields(reply.Text) {
+		received[name] = true
+	}
+	if !received["PATH"] {
+		t.Fatal("the stand-in claude reported no environment")
 	}
 	removed := map[string]bool{}
-	for name := range environ {
-		if !kept[name] {
+	for name := range set {
+		if !received[name] {
 			removed[name] = true
 		}
 	}
-	if len(warned) == 0 || !reflect.DeepEqual(warned, removed) {
-		t.Fatalf("doctor warns on %v but the turn audit removes %v", sortedKeys(warned), sortedKeys(removed))
-	}
-	for _, name := range []string{"CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_CODE_USE_MANTLE", "ANTHROPIC_PROFILE"} {
-		if !removed[name] {
-			t.Fatalf("the turn audit keeps %s", name)
-		}
-	}
-	if !kept["ANTHROPIC_BASE_URL"] {
-		t.Fatal("the turn audit removes ANTHROPIC_BASE_URL")
+	if !reflect.DeepEqual(warned, removed) {
+		t.Fatalf("doctor warns about %v but the turn audit's claude call did not receive %v", sortedKeys(warned), sortedKeys(removed))
 	}
 }
 

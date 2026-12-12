@@ -20,6 +20,8 @@ var Claude = []Variable{
 	{Name: "ANTHROPIC_AUTH_TOKEN", Effect: "billed to that token instead of the signed-in subscription."},
 	{Name: "ANTHROPIC_API_KEY", Effect: "billed to that key instead of the signed-in subscription."},
 	{Name: "ANTHROPIC_PROFILE", Effect: "billed to that Anthropic profile instead of the signed-in subscription."},
+	{Name: "ANTHROPIC_FEDERATION_RULE_ID", Effect: "billed to a Console organization through Workload Identity Federation instead of the signed-in subscription, when ANTHROPIC_ORGANIZATION_ID and an identity token are also set."},
+	{Name: "ANTHROPIC_ORGANIZATION_ID", Effect: "billed to a Console organization through Workload Identity Federation instead of the signed-in subscription, when ANTHROPIC_FEDERATION_RULE_ID and an identity token are also set."},
 	{Name: "ANTHROPIC_BASE_URL", Routing: true},
 }
 
