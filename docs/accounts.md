@@ -35,8 +35,9 @@ without discarding cached readings or provenance. In v0.4.0, the panel and menu 
 only these model-free reads and does not enable any account or loop controls. In a panel started with `--allow-changes` (`Full mode`), supported sign-in offers **Connect…** / **Reconnect…** (showing **Sign-in waiting…** without re-starting while active), unavailable platform sign-in states device support limits directly, and an explicit reviewed
 **Refresh subscription quota** action contacts the selected Codex CLI without a
 model request. Supported Darwin arm64 panels also offer **Retrieve usage** for the inspected native Claude image, with provider freshness always unknown. Same-selection recovery for either provider is a separate local revision review, never a provider read. The read-only and controls panels offer no such provider action. The `accounts` commands below do not start
-a loop, enroll a route, sign in or copy credentials. Complete provider sign-in in
-the official provider tool first. (Installed binaries, native menu builds, and live provider sign-in acceptance remain separate from this UI work.)
+a loop, enroll a route or copy credentials, and only `accounts connect` starts a
+sign-in: the provider's own, run by a person in a terminal. Otherwise complete
+provider sign-in in the official provider tool first. (Installed binaries, native menu builds, and live provider sign-in acceptance remain separate from this UI work.)
 
 ## Planned orchestration and Accounts experience
 
@@ -465,7 +466,10 @@ account yet, and it would be the first or second subscription, the same dialog
 asks for a name and adds it first, reading no credential. It refuses, naming
 the setting, when a setting or variable such as `apiKeyHelper` or
 `CLAUDE_CODE_OAUTH_TOKEN` can choose that login. Only a person can turn it on, from Studio opened outside
-BB. Turning it off leaves the service installed and idle. See
+BB. Turning it on is also the opt-in to spreading: while it is on, a new
+conversation may start on another of your subscriptions of the same provider
+when the first is near its limit or its usage reading is old, and the review
+says so. Turning it off leaves the service installed and idle. See
 [turning it on](design/router.md#turning-it-on-as-built).
 
 **Several Codex accounts.** Use a separate CODEX_HOME for each account and add
@@ -1060,8 +1064,8 @@ use those same platform name semantics in both fingerprinting and execution.
 Paths are revalidated before and after checks; status is committed only if
 the selected revision/context still match under the catalog lock.
 This detects input/context changes, not credential rotation inside provider
-storage; credentials are never inspected and no permanent account identity is
-claimed. Executable version and provider output shapes remain separately checked.
+storage; this check never inspects credentials and claims no permanent account
+identity. Executable version and provider output shapes remain separately checked.
 
 ## Private storage and caller boundaries
 
@@ -1553,7 +1557,9 @@ still apply; this guidance does not add a new sign-in implementation.
 What it does, in order:
 
 1. It makes a new private directory for the login inside the account catalog's
-   directory. It never uses a directory a session already runs in.
+   directory. It never uses a directory a session already runs in. For Codex it
+   writes `cli_auth_credentials_store = "file"` to that directory's
+   `config.toml`, so the login is kept in that directory's `auth.json`.
 2. It runs the provider's own sign-in in that directory (`claude auth login`,
    or Codex's sign-in). You finish it in your browser. looptender does not see,
    ask for or copy the login. For Codex it prints the provider's sign-in
