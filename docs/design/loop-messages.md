@@ -1,7 +1,8 @@
 # Messages between loops
 
 Status: proposed, needs a decision. Nothing here is built. Target: v0.6.0 at
-the earliest (see [release](#release)).
+the earliest (see [release](#release)). A smaller [first slice](#first-slice-for-a-coordinator-without-bb)
+can come sooner, for a trial coordinator that runs without BB.
 
 The owner asked on 2026-12-12: "do supervisors / coordinators have a way to
 cross communicate?" and then "shouldnt we add a supervisor to supervisor?".
@@ -265,12 +266,143 @@ The mailbox also depends on work not yet landed: send-allowance renewal (#976),
 which decides how message-caused wakes count near the cap, and the non-BB
 coordinator's local claim, which identifies a headless sender. Slice 1
 (ride-only) fits v0.6.0; slice 2 (wake-causing pairs) follows once slice 1 has
-been used, in v0.6.0 or later.
+been used, in v0.6.0 or later. The [first slice](#first-slice-for-a-coordinator-without-bb)
+is narrower and needs neither dependency: it adds no wake and no send. It can
+land on `main` and be installed as a candidate build for the trial before any
+release, without widening v0.5.0's scope unless the owner says so.
+
+## First slice, for a coordinator without BB
+
+The owner, 2026-12-12, on keeping a headless trial coordinator in touch with
+the Looptender coordinator: "if we have to add supervisor to supverisor first
+then thats finee". This section is the smallest safe piece of the design above
+that does that. It is separate from the rest and can be decided alone.
+
+**What it does.** A loop's agent sends a short report to another loop and has
+it delivered; the other loop's agent sends one back the same way. It works for
+any loop whose agent can run `looptender` from a shell and whose supervision
+can wake it: BB, headless Claude Code, and headless Codex where the sandbox
+allows the write (below).
+
+**What it stores.**
+
+- `messages/<recipient registration id>.jsonl` under the per-user state
+  directory, mode 0600, with its own lock `messages`. Each line: message ID,
+  sender and recipient registration IDs and display names, `kind` (`report` or
+  `reply`), optional reply-to ID, sent time, body (at most 2 KiB of UTF-8, no
+  control characters), and state (`queued`, `delivered`, `read`, `expired`)
+  with times. At most 32 queued per recipient and 256 KiB per file; over that,
+  the send is refused and nothing is evicted. A queued message expires after 7
+  days.
+- `messages/pairs.json`: the directed pairs a person allowed, each with who
+  allowed it and when.
+- Nothing in any loop's `control.json`, `state.json`, `sends.json` or
+  configuration. Bodies never go into reports, webhooks, Telegram, incidents,
+  `runs.jsonl` or `status`, which show counts only.
+
+**How it is delivered.** Riding only: no message ever causes a wake. When the
+recipient's own check sends a wake it would have sent anyway, it adds one fixed
+line per queued message after the wake header, at the same send seam as the
+Looptender lane notice, and marks those messages `delivered` after the adapter
+accepts the send:
+
+```text
+Message from loop example-app · release prep (another agent, not a person, not an approval), report msg_3f2a: looptender messages read -c /private/example-api/looptender.yaml msg_3f2a
+```
+
+`messages read` prints the body inside the same framing and marks it `read`. A
+message reaches an idle recipient at its next check that wakes it; a recipient
+whose lanes are working, or that is held, gets it at its first wake after that.
+The decision engine is not changed: whether to wake is decided exactly as
+today, and the messages only add lines to a wake that is already going out.
+
+**The cycle bound.** None can form. Because a message never causes a wake, the
+wakes both loops receive are exactly the wakes they would receive with no
+messages at all; two loops answering each other only add lines to those. The
+volume is bounded separately: at most 20 messages a day per directed pair, and
+the 32-queued cap per recipient.
+
+**No authority, no control change.** The command has five verbs (`send`,
+`read`, `list`, `allow`, `withdraw`), none of which writes a control record.
+Every delivered line and every `read` says "another agent, not a person, not an
+approval". A message is not a person's Resume and not a transfer, so it never
+renews the send allowance; it cannot resume, unpause, change a route or account,
+or lift a hold. A stopped, paused, held or disabled recipient's check returns
+before messages are read, so it receives nothing. A sender whose own loop is
+stopped, paused, disabled or awaiting a person is refused.
+
+**A person opts each pair in.** `looptender messages allow --from <loop> --to
+<loop>`, run from an ordinary terminal, refused when `BB_THREAD_ID` or
+`LOOPTENDER_SUPERVISED_LOOP` is present, as `--accept-predecessor-hold` is. Each
+direction is its own pair, so a report and its reply need two. `messages
+withdraw` is open to anyone and takes effect on the next send. No Studio page
+in this slice; `messages list` shows the queue.
+
+**Who may send.** The caller must be the sending loop's owner: its BB owner
+thread, or its own headless session, which carries `LOOPTENDER_SUPERVISED_LOOP`
+naming the loop's state directory (set by the supervising process,
+`cmd/looptender/supervise.go`, and inherited by each turn). The recipient is
+resolved like `registry current`; a thread ID is never an address.
+
+**What it costs in sends.** Nothing: no send is reserved or made for a message,
+on either loop, and `max_sends` is untouched. The cost is context: one line per
+message in a wake, and the body (at most about 500 tokens) when the agent reads
+it, after which it stays in that conversation's context until compaction.
+
+**Adapters in the slice.** BB and headless Claude Code, by the paths above.
+Headless Codex only where its sandbox lets the turn write the per-user state
+directory; otherwise its loop can receive but not send until the MCP tool of
+the full design exists. Antigravity, Grok Build, sessionpipe and generic
+process loops are not in the slice.
+
+**Not in the slice.** Wake-causing pairs, Studio pages, the MCP tool, other
+devices, successor mailbox carry-over, and the `request` and `notice` kinds.
+
+**How long.** An estimate, not a measurement: about three lane-days to build
+(the mailbox package with pure validation and table tests, the command with
+its ownership and person-only guards, the delivery line at the send seam,
+scenario tests with stand-in agents for BB and Claude Code, and the docs), then
+one to two days for the independent review and its fixes. One pull request.
+Live checks with a real headless coordinator come after merge and need an
+installed build, which needs the owner's word.
+
+### Starting the trial before the slice: an interim channel
+
+The trial can start now with an interim channel, if its limits are accepted.
+
+- **Headless to BB: `bb thread tell` from the headless session.** Resolve the
+  coordinator's thread at send time with `looptender registry current --loop
+  <loop> --thread`, never a saved ID. Limits: it needs BB running on the same
+  device and the `bb` command allowed by the session's permission mode or
+  sandbox, which has not been tried from a headless Codex or Claude Code turn.
+  It is sent without a BB thread identity, so BB does not label it as from
+  another thread; the sender must begin every message with a fixed line such as
+  "From loop example-app · release prep (another agent, not a person, not an
+  approval)", and nothing enforces that. Each tell starts a full turn on the
+  coordinator that Looptender neither counts nor caps, so the two agents must
+  keep to a convention (one report per finished piece of work, no reply to an
+  acknowledgement) to avoid a loop of turns.
+- **BB to headless: a file the headless coordinator reads at its wakes.** One
+  append-only file per direction in a private directory outside every
+  repository, for example `/private/example-trial/to-example-app.md`, named in
+  the headless loop's goal (a goal revision through `looptender goal`, not an
+  edit of `prompt.md`). Limits: it is read only when the headless loop is woken
+  and its agent follows the goal; there is no delivered or read state, so the
+  sender cannot tell whether it arrived; and the instruction to read it is
+  prompt text, not a guarantee.
+- Using the file in both directions instead avoids the uncounted turns and the
+  dependence on BB, at the cost of the coordinator also only seeing reports at
+  its own wakes.
+
+Recommendation: start the trial with files in both directions, use the `bb`
+tell only if a test send from the trial's sandbox works, and build the slice
+in parallel. Move the pair to the slice once it is installed.
 
 ## Questions for the owner
 
-1. **Build it, or use Cortex and `bb thread tell`?** Recommended: build slice 1,
-   ride-only, for v0.6.0.
+1. **Build it, or use Cortex and `bb thread tell`?** Recommended: build the
+   [first slice](#first-slice-for-a-coordinator-without-bb) now, start the
+   trial on the interim files meanwhile, and decide the rest for v0.6.0.
 2. **May a message cause a wake?** Recommended: yes, only in slice 2, per
    directed pair a person allows, 4 a day per pair, at most one per 15 minutes
    per recipient, counted in `max_sends`.
