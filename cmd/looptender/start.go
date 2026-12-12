@@ -501,6 +501,6 @@ func reportStarted(e env, reply startReply) int {
 		_ = json.NewEncoder(e.stdout).Encode(startJSON{SchemaVersion: 1, Outcome: "started", PID: reply.PID, Control: reply.Control, ReferenceUnavailable: reply.ReferenceUnavailable})
 		return exitOK
 	}
-	fmt.Fprintf(e.stdout, "started background daemon (PID %d); control: %s\nUse status to inspect, pause to hold, or stop to stop the agent. No service was installed.\n", reply.PID, reply.Control)
+	fmt.Fprintf(e.stdout, "started background daemon (PID %d); control: %s\nUse status to inspect, pause to hold, or stop to stop the agent. The daemon keeps running after stop; end it with daemon-shutdown and the same -c, or archive the loop. No service was installed.\n", reply.PID, reply.Control)
 	return exitOK
 }
