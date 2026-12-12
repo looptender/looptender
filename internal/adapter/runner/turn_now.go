@@ -29,14 +29,18 @@ func (d Dir) TurnNow() (TurnNow, error) {
 	if err := json.Unmarshal(b, &rec); err != nil {
 		return "", errors.New("runner: the turn record has an unrecognized format")
 	}
-	guard, err := lock.AcquireNamedShared(string(d), turnLock)
-	if errors.Is(err, lock.ErrHeld) {
-		return TurnRunning, nil
-	}
-	if err != nil {
+	if _, err := os.Lstat(d.path(turnLock + ".lock")); err == nil {
+		guard, err := lock.AcquireNamedShared(string(d), turnLock)
+		if errors.Is(err, lock.ErrHeld) {
+			return TurnRunning, nil
+		}
+		if err != nil {
+			return "", errors.New("runner: the turn lock could not be checked" + errnoText(err))
+		}
+		defer guard.Release()
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", errors.New("runner: the turn lock could not be checked" + errnoText(err))
 	}
-	defer guard.Release()
 	if _, err := os.Lstat(d.path("exit")); err == nil || rec.Abandoned || rec.Liveness == livenessLock {
 		return TurnNotRunning, nil
 	}
