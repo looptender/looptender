@@ -52,7 +52,7 @@ enum ManagementModeFixture {
         let account = MenuBuilder.quotaRows(list.accountQuotas, now: now)[0]
         try require(account.submenu.compactMap(\.command) == [.openAccount(id: id), .connectAccount(id: id)], "Keep view navigation separate from confirmed account management")
         let manage = account.submenu.first { $0.command == .connectAccount(id: id) }
-        try require(manage?.title == "Manage Account in Panel…" && manage?.accessibilityLabel == "Manage account Example Codex in panel" && manage?.accessibilityHelp.contains("confirmed management launcher") == true, "Account management name/help must be clear without inferring disconnected auth")
+        try require(manage?.title == "Manage Account in Studio…" && manage?.accessibilityLabel == "Manage account Example Codex in Studio" && manage?.accessibilityHelp.contains("confirmed management launcher") == true, "Account management name/help must be clear without inferring disconnected auth")
         try require(!account.title.contains("reconnect") && account.detail == "Quota unavailable", "Unavailable quota is not sign-in evidence")
         try require(MenuBuilder.arguments(.openAccountWithChanges(id: id)) == ["panel", "--allow-changes", "--account", id], "Scoped full-mode opener changed")
         try require(MenuBuilder.arguments(.openAccountWithChanges(id: "../example")) == nil, "Invalid account ID accepted")

@@ -30,6 +30,7 @@ func TestPanelOpeningsLandOnStudioUnlessClassic(t *testing.T) {
 		studioOpeningKey(""):              "/s/x/studio/",
 		studioOpeningKey("l0123456789ab"): "/s/x/studio/?loop=l0123456789ab",
 		studioOpenKey:                     "/s/x/studio/",
+		studioOpeningKey("accounts"):      "/s/x/studio/accounts",
 		"":                                "/s/x/",
 		"l0123456789ab":                   "/s/x/#/loop/l0123456789ab",
 		"a" + id:                          "/s/x/#/accounts/" + id,
@@ -41,7 +42,7 @@ func TestPanelOpeningsLandOnStudioUnlessClassic(t *testing.T) {
 			t.Errorf("%q opens %q, want %q", key, got, want)
 		}
 	}
-	for _, key := range []string{studioOpenKey + "/", studioOpenKey + "/studio", studioOpenKey + "/../x", "lnothex", "studio/l0123456789ab/x", studioOpeningKey("a" + id)} {
+	for _, key := range []string{studioOpenKey + "/", studioOpenKey + "/studio", studioOpenKey + "/../x", "lnothex", "studio/l0123456789ab/x", studioOpeningKey("a" + id), studioOpeningKey("accounts/x"), studioOpeningKey("Accounts")} {
 		if panelOpeningKeyValid(key) {
 			t.Errorf("%q accepted", key)
 		}

@@ -354,7 +354,7 @@ public enum MenuBuilder {
         case .reading:
             line = "Reading…"
         case .unsupported:
-            line = "The menu and looptender are different versions. Use the panel."
+            line = "The menu and looptender are different versions. Use Studio."
             badge = "?"
             iconLabel = "looptender, can't be read"
         case .unavailable:
@@ -467,7 +467,7 @@ public enum MenuBuilder {
     }
 
     static func loopChoices(_ loop: PanelLoop) -> [MenuRow] {
-        let rows = [action("Open in Panel", .openLoop(key: loop.key), symbol: "macwindow", help: "Opens this loop in the panel.")]
+        let rows = [action("Open in Studio", .openLoop(key: loop.key), symbol: "macwindow", help: "Opens this loop in Studio.")]
         let can = Set(loop.can ?? [])
         let obs = loop.observed == true
         var changes: [MenuRow] = []

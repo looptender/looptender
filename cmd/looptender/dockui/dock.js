@@ -4562,12 +4562,12 @@
     var macDesc = el("p", "sub");
     if (targetCard) {
       macDesc.appendChild(document.createTextNode("In the looptender menu bar icon, open this account's submenu and choose "));
-      macDesc.appendChild(el("strong", null, "Manage Account in Panel\u2026"));
-      macDesc.appendChild(document.createTextNode("."));
+      macDesc.appendChild(el("strong", null, "Manage Account in Studio\u2026"));
+      macDesc.appendChild(document.createTextNode(" It opens Studio's Accounts page; this page stays reachable from a terminal."));
     } else {
       macDesc.appendChild(document.createTextNode("In the looptender menu bar icon, open an account's submenu under Accounts and choose "));
-      macDesc.appendChild(el("strong", null, "Manage Account in Panel\u2026"));
-      macDesc.appendChild(document.createTextNode("."));
+      macDesc.appendChild(el("strong", null, "Manage Account in Studio\u2026"));
+      macDesc.appendChild(document.createTextNode(" It opens Studio's Accounts page; this page stays reachable from a terminal."));
     }
     macPath.appendChild(macDesc);
     grid.appendChild(macPath);
@@ -4578,7 +4578,7 @@
     stopTitle.id = "acct-mgmt-stop-desc";
     termPath.appendChild(stopTitle);
     termPath.appendChild(copyCommand("div", "looptender panel stop", "acct-mgmt-copy-stop", stopTitle.id));
-    var allowCmd = targetCard ? "looptender panel --allow-changes --account " + accountId(targetCard) : "looptender panel --allow-changes";
+    var allowCmd = targetCard ? "looptender panel --classic --allow-changes --account " + accountId(targetCard) : "looptender panel --classic --allow-changes";
     var startTitle = el("p", "acct-mgmt-step", targetCard ? "2. Reopen in Full mode for this account:" : "2. Start in Full mode:");
     startTitle.id = "acct-mgmt-start-desc";
     termPath.appendChild(startTitle);

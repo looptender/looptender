@@ -179,7 +179,7 @@ extension MenuBuilder {
             result.append(quotaAccountRow(item.element, now: now))
         }
         let more = list.omitted + max(0, list.accounts.count - 6)
-        if more > 0 { result.append(quotaStatus("\(more) more selected accounts in the panel.")) }
+        if more > 0 { result.append(quotaStatus("\(more) more selected accounts in Studio.")) }
         if !list.complete { result.append(quotaStatus("Account selection evidence is incomplete.")) }
         return result
     }
@@ -214,10 +214,10 @@ extension MenuBuilder {
     }
     static func quotaAccountRow(_ a: AccountQuota, now: Date = Date()) -> MenuRow {
         let q = a.summary
-        let open = MenuRow(kind: .action, title: "Open Account in Panel…", detail: "", symbol: "macwindow", accessibilityLabel: "Open account \(a.label) in panel", accessibilityHelp: "View saved account details; sign-in and usage controls are separate.", toolTip: "", command: a.id.map { .openAccount(id: $0) } ?? .openPanel)
+        let open = MenuRow(kind: .action, title: "Open Account in Studio…", detail: "", symbol: "macwindow", accessibilityLabel: "Open account \(a.label) in Studio", accessibilityHelp: "Opens the Accounts page in Studio; sign-in and usage controls are separate.", toolTip: "", command: a.id.map { .openAccount(id: $0) } ?? .openPanel)
         var children = [open]
         if let id = a.id {
-            children.append(MenuRow(kind: .action, title: "Manage Account in Panel…", detail: "", symbol: "slider.horizontal.3", accessibilityLabel: "Manage account \(a.label) in panel", accessibilityHelp: "Opens this account through the confirmed management launcher. Sign-in and changes require their own reviews.", toolTip: "", command: .connectAccount(id: id)))
+            children.append(MenuRow(kind: .action, title: "Manage Account in Studio…", detail: "", symbol: "slider.horizontal.3", accessibilityLabel: "Manage account \(a.label) in Studio", accessibilityHelp: "Opens this account through the confirmed management launcher. Sign-in and changes require their own reviews.", toolTip: "", command: .connectAccount(id: id)))
         }
         if let u = a.usageUpdating {
             children.append(quotaStatus(u.text))
@@ -252,7 +252,7 @@ extension MenuBuilder {
             if r.usedPercent == 100 { details.append(quotaStatus("Exhausted in the saved reading; new evidence is needed.")) }
             children.append(MenuRow(kind: .action, title: shortened(r.name, to: 40), detail: ended ? "Reset passed · last reading" : r.remainingPercent.map { "\(quotaPercent($0)) left" } ?? shortened(r.text, to: 45), symbol: "", accessibilityLabel: label + (hasWindow ? ". " + quotaReset(r, now: now) : ""), accessibilityHelp: "Shows the saved reading and reset detail; never assumes replenishment.", toolTip: label, command: nil, submenu: details, semanticID: "quota-window:\(item.offset):\(r.name)"))
         }
-        if q.rows.count > 8 { children.append(quotaStatus("\(q.rows.count - 8) more quota details in the panel.")) }
+        if q.rows.count > 8 { children.append(quotaStatus("\(q.rows.count - 8) more quota details in Studio.")) }
         if q.partial == true || (q.omitted ?? 0) > 0 { children.append(quotaStatus("Partial quota evidence; missing values are not zero.")) }
         if q.retrievedAt != nil { children.append(quotaStatus("Provider freshness unknown; usage may be cached or seeded.")) }
         if let source = q.source { children.append(quotaStatus("Source: \(source)")) }

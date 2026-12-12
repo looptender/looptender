@@ -142,9 +142,9 @@ Studio has in source today; each open row is a roadmap item under
 | Pause, stop, resume (and pause/stop all) | Needs-you and loop actions through `api/v2` prepare/confirm | 1 | shipped for one loop; pause all and stop all missing |
 | Lanes of each loop | lane rows under each loop with a reason, finished and failed lanes folded behind a count; titles only once identifiers can be shown (S6) | 1 | shipped without titles |
 | Account quotas and usage | the Accounts screen with usage burn; every account listed with its provider, "no reading" when there is none | 1 | shipped |
-| Opening from the menu | the menu's sole panel item, **Open Studio** (`--allow-changes --studio`) | 1 | shipped (**Open Classic Panel** removed from menu) |
-| Opening from the CLI (`looptender panel`) | `looptender panel --studio`, later `looptender studio` | 1 | `--studio` shipped; rename open |
-| Accounts: add, sign in, review selection, check, remove, order | Accounts screen | 2 | missing (read-only today) |
+| Opening from the menu | the menu's sole panel item, **Open Studio** (`--allow-changes --studio`) | 1 | shipped (**Open Classic Panel** removed from menu); in source, the account items are **Open Account in Studio…** and **Manage Account in Studio…** and open Studio's Accounts page |
+| Opening from the CLI (`looptender panel`) | `looptender panel --studio`, later `looptender studio` | 1 | in source: `panel`, `--loop` and `--account` open Studio; `--classic` is the only way to the old page and says it is being retired; `dock` refuses where `panel` runs (Windows keeps it); rename open |
+| Accounts: add, sign in, review selection, check, remove, order | Accounts screen | 2 | partial in source: sign in again, review selection, check sign-in, order and reserves; connecting a new account with a label and removing an account missing |
 | Account usage updates on and off (`api/v1/account-usage-updates`) | a switch on each Accounts row | 2 | missing |
 | Saved-accounts snapshot (`api/v1/accounts`) | the Accounts screen reads it through the Studio API | 2 | partial: usage only, not connection or selection state |
 | Routes: standard routes, switch thresholds, per-loop route arrangement (the reviewed route forms from #344) | Routes screen | 2 | missing |
@@ -162,6 +162,13 @@ Studio has in source today; each open row is a roadmap item under
 | Usage page (`api/v1/usage`): wakes withheld, messages sent, context readings | dropped from Studio: the diagnostic counts stay in `looptender status`; Studio's Accounts table carries usage | — | — |
 | Host load and disk notices | one notice line in the screen's header, from the snapshot | 2 | missing |
 | A person's panel taking over one an agent started | kept as is: the same process, renamed, keeps its takeover rule | 1 | kept |
+
+Every way into the old page now leads to Studio except `looptender panel
+--classic` (and `looptender dock` on Windows, where Studio does not run yet).
+What still keeps the page's code: connecting a new account with a label,
+removing an account, replacing a loop's own build (its CLI step is not written),
+adding a route to a loop, and a page on Windows. Some "Studio now" cells above
+predate later Studio work and are checked again in the removal pull request.
 
 Not panel jobs, but wanted in Studio before or soon after the removal:
 schedules (the [owned schedules](../schedules.md) and their next runs),

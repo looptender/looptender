@@ -45,7 +45,13 @@ const (
 	dockServerPath     = "api/v1/server"
 )
 
+const dockRetired = "dock: the dock page is retired where looptender panel runs. looptender panel opens Looptender Studio (--read-only for a page that cannot change anything)."
+
 func dockCommand(e env, args []string) int {
+	if panelSupported() {
+		e.errf("%s", dockRetired)
+		return exitUsage
+	}
 	fs := flag.NewFlagSet("dock", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	directory := fs.String("directory", "", "private registry directory")
@@ -56,7 +62,7 @@ func dockCommand(e env, args []string) int {
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fmt.Fprintln(e.stdout, "Usage: looptender dock [--port N] [--refresh 15s] [--stale-after 30m] [--directory private-registry] [--offline]")
-			fmt.Fprintln(e.stdout, "Serve a read-only page about every registered loop on 127.0.0.1 until interrupted. Supervision is not affected.")
+			fmt.Fprintln(e.stdout, "Serve a read-only page about every registered loop on 127.0.0.1 until interrupted, on Windows, where looptender panel and Studio do not run yet. Supervision is not affected.")
 			fs.SetOutput(e.stdout)
 			fs.PrintDefaults()
 			return exitOK

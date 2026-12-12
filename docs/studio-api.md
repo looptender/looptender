@@ -1351,8 +1351,9 @@ private tailnet with WebAuthn passkeys ([Studio from your phone](studio-remote.m
 `looptender panel --loop NAME` on `studio/?loop=KEY`); the single-use
 opening page in between is what sets the session cookie, as the security
 review requires, and it is not a redirect from the panel root.
-`looptender panel --classic` lands on the classic panel page, and
-`--account` still opens the classic page, where account sign-in lives. The
+`looptender panel --account ID` lands on `studio/accounts`, and
+`looptender panel --classic` lands on the old panel page, which stays only for
+the jobs Studio does not do yet and is retired in S8. The
 `studio` to `studio/` redirect stays only for old links.
 `looptender panel --studio-dir DIR` still serves a directory of static files
 at the same path instead of the embedded Studio, for development and
