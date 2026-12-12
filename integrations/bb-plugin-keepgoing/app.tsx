@@ -19,8 +19,9 @@ import { heldSentence, isWait, isObserved, waitFor, resumeCommand, PhoneResumeLi
 import { SetupPanel } from "./setup-panel";
 import { SetupStyles } from "./setup-style";
 import { AttachPanel } from "./attach-panel";
-import { AttachBanner, RegisteredLoops, StaleConfigNotice, registeredChip } from "./attach-banner";
+import { RegisteredLoops, RegisteredNotice, StaleConfigNotice, registeredChip } from "./attach-banner";
 import type { AttachableLoop, Recognition } from "./attach-contract";
+import { blockingLoops } from "./attach-contract";
 import { TransferPanel } from "./transfer-panel";
 import { KeepGoingBanner, KeepGoingSwitch, turnOn } from "./new-thread-control";
 import { NewThreadOutcome, outcomeLabel, useOutcome } from "./new-thread-outcome";
@@ -214,7 +215,7 @@ function useAttachable(threadId: string, enabled: boolean, loopsKey = ""): { att
 }
 function registeredHere(d: { recognition?: Recognition; settled: boolean }): boolean {
   if (!d.settled) return true;
-  return !!d.recognition && (d.recognition.recognized.length > 0 || !d.recognition.complete);
+  return blockingLoops(d.recognition).length > 0;
 }
 
 type Surface = "banner" | "card";
@@ -635,7 +636,7 @@ function CardRow({ threadId }: { threadId: string }) {
     <SetupStyles />
     <FocusStyle />
     {warnings.length > 0 && <StaleConfigNotice warnings={warnings} />}
-    <RegisteredLoops threadId={threadId} recognition={discovered.settled ? discovered.recognition : undefined} attachable={attachableLoop} call={callAttach} recheck={discovered.recheck} onAttached={() => { attachableCache.delete(threadId); refresh(); }} />
+    <RegisteredLoops threadId={threadId} recognition={discovered.settled ? discovered.recognition : undefined} attachable={attachableLoop} call={callAttach} onAttached={() => { attachableCache.delete(threadId); refresh(); }} />
   </div>;
   if (quiet) return <div>
     <SetupStyles />
@@ -663,7 +664,7 @@ function CardRow({ threadId }: { threadId: string }) {
     {failed && <StatusWarning refresh={refresh} />}
     {warnings.length > 0 && <StaleConfigNotice warnings={warnings} />}
     {loaded && !failed && <NewThreadOutcome threadId={threadId} outcome={outcome} controlState={loop?.controlState} supervising={loop?.supervising} start={start} control={control} onChanged={refresh} showLabel={false} />}
-    {loaded && !failed && !loops.length && attachableLoop && <AttachBanner threadId={threadId} loop={attachableLoop} call={callAttach} onAttached={() => { attachableCache.delete(threadId); refresh(); }} />}
+    {loaded && !failed && !loops.length && <RegisteredNotice threadId={threadId} recognition={discovered.settled ? discovered.recognition : undefined} attachable={attachableLoop} call={callAttach} recheck={discovered.recheck} onAttached={() => { attachableCache.delete(threadId); refresh(); }} />}
     {!loaded ? <ContextRow icon="Repeat" label="looptender: checking status" /> : !loops.length ? <ContextRow icon="Repeat" label="looptender" action={!failed && <button type="button" className="kgs-chip" {...kg} style={buttonStyle} onClick={() => setOpen(!open)} aria-expanded={open}>Add to Looptender</button>} /> : loops.map(l => <CardLoop key={loopKey(l)} loop={l} name={referenceName(l, loops, references)} threadId={threadId} starting={!!starting?.has(loopKey(l))} refresh={refresh} failed={failed} created={l === loop ? created : null} showName={loops.length > 1} />)}
     {!failed && loops.some(l => l.managedId) && <button type="button" className="kgs-chip" {...kg} style={buttonStyle} onClick={() => setOpen(!open)} aria-expanded={open}>{loops.length > 1 ? "Thread setup" : "Setup"}</button>}
     {open && <div hidden={failed}><ThreadSetup key={threadId} threadId={threadId} onChanged={refresh} onClose={() => setOpen(false)} hideStart={created === READY_NOT_STARTED} /></div>}
@@ -789,7 +790,7 @@ function BannerDetails({ threadId, isExpanded, onToggle }: { threadId: string; i
     <FocusStyle />
     <SetupStyles />
     {warnings.length > 0 && <StaleConfigNotice warnings={warnings} />}
-    <RegisteredLoops threadId={threadId} recognition={discovered.settled ? discovered.recognition : undefined} attachable={attachableLoop} call={callAttach} recheck={discovered.recheck} onAttached={() => { attachableCache.delete(threadId); refresh(); }} />
+    <RegisteredLoops threadId={threadId} recognition={discovered.settled ? discovered.recognition : undefined} attachable={attachableLoop} call={callAttach} onAttached={() => { attachableCache.delete(threadId); refresh(); }} />
   </div>;
   const childNoLoop = loaded && !failed && !loops.length && lineage.child;
   if (loaded && !failed && !loops.length && !openContinue && !otherHandoffActive && (lineage.pending || takeOver.pending)) return null;
@@ -812,7 +813,7 @@ function BannerDetails({ threadId, isExpanded, onToggle }: { threadId: string; i
     {failed && <StatusWarning refresh={refresh} />}
     {warnings.length > 0 && <StaleConfigNotice warnings={warnings} />}
     {loaded && !failed && <NewThreadOutcome threadId={threadId} outcome={outcome} controlState={loop?.controlState} supervising={loop?.supervising} start={start} control={control} onChanged={refresh} showLabel={false} />}
-    {loaded && !failed && !loops.length && attachableLoop && <AttachBanner threadId={threadId} loop={attachableLoop} call={callAttach} onAttached={() => { attachableCache.delete(threadId); refresh(); }} />}
+    {loaded && !failed && !loops.length && <RegisteredNotice threadId={threadId} recognition={discovered.settled ? discovered.recognition : undefined} attachable={attachableLoop} call={callAttach} recheck={discovered.recheck} onAttached={() => { attachableCache.delete(threadId); refresh(); }} />}
     {loops.map(l => {
       const name = referenceName(l, loops, references);
       const isStarting = !!starting?.has(loopKey(l));

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createFakePluginHost, makeHostResponse, makeMessageDispatchHookContext, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
+import { createFakePluginHost, makeHostResponse, makePluginAgentConfigurationContext, makeMessageDispatchHookContext, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
 import plugin from "./server.ts";
 import { hostContract } from "./host-contract.ts";
 import { setupResult } from "./setup-contract.ts";
@@ -13,7 +13,7 @@ import { writeStandIn } from "./stand-in.ts";
 
 const TASK = "Fictional private task. Done when the example passes.";
 
-async function world(options: { mode?: "manual" | "automatic"; storedMode?: unknown; program?: "present" | "missing"; hook?: "absent" | "refused"; setups?: number; cli?: string; agentAdd?: boolean; registered?: { recognized: { registryId: string; loop: string; controlState?: string; attachable: boolean; reason?: "several" | "fallbacks" | "owner" | "transfer" | "location" | "provider" | "unverified" }[]; complete: boolean } } = {}) {
+async function world(options: { mode?: "manual" | "automatic"; storedMode?: unknown; program?: "present" | "missing"; hook?: "absent" | "refused"; setups?: number; cli?: string; agentAdd?: boolean; registered?: { recognized: { registryId: string; loop: string; controlState?: string; attachable: boolean; reason?: "several" | "fallbacks" | "owner" | "transfer" | "location" | "provider" | "unverified" }[]; complete: boolean; undetermined?: number } } = {}) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), "keepgoing-new-thread-")));
   const program = join(dir, "keepgoing-stand-in");
   await writeStandIn(program, "#!/bin/sh\n[ \"$1\" = version ] && exit 0\nexit 9\n");
@@ -28,7 +28,7 @@ async function world(options: { mode?: "manual" | "automatic"; storedMode?: unkn
   const hostCalls: { method: string; input: unknown }[] = [];
   const flags = { failStart: false, dropLimits: false };
   const { bb, harness } = createFakePluginHost({
-    pluginId: "keepgoing", settings: { keepgoingPath: options.program === "missing" ? join(dir, "absent") : program, configs: "", ...(options.mode ? { newThreadStart: options.mode } : {}), ...(options.agentAdd ? { agentAdd: true } : {}) },
+    pluginId: "keepgoing", agentSkillIds: ["keepgoing"], settings: { keepgoingPath: options.program === "missing" ? join(dir, "absent") : program, configs: "", ...(options.mode ? { newThreadStart: options.mode } : {}), ...(options.agentAdd ? { agentAdd: true } : {}) },
     sdk: { threads: { get: async () => thread, update: async () => thread }, environments: { get: async () => environment }, hosts: { get: async () => host }, threadSections: { list: async () => [], create: async ({ name }: { name: string }) => ({ id: "sec_looptender_example", name, createdAt: 1, updatedAt: 1 }) } },
     experimental_callHostRpc: async ({ method, input, hostId }) => {
       assert.equal(hostId, host.id);
@@ -348,17 +348,38 @@ test("the New thread switch creates nothing for a thread a registered loop alrea
   } finally { await w.done(); }
 });
 
-test("Add to Looptender's preview is refused for a thread a registered loop already names, and when the registry cannot be read", async () => {
-  for (const registered of [registeredHere, { recognized: [], complete: false }]) {
-    const w = await world({ registered });
-    try {
-      w.environment.status = "ready";
-      const preview = setupResult.parse(await w.harness.behavior.callRpc("setup", { action: "preview", threadId: "thr_new", name: "example-second", task: "Fictional task for a second loop." }));
-      assert.equal(preview.ok, false);
-      assert.match(preview.message, registered.complete ? /already registered for this thread.*Nothing was created/ : /could not read every registered loop.*Nothing was created/);
-      assert.deepEqual(w.hostCalls.filter(c => c.method === "init"), []);
-    } finally { await w.done(); }
-  }
+test("Add to Looptender's preview is refused for a thread a registered loop already names", async () => {
+  const w = await world({ registered: registeredHere });
+  try {
+    w.environment.status = "ready";
+    const preview = setupResult.parse(await w.harness.behavior.callRpc("setup", { action: "preview", threadId: "thr_new", name: "example-second", task: "Fictional task for a second loop." }));
+    assert.equal(preview.ok, false);
+    assert.match(preview.message, /already registered for this thread.*Nothing was created/);
+    assert.deepEqual(w.hostCalls.filter(c => c.method === "init"), []);
+  } finally { await w.done(); }
+});
+
+test("reviewer's chain: a lost create left a registry entry whose loop is gone; an unrelated thread can still be set up, from the card and from chat", async () => {
+  const gone = { recognized: [], complete: false, undetermined: 1 };
+  const w = await world({ registered: gone, agentAdd: true });
+  try {
+    w.environment.status = "ready"; w.thread.status = "idle";
+    const preview = setupResult.parse(await w.harness.behavior.callRpc("setup", { action: "preview", threadId: "thr_new", name: "example-unrelated", task: "Fictional task for an unrelated thread." }));
+    assert.equal(preview.ok, true, "one unreadable entry never blocks setup device-wide");
+    const discovered = await w.harness.behavior.callRpc("discoverAttachable", { threadId: "thr_new" }) as { recognition: { undetermined?: number } };
+    assert.equal(discovered.recognition.undetermined, 1);
+    const added = await w.harness.behavior.callAgentTool("looptender_add_this_thread", {}, { threadId: "thr_new", projectId: "proj_example" });
+    assert.match(toolText(added), /^Added this thread to Looptender.*1 registered loop on this device could not be read.*looptender registry remove --id <id>/);
+  } finally { await w.done(); }
+});
+
+test("a stopped registered loop does not make the thread supervised: setup stays available and core's own check decides", async () => {
+  const w = await world({ registered: { recognized: [{ ...registeredHere.recognized[0]!, controlState: "stop requested" }], complete: true } });
+  try {
+    w.environment.status = "ready";
+    const preview = setupResult.parse(await w.harness.behavior.callRpc("setup", { action: "preview", threadId: "thr_new", name: "example-after-stop", task: "Fictional task after a stop." }));
+    assert.equal(preview.ok, true);
+  } finally { await w.done(); }
 });
 
 const toolText = (r: unknown) => (r as { content: { text: string }[] }).content.map(c => c.text).join("");
@@ -386,7 +407,24 @@ test("with the setting off, an agent's request changes nothing", async () => {
   try {
     w.environment.status = "ready";
     const r = await w.harness.behavior.callAgentTool("looptender_add_this_thread", {}, { threadId: "thr_new", projectId: "proj_example" });
-    assert.match(toolText(r), /^Nothing was changed: a person has not let agents add their own thread/);
+    assert.match(toolText(r), /^Nothing was changed: adding a thread from chat is turned off on this device/);
+    assert.doesNotMatch(toolText(r), /Let a thread's agent/);
     assert.deepEqual(w.hostCalls, []);
+    const context = makePluginAgentConfigurationContext({ thread: { id: "thr_new" }, project: { id: "proj_example" }, environment: { id: "env_example" }, host: { id: "host_example" } });
+    const off = await w.harness.behavior.resolveAgentConfiguration(context);
+    assert.deepEqual(off.tools.map(t => t.name), [], "with the setting off the tool and its instructions are not loaded into sessions");
+    await w.harness.behavior.setSettings({ agentAdd: true });
+    const on = await w.harness.behavior.resolveAgentConfiguration(context);
+    assert.deepEqual(on.tools.map(t => t.name), ["looptender_add_this_thread"]);
+  } finally { await w.done(); }
+});
+
+test("when the thread's environment is not ready the card is told that, not that the registry was unreadable", async () => {
+  const w = await world();
+  try {
+    w.environment.status = "provisioning";
+    const discovered = await w.harness.behavior.callRpc("discoverAttachable", { threadId: "thr_new" }) as { recognition: { unchecked?: string; undetermined?: number } };
+    assert.equal(discovered.recognition.unchecked, "environment");
+    assert.equal(discovered.recognition.undetermined, undefined);
   } finally { await w.done(); }
 });

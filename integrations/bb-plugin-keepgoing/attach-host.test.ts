@@ -179,7 +179,26 @@ test("recognition names every registered loop whose target is this thread, with 
 
     f.setClient({ schemaVersion: 1, registrationId: f.entry.id, outcome: "unavailable", issues: ["config missing"] });
     r = await recognize();
-    assert.deepEqual(r.recognition, { recognized: [], complete: false, unreadable: [f.entry.loop] });
+    assert.deepEqual(r.recognition?.recognized.map(l => l.loop), [f.entry.loop], "an entry the client cannot read is still recognised from the threads its status names");
+    assert.equal(r.recognition?.complete, true);
+
+    const owner = f.status.primaryAgent.bbThread;
+    f.status.primaryAgent.bbThread = "thr_unrelated_example"; f.status.targetAgent.bbThread = "thr_unrelated_example"; f.status.control.ownership.threadId = "thr_unrelated_example";
+    f.status.control.pendingTransfer = { version: 1, id: "move-example", from: "thr_unrelated_example", to: "thr_other_example" };
+    r = await recognize();
+    assert.deepEqual(r.recognition, { recognized: [], complete: true }, "an unreadable entry that names only other threads, even mid-transfer, does not touch this thread");
+    f.status.control.pendingTransfer.to = f.target.threadId;
+    r = await recognize();
+    assert.deepEqual(r.recognition?.recognized.map(l => l.loop), [f.entry.loop], "a transfer into this thread is recognised");
+    delete f.status.control.pendingTransfer;
+    f.status.primaryAgent.bbThread = owner; f.status.targetAgent.bbThread = owner; f.status.control.ownership.threadId = f.target.threadId;
+
+    const saved = structuredClone(f.status);
+    for (const k of Object.keys(f.status)) delete f.status[k];
+    r = await recognize();
+    assert.deepEqual(r.recognition, { recognized: [], complete: false, undetermined: 1 });
+    assert.equal(JSON.stringify(r).includes(f.entry.loop), false, "an undetermined entry is a count, never a name");
+    Object.assign(f.status, saved);
 
     f.setRegistry({ schemaVersion: 2 });
     r = await recognize();

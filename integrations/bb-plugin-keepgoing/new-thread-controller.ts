@@ -88,7 +88,7 @@ export function createNewThreadController(d: NewThreadDependencies) {
       job.task = "";
       if (created.refused) { fail(job, created.message); return; }
       if (!created.ok || !created.record) {
-        fail(job, `${created.message || "Setup could not be confirmed."} A switched-off setup named ${attempted.loop} may exist on this thread's host and was not started. Check it there with looptender status -c (installed as keepgoing in releases up to v0.2.0) on the path below; to discard it, delete its directory.`, attempted);
+        fail(job, `${created.message || "Setup could not be confirmed."} A switched-off setup named ${attempted.loop} may exist on this thread's host and was not started. Check it there with looptender status -c (installed as keepgoing in releases up to v0.2.0) on the path below; to discard it, run looptender registry remove --id <id> for it (looptender registry list shows the id), then delete its directory.`, attempted);
         return;
       }
       const l = preview.plan.limits;
@@ -110,7 +110,7 @@ export function createNewThreadController(d: NewThreadDependencies) {
       }
     } catch {
       fail(job, attempted
-        ? `Setup could not complete. A switched-off setup named ${attempted.loop} may exist on this thread's host and was not started. Check it there with looptender status -c (installed as keepgoing in releases up to v0.2.0) on the path below; to discard it, delete its directory.`
+        ? `Setup could not complete. A switched-off setup named ${attempted.loop} may exist on this thread's host and was not started. Check it there with looptender status -c (installed as keepgoing in releases up to v0.2.0) on the path below; to discard it, run looptender registry remove --id <id> for it (looptender registry list shows the id), then delete its directory.`
         : "Setup could not complete. Nothing was created or started.", attempted);
     } finally { job.task = ""; d.changed(); }
   };

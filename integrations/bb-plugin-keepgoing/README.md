@@ -218,7 +218,7 @@ The lifecycle operation, registry publication and plugin persistence are separat
 
 ## Attach an existing loop (plugin v0.4.0)
 
-The CLI registry and the plugin's registrations are separate. A loop registered for a thread but absent from the plugin is still recognised (see [Registered loops are recognised](#registered-loops-are-recognised-unreleased)): the card shows it as supervised and offers **Attach existing loop**, or says why it cannot, never **Add to Looptender**. Attachment imports the reference; it never creates a loop, starts or resumes supervision, changes a login, or transfers ownership.
+The CLI registry and the plugin's registrations are separate. A loop registered for a thread but absent from the plugin is still recognised (see [Registered loops are recognised](#registered-loops-are-recognised-unreleased)): while it supervises, the card shows it and offers **Attach existing loop**, or says why it cannot, never **Add to Looptender**. Attachment imports the reference; it never creates a loop, starts or resumes supervision, changes a login, or transfers ownership.
 
 1. On the loop's current BB target, open **Add to Looptender** (or **Setup**). Under **Already have a loop for this thread?**, choose **Find registered loops**. This reads only the CLI registry on the thread's verified host; it does not search directories. For a loop missing from that registry, first use the explicit bound registry reconciliation procedure above on its host.
 2. Select the existing loop and choose **Preview attachment**. The preview verifies the registry/name/runtime binding, config digest, primary/current BB target, provider and recorded ownership. BB supplies the exact project, environment, host and working directory, checked again before saving. Review the configuration, current control state, daemon response and check evidence. Registry presence and a responsive daemon do not establish operational supervision.
@@ -241,11 +241,13 @@ A thread's card, the banner, the New thread switch and **Add to Looptender** tre
 
 - One attachable loop: the card offers **Attach existing loop**.
 - A loop that cannot be attached here (fallbacks or a route list, another owner, a pending transfer, files inside the project, another provider, several loops for one thread): the card says the thread is supervised by that loop and why it is not attached.
-- A registered loop that cannot be read: the card says so, offers **Check again**, and offers no new setup.
-- In each case **Add to Looptender** is not offered, and a setup request for that thread (from the card, the New thread switch, the agent tool, or a shell) is refused before anything is written. A move into such a thread is refused too.
+- While such a loop supervises, **Add to Looptender** is not offered, and a setup request for that thread (from the card, the New thread switch, the agent tool, or a shell) is refused before anything is written. A move into such a thread is refused too.
+- A loop that is disabled, stopped (stop requested) or superseded does not supervise. The card shows it with its state, offers **Attach existing loop** if it can be attached, and keeps **Add to Looptender**; looptender's own second-loop check decides whether a new loop may start.
+- An entry whose offline `client status` cannot be read is checked against the threads its `status` names: the loop's primary and current BB target, its recorded owner, its bound target, and both ends of a pending transfer. It counts for this thread only if one of those is this thread. An entry neither command can read is a count, never a name: the card says "1 registered loop on this device could not be read" with the commands to inspect or remove it (`looptender registry list`, `looptender client status --id <id>`, `looptender registry remove --id <id>`) and keeps **Add to Looptender**. One unreadable entry never blocks setup on other threads; looptender's own second-loop check still runs when the new loop starts.
+- When the thread itself cannot be checked (not a Git repository, host not connected, environment not ready), the card says which and does not claim the registry was unreadable.
 - If the card's lookup itself fails, **Add to Looptender** stays; the same check runs again on the server before anything is created.
 - `bb looptender status` lists such loops as rows with `reference=registry`.
-- What a thread's card learns: for loops whose current target is that thread only, their name, display name, control state and the reason they cannot be attached. Nothing about other threads' loops, and no paths.
+- What a thread's card, a refusal and the agent tool's reply show: the name, display name, control state and attach reason only for loops whose threads include this one. Loops of other threads or projects are never named there, only counted when unreadable, and no paths are shown.
 
 `looptender init` for an existing BB thread now registers the loop it writes (switched off), so a loop is recognised before it is first started; `start` and `enable` already registered it. A transfer or a handoff into a new BB thread changes the loop's target, so the destination thread recognises it and the source no longer does.
 
@@ -254,10 +256,12 @@ A thread's card, the banner, the New thread switch and **Add to Looptender** tre
 An agent in a BB thread has a `looptender_add_this_thread` tool. When the person asks it to "add Looptender", one call sets up a loop for that thread, saves it as a plugin setup so the card shows it, starts supervision, and reads status back to confirm the daemon answers and control is enabled. It uses the same setup path as **Add to Looptender**, with the defaults of the New thread switch: a name from the project folder, the task "continue the work in this conversation" plus an optional one-line note, the thread's own provider and model, at most 40 automatic messages and a 24-hour no-progress timeout.
 
 - It acts only on the thread it runs in; BB supplies that thread, and the tool takes none.
-- If the thread already has a loop it reports it, and attaches a registered one where it can. It never makes a second loop, never resumes, renews or clears a hold, and never changes routes or accounts.
+- If the thread already has a loop it reports it and points the person to **Attach existing loop** on the card; it never attaches one itself. It never makes a second loop, never resumes, renews or clears a hold, and never changes routes or accounts.
+- Starting goes through the same path as the card's start, which may install that loop's user service (launchd or systemd) so it survives a restart.
 - An uncertain create, start or check afterwards is reported as incomplete with the `looptender status -c` command to check it, and is not retried.
 - It refuses a lane (its parent's loop covers it) and an archived thread.
-- It is off by default. A person turns it on with the plugin setting **Let a thread's agent add its own thread**. This gate applies to the tool only: as [Who can call the plugin's setup](#who-can-call-the-plugins-setup) says, the `setup` RPC itself is reachable from a shell.
+- It is off by default. While the setting **Let a thread's agent add its own thread** is off, new agent sessions are not given the tool or its instructions, and a call that still arrives is refused without naming the setting.
+- The setting is a person's stated preference that the tool honours, not a boundary. An agent that can run `bb plugin config` could turn it on, and the tool cannot tell whether a person asked. The tool's instructions tell the agent not to change the plugin's settings and to call it only when asked. As [Who can call the plugin's setup](#who-can-call-the-plugins-setup) says, the `setup` RPC itself is reachable from a shell either way.
 
 Fixture-tested with a stand-in BB and host; not live-verified.
 

@@ -19,15 +19,16 @@ Loops listed in the plugin's "Loop configs" setting and UI-created setups and ex
 
 ## When the person says "add Looptender"
 
-When the person asks you, in this thread, to add it to Looptender ("add Looptender", "put this under Looptender"), call the `looptender_add_this_thread` tool once. It is the one step: it sets up a loop for this thread only (named after the project, task = continue the work in this conversation plus any one-line note the person gave, this thread's own provider and model, a send cap of 40 and a 24-hour no-progress timeout), shows it on this thread's card, starts supervision and confirms the daemon answers and control is enabled. If this thread already has a loop it reports it and attaches it where it can; it never makes a second one. Report its result in your own words.
+When the person asks you, in this thread, to add it to Looptender ("add Looptender", "put this under Looptender"), call the `looptender_add_this_thread` tool once. It is the one step: it sets up a loop for this thread only (named after the project, task = continue the work in this conversation plus any one-line note the person gave, this thread's own provider and model, a send cap of 40 and a 24-hour no-progress timeout), shows it on this thread's card, starts supervision and confirms the daemon answers and control is enabled. If this thread already has a loop it reports it and points the person to Attach on the card; it never attaches one or makes a second one. Report its result in your own words.
 
-- Do not run `looptender init`, `looptender start` or `bb plugin config keepgoing set configs` yourself for this; those were the manual steps the tool replaces.
+- Do not run `looptender init` or `looptender start` yourself for this, and never change this plugin's settings with `bb plugin config`.
 - Do not call it unless the person asked in this conversation, and never for another thread (it takes no thread).
 - On an incomplete result, do not call it again: tell the person the command it gave. On a refusal, tell the person why.
-- It is off until a person turns on the plugin setting "Let a thread's agent add its own thread". When off it changes nothing and says so; the person can use Add to Looptender on the card instead.
+- If the tool is not available, or it says adding from chat is turned off, tell the person they can use Add to Looptender on the thread's card. Do not try to turn it on.
+- Starting may install the loop's user service, as the card's start does.
 - It never resumes, renews sends, clears a hold, or changes routes or accounts.
 
-A loop registered for this thread from the CLI (`looptender init` or `start`) shows on the card as supervised even when it is not in the plugin's settings, and the card then offers Attach or says why it cannot, never Add to Looptender.
+A loop registered for this thread from the CLI (`looptender init` or `start`) shows on the card even when it is not in the plugin's settings. While it supervises, the card offers Attach or says why it cannot, never Add to Looptender; a disabled, stopped or superseded one leaves Add available.
 
 The context banner/card offers "Add to Looptender": enter a task, preview the resolved target/limits, create a disabled private setup, review doctor diagnostics, then explicitly start background supervision. This uses shared keepgoing commands on the thread's recorded host; it never creates or transfers a thread. It requires a keepgoing build with structured init and stdin task support. No separate loop skill is required. The explicit **Record a goal for this task** choice requires a post-v0.1.4 CLI with `init --with-goal`; task-only setup remains available by deselecting it. Previews bind this choice and never silently omit a requested goal. Goal setup saves one private snapshot, records a goal using the loop name as its initial title, and shares current goal references in later prompts. The agent must have permission to read the snapshot; setup does not grant access.
 

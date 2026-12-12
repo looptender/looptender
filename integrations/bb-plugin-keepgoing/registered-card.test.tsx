@@ -14,7 +14,9 @@ const app = await loadPluginApp(() => import("./app.tsx"));
 const coordinator = { registryId: "loop_0123456789abcdef0123456789abcdef", loop: "example-coordinator", displayName: "Example coordinator", controlState: "enabled" };
 const unattachable: Recognition = { recognized: [{ ...coordinator, attachable: false, reason: "fallbacks" }], complete: true };
 const attachable: Recognition = { recognized: [{ ...coordinator, attachable: true }], complete: true };
-const unreadable: Recognition = { recognized: [], complete: false, unreadable: ["example-gone"] };
+const unreadable: Recognition = { recognized: [], complete: false, undetermined: 1 };
+const stopped: Recognition = { recognized: [{ ...coordinator, controlState: "stop requested", attachable: false, reason: "owner" }], complete: true };
+const stoppedAttachable: Recognition = { recognized: [{ ...coordinator, controlState: "disabled", attachable: true }], complete: true };
 const none: Recognition = { recognized: [], complete: true };
 
 let n = 0;
@@ -49,13 +51,13 @@ test("an attachable registered loop offers Attach and nothing that sets up a new
   } finally { ui.lifecycle.unmount(); cleanup(); }
 });
 
-test("registered loops that cannot be read hide the new setup and offer to check again", async () => {
+test("a registered loop that cannot be read is a count with the repair command; Add stays and no loop name is shown", async () => {
   let calls = 0;
   const ui = card(unreadable, { discoverAttachable: () => { calls++; return { recognition: unreadable }; } });
   try {
-    await ui.findByText("looptender could not read every registered loop");
-    assert.ok(ui.getByText(/Could not read: example-gone/));
-    assert.equal(ui.queryByRole("button", { name: "Add to Looptender" }), null);
+    await ui.findByText(/1 registered loop on this device could not be read.*looptender registry remove --id <id>/);
+    assert.ok(ui.getByRole("button", { name: "Add to Looptender" }));
+    assert.equal(ui.queryByText(/supervised/), null);
     const before = calls;
     fireEvent.click(ui.getByRole("button", { name: "Check again" }));
     await waitFor(() => assert.ok(calls > before));
@@ -94,5 +96,31 @@ test("a lane named by a registered loop shows it rather than the quiet set-up-an
   try {
     await ui.findByText("This thread is supervised by a registered loop");
     assert.equal(ui.queryByText(/Set up a loop for this thread anyway/), null);
+  } finally { ui.lifecycle.unmount(); cleanup(); }
+});
+
+test("a stopped or disabled registered loop never makes the card say supervised; Add stays, and Attach when it can attach", async () => {
+  const ui = card(stopped);
+  try {
+    await ui.findByText(/It is not supervising this thread/);
+    assert.ok(ui.getByRole("button", { name: "Add to Looptender" }));
+    assert.equal(ui.queryByText("This thread is supervised by a registered loop"), null);
+  } finally { ui.lifecycle.unmount(); cleanup(); }
+  const attach = card(stoppedAttachable);
+  try {
+    await attach.findByRole("button", { name: "Attach existing loop" });
+    assert.ok(attach.getByRole("button", { name: "Add to Looptender" }));
+  } finally { attach.lifecycle.unmount(); cleanup(); }
+  const chip = banner(stopped, "summary");
+  try {
+    await chip.findByRole("button", { name: "Add to Looptender" });
+  } finally { chip.lifecycle.unmount(); cleanup(); }
+});
+
+test("a thread whose host is not connected says so and does not claim the registry was unreadable", async () => {
+  const ui = card({ recognized: [], complete: false, unchecked: "host" });
+  try {
+    await ui.findByText(/Registered loops were not checked: this thread's host is not connected/);
+    assert.equal(ui.queryByText(/could not be read/), null);
   } finally { ui.lifecycle.unmount(); cleanup(); }
 });

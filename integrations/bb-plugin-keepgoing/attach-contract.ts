@@ -49,8 +49,27 @@ export type RecognizedLoop = z.infer<typeof recognizedLoopSchema>;
 export const recognitionSchema = z.object({
   recognized: z.array(recognizedLoopSchema).max(16),
   complete: z.boolean(),
-  unreadable: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/)).max(16).optional(),
+  undetermined: z.number().int().min(0).max(1024).optional(),
+  unchecked: z.enum(["not_git", "host", "environment", "thread"]).optional(),
 });
+const notSupervising = new Set(["disabled", "stop requested", "stopped", "superseded"]);
+export function supervises(l: RecognizedLoop): boolean {
+  return !l.controlState || !notSupervising.has(l.controlState);
+}
+export function blockingLoops(r: Recognition | undefined): RecognizedLoop[] {
+  return (r?.recognized ?? []).filter(supervises);
+}
+export function uncheckedText(u: Recognition["unchecked"]): string {
+  switch (u) {
+    case "not_git": return "this thread's workspace is not a Git repository";
+    case "host": return "this thread's host is not connected";
+    case "environment": return "this thread's environment is not ready";
+    default: return "this thread could not be confirmed";
+  }
+}
+export function undeterminedText(n: number): string {
+  return `${n} registered loop${n === 1 ? "" : "s"} on this device could not be read, so ${n === 1 ? "it" : "they"} might name this thread. looptender registry list shows the registrations; looptender client status --id <id> says why one cannot be read; looptender registry remove --id <id> removes one whose loop is gone.`;
+}
 export type Recognition = z.infer<typeof recognitionSchema>;
 export function notAttachableText(reason: RecognizedLoop["reason"]): string {
   switch (reason) {

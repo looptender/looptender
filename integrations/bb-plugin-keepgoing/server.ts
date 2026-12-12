@@ -19,7 +19,7 @@ import { predecessorSchema } from "./predecessor.ts";
 import { createSetupController, MAX_SETUPS, SetupPolicyError } from "./setup-controller.ts";
 import { createNewThreadController } from "./new-thread-controller.ts";
 import { newThreadInput, newThreadResult, startModeSchema, type Bounds } from "./new-thread-contract.ts";
-import { attachInput, attachResult, attachableLoopSchema, recognitionSchema, notAttachableText, type Recognition } from "./attach-contract.ts";
+import { attachInput, attachResult, attachableLoopSchema, recognitionSchema, notAttachableText, blockingLoops, type Recognition } from "./attach-contract.ts";
 import { createAttachController } from "./attach-controller.ts";
 import { handoffWorkflowInput, handoffWorkflowResult } from "./handoff-workflow-contract.ts";
 import { CHILD_LIST_LIMIT, createHandoffWorkflowController } from "./handoff-workflow-controller.ts";
@@ -305,7 +305,7 @@ export default async function plugin(bb: BbPluginApi) {
     agentAdd: {
       type: "boolean",
       label: "Let a thread's agent add its own thread",
-      description: "When on, an agent you ask to \"add Looptender\" can set up a loop for the thread it runs in, show it on that thread's card and start it, in one step, with this plugin's send cap and no-progress timeout and the thread's own provider and model. It never touches another thread, never resumes, renews or changes routes, and reports an existing loop instead of making a second one. When off, only a person sets up a loop, from the card.",
+      description: "When on, new agent sessions get a tool that, when you ask a thread's agent to \"add Looptender\", sets up a loop for that thread only, shows it on its card and starts it, in one step, with this plugin's send cap and no-progress timeout and the thread's own provider and model. Starting may install the loop's user service, as Add to Looptender does. It never attaches an existing loop, touches another thread, resumes, renews or changes routes. This is your stated preference, which the tool honours; it is not a lock: an agent able to run bb plugin config could turn it on.",
       default: false,
     },
     looptenderSection: {
@@ -335,6 +335,9 @@ export default async function plugin(bb: BbPluginApi) {
   };
   const intents = async () => z.array(moveIntentSchema).max(32).parse(await bb.storage.kv.get("moves.v1") ?? []);
   const host = bb.hosts.experimental_client({ contract: hostContract });
+  let agentAddOn = false;
+  void settings.get().then(v => { agentAddOn = v.agentAdd === true; }, () => {});
+  settings.onChange(next => { agentAddOn = next.agentAdd === true; });
   let agentAddCall: ((ctx: { threadId: string; projectId: string }, params: z.infer<typeof agentAddParams>) => Promise<{ outcome: string; text: string }>) | undefined;
   bb.agents.registerTool({
     name: AGENT_ADD_TOOL,
@@ -350,7 +353,7 @@ export default async function plugin(bb: BbPluginApi) {
   });
   const continuity = registerContinuity(bb, (input, options) => host.call("continuityCheckV2", input, options),
     listener => host.experimental_onWorkerExit(({ hostId }) => listener(hostId)), undefined,
-    (request, options) => host.call("continuityAttemptStatus", request, options), [AGENT_ADD_TOOL]);
+    (request, options) => host.call("continuityAttemptStatus", request, options), () => agentAddOn ? [AGENT_ADD_TOOL] : []);
   const records = async () => z.array(recordSchema).max(32).parse(await bb.storage.kv.get("setups.v1") ?? []);
   const hostCommand = (bin: string, record: z.infer<typeof recordSchema>, operation: "status" | "doctor" | "start" | "startChecks" | "pause" | "resume" | "stop", json?: true, readSignal?: AbortSignal) =>
     host.call("command", { bin, record, operation, ...(json ? { json } : {}) }, { hostId: record.hostId, signal: readSignal ?? AbortSignal.timeout(30_000) });
@@ -515,12 +518,22 @@ export default async function plugin(bb: BbPluginApi) {
     bb.realtime.publish(CHANGED, { at: Date.now() });
   };
 
-  const unknownRecognition: Recognition = { recognized: [], complete: false };
+  const uncheckedReason = (err: unknown): NonNullable<Recognition["unchecked"]> => {
+    if (err instanceof SetupProjectRequiredError) return "not_git";
+    const m = err instanceof Error ? err.message : "";
+    return m === "Host unavailable" ? "host" : m === "Environment unavailable" ? "environment" : "thread";
+  };
   const recognize = async (threadId: string, fresh = false): Promise<{ attachable?: z.infer<typeof attachableLoopSchema>; recognition: Recognition }> => {
+    const signal = AbortSignal.timeout(8_000);
+    let t: Awaited<ReturnType<typeof bb.sdk.threads.get>>;
+    let target: Awaited<ReturnType<typeof resolveTarget>>;
     try {
-      const signal = AbortSignal.timeout(8_000);
-      const t = await bb.sdk.threads.get({ threadId, signal });
-      const target = await resolveTarget(threadId, signal);
+      t = await bb.sdk.threads.get({ threadId, signal });
+      target = await resolveTarget(threadId, signal);
+    } catch (err) {
+      return { recognition: { recognized: [], complete: false, unchecked: uncheckedReason(err) } };
+    }
+    try {
       const { bin, paths: configuredPaths } = await configured();
       const savedSameHost = (await records()).filter(r => r.hostId === target.hostId).map(r => r.configPath);
       const excludeConfigPaths = [...new Set([...configuredPaths, ...savedSameHost])].slice(0, 128);
@@ -538,11 +551,11 @@ export default async function plugin(bb: BbPluginApi) {
         pending.catch(() => { if (attachScans.get(key) === entry) attachScans.delete(key); });
       }
       const res = await entry.pending;
-      const recognition = res.recognition ?? unknownRecognition;
+      const recognition = res.recognition ?? { recognized: [], complete: false };
       const moving = (await intents()).some(i => i.record.threadId === threadId || i.destination.threadId === threadId);
       return { ...(res.matched && t.parentThreadId === null && !moving ? { attachable: res.matched } : {}), recognition };
     } catch {
-      return { recognition: unknownRecognition };
+      return { recognition: { recognized: [], complete: false, unchecked: "host" } };
     }
   };
   const discoverAttachable = async (threadId: string) => (await recognize(threadId)).attachable;
@@ -553,9 +566,8 @@ export default async function plugin(bb: BbPluginApi) {
     if (listed.errors.length) return { state: "unverified" };
     await resolveTarget(threadId);
     const { recognition } = await recognize(threadId, true);
-    const first = recognition.recognized[0];
+    const first = blockingLoops(recognition)[0];
     if (first) return { state: "supervised", message: `Loop ${first.displayName ?? first.loop}${first.controlState ? ` (${first.controlState})` : ""} is already registered for this thread${first.attachable ? "; attach it from the thread's card instead" : `, but this panel cannot attach it: ${notAttachableText(first.reason)}`}. Nothing was created or started.` };
-    if (!recognition.complete) return { state: "unverified", message: `looptender could not read every registered loop${recognition.unreadable?.length ? ` (${recognition.unreadable.join(", ")})` : ""}, so it cannot rule out that this thread already has one. Nothing was created or started. Check them with looptender registry list and looptender client status --id <id>; remove a reference that is gone with looptender registry remove --id <id>.` };
     return { state: "none" };
   };
 
@@ -793,7 +805,7 @@ export default async function plugin(bb: BbPluginApi) {
       const result = await allLoops(threadId);
       if (result.errors.length || result.loops.some(l => l.managedId !== record.id)) throw new Error("Existing or unverified supervision");
       const { recognition } = await recognize(threadId, true);
-      if (!recognition.complete || recognition.recognized.length) throw new Error("Existing or unverified supervision");
+      if (blockingLoops(recognition).length) throw new Error("Existing or unverified supervision");
     },
     command: hostCommand,
     transfer: (intent, operation, recoveryId, via) => host.call("transfer", { bin: intent.bin, record: intent.record, destination: intent.destination, operation, ...(recoveryId ? { recoveryId } : {}), ...(via && operation !== "preview" ? { via } : {}) }, { hostId: intent.record.hostId, signal: AbortSignal.timeout(30_000) }),
@@ -881,7 +893,7 @@ export default async function plugin(bb: BbPluginApi) {
       const found = await allLoops(threadId);
       if (found.loops.length > 0) return true;
       attachScans.clear();
-      return (await recognize(threadId, true)).recognition.recognized.length > 0;
+      return blockingLoops((await recognize(threadId, true)).recognition).length > 0;
     },
     verifyPredecessor: async (threadId, predecessorThreadId, predecessorConfigPath) => {
       try {
@@ -999,12 +1011,6 @@ export default async function plugin(bb: BbPluginApi) {
       return { loops: r.loops.map(l => ({ loop: l.loop, ...(l.displayName ? { displayName: l.displayName } : {}), controlState: l.controlState })), errors: r.errors.length };
     },
     recognize: threadId => recognize(threadId, true),
-    attach: (threadId, registryId) => serialize(async () => {
-      const preview = await attachment.call({ action: "preview", threadId, registryId });
-      if (!preview.ok || !preview.ticket) return { ok: false, message: preview.message };
-      const attached = await attachment.call({ action: "attach", threadId, registryId, ticket: preview.ticket });
-      return { ok: attached.ok && attached.attached === true, message: attached.message };
-    }),
     project: async threadId => (await resolveTarget(threadId)).project,
     setup: (input, bounds) => setupCall(input, bounds),
     verify: async threadId => {

@@ -16,7 +16,6 @@ function stand(over: Partial<AgentAddDependencies> = {}) {
     thread: async id => { threadsAsked.add(id); return { projectId: "proj_example", parentThreadId: null, archived: false }; },
     listed: async id => { threadsAsked.add(id); return { loops: [], errors: 0 }; },
     recognize: async id => { threadsAsked.add(id); return { recognition: { recognized: [], complete: true } }; },
-    attach: async () => { calls.push("attach"); return { ok: true, message: "attached" }; },
     project: async () => plan.project,
     setup: async (input): Promise<SetupResult> => {
       calls.push(input.action); threadsAsked.add(input.threadId);
@@ -45,10 +44,14 @@ test("already enrolled: a listed loop is reported and nothing is created or star
   assert.equal(r.outcome, "already"); assert.deepEqual(s.calls, []);
 });
 
-test("already enrolled from the CLI: a registered, attachable loop is attached, never duplicated or started", async () => {
+test("already enrolled from the CLI: a registered loop is reported and the person is pointed to Attach; the tool never attaches, duplicates or starts", async () => {
   const s = stand({ recognize: async () => ({ attachable: { registryId: "loop_0123456789abcdef0123456789abcdef" }, recognition: { recognized: [{ registryId: "loop_0123456789abcdef0123456789abcdef", loop: "example-coordinator", controlState: "enabled", attachable: true }], complete: true } }) });
   const r = await s.add.call(ctx, {});
-  assert.equal(r.outcome, "attached"); assert.deepEqual(s.calls, ["attach"]);
+  assert.equal(r.outcome, "already"); assert.deepEqual(s.calls, []);
+  assert.match(r.text, /A person can attach it with Attach on the thread's card.*Nothing was created, attached, started or resumed/);
+  const stopped = stand({ recognize: async () => ({ recognition: { recognized: [{ registryId: "loop_0123456789abcdef0123456789abcdef", loop: "example-coordinator", controlState: "stop requested", attachable: false, reason: "owner" }], complete: true } }) });
+  const st = await stopped.add.call(ctx, {});
+  assert.equal(st.outcome, "already"); assert.deepEqual(stopped.calls, []); assert.match(st.text, /not supervising this thread now.*from the card/);
   const blocked = stand({ recognize: async () => ({ recognition: { recognized: [{ registryId: "loop_0123456789abcdef0123456789abcdef", loop: "example-coordinator", attachable: false, reason: "fallbacks" }], complete: true } }) });
   assert.equal((await blocked.add.call(ctx, {})).outcome, "already"); assert.deepEqual(blocked.calls, []);
 });
@@ -70,7 +73,7 @@ test("partial failure: an uncertain create or start is reported with the one com
   } });
   const r = await timedOut.add.call(ctx, {});
   assert.equal(r.outcome, "incomplete");
-  assert.match(r.text, /not tried again.*looptender status -c "\/private\/example-app-ab12\/looptender\.yaml".*delete the directory.*Nothing was started/);
+  assert.match(r.text, /not tried again.*looptender status -c "\/private\/example-app-ab12\/looptender\.yaml".*registry remove --id <id>.*then delete the directory.*Nothing was started/);
 
   let starts = 0;
   const unconfirmed = stand({ setup: async (input): Promise<SetupResult> => {
@@ -99,7 +102,8 @@ test("a thread in another project, a lane, an archived thread and the setting of
   const archived = stand({ thread: async () => ({ projectId: "proj_example", parentThreadId: null, archived: true }) });
   assert.equal((await archived.add.call(ctx, {})).outcome, "refused");
   const off = stand({ allowed: async () => false });
-  assert.match((await off.add.call(ctx, {})).text, /a person has not let agents/); assert.deepEqual(off.calls, []);
+  const offText = (await off.add.call(ctx, {})).text;
+  assert.match(offText, /turned off on this device.*Add to Looptender on this thread's card/); assert.doesNotMatch(offText, /Let a thread's agent|setting/); assert.deepEqual(off.calls, []);
 });
 
 test("only the calling thread is ever read or set up, and the tool takes no thread", async () => {
@@ -109,10 +113,11 @@ test("only the calling thread is ever read or set up, and the tool takes no thre
   assert.equal(agentAddParams.safeParse({ threadId: "thr_other" }).success, false);
 });
 
-test("unreadable registry or plugin references refuse instead of risking a second loop", async () => {
-  const reg = stand({ recognize: async () => ({ recognition: { recognized: [], complete: false, unreadable: ["example-gone"] } }) });
+test("an unreadable registry entry elsewhere does not block this thread and is reported as a count only; unreadable plugin references still refuse", async () => {
+  const reg = stand({ recognize: async () => ({ recognition: { recognized: [], complete: false, undetermined: 1 } }) });
   const r = await reg.add.call(ctx, {});
-  assert.equal(r.outcome, "refused"); assert.match(r.text, /example-gone/); assert.deepEqual(reg.calls, []);
+  assert.equal(r.outcome, "added"); assert.deepEqual(reg.calls, ["preview", "create", "start"]);
+  assert.match(r.text, /1 registered loop on this device could not be read.*looptender registry remove --id <id>/);
   const listed = stand({ listed: async () => ({ loops: [], errors: 1 }) });
   assert.equal((await listed.add.call(ctx, {})).outcome, "refused"); assert.deepEqual(listed.calls, []);
 });
