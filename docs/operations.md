@@ -964,6 +964,8 @@ The configuration (`keepgoing.yaml`, `fallbacks.yaml`, the prompt file) lives ou
 
 From v0.4.0, a daemon started from an install's `current` link moves to the new build after its next check, as the same process, and refuses to move back to v0.4.0 (`the installed build is older than this loop's state format`). Holds with their notes, goal revisions, completion records and send counts are kept, and nothing is sent because of the upgrade. That was run once on macOS arm64 with the published v0.4.0 archive and stand-in agents; see [release verification](release-verification.md#v050-candidate-upgrade-from-v040-and-rollback).
 
+**A panel left running from v0.4.0 refuses Studio.** Run `looptender panel stop` before upgrading from v0.4.0. v0.4.0's panel accepts only an empty page key, a loop key or an account key, and `looptender panel` from v0.5.0 on reuses a running panel without checking its build, then asks it for Studio. Until the old panel is stopped, or stops itself when idle, `looptender panel` and the menu's **Open Studio** fail with `panel: not a panel page key`. Stopping the panel does not affect supervision. This is read from the code of both builds, not run.
+
 **Rolling back by restoring only the older binary is not supported.** Once a newer build has written to the state directory, an older build does not read it and does not fail safely. What v0.1.5 does with a state directory today's source has written to:
 
 | Command | What happens | Exit |
