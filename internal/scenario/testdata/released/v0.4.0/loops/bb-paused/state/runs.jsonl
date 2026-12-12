@@ -1,0 +1,5 @@
+{"at":"2026-12-12T12:54:03.664996Z","loop":"bb-paused","event":"control","action":"enable","reason":"enabled"}
+{"at":"2026-12-01T09:01:00Z","loop":"bb-paused","event":"tick","action":"wake","reason":"idle","state":"idle","target":"primary","outcome":"succeeded"}
+{"at":"2026-12-01T09:06:00Z","loop":"bb-paused","event":"tick","action":"none","reason":"active","state":"active","target":"primary","outcome":"succeeded"}
+{"at":"2026-12-12T12:54:03.94715Z","loop":"bb-paused","event":"control","action":"pause","reason":"paused"}
+{"at":"2026-12-01T09:11:00Z","loop":"bb-paused","event":"tick","action":"none","reason":"paused","state":"not observed","target":"primary","outcome":"succeeded"}

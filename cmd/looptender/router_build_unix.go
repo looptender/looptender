@@ -35,7 +35,10 @@ type routerHandler struct {
 	*core.Router
 	reader  *login.Reader
 	home    string
+	dir     string
 	pointer *pointerStateCache
+	saveMu  sync.Mutex
+	unsaved map[string]bool
 
 	mu      sync.Mutex
 	entries []accounts.Entry
@@ -45,6 +48,9 @@ type routerHandler struct {
 }
 
 func (h *routerHandler) fresh() {
+	if h.restrictionsUnsaved() {
+		h.keepRestrictions()
+	}
 	if h.refresh == nil {
 		return
 	}
@@ -56,6 +62,104 @@ func (h *routerHandler) fresh() {
 func (h *routerHandler) Decide(ctx context.Context, ask front.Ask) (front.Decision, error) {
 	h.fresh()
 	return h.Router.Decide(ctx, ask)
+}
+
+func (h *routerHandler) Report(o front.Outcome) {
+	h.Router.Report(o)
+	if o.Status == http.StatusForbidden && o.ErrorType != "" {
+		h.keepRestrictions()
+	}
+}
+
+func (h *routerHandler) keepRestrictions() {
+	if h.dir == "" {
+		return
+	}
+	h.saveMu.Lock()
+	defer h.saveMu.Unlock()
+	st, err := readRouterState(h.dir)
+	if err != nil {
+		h.unsaved = routerRestrictionIDs(h.Router.Restrictions())
+		return
+	}
+	for id, at := range st.Restricted {
+		h.Router.Restrict(id, at)
+	}
+	held := h.Router.Restrictions()
+	if routerSameRestrictions(st.Restricted, held) {
+		h.unsaved = nil
+		return
+	}
+	saved := st.Restricted
+	st.Restricted = held
+	if err := writePrivateJSON(filepath.Join(h.dir, routerStateFileName), st); err != nil {
+		h.unsaved = map[string]bool{}
+		for id, at := range held {
+			if was, ok := saved[id]; !ok || !was.Equal(at) {
+				h.unsaved[id] = true
+			}
+		}
+		return
+	}
+	h.unsaved = nil
+}
+
+func (h *routerHandler) restrictionsUnsaved() bool {
+	h.saveMu.Lock()
+	defer h.saveMu.Unlock()
+	return len(h.unsaved) > 0
+}
+
+func (h *routerHandler) restrictionUnsaved(id string) bool {
+	h.saveMu.Lock()
+	defer h.saveMu.Unlock()
+	return h.unsaved[id]
+}
+
+func routerRestrictionIDs(held map[string]time.Time) map[string]bool {
+	if len(held) == 0 {
+		return nil
+	}
+	out := make(map[string]bool, len(held))
+	for id := range held {
+		out[id] = true
+	}
+	return out
+}
+
+func (h *routerHandler) LiftRestriction(subscription string) (bool, error) {
+	h.saveMu.Lock()
+	defer h.saveMu.Unlock()
+	inFile := false
+	if h.dir != "" {
+		st, err := readRouterState(h.dir)
+		if err != nil {
+			return false, err
+		}
+		if _, inFile = st.Restricted[subscription]; inFile {
+			delete(st.Restricted, subscription)
+			if len(st.Restricted) == 0 {
+				st.Restricted = nil
+			}
+			if err := writePrivateJSON(filepath.Join(h.dir, routerStateFileName), st); err != nil {
+				return false, err
+			}
+		}
+	}
+	delete(h.unsaved, subscription)
+	return h.Router.Lift(subscription) || inFile, nil
+}
+
+func routerSameRestrictions(a, b map[string]time.Time) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for id, at := range a {
+		if bt, ok := b[id]; !ok || !bt.Equal(at) {
+			return false
+		}
+	}
+	return true
 }
 
 func (h *routerHandler) Status() channel.Status {
@@ -113,7 +217,8 @@ func (h *routerHandler) Status() channel.Status {
 			}
 		}
 		sd := standing[id]
-		sub.Provider, sub.Off, sub.OffUntil, sub.Served, sub.LastServed = e.Provider, sd.Off, sd.Until, sd.Served.Count, sd.Served.Last
+		sub.Provider, sub.Off, sub.OffUntil, sub.Served, sub.LastServed, sub.Restricted = e.Provider, sd.Off, sd.Until, sd.Served.Count, sd.Served.Last, sd.Restricted
+		sub.RestrictionUnsaved = !sd.Restricted.IsZero() && h.restrictionUnsaved(id)
 		if sd.Refused != nil {
 			sub.Refused = &channel.Refusal{Status: sd.Refused.Status, ErrorType: sd.Refused.ErrorType, At: sd.Refused.At}
 		}
@@ -227,8 +332,11 @@ func routerSubscriptions(cat accounts.File, set []string, home string, providers
 }
 
 func buildRouterHandler(routerDir string, cat *accounts.File, set []string, home string) *routerHandler {
-	h := &routerHandler{pointer: &pointerStateCache{dir: routerDir}, home: home}
+	h := &routerHandler{pointer: &pointerStateCache{dir: routerDir}, home: home, dir: routerDir}
 	var cfg core.Config
+	if st, err := readRouterState(routerDir); err == nil {
+		cfg.Restricted = st.Restricted
+	}
 	if cat != nil {
 		order, subs, entries := routerSubscriptions(*cat, set, home, login.ProviderClaude, login.ProviderCodex)
 		lc := routerLoginStore
@@ -422,6 +530,8 @@ type routerSubscriptionOut struct {
 	Room       string           `json:"room,omitempty"`
 	Model      bool             `json:"modelDependent,omitempty"`
 	Held       bool             `json:"loginHeld,omitempty"`
+	Restricted *time.Time       `json:"restrictedAt,omitempty"`
+	Unsaved    bool             `json:"restrictionUnsaved,omitempty"`
 	Text       string           `json:"text"`
 }
 
@@ -439,7 +549,10 @@ func routerSubscriptionsOut(subs []channel.SubscriptionStatus) []routerSubscript
 		case !s.Until.IsZero():
 			text += ". Read again after " + s.Until.Local().Format("15:04") + ", or now with `looptender router retry --account " + shellQuote(label) + "`"
 		}
-		if s.Off != "" {
+		switch {
+		case !s.Restricted.IsZero():
+			text = strings.TrimSuffix(text, ", can take requests") + "; " + routerRestrictedText(s.Restricted, s.RestrictionUnsaved, label)
+		case s.Off != "":
 			text = strings.TrimSuffix(text, ", can take requests") + "; " + routerOffText(s.Off, s.OffUntil, label)
 		}
 		if s.Served > 0 {
@@ -452,9 +565,21 @@ func routerSubscriptionsOut(subs []channel.SubscriptionStatus) []routerSubscript
 			}
 			text += " at " + s.Refused.At.Local().Format("15:04")
 		}
-		out = append(out, routerSubscriptionOut{ID: s.ID, Label: label, Login: s.Login, At: s.At, Until: s.Until, Person: s.Person, Off: s.Off, OffUntil: s.OffUntil, Served: s.Served, LastServed: s.LastServed, Refused: s.Refused, Room: s.Room, Model: s.Model, Held: s.Held, Text: text})
+		var restricted *time.Time
+		if !s.Restricted.IsZero() {
+			at := s.Restricted
+			restricted = &at
+		}
+		out = append(out, routerSubscriptionOut{ID: s.ID, Label: label, Login: s.Login, At: s.At, Until: s.Until, Person: s.Person, Off: s.Off, OffUntil: s.OffUntil, Served: s.Served, LastServed: s.LastServed, Refused: s.Refused, Room: s.Room, Model: s.Model, Held: s.Held, Restricted: restricted, Unsaved: s.RestrictionUnsaved, Text: text})
 	}
 	return out
+}
+
+func routerRestrictedText(at time.Time, unsaved bool, label string) string {
+	if unsaved {
+		return "restricted by the provider, seen " + at.Local().Format("Jan 2 15:04") + " (not saved: ends at restart; the router tries to save it again on every request and status). Not lent to other sessions, and its own sessions stay on their own login and are never moved"
+	}
+	return "restricted by the provider, seen " + at.Local().Format("Jan 2 15:04") + ". Not lent to other sessions, and its own sessions stay on their own login and are never moved. It stays recorded across restarts until you check the account with the provider and run `looptender router retry --account " + shellQuote(label) + " --lift-restriction`"
 }
 
 func routerOffText(off string, until time.Time, label string) string {
@@ -468,7 +593,7 @@ func routerOffText(off string, until time.Time, label string) string {
 	case route.OffAuth:
 		return "not offered: the provider refused its login on a borrowed request. Offered again after " + retry
 	case route.OffRestricted:
-		return "not lent to other sessions: the provider restricted it; its own sessions stay on their own login and are never moved. It is kept in memory only and ends whenever the router restarts; `router retry` does not lift it"
+		return "not lent to other sessions: the provider restricted it; its own sessions stay on their own login and are never moved"
 	case route.OffDisabled:
 		return "not offered: turned off"
 	default:

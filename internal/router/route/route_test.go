@@ -131,9 +131,9 @@ func TestObserveOnlyALimitHolds(t *testing.T) {
 	if st.Order[0].NeedsPerson != NeedsRestricted {
 		t.Fatalf("restricted not recorded: %+v", st.Order[0])
 	}
-	Observe(&st, set, "main", Observation{Kind: Cleared, At: t0})
+	Observe(&st, set, "main", Observation{Kind: Lifted, At: t0})
 	if st.Order[0].NeedsPerson != "" {
-		t.Fatalf("not cleared: %+v", st.Order[0])
+		t.Fatalf("not lifted: %+v", st.Order[0])
 	}
 	Observe(&st, set, "nobody", Observation{Kind: Limited, At: t0})
 }
@@ -434,5 +434,26 @@ func TestUnknownIsNotRoom(t *testing.T) {
 	}
 	if got := place(state(nil, sub("main", 100), unknown("spare")), "c1"); got != "spare" {
 		t.Fatalf("with the known subscription full: %q", got)
+	}
+}
+
+func TestOnlyALiftEndsARestriction(t *testing.T) {
+	set := Defaults()
+	st := state(nil, sub("main", 10))
+	Observe(&st, set, "main", Observation{Kind: Restricted, At: t0})
+	for _, k := range []Kind{Unauthorized, Cleared, Reading, Limited, ModelUnavailable, Other} {
+		Observe(&st, set, "main", Observation{Kind: k, At: t0, Windows: []Window{{Name: "5h", UsedPercent: 0, At: t0}}, Model: "claude-opus-9"})
+		if st.Order[0].NeedsPerson != NeedsRestricted {
+			t.Fatalf("kind %d ended a restriction: %+v", k, st.Order[0])
+		}
+	}
+	Observe(&st, set, "main", Observation{Kind: Lifted, At: t0})
+	if st.Order[0].NeedsPerson != "" {
+		t.Fatalf("a lift left %+v", st.Order[0])
+	}
+	Observe(&st, set, "main", Observation{Kind: Unauthorized, At: t0})
+	Observe(&st, set, "main", Observation{Kind: Lifted, At: t0})
+	if st.Order[0].NeedsPerson != NeedsLogin {
+		t.Fatalf("a lift ended a login hold: %+v", st.Order[0])
 	}
 }
