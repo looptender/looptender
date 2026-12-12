@@ -1152,7 +1152,7 @@ Partial, with the conservative FC5 helper available in v0.4.0 below. Unreleased 
 
 #### Spend
 
-Planned, not started. keepgoing stays out of the request path. Every dollar figure is an estimate and is labelled so.
+Planned, not started. None of these items puts looptender in the request path or uses the account router's front. Every dollar figure is an estimate and is labelled so.
 
 - [ ] **B1 — Usage ledger.** Per loop, tokens by class and the runner's own cost estimate, from structured result fields only, extending the existing diagnostic Codex `turnUsage` records and bounded daily sums. Those partial readings do not supply a cross-provider cost ledger or budget enforcement.
 - [ ] **B2 — Token and estimate limits.** `loop.limits.max_tokens` and `max_cost_estimate`, checked at turn end and counting cache tokens, because `max_sends` is not a money bound and a cap that ignores cache tokens has failed elsewhere. Depends on B1.
@@ -1176,7 +1176,7 @@ Planned, not started. This is the project's reading of provider terms on 14 Nove
 - [ ] **TOS4 — The standard second route.** Recommend "subscription, then the same provider's usage credits or API key", the path the providers themselves describe. Ships with P7.
 - [ ] **TOS5 — Confirm a second account.** One confirmation in `init`, `fallbacks add` and `routes add` when a second account of one provider is added, and a `doctor` note, so the configuration that carries the risk is seen.
 - [ ] **TOS7 — Terms review before the Cursor and Antigravity tracks release.** Their terms are less clear than their docs. Whether those tracks continue is an owner decision.
-- [ ] **TOS8 — "Accounts, plans and provider terms".** A dated docs page, reviewed at each release, with the README's promises: keepgoing runs the provider's own unmodified tool as the user, holds no credentials and never calls a model itself. Provider pages change between releases.
+- [ ] **TOS8 — "Accounts, plans and provider terms".** A dated docs page, reviewed at each release, with the README's promises: keepgoing runs the provider's own unmodified tool as the user; it holds a credential only in the opt-in account router's memory, as [its boundary](design/router.md#the-boundary-with-its-evidence) states, and sends a model request over its own connection only when the router forwards a pointed session's request. Provider pages change between releases.
 
 #### Reaction time
 
@@ -1278,11 +1278,12 @@ The [owner priorities](#owner-priorities-and-implementation-boundaries) guide th
 - Running reviewers or judging a review.
 - Choosing merge order, enqueueing or merging, or a built-in merge queue.
 - Rebasing or resolving conflicts.
-- Acting as a proxy or gateway in the request path.
+- A proxy or gateway in any request path other than the account router's. The router forwards only the requests of sessions a person pointed at it, to one fixed provider host per provider, on allow-listed paths ([boundary and evidence](design/router.md#the-boundary-with-its-evidence)).
 - Converting usage percentages to dollars.
-- Reading stored credentials or calling a provider's usage endpoint.
+- Reading a stored login except in two places: the account router reads a subscription's access token, expiry and account id read-only when it routes a request to that subscription, and Studio's Accounts page reads a Codex login file (and, off macOS, a Claude Code one) to show whether it is present or expired. Neither writes, refreshes or copies a login, and no part keeps a refresh token ([boundary and evidence](design/router.md#the-boundary-with-its-evidence)).
+- Calling a provider's usage endpoint over a connection of looptender's own. Usage comes from the provider's own tool and from the limit headers on answers the router forwards.
 - Buying credits or raising a spend limit.
-- Round-robin across accounts of one provider, or pooling accounts between people.
+- Round-robin across accounts of one provider, or pooling accounts between people. The account router uses only the person's own connected subscriptions, in the person's order; it spreads new conversations across them only while the first one's reading is stale or near its threshold ([boundary and evidence](design/router.md#the-boundary-with-its-evidence)).
 - Scraping transcripts or terminals for state.
 - Acting on hook payloads; a hint only starts a check.
 - Pinning, installing or updating provider CLIs.

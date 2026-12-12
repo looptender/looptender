@@ -35,8 +35,9 @@ without discarding cached readings or provenance. In v0.4.0, the panel and menu 
 only these model-free reads and does not enable any account or loop controls. In a panel started with `--allow-changes` (`Full mode`), supported sign-in offers **Connect…** / **Reconnect…** (showing **Sign-in waiting…** without re-starting while active), unavailable platform sign-in states device support limits directly, and an explicit reviewed
 **Refresh subscription quota** action contacts the selected Codex CLI without a
 model request. Supported Darwin arm64 panels also offer **Retrieve usage** for the inspected native Claude image, with provider freshness always unknown. Same-selection recovery for either provider is a separate local revision review, never a provider read. The read-only and controls panels offer no such provider action. The `accounts` commands below do not start
-a loop, enroll a route, sign in or copy credentials. Complete provider sign-in in
-the official provider tool first. (Installed binaries, native menu builds, and live provider sign-in acceptance remain separate from this UI work.)
+a loop, enroll a route or copy credentials, and only `accounts connect` starts a
+sign-in: the provider's own, run by a person in a terminal. Otherwise complete
+provider sign-in in the official provider tool first. (Installed binaries, native menu builds, and live provider sign-in acceptance remain separate from this UI work.)
 
 ## Planned orchestration and Accounts experience
 
@@ -1052,8 +1053,8 @@ use those same platform name semantics in both fingerprinting and execution.
 Paths are revalidated before and after checks; status is committed only if
 the selected revision/context still match under the catalog lock.
 This detects input/context changes, not credential rotation inside provider
-storage; credentials are never inspected and no permanent account identity is
-claimed. Executable version and provider output shapes remain separately checked.
+storage; this check never inspects credentials and claims no permanent account
+identity. Executable version and provider output shapes remain separately checked.
 
 ## Private storage and caller boundaries
 
@@ -1545,7 +1546,9 @@ still apply; this guidance does not add a new sign-in implementation.
 What it does, in order:
 
 1. It makes a new private directory for the login inside the account catalog's
-   directory. It never uses a directory a session already runs in.
+   directory. It never uses a directory a session already runs in. For Codex it
+   writes `cli_auth_credentials_store = "file"` to that directory's
+   `config.toml`, so the login is kept in that directory's `auth.json`.
 2. It runs the provider's own sign-in in that directory (`claude auth login`,
    or Codex's sign-in). You finish it in your browser. looptender does not see,
    ask for or copy the login. For Codex it prints the provider's sign-in

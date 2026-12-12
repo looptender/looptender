@@ -42,7 +42,7 @@ The run-discovery documents use "node" and "link" for the record types of the ru
 
 Under preferred routes, work moves to wherever it can continue. That is deliberate, and it is bounded so that it cannot spread on its own:
 
-- A loop uses only the routes, accounts and devices a person has configured for it. looptender never discovers and adopts new ones, creates accounts, logs in, or copies credentials.
+- A loop uses only the routes, accounts and devices a person has configured for it. looptender never discovers and adopts new ones, creates accounts, signs in by itself, or copies a credential into another store or file. `accounts connect` starts a provider's own sign-in only when a person runs it.
 - looptender never installs or starts itself on another machine. A loop moves between devices only by an explicit transfer, and has exactly one owner at a time.
 - Creating a conversation is opt-in per route, capped per loop and spaced in time, and an attempt with an unknown outcome holds for a person instead of trying again.
 - Every move is recorded with its reason, and stop and pause apply before any move.
