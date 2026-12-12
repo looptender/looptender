@@ -1134,5 +1134,8 @@ func studioChangePath(r *http.Request, rest string) (string, bool) {
 	if req.Action == studioMoveAction {
 		return studioLoopMovePrefix + key + "/" + step, true
 	}
+	if studioOpenActions[req.Action] {
+		return studioLoopOpenPrefix + key + "/" + step, true
+	}
 	return "", false
 }

@@ -62,6 +62,9 @@ func updateControlFromAnnotated(dir, operation, origin string, fn func(*control.
 	if err != nil {
 		return f, err
 	}
+	if !f.Paused {
+		removeOpenMarker(dir)
+	}
 	recordRunBoundary(dir, operation, routine...)
 	obs := time.Now().UTC()
 	if obs.Before(f.UpdatedAt) {

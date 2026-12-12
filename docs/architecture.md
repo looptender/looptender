@@ -39,12 +39,13 @@ A manually created successor with separate loop state has no inferred relationsh
 tools/continuity/memory.py   canonical manual inspection and complete structured brief, using the canonical core
 internal/memoryresources    pure validation of binary-embedded generated Python resources; command-only use
 tools/continuity/core        canonical Python WORK/checkpoint/coverage validation and bounded filesystem reads; source-only, outside BB
-cmd/looptender               CLI: start, service, tick, daemon, status, context, timeline, goal, decisions, assignment, registry, client status/pause/stop/prepare-resume/resume/review/apply, dock, panel, telegram, transfer, control, fallbacks, report, adapter check, pr-backlog, pr-ready, ci-wait, net-retry
+cmd/looptender               CLI: start, service, tick, daemon, status, open, context, timeline, goal, decisions, assignment, registry, client status/pause/stop/prepare-resume/resume/review/apply, dock, panel, telegram, transfer, control, fallbacks, report, adapter check, pr-backlog, pr-ready, ci-wait, net-retry
 internal/legacyretire       explicit manual legacy retirement: private attempt journal, application guards and Darwin native observer; no replacement launch
 internal/textfile           whole bounded regular-file reads for setup task imports; raw bytes only, caller-owned text policy
 internal/config             a loop's configuration file (looptender.yaml, or keepgoing.yaml) and fallbacks.yaml: loading, defaults, validation
 internal/envvar             the environment variables' two names: LOOPTENDER_X, and the earlier KEEPGOING_X
 internal/userdir            the per-user directories and their name: looptender, or keepgoing where one already exists; the explicit move between them
+internal/sessionopen        pure provider table for opening a headless loop's saved session in a provider's app or terminal, and the rule that every way waits for a held loop with no running turn; command and Studio only, never imported by internal/decide or internal/supervise
 internal/prompt             opt-in current-goal context for wake and handoff messages
 internal/displayname        pure shared display-label selection and identifier masking; no I/O or decision authority
 internal/decide             the pure decision engine

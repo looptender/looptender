@@ -1003,6 +1003,12 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 			fmt.Fprintf(w, " (%s)", s.ID)
 		}
 		fmt.Fprintf(w, "; %s\n", s.Message)
+		if s.Turn != "" {
+			fmt.Fprintf(w, "turn now:  %s (read from the runner's turn lock, not the last check)\n", openTurnText(s.Turn))
+		}
+		if s.PersonOpen {
+			fmt.Fprintln(w, "opened:    a person has this session open; the loop is paused until they hand it back (looptender open --hand-back)")
+		}
 		if message := permissionHistoryText(s.PermissionHistory); message != "" {
 			fmt.Fprintln(w, message)
 		}
@@ -1673,7 +1679,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.Runtime.NextCheck = out.Daemon.NextCheck
 	}
 	if out.TargetConfigured {
-		out.TargetSession = savedSession(l.StateDir, st.Target(), out.TargetAgent.Adapter)
+		out.TargetSession = targetSessionOf(l.StateDir, openTargetOf(cfg, st), ctl.Paused && openMarked(l.StateDir))
 		if !out.stateUnreadable && st.Target() == state.Primary && out.TargetAgent.Adapter == "antigravity" {
 			out.TargetSession.PermissionHistory = historicalPermission(cfg, out.TargetSession.ID)
 		}
