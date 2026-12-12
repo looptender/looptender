@@ -21,7 +21,7 @@ Every release archive is checked for three things:
 
 **Builds.** Old: the published `keepgoing_0.4.0_darwin_arm64.tar.gz`, downloaded with `gh release download` into a new empty directory outside the checkout. Its SHA-256 `82b07d69…a7` matched the release's `checksums.txt` and the value recorded below, and its executable (`97f8af7b…6660b`) reported `v0.4.0` and `__adopt-build --probe` `{"protocol":1,"stateFormat":8}`. New: `go build` of `c75dfd06`, labelled `main-c75dfd062cd3` (SHA-256 `30cce1f1…`), probe `{"protocol":1,"stateFormat":11}`. The incident journal schema is 15 in both.
 
-**How to repeat it.** `internal/scenario/testdata/released/v0.4.0/generate.sh <empty-dir>` downloads and checks the archive against the pinned archive and executable SHA-256, and has v0.4.0 create the state. `upgrade-proof.sh <same-dir>` does the rest and writes `report.txt`. The committed fixtures from the first script are what `TestScenarioUpgradeFromV040` runs in CI on macOS and Linux, with no network ([testing](testing.md#scenario-suite-t2)).
+**How to repeat it.** `internal/scenario/testdata/released/v0.4.0/generate.sh <empty-dir>` downloads and checks the archive against the pinned archive and executable SHA-256, and has v0.4.0 create the state. `upgrade-proof.sh <same-dir>` does the rest and writes `report.txt`. The committed fixtures from the first script are what `TestScenarioUpgradeFromV040` runs with no network ([testing](testing.md#scenario-suite-t2)). Pull-request CI runs it on Linux, in the Ubuntu race partition that runs the scenario package. CI's macOS jobs run only the platform packages, so on macOS it was run locally.
 
 **State made by v0.4.0.** Five loops: a BB loop held for a person after one re-prompt, with a BB fallback on another provider, probe health and a goal at revision 2; a paused BB loop; a completed BB loop whose completion names goal revision 1; a BB loop with a working session and no hold; and a headless Claude Code loop stopped by a person, with its turn files. `limits.max_sends` is set on all five. Also an accounts catalog with two entries, five registry entries and the session claims. In all, 6 sends to the stand-ins.
 
@@ -66,6 +66,7 @@ Every release archive is checked for three things:
 **Not tested.**
 - Windows: a daemon there keeps its build by design, and rollback on Windows was not run.
 - Linux natively: CI runs the fixture test there, but the daemon script was run on macOS only.
+- The fixture test in CI on macOS: it ran there only locally.
 - A service-managed daemon (launchd or systemd), and scheduler-run checks.
 - A live loop, a real provider or BB.
 - Upgrading from any intermediate `main` build: the analysis above is from code only.
