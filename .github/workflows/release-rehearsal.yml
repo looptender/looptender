@@ -74,6 +74,7 @@ jobs:
           git checkout -- internal/scenario/testdata
           git status --short
       - name: Upgrade, adoption, refusal and rollback
-        run: "$RUNNER_TEMP/upgrade-proof-linux.sh" "$RUNNER_TEMP/work"
+        run: |
+          "$RUNNER_TEMP/upgrade-proof-linux.sh" "$RUNNER_TEMP/work"
       - if: always()
         run: cat "$RUNNER_TEMP/work/report.txt"
