@@ -5,10 +5,12 @@ work=${1:?usage: upgrade-proof.sh <work-directory written by generate.sh>}
 work=$(cd "$work" && pwd -P)
 root=$(git rev-parse --show-toplevel)
 [ -x "$work/old/keepgoing" ] && [ -d "$work/loops/bb-active" ] || { echo "run generate.sh into $work first" >&2; exit 2; }
+[ -f "$work/home/Library/Application Support/looptender/accounts/accounts.json" ] || { echo "no v0.4.0 accounts catalog in $work/home" >&2; exit 2; }
 [ ! -e "$work/install" ] || { echo "$work/install exists: use a fresh generate.sh work directory" >&2; exit 2; }
 
 loops="bb-await bb-paused bb-complete bb-active headless-stopped"
 inst="$work/install"
+accounts="$work/home/Library/Application Support/looptender/accounts"
 report="$work/report.txt"
 : > "$report"
 failures=0
@@ -83,7 +85,9 @@ for l in $loops; do
 	mkdir -p "$work/backup"
 	cp -Rp "$(st "$l")" "$work/backup/$l"
 done
-say "backup taken of every state directory with supervision stopped"
+rm -rf "$work/backup/accounts"
+cp -Rp "$accounts" "$work/backup/accounts"
+say "backup taken of every state directory and the accounts directory with supervision stopped"
 
 run "$work/out/start-old-2" start --background --json -c "$(c bb-active)"
 expect "v0.4.0 daemon starts again" [ "$(code "$work/out/start-old-2")" = 0 ]
@@ -159,6 +163,15 @@ sleep 2
 run "$work/out/shutdown-new" daemon-shutdown -c "$(c bb-active)"
 expect "the new build's daemon shuts down" [ "$(code "$work/out/shutdown-new")" = 0 ]
 sleep 2
+catalog_schema() { json "$accounts/accounts.json" "d['schemaVersion']"; }
+run "$work/out/new-accounts-list" accounts list
+expect "the new build lists the v0.4.0 catalog and keeps its schema" sh -c "[ $(code "$work/out/new-accounts-list") = 0 ] && [ $(catalog_schema) = $(json "$work/backup/accounts/accounts.json" "d['schemaVersion']") ]"
+mkdir -p "$work/accounts/grok-example"
+run "$work/out/new-accounts-add-grok" accounts add --label "Example foundry" --provider cursor --selection explicit_directory \
+	--account-dir "$work/accounts/grok-example"
+expect "the new build adds a Grok Build account with its own login folder" [ "$(code "$work/out/new-accounts-add-grok")" = 0 ]
+expect "that account raises the accounts catalog to schema 3" [ "$(catalog_schema)" = 3 ]
+cp "$accounts/accounts.json" "$work/out/accounts-schema3.json"
 
 for l in $loops; do
 	rm -rf "$work/upgraded/$l"
@@ -185,6 +198,9 @@ if grep -q '"childHashesKeyed"' "$(st bb-active)/state.json"; then
 else
 	say "bb-active: v0.4.0 dropped childHashesKeyed from state.json at its check"
 fi
+run "$work/out/norestore-accounts-list" accounts list
+say "accounts: v0.4.0 accounts list exit $(code "$work/out/norestore-accounts-list") $(first "$work/out/norestore-accounts-list.err")"
+expect "accounts: v0.4.0 refuses the schema-3 catalog and leaves it as it was" sh -c "[ $(code "$work/out/norestore-accounts-list") = 1 ] && grep -q 'catalog unavailable' '$work/out/norestore-accounts-list.err' && cmp -s '$work/out/accounts-schema3.json' '$accounts/accounts.json'"
 run "$work/out/norestore-pause" pause -c "$(c bb-active)"
 say "bb-active: pause exit $(code "$work/out/norestore-pause") $(first "$work/out/norestore-pause.err")"
 claim="$work/local-claim"
@@ -205,6 +221,10 @@ for l in $loops; do
 	rm -rf "$(st "$l")"
 	cp -Rp "$work/backup/$l" "$(st "$l")"
 done
+rm -rf "$accounts"
+cp -Rp "$work/backup/accounts" "$accounts"
+run "$work/out/rollback-accounts-list" accounts list
+expect "accounts: v0.4.0 lists the restored catalog" [ "$(code "$work/out/rollback-accounts-list")" = 0 ]
 for l in $loops; do
 	run "$work/out/rollback-status-$l" status -c "$(c "$l")" --json
 	run "$work/out/rollback-timeline-$l" timeline -c "$(c "$l")" --json --stale-after 87600h
