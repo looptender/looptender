@@ -138,7 +138,7 @@ extension MenuBuilder {
         let symbol = group(loop) == .other && stateKey == "waiting_for_you" ? "pause.circle" : (symbols[stateKey] ?? "questionmark.circle")
         return MenuRow(kind: .loop, title: name, detail: word, symbol: symbol,
                        accessibilityLabel: "\(full), \(word)",
-                       accessibilityHelp: submenu.isEmpty ? "Opens this loop in the panel." : "Shows this loop's details and what you can do with it.",
+                       accessibilityHelp: submenu.isEmpty ? "Opens this loop in Studio." : "Shows this loop's details and what you can do with it.",
                        toolTip: name == full ? "" : full, command: submenu.isEmpty ? .openLoop(key: loop.key) : nil, submenu: submenu, tone: tone)
     }
 

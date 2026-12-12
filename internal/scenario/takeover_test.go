@@ -11,6 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -499,7 +501,70 @@ func fmtResetIn(d time.Duration) string {
 	return fmt.Sprintf("%dh", h)
 }
 
+var (
+	panelOpening = regexp.MustCompile(`http://127\.0\.0\.1:\d+/open/[0-9A-Za-z_-]+`)
+	panelTarget  = regexp.MustCompile(`<meta http-equiv="refresh" content="0; url=(/s/[^/"]+/)`)
+)
+
 func (w *World) panelJSON() string {
+	w.t.Helper()
+	if runtime.GOOS == "windows" {
+		return w.dockJSON()
+	}
+	dir, err := os.MkdirTemp("/tmp", "kgp")
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	panel := func(args ...string) string {
+		cmd := exec.Command(keepgoingBin, append([]string{"panel"}, append(args, "--panel-directory", dir)...)...)
+		cmd.Dir = w.Root
+		cmd.Env = w.env
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			w.t.Fatalf("panel %v: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+	opened := panel("--read-only", "--no-open", "--offline", "--idle", "1m")
+	defer panel("stop")
+	address := panelOpening.FindString(opened)
+	if address == "" {
+		w.t.Fatalf("panel printed no opening address: %q", opened)
+	}
+	resp, err := http.DefaultTransport.RoundTrip(mustRequest(w.t, address, nil))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	page, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	m := panelTarget.FindStringSubmatch(string(page))
+	if m == nil || len(resp.Cookies()) != 1 {
+		w.t.Fatalf("panel opening: %d %q", resp.StatusCode, page)
+	}
+	base := address[:strings.Index(address, "/open/")]
+	resp, err = http.DefaultTransport.RoundTrip(mustRequest(w.t, base+m[1]+"api/v1/dock", resp.Cookies()[0]))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return string(b)
+}
+
+func mustRequest(t *testing.T, url string, c *http.Cookie) *http.Request {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c != nil {
+		req.AddCookie(c)
+	}
+	return req
+}
+
+func (w *World) dockJSON() string {
 	w.t.Helper()
 	cmd := exec.Command(keepgoingBin, "dock", "--offline", "--port", "0")
 	cmd.Dir = w.Root

@@ -1289,7 +1289,22 @@ func (d *dockBuffer) String() string {
 	return d.b.String()
 }
 
+func TestDockCommandIsRetiredWherePanelRuns(t *testing.T) {
+	previous := panelSupported
+	panelSupported = func() bool { return true }
+	t.Cleanup(func() { panelSupported = previous })
+	for _, args := range [][]string{{}, {"--offline"}, {"--help"}} {
+		var out, errs bytes.Buffer
+		if code := run(context.Background(), append([]string{"dock"}, args...), &out, &errs); code != exitUsage || out.Len() != 0 || !strings.Contains(errs.String(), "looptender panel opens Looptender Studio") {
+			t.Fatalf("%v: exit %d %q %q", args, code, out.String(), errs.String())
+		}
+	}
+}
+
 func TestDockCommandServesUntilCancelledAndValidatesFlags(t *testing.T) {
+	previous := panelSupported
+	panelSupported = func() bool { return false }
+	t.Cleanup(func() { panelSupported = previous })
 	d, _ := dockFixtureReader(t)
 	for _, args := range [][]string{{"extra"}, {"--port", "70000"}, {"--refresh", "1s"}, {"--refresh", "1h"}, {"--stale-after", "0"}, {"--unknown"}} {
 		var out, errs bytes.Buffer

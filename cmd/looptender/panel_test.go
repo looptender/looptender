@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -980,6 +981,34 @@ func TestPanelCommandStartsOneServerReusesItAndStops(t *testing.T) {
 	printed = printed[:strings.IndexAny(printed, " \n")]
 	if target, _ := panelRedeem(t, printed); !strings.HasSuffix(target, "#/loop/"+list.Loops[0].Key) {
 		t.Fatalf("--classic --loop goes to %s", target)
+	}
+	if !strings.Contains(out, panelClassicNotice) {
+		t.Fatalf("--classic does not say the old page is being retired: %s", out)
+	}
+	account := strings.Repeat("c", 32)
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--no-open", "--account", account}, "/studio/accounts"},
+		{[]string{"--no-open", "--studio", "--account", account}, "/studio/accounts"},
+		{[]string{"--no-open", "--classic", "--account", account}, "#/accounts/" + account},
+	} {
+		code, out, errs = w.open(c.args...)
+		if code != exitOK || !strings.Contains(out, prefix) {
+			t.Fatalf("%v: %d %s %s", c.args, code, out, errs)
+		}
+		printed = out[strings.Index(out, prefix):]
+		printed = printed[:strings.IndexAny(printed, " \n")]
+		if target, _ := panelRedeem(t, printed); !strings.HasSuffix(target, c.want) {
+			t.Fatalf("%v goes to %s, want %s", c.args, target, c.want)
+		}
+		if classic := slices.Contains(c.args, "--classic"); strings.Contains(out, panelClassicNotice) != classic {
+			t.Fatalf("%v: retirement notice shown %v: %s", c.args, !classic, out)
+		}
+	}
+	if code, _, errs := w.open("--no-open", "--studio", "--classic"); code != exitUsage {
+		t.Fatalf("--studio --classic: %d %s", code, errs)
 	}
 	if code, _, errs := w.open("--loop", "no-such-loop"); code != exitFailed || !strings.Contains(errs, "no registered loop has that name") {
 		t.Fatalf("unknown loop: %d %s", code, errs)

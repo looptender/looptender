@@ -513,7 +513,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 DispatchQueue.global(qos: .userInitiated).async { [self] in
                     if restart, (try? client.open(.stopPanel)) == nil {
                         DispatchQueue.main.async { [self] in
-                            tell("The looptender panel could not be stopped", "Run keepgoing panel stop in a terminal to see why, then keepgoing panel --allow-changes --account \(accountID). Your loops are not affected.")
+                            tell("The looptender panel could not be stopped", "Run keepgoing panel stop in a terminal to see why, then keepgoing panel --allow-changes --classic --account \(accountID). Your loops are not affected.")
                             busy.end(work)
                             refresh()
                         }
@@ -538,7 +538,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     let stopping = command == .stopPanel
                     let opener: String
                     switch command {
-                    case .openAccountWithChanges(let id): opener = "keepgoing panel --allow-changes --account \(id)"
+                    case .openAccountWithChanges(let id): opener = "keepgoing panel --allow-changes --classic --account \(id)"
                     case .openStudio: opener = "keepgoing panel --allow-changes --studio"
                     default: opener = "keepgoing panel"
                     }

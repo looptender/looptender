@@ -27,7 +27,8 @@ before you click (`Full mode`, `Controls mode`, `Read-only mode`, or
 separates per-card secondary identity/model details behind disclosure. In
 controls or read-only modes, unavailable sign-in and selection-review actions
 offer an explicit guidance panel naming the macOS account submenu entry
-(**Manage Account in Panel…**) and terminal restart commands rather
+(**Manage Account in Classic Panel…** in unreleased source after #1075) and
+terminal restart commands (`looptender panel --classic --allow-changes`) rather
 than dead-end action buttons. Sign-in actions and non-full guidance also render
 independently alongside any retained active, ended, or rejected historical quota
 without discarding cached readings or provenance. In v0.4.0, the panel and menu can service explicitly enabled
@@ -1032,7 +1033,8 @@ login/plan observations and invalidates prior quota. It makes no provider call,
 changes no login/default or loop control, and does not refresh quota. Review
 **Refresh subscription quota…** separately afterward. The native menu opens
 Studio with changes allowed through **Open Studio**, and an account submenu's
-**Manage Account in Panel…** opens that account's classic panel page with
+**Manage Account in Panel…** (**Manage Account in Classic Panel…** in
+unreleased source after #1075) opens that account's classic panel page with
 changes allowed; the menu cannot revise a selection itself. Read-only panels offer guidance without a write action.
 
 The single-use review pins the current revision, startup caller, effective

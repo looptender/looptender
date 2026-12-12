@@ -133,6 +133,7 @@ final class QuotaTests: XCTestCase {
         XCTAssertNil(row.command)
         XCTAssertEqual(row.submenu.compactMap(\.command), [.openAccount(id: id), .connectAccount(id: id)])
         XCTAssertEqual(MenuBuilder.arguments(.openAccount(id: id)), ["panel", "--account", id])
+        XCTAssertEqual(MenuBuilder.arguments(.connectAccount(id: id)), ["panel", "--classic", "--account", id])
         XCTAssertNil(MenuBuilder.arguments(.openAccount(id: "../other")))
         XCTAssertThrowsError(try Contract.panelList(Data(raw.replacingOccurrences(of: id, with: "../other").utf8), exit: 0))
         XCTAssertEqual(list.accountQuotas?.accounts.first?.summary.state, "unavailable")
