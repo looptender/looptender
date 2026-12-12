@@ -313,6 +313,9 @@ func doctor(e env, args []string, run doctorRun) int {
 			r.add("agent."+id+".session", status, s.Message, "")
 		}
 		workspace, resolvedBB, hostID := doctorAgentWithBB(e.ctx, &r, id, a, *offline, *timeout, run)
+		if r.Archived == nil {
+			doctorBillingEnvironment(&r, id, a, os.LookupEnv)
+		}
 		if a.BB != nil {
 			hasBB = true
 			prefer := r.Target == id || (r.Target == "" && id == state.Primary)

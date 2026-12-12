@@ -135,6 +135,25 @@ These checks report local provider status, not server validation, subscription i
 
 `--offline` skips these commands. BB-managed provider authentication remains unavailable. A headless target with `extra_args` also has an unavailable login check: arbitrary turn arguments can override authentication settings, and doctor does not replay them. Disabled fallback agents are not queried. The doctor's inherited environment may differ from an external scheduler's; run diagnostics in that scheduler's context when checking its account selection.
 
+## Billing variables a headless turn would inherit
+
+A headless Claude Code or Codex turn runs with the supervisor's whole environment, less BB and supervisor-session variables, plus the route's `env`. Some variables in that environment decide who pays: in non-interactive mode Claude Code uses `ANTHROPIC_API_KEY` "always … when present" and ranks it, `ANTHROPIC_AUTH_TOKEN` and the cloud-provider switches above the subscription login ([authentication](https://code.claude.com/docs/en/authentication), [environment variables](https://code.claude.com/docs/en/env-vars)); `codex exec` reads `CODEX_API_KEY`, which "takes precedence over any other auth method" in Codex's own source ([non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode), `codex-rs/login/src/auth/manager.rs`). So a route the person thinks of as a subscription can be billed to a key.
+
+For each primary and enabled fallback, doctor adds one `agent.<target>.environment.<name>` `warning` for each of these variables that is set to a non-empty value:
+
+| Route | Variables | Turns may be |
+| --- | --- | --- |
+| Claude Code | `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` | billed to that key or token |
+| Claude Code | `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY` | billed through that cloud provider |
+| Claude Code | `ANTHROPIC_BASE_URL` | sent to that endpoint, where the subscription may not apply |
+| Codex | `CODEX_API_KEY` | billed to that key |
+
+The variable is looked up in the route's `env` first: set there, the warning says the route's `env` sets it; set there to an empty value, nothing is reported, because the turn then gets the empty value. Otherwise it is looked up in the environment doctor itself runs in. Doctor cannot read the running daemon's environment. A daemon started with `start --background` from the same environment has the same variables; a service started by launchd or systemd has only what its service file and service manager give it (the service files looptender writes set only `PATH` and an empty `BB_THREAD_ID`). Run doctor from the environment supervision starts in.
+
+Only the variable's name is shown, in text and JSON, never its value, length or any part of it. The warning never changes the exit status, removes nothing from any environment, changes no route and never holds a loop. The fix is to unset the variable where supervision starts and restart supervision (for a service, also `launchctl unsetenv` on macOS or `systemctl --user unset-environment` on Linux), or to remove it from the route's `env`. Archived loops and disabled fallbacks are not checked, and BB routes are not checked, because a BB thread runs in BB's environment.
+
+Not covered: `OPENAI_API_KEY`, which the Codex source reads only for `codex login`, not as a turn credential (not verified against a live Codex); a Codex `model_providers` entry's `env_key` and Claude Code's `apiKeyHelper`, which are settings files doctor does not read here; and `CLAUDE_CODE_OAUTH_TOKEN`, which is a subscription token, not a metered key, though it can name a different subscription from the route's account directory.
+
 ## Recent history is not scheduler health
 
 A last check older than `--stale-after` produces a warning. The default is 30 minutes; set it above your external scheduler's interval:
