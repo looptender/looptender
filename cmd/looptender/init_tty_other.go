@@ -4,6 +4,6 @@ package main
 
 import "os"
 
-func ttyPendingInput(*os.File) int { return 0 }
+func ttyPendingInput(f *os.File) (int, bool) { return ttyPendingUnsupported(f) }
 
-func ttyFlushInput(*os.File) {}
+func ttyFlushInput(f *os.File) bool { return ttyFlushUnsupported(f) }

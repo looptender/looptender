@@ -374,7 +374,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 			return exitFailed
 		}
 		if !create {
-			fmt.Fprintln(e.stdout, "Cancelled: the answer was not the loop's name. Nothing written.")
+			fmt.Fprintln(e.stdout, "Cancelled: the answer was not the loop's name. Nothing written, so there is no doctor or start command to run.")
 			return exitFailed
 		}
 	}

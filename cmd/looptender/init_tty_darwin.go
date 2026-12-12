@@ -8,14 +8,11 @@ import (
 
 const darwinFIONREAD = 0x4004667f
 
-func ttyPendingInput(f *os.File) int {
+func ttyPendingInput(f *os.File) (int, bool) {
 	n, err := unix.IoctlGetInt(int(f.Fd()), darwinFIONREAD)
-	if err != nil {
-		return 0
-	}
-	return n
+	return n, err == nil
 }
 
-func ttyFlushInput(f *os.File) {
-	_ = unix.IoctlSetPointerInt(int(f.Fd()), unix.TIOCFLUSH, unix.TCIFLUSH)
+func ttyFlushInput(f *os.File) bool {
+	return unix.IoctlSetPointerInt(int(f.Fd()), unix.TIOCFLUSH, unix.TCIFLUSH) == nil
 }

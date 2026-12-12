@@ -138,8 +138,8 @@ func TestInitShortWizardRefusesTypedAheadAnswers(t *testing.T) {
 func TestInitShortWizardStopsWhenARefusedAnswerHasMoreInputBehindIt(t *testing.T) {
 	onTerminal(t, true)
 	f := newSetupFixture(t)
-	code, out, errOut := f.run(t, f.shortArgs(), lines("", "Fictional task.", "yes", "claude", "project"))
-	if code == 0 || !strings.Contains(errOut, "more input was already waiting") || strings.Contains(out, "! choose a number") {
+	code, out, errOut := f.run(t, f.shortArgs(), lines("Example Loop", "Fictional task.", "2", "project"))
+	if code == 0 || !strings.Contains(errOut, "more input was already waiting") || strings.Contains(out, "  ! name") {
 		t.Fatalf("%d %s %s", code, out, errOut)
 	}
 	wroteNothing(t, f)
@@ -289,4 +289,14 @@ func TestInitPipedAnswersStopAtTheFirstBadOne(t *testing.T) {
 			wroteNothing(t, f)
 		})
 	}
+}
+
+func TestInitShortWizardRefusesATaskInTwoLines(t *testing.T) {
+	onTerminal(t, true)
+	f := newSetupFixture(t)
+	code, out, errOut := f.run(t, f.shortArgs(), lines("example-loop", "Add a fictional README.", "Done when it is committed."))
+	if code == 0 || !strings.Contains(errOut, "the task arrived as more than one line") || !strings.Contains(errOut, "--task-file") {
+		t.Fatalf("%d %s %s", code, out, errOut)
+	}
+	wroteNothing(t, f)
 }

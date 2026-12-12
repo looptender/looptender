@@ -40,6 +40,10 @@ var initThreadProvider = func(ctx context.Context, lookPath func(string) (string
 
 var errInitTaskEmpty = errors.New("task must not be empty: describe the work and how to tell it is done, or name a task file")
 
+var errInitTerminalBlind = errors.New("this terminal cannot report input that was typed or pasted ahead, so the four-question setup cannot be confirmed safely here; no setup written. Run looptender init --advanced, or give the answers as flags with --non-interactive (see looptender init -h)")
+
+var errInitTaskLines = errors.New("the task arrived as more than one line, as when a task is pasted, and only one line can be read here; no setup written. Run init again and enter the task on one line, or put it in a file and give --task-file")
+
 var errInitTypedAhead = errors.New("an answer was refused while more input was already waiting, as when answers are typed ahead or sent by a script, so setup stopped instead of reading them as answers to other questions; no setup written (answers piped on stdin get the full question list, and --non-interactive takes them as flags)")
 
 type initPrompter struct {
@@ -53,14 +57,27 @@ func (p initPrompter) pending() bool {
 	if p.r.Buffered() > 0 {
 		return true
 	}
-	return p.tty != nil && ttyPendingInput(p.tty) > 0
+	if p.tty == nil {
+		return false
+	}
+	n, ok := initTTYPending(p.tty)
+	return !ok || n > 0
 }
 
-func (p initPrompter) flush() {
-	_, _ = p.r.Discard(p.r.Buffered())
-	if p.tty != nil {
-		ttyFlushInput(p.tty)
+func (p initPrompter) canSeeTypedAhead() bool {
+	if p.tty == nil {
+		return true
 	}
+	_, ok := initTTYPending(p.tty)
+	return ok
+}
+
+func (p initPrompter) flush() bool {
+	_, _ = p.r.Discard(p.r.Buffered())
+	if p.tty == nil {
+		return true
+	}
+	return initTTYFlush(p.tty)
 }
 
 func (p initPrompter) line(label, value string) (string, error) {
@@ -102,6 +119,10 @@ func (p initPrompter) valid(label, value string, raw bool, check func(string) er
 		problem := check(s)
 		if problem == nil {
 			return s, nil
+		}
+		if errors.Is(problem, errInitTaskLines) {
+			p.flush()
+			return "", problem
 		}
 		if !p.terminal {
 			return "", fmt.Errorf("%w; no setup written", problem)
@@ -224,6 +245,9 @@ func initDefaultName(project string) string {
 }
 
 func collectShortInit(e env, o *initOptions, p initPrompter, installed []string, lookPath func(string) (string, error), visited map[string]bool) error {
+	if !p.canSeeTypedAhead() {
+		return errInitTerminalBlind
+	}
 	fmt.Fprintln(e.stdout, "Four questions: a name, the task, the agent and, for a BB thread, its ID. One more comes only when this directory is not a Git checkout with a commit, or when BB cannot confirm the thread. Everything else takes a default, shown before anything is written; looptender init --advanced asks every question.")
 	if o.project == "" {
 		cwd, err := os.Getwd()
@@ -252,7 +276,12 @@ func collectShortInit(e env, o *initOptions, p initPrompter, installed []string,
 		}
 	}
 	if o.task == "" && o.taskFile == "" {
-		if o.task, err = p.valid("What should the agent do, and how will you know it is done?", "", true, initTaskProblem); err != nil {
+		if o.task, err = p.valid("What should the agent do, and how will you know it is done?", "", true, func(s string) error {
+			if p.pending() {
+				return errInitTaskLines
+			}
+			return initTaskProblem(s)
+		}); err != nil {
 			return err
 		}
 	}
@@ -353,7 +382,9 @@ func initNewNameProblem(name string) error {
 }
 
 func confirmShortInit(e env, p initPrompter, name string) (bool, error) {
-	p.flush()
+	if !p.flush() || !p.canSeeTypedAhead() {
+		return false, errInitTerminalBlind
+	}
 	s, err := p.ask(fmt.Sprintf("To create this setup, type its name, %s (anything else cancels; nothing starts until you run start)", name), "")
 	if err != nil {
 		return false, err
