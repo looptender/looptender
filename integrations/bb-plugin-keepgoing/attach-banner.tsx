@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { z } from "zod";
-import { attachInput, type AttachResult, type AttachableLoop } from "./attach-contract.ts";
+import { attachInput, blockingLoops, notAttachableText, supervises, uncheckedText, undeterminedText, type AttachResult, type AttachableLoop, type Recognition, type RecognizedLoop } from "./attach-contract.ts";
 import { SetupStyles } from "./setup-style.tsx";
 
 type Call = (input: z.infer<typeof attachInput>) => Promise<AttachResult>;
@@ -91,4 +91,72 @@ export function AttachBanner({ threadId, loop, call, onAttached }: {
       </div>
     </section>
   );
+}
+
+const nameOf = (l: RecognizedLoop) => l.displayName ?? l.loop;
+
+export function registeredChip(recognition: Recognition | undefined): { text: string; title: string } {
+  if (!recognition) return { text: "looptender: checking status", title: "Checking whether a loop is registered for this thread." };
+  const blocking = blockingLoops(recognition);
+  const first = blocking[0];
+  return {
+    text: !first ? "looptender" : blocking.length > 1 ? `looptender: ${blocking.length} registered loops · not attached` : `looptender: ${nameOf(first)}${first.controlState ? ` · ${first.controlState}` : ""} · not attached`,
+    title: "A loop is registered for this thread on its device. Open to attach it or see why it cannot be attached here. This thread is not offered a new setup.",
+  };
+}
+
+export function RegisteredLoops({ threadId, recognition, attachable, call, onAttached }: {
+  threadId: string;
+  recognition: Recognition | undefined;
+  attachable: AttachableLoop | undefined;
+  call: Call;
+  onAttached(): void;
+}) {
+  if (!recognition) return <section className="kgs" aria-label="looptender registration"><SetupStyles /><p role="status" className="help">looptender: checking whether a loop is registered for this thread…</p></section>;
+  const others = blockingLoops(recognition).filter(l => !attachable || l.registryId !== attachable.registryId);
+  return <>
+    {attachable && <AttachBanner threadId={threadId} loop={attachable} call={call} onAttached={onAttached} />}
+    {others.length > 0 && <section className="kgs" aria-label="Supervised, not attached">
+      <SetupStyles />
+      <div className="card">
+        <h4>{others.length === 1 ? "This thread is supervised by a registered loop" : `This thread is named by ${others.length} registered loops`}</h4>
+        {others.map(l => <p key={l.registryId}>
+          <strong>{nameOf(l)}</strong>{l.displayName ? ` (${l.loop})` : ""}{l.controlState ? ` · ${l.controlState}` : ""}. Not attached here: {notAttachableText(l.reason)}.
+        </p>)}
+        <p className="help">Its controls are in looptender status and the looptender panel on its device. A new setup is not offered for this thread, so it never gets a second loop.</p>
+      </div>
+    </section>}
+  </>;
+}
+
+export function RegisteredNotice({ threadId, recognition, attachable, call, recheck, onAttached }: {
+  threadId: string;
+  recognition: Recognition | undefined;
+  attachable: AttachableLoop | undefined;
+  call: Call;
+  recheck(): void;
+  onAttached(): void;
+}) {
+  const idle = (recognition?.recognized ?? []).filter(l => !supervises(l) && (!attachable || l.registryId !== attachable.registryId));
+  return <>
+    {attachable && <AttachBanner threadId={threadId} loop={attachable} call={call} onAttached={onAttached} />}
+    {idle.length > 0 && <section className="kgs" aria-label="Registered, not supervising">
+      <SetupStyles />
+      <div className="card">
+        {idle.map(l => <p key={l.registryId}>
+          Registered loop <strong>{nameOf(l)}</strong>{l.displayName ? ` (${l.loop})` : ""} · {l.controlState}. It is not supervising this thread{l.attachable ? "" : ` and is not attached here: ${notAttachableText(l.reason)}`}.
+        </p>)}
+        <p className="help">Add to Looptender sets up a new loop; looptender's own check decides whether that is allowed.</p>
+      </div>
+    </section>}
+    {recognition?.unchecked && <p role="status" className="help" style={{ padding: "0 12px", fontSize: 12 }}>Registered loops were not checked: {uncheckedText(recognition.unchecked)}.</p>}
+    {recognition && !recognition.unchecked && !recognition.complete && <section className="kgs" aria-label="Registered loops unreadable">
+      <SetupStyles />
+      <div className="card">
+        <p>{recognition.undetermined ? undeterminedText(recognition.undetermined) : "The registered loops on this device could not be listed. looptender registry list shows them."}</p>
+        <p className="help">You can still add this thread; looptender's own check refuses a second loop.</p>
+        <div className="actions"><div className="row"><button type="button" className="btn" onClick={recheck}>Check again</button></div></div>
+      </div>
+    </section>}
+  </>;
 }

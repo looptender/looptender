@@ -26,6 +26,7 @@ async function preview(options: { git: unknown; invalid?: "thread" | "environmen
     pluginId: "keepgoing", settings: { keepgoingPath: "fictional-program", configs: "" },
     sdk: { threads: { get: async () => thread }, environments: { get: async () => environment as never }, hosts: { get: async () => host } },
     experimental_callHostRpc: async ({ method, input: raw, hostId }) => {
+      if (method === "attachment" && ((raw) as { matchThread?: boolean }).matchThread) return { recognition: { recognized: [], complete: true } };
       calls.push(method); assert.equal(hostId, target.hostId); assert.equal(method, "init");
       const request = hostContract.init.input.parse(raw);
       assert.equal(request.dryRun, true); assert.equal(request.target.threadId, target.threadId);
