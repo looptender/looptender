@@ -23,6 +23,8 @@ Every release archive is checked for three things:
 
 **How to repeat it.** `internal/scenario/testdata/released/v0.4.0/generate.sh <empty-dir>` downloads and checks the archive against the pinned archive and executable SHA-256, and has v0.4.0 create the state. `upgrade-proof.sh <same-dir>` does the rest and writes `report.txt`. The committed fixtures from the first script are what `TestScenarioUpgradeFromV040` runs with no network ([testing](testing.md#scenario-suite-t2)). Pull-request CI runs it on Linux, in the Ubuntu race partition that runs the scenario package. CI's macOS jobs run only the platform packages, so on macOS it was run locally.
 
+**The accounts catalog, added after the first run.** `upgrade-proof.sh` also copies the per-user `accounts` directory with the state directories. After the upgrade, the new build lists the v0.4.0 catalog without changing its schema, then adds a Grok Build account with its own login folder, which raises the catalog to schema 3. Without the restore, v0.4.0's `accounts list` exits 1 with `catalog unavailable` and leaves the file unchanged. After the `accounts` directory is restored, `accounts list` works again. Against `main` at `0a9bae61`, 67 checks passed and none failed. In a run where the add was refused, the catalog stayed at schema 1, and the add, schema and v0.4.0 refusal checks all failed.
+
 **State made by v0.4.0.** Five loops: a BB loop held for a person after one re-prompt, with a BB fallback on another provider, probe health and a goal at revision 2; a paused BB loop; a completed BB loop whose completion names goal revision 1; a BB loop with a working session and no hold; and a headless Claude Code loop stopped by a person, with its turn files. `limits.max_sends` is set on all five. Also an accounts catalog with two entries, five registry entries and the session claims. In all, 6 sends to the stand-ins.
 
 **Upgrade: 62 checks passed, none failed.**
@@ -41,9 +43,24 @@ Every release archive is checked for three things:
 
 **Rollback.**
 - **The supported way back: restore the backup.** After `daemon-shutdown`, restoring every state directory from the copy and moving `current` back gave this: v0.4.0's `status` and `timeline` exited 0 on all five; `control.json` matched the backup; a check on each held loop exited 0 and sent nothing; and a v0.4.0 daemon started from `current` ran checks, with 0 sends.
-- **What a rollback does not undo.** Anything the new build did after the backup is lost: checks, journal records, and sends made and counted. Files the new build created outside the state format stay in place, unread by v0.4.0. That includes those listed above and the per-user files of Studio, Cortex, the account router and usage reserves. Those per-user files were not exercised here.
+- **What a rollback does not undo.** Anything the new build did after the backup is lost: checks, journal records, and sends made and counted. The state-directory files the new build created outside the state format, listed above, stay in place, unread by v0.4.0. Per-user files are not all like that: see the accounts catalog below. Studio, Cortex, router-set and usage-reserve files were not exercised.
 - **v0.4.0 without the backup does not fail closed.** On the directories the new build had written, `status`, `validate`, `timeline`, `tick` and `pause` all exited 0, and its checks sent nothing in this run. Its first check of the working loop dropped `childHashesKeyed` from `state.json`, and it would drop the other fields added since format 8 the same way (listed in [operations](operations.md#upgrading-and-rolling-back)). That loses data quietly rather than refusing. It cannot be changed in a published binary, so the release notes must say it and point to the backup.
 - **The one loop v0.4.0 refuses** is one whose `control.json` holds a tagged local claim (a JSON array). Tested with a crafted claim record, not a real enrolled claim: `status`, `tick`, `pause` and `resume` each exited 1 (`control.json could not be read …`, `cannot unmarshal array …`), nothing was sent and the file was left byte for byte.
+
+**The accounts catalog does not roll back by itself.** This was run on 2026-12-12 against a build of `main` at `da168464`, before #1058, with the catalog v0.4.0 had made in the fixture work directory (schema 1, two fictional entries). An extra fictional loop named a catalog account. No real login or catalog was read.
+- **Ordinary actions on the new build kept schema 1:** `accounts list`, `accounts check`, `accounts use` and `accounts order`, and `status`, `tick` and `doctor` of the loop that names an account. `check` rewrote the file with its new observation.
+- **The Grok Build entry raised it.** `accounts add --provider cursor --selection explicit_directory` (a Grok Build login folder) raised it to schema 3. `accounts remove` of that entry left it at 3: the code keeps a catalog at 3 once it has been loaded at 3. The same entry is written by `accounts connect`, Studio's and the panel's account flows, which all save through the same update (from the code).
+- **v0.4.0 on the schema-3 catalog:**
+  - `accounts list`, `check`, `order` and `add` exited 1 (`accounts: catalog unavailable`);
+  - `init --account` and `fallbacks add --account --dry-run` exited 2 (`the accounts catalog could not be read`);
+  - `doctor` on the loop warned `accounts.catalog` ("Supervision is not affected");
+  - `validate`, `status`, `tick` and `doctor` of that loop exited 0;
+  - the catalog was left byte for byte.
+- **From v0.4.0's code, not run:** the panel's Accounts view shows the catalog as unavailable with no cards (`dock.go`), and `router run` with an accounts directory exits 1 (`router: cannot load accounts catalog`).
+- **Other files in the accounts directory.** v0.4.0 reads `logins.json`, the account order, the usage readings, `usage-refresh.json` and `usage-polling.json`; between v0.4.0 and `da168464` these have the same schema numbers and the same persisted fields. Four new quota-read reasons (`shell_route`, `partial_reading`, `account_type`, `api_key`) can be produced only by the Grok Build quota reader (`partial_reading`, `account_type`, `api_key`; `shell_route` is accepted but never written), which saves them in `grok-build-subscription-quota.json`, a file v0.4.0 does not read.
+- **Not checked:** usage polling run for hours, and router start on the new build.
+- **Restoring the copy works.** The catalog copied just before the Grok Build entry was added was put back, and v0.4.0's `accounts list` exited 0 and listed both entries.
+- **Consequence:** the backup must include the `accounts` directory, and restoring it is the way back. The [v0.5.0 notes](releases/v0.5.0.md#going-back-to-v040) say so.
 
 **Builds of `main` between v0.4.0 and now, from code.** The field list the state-format test fingerprints was computed with its own walk at v0.4.0 and at each merge that changed the format:
 

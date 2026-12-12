@@ -2,7 +2,7 @@ import { access, realpath, stat } from "node:fs/promises";
 import { constants } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 
-export const PLUGIN_VERSION = "0.5.0";
+export const PLUGIN_VERSION = "0.6.0";
 
 export const clientArgs = (): string[] => ["--client", `bb-plugin@${PLUGIN_VERSION}`];
 
