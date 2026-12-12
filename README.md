@@ -83,8 +83,9 @@ Every decision comes from structured signals: exit codes, JSON fields, HTTP stat
 
 - Edit, commit to or merge a repository.
 - Read your conversation to make a supervision decision. The optional Cortex turn checks read recent turns only when you run them or add their hook.
-- Log in, create accounts or copy credentials during supervision.
-- Call a model through a connection of its own. It runs your installed agent tool with the logins and permissions you already set up.
+- Sign in for you or create accounts. `looptender accounts connect` starts the provider's own sign-in only when you run it in a terminal, and you finish it in your browser.
+- Write, refresh or copy a login. With subscription switching on, the account router reads a connected subscription's access token from the provider tool's own store when it sends a request on that subscription, keeps it in memory only, and attaches it only to the provider's message paths. Studio's Accounts page reads only the expiry from a Codex login file, and off macOS a Claude Code one, to show whether it is present or expired. [What the router reads, holds and writes](docs/design/router.md#the-boundary-with-its-evidence).
+- Start a model request over a connection of its own. Supervision runs your installed agent tool with the logins and permissions you already set up. The opt-in account router forwards the requests of sessions you pointed at it, and nothing else.
 - Work around a provider's safeguards. A refusal or an account restriction is not a limit, and the loop holds for a person.
 
 **Stop and pause always win.** A stop is handled before anything else on every check.
@@ -148,7 +149,11 @@ looptender stop -c /private/example-loop/looptender.yaml
 looptender panel
 ```
 
-`stop` ends the supervised conversation at the next check, `resume` clears a hold, and `panel` opens Looptender Studio, the local pages for every loop. The [setup guide](docs/setup.md) covers scripted setup, accounts, limits and Windows.
+`stop` ends the supervised conversation at the next check, `resume` clears a hold, and `panel` opens Looptender Studio, the local pages for every loop. On macOS the printed path contains a space, so keep the quotes setup prints around it.
+
+The agent finishes the loop itself: when the whole task is done and verified, it runs the `complete` command its prompt names, and the loop holds and sends nothing more. A person can run `complete` too. To be done with the loop, run `stop`, then `looptender archive -c …`: the loop is listed apart, later setups in the same project stop warning about it, and a background daemon exits at its next check. `stop` alone leaves a background daemon running; `looptender daemon-shutdown -c …` ends it without archiving, and Ctrl-C ends a `--foreground` one. [Uninstalling](docs/install.md#uninstall) lists everything looptender keeps on your machine.
+
+The [setup guide](docs/setup.md) covers scripted setup, accounts, limits and Windows.
 
 ## Documentation
 
