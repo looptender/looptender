@@ -588,11 +588,28 @@ none is running and stops by itself when unused. The page can pause, stop and re
 loops, each after a review and a confirmation; --read-only opens one that cannot. --allow-changes
 also lets it replace a loop’s own build, edit routes and send allowances, and offer reviewed
 provider sign-in and quota reads. Opening an account page does not start sign-in. Supervision is not affected by starting,
-stopping or closing it. --classic opens the old panel page instead, kept only for the
-jobs Studio does not do yet; --studio-dir serves a directory of Studio files for a panel
-this command starts (a running panel keeps its own).`
+stopping or closing it. --studio-dir serves a directory of Studio files for a panel this
+command starts (a running panel keeps its own).
+
+--classic opens the old panel page instead. It is kept, being retired, for what Studio does
+not do yet: connect a new account with a label, remove an account, replace a loop's own
+build, and add a route to a loop (each needs --allow-changes too). With --account it opens
+that account there.`
 
 const panelClassicNotice = "The old panel page is being retired: Studio (looptender panel) does everything else. Use this page only to connect a new account with a label, remove an account, replace a loop's own build, or add a route to a loop."
+
+const panelEarlierBuildNotice = "The running panel is from an earlier build and cannot open Studio's Accounts page directly, so this opens Studio. Run looptender panel stop, then this command again, to land on Accounts."
+
+const panelEarlierRefusal = "not a panel page key"
+
+func panelOpeningOrStudio(open func(key string) (string, error), key string) (string, bool, error) {
+	opening, err := open(key)
+	if err == nil || key != studioOpeningKey(studioAccountsPage) || err.Error() != panelEarlierRefusal {
+		return opening, false, err
+	}
+	opening, err = open(studioOpenKey)
+	return opening, err == nil, err
+}
 
 func studioOpeningKey(page string) string {
 	if page == "" {
@@ -632,7 +649,7 @@ func panelCommand(e env, args []string) int {
 	changes := fs.Bool("allow-changes", false, "also let the page replace a loop's own build, edit routes and send allowances, and offer reviewed account sign-in and quota reads")
 	readOnly := fs.Bool("read-only", false, "open a panel that cannot change anything (pause, stop and resume are offered by default)")
 	studio := fs.Bool("studio", false, "open Looptender Studio (the default; kept for older callers)")
-	classic := fs.Bool("classic", false, "open the old panel page instead of Looptender Studio, for the jobs Studio does not do yet")
+	classic := fs.Bool("classic", false, "open the old panel page: connect an account with a label, remove an account, replace a loop's own build, add a route to a loop")
 	studioDir := fs.String("studio-dir", "", "serve this directory's Studio files at studio/ in a panel this command starts")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -725,10 +742,13 @@ func panelCommand(e env, args []string) int {
 			why = fmt.Sprintf("No browser was started: %v. ", err)
 		}
 	}
-	opening, err := panelRequestOpening(e.ctx, dir, rec, key, browser != nil)
+	opening, earlier, err := panelOpeningOrStudio(func(k string) (string, error) { return panelRequestOpening(e.ctx, dir, rec, k, browser != nil) }, key)
 	if err != nil {
 		e.errf("panel: %v", err)
 		return exitFailed
+	}
+	if earlier {
+		fmt.Fprintln(e.stdout, panelEarlierBuildNotice)
 	}
 	mode := ""
 	switch rec.mode() {

@@ -141,7 +141,7 @@ final class ControlsTests: XCTestCase {
         let readOnly = try Contract.panelStatus(Data(reply.utf8), exit: 0)
         XCTAssertEqual(readOnly.exposure, exposure)
         let restart = try XCTUnwrap(ConfirmationBuilder.openWithControls(readOnly, accountID: accountID))
-        XCTAssertEqual(restart.messageText, "Restart Studio for management?")
+        XCTAssertEqual(restart.messageText, "Restart the panel for management?")
         XCTAssertTrue(restart.informativeText.hasPrefix("The current panel is stopped first"))
         XCTAssertTrue(restart.informativeText.contains(exposure))
         XCTAssertEqual(restart.buttons.map(\.title), ["Cancel", "Restart for Management"])
@@ -150,7 +150,7 @@ final class ControlsTests: XCTestCase {
         var stopped = PanelStatus(schemaVersion: 1, running: false, idleRemainingSeconds: nil)
         stopped.exposure = exposure
         let open = try XCTUnwrap(ConfirmationBuilder.openWithControls(stopped, accountID: accountID))
-        XCTAssertEqual(open.messageText, "Open Studio for management?")
+        XCTAssertEqual(open.messageText, "Open the classic panel for management?")
         XCTAssertTrue(open.informativeText.contains(exposure))
         XCTAssertFalse(open.informativeText.contains("read-only"))
         var allowing = readOnly

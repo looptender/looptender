@@ -235,9 +235,9 @@ public enum ConfirmationBuilder {
         let restart = status.requiresManagementRestart
         let what = exposure + " Opening does not sign in or run a model probe. Stop the Panel Page turns management off."
         return Confirmation(
-            messageText: restart ? "Restart Studio for management?" : "Open Studio for management?",
+            messageText: restart ? "Restart the panel for management?" : "Open the classic panel for management?",
             informativeText: restart ? "The current panel is stopped first; pages open on it will disconnect. " + what : what,
             buttons: [ConfirmButton(title: "Cancel", destructive: false, command: nil),
-                      ConfirmButton(title: restart ? "Restart for Management" : "Open Studio for Management", destructive: false, command: .openAccountWithChanges(id: accountID))])
+                      ConfirmButton(title: restart ? "Restart for Management" : "Open Classic Panel for Management", destructive: false, command: .openAccountWithChanges(id: accountID))])
     }
 }

@@ -526,7 +526,7 @@ func (w *World) panelJSON() string {
 		}
 		return string(out)
 	}
-	opened := panel("--read-only", "--no-open", "--offline")
+	opened := panel("--read-only", "--no-open", "--offline", "--idle", "1m")
 	defer panel("stop")
 	address := panelOpening.FindString(opened)
 	if address == "" {

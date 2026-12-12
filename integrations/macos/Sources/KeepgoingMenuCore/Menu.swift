@@ -497,8 +497,9 @@ public enum MenuBuilder {
         case .readStatus: return ["panel", "status", "--json"]
         case .openStudio: return ["panel", "--allow-changes", "--studio"]
         case .openPanel: return ["panel"]
-        case .openAccountWithChanges(let id): return id.count == 32 && id.allSatisfy { "0123456789abcdef".contains($0) } ? ["panel", "--allow-changes", "--account", id] : nil
-        case .connectAccount(let id), .openAccount(let id): return id.count == 32 && id.allSatisfy { "0123456789abcdef".contains($0) } ? ["panel", "--account", id] : nil
+        case .openAccountWithChanges(let id): return id.count == 32 && id.allSatisfy { "0123456789abcdef".contains($0) } ? ["panel", "--allow-changes", "--classic", "--account", id] : nil
+        case .connectAccount(let id): return id.count == 32 && id.allSatisfy { "0123456789abcdef".contains($0) } ? ["panel", "--classic", "--account", id] : nil
+        case .openAccount(let id): return id.count == 32 && id.allSatisfy { "0123456789abcdef".contains($0) } ? ["panel", "--account", id] : nil
         case .openLoop(let key): return Contract.validKey(key) ? ["panel", "--loop", key] : nil
         case .stopPanel: return ["panel", "stop"]
         case .review(let action, let key): return Contract.validKey(key) ? ["client", "review", action.rawValue, "--loop", key, "--json"] : nil

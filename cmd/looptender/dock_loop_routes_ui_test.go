@@ -490,7 +490,7 @@ for (const [label, url, wantText] of [
   assert(s.doc.querySelector(".loop-route-bar").textContent.includes(wantText), label + " mode label");
   s.doc.querySelector('[data-focus="loop-route-mgmt-open"]').click();
   await s.settle(() => s.doc.querySelector(".loop-route-mgmt"));
-  assert(s.doc.querySelector(".loop-route-mgmt").textContent.includes("looptender panel --allow-changes"));
+  assert(s.doc.querySelector(".loop-route-mgmt").textContent.includes("looptender panel --classic --allow-changes"));
   if (label === "bb_caller") {
     const srv = await (await s.window.fetch("api/v1/server")).json();
     const prep = await (await s.window.fetch("api/v1/routes/prepare", {

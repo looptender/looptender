@@ -28,7 +28,7 @@ func TestDockAccountsClarityStaticInvariants(t *testing.T) {
 	if strings.Contains(help, "\u2014") {
 		t.Error("routes-help.html contains an em dash")
 	}
-	for _, want := range []string{"Manage Account in Studio", "--classic --allow-changes"} {
+	for _, want := range []string{"Manage Account in Classic Panel", "--classic --allow-changes"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("routes-help.html missing %q", want)
 		}
@@ -339,7 +339,7 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
       }
       return fetch(target, { method: init.method || "GET", headers });
     };
-    assert(ctrl.helpHtml.includes("Manage Account in Studio"), "routes-help missing macOS menu entry guidance");
+    assert(ctrl.helpHtml.includes("Manage Account in Classic Panel"), "routes-help missing macOS menu entry guidance");
     w.eval(ctrl.js);
     await settle(80);
     // Real panelHandler server config returned changes="on" and no Full-mode flags => Controls mode.
@@ -354,7 +354,7 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
     await settle();
     const mgmt = w.document.querySelector(".acct-mgmt-panel");
     assert(mgmt, "clicking How to reconnect… did not open management guidance panel");
-    assert(mgmt.textContent.includes("Manage Account in Studio"), "mgmt panel missing macOS Manage Account in Studio item");
+    assert(mgmt.textContent.includes("Manage Account in Classic Panel"), "mgmt panel missing macOS Manage Account in Studio item");
     assert(mgmt.textContent.includes("looptender panel stop"), "mgmt panel missing panel stop command");
     assert(mgmt.textContent.includes("--account CONNECTION_ID"), "mgmt panel leaked raw ID when Identifiers off");
     // Toggle Identifiers ON -> fills real fictional ID

@@ -217,7 +217,7 @@ extension MenuBuilder {
         let open = MenuRow(kind: .action, title: "Open Account in Studio…", detail: "", symbol: "macwindow", accessibilityLabel: "Open account \(a.label) in Studio", accessibilityHelp: "Opens the Accounts page in Studio; sign-in and usage controls are separate.", toolTip: "", command: a.id.map { .openAccount(id: $0) } ?? .openPanel)
         var children = [open]
         if let id = a.id {
-            children.append(MenuRow(kind: .action, title: "Manage Account in Studio…", detail: "", symbol: "slider.horizontal.3", accessibilityLabel: "Manage account \(a.label) in Studio", accessibilityHelp: "Opens this account through the confirmed management launcher. Sign-in and changes require their own reviews.", toolTip: "", command: .connectAccount(id: id)))
+            children.append(MenuRow(kind: .action, title: "Manage Account in Classic Panel…", detail: "", symbol: "slider.horizontal.3", accessibilityLabel: "Manage account \(a.label) in the classic panel", accessibilityHelp: "Opens this account on the classic panel page through the confirmed management launcher, to connect, sign in again or remove it until Studio can. Sign-in and changes require their own reviews.", toolTip: "", command: .connectAccount(id: id)))
         }
         if let u = a.usageUpdating {
             children.append(quotaStatus(u.text))

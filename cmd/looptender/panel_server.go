@@ -187,7 +187,7 @@ func (s *panelState) mint(key string, asFile bool) (address, file string, err er
 
 func (s *panelState) mintFor(key string, asFile, person bool) (address, file string, err error) {
 	if !panelOpeningKeyValid(key) {
-		return "", "", errors.New("not a panel page key")
+		return "", "", errors.New(panelEarlierRefusal)
 	}
 	code, err := panelRandom(32)
 	if err != nil {
