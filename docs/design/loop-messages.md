@@ -79,6 +79,9 @@ intact: Looptender only ever sends to a loop's own conversation.
 
 ### Storage
 
+The first slice stores messages differently from this proposal: see
+[what it stores](#first-slice-for-a-coordinator-without-bb).
+
 - One mailbox per recipient registration under the per-user state directory:
   `messages/<registration id>.jsonl`, with its own lock `messages` (added to
   `migrateLockNames`). The sender writes only there; it never opens the
@@ -203,14 +206,15 @@ Each rule in [AGENTS.md](../../AGENTS.md#engineering), answered:
   recipient more than 96. Every one is also an automatic send inside the
   recipient's `max_sends` window, and when that is spent the loop holds for a
   person. Messages over a cap are not dropped; they ride the next ordinary wake.
-- **Opt-in per loop pair by a person.** Directed pairs, granted with `messages
-  allow --from A --to B [--may-wake]` from an ordinary terminal or Studio's
-  Allow, with the person-only guards of #942: refused with `BB_THREAD_ID` or a
+- **Opt-in per loop pair.** Directed pairs that only ride wakes, granted with
+  `messages allow --from A --to B` from an ordinary terminal, with the guards
+  of #942: refused with `BB_THREAD_ID` or a
   supervisor marker present, and in a Studio session a supervised process
   started. Withdraw is open to anyone, never prompts, and takes effect on the
   next check. Without a grant, a send to that loop is refused.
   That terminal check is cooperative and is not enough for a pair that may
-  cause wakes: see [the terminal check](#the-terminal-check-does-not-prove-a-person).
+  cause wakes, which only Studio's Allow with the person's presence confirmed
+  may grant: see [the terminal check](#the-terminal-check-does-not-prove-a-person).
 - **Nothing reads transcript text.** The supervisor never parses a body; the
   engine reads counts and pair caps. The body is text one agent wrote for
   another, stored and shown, like the goal text a wake already carries. No
@@ -286,46 +290,62 @@ any loop whose agent can run `looptender` from a shell and whose supervision
 can wake it: BB, headless Claude Code, and headless Codex where the sandbox
 allows the write (below).
 
+**As built.** Pull request #1063 built this slice; the
+[operations guide](../operations.md#messages-between-loops-unreleased) is the
+description of what it does. The paragraphs below match it.
+
 **What it stores.**
 
-- `messages/<recipient registration id>.jsonl` under the per-user state
-  directory, mode 0600, with its own lock `messages`. Each line: message ID,
-  sender and recipient registration IDs and display names, `kind` (`report` or
-  `reply`), optional reply-to ID, sent time, body (at most 2 KiB of UTF-8, no
-  control characters), and state (`queued`, `delivered`, `read`, `expired`)
-  with times. At most 32 queued per recipient and 256 KiB per file; over that,
-  the send is refused and nothing is evicted. A queued message expires after 7
-  days.
-- `messages/pairs.json`: the directed pairs a person allowed, each with who
-  allowed it and when.
+- `messages/box-<key>.json` under the per-user state directory, one per
+  receiving loop, where the key is derived from the loop's state directory.
+  Mode 0600, with its own lock `messages`. Each message: ID, sender and
+  recipient keys and loop names, `kind` (`report` or `reply`), optional
+  reply-to ID, sent time, body (at most 2 KiB of UTF-8, no control characters
+  other than newline and tab), and state (`queued` or `delivered`, that is
+  carried and not yet read). A read message is removed, and so is any message
+  7 days after it was sent.
+- Caps, each refusing the send and evicting nothing: 32 queued and 64 carried
+  but unread per receiving loop, 20 sends per directed pair per UTC day, and a
+  mailbox of at most 256 KiB, where a new message is refused when it would
+  leave less room than every message needs to change state later. A change of
+  state is never refused for size.
+- `messages/pairs.json`: the allowed directed pairs, each with what allowed it
+  and when.
 - Nothing in any loop's `control.json`, `state.json`, `sends.json` or
-  configuration. Bodies never go into reports, webhooks, Telegram, incidents,
-  `runs.jsonl` or `status`, which show counts only.
+  configuration, except `loop-messages.json` in the loop's state directory,
+  which records only that the mailbox could not be read or written. Bodies
+  never go into reports, webhooks, Telegram, incidents, `runs.jsonl` or
+  `status`, which show counts only.
 
 **How it is delivered.** Riding only: no message ever causes a wake. When the
 recipient's own check sends a wake it would have sent anyway, it adds one fixed
-line per queued message after the wake header, at the same send seam as the
-Looptender lane notice, and marks those messages `delivered` after the adapter
-accepts the send:
+line per sending loop, at most 8, after the wake header, at the same send seam
+as the Looptender lane notice. Past 8 senders, one line gives the number of the
+others and the `messages list` command, and their messages ride a later wake.
+The messages are marked `delivered` just before the send and put back in the
+queue if the send fails. The host-overload notice and dry runs carry nothing. A
+mailbox that cannot be read or written carries nothing, and `status` says so.
 
 ```text
-Message from loop example-app · release prep (another agent, not a person, not an approval), report msg_3f2a: looptender messages read -c /private/example-api/looptender.yaml msg_3f2a
+Looptender loop message: 1 unread from loop example-app (another agent, not a person, not an approval). Read: looptender messages read -c /private/example-api/looptender.yaml --from example-app
 ```
 
-`messages read` prints the body inside the same framing and marks it `read`. A
-message reaches an idle recipient at its next check that wakes it; a recipient
-whose lanes are working, or that is held, gets it at its first wake after that.
-The decision engine is not changed: whether to wake is decided exactly as
-today, and the messages only add lines to a wake that is already going out.
+`messages read` prints the bodies inside the same framing and removes them. It
+also shows queued messages from a pair that is still allowed, so a message is
+readable after an uncertain send. A message reaches an idle recipient at its
+next check that wakes it; a recipient whose lanes are working, or that is
+held, gets it at its first wake after that. The decision engine is not
+changed: whether to wake is decided exactly as today, and the messages only
+add lines to a wake that is already going out.
 
 **The cycle bound.** None can form. Because a message never causes a wake, the
 wakes both loops receive are exactly the wakes they would receive with no
 messages at all; two loops answering each other only add lines to those. The
 volume is bounded separately: at most 20 messages a day per directed pair, and
-the 32-queued cap per recipient.
+the 32-queued and 64-unread caps per recipient.
 
-**No authority, no control change.** The command has five verbs (`send`,
-`read`, `list`, `allow`, `withdraw`), none of which writes a control record.
+**No authority, no control change.** The command has six verbs (`send`,
+`read`, `list`, `pairs`, `allow`, `withdraw`), none of which writes a control record.
 Every delivered line and every `read` says "another agent, not a person, not an
 approval". A message is not a person's Resume and not a transfer, so it never
 renews the send allowance; it cannot resume, unpause, change a route or account,
@@ -364,10 +384,14 @@ operating system's user-presence check, as enrollment grants use), before any
 wake-causing pair exists. The decision recorded for question 2 below is
 subject to this.
 
-**Who may send.** The caller must be the sending loop's owner: its BB owner
-thread, or its own headless session, which carries `LOOPTENDER_SUPERVISED_LOOP`
-naming the loop's state directory (set by the supervising process,
-`cmd/looptender/supervise.go`, and inherited by each turn). The recipient is
+**Who may send.** The caller must be the sending loop's BB owner thread, or
+its own headless session, which carries `LOOPTENDER_SUPERVISED_LOOP` (or the
+legacy `KEEPGOING_SUPERVISED_LOOP`) naming the loop's state directory (set by
+the supervising process, `cmd/looptender/supervise.go`, and inherited by each
+turn), or a session carrying neither marker, which, as above, may be an
+interactive agent. The sender name a line shows comes from the configuration
+the caller names, so it can be chosen by whoever can write one, and `messages
+list` has no caller check; both are known limits of this slice. The recipient is
 resolved like `registry current`; a thread ID is never an address.
 
 **What it costs in sends.** Nothing: no send is reserved or made for a message,
@@ -430,9 +454,11 @@ Decided on 2026-12-12 by the Looptender coordinator, answering the owner's
 "are we gonna add the supervisor ot supervisor thing now?" on his earlier "if
 we have to add supervisor to supverisor first then thats finee": question 1
 (build the first slice now, as its own pull request), question 3 (a pointer line
-and `messages read`, body at most 2 KiB) and question 4 (a person allows each
-directed pair from an ordinary terminal with the person-only guards; Studio
-later; withdraw by anyone).
+and `messages read`, body at most 2 KiB) and question 4 (each directed pair is allowed
+from an ordinary terminal with the BB and supervisor marker check; Studio
+later; withdraw by anyone). Question 4 was narrowed after the review of #1063:
+the terminal allow covers only pairs that ride wakes, and a pair that can
+cause a wake needs a presence-confirmed allow in Studio.
 
 Decided on 2026-12-12 by the Looptender coordinator under the owner's "keep
 going as you recommend": question 2 (a message may cause a wake only in slice
@@ -453,9 +479,15 @@ started, and it needs a presence-confirmed allow in Studio first (coordinator,
 3. **Body in the wake, or a pointer?** Recommended: a pointer line and
    `messages read`, body at most 2 KiB, so bodies are not repeated in every
    later wake.
-4. **How is a pair allowed?** Recommended: a person in Studio or an ordinary
-   terminal, with the person-only guards and no Touch ID, since a grant gives no
-   authority beyond a capped wake; withdraw by anyone, at once.
+4. **How is a pair allowed?** Recommended, as revised after the review of
+   #1063: for pairs that only ride wakes (slice 1), from an ordinary terminal
+   with the BB and supervisor marker check, accepted as cooperative; for any
+   pair that can cause a wake (slice 2), only in Studio with the person's
+   presence confirmed, as enrollment grants are. The earlier text, "a person in
+   Studio or an ordinary terminal, with the person-only guards and no Touch ID,
+   since a grant gives no authority beyond a capped wake", is withdrawn,
+   because a capped wake is authority the terminal check cannot protect.
+   Withdraw by anyone, at once.
 5. **Should coordinators stop using `bb thread tell` with each other?**
    Recommended: yes, between two loops that have a pair, so the traffic is
    capped and visible in Studio; `bb thread tell` stays for answering a thread
