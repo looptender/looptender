@@ -56,6 +56,25 @@ func panelAccountByIDOrHandle(accountsDir, value string) string {
 	return value
 }
 
+func panelAccountHandle(accountsDir, value string) string {
+	dir, err := accountsDirectory(accountsDir)
+	if err != nil {
+		return value
+	}
+	f, err := accounts.Load(dir)
+	if err != nil {
+		return value
+	}
+	for _, e := range f.Entries {
+		if e.ID == value {
+			if h := f.Handle(value); h != "" {
+				return h
+			}
+		}
+	}
+	return value
+}
+
 func (c *panelChanges) serveAccountQuota(w http.ResponseWriter, r *http.Request, rest, session string) {
 	id, step, ok := strings.Cut(strings.TrimPrefix(rest, panelAccountQuotaPrefix), "/")
 	if !ok || !panelAccountID.MatchString(id) || (step != "prepare" && step != "confirm") {

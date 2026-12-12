@@ -28,13 +28,14 @@ func TestPanelAccountOpeningSelectsOnlyThatAccount(t *testing.T) {
 func TestPanelOpeningsLandOnStudioUnlessClassic(t *testing.T) {
 	id := strings.Repeat("b", 32)
 	for key, want := range map[string]string{
-		studioOpeningKey(""):              "/s/x/studio/",
-		studioOpeningKey("l0123456789ab"): "/s/x/studio/?loop=l0123456789ab",
-		studioOpenKey:                     "/s/x/studio/",
-		studioOpeningKey("accounts"):      "/s/x/studio/accounts",
-		"":                                "/s/x/",
-		"l0123456789ab":                   "/s/x/#/loop/l0123456789ab",
-		"a" + id:                          "/s/x/#/accounts/" + id,
+		studioOpeningKey(""):               "/s/x/studio/",
+		studioOpeningKey("l0123456789ab"):  "/s/x/studio/?loop=l0123456789ab",
+		studioOpenKey:                      "/s/x/studio/",
+		studioOpeningKey("accounts"):       "/s/x/studio/accounts",
+		studioOpeningKey("accounts/" + id): "/s/x/studio/accounts?account=" + id,
+		"":                                 "/s/x/",
+		"l0123456789ab":                    "/s/x/#/loop/l0123456789ab",
+		"a" + id:                           "/s/x/#/accounts/" + id,
 	} {
 		if !panelOpeningKeyValid(key) {
 			t.Errorf("%q refused", key)
@@ -43,7 +44,7 @@ func TestPanelOpeningsLandOnStudioUnlessClassic(t *testing.T) {
 			t.Errorf("%q opens %q, want %q", key, got, want)
 		}
 	}
-	for _, key := range []string{studioOpenKey + "/", studioOpenKey + "/studio", studioOpenKey + "/../x", "lnothex", "studio/l0123456789ab/x", studioOpeningKey("a" + id), studioOpeningKey("accounts/x"), studioOpeningKey("Accounts")} {
+	for _, key := range []string{studioOpenKey + "/", studioOpenKey + "/studio", studioOpenKey + "/../x", "lnothex", "studio/l0123456789ab/x", studioOpeningKey("a" + id), studioOpeningKey("accounts/x"), studioOpeningKey("Accounts"), studioOpeningKey("accounts/" + id + "/x"), studioOpeningKey("accounts/" + strings.ToUpper(id)), studioOpeningKey("accounts/a" + id), studioOpeningKey("accounts/")} {
 		if panelOpeningKeyValid(key) {
 			t.Errorf("%q accepted", key)
 		}
@@ -86,38 +87,50 @@ func earlierBuildOpeningKeyValid(key string) bool {
 	return key == "" || key == studioOpenKey || panelPageKeyValid(key)
 }
 
+func accountsPageBuildOpeningKeyValid(key string) bool {
+	return key == studioOpeningKey(studioAccountsPage) || earlierBuildOpeningKeyValid(key)
+}
+
 func TestNewerCLIOpensStudioOnAPanelFromAnEarlierBuild(t *testing.T) {
 	accounts := studioOpeningKey(studioAccountsPage)
+	one := studioOpeningKey(studioAccountsPage + "/" + strings.Repeat("e", 32))
 	for _, c := range []struct {
-		name    string
-		valid   func(string) bool
-		key     string
-		sent    []string
-		earlier bool
+		name     string
+		valid    func(string) bool
+		key      string
+		sent     []string
+		fellBack string
 	}{
-		{"earlier panel, accounts", earlierBuildOpeningKeyValid, accounts, []string{accounts, studioOpenKey}, true},
-		{"current panel, accounts", panelOpeningKeyValid, accounts, []string{accounts}, false},
-		{"earlier panel, loop", earlierBuildOpeningKeyValid, studioOpeningKey("l0123456789ab"), []string{studioOpeningKey("l0123456789ab")}, false},
+		{"earlier panel, accounts", earlierBuildOpeningKeyValid, accounts, []string{accounts, studioOpenKey}, studioOpenKey},
+		{"current panel, accounts", panelOpeningKeyValid, accounts, []string{accounts}, ""},
+		{"earlier panel, loop", earlierBuildOpeningKeyValid, studioOpeningKey("l0123456789ab"), []string{studioOpeningKey("l0123456789ab")}, ""},
+		{"current panel, one account", panelOpeningKeyValid, one, []string{one}, ""},
+		{"accounts-page panel, one account", accountsPageBuildOpeningKeyValid, one, []string{one, accounts}, accounts},
+		{"earlier panel, one account", earlierBuildOpeningKeyValid, one, []string{one, accounts, studioOpenKey}, studioOpenKey},
 	} {
 		var sent []string
-		opening, earlier, err := panelOpeningOrStudio(func(k string) (string, error) {
+		opening, fellBack, err := panelOpeningOrStudio(func(k string) (string, error) {
 			sent = append(sent, k)
 			if !c.valid(k) {
 				return "", errors.New(panelEarlierRefusal)
 			}
 			return "opening for " + k, nil
 		}, c.key)
-		if err != nil || earlier != c.earlier || !reflect.DeepEqual(sent, c.sent) || opening != "opening for "+sent[len(sent)-1] {
-			t.Errorf("%s: %q %v %v sent %v", c.name, opening, earlier, err, sent)
+		if err != nil || fellBack != c.fellBack || !reflect.DeepEqual(sent, c.sent) || opening != "opening for "+sent[len(sent)-1] {
+			t.Errorf("%s: %q %q %v sent %v", c.name, opening, fellBack, err, sent)
 		}
 	}
 	other := errors.New("the panel did not answer on its private socket")
-	var sent []string
-	if _, earlier, err := panelOpeningOrStudio(func(k string) (string, error) { sent = append(sent, k); return "", other }, accounts); err != other || earlier || len(sent) != 1 {
-		t.Errorf("another failure was retried or hidden: %v %v %v", err, earlier, sent)
+	for _, key := range []string{accounts, one} {
+		var sent []string
+		if _, fellBack, err := panelOpeningOrStudio(func(k string) (string, error) { sent = append(sent, k); return "", other }, key); err != other || fellBack != "" || len(sent) != 1 {
+			t.Errorf("another failure was retried or hidden: %v %q %v", err, fellBack, sent)
+		}
 	}
-	if !strings.Contains(panelEarlierBuildNotice, "looptender panel stop") {
-		t.Error("the notice does not say how to land on Accounts")
+	for _, notice := range []string{panelEarlierBuildNotice, panelEarlierAccountNotice} {
+		if !strings.Contains(notice, "looptender panel stop") {
+			t.Errorf("%q does not say how to land on the page", notice)
+		}
 	}
 }
 

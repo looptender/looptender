@@ -189,9 +189,17 @@ func TestPanelAccountByIDOrHandle(t *testing.T) {
 			t.Errorf("%q resolved to %q, want %q", value, got, want)
 		}
 	}
+	for value, want := range map[string]string{handle: handle, e.ID: handle, unknown: unknown} {
+		if got := panelAccountHandle(dir, value); got != want {
+			t.Errorf("%q opens Studio on %q, want %q", value, got, want)
+		}
+	}
 	other, _ := accountFixture(t, "codex")
 	if got := panelAccountByIDOrHandle(other, handle); got != handle {
 		t.Errorf("another catalog resolved the handle to %q", got)
+	}
+	if got := panelAccountHandle(other, e.ID); got != e.ID {
+		t.Errorf("another catalog gave the ID the handle %q", got)
 	}
 	r := dockReport{Accounts: func() *accounts.View { v := accounts.ReadView(dir, time.Now()); return &v }()}
 	if l := buildPanelList(r).AccountQuotas; l == nil || len(l.Accounts) != 1 || l.Accounts[0].ID != handle {

@@ -126,7 +126,7 @@ new can be changed through it. Tested with fictional fixtures only.
 ```sh
 keepgoing panel                  # start the panel if needed, and open Looptender Studio
 keepgoing panel --loop NAME      # open one loop in Studio (a name, registration ID or key)
-keepgoing panel --account ID     # open Studio's Accounts page
+keepgoing panel --account ID     # open that account in Studio's Accounts page
 keepgoing panel --classic        # open the old panel page, only for the jobs Studio does not do yet
 keepgoing panel --no-open        # print a single-use address and start no browser
 keepgoing panel status           # running or not, since when, the port, the idle limit
@@ -157,7 +157,7 @@ Two panel processes cannot persist. Each removes only the socket and the record 
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--loop NAME` | none | Open that loop in Studio (`studio/?loop=KEY`), or its classic page with `--classic`. A name shared by two loops is refused; pass the registration ID. |
-| `--account ID` | none | Open Studio's Accounts page (`studio/accounts`), which offers sign-in again for an account; Studio has no per-account anchor, so the whole page opens. With `--classic`, that account on the old page, where a new account is connected with a label or an account removed. A running panel from an earlier build cannot open `studio/accounts`: the command then opens Studio's Overview and prints that `keepgoing panel stop` and the same command land on Accounts. |
+| `--account ID` | none | Open that account on Studio's Accounts page (`studio/accounts?account=HANDLE`, the account's Studio handle; an ID is turned into it), which scrolls to the account's row and marks it, and offers sign-in again for it. An account Studio does not list opens the whole page with "No such account. Showing all accounts." With `--classic`, that account on the old page, where a new account is connected with a label or an account removed. A running panel from an earlier build cannot open one account: the command then opens Studio's Accounts page, or Studio's Overview on a build older still, and prints that `keepgoing panel stop` and the same command land on the account. |
 | `--classic` | off | Open the old panel page instead of Studio, for the jobs Studio does not do yet: connect a new account with a label, remove an account, replace a loop's own build, add a route to a loop (each with `--allow-changes`). `--help` names them; the command prints a line saying the page is being retired. |
 | `--studio` | off | Open Looptender Studio at `studio/` under the session path. It is the default now; the flag is kept so older callers, such as the menu, keep working. It cannot be combined with `--classic`. |
 | `--studio-dir DIR` | none | Serve this directory's Studio files at `studio/` in a panel this command starts, in place of the Studio built into the binary; a running panel keeps its own. Files are read through a root that no path or link can leave; names starting with a dot are not served. Because anything that can write to that directory runs its script in your session, no session on such a panel counts as opened by a person: pause and stop work, resume and other person-only changes are refused. |
