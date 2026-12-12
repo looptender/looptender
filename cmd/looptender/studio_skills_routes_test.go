@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -30,6 +31,7 @@ func TestStudioSkillRouteFoldersOnlyCatalogFoldersInsideTheAccountsDirectory(t *
 		{ID: "codex-on-a", Provider: "codex", Model: "example-codex", AccountDir: dir + "/acct-a"},
 		{ID: "claude-not-listed", Provider: "claude-code", Model: "example-large", AccountDir: dir + "/acct-z"},
 		{ID: "claude-root", Provider: "claude-code", Model: "example-large", AccountDir: dir},
+		{ID: "codex-b-off", Provider: "codex", Model: "example-codex", AccountDir: dir + "/acct-b", Disabled: true},
 	}
 	got := studioSkillRouteFoldersFrom(dir, catalog, routes)
 	if len(got) != 2 {
@@ -61,7 +63,9 @@ func TestStudioSkillRouteFoldersCountWhatTheCapLeavesOut(t *testing.T) {
 		routes = append(routes, config.Route{ID: "r", Provider: "claude-code", Model: "example", AccountDir: d})
 	}
 	src := studioSkillFixture()
-	src.routes = func() []studioSkillRouteFolder { return studioSkillRouteFoldersFrom(dir, catalog, routes) }
+	src.routes = func() studioSkillRouteRead {
+		return studioSkillRouteRead{AccountsDir: dir, Folders: studioSkillRouteFoldersFrom(dir, catalog, routes)}
+	}
 	out, err := src.build(false)
 	if err != nil {
 		t.Fatal(err)
@@ -75,9 +79,9 @@ func studioSkillRouteFixture() *studioSkillSource {
 	src := studioSkillFixture()
 	deploy := studioSkillDoc("deploy", "Ship the example app to staging.", "Run the deploy steps.")
 	extra := studioSkillDoc("route-only", "Only this route has it.", "Route steps.")
-	src.routes = func() []studioSkillRouteFolder {
-		return []studioSkillRouteFolder{{Path: "/home/example/.config/looptender/accounts/acct-example/skills", Layout: "claude",
-			Routes: []studioSkillRoute{{Rank: 2, ID: "claude-second", ProviderName: "Claude Code", Model: "example-large", Effort: "medium"}}}}
+	src.routes = func() studioSkillRouteRead {
+		return studioSkillRouteRead{AccountsDir: "/home/example/.config/looptender/accounts", Folders: []studioSkillRouteFolder{{Path: "/home/example/.config/looptender/accounts/acct-example/skills", Layout: "claude",
+			Routes: []studioSkillRoute{{Rank: 2, ID: "claude-second", ProviderName: "Claude Code", Model: "example-large", Effort: "medium"}}}}}
 	}
 	src.scan = func(roots []cortexskills.Root) ([]cortexskills.Root, []cortexskills.Observation) {
 		for i := range roots {
@@ -149,5 +153,60 @@ func TestStudioSkillsRouteFoldersShowRouteIDsButNoPathsWithIdentifiers(t *testin
 func TestStudioSkillsWithoutAReaderReadNoRouteFolders(t *testing.T) {
 	if newStudioSkillSource(nil).routes != nil {
 		t.Fatal("a source with no reader would read the default accounts directory")
+	}
+}
+
+func TestStudioSkillsLinkTargetsIntoTheAccountsDirectoryAreWithheld(t *testing.T) {
+	src := studioSkillRouteFixture()
+	scan := src.scan
+	src.scan = func(roots []cortexskills.Root) ([]cortexskills.Root, []cortexskills.Observation) {
+		roots, obs := scan(roots)
+		home := filepath.Join(roots[0].Path, "linked-%s", "SKILL.md")
+		obs = append(obs,
+			cortexskills.Observation{Root: 0, Path: strings.Replace(home, "%s", "abs", 1), DirectoryID: "linked-abs", LinkTarget: "/home/example/.config/looptender/accounts/acct-example/skills/abs", Code: "external_link_unknown"},
+			cortexskills.Observation{Root: 0, Path: strings.Replace(home, "%s", "rel", 1), DirectoryID: "linked-rel", LinkTarget: "../../.config/looptender/accounts/acct-example/skills/rel", Code: "external_link_unknown"},
+			cortexskills.Observation{Root: 0, Path: strings.Replace(home, "%s", "out", 1), DirectoryID: "linked-out", LinkTarget: "/srv/example/skills/out", Code: "external_link_unknown"},
+		)
+		return roots, obs
+	}
+	out, err := src.build(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(out)
+	if strings.Contains(string(body), "acct-example") || !strings.Contains(string(body), "/srv/example/skills/out") {
+		t.Fatalf("link targets: %s", body)
+	}
+}
+
+func TestStudioSkillsSayWhenRouteFoldersCouldNotBeRead(t *testing.T) {
+	root := t.TempDir()
+	isolateAccountUseTestUserDir(t, root)
+	routesFile := filepath.Join(root, "routes.yaml")
+	if err := os.WriteFile(routesFile, []byte("version: 1\nroutes:\n  - {id: Claude-Upper, provider: claude-code, model: example, group: g, enter: headless}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LOOPTENDER_ROUTES_FILE", routesFile)
+	t.Setenv("KEEPGOING_ROUTES_FILE", "")
+	read := studioSkillRouteFolders("")
+	if read.Problem != "routes_unreadable" || len(read.Folders) != 0 {
+		t.Fatalf("read: %+v", read)
+	}
+	if err := os.Remove(routesFile); err != nil {
+		t.Fatal(err)
+	}
+	if read := studioSkillRouteFolders(""); read.Problem != "" {
+		t.Fatalf("a missing routes.yaml is not a problem: %+v", read)
+	}
+	src := studioSkillFixture()
+	src.routes = func() studioSkillRouteRead { return studioSkillRouteRead{Problem: "catalog_unreadable"} }
+	out, err := src.build(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(out)
+	studioValidateServed(t, "skills", body)
+	if out.RouteFoldersProblem != "catalog_unreadable" || out.Coverage != "incomplete" {
+		t.Fatalf("problem not reported: %+v", out)
 	}
 }

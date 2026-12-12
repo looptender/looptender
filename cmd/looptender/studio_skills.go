@@ -37,6 +37,12 @@ type studioSkillRoute struct {
 	Effort       string `json:"effort,omitempty"`
 }
 
+type studioSkillRouteRead struct {
+	AccountsDir string
+	Folders     []studioSkillRouteFolder
+	Problem     string
+}
+
 type studioSkillRouteFolder struct {
 	Path    string
 	Layout  string
@@ -93,13 +99,14 @@ type studioSkills struct {
 	Skills        []studioSkillGroup `json:"skills"`
 	Omitted       int                `json:"omitted"`
 
-	RouteFoldersOmitted int `json:"routeFoldersOmitted,omitempty"`
+	RouteFoldersOmitted int    `json:"routeFoldersOmitted,omitempty"`
+	RouteFoldersProblem string `json:"routeFoldersProblem,omitempty"`
 }
 
 type studioSkillSource struct {
 	home     func() (string, error)
 	projects func() []studioSkillProject
-	routes   func() []studioSkillRouteFolder
+	routes   func() studioSkillRouteRead
 	scan     func([]cortexskills.Root) ([]cortexskills.Root, []cortexskills.Observation)
 	now      func() time.Time
 
@@ -137,29 +144,37 @@ func newStudioSkillSource(reader *dockReader) *studioSkillSource {
 	s := &studioSkillSource{home: os.UserHomeDir, projects: studioCortexProjects, scan: scanCortexSkills, now: time.Now}
 	if reader != nil {
 		dir := reader.accountsDir
-		s.routes = func() []studioSkillRouteFolder { return studioSkillRouteFolders(dir) }
+		s.routes = func() studioSkillRouteRead { return studioSkillRouteFolders(dir) }
 	}
 	return s
 }
 
-func studioSkillRouteFolders(accountsDir string) []studioSkillRouteFolder {
+func studioSkillRouteFolders(accountsDir string) studioSkillRouteRead {
 	dir, err := accountsDirectory(accountsDir)
 	if err != nil {
-		return nil
+		return studioSkillRouteRead{Problem: "accounts_directory_unavailable"}
 	}
+	out := studioSkillRouteRead{AccountsDir: dir}
 	catalog, err := accounts.Load(dir)
 	if err != nil {
-		return nil
+		out.Problem = "catalog_unreadable"
+		return out
 	}
 	path, err := config.StandardRoutesPath()
 	if err != nil {
-		return nil
+		out.Problem = "routes_unreadable"
+		return out
 	}
 	routes, err := config.LoadRoutes(path)
-	if err != nil {
-		return nil
+	if errors.Is(err, os.ErrNotExist) {
+		return out
 	}
-	return studioSkillRouteFoldersFrom(dir, catalog, routes.Routes)
+	if err != nil {
+		out.Problem = "routes_unreadable"
+		return out
+	}
+	out.Folders = studioSkillRouteFoldersFrom(dir, catalog, routes.Routes)
+	return out
 }
 
 var studioSkillRouteLayouts = map[string]string{"claude-code": "claude", "codex": "codex"}
@@ -181,7 +196,7 @@ func studioSkillRouteFoldersFrom(accountsDir string, catalog accounts.File, rout
 	at := map[string]int{}
 	for i, rt := range routes {
 		dir := filepath.Clean(rt.AccountDir)
-		if rt.AccountDir == "" || !folders[rt.Provider+"\x00"+dir] {
+		if rt.Disabled || rt.AccountDir == "" || !folders[rt.Provider+"\x00"+dir] {
 			continue
 		}
 		ref := studioSkillRoute{Rank: i + 1, ID: rt.ID, ProviderName: studioProviderName(rt.Provider), Model: rt.Model, Effort: rt.Effort}
@@ -289,8 +304,10 @@ func (s *studioSkillSource) build(identifiers bool) (studioSkills, error) {
 		add(p.Path, "project", p.Slug, p.Slug)
 	}
 	routesOmitted := 0
+	read := studioSkillRouteRead{}
 	if s.routes != nil {
-		for _, f := range s.routes() {
+		read = s.routes()
+		for _, f := range read.Folders {
 			if f.Omitted {
 				routesOmitted++
 				continue
@@ -313,7 +330,7 @@ func (s *studioSkillSource) build(identifiers bool) (studioSkills, error) {
 		}
 	}
 	shownFor := func(root int, p string) string {
-		if info[root].scope == "route" {
+		if info[root].scope == "route" || studioSkillInside(read.AccountsDir, p) {
 			return ""
 		}
 		return shown(p)
@@ -326,6 +343,10 @@ func (s *studioSkillSource) build(identifiers bool) (studioSkills, error) {
 		out.Coverage = "incomplete"
 	}
 	out.RouteFoldersOmitted = routesOmitted
+	out.RouteFoldersProblem = read.Problem
+	if read.Problem != "" {
+		out.Coverage = "incomplete"
+	}
 	for i, r := range report.Roots {
 		out.Roots = append(out.Roots, studioSkillRoot{Harness: info[i].harness, Scope: info[i].scope, Project: info[i].project, Folder: info[i].folder, Path: shownFor(i, r.Path), State: r.State,
 			Stopped: studioSkillShortPath(r.StoppedAt), Routes: info[i].routes, DefaultFolder: info[i].defaultFolder})
@@ -357,7 +378,7 @@ func (s *studioSkillSource) build(identifiers bool) (studioSkills, error) {
 			order = append(order, key)
 		}
 		in := studioSkillInstall{Harness: info[root].harness, Scope: info[root].scope, Project: info[root].project, Folder: info[root].folder,
-			Path: shownFor(root, sk.Path), State: sk.State, LinkTarget: shownFor(root, sk.LinkTarget)}
+			Path: shownFor(root, sk.Path), State: sk.State, LinkTarget: shownFor(root, studioSkillLinkCheck(read.AccountsDir, sk.Path, sk.LinkTarget))}
 		if locations[key] == nil {
 			locations[key] = map[string]bool{}
 		}
@@ -476,4 +497,24 @@ func (s *studioAPI) skillsBody(ctx context.Context, identifiers bool) ([]byte, e
 		return nil, errStudioSkillsUnread
 	}
 	return s.skills.read(identifiers)
+}
+
+func studioSkillInside(dir, p string) bool {
+	if dir == "" || p == "" || !filepath.IsAbs(p) {
+		return false
+	}
+	rel, err := filepath.Rel(dir, filepath.Clean(p))
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func studioSkillLinkCheck(dir, path, target string) string {
+	if target == "" || filepath.IsAbs(target) {
+		return target
+	}
+	for _, base := range []string{filepath.Dir(path), filepath.Dir(filepath.Dir(path))} {
+		if studioSkillInside(dir, filepath.Join(base, target)) {
+			return ""
+		}
+	}
+	return target
 }

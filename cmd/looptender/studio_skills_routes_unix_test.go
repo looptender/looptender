@@ -47,14 +47,7 @@ func TestStudioSkillsReadOnlyTheSkillsSubfolderOfARouteAccount(t *testing.T) {
 	t.Setenv("LOOPTENDER_ROUTES_FILE", routesFile)
 	t.Setenv("KEEPGOING_ROUTES_FILE", "")
 
-	var mu sync.Mutex
-	statted := []string{}
-	spy := func(fd int, name string, st *unix.Stat_t, flags int) error {
-		mu.Lock()
-		statted = append(statted, name)
-		mu.Unlock()
-		return unix.Fstatat(fd, name, st, flags)
-	}
+	spy := &skillSysSpy{}
 	var scannedRoots []cortexskills.Root
 	src := newStudioSkillSource(&dockReader{accountsDir: ""})
 	src.home = func() (string, error) { return filepath.Join(root, "home"), nil }
@@ -62,7 +55,7 @@ func TestStudioSkillsReadOnlyTheSkillsSubfolderOfARouteAccount(t *testing.T) {
 	src.now = func() time.Time { return now }
 	var observed []cortexskills.Observation
 	src.scan = func(roots []cortexskills.Root) ([]cortexskills.Root, []cortexskills.Observation) {
-		scannedRoots, observed = scanCortexSkillsWithStat(roots, spy)
+		scannedRoots, observed = scanCortexSkillsWithSys(roots, spy.stat, spy.sys())
 		return scannedRoots, observed
 	}
 	out, err := src.build(false)
@@ -78,10 +71,11 @@ func TestStudioSkillsReadOnlyTheSkillsSubfolderOfARouteAccount(t *testing.T) {
 			t.Errorf("a root outside the skills subfolder was scanned: %s", rr.Path)
 		}
 	}
-	for _, name := range statted {
-		if name == ".credentials.json" || name == "settings.json" || name == "sessions" || name == "one.jsonl" {
-			t.Errorf("an account file outside skills/ was looked at: %s", name)
-		}
+	if len(spy.calls) == 0 {
+		t.Fatal("the spy saw no call")
+	}
+	for _, v := range skillAccountViolations(spy.calls) {
+		t.Errorf("outside skills/: %s", v)
 	}
 	codes := map[string]string{}
 	for _, o := range observed {
@@ -98,5 +92,70 @@ func TestStudioSkillsReadOnlyTheSkillsSubfolderOfARouteAccount(t *testing.T) {
 		if strings.Contains(string(body), bad) {
 			t.Errorf("skills carry %q: %s", bad, body)
 		}
+	}
+}
+
+type skillSysSpy struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+func (p *skillSysSpy) record(op, name string) {
+	p.mu.Lock()
+	p.calls = append(p.calls, op+":"+name)
+	p.mu.Unlock()
+}
+
+func (p *skillSysSpy) stat(fd int, name string, st *unix.Stat_t, flags int) error {
+	p.record("stat", name)
+	return unix.Fstatat(fd, name, st, flags)
+}
+
+func (p *skillSysSpy) sys() skillSys {
+	return skillSys{
+		stat: p.stat,
+		readlink: func(fd int, name string, buf []byte) (int, error) {
+			p.record("readlink", name)
+			return unix.Readlinkat(fd, name, buf)
+		},
+		open: func(fd int, name string, flags int, mode uint32) (int, error) {
+			p.record("open", name)
+			return unix.Openat(fd, name, flags, mode)
+		},
+	}
+}
+
+func skillAccountViolations(calls []string) []string {
+	out := []string{}
+	for _, c := range calls {
+		op, name, _ := strings.Cut(c, ":")
+		switch {
+		case name == ".credentials.json" || name == "settings.json" || name == "sessions" || name == "one.jsonl":
+			out = append(out, c)
+		case name == "acct-example" && op != "open":
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func TestSkillAccountSpySeesAnEscapingLinkFollowed(t *testing.T) {
+	root := skillsTemp(t)
+	acct := filepath.Join(root, "accounts", "acct-example")
+	skillsWrite(t, filepath.Join(acct, "skills/deploy/SKILL.md"), skillFixture)
+	skillsWrite(t, filepath.Join(acct, ".credentials.json"), "decoy-credential-body")
+	skillLink(t, "../.credentials.json", filepath.Join(acct, "skills/escape"))
+	skillLink(t, "..", filepath.Join(acct, "skills/up"))
+	spy := &skillSysSpy{}
+	scanCortexSkillsWithSys(skillRoots(filepath.Join(acct, "skills"), filepath.Join(root, "accounts")), spy.stat, spy.sys())
+	got := skillAccountViolations(spy.calls)
+	escaped := false
+	for _, v := range got {
+		if v == "stat:.credentials.json" || v == "open:.credentials.json" {
+			escaped = true
+		}
+	}
+	if !escaped {
+		t.Fatalf("following a link out of skills/ was not seen: %v", spy.calls)
 	}
 }

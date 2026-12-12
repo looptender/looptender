@@ -1058,11 +1058,16 @@ document adds one root per such folder, after the user and project roots:
                 "model": "example-small" } ] }
 ```
 
-- **Which folders.** A standard route (`routes.yaml`, Claude Code or Codex)
-  whose `account_dir` is the folder of an `explicit_directory` account in the
+- **Which folders.** An enabled standard route (`routes.yaml`, Claude Code or
+  Codex; a disabled route is left out) whose `account_dir` is the folder of an `explicit_directory` account in the
   accounts catalog, and that folder is inside the accounts directory, resolved
   the same way Ask and Accounts resolve it. Routes on the same folder share one
-  root. At most 16 folders; `routeFoldersOmitted` counts the rest. Antigravity
+  root. At most 16 folders; `routeFoldersOmitted` counts the rest. If the
+  accounts folder, the catalog or `routes.yaml` cannot be read,
+  `routeFoldersProblem` says which (`accounts_directory_unavailable`,
+  `catalog_unreadable` or `routes_unreadable`), no route folder is read, and
+  `coverage` is `incomplete`; Studio shows "Route folders unavailable". A
+  missing `routes.yaml` is not a problem: there are no routes to read. Antigravity
   and Grok Build accounts are not read: Antigravity has no per-account folder,
   and standard routes are Claude Code or Codex only (a Grok Build login
   folder is used only from a loop's own list).
@@ -1075,12 +1080,18 @@ document adds one root per such folder, after the user and project roots:
 - **Labelled by route.** `folder` is `Route <rank> · skills` (or
   `Routes 2, 4 · skills`), ranks as on the Routes page. `routes` lists each
   route's `rank`, `providerName`, `model` and `effort`; its `id` is added only
-  with `?identifiers=1`. The account's name, id and folder path are never
-  sent: route roots and their copies carry no `path` or `linkTarget`, even
-  with identifiers.
+  with `?identifiers=1`. The account's name and id are never sent. Route roots
+  and their copies carry no `path` or `linkTarget`, even with identifiers,
+  and with identifiers a `path` or `linkTarget` from any other folder is also
+  withheld when it lies inside the accounts directory (a relative link target
+  is resolved first), so no account folder name is sent.
 - **Compared with the default folder.** `defaultFolder` is the folder the
   same harness loads without a login folder (`~/.claude/skills` or
   `~/.codex/skills`). Studio compares the two by skill name and digest.
+- **Route copies count like any copy.** A skill in a route folder is one more
+  installation of its group, so it counts toward `duplicate` ("In Several
+  Folders") and, when its bytes differ, `conflict` ("Differ"), and toward the
+  "folders found" count.
 
 In-process, a core that serves this also implements Studio's optional
 `SkillsBackend` interface, `Skills(ctx, identifiers bool)`, returning the

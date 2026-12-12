@@ -2368,6 +2368,14 @@
           "type": "integer",
           "minimum": 0,
           "description": "Route folders beyond the cap of 16, not read."
+        },
+        "routeFoldersProblem": {
+          "enum": [
+            "routes_unreadable",
+            "catalog_unreadable",
+            "accounts_directory_unavailable"
+          ],
+          "description": "Route login folders could not be looked up; none were read and coverage is incomplete."
         }
       }
     },

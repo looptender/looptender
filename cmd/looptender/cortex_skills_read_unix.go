@@ -16,11 +16,20 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+type skillSys struct {
+	stat     func(int, string, *unix.Stat_t, int) error
+	readlink func(int, string, []byte) (int, error)
+	open     func(int, string, int, uint32) (int, error)
+}
+
+var nativeSkillSys = skillSys{stat: unix.Fstatat, readlink: unix.Readlinkat, open: unix.Openat}
+
 type skillScanner struct {
 	roots                 []cortexskills.Root
 	obs                   []cortexskills.Observation
 	entries, files, bytes int
 	statEntry             func(int, string, *unix.Stat_t, int) error
+	sys                   skillSys
 }
 
 func skillReadCode(err error) string {
@@ -35,17 +44,17 @@ func skillReadCode(err error) string {
 		return "read_unknown"
 	}
 }
-func skillOpenParent(path string) (int, string, string) {
+func (s *skillScanner) openParent(path string) (int, string, string) {
 	if !validSkillPath(path) || path == "/" {
 		return -1, "", "unsafe_path"
 	}
 	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
-	fd, err := unix.Open("/", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	fd, err := s.sys.open(unix.AT_FDCWD, "/", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return -1, "", skillReadCode(err)
 	}
 	for _, p := range parts[:len(parts)-1] {
-		next, err := unix.Openat(fd, p, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+		next, err := s.sys.open(fd, p, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 		unix.Close(fd)
 		if err != nil {
 			return -1, "", skillReadCode(err)
@@ -54,15 +63,15 @@ func skillOpenParent(path string) (int, string, string) {
 	}
 	return fd, parts[len(parts)-1], ""
 }
-func skillAcquire(parent int, name string) (*os.File, string, string) {
+func (s *skillScanner) acquire(parent int, name string) (*os.File, string, string) {
 	var before unix.Stat_t
-	if err := unix.Fstatat(parent, name, &before, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+	if err := s.sys.stat(parent, name, &before, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 		return nil, "", skillReadCode(err)
 	}
 	mode := before.Mode & unix.S_IFMT
 	if mode == unix.S_IFLNK {
 		buf := make([]byte, cortexskills.MaxPathBytes+1)
-		n, err := unix.Readlinkat(parent, name, buf)
+		n, err := s.sys.readlink(parent, name, buf)
 		if err != nil {
 			return nil, "", skillReadCode(err)
 		}
@@ -70,7 +79,7 @@ func skillAcquire(parent int, name string) (*os.File, string, string) {
 			return nil, "", "path_limit"
 		}
 		var after unix.Stat_t
-		if unix.Fstatat(parent, name, &after, unix.AT_SYMLINK_NOFOLLOW) != nil || before.Dev != after.Dev || before.Ino != after.Ino || before.Mode != after.Mode || before.Size != after.Size {
+		if s.sys.stat(parent, name, &after, unix.AT_SYMLINK_NOFOLLOW) != nil || before.Dev != after.Dev || before.Ino != after.Ino || before.Mode != after.Mode || before.Size != after.Size {
 			return nil, "", "changed_during_scan"
 		}
 		return nil, string(buf[:n]), "link"
@@ -82,7 +91,7 @@ func skillAcquire(parent int, name string) (*os.File, string, string) {
 	if mode == unix.S_IFDIR {
 		flags |= unix.O_DIRECTORY
 	}
-	fd, err := unix.Openat(parent, name, flags, 0)
+	fd, err := s.sys.open(parent, name, flags, 0)
 	if err != nil {
 		return nil, "", skillReadCode(err)
 	}
@@ -93,13 +102,13 @@ func skillAcquire(parent int, name string) (*os.File, string, string) {
 	}
 	return os.NewFile(uintptr(fd), "cortex-skill-input"), "", "observed"
 }
-func skillAcquirePath(path string) (*os.File, string, string) {
-	fd, name, code := skillOpenParent(path)
+func (s *skillScanner) acquirePath(path string) (*os.File, string, string) {
+	fd, name, code := s.openParent(path)
 	if code != "" {
 		return nil, "", code
 	}
 	defer unix.Close(fd)
-	return skillAcquire(fd, name)
+	return s.acquire(fd, name)
 }
 func (s *skillScanner) selected(path string) bool {
 	for _, r := range s.roots {
@@ -137,7 +146,7 @@ func (s *skillScanner) resolve(f *os.File, target, code, path string, hops int) 
 	if !s.selected(resolved) {
 		return nil, path, "external_link_unknown", 1
 	}
-	f, _, code = skillAcquirePath(resolved)
+	f, _, code = s.acquirePath(resolved)
 	if code == "missing" {
 		code = "broken_link"
 	}
@@ -248,7 +257,7 @@ func (s *skillScanner) walk(root int, dir *os.File, physical, display, link stri
 				s.incomplete(root, "path_limit", display)
 				return
 			}
-			f, target, code := skillAcquire(int(dir.Fd()), "SKILL.md")
+			f, target, code := s.acquire(int(dir.Fd()), "SKILL.md")
 			f, _, code, _ = s.resolve(f, target, code, filepath.Join(physical, "SKILL.md"), hops)
 			if target == "" {
 				target = link
@@ -287,7 +296,7 @@ func (s *skillScanner) walk(root int, dir *os.File, physical, display, link stri
 			s.incomplete(root, "path_limit", d)
 			continue
 		}
-		f, target, code := skillAcquire(int(dir.Fd()), entry.Name())
+		f, target, code := s.acquire(int(dir.Fd()), entry.Name())
 		f, p, code, nextHops := s.resolve(f, target, code, p, hops)
 		if code != "observed" {
 			s.add(root, filepath.Join(d, "SKILL.md"), target, code, nil, "")
@@ -314,9 +323,13 @@ func scanCortexSkills(roots []cortexskills.Root) ([]cortexskills.Root, []cortexs
 }
 
 func scanCortexSkillsWithStat(roots []cortexskills.Root, statEntry func(int, string, *unix.Stat_t, int) error) ([]cortexskills.Root, []cortexskills.Observation) {
-	s := skillScanner{roots: roots, statEntry: statEntry}
+	return scanCortexSkillsWithSys(roots, statEntry, nativeSkillSys)
+}
+
+func scanCortexSkillsWithSys(roots []cortexskills.Root, statEntry func(int, string, *unix.Stat_t, int) error, sys skillSys) ([]cortexskills.Root, []cortexskills.Observation) {
+	s := skillScanner{roots: roots, statEntry: statEntry, sys: sys}
 	for i, r := range roots {
-		f, target, code := skillAcquirePath(r.Path)
+		f, target, code := s.acquirePath(r.Path)
 		f, physical, code, hops := s.resolve(f, target, code, r.Path, 0)
 		s.roots[i].Code = code
 		if code == "observed" {
