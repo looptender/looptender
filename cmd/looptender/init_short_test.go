@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -27,9 +28,30 @@ func threadLookup(t *testing.T, provider string, err error) *[]string {
 		asked = append(asked, thread)
 		return provider, err
 	}
-	detectNewThreadOffer = func(context.Context, string, func(string) (string, error)) *newThreadOffer { return nil }
+	detectNewThreadOffer = func(context.Context, string, func(string) (string, error)) *newThreadOffer {
+		t.Error("the short path asked BB for a takeover offer")
+		return nil
+	}
 	t.Cleanup(func() { initThreadProvider, detectNewThreadOffer = old, oldOffer })
 	return &asked
+}
+
+type typedLines struct{ lines []string }
+
+func (r *typedLines) Read(b []byte) (int, error) {
+	if len(r.lines) == 0 {
+		return 0, io.EOF
+	}
+	n := copy(b, r.lines[0]+"\n")
+	r.lines = r.lines[1:]
+	return n, nil
+}
+
+func (f setupFixture) typed(t *testing.T, args []string, answers ...string) (int, string, string) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	code := setupLoop(env{context.Background(), &out, &errOut}, args, &typedLines{answers}, f.lookPath)
+	return code, out.String(), errOut.String()
 }
 
 func (f setupFixture) shortArgs() []string {
@@ -38,10 +60,17 @@ func (f setupFixture) shortArgs() []string {
 
 func lines(s ...string) string { return strings.Join(s, "\n") + "\n" }
 
-func TestInitShortWizardAsksFourThingsAndConfirms(t *testing.T) {
+func wroteNothing(t *testing.T, f setupFixture) {
+	t.Helper()
+	if _, err := os.Stat(f.destination); !os.IsNotExist(err) {
+		t.Fatalf("wrote %s", f.destination)
+	}
+}
+
+func TestInitShortWizardAsksFourThingsAndConfirmsByName(t *testing.T) {
 	onTerminal(t, true)
 	f := newSetupFixture(t)
-	code, out, errOut := f.run(t, f.shortArgs(), lines("", "", "Add a fictional README. Done when it is committed.", "", "7", "claude", "maybe", "yes"))
+	code, out, errOut := f.typed(t, f.shortArgs(), "", "", "Add a fictional README. Done when it is committed.", "", "7", "claude", "project")
 	if code != 0 {
 		t.Fatalf("%d %s %s", code, out, errOut)
 	}
@@ -52,7 +81,7 @@ func TestInitShortWizardAsksFourThingsAndConfirms(t *testing.T) {
 	if cfg.Loop.Name != "project" || cfg.Loop.Adapter != "claude" || !cfg.Loop.PromptGoal || cfg.FallbackSet != nil {
 		t.Fatalf("defaults: %+v", cfg.Loop)
 	}
-	for _, want := range []string{"Four questions at most", ") Claude Code, a new headless session", "Agent (number or name) []", "! task must not be empty", "! choose a number from 1 to", "Defaults used:", "looptender init --advanced", "! Answer yes or no."} {
+	for _, want := range []string{"Four questions:", ") Claude Code, a new headless session", "Agent (number or name) []", "! task must not be empty", "! choose a number from 1 to", "Defaults used: the agent's current login; the model its CLI is configured with; no other routes; a goal recorded from the task; a check every", "To create this setup, type its name, project"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in:\n%s", want, out)
 		}
@@ -64,32 +93,63 @@ func TestInitShortWizardAsksFourThingsAndConfirms(t *testing.T) {
 	}
 }
 
-func TestInitShortWizardWritesNothingUnlessConfirmed(t *testing.T) {
+func TestInitShortWizardWritesNothingWithoutTheName(t *testing.T) {
 	onTerminal(t, true)
-	for name, input := range map[string]string{
-		"no":                        lines("", "Fictional task, done when checked.", "2", "no"),
-		"end of input":              lines("", "Fictional task, done when checked.", "2"),
-		"seventeen legacy answers":  lines("first-loop", "", "", "Fictional task, done when checked.", "", "claude", "", "", "", "", "", "", "", "", "", "", ""),
-		"legacy answers with a yes": lines("first-loop", "", "", "Fictional task.", "yes", "codex", "", "", "", "", "", "", "", "", "", "", ""),
+	for name, answers := range map[string][]string{
+		"no":           {"", "Fictional task, done when checked.", "2", "no"},
+		"yes":          {"", "Fictional task, done when checked.", "2", "yes"},
+		"blank":        {"", "Fictional task, done when checked.", "2", ""},
+		"end of input": {"", "Fictional task, done when checked.", "2"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newSetupFixture(t)
-			code, out, _ := f.run(t, f.shortArgs(), input)
+			code, out, _ := f.typed(t, f.shortArgs(), answers...)
 			if code == 0 {
-				t.Fatalf("created without a yes:\n%s", out)
+				t.Fatalf("created without the name:\n%s", out)
 			}
-			if _, err := os.Stat(f.destination); !os.IsNotExist(err) {
-				t.Fatalf("wrote %s", f.destination)
+			wroteNothing(t, f)
+		})
+	}
+}
+
+func TestInitShortWizardRefusesTypedAheadAnswers(t *testing.T) {
+	onTerminal(t, true)
+	threadLookup(t, "claude-code", nil)
+	for name, input := range map[string]string{
+		"old bb script with a takeover yes": lines("example-loop", "PROJECT", "", "Fictional task, done when checked.", "yes", "bb", "thr_example01", "claude-code", "", "", "", "yes", "", "", "", "", "", "", "", "", "", ""),
+		"old headless script":               lines("first-loop", "PROJECT", "", "Fictional task, done when checked.", "", "claude", "", "", "", "", "", "", "", "", "", "", ""),
+		"old script with a yes":             lines("first-loop", "PROJECT", "", "Fictional task.", "yes", "codex", "", "", "", "", "", "", "", "", "", "", "yes"),
+		"every answer valid, then the name": lines("example-loop", "Fictional task, done when checked.", "2", "example-loop"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newSetupFixture(t)
+			code, out, errOut := f.run(t, f.shortArgs(), strings.ReplaceAll(input, "PROJECT", f.project))
+			if code == 0 {
+				t.Fatalf("typed-ahead answers created a setup:\n%s", out)
+			}
+			wroteNothing(t, f)
+			if strings.Contains(out+errOut, "Created private setup") {
+				t.Fatalf("claimed a setup:\n%s", out)
 			}
 		})
 	}
+}
+
+func TestInitShortWizardStopsWhenARefusedAnswerHasMoreInputBehindIt(t *testing.T) {
+	onTerminal(t, true)
+	f := newSetupFixture(t)
+	code, out, errOut := f.run(t, f.shortArgs(), lines("", "Fictional task.", "yes", "claude", "project"))
+	if code == 0 || !strings.Contains(errOut, "more input was already waiting") || strings.Contains(out, "! choose a number") {
+		t.Fatalf("%d %s %s", code, out, errOut)
+	}
+	wroteNothing(t, f)
 }
 
 func TestInitShortWizardReadsTheThreadProviderFromBB(t *testing.T) {
 	onTerminal(t, true)
 	asked := threadLookup(t, "codex", nil)
 	f := newSetupFixture(t)
-	code, out, errOut := f.run(t, f.shortArgs(), lines("example-thread-loop", "Fictional task, done when checked.", "bb", "", "thr_example01", "yes"))
+	code, out, errOut := f.typed(t, f.shortArgs(), "example-thread-loop", "Fictional task, done when checked.", "bb", "", "thr_example01", "example-thread-loop")
 	if code != 0 {
 		t.Fatalf("%d %s %s", code, out, errOut)
 	}
@@ -100,13 +160,16 @@ func TestInitShortWizardReadsTheThreadProviderFromBB(t *testing.T) {
 	if strings.Join(*asked, ",") != "thr_example01" || !strings.Contains(out, "BB found thread thr_example01 on codex") || strings.Contains(out, "provider label") {
 		t.Fatalf("lookup %v:\n%s", *asked, out)
 	}
+	if !strings.Contains(out, "no other routes and no takeover by a new conversation") || strings.Contains(out, "the model its CLI") {
+		t.Fatalf("bb defaults:\n%s", out)
+	}
 }
 
 func TestInitShortWizardAsksAgainWhenBBCannotConfirmTheThread(t *testing.T) {
 	onTerminal(t, true)
 	asked := threadLookup(t, "", errors.New("fictional: unknown thread"))
 	f := newSetupFixture(t)
-	code, out, errOut := f.run(t, f.shortArgs(), lines("example-thread-loop", "Fictional task.", "bb", "thr_typo", "", "thr_example02", "claude-code", "yes"))
+	code, out, errOut := f.typed(t, f.shortArgs(), "example-thread-loop", "Fictional task.", "bb", "thr_typo", "", "thr_example02", "claude-code", "example-thread-loop")
 	if code != 0 {
 		t.Fatalf("%d %s %s", code, out, errOut)
 	}
@@ -123,7 +186,7 @@ func TestInitShortWizardAsksForAProjectOnlyWhenTheDirectoryIsNotOne(t *testing.T
 	onTerminal(t, true)
 	f := newSetupFixture(t)
 	args := []string{"--project", f.root, "--directory", f.destination}
-	code, out, errOut := f.run(t, args, lines(filepath.Join(f.root, "missing"), f.project, "", "Fictional task.", "2", "yes"))
+	code, out, errOut := f.typed(t, args, filepath.Join(f.root, "missing"), f.project, "", "Fictional task.", "2", "project")
 	if code != 0 {
 		t.Fatalf("%d %s %s", code, out, errOut)
 	}
@@ -132,15 +195,49 @@ func TestInitShortWizardAsksForAProjectOnlyWhenTheDirectoryIsNotOne(t *testing.T
 	}
 }
 
-func TestInitAdvancedOnATerminalAsksEveryQuestionAndTheAgent(t *testing.T) {
+func TestInitShortWizardRefusesANameAlreadySetUp(t *testing.T) {
 	onTerminal(t, true)
 	f := newSetupFixture(t)
-	input := lines("example-loop", "", "", "Fictional task.", "", "", "codex", "", "", "", "", "", "", "", "", "", "", "", "")
-	code, out, errOut := f.run(t, append(f.shortArgs(), "--advanced"), input)
+	home := filepath.Join(f.root, "home")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("AppData", filepath.Join(home, "AppData"))
+	first := []string{"--project", f.project}
+	if code, out, errOut := f.typed(t, first, "", "Fictional task.", "2", "project"); code != 0 {
+		t.Fatalf("first: %d %s %s", code, out, errOut)
+	}
+	code, out, errOut := f.typed(t, first, "", "project-two", "Fictional task.", "2", "project-two")
+	if code != 0 || !strings.Contains(out, "! a loop named project is already set up") {
+		t.Fatalf("second: %d %s %s", code, out, errOut)
+	}
+	if strings.Index(out, "already set up") > strings.Index(out, "Defaults used") {
+		t.Fatalf("clash found after the plan:\n%s", out)
+	}
+}
+
+func TestInitShortWizardDefaultsLineFollowsTheFlags(t *testing.T) {
+	onTerminal(t, true)
+	f := newSetupFixture(t)
+	args := append(f.shortArgs(), "--model", "example-model", "--fallback", "codex", "--interval", "10m", "--with-goal=false")
+	code, out, errOut := f.typed(t, args, "", "Fictional task.", "claude", "project")
 	if code != 0 {
 		t.Fatalf("%d %s %s", code, out, errOut)
 	}
-	if !strings.Contains(out, "Primary quota pool label") || !strings.Contains(out, "! choose a number from 1 to") || strings.Contains(out, "Create this setup?") {
+	line := out[strings.Index(out, "Defaults used:"):]
+	line = line[:strings.Index(line, "\n")]
+	if line != "Defaults used: the agent's current login. Change any of them with looptender init --advanced, or with the flags in looptender init -h." {
+		t.Fatalf("defaults line: %q", line)
+	}
+}
+
+func TestInitAdvancedOnATerminalAsksEveryQuestionAndTheAgent(t *testing.T) {
+	onTerminal(t, true)
+	f := newSetupFixture(t)
+	code, out, errOut := f.typed(t, append(f.shortArgs(), "--advanced"), "example-loop", "", "", "Fictional task.", "", "", "codex", "", "", "", "", "", "", "", "", "", "", "", "")
+	if code != 0 {
+		t.Fatalf("%d %s %s", code, out, errOut)
+	}
+	if !strings.Contains(out, "Primary quota pool label") || !strings.Contains(out, "! choose a number from 1 to") || strings.Contains(out, "To create this setup") {
 		t.Fatalf("advanced:\n%s", out)
 	}
 	cfg, err := config.Load(filepath.Join(f.destination, config.FileName))
@@ -160,7 +257,7 @@ func TestInitPipedAnswersKeepTheFullQuestionList(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("%d %s %s", code, out, errOut)
 	}
-	if strings.Contains(out, "Four questions") || strings.Contains(out, "Create this setup?") || !strings.Contains(out, "Agent [codex]") {
+	if strings.Contains(out, "Four questions") || strings.Contains(out, "To create this setup") || !strings.Contains(out, "Agent [codex]") {
 		t.Fatalf("piped answers left the full list:\n%s", out)
 	}
 	cfg, err := config.Load(filepath.Join(f.destination, config.FileName))
@@ -189,9 +286,7 @@ func TestInitPipedAnswersStopAtTheFirstBadOne(t *testing.T) {
 			if got := strings.Count(out, "]: "); got != c.asked {
 				t.Fatalf("asked %d questions, want %d:\n%s", got, c.asked, out)
 			}
-			if _, err := os.Stat(f.destination); !os.IsNotExist(err) {
-				t.Fatal("wrote setup")
-			}
+			wroteNothing(t, f)
 		})
 	}
 }

@@ -14,6 +14,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/userdir"
 )
 
 var initInputIsTerminal = func(r io.Reader) bool {
@@ -39,10 +40,27 @@ var initThreadProvider = func(ctx context.Context, lookPath func(string) (string
 
 var errInitTaskEmpty = errors.New("task must not be empty: describe the work and how to tell it is done, or name a task file")
 
+var errInitTypedAhead = errors.New("an answer was refused while more input was already waiting, as when answers are typed ahead or sent by a script, so setup stopped instead of reading them as answers to other questions; no setup written (answers piped on stdin get the full question list, and --non-interactive takes them as flags)")
+
 type initPrompter struct {
 	e        env
 	r        *bufio.Reader
 	terminal bool
+	tty      *os.File
+}
+
+func (p initPrompter) pending() bool {
+	if p.r.Buffered() > 0 {
+		return true
+	}
+	return p.tty != nil && ttyPendingInput(p.tty) > 0
+}
+
+func (p initPrompter) flush() {
+	_, _ = p.r.Discard(p.r.Buffered())
+	if p.tty != nil {
+		ttyFlushInput(p.tty)
+	}
 }
 
 func (p initPrompter) line(label, value string) (string, error) {
@@ -87,6 +105,9 @@ func (p initPrompter) valid(label, value string, raw bool, check func(string) er
 		}
 		if !p.terminal {
 			return "", fmt.Errorf("%w; no setup written", problem)
+		}
+		if p.pending() {
+			return "", fmt.Errorf("%v: %w", problem, errInitTypedAhead)
 		}
 		fmt.Fprintf(p.e.stdout, "  ! %v\n", problem)
 	}
@@ -203,7 +224,7 @@ func initDefaultName(project string) string {
 }
 
 func collectShortInit(e env, o *initOptions, p initPrompter, installed []string, lookPath func(string) (string, error), visited map[string]bool) error {
-	fmt.Fprintln(e.stdout, "Four questions at most. Everything else takes a default, shown before anything is written; looptender init --advanced asks every question.")
+	fmt.Fprintln(e.stdout, "Four questions: a name, the task, the agent and, for a BB thread, its ID. One more comes only when this directory is not a Git checkout with a commit, or when BB cannot confirm the thread. Everything else takes a default, shown before anything is written; looptender init --advanced asks every question.")
 	if o.project == "" {
 		cwd, err := os.Getwd()
 		if err != nil {
@@ -222,7 +243,11 @@ func collectShortInit(e env, o *initOptions, p initPrompter, installed []string,
 	}
 	var err error
 	if !visited["name"] {
-		if o.name, err = p.valid("Loop name", initDefaultName(o.project), false, initNameProblem); err != nil {
+		nameOK := initNameProblem
+		if !visited["directory"] {
+			nameOK = initNewNameProblem
+		}
+		if o.name, err = p.valid("Loop name", initDefaultName(o.project), false, nameOK); err != nil {
 			return err
 		}
 	}
@@ -243,9 +268,6 @@ func collectShortInit(e env, o *initOptions, p initPrompter, installed []string,
 	}
 	if !visited["with-goal"] {
 		o.withGoal = true
-	}
-	if o.agent == "bb" && !visited["new-thread-provider"] && len(o.fallbacks) == 0 && o.routes != config.RoutesStandard {
-		o.offer = detectNewThreadOffer(e.ctx, strings.TrimSpace(o.provider), lookPath)
 	}
 	return nil
 }
@@ -284,29 +306,57 @@ func collectShortThread(e env, o *initOptions, p initPrompter, lookPath func(str
 	}
 }
 
-func printShortInitDefaults(w io.Writer, o initOptions) {
-	goal := "a goal recorded from the task"
-	if !o.withGoal {
-		goal = "no goal recorded"
+func shortInitDefaults(o initOptions) []string {
+	var used []string
+	if o.account == "" && o.accountEntry == nil && o.accountID == "" {
+		used = append(used, "the agent's current login")
 	}
-	fmt.Fprintf(w, "Defaults used: the agent's current login and configured model; no other routes; %s; a check every %s; a stall nudge after %s without progress, at most %d, at least %s apart; at most %d error re-prompts, %s apart. Change any of them with looptender init --advanced, or with the flags in looptender init -h.\n", goal, o.interval, o.stall, o.nudges, o.wake, o.reprompts, o.backoff)
+	if o.model == "" && o.agent != "bb" {
+		used = append(used, "the model its CLI is configured with")
+	}
+	if len(o.fallbacks) == 0 && o.routes != config.RoutesStandard && (o.newThread.Provider == "" || o.newThread.Provider == "none") {
+		if o.agent == "bb" {
+			used = append(used, "no other routes and no takeover by a new conversation")
+		} else {
+			used = append(used, "no other routes")
+		}
+	}
+	if !o.goalGiven {
+		used = append(used, "a goal recorded from the task")
+	}
+	if !o.limitsGiven {
+		used = append(used, fmt.Sprintf("a check every %s; a stall nudge after %s without progress, at most %d, at least %s apart; at most %d error re-prompts, %s apart", o.interval, o.stall, o.nudges, o.wake, o.reprompts, o.backoff))
+	}
+	return used
 }
 
-func confirmShortInit(e env, p initPrompter) (bool, error) {
-	for {
-		s, err := p.ask("Create this setup? Nothing starts until you run start. (yes/no)", "")
-		if err != nil {
-			return false, err
-		}
-		switch strings.ToLower(s) {
-		case "yes", "y":
-			return true, nil
-		case "no", "n":
-			return false, nil
-		}
-		if !p.terminal {
-			return false, nil
-		}
-		fmt.Fprintln(e.stdout, "  ! Answer yes or no.")
+func printShortInitDefaults(w io.Writer, o initOptions) {
+	used := shortInitDefaults(o)
+	if len(used) == 0 {
+		return
 	}
+	fmt.Fprintf(w, "Defaults used: %s. Change any of them with looptender init --advanced, or with the flags in looptender init -h.\n", strings.Join(used, "; "))
+}
+
+func initNewNameProblem(name string) error {
+	if err := initNameProblem(name); err != nil {
+		return err
+	}
+	dir, err := userdir.Config("loops", name)
+	if err != nil {
+		return nil
+	}
+	if _, err := os.Lstat(dir); err == nil {
+		return fmt.Errorf("a loop named %s is already set up in %s; choose another name", name, dir)
+	}
+	return nil
+}
+
+func confirmShortInit(e env, p initPrompter, name string) (bool, error) {
+	p.flush()
+	s, err := p.ask(fmt.Sprintf("To create this setup, type its name, %s (anything else cancels; nothing starts until you run start)", name), "")
+	if err != nil {
+		return false, err
+	}
+	return s == name, nil
 }

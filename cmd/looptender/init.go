@@ -66,6 +66,7 @@ type initOptions struct {
 	nudges, reprompts, probeCap                          int
 	nonInteractive, dryRun, withGoal, allowShare         bool
 	advanced, terminal, short                            bool
+	goalGiven, limitsGiven                               bool
 	prompter                                             initPrompter
 	noIdleSpacing                                        bool
 	laneProgress                                         bool
@@ -178,6 +179,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	}
 	visited := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+	o.goalGiven = visited["with-goal"]
+	for _, f := range []string{"stall-after", "wake-every", "backoff", "interval", "max-nudges", "max-reprompts"} {
+		o.limitsGiven = o.limitsGiven || visited[f]
+	}
 	if o.noModelPolicy && (o.succeeds == "" || o.modelPolicyPath != "") {
 		e.errf("init: --no-model-policy applies only with --succeeds, and not with --model-policy")
 		return exitUsage
@@ -363,13 +368,13 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		return exitOK
 	}
 	if o.short {
-		create, err := confirmShortInit(e, o.prompter)
+		create, err := confirmShortInit(e, o.prompter, o.name)
 		if err != nil {
 			e.errf("init: %v", err)
 			return exitFailed
 		}
 		if !create {
-			fmt.Fprintln(e.stdout, "Nothing written.")
+			fmt.Fprintln(e.stdout, "Cancelled: the answer was not the loop's name. Nothing written.")
 			return exitFailed
 		}
 	}
@@ -418,6 +423,9 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 		return nil
 	}
 	p := initPrompter{e: e, r: bufio.NewReader(input), terminal: o.terminal}
+	if f, ok := input.(*os.File); ok && o.terminal {
+		p.tty = f
+	}
 	o.prompter = p
 	ask := p.ask
 	str := func(flag, label string, value *string, def string) error {
