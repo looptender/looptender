@@ -6,7 +6,7 @@ The review can only see what the panel can read without probing: stop, pause and
 
 A person can pick one of a loop's configured routes in Looptender Studio and ask the loop to move there. On the loop's next check, looptender briefs that route and makes it current, using the same handoff it uses at a limit. No limit has to be reached first. On Antigravity and Grok Build (formerly Cursor), where looptender cannot read a limit, this is the manual handoff BB threads already get from BB's own interface.
 
-The request, the decision and the Studio API came first. The **Move to…** control in Studio's loop detail follows, with the snapshot fields below.
+The request, the decision and the Studio API came first ([#1011](https://github.com/looptender/looptender/pull/1011)); the **Move to…** control in Studio's loop detail and the snapshot fields below followed ([#1033](https://github.com/looptender/looptender/pull/1033)).
 
 ## What it may move to
 

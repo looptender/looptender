@@ -475,3 +475,61 @@ func TestBBSettingsThreadsWithoutHostAndFolderReadUnknown(t *testing.T) {
 		}
 	}
 }
+
+func TestBBSettingsReadVariablesAtOnce(t *testing.T) {
+	f := cleanBB()
+	const projects = 6
+	var threads []string
+	var rows []string
+	for i := range projects {
+		th := fmt.Sprintf("thr_example_%d", i)
+		threads = append(threads, th)
+		rows = append(rows, fmt.Sprintf(`{"id":%q,"projectId":"proj_example_%d","environmentHostId":"host_example","environmentPath":"/example/projects/%d"}`, th, i, i))
+	}
+	var (
+		mu       sync.Mutex
+		calls    []string
+		inFlight int
+		all      = make(chan struct{})
+	)
+	p := f.probe()
+	p.Run = func(ctx context.Context, args ...string) ([]byte, error) {
+		cmd := strings.Join(args, " ")
+		mu.Lock()
+		calls = append(calls, cmd)
+		mu.Unlock()
+		switch {
+		case strings.HasPrefix(cmd, "thread list "):
+			return []byte("[" + strings.Join(rows, ",") + "]"), nil
+		case strings.HasPrefix(cmd, "machine env list"):
+			mu.Lock()
+			if inFlight++; inFlight == projects+1 {
+				close(all)
+			}
+			mu.Unlock()
+			select {
+			case <-all:
+			case <-time.After(5 * time.Second):
+				return nil, errors.New("variable reads ran one after another")
+			}
+			return []byte(`{"variables":[],"inheritedVariables":[]}`), nil
+		}
+		return f.run(ctx, args...)
+	}
+	if err := p.Machine(context.Background(), threads...); err != nil {
+		t.Fatalf("Machine: %v", err)
+	}
+	for _, th := range threads {
+		if _, err := p.Thread(context.Background(), th); err != nil {
+			t.Fatalf("%s: %v", th, err)
+		}
+	}
+	counts := map[string]int{}
+	for _, c := range calls {
+		counts[strings.Join(strings.Fields(c)[:min(3, len(strings.Fields(c)))], " ")]++
+	}
+	want := map[string]int{"machine list --json": 1, "plugin list --json": 1, "thread list --include-archived": 1, "machine env list": projects + 1}
+	if fmt.Sprint(counts) != fmt.Sprint(want) {
+		t.Fatalf("calls %v, want %v", counts, want)
+	}
+}

@@ -1,7 +1,40 @@
 import AppKit
 import KeepgoingMenuCore
 
-let args = Array(CommandLine.arguments.dropFirst())
+let usage = "Usage: KeepgoingMenu --executable /absolute/path/to/keepgoing [--registry-directory /absolute/path] [--panel-directory /absolute/path] [--no-notifications]\n       KeepgoingMenu ... --render-menu /absolute/path.png [--dark]   draw the menu's rows to a picture and quit\n       KeepgoingMenu   with no arguments, from an installed builds/<id>/ folder: use the looptender program beside the app\n"
+let argv0 = CommandLine.arguments[0]
+let launchPath = argv0.contains("/") ? URL(fileURLWithPath: argv0).standardizedFileURL.path : (Bundle.main.executablePath ?? argv0)
+let realProgramPath = URL(fileURLWithPath: launchPath).resolvingSymlinksInPath().path
+
+func refuseToStart(_ alert: MenuLaunch.Alert) -> Never {
+    fputs(usage, stderr)
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    app.activate(ignoringOtherApps: true)
+    let box = NSAlert()
+    box.alertStyle = .warning
+    box.messageText = alert.title
+    box.informativeText = alert.text
+    box.addButton(withTitle: "Quit")
+    box.runModal()
+    exit(2)
+}
+
+let args: [String]
+let startedFromInstall: Bool
+switch MenuLaunch.decide(arguments: Array(CommandLine.arguments.dropFirst()), realProgramPath: realProgramPath) {
+case .arguments(let given):
+    args = given
+    startedFromInstall = false
+case .installed(let found):
+    if let why = MenuLaunch.verify(found, verifySignature: MenuApp.signatureProblem) {
+        refuseToStart(MenuLaunch.checksFailed(why, realProgramPath: realProgramPath))
+    }
+    args = ["--executable", found.executable]
+    startedFromInstall = true
+case .explain(let alert):
+    refuseToStart(alert)
+}
 let options = ["--executable", "--registry-directory", "--panel-directory", "--render-menu"]
 var values: [String: String] = [:]
 var dark = false
@@ -25,7 +58,7 @@ while index < args.count {
     }
 }
 guard valid, let path = values["--executable"] else {
-    fputs("Usage: KeepgoingMenu --executable /absolute/path/to/keepgoing [--registry-directory /absolute/path] [--panel-directory /absolute/path] [--no-notifications]\n       KeepgoingMenu ... --render-menu /absolute/path.png [--dark]   draw the menu's rows to a picture and quit\n", stderr)
+    fputs(usage, stderr)
     exit(2)
 }
 
@@ -604,6 +637,7 @@ extension MenuApp: UpdateEnvironment {
     func verify(_ target: BuildIdentity, runningPath: String, completion: @escaping (RelaunchFailure?) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             let problem = RelaunchCheck.verify(target, runningPath: runningPath, verifySignature: MenuApp.signatureProblem)
+                ?? (startedFromInstall ? MenuLaunch.relaunchProblem(target, verifySignature: MenuApp.signatureProblem) : nil)
             DispatchQueue.main.async { completion(problem) }
         }
     }
@@ -653,8 +687,6 @@ final class DefaultsStore: UpdateStore {
     func set(_ value: String?, forKey key: String) { UserDefaults.standard.set(value, forKey: key) }
 }
 
-let argv0 = CommandLine.arguments[0]
-let launchPath = argv0.contains("/") ? URL(fileURLWithPath: argv0).standardizedFileURL.path : (Bundle.main.executablePath ?? argv0)
 let updater = InstalledBuild.identity(of: launchPath).map { MenuUpdater(running: $0, store: DefaultsStore()) }
 
 let app = NSApplication.shared

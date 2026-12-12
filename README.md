@@ -6,7 +6,9 @@
 
 # looptender
 
-**Looptender is the operations layer for agent work and automations.**
+**Looptender is a headless, harness-neutral operations layer for coding agents: it keeps long-running agent work going across your apps, accounts and limits.**
+
+Headless in the sense of a headless CMS: it has no agent app of its own and plugs into the apps and command-line agents you already use, whichever harness they run in. It still has an interface: Looptender Studio is where you oversee every loop, account and decision.
 
 Coding agents can work for hours, but something has to keep them working. A session goes idle with the task unfinished, a subscription reaches its usage limit, the network drops, a turn fails, or a decision needs a person and nobody notices. looptender runs on your machine beside the agent tools you already use and handles those cases: it wakes idle sessions, recovers from limits and failures within bounds you set, moves work to the next route you configured, and holds for you when a person is needed.
 
@@ -15,6 +17,18 @@ The agent does the repository work. looptender never edits, commits to or merges
 The goal is one place that coordinates what runs next, when and where it runs, and which of your configured accounts and models it uses, with progress, problems and decisions visible throughout.
 
 > **Alpha.** looptender is alpha software until version 1.0. Commands, interfaces and saved-state formats can change between releases, much of its behaviour is verified by fixtures and stand-in agents rather than on real machines, and some of what this page describes is on `main` ahead of the latest release. [Availability](docs/availability.md) says what each release contains and what has been verified. Report bugs on the [issue tracker](https://github.com/looptender/looptender/issues) and security problems as described in [SECURITY.md](SECURITY.md).
+
+## Where it works
+
+- **BB threads:** the fullest support; watching, limits, handoff, a coordinator's lanes and stop run live, and takeover in a new conversation is tested with stand-ins.
+- **Claude Code CLI:** headless sessions; probes and usage readings run live, the rest is tested with stand-in CLIs. Looptender lanes run here.
+- **Codex CLI:** headless sessions; probes and a usage limit observed live, the rest tested with stand-in CLIs.
+- **Grok Build (formerly Cursor) CLI:** a session watched, resumed and stopped live once on macOS; limits and fallbacks through ACP tested with stand-ins only.
+- **Antigravity CLI:** sessions, resume, stop and permission holds run live on macOS; limits and fallbacks tested with stand-ins only.
+- **sessionpipe:** observes the sessions sessionpipe reports; tested with stand-ins only.
+- **Other command-line agents:** described in configuration by their commands; tested with stand-in agents only.
+
+[Works with](#works-with) says what each gets, and the [adapter matrix](docs/adapters.md) gives every capability with its evidence.
 
 ## Who it is for
 
@@ -34,7 +48,7 @@ People who run coding agents for long stretches and step away from them:
 - **Bounds unattended work.** Deadlines, send limits, a no-progress timeout based on Git activity (which a coordinator can opt to extend, a bounded number of times, when its lanes start and finish turns), and spacing between idle wakes limit how much an agent does while you are away. [Operations](docs/operations.md).
 - **Holds for a person.** A provider refusal, a policy block, an error it cannot classify or an outcome it cannot confirm never moves work to another route. The loop holds and says why.
 - **Supports a coordinator and its lanes.** For a BB coordinator it tracks lanes by count and state, leaves an idle coordinator alone while lanes are working, retries a failed lane when you opt in, and can record what was assigned and handed back. [Coordinating lanes](docs/coordinating-lanes.md).
-- **Shows every loop in Looptender Studio.** `looptender panel` opens Studio, a local page served only to the same machine, with each loop's state, the reason for any hold, its routes and lanes. Pause, stop and resume after a review. The earlier panel page (`looptender panel --classic`) is still there for arranging routes and signing in accounts. Studio covers loops, lanes (including person-confirmed native lane launches; live event streams, read-only diffs and turn-boundary checkpoints are also exposed on core `api/v2` ahead of the Studio UI pin), accounts, skills, multi-project Cortex memory with the shared rules for every project, and optional read-only [Ask](docs/ask.md) questions with person-confirmed action proposals on your own route. [Panel](docs/dock.md).
+- **Shows every loop in Looptender Studio.** `looptender panel` opens Studio, a local page served only to the same machine, with each loop's state, the reason for any hold, its routes and lanes. Pause, stop or resume a loop, or move it to another of its configured routes on its next check, each after a review. The earlier panel page (`looptender panel --classic`) is still there for arranging routes and signing in accounts. Studio covers loops, lanes (including person-confirmed native lane launches; live event streams, read-only diffs and turn-boundary checkpoints are also exposed on core `api/v2` ahead of the Studio UI pin), accounts, skills, multi-project Cortex memory with the shared rules for every project, and optional read-only [Ask](docs/ask.md) questions with person-confirmed action proposals on your own route. [Panel](docs/dock.md).
 - **Keeps account usage current.** For signed-in accounts whose provider offers a reading that uses no model request (Codex, Antigravity, Claude Code on Apple silicon Macs, and Grok Build (formerly Cursor) where its `grok usage --json` answers), it reads quota and reset times and refreshes them about every 5 minutes for accounts in use (by a running loop or the account router) and about every 15 for the rest, while the panel or menu is running. With the account router on, the Accounts page also shows the newer usage the router sees on live Claude answers. [Accounts](docs/accounts.md).
 - **Switches Claude Code subscriptions at a limit (opt-in, macOS and Linux).** With two or more Claude Code subscriptions connected, one switch on Studio's Accounts page lets a session at its limit continue on the next subscription with room, then come back. Turning it on the first time also installs the router's background service; it stays off until a person turns it on, and the ordinary install never turns it on. Codex sessions started with looptender's own profile can be switched too, turned on from a terminal with `looptender router on --codex-home`; other Codex launches, BB's among them, are unchanged. [Account router](docs/design/router.md#turning-it-on-as-built).
 - **Carries project memory across sessions.** Cortex keeps a project's memory, decisions and standing rules in one directory outside any single tool. Every full wake and handoff brief points the agent there first, so a successor on another provider starts from the same record. Agents read a short index and search the rest; obligations can name when they come due, and an optional check flags a promise or a correction that never reached memory. Supervision never reads these files to make a decision. [Project memory](docs/project-work.md#where-cortex-lives).
@@ -134,7 +148,11 @@ looptender stop -c /private/example-loop/looptender.yaml
 looptender panel
 ```
 
-`stop` ends the supervised conversation at the next check, `resume` clears a hold, and `panel` opens Looptender Studio, the local pages for every loop. The [setup guide](docs/setup.md) covers scripted setup, accounts, limits and Windows.
+`stop` ends the supervised conversation at the next check, `resume` clears a hold, and `panel` opens Looptender Studio, the local pages for every loop. On macOS the printed path contains a space, so keep the quotes setup prints around it.
+
+The agent finishes the loop itself: when the whole task is done and verified, it runs the `complete` command its prompt names, and the loop holds and sends nothing more. A person can run `complete` too. To be done with the loop, run `stop`, then `looptender archive -c …`: the loop is listed apart, later setups in the same project stop warning about it, and a background daemon exits at its next check. `stop` alone leaves a background daemon running; `looptender daemon-shutdown -c …` ends it without archiving, and Ctrl-C ends a `--foreground` one. [Uninstalling](docs/install.md#uninstall) lists everything looptender keeps on your machine.
+
+The [setup guide](docs/setup.md) covers scripted setup, accounts, limits and Windows.
 
 ## Documentation
 

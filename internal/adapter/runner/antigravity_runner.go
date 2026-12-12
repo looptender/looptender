@@ -14,6 +14,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/evidence"
+	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
@@ -59,6 +60,8 @@ const (
 	antigravityNotStartedName = "acp-not-started.json"
 	antigravityClearedName    = "acp-cleared.json"
 	antigravityTurnsDir       = "acp-turns"
+	antigravitySendLock       = "acp-send"
+	antigravityViewPasses     = 3
 	antigravityStdoutLimit    = 1024
 
 	antigravityDefaultHandshake = 2 * time.Minute
@@ -73,6 +76,10 @@ var errAntigravityRecords = errors.New("antigravity: saved turn records are unav
 var afterAntigravityOutcomeRead func()
 
 var errAntigravityUnconfirmed = errors.New("antigravity: a turn was recorded without a confirmed worker, which may still be running; inspect the private target directory")
+
+var errAntigravitySending = errors.New("antigravity: another send to this target is still starting its turn; nothing was changed")
+
+var beforeAntigravitySendProbe, afterAntigravityStatusRead func()
 
 type antigravityOutcome struct {
 	turn, session               string
@@ -303,6 +310,8 @@ func (read acpObjects) antigravityStart(turn string) (key, pendingKey string, st
 type antigravityView struct {
 	noWorker bool
 	cleared  bool
+	starting bool
+	reread   bool
 	st       Status
 	turn     string
 	turnDir  Dir
@@ -314,10 +323,31 @@ type antigravityView struct {
 }
 
 func (a *Antigravity) view() (antigravityView, error) {
+	return a.settledView(false)
+}
+
+func (a *Antigravity) settledView(sending bool) (antigravityView, error) {
+	var v antigravityView
+	var err error
+	settled := ""
+	for range antigravityViewPasses {
+		v, err = a.readView(sending, settled)
+		if !v.reread || v.turn == settled {
+			break
+		}
+		settled = v.turn
+	}
+	return v, err
+}
+
+func (a *Antigravity) readView(sending bool, settled string) (antigravityView, error) {
 	var v antigravityView
 	var err error
 	if v.st, err = a.dir.statusWithOutputLimit(antigravityStdoutLimit); err != nil {
 		return v, errAntigravityRecords
+	}
+	if afterAntigravityStatusRead != nil {
+		afterAntigravityStatusRead()
 	}
 	if v.turn, v.hasTurn, err = a.dir.antigravityTurn(); err != nil {
 		return v, err
@@ -345,8 +375,21 @@ func (a *Antigravity) view() (antigravityView, error) {
 		}
 		v.cleared = true
 	case !started:
+		if sending || v.turn == settled {
+			return v, errAntigravityUnconfirmed
+		}
+		if beforeAntigravitySendProbe != nil {
+			beforeAntigravitySendProbe()
+		}
+		held, err := lock.Held(string(a.dir), antigravitySendLock)
+		if err == nil && held {
+			v.starting = true
+			return v, nil
+		}
+		v.reread = err == nil
 		return v, errAntigravityUnconfirmed
 	case v.st.Phase == NeverRun || v.st.Record.StopKey != key:
+		v.reread = !sending
 		return v, errAntigravityRecords
 	}
 	if v.out, v.hasOut, err = v.turnDir.antigravityOutcome(); err != nil {
@@ -388,6 +431,9 @@ func (a *Antigravity) Observe(ctx context.Context) (decide.Observation, error) {
 	unknown.Evidence = detail
 	if err != nil {
 		return unknown, err
+	}
+	if v.starting {
+		return decide.Observation{State: decide.Active, ErrorClass: decide.ErrNone, Evidence: runnerEvidence(Status{Phase: Running})}, nil
 	}
 	failed := decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown, Evidence: detail}
 	if v.noWorker {
@@ -471,7 +517,12 @@ func (a *Antigravity) Send(ctx context.Context, prompt string, mode adapter.Mode
 	if len(a.cfg.Command) == 0 || a.cfg.Command[0] == "" {
 		return errors.New("antigravity: no ACP command is configured")
 	}
-	v, err := a.view()
+	sending, err := a.holdSend()
+	if err != nil {
+		return err
+	}
+	defer sending.Release()
+	v, err := a.settledView(true)
 	if err != nil {
 		return err
 	}
@@ -579,6 +630,17 @@ func (a *Antigravity) Send(ctx context.Context, prompt string, mode adapter.Mode
 	return nil
 }
 
+func (a *Antigravity) holdSend() (*lock.Lock, error) {
+	held, err := lock.AcquireNamed(string(a.dir), antigravitySendLock)
+	if errors.Is(err, lock.ErrHeld) {
+		return nil, errAntigravitySending
+	}
+	if err != nil {
+		return nil, errors.New("antigravity: the send lock is unavailable" + errnoText(err))
+	}
+	return held, nil
+}
+
 func (a *Antigravity) Stop(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -600,6 +662,14 @@ func (a *Antigravity) ClearUnconfirmed(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if _, ok, err := a.dir.antigravityTurn(); err != nil || !ok {
+		return errAntigravityRecords
+	}
+	sending, err := a.holdSend()
+	if err != nil {
+		return err
+	}
+	defer sending.Release()
 	turn, ok, err := a.dir.antigravityTurn()
 	if err != nil || !ok {
 		return errAntigravityRecords
