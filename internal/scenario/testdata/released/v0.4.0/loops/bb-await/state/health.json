@@ -1,0 +1,31 @@
+{
+  "candidates": {
+    "bb-example-model": {
+      "last": {
+        "at": "2026-12-01T09:01:00Z",
+        "tier": "scheduled",
+        "kind": "codex",
+        "model": "example-model",
+        "ok": true,
+        "latencyMs": 5,
+        "exitCode": 0,
+        "detail": "turn.completed"
+      },
+      "lastScheduledAt": "2026-12-01T09:01:00Z",
+      "probeDay": "2026-12-01",
+      "probesToday": 1,
+      "history": [
+        {
+          "at": "2026-12-01T09:01:00Z",
+          "tier": "scheduled",
+          "kind": "codex",
+          "model": "example-model",
+          "ok": true,
+          "latencyMs": 5,
+          "exitCode": 0,
+          "detail": "turn.completed"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,1 @@
+- Studio's Accounts page now reads only the expiry from a Codex account's `auth.json` (and, off macOS, a Claude Code account's `.credentials.json`) to show whether the login file is present or expired. It no longer decodes the account id, and it no longer builds or caches an authorization value from the token.
