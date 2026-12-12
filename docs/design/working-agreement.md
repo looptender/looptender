@@ -1,6 +1,8 @@
 # A project's working agreement, asked by looptender
 
-Status: **proposal for the owner's decision.** Nothing here is built. No configuration key, command, Studio page, memory file template or wake line in this document exists yet. Target: v0.6.0, with the onboarding work.
+Status: **decided, not built.** On 2026-12-13 the Looptender coordinator decided the five questions in section 7 as recommended, acting under the owner's away authority of 2026-12-12. The owner can reverse any of them on return. Shared rule 13 and rule 1 are not edited: the wording this document proposes for them stays a proposal for the owner.
+
+Nothing here is built. No configuration key, command, Studio page, memory file template or wake line in this document exists yet. Target: v0.6.0, with the onboarding work.
 
 ## Why
 
@@ -353,6 +355,16 @@ It asks, records, delivers, expires loosenings, and shows. Item by item:
 The agreement grants nothing. `merging: agent_after_checks` does not authorize a merge the repository's own rules forbid. Where the two differ, the stricter applies, and the wake line says so.
 
 ## 7. Questions for the owner
+
+**Decided 2026-12-13** by the Looptender coordinator, under the owner's away authority of 2026-12-12, all as recommended:
+
+1. Yes.
+2. Yes.
+3. Always.
+4. Ask in `init`.
+5. Yes.
+
+The owner can reverse any of these on return. The questions and recommendations are kept below as they were put.
 
 1. **Presets.** Three presets (Standard pre-selected, Local only, Hands-off with a required expiry), with every item visible and changeable underneath. *Recommended: yes. Clicking through lands on Standard, which lets work start and cannot loosen anything.*
 2. **Fewer items.** Merge spending and privacy into "outside the project", make the goal optional, and keep pushing and merging separate. Rule 13's wording changes at its next revision. *Recommended: yes.*
