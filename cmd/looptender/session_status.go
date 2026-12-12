@@ -20,6 +20,35 @@ type sessionStatus struct {
 	Source            string `json:"source"`
 	LiveVerified      bool   `json:"liveVerified"`
 	Message           string `json:"message"`
+	Turn              string `json:"turn,omitempty"`
+	PersonOpen        bool   `json:"personOpen,omitempty"`
+}
+
+func targetSessionOf(stateDir string, t openTarget, personOpen bool) *sessionStatus {
+	if !t.known {
+		return nil
+	}
+	adapter := t.agent.Adapter
+	acp := adapter == "cursor" && t.agent.Cursor != nil && t.agent.Cursor.ACP()
+	if acp {
+		adapter = "antigravity"
+	}
+	s := savedSession(stateDir, t.id, adapter)
+	if s == nil {
+		return nil
+	}
+	if acp {
+		s.Source = "grok_acp_session_file"
+		if s.State == "saved" {
+			s.Message = "Saved resume ID only; live session identity and resumability are not verified."
+		}
+	}
+	if s.State == "saved" && t.agent.Adapter != "antigravity" {
+		s.Message += " looptender open shows how to open it."
+	}
+	s.Turn = string(openTurn(runner.Dir(filepath.Join(stateDir, "targets", t.id))))
+	s.PersonOpen = personOpen
+	return s
 }
 
 func savedSession(stateDir, target, adapter string) *sessionStatus {

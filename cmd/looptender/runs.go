@@ -100,6 +100,8 @@ type runsControl struct {
 type runsTarget struct {
 	Availability string `json:"availability"`
 	Alias        string `json:"alias,omitempty"`
+	Turn         string `json:"turn,omitempty"`
+	Session      string `json:"session,omitempty"`
 }
 
 type runsUnavailable struct {
@@ -503,6 +505,11 @@ func (c *runsContext) readLoop(limitRuns int) (runsLoop, bool) {
 	default:
 		c.active, stateKnown = st.Target(), true
 		loop.ActiveTarget = runsTarget{Availability: recordRecorded, Alias: c.active}
+		if c.cfg != nil {
+			if ts := targetSessionOf(c.dir, openTargetOf(c.cfg, st), false); ts != nil {
+				loop.ActiveTarget.Turn, loop.ActiveTarget.Session = ts.Turn, ts.ID
+			}
+		}
 	}
 	ctl, err := control.Load(c.dir)
 	controlKnown := false
@@ -796,6 +803,13 @@ func printRuns(w io.Writer, r runsReport) {
 			fmt.Fprintf(w, " (%s)", runsSafe(l.ActiveTarget.Alias))
 		}
 		fmt.Fprintln(w)
+		if l.ActiveTarget.Turn != "" {
+			fmt.Fprintf(w, "turn now: %s", openTurnText(l.ActiveTarget.Turn))
+			if l.ActiveTarget.Session != "" {
+				fmt.Fprintf(w, "; saved session %s", runsSafe(l.ActiveTarget.Session))
+			}
+			fmt.Fprintln(w)
+		}
 		if l.Conflict != "" {
 			fmt.Fprintf(w, "conflict: %s; the next check records the missing boundary\n", l.Conflict)
 		}

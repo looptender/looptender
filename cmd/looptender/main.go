@@ -47,6 +47,10 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
   schedule tick|daemon     Run owned schedules once, or about once a minute until stopped
   legacy-retire prepare|execute|reconcile  Explicit Darwin legacy supervisor retirement; no replacement
   status                   Show control, active target, window, and fallback health
+  open                     Show how to open a headless loop's session in its provider's app or
+                           terminal, and whether a turn is running now. --pause (a person only)
+                           pauses the loop and waits for no running turn; --launch WAY (a person
+                           only) opens it. Resume hands the session back
   context                  Show what a supervised session may know about its loop: owner, holds,
                            bounds used and remaining, lane policy, session commands and retained
                            authority (text or --json); read-only, no provider or daemon queries.
@@ -326,6 +330,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			}
 		}
 		return code
+	case "open":
+		return openCommand(e, rest)
 	case "lanes":
 		return lanesCommand(e, rest, doctorExec, doctorExecLimit(inventoryListLimit))
 	case "assignment":
