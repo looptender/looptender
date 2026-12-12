@@ -1,18 +1,23 @@
 package main
 
 import (
+	"fmt"
 	"go/ast"
+	"go/build"
+	"go/importer"
 	"go/parser"
 	"go/token"
+	"go/types"
+	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path"
-	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 )
 
 type skillSourceRule struct {
@@ -29,21 +34,11 @@ type skillSourceRule struct {
 }
 
 var skillSourceLibraryMethods = map[string][]string{
-	"*os.File":    {"Close", "Fd", "ReadDir", "Stat"},
-	"fs.FileInfo": {"IsDir", "Mode", "ModTime", "Size", "Name"},
-	"fs.FileMode": {"IsRegular"},
-	"fs.DirEntry": {"Name"},
-	"time.Time":   {"Equal", "UTC"},
-}
-
-func skillSourceLibraryTypes() map[string]reflect.Type {
-	return map[string]reflect.Type{
-		"*os.File":    reflect.TypeOf(&os.File{}),
-		"fs.FileInfo": reflect.TypeOf((*fs.FileInfo)(nil)).Elem(),
-		"fs.FileMode": reflect.TypeOf(fs.FileMode(0)),
-		"fs.DirEntry": reflect.TypeOf((*fs.DirEntry)(nil)).Elem(),
-		"time.Time":   reflect.TypeOf(time.Time{}),
-	}
+	"os.File":        {"Close", "Fd", "ReadDir", "Stat"},
+	"io/fs.FileInfo": {"IsDir", "Mode", "ModTime", "Size", "Name"},
+	"io/fs.FileMode": {"IsRegular"},
+	"io/fs.DirEntry": {"Name"},
+	"time.Time":      {"Equal", "UTC"},
 }
 
 var skillSourceBuiltins = map[string]bool{"append": true, "delete": true, "int": true, "int64": true, "len": true, "make": true, "min": true, "string": true, "uint64": true, "uintptr": true}
@@ -69,8 +64,8 @@ var skillSourceRules = []skillSourceRule{
 	},
 	{
 		file:    "studio_skills_guard_unix.go",
-		imports: []string{"errors", "path/filepath", "strings", "github.com/looptender/looptender/internal/cortexskills", "golang.org/x/sys/unix"},
-		selectors: []string{"errors.New", "filepath.Dir", "filepath.IsAbs", "filepath.Join", "filepath.Rel", "filepath.Separator", "strings.HasPrefix", "strings.Split", "strings.ToLower",
+		imports: []string{"errors", "path/filepath", "slices", "strings", "github.com/looptender/looptender/internal/cortexskills", "golang.org/x/sys/unix"},
+		selectors: []string{"errors.Is", "errors.New", "filepath.Clean", "filepath.Dir", "slices.Equal", "unix.ENOENT", "filepath.IsAbs", "filepath.Join", "filepath.Rel", "filepath.Separator", "strings.HasPrefix", "strings.Split", "strings.ToLower",
 			"cortexskills.MaxPathBytes", "unix.AT_FDCWD", "unix.AT_SYMLINK_NOFOLLOW", "unix.Close", "unix.Fstat", "unix.O_CLOEXEC", "unix.O_DIRECTORY", "unix.O_NOFOLLOW", "unix.O_NONBLOCK",
 			"unix.O_RDONLY", "unix.S_IFDIR", "unix.S_IFLNK", "unix.S_IFMT", "unix.S_IFREG", "unix.Stat_t"},
 		hookFields: []string{"stat", "readlink", "open"},
@@ -132,8 +127,122 @@ func skillSourceVisit(node ast.Node, imports map[string]string, local map[string
 	})
 }
 
+type skillSourcePackage struct {
+	fset  *token.FileSet
+	files []*ast.File
+	types *types.Package
+	info  *types.Info
+}
+
+func skillSourceTyped(t *testing.T) *skillSourcePackage {
+	t.Helper()
+	bp, err := build.ImportDir(".", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg := &skillSourcePackage{fset: token.NewFileSet(), info: &types.Info{Selections: map[*ast.SelectorExpr]*types.Selection{}, Uses: map[*ast.Ident]types.Object{}}}
+	for _, name := range bp.GoFiles {
+		f, err := parser.ParseFile(pkg.fset, name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pkg.files = append(pkg.files, f)
+	}
+	listed, err := exec.Command("go", "list", "-export", "-deps", "-f", "{{.ImportPath}}\t{{.Export}}", ".").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	exports := map[string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(string(listed)), "\n") {
+		if p, file, ok := strings.Cut(line, "\t"); ok {
+			exports[p] = file
+		}
+	}
+	lookup := func(p string) (io.ReadCloser, error) {
+		if exports[p] == "" {
+			return nil, fmt.Errorf("no export data for %s", p)
+		}
+		return os.Open(exports[p])
+	}
+	conf := types.Config{Importer: importer.ForCompiler(pkg.fset, "gc", lookup)}
+	if pkg.types, err = conf.Check(bp.ImportPath, pkg.fset, pkg.files, pkg.info); err != nil {
+		t.Fatalf("type-checking the package: %v", err)
+	}
+	return pkg
+}
+
+func (pkg *skillSourcePackage) typedFiles() []*ast.File {
+	if pkg == nil {
+		return nil
+	}
+	return pkg.files
+}
+
+func skillSourceNamed(typ types.Type) *types.Named {
+	if p, ok := types.Unalias(typ).(*types.Pointer); ok {
+		typ = p.Elem()
+	}
+	n, _ := types.Unalias(typ).(*types.Named)
+	return n
+}
+
+func skillSourceOwn(pkg *skillSourcePackage, n *types.Named, names []string) bool {
+	return n != nil && n.Obj().Pkg() == pkg.types && slices.Contains(names, n.Obj().Name())
+}
+
+func skillSourceSelectorCalls(pkg *skillSourcePackage, file *ast.File, rule skillSourceRule) []string {
+	problems := []string{}
+	if pkg == nil {
+		return problems
+	}
+	ast.Inspect(file, func(n ast.Node) bool {
+		c, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		sel, ok := c.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		selection := pkg.info.Selections[sel]
+		if selection == nil {
+			return true
+		}
+		recv := skillSourceNamed(selection.Recv())
+		name := sel.Sel.Name
+		switch selection.Kind() {
+		case types.MethodVal:
+			declared := path.Base(pkg.fset.Position(selection.Obj().Pos()).Filename)
+			if skillSourceOwn(pkg, recv, rule.types) && declared == rule.file {
+				return true
+			}
+			if recv != nil && recv.Obj().Pkg() != nil && slices.Contains(skillSourceLibraryMethods[recv.Obj().Pkg().Path()+"."+recv.Obj().Name()], name) {
+				return true
+			}
+		case types.FieldVal:
+			if skillSourceOwn(pkg, recv, rule.types) && slices.Contains(rule.fields, name) {
+				return true
+			}
+			if skillSourceOwn(pkg, recv, []string{"skillSys"}) && slices.Contains(rule.hookFields, name) {
+				if inner, ok := sel.X.(*ast.SelectorExpr); ok && inner.Sel.Name == "sys" {
+					if outer := pkg.info.Selections[inner]; outer != nil && outer.Kind() == types.FieldVal && skillSourceOwn(pkg, skillSourceNamed(outer.Recv()), rule.types) {
+						return true
+					}
+				}
+			}
+		}
+		problems = append(problems, fmt.Sprintf("calls %s.%s on %v, which is not a method of %v declared in this file, a hook on their sys field or a listed library method", types.ExprString(sel.X), name, selection.Recv(), rule.types))
+		return true
+	})
+	return problems
+}
+
 func TestSkillScannerReachesTheFilesystemOnlyThroughItsHooks(t *testing.T) {
 	files := skillSourceParse(t)
+	var pkg *skillSourcePackage
+	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
+		pkg = skillSourceTyped(t)
+	}
 	decl := map[string]*ast.FuncDecl{}
 	for _, f := range files {
 		for _, d := range f.Decls {
@@ -191,55 +300,18 @@ func TestSkillScannerReachesTheFilesystemOnlyThroughItsHooks(t *testing.T) {
 				t.Errorf("%s calls %s, defined in another file", rule.file, name)
 			}
 		})
-		methods := map[string]bool{}
-		for _, d := range f.Decls {
-			fd, ok := d.(*ast.FuncDecl)
-			if !ok || fd.Recv == nil || len(fd.Recv.List) != 1 {
-				continue
-			}
-			rt := fd.Recv.List[0].Type
-			if star, ok := rt.(*ast.StarExpr); ok {
-				rt = star.X
-			}
-			if id, ok := rt.(*ast.Ident); ok && slices.Contains(rule.types, id.Name) {
-				methods[fd.Name.Name] = true
+		var typed *ast.File
+		for _, file := range pkg.typedFiles() {
+			if path.Base(pkg.fset.Position(file.Pos()).Filename) == rule.file {
+				typed = file
 			}
 		}
-		library := map[string]bool{}
-		for typ, names := range skillSourceLibraryMethods {
-			rt := skillSourceLibraryTypes()[typ]
-			for _, n := range names {
-				if _, ok := rt.MethodByName(n); !ok {
-					t.Fatalf("%s has no method %s", typ, n)
-				}
-				library[n] = true
-			}
+		if typed == nil && pkg != nil {
+			t.Fatalf("%s was not type-checked", rule.file)
 		}
-		ast.Inspect(f, func(n ast.Node) bool {
-			c, ok := n.(*ast.CallExpr)
-			if !ok {
-				return true
-			}
-			sel, ok := c.Fun.(*ast.SelectorExpr)
-			if !ok {
-				return true
-			}
-			if id, ok := sel.X.(*ast.Ident); ok && imports[id.Name] != "" && id.Obj == nil {
-				return true
-			}
-			name := sel.Sel.Name
-			_, onIdent := sel.X.(*ast.Ident)
-			inner, onField := sel.X.(*ast.SelectorExpr)
-			switch {
-			case methods[name] && onIdent:
-			case slices.Contains(rule.hookFields, name) && onField && inner.Sel.Name == "sys":
-			case slices.Contains(rule.fields, name) && onIdent:
-			case library[name] && !methods[name] && !slices.Contains(rule.hookFields, name):
-			default:
-				t.Errorf("%s calls .%s, which is not a method of %v, a hook or a listed library method", rule.file, name, rule.types)
-			}
-			return true
-		})
+		for _, problem := range skillSourceSelectorCalls(pkg, typed, rule) {
+			t.Errorf("%s %s", rule.file, problem)
+		}
 		for name, file := range files {
 			if rule.stub != "" && path.Base(name) == rule.stub && len(file.Imports) != 0 {
 				t.Errorf("%s imports packages", rule.stub)

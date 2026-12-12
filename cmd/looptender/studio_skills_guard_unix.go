@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/looptender/looptender/internal/cortexskills"
@@ -15,37 +16,83 @@ const studioSkillGuardHops = 16
 
 var errStudioSkillGuardRefused = errors.New("refused")
 
-type studioSkillGuard struct {
-	sys      skillSys
-	ok       bool
+type studioSkillIdentity struct {
+	present  bool
 	dev, ino uint64
-	text     string
-	home     string
-	known    map[string]string
 }
 
-func newStudioSkillGuard(accountsDir, home string) *studioSkillGuard {
-	return newStudioSkillGuardWith(accountsDir, home, nativeSkillSys)
+type studioSkillGuard struct {
+	sys         skillSys
+	ok          bool
+	accountsDir string
+	folders     []string
+	ids         []studioSkillIdentity
+	text        string
+	home        string
+	known       map[string]string
 }
 
-func newStudioSkillGuardWith(accountsDir, home string, sys skillSys) *studioSkillGuard {
+func newStudioSkillGuard(accountsDir, home string, folders []string) *studioSkillGuard {
+	return newStudioSkillGuardWith(accountsDir, home, folders, nativeSkillSys)
+}
+
+func newStudioSkillGuardWith(accountsDir, home string, folders []string, sys skillSys) *studioSkillGuard {
 	g := &studioSkillGuard{sys: sys, known: map[string]string{}}
 	if !filepath.IsAbs(accountsDir) {
 		return g
 	}
-	canonical, st, err := g.walk(accountsDir, false)
-	if err != nil || st.Mode&unix.S_IFMT != unix.S_IFDIR {
+	ids, text, ok := g.identities(accountsDir, folders)
+	if !ok {
 		return g
 	}
-	g.ok, g.dev, g.ino, g.text = true, uint64(st.Dev), uint64(st.Ino), strings.ToLower(canonical)
+	g.ok, g.accountsDir, g.folders, g.ids, g.text = true, accountsDir, folders, ids, strings.ToLower(text)
 	if filepath.IsAbs(home) {
 		g.home, _ = g.resolve(home)
 	}
 	return g
 }
 
+func (g *studioSkillGuard) identities(accountsDir string, folders []string) ([]studioSkillIdentity, string, bool) {
+	ids := []studioSkillIdentity{}
+	text := ""
+	for i, p := range append([]string{accountsDir}, folders...) {
+		if !filepath.IsAbs(p) {
+			return nil, "", false
+		}
+		canonical, st, err := g.walk(p, false)
+		if errors.Is(err, unix.ENOENT) {
+			ids = append(ids, studioSkillIdentity{})
+			if i == 0 {
+				text = filepath.Clean(p)
+			}
+			continue
+		}
+		if err != nil || (i == 0 && st.Mode&unix.S_IFMT != unix.S_IFDIR) {
+			return nil, "", false
+		}
+		ids = append(ids, studioSkillIdentity{present: true, dev: uint64(st.Dev), ino: uint64(st.Ino)})
+		if i == 0 {
+			text = canonical
+		}
+	}
+	return ids, text, true
+}
+
+func (g *studioSkillGuard) unchanged() bool {
+	if g == nil || !g.ok {
+		return false
+	}
+	ids, _, ok := g.identities(g.accountsDir, g.folders)
+	return ok && slices.Equal(ids, g.ids)
+}
+
 func (g *studioSkillGuard) accounts(st *unix.Stat_t) bool {
-	return uint64(st.Dev) == g.dev && uint64(st.Ino) == g.ino
+	for _, id := range g.ids {
+		if id.present && uint64(st.Dev) == id.dev && uint64(st.Ino) == id.ino {
+			return true
+		}
+	}
+	return false
 }
 
 func (g *studioSkillGuard) textInside(p string) bool {

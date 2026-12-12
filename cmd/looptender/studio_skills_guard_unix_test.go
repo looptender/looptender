@@ -7,15 +7,18 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/cortexskills"
 	"golang.org/x/sys/unix"
 )
 
 type studioSkillGuardWorldT struct {
 	root, home, accts string
+	folders           []string
 	src               *studioSkillSource
 }
 
@@ -23,6 +26,7 @@ func studioSkillGuardWorld(t *testing.T) studioSkillGuardWorldT {
 	t.Helper()
 	root := skillsTemp(t)
 	w := studioSkillGuardWorldT{root: root, home: filepath.Join(root, "home"), accts: filepath.Join(root, "Jos\u00e9", "accounts")}
+	w.folders = []string{filepath.Join(w.accts, "acct-bravo"), filepath.Join(w.accts, "acct-fox")}
 	skillsWrite(t, filepath.Join(w.accts, "acct-fox/skills/main/SKILL.md"), skillFixture)
 	if err := os.MkdirAll(filepath.Join(w.accts, "acct-fox/skills/grp"), 0o700); err != nil {
 		t.Fatal(err)
@@ -36,7 +40,7 @@ func studioSkillGuardWorld(t *testing.T) studioSkillGuardWorldT {
 		scan:     scanCortexSkills,
 		now:      func() time.Time { return time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC) },
 		routes: func() studioSkillRouteRead {
-			return studioSkillRouteRead{AccountsDir: w.accts, Folders: []studioSkillRouteFolder{{Path: filepath.Join(w.accts, "acct-fox/skills"), Layout: "claude",
+			return studioSkillRouteRead{AccountsDir: w.accts, AccountFolders: w.folders, Folders: []studioSkillRouteFolder{{Path: filepath.Join(w.accts, "acct-fox/skills"), Layout: "claude",
 				Routes: []studioSkillRoute{{Rank: 1, ID: "claude-fox", ProviderName: "Claude Code", Model: "example-large"}}}}}
 		},
 	}
@@ -46,6 +50,18 @@ func studioSkillGuardWorld(t *testing.T) studioSkillGuardWorldT {
 func (w studioSkillGuardWorldT) link(t *testing.T, target, at string) {
 	t.Helper()
 	skillLink(t, target, filepath.Join(w.home, ".claude/skills", at))
+}
+
+func (w studioSkillGuardWorldT) spied(t *testing.T, spy *studioSkillGuardSpy) *studioSkillGuard {
+	t.Helper()
+	g := newStudioSkillGuardWith(w.accts, w.home, w.folders, spy.sys())
+	for _, call := range spy.looked {
+		if !slices.Contains([]string{"stat acct-bravo", "open acct-bravo", "stat acct-fox", "open acct-fox"}, call) {
+			t.Errorf("recording identities looked at %s", call)
+		}
+	}
+	spy.looked = nil
+	return g
 }
 
 func (w studioSkillGuardWorldT) build(t *testing.T) studioSkills {
@@ -121,7 +137,7 @@ func TestStudioSkillsSendOnlyCanonicalLocationsOutsideTheAccountsDirectory(t *te
 			t.Errorf("%s: want the canonical outside location %q, got %+v", at, want, in)
 		}
 	}
-	g := newStudioSkillGuard(w.accts, w.home)
+	g := newStudioSkillGuard(w.accts, w.home, w.folders)
 	for _, at := range []string{"dotdot", "reldotdot", "enters", "viaalias", "upper", "dangling"} {
 		if got := g.shown(filepath.Join(w.home, ".claude/skills", at, "SKILL.md")); got != "" {
 			t.Errorf("the guard showed %s as %q", at, got)
@@ -176,7 +192,7 @@ type studioSkillGuardSpy struct {
 	looked   []string
 }
 
-func studioSkillIdentity(t *testing.T, p string) [2]uint64 {
+func studioSkillIdentityOf(t *testing.T, p string) [2]uint64 {
 	t.Helper()
 	var st unix.Stat_t
 	if err := unix.Stat(p, &st); err != nil {
@@ -193,7 +209,7 @@ func newStudioSkillGuardSpy(t *testing.T, accts string) *studioSkillGuardSpy {
 	}
 	if err := filepath.WalkDir(accts, func(p string, d os.DirEntry, err error) error {
 		if err == nil && d.IsDir() {
-			spy.inside[studioSkillIdentity(t, p)] = true
+			spy.inside[studioSkillIdentityOf(t, p)] = true
 		}
 		return nil
 	}); err != nil {
@@ -246,7 +262,7 @@ func TestStudioSkillGuardRefusesTheAccountsDirectoryByIdentity(t *testing.T) {
 	spy := newStudioSkillGuardSpy(t, w.accts)
 	spy.bound = "bound"
 	spy.swap = map[string]string{"bound": w.accts}
-	g := newStudioSkillGuardWith(w.accts, w.home, spy.sys())
+	g := w.spied(t, spy)
 	nfd := strings.Replace(canonicalAccts, "Jos\u00e9", "Jose\u0301", 1)
 	if nfd == canonicalAccts {
 		t.Fatal("the fixture lost its non-ASCII folder")
@@ -283,16 +299,92 @@ func TestStudioSkillGuardRefusesTheAccountsDirectoryByIdentity(t *testing.T) {
 	}
 }
 
-func TestStudioSkillGuardWithholdsEverythingWithoutTheAccountsIdentity(t *testing.T) {
+func TestStudioSkillGuardWithholdsEverythingWhenAnIdentityCannotBeRead(t *testing.T) {
 	w := studioSkillGuardWorld(t)
 	own := filepath.Join(w.home, ".claude/skills/own/SKILL.md")
-	for _, dir := range []string{"", "relative/accounts", filepath.Join(w.root, "missing/accounts"), filepath.Join(w.home, ".claude/skills/own/SKILL.md")} {
-		if got := newStudioSkillGuard(dir, w.home).shown(own); got != "" {
-			t.Errorf("accounts %q: %q was shown", dir, got)
+	locked := filepath.Join(w.root, "locked")
+	if err := os.MkdirAll(filepath.Join(locked, "accounts/acct-x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(locked, 0o700) })
+	if os.Geteuid() == 0 {
+		t.Skip("permissions do not stop root")
+	}
+	for name, c := range map[string]struct {
+		accts   string
+		folders []string
+	}{
+		"empty":              {"", nil},
+		"relative":           {"relative/accounts", nil},
+		"a file":             {own, nil},
+		"unreadable":         {filepath.Join(locked, "accounts"), nil},
+		"account unreadable": {w.accts, append(slices.Clone(w.folders), filepath.Join(locked, "accounts/acct-x"))},
+		"account relative":   {w.accts, []string{"acct-fox"}},
+	} {
+		if got := newStudioSkillGuard(c.accts, w.home, c.folders).shown(own); got != "" {
+			t.Errorf("%s: %q was shown", name, got)
 		}
 	}
-	if newStudioSkillGuard(w.accts, w.home).shown(own) == "" {
-		t.Error("with the identity read, an outside path was withheld")
+	missing := filepath.Join(w.root, "missing/accounts")
+	for name, c := range map[string]struct {
+		accts   string
+		folders []string
+	}{
+		"read":            {w.accts, w.folders},
+		"no accounts":     {missing, []string{filepath.Join(missing, "acct-fox")}},
+		"account missing": {w.accts, append(slices.Clone(w.folders), filepath.Join(w.accts, "acct-gone"))},
+	} {
+		if got := newStudioSkillGuard(c.accts, w.home, c.folders).shown(own); got == "" {
+			t.Errorf("%s: an outside path was withheld", name)
+		}
+	}
+}
+
+func TestStudioSkillGuardRefusesAnAccountFolderReachedThroughAnotherView(t *testing.T) {
+	w := studioSkillGuardWorld(t)
+	view := filepath.Join(w.root, "view")
+	if err := os.Mkdir(view, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	spy := newStudioSkillGuardSpy(t, w.accts)
+	acct := filepath.Join(w.accts, "acct-bravo")
+	if err := unix.Stat(acct, &spy.accounts); err != nil {
+		t.Fatal(err)
+	}
+	spy.bound = "view"
+	spy.swap = map[string]string{"view": acct}
+	g := w.spied(t, spy)
+	if got := g.shown(filepath.Join(view, "skills/f/SKILL.md")); got != "" {
+		t.Errorf("a view of an account folder was shown as %q", got)
+	}
+	if len(spy.looked) != 0 {
+		t.Errorf("the guard looked inside an account folder: %v", spy.looked)
+	}
+}
+
+func TestStudioSkillsWithholdEveryPathWhenTheAccountsDirectoryIsReplacedMidBuild(t *testing.T) {
+	w := studioSkillGuardWorld(t)
+	if !slices.ContainsFunc(studioSkillEmitted(w.build(t)), func(v string) bool { return v != "" }) {
+		t.Fatal("the control build withheld every path")
+	}
+	w.src.scan = func(roots []cortexskills.Root) ([]cortexskills.Root, []cortexskills.Observation) {
+		scanned, obs := scanCortexSkills(roots)
+		if err := os.Rename(w.accts, w.accts+"-old"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(w.accts, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return scanned, obs
+	}
+	out := w.build(t)
+	for _, v := range studioSkillEmitted(out) {
+		if v != "" {
+			t.Errorf("%q was sent after the accounts directory was replaced", v)
+		}
 	}
 }
 
@@ -301,7 +393,7 @@ func TestStudioSkillGuardNeverExaminesAnythingInsideTheAccountsDirectory(t *test
 	skillLink(t, w.accts, filepath.Join(w.root, "alias"))
 	skillLink(t, filepath.Join(w.accts, "acct-fox"), filepath.Join(w.home, "foxalias"))
 	spy := newStudioSkillGuardSpy(t, w.accts)
-	g := newStudioSkillGuardWith(w.accts, w.home, spy.sys())
+	g := w.spied(t, spy)
 	for _, p := range []string{
 		filepath.Join(w.root, "alias/acct-bravo/.credentials.json"),
 		filepath.Join(w.accts, "acct-bravo/.credentials.json"),
@@ -324,12 +416,24 @@ func TestStudioSkillGuardRefusesAFolderSwappedBetweenLookAndOpen(t *testing.T) {
 	spy := newStudioSkillGuardSpy(t, w.accts)
 	for _, to := range []string{w.accts, filepath.Join(w.root, "decoy")} {
 		spy.swap = map[string]string{"elsewhere": to}
-		if got := newStudioSkillGuardWith(w.accts, w.home, spy.sys()).shown(outside); got != "" {
+		if got := w.spied(t, spy).shown(outside); got != "" {
 			t.Errorf("elsewhere swapped for %s: %q shown", filepath.Base(to), got)
 		}
 	}
 	spy.swap = nil
-	if got := newStudioSkillGuardWith(w.accts, w.home, spy.sys()).shown(outside); got == "" {
+	if got := w.spied(t, spy).shown(outside); got == "" {
 		t.Error("without the swap the outside path was withheld")
+	}
+}
+
+func TestStudioSkillsWithholdEveryPathWhenTheCatalogCannotBeRead(t *testing.T) {
+	w := studioSkillGuardWorld(t)
+	w.src.routes = func() studioSkillRouteRead {
+		return studioSkillRouteRead{AccountsDir: w.accts, Problem: "catalog_unreadable"}
+	}
+	for _, v := range studioSkillEmitted(w.build(t)) {
+		if v != "" {
+			t.Errorf("%q was sent without the catalog's account folders", v)
+		}
 	}
 }

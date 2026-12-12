@@ -1088,20 +1088,27 @@ document adds one root per such folder, after the user and project roots:
   location is found by walking the path from `/` one name at a time with open
   folder handles, never following a link implicitly: `..` is taken from where
   a link really leads, the text is not cleaned first, and `~` stands for the
-  home folder. The accounts directory is recognised by its device and inode,
-  read once per request, not by its name, so another spelling of it (letter
-  case, either Unicode normalisation form, a macOS firmlink under
+  home folder. The accounts directory, and each account folder the catalog
+  lists inside it, is recognised by its device and inode, read once per
+  request, not by its name, so another spelling or view of it (letter case,
+  either Unicode normalisation form, a macOS firmlink under
   `/System/Volumes/Data`, a Linux bind mount) is refused the same way. The walk
-  stops at the first folder with that identity, before looking at anything in
-  it; a text comparison of the name is only an extra early refusal. Each folder
+  stops at the first folder with one of those identities, before looking at
+  anything in it; a text comparison of the name is only an extra early
+  refusal. The identities are read again just before the response is
+  returned, and if any has changed, every `path` and `linkTarget` in that
+  response is withheld. Each folder
   is checked to be the one just looked up when it is opened, so a folder swapped
   in between is refused. A location is sent only when it exists and lies
   outside the accounts directory. It is withheld in every other case: a dangling
   link (even one to a folder outside the accounts directory, a loss accepted to
   keep this rule simple), a location that cannot be resolved or passes more
   than 16 links, anything inside the accounts directory, and a copy the
-  inventory marked `unsafe_path`. If the accounts directory's identity cannot
-  be read, every `path` and `linkTarget` is withheld. Nothing inside the
+  inventory marked `unsafe_path`. If the identity of the accounts directory or
+  of a listed account folder cannot be read, or the catalog cannot be read,
+  every `path` and `linkTarget` is withheld. A folder that does not exist has
+  nothing to protect: with no accounts directory, paths outside it are sent as
+  usual. Nothing inside the
   accounts directory is examined to decide, so a link that passes through an
   account folder is withheld even when it leads back out. On Windows, where the
   inventory itself is not available, every `path` and `linkTarget` is withheld.

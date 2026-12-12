@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -38,9 +39,10 @@ type studioSkillRoute struct {
 }
 
 type studioSkillRouteRead struct {
-	AccountsDir string
-	Folders     []studioSkillRouteFolder
-	Problem     string
+	AccountsDir    string
+	AccountFolders []string
+	Folders        []studioSkillRouteFolder
+	Problem        string
 }
 
 type studioSkillRouteFolder struct {
@@ -160,6 +162,7 @@ func studioSkillRouteFolders(accountsDir string) studioSkillRouteRead {
 		out.Problem = "catalog_unreadable"
 		return out
 	}
+	out.AccountFolders = studioSkillAccountFolders(dir, catalog)
 	path, err := config.StandardRoutesPath()
 	if err != nil {
 		out.Problem = "routes_unreadable"
@@ -179,18 +182,31 @@ func studioSkillRouteFolders(accountsDir string) studioSkillRouteRead {
 
 var studioSkillRouteLayouts = map[string]string{"claude-code": "claude", "codex": "codex"}
 
+func studioSkillInsideAccounts(accountsDir, dir string) bool {
+	rel, err := filepath.Rel(accountsDir, dir)
+	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+func studioSkillAccountFolders(accountsDir string, catalog accounts.File) []string {
+	out := []string{}
+	for _, e := range catalog.Entries {
+		if dir := filepath.Clean(e.Directory); e.Mode == "explicit_directory" && studioSkillInsideAccounts(accountsDir, dir) && !slices.Contains(out, dir) {
+			out = append(out, dir)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 func studioSkillRouteFoldersFrom(accountsDir string, catalog accounts.File, routes []config.Route) []studioSkillRouteFolder {
 	folders := map[string]bool{}
 	for _, e := range catalog.Entries {
 		if e.Mode != "explicit_directory" || studioSkillRouteLayouts[e.Provider] == "" {
 			continue
 		}
-		dir := filepath.Clean(e.Directory)
-		rel, err := filepath.Rel(accountsDir, dir)
-		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-			continue
+		if dir := filepath.Clean(e.Directory); studioSkillInsideAccounts(accountsDir, dir) {
+			folders[e.Provider+"\x00"+dir] = true
 		}
-		folders[e.Provider+"\x00"+dir] = true
 	}
 	out := []studioSkillRouteFolder{}
 	at := map[string]int{}
@@ -331,7 +347,11 @@ func (s *studioSkillSource) build(identifiers bool) (studioSkills, error) {
 	}
 	var guard *studioSkillGuard
 	if identifiers && s.routes != nil {
-		guard = newStudioSkillGuard(read.AccountsDir, home)
+		dir := read.AccountsDir
+		if read.Problem == "catalog_unreadable" {
+			dir = ""
+		}
+		guard = newStudioSkillGuard(dir, home, read.AccountFolders)
 	}
 	shownFor := func(root int, p string) string {
 		if info[root].scope == "route" {
@@ -426,7 +446,21 @@ func (s *studioSkillSource) build(identifiers bool) (studioSkills, error) {
 		}
 		out.Skills = append(out.Skills, *g)
 	}
+	if guard != nil && !guard.unchanged() {
+		studioSkillsWithholdPaths(&out)
+	}
 	return out, nil
+}
+
+func studioSkillsWithholdPaths(out *studioSkills) {
+	for i := range out.Roots {
+		out.Roots[i].Path = ""
+	}
+	for i := range out.Skills {
+		for j := range out.Skills[i].Installations {
+			out.Skills[i].Installations[j].Path, out.Skills[i].Installations[j].LinkTarget = "", ""
+		}
+	}
 }
 
 func studioSkillLocation(folder, root, path string, seen map[string]bool) string {
