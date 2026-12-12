@@ -48,6 +48,7 @@ test("actual SDK RPC and host schemas carry complete 1 MiB tasks into setup stdi
       hosts: { get: async () => host },
     },
     experimental_callHostRpc: async ({ method, input, hostId }) => {
+      if (method === "attachment" && ((input) as { matchThread?: boolean }).matchThread) return { recognition: { recognized: [], complete: true } };
       assert.equal(method, "init"); assert.equal(hostId, target.hostId); initCalls++;
       const serialized = JSON.stringify(input);
       assert.ok(Buffer.byteLength(serialized) < 32 * 1024 * 1024);

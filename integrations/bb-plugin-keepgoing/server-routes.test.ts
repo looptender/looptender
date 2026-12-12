@@ -18,6 +18,7 @@ test("a following setup is offered, created, paused, resumed and inspected throu
     pluginId: "keepgoing", settings: { keepgoingPath: "keepgoing", configs: "" },
     sdk: { threads: { get: async () => thread }, environments: { get: async () => environment }, hosts: { get: async () => host } },
     experimental_callHostRpc: async ({ method, input }) => {
+      if (method === "attachment" && ((input) as { matchThread?: boolean }).matchThread) return { recognition: { recognized: [], complete: true } };
       if (method === "standardRoutes") { hostContract.standardRoutes.input.parse(input); operations.push("standardRoutes"); return { available: true }; }
       if (method === "init") {
         const p = hostContract.init.input.parse(input); operations.push(p.dryRun ? "preview" : "create");

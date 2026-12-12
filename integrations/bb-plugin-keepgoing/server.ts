@@ -551,6 +551,7 @@ export default async function plugin(bb: BbPluginApi) {
     const listed = await allLoops(threadId);
     if (listed.loops.length) return { state: "supervised" };
     if (listed.errors.length) return { state: "unverified" };
+    await resolveTarget(threadId);
     const { recognition } = await recognize(threadId, true);
     const first = recognition.recognized[0];
     if (first) return { state: "supervised", message: `Loop ${first.displayName ?? first.loop}${first.controlState ? ` (${first.controlState})` : ""} is already registered for this thread${first.attachable ? "; attach it from the thread's card instead" : `, but this panel cannot attach it: ${notAttachableText(first.reason)}`}. Nothing was created or started.` };
