@@ -25,7 +25,20 @@ the next route in the person's list. Ask never escalates by itself.
 ## How a question is answered
 
 A question runs one headless turn of the provider's own CLI on the chosen
-account. The CLI is only the engine: a subscription is used through the
+account.
+
+Ask finds that CLI the way usage reads do: the account's selected program,
+or the Claude Code launcher (`~/.local/bin/claude`) when the selected version
+was removed by an update. When neither can be used, it looks for the program
+on Studio's `PATH`, then in `~/.local/bin`, `~/.claude/local`,
+`/opt/homebrew/bin` and `/usr/local/bin`; the menu app and a panel started
+from it run with only the system folders on `PATH`. A program is used only
+when its path is absolute and the program, its link and their folders are
+owned by the user or root and not writable by group or others. The CLI runs
+with a `PATH` built from its own folder, Studio's `PATH`, the folders above
+and the system folders, keeping only folders that pass the same check, so a
+CLI that is a Node script still finds `node`. When no program passes, the
+question ends with "Program not found" and nothing runs. The CLI is only the engine: a subscription is used through the
 provider's own tool, with the login the person made there, and Looptender
 holds no API key and copies no credential.
 
@@ -98,6 +111,14 @@ A route at a limit (read from structured fields only) passes the question to
 the next route, and Ask returns to the first route when its limit resets. A
 refusal is shown as a refusal and is not tried on another route. An unknown
 error is shown as it is and is never retried.
+
+Each question that ends without an answer shows a short reason (Program not
+found, Could not start, Timed out, At its limit, Refused, Unknown error, and
+a few others) with a sentence of detail in its tooltip. A question whose turn
+never started (no program, a program that would not start, an account that is
+no longer configured, or Ask's tools or working folder could not be set up)
+is not counted toward the daily cap or the account's questions today, sends
+nothing to the provider and does not move to the next route.
 
 ## Privacy and history
 

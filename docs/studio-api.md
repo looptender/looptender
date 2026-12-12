@@ -1275,7 +1275,13 @@ An exchange has `question`, `route` (`account`, `label`, `provider`,
 `model`, `effort`), `outcome` (`answering`, `answered`, `limit`, `refused`,
 `unknown`, `tool_cap`, `time_cap`, `stopped`, `unavailable`), `answer`
 (`parts` of `t`, `loop`, `record` or `account`, `sources` of `call`, `label`
-and `readAt`, and optional `prepare`), `toolCalls` and `usage`.
+and `readAt`, and optional `prepare`), `toolCalls` and `usage`. An
+exchange that finished without an answer also has `errorClass` when the core
+knows one (`program`, `start`, `account`, `provider`, `config`, `tools`,
+`workdir`, `tool_restriction`, or a provider error class such as `auth` or
+`network`), and `reason` and `detail`: a short label, such as "Program not
+found", and one or two sentences for a tooltip. Studio shows `reason` with
+`detail` as its tooltip.
 
 When present, `answer.prepare` is a single core-validated, non-executing action
 proposal (`kind`, `action`, target fields `key` or `account` / `reservePercent`

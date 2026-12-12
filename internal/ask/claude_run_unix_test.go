@@ -87,3 +87,36 @@ func TestClaudeRunStoppedByParent(t *testing.T) {
 		t.Fatalf("result = %+v", res)
 	}
 }
+
+func TestClaudeRunMissingProgramIsNotStarted(t *testing.T) {
+	turn := fakeClaude(t, nil, "exit 0")
+	turn.Executable = filepath.Join(t.TempDir(), "versions", "9.0.1")
+	res := Claude{}.Run(context.Background(), turn)
+	if res.Outcome != Unavailable || res.ErrorClass != "program" || !res.NotStarted {
+		t.Fatalf("result = %+v", res)
+	}
+	turn = fakeClaude(t, nil, "exit 0")
+	if err := os.Chmod(turn.Executable, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res = Claude{}.Run(context.Background(), turn)
+	if res.Outcome != Unavailable || res.ErrorClass != "start" || !res.NotStarted {
+		t.Fatalf("result = %+v", res)
+	}
+}
+
+func TestARemovedClaudeVersionIsNotCounted(t *testing.T) {
+	f := newFixture(t, []Route{haiku, sonnet})
+	gone := filepath.Join(t.TempDir(), "versions", "9.0.1")
+	f.svc.engines = Engines{"claude-code": Claude{}}
+	f.svc.accounts = func(id string) (Account, error) {
+		return Account{ID: id, Label: "Example " + id, Provider: "claude-code", Executable: gone, Env: []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin"}}, nil
+	}
+	ex := f.ask(t, "what needs me?", "", "")
+	if ex.Outcome != Unavailable || ex.RouteIndex != 0 || ex.ToolCalls != 0 {
+		t.Fatalf("exchange = %+v", ex)
+	}
+	if st := f.svc.Status(); st.Today != 0 || len(st.ByAccount) != 0 {
+		t.Fatalf("a turn that never started was counted: today %d, by account %+v", st.Today, st.ByAccount)
+	}
+}

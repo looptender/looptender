@@ -53,6 +53,8 @@ type Exchange struct {
 	Outcome       Outcome    `json:"outcome"`
 	Answer        *Answer    `json:"answer,omitempty"`
 	ErrorClass    string     `json:"errorClass,omitempty"`
+	Reason        string     `json:"reason,omitempty"`
+	Detail        string     `json:"detail,omitempty"`
 	ToolCalls     int        `json:"toolCalls"`
 	Usage         TurnUsage  `json:"usage"`
 	LimitResetsAt *time.Time `json:"limitResetsAt,omitempty"`

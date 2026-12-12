@@ -34,6 +34,7 @@ type Account struct {
 	Label      string
 	Provider   string
 	Executable string
+	NoProgram  bool
 	Env        []string
 }
 
@@ -289,7 +290,19 @@ func (s *Service) Stop(conv string) error {
 func (s *Service) Conversation(id string) (Conversation, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.loadLocked(id)
+	c, err := s.loadLocked(id)
+	if err != nil {
+		return c, err
+	}
+	out := c
+	out.Exchanges = make([]Exchange, len(c.Exchanges))
+	for i, ex := range c.Exchanges {
+		if ex.Reason == "" && ex.AnsweredAt != nil {
+			ex.Reason, ex.Detail = Explain(ex.Outcome, ex.ErrorClass)
+		}
+		out.Exchanges[i] = ex
+	}
+	return out, nil
 }
 
 func (s *Service) Clear() (int, error) {
@@ -415,6 +428,7 @@ func (s *Service) run(ctx context.Context, rt *runningTurn, cfg Config, convID s
 	defer close(rt.done)
 	defer rt.cancel()
 	var total TurnUsage
+	started := false
 	usage, _ := LoadUsage(s.dir)
 	for i := start; i < len(cfg.Routes); i++ {
 		r := cfg.Routes[i]
@@ -433,6 +447,7 @@ func (s *Service) run(ctx context.Context, rt *runningTurn, cfg Config, convID s
 		ex.Answer = res.answer
 		ex.LimitResetsAt = res.resetsAt
 		total = addUsage(total, res.usage)
+		started = started || !res.notStarted
 		if res.outcome == AtLimit {
 			until := s.now().Add(time.Hour)
 			if res.resetsAt != nil {
@@ -450,7 +465,10 @@ func (s *Service) run(ctx context.Context, rt *runningTurn, cfg Config, convID s
 	at := now.UTC()
 	ex.AnsweredAt = &at
 	ex.Usage = total
-	usage.Record(now, ex.Route.Account, total)
+	ex.Reason, ex.Detail = Explain(ex.Outcome, ex.ErrorClass)
+	if started {
+		usage.Record(now, ex.Route.Account, total)
+	}
 	_ = SaveUsage(s.dir, usage, now)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -494,28 +512,32 @@ type turnOutcome struct {
 	answer     *Answer
 	resetsAt   *time.Time
 	usage      TurnUsage
+	notStarted bool
 }
 
 func (s *Service) turn(ctx context.Context, cfg Config, r Route, question string, history []turnHistory) (turnOutcome, RouteLabel) {
 	label := RouteLabel{Account: r.Account, Model: r.Model, Effort: r.Effort}
 	acct, err := s.accounts(r.Account)
 	if err != nil {
-		return turnOutcome{outcome: Unavailable, errorClass: "account"}, label
+		return turnOutcome{outcome: Unavailable, errorClass: "account", notStarted: true}, label
 	}
 	label.Label, label.Provider = acct.Label, acct.Provider
 	eng, ok := s.engines.For(acct.Provider)
 	if !ok {
-		return turnOutcome{outcome: Unavailable, errorClass: "provider"}, label
+		return turnOutcome{outcome: Unavailable, errorClass: "provider", notStarted: true}, label
+	}
+	if acct.NoProgram {
+		return turnOutcome{outcome: Unavailable, errorClass: "program", notStarted: true}, label
 	}
 	tb := NewToolbox(s.reader, cfg.Caps.ToolCalls, s.now)
 	bridge, err := OpenBridge(ctx, tb)
 	if err != nil {
-		return turnOutcome{outcome: Unknown, errorClass: "tools"}, label
+		return turnOutcome{outcome: Unknown, errorClass: "tools", notStarted: true}, label
 	}
 	defer bridge.Close()
 	work, err := os.MkdirTemp("", "lt-ask-turn-")
 	if err != nil {
-		return turnOutcome{outcome: Unknown, errorClass: "workdir"}, label
+		return turnOutcome{outcome: Unknown, errorClass: "workdir", notStarted: true}, label
 	}
 	defer os.RemoveAll(work)
 	res := eng.Run(ctx, EngineTurn{
@@ -531,7 +553,7 @@ func (s *Service) turn(ctx context.Context, cfg Config, r Route, question string
 		MaxToolCalls: cfg.Caps.ToolCalls,
 		Timeout:      cfg.Timeout(),
 	})
-	out := turnOutcome{outcome: res.Outcome, errorClass: res.ErrorClass, toolCalls: tb.Attempts(), resetsAt: res.LimitResetsAt, usage: res.Usage}
+	out := turnOutcome{outcome: res.Outcome, errorClass: res.ErrorClass, toolCalls: tb.Attempts(), resetsAt: res.LimitResetsAt, usage: res.Usage, notStarted: res.NotStarted}
 	if res.Outcome == Answered {
 		var catalog Catalog
 		if HasRawProposal(res.Text) {
