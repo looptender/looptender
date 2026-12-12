@@ -62,7 +62,7 @@ var migrateLockWait = 3 * time.Second
 
 var migrateLockNames = func() map[string]bool {
 	names := map[string]bool{admission.Name: true}
-	for _, n := range []string{lock.Tick, lock.Daemon, lock.Control, lock.Service, lock.Launch, lock.CursorOperation, "turn", panelOpenLock, panelServerLock, notifyMenuLock, handoffRequestLock, cortexProjectsLock, "routes", registry.LockName, inbox.LockName, "incident", "delivery", report.SessionpipeLock, "graph", clientsLock, "telegram", telegramPollLock} {
+	for _, n := range []string{lock.Tick, lock.Daemon, lock.Control, lock.Service, lock.Launch, lock.CursorOperation, "turn", "acp-send", panelOpenLock, panelServerLock, notifyMenuLock, handoffRequestLock, cortexProjectsLock, "routes", registry.LockName, inbox.LockName, "incident", "delivery", report.SessionpipeLock, "graph", clientsLock, "telegram", telegramPollLock} {
 		names[n+".lock"] = true
 	}
 	return names
