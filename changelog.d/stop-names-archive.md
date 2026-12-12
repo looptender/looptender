@@ -1,0 +1,1 @@
+- `stop` now says that the loop's daemon keeps running, sending nothing, and that archiving the loop also ends the daemon at its next check (`daemon-shutdown` ends it at once). This answers "how do I end the daemon" without a new command: `archive` already did it.

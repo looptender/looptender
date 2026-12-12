@@ -234,3 +234,14 @@ func TestEarlierTransferHoldNeedsTheTransferAsTheLastChange(t *testing.T) {
 		t.Fatal("no history")
 	}
 }
+
+func TestStopSaysArchiveEndsTheDaemon(t *testing.T) {
+	path, _ := selfResumeTransferFixture(t, control.File{})
+	code, out := runControl(t, path, "", "stop")
+	if code != exitOK || !strings.Contains(out, ": stop requested\n"+stopDaemonNote+"\n") {
+		t.Fatalf("%d %s", code, out)
+	}
+	if code, out := runControl(t, path, "", "pause"); code != exitOK || strings.Contains(out, stopDaemonNote) {
+		t.Fatalf("pause: %d %s", code, out)
+	}
+}

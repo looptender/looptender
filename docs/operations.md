@@ -71,7 +71,7 @@ The background daemon disconnects from terminal input/output. Tick decisions and
     - only labels of the loop's own shape, `dev.looptender.loop.<12 hex>.<6 hex>`, whose hash is that of its own state directory;
     - only files directly in the state directory, and none younger than the acknowledgement wait.
   - Such a job is booted out only when `launchctl print` positively says `state = not running`. Unclear output leaves it alone. Its two files and its `launch-job.json` are then removed.
-  - `daemon-shutdown`, a signal and an archive end the daemon, and the job with it. `stop` stops the agent and leaves the daemon, and so its job, running.
+  - `daemon-shutdown`, a signal and an archive end the daemon, and the job with it. `stop` stops the agent and leaves the daemon, and so its job, running. `stop` says so, and names `archive`, which also ends the daemon at its next check, as the way to finish with a loop.
 - **When the manager is missing or refuses.** The daemon starts as before, as the thread's child, with a warning that it stops when BB quits and the advice to run `looptender service install`. `LOOPTENDER_BACKGROUND_LAUNCH=child` asks for that start.
 - **Windows** is not handled. Whether a detached process survives BB quitting there is not established, so `start` says that and suggests starting it from a terminal outside BB.
 - **Which signal ended it.** The daemon's `stopped` record in `runs.jsonl` now carries `extra.signal` (`SIGTERM`, `SIGINT` or `SIGHUP`) when a signal ended it. SIGHUP now ends a daemon cleanly, with that record, instead of killing it. A SIGKILL leaves no record.
