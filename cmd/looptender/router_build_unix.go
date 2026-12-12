@@ -236,12 +236,33 @@ func (h *routerHandler) Status() channel.Status {
 		}
 		st.Subscriptions = append(st.Subscriptions, sub)
 	}
+	if dl := h.Router.DefaultLogin(); dl.Held != nil && !routerAnyMarked(byID) {
+		st.DefaultLoginHeld = &channel.Refusal{Status: dl.Held.Status, ErrorType: dl.Held.ErrorType, At: dl.Held.At}
+		st.DefaultLoginHeldUnsaved = h.restrictionUnsaved(core.DefaultLoginKey)
+	}
 	if h.pointer != nil {
 		if ps, ok := h.pointer.load(); ok {
 			st.Clients = len(ps.Entries)
 		}
 	}
 	return st
+}
+
+func routerAnyMarked(byID map[string]accounts.Entry) bool {
+	for _, e := range byID {
+		if e.DefaultLogin {
+			return true
+		}
+	}
+	return false
+}
+
+func routerUnmarkedHoldText(r channel.Refusal, unsaved bool) string {
+	text := "The provider refused the default login (~/.claude) " + r.At.Local().Format("Jan 2 15:04") + " while an account was marked as it. No account is marked now; the hold stays recorded and applies again if one is marked, until a person lifts it with `looptender router retry --default-login --lift-restriction`"
+	if unsaved {
+		text += ". Not saved yet: a restart would forget it"
+	}
+	return text
 }
 
 func routerDefaultLoginStatus(dl core.DefaultLogin) *channel.DefaultLoginStatus {
@@ -600,7 +621,7 @@ func routerDefaultLoginText(d channel.DefaultLoginStatus) string {
 		if d.Held.ErrorType != "" {
 			text += fmt.Sprintf(" (%d %s)", d.Held.Status, d.Held.ErrorType)
 		}
-		text += " " + d.Held.At.Local().Format("Jan 2 15:04") + ", so its sessions stay on their own login and are never moved until a person lifts it with `looptender router retry --account default-login --lift-restriction`"
+		text += " " + d.Held.At.Local().Format("Jan 2 15:04") + ", so its sessions stay on their own login and are never moved until a person lifts it with `looptender router retry --default-login --lift-restriction`"
 		if d.HeldUnsaved {
 			text += ". Not saved yet: a restart would forget it"
 		}

@@ -87,16 +87,18 @@ type Refusal struct {
 }
 
 type Status struct {
-	Subscriptions    []SubscriptionStatus `json:"subscriptions"`
-	Clients          int                  `json:"clients"`
-	Decisions        int64                `json:"decisions"`
-	Routed           int64                `json:"routed"`
-	NoRoom           int64                `json:"noRoom"`
-	LoginUnavailable int64                `json:"loginUnavailable"`
-	Serving          string               `json:"serving,omitempty"`
-	ServingAt        time.Time            `json:"servingAt,omitzero"`
-	Next             string               `json:"next,omitempty"`
-	NextState        string               `json:"nextState,omitempty"`
+	Subscriptions           []SubscriptionStatus `json:"subscriptions"`
+	Clients                 int                  `json:"clients"`
+	Decisions               int64                `json:"decisions"`
+	Routed                  int64                `json:"routed"`
+	NoRoom                  int64                `json:"noRoom"`
+	LoginUnavailable        int64                `json:"loginUnavailable"`
+	Serving                 string               `json:"serving,omitempty"`
+	ServingAt               time.Time            `json:"servingAt,omitzero"`
+	Next                    string               `json:"next,omitempty"`
+	NextState               string               `json:"nextState,omitempty"`
+	DefaultLoginHeld        *Refusal             `json:"defaultLoginHeld,omitempty"`
+	DefaultLoginHeldUnsaved bool                 `json:"defaultLoginHeldUnsaved,omitempty"`
 }
 
 type StatusHandler interface {

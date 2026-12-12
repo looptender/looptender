@@ -64,6 +64,7 @@ type routerStatusOut struct {
 	ServingAt        *time.Time              `json:"servingAt,omitempty"`
 	Next             string                  `json:"next,omitempty"`
 	NextState        string                  `json:"nextState,omitempty"`
+	DefaultLoginHeld string                  `json:"defaultLoginHeld,omitempty"`
 }
 
 type stringListFlag []string
@@ -109,10 +110,11 @@ func routerRetryCommand(e env, args []string) int {
 	fs := flag.NewFlagSet("router retry", flag.ContinueOnError)
 	fs.SetOutput(e.stderr)
 	dirFlag := fs.String("dir", "", "the router's private directory")
-	account := fs.String("account", "", "label or id of the subscription whose login to read again (default: all), or default-login for the default login's refusal hold")
+	account := fs.String("account", "", "label or id of the subscription whose login to read again (default: all)")
+	defaultLogin := fs.Bool("default-login", false, "with --lift-restriction: lift the refusal hold on the default login (~/.claude) instead of a subscription's restriction")
 	lift := fs.Bool("lift-restriction", false, "lift the provider restriction recorded for --account, after you have checked the account with the provider")
-	if fs.Parse(args) != nil || fs.NArg() != 0 || (*lift && *account == "") {
-		e.errf("usage: router retry [--account LABEL [--lift-restriction]] [--dir DIR]")
+	if fs.Parse(args) != nil || fs.NArg() != 0 || (*lift && (*account == "") == !*defaultLogin) || (*defaultLogin && (!*lift || *account != "")) {
+		e.errf("usage: router retry [--account LABEL [--lift-restriction] | --default-login --lift-restriction] [--dir DIR]")
 		return exitUsage
 	}
 	if supervisedCaller() {
@@ -128,8 +130,9 @@ func routerRetryCommand(e env, args []string) int {
 	defer cancel()
 	c := channel.NewClient(dir)
 	id := ""
-	if *account == core.DefaultLoginKey {
+	if *defaultLogin {
 		id = core.DefaultLoginKey
+		*account = "the default login"
 	} else if *account != "" {
 		st, err := c.Status(ctx)
 		if err != nil {
@@ -203,6 +206,9 @@ func routerStatusCommand(e env, args []string) int {
 		stateWord = "on"
 	}
 	fmt.Fprintf(e.stdout, "router: %s (directory %s, answering %v, pointed %d)\n", stateWord, out.Directory, out.Answering, out.PointedCount)
+	if out.DefaultLoginHeld != "" {
+		fmt.Fprintf(e.stdout, "  default login: %s\n", out.DefaultLoginHeld)
+	}
 	for _, s := range out.Subscriptions {
 		fmt.Fprintf(e.stdout, "  %s: %s\n", s.Label, s.Text)
 	}
@@ -238,6 +244,9 @@ func readRouterStatus(dir string) routerStatusOut {
 				out.Decisions, out.Routed, out.LoginUnavailable = st.Decisions, st.Routed, st.LoginUnavailable
 				out.Subscriptions = routerSubscriptionsOut(st.Subscriptions)
 				out.Next, out.NextState = st.Next, st.NextState
+				if st.DefaultLoginHeld != nil {
+					out.DefaultLoginHeld = routerUnmarkedHoldText(*st.DefaultLoginHeld, st.DefaultLoginHeldUnsaved)
+				}
 				if st.Serving != "" && !st.ServingAt.IsZero() {
 					at := st.ServingAt
 					out.Serving, out.ServingAt = st.Serving, &at

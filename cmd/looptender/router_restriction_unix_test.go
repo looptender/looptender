@@ -235,6 +235,21 @@ func TestTheDefaultLoginsRefusalHoldOutlivesARouterRestartUntilAPersonLiftsIt(t 
 	home := t.TempDir()
 	cat := restrictionCatalog(t)
 	cat.Entries[0].DefaultLogin = true
+	cat.Entries[1].Label = core.DefaultLoginKey
+	keychain := &fakeKeychain{items: map[string][]byte{}, errs: map[string]error{}}
+	for i, e := range cat.Entries {
+		if err := os.MkdirAll(e.Directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		acct := []byte(`{"oauthAccount":{"accountUuid":"` + []string{"11111111-2222-4333-8444-555555555555", "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"}[i] + `"}}`)
+		if err := os.WriteFile(filepath.Join(e.Directory, ".claude.json"), acct, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		keychain.set(e.Directory, claudeItem("sk-ant-oat01-fictional-"+e.ID, time.Now().Add(2*time.Hour)), nil)
+	}
+	prev := routerLoginStore
+	routerLoginStore = login.Config{OS: "darwin", Keychain: keychain.read}
+	t.Cleanup(func() { routerLoginStore = prev })
 	set := []string{"acct-main", "acct-spare"}
 	if err := writePrivateJSON(filepath.Join(dir, routerStateFileName), routerStateFile{Enabled: true, Accounts: set}); err != nil {
 		t.Fatal(err)
@@ -242,6 +257,19 @@ func TestTheDefaultLoginsRefusalHoldOutlivesARouterRestartUntilAPersonLiftsIt(t 
 	ps := pointerStateFile{Entries: map[string]pointerEntry{"default": {ClientID: "client-default", Path: filepath.Join(home, ".claude", "settings.json")}}}
 	if err := writePrivateJSON(filepath.Join(dir, pointerStateFileName), &ps); err != nil {
 		t.Fatal(err)
+	}
+	ownLimitRetry := func(h *routerHandler) front.Decision {
+		t.Helper()
+		h.Report(front.Outcome{Client: "client-default", Conversation: "c1", Status: 429, Limit: true, RetryAfter: "600"})
+		d, err := h.Decide(context.Background(), front.Ask{Client: "client-default", Conversation: "c1", Retry: true, ExcludeOwn: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+
+	if d := ownLimitRetry(buildRouterHandler(dir, &cat, set, home)); d.Own || d.Subscription != "acct-spare" {
+		t.Fatalf("control without a hold: the own-limit retry did not move to the spare: %+v", d)
 	}
 
 	first := buildRouterHandler(dir, &cat, set, home)
@@ -260,23 +288,47 @@ func TestTheDefaultLoginsRefusalHoldOutlivesARouterRestartUntilAPersonLiftsIt(t 
 	if main.Off != "" || !main.Restricted.IsZero() || main.DefaultLogin == nil || main.DefaultLogin.Held == nil || main.DefaultLogin.HeldUnsaved {
 		t.Fatalf("after a restart the marked account shows %+v", main)
 	}
-	restarted.Report(front.Outcome{Client: "client-default", Conversation: "c1", Status: 429, Limit: true, RetryAfter: "600"})
-	if d, _ := restarted.Decide(context.Background(), front.Ask{Client: "client-default", Conversation: "c1", Retry: true, ExcludeOwn: true}); !d.Own {
+	if d := ownLimitRetry(restarted); !d.Own {
 		t.Fatalf("after a restart the held default login's own-limit retry moved: %+v", d)
 	}
 	out := routerSubscriptionsOut(restarted.Status().Subscriptions)
-	if !strings.Contains(out[0].Text, "refused the default login") || !strings.Contains(out[0].Text, "--account default-login --lift-restriction") {
+	if !strings.Contains(out[0].Text, "refused the default login") || !strings.Contains(out[0].Text, "--default-login --lift-restriction") {
 		t.Fatalf("router status shows %+v", out[0].Text)
 	}
 
+	unmarked := cat
+	unmarked.Entries = append([]accounts.Entry(nil), cat.Entries...)
+	unmarked.Entries[0].DefaultLogin = false
+	cleared := buildRouterHandler(dir, &unmarked, set, home)
+	cs := cleared.Status()
+	if cs.DefaultLoginHeld == nil || !cs.DefaultLoginHeld.At.Equal(seen) || restrictionOf(t, cleared, "acct-main").DefaultLogin != nil {
+		t.Fatalf("with the mark cleared the leftover hold is not shown on its own: %+v", cs.DefaultLoginHeld)
+	}
+	if !strings.Contains(routerUnmarkedHoldText(*cs.DefaultLoginHeld, cs.DefaultLoginHeldUnsaved), "No account is marked now") {
+		t.Fatal("the leftover hold's text does not say no account is marked")
+	}
+
+	restarted.Report(front.Outcome{Client: "client-main", Subscription: "acct-spare", Status: 403, ErrorType: "permission_error"})
 	serveRouterHandler(t, dir, restarted)
 	t.Setenv("BB_THREAD_ID", "thr_example")
-	if code, _, _ := runRouterCLI(t, "retry", "--dir", dir, "--account", core.DefaultLoginKey, "--lift-restriction"); code == exitOK {
+	if code, _, _ := runRouterCLI(t, "retry", "--dir", dir, "--default-login", "--lift-restriction"); code == exitOK {
 		t.Fatal("an agent lifted the default login's hold")
 	}
 	t.Setenv("BB_THREAD_ID", "")
+	for _, args := range [][]string{{"--default-login"}, {"--default-login", "--account", "spare", "--lift-restriction"}} {
+		if code, _, _ := runRouterCLI(t, append([]string{"retry", "--dir", dir}, args...)...); code != exitUsage {
+			t.Fatalf("router retry %v: %d", args, code)
+		}
+	}
 	code, stdout, stderr := runRouterCLI(t, "retry", "--dir", dir, "--account", core.DefaultLoginKey, "--lift-restriction")
-	if code != exitOK || !strings.Contains(stdout, "is lifted") {
+	if code != exitOK || !strings.Contains(stdout, "restriction on default-login is lifted") {
+		t.Fatalf("lifting the subscription labelled default-login: %d %q %q", code, stdout, stderr)
+	}
+	if st, _ := readRouterState(dir); len(st.Restricted) != 1 || st.Restricted[core.DefaultLoginKey].IsZero() {
+		t.Fatalf("lifting the subscription labelled default-login touched the default login's hold: %+v", st.Restricted)
+	}
+	code, stdout, stderr = runRouterCLI(t, "retry", "--dir", dir, "--default-login", "--lift-restriction")
+	if code != exitOK || !strings.Contains(stdout, "restriction on the default login is lifted") {
 		t.Fatalf("a person's lift: %d %q %q", code, stdout, stderr)
 	}
 	if st, _ := readRouterState(dir); st.Restricted != nil {

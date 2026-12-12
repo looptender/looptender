@@ -97,6 +97,7 @@ func routerDefaultLoginMarkPrepare(routerDir, accountsDir, account string, clear
 			"Stops treating " + p.marked.Label + " as this computer's default Claude Code login (" + folder + ").",
 			"If switching is on, sessions on the default login stop switching until the default login is named again.",
 			"Writes the lowest accounts-file schema the remaining accounts need. Reads no credential and signs nothing in.",
+			"A provider refusal the router holds on the default login stays recorded, and applies again if an account is marked, until a person lifts it with `looptender router retry --default-login --lift-restriction`.",
 		}, nil, p.key
 	}
 	return []string{

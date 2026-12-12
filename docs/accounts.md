@@ -243,6 +243,13 @@ build, clear the mark from Studio or with `looptender accounts default-login
 answer the step again after upgrading. Clearing while switching is on leaves
 sessions on the default login without switching until it is named again.
 `looptender accounts default-login` with no flag shows which account is marked.
+"Person only" here is based on the environment: the command and the Studio
+steps are refused when `BB_THREAD_ID` or the supervised-loop variable is set,
+and Studio also needs a person's Studio session. That stops a supervised
+agent's own process, not a process of the same user that clears those
+variables or edits `accounts.json` directly. Clearing the mark does not lift a
+refusal hold the router has on the default login; see
+[the router design](design/router.md#the-default-login-mark).
 Removing the marked account, or changing its selection to `inherited`, removes
 the mark with it.
 

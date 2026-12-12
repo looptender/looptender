@@ -86,12 +86,15 @@ func routerSwitchingSummary(ctx context.Context, routerDir, accountsDir string) 
 			if in.Catalog != nil {
 				out.router = studioRouterViewOf(*in.Catalog, status)
 			}
+			if status.DefaultLoginHeld != "" {
+				out.Problems = append(out.Problems, status.DefaultLoginHeld+".")
+			}
 			for _, s := range status.Subscriptions {
 				if s.Restricted != nil || (s.Login != login.StateReadable && s.Login != "not_read") {
 					out.Problems = append(out.Problems, s.Label+": "+s.Text+".")
 				}
 				if s.DefaultLogin != nil && s.DefaultLogin.Held != nil {
-					out.Problems = append(out.Problems, "Default login (stated as "+s.Label+", not checked): refused by the provider, so its sessions stay on their own login and are never moved until a person lifts it with `looptender router retry --account default-login --lift-restriction`.")
+					out.Problems = append(out.Problems, "Default login (stated as "+s.Label+", not checked): refused by the provider, so its sessions stay on their own login and are never moved until a person lifts it with `looptender router retry --default-login --lift-restriction`.")
 				}
 			}
 		} else {

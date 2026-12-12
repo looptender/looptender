@@ -62,7 +62,7 @@ func accountDefaultLoginPrint(e env, out accountDefaultLoginOut, asJSON bool) in
 	case "marked":
 		fmt.Fprintf(e.stdout, "%s is this computer's default Claude Code login, as stated by a person, not checked.\n", out.Account)
 	case "cleared":
-		fmt.Fprintf(e.stdout, "%s is no longer treated as this computer's default Claude Code login. If switching is on, sessions on the default login stop switching until the default login is named again in Studio.\n", out.Account)
+		fmt.Fprintf(e.stdout, "%s is no longer treated as this computer's default Claude Code login. If switching is on, sessions on the default login stop switching until the default login is named again in Studio. A provider refusal the router holds on the default login stays recorded until a person lifts it with looptender router retry --default-login --lift-restriction.\n", out.Account)
 	default:
 		fmt.Fprintf(e.stdout, "No account is marked as this computer's default Claude Code login.\n")
 	}
