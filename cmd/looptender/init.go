@@ -381,6 +381,8 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	return exitOK
 }
 
+const initGitRemedy = `choose a Git checkout with at least one commit (in a new repository: git init, then git commit --allow-empty -m "Initial commit"); no setup written`
+
 func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (string, error), visited map[string]bool) error {
 	if o.task != "" && o.taskFile != "" {
 		return errors.New("choose --task or --task-file, not both")
@@ -470,10 +472,10 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 		return err
 	}
 	if o.agent == "bb" {
-		if err := str("thread", "Existing BB thread ID", &o.thread, ""); err != nil {
+		if err := str("thread", "Existing BB thread ID (bb status in that thread shows it)", &o.thread, ""); err != nil {
 			return err
 		}
-		if err := str("provider", "Existing thread provider label", &o.provider, ""); err != nil {
+		if err := str("provider", "Existing thread provider label (for example claude-code or codex)", &o.provider, ""); err != nil {
 			return err
 		}
 		if !visited["account"] {
@@ -668,7 +670,7 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 		return fail(fmt.Errorf("project: %w", err))
 	}
 	if _, err := state.FingerprintContext(ctx, []string{o.project}); err != nil {
-		return fail(fmt.Errorf("project needs readable Git worktree metadata and an initial commit: %w", err))
+		return fail(fmt.Errorf("project needs readable Git worktree metadata and an initial commit: %w; %s", err, initGitRemedy))
 	}
 	if lanes, extensions, ok := predecessorLaneProgress(o.succeeds); ok && lanes {
 		o.laneProgress, o.laneExtensions = true, extensions
@@ -683,7 +685,7 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	}
 	for _, r := range o.repositories {
 		if _, err := state.FingerprintContext(ctx, []string{r.Path}); err != nil {
-			return fail(fmt.Errorf("repository %s needs readable Git worktree metadata and an initial commit: %w", r.Path, err))
+			return fail(fmt.Errorf("repository %s needs readable Git worktree metadata and an initial commit: %w; %s", r.Path, err, initGitRemedy))
 		}
 	}
 	if o.taskFile != "" && o.taskFile != "-" {
@@ -694,7 +696,7 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 		o.task = string(b)
 	}
 	if strings.TrimSpace(o.task) == "" {
-		return fail(errors.New("task must not be empty"))
+		return fail(errors.New("task must not be empty: describe the work and how to tell it is done, or name a task file; no setup written"))
 	}
 	if o.name == "" || len(o.name) > 64 || strings.Trim(o.name, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" || o.name[0] == '-' {
 		return fail(errors.New("name must be 1-64 lowercase letters, digits, or hyphens, starting with a letter or digit"))
@@ -762,7 +764,7 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	if o.agent == "bb" {
 		o.thread, o.provider = strings.TrimSpace(o.thread), strings.TrimSpace(o.provider)
 		if o.thread == "" || o.provider == "" {
-			return fail(errors.New("bb requires --thread and --provider; init does not create or move threads"))
+			return fail(errors.New("bb needs an existing thread ID (--thread; bb status in that thread shows it) and its provider label (--provider, for example claude-code or codex); init does not create or move threads, and no setup was written"))
 		}
 		if o.model != "" || o.account != "" {
 			return fail(errors.New("bb uses the existing thread's model and login; --model and --account-dir are headless-only"))

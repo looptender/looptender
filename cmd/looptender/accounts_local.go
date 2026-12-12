@@ -1,8 +1,6 @@
 package main
 
 import (
-	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,9 +15,6 @@ func attachLocalAccountStatus(v *accounts.View, f accounts.File, env []string, n
 	if v == nil || len(v.Cards) != len(f.Entries) {
 		return
 	}
-	subs := make([]login.Subscription, 0, len(f.Entries))
-	idxByID := make(map[string]int, len(f.Entries))
-	dirByID := make(map[string]string, len(f.Entries))
 	for i, e := range f.Entries {
 		if v.Cards[i].Auth.State != "unchecked" {
 			continue
@@ -28,30 +23,13 @@ func attachLocalAccountStatus(v *accounts.View, f accounts.File, env []string, n
 		if !ok {
 			continue
 		}
-		subs = append(subs, login.Subscription{ID: e.ID, Provider: provider, Dir: dir})
-		idxByID[e.ID] = i
-		dirByID[e.ID] = dir
-	}
-	if len(subs) == 0 {
-		return
-	}
-	reader := login.New(login.Config{
-		OS:            "linux",
-		Now:           func() time.Time { return now },
-		Subscriptions: subs,
-	})
-	for _, sub := range subs {
-		idx := idxByID[sub.ID]
-		_, err := reader.Login(context.Background(), sub.ID)
-		switch {
-		case err == nil:
-			v.Cards[idx].LocalAuth = "file_present"
-		case errors.Is(err, login.ErrExpired):
-			v.Cards[idx].LocalAuth = "file_expired"
-		case errors.Is(err, login.ErrNotFound):
-			if st, statErr := os.Lstat(dirByID[sub.ID]); statErr == nil && st.IsDir() {
-				v.Cards[idx].LocalAuth = "file_missing"
+		switch state := login.LocalFileState(provider, dir, now); state {
+		case login.LocalFileMissing:
+			if st, err := os.Lstat(dir); err == nil && st.IsDir() {
+				v.Cards[i].LocalAuth = state
 			}
+		default:
+			v.Cards[i].LocalAuth = state
 		}
 	}
 }

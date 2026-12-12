@@ -104,6 +104,28 @@ func TestAttachLocalAccountStatusReadsFilesWithoutCLICalls(t *testing.T) {
 			t.Errorf("card %d LocalAuth = %q, want %q", i, got[i], want[i])
 		}
 	}
+	raw, err := os.ReadFile(filepath.Join(freshDir, "auth.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var auth struct {
+		Tokens struct {
+			AccessToken string `json:"access_token"`
+			AccountID   string `json:"account_id"`
+		} `json:"tokens"`
+	}
+	if err := json.Unmarshal(raw, &auth); err != nil {
+		t.Fatal(err)
+	}
+	out, err := json.Marshal(rep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{auth.Tokens.AccessToken, auth.Tokens.AccountID} {
+		if secret == "" || bytes.Contains(out, []byte(secret)) {
+			t.Fatalf("the accounts report carries a value from auth.json: %q", secret)
+		}
+	}
 }
 
 func TestPanelAccountCheckCapabilityGuardsAndExecution(t *testing.T) {
