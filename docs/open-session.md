@@ -21,7 +21,7 @@ Studio shows the same thing in a headless loop's detail, with an **Open in…** 
 - **Where the session was saved.** At the start of every headless turn the runner records the config folder the turn ran with (`CLAUDE_CONFIG_DIR` or `CODEX_HOME`, from the route or else the supervisor's own environment; empty for the default folder) in `targets/<id>/session-home.json`. Grok Build on ACP already records its home. The ways below use that record, not the configuration, because the configuration can change after the session was saved. Older builds neither write nor read the file.
 - No transcript or output text is read or shown, and no login file is read.
 - `status` shows the same two lines (`session:` and `turn now:`), and `runs --json` carries them as `activeTarget.turn` and `activeTarget.session`.
-- Studio reads the session only while a loop's detail is open, not on every refresh.
+- Studio reads the session only while a loop's detail is open, on Overview or Work, not on every refresh. With changes off it shows the session read-only and says why its actions are not offered.
 
 ## The ways, per provider
 
@@ -67,8 +67,13 @@ How either app behaves when a loop and a person write to the same session at onc
 - **While a turn is running**, nothing is offered: every way, the Codex app included, lets a person type.
 - **The loop must be held.** If it is not, the ways wait and say "Pause it first". A loop that is already stopped, paused, waiting for a person or held for any other reason opens on that hold: `--pause` and Studio change nothing and say the loop is already held. Lifting that hold is up to whoever set it.
 - **Pause for me** (`open --pause`) is an ordinary pause with a fixed note that a person has the session open. It is added only to a loop that is not held and has no note of its own; a loop with a note is refused, so nothing a person or an agent wrote is overwritten. A running turn is not stopped: `--pause` waits, up to `--wait` (default 5 minutes), until no turn is running and no check is in progress, then lists the ways.
-- **Hand back** (`open --hand-back`, or **Hand back** in Studio) lifts that pause and its note and nothing else, and only while the note is still the fixed one. A stop, a hold or a note set while you had the session stays, and the hand back says so. `resume` still works and clears what an ordinary resume clears.
-- No new state field is used: the record that a person has the session open is the pause with its fixed note. Both actions go into the incident journal as `open_pause` and `open_hand_back`.
+- **Open by you.** `--pause` also writes `person-open.json` in the loop's state directory. That file, not the note, is the record that a person has the session open, so a note someone sets later (an await-user question, a stop or a pause with a note) does not hide it: `open`, `status` and Studio keep showing "Open by you". Any change that lifts the pause, such as an ordinary `resume`, removes the file. Older builds ignore the file. If one of them lifts the pause, the file stays behind, and a later pause reads as a person's until a hand back or resume removes it.
+- **Hand back** (`open --hand-back`, or **Hand back** in Studio) lifts exactly the pause `--pause` added and removes the file:
+  - With the fixed note still in place, it lifts the pause and that note.
+  - When a stop, an await-user, a question, a brief or episode hold or a completion set its own note meanwhile, it lifts the pause and leaves that hold and its note in place, and names the hold.
+  - When the loop was paused again with a note and nothing else holds it, that newer pause stays: there is one pause, and it is now someone else's. The hand back says so.
+  - `resume` still works and clears what an ordinary resume clears.
+- No `control.json` field is added. Both actions go into the incident journal as `open_pause` and `open_hand_back`.
 
 ## What happens to the session ID
 

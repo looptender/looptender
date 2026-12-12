@@ -93,10 +93,14 @@ func studioSessionOf(key string, r openReport, identifiers bool) studioSession {
 }
 
 func (c *panelChanges) studioLoopSession(key string, identifiers bool) (json.RawMessage, error) {
+	return studioLoopSessionIn(c.registry, key, identifiers)
+}
+
+func studioLoopSessionIn(registryDir, key string, identifiers bool) (json.RawMessage, error) {
 	if !panelKeyPattern.MatchString(key) {
 		return nil, errors.New("not a loop key")
 	}
-	_, cfg, r, refused := c.studioOpenLoop(key)
+	_, cfg, r, refused := studioOpenLoopIn(registryDir, key)
 	if refused != "" {
 		return nil, errors.New(refused)
 	}
@@ -107,10 +111,13 @@ func (c *panelChanges) studioLoopSession(key string, identifiers bool) (json.Raw
 }
 
 func (b studioBackend) LoopSession(_ context.Context, key string) (json.RawMessage, error) {
-	if b.handler == nil || b.handler.changes == nil {
-		return json.RawMessage("null"), nil
+	switch {
+	case b.handler != nil && b.handler.changes != nil:
+		return b.handler.changes.studioLoopSession(key, true)
+	case b.api != nil && b.api.reader != nil:
+		return studioLoopSessionIn(b.api.reader.directory, key, true)
 	}
-	return b.handler.changes.studioLoopSession(key, true)
+	return json.RawMessage("null"), nil
 }
 
 type studioOpenRequest struct {
@@ -166,7 +173,11 @@ func (c *panelChanges) serveStudioLoopOpen(w http.ResponseWriter, r *http.Reques
 }
 
 func (c *panelChanges) studioOpenLoop(key string) (registry.Entry, *config.Config, openReport, string) {
-	entry, _, _, ok := panelEntry(c.registry, key)
+	return studioOpenLoopIn(c.registry, key)
+}
+
+func studioOpenLoopIn(registryDir, key string) (registry.Entry, *config.Config, openReport, string) {
+	entry, _, _, ok := panelEntry(registryDir, key)
 	if !ok {
 		return entry, nil, openReport{}, "This loop is no longer registered. Nothing was changed."
 	}
@@ -305,6 +316,9 @@ func (c *panelChanges) confirmStudioLoopOpen(session, key string, req studioOpen
 		}
 		c.reader.forget()
 		text := "Handed " + entry.Loop + "'s session back; only your pause was lifted."
+		if after.Paused {
+			text = "Handed " + entry.Loop + "'s session back; it was paused again while you had the session, and that pause stays."
+		}
 		if still := openStillHeldText(after); still != "" {
 			text += " " + still
 		}

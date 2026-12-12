@@ -1679,7 +1679,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.Runtime.NextCheck = out.Daemon.NextCheck
 	}
 	if out.TargetConfigured {
-		out.TargetSession = targetSessionOf(l.StateDir, openTargetOf(cfg, st), ctl.Paused && ctl.Note == openPersonNote)
+		out.TargetSession = targetSessionOf(l.StateDir, openTargetOf(cfg, st), ctl.Paused && openMarked(l.StateDir))
 		if !out.stateUnreadable && st.Target() == state.Primary && out.TargetAgent.Adapter == "antigravity" {
 			out.TargetSession.PermissionHistory = historicalPermission(cfg, out.TargetSession.ID)
 		}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -213,6 +214,9 @@ func TestStudioCodexAppWaitsLikeEveryOtherWay(t *testing.T) {
 	if err := control.Save(stateDir, control.File{Enabled: true, Paused: true, Note: openPersonNote}); err != nil {
 		t.Fatal(err)
 	}
+	if err := writeOpenMarker(stateDir); err != nil {
+		t.Fatal(err)
+	}
 	var started []string
 	studioOpenStart = func(c *exec.Cmd) error {
 		started = c.Args
@@ -278,5 +282,47 @@ func TestStudioOpenRejectsUnknownWays(t *testing.T) {
 		if _, ok := decodeStudioOpenRequest(strings.NewReader(body)); ok {
 			t.Errorf("accepted %s", body)
 		}
+	}
+}
+
+func TestStudioHandBackAfterANewerNoteKeepsThatHold(t *testing.T) {
+	w, stateDir, key, form := studioOpenFixture(t, true)
+	prep := studioMoveCall(t, w, key, "prepare", `{"action":"open_pause"}`, form)
+	if prep.Preview == nil {
+		t.Fatalf("pause review %+v", prep)
+	}
+	if done := studioMoveCall(t, w, key, "confirm", `{"action":"open_pause"}`, prep.Preview.Form); done.Result == nil || done.Result.Outcome != "done" {
+		t.Fatalf("pause confirm %+v", done)
+	}
+	if _, err := control.Update(stateDir, func(c *control.File) { c.AwaitingUser, c.Note = true, "fictional question for the person" }); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := studioOpenSession(t, w, key, true); !s.PersonOpen {
+		t.Fatalf("a newer note hid the person's pause: %+v", s)
+	}
+	prep = studioMoveCall(t, w, key, "prepare", `{"action":"open_hand_back"}`, form)
+	if prep.Preview == nil {
+		t.Fatalf("hand back review %+v", prep)
+	}
+	done := studioMoveCall(t, w, key, "confirm", `{"action":"open_hand_back"}`, prep.Preview.Form)
+	if done.Result == nil || done.Result.Outcome != "done" || !strings.Contains(done.Result.Text, "still awaiting user") {
+		t.Fatalf("hand back %+v", done.Result)
+	}
+	ctl, err := control.Load(stateDir)
+	if err != nil || ctl.Paused || !ctl.AwaitingUser || ctl.Note != "fictional question for the person" {
+		t.Fatalf("hand back changed more than its own pause: %+v", ctl)
+	}
+	if s, _ := studioOpenSession(t, w, key, true); s.PersonOpen {
+		t.Fatalf("still open by a person: %+v", s)
+	}
+}
+
+func TestStudioReadsTheSessionWithChangesOff(t *testing.T) {
+	w, _, key, _ := studioOpenFixture(t, true)
+	b := studioBackend{api: w.h.studio, handler: &panelHandler{}}
+	raw, err := b.LoopSession(context.Background(), key)
+	var s studioSession
+	if err != nil || json.Unmarshal(raw, &s) != nil || s.ID != openExampleSession || s.Turn == "" {
+		t.Fatalf("changes off: %v %s", err, raw)
 	}
 }

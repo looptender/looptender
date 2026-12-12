@@ -148,6 +148,8 @@ github.com/looptender/looptender-studio v0.0.0-20261212161757-4021a79d09e1 h1:/v
 github.com/looptender/looptender-studio v0.0.0-20261212161757-4021a79d09e1/go.mod h1:fEtVZkHhdAJ460AeNM+RWx94+SLrIDgp+76LReWMr18=
 github.com/looptender/looptender-studio v0.0.0-20261212173334-70fa517e635c h1:BFCEP4bKZ0DWykoaOMX2LN1KArBmW+gzUbVBLlsqM6c=
 github.com/looptender/looptender-studio v0.0.0-20261212173334-70fa517e635c/go.mod h1:fEtVZkHhdAJ460AeNM+RWx94+SLrIDgp+76LReWMr18=
+github.com/looptender/looptender-studio v0.0.0-20261212185644-d2659a1f214b h1:QXemjhCvLG5B65CzCoyMJsZncuFEnf7gYmFlLlZnqhI=
+github.com/looptender/looptender-studio v0.0.0-20261212185644-d2659a1f214b/go.mod h1:fEtVZkHhdAJ460AeNM+RWx94+SLrIDgp+76LReWMr18=
 github.com/makiuchi-d/gozxing v0.1.1 h1:xxqijhoedi+/lZlhINteGbywIrewVdVv2wl9r5O9S1I=
 github.com/makiuchi-d/gozxing v0.1.1/go.mod h1:eRIHbOjX7QWxLIDJoQuMLhuXg9LAuw6znsUtRkNw9DU=
 github.com/mdlayher/genetlink v1.3.2 h1:KdrNKe+CTu+IbZnm/GVUMXSqBBLqcGpRDa0xkQy56gw=

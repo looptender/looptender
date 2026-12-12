@@ -18,7 +18,9 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/sessionopen"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/textfile"
 )
 
 const openUsage = "usage: looptender open [-c looptender.yaml] [--json]\n" +
@@ -172,7 +174,7 @@ func buildOpenReport(cfg *config.Config) (openReport, error) {
 	if r.Held {
 		r.Hold = ctl.Summary()
 	}
-	r.PersonOpen = ctl.Paused && ctl.Note == openPersonNote
+	r.PersonOpen = ctl.Paused && openMarked(cfg.Loop.StateDir)
 	r.CanPause = !r.Held && !openOwnRecord(ctl)
 	t := openTargetOf(cfg, st)
 	r.Target = t.id
@@ -267,6 +269,9 @@ func openMarkForPerson(cfg *config.Config) (string, error) {
 		if openOwnRecord(*f) {
 			return errOpenHasNote
 		}
+		if err := writeOpenMarker(cfg.Loop.StateDir); err != nil {
+			return err
+		}
 		f.Paused, f.Note = true, openPersonNote
 		return nil
 	}, nil)
@@ -282,17 +287,62 @@ func openMarkForPerson(cfg *config.Config) (string, error) {
 
 func openReturnToLoop(cfg *config.Config) (control.File, error) {
 	f, err := updateControlAnnotated(cfg.Loop.StateDir, "open_hand_back", func(f *control.File) error {
-		if !f.Paused || f.Note != openPersonNote {
+		if !f.Paused || !openMarked(cfg.Loop.StateDir) {
 			return errOpenNotPersons
 		}
-		f.Paused, f.Note = false, ""
+		switch {
+		case f.Note == openPersonNote:
+			f.Paused, f.Note = false, ""
+		case openNoteHasItsOwnHold(*f):
+			f.Paused = false
+		}
 		return nil
 	}, nil)
 	if err != nil && !errors.Is(err, errControlHistory) {
 		return f, err
 	}
+	removeOpenMarker(cfg.Loop.StateDir)
 	_ = state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "control", Action: "open_hand_back", Reason: f.Summary()})
 	return f, nil
+}
+
+const (
+	openMarkerName  = "person-open.json"
+	openMarkerLimit = 1024
+)
+
+type openMarker struct {
+	Version int       `json:"version"`
+	At      time.Time `json:"at"`
+}
+
+func openMarkerPath(stateDir string) string {
+	return filepath.Join(stateDir, openMarkerName)
+}
+
+func writeOpenMarker(stateDir string) error {
+	b, err := json.Marshal(openMarker{Version: 1, At: time.Now().UTC()})
+	if err != nil {
+		return err
+	}
+	return snapshot.WriteFileAtomic(openMarkerPath(stateDir), append(b, '\n'), 0o600, true)
+}
+
+func openMarked(stateDir string) bool {
+	b, _, err := textfile.ReadRegularNoFollow(openMarkerPath(stateDir), openMarkerLimit)
+	if err != nil {
+		return false
+	}
+	var m openMarker
+	return json.Unmarshal(b, &m) == nil && m.Version == 1
+}
+
+func removeOpenMarker(stateDir string) {
+	_ = os.Remove(openMarkerPath(stateDir))
+}
+
+func openNoteHasItsOwnHold(f control.File) bool {
+	return f.Stop || f.AwaitingUser || f.EpisodeHold || len(f.BriefHold) > 0 || f.Question != nil || f.Completed
 }
 
 func openStillHeldText(f control.File) string {
@@ -308,7 +358,11 @@ func openHandBack(e env, cfg *config.Config) int {
 		e.errf("open --hand-back refused: %v", err)
 		return exitFailed
 	}
-	fmt.Fprintf(e.stdout, "%s: handed back; only the pause for a person was lifted.\n", cfg.Loop.Name)
+	if f.Paused {
+		fmt.Fprintf(e.stdout, "%s: handed back; it was paused again while you had the session, and that pause stays.\n", cfg.Loop.Name)
+	} else {
+		fmt.Fprintf(e.stdout, "%s: handed back; only the pause for a person was lifted.\n", cfg.Loop.Name)
+	}
 	if text := openStillHeldText(f); text != "" {
 		fmt.Fprintln(e.stdout, text)
 	}

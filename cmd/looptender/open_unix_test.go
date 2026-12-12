@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -107,6 +108,30 @@ func (f *openFixture) pause(t *testing.T) {
 	if err := control.Save(f.state, control.File{Enabled: true, Paused: true, Note: openPersonNote}); err != nil {
 		t.Fatal(err)
 	}
+	if err := writeOpenMarker(f.state); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *openFixture) command(t *testing.T, args ...string) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	if code := run(context.Background(), append([]string{args[0], "-c", f.config}, args[1:]...), &out, &errOut); code != 0 {
+		t.Fatalf("%v: %d %s %s", args, code, out.String(), errOut.String())
+	}
+}
+
+func controlWithout(t *testing.T, b []byte, lift bool) control.File {
+	t.Helper()
+	var c control.File
+	if err := json.Unmarshal(b, &c); err != nil {
+		t.Fatal(err)
+	}
+	c.UpdatedAt = time.Time{}
+	if lift {
+		c.Paused = false
+	}
+	return c
 }
 
 func (f *openFixture) recordHome(t *testing.T, name, value string) {
@@ -471,5 +496,59 @@ func TestOpenRouteOnANonDefaultConfigDirectory(t *testing.T) {
 	}
 	if got := f.recorded(t); !strings.Contains(got, "claude:"+account+"\n") {
 		t.Fatalf("the session's config directory was not passed: %q", got)
+	}
+}
+
+func TestOpenHandBackLiftsOnlyItsPauseAfterANewerNote(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		args   []string
+		lifted bool
+		says   string
+	}{
+		{"await-user with a question", []string{"await-user", "--note", "fictional question for the person"}, true, "still awaiting user"},
+		{"stop with a note", []string{"stop", "--note", "fictional stop reason"}, true, "still stop requested"},
+		{"pause with a person's note", []string{"pause", "--note", "fictional newer pause"}, false, "paused again"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newOpenFixture(t, "claude", nil)
+			if code, out, errOut := f.open(t, "--pause", "--wait", "1s"); code != 0 {
+				t.Fatalf("pause: %d %s %s", code, out, errOut)
+			}
+			f.command(t, tc.args...)
+			if r := f.report(t); !r.PersonOpen || r.HandBack == "" {
+				t.Fatalf("a newer note hid the person's pause: %+v", r)
+			}
+			before := f.control(t)
+			code, out, errOut := f.open(t, "--hand-back")
+			if code != 0 || !strings.Contains(out, tc.says) {
+				t.Fatalf("hand back: %d %s %s", code, out, errOut)
+			}
+			after := f.control(t)
+			if want, got := controlWithout(t, before, tc.lifted), controlWithout(t, after, false); !reflect.DeepEqual(want, got) {
+				t.Fatalf("hand back changed more than its own pause:\n%s\n%s", before, after)
+			}
+			if r := f.report(t); r.PersonOpen {
+				t.Fatalf("still open by a person after hand back: %+v", r)
+			}
+			if _, err := os.Stat(openMarkerPath(f.state)); !os.IsNotExist(err) {
+				t.Fatalf("marker left: %v", err)
+			}
+		})
+	}
+}
+
+func TestOpenAnOrdinaryResumeEndsThePersonsHold(t *testing.T) {
+	f := newOpenFixture(t, "claude", nil)
+	if code, out, errOut := f.open(t, "--pause", "--wait", "1s"); code != 0 {
+		t.Fatalf("pause: %d %s %s", code, out, errOut)
+	}
+	f.command(t, "resume")
+	if _, err := os.Stat(openMarkerPath(f.state)); !os.IsNotExist(err) {
+		t.Fatalf("marker left after resume: %v", err)
+	}
+	f.command(t, "pause", "--note", "fictional later pause")
+	if r := f.report(t); r.PersonOpen {
+		t.Fatalf("a later pause reads as a person's: %+v", r)
 	}
 }
