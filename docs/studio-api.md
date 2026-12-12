@@ -1085,16 +1085,26 @@ document adds one root per such folder, after the user and project roots:
   and with identifiers a `path` or `linkTarget` from any other folder is never
   the text as written. It is the location the copy really resolves to: its
   `SKILL.md`, or for `linkTarget` the folder if the file cannot be reached. That
-  location is resolved one name at a time the way the system does it, with `..`
-  taken from where a link really leads and no cleaning of the text first, and
-  `~` stands for the home folder. It is sent only when it exists and lies
-  outside the accounts directory, compared without regard to letter case. It is
-  withheld in every other case: a dangling link (even one to a folder outside
-  the accounts directory, a loss accepted to keep this rule simple), a location
-  that cannot be resolved or passes more than 16 links, anything inside the
-  accounts directory, and a copy the inventory marked `unsafe_path`. Nothing
-  inside the accounts directory is examined to decide, so a link that passes
-  through an account folder is withheld even when it leads back out.
+  location is found by walking the path from `/` one name at a time with open
+  folder handles, never following a link implicitly: `..` is taken from where
+  a link really leads, the text is not cleaned first, and `~` stands for the
+  home folder. The accounts directory is recognised by its device and inode,
+  read once per request, not by its name, so another spelling of it (letter
+  case, either Unicode normalisation form, a macOS firmlink under
+  `/System/Volumes/Data`, a Linux bind mount) is refused the same way. The walk
+  stops at the first folder with that identity, before looking at anything in
+  it; a text comparison of the name is only an extra early refusal. Each folder
+  is checked to be the one just looked up when it is opened, so a folder swapped
+  in between is refused. A location is sent only when it exists and lies
+  outside the accounts directory. It is withheld in every other case: a dangling
+  link (even one to a folder outside the accounts directory, a loss accepted to
+  keep this rule simple), a location that cannot be resolved or passes more
+  than 16 links, anything inside the accounts directory, and a copy the
+  inventory marked `unsafe_path`. If the accounts directory's identity cannot
+  be read, every `path` and `linkTarget` is withheld. Nothing inside the
+  accounts directory is examined to decide, so a link that passes through an
+  account folder is withheld even when it leads back out. On Windows, where the
+  inventory itself is not available, every `path` and `linkTarget` is withheld.
 - **Compared with the default folder.** `defaultFolder` is the folder the
   same harness loads without a login folder (`~/.claude/skills` or
   `~/.codex/skills`). Studio compares the two by skill name and digest.

@@ -5,23 +5,48 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
 	"path"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 type skillSourceRule struct {
-	file      string
-	hook      string
-	imports   []string
-	selectors []string
-	hookOnly  []string
-	helpers   []string
-	types     []string
+	file       string
+	hook       string
+	imports    []string
+	selectors  []string
+	hookOnly   []string
+	helpers    []string
+	types      []string
+	hookFields []string
+	fields     []string
+	stub       string
 }
 
-var skillSourceBuiltins = map[string]bool{"append": true, "delete": true, "int": true, "int64": true, "len": true, "make": true, "min": true, "string": true, "uintptr": true}
+var skillSourceLibraryMethods = map[string][]string{
+	"*os.File":    {"Close", "Fd", "ReadDir", "Stat"},
+	"fs.FileInfo": {"IsDir", "Mode", "ModTime", "Size", "Name"},
+	"fs.FileMode": {"IsRegular"},
+	"fs.DirEntry": {"Name"},
+	"time.Time":   {"Equal", "UTC"},
+}
+
+func skillSourceLibraryTypes() map[string]reflect.Type {
+	return map[string]reflect.Type{
+		"*os.File":    reflect.TypeOf(&os.File{}),
+		"fs.FileInfo": reflect.TypeOf((*fs.FileInfo)(nil)).Elem(),
+		"fs.FileMode": reflect.TypeOf(fs.FileMode(0)),
+		"fs.DirEntry": reflect.TypeOf((*fs.DirEntry)(nil)).Elem(),
+		"time.Time":   reflect.TypeOf(time.Time{}),
+	}
+}
+
+var skillSourceBuiltins = map[string]bool{"append": true, "delete": true, "int": true, "int64": true, "len": true, "make": true, "min": true, "string": true, "uint64": true, "uintptr": true}
 
 var skillSourcePure = map[string]bool{"filepath.IsAbs": true, "filepath.Clean": true, "filepath.Separator": true, "filepath.Rel": true, "filepath.ToSlash": true,
 	"strings.Split": true, "strings.ContainsRune": true, "strings.CutPrefix": true, "cortexskills.MaxPathBytes": true}
@@ -36,18 +61,22 @@ var skillSourceRules = []skillSourceRule{
 			"strings.Split", "strings.TrimPrefix", "time.Time", "unix.AT_FDCWD", "unix.AT_SYMLINK_NOFOLLOW", "unix.Close", "unix.EACCES", "unix.ELOOP", "unix.ENOENT", "unix.ENOTDIR",
 			"unix.EPERM", "unix.Fstat", "unix.O_CLOEXEC", "unix.O_DIRECTORY", "unix.O_NOFOLLOW", "unix.O_NONBLOCK", "unix.O_RDONLY", "unix.S_IFDIR", "unix.S_IFLNK", "unix.S_IFMT",
 			"unix.S_IFREG", "unix.Stat_t"},
-		hookOnly: []string{"unix.Fstatat", "unix.Openat", "unix.Readlinkat"},
-		helpers:  []string{"validSkillPath"},
-		types:    []string{"skillScanner", "skillSys"},
+		hookOnly:   []string{"unix.Fstatat", "unix.Openat", "unix.Readlinkat"},
+		helpers:    []string{"validSkillPath"},
+		types:      []string{"skillScanner", "skillSys"},
+		hookFields: []string{"stat", "readlink", "open"},
+		fields:     []string{"statEntry"},
 	},
 	{
-		file: "studio_skills_guard.go", hook: "nativeStudioSkillGuardSys",
-		imports: []string{"errors", "io/fs", "os", "path/filepath", "strings"},
-		selectors: []string{"errors.Is", "errors.New", "filepath.Base", "filepath.Clean", "filepath.Dir", "filepath.IsAbs", "filepath.Join", "filepath.Rel", "filepath.Separator",
-			"fs.ErrNotExist", "os.FileInfo", "os.ModeSymlink", "strings.HasPrefix", "strings.Split", "strings.ToLower"},
-		hookOnly: []string{"os.Lstat", "os.Readlink"},
-		helpers:  []string{"studioHomePath"},
-		types:    []string{"studioSkillGuard", "studioSkillGuardSys"},
+		file:    "studio_skills_guard_unix.go",
+		imports: []string{"errors", "path/filepath", "strings", "github.com/looptender/looptender/internal/cortexskills", "golang.org/x/sys/unix"},
+		selectors: []string{"errors.New", "filepath.Dir", "filepath.IsAbs", "filepath.Join", "filepath.Rel", "filepath.Separator", "strings.HasPrefix", "strings.Split", "strings.ToLower",
+			"cortexskills.MaxPathBytes", "unix.AT_FDCWD", "unix.AT_SYMLINK_NOFOLLOW", "unix.Close", "unix.Fstat", "unix.O_CLOEXEC", "unix.O_DIRECTORY", "unix.O_NOFOLLOW", "unix.O_NONBLOCK",
+			"unix.O_RDONLY", "unix.S_IFDIR", "unix.S_IFLNK", "unix.S_IFMT", "unix.S_IFREG", "unix.Stat_t"},
+		hookFields: []string{"stat", "readlink", "open"},
+		helpers:    []string{"studioHomePath"},
+		types:      []string{"studioSkillGuard"},
+		stub:       "studio_skills_guard_other.go",
 	},
 }
 
@@ -162,6 +191,60 @@ func TestSkillScannerReachesTheFilesystemOnlyThroughItsHooks(t *testing.T) {
 				t.Errorf("%s calls %s, defined in another file", rule.file, name)
 			}
 		})
+		methods := map[string]bool{}
+		for _, d := range f.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || fd.Recv == nil || len(fd.Recv.List) != 1 {
+				continue
+			}
+			rt := fd.Recv.List[0].Type
+			if star, ok := rt.(*ast.StarExpr); ok {
+				rt = star.X
+			}
+			if id, ok := rt.(*ast.Ident); ok && slices.Contains(rule.types, id.Name) {
+				methods[fd.Name.Name] = true
+			}
+		}
+		library := map[string]bool{}
+		for typ, names := range skillSourceLibraryMethods {
+			rt := skillSourceLibraryTypes()[typ]
+			for _, n := range names {
+				if _, ok := rt.MethodByName(n); !ok {
+					t.Fatalf("%s has no method %s", typ, n)
+				}
+				library[n] = true
+			}
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			c, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			sel, ok := c.Fun.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			if id, ok := sel.X.(*ast.Ident); ok && imports[id.Name] != "" && id.Obj == nil {
+				return true
+			}
+			name := sel.Sel.Name
+			_, onIdent := sel.X.(*ast.Ident)
+			inner, onField := sel.X.(*ast.SelectorExpr)
+			switch {
+			case methods[name] && onIdent:
+			case slices.Contains(rule.hookFields, name) && onField && inner.Sel.Name == "sys":
+			case slices.Contains(rule.fields, name) && onIdent:
+			case library[name] && !methods[name] && !slices.Contains(rule.hookFields, name):
+			default:
+				t.Errorf("%s calls .%s, which is not a method of %v, a hook or a listed library method", rule.file, name, rule.types)
+			}
+			return true
+		})
+		for name, file := range files {
+			if rule.stub != "" && path.Base(name) == rule.stub && len(file.Imports) != 0 {
+				t.Errorf("%s imports packages", rule.stub)
+			}
+		}
 		for _, typ := range rule.types {
 			for name, file := range files {
 				for _, d := range file.Decls {
@@ -173,7 +256,7 @@ func TestSkillScannerReachesTheFilesystemOnlyThroughItsHooks(t *testing.T) {
 					if star, ok := rt.(*ast.StarExpr); ok {
 						rt = star.X
 					}
-					if id, ok := rt.(*ast.Ident); ok && id.Name == typ && path.Base(name) != rule.file {
+					if id, ok := rt.(*ast.Ident); ok && id.Name == typ && path.Base(name) != rule.file && path.Base(name) != rule.stub {
 						t.Errorf("method %s.%s is declared in %s, outside %s", typ, fd.Name.Name, path.Base(name), rule.file)
 					}
 				}

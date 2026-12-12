@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 type studioSkillGuardWorldT struct {
@@ -19,7 +22,7 @@ type studioSkillGuardWorldT struct {
 func studioSkillGuardWorld(t *testing.T) studioSkillGuardWorldT {
 	t.Helper()
 	root := skillsTemp(t)
-	w := studioSkillGuardWorldT{root: root, home: filepath.Join(root, "home"), accts: filepath.Join(root, "cfg", "accounts")}
+	w := studioSkillGuardWorldT{root: root, home: filepath.Join(root, "home"), accts: filepath.Join(root, "Jos\u00e9", "accounts")}
 	skillsWrite(t, filepath.Join(w.accts, "acct-fox/skills/main/SKILL.md"), skillFixture)
 	if err := os.MkdirAll(filepath.Join(w.accts, "acct-fox/skills/grp"), 0o700); err != nil {
 		t.Fatal(err)
@@ -165,23 +168,140 @@ func TestStudioSkillsSendOnlyCanonicalLocationsOutsideTheAccountsDirectory(t *te
 	}
 }
 
-func TestStudioSkillGuardNeverExaminesAnythingInsideTheAccountsDirectory(t *testing.T) {
-	w := studioSkillGuardWorld(t)
-	skillLink(t, w.accts, filepath.Join(w.root, "alias"))
-	skillLink(t, filepath.Join(w.accts, "acct-fox"), filepath.Join(w.home, "foxalias"))
-	looked := []string{}
-	sys := studioSkillGuardSys{
-		lstat: func(p string) (os.FileInfo, error) {
-			looked = append(looked, p)
-			return os.Lstat(p)
-		},
-		readlink: os.Readlink,
+type studioSkillGuardSpy struct {
+	inside   map[[2]uint64]bool
+	accounts unix.Stat_t
+	bound    string
+	swap     map[string]string
+	looked   []string
+}
+
+func studioSkillIdentity(t *testing.T, p string) [2]uint64 {
+	t.Helper()
+	var st unix.Stat_t
+	if err := unix.Stat(p, &st); err != nil {
+		t.Fatal(err)
 	}
-	g := newStudioSkillGuardWith(w.accts, w.home, sys)
+	return [2]uint64{uint64(st.Dev), uint64(st.Ino)}
+}
+
+func newStudioSkillGuardSpy(t *testing.T, accts string) *studioSkillGuardSpy {
+	t.Helper()
+	spy := &studioSkillGuardSpy{inside: map[[2]uint64]bool{}}
+	if err := unix.Stat(accts, &spy.accounts); err != nil {
+		t.Fatal(err)
+	}
+	if err := filepath.WalkDir(accts, func(p string, d os.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			spy.inside[studioSkillIdentity(t, p)] = true
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return spy
+}
+
+func (spy *studioSkillGuardSpy) check(fd int, op, name string) {
+	var st unix.Stat_t
+	if fd != unix.AT_FDCWD && unix.Fstat(fd, &st) == nil && spy.inside[[2]uint64{uint64(st.Dev), uint64(st.Ino)}] {
+		spy.looked = append(spy.looked, op+" "+name)
+	}
+}
+
+func (spy *studioSkillGuardSpy) sys() skillSys {
+	return skillSys{
+		stat: func(fd int, name string, st *unix.Stat_t, flags int) error {
+			spy.check(fd, "stat", name)
+			err := unix.Fstatat(fd, name, st, flags)
+			if err == nil && name == spy.bound {
+				st.Dev, st.Ino = spy.accounts.Dev, spy.accounts.Ino
+			}
+			return err
+		},
+		readlink: func(fd int, name string, buf []byte) (int, error) {
+			spy.check(fd, "readlink", name)
+			return unix.Readlinkat(fd, name, buf)
+		},
+		open: func(fd int, name string, flags int, mode uint32) (int, error) {
+			spy.check(fd, "open", name)
+			if to, ok := spy.swap[name]; ok {
+				return unix.Open(to, flags, mode)
+			}
+			return unix.Openat(fd, name, flags, mode)
+		},
+	}
+}
+
+func TestStudioSkillGuardRefusesTheAccountsDirectoryByIdentity(t *testing.T) {
+	w := studioSkillGuardWorld(t)
 	canonicalAccts, err := filepath.EvalSymlinks(w.accts)
 	if err != nil {
 		t.Fatal(err)
 	}
+	bound := filepath.Join(w.root, "bound")
+	if err := os.Mkdir(bound, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	spy := newStudioSkillGuardSpy(t, w.accts)
+	spy.bound = "bound"
+	spy.swap = map[string]string{"bound": w.accts}
+	g := newStudioSkillGuardWith(w.accts, w.home, spy.sys())
+	nfd := strings.Replace(canonicalAccts, "Jos\u00e9", "Jose\u0301", 1)
+	if nfd == canonicalAccts {
+		t.Fatal("the fixture lost its non-ASCII folder")
+	}
+	cases := map[string]string{
+		"case":      filepath.Join(filepath.Dir(canonicalAccts), "ACCOUNTS/acct-bravo/skills/f/SKILL.md"),
+		"nfd":       filepath.Join(nfd, "acct-bravo/skills/f/SKILL.md"),
+		"nfc":       filepath.Join(canonicalAccts, "acct-bravo/skills/f/SKILL.md"),
+		"bind":      filepath.Join(bound, "acct-bravo/skills/f/SKILL.md"),
+		"accounts":  canonicalAccts,
+		"dotdot-in": filepath.Join(w.root, "elsewhere") + "/../Jos\u00e9/accounts/acct-bravo/skills/f/SKILL.md",
+	}
+	if runtime.GOOS == "darwin" {
+		firm := "/System/Volumes/Data" + canonicalAccts
+		if _, err := os.Stat(firm); err == nil {
+			cases["firmlink"] = filepath.Join(firm, "acct-bravo/skills/f/SKILL.md")
+		} else {
+			t.Log("no firmlink path for this folder")
+		}
+	}
+	for name, p := range cases {
+		if got := g.shown(p); got != "" {
+			t.Errorf("%s: shown as %q", name, got)
+		}
+	}
+	if len(spy.looked) != 0 {
+		t.Errorf("the guard looked inside the accounts directory: %v", spy.looked)
+	}
+	if got := g.shown(filepath.Join(w.root, "elsewhere/e/SKILL.md")); got == "" {
+		t.Error("a path outside was withheld")
+	}
+	if _, ok := cases["firmlink"]; runtime.GOOS == "darwin" && !ok {
+		t.Error("no firmlink case ran on macOS")
+	}
+}
+
+func TestStudioSkillGuardWithholdsEverythingWithoutTheAccountsIdentity(t *testing.T) {
+	w := studioSkillGuardWorld(t)
+	own := filepath.Join(w.home, ".claude/skills/own/SKILL.md")
+	for _, dir := range []string{"", "relative/accounts", filepath.Join(w.root, "missing/accounts"), filepath.Join(w.home, ".claude/skills/own/SKILL.md")} {
+		if got := newStudioSkillGuard(dir, w.home).shown(own); got != "" {
+			t.Errorf("accounts %q: %q was shown", dir, got)
+		}
+	}
+	if newStudioSkillGuard(w.accts, w.home).shown(own) == "" {
+		t.Error("with the identity read, an outside path was withheld")
+	}
+}
+
+func TestStudioSkillGuardNeverExaminesAnythingInsideTheAccountsDirectory(t *testing.T) {
+	w := studioSkillGuardWorld(t)
+	skillLink(t, w.accts, filepath.Join(w.root, "alias"))
+	skillLink(t, filepath.Join(w.accts, "acct-fox"), filepath.Join(w.home, "foxalias"))
+	spy := newStudioSkillGuardSpy(t, w.accts)
+	g := newStudioSkillGuardWith(w.accts, w.home, spy.sys())
 	for _, p := range []string{
 		filepath.Join(w.root, "alias/acct-bravo/.credentials.json"),
 		filepath.Join(w.accts, "acct-bravo/.credentials.json"),
@@ -192,12 +312,24 @@ func TestStudioSkillGuardNeverExaminesAnythingInsideTheAccountsDirectory(t *test
 			t.Errorf("%s was shown as %q", p, got)
 		}
 	}
-	for _, p := range looked {
-		if strings.HasPrefix(p, canonicalAccts+string(filepath.Separator)) || strings.HasPrefix(p, w.accts+string(filepath.Separator)) {
-			t.Errorf("the guard examined %s", p)
+	if len(spy.looked) != 0 {
+		t.Errorf("the guard looked inside the accounts directory: %v", spy.looked)
+	}
+}
+
+func TestStudioSkillGuardRefusesAFolderSwappedBetweenLookAndOpen(t *testing.T) {
+	w := studioSkillGuardWorld(t)
+	outside := filepath.Join(w.root, "elsewhere/e/SKILL.md")
+	skillsWrite(t, filepath.Join(w.root, "decoy/e/SKILL.md"), skillFixture)
+	spy := newStudioSkillGuardSpy(t, w.accts)
+	for _, to := range []string{w.accts, filepath.Join(w.root, "decoy")} {
+		spy.swap = map[string]string{"elsewhere": to}
+		if got := newStudioSkillGuardWith(w.accts, w.home, spy.sys()).shown(outside); got != "" {
+			t.Errorf("elsewhere swapped for %s: %q shown", filepath.Base(to), got)
 		}
 	}
-	if newStudioSkillGuard("", w.home).shown(filepath.Join(w.home, ".claude/skills/own/SKILL.md")) != "" {
-		t.Error("with no accounts directory to compare, a path was shown")
+	spy.swap = nil
+	if got := newStudioSkillGuardWith(w.accts, w.home, spy.sys()).shown(outside); got == "" {
+		t.Error("without the swap the outside path was withheld")
 	}
 }
