@@ -85,7 +85,7 @@ func TestInitPrintsASummaryBeforeTheDetails(t *testing.T) {
 		t.Fatalf("%d %s", code, errOut)
 	}
 	summary, loop := strings.Index(out, "Summary: loop example-loop will keep a new headless codex session going on "), strings.Index(out, "\nLoop: example-loop\n")
-	if summary != 0 || loop < summary || !strings.Contains(out[:loop], "Supervision stays off until you run start") || !strings.Contains(out, "Details:\nLoop: ") {
+	if summary != 0 || loop < summary || !strings.Contains(out[:loop], "Supervision stays off until you run start") || !strings.Contains(out[:loop], "Next, once setup writes it: run doctor, then start") || !strings.Contains(out, "Details:\nLoop: ") {
 		t.Fatalf("summary not first:\n%s", out)
 	}
 }
@@ -96,7 +96,7 @@ func TestInitDryRunSummaryPromisesNoCommands(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("%d %s", code, errOut)
 	}
-	if !strings.Contains(out, "Dry run: nothing is written, so no doctor or start command is printed.") || strings.Contains(out, "both commands are printed") {
+	if !strings.Contains(out, "Dry run: nothing is written, so no doctor or start command is printed.") || strings.Contains(out, "run doctor, then start") {
 		t.Fatalf("dry run summary:\n%s", out)
 	}
 }

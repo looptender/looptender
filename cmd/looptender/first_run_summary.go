@@ -85,7 +85,7 @@ func printInitSummary(w io.Writer, o initOptions, configPath string) {
 	if o.dryRun {
 		fmt.Fprintln(w, "  Dry run: nothing is written, so no doctor or start command is printed.")
 	} else {
-		fmt.Fprintln(w, "  Next: run doctor, then start (both commands are printed at the end).")
+		fmt.Fprintln(w, "  Next, once setup writes it: run doctor, then start; setup prints both commands after writing the configuration.")
 	}
 	fmt.Fprintln(w, "Details:")
 }
