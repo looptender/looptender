@@ -1352,8 +1352,9 @@ private tailnet with WebAuthn passkeys ([Studio from your phone](studio-remote.m
 opening page in between is what sets the session cookie, as the security
 review requires, and it is not a redirect from the panel root.
 `looptender panel --account ID` lands on `studio/accounts?account=HANDLE`
-(that account's row, scrolled to and marked; an account Studio does not list
-shows the whole page with a "No such account" line), and
+(the row of that account's login, scrolled to and marked; a value the catalog
+does not know shows the whole page with a "No such account" line, and an
+account past the listed ones says it is not among those shown), and
 `looptender panel --classic` lands on the old panel page, which stays only for
 the jobs Studio does not do yet and is retired in S8. The
 `studio` to `studio/` redirect stays only for old links.

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
+	"github.com/looptender/looptender/internal/accountuse"
 )
 
 func TestPanelAccountQuotaGuardsAndSingleUseReview(t *testing.T) {
@@ -204,5 +206,58 @@ func TestPanelAccountByIDOrHandle(t *testing.T) {
 	r := dockReport{Accounts: func() *accounts.View { v := accounts.ReadView(dir, time.Now()); return &v }()}
 	if l := buildPanelList(r).AccountQuotas; l == nil || len(l.Accounts) != 1 || l.Accounts[0].ID != handle {
 		t.Errorf("panel list: %+v", l)
+	}
+}
+
+func TestPanelAccountHandleIsTheRowStudioShows(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "catalog")
+	cli := filepath.Join(root, "fixture-cli")
+	if err := os.WriteFile(cli, []byte("fictional stand-in"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	var first, second, alone accounts.Entry
+	if err := accounts.Update(dir, func(f *accounts.File) error {
+		now := time.Now().UTC()
+		first = accounts.NewEntry(*f, accounts.Entry{Label: "example-codex-1", Provider: "codex", Mode: "inherited", CLI: cli, Workdir: root}, "", now, os.Environ())
+		f.Entries = append(f.Entries, first)
+		second = accounts.NewEntry(*f, accounts.Entry{Label: "example-codex-2", Provider: "codex", Mode: "inherited", CLI: cli, Workdir: root}, "", now, os.Environ())
+		f.Entries = append(f.Entries, second)
+		alone = accounts.NewEntry(*f, accounts.Entry{Label: "example-codex-3", Provider: "codex", Mode: "inherited", CLI: cli, Workdir: root}, "", now, os.Environ())
+		f.Entries = append(f.Entries, alone)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f, err := accounts.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared := accounts.LoginFingerprint(f, "codex", "example-login@example.com")
+	for _, id := range []string{first.ID, second.ID} {
+		if err := accounts.RecordLogin(dir, id, shared, time.Now().UTC()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	logins, err := accounts.LoadLogins(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := map[string]bool{}
+	for _, a := range accountuse.SummarizeAll(f, accountuse.QuotaCache{Logins: logins}, nil, time.Now()).Accounts {
+		rows[a.Handle] = true
+	}
+	if len(rows) != 2 {
+		t.Fatalf("Studio rows %v, want one for the shared login and one for example-codex-3", rows)
+	}
+	row := f.Handle(first.ID)
+	for value, want := range map[string]string{first.ID: row, second.ID: row, f.Handle(second.ID): row, alone.ID: f.Handle(alone.ID)} {
+		got := panelAccountHandle(dir, value)
+		if got != want || !rows[got] {
+			t.Errorf("%q opens Studio on %q, want the row %q", value, got, want)
+		}
 	}
 }

@@ -190,6 +190,33 @@ func Summarize(catalog accounts.File, caches QuotaCache, loops []LoopObservation
 	return SummarizeAll(catalog, caches, loops, now).Accounts
 }
 
+func groupKey(e accounts.Entry, logins map[string]accounts.LoginEntry) (string, string) {
+	if le, ok := logins[e.ID]; ok && le.Last.Fingerprint != "" {
+		return "login:" + e.Provider + ":" + le.Last.Fingerprint, le.Last.Fingerprint
+	}
+	return "entry:" + e.ID, ""
+}
+
+func RowHandle(catalog accounts.File, logins map[string]accounts.LoginEntry, id string) (string, bool) {
+	want := ""
+	for _, e := range catalog.Entries {
+		if e.ID == id {
+			want, _ = groupKey(e, logins)
+			break
+		}
+	}
+	if want == "" {
+		return "", false
+	}
+	for _, e := range catalog.Entries {
+		if key, _ := groupKey(e, logins); key == want {
+			h := catalog.Handle(e.ID)
+			return h, h != ""
+		}
+	}
+	return "", false
+}
+
 func SummarizeAll(catalog accounts.File, caches QuotaCache, loops []LoopObservation, now time.Time) Summary {
 	now = now.UTC()
 	type group struct {
@@ -205,14 +232,7 @@ func SummarizeAll(catalog accounts.File, caches QuotaCache, loops []LoopObservat
 	var groupOrder []*group
 
 	for _, e := range catalog.Entries {
-		fp := ""
-		if le, ok := caches.Logins[e.ID]; ok && le.Last.Fingerprint != "" {
-			fp = le.Last.Fingerprint
-		}
-		key := "entry:" + e.ID
-		if fp != "" {
-			key = "login:" + e.Provider + ":" + fp
-		}
+		key, fp := groupKey(e, caches.Logins)
 		g := groupsByKey[key]
 		if g == nil {
 			g = &group{

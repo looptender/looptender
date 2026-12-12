@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/looptender/looptender/internal/accounts"
+	"github.com/looptender/looptender/internal/accountuse"
 	"github.com/looptender/looptender/internal/lock"
 )
 
@@ -65,12 +66,13 @@ func panelAccountHandle(accountsDir, value string) string {
 	if err != nil {
 		return value
 	}
-	for _, e := range f.Entries {
-		if e.ID == value {
-			if h := f.Handle(value); h != "" {
-				return h
-			}
-		}
+	id := value
+	if byHandle, ok := f.ByHandle(value); ok {
+		id = byHandle
+	}
+	logins, _ := accounts.LoadLogins(dir)
+	if h, ok := accountuse.RowHandle(f, logins, id); ok {
+		return h
 	}
 	return value
 }
