@@ -17,6 +17,18 @@ bb looptender free-slots [<loop>]  # free setup slots whose loop directory is go
 
 Loops listed in the plugin's "Loop configs" setting and UI-created setups and explicitly imported registry references (plugin v0.4.0+) are shown or controlled. UI-created setups retain their host identity; existing configured paths remain server-local.
 
+## When the person says "add Looptender"
+
+When the person asks you, in this thread, to add it to Looptender ("add Looptender", "put this under Looptender"), call the `looptender_add_this_thread` tool once. It is the one step: it sets up a loop for this thread only (named after the project, task = continue the work in this conversation plus any one-line note the person gave, this thread's own provider and model, a send cap of 40 and a 24-hour no-progress timeout), shows it on this thread's card, starts supervision and confirms the daemon answers and control is enabled. If this thread already has a loop it reports it and attaches it where it can; it never makes a second one. Report its result in your own words.
+
+- Do not run `looptender init`, `looptender start` or `bb plugin config keepgoing set configs` yourself for this; those were the manual steps the tool replaces.
+- Do not call it unless the person asked in this conversation, and never for another thread (it takes no thread).
+- On an incomplete result, do not call it again: tell the person the command it gave. On a refusal, tell the person why.
+- It is off until a person turns on the plugin setting "Let a thread's agent add its own thread". When off it changes nothing and says so; the person can use Add to Looptender on the card instead.
+- It never resumes, renews sends, clears a hold, or changes routes or accounts.
+
+A loop registered for this thread from the CLI (`looptender init` or `start`) shows on the card as supervised even when it is not in the plugin's settings, and the card then offers Attach or says why it cannot, never Add to Looptender.
+
 The context banner/card offers "Add to Looptender": enter a task, preview the resolved target/limits, create a disabled private setup, review doctor diagnostics, then explicitly start background supervision. This uses shared keepgoing commands on the thread's recorded host; it never creates or transfers a thread. It requires a keepgoing build with structured init and stdin task support. No separate loop skill is required. The explicit **Record a goal for this task** choice requires a post-v0.1.4 CLI with `init --with-goal`; task-only setup remains available by deselecting it. Previews bind this choice and never silently omit a requested goal. Goal setup saves one private snapshot, records a goal using the loop name as its initial title, and shares current goal references in later prompts. The agent must have permission to read the snapshot; setup does not grant access.
 
 A failed or lost creation response may leave a disabled directory. Inspect the displayed config path on its host instead of automatically retrying creation. A failed start response requires refreshed status before retrying. Other timers are not detected or changed. Task text goes through stdin and is never logged or stored in plugin settings. Existing holds and ownership remain in keepgoing; resume is explicit. Full account/model validation is not implemented. The UI workflow is fixture-tested; live remote-host and install-to-completion verification remain outstanding.

@@ -145,3 +145,47 @@ test("built CLI attachment reads a registered existing Codex loop without provid
     assert.deepEqual(operations,["registry","client","status","registry"]);
   }finally{await rm(root,{recursive:true,force:true});}
 });
+
+test("recognition names every registered loop whose target is this thread, with why it cannot be attached, and nothing about other threads", async () => {
+  const f = await fixture();
+  try {
+    const recognize = () => attachmentOnHost({ bin: "keepgoing", target: f.target, matchThread: true }, undefined, f.run);
+    let r = await recognize();
+    assert.deepEqual(r.recognition?.recognized.map(l => [l.loop, l.attachable]), [[f.entry.loop, true]]);
+    assert.equal(r.recognition?.complete, true);
+
+    f.status.redundancy = { healthy: ["backup"], distinct: 1, min: 1, meets: true };
+    f.status.target = "backup";
+    f.setClient({ schemaVersion: 1, registrationId: f.entry.id, outcome: "available", issues: ["fictional issue"], snapshot: { loop: f.entry.loop, controlState: "enabled", target: { alias: "backup", adapter: "bb", bbThread: f.target.threadId } } });
+    r = await recognize();
+    assert.equal(r.matched, undefined);
+    assert.deepEqual(r.recognition?.recognized.map(l => [l.loop, l.attachable, l.reason, l.controlState]), [[f.entry.loop, false, "fallbacks", "enabled"]], "a loop on a fallback target after a handoff into this thread is still recognised");
+    delete f.status.redundancy; f.status.target = "primary";
+
+    f.status.control.ownership.threadId = "thr_other_owner";
+    f.setClient({ schemaVersion: 1, registrationId: f.entry.id, outcome: "available", issues: [], snapshot: { loop: f.entry.loop, target: { alias: "primary", adapter: "bb", bbThread: f.target.threadId } } });
+    r = await recognize();
+    assert.deepEqual(r.recognition?.recognized.map(l => l.reason), ["owner"]);
+    f.status.control.ownership.threadId = f.target.threadId;
+
+    f.setClient({ schemaVersion: 1, registrationId: f.entry.id, outcome: "available", issues: [], snapshot: { loop: f.entry.loop, target: { alias: "primary", adapter: "bb", bbThread: "thr_another_project" } } });
+    r = await recognize();
+    assert.deepEqual(r.recognition, { recognized: [], complete: true });
+    assert.equal(JSON.stringify(r).includes("thr_another_project"), false);
+
+    f.setClient({ schemaVersion: 1, registrationId: f.entry.id, outcome: "available", issues: [], snapshot: { loop: f.entry.loop, archived: { at: "2030-01-02T00:00:00Z" }, target: { alias: "primary", adapter: "bb", bbThread: f.target.threadId } } });
+    r = await recognize();
+    assert.deepEqual(r.recognition, { recognized: [], complete: true }, "an archived loop is history, not supervision");
+
+    f.setClient({ schemaVersion: 1, registrationId: f.entry.id, outcome: "unavailable", issues: ["config missing"] });
+    r = await recognize();
+    assert.deepEqual(r.recognition, { recognized: [], complete: false, unreadable: [f.entry.loop] });
+
+    f.setRegistry({ schemaVersion: 2 });
+    r = await recognize();
+    assert.deepEqual(r.recognition, { recognized: [], complete: false });
+    assert.equal(JSON.stringify(r).includes(f.root), false);
+  } finally {
+    await rm(f.root, { recursive: true, force: true });
+  }
+});

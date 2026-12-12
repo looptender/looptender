@@ -5,7 +5,7 @@ import plugin from "./server.ts";
 import { hostContract } from "./host-contract.ts";
 import { transferResult } from "./transfer-contract.ts";
 
-async function fixture(extra: Record<string, unknown> = {}) {
+async function fixture(extra: Record<string, unknown> = {}, registeredAt?: string) {
   const record = { id: "record-example", threadId: "thr_source", projectId: "proj_example", environmentId: "env_example", hostId: "host_example", project: "/projects/example", provider: "codex", loop: "example-loop", configPath: "/private/example/keepgoing.yaml" , ...extra };
   let target = record.threadId, bound = false, lost = false;
   let waitApply: (() => Promise<void>) | undefined;
@@ -20,6 +20,10 @@ async function fixture(extra: Record<string, unknown> = {}) {
       environments: { get: async () => environment }, hosts: { get: async () => host },
     },
     experimental_callHostRpc: async ({ method, input, hostId }) => {
+      if (method === "attachment" && (input as { matchThread?: boolean }).matchThread) {
+        const here = (input as { target: { threadId: string } }).target.threadId === registeredAt;
+        return { recognition: { recognized: here ? [{ registryId: "loop_0123456789abcdef0123456789abcdef", loop: "example-cli-loop", controlState: "enabled", attachable: false, reason: "fallbacks" }] : [], complete: true } };
+      }
       assert.equal(hostId, record.hostId);
       if (method === "transfer") {
         const p = hostContract.transfer.input.parse(input); operations.push(p.operation);
@@ -109,5 +113,14 @@ test("a setup that follows the standard route list is moved by asking the CLI, n
     const p = transferResult.parse(await f.harness.behavior.callRpc("transfer", { ...f.input, action: "preview" }));
     assert.ok(f.operations.includes("preview"), `the CLI was not asked: ${p.message}`);
     assert.doesNotMatch(p.message, /Thread, provider or environment changed/);
+  } finally { await f.harness.lifecycle.dispose(); }
+});
+
+test("a move into a thread a registered CLI loop already names is refused before any transfer command", async () => {
+  const f = await fixture({}, "thr_destination");
+  try {
+    const p = transferResult.parse(await f.harness.behavior.callRpc("transfer", { ...f.input, action: "preview" }));
+    assert.equal(p.ok, false);
+    assert.deepEqual(f.operations.filter(o => o === "preview" || o === "apply"), []);
   } finally { await f.harness.lifecycle.dispose(); }
 });

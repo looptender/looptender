@@ -6,13 +6,14 @@ import { join } from "node:path";
 import { createFakePluginHost, makeHostResponse, makeMessageDispatchHookContext, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
 import plugin from "./server.ts";
 import { hostContract } from "./host-contract.ts";
+import { setupResult } from "./setup-contract.ts";
 import { setupOnHost, type Execute } from "./setup-host.ts";
 import { newThreadResult, marker, DEFAULT_BOUNDS } from "./new-thread-contract.ts";
 import { writeStandIn } from "./stand-in.ts";
 
 const TASK = "Fictional private task. Done when the example passes.";
 
-async function world(options: { mode?: "manual" | "automatic"; storedMode?: unknown; program?: "present" | "missing"; hook?: "absent" | "refused"; setups?: number; cli?: string } = {}) {
+async function world(options: { mode?: "manual" | "automatic"; storedMode?: unknown; program?: "present" | "missing"; hook?: "absent" | "refused"; setups?: number; cli?: string; agentAdd?: boolean; registered?: { recognized: { registryId: string; loop: string; controlState?: string; attachable: boolean; reason?: "several" | "fallbacks" | "owner" | "transfer" | "location" | "provider" | "unverified" }[]; complete: boolean } } = {}) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), "keepgoing-new-thread-")));
   const program = join(dir, "keepgoing-stand-in");
   await writeStandIn(program, "#!/bin/sh\n[ \"$1\" = version ] && exit 0\nexit 9\n");
@@ -27,10 +28,12 @@ async function world(options: { mode?: "manual" | "automatic"; storedMode?: unkn
   const hostCalls: { method: string; input: unknown }[] = [];
   const flags = { failStart: false, dropLimits: false };
   const { bb, harness } = createFakePluginHost({
-    pluginId: "keepgoing", settings: { keepgoingPath: options.program === "missing" ? join(dir, "absent") : program, configs: "", ...(options.mode ? { newThreadStart: options.mode } : {}) },
+    pluginId: "keepgoing", settings: { keepgoingPath: options.program === "missing" ? join(dir, "absent") : program, configs: "", ...(options.mode ? { newThreadStart: options.mode } : {}), ...(options.agentAdd ? { agentAdd: true } : {}) },
     sdk: { threads: { get: async () => thread, update: async () => thread }, environments: { get: async () => environment }, hosts: { get: async () => host }, threadSections: { list: async () => [], create: async ({ name }: { name: string }) => ({ id: "sec_looptender_example", name, createdAt: 1, updatedAt: 1 }) } },
     experimental_callHostRpc: async ({ method, input, hostId }) => {
-      assert.equal(hostId, host.id); hostCalls.push({ method, input });
+      assert.equal(hostId, host.id);
+      if (method === "attachment") return { recognition: options.registered ?? { recognized: [], complete: true } };
+      hostCalls.push({ method, input });
       if (method === "init" && options.cli) {
         const cli: Execute = async (_bin, args) => {
           const flag = (name: string) => args[args.indexOf(name) + 1];
@@ -49,7 +52,7 @@ async function world(options: { mode?: "manual" | "automatic"; storedMode?: unkn
       }
       const p = hostContract.command.input.parse(input);
       if (p.operation === "start" && flags.failStart) return { code: 1, data: null };
-      if (p.operation === "start") state.controlState = "enabled";
+      if (p.operation === "start") { state.controlState = "enabled"; state.daemon = { state: "responsive" }; }
       return { code: 0, data: p.operation === "doctor" ? { schemaVersion: 1, targetAgent: agent, checks: [{ id: "agent.primary.target", status: "ok", message: "Fixture verified" }] } : p.operation === "status" ? state : null };
     },
   });
@@ -328,4 +331,62 @@ test("new thread setup goes through the host's check of the file the CLI wrote: 
       }
     } finally { await w.done(); }
   }
+});
+
+const registeredHere = { recognized: [{ registryId: "loop_0123456789abcdef0123456789abcdef", loop: "example-coordinator", controlState: "enabled", attachable: false, reason: "fallbacks" as const }], complete: true };
+
+test("the New thread switch creates nothing for a thread a registered loop already names", async () => {
+  const w = await world({ mode: "automatic", registered: registeredHere });
+  try {
+    const armed = await w.rpc({ action: "arm", draftKey: "draft-registered", projectId: "proj_example", bounds: DEFAULT_BOUNDS, shownMode: "automatic" });
+    await w.hook({ experimental_submission: { pluginId: "keepgoing", data: marker(armed.intent!) } });
+    w.environment.status = "ready";
+    await w.turnStarts();
+    assert.deepEqual(w.hostCalls.filter(c => c.method === "init" || c.method === "command"), [], "no init and no start");
+    const outcome = (await w.rpc({ action: "outcome", threadId: "thr_new" })).outcome!;
+    assert.equal(outcome.state, "failed"); assert.match(outcome.message, /already registered for this thread/);
+  } finally { await w.done(); }
+});
+
+test("Add to Looptender's preview is refused for a thread a registered loop already names, and when the registry cannot be read", async () => {
+  for (const registered of [registeredHere, { recognized: [], complete: false }]) {
+    const w = await world({ registered });
+    try {
+      w.environment.status = "ready";
+      const preview = setupResult.parse(await w.harness.behavior.callRpc("setup", { action: "preview", threadId: "thr_new", name: "example-second", task: "Fictional task for a second loop." }));
+      assert.equal(preview.ok, false);
+      assert.match(preview.message, registered.complete ? /already registered for this thread.*Nothing was created/ : /could not read every registered loop.*Nothing was created/);
+      assert.deepEqual(w.hostCalls.filter(c => c.method === "init"), []);
+    } finally { await w.done(); }
+  }
+});
+
+const toolText = (r: unknown) => (r as { content: { text: string }[] }).content.map(c => c.text).join("");
+
+test("an agent asked to add Looptender sets up, shows and starts a loop for its own thread in one call, then reports an existing loop instead of a second", async () => {
+  const w = await world({ agentAdd: true });
+  try {
+    w.environment.status = "ready"; w.thread.status = "idle";
+    await assert.rejects(w.harness.behavior.callAgentTool("looptender_add_this_thread", { threadId: "thr_someone_else" }, { threadId: "thr_new", projectId: "proj_example" }), "the tool takes no thread: it only ever adds the one it runs in");
+    const first = await w.harness.behavior.callAgentTool("looptender_add_this_thread", {}, { threadId: "thr_new", projectId: "proj_example" });
+    assert.match(toolText(first), /^Added this thread to Looptender as example-app-[a-z0-9]{4}\. Supervision is running \(daemon answering, control enabled\) and the thread's card shows it\. Stops for you after 40 automatic messages, or 24 hours without progress/);
+    const inits = w.hostCalls.filter(c => c.method === "init").map(c => hostContract.init.input.parse(c.input));
+    assert.deepEqual(inits.map(i => i.dryRun), [true, true, false]);
+    for (const i of inits) { assert.equal(i.target.threadId, "thr_new"); assert.deepEqual(i.bounds, DEFAULT_BOUNDS); }
+    const starts = () => w.hostCalls.filter(c => c.method === "command" && hostContract.command.input.parse(c.input).operation === "start").length;
+    assert.equal(starts(), 1);
+    const second = await w.harness.behavior.callAgentTool("looptender_add_this_thread", {}, { threadId: "thr_new", projectId: "proj_example" });
+    assert.match(toolText(second), /^This thread is already supervised by .*\(enabled\).*Nothing was created, started or resumed/);
+    assert.equal(w.hostCalls.filter(c => c.method === "init").length, 3); assert.equal(starts(), 1);
+  } finally { await w.done(); }
+});
+
+test("with the setting off, an agent's request changes nothing", async () => {
+  const w = await world();
+  try {
+    w.environment.status = "ready";
+    const r = await w.harness.behavior.callAgentTool("looptender_add_this_thread", {}, { threadId: "thr_new", projectId: "proj_example" });
+    assert.match(toolText(r), /^Nothing was changed: a person has not let agents add their own thread/);
+    assert.deepEqual(w.hostCalls, []);
+  } finally { await w.done(); }
 });

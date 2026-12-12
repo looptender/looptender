@@ -19,8 +19,8 @@ import { heldSentence, isWait, isObserved, waitFor, resumeCommand, PhoneResumeLi
 import { SetupPanel } from "./setup-panel";
 import { SetupStyles } from "./setup-style";
 import { AttachPanel } from "./attach-panel";
-import { AttachBanner, StaleConfigNotice } from "./attach-banner";
-import type { AttachableLoop } from "./attach-contract";
+import { AttachBanner, RegisteredLoops, StaleConfigNotice, registeredChip } from "./attach-banner";
+import type { AttachableLoop, Recognition } from "./attach-contract";
 import { TransferPanel } from "./transfer-panel";
 import { KeepGoingBanner, KeepGoingSwitch, turnOn } from "./new-thread-control";
 import { NewThreadOutcome, outcomeLabel, useOutcome } from "./new-thread-outcome";
@@ -183,11 +183,13 @@ function usePredecessor(threadId: string, enabled: boolean): { predecessor?: Pre
   return { pending: !e || e.value === undefined };
 }
 
-type AttachableEntry = { value?: AttachableLoop | null; at: number; failures: number; inflight: boolean };
+type Discovered = { attachable?: AttachableLoop; recognition?: Recognition; lookupFailed?: true };
+type AttachableEntry = { value?: Discovered | null; at: number; failures: number; inflight: boolean };
 const attachableCache = new Map<string, AttachableEntry>();
-function useAttachable(threadId: string, enabled: boolean, loopsKey = ""): AttachableLoop | undefined {
+function useAttachable(threadId: string, enabled: boolean, loopsKey = ""): { attachable?: AttachableLoop; recognition?: Recognition; settled: boolean; recheck(): void } {
   const rpc = useRpc<typeof rpcContract>();
   const [, bump] = useState(0);
+  const [nonce, setNonce] = useState(0);
   useEffect(() => {
     if (!enabled) return;
     const check = (force: boolean) => {
@@ -197,16 +199,22 @@ function useAttachable(threadId: string, enabled: boolean, loopsKey = ""): Attac
       if (entry?.inflight || !due) return;
       attachableCache.set(threadId, { ...(entry ?? { at: 0, failures: 0 }), inflight: true });
       rpc.call("discoverAttachable", { threadId })
-        .then(r => attachableCache.set(threadId, { value: r.attachable ?? null, at: Date.now(), failures: 0, inflight: false }))
-        .catch(() => attachableCache.set(threadId, { value: null, at: Date.now(), failures: (entry?.failures ?? 0) + 1, inflight: false }))
+        .then(r => attachableCache.set(threadId, { value: { ...(r.attachable ? { attachable: r.attachable } : {}), recognition: r.recognition ?? { recognized: [], complete: false } }, at: Date.now(), failures: 0, inflight: false }))
+        .catch(() => attachableCache.set(threadId, { value: { lookupFailed: true }, at: Date.now(), failures: (entry?.failures ?? 0) + 1, inflight: false }))
         .finally(() => bump(n => n + 1));
     };
-    check(!attachableCache.get(threadId));
+    check(!attachableCache.get(threadId) || nonce > 0);
     const timer = setInterval(() => check(false), 5_000);
     return () => clearInterval(timer);
-  }, [rpc, threadId, enabled, loopsKey]);
-  if (!enabled) return undefined;
-  return attachableCache.get(threadId)?.value ?? undefined;
+  }, [rpc, threadId, enabled, loopsKey, nonce]);
+  const recheck = () => { attachableCache.delete(threadId); setNonce(n => n + 1); };
+  if (!enabled) return { settled: false, recheck };
+  const v = attachableCache.get(threadId)?.value;
+  return { ...(v?.attachable ? { attachable: v.attachable } : {}), ...(v?.recognition ? { recognition: v.recognition } : {}), settled: !!v, recheck };
+}
+function registeredHere(d: { recognition?: Recognition; settled: boolean }): boolean {
+  if (!d.settled) return true;
+  return !!d.recognition && (d.recognition.recognized.length > 0 || !d.recognition.complete);
 }
 
 type Surface = "banner" | "card";
@@ -619,10 +627,16 @@ function CardRow({ threadId }: { threadId: string }) {
   const quiet = loaded && !failed && !loops.length && lineage.child;
   const waitingOnLineage = loaded && !failed && !loops.length && lineage.pending;
   const takeOver = usePredecessor(threadId, loaded && !failed && !loops.length && !lineage.pending && !lineage.child);
-  const discoveredAttachable = useAttachable(threadId, loaded && !failed && !loops.length && !lineage.pending && !lineage.child, `${loops.length}`);
-  const attachableLoop = attachable ?? discoveredAttachable;
+  const discovered = useAttachable(threadId, loaded && !failed && !loops.length, `${loops.length}`);
+  const attachableLoop = attachable ?? discovered.attachable;
   const openContinue = useContinuing(threadId);
   useEndContinuing(threadId, loaded && loops.length > 0 && !openContinue?.handoffActive);
+  if (loaded && !failed && !loops.length && !openContinue?.handoffActive && registeredHere(discovered)) return <div>
+    <SetupStyles />
+    <FocusStyle />
+    {warnings.length > 0 && <StaleConfigNotice warnings={warnings} />}
+    <RegisteredLoops threadId={threadId} recognition={discovered.settled ? discovered.recognition : undefined} attachable={attachableLoop} call={callAttach} recheck={discovered.recheck} onAttached={() => { attachableCache.delete(threadId); refresh(); }} />
+  </div>;
   if (quiet) return <div>
     <SetupStyles />
     {lineage.coveredBy && <ContextRow icon="Repeat" label={<>Covered by <a href={`#thread-${lineage.coveredBy.threadId}`} onClick={e => { e.preventDefault(); nav.toThread(lineage.coveredBy!.threadId); }}>{lineage.coveredBy.loop}</a></>} title="This thread is covered through its parent thread's loop" />}
@@ -719,6 +733,12 @@ function BannerSummary({ threadId, isExpanded, onToggle }: { threadId: string; i
   const lineage = useLineage(threadId, loops.map(l => `${loopKey(l)}:${l.controlState}`).join(","));
   const noLoop = loaded && !failed && !loops.length;
   const takeOver = usePredecessor(threadId, noLoop && !lineage.pending && !lineage.child);
+  const discovered = useAttachable(threadId, noLoop, `${loops.length}`);
+  const registered = noLoop && registeredHere(discovered) ? registeredChip(discovered.settled ? discovered.recognition : undefined) : undefined;
+  if (registered) return <><FocusStyle />
+    <button type="button" data-kg="chip" onClick={onToggle} aria-expanded={isExpanded} title={registered.title} style={chipButtonStyle}>
+      <span style={chipTextStyle}>{registered.text}</span>
+    </button></>;
   if (noLoop && (lineage.pending || takeOver.pending)) return null;
   const childText = noLoop && lineage.child ? (lineage.coveredBy ? `Covered by ${lineage.coveredBy.loop}` : "looptender") : undefined;
   const continueText = noLoop && takeOver.predecessor ? `looptender: continue ${predecessorName(takeOver.predecessor)} here` : undefined;
@@ -758,13 +778,19 @@ function BannerDetails({ threadId, isExpanded, onToggle }: { threadId: string; i
   const lineage = useLineage(threadId, loops.map(l => `${loopKey(l)}:${l.controlState}`).join(","));
   const nav = useBbNavigate();
   const takeOver = usePredecessor(threadId, loaded && !failed && !loops.length && !lineage.pending && !lineage.child);
-  const discoveredAttachable = useAttachable(threadId, loaded && !failed && !loops.length && !lineage.pending && !lineage.child, `${loops.length}`);
-  const attachableLoop = attachable ?? discoveredAttachable;
+  const discovered = useAttachable(threadId, loaded && !failed && !loops.length, `${loops.length}`);
+  const attachableLoop = attachable ?? discovered.attachable;
   const [handoffActive, setHandoffActive] = useState(false);
   const [otherHandoffActive, setOtherHandoffActive] = useState(false);
   const openContinue = useContinuing(threadId);
   useEndContinuing(threadId, loaded && loops.length > 0 && !openContinue?.handoffActive);
   if (!isExpanded) return null;
+  if (loaded && !failed && !loops.length && !openContinue?.handoffActive && !otherHandoffActive && registeredHere(discovered)) return <div className="kg-banner-body">
+    <FocusStyle />
+    <SetupStyles />
+    {warnings.length > 0 && <StaleConfigNotice warnings={warnings} />}
+    <RegisteredLoops threadId={threadId} recognition={discovered.settled ? discovered.recognition : undefined} attachable={attachableLoop} call={callAttach} recheck={discovered.recheck} onAttached={() => { attachableCache.delete(threadId); refresh(); }} />
+  </div>;
   const childNoLoop = loaded && !failed && !loops.length && lineage.child;
   if (loaded && !failed && !loops.length && !openContinue && !otherHandoffActive && (lineage.pending || takeOver.pending)) return null;
   if (loaded && !failed && ((!loops.length && (takeOver.predecessor || openContinue)) || openContinue?.handoffActive || otherHandoffActive)) return <div className="kg-banner-body">

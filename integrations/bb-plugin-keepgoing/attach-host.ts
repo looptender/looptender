@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { lstat, open, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { z } from "zod";
-import { attachHostInput, attachHostResult, registryEntry } from "./attach-contract.ts";
+import { attachHostInput, attachHostResult, registryEntry, type RecognizedLoop } from "./attach-contract.ts";
 import { execute, type Execute } from "./setup-host.ts";
 import { checkSchema } from "./status-details.ts";
 
@@ -25,6 +25,14 @@ function displayNameOf(naming: unknown, slug: string): string | undefined {
   return clean && clean !== slug ? clean : undefined;
 }
 const clientStatus = z.object({ schemaVersion: z.literal(1), registrationId: registryEntry.shape.id, outcome: z.literal("available"), issues: z.array(z.string()).length(0), snapshot: z.object({ loop: z.string(), target: z.object({ alias: z.literal("primary"), adapter: z.literal("bb"), bbThread: z.string() }) }) });
+const recognitionStatus = z.object({
+  registrationId: z.string(),
+  snapshot: z.object({
+    loop: z.string(), controlState: z.string().optional(),
+    target: z.object({ adapter: z.string(), bbThread: z.string().optional() }).passthrough().optional(),
+    archived: z.unknown().optional(), naming: z.unknown().optional(),
+  }).passthrough().optional(),
+}).passthrough();
 const bad = () => new Error("Registered loop identity or state could not be verified. Inspect the selected registration on its host; nothing was started or resumed.");
 function within(root: string, path: string) { const r = relative(root, path); return r === "" || (!r.startsWith("..") && !isAbsolute(r)); }
 async function privatePath(path: string, project: string, file: boolean) {
@@ -66,53 +74,70 @@ export async function attachmentOnHost(raw: z.infer<typeof attachHostInput>, sig
   };
   const matches = (a: z.infer<typeof agent>) => a.bbThread === target.threadId && a.provider === target.provider;
   if (matchThread && !registryId) {
-    try {
-      const entries = await list();
-      if (!entries.length || signal?.aborted) return {};
-      const excluded = new Set(excludeConfigPaths ?? []);
-      const matchedEntries: z.infer<typeof registryEntry>[] = [];
-      let cursor = 0;
-      const worker = async () => {
-        while (!signal?.aborted) {
-          const entry = entries[cursor++];
-          if (!entry) return;
-          try {
-            const client = await run(bin, ["client", "status", "--id", entry.id, "--offline", "--json"], "", target.threadId, signal);
-            if (client.code !== 0) continue;
-            const parsed = clientStatus.safeParse(client.data);
-            if (!parsed.success) continue;
-            const c = parsed.data;
-            if (c.registrationId === entry.id && c.snapshot.loop === entry.loop && c.snapshot.target.bbThread === target.threadId) {
-              matchedEntries.push(entry);
-            }
-          } catch { }
+    const incomplete = { recognition: { recognized: [], complete: false } };
+    let entries: z.infer<typeof registryEntry>[];
+    try { entries = await list(); } catch { return incomplete; }
+    if (signal?.aborted) return incomplete;
+    const hits: { entry: z.infer<typeof registryEntry>; controlState?: string; displayName?: string }[] = [];
+    const unreadable: string[] = [];
+    let cursor = 0;
+    const worker = async () => {
+      while (!signal?.aborted) {
+        const entry = entries[cursor++];
+        if (!entry) return;
+        try {
+          const client = await run(bin, ["client", "status", "--id", entry.id, "--offline", "--json"], "", target.threadId, signal);
+          const parsed = recognitionStatus.safeParse(client.data);
+          if (!parsed.success || parsed.data.registrationId !== entry.id || !parsed.data.snapshot || parsed.data.snapshot.loop !== entry.loop) { unreadable.push(entry.loop); continue; }
+          const snap = parsed.data.snapshot;
+          if (snap.target?.adapter !== "bb" || snap.target.bbThread !== target.threadId || snap.archived) continue;
+          const dn = displayNameOf(snap.naming, entry.loop);
+          hits.push({ entry, ...(snap.controlState ? { controlState: snap.controlState.slice(0, 64) } : {}), ...(dn ? { displayName: dn } : {}) });
+        } catch { unreadable.push(entry.loop); }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(4, entries.length) }, worker));
+    if (signal?.aborted) return incomplete;
+    const excluded = new Set(excludeConfigPaths ?? []);
+    const shown = hits.filter(h => !excluded.has(h.entry.configPath)).slice(0, 16);
+    let fromStatus: { controlState?: string; displayName?: string } = {};
+    const eligibility = async (entry: z.infer<typeof registryEntry>): Promise<RecognizedLoop["reason"] | null> => {
+      fromStatus = {};
+      try {
+        const project = await realpath(target.project);
+        try { await privatePath(entry.configPath, project, true); await privatePath(entry.stateDir, project, false); } catch { return "location"; }
+        const stateDir = await realpath(entry.stateDir);
+        const result = await run(bin, ["status", "--json", "-c", entry.configPath], "", target.threadId, signal);
+        if (result.code !== 0) return "unverified";
+        const parsed = status.safeParse(result.data);
+        if (!parsed.success) {
+          const loose = z.object({ redundancy: z.unknown().optional(), routes: z.unknown().optional(), target: z.string().optional() }).passthrough().safeParse(result.data);
+          return loose.success && (loose.data.redundancy !== undefined || loose.data.routes !== undefined || (loose.data.target !== undefined && loose.data.target !== "primary")) ? "fallbacks" : "unverified";
         }
-      };
-      await Promise.all(Array.from({ length: Math.min(4, entries.length) }, worker));
-      if (signal?.aborted || matchedEntries.length !== 1) return {};
-      const entry = matchedEntries[0]!;
-      if (excluded.has(entry.configPath)) return {};
-      const project = await realpath(target.project);
-      await privatePath(entry.configPath, project, true);
-      const stateDir = await privatePath(entry.stateDir, project, false);
-      const result = await run(bin, ["status", "--json", "-c", entry.configPath], "", target.threadId, signal);
-      if (result.code !== 0) return {};
-      const parsed = status.safeParse(result.data);
-      if (!parsed.success) return {};
-      const s = parsed.data;
-      if (s.loop !== entry.loop || await realpath(s.stateDir) !== stateDir || !matches(s.primaryAgent) || !matches(s.targetAgent) || s.targetConfigured === false || s.redundancy !== undefined || s.routes !== undefined || s.control.pendingTransfer !== undefined || (s.control.bbTarget !== undefined && s.control.bbTarget !== target.threadId) || s.control.ownership.threadId !== target.threadId || s.archived !== undefined || s.controlState === "superseded" || s.control.supersededBy !== undefined) return {};
-      const dn = displayNameOf(s.naming, entry.loop);
-      return {
-        matched: {
-          registryId: entry.id,
-          loop: entry.loop,
-          ...(dn ? { displayName: dn } : {}),
-          ...(s.controlState ? { controlState: s.controlState.slice(0, 64) } : {}),
-        },
-      };
-    } catch {
-      return {};
+        const s = parsed.data;
+        if (s.loop !== entry.loop || await realpath(s.stateDir) !== stateDir || s.targetConfigured === false) return "unverified";
+        const dn = displayNameOf(s.naming, entry.loop);
+        fromStatus = { ...(s.controlState ? { controlState: s.controlState.slice(0, 64) } : {}), ...(dn ? { displayName: dn } : {}) };
+        if (s.redundancy !== undefined || s.routes !== undefined) return "fallbacks";
+        if (s.control.pendingTransfer !== undefined) return "transfer";
+        if (!matches(s.primaryAgent) || !matches(s.targetAgent)) return "provider";
+        if ((s.control.bbTarget !== undefined && s.control.bbTarget !== target.threadId) || s.control.ownership.threadId !== target.threadId) return "owner";
+        if (s.archived !== undefined || s.controlState === "superseded" || s.control.supersededBy !== undefined) return "unverified";
+        return null;
+      } catch { return "unverified"; }
+    };
+    const recognized: RecognizedLoop[] = [];
+    let matched: z.infer<typeof attachHostResult>["matched"];
+    for (const h of shown) {
+      fromStatus = {};
+      const reason = hits.length > 1 ? "several" : await eligibility(h.entry);
+      const displayName = fromStatus.displayName ?? h.displayName, controlState = fromStatus.controlState ?? h.controlState;
+      const base = { registryId: h.entry.id, loop: h.entry.loop, ...(displayName ? { displayName } : {}), ...(controlState ? { controlState } : {}) };
+      recognized.push(reason ? { ...base, attachable: false, reason } : { ...base, attachable: true });
+      if (!reason) matched = base;
     }
+    if (signal?.aborted) return incomplete;
+    return { ...(matched ? { matched } : {}), recognition: { recognized, complete: unreadable.length === 0, ...(unreadable.length ? { unreadable: unreadable.slice(0, 16) } : {}) } };
   }
   const entries = await list();
   if (!registryId) return { candidates: entries.map(e => ({ registryId: e.id, loop: e.loop })) };
