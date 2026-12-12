@@ -103,7 +103,7 @@ type threadPlace struct {
 
 const (
 	maxThreadsPerList  = 200
-	projectReadsAtOnce = 4
+	projectReadsAtOnce = 8
 )
 
 func NewDefaultLoginProbe(cli string) *DefaultLoginProbe {
@@ -126,7 +126,7 @@ func NewDefaultLoginProbeOn(cli, searchPath string) *DefaultLoginProbe {
 	}
 }
 
-func (p *DefaultLoginProbe) Machine(ctx context.Context) error {
+func (p *DefaultLoginProbe) Machine(ctx context.Context, threads ...string) error {
 	var machines []struct {
 		ID string `json:"id"`
 	}
@@ -136,25 +136,32 @@ func (p *DefaultLoginProbe) Machine(ctx context.Context) error {
 	if len(machines) != 1 || machines[0].ID == "" {
 		return fmt.Errorf("bb lists %d machines", len(machines))
 	}
+	p.host, p.global = machines[0].ID, nil
+	p.projects, p.failed = map[string][]string{}, map[string]bool{}
 	var (
 		global    []string
 		globalErr error
-		done      = make(chan struct{})
+		wg        sync.WaitGroup
 	)
+	wg.Add(2)
 	go func() {
-		defer close(done)
+		defer wg.Done()
 		global, globalErr = p.loginNames(ctx, "machine", "env", "list", "--json")
 	}()
+	go func() {
+		defer wg.Done()
+		p.Load(ctx, threads)
+	}()
 	pluginErr := p.pluginsContributeNothing(ctx)
-	<-done
+	wg.Wait()
+	if globalErr == nil {
+		globalErr = pluginErr
+	}
 	if globalErr != nil {
+		p.host, p.places = "", nil
 		return globalErr
 	}
-	if pluginErr != nil {
-		return pluginErr
-	}
-	p.host, p.global = machines[0].ID, global
-	p.projects, p.failed = map[string][]string{}, map[string]bool{}
+	p.global = global
 	return nil
 }
 
