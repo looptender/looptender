@@ -6,11 +6,11 @@ The review can only see what the panel can read without probing: stop, pause and
 
 A person can pick one of a loop's configured routes in Looptender Studio and ask the loop to move there. On the loop's next check, looptender briefs that route and makes it current, using the same handoff it uses at a limit. No limit has to be reached first. On Antigravity and Grok Build (formerly Cursor), where looptender cannot read a limit, this is the manual handoff BB threads already get from BB's own interface.
 
-This change adds the request, the decision and the Studio API. The **Move to…** control in Studio's Work detail panel is a separate pull request in looptender-studio.
+The request, the decision and the Studio API came first. The **Move to…** control in Studio's loop detail follows, with the snapshot fields below.
 
 ## What it may move to
 
-A loop whose current route is observed only is not offered a move: the review refuses with "this loop's route is observed only; looptender does not send on it, so a move is not offered yet", and a check drops a request for such a loop as `observed_only`. Observed only is the code's own definition (`config.ObservedOnly`): a route looptender watches and never sends on, today a `sessionpipe` target. The owner decided on 2026-12-12 to refuse these for now and to revisit the rule after a live move on an ordinary loop.
+A loop whose current route is observed only is not offered a move: the review refuses with "this loop's route is observed only; looptender does not send on it, so a move is not offered yet", and a check drops a request for such a loop as `observed_only`. Observed only is the code's own definition (`config.ObservedOnly`): a route looptender watches and never sends on, today a `sessionpipe` target. This was decided on 2026-12-12: refuse them for now, and revisit the rule after a live move on an ordinary loop. Antigravity and Grok Build are not observed only: looptender already sends on them, so a move there adds no new kind of send.
 
 The target is a fallback candidate already in the loop's route list: its own `fallbacks.yaml`, or the resolved list when the loop follows `routes: standard`. It must not be disabled and must not be the current route. Nothing is configured by the move: no route, account, candidate, opt-in or limit is added or changed.
 
@@ -42,6 +42,8 @@ Only a person, in a local Studio session:
    - `held`: the handoff holds the loop for a person, for example after a conversation creation whose outcome is unknown.
    - `failed`: the handoff returned an error.
    - `refused`: the request was dropped before any handoff, with the verdict's reason, or because the check stopped before it could decide (its state, its session claim or its window could not be read, or it ended early). No exit after the request is taken drops it silently.
+
+   The check also writes that outcome to `move-outcome.json` beside the request, privately (`0600`), replacing the last one: the outcome, a fixed reason code (the verdict, or `moved`, `moved_new_thread`, `not_moved`, `held`, `failed`, `gate_changed`, `check_stopped`, `unreadable`), the route, the route it was reviewed from and the time. It never holds the check's free text (a decision's reason or an error), which stays in the loop's own report and log. It is a separate file, so `state.json` keeps its format. Studio reads it; nothing decides from it. A file with any other field, a reason that is not a code, a route outside the route-id characters or a time in the future is not read.
 
 ## The decision
 
@@ -110,9 +112,19 @@ A later step, not built, would bind the file to what Studio issued:
 - **Cost.** A new private state file and format; a write path shared by the panel process and the supervisor, with a second lock next to the control lock; and a missing, unreadable or stale record drops every move, which needs its own report and tests.
 - **Limit.** Against an agent running as the same user, it helps only if the key or the record lives where that agent cannot reach, such as a separate user or a store that needs the person's presence, like the enrollment grants.
 
-## Not in this change
+## In Studio
 
-- The Studio **Move to…** control, and the snapshot fields Studio would use to show a waiting request and which routes can be chosen. They come with the Studio pull request and the schema copy it needs.
+Each loop in the Studio snapshot carries:
+
+- `moveTo`: the routes a move would be allowed to now, each with its `mode` (`new_thread`, `in_place` or `own_session`). Core runs the review's own check for each enabled route other than the current one, with the loop's controls and state, and lists only those it would allow. So a stopped, paused, held or completed loop, a declined route, a creation with an unknown outcome on record, and a route at the new-thread cap or within the hour are not offered. There are none for an ignored or inactive loop (one no check has read recently, so a request would expire first). The review still checks everything the snapshot cannot see.
+- `moveWaiting`: a confirmed request the next check has not taken yet, with `drop` when that check will not act on it: `expired` (older than 30 minutes, or dated in the future), `stopped`, `held` (paused, off, completed or holding for a person) or `inactive` (no check is reading the loop).
+- `moveOutcome`: the last recorded outcome for a day after it happened, as a fixed sentence chosen by its reason code.
+
+Route ids can name accounts, so they are sent only with identifiers: with identifiers withheld (remote devices, and Ask's snapshot tools, which go to Ask's provider) there is no `moveTo`, and `moveWaiting` and `moveOutcome` carry no `route` or `from`. The sentences never contain a route, thread id, path or error text.
+
+Loop detail shows these under **Route**. **Move to…** lists the routes; picking one opens the same review as every other loop change, with the lines core wrote. A refusal is shown with its reason. The page changes nothing on its own: the waiting request and the outcome appear only when the snapshot carries them.
+
+## Not in this change
 - A CLI command.
 - Moving to the first route.
 - Moving a loop whose current route is observed only.

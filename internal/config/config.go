@@ -1226,3 +1226,5 @@ func (r RefusalRules) AskAfterCount() int {
 	}
 	return *r.AskAfter
 }
+
+func ValidRouteID(id string) bool { return nameRE.MatchString(id) }

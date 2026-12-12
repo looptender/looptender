@@ -126,8 +126,9 @@ nothing to the provider and does not move to the next route.
   tools read go to the provider of the route that answers, as any agent turn
   does, with `--no-session-persistence` so the provider keeps no session;
   nothing else leaves the device. Ask's snapshot tools read Studio's snapshot
-  with identifiers withheld (so lane titles and native lane route names are
-  not sent to Ask), and its memory tools read the default (first sorted)
+  with identifiers withheld (so lane titles, native lane route names and the
+  routes of a person's move are not sent to Ask; a move shows only whether one
+  is waiting and its outcome as a fixed sentence), and its memory tools read the default (first sorted)
   project store when multiple Cortex stores are registered.
 - Ask answers a person's local Studio session only. A panel opened by a BB
   thread or a supervised loop, and Studio pages served from a directory, get

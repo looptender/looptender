@@ -155,6 +155,9 @@ type studioLoop struct {
 	Can            []string              `json:"can"`
 	RouteMode      string                `json:"routeMode,omitempty"`
 	RouteCan       []string              `json:"routeCan,omitempty"`
+	MoveTo         []studioMoveTarget    `json:"moveTo,omitempty"`
+	MoveWaiting    *studioMoveWaiting    `json:"moveWaiting,omitempty"`
+	MoveOutcome    *studioMoveOutcome    `json:"moveOutcome,omitempty"`
 	Sends          *studioSends          `json:"sends,omitempty"`
 	Limits         []studioLoopLimit     `json:"limits,omitempty"`
 	BuildFreshness *studioBuildFreshness `json:"buildFreshness,omitempty"`
@@ -539,6 +542,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 		if w := l.Waiting; w != nil && w.Reason != "" {
 			row.Reason = w.Reason
 		}
+		row.setMove(l.move, r.Identifiers)
 		if u := l.UsageBurn; u != nil {
 			row.UsageBurn = u.Words
 		}

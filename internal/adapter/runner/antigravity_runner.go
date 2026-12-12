@@ -70,6 +70,8 @@ const (
 
 var errAntigravityRecords = errors.New("antigravity: saved turn records are unavailable or inconsistent; inspect the private target directory")
 
+var afterAntigravityOutcomeRead func()
+
 var errAntigravityUnconfirmed = errors.New("antigravity: a turn was recorded without a confirmed worker, which may still be running; inspect the private target directory")
 
 type antigravityOutcome struct {
@@ -347,11 +349,14 @@ func (a *Antigravity) view() (antigravityView, error) {
 	case v.st.Phase == NeverRun || v.st.Record.StopKey != key:
 		return v, errAntigravityRecords
 	}
-	if v.hold, v.hasHold, err = v.turnDir.AntigravityACPHold(); err != nil {
-		return v, errAntigravityRecords
-	}
 	if v.out, v.hasOut, err = v.turnDir.antigravityOutcome(); err != nil {
 		return v, err
+	}
+	if afterAntigravityOutcomeRead != nil {
+		afterAntigravityOutcomeRead()
+	}
+	if v.hold, v.hasHold, err = v.turnDir.AntigravityACPHold(); err != nil {
+		return v, errAntigravityRecords
 	}
 	if v.hasHold && v.hold.Turn != v.turn {
 		return v, errAntigravityRecords

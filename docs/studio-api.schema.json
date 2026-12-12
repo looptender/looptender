@@ -565,6 +565,104 @@
           },
           "description": "Route-mode transitions the loop supports via POST api/v2/loops/<key>/prepare and confirm."
         },
+        "moveTo": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "mode"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The route's candidate id, sent as route in the move action."
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "new_thread",
+                  "in_place",
+                  "own_session"
+                ],
+                "description": "How a move there would continue the work: a new BB thread, this thread switched in place, or the route's own session briefed."
+              }
+            }
+          },
+          "description": "Routes the move review would allow now. Only with identifiers; absent for an ignored or inactive loop and whenever the review would refuse for a reason the snapshot can see."
+        },
+        "moveWaiting": {
+          "type": "object",
+          "required": [
+            "requestedAt",
+            "text"
+          ],
+          "properties": {
+            "route": {
+              "type": "string",
+              "description": "Only with identifiers."
+            },
+            "from": {
+              "type": "string",
+              "description": "The route the move was reviewed from. Only with identifiers."
+            },
+            "requestedAt": {
+              "$ref": "#/$defs/time"
+            },
+            "drop": {
+              "type": "string",
+              "enum": [
+                "expired",
+                "stopped",
+                "held",
+                "inactive"
+              ],
+              "description": "Present when the next check will not act on the request."
+            },
+            "text": {
+              "type": "string",
+              "description": "A fixed sentence with no identifiers."
+            }
+          },
+          "description": "A confirmed move the loop's next check has not taken yet."
+        },
+        "moveOutcome": {
+          "type": "object",
+          "required": [
+            "outcome",
+            "reason",
+            "text",
+            "at"
+          ],
+          "properties": {
+            "route": {
+              "type": "string",
+              "description": "Only with identifiers."
+            },
+            "outcome": {
+              "type": "string",
+              "enum": [
+                "moved",
+                "not_moved",
+                "held",
+                "failed",
+                "refused"
+              ]
+            },
+            "reason": {
+              "type": "string",
+              "description": "A fixed code: a move verdict, or moved, moved_new_thread, not_moved, held, failed, gate_changed, check_stopped or unreadable."
+            },
+            "text": {
+              "type": "string",
+              "description": "A fixed sentence chosen by the reason, with no identifiers, paths or error text."
+            },
+            "at": {
+              "$ref": "#/$defs/time"
+            }
+          },
+          "description": "What the loop's check did with the last move request, when that was within the last day."
+        },
         "accountBasis": {
           "type": "string",
           "enum": [
