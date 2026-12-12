@@ -92,6 +92,12 @@
               "maximum": 10,
               "description": "most BB threads this loop may create for handoffs to candidates with bb.new_thread; 0 or absent means 3; never more than 10, and never more than one an hour"
             },
+            "max_person_threads": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10,
+              "description": "most BB threads a person's moves from Studio may start before a person renews the count in Studio, counted apart from max_new_threads; 0 or absent means 3; never more than 10"
+            },
             "max_child_successors": {
               "type": "integer",
               "minimum": 0,

@@ -11,6 +11,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/adapter/bb"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/state"
@@ -60,18 +61,37 @@ func (t *tick) beginNewThread(in *state.NewThreadIntent) error {
 	if err != nil {
 		return err
 	}
-	saved.NewThreadIntent, saved.NewThreadsCreated, saved.LastNewThreadAt = in, saved.NewThreadsCreated+1, t.now
+	person := in.Reason == personMoveReason
+	created := saved.NewThreadsCreated
+	if !person {
+		created++
+	}
+	if person {
+		if err := control.CountPersonThread(t.loop.StateDir, 1, t.now); err != nil {
+			return fmt.Errorf("the count of threads started by a person's move could not be recorded: %w", err)
+		}
+	}
+	saved.NewThreadIntent, saved.NewThreadsCreated, saved.LastNewThreadAt = in, created, t.now
 	if err := state.Save(t.loop.StateDir, saved); err != nil {
+		if person {
+			control.CountPersonThread(t.loop.StateDir, -1, t.now)
+		}
 		return err
 	}
-	t.st.NewThreadIntent, t.st.NewThreadsCreated, t.st.LastNewThreadAt = in, saved.NewThreadsCreated, t.now
+	t.st.NewThreadIntent, t.st.NewThreadsCreated, t.st.LastNewThreadAt = in, created, t.now
 	return nil
 }
 
 func (t *tick) refundNewThread(previous time.Time) {
+	person := t.st.NewThreadIntent != nil && t.st.NewThreadIntent.Reason == personMoveReason
 	t.st.NewThreadIntent, t.st.LastNewThreadAt = nil, previous
-	if t.st.NewThreadsCreated > 0 {
+	if !person && t.st.NewThreadsCreated > 0 {
 		t.st.NewThreadsCreated--
+	}
+	if person {
+		if err := control.CountPersonThread(t.loop.StateDir, -1, t.now); err != nil {
+			t.warn("the count of threads started by a person's move could not be corrected: %v", err)
+		}
 	}
 	if saved, err := state.Load(t.loop.StateDir); err == nil {
 		saved.NewThreadIntent, saved.NewThreadsCreated, saved.LastNewThreadAt = nil, t.st.NewThreadsCreated, previous
@@ -260,19 +280,28 @@ func (t *tick) reconcileNewThread() (moved, held bool) {
 	return true, false
 }
 
-func (t *tick) newThreadGate(c config.Candidate) string {
+func (t *tick) newThreadGate(c config.Candidate, reason string) string {
 	if !isNewThread(c) {
 		return ""
 	}
 	if t.st.NewThreadIntent != nil {
 		return "new_thread_pending"
 	}
-	v := decide.NewThreadGate(t.st.NewThreadsCreated, t.loop.Limits.MaxNewThreads, t.now.Sub(t.st.LastNewThreadAt), config.MinNewThreadInterval, !t.st.LastNewThreadAt.IsZero())
-	switch v {
-	case decide.NewThreadAllowed:
-		return ""
-	case decide.NewThreadCapped:
+	since, any := t.now.Sub(t.st.LastNewThreadAt), !t.st.LastNewThreadAt.IsZero()
+	if reason == personMoveReason {
+		persons, err := control.LoadPersonThreads(t.loop.StateDir)
+		return gateText(decide.PersonNewThreadGate(since, config.MinNewThreadInterval, any, persons.Created, t.loop.Limits.PersonThreads(), err == nil))
+	}
+	v := decide.NewThreadGate(t.st.NewThreadsCreated, t.loop.Limits.MaxNewThreads, since, config.MinNewThreadInterval, any)
+	if v == decide.NewThreadCapped {
 		t.newThreadCapped = true
+	}
+	return gateText(v)
+}
+
+func gateText(v decide.NewThreadVerdict) string {
+	if v == decide.NewThreadAllowed {
+		return ""
 	}
 	return string(v)
 }

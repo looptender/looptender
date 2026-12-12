@@ -15,6 +15,7 @@ import (
 	"github.com/looptender/looptender/internal/accountuse"
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/session"
 )
@@ -47,6 +48,7 @@ func TestMain(m *testing.M) {
 	os.Setenv(registryDirEnv, filepath.Join(private, "registry"))
 	refusalFallbackDir = func() (string, error) { return filepath.Join(private, "refused-service-starts"), nil }
 	os.Setenv(session.DirEnv, filepath.Join(private, "sessions"))
+	control.MoveGrantDir = func() (string, error) { return filepath.Join(private, "move-grants"), nil }
 	os.Setenv(config.RoutesFileEnv, filepath.Join(private, config.RoutesFileName))
 	doctorAccountsCatalog = filepath.Join(private, "accounts")
 	setupAccountsDir = filepath.Join(private, "accounts")

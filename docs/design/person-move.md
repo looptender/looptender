@@ -53,7 +53,8 @@ Only a person, in a local Studio session:
 | --- | --- | --- |
 | Stop requested | `stopped` | Request dropped; stop runs as usual |
 | Paused, disabled, completed or holding for a person | `held` | Request dropped; nothing sent |
-| Request older than 30 minutes | `expired` | Request dropped |
+| No person's Studio session issued the request (no matching grant; see [who wrote the request file](#who-wrote-the-request-file)) | `not_issued` | Request dropped and reported |
+| Request older than 30 minutes, or past the expiry Studio set when it issued it | `expired` | Request dropped |
 | The loop's current route is observed only (looptender never sends on it) | `observed_only` | Request dropped |
 | Route not configured, or disabled | `unknown_route` | Request dropped |
 | Route is the current route | `already_there` | Request dropped |
@@ -62,7 +63,8 @@ Only a person, in a local Studio session:
 | This check's own decision is anything but waiting, wake or nudge (a hold for a person, an auth error, a gone conversation, an unknown error, a re-prompt, a handoff or switch-back) | `check_held` | Request dropped with that decision's reason; the decision runs as usual |
 | A person resumed after a brief that may have been delivered (`skipHandoffOnce`) | `skip_once` | Request dropped; no route is briefed on this check |
 | A conversation creation with an unknown outcome is on record | `new_thread_pending` | Request dropped; the existing hold applies |
-| Opted-in candidate and the per-loop cap is used | `new_thread_cap` | Request dropped |
+| Opted-in candidate and the count of threads started by a person's move cannot be read | `person_count_unreadable` | Request dropped; status says so until a person renews the count |
+| Opted-in candidate and the loop's own cap on threads started by a person's move is used | `new_thread_cap` | Request dropped; a person renews the count in Studio |
 | Opted-in candidate within an hour of the last creation | `new_thread_spacing` | Request dropped |
 | Network down (probed on every check where a move is waiting) | `network_down` | Request dropped |
 | The host's admission limit defers provider work | `admission` | Request dropped |
@@ -76,7 +78,7 @@ Stop and pause win because they are checked first. A move is acted on only when 
 
 Every existing handoff rule is unchanged:
 
-- **Conversation creation.** A conversation is created only for a candidate that opted in with `bb.new_thread`. It counts in the same per-loop cap (`loop.limits.max_new_threads`) and the same one-hour spacing, recorded in the same state.
+- **Conversation creation.** A conversation is created only for a candidate that opted in with `bb.new_thread`. It keeps the one-hour spacing, shared with automatic creations and recorded in the same state. Since the owner's decision of 2026-12-12 it does **not** count toward `loop.limits.max_new_threads`, which stays the cap on threads the loop starts by itself. It counts toward a per-loop cap of its own, `loop.limits.max_person_threads` (default 3, at most 10). Its creations are counted in `person-threads.json` in the state directory (`created`, `lastAt`, `renewals`, `renewedAt`), apart from `state.json`, and `status` and Studio show them. Only a person renews the count, with **Renew person moves…** in their own local Studio session (`renew_person_moves`), which sets it back to 0. A count file that cannot be read fails closed: every move that would start a thread is refused, `status` says so, and renewing replaces it. The decision uses `decide.PersonNewThreadGate`, which applies that cap, the shared spacing and the fail-closed read. Each creation also needs its own confirmed review and a grant Studio issued for it; one request waits at a time and is acted on at most once within 30 minutes.
 - **Unknown outcome.** An attempt whose outcome is unknown holds the loop for a person and is never retried, through the existing `newThreadIntent` record. The request is already gone, so nothing retries it.
 - **Candidates without the opt-in.** They move only where the existing handoff can do so without creating anything: a switch in place, or the candidate's own configured session. If the handoff cannot, nothing moves, and the result says why from the handoff's notes, for example "the thread is mid-turn" or "its probe failed".
 - **The conversation left behind.** Looptender never stops, archives, re-parents or messages it.
@@ -91,7 +93,7 @@ The move is not a pin. The routing rule still holds: work does not stop while an
 The review names the loop by its Studio title and states:
 
 - the route it moves to, and the route it leaves;
-- whether a new BB thread is started ("Starts a new BB thread: 1 of 3 this loop may start, at least an hour apart") or the same conversation continues on the new route ("Switches this thread in place" or "Briefs the route's own session");
+- whether a new BB thread is started ("Starts a new BB thread in the same BB project and environment, at least an hour after the last one", with how many of its own cap of threads started by a person's move are used) or the same conversation continues on the new route ("Switches this thread in place" or "Briefs the route's own session");
 - that the conversation it leaves is not stopped, archived or messaged;
 - that it happens on the next check, at most once, and is dropped if stop, pause or a hold comes first;
 - that switch-back rules are unchanged.
@@ -104,13 +106,13 @@ A person's move to an opted-in candidate is a handoff to a fallback candidate th
 
 ## Who wrote the request file
 
-The check reads `move-request.json` only if it is a private regular file owned by the user running the check. That is the protection the owner chose on 2026-12-12. It does not show that Studio issued the request: any process running as the same user, an agent included, could write a well-formed file.
+The check reads `move-request.json` only if it is a private regular file owned by the user running the check, and acts on it only if Studio issued it:
 
-A later step, not built, would bind the file to what Studio issued:
+- **Issued.** On confirm, a person's local Studio session (core's panel process, never an agent, BB thread, supervised session or remote device) writes a grant before the request: `panel/move-grants/<hash of the state directory>.json` in looptender's user state directory, outside every loop's state directory. The directory is `0700`, the grant `0600`. It holds the request's id, the state directory, the route, the route it was reviewed from, the time it was issued, an expiry 30 minutes later set by core, and the issuer `studio_person_local`.
+- **Claimed once.** The check takes the request, then claims the grant under the loop's control lock: every field must match and the grant must be unexpired. A matching grant is deleted when claimed, so it is used once. No grant, another loop's grant, a grant for another request, or a grant directory that is shared or owned by someone else gives `not_issued`: the request is dropped, `move-outcome.json` records `not_issued`, and the loop's report says a request no person's Studio session issued was found. An expired grant gives `expired`.
+- **Withdrawn.** If Studio's own route write fails after it issued the move, it withdraws both the request and the grant.
 
-- **How.** On confirm, the core records the issued request (its id, loop key, route, the route it was reviewed from and the time, with an HMAC over them under a key the panel process holds) in a record outside every loop's state directory, for example in the panel's own state directory. At the check, the supervisor acts only on a request whose id and fields match an unexpired entry, then marks the entry used.
-- **Cost.** A new private state file and format; a write path shared by the panel process and the supervisor, with a second lock next to the control lock; and a missing, unreadable or stale record drops every move, which needs its own report and tests.
-- **Limit.** Against an agent running as the same user, it helps only if the key or the record lives where that agent cannot reach, such as a separate user or a store that needs the person's presence, like the enrollment grants.
+What a process running as the same user can still do: it can write both a request and a matching grant, because both are files that user owns; the grant is not signed with anything that user cannot read. Such a forgery would still be bounded by the person-move cap (default 3 threads, at most 10, until a person renews it), the one-hour spacing shared with automatic creations, the hold on an unknown outcome, stop, pause and every other row above. A same-user process can also edit `person-threads.json` or the loop's configuration, as it can edit any of looptender's files; keeping a supervised agent from doing that needs a separate user or a store that needs the person's presence, like the enrollment grants, which this change does not build. What it closes is the plain case: a well-formed `move-request.json` written on its own, by an agent or a script, never starts a thread or moves the loop.
 
 ## In Studio
 
@@ -124,8 +126,22 @@ Route ids can name accounts, so they are sent only with identifiers: with identi
 
 Loop detail shows these under **Route**. **Move to…** lists the routes; picking one opens the same review as every other loop change, with the lines core wrote. A refusal is shown with its reason. The page changes nothing on its own: the waiting request and the outcome appear only when the snapshot carries them.
 
+## Moving to another provider in BB
+
+Owner, 2026-12-12, on today's provider move by a typed `Continue from @thread:…` message: "will users really type this??". The decided design is [moving a coordinator to another harness or provider](https://github.com/looptender/looptender/pull/1053); this is its first slice.
+
+For a loop whose first route is a BB thread, Studio's **Move to…** also offers another provider. Two actions on the same `prepare`/`confirm` endpoint:
+
+- `{"action": "move_to_options"}` (prepare only) lists the loop's current provider, model and effort and, for Claude Code and Codex, the models and efforts BB offers (`bb provider models <provider> --json`, a BB metadata read, no provider request). Nothing is written.
+- `{"action": "move_to", "provider", "model", "reasoning", "permissionMode"}` reviews a move to a new BB thread on that provider. The model and effort must be ones BB lists. When the loop already has an enabled `bb.new_thread` route with the same provider, model, effort and permission mode, the review uses it. Otherwise the review shows the route it would add, exactly as `fallbacks add --agent bb --new-thread` would write it, with a quota group derived from the model, scheduled probes off for a new list and automatic handoff unchanged. Confirm runs the move's own check again with the planned route under the check lock, and writes nothing if it now refuses, so a refused move never leaves a route behind. If it still allows the move, confirm issues the move (grant and request), then writes the route (the reviewed-add digest must still match); if the route write fails, it withdraws the move. Nothing is retried.
+
+The next check runs the ordinary person move. The new thread is started in the project and environment of the thread it continues (read with `bb thread show`), so it cannot land in another environment, which `transfer apply` cannot take over. Its first message is the handoff brief with `Continue from @thread:<old>.` and the ownership paragraph; nobody types anything. Ownership follows to the new thread and the old thread's lanes are re-parented to it, as for any handoff to a created thread. Refused for agents, BB threads, supervised sessions and remote devices, for a loop whose first route is not a BB thread or that follows the standard route list, for a loop that is currently on a route that is not a BB thread (the new thread would have nothing to continue; Studio does not offer the control then), and for the provider the loop is already on.
+
+Known and shown in the review, not changed by this slice: the new thread's permission mode is `accept-edits`, the default for `bb.new_thread`, not read from the source thread; and an added route is an ordinary `bb.new_thread` candidate, so if the loop already hands off on its own, a later limit may hand off to it too, within `max_new_threads`.
+
 ## Not in this change
 - A CLI command.
+- A headless destination (slice 2 of the design in #1053).
 - Moving to the first route.
 - Moving a loop whose current route is observed only.
-- Binding the request file to what Studio issued (above).
+- A grant that a process running as the same user cannot forge (above).
