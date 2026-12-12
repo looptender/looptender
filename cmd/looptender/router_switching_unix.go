@@ -87,7 +87,7 @@ func routerSwitchingSummary(ctx context.Context, routerDir, accountsDir string) 
 				out.router = studioRouterViewOf(*in.Catalog, status)
 			}
 			for _, s := range status.Subscriptions {
-				if s.Login != login.StateReadable && s.Login != "not_read" {
+				if s.Restricted != nil || (s.Login != login.StateReadable && s.Login != "not_read") {
 					out.Problems = append(out.Problems, s.Label+": "+s.Text+".")
 				}
 			}
@@ -167,6 +167,7 @@ func routerSwitchingPrepare(ctx context.Context, routerDir, accountsDir string, 
 	lines = append(lines,
 		"Points "+plan.Settings+" at the local router, so Claude Code sessions that use "+plan.ClaudeDir+", including BB's Claude threads, continue on the next subscription with room when theirs is at a limit.",
 		"Order: "+strings.Join(plan.Order, ", ")+". New sessions are covered; sessions already running are covered after they restart.",
+		routerSpreadLine,
 		"A refusal, a policy block or an account restriction never moves a session.",
 		routerPlanTermsLine,
 	)
@@ -230,7 +231,7 @@ func routerSwitchingApply(ctx context.Context, routerDir, accountsDir string, wa
 }
 
 func studioRouterViewOf(catalog accounts.File, status routerStatusOut) *studioRouterView {
-	v := &studioRouterView{rooms: map[string]string{}, model: map[string]bool{}, held: map[string]bool{}, nextState: status.NextState}
+	v := &studioRouterView{rooms: map[string]string{}, model: map[string]bool{}, held: map[string]bool{}, restricted: map[string]time.Time{}, unsaved: map[string]bool{}, nextState: status.NextState}
 	provider := map[string]string{}
 	for _, e := range catalog.Entries {
 		provider[e.ID] = e.Provider
@@ -239,6 +240,10 @@ func studioRouterViewOf(catalog accounts.File, status routerStatusOut) *studioRo
 		h := catalog.Handle(s.ID)
 		if h == "" {
 			return nil
+		}
+		if s.Restricted != nil {
+			v.restricted[h] = *s.Restricted
+			v.unsaved[h] = s.Unsaved
 		}
 		if provider[s.ID] != login.ProviderClaude {
 			continue
