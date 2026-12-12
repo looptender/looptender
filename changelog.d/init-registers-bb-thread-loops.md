@@ -1,0 +1,1 @@
+- `looptender init` for an existing BB thread registers the loop it writes (switched off), so BB's card and the second-loop guard see it before it is first started; `start` and `enable` already registered it. A failed registration is a warning naming the `registry add` command that repairs it.
