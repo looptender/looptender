@@ -274,6 +274,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		}
 		return printInitJSON(e, o, cfg, goal)
 	}
+	printInitSummary(e.stdout, o, filepath.Join(o.directory, config.FileName))
 	fmt.Fprintf(e.stdout, "Loop: %s\nTarget: %s\nProvider: %s; quota group: %s\nProject: %s\nConfiguration: %s\nState: %s\n", o.name, cfg.Loop.Agent.Describe(), cfg.Loop.Provider, cfg.Loop.Group, o.project, filepath.Join(o.directory, config.FileName), cfg.Loop.StateDir)
 	if o.displayName != "" {
 		fmt.Fprintf(e.stdout, "Display name: %s\n", o.displayName)

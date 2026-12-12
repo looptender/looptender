@@ -868,6 +868,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		return code
 	}
 	w := e.stdout
+	printStatusSummary(w, out, st)
 	fmt.Fprintf(w, "loop:      %s\n", out.Loop)
 	for _, s := range out.SharedWith {
 		fmt.Fprintf(w, "shared:    %s\n", s)
