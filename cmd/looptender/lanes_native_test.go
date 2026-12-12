@@ -183,3 +183,28 @@ func TestNativeLaneEndToEnd(t *testing.T) {
 		t.Fatalf("worktree: %v", err)
 	}
 }
+
+func TestLanesShowSaysWhyAHandoffWasNotAccepted(t *testing.T) {
+	f := newFixture(t)
+	cfg := filepath.Join(f.dir, "coordinator.yaml")
+	write(t, cfg, fmt.Sprintf("version: 1\nloop:\n  name: example-coordinator\n  state_dir: coordinator-state\n  prompt: Continue the fictional coordination task.\n  adapter: claude\n  claude: {workdir: %s}\n", f.dir), 0o600)
+	stateDir := filepath.Join(f.dir, "coordinator-state")
+	if err := os.MkdirAll(nativelane.LaneDir(stateDir, "docs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(nativelane.Dir(stateDir), "lanes.json"), `{"version":1,"enabled":true,"maxActive":1,"maxPerDay":4,"lanes":[{"id":"docs","loop":"example-coordinator","route":"primary","adapter":"claude","backend":"headless","repo":"/example/repo","base":"main","branch":"lt/docs","worktree":"/example/worktree","spawnedAt":"2030-01-02T03:04:05Z","state":"no_handoff"}]}`, 0o600)
+	write(t, nativelane.HandoffPath(stateDir, "docs"), `{"lane":"docs","status":"merged","pr":12}`, 0o600)
+	cli := func(args ...string) (int, string, string) {
+		var out, errb bytes.Buffer
+		code := run(context.Background(), args, &out, &errb)
+		return code, out.String(), errb.String()
+	}
+	code, out, errs := cli("lanes", "show", "-c", cfg, "docs")
+	if code != exitOK || !strings.Contains(out, "handoff not accepted: the handoff has fields the lane handoff schema does not define: lane, pr, status") {
+		t.Fatalf("%d %s %s", code, out, errs)
+	}
+	code, out, _ = cli("lanes", "show", "-c", cfg, "--json", "docs")
+	if code != exitOK || !strings.Contains(out, `"handoffNotAccepted":"the handoff has fields`) {
+		t.Fatalf("json: %d %s", code, out)
+	}
+}

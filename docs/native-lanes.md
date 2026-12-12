@@ -37,7 +37,11 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   or deletes anything there.
 - The session is given `LOOPTENDER_LANE_ID` and `LOOPTENDER_LANE_HANDOFF`.
   The lane writes its [handoff document](assignments.md#lane-document-coordinator-import-acknowledgement)
-  to that path, with `declaredBy` set to its lane ID.
+  to that path, with `declaredBy` set to its lane ID. Looptender appends the
+  exact schema to the brief it sends: an example object with the lane's ID, the
+  rules for each outcome, and the check
+  `looptender assignment handoff --draft --file "$LOOPTENDER_LANE_HANDOFF"`.
+  Only the schema's fields are accepted; anything else goes in `report.md`.
 - A lane may also write a free-text `report.md` beside the handoff document,
   in the same directory. Looptender never reads it to decide anything. Studio's
   Work page shows it read-only when a person asks for it
@@ -74,6 +78,11 @@ ended is recorded from structured fields only:
 | ended cleanly | valid | `settled`, with its outcome |
 | ended cleanly | missing or invalid | `no_handoff` |
 | ended with an error | any | `error`, with the error class |
+
+For a `no_handoff` lane, `lanes show` reads the handoff file again and adds
+`handoff not accepted:` (`handoffNotAccepted` with `--json`) and the reason, for example a missing file, missing required fields, fields the schema
+does not define (by name), or a `declaredBy` that is not the lane's ID. The
+reason never quotes field values.
 
 A turn ending is not completion. The coordinator is woken once for finished
 lanes it has not been told about, under the same conditions as any idle wake:
