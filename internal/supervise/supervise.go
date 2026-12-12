@@ -77,6 +77,7 @@ type Options struct {
 	CommandPrefix    string
 	RegistryDir      string
 	InboxDir         string
+	MessagesDir      string
 }
 
 type ProbeNote struct {
@@ -127,6 +128,7 @@ type Result struct {
 	ErroredChildrenPartial  bool             `json:"erroredChildrenPartial,omitempty"`
 	ChildErrorNote          bool             `json:"childErrorNote,omitempty"`
 	LanesLimited            int              `json:"lanesLimited,omitempty"`
+	LoopMessages            int              `json:"loopMessages,omitempty"`
 	ChildErrorNoticeStopped bool             `json:"childErrorNoticeStopped,omitempty"`
 	Handoff                 *HandoffNote     `json:"handoff,omitempty"`
 	OwnerMovedTo            string           `json:"ownerMovedTo,omitempty"`
@@ -2073,6 +2075,7 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 			text = prompt.HostOverloadOnly(t.decisionInput.Obs.ActiveChildren)
 			usageCarried = false
 		}
+		text, messageIDs := t.messageNoticeText(text)
 		var stepCarried bool
 		if !text.NoticeOnly {
 			text.Text, stepCarried = t.withModelStepNote(text.Text)
@@ -2116,6 +2119,7 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		}
 		t.childNoticeSent(childErrors, err)
 		t.laneNoticeSent(laneIDs, err)
+		t.messageNoticeSent(messageIDs, err)
 		t.usageWarningSent(usageCarried, err)
 		if d.HostOverloadWake && err == nil {
 			t.hostEp().OverloadToldAt = t.now

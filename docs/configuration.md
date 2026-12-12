@@ -433,6 +433,8 @@ These three optional fields are the only loop-wide bounds on repeated automatic 
 
 `loop.limits.max_new_threads` (default `3`; `0` means the default; at most `10`) is separate: it caps the BB thread creations a loop attempts for handoffs to candidates with `bb.new_thread`, and is not a bound on repeated work. Every attempt not proven refused counts, and two are never made less than one hour apart (fixed). See [hand off to a new conversation](fallbacks.md#hand-off-to-a-new-conversation).
 
+A [message from another loop](operations.md#messages-between-loops-unreleased) is never a send: it rides a wake the loop sends anyway, so it reserves nothing against `max_sends`, never renews the allowance, and is withheld with that wake when the allowance withholds it.
+
 A reached limit persists an awaiting-user hold; it does not cancel a running or queued turn. Stop, pause and the other control holds take precedence over all three. When several are reached at once the hold names the first of `deadline`, `max_sends`, `no_progress_timeout`.
 
 Optional `loop.limits.deadline` is an absolute RFC3339 timestamp including a timezone, for example:
@@ -717,7 +719,7 @@ Some files belong to you and to no single loop. They are kept in one directory u
 | Linux | `$XDG_CONFIG_HOME` or `~/.config` | `$XDG_STATE_HOME` or `~/.local/state` |
 | macOS | `~/Library/Application Support` | the same |
 | Windows | `%AppData%` | `%LOCALAPPDATA%` |
-| Holds | `registry/` (the [loop registry](local-clients.md)), `routes.yaml` (the [standard route list](routes.md)), `loops/<name>` (where [`init`](setup.md) puts a new loop) | `sessions/` ([session claims](operations.md#one-loop-per-session)), `panel/` (the [panel](dock.md)'s runtime files) |
+| Holds | `registry/` (the [loop registry](local-clients.md)), `routes.yaml` (the [standard route list](routes.md)), `loops/<name>` (where [`init`](setup.md) puts a new loop) | `sessions/` ([session claims](operations.md#one-loop-per-session)), `panel/` (the [panel](dock.md)'s runtime files), `messages/` ([messages between loops](operations.md#messages-between-loops-unreleased): the allowed pairs and each loop's mailbox) |
 
 **What the directory is called.** On a computer that has never run the tool it is `looptender`: `~/.config/looptender` and `~/.local/state/looptender` on Linux. On a computer where the tool already keeps files of this kind in a directory named `keepgoing`, its earlier name, the name `keepgoing` is kept for both places, and nothing is moved or copied. An existing setup keeps every file where it is, and a release from before the rename still finds them.
 
