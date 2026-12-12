@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `doctor` warns when a headless Claude Code or Codex route would inherit a variable that bills turns somewhere other than the signed-in subscription: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY` or `ANTHROPIC_BASE_URL` for Claude Code, `CODEX_API_KEY` for Codex. One `agent.<target>.environment.<name>` warning per route and variable, read from the route's `env` or the environment doctor runs in, which may differ from the daemon's. Only the name is shown, never the value. Warning only: nothing is removed, no route changes and no loop is held. See [billing variables](docs/diagnostics.md#billing-variables-a-headless-turn-would-inherit).
+
 ## 0.4.0 (2026-12-01)
 
 - Saved quota no longer shows floating-point tails: remaining is 100 minus used without the binary rounding error (95.4% used is 4.6% remaining, not 4.599999999999994%), and the quota row text that `accounts usage`, the panel and the menu read says percentages with at most one decimal, never rounding a non-zero amount to 0% or anything short of full to 100% ("<0.1%", "99.9%").
