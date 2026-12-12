@@ -28,12 +28,14 @@ type request struct {
 	Ask      *front.Ask     `json:"ask,omitempty"`
 	Outcome  *front.Outcome `json:"outcome,omitempty"`
 	Retry    *string        `json:"retry,omitempty"`
+	Lift     *string        `json:"lift,omitempty"`
 }
 
 type reply struct {
 	Decision *front.Decision `json:"decision,omitempty"`
 	Status   *Status         `json:"status,omitempty"`
 	Cleared  *int            `json:"cleared,omitempty"`
+	Lifted   *bool           `json:"lifted,omitempty"`
 	Refused  string          `json:"refused,omitempty"`
 }
 
@@ -57,6 +59,7 @@ type SubscriptionStatus struct {
 	Room       string    `json:"room,omitempty"`
 	Model      bool      `json:"modelDependent,omitempty"`
 	Held       bool      `json:"loginHeld,omitempty"`
+	Restricted time.Time `json:"restrictedAt,omitzero"`
 }
 
 type Window struct {
@@ -91,6 +94,10 @@ type StatusHandler interface {
 
 type RetryHandler interface {
 	RetryLogin(subscription string) int
+}
+
+type LiftHandler interface {
+	LiftRestriction(subscription string) (bool, error)
 }
 
 type Handler interface {
@@ -253,6 +260,18 @@ func (s *Server) answer(c *net.UnixConn, h Handler) {
 		}
 		n := rh.RetryLogin(*rq.Retry)
 		out.Cleared = &n
+	case rq.Op == "lift" && rq.Lift != nil && *rq.Lift != "":
+		lh, ok := h.(LiftHandler)
+		if !ok {
+			out.Refused = "request"
+			break
+		}
+		lifted, err := lh.LiftRestriction(*rq.Lift)
+		if err != nil {
+			out.Refused = "unsaved"
+			break
+		}
+		out.Lifted = &lifted
 	case rq.Op == "status":
 		sh, ok := h.(StatusHandler)
 		if !ok {
@@ -376,6 +395,17 @@ func (c *Client) Status(ctx context.Context) (Status, error) {
 		return Status{}, errors.New("the router gave no status")
 	}
 	return *out.Status, nil
+}
+
+func (c *Client) LiftRestriction(ctx context.Context, subscription string) (bool, error) {
+	out, err := c.exchange(ctx, request{Op: "lift", Lift: &subscription})
+	if err != nil {
+		return false, err
+	}
+	if out.Lifted == nil {
+		return false, errors.New("the router did not lift the restriction")
+	}
+	return *out.Lifted, nil
 }
 
 func (c *Client) RetryLogin(ctx context.Context, subscription string) (int, error) {

@@ -207,6 +207,7 @@ type studioAccount struct {
 	CanReauth         bool                 `json:"canReauth"`
 	Updates           studioAccountUpdates `json:"updates"`
 	Stale             bool                 `json:"stale,omitempty"`
+	RestrictedAt      *time.Time           `json:"restrictedAt,omitempty"`
 	Windows           []studioWindow       `json:"windows"`
 }
 
@@ -221,12 +222,13 @@ type studioSwitching struct {
 }
 
 type studioRouterView struct {
-	order     []string
-	rooms     map[string]string
-	model     map[string]bool
-	held      map[string]bool
-	next      string
-	nextState string
+	order      []string
+	rooms      map[string]string
+	model      map[string]bool
+	held       map[string]bool
+	restricted map[string]time.Time
+	next       string
+	nextState  string
 }
 
 type studioAccounts struct {

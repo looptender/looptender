@@ -23,14 +23,15 @@ type Logins interface {
 }
 
 type Config struct {
-	Order    []string
-	Home     map[string]string
-	HomeFor  func(client string) (string, bool)
-	Provider func(subscription string) string
-	Settings route.Settings
-	Logins   Logins
-	Now      func() time.Time
-	Reuse    time.Duration
+	Order      []string
+	Home       map[string]string
+	HomeFor    func(client string) (string, bool)
+	Provider   func(subscription string) string
+	Settings   route.Settings
+	Logins     Logins
+	Now        func() time.Time
+	Reuse      time.Duration
+	Restricted map[string]time.Time
 }
 
 type Counts struct {
@@ -49,6 +50,7 @@ type Router struct {
 	served  map[string]time.Time
 	routed  map[string]Served
 	refused map[string]Refusal
+	banned  map[string]time.Time
 }
 
 type Served struct {
@@ -63,11 +65,12 @@ type Refusal struct {
 }
 
 type Standing struct {
-	ID      string
-	Off     string
-	Until   time.Time
-	Served  Served
-	Refused *Refusal
+	ID         string
+	Off        string
+	Until      time.Time
+	Served     Served
+	Refused    *Refusal
+	Restricted time.Time
 }
 
 type Reading struct {
@@ -86,11 +89,61 @@ func New(cfg Config) *Router {
 	if cfg.Reuse <= 0 {
 		cfg.Reuse = time.Minute
 	}
-	r := &Router{cfg: cfg, pending: map[string]route.Reason{}, st: route.State{Pins: map[string]route.Pin{}}, served: map[string]time.Time{}, routed: map[string]Served{}, refused: map[string]Refusal{}}
+	r := &Router{cfg: cfg, pending: map[string]route.Reason{}, st: route.State{Pins: map[string]route.Pin{}}, served: map[string]time.Time{}, routed: map[string]Served{}, refused: map[string]Refusal{}, banned: map[string]time.Time{}}
+	for id, at := range cfg.Restricted {
+		if id != "" && !at.IsZero() {
+			r.banned[id] = at
+		}
+	}
 	for _, id := range cfg.Order {
-		r.st.Order = append(r.st.Order, route.Subscription{ID: id})
+		r.st.Order = append(r.st.Order, r.fresh(id))
 	}
 	return r
+}
+
+func (r *Router) fresh(id string) route.Subscription {
+	s := route.Subscription{ID: id}
+	if _, ok := r.banned[id]; ok {
+		s.NeedsPerson = route.NeedsRestricted
+	}
+	return s
+}
+
+func (r *Router) Restrictions() map[string]time.Time {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make(map[string]time.Time, len(r.banned))
+	for id, at := range r.banned {
+		out[id] = at
+	}
+	return out
+}
+
+func (r *Router) Restrict(subscription string, at time.Time) {
+	if subscription == "" || at.IsZero() {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.restrict(subscription, at)
+}
+
+func (r *Router) restrict(subscription string, at time.Time) {
+	if was, ok := r.banned[subscription]; !ok || at.Before(was) {
+		r.banned[subscription] = at
+	}
+	route.Observe(&r.st, r.cfg.Settings, subscription, route.Observation{Kind: route.Restricted, At: at})
+}
+
+func (r *Router) Lift(subscription string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.banned[subscription]; !ok {
+		return false
+	}
+	delete(r.banned, subscription)
+	route.Observe(&r.st, r.cfg.Settings, subscription, route.Observation{Kind: route.Lifted, At: r.cfg.Now()})
+	return true
 }
 
 func (r *Router) Counts() Counts {
@@ -115,7 +168,7 @@ func (r *Router) SetOrder(ids []string) {
 		keep[id] = true
 		s, ok := have[id]
 		if !ok {
-			s = route.Subscription{ID: id}
+			s = r.fresh(id)
 		}
 		order = append(order, s)
 	}
@@ -153,6 +206,7 @@ func (r *Router) Standings() []Standing {
 		if f, ok := r.refused[s.ID]; ok {
 			st.Refused = &f
 		}
+		st.Restricted = r.banned[s.ID]
 		out = append(out, st)
 	}
 	return out
@@ -392,7 +446,7 @@ func (r *Router) Report(o front.Outcome) {
 	case o.Status == 401 && o.Subscription != "":
 		route.Observe(&r.st, set, sub, route.Observation{Kind: route.Unauthorized, At: now})
 	case o.Status == 403 && o.ErrorType != "":
-		route.Observe(&r.st, set, sub, route.Observation{Kind: route.Restricted, At: now})
+		r.restrict(sub, now)
 	case o.Status >= 200 && o.Status < 300 && o.Event == "":
 		why, ok := r.pending[key]
 		if !ok {

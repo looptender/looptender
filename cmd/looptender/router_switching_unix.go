@@ -87,7 +87,7 @@ func routerSwitchingSummary(ctx context.Context, routerDir, accountsDir string) 
 				out.router = studioRouterViewOf(*in.Catalog, status)
 			}
 			for _, s := range status.Subscriptions {
-				if s.Login != login.StateReadable && s.Login != "not_read" {
+				if s.Restricted != nil || (s.Login != login.StateReadable && s.Login != "not_read") {
 					out.Problems = append(out.Problems, s.Label+": "+s.Text+".")
 				}
 			}
@@ -230,7 +230,7 @@ func routerSwitchingApply(ctx context.Context, routerDir, accountsDir string, wa
 }
 
 func studioRouterViewOf(catalog accounts.File, status routerStatusOut) *studioRouterView {
-	v := &studioRouterView{rooms: map[string]string{}, model: map[string]bool{}, held: map[string]bool{}, nextState: status.NextState}
+	v := &studioRouterView{rooms: map[string]string{}, model: map[string]bool{}, held: map[string]bool{}, restricted: map[string]time.Time{}, nextState: status.NextState}
 	provider := map[string]string{}
 	for _, e := range catalog.Entries {
 		provider[e.ID] = e.Provider
@@ -239,6 +239,9 @@ func studioRouterViewOf(catalog accounts.File, status routerStatusOut) *studioRo
 		h := catalog.Handle(s.ID)
 		if h == "" {
 			return nil
+		}
+		if s.Restricted != nil {
+			v.restricted[h] = *s.Restricted
 		}
 		if provider[s.ID] != login.ProviderClaude {
 			continue

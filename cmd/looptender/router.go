@@ -31,8 +31,9 @@ const (
 )
 
 type routerStateFile struct {
-	Enabled  bool     `json:"enabled"`
-	Accounts []string `json:"accounts"`
+	Enabled    bool                 `json:"enabled"`
+	Accounts   []string             `json:"accounts"`
+	Restricted map[string]time.Time `json:"restricted,omitempty"`
 }
 
 type pointerEntry struct {
@@ -107,8 +108,9 @@ func routerRetryCommand(e env, args []string) int {
 	fs.SetOutput(e.stderr)
 	dirFlag := fs.String("dir", "", "the router's private directory")
 	account := fs.String("account", "", "label or id of the subscription whose login to read again (default: all)")
-	if fs.Parse(args) != nil || fs.NArg() != 0 {
-		e.errf("usage: router retry [--account LABEL] [--dir DIR]")
+	lift := fs.Bool("lift-restriction", false, "lift the provider restriction recorded for --account, after you have checked the account with the provider")
+	if fs.Parse(args) != nil || fs.NArg() != 0 || (*lift && *account == "") {
+		e.errf("usage: router retry [--account LABEL [--lift-restriction]] [--dir DIR]")
 		return exitUsage
 	}
 	if supervisedCaller() {
@@ -139,6 +141,19 @@ func routerRetryCommand(e env, args []string) int {
 			e.errf("router: no subscription named %q is in the router's order", *account)
 			return exitFailed
 		}
+	}
+	if *lift {
+		lifted, err := c.LiftRestriction(ctx, id)
+		if err != nil {
+			e.errf("router: the restriction could not be lifted; it stays recorded and the subscription stays out of use")
+			return exitFailed
+		}
+		if !lifted {
+			fmt.Fprintf(e.stdout, "router: %s has no restriction recorded; nothing was changed\n", *account)
+			return exitOK
+		}
+		fmt.Fprintf(e.stdout, "router: the restriction on %s is lifted; it is offered again when next needed\n", *account)
+		return exitOK
 	}
 	n, err := c.RetryLogin(ctx, id)
 	if err != nil {

@@ -749,7 +749,14 @@ those two rows. Both come from structured state only:
     from its own readings, holds and balancing, among Claude Code subscriptions only
     (`router status --json` reports it as `next`, with each subscription's `room`).
     Accounts it passes over are named: used up, paused (held after a limit, turned off,
-    or waiting for a person), nearly full, or "login held". The
+    or waiting for a person), nearly full, or "login held". A subscription the provider
+    restricted (a 403 with the provider's structured error) is never next: the router
+    keeps the restriction across restarts and Studio's Accounts data shows it on the
+    account as `restrictedAt`, the time it was first seen, with a line under subscription
+    switching. Only a person lifts it, from an ordinary terminal, with `looptender router
+    retry --account <label> --lift-restriction`; a BB thread or supervised session is
+    refused, and no successful request, usage reset or new login lifts it
+    ([router design](design/router.md#claude-code-on-macos-as-built)). The
     router's own login state counts too, as when it places work: a subscription whose
     login it holds (unreadable, denied, expired, waiting for a person) is passed over
     and named "login held" whatever its room reads (`loginHeld` in `router status
