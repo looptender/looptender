@@ -190,27 +190,29 @@ type studioWindow struct {
 }
 
 type studioAccount struct {
-	ID                 string               `json:"id,omitempty"`
-	Label              string               `json:"label"`
-	Provider           string               `json:"provider"`
-	ProviderName       string               `json:"providerName"`
-	State              string               `json:"state"`
-	Text               string               `json:"text,omitempty"`
-	Freshness          string               `json:"freshness,omitempty"`
-	ObservedAt         *time.Time           `json:"observedAt,omitempty"`
-	FailedRefreshAt    *time.Time           `json:"failedRefreshAt,omitempty"`
-	FailedRefreshText  string               `json:"failedRefreshText,omitempty"`
-	Loops              []string             `json:"loops"`
-	Use                string               `json:"use,omitempty"`
-	Warning            string               `json:"warning,omitempty"`
-	ReservePercent     int                  `json:"reservePercent,omitempty"`
-	CanReauth          bool                 `json:"canReauth"`
-	DefaultLogin       bool                 `json:"defaultLogin,omitempty"`
-	Updates            studioAccountUpdates `json:"updates"`
-	Stale              bool                 `json:"stale,omitempty"`
-	RestrictedAt       *time.Time           `json:"restrictedAt,omitempty"`
-	RestrictionUnsaved bool                 `json:"restrictionUnsaved,omitempty"`
-	Windows            []studioWindow       `json:"windows"`
+	ID                  string               `json:"id,omitempty"`
+	Label               string               `json:"label"`
+	Provider            string               `json:"provider"`
+	ProviderName        string               `json:"providerName"`
+	State               string               `json:"state"`
+	Text                string               `json:"text,omitempty"`
+	Freshness           string               `json:"freshness,omitempty"`
+	ObservedAt          *time.Time           `json:"observedAt,omitempty"`
+	FailedRefreshAt     *time.Time           `json:"failedRefreshAt,omitempty"`
+	FailedRefreshText   string               `json:"failedRefreshText,omitempty"`
+	Loops               []string             `json:"loops"`
+	Use                 string               `json:"use,omitempty"`
+	Warning             string               `json:"warning,omitempty"`
+	ReservePercent      int                  `json:"reservePercent,omitempty"`
+	CanReauth           bool                 `json:"canReauth"`
+	DefaultLogin        bool                 `json:"defaultLogin,omitempty"`
+	Updates             studioAccountUpdates `json:"updates"`
+	Stale               bool                 `json:"stale,omitempty"`
+	RestrictedAt        *time.Time           `json:"restrictedAt,omitempty"`
+	RestrictionUnsaved  bool                 `json:"restrictionUnsaved,omitempty"`
+	DefaultLoginHeldAt  *time.Time           `json:"defaultLoginHeldAt,omitempty"`
+	DefaultLoginUnsaved bool                 `json:"defaultLoginHeldUnsaved,omitempty"`
+	Windows             []studioWindow       `json:"windows"`
 }
 
 type studioSwitching struct {
@@ -230,6 +232,8 @@ type studioRouterView struct {
 	held       map[string]bool
 	restricted map[string]time.Time
 	unsaved    map[string]bool
+	stateHeld  map[string]time.Time
+	stateSafe  map[string]bool
 	next       string
 	nextState  string
 }

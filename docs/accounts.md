@@ -223,15 +223,20 @@ where being wrong is harmless:
 - Studio shows the marked account with a visible "default login · not checked"
   chip, with Change and Clear, each a person-only reviewed step.
 
-Nothing detects when the mark goes stale. The default login's files change on
-every token refresh, so a new sign-in cannot be told from a refresh without
-reading login content, which keepgoing does not do.
+Drift cannot be proven without reading login metadata. The default login's
+files change on every token refresh, so a new sign-in cannot be told from a
+refresh by modification time or size, and Looptender does not read login
+content. A hint when the default login's readings and the marked account's
+disagree is a possible follow-up
+([#1079](https://github.com/looptender/looptender/issues/1079)).
 
 The mark promotes `accounts.json` to schema 4 while it is set. Clearing it
 writes the lowest schema the remaining catalog needs: 1, or 2 with plan
 evidence, or 3 with a Grok Build home. v0.4.0 reads schemas 1 and 2 and
 refuses 3 and 4 as a whole, so after clearing, v0.4.0 can read the catalog
-again unless a Grok Build home keeps it at schema 3. Before installing an older
+again unless a Grok Build home keeps it at schema 3. Leaving schema 4 is the
+one time a catalog can drop below 3: a Grok Build home added and removed while
+the mark was set no longer counts, so clearing writes 1 or 2. Before installing an older
 build, clear the mark from Studio or with `looptender accounts default-login
 --clear` (person only, refused in a BB thread or supervised session), and
 answer the step again after upgrading. Clearing while switching is on leaves

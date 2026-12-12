@@ -20,6 +20,7 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/router/channel"
+	"github.com/looptender/looptender/internal/router/core"
 	"github.com/looptender/looptender/internal/router/pointer"
 	"github.com/looptender/looptender/internal/userdir"
 )
@@ -108,7 +109,7 @@ func routerRetryCommand(e env, args []string) int {
 	fs := flag.NewFlagSet("router retry", flag.ContinueOnError)
 	fs.SetOutput(e.stderr)
 	dirFlag := fs.String("dir", "", "the router's private directory")
-	account := fs.String("account", "", "label or id of the subscription whose login to read again (default: all)")
+	account := fs.String("account", "", "label or id of the subscription whose login to read again (default: all), or default-login for the default login's refusal hold")
 	lift := fs.Bool("lift-restriction", false, "lift the provider restriction recorded for --account, after you have checked the account with the provider")
 	if fs.Parse(args) != nil || fs.NArg() != 0 || (*lift && *account == "") {
 		e.errf("usage: router retry [--account LABEL [--lift-restriction]] [--dir DIR]")
@@ -127,7 +128,9 @@ func routerRetryCommand(e env, args []string) int {
 	defer cancel()
 	c := channel.NewClient(dir)
 	id := ""
-	if *account != "" {
+	if *account == core.DefaultLoginKey {
+		id = core.DefaultLoginKey
+	} else if *account != "" {
 		st, err := c.Status(ctx)
 		if err != nil {
 			e.errf("router: the router is not answering, so there is nothing held to retry")

@@ -91,7 +91,7 @@ func routerSwitchingSummary(ctx context.Context, routerDir, accountsDir string) 
 					out.Problems = append(out.Problems, s.Label+": "+s.Text+".")
 				}
 				if s.DefaultLogin != nil && s.DefaultLogin.Held != nil {
-					out.Problems = append(out.Problems, "Default login (stated as "+s.Label+", not checked): refused by the provider, so its sessions stay on their own login and are never moved.")
+					out.Problems = append(out.Problems, "Default login (stated as "+s.Label+", not checked): refused by the provider, so its sessions stay on their own login and are never moved until a person lifts it with `looptender router retry --account default-login --lift-restriction`.")
 				}
 			}
 		} else {
@@ -234,7 +234,7 @@ func routerSwitchingApply(ctx context.Context, routerDir, accountsDir string, wa
 }
 
 func studioRouterViewOf(catalog accounts.File, status routerStatusOut) *studioRouterView {
-	v := &studioRouterView{rooms: map[string]string{}, model: map[string]bool{}, held: map[string]bool{}, restricted: map[string]time.Time{}, unsaved: map[string]bool{}, nextState: status.NextState}
+	v := &studioRouterView{rooms: map[string]string{}, model: map[string]bool{}, held: map[string]bool{}, restricted: map[string]time.Time{}, unsaved: map[string]bool{}, stateHeld: map[string]time.Time{}, stateSafe: map[string]bool{}, nextState: status.NextState}
 	provider := map[string]string{}
 	for _, e := range catalog.Entries {
 		provider[e.ID] = e.Provider
@@ -247,6 +247,10 @@ func studioRouterViewOf(catalog accounts.File, status routerStatusOut) *studioRo
 		if s.Restricted != nil {
 			v.restricted[h] = *s.Restricted
 			v.unsaved[h] = s.Unsaved
+		}
+		if s.DefaultLogin != nil && s.DefaultLogin.Held != nil {
+			v.stateHeld[h] = s.DefaultLogin.Held.At
+			v.stateSafe[h] = !s.DefaultLogin.HeldUnsaved
 		}
 		if provider[s.ID] != login.ProviderClaude {
 			continue

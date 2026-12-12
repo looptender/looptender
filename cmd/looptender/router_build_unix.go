@@ -224,6 +224,7 @@ func (h *routerHandler) Status() channel.Status {
 		}
 		if e.DefaultLogin {
 			sub.DefaultLogin = routerDefaultLoginStatus(h.Router.DefaultLogin())
+			sub.DefaultLogin.HeldUnsaved = sub.DefaultLogin.Held != nil && h.restrictionUnsaved(core.DefaultLoginKey)
 		}
 		if r, ok := readings[id]; ok {
 			sub.ReadAt, sub.ServedAt = r.ReadAt, r.ServedAt
@@ -595,7 +596,14 @@ func routerDefaultLoginText(d channel.DefaultLoginStatus) string {
 	}
 	switch {
 	case d.Held != nil:
-		text += fmt.Sprintf("; the provider refused the default login (%d %s), so its sessions stay on their own login and are never moved. Kept in memory only, until the router restarts", d.Held.Status, d.Held.ErrorType)
+		text += "; the provider refused the default login"
+		if d.Held.ErrorType != "" {
+			text += fmt.Sprintf(" (%d %s)", d.Held.Status, d.Held.ErrorType)
+		}
+		text += " " + d.Held.At.Local().Format("Jan 2 15:04") + ", so its sessions stay on their own login and are never moved until a person lifts it with `looptender router retry --account default-login --lift-restriction`"
+		if d.HeldUnsaved {
+			text += ". Not saved yet: a restart would forget it"
+		}
 	case d.LimitedUntil.After(time.Now()):
 		text += "; the default login is at its own limit until " + d.LimitedUntil.Local().Format("15:04") + ", so its sessions go to another subscription, never this one"
 	}

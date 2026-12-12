@@ -780,3 +780,50 @@ func TestAWrongMarkNeverSendsTheDefaultLoginToTheMarkedAccount(t *testing.T) {
 		}
 	}
 }
+
+func TestTheDefaultLoginsRefusalHoldOutlivesARestartAndOnlyALiftEndsIt(t *testing.T) {
+	now := t0
+	l := &logins{fail: map[string]bool{}, now: &now}
+	cfg := core.Config{
+		Order:  []string{"main", "spare"},
+		Home:   map[string]string{"client-default": "main", "client-main": "main"},
+		Stated: func(client string) bool { return client == "client-default" },
+		Logins: l,
+		Now:    func() time.Time { return now },
+	}
+	r := core.New(cfg)
+	r.Report(front.Outcome{Client: "client-default", Conversation: "c1", Status: 403, ErrorType: "account_restricted"})
+	saved := r.Restrictions()
+	if _, ok := saved[core.DefaultLoginKey]; !ok || len(saved) != 1 {
+		t.Fatalf("the hold was not kept for saving apart from the marked account: %+v", saved)
+	}
+
+	now = now.Add(time.Hour)
+	cfg.Restricted = saved
+	restarted := core.New(cfg)
+	if restarted.DefaultLogin().Held == nil {
+		t.Fatal("the hold did not survive the restart")
+	}
+	restarted.Report(front.Outcome{Client: "client-default", Conversation: "c1", Status: 429, Limit: true, RetryAfter: "600"})
+	if d := decide(t, restarted, front.Ask{Client: "client-default", Conversation: "c1", Retry: true, ExcludeOwn: true}); !d.Own {
+		t.Fatalf("after a restart the held default login's own-limit retry moved: %+v", d)
+	}
+	if d := decide(t, restarted, front.Ask{Client: "client-main", Conversation: "m1", Retry: true, ExcludeOwn: true}); d.Own || d.Subscription != "spare" {
+		t.Fatalf("the hold restricted the marked account's own sessions: %+v", d)
+	}
+	for _, s := range restarted.Standings() {
+		if s.ID == "main" && (s.Off != "" || !s.Restricted.IsZero()) {
+			t.Fatalf("the marked account was charged: %+v", s)
+		}
+	}
+
+	if !restarted.Lift(core.DefaultLoginKey) {
+		t.Fatal("the hold could not be lifted")
+	}
+	if restarted.DefaultLogin().Held != nil || len(restarted.Restrictions()) != 0 {
+		t.Fatalf("after the lift: %+v %+v", restarted.DefaultLogin(), restarted.Restrictions())
+	}
+	if d := decide(t, restarted, front.Ask{Client: "client-default", Conversation: "c2", Retry: true, ExcludeOwn: true}); d.Own || d.Subscription != "spare" {
+		t.Fatalf("after the lift the default login's own-limit retry: %+v", d)
+	}
+}

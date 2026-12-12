@@ -55,6 +55,8 @@ type Router struct {
 	stated  DefaultLogin
 }
 
+const DefaultLoginKey = "default-login"
+
 type DefaultLogin struct {
 	Windows      []route.Window
 	ReadAt       time.Time
@@ -104,6 +106,9 @@ func New(cfg Config) *Router {
 			r.banned[id] = at
 		}
 	}
+	if at, ok := r.banned[DefaultLoginKey]; ok {
+		r.stated.Held = &Refusal{Status: 403, At: at}
+	}
 	for _, id := range cfg.Order {
 		r.st.Order = append(r.st.Order, r.fresh(id))
 	}
@@ -141,6 +146,9 @@ func (r *Router) restrict(subscription string, at time.Time) {
 	if was, ok := r.banned[subscription]; !ok || at.Before(was) {
 		r.banned[subscription] = at
 	}
+	if subscription == DefaultLoginKey && r.stated.Held == nil {
+		r.stated.Held = &Refusal{Status: 403, At: at}
+	}
 	route.Observe(&r.st, r.cfg.Settings, subscription, route.Observation{Kind: route.Restricted, At: at})
 }
 
@@ -151,6 +159,9 @@ func (r *Router) Lift(subscription string) bool {
 		return false
 	}
 	delete(r.banned, subscription)
+	if subscription == DefaultLoginKey {
+		r.stated.Held = nil
+	}
 	route.Observe(&r.st, r.cfg.Settings, subscription, route.Observation{Kind: route.Lifted, At: r.cfg.Now()})
 	return true
 }
@@ -514,6 +525,9 @@ func (r *Router) reportStated(o front.Outcome, now time.Time) {
 		}
 	case o.Status == 403 && o.ErrorType != "":
 		r.stated.Held = &Refusal{Status: o.Status, ErrorType: o.ErrorType, At: now}
+		if _, ok := r.banned[DefaultLoginKey]; !ok {
+			r.banned[DefaultLoginKey] = now
+		}
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/router/channel"
+	"github.com/looptender/looptender/internal/router/core"
 	"github.com/looptender/looptender/internal/router/front"
 	"github.com/looptender/looptender/internal/router/login"
 )
@@ -224,5 +225,83 @@ func TestRouterRestrictionThatCannotBeSavedIsShownAndSavedLater(t *testing.T) {
 	}
 	if s := restrictionOf(t, buildRouterHandler(dir, &cat, set, t.TempDir()), "acct-spare"); s.Off != "restricted" {
 		t.Fatalf("after a restart the late-saved restriction shows %+v", s)
+	}
+}
+
+func TestTheDefaultLoginsRefusalHoldOutlivesARouterRestartUntilAPersonLiftsIt(t *testing.T) {
+	t.Setenv("BB_THREAD_ID", "")
+	t.Setenv(control.SupervisedLoopVar, "")
+	dir := shortRouterTestDir(t, "rd-")
+	home := t.TempDir()
+	cat := restrictionCatalog(t)
+	cat.Entries[0].DefaultLogin = true
+	set := []string{"acct-main", "acct-spare"}
+	if err := writePrivateJSON(filepath.Join(dir, routerStateFileName), routerStateFile{Enabled: true, Accounts: set}); err != nil {
+		t.Fatal(err)
+	}
+	ps := pointerStateFile{Entries: map[string]pointerEntry{"default": {ClientID: "client-default", Path: filepath.Join(home, ".claude", "settings.json")}}}
+	if err := writePrivateJSON(filepath.Join(dir, pointerStateFileName), ps); err != nil {
+		t.Fatal(err)
+	}
+
+	first := buildRouterHandler(dir, &cat, set, home)
+	if !first.statedFor("client-default") {
+		t.Fatal("the default-folder session is not taken as the stated default login")
+	}
+	first.Report(front.Outcome{Client: "client-default", Conversation: "c1", Status: 403, ErrorType: "account_restricted"})
+	st, err := readRouterState(dir)
+	seen, ok := st.Restricted[core.DefaultLoginKey]
+	if err != nil || !ok || seen.IsZero() || len(st.Restricted) != 1 {
+		t.Fatalf("the default login's hold was not kept in router.json apart from the marked account: %+v %v", st.Restricted, err)
+	}
+
+	restarted := buildRouterHandler(dir, &cat, set, home)
+	main := restrictionOf(t, restarted, "acct-main")
+	if main.Off != "" || !main.Restricted.IsZero() || main.DefaultLogin == nil || main.DefaultLogin.Held == nil || main.DefaultLogin.HeldUnsaved {
+		t.Fatalf("after a restart the marked account shows %+v", main)
+	}
+	restarted.Report(front.Outcome{Client: "client-default", Conversation: "c1", Status: 429, Limit: true, RetryAfter: "600"})
+	if d, _ := restarted.Decide(context.Background(), front.Ask{Client: "client-default", Conversation: "c1", Retry: true, ExcludeOwn: true}); !d.Own {
+		t.Fatalf("after a restart the held default login's own-limit retry moved: %+v", d)
+	}
+	out := routerSubscriptionsOut(restarted.Status().Subscriptions)
+	if !strings.Contains(out[0].Text, "refused the default login") || !strings.Contains(out[0].Text, "--account default-login --lift-restriction") {
+		t.Fatalf("router status shows %+v", out[0].Text)
+	}
+
+	serveRouterHandler(t, dir, restarted)
+	t.Setenv("BB_THREAD_ID", "thr_example")
+	if code, _, _ := runRouterCLI(t, "retry", "--dir", dir, "--account", core.DefaultLoginKey, "--lift-restriction"); code == exitOK {
+		t.Fatal("an agent lifted the default login's hold")
+	}
+	t.Setenv("BB_THREAD_ID", "")
+	code, stdout, stderr := runRouterCLI(t, "retry", "--dir", dir, "--account", core.DefaultLoginKey, "--lift-restriction")
+	if code != exitOK || !strings.Contains(stdout, "is lifted") {
+		t.Fatalf("a person's lift: %d %q %q", code, stdout, stderr)
+	}
+	if st, _ := readRouterState(dir); st.Restricted != nil {
+		t.Fatalf("after the lift router.json is %+v", st)
+	}
+	if s := restrictionOf(t, buildRouterHandler(dir, &cat, set, home), "acct-main"); s.DefaultLogin != nil && s.DefaultLogin.Held != nil {
+		t.Fatalf("a lifted hold came back after a restart: %+v", s.DefaultLogin)
+	}
+}
+
+func TestStudioAccountsShowTheDefaultLoginsRefusalHold(t *testing.T) {
+	seen := time.Date(2030, 1, 7, 9, 30, 0, 0, time.UTC)
+	cat := restrictionCatalog(t)
+	status := routerStatusOut{Subscriptions: routerSubscriptionsOut([]channel.SubscriptionStatus{
+		{ID: "acct-main", Label: "main", Login: login.StateReadable, DefaultLogin: &channel.DefaultLoginStatus{Stated: true, Held: &channel.Refusal{Status: 403, ErrorType: "account_restricted", At: seen}, HeldUnsaved: true}},
+		{ID: "acct-spare", Label: "spare", Login: login.StateReadable},
+	})}
+	v := studioRouterViewOf(cat, status)
+	if v == nil {
+		t.Fatal("no router view")
+	}
+	main := cat.Handle("acct-main")
+	out := studioAccounts{Items: []studioAccount{{ID: main, Provider: "claude-code", DefaultLogin: true}, {ID: cat.Handle("acct-spare"), Provider: "claude-code"}}}
+	studioPlaceAccounts(&out, nil, studioLoopsRead{}, &studioSwitching{On: true, router: v}, seen.Add(time.Hour))
+	if out.Items[0].DefaultLoginHeldAt == nil || !out.Items[0].DefaultLoginHeldAt.Equal(seen) || !out.Items[0].DefaultLoginUnsaved || out.Items[0].RestrictedAt != nil || out.Items[1].DefaultLoginHeldAt != nil {
+		t.Fatalf("Studio accounts: %+v", out.Items)
 	}
 }
