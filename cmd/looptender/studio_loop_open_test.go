@@ -14,6 +14,8 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
+const openExampleSession = "00000000-0000-4000-8000-0000000000aa"
+
 func studioOpenFixture(t *testing.T, person bool) (studioWorld, string, string, string) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
