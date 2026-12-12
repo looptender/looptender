@@ -400,6 +400,15 @@ in parallel. Move the pair to the slice once it is installed.
 
 ## Questions for the owner
 
+Decided on 2026-12-12 by the Looptender coordinator, answering the owner's
+"are we gonna add the supervisor ot supervisor thing now?" on his earlier "if
+we have to add supervisor to supverisor first then thats finee": question 1
+(build the first slice now, as its own pull request), question 3 (a pointer line
+and `messages read`, body at most 2 KiB) and question 4 (a person allows each
+directed pair from an ordinary terminal with the person-only guards; Studio
+later; withdraw by anyone). Questions 2 and 5 remain open for the owner and do
+not block the first slice.
+
 1. **Build it, or use Cortex and `bb thread tell`?** Recommended: build the
    [first slice](#first-slice-for-a-coordinator-without-bb) now, start the
    trial on the interim files meanwhile, and decide the rest for v0.6.0.
