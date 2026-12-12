@@ -196,6 +196,7 @@ func runPresenceHelper(ctx context.Context, path string, pins []string, req pres
 	cmd.Env = []string{"PATH=/usr/bin:/bin"}
 	cmd.Dir = "/"
 	cmd.SysProcAttr = &syscall.SysProcAttr{Ptrace: true}
+	cmd.WaitDelay = presenceHelperWaitDelay
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return presenceReply{}, err
@@ -213,15 +214,15 @@ func runPresenceHelper(ctx context.Context, path string, pins []string, req pres
 			return presenceReply{}, &presenceUnavailable{"the presence helper could not be started under verification"}
 		}
 	case <-ctx.Done():
+		go func() {
+			if <-started == nil {
+				stopPresenceHelper(context.Background(), cmd, stdin)
+			}
+		}()
 		return presenceReply{}, fmt.Errorf("%w (it did not start)", errPresenceHelperUntrusted)
 	}
 	pid := cmd.Process.Pid
-	stop := func() {
-		_ = stdin.Close()
-		_, _, _ = unix.Syscall6(unix.SYS_PTRACE, unix.PT_KILL, uintptr(pid), 0, 0, 0, 0)
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	}
+	stop := func() { stopPresenceHelper(ctx, cmd, stdin) }
 	var ws syscall.WaitStatus
 	for {
 		_, err = syscall.Wait4(pid, &ws, syscall.WUNTRACED, nil)
@@ -257,7 +258,6 @@ func runPresenceHelper(ctx context.Context, path string, pins []string, req pres
 	select {
 	case <-ctx.Done():
 		_ = cmd.Process.Kill()
-		<-done
 		return presenceReply{}, ctx.Err()
 	case err := <-done:
 		if out.over {
@@ -283,6 +283,61 @@ func runPresenceHelper(ctx context.Context, path string, pins []string, req pres
 	}
 }
 
+const (
+	presenceHelperWaitDelay   = time.Second
+	presenceHelperKillRetry   = 100 * time.Millisecond
+	presenceHelperKillPatient = time.Minute
+)
+
+var killTracedPresenceHelper = func(cmd *exec.Cmd) {
+	_, _, _ = unix.Syscall6(unix.SYS_PTRACE, unix.PT_KILL, uintptr(cmd.Process.Pid), 0, 0, 0, 0)
+	_ = cmd.Process.Kill()
+}
+
+func stopPresenceHelper(ctx context.Context, cmd *exec.Cmd, stdin io.Closer) {
+	_ = stdin.Close()
+	kill := killTracedPresenceHelper
+	reaped := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		reapTracedZombie(cmd.Process.Pid)
+		close(reaped)
+	}()
+	go func() {
+		retry := time.Millisecond
+		giveUp := time.After(presenceHelperKillPatient)
+		for {
+			select {
+			case <-reaped:
+				return
+			default:
+			}
+			kill(cmd)
+			select {
+			case <-reaped:
+				return
+			case <-giveUp:
+				return
+			case <-time.After(retry):
+			}
+			retry = min(retry*2, presenceHelperKillRetry)
+		}
+	}()
+	select {
+	case <-reaped:
+	case <-ctx.Done():
+	}
+}
+
+func reapTracedZombie(pid int) {
+	var ws syscall.WaitStatus
+	for {
+		if _, err := syscall.Wait4(pid, &ws, syscall.WNOHANG, nil); err != syscall.EINTR {
+			return
+		}
+	}
+}
+
 var presenceScreen = screenPresenceHelper
 
 func screenPresenceHelper(ctx context.Context, path string, pins []string) error {
@@ -302,15 +357,17 @@ func screenPresenceHelper(ctx context.Context, path string, pins []string) error
 }
 
 type boundedBuffer struct {
-	bytes.Buffer
+	buf  bytes.Buffer
 	max  int
 	over bool
 }
 
 func (b *boundedBuffer) Write(p []byte) (int, error) {
-	if b.Len()+len(p) > b.max {
+	if b.buf.Len()+len(p) > b.max {
 		b.over = true
 		return 0, io.ErrShortWrite
 	}
-	return b.Buffer.Write(p)
+	return b.buf.Write(p)
 }
+
+func (b *boundedBuffer) Bytes() []byte { return b.buf.Bytes() }
