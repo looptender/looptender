@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 
+	"github.com/looptender/looptender/internal/billingenv"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/turnaudit"
 )
 
 const billingStandIn = "stand-in-billing-value-0000"
@@ -98,4 +101,66 @@ func TestDoctorWarnsOfInheritedBillingVariableWithoutItsValue(t *testing.T) {
 	if strings.Contains(string(b), billingStandIn) || strings.Contains(out, billingStandIn) {
 		t.Fatal("doctor printed the variable's value")
 	}
+}
+
+func TestDoctorAndTurnAuditShareTheClaudeBillingList(t *testing.T) {
+	candidates := []string{
+		"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+		"CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_CODE_USE_MANTLE",
+		"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE", "ANTHROPIC_BASE_URL",
+		"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_POWERSHELL_TOOL", "CODEX_API_KEY", "EXAMPLE_UNRELATED",
+	}
+	for _, v := range billingenv.Claude {
+		candidates = append(candidates, v.Name)
+	}
+	environ := map[string]string{}
+	var environList []string
+	for _, name := range candidates {
+		if _, dup := environ[name]; !dup {
+			environ[name] = billingStandIn
+			environList = append(environList, name+"="+billingStandIn)
+		}
+	}
+	r := doctorReport{}
+	doctorBillingEnvironment(&r, "fallback-a", config.Agent{Adapter: "claude", Claude: &config.Claude{Workdir: "/example/work"}}, func(name string) (string, bool) {
+		v, ok := environ[name]
+		return v, ok
+	})
+	warned := map[string]bool{}
+	for _, c := range r.Checks {
+		if c.Status == "warning" {
+			warned[strings.ToUpper(strings.TrimPrefix(c.ID, "agent.fallback-a.environment."))] = true
+		}
+	}
+	kept := map[string]bool{}
+	for _, kv := range turnaudit.SubscriptionOnlyEnv(environList) {
+		name, _, _ := strings.Cut(kv, "=")
+		kept[name] = true
+	}
+	removed := map[string]bool{}
+	for name := range environ {
+		if !kept[name] {
+			removed[name] = true
+		}
+	}
+	if len(warned) == 0 || !reflect.DeepEqual(warned, removed) {
+		t.Fatalf("doctor warns on %v but the turn audit removes %v", sortedKeys(warned), sortedKeys(removed))
+	}
+	for _, name := range []string{"CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_CODE_USE_MANTLE", "ANTHROPIC_PROFILE"} {
+		if !removed[name] {
+			t.Fatalf("the turn audit keeps %s", name)
+		}
+	}
+	if !kept["ANTHROPIC_BASE_URL"] {
+		t.Fatal("the turn audit removes ANTHROPIC_BASE_URL")
+	}
+}
+
+func sortedKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }

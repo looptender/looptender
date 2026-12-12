@@ -1,0 +1,45 @@
+package billingenv
+
+import "strings"
+
+type Variable struct {
+	Name    string
+	Effect  string
+	Routing bool
+}
+
+const providerSwitchValue = " Any non-empty value is reported; whether Claude Code treats 0 or false as off for this switch is not documented."
+
+var Claude = []Variable{
+	{Name: "CLAUDE_CODE_USE_BEDROCK", Effect: "billed through Amazon Bedrock instead of the signed-in subscription." + providerSwitchValue},
+	{Name: "CLAUDE_CODE_USE_VERTEX", Effect: "billed through Google Cloud's Agent Platform instead of the signed-in subscription." + providerSwitchValue},
+	{Name: "CLAUDE_CODE_USE_FOUNDRY", Effect: "billed through Microsoft Foundry instead of the signed-in subscription." + providerSwitchValue},
+	{Name: "CLAUDE_CODE_USE_ANTHROPIC_AWS", Effect: "billed through Claude Platform on AWS instead of the signed-in subscription." + providerSwitchValue},
+	{Name: "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", Effect: "billed through Claude Models on Google Cloud instead of the signed-in subscription." + providerSwitchValue},
+	{Name: "CLAUDE_CODE_USE_MANTLE", Effect: "billed through the Amazon Bedrock Mantle endpoint instead of the signed-in subscription." + providerSwitchValue},
+	{Name: "ANTHROPIC_AUTH_TOKEN", Effect: "billed to that token instead of the signed-in subscription."},
+	{Name: "ANTHROPIC_API_KEY", Effect: "billed to that key instead of the signed-in subscription."},
+	{Name: "ANTHROPIC_PROFILE", Effect: "billed to that Anthropic profile instead of the signed-in subscription."},
+	{Name: "ANTHROPIC_BASE_URL", Routing: true},
+}
+
+var Codex = []Variable{
+	{Name: "CODEX_API_KEY", Effect: "billed to that key instead of the signed-in subscription."},
+}
+
+func WithoutBilling(vars []Variable, environ []string) []string {
+	drop := make(map[string]bool, len(vars))
+	for _, v := range vars {
+		if !v.Routing {
+			drop[v.Name] = true
+		}
+	}
+	out := make([]string, 0, len(environ))
+	for _, kv := range environ {
+		name, _, _ := strings.Cut(kv, "=")
+		if !drop[name] {
+			out = append(out, kv)
+		}
+	}
+	return out
+}

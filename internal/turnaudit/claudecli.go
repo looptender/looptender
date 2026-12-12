@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/looptender/looptender/internal/billingenv"
 )
 
 const callTimeout = 5 * time.Minute
@@ -48,7 +50,7 @@ func (j ClaudeCLI) Judge(ctx context.Context, system, prompt string, budgetUSD f
 		"--system-prompt", system,
 	)
 	cmd.Dir = work
-	cmd.Env = subscriptionOnlyEnv(os.Environ())
+	cmd.Env = SubscriptionOnlyEnv(os.Environ())
 	cmd.Stdin = strings.NewReader(prompt)
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
@@ -68,15 +70,6 @@ func (j ClaudeCLI) Judge(ctx context.Context, system, prompt string, budgetUSD f
 	return reply, nil
 }
 
-func subscriptionOnlyEnv(environ []string) []string {
-	out := make([]string, 0, len(environ))
-	for _, kv := range environ {
-		name, _, _ := strings.Cut(kv, "=")
-		switch name {
-		case "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX":
-			continue
-		}
-		out = append(out, kv)
-	}
-	return out
+func SubscriptionOnlyEnv(environ []string) []string {
+	return billingenv.WithoutBilling(billingenv.Claude, environ)
 }

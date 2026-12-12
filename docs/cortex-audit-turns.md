@@ -38,10 +38,13 @@ model finds as proposals. It never writes a memory record.
    selected turn, a few turns per call, to `claude -p --model
    claude-haiku-5-5` (`--model` names another). Each turn is labelled with a
    short hash of its start time and message, not a path, session ID or project
-   name. The call uses the person's Claude Code login and never an API key or
-   a cloud-provider route (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
-   `CLAUDE_CODE_USE_BEDROCK` and `CLAUDE_CODE_USE_VERTEX` are removed from its
-   environment), runs in an empty temporary directory that is removed
+   name. The call uses the person's Claude Code login and never an API key, a
+   named profile or a cloud-provider route: every variable `looptender doctor`
+   warns about for a Claude Code route
+   ([billing variables](diagnostics.md#billing-variables-a-headless-turn-would-inherit))
+   is removed from its environment, from the same list. `ANTHROPIC_BASE_URL`
+   is kept, so a gateway or proxy the person set on purpose still carries the
+   call, with their subscription login. It runs in an empty temporary directory that is removed
    afterwards, with no tools, no settings, hooks or MCP servers, and saves no
    session. The model answers
    which turns hold a standing commitment or a correction, with a one-line
