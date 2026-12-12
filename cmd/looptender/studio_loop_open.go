@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os/exec"
@@ -17,21 +18,25 @@ import (
 )
 
 const (
-	studioLoopOpenPrefix  = "api/v2/loop-open/"
-	studioOpenAction      = "open_session"
-	studioOpenPauseAction = "open_pause"
+	studioLoopOpenPrefix     = "api/v2/loop-open/"
+	studioOpenAction         = "open_session"
+	studioOpenPauseAction    = "open_pause"
+	studioOpenHandBackAction = "open_hand_back"
 )
 
-var studioOpenActions = map[string]bool{studioOpenAction: true, studioOpenPauseAction: true}
+var studioOpenActions = map[string]bool{studioOpenAction: true, studioOpenPauseAction: true, studioOpenHandBackAction: true}
 
-const studioOpenPersonOnly = "Only a person's local Studio session can open a loop's session or pause a loop for it. Nothing was changed."
+const studioOpenPersonOnly = "Only a person's local Studio session can open a loop's session, pause a loop for it or hand it back. Nothing was changed."
 
 type studioSession struct {
+	Key         string          `json:"key"`
 	ID          string          `json:"id,omitempty"`
 	State       string          `json:"state"`
 	Turn        string          `json:"turn"`
-	Paused      bool            `json:"paused"`
+	Held        bool            `json:"held"`
+	Hold        string          `json:"hold,omitempty"`
 	PersonOpen  bool            `json:"personOpen"`
+	CanPause    bool            `json:"canPause"`
 	Provider    string          `json:"provider,omitempty"`
 	Unsupported string          `json:"unsupported,omitempty"`
 	Ways        []studioOpenWay `json:"ways,omitempty"`
@@ -42,10 +47,12 @@ type studioOpenWay struct {
 	ID               string `json:"id"`
 	Label            string `json:"label"`
 	Kind             string `json:"kind"`
-	Use              string `json:"use"`
 	Command          string `json:"command,omitempty"`
 	DefaultLoginOnly bool   `json:"defaultLoginOnly,omitempty"`
+	Tried            bool   `json:"tried"`
+	Evidence         string `json:"evidence"`
 	Allowed          bool   `json:"allowed"`
+	Withheld         bool   `json:"withheld,omitempty"`
 	Launch           bool   `json:"launch"`
 	Note             string `json:"note,omitempty"`
 	Setup            string `json:"setup,omitempty"`
@@ -66,22 +73,8 @@ var studioOpenStart = func(cmd *exec.Cmd) error {
 	return nil
 }
 
-func studioLoopOpenOf(cfg *config.Config) *openReport {
-	if cfg == nil {
-		return nil
-	}
-	r, err := buildOpenReport(cfg)
-	if err != nil || r.Adapter == "" || r.Adapter == "bb" {
-		return nil
-	}
-	return &r
-}
-
-func (s *studioLoop) setSession(r *openReport, identifiers bool) {
-	if r == nil || s.Archived {
-		return
-	}
-	out := &studioSession{State: r.SessionState, Turn: r.Turn, Paused: r.Paused, PersonOpen: r.PersonOpen, Provider: r.Provider, Unsupported: r.Unsupported}
+func studioSessionOf(key string, r openReport, identifiers bool) studioSession {
+	out := studioSession{Key: key, State: r.SessionState, Turn: r.Turn, Held: r.Held, Hold: r.Hold, PersonOpen: r.PersonOpen, CanPause: r.CanPause, Provider: r.Provider, Unsupported: r.Unsupported}
 	if r.Unsupported == "" {
 		out.Rule = r.Rule
 	}
@@ -89,14 +82,35 @@ func (s *studioLoop) setSession(r *openReport, identifiers bool) {
 		out.ID = r.Session
 	}
 	for _, w := range r.Ways {
-		way := studioOpenWay{ID: w.ID, Label: w.Label, Kind: string(w.Kind), Use: string(w.Use), DefaultLoginOnly: w.DefaultLoginOnly, Allowed: w.Allowed, Note: w.Note, Setup: w.Setup, Doc: w.Doc}
-		way.Launch = w.Allowed && w.Kind == sessionopen.App && !s.Inactive
-		if identifiers {
+		way := studioOpenWay{ID: w.ID, Label: w.Label, Kind: string(w.Kind), DefaultLoginOnly: w.DefaultLoginOnly, Tried: w.Tried, Evidence: w.Evidence, Allowed: w.Allowed, Withheld: w.Unavailable != "", Note: w.Note, Setup: w.Setup, Doc: w.Doc}
+		way.Launch = w.Allowed && w.Kind == sessionopen.App
+		if identifiers && w.Allowed {
 			way.Command = w.Command
 		}
 		out.Ways = append(out.Ways, way)
 	}
-	s.Session = out
+	return out
+}
+
+func (c *panelChanges) studioLoopSession(key string, identifiers bool) (json.RawMessage, error) {
+	if !panelKeyPattern.MatchString(key) {
+		return nil, errors.New("not a loop key")
+	}
+	_, cfg, r, refused := c.studioOpenLoop(key)
+	if refused != "" {
+		return nil, errors.New(refused)
+	}
+	if cfg == nil || r.Adapter == "" || r.Adapter == "bb" {
+		return json.RawMessage("null"), nil
+	}
+	return json.Marshal(studioSessionOf(key, r, identifiers))
+}
+
+func (b studioBackend) LoopSession(_ context.Context, key string) (json.RawMessage, error) {
+	if b.handler == nil || b.handler.changes == nil {
+		return json.RawMessage("null"), nil
+	}
+	return b.handler.changes.studioLoopSession(key, true)
 }
 
 type studioOpenRequest struct {
@@ -118,7 +132,7 @@ func decodeStudioOpenRequest(body io.Reader) (studioOpenRequest, bool) {
 	if req.Action == studioOpenAction && !slices.Contains(sessionopen.IDs(), req.Way) {
 		return studioOpenRequest{}, false
 	}
-	if req.Action == studioOpenPauseAction && req.Way != "" {
+	if req.Action != studioOpenAction && req.Way != "" {
 		return studioOpenRequest{}, false
 	}
 	return req, true
@@ -186,6 +200,16 @@ func studioOpenWayOf(r openReport, id string) (openWay, string) {
 	return openWay{}, "That way is not offered for this loop's session now. Nothing was opened."
 }
 
+func studioOpenPauseRefusal(r openReport) string {
+	switch {
+	case r.Held:
+		return "This loop is already " + r.Hold + ", so nothing was changed. Open its session on that hold; lifting it is up to whoever set it."
+	case !r.CanPause:
+		return "This loop has a note or a hold of its own, so nothing was changed. Pause it yourself, which keeps the note, then open its session."
+	}
+	return ""
+}
+
 func (c *panelChanges) prepareStudioLoopOpen(session, key string, req studioOpenRequest) panelChangeReply {
 	if c.studioAccountWho(session).Caller != "person" {
 		return c.studioNonPersonRefused(session, studioOpenPersonOnly)
@@ -199,36 +223,51 @@ func (c *panelChanges) prepareStudioLoopOpen(session, key string, req studioOpen
 		return studioAccountRefused("A review could not be created. Nothing was changed.")
 	}
 	expires := c.now().Add(panelHoldFormTTL)
-	if req.Action == studioOpenPauseAction {
-		if r.PersonOpen {
-			return studioAccountRefused("This loop is already paused for a person. Nothing was changed.")
+	review := &panelStudioLoopOpenReview{entry: entry}
+	switch req.Action {
+	case studioOpenPauseAction:
+		if text := studioOpenPauseRefusal(r); text != "" {
+			return studioAccountRefused(text)
 		}
 		lines := []dockText{
-			txt("Pauses " + entry.Loop + " so it does not wake while you have its session open."),
-			txt("A running turn is not stopped. Continuing is offered once it ends."),
-			txt("This is an ordinary pause: resuming hands the session back, and only a person can resume."),
+			txt("Pauses " + entry.Loop + " with a note that you have its session open, so it does not wake meanwhile."),
+			txt("A running turn is not stopped. Opening is offered once it ends."),
+			txt("Hand back lifts only this pause. Any hold set while you have the session stays."),
 		}
-		c.keep(value, panelForm{session: session, key: key, action: studioOpenPauseAction, expires: expires, studioLoopOpen: &panelStudioLoopOpenReview{entry: entry}})
-		return panelChangeReply{Preview: &panelPreview{Action: studioOpenPauseAction, Key: key, Title: "Pause " + entry.Loop + " to continue its session?", Lines: lines, Confirm: "Pause", Form: value, ExpiresAt: expires}}
+		c.keep(value, panelForm{session: session, key: key, action: req.Action, expires: expires, studioLoopOpen: review})
+		return panelChangeReply{Preview: &panelPreview{Action: req.Action, Key: key, Title: "Pause " + entry.Loop + " to open its session?", Lines: lines, Confirm: "Pause", Form: value, ExpiresAt: expires}}
+	case studioOpenHandBackAction:
+		if !r.PersonOpen {
+			return studioAccountRefused("This loop is not paused for a person with its session open, so there is nothing to hand back. Nothing was changed.")
+		}
+		lines := []dockText{
+			txt("Lifts the pause you added to open " + entry.Loop + "'s session, so the loop can wake it again."),
+			txt("Nothing else changes: a hold set while you had the session stays."),
+		}
+		c.keep(value, panelForm{session: session, key: key, action: req.Action, expires: expires, studioLoopOpen: review})
+		return panelChangeReply{Preview: &panelPreview{Action: req.Action, Key: key, Title: "Hand " + entry.Loop + "'s session back?", Lines: lines, Confirm: "Hand back", Form: value, ExpiresAt: expires}}
 	}
 	w, refused := studioOpenWayOf(r, req.Way)
 	if refused != "" {
 		return studioAccountRefused(refused)
 	}
-	lines := []dockText{txt("Opens " + entry.Loop + "'s session in " + w.Label + " on this computer.")}
+	lines := []dockText{txt("Opens " + entry.Loop + "'s session in " + w.Label + " on this computer, where you can type into it.")}
 	if w.DefaultLoginOnly {
-		lines = append(lines, txt("Default login only: the app opens sessions of the login it is signed in with."))
+		lines = append(lines, txt("Default login only: the app reads the default config folder, which is where this session was saved."))
 	}
-	if w.Note != "" {
-		lines = append(lines, txt(w.Note))
+	if !w.Tried {
+		lines = append(lines, txt("Unverified: "+w.Evidence))
 	}
 	if w.Setup != "" {
 		lines = append(lines, txt(w.Setup))
 	}
-	if w.Use == sessionopen.Continue {
-		lines = append(lines, txt("Resume the loop when you are done to hand the session back."))
+	if r.PersonOpen {
+		lines = append(lines, txt("Hand the session back when you are done."))
+	} else {
+		lines = append(lines, txt("The loop stays "+r.Hold+"; lifting that hold is up to whoever set it."))
 	}
-	c.keep(value, panelForm{session: session, key: key, action: studioOpenAction, expires: expires, studioLoopOpen: &panelStudioLoopOpenReview{entry: entry, way: w.ID, session: r.Session}})
+	review.way, review.session = w.ID, r.Session
+	c.keep(value, panelForm{session: session, key: key, action: studioOpenAction, expires: expires, studioLoopOpen: review})
 	return panelChangeReply{Preview: &panelPreview{Action: studioOpenAction, Key: key, Title: "Open " + entry.Loop + " in " + w.Label + "?", Lines: lines, Confirm: "Open", Form: value, ExpiresAt: expires}}
 }
 
@@ -248,13 +287,28 @@ func (c *panelChanges) confirmStudioLoopOpen(session, key string, req studioOpen
 	if refused != "" {
 		return studioAccountRefused(refused)
 	}
-	if req.Action == studioOpenPauseAction {
-		var errOut bytes.Buffer
-		if controlCmd(env{ctx: context.Background(), stdout: io.Discard, stderr: &errOut}, cfg, "pause", openPersonNote) != exitOK {
-			return studioAccountRefused("The loop could not be paused. Nothing was changed.")
+	switch req.Action {
+	case studioOpenPauseAction:
+		held, err := openMarkForPerson(cfg)
+		switch {
+		case err != nil:
+			return studioAccountRefused("The loop was not paused: " + err.Error())
+		case held != "":
+			return studioAccountRefused("This loop is already " + held + ", so nothing was changed. Open its session on that hold.")
 		}
 		c.reader.forget()
-		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: entry.Loop + " is paused for you. Continuing is offered once no turn is running."}}
+		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: entry.Loop + " is paused for you. Opening is offered once no turn is running."}}
+	case studioOpenHandBackAction:
+		after, err := openReturnToLoop(cfg)
+		if err != nil {
+			return studioAccountRefused("Nothing was handed back: " + err.Error())
+		}
+		c.reader.forget()
+		text := "Handed " + entry.Loop + "'s session back; only your pause was lifted."
+		if still := openStillHeldText(after); still != "" {
+			text += " " + still
+		}
+		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: text}}
 	}
 	w, refused := studioOpenWayOf(r, review.way)
 	if refused != "" {

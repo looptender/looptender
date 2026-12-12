@@ -20,7 +20,7 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/` | `Info` |
 | `/s/<segment>/api/v2/snapshot` | `Snapshot` |
 | `/s/<segment>/api/v2/events` | server-sent events (below) |
-| `/s/<segment>/api/v2/loops/<key>/prepare` | `POST`: prepare a loop change (`pause`, `stop`, `resume`, `archive`/`ignore`, `unarchive`/`unignore`, `follow_standard`, `own`, `move`, `open_pause`, `open_session`), or a bulk change on `<key> = all` (`pause`, `stop`); returns a review |
+| `/s/<segment>/api/v2/loops/<key>/prepare` | `POST`: prepare a loop change (`pause`, `stop`, `resume`, `archive`/`ignore`, `unarchive`/`unignore`, `follow_standard`, `own`, `move`, `open_pause`, `open_session`, `open_hand_back`), or a bulk change on `<key> = all` (`pause`, `stop`); returns a review |
 | `/s/<segment>/api/v2/loops/<key>/confirm` | `POST`: carry out a reviewed loop or bulk (`all`) change, once |
 | `/s/<segment>/api/v2/accounts/prepare` | `POST`: prepare an Accounts routing, personal reserve, quota refresh, or re-authentication action, returns a review |
 | `/s/<segment>/api/v2/accounts/confirm` | `POST`: carry out a reviewed Accounts action, once |
@@ -450,14 +450,16 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   `route` and `from`) and `moveOutcome` (`outcome` — `moved`, `not_moved`,
   `held`, `failed` or `refused` — a fixed `reason` code, a fixed `text`
   sentence with no identifiers, `at`, and with identifiers `route`; shown for a
-  day), and for a headless loop optional `session`
-  ([open a loop's session](open-session.md)): `state` (`saved`, `missing`,
-  `unavailable`), `turn` (`running`, `not_running`, `never_run`, `unknown`,
-  read from the runner's turn lock when the snapshot is built), `paused`,
-  `personOpen`, `provider`, `unsupported` (a fixed sentence), `rule`, `ways`
-  (each `id`, `label`, `kind`, `use`, `allowed`, `launch`, `doc`, optional
-  `defaultLoginOnly`, `note` and `setup`, and with identifiers `command`) and,
-  with identifiers, `id` (the saved resume ID). `accounts.switching` (absent on
+  day). A headless loop's session ([open a loop's session](open-session.md))
+  is not in the snapshot: Studio's own server reads it only while that loop's
+  detail is open, with `state` (`saved`, `missing`, `unavailable`), `turn`
+  (`running`, `not_running`, `never_run`, `unknown`, read from the runner's
+  turn lock), `held`, `hold`, `personOpen`, `canPause`, `provider`,
+  `unsupported` (a fixed sentence), `rule`, `ways` (each `id`, `label`,
+  `kind`, `tried`, `evidence`, `allowed`, `launch`, `doc`, optional
+  `defaultLoginOnly`, `withheld`, `note` and `setup`, and with identifiers
+  `command` while the way is allowed) and, with identifiers, `id` (the saved
+  resume ID). `accounts.switching` (absent on
   Windows, and where the router has no directory or no subscription is saved) is
   subscription switching at a limit: `on`, `available` (a router service is
   recorded), `text` (what it covers and its order, what is missing to turn it
@@ -644,19 +646,24 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   - `{"action": "open_pause"}` — person-only, local only; pauses a headless
     loop with the fixed note that a person has its session open, so it does
     not wake while they have it open ([open a loop's session](open-session.md)).
-    It is an ordinary pause: a running turn is not stopped, and only a person
-    resumes, which hands the session back. Refused when the loop is already
-    paused for a person.
+    A running turn is not stopped. Only a loop that is not held and has no note
+    of its own is paused; a loop already held is refused with "already" and
+    opens on that hold, and a loop with a note is refused, so nothing is
+    overwritten.
+  - `{"action": "open_hand_back"}` — person-only, local only; lifts only the
+    pause and note `open_pause` added, while the note is still that fixed
+    note. Any other hold stays and the result names it. Refused when there is
+    nothing to hand back.
   - `{"action": "open_session", "way": "<way id>"}` — person-only, local
     only; opens the loop's saved session in a provider's app (`claude-desktop`
-    or `codex-app`, each only on the default config folder) on this
-    computer. Studio never opens a terminal: a
-    terminal way is refused with "copy the command". The review repeats the
-    way's note (view only while a turn runs; default login only; first-run
-    setup still to do). A way whose `allowed` is false is refused with its
-    note; `confirm` checks again and returns `review_again` if the saved
-    session changed. Any other field, or a way id outside the provider table,
-    is a `400`.
+    or `codex-app`, each only when the runner recorded the session in the
+    default config folder) on this computer. Studio never opens a terminal: a
+    terminal way is refused with "copy the command". Every way lets a person
+    type, so a way is allowed only while the loop is held and no turn is
+    running; one whose `allowed` is false is refused with its note. The review
+    repeats the way's evidence when it is unverified; `confirm` checks again
+    and returns `review_again` if the saved session changed. Any other field,
+    or a way id outside the provider table, is a `400`.
 
 Remote devices (via `looptender studio remote`, off by default; see
 [Studio from your phone](studio-remote.md)): session-only actions (`pause`,

@@ -45,7 +45,7 @@ internal/textfile           whole bounded regular-file reads for setup task impo
 internal/config             a loop's configuration file (looptender.yaml, or keepgoing.yaml) and fallbacks.yaml: loading, defaults, validation
 internal/envvar             the environment variables' two names: LOOPTENDER_X, and the earlier KEEPGOING_X
 internal/userdir            the per-user directories and their name: looptender, or keepgoing where one already exists; the explicit move between them
-internal/sessionopen        pure provider table for opening a headless loop's saved session in a provider's app or terminal, and the rule for view-only while a turn runs; command and Studio only, never imported by internal/decide or internal/supervise
+internal/sessionopen        pure provider table for opening a headless loop's saved session in a provider's app or terminal, and the rule that every way waits for a held loop with no running turn; command and Studio only, never imported by internal/decide or internal/supervise
 internal/prompt             opt-in current-goal context for wake and handoff messages
 internal/displayname        pure shared display-label selection and identifier masking; no I/O or decision authority
 internal/decide             the pure decision engine

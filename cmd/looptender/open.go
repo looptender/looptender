@@ -19,22 +19,18 @@ import (
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/sessionopen"
 	"github.com/looptender/looptender/internal/state"
-	"github.com/looptender/looptender/internal/textfile"
 )
 
 const openUsage = "usage: looptender open [-c looptender.yaml] [--json]\n" +
 	"       looptender open [-c looptender.yaml] --pause [--wait DURATION]\n" +
-	"       looptender open [-c looptender.yaml] --launch WAY"
+	"       looptender open [-c looptender.yaml] --launch WAY\n" +
+	"       looptender open [-c looptender.yaml] --hand-back"
 
-const openPersonNote = "A person has this loop's session open; resume hands it back."
+const openPersonNote = "A person has this loop's session open; Hand back in Studio or looptender open --hand-back returns it."
 
-const openPersonOnly = "only a person from an ordinary terminal outside BB, with no BB thread or supervised loop among its parent processes, can open a loop's session or pause a loop for it"
+const openPersonOnly = "only a person from an ordinary terminal outside BB, with no BB thread or supervised loop among its parent processes, can open a loop's session, pause a loop for it or hand it back"
 
 const openSessionRule = "Turns you take continue the same saved session, so the loop's next wake resumes it with them. If you start a new session or fork this one, the loop does not follow: it keeps resuming the saved ID."
-
-const openClaudeSetupText = "This Claude config folder has not been through Claude Code's first-run setup, so opening it shows that setup (theme and welcome screens) before the session. Finish it once; the login is not changed."
-
-const openClaudeSetupMax = 32 << 20
 
 const openDefaultWait = 5 * time.Minute
 
@@ -46,11 +42,16 @@ var openURLCommand = "open"
 
 var openPoll = time.Second
 
+var (
+	errOpenAlreadyHeld = errors.New("the loop is already held")
+	errOpenHasNote     = errors.New("the loop has a note or a hold of its own; nothing was changed, so that note stays. Pause it yourself with looptender pause, which keeps the note, then open the session")
+	errOpenNotPersons  = errors.New("the loop is not paused for a person with its session open, so there is nothing to hand back; nothing was changed")
+)
+
 type openWay struct {
 	sessionopen.Way
 	Allowed bool   `json:"allowed"`
 	Note    string `json:"note,omitempty"`
-	Setup   string `json:"setup,omitempty"`
 }
 
 type openReport struct {
@@ -62,8 +63,10 @@ type openReport struct {
 	Turn          string    `json:"turn"`
 	Session       string    `json:"session,omitempty"`
 	SessionState  string    `json:"sessionState"`
-	Paused        bool      `json:"paused"`
+	Held          bool      `json:"held"`
+	Hold          string    `json:"hold,omitempty"`
 	PersonOpen    bool      `json:"personOpen"`
+	CanPause      bool      `json:"canPause"`
 	Unsupported   string    `json:"unsupported,omitempty"`
 	OtherEnv      bool      `json:"otherEnv,omitempty"`
 	Ways          []openWay `json:"ways"`
@@ -130,28 +133,17 @@ func openSession(dir runner.Dir, a config.Agent) (string, string) {
 	return id, "saved"
 }
 
-func openClaudeSetupPending(configDir, home string) bool {
-	path := filepath.Join(configDir, ".claude.json")
-	if configDir == "" {
-		if home == "" {
-			return false
-		}
-		path = filepath.Join(home, ".claude.json")
+func openHome(dir runner.Dir, in sessionopen.Input) sessionopen.Home {
+	name := sessionopen.AccountEnv(in.Adapter, in.ACP)
+	switch {
+	case name == "":
+		return sessionopen.Home{}
+	case in.Adapter == "cursor":
+		v, ok := dir.GrokSessionHome()
+		return sessionopen.Home{Value: v, Recorded: ok}
 	}
-	raw, _, err := textfile.ReadRegularNoFollow(path, openClaudeSetupMax)
-	if errors.Is(err, textfile.ErrNotExist) {
-		return true
-	}
-	if err != nil {
-		return false
-	}
-	var done struct {
-		HasCompletedOnboarding bool `json:"hasCompletedOnboarding"`
-	}
-	if json.Unmarshal(raw, &done) != nil {
-		return false
-	}
-	return !done.HasCompletedOnboarding
+	v, ok := dir.SessionHome(name)
+	return sessionopen.Home{Value: v, Recorded: ok}
 }
 
 func openTurn(dir runner.Dir) sessionopen.Turn {
@@ -160,6 +152,10 @@ func openTurn(dir runner.Dir) sessionopen.Turn {
 		return sessionopen.TurnUnknown
 	}
 	return sessionopen.Turn(now)
+}
+
+func openOwnRecord(f control.File) bool {
+	return f.Note != "" || f.EpisodeHold || len(f.BriefHold) > 0 || f.Question != nil
 }
 
 func buildOpenReport(cfg *config.Config) (openReport, error) {
@@ -172,8 +168,12 @@ func buildOpenReport(cfg *config.Config) (openReport, error) {
 	if err != nil {
 		return r, errors.New("the loop's controls cannot be read")
 	}
-	r.Paused = ctl.Paused
+	r.Held = !ctl.Supervising()
+	if r.Held {
+		r.Hold = ctl.Summary()
+	}
 	r.PersonOpen = ctl.Paused && ctl.Note == openPersonNote
+	r.CanPause = !r.Held && !openOwnRecord(ctl)
 	t := openTargetOf(cfg, st)
 	r.Target = t.id
 	if !t.known {
@@ -191,18 +191,15 @@ func buildOpenReport(cfg *config.Config) (openReport, error) {
 	r.Turn = string(turn)
 	in.Session, r.SessionState = openSession(dir, t.agent)
 	r.Session = in.Session
+	in.Home = openHome(dir, in)
 	res := sessionopen.Ways(in)
 	r.Provider, r.OtherEnv = res.Provider, res.OtherEnv
-	setup := ""
-	if t.agent.Adapter == "claude" && len(res.Ways) > 0 && openClaudeSetupPending(in.Env["CLAUDE_CONFIG_DIR"], in.UserHome) {
-		setup = openClaudeSetupText
-	}
 	for _, w := range res.Ways {
-		ok, note := sessionopen.Allowed(w, turn, ctl.Paused)
-		r.Ways = append(r.Ways, openWay{Way: w, Allowed: ok, Note: note, Setup: setup})
+		ok, note := sessionopen.Allowed(w, turn, r.Held)
+		r.Ways = append(r.Ways, openWay{Way: w, Allowed: ok, Note: note})
 	}
-	if ctl.Paused {
-		r.HandBack = "looptender resume -c " + cfg.Path()
+	if r.PersonOpen {
+		r.HandBack = "looptender open --hand-back -c " + cfg.Path()
 	}
 	return r, nil
 }
@@ -215,7 +212,18 @@ func openCommand(e env, args []string) int {
 	pause := fs.Bool("pause", false, "pause the loop for a person and wait until no turn is running")
 	wait := fs.Duration("wait", openDefaultWait, "with --pause: how long to wait for the running turn to end")
 	launch := fs.String("launch", "", "open the session in this way, by its id")
-	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || (*pause && *launch != "") || *wait <= 0 {
+	handBack := fs.Bool("hand-back", false, "hand the session back: lift only the pause that --pause added")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || *wait <= 0 {
+		e.errf("%s", openUsage)
+		return exitUsage
+	}
+	modes := 0
+	for _, on := range []bool{*pause, *launch != "", *handBack} {
+		if on {
+			modes++
+		}
+	}
+	if modes > 1 {
 		e.errf("%s", openUsage)
 		return exitUsage
 	}
@@ -227,12 +235,15 @@ func openCommand(e env, args []string) int {
 		e.errf("config: %v", err)
 		return exitUsage
 	}
-	if (*pause || *launch != "") && !openByPerson() {
+	if modes > 0 && !openByPerson() {
 		e.errf("open refused, nothing changed: %s", openPersonOnly)
 		return exitFailed
 	}
-	if *pause {
+	switch {
+	case *pause:
 		return openPause(e, cfg, *wait, *asJSON)
+	case *handBack:
+		return openHandBack(e, cfg)
 	}
 	r, err := buildOpenReport(cfg)
 	if err != nil {
@@ -245,22 +256,86 @@ func openCommand(e env, args []string) int {
 	return printOpen(e, r, *asJSON)
 }
 
+func openMarkForPerson(cfg *config.Config) (string, error) {
+	held := ""
+	_, err := updateControlAnnotated(cfg.Loop.StateDir, "open_pause", func(f *control.File) error {
+		held = ""
+		if !f.Supervising() {
+			held = f.Summary()
+			return errOpenAlreadyHeld
+		}
+		if openOwnRecord(*f) {
+			return errOpenHasNote
+		}
+		f.Paused, f.Note = true, openPersonNote
+		return nil
+	}, nil)
+	if errors.Is(err, errOpenAlreadyHeld) {
+		return held, nil
+	}
+	if err != nil && !errors.Is(err, errControlHistory) {
+		return "", err
+	}
+	_ = state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "control", Action: "open_pause", Reason: "paused"})
+	return "", nil
+}
+
+func openReturnToLoop(cfg *config.Config) (control.File, error) {
+	f, err := updateControlAnnotated(cfg.Loop.StateDir, "open_hand_back", func(f *control.File) error {
+		if !f.Paused || f.Note != openPersonNote {
+			return errOpenNotPersons
+		}
+		f.Paused, f.Note = false, ""
+		return nil
+	}, nil)
+	if err != nil && !errors.Is(err, errControlHistory) {
+		return f, err
+	}
+	_ = state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "control", Action: "open_hand_back", Reason: f.Summary()})
+	return f, nil
+}
+
+func openStillHeldText(f control.File) string {
+	if f.Supervising() {
+		return ""
+	}
+	return "It is still " + f.Summary() + ": a hold set before or while you had the session stays until whoever set it lifts it."
+}
+
+func openHandBack(e env, cfg *config.Config) int {
+	f, err := openReturnToLoop(cfg)
+	if err != nil {
+		e.errf("open --hand-back refused: %v", err)
+		return exitFailed
+	}
+	fmt.Fprintf(e.stdout, "%s: handed back; only the pause for a person was lifted.\n", cfg.Loop.Name)
+	if text := openStillHeldText(f); text != "" {
+		fmt.Fprintln(e.stdout, text)
+	}
+	return exitOK
+}
+
 func openPause(e env, cfg *config.Config, wait time.Duration, asJSON bool) int {
-	if code := controlCmd(env{ctx: e.ctx, stdout: io.Discard, stderr: e.stderr}, cfg, "pause", openPersonNote); code != exitOK {
-		return code
+	held, err := openMarkForPerson(cfg)
+	if err != nil {
+		e.errf("open --pause refused: %v", err)
+		return exitFailed
+	}
+	if held != "" {
+		fmt.Fprintf(e.stderr, "The loop is already %s, so nothing was changed; open its session on that hold. Lifting that hold is up to whoever set it.\n", held)
 	}
 	deadline := time.Now().Add(wait)
 	for {
 		idle, err := openTurnSettled(cfg)
 		if err != nil {
-			e.errf("open: the loop is paused, but %v; nothing was opened", err)
+			e.errf("open: the loop is held, but %v; nothing was opened", err)
 			return exitFailed
 		}
 		if idle {
 			break
 		}
 		if !time.Now().Before(deadline) {
-			e.errf("open: the loop is paused, but its turn is still running after %s; wait for it to end, then run looptender open again", wait)
+			e.errf("open: the loop is held, but its turn is still running after %s; wait for it to end, then run looptender open again", wait)
 			return exitFailed
 		}
 		select {
@@ -275,6 +350,9 @@ func openPause(e env, cfg *config.Config, wait time.Duration, asJSON bool) int {
 		return exitFailed
 	}
 	r.Outcome = "paused"
+	if held != "" {
+		r.Outcome = "already_held"
+	}
 	return printOpen(e, r, asJSON)
 }
 
@@ -314,13 +392,13 @@ func openLaunch(e env, r openReport, id string) int {
 	}
 	if !way.Allowed {
 		e.errf("open refused, nothing opened: %s", way.Note)
-		if way.Unavailable == "" && way.Use == sessionopen.Continue {
+		if way.Unavailable == "" && !r.Held {
 			e.errf("To continue the session: looptender open --pause, then looptender open --launch %s", id)
 		}
 		return exitFailed
 	}
-	if way.Note != "" {
-		fmt.Fprintln(e.stderr, way.Note)
+	if !way.Tried {
+		fmt.Fprintf(e.stderr, "Unverified: %s\n", way.Evidence)
 	}
 	if way.Setup != "" {
 		fmt.Fprintln(e.stderr, way.Setup)
@@ -342,8 +420,11 @@ func openLaunch(e env, r openReport, id string) int {
 		e.errf("open: %s could not be started", way.Label)
 		return exitFailed
 	}
-	if r.HandBack != "" && way.Use == sessionopen.Continue {
+	switch {
+	case r.HandBack != "":
 		fmt.Fprintf(e.stderr, "When you are done, hand the session back: %s\n", r.HandBack)
+	case r.Held:
+		fmt.Fprintf(e.stderr, "The loop stays %s; Looptender changed nothing, so lifting that hold is up to whoever set it.\n", r.Hold)
 	}
 	return exitOK
 }
@@ -377,38 +458,51 @@ func printOpen(e env, r openReport, asJSON bool) int {
 	switch {
 	case r.PersonOpen:
 		fmt.Fprintln(w, "control:   paused; a person has the session open")
-	case r.Paused:
-		fmt.Fprintln(w, "control:   paused")
+	case r.Held:
+		fmt.Fprintf(w, "control:   %s; the loop does not wake, and Looptender adds nothing to that hold\n", r.Hold)
 	default:
-		fmt.Fprintln(w, "control:   not paused; the loop may wake this session")
+		fmt.Fprintln(w, "control:   not held; the loop may wake this session")
 	}
 	if r.Unsupported != "" {
 		fmt.Fprintln(w, r.Unsupported)
 		return exitOK
 	}
 	for _, way := range r.Ways {
-		tags := string(way.Use)
+		tags := string(way.Kind)
+		if way.Tried {
+			tags += "; tried"
+		} else {
+			tags += "; unverified"
+		}
 		if way.DefaultLoginOnly {
 			tags += "; default login only"
 		}
 		fmt.Fprintf(w, "\n%s: %s (%s)\n", way.ID, way.Label, tags)
-		fmt.Fprintf(w, "  %s\n", way.Command)
+		if way.Allowed {
+			fmt.Fprintf(w, "  %s\n", way.Command)
+		}
 		if way.Note != "" {
 			fmt.Fprintf(w, "  %s\n", way.Note)
 		}
 		if way.Setup != "" {
 			fmt.Fprintf(w, "  %s\n", way.Setup)
 		}
+		fmt.Fprintf(w, "  evidence: %s\n", way.Evidence)
 		fmt.Fprintf(w, "  docs: %s\n", way.Doc)
 	}
 	if r.OtherEnv {
 		fmt.Fprintln(w, "\nThis route sets other environment variables; they are not shown or passed.")
 	}
 	fmt.Fprintf(w, "\n%s\n", r.Rule)
-	if r.HandBack != "" {
+	switch {
+	case r.HandBack != "":
 		fmt.Fprintf(w, "Hand back: %s\n", r.HandBack)
-	} else if len(r.Ways) > 0 {
+	case r.Held:
+		fmt.Fprintf(w, "The loop was already %s; Looptender changed nothing, so lifting that hold is up to whoever set it.\n", r.Hold)
+	case len(r.Ways) > 0 && r.CanPause:
 		fmt.Fprintln(w, "To continue the session yourself: looptender open --pause, then looptender open --launch WAY.")
+	case len(r.Ways) > 0:
+		fmt.Fprintln(w, "The loop has a note of its own, so looptender open --pause would not replace it. Pause it yourself with looptender pause, which keeps the note.")
 	}
 	return exitOK
 }
@@ -428,10 +522,17 @@ func openTurnText(turn string) string {
 func openEnviron(w sessionopen.Way) []string {
 	var env []string
 	for _, kv := range os.Environ() {
-		if w.Clear != "" && strings.HasPrefix(kv, w.Clear+"=") {
-			continue
+		name, _, _ := strings.Cut(kv, "=")
+		drop := false
+		for _, u := range w.Unset {
+			drop = drop || name == u
 		}
-		env = append(env, kv)
+		for _, v := range w.Env {
+			drop = drop || name == v.Name
+		}
+		if !drop {
+			env = append(env, kv)
+		}
 	}
 	for _, v := range w.Env {
 		env = append(env, v.Name+"="+v.Value)

@@ -1007,7 +1007,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 			fmt.Fprintf(w, "turn now:  %s (read from the runner's turn lock, not the last check)\n", openTurnText(s.Turn))
 		}
 		if s.PersonOpen {
-			fmt.Fprintln(w, "opened:    a person has this session open; the loop is paused until they resume it")
+			fmt.Fprintln(w, "opened:    a person has this session open; the loop is paused until they hand it back (looptender open --hand-back)")
 		}
 		if message := permissionHistoryText(s.PermissionHistory); message != "" {
 			fmt.Fprintln(w, message)

@@ -657,7 +657,6 @@ func (d *dockReader) readLoop(ctx context.Context, dir string, entry registry.En
 		in.BuildChange = &bc
 	}
 	in.Move = studioLoopMoveOf(validated[entry.ID], now)
-	in.Open = studioLoopOpenOf(validated[entry.ID])
 	if in.Client.Snapshot == nil {
 		return in
 	}

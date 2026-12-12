@@ -54,3 +54,43 @@ func TestNextWakeAfterAPersonContinuedResumesTheSavedSession(t *testing.T) {
 		t.Fatalf("after the next wake: %+v %q", obs, c.dir.Session())
 	}
 }
+
+func TestEachTurnRecordsTheConfigFolderItRanWith(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name, process, route, want string
+		routeSet                   bool
+	}{
+		{name: "default", want: ""},
+		{name: "supervisor environment", process: "/accounts/example-daemon", want: "/accounts/example-daemon"},
+		{name: "route", process: "/accounts/example-daemon", route: "/accounts/example-route", routeSet: true, want: "/accounts/example-route"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("CLAUDE_CONFIG_DIR", tc.process)
+			if tc.process == "" {
+				os.Unsetenv("CLAUDE_CONFIG_DIR")
+			}
+			dir := t.TempDir()
+			cli := fakeCLI(t, `case "$*" in *-p*) cat >/dev/null; echo '`+claudeOK+`';; esac`)
+			cfg := config.Claude{CLI: cli, Workdir: dir}
+			if tc.routeSet {
+				cfg.Env = map[string]string{"CLAUDE_CONFIG_DIR": tc.route}
+			}
+			c := NewClaude(cfg, filepath.Join(dir, "target"))
+			if _, ok := c.dir.SessionHome("CLAUDE_CONFIG_DIR"); ok {
+				t.Fatal("a folder on record before any turn")
+			}
+			if err := c.Send(ctx, "fictional task", adapter.ModeAuto); err != nil {
+				t.Fatal(err)
+			}
+			waitPhase(t, c.dir, Finished)
+			got, ok := c.dir.SessionHome("CLAUDE_CONFIG_DIR")
+			if !ok || got != tc.want {
+				t.Fatalf("recorded %q %v, want %q", got, ok, tc.want)
+			}
+			if _, ok := c.dir.SessionHome("CODEX_HOME"); ok {
+				t.Fatal("a record for another variable")
+			}
+		})
+	}
+}

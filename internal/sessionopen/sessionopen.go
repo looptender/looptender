@@ -3,15 +3,7 @@ package sessionopen
 import (
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
-)
-
-type Use string
-
-const (
-	View     Use = "view"
-	Continue Use = "continue"
 )
 
 type Kind string
@@ -31,16 +23,23 @@ type Way struct {
 	Provider         string   `json:"provider"`
 	Label            string   `json:"label"`
 	Kind             Kind     `json:"kind"`
-	Use              Use      `json:"use"`
 	Argv             []string `json:"argv,omitempty"`
 	URL              string   `json:"url,omitempty"`
 	Env              []EnvVar `json:"env,omitempty"`
+	Unset            []string `json:"unset,omitempty"`
 	Dir              string   `json:"dir,omitempty"`
 	Command          string   `json:"command"`
 	DefaultLoginOnly bool     `json:"defaultLoginOnly,omitempty"`
-	Clear            string   `json:"-"`
+	Tried            bool     `json:"tried"`
+	Evidence         string   `json:"evidence"`
+	Setup            string   `json:"setup,omitempty"`
 	Unavailable      string   `json:"unavailable,omitempty"`
 	Doc              string   `json:"doc"`
+}
+
+type Home struct {
+	Value    string
+	Recorded bool
 }
 
 type Input struct {
@@ -49,6 +48,7 @@ type Input struct {
 	CLI      string
 	Workdir  string
 	Env      map[string]string
+	Home     Home
 	Session  string
 	UserHome string
 	GOOS     string
@@ -68,7 +68,6 @@ type entry struct {
 	provider    string
 	label       string
 	kind        Kind
-	use         Use
 	defaultCLI  string
 	accountEnv  string
 	defaultHome string
@@ -76,50 +75,68 @@ type entry struct {
 	argv        func(cli, session string) []string
 	defaultOnly bool
 	otherHome   string
+	setup       string
+	tried       bool
+	evidence    string
 	doc         string
 }
 
-const DesktopOtherFolder = "Withheld: this route keeps its sessions in its own CLAUDE_CONFIG_DIR, and Claude desktop reads one config folder for the whole app. In a person's test on 2026-12-12 it opened a different conversation for such a session; a session in the default folder opened correctly. Use the terminal command."
+const (
+	DesktopOtherFolder = "Withheld: this session was saved under its own CLAUDE_CONFIG_DIR, and Claude desktop reads one config folder for the whole app. In a person's test on 2026-12-12 it opened a different conversation for such a session; a session in the default folder opened correctly. Use the terminal command."
+	FolderNotOnRecord  = "Withheld: the folder this session was saved under is not on record yet, so the app could open a different conversation. The record is written when the loop's next turn starts. Use the terminal command."
+	ClaudeSetupNote    = "The first time this config folder is used in a terminal, Claude Code may show its first-run setup (theme and welcome screens) before the session. Finishing it does not change the login."
+	untried            = "Documented by the provider; nobody has yet opened a loop's saved session this way."
+)
 
 var table = []entry{
 	{
 		id: "claude-code-terminal", adapter: "claude", provider: "claude-code", label: "Claude Code in a terminal",
-		kind: Terminal, use: Continue, defaultCLI: "claude", accountEnv: "CLAUDE_CONFIG_DIR",
-		argv: func(cli, s string) []string { return []string{cli, "--resume", s} },
-		doc:  "https://code.claude.com/docs/en/sessions",
+		kind: Terminal, defaultCLI: "claude", accountEnv: "CLAUDE_CONFIG_DIR", defaultHome: ".claude",
+		argv:     func(cli, s string) []string { return []string{cli, "--resume", s} },
+		setup:    ClaudeSetupNote,
+		tried:    true,
+		evidence: "A person resumed a loop's saved session this way, under the loop's own config folder, on 2026-12-12.",
+		doc:      "https://code.claude.com/docs/en/sessions",
 	},
 	{
 		id: "claude-desktop", adapter: "claude", provider: "claude-code", label: "Claude desktop",
-		kind: App, use: Continue, defaultCLI: "claude", accountEnv: "CLAUDE_CONFIG_DIR", defaultHome: ".claude",
+		kind: App, defaultCLI: "claude", accountEnv: "CLAUDE_CONFIG_DIR", defaultHome: ".claude",
 		argv:        func(cli, s string) []string { return []string{cli, "--desktop", "--resume", s} },
 		defaultOnly: true,
 		otherHome:   DesktopOtherFolder,
+		tried:       true,
+		evidence:    "A person opened a command-line session from the default config folder this way on 2026-12-12.",
 		doc:         "https://code.claude.com/docs/en/desktop#coming-from-the-cli",
 	},
 	{
 		id: "codex-app", adapter: "codex", provider: "codex", label: "Codex app",
-		kind: App, use: View, accountEnv: "CODEX_HOME", defaultHome: ".codex",
+		kind: App, accountEnv: "CODEX_HOME", defaultHome: ".codex",
 		url:         func(s string) string { return "codex://threads/" + s },
 		defaultOnly: true,
+		tried:       true,
+		evidence:    "A person opened a loop's saved session this way, on the default Codex home, on 2026-12-12. The app shows a message box, so it can continue the session.",
 		doc:         "https://learn.chatgpt.com/docs/reference/commands",
 	},
 	{
 		id: "codex-terminal", adapter: "codex", provider: "codex", label: "Codex in a terminal",
-		kind: Terminal, use: Continue, defaultCLI: "codex", accountEnv: "CODEX_HOME",
-		argv: func(cli, s string) []string { return []string{cli, "resume", s} },
-		doc:  "https://learn.chatgpt.com/docs/developer-commands?surface=cli",
+		kind: Terminal, defaultCLI: "codex", accountEnv: "CODEX_HOME", defaultHome: ".codex",
+		argv:     func(cli, s string) []string { return []string{cli, "resume", s} },
+		evidence: untried,
+		doc:      "https://learn.chatgpt.com/docs/developer-commands?surface=cli",
 	},
 	{
 		id: "antigravity-terminal", adapter: "antigravity", provider: "antigravity", label: "Antigravity CLI",
-		kind: Terminal, use: Continue, defaultCLI: "agy",
-		argv: func(cli, s string) []string { return []string{cli, "--conversation", s} },
-		doc:  "https://antigravity.google/docs/cli/reference/",
+		kind: Terminal, defaultCLI: "agy",
+		argv:     func(cli, s string) []string { return []string{cli, "--conversation", s} },
+		evidence: "Documented by the provider; whether agy accepts the ACP session ID the loop saves has not been tried.",
+		doc:      "https://antigravity.google/docs/cli/reference/",
 	},
 	{
 		id: "grok-build-terminal", adapter: "cursor", acp: true, provider: "grok-build", label: "Grok Build CLI",
-		kind: Terminal, use: Continue, defaultCLI: "grok", accountEnv: "GROK_HOME",
-		argv: func(cli, s string) []string { return []string{cli, "--resume", s} },
-		doc:  "https://docs.grok.com/build/cli/headless-scripting",
+		kind: Terminal, defaultCLI: "grok", accountEnv: "GROK_HOME", defaultHome: ".grok",
+		argv:     func(cli, s string) []string { return []string{cli, "--resume", s} },
+		evidence: "Documented by the provider; whether grok accepts the ACP session ID the loop saves has not been tried.",
+		doc:      "https://docs.grok.com/build/cli/headless-scripting",
 	},
 }
 
@@ -147,6 +164,15 @@ func IDs() []string {
 		out = append(out, e.id)
 	}
 	return out
+}
+
+func AccountEnv(adapter string, acp bool) string {
+	for _, e := range table {
+		if e.adapter == adapter && e.acp == acp {
+			return e.accountEnv
+		}
+	}
+	return ""
 }
 
 func Ways(in Input) Result {
@@ -179,11 +205,15 @@ func Ways(in Input) Result {
 }
 
 func build(e entry, in Input) Way {
-	w := Way{ID: e.id, Provider: e.provider, Label: e.label, Kind: e.kind, Use: e.use, DefaultLoginOnly: e.defaultOnly, Doc: e.doc}
-	account := ""
+	w := Way{ID: e.id, Provider: e.provider, Label: e.label, Kind: e.kind, DefaultLoginOnly: e.defaultOnly, Tried: e.tried, Evidence: e.evidence, Doc: e.doc}
+	folder, recorded := "", false
 	if e.accountEnv != "" {
-		account = in.Env[e.accountEnv]
+		folder = in.Env[e.accountEnv]
+		if in.Home.Recorded {
+			folder, recorded = in.Home.Value, true
+		}
 	}
+	other := folder != "" && !isDefaultHome(folder, in.UserHome, e.defaultHome)
 	if e.url != nil {
 		w.URL = e.url(in.Session)
 		w.Command = opener(in.GOOS) + " " + quote(w.URL)
@@ -198,18 +228,26 @@ func build(e entry, in Input) Way {
 		}
 		w.Argv = e.argv(cli, in.Session)
 		w.Dir = in.Workdir
-		if account != "" && !e.defaultOnly {
-			w.Env = []EnvVar{{Name: e.accountEnv, Value: account}}
+		switch {
+		case e.accountEnv == "":
+		case e.defaultOnly || folder == "":
+			w.Unset = []string{e.accountEnv}
+		default:
+			w.Env = []EnvVar{{Name: e.accountEnv, Value: folder}}
 		}
-		w.Command = commandLine(w.Dir, w.Env, w.Argv)
+		w.Command = commandLine(w.Dir, w.Env, w.Unset, w.Argv)
 	}
-	if e.defaultOnly && w.Argv != nil {
-		w.Clear = e.accountEnv
+	if other && e.setup != "" {
+		w.Setup = e.setup
 	}
-	if e.defaultOnly && account != "" && !isDefaultHome(account, in.UserHome, e.defaultHome) {
+	switch {
+	case w.Unavailable != "":
+	case e.defaultOnly && !recorded:
+		w.Unavailable = FolderNotOnRecord
+	case e.defaultOnly && other:
 		w.Unavailable = e.otherHome
 		if w.Unavailable == "" {
-			w.Unavailable = "This route signs in with its own " + e.accountEnv + "; whether " + e.label + " honours one is not verified. Use the terminal command."
+			w.Unavailable = "Withheld: this session was saved under its own " + e.accountEnv + ", and whether " + e.label + " can open one is not known. Use the terminal command."
 		}
 	}
 	return w
@@ -229,12 +267,17 @@ func opener(goos string) string {
 	return ""
 }
 
-func commandLine(dir string, env []EnvVar, argv []string) string {
+func commandLine(dir string, env []EnvVar, unset, argv []string) string {
 	var parts []string
 	if dir != "" {
 		parts = append(parts, "cd "+quote(dir)+" &&")
 	}
-	sort.Slice(env, func(i, j int) bool { return env[i].Name < env[j].Name })
+	if len(unset) > 0 {
+		parts = append(parts, "env")
+		for _, name := range unset {
+			parts = append(parts, "-u", name)
+		}
+	}
 	for _, v := range env {
 		parts = append(parts, v.Name+"="+quote(v.Value))
 	}
@@ -244,7 +287,7 @@ func commandLine(dir string, env []EnvVar, argv []string) string {
 	return strings.Join(parts, " ")
 }
 
-var plain = regexp.MustCompile(`^[A-Za-z0-9_./:@%+=,-]+$`)
+var plain = regexp.MustCompile(`^[A-Za-z0-9_./:@%+,-][A-Za-z0-9_./:@%+=,-]*$`)
 
 func quote(s string) string {
 	if plain.MatchString(s) {
@@ -263,33 +306,21 @@ const (
 )
 
 const (
-	ReasonRunning     = "A turn is running now, so this way is withheld: it lets you type into the session. Wait for the turn to end, or view only."
-	ReasonNotPaused   = "Pause the loop first, so it does not wake while you have the session open."
+	ReasonRunning     = "A turn is running now, so this way is withheld: it lets you type into the session. Wait for the turn to end."
+	ReasonNotHeld     = "Withheld until the loop is held, so it does not wake this session while you have it open. Pause it first."
 	ReasonTurnUnknown = "Whether a turn is running could not be read, so this way is withheld."
-	NoteViewWhileTurn = "View only: a turn is running. Do not type in it until the loop is paused and the turn has ended."
-	NoteViewNotPaused = "View only until the loop is paused: the loop may wake this session while you look."
 )
 
-func Allowed(w Way, turn Turn, paused bool) (ok bool, text string) {
-	if w.Unavailable != "" {
-		return false, w.Unavailable
-	}
-	if w.Use == View {
-		switch {
-		case turn == TurnRunning:
-			return true, NoteViewWhileTurn
-		case !paused:
-			return true, NoteViewNotPaused
-		}
-		return true, ""
-	}
+func Allowed(w Way, turn Turn, held bool) (ok bool, text string) {
 	switch {
+	case w.Unavailable != "":
+		return false, w.Unavailable
 	case turn == TurnRunning:
 		return false, ReasonRunning
 	case turn != TurnNeverRun && turn != TurnNotRunning:
 		return false, ReasonTurnUnknown
-	case !paused:
-		return false, ReasonNotPaused
+	case !held:
+		return false, ReasonNotHeld
 	}
 	return true, ""
 }

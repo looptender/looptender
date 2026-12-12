@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"time"
 
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/snapshot"
@@ -41,7 +42,18 @@ func (d Dir) TurnNow() (TurnNow, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", errors.New("runner: the turn lock could not be checked" + errnoText(err))
 	}
-	if _, err := os.Lstat(d.path("exit")); err == nil || rec.Abandoned || rec.Liveness == livenessLock {
+	if held, err := lock.Held(string(d), antigravitySendLock); err != nil {
+		return "", errors.New("runner: the send lock could not be checked" + errnoText(err))
+	} else if held {
+		return TurnRunning, nil
+	}
+	if _, err := os.Lstat(d.path("exit")); err == nil || rec.Abandoned {
+		return TurnNotRunning, nil
+	}
+	if rec.Liveness == livenessLock {
+		if time.Since(rec.StartedAt) < wrapperStartTimeout {
+			return TurnRunning, nil
+		}
 		return TurnNotRunning, nil
 	}
 	live, err := d.wrapperLive(rec)
