@@ -30,6 +30,9 @@ func TestDoctorBillingEnvironment(t *testing.T) {
 		{"claude, inherited api key", claude(nil), map[string]string{"ANTHROPIC_API_KEY": billingStandIn}, []string{"agent.fallback-a.environment.anthropic_api_key"}, false},
 		{"claude, inherited token and base url", claude(nil), map[string]string{"ANTHROPIC_AUTH_TOKEN": billingStandIn, "ANTHROPIC_BASE_URL": "https://gateway.example.com"}, []string{"agent.fallback-a.environment.anthropic_auth_token", "agent.fallback-a.environment.anthropic_base_url"}, false},
 		{"claude, inherited cloud switches", claude(nil), map[string]string{"CLAUDE_CODE_USE_BEDROCK": "1", "CLAUDE_CODE_USE_VERTEX": "1", "CLAUDE_CODE_USE_FOUNDRY": "1"}, []string{"agent.fallback-a.environment.claude_code_use_bedrock", "agent.fallback-a.environment.claude_code_use_vertex", "agent.fallback-a.environment.claude_code_use_foundry"}, false},
+		{"claude, newer provider switches and profile", claude(nil), map[string]string{"CLAUDE_CODE_USE_ANTHROPIC_AWS": "1", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD": "1", "CLAUDE_CODE_USE_MANTLE": "1", "ANTHROPIC_PROFILE": "example-profile"}, []string{"agent.fallback-a.environment.claude_code_use_anthropic_aws", "agent.fallback-a.environment.claude_code_use_anthropic_google_cloud", "agent.fallback-a.environment.claude_code_use_mantle", "agent.fallback-a.environment.anthropic_profile"}, false},
+		{"claude, switch set to zero is still reported", claude(nil), map[string]string{"CLAUDE_CODE_USE_BEDROCK": "0"}, []string{"agent.fallback-a.environment.claude_code_use_bedrock"}, false},
+		{"claude, route env sets base url", claude(map[string]string{"ANTHROPIC_BASE_URL": "https://gateway.example.com"}), nil, []string{"agent.fallback-a.environment.anthropic_base_url"}, true},
 		{"claude, inherited empty value", claude(nil), map[string]string{"ANTHROPIC_API_KEY": "  "}, nil, false},
 		{"claude, route env blanks inherited key", claude(map[string]string{"ANTHROPIC_API_KEY": ""}), map[string]string{"ANTHROPIC_API_KEY": billingStandIn}, nil, false},
 		{"claude, route env sets key", claude(map[string]string{"ANTHROPIC_API_KEY": billingStandIn}), nil, []string{"agent.fallback-a.environment.anthropic_api_key"}, true},
@@ -49,8 +52,15 @@ func TestDoctorBillingEnvironment(t *testing.T) {
 			var got []string
 			for _, c := range r.Checks {
 				got = append(got, c.ID)
-				if c.Status != "warning" || c.Fix == "" {
+				routing := strings.HasSuffix(c.ID, ".anthropic_base_url")
+				if routing && (c.Status != "ok" || c.Fix != "" || !strings.Contains(c.Message, "subscription is still used")) {
+					t.Fatalf("routing notice %s: status %q, fix %q, message %q", c.ID, c.Status, c.Fix, c.Message)
+				}
+				if !routing && (c.Status != "warning" || c.Fix == "") {
 					t.Fatalf("check %s: status %q, fix %q", c.ID, c.Status, c.Fix)
+				}
+				if !routing && !tc.inRoute && strings.Index(c.Fix, "unsetenv") > strings.Index(c.Fix, "restart supervision") {
+					t.Fatalf("fix restarts before the service step: %s", c.Fix)
 				}
 				if strings.Contains(c.Message, "route's env") != tc.inRoute {
 					t.Fatalf("check %s names the wrong source: %s", c.ID, c.Message)
@@ -60,7 +70,7 @@ func TestDoctorBillingEnvironment(t *testing.T) {
 				t.Fatalf("checks %v, want %v", got, tc.want)
 			}
 			b, _ := json.Marshal(r)
-			for _, leak := range []string{billingStandIn, "gateway.example.com", "stand-in"} {
+			for _, leak := range []string{billingStandIn, "gateway.example.com", "stand-in", "example-profile"} {
 				if strings.Contains(string(b), leak) {
 					t.Fatalf("report contains a value: %s", b)
 				}
