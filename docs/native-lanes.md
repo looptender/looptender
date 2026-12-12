@@ -41,6 +41,9 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   exact schema to the brief it sends: an example object with the lane's ID, the
   rules for each outcome, and the check
   `looptender assignment handoff --draft --file "$LOOPTENDER_LANE_HANDOFF"`.
+  Inside the lane, where `LOOPTENDER_LANE_ID` is set, or with `--lane ID`,
+  that check applies the rule settlement applies and, on a refusal, prints the
+  same reason `lanes show` gives.
   Only the schema's fields are accepted; anything else goes in `report.md`.
 - A lane may also write a free-text `report.md` beside the handoff document,
   in the same directory. Looptender never reads it to decide anything. Studio's
