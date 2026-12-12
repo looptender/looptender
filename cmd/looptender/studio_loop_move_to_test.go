@@ -351,9 +351,13 @@ func TestStudioMoveToIsRefusedWhileTheLoopIsOnARouteThatIsNotABBThread(t *testin
 	fallbacks := filepath.Join(filepath.Dir(m.cfgPath), "fallbacks.yaml")
 	work := filepath.Join(filepath.Dir(m.cfgPath), "work")
 	os.MkdirAll(work, 0o700)
-	write(t, fallbacks, "version: 1\ncandidates:\n  - id: example-claude-cli\n    adapter: claude\n    provider: claude-code\n    group: example-claude-cli\n    claude: {cli: /usr/bin/true, workdir: "+work+"}\n", 0o600)
+	if err := os.WriteFile(fallbacks, []byte("version: 1\ncandidates:\n  - id: example-claude-cli\n    adapter: claude\n    provider: claude-code\n    group: example-claude-cli\n    claude: {cli: "+filepath.Join(filepath.Dir(m.cfgPath), "..", "bin", "claude")+", workdir: "+work+"}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	raw, _ := os.ReadFile(m.cfgPath)
-	write(t, m.cfgPath, string(raw)+"  fallbacks: fallbacks.yaml\n", 0o600)
+	if err := os.WriteFile(m.cfgPath, []byte(string(raw)+"  fallbacks: fallbacks.yaml\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := config.Load(m.cfgPath); err != nil {
 		t.Fatalf("fixture config: %v", err)
 	}
