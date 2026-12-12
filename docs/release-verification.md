@@ -50,14 +50,11 @@ The pre-tag record for **v0.5.0**, **BB plugin v0.6.0** and **macOS menu app 0.3
   - **The native process checks behind `legacy-retire`.** `internal/legacyretire/native_darwin.go` is still the only file with `import "C"`. In its place the archive builds `native_other.go`, which answers every native call with `ErrUnavailable`. `CGO_ENABLED=0 go test ./internal/legacyretire` passed on macOS with Go 1.26.11, and that runs the test asserting this.
   - **The presence helper.** This is not a cgo matter: `build-release.sh` sets no `main.presenceHelperCDHashes`. The installed candidate's executable contains the helper's pinned CDHash and the archive's does not, so on macOS the archive's executable answers "this build does not include the presence helper" and cannot ask for a grant. The notes say both.
 
-**The release workflow's 20-minute limit.** Job [Build and verify, release.yml steps without publish](https://github.com/looptender/looptender/actions/runs/49019273131/job/150776748783) in the same rehearsal run.
-- It ran `release.yml`'s steps up to, not including, publication, on `ubuntu-24.04`, with the same actions, Go 1.26.11 and `timeout-minutes: 20`. The version was given as `v0.5.0`, because a workflow cannot set `GITHUB_REF_NAME`.
-- `setup-go` found no Go cache, as a tag push will not: a tag cannot read a branch's cache, and no workflow saves `setup-go`'s cache on `main`.
-- **Passed in 18 min 4 s, leaving 1 min 56 s.**
-  - `go test ./...`: 11 min 9 s. `cmd/looptender` alone took 528 s and `internal/scenario` 245 s.
-  - `build-release.sh`: 5 min 43 s.
-  - Checksums and the three smoke checks: 45 s.
-- It fits, but runner variance could take the margin. Raising the limit is a change to `release.yml` and is not made here.
+**The release workflow's limits.** `release.yml` at `d27d897a` gives the job 20 minutes, and `go test ./...` runs with Go's default timeout of 10 minutes per package. Three rehearsals ran the job's steps on `ubuntu-24.04` without publishing, with Go 1.26.11 and no Go cache, as a tag push will have. A tag cannot read a branch's cache, and no workflow saves `setup-go`'s cache on `main`.
+- [Run 49019273131](https://github.com/looptender/looptender/actions/runs/49019273131/job/150776748783): passed in 18 min 4 s. `go test ./...` took 11 min 9 s, `cmd/looptender` 528 s, and `build-release.sh` 5 min 43 s.
+- [Run 49021916389](https://github.com/looptender/looptender/actions/runs/49021916389/job/150785318322), same source: **failed**. `cmd/looptender` reached 600 s and `go test` stopped it (`panic: test timed out after 10m0s`, while a test 2 s old was running). The package is now longer than the default timeout on some runs.
+- [Run 49023287759](https://github.com/looptender/looptender/actions/runs/49023287759/job/150789775100), with #1091's limits (`go test -timeout 20m`, job 35 minutes): passed in 22 min 18 s, with `cmd/looptender` at 625.5 s.
+- A tag pushed with `d27d897a`'s `release.yml` can fail this way, so #1091 must be on `main` and in the tagged commit.
 
 **CI on the candidate, per platform.** Merge-queue [Checks run 49007669847](https://github.com/looptender/looptender/actions/runs/49007669847) on `d27d897a`; every job passed.
 - **Linux amd64:** [Race partition 0](https://github.com/looptender/looptender/actions/runs/49007669847/job/150739036924), [Race partition 1](https://github.com/looptender/looptender/actions/runs/49007669847/job/150739036892) and [Race partition 2](https://github.com/looptender/looptender/actions/runs/49007669847/job/150739036978) run the Go suite under the race detector, including `TestScenarioUpgradeFromV040`. [Other checks (ubuntu-24.04)](https://github.com/looptender/looptender/actions/runs/49007669847/job/150739036919) runs `go vet ./...` and named checks.
