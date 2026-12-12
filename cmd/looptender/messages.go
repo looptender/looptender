@@ -494,6 +494,9 @@ func messagesStatusLine(stateDir string) string {
 			}
 			if queued+delivered+b.Unreadable > 0 {
 				line := fmt.Sprintf("%d queued, %d carried and not yet read", queued, delivered)
+				if delivered >= loopmsg.MaxUnread {
+					line += fmt.Sprintf(" (at the cap of %d: new messages to this loop are refused until it reads some)", loopmsg.MaxUnread)
+				}
 				if b.Unreadable > 0 {
 					line += fmt.Sprintf(", %d malformed entr(y/ies) skipped", b.Unreadable)
 				}

@@ -37,7 +37,7 @@ const (
 	MaxBodyBytes = 2048
 	MaxQueued    = 32
 	MaxPerDay    = 20
-	MaxHistory   = 64
+	MaxUnread    = 64
 	MaxFileBytes = 256 * 1024
 	MaxReadBytes = 2 * MaxFileBytes
 	MaxPairs     = 256
@@ -54,6 +54,7 @@ var (
 	ErrInvalid    = errors.New("the messages record is unreadable or invalid; nothing was written; a person can inspect it")
 	ErrNotAllowed = errors.New("no person has allowed messages from this loop to that loop")
 	ErrFull       = errors.New("the recipient already has the most queued messages it may hold")
+	ErrUnread     = errors.New("the recipient already holds 64 carried messages it has not read; nothing is dropped, so new messages are refused until it reads some or they expire")
 	ErrTooLarge   = errors.New("the recipient's mailbox has no room for a message this size; a shorter one may fit, and room returns as messages are read or expire")
 	ErrDailyCap   = errors.New("this pair has sent the most messages allowed today (UTC)")
 	ErrBody       = errors.New("the message body must be 1 to 2048 bytes of UTF-8 text without control characters other than newline and tab")
@@ -350,6 +351,26 @@ func encode(v any) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+func compact(v any) (json.RawMessage, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return json.RawMessage(bytes.TrimRight(buf.Bytes(), "\n")), nil
+}
+
+func Unread(b Box) int {
+	n := 0
+	for _, m := range b.Messages {
+		if m.State == StateDelivered {
+			n++
+		}
+	}
+	return n
+}
+
 func writeJSON(path string, v any) error {
 	data, err := encode(v)
 	if err != nil {
@@ -382,25 +403,6 @@ func prune(b *Box, now time.Time) {
 		}
 	}
 	b.Sent = sent
-	delivered := 0
-	for _, m := range b.Messages {
-		if m.State == StateDelivered {
-			delivered++
-		}
-	}
-	drop := delivered - MaxHistory
-	if drop <= 0 {
-		return
-	}
-	kept := b.Messages[:0]
-	for _, m := range b.Messages {
-		if drop > 0 && m.State == StateDelivered {
-			drop--
-			continue
-		}
-		kept = append(kept, m)
-	}
-	b.Messages = kept
 }
 
 func fileOf(b Box) (boxFile, error) {
@@ -409,7 +411,7 @@ func fileOf(b Box) (boxFile, error) {
 		f.Sent = []SentCount{}
 	}
 	for _, m := range b.Messages {
-		raw, err := json.Marshal(m)
+		raw, err := compact(m)
 		if err != nil {
 			return boxFile{}, err
 		}
@@ -499,6 +501,9 @@ func Send(dir string, req SendRequest, now time.Time) (Message, error) {
 	prune(&b, now)
 	if queued(b) >= MaxQueued {
 		return Message{}, ErrFull
+	}
+	if Unread(b) >= MaxUnread {
+		return Message{}, ErrUnread
 	}
 	today := dayOf(now)
 	idx := -1

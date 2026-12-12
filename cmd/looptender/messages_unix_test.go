@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/loopmsg"
@@ -235,5 +236,42 @@ func TestMessagesSendToAHeldLoopSaysSo(t *testing.T) {
 	code, out, errs := m.run("report", "send", "-c", m.f.cfg, "--to", "example-peer")
 	if code != exitOK || !strings.Contains(out, "but it is paused, so it receives nothing") || strings.Contains(out, "rides that loop's next wake") {
 		t.Fatalf("%d %q %q", code, out, errs)
+	}
+}
+
+func TestMessagesAtTheUnreadCapTheSenderLearnsAndStatusSaysSo(t *testing.T) {
+	m := newMessagesFixture(t)
+	if code, _, errs := m.run("", "allow", "--from", "example-loop", "--to", "example-peer"); code != exitOK {
+		t.Fatalf("allow: %s", errs)
+	}
+	if code, _, errs := m.run("first", "send", "-c", m.f.cfg, "--to", "example-peer"); code != exitOK {
+		t.Fatalf("send: %s", errs)
+	}
+	peerState := filepath.Join(m.f.dir, "state-peer")
+	box, err := loopmsg.List(m.dir, loopmsg.KeyOf(peerState))
+	if err != nil || len(box.Messages) != 1 {
+		t.Fatalf("box: %v", err)
+	}
+	from, to := box.Messages[0].From, box.Messages[0].To
+	now := messagesNow()
+	if err := loopmsg.MarkDelivered(m.dir, to.Key, []string{box.Messages[0].ID}, now); err != nil {
+		t.Fatal(err)
+	}
+	for n := 1; n < loopmsg.MaxUnread; n++ {
+		at := now.Add(time.Duration(n/loopmsg.MaxPerDay)*24*time.Hour + time.Duration(n)*time.Minute)
+		msg, err := loopmsg.Send(m.dir, loopmsg.SendRequest{From: from, To: to, Kind: loopmsg.KindReport, Body: "report"}, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := loopmsg.MarkDelivered(m.dir, to.Key, []string{msg.ID}, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, _, errs := m.run("one too many", "send", "-c", m.f.cfg, "--to", "example-peer")
+	if code != exitFailed || !strings.Contains(errs, "not stored") || !strings.Contains(errs, "carried messages it has not read") {
+		t.Fatalf("send at the cap: %d %s", code, errs)
+	}
+	if line := messagesStatusLine(peerState); !strings.Contains(line, "64 carried and not yet read (at the cap of 64") {
+		t.Fatalf("status line %q", line)
 	}
 }

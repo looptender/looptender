@@ -450,12 +450,16 @@ func TestAnOpenDirectoryIsRefused(t *testing.T) {
 	}
 }
 
-func TestHistoryIsBoundedAndQueuedIsKept(t *testing.T) {
+func TestTheUnreadCapRefusesAndDropsNothing(t *testing.T) {
 	dir, a, b, _ := loops(t)
 	allow(t, dir, a, b)
+	var ids []string
 	day := t0
-	for len(mustList(t, dir, b.Key).Messages) < MaxHistory+5 || queued(mustList(t, dir, b.Key)) == 0 {
+	for len(ids) < MaxUnread {
 		for range MaxPerDay {
+			if len(ids) == MaxUnread {
+				break
+			}
 			m, err := send(dir, a, b, "report", day)
 			if err != nil {
 				t.Fatal(err)
@@ -463,21 +467,38 @@ func TestHistoryIsBoundedAndQueuedIsKept(t *testing.T) {
 			if err := MarkDelivered(dir, b.Key, []string{m.ID}, day); err != nil {
 				t.Fatal(err)
 			}
-		}
-		if _, err := send(dir, a, b, "kept", day.Add(time.Minute)); err == nil {
-			t.Fatal("over the daily cap")
+			ids = append(ids, m.ID)
 		}
 		day = day.Add(24 * time.Hour)
-		if day.After(t0.Add(10 * 24 * time.Hour)) {
-			if _, err := send(dir, a, b, "queued at the end", day); err != nil {
-				t.Fatal(err)
-			}
-			break
-		}
+	}
+	if _, err := send(dir, a, b, "one too many", day); !errors.Is(err, ErrUnread) {
+		t.Fatalf("over the unread cap: %v", err)
 	}
 	box := mustList(t, dir, b.Key)
-	if len(box.Messages)-queued(box) > MaxHistory || queued(box) != 1 {
-		t.Fatalf("%d messages, %d queued", len(box.Messages), queued(box))
+	if Unread(box) != MaxUnread || queued(box) != 0 {
+		t.Fatalf("%d unread, %d queued", Unread(box), queued(box))
+	}
+	got, err := Read(dir, b.Key, ids[0], "", day)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("the oldest unread message was lost: %v", err)
+	}
+	if _, err := send(dir, a, b, "room again", day); err != nil {
+		t.Fatalf("after a read: %v", err)
+	}
+}
+
+func TestBodiesAreStoredWithoutHTMLEscaping(t *testing.T) {
+	dir, a, b, _ := loops(t)
+	allow(t, dir, a, b)
+	if _, err := send(dir, a, b, "a <b> & c", t0); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(boxPath(dir, b.Key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "a <b> & c") {
+		t.Fatalf("body was escaped: %s", raw)
 	}
 }
 
