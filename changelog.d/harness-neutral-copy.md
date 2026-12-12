@@ -1,0 +1,1 @@
+- Describe looptender as a headless, harness-neutral operations layer for coding agents in the README and architecture page, and list near the top of the README every supported app and CLI with the level of evidence the adapter matrix records for it.
