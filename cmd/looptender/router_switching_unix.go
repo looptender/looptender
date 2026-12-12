@@ -230,7 +230,7 @@ func routerSwitchingApply(ctx context.Context, routerDir, accountsDir string, wa
 }
 
 func studioRouterViewOf(catalog accounts.File, status routerStatusOut) *studioRouterView {
-	v := &studioRouterView{rooms: map[string]string{}, model: map[string]bool{}, held: map[string]bool{}, restricted: map[string]time.Time{}, nextState: status.NextState}
+	v := &studioRouterView{rooms: map[string]string{}, model: map[string]bool{}, held: map[string]bool{}, restricted: map[string]time.Time{}, unsaved: map[string]bool{}, nextState: status.NextState}
 	provider := map[string]string{}
 	for _, e := range catalog.Entries {
 		provider[e.ID] = e.Provider
@@ -242,6 +242,7 @@ func studioRouterViewOf(catalog accounts.File, status routerStatusOut) *studioRo
 		}
 		if s.Restricted != nil {
 			v.restricted[h] = *s.Restricted
+			v.unsaved[h] = s.Unsaved
 		}
 		if provider[s.ID] != login.ProviderClaude {
 			continue

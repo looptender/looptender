@@ -461,6 +461,9 @@ func (r *Router) Report(o front.Outcome) {
 func (r *Router) restricted(subscription string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if _, ok := r.banned[subscription]; ok {
+		return true
+	}
 	for _, s := range r.st.Order {
 		if s.ID == subscription {
 			return s.NeedsPerson == route.NeedsRestricted

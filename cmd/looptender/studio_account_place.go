@@ -102,6 +102,7 @@ func studioPlaceAccounts(out *studioAccounts, uses []accountuse.AccountUse, loop
 		if switching != nil && switching.router != nil {
 			if at, ok := switching.router.restricted[a.ID]; ok {
 				out.Items[i].RestrictedAt = &at
+				out.Items[i].RestrictionUnsaved = switching.router.unsaved[a.ID]
 			}
 		}
 		p := studioCanonicalProvider(a.Provider)

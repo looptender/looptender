@@ -753,7 +753,8 @@ those two rows. Both come from structured state only:
     restricted (a 403 with the provider's structured error) is never next: the router
     keeps the restriction across restarts and Studio's Accounts data shows it on the
     account as `restrictedAt`, the time it was first seen, with a line under subscription
-    switching. Only a person lifts it, from an ordinary terminal, with `looptender router
+    switching; `restrictionUnsaved` marks one the router could not save yet, which a
+    restart would end. Only a person lifts it, from an ordinary terminal, with `looptender router
     retry --account <label> --lift-restriction`; a BB thread or supervised session is
     refused, and no successful request, usage reset or new login lifts it
     ([router design](design/router.md#claude-code-on-macos-as-built)). The

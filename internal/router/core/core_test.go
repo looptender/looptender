@@ -611,3 +611,40 @@ func TestOnlyATypedForbiddenRecordsARestriction(t *testing.T) {
 		})
 	}
 }
+
+func TestASavedRestrictionKeepsItsOwnSessionsHomeOutsideTheSet(t *testing.T) {
+	reset := strconv.FormatInt(t0.Add(3*time.Hour).Unix(), 10)
+	limit := map[string]string{"anthropic-ratelimit-unified-5h-utilization": "1.0", "anthropic-ratelimit-unified-5h-reset": reset}
+	for _, c := range []struct {
+		name       string
+		restricted map[string]time.Time
+		live       bool
+		retry      bool
+	}{
+		{"saved, a new conversation", map[string]time.Time{"spare": t0}, false, false},
+		{"saved, at its limit", map[string]time.Time{"spare": t0}, false, true},
+		{"seen live, a new conversation", nil, true, false},
+		{"seen live, at its limit", nil, true, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			now := t0
+			l := &logins{fail: map[string]bool{}, now: &now}
+			r := core.New(core.Config{
+				Order:      []string{"main", "third"},
+				Home:       map[string]string{"client-spare": "spare"},
+				Logins:     l,
+				Now:        func() time.Time { return now },
+				Restricted: c.restricted,
+			})
+			if c.live {
+				r.Report(front.Outcome{Client: "client-spare", Conversation: "c0", Subscription: "spare", Status: 403, ErrorType: "permission_error"})
+			}
+			if c.retry {
+				r.Report(front.Outcome{Client: "client-spare", Conversation: "c1", Status: 429, Limit: true, Limits: limit})
+			}
+			if d := decide(t, r, front.Ask{Client: "client-spare", Conversation: "c1", Retry: c.retry, ExcludeOwn: c.retry}); !d.Own || d.Subscription != "" {
+				t.Fatalf("a restricted home outside the set had its session moved: %+v", d)
+			}
+		})
+	}
+}

@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -167,5 +168,61 @@ func TestStudioAccountsShowARouterRestriction(t *testing.T) {
 	studioPlaceAccounts(&out, nil, studioLoopsRead{}, &studioSwitching{On: true, router: v}, seen.Add(time.Hour))
 	if out.Items[0].RestrictedAt != nil || out.Items[1].RestrictedAt == nil || !out.Items[1].RestrictedAt.Equal(seen) {
 		t.Fatalf("Studio accounts: %+v", out.Items)
+	}
+}
+
+func TestRouterRestrictionThatCannotBeSavedIsShownAndSavedLater(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("a read-only folder does not stop root")
+	}
+	dir := shortRouterTestDir(t, "ru-")
+	cat := restrictionCatalog(t)
+	set := []string{"acct-main", "acct-spare"}
+	if err := writePrivateJSON(filepath.Join(dir, routerStateFileName), routerStateFile{Enabled: true, Accounts: set}); err != nil {
+		t.Fatal(err)
+	}
+	h := buildRouterHandler(dir, &cat, set, t.TempDir())
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	h.Report(front.Outcome{Client: "client-main", Subscription: "acct-spare", Status: 403, ErrorType: "permission_error"})
+	if st, _ := readRouterState(dir); len(st.Restricted) != 0 {
+		t.Fatalf("a read-only folder took the save: %+v", st)
+	}
+	for range 2 {
+		s := restrictionOf(t, h, "acct-spare")
+		if s.Off != "restricted" || s.Restricted.IsZero() || !s.RestrictionUnsaved {
+			t.Fatalf("an unsaved restriction shows %+v", s)
+		}
+	}
+	if s := restrictionOf(t, h, "acct-main"); s.RestrictionUnsaved {
+		t.Fatalf("an unrestricted subscription shows unsaved: %+v", s)
+	}
+	out := routerSubscriptionsOut(h.Status().Subscriptions)
+	if !out[1].Unsaved || !strings.Contains(out[1].Text, "not saved: ends at restart") {
+		t.Fatalf("router status shows %+v", out[1])
+	}
+	studio := routerStatusOut{Subscriptions: out}
+	v := studioRouterViewOf(cat, studio)
+	items := studioAccounts{Items: []studioAccount{{ID: cat.Handle("acct-main"), Provider: "claude-code"}, {ID: cat.Handle("acct-spare"), Provider: "claude-code"}}}
+	studioPlaceAccounts(&items, nil, studioLoopsRead{}, &studioSwitching{On: true, router: v}, time.Now())
+	if items.Items[1].RestrictedAt == nil || !items.Items[1].RestrictionUnsaved || items.Items[0].RestrictionUnsaved {
+		t.Fatalf("Studio accounts: %+v", items.Items)
+	}
+
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s := restrictionOf(t, h, "acct-spare")
+	if s.RestrictionUnsaved || s.Off != "restricted" {
+		t.Fatalf("after the folder is writable again: %+v", s)
+	}
+	st, _ := readRouterState(dir)
+	if at, ok := st.Restricted["acct-spare"]; !ok || !at.Equal(s.Restricted) {
+		t.Fatalf("the retried save wrote %+v", st)
+	}
+	if s := restrictionOf(t, buildRouterHandler(dir, &cat, set, t.TempDir()), "acct-spare"); s.Off != "restricted" {
+		t.Fatalf("after a restart the late-saved restriction shows %+v", s)
 	}
 }
