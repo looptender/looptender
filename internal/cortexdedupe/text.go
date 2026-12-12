@@ -167,3 +167,7 @@ func joinKeys(m map[string]bool) string {
 	sort.Strings(keys)
 	return strings.Join(keys, " ")
 }
+
+func Pinned(text string) bool {
+	return analyse(text).pinned
+}

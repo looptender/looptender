@@ -47,6 +47,10 @@ differs by a swap of two or more words, or by a pair of opposites missing from
 the list, can still be proposed with a suggested `supersedes` link; read both
 items before accepting one.
 
+Index upkeep (broken index links, notes missing from the index, superseded
+notes still indexed, notes with the same name) is the
+[index check](cortex-index.md)'s job.
+
 ## What is not compared
 
 - Markdown files without front matter, or whose front matter has no
