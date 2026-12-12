@@ -234,3 +234,30 @@ func TestEarlierTransferHoldNeedsTheTransferAsTheLastChange(t *testing.T) {
 		t.Fatal("no history")
 	}
 }
+
+func TestStopSaysArchiveEndsTheDaemon(t *testing.T) {
+	answers := true
+	old := stopDaemonAnswers
+	stopDaemonAnswers = func(context.Context, string) bool { return answers }
+	t.Cleanup(func() { stopDaemonAnswers = old })
+	path, _ := selfResumeTransferFixture(t, control.File{})
+	code, out := runControl(t, path, "", "stop")
+	if code != exitOK || !strings.Contains(out, ": stop requested\n"+stopDaemonNote+"\n") {
+		t.Fatalf("%d %s", code, out)
+	}
+	if code, out := runControl(t, path, "", "pause"); code != exitOK || strings.Contains(out, stopDaemonNote) {
+		t.Fatalf("pause: %d %s", code, out)
+	}
+	answers = false
+	if code, out := runControl(t, path, "", "stop"); code != exitOK || strings.Contains(out, "daemon") {
+		t.Fatalf("stop with no daemon: %d %s", code, out)
+	}
+}
+
+func TestStopOnANeverStartedLoopNamesNoDaemon(t *testing.T) {
+	path, _ := selfResumeTransferFixture(t, control.File{})
+	code, out := runControl(t, path, "", "stop")
+	if code != exitOK || strings.Contains(out, stopDaemonNote) {
+		t.Fatalf("%d %s", code, out)
+	}
+}
