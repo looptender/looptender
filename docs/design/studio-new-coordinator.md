@@ -1,10 +1,13 @@
 # Start a coordinator from Studio (design)
 
-Status: **proposal, needs the owner's decision.** Target: v0.6.0. No code,
-configuration key, command or Studio page changes with this document, and
-AGENTS.md is not edited. The wording proposed for AGENTS.md is quoted in
-[the safety boundary](#3-the-safety-boundary) for the owner to accept or
-change.
+Status: **decided by the owner on 2026-12-12: "yes to all"** on the ten
+questions in [section 5](#5-questions-for-the-owner), each as recommended.
+Target: v0.6.0. Nothing is built, and slice 1 waits for #1065 (working
+agreement) and #1063 (messages between loops). No code, configuration key,
+command or Studio page changes with this document, and AGENTS.md is not
+edited. The AGENTS.md wording quoted in
+[the safety boundary](#3-the-safety-boundary) is accepted in principle; the
+pull request that applies it shows the owner the exact text again.
 
 The owner, 2026-12-12: "im not sure what it looks like but there has to be an
 easy way to spin coordinators from studio imo", after "getting off bb is
@@ -227,7 +230,7 @@ Starting a coordinator creates a conversation, whether a person clicks in
 Studio or runs `start`. It becomes a fifth stated case, and the first start of
 a headless loop becomes a person's step everywhere, not only in Studio.
 
-Proposed AGENTS.md wording, **for the owner to accept; not applied**:
+Proposed AGENTS.md wording, **accepted in principle by the owner on 2026-12-12 (question 1); not applied here, and shown to the owner as exact text in the pull request that applies it**:
 
 > The fifth is a coordinator a person starts: the first session of a loop
 > whose first route is a headless agent, started only when a person confirms
@@ -326,6 +329,10 @@ once slice 1 lands. **Has** = works; **partial** = works with a stated gap;
 
 Each has a recommendation and a one-word default.
 
+Decided by the owner on 2026-12-12: "yes to all". Every question below is
+decided as recommended: 1 yes, 2 yes, 3 yes, 4 later, 5 yes, 6 worktree,
+7 yes, 8 ticked, 9 keep, 10 yes.
+
 1. **Fifth case.** Accept the quoted AGENTS.md wording, so starting a
    coordinator is a stated case that only a person can do?
    Recommended: yes. **Default: yes.**
@@ -361,7 +368,7 @@ Each has a recommendation and a one-word default.
 
 ## Not covered and not verified
 
-- Nothing here is built. The trial evidence is from one project on one
+- Nothing here is built; the decisions above approve the design, not an implementation. The trial evidence is from one project on one
   device on 2026-12-12; the permission findings were seen with the real
   Claude Code CLI, and the patched profile was rehearsed with stand-in agents
   only.
