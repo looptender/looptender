@@ -968,6 +968,8 @@ each of up to four projects from the Cortex project registry, in slug order).
 Gemini, Antigravity, Grok Build, Copilot, opencode, or Agents for the shared
 `.agents/skills`.
 
+It also reads the skills a switched route loads (`scope: "route"`, [below](#route-folders)).
+
 ```json
 {
   "schemaVersion": 2, "readAt": "2026-12-07T09:00:00Z",
@@ -1039,6 +1041,46 @@ Rules:
 - Read-only: a `POST` is refused. Nothing here installs, moves, copies, syncs,
   deletes or enables a skill.
 - At most 200 groups; `omitted` counts the rest.
+
+### Route folders
+
+A route that runs with its own login folder (`account_dir` in `routes.yaml`,
+passed as `CLAUDE_CONFIG_DIR` or `CODEX_HOME`) loads the skills in that
+folder's `skills/` instead of `~/.claude/skills` or `~/.codex/skills`. The
+document adds one root per such folder, after the user and project roots:
+
+```json
+{ "harness": "Claude Code", "scope": "route", "folder": "Routes 2, 4 · skills",
+  "state": "observed", "skills": 26, "defaultFolder": "~/.claude/skills",
+  "routes": [ { "rank": 2, "providerName": "Claude Code",
+                "model": "example-large", "effort": "medium" },
+              { "rank": 4, "providerName": "Claude Code",
+                "model": "example-small" } ] }
+```
+
+- **Which folders.** A standard route (`routes.yaml`, Claude Code or Codex)
+  whose `account_dir` is the folder of an `explicit_directory` account in the
+  accounts catalog, and that folder is inside the accounts directory, resolved
+  the same way Ask and Accounts resolve it. Routes on the same folder share one
+  root. At most 16 folders; `routeFoldersOmitted` counts the rest. Antigravity
+  and Grok Build accounts are not read: Antigravity has no per-account folder,
+  and standard routes are Claude Code or Codex only (a Grok Build login
+  folder is used only from a loop's own list).
+- **Only `skills/`.** The only root is `<account folder>/skills`, read by the
+  same inventory code, caps and link rules as every other root. Nothing else
+  in the account folder is opened, listed or examined: no credentials,
+  settings or sessions. A link inside `skills/` is followed only into one of
+  the selected skills folders; a link to anything else in the account folder
+  is reported as `external_link_unknown` and not opened.
+- **Labelled by route.** `folder` is `Route <rank> · skills` (or
+  `Routes 2, 4 · skills`), ranks as on the Routes page. `routes` lists each
+  route's `rank`, `providerName`, `model` and `effort`; its `id` is added only
+  with `?identifiers=1`. The account's name, id and folder path are never
+  sent: route roots and their copies carry no `path` or `linkTarget`, even
+  with identifiers.
+- **Compared with the default folder.** `defaultFolder` is the folder the
+  same harness loads without a login folder (`~/.claude/skills` or
+  `~/.codex/skills`). Studio compares the two by skill name and digest.
 
 In-process, a core that serves this also implements Studio's optional
 `SkillsBackend` interface, `Skills(ctx, identifiers bool)`, returning the
