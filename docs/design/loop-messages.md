@@ -1,6 +1,6 @@
 # Messages between loops
 
-Status: proposed, needs a decision. Nothing here is built. Target: v0.6.0 at
+Status: decided on 2026-12-12 (see [questions for the owner](#questions-for-the-owner)); the first slice is being built, slice 2 is not started. Target: v0.6.0 at
 the earliest (see [release](#release)). A smaller [first slice](#first-slice-for-a-coordinator-without-bb)
 can come sooner, for a trial coordinator that runs without BB.
 
@@ -406,8 +406,15 @@ we have to add supervisor to supverisor first then thats finee": question 1
 (build the first slice now, as its own pull request), question 3 (a pointer line
 and `messages read`, body at most 2 KiB) and question 4 (a person allows each
 directed pair from an ordinary terminal with the person-only guards; Studio
-later; withdraw by anyone). Questions 2 and 5 remain open for the owner and do
-not block the first slice.
+later; withdraw by anyone).
+
+Decided on 2026-12-12 by the Looptender coordinator under the owner's "keep
+going as you recommend": question 2 (a message may cause a wake only in slice
+2, per directed pair a person allows, 4 a day per pair, at most one per 15
+minutes per recipient, counted in `max_sends`) and question 5 (two loops that
+have a pair stop using `bb thread tell` with each other; it stays for answering
+a thread that messaged you and for threads that are not loops). Slice 2 is not
+started.
 
 1. **Build it, or use Cortex and `bb thread tell`?** Recommended: build the
    [first slice](#first-slice-for-a-coordinator-without-bb) now, start the
