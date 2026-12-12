@@ -253,6 +253,48 @@ coordinator.
 **BB to headless** is the same control with a headless route, plus the
 additions in option A below.
 
+### Where the destination is created, and its labels
+
+Trial 1 found two traps in today's manual path:
+
+- A destination thread created in a fresh BB environment cannot take over.
+  `transfer preview --across-environment` reports `compatible_metadata`, but
+  `apply` rejects `--across-environment` as preview-only and then refuses
+  because the environments differ. Nothing tells the person to create the
+  destination in the source thread's environment.
+- A provider change needs `--provider`, `--model`, `--reasoning` and
+  `--quota-group` typed by hand.
+
+**Decision proposed: the move control creates the destination in the right
+place. `transfer apply` is not extended across environments.** A
+`bb.new_thread` handoff already spawns the thread in the project and
+environment of the conversation it continues, read with `bb thread show`, so
+the destination and the source cannot be in different environments. A
+headless route's working directory defaults to the source thread's working
+directory, and the review refuses one outside the loop's progress
+repositories and their worktrees. Extending apply across environments would
+need a rule for moving progress repositories, worktrees and lane parents
+between checkouts. That is a larger change, and the person does not need it
+once the control creates the destination.
+
+The person types no labels. Studio offers the providers and models the device
+already has, from the provider catalog, and the efforts each model accepts.
+The quota group and account come from the account the person picks; with
+one account for that provider, it is picked for them. The review shows every
+label it will write. The default model and effort for a coordinator are those
+in shared rule 1; any other choice is shown as a departure.
+
+Two small fixes to the manual path, separate from this design and with no
+state-format change:
+
+- The preview with `--across-environment` reports, next to
+  `compatible_metadata`, that `transfer apply` cannot perform this move and
+  that the destination must be in the source thread's environment.
+  `applySupported` is already `false` for such a plan, but the text does not
+  say so.
+- The `transfer apply` error for an environment difference names the source
+  environment and points to the Studio control.
+
 What is new for both: the `move_to` review and confirm that add a route and a
 move in one step; listing harnesses, providers and accounts the device
 already has (read only, no provider request); the "keep it there" line.
@@ -371,6 +413,12 @@ marked ✱.
   leaves the route and moves nothing; refused for an agent session, a BB
   thread, a supervised session and a remote device; refused for an
   unconfigured account.
+- The created thread is in the source thread's BB environment, even when the
+  person's other threads are elsewhere; a headless working directory outside
+  the progress repositories is refused in the review ✱. The review fills the
+  quota group and account from the chosen account and writes no label the
+  person did not see.
+- Preview with `--across-environment` says apply cannot perform the move ✱.
 - BB to BB on another provider through `move_to`: the next check spawns exactly
   one thread on the new provider whose first prompt carries the brief and
   `Continue from @thread:<old>` with no person-typed text ✱; ownership follows,
