@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -34,6 +35,9 @@ func statusNextStep(out statusOut) string {
 	}
 	switch out.ControlState {
 	case "disabled":
+		if holds := controlHolds(out.Control); len(holds) > 0 {
+			return fmt.Sprintf("the loop is also held (%s): resume clears the hold and start turns supervision on; it sends nothing until both are done", strings.Join(holds, ", "))
+		}
 		return "start turns supervision on; nothing is sent while the loop is disabled"
 	case "completed":
 		return "the task is marked complete; stop and archive the loop when you are done with it, or resume to reopen it"
@@ -53,6 +57,19 @@ func statusNextStep(out statusOut) string {
 	return ""
 }
 
+func controlHolds(c control.File) []string {
+	var holds []string
+	for _, h := range []struct {
+		on   bool
+		name string
+	}{{c.Stop, "stop requested"}, {c.Paused, "paused"}, {c.AwaitingUser, "awaiting user"}, {c.Completed, "completed"}} {
+		if h.on {
+			holds = append(holds, h.name)
+		}
+	}
+	return holds
+}
+
 func initSummaryTarget(o initOptions) string {
 	if o.agent == "bb" {
 		return "BB thread " + o.thread
@@ -65,7 +82,11 @@ func printInitSummary(w io.Writer, o initOptions, configPath string) {
 	fmt.Fprintf(w, "Summary: loop %s will keep %s going on %s.\n", o.name, target, o.project)
 	fmt.Fprintln(w, "  Supervision stays off until you run start; setup runs no agent.")
 	fmt.Fprintf(w, "  Configuration: %s\n", configPath)
-	fmt.Fprintln(w, "  Next: run doctor, then start (both commands are printed at the end).")
+	if o.dryRun {
+		fmt.Fprintln(w, "  Dry run: nothing is written, so no doctor or start command is printed.")
+	} else {
+		fmt.Fprintln(w, "  Next: run doctor, then start (both commands are printed at the end).")
+	}
 	fmt.Fprintln(w, "Details:")
 }
 
@@ -75,6 +96,12 @@ func doctorVerdict(r doctorReport) string {
 	ready := "no problems found"
 	if r.ControlState == "disabled" {
 		ready = "ready to start"
+	}
+	if len(r.holds) > 0 {
+		ready = fmt.Sprintf("held (%s); it sends nothing until resume", strings.Join(r.holds, ", "))
+		if r.ControlState == "disabled" {
+			ready = fmt.Sprintf("held (%s) and disabled; it sends nothing until resume and start", strings.Join(r.holds, ", "))
+		}
 	}
 	for _, c := range r.Checks {
 		switch c.Status {
@@ -87,7 +114,9 @@ func doctorVerdict(r doctorReport) string {
 		}
 	}
 	note := ""
-	if unavailable > 0 {
+	if unavailable > 0 && r.offline {
+		note = fmt.Sprintf("; %d not checked or not recorded yet ([unavailable] below; --offline skips the checks that run a CLI or use the network)", unavailable)
+	} else if unavailable > 0 {
 		note = fmt.Sprintf("; %d not checked or not recorded yet ([unavailable] below; often expected before the first check)", unavailable)
 	}
 	switch {

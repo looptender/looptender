@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -13,19 +14,21 @@ func TestStatusSummaryComesFirstAndSaysTheNextStep(t *testing.T) {
 	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	for _, c := range []struct {
 		control, daemon string
+		hold            control.File
 		archived        bool
 		check           *state.Check
 		want            []string
 	}{
-		{"disabled", "not_recorded", false, nil, []string{"summary:   disabled; idle", "last check: none recorded yet", "next step: start turns supervision on"}},
-		{"enabled", "responsive", false, &state.Check{At: at, Action: "wake", Outcome: "succeeded"}, []string{"last check: 2026-12-01T09:00:00Z, wake, outcome succeeded", "supervisor: responsive"}},
-		{"enabled", "not_recorded", false, nil, []string{"next step: no supervisor answers; run start"}},
-		{"completed", "responsive", false, nil, []string{"next step: the task is marked complete; stop and archive"}},
-		{"stop requested", "responsive", false, nil, []string{"archive the loop when you are done with it, which also ends its daemon"}},
-		{"awaiting user", "responsive", false, nil, []string{"a person is needed"}},
-		{"stop requested", "not_recorded", true, nil, []string{"none; the loop is archived"}},
+		{"disabled", "not_recorded", control.File{}, false, nil, []string{"summary:   disabled; idle", "last check: none recorded yet", "next step: start turns supervision on"}},
+		{"disabled", "not_recorded", control.File{Stop: true, Paused: true}, false, nil, []string{"next step: the loop is also held (stop requested, paused): resume clears the hold and start turns supervision on"}},
+		{"enabled", "responsive", control.File{}, false, &state.Check{At: at, Action: "wake", Outcome: "succeeded"}, []string{"last check: 2026-12-01T09:00:00Z, wake, outcome succeeded", "supervisor: responsive"}},
+		{"enabled", "not_recorded", control.File{}, false, nil, []string{"next step: no supervisor answers; run start"}},
+		{"completed", "responsive", control.File{}, false, nil, []string{"next step: the task is marked complete; stop and archive"}},
+		{"stop requested", "responsive", control.File{}, false, nil, []string{"archive the loop when you are done with it, which also ends its daemon"}},
+		{"awaiting user", "responsive", control.File{}, false, nil, []string{"a person is needed"}},
+		{"stop requested", "not_recorded", control.File{}, true, nil, []string{"none; the loop is archived"}},
 	} {
-		out := statusOut{ControlState: c.control, Runtime: runtimeStatus{Reason: "idle", NextCheck: "normally due soon"}, Daemon: daemonStatus{State: c.daemon}}
+		out := statusOut{ControlState: c.control, Control: c.hold, Runtime: runtimeStatus{Reason: "idle", NextCheck: "normally due soon"}, Daemon: daemonStatus{State: c.daemon}}
 		if c.archived {
 			out.Archived = &archiveView{}
 		}
@@ -56,15 +59,20 @@ func TestDoctorVerdict(t *testing.T) {
 	}
 	for _, c := range []struct {
 		control string
+		holds   []string
+		offline bool
 		checks  []doctorCheck
 		want    string
 	}{
-		{"disabled", checks("config", "ok", "heartbeat", "unavailable", "probes", "unknown"), "verdict: ready to start; no errors or warnings; 2 not checked or not recorded yet"},
-		{"enabled", checks("config", "ok"), "verdict: no problems found; no errors or warnings"},
-		{"disabled", checks("routes.single", "warning", "config", "ok"), "verdict: ready to start; 1 warning to read first (routes.single)"},
-		{"disabled", checks("config", "error", "task", "error", "routes.single", "warning"), "verdict: 2 to fix first (config, task); 1 warning (routes.single)"},
+		{"paused", []string{"paused"}, false, checks("config", "ok"), "verdict: held (paused); it sends nothing until resume; no errors or warnings"},
+		{"disabled", []string{"stop requested"}, false, checks("config", "ok"), "verdict: held (stop requested) and disabled; it sends nothing until resume and start"},
+		{"disabled", nil, true, checks("config", "ok", "agent.codex.login", "unavailable"), "verdict: ready to start; no errors or warnings; 1 not checked or not recorded yet ([unavailable] below; --offline skips"},
+		{"disabled", nil, false, checks("config", "ok", "heartbeat", "unavailable", "probes", "unknown"), "verdict: ready to start; no errors or warnings; 2 not checked or not recorded yet"},
+		{"enabled", nil, false, checks("config", "ok"), "verdict: no problems found; no errors or warnings"},
+		{"disabled", nil, false, checks("routes.single", "warning", "config", "ok"), "verdict: ready to start; 1 warning to read first (routes.single)"},
+		{"disabled", nil, false, checks("config", "error", "task", "error", "routes.single", "warning"), "verdict: 2 to fix first (config, task); 1 warning (routes.single)"},
 	} {
-		if got := doctorVerdict(doctorReport{ControlState: c.control, Checks: c.checks}); !strings.HasPrefix(got, c.want) {
+		if got := doctorVerdict(doctorReport{ControlState: c.control, holds: c.holds, offline: c.offline, Checks: c.checks}); !strings.HasPrefix(got, c.want) {
 			t.Fatalf("got %q, want prefix %q", got, c.want)
 		}
 	}
@@ -79,5 +87,16 @@ func TestInitPrintsASummaryBeforeTheDetails(t *testing.T) {
 	summary, loop := strings.Index(out, "Summary: loop example-loop will keep a new headless codex session going on "), strings.Index(out, "\nLoop: example-loop\n")
 	if summary != 0 || loop < summary || !strings.Contains(out[:loop], "Supervision stays off until you run start") || !strings.Contains(out, "Details:\nLoop: ") {
 		t.Fatalf("summary not first:\n%s", out)
+	}
+}
+
+func TestInitDryRunSummaryPromisesNoCommands(t *testing.T) {
+	f := newSetupFixture(t)
+	code, out, errOut := f.run(t, append(f.args(), "--dry-run"), "")
+	if code != 0 {
+		t.Fatalf("%d %s", code, errOut)
+	}
+	if !strings.Contains(out, "Dry run: nothing is written, so no doctor or start command is printed.") || strings.Contains(out, "both commands are printed") {
+		t.Fatalf("dry run summary:\n%s", out)
 	}
 }

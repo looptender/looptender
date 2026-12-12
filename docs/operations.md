@@ -333,6 +333,8 @@ Covered by tests on stand-ins only: a BB stand-in and a headless Claude Code sta
 
 `keepgoing status` is read-only and makes no provider calls. The one exception is `--client NAME@VERSION`, which a local program such as the BB plugin passes to say which version of itself is asking. It records that program's version in the panel's private `clients.json`, for the panel's [Versions view](dock.md#what-the-page-shows), and only when the panel's directory already exists. It never changes the output. It shows the task source (inline or a file, without task text), configured target/thread and quota group, current control holds, and the latest recorded decision. `status --json` keeps its existing fields and adds `taskSource`, optional `taskFile`, `targetConfigured`, and `runtime`; agent identities now include `group`. When the accounts catalog and loop registry are readable, `status` also annotates shared active loops on the loop's account line and surfaces any active `shared_near_limit` warning (`accountShare` in `--json`, failing open if either store is unreadable; see [Cross-loop account use summary](accounts.md#cross-loop-account-use-summary-unreleased)). A missing or disabled fallback no longer appears to be the primary: `targetConfigured` is false and `targetAgent` is empty. Use `doctor` to check live BB target identity separately.
 
+Text `status` starts with a short summary: a `summary:` line with the control state and the reason, the last check (time, action, outcome), the next check and whether a supervisor answers, and, when the loop is held, disabled or has no supervisor answering, a `next step:`. A disabled loop that is also held (stop requested, paused, awaiting a person or completed) names the hold in its next step, since `start` alone leaves a hold in place. A `details:` line follows, then every line status printed before, unchanged. `status --json` is unchanged.
+
 New ticks persist `state.lastCheck` with:
 
 - `at`, the caller's `version`, and the final action `target`;
@@ -427,8 +429,6 @@ Claude Code is not covered: no Claude Code result object with usage fields has b
 ### Withheld-check and send counts
 
 <a id="savings-figures"></a>
-
-Text `status` starts with a short summary: a `summary:` line with the control state and the reason, the last check (time, action, outcome), the next check and whether a supervisor answers, and, when the loop is held, disabled or has no supervisor answering, a `next step:`. A `details:` line follows, then every line status printed before, unchanged. `status --json` is unchanged.
 
 `status` adds counts of what looptender sent and withheld for the loop over the last 7 UTC days, today included, projected from records it already keeps: the incident history (`incidents.json`) and the [context window reading](#context-window-reading). Status reads them only; it calls no provider and no `bb`, and writes nothing. No decision reads the figures. The block's first line starts `counts:` and says the figures are not measured savings; until this change it started `savings:` and called them measured. There is no money figure, no single headline number and no comparison with an ordinary chat: in a chat nobody is woken at all, so looptender adds sends there rather than saving them.
 
