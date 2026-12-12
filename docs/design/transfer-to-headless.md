@@ -1,11 +1,13 @@
 # Moving a coordinator to another harness or provider (design)
 
-Status: **proposal for the owner's decision. No code.** Target: v0.6.0.
-Covers one Studio control for moving a coordinator to another provider in BB
-or to a headless session. Nothing
-here touches the v0.5.0 freeze. The recommended option needs one state-format
-change (a new form of loop ownership in `control.json`, below); it is not made
-here, and it waits for the owner's word and a separately reviewed slice.
+Status: **decided by the owner on 2026-12-12: option A, with the answers
+recorded under [Questions for the owner](#questions-for-the-owner).** Target:
+v0.6.0. Covers one Studio control for moving a coordinator to another provider
+in BB or to a headless session. Nothing here touches the v0.5.0 freeze. The
+session-owner form of ownership is an accepted state-format change; it ships
+bundled with one other pending format change in a single one-way install that
+still needs the owner's word when ready. Slice 1 (the Studio control for BB to
+another BB provider) needs no state-format change.
 
 ## The problem
 
@@ -238,9 +240,12 @@ generation and the daemon follows it; no await-user hold is left; the old
 thread's direct children are re-parented to the new thread (within the 50-lane
 cap); blocked lanes on the old provider are replaced only if the candidate
 sets `bb.replace_blocked_children`; the old thread is not stopped, archived or
-messaged. It is bounded by `loop.limits.max_new_threads` (default 3 over the
-loop's life, at most 10) and one hour between creations, and an unknown spawn
-outcome holds for a person and is never retried. The brief tells the new
+messaged. A person's move does not use `loop.limits.max_new_threads`, which
+stays the cap on automatic creation. It is bounded instead by the person: each
+creation needs its own confirmed Studio review, one request at a time, acted on
+at most once within 30 minutes. It keeps the one hour between creations,
+shared with automatic creations, so at most one thread an hour whoever asked.
+An unknown spawn outcome holds for a person and is never retried. The brief tells the new
 thread to finish the takeover checklist that is not Looptender's: rename
 itself to the project's convention, update the Current block, record its
 rules receipt.
@@ -422,8 +427,8 @@ marked ✱.
 - BB to BB on another provider through `move_to`: the next check spawns exactly
   one thread on the new provider whose first prompt carries the brief and
   `Continue from @thread:<old>` with no person-typed text ✱; ownership follows,
-  children are re-parented, no await-user hold; at the creation cap or inside
-  the hour the review refuses; an unknown spawn holds and is not retried.
+  children are re-parented, no await-user hold; `max_new_threads` is not
+  consumed; inside the hour the review refuses; an unknown spawn holds and is not retried.
 - `decide.PersonMove` table: a headless route with BB lanes active, starting,
   in error, or an incomplete listing → dropped with `bb_lanes_busy` or
   `bb_lanes_unknown` ✱; idle lanes only → `allowed`; stop, pause, hold and
@@ -479,28 +484,37 @@ not repeated.
 
 1. **Option.** A (recommended), B or C? With A, the first slice is the one
    Studio control and already covers BB-to-BB provider moves.
+   Decided (owner, 2026-12-12), accepting the coordinator's recommendation: option A.
 2. **Creation cap.** A coordinator moved between BB providers several times
    uses the loop's `max_new_threads` (default 3, at most 10 over its life). Keep
    that cap for person moves, or count a person's move separately?
+   Decided (owner, 2026-12-12), accepting the coordinator's recommendation: a person's own moves are counted separately from `max_new_threads`, which stays the cap on automatic creation.
 3. **State format.** Accept the session-owner form of ownership in
    `control.json`, as the next state format, with a one-way install that
    needs your word?
+   Decided (owner, 2026-12-12), accepting the coordinator's recommendation: accepted as a state-format change, bundled with one other pending format change into a single one-way install that still needs the owner's word when ready.
 4. **Durable or temporary.** Should a move stay there (the destination
    route becomes the first route, or `switch_back` is off), or follow
    the preferred-routes rule back to the old BB thread? Recommended: the review
    offers "keep it there" as an explicit line, off by default.
+   Decided (owner, 2026-12-12), accepting the coordinator's recommendation: follow preferred routes back by default; the review offers "keep it there", off by default.
 5. **BB lanes.** L1, finish first (recommended), or L2, leave them running
    with a warning?
+   Decided (owner, 2026-12-12), accepting the coordinator's recommendation: L1, refuse while BB lanes are working.
 6. **Self-resume.** Should the headless session be able to clear an
    `await-user` it set itself, as an owning thread can (shared rule 11)?
    Recommended: not in the first slice; it widens what a supervised session
    may do.
+   Decided (owner, 2026-12-12), accepting the coordinator's recommendation: no self-resume by a headless session in the first version.
 7. **Lanes in the same review.** Offer "enable Looptender lanes" with both caps
    in the move review (recommended), or keep it a separate step?
+   Decided (owner, 2026-12-12), accepting the coordinator's recommendation: offer "enable Looptender lanes" with both caps in the same review.
 8. **AGENTS.md wording.** A headless route's own session started by a brief is
    treated as the route's session, not as a created conversation, as person
    move's `own_session` mode already treats it. Confirm that no AGENTS.md
    change is needed?
+   Decided (owner, 2026-12-12), accepting the coordinator's recommendation: no AGENTS.md change expected; an independent reviewer confirms at build time.
 9. **Codex.** A headless Codex coordinator departs from shared rule 1
    (coordinators on Claude Opus 5.5 medium on Claude Code). Allowed per trial
    with your word, or Claude Code only?
+   Decided (owner, 2026-12-12), accepting the coordinator's recommendation: a headless Codex coordinator is allowed per trial.
