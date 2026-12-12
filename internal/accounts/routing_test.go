@@ -77,6 +77,32 @@ func TestAccountReservesLifecycleAndGuards(t *testing.T) {
 	}
 }
 
+func TestSetReserveFromRefusesAMovedReserve(t *testing.T) {
+	dir, ids := orderFixture(t, 1)
+	accountID := ids[0]
+	now := time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC)
+	person := ReserveChanger{By: "person", Caller: "person", Via: "panel"}
+
+	if _, _, err := SetReserveFrom(dir, accountID, 0, 20, true, person, now); err != nil {
+		t.Fatalf("from 0 to 20: %v", err)
+	}
+	before, after, err := SetReserveFrom(dir, accountID, 0, 30, true, person, now.Add(time.Minute))
+	if !errors.Is(err, ErrReserveMoved) || before != 20 || after != 20 {
+		t.Fatalf("stale from 0: got %d->%d err=%v, want ErrReserveMoved at 20", before, after, err)
+	}
+	if _, _, err := SetReserveFrom(dir, accountID, 3, 30, true, person, now); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("invalid from: got %v, want ErrInvalid", err)
+	}
+	before, after, err = SetReserveFrom(dir, accountID, 20, 30, true, person, now.Add(2*time.Minute))
+	if err != nil || before != 20 || after != 30 {
+		t.Fatalf("from 20 to 30: got %d->%d err=%v", before, after, err)
+	}
+	rf, err := LoadReserves(dir)
+	if err != nil || rf.Reserves[accountID] != 30 || len(rf.History) != 2 {
+		t.Fatalf("after: %+v err=%v", rf, err)
+	}
+}
+
 func TestAccountReservesCorruptAndHistoryCap(t *testing.T) {
 	dir, ids := orderFixture(t, 1)
 	accountID := ids[0]

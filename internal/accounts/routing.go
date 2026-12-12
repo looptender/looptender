@@ -28,6 +28,8 @@ const (
 
 var ErrPersonRequired = errors.New("only a person may lower a personal usage reserve")
 
+var ErrReserveMoved = errors.New("personal usage reserve changed since it was read")
+
 type ReserveChanger struct {
 	By     string
 	Caller string
@@ -107,6 +109,17 @@ func LoadReserves(dir string) (ReservesFile, error) {
 }
 
 func SetReserve(dir, accountID string, pct int, person bool, who ReserveChanger, at time.Time) (int, int, error) {
+	return setReserve(dir, accountID, -1, pct, person, who, at)
+}
+
+func SetReserveFrom(dir, accountID string, from, pct int, person bool, who ReserveChanger, at time.Time) (int, int, error) {
+	if !ValidReservePercent(from) {
+		return 0, 0, ErrInvalid
+	}
+	return setReserve(dir, accountID, from, pct, person, who, at)
+}
+
+func setReserve(dir, accountID string, from, pct int, person bool, who ReserveChanger, at time.Time) (int, int, error) {
 	if checkDir(dir) != nil || !validToken(accountID) || !ValidReservePercent(pct) || !who.valid() || at.IsZero() {
 		return 0, 0, ErrInvalid
 	}
@@ -130,6 +143,9 @@ func SetReserve(dir, accountID string, pct int, person bool, who ReserveChanger,
 		return 0, 0, err
 	}
 	before := rf.Reserves[accountID]
+	if from >= 0 && before != from {
+		return before, before, ErrReserveMoved
+	}
 	if pct < before && !person {
 		return before, before, ErrPersonRequired
 	}

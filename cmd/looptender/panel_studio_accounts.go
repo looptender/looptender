@@ -828,15 +828,10 @@ func (c *panelChanges) confirmStudioAccount(session, action, value string) panel
 		if review.afterReserve < review.beforeReserve && !person {
 			return c.studioNonPersonRefused(session, "Only a person can lower a personal usage reserve. Nothing was changed.")
 		}
-		reserves, err := accounts.LoadReserves(dir)
-		if err != nil {
-			return studioAccountRefused("The personal usage reserves file could not be read. Nothing was changed.")
-		}
-		if reserves.Reserves[review.accountID] != review.beforeReserve {
-			return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "The personal usage reserve changed since this review. Review again; nothing was changed.", Retry: true}}
-		}
-		if _, _, err := accounts.SetReserve(dir, review.accountID, review.afterReserve, person, review.who, now); err != nil {
+		if _, _, err := accounts.SetReserveFrom(dir, review.accountID, review.beforeReserve, review.afterReserve, person, review.who, now); err != nil {
 			switch {
+			case errors.Is(err, accounts.ErrReserveMoved):
+				return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "The personal usage reserve changed since this review. Review again; nothing was changed.", Retry: true}}
 			case errors.Is(err, accounts.ErrPersonRequired):
 				return c.studioNonPersonRefused(session, "Only a person can lower a personal usage reserve. Nothing was changed.")
 			case errors.Is(err, accounts.ErrChanged):
