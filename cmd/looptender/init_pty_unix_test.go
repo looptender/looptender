@@ -120,16 +120,24 @@ func TestInitOnARealTerminalDropsANameTypedBeforeTheConfirmation(t *testing.T) {
 	}
 }
 
-func TestInitOnARealTerminalRefusesATaskPastedAsTwoLines(t *testing.T) {
-	s := startOnPTY(t, nil)
-	s.waitFor("Loop name", 1)
-	s.typeLines("example-loop")
-	s.waitFor("how will you know it is done?", 1)
-	s.typeLines("Add a fictional README.", "Done when it is committed.")
-	if code := s.exit(); code == 0 || !strings.Contains(s.errOut.String(), "the task arrived as more than one line") {
-		t.Fatalf("%d %s %s", code, s.out.String(), s.errOut.String())
+func TestInitOnARealTerminalStopsWhenMoreInputArrivesWithTheTask(t *testing.T) {
+	for name, rest := range map[string][]string{
+		"a task pasted as two lines":      {"Add a fictional README.", "Done when it is committed."},
+		"answers typed ahead of the task": {"Add a fictional README. Done when it is committed.", "2", "example-loop"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := startOnPTY(t, nil)
+			s.waitFor("Loop name", 1)
+			s.typeLines("example-loop")
+			s.waitFor("how will you know it is done?", 1)
+			s.typeLines(rest...)
+			errOut := s.errOut.String
+			if code := s.exit(); code == 0 || !strings.Contains(errOut(), "more input arrived with the task: either the task was pasted as more than one line, or later answers were typed ahead") || strings.Contains(errOut(), "the task arrived as more than one line") {
+				t.Fatalf("%d %s %s", code, s.out.String(), errOut())
+			}
+			wroteNothing(t, s.f)
+		})
 	}
-	wroteNothing(t, s.f)
 }
 
 func withoutPendingQuery(t *testing.T, flushToo bool) {
@@ -183,7 +191,7 @@ func TestInitAdvancedWithoutAPendingQueryStopsAtARefusedAnswer(t *testing.T) {
 	s := startOnPTY(t, func(f setupFixture) []string { return append(f.shortArgs(), "--advanced") })
 	s.waitFor("Loop name", 1)
 	s.typeLines("Example Loop")
-	if code := s.exit(); code == 0 || !strings.Contains(s.errOut.String(), "more input was already waiting") {
+	if code := s.exit(); code == 0 || !strings.Contains(s.errOut.String(), "this terminal cannot report whether more input is waiting, so setup stops at a refused answer") || strings.Contains(s.errOut.String(), "more input was already waiting") || !strings.Contains(s.errOut.String(), "--non-interactive") {
 		t.Fatalf("%d %s %s", code, s.out.String(), s.errOut.String())
 	}
 	wroteNothing(t, s.f)

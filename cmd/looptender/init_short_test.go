@@ -295,7 +295,7 @@ func TestInitShortWizardRefusesATaskInTwoLines(t *testing.T) {
 	onTerminal(t, true)
 	f := newSetupFixture(t)
 	code, out, errOut := f.run(t, f.shortArgs(), lines("example-loop", "Add a fictional README.", "Done when it is committed."))
-	if code == 0 || !strings.Contains(errOut, "the task arrived as more than one line") || !strings.Contains(errOut, "--task-file") {
+	if code == 0 || !strings.Contains(errOut, "more input arrived with the task") || !strings.Contains(errOut, "--task-file") {
 		t.Fatalf("%d %s %s", code, out, errOut)
 	}
 	wroteNothing(t, f)

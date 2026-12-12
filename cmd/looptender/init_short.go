@@ -42,7 +42,9 @@ var errInitTaskEmpty = errors.New("task must not be empty: describe the work and
 
 var errInitTerminalBlind = errors.New("this terminal cannot report input that was typed or pasted ahead, so the four-question setup cannot be confirmed safely here; no setup written. Run looptender init --advanced, or give the answers as flags with --non-interactive (see looptender init -h)")
 
-var errInitTaskLines = errors.New("the task arrived as more than one line, as when a task is pasted, and only one line can be read here; no setup written. Run init again and enter the task on one line, or put it in a file and give --task-file")
+var errInitTaskLines = errors.New("more input arrived with the task: either the task was pasted as more than one line, or later answers were typed ahead before their questions; setup reads one line per question and cannot tell which, so it stopped; no setup written. Run init again and answer each question after it appears, with the task on one line, or put the task in a file and give --task-file")
+
+var errInitTerminalStops = errors.New("this terminal cannot report whether more input is waiting, so setup stops at a refused answer instead of asking again; no setup written. Run init again with a usable answer, or give the answers as flags with --non-interactive (see looptender init -h)")
 
 var errInitTypedAhead = errors.New("an answer was refused while more input was already waiting, as when answers are typed ahead or sent by a script, so setup stopped instead of reading them as answers to other questions; no setup written (answers piped on stdin get the full question list, and --non-interactive takes them as flags)")
 
@@ -126,6 +128,9 @@ func (p initPrompter) valid(label, value string, raw bool, check func(string) er
 		}
 		if !p.terminal {
 			return "", fmt.Errorf("%w; no setup written", problem)
+		}
+		if !p.canSeeTypedAhead() {
+			return "", fmt.Errorf("%v: %w", problem, errInitTerminalStops)
 		}
 		if p.pending() {
 			return "", fmt.Errorf("%v: %w", problem, errInitTypedAhead)
