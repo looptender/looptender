@@ -1,0 +1,1 @@
+- The review for turning on subscription switching in Studio, and `looptender router on`, now say that while switching is on a new conversation may start on another of the person's subscriptions of the same provider when the first is near its limit or its usage reading is old.

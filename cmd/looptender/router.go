@@ -27,6 +27,7 @@ import (
 const (
 	routerStateFileName  = "router.json"
 	pointerStateFileName = "pointer-state.json"
+	routerSpreadLine     = "While it is on, a new conversation may start on another of your subscriptions of the same provider when the first is near its limit or its usage reading is old."
 	routerPlanTermsLine  = "Using several subscriptions through one router, and moving one conversation between them, may be governed by your plan's terms. Check them for each subscription you add. A provider may treat requests whose login changes mid-conversation as unusual and restrict an account."
 )
 
@@ -466,6 +467,7 @@ func routerOnCommand(e env, args []string) int {
 		return exitFailed
 	}
 
+	fmt.Fprintln(e.stdout, routerSpreadLine)
 	fmt.Fprintln(e.stdout, routerPlanTermsLine)
 	fmt.Fprintf(e.stdout, "router: on (%d pointed)\n", len(ps.Entries))
 	if setNote != "" {
