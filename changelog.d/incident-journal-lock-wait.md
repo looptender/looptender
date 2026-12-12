@@ -1,0 +1,1 @@
+- Fix: every writer of the incident history (a check, a daemon start or stop, a control command) now waits up to 2 seconds for the journal's lock, so two writers at the same moment both record instead of one reporting "incident history write failed" and exiting 1 after its control was already saved. A holder that keeps the lock longer than that is still a write failure.

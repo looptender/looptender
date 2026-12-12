@@ -38,8 +38,7 @@ type bbProgram struct {
 func (r bbThreadRef) program() bbProgram { return bbProgram{CLI: r.CLI, SearchPath: r.SearchPath} }
 
 type bbSettingsProbe interface {
-	Machine(ctx context.Context) error
-	Load(ctx context.Context, threads []string)
+	Machine(ctx context.Context, threads ...string) error
 	Thread(ctx context.Context, thread string) ([]string, error)
 	ThreadFolder(thread string) string
 }
@@ -143,10 +142,7 @@ func readBBSettings(prog bbProgram, threads []string, now time.Time) *bbSettings
 	ctx, cancel := context.WithTimeout(context.Background(), bbSettingsBudget)
 	defer cancel()
 	p := newBBSettingsProbe(prog)
-	machineOK := p.Machine(ctx) == nil
-	if machineOK {
-		p.Load(ctx, threads)
-	}
+	machineOK := p.Machine(ctx, threads...) == nil
 	for _, t := range threads {
 		if !machineOK {
 			snap.threads[t] = bbThreadSettings{unread: accountuse.ReasonBBUnreachable}

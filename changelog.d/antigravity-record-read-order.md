@@ -1,0 +1,1 @@
+- Fix: an Antigravity loop reads its turn records in the reverse of the order they are written (the turn's outcome before its hold; adoption, then evidence, then the reservation), so a turn that finishes between two reads is seen at an earlier consistent point instead of being refused as inconsistent. Records that really disagree are still refused.

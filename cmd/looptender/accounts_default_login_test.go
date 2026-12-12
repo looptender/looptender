@@ -182,13 +182,11 @@ func TestStudioPlacesEveryLoopAccountsUsePlaces(t *testing.T) {
 type countingProbe struct {
 	folder           string
 	machine, threads int
-	loads            int
 	fail             map[string]bool
 	names            map[string][]string
 }
 
-func (p *countingProbe) Machine(context.Context) error  { p.machine++; return nil }
-func (p *countingProbe) Load(context.Context, []string) { p.loads++ }
+func (p *countingProbe) Machine(context.Context, ...string) error { p.machine++; return nil }
 func (p *countingProbe) Thread(_ context.Context, thread string) ([]string, error) {
 	p.threads++
 	if p.fail[thread] {

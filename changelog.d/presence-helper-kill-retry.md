@@ -1,0 +1,1 @@
+- Fix: when looptender refuses the presence helper before it runs, it repeats the kill until the helper has exited and been reaped, because a kill sent while the kernel is still putting the traced helper to sleep is lost. The request still returns, refused, by its deadline. The helper's reply is now held to 4 KiB, as documented.
