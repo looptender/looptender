@@ -91,6 +91,7 @@ type panelForm struct {
 	studioLoopRoute                *panelStudioLoopRouteReview
 	studioLoopMove                 *panelStudioLoopMoveReview
 	studioLoopMoveTo               *panelStudioLoopMoveToReview
+	studioPersonMovesRenew         *studioPersonMoves
 	studioWorkNew                  *panelStudioWorkNewReview
 	studioSettings                 *panelStudioSettingsReview
 	studioSchedule                 *panelStudioScheduleReview

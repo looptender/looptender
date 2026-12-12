@@ -914,8 +914,15 @@ func NewThreadGate(attempts, max int, sinceLast, minInterval time.Duration, any 
 	return NewThreadAllowed
 }
 
-func PersonNewThreadGate(sinceLast, minInterval time.Duration, any bool) NewThreadVerdict {
-	if any && sinceLast < minInterval {
+const NewThreadPersonCountUnknown NewThreadVerdict = "person_count_unreadable"
+
+func PersonNewThreadGate(sinceLast, minInterval time.Duration, any bool, used, max int, countKnown bool) NewThreadVerdict {
+	switch {
+	case !countKnown:
+		return NewThreadPersonCountUnknown
+	case used >= max:
+		return NewThreadCapped
+	case any && sinceLast < minInterval:
 		return NewThreadTooSoon
 	}
 	return NewThreadAllowed

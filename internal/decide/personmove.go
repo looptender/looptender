@@ -23,10 +23,14 @@ const (
 	MoveNewThreadSpacing MoveVerdict = "new_thread_spacing"
 	MoveNetworkDown      MoveVerdict = "network_down"
 	MoveAdmission        MoveVerdict = "admission"
+	MoveNotIssued        MoveVerdict = "not_issued"
+	MovePersonCountBad   MoveVerdict = "person_count_unreadable"
 )
 
 type MoveInput struct {
 	Control          Control
+	NotIssued        bool
+	GrantExpired     bool
 	RequestAge       time.Duration
 	Route            string
 	From             string
@@ -52,7 +56,9 @@ func PersonMove(in MoveInput) MoveVerdict {
 		return MoveStopped
 	case !in.Control.Enabled || in.Control.Paused || in.Control.AwaitingUser || in.Control.Completed:
 		return MoveHeld
-	case in.RequestAge < 0 || in.RequestAge > PersonMoveTTL:
+	case in.NotIssued:
+		return MoveNotIssued
+	case in.GrantExpired || in.RequestAge < 0 || in.RequestAge > PersonMoveTTL:
 		return MoveExpired
 	case in.ObservedOnly:
 		return MoveObservedOnly
@@ -70,6 +76,8 @@ func PersonMove(in MoveInput) MoveVerdict {
 		return MoveSkipOnce
 	case in.NewThreadPending:
 		return MoveNewThreadPending
+	case in.NewThread && in.NewThreadGate == NewThreadPersonCountUnknown:
+		return MovePersonCountBad
 	case in.NewThread && in.NewThreadGate == NewThreadCapped:
 		return MoveNewThreadCap
 	case in.NewThread && in.NewThreadGate == NewThreadTooSoon:
@@ -108,8 +116,12 @@ func (v MoveVerdict) Reason(route string) string {
 		return "the provider refused or restricted this loop, which a move never works around; nothing moved"
 	case MoveNewThreadPending:
 		return "a BB thread creation with an unknown outcome is on record; nothing moved"
+	case MoveNotIssued:
+		return "a move request that no person's Looptender Studio session issued was found and dropped; nothing moved"
+	case MovePersonCountBad:
+		return "the count of threads started by a person's move cannot be read, so no move starts a new BB thread until a person renews it in Looptender Studio; nothing moved"
 	case MoveNewThreadCap:
-		return route + " starts a new BB thread and this loop has started its maximum; nothing moved"
+		return route + " starts a new BB thread and this loop has started its maximum by a person's move; a person renews that in Looptender Studio; nothing moved"
 	case MoveNewThreadSpacing:
 		return route + " starts a new BB thread and the last one was less than an hour ago; nothing moved"
 	case MoveNetworkDown:

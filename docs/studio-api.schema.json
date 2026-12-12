@@ -593,7 +593,32 @@
         },
         "moveToProvider": {
           "type": "boolean",
-          "description": "True when the loop's first route is a BB thread on its own route list, so move_to_options and move_to can offer another provider. Only with identifiers; absent for an ignored or inactive loop."
+          "description": "True when the loop's first and current routes are BB threads on its own route list, so move_to_options and move_to can offer another provider. Only with identifiers; absent for an ignored or inactive loop."
+        },
+        "personMoves": {
+          "type": "object",
+          "required": [
+            "used",
+            "max"
+          ],
+          "properties": {
+            "used": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "renewals": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unreadable": {
+              "type": "boolean"
+            }
+          },
+          "description": "Threads started by a person's move against the loop's own cap (loop.limits.max_person_threads), counted apart from max_new_threads. A person renews the count with renew_person_moves. unreadable: the count cannot be read, so moves that start a new BB thread are refused until it is renewed. Absent for an ignored or inactive loop."
         },
         "moveWaiting": {
           "type": "object",

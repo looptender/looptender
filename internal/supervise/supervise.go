@@ -289,6 +289,8 @@ type tick struct {
 	hostEpisodeWas           hostEpisode
 	move                     *control.MoveRequest
 	moveSettled              bool
+	moveNotIssued            bool
+	moveGrantExpired         bool
 }
 
 func (t *tick) warn(format string, a ...any) {

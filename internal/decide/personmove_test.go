@@ -75,7 +75,16 @@ func TestPersonMove(t *testing.T) {
 			in.NewThread, in.NewThreadGate = true, NewThreadAllowed
 		}), MoveDeclined},
 		{"unknown creation on record", with(func(in *MoveInput) { in.NewThreadPending = true }), MoveNewThreadPending},
-		{"cap used", with(func(in *MoveInput) { in.NewThread, in.NewThreadGate = true, NewThreadCapped }), MoveNewThreadCap},
+		{"person cap used", with(func(in *MoveInput) { in.NewThread, in.NewThreadGate = true, NewThreadCapped }), MoveNewThreadCap},
+		{"person count unreadable", with(func(in *MoveInput) { in.NewThread, in.NewThreadGate = true, NewThreadPersonCountUnknown }), MovePersonCountBad},
+		{"an unreadable count does not stop a move that starts no thread", with(func(in *MoveInput) { in.NewThreadGate = NewThreadPersonCountUnknown }), MoveAllowed},
+		{"a request Studio did not issue", with(func(in *MoveInput) { in.NotIssued = true }), MoveNotIssued},
+		{"a request Studio did not issue, even within its limits", with(func(in *MoveInput) {
+			in.NotIssued, in.NewThread, in.NewThreadGate = true, true, NewThreadAllowed
+		}), MoveNotIssued},
+		{"stop wins over a request Studio did not issue", with(func(in *MoveInput) { in.NotIssued, in.Control.Stop = true, true }), MoveStopped},
+		{"pause wins over a request Studio did not issue", with(func(in *MoveInput) { in.NotIssued, in.Control.Paused = true, true }), MoveHeld},
+		{"an issued request past the expiry Studio set", with(func(in *MoveInput) { in.GrantExpired = true }), MoveExpired},
 		{"too soon", with(func(in *MoveInput) { in.NewThread, in.NewThreadGate = true, NewThreadTooSoon }), MoveNewThreadSpacing},
 		{"cap is ignored without the opt-in", with(func(in *MoveInput) { in.NewThreadGate = NewThreadCapped }), MoveAllowed},
 		{"network down", with(func(in *MoveInput) { in.NetworkDown = true }), MoveNetworkDown},
@@ -104,23 +113,30 @@ func TestPersonMoveReasonsNameTheRoute(t *testing.T) {
 	}
 }
 
-func TestPersonNewThreadGateSpacesButIgnoresTheAutomaticCap(t *testing.T) {
+func TestPersonNewThreadGateKeepsItsOwnCapAndSpacing(t *testing.T) {
 	hour := time.Hour
 	cases := []struct {
 		name      string
 		sinceLast time.Duration
 		any       bool
+		used, max int
+		known     bool
 		want      NewThreadVerdict
 	}{
-		{"none started yet", 0, false, NewThreadAllowed},
-		{"an hour after the last", hour, true, NewThreadAllowed},
-		{"well after the last", 3 * hour, true, NewThreadAllowed},
-		{"inside the hour", hour - time.Second, true, NewThreadTooSoon},
-		{"just started one", 0, true, NewThreadTooSoon},
+		{"none started yet", 0, false, 0, 3, true, NewThreadAllowed},
+		{"an hour after the last", hour, true, 1, 3, true, NewThreadAllowed},
+		{"well after the last", 3 * hour, true, 2, 3, true, NewThreadAllowed},
+		{"inside the hour", hour - time.Second, true, 1, 3, true, NewThreadTooSoon},
+		{"just started one", 0, true, 1, 3, true, NewThreadTooSoon},
+		{"own cap used", 3 * hour, true, 3, 3, true, NewThreadCapped},
+		{"over its own cap", 3 * hour, true, 7, 3, true, NewThreadCapped},
+		{"own cap used wins over spacing", 0, true, 3, 3, true, NewThreadCapped},
+		{"count unreadable fails closed", 3 * hour, true, 0, 3, false, NewThreadPersonCountUnknown},
+		{"count unreadable with none started", 0, false, 0, 3, false, NewThreadPersonCountUnknown},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := PersonNewThreadGate(c.sinceLast, hour, c.any); got != c.want {
+			if got := PersonNewThreadGate(c.sinceLast, hour, c.any, c.used, c.max, c.known); got != c.want {
 				t.Fatalf("PersonNewThreadGate = %s, want %s", got, c.want)
 			}
 		})
@@ -128,7 +144,7 @@ func TestPersonNewThreadGateSpacesButIgnoresTheAutomaticCap(t *testing.T) {
 	if got := NewThreadGate(3, 3, 3*hour, hour, true); got != NewThreadCapped {
 		t.Fatalf("the automatic gate at its cap = %s, want %s", got, NewThreadCapped)
 	}
-	if got := PersonMove(MoveInput{Control: Control{Enabled: true}, RequestAge: time.Minute, Route: "example-codex", From: "primary", Current: "primary", Decided: None, Configured: true, Obs: Observation{State: Idle}, NewThread: true, NewThreadGate: PersonNewThreadGate(3*hour, hour, true)}); got != MoveAllowed {
+	if got := PersonMove(MoveInput{Control: Control{Enabled: true}, RequestAge: time.Minute, Route: "example-codex", From: "primary", Current: "primary", Decided: None, Configured: true, Obs: Observation{State: Idle}, NewThread: true, NewThreadGate: PersonNewThreadGate(3*hour, hour, true, 0, 3, true)}); got != MoveAllowed {
 		t.Fatalf("a person's move at the automatic cap = %s, want %s", got, MoveAllowed)
 	}
 }

@@ -14,11 +14,25 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-func askMove(t *testing.T, w *world, route string, at time.Time) {
+func privateGrants(t *testing.T) {
 	t.Helper()
-	if err := control.SaveMove(w.dir, control.MoveRequest{ID: "move-example", Route: route, From: state.Primary, RequestedAt: at}); err != nil {
+	old := control.MoveGrantDir
+	dir := filepath.Join(t.TempDir(), "move-grants")
+	control.MoveGrantDir = func() (string, error) { return dir, nil }
+	t.Cleanup(func() { control.MoveGrantDir = old })
+}
+
+func issueMove(t *testing.T, w *world, route, from string, at time.Time) {
+	t.Helper()
+	privateGrants(t)
+	if err := control.IssueMove(w.dir, control.MoveRequest{ID: "move-example", Route: route, From: from, RequestedAt: at}, decide.PersonMoveTTL); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func askMove(t *testing.T, w *world, route string, at time.Time) {
+	t.Helper()
+	issueMove(t, w, route, state.Primary, at)
 }
 
 func moveReports(w *world) []string {
@@ -175,9 +189,7 @@ func TestPersonMoveRefusals(t *testing.T) {
 			p.obs = decide.Observation{State: decide.Idle}
 			c.setup(w, p)
 			if w.moveFrom != "" {
-				if err := control.SaveMove(w.dir, control.MoveRequest{ID: "move-example", Route: c.route, From: w.moveFrom, RequestedAt: t0.Add(-c.age)}); err != nil {
-					t.Fatal(err)
-				}
+				issueMove(t, w, c.route, w.moveFrom, t0.Add(-c.age))
 			} else {
 				askMove(t, w, c.route, t0.Add(-c.age))
 			}
@@ -349,4 +361,99 @@ func TestPersonMoveRefusedBeforeCreationIsUncountedOnlyInThePersonCount(t *testi
 	if pt, err := control.LoadPersonThreads(w.dir); err != nil || pt.Created != 0 {
 		t.Fatalf("person threads after a refusal = %+v, %v", pt, err)
 	}
+}
+
+func TestAMoveRequestStudioDidNotIssueNeverStartsAThread(t *testing.T) {
+	w, p, f := newThreadWorld(t)
+	p.obs = decide.Observation{State: decide.Idle}
+	privateGrants(t)
+	w.cfg.Loop.Limits.MaxNewThreads = 1
+	for i := range w.cfg.FallbackSet.Candidates {
+		if c := &w.cfg.FallbackSet.Candidates[i]; c.ID == "codex-main" {
+			c.Adapter, c.BB = "bb", &config.BB{NewThread: true, Model: "example-codex-model"}
+		}
+	}
+	state.Save(w.dir, state.File{NewThreadsCreated: 1, LastNewThreadAt: t0.Add(-2 * time.Hour)})
+	routes := []string{"claude-other", "codex-main"}
+	for i := 0; i < 6; i++ {
+		at := t0.Add(time.Duration(i) * 61 * time.Minute)
+		route := routes[i%2]
+		if err := control.SaveMove(w.dir, control.MoveRequest{ID: "forged-" + route, Route: route, From: state.Primary, RequestedAt: at}); err != nil {
+			t.Fatal(err)
+		}
+		res := mustThreadTick(t, w, f, at)
+		if res.Target != state.Primary {
+			t.Fatalf("check %d moved to %s", i, res.Target)
+		}
+		moveOutcomeIs(t, w, "refused", "not_issued", route, at)
+		moveRequestGone(t, w)
+	}
+	if len(f.spawned) != 0 {
+		t.Fatalf("a request Studio did not issue started %d threads", len(f.spawned))
+	}
+	if pt, err := control.LoadPersonThreads(w.dir); err != nil || pt.Created != 0 {
+		t.Fatalf("person threads = %+v, %v", pt, err)
+	}
+	for _, r := range moveReports(w) {
+		if !strings.Contains(r, "no person's Looptender Studio session issued") {
+			t.Fatalf("report does not say the request was not issued: %q", r)
+		}
+	}
+}
+
+func TestPersonMovesKeepTheirOwnCapUntilAPersonRenews(t *testing.T) {
+	w, p, f := newThreadWorld(t)
+	p.obs = decide.Observation{State: decide.Idle}
+	w.cfg.Loop.Limits.MaxPersonThreads = 2
+	state.Save(w.dir, state.File{LastNewThreadAt: t0.Add(-2 * time.Hour)})
+	for i := 0; i < 2; i++ {
+		if err := control.CountPersonThread(w.dir, 1, t0.Add(-3*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	askMove(t, w, "claude-other", t0)
+	mustThreadTick(t, w, f, t0)
+	if len(f.spawned) != 0 {
+		t.Fatal("a person's move past its own cap started a thread")
+	}
+	moveOutcomeIs(t, w, "refused", "new_thread_cap", "claude-other", t0)
+	if ctl, _ := control.Load(w.dir); ctl.AwaitingUser {
+		t.Fatal("the person cap added a hold")
+	}
+	if _, err := control.RenewPersonThreads(w.dir, t0); err != nil {
+		t.Fatal(err)
+	}
+	askMove(t, w, "claude-other", t0.Add(time.Minute))
+	res := mustThreadTick(t, w, f, t0.Add(time.Minute))
+	if res.Target != "claude-other" || len(f.spawned) != 1 {
+		t.Fatalf("after a person renewed, the move did not start one thread: %+v spawns=%d", res, len(f.spawned))
+	}
+	if pt, err := control.LoadPersonThreads(w.dir); err != nil || pt.Created != 1 || pt.Renewals != 1 {
+		t.Fatalf("person threads = %+v, %v", pt, err)
+	}
+}
+
+func TestAnUnreadablePersonCountBlocksMovesThatStartAThread(t *testing.T) {
+	w, p, f := newThreadWorld(t)
+	p.obs = decide.Observation{State: decide.Idle}
+	if err := os.WriteFile(filepath.Join(w.dir, control.PersonThreadsFileName), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	askMove(t, w, "claude-other", t0)
+	mustThreadTick(t, w, f, t0)
+	if len(f.spawned) != 0 {
+		t.Fatal("a corrupt person count let a move start a thread")
+	}
+	moveOutcomeIs(t, w, "refused", "person_count_unreadable", "claude-other", t0)
+	if targets := MoveTargets(w.cfg, state.File{}, decide.Control{Enabled: true}, t0); strings.Contains(fmtTargets(targets), "claude-other") {
+		t.Fatalf("a new-thread route is offered while the count cannot be read: %v", targets)
+	}
+}
+
+func fmtTargets(ts []MoveTarget) string {
+	var out []string
+	for _, x := range ts {
+		out = append(out, x.ID)
+	}
+	return strings.Join(out, ",")
 }

@@ -157,6 +157,7 @@ type studioLoop struct {
 	RouteCan       []string              `json:"routeCan,omitempty"`
 	MoveTo         []studioMoveTarget    `json:"moveTo,omitempty"`
 	MoveToProvider bool                  `json:"moveToProvider,omitempty"`
+	PersonMoves    *studioPersonMoves    `json:"personMoves,omitempty"`
 	MoveWaiting    *studioMoveWaiting    `json:"moveWaiting,omitempty"`
 	MoveOutcome    *studioMoveOutcome    `json:"moveOutcome,omitempty"`
 	Sends          *studioSends          `json:"sends,omitempty"`
@@ -1128,7 +1129,7 @@ func studioChangePath(r *http.Request, rest string) (string, bool) {
 	if studioLoopRouteAction[req.Action] {
 		return studioLoopRoutesPrefix + key + "/" + step, true
 	}
-	if req.Action == studioMoveAction || req.Action == studioMoveToAction || req.Action == studioMoveToOptionsAction {
+	if req.Action == studioMoveAction || req.Action == studioMoveToAction || req.Action == studioMoveToOptionsAction || req.Action == studioRenewPersonMovesAction {
 		return studioLoopMovePrefix + key + "/" + step, true
 	}
 	return "", false

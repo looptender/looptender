@@ -445,6 +445,12 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   (the routes a move would be allowed to now, each `id` and `mode`:
   `new_thread`, `in_place` or `own_session`; only with identifiers, and absent
   for an ignored or inactive loop and whenever the review would refuse),
+  `moveToProvider` (`true` when the loop's first and current routes are BB
+  threads on its own route list, so `move_to_options` and `move_to` can offer
+  another provider; only with identifiers), `personMoves` (`used`, `max`,
+  `renewals`, and `unreadable` when the count cannot be read, so moves that
+  start a thread are refused until a person renews it; absent for an ignored
+  or inactive loop),
   `moveWaiting` (`requestedAt`, `text`, `drop` — `expired`, `stopped`, `held`
   or `inactive` when the next check will not act on it — and, with identifiers,
   `route` and `from`) and `moveOutcome` (`outcome` — `moved`, `not_moved`,
@@ -647,11 +653,21 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     review names the route it adds (or the existing one it uses), that the
     thread is started in the same BB project and environment with the
     handoff brief as its first message, that a person's move does not count
-    toward `max_new_threads` but keeps the hour's spacing and the
-    unknown-outcome hold, and the ordinary move lines. Confirm writes the
-    route, then `move-request.json`. `permissionMode` defaults to
-    `accept-edits`; any other field, an unknown provider or an unlisted
-    model or effort is a `400` or a refusal.
+    toward `max_new_threads` but toward its own `max_person_threads` (with
+    how many are used), keeps the hour's spacing and the unknown-outcome
+    hold, and the ordinary move lines. Confirm runs the move's check again
+    with the planned route and writes nothing if it refuses; otherwise it
+    issues the move (a grant in the panel's state directory, then
+    `move-request.json`), then writes the route, and withdraws the move if
+    the route write fails. Refused while the loop's current route is not a
+    BB thread. `permissionMode` defaults to `accept-edits`; any other field,
+    an unknown provider or an unlisted model or effort is a `400` or a
+    refusal.
+  - `{"action": "renew_person_moves"}` — person-only, local only; sets the
+    count of threads started by a person's move back to 0 (and replaces a
+    count that cannot be read). The review gives the count and the cap;
+    confirm returns `review_again` if the count changed. Any other field is
+    a `400`.
 
 Remote devices (via `looptender studio remote`, off by default; see
 [Studio from your phone](studio-remote.md)): session-only actions (`pause`,

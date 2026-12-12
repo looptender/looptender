@@ -66,16 +66,19 @@ func (t *tick) beginNewThread(in *state.NewThreadIntent) error {
 	if !person {
 		created++
 	}
+	if person {
+		if err := control.CountPersonThread(t.loop.StateDir, 1, t.now); err != nil {
+			return fmt.Errorf("the count of threads started by a person's move could not be recorded: %w", err)
+		}
+	}
 	saved.NewThreadIntent, saved.NewThreadsCreated, saved.LastNewThreadAt = in, created, t.now
 	if err := state.Save(t.loop.StateDir, saved); err != nil {
+		if person {
+			control.CountPersonThread(t.loop.StateDir, -1, t.now)
+		}
 		return err
 	}
 	t.st.NewThreadIntent, t.st.NewThreadsCreated, t.st.LastNewThreadAt = in, created, t.now
-	if person {
-		if err := control.CountPersonThread(t.loop.StateDir, 1, t.now); err != nil {
-			t.warn("the count of threads started by a person's move could not be recorded: %v", err)
-		}
-	}
 	return nil
 }
 
@@ -285,15 +288,20 @@ func (t *tick) newThreadGate(c config.Candidate, reason string) string {
 		return "new_thread_pending"
 	}
 	since, any := t.now.Sub(t.st.LastNewThreadAt), !t.st.LastNewThreadAt.IsZero()
-	v := decide.NewThreadGate(t.st.NewThreadsCreated, t.loop.Limits.MaxNewThreads, since, config.MinNewThreadInterval, any)
 	if reason == personMoveReason {
-		v = decide.PersonNewThreadGate(since, config.MinNewThreadInterval, any)
+		persons, err := control.LoadPersonThreads(t.loop.StateDir)
+		return gateText(decide.PersonNewThreadGate(since, config.MinNewThreadInterval, any, persons.Created, t.loop.Limits.PersonThreads(), err == nil))
 	}
-	switch v {
-	case decide.NewThreadAllowed:
-		return ""
-	case decide.NewThreadCapped:
+	v := decide.NewThreadGate(t.st.NewThreadsCreated, t.loop.Limits.MaxNewThreads, since, config.MinNewThreadInterval, any)
+	if v == decide.NewThreadCapped {
 		t.newThreadCapped = true
+	}
+	return gateText(v)
+}
+
+func gateText(v decide.NewThreadVerdict) string {
+	if v == decide.NewThreadAllowed {
+		return ""
 	}
 	return string(v)
 }

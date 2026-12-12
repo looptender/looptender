@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"os/exec"
@@ -171,6 +170,9 @@ func (c *panelChanges) studioMoveToLoad(key string) (studioMoveToLoop, string) {
 	}
 	l.st, l.gate = st, ctl.Gate()
 	l.fb, _ = supervise.EffectiveRoutes(cfg, st)
+	if !studioMoveToFromBB(l.fb, st) {
+		return l, "The loop is now on " + st.Target() + ", which is not a BB thread, so a new BB thread has nothing to continue. Move it back to a BB thread first. Nothing was asked."
+	}
 	return l, ""
 }
 
@@ -339,7 +341,7 @@ func (c *panelChanges) prepareStudioMoveTo(session, key string, req studioMoveTo
 	lines = append(lines,
 		txt("Moves from "+p.Current+" to "+route+" on the loop's next check, at most once."),
 		txt("Starts the new thread in the same BB project and environment as the thread it continues. Its first message is the loop's handoff brief, written by Looptender; nobody types anything."),
-		txt(fmt.Sprintf("A person's move does not count toward the %d threads this loop may start by itself. It still waits at least an hour after the last new thread, and an unknown outcome holds the loop for you and is never retried.", l.cfg.Loop.Limits.MaxNewThreads)),
+		txt(personThreadsLine(l.cfg, p)+" It still waits at least an hour after the last new thread, and an unknown outcome holds the loop for you and is never retried."),
 		txt("The thread it leaves is not stopped, archived or messaged. Its lanes move to the new thread, and the new thread owns the loop."),
 	)
 	if replaces != "" {
@@ -373,13 +375,45 @@ func (c *panelChanges) confirmStudioMoveTo(session, key string, req studioMoveTo
 	if !ok || entry.Loop != review.entry.Loop || entry.ConfigPath != review.entry.ConfigPath || entry.StateDir != review.entry.StateDir {
 		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This loop's registration changed since this review. Review again; nothing was asked.", Retry: true}}
 	}
-	added := false
-	if review.add != nil {
-		_, result := writeReviewedFallbackAdd(*review.add, c.caller, studioMoveToLookPath, func(*fallbackAddPlan) bool { return true })
+	var issued, stateDir, refused string
+	var retry bool
+	issue := func(extra *config.Candidate) bool {
+		var cfg *config.Config
+		cfg, refused, retry = c.studioMoveToRecheck(key, review, extra)
+		if refused != "" {
+			return false
+		}
+		id, err := panelRandom(16)
+		if err == nil {
+			err = control.IssueMove(cfg.Loop.StateDir, control.MoveRequest{ID: id, Route: review.route, From: review.from, RequestedAt: c.now().UTC()}, decide.PersonMoveTTL)
+		}
+		if err != nil {
+			refused = "The move could not be recorded. Nothing was asked."
+			return false
+		}
+		issued, stateDir = id, cfg.Loop.StateDir
+		return true
+	}
+	if review.add == nil {
+		if !issue(nil) {
+			return studioMoveToNotAsked(refused, retry)
+		}
+	} else {
+		_, result := writeReviewedFallbackAdd(*review.add, c.caller, studioMoveToLookPath, func(p *fallbackAddPlan) bool {
+			candidate := p.candidate
+			return issue(&candidate)
+		})
 		c.reader.forget()
+		if issued == "" && refused != "" {
+			return studioMoveToNotAsked(refused, retry)
+		}
+		if result.Outcome != "changed" && issued != "" {
+			if err := control.WithdrawMove(stateDir, issued); err != nil {
+				return studioAccountRefused("The route could not be added, and the move recorded with it could not be withdrawn; the next check drops it because its route is missing. Nothing moved.")
+			}
+		}
 		switch result.Outcome {
 		case "changed":
-			added = true
 		case "partial":
 			return studioAccountRefused("A fallback file may remain without the configuration update; no rollback is claimed. Nothing moved. Inspect the loop's routes before reviewing again.")
 		case "review_again":
@@ -388,34 +422,50 @@ func (c *panelChanges) confirmStudioMoveTo(session, key string, req studioMoveTo
 			return studioAccountRefused("The route could not be added. Nothing moved.")
 		}
 	}
-	addedNote := ""
-	if added {
-		addedNote = "The route " + review.route + " was added, but "
-	}
-	_, cfg, p, refused := c.studioMovePreview(key, review.route)
-	if refused != "" {
-		if added {
-			return studioAccountRefused(addedNote + "the move cannot be asked now: " + strings.TrimSuffix(refused, " Nothing was asked.") + " Nothing moved.")
-		}
-		return studioAccountRefused(refused)
-	}
-	replaces, ok := studioMoveAlreadyWaiting(cfg.Loop.StateDir)
-	if p.Current != review.from || !p.NewThread || !ok || replaces != review.replaces {
-		if added {
-			return studioAccountRefused(addedNote + "the loop's route or the move already waiting changed since this review. Nothing moved; review again to move.")
-		}
-		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "The loop's route or the move already waiting changed since this review. Review again; nothing was asked.", Retry: true}}
-	}
-	id, err := panelRandom(16)
-	if err == nil {
-		err = control.SaveMove(cfg.Loop.StateDir, control.MoveRequest{ID: id, Route: review.route, From: p.Current, RequestedAt: c.now().UTC()})
-	}
-	if err != nil {
-		if added {
-			return studioAccountRefused(addedNote + "the move could not be recorded. Nothing moved; review again to move.")
-		}
-		return studioAccountRefused("The move could not be recorded. Nothing was asked.")
-	}
 	c.reader.forget()
 	return panelChangeReply{Result: &panelResult{Outcome: "done", Text: entry.Loop + " moves to a new BB thread on " + req.Provider + " on its next check."}}
+}
+
+func studioMoveToNotAsked(text string, retry bool) panelChangeReply {
+	if retry {
+		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: text, Retry: true}}
+	}
+	return studioAccountRefused(text)
+}
+
+func (c *panelChanges) studioMoveToRecheck(key string, review *panelStudioLoopMoveToReview, extra *config.Candidate) (*config.Config, string, bool) {
+	l, refused := c.studioMoveToLoad(key)
+	if refused != "" {
+		return nil, refused, false
+	}
+	fb := l.fb
+	if extra != nil {
+		next := config.Fallbacks{}
+		if fb != nil {
+			next = *fb
+		}
+		next.Candidates = append(append([]config.Candidate{}, next.Candidates...), *extra)
+		fb = &next
+	}
+	p := supervise.PreviewPersonMoveWith(l.cfg, fb, l.st, l.gate, review.route, c.now().UTC())
+	if p.Verdict != decide.MoveAllowed {
+		return nil, studioMoveRefusalText(p.Verdict, review.route), false
+	}
+	replaces, ok := studioMoveAlreadyWaiting(l.cfg.Loop.StateDir)
+	if p.Current != review.from || !p.NewThread || !ok || replaces != review.replaces {
+		return nil, "The loop's route or the move already waiting changed since this review. Review again; nothing was asked.", true
+	}
+	return l.cfg, "", false
+}
+
+func studioMoveToFromBB(fb *config.Fallbacks, st state.File) bool {
+	target := st.Target()
+	if target == state.Primary {
+		return true
+	}
+	if fb == nil {
+		return false
+	}
+	c, ok := fb.Find(target)
+	return ok && c.Adapter == "bb" && c.BB != nil
 }

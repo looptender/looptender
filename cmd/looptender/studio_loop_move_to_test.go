@@ -285,8 +285,14 @@ func TestStudioMoveToConfirmChecksAgainAndNeverMovesUnreviewed(t *testing.T) {
 	if req, _ := control.LoadMove(m.stateDir); req != nil {
 		t.Fatalf("a move was recorded after a stop: %+v", req)
 	}
-	if !strings.Contains(r.Result.Text, "was added, but") || !strings.Contains(r.Result.Text, "Nothing moved") {
-		t.Fatalf("the result does not say the route was added and nothing moved: %q", r.Result.Text)
+	if !strings.Contains(r.Result.Text, "Stop was requested") || !strings.Contains(r.Result.Text, "Nothing was asked") {
+		t.Fatalf("the result does not give the reason: %q", r.Result.Text)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(m.cfgPath), "fallbacks.yaml")); !os.IsNotExist(err) {
+		t.Fatal("a move refused at confirm left a route behind")
+	}
+	if err := control.ClaimMoveGrant(m.stateDir, control.MoveRequest{}, time.Now()); !errors.Is(err, control.ErrMoveNotIssued) {
+		t.Fatalf("a refused move left a grant: %v", err)
 	}
 	if _, r := m.call(t, "confirm", studioMoveToCodex, reply.Preview.Form); r.Result == nil || r.Result.Outcome != "review_again" {
 		t.Fatalf("a review was used twice: %+v", r.Result)
@@ -316,5 +322,104 @@ func TestStudioSnapshotOffersMoveToProviderOnlyForABBLoopOnItsOwnList(t *testing
 		if l.MoveToProvider != c.want {
 			t.Errorf("%+v: moveToProvider = %v", c, l.MoveToProvider)
 		}
+	}
+}
+
+func TestStudioMoveToIssuesAGrantTheCheckClaimsOnce(t *testing.T) {
+	m := newStudioMoveToWorld(t, "bb", true)
+	_, reply := m.call(t, "prepare", studioMoveToCodex, m.form)
+	if reply.Preview == nil {
+		t.Fatalf("prepare: %+v", reply.Result)
+	}
+	if _, r := m.call(t, "confirm", studioMoveToCodex, reply.Preview.Form); r.Result == nil || r.Result.Outcome != "done" {
+		t.Fatalf("confirm: %+v", r.Result)
+	}
+	req, err := control.LoadMove(m.stateDir)
+	if err != nil || req == nil {
+		t.Fatalf("request = %+v, %v", req, err)
+	}
+	if err := control.ClaimMoveGrant(m.stateDir, *req, req.RequestedAt.Add(time.Minute)); err != nil {
+		t.Fatalf("the check cannot match the request to what Studio issued: %v", err)
+	}
+	if err := control.ClaimMoveGrant(m.stateDir, *req, req.RequestedAt.Add(time.Minute)); !errors.Is(err, control.ErrMoveNotIssued) {
+		t.Fatalf("a grant was claimed twice: %v", err)
+	}
+}
+
+func TestStudioMoveToIsRefusedWhileTheLoopIsOnARouteThatIsNotABBThread(t *testing.T) {
+	m := newStudioMoveToWorld(t, "bb", true)
+	fallbacks := filepath.Join(filepath.Dir(m.cfgPath), "fallbacks.yaml")
+	work := filepath.Join(filepath.Dir(m.cfgPath), "work")
+	os.MkdirAll(work, 0o700)
+	write(t, fallbacks, "version: 1\ncandidates:\n  - id: example-claude-cli\n    adapter: claude\n    provider: claude-code\n    group: example-claude-cli\n    claude: {cli: /usr/bin/true, workdir: "+work+"}\n", 0o600)
+	raw, _ := os.ReadFile(m.cfgPath)
+	write(t, m.cfgPath, string(raw)+"  fallbacks: fallbacks.yaml\n", 0o600)
+	if _, err := config.Load(m.cfgPath); err != nil {
+		t.Fatalf("fixture config: %v", err)
+	}
+	if err := state.Save(m.stateDir, state.File{ActiveTarget: "example-claude-cli"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, reply := m.call(t, "prepare", `{"action":"move_to_options"}`, m.form); reply.Result == nil || !strings.Contains(reply.Result.Text, "not a BB thread") {
+		t.Fatalf("options while on a CLI route: %+v", reply)
+	}
+	if _, reply := m.call(t, "prepare", studioMoveToCodex, m.form); reply.Result == nil || !strings.Contains(reply.Result.Text, "not a BB thread") {
+		t.Fatalf("prepare while on a CLI route: %+v", reply)
+	}
+	cfg, _ := config.Load(m.cfgPath)
+	l := studioLoop{}
+	l.setMove(studioLoopMoveOf(cfg, time.Now()), true)
+	if l.MoveToProvider {
+		t.Fatal("the snapshot offers Move to another provider while the loop is on a route that is not a BB thread")
+	}
+}
+
+func TestStudioRenewPersonMovesIsAPersonsAndResetsTheCount(t *testing.T) {
+	m := newStudioMoveToWorld(t, "bb", true)
+	for i := 0; i < 3; i++ {
+		control.CountPersonThread(m.stateDir, 1, time.Now())
+	}
+	cfg, _ := config.Load(m.cfgPath)
+	l := studioLoop{}
+	l.setMove(studioLoopMoveOf(cfg, time.Now()), true)
+	if l.PersonMoves == nil || l.PersonMoves.Used != 3 || l.PersonMoves.Max != 3 {
+		t.Fatalf("snapshot person moves = %+v", l.PersonMoves)
+	}
+	if _, reply := m.call(t, "prepare", studioMoveToCodex, m.form); reply.Result == nil || !strings.Contains(reply.Result.Text, "maximum by a person's move") {
+		t.Fatalf("a move past the person cap was reviewed: %+v", reply)
+	}
+	body := `{"action":"renew_person_moves"}`
+	_, reply := m.call(t, "prepare", body, m.form)
+	if reply.Preview == nil || !strings.Contains(previewText(reply.Preview), "back to 0 of 3; 3 are used now") {
+		t.Fatalf("renew prepare: %+v", reply)
+	}
+	control.CountPersonThread(m.stateDir, -1, time.Now())
+	if _, r := m.call(t, "confirm", body, reply.Preview.Form); r.Result == nil || r.Result.Outcome != "review_again" {
+		t.Fatalf("a renewal confirmed after the count changed: %+v", r.Result)
+	}
+	_, reply = m.call(t, "prepare", body, m.form)
+	if _, r := m.call(t, "confirm", body, reply.Preview.Form); r.Result == nil || r.Result.Outcome != "done" {
+		t.Fatalf("renew confirm: %+v", r.Result)
+	}
+	if p, err := control.LoadPersonThreads(m.stateDir); err != nil || p.Created != 0 || p.Renewals != 1 {
+		t.Fatalf("after renewal = %+v, %v", p, err)
+	}
+	if code, _ := m.call(t, "prepare", `{"action":"renew_person_moves","count":9}`, m.form); code != 400 {
+		t.Fatalf("an unknown field gave %d", code)
+	}
+	agent := newStudioMoveToWorld(t, "bb", false)
+	if _, r := agent.call(t, "prepare", body, agent.form); r.Result == nil || !strings.Contains(r.Result.Text, "Only a person") {
+		t.Fatalf("an agent session renewed: %+v", r)
+	}
+	if remoteActionAllowed(studioRenewPersonMovesAction) {
+		t.Fatal("renewal is allowed from a remote device")
+	}
+	os.WriteFile(filepath.Join(m.stateDir, control.PersonThreadsFileName), []byte("{broken"), 0o600)
+	_, reply = m.call(t, "prepare", body, m.form)
+	if reply.Preview == nil || !strings.Contains(previewText(reply.Preview), "cannot be read") {
+		t.Fatalf("renew of an unreadable count: %+v", reply)
+	}
+	if _, r := m.call(t, "confirm", body, reply.Preview.Form); r.Result == nil || r.Result.Outcome != "done" {
+		t.Fatalf("renew of an unreadable count: %+v", r.Result)
 	}
 }
