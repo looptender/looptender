@@ -12,7 +12,18 @@ From an existing Git project with at least one commit, run:
 looptender init
 ```
 
-Published v0.1.5 detects `codex`, `claude`, and `bb` on `PATH`. v0.2.0 also discovers Grok Build through the `agent` executable, preserving the existing selection order when other CLIs are installed; the desktop `cursor` launcher is not a headless CLI. Choose a task file or enter a task with clear completion criteria, choose an agent, and accept or adjust the operating limits. The default is one agent with no fallbacks. A BB target requires an existing thread ID and its provider label; headless targets start a new session on their first wake and resume that session afterward. Setup does not attach to existing headless or IDE conversations.
+Setup detects `codex`, `claude`, `bb`, Grok Build's `agent` and Antigravity's `agy` on `PATH`; the desktop `cursor` launcher is not a headless CLI. A BB target needs an existing thread ID; headless targets start a new session on their first wake and resume that session afterward. Setup does not attach to existing headless or IDE conversations.
+
+**On a terminal**, `init` asks at most four questions, and checks each answer as it is given, asking again when one cannot be used:
+
+1. The loop's name (default: the project directory's name).
+2. The task and how to tell it is done.
+3. Which agent to keep going, chosen from a numbered list of the CLIs found. There is no default when more than one is found.
+4. For a BB thread, its ID. Setup asks BB for the thread (`bb thread show`, read only) to learn its provider. If BB cannot confirm the thread, setup says so and asks for the ID again, or for the provider label to continue without confirming it.
+
+The project is the current directory; setup asks for one only when that is not a Git checkout with a commit. Everything else takes a default: the agent's current login and configured model, no other routes, a goal recorded from the task, and the standard limits. For a BB thread, a takeover on another provider is not set up; when BB reports one is usable, the plan names the flags that set it up. The plan lists the defaults once. Setup then asks `Create this setup? (yes/no)` and writes nothing without a yes. `looptender init --advanced` asks every question instead: task file, goal, account, model, quota group, model policy, standard route list, takeover, fallbacks and limits. A setup that continues another loop (`--succeeds`) always asks every question.
+
+**Answers piped on stdin** (stdin is not a terminal) follow the full question list, in the same order as before, with the same defaults, so a script that answers every question keeps its meaning. Such a script gets no confirmation question. An answer that cannot be used (a blank task, a bad name, a project that is not a Git checkout with a commit, an agent that was not found, a blank BB thread or provider label) stops setup at that question, with nothing written, instead of being asked again, so later answers are never read as answers to the wrong question. `--non-interactive` with flags remains the way to script setup.
 
 The wizard shows the target, project, account directory when explicitly selected, quota groups, fallback order, operating limits, and future probe behavior. It does not run providers, test authentication, create accounts, alter permissions, enable supervision, or install a scheduler.
 
