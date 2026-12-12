@@ -4,7 +4,98 @@ public enum LoopGroup: Equatable {
     case needsYou, working, other
 }
 
+public enum LoopSection: String, CaseIterable, Equatable {
+    case needsYou, working, paused, finished, inactive, archived
+
+    public var title: String {
+        switch self {
+        case .needsYou: return "Needs you"
+        case .working: return "Working"
+        case .paused: return "Paused"
+        case .finished: return "Finished"
+        case .inactive: return "Inactive"
+        case .archived: return "Archived"
+        }
+    }
+
+    var spokenTitle: String { self == .inactive ? "Inactive for 3 or more days" : title }
+
+    public var openByDefault: Bool {
+        switch self {
+        case .needsYou, .working: return true
+        case .paused, .finished, .inactive, .archived: return false
+        }
+    }
+
+    public var canClose: Bool { self != .needsYou }
+}
+
+public struct SectionFold: Equatable {
+    public private(set) var chosen: [LoopSection: Bool]
+
+    public init(chosen: [LoopSection: Bool] = [:]) { self.chosen = chosen.filter { $0.key.canClose } }
+
+    public init(saved: [String: Bool]) {
+        var chosen: [LoopSection: Bool] = [:]
+        for (raw, open) in saved { if let s = LoopSection(rawValue: raw) { chosen[s] = open } }
+        self.init(chosen: chosen)
+    }
+
+    public var saved: [String: Bool] { Dictionary(uniqueKeysWithValues: chosen.map { ($0.key.rawValue, $0.value) }) }
+
+    public func isOpen(_ section: LoopSection) -> Bool {
+        guard section.canClose else { return true }
+        return chosen[section] ?? section.openByDefault
+    }
+
+    public func toggled(_ section: LoopSection) -> SectionFold {
+        guard section.canClose else { return self }
+        var next = chosen
+        next[section] = !isOpen(section)
+        return SectionFold(chosen: next)
+    }
+}
+
 extension MenuBuilder {
+    public static func section(_ loop: PanelLoop) -> LoopSection {
+        switch group(loop) {
+        case .needsYou: return .needsYou
+        case .working: return .working
+        case .other: break
+        }
+        if isArchived(loop) { return .archived }
+        if isRetired(loop) { return .finished }
+        switch loop.state {
+        case "paused", "off": return .paused
+        case "finished", "stopped": return .finished
+        default: return .inactive
+        }
+    }
+
+    public static func sections(_ loops: [PanelLoop]) -> [(LoopSection, [PanelLoop])] {
+        LoopSection.allCases.map { s in (s, loops.filter { section($0) == s }) }.filter { !$0.1.isEmpty }
+    }
+
+    static func sectionRows(_ section: LoopSection, _ loops: [PanelLoop], open: Bool, row: (PanelLoop) -> MenuRow) -> [MenuRow] {
+        let title = "\(section.title) (\(loops.count))"
+        let spoken = "\(section.spokenTitle), \(loops.count)"
+        let id = "section." + section.rawValue
+        let items = loops.prefix(maxLoops).map(row)
+        let tip = section == .inactive ? "No activity for 3+ days" : ""
+        guard section.canClose else {
+            return [MenuRow(kind: .status, title: title, detail: "", symbol: "", accessibilityLabel: spoken, accessibilityHelp: "", toolTip: "", command: nil, semanticID: id)] + items
+        }
+        if open {
+            let header = MenuRow(kind: .action, title: title, detail: "", symbol: "chevron.down", accessibilityLabel: spoken,
+                                 accessibilityHelp: "Folds this group into one row.", toolTip: tip, command: .toggleSection(section.rawValue), semanticID: id)
+            return [header] + items
+        }
+        let unfold = action("Show in Menu", .toggleSection(section.rawValue), symbol: "chevron.down", help: "Lists this group's loops in the menu itself.")
+        return [MenuRow(kind: .action, title: title, detail: "", symbol: "chevron.right", accessibilityLabel: spoken,
+                        accessibilityHelp: "Shows this group's loops.", toolTip: tip, command: nil,
+                        submenu: items + [separator, unfold], semanticID: id)]
+    }
+
     static func isRetired(_ loop: PanelLoop) -> Bool { loop.superseded == true }
 
     static func isArchived(_ loop: PanelLoop) -> Bool { loop.archived != nil || loop.state == "archived" }
