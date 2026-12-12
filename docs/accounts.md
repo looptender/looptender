@@ -466,7 +466,10 @@ account yet, and it would be the first or second subscription, the same dialog
 asks for a name and adds it first, reading no credential. It refuses, naming
 the setting, when a setting or variable such as `apiKeyHelper` or
 `CLAUDE_CODE_OAUTH_TOKEN` can choose that login. Only a person can turn it on, from Studio opened outside
-BB. Turning it off leaves the service installed and idle. See
+BB. Turning it on is also the opt-in to spreading: while it is on, a new
+conversation may start on another of your subscriptions of the same provider
+when the first is near its limit or its usage reading is old, and the review
+says so. Turning it off leaves the service installed and idle. See
 [turning it on](design/router.md#turning-it-on-as-built).
 
 **Several Codex accounts.** Use a separate CODEX_HOME for each account and add
