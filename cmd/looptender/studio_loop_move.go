@@ -72,7 +72,16 @@ func (c *panelChanges) serveStudioLoopMove(w http.ResponseWriter, r *http.Reques
 		http.NotFound(w, r)
 		return
 	}
-	route, ok := decodeStudioMoveRequest(http.MaxBytesReader(w, r.Body, panelMaxBody))
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, panelMaxBody))
+	if err != nil {
+		http.Error(w, "refused", http.StatusBadRequest)
+		return
+	}
+	if a := studioMoveToBodyAction(raw); a == studioMoveToAction || a == studioMoveToOptionsAction {
+		c.serveStudioLoopMoveTo(w, r, key, step, session, raw)
+		return
+	}
+	route, ok := decodeStudioMoveRequest(bytes.NewReader(raw))
 	if !ok {
 		http.Error(w, "refused", http.StatusBadRequest)
 		return
@@ -162,7 +171,7 @@ func (c *panelChanges) prepareStudioLoopMove(session, key, route string) panelCh
 	}
 	switch {
 	case p.NewThread:
-		lines = append(lines, txt(fmt.Sprintf("Starts a new BB thread: %d of %d this loop may start, at least an hour apart.", p.NewThreadsBy+1, cfg.Loop.Limits.MaxNewThreads)))
+		lines = append(lines, txt(fmt.Sprintf("Starts a new BB thread in the same BB project and environment, at least an hour after the last one. A person's move does not count toward the %d threads this loop may start by itself.", cfg.Loop.Limits.MaxNewThreads)))
 	case p.InPlace:
 		lines = append(lines, txt("Switches this thread in place."))
 	default:
@@ -238,9 +247,10 @@ type studioMoveOutcome struct {
 }
 
 type studioLoopMove struct {
-	to      []studioMoveTarget
-	waiting *studioMoveWaiting
-	outcome *studioMoveOutcome
+	provider bool
+	to       []studioMoveTarget
+	waiting  *studioMoveWaiting
+	outcome  *studioMoveOutcome
 }
 
 var studioMoveDropText = map[string]string{
@@ -288,7 +298,7 @@ func studioLoopMoveOf(cfg *config.Config, now time.Time) *studioLoopMove {
 	if cfg == nil {
 		return nil
 	}
-	out := &studioLoopMove{}
+	out := &studioLoopMove{provider: cfg.Loop.Adapter == "bb" && cfg.Loop.BB != nil && !cfg.Loop.FollowsStandard()}
 	ctl, ctlErr := control.Load(cfg.Loop.StateDir)
 	gate := ctl.Gate()
 	if st, err := state.Load(cfg.Loop.StateDir); err == nil && ctlErr == nil {
@@ -325,6 +335,7 @@ func (s *studioLoop) setMove(m *studioLoopMove, identifiers bool) {
 	}
 	if identifiers && !s.Archived && !s.Inactive {
 		s.MoveTo = m.to
+		s.MoveToProvider = m.provider
 	}
 	if m.waiting != nil {
 		w := *m.waiting

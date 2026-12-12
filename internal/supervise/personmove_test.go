@@ -62,8 +62,11 @@ func TestPersonMoveToAnOptedInRouteStartsOneThread(t *testing.T) {
 		t.Fatalf("spawns=%d; the conversation left behind was touched: sent=%d stopped=%d", len(f.spawned), len(p.sent), p.stopped)
 	}
 	st, _ := state.Load(w.dir)
-	if st.NewThreadsCreated != 1 || !st.LastNewThreadAt.Equal(t0) || st.Target() != "claude-other" {
-		t.Fatalf("state %+v", st)
+	if st.NewThreadsCreated != 0 || !st.LastNewThreadAt.Equal(t0) || st.Target() != "claude-other" {
+		t.Fatalf("a person's move counted against max_new_threads or skipped the spacing record: %+v", st)
+	}
+	if pt, err := control.LoadPersonThreads(w.dir); err != nil || pt.Created != 1 || !pt.LastAt.Equal(t0) {
+		t.Fatalf("person threads = %+v, %v", pt, err)
 	}
 	moveRequestGone(t, w)
 	if got := moveReports(w); len(got) != 1 || !strings.HasPrefix(got[0], "moved: ") || !strings.Contains(got[0], "claude-other") {
@@ -136,10 +139,6 @@ func TestPersonMoveRefusals(t *testing.T) {
 		{"restricted", func(_ *world, p *fakeAdapter) {
 			p.obs = decide.Observation{State: decide.Error, ErrorClass: decide.ErrRestricted}
 		}, "codex-main", 0, "never works around"},
-		{"cap used", func(w *world, _ *fakeAdapter) {
-			w.cfg.Loop.Limits.MaxNewThreads = 1
-			state.Save(w.dir, state.File{NewThreadsCreated: 1})
-		}, "claude-other", 0, "started its maximum"},
 		{"too soon", func(w *world, _ *fakeAdapter) {
 			state.Save(w.dir, state.File{NewThreadsCreated: 1, LastNewThreadAt: t0.Add(-30 * time.Minute)})
 		}, "claude-other", 0, "less than an hour"},
@@ -281,8 +280,8 @@ func TestMoveTargetsListOnlyWhatTheReviewAllows(t *testing.T) {
 		}
 	}
 	capped := state.File{NewThreadsCreated: w.cfg.Loop.Limits.MaxNewThreads, LastNewThreadAt: t0.Add(-2 * time.Hour)}
-	if got := ids(MoveTargets(w.cfg, capped, open, t0)); strings.Contains(got, "claude-other") || !strings.Contains(got, "codex-main") {
-		t.Fatalf("at the new-thread cap: %s", got)
+	if got := ids(MoveTargets(w.cfg, capped, open, t0)); !strings.Contains(got, "claude-other=new_thread") || !strings.Contains(got, "codex-main") {
+		t.Fatalf("at the automatic new-thread cap a person's move is still offered: %s", got)
 	}
 	soon := state.File{NewThreadsCreated: 1, LastNewThreadAt: t0.Add(-time.Minute)}
 	if got := ids(MoveTargets(w.cfg, soon, open, t0)); strings.Contains(got, "claude-other") {
@@ -296,5 +295,58 @@ func TestMoveTargetsListOnlyWhatTheReviewAllows(t *testing.T) {
 	}
 	if got := ids(MoveTargets(w.cfg, state.File{ActiveTarget: "codex-main"}, open, t0)); strings.Contains(got, "codex-main") {
 		t.Fatalf("the current route is offered: %s", got)
+	}
+}
+
+func TestPersonMoveIsNotCappedByMaxNewThreadsButIsSpaced(t *testing.T) {
+	w, p, f := newThreadWorld(t)
+	p.obs = decide.Observation{State: decide.Idle}
+	w.cfg.Loop.Limits.MaxNewThreads = 1
+	state.Save(w.dir, state.File{NewThreadsCreated: 1, LastNewThreadAt: t0.Add(-2 * time.Hour)})
+	control.Update(w.dir, func(c *control.File) { c.Ownership = &control.Ownership{ThreadID: "thr_primary", Generation: 4} })
+	askMove(t, w, "claude-other", t0)
+	res := mustThreadTick(t, w, f, t0)
+	if ctl, _ := control.Load(w.dir); ctl.AwaitingUser || ctl.Ownership == nil || ctl.Ownership.ThreadID != "thr_created_1" || ctl.Ownership.Generation != 5 {
+		t.Fatalf("the new thread does not own the loop without a command, or a hold was added: %+v", ctl)
+	}
+	if res.Action != "handoff" || res.Target != "claude-other" || len(f.spawned) != 1 {
+		t.Fatalf("a person's move at the automatic cap did not move: %+v spawns=%d", res, len(f.spawned))
+	}
+	if r := f.spawned[0]; r.Project != "proj_example" || r.Environment != "env_example" || len(f.places) != 1 || f.places[0] != "thr_primary" {
+		t.Fatalf("the new thread was not placed in the source thread's environment: %+v places=%v", r, f.places)
+	}
+	if text := f.spawned[0].Prompt; !strings.Contains(text, "Continue from @thread:thr_primary.") {
+		t.Fatalf("the first prompt does not continue the source thread: %q", text)
+	}
+	st, _ := state.Load(w.dir)
+	if st.NewThreadsCreated != 1 || !st.LastNewThreadAt.Equal(t0) {
+		t.Fatalf("automatic count or spacing changed wrongly: %+v", st)
+	}
+	moveOutcomeIs(t, w, "moved", "moved_new_thread", "claude-other", t0)
+
+	w2, p2, f2 := newThreadWorld(t)
+	p2.obs = decide.Observation{State: decide.Idle}
+	state.Save(w2.dir, state.File{LastNewThreadAt: t0.Add(-30 * time.Minute)})
+	askMove(t, w2, "claude-other", t0)
+	mustThreadTick(t, w2, f2, t0)
+	if len(f2.spawned) != 0 {
+		t.Fatalf("a person's move inside the hour created a thread")
+	}
+	moveOutcomeIs(t, w2, "refused", "new_thread_spacing", "claude-other", t0)
+}
+
+func TestPersonMoveRefusedBeforeCreationIsUncountedOnlyInThePersonCount(t *testing.T) {
+	w, p, f := newThreadWorld(t)
+	p.obs = decide.Observation{State: decide.Idle}
+	state.Save(w.dir, state.File{NewThreadsCreated: 1, LastNewThreadAt: t0.Add(-2 * time.Hour)})
+	f.spawnErr = bb.ErrSpawnRefused
+	askMove(t, w, "claude-other", t0)
+	mustThreadTick(t, w, f, t0)
+	st, _ := state.Load(w.dir)
+	if st.NewThreadsCreated != 1 || st.NewThreadIntent != nil || !st.LastNewThreadAt.Equal(t0.Add(-2*time.Hour)) {
+		t.Fatalf("a refused person creation changed the automatic record: %+v", st)
+	}
+	if pt, err := control.LoadPersonThreads(w.dir); err != nil || pt.Created != 0 {
+		t.Fatalf("person threads after a refusal = %+v, %v", pt, err)
 	}
 }

@@ -68,7 +68,7 @@ func moveCandidate(mi *decide.MoveInput, fb *config.Fallbacks, st state.File, ma
 	}
 	if mi.Configured && isNewThread(c) {
 		mi.NewThread = true
-		mi.NewThreadGate = decide.NewThreadGate(st.NewThreadsCreated, maxNewThreads, now.Sub(st.LastNewThreadAt), config.MinNewThreadInterval, !st.LastNewThreadAt.IsZero())
+		mi.NewThreadGate = decide.PersonNewThreadGate(now.Sub(st.LastNewThreadAt), config.MinNewThreadInterval, !st.LastNewThreadAt.IsZero())
 	}
 	return c
 }
@@ -96,6 +96,10 @@ type MovePreview struct {
 
 func PreviewPersonMove(cfg *config.Config, st state.File, gate decide.Control, route string, now time.Time) MovePreview {
 	fb, _ := EffectiveRoutes(cfg, st)
+	return previewMove(cfg, fb, st, gate, route, now)
+}
+
+func PreviewPersonMoveWith(cfg *config.Config, fb *config.Fallbacks, st state.File, gate decide.Control, route string, now time.Time) MovePreview {
 	return previewMove(cfg, fb, st, gate, route, now)
 }
 

@@ -914,6 +914,13 @@ func NewThreadGate(attempts, max int, sinceLast, minInterval time.Duration, any 
 	return NewThreadAllowed
 }
 
+func PersonNewThreadGate(sinceLast, minInterval time.Duration, any bool) NewThreadVerdict {
+	if any && sinceLast < minInterval {
+		return NewThreadTooSoon
+	}
+	return NewThreadAllowed
+}
+
 const NewThreadCapReason = "new thread cap reached: this loop has used its maximum of BB threads for handoffs; raise loop.limits.max_new_threads or retarget before resuming"
 
 type BriefAttempts struct {

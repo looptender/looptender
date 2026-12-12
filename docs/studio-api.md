@@ -634,6 +634,24 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     or the move already waiting changed. Confirm writes `move-request.json` in
     the loop's state directory and nothing else. `primary` is not a target,
     and any other field, an empty route or one over 128 bytes is a `400`.
+  - `{"action": "move_to_options"}` — person-only, local only, `prepare`
+    only; replies with `moveChoices`: the loop's `current` provider, model and
+    reasoning, and `providers` (`claude-code`, `codex`), each `available`
+    when BB's model list could be read, with `models` (`id`, `name`,
+    `default`, `efforts`). Refused for a loop whose first route is not a BB
+    thread or that follows the standard route list. Writes nothing.
+  - `{"action": "move_to", "provider": "codex", "model": "<id>",
+    "reasoning": "<effort>", "permissionMode": "accept-edits"}` — person-only,
+    local only; moves a BB loop to a new BB thread on another provider
+    ([design](design/person-move.md#moving-to-another-provider-in-bb)). The
+    review names the route it adds (or the existing one it uses), that the
+    thread is started in the same BB project and environment with the
+    handoff brief as its first message, that a person's move does not count
+    toward `max_new_threads` but keeps the hour's spacing and the
+    unknown-outcome hold, and the ordinary move lines. Confirm writes the
+    route, then `move-request.json`. `permissionMode` defaults to
+    `accept-edits`; any other field, an unknown provider or an unlisted
+    model or effort is a `400` or a refusal.
 
 Remote devices (via `looptender studio remote`, off by default; see
 [Studio from your phone](studio-remote.md)): session-only actions (`pause`,

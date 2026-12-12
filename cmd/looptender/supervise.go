@@ -729,6 +729,7 @@ type newThreadStatus struct {
 	Created       int        `json:"created"`
 	Max           int        `json:"max"`
 	Pending       bool       `json:"pending"`
+	ByPersonMove  int        `json:"byPersonMove,omitempty"`
 	Active        *time.Time `json:"activeCreatedAt,omitempty"`
 	NextAllowedAt *time.Time `json:"nextAllowedAt,omitempty"`
 }
@@ -908,8 +909,11 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		printPromptSend(w, out.PromptSend)
 	}
 	printWakePolicy(w, out.WakePolicy)
-	if n := out.NewThreads; !out.stateUnreadable && (n.Created > 0 || n.Pending) {
+	if n := out.NewThreads; !out.stateUnreadable && (n.Created > 0 || n.Pending || n.ByPersonMove > 0) {
 		fmt.Fprintf(w, "new threads: keepgoing has used %d of at most %d BB thread creation(s) for handoffs", n.Created, n.Max)
+		if n.ByPersonMove > 0 {
+			fmt.Fprintf(w, "; %d more started by a person's move, which do not count toward that limit", n.ByPersonMove)
+		}
 		if n.Active != nil {
 			fmt.Fprintf(w, "; the active target is one of them, created %s", when(*n.Active))
 		}
@@ -1613,6 +1617,9 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.ReviewLevel = &rl
 	out.MemoryDir = memoryDirOf(cfg)
 	out.NewThreads = newThreadStatus{Created: st.NewThreadsCreated, Max: l.Limits.MaxNewThreads, Pending: st.NewThreadIntent != nil}
+	if pt, err := control.LoadPersonThreads(l.StateDir); err == nil {
+		out.NewThreads.ByPersonMove = pt.Created
+	}
 	out.SuccessorPlans = successorPlans(cfg)
 	if s := st.ChildSuccessors; s != nil || st.ChildSuccessorsCreated > 0 {
 		out.Successors = &successorStatus{Created: st.ChildSuccessorsCreated, Max: l.Limits.MaxChildSuccessors}

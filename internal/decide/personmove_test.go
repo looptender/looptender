@@ -103,3 +103,32 @@ func TestPersonMoveReasonsNameTheRoute(t *testing.T) {
 		}
 	}
 }
+
+func TestPersonNewThreadGateSpacesButIgnoresTheAutomaticCap(t *testing.T) {
+	hour := time.Hour
+	cases := []struct {
+		name      string
+		sinceLast time.Duration
+		any       bool
+		want      NewThreadVerdict
+	}{
+		{"none started yet", 0, false, NewThreadAllowed},
+		{"an hour after the last", hour, true, NewThreadAllowed},
+		{"well after the last", 3 * hour, true, NewThreadAllowed},
+		{"inside the hour", hour - time.Second, true, NewThreadTooSoon},
+		{"just started one", 0, true, NewThreadTooSoon},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := PersonNewThreadGate(c.sinceLast, hour, c.any); got != c.want {
+				t.Fatalf("PersonNewThreadGate = %s, want %s", got, c.want)
+			}
+		})
+	}
+	if got := NewThreadGate(3, 3, 3*hour, hour, true); got != NewThreadCapped {
+		t.Fatalf("the automatic gate at its cap = %s, want %s", got, NewThreadCapped)
+	}
+	if got := PersonMove(MoveInput{Control: Control{Enabled: true}, RequestAge: time.Minute, Route: "example-codex", From: "primary", Current: "primary", Decided: None, Configured: true, Obs: Observation{State: Idle}, NewThread: true, NewThreadGate: PersonNewThreadGate(3*hour, hour, true)}); got != MoveAllowed {
+		t.Fatalf("a person's move at the automatic cap = %s, want %s", got, MoveAllowed)
+	}
+}

@@ -591,6 +591,10 @@
           },
           "description": "Routes the move review would allow now. Only with identifiers; absent for an ignored or inactive loop and whenever the review would refuse for a reason the snapshot can see."
         },
+        "moveToProvider": {
+          "type": "boolean",
+          "description": "True when the loop's first route is a BB thread on its own route list, so move_to_options and move_to can offer another provider. Only with identifiers; absent for an ignored or inactive loop."
+        },
         "moveWaiting": {
           "type": "object",
           "required": [
@@ -1218,6 +1222,87 @@
         },
         "connect": {
           "$ref": "#/$defs/accountConnect"
+        },
+        "moveChoices": {
+          "$ref": "#/$defs/moveChoices"
+        }
+      }
+    },
+    "moveChoices": {
+      "type": "object",
+      "description": "Reply to move_to_options: what a person can pick in Move to another provider, so nothing is typed.",
+      "required": [
+        "current",
+        "providers"
+      ],
+      "properties": {
+        "current": {
+          "type": "object",
+          "required": [
+            "provider"
+          ],
+          "properties": {
+            "provider": {
+              "type": "string"
+            },
+            "model": {
+              "type": "string"
+            },
+            "reasoning": {
+              "type": "string"
+            }
+          }
+        },
+        "providers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "available",
+              "models"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "examples": [
+                  "claude-code",
+                  "codex"
+                ]
+              },
+              "available": {
+                "type": "boolean",
+                "description": "False when BB's model list for this provider could not be read."
+              },
+              "models": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "efforts"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "default": {
+                      "type": "boolean"
+                    },
+                    "efforts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },

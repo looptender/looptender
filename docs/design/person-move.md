@@ -62,7 +62,7 @@ Only a person, in a local Studio session:
 | This check's own decision is anything but waiting, wake or nudge (a hold for a person, an auth error, a gone conversation, an unknown error, a re-prompt, a handoff or switch-back) | `check_held` | Request dropped with that decision's reason; the decision runs as usual |
 | A person resumed after a brief that may have been delivered (`skipHandoffOnce`) | `skip_once` | Request dropped; no route is briefed on this check |
 | A conversation creation with an unknown outcome is on record | `new_thread_pending` | Request dropped; the existing hold applies |
-| Opted-in candidate and the per-loop cap is used | `new_thread_cap` | Request dropped |
+| Opted-in candidate and the per-loop cap is used (never for a person's move since 2026-12-12; the row stays for records written before) | `new_thread_cap` | Request dropped |
 | Opted-in candidate within an hour of the last creation | `new_thread_spacing` | Request dropped |
 | Network down (probed on every check where a move is waiting) | `network_down` | Request dropped |
 | The host's admission limit defers provider work | `admission` | Request dropped |
@@ -76,7 +76,7 @@ Stop and pause win because they are checked first. A move is acted on only when 
 
 Every existing handoff rule is unchanged:
 
-- **Conversation creation.** A conversation is created only for a candidate that opted in with `bb.new_thread`. It counts in the same per-loop cap (`loop.limits.max_new_threads`) and the same one-hour spacing, recorded in the same state.
+- **Conversation creation.** A conversation is created only for a candidate that opted in with `bb.new_thread`. It keeps the one-hour spacing, shared with automatic creations and recorded in the same state. Since the owner's decision of 2026-12-12 it does **not** count toward `loop.limits.max_new_threads`, which stays the cap on threads the loop starts by itself. A person's move is bounded by the person instead: each creation needs its own confirmed review, one request waits at a time, and it is acted on at most once within 30 minutes. Its creations are counted in `person-threads.json` in the state directory (`created`, `lastAt`), apart from `state.json`, and `status` shows them. The decision uses `decide.PersonNewThreadGate`, which applies the spacing and no cap.
 - **Unknown outcome.** An attempt whose outcome is unknown holds the loop for a person and is never retried, through the existing `newThreadIntent` record. The request is already gone, so nothing retries it.
 - **Candidates without the opt-in.** They move only where the existing handoff can do so without creating anything: a switch in place, or the candidate's own configured session. If the handoff cannot, nothing moves, and the result says why from the handoff's notes, for example "the thread is mid-turn" or "its probe failed".
 - **The conversation left behind.** Looptender never stops, archives, re-parents or messages it.
@@ -124,8 +124,20 @@ Route ids can name accounts, so they are sent only with identifiers: with identi
 
 Loop detail shows these under **Route**. **Move to…** lists the routes; picking one opens the same review as every other loop change, with the lines core wrote. A refusal is shown with its reason. The page changes nothing on its own: the waiting request and the outcome appear only when the snapshot carries them.
 
+## Moving to another provider in BB
+
+Owner, 2026-12-12, on today's provider move by a typed `Continue from @thread:…` message: "will users really type this??". The decided design is [moving a coordinator to another harness or provider](https://github.com/looptender/looptender/pull/1053); this is its first slice.
+
+For a loop whose first route is a BB thread, Studio's **Move to…** also offers another provider. Two actions on the same `prepare`/`confirm` endpoint:
+
+- `{"action": "move_to_options"}` (prepare only) lists the loop's current provider, model and effort and, for Claude Code and Codex, the models and efforts BB offers (`bb provider models <provider> --json`, a BB metadata read, no provider request). Nothing is written.
+- `{"action": "move_to", "provider", "model", "reasoning", "permissionMode"}` reviews a move to a new BB thread on that provider. The model and effort must be ones BB lists. When the loop already has an enabled `bb.new_thread` route with the same provider, model, effort and permission mode, the review uses it. Otherwise the review shows the route it would add, exactly as `fallbacks add --agent bb --new-thread` would write it, with a quota group derived from the model, scheduled probes off for a new list and automatic handoff unchanged. Confirm writes the route under the check lock (the reviewed-add digest must still match), then the move request; a failure between the two leaves the route added, moves nothing, and says so. Nothing is retried.
+
+The next check runs the ordinary person move. The new thread is started in the project and environment of the thread it continues (read with `bb thread show`), so it cannot land in another environment, which `transfer apply` cannot take over. Its first message is the handoff brief with `Continue from @thread:<old>.` and the ownership paragraph; nobody types anything. Ownership follows to the new thread and the old thread's lanes are re-parented to it, as for any handoff to a created thread. Refused for agents, BB threads, supervised sessions and remote devices, for a loop whose first route is not a BB thread or that follows the standard route list, and for the provider the loop is already on.
+
 ## Not in this change
 - A CLI command.
+- A headless destination (slice 2 of the design in #1053).
 - Moving to the first route.
 - Moving a loop whose current route is observed only.
 - Binding the request file to what Studio issued (above).

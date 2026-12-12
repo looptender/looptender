@@ -74,8 +74,14 @@ func transferFlagProblem(fs *flag.FlagSet, args []string, sub string) string {
 	return "invalid arguments"
 }
 
+const transferAcrossEnvironmentNote = "transfer apply cannot move a loop to a thread in another BB project, environment or working directory: create the destination in the source thread's environment, or use Move to… in Looptender Studio, which starts the new thread there"
+
 func transferOnlyMessage(name string) string {
-	return "--" + name + " applies only to transfer " + strings.Join(transferOnlyFlags[name], " and ")
+	msg := "--" + name + " applies only to transfer " + strings.Join(transferOnlyFlags[name], " and ")
+	if name == "across-environment" || name == "accept-workspace-outside" {
+		msg += ". " + transferAcrossEnvironmentNote
+	}
+	return msg
 }
 
 var transferFlagName = regexp.MustCompile(`^[a-z][a-z-]{0,40}$`)
@@ -282,7 +288,7 @@ func transferCommand(e env, args []string, run doctorRun) int {
 	if *newReasoning != "" || *noReasoning {
 		plan.Reasoning = change(a.BB.Reasoning, *newReasoning, true)
 	}
-	if !*allowProviderChange && (*across || plan.Provider != nil || plan.QuotaGroup != nil || plan.Model != nil || plan.Reasoning != nil) {
+	if *across || (!*allowProviderChange && (plan.Provider != nil || plan.QuotaGroup != nil || plan.Model != nil || plan.Reasoning != nil)) {
 		r.Plan = plan
 		r.ApplySupported = false
 	}
@@ -442,7 +448,7 @@ func transferCommand(e env, args []string, run doctorRun) int {
 	}
 	r.Checks = append(r.Checks,
 		doctorCheck{ID: "model_account", Status: "unavailable", Message: "Thread show does not verify model/reasoning selection, account identity, quota or model access. Configured labels are not verification."},
-		applyCheck(r.Plan != nil),
+		applyCheck(r.Plan != nil, r.Plan != nil && r.Plan.AcrossEnvironment),
 		doctorCheck{ID: "freshness", Status: "warning", Message: "Reads are independent, not an atomic snapshot. Holds, ownership and targets may change; a future apply operation must revalidate under locks."},
 	)
 	if *asJSON {
@@ -581,9 +587,14 @@ func inspectTransferTarget(ctx context.Context, cli, id string, timeout time.Dur
 	return out, e.Path, nil
 }
 
-func applyCheck(planned bool) doctorCheck {
-	if planned {
-		return doctorCheck{ID: "apply", Status: "warning", Message: "Preview only. This CLI cannot yet apply a move across environments or with changed labels; the preview shows what such a move would require. Any future apply keeps every hold and adds an awaiting-user hold."}
+const transferApplyHolds = "With --take-over from the destination thread, the loop keeps the control state it had and no hold is added; without it, a running loop is left awaiting resume."
+
+func applyCheck(planned, across bool) doctorCheck {
+	if across {
+		return doctorCheck{ID: "apply", Status: "warning", Message: "Preview only: " + transferAcrossEnvironmentNote + "."}
 	}
-	return doctorCheck{ID: "apply", Status: "warning", Message: "Preview only. Use explicit transfer apply with expected --from and --thread; it revalidates under the tick lock and leaves an awaiting-user hold. The plugin move UI is not implemented."}
+	if planned {
+		return doctorCheck{ID: "apply", Status: "warning", Message: "Preview only. transfer apply changes provider labels only with --allow-provider-change and all of --provider, --quota-group, --model and --reasoning; Move to… in Looptender Studio fills them from your choices. " + transferApplyHolds}
+	}
+	return doctorCheck{ID: "apply", Status: "warning", Message: "Preview only. Use explicit transfer apply with expected --from and --thread; it revalidates under the tick lock. " + transferApplyHolds}
 }

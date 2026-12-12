@@ -153,3 +153,44 @@ func TestMoveOutcomeIsKeptPrivatelyAndChecked(t *testing.T) {
 		t.Fatalf("a world-readable outcome was read: %+v", o)
 	}
 }
+
+func TestPersonThreadsCountIsPrivateStrictAndNeverNegative(t *testing.T) {
+	dir := t.TempDir()
+	if p, err := LoadPersonThreads(dir); err != nil || p.Created != 0 {
+		t.Fatalf("missing file = %+v, %v", p, err)
+	}
+	at := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	for i := 0; i < 2; i++ {
+		if err := CountPersonThread(dir, 1, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := CountPersonThread(dir, -1, at.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	p, err := LoadPersonThreads(dir)
+	if err != nil || p.Created != 1 || !p.LastAt.Equal(at) {
+		t.Fatalf("count = %+v, %v", p, err)
+	}
+	for i := 0; i < 3; i++ {
+		CountPersonThread(dir, -1, at)
+	}
+	if p, _ := LoadPersonThreads(dir); p.Created != 0 {
+		t.Fatalf("count went below zero: %+v", p)
+	}
+	path := filepath.Join(dir, PersonThreadsFileName)
+	if info, _ := os.Stat(path); runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v", info.Mode().Perm())
+	}
+	os.WriteFile(path, []byte(`{"created":1,"extra":true}`), 0o600)
+	if _, err := LoadPersonThreads(dir); err == nil {
+		t.Fatal("an unknown field was accepted")
+	}
+	if runtime.GOOS != "windows" {
+		os.WriteFile(path, []byte(`{"created":1}`), 0o644)
+		os.Chmod(path, 0o644)
+		if _, err := LoadPersonThreads(dir); err == nil {
+			t.Fatal("a file readable by others was accepted")
+		}
+	}
+}

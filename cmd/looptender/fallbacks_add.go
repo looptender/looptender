@@ -1226,6 +1226,8 @@ func planReviewedFallbackAdd(cfg *config.Config, o fallbackAddOptions, lookPath 
 		cli = p.candidate.Claude.CLI
 	} else if p.candidate.Codex != nil {
 		cli = p.candidate.Codex.CLI
+	} else if p.candidate.BB != nil {
+		cli = p.candidate.BB.CLI
 	}
 	resolvedCLI, err := canonicalFuturePath(cli)
 	if err != nil || cli == "" {
