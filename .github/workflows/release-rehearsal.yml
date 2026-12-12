@@ -1,0 +1,79 @@
+name: Release rehearsal
+
+on:
+  push:
+    branches: [cb/v050-release-rehearsal]
+
+permissions:
+  contents: read
+
+env:
+  V: v0.5.0
+
+jobs:
+  release:
+    name: Build and verify, release.yml steps without publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.26.11"
+      - name: Require version-specific release notes
+        run: test -s "docs/releases/${V}.md"
+      - name: Verify embedded memory resources before builds
+        run: python3 -B scripts/generate-memory-resources.py --check
+      - run: go test ./...
+      - run: scripts/build-release.sh "$V"
+      - name: Verify archives and smoke-check the native package
+        run: |
+          (cd dist && shasum -a 256 -c checksums.txt)
+          package="keepgoing_${V#v}_linux_amd64"
+          tar -xzf "dist/$package.tar.gz" -C "$RUNNER_TEMP"
+          python3 scripts/smoke-release.py "$RUNNER_TEMP/$package/keepgoing"
+          python3 -B scripts/smoke-memory-package.py "$RUNNER_TEMP/$package/keepgoing" --archives dist
+          python3 -u scripts/smoke-recovery.py "$RUNNER_TEMP/$package/keepgoing"
+      - run: cat dist/checksums.txt
+
+  upgrade-linux:
+    name: Upgrade proof from the published v0.4.0 Linux amd64 archive
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.26.11"
+      - run: command -v lsof || (sudo apt-get update -q && sudo apt-get install -y -q lsof)
+      - name: Download the published v0.4.0 Linux amd64 archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/dl"
+          gh release download v0.4.0 -R looptender/looptender -D "$RUNNER_TEMP/dl" -p keepgoing_0.4.0_linux_amd64.tar.gz -p checksums.txt
+          (cd "$RUNNER_TEMP/dl" && shasum -a 256 -c checksums.txt --ignore-missing)
+      - name: Linux copies of the fixture scripts
+        run: |
+          d=internal/scenario/testdata/released/v0.4.0
+          sed -e 's/^archive_sha=.*/archive_sha=65303161fceda03ba7e32287c538c35e650c334c9bd10f3fdf2f12deb5674bf7/' \
+              -e 's/^binary_sha=.*/binary_sha=ce7c789994ad33015e6e22d1c9eb51cd30bd656a0f2bc17af531ae6f5721d637/' \
+              -e 's/keepgoing_0\.4\.0_darwin_arm64/keepgoing_0.4.0_linux_amd64/g' "$d/generate.sh" > "$RUNNER_TEMP/generate-linux.sh"
+          sed -e 's#home/Library/Application Support#home/.config#g' "$d/upgrade-proof.sh" > "$RUNNER_TEMP/upgrade-proof-linux.sh"
+          chmod +x "$RUNNER_TEMP"/*.sh
+          diff "$d/generate.sh" "$RUNNER_TEMP/generate-linux.sh" || true
+          diff "$d/upgrade-proof.sh" "$RUNNER_TEMP/upgrade-proof-linux.sh" || true
+      - name: v0.4.0 writes the fixture state
+        run: |
+          mkdir "$RUNNER_TEMP/work"
+          "$RUNNER_TEMP/generate-linux.sh" "$RUNNER_TEMP/work" "$RUNNER_TEMP/dl/keepgoing_0.4.0_linux_amd64.tar.gz"
+          git checkout -- internal/scenario/testdata
+          git status --short
+      - name: Upgrade, adoption, refusal and rollback
+        run: "$RUNNER_TEMP/upgrade-proof-linux.sh" "$RUNNER_TEMP/work"
+      - if: always()
+        run: cat "$RUNNER_TEMP/work/report.txt"
