@@ -539,7 +539,7 @@ func (c *panelChanges) prepareStudioAccount(session string, req studioAccountAct
 		want := *req.Enabled
 		plan, outcome, refusal, key := routerSwitchingPrepare(c.readerContext(), c.reader.routerDir, c.reader.accountsDir, want)
 		if refusal != "" {
-			return panelChangeReply{Result: &panelResult{Outcome: outcome, Text: refusal}}
+			return panelChangeReply{Result: &panelResult{Outcome: outcome, Text: refusal, Lines: plan}}
 		}
 		review.switchingOn = want
 		review.switchingKey = key

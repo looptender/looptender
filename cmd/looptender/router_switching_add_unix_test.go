@@ -111,11 +111,23 @@ func TestStudioSwitchingAddsTheDefaultLogin(t *testing.T) {
 	}
 
 	sw := routerSwitchingSummary(t.Context(), s.h.routerDir, s.h.accountsDir)
-	if sw == nil || !strings.Contains(sw.Text, "is not an account yet") || strings.Contains(sw.Text, "`") {
+	if sw == nil || sw.Text != "Off · 1 step left: name the default login" {
 		t.Fatalf("summary: %+v", sw)
 	}
-	if r := s.switchOn(); r.Result == nil || r.Result.Outcome != "needs_default_login" || strings.Contains(r.Result.Text, "`") {
+	r := s.switchOn()
+	if r.Result == nil || r.Result.Outcome != "needs_default_login" || strings.Contains(r.Result.Text, "`") {
 		t.Fatalf("turning on without the default login: %+v", r)
+	}
+	if want := "Switching moves a session to another subscription at its limit, and back again. Each Claude login needs a name in Accounts for that, and the login the claude command uses by default on this computer has none yet."; r.Result.Text != want {
+		t.Fatalf("why line = %q, want %q", r.Result.Text, want)
+	}
+	for _, gone := range []string{"no home to come back to", "from the switch", "Nothing was changed"} {
+		if strings.Contains(r.Result.Text, gone) {
+			t.Fatalf("why line still says %q: %q", gone, r.Result.Text)
+		}
+	}
+	if len(r.Result.Lines) != 2 || r.Result.Lines[0] != "Login folder: "+filepath.Join(os.Getenv("HOME"), ".claude") || !strings.HasPrefix(r.Result.Lines[1], "Not compared with the accounts already listed") {
+		t.Fatalf("lines = %q", r.Result.Lines)
 	}
 
 	s.w.h.changes.personSession = func(string) bool { return false }
@@ -166,7 +178,7 @@ func TestStudioSwitchingAddsTheDefaultLogin(t *testing.T) {
 		t.Fatalf("a stale review changed the catalog: %d entries", n)
 	}
 
-	r := s.prepare(addBody("Example default"))
+	r = s.prepare(addBody("Example default"))
 	if r.Preview == nil || !strings.Contains(strings.Join(dockLineTexts(r.Preview.Lines), " "), "Adds it to the router's set") {
 		t.Fatalf("review with a router set: %+v", r)
 	}
@@ -209,6 +221,9 @@ func TestStudioSwitchingAddsTheDefaultLoginToTheRoutersSet(t *testing.T) {
 	}
 	if r := s.switchOn(); r.Result == nil || r.Result.Outcome != "needs_router_set" || strings.Contains(r.Result.Text, "`") || !strings.Contains(r.Result.Text, "Example default") {
 		t.Fatalf("turning on with the default login outside the set: %+v", r)
+	}
+	if sw := routerSwitchingSummary(t.Context(), s.h.routerDir, s.h.accountsDir); sw == nil || sw.Text != "Off · 1 step left: add Example default to the router's set" {
+		t.Fatalf("summary outside the set: %+v", sw)
 	}
 	r := s.prepare(`{"action":"add_to_router_set"}`)
 	if r.Preview == nil || !strings.Contains(strings.Join(dockLineTexts(r.Preview.Lines), " "), "Adds Example default to the router's set") {

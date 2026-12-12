@@ -68,9 +68,7 @@ func routerSwitchingSummary(ctx context.Context, routerDir, accountsDir string) 
 	out.On = st.Enabled && pointed
 	fix, _ := routerSwitchingService(ctx, dir, defAcc, &in, false)
 	plan, refusal, need := planRouterOnNeed(in)
-	if text := routerSwitchingNeedText(in, need); text != "" {
-		refusal = text
-	}
+	step := routerSwitchingNeedStep(in, need)
 	switch {
 	case out.On:
 		dirs := []string{}
@@ -98,6 +96,8 @@ func routerSwitchingSummary(ctx context.Context, routerDir, accountsDir string) 
 		}
 	case fix.problem != "":
 		out.Text = "Off. To turn it on: " + fix.problem + "."
+	case step != "":
+		out.Text = "Off · 1 step left: " + step
 	case refusal != "":
 		out.Text = "Off. To turn it on: " + refusal + "."
 	default:
@@ -144,8 +144,8 @@ func routerSwitchingPrepare(ctx context.Context, routerDir, accountsDir string, 
 		return nil, "refused", "Not turned on: " + fix.problem + ". Nothing was changed.", ""
 	}
 	plan, refusal, need := planRouterOnNeed(in)
-	if text := routerSwitchingNeedText(in, need); text != "" {
-		return nil, routerSwitchingNeedOutcome[need.kind], "Not turned on yet: " + text + ". Nothing was changed.", ""
+	if text, lines := routerSwitchingNeedText(in, need); text != "" {
+		return lines, routerSwitchingNeedOutcome[need.kind], text, ""
 	}
 	if refusal != "" {
 		return nil, "refused", "Not turned on: " + refusal + ". Nothing was changed.", ""
@@ -257,15 +257,31 @@ var routerSwitchingNeedOutcome = map[string]string{
 	routerNeedRouterSet:    "needs_router_set",
 }
 
-func routerSwitchingNeedText(in routerOnInputs, need routerOnNeed) string {
+func routerSwitchingNeedText(in routerOnInputs, need routerOnNeed) (string, []string) {
 	switch need.kind {
 	case routerNeedDefaultLogin:
-		return "this computer's default Claude Code login (" + filepath.Join(in.UserHome, ".claude") + ") is not an account yet, so its sessions have no home to come back to; add it as an account from the switch"
+		return "Switching moves a session to another subscription at its limit, and back again. Each Claude login needs a name in Accounts for that, and the login the claude command uses by default on this computer has none yet.", []string{
+			"Login folder: " + filepath.Join(in.UserHome, ".claude"),
+			"Not compared with the accounts already listed: no sign-in check runs before it is added. If it is the same subscription as one of them, it is listed twice and switching treats the two as separate subscriptions.",
+		}
+	case routerNeedRouterSet:
+		if in.Catalog == nil {
+			return "", nil
+		}
+		return "Not turned on yet: " + routerEntryLabel(routerAllEntries(*in.Catalog), need.id) + " holds the login the claude command uses by default on this computer, but it is not in the router's set. Nothing was changed.", nil
+	}
+	return "", nil
+}
+
+func routerSwitchingNeedStep(in routerOnInputs, need routerOnNeed) string {
+	switch need.kind {
+	case routerNeedDefaultLogin:
+		return "name the default login"
 	case routerNeedRouterSet:
 		if in.Catalog == nil {
 			return ""
 		}
-		return "the account " + routerEntryLabel(routerAllEntries(*in.Catalog), need.id) + " holds this computer's default Claude Code login but is not in the router's set; add it to the set from the switch"
+		return "add " + routerEntryLabel(routerAllEntries(*in.Catalog), need.id) + " to the router's set"
 	}
 	return ""
 }
