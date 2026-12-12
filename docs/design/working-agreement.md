@@ -47,7 +47,7 @@ Rule 13 names five items: goal, pushing, merging, spending and outside changes, 
 - **Make the goal optional. Taken.** The goal is not a safety setting. A goal the person must type will be filled with filler text, and a pre-filled one makes supervision meaningless. GOV.UK advises against pre-selecting answers to questions the service cannot answer itself [P]. A skipped goal does not stop work. Under rule 13 the agent takes it from the project's existing plan, or asks in its first report, and works meanwhile.
 - **Merge pushing and merging into "branch and merge rules". Not taken.** The two have different costs and different owners. Pushing spends a host's build quota. Merging is authority over the default branch. The most common loosening changes one without the other: "push each pull request, but I still merge". Merged into one item, that would need a sub-choice anyway.
 
-So the agreement has an optional **goal** and three items: **pushing**, **merging** and **outside the project**. This changes rule 13's wording at its next revision; owner question 2.
+So the agreement has an optional **goal** and four items: **pushing**, **merging**, **outside the project** and **lanes**. Lanes is not one of rule 13's five. It was added after a coordinator on one provider started lanes on another (section 3a). This changes rule 13's wording at its next revision; owner question 2.
 
 | Item | Values | Pre-selected (Standard preset) |
 | --- | --- | --- |
@@ -55,6 +55,7 @@ So the agreement has an optional **goal** and three items: **pushing**, **mergin
 | **Pushing** | `batched`: commit locally on the agent's own branch, and push at most once every *N* hours per project (default 4). `per_change`: push as each pull request changes. `on_request`: push only when a person asks. Optionally, a build-skip convention the person states (at most 120 bytes). | `batched`, 4 hours |
 | **Merging** | `person`, or `agent_after_checks`: an agent may merge once every check has passed on the current head against its base and no review finding is open | `person` |
 | **Outside the project** | One value per line: **paid calls** (`none`, `ask`, `allowed` with a stated daily amount, as advice); **production** (`none`, `ask`); **credentials and secrets** (`none`, `named`, listing which); **publishing or copying to another project** (`none`, `ask`); **network** (the default set below, or `provider_only`) | Every line `none`; network is the default set |
+| **Lanes** | `follow_coordinator`: lanes use the provider of the route the coordinator is on now, at the model and effort the coordinator chooses within `model_policy`. Or a named route: provider, model and effort, for example `claude-code`, `example-model-large`, `medium`. Or `none`: the coordinator starts no lanes. | `follow_coordinator`. Presets do not change it. |
 
 **Definition of done goes inside the goal**, as rule 13 says. It is the goal's own acceptance test, not a permission. The first-session research (section D) found it only in guidance on instruction files [S], not in incidents. As a separate item, it would be one more question about something that has no meaning apart from the goal.
 
@@ -86,6 +87,27 @@ A total ban on outside access blocks package installs and tests, which pushes pe
 Everything else is `ask`. `provider_only` is the stricter choice, for client work.
 
 This is **advice delivered to agents**. The enforcement is the harness's own sandbox and network settings. Some harnesses block network by default (Codex `network_access` off, per secondary sources [S]; Grok Build's sandbox [P]), and there the person must allow registries in the harness. looptender does not change that setting. The project page shows where it is.
+
+## 3a. Lanes: which provider they use
+
+A coordinator on Codex started lanes on Claude Code, because shared rule 1 named one Claude Code model for every lane. The owner, 2026-12-12: "hmmm this is a gap", and "if it doest this outside bb its a problem". Rule 1 (revision 17) now says that lanes follow their coordinator's provider by default, and that a different lane provider is the owner's choice for that project. This item makes that choice a recorded setting instead of a line in a brief.
+
+- **Default: `follow_coordinator`.** A coordinator does not spend a second provider's subscription unless a person chose it. The value is resolved from the loop's current route at every full wake, so it follows the coordinator through a handoff to another provider. The wake carries both the setting and the resolved route: `"lanes": {"value": "follow_coordinator", "resolved": {"provider": "codex", "model": "example-model-large", "effort": "medium"}}`.
+- **Shown.** The Project page shows "Lanes: follow the coordinator (now Codex · example-model-large · medium)", or the named route with "chosen by you". It is listed with the other items under every preset. It is not a setup question: it appears among the items under "Change one item".
+- **Off BB.** looptender can start lanes itself only through [`lanes spawn`](../native-lanes.md), which today runs routes with `adapter: claude` only. So:
+  - A headless Claude Code coordinator under `follow_coordinator` spawns lanes on its own Claude Code routes, as today.
+  - A headless Codex coordinator under `follow_coordinator` has **no lanes**. Codex native lanes are not built. The wake says so in one fixed line ("lanes: none available for this coordinator's provider; work in this session"), so the coordinator never falls back to another provider by itself.
+  - If the person names a Claude Code route as the lane route, a Codex coordinator off BB may spawn lanes on it, because that is the person's choice.
+- **On BB.** BB starts lanes on any provider it has, so the item is advice there, as it is for every coordinator-started lane.
+- **Relation to `model_policy`.** `model_policy` is per loop, and lists what is *allowed*. This item is per project, and says what lanes *should use*. A named lane route outside the loop's `model_policy` `lanes` entries is refused when it is set, with the same message the model-choosing commands give.
+- **What looptender checks.** It does three things:
+  - **Enforces it for its own lanes:** `lanes spawn` refuses a route whose provider differs from the item, resolved at that moment. This is the one place in the agreement where looptender's own action is refused.
+  - **Counts BB lanes:** for BB lanes, with `bb.children.record_models` on, `status` and the Project page count lanes on record outside the item. That is a flag, never an action.
+  - **Leaves existing lanes alone:** they are never stopped or moved.
+
+Proposed rule 1 wording, for when this is built. It replaces the sentence "A different lane provider is a choice the owner makes for that project, and every coordinator brief states in one line which provider and model its lanes use":
+
+> A different lane provider is the owner's choice for that project, recorded as the Lanes item of the project's working agreement and shown in Studio. Every coordinator brief states in one line which provider and model its lanes use, and where that came from (the agreement, or following the coordinator). Off BB, a coordinator starts lanes only with `looptender lanes spawn`, and only on the provider the agreement allows. Where none is available, it works without lanes rather than starting them on another provider.
 
 ## 3. Pushing: three different things a person may want
 
@@ -286,13 +308,14 @@ Choosing 3 asks for the expiry and the daily amount, and confirms with the chang
     "pushing": {"value": "batched", "batchHours": 4, "skipConvention": "[skip preview] in pull request titles", "source": "person"},
     "merging": {"value": "person", "source": "preset"},
     "outside": {"paidCalls": "none", "production": "none", "credentials": "none", "publish": "none", "network": "model_provider_remote_registries", "source": "preset"},
+    "lanes": {"value": "follow_coordinator", "resolved": {"provider": "codex", "model": "example-model-large", "effort": "medium"}, "source": "default"},
     "loosened": [{"item": "pushing", "value": "per_change", "until": "2030-01-06T09:00Z"}]}
   ```
 
 - **Size.**
   - **The fixed line:** 202 bytes.
-  - **The object:** 667 bytes as above, with a goal, a skip convention and one loosening. With the text caps at their limits it reaches about 1,000.
-  - **Per full wake:** about **870 bytes** typically, and at most about **1,200**.
+  - **The object:** about 800 bytes as above, with a goal, a skip convention, the lanes item and one loosening. With the text caps at their limits it reaches about 1,150.
+  - **Per full wake:** about **1,000 bytes** typically, and at most about **1,350**.
   - **No change in two cases:** a project with no agreement sends the same wake as today, byte for byte, and so do the short unchanged-goal sends under `prompt_goal_on_change`. A new revision (an answer, a loosening, an expiry) counts as a change and triggers one full send.
 - **Lanes.** looptender does not create ordinary lanes, so the wake line asks the coordinator to copy the agreement verbatim. Two things make that less fragile:
   - `lanes spawn` appends the same line and object to a Looptender lane's brief itself;
@@ -317,6 +340,7 @@ It asks, records, delivers, expires loosenings, and shows. Item by item:
 | Pushing | Advice, plus a partial check | **Partly.** For a loop with `pr_backlog` on github.com, the cached open-pull-request reads already include each pull request's head commit, and a head commit that changes means a push. Under `on_request`, every such change is shown for the person to judge; under `batched`, more than one push per project in the window is a mismatch. Studio states the limits beside the check: looptender cannot tell a person's push from an agent's, does not see pushes to branches without a pull request, sees nothing where `pr_backlog` is not configured, and does not see whether a build ran. |
 | Merging | Advice | **No.** A merged pull request is observable, but agents usually run under the person's own `gh` login, so who merged cannot be told apart. |
 | Outside the project | Advice | **No.** It would need hosting, billing or network data that looptender does not read. The harness's sandbox is the enforcement. |
+| Lanes | Advice, and enforced for looptender's own lanes | **Yes for `lanes spawn`:** it refuses a route on another provider. **Partly on BB:** lanes on record are counted against it, with `bb.children.record_models`. |
 | Loosenings | Recorded and expired by looptender | **Yes, for expiry:** looptender applies expiry by time, or by a structural end of task, itself. |
 
 **On a mismatch, looptender flags and never acts.** The Project page and `status` show a fact, such as `pushes: 6 in the last 4 h on example-app (agreement: batched, once per 4 h)`. It does not:
@@ -341,6 +365,7 @@ Recommendations without a question, open to the owner's correction:
 - **Storage.** looptender's own `agreement.json`, rendered into `PROJECT.md` between markers, so that supervision never opens memory files.
 - **Batched.** The window is 4 hours.
 - **Build-skip conventions.** Recorded only when the person states them, never inferred.
+- **Lanes.** The default is `follow_coordinator`, as rule 1 revision 17 already decided. A named lane route is set per project. Off BB, a coordinator with no lane route on its provider works without lanes. The proposed rule 1 wording is in section 3a.
 
 ### Release fit
 
