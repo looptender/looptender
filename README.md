@@ -148,7 +148,11 @@ looptender stop -c /private/example-loop/looptender.yaml
 looptender panel
 ```
 
-`stop` ends the supervised conversation at the next check, `resume` clears a hold, and `panel` opens Looptender Studio, the local pages for every loop. The [setup guide](docs/setup.md) covers scripted setup, accounts, limits and Windows.
+`stop` ends the supervised conversation at the next check, `resume` clears a hold, and `panel` opens Looptender Studio, the local pages for every loop. On macOS the printed path contains a space, so keep the quotes setup prints around it.
+
+The agent finishes the loop itself: when the whole task is done and verified, it runs the `complete` command its prompt names, and the loop holds and sends nothing more. A person can run `complete` too. To be done with the loop, run `stop`, then `looptender archive -c …`: the loop is listed apart, later setups in the same project stop warning about it, and a background daemon exits at its next check. `stop` alone leaves a background daemon running; `looptender daemon-shutdown -c …` ends it without archiving, and Ctrl-C ends a `--foreground` one. [Uninstalling](docs/install.md#uninstall) lists everything looptender keeps on your machine.
+
+The [setup guide](docs/setup.md) covers scripted setup, accounts, limits and Windows.
 
 ## Documentation
 

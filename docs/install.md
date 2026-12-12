@@ -69,3 +69,13 @@ compatibility and ordinary existing/new-loop rollout remain separate acceptance.
 ## The BB plugin
 
 Plugin v0.5.0, the released one, runs `looptender` from the BB server's `PATH`, or `keepgoing` when only that is there; to name a path explicitly, set `looptenderPath`. A value saved under `keepgoingPath` is still used while `looptenderPath` is empty. The plugin's source is `integrations/bb-plugin-keepgoing`; see its [installation guide](../integrations/bb-plugin-keepgoing/README.md#install).
+
+## Uninstall
+
+looptender keeps nothing outside your user account. Undo what you set up, in this order, then remove the files.
+
+1. **Each loop.** `looptender stop -c CONFIG`, then `looptender archive -c CONFIG`. A loop's background daemon exits at its next check once it is archived (`looptender daemon-shutdown -c CONFIG` ends it at once). A loop run by a service also needs `looptender service remove -c CONFIG`; `archive` leaves the service in place and names this command. `looptender panel list` shows every registered loop and its configuration path.
+2. **Anything else you turned on.** `looptender router off` if you turned on subscription switching; it removes the router's service once no session has used it for an hour, so remove the program only after that. `looptender schedule disable ID` for each [owned schedule](schedules.md) (`looptender schedule list` shows them), `looptender telegram disconnect` for the Telegram bot, and `looptender studio remote off` if you reach Studio from your phone.
+3. **The panel.** `looptender panel stop`.
+4. **The program.** `brew uninstall looptender`, or delete the `looptender` that `go install` wrote (in `$(go env GOPATH)/bin`), or the `keepgoing` from a release archive. The BB plugin: `bb plugin uninstall keepgoing`. The menu-bar app: delete it from where you put it.
+5. **Your files.** The per-user directories hold the loop registry, the standard route list, the loops `init` created, session claims and the panel's files: on macOS `~/Library/Application Support/looptender`; on Linux `~/.config/looptender` and `~/.local/state/looptender` (or under `$XDG_CONFIG_HOME` and `$XDG_STATE_HOME`); on Windows `looptender` in `%AppData%` and in `%LOCALAPPDATA%`. A computer set up before the rename uses `keepgoing` in place of `looptender`. Cortex project memory is in `~/.config/looptender/projects` unless you chose [another root](project-work.md#where-cortex-lives). A loop set up with `init --directory` lives where you put it. Delete what you no longer want; your repositories and your agents' own logins and settings were never changed by looptender.
