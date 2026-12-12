@@ -557,6 +557,7 @@ func printDoctor(e env, r doctorReport, asJSON bool) int {
 		return code
 	}
 	fmt.Fprintf(e.stdout, "looptender doctor (%s)\n", r.Version)
+	fmt.Fprintln(e.stdout, doctorVerdict(r))
 	if r.Loop != "" {
 		fmt.Fprintf(e.stdout, "loop: %s; control: %s; target: %s\n", r.Loop, r.ControlState, r.Target)
 	}

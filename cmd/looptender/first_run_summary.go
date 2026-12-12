@@ -1,0 +1,107 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/looptender/looptender/internal/state"
+)
+
+const summaryIndent = "           "
+
+func printStatusSummary(w io.Writer, out statusOut, st state.File) {
+	fmt.Fprintf(w, "summary:   %s; %s\n", out.ControlState, out.Runtime.Reason)
+	switch c := st.LastCheck; {
+	case out.stateUnreadable:
+		fmt.Fprintf(w, "%slast check: unavailable (state.json could not be read)\n", summaryIndent)
+	case c == nil:
+		fmt.Fprintf(w, "%slast check: none recorded yet\n", summaryIndent)
+	default:
+		fmt.Fprintf(w, "%slast check: %s, %s, outcome %s\n", summaryIndent, c.At.UTC().Format(time.RFC3339), c.Action, c.Outcome)
+	}
+	fmt.Fprintf(w, "%snext check: %s; supervisor: %s\n", summaryIndent, out.Runtime.NextCheck, out.Daemon.State)
+	if step := statusNextStep(out); step != "" {
+		fmt.Fprintf(w, "%snext step: %s\n", summaryIndent, step)
+	}
+	fmt.Fprintln(w, "details:")
+}
+
+func statusNextStep(out statusOut) string {
+	if out.Archived != nil {
+		return "none; the loop is archived (unarchive lists it normally again)"
+	}
+	switch out.ControlState {
+	case "disabled":
+		return "start turns supervision on; nothing is sent while the loop is disabled"
+	case "completed":
+		return "the task is marked complete; stop and archive the loop when you are done with it, or resume to reopen it"
+	case "stop requested":
+		return "archive the loop when you are done with it, which also ends its daemon; resume starts it again"
+	case "paused":
+		return "resume when you want it to continue"
+	case "awaiting user":
+		return "a person is needed: read the reason, act, then resume"
+	case "superseded":
+		return "none; another loop carries this work on"
+	case "enabled":
+		if out.Daemon.State != "responsive" {
+			return "no supervisor answers; run start, or check the service or scheduler that runs this loop's checks"
+		}
+	}
+	return ""
+}
+
+func initSummaryTarget(o initOptions) string {
+	if o.agent == "bb" {
+		return "BB thread " + o.thread
+	}
+	return "a new headless " + o.agent + " session"
+}
+
+func printInitSummary(w io.Writer, o initOptions, configPath string) {
+	target := initSummaryTarget(o)
+	fmt.Fprintf(w, "Summary: loop %s will keep %s going on %s.\n", o.name, target, o.project)
+	fmt.Fprintln(w, "  Supervision stays off until you run start; setup runs no agent.")
+	fmt.Fprintf(w, "  Configuration: %s\n", configPath)
+	fmt.Fprintln(w, "  Next: run doctor, then start (both commands are printed at the end).")
+	fmt.Fprintln(w, "Details:")
+}
+
+func doctorVerdict(r doctorReport) string {
+	var errs, warns []string
+	unavailable := 0
+	ready := "no problems found"
+	if r.ControlState == "disabled" {
+		ready = "ready to start"
+	}
+	for _, c := range r.Checks {
+		switch c.Status {
+		case "error":
+			errs = append(errs, c.ID)
+		case "warning":
+			warns = append(warns, c.ID)
+		case "unavailable", "unknown":
+			unavailable++
+		}
+	}
+	note := ""
+	if unavailable > 0 {
+		note = fmt.Sprintf("; %d not checked or not recorded yet ([unavailable] below; often expected before the first check)", unavailable)
+	}
+	switch {
+	case len(errs) > 0:
+		return fmt.Sprintf("verdict: %d to fix first (%s)%s", len(errs), strings.Join(errs, ", "), warningsNote(warns)) + note
+	case len(warns) > 0:
+		return fmt.Sprintf("verdict: %s; %d warning%s to read first (%s)", ready, len(warns), plural(len(warns), "", "s"), strings.Join(warns, ", ")) + note
+	}
+	return "verdict: " + ready + "; no errors or warnings" + note
+}
+
+func warningsNote(warns []string) string {
+	if len(warns) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("; %d warning%s (%s)", len(warns), plural(len(warns), "", "s"), strings.Join(warns, ", "))
+}

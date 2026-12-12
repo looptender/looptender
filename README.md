@@ -121,7 +121,7 @@ looptender init
 
 1. Choose a task, an agent and operating limits. The default is one agent with no other routes.
 2. Review the plan. Setup writes a **disabled** private configuration outside your checkout and runs nothing.
-3. Run the `doctor` command that setup prints, and read its warnings.
+3. Run the `doctor` command that setup prints. Its first line after the header is a verdict; read any errors or warnings it names.
 4. Run the printed `start --foreground` command to supervise the loop, or `--background` to detach.
 
 Then, with the configuration path setup printed (this one is fictional):
