@@ -39,3 +39,11 @@ type routerDefaultLoginChoice struct {
 }
 
 func routerDefaultLoginChoices(_, _ string) []routerDefaultLoginChoice { return nil }
+
+func routerDefaultLoginMarkPrepare(_, _, _ string, _ bool) ([]string, *panelResult, string) {
+	return nil, &panelResult{Outcome: "refused", Text: "Subscription switching is not supported on this system yet. Nothing was changed."}, ""
+}
+
+func routerDefaultLoginMarkApply(_, _, _, _ string, _ bool) (string, string) {
+	return "Subscription switching is not supported on this system yet. Nothing was changed.", "refused"
+}

@@ -823,6 +823,10 @@
           "type": "boolean",
           "description": "True only when Looptender can launch isolated sign-in for this account in the current environment."
         },
+        "defaultLogin": {
+          "type": "boolean",
+          "description": "True when a person marked this account as the subscription this computer's default Claude Code login is signed in to. It is their statement and is not checked."
+        },
         "updates": {
           "$ref": "#/$defs/accountUpdates"
         },

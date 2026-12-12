@@ -102,6 +102,45 @@ func DefaultLoginEntry(f File) *Entry {
 	return nil
 }
 
+func LowestSchema(f File) int {
+	switch {
+	case needsDefaultLoginSchema(f):
+		return DefaultLoginSchema
+	case needsGrokHomeSchema(f):
+		return GrokHomeSchema
+	case needsPlanSchema(f):
+		return 2
+	}
+	return 1
+}
+
+var markHome = os.UserHomeDir
+
+func defaultFolderBesideMark(f File) error {
+	if DefaultLoginEntry(f) == nil {
+		return nil
+	}
+	home, err := markHome()
+	if err != nil || !filepath.IsAbs(home) {
+		return nil
+	}
+	def := sameDirKey(filepath.Join(home, ".claude"))
+	for _, e := range f.Entries {
+		if e.Provider == "claude-code" && e.Mode == "explicit_directory" && sameDirKey(e.Directory) == def {
+			return ErrDefaultLoginMarked
+		}
+	}
+	return nil
+}
+
+func sameDirKey(dir string) string {
+	dir = filepath.Clean(dir)
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		return real
+	}
+	return dir
+}
+
 func validDefaultLogin(f File) error {
 	marked := 0
 	for _, e := range f.Entries {
@@ -576,14 +615,21 @@ func Update(dir string, fn func(*File) error) error {
 	if err := validDefaultLogin(f); err != nil {
 		return err
 	}
-	if loadedSchema >= 2 || needsPlanSchema(f) {
-		f.SchemaVersion = max(f.SchemaVersion, 2)
+	if err := defaultFolderBesideMark(f); err != nil {
+		return err
 	}
-	if loadedSchema >= GrokHomeSchema || needsGrokHomeSchema(f) {
-		f.SchemaVersion = GrokHomeSchema
-	}
-	if needsDefaultLoginSchema(f) {
+	switch {
+	case needsDefaultLoginSchema(f):
 		f.SchemaVersion = DefaultLoginSchema
+	case loadedSchema == DefaultLoginSchema:
+		f.SchemaVersion = LowestSchema(f)
+	default:
+		if loadedSchema >= 2 || needsPlanSchema(f) {
+			f.SchemaVersion = max(f.SchemaVersion, 2)
+		}
+		if loadedSchema >= GrokHomeSchema || needsGrokHomeSchema(f) {
+			f.SchemaVersion = GrokHomeSchema
+		}
 	}
 	raw, err := json.Marshal(f)
 	if err != nil || len(raw) > MaxBytes {

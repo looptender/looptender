@@ -247,7 +247,7 @@ func accountsCommand(e env, args []string, run accountRun) int {
 		if errors.Is(err, accounts.ErrChanged) {
 			e.errf("accounts: selection or context changed; review again")
 		} else if errors.Is(err, accounts.ErrDefaultLoginMarked) {
-			e.errf("accounts: another Claude Code account is marked as this computer's default login, so an inherited Claude Code account would list that subscription twice; nothing changed. To add it anyway, clear the mark first with looptender accounts default-login --clear")
+			e.errf("accounts: another Claude Code account is marked as this computer's default login, so an account for the default login (inherited, or a folder at ~/.claude) would list that subscription twice; nothing changed. To add it anyway, clear the mark first with looptender accounts default-login --clear")
 		} else if errors.Is(err, errAccountCatalogFull) {
 			e.errf("accounts: the catalog already holds %d accounts; remove one first", accounts.MaxEntries)
 		} else if op == "add" || op == "update" {

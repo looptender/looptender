@@ -439,7 +439,8 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   executable, and provider eligibility checks that `reauth` prepare uses —
   `true` only when Looptender can launch isolated sign-in for that account, and
   `false` for inherited or unsupported providers such as `antigravity` or
-  `cursor`); each loop carries optional `routeMode` (`standard`, `own`, `none`)
+  `cursor`) and `defaultLogin` (true on the account a person marked as the
+  default Claude Code login; their statement, not checked); each loop carries optional `routeMode` (`standard`, `own`, `none`)
   and `routeCan` (`follow_standard`, `own`), and for a person's move to
   another route ([design](design/person-move.md#in-studio)) optional `moveTo`
   (the routes a move would be allowed to now, each `id` and `mode`:
@@ -519,6 +520,19 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     be written, `confirm` returns `added_not_in_set`. `label` and `account`
     are accepted only on `add_default_login` `prepare`. None of them turns
     switching on.
+  - `{"action": "set_default_login"}`,
+    `{"action": "set_default_login", "account": "<id or handle>"}` and
+    `{"action": "clear_default_login", "account": "<id or handle>"}`:
+    person-only, refused inside a BB thread or a supervised session, and only
+    while an account is marked. Without `account`, `set_default_login` changes
+    nothing and returns `result.outcome` `choose_default_login` with the
+    question, the same two `lines` and `choices` (the other Claude Code
+    accounts with a login folder of their own). With `account`, it moves the
+    mark to that account; `clear_default_login` names the marked account and
+    removes the mark, writing the lowest accounts-file schema the remaining
+    accounts need. Both ask for a review again when the mark or any account
+    changed since `prepare`. Clearing while switching is on leaves sessions on
+    the default login without switching until it is named again.
   - `{"action": "set_default_route_order", "enabled": true|false}` — person-only;
     toggles `account-routing.json` and, when enabling, previews and projects the
     current account order onto `routes.yaml` for bound routes.

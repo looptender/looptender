@@ -117,6 +117,9 @@ func (h *routerHandler) Status() channel.Status {
 		if sd.Refused != nil {
 			sub.Refused = &channel.Refusal{Status: sd.Refused.Status, ErrorType: sd.Refused.ErrorType, At: sd.Refused.At}
 		}
+		if e.DefaultLogin {
+			sub.DefaultLogin = routerDefaultLoginStatus(h.Router.DefaultLogin())
+		}
 		if r, ok := readings[id]; ok {
 			sub.ReadAt, sub.ServedAt = r.ReadAt, r.ServedAt
 			for _, w := range r.Windows {
@@ -133,6 +136,19 @@ func (h *routerHandler) Status() channel.Status {
 		}
 	}
 	return st
+}
+
+func routerDefaultLoginStatus(dl core.DefaultLogin) *channel.DefaultLoginStatus {
+	out := &channel.DefaultLoginStatus{Stated: true, ReadAt: dl.ReadAt, LimitedUntil: dl.LimitedUntil}
+	for _, w := range dl.Windows {
+		if w.Model == "" {
+			out.Windows = append(out.Windows, channel.Window{Name: w.Name, UsedPercent: w.UsedPercent, ResetsAt: w.ResetsAt, At: w.At})
+		}
+	}
+	if dl.Held != nil {
+		out.Held = &channel.Refusal{Status: dl.Held.Status, ErrorType: dl.Held.ErrorType, At: dl.Held.At}
+	}
+	return out
 }
 
 var routerRoomName = map[route.Room]string{
@@ -240,6 +256,7 @@ func buildRouterHandler(routerDir string, cat *accounts.File, set []string, home
 		cfg.Logins = h.reader
 		cfg.Order = order
 		cfg.HomeFor = h.homeFor
+		cfg.Stated = h.statedFor
 		cfg.Provider = h.providerOf
 	}
 	h.Router = core.New(cfg)
@@ -267,6 +284,23 @@ func (h *routerHandler) providerOf(subscription string) string {
 		}
 	}
 	return ""
+}
+
+func (h *routerHandler) statedFor(client string) bool {
+	ps, ok := h.pointer.load()
+	if !ok {
+		return false
+	}
+	for _, pe := range ps.Entries {
+		if pe.ClientID == client {
+			h.mu.Lock()
+			entries := h.entries
+			h.mu.Unlock()
+			_, _, stated := routerHomeOf(entries, filepath.Dir(pe.Path), h.home, routerPointerProvider(pe.Path))
+			return stated
+		}
+	}
+	return false
 }
 
 func (h *routerHandler) homeFor(client string) (string, bool) {
@@ -336,6 +370,11 @@ func routerPointerProvider(path string) string {
 }
 
 func routerHomeSubscription(entries []accounts.Entry, settingsDir, home, provider string) (string, bool) {
+	id, ok, _ := routerHomeOf(entries, settingsDir, home, provider)
+	return id, ok
+}
+
+func routerHomeOf(entries []accounts.Entry, settingsDir, home, provider string) (string, bool, bool) {
 	want := canonicalDir(settingsDir)
 	var matches []string
 	for _, e := range entries {
@@ -347,10 +386,11 @@ func routerHomeSubscription(entries []accounts.Entry, settingsDir, home, provide
 		}
 	}
 	if len(matches) == 0 {
-		return routerMarkedHome(entries, want, home, provider)
+		id, ok := routerMarkedHome(entries, want, home, provider)
+		return id, ok, ok
 	}
 	sort.Strings(matches)
-	return matches[0], true
+	return matches[0], true, false
 }
 
 func routerMarkedHome(entries []accounts.Entry, settingsDir, home, provider string) (string, bool) {
@@ -420,21 +460,36 @@ func routerStatusFromChannel(ctx context.Context, dir string) (channel.Status, b
 }
 
 type routerSubscriptionOut struct {
-	ID         string           `json:"id"`
-	Label      string           `json:"label"`
-	Login      string           `json:"login"`
-	At         time.Time        `json:"at,omitempty"`
-	Until      time.Time        `json:"until,omitempty"`
-	Person     bool             `json:"person,omitempty"`
-	Off        string           `json:"off,omitempty"`
-	OffUntil   time.Time        `json:"offUntil,omitempty"`
-	Served     int64            `json:"served,omitempty"`
-	LastServed time.Time        `json:"lastServed,omitempty"`
-	Refused    *channel.Refusal `json:"refused,omitempty"`
-	Room       string           `json:"room,omitempty"`
-	Model      bool             `json:"modelDependent,omitempty"`
-	Held       bool             `json:"loginHeld,omitempty"`
-	Text       string           `json:"text"`
+	ID           string                      `json:"id"`
+	Label        string                      `json:"label"`
+	Login        string                      `json:"login"`
+	At           time.Time                   `json:"at,omitempty"`
+	Until        time.Time                   `json:"until,omitempty"`
+	Person       bool                        `json:"person,omitempty"`
+	Off          string                      `json:"off,omitempty"`
+	OffUntil     time.Time                   `json:"offUntil,omitempty"`
+	Served       int64                       `json:"served,omitempty"`
+	LastServed   time.Time                   `json:"lastServed,omitempty"`
+	Refused      *channel.Refusal            `json:"refused,omitempty"`
+	Room         string                      `json:"room,omitempty"`
+	Model        bool                        `json:"modelDependent,omitempty"`
+	Held         bool                        `json:"loginHeld,omitempty"`
+	DefaultLogin *channel.DefaultLoginStatus `json:"defaultLogin,omitempty"`
+	Text         string                      `json:"text"`
+}
+
+func routerDefaultLoginText(d channel.DefaultLoginStatus) string {
+	text := "the default login (~/.claude) is this account as stated by a person, not checked"
+	for _, w := range d.Windows {
+		text += fmt.Sprintf(", %s %.0f%%", w.Name, w.UsedPercent)
+	}
+	switch {
+	case d.Held != nil:
+		text += fmt.Sprintf("; the provider refused the default login (%d %s), so its sessions stay on their own login and are never moved. Kept in memory only, until the router restarts", d.Held.Status, d.Held.ErrorType)
+	case d.LimitedUntil.After(time.Now()):
+		text += "; the default login is at its own limit until " + d.LimitedUntil.Local().Format("15:04") + ", so its sessions go to another subscription, never this one"
+	}
+	return text + ". Its readings are never counted toward this account and never move other sessions"
 }
 
 func routerSubscriptionsOut(subs []channel.SubscriptionStatus) []routerSubscriptionOut {
@@ -464,7 +519,10 @@ func routerSubscriptionsOut(subs []channel.SubscriptionStatus) []routerSubscript
 			}
 			text += " at " + s.Refused.At.Local().Format("15:04")
 		}
-		out = append(out, routerSubscriptionOut{ID: s.ID, Label: label, Login: s.Login, At: s.At, Until: s.Until, Person: s.Person, Off: s.Off, OffUntil: s.OffUntil, Served: s.Served, LastServed: s.LastServed, Refused: s.Refused, Room: s.Room, Model: s.Model, Held: s.Held, Text: text})
+		if s.DefaultLogin != nil {
+			text += "; " + routerDefaultLoginText(*s.DefaultLogin)
+		}
+		out = append(out, routerSubscriptionOut{ID: s.ID, Label: label, Login: s.Login, At: s.At, Until: s.Until, Person: s.Person, Off: s.Off, OffUntil: s.OffUntil, Served: s.Served, LastServed: s.LastServed, Refused: s.Refused, Room: s.Room, Model: s.Model, Held: s.Held, DefaultLogin: s.DefaultLogin, Text: text})
 	}
 	return out
 }

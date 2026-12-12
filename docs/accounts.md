@@ -206,24 +206,39 @@ a login folder of its own, a person can say so from Studio instead of adding
 the default login as a second account. That sets `"defaultLogin": true` on
 that one entry. At most one entry carries it, only a Claude Code
 `explicit_directory` entry can, and while it is set no `inherited` Claude Code
-entry can be added (`accounts add` refuses it and names the way out). Nothing
+entry can be added, nor an `explicit_directory` Claude Code entry whose folder
+is `~/.claude` (`accounts add` refuses both and names the way out). Nothing
 reads a credential or compares accounts to decide it: the person's choice is
-the only source. With the mark set:
+the only source, and it is never checked. Because it may be wrong or go stale
+(the default login signed in again to another subscription), it is used only
+where being wrong is harmless:
 
-- subscription switching treats a session in `~/.claude` as being on the
-  marked account, so it is never moved to that account and the account is
-  listed and ordered once;
-- usage that a route or BB thread records on the default login counts toward
-  the marked account.
+- subscription switching never moves a session in `~/.claude` to the marked
+  account and lists that account once. A `~/.claude` session moves only on its
+  own limit; a limit or refusal it meets is never recorded against the marked
+  account, and the marked account's own readings never move it. See
+  [the router design](design/router.md#the-default-login-mark);
+- usage that a route or BB thread records on the default login is listed under
+  the marked account, labelled as the default login as stated, not checked;
+- Studio shows the marked account with a visible "default login · not checked"
+  chip, with Change and Clear, each a person-only reviewed step.
 
-The mark promotes `accounts.json` to schema 4 while it is set; clearing it
-writes schema 3 again. A build from before this change refuses a schema-4
-catalog as a whole, as with schema 3, so before installing an older build run
-`looptender accounts default-login --clear` (person only, refused in a BB
-thread or supervised session) and turn the step in Studio again after
-upgrading. `looptender accounts default-login` with no flag shows which
-account is marked. Removing the marked account, or changing its selection to
-`inherited`, removes the mark with it.
+Nothing detects when the mark goes stale. The default login's files change on
+every token refresh, so a new sign-in cannot be told from a refresh without
+reading login content, which keepgoing does not do.
+
+The mark promotes `accounts.json` to schema 4 while it is set. Clearing it
+writes the lowest schema the remaining catalog needs: 1, or 2 with plan
+evidence, or 3 with a Grok Build home. v0.4.0 reads schemas 1 and 2 and
+refuses 3 and 4 as a whole, so after clearing, v0.4.0 can read the catalog
+again unless a Grok Build home keeps it at schema 3. Before installing an older
+build, clear the mark from Studio or with `looptender accounts default-login
+--clear` (person only, refused in a BB thread or supervised session), and
+answer the step again after upgrading. Clearing while switching is on leaves
+sessions on the default login without switching until it is named again.
+`looptender accounts default-login` with no flag shows which account is marked.
+Removing the marked account, or changing its selection to `inherited`, removes
+the mark with it.
 
 No migration or rollback has been run for this change.
 

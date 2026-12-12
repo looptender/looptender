@@ -31,6 +31,8 @@ const (
 	studioActionSwitching           = "set_subscription_switching"
 	studioActionAddDefaultLogin     = "add_default_login"
 	studioActionAddToRouterSet      = "add_to_router_set"
+	studioActionSetDefaultLogin     = "set_default_login"
+	studioActionClearDefaultLogin   = "clear_default_login"
 )
 
 const (
@@ -66,6 +68,8 @@ type panelStudioAccountReview struct {
 	addLabel          string
 	addAccount        string
 	addKey            string
+	markAccount       string
+	markKey           string
 	launcher          *studioLauncherReview
 }
 
@@ -103,6 +107,20 @@ func decodeStudioAccountRequest(body io.Reader, prepare bool) (studioAccountActi
 			return studioAccountActionRequest{}, false
 		}
 		if prepare && req.Action == studioActionAddDefaultLogin && req.Account == "" && (len(req.Label) > 480 || req.Label == "") {
+			return studioAccountActionRequest{}, false
+		}
+		return req, true
+	case studioActionSetDefaultLogin, studioActionClearDefaultLogin:
+		if req.Enabled != nil || len(req.IDs) > 0 || req.ReservePercent != nil {
+			return studioAccountActionRequest{}, false
+		}
+		if !prepare && req.Account != "" {
+			return studioAccountActionRequest{}, false
+		}
+		if prepare && req.Account != "" && !studioAccountTokenPattern.MatchString(req.Account) {
+			return studioAccountActionRequest{}, false
+		}
+		if prepare && req.Action == studioActionClearDefaultLogin && req.Account == "" {
 			return studioAccountActionRequest{}, false
 		}
 		return req, true
@@ -583,6 +601,24 @@ func (c *panelChanges) prepareStudioAccount(session string, req studioAccountAct
 		for _, l := range plan {
 			lines = append(lines, txt(l))
 		}
+	case studioActionSetDefaultLogin, studioActionClearDefaultLogin:
+		if !person {
+			return c.studioNonPersonRefused(session, "Only a person can change which account is the default login. Nothing was changed.")
+		}
+		clear := req.Action == studioActionClearDefaultLogin
+		plan, result, key := routerDefaultLoginMarkPrepare(c.reader.routerDir, c.reader.accountsDir, req.Account, clear)
+		if result != nil {
+			return panelChangeReply{Result: result}
+		}
+		review.markAccount, review.markKey = req.Account, key
+		if clear {
+			title, confirm = "Clear the default login mark?", "Clear it"
+		} else {
+			title, confirm = "Use this account for the default login?", "Use it"
+		}
+		for _, l := range plan {
+			lines = append(lines, txt(l))
+		}
 	case studioActionDefaultRouteOrder:
 		if !person {
 			return c.studioNonPersonRefused(session, "Only a person can change whether Accounts order drives the default route order. Nothing was changed.")
@@ -748,6 +784,13 @@ func (c *panelChanges) confirmStudioAccount(session, action, value string) panel
 			kind = routerNeedDefaultLogin
 		}
 		text, outcome := routerSwitchingAddApply(c.readerContext(), c.reader.routerDir, c.reader.accountsDir, kind, review.addLabel, review.addAccount, review.addKey)
+		c.reader.forget()
+		return panelChangeReply{Result: &panelResult{Outcome: outcome, Text: text, Retry: outcome == "review_again"}}
+	case studioActionSetDefaultLogin, studioActionClearDefaultLogin:
+		if !person {
+			return c.studioNonPersonRefused(session, "Only a person can change which account is the default login. Nothing was changed.")
+		}
+		text, outcome := routerDefaultLoginMarkApply(c.reader.routerDir, c.reader.accountsDir, review.markAccount, review.markKey, action == studioActionClearDefaultLogin)
 		c.reader.forget()
 		return panelChangeReply{Result: &panelResult{Outcome: outcome, Text: text, Retry: outcome == "review_again"}}
 	case studioActionDefaultRouteOrder:

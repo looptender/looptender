@@ -205,6 +205,7 @@ type studioAccount struct {
 	Warning           string               `json:"warning,omitempty"`
 	ReservePercent    int                  `json:"reservePercent,omitempty"`
 	CanReauth         bool                 `json:"canReauth"`
+	DefaultLogin      bool                 `json:"defaultLogin,omitempty"`
 	Updates           studioAccountUpdates `json:"updates"`
 	Stale             bool                 `json:"stale,omitempty"`
 	Windows           []studioWindow       `json:"windows"`
@@ -669,7 +670,7 @@ func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRoute
 				reserve = r
 			}
 		}
-		row := studioAccount{ID: a.Handle, Label: studioAccountLabel(a.Label, a.Provider), Provider: a.Provider, ProviderName: studioProviderName(a.Provider), State: a.QuotaState, Text: a.QuotaText, Freshness: a.Freshness, ObservedAt: a.ReadAt, FailedRefreshAt: a.FailedRefreshAt, FailedRefreshText: a.FailedRefreshText, Loops: []string{}, ReservePercent: reserve, CanReauth: canReauth[a.Handle], Windows: []studioWindow{}}
+		row := studioAccount{ID: a.Handle, Label: studioAccountLabel(a.Label, a.Provider), Provider: a.Provider, ProviderName: studioProviderName(a.Provider), State: a.QuotaState, Text: a.QuotaText, Freshness: a.Freshness, ObservedAt: a.ReadAt, FailedRefreshAt: a.FailedRefreshAt, FailedRefreshText: a.FailedRefreshText, Loops: []string{}, ReservePercent: reserve, CanReauth: canReauth[a.Handle], DefaultLogin: a.DefaultLogin, Windows: []studioWindow{}}
 		for _, lu := range a.Loops {
 			if lu.Basis != "unknown" {
 				row.Loops = append(row.Loops, lu.Loop)

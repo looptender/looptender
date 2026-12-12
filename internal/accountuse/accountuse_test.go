@@ -200,12 +200,13 @@ func TestLoopPlacementStatedObservedAndUnknownTable(t *testing.T) {
 	}
 
 	cases := []struct {
-		name       string
-		cat        accounts.File
-		lo         LoopObservation
-		wantPlaced string
-		wantBasis  string
-		wantReason string
+		name              string
+		cat               accounts.File
+		lo                LoopObservation
+		wantPlaced        string
+		wantBasis         string
+		wantReason        string
+		wantStatedDefault bool
 	}{
 		{
 			name:       "stated valid",
@@ -478,11 +479,12 @@ func TestLoopPlacementStatedObservedAndUnknownTable(t *testing.T) {
 			wantBasis:  BasisStated,
 		},
 		{
-			name:       "a session on the default login counts toward the marked account",
-			cat:        catMarked,
-			lo:         LoopObservation{Loop: "m1", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, Observed: mkUnset(now.Add(-time.Hour))},
-			wantPlaced: "Alpha",
-			wantBasis:  BasisObserved,
+			name:              "a session on the default login counts toward the marked account",
+			cat:               catMarked,
+			lo:                LoopObservation{Loop: "m1", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, Observed: mkUnset(now.Add(-time.Hour))},
+			wantPlaced:        "Alpha",
+			wantBasis:         BasisObserved,
+			wantStatedDefault: true,
 		},
 		{
 			name:       "the marked account's own folder still counts toward it",
@@ -492,11 +494,12 @@ func TestLoopPlacementStatedObservedAndUnknownTable(t *testing.T) {
 			wantBasis:  BasisObserved,
 		},
 		{
-			name:       "a BB Claude thread with no directory variable counts toward the marked account",
-			cat:        catMarked,
-			lo:         LoopObservation{Loop: "m3", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true}},
-			wantPlaced: "Alpha",
-			wantBasis:  BasisObserved,
+			name:              "a BB Claude thread with no directory variable counts toward the marked account",
+			cat:               catMarked,
+			lo:                LoopObservation{Loop: "m3", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true}},
+			wantPlaced:        "Alpha",
+			wantBasis:         BasisObserved,
+			wantStatedDefault: true,
 		},
 		{
 			name:       "the marked account's folder recorded while BB names a directory stands",
@@ -568,6 +571,9 @@ func TestLoopPlacementStatedObservedAndUnknownTable(t *testing.T) {
 			}
 			if found == nil || found.Basis != tc.wantBasis {
 				t.Fatalf("expected loop placed on %s with basis %s, got %+v", tc.wantPlaced, tc.wantBasis, sum.Accounts)
+			}
+			if found.StatedDefault != tc.wantStatedDefault {
+				t.Fatalf("stated default login = %v, want %v", found.StatedDefault, tc.wantStatedDefault)
 			}
 		})
 	}

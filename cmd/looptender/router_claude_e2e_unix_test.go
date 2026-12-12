@@ -606,10 +606,22 @@ func TestRouterTreatsTheMarkedAccountAsTheDefaultLoginsSubscription(t *testing.T
 				}
 			}
 
-			_, js, _ := runRouterCLI(t, "status", "--dir", h.routerDir, "--json")
 			var st routerStatusOut
-			if json.Unmarshal([]byte(js), &st) != nil || len(st.Subscriptions) != 2 || st.Subscriptions[0].ID != main.id || st.Subscriptions[1].ID != spare.id {
+			var js string
+			for deadline := time.Now().Add(5 * time.Second); ; {
+				_, js, _ = runRouterCLI(t, "status", "--dir", h.routerDir, "--json")
+				st = routerStatusOut{}
+				if json.Unmarshal([]byte(js), &st) == nil && len(st.Subscriptions) == 2 && st.Subscriptions[0].DefaultLogin != nil && !st.Subscriptions[0].DefaultLogin.LimitedUntil.IsZero() || time.Now().After(deadline) {
+					break
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			if len(st.Subscriptions) != 2 || st.Subscriptions[0].ID != main.id || st.Subscriptions[1].ID != spare.id {
 				t.Fatalf("status lists %s", js)
+			}
+			marked := st.Subscriptions[0]
+			if marked.Off != "" || marked.DefaultLogin == nil || !marked.DefaultLogin.Stated || marked.DefaultLogin.LimitedUntil.IsZero() || !strings.Contains(marked.Text, "as stated by a person, not checked") {
+				t.Fatalf("the marked account after the default login's limit: %+v", marked)
 			}
 			runRouterCLI(t, "off", "--dir", h.routerDir)
 		})

@@ -90,6 +90,9 @@ func routerSwitchingSummary(ctx context.Context, routerDir, accountsDir string) 
 				if s.Login != login.StateReadable && s.Login != "not_read" {
 					out.Problems = append(out.Problems, s.Label+": "+s.Text+".")
 				}
+				if s.DefaultLogin != nil && s.DefaultLogin.Held != nil {
+					out.Problems = append(out.Problems, "Default login (stated as "+s.Label+", not checked): refused by the provider, so its sessions stay on their own login and are never moved.")
+				}
 			}
 		} else {
 			out.Problems = append(out.Problems, "The router is not answering, so every session is on its own subscription. Turn switching off and on again to repair it.")
@@ -165,7 +168,7 @@ func routerSwitchingPrepare(ctx context.Context, routerDir, accountsDir string, 
 		lines = append(lines, "Subscriptions come from the accounts catalog in "+in.Record.AccountsDir+".")
 	}
 	lines = append(lines,
-		"Points "+plan.Settings+" at the local router, so Claude Code sessions that use "+plan.ClaudeDir+" continue on the next subscription with room when theirs is at a limit. BB's Claude threads are among them only when nothing in BB sets CLAUDE_CONFIG_DIR for them.",
+		"Points "+plan.Settings+" at the local router, so Claude Code sessions that use "+plan.ClaudeDir+" continue on the next subscription with room when theirs is at a limit. BB's Claude threads are among them when BB's CLAUDE_CONFIG_DIR is unset or is that folder.",
 		"Order: "+strings.Join(plan.Order, ", ")+". New sessions are covered; sessions already running are covered after they restart.",
 		routerSpreadLine,
 		"A refusal, a policy block or an account restriction never moves a session.",
@@ -449,7 +452,9 @@ func routerSwitchingAddPrepare(ctx context.Context, routerDir, accountsDir, kind
 		lines = append(lines,
 			"Marks "+a.label+" as this computer's default Claude Code login ("+filepath.Join(home, ".claude")+"). Adds no account.",
 			"Switching treats the two as one subscription: a session on the default login is on "+a.label+", and is never moved to "+a.label+".",
-			"Reads no credential and signs nothing in. Undo with `looptender accounts default-login --clear`.",
+			"Not checked: it is your statement. If it is wrong, sessions on the default login only miss switching; they are never charged to "+a.label+".",
+			"Reads no credential and signs nothing in. Change or clear it later from "+a.label+" in Accounts.",
+			"Older looptender builds refuse the accounts file until the mark is cleared.",
 		)
 		if a.joinSet {
 			lines = append(lines, "Adds "+a.label+" to the router's set if it is not in it.")

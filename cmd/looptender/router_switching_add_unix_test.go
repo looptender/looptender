@@ -442,7 +442,7 @@ func TestStudioSwitchingTakesAListedAccountAsTheDefaultLogin(t *testing.T) {
 		t.Fatalf("no review: %+v", r.Result)
 	}
 	text := strings.Join(dockLineTexts(r.Preview.Lines), " ")
-	for _, want := range []string{"Marks main", "Adds no account", "never moved to main", "Reads no credential", "accounts default-login --clear"} {
+	for _, want := range []string{"Marks main", "Adds no account", "never moved to main", "Reads no credential", "Not checked", "never charged to main", "Older looptender builds refuse the accounts file"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("review lacks %q: %s", want, text)
 		}
@@ -504,5 +504,92 @@ func TestStudioSwitchingMarkReviewGoesStaleWhenTheCatalogChanges(t *testing.T) {
 	}
 	if accounts.DefaultLoginEntry(s.catalog()) != nil {
 		t.Fatal("a stale review marked an account")
+	}
+}
+
+func TestStudioChangesAndClearsTheDefaultLoginMark(t *testing.T) {
+	s, _ := newSwitchingAddWorld(t)
+	main, spare := s.h.subs[0], s.h.subs[1]
+	if r := s.prepare(`{"action":"clear_default_login","account":` + strconv.Quote(main.id) + `}`); r.Result == nil || r.Result.Outcome != "review_again" {
+		t.Fatalf("clearing with no mark: %+v", r)
+	}
+	r := s.prepare(`{"action":"add_default_login","account":` + strconv.Quote(main.id) + `}`)
+	if r.Preview == nil || s.confirm("add_default_login", r.Preview.Form).Outcome != "done" {
+		t.Fatalf("marking main: %+v", r)
+	}
+
+	r = s.prepare(`{"action":"set_default_login"}`)
+	if r.Result == nil || r.Result.Outcome != "choose_default_login" || len(r.Result.Choices) != 1 || r.Result.Choices[0] != (routerDefaultLoginChoice{ID: spare.id, Label: "spare"}) {
+		t.Fatalf("change without a pick: %+v", r)
+	}
+	if code, _ := s.post("prepare", `{"action":"clear_default_login"}`, s.form); code != http.StatusBadRequest {
+		t.Fatalf("clearing without naming the marked account: %d", code)
+	}
+	if r := s.prepare(`{"action":"set_default_login","account":` + strconv.Quote(main.id) + `}`); r.Result == nil || r.Result.Outcome != "review_again" {
+		t.Fatalf("moving the mark to the account that has it: %+v", r)
+	}
+
+	s.w.h.changes.personSession = func(string) bool { return false }
+	s.w.h.changes.caller = "thr_example_agent"
+	if r := s.prepare(`{"action":"set_default_login","account":` + strconv.Quote(spare.id) + `}`); r.Result == nil || r.Result.Outcome != "refused" {
+		t.Fatalf("a non-person session was not refused: %+v", r)
+	}
+	s.w.h.changes.caller = ""
+	s.w.h.changes.personSession = func(string) bool { return true }
+	t.Setenv("BB_THREAD_ID", "thr_example_agent")
+	if r := s.prepare(`{"action":"clear_default_login","account":` + strconv.Quote(main.id) + `}`); r.Result == nil || r.Result.Outcome != "refused" {
+		t.Fatalf("a panel inside a BB thread was not refused: %+v", r)
+	}
+	if _, outcome := routerDefaultLoginMarkApply(s.h.routerDir, s.h.accountsDir, main.id, "", true); outcome != "refused" {
+		t.Fatalf("apply inside a BB thread: %s", outcome)
+	}
+	t.Setenv("BB_THREAD_ID", "")
+
+	r = s.prepare(`{"action":"set_default_login","account":` + strconv.Quote(spare.id) + `}`)
+	if r.Preview == nil {
+		t.Fatalf("no review: %+v", r.Result)
+	}
+	text := strings.Join(dockLineTexts(r.Preview.Lines), " ")
+	for _, want := range []string{"Marks spare instead of main", "Not checked", "never charged to spare", "Older looptender builds refuse the accounts file"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("review lacks %q: %s", want, text)
+		}
+	}
+	if res := s.confirm("set_default_login", r.Preview.Form); res.Outcome != "done" {
+		t.Fatalf("confirm: %+v", res)
+	}
+	if m := accounts.DefaultLoginEntry(s.catalog()); m == nil || m.ID != spare.id {
+		t.Fatalf("marked = %+v", m)
+	}
+
+	stale := s.prepare(`{"action":"clear_default_login","account":` + strconv.Quote(spare.id) + `}`)
+	if stale.Preview == nil {
+		t.Fatalf("no clear review: %+v", stale.Result)
+	}
+	if err := accounts.Update(s.h.accountsDir, func(f *accounts.File) error {
+		accounts.Find(f, spare.id).DefaultLogin = false
+		accounts.Find(f, main.id).DefaultLogin = true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if res := s.confirm("clear_default_login", stale.Preview.Form); res.Outcome != "review_again" {
+		t.Fatalf("a stale clear: %+v", res)
+	}
+	if m := accounts.DefaultLoginEntry(s.catalog()); m == nil || m.ID != main.id {
+		t.Fatalf("a stale clear changed the mark: %+v", m)
+	}
+
+	handle := s.catalog().Handle(main.id)
+	r = s.prepare(`{"action":"clear_default_login","account":` + strconv.Quote(handle) + `}`)
+	if r.Preview == nil || !strings.Contains(strings.Join(dockLineTexts(r.Preview.Lines), " "), "stop switching until the default login is named again") {
+		t.Fatalf("clear review: %+v", r)
+	}
+	if res := s.confirm("clear_default_login", r.Preview.Form); res.Outcome != "done" || !strings.Contains(res.Text, "stop switching") {
+		t.Fatalf("clear: %+v", res)
+	}
+	after := s.catalog()
+	if accounts.DefaultLoginEntry(after) != nil || after.SchemaVersion >= accounts.DefaultLoginSchema || after.SchemaVersion != accounts.LowestSchema(after) {
+		t.Fatalf("after clearing: schema %d, marked %+v", after.SchemaVersion, accounts.DefaultLoginEntry(after))
 	}
 }
