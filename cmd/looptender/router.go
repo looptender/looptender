@@ -20,6 +20,7 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/router/channel"
+	"github.com/looptender/looptender/internal/router/core"
 	"github.com/looptender/looptender/internal/router/pointer"
 	"github.com/looptender/looptender/internal/userdir"
 )
@@ -63,6 +64,7 @@ type routerStatusOut struct {
 	ServingAt        *time.Time              `json:"servingAt,omitempty"`
 	Next             string                  `json:"next,omitempty"`
 	NextState        string                  `json:"nextState,omitempty"`
+	DefaultLoginHeld string                  `json:"defaultLoginHeld,omitempty"`
 }
 
 type stringListFlag []string
@@ -109,9 +111,10 @@ func routerRetryCommand(e env, args []string) int {
 	fs.SetOutput(e.stderr)
 	dirFlag := fs.String("dir", "", "the router's private directory")
 	account := fs.String("account", "", "label or id of the subscription whose login to read again (default: all)")
+	defaultLogin := fs.Bool("default-login", false, "with --lift-restriction: lift the refusal hold on the default login (~/.claude) instead of a subscription's restriction")
 	lift := fs.Bool("lift-restriction", false, "lift the provider restriction recorded for --account, after you have checked the account with the provider")
-	if fs.Parse(args) != nil || fs.NArg() != 0 || (*lift && *account == "") {
-		e.errf("usage: router retry [--account LABEL [--lift-restriction]] [--dir DIR]")
+	if fs.Parse(args) != nil || fs.NArg() != 0 || (*lift && (*account == "") == !*defaultLogin) || (*defaultLogin && (!*lift || *account != "")) {
+		e.errf("usage: router retry [--account LABEL [--lift-restriction] | --default-login --lift-restriction] [--dir DIR]")
 		return exitUsage
 	}
 	if supervisedCaller() {
@@ -127,7 +130,10 @@ func routerRetryCommand(e env, args []string) int {
 	defer cancel()
 	c := channel.NewClient(dir)
 	id := ""
-	if *account != "" {
+	if *defaultLogin {
+		id = core.DefaultLoginKey
+		*account = "the default login"
+	} else if *account != "" {
 		st, err := c.Status(ctx)
 		if err != nil {
 			e.errf("router: the router is not answering, so there is nothing held to retry")
@@ -200,6 +206,9 @@ func routerStatusCommand(e env, args []string) int {
 		stateWord = "on"
 	}
 	fmt.Fprintf(e.stdout, "router: %s (directory %s, answering %v, pointed %d)\n", stateWord, out.Directory, out.Answering, out.PointedCount)
+	if out.DefaultLoginHeld != "" {
+		fmt.Fprintf(e.stdout, "  default login: %s\n", out.DefaultLoginHeld)
+	}
 	for _, s := range out.Subscriptions {
 		fmt.Fprintf(e.stdout, "  %s: %s\n", s.Label, s.Text)
 	}
@@ -235,6 +244,9 @@ func readRouterStatus(dir string) routerStatusOut {
 				out.Decisions, out.Routed, out.LoginUnavailable = st.Decisions, st.Routed, st.LoginUnavailable
 				out.Subscriptions = routerSubscriptionsOut(st.Subscriptions)
 				out.Next, out.NextState = st.Next, st.NextState
+				if st.DefaultLoginHeld != nil {
+					out.DefaultLoginHeld = routerUnmarkedHoldText(*st.DefaultLoginHeld, st.DefaultLoginHeldUnsaved)
+				}
 				if st.Serving != "" && !st.ServingAt.IsZero() {
 					at := st.ServingAt
 					out.Serving, out.ServingAt = st.Serving, &at
@@ -283,7 +295,7 @@ func routerOnCommand(e env, args []string) int {
 	useTLS := fs.Bool("tls", false, "include front-cert.pem from the router directory in pointed settings")
 	allowUnstarted := fs.Bool("allow-unstarted", false, "enable even when the router socket is not currently answering")
 	accountsFlag := fs.String("accounts", "", "accounts catalog whose Claude Code subscriptions form the router's set when none is chosen yet (default: the service's, else the default catalog)")
-	claudeDir := fs.String("claude-dir", "", "Claude Code directory whose sessions are switched (default ~/.claude, the one BB's Claude threads use)")
+	claudeDir := fs.String("claude-dir", "", "Claude Code directory whose sessions are switched (default ~/.claude; BB's Claude threads are covered when BB's CLAUDE_CONFIG_DIR is unset or is that folder)")
 	codexHome := fs.String("codex-home", "", "Codex home whose sessions started with the looptender profile are switched")
 	var settingsFiles stringListFlag
 	fs.Var(&settingsFiles, "settings", "settings file to point at the front (repeatable)")
@@ -497,7 +509,7 @@ func routerOnCommand(e env, args []string) int {
 		fmt.Fprintf(e.stdout, "Order: %s. Turn it off with `looptender router off`.\n", strings.Join(codexPlan.Order, ", "))
 	}
 	if plan != nil {
-		fmt.Fprintf(e.stdout, "Subscription switching is on for Claude Code sessions that use %s, including BB's Claude threads. New sessions are covered; sessions already running are covered after they restart.\n", plan.ClaudeDir)
+		fmt.Fprintf(e.stdout, "Subscription switching is on for Claude Code sessions that use %s, BB's Claude threads among them when BB's CLAUDE_CONFIG_DIR is unset or is that folder. New sessions are covered; sessions already running are covered after they restart.\n", plan.ClaudeDir)
 		fmt.Fprintf(e.stdout, "Order: %s. Turn it off with `looptender router off`.\n", strings.Join(plan.Order, ", "))
 	}
 	return exitOK

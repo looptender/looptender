@@ -40,27 +40,37 @@ type reply struct {
 }
 
 type SubscriptionStatus struct {
-	ID                 string    `json:"id"`
-	Label              string    `json:"label,omitempty"`
-	Provider           string    `json:"provider,omitempty"`
-	Dir                string    `json:"dir,omitempty"`
-	Login              string    `json:"login"`
-	At                 time.Time `json:"at,omitempty"`
-	Until              time.Time `json:"until,omitempty"`
-	Person             bool      `json:"person,omitempty"`
-	Windows            []Window  `json:"windows,omitempty"`
-	ReadAt             time.Time `json:"readAt,omitzero"`
-	ServedAt           time.Time `json:"servedAt,omitzero"`
-	Off                string    `json:"off,omitempty"`
-	OffUntil           time.Time `json:"offUntil,omitempty"`
-	Served             int64     `json:"served,omitempty"`
-	LastServed         time.Time `json:"lastServed,omitempty"`
-	Refused            *Refusal  `json:"refused,omitempty"`
-	Room               string    `json:"room,omitempty"`
-	Model              bool      `json:"modelDependent,omitempty"`
-	Held               bool      `json:"loginHeld,omitempty"`
-	Restricted         time.Time `json:"restrictedAt,omitzero"`
-	RestrictionUnsaved bool      `json:"restrictionUnsaved,omitempty"`
+	ID                 string              `json:"id"`
+	Label              string              `json:"label,omitempty"`
+	Provider           string              `json:"provider,omitempty"`
+	Dir                string              `json:"dir,omitempty"`
+	Login              string              `json:"login"`
+	At                 time.Time           `json:"at,omitempty"`
+	Until              time.Time           `json:"until,omitempty"`
+	Person             bool                `json:"person,omitempty"`
+	Windows            []Window            `json:"windows,omitempty"`
+	ReadAt             time.Time           `json:"readAt,omitzero"`
+	ServedAt           time.Time           `json:"servedAt,omitzero"`
+	Off                string              `json:"off,omitempty"`
+	OffUntil           time.Time           `json:"offUntil,omitempty"`
+	Served             int64               `json:"served,omitempty"`
+	LastServed         time.Time           `json:"lastServed,omitempty"`
+	Refused            *Refusal            `json:"refused,omitempty"`
+	Room               string              `json:"room,omitempty"`
+	Model              bool                `json:"modelDependent,omitempty"`
+	Held               bool                `json:"loginHeld,omitempty"`
+	Restricted         time.Time           `json:"restrictedAt,omitzero"`
+	RestrictionUnsaved bool                `json:"restrictionUnsaved,omitempty"`
+	DefaultLogin       *DefaultLoginStatus `json:"defaultLogin,omitempty"`
+}
+
+type DefaultLoginStatus struct {
+	Stated       bool      `json:"stated"`
+	Windows      []Window  `json:"windows,omitempty"`
+	ReadAt       time.Time `json:"readAt,omitzero"`
+	LimitedUntil time.Time `json:"limitedUntil,omitzero"`
+	Held         *Refusal  `json:"held,omitempty"`
+	HeldUnsaved  bool      `json:"heldUnsaved,omitempty"`
 }
 
 type Window struct {
@@ -77,16 +87,18 @@ type Refusal struct {
 }
 
 type Status struct {
-	Subscriptions    []SubscriptionStatus `json:"subscriptions"`
-	Clients          int                  `json:"clients"`
-	Decisions        int64                `json:"decisions"`
-	Routed           int64                `json:"routed"`
-	NoRoom           int64                `json:"noRoom"`
-	LoginUnavailable int64                `json:"loginUnavailable"`
-	Serving          string               `json:"serving,omitempty"`
-	ServingAt        time.Time            `json:"servingAt,omitzero"`
-	Next             string               `json:"next,omitempty"`
-	NextState        string               `json:"nextState,omitempty"`
+	Subscriptions           []SubscriptionStatus `json:"subscriptions"`
+	Clients                 int                  `json:"clients"`
+	Decisions               int64                `json:"decisions"`
+	Routed                  int64                `json:"routed"`
+	NoRoom                  int64                `json:"noRoom"`
+	LoginUnavailable        int64                `json:"loginUnavailable"`
+	Serving                 string               `json:"serving,omitempty"`
+	ServingAt               time.Time            `json:"servingAt,omitzero"`
+	Next                    string               `json:"next,omitempty"`
+	NextState               string               `json:"nextState,omitempty"`
+	DefaultLoginHeld        *Refusal             `json:"defaultLoginHeld,omitempty"`
+	DefaultLoginHeldUnsaved bool                 `json:"defaultLoginHeldUnsaved,omitempty"`
 }
 
 type StatusHandler interface {

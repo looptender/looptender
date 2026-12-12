@@ -116,6 +116,7 @@ type LoopUse struct {
 	BBThread       bool       `json:"bbThread,omitempty"`
 	ObservedAt     *time.Time `json:"observedAt,omitempty"`
 	ObservedSource string     `json:"observedSource,omitempty"`
+	StatedDefault  bool       `json:"statedDefaultLogin,omitempty"`
 }
 
 type WindowProjection struct {
@@ -164,6 +165,7 @@ type AccountUse struct {
 	Label             string                    `json:"label"`
 	Provider          string                    `json:"provider"`
 	LoginGroup        string                    `json:"loginGroup,omitempty"`
+	DefaultLogin      bool                      `json:"defaultLogin,omitempty"`
 	Entries           []AccountRef              `json:"entries"`
 	Loops             []LoopUse                 `json:"loops"`
 	QuotaState        string                    `json:"quotaState"`
@@ -262,11 +264,12 @@ func SummarizeAll(catalog accounts.File, caches QuotaCache, loops []LoopObservat
 		var bestQV accounts.QuotaView
 		hasBestQV := false
 		var bestReadAt time.Time
-		var pollingAny bool
+		var pollingAny, markedAny bool
 		hasPollingInfo := caches.PollingGranted != nil
 
 		for _, e := range g.entries {
 			refs = append(refs, AccountRef{Handle: catalog.Handle(e.ID), Label: e.Label})
+			markedAny = markedAny || markedDefault(catalog, e.ID)
 			if caches.PollingGranted[e.ID] {
 				pollingAny = true
 			}
@@ -320,6 +323,7 @@ func SummarizeAll(catalog accounts.File, caches QuotaCache, loops []LoopObservat
 
 		windows := extractWindows(bestQV, qSum, readAt, mergedHistory, now)
 		au := AccountUse{
+			DefaultLogin:      markedAny,
 			Handle:            catalog.Handle(primary.ID),
 			Label:             primary.Label,
 			Provider:          g.provider,
@@ -362,6 +366,7 @@ type loopPlacement[G any] struct {
 	observedAt     *time.Time
 	observedSource string
 	entry          string
+	inherited      bool
 }
 
 func placeLoop[G comparable](lo LoopObservation, catalog accounts.File, groupByEntryID map[string]G, now time.Time) loopPlacement[G] {
@@ -385,7 +390,11 @@ func placeLoop[G comparable](lo LoopObservation, catalog accounts.File, groupByE
 	if pl.unknownReason != "" || pl.use.ObservedSource == SourceBBEnvironment || pl.entry == "" {
 		return pl
 	}
-	if bs.names(accounts.LoginDirectoryVariable(lo.ActiveProvider)) == isDefaultEntry(catalog, pl.entry, lo.ActiveProvider, lo.Home) {
+	onDefault := isDefaultEntry(catalog, pl.entry, lo.ActiveProvider, lo.Home)
+	if pl.inherited && markedDefault(catalog, pl.entry) {
+		onDefault = true
+	}
+	if bs.names(accounts.LoginDirectoryVariable(lo.ActiveProvider)) == onDefault {
 		return loopPlacement[G]{unknownReason: "bb_settings_differ", observedAt: pl.observedAt, observedSource: pl.observedSource}
 	}
 	return pl
@@ -395,9 +404,15 @@ func defaultLogin(provider string) state.RouteAccountObservation {
 	return state.RouteAccountObservation{Provider: provider, Selection: state.RouteAccountInherited}
 }
 
+func markedDefault(catalog accounts.File, id string) bool {
+	m := accounts.DefaultLoginEntry(catalog)
+	return m != nil && m.ID == id
+}
+
 func isDefaultEntry(catalog accounts.File, id, provider, home string) bool {
 	for _, e := range catalog.Entries {
 		if e.ID == id {
+			e.DefaultLogin = false
 			return RecordMatches(e, provider, defaultLogin(provider), "", home)
 		}
 	}
@@ -476,9 +491,11 @@ func placeRecorded[G comparable](lo LoopObservation, catalog accounts.File, grou
 		if !ok {
 			return loopPlacement[G]{unknownReason: "no_entry", observedAt: &at, observedSource: obs.Source}
 		}
+		inherited := obs.Selection == state.RouteAccountInherited
 		return loopPlacement[G]{
-			entry: matches[0],
-			group: g,
+			entry:     matches[0],
+			inherited: inherited,
+			group:     g,
 			use: LoopUse{
 				Loop:           lo.Loop,
 				Basis:          BasisObserved,
@@ -486,6 +503,7 @@ func placeRecorded[G comparable](lo LoopObservation, catalog accounts.File, grou
 				BBThread:       lo.ActiveIsBB,
 				ObservedAt:     &at,
 				ObservedSource: obs.Source,
+				StatedDefault:  inherited && markedDefault(catalog, matches[0]),
 			},
 		}
 	default:
@@ -527,6 +545,7 @@ func placeOnDefaultLogin[G comparable](lo LoopObservation, catalog accounts.File
 			BBThread:       true,
 			ObservedAt:     &at,
 			ObservedSource: SourceBBEnvironment,
+			StatedDefault:  markedDefault(catalog, matches[0]),
 		},
 	}
 }
@@ -982,7 +1001,7 @@ func RecordMatches(e accounts.Entry, provider string, obs state.RouteAccountObse
 		dir := login.ClaudeSelectedDirectory(e.Mode, e.Directory)
 		switch obs.Selection {
 		case state.RouteAccountInherited:
-			return login.ClaudeSameLogin(dir, "")
+			return login.ClaudeSameLogin(dir, "") || (e.DefaultLogin && e.Mode == "explicit_directory")
 		case state.RouteAccountExplicit:
 			return !login.ClaudeSameLogin(dir, "") && state.RouteDirectoryDigest(key, provider, dir) == obs.DirectoryDigest
 		}

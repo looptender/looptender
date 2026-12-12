@@ -459,3 +459,171 @@ func TestRouterDoesNotRereadAFailedKeychainItem(t *testing.T) {
 		})
 	}
 }
+
+func TestRouterHomeSubscriptionWithTheDefaultLoginMark(t *testing.T) {
+	home := t.TempDir()
+	mainDir := filepath.Join(t.TempDir(), "main")
+	spareDir := filepath.Join(t.TempDir(), "spare")
+	defaultDir := filepath.Join(home, ".claude")
+	marked := []accounts.Entry{
+		{ID: "b-main", Provider: login.ProviderClaude, Mode: "explicit_directory", Directory: mainDir, DefaultLogin: true},
+		{ID: "a-spare", Provider: login.ProviderClaude, Mode: "explicit_directory", Directory: spareDir},
+	}
+	unmarked := []accounts.Entry{
+		{ID: "b-main", Provider: login.ProviderClaude, Mode: "explicit_directory", Directory: mainDir},
+		{ID: "a-spare", Provider: login.ProviderClaude, Mode: "explicit_directory", Directory: spareDir},
+	}
+	explicitDefault := append([]accounts.Entry{{ID: "c-explicit-default", Provider: login.ProviderClaude, Mode: "explicit_directory", Directory: defaultDir}}, marked...)
+	cases := []struct {
+		name     string
+		entries  []accounts.Entry
+		dir      string
+		home     string
+		provider string
+		want     string
+		ok       bool
+	}{
+		{name: "default folder goes to the marked account", entries: marked, dir: defaultDir, home: home, want: "b-main", ok: true},
+		{name: "marked account's own folder stays its own", entries: marked, dir: mainDir, home: home, want: "b-main", ok: true},
+		{name: "other account's folder is unchanged", entries: marked, dir: spareDir, home: home, want: "a-spare", ok: true},
+		{name: "no mark leaves the default folder without a home", entries: unmarked, dir: defaultDir, home: home, ok: false},
+		{name: "no mark keeps explicit folders", entries: unmarked, dir: mainDir, home: home, want: "b-main", ok: true},
+		{name: "mark does not apply to another folder", entries: marked, dir: filepath.Join(home, "elsewhere"), home: home, ok: false},
+		{name: "mark needs a known home", entries: marked, dir: defaultDir, home: "", ok: false},
+		{name: "mark is for Claude Code only", entries: marked, dir: filepath.Join(home, ".codex"), home: home, provider: login.ProviderCodex, ok: false},
+		{name: "a folder match wins over the mark", entries: explicitDefault, dir: defaultDir, home: home, want: "c-explicit-default", ok: true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if c.provider == "" {
+				c.provider = login.ProviderClaude
+			}
+			got, ok := routerHomeSubscription(c.entries, c.dir, c.home, c.provider)
+			if got != c.want || ok != c.ok {
+				t.Errorf("routerHomeSubscription = %q, %v; want %q, %v", got, ok, c.want, c.ok)
+			}
+		})
+	}
+}
+
+func TestPlanRouterOnWithTheDefaultLoginMark(t *testing.T) {
+	home := t.TempDir()
+	mainDir := filepath.Join(t.TempDir(), "main")
+	spareDir := filepath.Join(t.TempDir(), "spare")
+	catalog := func(mark bool) *accounts.File {
+		return &accounts.File{Entries: []accounts.Entry{
+			{ID: "0123456789abcdef0123456789abcdef", Label: "main", Provider: login.ProviderClaude, Mode: "explicit_directory", Directory: mainDir, DefaultLogin: mark},
+			{ID: "fedcba9876543210fedcba9876543210", Label: "spare", Provider: login.ProviderClaude, Mode: "explicit_directory", Directory: spareDir},
+		}}
+	}
+	rec := routerServiceRecord{Port: 4242}
+	cases := []struct {
+		name     string
+		mark     bool
+		set      []string
+		need     string
+		home     string
+		order    []string
+		refusing bool
+	}{
+		{name: "no mark asks to name the default login", mark: false, need: routerNeedDefaultLogin, refusing: true},
+		{name: "mark makes the plan whole, two subscriptions", mark: true, home: "0123456789abcdef0123456789abcdef", order: []string{"main", "spare"}},
+		{name: "mark outside the set asks for the set step", mark: true, set: []string{"fedcba9876543210fedcba9876543210"}, need: routerNeedRouterSet, refusing: true},
+		{name: "mark inside the set plans", mark: true, set: []string{"0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210"}, home: "0123456789abcdef0123456789abcdef", order: []string{"main", "spare"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			plan, refusal, need := planRouterOnNeed(routerOnInputs{Record: rec, Recorded: true, Catalog: catalog(c.mark), Set: c.set, UserHome: home})
+			if need.kind != c.need || (refusal != "") != c.refusing {
+				t.Fatalf("need %q refusal %q; want need %q refusing %v", need.kind, refusal, c.need, c.refusing)
+			}
+			if c.refusing {
+				return
+			}
+			if plan.Home != c.home || strings.Join(plan.Order, ",") != strings.Join(c.order, ",") || len(plan.IDs) != 2 {
+				t.Fatalf("plan = %+v", plan)
+			}
+		})
+	}
+}
+
+func TestRouterTreatsTheMarkedAccountAsTheDefaultLoginsSubscription(t *testing.T) {
+	cases := []struct {
+		name        string
+		spareLimit  bool
+		wantStatus  int
+		wantMain    int
+		wantSpare   int
+		wantNamedUp []int
+	}{
+		{name: "a limit moves the session to the other subscription", wantStatus: http.StatusOK, wantMain: 1, wantSpare: 1, wantNamedUp: []int{0, 1}},
+		{name: "with both at their limit the session keeps its own reply", spareLimit: true, wantStatus: http.StatusTooManyRequests, wantMain: 1, wantSpare: 1, wantNamedUp: []int{0, 1}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			main := claudeSub{id: "0123456789abcdef0123456789abcdef", label: "main", account: "11111111-2222-4333-8444-555555555555", token: "sk-ant-oat01-fictional-main"}
+			spare := claudeSub{id: "fedcba9876543210fedcba9876543210", label: "spare", account: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", token: "sk-ant-oat01-fictional-spare"}
+			h := newClaudeRouterHarness(t, main, spare)
+			main, spare = h.subs[0], h.subs[1]
+			userHome := t.TempDir()
+			defaultDir := filepath.Join(userHome, ".claude")
+			if err := os.MkdirAll(defaultDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("HOME", userHome)
+			if err := accounts.Update(h.accountsDir, func(f *accounts.File) error {
+				accounts.Find(f, main.id).DefaultLogin = true
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			h.up.Script(main.token, limitStep(time.Now().Add(time.Hour)))
+			if c.spareLimit {
+				h.up.Script(spare.token, limitStep(time.Now().Add(time.Hour)))
+			} else {
+				h.up.Script(spare.token, standin.Step{Events: 1})
+			}
+			h.startRouter()
+			_, frontURL := h.startFront("0")
+			baseURL, secret := h.point(frontURL, filepath.Join(defaultDir, "settings.json"))
+
+			code, _ := sendTurn(t, baseURL, secret, main.token, main.account, "55555555-2222-4333-8444-555555555555")
+			if code != c.wantStatus {
+				t.Fatalf("status %d, want %d", code, c.wantStatus)
+			}
+			if h.up.Served(main.token) != c.wantMain || h.up.Served(spare.token) != c.wantSpare {
+				t.Fatalf("served main=%d spare=%d, want %d and %d", h.up.Served(main.token), h.up.Served(spare.token), c.wantMain, c.wantSpare)
+			}
+			ids := []string{main.account, spare.account}
+			got := h.seen.list()
+			if len(got) != len(c.wantNamedUp) {
+				t.Fatalf("accounts named upstream = %v", got)
+			}
+			for i, w := range c.wantNamedUp {
+				if got[i] != ids[w] {
+					t.Fatalf("accounts named upstream = %v", got)
+				}
+			}
+
+			var st routerStatusOut
+			var js string
+			for deadline := time.Now().Add(5 * time.Second); ; {
+				_, js, _ = runRouterCLI(t, "status", "--dir", h.routerDir, "--json")
+				st = routerStatusOut{}
+				if json.Unmarshal([]byte(js), &st) == nil && len(st.Subscriptions) == 2 && st.Subscriptions[0].DefaultLogin != nil && !st.Subscriptions[0].DefaultLogin.LimitedUntil.IsZero() || time.Now().After(deadline) {
+					break
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			if len(st.Subscriptions) != 2 || st.Subscriptions[0].ID != main.id || st.Subscriptions[1].ID != spare.id {
+				t.Fatalf("status lists %s", js)
+			}
+			marked := st.Subscriptions[0]
+			if marked.Off != "" || marked.DefaultLogin == nil || !marked.DefaultLogin.Stated || marked.DefaultLogin.LimitedUntil.IsZero() || !strings.Contains(marked.Text, "as stated by a person, not checked") {
+				t.Fatalf("the marked account after the default login's limit: %+v", marked)
+			}
+			runRouterCLI(t, "off", "--dir", h.routerDir)
+		})
+	}
+}

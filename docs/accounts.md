@@ -200,6 +200,59 @@ for older builds:
   relabel a schema-3 file or delete the entry by hand to make an older build
   accept it.
 
+**Catalog schema 4 (unreleased): the default login is a listed account.**
+When this computer's default Claude Code login (`~/.claude`, CLAUDE_CONFIG_DIR
+unset) is signed in to the same subscription as a Claude Code account that has
+a login folder of its own, a person can say so from Studio instead of adding
+the default login as a second account. That sets `"defaultLogin": true` on
+that one entry. At most one entry carries it, only a Claude Code
+`explicit_directory` entry can, and while it is set no `inherited` Claude Code
+entry can be added, nor an `explicit_directory` Claude Code entry whose folder
+is `~/.claude` (`accounts add` refuses both and names the way out). Nothing
+reads a credential or compares accounts to decide it: the person's choice is
+the only source, and it is never checked. Because it may be wrong or go stale
+(the default login signed in again to another subscription), it is used only
+where being wrong is harmless:
+
+- subscription switching never moves a session in `~/.claude` to the marked
+  account and lists that account once. A `~/.claude` session moves only on its
+  own limit; a limit or refusal it meets is never recorded against the marked
+  account, and the marked account's own readings never move it. See
+  [the router design](design/router.md#the-default-login-mark);
+- usage that a route or BB thread records on the default login is listed under
+  the marked account, labelled as the default login as stated, not checked;
+- Studio shows the marked account with a visible "default login · not checked"
+  chip, with Change and Clear, each a person-only reviewed step.
+
+Drift cannot be proven without reading login metadata. The default login's
+files change on every token refresh, so a new sign-in cannot be told from a
+refresh by modification time or size, and Looptender does not read login
+content. A hint when the default login's readings and the marked account's
+disagree is a possible follow-up
+([#1079](https://github.com/looptender/looptender/issues/1079)).
+
+The mark promotes `accounts.json` to schema 4 while it is set. Clearing it
+writes the lowest schema the remaining catalog needs: 1, or 2 with plan
+evidence, or 3 with a Grok Build home. v0.4.0 reads schemas 1 and 2 and
+refuses 3 and 4 as a whole, so after clearing, v0.4.0 can read the catalog
+again unless a Grok Build home keeps it at schema 3. Leaving schema 4 is the
+one time a catalog can drop below 3: a Grok Build home added and removed while
+the mark was set no longer counts, so clearing writes 1 or 2. Before installing an older
+build, clear the mark from Studio or with `looptender accounts default-login
+--clear` (person only, refused in a BB thread or supervised session), and
+answer the step again after upgrading. Clearing while switching is on leaves
+sessions on the default login without switching until it is named again.
+`looptender accounts default-login` with no flag shows which account is marked.
+"Person only" here is based on the environment: the command and the Studio
+steps are refused when `BB_THREAD_ID` or the supervised-loop variable is set,
+and Studio also needs a person's Studio session. That stops a supervised
+agent's own process, not a process of the same user that clears those
+variables or edits `accounts.json` directly. Clearing the mark does not lift a
+refusal hold the router has on the default login; see
+[the router design](design/router.md#the-default-login-mark).
+Removing the marked account, or changing its selection to `inherited`, removes
+the mark with it.
+
 No migration or rollback has been run for this change.
 
 **Grok Build (unreleased).** `accounts check` on an externally_managed Grok Build entry
@@ -1135,8 +1188,8 @@ The protocol follows [official app-server authentication documentation](https://
 The plan allowlist follows Codex CLI 0.163.0's generated `GetAccountResponse`
 `PlanType` enum, excluding `unknown`; future values stay unavailable until reviewed.
 No shared adapter/package boundary changes. Panel refresh remains snapshot-only.
-The reader accepts private catalog schemas 1, 2 and 3 (schema 3 is described in
-"Catalog schema 3" under [Select an existing context](#select-an-existing-context)). Schema 1 remains
+The reader accepts private catalog schemas 1 to 4 (schemas 3 and 4 are described in
+"Catalog schema 3" and "Catalog schema 4" under [Select an existing context](#select-an-existing-context)). Schema 1 remains
 unchanged for legacy-compatible writes: no-op updates, Claude-only checks and
 observations with no plan omit absent `planObservedAt` and `planReason` fields.
 Reading a catalog never upgrades or rewrites it.

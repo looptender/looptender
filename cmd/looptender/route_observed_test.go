@@ -412,3 +412,34 @@ func TestObservedAccountAgainstTheRoutesAccount(t *testing.T) {
 		})
 	}
 }
+
+func TestObservedDefaultLoginCountsTowardTheMarkedAccount(t *testing.T) {
+	now := time.Date(2030, 1, 2, 12, 0, 0, 0, time.UTC)
+	key := strings.Repeat("ab", 32)
+	root := t.TempDir()
+	t.Setenv("HOME", root)
+	idA, idB := strings.Repeat("a", 32), strings.Repeat("b", 32)
+	catalog := func(mark bool) *accounts.File {
+		return &accounts.File{SchemaVersion: 1, Salt: strings.Repeat("cd", 32), Entries: []accounts.Entry{
+			{ID: idA, Label: "Example A", Provider: "claude-code", Mode: "explicit_directory", Directory: filepath.Join(root, "example-a"), DefaultLogin: mark},
+			{ID: idB, Label: "Example B", Provider: "claude-code", Mode: "explicit_directory", Directory: filepath.Join(root, "example-b")},
+		}}
+	}
+	o := state.RouteAccountObservation{Provider: "claude-code", Selection: state.RouteAccountInherited, ObservedAt: now.Add(-time.Hour), Source: state.RouteAccountFromThread}
+	rec := &state.RouteAccount{SchemaVersion: 1, Key: key, Observations: []state.RouteAccountObservation{o}}
+	for _, c := range []struct {
+		name string
+		mark bool
+		text string
+	}{
+		{"with a mark the default login is that account", true, "running on the directory of Example A"},
+		{"without a mark the default login names no account", false, "running on the default login, which no saved account names."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := observeRouteAccount("claude-code", rec, nil, catalog(c.mark), nil, now)
+			if !strings.HasPrefix(got.Text, c.text) {
+				t.Fatalf("%+v", got)
+			}
+		})
+	}
+}

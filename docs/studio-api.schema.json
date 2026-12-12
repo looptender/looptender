@@ -823,6 +823,19 @@
           "type": "boolean",
           "description": "True only when Looptender can launch isolated sign-in for this account in the current environment."
         },
+        "defaultLogin": {
+          "type": "boolean",
+          "description": "True when a person marked this account as the subscription this computer's default Claude Code login is signed in to. It is their statement and is not checked."
+        },
+        "defaultLoginHeldAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "On the marked account: when the provider refused a session on the default login. Those sessions stay on their own login until a person lifts the hold; the marked account itself is not restricted by it."
+        },
+        "defaultLoginHeldUnsaved": {
+          "type": "boolean",
+          "description": "True when that hold could not be saved yet, so a router restart would forget it."
+        },
         "updates": {
           "$ref": "#/$defs/accountUpdates"
         },
@@ -1197,6 +1210,25 @@
           "type": "array",
           "items": {
             "type": "string"
+          }
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "label"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
           }
         }
       }

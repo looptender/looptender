@@ -209,10 +209,11 @@ type panelPreview struct {
 }
 
 type panelResult struct {
-	Outcome string   `json:"outcome"`
-	Text    string   `json:"text"`
-	Retry   bool     `json:"retry,omitempty"`
-	Lines   []string `json:"lines,omitempty"`
+	Outcome string                     `json:"outcome"`
+	Text    string                     `json:"text"`
+	Retry   bool                       `json:"retry,omitempty"`
+	Lines   []string                   `json:"lines,omitempty"`
+	Choices []routerDefaultLoginChoice `json:"choices,omitempty"`
 }
 
 type panelChangeReply struct {

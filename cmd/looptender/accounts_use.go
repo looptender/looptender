@@ -362,6 +362,9 @@ func writeAccountUseText(w io.Writer, rep accountUseReport) {
 				if l.ObservedSource == accountuse.SourceBBEnvironment {
 					tag += ", from BB's settings"
 				}
+				if l.StatedDefault {
+					tag += ", default login as stated, not checked"
+				}
 				parts = append(parts, fmt.Sprintf("%s (%s)", l.Loop, tag))
 			}
 			fmt.Fprintf(w, "  loops (%d): %s\n", len(a.Loops), strings.Join(parts, ", "))

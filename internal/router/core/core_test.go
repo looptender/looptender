@@ -648,3 +648,182 @@ func TestASavedRestrictionKeepsItsOwnSessionsHomeOutsideTheSet(t *testing.T) {
 		})
 	}
 }
+
+func TestAStatedDefaultLoginIsNeverChargedToTheMarkedAccount(t *testing.T) {
+	reset := strconv.FormatInt(t0.Add(3*time.Hour).Unix(), 10)
+	full := map[string]string{"anthropic-ratelimit-unified-5h-utilization": "1.0", "anthropic-ratelimit-unified-5h-reset": reset}
+	limitOf := func(client string) front.Outcome {
+		return front.Outcome{Client: client, Conversation: "c1", Status: 429, Limit: true, RetryAfter: "600", Limits: full}
+	}
+	type check struct {
+		markedOff     string
+		mainSession   string
+		defaultNext   string
+		defaultRetry  string
+		lendsMarked   bool
+		held          bool
+		defaultWindow bool
+	}
+	cases := []struct {
+		name  string
+		steps []front.Outcome
+		check check
+	}{
+		{
+			name:  "the default login's own limit never limits the marked account",
+			steps: []front.Outcome{limitOf("client-default")},
+			check: check{mainSession: "own", defaultNext: "moved", defaultRetry: "moved", lendsMarked: true, defaultWindow: true},
+		},
+		{
+			name:  "a restriction on the default login holds it unattributed",
+			steps: []front.Outcome{{Client: "client-default", Conversation: "c1", Status: 403, ErrorType: "account_restricted"}},
+			check: check{mainSession: "own", defaultNext: "own", defaultRetry: "own", lendsMarked: true, held: true},
+		},
+		{
+			name:  "a restriction then a limit on the default login never moves it",
+			steps: []front.Outcome{{Client: "client-default", Conversation: "c1", Status: 403, ErrorType: "account_restricted"}, limitOf("client-default")},
+			check: check{mainSession: "own", defaultNext: "own", defaultRetry: "own", lendsMarked: true, held: true, defaultWindow: true},
+		},
+		{
+			name:  "the marked account limited by its own sessions never moves the default login",
+			steps: []front.Outcome{limitOf("client-main")},
+			check: check{markedOff: "limit", mainSession: "moved", defaultNext: "own", defaultRetry: "moved"},
+		},
+		{
+			name:  "the default login's readings stay its own",
+			steps: []front.Outcome{{Client: "client-default", Conversation: "c1", Status: 200, Limits: full}},
+			check: check{mainSession: "own", defaultNext: "own", defaultRetry: "moved", lendsMarked: true, defaultWindow: true},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			now := t0
+			l := &logins{fail: map[string]bool{}, now: &now}
+			r := core.New(core.Config{
+				Order:  []string{"main", "spare", "third"},
+				Home:   map[string]string{"client-main": "main", "client-spare": "spare", "client-default": "main"},
+				Stated: func(client string) bool { return client == "client-default" },
+				Logins: l,
+				Now:    func() time.Time { return now },
+			})
+			for _, o := range c.steps {
+				r.Report(o)
+			}
+			var marked core.Standing
+			for _, s := range r.Standings() {
+				if s.ID == "main" {
+					marked = s
+				}
+			}
+			if marked.Off != c.check.markedOff {
+				t.Fatalf("marked account off = %q, want %q", marked.Off, c.check.markedOff)
+			}
+			if _, ok := r.Readings()["main"]; ok && c.check.markedOff == "" {
+				t.Fatalf("the marked account took a reading: %+v", r.Readings()["main"])
+			}
+			where := func(d front.Decision) string {
+				switch {
+				case d.Own:
+					return "own"
+				case d.Subscription == "main":
+					return "marked"
+				default:
+					return "moved"
+				}
+			}
+			if got := where(decide(t, r, front.Ask{Client: "client-main", Conversation: "m1"})); got != c.check.mainSession {
+				t.Fatalf("the marked account's own session: %s, want %s", got, c.check.mainSession)
+			}
+			if got := where(decide(t, r, front.Ask{Client: "client-default", Conversation: "d1"})); got != c.check.defaultNext {
+				t.Fatalf("the default login's next request: %s, want %s", got, c.check.defaultNext)
+			}
+			if got := where(decide(t, r, front.Ask{Client: "client-default", Conversation: "d2", Retry: true, ExcludeOwn: true})); got != c.check.defaultRetry {
+				t.Fatalf("the default login after its own limit: %s, want %s", got, c.check.defaultRetry)
+			}
+			if got := decide(t, r, front.Ask{Client: "client-spare", Conversation: "s1", Retry: true, ExcludeOwn: true}); (got.Subscription == "main") != c.check.lendsMarked {
+				t.Fatalf("lending the marked account: %+v, want lent %v", got, c.check.lendsMarked)
+			}
+			dl := r.DefaultLogin()
+			if (dl.Held != nil) != c.check.held || (len(dl.Windows) > 0) != c.check.defaultWindow {
+				t.Fatalf("default login standing = %+v", dl)
+			}
+		})
+	}
+}
+
+func TestAWrongMarkNeverSendsTheDefaultLoginToTheMarkedAccount(t *testing.T) {
+	now := t0
+	l := &logins{fail: map[string]bool{}, now: &now}
+	r := core.New(core.Config{
+		Order:  []string{"main", "spare"},
+		Home:   map[string]string{"client-default": "main"},
+		Stated: func(client string) bool { return client == "client-default" },
+		Logins: l,
+		Now:    func() time.Time { return now },
+	})
+	r.Report(front.Outcome{Client: "client-default", Conversation: "c1", Status: 429, Limit: true, RetryAfter: "600"})
+	d := decide(t, r, front.Ask{Client: "client-default", Conversation: "c1", Retry: true, ExcludeOwn: true})
+	if d.Own || d.Subscription != "spare" {
+		t.Fatalf("after the default login's limit: %+v", d)
+	}
+	r.Report(front.Outcome{Client: "client-default", Conversation: "c1", Subscription: "spare", Status: 429, Limit: true, RetryAfter: "600"})
+	if d := decide(t, r, front.Ask{Client: "client-default", Conversation: "c1", Retry: true, ExcludeOwn: true}); !d.Own {
+		t.Fatalf("with the only other subscription at its limit the default login went to %+v", d)
+	}
+	now = now.Add(11 * time.Minute)
+	if d := decide(t, r, front.Ask{Client: "client-default", Conversation: "c2"}); !d.Own {
+		t.Fatalf("after its own limit ended the default login was not on its own login: %+v", d)
+	}
+	for _, s := range r.Standings() {
+		if s.ID == "main" && (s.Off != "" || s.Refused != nil) {
+			t.Fatalf("the marked account was charged: %+v", s)
+		}
+	}
+}
+
+func TestTheDefaultLoginsRefusalHoldOutlivesARestartAndOnlyALiftEndsIt(t *testing.T) {
+	now := t0
+	l := &logins{fail: map[string]bool{}, now: &now}
+	cfg := core.Config{
+		Order:  []string{"main", "spare"},
+		Home:   map[string]string{"client-default": "main", "client-main": "main"},
+		Stated: func(client string) bool { return client == "client-default" },
+		Logins: l,
+		Now:    func() time.Time { return now },
+	}
+	r := core.New(cfg)
+	r.Report(front.Outcome{Client: "client-default", Conversation: "c1", Status: 403, ErrorType: "account_restricted"})
+	saved := r.Restrictions()
+	if _, ok := saved[core.DefaultLoginKey]; !ok || len(saved) != 1 {
+		t.Fatalf("the hold was not kept for saving apart from the marked account: %+v", saved)
+	}
+
+	now = now.Add(time.Hour)
+	cfg.Restricted = saved
+	restarted := core.New(cfg)
+	if restarted.DefaultLogin().Held == nil {
+		t.Fatal("the hold did not survive the restart")
+	}
+	restarted.Report(front.Outcome{Client: "client-default", Conversation: "c1", Status: 429, Limit: true, RetryAfter: "600"})
+	if d := decide(t, restarted, front.Ask{Client: "client-default", Conversation: "c1", Retry: true, ExcludeOwn: true}); !d.Own {
+		t.Fatalf("after a restart the held default login's own-limit retry moved: %+v", d)
+	}
+	if d := decide(t, restarted, front.Ask{Client: "client-main", Conversation: "m1", Retry: true, ExcludeOwn: true}); d.Own || d.Subscription != "spare" {
+		t.Fatalf("the hold restricted the marked account's own sessions: %+v", d)
+	}
+	for _, s := range restarted.Standings() {
+		if s.ID == "main" && (s.Off != "" || !s.Restricted.IsZero()) {
+			t.Fatalf("the marked account was charged: %+v", s)
+		}
+	}
+
+	if !restarted.Lift(core.DefaultLoginKey) {
+		t.Fatal("the hold could not be lifted")
+	}
+	if restarted.DefaultLogin().Held != nil || len(restarted.Restrictions()) != 0 {
+		t.Fatalf("after the lift: %+v %+v", restarted.DefaultLogin(), restarted.Restrictions())
+	}
+	if d := decide(t, restarted, front.Ask{Client: "client-default", Conversation: "c2", Retry: true, ExcludeOwn: true}); d.Own || d.Subscription != "spare" {
+		t.Fatalf("after the lift the default login's own-limit retry: %+v", d)
+	}
+}
