@@ -1,1 +1,0 @@
-- Skip unused optional PR delivery-cache reads in the ordinary panel aggregate, preserving CLI status diagnostics and all other status fields.
