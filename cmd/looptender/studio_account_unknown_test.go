@@ -16,7 +16,7 @@ import (
 
 type unreachableProbe struct{ countingProbe }
 
-func (p *unreachableProbe) Machine(context.Context) error {
+func (p *unreachableProbe) Machine(context.Context, ...string) error {
 	p.machine++
 	return errors.New("example exit 127")
 }
