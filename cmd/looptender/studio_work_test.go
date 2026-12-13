@@ -280,7 +280,7 @@ func TestStudioChildLaneIsNamedByItsTitle(t *testing.T) {
 		want        string
 	}{
 		{"title", dockLane{Number: 1, Title: "Fix quota bucket"}, true, "Fix quota bucket"},
-		{"title when redacted", dockLane{Number: 1, Title: "Fix quota bucket"}, false, "Fix quota bucket"},
+		{"a title the caller passes is used as given; redaction happens before this", dockLane{Number: 1, Title: "Fix quota bucket"}, false, "Fix quota bucket"},
 		{"loop name without a title", dockLane{Number: 2, Loop: "example-child-loop"}, true, "example-child-loop"},
 		{"redacted without a title", dockLane{Number: 3, Loop: "example-child-loop"}, false, "Lane 3"},
 		{"nothing to name it by", dockLane{Number: 4}, true, "Lane 4"},
