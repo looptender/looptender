@@ -85,6 +85,8 @@ func TestGrokACPGateReadsOnlyA429AsALimit(t *testing.T) {
 		{"a suspension as -32003 after an api retry state", []string{grokInit, opened, grokRetryAPI, grokSuspended}, false, false, true},
 		{"a rate_limited retry state for another session", []string{grokInit, opened, strings.Replace(grokRetry, grokSession, "another-session", 1), grokLimited}, false, false, true},
 		{"a rate_limited retry state before the prompt", []string{grokInit, grokRetry, opened, grokLimited}, false, false, true},
+		{"rate_limited on an update that is not a retry state", []string{grokInit, opened, strings.Replace(grokRetry, `"sessionUpdate":"retry_state"`, `"sessionUpdate":"turn_completed"`, 1), grokLimited}, false, false, true},
+		{"a rate_limited retry state on another x.ai method", []string{grokInit, opened, strings.Replace(grokRetry, `"_x.ai/session_notification"`, `"_x.ai/session/other"`, 1), grokLimited}, false, false, true},
 		{"a rate_limited retry state with a 503", []string{grokInit, opened, grokRetry, grokHTTPError(503)}, false, false, true},
 		{"403", []string{grokInit, opened, grokHTTPError(403)}, false, false, true},
 		{"500", []string{grokInit, opened, grokHTTPError(500)}, false, false, true},
