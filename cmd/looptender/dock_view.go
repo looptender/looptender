@@ -198,6 +198,7 @@ type dockLoop struct {
 	Cortex            *dockCortexView        `json:"cortex,omitempty"`
 	Timing            *dockTimingView        `json:"timing,omitempty"`
 	repositories      []string
+	atLimit           *atLimitFacts
 	move              *studioLoopMove
 	repoSlug          string
 	contextLimit      *studioLoopLimit
@@ -861,6 +862,7 @@ type dockInput struct {
 	RepoSlug     string
 	Move         *studioLoopMove
 	NativeLanes  []nativelane.Lane
+	AtLimit      *atLimitFacts
 }
 
 type dockHold struct {
@@ -1559,6 +1561,7 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 	l.Waiting = dockWaitingOf(l, need, st, in.Timeline)
 	use := dockUse(l, st)
 	l.Lanes = dockLaneList(in.Runs, in.RunsKnown, identifiers, use.Target != "", in.LaneTitles, now)
+	l.atLimit = in.AtLimit
 	l.Chain = dockHandoffChain(in.Chain, use, dockTestingOf(dockNoteState(l), st, in.Chain), l.Fallbacks, now, identifiers)
 	l.RouteAccount = dockCurrentRouteAccount(l.Chain.Entries)
 	l.Away = dockAwayOf(st, in.Chain, l.Chain.Entries, in.Timeline, now)

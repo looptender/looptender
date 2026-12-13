@@ -161,6 +161,7 @@ type studioLoop struct {
 	Can            []string              `json:"can"`
 	RouteMode      string                `json:"routeMode,omitempty"`
 	RouteCan       []string              `json:"routeCan,omitempty"`
+	AtLimit        *studioAtLimit        `json:"atLimit,omitempty"`
 	MoveTo         []studioMoveTarget    `json:"moveTo,omitempty"`
 	MoveToProvider bool                  `json:"moveToProvider,omitempty"`
 	PersonMoves    *studioPersonMoves    `json:"personMoves,omitempty"`
@@ -224,13 +225,17 @@ type studioAccount struct {
 }
 
 type studioSwitching struct {
-	On        bool     `json:"on"`
-	Available bool     `json:"available"`
-	Text      string   `json:"text,omitempty"`
-	Problems  []string `json:"problems,omitempty"`
-	serving   string
-	servingAt time.Time
-	router    *studioRouterView
+	On           bool   `json:"on"`
+	Available    bool   `json:"available"`
+	Provider     string `json:"provider,omitempty"`
+	ProviderName string `json:"providerName,omitempty"`
+	Accounts     *int   `json:"accounts,omitempty"`
+	pointed      []string
+	Text         string   `json:"text,omitempty"`
+	Problems     []string `json:"problems,omitempty"`
+	serving      string
+	servingAt    time.Time
+	router       *studioRouterView
 }
 
 type studioRouterView struct {
@@ -250,6 +255,7 @@ type studioAccounts struct {
 	State             string              `json:"state"`
 	Complete          bool                `json:"complete"`
 	DefaultRouteOrder bool                `json:"defaultRouteOrder,omitempty"`
+	RouteOrderLoops   *int                `json:"routeOrderLoops,omitempty"`
 	Switching         *studioSwitching    `json:"switching,omitempty"`
 	Providers         []studioProviderUse `json:"providers,omitempty"`
 	Items             []studioAccount     `json:"items"`
@@ -529,6 +535,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 			}
 		}
 	}
+	out.Accounts.RouteOrderLoops = studioRouteOrderLoops(r.Loops)
 	byProvider := map[string][]int{}
 	for i, a := range out.Accounts.Items {
 		if p := studioCanonicalProvider(a.Provider); p != "" {
@@ -569,6 +576,9 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 			Inactive:   l.Inactive, Archived: l.Archived != nil, Ignored: l.Archived != nil, SelfResumed: studioSelfResumeOf(l.SelfResumed, r.Identifiers)}
 		if w := l.Waiting; w != nil && w.Reason != "" {
 			row.Reason = w.Reason
+		}
+		if !row.Archived && !row.Inactive {
+			row.AtLimit = studioAtLimitOf(l.atLimit, r.routerSwitching, r.Identifiers)
 		}
 		row.setMove(l.move, r.Identifiers)
 		if u := l.UsageBurn; u != nil {

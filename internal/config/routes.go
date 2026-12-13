@@ -375,12 +375,17 @@ func (r *Routes) Resolve(l Loop) (*Fallbacks, []RouteSkip) {
 	return fb, skipped
 }
 
+const (
+	RouteSkipOff       = "switched off in the standard list"
+	RouteSkipSameGroup = "draws on the same usage limit as this loop's first route"
+)
+
 func resolveRoute(l Loop, rt Route, red Redundancy, probe ProbePolicy) (Candidate, string) {
 	if rt.Disabled {
-		return Candidate{}, "switched off in the standard list"
+		return Candidate{}, RouteSkipOff
 	}
 	if rt.Group == l.Agent.Group {
-		return Candidate{}, "draws on the same usage limit as this loop's first route"
+		return Candidate{}, RouteSkipSameGroup
 	}
 	c := Candidate{ID: rt.ID, SwitchAt: rt.SwitchAt}
 	c.Agent = Agent{Provider: rt.Provider, Group: rt.Group, Account: rt.Account}

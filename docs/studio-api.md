@@ -458,7 +458,9 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
 `X-Keepgoing-Form`:
 
 - **Snapshot fields.** `accounts.defaultRouteOrder` reports whether the
-  Accounts priority order is linked to `routes.yaml`; `accounts.items` appear
+  Accounts priority order is linked to `routes.yaml`, and
+  `accounts.routeOrderLoops` how many live loops follow the default route
+  order (zero means the link orders nothing any loop uses); `accounts.items` appear
   in the saved order with optional `reservePercent` (0–50 in 5% steps) and
   `canReauth` (boolean computed with the same isolation, environment,
   executable, and provider eligibility checks that `reauth` prepare uses —
@@ -469,7 +471,26 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   `defaultLoginHeldAt` when the provider refused a session on the default
   login (held until a person lifts it; the marked account is not restricted by
   it) and `defaultLoginHeldUnsaved` while that hold is not saved yet; each loop carries optional `routeMode` (`standard`, `own`, `none`)
-  and `routeCan` (`follow_standard`, `own`), and for a person's move to
+  and `routeCan` (`follow_standard`, `own`), optional `atLimit` (what the loop
+  does at a usage limit: `kind` `next`, `waits`, `holds` (holds for a person:
+  `why` `new_thread_cap` or `new_thread_pending`), `held` (paused or awaiting
+  a person) or `stopped` (`why` `completed` or `disabled` when that is the
+  reason); `why` for a wait (`handoff_off`, `no_list`, `list_empty`,
+  `list_unreadable`, `all_off`, `not_usable_here`, `same_group`, `none_ready`,
+  `too_few_ready`); for `next` the `route` as provider and model, `routeId`
+  only with identifiers, `otherProvider`, `newConversation`, and `early`
+  (`switch_at` or `reserve`) with `earlyAt` when it moves before the limit,
+  given only while a fresh usage reading for the route exists; `router` only
+  when subscription switching is on and serves the login folder the loop's
+  session uses; a short `text` and a `detail` sentence. It is computed by
+  `decide.NextAtLimit`, which runs the supervisor's own decision on the
+  loop's resolved route list, recorded route checks, `errors.failover_on`,
+  `errors.wait_if_reset_within`, the new-thread cap and any unconfirmed
+  new-thread attempt, `switch_at`, the reserve of the account its
+  configuration names, and its controls, never from conversation text. A new
+  BB thread is never named `next` while the cap is spent or an attempt is
+  unconfirmed. It is absent for archived and inactive loops and when route
+  checks cannot be read), and for a person's move to
   another route ([design](design/person-move.md#in-studio)) optional `moveTo`
   (the routes a move would be allowed to now, each `id` and `mode`:
   `new_thread`, `in_place` or `own_session`; only with identifiers, and absent
@@ -497,7 +518,9 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   resume ID). `accounts.switching` (absent on
   Windows, and where the router has no directory or no subscription is saved) is
   subscription switching at a limit: `on`, `available` (a router service is
-  recorded), `text` (what it covers and its order, what is missing to turn it
+  recorded), `provider` and `providerName` (the one provider it switches
+  within, Claude Code; no other provider's accounts are covered), `accounts`
+  (how many of that provider's accounts it switches between), `text` (what it covers and its order, what is missing to turn it
   on, or that turning it on also installs or repairs the router service) and `problems` (subscriptions the router cannot read,
   or a router that is not answering). `accounts.providers` has one entry per
   provider: `inUse` (account ids, empty when unknown), `inUseBasis`
