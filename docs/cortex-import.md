@@ -237,9 +237,13 @@ lessons loop treat them like any other note.
 ## In Studio
 
 A project's **Memory** view has an **Imported, to review** section. It lists
-each proposal that waits for a decision, with the record exactly as it would
-be written, its group, and which notes it overlaps, and the proposals the
-check rejected with their reason codes only. It also says when an import was
+each proposal that waits for a decision, with its kind, date, claim, the
+person's words, what it supersedes or conflicts with, and which notes it
+overlaps, and the proposals the check rejected with their reason codes only.
+The record exactly as it would be written, and the proposals linked to it,
+are shown in the review dialog, not the list. Only imports a person
+requested are listed; a folder that appears in staging without a request is
+left out. It also says when an import was
 requested and is still being written, was not sent because the loop moved to
 another conversation, was not written, or when the conversation was
 compacted. Studio computes the check itself each time; it reads no check or
@@ -248,7 +252,8 @@ review file from the staging folder.
 In a person's local Studio session with changes on:
 
 - **Accept…** and **Reject…** each go through a review dialog that shows the
-  record and do what `cortex import review --accept` and `--reject` do. The
+  record exactly as it would be written, with any linked proposals, and do
+  what `cortex import review --accept` and `--reject` do. The
   dialog's confirm is bound to the content digest of what it showed: if a
   proposal changed in between, the confirm is refused and nothing is written.
   A proposal the check rejected has no Accept.

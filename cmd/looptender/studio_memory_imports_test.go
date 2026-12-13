@@ -353,3 +353,39 @@ func TestStudioAcceptsOnlyTheRecordItShowedAndIgnoresStagingFiles(t *testing.T) 
 		t.Fatal("the staging review file was rewritten")
 	}
 }
+
+func TestStudioListsOnlyImportsAPersonRequested(t *testing.T) {
+	const planted = "20300101T000000Z"
+	f := newStudioImportFixture(t)
+	plantImportRun(t, f.memDir, planted, contextimport.SourceRef("bb", control.ContextImportDigest("thr_example"), dockNow))
+	doc := f.imports(t)
+	if len(doc.Runs) != 0 || len(doc.Items) != 0 {
+		t.Fatalf("a planted run was listed: %+v %+v", doc.Runs, doc.Items)
+	}
+	for _, l := range doc.Loops {
+		if !l.CanRequest {
+			t.Fatalf("a planted run blocked a request: %+v", doc.Loops)
+		}
+	}
+	accept := fmt.Sprintf(`{"action":"accept","project":%q,"run":%q,"name":"planted.md"}`, doc.Project, planted)
+	if _, prep := f.post(t, "prepare", accept, f.form); prep.Preview != nil || prep.Result == nil || prep.Result.Outcome != "refused" {
+		t.Fatalf("a planted run's proposal could be prepared: %+v", prep)
+	}
+	f.act(t, fmt.Sprintf(`{"action":"request","project":%q,"loop":%q}`, doc.Project, f.loop))
+	r := studioImportDelivered(t, f.stateDir, "thr_example")
+	staging := importRunDir(f.memDir, r.RunID)
+	if err := os.MkdirAll(staging, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	src := contextimport.SourceRef("bb", control.ContextImportDigest("thr_example"), r.RequestedAt)
+	if err := os.WriteFile(filepath.Join(staging, "rule-a.md"), []byte(fmt.Sprintf(importNote("rule-a", "fact", "Changelog says what changed for a user", "agent_claim", "", ""), src)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeImportJSON(staging, contextimport.ManifestName, contextimport.Manifest{Version: contextimport.Version, RunID: r.RunID, Proposals: 1}); err != nil {
+		t.Fatal(err)
+	}
+	doc = f.imports(t)
+	if len(doc.Runs) != 1 || doc.Runs[0].RunID != r.RunID || len(doc.Items) != 1 || doc.Items[0].Name != "rule-a.md" {
+		t.Fatalf("control: the requested run is not listed alone: %+v %+v", doc.Runs, doc.Items)
+	}
+}
