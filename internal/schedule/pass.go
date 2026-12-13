@@ -14,6 +14,7 @@ type Job struct {
 	Route      Route
 	Workdir    string
 	Prompt     []byte
+	Command    []string
 	Timeout    time.Duration
 }
 
@@ -25,6 +26,7 @@ type Result struct {
 	Completed bool
 	Class     string
 	Declined  bool
+	Partial   bool
 }
 
 type Executor interface {
@@ -35,6 +37,7 @@ type Clock func() time.Time
 
 type PassReport struct {
 	Busy    bool
+	Waiting []string
 	Ran     []Occurrence
 	Unknown []string
 	Orphans []string
@@ -52,7 +55,15 @@ func liveOrphans(f *File) []string {
 
 const maxRunsPerPass = 20
 
+type PassOptions struct {
+	SkipCommands bool
+}
+
 func Pass(ctx context.Context, st Store, now Clock, exec Executor, routes RouteLookup) (PassReport, error) {
+	return PassWith(ctx, st, now, exec, routes, PassOptions{})
+}
+
+func PassWith(ctx context.Context, st Store, now Clock, exec Executor, routes RouteLookup, opt PassOptions) (PassReport, error) {
 	var rep PassReport
 	if err := os.MkdirAll(st.Dir, 0o700); err != nil {
 		return rep, err
@@ -83,14 +94,19 @@ func Pass(ctx context.Context, st Store, now Clock, exec Executor, routes RouteL
 
 	if f, err := st.Load(); err != nil {
 		return rep, err
-	} else if rep.Orphans = liveOrphans(f); len(rep.Orphans) > 0 {
-		return rep, nil
+	} else {
+		if opt.SkipCommands {
+			rep.Waiting = waitingCommands(f)
+		}
+		if rep.Orphans = liveOrphans(f); len(rep.Orphans) > 0 {
+			return rep, nil
+		}
 	}
 
 	for i := 0; i < maxRunsPerPass && ctx.Err() == nil; i++ {
 		var job *Job
 		if err := st.Update(func(f *File) error {
-			job = admitNext(f, now().UTC(), routes)
+			job = admitNext(f, now().UTC(), routes, opt.SkipCommands)
 			f.LastPass = now().UTC()
 			return nil
 		}); err != nil {
@@ -140,6 +156,8 @@ func settle(o *Occurrence, res Result, now time.Time) {
 		o.State, o.Reason = StateUnknown, ReasonStoppedByExecutor
 	case res.Declined:
 		o.State, o.Reason = StateHeld, res.Class
+	case res.Completed && res.Partial:
+		o.State, o.Reason = StateSucceeded, ReasonStoppedAtCostCap
 	case res.Completed:
 		o.State, o.Reason = StateSucceeded, ""
 	case res.ExitCode != nil && *res.ExitCode != 0:
@@ -179,7 +197,19 @@ func busySpans(f *File, id string) []span {
 	return out
 }
 
-func admitNext(f *File, now time.Time, routes RouteLookup) *Job {
+func waitingCommands(f *File) []string {
+	var out []string
+	for _, s := range f.Schedules {
+		if s.IsCommand() {
+			if _, ok := f.ActiveFor(s.ID); ok || s.Enabled() {
+				out = append(out, s.ID)
+			}
+		}
+	}
+	return out
+}
+
+func admitNext(f *File, now time.Time, routes RouteLookup, skipCommands bool) *Job {
 	for i := range f.Occurrences {
 		o := &f.Occurrences[i]
 		if o.State != StateRequested {
@@ -188,6 +218,9 @@ func admitNext(f *File, now time.Time, routes RouteLookup) *Job {
 		s, ok := f.Find(o.Schedule)
 		if !ok {
 			o.State, o.Reason = StateSkipped, ReasonScheduleRemoved
+			continue
+		}
+		if skipCommands && s.IsCommand() {
 			continue
 		}
 		if r := holdReason(f, s.ID); r != "" {
@@ -203,7 +236,7 @@ func admitNext(f *File, now time.Time, routes RouteLookup) *Job {
 	}
 	for i := range f.Schedules {
 		s := &f.Schedules[i]
-		if !s.Enabled() {
+		if !s.Enabled() || skipCommands && s.IsCommand() {
 			continue
 		}
 		rev, err := s.CurrentRevision(routes)
@@ -241,5 +274,5 @@ func admit(s *Schedule, o *Occurrence, now time.Time, routes RouteLookup) *Job {
 	if o.Attempt == "" {
 		o.Attempt = o.ID + "#1"
 	}
-	return &Job{Occurrence: o.ID, Route: res.Route, Workdir: s.Workdir, Prompt: res.Prompt, Timeout: timeout}
+	return &Job{Occurrence: o.ID, Route: res.Route, Workdir: s.Workdir, Prompt: res.Prompt, Command: res.Command, Timeout: timeout}
 }

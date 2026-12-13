@@ -397,10 +397,10 @@ func buildStudioScheduleItem(f *schedule.File, s schedule.Schedule, now time.Tim
 	}
 	if item.Enabled {
 		item.Can = append(item.Can, studioScheduleActionDisable)
-		if item.RevisionChanged && item.DefinitionError == "" {
+		if item.RevisionChanged && item.DefinitionError == "" && !s.IsCommand() {
 			item.Can = append(item.Can, studioScheduleActionEnable)
 		}
-	} else if item.DefinitionError == "" {
+	} else if item.DefinitionError == "" && !s.IsCommand() {
 		item.Can = append(item.Can, studioScheduleActionEnable)
 	}
 	return item
@@ -536,6 +536,9 @@ func (c *panelChanges) prepareStudioSchedule(session string, req studioScheduleA
 	var lines []dockText
 	switch req.Action {
 	case studioScheduleActionEnable:
+		if s.IsCommand() {
+			return studioScheduleRefused(fmt.Sprintf("A command schedule is enabled from your own terminal in this version: looptender schedule show %s, then schedule enable %s --revision REV. Nothing was changed.", s.ID, s.ID)), http.StatusOK
+		}
 		res, err := s.Resolve(c.scheduleRouteLookup())
 		if err != nil {
 			return studioScheduleRefused("The schedule definition cannot be resolved (" + err.Error() + "). Nothing was changed."), http.StatusOK

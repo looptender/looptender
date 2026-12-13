@@ -571,3 +571,68 @@ func TestStudioSchedulesConcurrentRaceSafety(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestStudioSchedulesCommandJobShowsAndOnlyDisables(t *testing.T) {
+	fx := setupStudioSchedulesFixture(t, true, false, true)
+	old := schedule.Projects
+	schedule.Projects = func(slug string) (schedule.Project, error) {
+		return schedule.Project{Slug: slug, MemoryDir: filepath.Join(fx.home, "example-memory")}, nil
+	}
+	t.Cleanup(func() { schedule.Projects = old })
+	st := schedule.Store{Dir: fx.dir}
+	s, err := schedule.New(schedule.Draft{Name: "Example sweep", Command: schedule.CommandCortexAuditTurns, Slug: "example-project",
+		Trigger: schedule.Trigger{Kind: schedule.KindCron, Cron: "30 6 * * *", Timezone: "UTC"}}, fx.now, fx.routes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Add(s); err != nil {
+		t.Fatal(err)
+	}
+	read := func(path string) studioScheduleItem {
+		rec := fx.w.request(http.MethodGet, path, "", nil)
+		studioValidateServed(t, "schedulesDoc", rec.Body.Bytes())
+		var doc studioSchedules
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &doc) != nil {
+			t.Fatalf("GET %d %s", rec.Code, rec.Body)
+		}
+		for _, it := range doc.Schedules {
+			if it.ID == s.ID {
+				return it
+			}
+		}
+		t.Fatal("the command schedule is missing")
+		return studioScheduleItem{}
+	}
+	it := read(studioSchedulesPath)
+	if it.Target != (studioScheduleTarget{}) || len(it.Can) != 0 || it.DefinitionError != "" || it.CurrentRevision != s.Revision {
+		t.Fatalf("item %+v", it)
+	}
+	if it = read(studioSchedulesPath + "?identifiers=1"); it.Target != (studioScheduleTarget{}) {
+		t.Fatalf("identifiers item %+v", it.Target)
+	}
+	infoRec := fx.w.request(http.MethodGet, studioAPIPrefix, "", nil)
+	var info studioInfo
+	if json.Unmarshal(infoRec.Body.Bytes(), &info) != nil {
+		t.Fatal(infoRec.Body)
+	}
+	withForm := func(r *http.Request) { r.Header.Set(panelFormHeader, info.Form) }
+	rec := fx.w.request(http.MethodPost, studioSchedulesPrefix+"prepare", fmt.Sprintf(`{"action":"enable","id":%q}`, s.ID), withForm)
+	var reply panelChangeReply
+	if json.Unmarshal(rec.Body.Bytes(), &reply) != nil || reply.Result == nil || reply.Result.Outcome != "refused" || !strings.Contains(reply.Result.Text, "from your own terminal") {
+		t.Fatalf("prepare enable: %d %s", rec.Code, rec.Body)
+	}
+	if f, _ := st.Load(); f.Schedules[len(f.Schedules)-1].Enabled() {
+		t.Fatal("Studio enabled a command schedule")
+	}
+	if err := st.Enable(s.ID, s.Revision, fx.now, fx.routes); err != nil {
+		t.Fatal(err)
+	}
+	if it = read(studioSchedulesPath); strings.Join(it.Can, ",") != studioScheduleActionDisable {
+		t.Fatalf("an enabled command schedule offers %v", it.Can)
+	}
+	rec = fx.w.request(http.MethodPost, studioSchedulesPrefix+"prepare", fmt.Sprintf(`{"action":"disable","id":%q}`, s.ID), withForm)
+	reply = panelChangeReply{}
+	if json.Unmarshal(rec.Body.Bytes(), &reply) != nil || reply.Preview == nil {
+		t.Fatalf("prepare disable: %d %s", rec.Code, rec.Body)
+	}
+}
