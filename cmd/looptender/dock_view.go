@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/prompt"
 	"sort"
 	"strings"
@@ -192,6 +193,7 @@ type dockLoop struct {
 	Wait              *waitView              `json:"wait,omitempty"`
 	Lineage           *listLineage           `json:"lineage,omitempty"`
 	LanesFailed       string                 `json:"lanesFailed,omitempty"`
+	LanesRunning      int                    `json:"lanesRunning,omitempty"`
 	Cortex            *dockCortexView        `json:"cortex,omitempty"`
 	Timing            *dockTimingView        `json:"timing,omitempty"`
 	repositories      []string
@@ -857,6 +859,7 @@ type dockInput struct {
 	Repositories []string
 	RepoSlug     string
 	Move         *studioLoopMove
+	NativeLanes  []nativelane.Lane
 }
 
 type dockHold struct {
@@ -1322,8 +1325,18 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 	}
 
 	l.Children = dockChildWork(in.Runs, in.RunsKnown)
-	if l.Children.Availability == "current" && l.Children.Failed > 0 {
-		l.LanesFailed = dockPlural(l.Children.Failed, "lane failed", "lanes failed")
+	failed := dockNativeLanesFailed(in.NativeLanes, now)
+	if l.Children.Availability == "current" {
+		failed += l.Children.Failed
+		l.LanesRunning = l.Children.Working
+	}
+	if failed > 0 {
+		l.LanesFailed = dockPlural(failed, "lane failed", "lanes failed")
+	}
+	for _, ln := range in.NativeLanes {
+		if ln.State == nativelane.Running {
+			l.LanesRunning++
+		}
 	}
 	l.Decision = dockLastDecision(st, in.Timeline, now)
 	l.Device = dockDeviceOf(st, in.Hostname, identifiers, now)
@@ -1931,6 +1944,18 @@ func dockObservedHoldAdvice(n *dockNeed, st *statusOut, cause string) {
 	case n.Action == dockHoldAdvice:
 		n.Action = "Look at the session, then resume checking when it is ready; resume continues checking and idle wakes, and nothing is sent by resuming."
 	}
+}
+
+const dockNativeFailedFor = 72 * time.Hour
+
+func dockNativeLanesFailed(lanes []nativelane.Lane, now time.Time) int {
+	n := 0
+	for _, l := range lanes {
+		if l.State == nativelane.Errored && l.SettledAt != nil && !l.SettledAt.After(now) && now.Sub(*l.SettledAt) < dockNativeFailedFor {
+			n++
+		}
+	}
+	return n
 }
 
 func dockChildWork(r runsLoop, known bool) dockChildren {

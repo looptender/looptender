@@ -3,6 +3,8 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -343,5 +345,105 @@ func TestAntigravityRunnerSetsConfiguredModelEachTurn(t *testing.T) {
 	}
 	if strings.Join(configs, ",") != "model=gemini-4-neon,thought_level=medium,model=gemini-4-neon,thought_level=medium" {
 		t.Fatalf("config requests %v", configs)
+	}
+}
+
+func TestAntigravityRunnerTakesACPQuotaExceededAsALimitWithoutAUsageRead(t *testing.T) {
+	spent := []AntigravityUsageBucket{{"gemini-5h", 0, time.Now().Add(time.Hour)}}
+	for name, tc := range map[string]struct {
+		mode         string
+		class        decide.ErrorClass
+		reset        bool
+		resetUnknown bool
+		code         string
+	}{
+		"quota exceeded with a future reset":                {"quota-exceeded", decide.ErrRateLimit, true, false, "quota_exceeded"},
+		"quota exceeded with a past reset":                  {"quota-exceeded-past", decide.ErrRateLimit, false, true, "quota_exceeded"},
+		"quota exceeded with no data":                       {"quota-exceeded-bare", decide.ErrRateLimit, false, true, "quota_exceeded"},
+		"a quota snapshot then a clean turn":                {"quota-snapshot", decide.ErrNone, false, false, ""},
+		"an internal error stays unknown":                   {"prompt-error", decide.ErrUnknown, false, false, "usage_limit_reached"},
+		"-32003 without the quota capability stays unknown": {"private-32003", decide.ErrUnknown, false, false, "usage_limit_reached"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newAntigravityWorld(t, tc.mode, false)
+			reads := 0
+			w.a.cfg.ReadUsage = func(context.Context) ([]AntigravityUsageBucket, error) {
+				reads++
+				return spent, nil
+			}
+			started := time.Now()
+			w.send(t, "fictional task")
+			waitFor(t, w.a.dir, Finished)
+			var obs decide.Observation
+			for i := 0; i < 3; i++ {
+				obs = w.observe(t)
+			}
+			if obs.ErrorClass != tc.class || obs.ResetUnknown != tc.resetUnknown {
+				t.Fatalf("class %s resetUnknown %v: %+v", obs.ErrorClass, obs.ResetUnknown, obs)
+			}
+			if tc.reset != !obs.ResetsAt.IsZero() || (tc.reset && (!obs.ResetsAt.After(started.Add(2*time.Hour)) || obs.ResetsAt.After(started.Add(4*time.Hour)))) {
+				t.Fatalf("reset %v: %+v", obs.ResetsAt, obs)
+			}
+			if tc.class != decide.ErrNone && obs.Evidence.Code != tc.code {
+				t.Fatalf("evidence %+v", obs.Evidence)
+			}
+			if tc.class == decide.ErrRateLimit && (reads != 0 || obs.Evidence.Source != "antigravity_acp") {
+				t.Fatalf("a structured quota error must not need a usage read: reads %d, %+v", reads, obs)
+			}
+		})
+	}
+}
+
+func TestAntigravityFactsKeepAQuotaResetOnlyForQuotaExceeded(t *testing.T) {
+	ended := time.Now().Add(-time.Minute).Truncate(time.Millisecond)
+	reset := time.Now().Add(time.Hour).UTC().Truncate(time.Millisecond)
+	for name, tc := range map[string]struct {
+		facts   antigravityFacts
+		limited bool
+		want    time.Time
+	}{
+		"quota exceeded":                {antigravityFacts{turn: "fictional-turn", promptError: true, errorCode: acpQuotaExceededCode, endedAt: ended, quotaExceeded: true, quotaResetsAt: reset}, true, reset},
+		"quota exceeded no time":        {antigravityFacts{turn: "fictional-turn", promptError: true, errorCode: acpQuotaExceededCode, endedAt: ended, quotaExceeded: true}, true, time.Time{}},
+		"-32003 without the capability": {antigravityFacts{turn: "fictional-turn", promptError: true, errorCode: acpQuotaExceededCode, endedAt: ended, quotaResetsAt: reset}, false, time.Time{}},
+		"another error":                 {antigravityFacts{turn: "fictional-turn", promptError: true, errorCode: -32603, endedAt: ended, quotaExceeded: true, quotaResetsAt: reset}, false, time.Time{}},
+		"no prompt error":               {antigravityFacts{turn: "fictional-turn", errorCode: acpQuotaExceededCode, endedAt: ended, quotaExceeded: true, quotaResetsAt: reset}, false, time.Time{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := Dir(t.TempDir())
+			if err := d.saveAntigravityFacts(tc.facts); err != nil {
+				t.Fatal(err)
+			}
+			got, ok := d.antigravityFacts("fictional-turn")
+			if !ok || got.quotaExceeded != tc.limited || !got.quotaResetsAt.Equal(tc.want) {
+				t.Fatalf("facts %+v ok %v, want limited %v reset %v", got, ok, tc.limited, tc.want)
+			}
+		})
+	}
+	base := fmt.Sprintf(`"version":1,"turn":"fictional-turn","model":"","refused":false,"modelBlocked":false,"endedAtMs":%d`, ended.UnixMilli())
+	for name, tc := range map[string]struct {
+		body string
+		ok   bool
+	}{
+		"an earlier build's eight fields":      {base + `,"promptError":true,"errorCode":-32003`, true},
+		"quota exceeded with a reset":          {base + fmt.Sprintf(`,"promptError":true,"errorCode":-32003,"quotaExceeded":true,"resetsAtMs":%d`, reset.UnixMilli()), true},
+		"quota exceeded with no reset":         {base + `,"promptError":true,"errorCode":-32003,"quotaExceeded":true,"resetsAtMs":0`, true},
+		"a negative reset":                     {base + `,"promptError":true,"errorCode":-32003,"quotaExceeded":true,"resetsAtMs":-1`, false},
+		"a reset without quota exceeded":       {base + fmt.Sprintf(`,"promptError":true,"errorCode":-32003,"quotaExceeded":false,"resetsAtMs":%d`, reset.UnixMilli()), false},
+		"quota exceeded on another error":      {base + `,"promptError":true,"errorCode":-32603,"quotaExceeded":true,"resetsAtMs":0`, false},
+		"quota exceeded with no prompt error":  {base + `,"promptError":false,"errorCode":0,"quotaExceeded":true,"resetsAtMs":0`, false},
+		"a ninth field alone":                  {base + fmt.Sprintf(`,"promptError":true,"errorCode":-32003,"resetsAtMs":%d`, reset.UnixMilli()), false},
+		"an unknown ninth field":               {base + `,"promptError":true,"errorCode":-32003,"other":1`, false},
+		"ten fields with an unknown one":       {base + `,"promptError":true,"errorCode":-32003,"quotaExceeded":true,"other":1`, false},
+		"quota exceeded that is not a boolean": {base + `,"promptError":true,"errorCode":-32003,"quotaExceeded":1,"resetsAtMs":0`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := Dir(t.TempDir())
+			if err := os.WriteFile(d.path(antigravityFactsName), []byte("{"+tc.body+"}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := d.antigravityFacts("fictional-turn"); ok != tc.ok {
+				t.Fatalf("accepted %v, want %v", ok, tc.ok)
+			}
+		})
 	}
 }

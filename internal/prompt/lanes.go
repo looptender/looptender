@@ -7,6 +7,7 @@ import (
 
 const laneNoticeTail = "Looptender has not read the lanes' output and has not messaged, retried or stopped them. " +
 	"A turn ending is not completion: review each lane's handoff and evidence before acting on it. " +
+	"When you start lanes, and when the person asks, list them with their state and where to see each in Studio; `lanes list` prints both. " +
 	"This notice is sent once per lane.\n"
 
 func WithLanes(m Message, lines []string) Message {

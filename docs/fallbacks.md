@@ -631,7 +631,7 @@ loop:
 
 An Antigravity primary (`provider: antigravity`, with `antigravity.model`) is probed with the model-free `antigravity` probe, so a return to it waits until `/usage` shows room in the model's family. An Antigravity primary leaves only at a limit read from `/usage` before a send, never because a turn failed; see [Antigravity routes and probes](antigravity.md#routes-and-probes).
 
-A Grok Build primary through ACP is probed with the model-free `grok` probe, which cannot see whether its limit has lifted, and Grok Build reports no reset time. So a return happens on `min_after` and the growing `retry_every` spacing alone; if the primary is still limited, the first turn there ends in another rate limit (after Grok Build's own retries) and the loop moves on again. Leave switch-back off for such a primary unless returning on that schedule is what you want.
+A Grok Build primary through ACP is probed with the model-free `grok` probe, which cannot see whether its limit has lifted, and Grok Build reports no reset time. So a return happens on `min_after` and the growing `retry_every` spacing alone; if the primary is still limited, the first turn there ends in another rate limit (a `-32003` after Grok Build's own retries, marked `rate_limited` in its retry state) and the loop moves on again; a `-32003` without that mark is `unknown` and does not move the loop. Leave switch-back off for such a primary unless returning on that schedule is what you want.
 
 Switch-back returns the loop to the **most preferred route available**: the primary, or a fallback listed before the one the loop is on. On a check it probes at most one route, the most preferred one that is due, and moves only when all of these hold:
 
