@@ -29,7 +29,8 @@ Lanes for loop example-coordinator
   Lane provider   codex, the coordinator's own
   Routes          primary (codex, example-model)
   Sandbox         workspace-write, network as each route's Codex configuration sets it
-  A lane writes   its worktree; its handoff folder
+  A lane writes   its worktree; its handoff folder; temporary folders (/tmp, $TMPDIR);
+                  and any writable folders your own Codex configuration adds
   Started by      lanes spawn, when the coordinator or you run it
   Caps            2 running, 12 a day
   Never           another provider, sandbox bypass, approval flags; a lane at a limit is held
@@ -47,9 +48,15 @@ Enable lanes for example-coordinator? [y/N]
   reason. Enable refuses when none can.
 - A loop enabled by an earlier build has no recorded lane provider and keeps
   Claude Code lanes until a person enables it again.
-- Recording the lane provider writes the lanes record as version 2. An older
-  build reports that record as unreadable and spawns nothing; a loop not
-  enabled again keeps version 1.
+- Claude Code is the default lane provider and is not recorded, so a Claude
+  Code loop's record stays version 1. Recording any other lane provider
+  writes the lanes record as version 2.
+- Rolling back to an older build after a loop's record became version 2:
+  that build cannot read the record, treats the loop's child work as
+  unverified and never wakes the loop, and its `lanes enable` and
+  `lanes disable` cannot rewrite the record either. Restore that loop's
+  `lanes.json` from a backup taken before the upgrade, or install the newer
+  build again.
 
 ## Spawn
 
@@ -66,11 +73,25 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   becomes the lane's worktree.
 - A Codex lane route needs `sandbox: workspace-write`. Any other value, or
   none (Codex's own default is read-only), is refused. So are `extra_args`
-  that would change what enable showed: `--dangerously-bypass-approvals-and-sandbox`,
-  `--yolo`, `--full-auto`, `--approve-for-me`, `--trust`, `-a`/`--ask-for-approval`,
-  `-s`/`--sandbox`, `--add-dir`, `-C`/`--cd`, and any `sandbox_mode`,
-  `writable_roots` or `approval_policy` override. Looptender passes no
-  approval option and never sets network access.
+  that would change what enable showed, in every spelling (`--flag value`,
+  `--flag=value`, joined short forms):
+  `--dangerously-bypass-approvals-and-sandbox`, `--dangerously-bypass-hook-trust`,
+  `--approve-for-me`, `--trust`, `-s`/`--sandbox`, `--add-dir`, `-C`/`--cd`,
+  `--worktree`, `-p`/`--profile`, `--remote`, `--remote-auth-token-env`,
+  `--ignore-rules`, `--ignore-user-config`, `--enable`, `--disable`, and the
+  older `--yolo`, `--full-auto` and `-a`/`--ask-for-approval`; and any
+  `-c`/`--config` setting whose key starts with `sandbox`, `approval`,
+  `approvals`, `auto_review`, `apps`, `profile`, `profiles`, `permissions`,
+  `default_permissions`, `features`, `hooks`, `notify`,
+  `allow_symlinked_codex_home` or `writable_roots`. The list was checked
+  against `codex exec --help` of Codex 0.173.0 and Codex's configuration
+  reference on 2026-12-13; a later Codex may add options it does not cover.
+  Looptender passes no approval option and never sets network access.
+- What a `workspace-write` lane can write beyond its worktree and handoff
+  folder comes from Codex and the person's own Codex configuration: by
+  default the temporary folders (`/tmp` and `$TMPDIR`), plus any writable
+  roots or profile settings in that configuration. Enable says so; it cannot
+  read that configuration.
 - A Codex lane's first turn adds exactly one writable folder, its handoff
   folder, with `--add-dir`. A resumed session keeps the folders it started
   with.

@@ -16,32 +16,62 @@ func SupportedProvider(provider string) bool {
 	return provider == "claude-code" || provider == "codex"
 }
 
+const CodexFlagsCheckedVersion = "0.173.0"
+
 var codexRefusedFlags = map[string]bool{
 	"--dangerously-bypass-approvals-and-sandbox": true,
-	"--yolo":             true,
-	"--full-auto":        true,
-	"--approve-for-me":   true,
-	"--trust":            true,
-	"-a":                 true,
-	"--ask-for-approval": true,
-	"-s":                 true,
-	"--sandbox":          true,
-	"--add-dir":          true,
-	"-C":                 true,
-	"--cd":               true,
+	"--dangerously-bypass-hook-trust":            true,
+	"--yolo":                                     true,
+	"--full-auto":                                true,
+	"--approve-for-me":                           true,
+	"--trust":                                    true,
+	"-a":                                         true,
+	"--ask-for-approval":                         true,
+	"-s":                                         true,
+	"--sandbox":                                  true,
+	"--add-dir":                                  true,
+	"-C":                                         true,
+	"--cd":                                       true,
+	"--worktree":                                 true,
+	"-p":                                         true,
+	"--profile":                                  true,
+	"--remote":                                   true,
+	"--remote-auth-token-env":                    true,
+	"--ignore-rules":                             true,
+	"--ignore-user-config":                       true,
+	"--enable":                                   true,
+	"--disable":                                  true,
 }
 
-var codexRefusedSettings = []string{"sandbox_mode", "writable_roots", "approval_policy", "sandbox_workspace_write.exclude"}
+var codexJoinedShortFlags = []string{"-s", "-a", "-C", "-p"}
+
+var codexRefusedSettingPrefixes = []string{"sandbox", "approval", "approvals", "auto_review", "apps", "profile", "profiles", "permissions", "default_permissions", "features", "hooks", "notify", "allow_symlinked_codex_home", "writable_roots"}
+
+func codexSettingKey(arg string) string {
+	key, _, _ := strings.Cut(arg, "=")
+	return strings.Trim(strings.TrimSpace(key), `"'`)
+}
+
+func codexSettingRefused(key string) bool {
+	first, _, _ := strings.Cut(key, ".")
+	first = strings.Trim(first, `"'`)
+	for _, p := range codexRefusedSettingPrefixes {
+		if first == p || strings.HasPrefix(first, p+"_") {
+			return true
+		}
+	}
+	return false
+}
 
 func RouteProvider(a config.Agent) string {
-	if a.Provider != "" {
-		return a.Provider
-	}
 	switch a.Adapter {
 	case "claude":
 		return "claude-code"
 	case "codex":
 		return "codex"
+	}
+	if a.Provider != "" {
+		return a.Provider
 	}
 	return a.Adapter
 }
@@ -67,14 +97,26 @@ func checkCodexRoute(c config.Codex) error {
 		}
 		return fmt.Errorf("native lanes: a Codex lane route needs sandbox: %s; this route's sandbox is %s", CodexLaneSandbox, got)
 	}
-	for _, arg := range c.ExtraArgs {
-		name, _, _ := strings.Cut(arg, "=")
-		if codexRefusedFlags[name] || joinedShortFlag(arg) {
+	for i := 0; i < len(c.ExtraArgs); i++ {
+		arg := c.ExtraArgs[i]
+		name, value, joined := strings.Cut(arg, "=")
+		var setting string
+		switch {
+		case arg == "-c" || arg == "--config":
+			if i+1 < len(c.ExtraArgs) {
+				i++
+				setting = c.ExtraArgs[i]
+			}
+		case name == "--config" && joined:
+			setting = value
+		case strings.HasPrefix(arg, "-c") && !strings.HasPrefix(arg, "--"):
+			setting = arg[2:]
+		case codexRefusedFlags[name] || joinedShortFlag(arg):
 			return fmt.Errorf("native lanes: a Codex lane route cannot carry %s in extra_args; the lane's sandbox and folders are the ones shown at lanes enable", name)
 		}
-		for _, key := range codexRefusedSettings {
-			if strings.Contains(arg, key) {
-				return fmt.Errorf("native lanes: a Codex lane route cannot override %s in extra_args; the lane's sandbox and folders are the ones shown at lanes enable", key)
+		if setting != "" || arg == "-c" || arg == "--config" {
+			if key := codexSettingKey(setting); key == "" || codexSettingRefused(key) {
+				return fmt.Errorf("native lanes: a Codex lane route cannot set %q in extra_args; the lane's sandbox, approvals and folders are the ones shown at lanes enable", key)
 			}
 		}
 	}
@@ -85,9 +127,10 @@ func joinedShortFlag(arg string) bool {
 	if len(arg) <= 2 || strings.HasPrefix(arg, "--") {
 		return false
 	}
-	switch arg[:2] {
-	case "-s", "-a", "-C":
-		return true
+	for _, f := range codexJoinedShortFlags {
+		if arg[:2] == f {
+			return true
+		}
 	}
 	return false
 }
