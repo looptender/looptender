@@ -41,11 +41,14 @@ var codexRefusedFlags = map[string]bool{
 	"--ignore-user-config":                       true,
 	"--enable":                                   true,
 	"--disable":                                  true,
+	"-o":                                         true,
+	"--output-last-message":                      true,
+	"--cyber-access-program":                     true,
 }
 
-var codexJoinedShortFlags = []string{"-s", "-a", "-C", "-p"}
+var codexJoinedShortFlags = []string{"-s", "-a", "-C", "-p", "-o"}
 
-var codexRefusedSettingPrefixes = []string{"sandbox", "approval", "approvals", "auto_review", "apps", "profile", "profiles", "permissions", "default_permissions", "features", "hooks", "notify", "allow_symlinked_codex_home", "writable_roots"}
+var codexRefusedSettingPrefixes = []string{"sandbox", "approval", "approvals", "auto_review", "apps", "profile", "profiles", "permissions", "default_permissions", "features", "hooks", "notify", "allow_symlinked_codex_home", "writable_roots", "projects", "mcp_servers"}
 
 func codexSettingKey(arg string) string {
 	key, _, _ := strings.Cut(arg, "=")

@@ -207,6 +207,8 @@ func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen b
 		fmt.Fprintf(w, "  Sandbox         %s, network as each route's Codex configuration sets it\n", nativelane.CodexLaneSandbox)
 		fmt.Fprintln(w, "  A lane writes   its worktree; its handoff folder; temporary folders (/tmp, $TMPDIR);")
 		fmt.Fprintln(w, "                  and any writable folders your own Codex configuration adds")
+		fmt.Fprintln(w, "  Your config     not read by Looptender: its writable roots, MCP servers, trusted projects")
+		fmt.Fprintln(w, "                  and profiles apply to every lane on that account")
 	} else {
 		fmt.Fprintln(w, "  Permissions     each route's own Claude Code settings")
 		fmt.Fprintln(w, "  A lane writes   what those settings allow; its handoff goes in its handoff folder")
