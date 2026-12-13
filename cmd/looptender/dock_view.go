@@ -1815,7 +1815,7 @@ func dockHoldNeed(st *statusOut, hold *dockHold, identifiers bool) *dockNeed {
 	case hold != nil && hold.Marked:
 		switch n.By = dockBy(hold.Caller); n.By {
 		case "owner_thread":
-			n.Waiting, n.Reason = "asked", "Its own thread asked for a person; its note says what for."
+			n.Waiting, n.Reason = "asked", "Its own thread asked for a person; its note says what for. An answer in the conversation does not lift the hold: a person resumes it."
 		case "terminal":
 			n.Waiting, n.Reason = "held", "It was marked as waiting from a terminal."
 		case "client":
