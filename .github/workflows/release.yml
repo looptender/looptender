@@ -2,16 +2,19 @@ name: Release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*", "release-signing-trial-*"]
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
-  release:
-    name: Build and publish
+  build:
+    name: Build and check
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    permissions:
+      contents: read
+    env:
+      PUBLISH: ${{ startsWith(github.ref, 'refs/tags/v') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -20,20 +23,84 @@ jobs:
         with:
           go-version: "1.26.11"
       - name: Require version-specific release notes
+        if: env.PUBLISH == 'true'
         run: test -s "docs/releases/${GITHUB_REF_NAME}.md"
       - name: Verify embedded memory resources before builds
         run: python3 -B scripts/generate-memory-resources.py --check
-      - run: go test -timeout 20m ./...
+      - if: env.PUBLISH == 'true'
+        run: go test -timeout 20m ./...
       - run: scripts/build-release.sh "$GITHUB_REF_NAME"
-      - name: Verify archives and smoke-check the native package
+      - name: Verify archives
+        run: (cd dist && shasum -a 256 -c checksums.txt)
+      - name: Smoke-check the native package
+        if: env.PUBLISH == 'true'
         run: |
-          (cd dist && shasum -a 256 -c checksums.txt)
           package="keepgoing_${GITHUB_REF_NAME#v}_linux_amd64"
           tar -xzf "dist/$package.tar.gz" -C "$RUNNER_TEMP"
           python3 scripts/smoke-release.py "$RUNNER_TEMP/$package/keepgoing"
           python3 -B scripts/smoke-memory-package.py "$RUNNER_TEMP/$package/keepgoing" --archives dist
           python3 -u scripts/smoke-recovery.py "$RUNNER_TEMP/$package/keepgoing"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
+
+  sign:
+    name: Sign
+    needs: build
+    permissions:
+      contents: read
+      id-token: write
+    uses: connorburgess/traceweave-spec/.github/workflows/traceweave-sign-reusable.yml@3e5140be11ef244bf7e3d04f81d6b4edcaef3e5d
+    with:
+      mode: release
+      audience-prefix: "traceweave-ci-v1:"
+      release-artifact: release-files
+
+  publish:
+    name: Publish
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      PUBLISH: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: traceweave-record
+          path: record
+      - name: Wait until the signing token has expired
+        env:
+          TOKEN_EXP: ${{ needs.sign.outputs.token-exp }}
+        run: |
+          set -euo pipefail
+          case "$TOKEN_EXP" in ''|*[!0-9]*) echo "no token exp" >&2; exit 2 ;; esac
+          wait=$(( TOKEN_EXP + 60 - $(date +%s) ))
+          if [ "$wait" -gt 3600 ]; then echo "token exp is more than an hour away" >&2; exit 2; fi
+          if [ "$wait" -gt 0 ]; then sleep "$wait"; fi
+      - name: Check the archives and name the signing record
+        run: |
+          set -euo pipefail
+          (cd dist && shasum -a 256 -c checksums.txt)
+          python3 -I scripts/check-release-manifest.py record/release-manifest.txt "$GITHUB_REF_NAME" dist
+          mkdir signing
+          cp record/registration.bundle.json "signing/$GITHUB_REF_NAME.traceweave-bundle.json"
+          cp record/ci-binding.json "signing/$GITHUB_REF_NAME.traceweave-ci-binding.json"
+          cp record/release-manifest.txt "signing/$GITHUB_REF_NAME.traceweave-release-manifest.txt"
+          ls -l dist signing
       - name: Publish the release
+        if: env.PUBLISH == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/*.zip dist/checksums.txt --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file "docs/releases/${GITHUB_REF_NAME}.md" --verify-tag
+        run: gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/*.zip dist/checksums.txt signing/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file "docs/releases/${GITHUB_REF_NAME}.md" --verify-tag

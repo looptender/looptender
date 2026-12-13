@@ -7,6 +7,16 @@ original spelling; see the [naming and compatibility boundary](cursor.md).
 
 Release preparation and live compatibility are separate evidence. A successful fixture run does not certify a provider login, paid turn, installed service, or a five-minute onboarding experience.
 
+## Release signing records from the next release
+
+Releases from the next one carry a Traceweave signing record ([what it shows and how to verify it](release-signing.md)). Before any release relied on it, trial tags ran `release.yml` on 2026-12-13, with tests, smoke checks and publishing skipped as trial tags do. The second pair ran the workflow as merged, with the release manifest check in Publish.
+
+- **Passing case.** Tag `release-signing-trial-2` at `814fec66`, [Release run 49114331184](https://github.com/looptender/looptender/actions/runs/49114331184): Build and check, Sign / sign and Publish all succeeded, Publish's manifest check listed all seven files as signed, and no release was created. Traceweave's `verify_repo_signature.py` at `3e5140be`, run offline against the record, the seven files, a fresh clone and a policy for these trial tags, printed `ciIdentity: verified` and `expected: ... met`. With `origin/main` as the main ref it exits 1, because the trial commit is not on `main`; with the freshly fetched pull-request branch as the main ref it exits 0.
+- **Failing control.** Tag `release-signing-trial-control-2` at `c681dc2f`, the same commit with a wrong `audience-prefix`, [Release run 49114335797](https://github.com/looptender/looptender/actions/runs/49114335797): Sign / sign refused (`audience-prefix must be traceweave-ci-v1:`) and Publish was skipped. The refusal came from the called workflow's input check, before the signer ran; it shows that a failed Sign stops Publish, not a refusal from inside the signer.
+- **Manifest check controls.** `scripts/check-release-manifest-test.py` refuses a changed file, an extra unsigned file, a missing file, another tag, a malformed manifest and a directory entry. Against the first trial's real record (`release-signing-trial-1`, [run 49105893795](https://github.com/looptender/looptender/actions/runs/49105893795)) it exits 0, and with `checksums.txt` changed by one byte it exits 1. The verifier exits 1 for that changed file too (`subject-mismatch`), and for another expected signer workflow (`expected: not met`). The first pair of trial tags (`release-signing-trial-1`, `release-signing-trial-control-1`, [run 49105935783](https://github.com/looptender/looptender/actions/runs/49105935783)) ran the workflow before the manifest check was added, with the same results.
+
+Not yet shown: a record for a `v*` tag, a record attached to a published release, and verification of a commit on `main`.
+
 ## Archive contents and packaging from the next release
 
 Every release archive is checked for three things:
