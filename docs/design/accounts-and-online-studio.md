@@ -2,7 +2,10 @@
 
 Status: decided by the owner on 2026-12-13. Questions 1 to 5 and 7 to 10 were
 taken as recommended, question 11 was answered "closed", and question 6 was
-settled by new AGENTS.md wording ([decisions](#10-decisions)). Nothing here is built. No price is set
+settled by new AGENTS.md wording ([decisions](#10-decisions)). The prototype
+slice is built and tested locally and is not deployed; where it differs from
+this design, [the built prototype](#where-the-built-prototype-differs) says
+so. No price is set
 anywhere in this page: every price is to be decided.
 
 ## Where this comes from
@@ -157,7 +160,8 @@ preview ships.
 **Decided (a), as recommended: GitHub sign-in**, OAuth with no scopes beyond the public
 profile. The service keeps the GitHub numeric user ID and login and nothing
 else from GitHub; it asks for no email or repository scope. A contact address
-is optional and typed by the person, for incident and policy notices.
+is optional and typed by the person, for incident and policy notices (planned;
+the prototype stores only the GitHub ID and login).
 
 - (b) Email magic links. Needs an email sender, deliverability work and an
   address for every account.
@@ -175,7 +179,10 @@ replaceable state (see [retention](#retention)).
 Setup never asks for an account. Installing Looptender and running `init`
 complete fully with no account and no question about one. At the end of
 setup, after the loop is created, one optional line offers it: "See your loops
-from any device: sign in with GitHub", with Skip as the default. The same offer
+from any device: sign in with GitHub", with Skip as the default. Superseded
+for the prototype by the owner on 2026-12-13: there is no offer at install or
+`init`, and a device connects only when a person runs `looptender cloud
+connect`. The same offer
 is in Studio settings. Skipping is remembered and the offer is never shown
 again unprompted; the setting stays where the person can find it. Accepting
 leads into the person step below, presence check included, and is refused
@@ -193,19 +200,46 @@ withdrawing never prompts.
 1. In local Studio (a person's session), Settings, **Online Studio: Connect**;
    or `looptender cloud connect` in a terminal. Refused from an agent, a BB
    thread or a supervised session (the existing markers, a cooperative check).
-2. The core starts an OAuth device flow with the hosted service and shows a
-   code and a link. The person opens the link, signs in with GitHub, checks the
-   code and names the device.
-3. Back on the machine, the core shows what will be sent (the exact payload,
-   [section 3](#3-what-leaves-the-machine)) and asks for the presence check.
-   Only after it passes does the core store the device token and turn sending
-   on.
-4. The service records the device under the account with its name, the time
-   and whether the confirmation was guarded. Where the platform has no
-   presence helper (Linux and Windows today), connecting is refused in the
-   prototype, as grants are; the unguarded-enrollment rule in
-   [devices](../devices.md#enrollment-and-revocation) is the candidate for
+2. The person names the GitHub account they will approve with. The core
+   starts an OAuth device flow with the hosted service and shows a code, a
+   match code and a link. The person opens the link, signs in with GitHub and
+   enters the code; a separate review page shows the match code, the device's
+   name, platform and age, and whether it asked from the same network, and
+   approves only on a second confirmation.
+3. Back on the machine, the core checks that the approving account is the one
+   the person named, and otherwise disconnects. It then shows what will be
+   sent (the exact payload, [section 3](#3-what-leaves-the-machine)) and the
+   account, and asks for the presence check. Only after it passes does the
+   core store the device token and turn sending on.
+4. The service records the device under the account with its name and the
+   time. Recording whether the confirmation was guarded is not built. Where
+   the platform has no presence helper (Linux and Windows today), connecting
+   is refused in the prototype, as grants are; the unguarded-enrollment rule
+   in [devices](../devices.md#enrollment-and-revocation) is the candidate for
    later.
+
+What each check is:
+
+- **Real:** the presence check (Touch ID or the password) on connect, on
+  turning sending on and on sending more; approval in a browser signed in to
+  the allow-listed GitHub account; the match code and the approving account,
+  checked before anything is stored; the service's field list, which bounds
+  what it stores whatever a device sends.
+- **Cooperative:** refusing connect, turning sending on, sending more and
+  pushing when `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or
+  `KEEPGOING_SUPERVISED_LOOP` is set. An agent can unset them.
+- **Not a guard against a process running as the person.** Such a process
+  can read the device's secrets (on macOS a keychain item the same user can
+  normally read again without a prompt) and sign pushes itself. The device's
+  settings file is sealed with a key derived from those secrets, and no
+  command seals a file whose seal does not verify, apart from connecting and
+  turning sending on after the presence check; a file changed any other way
+  counts as off with the least masking. That catches an edit made without
+  computing a new seal, not a process that computes it. What still bounds
+  such a process: the service stores only listed fields, a device token
+  cannot delete the account or another device, and a new device needs the
+  browser approval. A keychain item that needs presence to read is the real
+  fix and is not built.
 
 The device token is scoped to one device: it can write that device's state
 and read nothing. It cannot read other devices, change the account or send
@@ -215,14 +249,17 @@ anything to any device.
 
 - **Disconnect a device** (local, never prompts): the core revokes its token at
   the service, deletes its state there and deletes the token locally. If the
-  service cannot be reached, the token is deleted locally anyway and the
-  service expires it.
+  service cannot be reached, the token is deleted locally anyway; at the
+  service it stays valid until the device is revoked in the online Studio,
+  and the client says so.
 - **Revoke a device from the online Studio**: the device's next push is
-  refused, it turns sending off locally and says so in local Studio.
+  refused, it turns sending off locally and says so (in the prototype, in
+  `looptender cloud status`).
 - **Sign out of the online Studio**: ends the browser session only.
-- **Delete my account**: in the online Studio, with a fresh GitHub sign-in, or
-  `looptender cloud delete-account` from a connected device. Deletes the
-  account, its devices and all state at once; every device's next push is
+- **Delete my account**: in the online Studio only, with a fresh GitHub
+  sign-in; a device cannot delete the account, and `looptender cloud
+  disconnect` prints where to do it. Deletes the account, its devices and all
+  state at once; every device's next push is
   refused and turns sending off. Local use is unaffected.
 
 ### Organisations (Team, after 1.0)
@@ -263,9 +300,9 @@ repository, and changes only by a reviewed change to that schema.
 | Loop | `state` (enum), `needsYou` (bool), `supervisor` (enum) | |
 | Loop | hold `kind`, `waiting`, `by` (codes), `since` | Codes only; the online Studio words them. No reason text |
 | Loop | `checkedAt` | |
-| Loop | `provider` (enum), `model` (public model ID) | |
+| Loop | `provider` (enum), `model` (public model ID) | `model` only with names on |
 | Loop | `sends.used`, `sends.max` | Absent when absent locally |
-| Lane | `number`, `state` (enum), `outcome` (enum), `startedAt`, `settledAt`, `harness` (enum) | |
+| Lane | `number`, `state` (enum), `outcome` (enum), `startedAt`, `settledAt`, `harness` (enum) | The schema allows all of these; the prototype sends `number` and `state`, because the snapshot it reads has no others |
 | Lane | `title` | Only with names on; masked as "Lane 2" otherwise |
 
 ### Never sent
@@ -287,19 +324,31 @@ repository, and changes only by a reviewed change to that schema.
   in any Team view.
 
 The hosted platform sees the connecting IP address of every request, as any
-web service does; the application does not store it, and the platform's own
-request logs are covered in the privacy policy with their retention
-([section 7](#7-operating-it)).
+web service does. The application never stores the address itself. It stores
+a keyed hash (a 128-bit HMAC under a secret of the service's own, not shared
+with any other credential) of the address's network: the IPv4 address, or the
+IPv6 `/64`. The hash is kept on each device code, to tell the approval page
+whether the browser is on the same network, and in the names of per-network
+rate-limit buckets. Device codes are deleted by the first daily retention run
+after their 10 minutes end and buckets by the first daily run once their
+window began more than a day earlier, so the hash is kept for at most about
+two days. Whoever holds the secret can recover an IPv4 address from its hash
+by trying every address. The country code the platform supplies is kept on
+device codes for as long. The platform's own request logs are covered in the
+privacy policy with their retention ([section 7](#7-operating-it)).
 
 ### Masking
 
 Three levels, chosen per device, shown in the preview, changeable any time:
 
 1. **Counts only.** Envelope, device and summary groups; no loop rows.
-2. **Masked (recommended default).** Loop and lane rows with ordinal names.
+2. **Masked (recommended default).** Loop and lane rows with ordinal names,
+   without the model ID.
 3. **Names.** Loop display names, lane titles and the device name as written.
    The display name is already the one every surface shows; it can contain a
-   project or client name, which is why it is opt-in.
+   project or client name, which is why it is opt-in. The online Studio shows
+   the device name stored when the device was approved; turning names on
+   later does not rename it.
 
 Alternative: names on by default. Easier to read, but a client name in a loop
 title would leave the machine before the person looked.
@@ -309,10 +358,15 @@ title would leave the machine before the person looked.
 - `looptender cloud preview` prints the exact JSON the next push would send.
 - Local Studio, Settings, Online Studio: on or off, the masking level, the last
   push time and result, and **Show last payload**, the exact bytes sent, kept
-  locally in a `0600` file and replaced on each push.
-- Turning sending off is one click, never prompts, and stops the next push.
-- Pushes go out on change, at most once per 5 minutes per device, plus one
-  heartbeat an hour; a payload over 32 KiB is refused locally and not sent.
+  locally in a `0600` file and replaced on each push. Not built in the
+  prototype, which has the commands instead: `looptender cloud status`,
+  `last-payload`, `on`, `off` and `masking`.
+- Turning sending off never prompts and stops the next push
+  (`looptender cloud off`).
+- Nothing pushes on its own: a person runs `looptender cloud push` (once, if
+  due) or `looptender cloud run` (checks every minute until stopped); no
+  service, daemon or check starts either. They send on change, at most once
+  per 5 minutes per device, plus one heartbeat an hour; a payload over 32 KiB is refused locally and not sent.
   The cadence is set by the free-tier budget below.
 - The service never sends anything to a device. The device makes outbound
   HTTPS requests and reads only the acknowledgement, a revocation flag and a
@@ -359,7 +413,8 @@ title would leave the machine before the person looked.
 its last-seen time, and per device the summary, the loops with state, hold
 kind and age, and the lanes. It has no buttons that act on a loop. A loop that
 needs the person shows "Needs you on Device 1" and, where the person has
-paired a phone over their tailnet, a link to that Studio.
+paired a phone over their tailnet, a link to that Studio (the link is not
+built in the prototype).
 
 **Controls from the online Studio stay a separate owner decision.** What it
 would take, in order:
@@ -580,18 +635,19 @@ using another member's subscription ([organisations](#organisations-team-after-1
 
 | Public `looptender/looptender` (Sustainable Use License) | Private `looptender/looptender-cloud` |
 | --- | --- |
-| The sending client: `looptender cloud` commands, the payload builder, masking, the device token store, local Studio's Online Studio settings | The hosted service: API, database schema and migrations, the online Studio pages, abuse limits, deletion jobs, operations runbooks |
-| The protocol: `docs/cloud-protocol.md` and the JSON schema of every request and response, including the field list | Deployment configuration for the hosting providers |
+| The sending client: `looptender cloud` commands, the payload builder, masking, the device token store, local Studio's Online Studio settings (not built yet) | The hosted service: API, database schema and migrations, the online Studio pages, abuse limits, deletion jobs, operations runbooks |
+| The protocol: `docs/cloud-protocol.md`, which describes every request and response, and the JSON schema of the push body, which is the field list | Deployment configuration for the hosting providers |
 | The memory sync record format and its sealing | Nothing that runs on a person's machine |
-| Conformance fixtures any server implementation can be tested against | |
+| Conformance fixtures any server implementation can be tested against (in the prototype the Go-built payloads and signatures live in the private repository's tests; the public one has the fully populated fictional snapshot) | |
 
 Rules for the split:
 
 - Anything that runs on a person's machine stays in the public repository and
   is reproducibly built (the pledge). The private repository holds only what
   runs on our infrastructure.
-- The private repository imports the protocol types from the public one, never
-  the other way round. The public client has no knowledge of the service
+- The private repository takes the protocol from the public one, never the
+  other way round: the prototype keeps a copy of the push schema with the
+  public commit and a digest it checks. The public client has no knowledge of the service
   beyond the protocol and a configurable base URL, so a person could point it
   at their own implementation.
 - `looptender-cloud` is **closed source**, as a prototype and at launch
@@ -713,9 +769,11 @@ Vercel Hobby, the alternative, from vercel.com/docs/plans/hobby (updated
 **What happens at a limit.** Nothing bills: neither provider has a payment
 method, and both stop rather than charge. When the database suspends, the API
 answers `503` with a retry-after; the client keeps its last payload, backs
-off to the next day and says "online Studio paused by its host until …" in
-local Studio. Over the Workers daily request limit, requests get Error 1027 until
-midnight UTC and the client backs off the same way. On the Vercel alternative
+off to the next midnight UTC and says "online Studio paused by its host
+until …" (in the prototype, in `looptender cloud status`). Over the Workers
+daily request limit, requests get Error 1027 until midnight UTC; that page is
+not JSON, so the client counts it as a failed push and tries again every 5
+minutes. On the Vercel alternative
 a paused Hobby team does not resume by itself and needs a person, which goes
 in the runbook. Local Looptender is unaffected in every case.
 
@@ -805,14 +863,14 @@ holds or limits what a compromised service could do with it.
 
 | Threat | Controls | What remains |
 | --- | --- | --- |
-| **Account takeover** (a person's GitHub account, or our sign-in flow) | GitHub OAuth with `state` and PKCE, an exact redirect URI, no scopes beyond the public profile; session cookies `__Host-`, `HttpOnly`, `Secure`, `SameSite=Strict`, 12 hours absolute and 30 minutes idle; a fresh GitHub sign-in to delete the account; the prototype's allow-list of logins; local Studio lists every enrolled device so a device the person did not add is visible | Whoever holds the GitHub account sees that account's masked state and can revoke devices or delete the account. They cannot act on any device, enroll one (enrollment needs the presence check on the device itself) or read memory content. |
-| **A stolen device token** | The token is 256 random bits in the OS keychain; the service stores only its hash. Each push is also signed by a per-device Ed25519 key created at connect and kept non-exportable where the keychain allows, so a copied token alone cannot push. The token can write only its own device's snapshot and read nothing. Revocation from the online Studio or locally; last push time and build shown per device | Malware running as the person on that device can do whatever the device can: push false state for that device. It gains nothing on other devices or accounts. |
+| **Account takeover** (a person's GitHub account, or our sign-in flow) | GitHub OAuth with `state` and PKCE, an exact redirect URI, no scopes beyond the public profile; session cookies `__Host-`, `HttpOnly`, `Secure`, `SameSite=Strict`, 12 hours absolute and 30 minutes idle; a fresh GitHub sign-in to delete the account; the prototype's allow-list of logins; the online Studio lists every enrolled device with its platform and last push (a list in local Studio is planned, not built) | Whoever holds the GitHub account sees that account's masked state and can revoke devices or delete the account. They can also approve a device code, so a script run with that account's approval can enroll as a device and push state into it, up to the device cap; the review page's match code, network and country make an unexpected request visible, but do not stop an approval. They cannot act on any device, change what an existing device sends, or read memory content. |
+| **A stolen device token** | The token is 256 random bits in the OS keychain; the service stores only its hash. Each push is also signed by a per-device Ed25519 key created at connect, so a copied token alone cannot push. In the prototype the key is stored as an exportable seed in the same keychain item (or file) as the token, so copying that item copies both. The token can write only its own device's snapshot and read nothing. Revocation from the online Studio or locally; last push time and build shown per device | Malware running as the person on that device can do whatever the device can: push false state for that device. It gains nothing on other devices or accounts. |
 | **A malicious or compromised service** | It holds only the allow-listed, masked-by-default fields; memory is sealed to devices and unreadable to it; the client refuses everything in [the list below](#what-the-client-refuses-from-the-service) | It can read the state it holds, show false state in the online Studio, serve an altered online Studio page, or stop working. It cannot act on a device, widen what a device sends, or read memory. |
-| **Cross-account reads** | Every query takes the account from the session, never from a request parameter; Postgres row-level security on every table as a second layer (standard Postgres, no provider feature); a test per endpoint that another account's identifiers return the same 404 as a missing one | A bug in both layers at once. |
+| **Cross-account reads** | Every query takes the account from the session, never from a request parameter; Postgres row-level security on every table as a second layer (standard Postgres, no provider feature); a test that revoking another account's device returns the same 404 as a missing one, and a test per table that row-level security holds across accounts | A bug in both layers at once. |
 | **Replay** | Every push carries a per-device sequence number and time, both inside the device signature; the service refuses a sequence not above the last and a time more than 5 minutes off; OAuth `state` and device-flow codes are single use and expire in 10 minutes | A push held back and sent within the 5 minutes, before a newer one, is refused by the sequence check once the newer one lands. |
-| **Enumeration** | Random 128-bit identifiers for accounts, devices and loops; the same response for "not found" and "not yours"; no public profile or listing pages; the sign-in allow-list answers the same way for every login; rate limits on sign-in and on the device flow | Timing differences, kept small by doing the same work on both paths. |
-| **Supply chain of the service** | Few runtime dependencies (a Postgres driver and little else), a committed lockfile, pinned versions, dependency review in CI; deploys only from the default branch through the hosting provider's integration after a reviewed merge; hardware-key 2FA on the GitHub, Cloudflare and Neon accounts; secrets only in the providers' secret stores, rotated by a runbook; no third-party scripts in the online Studio and a strict Content Security Policy | A compromised provider or a compromised maintainer account. Both are limited by the client's refusals: the worst case is the data the service holds, not the devices. |
-| **Abuse of the free tiers** | The prototype's allow-list; per-device push rate and 32 KiB payload cap; per-account device cap; sign-up rate limits; free plans that stop rather than bill, so abuse costs an outage, never money; a notice to the owner when a limit is near | A flood can take the service down until the limit resets. Accepted for the prototype; local Looptender is unaffected. |
+| **Enumeration** | Random identifiers (version 4 UUIDs, 122 random bits) for accounts and devices, and keyed 128-bit references for loops; the same response for "not found" and "not yours"; no public profile or listing pages; the sign-in allow-list answers the same way for every login; rate limits on sign-in and on the device flow | Timing differences, kept small by doing the same work on both paths. |
+| **Supply chain of the service** | Few runtime dependencies (a Postgres driver and little else), a committed lockfile, pinned versions, `npm audit` and registry signature checks in CI (GitHub dependency review needs a paid plan on a private repository); deploys only from the default branch through the hosting provider's integration after a reviewed merge (an owner step, not set up); hardware-key 2FA on the GitHub, Cloudflare and Neon accounts; secrets only in the providers' secret stores, rotated by a runbook; no third-party scripts in the online Studio and a strict Content Security Policy | A compromised provider or a compromised maintainer account. Both are limited by the client's refusals: the worst case is the data the service holds, not the devices. |
+| **Abuse of the free tiers** | The prototype's allow-list; per-device push rate and 32 KiB payload cap; per-account device cap; sign-in and device starts limited per network (IPv4 address, IPv6 `/64`, `/56` and `/48`) with no service-wide ceiling one network can fill, and a sign-in start that stores nothing; free plans that stop rather than bill, so abuse costs an outage, never money; a notice to the owner when a limit is near (not built) | A flood spread over many networks can still use up the Workers daily request limit and take the service down until it resets. Accepted for the prototype; local Looptender is unaffected. |
 
 Also in scope: no payload or token is written to any log; the service's own
 secrets (database connection string, OAuth client secret, session signing key)
@@ -832,13 +890,19 @@ The client is public, so these refusals can be read and tested by anyone.
 - **Revocation only restricts.** The revoked flag turns sending off and deletes
   the local token. Nothing from the service turns anything on.
 - **Nothing configurable from the service.** The base URL, the field list, the
-  masking level and the cadence floor come only from the local `cloud.json`
-  and the public schema, changed only by a person locally. The service cannot
+  masking level come only from the local `cloud.json`, the cadence floor from
+  constants in the client,
+  and the public schema, changed only on the device. A person's commands
+  change them, and an agent or another process running as the person can edit
+  the file; an edit that breaks its seal turns sending off and is treated as
+  the least masking until a person turns sending on again with the presence
+  check. The service cannot
   widen the field list, lower the masking, raise the push rate, enable a
   feature or download code or configuration.
 - **No path to supervision.** The client package has no code path to loops,
   holds, routes, accounts, prompts, Cortex or the control record; it reads the
-  default snapshot and writes only its own status file. A test checks the
+  default snapshot and writes only its own files (`cloud.json`, its status
+  file, the last payload and its secrets). A test checks the
   package's imports.
 - **Tested against a hostile service.** A fixture service that answers with
   every kind of instruction, oversize bodies, redirects and malformed JSON
@@ -908,16 +972,17 @@ Precise enough to start the day it is approved.
 **In:**
 
 1. GitHub sign-in on the online Studio, allow-listed logins only.
-2. One device connected by a person: the end-of-setup offer,
-   `looptender cloud connect` or local
-   Studio, device flow, payload preview, presence check (macOS only, as
-   grants are today).
+2. Devices connected by a person (up to three per account):
+   `looptender cloud connect` (the end-of-setup offer and local Studio are
+   not built; see [first run](#first-run)), device flow, payload preview,
+   presence check (macOS only, as grants are today).
 3. Loop and lane state pushed per the [field list](#sent-prototype), masked by
-   default, on change at most every 5 minutes plus an hourly heartbeat.
+   default, on change at most every 5 minutes plus an hourly heartbeat, when a
+   person runs `looptender cloud push` or `run`.
 4. A read-only online Studio page for the account: devices, last seen,
    summary, loops, lanes.
 5. Delete my data: disconnect a device, revoke it online, delete the account.
-6. `looptender cloud preview` and Show last payload.
+6. `looptender cloud preview` and `looptender cloud last-payload`.
 
 **Client side** in `looptender/looptender`: a new `cloud.json` (own version
 field, `0600`, separate from `state.json`, ignored by older builds) with
@@ -935,12 +1000,12 @@ identifiers and paths, shows none of them in the output); a connect without
 the presence check is refused; an agent or supervised session cannot connect;
 revocation and account deletion stop the next push and turn sending off; the
 service refuses unknown fields, oversize payloads and pushes above the rate;
-at a simulated database suspension the client backs off and local Studio says
-so; the owner signs in on a real phone and sees one real device's masked
+at a simulated database suspension the client backs off and says so (in the
+prototype, in `looptender cloud status`); the owner signs in on a real phone and sees one real device's masked
 loops. Until that last step, live acceptance is recorded as open.
 
-No other prompt is added to install or `init`: the [first-run
-offer](#first-run) is the only one.
+No prompt is added to install or `init`; the [first-run offer](#first-run)
+was superseded by the owner's decision of 2026-12-13.
 
 **Deliberately left out:** memory sync of any kind, Teams and organisations,
 any remote control or answer, billing and plans, account usage readings,
@@ -955,6 +1020,32 @@ public address, even for the owner alone, before that review.
 
 **Production would add:** everything in [production beyond the
 prototype](#production-beyond-the-prototype).
+
+### Where the built prototype differs
+
+The prototype is built in looptender#1124 and looptender-cloud#1, tested
+locally, and not deployed. Where it differs from the sections above:
+
+- **Commands, not local Studio.** Connecting, `on`, `off`, masking, status,
+  preview and the last payload are `looptender cloud` commands. Local Studio
+  has no Online Studio settings yet, and there is no offer at install or
+  `init`.
+- **Nothing pushes on its own.** A person runs `looptender cloud push` or
+  `run`; no service, daemon or check starts them.
+- **Up to three devices per account**, each connected by a person.
+- **Fields.** `model` is sent only at names. Lanes carry `number`, `state`
+  and `title` (an ordinal unless names are on).
+- **A sign-in start stores nothing.** The OAuth state, the PKCE verifier and
+  the intent live in a short-lived signed cookie. Sign-ins are counted at the
+  callback once the cookie checks out, and device starts when they arrive,
+  per IPv4 address and per IPv6 `/64`, `/56` and `/48`, with no service-wide
+  ceiling.
+- **Addresses.** A keyed hash of the address's network is stored for at most
+  about two days ([section 3](#3-what-leaves-the-machine)).
+- **Not built:** recording whether a connection was guarded by presence, a
+  device list in local Studio, the tailnet link, the notice when a free limit
+  is near, the contact address, and a signing key that needs presence to
+  read.
 
 ## 10. Decisions
 
@@ -1005,7 +1096,8 @@ recommended; question 11 is decided as closed; question 6 was settled by the AGE
 
 ## Not verified
 
-- No code was written or run. Push rates, payload sizes and compute estimates
+- The prototype ran only locally, against an in-memory Postgres; nothing ran
+  on Cloudflare or Neon. Push rates, payload sizes and compute estimates
   are arithmetic from the quoted limits, not measurements.
 - Neon's smallest compute size on Free was not found on the pages read; the
   0.25 CU figure is an assumption to confirm.
