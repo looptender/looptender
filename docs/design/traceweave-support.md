@@ -1,7 +1,10 @@
 # Lane records and Traceweave signing (design, needs decision)
 
-Status: proposal. No code. Nothing here is built, and nothing changes until the
-owner answers the questions at the end.
+Status: decided by the owner on 2026-12-13 ("Agtreee with all", to the eight
+questions in §8 with their recommendations and the AGENTS.md sentence in §4),
+and "so this is kinda a test more than anything". No code; nothing here is
+built. The work is a trial: each slice is small, opt-in and claims no more
+than it was checked to do.
 
 The owner, 2026-12-13: "we should have first class traceweave support as well
 (see traceweave) for signing code". Then: "lanes should record this might be a
@@ -154,10 +157,10 @@ person's step; Looptender never asks for one or uses one.
 | --- | --- |
 | "It never edits, commits to, or merges repositories" | Fits. The record lives in Looptender's state directory. Publishing it in a repository is the person's commit, never Looptender's. Building a tree manifest reads Git objects only. |
 | "never reads transcript text to make a decision" | Fits. Every field comes from structured records. The handoff and report are hashed as bytes, not read. |
-| "never extends its own reach … never creates accounts, signs in by itself, copies credentials" | **Tension.** A key Looptender holds is a new credential, even if it is its own and created only by a person. It is not a provider credential and opens no account, but the rule does not yet say a tool key may exist. |
+| "never extends its own reach … never creates accounts, signs in by itself, copies credentials" | **Tension, resolved by the sentence below.** A key Looptender holds is a new credential, even if it is its own and created only by a person. It is not a provider credential and opens no account, but the rule does not yet say a tool key may exist. |
 | Paid service not needed to verify (Traceweave) | Fits, if time evidence stays optional and verification runs offline with a public verifier. |
 
-The sentence AGENTS.md would need (question 3 below):
+The sentence added to AGENTS.md, approved by the owner on 2026-12-13 (question 3):
 
 > Looptender may hold one signing key per device for its own lane records, created only by a person's explicit step that agents, BB threads and supervised sessions are refused; it signs only records of what Looptender itself started and observed, never a commit, tag, release or anything an agent supplies; it never copies, imports or derives that key from another credential, never sends it anywhere, and publishes a record only when a person does.
 
@@ -278,7 +281,23 @@ moves to it when it merges and does not wait for it.
 5. Later, if the ACP answers support it: the record's digest in a namespaced
    `_meta` object.
 
-## 8. Questions for the owner
+## 8. Owner decisions, 2026-12-13
+
+All eight recommendations were accepted ("Agtreee with all"), as a trial ("so
+this is kinda a test more than anything"):
+
+1. Meaning: a lane record attested by Looptender, then a Studio check, then
+   Looptender's own release signing.
+2. Where: on the device first.
+3. The AGENTS.md sentence in §4: approved and added to AGENTS.md.
+4. Key: the macOS login Keychain, one key per device.
+5. Repository address in a published record: hashed unless the person
+   allow-lists the repository.
+6. Format: Traceweave draft-5, marked draft.
+7. Time evidence: no outside timestamp services yet.
+8. Roadmap: the row is added.
+
+## 9. Questions as they were put to the owner
 
 1. **Which meaning.** Recommendation: A, a lane record attested by Looptender
    (with commit provenance inside it), then Studio verification, then signed
