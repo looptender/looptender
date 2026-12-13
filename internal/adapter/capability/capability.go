@@ -46,6 +46,7 @@ type Adapter struct {
 	LaneStopper           bool
 	SessionEvidence       bool
 	ContextReader         bool
+	TurnRecorder          bool
 }
 
 type Behaviour struct {
@@ -60,10 +61,10 @@ var Adapters = []Adapter{
 		Files: []string{"internal/adapter/bb/bb.go", "internal/adapter/bb/children.go", "internal/adapter/bb/assignment.go", "internal/adapter/bb/cursor.go", "internal/adapter/bb/lanes.go", "internal/adapter/bb/wake.go"},
 		Inputs: []string{"ActiveChildIDs", "ActiveChildren", "AwaitingChildren", "AwaitingInput", "Background", "ChildOutcome", "ChildTitles", "ChildrenUnverified", "DirectChildren", "ErrorClass", "ErroredChildren", "Evidence",
 			"ErrorTurn", "ErrorTurnOutput", "Gone", "HealthyChildren", "LimitWindow", "ModelFallback", "Queued", "ResetsAt", "RetryDeclined", "RetryExpired", "RetryKnown", "RetryUnverified", "Retrying", "State", "Title", "Turn", "TurnModel", "TurnUnknown", "Turns"}},
-	{ID: "claude", Title: "Claude Code headless", Registered: true, SessionEvidence: true,
+	{ID: "claude", Title: "Claude Code headless", Registered: true, SessionEvidence: true, TurnRecorder: true,
 		Files:  []string{"internal/adapter/runner/claude.go", "internal/adapter/runner/spec.go"},
 		Inputs: []string{"ErrorClass", "Evidence", "SessionLost", "State"}},
-	{ID: "codex", Title: "Codex headless", Registered: true, SessionEvidence: true,
+	{ID: "codex", Title: "Codex headless", Registered: true, SessionEvidence: true, TurnRecorder: true,
 		Files:  []string{"internal/adapter/runner/codex.go", "internal/adapter/runner/spec.go"},
 		Inputs: []string{"ErrorClass", "Evidence", "ResetsAt", "SessionLost", "State"}},
 	{ID: "cursor", Title: "Grok Build (formerly Cursor) headless or ACP", Registered: true, SessionEvidence: true,
@@ -79,13 +80,48 @@ var Adapters = []Adapter{
 	{ID: "sessionpipe", Title: "Sessionpipe (observed)", Registered: true,
 		Files:  []string{"internal/adapter/sessionpipe/sessionpipe.go"},
 		Inputs: []string{"AwaitingInput", "Background", "ErrorClass", "ErrorTurn", "Evidence", "Gone", "State"}},
-	{ID: "custom", Title: "Agent defined in configuration", Registered: true,
+	{ID: "custom", Title: "Agent defined in configuration", Registered: true, TurnRecorder: true,
 		Files:  []string{"internal/adapter/runner/definition.go", "internal/adapter/runner/spec.go"},
 		Inputs: []string{"DeferredInteraction", "ErrorClass", "Evidence", "ResetsAt", "SessionLost", "State"}},
 }
 
 var ObservationFields = []string{"ActiveChildIDs", "ActiveChildren", "AwaitingChildren", "AwaitingInput", "Background", "ChildOutcome", "ChildTitles", "ChildrenUnverified", "DeferredInteraction", "DirectChildren", "ErrorClass",
 	"ErrorTurn", "ErrorTurnOutput", "ErroredChildren", "Evidence", "Gone", "HealthyChildren", "IdleUsageLimit", "LimitWindow", "ModelFallback", "Queued", "ResetUnknown", "ResetsAt", "RetryDeclined", "RetryExpired", "RetryKnown", "RetryUnverified", "Retrying", "SessionLost", "State", "Title", "Turn", "TurnModel", "TurnUnknown", "Turns"}
+
+type ProviderEvidence struct {
+	ClaudeCode, Codex Evidence
+	Note              string
+}
+
+var BBProviders = []struct{ ID, Title string }{{"claude-code", "Claude Code"}, {"codex", "Codex"}}
+
+var BBByProvider = map[string]ProviderEvidence{
+	"observe":         {Live, Live, "A supervised coordinator has run on a BB Codex thread for several days, as well as on BB Claude Code threads."},
+	"error_classes":   {Live, Fixture, "No Codex limit inside a BB thread has been seen classified by looptender."},
+	"retry_expiry":    {Fixture, Fixture, "The provider of the one live loop is not recorded, so neither provider column claims it."},
+	"child_awareness": {Live, Fixture, "Lanes under a Codex parent, or under a parent on another provider, have not been seen live."},
+	"handoff_source":  {Live, Fixture, "No handoff away from a BB Codex thread has been seen."},
+	"handoff_target":  {Live, Fixture, "No BB Codex thread has been seen taking work over."},
+	"probes":          {Live, Live, "A BB candidate is probed through its provider's CLI; the Claude Code and Codex probes have both run live."},
+	"quota":           {Live, Live, "Readings come from each provider's probe; both have been recorded live."},
+	"run_graph":       {Live, Fixture, "The live check's target was a BB Claude Code thread."},
+	"stop":            {Live, Fixture, "No stop of a BB Codex thread has been seen."},
+	"permissions":     {Live, Live, "Permission prompts have been seen on BB threads on both providers."},
+}
+
+func (p ProviderEvidence) For(id string) Evidence {
+	if id == "codex" {
+		return p.Codex
+	}
+	return p.ClaudeCode
+}
+
+func bbEvidence(row string, c Cell, provider string) Evidence {
+	if p, ok := BBByProvider[row]; ok {
+		return p.For(provider)
+	}
+	return c.Evidence
+}
 
 func t(path, test string) Ref { return Ref{Path: path, Test: test} }
 func d(path string) Ref       { return Ref{Path: path} }
@@ -130,6 +166,10 @@ const (
 	runsLive      = "docs/run-discovery.md#live-check"
 	fakeDecision  = "The decision is the same for every adapter and is tested with a fake adapter, not with this one."
 	contextDoc    = "docs/operations.md#supervision-context-in-sends"
+	idleDoc       = "docs/configuration.md#spacing-idle-wakes-that-changed-nothing"
+	idleDayTest   = "internal/scenario/headless_idle_day_test.go"
+	idleSuperTest = "internal/supervise/idlespacing_test.go"
+	noTurnFact    = "Spaced by the same rule, but the adapter reports no turn fact, so the comparison is incomplete: `hold_after` never holds, and a turn started by another kind of wake is not seen."
 )
 
 var Matrix = []Behaviour{
@@ -203,6 +243,16 @@ var Matrix = []Behaviour{
 			"cursor":  {Yes, Fixture, "As for Claude Code and Codex, with connection/reconnecting records and no provider probe: the wake that ran into the outage is spent, nothing else is, and no hold is raised. Run end to end with a stand-in CLI (`agent`). No live outage has been observed.", []Ref{t(offlineTest, "TestScenarioHeadlessOutage"), t(networkTest, "TestOutageDoesNotSpendRepromptsOrProbes"), d(networkDoc)}},
 			"process": {Yes, Fixture, fakeDecision, []Ref{t(networkTest, "TestOutageDoesNotSpendRepromptsOrProbes"), d(networkDoc)}},
 		})},
+	{ID: "idle_spacing", Title: "Idle wake spacing", What: "With `progress.idle_spacing`, space idle wakes after which nothing looptender watches changed, from structured facts only, and with `hold_after` hold in place of a wake only when the comparison is complete. A changed fact (a hold released, a goal revision, a lane result, Git progress, a resume, another turn) wakes at the next check; an error, a limit, stop and pause follow their own rules first.",
+		Cells: map[string]Cell{
+			"bb":          {Yes, Fixture, "The turn fact is BB's count of turn requests and starts: the wake's own turn is expected, and any other turn, such as a person's message, starts the count over. The wake goes to the same thread. With `prompt_goal_on_change` the goal is one line; the wake policy and task are sent in full.", []Ref{t("cmd/looptender/idle_spacing_test.go", "TestIdleSpacingSpacesUnchangedIdleWakes"), t("cmd/looptender/idle_spacing_test.go", "TestIdleSpacingHoldAfterHoldsAndResumeWakes"), d(idleDoc)}},
+			"claude":      {Yes, Fixture, "The turn fact is the runner's record of its last turn. A turn that finished with exit code 0 leaves the session idle; the turn the wake started is expected, and any other turn starts the count over, so `hold_after` can hold. Each wake resumes the exact saved session. With `prompt_goal_on_change` the goal is one line; the wake policy and task are sent in full. Run with a stand-in CLI over a simulated idle day at the default 5-minute check interval.", []Ref{t(idleDayTest, "TestScenarioHeadlessIdleDay"), t(idleDayTest, "TestScenarioHeadlessIdleSpacingMustWake"), t(idleSuperTest, "TestIdleSpacingInputFactsFromTheRunnersLastTurn"), d(idleDoc)}},
+			"codex":       {Yes, Fixture, "As for Claude Code.", []Ref{t(idleDayTest, "TestScenarioHeadlessIdleDay"), t(idleDayTest, "TestScenarioHeadlessIdleSpacingMustWake"), d(idleDoc)}},
+			"custom":      {Yes, Fixture, "The same runner record as Claude Code and Codex. A wake resumes the saved session only when the definition declares exact resume; otherwise each wake starts a new conversation.", []Ref{t(idleSuperTest, "TestIdleSpacingInputFactsFromTheRunnersLastTurn"), d(idleDoc)}},
+			"cursor":      {Partial, Fixture, noTurnFact + " Each wake resumes the saved session.", []Ref{t("internal/decide/idle_spacing_test.go", "TestHeadlessIdleSpacingKeepsTheMustWakeCases"), t(idleSuperTest, "TestIdleSpacingFactsWithoutATurnFactAreIncomplete"), d(idleDoc)}},
+			"antigravity": {Partial, Fixture, noTurnFact + " Each wake resumes the saved ACP session.", []Ref{t("internal/decide/idle_spacing_test.go", "TestHeadlessIdleSpacingKeepsTheMustWakeCases"), t(idleSuperTest, "TestIdleSpacingFactsWithoutATurnFactAreIncomplete"), d(idleDoc)}},
+			"process":     {Partial, Fixture, noTurnFact + " The resume command owns the session.", []Ref{t("internal/decide/idle_spacing_test.go", "TestHeadlessIdleSpacingKeepsTheMustWakeCases"), t(idleSuperTest, "TestIdleSpacingFactsWithoutATurnFactAreIncomplete"), d(idleDoc)}},
+		}},
 	{ID: "child_awareness", Title: "Child-work awareness", What: "Normally hold a parent that is not in error while conversations it started are still working, and say which. A parent in error is recovered regardless.",
 		Cells: merge(map[string]Cell{
 			"bb": {Yes, Live, "Direct child threads are listed and verified on each check.", []Ref{d(waitingLive), t("internal/adapter/bb/children_test.go", "TestObserveActiveChildSuppressesParentUntilFinished")}},
@@ -385,12 +435,21 @@ var (
 		"context":          {Missing, None, "sessionpipe reports no context window size.", nil},
 		"turn_usage":       {Missing, None, "sessionpipe reports no per-turn token counts at tier 0.", nil},
 		"stop":             {NA, None, "looptender never stops an observed session. A stop request ends checking; the session is not signalled.", []Ref{t(spDecide, "TestObservedTargetIsNeverWoken"), t(spTest, "TestSendAndStopAreUnsupported")}},
+		"idle_spacing":     {Partial, Fixture, "Only with `sessionpipe.send: wake_only`: idle wakes are spaced by the same rule and never held, because `hold_after` is set aside for an observed session.", []Ref{t("internal/decide/idle_spacing_test.go", "TestObservedWakeIsSpacedButNeverHeld"), d(idleDoc)}},
 		"permissions":      {Yes, Fixture, "attention.needed of kind permission, question or elicitation reads as waiting on a person until attention.cleared or the session's next turn event. Nothing is answered.", []Ref{t(spTest, "TestObserveWaitingOnPerson")}},
 	}
 )
 
+var Overwritten []string
+
 func init() {
 	for i := range Matrix {
+		_, custom := customCells[Matrix[i].ID]
+		for id, replaced := range map[string]bool{"custom": custom, "sessionpipe": true} {
+			if _, set := Matrix[i].Cells[id]; set && replaced {
+				Overwritten = append(Overwritten, Matrix[i].ID+"/"+id)
+			}
+		}
 		if c, ok := customCells[Matrix[i].ID]; ok {
 			Matrix[i].Cells["custom"] = c
 		}
@@ -406,22 +465,43 @@ func Render() string {
 	var b strings.Builder
 	b.WriteString("| Behaviour |")
 	for _, a := range Adapters {
+		if a.ID == "bb" {
+			for _, p := range BBProviders {
+				fmt.Fprintf(&b, " %s · %s |", a.Title, p.Title)
+			}
+			continue
+		}
 		fmt.Fprintf(&b, " %s |", a.Title)
 	}
 	b.WriteString("\n| --- |")
-	for range Adapters {
+	for _, a := range Adapters {
+		if a.ID == "bb" {
+			for range BBProviders {
+				b.WriteString(" --- |")
+			}
+			continue
+		}
 		b.WriteString(" --- |")
 	}
 	b.WriteString("\n")
+	cell := func(c Cell, e Evidence) {
+		if c.Status == NA {
+			b.WriteString(" n/a |")
+		} else {
+			fmt.Fprintf(&b, " %s · %s |", c.Status, e)
+		}
+	}
 	for _, row := range Matrix {
 		fmt.Fprintf(&b, "| [%s](#%s) |", row.Title, anchor(row.Title))
 		for _, a := range Adapters {
 			c := row.Cells[a.ID]
-			if c.Status == NA {
-				b.WriteString(" n/a |")
-			} else {
-				fmt.Fprintf(&b, " %s · %s |", c.Status, c.Evidence)
+			if a.ID == "bb" {
+				for _, p := range BBProviders {
+					cell(c, bbEvidence(row.ID, c, p.ID))
+				}
+				continue
 			}
+			cell(c, c.Evidence)
 		}
 		b.WriteString("\n")
 	}
@@ -434,6 +514,9 @@ func Render() string {
 				fmt.Fprintf(&b, ", evidence %s", c.Evidence)
 			}
 			fmt.Fprintf(&b, ". %s", c.Note)
+			if p, ok := BBByProvider[row.ID]; ok && a.ID == "bb" {
+				fmt.Fprintf(&b, " By provider: on Claude Code %s, on Codex %s. %s", p.ClaudeCode, p.Codex, p.Note)
+			}
 			for _, r := range c.Refs {
 				name := r.Path[strings.LastIndex(r.Path, "/")+1:]
 				link := "../" + r.Path

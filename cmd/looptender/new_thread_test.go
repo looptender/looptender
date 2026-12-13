@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -272,5 +274,55 @@ func TestEndToEndRefusedSpawnFallsThroughAndRetargetNeverCreates(t *testing.T) {
 	st, _ := state.Load(filepath.Join(f.dir, "state"))
 	if len(st.NewThreads) != 0 || st.NewThreadsCreated != 0 || st.NewThreadIntent != nil {
 		t.Fatalf("%+v", st)
+	}
+}
+
+func TestEndToEndPersonMoveStartsTheThreadInTheSourceEnvironmentUncounted(t *testing.T) {
+	f := newThreadFixture(t)
+	write(t, filepath.Join(f.bbDir, "thr_primary.show"), `{"thread":{"id":"thr_primary","status":"idle","projectId":"proj_example","environmentId":"env_example"}}`, 0o600)
+	write(t, filepath.Join(f.bbDir, "thr_primary.log"), `[]`, 0o600)
+	stateDir := filepath.Join(f.dir, "state")
+	if err := control.IssueMove(stateDir, control.MoveRequest{ID: "move-example", Route: "claude-other-account", From: state.Primary, RequestedAt: time.Now().UTC()}, decide.PersonMoveTTL); err != nil {
+		t.Fatal(err)
+	}
+	v := f.tick()
+	handoff, _ := v["handoff"].(map[string]any)
+	if v["action"] != "handoff" || handoff["newThread"] != "thr_spawned_1" || handoff["continues"] != "thr_primary" {
+		t.Fatalf("person move: %v", v)
+	}
+	if !strings.Contains(f.read("calls"), "thread spawn --project proj_example --environment env_example ") {
+		t.Fatalf("the new thread was not started in the source thread's environment:\n%s", f.read("calls"))
+	}
+	if !strings.Contains(f.read("spawn.prompt"), "Continue from @thread:thr_primary.") {
+		t.Fatal("the first message does not continue the source thread")
+	}
+	st, _ := state.Load(stateDir)
+	if st.NewThreadsCreated != 0 || st.LastNewThreadAt.IsZero() {
+		t.Fatalf("a person's move was counted against max_new_threads or not spaced: %+v", st)
+	}
+	code, out, errs := f.run("status")
+	if code != exitOK || !strings.Contains(out, "new threads: keepgoing has used 0 of at most 3 BB thread creation(s) for handoffs; 1 of at most 3 started by a person's move, counted apart from that limit and renewed only by a person in Studio") {
+		t.Fatalf("status: %d %s %s", code, out, errs)
+	}
+	code, out, _ = f.run("status", "--json")
+	if code != exitOK || !strings.Contains(out, `"byPersonMove": 1`) {
+		t.Fatalf("status json: %s", out)
+	}
+}
+
+func TestEndToEndAMoveRequestStudioDidNotIssueStartsNothing(t *testing.T) {
+	f := newThreadFixture(t)
+	write(t, filepath.Join(f.bbDir, "thr_primary.show"), `{"thread":{"id":"thr_primary","status":"idle","projectId":"proj_example","environmentId":"env_example"}}`, 0o600)
+	write(t, filepath.Join(f.bbDir, "thr_primary.log"), `[]`, 0o600)
+	stateDir := filepath.Join(f.dir, "state")
+	if err := control.SaveMove(stateDir, control.MoveRequest{ID: "move-forged", Route: "claude-other-account", From: state.Primary, RequestedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	v := f.tick()
+	if v["action"] == "handoff" || strings.Contains(f.read("calls"), "thread spawn") {
+		t.Fatalf("a request Studio did not issue started a thread: %v\n%s", v, f.read("calls"))
+	}
+	if o, err := control.LoadMoveOutcome(stateDir, time.Now()); err != nil || o == nil || o.Outcome != "refused" || o.Reason != "not_issued" {
+		t.Fatalf("outcome = %+v, %v", o, err)
 	}
 }

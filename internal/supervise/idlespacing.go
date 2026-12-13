@@ -53,17 +53,37 @@ func (t *tick) idleFactsVerified(obs decide.Observation, ctl control.File) (now,
 	if n := t.loop.Progress.IdleSpacingHoldAfter(); n > 0 {
 		parts = append(parts, "hold_after="+strconv.Itoa(n))
 	}
-	digest := func(turns string) string {
-		sum := sha256.Sum256([]byte(strings.Join(append(parts, "turns="+turns), "\n")))
-		return hex.EncodeToString(sum[:12])
+	var last string
+	recorded := false
+	if obs.Turns == nil && t.idleTurns != nil {
+		last, recorded = t.idleTurns.LastTurn()
 	}
-	c := obs.Turns
-	if c == nil {
-		return digest("unknown"), digest("unknown"), false
+	turns := decide.IdleTurnFact(obs.Turns, last, recorded)
+	t.idleFactParts, t.idleReadAfterWake = parts, turns.ReadAfterWake
+	return idleDigest(parts, turns.Now), idleDigest(parts, turns.AfterWake), turns.Known && goal != "unavailable" && len(t.loop.Progress.Repositories) > 0
+}
+
+func idleDigest(parts []string, turns string) string {
+	sum := sha256.Sum256([]byte(strings.Join(append(append([]string(nil), parts...), "turns="+turns), "\n")))
+	return hex.EncodeToString(sum[:12])
+}
+
+func (t *tick) idleFactsAfterStartedTurn() {
+	if !t.idleReadAfterWake {
+		return
 	}
-	r, s := c.Requests-c.CompletedNotices, c.Starts-c.CompletedNotices
-	count := func(r, s int64) string { return strconv.FormatInt(r, 10) + "/" + strconv.FormatInt(s, 10) }
-	return digest(count(r, s)), digest(count(r+1, s+1)), goal != "unavailable" && len(t.loop.Progress.Repositories) > 0
+	var id string
+	read := false
+	if t.idleTurns != nil {
+		id, read = t.idleTurns.LastTurn()
+	}
+	after := idleDigest(t.idleFactParts, decide.IdleTurnAfterWake(id, read))
+	if t.idleFactsAfterWake != "" {
+		t.idleFactsAfterWake = after
+	}
+	if t.idleRepeat != nil {
+		t.idleRepeatAfterWake = after
+	}
 }
 
 func (t *tick) idleSpacingInput(obs decide.Observation, ctl control.File) decide.IdleSpacing {
@@ -134,6 +154,7 @@ func (t *tick) recordIdleRepeat(childNotice bool) {
 }
 
 func (t *tick) recordIdleWake(in decide.Input, childNotice bool) {
+	t.idleFactsAfterStartedTurn()
 	t.recordIdleRepeat(childNotice)
 	if t.idleFactsAfterWake == "" {
 		return
