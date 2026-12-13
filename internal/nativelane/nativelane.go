@@ -54,6 +54,14 @@ var laneID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 
 func ValidID(id string) bool { return laneID.MatchString(id) }
 
+func ReservedID(id string) bool { return id == RequestsDirName || id == RefusedDirName }
+
+func (f File) HasReservedLane() bool {
+	_, a := f.Find(RequestsDirName)
+	_, b := f.Find(RefusedDirName)
+	return a || b
+}
+
 type Lane struct {
 	ID             string     `json:"id"`
 	Loop           string     `json:"loop"`

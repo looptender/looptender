@@ -1,0 +1,1 @@
+- Studio's Memory view lists imported proposals waiting for review and lets a person accept, reject or accept the rest of them, or ask one of the project's loops for a context import, each through a review dialog. The core serves `GET api/v2/memory/imports` and `POST api/v2/memory-imports/prepare|confirm`, person-only and local. [Docs](docs/cortex-import.md#in-studio).

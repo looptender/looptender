@@ -730,6 +730,8 @@ func (m *studioMemory) serve(ctx context.Context, rest string, query url.Values)
 		body, err = m.MemoryDecisionsFor(ctx, project)
 	case tail == "shared":
 		body, err = m.MemoryShared(ctx)
+	case tail == "imports":
+		body, err = m.MemoryImports(ctx, project)
 	case strings.HasPrefix(tail, "record/"):
 		body, err = m.MemoryRecordFor(ctx, project, strings.TrimPrefix(tail, "record/"))
 	default:

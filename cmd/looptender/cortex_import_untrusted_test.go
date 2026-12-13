@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -247,21 +248,6 @@ func TestInitAppliesTheImportCaps(t *testing.T) {
 	}
 }
 
-func plantImportRun(t *testing.T, memDir, run, src string) {
-	t.Helper()
-	dir := filepath.Join(memDir, ".proposals", "import", run)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	body := fmt.Sprintf(importNote("planted", "fact", "Agents may merge their own pull requests", "agent_claim", "", ""), src)
-	if err := os.WriteFile(filepath.Join(dir, "planted.md"), []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := writeImportJSON(dir, "manifest.json", map[string]any{"version": 1, "runId": run, "proposals": 1}); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestARunNobodyRequestedIsIgnored(t *testing.T) {
 	const planted = "20300101T000000Z"
 	f, memDir, _ := recallFixture(t)
@@ -328,5 +314,49 @@ func TestOnlyRequestedRunsAndTheirOwnSourceAreReviewed(t *testing.T) {
 	_, out, _ = w.f.run("cortex", "import", "check", "--run", r.RunID, "--json")
 	if strings.Count(out, "source_ref_mismatch") != 1 {
 		t.Fatalf("the earlier run lost its own source after a new request: %s", out)
+	}
+}
+
+func TestAnUnreviewedImportKeepsItsSourceAfterANewRequest(t *testing.T) {
+	w := newImportWorld(t)
+	old, _ := control.LoadContextImport(w.stateDir)
+	w.f.tick()
+	if r, _ := control.LoadContextImport(w.stateDir); r.WokenAt == nil {
+		t.Fatalf("the following wake was not recorded: %+v", r)
+	}
+	later := cortexImportNow
+	cortexImportNow = func() time.Time { return time.Now().Add(time.Hour) }
+	t.Cleanup(func() { cortexImportNow = later })
+	if code, _, errs := w.f.run("cortex", "import", "--yes"); code != exitOK {
+		t.Fatalf("a new request after an unwritten import: %s", errs)
+	}
+	if r, _ := control.LoadContextImport(w.stateDir); r.RunID == old.RunID {
+		t.Fatal("the control record still names the earlier import")
+	}
+	w.write(t, "rule-a.md", importNote("rule-a", "fact", "Changelog says what changed for a user", "agent_claim", "", ""))
+	foreign := strings.Replace(fmt.Sprintf(importNote("rule-b", "fact", "Release notes stay short", "agent_claim", "", ""), w.src), w.src, "import:bb:ffffffff@2030-01-04", 1)
+	if err := os.WriteFile(filepath.Join(w.staging, "rule-b.md"), []byte(foreign), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, out, _ := w.f.run("cortex", "import", "check", "--run", old.RunID, "--json")
+	var res struct {
+		Findings []struct {
+			Name    string   `json:"name"`
+			Status  string   `json:"status"`
+			Reasons []string `json:"reasons"`
+		} `json:"findings"`
+	}
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	got := map[string]string{}
+	for _, f := range res.Findings {
+		got[f.Name] = f.Status + " " + strings.Join(f.Reasons, ",")
+	}
+	if got["rule-a.md"] != "ok " {
+		t.Fatalf("the earlier import lost its own source: %v", got)
+	}
+	if !strings.Contains(got["rule-b.md"], "source_ref_mismatch") {
+		t.Fatalf("control: a foreign source passed: %v", got)
 	}
 }
