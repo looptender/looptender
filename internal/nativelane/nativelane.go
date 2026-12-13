@@ -223,6 +223,9 @@ func Enable(stateDir string, maxActive, maxPerDay int, provider string) error {
 	}
 	return update(stateDir, func(f *File) (bool, error) {
 		f.Enabled, f.MaxActive, f.MaxPerDay, f.LaneProvider = true, maxActive, maxPerDay, provider
+		if provider == LegacyLaneProvider {
+			f.LaneProvider = ""
+		}
 		return true, nil
 	})
 }

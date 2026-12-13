@@ -114,9 +114,13 @@ func lanesEnableCommand(e env, args []string, enable bool) int {
 		e.errf("lanes enable: %v", err)
 		return exitUsage
 	}
-	laneProvider, chosen := cfg.Loop.Agent.Provider, false
+	primaryProvider := nativelane.RouteProvider(cfg.Loop.Agent)
+	if cfg.Loop.Agent.Adapter == "bb" && cfg.Loop.Agent.Provider == "" {
+		primaryProvider = ""
+	}
+	laneProvider, chosen := primaryProvider, false
 	if *provider != "" {
-		laneProvider, chosen = *provider, *provider != cfg.Loop.Agent.Provider
+		laneProvider, chosen = *provider, *provider != primaryProvider
 	}
 	if laneProvider == "" {
 		e.errf("lanes enable: the primary route names no provider; name the lane provider with --provider claude-code or --provider codex")
@@ -211,7 +215,8 @@ func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen b
 	}
 	if provider == "codex" {
 		fmt.Fprintf(w, "  Sandbox         %s, network as each route's Codex configuration sets it\n", nativelane.CodexLaneSandbox)
-		fmt.Fprintln(w, "  A lane writes   its worktree; its handoff folder")
+		fmt.Fprintln(w, "  A lane writes   its worktree; its handoff folder; temporary folders (/tmp, $TMPDIR);")
+		fmt.Fprintln(w, "                  and any writable folders your own Codex configuration adds")
 	} else {
 		fmt.Fprintln(w, "  Permissions     each route's own Claude Code settings")
 		fmt.Fprintln(w, "  A lane writes   what those settings allow; its handoff goes in its handoff folder")

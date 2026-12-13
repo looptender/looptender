@@ -79,7 +79,7 @@ func TestCodexLanesForACodexCoordinator(t *testing.T) {
 	writeCfg("workspace-write")
 	lanesEnableAnswer = strings.NewReader("n\n")
 	code, out, _ = cli(enable...)
-	for _, want := range []string{"Lanes for loop example-coordinator", "Sandbox         workspace-write", "its worktree; its handoff folder", "Caps            2 running, 4 a day", "Enable lanes for example-coordinator? [y/N]", "nothing written"} {
+	for _, want := range []string{"Lanes for loop example-coordinator", "Sandbox         workspace-write", "its worktree; its handoff folder; temporary folders (/tmp, $TMPDIR);", "writable folders your own Codex configuration adds", "Caps            2 running, 4 a day", "Enable lanes for example-coordinator? [y/N]", "nothing written"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("review lacks %q:\n%s", want, out)
 		}

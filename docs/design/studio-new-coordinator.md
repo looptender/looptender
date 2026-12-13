@@ -198,7 +198,7 @@ template and the review's choices, with nothing inferred from transcripts:
 | Permission mode | `acceptEdits` | `sandbox: workspace-write`, network on |
 | Commands | `--allowedTools` with `git`, `gh`, looptender by bare name **and** absolute path, plus the toolchains ticked in the review | Not needed: the sandbox governs |
 | Writable outside the worktree | `--add-dir` for the Cortex memory directory and the loop's `briefs/` | `writable_roots` for the same |
-| Lane handoff | `Edit(//<state_dir>/native-lanes/*/handoff.json)` and `report.md` rules on the lane route | Codex lanes not built |
+| Lane handoff | `Edit(//<state_dir>/native-lanes/*/out/handoff.json)` and `out/report.md` rules on the lane route (the handoff folder since #1098; lanes spawned earlier used `native-lanes/*/handoff.json`) | The lane's `out/` folder, added with `--add-dir` on its first turn ([native lanes](../native-lanes.md)) |
 | `PATH` | `env.PATH`: the folders of looptender, `git`, `gh` and each ticked toolchain, resolved when the review is prepared and shown in **details** | The same |
 | Idle spacing | `{first: 10m, max: 50m}` (already written by `init`) | The same |
 

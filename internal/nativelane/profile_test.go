@@ -50,6 +50,28 @@ func TestCheckRouteKeepsTheProfileShownAtEnable(t *testing.T) {
 		{"sandbox mode override", codexRoute("workspace-write", "-c", `sandbox_mode="danger-full-access"`), "codex", "sandbox_mode"},
 		{"writable roots override", codexRoute("workspace-write", "--config", `sandbox_workspace_write.writable_roots=["/example"]`), "codex", "writable_roots"},
 		{"approval policy override", codexRoute("workspace-write", "-c", `approval_policy="never"`), "codex", "approval_policy"},
+		{"hook trust bypass", codexRoute("workspace-write", "--dangerously-bypass-hook-trust"), "codex", "cannot carry"},
+		{"profile", codexRoute("workspace-write", "-p", "example"), "codex", "cannot carry"},
+		{"profile joined", codexRoute("workspace-write", "-pexample"), "codex", "cannot carry"},
+		{"profile long", codexRoute("workspace-write", "--profile=example"), "codex", "cannot carry"},
+		{"remote", codexRoute("workspace-write", "--remote", "ws://127.0.0.1:1"), "codex", "cannot carry"},
+		{"remote joined", codexRoute("workspace-write", "--remote=ws://127.0.0.1:1"), "codex", "cannot carry"},
+		{"ignore rules", codexRoute("workspace-write", "--ignore-rules"), "codex", "cannot carry"},
+		{"ignore user config", codexRoute("workspace-write", "--ignore-user-config"), "codex", "cannot carry"},
+		{"managed worktree", codexRoute("workspace-write", "--worktree"), "codex", "cannot carry"},
+		{"feature switch", codexRoute("workspace-write", "--enable", "example"), "codex", "cannot carry"},
+		{"sandbox permissions", codexRoute("workspace-write", "-c", `sandbox_permissions=["disk-full-read-access"]`), "codex", "sandbox_permissions"},
+		{"sandbox permissions joined", codexRoute("workspace-write", `-csandbox_permissions=["disk-full-read-access"]`), "codex", "sandbox_permissions"},
+		{"sandbox permissions long", codexRoute("workspace-write", `--config=sandbox_permissions=["disk-full-read-access"]`), "codex", "sandbox_permissions"},
+		{"network access", codexRoute("workspace-write", "-c", "sandbox_workspace_write.network_access=true"), "codex", "sandbox_workspace_write"},
+		{"quoted key", codexRoute("workspace-write", "-c", `"sandbox_mode"="danger-full-access"`), "codex", "sandbox_mode"},
+		{"profile key", codexRoute("workspace-write", "-c", "profile=example"), "codex", "profile"},
+		{"permission profile", codexRoute("workspace-write", "-c", "default_permissions=example"), "codex", "default_permissions"},
+		{"hooks", codexRoute("workspace-write", "-c", "hooks.Stop=[]"), "codex", "hooks"},
+		{"notify", codexRoute("workspace-write", "-c", `notify=["/example/bin/tool"]`), "codex", "notify"},
+		{"approvals reviewer", codexRoute("workspace-write", "-c", "apps._default.approvals_reviewer=auto"), "codex", "apps"},
+		{"dangling config", codexRoute("workspace-write", "-c"), "codex", "cannot set"},
+		{"claude route with a custom provider label", config.Agent{Adapter: "claude", Provider: "example-provider", Claude: &config.Claude{}}, "claude-code", ""},
 		{"grok build", config.Agent{Adapter: "cursor", Provider: "cursor", Cursor: &config.Cursor{Transport: "acp"}}, "cursor", "not supported yet"},
 		{"antigravity", config.Agent{Adapter: "antigravity", Provider: "antigravity", Antigravity: &config.Antigravity{}}, "antigravity", "not supported yet"},
 		{"bb", config.Agent{Adapter: "bb", Provider: "claude-code", BB: &config.BB{}}, "claude-code", "not supported yet"},
@@ -111,6 +133,12 @@ func TestLaneProviderRecordVersions(t *testing.T) {
 	}
 	if f, _, _ := Load(dir); f.Provider() != LegacyLaneProvider {
 		t.Fatalf("a record with no provider runs %q lanes", f.Provider())
+	}
+	if err := Enable(dir, 1, 1, "claude-code"); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(Dir(dir), fileName)); !strings.Contains(string(b), `"version": 1`) || strings.Contains(string(b), "laneProvider") {
+		t.Fatalf("a Claude Code loop's record was written as %s", b)
 	}
 	if err := Enable(dir, 1, 1, "codex"); err != nil {
 		t.Fatal(err)
@@ -187,6 +215,20 @@ func TestSettleReadsTheHandoffFolderThenTheOldPath(t *testing.T) {
 	os.WriteFile(HandoffPath(dir, "docs"), []byte(strings.Replace(handoff, "%s", "complete", 1)), 0o600)
 	if h := readHandoff(dir, "docs"); !h.Valid || h.Outcome != "complete" || HandoffFor(dir, "docs") != HandoffPath(dir, "docs") {
 		t.Fatalf("handoff folder: %+v", h)
+	}
+	os.Remove(HandoffPath(dir, "docs"))
+	if err := syscallMkfifo(HandoffPath(dir, "docs")); err == nil {
+		done := make(chan Handoff, 1)
+		go func() { done <- readHandoff(dir, "docs") }()
+		select {
+		case h := <-done:
+			if h.Valid {
+				t.Fatal("a FIFO read as a handoff")
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("reading a FIFO handoff blocked")
+		}
+		os.Remove(HandoffPath(dir, "docs"))
 	}
 	os.WriteFile(HandoffPath(dir, "docs"), []byte("{}"), 0o600)
 	if h := readHandoff(dir, "docs"); h.Valid {

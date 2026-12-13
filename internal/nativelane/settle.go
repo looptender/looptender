@@ -4,15 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"io/fs"
-	"os"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/textfile"
 )
 
 type Turn struct {
@@ -102,19 +100,10 @@ func readHandoff(stateDir, id string) Handoff {
 }
 
 func readHandoffAt(p, id string) (Handoff, bool) {
-	fi, err := os.Lstat(p)
-	if errors.Is(err, fs.ErrNotExist) {
+	b, _, err := textfile.ReadRegularNoFollow(p, control.AssignmentInputLimit)
+	if errors.Is(err, textfile.ErrNotExist) {
 		return Handoff{}, false
 	}
-	if err != nil || !fi.Mode().IsRegular() {
-		return Handoff{}, true
-	}
-	f, err := os.Open(p)
-	if err != nil {
-		return Handoff{}, true
-	}
-	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, control.AssignmentInputLimit+1))
 	if err != nil {
 		return Handoff{}, true
 	}
