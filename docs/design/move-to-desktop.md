@@ -371,12 +371,15 @@ From the source (`internal/nativelane`, `docs/studio-api.md`, Work page):
   `error`, `unknown`), outcome or error class, spawn and settle times
   (`lastAt`); on request its brief (digest only), its `report.md`, a bounded
   diff with branch, base, ahead/behind and dirty status, the cached PR
-  delivery summary, and its route, model and account with quota windows; its
-  event stream with pending permission requests and questions; and reviewed
-  actions (approve, deny, reply, queue, interrupt).
-- **Missing.** The lane's provider session id is not recorded anywhere (the
-  lane record has no field for it), so nothing can open a lane in an app or a
-  terminal. Branch names are withheld from the snapshot. `pullRequests` reads
+  delivery summary, and its route, model and account with quota windows.
+- **Missing.** The lane's conversation. Studio has a per-lane event stream
+  and reviewed actions (approve, deny, reply, queue, interrupt), but nothing
+  writes a lane's `events.jsonl`, so the Transcript tab is always empty, no
+  pending request ever appears, and reply, queue and interrupt were never
+  delivered to a lane ([#1114](https://github.com/looptender/looptender/pull/1114)
+  makes them refuse when no transcript is recorded). The lane's provider
+  session id is not recorded anywhere either (the lane record has no field
+  for it), so nothing can open a lane in an app or a terminal. Branch names are withheld from the snapshot. `pullRequests` reads
   `not_looked_up` in the work list until the cached delivery is joined.
 
 ### Opening a lane in the app
@@ -389,8 +392,11 @@ same default folder as the coordinator, each in its own worktree.
   not say whether the app lists sessions it did not start; the coordinator's
   session did not appear in the sidebar until opened. **Unverified for a
   lane.**
-- **Codex app.** `codex://threads/<id>`; lanes on Codex routes are not built
-  yet.
+- **Codex app.** `codex://threads/<id>` for a lane on a Codex route
+  ([#1105](https://github.com/looptender/looptender/pull/1105) runs Codex
+  lanes for a Codex coordinator) in the default Codex home. Whether the app
+  opens a lane's `exec` session by the link is **unverified**; the
+  coordinator's opened (2026-12-12).
 - **Running lane.** Typing into a running lane is the same race as #1103:
   the lane's runner and the person both write one conversation, and a lane
   has no wakes to withhold, only its single turn. Reading a **finished** lane
@@ -401,8 +407,9 @@ same default folder as the coordinator, each in its own worktree.
 
 ### Recommendation
 
-Studio is the place for lanes: it already shows state, report, diff, PR and
-pending questions, and acts on them with reviews. Add the lane's session id to
+Studio is the place for lanes: it already shows state, report, diff and PR.
+Its lane transcript and actions need a writer for `events.jsonl` before they
+show or do anything (#1114). Add the lane's session id to
 the lane record (captured from the runner's structured output) and an
 **Open in app** link per lane, offered for settled lanes, and for running
 lanes only as "read only; typing races the lane". Do not try to put lanes into
