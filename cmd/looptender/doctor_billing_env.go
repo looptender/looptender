@@ -9,6 +9,8 @@ import (
 
 const routingNotice = " Requests from this route's turns go to that endpoint. With no key or token set, the signed-in subscription is still used, and the endpoint sees its requests. Only the name is shown."
 
+const removedNote = " Only the name is shown. A metered or local route takes its key from its own account directory instead (docs/api-routes.md)."
+
 const serviceEnvironmentNote = " A daemon started from this environment has the variable, and a service started by launchd or systemd has it only if its service manager does."
 
 type billingSource struct {
@@ -46,6 +48,7 @@ func doctorBillingEnvironment(r *doctorReport, id string, a config.Agent, lookup
 		return
 	}
 	for _, v := range vars {
+		removed := a.Claude != nil && !v.Routing
 		check := "agent." + id + ".environment." + strings.ToLower(v.Name)
 		if value, set := routeEnv[v.Name]; set {
 			if strings.TrimSpace(value) == "" {
@@ -62,6 +65,8 @@ func doctorBillingEnvironment(r *doctorReport, id string, a config.Agent, lookup
 		inDoctor = inDoctor && strings.TrimSpace(value) != ""
 		if src.daemon != nil {
 			switch {
+			case src.daemon[v.Name] && removed:
+				r.add(check, "ok", "The running supervisor inherited "+v.Name+" when it started. Looptender removes it from the environment of this route's headless "+provider+" turns and checks, so they are not "+v.Effect+removedNote, "")
 			case src.daemon[v.Name] && v.Routing:
 				r.add(check, "ok", "The running supervisor inherited "+v.Name+" when it started, and a headless "+provider+" turn inherits the supervisor's environment."+routingNotice, "")
 			case src.daemon[v.Name]:
@@ -76,6 +81,10 @@ func doctorBillingEnvironment(r *doctorReport, id string, a config.Agent, lookup
 		}
 		if v.Routing {
 			r.add(check, "ok", v.Name+" is set in the environment doctor runs in, and a headless "+provider+" turn inherits the supervisor's environment. "+src.fallback+routingNotice, "")
+			continue
+		}
+		if removed {
+			r.add(check, "ok", v.Name+" is set in the environment doctor runs in. Looptender removes it from the environment of this route's headless "+provider+" turns and checks, so they are not "+v.Effect+removedNote+" "+src.fallback, "")
 			continue
 		}
 		r.add(check, "warning", v.Name+" is set in the environment doctor runs in. A headless "+provider+" turn inherits the supervisor's environment, so turns on this route may be "+v.Effect+" Only the name is shown. "+src.fallback+serviceEnvironmentNote, inheritedFix(v.Name))

@@ -26,17 +26,17 @@ func TestDoctorBillingPrefersTheDaemonsRecordedNames(t *testing.T) {
 		message string
 	}{
 		{"shell key the daemon never saw", nil, map[string]string{"ANTHROPIC_API_KEY": billingStandIn}, recorded(), map[string]string{"agent.fallback-a.environment.anthropic_api_key": "ok"}, "did not inherit"},
-		{"daemon key absent from the shell", nil, nil, recorded("ANTHROPIC_API_KEY"), map[string]string{"agent.fallback-a.environment.anthropic_api_key": "warning"}, "running supervisor inherited ANTHROPIC_API_KEY"},
-		{"set in both the daemon and the shell", nil, map[string]string{"ANTHROPIC_API_KEY": billingStandIn}, recorded("ANTHROPIC_API_KEY"), map[string]string{"agent.fallback-a.environment.anthropic_api_key": "warning"}, "running supervisor inherited ANTHROPIC_API_KEY"},
+		{"daemon key absent from the shell", nil, nil, recorded("ANTHROPIC_API_KEY"), map[string]string{"agent.fallback-a.environment.anthropic_api_key": "ok"}, "running supervisor inherited ANTHROPIC_API_KEY"},
+		{"set in both the daemon and the shell", nil, map[string]string{"ANTHROPIC_API_KEY": billingStandIn}, recorded("ANTHROPIC_API_KEY"), map[string]string{"agent.fallback-a.environment.anthropic_api_key": "ok"}, "running supervisor inherited ANTHROPIC_API_KEY"},
 		{"base url fallback says why", nil, map[string]string{"ANTHROPIC_BASE_URL": "https://gateway.example.com"}, billingSourceFor(daemonStatus{State: "not_recorded"}), map[string]string{"agent.fallback-a.environment.anthropic_base_url": "ok"}, "No running supervisor answered"},
 		{"daemon base url", nil, nil, recorded("ANTHROPIC_BASE_URL"), map[string]string{"agent.fallback-a.environment.anthropic_base_url": "ok"}, "subscription is still used"},
 		{"daemon set empty, shell empty", nil, nil, recorded(), map[string]string{}, ""},
 		{"daemon codex key ignored on a claude route", nil, nil, recorded("CODEX_API_KEY"), map[string]string{}, ""},
 		{"route env wins over the daemon", map[string]string{"ANTHROPIC_API_KEY": billingStandIn}, nil, recorded(), map[string]string{"agent.fallback-a.environment.anthropic_api_key": "warning"}, "route's env sets"},
 		{"route env blanks the daemon's key", map[string]string{"ANTHROPIC_API_KEY": ""}, nil, recorded("ANTHROPIC_API_KEY"), map[string]string{}, ""},
-		{"older daemon falls back and says so", nil, map[string]string{"ANTHROPIC_API_KEY": billingStandIn}, billingSourceFor(daemonStatus{State: "responsive"}), map[string]string{"agent.fallback-a.environment.anthropic_api_key": "warning"}, "build does not report"},
-		{"offline falls back and says so", nil, map[string]string{"ANTHROPIC_API_KEY": billingStandIn}, billingSourceFor(daemonStatus{State: "skipped"}), map[string]string{"agent.fallback-a.environment.anthropic_api_key": "warning"}, "--offline"},
-		{"no daemon falls back and says so", nil, map[string]string{"ANTHROPIC_API_KEY": billingStandIn}, billingSourceFor(daemonStatus{State: "unavailable", billingRecorded: true, inheritedBilling: []string{"ANTHROPIC_API_KEY"}}), map[string]string{"agent.fallback-a.environment.anthropic_api_key": "warning"}, "No running supervisor answered"},
+		{"older daemon falls back and says so", nil, map[string]string{"ANTHROPIC_API_KEY": billingStandIn}, billingSourceFor(daemonStatus{State: "responsive"}), map[string]string{"agent.fallback-a.environment.anthropic_api_key": "ok"}, "build does not report"},
+		{"offline falls back and says so", nil, map[string]string{"ANTHROPIC_API_KEY": billingStandIn}, billingSourceFor(daemonStatus{State: "skipped"}), map[string]string{"agent.fallback-a.environment.anthropic_api_key": "ok"}, "--offline"},
+		{"no daemon falls back and says so", nil, map[string]string{"ANTHROPIC_API_KEY": billingStandIn}, billingSourceFor(daemonStatus{State: "unavailable", billingRecorded: true, inheritedBilling: []string{"ANTHROPIC_API_KEY"}}), map[string]string{"agent.fallback-a.environment.anthropic_api_key": "ok"}, "No running supervisor answered"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := claude
@@ -75,7 +75,7 @@ func TestDoctorReadsTheRunningDaemonsBillingNames(t *testing.T) {
 		wantText   string
 	}{
 		{"set only where doctor runs", false, true, "ok", "did not inherit"},
-		{"set only in the daemon", true, false, "warning", "running supervisor inherited"},
+		{"set only in the daemon", true, false, "ok", "removes it from the environment"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newDoctorFixture(t)

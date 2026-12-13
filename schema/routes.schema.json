@@ -106,6 +106,14 @@
           "pattern": "^[0-9a-f]{32}$",
           "description": "accounts catalog ID (32 lowercase hexadecimal characters, as accounts add prints) of the account a person states this route uses; never derived, and optional"
         },
+        "billing": {
+          "enum": [
+            "subscription",
+            "metered",
+            "local"
+          ],
+          "description": "who pays for this route's turns: subscription (the default), metered or local. metered and local apply only to a headless claude-code route with account_dir; validate compares the declaration with that directory's settings.json"
+        },
         "enter": {
           "enum": [
             "same_conversation",

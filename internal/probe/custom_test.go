@@ -108,11 +108,11 @@ exit $(cat "`+dir+`/exit")
 	if r.OK || r.ErrorClass != "unknown" || r.Detail != "output over the definition's limit" || len(r.Raw) > config.MinCustomOutput+1 {
 		t.Fatalf("%+v raw=%d", r, len(r.Raw))
 	}
-	big, code, _ := run(context.Background(), []string{cli, "check"}, dir, []string{"EXAMPLE_HOME=/fictional/account-b"}, "", config.MinCustomOutput)
+	big, code, _ := run(context.Background(), []string{cli, "check"}, dir, []string{"EXAMPLE_HOME=/fictional/account-b"}, nil, "", config.MinCustomOutput)
 	if len(big) != config.MinCustomOutput+1 || code != 0 {
 		t.Fatalf("read %d bytes, exit %d", len(big), code)
 	}
-	if all, _, _ := run(context.Background(), []string{cli, "check"}, dir, []string{"EXAMPLE_HOME=/fictional/account-b"}, "", 0); len(all) < 4<<20 {
+	if all, _, _ := run(context.Background(), []string{cli, "check"}, dir, []string{"EXAMPLE_HOME=/fictional/account-b"}, nil, "", 0); len(all) < 4<<20 {
 		t.Fatalf("an unbounded probe read %d bytes", len(all))
 	}
 

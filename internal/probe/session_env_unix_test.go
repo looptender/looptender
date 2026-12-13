@@ -16,7 +16,7 @@ func TestProbeRunsWithoutTheSupervisorsSession(t *testing.T) {
 	out := setSessionVars(t)
 	script := filepath.Join(t.TempDir(), "probe")
 	testexec.Script(t, script, "#!/bin/sh\n"+testexec.ReportNames(out, reported()...))
-	if _, _, err := run(context.Background(), []string{script}, t.TempDir(), []string{"BB_PROJECT_ID=configured"}, "", 1024); err != nil {
+	if _, _, err := run(context.Background(), []string{script}, t.TempDir(), []string{"BB_PROJECT_ID=configured"}, nil, "", 1024); err != nil {
 		t.Fatal(err)
 	}
 	checkReceived(t, out)

@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/looptender/looptender/internal/billing"
 )
 
 type Agent struct {
@@ -13,6 +15,7 @@ type Agent struct {
 	Provider    string       `yaml:"provider,omitempty"`
 	Group       string       `yaml:"group,omitempty"`
 	Account     string       `yaml:"account,omitempty"`
+	Billing     string       `yaml:"billing,omitempty"`
 	BB          *BB          `yaml:"bb,omitempty"`
 	Process     *Process     `yaml:"process,omitempty"`
 	Claude      *Claude      `yaml:"claude,omitempty"`
@@ -291,6 +294,7 @@ func (a Agent) validate(where string) []error {
 	if !set[a.Adapter] {
 		add("%s is required for the %s adapter", a.Adapter, a.Adapter)
 	}
+	a.validateBilling(add)
 	for name, on := range set {
 		if on && name != a.Adapter {
 			add("%s is set but the adapter is %s", name, a.Adapter)
@@ -421,6 +425,74 @@ func (a Agent) validate(where string) []error {
 		a.Custom.validate(add)
 	}
 	return errs
+}
+
+func (a Agent) BillingBasis() billing.Basis { return billing.Of(a.Billing) }
+
+const KeyShapedEnvRefusal = "holds a key, and env is a Looptender file, which never holds a key; keep the key in the agent program's own store or a keychain helper in the route's account directory (docs/api-routes.md)"
+
+func (a Agent) validateBilling(add func(string, ...any)) {
+	for _, env := range []map[string]string{processEnv(a.Process), claudeEnv(a.Claude), codexEnv(a.Codex), cursorEnv(a.Cursor), antigravityEnv(a.Antigravity), customEnv(a.Custom)} {
+		for _, name := range billing.KeyShapedNames(env) {
+			add("env: %s %s", name, KeyShapedEnvRefusal)
+		}
+	}
+	if !billing.Valid(a.Billing) {
+		add("billing must be subscription, metered or local")
+		return
+	}
+	if !a.BillingBasis().API() {
+		return
+	}
+	if a.Adapter != "claude" || a.Claude == nil {
+		add("billing %s applies only to a headless Claude Code route (adapter claude) in this version; other agents stay on subscription", a.Billing)
+		return
+	}
+	if strings.TrimSpace(a.Claude.Env["CLAUDE_CONFIG_DIR"]) == "" {
+		add("billing %s needs the route's own account directory (claude.env.CLAUDE_CONFIG_DIR): the default Claude Code login is never an API route", a.Billing)
+	}
+}
+
+func processEnv(p *Process) map[string]string {
+	if p == nil {
+		return nil
+	}
+	return p.Env
+}
+
+func claudeEnv(c *Claude) map[string]string {
+	if c == nil {
+		return nil
+	}
+	return c.Env
+}
+
+func codexEnv(c *Codex) map[string]string {
+	if c == nil {
+		return nil
+	}
+	return c.Env
+}
+
+func cursorEnv(c *Cursor) map[string]string {
+	if c == nil {
+		return nil
+	}
+	return c.Env
+}
+
+func antigravityEnv(c *Antigravity) map[string]string {
+	if c == nil {
+		return nil
+	}
+	return c.Env
+}
+
+func customEnv(c *Custom) map[string]string {
+	if c == nil {
+		return nil
+	}
+	return c.Env
 }
 
 func (a Agent) Model() string {

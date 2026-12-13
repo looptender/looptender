@@ -44,7 +44,8 @@ internal/legacyretire       explicit manual legacy retirement: private attempt j
 internal/textfile           whole bounded regular-file reads for setup task imports; raw bytes only, caller-owned text policy
 internal/config             a loop's configuration file (looptender.yaml, or keepgoing.yaml) and fallbacks.yaml: loading, defaults, validation
 internal/envvar             the environment variables' two names: LOOPTENDER_X, and the earlier KEEPGOING_X
-internal/billingenv         the one list of variables that can bill a headless Claude Code or Codex turn away from the subscription: doctor's warnings and the turn audit's environment filter; names only, no values
+internal/billingenv         the one list of variables that can bill a headless Claude Code or Codex turn away from the subscription: doctor's notices, the turn audit's environment filter, and what a headless Claude Code turn or check drops from its inherited environment; names only, no values
+internal/billing            a route's billing basis (subscription, metered, local), the key-shaped variable names refused in a Looptender env, and the pure comparison of a declared basis with a Claude Code account directory's settings.json, read by names and the base URL's host only; it imports no other Looptender package but billingenv
 internal/userdir            the per-user directories and their name: looptender, or keepgoing where one already exists; the explicit move between them
 internal/sessionopen        pure provider table for opening a headless loop's saved session in a provider's app or terminal, and the rule that every way waits for a held loop with no running turn; command and Studio only, never imported by internal/decide or internal/supervise
 internal/prompt             opt-in current-goal context for wake and handoff messages

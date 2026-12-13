@@ -133,6 +133,9 @@ func validate(e env, cfg *config.Config, path string, takeOver ...bool) int {
 	if !validateRouteAccounts(e, cfg, "") {
 		return exitFailed
 	}
+	if !validateRouteBilling(e, cfg) {
+		return exitFailed
+	}
 	return exitOK
 }
 
