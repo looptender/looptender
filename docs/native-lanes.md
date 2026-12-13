@@ -114,7 +114,14 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   turn records a check reads, so a lane that can write its handoff cannot
   rewrite its own turn record. A lane spawned by an earlier build keeps its
   handoff at `native-lanes/<id>/handoff.json`, and a check still reads it
-  there.
+  there. Looptender appends the
+  exact schema to the brief it sends: an example object with the lane's ID, the
+  rules for each outcome, and the check
+  `looptender assignment handoff --draft --file "$LOOPTENDER_LANE_HANDOFF"`.
+  Inside the lane, where `LOOPTENDER_LANE_ID` is set, or with `--lane ID`,
+  that check applies the rule settlement applies and, on a refusal, prints the
+  same reason `lanes show` gives.
+  Only the schema's fields are accepted; anything else goes in `report.md`.
 - A lane may also write a free-text `report.md` beside the handoff document,
   in the same folder. Looptender never reads it to decide anything. Studio's
   Work page shows it read-only when a person asks for it
@@ -220,6 +227,13 @@ usage limit, a refusal, a policy block or an account restriction settles as
 `error` with that class and is held: it is never started again and never moved
 to another route, account or provider. An unclassified failure is `unknown`
 and triggers nothing.
+
+For a `no_handoff` lane, `lanes show` reads the handoff file again and adds
+`handoff not accepted:` (`handoffNotAccepted` with `--json`) and the reason, for example a missing file, missing required fields, fields the schema
+does not define (by name), or a `declaredBy` that is not the lane's ID, with
+the path it read (`handoffRead` with `--json`): the `out/` folder, or the
+earlier `handoff.json` when only that exists. "No handoff file was written"
+means neither exists. The reason never quotes field values.
 
 A turn ending is not completion. The coordinator is woken once for finished
 lanes it has not been told about, under the same conditions as any idle wake:
