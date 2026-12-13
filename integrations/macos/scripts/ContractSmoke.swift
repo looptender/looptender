@@ -24,7 +24,7 @@ import Foundation
         }
         let model = MenuBuilder.build(.read(list, at: Date()), now: Date())
         let everyRow = model.rows + model.rows.flatMap(\.submenu)
-        guard model.badge.isEmpty, model.rows.contains(where: { $0.title == "Other loops (1)" }), everyRow.contains(where: { $0.kind == .loop && $0.title == "example-menu-loop" && $0.detail == "Off" }) else {
+        guard model.badge.isEmpty, model.rows.contains(where: { $0.title == "Paused (1)" }), everyRow.contains(where: { $0.kind == .loop && $0.title == "example-menu-loop" && $0.detail == "Off" }) else {
             fatalError("menu model mismatch")
         }
         let row = everyRow.first { $0.kind == .loop }!

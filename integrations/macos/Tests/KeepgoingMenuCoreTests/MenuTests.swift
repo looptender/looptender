@@ -32,11 +32,11 @@ final class MenuTests: XCTestCase {
             "Open Studio",
             "1 loop needs you",
             "---",
-            "Needs you",
+            "Needs you (1)",
             "example-api | Needs you",
-            "Working",
+            "Working (1)",
             "example-docs | Working",
-            "Other loops (1)",
+            "Paused (1)",
             "---",
             "Quit looptender Menu",
             "---",
@@ -46,7 +46,7 @@ final class MenuTests: XCTestCase {
         XCTAssertEqual(model.iconAccessibilityLabel, "looptender, 1 loop needs you")
         XCTAssertEqual(model.rows.map(\.command), [
             .openStudio, .openStudio, nil, nil,
-            .openLoop(key: "l000000000001"), nil, .openLoop(key: "l000000000002"), nil,
+            .openLoop(key: "l000000000001"), .toggleSection("working"), .openLoop(key: "l000000000002"), nil,
             nil, .quit, nil, nil,
         ])
         let api = model.rows[4]
@@ -56,7 +56,8 @@ final class MenuTests: XCTestCase {
         XCTAssertEqual(model.rows[0].accessibilityHelp, "Opens Looptender Studio in your browser: what needs you, loops, lanes and accounts. Pause, stop and resume each go through a review.")
         XCTAssertNil(model.rows.first { $0.command == .openPanel || $0.title == "Open Classic Panel" })
         let other = model.rows[7]
-        XCTAssertEqual(other.submenu.map { "\($0.title) | \($0.detail)" }, ["example-site | Paused"])
+        XCTAssertEqual(other.submenu.map { "\($0.title) | \($0.detail)" }, ["example-site | Paused", " | ", "Show in Menu | "])
+        XCTAssertEqual(other.submenu.last?.command, .toggleSection("paused"))
     }
     func testOnlyTheLastRowCannotBeChosen() {
         let readings: [MenuReading] = [.notRead, .reading, .unsupported, .unavailable, .read(three, at: now), .read(list([]), at: now),
@@ -250,9 +251,9 @@ final class MenuTests: XCTestCase {
         let model = MenuBuilder.build(.read(list(loops), at: now), now: now)
         let rows = model.rows.filter { $0.kind == .loop }
         XCTAssertEqual(rows.count, 3)
-        let other = model.rows.first { $0.title.hasPrefix("Other loops") }
-        XCTAssertEqual(other?.title, "Other loops (97)")
-        XCTAssertEqual(other?.submenu.count, MenuBuilder.maxLoops * 2)
+        let other = model.rows.first { $0.title.hasPrefix("Paused") }
+        XCTAssertEqual(other?.title, "Paused (97)")
+        XCTAssertEqual(other?.submenu.filter { $0.kind == .loop }.count, MenuBuilder.maxLoops)
         XCTAssertEqual(model.rows.first { $0.title == "All 100 Loops in Studio" }?.command, .openStudio)
         XCTAssertNil(MenuBuilder.build(.read(list(Array(loops.prefix(25))), at: now), now: now).rows.first { $0.title.hasPrefix("All ") })
         XCTAssertEqual(MenuBuilder.build(.read(list(Array(loops.prefix(10)), omitted: 30), at: now), now: now).rows.first { $0.title.hasPrefix("All ") }?.title, "All 40 Loops in Studio")
@@ -350,7 +351,7 @@ final class MenuTests: XCTestCase {
         XCTAssertTrue(lines.contains("example-docs | Working"), "the build is in the submenu, not on the row")
         let docs = try XCTUnwrap(model.rows.first { $0.title == "example-docs" })
         XCTAssertTrue(docs.submenu.contains { $0.title == "Update pending · switches at next check" })
-        let other = try XCTUnwrap(model.rows.first { $0.title.hasPrefix("Other loops") })
+        let other = try XCTUnwrap(model.rows.first { $0.title == "Paused (1)" })
         let older = try XCTUnwrap(other.submenu.first { $0.title == "example-site" })
         XCTAssertEqual(older.detail, "Paused")
         XCTAssertEqual(older.submenu.filter { $0.kind == .status }.map(\.title), ["Older build · restart the supervisor to update", "Runs v0.1.0.", "This ends the supervisor and starts nothing, so until you start it again the loop has no supervisor. The loop stays held; this does not resume it.", "Run: looptender daemon-shutdown -c CONFIG"])
@@ -369,7 +370,7 @@ final class MenuTests: XCTestCase {
         let decoded = try JSONDecoder().decode(PanelList.self, from: Data(json.utf8))
         let model = MenuBuilder.build(.read(decoded, at: now), now: now)
         XCTAssertEqual(text(model), [
-            "Open Studio", "---", "Working",
+            "Open Studio", "---", "Working (3)",
             "example-api | Working", "example-docs | Working", "example-site | Working",
             "---", "Quit looptender Menu", "---", "Read just now · looptender v0.2.0"])
         XCTAssertEqual(model.rows.first { $0.title == "example-api" }?.submenu.first?.title, "last check ran v0.1.0 · installed v0.2.0")
@@ -410,7 +411,7 @@ final class MenuTests: XCTestCase {
         XCTAssertEqual(rows[0].symbol, "exclamationmark.circle.fill")
         XCTAssertEqual(rows[0].tone, .needsYou)
         XCTAssertEqual(rows[0].detail, "Needs you")
-        let inside = try XCTUnwrap(model.rows.first { $0.title.hasPrefix("Other loops") }).submenu
+        let inside = try XCTUnwrap(model.rows.first { $0.title == "Paused (1)" }).submenu.filter { $0.kind == .loop }
         XCTAssertEqual(inside.map(\.symbol), ["pause.circle"])
         XCTAssertEqual(inside.map(\.tone), [.quiet])
     }
@@ -431,7 +432,7 @@ final class MenuTests: XCTestCase {
         XCTAssertEqual(model.rows[1].tone, .needsYou)
         let loops = model.rows.filter { $0.kind == .loop }
         XCTAssertEqual(loops.map(\.tone), [.needsYou, .supervising])
-        XCTAssertEqual(model.rows.first { $0.title.hasPrefix("Other loops") }?.submenu.map(\.tone), [.quiet])
+        XCTAssertEqual(model.rows.first { $0.title == "Paused (1)" }?.submenu.filter { $0.kind == .loop }.map(\.tone), [.quiet])
         let unreadOnly = MenuBuilder.build(.read(list([], needsYou: 1, unread: 1), at: now), now: now)
         XCTAssertEqual(unreadOnly.rows[1].tone, .quiet)
     }
@@ -485,9 +486,10 @@ final class MenuTests: XCTestCase {
         XCTAssertEqual(activeSubmenu.last?.title, "Archive…")
         XCTAssertEqual(activeSubmenu.last?.command, .review(.archive, key: "l000000000001"))
 
-        let other = try XCTUnwrap(model.rows.first { $0.title.hasPrefix("Other loops") })
-        XCTAssertEqual(other.title, "Other loops (2)")
-        let staleRow = try XCTUnwrap(other.submenu.first { $0.title == "example-stale" })
+        let inactive = try XCTUnwrap(model.rows.first { $0.title == "Inactive (1)" })
+        XCTAssertEqual(inactive.toolTip, "No activity for 3+ days")
+        let other = try XCTUnwrap(model.rows.first { $0.title == "Archived (1)" })
+        let staleRow = try XCTUnwrap(inactive.submenu.first { $0.title == "example-stale" })
         XCTAssertTrue(staleRow.submenu.contains { $0.title == "Inactive for 3+ days" })
         XCTAssertTrue(staleRow.submenu.contains { $0.title == "Archive…" && $0.command == .review(.archive, key: "l000000000002") })
 
