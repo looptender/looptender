@@ -13,3 +13,7 @@ func StartRequestedLanes(d Decision, obs Observation, inWindow bool, now time.Ti
 	}
 	return inWindow && !obs.AwaitingInput && len(obs.AwaitingChildren) == 0 && !obs.ResetsAt.After(now)
 }
+
+func ControlAdmitsLanes(c Control) bool {
+	return c.Enabled && !c.Stop && !c.Paused && !c.AwaitingUser && !c.Completed
+}

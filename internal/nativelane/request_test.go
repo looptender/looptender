@@ -291,3 +291,31 @@ func TestTheRequestFolderIsMadeByAPersonOrTheSupervisor(t *testing.T) {
 		t.Fatal("a symlinked request folder was accepted")
 	}
 }
+
+func TestARequestCannotOutliveItsBoundByItsOwnDate(t *testing.T) {
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	raw := func(dir, id string, at time.Time) {
+		r := SpawnRequest{Version: RequestVersion, ID: id, Loop: "example-loop", Route: "primary", Repo: "/example/repo", Base: "origin/main", Branch: "lt/" + id, RequestedAt: at, Prompt: "Fictional brief."}
+		b, _ := json.Marshal(r)
+		os.WriteFile(requestPath(dir, id), b, 0o600)
+	}
+	dir := t.TempDir()
+	enableCodex(t, dir, 3, 10)
+	raw(dir, "future", now.Add(365*24*time.Hour))
+	f := &fakeSpawn{}
+	res, _ := StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, true))
+	if len(f.started) != 0 || len(res) != 1 || !strings.Contains(res[0].Refused, "dated in the future") {
+		t.Fatalf("a future-dated request: %+v started %d", res, len(f.started))
+	}
+
+	dir = t.TempDir()
+	enableCodex(t, dir, 3, 10)
+	raw(dir, "redated", now)
+	StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, false))
+	later := now.Add(25 * time.Hour)
+	raw(dir, "redated", later.Add(-time.Hour))
+	res, _ = StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, later, true))
+	if len(f.started) != 0 || len(res) != 1 || !strings.Contains(res[0].Refused, "first seeing it") {
+		t.Fatalf("a request redated to stay fresh: %+v started %d", res, len(f.started))
+	}
+}

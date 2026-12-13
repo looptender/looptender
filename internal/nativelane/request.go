@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/textfile"
 )
 
@@ -30,6 +31,8 @@ const (
 	maxRefusalBytes = 8 << 10
 	maxDirEntries   = 4096
 	refusalKept     = 7 * 24 * time.Hour
+	RequestSkew     = time.Minute
+	seenName        = "request-seen.json"
 )
 
 var ErrNoRequestFolder = errors.New("native lanes: the lane request folder is missing; a person runs `looptender lanes enable`, or the loop's supervisor creates it at its next check")
@@ -305,6 +308,52 @@ type StartDeps struct {
 	AllowedRepos []string
 }
 
+type seenRecord struct {
+	Version int                  `json:"version"`
+	Seen    map[string]time.Time `json:"seen"`
+}
+
+func loadSeen(stateDir string) map[string]time.Time {
+	b, _, err := textfile.ReadRegularNoFollow(filepath.Join(Dir(stateDir), seenName), 64<<10)
+	if err != nil {
+		return map[string]time.Time{}
+	}
+	var r seenRecord
+	if decodeStrict(b, &r) != nil || r.Version != RequestVersion || r.Seen == nil {
+		return map[string]time.Time{}
+	}
+	return r.Seen
+}
+
+func noteSeen(stateDir string, pending []SpawnRequest, now time.Time) map[string]time.Time {
+	old := loadSeen(stateDir)
+	seen := make(map[string]time.Time, len(pending))
+	for _, r := range pending {
+		at, ok := old[r.ID]
+		if !ok || at.After(now) {
+			at = now.UTC()
+		}
+		seen[r.ID] = at
+	}
+	b, err := json.Marshal(seenRecord{Version: RequestVersion, Seen: seen})
+	if err == nil {
+		_ = snapshot.WriteFileAtomic(filepath.Join(Dir(stateDir), seenName), append(b, '\n'), 0o600, true)
+	}
+	return seen
+}
+
+func RequestExpired(req SpawnRequest, firstSeen, now time.Time) (bool, string) {
+	switch {
+	case req.RequestedAt.After(now.Add(RequestSkew)):
+		return true, "dated in the future: requested at " + req.RequestedAt.UTC().Format(time.RFC3339)
+	case !now.Before(req.ExpiresAt()):
+		return true, fmt.Sprintf("expired: not started within %s of the request", RequestTTL)
+	case !firstSeen.IsZero() && !now.Before(firstSeen.Add(RequestTTL)):
+		return true, fmt.Sprintf("expired: not started within %s of the supervisor first seeing it", RequestTTL)
+	}
+	return false, ""
+}
+
 func StartRequested(ctx context.Context, stateDir, loop string, resolve Resolver, d StartDeps) ([]Started, error) {
 	if err := EnsureRequestsDir(stateDir); err != nil {
 		return nil, err
@@ -314,14 +363,16 @@ func StartRequested(ctx context.Context, stateDir, loop string, resolve Resolver
 	if err != nil {
 		return nil, err
 	}
+	seen := noteSeen(stateDir, pending, now)
 	var out []Started
 	for _, b := range bad {
 		out = append(out, refuseEntry(stateDir, b.Name, SpawnRequest{}, now, "the request file was refused: "+b.Reason))
 	}
 	for _, req := range pending {
+		expired, why := RequestExpired(req, seen[req.ID], now)
 		switch {
-		case !now.Before(req.ExpiresAt()):
-			out = append(out, refuse(stateDir, req, now, fmt.Sprintf("expired: not started within %s of the request", RequestTTL)))
+		case expired:
+			out = append(out, refuse(stateDir, req, now, why))
 			continue
 		case !RepoAllowed(d.AllowedRepos, req.Repo):
 			out = append(out, refuse(stateDir, req, now, "the repository is not one of this loop's own repositories"))

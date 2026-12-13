@@ -36,3 +36,23 @@ func TestStartRequestedLanesOnlyWhenNothingHolds(t *testing.T) {
 		}
 	}
 }
+
+func TestControlAdmitsLanesOnlyWhenNothingIsSet(t *testing.T) {
+	on := Control{Enabled: true}
+	for _, c := range []struct {
+		name string
+		c    Control
+		want bool
+	}{
+		{"enabled", on, true},
+		{"disabled", Control{}, false},
+		{"stop", Control{Enabled: true, Stop: true}, false},
+		{"paused", Control{Enabled: true, Paused: true}, false},
+		{"awaiting a person", Control{Enabled: true, AwaitingUser: true}, false},
+		{"completed", Control{Enabled: true, Completed: true}, false},
+	} {
+		if got := ControlAdmitsLanes(c.c); got != c.want {
+			t.Errorf("%s: got %v", c.name, got)
+		}
+	}
+}

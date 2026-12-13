@@ -1053,9 +1053,6 @@ func (t *tick) run() error {
 	handoffAttempted := d.Action == decide.Handoff
 	res.Action, res.Reason = string(d.Action), d.Reason
 	res.ChildErrorNote = decide.ChildErrorNote(in, d) > 0
-	if !t.opts.DryRun && decide.StartRequestedLanes(d, obs, inWindow, t.now) {
-		t.startRequestedLanes(t.ctx)
-	}
 
 	var actErr error
 	if d.Action == decide.SwitchBack {
@@ -1201,6 +1198,9 @@ func (t *tick) run() error {
 	}
 	if errors.Is(actErr, state.ErrSendRecord) {
 		res.Action, res.Reason = string(decide.None), state.ErrSendRecord.Error()
+	}
+	if !t.opts.DryRun && actErr == nil && res.Action == string(d.Action) && decide.StartRequestedLanes(d, obs, inWindow, t.now) {
+		t.startRequestedLanes(t.ctx)
 	}
 	t.reserve = reserveReports + t.reserveNetwork
 	if handoffFirst && !handoffAttempted && inWindow && !t.opts.DryRun && t.reg != nil {

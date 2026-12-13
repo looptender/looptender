@@ -328,3 +328,25 @@ func TestALimitInTheSameCheckStartsNoRequestedLane(t *testing.T) {
 		t.Fatal("the request did not wait")
 	}
 }
+
+func TestAStopWrittenDuringTheCheckWins(t *testing.T) {
+	x := newCodexRequestFixture(t)
+	x.request("docs")
+	stopped := false
+	supervise.LaneStartAdmitted = func() bool {
+		if !stopped {
+			stopped = true
+			if code, _, errs := x.cli("stop", "-c", x.cfg); code != exitOK {
+				t.Errorf("stop: %d %s", code, errs)
+			}
+		}
+		return true
+	}
+	x.cli("tick", "-c", x.cfg)
+	if !stopped {
+		t.Fatal("the check never reached the start step")
+	}
+	if x.laneStarted("docs") {
+		t.Fatal("a stop written during the check did not win")
+	}
+}

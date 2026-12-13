@@ -6,6 +6,7 @@ import (
 
 	"github.com/looptender/looptender/internal/admission"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/prompt"
@@ -28,7 +29,7 @@ func (t *tick) startRequestedLanes(ctx context.Context) {
 	}
 	results, err := nativelane.StartRequested(ctx, t.loop.StateDir, t.loop.Name, nativelane.RouteResolver(t.cfg), nativelane.StartDeps{
 		Deps:         nativelane.Deps{Now: func() time.Time { return t.now }, Git: nativelane.RunGit, Start: nativelane.StartHeadless},
-		Admitted:     LaneStartAdmitted,
+		Admitted:     func() bool { return LaneStartAdmitted() && t.controlAdmitsLanes() },
 		SpentUntil:   spent,
 		AllowedRepos: nativelane.LoopRepos(t.cfg),
 	})
@@ -36,6 +37,11 @@ func (t *tick) startRequestedLanes(ctx context.Context) {
 		t.warn("the loop's lane requests could not be read; none was started: %v", err)
 	}
 	t.warnLaneRequests(results)
+}
+
+func (t *tick) controlAdmitsLanes() bool {
+	ctl, err := control.Load(t.loop.StateDir)
+	return err == nil && decide.ControlAdmitsLanes(ctl.Gate())
 }
 
 func (t *tick) refuseRequestedLanes(reason string) {
