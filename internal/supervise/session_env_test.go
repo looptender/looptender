@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/admission"
@@ -14,6 +15,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	runner.SetCursorAdmissionBudgetForTest(time.Hour)
 	runner.MaybeRunTurn()
 	if receipt := os.Getenv("KEEPGOING_SUPERVISE_CURSOR_RECEIPT"); receipt != "" {
 		if os.WriteFile(receipt, []byte("invoked"), 0o600) != nil {

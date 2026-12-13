@@ -369,6 +369,7 @@ func TestCursorAdmissionCancellationBudgetAndTypedContention(t *testing.T) {
 				}
 			}
 			if kind == "elapsed" {
+				io.budget = cursorAdmissionBudget
 				expired := false
 				io.now = func() time.Time {
 					if expired {
