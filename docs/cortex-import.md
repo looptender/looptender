@@ -234,6 +234,40 @@ Accepted records are ordinary memory: `cortex recall` finds them, and the
 [index check](cortex-index.md), [duplicate finder](cortex-dedupe.md) and
 lessons loop treat them like any other note.
 
+## In Studio
+
+A project's **Memory** view has an **Imported, to review** section. It lists
+each proposal that waits for a decision, with its kind, date, claim, the
+person's words, what it supersedes or conflicts with, and which notes it
+overlaps, and the proposals the check rejected with their reason codes only.
+The record exactly as it would be written, and the proposals linked to it,
+are shown in the review dialog, not the list. Only imports a person
+requested are listed; a folder that appears in staging without a request is
+left out. It also says when an import was
+requested and is still being written, was not sent because the loop moved to
+another conversation, was not written, or when the conversation was
+compacted. Studio computes the check itself each time; it reads no check or
+review file from the staging folder.
+
+In a person's local Studio session with changes on:
+
+- **Accept…** and **Reject…** each go through a review dialog that shows the
+  record exactly as it would be written, with any linked proposals, and do
+  what `cortex import review --accept` and `--reject` do. The
+  dialog's confirm is bound to the content digest of what it showed: if a
+  proposal changed in between, the confirm is refused and nothing is written.
+  A proposal the check rejected has no Accept.
+- **Accept all remaining…** appears once at least one proposal in the run has
+  been decided, as on the command line, with the same binding.
+- **Import context from <loop>…** asks one of the project's loops for an
+  import, under the same caps. A loop that cannot take a request says why.
+
+Accepting writes the record into the memory directory; the `MEMORY.md` index
+line is shown, not written. Reading the section writes nothing. Agents, BB
+threads, supervised sessions, read-only panels and remote devices are
+refused, as for other person-only Studio actions. The API is in
+[the Studio API](studio-api.md#imported-memory).
+
 ## Limits
 
 - Only the conversation the loop wakes. A conversation that was compacted
@@ -245,8 +279,8 @@ lessons loop treat them like any other note.
   person's review is the protection there.
 - Every person-only step and the person's review record are cooperative
   checks, not a boundary against a program running as the same user.
-- Studio's **Imported, to review** list and **Import context** action are a
-  separate change.
+- Studio reviews whole proposals only. Editing a proposal before accepting
+  it is the command line's `cortex import review --edit`.
 - The BB plugin's setup form does not pass `--context-import` yet: it runs
   `init` with the thread's identity, which the person-only check refuses.
 - Whether an agent writes accurate records about its own conversation is not
