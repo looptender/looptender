@@ -476,7 +476,7 @@ Run each row separately with an explicitly selected build, scratch project, exis
 | BB | Two supervised turns, input/stop handling, completion after restart, elapsed onboarding time | Full current-build walkthrough outstanding; earlier live adapter/daemon checks are recorded in [integrations](integrations.md) |
 | Claude Code | Two turns in one resumed session plus the same holds and completion checks | Outstanding; fixtures do not establish live multi-turn compatibility |
 | Codex | Two turns in one resumed session plus the same holds and completion checks | Outstanding; live probes/limit observations do not establish this journey |
-| Separate accounts | Authorized handoff/switch-back with verified distinct existing account contexts | Outstanding; use fixtures for quota exhaustion |
+| Separate accounts | Authorized handoff/switch-back with verified distinct existing account contexts | Outstanding; the procedure is [live check: switch accounts at a limit and return](live-account-journey.md), rehearsed with stand-ins only; never exhaust quota to reach a limit |
 | Installed services | Native install/remove, login/reboot/sleep/network recovery and soak | Outstanding; requires separate platform lifecycle checks |
 
 Ownership conflicts and takeover are covered by the binary smoke check using fictional owners. BB transfer is implemented in v0.1.4 with separate fixtures, but live transfer remains unverified. Ownership takeover alone does not move a target or establish transfer acceptance.
