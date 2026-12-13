@@ -1,8 +1,9 @@
 # Architecture
 
-Looptender is the operations layer for agent work and automations. Its product
-direction is to coordinate what runs next, when and where it runs, and which
-configured resources it uses, while keeping progress, problems and decisions
+Looptender is a headless, harness-neutral operations layer for coding agents:
+it keeps long-running agent work going across your apps, accounts and limits.
+Its product direction is to coordinate what runs next, when and where it runs,
+and which configured resources it uses, while keeping progress, problems and decisions
 visible. Local supervision is the current delivered foundation.
 Its current engine is a supervisor, not a repository-working agent: beside a
 running session, each tick decides whether anything should be sent, stopped,

@@ -1,0 +1,4 @@
+{"at":"2026-12-12T12:54:04.160893Z","loop":"bb-complete","event":"control","action":"enable","reason":"enabled"}
+{"at":"2026-12-01T09:01:00Z","loop":"bb-complete","event":"tick","action":"wake","reason":"idle","state":"idle","target":"primary","outcome":"succeeded"}
+{"at":"2026-12-12T12:54:04.3411Z","loop":"bb-complete","event":"control","action":"complete","reason":"completed"}
+{"at":"2026-12-01T09:11:00Z","loop":"bb-complete","event":"tick","action":"none","reason":"completed","state":"not observed","target":"primary","outcome":"succeeded"}

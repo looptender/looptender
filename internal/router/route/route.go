@@ -423,6 +423,7 @@ const (
 	ModelUnavailable
 	Cleared
 	Other
+	Lifted
 )
 
 type Observation struct {
@@ -487,7 +488,9 @@ func Observe(st *State, set Settings, id string, o Observation) {
 			s.HoldUntil, s.HoldSetAt = until, o.At
 		}
 	case Unauthorized:
-		s.NeedsPerson = NeedsLogin
+		if s.NeedsPerson != NeedsRestricted {
+			s.NeedsPerson = NeedsLogin
+		}
 	case Restricted:
 		s.NeedsPerson = NeedsRestricted
 	case ModelUnavailable:
@@ -495,7 +498,13 @@ func Observe(st *State, set Settings, id string, o Observation) {
 			s.Unavailable = append(s.Unavailable, o.Model)
 		}
 	case Cleared:
-		s.NeedsPerson = ""
+		if s.NeedsPerson == NeedsLogin {
+			s.NeedsPerson = ""
+		}
+	case Lifted:
+		if s.NeedsPerson == NeedsRestricted {
+			s.NeedsPerson = ""
+		}
 	}
 }
 

@@ -92,7 +92,7 @@ func TestRouterOnOneStep(t *testing.T) {
 	h.up.Script(home.token, limitStep(time.Now().Add(time.Hour)))
 
 	code, stdout, stderr := runRouterCLI(t, "on", "--dir", h.routerDir, "--claude-dir", home.dir)
-	if code != exitOK || !strings.Contains(stdout, "Subscription switching is on") || !strings.Contains(stdout, "Order: main, spare.") || !strings.Contains(stdout, routerPlanTermsLine) {
+	if code != exitOK || !strings.Contains(stdout, "Subscription switching is on") || !strings.Contains(stdout, "Order: main, spare.") || !strings.Contains(stdout, routerPlanTermsLine) || !strings.Contains(stdout, routerSpreadLine) {
 		t.Fatalf("on: %d %q %q", code, stdout, stderr)
 	}
 	if st, _ := readRouterState(h.routerDir); strings.Join(st.Accounts, ",") != home.id+","+spare.id {

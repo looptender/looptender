@@ -318,3 +318,13 @@ func TestStartBackgroundReportsAlreadyRunningAdoptedDaemon(t *testing.T) {
 		t.Fatalf("dry-run daemon must still exit 75: code=%d out=%q err=%q", code, dryOut.String(), dryErr.String())
 	}
 }
+
+func TestStartedInBackgroundSaysHowToEndTheDaemon(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if reportStarted(env{context.Background(), &out, &errOut}, startReply{PID: 4242, Control: "enabled"}) != exitOK {
+		t.Fatal("report failed")
+	}
+	if !strings.Contains(out.String(), "keeps running after stop") || !strings.Contains(out.String(), "daemon-shutdown and the same -c") {
+		t.Fatalf("no way to end the daemon named: %s", out.String())
+	}
+}

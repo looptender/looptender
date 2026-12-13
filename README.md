@@ -6,7 +6,9 @@
 
 # looptender
 
-**Looptender is the operations layer for agent work and automations.**
+**Looptender is a headless, harness-neutral operations layer for coding agents: it keeps long-running agent work going across your apps, accounts and limits.**
+
+Headless in the sense of a headless CMS: it has no agent app of its own and plugs into the apps and command-line agents you already use, whichever harness they run in. It still has an interface: Looptender Studio is where you oversee every loop, account and decision.
 
 Coding agents can work for hours, but something has to keep them working. A session goes idle with the task unfinished, a subscription reaches its usage limit, the network drops, a turn fails, or a decision needs a person and nobody notices. looptender runs on your machine beside the agent tools you already use and handles those cases: it wakes idle sessions, recovers from limits and failures within bounds you set, moves work to the next route you configured, and holds for you when a person is needed.
 
@@ -15,6 +17,18 @@ The agent does the repository work. looptender never edits, commits to or merges
 The goal is one place that coordinates what runs next, when and where it runs, and which of your configured accounts and models it uses, with progress, problems and decisions visible throughout.
 
 > **Alpha.** looptender is alpha software until version 1.0. Commands, interfaces and saved-state formats can change between releases, much of its behaviour is verified by fixtures and stand-in agents rather than on real machines, and some of what this page describes is on `main` ahead of the latest release. [Availability](docs/availability.md) says what each release contains and what has been verified. Report bugs on the [issue tracker](https://github.com/looptender/looptender/issues) and security problems as described in [SECURITY.md](SECURITY.md).
+
+## Where it works
+
+- **BB threads:** the fullest support; watching, limits, handoff, a coordinator's lanes and stop run live, and takeover in a new conversation is tested with stand-ins.
+- **Claude Code CLI:** headless sessions; probes and usage readings run live, the rest is tested with stand-in CLIs. Looptender lanes run here.
+- **Codex CLI:** headless sessions; probes and a usage limit observed live, the rest tested with stand-in CLIs.
+- **Grok Build (formerly Cursor) CLI:** a session watched, resumed and stopped live once on macOS; limits and fallbacks through ACP tested with stand-ins only.
+- **Antigravity CLI:** sessions, resume, stop and permission holds run live on macOS; limits and fallbacks tested with stand-ins only.
+- **sessionpipe:** observes the sessions sessionpipe reports; tested with stand-ins only.
+- **Other command-line agents:** described in configuration by their commands; tested with stand-in agents only.
+
+[Works with](#works-with) says what each gets, and the [adapter matrix](docs/adapters.md) gives every capability with its evidence.
 
 ## Who it is for
 
@@ -69,8 +83,9 @@ Every decision comes from structured signals: exit codes, JSON fields, HTTP stat
 
 - Edit, commit to or merge a repository.
 - Read your conversation to make a supervision decision. The optional Cortex turn checks read recent turns only when you run them or add their hook.
-- Log in, create accounts or copy credentials during supervision.
-- Call a model through a connection of its own. It runs your installed agent tool with the logins and permissions you already set up.
+- Sign in for you or create accounts. `looptender accounts connect` starts the provider's own sign-in only when you run it in a terminal, and you finish it in your browser.
+- Write, refresh or copy a login. With subscription switching on, the account router reads a connected subscription's access token from the provider tool's own store when it sends a request on that subscription, keeps it in memory only, and attaches it only to the provider's message paths. Studio's Accounts page reads only the expiry from a Codex login file, and off macOS a Claude Code one, to show whether it is present or expired. [What the router reads, holds and writes](docs/design/router.md#the-boundary-with-its-evidence).
+- Start a model request over a connection of its own. Supervision runs your installed agent tool with the logins and permissions you already set up. The opt-in account router forwards the requests of sessions you pointed at it, and nothing else.
 - Work around a provider's safeguards. A refusal or an account restriction is not a limit, and the loop holds for a person.
 
 **Stop and pause always win.** A stop is handled before anything else on every check.
@@ -134,7 +149,11 @@ looptender stop -c /private/example-loop/looptender.yaml
 looptender panel
 ```
 
-`stop` ends the supervised conversation at the next check, `resume` clears a hold, and `panel` opens Looptender Studio, the local pages for every loop. The [setup guide](docs/setup.md) covers scripted setup, accounts, limits and Windows.
+`stop` ends the supervised conversation at the next check, `resume` clears a hold, and `panel` opens Looptender Studio, the local pages for every loop. On macOS the printed path contains a space, so keep the quotes setup prints around it.
+
+The agent finishes the loop itself: when the whole task is done and verified, it runs the `complete` command its prompt names, and the loop holds and sends nothing more. A person can run `complete` too. To be done with the loop, run `stop`, then `looptender archive -c …`: the loop is listed apart, later setups in the same project stop warning about it, and a background daemon exits at its next check. `stop` alone leaves a background daemon running; `looptender daemon-shutdown -c …` ends it without archiving, and Ctrl-C ends a `--foreground` one. [Uninstalling](docs/install.md#uninstall) lists everything looptender keeps on your machine.
+
+The [setup guide](docs/setup.md) covers scripted setup, accounts, limits and Windows.
 
 ## Documentation
 

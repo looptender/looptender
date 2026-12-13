@@ -338,8 +338,34 @@ func TestInitExistingDestinationAndPermissions(t *testing.T) {
 func TestInitRejectsUnusableProject(t *testing.T) {
 	f := newSetupFixture(t)
 	code, _, errOut := f.run(t, append(f.args(), "--project", f.root), "")
-	if code == 0 || !strings.Contains(errOut, "initial commit") {
+	if code == 0 || !strings.Contains(errOut, "initial commit") || !strings.Contains(errOut, "git init, then git commit --allow-empty") || !strings.Contains(errOut, "no setup written") {
 		t.Fatalf("non-Git project: %d %s", code, errOut)
+	}
+}
+
+func TestInitRefusalsSayWhatToDo(t *testing.T) {
+	f := newSetupFixture(t)
+	for _, c := range []struct {
+		name  string
+		args  []string
+		input string
+		want  []string
+	}{
+		{"bb without a thread", []string{"--non-interactive", "--name", "example-loop", "--agent", "bb", "--project", f.project, "--directory", f.destination, "--task", "Complete the fictional example task."}, "", []string{"bb status in that thread", "--provider, for example claude-code or codex", "no setup was written"}},
+		{"blank task", []string{"--non-interactive", "--name", "example-loop", "--agent", "codex", "--project", f.project, "--directory", f.destination, "--task-file", "-"}, " \n", []string{"task must not be empty", "how to tell it is done", "no setup written"}},
+	} {
+		code, _, errOut := f.run(t, c.args, c.input)
+		if code == 0 {
+			t.Fatalf("%s: accepted", c.name)
+		}
+		for _, w := range c.want {
+			if !strings.Contains(errOut, w) {
+				t.Fatalf("%s: missing %q in %s", c.name, w, errOut)
+			}
+		}
+	}
+	if _, err := os.Stat(f.destination); !os.IsNotExist(err) {
+		t.Fatalf("refused setup wrote %s: %v", f.destination, err)
 	}
 }
 

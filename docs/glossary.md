@@ -19,6 +19,11 @@ The words looptender uses for its own concepts. New documentation, command outpu
 | **Run** | One stretch of a loop's work, from when it is started or resumed until it completes. Runs have identifiers, not names; see [run discovery](run-discovery.md). |
 | **Hold** | A state in which looptender sends nothing until a person acts: paused, stopped, awaiting a person, or completed. |
 | **Check** | One pass of the supervisor over a loop: observe, decide, act, record. The command is `keepgoing tick`. |
+| **Goal** | The task and its completion criteria, recorded by `init` (when you say yes) with a revision number and shared with the agent in its wakes. It describes the work; it does not prove the work is done. See [goals](goals.md). |
+| **Quota group** | A label for routes that share one usage limit, such as two models on the same subscription. A limit on one route skips the others with the same label. `init` calls it the quota pool label; in configuration it is `group`. |
+| **Wake**, **nudge**, **re-prompt** | The three messages a check sends: a wake to an idle session with work left, a nudge to a stalled one, a re-prompt after a failed turn. Nudges and re-prompts have caps; idle wakes can be spaced out. |
+| **Daemon** | The looptender process that runs a loop's checks on an interval. `start` launches one; `daemon-shutdown` or `archive` ends it, and `stop` does not. A [service](services.md) restarts it after sleep or a reboot. |
+| **Cortex** | A project's memory, decisions and standing rules, kept in one folder outside any tool. Wakes point the agent there; supervision never reads it. See [project memory](project-work.md#where-cortex-lives). |
 | **Panel** | The working word for the place a person looks and acts: a local page looptender serves to the same machine, with a small presence item in the menu bar or tray. Referred to as "the dock" while it is being designed; the name is not settled. |
 
 ## Words to avoid
@@ -42,7 +47,7 @@ The run-discovery documents use "node" and "link" for the record types of the ru
 
 Under preferred routes, work moves to wherever it can continue. That is deliberate, and it is bounded so that it cannot spread on its own:
 
-- A loop uses only the routes, accounts and devices a person has configured for it. looptender never discovers and adopts new ones, creates accounts, logs in, or copies credentials.
+- A loop uses only the routes, accounts and devices a person has configured for it. looptender never discovers and adopts new ones, creates accounts, signs in by itself, or copies a credential into another store or file. `accounts connect` starts a provider's own sign-in only when a person runs it.
 - looptender never installs or starts itself on another machine. A loop moves between devices only by an explicit transfer, and has exactly one owner at a time.
 - Creating a conversation is opt-in per route, capped per loop and spaced in time, and an attempt with an unknown outcome holds for a person instead of trying again.
 - Every move is recorded with its reason, and stop and pause apply before any move.

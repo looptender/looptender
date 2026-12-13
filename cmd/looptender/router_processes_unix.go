@@ -62,8 +62,10 @@ func routerRunCommand(e env, args []string) int {
 			if err == nil && serr == nil {
 				handler.update(f, append([]string{}, st.Accounts...))
 			}
+			handler.keepRestrictions()
 		}
 	}
+	handler.keepRestrictions()
 	srv, err := channel.Listen(*dir)
 	if err != nil {
 		e.errf("router: %v", err)

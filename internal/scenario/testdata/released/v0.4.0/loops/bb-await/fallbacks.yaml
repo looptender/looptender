@@ -1,0 +1,19 @@
+version: 1
+redundancy:
+    min_healthy: 1
+    span: group
+probe:
+    every: 12h0m0s
+    ttl: 24h0m0s
+    daily_cap: 2
+candidates:
+    - id: bb-example-model
+      adapter: bb
+      provider: codex
+      group: example-model
+      bb:
+        thread: thr_example_await_fallback
+        cli: /fictional/upgrade/bin/bb
+        model: example-model
+      probe:
+        kind: codex

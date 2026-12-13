@@ -1,0 +1,3 @@
+{"at":"2026-12-12T12:54:04.533987Z","loop":"bb-active","event":"control","action":"enable","reason":"enabled"}
+{"at":"2026-12-01T09:01:00Z","loop":"bb-active","event":"tick","action":"wake","reason":"idle","state":"idle","target":"primary","outcome":"succeeded"}
+{"at":"2026-12-01T09:06:00Z","loop":"bb-active","event":"tick","action":"none","reason":"active","state":"active","target":"primary","outcome":"succeeded"}

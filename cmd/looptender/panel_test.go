@@ -1656,3 +1656,9 @@ func TestPanelOpeningRetiresTheOldLocation(t *testing.T) {
 	panelCommand(env{context.Background(), &out, &errs}, []string{"stop"})
 	panelStoppedWithin(t, now, "the new server")
 }
+
+func TestPanelUsageSaysControlsAreOnByDefault(t *testing.T) {
+	if strings.Contains(panelUsage, "read-only unless") || !strings.Contains(panelUsage, "--read-only opens one that cannot") {
+		t.Fatalf("panel usage disagrees with the default mode: %s", panelUsage)
+	}
+}

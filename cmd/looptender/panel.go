@@ -584,10 +584,10 @@ const panelUsage = `Usage: looptender panel [--loop NAME | --account ID] [--clas
 Open Looptender Studio, the pages about every registered loop, in your
 browser; --loop opens that loop. --account opens that account on the classic
 panel page, where sign-in is offered. The panel's background process, for this computer only, is started when
-none is running and stops by itself when unused. It is read-only unless it was started
-with --allow-changes, which lets the page pause, stop and resume loops and replace a loop’s own build, each
-after a review and a confirmation. Accounts also offers reviewed provider sign-in
-and quota reads. Opening an account page does not start sign-in. Supervision is not affected by starting,
+none is running and stops by itself when unused. The page can pause, stop and resume
+loops, each after a review and a confirmation; --read-only opens one that cannot. --allow-changes
+also lets it replace a loop’s own build, edit routes and send allowances, and offer reviewed
+provider sign-in and quota reads. Opening an account page does not start sign-in. Supervision is not affected by starting,
 stopping or closing it. --classic opens the classic panel page instead; --studio-dir serves a
 directory of Studio files for a panel this command starts (a running panel keeps its own).`
 
