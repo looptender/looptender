@@ -126,7 +126,7 @@ Control:
                            to record which scheduler entry and trigger called them
   pause | resume           Pause; resume also clears stop, awaiting-user, and completion;
                            resume --await-user-only --since TIME: a person clears only the
-                           await-user hold set at TIME, as status prints it
+                           await-user hold; TIME is the control record's last change, as status prints it
   reply                    Answer a waiting loop: text on standard input goes once, unchanged, with its next
                            wake (-c FILE | --loop NAME; --resume also resumes its await-user hold;
                            --list [--show], --withdraw ID); only from a person's terminal
@@ -476,7 +476,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		takeOver:    fs.Bool("take-over", false, "enable/daemon: explicitly transfer loop ownership; validate: preview transfer eligibility"),
 		keepStop:    fs.Bool("keep-stop", false, "resume: clear the other holds and settle a brief hold, but keep a requested stop"),
 		awaitOnly:   fs.Bool("await-user-only", false, "resume: a person clears only the await-user hold and keeps a pause, stop or completion; only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker"),
-		holdSince:   fs.String("since", "", "resume --await-user-only: the time the hold was set, exactly as status prints it"),
+		holdSince:   fs.String("since", "", "resume --await-user-only: the time of the control record's last change, exactly as status prints it"),
 		routine:     fs.String("routine", "", "enable/resume/tick: scheduler identity to record with the run, as source/routine[/invocation]"),
 		staleAfter:  fs.Duration("stale-after", defaultStaleAfter, "status: age at which recorded history is stale"),
 		client:      fs.String("client", "", "status: the calling program's NAME@VERSION (bb-plugin, macos-menu), recorded for the panel's Versions view"),

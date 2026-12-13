@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -257,6 +258,54 @@ func TestAwaitOnlyResumeRefusals(t *testing.T) {
 			unchanged(t, dir, before)
 		})
 	}
+}
+
+func TestAwaitOnlyResumeRefusesAConsistentPendingTransfer(t *testing.T) {
+	f, dir := awaitOnlyFixture(t)
+	b, err := os.ReadFile(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, f.cfg, strings.Replace(string(b), "  fallbacks: fallbacks.yaml\n", "", 1), 0o600)
+	cfg, err := config.Load(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := &control.PendingBBTransfer{Version: 1, ID: "move_0123456789abcdef0123456789abcdef", From: "thr_primary", To: "thr_alt",
+		Before: cfg.SourceDigest(), After: strings.Repeat("a", 64)}
+	if !pending.Valid() {
+		t.Fatal("the fixture's pending transfer is not valid")
+	}
+	before := setControl(t, dir, func(c *control.File) { c.AwaitingUser, c.PendingTransfer = true, pending })
+	if err := checkTransferSources(cfg, false); !errors.Is(err, control.ErrTransferPending) {
+		t.Fatalf("the earlier check should name the pending transfer: %v", err)
+	}
+	code, out := directAwaitOnly(t, f, control.HoldSince(before))
+	if code == exitOK || !strings.Contains(out, "transfer is pending") {
+		t.Fatalf("%d %s", code, out)
+	}
+	unchanged(t, dir, before)
+}
+
+func TestAwaitOnlyResumeRefusesATransferThatBeganAfterTheEarlierCheck(t *testing.T) {
+	f, dir := awaitOnlyFixture(t)
+	held := setControl(t, dir, func(c *control.File) { c.AwaitingUser = true })
+	pending := &control.PendingBBTransfer{Version: 1, ID: "move_0123456789abcdef0123456789abcdef", From: "thr_primary", To: "thr_alt",
+		Before: strings.Repeat("b", 64), After: strings.Repeat("a", 64)}
+	var during control.File
+	old := awaitOnlyChecked
+	awaitOnlyChecked = func(string) {
+		var err error
+		if during, err = control.Update(dir, func(c *control.File) { c.PendingTransfer = pending }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { awaitOnlyChecked = old })
+	code, out := directAwaitOnly(t, f, control.HoldSince(held))
+	if code == exitOK || !strings.Contains(out, "transfer is pending") {
+		t.Fatalf("%d %s", code, out)
+	}
+	unchanged(t, dir, during)
 }
 
 func TestAwaitOnlyResumeWaitsForTheCheckLock(t *testing.T) {

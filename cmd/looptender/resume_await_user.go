@@ -16,6 +16,8 @@ import (
 
 const awaitOnlyNotPerson = "clearing an await-user hold is a person's step: it is accepted only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker in this process or any process that started it (a variable that is present counts, even empty)"
 
+var awaitOnlyChecked = func(string) {}
+
 func awaitOnlyResume(e env, cfg *config.Config, note, since string) int {
 	if note != "" {
 		e.errf("--note is not supported with --await-user-only; nothing changed")
@@ -30,6 +32,7 @@ func awaitOnlyResume(e env, cfg *config.Config, note, since string) int {
 	if err := checkTransferSources(cfg, false); err != nil {
 		return ownershipError(e, err)
 	}
+	awaitOnlyChecked(dir)
 	var cleared control.AwaitClear
 	var held string
 	newEpisode, endedQuestion := false, ""
