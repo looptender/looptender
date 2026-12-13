@@ -1,8 +1,11 @@
 # Looptender lanes on every provider (design)
 
-Status: **decided 2026-12-13, planned.** Nothing here is built yet. No code,
-configuration key, command or record format changes with this document, and
-AGENTS.md is not edited here.
+Status: **decided 2026-12-13; slice 1 in progress.** Built so far: the lane
+provider recorded at `lanes enable` with the review, Codex lane routes and their
+profile, the handoff folder, and the spent-window refusal
+([native lanes](../native-lanes.md)). Not built: the supervisor starting a
+lane the coordinator requested, which waits for the AGENTS.md wording in
+[section 3](#3-the-safety-boundary). AGENTS.md is not edited here.
 
 ## Decided 2026-12-13
 

@@ -432,9 +432,13 @@ These three optional fields are the only loop-wide bounds on repeated automatic 
 | `max_sends` | none (`0` disables) | This many automatic send attempts have been reserved in the state directory since the allowance last renewed. |
 | `no_progress_timeout` | none (`0` disables) | The Git fingerprint of `progress.repositories` has not changed for this long. With `progress.lanes`, a lane starting or finishing a turn within the last timeout extends it, at most `progress.lane_extensions` times without Git progress. |
 
+A person's [reply](operations.md#answering-a-waiting-loop) is not an automatic send: delivering one does not count toward `max_sends` and does not renew it. Replies have their own fixed caps, not configurable: at most 4 waiting and 8 KiB each per loop, and at most 20 delivered per loop per UTC day.
+
 `loop.limits.max_child_successors` (default `10`; `0` means the default; at most `50`) caps the successor threads a loop creates over its life to replace child lanes blocked on another provider, at most 5 per handoff or command; see [replace blocked child lanes](transfer.md#replace-blocked-child-lanes). It is not a bound on repeated work and is separate from `max_sends`.
 
-`loop.limits.max_new_threads` (default `3`; `0` means the default; at most `10`) is separate: it caps the BB thread creations a loop attempts for handoffs to candidates with `bb.new_thread`, and is not a bound on repeated work. Every attempt not proven refused counts, and two are never made less than one hour apart (fixed). See [hand off to a new conversation](fallbacks.md#hand-off-to-a-new-conversation).
+`loop.limits.max_new_threads` (default `3`; `0` means the default; at most `10`) is separate: it caps the BB thread creations a loop attempts for handoffs to candidates with `bb.new_thread`, and is not a bound on repeated work. Every attempt not proven refused counts, and two are never made less than one hour apart (fixed). A person's move from Studio is not counted here: it keeps the hour's spacing and counts toward `loop.limits.max_person_threads` instead (default `3`; `0` means the default; at most `10`), which only a person renews in Studio ([person move](design/person-move.md)). See [hand off to a new conversation](fallbacks.md#hand-off-to-a-new-conversation).
+
+A [message from another loop](operations.md#messages-between-loops-unreleased) is never a send: it rides a wake the loop sends anyway, so it reserves nothing against `max_sends`, never renews the allowance, and is withheld with that wake when the allowance withholds it.
 
 A reached limit persists an awaiting-user hold; it does not cancel a running or queued turn. Stop, pause and the other control holds take precedence over all three. When several are reached at once the hold names the first of `deadline`, `max_sends`, `no_progress_timeout`.
 
@@ -720,7 +724,7 @@ Some files belong to you and to no single loop. They are kept in one directory u
 | Linux | `$XDG_CONFIG_HOME` or `~/.config` | `$XDG_STATE_HOME` or `~/.local/state` |
 | macOS | `~/Library/Application Support` | the same |
 | Windows | `%AppData%` | `%LOCALAPPDATA%` |
-| Holds | `registry/` (the [loop registry](local-clients.md)), `routes.yaml` (the [standard route list](routes.md)), `loops/<name>` (where [`init`](setup.md) puts a new loop) | `sessions/` ([session claims](operations.md#one-loop-per-session)), `panel/` (the [panel](dock.md)'s runtime files) |
+| Holds | `registry/` (the [loop registry](local-clients.md)), `routes.yaml` (the [standard route list](routes.md)), `loops/<name>` (where [`init`](setup.md) puts a new loop) | `sessions/` ([session claims](operations.md#one-loop-per-session)), `panel/` (the [panel](dock.md)'s runtime files), `messages/` ([messages between loops](operations.md#messages-between-loops-unreleased): the allowed pairs and each loop's mailbox) |
 
 **What the directory is called.** On a computer that has never run the tool it is `looptender`: `~/.config/looptender` and `~/.local/state/looptender` on Linux. On a computer where the tool already keeps files of this kind in a directory named `keepgoing`, its earlier name, the name `keepgoing` is kept for both places, and nothing is moved or copied. An existing setup keeps every file where it is, and a release from before the rename still finds them.
 

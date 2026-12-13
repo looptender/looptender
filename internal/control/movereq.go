@@ -180,3 +180,73 @@ func readPrivateSmall(path, name string) ([]byte, error) {
 	}
 	return raw, nil
 }
+
+const PersonThreadsFileName = "person-threads.json"
+
+type PersonThreads struct {
+	Created   int       `json:"created"`
+	LastAt    time.Time `json:"lastAt,omitempty"`
+	Renewals  int       `json:"renewals,omitempty"`
+	RenewedAt time.Time `json:"renewedAt,omitempty"`
+}
+
+func LoadPersonThreads(stateDir string) (PersonThreads, error) {
+	raw, err := readPrivateSmall(filepath.Join(stateDir, PersonThreadsFileName), PersonThreadsFileName)
+	if raw == nil || err != nil {
+		return PersonThreads{}, err
+	}
+	var p PersonThreads
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&p); err != nil || d.Decode(new(any)) != io.EOF || p.Created < 0 || p.Renewals < 0 {
+		return PersonThreads{}, errors.New(PersonThreadsFileName + " is not a count of threads started by a person's move")
+	}
+	return p, nil
+}
+
+func CountPersonThread(stateDir string, delta int, at time.Time) error {
+	l, err := lock.AcquireNamed(stateDir, lock.Control)
+	if err != nil {
+		return err
+	}
+	defer l.Release()
+	p, err := LoadPersonThreads(stateDir)
+	if err != nil {
+		return err
+	}
+	p.Created += delta
+	if p.Created < 0 {
+		p.Created = 0
+	}
+	if delta > 0 {
+		p.LastAt = at.UTC()
+	}
+	path := filepath.Join(stateDir, PersonThreadsFileName)
+	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
+		return errors.New(PersonThreadsFileName + " is not a regular file")
+	}
+	b, err := json.MarshalIndent(p, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeAtomic(path, append(b, '\n'), 0o600)
+}
+
+func RenewPersonThreads(stateDir string, at time.Time) (PersonThreads, error) {
+	l, err := lock.AcquireNamed(stateDir, lock.Control)
+	if err != nil {
+		return PersonThreads{}, err
+	}
+	defer l.Release()
+	path := filepath.Join(stateDir, PersonThreadsFileName)
+	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
+		return PersonThreads{}, errors.New(PersonThreadsFileName + " is not a regular file")
+	}
+	before, _ := LoadPersonThreads(stateDir)
+	p := PersonThreads{LastAt: before.LastAt, Renewals: before.Renewals + 1, RenewedAt: at.UTC()}
+	b, err := json.MarshalIndent(p, "", "  ")
+	if err != nil {
+		return PersonThreads{}, err
+	}
+	return p, writeAtomic(path, append(b, '\n'), 0o600)
+}

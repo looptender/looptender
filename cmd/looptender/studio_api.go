@@ -34,6 +34,7 @@ const (
 	studioLoopArchivePrefix = "api/v2/loop-archive/"
 	studioPagePrefix        = "studio/"
 	studioOpenKey           = "studio"
+	studioAccountsPage      = "accounts"
 	studioSchemaVersion     = 2
 	studioMaxStreams        = 8
 	studioKeepAlive         = 25 * time.Second
@@ -77,6 +78,10 @@ type studioNeed struct {
 	RequiresPresence bool       `json:"requiresPresence,omitempty"`
 	ExpiresAt        *time.Time `json:"expiresAt,omitempty"`
 	ActionNote       string     `json:"actionNote,omitempty"`
+	Note             string     `json:"note,omitempty"`
+	NoteMasked       bool       `json:"noteMasked,omitempty"`
+	MaskedNote       string     `json:"maskedNote,omitempty"`
+	NoteWithheld     bool       `json:"noteWithheld,omitempty"`
 }
 
 type studioLane struct {
@@ -156,6 +161,8 @@ type studioLoop struct {
 	RouteMode      string                `json:"routeMode,omitempty"`
 	RouteCan       []string              `json:"routeCan,omitempty"`
 	MoveTo         []studioMoveTarget    `json:"moveTo,omitempty"`
+	MoveToProvider bool                  `json:"moveToProvider,omitempty"`
+	PersonMoves    *studioPersonMoves    `json:"personMoves,omitempty"`
 	MoveWaiting    *studioMoveWaiting    `json:"moveWaiting,omitempty"`
 	MoveOutcome    *studioMoveOutcome    `json:"moveOutcome,omitempty"`
 	Sends          *studioSends          `json:"sends,omitempty"`
@@ -190,26 +197,29 @@ type studioWindow struct {
 }
 
 type studioAccount struct {
-	ID                 string               `json:"id,omitempty"`
-	Label              string               `json:"label"`
-	Provider           string               `json:"provider"`
-	ProviderName       string               `json:"providerName"`
-	State              string               `json:"state"`
-	Text               string               `json:"text,omitempty"`
-	Freshness          string               `json:"freshness,omitempty"`
-	ObservedAt         *time.Time           `json:"observedAt,omitempty"`
-	FailedRefreshAt    *time.Time           `json:"failedRefreshAt,omitempty"`
-	FailedRefreshText  string               `json:"failedRefreshText,omitempty"`
-	Loops              []string             `json:"loops"`
-	Use                string               `json:"use,omitempty"`
-	Warning            string               `json:"warning,omitempty"`
-	ReservePercent     int                  `json:"reservePercent,omitempty"`
-	CanReauth          bool                 `json:"canReauth"`
-	Updates            studioAccountUpdates `json:"updates"`
-	Stale              bool                 `json:"stale,omitempty"`
-	RestrictedAt       *time.Time           `json:"restrictedAt,omitempty"`
-	RestrictionUnsaved bool                 `json:"restrictionUnsaved,omitempty"`
-	Windows            []studioWindow       `json:"windows"`
+	ID                  string               `json:"id,omitempty"`
+	Label               string               `json:"label"`
+	Provider            string               `json:"provider"`
+	ProviderName        string               `json:"providerName"`
+	State               string               `json:"state"`
+	Text                string               `json:"text,omitempty"`
+	Freshness           string               `json:"freshness,omitempty"`
+	ObservedAt          *time.Time           `json:"observedAt,omitempty"`
+	FailedRefreshAt     *time.Time           `json:"failedRefreshAt,omitempty"`
+	FailedRefreshText   string               `json:"failedRefreshText,omitempty"`
+	Loops               []string             `json:"loops"`
+	Use                 string               `json:"use,omitempty"`
+	Warning             string               `json:"warning,omitempty"`
+	ReservePercent      int                  `json:"reservePercent,omitempty"`
+	CanReauth           bool                 `json:"canReauth"`
+	DefaultLogin        bool                 `json:"defaultLogin,omitempty"`
+	Updates             studioAccountUpdates `json:"updates"`
+	Stale               bool                 `json:"stale,omitempty"`
+	RestrictedAt        *time.Time           `json:"restrictedAt,omitempty"`
+	RestrictionUnsaved  bool                 `json:"restrictionUnsaved,omitempty"`
+	DefaultLoginHeldAt  *time.Time           `json:"defaultLoginHeldAt,omitempty"`
+	DefaultLoginUnsaved bool                 `json:"defaultLoginHeldUnsaved,omitempty"`
+	Windows             []studioWindow       `json:"windows"`
 }
 
 type studioSwitching struct {
@@ -229,6 +239,8 @@ type studioRouterView struct {
 	held       map[string]bool
 	restricted map[string]time.Time
 	unsaved    map[string]bool
+	stateHeld  map[string]time.Time
+	stateSafe  map[string]bool
 	next       string
 	nextState  string
 }
@@ -489,6 +501,17 @@ func studioCan(can []string) []string {
 	return out
 }
 
+func studioNeedNote(need *studioNeed, n dockNeed, identifiers bool) {
+	if n.Note == "" {
+		return
+	}
+	if !identifiers {
+		need.NoteWithheld = true
+		return
+	}
+	need.Note, need.NoteMasked, need.MaskedNote = n.Note, n.NoteMasked, n.MaskedNote
+}
+
 func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	out := studioSnapshot{SchemaVersion: studioSchemaVersion, ReadAt: r.ReadAt, Complete: r.Complete, Build: build,
 		NeedsYou: []studioNeed{}, Loops: []studioLoop{}}
@@ -585,7 +608,9 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 		if actions == nil {
 			actions = []string{}
 		}
-		out.NeedsYou = append(out.NeedsYou, studioNeed{Key: n.Key, Loop: n.Loop, Kind: n.Kind, Waiting: n.Waiting, By: n.By, Reason: n.Reason, Since: n.Since, Actions: actions})
+		need := studioNeed{Key: n.Key, Loop: n.Loop, Kind: n.Kind, Waiting: n.Waiting, By: n.By, Reason: n.Reason, Since: n.Since, Actions: actions}
+		studioNeedNote(&need, n, r.Identifiers)
+		out.NeedsYou = append(out.NeedsYou, need)
 	}
 	out.NeedsYou = append(out.NeedsYou, studioApprovalNeedsFromReport(r)...)
 	out.Summary.NeedsYou = len(out.NeedsYou)
@@ -673,7 +698,7 @@ func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRoute
 				reserve = r
 			}
 		}
-		row := studioAccount{ID: a.Handle, Label: studioAccountLabel(a.Label, a.Provider), Provider: a.Provider, ProviderName: studioProviderName(a.Provider), State: a.QuotaState, Text: a.QuotaText, Freshness: a.Freshness, ObservedAt: a.ReadAt, FailedRefreshAt: a.FailedRefreshAt, FailedRefreshText: a.FailedRefreshText, Loops: []string{}, ReservePercent: reserve, CanReauth: canReauth[a.Handle], Windows: []studioWindow{}}
+		row := studioAccount{ID: a.Handle, Label: studioAccountLabel(a.Label, a.Provider), Provider: a.Provider, ProviderName: studioProviderName(a.Provider), State: a.QuotaState, Text: a.QuotaText, Freshness: a.Freshness, ObservedAt: a.ReadAt, FailedRefreshAt: a.FailedRefreshAt, FailedRefreshText: a.FailedRefreshText, Loops: []string{}, ReservePercent: reserve, CanReauth: canReauth[a.Handle], DefaultLogin: a.DefaultLogin, Windows: []studioWindow{}}
 		for _, lu := range a.Loops {
 			if lu.Basis != "unknown" {
 				row.Loops = append(row.Loops, lu.Loop)
@@ -1131,8 +1156,11 @@ func studioChangePath(r *http.Request, rest string) (string, bool) {
 	if studioLoopRouteAction[req.Action] {
 		return studioLoopRoutesPrefix + key + "/" + step, true
 	}
-	if req.Action == studioMoveAction {
+	if req.Action == studioMoveAction || req.Action == studioMoveToAction || req.Action == studioMoveToOptionsAction || req.Action == studioRenewPersonMovesAction {
 		return studioLoopMovePrefix + key + "/" + step, true
+	}
+	if studioOpenActions[req.Action] {
+		return studioLoopOpenPrefix + key + "/" + step, true
 	}
 	return "", false
 }

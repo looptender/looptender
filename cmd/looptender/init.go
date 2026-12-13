@@ -17,6 +17,7 @@ import (
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/contextimport"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/loopcontext"
@@ -65,6 +66,10 @@ type initOptions struct {
 	stall, wake, backoff, interval                       time.Duration
 	nudges, reprompts, probeCap                          int
 	nonInteractive, dryRun, withGoal, allowShare         bool
+	contextImport                                        string
+	advanced, terminal, short                            bool
+	goalGiven, limitsGiven                               bool
+	prompter                                             initPrompter
 	noIdleSpacing                                        bool
 	laneProgress                                         bool
 	laneExtensions                                       int
@@ -110,6 +115,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.StringVar(&o.memoryPrevious, "memory-previous", "", "optional absolute checkpoint reference")
 	fs.BoolVar(&o.noMemory, "no-memory", false, "with --succeeds, do not carry over the earlier loop's memory binding")
 	fs.StringVar(&o.task, "task", "", "task text (use --task-file to keep it out of shell history)")
+	fs.StringVar(&o.contextImport, "context-import", "", "bb: current asks the thread's next full wake to write proposed project memory for the person to review; none does not ask (a person's choice, refused from an agent session)")
 	fs.BoolVar(&o.withGoal, "with-goal", false, "record a goal referencing the private task snapshot and share its current revision in future prompts")
 	fs.StringVar(&o.taskFile, "task-file", "", "import task text once; - reads up to 1 MiB from stdin with --non-interactive")
 	fs.DurationVar(&o.noProgressTimeout, "no-progress-timeout", 0, "hold after this time without verified Git changes; zero disables")
@@ -148,6 +154,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.IntVar(&o.reprompts, "max-reprompts", config.DefaultMaxReprompts, "error re-prompts before awaiting a person")
 	fs.IntVar(&o.probeCap, "probe-daily-cap", 2, "scheduled probes per fallback per UTC day; exact/manual probes are additional")
 	fs.BoolVar(&o.nonInteractive, "non-interactive", false, "require missing inputs as flags; do not prompt")
+	fs.BoolVar(&o.advanced, "advanced", false, "on a terminal, ask every setup question instead of the short four")
 	fs.BoolVar(&o.dryRun, "dry-run", false, "preview the resolved setup without writing files")
 	fs.BoolVar(&o.noIdleSpacing, "no-idle-spacing", false, "leave progress.idle_spacing out of the new configuration: an idle session is then woken at every eligible check (setup otherwise writes first 10m, max 50m)")
 	fs.BoolVar(&o.laneProgress, "lane-progress", false, "opt in: also count a lane starting or finishing a turn as progress for --no-progress-timeout, a bounded number of times without Git progress (progress.lanes; for a coordinator whose lanes do the work; with --succeeds, the continued loop's setting is carried)")
@@ -163,12 +170,22 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		e.errf("init: unexpected positional arguments")
 		return exitUsage
 	}
+	if o.advanced && o.nonInteractive {
+		e.errf("init: --advanced applies to the questions; --non-interactive asks none")
+		return exitUsage
+	}
+	o.terminal = !o.nonInteractive && initInputIsTerminal(input)
+	o.short = o.terminal && !o.advanced && o.succeeds == ""
 	if (asJSON || o.taskFile == "-") && !o.nonInteractive {
 		e.errf("init: --json and stdin task input require --non-interactive")
 		return exitUsage
 	}
 	visited := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+	o.goalGiven = visited["with-goal"]
+	for _, f := range []string{"stall-after", "wake-every", "backoff", "interval", "max-nudges", "max-reprompts"} {
+		o.limitsGiven = o.limitsGiven || visited[f]
+	}
 	if o.noModelPolicy && (o.succeeds == "" || o.modelPolicyPath != "") {
 		e.errf("init: --no-model-policy applies only with --succeeds, and not with --model-policy")
 		return exitUsage
@@ -191,6 +208,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		e.errf("init: %v", err)
 		return exitUsage
 	}
+	if o.agent == config.SessionpipeAdapter && o.contextImport == initContextImportCurrent {
+		e.errf("init: --context-import current: %v; nothing was created", contextimport.ErrNoConversation)
+		return exitUsage
+	}
 	if o.agent == config.SessionpipeAdapter {
 		return setupSessionpipe(e, o, spSession, spEventsFile, input, visited, asJSON)
 	}
@@ -203,6 +224,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 			err = snapshot.ErrCreation
 		}
 		e.errf("init: %v", err)
+		return exitUsage
+	}
+	if err := initContextImportProblem(o, visited); err != nil {
+		e.errf("init: %v; nothing was created", err)
 		return exitUsage
 	}
 	if o.nonInteractive && o.detectTakeover && o.agent == "bb" && !visited["new-thread-provider"] && len(o.fallbacks) == 0 && o.routes != config.RoutesStandard {
@@ -267,13 +292,16 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 				return exitFailed
 			}
 			initRecordNames(e, o, filepath.Join(o.directory, config.FileName), e.stderr)
+			initRecordRegistration(e, filepath.Join(o.directory, config.FileName))
 			initRecordDecisions(e, o, cfg.Loop.StateDir, e.stderr)
 			initRecordReviewLevel(e, o, cfg.Loop.StateDir)
 			initRecordMemoryDir(e, o, cfg.Loop.StateDir, e.stderr)
 			initRecordFeedbackRecords(e, o, cfg.Loop.StateDir, e.stderr)
+			initRecordContextImport(e, o, filepath.Join(o.directory, config.FileName), e.stderr)
 		}
 		return printInitJSON(e, o, cfg, goal)
 	}
+	printInitSummary(e.stdout, o, filepath.Join(o.directory, config.FileName))
 	fmt.Fprintf(e.stdout, "Loop: %s\nTarget: %s\nProvider: %s; quota group: %s\nProject: %s\nConfiguration: %s\nState: %s\n", o.name, cfg.Loop.Agent.Describe(), cfg.Loop.Provider, cfg.Loop.Group, o.project, filepath.Join(o.directory, config.FileName), cfg.Loop.StateDir)
 	if o.displayName != "" {
 		fmt.Fprintf(e.stdout, "Display name: %s\n", o.displayName)
@@ -346,9 +374,23 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	printReviewLevelCarry(e.stdout, o.reviewCarry)
 	printInitMemoryDir(e.stdout, o)
 	printInitModelPolicy(e.stdout, cfg, o)
+	if o.short {
+		printShortInitDefaults(e.stdout, o)
+	}
 	if o.dryRun {
 		fmt.Fprintln(e.stdout, "Dry run: no files written.")
 		return exitOK
+	}
+	if o.short {
+		create, err := confirmShortInit(e, o.prompter, o.name)
+		if err != nil {
+			e.errf("init: %v", err)
+			return exitFailed
+		}
+		if !create {
+			fmt.Fprintln(e.stdout, "Cancelled: the answer was not the loop's name. Nothing written, so there is no doctor or start command to run.")
+			return exitFailed
+		}
 	}
 	if err := e.ctx.Err(); err != nil {
 		e.errf("init: %v", err)
@@ -360,10 +402,12 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	}
 	cfgPath := filepath.Join(o.directory, config.FileName)
 	initRecordNames(e, o, cfgPath, e.stdout)
+	initRecordRegistration(e, cfgPath)
 	initRecordDecisions(e, o, cfg.Loop.StateDir, e.stdout)
 	initRecordReviewLevel(e, o, cfg.Loop.StateDir)
 	initRecordMemoryDir(e, o, cfg.Loop.StateDir, e.stdout)
 	initRecordFeedbackRecords(e, o, cfg.Loop.StateDir, e.stdout)
+	initRecordContextImport(e, o, cfgPath, e.stdout)
 	if goal != nil {
 		printGoal(e, goal.Summary(), false)
 	}
@@ -380,7 +424,9 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	return exitOK
 }
 
-const initGitRemedy = `choose a Git checkout with at least one commit (in a new repository: git init, then git commit --allow-empty -m "Initial commit"); no setup written`
+const initGitRemedyText = `choose a Git checkout with at least one commit (in a new repository: git init, then git commit --allow-empty -m "Initial commit")`
+
+const initGitRemedy = initGitRemedyText + "; no setup written"
 
 func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (string, error), visited map[string]bool) error {
 	if o.task != "" && o.taskFile != "" {
@@ -392,29 +438,12 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 		}
 		return nil
 	}
-	r := bufio.NewReader(input)
-	askLine := func(label, value string) (string, error) {
-		if err := e.ctx.Err(); err != nil {
-			return "", err
-		}
-		fmt.Fprintf(e.stdout, "%s [%s]: ", label, value)
-		s, err := readInitLine(e.ctx, r)
-		if err != nil {
-			return "", fmt.Errorf("input ended; no setup written (use --non-interactive for scripts): %w", err)
-		}
-		return strings.TrimSuffix(strings.TrimSuffix(s, "\n"), "\r"), nil
+	p := initPrompter{e: e, r: bufio.NewReader(input), terminal: o.terminal}
+	if f, ok := input.(*os.File); ok && o.terminal {
+		p.tty = f
 	}
-	ask := func(label, value string) (string, error) {
-		s, err := askLine(label, value)
-		if err != nil {
-			return "", err
-		}
-		s = strings.TrimSpace(s)
-		if s == "" {
-			s = value
-		}
-		return s, nil
-	}
+	o.prompter = p
+	ask := p.ask
 	str := func(flag, label string, value *string, def string) error {
 		if visited[flag] {
 			return nil
@@ -433,14 +462,25 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 	if len(installed) == 0 {
 		return errors.New("no supported CLI found on PATH (codex, claude, bb, Grok Build (formerly Cursor) CLI agent, or Antigravity CLI agy)")
 	}
-	if err := str("name", "Loop name", &o.name, "my-loop"); err != nil {
+	if o.short {
+		return collectShortInit(e, o, p, installed, lookPath, visited)
+	}
+	checked := func(flag, label string, value *string, def string, check func(string) error) error {
+		if visited[flag] {
+			return nil
+		}
+		s, err := p.valid(label, def, false, check)
+		*value = s
+		return err
+	}
+	if err := checked("name", "Loop name", &o.name, "my-loop", initNameProblem); err != nil {
 		return err
 	}
 	cwd, err := os.Getwd()
 	if err != nil {
 		return err
 	}
-	if err := str("project", "Project directory", &o.project, cwd); err != nil {
+	if err := checked("project", "Project directory", &o.project, cwd, initProjectProblem(e.ctx)); err != nil {
 		return err
 	}
 	if o.task == "" && o.taskFile == "" {
@@ -448,7 +488,7 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 			return err
 		}
 		if o.taskFile == "" {
-			if o.task, err = askLine("Task and completion criteria", ""); err != nil {
+			if o.task, err = p.valid("Task and completion criteria", "", true, initTaskProblem); err != nil {
 				return err
 			}
 		}
@@ -467,14 +507,18 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 			return errors.New("goal choice must be yes or no")
 		}
 	}
-	if err := str("agent", "Agent", &o.agent, installed[0]); err != nil {
+	if !visited["agent"] && o.terminal {
+		if o.agent, err = p.agent(installed); err != nil {
+			return err
+		}
+	} else if err := checked("agent", "Agent", &o.agent, installed[0], initAgentProblem(installed)); err != nil {
 		return err
 	}
 	if o.agent == "bb" {
-		if err := str("thread", "Existing BB thread ID (bb status in that thread shows it)", &o.thread, ""); err != nil {
+		if err := checked("thread", "Existing BB thread ID (bb status in that thread shows it)", &o.thread, "", initRequired("enter the thread ID; bb status in that thread shows it")); err != nil {
 			return err
 		}
-		if err := str("provider", "Existing thread provider label (for example claude-code or codex)", &o.provider, ""); err != nil {
+		if err := checked("provider", "Existing thread provider label (for example claude-code or codex)", &o.provider, "", initRequired("enter the thread's provider label, for example claude-code or codex")); err != nil {
 			return err
 		}
 		if !visited["account"] {
@@ -641,7 +685,10 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 		}
 		*q.value = v
 	}
-	return str("directory", "New private setup directory (blank uses user configuration directory)", &o.directory, "")
+	if err := str("directory", "New private setup directory (blank uses user configuration directory)", &o.directory, ""); err != nil {
+		return err
+	}
+	return initAskContextImport(o, visited, ask, e.stdout)
 }
 
 func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string, error)) (map[string][]byte, *config.Config, error) {
@@ -694,11 +741,11 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 		}
 		o.task = string(b)
 	}
-	if strings.TrimSpace(o.task) == "" {
-		return fail(errors.New("task must not be empty: describe the work and how to tell it is done, or name a task file; no setup written"))
+	if initTaskProblem(o.task) != nil {
+		return fail(fmt.Errorf("%w; no setup written", errInitTaskEmpty))
 	}
-	if o.name == "" || len(o.name) > 64 || strings.Trim(o.name, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" || o.name[0] == '-' {
-		return fail(errors.New("name must be 1-64 lowercase letters, digits, or hyphens, starting with a letter or digit"))
+	if err := initNameProblem(o.name); err != nil {
+		return fail(err)
 	}
 	if o.displayName != "" {
 		o.displayName = state.CleanDisplayName(o.displayName)
@@ -1287,6 +1334,18 @@ func readInitLine(ctx context.Context, r *bufio.Reader) (string, error) {
 		return "", ctx.Err()
 	case v := <-done:
 		return v.line, v.err
+	}
+}
+
+const initRegistrationWarning = "init: warning: the loop was created but its reference was not registered, so BB may offer Add to Looptender on its thread until it is started; register it with looptender registry add -c %s"
+
+func initRecordRegistration(e env, cfgPath string) {
+	cfg, err := config.Load(cfgPath)
+	if err != nil || cfg.Loop.Adapter != "bb" || cfg.Loop.BB == nil || cfg.Loop.BB.Thread == "" || cfg.Loop.BB.NewThread {
+		return
+	}
+	if cfg.CheckSources() != nil || registryCommand(env{e.ctx, io.Discard, io.Discard}, []string{"add", "-c", cfg.Path()}) != exitOK {
+		e.errf(initRegistrationWarning, commandQuote(cfgPath))
 	}
 }
 

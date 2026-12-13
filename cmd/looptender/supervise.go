@@ -28,6 +28,7 @@ import (
 	"github.com/looptender/looptender/internal/hostcheck"
 	"github.com/looptender/looptender/internal/incident"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/reply"
 	"github.com/looptender/looptender/internal/report"
 	"github.com/looptender/looptender/internal/rungraph"
 	"github.com/looptender/looptender/internal/snapshot"
@@ -374,7 +375,7 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 			return ownershipError(e, err)
 		}
 		publishLease(monitor, lease)
-		sig := controlSignature(cfg.Loop.StateDir)
+		sig := waitSignature(cfg.Loop.StateDir)
 		monitor.Update("checking", nil)
 		pass := e
 		pass.ctx = daemonPassContext(e.ctx, monitor)
@@ -448,7 +449,7 @@ func waitForNext(ctx context.Context, cfg *config.Config, sig string, monitor *d
 }
 
 func waitForNextWithPoll(ctx context.Context, cfg *config.Config, sig string, monitor *daemoninfo.Server, poll func(context.Context) bool) bool {
-	if controlSignature(cfg.Loop.StateDir) != sig {
+	if waitSignature(cfg.Loop.StateDir) != sig {
 		monitor.Update("waiting", nil)
 		return ctx.Err() == nil
 	}
@@ -464,7 +465,7 @@ func waitForNextWithPoll(ctx context.Context, cfg *config.Config, sig string, mo
 			if ctx.Err() != nil {
 				return false
 			}
-			if now.After(plan.deadline) || controlSignature(cfg.Loop.StateDir) != sig {
+			if now.After(plan.deadline) || waitSignature(cfg.Loop.StateDir) != sig {
 				return true
 			}
 			if plan.online != nil && !now.Before(plan.nextNetwork) {
@@ -473,7 +474,7 @@ func waitForNextWithPoll(ctx context.Context, cfg *config.Config, sig string, mo
 					return ctx.Err() == nil
 				}
 			}
-			if poll(ctx) || controlSignature(cfg.Loop.StateDir) != sig {
+			if poll(ctx) || waitSignature(cfg.Loop.StateDir) != sig {
 				return ctx.Err() == nil
 			}
 		}
@@ -537,6 +538,10 @@ func pollWake(ctx context.Context, cfg *config.Config, leases ...*ownerLease) bo
 	return supervise.PollWake(ctx, cfg, nil)
 }
 
+func waitSignature(stateDir string) string {
+	return controlSignature(stateDir) + reply.Signature(stateDir)
+}
+
 func controlSignature(stateDir string) string {
 	return controlSignatureWithOpen(stateDir, control.OpenSnapshot)
 }
@@ -577,6 +582,7 @@ func archiveSignature(stateDir string) string {
 }
 
 type statusOut struct {
+	Replies                  *replyStatus               `json:"replies,omitempty"`
 	Delivery                 *deliveryView              `json:"delivery,omitempty"`
 	Assignments              control.AssignmentSummary  `json:"assignments"`
 	MigrationReview          *control.MigrationSummary  `json:"migrationReview,omitempty"`
@@ -729,6 +735,9 @@ type newThreadStatus struct {
 	Created       int        `json:"created"`
 	Max           int        `json:"max"`
 	Pending       bool       `json:"pending"`
+	ByPersonMove  int        `json:"byPersonMove,omitempty"`
+	PersonMax     int        `json:"personMax,omitempty"`
+	PersonBad     bool       `json:"personCountUnreadable,omitempty"`
 	Active        *time.Time `json:"activeCreatedAt,omitempty"`
 	NextAllowedAt *time.Time `json:"nextAllowedAt,omitempty"`
 }
@@ -868,6 +877,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		return code
 	}
 	w := e.stdout
+	printStatusSummary(w, out, st)
 	fmt.Fprintf(w, "loop:      %s\n", out.Loop)
 	for _, s := range out.SharedWith {
 		fmt.Fprintf(w, "shared:    %s\n", s)
@@ -907,9 +917,15 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if !out.stateUnreadable {
 		printPromptSend(w, out.PromptSend)
 	}
+	printReplies(w, out.Replies)
 	printWakePolicy(w, out.WakePolicy)
-	if n := out.NewThreads; !out.stateUnreadable && (n.Created > 0 || n.Pending) {
+	if n := out.NewThreads; !out.stateUnreadable && (n.Created > 0 || n.Pending || n.ByPersonMove > 0 || n.PersonBad) {
 		fmt.Fprintf(w, "new threads: keepgoing has used %d of at most %d BB thread creation(s) for handoffs", n.Created, n.Max)
+		if n.PersonBad {
+			fmt.Fprint(w, "; the count of threads started by a person's move cannot be read, so moves that start a new BB thread are refused until a person renews it in Studio")
+		} else if n.ByPersonMove > 0 {
+			fmt.Fprintf(w, "; %d of at most %d started by a person's move, counted apart from that limit and renewed only by a person in Studio", n.ByPersonMove, n.PersonMax)
+		}
 		if n.Active != nil {
 			fmt.Fprintf(w, "; the active target is one of them, created %s", when(*n.Active))
 		}
@@ -1003,6 +1019,12 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 			fmt.Fprintf(w, " (%s)", s.ID)
 		}
 		fmt.Fprintf(w, "; %s\n", s.Message)
+		if s.Turn != "" {
+			fmt.Fprintf(w, "turn now:  %s (read from the runner's turn lock, not the last check)\n", openTurnText(s.Turn))
+		}
+		if s.PersonOpen {
+			fmt.Fprintln(w, "opened:    a person has this session open; the loop is paused until they hand it back (looptender open --hand-back)")
+		}
 		if message := permissionHistoryText(s.PermissionHistory); message != "" {
 			fmt.Fprintln(w, message)
 		}
@@ -1293,6 +1315,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if line := lanesStatusLine(cfg.Loop.StateDir); line != "" {
 		fmt.Fprintln(w, line)
 	}
+	if line := messagesStatusLine(cfg.Loop.StateDir); line != "" {
+		fmt.Fprintln(w, line)
+	}
 	if d := out.DiskSpace; d.Level == "low" || d.Level == "critical" {
 		fmt.Fprintf(w, "disk:      %s\n", d.Message)
 	}
@@ -1483,6 +1508,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	}
 	out.Assignments = assignmentStatus(cfg, ctl)
 	out.PromptSend = describePromptSend(st.LastPromptSend, out.Goal)
+	out.Replies = describeReplies(l.StateDir, now)
 	out.WakePolicy = describeWakePolicy(l, cfg.Path())
 	if st.GoalCopy != nil && st.GoalCopy.Valid() {
 		out.PromptSend.GoalCopy = st.GoalCopy
@@ -1613,6 +1639,12 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.ReviewLevel = &rl
 	out.MemoryDir = memoryDirOf(cfg)
 	out.NewThreads = newThreadStatus{Created: st.NewThreadsCreated, Max: l.Limits.MaxNewThreads, Pending: st.NewThreadIntent != nil}
+	out.NewThreads.PersonMax = l.Limits.PersonThreads()
+	if pt, err := control.LoadPersonThreads(l.StateDir); err == nil {
+		out.NewThreads.ByPersonMove = pt.Created
+	} else {
+		out.NewThreads.PersonBad = true
+	}
 	out.SuccessorPlans = successorPlans(cfg)
 	if s := st.ChildSuccessors; s != nil || st.ChildSuccessorsCreated > 0 {
 		out.Successors = &successorStatus{Created: st.ChildSuccessorsCreated, Max: l.Limits.MaxChildSuccessors}
@@ -1673,7 +1705,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.Runtime.NextCheck = out.Daemon.NextCheck
 	}
 	if out.TargetConfigured {
-		out.TargetSession = savedSession(l.StateDir, st.Target(), out.TargetAgent.Adapter)
+		out.TargetSession = targetSessionOf(l.StateDir, openTargetOf(cfg, st), ctl.Paused && openMarked(l.StateDir))
 		if !out.stateUnreadable && st.Target() == state.Primary && out.TargetAgent.Adapter == "antigravity" {
 			out.TargetSession.PermissionHistory = historicalPermission(cfg, out.TargetSession.ID)
 		}
@@ -1805,6 +1837,14 @@ func controlCaller(f control.File) string {
 	return "other_thread"
 }
 
+var stopDaemonAnswers = func(ctx context.Context, stateDir string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	return inspectDaemon(ctx, stateDir, version, false).State == "responsive"
+}
+
+const stopDaemonNote = "Its daemon keeps running and sends nothing while the loop is stopped. When you are done with the loop, archive it: that also ends the daemon at its next check (daemon-shutdown ends it now)."
+
 func controlCmd(e env, cfg *config.Config, cmd, note string, takeOver ...bool) int {
 	return controlCmdLanes(e, cfg, cmd, note, false, false, takeOver...)
 }
@@ -1915,6 +1955,11 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			}
 		}
 		if cmd == "resume" {
+			if guard, ok := e.ctx.Value(resumeGuardKey{}).(func(control.File) error); ok {
+				if err := guard(*f); err != nil {
+					return err
+				}
+			}
 			if err := control.CheckTransferReady(*f); err != nil {
 				return err
 			}
@@ -2049,6 +2094,9 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		}
 	}
 	fmt.Fprintf(e.stdout, "%s: %s\n", cfg.Loop.Name, f.Summary())
+	if cmd == "stop" && f.Stop && stopDaemonAnswers(e.ctx, cfg.Loop.StateDir) {
+		fmt.Fprintln(e.stdout, stopDaemonNote)
+	}
 	if r := f.SelfResumed; selfResumed != "" && r != nil {
 		fmt.Fprintf(e.stdout, "self-resume: %s\n", selfResumeText(*r))
 		if !f.Supervising() {

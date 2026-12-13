@@ -47,6 +47,10 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
   schedule tick|daemon     Run owned schedules once, or about once a minute until stopped
   legacy-retire prepare|execute|reconcile  Explicit Darwin legacy supervisor retirement; no replacement
   status                   Show control, active target, window, and fallback health
+  open                     Show how to open a headless loop's session in its provider's app or
+                           terminal, and whether a turn is running now. --pause (a person only)
+                           pauses the loop and waits for no running turn; --launch WAY (a person
+                           only) opens it. Resume hands the session back
   context                  Show what a supervised session may know about its loop: owner, holds,
                            bounds used and remaining, lane policy, session commands and retained
                            authority (text or --json); read-only, no provider or daemon queries.
@@ -99,10 +103,11 @@ Local client discovery:
                            --thread prints only that thread's ID, for a callback that must survive a handoff
                            (--project DIR | --loop NAME), following succession and successor records
   inbox [list]             Read deduplicated cross-loop notices (--all includes cleared; --json)
+  messages                 Short reports between loops a person paired: send, read, list, pairs, allow, withdraw
   migrate                  Say what moving the per-user directories from keepgoing/ to looptender/ would do;
                            --apply moves them and leaves a link, --undo --apply moves them back
-  dock                     Serve the read-only looptender panel for every registered loop on 127.0.0.1
-  panel                    Open the looptender panel in your browser, starting it when needed; also status, stop, list
+  dock                     Windows only: serve the read-only old panel page on 127.0.0.1; elsewhere use panel
+  panel                    Open Looptender Studio in your browser, starting it when needed; also status, stop, list
   studio remote            Reach Studio from your own devices over your tailnet with passkeys: enable, serve, pair, devices, revoke, off, forget, status
 
 Goal metadata:
@@ -116,6 +121,9 @@ Control:
                            enable, resume, start, daemon and tick take --routine source/routine[/invocation]
                            to record which scheduler entry and trigger called them
   pause | resume           Pause; resume also clears stop, awaiting-user, and completion
+  reply                    Answer a waiting loop: text on standard input goes once, unchanged, with its next
+                           wake (-c FILE | --loop NAME; --resume also resumes its await-user hold;
+                           --list [--show], --withdraw ID); only from a person's terminal
   stop                     Stop the running session on the next pass, then send nothing
   complete                 Mark the task finished; hold until resume
   await-user               Mark the loop as waiting for a person; --withdraw --note WHY: the
@@ -290,6 +298,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return registryCommand(e, rest)
 	case "inbox":
 		return inboxCommand(e, rest)
+	case "messages":
+		return messagesCommand(e, rest)
 	case "migrate":
 		return migrateCommand(e, rest)
 	case "accounts":
@@ -308,6 +318,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return sharedRulesCommand(e, rest)
 	case "review-level":
 		return reviewLevelCommand(e, rest)
+	case "reply":
+		return replyCommand(e, rest)
 	case "feedback-records":
 		return feedbackRecordsCommand(e, rest)
 	case "transfer":
@@ -326,6 +338,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			}
 		}
 		return code
+	case "open":
+		return openCommand(e, rest)
 	case "lanes":
 		return lanesCommand(e, rest, doctorExec, doctorExecLimit(inventoryListLimit))
 	case "assignment":
