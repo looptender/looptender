@@ -30,8 +30,8 @@ answers four questions that design left open, using what ACP provides:
   refuse these actions for a lane with no event log, so that no one believes a
   lane was steered when it was not.
 - **No session ID on the lane record.** `lanes.json` holds no session ID, so
-  there is no follow-up turn and no "open in the provider's app". Lane
-  `thr_n9bcvv63ur` is adding `sessionId` and `sessionHome` to the lane record,
+  there is no follow-up turn and no "open in the provider's app". Another
+  lane is adding `sessionId` and `sessionHome` to the lane record,
   read from each CLI's structured output. Its branch is not yet a pull
   request. This design reuses those fields and adds none of its own.
 - **A limit is read differently for each provider.** Claude Code uses
@@ -153,8 +153,8 @@ in the same way as for `looptender reply`. This is question 3.
   `session/load`, where advertised, replays history as `session/update`.
   `session/list` is available where advertised.
 - **Proposed.** The ACP runner writes the `sessionId` it already saves into
-  the lane record's `sessionId` field, the one lane `thr_n9bcvv63ur` is
-  adding. For an ACP lane, `sessionHome` is the route's account directory
+  the lane record's `sessionId` field, the one that other
+  lane is adding. For an ACP lane, `sessionHome` is the route's account directory
   (`GROK_HOME` for Grok Build) or empty (Antigravity has one login per
   device). There is no second field and no second writer. Whichever change
   lands second adapts to the first.
@@ -308,5 +308,5 @@ Each question has a recommendation and a one-word default.
 - **Whether Grok Build sends `quota/status_update`** is unknown.
 - **Whether claude-agent-acp or codex-acp send `quota/status_update` before
   `-32003`** in a real run is read from source, not observed.
-- **The session ID lane's field names** are read from its working tree, not a
+- **The other lane's session ID field names** are read from its working tree, not a
   pull request. They may change.
