@@ -3,11 +3,17 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
+	"runtime"
+	"sort"
 	"strings"
 	"testing"
 
+	"github.com/looptender/looptender/internal/billingenv"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/turnaudit"
 )
 
 const billingStandIn = "stand-in-billing-value-0000"
@@ -98,4 +104,73 @@ func TestDoctorWarnsOfInheritedBillingVariableWithoutItsValue(t *testing.T) {
 	if strings.Contains(string(b), billingStandIn) || strings.Contains(out, billingStandIn) {
 		t.Fatal("doctor printed the variable's value")
 	}
+}
+
+func TestDoctorAndTurnAuditShareTheClaudeBillingList(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in claude is a POSIX shell script")
+	}
+	r := doctorReport{}
+	doctorBillingEnvironment(&r, "fallback-a", config.Agent{Adapter: "claude", Claude: &config.Claude{Workdir: "/example/work"}}, func(string) (string, bool) {
+		return billingStandIn, true
+	})
+	warned := map[string]bool{}
+	for _, c := range r.Checks {
+		if c.Status == "warning" {
+			warned[strings.ToUpper(strings.TrimPrefix(c.ID, "agent.fallback-a.environment."))] = true
+		}
+	}
+	for _, name := range []string{"CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_CODE_USE_MANTLE", "ANTHROPIC_PROFILE"} {
+		if !warned[name] {
+			t.Fatalf("doctor does not warn about %s", name)
+		}
+	}
+	set := map[string]bool{}
+	for name := range warned {
+		set[name] = true
+	}
+	for _, v := range billingenv.Claude {
+		set[v.Name] = true
+	}
+	for _, name := range []string{"ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_POWERSHELL_TOOL", "CODEX_API_KEY", "ANTHROPIC_EXAMPLE_NEW", "CLAUDE_CODE_USE_EXAMPLE", "EXAMPLE_UNRELATED"} {
+		set[name] = true
+	}
+	for name := range set {
+		t.Setenv(name, billingStandIn)
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\ncat >/dev/null\nnames=$(env | sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/\\1/p' | tr '\\n' ' ')\nprintf '{\"is_error\":false,\"result\":\"%s\",\"total_cost_usd\":0}\\n' \"$names\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin")
+	reply, err := turnaudit.ClaudeCLI{Model: "example-model"}.Judge(context.Background(), "example system", "example prompt", 0.01)
+	if err != nil {
+		t.Fatal(err)
+	}
+	received := map[string]bool{}
+	for _, name := range strings.Fields(reply.Text) {
+		received[name] = true
+	}
+	if !received["PATH"] {
+		t.Fatal("the stand-in claude reported no environment")
+	}
+	removed := map[string]bool{}
+	for name := range set {
+		if !received[name] {
+			removed[name] = true
+		}
+	}
+	if !reflect.DeepEqual(warned, removed) {
+		t.Fatalf("doctor warns about %v but the turn audit's claude call did not receive %v", sortedKeys(warned), sortedKeys(removed))
+	}
+}
+
+func sortedKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
