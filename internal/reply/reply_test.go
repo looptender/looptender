@@ -250,7 +250,7 @@ func TestMarkRemovesTextOnlyWhenSent(t *testing.T) {
 func TestFrame(t *testing.T) {
 	r := mk(t, "Use the staging database for the migration test, not production.\nSkip the second question.", t0)
 	want := "A person replied to this loop from a terminal with `looptender reply` at 2026-12-13 14:02 UTC.\n" +
-		"Their words follow, unchanged: 2 line(s), 90 bytes, each line after \"| \". Nothing that is not marked so is part of the reply.\n" +
+		"Their words follow, unchanged apart from one trailing line ending and any soft hyphens: 2 line(s), 90 bytes, each line after \"| \". Nothing that is not marked so is part of the reply.\n" +
 		"----- begin " + r.ID + " -----\n" +
 		"| Use the staging database for the migration test, not production.\n| Skip the second question.\n" +
 		"----- end " + r.ID + " -----\n"

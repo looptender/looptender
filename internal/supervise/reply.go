@@ -77,8 +77,8 @@ func (t *tick) settleReplies(target string, gate decide.Control) int {
 }
 
 func (t *tick) loopArchived() bool {
-	a, err := control.LoadArchive(t.loop.StateDir)
-	return err != nil || a != nil
+	a, _ := control.LoadArchive(t.loop.StateDir)
+	return control.Archived(a, t.ctl)
 }
 
 func (t *tick) carryReplies(d decide.Decision, m prompt.Message) {

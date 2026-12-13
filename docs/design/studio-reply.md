@@ -429,7 +429,9 @@ Choices the slice made where this design left room, for review:
   approval or a succession) marks waiting replies `not_sent` and removes
   every reply's text at once, because an archived loop is not checked
   again. If that clean-up fails, any later check, and `reply --list`,
-  repeats it. Storing a reply checks for an archive again inside the locked
+  repeats it. "Archived" is `control.Archived`: an archive record, readable
+  or not, on a loop that is not supervising; a lapsed or unreadable record
+  beside a supervising loop changes nothing. Storing a reply checks for an archive again inside the locked
   update, so an archive that lands while a reply is being stored refuses
   it.
 - **A reply taken for a wake that is then not sent** (the send reservation

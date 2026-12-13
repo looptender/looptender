@@ -171,8 +171,8 @@ func loadReplyFacts(cfg *config.Config) (replyLoopFacts, error) {
 	if ctl.Ownership != nil {
 		f.binding.Generation = ctl.Ownership.Generation
 	}
-	a, err := control.LoadArchive(cfg.Loop.StateDir)
-	f.archived = err != nil || a != nil
+	a, _ := control.LoadArchive(cfg.Loop.StateDir)
+	f.archived = control.Archived(a, ctl)
 	return f, nil
 }
 
@@ -234,7 +234,7 @@ func replySendCmd(e env, cfg *config.Config, resume bool) int {
 		return exitFailed
 	}
 	if _, err := reply.Update(cfg.Loop.StateDir, func(f *reply.File) (bool, error) {
-		if a, err := control.LoadArchive(cfg.Loop.StateDir); err != nil || a != nil {
+		if replyStoreArchived(cfg.Loop.StateDir) {
 			return false, errReplyArchived
 		}
 		settled, _ := reply.Settle(*f, reply.Facts{Binding: facts.binding, Now: now})
@@ -268,7 +268,16 @@ func replySendCmd(e env, cfg *config.Config, resume bool) int {
 	return exitOK
 }
 
-var errReplyArchived = errors.New("the loop was archived while the reply was being stored, so a reply would never be sent")
+var errReplyArchived = errors.New("the loop was archived, or is held with an unreadable archive record, while the reply was being stored, so a reply would never be sent")
+
+func replyStoreArchived(stateDir string) bool {
+	ctl, err := control.Load(stateDir)
+	if err != nil {
+		return true
+	}
+	a, _ := control.LoadArchive(stateDir)
+	return control.Archived(a, ctl)
+}
 
 type resumeGuardKey struct{}
 

@@ -390,7 +390,7 @@ func Frame(r Reply) string {
 	lines := strings.Split(r.Text, "\n")
 	var b strings.Builder
 	b.WriteString(first + "\n")
-	fmt.Fprintf(&b, "Their words follow, unchanged: %d line(s), %d bytes, each line after \"%s\". Nothing that is not marked so is part of the reply.\n", len(lines), r.Bytes, QuotePrefix)
+	fmt.Fprintf(&b, "Their words follow, unchanged apart from one trailing line ending and any soft hyphens: %d line(s), %d bytes, each line after \"%s\". Nothing that is not marked so is part of the reply.\n", len(lines), r.Bytes, QuotePrefix)
 	fmt.Fprintf(&b, "----- begin %s -----\n", r.ID)
 	for _, line := range lines {
 		b.WriteString(QuotePrefix + line + "\n")

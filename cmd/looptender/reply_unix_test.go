@@ -383,7 +383,7 @@ func TestAnArchiveLandingWhileAReplyIsStoredIsRefused(t *testing.T) {
 		return time.Now()
 	}
 	t.Cleanup(func() { replyNow = old })
-	if code, _, errs := f.reply(replyWords); code != exitFailed || !strings.Contains(errs, "archived while the reply was being stored") {
+	if code, _, errs := f.reply(replyWords); code != exitFailed || !strings.Contains(errs, "while the reply was being stored") {
 		t.Fatalf("%d %s", code, errs)
 	}
 	if len(storedReplies(t, dir)) != 0 {
@@ -418,6 +418,64 @@ func TestListingAnArchivedLoopRetriesTheTextRemoval(t *testing.T) {
 	got := storedReplies(t, dir)
 	if len(got) != 1 || got[0].Status != reply.NotSent || got[0].Text != "" {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestALiveLoopWithALapsedOrUnreadableArchiveRecordKeepsItsReplies(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		record func(t *testing.T, dir string)
+	}{
+		{"lapsed record", func(t *testing.T, dir string) {
+			if _, err := control.Update(dir, func(c *control.File) { c.Paused = true }); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := control.ArchiveLoop(dir, "", time.Now(), nil); err != nil {
+				t.Fatal(err)
+			}
+			record, err := os.ReadFile(filepath.Join(dir, control.ArchiveFileName))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := control.UnarchiveLoop(dir, nil); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := os.WriteFile(filepath.Join(dir, control.ArchiveFileName), record, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}()
+			if _, err := control.Update(dir, func(c *control.File) { c.Paused = false }); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"unreadable record", func(t *testing.T, dir string) {
+			write(t, filepath.Join(dir, control.ArchiveFileName), "not json", 0o600)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			dir := archiveFixtureDir(t, f)
+			asPerson(t)
+			withReplyChain(t, false)
+			if code, _, errs := f.run("enable"); code != exitOK {
+				t.Fatal(errs)
+			}
+			tc.record(t, dir)
+			if c, _ := control.Load(dir); !c.Supervising() {
+				t.Fatal("the loop is not live")
+			}
+			if code, _, errs := f.reply(replyWords); code != exitOK {
+				t.Fatalf("a live loop's reply was refused: %d %s", code, errs)
+			}
+			if code, _, errs := f.reply("", "--list"); code != exitOK {
+				t.Fatal(errs)
+			}
+			got := storedReplies(t, dir)
+			if len(got) != 1 || got[0].Status != reply.Pending || got[0].Text != replyWords {
+				t.Fatalf("%+v", got)
+			}
+		})
 	}
 }
 

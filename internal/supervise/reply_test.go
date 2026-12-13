@@ -333,6 +333,53 @@ func TestArchivedLoopDropsReplyTextOnItsNextCheck(t *testing.T) {
 	}
 }
 
+func TestALiveLoopWithALapsedOrUnreadableArchiveRecordKeepsItsReply(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		record func(t *testing.T, dir string)
+	}{
+		{"lapsed record", func(t *testing.T, dir string) {
+			if _, err := control.Update(dir, func(f *control.File) { f.Paused = true }); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := control.ArchiveLoop(dir, "", t0, nil); err != nil {
+				t.Fatal(err)
+			}
+			record, err := os.ReadFile(filepath.Join(dir, control.ArchiveFileName))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := control.UnarchiveLoop(dir, nil); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := os.WriteFile(filepath.Join(dir, control.ArchiveFileName), record, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}()
+			if _, err := control.Update(dir, func(f *control.File) { f.Paused = false }); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"unreadable record", func(t *testing.T, dir string) {
+			if err := os.WriteFile(filepath.Join(dir, control.ArchiveFileName), []byte("not json"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t, true, false)
+			w.primary(decide.Observation{State: decide.Active})
+			tc.record(t, w.dir)
+			r := queueReply(t, w.dir, replyWords, primaryBinding, t0)
+			runTick(t, w, t0.Add(time.Minute))
+			if got := replyStatusOf(t, w.dir, r.ID); got.Status != reply.Pending || got.Text != replyWords {
+				t.Fatalf("%+v", got)
+			}
+		})
+	}
+}
+
 func TestDryRunReportsButDoesNotDeliverAReply(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Idle})
