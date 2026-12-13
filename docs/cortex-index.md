@@ -19,6 +19,11 @@ an absolute directory instead, such as a private copy; the two cannot be
 combined. A directory without `MEMORY.md` is refused with `index_unavailable`.
 
 It is the index half of the [lessons loop](design/cortex-lessons.md) upkeep.
+To change the index without losing another writer's line, use
+[`cortex index line add` and `replace`](cortex-safe-writes.md#cortex-index-line-add--replace--digest);
+[`cortex check`](cortex-safe-writes.md#cortex-check) reports this check's
+`missing_target` and `unindexed_note` findings together with decision rows
+that name a missing note.
 Near-duplicate wording between notes and records is the
 [duplicate finder](cortex-dedupe.md)'s job; this check matches only exact,
 deterministic signals. No model is called and nothing leaves the machine.
