@@ -174,7 +174,7 @@ scoped to `/s/<segment>/`, obtained once from the one-time opening address.
             "harness": "claude-code",
             "state": "settled", "phrase": "Settled", "outcome": "complete",
             "startedAt": "2026-12-07T08:00:00Z", "settledAt": "2026-12-07T08:40:00Z" },
-          { "id": "bb-1", "kind": "bb", "name": "#1 docs page", "harness": "bb",
+          { "id": "bb-1", "kind": "bb", "name": "docs page", "harness": "bb",
             "state": "working", "phrase": "Working" } ] }
     ]
   }
@@ -349,8 +349,9 @@ Rules:
   `loop` set to its `loops[].key`. Its lanes are the loop's Looptender lanes
   from its lane record (`kind` `native`, `state` `running`, `settled`,
   `no_handoff`, `error` or `unknown`, `outcome` from a valid handoff,
-  `errorClass` for an error) and its BB child lanes (`kind` `bb`, known by
-  number and state only unless identifiers are requested). Repository and
+  `errorClass` for an error) and its BB child lanes (`kind` `bb`, `id`
+  `bb-<number>`, `name` the lane's title, or `Lane <number>` when the title
+  is withheld or there is none; never a `#<number>` prefix). Repository and
   branch names are always withheld (branch names can carry conversation IDs);
   native lane `route` names and BB lane titles are withheld on default API
   reads and included when `?identifiers=1` is passed (and on embedded local
