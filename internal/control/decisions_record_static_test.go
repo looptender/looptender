@@ -261,7 +261,7 @@ func TestCortexObligationsReaderIsOnlyTheCommand(t *testing.T) {
 		"cortex.go:cortexDueCommand(", "cortex.go:cortexObligationCommand(", "cortex_dedupe.go:walkCortexMarkdown(", "cortex_index.go:walkCortexMarkdown(",
 		"cortex_obligations.go:cortexDueCommand(", "cortex_obligations.go:cortexDueRun(", "cortex_obligations.go:cortexObligationCommand(",
 		"cortex_obligations.go:loadCortexObligations(", "cortex_obligations.go:walkCortexMarkdown(",
-		"cortex_recall.go:walkCortexMarkdown(",
+		"cortex_recall.go:walkCortexMarkdown(", "cortex_safe_write.go:walkCortexMarkdown(",
 	}
 	if strings.Join(found, " ") != strings.Join(want, " ") {
 		t.Fatalf("obligations reader referenced from %v, want only %v", found, want)
