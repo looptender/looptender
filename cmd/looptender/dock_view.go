@@ -15,6 +15,7 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/accountuse"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/health"
 	"github.com/looptender/looptender/internal/incident"
 	"github.com/looptender/looptender/internal/probe"
@@ -198,6 +199,7 @@ type dockLoop struct {
 	Cortex            *dockCortexView        `json:"cortex,omitempty"`
 	Timing            *dockTimingView        `json:"timing,omitempty"`
 	repositories      []string
+	atLimit           *decide.LimitFacts
 	move              *studioLoopMove
 	repoSlug          string
 	contextLimit      *studioLoopLimit
@@ -861,6 +863,7 @@ type dockInput struct {
 	RepoSlug     string
 	Move         *studioLoopMove
 	NativeLanes  []nativelane.Lane
+	AtLimit      *decide.LimitFacts
 }
 
 type dockHold struct {
@@ -1559,6 +1562,7 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 	l.Waiting = dockWaitingOf(l, need, st, in.Timeline)
 	use := dockUse(l, st)
 	l.Lanes = dockLaneList(in.Runs, in.RunsKnown, identifiers, use.Target != "", in.LaneTitles, now)
+	l.atLimit = in.AtLimit
 	l.Chain = dockHandoffChain(in.Chain, use, dockTestingOf(dockNoteState(l), st, in.Chain), l.Fallbacks, now, identifiers)
 	l.RouteAccount = dockCurrentRouteAccount(l.Chain.Entries)
 	l.Away = dockAwayOf(st, in.Chain, l.Chain.Entries, in.Timeline, now)

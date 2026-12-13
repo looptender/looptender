@@ -161,6 +161,7 @@ type studioLoop struct {
 	Can            []string              `json:"can"`
 	RouteMode      string                `json:"routeMode,omitempty"`
 	RouteCan       []string              `json:"routeCan,omitempty"`
+	AtLimit        *studioAtLimit        `json:"atLimit,omitempty"`
 	MoveTo         []studioMoveTarget    `json:"moveTo,omitempty"`
 	MoveToProvider bool                  `json:"moveToProvider,omitempty"`
 	PersonMoves    *studioPersonMoves    `json:"personMoves,omitempty"`
@@ -224,13 +225,16 @@ type studioAccount struct {
 }
 
 type studioSwitching struct {
-	On        bool     `json:"on"`
-	Available bool     `json:"available"`
-	Text      string   `json:"text,omitempty"`
-	Problems  []string `json:"problems,omitempty"`
-	serving   string
-	servingAt time.Time
-	router    *studioRouterView
+	On           bool     `json:"on"`
+	Available    bool     `json:"available"`
+	Provider     string   `json:"provider,omitempty"`
+	ProviderName string   `json:"providerName,omitempty"`
+	Accounts     *int     `json:"accounts,omitempty"`
+	Text         string   `json:"text,omitempty"`
+	Problems     []string `json:"problems,omitempty"`
+	serving      string
+	servingAt    time.Time
+	router       *studioRouterView
 }
 
 type studioRouterView struct {
@@ -250,6 +254,7 @@ type studioAccounts struct {
 	State             string              `json:"state"`
 	Complete          bool                `json:"complete"`
 	DefaultRouteOrder bool                `json:"defaultRouteOrder,omitempty"`
+	RouteOrderLoops   *int                `json:"routeOrderLoops,omitempty"`
 	Switching         *studioSwitching    `json:"switching,omitempty"`
 	Providers         []studioProviderUse `json:"providers,omitempty"`
 	Items             []studioAccount     `json:"items"`
@@ -521,14 +526,17 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	studioPlaceAccounts(&out.Accounts, r.AccountUse, studioLoopsRead{unknown: r.accountUnknown, all: r.accountLoopsRead}, r.routerSwitching, r.ReadAt)
 	accountOf := map[string]string{}
 	basisOf := map[string]string{}
+	reserveOf := map[string]int{}
 	for _, a := range r.AccountUse {
 		for _, lu := range a.Loops {
 			if lu.Basis != "unknown" && accountOf[lu.Loop] == "" {
 				accountOf[lu.Loop] = studioAccountLabel(a.Label, a.Provider)
 				basisOf[lu.Loop] = lu.Basis
+				reserveOf[lu.Loop] = studioReserveOf(a, r.accountReserves)
 			}
 		}
 	}
+	out.Accounts.RouteOrderLoops = studioRouteOrderLoops(r.Loops)
 	byProvider := map[string][]int{}
 	for i, a := range out.Accounts.Items {
 		if p := studioCanonicalProvider(a.Provider); p != "" {
@@ -569,6 +577,9 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 			Inactive:   l.Inactive, Archived: l.Archived != nil, Ignored: l.Archived != nil, SelfResumed: studioSelfResumeOf(l.SelfResumed, r.Identifiers)}
 		if w := l.Waiting; w != nil && w.Reason != "" {
 			row.Reason = w.Reason
+		}
+		if !row.Archived && !row.Inactive {
+			row.AtLimit = studioAtLimitOf(l.atLimit, r.routerSwitching != nil && r.routerSwitching.On, reserveOf[l.Name], r.Identifiers)
 		}
 		row.setMove(l.move, r.Identifiers)
 		if u := l.UsageBurn; u != nil {
@@ -693,12 +704,7 @@ func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRoute
 			out.Complete = false
 			break
 		}
-		reserve := reserves[a.Handle]
-		for _, e := range a.Entries {
-			if r := reserves[e.Handle]; r > reserve {
-				reserve = r
-			}
-		}
+		reserve := studioReserveOf(a, reserves)
 		row := studioAccount{ID: a.Handle, Label: studioAccountLabel(a.Label, a.Provider), Provider: a.Provider, ProviderName: studioProviderName(a.Provider), State: a.QuotaState, Text: a.QuotaText, Freshness: a.Freshness, ObservedAt: a.ReadAt, FailedRefreshAt: a.FailedRefreshAt, FailedRefreshText: a.FailedRefreshText, Loops: []string{}, ReservePercent: reserve, CanReauth: canReauth[a.Handle], DefaultLogin: a.DefaultLogin, Windows: []studioWindow{}}
 		for _, lu := range a.Loops {
 			if lu.Basis != "unknown" {
