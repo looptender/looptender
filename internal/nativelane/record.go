@@ -19,6 +19,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/looptender/looptender/internal/textfile"
 )
@@ -55,6 +56,7 @@ const (
 	ReasonUnreadable         = "unreadable"
 	ReasonBuildNotStamped    = "build_not_stamped"
 	ReasonBuildModified      = "build_has_local_changes"
+	ReasonBranchNotPublished = "branch_not_publishable"
 )
 
 const (
@@ -65,6 +67,7 @@ const (
 	WriteBeforeRecords     = "spawned_before_records"
 	WritePending           = "pending"
 	WriteSpawnFactsMissing = "spawn_facts_unreadable"
+	WriteSpawnFactsFailed  = "spawn_facts_not_written"
 )
 
 var WriteReasonText = map[string]string{
@@ -75,6 +78,7 @@ var WriteReasonText = map[string]string{
 	WriteBeforeRecords:     "the lane was spawned before lane records",
 	WritePending:           "not yet; the next check writes it",
 	WriteSpawnFactsMissing: "the facts recorded at spawn could not be read",
+	WriteSpawnFactsFailed:  "the facts known at spawn could not be saved",
 }
 
 var BuildVersion = "dev"
@@ -172,10 +176,13 @@ func RecordSpawnFacts(ctx context.Context, stateDir string, l Lane) error {
 		return err
 	}
 	dir, err := recordsDirFor(stateDir, l.ID)
-	if err != nil {
-		return err
+	if err == nil {
+		err = createRecordFile(dir, spawnFactsName, b, 0o400)
 	}
-	return createRecordFile(dir, spawnFactsName, b, 0o400)
+	if err != nil {
+		noteRecordFailure(stateDir, l.ID, WriteSpawnFactsFailed)
+	}
+	return err
 }
 
 func ReadSpawnFacts(ctx context.Context, l Lane, remote RemoteRead) SpawnFacts {
@@ -227,6 +234,12 @@ func readGitLink(worktree string) (string, error) {
 		p = filepath.Join(worktree, p)
 	}
 	return filepath.Clean(p), nil
+}
+
+var publishableBranch = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*(/[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*)*$`)
+
+func PublishableBranch(name string) bool {
+	return len(name) <= 100 && publishableBranch.MatchString(name) && !strings.HasSuffix(name, ".lock")
 }
 
 var safeRefComponent = regexp.MustCompile(`^[^.\x00-\x20~^:?*\[\\\x7f][^\x00-\x20~^:?*\[\\\x7f]*$`)
@@ -401,12 +414,16 @@ func BuildRecord(in RecordInput) (Records, error) {
 	} else {
 		commit = null("looptender.commit", in.Build.Reason)
 	}
+	branch := any(l.Branch)
+	if !PublishableBranch(l.Branch) {
+		branch = null("head.branch", ReasonBranchNotPublished)
+	}
 	pub := map[string]any{
 		"recordVersion": RecordVersion,
 		"draft":         true,
 		"repository":    map[string]any{"url": nil, "urlSha256": repoDigest},
 		"base":          map[string]any{"commit": base},
-		"head":          map[string]any{"commit": head, "branch": l.Branch, "onSpawnedBranch": onBranch},
+		"head":          map[string]any{"commit": head, "branch": branch, "onSpawnedBranch": onBranch},
 		"pullRequest":   null("pullRequest", ReasonNoStructuredSource),
 		"loop":          l.Loop,
 		"lane":          l.ID,
@@ -425,7 +442,7 @@ func BuildRecord(in RecordInput) (Records, error) {
 		return Records{}, err
 	}
 	local := map[string]any{"routeId": l.Route, "baseRef": l.Base, "worktree": l.Worktree}
-	if observed != "" {
+	if observed != "" && utf8.ValidString(observed) {
 		local["observedBranch"] = observed
 	}
 	if sp.RemoteURL != "" {

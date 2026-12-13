@@ -208,6 +208,20 @@ func TestEveryUnknownIsNullWithAReason(t *testing.T) {
 		}, head(ReasonRefUnreadable)},
 		{"HEAD names a ref outside heads", func(t *testing.T, f nullFixture) { f.g.setHead(t, "ref: refs/remotes/origin/main\n") }, head(ReasonRefUnreadable)},
 		{"HEAD climbs out", func(t *testing.T, f nullFixture) { f.g.setHead(t, "ref: refs/heads/../../config\n") }, head(ReasonRefUnreadable)},
+		{"HEAD climbs out to a commit id", func(t *testing.T, f nullFixture) {
+			os.WriteFile(filepath.Join(f.dir, "outside"), []byte(exampleHead+"\n"), 0o600)
+			f.g.setHead(t, "ref: refs/heads/../../../../outside\n")
+		}, head(ReasonRefUnreadable)},
+		{"HEAD names a hidden branch component", func(t *testing.T, f nullFixture) {
+			f.g.setRef(t, "refs/heads/.hidden", exampleHead)
+			f.g.setHead(t, "ref: refs/heads/.hidden\n")
+		}, head(ReasonRefUnreadable)},
+		{"HEAD names a lock file", func(t *testing.T, f nullFixture) {
+			f.g.setRef(t, "refs/heads/lt/docs.lock", exampleHead)
+			f.g.setHead(t, "ref: refs/heads/lt/docs.lock\n")
+		}, head(ReasonRefUnreadable)},
+		{"spawned branch not UTF-8", func(t *testing.T, f nullFixture) { f.l.Branch = "lt/\xff" }, map[string]string{"head.branch": ReasonBranchNotPublished, "head.onSpawnedBranch": ""}},
+		{"spawned branch with a space", func(t *testing.T, f nullFixture) { f.l.Branch = "lt/Users example" }, map[string]string{"head.branch": ReasonBranchNotPublished, "head.onSpawnedBranch": ""}},
 		{"branch ref missing", func(t *testing.T, f nullFixture) { os.Remove(filepath.Join(f.g.common, "refs", "heads", "lt", "docs")) }, head(ReasonRefUnreadable)},
 		{"branch ref not a commit id", func(t *testing.T, f nullFixture) { f.g.setRef(t, "refs/heads/lt/docs", "ref: refs/heads/main") }, head(ReasonRefUnreadable)},
 		{"detached", func(t *testing.T, f nullFixture) { f.g.setHead(t, exampleHead+"\n") }, map[string]string{"head.onSpawnedBranch": ReasonDetachedHead}},
@@ -244,6 +258,10 @@ func TestEveryUnknownIsNullWithAReason(t *testing.T) {
 			r, reasons := reasonsOf(t, rec.Publishable)
 			want := map[string]string{"pullRequest": ReasonNoStructuredSource, "route.model": ReasonNotRecordedAtSpawn, "repository.url": ReasonNotAllowListed}
 			for k, v := range c.want {
+				if v == "" {
+					delete(want, k)
+					continue
+				}
 				want[k] = v
 			}
 			if len(reasons) != len(want) {
@@ -626,5 +644,76 @@ func TestAFailedRecordWriteIsReportedAndChangesNothingElse(t *testing.T) {
 	}
 	if st := RecordStatus(dir, "docs"); st.Reason != WriteBeforeRecords {
 		t.Fatalf("status %+v", st)
+	}
+}
+
+func TestAnObservedBranchThatIsNotUTF8IsLeftOut(t *testing.T) {
+	dir, l, sp, g := recordFixture(t)
+	os.WriteFile(filepath.Join(g.common, "packed-refs"), []byte(exampleHead+" refs/heads/lt/\xff\n"), 0o600)
+	g.setHead(t, "ref: refs/heads/lt/\xff\n")
+	rec := build(t, dir, l, sp, exampleBuild)
+	r, _ := reasonsOf(t, rec.Publishable)
+	if v, _ := valueAt(r, "head.commit"); v != exampleHead {
+		t.Fatalf("head %v", v)
+	}
+	if v, _ := valueAt(r, "head.onSpawnedBranch"); v != false {
+		t.Errorf("onSpawnedBranch %v", v)
+	}
+	if bytes.Contains(rec.Local, []byte("observedBranch")) {
+		t.Errorf("local %s", rec.Local)
+	}
+}
+
+func TestPlantedSpawnFactsAreNotAdopted(t *testing.T) {
+	dir, l, sp, _ := recordFixture(t)
+	l.State, l.Outcome, l.SettledAt = Running, "", nil
+	planted := sp
+	planted.BaseCommit = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+	writeSpawn(t, dir, planted)
+	if err := RecordSpawnFacts(context.Background(), dir, l); !errors.Is(err, ErrRecordExists) {
+		t.Fatalf("spawn facts over a planted file: %v", err)
+	}
+	if st := RecordStatus(dir, "docs"); st.Written || st.Reason != WriteSpawnFactsFailed {
+		t.Fatalf("status %+v", st)
+	}
+	l.State, l.Outcome = Settled, "complete"
+	settled := exampleObserved
+	l.SettledAt = &settled
+	writeLanes(t, dir, l)
+	if s := settleOnce(t, context.Background(), dir, true); len(s.Records) != 0 {
+		t.Fatalf("recorded from planted spawn facts: %s", s.Records["docs"].Publishable)
+	}
+	if got := DescribeRecordState(RecordStatus(dir, "docs"), true); got != "record: not written (the facts known at spawn could not be saved)" {
+		t.Errorf("line %q", got)
+	}
+}
+
+func TestPublishableBranchNames(t *testing.T) {
+	for name, ok := range map[string]bool{
+		"lt/docs": true, "cb/lane-record": true, "release/v0.5.0": true, "a_b": true,
+		"": false, "-x": false, "lt/../x": false, "lt/.hidden": false, "lt/docs.lock": false, "lt/x y": false,
+		"lt/\xff": false, "lt//x": false, "lt/x/": false, "lt/x.": false, "lt/~x": false, "lt/x:y": false, "lt/x@{1}": false,
+		strings.Repeat("a", 101): false,
+	} {
+		if PublishableBranch(name) != ok {
+			t.Errorf("%q: %v", name, !ok)
+		}
+	}
+}
+
+func TestSpawnRefusesABranchNameThatCannotBePublished(t *testing.T) {
+	for _, branch := range []string{"lt/Users example", "lt/\xff", "lt/../main", "lt/docs.lock"} {
+		dir := t.TempDir()
+		Enable(dir, 1, 10, "claude-code")
+		f := &fakeSpawn{}
+		r := spawnRequest(t, dir, "docs")
+		r.Branch = branch
+		if _, err := Spawn(context.Background(), r, f.deps(exampleObserved)); err == nil || !strings.Contains(err.Error(), "--branch") {
+			t.Errorf("%q: %v", branch, err)
+		}
+		rec, _, _ := Load(dir)
+		if len(rec.Lanes) != 0 || len(f.gitCalls) != 0 || len(f.started) != 0 {
+			t.Errorf("%q: recorded %+v, git %d, started %d", branch, rec.Lanes, len(f.gitCalls), len(f.started))
+		}
 	}
 }

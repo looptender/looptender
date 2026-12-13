@@ -112,6 +112,9 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 	if r.Branch == "" || r.Base == "" || strings.HasPrefix(r.Branch, "-") || strings.HasPrefix(r.Base, "-") {
 		return Lane{}, errors.New("native lanes: --branch and --base are required")
 	}
+	if !PublishableBranch(r.Branch) {
+		return Lane{}, errors.New("native lanes: --branch must be ASCII letters, digits, '-', '_', '.' and '/', at most 100 characters; it is published in the lane's record")
+	}
 	if !filepath.IsAbs(r.Repo) {
 		return Lane{}, errors.New("native lanes: --repo must be an absolute path")
 	}

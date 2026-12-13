@@ -16,8 +16,16 @@ import (
 
 func runGitT(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-	cmd.Env = append(HardenedGitEnv(), "GIT_AUTHOR_NAME=Example", "GIT_AUTHOR_EMAIL=lane@example.com", "GIT_COMMITTER_NAME=Example", "GIT_COMMITTER_EMAIL=lane@example.com")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	var env []string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "GIT_") {
+			env = append(env, kv)
+		}
+	}
+	cmd.Env = append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_AUTHOR_NAME=Example", "GIT_AUTHOR_EMAIL=lane@example.com", "GIT_COMMITTER_NAME=Example", "GIT_COMMITTER_EMAIL=lane@example.com")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %v: %v %s", args, err, out)
