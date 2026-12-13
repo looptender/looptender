@@ -116,6 +116,9 @@ Control:
                            enable, resume, start, daemon and tick take --routine source/routine[/invocation]
                            to record which scheduler entry and trigger called them
   pause | resume           Pause; resume also clears stop, awaiting-user, and completion
+  reply                    Answer a waiting loop: text on standard input goes once, unchanged, with its next
+                           wake (-c FILE | --loop NAME; --resume also resumes its await-user hold;
+                           --list [--show], --withdraw ID); only from a person's terminal
   stop                     Stop the running session on the next pass, then send nothing
   complete                 Mark the task finished; hold until resume
   await-user               Mark the loop as waiting for a person; --withdraw --note WHY: the
@@ -308,6 +311,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return sharedRulesCommand(e, rest)
 	case "review-level":
 		return reviewLevelCommand(e, rest)
+	case "reply":
+		return replyCommand(e, rest)
 	case "feedback-records":
 		return feedbackRecordsCommand(e, rest)
 	case "transfer":

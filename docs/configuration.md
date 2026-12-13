@@ -432,6 +432,8 @@ These three optional fields are the only loop-wide bounds on repeated automatic 
 | `max_sends` | none (`0` disables) | This many automatic send attempts have been reserved in the state directory since the allowance last renewed. |
 | `no_progress_timeout` | none (`0` disables) | The Git fingerprint of `progress.repositories` has not changed for this long. With `progress.lanes`, a lane starting or finishing a turn within the last timeout extends it, at most `progress.lane_extensions` times without Git progress. |
 
+A person's [reply](operations.md#answering-a-waiting-loop) is not an automatic send: delivering one does not count toward `max_sends` and does not renew it. Replies have their own fixed caps, not configurable: at most 4 waiting and 8 KiB each per loop, and at most 20 delivered per loop per UTC day.
+
 `loop.limits.max_child_successors` (default `10`; `0` means the default; at most `50`) caps the successor threads a loop creates over its life to replace child lanes blocked on another provider, at most 5 per handoff or command; see [replace blocked child lanes](transfer.md#replace-blocked-child-lanes). It is not a bound on repeated work and is separate from `max_sends`.
 
 `loop.limits.max_new_threads` (default `3`; `0` means the default; at most `10`) is separate: it caps the BB thread creations a loop attempts for handoffs to candidates with `bb.new_thread`, and is not a bound on repeated work. Every attempt not proven refused counts, and two are never made less than one hour apart (fixed). See [hand off to a new conversation](fallbacks.md#hand-off-to-a-new-conversation).

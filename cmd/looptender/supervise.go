@@ -28,6 +28,7 @@ import (
 	"github.com/looptender/looptender/internal/hostcheck"
 	"github.com/looptender/looptender/internal/incident"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/reply"
 	"github.com/looptender/looptender/internal/report"
 	"github.com/looptender/looptender/internal/rungraph"
 	"github.com/looptender/looptender/internal/snapshot"
@@ -374,7 +375,7 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 			return ownershipError(e, err)
 		}
 		publishLease(monitor, lease)
-		sig := controlSignature(cfg.Loop.StateDir)
+		sig := waitSignature(cfg.Loop.StateDir)
 		monitor.Update("checking", nil)
 		pass := e
 		pass.ctx = daemonPassContext(e.ctx, monitor)
@@ -448,7 +449,7 @@ func waitForNext(ctx context.Context, cfg *config.Config, sig string, monitor *d
 }
 
 func waitForNextWithPoll(ctx context.Context, cfg *config.Config, sig string, monitor *daemoninfo.Server, poll func(context.Context) bool) bool {
-	if controlSignature(cfg.Loop.StateDir) != sig {
+	if waitSignature(cfg.Loop.StateDir) != sig {
 		monitor.Update("waiting", nil)
 		return ctx.Err() == nil
 	}
@@ -464,7 +465,7 @@ func waitForNextWithPoll(ctx context.Context, cfg *config.Config, sig string, mo
 			if ctx.Err() != nil {
 				return false
 			}
-			if now.After(plan.deadline) || controlSignature(cfg.Loop.StateDir) != sig {
+			if now.After(plan.deadline) || waitSignature(cfg.Loop.StateDir) != sig {
 				return true
 			}
 			if plan.online != nil && !now.Before(plan.nextNetwork) {
@@ -473,7 +474,7 @@ func waitForNextWithPoll(ctx context.Context, cfg *config.Config, sig string, mo
 					return ctx.Err() == nil
 				}
 			}
-			if poll(ctx) || controlSignature(cfg.Loop.StateDir) != sig {
+			if poll(ctx) || waitSignature(cfg.Loop.StateDir) != sig {
 				return ctx.Err() == nil
 			}
 		}
@@ -537,6 +538,10 @@ func pollWake(ctx context.Context, cfg *config.Config, leases ...*ownerLease) bo
 	return supervise.PollWake(ctx, cfg, nil)
 }
 
+func waitSignature(stateDir string) string {
+	return controlSignature(stateDir) + reply.Signature(stateDir)
+}
+
 func controlSignature(stateDir string) string {
 	return controlSignatureWithOpen(stateDir, control.OpenSnapshot)
 }
@@ -577,6 +582,7 @@ func archiveSignature(stateDir string) string {
 }
 
 type statusOut struct {
+	Replies                  *replyStatus               `json:"replies,omitempty"`
 	Delivery                 *deliveryView              `json:"delivery,omitempty"`
 	Assignments              control.AssignmentSummary  `json:"assignments"`
 	MigrationReview          *control.MigrationSummary  `json:"migrationReview,omitempty"`
@@ -907,6 +913,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if !out.stateUnreadable {
 		printPromptSend(w, out.PromptSend)
 	}
+	printReplies(w, out.Replies)
 	printWakePolicy(w, out.WakePolicy)
 	if n := out.NewThreads; !out.stateUnreadable && (n.Created > 0 || n.Pending) {
 		fmt.Fprintf(w, "new threads: keepgoing has used %d of at most %d BB thread creation(s) for handoffs", n.Created, n.Max)
@@ -1483,6 +1490,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	}
 	out.Assignments = assignmentStatus(cfg, ctl)
 	out.PromptSend = describePromptSend(st.LastPromptSend, out.Goal)
+	out.Replies = describeReplies(l.StateDir, now)
 	out.WakePolicy = describeWakePolicy(l, cfg.Path())
 	if st.GoalCopy != nil && st.GoalCopy.Valid() {
 		out.PromptSend.GoalCopy = st.GoalCopy

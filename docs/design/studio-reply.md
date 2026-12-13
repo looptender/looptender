@@ -1,7 +1,9 @@
 # Answering a waiting loop from Studio (design)
 
-Status: decided 2026-12-13, planned; not implemented. Nothing here changes
-code, configuration or a running loop. The owner lifted the hold on answering a waiting loop from
+Status: decided 2026-12-13. Slice 1, the command and delivery, is built
+(unreleased, tested with stand-in programs only; see
+[answering a waiting loop](../operations.md#answering-a-waiting-loop) and
+[slice 1 as built](#slice-1-as-built)). Slice 2, Studio, is not built. The owner lifted the hold on answering a waiting loop from
 Studio on 2026-12-13 ("lift it"). Answering from a phone or a board stays
 held, and so does answering through Sessionpipe unless the owner says
 otherwise (question 7).
@@ -367,6 +369,35 @@ with a pending reply, is sent the reply with the standing wake.
 No Studio change, no state-format change (`replies.json` sits outside the
 adopt schema roots, as `send-window.json` does). After merge, one live trial on
 the TalkQTE headless loop, started by the owner, replaces its inbox file.
+
+#### Slice 1 as built
+
+Choices the slice made where this design left room, for review:
+
+- **Outcomes.** A send that returns is `sent`. A send the adapter refused
+  before sending (its typed "nothing was sent" error, or not supported while
+  a turn runs) is `failed`. Any other adapter error is `unknown`, because no
+  adapter reports whether a failed send reached the session. The reply is
+  marked `unknown` before it is handed over, so a check that dies mid-send
+  never sends it again.
+- **An errored target** takes waiting replies with its next re-prompt; the
+  decision rule itself wakes only an idle target.
+- **The reply wake** goes before idle spacing, the send-cap reserve, running
+  lanes and a switch-back, and after every hold, the window, a network
+  outage, queued messages and a pending interaction.
+- **`--resume`** is refused for a loop that is not awaiting a person, or is
+  paused, stopped or completed, so it never lifts what a plain Studio
+  **Reply and resume…** would not.
+- **Every mode is person-only**, `--list` and `--withdraw` included, since
+  `--list --show` reads the text and a withdraw removes a person's words.
+- **Refused up front:** a reply to an archived loop, a loop whose primary is
+  observed only, or a completed loop without `--resume`.
+- **Daemon:** the wait between checks ends when `replies.json` changes, the
+  same way it ends on a control change.
+- **Provenance:** the reply ids are not added to `lastPromptSend` in
+  `state.json`: a new field there is a state-format change, which this slice
+  does not make. `runs.jsonl` records each reply's id, size, surface and
+  outcome beside the check that sent it.
 
 ### Slice 2: Studio
 

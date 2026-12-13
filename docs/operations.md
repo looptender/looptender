@@ -815,7 +815,7 @@ The tick lock and synced replacement preserve accounting across process restarts
 
 In v0.1.3 or newer, set `loop.limits.max_sends: 20` or use `init --max-sends 20` to allow at most 20 automatic send attempts while accounting is enabled for that state directory. Zero or omission disables accounting; there is no default cap. Setup previews the limit. `status` exposes `sendAllowance` with `max`, `used`, `remaining`, and `reached`; an unreadable ledger instead has `error` and omits unknown counts. These are local accounting facts, not proof of delivery or agent completion.
 
-Wakes, stall nudges, error re-prompts, handoffs and switch-backs share the allowance. Each attempt is reserved in private `sends.json` before calling the adapter; in v0.2.0 [every send is recorded there first](#a-send-recorded-before-it-is-made), with or without a limit. Failed, unsupported or uncertain sends consume an attempt; a process exit after reservation can consume one without delivery. In v0.2.0 a [turn retry](#recovering-a-failed-bb-turn-by-retry) is reserved the same way, and is the only attempt that can be returned: when BB answers, in its structured result, that it did nothing for the request. Multiple fallback attempts in one tick each count. Probes, activation, manual commands and prompts sent outside looptender are not sends under this limit. It is not a token, monetary or agent-turn budget, and it does not stop work already running or queued.
+Wakes, stall nudges, error re-prompts, handoffs and switch-backs share the allowance. A wake sent only because a person's [reply](#answering-a-waiting-loop) is waiting does not count, and a reply never renews the allowance. Each attempt is reserved in private `sends.json` before calling the adapter; in v0.2.0 [every send is recorded there first](#a-send-recorded-before-it-is-made), with or without a limit. Failed, unsupported or uncertain sends consume an attempt; a process exit after reservation can consume one without delivery. In v0.2.0 a [turn retry](#recovering-a-failed-bb-turn-by-retry) is reserved the same way, and is the only attempt that can be returned: when BB answers, in its structured result, that it did nothing for the request. Multiple fallback attempts in one tick each count. Probes, activation, manual commands and prompts sent outside looptender are not sends under this limit. It is not a token, monetary or agent-turn budget, and it does not stop work already running or queued.
 
 The next ordinary tick after exhaustion persists/reports an awaiting-user hold before automatic provider queries, probes, yield or fingerprints. Exhaustion during failed recovery prevents further sends and holds in that tick. Stop and existing holds take precedence. Lane polling does not query providers or consume notices when exhausted or accounting is unavailable. Dry runs reserve nothing and persist no hold. Repeated checks retain the hold without repeating its report.
 
@@ -1086,6 +1086,36 @@ delegated-operator renewal path, even when a person has authorized delegation;
 existing ownership and self-resume guards still apply. Verify the selected build
 and review the operation's effects rather than substituting withdrawal or editing
 runtime files.
+
+## Answering a waiting loop
+
+Unreleased, tested with stand-in programs only. `looptender reply` queues a person's answer to one loop, to go once, unchanged, with that loop's next message. It replaces appending to a file the loop's prompt tells it to read. Studio has no Reply control yet.
+
+```text
+looptender reply (-c FILE | --loop NAME) [--resume]      text on standard input
+looptender reply (-c FILE | --loop NAME) --list [--show] [--json]
+looptender reply (-c FILE | --loop NAME) --withdraw ID
+```
+
+- **The text** is read from standard input, never from an argument, so it is not in a process list or shell history. One trailing newline is dropped. At most 8 KiB of UTF-8; newline and tab are the only control characters allowed. `--loop NAME` must resolve to exactly one current loop, as `registry current --loop NAME` does.
+- **On success** it prints the reply's id, its size, and when it goes: on the next check after any running turn ends, or not until a person resumes the loop. It never prints the text back. Every refusal says why and that nothing was stored, and exits 1.
+- **How it arrives.** At the next check where the target is idle and the loop is not held, the check wakes the loop even if an idle wake would otherwise be spaced, withheld near the send cap or held back by running lanes. The message is the wake header (BB adds it), then each waiting reply, oldest first, in its own frame, then the standing wake prompt as usual, so the loop keeps its operating rules:
+
+  ```text
+  A person replied to this loop from a terminal with `looptender reply` at 2026-12-13 14:02 UTC.
+  Their words follow, unchanged, between the two lines.
+  -----
+  Use the staging database for the migration test, not production.
+  -----
+  ```
+
+  A target in error takes waiting replies with its next re-prompt. Delivery uses each adapter's existing send and nothing else: `bb thread tell` for a BB thread, the next headless turn's standard input for Claude Code, Codex and Grok Build, the next `session/prompt` for Antigravity, the configured send for a process or defined agent. Nothing is ever sent to an observed (Sessionpipe) session, and delivery through `sessionpipe ask` is off. The daemon's control poll notices a new reply and brings the next check forward.
+- **Once.** A reply is handed to the adapter at most one time and is never retried. A send that returns is `sent` and its text is removed. A send the adapter refused before sending (`nothing was sent`, or not supported while a turn runs) is `failed`; any other error is `unknown`, "may not have arrived". Their text is kept 24 hours so a person can read it with `--list --show` and send it again as a new reply.
+- **Waits, never forced.** A running turn, a pause, a stop, an await-user hold, completion, the operating window, a network outage, queued messages, a pending interaction and a spent send allowance all keep a reply waiting; stop and pause win. A reply waiting 7 days expires and its text is removed. Replying never resumes a loop. `--resume` is the one review for both when the loop waits on its own question: it queues the reply and runs `resume` with every check `resume` applies, and is refused for a loop that is not awaiting a person, or is paused, stopped or completed, because it does not lift those. If resume is refused, the reply is not stored.
+- **Moves.** Each reply is bound to the owner generation and target it was written for. If either changes before delivery (a person's move, a transfer, a handoff or a switch-back), it is not sent: it becomes `not_sent_moved` with its text kept 24 hours. Completing or archiving a loop marks waiting replies `not_sent` the same way. A reply to an archived or observed-only loop, or to a completed loop without `--resume`, is refused. A headless loop whose saved session is lost holds as before; its reply waits and is never sent to a new conversation.
+- **Caps.** At most 4 waiting and 20 delivered per loop per UTC day; over a cap the reply is refused, and nothing is evicted. Delivery does not count toward `loop.limits.max_sends` and does not renew it.
+- **Records.** The text is kept in `replies.json` in the loop's state directory (mode 0600) only until it is handed over, plus the 24 hours above; id, size, digest, surface, times and status stay 30 days so a reply can be cited and checked. `runs.jsonl` records a `reply` event per change with id, size, surface and outcome, beside the check that sent it; `status` prints `replies: N waiting, N sent today`, and `status --json` has `replies` with counts. None of these, reports, the incident record or the BB card carries the text. The text also passes through the turn's private prompt file, replaced by the next turn, and the provider keeps it in its own session history, as it keeps every message; looptender cannot delete that.
+- **Who may reply.** A person only. Every mode (sending, `--list`, `--withdraw`, `--resume`) is refused when `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP` is present, even empty, in its environment or in any process that started it. This check is cooperative: it tells a person's ordinary terminal from an agent that runs where looptender put it, and does not stop an agent running as the same user that removes the markers, detaches from its process tree or writes `replies.json` itself. The frame names the surface, so the loop knows which check the reply passed. A reply is a person's instruction, not an approval record: an approval to merge, install or change a hold is still recorded verbatim with its source ("a reply at <time>, id <id>"), and the kept metadata is what it is checked against. Presence (Touch ID or a password) is not asked: a reply grants no authority.
 
 ## Situations that need a person
 

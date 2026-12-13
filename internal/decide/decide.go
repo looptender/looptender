@@ -145,6 +145,8 @@ type Input struct {
 
 	QuotaSwitch     QuotaSwitch
 	PersonalReserve PersonalReserve
+
+	RepliesPending int
 }
 
 type IdleSpacing struct {
@@ -306,6 +308,7 @@ type Decision struct {
 	SendReserveWithheld bool
 	QuotaSwitch         bool
 	ReserveSwitch       bool
+	ReplyWake           bool
 }
 
 const SendLimitReason = "loop send limit reached; resume from Needs you in Looptender Studio to renew the allowance, or raise loop.limits.max_sends"
@@ -383,6 +386,7 @@ func observedWake(in Input) Decision {
 	}
 	ordinary := in
 	ordinary.ObservedOnly, ordinary.ObservedWake = false, false
+	ordinary.RepliesPending = 0
 	ordinary.IdleSpacing.HoldAfter = 0
 	d := decideRules(ordinary)
 	switch {
@@ -477,7 +481,7 @@ func decideRules(in Input) Decision {
 				if !o.IdleUsageLimit {
 					return d
 				}
-			} else if in.AssignmentReady <= 0 || !idle || o.ChildrenUnverified {
+			} else if (in.AssignmentReady <= 0 || !idle || o.ChildrenUnverified) && !replyWaiting(in) {
 				return none("child work running")
 			}
 		}
@@ -510,6 +514,9 @@ func decideRules(in Input) Decision {
 		}
 		if in.NetworkDown {
 			return none(NetworkDownReason)
+		}
+		if replyWaiting(in) {
+			return Decision{Action: Wake, Reason: ReplyWakeReason, ReplyWake: true}
 		}
 		if hostOverloadWake(in) && !(o.ActiveChildren == 0 && idleHold(in)) {
 			return Decision{Action: Wake, Reason: HostOverloadWakeReason, HostOverloadWake: true}
@@ -802,6 +809,13 @@ func usageWarningWake(in Input) bool {
 		o.State == Idle && in.InWindow && !o.ChildrenUnverified &&
 		!o.RetryUnverified && !o.Retrying && o.Queued == 0 && o.Background == 0 &&
 		in.SinceWake >= in.MinWakeInterval
+}
+
+const ReplyWakeReason = "a person's reply is waiting"
+
+func replyWaiting(in Input) bool {
+	o := in.Obs
+	return in.RepliesPending > 0 && !in.ObservedOnly && o.State == Idle && !o.ChildrenUnverified
 }
 
 const HostOverloadWakeReason = "host overloaded"
