@@ -990,8 +990,8 @@ func TestPanelCommandStartsOneServerReusesItAndStops(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"--no-open", "--account", account}, "/studio/accounts"},
-		{[]string{"--no-open", "--studio", "--account", account}, "/studio/accounts"},
+		{[]string{"--no-open", "--account", account}, "/studio/accounts?account=" + account},
+		{[]string{"--no-open", "--studio", "--account", account}, "/studio/accounts?account=" + account},
 		{[]string{"--no-open", "--classic", "--account", account}, "#/accounts/" + account},
 	} {
 		code, out, errs = w.open(c.args...)
