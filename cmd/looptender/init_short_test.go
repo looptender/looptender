@@ -22,6 +22,7 @@ func onTerminal(t *testing.T, terminal bool) {
 
 func threadLookup(t *testing.T, provider string, err error) *[]string {
 	t.Helper()
+	importAsPerson(t, false)
 	var asked []string
 	old, oldOffer := initThreadProvider, detectNewThreadOffer
 	initThreadProvider = func(_ context.Context, _ func(string) (string, error), thread string) (string, error) {
