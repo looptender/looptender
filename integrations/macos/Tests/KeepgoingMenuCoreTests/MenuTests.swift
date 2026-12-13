@@ -26,6 +26,30 @@ final class MenuTests: XCTestCase {
         }
     }
 
+    func testRunningLanesShowOneLineUnderTheirCoordinatorThatOpensWork() {
+        var coordinator = loop(2, "example-docs", "supervising", "Supervising")
+        coordinator.lanesRunning = 2
+        var one = loop(4, "example-app", "supervising", "Supervising")
+        one.lanesRunning = 1
+        var none = loop(5, "example-site", "supervising", "Supervising")
+        none.lanesRunning = 0
+        let model = MenuBuilder.build(.read(list([coordinator, one, none]), at: now.addingTimeInterval(-130)), now: now)
+        let rows = text(model)
+        let docs = rows.firstIndex(of: "example-docs | Working")!
+        XCTAssertEqual(rows[docs + 1], "2 lanes running")
+        let app = rows.firstIndex(of: "example-app | Working")!
+        XCTAssertEqual(rows[app + 1], "1 lane running")
+        let site = rows.firstIndex(of: "example-site | Working")!
+        XCTAssertFalse(rows[site + 1].contains("lane"))
+        let lanes = model.rows[docs + 1]
+        XCTAssertEqual(lanes.command, .openWork(key: "l000000000002"))
+        XCTAssertEqual(lanes.indentation, 1)
+        XCTAssertEqual(MenuBuilder.arguments(.openWork(key: "l000000000002")), ["panel", "--loop", "l000000000002", "--work"])
+        XCTAssertNil(MenuBuilder.arguments(.openWork(key: "--no-open")))
+        let data = Data(#"{"key":"l000000000002","name":"example-docs","state":"supervising","phrase":"Supervising","needsYou":false,"lanesRunning":3}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(PanelLoop.self, from: data).lanesRunning, 3)
+    }
+
     func testThreeLoopsGiveTheAgreedLayout() {
         let model = MenuBuilder.build(.read(three, at: now.addingTimeInterval(-130)), now: now)
         XCTAssertEqual(text(model), [

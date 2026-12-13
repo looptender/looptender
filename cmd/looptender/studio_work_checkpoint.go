@@ -300,7 +300,7 @@ func studioCheckpointSuccessorDefaults(lane nativelane.Lane, packetID, reqID, re
 	return id, branch, nil
 }
 
-func (s *studioAPI) workLane(ctx context.Context, loopKey, laneID string) (json.RawMessage, error) {
+func (s *studioAPI) workLane(ctx context.Context, loopKey, laneID string, identifiers bool) (json.RawMessage, error) {
 	cfg, l, err := s.work.findWithConfig(loopKey, laneID)
 	if err != nil {
 		return nil, err
@@ -309,9 +309,10 @@ func (s *studioAPI) workLane(ctx context.Context, loopKey, laneID string) (json.
 		SchemaVersion: studioSchemaVersion,
 		ReadAt:        s.work.now().UTC(),
 		Loop:          loopKey,
-		Lane:          studioNativeLane(l, false),
+		Lane:          studioLaneDetail(l, identifiers),
 		Brief:         studioLaneFileOf(cfg.Loop.StateDir, l.ID, nativelane.PromptName, nativelane.MaxPrompt, true),
 		Report:        studioLaneFileOf(cfg.Loop.StateDir, l.ID, nativelane.ReportName, studioReportMax, false),
+		Transcript:    studioLaneTranscriptOf(cfg.Loop.StateDir, l.ID),
 		Checkpoint:    s.laneCheckpointMeta(ctx, cfg, loopKey, l),
 	})
 }

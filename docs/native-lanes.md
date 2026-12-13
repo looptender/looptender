@@ -50,10 +50,13 @@ Enable lanes for example-coordinator? [y/N]
   reason. Enable refuses when none can.
 - A loop enabled by an earlier build has no recorded lane provider and keeps
   Claude Code lanes until a person enables it again.
-- Claude Code is the default lane provider and is not recorded, so a Claude
-  Code loop's record stays version 1. Recording any other lane provider
-  writes the lanes record as version 2.
-- Rolling back to an older build after a loop's record became version 2:
+- Claude Code is the default lane provider and is not recorded. Recording any
+  other lane provider, or a lane's session (below), writes the lanes record
+  as version 2. From this build every new lane records where its session is
+  saved, so a Claude Code loop's record becomes version 2 at its first spawn;
+  a version 1 record with no lanes since stays version 1.
+- Rolling back to an older build (v0.5.0 and earlier read version 1 only)
+  after a loop's record became version 2:
   that build cannot read the record, treats the loop's child work as
   unverified and never wakes the loop, and its `lanes enable` and
   `lanes disable` cannot rewrite the record either. Restore that loop's
@@ -148,6 +151,43 @@ looptender lanes list -c /private/example/looptender.yaml [--json]
 looptender lanes show -c /private/example/looptender.yaml [--json] docs
 ```
 
+`lanes spawn`, `lanes list` and `lanes show` give each lane's place in Studio,
+as a location rather than a link: `see it in: Studio → Work →
+example-coordinator → docs` (`studio` with `--json`), naming the coordinator
+as Studio does. Looptender does not print a Studio address: opening Studio
+mints a one-time address for the person who runs `looptender panel`, and
+nothing here starts it. A coordinator that starts lanes, or is asked about
+them, lists them with their state and that place; the finished-lanes notice
+in its wake says so in one sentence. This is guidance only and grants
+nothing.
+
+### A lane's session
+
+Each lane records two things about its agent session, both from structured
+sources only:
+
+- **Where the session is saved** (`sessionHome`), decided when the lane is
+  spawned from the environment its turn gets: `route` when the route's own
+  `env` sets `CLAUDE_CONFIG_DIR` (Claude Code) or `CODEX_HOME` (Codex),
+  `environment` when the route does not and the environment `lanes spawn`
+  ran in does, `default` otherwise. Never the folder's path or an account
+  name.
+- **The session ID** (`sessionId`), recorded when the turn ends, from the
+  runner's structured output: Claude Code's final `session_id`, or Codex's
+  `thread.started` `thread_id`. Never read from transcript text. A lane that
+  ended without one (a crash, or an earlier build) says `session: not
+  recorded`.
+
+For a settled lane with a session, `lanes show` prints a terminal command
+that resumes it in its worktree (`resume` with `--json`), for example
+`cd '<worktree>' && claude --resume <id>` or `... && codex resume <id>`.
+When the session is not in the provider's default folder it says to set the
+same `CLAUDE_CONFIG_DIR` or `CODEX_HOME` first. Looptender never runs that
+command, and does not see or record anything a resumed session does. Studio
+shows the same ID and command in a lane's detail, locally only. Whether
+`codex resume` finds a session that `codex exec` started has not been checked
+live.
+
 `status` shows one `lanes:` line for a loop that has lanes.
 
 At every check of the parent loop, running lanes count as child work, so the
@@ -206,6 +246,12 @@ its handoff write is allowed, what a real usage limit looks like in `exec
 a lane. These wait for the owner's live trial.
 
 ACP routes, `lanes stop`, follow-up turns, native lanes in `lanes
-inventory` and `lanes cleanup`, moving lanes with a loop, and the panel are
-later slices. Studio's Work page lists native lanes read-only. Every check in this repository uses stand-in agents. No real Codex lane has
+inventory` and `lanes cleanup`, moving lanes with a loop, opening a lane in a
+provider's app, and a lane's transcript are later slices. Studio's Work page
+lists native lanes read-only, and says "No transcript recorded for this lane"
+instead of offering a reply that would reach no one. The menu shows "N lanes
+running" under each coordinator with running lanes (Looptender lanes and BB
+lanes working at its last check), which opens Studio's Work page on it; a
+Looptender lane that ended in error in the last 24 hours raises the same
+"has a failed lane" notice as a BB lane. Every check in this repository uses stand-in agents. No real Codex lane has
 run.

@@ -36,9 +36,10 @@ type Request struct {
 }
 
 type Deps struct {
-	Now   func() time.Time
-	Git   func(ctx context.Context, dir string, args ...string) error
-	Start func(ctx context.Context, agent config.Agent, turnDir, prompt string) error
+	Now    func() time.Time
+	Git    func(ctx context.Context, dir string, args ...string) error
+	Start  func(ctx context.Context, agent config.Agent, turnDir, prompt string) error
+	Getenv func(string) string
 }
 
 func StartHeadless(ctx context.Context, agent config.Agent, turnDir, prompt string) error {
@@ -132,6 +133,11 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 	now := d.Now().UTC()
 	lane := Lane{ID: r.ID, Loop: r.Loop, Route: r.Route, Adapter: r.Agent.Adapter, Backend: BackendHeadless,
 		Repo: r.Repo, Base: r.Base, Branch: r.Branch, Worktree: worktree, SpawnedAt: now, State: Unknown}
+	getenv := d.Getenv
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	lane.SessionHome = SessionHomeOf(r.Agent, getenv)
 	err = update(r.StateDir, func(f *File) (bool, error) {
 		if f.Enabled {
 			if err := CheckRoute(r.Agent, f.Provider()); err != nil {

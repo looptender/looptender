@@ -876,9 +876,23 @@ the lanes directory only, and a symbolic link is not followed.
 
 | Path | Document | What |
 | --- | --- | --- |
-| `work/<key>/lanes/<lane>` | `laneDoc` | the lane as in the snapshot, its brief (`prompt.md`) by state, size and `sha256` digest, never its text, and whether `report.md` exists |
+| `work/<key>/lanes/<lane>` | `laneDoc` | the lane as in the snapshot, its brief (`prompt.md`) by state, size and `sha256` digest, never its text, whether `report.md` exists, and whether its transcript (`events.jsonl`) exists (`transcript`, by state only); locally with `?identifiers=1`, also the lane's session ([below](#a-lanes-session)) |
 | `work/<key>/lanes/<lane>/report` | `laneReport` | the lane's own `report.md`, read-only, up to 64 KiB; `truncated` says when it was cut on a character boundary. A missing report is a `404` |
 | `work/<key>/lanes/<lane>/diff` | `laneDiff` | bounded read-only unified diff, changed file list with `+/-` stats, branch/base/ahead/behind/dirty status, cached PR delivery summary, and lane header (provider, account label, model, quota windows and personal reserve status) |
+
+### A lane's session
+
+A local request with `?identifiers=1`, and Studio's own in-process reader,
+get three more `lane` fields: `sessionId`, the session ID the lane's runner
+reported in its structured output; `sessionHome`, where it is saved
+(`default`, `route` or `environment`; never a path); and, for a settled lane
+with a session, `resume` (`command`, a terminal command that resumes it in its
+worktree, and `note` when the session is not in the default folder). They come
+from the lane record ([Looptender lanes](native-lanes.md#a-lanes-session)).
+They are never in `api/v2/snapshot`, and a remote request never gets them,
+with or without `identifiers`, the same as the lane's route. `transcript` is
+in every lane document: `missing` means nothing records this lane's
+transcript, and Studio then offers no reply, queue or interrupt.
 
 The report and diff are shown only when a person asks for them. Neither is ever
 in `api/v2/snapshot`, and Looptender never decides anything from them (Work

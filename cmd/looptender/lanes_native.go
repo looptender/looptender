@@ -287,12 +287,25 @@ func lanesSpawnCommand(e env, args []string) int {
 		return exitFailed
 	}
 	fmt.Fprintf(e.stdout, "lane %s %s on route %s, branch %s\n", lane.ID, lane.State, lane.Route, lane.Branch)
+	fmt.Fprintf(e.stdout, "see it in: %s\n", lanesStudioPlace(lanesStudioName(cfg), lane.ID))
 	return exitOK
 }
 
 type laneView struct {
 	nativelane.Lane
-	Announced bool `json:"announced"`
+	Announced bool   `json:"announced"`
+	Studio    string `json:"studio"`
+}
+
+func lanesStudioName(cfg *config.Config) string {
+	if name := strings.TrimSpace(namingForConfig(cfg).DisplayName); name != "" {
+		return name
+	}
+	return cfg.Loop.Name
+}
+
+func lanesStudioPlace(coordinator, id string) string {
+	return "Studio → Work → " + coordinator + " → " + id
 }
 
 func lanesListCommand(e env, args []string, show bool) int {
@@ -316,11 +329,12 @@ func lanesListCommand(e env, args []string, show bool) int {
 		return exitFailed
 	}
 	var views []laneView
+	coordinator := lanesStudioName(cfg)
 	for _, l := range f.Lanes {
 		if show && l.ID != fs.Arg(0) {
 			continue
 		}
-		views = append(views, laneView{Lane: l, Announced: l.AnnouncedAt != nil})
+		views = append(views, laneView{Lane: l, Announced: l.AnnouncedAt != nil, Studio: lanesStudioPlace(coordinator, l.ID)})
 	}
 	if show && len(views) == 0 {
 		e.errf("lanes show: no lane %q in %s", fs.Arg(0), cfg.Loop.Name)
@@ -334,6 +348,9 @@ func lanesListCommand(e env, args []string, show bool) int {
 				"handoff": nativelane.HandoffFor(cfg.Loop.StateDir, views[0].ID)}
 			if views[0].State == nativelane.NoHandoff {
 				out["handoffNotAccepted"], out["handoffRead"] = nativelane.HandoffNotAccepted(cfg.Loop.StateDir, views[0].ID)
+			}
+			if r, ok := nativelane.ResumeOf(views[0].Lane); ok {
+				out["resume"] = r
 			}
 		}
 		if json.NewEncoder(e.stdout).Encode(out) != nil {
@@ -355,15 +372,43 @@ func lanesListCommand(e env, args []string, show bool) int {
 			state += " (" + v.ErrorClass + ")"
 		}
 		fmt.Fprintf(e.stdout, "%s\t%s\troute %s\tbranch %s\tspawned %s\n", v.ID, state, v.Route, v.Branch, v.SpawnedAt.UTC().Format(time.RFC3339))
+		fmt.Fprintf(e.stdout, "  see it in: %s\n", v.Studio)
 		if show {
 			fmt.Fprintf(e.stdout, "worktree: %s\nhandoff: %s\nannounced: %v\n", v.Worktree, nativelane.HandoffFor(cfg.Loop.StateDir, v.ID), v.Announced)
 			if v.State == nativelane.NoHandoff {
 				problem, path := nativelane.HandoffNotAccepted(cfg.Loop.StateDir, v.ID)
 				fmt.Fprintf(e.stdout, "handoff not accepted: %s (read %s)\n", problem, path)
 			}
+			lanesWriteSession(e.stdout, v.Lane)
 		}
 	}
 	return exitOK
+}
+
+var lanesSessionHomeText = map[string]string{
+	nativelane.SessionHomeDefault:     "saved in the provider's default folder",
+	nativelane.SessionHomeRoute:       "saved in the folder the route sets",
+	nativelane.SessionHomeEnvironment: "saved in the folder set when the lane was spawned",
+}
+
+func lanesWriteSession(w io.Writer, l nativelane.Lane) {
+	where := lanesSessionHomeText[l.SessionHome]
+	switch {
+	case l.SessionID != "" && where != "":
+		fmt.Fprintf(w, "session: %s (%s)\n", l.SessionID, where)
+	case l.SessionID != "":
+		fmt.Fprintf(w, "session: %s\n", l.SessionID)
+	case l.State == nativelane.Running:
+		fmt.Fprintln(w, "session: recorded when the turn ends")
+	default:
+		fmt.Fprintln(w, "session: not recorded")
+	}
+	if r, ok := nativelane.ResumeOf(l); ok {
+		fmt.Fprintf(w, "resume: %s\n", r.Command)
+		if r.Note != "" {
+			fmt.Fprintf(w, "  %s\n", r.Note)
+		}
+	}
 }
 
 func lanesStatusLine(stateDir string) string {

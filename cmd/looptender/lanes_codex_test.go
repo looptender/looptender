@@ -41,6 +41,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
 `
 
 func TestCodexLanesForACodexCoordinator(t *testing.T) {
+	t.Setenv("CODEX_HOME", "/example/codex/inherited")
 	f := newFixture(t)
 	fake := filepath.Join(f.dir, "fake")
 	os.Mkdir(fake, 0o700)
@@ -148,6 +149,16 @@ func TestCodexLanesForACodexCoordinator(t *testing.T) {
 	}
 	if code != exitOK || json.Unmarshal([]byte(out), &shown) != nil || shown.Lane.State != "error" || shown.Lane.ErrorClass != "rate_limit" {
 		t.Fatalf("show: %d %s", code, out)
+	}
+	code, out, _ = cli("lanes", "show", "-c", cfg, "--json", "docs")
+	var docs struct {
+		Lane   struct{ SessionID, SessionHome string }
+		Resume *nativelane.Resume
+	}
+	if code != exitOK || json.Unmarshal([]byte(out), &docs) != nil || docs.Lane.SessionID != "00000000-0000-4000-8000-0000000000c1" || docs.Lane.SessionHome != "environment" ||
+		docs.Resume == nil || !strings.HasSuffix(docs.Resume.Command, " && codex resume 00000000-0000-4000-8000-0000000000c1") || !strings.Contains(docs.Resume.Note, "CODEX_HOME") ||
+		strings.Contains(out, "/example/codex/inherited") {
+		t.Fatalf("show session: %d %s", code, out)
 	}
 	cli("tick", "-c", cfg)
 	if b, _ := os.ReadFile(filepath.Join(fake, "limited-starts")); string(b) != "start\n" {

@@ -25,8 +25,10 @@ public struct PanelLoop: Decodable, Equatable {
     public var observed: Bool? = nil
     public var observedWakes: Bool? = nil
     public var inactive: Bool? = nil
+    public var lanesRunning: Int? = nil
 
-    public init(key: String, name: String, state: String, phrase: String, needsYou: Bool, noProgress: String? = nil, can: [String]? = nil, overdueSince: String? = nil, recordedBuild: String? = nil, buildDiffers: Bool? = nil, provider: String? = nil, model: String? = nil, buildFreshness: PanelFreshness? = nil, naming: PanelNaming? = nil, archived: PanelArchived? = nil, checkedAt: String? = nil, reason: String? = nil, waiting: PanelWaiting? = nil, superseded: Bool? = nil, observed: Bool? = nil, observedWakes: Bool? = nil, inactive: Bool? = nil, activityAt: String? = nil) {
+    public init(key: String, name: String, state: String, phrase: String, needsYou: Bool, noProgress: String? = nil, can: [String]? = nil, overdueSince: String? = nil, recordedBuild: String? = nil, buildDiffers: Bool? = nil, provider: String? = nil, model: String? = nil, buildFreshness: PanelFreshness? = nil, naming: PanelNaming? = nil, archived: PanelArchived? = nil, checkedAt: String? = nil, reason: String? = nil, waiting: PanelWaiting? = nil, superseded: Bool? = nil, observed: Bool? = nil, observedWakes: Bool? = nil, inactive: Bool? = nil, activityAt: String? = nil, lanesRunning: Int? = nil) {
+        self.lanesRunning = lanesRunning
         self.observed = observed
         self.observedWakes = observedWakes
         self.inactive = inactive
@@ -173,6 +175,7 @@ public enum MenuCommand: Equatable {
     case connectAccount(id: String)
     case openAccountWithChanges(id: String)
     case openLoop(key: String)
+    case openWork(key: String)
     case stopPanel
     case toggleNoticeKind(String)
     case notifySet(kind: String, on: Bool)
@@ -207,6 +210,7 @@ public struct MenuRow: Equatable {
     public var submenu: [MenuRow] = []
     public var tone: Tone = .quiet
     public var semanticID: String? = nil
+    public var indentation: Int = 0
     public var isEnabled: Bool { command != nil || !submenu.isEmpty }
 }
 
@@ -394,7 +398,10 @@ public enum MenuBuilder {
             if !list.loops.isEmpty { rows.append(separator) }
             for (title, loops) in groups where !loops.isEmpty {
                 rows.append(status(title))
-                for loop in loops.prefix(maxLoops) { rows.append(loopRow(loop, title: names[loop.key], installed: installed, now: now)) }
+                for loop in loops.prefix(maxLoops) {
+                    rows.append(loopRow(loop, title: names[loop.key], installed: installed, now: now))
+                    if let lanes = lanesRow(loop) { rows.append(lanes) }
+                }
             }
             if !others.isEmpty {
                 rows.append(MenuRow(kind: .action, title: "Other loops (\(others.count))", detail: "", symbol: "tray.full", accessibilityLabel: "Other loops, \(others.count)",
@@ -436,6 +443,14 @@ public enum MenuBuilder {
         rows.append(separator)
         rows.append(status(notice ?? (refreshing ? "Reading…" : line)))
         return MenuModel(rows: rows, badge: badge, iconAccessibilityLabel: iconLabel)
+    }
+
+    static func lanesRow(_ loop: PanelLoop) -> MenuRow? {
+        guard let n = loop.lanesRunning, n > 0, n <= 999 else { return nil }
+        let title = n == 1 ? "1 lane running" : "\(n) lanes running"
+        var row = action(title, .openWork(key: loop.key), symbol: "arrow.triangle.branch", help: "Opens Studio's Work page on this loop and its lanes.")
+        row.indentation = 1
+        return row
     }
 
     static func targetText(_ loop: PanelLoop) -> String {
@@ -501,6 +516,7 @@ public enum MenuBuilder {
         case .connectAccount(let id): return id.count == 32 && id.allSatisfy { "0123456789abcdef".contains($0) } ? ["panel", "--classic", "--account", id] : nil
         case .openAccount(let id): return id.count == 32 && id.allSatisfy { "0123456789abcdef".contains($0) } ? ["panel", "--account", id] : nil
         case .openLoop(let key): return Contract.validKey(key) ? ["panel", "--loop", key] : nil
+        case .openWork(let key): return Contract.validKey(key) ? ["panel", "--loop", key, "--work"] : nil
         case .stopPanel: return ["panel", "stop"]
         case .review(let action, let key): return Contract.validKey(key) ? ["client", "review", action.rawValue, "--loop", key, "--json"] : nil
         case .apply(let action, let key, let expect, let lanes, let immediately, let dropQueued):

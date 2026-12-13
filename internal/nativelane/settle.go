@@ -206,8 +206,8 @@ func Settle(ctx context.Context, stateDir string, resolve Resolver, now time.Tim
 		return Summary{Exists: exists}, err
 	}
 	type read struct {
-		state, outcome, class string
-		at                    time.Time
+		state, outcome, class, session string
+		at                             time.Time
 	}
 	reads := map[string]read{}
 	for _, l := range f.Lanes {
@@ -217,7 +217,8 @@ func Settle(ctx context.Context, stateDir string, resolve Resolver, now time.Tim
 		turn := readTurn(ctx, stateDir, l, resolve)
 		state, outcome, class := Classify(turn, readHandoff(stateDir, l.ID))
 		if state != Running {
-			reads[l.ID] = read{state, outcome, class, SettledTime(turn.EndedAt, l.SpawnedAt, now)}
+			session, _ := runner.Dir(TurnDir(stateDir, l.ID)).InspectSession()
+			reads[l.ID] = read{state, outcome, class, session, SettledTime(turn.EndedAt, l.SpawnedAt, now)}
 		}
 	}
 	apply := func(f *File) bool {
@@ -229,6 +230,9 @@ func Settle(ctx context.Context, stateDir string, resolve Resolver, now time.Tim
 			}
 			at := r.at
 			f.Lanes[i].State, f.Lanes[i].Outcome, f.Lanes[i].ErrorClass, f.Lanes[i].SettledAt = r.state, r.outcome, r.class, &at
+			if r.session != "" {
+				f.Lanes[i].SessionID = r.session
+			}
 			changed = true
 		}
 		return changed

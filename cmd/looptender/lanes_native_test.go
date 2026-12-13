@@ -56,6 +56,7 @@ func waitUntil(t *testing.T, what string, ok func() bool) {
 }
 
 func TestNativeLaneEndToEnd(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	f := newFixture(t)
 	fake := filepath.Join(f.dir, "fake")
 	os.Mkdir(fake, 0o700)
@@ -99,7 +100,7 @@ func TestNativeLaneEndToEnd(t *testing.T) {
 	}
 	t.Setenv("LOOPTENDER_SUPERVISED_LOOP", "")
 
-	if code, out, errs := cli(spawn...); code != exitOK || !strings.Contains(out, "lane docs running") {
+	if code, out, errs := cli(spawn...); code != exitOK || !strings.Contains(out, "lane docs running") || !strings.Contains(out, "\nsee it in: Studio → Work → example-coordinator → docs\n") {
 		t.Fatalf("spawn: %d %s %s", code, out, errs)
 	}
 	worktree := filepath.Join(nativelane.LaneDir(stateDir, "docs"), "worktree")
@@ -119,7 +120,7 @@ func TestNativeLaneEndToEnd(t *testing.T) {
 		t.Fatalf("second spawn: %d %s", code, errs)
 	}
 
-	if code, out, _ := cli("lanes", "list", "-c", cfg); code != exitOK || !strings.Contains(out, "1 running") || !strings.Contains(out, "docs\trunning") {
+	if code, out, _ := cli("lanes", "list", "-c", cfg); code != exitOK || !strings.Contains(out, "1 running") || !strings.Contains(out, "docs\trunning") || !strings.Contains(out, "  see it in: Studio → Work → example-coordinator → docs\n") {
 		t.Fatalf("list: %d %s", code, out)
 	}
 
@@ -161,12 +162,22 @@ func TestNativeLaneEndToEnd(t *testing.T) {
 	code, out, _ := cli("lanes", "show", "-c", cfg, "--json", "docs")
 	var shown struct {
 		Lane struct {
-			State, Outcome string
-			Announced      bool
+			State, Outcome, SessionID, SessionHome, Studio string
+			Announced                              bool
 		}
+		Resume *nativelane.Resume
 	}
 	if code != exitOK || json.Unmarshal([]byte(out), &shown) != nil || shown.Lane.State != "settled" || shown.Lane.Outcome != "complete" || !shown.Lane.Announced {
 		t.Fatalf("show: %d %s", code, out)
+	}
+	if shown.Lane.Studio != "Studio → Work → example-coordinator → docs" || shown.Lane.SessionID != "00000000-0000-4000-8000-00000000000a" || shown.Lane.SessionHome != "default" || shown.Resume == nil ||
+		shown.Resume.Command != "cd '"+worktree+"' && claude --resume 00000000-0000-4000-8000-00000000000a" || shown.Resume.Note != "" {
+		t.Fatalf("show session: %s", out)
+	}
+	if code, out, _ := cli("lanes", "show", "-c", cfg, "docs"); code != exitOK ||
+		!strings.Contains(out, "session: 00000000-0000-4000-8000-00000000000a (saved in the provider's default folder)\n") ||
+		!strings.Contains(out, "resume: cd '"+worktree+"' && claude --resume 00000000-0000-4000-8000-00000000000a\n") {
+		t.Fatalf("show text: %d %s", code, out)
 	}
 	waitUntil(t, "the coordinator's turn to end", func() bool {
 		st, err := runner.Dir(filepath.Join(stateDir, "runner")).Status()
