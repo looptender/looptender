@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -34,8 +33,8 @@ const (
 var errStudioImportNoLoop = errors.New("no loop uses this project's memory")
 
 type panelStudioMemoryImportReview struct {
-	req   studio.MemoryImportActionRequest
-	names []string
+	req  studio.MemoryImportActionRequest
+	want string
 }
 
 func studioImportLoops(registryDir, memDir string) []importLoop {
@@ -80,20 +79,12 @@ func studioImportProject(registryDir, slug string) (studioMemoryProject, error) 
 	return studioMemoryProject{}, errStudioMemoryNoStore
 }
 
-func studioImportCheckOf(memDir, runID string) (contextimport.CheckResult, bool) {
-	if c, err := readImportCheck(importRunDir(memDir, runID)); err == nil {
-		return c, true
-	}
-	c, _, err := computeImportCheck(memDir, runID)
-	return c, err == nil
-}
-
-func studioImportItems(memDir, runID string) []studio.MemoryImportItem {
-	check, ok := studioImportCheckOf(memDir, runID)
-	if !ok {
+func studioImportItems(l importLoop, runID string) []studio.MemoryImportItem {
+	check, _, err := computeImportCheck(l, runID, nil)
+	if err != nil {
 		return nil
 	}
-	rv, _ := readImportReview(importRunDir(memDir, runID))
+	rv, _ := readImportReview(l, runID)
 	var out []studio.MemoryImportItem
 	for _, f := range check.Findings {
 		it := studio.MemoryImportItem{Run: runID, Name: f.Name, State: "to_review"}
@@ -125,7 +116,7 @@ func studioMemoryImportsDoc(registryDir string, p studioMemoryProject, now time.
 	for _, r := range facts.runs {
 		doc.Runs = append(doc.Runs, studio.MemoryImportRun{RunID: r.RunID, State: string(r.State), Compacted: r.Compacted, Proposals: r.Proposals, OK: r.OK, Rejected: r.Rejected, Remaining: r.Remaining})
 		if r.State == contextimport.RunToReview {
-			doc.Items = append(doc.Items, studioImportItems(p.dir, r.RunID)...)
+			doc.Items = append(doc.Items, studioImportItems(loops[0], r.RunID)...)
 		}
 	}
 	for _, l := range loops {
@@ -234,30 +225,16 @@ func (c *panelChanges) studioImportLoopFor(req studio.MemoryImportActionRequest)
 }
 
 func studioImportPlan(l importLoop, req studio.MemoryImportActionRequest, now time.Time) ([]contextimport.Disposition, contextimport.CheckResult, error) {
-	check, _, err := computeImportCheck(l.memDir, req.Run)
+	check, _, err := computeImportCheck(l, req.Run, nil)
 	if err != nil {
 		return nil, check, errImportStagingUnread
 	}
-	rv, err := readImportReview(importRunDir(l.memDir, req.Run))
+	rv, err := readImportReview(l, req.Run)
 	if err != nil {
 		return nil, check, errImportReviewUnread
 	}
-	existing := map[string]bool{}
-	if entries, err := os.ReadDir(l.memDir); err == nil {
-		for _, de := range entries {
-			existing[de.Name()] = true
-		}
-	}
-	ds, err := contextimport.DecideReview(check, rv, contextimport.ReviewRequest{Person: true, Action: req.Action, Name: req.Name, Existing: existing, Now: now})
+	ds, err := contextimport.PlanFor(check, rv, contextimport.ReviewRequest{Person: true, Action: req.Action, Name: req.Name, Existing: importExisting(l.memDir), Now: now})
 	return ds, check, err
-}
-
-func studioImportNames(ds []contextimport.Disposition) []string {
-	out := make([]string, 0, len(ds))
-	for _, d := range ds {
-		out = append(out, d.Name+"\x00"+d.State)
-	}
-	return out
 }
 
 func (c *panelChanges) prepareStudioMemoryImport(session string, req studio.MemoryImportActionRequest) panelChangeReply {
@@ -283,20 +260,30 @@ func (c *panelChanges) prepareStudioMemoryImport(session string, req studio.Memo
 		if err != nil {
 			return studioImportRefused("Nothing was changed: " + err.Error() + ".")
 		}
-		review.names = studioImportNames(ds)
+		review.want = contextimport.PlanDigest(ds)
 		switch req.Action {
 		case studioImportActionAccept:
 			title, confirm = "Accept into project memory?", "Accept"
-			lines = append(lines, txt(studioImportClaim(check, req.Name)))
-			lines = append(lines, txt(fmt.Sprintf("Writes %s into project memory. The index line is proposed, not written.", req.Name)))
+			if len(ds) > 1 {
+				title = fmt.Sprintf("Accept %d linked proposals into project memory?", len(ds))
+			}
+			for _, d := range ds {
+				lines = append(lines, studioImportRecordLines(check, d.Name)...)
+			}
+			lines = append(lines, txt("Writes exactly these records into project memory. If any changes before you confirm, nothing is written. The index line is proposed, not written."))
 		case studioImportActionReject:
 			title, confirm = "Reject this proposal?", "Reject"
-			lines = append(lines, txt(fmt.Sprintf("Keeps %s in the import folder as rejected, so a later import does not propose it again unchanged.", req.Name)))
+			names := make([]string, 0, len(ds))
+			for _, d := range ds {
+				names = append(names, d.Name)
+			}
+			lines = append(lines, txt(fmt.Sprintf("Keeps %s in the import folder as rejected, so a later import does not propose it again unchanged.", strings.Join(names, ", "))))
 		case studioImportActionAll:
 			title, confirm = fmt.Sprintf("Accept %d remaining proposals?", len(ds)), "Accept all"
 			for _, d := range ds {
-				lines = append(lines, txt(d.Name+": "+studioImportClaim(check, d.Name)))
+				lines = append(lines, studioImportRecordLines(check, d.Name)...)
 			}
+			lines = append(lines, txt("Writes exactly these records into project memory. If any changes before you confirm, nothing is written."))
 		}
 	}
 	value, err := panelRandom(32)
@@ -309,13 +296,12 @@ func (c *panelChanges) prepareStudioMemoryImport(session string, req studio.Memo
 	return panelChangeReply{Preview: &panelPreview{Action: req.Action, Key: key, Title: title, Lines: lines, Confirm: confirm, Form: value, ExpiresAt: expires}}
 }
 
-func studioImportClaim(check contextimport.CheckResult, name string) string {
-	for _, f := range check.Findings {
-		if f.Name == name && f.Record != nil {
-			return studioClip(f.Record.Claim, 240)
-		}
+func studioImportRecordLines(check contextimport.CheckResult, name string) []dockText {
+	f, ok := importFinding(check, name)
+	if !ok || f.Status != contextimport.StatusOK {
+		return []dockText{txt(name)}
 	}
-	return name
+	return []dockText{txt(name + " (" + f.Content + "):"), txt(string(f.Rendered))}
 }
 
 func studioImportReviewAgain(text string) panelChangeReply {
@@ -346,10 +332,13 @@ func (c *panelChanges) confirmStudioMemoryImport(session string, req studio.Memo
 		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: fmt.Sprintf("Requested import %s: the next full wake of %s asks its conversation to write proposals.", runID, l.cfg.Loop.Name)}}
 	}
 	ds, _, err := studioImportPlan(l, req, now)
-	if err != nil || !slices.Equal(studioImportNames(ds), f.studioMemoryImport.names) {
+	if err != nil || contextimport.PlanDigest(ds) != f.studioMemoryImport.want {
 		return studioImportReviewAgain("The proposals changed since this review. Review again; nothing was changed.")
 	}
-	out, err := reviewImportRun(l, req.Run, req.Action, req.Name, true, false, now)
+	out, err := reviewImportRun(l, req.Run, req.Action, req.Name, true, f.studioMemoryImport.want, nil, now)
+	if errors.Is(err, contextimport.ErrReviewChanged) {
+		return studioImportReviewAgain("The proposals changed since this review. Review again; nothing was changed.")
+	}
 	if err != nil {
 		return studioImportRefused("Nothing was changed: " + err.Error() + ".")
 	}

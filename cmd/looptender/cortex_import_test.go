@@ -120,13 +120,20 @@ func TestContextImportAcceptance(t *testing.T) {
 	if code, _, errs := f.run("cortex", "import", "review", "--accept", "fact-sandbox.md"); code != exitFailed || !strings.Contains(errs, "did not pass") {
 		t.Fatalf("accept secret: %d %s", code, errs)
 	}
-	if code, out, errs := f.run("cortex", "import", "review", "--accept", "decision-release-window.md"); code != exitOK || !strings.Contains(out, "accepted decision-release-window.md") || !strings.Contains(out, "Proposed index lines") {
+	digests := importDigests(t, f)
+	if strings.Contains(fmt.Sprint(digests), "sk-fictional") {
+		t.Fatalf("review --json carries the rejected proposal's text: %+v", digests)
+	}
+	if code, _, errs := f.run("cortex", "import", "review", "--accept", "decision-release-window.md"); code != exitFailed || !strings.Contains(errs, "digest") {
+		t.Fatalf("accept without the shown digest: %d %s", code, errs)
+	}
+	if code, out, errs := f.run("cortex", "import", "review", "--accept", "decision-release-window.md", "--digest", digests.AcceptDigests["decision-release-window.md"]); code != exitOK || !strings.Contains(out, "accepted decision-release-window.md") || !strings.Contains(out, "Proposed index lines") {
 		t.Fatalf("accept: %d %q %s", code, out, errs)
 	}
 	if code, out, errs := f.run("cortex", "import", "review", "--reject", "rule-changelog.md"); code != exitOK || !strings.Contains(out, "rejected rule-changelog.md") {
 		t.Fatalf("reject: %d %q %s", code, out, errs)
 	}
-	if code, out, errs := f.run("cortex", "import", "review", "--accept-remaining"); code != exitOK || !strings.Contains(out, "accepted obligation-export.md") {
+	if code, out, errs := f.run("cortex", "import", "review", "--accept-remaining", "--digest", importDigests(t, f).AcceptRemainingDigest); code != exitOK || !strings.Contains(out, "accepted obligation-export.md") {
 		t.Fatalf("accept remaining: %d %q %s", code, out, errs)
 	}
 	for name, want := range map[string]bool{"decision-release-window.md": true, "obligation-export.md": true, "rule-changelog.md": false, "fact-sandbox.md": false} {
@@ -178,9 +185,7 @@ func TestContextImportDailyCapAndNotWritten(t *testing.T) {
 		prev := cortexImportNow
 		cortexImportNow = func() time.Time { return at }
 		if r, _ := control.LoadContextImport(cfg.Loop.StateDir); r != nil {
-			if err := control.MarkContextImportDelivered(cfg.Loop.StateDir, r.RunID, "bb", "", at); err != nil {
-				t.Fatal(err)
-			}
+			markImportDelivered(t, cfg.Loop.StateDir, true)
 		}
 		code, _, errs := f.run("cortex", "import", "--yes")
 		cortexImportNow = prev
@@ -188,10 +193,7 @@ func TestContextImportDailyCapAndNotWritten(t *testing.T) {
 			t.Fatalf("request %d: %s", i, errs)
 		}
 	}
-	r, _ := control.LoadContextImport(cfg.Loop.StateDir)
-	if err := control.MarkContextImportDelivered(cfg.Loop.StateDir, r.RunID, "bb", "", now.Add(3*time.Hour)); err != nil {
-		t.Fatal(err)
-	}
+	markImportDelivered(t, cfg.Loop.StateDir, true)
 	prev := cortexImportNow
 	cortexImportNow = func() time.Time { return now.Add(3 * time.Hour) }
 	defer func() { cortexImportNow = prev }()

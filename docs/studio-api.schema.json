@@ -5218,6 +5218,8 @@
         "state": {
           "enum": [
             "requested",
+            "writing",
+            "not_sent",
             "not_written",
             "to_review",
             "reviewed"

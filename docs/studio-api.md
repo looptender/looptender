@@ -767,8 +767,13 @@ Example `memory/index`:
 
 `memory/imports` reads a project's [context imports](cortex-import.md) from
 its staging folder and the loops' `context-import.json` records. It writes
-nothing: a run whose check was not saved yet is checked in memory. Items are
-listed only for runs in state `to_review`. An item's `state` is `to_review`,
+nothing. It computes the check itself on every read and never reads a check
+or review file from the staging folder; review decisions come from the
+person's own record outside it. A run's `state` is `requested`, `writing`
+(carried, the conversation has until the loop's next wake), `not_sent` (the
+loop moved to another conversation before the wake), `not_written`,
+`to_review` or `reviewed`. Items are listed only for runs in state
+`to_review`. An item's `state` is `to_review`,
 `accepted`, `rejected` or `check_rejected`; a `check_rejected` item carries
 only reason codes, never the proposal's text. `loops[].refusal` is the reason
 a loop cannot take a request now (one import already pending, the daily cap,
@@ -786,15 +791,18 @@ A person's local Studio session changes imports through
    review or a `refused` result.
 2. `POST api/v2/memory-imports/confirm` with `X-Keepgoing-Form:
    <Preview.form>` and the same body. The single-use form is bound to the
-   session, the request and a 2-minute expiry, and to the proposals the
-   review showed: when they changed, the reply is `review_again` and nothing
-   changes.
+   session, the request and a 2-minute expiry, and to the content digest of
+   every record the review showed, which the review's lines include with the
+   record as it would be written. When any record changed, the reply is
+   `review_again` and nothing changes; accepting writes exactly the records
+   that were shown.
 
 Both refuse with `403` a read-only panel, a controls-only panel, a BB thread
 or supervised loop caller, a session that is not a person's, and a remote
 device. `POST api/v2/memory/imports` is a `405`, like the rest of
-`memory/`. Accepting copies the proposal into the memory directory and never
-overwrites a note; the `MEMORY.md` index line is returned in the result's
+`memory/`. Accepting writes the record rebuilt from the proposal's parsed
+fields into the memory directory and never overwrites a note; proposals
+linked by `supersedes` or `conflictsWith` are accepted or rejected together; the `MEMORY.md` index line is returned in the result's
 text, not written.
 
 ### Shared rules

@@ -141,11 +141,12 @@ request rides on a message the conversation was going to get anyway.
 - **Added from a plain terminal or from Studio** with no conversation in
   front of the person: there is no current conversation, so the question is
   not asked at setup. The person can run it later (section 6).
-- **Done.** The supervisor learns the import finished only from structure: a
-  new `manifest.json` in the staging folder (by `lstat`, never opening it), or
-  the agent's explicit `looptender cortex import done` call. It never reads the
-  proposals. A request with no manifest after the next full wake is shown in
-  Studio as "import not written" and is not repeated by itself; the person can
+- **Done.** The supervisor never looks at the staging folder, not even by
+  `lstat`. Whether the import finished is read by the person's own commands
+  (`cortex import review`, Studio), which compute the check themselves; the
+  manifest the agent writes is its own account and decides nothing. A request
+  that was carried, followed by another wake with no finished proposals, is
+  shown as "import not written" and is not repeated by itself; the person can
   ask again.
 
 ## 3. What is extracted
