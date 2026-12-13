@@ -49,6 +49,10 @@ func play(world, name string, args []string) int {
 		if isCodexProbe(args) {
 			return codexProbe(world, args)
 		}
+		if len(args) == 0 || args[0] != "exec" {
+			fmt.Fprintln(os.Stderr, "fictional: the stand-in runs only exec turns")
+			return 1
+		}
 		return turn(world, name, args)
 	case "agent":
 		if len(args) == 1 && args[0] == "--version" {
