@@ -198,7 +198,7 @@ template and the review's choices, with nothing inferred from transcripts:
 | Permission mode | `acceptEdits` | `sandbox: workspace-write`, network on |
 | Commands | `--allowedTools` with `git`, `gh`, looptender by bare name **and** absolute path, plus the toolchains ticked in the review | Not needed: the sandbox governs |
 | Writable outside the worktree | `--add-dir` for the Cortex memory directory and the loop's `briefs/` | `writable_roots` for the same |
-| Lane handoff | `Edit(//<state_dir>/native-lanes/*/handoff.json)` and `report.md` rules on the lane route | Codex lanes not built |
+| Lane handoff | `Edit(//<state_dir>/native-lanes/*/out/handoff.json)` and `out/report.md` rules on the lane route (the handoff folder since #1098; lanes spawned earlier used `native-lanes/*/handoff.json`) | The lane's `out/` folder, added with `--add-dir` on its first turn ([native lanes](../native-lanes.md)) |
 | `PATH` | `env.PATH`: the folders of looptender, `git`, `gh` and each ticked toolchain, resolved when the review is prepared and shown in **details** | The same |
 | Idle spacing | `{first: 10m, max: 50m}` (already written by `init`) | The same |
 
@@ -313,7 +313,7 @@ once slice 1 lands. **Has** = works; **partial** = works with a stated gap;
 | Lanes report back to the coordinator | Has (BB tells the parent when a child finishes) | Partial: the settled-lane wake exists, but the lane's handoff write is refused under today's permissions | #1069, slice 1 here |
 | Message other coordinators | Has (`bb thread tell`) | Partial: reports carried at the next wake, no wake caused | #1063 (slice 1); wake-causing pairs, #1055 slice 2 |
 | Messages show who sent them | Has | Partial: a headless `bb thread tell` shows as the person | #1063 names the sending loop |
-| Visible session | Has (BB thread view) | Partial: `claude --resume` in a terminal works; Claude desktop does not open it; Studio shows state, not transcript | Open-in-app work (no PR yet); Work list (in source) |
+| Visible session | Has (BB thread view) | Partial: `claude --resume` in a terminal works; Claude desktop opens it only for a loop on the default login ([experimental, manual](../operations.md#opening-a-headless-session-in-a-providers-app)); Studio shows state, not transcript | Open-in-app work (no PR yet); Work list (in source) |
 | Steer by typing | Has | Missing | Work slice 5, Message…; no PR yet |
 | Model switch in place | Has (`bb thread update`) | Partial: edit the route in the configuration; next turn uses it; no Studio control | No PR yet; proposed for slice 3 |
 | Handoff to another provider | Has (`transfer`, Move to… #1064) | Partial: limit-driven handoff to a headless fallback (fixture-tested); a person's move from headless not built | [Move design](transfer-to-headless.md) option A, slices after #1064 |

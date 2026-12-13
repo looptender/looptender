@@ -17,6 +17,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/nativelane"
 )
 
 func assignmentBinding(cfg *config.Config, ctl control.File) (control.AssignmentBinding, error) {
@@ -77,6 +78,7 @@ func assignmentCommand(e env, args []string, run doctorRun) int {
 	incarnation := fs.String("owner-incarnation", "", "expected incarnation of this loop's local claim (non-BB coordinator)")
 	private := fs.Bool("private", false, "show complete private record")
 	draft := fs.Bool("draft", false, "validate and emit a lane handoff document; no runtime access")
+	lane := fs.String("lane", "", "with --draft: check the document as this Looptender lane's handoff, the check its settlement makes (default $LOOPTENDER_LANE_ID)")
 	asJSON := fs.Bool("json", false, "machine readable counts or private inventory")
 	if err := fs.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -87,7 +89,7 @@ func assignmentCommand(e env, args []string, run doctorRun) int {
 	if *runnerPath != "" && (*draft || (cmd != "inventory" && cmd != "review" && cmd != "handoff" && cmd != "acknowledge")) {
 		return exitUsage
 	}
-	if fs.NArg() != 0 || (*private && cmd != "show") || (*draft && cmd != "handoff") || ((cmd == "review" || cmd == "handoff" || cmd == "acknowledge" || cmd == "ready" || cmd == "reconcile-wake") != (*file != "")) || ((cmd == "show" || cmd == "inventory" || *draft) && (*id != "" || *rev != 0)) || ((*id == "") != (*rev == 0)) {
+	if fs.NArg() != 0 || (*lane != "" && !*draft) || (*private && cmd != "show") || (*draft && cmd != "handoff") || ((cmd == "review" || cmd == "handoff" || cmd == "acknowledge" || cmd == "ready" || cmd == "reconcile-wake") != (*file != "")) || ((cmd == "show" || cmd == "inventory" || *draft) && (*id != "" || *rev != 0)) || ((*id == "") != (*rev == 0)) {
 		return exitUsage
 	}
 	var raw []byte
@@ -100,9 +102,25 @@ func assignmentCommand(e env, args []string, run doctorRun) int {
 		}
 	}
 	if *draft {
+		laneID := *lane
+		if laneID == "" {
+			laneID = os.Getenv(nativelane.EnvLaneID)
+		}
+		if laneID != "" {
+			if !nativelane.ValidID(laneID) {
+				e.errf("assignment handoff --draft: the lane ID is not a Looptender lane ID")
+				return exitUsage
+			}
+			h, err := control.ParseLaneHandoff(raw, laneID)
+			if err != nil {
+				e.errf("handoff not accepted for Looptender lane %s: %s", laneID, nativelane.HandoffProblem(raw, laneID))
+				return exitUsage
+			}
+			return assignmentJSON(e, h)
+		}
 		h, err := control.ParseAssignmentHandoff(raw)
 		if err != nil {
-			e.errf("%v", err)
+			e.errf("%v. Without a lane ID this checks a BB or ACP lane's handoff, whose declaredBy is a thread or ACP lane ID; for a Looptender lane, run it inside the lane, where LOOPTENDER_LANE_ID is set, or pass --lane ID", err)
 			return exitUsage
 		}
 		return assignmentJSON(e, h)

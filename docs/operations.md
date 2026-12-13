@@ -71,7 +71,7 @@ The background daemon disconnects from terminal input/output. Tick decisions and
     - only labels of the loop's own shape, `dev.looptender.loop.<12 hex>.<6 hex>`, whose hash is that of its own state directory;
     - only files directly in the state directory, and none younger than the acknowledgement wait.
   - Such a job is booted out only when `launchctl print` positively says `state = not running`. Unclear output leaves it alone. Its two files and its `launch-job.json` are then removed.
-  - `daemon-shutdown`, a signal and an archive end the daemon, and the job with it. `stop` stops the agent and leaves the daemon, and so its job, running.
+  - `daemon-shutdown`, a signal and an archive end the daemon, and the job with it. `stop` stops the agent and leaves the daemon, and so its job, running. When a daemon answers for the loop, `stop` says so, and names `archive`, which also ends the daemon at its next check, as the way to finish with a loop; a loop with no daemon gets no such line.
 - **When the manager is missing or refuses.** The daemon starts as before, as the thread's child, with a warning that it stops when BB quits and the advice to run `looptender service install`. `LOOPTENDER_BACKGROUND_LAUNCH=child` asks for that start.
 - **Windows** is not handled. Whether a detached process survives BB quitting there is not established, so `start` says that and suggests starting it from a terminal outside BB.
 - **Which signal ended it.** The daemon's `stopped` record in `runs.jsonl` now carries `extra.signal` (`SIGTERM`, `SIGINT` or `SIGHUP`) when a signal ended it. SIGHUP now ends a daemon cleanly, with that record, instead of killing it. A SIGKILL leaves no record.
@@ -1560,6 +1560,66 @@ This reruns the command only when it failed while the network was down. When `--
 For a configured Claude Code or Codex target, `status --json` includes `targetSession` with the saved `id` when recognized, its `state` (`saved`, `missing`, or `unavailable`), `source: "runner_session_file"`, `liveVerified: false`, and an explanatory `message`. Text status shows the same identity as saved history. After retargeting, status reads the selected target's record; missing or disabled targets do not fall back to another target's ID. BB and custom process targets omit `targetSession`.
 
 The record is read without executing a provider or inspecting turn output. Missing metadata does not mean no turn is running, and saved metadata does not verify live identity or resumability. Unrecognized/non-UUID, oversized, or inaccessible records are withheld without modifying the runner's existing resume behavior. See [saved session diagnostics](diagnostics.md#saved-headless-sessions).
+
+### Opening a headless session in a provider's app
+
+**Experimental and manual.** The evidence is one try: by the project owner, on macOS, on 2026-12-13, on one headless Claude Code loop. Nobody has tried it on Linux or Windows, and no automated test covers it. Looptender has no command for this. The commands below are the provider's own, run by a person.
+
+A headless Claude Code or Codex loop resumes one saved session at every turn. `looptender status -c /private/example-loop/looptender.yaml --json` shows that session's ID as `targetSession.id` (see [saved headless resume IDs](#saved-headless-resume-ids)). A person can open that session in the provider's own app or in a terminal, read it and type into it.
+
+**Pause the loop before you type.** While the loop is enabled, its next wake resumes the same session you are typing in, and two turns then run on one conversation at once. This happened in the 2026-12-13 try, and nothing prevents it yet ([#1103](https://github.com/looptender/looptender/issues/1103)). Anthropic's [sessions documentation](https://code.claude.com/docs/en/sessions) warns that when one session is resumed in two places at the same time, "messages from one of them can be missing".
+
+1. Run `looptender pause -c /private/example-loop/looptender.yaml`. A pause does not end a turn that is already running, so wait for that turn's reply before you type.
+2. Open the session as shown below and work in it.
+3. Close it, then run `looptender resume -c /private/example-loop/looptender.yaml` from a terminal. The loop's next turn continues the same session, including what you typed.
+
+#### Claude Code: terminal and Claude desktop
+
+This works only when the loop runs on the default Claude login, which keeps its sessions in the default folder, `~/.claude`. The route must not set `CLAUDE_CONFIG_DIR` in `claude.env`, and the supervisor must have been started without it.
+
+```sh
+cd /projects/example
+claude --resume <session-id>
+claude --desktop --resume <session-id>
+```
+
+The first command opens the session in a terminal and the second opens it in Claude desktop. Run them from the loop's `claude.workdir` in a shell where `CLAUDE_CONFIG_DIR` is not set.
+
+- `--resume` is listed by `claude --help`. This was checked with Claude Code 2.1.346.
+- `--desktop` is in the same help output and in Anthropic's [CLI reference](https://code.claude.com/docs/en/cli-reference), which says: "Add `--continue`, or `--resume` with a session ID, to open that session in Desktop". The reference also says the flag needs Claude Code v2.1.285 or later and a Claude subscription.
+
+**Claude desktop cannot open the session of a loop on an account folder.** A loop's route that sets `CLAUDE_CONFIG_DIR` keeps its sessions in that account folder. On 2026-12-12, the owner ran `claude --desktop --resume` for such a session. The command said it was opening the session, but Claude desktop showed a different conversation. Signing the app in to the loop's account changed nothing. A session in the default folder did open, even though the app was signed in to a different account from that folder.
+
+Anthropic's documentation does not say which folder Claude desktop reads command-line sessions from, so this limit rests only on those observations. In a terminal, `CLAUDE_CONFIG_DIR=/private/example-account claude --resume <session-id>` with the loop's own folder does open such a session.
+
+**No command changes which login a loop uses.** A person changes it by hand, and the loop then starts a new conversation:
+
+1. Pause the loop and wait for its running turn to end.
+2. Forget the saved session with [`looptender session reset`](#starting-a-new-conversation-on-purpose).
+3. Edit the route's `env`, and the `account` it states.
+4. Run `looptender validate`.
+5. Resume the loop.
+
+The supervisor's own environment must not set `CLAUDE_CONFIG_DIR` either, or the route stays on the account folder. The loop's next turn starts a new conversation on the new login. The old conversation stays in the account folder and is not carried over.
+
+#### Codex: terminal and the Codex app
+
+```sh
+codex resume <session-id>
+open "codex://threads/<session-id>"
+```
+
+The first command opens the session in a terminal. The second opens it in the Codex app on macOS. What has been verified:
+
+- **The app link worked once.** On 2026-12-12 the owner opened a session by link in the Codex app. The session had been started the way Looptender's runner starts one (`codex exec`), in the default Codex home. The app showed the conversation and offered to continue it. This was a scratch session, not a running loop.
+- **The app's list hides these sessions.** It does not show headless sessions, which Codex records with `source=exec`, so the link is the way in.
+- **Not tried:** `codex resume <session-id>` on a loop's session, and a loop whose route sets `CODEX_HOME`.
+- **Not documented by OpenAI:** the `codex://` link was not found in the OpenAI documentation pages checked on 2026-12-13. OpenAI also says nothing about two writers on one session.
+- **In the help:** `codex resume --help` (codex-cli 0.173.0) takes a session ID, and lists `--include-non-interactive` for its picker and `--last`.
+
+Pause the loop first here too.
+
+Opening a loop's session from Studio, moving a loop between headless and a desktop app, and a way for a loop to see that a person is in its session are not built.
 
 ### Inspecting a running daemon
 

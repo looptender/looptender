@@ -44,6 +44,7 @@ internal/legacyretire       explicit manual legacy retirement: private attempt j
 internal/textfile           whole bounded regular-file reads for setup task imports; raw bytes only, caller-owned text policy
 internal/config             a loop's configuration file (looptender.yaml, or keepgoing.yaml) and fallbacks.yaml: loading, defaults, validation
 internal/envvar             the environment variables' two names: LOOPTENDER_X, and the earlier KEEPGOING_X
+internal/billingenv         the one list of variables that can bill a headless Claude Code or Codex turn away from the subscription: doctor's warnings and the turn audit's environment filter; names only, no values
 internal/userdir            the per-user directories and their name: looptender, or keepgoing where one already exists; the explicit move between them
 internal/prompt             opt-in current-goal context for wake and handoff messages
 internal/displayname        pure shared display-label selection and identifier masking; no I/O or decision authority

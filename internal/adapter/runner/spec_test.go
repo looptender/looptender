@@ -231,7 +231,9 @@ func TestDeclarationsMatchTheCodeTheyDescribe(t *testing.T) {
 		rt := reflect.TypeOf(typ)
 		for i := 0; i < rt.NumField(); i++ {
 			key, _, _ := strings.Cut(rt.Field(i).Tag.Get("yaml"), ",")
-			keys = append(keys, key)
+			if key != "-" {
+				keys = append(keys, key)
+			}
 		}
 		if !reflect.DeepEqual(keys, s.SettingNames) {
 			t.Errorf("%s: configuration accepts %v; the specification lists %v", s.Name, keys, s.SettingNames)

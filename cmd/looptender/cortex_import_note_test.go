@@ -45,3 +45,10 @@ func markImportDelivered(t *testing.T, stateDir string, woken bool) {
 		t.Fatal(err)
 	}
 }
+
+func importAsPerson(t *testing.T, person bool) {
+	t.Helper()
+	prev := cortexImportPerson
+	cortexImportPerson = func() bool { return person }
+	t.Cleanup(func() { cortexImportPerson = prev })
+}
