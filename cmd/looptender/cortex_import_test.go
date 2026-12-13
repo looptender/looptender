@@ -16,13 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/prompt"
 )
 
-func importAsPerson(t *testing.T, person bool) {
-	t.Helper()
-	prev := cortexImportPerson
-	cortexImportPerson = func() bool { return person }
-	t.Cleanup(func() { cortexImportPerson = prev })
-}
-
 func importStdin(t *testing.T, s string) {
 	t.Helper()
 	prev := cortexImportStdin

@@ -205,7 +205,7 @@ func TestCatalogPlanSchemaBoundary(t *testing.T) {
 }
 
 func TestCatalogFutureSchemaRefusedUnchanged(t *testing.T) {
-	for _, version := range []int{0, 4, 99} {
+	for _, version := range []int{0, DefaultLoginSchema + 1, 99} {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {
 			dir, _ := fixture(t)
 			f, err := Load(dir)

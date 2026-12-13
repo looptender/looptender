@@ -26,6 +26,7 @@ type Config struct {
 	Order      []string
 	Home       map[string]string
 	HomeFor    func(client string) (string, bool)
+	Stated     func(client string) bool
 	Provider   func(subscription string) string
 	Settings   route.Settings
 	Logins     Logins
@@ -51,6 +52,16 @@ type Router struct {
 	routed  map[string]Served
 	refused map[string]Refusal
 	banned  map[string]time.Time
+	stated  DefaultLogin
+}
+
+const DefaultLoginKey = "default-login"
+
+type DefaultLogin struct {
+	Windows      []route.Window
+	ReadAt       time.Time
+	LimitedUntil time.Time
+	Held         *Refusal
 }
 
 type Served struct {
@@ -95,6 +106,9 @@ func New(cfg Config) *Router {
 			r.banned[id] = at
 		}
 	}
+	if at, ok := r.banned[DefaultLoginKey]; ok {
+		r.stated.Held = &Refusal{Status: 403, At: at}
+	}
 	for _, id := range cfg.Order {
 		r.st.Order = append(r.st.Order, r.fresh(id))
 	}
@@ -132,6 +146,9 @@ func (r *Router) restrict(subscription string, at time.Time) {
 	if was, ok := r.banned[subscription]; !ok || at.Before(was) {
 		r.banned[subscription] = at
 	}
+	if subscription == DefaultLoginKey && r.stated.Held == nil {
+		r.stated.Held = &Refusal{Status: 403, At: at}
+	}
 	route.Observe(&r.st, r.cfg.Settings, subscription, route.Observation{Kind: route.Restricted, At: at})
 }
 
@@ -142,6 +159,9 @@ func (r *Router) Lift(subscription string) bool {
 		return false
 	}
 	delete(r.banned, subscription)
+	if subscription == DefaultLoginKey {
+		r.stated.Held = nil
+	}
 	route.Observe(&r.st, r.cfg.Settings, subscription, route.Observation{Kind: route.Lifted, At: r.cfg.Now()})
 	return true
 }
@@ -318,6 +338,22 @@ func (r *Router) Order() []string {
 	return out
 }
 
+func (r *Router) DefaultLogin() DefaultLogin {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := r.stated
+	out.Windows = append([]route.Window(nil), r.stated.Windows...)
+	if r.stated.Held != nil {
+		h := *r.stated.Held
+		out.Held = &h
+	}
+	return out
+}
+
+func (r *Router) isStated(client string) bool {
+	return r.cfg.Stated != nil && r.cfg.Stated(client)
+}
+
 func (r *Router) home(client string) (string, bool) {
 	if h, ok := r.cfg.Home[client]; ok {
 		return h, true
@@ -346,12 +382,22 @@ func (r *Router) Decide(ctx context.Context, ask front.Ask) (front.Decision, err
 	if !known || !r.serves(home, ask.Provider) {
 		return ownDecision, nil
 	}
-	if r.restricted(home) {
+	stated := r.isStated(ask.Client)
+	choiceHome := home
+	if stated {
+		r.mu.Lock()
+		held, limited := r.stated.Held != nil, now.Before(r.stated.LimitedUntil)
+		r.mu.Unlock()
+		if held || !(ask.ExcludeOwn || limited) {
+			return ownDecision, nil
+		}
+		choiceHome = ""
+	} else if r.restricted(home) {
 		return ownDecision, nil
 	}
 	key := conversation(ask.Client, ask.Conversation)
 	exclude := append([]string(nil), ask.Exclude...)
-	if ask.ExcludeOwn {
+	if ask.ExcludeOwn || stated {
 		exclude = append(exclude, home)
 	}
 	r.mu.Lock()
@@ -364,7 +410,7 @@ func (r *Router) Decide(ctx context.Context, ask front.Ask) (front.Decision, err
 	r.mu.Unlock()
 	for range tries {
 		r.mu.Lock()
-		d := route.Choose(r.st, r.cfg.Settings, route.Request{Conversation: key, Model: ask.Model, Now: now, Exclude: exclude, Home: home})
+		d := route.Choose(r.st, r.cfg.Settings, route.Request{Conversation: key, Model: ask.Model, Now: now, Exclude: exclude, Home: choiceHome})
 		if d.Reason == route.NoRoom {
 			r.counts.NoRoom++
 			r.mu.Unlock()
@@ -403,6 +449,7 @@ func (r *Router) Decide(ctx context.Context, ask front.Ask) (front.Decision, err
 func (r *Router) Report(o front.Outcome) {
 	now := r.cfg.Now()
 	home, known := r.home(o.Client)
+	stated := known && o.Subscription == "" && r.isStated(o.Client)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	switch o.Event {
@@ -414,6 +461,10 @@ func (r *Router) Report(o front.Outcome) {
 		r.counts.Unreachable++
 	case front.RetryExhausted:
 		r.counts.RetriesExhausted++
+	}
+	if stated {
+		r.reportStated(o, now)
+		return
 	}
 	sub := o.Subscription
 	if sub == "" {
@@ -456,6 +507,28 @@ func (r *Router) Report(o front.Outcome) {
 		r.served[sub] = now
 	}
 	delete(r.pending, key)
+}
+
+func (r *Router) reportStated(o front.Outcome, now time.Time) {
+	delete(r.pending, conversation(o.Client, o.Conversation))
+	if reading := limits.For(o.Provider, o.Limits, now); len(reading.Windows) > 0 {
+		r.stated.Windows, r.stated.ReadAt = reading.Windows, now
+	}
+	switch {
+	case o.Status == 429 && o.Limit:
+		wait := retryAfter(o.RetryAfter)
+		if wait <= 0 {
+			wait = r.cfg.Settings.ShortHold
+		}
+		if until := now.Add(wait); until.After(r.stated.LimitedUntil) {
+			r.stated.LimitedUntil = until
+		}
+	case o.Status == 403 && o.ErrorType != "":
+		r.stated.Held = &Refusal{Status: o.Status, ErrorType: o.ErrorType, At: now}
+		if _, ok := r.banned[DefaultLoginKey]; !ok {
+			r.banned[DefaultLoginKey] = now
+		}
+	}
 }
 
 func (r *Router) restricted(subscription string) bool {

@@ -44,6 +44,7 @@ internal/legacyretire       explicit manual legacy retirement: private attempt j
 internal/textfile           whole bounded regular-file reads for setup task imports; raw bytes only, caller-owned text policy
 internal/config             a loop's configuration file (looptender.yaml, or keepgoing.yaml) and fallbacks.yaml: loading, defaults, validation
 internal/envvar             the environment variables' two names: LOOPTENDER_X, and the earlier KEEPGOING_X
+internal/billingenv         the one list of variables that can bill a headless Claude Code or Codex turn away from the subscription: doctor's warnings and the turn audit's environment filter; names only, no values
 internal/userdir            the per-user directories and their name: looptender, or keepgoing where one already exists; the explicit move between them
 internal/prompt             opt-in current-goal context for wake and handoff messages
 internal/displayname        pure shared display-label selection and identifier masking; no I/O or decision authority
@@ -82,6 +83,7 @@ internal/evidence           pure, allowlisted diagnostic source/code metadata
 internal/registry           explicit private local loop references; independent of loop controls
 internal/loopmsg            messages between loops: person-allowed directed pairs and one bounded mailbox per receiving loop under `userdir.State("messages")`, with their own lock; read by the tick's send seam for queued counts only, never by internal/decide
 internal/inbox              user-level deduplicated cross-loop notice log (`inbox.jsonl`, `inbox.lock`) under `userdir.State()`, bounded and independent of loop state format 11
+internal/reply              a person's replies to one loop: replies.json (mode 0600, control lock, atomic replace), caps, expiry, text removal and the delivery frame; the engine sees only a count
 internal/rundiscovery       pure run identity/boundary contract; no IO
 internal/rungraph           graph.json: persisted run references, attempts and links; diagnostic only
 internal/control            control.json, goal.json and migration-review.json: holds, BB ownership/transfer fences, private goal revisions, serialized updates
@@ -322,6 +324,7 @@ Runtime records live in `state_dir`, outside any repository. Managed service def
 | `control.json` | operator, via control commands | enabled, paused, stop, stopLanesAt, awaitingUser, completed, note, ownership, pendingTransfer, bbTarget |
 | `goal.json` | operator, via goal commands | bounded private specification history, stable goal identity and owning loop; independent of controls/completion |
 | `decisions-record.json`, `shared-rules-record.json`, `feedback-records.json`, `memory-dir.json` | operator / setup | pointer-only references (`lstat`-only, no symlinks, outside Git checkouts and loop state directories) to a loop's decisions record, shared rules record, feedback records file and project-scoped memory directory; never opened or read by supervision, surfaced by pointer in `prompt_goal` wakes and handoff briefs |
+| `replies.json` | `looptender reply` and the check, under `control.lock` | a person's [replies](operations.md#answering-a-waiting-loop): id, size, SHA-256 digest, surface, the owner generation and target each was written for, times and status, mode 0600 with atomic replacement; the text is kept only until it is handed to the adapter (24 hours longer when the outcome is unknown, failed or not sent), metadata 30 days; outside the adopt schema roots, so no state-format change; never read to decide anything beyond a count |
 | `sends.json` | the tool | versioned total reserved send attempts while `max_sends` is enabled; independent of diagnostic state, saved before adapter sends under the tick lock |
 | `progress.json` | the tool | versioned Git source/fingerprint hashes, last verified change and observation time for the optional no-progress timeout; independent of diagnostic/per-turn counters |
 | `lane-progress.json` | the tool | with `progress.lanes`: an identity of the target and its session, when its continuous record began, the last verified direct-lane list (hashed lane keys and execution states) and lanes that left it with when they left (together at most 200, oldest departures dropped first), the newest lane activity seen, the check that held the loop, the lane activity that last extended `progress.json`, the extensions used, when the last was made, the last Git progress before them and when a check last saw Git progress; never lane ids, titles or text |
@@ -527,7 +530,7 @@ Current-target resolution after transfer and lock-holder identification remain u
 
 ### Panel build replacement storage
 
-The panel owns `build-replacements/<key>/build-update.json` and its `upgrade-backups/<time>/` binary/configuration/state snapshots under its private runtime directory, outside loop state. The key binds registration ID, configuration and state directory. The receipt expires after seven days. A startup executable handle and hash supply replacement bytes; opened-directory-relative operations bind the target. Undo only swaps the binary and invalidates the private receipt; it never writes a loop record. See [the panel protocol](dock.md#changes-from-the-page-keepgoing-panel).
+The panel owns `build-replacements/<key>/build-update.json` and its `upgrade-backups/<time>/` binary/configuration/state snapshots under its private runtime directory, outside loop state. The key binds registration ID, configuration and state directory. The receipt expires after seven days. A startup executable handle and hash supply replacement bytes; opened-directory-relative operations bind the target. Undo only swaps the binary and invalidates the private receipt; it never writes a loop record. The state snapshot leaves out `replies.json`, so a person's reply text is never copied into a backup that outlives the reply's own 24-hour text removal; undo never restores state, so nothing is lost. See [the panel protocol](dock.md#changes-from-the-page-keepgoing-panel).
 
 ## Timing decisions and steps (U4/U5)
 

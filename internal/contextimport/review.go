@@ -43,6 +43,8 @@ type Disposition struct {
 type ReviewFile struct {
 	Version      int           `json:"version"`
 	RunID        string        `json:"runId"`
+	RequestedAt  *time.Time    `json:"requestedAt,omitempty"`
+	SourceRef    string        `json:"sourceRef,omitempty"`
 	Dispositions []Disposition `json:"dispositions"`
 }
 

@@ -354,7 +354,7 @@ public enum MenuBuilder {
         case .reading:
             line = "Reading…"
         case .unsupported:
-            line = "The menu and looptender are different versions. Use the panel."
+            line = "The menu and looptender are different versions. Use Studio."
             badge = "?"
             iconLabel = "looptender, can't be read"
         case .unavailable:
@@ -467,7 +467,7 @@ public enum MenuBuilder {
     }
 
     static func loopChoices(_ loop: PanelLoop) -> [MenuRow] {
-        let rows = [action("Open in Panel", .openLoop(key: loop.key), symbol: "macwindow", help: "Opens this loop in the panel.")]
+        let rows = [action("Open in Studio", .openLoop(key: loop.key), symbol: "macwindow", help: "Opens this loop in Studio.")]
         let can = Set(loop.can ?? [])
         let obs = loop.observed == true
         var changes: [MenuRow] = []
@@ -497,8 +497,9 @@ public enum MenuBuilder {
         case .readStatus: return ["panel", "status", "--json"]
         case .openStudio: return ["panel", "--allow-changes", "--studio"]
         case .openPanel: return ["panel"]
-        case .openAccountWithChanges(let id): return id.count == 32 && id.allSatisfy { "0123456789abcdef".contains($0) } ? ["panel", "--allow-changes", "--account", id] : nil
-        case .connectAccount(let id), .openAccount(let id): return id.count == 32 && id.allSatisfy { "0123456789abcdef".contains($0) } ? ["panel", "--account", id] : nil
+        case .openAccountWithChanges(let id): return id.count == 32 && id.allSatisfy { "0123456789abcdef".contains($0) } ? ["panel", "--allow-changes", "--classic", "--account", id] : nil
+        case .connectAccount(let id): return id.count == 32 && id.allSatisfy { "0123456789abcdef".contains($0) } ? ["panel", "--classic", "--account", id] : nil
+        case .openAccount(let id): return id.count == 32 && id.allSatisfy { "0123456789abcdef".contains($0) } ? ["panel", "--account", id] : nil
         case .openLoop(let key): return Contract.validKey(key) ? ["panel", "--loop", key] : nil
         case .stopPanel: return ["panel", "stop"]
         case .review(let action, let key): return Contract.validKey(key) ? ["client", "review", action.rawValue, "--loop", key, "--json"] : nil

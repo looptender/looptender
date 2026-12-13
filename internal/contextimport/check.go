@@ -30,6 +30,7 @@ const (
 	ReasonRefusedKind       = "refused_kind"
 	ReasonRefusedProvenance = "refused_provenance"
 	ReasonSourceRef         = "source_ref_not_import"
+	ReasonSourceMismatch    = "source_ref_mismatch"
 	ReasonMissingVerbatim   = "missing_verbatim_statement"
 	ReasonVerbatimTooLong   = "verbatim_statement_over_300_bytes"
 	ReasonMissingDate       = "missing_date"
@@ -54,6 +55,7 @@ type CheckInput struct {
 	Memory    []cortexrecall.File
 	MemoryIDs map[string]bool
 	Rejected  map[string]bool
+	SourceRef string
 }
 
 type Summary struct {
@@ -134,7 +136,7 @@ func Check(in CheckInput) CheckResult {
 		if len(f.Reasons) == 0 {
 			total += len(p.Content)
 			f.Reasons = append(f.Reasons, Scan(p.Content)...)
-			rec, decoded, reasons := validateOne(p)
+			rec, decoded, reasons := validateOne(p, in.SourceRef)
 			f.Reasons = append(f.Reasons, ScanText(decoded)...)
 			f.Reasons = append(f.Reasons, reasons...)
 			if rec != nil {
@@ -348,7 +350,7 @@ var allowedProvenance = map[cortexrecords.ProvenanceKind]bool{
 	cortexrecords.ProvenanceAgentClaim: true, cortexrecords.ProvenanceRecordedPersonStatement: true,
 }
 
-func validateOne(p Proposal) (*cortexrecords.Record, string, []string) {
+func validateOne(p Proposal, source string) (*cortexrecords.Record, string, []string) {
 	block, ok := onlyRecordBlock(p.Content)
 	if !ok {
 		if len(recordBlocks(p.Content)) == 1 {
@@ -401,6 +403,8 @@ func validateOne(p Proposal) (*cortexrecords.Record, string, []string) {
 	}
 	if !strings.HasPrefix(rec.Provenance.SourceRef, SourcePrefix) {
 		reasons = append(reasons, ReasonSourceRef)
+	} else if source == "" || rec.Provenance.SourceRef != source {
+		reasons = append(reasons, ReasonSourceMismatch)
 	}
 	needsWords := rec.Kind == cortexrecords.KindPersonDecision || rec.Provenance.Kind == cortexrecords.ProvenanceRecordedPersonStatement
 	if needsWords && strings.TrimSpace(rec.Provenance.VerbatimStatement) == "" {

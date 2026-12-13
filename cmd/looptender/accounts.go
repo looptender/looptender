@@ -33,7 +33,7 @@ func accountsDirectory(path string) (string, error) {
 }
 func accountsCommand(e env, args []string, run accountRun) int {
 	if len(args) == 0 {
-		e.errf("usage: accounts list|add|update|remove|check|usage|use|usage-polling|connect|disconnect|order [flags]")
+		e.errf("usage: accounts list|add|update|remove|check|usage|use|usage-polling|connect|disconnect|order|default-login [flags]")
 		return exitUsage
 	}
 	op := args[0]
@@ -62,6 +62,7 @@ func accountsCommand(e env, args []string, run accountRun) int {
 	orderSet := fs.String("set", "", "order: catalog IDs or handles, comma-separated, in the order to show them")
 	orderMove := fs.String("move", "", "order: move --id up, down, first or last")
 	orderReset := fs.Bool("reset", false, "order: forget the saved order")
+	clearDefault := fs.Bool("clear", false, "default-login: stop treating the marked account as this computer's default Claude Code login")
 	if err := fs.Parse(args[1:]); err != nil {
 		return exitUsage
 	}
@@ -78,13 +79,14 @@ func accountsCommand(e env, args []string, run accountRun) int {
 			(op == "usage-polling" && (k == "enable" || k == "disable" || k == "default")) ||
 			(op == "connect" && (k == "label" || k == "provider" || k == "cli" || k == "workdir" || k == "like")) ||
 			(op == "disconnect" && (k == "label" || k == "id" || k == "force")) ||
-			(op == "order" && (k == "id" || k == "set" || k == "move" || k == "reset"))
+			(op == "order" && (k == "id" || k == "set" || k == "move" || k == "reset")) ||
+			(op == "default-login" && k == "clear")
 		if !allowed {
 			e.errf("accounts: flag not allowed for this operation")
 			return exitUsage
 		}
 	}
-	if op != "list" && op != "add" && op != "update" && op != "remove" && op != "check" && op != "usage" && op != "use" && op != "usage-polling" && op != "connect" && op != "disconnect" && op != "order" {
+	if op != "list" && op != "add" && op != "update" && op != "remove" && op != "check" && op != "usage" && op != "use" && op != "usage-polling" && op != "connect" && op != "disconnect" && op != "order" && op != "default-login" {
 		return exitUsage
 	}
 	path, err := accountsDirectory(*dir)
@@ -94,6 +96,9 @@ func accountsCommand(e env, args []string, run accountRun) int {
 	}
 	if op == "use" {
 		return accountsUseCommand(e, path, *regDir, *asJSON, time.Now().UTC())
+	}
+	if op == "default-login" {
+		return accountsDefaultLoginCommand(e, path, *clearDefault, *asJSON)
 	}
 	if op == "order" {
 		return accountsOrder(e, path, *orderSet, *id, *orderMove, *orderReset, *asJSON)
@@ -241,6 +246,8 @@ func accountsCommand(e env, args []string, run accountRun) int {
 		}
 		if errors.Is(err, accounts.ErrChanged) {
 			e.errf("accounts: selection or context changed; review again")
+		} else if errors.Is(err, accounts.ErrDefaultLoginMarked) {
+			e.errf("accounts: another Claude Code account is marked as this computer's default login, so an account for the default login (inherited, or a folder at ~/.claude) would list that subscription twice; nothing changed. To add it anyway, clear the mark first with looptender accounts default-login --clear")
 		} else if errors.Is(err, errAccountCatalogFull) {
 			e.errf("accounts: the catalog already holds %d accounts; remove one first", accounts.MaxEntries)
 		} else if op == "add" || op == "update" {
