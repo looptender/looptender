@@ -246,7 +246,12 @@ blocked on the Traceweave owner.
 `test-vectors/registration/`, checked with `python3 -I -B tools/validate.py`.
 A better pin (an exact version string, a single-bundle check command and a
 hashed vector index) is planned in Traceweave's consumer-kit work; slice 2
-moves to it when it merges and does not wait for it.
+moves to it when it merges and does not wait for it. As built, slice 2 is
+pinned to specification commit `8e6c4f70576ff1cc9fa904ffd1ca899d5ac91b6e`
+and checked one bundle at a time with
+`python3 -I -B tools/check_registration_bundle.py`; on the Traceweave
+coordinator's advice it leaves out `claims` (§4.6) and does not claim the
+in-toto adapter profile, which requires `claims.createdAt` (RD23).
 
 - **R1.** Confirm in the specification that a supervision record may be a
   draft-5 subject (`contentKind: other`, subject name `looptender-lane-record`),

@@ -734,6 +734,36 @@ with inherited `GIT_*` variables removed.
   fragment removed. The publishable form holds none of these; see the field
   list in [Looptender lanes](native-lanes.md#records-unreleased).
 
+### Signing lane records (unreleased)
+
+Records are signed only after a person runs `looptender records key create`
+and `looptender records signing -c FILE on` for the loop; see
+[signing a record](native-lanes.md#signing-a-record-unreleased) for what is
+signed and what a signature shows.
+
+- **On disk.** Only new files. Per device: `records-key/device.json` (the
+  public key, mode 0600, folder 0700) under the per-user configuration
+  directory, and the secret in the macOS login Keychain item
+  `looptender lane records` or, on Linux, `records-key/device.key` (mode
+  0600). Per loop: `native-lanes/record-signing.json`. Per lane, beside the
+  record: `record.bundle.json` (read-only) or `signature.failed`.
+  `lanes.json`, `record.json` and `record.local.json` are byte for byte what
+  they were without signing.
+- **Older builds.** v0.5.0 has no lane records and ignores
+  `native-lanes/.records/` and `record-signing.json`. The main build before
+  signing (`e2fb474b`) writes and shows records as before and ignores the new
+  files. Neither reads the key.
+- **Rolling back.** An older build stops signing; records it writes are
+  unsigned, and bundles already written stay as they are. The key stays where
+  it is: retire it with this build (`records key retire`), or delete the
+  Keychain item and `records-key/` by hand.
+- **Failure.** A signature that cannot be made leaves the record unsigned,
+  names the reason in `lanes show`, and changes no lane state, outcome, wake
+  or decision. A missing key gives no error and no prompt.
+- **Time.** Reading the key runs `/usr/bin/security` once per check on
+  macOS, at most 5 seconds, inside the record's 10-second limit, and only when
+  the check has a record to sign.
+
 ## Bounds on repeated work
 
 looptender repeats work by design: each ordinary check may send one message to the session. Which rule applies depends on what the adapter reports.
