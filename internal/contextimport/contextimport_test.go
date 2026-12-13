@@ -14,7 +14,7 @@ import (
 const src = "import:bb:3f9c2a1b@2030-01-04"
 
 func note(fields string) []byte {
-	return []byte("# Fictional proposal\n\n```cortex-record\n{\"schemaVersion\":1,\"scope\":\"project/example\",\"status\":\"active\",\"observedAt\":\"2030-01-04T00:00:00Z\"," + fields + "}\n```\n")
+	return []byte("```cortex-record\n{\"schemaVersion\":1,\"scope\":\"project/example\",\"status\":\"active\",\"observedAt\":\"2030-01-04T00:00:00Z\"," + fields + "}\n```\n")
 }
 
 func decision(id, claim, words string) []byte {
@@ -57,7 +57,8 @@ func TestCheckTable(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			res := Check(CheckInput{Proposals: []Proposal{{Name: "p.md", Content: c.content}}, MemoryIDs: map[string]bool{"in-memory": true}})
+			mem := []cortexrecall.File{{Path: "in-memory.md", Content: fact("in-memory", "A rule already in memory")}}
+			res := Check(CheckInput{Proposals: []Proposal{{Name: "p.md", Content: c.content}}, Memory: mem, MemoryIDs: map[string]bool{"in-memory": true}})
 			f := res.Findings[0]
 			if !reflect.DeepEqual(f.Reasons, c.want) {
 				t.Fatalf("reasons %v, want %v", f.Reasons, c.want)
@@ -98,7 +99,7 @@ func TestCheckCaps(t *testing.T) {
 	}
 	var big []Proposal
 	for i := 0; i < 39; i++ {
-		big = append(big, Proposal{Name: fmt.Sprintf("b%02d.md", i), Content: append([]byte(strings.Repeat("w", 1500)+"\n"), fact(fmt.Sprintf("b%02d", i), "A padded standing rule")...)})
+		big = append(big, Proposal{Name: fmt.Sprintf("b%02d.md", i), Content: append([]byte(strings.Repeat("\n", 1500)), fact(fmt.Sprintf("b%02d", i), "A padded standing rule")...)})
 	}
 	res = Check(CheckInput{Proposals: big})
 	if res.Bytes > MaxTotalBytes || res.OK == 0 || res.Rejected == 0 || res.Findings[len(big)-1].Reasons[0] != ReasonOverTotal {
@@ -196,6 +197,11 @@ func TestDecideReview(t *testing.T) {
 	}
 	for _, c := range cases {
 		c.req.Now = now
+		if c.req.Action != ActionReject {
+			if plan, err := PlanFor(check, c.review, c.req); err == nil {
+				c.req.Want = PlanDigest(plan)
+			}
+		}
 		ds, err := DecideReview(check, c.review, c.req)
 		if !errors.Is(err, c.want) || len(ds) != c.n {
 			t.Errorf("%s: %v %d, want %v %d", c.name, err, len(ds), c.want, c.n)
@@ -211,7 +217,9 @@ func TestStateOf(t *testing.T) {
 		want RunState
 	}{
 		{RunFacts{RequestOpen: true}, RunRequested},
-		{RunFacts{RequestOpen: true, Delivered: true}, RunNotWritten},
+		{RunFacts{RequestOpen: true, Delivered: true}, RunWriting},
+		{RunFacts{RequestOpen: true, Delivered: true, WokenSince: true}, RunNotWritten},
+		{RunFacts{RequestOpen: true, NotSent: true}, RunNotSent},
 		{RunFacts{}, RunNotWritten},
 		{RunFacts{Manifest: true}, RunToReview},
 		{RunFacts{Manifest: true, Check: check}, RunToReview},
@@ -222,7 +230,7 @@ func TestStateOf(t *testing.T) {
 			t.Errorf("%d: %s, want %s", i, got, c.want)
 		}
 	}
-	if !Pending(RunRequested) || !Pending(RunToReview) || Pending(RunNotWritten) || Pending(RunReviewed) {
+	if !Pending(RunRequested) || !Pending(RunWriting) || !Pending(RunToReview) || Pending(RunNotWritten) || Pending(RunNotSent) || Pending(RunReviewed) {
 		t.Fatal("pending")
 	}
 }

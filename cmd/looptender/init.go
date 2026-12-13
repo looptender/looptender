@@ -278,14 +278,16 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 				return exitFailed
 			}
 			initRecordNames(e, o, filepath.Join(o.directory, config.FileName), e.stderr)
+			initRecordRegistration(e, filepath.Join(o.directory, config.FileName))
 			initRecordDecisions(e, o, cfg.Loop.StateDir, e.stderr)
 			initRecordReviewLevel(e, o, cfg.Loop.StateDir)
 			initRecordMemoryDir(e, o, cfg.Loop.StateDir, e.stderr)
 			initRecordFeedbackRecords(e, o, cfg.Loop.StateDir, e.stderr)
-			initRecordContextImport(e, o, cfg.Loop.StateDir, e.stderr)
+			initRecordContextImport(e, o, filepath.Join(o.directory, config.FileName), e.stderr)
 		}
 		return printInitJSON(e, o, cfg, goal)
 	}
+	printInitSummary(e.stdout, o, filepath.Join(o.directory, config.FileName))
 	fmt.Fprintf(e.stdout, "Loop: %s\nTarget: %s\nProvider: %s; quota group: %s\nProject: %s\nConfiguration: %s\nState: %s\n", o.name, cfg.Loop.Agent.Describe(), cfg.Loop.Provider, cfg.Loop.Group, o.project, filepath.Join(o.directory, config.FileName), cfg.Loop.StateDir)
 	if o.displayName != "" {
 		fmt.Fprintf(e.stdout, "Display name: %s\n", o.displayName)
@@ -372,11 +374,12 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	}
 	cfgPath := filepath.Join(o.directory, config.FileName)
 	initRecordNames(e, o, cfgPath, e.stdout)
+	initRecordRegistration(e, cfgPath)
 	initRecordDecisions(e, o, cfg.Loop.StateDir, e.stdout)
 	initRecordReviewLevel(e, o, cfg.Loop.StateDir)
 	initRecordMemoryDir(e, o, cfg.Loop.StateDir, e.stdout)
 	initRecordFeedbackRecords(e, o, cfg.Loop.StateDir, e.stdout)
-	initRecordContextImport(e, o, cfg.Loop.StateDir, e.stdout)
+	initRecordContextImport(e, o, cfgPath, e.stdout)
 	if goal != nil {
 		printGoal(e, goal.Summary(), false)
 	}
@@ -1303,6 +1306,18 @@ func readInitLine(ctx context.Context, r *bufio.Reader) (string, error) {
 		return "", ctx.Err()
 	case v := <-done:
 		return v.line, v.err
+	}
+}
+
+const initRegistrationWarning = "init: warning: the loop was created but its reference was not registered, so BB may offer Add to Looptender on its thread until it is started; register it with looptender registry add -c %s"
+
+func initRecordRegistration(e env, cfgPath string) {
+	cfg, err := config.Load(cfgPath)
+	if err != nil || cfg.Loop.Adapter != "bb" || cfg.Loop.BB == nil || cfg.Loop.BB.Thread == "" || cfg.Loop.BB.NewThread {
+		return
+	}
+	if cfg.CheckSources() != nil || registryCommand(env{e.ctx, io.Discard, io.Discard}, []string{"add", "-c", cfg.Path()}) != exitOK {
+		e.errf(initRegistrationWarning, commandQuote(cfgPath))
 	}
 }
 

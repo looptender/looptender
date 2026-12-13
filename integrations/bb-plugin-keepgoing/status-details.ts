@@ -122,7 +122,11 @@ export function notShownLine(registered: readonly string[], shown: readonly stri
   const missing = [...new Set(registered)].filter(name => !have.has(name));
   if (missing.length === 0) return "";
   const names = missing.length > 8 ? `${missing.slice(0, 8).join(", ")}, and ${missing.length - 8} more` : missing.join(", ");
-  return `${missing.length} registered loop${missing.length === 1 ? " is" : "s are"} not shown here (${names}). To show ${missing.length === 1 ? "it" : "one"}, add its configuration path to this plugin's configs setting, one path per line; a loop created from the CLI is not added there for you, and its thread's card needs the same entry. looptender registry list names every registered loop.`;
+  return `${missing.length} registered loop${missing.length === 1 ? "" : "s"} could not be read here (${names}). looptender client status --id <id> says why; looptender registry list names every registered loop.`;
+}
+
+export function registeredRow(loop: string, controlState: string | undefined): string {
+  return `${loop}\t${controlState ? cutAtWord(controlState, 64) : "state unavailable"}\treference=registry\t(registered, not attached here; its thread's card shows it and offers Attach)`;
 }
 
 export function lastLabel(lastState: string | null | undefined, details: { moved?: unknown } | null | undefined): string {

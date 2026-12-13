@@ -23,7 +23,7 @@ function logicalRead(signal: AbortSignal, read: () => Promise<void>): Promise<vo
 const number = (x: string | undefined) => { if (!x || !/^(0|[1-9]\d*)$/.test(x) || !Number.isSafeInteger(Number(x))) throw Error(); return Number(x); };
 
 export function registerContinuity(bb: BbPluginApi, call: Call, onWorkerExit: (fn: (hostId: string) => void) => () => void,
-  injectedStore?: ContinuityRegistryStore, lookup?: Lookup) {
+  injectedStore?: ContinuityRegistryStore, lookup?: Lookup, tools: () => readonly string[] = () => []) {
   let disposed = false, serial = 0, store: ContinuityRegistryStore | undefined;
   let enrollments: readonly ContinuityEnrollment[] = [];
   const observations = new Map<string, ContinuityObservation>(), blocked = new Map<string, string>();
@@ -138,7 +138,7 @@ export function registerContinuity(bb: BbPluginApi, call: Call, onWorkerExit: (f
     let selection: ReturnType<typeof selectContinuitySession> = { state: "unbound" };
     try { selection = selectContinuitySession(decodeContinuityEnrollments(snapshot().enrollments), {
       threadId: ctx.thread.id, projectId: ctx.project.id, environmentId: ctx.environment.id, hostId: ctx.host.id }); } catch { }
-    return { tools: [], skills: ["keepgoing"], ...(selection.state === "bound" ? { instructions: selection.instructions } : {}) };
+    return { tools: [...tools()], skills: ["keepgoing"], ...(selection.state === "bound" ? { instructions: selection.instructions } : {}) };
   });
   bb.onDispose(() => { disposed = true; serial++; observer.dispose(); observations.clear(); enrollments = []; unsubscribe(); });
   try { store = injectedStore ?? createContinuityRegistry(bb.storage.database()); replace(); } catch { store = undefined; }

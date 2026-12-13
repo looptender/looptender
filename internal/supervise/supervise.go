@@ -2087,9 +2087,8 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		if !text.NoticeOnly {
 			text.Text, stepCarried = t.withModelStepNote(text.Text)
 		}
-		var importRun string
-		if !text.NoticeOnly && !d.ChildErrorWake {
-			text, importRun = t.withContextImportLine(text)
+		if !d.ChildErrorWake {
+			text = t.withContextImportLine(text, a)
 		}
 		var backlogNotice *backlogDelivery
 		if d.Action == decide.Wake && !d.AssignmentWake && !text.NoticeOnly && loop.PRBacklog != nil {
@@ -2139,7 +2138,6 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 			t.res.HostOverloadTold = true
 		}
 		t.modelStepNoteSent(stepCarried, err)
-		t.contextImportLineSent(a, importRun, err)
 		if d.Reason == decide.DeclineAcknowledgedReason {
 			t.st.DeclineHeldTarget, t.st.DeclineHeldAt = "", time.Time{}
 		}
