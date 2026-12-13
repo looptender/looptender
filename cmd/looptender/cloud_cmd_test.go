@@ -282,7 +282,7 @@ func TestCloudEditedSettingsTurnSendingOffInsteadOfSending(t *testing.T) {
 	if r.hits.Load() != 0 || r.settings(t).Enabled || r.asked.Load() != 0 {
 		t.Fatalf("nothing sent and sending off: hits %d %+v", r.hits.Load(), r.settings(t))
 	}
-	if code, _, _ := r.run(t, "on"); code != exitOK || !r.settings(t).Enabled || r.asked.Load() != 1 {
+	if code, _, _ := r.run(t, "on", "--url", r.url); code != exitOK || !r.settings(t).Enabled || r.asked.Load() != 1 {
 		t.Fatal("control: a person turns it back on with the check")
 	}
 	if code, out, _ := r.run(t, "push"); code != exitOK || !strings.Contains(out, "accepted") {
@@ -376,7 +376,7 @@ func TestCloudEditedSettingsAreNeverSealedAgainByMaskingOrOff(t *testing.T) {
 		t.Fatalf("off over an edited file must not seal it again: %+v", s)
 	}
 	delete(r.env, "BB_THREAD_ID")
-	if code, _, _ := r.run(t, "on"); code != exitOK || r.asked.Load() != 1 || !r.sealed(t) {
+	if code, _, _ := r.run(t, "on", "--url", r.url); code != exitOK || r.asked.Load() != 1 || !r.sealed(t) {
 		t.Fatalf("control: only a person's on seals the file again, with the check")
 	}
 
@@ -395,10 +395,42 @@ func TestCloudOnDoesNotTrustAnEditedEnabledFlag(t *testing.T) {
 	r := newCloudRig(t)
 	r.connected(t, false, cloud.MaskCounts)
 	r.edit(t, func(m map[string]any) { m["enabled"] = true })
-	if code, out, _ := r.run(t, "on"); code != exitOK || strings.Contains(out, "already on") || r.asked.Load() != 1 || !r.sealed(t) {
+	if code, out, _ := r.run(t, "on", "--url", r.url); code != exitOK || strings.Contains(out, "already on") || r.asked.Load() != 1 || !r.sealed(t) {
 		t.Fatalf("on over an edited enabled flag asks and seals: %d %q asked %d", code, out, r.asked.Load())
 	}
 	if code, out, _ := r.run(t, "on"); code != exitOK || !strings.Contains(out, "already on") || r.asked.Load() != 1 {
 		t.Fatalf("control: a sealed enabled file is already on: %q", out)
+	}
+}
+
+func TestCloudOnAfterAnEditStartsFromCountsAndTheTypedAddress(t *testing.T) {
+	r := newCloudRig(t)
+	r.connected(t, false, cloud.MaskCounts)
+	r.edit(t, func(m map[string]any) { m["masking"] = "names"; m["baseURL"] = "https://other.example.com" })
+	if code, _, errs := r.run(t, "on"); code != exitUsage || r.asked.Load() != 0 || !strings.Contains(errs, "--url") {
+		t.Fatalf("on over an edited file needs the address typed again: %d %q", code, errs)
+	}
+	if code, _, _ := r.run(t, "on", "--url", r.url); code != exitOK || r.asked.Load() != 1 {
+		t.Fatalf("on with the typed address asks once: %d", code)
+	}
+	s := r.settings(t)
+	if !s.Enabled || s.Masking != cloud.MaskCounts || s.BaseURL != r.url || !r.sealed(t) {
+		t.Fatalf("on after an edit starts from counts and the typed address, never the edited ones: %+v", s)
+	}
+	if code, out, _ := r.run(t, "push"); code != exitOK || !strings.Contains(out, "accepted") || r.hits.Load() != 1 {
+		t.Fatalf("the push goes to the typed address: %q", out)
+	}
+	b, err := os.ReadFile(filepath.Join(r.dir, "last-payload.json"))
+	if err != nil || strings.Contains(string(b), "Fictional loop") {
+		t.Fatalf("the payload is at counts: %v %s", err, b)
+	}
+
+	r = newCloudRig(t)
+	r.connected(t, false, cloud.MaskNames)
+	if code, _, _ := r.run(t, "on", "--url", "https://other.example.com"); code != exitUsage || r.asked.Load() != 0 {
+		t.Fatalf("on cannot move a sealed device to another address: %d", code)
+	}
+	if code, _, _ := r.run(t, "on"); code != exitOK || r.asked.Load() != 1 || r.settings(t).Masking != cloud.MaskNames {
+		t.Fatalf("control: on over a sealed file keeps its masking and needs no address: %+v", r.settings(t))
 	}
 }

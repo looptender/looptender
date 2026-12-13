@@ -201,8 +201,13 @@ masking `counts`:
 - `status` shows it as off and names the change.
 
 Only `connect` and `on`, which show the payload and ask for the check, write
-a sealed file with sending on. A person turns sending back on with
-`looptender cloud on`.
+a sealed file with sending on. Over a file whose seal does not verify, `on`
+starts from off and masking `counts` and trusts neither the edited masking
+nor the edited address: the person types the service address again with
+`looptender cloud on --url URL`, and widens the masking afterwards with
+`masking`, which asks again. Over a sealed file, `on` keeps its masking and
+address, and refuses `--url` with any other address; the address changes only
+with `connect`.
 
 ## What is a real check and what is cooperative
 
@@ -240,7 +245,7 @@ daemon or check runs them.
 | --- | --- | --- |
 | `status`, `preview`, `last-payload` | anyone | no |
 | `connect --url URL --github LOGIN [--name] [--masking]` | a person (refused with `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP` set, a cooperative check) | yes, macOS only |
-| `on` | a person | yes |
+| `on [--url URL]` | a person; `--url` is needed only after `cloud.json` was changed outside the commands | yes |
 | `masking` towards sending more | a person | yes, whether or not sending is on |
 | `masking` towards sending less, `off`, `disconnect` | anyone; over a `cloud.json` changed outside the commands they leave sending off and the file unsealed | never |
 | `push`, `run` | a person; sends only what a person turned on, and only with a sealed `cloud.json` | no |

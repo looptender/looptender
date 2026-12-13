@@ -26,7 +26,7 @@ const cloudUsage = `usage: looptender cloud <command>
   connect --url URL --github LOGIN [--name NAME] [--masking L]
                          Connect this device to an online Studio service for the GitHub
                          account LOGIN (a person only, with the Touch ID or password check)
-  on                     Turn sending back on for a connected device (a person only, with the check)
+  on [--url URL]         Turn sending back on for a connected device (a person only, with the check); after cloud.json was changed outside these commands, starts from masking counts and needs the service address typed again
   off                    Turn sending off; never asks for anything
   masking counts|masked|names
                          Change what loop rows carry; sending more needs a person and the check
@@ -313,7 +313,9 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 }
 
 func (c cloudCtx) on(args []string) int {
-	if !c.parse(c.flags("on"), args) {
+	fs := c.flags("on")
+	typed := fs.String("url", "", "")
+	if !c.parse(fs, args) {
 		return exitUsage
 	}
 	if why := cloudPersonRefusal(); why != "" {
@@ -330,9 +332,27 @@ func (c cloudCtx) on(args []string) int {
 		c.errf("cloud on: this device is not connected; use `looptender cloud connect`")
 		return exitFailed
 	}
-	if _, sealed := s.Checked(secrets.LoopSecret); sealed && s.Enabled {
+	checked, sealed := s.Checked(secrets.LoopSecret)
+	if sealed && s.Enabled {
 		fmt.Fprintln(c.stdout, "Sending is already on.")
 		return exitOK
+	}
+	if sealed && *typed != "" && *typed != s.BaseURL {
+		c.errf("cloud on: the service address changes only with `looptender cloud connect`")
+		return exitUsage
+	}
+	if !sealed {
+		if *typed == "" {
+			c.errf("cloud on: %s", settingsChangedNote)
+			return exitUsage
+		}
+		url, err := cloud.CheckBaseURL(*typed)
+		if err != nil {
+			c.errf("cloud on: %v", err)
+			return exitUsage
+		}
+		checked.BaseURL = url
+		s = checked
 	}
 	if err := c.confirmPreview(s, s.Masking, "turn on sending this device's loop state to "+s.BaseURL); err != nil {
 		c.errf("cloud on: %v", err)
@@ -361,7 +381,7 @@ func (c cloudCtx) confirmPreview(s cloud.Settings, m cloud.Masking, action strin
 	return confirm(c.ctx, hex.EncodeToString(sum[:]), body, s.Login)
 }
 
-const settingsChangedNote = "cloud.json was changed outside the looptender cloud commands, so it is treated as off with masking counts and is not sealed again; `looptender cloud on` asks before sending anything."
+const settingsChangedNote = "cloud.json was changed outside the looptender cloud commands, so it is treated as off with masking counts and is not sealed again; `looptender cloud on --url URL`, with the service address typed again, asks before sending anything."
 
 type checkedSettings struct {
 	view   cloud.Settings
