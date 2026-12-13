@@ -143,6 +143,9 @@ func (t *tick) createThread(from string, fromAgent config.Agent, c config.Candid
 	previous := t.st.LastNewThreadAt
 	intent := &state.NewThreadIntent{Candidate: c.ID, Title: title, Project: place.Project, Environment: place.Environment,
 		From: from, Continues: continues, Reason: reason, RequestedAt: t.now}
+	if pc := PersonClaimOf(t.loop.StateDir, t.now); pc != decide.PersonClaimNone {
+		return "", personClaimError{claim: pc}
+	}
 	if err := t.beginNewThread(intent); err != nil {
 		return "", errors.New("could not record the intent to create a thread; nothing was created")
 	}

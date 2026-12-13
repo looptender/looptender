@@ -268,6 +268,9 @@ func completeSuccession(e env, cfg *config.Config, now time.Time) {
 		if err := closeArchivedReplies(s.From.StateDir, now); err != nil {
 			e.errf("warning: the predecessor's waiting replies could not be marked not sent and their text removed: %v", err)
 		}
+		if err := releaseArchivedClaims(s.From.StateDir, now); err != nil {
+			e.errf("warning: a person's claim on the predecessor's session could not be released: %v", err)
+		}
 		_ = state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "control", Action: "succession", Reason: "archived " + s.From.Loop})
 	}
 	if err := control.SaveSuccession(cfg.Loop.StateDir, *s); err != nil {
