@@ -893,7 +893,7 @@ func panelPreviewOf(action string, l panelLoop, ctl control.File, expires, now t
 			add("Resume clears: " + panelJoin(holds) + ".")
 		}
 		if e.AwaitingUser {
-			add("Waiting for you stays set until a person lifts it: an answer in the conversation does not lift it. To lift only that hold and keep a pause, stop or completion, run looptender resume --await-user-only from an ordinary terminal.")
+			add("Waiting for you stays set until a person lifts it: an answer in the conversation does not lift it. To lift only that hold and keep a pause, stop or completion, run the command looptender status prints for it, looptender resume --await-user-only --since TIME, from an ordinary terminal.")
 		}
 		if e.OpenQuestion {
 			add("It also removes the record of the question that was open for a person when the loop was marked finished.")

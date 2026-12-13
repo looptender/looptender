@@ -104,3 +104,35 @@ func TestRemainingHoldsNamesEveryHold(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckHoldSinceNamesOneHold(t *testing.T) {
+	a := time.Date(2026, 12, 14, 9, 0, 0, 123456789, time.UTC)
+	b := a.Add(time.Minute)
+	held := File{Enabled: true, AwaitingUser: true, UpdatedAt: a}
+	if got := HoldSince(held); got != "2026-12-14T09:00:00.123456789Z" {
+		t.Fatalf("HoldSince = %q", got)
+	}
+	if HoldSince(File{Enabled: true, UpdatedAt: a}) != "" || HoldSince(File{AwaitingUser: true}) != "" {
+		t.Fatal("HoldSince named a hold that is not set or has no time")
+	}
+	cases := []struct {
+		name  string
+		f     File
+		since string
+		err   error
+	}{
+		{"the hold shown", held, HoldSince(held), nil},
+		{"the same instant in another zone", held, a.In(time.FixedZone("example", 3600)).Format(time.RFC3339Nano), nil},
+		{"a later hold", File{AwaitingUser: true, UpdatedAt: b}, HoldSince(held), ErrHoldChanged},
+		{"the time rounded to seconds", held, a.Truncate(time.Second).Format(time.RFC3339), ErrHoldChanged},
+		{"missing", held, "", ErrHoldChanged},
+		{"not a time", held, "q_0123456789abcdef", ErrHoldChanged},
+		{"a record with no time", File{AwaitingUser: true}, HoldSince(held), ErrHoldChanged},
+		{"nothing awaiting", File{Enabled: true, UpdatedAt: a}, HoldSince(held), ErrNotAwaiting},
+	}
+	for _, tc := range cases {
+		if err := CheckHoldSince(tc.f, tc.since); !errors.Is(err, tc.err) {
+			t.Errorf("%s: %v, want %v", tc.name, err, tc.err)
+		}
+	}
+}

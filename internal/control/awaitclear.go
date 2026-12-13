@@ -1,8 +1,31 @@
 package control
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
 
 var ErrNotAwaiting = errors.New("the loop is not waiting on a person, so there is no await-user hold to clear")
+
+var ErrHoldChanged = errors.New("the await-user hold named by --since is not the one set now")
+
+func HoldSince(f File) string {
+	if !f.AwaitingUser || f.UpdatedAt.IsZero() {
+		return ""
+	}
+	return f.UpdatedAt.UTC().Format(time.RFC3339Nano)
+}
+
+func CheckHoldSince(f File, since string) error {
+	if !f.AwaitingUser {
+		return ErrNotAwaiting
+	}
+	at, err := time.Parse(time.RFC3339Nano, since)
+	if since == "" || err != nil || f.UpdatedAt.IsZero() || !at.Equal(f.UpdatedAt) {
+		return ErrHoldChanged
+	}
+	return nil
+}
 
 type AwaitClear struct {
 	NoteCleared bool

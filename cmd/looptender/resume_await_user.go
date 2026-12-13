@@ -16,7 +16,7 @@ import (
 
 const awaitOnlyNotPerson = "clearing an await-user hold is a person's step: it is accepted only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker in this process or any process that started it (a variable that is present counts, even empty)"
 
-func awaitOnlyResume(e env, cfg *config.Config, note string) int {
+func awaitOnlyResume(e env, cfg *config.Config, note, since string) int {
 	if note != "" {
 		e.errf("--note is not supported with --await-user-only; nothing changed")
 		return exitUsage
@@ -44,14 +44,14 @@ func awaitOnlyResume(e env, cfg *config.Config, note string) int {
 		if !f.AwaitingUser {
 			return fmt.Errorf("resume --await-user-only refused: %w; nothing changed. The loop is %s", control.ErrNotAwaiting, f.Summary())
 		}
+		if err := control.CheckHoldSince(*f, since); err != nil {
+			return fmt.Errorf("resume --await-user-only refused: %w; nothing changed. %s", err, currentHoldText(*f, cfg.Path()))
+		}
 		if err := control.CheckOwner(*f, "", false); err != nil {
 			return err
 		}
 		if err := checkHoldClearer(cfg, ""); err != nil {
 			return fmt.Errorf("%w; nothing changed", err)
-		}
-		if err := cfg.CheckSources(); err != nil {
-			return fmt.Errorf("resume --await-user-only refused: configuration changed or unavailable; reload it before resuming: %w", err)
 		}
 		now := time.Now().UTC()
 		if err := resumeDeadlineRefusal(cfg, now); err != nil {
@@ -129,19 +129,21 @@ func liftOthersHint(remaining []string) string {
 	return "A person lifts them with looptender resume"
 }
 
+func awaitOnlyCommand(f control.File, cfgPath string) string {
+	return "looptender resume --await-user-only --since " + control.HoldSince(f) + " -c " + shellQuote(cfgPath)
+}
+
+func currentHoldText(f control.File, cfgPath string) string {
+	text := "The hold set now is from " + control.HoldSince(f)
+	if note := strings.TrimSpace(f.Note); note != "" {
+		text += " (" + note + ")"
+	}
+	return text + "; check it with looptender status, and clear that one with: " + awaitOnlyCommand(f, cfgPath)
+}
+
 func awaitHoldLine(ctl control.File, waiting, archived bool, cfgPath string) string {
-	if !ctl.AwaitingUser || waiting || archived || ctl.SupersededBy != "" {
+	if !ctl.AwaitingUser || waiting || archived || ctl.SupersededBy != "" || control.HoldSince(ctl) == "" {
 		return ""
 	}
-	line := "hold:      still set. An answer in the conversation does not lift it"
-	if h := ctl.AwaitingOrigin; h == nil || ctl.Ownership == nil || h.Thread != ctl.Ownership.ThreadID || h.Generation != ctl.Ownership.Generation {
-		line += ", and the loop's own session cannot"
-	}
-	line += ". A person lifts only this hold with `looptender resume --await-user-only -c " + shellQuote(cfgPath) + "` from an ordinary terminal, or with Resume… in Studio's Needs you, which also lifts any pause, stop or completion"
-	others := control.RemainingHolds(ctl)
-	others = slices.DeleteFunc(others, func(h string) bool { return h == "awaiting a person" })
-	if len(others) > 0 {
-		line += "; also held: " + strings.Join(others, ", ")
-	}
-	return line
+	return "hold:      still set; an answer in the conversation does not lift it. Clear only this hold: " + awaitOnlyCommand(ctl, cfgPath)
 }
