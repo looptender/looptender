@@ -25,6 +25,8 @@ const (
 	grokAuthOK     = `{"jsonrpc":"2.0","id":"keepgoing-auth","result":{"_meta":{"auth_mode":"External","email":null}}}`
 	grokSetup      = `{"jsonrpc":"2.0","method":"_x.ai/session/setup","params":{"method":"session/new","phase":"auth","sessionId":null}}`
 	grokRetry      = `{"jsonrpc":"2.0","method":"_x.ai/session_notification","params":{"sessionId":"` + grokSession + `","update":{"sessionUpdate":"retry_state","type":"retrying","error_type":"rate_limited"}}}`
+	grokRetryAPI   = `{"jsonrpc":"2.0","method":"_x.ai/session_notification","params":{"sessionId":"` + grokSession + `","update":{"sessionUpdate":"retry_state","type":"failed","error_type":"api"}}}`
+	grokSuspended  = `{"jsonrpc":"2.0","id":"keepgoing-prompt","error":{"code":-32003,"message":"Account suspended for policy violation"}}`
 	grokPromptOK   = `{"jsonrpc":"2.0","id":"keepgoing-prompt","result":{"stopReason":"end_turn"}}`
 	grokLimited    = `{"jsonrpc":"2.0","id":"keepgoing-prompt","error":{"code":-32003,"message":"Rate limited","data":"API error (status 429 Too Many Requests): stand-in"}}`
 )
@@ -76,8 +78,14 @@ func TestGrokACPGateReadsOnlyA429AsALimit(t *testing.T) {
 	}{
 		{"end_turn", []string{grokInit, grokSetup, opened, grokPromptOK}, false, true, false},
 		{"429 as -32003 with quota advertised", []string{grokInitQuota, grokSetup, opened, grokRetry, grokLimited}, true, false, false},
-		{"429 as -32003 without quota advertised", []string{grokInit, grokSetup, opened, grokRetry, grokLimited}, false, false, true},
-		{"a restriction as -32003 without quota advertised", []string{grokInit, opened, `{"jsonrpc":"2.0","id":"keepgoing-prompt","error":{"code":-32003,"message":"Account suspended for policy violation"}}`}, false, false, true},
+		{"-32003 with quota advertised and no retry state", []string{grokInitQuota, opened, grokLimited}, true, false, false},
+		{"429 as -32003 with a rate_limited retry state", []string{grokInit, grokSetup, opened, grokRetry, grokLimited}, true, false, false},
+		{"-32003 with neither", []string{grokInit, grokSetup, opened, grokLimited}, false, false, true},
+		{"a suspension as -32003 with neither", []string{grokInit, opened, grokSuspended}, false, false, true},
+		{"a suspension as -32003 after an api retry state", []string{grokInit, opened, grokRetryAPI, grokSuspended}, false, false, true},
+		{"a rate_limited retry state for another session", []string{grokInit, opened, strings.Replace(grokRetry, grokSession, "another-session", 1), grokLimited}, false, false, true},
+		{"a rate_limited retry state before the prompt", []string{grokInit, grokRetry, opened, grokLimited}, false, false, true},
+		{"a rate_limited retry state with a 503", []string{grokInit, opened, grokRetry, grokHTTPError(503)}, false, false, true},
 		{"403", []string{grokInit, opened, grokHTTPError(403)}, false, false, true},
 		{"500", []string{grokInit, opened, grokHTTPError(500)}, false, false, true},
 		{"503", []string{grokInit, opened, grokHTTPError(503)}, false, false, true},
@@ -222,7 +230,7 @@ func grokStandIn() {
 		switch req["method"] {
 		case "initialize":
 			send(grokSetup)
-			if strings.HasPrefix(mode, "limited") && mode != "limited_undeclared" {
+			if strings.HasPrefix(mode, "limited") && mode != "limited_retry_state" && mode != "limited_bare" {
 				send(grokInitQuota)
 			} else {
 				send(grokInit)
@@ -251,10 +259,18 @@ func grokStandIn() {
 			}
 			send(grokOpened(grokSession, "grok-example"))
 		case "session/prompt":
-			send(grokRetry)
 			switch mode {
-			case "limited", "limited_undeclared":
+			case "limited_bare":
+			case "suspended":
+				send(grokRetryAPI)
+			default:
+				send(grokRetry)
+			}
+			switch mode {
+			case "limited", "limited_retry_state", "limited_bare":
 				send(grokLimited)
+			case "suspended":
+				send(grokSuspended)
 			case "limited_reset":
 				send(`{"jsonrpc":"2.0","id":"keepgoing-prompt","error":{"code":-32003,"message":"Rate limited","data":{"poolId":"example-pool","meterId":"example-meter","resetsAt":"` + time.Now().Add(3*time.Hour).UTC().Format(time.RFC3339) + `"}}}`)
 			case "limited_past":
@@ -320,7 +336,9 @@ func TestGrokRunnerClassifiesOnlyARateLimit(t *testing.T) {
 	}{
 		{"ok", true, decide.Idle, decide.ErrNone, false},
 		{"limited", true, decide.Error, decide.ErrRateLimit, true},
-		{"limited_undeclared", true, decide.Error, decide.ErrUnknown, false},
+		{"limited_retry_state", true, decide.Error, decide.ErrRateLimit, true},
+		{"limited_bare", true, decide.Error, decide.ErrUnknown, false},
+		{"suspended", true, decide.Error, decide.ErrUnknown, false},
 		{"overloaded", true, decide.Error, decide.ErrUnknown, false},
 		{"refused", true, decide.Error, decide.ErrRefused, false},
 		{"ok", false, decide.Error, decide.ErrAuth, false},
