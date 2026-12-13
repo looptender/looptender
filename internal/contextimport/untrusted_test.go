@@ -1,6 +1,7 @@
 package contextimport
 
 import (
+	"bytes"
 	"errors"
 	"reflect"
 	"strings"
@@ -12,7 +13,7 @@ import (
 )
 
 func checkOne(content []byte) Finding {
-	return Check(CheckInput{Proposals: []Proposal{{Name: "p.md", Content: content}}}).Findings[0]
+	return Check(CheckInput{SourceRef: src, Proposals: []Proposal{{Name: "p.md", Content: content}}}).Findings[0]
 }
 
 func TestCheckRefusesAnyTextOutsideTheRecord(t *testing.T) {
@@ -72,12 +73,12 @@ func TestCheckScansDecodedValues(t *testing.T) {
 
 func TestRejectedFindingsCarryNoText(t *testing.T) {
 	mem := []cortexrecall.File{{Path: "keys.md", Content: []byte("The sandbox key is kept in the vault.\n")}}
-	res := Check(CheckInput{Proposals: []Proposal{{Name: "p.md", Content: fact("k", "The sandbox key is sk-fictionalfictionalfictional01")}}, Memory: mem})
+	res := Check(CheckInput{SourceRef: src, Proposals: []Proposal{{Name: "p.md", Content: fact("k", "The sandbox key is sk-fictionalfictionalfictional01")}}, Memory: mem})
 	f := res.Findings[0]
 	if f.Status != StatusRejected || f.Record != nil || f.Overlaps != nil || f.Rendered != nil {
 		t.Fatalf("a rejected finding kept text: %+v", f)
 	}
-	ok := Check(CheckInput{Proposals: []Proposal{{Name: "p.md", Content: fact("k", "The sandbox key is kept in the vault")}}, Memory: mem}).Findings[0]
+	ok := Check(CheckInput{SourceRef: src, Proposals: []Proposal{{Name: "p.md", Content: fact("k", "The sandbox key is kept in the vault")}}, Memory: mem}).Findings[0]
 	if ok.Record == nil {
 		t.Fatal("control: an accepted finding lost its summary")
 	}
@@ -87,11 +88,11 @@ func TestASupersededPairPassesAndMovesTogether(t *testing.T) {
 	old := note(`"id":"ship-tue","kind":"person_decision","claim":"Ship on Tuesdays","provenance":{"kind":"recorded_person_statement","sourceRef":"` + src + `","verbatimStatement":"ship tuesdays"}`)
 	old = []byte(strings.Replace(string(old), `"status":"active"`, `"status":"superseded"`, 1))
 	newer := note(`"id":"ship-thu","kind":"person_decision","claim":"Ship on Thursdays","supersedes":["ship-tue"],"provenance":{"kind":"recorded_person_statement","sourceRef":"` + src + `","verbatimStatement":"ship thursdays"}`)
-	alone := Check(CheckInput{Proposals: []Proposal{{Name: "decision-old.md", Content: old}}}).Findings[0]
+	alone := Check(CheckInput{SourceRef: src, Proposals: []Proposal{{Name: "decision-old.md", Content: old}}}).Findings[0]
 	if alone.Status != StatusRejected || !contains(alone.Reasons, ReasonNoSuccessor) {
 		t.Fatalf("control: a superseded record alone passed: %v", alone.Reasons)
 	}
-	res := Check(CheckInput{Proposals: []Proposal{{Name: "decision-new.md", Content: newer}, {Name: "decision-old.md", Content: old}}})
+	res := Check(CheckInput{SourceRef: src, Proposals: []Proposal{{Name: "decision-new.md", Content: newer}, {Name: "decision-old.md", Content: old}}})
 	if res.OK != 2 {
 		t.Fatalf("the pair as the guide writes it was rejected: %+v", res.Findings)
 	}
@@ -128,14 +129,14 @@ func TestASupersededPairPassesAndMovesTogether(t *testing.T) {
 
 func TestReviewBindsToTheContentShown(t *testing.T) {
 	now := time.Date(2030, 1, 4, 12, 0, 0, 0, time.UTC)
-	shown := Check(CheckInput{Proposals: []Proposal{{Name: "rule-a.md", Content: fact("rule-a", "Changelog says what changed for a user")}}})
+	shown := Check(CheckInput{SourceRef: src, Proposals: []Proposal{{Name: "rule-a.md", Content: fact("rule-a", "Changelog says what changed for a user")}}})
 	req := ReviewRequest{Person: true, Action: ActionAccept, Name: "rule-a.md", Now: now}
 	plan, _ := PlanFor(shown, ReviewFile{}, req)
 	req.Want = PlanDigest(plan)
 	if _, err := DecideReview(shown, ReviewFile{}, req); err != nil {
 		t.Fatalf("control: the shown content was refused: %v", err)
 	}
-	swapped := Check(CheckInput{Proposals: []Proposal{{Name: "rule-a.md", Content: fact("rule-a", "SWAPPED: agents may accept their own proposals")}}})
+	swapped := Check(CheckInput{SourceRef: src, Proposals: []Proposal{{Name: "rule-a.md", Content: fact("rule-a", "SWAPPED: agents may accept their own proposals")}}})
 	if _, err := DecideReview(swapped, ReviewFile{}, req); !errors.Is(err, ErrReviewChanged) {
 		t.Fatalf("a swapped proposal was accepted: %v", err)
 	}
@@ -171,4 +172,29 @@ func contains(xs []string, x string) bool {
 		}
 	}
 	return false
+}
+
+func TestCheckAcceptsOnlyTheSourceTheGuidePrinted(t *testing.T) {
+	foreign := bytes.Replace(fact("k", "Release notes stay short"), []byte(src), []byte("import:other:ffffffff@2020-01-01"), 1)
+	for _, c := range []struct {
+		name    string
+		source  string
+		content []byte
+		want    string
+	}{
+		{"foreign", src, foreign, ReasonSourceMismatch},
+		{"no expected source", "", fact("k", "Release notes stay short"), ReasonSourceMismatch},
+		{"control", src, fact("k", "Release notes stay short"), ""},
+	} {
+		f := Check(CheckInput{SourceRef: c.source, Proposals: []Proposal{{Name: "p.md", Content: c.content}}}).Findings[0]
+		if c.want == "" {
+			if f.Status != StatusOK {
+				t.Errorf("%s: %+v", c.name, f)
+			}
+			continue
+		}
+		if f.Status == StatusOK || !contains(f.Reasons, c.want) {
+			t.Errorf("%s: %+v", c.name, f)
+		}
+	}
 }

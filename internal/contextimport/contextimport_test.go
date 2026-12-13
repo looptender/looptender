@@ -58,7 +58,7 @@ func TestCheckTable(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			mem := []cortexrecall.File{{Path: "in-memory.md", Content: fact("in-memory", "A rule already in memory")}}
-			res := Check(CheckInput{Proposals: []Proposal{{Name: "p.md", Content: c.content}}, Memory: mem, MemoryIDs: map[string]bool{"in-memory": true}})
+			res := Check(CheckInput{SourceRef: src, Proposals: []Proposal{{Name: "p.md", Content: c.content}}, Memory: mem, MemoryIDs: map[string]bool{"in-memory": true}})
 			f := res.Findings[0]
 			if !reflect.DeepEqual(f.Reasons, c.want) {
 				t.Fatalf("reasons %v, want %v", f.Reasons, c.want)
@@ -71,7 +71,7 @@ func TestCheckTable(t *testing.T) {
 }
 
 func TestCheckReasonsNeverCarryText(t *testing.T) {
-	res := Check(CheckInput{Proposals: []Proposal{{Name: "p.md", Content: fact("k", "token=SECRETVALUE12345 and someone@example.com")}}})
+	res := Check(CheckInput{SourceRef: src, Proposals: []Proposal{{Name: "p.md", Content: fact("k", "token=SECRETVALUE12345 and someone@example.com")}}})
 	for _, r := range res.Findings[0].Reasons {
 		if strings.Contains(r, "SECRET") || strings.Contains(r, "example.com") {
 			t.Fatalf("reason carries text: %q", r)
@@ -82,7 +82,7 @@ func TestCheckReasonsNeverCarryText(t *testing.T) {
 func TestCheckSupersessionAcrossProposals(t *testing.T) {
 	early := decision("monorepo-early", "Keep two repositories", "two repos for now")
 	late := note(`"id":"monorepo-late","kind":"person_decision","claim":"Keep one repository","supersedes":["monorepo-early"],"provenance":{"kind":"recorded_person_statement","sourceRef":"` + src + `","verbatimStatement":"actually one repo"}`)
-	res := Check(CheckInput{Proposals: []Proposal{{Name: "b.md", Content: late}, {Name: "a.md", Content: early}}})
+	res := Check(CheckInput{SourceRef: src, Proposals: []Proposal{{Name: "b.md", Content: late}, {Name: "a.md", Content: early}}})
 	if res.OK != 2 || res.Findings[1].Record.Supersedes[0] != "monorepo-early" {
 		t.Fatalf("%+v", res)
 	}
@@ -93,7 +93,7 @@ func TestCheckCaps(t *testing.T) {
 	for i := 0; i < MaxProposals+2; i++ {
 		props = append(props, Proposal{Name: fmt.Sprintf("p%02d.md", i), Content: fact(fmt.Sprintf("r%02d", i), fmt.Sprintf("Standing rule number %d", i))})
 	}
-	res := Check(CheckInput{Proposals: props})
+	res := Check(CheckInput{SourceRef: src, Proposals: props})
 	if res.OK != MaxProposals || res.Rejected != 2 || res.Findings[MaxProposals].Reasons[0] != ReasonOverCount {
 		t.Fatalf("ok %d rejected %d", res.OK, res.Rejected)
 	}
@@ -101,7 +101,7 @@ func TestCheckCaps(t *testing.T) {
 	for i := 0; i < 39; i++ {
 		big = append(big, Proposal{Name: fmt.Sprintf("b%02d.md", i), Content: append([]byte(strings.Repeat("\n", 1500)), fact(fmt.Sprintf("b%02d", i), "A padded standing rule")...)})
 	}
-	res = Check(CheckInput{Proposals: big})
+	res = Check(CheckInput{SourceRef: src, Proposals: big})
 	if res.Bytes > MaxTotalBytes || res.OK == 0 || res.Rejected == 0 || res.Findings[len(big)-1].Reasons[0] != ReasonOverTotal {
 		t.Fatalf("total cap: bytes %d rejected %d", res.Bytes, res.Rejected)
 	}
@@ -109,12 +109,12 @@ func TestCheckCaps(t *testing.T) {
 
 func TestCheckRejectedBeforeAndOverlap(t *testing.T) {
 	p := fact("rel", "Release notes say what changed for a user")
-	res := Check(CheckInput{Proposals: []Proposal{{Name: "p.md", Content: p}}, Rejected: map[string]bool{Digest("fact", "Release notes say what changed for a user"): true}})
+	res := Check(CheckInput{SourceRef: src, Proposals: []Proposal{{Name: "p.md", Content: p}}, Rejected: map[string]bool{Digest("fact", "Release notes say what changed for a user"): true}})
 	if res.Findings[0].Reasons[0] != ReasonRejectedBefore {
 		t.Fatalf("%v", res.Findings[0].Reasons)
 	}
 	mem := []cortexrecall.File{{Path: "release.md", Content: []byte("Release notes say what changed for a user, not which pull request did it.\n")}}
-	res = Check(CheckInput{Proposals: []Proposal{{Name: "p.md", Content: p}}, Memory: mem})
+	res = Check(CheckInput{SourceRef: src, Proposals: []Proposal{{Name: "p.md", Content: p}}, Memory: mem})
 	if len(res.Findings[0].Overlaps) != 1 || res.Findings[0].Overlaps[0].Path != "release.md" {
 		t.Fatalf("overlaps %+v", res.Findings[0].Overlaps)
 	}
