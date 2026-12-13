@@ -47,8 +47,8 @@ func (t *tick) replyUnreadable(err error) {
 	t.warn("the reply record could not be updated, so no reply is sent in this check: %v", err)
 }
 
-func (t *tick) settleReplies(target string, ended bool) int {
-	facts := reply.Facts{Binding: t.replyBinding(target), Ended: ended, Now: t.now}
+func (t *tick) settleReplies(target string, gate decide.Control) int {
+	facts := reply.Facts{Binding: t.replyBinding(target), Ended: gate.Completed, Archived: t.loopArchived(), Now: t.now}
 	if t.opts.DryRun {
 		f, err := reply.Load(t.loop.StateDir)
 		if err != nil {
@@ -76,12 +76,9 @@ func (t *tick) settleReplies(target string, ended bool) int {
 	return len(reply.Due(f, facts.Binding, t.now))
 }
 
-func (t *tick) loopEnded(gate decide.Control) bool {
-	if gate.Completed {
-		return true
-	}
-	a, err := control.LoadArchive(t.loop.StateDir)
-	return err == nil && a != nil
+func (t *tick) loopArchived() bool {
+	a, _ := control.LoadArchive(t.loop.StateDir)
+	return control.Archived(a, t.ctl)
 }
 
 func (t *tick) carryReplies(d decide.Decision, m prompt.Message) {

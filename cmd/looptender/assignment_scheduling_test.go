@@ -13,6 +13,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/reply"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -327,5 +328,39 @@ func TestAssignmentSchedulingAttemptSavedBeforeAdapter(t *testing.T) {
 	}
 	if f.read("attempt-not-saved") != "" {
 		t.Fatal("adapter called before durable grant consumption")
+	}
+}
+
+func TestAssignmentNoticeLeavesAReplyWaitingThroughAFullCheck(t *testing.T) {
+	f, cfg, mutate := assignmentSchedulingFixture(t, true)
+	mutate("ready", map[string]any{"independentlyActionable": true, "selections": []control.AssignmentWakeSelection{{Assignment: "docs", AssignmentRevision: 1, HandoffRevision: 1}, {Assignment: "preview", AssignmentRevision: 1, HandoffRevision: 1}}})
+	facts, err := loadReplyFacts(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	words := "Use the staging database for the migration test, not production."
+	r, err := reply.New(words, reply.SurfaceTerminal, facts.binding, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reply.Update(cfg.Loop.StateDir, func(rf *reply.File) (bool, error) {
+		rf.Replies = append(rf.Replies, r)
+		return true, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.tick(); got["action"] != "wake" {
+		t.Fatal(got)
+	}
+	told := f.read("thr_primary.told")
+	if !strings.Contains(told, "2 explicitly declared independent assignments") || strings.Contains(told, "Continue the fictional loop.") {
+		t.Fatalf("not the assignment notice: %q", told)
+	}
+	if strings.Contains(told, words) || strings.Contains(told, "A person replied") {
+		t.Fatalf("a reply rode the assignment notice: %q", told)
+	}
+	got, err := reply.Load(cfg.Loop.StateDir)
+	if err != nil || len(got.Replies) != 1 || got.Replies[0].Status != reply.Pending || got.Replies[0].Text != words {
+		t.Fatalf("%+v %v", got, err)
 	}
 }
