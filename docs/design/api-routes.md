@@ -1,8 +1,36 @@
 # API routes: provider APIs, gateways and local endpoints
 
-Status: proposed, waiting on the owner's answers to the
-[questions](#questions-for-the-owner). Nothing here is built. Target: v0.6.0
-at the earliest.
+Status: decided 2026-12-13, planned. Nothing here is built. Target: v0.6.0
+for the first slice.
+
+## Decided 2026-12-13
+
+The owner accepted every recommended answer in the
+[questions](#questions-for-the-owner) ("as recommended"):
+
+1. **Ceiling or out of credit:** hold; revisit after a live trial.
+2. **Default ceiling:** none. A metered route is allowed only with ceilings
+   the person types.
+3. **A metered turn with no spend reading:** hold.
+4. **Where a key lives:** the agent program's own store or a keychain helper
+   in slice 1; a person-set environment variable later, by name only.
+5. **Looptender reads a gateway's balance itself:** no.
+6. **Local endpoint health check:** yes, loopback only, as worded in slice 3.
+   It is built with slice 3, not slice 1, and its AGENTS.md sentence is shown
+   in the pull request that edits AGENTS.md.
+7. **A local route needs a per-loop allowance:** no; being in the loop's
+   order is the choice, and the move is shown.
+8. **Device-wide daily budget:** required once any loop allows a metered
+   route, with the number the person's.
+9. **First gateway:** OpenRouter.
+10. **Release:** v0.6.0 for slice 1.
+11. **The inherited key gap:** a `doctor` warning now, in its own pull
+    request ([#1087](https://github.com/looptender/looptender/pull/1087)),
+    and removal once routes declare their basis in slice 1.
+12. **Live trials:** yes, the metered and the local trial, one at a time,
+    once slice 1 is merged. Each is the owner's own step to start.
+
+Next: the first slice, Claude Code headless routes.
 
 The owner, 2026-12-12: "for 0.6 or something we have to start supporting apis
 as well", then "ppl are use openrouter things like this", "paid api fallbacks
