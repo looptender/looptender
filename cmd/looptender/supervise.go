@@ -877,6 +877,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		return code
 	}
 	w := e.stdout
+	printStatusSummary(w, out, st)
 	fmt.Fprintf(w, "loop:      %s\n", out.Loop)
 	for _, s := range out.SharedWith {
 		fmt.Fprintf(w, "shared:    %s\n", s)
@@ -1830,6 +1831,14 @@ func controlCaller(f control.File) string {
 	return "other_thread"
 }
 
+var stopDaemonAnswers = func(ctx context.Context, stateDir string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	return inspectDaemon(ctx, stateDir, version, false).State == "responsive"
+}
+
+const stopDaemonNote = "Its daemon keeps running and sends nothing while the loop is stopped. When you are done with the loop, archive it: that also ends the daemon at its next check (daemon-shutdown ends it now)."
+
 func controlCmd(e env, cfg *config.Config, cmd, note string, takeOver ...bool) int {
 	return controlCmdLanes(e, cfg, cmd, note, false, false, takeOver...)
 }
@@ -2079,6 +2088,9 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		}
 	}
 	fmt.Fprintf(e.stdout, "%s: %s\n", cfg.Loop.Name, f.Summary())
+	if cmd == "stop" && f.Stop && stopDaemonAnswers(e.ctx, cfg.Loop.StateDir) {
+		fmt.Fprintln(e.stdout, stopDaemonNote)
+	}
 	if r := f.SelfResumed; selfResumed != "" && r != nil {
 		fmt.Fprintf(e.stdout, "self-resume: %s\n", selfResumeText(*r))
 		if !f.Supervising() {
