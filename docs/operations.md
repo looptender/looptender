@@ -708,28 +708,31 @@ The check marks the messages carried just before the send. If that write fails i
 
 ## Looptender lane records (unreleased)
 
-A check that settles a [Looptender lane](native-lanes.md#records-unreleased)
-also writes that lane's record: `record.json` (the publishable form) and
-`record.local.json` in `native-lanes/<id>/`, under the loop's state
-directory. To do that it runs four read-only Git commands in the lane's
-worktree (`rev-parse`, `symbolic-ref`, the branch's reflog and
-`config --get remote.origin.url`), with optional locks off. It never writes
-to the repository, and nothing leaves the device.
+A writing check writes the [record](native-lanes.md#records-unreleased) of
+each Looptender lane that has settled and has none yet: `record.json` (the
+publishable form) and `record.local.json` in `native-lanes/.records/<id>/`
+under the loop's state directory, beside `spawn.json`, which `lanes spawn`
+saves before the lane's session starts. The check runs no Git command: it
+reads the lane's `HEAD` and branch as files from the Git folders saved at
+spawn. `lanes spawn` runs one more Git command than before,
+`git config --no-includes --file <repository config> --get remote.origin.url`,
+with inherited `GIT_*` variables removed.
 
-- **Once only.** A record is linked into place and never replaced, so a later
-  check or a rerun cannot change it. Delete a lane's
-  record files by hand only if you mean to lose them; Looptender does not
-  write them again.
-- **Failure.** If the record cannot be written, the check carries on: the
+- **Once only.** A record is linked into place and never replaced, and a file
+  or link already at that path is refused. Delete a lane's record files by
+  hand only if you mean to lose them; Looptender does not write them again.
+- **Time.** Recording has at most 10 seconds per check. Lanes it did not
+  reach are recorded by a later check.
+- **Failure.** If a record cannot be written, the check carries on: the
   lane's state, its outcome and the coordinator's wake are unchanged.
-  `record.failed` in the lane's folder names the reason when it could be
-  saved, and `lanes show` prints `record: not written (<reason>)`.
+  `record.failed` names the reason when it could be saved, and `lanes show`
+  prints `record: not written (<reason>)`.
 - **Rolling back.** `lanes.json` is unchanged by records, so an older build
-  reads the loop as before and ignores the record files.
-- **Privacy.** The local form holds the route ID, the worktree path and the
-  remote URL with any user name or password removed. The publishable form
-  holds none of these; see the field list in
-  [Looptender lanes](native-lanes.md#records-unreleased).
+  reads the loop as before and ignores `native-lanes/.records/`.
+- **Privacy.** The local form holds the route ID, the worktree path, any
+  branch the lane switched to, and the remote URL with credentials, query and
+  fragment removed. The publishable form holds none of these; see the field
+  list in [Looptender lanes](native-lanes.md#records-unreleased).
 
 ## Bounds on repeated work
 
