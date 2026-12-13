@@ -328,7 +328,7 @@ Choosing 3 asks for the expiry and the daily amount, and confirms with the chang
 
 Looptender:
 
-- never edits, commits to, pushes or merges repositories;
+- never edits, commits to, pushes or merges the repositories its agents work in;
 - never changes hosting settings or harness permission settings;
 - never reads transcript text to decide anything;
 - never reads a repository to form an opinion;
