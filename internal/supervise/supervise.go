@@ -1220,6 +1220,9 @@ func (t *tick) run() error {
 	if errors.Is(actErr, state.ErrSendRecord) {
 		res.Action, res.Reason = string(decide.None), state.ErrSendRecord.Error()
 	}
+	if !t.opts.DryRun && actErr == nil && res.Action == string(d.Action) && decide.StartRequestedLanes(d, obs, inWindow, t.now) {
+		t.startRequestedLanes(t.ctx)
+	}
 	t.reserve = reserveReports + t.reserveNetwork
 	if handoffFirst && !handoffAttempted && inWindow && !t.opts.DryRun && t.reg != nil {
 		t.lateScheduledProbes(t.st.Target(), agent.Group)
@@ -1244,6 +1247,7 @@ func (t *tick) run() error {
 }
 
 func (t *tick) stop(target string, agent config.Agent, gate decide.Control) error {
+	t.refuseRequestedLanes("the loop was stopped")
 	res := t.res
 	res.Window = "not checked"
 	t.reserve = min(t.reserve, minReportTime)
@@ -2952,6 +2956,7 @@ func (t *tick) newAdapter(a config.Agent, stateDir, target string) (adapter.Adap
 	if t.opts.StopOnly {
 		a, _ = stopAgent(a, t.st)
 	}
+	a = coordinatorRequestFolder(a, stateDir)
 	ad, err := t.opts.NewAdapter(a, stateDir, target)
 	if c, ok := ad.(adapter.CheckTimer); ok && err == nil {
 		c.CheckAt(t.now)
