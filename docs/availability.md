@@ -12,7 +12,7 @@ Generic process adapters retain at most 1 MiB of command stdout in v0.3.0. Overf
 
 ## What is released, in source and verified
 
-**Version guide: CLI [v0.4.0](https://github.com/looptender/looptender/releases/tag/v0.4.0) + BB plugin v0.5.0 (macOS menu app 0.2.0, source only), from the same tag; alpha.** It is distributed under the [Sustainable Use License 1.0](../LICENSE). Its [release notes](releases/v0.4.0.md) say what is new, what changes on upgrade and how to go back to v0.3.0, which is not a simple downgrade because saved state moves one way. Release evidence is [recorded here](release-verification.md#v040-release-and-package-evidence); the earlier [v0.3.0 notes](releases/v0.3.0.md) and [v0.3.0 evidence](release-verification.md#v030-release-and-package-evidence) stay as they were. Check `looptender version` (or `keepgoing version`) for the installed package. Installing a release does not upgrade a separately deployed supervisor executable or install the BB plugin or macOS companion.
+**Version guide: CLI [v0.5.0](https://github.com/looptender/looptender/releases/tag/v0.5.0) + BB plugin v0.6.0 (macOS menu app 0.3.0, source only), from the same tag; alpha.** It is distributed under the [Sustainable Use License 1.0](../LICENSE). Its [release notes](releases/v0.5.0.md) say what is new, what changes on upgrade and how to go back to v0.4.0, which is not a simple downgrade because saved state moves one way. Release evidence is [recorded here](release-verification.md#v050-release-preparation); the earlier [v0.4.0 notes](releases/v0.4.0.md) and [v0.4.0 evidence](release-verification.md#v040-release-and-package-evidence) stay as they were. Check `looptender version` (or `keepgoing version`) for the installed package. Installing a release does not upgrade a separately deployed supervisor executable or install the BB plugin or macOS companion.
 
 v0.3.0 adds `looptender session reset` to deliberately forget a saved Claude Code, Codex or resumable defined-agent session. It sends nothing and clears no hold; see [reset behavior and refusals](operations.md#starting-a-new-conversation-on-purpose).
 
@@ -24,7 +24,7 @@ v0.3.0 headless runner completion requires wrapper protocol 3 (previously 2). Be
 | --- | --- | --- |
 | Core CLI | Setup, start, controls, bounds, diagnostics, goals, archive, Account Router, and BB transfer | v0.3.0 adds `looptender` naming, Account Router, `switch_at`, headless outage recovery, and the rest in its [notes](releases/v0.3.0.md); broad offline tests, with partial live BB evidence |
 | Headless Claude Code / Codex | New sessions, saved-session resume and configured account environments | Implemented; full live multi-turn, cancellation, outage recovery and separate-account handoff checks remain open |
-| BB plugin | Setup, Continue existing, status, controls, reboot-surviving service install, and transfer for plugin-created loops | Separate installation (v0.5.0 at the `v0.4.0` tag); newer UI flows are fixture-tested, with live deployment verification open |
+| BB plugin | Setup, Continue existing, status, controls, reboot-surviving service install, and transfer for plugin-created loops | Separate installation (v0.6.0 at the `v0.5.0` tag); newer UI flows are fixture-tested, with live deployment verification open |
 | macOS menu preview | Narrow grouped local loop list; pause, stop, resume, archive and build updates after a native confirmation showing the panel's review | Developer build only; no confirmation answered by a person yet; packaging and accessibility verification remain open |
 | Panel page | `looptender panel --classic` (controls enabled by default; `--read-only` disables them; unreleased source after #1024 opens Studio without `--classic`) and `looptender dock`: a local page for every registered loop on 127.0.0.1 only, Accounts & Routes editors, Usage/Versions/Archive views, and (`--allow-changes`) reviewed per-loop binary replacement | Released in v0.3.0; Go `-race` + `jsdom` fixtures only. Configuration, a tray item on other platforms, installation and remote access are planned |
 | Grok Build CLI | Primary-only adapter, guided setup and doctor checks (since v0.2.0); unreleased source adds an experimental [ACP transport](cursor.md#the-acp-transport) (`cursor.transport: acp`) with `GROK_HOME` account directories, fallbacks and switch-back, and a usage reader where `grok usage --json` answers | Offline fixtures; one CLI version inspected on macOS, with one live walkthrough of first turn, resume and stop; print mode cannot be a fallback; the ACP transport has not run against a live Grok Build and its three stage-1 gates are open; existing IDE-chat attachment remains open |
@@ -43,11 +43,11 @@ The complete live setup → multiple turns → hold → restart → recovery →
 
 ## Status detail by area
 
-The [README](../README.md) describes what looptender is and does. This section keeps the release labels, the boundaries between fixture-tested and live-verified behaviour, and the source-only notes it used to carry, grouped by area. The [changelog](../CHANGELOG.md) and [release notes](releases/v0.4.0.md) remain the authority on what each release contains; the [roadmap](roadmap.md) tracks planned work.
+The [README](../README.md) describes what looptender is and does. This section keeps the release labels, the boundaries between fixture-tested and live-verified behaviour, and the source-only notes it used to carry, grouped by area. The [changelog](../CHANGELOG.md) and [release notes](releases/v0.5.0.md) remain the authority on what each release contains; the [roadmap](roadmap.md) tracks planned work.
 
-### Merged since v0.4.0: memory, lanes, schedules, accounts and Studio
+### Released in v0.5.0: memory, lanes, schedules, accounts and Studio
 
-Everything here is merged source, fixture-tested and unreleased. The owner's device runs a build from main at `a4aad826` (installed 2026-12-12), which contains every pull request here. Installed is not live: none of it has run on a live loop unless the line says so.
+Everything here is in v0.5.0 and fixture-tested. The owner's device runs the v0.5.0 candidate, built from `d27d897a` (installed 2026-12-12), whose source is the release's. Installed is not live: none of it has run on a live loop unless the line says so.
 
 | Surface | In source | Verification boundary |
 | --- | --- | --- |

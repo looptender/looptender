@@ -156,6 +156,8 @@ type studioLoop struct {
 	RouteMode      string                `json:"routeMode,omitempty"`
 	RouteCan       []string              `json:"routeCan,omitempty"`
 	MoveTo         []studioMoveTarget    `json:"moveTo,omitempty"`
+	MoveToProvider bool                  `json:"moveToProvider,omitempty"`
+	PersonMoves    *studioPersonMoves    `json:"personMoves,omitempty"`
 	MoveWaiting    *studioMoveWaiting    `json:"moveWaiting,omitempty"`
 	MoveOutcome    *studioMoveOutcome    `json:"moveOutcome,omitempty"`
 	Sends          *studioSends          `json:"sends,omitempty"`
@@ -811,7 +813,7 @@ type studioAPI struct {
 }
 
 func newStudioAPI(reader *dockReader, refresh time.Duration, dir string) (*studioAPI, error) {
-	s := &studioAPI{reader: reader, refresh: refresh, dir: dir, skills: newStudioSkillSource(), schedules: newStudioScheduleSource(), cache: map[bool]studioSnapshotCached{}}
+	s := &studioAPI{reader: reader, refresh: refresh, dir: dir, skills: newStudioSkillSource(reader), schedules: newStudioScheduleSource(), cache: map[bool]studioSnapshotCached{}}
 	if dir != "" {
 		root, err := os.OpenRoot(dir)
 		if err != nil {
@@ -1131,7 +1133,7 @@ func studioChangePath(r *http.Request, rest string) (string, bool) {
 	if studioLoopRouteAction[req.Action] {
 		return studioLoopRoutesPrefix + key + "/" + step, true
 	}
-	if req.Action == studioMoveAction {
+	if req.Action == studioMoveAction || req.Action == studioMoveToAction || req.Action == studioMoveToOptionsAction || req.Action == studioRenewPersonMovesAction {
 		return studioLoopMovePrefix + key + "/" + step, true
 	}
 	if studioOpenActions[req.Action] {

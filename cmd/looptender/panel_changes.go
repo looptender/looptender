@@ -91,6 +91,8 @@ type panelForm struct {
 	studioLoopRoute                *panelStudioLoopRouteReview
 	studioLoopMove                 *panelStudioLoopMoveReview
 	studioLoopOpen                 *panelStudioLoopOpenReview
+	studioLoopMoveTo               *panelStudioLoopMoveToReview
+	studioPersonMovesRenew         *studioPersonMoves
 	studioWorkNew                  *panelStudioWorkNewReview
 	studioSettings                 *panelStudioSettingsReview
 	studioSchedule                 *panelStudioScheduleReview
@@ -221,6 +223,7 @@ type panelChangeReply struct {
 	Connect       *panelAccountConnectState `json:"connect,omitempty"`
 	Preview       *panelPreview             `json:"preview,omitempty"`
 	Result        *panelResult              `json:"result,omitempty"`
+	MoveChoices   *studioMoveToOptions      `json:"moveChoices,omitempty"`
 }
 
 var panelActions = map[string]string{"pause": "Pause", "stop": "Stop", "resume": "Resume", "archive": "Archive", "unarchive": "Unarchive"}

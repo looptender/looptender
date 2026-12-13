@@ -12,10 +12,10 @@ Plugin v0.5.0 offers explicit `continuity attach/status/check/detach` CLI enroll
 
 ## Install
 
-Use **CLI v0.4.0 + plugin v0.5.0** (matching `looptender`). Verify that the [v0.4.0 tag and release](https://github.com/looptender/looptender/releases/tag/v0.4.0) are available before using this pinned installation command:
+Use **CLI v0.5.0 + plugin v0.6.0** (matching `looptender`). Verify that the [v0.5.0 tag and release](https://github.com/looptender/looptender/releases/tag/v0.5.0) are available before using this pinned installation command:
 
 ```sh
-bb plugin install git:https://github.com/looptender/looptender.git@v0.4.0 --plugin keepgoing
+bb plugin install git:https://github.com/looptender/looptender.git@v0.5.0 --plugin keepgoing
 bb plugin config keepgoing set looptenderPath /absolute/path/to/looptender
 ```
 

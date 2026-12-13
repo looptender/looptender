@@ -238,7 +238,7 @@ func TestTransferPlanApplyMessage(t *testing.T) {
 		return ""
 	}
 	_, r, _ := runTransfer(t, path, planRunner(t, outside, linked, nil), "--across-environment")
-	if m := message(r); !strings.Contains(m, "cannot yet apply a move across environments") || strings.Contains(m, "transfer apply") {
+	if m := message(r); !strings.Contains(m, "transfer apply cannot move a loop to a thread in another BB project, environment or working directory") || !strings.Contains(m, "source thread's environment") || !strings.Contains(m, "Move to… in Looptender Studio") {
 		t.Fatalf("plan apply message: %q", m)
 	}
 	_, r, _ = runTransfer(t, path, transferRunner(t, nil))

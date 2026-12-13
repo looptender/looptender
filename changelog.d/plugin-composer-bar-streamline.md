@@ -1,1 +1,0 @@
-- Plugin: streamline the BB composer bar by separating the loop status chip from the disk chip, hiding inline snapshot freshness while fresh (keeping full details in tooltips and expanded views), and showing a concise inline disk and freshness indicator when needed.
