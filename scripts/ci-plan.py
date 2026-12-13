@@ -73,6 +73,7 @@ MACOS_SENSITIVE_INTERNAL = (
     'internal/router/login/',
     'internal/telegram/',
     'internal/adapter/sessionpipe/',
+    'internal/recordsign/',
     'internal/adapter/runner/',
     'internal/adapter/bb/',
     'internal/state/',
