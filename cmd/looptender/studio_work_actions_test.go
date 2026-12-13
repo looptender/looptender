@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -533,6 +535,39 @@ func TestStudioWorkGrokBuildLaneStreamAndActions(t *testing.T) {
 	for _, ev := range page.Events[6:] {
 		if ev.Provider != "cursor" {
 			t.Errorf("recorded action event provider = %q, want cursor", ev.Provider)
+		}
+	}
+}
+
+func TestStudioWorkRefusesActionsForALaneWithNoTranscript(t *testing.T) {
+	h, sess, key, laneID, stateDir := setupStudioWorkTestPanel(t, true)
+	store := worklog.NewStore(nativelane.LaneDir(stateDir, laneID), func() time.Time { return dockNow })
+	wPrep := studioLocalRequest(h, sess, http.MethodPost, "api/v2/work/"+key+"/lanes/"+laneID+"/prepare", studioWorkPrepareRequest{Action: worklog.ActionReply, Text: "keep going"})
+	var prepReply studioWorkActionReply
+	if wPrep.Code != http.StatusOK || json.Unmarshal(wPrep.Body.Bytes(), &prepReply) != nil || prepReply.Form == "" {
+		t.Fatalf("reply prepare with a transcript: %d %s", wPrep.Code, wPrep.Body.String())
+	}
+	if err := os.Remove(store.Path()); err != nil {
+		t.Fatal(err)
+	}
+	for _, req := range []studioWorkPrepareRequest{
+		{Action: worklog.ActionReply, Text: "keep going"},
+		{Action: worklog.ActionQueue, Text: "next step"},
+		{Action: worklog.ActionInterrupt},
+		{Action: worklog.ActionDeny, RequestID: "perm-1"},
+	} {
+		w := studioLocalRequest(h, sess, http.MethodPost, "api/v2/work/"+key+"/lanes/"+laneID+"/prepare", req)
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "no recorded transcript") {
+			t.Errorf("%s without a transcript: %d %s", req.Action, w.Code, w.Body.String())
+		}
+	}
+	wConf := studioLocalRequest(h, sess, http.MethodPost, "api/v2/work/"+key+"/lanes/"+laneID+"/confirm", studioWorkConfirmRequest{Action: worklog.ActionReply, Form: prepReply.Form})
+	if wConf.Code == http.StatusOK || !strings.Contains(wConf.Body.String(), "no recorded transcript") {
+		t.Errorf("confirm after the transcript went: %d %s", wConf.Code, wConf.Body.String())
+	}
+	for _, name := range []string{store.Path(), store.ActionsPath()} {
+		if _, err := os.Lstat(name); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s written: %v", name, err)
 		}
 	}
 }
