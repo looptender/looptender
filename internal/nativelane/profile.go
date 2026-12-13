@@ -1,0 +1,202 @@
+package nativelane
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/state"
+)
+
+const CodexLaneSandbox = "workspace-write"
+
+func SupportedProvider(provider string) bool {
+	return provider == "claude-code" || provider == "codex"
+}
+
+const CodexFlagsCheckedVersion = "0.173.0"
+
+var codexRefusedFlags = map[string]bool{
+	"--dangerously-bypass-approvals-and-sandbox": true,
+	"--dangerously-bypass-hook-trust":            true,
+	"--yolo":                                     true,
+	"--full-auto":                                true,
+	"--approve-for-me":                           true,
+	"--trust":                                    true,
+	"-a":                                         true,
+	"--ask-for-approval":                         true,
+	"-s":                                         true,
+	"--sandbox":                                  true,
+	"--add-dir":                                  true,
+	"-C":                                         true,
+	"--cd":                                       true,
+	"--worktree":                                 true,
+	"-p":                                         true,
+	"--profile":                                  true,
+	"--remote":                                   true,
+	"--remote-auth-token-env":                    true,
+	"--ignore-rules":                             true,
+	"--ignore-user-config":                       true,
+	"--enable":                                   true,
+	"--disable":                                  true,
+	"-o":                                         true,
+	"--output-last-message":                      true,
+	"--cyber-access-program":                     true,
+}
+
+var codexJoinedShortFlags = []string{"-s", "-a", "-C", "-p", "-o"}
+
+var codexRefusedSettingPrefixes = []string{"sandbox", "approval", "approvals", "auto_review", "apps", "profile", "profiles", "permissions", "default_permissions", "features", "hooks", "notify", "allow_symlinked_codex_home", "writable_roots", "projects", "mcp_servers"}
+
+func codexSettingKey(arg string) string {
+	key, _, _ := strings.Cut(arg, "=")
+	return strings.Trim(strings.TrimSpace(key), `"'`)
+}
+
+func codexSettingRefused(key string) bool {
+	first, _, _ := strings.Cut(key, ".")
+	first = strings.Trim(first, `"'`)
+	for _, p := range codexRefusedSettingPrefixes {
+		if first == p || strings.HasPrefix(first, p+"_") {
+			return true
+		}
+	}
+	return false
+}
+
+func RouteProvider(a config.Agent) string {
+	switch a.Adapter {
+	case "claude":
+		return "claude-code"
+	case "codex":
+		return "codex"
+	}
+	if a.Provider != "" {
+		return a.Provider
+	}
+	return a.Adapter
+}
+
+func CheckRoute(a config.Agent, laneProvider string) error {
+	if p := RouteProvider(a); p != laneProvider {
+		return fmt.Errorf("native lanes: route provider %q is not this loop's lane provider %q; a person names another lane provider with `looptender lanes enable --provider`", p, laneProvider)
+	}
+	switch {
+	case a.Adapter == "claude" && a.Claude != nil:
+		return nil
+	case a.Adapter == "codex" && a.Codex != nil:
+		return checkCodexRoute(*a.Codex)
+	}
+	return fmt.Errorf("native lanes: route adapter %q (provider %q) is not supported yet; this build runs headless Claude Code and Codex lanes only", a.Adapter, RouteProvider(a))
+}
+
+func checkCodexRoute(c config.Codex) error {
+	if c.Sandbox != CodexLaneSandbox {
+		got := c.Sandbox
+		if got == "" {
+			got = "unset (Codex's read-only default)"
+		}
+		return fmt.Errorf("native lanes: a Codex lane route needs sandbox: %s; this route's sandbox is %s", CodexLaneSandbox, got)
+	}
+	for i := 0; i < len(c.ExtraArgs); i++ {
+		arg := c.ExtraArgs[i]
+		name, value, joined := strings.Cut(arg, "=")
+		var setting string
+		switch {
+		case arg == "-c" || arg == "--config":
+			if i+1 < len(c.ExtraArgs) {
+				i++
+				setting = c.ExtraArgs[i]
+			}
+		case name == "--config" && joined:
+			setting = value
+		case strings.HasPrefix(arg, "-c") && !strings.HasPrefix(arg, "--"):
+			setting = arg[2:]
+		case codexRefusedFlags[name] || joinedShortFlag(arg):
+			return fmt.Errorf("native lanes: a Codex lane route cannot carry %s in extra_args; the lane's sandbox and folders are the ones shown at lanes enable", name)
+		}
+		if setting != "" || arg == "-c" || arg == "--config" {
+			if key := codexSettingKey(setting); key == "" || codexSettingRefused(key) {
+				return fmt.Errorf("native lanes: a Codex lane route cannot set %q in extra_args; the lane's sandbox, approvals and folders are the ones shown at lanes enable", key)
+			}
+		}
+	}
+	return nil
+}
+
+func joinedShortFlag(arg string) bool {
+	if len(arg) <= 2 || strings.HasPrefix(arg, "--") {
+		return false
+	}
+	for _, f := range codexJoinedShortFlags {
+		if arg[:2] == f {
+			return true
+		}
+	}
+	return false
+}
+
+func LaneAgent(a config.Agent, worktree, handoff, id string) (config.Agent, error) {
+	switch {
+	case a.Adapter == "claude" && a.Claude != nil:
+		c := *a.Claude
+		c.Workdir = worktree
+		c.Env = laneEnv(c.Env, handoff, id)
+		c.ExtraArgs = append([]string(nil), c.ExtraArgs...)
+		a.Claude = &c
+		return a, nil
+	case a.Adapter == "codex" && a.Codex != nil:
+		if err := checkCodexRoute(*a.Codex); err != nil {
+			return config.Agent{}, err
+		}
+		c := *a.Codex
+		c.Workdir = worktree
+		c.Env = laneEnv(c.Env, handoff, id)
+		c.ExtraArgs = append([]string(nil), c.ExtraArgs...)
+		c.AddDirs = []string{filepath.Dir(handoff)}
+		a.Codex = &c
+		return a, nil
+	}
+	return config.Agent{}, fmt.Errorf("native lanes: route adapter %q (provider %q) is not supported yet; this build runs headless Claude Code and Codex lanes only", a.Adapter, RouteProvider(a))
+}
+
+func observeAgent(route config.Agent, routeFound bool, l Lane, handoff string) config.Agent {
+	if !routeFound || route.Adapter != l.Adapter {
+		route = config.Agent{Adapter: l.Adapter}
+		switch l.Adapter {
+		case "codex":
+			route.Codex = &config.Codex{CLI: "codex"}
+		default:
+			route.Claude = &config.Claude{}
+		}
+	}
+	switch {
+	case route.Claude != nil:
+		c := *route.Claude
+		c.Workdir, c.Env = l.Worktree, laneEnv(c.Env, handoff, l.ID)
+		route.Claude = &c
+	case route.Codex != nil:
+		c := *route.Codex
+		c.Workdir, c.Env = l.Worktree, laneEnv(c.Env, handoff, l.ID)
+		route.Codex = &c
+	}
+	return route
+}
+
+func laneEnv(base map[string]string, handoff, id string) map[string]string {
+	env := make(map[string]string, len(base)+2)
+	for k, v := range base {
+		env[k] = v
+	}
+	env[EnvHandoff], env[EnvLaneID] = handoff, id
+	return env
+}
+
+func WindowSpent(u *state.UsageLimit, route string, now time.Time) (time.Time, bool) {
+	if u == nil || u.Target != route || !u.ResetsAt.After(now) {
+		return time.Time{}, false
+	}
+	return u.ResetsAt, true
+}
