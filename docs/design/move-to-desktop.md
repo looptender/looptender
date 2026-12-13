@@ -1,6 +1,7 @@
 # Moving a coordinator between headless and a provider's desktop app (design)
 
-Status: **proposed, needs the owner's decision.** Nothing here is implemented.
+Status: **decided by the owner on 2026-12-13** ("Agtreee with all", to every
+recommendation below, at 07304c90). Planned; nothing here is implemented.
 Nothing here changes code, configuration, a running loop or an install. It
 extends the [Move control](person-move.md) and the
 [move to another harness or provider](transfer-to-headless.md) with one more
@@ -561,6 +562,14 @@ Each slice gets an independent review; the live trial of each is the owner's
 step, and nothing here authorizes an install.
 
 ## Questions for the owner
+
+**Decided 2026-12-13:** all ten as recommended: yes, check, wait, 6h, claim,
+as proposed, on, add, studio, label. Slice 1 is the claim. Still open: the
+AGENTS.md sentence in section 9 is approved in principle and its exact wording
+is shown to the owner in the PR that edits AGENTS.md; the shared rule 10
+change (dropping the provider from new coordinator names) is a separate change
+that needs the owner's word once the label ships.
+
 
 1. **Scope.** Build Claude desktop as the first app target, Codex app next,
    others only by terminal? Recommended: yes. Default: **yes**.

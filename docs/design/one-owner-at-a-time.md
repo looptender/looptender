@@ -1,6 +1,7 @@
 # One owner at a time: coordinators, sessions and project memory (design)
 
-Status: **proposed, needs the owner's decision.** Nothing here is implemented.
+Status: **decided by the owner on 2026-12-13** ("Agtreee with all", to every
+recommendation below, at 07304c90). Planned; nothing here is implemented.
 Companion to [moving a coordinator to a desktop app](move-to-desktop.md), whose
 "I am in this session" claim this design generalises, so there is one claim
 primitive, not two.
@@ -238,6 +239,10 @@ conversation and send nothing.
 4. **The wake notice and the "not the coordinator" line.**
 
 ## Questions for the owner
+
+**Decided 2026-12-13:** all eleven as recommended: one, scoped, loop, person,
+yes, stamp, show, on, allow, wait, shared.
+
 
 1. **One primitive.** Session and project claims share one store and one
    `claim` command? Recommended: yes. Default: **one**.
