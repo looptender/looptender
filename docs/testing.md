@@ -439,6 +439,10 @@ The second and third need the Go toolchain and say they were not run when it is 
 
 Each was run against a broken build: a command that calls the switch behind an environment variable fails the first and third; a switch without its guard fails the second. What they do not cover: someone deliberately building the command with a linker flag that sets `testing.testBinary` and adding a call to the switch, which is a source change the first test catches; and whether a flush that is requested reaches the device, which depends on the operating system and disk.
 
+## Live check: switch accounts at a limit and return
+
+The v0.6.0 journey has its own procedure: [live check: switch accounts at a limit and return](live-account-journey.md). It has been rehearsed with stand-in agents, not run live.
+
 ## Live check: a long time offline
 
 `TestOfflineForAnyLengthThenRecoversOnce` covers this with a fake clock, a stand-in `bb` and a stand-in connectivity target. Nothing below has been run on a real machine; this is the procedure for doing so. It changes no scheduler or service: use whatever already runs your loop, and do not reconfigure it for the test.
