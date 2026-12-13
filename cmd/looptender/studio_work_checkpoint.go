@@ -294,7 +294,7 @@ func studioCheckpointSuccessorDefaults(lane nativelane.Lane, packetID, reqID, re
 	if branch == "" {
 		branch = "lt/" + id
 	}
-	if !studioWorkValidRef(branch) {
+	if !studioLaneBranchOK(branch) {
 		return "", "", errors.New("Successor branch name is invalid.")
 	}
 	return id, branch, nil
