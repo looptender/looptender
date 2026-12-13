@@ -434,3 +434,20 @@ func TestCloudOnAfterAnEditStartsFromCountsAndTheTypedAddress(t *testing.T) {
 		t.Fatalf("control: on over a sealed file keeps its masking and needs no address: %+v", r.settings(t))
 	}
 }
+
+func TestCloudOnAfterAnEditRefusesAnUnsafeTypedAddress(t *testing.T) {
+	for _, typed := range []string{"http://other.example.com", "https://user@other.example.com", "ftp://other.example.com", "not a url"} {
+		r := newCloudRig(t)
+		r.connected(t, false, cloud.MaskCounts)
+		r.edit(t, func(m map[string]any) { m["baseURL"] = "https://other.example.com" })
+		if code, _, _ := r.run(t, "on", "--url", typed); code != exitUsage || r.asked.Load() != 0 || r.settings(t).Enabled {
+			t.Fatalf("%q: on must refuse an address that is not plain https before asking: %d", typed, code)
+		}
+	}
+	r := newCloudRig(t)
+	r.connected(t, false, cloud.MaskCounts)
+	r.edit(t, func(m map[string]any) { m["masking"] = "names" })
+	if code, _, _ := r.run(t, "on", "--url", r.url); code != exitOK || r.asked.Load() != 1 {
+		t.Fatalf("control: a loopback http address for a local service is accepted: %d", code)
+	}
+}
