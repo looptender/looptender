@@ -606,9 +606,12 @@ const panelEarlierRefusal = "not a panel page key"
 
 func panelOpeningOrStudio(open func(key string) (string, error), key string) (string, string, error) {
 	accounts := studioOpeningKey(studioAccountsPage)
+	work := studioOpeningKey(studioWorkPage) + "/"
 	opening, err := open(key)
 	for err != nil && err.Error() == panelEarlierRefusal {
 		switch {
+		case strings.HasPrefix(key, work):
+			key = studioOpeningKey(strings.TrimPrefix(key, work))
 		case strings.HasPrefix(key, accounts+"/"):
 			key = accounts
 		case key == accounts:
@@ -650,6 +653,7 @@ func panelCommand(e env, args []string) int {
 	fs := flag.NewFlagSet("panel", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	loop := fs.String("loop", "", "open this loop's page: its name, registration ID or key")
+	work := fs.Bool("work", false, "with --loop, open Studio's Work page on that loop and its lanes")
 	account := fs.String("account", "", "open this account on Studio's Accounts page (on the old page with --classic); does not start sign-in")
 	noOpen := fs.Bool("no-open", false, "print the opening address and do not start a browser")
 	idle := fs.Duration("idle", panelDefaultIdle, "stop the panel's background process after this long without a request (1m to 24h)")
@@ -692,7 +696,7 @@ func panelCommand(e env, args []string) int {
 		}
 		*studioDir = abs
 	}
-	if (*studio && *classic) || (*account != "" && (!panelAccountID.MatchString(*account) || *loop != "")) || fs.NArg() != 0 || *idle < panelMinIdle || *idle > panelMaxIdle || *refresh < dockMinRefresh || *refresh > dockMaxRefresh || *staleAfter <= 0 {
+	if (*studio && *classic) || (*work && (*loop == "" || *classic)) || (*account != "" && (!panelAccountID.MatchString(*account) || *loop != "")) || fs.NArg() != 0 || *idle < panelMinIdle || *idle > panelMaxIdle || *refresh < dockMinRefresh || *refresh > dockMaxRefresh || *staleAfter <= 0 {
 		e.errf("panel: idle 1m-24h, refresh 5s-10m, a positive stale-after; no positional arguments except status, stop or list")
 		return exitUsage
 	}
@@ -732,6 +736,8 @@ func panelCommand(e env, args []string) int {
 		fmt.Fprintln(e.stdout, panelClassicNotice)
 	case *account != "":
 		key = studioOpeningKey(studioAccountsPage + "/" + panelAccountHandle(panelAccountsDir, *account))
+	case *work:
+		key = studioOpeningKey(studioWorkPage + "/" + key)
 	default:
 		key = studioOpeningKey(key)
 	}
@@ -1013,6 +1019,7 @@ type panelListLoop struct {
 	Naming         *loopNaming       `json:"naming,omitempty"`
 	Lineage        *listLineage      `json:"lineage,omitempty"`
 	Superseded     bool              `json:"superseded,omitempty"`
+	LanesRunning   int               `json:"lanesRunning,omitempty"`
 }
 
 func buildPanelList(r dockReport) panelList {
@@ -1059,6 +1066,7 @@ func buildPanelList(r dockReport) panelList {
 		}
 		row.Reason, row.CheckedAt, row.Supervisor = l.Detail, l.LastCheck.At, l.Supervisor
 		row.ActivityAt = l.ActivityAt
+		row.LanesRunning = l.LanesRunning
 		row.UsageLimit = l.UsageLimit.compact()
 		if row.UsageLimit != nil && out.UsageLimitWords == nil {
 			out.UsageLimitWords = usageLimitGlossary()

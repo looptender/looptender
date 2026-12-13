@@ -186,14 +186,14 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             field.lineBreakMode = .byTruncatingTail
             return field
         }
-        func line(image: NSImage?, text: NSAttributedString, height: CGFloat = 24) -> NSView {
+        func line(image: NSImage?, text: NSAttributedString, height: CGFloat = 24, indentation: Int = 0) -> NSView {
             let icon = NSImageView()
             icon.image = image
             icon.contentTintColor = image?.isTemplate == true ? .labelColor : nil
             icon.widthAnchor.constraint(equalToConstant: 18).isActive = true
             let row = NSStackView(views: [icon, label(text)])
             row.spacing = 7
-            row.edgeInsets = NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 18)
+            row.edgeInsets = NSEdgeInsets(top: 0, left: 14 + 10 * CGFloat(indentation), bottom: 0, right: 18)
             row.heightAnchor.constraint(equalToConstant: height).isActive = true
             return row
         }
@@ -219,7 +219,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case .loop:
                 stack.addArrangedSubview(line(image: rowImage(row), text: rowText(row, column: column, drawn: true)))
             case .action:
-                stack.addArrangedSubview(line(image: rowImage(row), text: rowText(row, column: nil, drawn: true)))
+                stack.addArrangedSubview(line(image: rowImage(row), text: rowText(row, column: nil, drawn: true), indentation: row.indentation))
             }
         }
         let backdrop = Backdrop()
@@ -328,6 +328,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         entry.action = row.command == nil ? nil : #selector(choose(_:))
         entry.target = self
         entry.isEnabled = row.isEnabled
+        entry.indentationLevel = row.indentation
         entry.image = rowImage(row)
         switch row.kind {
         case .loop:
@@ -540,6 +541,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     switch command {
                     case .openAccountWithChanges(let id): opener = "keepgoing panel --allow-changes --classic --account \(id)"
                     case .openStudio: opener = "keepgoing panel --allow-changes --studio"
+                    case .openWork(let key): opener = "keepgoing panel --loop \(key) --work"
                     default: opener = "keepgoing panel"
                     }
                     notice = stopping ? "The panel could not be stopped. Run keepgoing panel stop in a terminal." : "The panel could not be opened. Run \(opener) in a terminal."

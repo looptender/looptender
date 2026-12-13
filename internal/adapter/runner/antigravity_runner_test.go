@@ -113,7 +113,11 @@ func antigravityStandIn() {
 				time.Sleep(60 * time.Second)
 				os.Exit(0)
 			}
-			send(map[string]any{"id": f.ID, "result": map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{"sessionCapabilities": map[string]any{"resume": map[string]any{}}}}})
+			capabilities := map[string]any{"sessionCapabilities": map[string]any{"resume": map[string]any{}}}
+			if strings.HasPrefix(mode, "quota-") {
+				capabilities["quota"] = map[string]any{}
+			}
+			send(map[string]any{"id": f.ID, "result": map[string]any{"protocolVersion": 1, "agentCapabilities": capabilities}})
 		case "session/new":
 			note(map[string]any{"event": "new", "cwd": text(f.Params["cwd"])})
 			if mode == "slow-setup" {
@@ -176,6 +180,19 @@ func antigravityStandIn() {
 				send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": "refusal"}})
 			case "prompt-error":
 				send(map[string]any{"id": f.ID, "error": map[string]any{"code": -32603, "message": "fictional quota exhausted 429"}})
+			case "private-32003":
+				send(map[string]any{"id": f.ID, "error": map[string]any{"code": -32003, "message": "fictional account suspended", "data": map[string]any{"resetsAt": time.Now().Add(3 * time.Hour).UTC().Format(time.RFC3339)}}})
+			case "quota-exceeded", "quota-exceeded-past", "quota-exceeded-bare", "quota-snapshot":
+				resets := map[string]string{"quota-exceeded": time.Now().Add(3 * time.Hour).UTC().Format(time.RFC3339), "quota-exceeded-past": "2001-01-01T00:00:00Z"}[mode]
+				send(map[string]any{"method": "quota/status_update", "params": map[string]any{"pools": []any{map[string]any{"poolId": "plan", "state": "exhausted", "meters": []any{map[string]any{"meterId": "five_hour", "status": "exceeded"}}}}}})
+				switch {
+				case mode == "quota-snapshot":
+					send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": "end_turn"}})
+				case resets == "":
+					send(map[string]any{"id": f.ID, "error": map[string]any{"code": -32003, "message": "fictional quota exceeded"}})
+				default:
+					send(map[string]any{"id": f.ID, "error": map[string]any{"code": -32003, "message": "fictional quota exceeded", "data": map[string]any{"poolId": "plan", "meterId": "five_hour", "resetsAt": resets}}})
+				}
 			case "loud-stderr":
 				_, _ = os.Stderr.WriteString(strings.Repeat("stderr-noise\n", 30000))
 				send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": "end_turn"}})

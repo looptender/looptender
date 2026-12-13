@@ -32,6 +32,8 @@ type antigravityFacts struct {
 	promptError           bool
 	errorCode             int
 	endedAt               time.Time
+	quotaExceeded         bool
+	quotaResetsAt         time.Time
 }
 
 func (d Dir) saveAntigravityFacts(f antigravityFacts) error {
@@ -41,16 +43,23 @@ func (d Dir) saveAntigravityFacts(f antigravityFacts) error {
 	if !f.promptError {
 		f.errorCode = 0
 	}
+	f.quotaExceeded = f.quotaExceeded && f.errorCode == acpQuotaExceededCode
+	var resets int64
+	if f.quotaExceeded && !f.quotaResetsAt.IsZero() {
+		resets = f.quotaResetsAt.UnixMilli()
+	}
 	b, err := json.Marshal(struct {
-		Version      int    `json:"version"`
-		Turn         string `json:"turn"`
-		Model        string `json:"model"`
-		Refused      bool   `json:"refused"`
-		ModelBlocked bool   `json:"modelBlocked"`
-		PromptError  bool   `json:"promptError"`
-		ErrorCode    int    `json:"errorCode"`
-		EndedAtMs    int64  `json:"endedAtMs"`
-	}{1, f.turn, f.model, f.refused, f.modelBlocked, f.promptError, f.errorCode, f.endedAt.UnixMilli()})
+		Version       int    `json:"version"`
+		Turn          string `json:"turn"`
+		Model         string `json:"model"`
+		Refused       bool   `json:"refused"`
+		ModelBlocked  bool   `json:"modelBlocked"`
+		PromptError   bool   `json:"promptError"`
+		ErrorCode     int    `json:"errorCode"`
+		EndedAtMs     int64  `json:"endedAtMs"`
+		QuotaExceeded bool   `json:"quotaExceeded"`
+		ResetsAtMs    int64  `json:"resetsAtMs"`
+	}{1, f.turn, f.model, f.refused, f.modelBlocked, f.promptError, f.errorCode, f.endedAt.UnixMilli(), f.quotaExceeded, resets})
 	if err != nil {
 		return err
 	}
@@ -80,12 +89,19 @@ func acpInt(fields map[string]json.RawMessage, key string, v *int64) bool {
 }
 
 func (d Dir) antigravityFacts(turn string) (antigravityFacts, bool) {
-	fields, err := d.readAntigravityObject(antigravityFactsName, 8)
+	fields, err := d.readAntigravityObject(antigravityFactsName, 10)
+	quota := err == nil
+	if err != nil {
+		fields, err = d.readAntigravityObject(antigravityFactsName, 8)
+	}
 	if err != nil || fields == nil {
 		return antigravityFacts{}, false
 	}
 	var f antigravityFacts
-	var code, ended int64
+	var code, ended, resets int64
+	if quota && (!acpFlag(fields, "quotaExceeded", &f.quotaExceeded) || !acpInt(fields, "resetsAtMs", &resets) || resets < 0) {
+		return antigravityFacts{}, false
+	}
 	if !acpString(fields, "turn", &f.turn) || f.turn != turn || !acpString(fields, "model", &f.model) ||
 		(f.model != "" && !config.ValidAntigravityOption(f.model)) ||
 		!acpFlag(fields, "refused", &f.refused) || !acpFlag(fields, "modelBlocked", &f.modelBlocked) ||
@@ -94,6 +110,12 @@ func (d Dir) antigravityFacts(turn string) (antigravityFacts, bool) {
 		return antigravityFacts{}, false
 	}
 	f.errorCode, f.endedAt = int(code), time.UnixMilli(ended)
+	if f.quotaExceeded && (!f.promptError || f.errorCode != acpQuotaExceededCode) || resets > 0 && !f.quotaExceeded {
+		return antigravityFacts{}, false
+	}
+	if resets > 0 {
+		f.quotaResetsAt = time.UnixMilli(resets).UTC()
+	}
 	return f, true
 }
 
@@ -171,6 +193,15 @@ func (a *Antigravity) classifyFailed(ctx context.Context, v antigravityView, fai
 		failed.Evidence = evidence.Clean(evidence.Detail{Source: "antigravity_acp", Code: "model_not_allowed", ExitCode: exit})
 		return failed
 	case !facts.promptError:
+		return failed
+	case facts.quotaExceeded:
+		failed.ErrorClass = decide.ErrRateLimit
+		if at, ok := acpFutureReset(facts.quotaResetsAt, time.Now()); ok {
+			failed.ResetsAt = at
+		} else {
+			failed.ResetUnknown = true
+		}
+		failed.Evidence = evidence.Clean(evidence.Detail{Source: "antigravity_acp", Code: "quota_exceeded", ExitCode: exit})
 		return failed
 	}
 	check, ok := a.usageAfterPromptError(ctx, v.turnDir, facts)

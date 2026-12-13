@@ -21,6 +21,7 @@ import (
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/workdiff"
+	"github.com/looptender/looptender/internal/worklog"
 )
 
 const (
@@ -60,22 +61,25 @@ var studioNativePhrases = map[string]string{
 }
 
 type studioWorkLane struct {
-	ID         string     `json:"id"`
-	Kind       string     `json:"kind"`
-	Name       string     `json:"name"`
-	Harness    string     `json:"harness"`
-	State      string     `json:"state"`
-	Phrase     string     `json:"phrase"`
-	Route      string     `json:"route,omitempty"`
-	Outcome    string     `json:"outcome,omitempty"`
-	ErrorClass string     `json:"errorClass,omitempty"`
-	StartedAt  *time.Time `json:"startedAt,omitempty"`
-	SettledAt  *time.Time `json:"settledAt,omitempty"`
-	LastAt     *time.Time `json:"lastAt,omitempty"`
-	LastBasis  string     `json:"lastBasis,omitempty"`
-	Stale      bool       `json:"stale,omitempty"`
-	Quiet      bool       `json:"quiet,omitempty"`
-	Reason     string     `json:"reason,omitempty"`
+	ID          string             `json:"id"`
+	Kind        string             `json:"kind"`
+	Name        string             `json:"name"`
+	Harness     string             `json:"harness"`
+	State       string             `json:"state"`
+	Phrase      string             `json:"phrase"`
+	Route       string             `json:"route,omitempty"`
+	Outcome     string             `json:"outcome,omitempty"`
+	ErrorClass  string             `json:"errorClass,omitempty"`
+	StartedAt   *time.Time         `json:"startedAt,omitempty"`
+	SettledAt   *time.Time         `json:"settledAt,omitempty"`
+	LastAt      *time.Time         `json:"lastAt,omitempty"`
+	LastBasis   string             `json:"lastBasis,omitempty"`
+	Stale       bool               `json:"stale,omitempty"`
+	Quiet       bool               `json:"quiet,omitempty"`
+	Reason      string             `json:"reason,omitempty"`
+	SessionID   string             `json:"sessionId,omitempty"`
+	SessionHome string             `json:"sessionHome,omitempty"`
+	Resume      *nativelane.Resume `json:"resume,omitempty"`
 }
 
 type studioWorkItem struct {
@@ -116,6 +120,7 @@ type studioLaneDoc struct {
 	Lane          studioWorkLane            `json:"lane"`
 	Brief         studioLaneFile            `json:"brief"`
 	Report        studioLaneFile            `json:"report"`
+	Transcript    studioLaneFile            `json:"transcript"`
 	Checkpoint    *studioLaneCheckpointMeta `json:"checkpoint,omitempty"`
 }
 
@@ -408,7 +413,22 @@ func studioLaneFileOf(stateDir, id, name string, limit int64, digest bool) studi
 	return out
 }
 
-func (w *studioWorkReader) Lane(key, id string) (json.RawMessage, error) {
+func studioLaneDetail(l nativelane.Lane, identifiers bool) studioWorkLane {
+	out := studioNativeLane(l, false)
+	if identifiers {
+		out.SessionID, out.SessionHome = l.SessionID, l.SessionHome
+		if r, ok := nativelane.ResumeOf(l); ok {
+			out.Resume = &r
+		}
+	}
+	return out
+}
+
+func studioLaneTranscriptOf(stateDir, id string) studioLaneFile {
+	return studioLaneFileOf(stateDir, id, worklog.FileName, 0, false)
+}
+
+func (w *studioWorkReader) Lane(key, id string, identifiers bool) (json.RawMessage, error) {
 	stateDir, l, err := w.find(key, id)
 	if err != nil {
 		return nil, err
@@ -417,9 +437,10 @@ func (w *studioWorkReader) Lane(key, id string) (json.RawMessage, error) {
 		SchemaVersion: studioSchemaVersion,
 		ReadAt:        w.now().UTC(),
 		Loop:          key,
-		Lane:          studioNativeLane(l, false),
+		Lane:          studioLaneDetail(l, identifiers),
 		Brief:         studioLaneFileOf(stateDir, l.ID, nativelane.PromptName, nativelane.MaxPrompt, true),
 		Report:        studioLaneFileOf(stateDir, l.ID, nativelane.ReportName, studioReportMax, false),
+		Transcript:    studioLaneTranscriptOf(stateDir, l.ID),
 	})
 }
 
@@ -459,7 +480,7 @@ func (w *studioWorkReader) serve(rest string) (json.RawMessage, bool, error) {
 	parts := strings.Split(tail, "/")
 	switch {
 	case len(parts) == 3 && parts[1] == "lanes":
-		body, err := w.Lane(parts[0], parts[2])
+		body, err := w.Lane(parts[0], parts[2], false)
 		return body, true, err
 	case len(parts) == 4 && parts[1] == "lanes" && parts[3] == "report":
 		body, err := w.Report(parts[0], parts[2])
@@ -475,7 +496,7 @@ func (s *studioAPI) serveWork(w http.ResponseWriter, r *http.Request, h *panelHa
 	if loopKey, laneID, leaf, ok := parseStudioWorkLaneRoute(rest); ok {
 		switch leaf {
 		case "":
-			body, err := s.workLane(r.Context(), loopKey, laneID)
+			body, err := s.workLane(r.Context(), loopKey, laneID, !remoteAuthed && r.URL.Query().Get("identifiers") == "1")
 			if err != nil {
 				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 				w.WriteHeader(http.StatusNotFound)
@@ -551,7 +572,7 @@ func (b studioBackend) WorkLane(_ context.Context, loop, lane string) (json.RawM
 	if b.api == nil || b.api.work == nil {
 		return nil, errStudioNoLane
 	}
-	return b.api.work.Lane(loop, lane)
+	return b.api.work.Lane(loop, lane, true)
 }
 
 func (b studioBackend) WorkReport(_ context.Context, loop, lane string) (json.RawMessage, error) {
