@@ -48,6 +48,7 @@ type GrokACPGate struct {
 	method      string
 	auth        string
 	setupFrames int
+	rateLimited bool
 	out         GrokACPOutcome
 }
 
@@ -115,6 +116,9 @@ func (g *GrokACPGate) Receive(frame []byte) ([][]byte, error) {
 			}
 			if in.phase != "prompting" && in.phase != "cancelling" {
 				return nil, g.setupFrame()
+			}
+			if method == "_x.ai/session_notification" && grokRetryRateLimited(fields["params"], in.out.SessionID) {
+				g.rateLimited = true
 			}
 			return nil, nil
 		}
@@ -237,7 +241,7 @@ func (g *GrokACPGate) receivePromptError(fields map[string]json.RawMessage) erro
 		return g.fail()
 	}
 	var code int
-	if json.Unmarshal(body["code"], &code) != nil || code != grokACPRateLimitedCode || !g.inner.quota {
+	if json.Unmarshal(body["code"], &code) != nil || code != grokACPRateLimitedCode || !g.inner.quota && !g.rateLimited {
 		return g.fail()
 	}
 	g.out.RateLimited = true
@@ -245,6 +249,15 @@ func (g *GrokACPGate) receivePromptError(fields map[string]json.RawMessage) erro
 	g.inner.out.TurnReturned = false
 	g.inner.phase = "done"
 	return nil
+}
+
+func grokRetryRateLimited(raw json.RawMessage, session string) bool {
+	params, err := cursorObject(raw)
+	if err != nil || !acpStringEquals(params, "sessionId", session) {
+		return false
+	}
+	update, err := cursorObject(params["update"])
+	return err == nil && acpStringEquals(update, "sessionUpdate", "retry_state") && acpStringEquals(update, "error_type", "rate_limited")
 }
 
 func ExchangeGrokACP(ctx context.Context, r io.Reader, w io.Writer, saved, cwd, prompt string, want GrokACPSettings, checkpoint func(context.Context, AntigravityACPCheckpoint) error) (GrokACPOutcome, error) {
