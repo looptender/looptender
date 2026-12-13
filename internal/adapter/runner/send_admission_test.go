@@ -8,9 +8,11 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/lock/admission"
 )
 
 const sendFixtureVersion = "2099.02.02-abcde12"
@@ -117,6 +119,30 @@ func TestCursorSendAdmissionRejectsBeforeVersion(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCursorTestAdmissionOutlastsSlowFilesystem(t *testing.T) {
+	if cursorAdmissionBudget != time.Second {
+		t.Fatalf("production admission budget changed: %s", cursorAdmissionBudget)
+	}
+	c, capture, _ := cursorFixture(t, cursorSuccess, "0", false)
+	io := c.coordinationIO()
+	var stall time.Duration
+	io.now = func() time.Time { return time.Now().Add(stall) }
+	acquire := io.acquire
+	io.acquire = func(ctx context.Context, dir string) (*admission.Guard, error) {
+		g, e := acquire(ctx, dir)
+		stall = 2 * cursorAdmissionBudget
+		return g, e
+	}
+	c.coordination = &io
+	if err := c.Send(context.Background(), "fictional slow-disk task", adapter.ModeAuto); err != nil {
+		t.Fatalf("admission slower than the production budget refused a test send: %v", err)
+	}
+	waitFor(t, c.dir, Finished)
+	if got := readCursorCapture(t, capture); got.Prompt != "fictional slow-disk task" {
+		t.Fatalf("wrong delivery: %+v", got)
 	}
 }
 

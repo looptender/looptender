@@ -11,6 +11,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	SetCursorAdmissionBudgetForTest(time.Hour)
 	if os.Getenv(envTurnProbe) != "" {
 		switch os.Getenv("KEEPGOING_TEST_WRAPPER") {
 		case "protocol-2":
