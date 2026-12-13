@@ -287,36 +287,10 @@ func studioWorkRouteDigest(route string, agent config.Agent) string {
 	return studioWorkDigest(b)
 }
 
-func studioWorkParentRepos(cfg *config.Config) []string {
-	if len(cfg.Loop.Progress.Repositories) > 0 {
-		out := make([]string, 0, len(cfg.Loop.Progress.Repositories))
-		for _, r := range cfg.Loop.Progress.Repositories {
-			if filepath.IsAbs(r) {
-				out = append(out, filepath.Clean(r))
-			}
-		}
-		return out
-	}
-	if cfg.Loop.Claude != nil && filepath.IsAbs(cfg.Loop.Claude.Workdir) {
-		return []string{filepath.Clean(cfg.Loop.Claude.Workdir)}
-	}
-	if cfg.Loop.Codex != nil && filepath.IsAbs(cfg.Loop.Codex.Workdir) {
-		return []string{filepath.Clean(cfg.Loop.Codex.Workdir)}
-	}
-	return nil
-}
+func studioWorkParentRepos(cfg *config.Config) []string { return nativelane.LoopRepos(cfg) }
 
 func studioWorkRepoAllowed(cfg *config.Config, repo string) bool {
-	if !filepath.IsAbs(repo) {
-		return false
-	}
-	clean := filepath.Clean(repo)
-	for _, allowed := range studioWorkParentRepos(cfg) {
-		if clean == allowed {
-			return true
-		}
-	}
-	return false
+	return nativelane.RepoAllowed(nativelane.LoopRepos(cfg), repo)
 }
 
 func studioWorkParentHoldReason(cfg *config.Config, now time.Time) (control.File, string) {

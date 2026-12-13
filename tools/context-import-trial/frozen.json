@@ -1,7 +1,8 @@
 {
   "score.py": "82e91c6453d6801184ce231a5a0872182cdae27bd0686bf9e17a04526562d1cd",
+  "replay.py": "eb70c121226b348bc9be2c3f8f158e3bf645d461be568e04021eef38d5315937",
   "paired_check.py": "c671da1600376ed7f4d20ec80679d3339bfb457bc76cffd20933ff21cd0f54bd",
-  "paired_tasks.json": "a8ea9e88771cc3f4bb062f78511903b3ebc79faa864915413e0da40fd171c0c4",
+  "paired_tasks.json": "4a9f144432dad7f190c8d97916fcdd1fed3bb6c53863e70adafdf7819e9ff25d",
   "fixtures/key.json": "253cbac2767ed8d02b5689cccd52b25f27635c065ce65ba5ddc7b0081bca7649",
   "fixtures/short.md": "37ae8b195d066f64ec1e3e5a18b33b95e821066c7918de9995fd86baaa77395d",
   "fixtures/long.md": "8ac1adf70526dfb1651e3b03c4b57f77c89339cec0a5ea6be0ef781b1354afe8",
