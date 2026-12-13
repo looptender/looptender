@@ -159,12 +159,14 @@ loop's BB thread), it starts nothing.
   session's folders from its first turn, so this takes effect from the
   coordinator's next new session. Lanes are never given the request folder.
 - **When the supervisor starts it.** Only at a check that has made its
-  decision and found nothing to hold: the loop enabled, not stopped, paused,
+  decision, sent anything that decision sends, and found nothing to hold: the loop enabled, not stopped, paused,
   held, awaiting a person or past its deadline; inside the loop's window;
   the coordinator's own session idle or working, not in error, not waiting on
   a person and not at a usage limit found in that same check; and the
-  decision is to do nothing, wake or nudge. The machine's load must also
-  admit new work. Otherwise the request waits for a later check. The
+  decision is to do nothing, wake or nudge, and its send did not fail. Just
+  before each start the supervisor reads the loop's control record again, so
+  a stop, pause or hold written during the check, including one the check's
+  own send set, wins. The machine's load must also admit new work. Otherwise the request waits for a later check. The
   supervisor then checks the request again (repository, route, profile, caps,
   spent window), removes it, creates the worktree and starts the lane. A
   request is started at most once: a lane ID already in the record is never
@@ -172,7 +174,10 @@ loop's BB thread), it starts nothing.
   and never retried.
 - **Waiting, expiry and stop.** Requests wait through pauses and holds. A
   request not started within 24 hours is refused as expired and never
-  started. A check that finds the loop stopped refuses every pending
+  started. The 24 hours run from the date in the request or from when the
+  supervisor first saw it, whichever is earlier; the supervisor keeps that
+  first sighting in its own record, which the coordinator cannot write, and
+  refuses a request dated more than a minute in the future. A check that finds the loop stopped refuses every pending
   request.
 - **Refusals.** A request that cannot start (expired, another repository, a
   route no longer configured, a cap, a spent window, a failed
