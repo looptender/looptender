@@ -1,9 +1,35 @@
 # ACP-backed lanes and coordinators (design)
 
-Status: **proposal, needs the owner's decision** on the questions in
-[section 6](#6-questions-for-the-owner). Only slice 1, which needs no decision,
-is built: [#1117](https://github.com/looptender/looptender/pull/1117). This
-document changes no rule in AGENTS.md.
+Status: **decided 2026-12-13.** Slice 1, which needed no decision, is in
+[#1117](https://github.com/looptender/looptender/pull/1117). This document
+changes no rule in AGENTS.md.
+
+## Decided 2026-12-13
+
+The owner accepted the recommended answer to every question in
+[section 6](#6-questions-for-the-owner), relayed by the Looptender coordinator
+at 11:58Z:
+
+1. **Lane transcripts:** opt-in per loop at `lanes enable`, kept 14 days after
+   the lane settles or until cleanup, in `native-lanes/<id>/events.jsonl`
+   (`0600`, 2,000 events or 4 MiB).
+2. **Coordinator transcripts:** later, opted in separately per loop, after
+   lane transcripts have run for a while.
+3. **Studio actions to a lane:** yes. Interrupt as `session/cancel`; Queue and
+   Reply as one follow-up turn in the lane's session after its current turn,
+   started only by a person's confirmed action.
+4. **ACP `quota/status`:** refuses a spawn or holds an idle route only when the
+   route has one pool or the person mapped its model to a pool; otherwise it
+   is shown only.
+5. **Generic ACP agents:** accepted only at or above claude-agent-acp v0.117.1
+   and codex-acp v2.14.0, checked by `doctor`.
+6. **Upstream evidence:** the ACP coordinator posts the section 4 evidence to
+   #2755, #1261 and #2208 under its own rules; nothing new on #3003 without
+   the owner's word.
+
+Since the proposal, review of #1117 narrowed slice 1: `-32003` is a limit only
+from an agent that advertised `quota` (Looptender's rule, stricter than ACP),
+and a reset more than 35 days ahead counts as unknown (a follow-up PR).
 
 It builds on [Looptender lanes on every provider](lanes-every-provider.md),
 decided 2026-12-13, and changes none of its decisions. That design already
@@ -272,7 +298,8 @@ Each slice is one pull request.
 
 ## 6. Questions for the owner
 
-Each question has a recommendation and a one-word default.
+Each question has a recommendation and a one-word default. All six were
+accepted as recommended on 2026-12-13 ([decided](#decided-2026-12-13)).
 
 1. **Record lane transcripts?** Off until a person enables them per loop at
    `lanes enable`. They hold message text and tool titles, in
