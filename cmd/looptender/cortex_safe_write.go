@@ -37,14 +37,16 @@ const (
 )
 
 var (
-	cortexSafeStdin   io.Reader = os.Stdin
-	cortexRelSegment            = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
-	cortexAgentMarker           = []string{"BB_THREAD_ID", control.SupervisedLoopVar, "KEEPGOING_SUPERVISED_LOOP"}
+	cortexJournalRotateBytes           = 4 << 20
+	cortexSafeStdin          io.Reader = os.Stdin
+	cortexRelSegment                   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+	cortexAgentMarker                  = []string{"BB_THREAD_ID", control.SupervisedLoopVar, "KEEPGOING_SUPERVISED_LOOP"}
 )
 
 type cortexWriteOp struct {
 	rel     string
 	max     int64
+	archive string
 	create  bool
 	journal string
 	update  func(op *cortexWriteOp) ([]byte, error)
@@ -56,10 +58,11 @@ type cortexWriteOp struct {
 func cortexWriteOpsValid(ops []*cortexWriteOp) error {
 	seen := map[string]bool{}
 	for _, op := range ops {
-		if op.rel == "" || path.Clean(op.rel) != op.rel || path.IsAbs(op.rel) || strings.HasPrefix(op.rel, "../") || op.rel == ".." || seen[op.rel] {
+		key := strings.ToLower(op.rel)
+		if op.rel == "" || path.Clean(op.rel) != op.rel || path.IsAbs(op.rel) || strings.HasPrefix(op.rel, "../") || op.rel == ".." || seen[key] {
 			return errors.New("file_write_refused")
 		}
-		seen[op.rel] = true
+		seen[key] = true
 	}
 	return nil
 }
@@ -88,7 +91,13 @@ func cortexJournalOp(ops []*cortexWriteOp, by cortexjournal.By, now time.Time, w
 			}
 			add = append(add, e)
 		}
-		out, done, err := cortexjournal.Append(op.before, add...)
+		before := op.before
+		if size := len(before) + 512*len(add); size > cortexJournalRotateBytes {
+			entries, _ := cortexjournal.Parse(before)
+			before = cortexjournal.Compact(entries)
+			op.archive = fmt.Sprintf("writes-%d.jsonl", cortexjournal.LastSeq(entries))
+		}
+		out, done, err := cortexjournal.Append(before, add...)
 		if err != nil {
 			return nil, err
 		}
@@ -124,8 +133,8 @@ func cortexUserRel(rel string) (string, bool) {
 }
 
 type cortexSafeFlags struct {
-	memDir, cfgPath, loop, lane, automation *string
-	asJSON                                  *bool
+	memDir, cfgPath, loop, lane *string
+	automation, asJSON          *bool
 }
 
 func newCortexSafeFlags(name string) (*flag.FlagSet, cortexSafeFlags) {
@@ -136,7 +145,7 @@ func newCortexSafeFlags(name string) (*flag.FlagSet, cortexSafeFlags) {
 		cfgPath:    fl.String("c", "", configFlagHelp("loop configuration path; its memory directory and loop name are used")),
 		loop:       fl.String("loop", "", "loop name recorded in the stamp and journal"),
 		lane:       fl.String("lane", "", "write as this lane"),
-		automation: fl.String("automation", "", "write as this automation (a scheduled run such as a sweep)"),
+		automation: fl.Bool("automation", false, "write as a scheduled run (such as a sweep) of the loop named by -c or --loop"),
 		asJSON:     fl.Bool("json", false, "print the result as JSON"),
 	}
 }
@@ -162,7 +171,8 @@ func (f cortexSafeFlags) resolve(e env, name string, fl *flag.FlagSet) (root, lo
 	if cfg, err := config.Load(*f.cfgPath); err == nil {
 		loop = cfg.Loop.Name
 	}
-	return filepath.Clean(dir), loop, ""
+	root, code = cortexResolveMemoryDir(dir)
+	return root, loop, code
 }
 
 func cortexResolveMemoryDir(raw string) (string, string) {
@@ -189,25 +199,28 @@ func cortexAgentSession() bool {
 }
 
 func (f cortexSafeFlags) by(cfgLoop string) (cortexjournal.By, string) {
-	loop := *f.loop
-	if loop == "" {
-		loop = cfgLoop
+	loop := cfgLoop
+	if *f.loop != "" {
+		if cfgLoop != "" && *f.loop != cfgLoop {
+			return cortexjournal.By{}, "loop_mismatch"
+		}
+		loop = *f.loop
 	}
 	var b cortexjournal.By
 	switch {
-	case *f.automation != "" && *f.lane != "":
+	case *f.automation && *f.lane != "":
 		return b, "invalid_arguments"
-	case *f.automation != "":
-		b = cortexjournal.By{Kind: cortexjournal.ByAutomation, Loop: *f.automation}
+	case *f.automation:
+		b = cortexjournal.By{Kind: cortexjournal.ByAutomation, Loop: loop}
 	case *f.lane != "":
 		b = cortexjournal.By{Kind: cortexjournal.ByLane, Lane: *f.lane, Loop: loop}
 	case cortexAgentSession():
-		if loop == "" {
-			return b, "by_loop_required"
-		}
 		b = cortexjournal.By{Kind: cortexjournal.ByLoop, Loop: loop}
 	default:
 		b = cortexjournal.By{Kind: cortexjournal.ByPerson, Loop: loop}
+	}
+	if b.Kind != cortexjournal.ByPerson && loop == "" {
+		return b, "by_loop_required"
 	}
 	if err := b.Validate(); err != nil {
 		return b, err.Error()
@@ -240,20 +253,35 @@ func cortexReadText(flagText string, visited bool) (string, string) {
 	return text, ""
 }
 
+func cortexEOL(before []byte) string {
+	if bytes.Contains(before, []byte("\r\n")) {
+		return "\r\n"
+	}
+	return "\n"
+}
+
+func cortexWithEOL(text, eol string) string {
+	if eol == "\n" {
+		return text
+	}
+	return strings.ReplaceAll(text, "\n", eol)
+}
+
 func cortexAppendBlock(before []byte, stamp, text string) []byte {
+	eol := cortexEOL(before)
 	out := append([]byte{}, before...)
 	if len(out) > 0 {
-		if out[len(out)-1] != '\n' {
-			out = append(out, '\n')
+		if !bytes.HasSuffix(out, []byte("\n")) {
+			out = append(out, eol...)
 		}
-		if !bytes.HasSuffix(out, []byte("\n\n")) {
-			out = append(out, '\n')
+		if !bytes.HasSuffix(out, []byte("\n"+eol)) && !bytes.HasSuffix(out, []byte(eol+eol)) {
+			out = append(out, eol...)
 		}
 	}
 	if stamp != "" {
-		out = append(append(out, stamp...), '\n')
+		out = append(append(out, stamp...), eol...)
 	}
-	return append(append(out, text...), '\n')
+	return append(append(out, cortexWithEOL(text, eol)...), eol...)
 }
 
 func cortexSafeFail(e env, name string, asJSON bool, code string) int {
@@ -348,7 +376,7 @@ func cortexNoteCommand(e env, args []string, nowFn func() time.Time) int {
 	visited := map[string]bool{}
 	fl.Visit(func(fl *flag.Flag) { visited[fl.Name] = true })
 	rel, ok := cortexUserRel(*file)
-	if fl.NArg() != 0 || !ok || rel == cortexindex.IndexName {
+	if fl.NArg() != 0 || !ok || strings.EqualFold(rel, cortexindex.IndexName) || strings.EqualFold(rel, cortexjournal.Path) {
 		return cortexSafeFail(e, name, *f.asJSON, "invalid_arguments")
 	}
 	root, cfgLoop, code := f.resolve(e, name, fl)
@@ -422,7 +450,7 @@ func cortexCheckIndexLine(line string, index []byte, skipLine int, files []corte
 }
 
 func cortexAppendRow(before []byte, row string) []byte {
-	lines := strings.Split(strings.TrimRight(string(before), "\n"), "\n")
+	lines := strings.Split(strings.TrimRight(string(before), "\r\n"), "\n")
 	if strings.HasPrefix(strings.TrimSpace(lines[len(lines)-1]), "- ") {
 		return cortexAppendLine(before, row)
 	}
@@ -430,11 +458,22 @@ func cortexAppendRow(before []byte, row string) []byte {
 }
 
 func cortexAppendLine(before []byte, line string) []byte {
+	eol := cortexEOL(before)
 	out := append([]byte{}, before...)
 	if len(out) > 0 && out[len(out)-1] != '\n' {
-		out = append(out, '\n')
+		out = append(out, eol...)
 	}
-	return append(append(out, line...), '\n')
+	return append(append(out, line...), eol...)
+}
+
+func cortexNamesANote(s string) bool {
+	return strings.Contains(s, "Memory:") || strings.Contains(s, "[[") || strings.Contains(s, "](")
+}
+
+func cortexEndsWithBlock(before []byte, body string) bool {
+	text := strings.ReplaceAll(string(before), "\r\n", "\n")
+	text = strings.TrimRight(text, " \t\n")
+	return strings.HasSuffix(text, "\n"+body)
 }
 
 type cortexCodeErr string
@@ -511,7 +550,7 @@ func cortexIndexLineCommand(e env, args []string, nowFn func() time.Time) int {
 			lines := strings.Split(string(op.before), "\n")
 			at := -1
 			for i, l := range lines {
-				if strings.TrimSpace(l) == oldText {
+				if strings.TrimSpace(strings.TrimSuffix(l, "\r")) == oldText {
 					if at >= 0 {
 						return nil, cortexCodeErr("old_line_ambiguous")
 					}
@@ -524,7 +563,13 @@ func cortexIndexLineCommand(e env, args []string, nowFn func() time.Time) int {
 			if c := cortexCheckIndexLine(newText, op.before, at+1, files, stat); c != "" {
 				return nil, cortexCodeErr(c)
 			}
-			lines[at] = newText
+			old := lines[at]
+			indent := old[:len(old)-len(strings.TrimLeft(old, " \t"))]
+			cr := ""
+			if strings.HasSuffix(old, "\r") {
+				cr = "\r"
+			}
+			lines[at] = indent + newText + cr
 			return []byte(strings.Join(lines, "\n")), nil
 		}}
 	}
@@ -568,7 +613,7 @@ func cortexDecisionCommand(e env, args []string, nowFn func() time.Time) int {
 	fl.Visit(func(fl *flag.Flag) { visited[fl.Name] = true })
 	recRel, ok := cortexUserRel(*record)
 	desc := strings.TrimSpace(*description)
-	if fl.NArg() != 0 || !ok || recRel == cortexindex.IndexName || (*oneOff == (*noteFlag != "")) || (*oneOff && desc != "") ||
+	if fl.NArg() != 0 || !ok || strings.EqualFold(recRel, cortexindex.IndexName) || (*oneOff == (*noteFlag != "")) || (*oneOff && desc != "") ||
 		len(desc) > cortexMaxDescription || strings.ContainsAny(desc, "\r\n") || !utf8.ValidString(desc) {
 		return cortexSafeFail(e, name, *f.asJSON, "invalid_arguments")
 	}
@@ -578,7 +623,7 @@ func cortexDecisionCommand(e env, args []string, nowFn func() time.Time) int {
 		if !strings.HasSuffix(strings.ToLower(n), ".md") {
 			n += ".md"
 		}
-		if noteRel, ok = cortexUserRel(n); !ok || noteRel == cortexindex.IndexName || noteRel == recRel {
+		if noteRel, ok = cortexUserRel(n); !ok || strings.EqualFold(noteRel, cortexindex.IndexName) || strings.EqualFold(noteRel, recRel) {
 			return cortexSafeFail(e, name, *f.asJSON, "invalid_arguments")
 		}
 	}
@@ -594,9 +639,13 @@ func cortexDecisionCommand(e env, args []string, nowFn func() time.Time) int {
 	if code != "" {
 		return cortexSafeFail(e, name, *f.asJSON, code)
 	}
+	flat := strings.Join(strings.Fields(body), " ")
+	if cortexNamesANote(flat) {
+		return cortexSafeFail(e, name, *f.asJSON, "text_names_a_note")
+	}
 	now := nowFn().UTC()
 	stamp := cortexjournal.Stamp(now, by)
-	row := "- " + stamp + " · " + strings.Join(strings.Fields(body), " ")
+	row := "- " + stamp + " · " + flat
 	var ops []*cortexWriteOp
 	if *oneOff {
 		row += " Memory: one-off"
@@ -614,13 +663,16 @@ func cortexDecisionCommand(e env, args []string, nowFn func() time.Time) int {
 		}
 		noteName := strings.TrimSuffix(path.Base(noteRel), ".md")
 		noteOp := &cortexWriteOp{rel: noteRel, create: true, journal: cortexjournal.OpAppend, update: func(op *cortexWriteOp) ([]byte, error) {
-			if !op.existed {
+			if len(bytes.TrimSpace(op.before)) == 0 {
 				op.journal = cortexjournal.OpCreate
 				if desc == "" {
 					return nil, cortexCodeErr("description_required")
 				}
 				head := "---\nname: " + noteName + "\ndescription: " + desc + "\nmetadata:\n  type: project\n---\n"
 				return cortexAppendBlock([]byte(head), stamp, body), nil
+			}
+			if cortexEndsWithBlock(op.before, body) {
+				return op.before, nil
 			}
 			return cortexAppendBlock(op.before, stamp, body), nil
 		}}
@@ -640,6 +692,12 @@ func cortexDecisionCommand(e env, args []string, nowFn func() time.Time) int {
 		before := op.before
 		if !op.existed {
 			before = []byte("# Decisions\n")
+		}
+		tail := row[len("- "+stamp):]
+		for _, l := range strings.Split(string(before), "\n") {
+			if strings.HasSuffix(strings.TrimRight(l, "\r"), tail) {
+				return nil, cortexCodeErr("decision_exists")
+			}
 		}
 		return cortexAppendRow(before, row), nil
 	}}
@@ -704,13 +762,15 @@ func cortexCheckCommand(e env, args []string) int {
 	} else if !configDefault(e, name, fl, cfgPath) {
 		return exitUsage
 	} else {
-		root, code = cortexDedupeLoopDir(*cfgPath)
+		if root, code = cortexDedupeLoopDir(*cfgPath); code == "" {
+			root, code = cortexResolveMemoryDir(root)
+		}
 	}
 	if code != "" {
 		e.errf("%s: %s", name, code)
 		return exitFailed
 	}
-	out, code := cortexCheckRun(filepath.Clean(root), records)
+	out, code := cortexCheckRun(filepath.Clean(root), records, len(records) > 0)
 	if code != "" {
 		e.errf("%s: %s", name, code)
 		return exitFailed
@@ -718,7 +778,7 @@ func cortexCheckCommand(e env, args []string) int {
 	if !*private {
 		for i, g := range out.Gaps {
 			out.Gaps[i].Target = ""
-			if g.Kind == cortexgaps.NoteNotIndexed {
+			if g.Kind == cortexgaps.NoteNotIndexed || g.Kind == cortexgaps.NoteEmpty {
 				out.Gaps[i].File = ""
 			}
 		}
@@ -738,7 +798,7 @@ func cortexCheckCommand(e env, args []string) int {
 	return exitOK
 }
 
-func cortexCheckRun(root string, records []string) (cortexCheckOutput, string) {
+func cortexCheckRun(root string, records []string, named bool) (cortexCheckOutput, string) {
 	out := cortexCheckOutput{TrustBoundary: "paths and links only; no note text is judged"}
 	index, err := readCortexRecordFile(filepath.Join(root, cortexindex.IndexName), cortexSafeMaxReadBytes)
 	if err != nil {
@@ -762,7 +822,7 @@ func cortexCheckRun(root string, records []string) (cortexCheckOutput, string) {
 	if err != nil {
 		return out, "read_refused"
 	}
-	if len(records) == 0 {
+	if !named {
 		records = cortexgaps.DefaultRecords
 	}
 	for _, r := range records {
@@ -770,7 +830,13 @@ func cortexCheckRun(root string, records []string) (cortexCheckOutput, string) {
 		for _, f := range files {
 			found = found || f.Path == r
 		}
-		if !found && len(records) != len(cortexgaps.DefaultRecords) {
+		if found {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(r))); err == nil {
+			return out, "record_unreadable"
+		}
+		if named {
 			return out, "record_unavailable"
 		}
 	}

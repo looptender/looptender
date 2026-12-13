@@ -221,3 +221,21 @@ func Unattributed(entries []Entry, observe func(file string) Observed) []Drift {
 	}
 	return out
 }
+
+func Compact(entries []Entry) []byte {
+	latest := Latest(entries)
+	keep := make([]Entry, 0, len(latest))
+	for _, e := range latest {
+		keep = append(keep, e)
+	}
+	sort.Slice(keep, func(i, j int) bool { return keep[i].Seq < keep[j].Seq })
+	var out []byte
+	for _, e := range keep {
+		line, err := json.Marshal(e)
+		if err != nil {
+			continue
+		}
+		out = append(append(out, line...), '\n')
+	}
+	return out
+}

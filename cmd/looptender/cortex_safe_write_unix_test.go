@@ -41,8 +41,9 @@ func cortexSafeWriteHelper() {
 	for _, n := range cortexAgentMarker {
 		os.Unsetenv(n)
 	}
-	if os.Getenv(envCortexSafeMode) == "nolock" {
-		cortexSafeLock = false
+	nolock := os.Getenv(envCortexSafeMode) == "nolock"
+	if nolock {
+		cortexSafeLock, cortexSafeRecheck = false, false
 	}
 	switch mode {
 	case "race":
@@ -58,13 +59,17 @@ func cortexSafeWriteHelper() {
 					break
 				}
 				msg := errOut.String()
-				if attempt > 2000 || !(strings.Contains(msg, "file_locked") || strings.Contains(msg, "file_changed")) {
+				if attempt > 2000 || !(strings.Contains(msg, "file_locked") || strings.Contains(msg, "file_changed") || (nolock && strings.Contains(msg, "file_write_refused"))) {
+					fmt.Fprint(os.Stderr, msg)
 					os.Exit(91)
 				}
 				time.Sleep(time.Millisecond)
 			}
 		}
 		os.Exit(0)
+	case "kill-after-read":
+		cortexSafeAfterRead = func() { os.Exit(78) }
+		os.Exit(cortexCommandWithClock(env{ctx: context.Background(), stdout: &bytes.Buffer{}, stderr: &bytes.Buffer{}}, args, cortexSafeClock))
 	case "crash":
 		cortexSafeAfterWrite = func(i int) error {
 			if strconv.Itoa(i) == os.Getenv(envCortexSafeMode) {

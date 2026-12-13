@@ -17,6 +17,7 @@ const (
 	DecisionNoteMissing = "decision_note_missing"
 	NoteNotIndexed      = "note_not_indexed"
 	IndexTargetMissing  = "index_target_missing"
+	NoteEmpty           = "note_empty"
 
 	SourceColumn = "memory_column"
 	SourceLabel  = "memory_label"
@@ -24,7 +25,7 @@ const (
 	SourceWiki   = "wiki_link"
 )
 
-var Kinds = []string{DecisionNoteMissing, NoteNotIndexed, IndexTargetMissing}
+var Kinds = []string{DecisionNoteMissing, NoteNotIndexed, IndexTargetMissing, NoteEmpty}
 
 var DefaultRecords = []string{"coordinator/DECISIONS.md", "coordinator/LEDGER.md", "DECISIONS.md"}
 
@@ -86,9 +87,23 @@ func DecisionRefs(content []byte) []Ref {
 	lines := strings.Split(strings.ReplaceAll(string(content), "\r\n", "\n"), "\n")
 	var out []Ref
 	column, width := -1, 0
+	fence := ""
 	for i, raw := range lines {
 		n := i + 1
 		trimmed := strings.TrimSpace(raw)
+		if f := fenceMarker(trimmed); f != "" && (fence == "" || strings.HasPrefix(trimmed, fence)) {
+			if fence == "" {
+				fence = f
+			} else {
+				fence = ""
+			}
+			continue
+		}
+		if fence != "" {
+			continue
+		}
+		raw = withoutCodeSpans(raw)
+		trimmed = strings.TrimSpace(raw)
 		if strings.HasPrefix(trimmed, "|") {
 			cells := tableCells(trimmed)
 			if separatorRow(cells) {
@@ -171,6 +186,44 @@ func tableCells(row string) []string {
 	return append(cells, strings.TrimSpace(b.String()))
 }
 
+func fenceMarker(line string) string {
+	for _, m := range []string{"```", "~~~"} {
+		if strings.HasPrefix(line, m) && !strings.Contains(line[len(m):], m) {
+			return m
+		}
+	}
+	return ""
+}
+
+func withoutCodeSpans(line string) string {
+	var b strings.Builder
+	for i := 0; i < len(line); {
+		if line[i] != '`' {
+			b.WriteByte(line[i])
+			i++
+			continue
+		}
+		run := 0
+		for i+run < len(line) && line[i+run] == '`' {
+			run++
+		}
+		ticks := strings.Repeat("`", run)
+		end := strings.Index(line[i+run:], ticks)
+		if end < 0 {
+			b.WriteString(line[i:])
+			break
+		}
+		body := line[i+run : i+run+end]
+		if inner := strings.TrimSpace(body); tokenShape.MatchString(inner) {
+			b.WriteString(ticks + body + ticks)
+		} else {
+			b.WriteString(strings.Repeat(" ", run*2+len(body)))
+		}
+		i += run*2 + end
+	}
+	return b.String()
+}
+
 func memoryColumn(cells []string) int {
 	for c, cell := range cells {
 		if strings.EqualFold(strings.Trim(cell, "* "), "memory") {
@@ -232,6 +285,11 @@ func Check(in Input) Report {
 			}
 			seen[key] = true
 			r.Gaps = append(r.Gaps, Gap{Kind: DecisionNoteMissing, File: rec, Line: ref.Line, Target: target.path, Source: ref.Source})
+		}
+	}
+	for _, f := range in.Files {
+		if f.Path != cortexindex.IndexName && len(strings.TrimSpace(string(f.Content))) == 0 {
+			r.Gaps = append(r.Gaps, Gap{Kind: NoteEmpty, File: f.Path, Target: f.Path})
 		}
 	}
 	idx := cortexindex.Check(cortexindex.Input{Index: in.Index, Files: in.Files, Stat: in.Stat})

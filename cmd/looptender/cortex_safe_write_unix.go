@@ -16,18 +16,26 @@ import (
 )
 
 var (
-	cortexSafeLock       = true
-	cortexSafeAfterRead  func()
-	cortexSafeAfterWrite func(i int) error
+	cortexSafeLock         = true
+	cortexSafeRecheck      = true
+	cortexSafeBeforeLock   func(i int)
+	cortexSafeAfterRead    func()
+	cortexSafeBeforeRename func(i int)
+	cortexSafeAfterWrite   func(i int) error
 )
 
+type cortexSafeTxn struct {
+	lockedDirs map[[2]uint64]bool
+}
+
 type cortexSafeHandle struct {
-	op      *cortexWriteOp
-	dir     int
-	name    string
-	file    *os.File
-	perm    uint32
-	created bool
+	op       *cortexWriteOp
+	dir      int
+	name     string
+	file     *os.File
+	perm     uint32
+	creating bool
+	dev, ino uint64
 }
 
 func cortexSafeSupported() bool { return true }
@@ -59,14 +67,67 @@ func cortexOpenDirNoFollow(abs string) (int, error) {
 	return dir, nil
 }
 
-func cortexSafeOpen(root int, op *cortexWriteOp) (*cortexSafeHandle, error) {
+func cortexDirNames(dir int) ([]string, error) {
+	fd, e := unix.Openat(dir, ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if e != nil {
+		return nil, e
+	}
+	f := os.NewFile(uintptr(fd), "cortex-safe-dir")
+	defer f.Close()
+	return f.Readdirnames(-1)
+}
+
+func cortexExactName(dir int, name string) error {
+	names, err := cortexDirNames(dir)
+	if err != nil {
+		return errors.New("file_write_refused")
+	}
+	folded := false
+	for _, n := range names {
+		if n == name {
+			return nil
+		}
+		folded = folded || strings.EqualFold(n, name)
+	}
+	if folded {
+		return errors.New("file_name_case")
+	}
+	return nil
+}
+
+func (t *cortexSafeTxn) lockDir(dir int) error {
+	var st unix.Stat_t
+	if unix.Fstat(dir, &st) != nil {
+		return errors.New("file_write_refused")
+	}
+	key := [2]uint64{uint64(st.Dev), st.Ino}
+	if t.lockedDirs[key] {
+		return nil
+	}
+	if cortexSafeLock {
+		if e := unix.Flock(dir, unix.LOCK_EX|unix.LOCK_NB); e != nil {
+			if errors.Is(e, unix.EWOULDBLOCK) {
+				return errors.New("file_locked")
+			}
+			return errors.New("file_lock_unavailable")
+		}
+	}
+	t.lockedDirs[key] = true
+	return nil
+}
+
+func (t *cortexSafeTxn) open(root int, op *cortexWriteOp) (*cortexSafeHandle, error) {
 	refused := errors.New("file_write_refused")
 	parts := strings.Split(op.rel, "/")
-	dir, e := unix.Dup(root)
+	dir, e := unix.Openat(root, ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if e != nil {
 		return nil, refused
 	}
 	for _, part := range parts[:len(parts)-1] {
+		if err := cortexExactName(dir, part); err != nil {
+			unix.Close(dir)
+			return nil, err
+		}
 		next, e := unix.Openat(dir, part, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 		if errors.Is(e, unix.ENOENT) && op.create {
 			if me := unix.Mkdirat(dir, part, 0700); me != nil && !errors.Is(me, unix.EEXIST) {
@@ -86,21 +147,30 @@ func cortexSafeOpen(root int, op *cortexWriteOp) (*cortexSafeHandle, error) {
 	}
 	name := parts[len(parts)-1]
 	h := &cortexSafeHandle{op: op, dir: dir, name: name}
+	if err := cortexExactName(dir, name); err != nil {
+		h.close()
+		return nil, err
+	}
 	fd, e := unix.Openat(dir, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if errors.Is(e, unix.ENOENT) {
 		if !op.create {
-			unix.Close(dir)
+			h.close()
 			return nil, errors.New("file_missing")
 		}
-		fd, e = unix.Openat(dir, name, unix.O_RDONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
-		if e == nil {
-			h.created = true
-		} else if errors.Is(e, unix.EEXIST) {
-			fd, e = unix.Openat(dir, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+		if err := t.lockDir(dir); err != nil {
+			h.close()
+			return nil, err
 		}
+		var st unix.Stat_t
+		se := unix.Fstatat(dir, name, &st, unix.AT_SYMLINK_NOFOLLOW)
+		if errors.Is(se, unix.ENOENT) {
+			h.creating, h.perm = true, 0600
+			return h, nil
+		}
+		fd, e = unix.Openat(dir, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	}
 	if e != nil {
-		unix.Close(dir)
+		h.close()
 		return nil, refused
 	}
 	h.file = os.NewFile(uintptr(fd), "cortex-safe-target")
@@ -110,9 +180,6 @@ func cortexSafeOpen(root int, op *cortexWriteOp) (*cortexSafeHandle, error) {
 		return nil, refused
 	}
 	h.perm = uint32(info.Mode().Perm())
-	if h.created {
-		h.perm = 0600
-	}
 	return h, nil
 }
 
@@ -123,7 +190,18 @@ func (h *cortexSafeHandle) close() {
 	unix.Close(h.dir)
 }
 
+func (h *cortexSafeHandle) max() int64 {
+	if h.op.max > 0 {
+		return h.op.max
+	}
+	return cortexSafeMaxReadBytes
+}
+
 func (h *cortexSafeHandle) lockAndRead() error {
+	if h.creating {
+		h.op.before, h.op.existed = nil, false
+		return nil
+	}
 	fd := int(h.file.Fd())
 	if cortexSafeLock {
 		if e := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); e != nil {
@@ -140,35 +218,54 @@ func (h *cortexSafeHandle) lockAndRead() error {
 	if e := unix.Fstatat(h.dir, h.name, &named, unix.AT_SYMLINK_NOFOLLOW); e != nil || opened.Dev != named.Dev || opened.Ino != named.Ino {
 		return errors.New("file_changed")
 	}
-	max := h.op.max
-	if max <= 0 {
-		max = cortexSafeMaxReadBytes
-	}
-	data, e := io.ReadAll(io.LimitReader(h.file, max+1))
+	h.dev, h.ino = uint64(opened.Dev), opened.Ino
+	data, e := io.ReadAll(io.LimitReader(io.NewSectionReader(h.file, 0, h.max()+1), h.max()+1))
 	if e != nil {
 		return errors.New("file_read_refused")
 	}
-	if int64(len(data)) > max {
+	if int64(len(data)) > h.max() {
 		return errors.New("file_too_large")
 	}
-	h.op.before, h.op.existed = data, !h.created
+	h.op.before, h.op.existed = data, true
 	return nil
 }
 
-func (h *cortexSafeHandle) discardCreated() {
-	if !h.created {
+func (h *cortexSafeHandle) removeStaleTemps() {
+	names, err := cortexDirNames(h.dir)
+	if err != nil {
 		return
 	}
-	var opened, named unix.Stat_t
-	if unix.Fstat(int(h.file.Fd()), &opened) != nil || unix.Fstatat(h.dir, h.name, &named, unix.AT_SYMLINK_NOFOLLOW) != nil {
-		return
-	}
-	if opened.Dev == named.Dev && opened.Ino == named.Ino && named.Size == 0 {
-		unix.Unlinkat(h.dir, h.name, 0)
+	prefix := "." + h.name + ".write-"
+	for _, n := range names {
+		if strings.HasPrefix(n, prefix) && strings.HasSuffix(n, ".tmp") {
+			unix.Unlinkat(h.dir, n, 0)
+		}
 	}
 }
 
-func (h *cortexSafeHandle) replace(data []byte) error {
+func (h *cortexSafeHandle) unchangedSinceRead() error {
+	if !cortexSafeRecheck {
+		return nil
+	}
+	var named unix.Stat_t
+	e := unix.Fstatat(h.dir, h.name, &named, unix.AT_SYMLINK_NOFOLLOW)
+	if h.creating {
+		if !errors.Is(e, unix.ENOENT) {
+			return errors.New("file_changed")
+		}
+		return nil
+	}
+	if e != nil || uint64(named.Dev) != h.dev || named.Ino != h.ino {
+		return errors.New("file_changed")
+	}
+	now, err := io.ReadAll(io.NewSectionReader(h.file, 0, h.max()+1))
+	if err != nil || !bytes.Equal(now, h.op.before) {
+		return errors.New("file_changed")
+	}
+	return nil
+}
+
+func (h *cortexSafeHandle) write(data []byte) error {
 	refused := errors.New("file_write_refused")
 	var suffix [8]byte
 	if _, e := rand.Read(suffix[:]); e != nil {
@@ -180,12 +277,7 @@ func (h *cortexSafeHandle) replace(data []byte) error {
 		return refused
 	}
 	t := os.NewFile(uintptr(tfd), "cortex-safe-replacement")
-	written := false
-	defer func() {
-		if !written {
-			unix.Unlinkat(h.dir, tmp, 0)
-		}
-	}()
+	defer unix.Unlinkat(h.dir, tmp, 0)
 	n, e := t.Write(data)
 	if e != nil || n != len(data) || unix.Fchmod(tfd, h.perm) != nil || t.Sync() != nil {
 		t.Close()
@@ -194,10 +286,26 @@ func (h *cortexSafeHandle) replace(data []byte) error {
 	if t.Close() != nil {
 		return refused
 	}
-	if unix.Renameat(h.dir, tmp, h.dir, h.name) != nil {
-		return refused
+	if err := h.unchangedSinceRead(); err != nil {
+		return err
 	}
-	written = true
+	if h.creating {
+		if e := unix.Linkat(h.dir, tmp, h.dir, h.name, 0); e != nil {
+			if errors.Is(e, unix.EEXIST) {
+				return errors.New("file_changed")
+			}
+			return refused
+		}
+	} else {
+		if h.op.archive != "" {
+			if e := unix.Linkat(h.dir, h.name, h.dir, h.op.archive, 0); e != nil && !errors.Is(e, unix.EEXIST) {
+				return refused
+			}
+		}
+		if unix.Renameat(h.dir, tmp, h.dir, h.name) != nil {
+			return refused
+		}
+	}
 	if unix.Fsync(h.dir) != nil {
 		return errors.New("file_sync_unconfirmed")
 	}
@@ -213,25 +321,26 @@ func cortexLockedWrite(root string, ops []*cortexWriteOp) error {
 		return err
 	}
 	defer unix.Close(rootFD)
+	txn := &cortexSafeTxn{lockedDirs: map[[2]uint64]bool{}}
 	handles := make([]*cortexSafeHandle, 0, len(ops))
-	committed := false
 	defer func() {
 		for _, h := range handles {
-			if !committed {
-				h.discardCreated()
-			}
 			h.close()
 		}
 	}()
-	for _, op := range ops {
-		h, err := cortexSafeOpen(rootFD, op)
+	for i, op := range ops {
+		h, err := txn.open(rootFD, op)
 		if err != nil {
 			return err
 		}
 		handles = append(handles, h)
+		if cortexSafeBeforeLock != nil {
+			cortexSafeBeforeLock(i)
+		}
 		if err := h.lockAndRead(); err != nil {
 			return err
 		}
+		h.removeStaleTemps()
 	}
 	if cortexSafeAfterRead != nil {
 		cortexSafeAfterRead()
@@ -239,12 +348,14 @@ func cortexLockedWrite(root string, ops []*cortexWriteOp) error {
 	if err := cortexComputeOps(ops); err != nil {
 		return err
 	}
-	committed = true
 	for i, h := range handles {
 		if h.op.existed && bytes.Equal(h.op.before, h.op.after) {
 			continue
 		}
-		if err := h.replace(h.op.after); err != nil {
+		if cortexSafeBeforeRename != nil {
+			cortexSafeBeforeRename(i)
+		}
+		if err := h.write(h.op.after); err != nil {
 			return err
 		}
 		if cortexSafeAfterWrite != nil {
@@ -262,7 +373,8 @@ func readCortexJournalFile(root string) ([]byte, error) {
 		return nil, err
 	}
 	defer unix.Close(dir)
-	h, err := cortexSafeOpen(dir, &cortexWriteOp{rel: cortexjournal.Path, max: cortexJournalMaxBytes})
+	txn := &cortexSafeTxn{lockedDirs: map[[2]uint64]bool{}}
+	h, err := txn.open(dir, &cortexWriteOp{rel: cortexjournal.Path, max: cortexJournalMaxBytes})
 	if err != nil {
 		return nil, err
 	}
