@@ -637,7 +637,7 @@ func (t *tick) run() error {
 	t.incidentAdapter = agent.Adapter
 
 	gate := ctl.Gate()
-	t.repliesDueAtStart = t.settleReplies(target, t.loopEnded(gate))
+	t.repliesDueAtStart = t.settleReplies(target, gate)
 	if gate.Stop {
 		return t.stop(target, agent, gate)
 	}

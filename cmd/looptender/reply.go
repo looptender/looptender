@@ -148,7 +148,7 @@ func readReplyText(r io.Reader) (string, error) {
 	if len(b) > reply.MaxBytes+1 {
 		return "", reply.ErrTooLong
 	}
-	text := strings.TrimSuffix(strings.TrimSuffix(string(b), "\n"), "\r")
+	text := reply.Clean(strings.TrimSuffix(strings.TrimSuffix(string(b), "\n"), "\r"))
 	return text, reply.Validate(text)
 }
 
@@ -171,8 +171,8 @@ func loadReplyFacts(cfg *config.Config) (replyLoopFacts, error) {
 	if ctl.Ownership != nil {
 		f.binding.Generation = ctl.Ownership.Generation
 	}
-	a, err := control.LoadArchive(cfg.Loop.StateDir)
-	f.archived = err != nil || a != nil
+	a, _ := control.LoadArchive(cfg.Loop.StateDir)
+	f.archived = control.Archived(a, ctl)
 	return f, nil
 }
 
@@ -234,6 +234,9 @@ func replySendCmd(e env, cfg *config.Config, resume bool) int {
 		return exitFailed
 	}
 	if _, err := reply.Update(cfg.Loop.StateDir, func(f *reply.File) (bool, error) {
+		if replyStoreArchived(cfg.Loop.StateDir) {
+			return false, errReplyArchived
+		}
 		settled, _ := reply.Settle(*f, reply.Facts{Binding: facts.binding, Now: now})
 		if err := reply.Admit(settled, now); err != nil {
 			return false, err
@@ -263,6 +266,17 @@ func replySendCmd(e env, cfg *config.Config, resume bool) int {
 	}
 	fmt.Fprintln(e.stdout, replyWhen(facts.ctl))
 	return exitOK
+}
+
+var errReplyArchived = errors.New("the loop was archived, or is held with an unreadable archive record, while the reply was being stored, so a reply would never be sent")
+
+func replyStoreArchived(stateDir string) bool {
+	ctl, err := control.Load(stateDir)
+	if err != nil {
+		return true
+	}
+	a, _ := control.LoadArchive(stateDir)
+	return control.Archived(a, ctl)
 }
 
 type resumeGuardKey struct{}
@@ -309,7 +323,12 @@ func replyListCmd(e env, cfg *config.Config, show, asJSON bool) int {
 		return exitFailed
 	}
 	now := replyNow()
-	f, _ = reply.Settle(f, reply.Facts{Binding: facts.binding, Ended: facts.ctl.Completed || facts.archived, Now: now})
+	if facts.archived {
+		if err := closeArchivedReplies(cfg.Loop.StateDir, now); err != nil {
+			e.errf("warning: the archived loop's replies could not be marked not sent and their text removed: %v", err)
+		}
+	}
+	f, _ = reply.Settle(f, reply.Facts{Binding: facts.binding, Ended: facts.ctl.Completed, Archived: facts.archived, Now: now})
 	out := replyList{SchemaVersion: 1, Loop: cfg.Loop.Name, Pending: reply.Counts(f), Replies: []replyListItem{}}
 	for _, r := range f.Replies {
 		item := replyListItem{ID: r.ID, Status: r.Status, Bytes: r.Bytes, Digest: r.Digest, Surface: r.Surface, Target: r.Target, CreatedAt: r.CreatedAt, SettledAt: r.SettledAt}
