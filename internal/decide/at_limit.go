@@ -119,7 +119,7 @@ func limitInput(f LimitFacts) Input {
 		Failover: Failover{
 			Eligible:          slices.Contains(f.FailoverOn, string(ErrRateLimit)),
 			Available:         f.Meets && len(f.Healthy) > 0,
-			ResetIn:           atLimitHypotheticalReset,
+			ResetIn:           max(atLimitHypotheticalReset, f.WaitIfResetWithin+time.Hour),
 			WaitIfResetWithin: f.WaitIfResetWithin,
 		},
 	}

@@ -44,6 +44,7 @@ func TestStudioAtLimitText(t *testing.T) {
 		{"router on, another folder", atLimitFacts{facts: facts("none", "claude-code"), claudeDir: "/example/other"}, pointed, false, "waits for reset · no other route", "", "This loop has no other routes."},
 		{"handoff off", atLimitFacts{facts: func() decide.LimitFacts { f := facts("own", "codex", codex); f.FailoverOn = nil; return f }()}, nil, false, "waits for reset · handoff off", "", "failover_on"},
 		{"none ready", atLimitFacts{facts: func() decide.LimitFacts { f := facts("own", "codex", codex); f.Healthy, f.Meets = nil, false; return f }()}, nil, false, "waits for reset · none ready", "", "passed its last check"},
+		{"new-thread attempt unconfirmed", atLimitFacts{facts: func() decide.LimitFacts { f := facts("own", "codex", codex); f.NewThreadPending = true; return f }()}, nil, false, "holds for you · new BB thread unconfirmed", "", "has not been confirmed"},
 		{"new-thread cap used", atLimitFacts{facts: func() decide.LimitFacts { f := facts("own", "codex", claude); f.NewThreadsUsed = 3; return f }()}, nil, false, "holds for you · new-thread cap used", "", "max_new_threads"},
 		{"held", atLimitFacts{facts: decide.LimitFacts{Control: decide.Control{Enabled: true, Paused: true}}}, nil, false, "held · no move until resumed", "", "still checked"},
 		{"stopped", atLimitFacts{facts: decide.LimitFacts{Control: decide.Control{Enabled: true, Stop: true}}}, nil, false, "stopped", "", "stop was asked"},
@@ -233,6 +234,16 @@ func TestAtLimitReserveAndReadingFollowTheEngine(t *testing.T) {
 	if f := atLimitFactsOf(withAccount, w.reg, &clientControls{Enabled: true}, w.now); f.facts.Reserve != 0.2 {
 		t.Fatalf("stated account reserve = %v", f.facts.Reserve)
 	}
+	raised := w.loop(t, "example-raised", "  routes: standard\n  account: "+stated+"\n  timing:\n    enabled: false\n    reserve: 0.3\n"+w.codexLoop(""))
+	if f := atLimitFactsOf(raised, w.reg, &clientControls{Enabled: true}, w.now); f.facts.Reserve != 0.3 {
+		t.Fatalf("timing reserve must raise the account reserve: %v", f.facts.Reserve)
+	}
+	if err := state.Save(withAccount.Loop.StateDir, state.File{ActiveTarget: "claude-headless"}); err != nil {
+		t.Fatal(err)
+	}
+	if f := atLimitFactsOf(withAccount, w.reg, &clientControls{Enabled: true}, w.now); f.facts.Reserve != 0 {
+		t.Fatalf("a fallback route with no account has no reserve: %v", f.facts.Reserve)
+	}
 	if got := w.line(t, unstated, &clientControls{Enabled: true}); got.Early != "" || got.Text != "next: Claude Code · claude-sonnet-5-5 · other provider" {
 		t.Fatalf("switch_at with no usage reading must not promise an early move: %+v", got)
 	}
@@ -287,5 +298,14 @@ func TestAtLimitFactsUseTheRouteTheLoopIsOn(t *testing.T) {
 	}
 	if got := studioAtLimitOf(f, nil, false); got.Kind != "waits" {
 		t.Fatalf("a loop on its only route has nowhere to go: %+v", got)
+	}
+}
+
+func TestAtLimitFactsRouteSwitchedOffInDefaultOrder(t *testing.T) {
+	w := newAtLimitWorld(t, strings.Replace(headlessClaudeRoute, "    enter: headless\n", "    enter: headless\n    disabled: true\n", 1))
+	w.healthy("claude-headless")
+	cfg := w.loop(t, "example-off", "  routes: standard\n"+w.codexLoop(""))
+	if got := w.line(t, cfg, &clientControls{Enabled: true}); got.Kind != "waits" || got.Why != decide.AtLimitWhyAllOff {
+		t.Fatalf("a switched-off route = %+v", got)
 	}
 }

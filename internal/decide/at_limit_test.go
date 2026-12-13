@@ -41,6 +41,7 @@ func TestNextAtLimit(t *testing.T) {
 		{"every other route shares this route's group", with(base("own"), func(f *LimitFacts) { f.SameGroup = 2 }), AtLimit{Kind: AtLimitWaits, Why: AtLimitWhySameGroup}},
 		{"BB thread: only a headless route, not usable here", with(base("standard"), func(f *LimitFacts) { f.Skipped = 1 }), AtLimit{Kind: AtLimitWaits, Why: AtLimitWhyNotHere}},
 		{"headless loop: that route is next", base("standard", codexB), AtLimit{Kind: AtLimitNext, Route: codexB}},
+		{"a long wait window still names the move", with(base("own", codexB), func(f *LimitFacts) { f.WaitIfResetWithin = 48 * time.Hour }), AtLimit{Kind: AtLimitNext, Route: codexB}},
 		{"handoff off", with(base("own", codexB), func(f *LimitFacts) { f.FailoverOn = []string{"server"} }), AtLimit{Kind: AtLimitWaits, Why: AtLimitWhyHandoffOff}},
 		{"handoff off with no list keeps the list reason", with(base("none"), func(f *LimitFacts) { f.FailoverOn = nil }), AtLimit{Kind: AtLimitWaits, Why: AtLimitWhyNoList}},
 		{"no route passed its check", with(base("own", codexB), func(f *LimitFacts) { f.Healthy, f.Meets = nil, false }), AtLimit{Kind: AtLimitWaits, Why: AtLimitWhyNoneReady}},
@@ -74,7 +75,7 @@ func TestNextAtLimitAgreesWithDecide(t *testing.T) {
 			for _, wait := range []time.Duration{0, 30 * time.Minute, 48 * time.Hour} {
 				f := LimitFacts{Control: Control{Enabled: true}, List: "own", FailoverOn: failover, Routes: []LimitRoute{{ID: "codex-b", Provider: "codex"}}, Healthy: []string{"codex-b"}, Meets: meets, WaitIfResetWithin: wait, NewThreadsMax: 3}
 				in := Input{Control: f.Control, InWindow: true, MaxReprompts: 1, Obs: Observation{State: Error, ErrorClass: ErrRateLimit},
-					Failover: Failover{Eligible: len(failover) > 0, Available: meets, ResetIn: atLimitHypotheticalReset, WaitIfResetWithin: wait}}
+					Failover: Failover{Eligible: len(failover) > 0, Available: meets, ResetIn: max(atLimitHypotheticalReset, wait+time.Minute), WaitIfResetWithin: wait}}
 				if handoff, next := Decide(in).Action == Handoff, NextAtLimit(f).Kind == AtLimitNext; handoff != next {
 					t.Fatalf("failover %v meets %v wait %v: Decide hands off %v, line says next %v", failover, meets, wait, handoff, next)
 				}
