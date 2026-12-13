@@ -10,22 +10,40 @@ const plantedKey = "example-anthropic-key-value-0000"
 
 func TestKeyShaped(t *testing.T) {
 	for name, want := range map[string]bool{
-		"ANTHROPIC_API_KEY":       true,
-		"ANTHROPIC_AUTH_TOKEN":    true,
-		"OPENAI_API_KEY":          true,
-		"CODEX_API_KEY":           true,
-		"XAI_API_KEY":             true,
-		"OPENROUTER_API_KEY":      true,
-		"EXAMPLE_GATEWAY_API_KEY": true,
-		"example_gateway_api_key": true,
-		"ANTHROPIC_BASE_URL":      false,
-		"CLAUDE_CONFIG_DIR":       false,
-		"CLAUDE_CODE_OAUTH_TOKEN": false,
-		"EXAMPLE_API_KEYRING":     false,
-		"PATH":                    false,
+		"ANTHROPIC_API_KEY":        true,
+		"ANTHROPIC_AUTH_TOKEN":     true,
+		"OPENAI_API_KEY":           true,
+		"CODEX_API_KEY":            true,
+		"XAI_API_KEY":              true,
+		"OPENROUTER_API_KEY":       true,
+		"EXAMPLE_GATEWAY_API_KEY":  true,
+		"example_gateway_api_key":  true,
+		"ANTHROPIC_BASE_URL":       false,
+		"CLAUDE_CONFIG_DIR":        false,
+		"CLAUDE_CODE_OAUTH_TOKEN":  true,
+		"AWS_SECRET_ACCESS_KEY":    true,
+		"AWS_SESSION_TOKEN":        true,
+		"AWS_BEARER_TOKEN_BEDROCK": true,
+		"CURSOR_AUTH_TOKEN":        true,
+		"ANTHROPIC_API_KEY ":       true,
+		" ANTHROPIC_API_KEY":       true,
+		"EXAMPLE_ACCESS_TOKEN":     false,
+		"EXAMPLE_API_KEYRING":      false,
+		"PATH":                     false,
 	} {
 		if got := KeyShaped(name); got != want {
 			t.Errorf("KeyShaped(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+func TestCredentialLike(t *testing.T) {
+	for name, want := range map[string]bool{
+		"EXAMPLE_ACCESS_TOKEN": true, "EXAMPLE_SIGNING_KEY": true, "EXAMPLE_CLIENT_SECRET": true, "example_token ": true,
+		"ANTHROPIC_API_KEY": false, "CLAUDE_CODE_OAUTH_TOKEN": false, "CLAUDE_CONFIG_DIR": false, "EXAMPLE_KEYRING": false,
+	} {
+		if CredentialLike(name) != want {
+			t.Errorf("CredentialLike(%q) = %v", name, !want)
 		}
 	}
 }
@@ -55,6 +73,8 @@ func TestReadClaudeSettingsKeepsNamesOnly(t *testing.T) {
 		{"blanked api key is not a key", `{"env":{"ANTHROPIC_API_KEY":"","ANTHROPIC_AUTH_TOKEN":"` + plantedKey + `"}}`, ClaudeSettings{KeyNames: []string{"ANTHROPIC_AUTH_TOKEN"}}, false},
 		{"provider switch counts", `{"env":{"CLAUDE_CODE_USE_BEDROCK":"1"}}`, ClaudeSettings{KeyNames: []string{"CLAUDE_CODE_USE_BEDROCK"}}, false},
 		{"other env ignored", `{"env":{"EXAMPLE_SETTING":"1","ANTHROPIC_MODEL":"example-model"}}`, ClaudeSettings{}, false},
+		{"a subscription token is not a billing key", `{"env":{"CLAUDE_CODE_OAUTH_TOKEN":"` + plantedKey + `"}}`, ClaudeSettings{}, false},
+		{"first-party marker", `{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:43123","_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL":"1"}}`, ClaudeSettings{BaseURL: "http://127.0.0.1:43123", FirstParty: true}, false},
 		{"not an object", `[]`, ClaudeSettings{}, true},
 		{"env not an object", `{"env":"x"}`, ClaudeSettings{}, true},
 		{"base url not a string", `{"env":{"ANTHROPIC_BASE_URL":1}}`, ClaudeSettings{}, true},
@@ -76,7 +96,7 @@ func TestReadClaudeSettingsKeepsNamesOnly(t *testing.T) {
 }
 
 func TestReadClaudeSettingsRefusesLargeFiles(t *testing.T) {
-	raw := `{"x":"` + strings.Repeat("a", MaxSettingsBytes) + `"}`
+	raw := `{"apiKeyHelper":"/private/example/print-key"}` + strings.Repeat(" ", MaxSettingsBytes)
 	if _, err := ReadClaudeSettings(strings.NewReader(raw)); err == nil {
 		t.Fatal("a file over the limit was read")
 	}
@@ -108,7 +128,13 @@ func TestCrossCheck(t *testing.T) {
 		refused  bool
 	}{
 		{"plain login", Subscription, ClaudeSettings{}, "", Subscription, "", false},
-		{"plain login declared metered", Metered, ClaudeSettings{}, "", Subscription, "", true},
+		{"plain login declared metered is stricter and allowed", Metered, ClaudeSettings{}, "", Subscription, "", false},
+		{"plain login declared local", Local, ClaudeSettings{}, "", Subscription, "", true},
+		{"paid proxy on loopback declared metered", Metered, with(helper, "http://127.0.0.1:4000"), "", Local, "127.0.0.1", false},
+		{"trailing dot is not shown", Local, with(ClaudeSettings{}, "http://localhost.:11434"), "", Local, "localhost", false},
+		{"account router front keeps the subscription", Subscription, ClaudeSettings{BaseURL: "http://127.0.0.1:43123", FirstParty: true}, "", Subscription, "127.0.0.1", false},
+		{"first-party loopback with a key is local", Subscription, ClaudeSettings{BaseURL: "http://127.0.0.1:43123", FirstParty: true, Helper: true}, "", Local, "127.0.0.1", true},
+		{"remote key declared subscription", Subscription, with(token, "https://gateway.example.com"), "", Metered, "gateway.example.com", true},
 		{"helper, provider's own API", Metered, helper, "", Metered, "", false},
 		{"helper, provider's own API, declared subscription", Subscription, helper, "", Metered, "", true},
 		{"documented gateway", Metered, with(token, "https://gateway.example.com/api"), "", Metered, "gateway.example.com", false},

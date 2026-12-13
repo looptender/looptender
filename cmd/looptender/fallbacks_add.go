@@ -913,6 +913,9 @@ func planFallbackAdd(cfg *config.Config, o fallbackAddOptions, lookPath func(str
 	if len(parsed.Candidates) != len(p.order) || parsed.Candidates[p.position-1].ID != id {
 		return nil, errors.New("Could not place the candidate in the existing fallbacks file; edit it by hand.")
 	}
+	if r, ok := config.CheckAccountBilling(parsed.Candidates[p.position-1].Agent); ok && r.Refused() {
+		return nil, fmt.Errorf("The fallback's billing does not match its account directory (%s): %s. Only names and the base URL's host were read.", config.BillingMismatch, r.Check.Problem)
+	}
 	p.rules = parsed
 	if p.createFile || p.failoverWrite {
 		var set *[]string

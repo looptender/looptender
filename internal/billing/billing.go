@@ -38,16 +38,41 @@ func Of(s string) Basis {
 
 func (b Basis) API() bool { return b == Metered || b == Local }
 
-var keyNames = []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY", "XAI_API_KEY", "OPENROUTER_API_KEY"}
+var keyNames = []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY", "XAI_API_KEY", "OPENROUTER_API_KEY",
+	"CLAUDE_CODE_OAUTH_TOKEN", "CURSOR_AUTH_TOKEN", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_BEARER_TOKEN_BEDROCK"}
 
 func KeyShaped(name string) bool {
-	upper := strings.ToUpper(name)
+	upper := strings.ToUpper(strings.TrimSpace(name))
 	for _, n := range keyNames {
 		if upper == n {
 			return true
 		}
 	}
 	return strings.HasSuffix(upper, "_API_KEY")
+}
+
+func CredentialLike(name string) bool {
+	upper := strings.ToUpper(strings.TrimSpace(name))
+	if KeyShaped(upper) {
+		return false
+	}
+	for _, suffix := range []string{"_TOKEN", "_KEY", "_SECRET"} {
+		if strings.HasSuffix(upper, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+func CredentialLikeNames(env map[string]string) []string {
+	var out []string
+	for name := range env {
+		if CredentialLike(name) {
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 func KeyShapedNames(env map[string]string) []string {
@@ -65,10 +90,13 @@ const BaseURLName = "ANTHROPIC_BASE_URL"
 
 const HelperName = "apiKeyHelper"
 
+const FirstPartyName = "_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL"
+
 type ClaudeSettings struct {
-	Helper   bool
-	KeyNames []string
-	BaseURL  string
+	Helper     bool
+	KeyNames   []string
+	BaseURL    string
+	FirstParty bool
 }
 
 var ErrSettings = errors.New("settings.json is not a JSON object")
@@ -104,6 +132,8 @@ func ReadClaudeSettings(r io.Reader) (ClaudeSettings, error) {
 			continue
 		}
 		switch {
+		case name == FirstPartyName:
+			s.FirstParty = true
 		case name == BaseURLName:
 			var u string
 			if json.Unmarshal(v, &u) != nil {
@@ -119,9 +149,6 @@ func ReadClaudeSettings(r io.Reader) (ClaudeSettings, error) {
 }
 
 func claudeKeyName(name string) bool {
-	if KeyShaped(name) {
-		return true
-	}
 	for _, v := range billingenv.Claude {
 		if v.Name == name && !v.Routing {
 			return true
@@ -151,11 +178,13 @@ func Derive(s ClaudeSettings) (Derived, error) {
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
 			return Derived{}, ErrBaseURL
 		}
-		host = strings.ToLower(u.Hostname())
+		host = strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 		loopback = Loopback(host)
 	}
 	keyed := s.Helper || len(s.KeyNames) > 0
 	switch {
+	case loopback && s.FirstParty && !keyed:
+		return Derived{Basis: Subscription, Host: host, Reason: "its base URL is a loopback address marked first-party (" + FirstPartyName + "), such as the account router's front, and it sets no key or helper, so the signed-in subscription is used"}, nil
 	case loopback:
 		return Derived{Basis: Local, Host: host, Reason: "its base URL is a loopback address"}, nil
 	case keyed && host != "":
@@ -210,8 +239,10 @@ func CrossCheck(declared Basis, s ClaudeSettings, routeBaseURL string) Check {
 		return c
 	}
 	c.Derived = d
-	if d.Basis != declared {
+	if !Allowed(declared, d.Basis) {
 		c.Problem = "declared billing " + string(declared) + ", but the account directory is " + string(d.Basis) + ": " + d.Reason
 	}
 	return c
 }
+
+func Allowed(declared, derived Basis) bool { return declared == derived || declared == Metered }

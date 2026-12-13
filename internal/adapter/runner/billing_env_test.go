@@ -66,3 +66,12 @@ func TestCodexTurnKeepsItsInheritedEnvironment(t *testing.T) {
 		t.Fatalf("codex settings remove %v", set.Unset)
 	}
 }
+
+func TestTurnChildNeverSeesTheRemovalList(t *testing.T) {
+	t.Setenv(envTurnUnset, "ANTHROPIC_API_KEY")
+	for _, kv := range turnChildEnv() {
+		if strings.HasPrefix(strings.ToUpper(kv), envTurnUnset+"=") {
+			t.Fatal("the removal list reached the agent")
+		}
+	}
+}

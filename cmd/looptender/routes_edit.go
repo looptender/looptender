@@ -453,6 +453,9 @@ func planStandardChange(req routeChangeRequest, path string) (*standardPlan, *ro
 		if err != nil {
 			return nil, refuseRoute("invalid_route", "%v", err)
 		}
+		if r, ok := config.CheckRouteBilling(req.route); ok && r.Refused() {
+			return nil, refuseRoute(config.BillingMismatch, "The route's billing does not match its account directory: %s. Only names and the base URL's host were read.", r.Check.Problem)
+		}
 		place := len(want)
 		if req.at > 0 {
 			place = req.at - 1

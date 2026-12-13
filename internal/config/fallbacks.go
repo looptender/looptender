@@ -192,6 +192,7 @@ func (f *Fallbacks) Validate() error {
 			add("%sswitch_at %v", where, err)
 		}
 		errs = append(errs, c.Agent.validate(where)...)
+		keyShapedEnv(c, where, add)
 		if c.BillingBasis() == billing.Metered {
 			add("%sbilling metered: %s", where, MeteredNotAllowed)
 		}

@@ -322,6 +322,7 @@ func doctor(e env, args []string, run doctorRun) int {
 		workspace, resolvedBB, hostID := doctorAgentWithBB(e.ctx, &r, id, a, *offline, *timeout, run)
 		if r.Archived == nil {
 			doctorBillingEnvironment(&r, id, a, os.LookupEnv, billing)
+			doctorAccountBilling(&r, id, a)
 		}
 		if a.BB != nil {
 			hasBB = true
@@ -369,6 +370,9 @@ func doctor(e env, args []string, run doctorRun) int {
 	}
 	doctorBBConcurrencyLimit(e.ctx, &r, cfg.Loop.StateDir, hasBB, *offline, *timeout, bbResolvedCLI, bbHostID, run)
 	doctorRouteAccounts(&r, cfg, "")
+	if r.Archived == nil {
+		doctorBillingLeftOut(&r, cfg)
+	}
 	if home, err := os.UserHomeDir(); err == nil {
 		doctorAccountDefaultDirectories(&r, doctorAccountsCatalog, home)
 	}

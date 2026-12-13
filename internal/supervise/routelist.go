@@ -47,10 +47,14 @@ func LoadCurrentRoute(stateDir string) (config.Route, bool) {
 	if dec.Decode(&rec) != nil || rec.Version != 1 || rec.Route.ID == "" || rec.Route.ID == state.Primary {
 		return config.Route{}, false
 	}
+	if rec.Route.Billing == "" {
+		rec.Route.Billing = config.DerivedRouteBilling(rec.Route)
+	}
 	return rec.Route, true
 }
 
 func saveCurrentRoute(stateDir string, rt config.Route) error {
+	rt.Billing = ""
 	raw, err := yaml.Marshal(currentRoute{Version: 1, Route: rt})
 	if err != nil || len(raw) > currentRouteLimit {
 		return errors.New("current route record could not be written")

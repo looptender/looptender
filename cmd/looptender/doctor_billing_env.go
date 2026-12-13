@@ -94,3 +94,28 @@ func doctorBillingEnvironment(r *doctorReport, id string, a config.Agent, lookup
 func inheritedFix(name string) string {
 	return "Unset " + name + " where you start supervision (unset " + name + " before looptender start --background). If supervision runs as a service, first remove it from the service manager's environment (launchctl unsetenv " + name + " on macOS; systemctl --user unset-environment " + name + " on Linux, and from ~/.config/environment.d if it is set there, or it returns at the next login). Then restart supervision. Doctor changes nothing."
 }
+
+func doctorAccountBilling(r *doctorReport, id string, a config.Agent) {
+	b, ok := config.CheckAccountBilling(a)
+	if !ok {
+		return
+	}
+	check := "agent." + id + ".billing"
+	switch {
+	case b.Unreadable:
+		r.add(check, "warning", "The account directory's settings.json could not be read, so this route's billing ("+string(b.Declared)+") was not compared with it; the route is used as declared.", "Make settings.json in the account directory readable by you, or remove it.")
+	case b.Refused():
+		r.add(check, "warning", "This route's billing does not match its account directory: "+b.Check.Problem+". Only names and the base URL's host were read.", "Declare the billing the account directory has (docs/api-routes.md), or fix its settings.json.")
+	default:
+		r.add(check, "ok", "Billing "+string(b.Declared)+", matching the account directory ("+string(b.Check.Derived.Basis)+billingHostText(b.Check.Derived.Host)+").", "")
+	}
+}
+
+func doctorBillingLeftOut(r *doctorReport, cfg *config.Config) {
+	for _, s := range billingLeftOut(cfg) {
+		r.add("routes."+s.ID+".billing", "warning", "Route "+s.ID+" is left out of this loop's order: "+strings.TrimPrefix(s.Reason, config.BillingMismatch+": ")+". Only names and the base URL's host were read.", "Declare the billing the account directory has (docs/api-routes.md), or fix its settings.json.")
+	}
+	for _, name := range credentialLikeEnv(cfg) {
+		r.add("config.env."+strings.ToLower(name), "warning", name+" looks like a credential in a Looptender file. Only the name is shown.", "Keep keys in the agent program's own store or a keychain helper (docs/api-routes.md#the-key).")
+	}
+}

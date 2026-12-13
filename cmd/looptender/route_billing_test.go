@@ -57,16 +57,20 @@ func TestValidateComparesBillingWithTheAccountDirectory(t *testing.T) {
 	}{
 		{"subscription login, no settings", "", "", nil, true, ""},
 		{"subscription login, plain settings", "subscription", `{"model":"example-model"}`, nil, true, ""},
-		{"documented gateway", "metered", helper, nil, true, "billing (primary): metered via gateway.example.com"},
-		{"never-seen gateway added by configuration alone", "metered", `{"apiKeyHelper":"/private/example/print-key never-seen","env":{"ANTHROPIC_BASE_URL":"https://never-seen-gateway.example.net/anthropic"}}`, nil, true, "metered via never-seen-gateway.example.net"},
-		{"provider's own API through a helper", "metered", `{"apiKeyHelper":"/private/example/print-key example-anthropic-key"}`, nil, true, "billing (primary): metered, matching"},
-		{"local model server", "local", `{"env":{"ANTHROPIC_BASE_URL":"http://localhost:11434","ANTHROPIC_AUTH_TOKEN":"example-local"}}`, nil, true, "local via localhost"},
-		{"route env names the gateway", "metered", `{"apiKeyHelper":"/private/example/print-key example-gateway"}`, map[string]any{"ANTHROPIC_BASE_URL": "https://gateway.example.com"}, true, "metered via gateway.example.com"},
+		{"router front on loopback marked first-party", "", `{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:47100","_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL":"1"}}`, nil, true, ""},
+		{"documented gateway declared metered waits for an allowance", "metered", helper, nil, false, "metered_not_allowed"},
+		{"never-seen gateway found by configuration alone", "", `{"apiKeyHelper":"/private/example/print-key never-seen","env":{"ANTHROPIC_BASE_URL":"https://never-seen-gateway.example.net/anthropic"}}`, nil, false, "billing via never-seen-gateway.example.net: declared billing subscription, but the account directory is metered"},
+		{"provider's own API through a helper", "", `{"apiKeyHelper":"/private/example/print-key example-anthropic-key"}`, nil, false, "the account directory is metered: it sets apiKeyHelper with no base URL"},
+		{"local model server", "local", `{"env":{"ANTHROPIC_BASE_URL":"http://localhost:11434","ANTHROPIC_AUTH_TOKEN":"example-local"}}`, nil, true, "local via localhost, matching"},
+		{"route env names the gateway", "", `{"apiKeyHelper":"/private/example/print-key example-gateway"}`, map[string]any{"ANTHROPIC_BASE_URL": "https://gateway.example.com"}, false, "billing via gateway.example.com"},
+		{"route env and settings disagree on the base URL", "local", `{"env":{"ANTHROPIC_BASE_URL":"http://localhost:11434"}}`, map[string]any{"ANTHROPIC_BASE_URL": "http://127.0.0.1:8000"}, false, "set it in one place"},
 		{"key in settings but declared subscription", "", `{"env":{"ANTHROPIC_AUTH_TOKEN":"` + plantedAPIKey + `","ANTHROPIC_BASE_URL":"https://gateway.example.com/api"}}`, nil, false, "declared billing subscription, but the account directory is metered"},
-		{"declared metered on a plain login", "metered", `{}`, nil, false, "declared billing metered, but the account directory is subscription"},
+		{"declared metered on a plain login waits for an allowance", "metered", `{}`, nil, false, "metered_not_allowed"},
 		{"declared local but the endpoint is remote", "local", helper, nil, false, "declared billing local, but the account directory is metered"},
-		{"unreadable settings declared metered", "metered", `{`, nil, false, "could not be read"},
+		{"declared local on a plain login", "local", `{}`, nil, false, "declared billing local, but the account directory is subscription"},
+		{"unreadable settings declared local", "local", `{`, nil, false, "could not be read"},
 		{"unreadable settings on a subscription route", "", `{`, nil, true, "warning: route primary: billing"},
+		{"credential-like name in env is named, not refused", "", "", map[string]any{"EXAMPLE_SERVICE_TOKEN": "example"}, true, "warning: loop.claude.env.EXAMPLE_SERVICE_TOKEN looks like a credential"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := billingFixture(t, tc.billing, tc.settings, tc.env)
@@ -87,11 +91,24 @@ func TestValidateComparesBillingWithTheAccountDirectory(t *testing.T) {
 func TestPlantedKeyNeverLeavesTheAccountDirectory(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", plantedAPIKey)
 	t.Setenv("ANTHROPIC_AUTH_TOKEN", plantedAPIKey)
-	settings := `{"apiKeyHelper":"/bin/echo ` + plantedAPIKey + `","env":{"ANTHROPIC_BASE_URL":"https://never-seen-gateway.example.net/anthropic","ANTHROPIC_AUTH_TOKEN":"` + plantedAPIKey + `"}}`
-	f := billingFixture(t, "metered", settings, nil)
+	for _, tc := range []struct {
+		name, billing, settings, want string
+		ok                            bool
+	}{
+		{"gateway left undeclared", "", `{"apiKeyHelper":"/bin/echo ` + plantedAPIKey + `","env":{"ANTHROPIC_BASE_URL":"https://never-seen-gateway.example.net/anthropic","ANTHROPIC_AUTH_TOKEN":"` + plantedAPIKey + `"}}`, "billing via never-seen-gateway.example.net", false},
+		{"local server with a token", "local", `{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:11434","ANTHROPIC_AUTH_TOKEN":"` + plantedAPIKey + `"}}`, "local via 127.0.0.1, matching", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plantedKeyStaysPut(t, tc.billing, tc.settings, tc.want, tc.ok)
+		})
+	}
+}
+
+func plantedKeyStaysPut(t *testing.T, billing, settings, want string, ok bool) {
+	f := billingFixture(t, billing, settings, nil)
 	var outputs strings.Builder
 	code, out, errOut := runValidate(t, f)
-	if code != 0 {
+	if (code == 0) != ok {
 		t.Fatalf("validate %d\n%s\n%s", code, out, errOut)
 	}
 	outputs.WriteString(out + errOut)
@@ -108,7 +125,7 @@ func TestPlantedKeyNeverLeavesTheAccountDirectory(t *testing.T) {
 	if strings.Contains(outputs.String(), plantedAPIKey) {
 		t.Fatal("an output contains the planted key")
 	}
-	if !strings.Contains(outputs.String(), "metered via never-seen-gateway.example.net") {
+	if !strings.Contains(outputs.String(), want) {
 		t.Fatalf("validate did not report the route's basis:\n%s", outputs.String())
 	}
 	account := filepath.Join(f.root, "accounts")

@@ -114,7 +114,7 @@ func Run(ctx context.Context, c config.Candidate, tier Tier, timeout time.Durati
 		limit = spec.MaxOutput
 	}
 	var unset []string
-	if known && spec.Name == "claude" {
+	if (known && spec.Name == "claude") || c.Provider == "claude-code" {
 		unset = runner.ClaudeInheritedBilling()
 	}
 	stdout, code, err := run(ctx, argv, workdir, env, unset, stdin, limit)

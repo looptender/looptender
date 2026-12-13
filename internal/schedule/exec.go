@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/billingenv"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/envvar"
@@ -48,6 +49,9 @@ func (p ProcessExecutor) buildCommand(job Job, promptFile string, base []string)
 		set.Options["effort"] = job.Route.Effort
 	}
 	c := command{argv: spec.Argv(set, "", promptFile), env: envvar.WithoutSupervisorSession(base), spec: spec}
+	if job.Route.Provider == "claude-code" {
+		c.env = billingenv.WithoutBilling(billingenv.Claude, c.env)
+	}
 	if spec.AccountEnv != "" && job.Route.AccountDir != "" {
 		c.env = append(c.env, spec.AccountEnv+"="+job.Route.AccountDir)
 	}

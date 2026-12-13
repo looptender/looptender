@@ -1,29 +1,22 @@
 package main
 
 import (
-	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
+	"strings"
 
-	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/config"
 )
 
 type routeBillingResult struct {
-	ID         string
-	Declared   billing.Basis
-	Derived    billing.Derived
-	Problem    string
-	Unreadable bool
-	Refused    bool
+	ID string
+	config.AccountBilling
 }
 
 func routeBillingChecks(cfg *config.Config) []routeBillingResult {
 	var out []routeBillingResult
 	check := func(id string, a config.Agent) {
-		if r, ok := routeBillingCheck(id, a); ok {
-			out = append(out, r)
+		if r, ok := config.CheckAccountBilling(a); ok {
+			out = append(out, routeBillingResult{ID: id, AccountBilling: r})
 		}
 	}
 	check("primary", cfg.Loop.Agent)
@@ -35,53 +28,50 @@ func routeBillingChecks(cfg *config.Config) []routeBillingResult {
 	return out
 }
 
-func routeBillingCheck(id string, a config.Agent) (routeBillingResult, bool) {
-	if a.Claude == nil {
-		return routeBillingResult{}, false
+func billingLeftOut(cfg *config.Config) []config.RouteSkip {
+	var out []config.RouteSkip
+	for _, s := range cfg.RouteList.Skipped {
+		if strings.HasPrefix(s.Reason, config.BillingMismatch+":") {
+			out = append(out, s)
+		}
 	}
-	dir := a.Claude.Env["CLAUDE_CONFIG_DIR"]
-	if dir == "" {
-		return routeBillingResult{}, false
-	}
-	r := routeBillingResult{ID: id, Declared: a.BillingBasis()}
-	s, err := readAccountSettings(dir)
-	if err != nil {
-		r.Unreadable, r.Refused = true, r.Declared.API()
-		r.Problem = "the account directory's settings.json could not be read, so its billing was not compared"
-		return r, true
-	}
-	c := billing.CrossCheck(r.Declared, s, a.Claude.Env[billing.BaseURLName])
-	r.Derived, r.Problem, r.Refused = c.Derived, c.Problem, c.Refused()
-	return r, true
+	return out
 }
 
-func readAccountSettings(dir string) (billing.ClaudeSettings, error) {
-	f, err := os.Open(filepath.Join(dir, "settings.json"))
-	if errors.Is(err, os.ErrNotExist) {
-		return billing.ClaudeSettings{}, nil
+func credentialLikeEnv(cfg *config.Config) []string {
+	out := config.CredentialLikeEnv(cfg.Loop, "loop.")
+	if fb := cfg.FallbackSet; fb != nil && cfg.RouteList.Source != config.RoutesStandard {
+		for i, c := range fb.Candidates {
+			out = append(out, config.CredentialLikeEnv(c, fmt.Sprintf("candidates[%d].", i))...)
+		}
 	}
-	if err != nil {
-		return billing.ClaudeSettings{}, err
-	}
-	defer f.Close()
-	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
-		return billing.ClaudeSettings{}, errors.New("not a regular file")
-	}
-	return billing.ReadClaudeSettings(f)
+	return out
 }
 
 func validateRouteBilling(e env, cfg *config.Config) bool {
 	ok := true
 	for _, r := range routeBillingChecks(cfg) {
 		switch {
-		case r.Refused:
+		case r.Unreadable && r.Declared.API():
 			ok = false
-			e.errf("error: route %s: billing: %s; only names and the base URL's host were read", r.ID, r.Problem)
+			e.errf("error: route %s: billing: the account directory's settings.json could not be read, so its declared billing %s cannot be confirmed", r.ID, r.Declared)
 		case r.Unreadable:
-			e.errf("warning: route %s: billing: %s; it is treated as declared, %s", r.ID, r.Problem, r.Declared)
+			e.errf("warning: route %s: billing: the account directory's settings.json could not be read, so its billing was not compared; it is used as declared, %s", r.ID, r.Declared)
+		case r.Refused():
+			ok = false
+			e.errf("error: route %s: billing%s: %s; only names and the base URL's host were read", r.ID, billingHostText(r.Check.Derived.Host), r.Check.Problem)
+		case r.Declared.API() && r.Check.Derived.Basis == r.Declared:
+			fmt.Fprintf(e.stdout, "billing (%s): %s%s, matching its account directory\n", r.ID, r.Declared, billingHostText(r.Check.Derived.Host))
 		case r.Declared.API():
-			fmt.Fprintf(e.stdout, "billing (%s): %s%s, matching its account directory\n", r.ID, r.Declared, billingHostText(r.Derived.Host))
+			fmt.Fprintf(e.stdout, "billing (%s): %s as declared; its account directory alone reads as %s%s\n", r.ID, r.Declared, r.Check.Derived.Basis, billingHostText(r.Check.Derived.Host))
 		}
+	}
+	for _, s := range billingLeftOut(cfg) {
+		ok = false
+		e.errf("error: route %s is left out of this loop's order: %s; only names and the base URL's host were read", s.ID, strings.TrimPrefix(s.Reason, config.BillingMismatch+": "))
+	}
+	for _, name := range credentialLikeEnv(cfg) {
+		e.errf("warning: %s looks like a credential; keep keys out of Looptender's files (docs/api-routes.md#the-key). Only the name is shown.", name)
 	}
 	return ok
 }

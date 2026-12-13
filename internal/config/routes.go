@@ -274,6 +274,7 @@ func (r *Routes) Validate() error {
 	if len(r.Routes) > MaxStandardRoutes {
 		add("routes: at most %d routes", MaxStandardRoutes)
 	}
+	keyShapedEnv(r.Routes, "routes.", add)
 	seen := map[string]bool{}
 	for i, rt := range r.Routes {
 		where := fmt.Sprintf("routes[%d].", i)
@@ -479,6 +480,9 @@ func resolveRoute(l Loop, rt Route, red Redundancy, probe ProbePolicy) (Candidat
 	one.applyDefaults()
 	if err := one.Validate(); err != nil {
 		return Candidate{}, "does not fit this loop's configuration"
+	}
+	if why := billingSkip(one.Candidates[0].Agent); why != "" {
+		return Candidate{}, why
 	}
 	return one.Candidates[0], ""
 }

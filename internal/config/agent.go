@@ -432,11 +432,6 @@ func (a Agent) BillingBasis() billing.Basis { return billing.Of(a.Billing) }
 const KeyShapedEnvRefusal = "holds a key, and env is a Looptender file, which never holds a key; keep the key in the agent program's own store or a keychain helper in the route's account directory (docs/api-routes.md)"
 
 func (a Agent) validateBilling(add func(string, ...any)) {
-	for _, env := range []map[string]string{processEnv(a.Process), claudeEnv(a.Claude), codexEnv(a.Codex), cursorEnv(a.Cursor), antigravityEnv(a.Antigravity), customEnv(a.Custom)} {
-		for _, name := range billing.KeyShapedNames(env) {
-			add("env: %s %s", name, KeyShapedEnvRefusal)
-		}
-	}
 	if !billing.Valid(a.Billing) {
 		add("billing must be subscription, metered or local")
 		return
@@ -451,48 +446,6 @@ func (a Agent) validateBilling(add func(string, ...any)) {
 	if strings.TrimSpace(a.Claude.Env["CLAUDE_CONFIG_DIR"]) == "" {
 		add("billing %s needs the route's own account directory (claude.env.CLAUDE_CONFIG_DIR): the default Claude Code login is never an API route", a.Billing)
 	}
-}
-
-func processEnv(p *Process) map[string]string {
-	if p == nil {
-		return nil
-	}
-	return p.Env
-}
-
-func claudeEnv(c *Claude) map[string]string {
-	if c == nil {
-		return nil
-	}
-	return c.Env
-}
-
-func codexEnv(c *Codex) map[string]string {
-	if c == nil {
-		return nil
-	}
-	return c.Env
-}
-
-func cursorEnv(c *Cursor) map[string]string {
-	if c == nil {
-		return nil
-	}
-	return c.Env
-}
-
-func antigravityEnv(c *Antigravity) map[string]string {
-	if c == nil {
-		return nil
-	}
-	return c.Env
-}
-
-func customEnv(c *Custom) map[string]string {
-	if c == nil {
-		return nil
-	}
-	return c.Env
 }
 
 func (a Agent) Model() string {

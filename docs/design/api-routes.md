@@ -2,12 +2,15 @@
 
 Status: decided 2026-12-13; slice 1 in progress, unreleased. Target: v0.6.0
 for the first slice. Built so far: the billing basis on routes, the key
-hygiene and the `validate` comparison ([API routes](../api-routes.md)). Two
-choices made while building it: the inherited key variables are removed from
-every headless Claude Code turn and check, not only a subscription route's,
-because slice 1 takes no key from the environment (question 4); and until the
-allowance exists a metered route is left out of every order
-(`metered_not_allowed`). The owner added on 2026-12-14 that adding a new API
+hygiene and the comparison with the account directory ([API
+routes](../api-routes.md)). Choices made while building it: the inherited key
+variables are removed from every Claude Code session Looptender starts, not
+only a subscription route's, because slice 1 takes no key from the
+environment (question 4); until the allowance exists no metered route is used
+(a metered first route is refused at load, any other is left out with
+`metered_not_allowed`) and none is probed; and a route whose declaration is
+looser than its account directory is left out with `billing_mismatch` where
+routes are resolved, not only reported by `validate`. The owner added on 2026-12-14 that adding a new API
 or gateway must need configuration only: there is no provider list in
 Looptender, and any host is classified by the rules in "The first slice".
 
@@ -303,7 +306,14 @@ What it adds:
    `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_BASE_URL` in its
    `env` block) and the base URL's host: a key or helper with a non-loopback
    host is `metered`, a loopback base URL is `local`, and a declaration that
-   disagrees is refused. It reads names and the base URL, never a key value.
+   is looser than the directory is refused. A declaration may be stricter:
+   `metered` may be declared on a loopback base URL (a paid proxy) or on a
+   directory that reads as `subscription` (a Console login stored where
+   Looptender does not read); a key with a non-loopback host may never be
+   declared `local` or `subscription` (decided under the owner's delegation,
+   2026-12-14). A loopback base URL marked first-party with no key, the
+   account router's front, reads as `subscription`. It reads names and the
+   base URL, never a key value.
 2. The key hygiene above: key-shaped variables refused in Looptender's `env`,
    and removed from the inherited environment of a turn on a `subscription`
    route.
