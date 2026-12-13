@@ -170,7 +170,7 @@ The records are the same in every option: small files, each signed by the device
 | New thing looptender must do | Listen on a network port | Write files in one more folder | Commit and push to a repository | Keep an outbound connection |
 | Needs a rule reworded | No | No | **Yes** | No |
 
-**The rule in question.** AGENTS.md says looptender "never edits, commits to, or merges repositories". A records repository is a new kind of write, and it should not be adopted by stretching the words. It differs from what the rule protects in three ways: the person creates it only for looptender's records; it is never a work repository and never an agent's checkout; and looptender writes only its own record files there (the list of enrolled devices and panels, owner records, offers, claims, grants, withdrawals, revocations and, for a leased loop, renewals and checkpoints), each as a commit pushed to one branch, never forced. Today's transfer already refuses a configuration or state directory inside a checkout; the records repository would be refused in the same way if it were a work repository or contained anything but records. Adopting it needs the rule reworded to say exactly that, which is a decision for the owner.
+**The rule in question.** AGENTS.md said looptender "never edits, commits to, or merges repositories". Since 2026-12-13 it says: "Looptender never changes a project's code: it never edits, commits to or merges the repositories its agents work in. It may write its own files (memory and records) to a repository a person has set aside for that purpose." The analysis below is why that wording was needed. A records repository is a new kind of write, and it should not be adopted by stretching the words. It differs from what the rule protects in three ways: the person creates it only for looptender's records; it is never a work repository and never an agent's checkout; and looptender writes only its own record files there (the list of enrolled devices and panels, owner records, offers, claims, grants, withdrawals, revocations and, for a leased loop, renewals and checkpoints), each as a commit pushed to one branch, never forced. Today's transfer already refuses a configuration or state directory inside a checkout; the records repository would be refused in the same way if it were a work repository or contained anything but records. Adopting it needed the rule reworded to say exactly that; the owner approved the wording above on 2026-12-13.
 
 **The alternative that needs no rule change.** A plain folder that the person syncs themself. looptender only reads and writes files there, as it does in its state directory today. It is enough for the cooperative hop, because the origin decides. Its costs are real: the person must run and trust a sync tool that has its own notion of enrolled machines; concurrent writes produce conflict copies that looptender must tolerate; there is no single ordered history to audit; and it can never decide a takeover, so the lease design could not be added on it.
 
@@ -299,7 +299,7 @@ Also weak, and already noted: rule 8 still has gaps in structured signal coverag
 Decided:
 
 - **The word stays "device".** A device is any machine a person has enrolled, with one or more roles: it runs loops, it is a panel, or it relays. A phone is a device with the panel role only. The devices one person has enrolled to work together are a fleet.
-- **The rule in AGENTS.md stands as written.** looptender "never edits, commits to, or merges repositories". The records repository stays a recommendation, to be decided when the first roadmap item for this work (H1) starts. If it is adopted, the suggested wording is: "It never edits, commits to, or merges a work repository or an agent's checkout. The one repository it may write to is a private records repository a person creates only for keepgoing's own records, and it writes only its own record files there."
+- **The rule in AGENTS.md allows a records repository.** Reworded with the owner's approval on 2026-12-13: "Looptender never changes a project's code: it never edits, commits to or merges the repositories its agents work in. It may write its own files (memory and records) to a repository a person has set aside for that purpose." Whether the records repository is built first, or the folder the person syncs, is decided when the first roadmap item for this work (H1) starts.
 
 First-version defaults, decided by the owner on 2026-11-14 after an independent review, including the hop numbers:
 
@@ -316,7 +316,7 @@ First-version defaults, decided by the owner on 2026-11-14 after an independent 
 
 ## Undecided
 
-- Whether looptender may commit and push to a private records repository, or stays with a folder the person syncs; decided when H1 starts, as above.
+- Whether the first carrier is a private records repository (allowed by the rule since 2026-12-13) or a folder the person syncs; decided when H1 starts, as above.
 - Whether the lease should exist at all, given its remaining gap, and if so its times and margins.
 - Which guarded confirmation a laptop or phone uses on each platform.
 - How a permission posture is described in an offer, for display, across different agent programs.
