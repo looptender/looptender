@@ -22,7 +22,7 @@ The goal is one place that coordinates what runs next, when and where it runs, a
 
 - **BB threads:** the fullest support; watching, limits, handoff, a coordinator's lanes and stop run live, and takeover in a new conversation is tested with stand-ins.
 - **Claude Code CLI:** headless sessions; probes and usage readings run live, the rest is tested with stand-in CLIs. Looptender lanes run here.
-- **Codex CLI:** headless sessions; probes and a usage limit observed live, the rest tested with stand-in CLIs.
+- **Codex CLI:** headless sessions; probes and a usage limit observed live, the rest tested with stand-in CLIs. Looptender lanes for a Codex coordinator, tested with stand-ins only.
 - **Grok Build (formerly Cursor) CLI:** a session watched, resumed and stopped live once on macOS; limits and fallbacks through ACP tested with stand-ins only.
 - **Antigravity CLI:** sessions, resume, stop and permission holds run live on macOS; limits and fallbacks tested with stand-ins only.
 - **sessionpipe:** observes the sessions sessionpipe reports; tested with stand-ins only.

@@ -62,6 +62,7 @@ type Settings struct {
 	Env       map[string]string
 	Options   map[string]string
 	ExtraArgs []string
+	AddDirs   []string
 }
 
 type Reading struct {

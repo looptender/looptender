@@ -339,12 +339,21 @@ func (w *studioWorkReader) find(key, id string) (string, nativelane.Lane, error)
 }
 
 func studioOpenLaneFile(stateDir, id, name string) (*os.File, int64, error) {
+	if name == nativelane.ReportName {
+		f, size, err := studioOpenLaneFileAt(stateDir, path.Join(id, nativelane.OutDirName, name))
+		if !errors.Is(err, fs.ErrNotExist) {
+			return f, size, err
+		}
+	}
+	return studioOpenLaneFileAt(stateDir, path.Join(id, name))
+}
+
+func studioOpenLaneFileAt(stateDir, rel string) (*os.File, int64, error) {
 	root, err := os.OpenRoot(nativelane.Dir(stateDir))
 	if err != nil {
 		return nil, 0, err
 	}
 	defer root.Close()
-	rel := path.Join(id, name)
 	before, err := root.Lstat(rel)
 	if err != nil {
 		return nil, 0, err

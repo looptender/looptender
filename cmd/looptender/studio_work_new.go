@@ -460,7 +460,7 @@ func (c *panelChanges) resolveStudioWorkRoute(cfg *config.Config, requested, rep
 				return "primary", "loop", a, nil
 			}
 		}
-		return "", "", config.Agent{}, errors.New("no supported enabled headless Claude Code route is available in the standard route list or on the parent loop")
+		return "", "", config.Agent{}, errors.New("no supported enabled headless Claude Code or Codex route is available in the standard route list or on the parent loop")
 	}
 	if a, ok := nativelane.RouteResolver(cfg)(req); ok {
 		if _, aerr := nativelane.LaneAgent(a, repo, filepath.Join(cfg.Loop.StateDir, "handoff.json"), "check"); aerr != nil {
@@ -827,6 +827,10 @@ func (c *panelChanges) confirmStudioWorkNew(session, value string, req studioWor
 	defer cancel()
 	deps := lanesNativeDeps
 	deps.Now = c.now
+	var spentUntil time.Time
+	if u, uerr := state.LoadUsageLimit(rv.stateDir); uerr == nil {
+		spentUntil, _ = nativelane.WindowSpent(u, rv.route, c.now())
+	}
 	lane, err := nativelane.Spawn(ctx, nativelane.Request{
 		StateDir:   rv.stateDir,
 		Loop:       rv.loopName,
@@ -837,6 +841,7 @@ func (c *panelChanges) confirmStudioWorkNew(session, value string, req studioWor
 		Base:       rv.base,
 		Branch:     rv.branch,
 		PromptText: rv.brief,
+		SpentUntil: spentUntil,
 	}, deps)
 	sessHash := studioWorkSessionRef(session)
 	if err != nil {

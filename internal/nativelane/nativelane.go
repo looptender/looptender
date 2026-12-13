@@ -15,7 +15,10 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-const Version = 1
+const (
+	Version             = 1
+	VersionWithProvider = 2
+)
 
 const (
 	MaxLanes     = 200
@@ -25,6 +28,7 @@ const (
 	fileName     = "lanes.json"
 	lockName     = "lanes"
 	handoffName  = "handoff.json"
+	OutDirName   = "out"
 	PromptName   = "prompt.md"
 	ReportName   = "report.md"
 	turnDirName  = "turn"
@@ -74,11 +78,28 @@ func (l Lane) Finished() bool {
 }
 
 type File struct {
-	Version   int    `json:"version"`
-	Enabled   bool   `json:"enabled"`
-	MaxActive int    `json:"maxActive"`
-	MaxPerDay int    `json:"maxPerDay"`
-	Lanes     []Lane `json:"lanes"`
+	Version      int    `json:"version"`
+	Enabled      bool   `json:"enabled"`
+	MaxActive    int    `json:"maxActive"`
+	MaxPerDay    int    `json:"maxPerDay"`
+	LaneProvider string `json:"laneProvider,omitempty"`
+	Lanes        []Lane `json:"lanes"`
+}
+
+const LegacyLaneProvider = "claude-code"
+
+func (f File) Provider() string {
+	if f.LaneProvider == "" {
+		return LegacyLaneProvider
+	}
+	return f.LaneProvider
+}
+
+func (f File) recordVersion() int {
+	if f.LaneProvider != "" {
+		return VersionWithProvider
+	}
+	return Version
 }
 
 var ErrRecord = errors.New("native lanes: the lanes record is unreadable or from a newer build")
@@ -89,8 +110,23 @@ func LaneDir(stateDir, id string) string { return filepath.Join(Dir(stateDir), i
 
 func TurnDir(stateDir, id string) string { return filepath.Join(LaneDir(stateDir, id), turnDirName) }
 
+func OutDir(stateDir, id string) string { return filepath.Join(LaneDir(stateDir, id), OutDirName) }
+
 func HandoffPath(stateDir, id string) string {
+	return filepath.Join(OutDir(stateDir, id), handoffName)
+}
+
+func LegacyHandoffPath(stateDir, id string) string {
 	return filepath.Join(LaneDir(stateDir, id), handoffName)
+}
+
+func HandoffFor(stateDir, id string) string {
+	if _, err := os.Lstat(LegacyHandoffPath(stateDir, id)); err == nil {
+		if _, err := os.Lstat(HandoffPath(stateDir, id)); errors.Is(err, fs.ErrNotExist) {
+			return LegacyHandoffPath(stateDir, id)
+		}
+	}
+	return HandoffPath(stateDir, id)
 }
 
 func Load(stateDir string) (f File, exists bool, err error) {
@@ -111,7 +147,7 @@ func Load(stateDir string) (f File, exists bool, err error) {
 	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&f) != nil || f.Version != Version || len(f.Lanes) > MaxLanes {
+	if dec.Decode(&f) != nil || f.Version != f.recordVersion() || len(f.Lanes) > MaxLanes {
 		return File{}, true, ErrRecord
 	}
 	seen := map[string]bool{}
@@ -125,7 +161,7 @@ func Load(stateDir string) (f File, exists bool, err error) {
 }
 
 func save(stateDir string, f File) error {
-	f.Version = Version
+	f.Version = f.recordVersion()
 	if f.Lanes == nil {
 		f.Lanes = []Lane{}
 	}
@@ -171,12 +207,22 @@ func update(stateDir string, fn func(*File) (bool, error)) error {
 	return save(stateDir, f)
 }
 
-func Enable(stateDir string, maxActive, maxPerDay int) error {
+func ValidCaps(maxActive, maxPerDay int) error {
 	if maxActive < 1 || maxActive > 50 || maxPerDay < 1 || maxPerDay > 500 {
 		return errors.New("native lanes: --max-active must be 1-50 and --max-per-day 1-500")
 	}
+	return nil
+}
+
+func Enable(stateDir string, maxActive, maxPerDay int, provider string) error {
+	if err := ValidCaps(maxActive, maxPerDay); err != nil {
+		return err
+	}
+	if !SupportedProvider(provider) {
+		return fmt.Errorf("native lanes: lanes on %q are not supported yet", provider)
+	}
 	return update(stateDir, func(f *File) (bool, error) {
-		f.Enabled, f.MaxActive, f.MaxPerDay = true, maxActive, maxPerDay
+		f.Enabled, f.MaxActive, f.MaxPerDay, f.LaneProvider = true, maxActive, maxPerDay, provider
 		return true, nil
 	})
 }

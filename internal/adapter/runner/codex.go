@@ -174,7 +174,7 @@ func codexSettings(a config.Agent) (Settings, bool) {
 	if c == nil {
 		return Settings{}, false
 	}
-	set := Settings{CLI: c.CLI, Workdir: c.Workdir, Model: c.Model, Env: c.Env, ExtraArgs: c.ExtraArgs, Options: map[string]string{}}
+	set := Settings{CLI: c.CLI, Workdir: c.Workdir, Model: c.Model, Env: c.Env, ExtraArgs: c.ExtraArgs, AddDirs: c.AddDirs, Options: map[string]string{}}
 	if c.Sandbox != "" {
 		set.Options["sandbox"] = c.Sandbox
 	}
@@ -201,6 +201,11 @@ func codexArgv(set Settings, session string) []string {
 			args = append(args, "-c", fmt.Sprintf("sandbox_mode=%q", sandbox))
 		} else {
 			args = append(args, "-s", sandbox)
+		}
+	}
+	if session == "" {
+		for _, dir := range set.AddDirs {
+			args = append(args, "--add-dir", dir)
 		}
 	}
 	args = append(args, set.ExtraArgs...)

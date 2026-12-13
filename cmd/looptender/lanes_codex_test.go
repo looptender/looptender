@@ -1,0 +1,162 @@
+//go:build unix
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/nativelane"
+	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/testexec"
+)
+
+const fakeLaneCodex = `#!/bin/sh
+d=%[1]s
+if [ -n "$LOOPTENDER_LANE_ID" ]; then
+  cat > "$d/$LOOPTENDER_LANE_ID-prompt"
+  pwd > "$d/$LOOPTENDER_LANE_ID-pwd"
+  echo start >> "$d/$LOOPTENDER_LANE_ID-starts"
+  printf '%%s\n' "$@" > "$d/$LOOPTENDER_LANE_ID-argv"
+  echo '{"type":"thread.started","thread_id":"00000000-0000-4000-8000-0000000000c1"}'
+  if [ "$LOOPTENDER_LANE_ID" = "limited" ]; then
+    echo '{"type":"turn.failed","error":{"code":"usage_limit_reached","type":"usage_limit"}}'
+    exit 1
+  fi
+  printf '%%s' '{"assignment":"docs","assignmentRevision":1,"declaredBy":"docs","declaredAt":"2030-01-02T03:04:05Z","outcome":"complete","availability":"available","blocker":"none","evidenceRefs":["example-pr-1"],"remainingRefs":[],"dependencyRefs":[],"nextOwner":"coordinator"}' > "$LOOPTENDER_LANE_HANDOFF"
+  echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
+  exit 0
+fi
+cat >> "$d/parent-prompts"
+echo '{"type":"thread.started","thread_id":"00000000-0000-4000-8000-0000000000c2"}'
+echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
+`
+
+func TestCodexLanesForACodexCoordinator(t *testing.T) {
+	f := newFixture(t)
+	fake := filepath.Join(f.dir, "fake")
+	os.Mkdir(fake, 0o700)
+	codex := filepath.Join(f.dir, "bin", "codex-lanes")
+	testexec.Script(t, codex, fmt.Sprintf(fakeLaneCodex, fake))
+	repo := filepath.Join(f.dir, "repo")
+	gitInit(t, repo)
+	project := filepath.Join(f.dir, "project")
+	os.Mkdir(project, 0o700)
+	cfg := filepath.Join(f.dir, "coordinator.yaml")
+	writeCfg := func(sandbox string) {
+		write(t, cfg, fmt.Sprintf("version: 1\nloop:\n  name: example-coordinator\n  state_dir: coordinator-state\n  prompt: Continue the fictional coordination task.\n  adapter: codex\n  codex: {workdir: %s, cli: %s, model: example-model, sandbox: %s}\n", project, codex, sandbox), 0o600)
+	}
+	writeCfg("read-only")
+	stateDir := filepath.Join(f.dir, "coordinator-state")
+	brief := filepath.Join(f.dir, "brief.md")
+	write(t, brief, "Fictional brief: update the example docs page.\n", 0o600)
+
+	prevPerson, prevAdmit, prevAnswer := lanesEnableByPerson, lanesAdmitted, lanesEnableAnswer
+	t.Cleanup(func() { lanesEnableByPerson, lanesAdmitted, lanesEnableAnswer = prevPerson, prevAdmit, prevAnswer })
+	lanesAdmitted = func() (bool, string) { return true, "admitted" }
+	lanesEnableByPerson = func() bool { return true }
+
+	cli := func(args ...string) (int, string, string) {
+		var out, errb bytes.Buffer
+		code := run(context.Background(), args, &out, &errb)
+		return code, out.String(), errb.String()
+	}
+	enable := []string{"lanes", "enable", "-c", cfg, "--max-active", "2", "--max-per-day", "4"}
+	recorded := func() bool { _, exists, _ := nativelane.Load(stateDir); return exists }
+
+	code, out, errs := cli(enable...)
+	if code != exitFailed || !strings.Contains(out, "codex, the coordinator's own") || !strings.Contains(out, "primary (codex, example-model) refused") || !strings.Contains(errs, "no route") || recorded() {
+		t.Fatalf("enable with a read-only route: %d\n%s\n%s", code, out, errs)
+	}
+	writeCfg("workspace-write")
+	lanesEnableAnswer = strings.NewReader("n\n")
+	code, out, _ = cli(enable...)
+	for _, want := range []string{"Lanes for loop example-coordinator", "Sandbox         workspace-write", "its worktree; its handoff folder", "Caps            2 running, 4 a day", "Enable lanes for example-coordinator? [y/N]", "nothing written"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("review lacks %q:\n%s", want, out)
+		}
+	}
+	if code != exitFailed || recorded() {
+		t.Fatalf("a no was recorded: %d", code)
+	}
+	lanesEnableAnswer = strings.NewReader("y\n")
+	if code, out, errs := cli(enable...); code != exitOK || !strings.Contains(out, "provider codex") {
+		t.Fatalf("enable: %d %s %s", code, out, errs)
+	}
+
+	spawn := func(id string) (int, string, string) {
+		return cli("lanes", "spawn", "-c", cfg, "--id", id, "--route", "primary", "--repo", repo, "--base", "main", "--branch", "lt/"+id, "--prompt-file", brief)
+	}
+	now := time.Now().UTC()
+	state.SaveUsageLimit(stateDir, &state.UsageLimit{Target: "primary", Provider: "codex", ResetsAt: now.Add(time.Hour), ObservedAt: now})
+	if code, _, errs := spawn("docs"); code != exitSkipped || !strings.Contains(errs, "usage limit until") {
+		t.Fatalf("spawn into a spent window: %d %s", code, errs)
+	}
+	state.SaveUsageLimit(stateDir, nil)
+
+	if code, out, errs := spawn("docs"); code != exitOK || !strings.Contains(out, "lane docs running") {
+		t.Fatalf("spawn: %d %s %s", code, out, errs)
+	}
+	if code, out, errs := spawn("limited"); code != exitOK {
+		t.Fatalf("spawn: %d %s %s", code, out, errs)
+	}
+	for _, id := range []string{"docs", "limited"} {
+		waitUntil(t, id+"'s turn to end", func() bool {
+			st, err := runner.Dir(nativelane.TurnDir(stateDir, id)).Status()
+			return err == nil && st.Phase == runner.Finished
+		})
+	}
+	argv, _ := os.ReadFile(filepath.Join(fake, "docs-argv"))
+	wantArgv := strings.Join([]string{"exec", "--json", "-m", "example-model", "-s", "workspace-write", "--add-dir", nativelane.OutDir(stateDir, "docs"), "-"}, "\n") + "\n"
+	if string(argv) != wantArgv {
+		t.Fatalf("lane argv:\n%s\nwant:\n%s", argv, wantArgv)
+	}
+	if b, _ := os.ReadFile(filepath.Join(fake, "docs-pwd")); filepath.Base(strings.TrimSpace(string(b))) != "worktree" {
+		t.Fatalf("lane ran in %q", b)
+	}
+	if _, err := os.Stat(nativelane.HandoffPath(stateDir, "docs")); err != nil {
+		t.Fatalf("handoff not in its folder: %v", err)
+	}
+
+	if code, out, errs := cli("enable", "-c", cfg); code != exitOK {
+		t.Fatalf("enable loop: %d %s %s", code, out, errs)
+	}
+	if code, out, errs := cli("tick", "-c", cfg); code != exitOK {
+		t.Fatalf("tick: %d %s %s", code, out, errs)
+	}
+	waitUntil(t, "the coordinator's wake", func() bool {
+		b, _ := os.ReadFile(filepath.Join(fake, "parent-prompts"))
+		return len(b) > 0
+	})
+	b, _ := os.ReadFile(filepath.Join(fake, "parent-prompts"))
+	for _, want := range []string{"Looptender lane docs: settled, outcome complete", "Looptender lane limited: turn ended in error (rate_limit)"} {
+		if !strings.Contains(string(b), want) {
+			t.Fatalf("wake lacks %q:\n%s", want, b)
+		}
+	}
+	code, out, _ = cli("lanes", "show", "-c", cfg, "--json", "limited")
+	var shown struct {
+		Lane struct{ State, ErrorClass string }
+	}
+	if code != exitOK || json.Unmarshal([]byte(out), &shown) != nil || shown.Lane.State != "error" || shown.Lane.ErrorClass != "rate_limit" {
+		t.Fatalf("show: %d %s", code, out)
+	}
+	cli("tick", "-c", cfg)
+	if b, _ := os.ReadFile(filepath.Join(fake, "limited-starts")); string(b) != "start\n" {
+		t.Fatalf("a lane at a limit was started again: %q", b)
+	}
+	f2, _, _ := nativelane.Load(stateDir)
+	for _, l := range f2.Lanes {
+		if l.Route != "primary" {
+			t.Fatalf("lane %s moved to route %s", l.ID, l.Route)
+		}
+	}
+}

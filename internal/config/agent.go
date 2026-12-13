@@ -147,6 +147,7 @@ type Codex struct {
 	SkipGitRepoCheck bool              `yaml:"skip_git_repo_check,omitempty"`
 	ExtraArgs        []string          `yaml:"extra_args,omitempty"`
 	Env              map[string]string `yaml:"env,omitempty"`
+	AddDirs          []string          `yaml:"-"`
 }
 
 type Cursor struct {

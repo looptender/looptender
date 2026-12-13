@@ -86,11 +86,11 @@ func TestNativeLaneEndToEnd(t *testing.T) {
 		t.Fatalf("spawn before enable: %d %s", code, errs)
 	}
 	lanesEnableByPerson = func() bool { return false }
-	if code, _, errs := cli("lanes", "enable", "-c", cfg, "--max-active", "1", "--max-per-day", "4"); code != exitFailed || !strings.Contains(errs, "person's action") {
+	if code, _, errs := cli("lanes", "enable", "-c", cfg, "--max-active", "1", "--max-per-day", "4", "--yes"); code != exitFailed || !strings.Contains(errs, "person's action") {
 		t.Fatalf("enable by an agent: %d %s", code, errs)
 	}
 	lanesEnableByPerson = func() bool { return true }
-	if code, out, errs := cli("lanes", "enable", "-c", cfg, "--max-active", "1", "--max-per-day", "4"); code != exitOK {
+	if code, out, errs := cli("lanes", "enable", "-c", cfg, "--max-active", "1", "--max-per-day", "4", "--yes"); code != exitOK {
 		t.Fatalf("enable: %d %s %s", code, out, errs)
 	}
 	t.Setenv("LOOPTENDER_SUPERVISED_LOOP", filepath.Join(f.dir, "another-state"))

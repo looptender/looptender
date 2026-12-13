@@ -70,7 +70,7 @@ func newStudioWorkTestEnv(t *testing.T, parentModel, parentEffort string, maxAct
 		t.Fatal(err)
 	}
 	if maxActive > 0 && maxPerDay > 0 {
-		if err := nativelane.Enable(stateDir, maxActive, maxPerDay); err != nil {
+		if err := nativelane.Enable(stateDir, maxActive, maxPerDay, "claude-code"); err != nil {
 			t.Fatal(err)
 		}
 	}

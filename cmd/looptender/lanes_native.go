@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/nativelane"
+	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/supervise"
 )
 
@@ -76,6 +78,8 @@ func lanesNativeParse(e env, name string, fs *flag.FlagSet, path *string, args [
 	return cfg, -1
 }
 
+var lanesEnableAnswer io.Reader = os.Stdin
+
 func lanesEnableCommand(e env, args []string, enable bool) int {
 	name := "disable"
 	if enable {
@@ -84,6 +88,8 @@ func lanesEnableCommand(e env, args []string, enable bool) int {
 	fs, path := lanesNativeFlags(name)
 	maxActive := fs.Int("max-active", 0, "lanes that may run at once (1-50)")
 	maxPerDay := fs.Int("max-per-day", 0, "lanes that may be spawned in any 24 hours (1-500)")
+	provider := fs.String("provider", "", "lane provider other than the coordinator's own: claude-code or codex")
+	yes := fs.Bool("yes", false, "skip the y/N question, for a script the person runs")
 	cfg, code := lanesNativeParse(e, name, fs, path, args)
 	if code >= 0 {
 		return code
@@ -104,12 +110,115 @@ func lanesEnableCommand(e env, args []string, enable bool) int {
 		e.errf("lanes enable refused, nothing written: enabling lanes is a person's action; run it from an ordinary terminal outside BB, with no supervised-loop marker")
 		return exitFailed
 	}
-	if err := nativelane.Enable(cfg.Loop.StateDir, *maxActive, *maxPerDay); err != nil {
+	if err := nativelane.ValidCaps(*maxActive, *maxPerDay); err != nil {
 		e.errf("lanes enable: %v", err)
 		return exitUsage
 	}
-	fmt.Fprintf(e.stdout, "lanes enabled for %s: max-active %d, max-per-day %d\n", cfg.Loop.Name, *maxActive, *maxPerDay)
+	laneProvider, chosen := cfg.Loop.Agent.Provider, false
+	if *provider != "" {
+		laneProvider, chosen = *provider, *provider != cfg.Loop.Agent.Provider
+	}
+	if laneProvider == "" {
+		e.errf("lanes enable: the primary route names no provider; name the lane provider with --provider claude-code or --provider codex")
+		return exitUsage
+	}
+	if !nativelane.SupportedProvider(laneProvider) {
+		e.errf("lanes enable: lanes on %q are not supported yet; this build runs Claude Code and Codex lanes only", laneProvider)
+		return exitUsage
+	}
+	routes := lanesReviewRoutes(cfg, laneProvider)
+	usable := 0
+	for _, r := range routes {
+		if r.err == nil {
+			usable++
+		}
+	}
+	lanesWriteReview(e.stdout, cfg, laneProvider, chosen, routes, *maxActive, *maxPerDay)
+	if usable == 0 {
+		e.errf("lanes enable refused, nothing written: no route of this loop can run %s lanes", laneProvider)
+		return exitFailed
+	}
+	if !*yes {
+		fmt.Fprintf(e.stdout, "Enable lanes for %s? [y/N] ", cfg.Loop.Name)
+		line, _ := bufio.NewReader(io.LimitReader(lanesEnableAnswer, 64)).ReadString('\n')
+		if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
+			fmt.Fprintln(e.stdout, "\nnothing written")
+			return exitFailed
+		}
+	}
+	if err := nativelane.Enable(cfg.Loop.StateDir, *maxActive, *maxPerDay, laneProvider); err != nil {
+		e.errf("lanes enable: %v", err)
+		return exitUsage
+	}
+	fmt.Fprintf(e.stdout, "lanes enabled for %s: provider %s, max-active %d, max-per-day %d\n", cfg.Loop.Name, laneProvider, *maxActive, *maxPerDay)
 	return exitOK
+}
+
+type lanesReviewRoute struct {
+	id    string
+	agent config.Agent
+	err   error
+}
+
+func lanesReviewRoutes(cfg *config.Config, provider string) []lanesReviewRoute {
+	resolve := nativelane.RouteResolver(cfg)
+	ids := []string{"primary"}
+	if cfg.FallbackSet != nil {
+		for _, c := range cfg.FallbackSet.Candidates {
+			if !c.Disabled {
+				ids = append(ids, c.ID)
+			}
+		}
+	}
+	var out []lanesReviewRoute
+	for _, id := range ids {
+		a, ok := resolve(id)
+		if !ok || nativelane.RouteProvider(a) != provider {
+			continue
+		}
+		out = append(out, lanesReviewRoute{id: id, agent: a, err: nativelane.CheckRoute(a, provider)})
+	}
+	return out
+}
+
+func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen bool, routes []lanesReviewRoute, maxActive, maxPerDay int) {
+	whose := "the coordinator's own"
+	if chosen {
+		whose = "chosen by you"
+	}
+	fmt.Fprintf(w, "Lanes for loop %s\n", cfg.Loop.Name)
+	fmt.Fprintf(w, "  Lane provider   %s, %s\n", provider, whose)
+	if len(routes) == 0 {
+		fmt.Fprintf(w, "  Routes          none on %s\n", provider)
+	}
+	for i, r := range routes {
+		label := "  Routes          "
+		if i > 0 {
+			label = "                  "
+		}
+		model := ""
+		switch {
+		case r.agent.Codex != nil && r.agent.Codex.Model != "":
+			model = ", " + r.agent.Codex.Model
+		case r.agent.Claude != nil && r.agent.Claude.Model != "":
+			model = ", " + r.agent.Claude.Model
+		}
+		line := fmt.Sprintf("%s (%s%s)", r.id, r.agent.Adapter, model)
+		if r.err != nil {
+			line += " refused: " + strings.TrimPrefix(r.err.Error(), "native lanes: ")
+		}
+		fmt.Fprintf(w, "%s%s\n", label, line)
+	}
+	if provider == "codex" {
+		fmt.Fprintf(w, "  Sandbox         %s, network as each route's Codex configuration sets it\n", nativelane.CodexLaneSandbox)
+		fmt.Fprintln(w, "  A lane writes   its worktree; its handoff folder")
+	} else {
+		fmt.Fprintln(w, "  Permissions     each route's own Claude Code settings")
+		fmt.Fprintln(w, "  A lane writes   what those settings allow; its handoff goes in its handoff folder")
+	}
+	fmt.Fprintln(w, "  Started by      lanes spawn, when the coordinator or you run it")
+	fmt.Fprintf(w, "  Caps            %d running, %d a day\n", maxActive, maxPerDay)
+	fmt.Fprintln(w, "  Never           another provider, sandbox bypass, approval flags; a lane at a limit is held")
 }
 
 func lanesSpawnCaller(cfg *config.Config) error {
@@ -154,12 +263,16 @@ func lanesSpawnCommand(e env, args []string) int {
 		e.errf("lanes spawn deferred, nothing started: %s; wait before starting new work", strings.TrimPrefix(reason, "deferred: "))
 		return exitSkipped
 	}
+	var spentUntil time.Time
+	if u, err := state.LoadUsageLimit(cfg.Loop.StateDir); err == nil {
+		spentUntil, _ = nativelane.WindowSpent(u, *route, lanesNativeDeps.Now())
+	}
 	lane, err := nativelane.Spawn(context.Background(), nativelane.Request{
 		StateDir: cfg.Loop.StateDir, Loop: cfg.Loop.Name, ID: *id, Route: *route, Agent: agent,
-		Repo: *repo, Base: *base, Branch: *branch, PromptFile: *promptFile,
+		Repo: *repo, Base: *base, Branch: *branch, PromptFile: *promptFile, SpentUntil: spentUntil,
 	}, lanesNativeDeps)
 	switch {
-	case errors.Is(err, nativelane.ErrCap):
+	case errors.Is(err, nativelane.ErrCap), errors.Is(err, nativelane.ErrWindowSpent):
 		e.errf("lanes spawn deferred, nothing started: %v", err)
 		return exitSkipped
 	case err != nil:
@@ -208,10 +321,10 @@ func lanesListCommand(e env, args []string, show bool) int {
 	}
 	if *asJSON {
 		out := map[string]any{"version": nativelane.Version, "loop": cfg.Loop.Name, "enabled": f.Enabled,
-			"maxActive": f.MaxActive, "maxPerDay": f.MaxPerDay, "lanes": views}
+			"maxActive": f.MaxActive, "maxPerDay": f.MaxPerDay, "laneProvider": f.Provider(), "lanes": views}
 		if show {
 			out = map[string]any{"version": nativelane.Version, "loop": cfg.Loop.Name, "lane": views[0],
-				"handoff": nativelane.HandoffPath(cfg.Loop.StateDir, views[0].ID)}
+				"handoff": nativelane.HandoffFor(cfg.Loop.StateDir, views[0].ID)}
 		}
 		if json.NewEncoder(e.stdout).Encode(out) != nil {
 			return exitFailed
@@ -233,7 +346,7 @@ func lanesListCommand(e env, args []string, show bool) int {
 		}
 		fmt.Fprintf(e.stdout, "%s\t%s\troute %s\tbranch %s\tspawned %s\n", v.ID, state, v.Route, v.Branch, v.SpawnedAt.UTC().Format(time.RFC3339))
 		if show {
-			fmt.Fprintf(e.stdout, "worktree: %s\nhandoff: %s\nannounced: %v\n", v.Worktree, nativelane.HandoffPath(cfg.Loop.StateDir, v.ID), v.Announced)
+			fmt.Fprintf(e.stdout, "worktree: %s\nhandoff: %s\nannounced: %v\n", v.Worktree, nativelane.HandoffFor(cfg.Loop.StateDir, v.ID), v.Announced)
 		}
 	}
 	return exitOK

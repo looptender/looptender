@@ -17,6 +17,8 @@ import (
 
 var ErrCap = errors.New("native lanes: at a cap")
 
+var ErrWindowSpent = errors.New("native lanes: the route's usage window is spent")
+
 var ErrDisabled = errors.New("native lanes: not enabled for this loop; a person runs `looptender lanes enable`")
 
 type Request struct {
@@ -30,6 +32,7 @@ type Request struct {
 	Branch     string
 	PromptFile string
 	PromptText string
+	SpentUntil time.Time
 }
 
 type Deps struct {
@@ -44,23 +47,6 @@ func StartHeadless(ctx context.Context, agent config.Agent, turnDir, prompt stri
 		return errors.New("native lanes: the route has no headless runner")
 	}
 	return h.Send(ctx, prompt, adapter.ModeAuto)
-}
-
-func LaneAgent(a config.Agent, worktree, handoff, id string) (config.Agent, error) {
-	if a.Adapter != "claude" || a.Claude == nil {
-		return config.Agent{}, fmt.Errorf("native lanes: route adapter %q is not supported yet; this build runs headless Claude Code lanes only", a.Adapter)
-	}
-	c := *a.Claude
-	c.Workdir = worktree
-	env := make(map[string]string, len(c.Env)+2)
-	for k, v := range c.Env {
-		env[k] = v
-	}
-	env[EnvHandoff], env[EnvLaneID] = handoff, id
-	c.Env = env
-	c.ExtraArgs = append([]string(nil), c.ExtraArgs...)
-	a.Claude = &c
-	return a, nil
 }
 
 func readPrompt(path string) (string, error) {
@@ -139,10 +125,18 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 	if err != nil {
 		return Lane{}, err
 	}
+	if r.SpentUntil.After(d.Now()) {
+		return Lane{}, fmt.Errorf("%w: route %s is at a usage limit until %s", ErrWindowSpent, r.Route, r.SpentUntil.UTC().Format(time.RFC3339))
+	}
 	now := d.Now().UTC()
 	lane := Lane{ID: r.ID, Loop: r.Loop, Route: r.Route, Adapter: r.Agent.Adapter, Backend: BackendHeadless,
 		Repo: r.Repo, Base: r.Base, Branch: r.Branch, Worktree: worktree, SpawnedAt: now, State: Unknown}
 	err = update(r.StateDir, func(f *File) (bool, error) {
+		if f.Enabled {
+			if err := CheckRoute(r.Agent, f.Provider()); err != nil {
+				return false, err
+			}
+		}
 		switch {
 		case !f.Enabled:
 			return false, ErrDisabled
@@ -159,11 +153,16 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 		if err := os.Mkdir(laneDir, 0o700); err != nil {
 			return false, fmt.Errorf("native lanes: lane directory: %w", err)
 		}
+		if err := os.Mkdir(OutDir(r.StateDir, r.ID), 0o700); err != nil {
+			_ = os.Remove(laneDir)
+			return false, fmt.Errorf("native lanes: handoff folder: %w", err)
+		}
 		if err := os.WriteFile(filepath.Join(laneDir, PromptName), []byte(prompt), 0o600); err != nil {
 			return false, err
 		}
 		if err := d.Git(ctx, r.Repo, "worktree", "add", "-b", r.Branch, "--", worktree, r.Base); err != nil {
 			_ = os.Remove(filepath.Join(laneDir, PromptName))
+			_ = os.Remove(OutDir(r.StateDir, r.ID))
 			_ = os.Remove(laneDir)
 			return false, fmt.Errorf("native lanes: git worktree add: %w", err)
 		}

@@ -2,8 +2,10 @@ package nativelane
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"time"
 
@@ -69,14 +71,8 @@ func readTurn(ctx context.Context, stateDir string, l Lane, resolve Resolver) Tu
 	if st.Phase == runner.Running {
 		return Turn{Read: true, Running: true}
 	}
-	route, ok := resolve(l.Route)
-	if !ok {
-		route = config.Agent{Adapter: l.Adapter, Claude: &config.Claude{}}
-	}
-	agent, err := LaneAgent(route, l.Worktree, HandoffPath(stateDir, l.ID), l.ID)
-	if err != nil {
-		return Turn{}
-	}
+	route, found := resolve(l.Route)
+	agent := observeAgent(route, found, l, HandoffPath(stateDir, l.ID))
 	h, ok := runner.New(agent, TurnDir(stateDir, l.ID))
 	if !ok {
 		return Turn{}
@@ -98,25 +94,35 @@ func readTurn(ctx context.Context, stateDir string, l Lane, resolve Resolver) Tu
 }
 
 func readHandoff(stateDir, id string) Handoff {
-	p := HandoffPath(stateDir, id)
+	if h, found := readHandoffAt(HandoffPath(stateDir, id), id); found {
+		return h
+	}
+	h, _ := readHandoffAt(LegacyHandoffPath(stateDir, id), id)
+	return h
+}
+
+func readHandoffAt(p, id string) (Handoff, bool) {
 	fi, err := os.Lstat(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Handoff{}, false
+	}
 	if err != nil || !fi.Mode().IsRegular() {
-		return Handoff{}
+		return Handoff{}, true
 	}
 	f, err := os.Open(p)
 	if err != nil {
-		return Handoff{}
+		return Handoff{}, true
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, control.AssignmentInputLimit+1))
 	if err != nil {
-		return Handoff{}
+		return Handoff{}, true
 	}
 	h, err := control.ParseLaneHandoff(b, id)
 	if err != nil {
-		return Handoff{}
+		return Handoff{}, true
 	}
-	return Handoff{Valid: true, Outcome: h.Outcome}
+	return Handoff{Valid: true, Outcome: h.Outcome}, true
 }
 
 type Summary struct {
