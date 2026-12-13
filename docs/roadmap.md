@@ -1260,6 +1260,8 @@ Decided by the owner on 2026-12-13 in [accounts and online Studio](design/accoun
 - [ ] **AC3 — Boundary settled (before v0.8.0).** The field list, the protocol, the AGENTS.md sentence on Looptender accounts, with the rule on writing to a repository set aside for Looptender's own files approved on 2026-12-13.
 - [ ] **AC4 — Public preview (after v0.8.0).** Free account and read-only online Studio, versioned as a service apart from local releases, after a privacy policy, terms of service, working deletion and a repeated independent security review by a separate lane.
 - [ ] **AC5 — Pro and Team (after 1.0).** Hosted end-to-end encrypted memory sync; Team organisations, shared memory with attribution, a per-loop shared view, and a team key list for signed lane records that also exports for offline verification.
+- [ ] **AC6 — End-to-end encrypted relay, R0 to R3 (proposed).** Pause and stop, then resume with a passkey, then handoff approvals, through a hosted relay that carries sealed frames it cannot read, from a client paired on the device with the presence check and served from an origin the relay service cannot write. Design for the owner's decision: [relay](design/relay.md). Not built.
+- [ ] **AC7 — Answering and the chat surface over the relay (proposed).** R4 and R5 of the [relay design](design/relay.md#5-slices), each only after the owner lifts its hold by name. Not built.
 
 #### Order
 
