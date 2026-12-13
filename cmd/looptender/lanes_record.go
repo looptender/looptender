@@ -94,18 +94,7 @@ func lanesWriteRecord(e env, id string, b []byte, publishable bool, sig nativela
 		form = "publishable"
 	}
 	w := e.stdout
-	signed := "unsigned"
-	switch {
-	case sig.Signed && sig.KeyOrigin == nativelane.KeyThisDevice:
-		signed = "signed by this device's key"
-	case sig.Signed && sig.KeyOrigin == nativelane.KeyRetiredDevice:
-		signed = "signed by a key this device retired"
-	case sig.Signed && sig.KeyOrigin == nativelane.KeyOther:
-		signed = "signed by a key that is not this device's"
-	case sig.Signed:
-		signed = "signed; this device has no key to compare"
-	}
-	fmt.Fprintf(w, "record of lane %s, %s form (%v, draft, %s)\n", id, form, r["recordVersion"], signed)
+	fmt.Fprintf(w, "record of lane %s, %s form (%v, draft, %s)\n", id, form, r["recordVersion"], recordSignedHeader(sig))
 	reasons, _ := r["nullReasons"].(map[string]any)
 	val := func(path string) string {
 		var cur any = r
@@ -230,4 +219,18 @@ func lanesRecordView(stateDir string, l nativelane.Lane) lanesRecordState {
 		v.Signature = &lanesSignView{SignState: g, Text: nativelane.DescribeSignState(g)}
 	}
 	return v
+}
+
+func recordSignedHeader(sig nativelane.SignState) string {
+	switch {
+	case !sig.Signed:
+		return "unsigned"
+	case sig.KeyOrigin == nativelane.KeyThisDevice:
+		return "signed by this device's key"
+	case sig.KeyOrigin == nativelane.KeyRetiredDevice:
+		return "signed by a key this device retired"
+	case sig.KeyOrigin == nativelane.KeyOther:
+		return "signed by a key that is not this device's"
+	}
+	return "signed; this device has no key to compare"
 }

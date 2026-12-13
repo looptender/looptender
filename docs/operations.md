@@ -774,7 +774,10 @@ signed and what a signature shows.
   Keychain item and `records-key/` by hand.
 - **Who can read the key.** Any process running as the person's account:
   the Keychain item trusts `/usr/bin/security`, which reads it with no
-  prompt, and on Linux the 0600 file is readable by the same account. That
+  prompt, and on Linux the 0600 file is readable by the same account. The
+  public files in `records-key/`, `device.json` and `retired-*.json`, are
+  writable by that account too, so the key origin `lanes show` reports is no
+  stronger than they are. That
   includes BB threads and the loop's own agent, so a signature does not show
   that Looptender rather than an agent on the account produced it. The
   person-only check on `records key create`, `records key retire` and

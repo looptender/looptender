@@ -250,7 +250,7 @@ func (s Store) Retired() []Public {
 		if !strings.HasPrefix(name, retiredPrefix) || !strings.HasSuffix(name, ".json") {
 			continue
 		}
-		if p, err := (Store{Dir: s.Dir}).readPublicFile(name); err == nil {
+		if p, err := (Store{Dir: s.Dir}).readPublicFile(name); err == nil && name == retiredPrefix+p.Fingerprint()+".json" {
 			out = append(out, p)
 		}
 	}
