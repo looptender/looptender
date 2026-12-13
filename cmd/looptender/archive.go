@@ -89,6 +89,9 @@ func archiveCmd(e env, cfg *config.Config, note string, now time.Time, asJSON bo
 		return exitFailed
 	}
 	_ = state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "control", Action: "archive", Reason: ctl.Summary()})
+	if err := closeArchivedReplies(cfg.Loop.StateDir, now); err != nil {
+		e.errf("warning: waiting replies could not be marked not sent and their text removed: %v; run looptender reply --list to see them", err)
+	}
 	v := &archiveView{At: a.At, Note: a.Note, Hold: a.Hold}
 	text := fmt.Sprintf("Archived loop %s (it is %s). Nothing else changed: its holds, owner, note and records are as they were. It is listed apart, needs nobody, and cannot be resumed until `looptender unarchive -c %s`, which resumes nothing.", cfg.Loop.Name, ctl.Summary(), path)
 	if d := inspectDaemon(e.ctx, cfg.Loop.StateDir, version, false); d.State == "responsive" {

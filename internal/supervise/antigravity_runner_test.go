@@ -100,6 +100,10 @@ func runSuperviseAntigravityStandIn() {
 			})
 		case "session/prompt":
 			appendLog(map[string]any{"op": "session/prompt", "mode": mode})
+			if f, err := os.OpenFile(filepath.Join(fixtureDir, "prompts.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+				_, _ = f.Write(append(append([]byte(nil), msg.Params...), '\n'))
+				_ = f.Close()
+			}
 			switch mode {
 			case "ok":
 				writeFrame(map[string]any{

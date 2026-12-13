@@ -582,8 +582,8 @@ const panelUsage = `Usage: looptender panel [--loop NAME | --account ID] [--clas
        looptender panel list [--json] [--directory private-registry]
 
 Open Looptender Studio, the pages about every registered loop, in your
-browser; --loop opens that loop and --account opens Studio's Accounts page,
-where sign-in is offered. The panel's background process, for this computer only, is started when
+browser; --loop opens that loop and --account opens that account on Studio's
+Accounts page, where sign-in is offered. The panel's background process, for this computer only, is started when
 none is running and stops by itself when unused. The page can pause, stop and resume
 loops, each after a review and a confirmation; --read-only opens one that cannot. --allow-changes
 also lets it replace a loop’s own build, edit routes and send allowances, and offer reviewed
@@ -600,15 +600,27 @@ const panelClassicNotice = "The old panel page is being retired: Studio (loopten
 
 const panelEarlierBuildNotice = "The running panel is from an earlier build and cannot open Studio's Accounts page directly, so this opens Studio. Run looptender panel stop, then this command again, to land on Accounts."
 
+const panelEarlierAccountNotice = "The running panel is from an earlier build and cannot open one account directly, so this opens Studio's Accounts page. Run looptender panel stop, then this command again, to land on that account."
+
 const panelEarlierRefusal = "not a panel page key"
 
-func panelOpeningOrStudio(open func(key string) (string, error), key string) (string, bool, error) {
+func panelOpeningOrStudio(open func(key string) (string, error), key string) (string, string, error) {
+	accounts := studioOpeningKey(studioAccountsPage)
 	opening, err := open(key)
-	if err == nil || key != studioOpeningKey(studioAccountsPage) || err.Error() != panelEarlierRefusal {
-		return opening, false, err
+	for err != nil && err.Error() == panelEarlierRefusal {
+		switch {
+		case strings.HasPrefix(key, accounts+"/"):
+			key = accounts
+		case key == accounts:
+			key = studioOpenKey
+		default:
+			return opening, "", err
+		}
+		if opening, err = open(key); err == nil {
+			return opening, key, nil
+		}
 	}
-	opening, err = open(studioOpenKey)
-	return opening, err == nil, err
+	return opening, "", err
 }
 
 func studioOpeningKey(page string) string {
@@ -638,7 +650,7 @@ func panelCommand(e env, args []string) int {
 	fs := flag.NewFlagSet("panel", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	loop := fs.String("loop", "", "open this loop's page: its name, registration ID or key")
-	account := fs.String("account", "", "open Studio's Accounts page (this account on the old page with --classic); does not start sign-in")
+	account := fs.String("account", "", "open this account on Studio's Accounts page (on the old page with --classic); does not start sign-in")
 	noOpen := fs.Bool("no-open", false, "print the opening address and do not start a browser")
 	idle := fs.Duration("idle", panelDefaultIdle, "stop the panel's background process after this long without a request (1m to 24h)")
 	directory := fs.String("directory", "", "private registry directory")
@@ -719,7 +731,7 @@ func panelCommand(e env, args []string) int {
 	case *classic:
 		fmt.Fprintln(e.stdout, panelClassicNotice)
 	case *account != "":
-		key = studioOpeningKey(studioAccountsPage)
+		key = studioOpeningKey(studioAccountsPage + "/" + panelAccountHandle(panelAccountsDir, *account))
 	default:
 		key = studioOpeningKey(key)
 	}
@@ -742,12 +754,15 @@ func panelCommand(e env, args []string) int {
 			why = fmt.Sprintf("No browser was started: %v. ", err)
 		}
 	}
-	opening, earlier, err := panelOpeningOrStudio(func(k string) (string, error) { return panelRequestOpening(e.ctx, dir, rec, k, browser != nil) }, key)
+	opening, fellBack, err := panelOpeningOrStudio(func(k string) (string, error) { return panelRequestOpening(e.ctx, dir, rec, k, browser != nil) }, key)
 	if err != nil {
 		e.errf("panel: %v", err)
 		return exitFailed
 	}
-	if earlier {
+	switch fellBack {
+	case studioOpeningKey(studioAccountsPage):
+		fmt.Fprintln(e.stdout, panelEarlierAccountNotice)
+	case studioOpenKey:
 		fmt.Fprintln(e.stdout, panelEarlierBuildNotice)
 	}
 	mode := ""

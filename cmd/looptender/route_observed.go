@@ -140,7 +140,11 @@ func observeRouteAccount(provider string, rec *state.RouteAccount, recErr error,
 		return out
 	}
 	e := found[0]
-	if setting := accounts.EntryLoginSetting(e, home); setting != "" {
+	settingOf := e
+	if obs.Selection == state.RouteAccountInherited && e.DefaultLogin {
+		settingOf = accounts.Entry{Provider: e.Provider, Mode: "inherited"}
+	}
+	if setting := accounts.EntryLoginSetting(settingOf, home); setting != "" {
 		out.Reason = "login_setting"
 		out.Text = "unknown: " + observedProviderName(provider) + "'s own settings can choose another login (" + setting + ")."
 		return out
