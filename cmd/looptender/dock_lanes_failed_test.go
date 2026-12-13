@@ -119,9 +119,10 @@ func TestDockCountsLooptenderLanesAndNoticesOneThatFailed(t *testing.T) {
 	if !strings.Contains(string(b), `"lanesRunning":3`) || strings.Count(string(b), "lanesRunning") != 1 {
 		t.Errorf("panel list: %s", b)
 	}
+	t.Run("read from lanes.json", dockReadsTheLoopsLanesRecord)
 }
 
-func TestDockReadsTheLoopsLanesRecord(t *testing.T) {
+func dockReadsTheLoopsLanesRecord(t *testing.T) {
 	dir, entry := clientFixture(t)
 	if err := control.Save(entry.StateDir, control.File{Enabled: true}); err != nil {
 		t.Fatal(err)
