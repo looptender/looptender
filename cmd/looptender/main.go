@@ -124,6 +124,8 @@ Control:
   reply                    Answer a waiting loop: text on standard input goes once, unchanged, with its next
                            wake (-c FILE | --loop NAME; --resume also resumes its await-user hold;
                            --list [--show], --withdraw ID); only from a person's terminal
+  claim                    claim session (-c FILE | --loop NAME) [--for 2h]: a person is in the loop's session, so
+                           its wakes are withheld until --release or expiry (at most 12h); claim list [--json]
   stop                     Stop the running session on the next pass, then send nothing
   complete                 Mark the task finished; hold until resume
   await-user               Mark the loop as waiting for a person; --withdraw --note WHY: the
@@ -320,6 +322,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return reviewLevelCommand(e, rest)
 	case "reply":
 		return replyCommand(e, rest)
+	case "claim":
+		return claimCommand(e, rest)
 	case "feedback-records":
 		return feedbackRecordsCommand(e, rest)
 	case "transfer":

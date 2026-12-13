@@ -46,6 +46,14 @@ type Input struct {
 	Window        Window
 	Now           time.Time
 	Caller        string
+	PersonClaim   *PersonClaim
+}
+
+type PersonClaim struct {
+	State string    `json:"state"`
+	Since time.Time `json:"since,omitzero"`
+	Until time.Time `json:"until,omitzero"`
+	Text  string    `json:"text"`
 }
 
 type Window struct {
@@ -56,23 +64,24 @@ type Window struct {
 }
 
 type View struct {
-	SchemaVersion     int         `json:"schemaVersion"`
-	Loop              string      `json:"loop"`
-	Adapter           string      `json:"adapter"`
-	Target            *Target     `json:"target,omitempty"`
-	TargetUnavailable string      `json:"targetUnavailable,omitempty"`
-	Owner             Owner       `json:"owner"`
-	CallerIdentity    string      `json:"callerIdentity"`
-	CallerStatus      string      `json:"callerStatus"`
-	ControlState      string      `json:"controlState"`
-	Holds             []string    `json:"holds"`
-	Note              string      `json:"note,omitempty"`
-	Bounds            Bounds      `json:"bounds"`
-	Permissions       Permissions `json:"permissions"`
-	Lanes             LanePolicy  `json:"lanes"`
-	SessionCommands   []Command   `json:"sessionCommands"`
-	RetainedAuthority []string    `json:"retainedAuthority"`
-	Unavailable       []string    `json:"unavailable"`
+	SchemaVersion     int          `json:"schemaVersion"`
+	Loop              string       `json:"loop"`
+	Adapter           string       `json:"adapter"`
+	Target            *Target      `json:"target,omitempty"`
+	TargetUnavailable string       `json:"targetUnavailable,omitempty"`
+	Owner             Owner        `json:"owner"`
+	CallerIdentity    string       `json:"callerIdentity"`
+	CallerStatus      string       `json:"callerStatus"`
+	ControlState      string       `json:"controlState"`
+	Holds             []string     `json:"holds"`
+	PersonClaim       *PersonClaim `json:"personClaim,omitempty"`
+	Note              string       `json:"note,omitempty"`
+	Bounds            Bounds       `json:"bounds"`
+	Permissions       Permissions  `json:"permissions"`
+	Lanes             LanePolicy   `json:"lanes"`
+	SessionCommands   []Command    `json:"sessionCommands"`
+	RetainedAuthority []string     `json:"retainedAuthority"`
+	Unavailable       []string     `json:"unavailable"`
 }
 
 type Target struct {
@@ -179,6 +188,7 @@ func Build(in Input) View {
 	if in.State == nil {
 		v.Unavailable = append(v.Unavailable, state.FileName)
 	}
+	v.PersonClaim = in.PersonClaim
 	v.Target, v.TargetUnavailable = target(in)
 	v.Bounds = bounds(in)
 	v.Permissions = permissions(in)
@@ -443,6 +453,9 @@ func (v View) Text() string {
 		line("holds", "none")
 	default:
 		line("holds", "%s", strings.Join(v.Holds, ", "))
+	}
+	if v.PersonClaim != nil {
+		line("claim", "%s", v.PersonClaim.Text)
 	}
 	if v.Note != "" {
 		line("note", "%s", v.Note)

@@ -1597,7 +1597,7 @@ The record is read without executing a provider or inspecting turn output. Missi
 
 A headless Claude Code or Codex loop resumes one saved session at every turn. `looptender status -c /private/example-loop/looptender.yaml --json` shows that session's ID as `targetSession.id` (see [saved headless resume IDs](#saved-headless-resume-ids)). A person can open that session in the provider's own app or in a terminal, read it and type into it.
 
-**Pause the loop before you type.** While the loop is enabled, its next wake resumes the same session you are typing in, and two turns then run on one conversation at once. This happened in the 2026-12-13 try, and nothing prevents it yet ([#1103](https://github.com/looptender/looptender/issues/1103)). Anthropic's [sessions documentation](https://code.claude.com/docs/en/sessions) warns that when one session is resumed in two places at the same time, "messages from one of them can be missing".
+**Pause the loop before you type.** While the loop is enabled, its next wake resumes the same session you are typing in, and two turns then run on one conversation at once. This happened in the 2026-12-13 try ([#1103](https://github.com/looptender/looptender/issues/1103)). Instead of pausing, you can [claim the session](#a-person-in-the-loops-session) for a while: the loop is not held, and its wakes wait until you release the claim or it expires. Anthropic's [sessions documentation](https://code.claude.com/docs/en/sessions) warns that when one session is resumed in two places at the same time, "messages from one of them can be missing".
 
 1. Run `looptender pause -c /private/example-loop/looptender.yaml`. A pause does not end a turn that is already running, so wait for that turn's reply before you type.
 2. Open the session as shown below and work in it.
@@ -1649,7 +1649,26 @@ The first command opens the session in a terminal. The second opens it in the Co
 
 Pause the loop first here too.
 
-Opening a loop's session from Studio, moving a loop between headless and a desktop app, and a way for a loop to see that a person is in its session are not built.
+Opening a loop's session from Studio, moving a loop between headless and a desktop app, and a way for a loop to see by itself that a person is in its session are not built. A person can say so with [`claim session`](#a-person-in-the-loops-session).
+
+### A person in the loop's session
+
+Unreleased, tested with stand-in programs only (headless Claude Code and Codex stand-ins, and the BB test double). macOS and Linux only: setting a claim is refused on Windows, because the person check cannot read the process tree there. No provider says whether another program has a session open ([#1103](https://github.com/looptender/looptender/issues/1103)), so a person says it:
+
+```text
+looptender claim session (-c FILE | --loop NAME) [--for 2h]
+looptender claim session (-c FILE | --loop NAME) --release
+looptender claim list (-c FILE | --loop NAME) [--json]
+```
+
+- **What it does.** While the claim stands, every check of that loop withholds its wakes, nudges, re-prompts, replies, handoffs and switch-backs, and starts no headless turn. The check does not observe the session and does nothing else; it ends with the reason `a person is in this session (looptender claim session); wakes, nudges and replies are withheld until they release it or it expires`, recorded in the incident history with the cause `person_in_session`. A [waiting reply](#answering-a-waiting-loop) stays waiting.
+- **Not a hold.** Nothing waits for a resume, and the loop's controls do not change. Stop and pause still win: a requested stop is carried out at the next check, claim or not, and a paused, stopped, held or completed loop reports that hold first. Lanes keep running; their finish is noticed at the first check after the claim ends.
+- **How long.** `--for` takes 1 minute to 12 hours; the default is 2 hours. Claiming again while the claim stands extends it from now and keeps its start time. It ends when it expires or is released; on the next check the loop is woken as usual if it would have been anyway. Nothing withheld is replayed, and the supervision context is not sent again because of the claim. The daemon notices a change to the claim at its next control poll, as it does for a reply.
+- **Who.** Setting or extending a claim is a person's step, with the same cooperative check as [`reply`](#answering-a-waiting-loop): it is refused when `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP` is present, even empty, in its environment or in any process that started it. That is not proof of a person. Releasing is open to the session as well, so an agent that a person told to hand back can release it; the record says who released it (`person` or `session`). Archiving a loop releases its claim (`archive`), and an archived loop cannot be claimed.
+- **Where it is kept.** `claims/session.json` in the loop's state directory: the directory mode `0700`, the file `0600`, replaced atomically under `claims/claims.lock`. A command that finds the lock held is refused and says to try again; it does not wait. The record is versioned and holds the kind (`session`), the loop's name, the start and end, who set it (`by`: `kind` `person` and this device's host name), a generation counted up on every change, and when and by whom it was released. It names no thread, session ID or path. The same store, a `claims/` directory with one file per claim, will hold a project's coordinator claim later ([one owner at a time](design/one-owner-at-a-time.md)); that is not built.
+- **When the record cannot be read** (damaged, the wrong version, or a `claims` path that is a link or open to other users), every check withholds as if a person held the session, with the reason `the session's claim record could not be read; nothing sent; release it with looptender claim session --release`, and `status` says so. `--release` removes a damaged record; a directory open to others or a link is refused, and is for a person to fix.
+- **Where it shows.** `status` prints a `claim:` line while a claim stands or its record is unreadable, and `status --json` has `claims`, each with `kind`, `loop`, `state` (`active`, `expired`, `released` or `unreadable`), `since`, `until`, `by`, `generation` and `text`. `context` (and `--here`) prints a `claim:` line and has `personClaim` in JSON; the claim is not listed among the holds. Studio's and the menu's loop data carry the same `claims`; neither shows it yet. `claim list` shows the record in every state.
+- **What it does not cover.** A session a person opens without claiming it still races a wake. The claim is per loop: another loop on the same session is not told. [`open --pause`](open-session.md) still needs a hold before it lists ways to open a session; it does not accept a claim yet, and does not set one. A build from before this change ignores the claim and wakes as usual.
 
 ### Inspecting a running daemon
 

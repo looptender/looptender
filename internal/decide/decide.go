@@ -147,7 +147,21 @@ type Input struct {
 	PersonalReserve PersonalReserve
 
 	RepliesPending int
+
+	PersonClaim PersonClaim
 }
+
+type PersonClaim string
+
+const (
+	PersonClaimNone       PersonClaim = ""
+	PersonClaimHeld       PersonClaim = "held"
+	PersonClaimUnreadable PersonClaim = "unreadable"
+)
+
+const PersonInSessionReason = "a person is in this session (looptender claim session); wakes, nudges and replies are withheld until they release it or it expires"
+
+const PersonClaimUnreadableReason = "the session's claim record could not be read; nothing sent; release it with looptender claim session --release"
 
 type IdleSpacing struct {
 	First, Max    time.Duration
@@ -438,6 +452,12 @@ func decideRules(in Input) Decision {
 	}
 	if c.Completed {
 		return none("completed")
+	}
+	switch in.PersonClaim {
+	case PersonClaimHeld:
+		return none(PersonInSessionReason)
+	case PersonClaimUnreadable:
+		return none(PersonClaimUnreadableReason)
 	}
 	if in.DeadlineReached {
 		return Decision{Action: AwaitUser, Reason: "loop deadline reached; revise loop.limits.deadline before resuming"}

@@ -660,6 +660,12 @@ func (t *tick) run() error {
 		res.State, res.Window = "not observed", "not checked"
 		return t.record(nil)
 	}
+	if pc := PersonClaimOf(loop.StateDir, t.now); pc != decide.PersonClaimNone {
+		d := t.decide("person_claim", decide.Input{Control: gate, PersonClaim: pc})
+		res.Action, res.Reason = string(d.Action), d.Reason
+		res.State, res.Window = "not observed", "not checked"
+		return t.record(nil)
+	}
 	if loop.Limits.DeadlineReached(t.now) {
 		d := t.decide("deadline", decide.Input{Control: gate, DeadlineReached: true})
 		res.Action, res.Reason = string(d.Action), d.Reason

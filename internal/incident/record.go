@@ -572,6 +572,10 @@ func Cause(reason string) string {
 		return "hung_wait"
 	case decide.IdleSpacedReason:
 		return string(decide.IdleUnchanged)
+	case decide.PersonInSessionReason:
+		return PersonInSessionCause
+	case decide.PersonClaimUnreadableReason:
+		return PersonClaimUnreadableCause
 	}
 	if strings.HasSuffix(reason, decide.IdleHoldReason) {
 		return IdleHoldCause
@@ -594,6 +598,11 @@ func Cause(reason string) string {
 
 const IdleHoldCause = "idle_unchanged_hold"
 
+const (
+	PersonInSessionCause       = "person_in_session"
+	PersonClaimUnreadableCause = "person_claim_unreadable"
+)
+
 func DecisionCause(d decide.Decision) string {
 	if d.LimitWait != "" {
 		return cleanCause(string(d.LimitWait))
@@ -608,7 +617,7 @@ func DecisionCause(d decide.Decision) string {
 }
 
 func cleanCause(value string) string {
-	return oneOf(value, "unavailable", "disabled", "paused", "awaiting_user", "completed", "retrying", "retry_unverified", "retry_silent", "handoff_deferred", "network_down", "deadline", "send_limit", "git_limit", "stall_limit", "stall_limit_held", "nudge_held", "hung_wait", "stall", "idle", "active", "child_input", "child_busy", "child_error", "child_unverified", "input", "stop", "limit_wait", "limit_no_fallback", "limit_failover_disabled", "limit_refusal_unrecovered", "restricted", "refused_continue", "refused_wait", "refusal_ask", "decline_acknowledged", "limit_reset_unknown", "idle_unchanged", IdleHoldCause,
+	return oneOf(value, "unavailable", "disabled", "paused", "awaiting_user", "completed", "retrying", "retry_unverified", "retry_silent", "handoff_deferred", "network_down", "deadline", "send_limit", "git_limit", "stall_limit", "stall_limit_held", "nudge_held", "hung_wait", "stall", "idle", "active", "child_input", "child_busy", "child_error", "child_unverified", "input", "stop", "limit_wait", "limit_no_fallback", "limit_failover_disabled", "limit_refusal_unrecovered", "restricted", "refused_continue", "refused_wait", "refusal_ask", "decline_acknowledged", "limit_reset_unknown", "idle_unchanged", IdleHoldCause, PersonInSessionCause, PersonClaimUnreadableCause,
 		TimingStepUp, TimingStepDown, TimingReturn, TimingRepair,
 		"near_reset_unused", "projected_over_down_at", "projected_into_reserve", "reset_passed", "runs_out_since_step_up", "into_reserve_since_step_up", "left_configuration", "unsettled_step", "route_left_configuration", "other")
 }
