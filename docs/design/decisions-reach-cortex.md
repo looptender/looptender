@@ -1,7 +1,30 @@
 # Decisions reach Cortex, on every harness
 
-Status: draft for the owner's decision. Nothing here is built beyond what
+Status: decided 2026-12-13, planned. Nothing here is built beyond what
 [What exists today](#what-exists-today) lists.
+
+## Decided 2026-12-13
+
+The owner accepted every recommended answer in the
+[questions](#questions-for-the-owner) ("as recommended"):
+
+1. **A missed record never holds a loop.** It reports in `status`, Studio
+   and the next wake.
+2. **Who installs the hook:** Studio shows the exact entry and writes it only
+   when a person confirms, refused for agents, BB threads and supervised
+   sessions. Until that exists, Looptender only prints it.
+3. **Where the Codex hook lives:** the user-level `hooks.json`.
+4. **The sweep is a command job** on an owned schedule, creating no
+   conversation.
+5. **The audit may read Codex rollout files on this device**, under the same
+   limits as Claude Code transcripts.
+6. **The wake line is opt-in per loop** until the two-week measurement; the
+   Studio number is on by default.
+7. **Retire the BB sweep automations** after a side-by-side week, with a
+   comparison of the proposals in the pull request that retires them.
+
+Next: command jobs for owned schedules, then the daily sweep as one
+(slice 3); the Codex Stop hook (slice 1) follows its captured payload.
 
 On 2026-12-12 the owner asked whether the supervisor should make sure that
 decisions, commitments and corrections end up in Cortex, or whether BB does
