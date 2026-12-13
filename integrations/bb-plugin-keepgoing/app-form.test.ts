@@ -44,7 +44,7 @@ async function world(options: { earlier?: Record<string, unknown>; applyFails?: 
       }
       if (method === "continuationCandidates") return { candidates: [{ configPath: EARLIER, loop: "example-earlier", sameProject: true, controlState: "paused", archived: false }] };
       if (method === "standardRoutes") return { available: false };
-      if (method === "attachment") return { candidates: [] };
+      if (method === "attachment") return (input as { matchThread?: boolean }).matchThread ? { recognition: { recognized: [], complete: true } } : { candidates: [] };
       if (method === "transfer") {
         const p = hostContract.transfer.input.parse(input);
         ops.push(`transfer:${p.operation}`);

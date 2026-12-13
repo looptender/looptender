@@ -432,7 +432,7 @@ export function createSetupController(d: SetupDependencies) {
   };
 }
 
-class SetupPolicyError extends Error {}
+export class SetupPolicyError extends Error {}
 
 function continuingSentence(meta: { loop: string; displayName?: string; held?: boolean }): string {
   const name = meta.displayName ?? meta.loop;

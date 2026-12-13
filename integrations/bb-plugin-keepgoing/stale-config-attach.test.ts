@@ -75,7 +75,7 @@ test("stale missing Loop configs path emits a non-blocking warning instead of po
         hosts: { get: async () => host },
       },
       experimental_callHostRpc: async ({ method, input }) => {
-        if (method === "attachment") return {};
+        if (method === "attachment") return { recognition: { recognized: [], complete: true } };
         if (method === "init") {
           const p = hostContract.init.input.parse(input);
           return { plan: { withGoal: true, loop: p.name, project: p.target.project, configPath: "/private/fresh-loop/looptender.yaml", stateDir: "/private/fresh-loop/state", threadId: p.target.threadId, provider: p.target.provider, limits: { interval: "5m", wakeEvery: "1h", stallAfter: "30m", backoff: "10m", maxNudges: 3, maxReprompts: 3 } } };
@@ -152,7 +152,7 @@ test("existing unreadable Loop configs file stays unavailable and keeps CLI paus
   }
 });
 
-test("discoverAttachable runs via non-blocking RPC without delaying forThread, respects host/stale exclusions, and skips child lanes and pending moves", async () => {
+test("discoverAttachable runs via non-blocking RPC without delaying forThread, respects host/stale exclusions, and offers no attachment to child lanes or pending moves", async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "looptender-discover-")));
   try {
     const bin = await makeFakeLooptender(root);
@@ -198,14 +198,13 @@ test("discoverAttachable runs via non-blocking RPC without delaying forThread, r
           };
         }
         seenAttachInputs.push(parsed);
-        return {
-          matched: {
-            registryId: "loop_0123456789abcdef0123456789abcdef",
-            loop: "cli-registered-loop",
-            displayName: "CLI registered loop",
-            controlState: "enabled",
-          },
+        const matched = {
+          registryId: "loop_0123456789abcdef0123456789abcdef",
+          loop: "cli-registered-loop",
+          displayName: "CLI registered loop",
+          controlState: "enabled",
         };
+        return { matched, recognition: { recognized: [{ ...matched, attachable: true }], complete: true } };
       },
     });
     try {
@@ -247,9 +246,11 @@ test("discoverAttachable runs via non-blocking RPC without delaying forThread, r
 
       const child = rpcContract.discoverAttachable.output.parse(await harness.behavior.callRpc("discoverAttachable", { threadId: "thr_child_lane" }));
       assert.equal(child.attachable, undefined);
+      assert.equal(child.recognition?.recognized.length, 1, "a lane still learns that a registered loop names it, so it is never offered a second setup");
       const movingDst = rpcContract.discoverAttachable.output.parse(await harness.behavior.callRpc("discoverAttachable", { threadId: "thr_moving_dst" }));
       assert.equal(movingDst.attachable, undefined);
-      assert.equal(seenAttachInputs.length, 1);
+      assert.equal(movingDst.recognition?.recognized.length, 1);
+      assert.equal(seenAttachInputs.length, 3);
     } finally {
       await harness.lifecycle.dispose();
     }

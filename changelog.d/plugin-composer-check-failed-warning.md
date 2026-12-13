@@ -1,1 +1,0 @@
-- Plugin: surface a `Check failed` / `Checks failing (<N>)` warning pill in the BB composer bar whenever an enabled loop has `failedChecks > 0` or `check_failed` runtime activity, with structured failure reasons (`gitProgress`) in tooltips and expanded details.

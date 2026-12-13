@@ -72,7 +72,20 @@ func (c *panelChanges) serveStudioLoopMove(w http.ResponseWriter, r *http.Reques
 		http.NotFound(w, r)
 		return
 	}
-	route, ok := decodeStudioMoveRequest(http.MaxBytesReader(w, r.Body, panelMaxBody))
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, panelMaxBody))
+	if err != nil {
+		http.Error(w, "refused", http.StatusBadRequest)
+		return
+	}
+	switch studioMoveToBodyAction(raw) {
+	case studioMoveToAction, studioMoveToOptionsAction:
+		c.serveStudioLoopMoveTo(w, r, key, step, session, raw)
+		return
+	case studioRenewPersonMovesAction:
+		c.serveStudioRenewPersonMoves(w, r, key, step, session, raw)
+		return
+	}
+	route, ok := decodeStudioMoveRequest(bytes.NewReader(raw))
 	if !ok {
 		http.Error(w, "refused", http.StatusBadRequest)
 		return
@@ -162,7 +175,7 @@ func (c *panelChanges) prepareStudioLoopMove(session, key, route string) panelCh
 	}
 	switch {
 	case p.NewThread:
-		lines = append(lines, txt(fmt.Sprintf("Starts a new BB thread: %d of %d this loop may start, at least an hour apart.", p.NewThreadsBy+1, cfg.Loop.Limits.MaxNewThreads)))
+		lines = append(lines, txt("Starts a new BB thread in the same BB project and environment, at least an hour after the last one."), txt(personThreadsLine(cfg, p)))
 	case p.InPlace:
 		lines = append(lines, txt("Switches this thread in place."))
 	default:
@@ -207,7 +220,7 @@ func (c *panelChanges) confirmStudioLoopMove(session, key, route, value string) 
 	if err != nil {
 		return studioAccountRefused("The move could not be recorded. Nothing was asked.")
 	}
-	if err := control.SaveMove(cfg.Loop.StateDir, control.MoveRequest{ID: id, Route: route, From: p.Current, RequestedAt: c.now().UTC()}); err != nil {
+	if err := control.IssueMove(cfg.Loop.StateDir, control.MoveRequest{ID: id, Route: route, From: p.Current, RequestedAt: c.now().UTC()}, decide.PersonMoveTTL); err != nil {
 		return studioAccountRefused("The move could not be recorded. Nothing was asked.")
 	}
 	c.reader.forget()
@@ -237,10 +250,19 @@ type studioMoveOutcome struct {
 	At      time.Time `json:"at"`
 }
 
+type studioPersonMoves struct {
+	Used       int  `json:"used"`
+	Max        int  `json:"max"`
+	Renewals   int  `json:"renewals,omitempty"`
+	Unreadable bool `json:"unreadable,omitempty"`
+}
+
 type studioLoopMove struct {
-	to      []studioMoveTarget
-	waiting *studioMoveWaiting
-	outcome *studioMoveOutcome
+	persons  *studioPersonMoves
+	provider bool
+	to       []studioMoveTarget
+	waiting  *studioMoveWaiting
+	outcome  *studioMoveOutcome
 }
 
 var studioMoveDropText = map[string]string{
@@ -252,28 +274,30 @@ var studioMoveDropText = map[string]string{
 }
 
 var studioMoveOutcomeText = map[string]string{
-	"moved":              "Moved as a person asked.",
-	"moved_new_thread":   "Moved to a new BB thread as a person asked.",
-	"not_moved":          "The route could not take over, so nothing moved.",
-	"held":               "The move's outcome is unknown, so the loop holds for you.",
-	"failed":             "The move failed; the loop's log has the error.",
-	"unreadable":         "The move request could not be read, so it was dropped.",
-	"check_stopped":      "The check stopped before it could decide, so the move was dropped.",
-	"gate_changed":       "A later step of the check did not hand off, so the move was dropped.",
-	"stopped":            "Stop was requested, so the move was dropped.",
-	"expired":            "It waited more than 30 minutes, so the move was dropped.",
-	"observed_only":      "This loop's route is observed only, so the move was dropped.",
-	"unknown_route":      "The route is no longer an enabled route of this loop, so the move was dropped.",
-	"already_there":      "The loop was already on that route.",
-	"moved_away":         "The loop left the route the move was reviewed from, so the move was dropped.",
-	"check_held":         "The check decided something other than waiting, so the move was dropped.",
-	"skip_once":          "A person resumed after a brief that may have been delivered, so the move was dropped.",
-	"declined":           "The provider refused or restricted this loop, so the move was dropped.",
-	"new_thread_pending": "A BB thread creation with an unknown outcome is on record, so the move was dropped.",
-	"new_thread_cap":     "The loop has started its maximum of new BB threads, so the move was dropped.",
-	"new_thread_spacing": "The last new BB thread was less than an hour ago, so the move was dropped.",
-	"network_down":       "The network was down, so the move was dropped.",
-	"admission":          "The host was at its admission limit, so the move was dropped.",
+	"moved":                   "Moved as a person asked.",
+	"moved_new_thread":        "Moved to a new BB thread as a person asked.",
+	"not_moved":               "The route could not take over, so nothing moved.",
+	"held":                    "The move's outcome is unknown, so the loop holds for you.",
+	"failed":                  "The move failed; the loop's log has the error.",
+	"unreadable":              "The move request could not be read, so it was dropped.",
+	"check_stopped":           "The check stopped before it could decide, so the move was dropped.",
+	"gate_changed":            "A later step of the check did not hand off, so the move was dropped.",
+	"stopped":                 "Stop was requested, so the move was dropped.",
+	"expired":                 "It waited more than 30 minutes, so the move was dropped.",
+	"observed_only":           "This loop's route is observed only, so the move was dropped.",
+	"unknown_route":           "The route is no longer an enabled route of this loop, so the move was dropped.",
+	"already_there":           "The loop was already on that route.",
+	"moved_away":              "The loop left the route the move was reviewed from, so the move was dropped.",
+	"check_held":              "The check decided something other than waiting, so the move was dropped.",
+	"skip_once":               "A person resumed after a brief that may have been delivered, so the move was dropped.",
+	"declined":                "The provider refused or restricted this loop, so the move was dropped.",
+	"new_thread_pending":      "A BB thread creation with an unknown outcome is on record, so the move was dropped.",
+	"new_thread_cap":          "The loop has started its maximum of new BB threads by a person's move, so the move was dropped. A person renews that in Studio.",
+	"person_count_unreadable": "The count of threads started by a person's move cannot be read, so the move was dropped. A person renews it in Studio.",
+	"not_issued":              "A move request no person's Studio session issued was found, so it was dropped.",
+	"new_thread_spacing":      "The last new BB thread was less than an hour ago, so the move was dropped.",
+	"network_down":            "The network was down, so the move was dropped.",
+	"admission":               "The host was at its admission limit, so the move was dropped.",
 }
 
 var studioMoveOutcomeFallback = map[string]string{
@@ -291,7 +315,16 @@ func studioLoopMoveOf(cfg *config.Config, now time.Time) *studioLoopMove {
 	out := &studioLoopMove{}
 	ctl, ctlErr := control.Load(cfg.Loop.StateDir)
 	gate := ctl.Gate()
+	if persons, err := control.LoadPersonThreads(cfg.Loop.StateDir); err != nil {
+		out.persons = &studioPersonMoves{Max: cfg.Loop.Limits.PersonThreads(), Unreadable: true}
+	} else {
+		out.persons = &studioPersonMoves{Used: persons.Created, Max: cfg.Loop.Limits.PersonThreads(), Renewals: persons.Renewals}
+	}
 	if st, err := state.Load(cfg.Loop.StateDir); err == nil && ctlErr == nil {
+		if cfg.Loop.Adapter == "bb" && cfg.Loop.BB != nil && !cfg.Loop.FollowsStandard() {
+			fb, _ := supervise.EffectiveRoutes(cfg, st)
+			out.provider = studioMoveToFromBB(fb, st)
+		}
 		for _, t := range supervise.MoveTargets(cfg, st, gate, now) {
 			out.to = append(out.to, studioMoveTarget{ID: t.ID, Mode: t.Mode})
 		}
@@ -325,6 +358,10 @@ func (s *studioLoop) setMove(m *studioLoopMove, identifiers bool) {
 	}
 	if identifiers && !s.Archived && !s.Inactive {
 		s.MoveTo = m.to
+		s.MoveToProvider = m.provider
+	}
+	if !s.Archived && !s.Inactive {
+		s.PersonMoves = m.persons
 	}
 	if m.waiting != nil {
 		w := *m.waiting
@@ -344,4 +381,8 @@ func (s *studioLoop) setMove(m *studioLoopMove, identifiers bool) {
 		}
 		s.MoveOutcome = &o
 	}
+}
+
+func personThreadsLine(cfg *config.Config, p supervise.MovePreview) string {
+	return fmt.Sprintf("A person's move does not count toward the %d threads this loop may start by itself. It counts toward its own limit of %d threads started by a person's move (%d used), which only a person renews in Studio.", cfg.Loop.Limits.MaxNewThreads, p.PersonMax, p.PersonUsed)
 }

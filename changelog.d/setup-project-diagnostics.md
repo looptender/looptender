@@ -1,1 +1,0 @@
-- Show actionable Add to Looptender preview guidance when validated BB metadata explicitly identifies a non-Git thread workspace. Unknown or stale target metadata stays unavailable; the CLI still checks Git metadata and an initial commit. The form creates no repository, selects no alternate project and preserves setup/continuation guards.
