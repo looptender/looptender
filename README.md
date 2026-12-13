@@ -134,8 +134,8 @@ Sign in to a supported agent CLI, or have an existing BB thread. Then, from a Gi
 looptender init
 ```
 
-1. Choose a task, an agent and operating limits. The default is one agent with no other routes.
-2. Review the plan. Setup writes a **disabled** private configuration outside your checkout and runs nothing.
+1. Answer four questions: a name for the loop, the task and how to tell it is done, which agent to keep going, and for a BB thread its ID (`bb status` in that thread shows it). One more comes only when the current directory is not a Git checkout with a commit, or when BB cannot confirm the thread. Everything else takes a default: one agent with no other routes, your current login and model, and standard limits. `looptender init --advanced` asks every question.
+2. Review the plan and the defaults, then type the loop's name to create it. On a terminal that cannot report typed-ahead input (Windows consoles, systems other than macOS and Linux), use `looptender init --advanced` or the flags with `--non-interactive` instead; see [setup](docs/setup.md). Setup writes a **disabled** private configuration outside your checkout and runs nothing.
 3. Run the `doctor` command that setup prints, and read its warnings.
 4. Run the printed `start --foreground` command to supervise the loop, or `--background` to detach.
 

@@ -119,6 +119,7 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 	if err != nil {
 		return Lane{}, err
 	}
+	prompt += HandoffInstructions(r.ID)
 	laneDir := LaneDir(r.StateDir, r.ID)
 	worktree := filepath.Join(laneDir, worktreeName)
 	agent, err := LaneAgent(r.Agent, worktree, HandoffPath(r.StateDir, r.ID), r.ID)

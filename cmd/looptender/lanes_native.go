@@ -332,6 +332,9 @@ func lanesListCommand(e env, args []string, show bool) int {
 		if show {
 			out = map[string]any{"version": nativelane.Version, "loop": cfg.Loop.Name, "lane": views[0],
 				"handoff": nativelane.HandoffFor(cfg.Loop.StateDir, views[0].ID)}
+			if views[0].State == nativelane.NoHandoff {
+				out["handoffNotAccepted"], out["handoffRead"] = nativelane.HandoffNotAccepted(cfg.Loop.StateDir, views[0].ID)
+			}
 		}
 		if json.NewEncoder(e.stdout).Encode(out) != nil {
 			return exitFailed
@@ -354,6 +357,10 @@ func lanesListCommand(e env, args []string, show bool) int {
 		fmt.Fprintf(e.stdout, "%s\t%s\troute %s\tbranch %s\tspawned %s\n", v.ID, state, v.Route, v.Branch, v.SpawnedAt.UTC().Format(time.RFC3339))
 		if show {
 			fmt.Fprintf(e.stdout, "worktree: %s\nhandoff: %s\nannounced: %v\n", v.Worktree, nativelane.HandoffFor(cfg.Loop.StateDir, v.ID), v.Announced)
+			if v.State == nativelane.NoHandoff {
+				problem, path := nativelane.HandoffNotAccepted(cfg.Loop.StateDir, v.ID)
+				fmt.Fprintf(e.stdout, "handoff not accepted: %s (read %s)\n", problem, path)
+			}
 		}
 	}
 	return exitOK
