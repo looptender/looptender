@@ -267,6 +267,15 @@ func replySendCmd(e env, cfg *config.Config, resume bool) int {
 
 type resumeGuardKey struct{}
 
+func closeArchivedReplies(stateDir string, now time.Time) error {
+	_, err := reply.Update(stateDir, func(f *reply.File) (bool, error) {
+		next, changed := reply.Close(*f, now)
+		*f = next
+		return changed, nil
+	})
+	return err
+}
+
 func replyResumeFailed(e env, cfg *config.Config, id string) int {
 	if ctl, err := control.Load(cfg.Loop.StateDir); err == nil && !ctl.AwaitingUser && !ctl.Stop && !ctl.Paused && !ctl.Completed {
 		e.errf("reply: resume reported a problem, but the loop is no longer held for a person, so reply %s stays queued and goes with the next wake; withdraw it with --withdraw %s", id, id)

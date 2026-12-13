@@ -90,15 +90,74 @@ func Validate(text string) error {
 	case strings.TrimSpace(text) == "":
 		return ErrEmpty
 	}
-	for _, r := range text {
+	runes := []rune(text)
+	for i, r := range runes {
 		switch {
 		case r != '\n' && r != '\t' && unicode.IsControl(r):
 			return ErrControl
-		case unicode.Is(unicode.Cf, r), unicode.Is(unicode.Zl, r), unicode.Is(unicode.Zp, r):
+		case r == zeroWidthJoiner:
+			if !joinsPictographs(runes, i) {
+				return ErrHidden
+			}
+		case r == textPresentation || r == emojiPresentation:
+			if i == 0 || !presentationBase(runes[i-1]) {
+				return ErrHidden
+			}
+		case hiddenRune(r):
 			return ErrHidden
 		}
 	}
 	return nil
+}
+
+const (
+	zeroWidthJoiner   = '\u200d'
+	textPresentation  = '\ufe0e'
+	emojiPresentation = '\ufe0f'
+)
+
+func hiddenRune(r rune) bool {
+	switch {
+	case unicode.Is(unicode.Cf, r), unicode.Is(unicode.Zl, r), unicode.Is(unicode.Zp, r):
+		return true
+	case unicode.Is(unicode.Variation_Selector, r):
+		return true
+	case r == '\u034f', r == '\u115f', r == '\u1160', r == '\u3164', r == '\uffa0', r == '\u2800':
+		return true
+	}
+	return false
+}
+
+func presentationBase(r rune) bool {
+	return unicode.Is(unicode.So, r) || (r >= '0' && r <= '9') || r == '#' || r == '*'
+}
+
+func skinTone(r rune) bool { return r >= 0x1f3fb && r <= 0x1f3ff }
+
+func joinsPictographs(runes []rune, i int) bool {
+	before := i - 1
+	for before >= 0 && (runes[before] == emojiPresentation || skinTone(runes[before])) {
+		before--
+	}
+	return before >= 0 && i+1 < len(runes) && unicode.Is(unicode.So, runes[before]) && unicode.Is(unicode.So, runes[i+1])
+}
+
+func Close(f File, now time.Time) (File, bool) {
+	changed := false
+	out := make([]Reply, len(f.Replies))
+	for i, r := range f.Replies {
+		if r.Status == Pending {
+			r.Status, r.SettledAt = NotSent, now.UTC()
+			changed = true
+		}
+		if r.Text != "" {
+			r.Text = ""
+			changed = true
+		}
+		out[i] = r
+	}
+	f.Replies = out
+	return f, changed
 }
 
 func New(text, surface string, b Binding, now time.Time) (Reply, error) {

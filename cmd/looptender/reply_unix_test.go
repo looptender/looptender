@@ -340,6 +340,33 @@ func TestReplyResumeFailureSaysWhatHappenedToTheReply(t *testing.T) {
 	}
 }
 
+func TestArchivingDropsWaitingReplyText(t *testing.T) {
+	f := newFixture(t)
+	dir := archiveFixtureDir(t, f)
+	asPerson(t)
+	withReplyChain(t, false)
+	if code, _, errs := f.run("enable"); code != exitOK {
+		t.Fatal(errs)
+	}
+	if _, err := control.Update(dir, func(c *control.File) { c.AwaitingUser = true }); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errs := f.reply(replyWords); code != exitOK {
+		t.Fatal(errs)
+	}
+	if code, _, errs := f.run("archive"); code != exitOK {
+		t.Fatal(errs)
+	}
+	got := storedReplies(t, dir)
+	if len(got) != 1 || got[0].Status != reply.NotSent || got[0].Text != "" {
+		t.Fatalf("%+v", got)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, reply.FileName))
+	if strings.Contains(string(b), "staging database") {
+		t.Fatal("reply text kept after archiving")
+	}
+}
+
 func TestReplyToAnArchivedLoopIsRefused(t *testing.T) {
 	f := newFixture(t)
 	dir := archiveFixtureDir(t, f)

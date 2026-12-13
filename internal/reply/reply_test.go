@@ -45,6 +45,25 @@ func TestValidate(t *testing.T) {
 		{"line separator", "a\u2028b", ErrHidden},
 		{"paragraph separator", "a\u2029b", ErrHidden},
 		{"accents and other scripts", "café 東京 ok", nil},
+		{"family emoji joined with zero-width joiners", "ok 👨\u200d👩\u200d👧 thanks", nil},
+		{"rainbow flag", "🏳\ufe0f\u200d🌈", nil},
+		{"skin tone before a joiner", "👩🏽\u200d💻 done", nil},
+		{"heart with emoji presentation", "thanks ❤\ufe0f", nil},
+		{"keycap", "pick 1\ufe0f\u20e3", nil},
+		{"copyright with text presentation", "©\ufe0e example", nil},
+		{"joiner between letters", "a\u200db", ErrHidden},
+		{"joiner at the end", "👨\u200d", ErrHidden},
+		{"joiner at the start", "\u200d👨", ErrHidden},
+		{"presentation selector after a letter", "a\ufe0fb", ErrHidden},
+		{"presentation selector first", "\ufe0fb", ErrHidden},
+		{"other variation selector", "a\ufe01b", ErrHidden},
+		{"supplementary variation selector", "a\U000e0100b", ErrHidden},
+		{"tag characters", "a\U000e0041b", ErrHidden},
+		{"hangul filler", "a\u3164b", ErrHidden},
+		{"hangul choseong filler", "\u115f", ErrHidden},
+		{"halfwidth hangul filler", "a\uffa0b", ErrHidden},
+		{"braille blank", "a\u2800b", ErrHidden},
+		{"combining grapheme joiner", "a\u034fb", ErrHidden},
 	} {
 		if got := Validate(tc.text); !errors.Is(got, tc.want) {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
@@ -263,6 +282,29 @@ func TestFrameCannotBeClosedOrImitatedFromInside(t *testing.T) {
 				t.Fatalf("payload escaped the frame: %q", line)
 			}
 		}
+	}
+}
+
+func TestCloseMarksWaitingNotSentAndDropsEveryText(t *testing.T) {
+	waiting := mk(t, "words", t0)
+	failed := mk(t, "other words", t0)
+	f := File{Version: Version, Replies: []Reply{waiting, failed}}
+	f = Mark(f, []string{failed.ID}, Failed, t0)
+	closed, changed := Close(f, t0.Add(time.Minute))
+	if !changed || !closed.Valid() {
+		t.Fatalf("%v %+v", changed, closed)
+	}
+	if r := closed.Replies[0]; r.Status != NotSent || r.Text != "" || r.SettledAt.IsZero() {
+		t.Fatalf("%+v", r)
+	}
+	if r := closed.Replies[1]; r.Status != Failed || r.Text != "" {
+		t.Fatalf("%+v", r)
+	}
+	if f.Replies[0].Text == "" {
+		t.Fatal("Close changed its input")
+	}
+	if _, again := Close(closed, t0.Add(2*time.Minute)); again {
+		t.Fatal("closing twice changed something")
 	}
 }
 

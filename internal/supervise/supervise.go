@@ -2102,18 +2102,14 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 				return nil
 			}
 		}
-		t.carried = nil
-		if decide.CarriesReplies(d, t.decisionInput.Obs) && !text.NoticeOnly && !t.observedOnly() {
-			t.carried = t.takeReplies(t.res.Target)
-		}
-		if d.ReplyWake && len(t.carried) == 0 {
-			t.res.Action, t.res.Reason = string(decide.None), "the reply was withdrawn or could not be read before it was sent; nothing was sent"
-			return nil
-		}
 		var assignmentAllowed bool
 		text, assignmentAllowed = t.prepareAssignment(a, d, text)
 		if !assignmentAllowed {
-			t.untakeReplies()
+			return nil
+		}
+		t.carryReplies(d, text)
+		if d.ReplyWake && len(t.carried) == 0 {
+			t.res.Action, t.res.Reason = string(decide.None), "the reply was withdrawn or could not be read before it was sent; nothing was sent"
 			return nil
 		}
 		if !reserved {

@@ -818,7 +818,7 @@ func CarriesReplies(d Decision, o Observation) bool {
 	case Wake:
 		return true
 	case Reprompt:
-		if Declined(o.ErrorClass) {
+		if Declined(o.ErrorClass) || o.ErrorClass == ErrRateLimit {
 			return false
 		}
 		switch d.Reason {

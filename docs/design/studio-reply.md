@@ -380,15 +380,19 @@ Choices the slice made where this design left room, for review:
   adapter reports whether a failed send reached the session. The reply is
   marked `unknown` before it is handed over, so a check that dies mid-send
   never sends it again.
-- **Which wakes carry a reply.** Any wake looptender sends anyway (idle,
-  assignment, lane finished, host load) and a re-prompt after an ordinary
-  error. Never a nudge into a running turn, a notice-only wake, or an
-  automatic re-prompt after a refusal, a policy block or an account
-  restriction, including the one re-prompt after a person acknowledges a
-  restriction; there the reply waits for an ordinary wake or a person's own
-  resume. This is the coordinator's conservative reading of AGENTS.md
-  ("a refusal ... the loop holds for a person"), pending the owner. The rule
-  is `decide.CarriesReplies`, a pure function with table tests.
+- **Which sends carry a reply.** The next wake or error re-prompt to the
+  loop's current conversation that carries the standing wake prompt: an
+  ordinary idle wake, a lane-finished wake with no lanes running, or a
+  re-prompt after an ordinary error. Never a nudge into a running turn, a
+  notice-only message (lane errors, usage warning, host load, a verified
+  assignment notice; replies are taken only after the assignment check has
+  settled the message), a re-prompt into a rate limit (it waits for the
+  limit to clear), or any re-prompt after a refusal, a policy block or an
+  account restriction, including the one re-prompt after a person
+  acknowledges a restriction; there the reply waits for an ordinary wake or
+  a person's own resume. This is the coordinator's conservative reading of
+  AGENTS.md, pending the owner. The rule is `decide.CarriesReplies`, a pure
+  function with table tests, plus the supervisor's notice-only check.
 - **What a waiting reply overrides: idle spacing only.** When the target is
   idle and the only reason not to wake is that the last idle wake was too
   recent, the check wakes with the reply. The idle hold, the send-cap
@@ -399,14 +403,21 @@ Choices the slice made where this design left room, for review:
   line and byte counts between `----- begin <id> -----` and
   `----- end <id> -----`, so no line of a reply can close its frame or pass
   for a frame line, a loop-message block header or a Looptender notice.
-  Invisible format characters (Unicode Cf, Zl and Zp: direction overrides,
-  zero-width characters, a byte-order mark, line and paragraph separators)
-  are refused when the reply is written.
+  Invisible characters are refused when the reply is written: Unicode Cf,
+  Zl and Zp, variation selectors, U+034F, the Hangul fillers U+115F, U+1160,
+  U+3164 and U+FFA0, and U+2800. Two exceptions keep ordinary emoji: a
+  zero-width joiner between two So symbols (the one before may carry U+FE0F
+  or a skin tone), and U+FE0E or U+FE0F directly after an So symbol, a
+  digit, `#` or `*`. Tag-sequence flags (England, Scotland, Wales) are
+  refused.
 - **Settling runs on every check**, before any hold, pause, stop, disabled,
   completed or observed-only early return, so expiry and text removal never
-  wait for the loop to be resumed.
-- **A reply taken for a wake that is then not sent** (the assignment check,
-  the send reservation or the assignment record refused it) returns to
+  wait for the loop to be resumed. Archiving (the command, Studio, a handoff
+  approval or a succession) marks waiting replies `not_sent` and removes
+  every reply's text at once, because an archived loop is not checked
+  again.
+- **A reply taken for a wake that is then not sent** (the send reservation
+  or the assignment record refused it) returns to
   waiting, so no wake is spent and nothing is left `unknown` without a send.
 - **`--resume`** is refused for a loop that is not awaiting a person, or is
   paused, stopped or completed, so it never lifts what a plain Studio

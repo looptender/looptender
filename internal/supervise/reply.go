@@ -6,6 +6,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/reply"
 )
 
@@ -81,6 +82,13 @@ func (t *tick) loopEnded(gate decide.Control) bool {
 	}
 	a, err := control.LoadArchive(t.loop.StateDir)
 	return err == nil && a != nil
+}
+
+func (t *tick) carryReplies(d decide.Decision, m prompt.Message) {
+	t.carried = nil
+	if decide.CarriesReplies(d, t.decisionInput.Obs) && !m.NoticeOnly && !t.observedOnly() {
+		t.carried = t.takeReplies(t.res.Target)
+	}
 }
 
 func (t *tick) takeReplies(target string) []reply.Reply {
