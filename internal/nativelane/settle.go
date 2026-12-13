@@ -247,6 +247,14 @@ func Settle(ctx context.Context, stateDir string, resolve Resolver, now time.Tim
 			apply(&f)
 		}
 	}
+	if write && len(reads) > 0 {
+		build := recordBuild()
+		for _, l := range f.Lanes {
+			if _, ok := reads[l.ID]; ok {
+				recordSettled(ctx, stateDir, l, recordGit, build)
+			}
+		}
+	}
 	return summarize(f), nil
 }
 
