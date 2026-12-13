@@ -566,7 +566,14 @@ func scheduleReconcile(e env, st schedule.Store, args []string) int {
 	return exitOK
 }
 
+func schedulePassOptions() schedule.PassOptions {
+	return schedule.PassOptions{SkipCommands: cortexAgentSession()}
+}
+
 func reportPass(e env, rep schedule.PassReport) {
+	for _, id := range rep.Waiting {
+		fmt.Fprintf(e.stdout, "%s: a command schedule; this executor runs in a BB thread or supervised session, so it waits for an executor a person started\n", id)
+	}
 	for _, id := range rep.Unknown {
 		fmt.Fprintf(e.stdout, "%s: unknown outcome (the executor was gone); the schedule holds until reconciled\n", id)
 	}
@@ -588,7 +595,7 @@ func scheduleTick(e env, st schedule.Store, args []string) int {
 		e.errf("usage: schedule tick")
 		return exitUsage
 	}
-	rep, err := schedule.Pass(e.ctx, st, scheduleNow, scheduleExecutor(st.Dir), scheduleRoutes)
+	rep, err := schedule.PassWith(e.ctx, st, scheduleNow, scheduleExecutor(st.Dir), scheduleRoutes, schedulePassOptions())
 	if err != nil {
 		e.errf("schedule tick: %v", err)
 		return exitFailed
@@ -609,7 +616,7 @@ func scheduleDaemon(e env, st schedule.Store, args []string) int {
 	}
 	exec := scheduleExecutor(st.Dir)
 	for {
-		rep, err := schedule.Pass(e.ctx, st, scheduleNow, exec, scheduleRoutes)
+		rep, err := schedule.PassWith(e.ctx, st, scheduleNow, exec, scheduleRoutes, schedulePassOptions())
 		if err != nil {
 			e.errf("schedule daemon: %v", err)
 		} else {

@@ -237,10 +237,18 @@ Rules that apply only to command jobs:
   carrying `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or
   `KEEPGOING_SUPERVISED_LOOP`, a cooperative check. `disable` never is.
   Studio does not offer `enable` for a command job in this slice.
+- An executor (`tick` or `daemon`) running in a session with one of those
+  markers leaves command jobs alone: a requested occurrence stays
+  `requested`, a due slot is not recorded and the schedule's evaluation point
+  does not move, so nothing is spent from the caps. The pass reports the
+  schedule as waiting. The next executor without the markers admits the
+  request and treats the slot under the missed-run policy. Agent schedules
+  are unaffected.
 - The executor starts its own binary (`os.Executable`) with
   `cortex audit turns --since 24h --slug SLUG --max-cost-usd N --json`, in the
   schedule state's `run` directory, with its own environment minus BB and
-  Claude Code session variables. The timeout, process group and unknown-outcome
+  Claude Code session variables and the supervisor markers
+  `LOOPTENDER_SUPERVISED_LOOP` and `KEEPGOING_SUPERVISED_LOOP`. The timeout, process group and unknown-outcome
   handling are those of an agent run.
 - Success is exit 0 with the audit's JSON summary. A summary reporting
   `stoppedAtCap` is recorded `succeeded` with the reason `stopped_at_cost_cap`.
@@ -248,8 +256,8 @@ Rules that apply only to command jobs:
   reports no provider refusal as a structured class.
 
 Every schedule kind: `disable` also records a requested, not yet started
-occurrence `skipped` (`disabled`), so a disable wins over a pending `run-now`
-at the next pass.
+occurrence of that schedule `skipped` (`disabled`), so a disable wins over a
+pending `run-now` at the next pass. Other schedules' requests are untouched.
 
 ## Where it lives
 

@@ -7,14 +7,20 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/envvar"
 )
 
-const maxOutputBytes = 8 << 20
+const (
+	maxOutputBytes          = 8 << 20
+	legacySupervisedLoopVar = "KEEPGOING_SUPERVISED_LOOP"
+)
 
 type ProcessExecutor struct {
 	Dir  string
@@ -118,7 +124,11 @@ func (p ProcessExecutor) runCommand(ctx context.Context, job Job, started func(p
 		return Result{}
 	}
 	argv := append([]string{self}, job.Command...)
-	res, out := runProcess(ctx, job.Timeout, argv, p.Dir, envvar.WithoutSupervisorSession(os.Environ()), nil, started)
+	env := slices.DeleteFunc(envvar.WithoutSupervisorSession(os.Environ()), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return name == control.SupervisedLoopVar || name == legacySupervisedLoopVar
+	})
+	res, out := runProcess(ctx, job.Timeout, argv, p.Dir, env, nil, started)
 	if res.ExitCode == nil || out.over {
 		return res
 	}

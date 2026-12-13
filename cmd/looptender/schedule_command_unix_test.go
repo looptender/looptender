@@ -92,3 +92,43 @@ func TestScheduledSweepUnderAHigherCapIsComplete(t *testing.T) {
 		t.Fatalf("occurrence %+v calls %d", o, calls)
 	}
 }
+
+func TestScheduleProjectFollowsTheMemorySymlink(t *testing.T) {
+	f := newCheckTurnFixture(t)
+	first, second := filepath.Join(t.TempDir(), "first"), filepath.Join(t.TempDir(), "second")
+	if err := os.Rename(f.memoryDir, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(second, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(first, f.memoryDir); err != nil {
+		t.Fatal(err)
+	}
+	p, err := scheduleCortexProject("example-svc")
+	want, _ := filepath.EvalSymlinks(first)
+	if err != nil || p.MemoryDir != want || p.Slug != "example-svc" {
+		t.Fatalf("project %+v %v, want %s", p, err, want)
+	}
+	s := schedule.Schedule{Name: "Example sweep", JobKind: schedule.JobCommand, Command: schedule.CommandCortexAuditTurns, Slug: "example-svc", MaxCostUSD: 0.5, Missed: schedule.MissedCoalesce, Timeout: "30m0s", Trigger: schedule.Trigger{Kind: schedule.KindEvery, Every: "24h", Anchor: time.Date(2026, 12, 8, 6, 30, 0, 0, time.UTC)}}
+	before, err := s.CurrentRevision(scheduleRoutes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(f.memoryDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(second, f.memoryDir); err != nil {
+		t.Fatal(err)
+	}
+	after, err := s.CurrentRevision(scheduleRoutes)
+	if err != nil || after == before {
+		t.Fatalf("revision %s then %s (%v): a re-pointed memory directory kept its revision", before, after, err)
+	}
+	if err := os.Remove(f.memoryDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scheduleCortexProject("example-svc"); err == nil {
+		t.Fatal("a missing memory directory resolved")
+	}
+}

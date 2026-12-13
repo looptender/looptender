@@ -104,6 +104,15 @@ looptender cortex audit turns --since 24h --slug example-project --max-cost-usd 
   supervised sessions. `disable`, `list`, `show` and `history` always work.
   Studio lists a command schedule and can disable it; in this version it does
   not offer to enable one.
+- **Run only by a person's executor.** A `schedule tick` or `schedule daemon`
+  running in a session with one of those markers does not run a command
+  schedule. It leaves a requested run requested and records nothing for a due
+  slot, so nothing counts against the caps, and it prints that the schedule
+  waits for an executor a person started. That executor runs the request at
+  its next pass. A slot that came due meanwhile follows the missed-run policy
+  when it gets there: with `coalesce` the latest due slot still runs, late;
+  with `skip` a slot more than 10 minutes late is recorded `missed`. Agent
+  schedules run under any executor, as before.
 - **Once a day, one per project.** The trigger is `--every 24h` or a cron
   with one minute and one hour (`30 21 * * *`). A project has at most one
   sweep schedule. The owned-schedule limits apply as for any schedule: one run
@@ -121,7 +130,8 @@ looptender cortex audit turns --since 24h --slug example-project --max-cost-usd 
   project's memory directory, and its `runs.jsonl`. It never writes a note,
   `MEMORY.md`, the decisions record or a ledger; that limit is the audit's
   code, not a prompt.
-- **What it reads, and on which login.** The executor's own environment:
+- **What it reads, and on which login.** The environment of the executor
+  that runs it, minus BB, Claude Code and supervisor session variables:
   Claude Code transcripts under `$CLAUDE_CONFIG_DIR/projects` and
   `~/.claude/projects`, and the model call on that login. Transcripts in
   other account directories are not read, because the fixed command passes no
@@ -135,8 +145,10 @@ looptender cortex audit turns --since 24h --slug example-project --max-cost-usd 
   its new revision.
 
 Disabling any schedule also cancels a run that was requested and has not
-started: it is recorded `skipped` (`disabled`). A run already going is not
-stopped.
+started: it is recorded `skipped` (`disabled`). Other schedules' requests are
+untouched, and a run already going is not stopped. Studio offers disable only
+for an enabled schedule, so a run requested on a disabled schedule is
+cancelled from the command line with `looptender schedule disable`.
 
 ### What other programs on your account can still change
 
@@ -148,6 +160,9 @@ guard against a program running as you:
   writing an enabled schedule with a matching revision;
 - it can replace the `looptender` binary the executor starts, or put another
   `claude` earlier on the executor's `PATH`;
+- it can start an executor without the markers. The login, the transcripts
+  read and the `claude` that runs all come from the environment of whichever
+  executor runs the schedule; the revision does not cover them;
 - it can link more repositories to the project in the Cortex registry, which
   changes which sessions are read but not the revision;
 - it writes the transcripts the audit reads.

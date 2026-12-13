@@ -132,3 +132,61 @@ func TestScheduleCommandAddRefusals(t *testing.T) {
 		}
 	}
 }
+
+type scheduleKindRunner struct{ commands, agents int }
+
+func (r *scheduleKindRunner) Run(_ context.Context, job schedule.Job, started func(int) error) schedule.Result {
+	if job.Command != nil {
+		r.commands++
+	} else {
+		r.agents++
+	}
+	if err := started(4242); err != nil {
+		return schedule.Result{Started: true, Stopped: true}
+	}
+	z := 0
+	return schedule.Result{Started: true, ExitCode: &z, Completed: true}
+}
+
+func TestScheduleTickInAMarkedSessionLeavesCommandJobs(t *testing.T) {
+	for _, marker := range append([]string{""}, cortexAgentMarker...) {
+		name := marker
+		if name == "" {
+			name = "person"
+		}
+		t.Run(name, func(t *testing.T) {
+			c := newScheduleCLI(t)
+			scheduleFakeProjects(t)
+			scheduleAsPerson(t)
+			kinds := &scheduleKindRunner{}
+			scheduleExecutor = func(string) schedule.Executor { return kinds }
+			s := c.addSweep(exitOK)
+			c.run(exitOK, "enable", s.ID, "--revision", s.Revision)
+			c.run(exitOK, "run-now", s.ID, "--revision", s.Revision, "--key", "example-1")
+			c.run(exitOK, "add", "--name", "Example", "--route", "example-large", "--prompt-file", c.prompt, "--workdir", filepath.Dir(c.prompt), "--every", "1h")
+			var agent scheduleListOut
+			if err := json.Unmarshal([]byte(c.run(exitOK, "list", "--json")), &agent); err != nil {
+				t.Fatal(err)
+			}
+			a := agent.Items[1]
+			c.run(exitOK, "run-now", a.ID, "--revision", a.Revision, "--key", "example-1")
+			if marker != "" {
+				t.Setenv(marker, "example-marker")
+			}
+			out := c.run(exitOK, "tick")
+			if marker == "" {
+				if kinds.commands != 1 || kinds.agents != 1 {
+					t.Fatalf("control: commands %d agents %d\n%s", kinds.commands, kinds.agents, out)
+				}
+				return
+			}
+			if kinds.commands != 0 || kinds.agents != 1 || !strings.Contains(out, s.ID+": a command schedule; this executor runs in a BB thread or supervised session") {
+				t.Fatalf("commands %d agents %d\n%s", kinds.commands, kinds.agents, out)
+			}
+			var hist []schedule.Occurrence
+			if err := json.Unmarshal([]byte(c.run(exitOK, "history", s.ID, "--json")), &hist); err != nil || len(hist) != 1 || hist[0].State != schedule.StateRequested {
+				t.Fatalf("history %v %+v", err, hist)
+			}
+		})
+	}
+}

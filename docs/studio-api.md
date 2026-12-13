@@ -1368,7 +1368,9 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
   Looptender command and starts no agent) has an empty `target` in this
   version, and Studio does not offer `enable` for it: `prepare` refuses, and
   a person enables it from a terminal with `looptender schedule enable`.
-  `disable` works as for any schedule.
+  `disable` works as for any schedule, and is offered only while a schedule
+  is enabled; a run requested on a disabled schedule is cancelled with
+  `looptender schedule disable`.
 - **Redaction and privacy.** `GET api/v2/schedules` defaults to
   `identifiers: false`, withholding `target.route`, `target.workdir`,
   `target.promptFile`, occurrence IDs (`lastRun.id`, `active.id`,

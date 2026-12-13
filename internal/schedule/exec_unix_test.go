@@ -105,7 +105,7 @@ func commandStandIn(t *testing.T, body string) (self, record string) {
 	record = filepath.Join(dir, "record")
 	self = filepath.Join(dir, "example-looptender")
 	testexec.Script(t, self, "#!/bin/sh\n"+
-		"{ echo \"argv=$*\"; echo \"pwd=$(pwd -P)\"; echo \"account=$CLAUDE_CONFIG_DIR\"; echo \"thread=$BB_THREAD_ID\"; echo \"stdin=$(cat)\"; } > '"+record+"'\n"+body+"\n")
+		"{ echo \"argv=$*\"; echo \"pwd=$(pwd -P)\"; echo \"account=$CLAUDE_CONFIG_DIR\"; echo \"thread=$BB_THREAD_ID\"; echo \"loop=$LOOPTENDER_SUPERVISED_LOOP$KEEPGOING_SUPERVISED_LOOP\"; echo \"stdin=$(cat)\"; } > '"+record+"'\n"+body+"\n")
 	return self, record
 }
 
@@ -117,6 +117,8 @@ func commandJob() Job {
 func TestProcessExecutorRunsTheCommandDirectly(t *testing.T) {
 	self, record := commandStandIn(t, `echo '{"summary":{"stoppedAtCap":true},"findings":[]}'`)
 	t.Setenv("BB_THREAD_ID", "thr_example")
+	t.Setenv("LOOPTENDER_SUPERVISED_LOOP", "example-loop")
+	t.Setenv("KEEPGOING_SUPERVISED_LOOP", "example-loop")
 	t.Setenv("CLAUDE_CONFIG_DIR", "/private/example/login")
 	dir := t.TempDir()
 	p := ProcessExecutor{Dir: dir, self: self, cli: map[string]string{"claude-code": "/nonexistent/example-agent"}}
@@ -127,7 +129,7 @@ func TestProcessExecutorRunsTheCommandDirectly(t *testing.T) {
 	raw, _ := os.ReadFile(record)
 	got := string(raw)
 	real, _ := filepath.EvalSymlinks(dir)
-	for _, want := range []string{"argv=cortex audit turns --since 24h --slug example-project --max-cost-usd 0.5 --json\n", "pwd=" + real + "\n", "account=/private/example/login\n", "stdin=\n", "thread=\n"} {
+	for _, want := range []string{"argv=cortex audit turns --since 24h --slug example-project --max-cost-usd 0.5 --json\n", "pwd=" + real + "\n", "account=/private/example/login\n", "stdin=\n", "thread=\n", "loop=\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("record lacks %q:\n%s", want, got)
 		}

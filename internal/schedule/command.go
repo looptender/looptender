@@ -75,8 +75,12 @@ func plainNumber(s string) bool {
 	if s == "" || len(s) > 2 {
 		return false
 	}
-	_, err := strconv.Atoi(s)
-	return err == nil && !strings.HasPrefix(s, "+") && !strings.HasPrefix(s, "-")
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func (s Schedule) checkCommandDefinition() error {

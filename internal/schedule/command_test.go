@@ -1,6 +1,7 @@
 package schedule
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"math"
@@ -209,28 +210,146 @@ func TestCommandPartialUnknownAndTimeout(t *testing.T) {
 	}
 }
 
-func TestDisableWinsOverARequestedRun(t *testing.T) {
-	for _, disable := range []bool{true, false} {
+func TestDisableCancelsOnlyThatScheduleRequest(t *testing.T) {
+	for _, kind := range []string{JobCommand, JobAgent} {
+		for _, disable := range []bool{true, false} {
+			f := newFixture(t)
+			known := f.projects(t)
+			known["example-second"] = filepath.Join(t.TempDir(), "memory")
+			var target Schedule
+			if kind == JobCommand {
+				target = f.addCommand("example-project", 0, dailyUTC)
+			} else {
+				target = f.add(hourlyUTC)
+			}
+			other := f.addCommand("example-second", 0, dailyUTC)
+			occ, err := f.st.RunNow(target.ID, target.Revision, "example-key", f.now, f.lookup)
+			if err != nil {
+				t.Fatal(err)
+			}
+			kept, err := f.st.RunNow(other.ID, other.Revision, "example-key", f.now, f.lookup)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if disable {
+				if err := f.st.Disable(target.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r := &fakeRunner{result: ok0()}
+			f.pass(r)
+			f.now = f.now.Add(20 * time.Minute)
+			f.pass(r)
+			switch {
+			case disable && (f.state(occ) != "skipped/disabled" || f.state(kept) != "succeeded/" || len(r.jobs) != 1):
+				t.Fatalf("%s: disable cancelled %s, other %s, jobs %d", kind, f.state(occ), f.state(kept), len(r.jobs))
+			case !disable && (f.state(occ) != "succeeded/" || f.state(kept) != "succeeded/"):
+				t.Fatalf("%s control: %s %s", kind, f.state(occ), f.state(kept))
+			}
+		}
+	}
+}
+
+func TestMarkedExecutorLeavesCommandJobsUnstarted(t *testing.T) {
+	for _, skip := range []bool{true, false} {
 		f := newFixture(t)
 		f.projects(t)
-		s := f.addCommand("example-project", 0, dailyUTC)
-		occ, err := f.st.RunNow(s.ID, s.Revision, "example-key", f.now, f.lookup)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if disable {
-			if err := f.st.Disable(s.ID); err != nil {
+		sweep := f.addCommand("example-project", 0, dailyUTC)
+		agent := f.add(hourlyUTC)
+		for _, s := range []Schedule{sweep, agent} {
+			if err := f.st.Enable(s.ID, s.Revision, f.now, f.lookup); err != nil {
 				t.Fatal(err)
 			}
 		}
-		r := &fakeRunner{result: ok0()}
-		f.pass(r)
-		switch {
-		case disable && (len(r.jobs) != 0 || f.state(occ) != "skipped/disabled"):
-			t.Fatalf("a run requested before disable ran: jobs %d state %s", len(r.jobs), f.state(occ))
-		case !disable && len(r.jobs) != 1:
-			t.Fatalf("control: the requested run did not run: %s", f.state(occ))
+		occ, err := f.st.RunNow(sweep.ID, sweep.Revision, "example-key", f.now, f.lookup)
+		if err != nil {
+			t.Fatal(err)
 		}
+		r := &fakeRunner{result: ok0()}
+		f.now = utc("2026-12-08T06:30:20Z")
+		rep, err := PassWith(context.Background(), f.st, f.clock, r, f.lookup, PassOptions{SkipCommands: skip})
+		if err != nil {
+			t.Fatal(err)
+		}
+		slot := sweep.ID + "@20261208T0630Z"
+		if !skip {
+			if f.state(occ) != "succeeded/" || len(rep.Waiting) != 0 {
+				t.Fatalf("control: %s waiting %v", f.state(occ), rep.Waiting)
+			}
+			continue
+		}
+		for _, j := range r.jobs {
+			if j.Command != nil {
+				t.Fatalf("a marked executor ran a command job: %+v", j)
+			}
+		}
+		if len(r.jobs) == 0 || f.state(occ) != "requested/" || f.state(slot) != "" || !slices.Equal(rep.Waiting, []string{sweep.ID}) {
+			t.Fatalf("jobs %d request %s slot %q waiting %v", len(r.jobs), f.state(occ), f.state(slot), rep.Waiting)
+		}
+		f.now = utc("2026-12-08T06:40:20Z")
+		f.pass(r)
+		if f.state(occ) != "succeeded/" {
+			t.Fatalf("the person's executor did not run the request: %s", f.state(occ))
+		}
+	}
+}
+
+func TestSlotLeftByAMarkedExecutorFollowsTheMissedPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		missed, want string
+	}{{MissedCoalesce, "succeeded/"}, {MissedSkip, "missed/late"}} {
+		f := newFixture(t)
+		f.projects(t)
+		d := Draft{Name: "Example sweep", Command: CommandCortexAuditTurns, Slug: "example-project", Trigger: dailyUTC, Missed: tc.missed}
+		s, err := New(d, f.now, f.lookup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.st.Add(s); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.st.Enable(s.ID, s.Revision, f.now, f.lookup); err != nil {
+			t.Fatal(err)
+		}
+		r := &fakeRunner{result: ok0()}
+		f.now = utc("2026-12-08T06:30:20Z")
+		if _, err := PassWith(context.Background(), f.st, f.clock, r, f.lookup, PassOptions{SkipCommands: true}); err != nil {
+			t.Fatal(err)
+		}
+		slot := s.ID + "@20261208T0630Z"
+		if len(r.jobs) != 0 || f.state(slot) != "" {
+			t.Fatalf("a marked executor recorded or ran the slot: %q jobs %d", f.state(slot), len(r.jobs))
+		}
+		f.now = utc("2026-12-08T06:55:20Z")
+		f.pass(r)
+		if f.state(slot) != tc.want {
+			t.Fatalf("%s: slot %s", tc.missed, f.state(slot))
+		}
+	}
+}
+
+func TestCommandProjectMustResolveToItself(t *testing.T) {
+	f := newFixture(t)
+	old := Projects
+	t.Cleanup(func() { Projects = old })
+	var answer Project
+	Projects = func(string) (Project, error) { return answer, nil }
+	s := Schedule{Name: "Example sweep", JobKind: JobCommand, Command: CommandCortexAuditTurns, Slug: "example-project", MaxCostUSD: 0.5, Missed: MissedCoalesce, Timeout: "30m0s", Trigger: dailyUTC}
+	for _, p := range []Project{{Slug: "example-other", MemoryDir: "/private/example/memory"}, {Slug: "example-project", MemoryDir: "example/memory"}} {
+		answer = p
+		if _, err := s.Resolve(f.lookup); err == nil {
+			t.Errorf("project %+v resolved", p)
+		}
+	}
+	answer = Project{Slug: "../example", MemoryDir: "/private/example/memory"}
+	bad := s
+	bad.Slug = "../example"
+	if _, err := bad.Resolve(f.lookup); err == nil {
+		t.Error("an invalid slug resolved through a lookup that accepts it")
+	}
+	answer = Project{Slug: "example-project", MemoryDir: "/private/example/memory"}
+	if _, err := s.Resolve(f.lookup); err != nil {
+		t.Fatalf("control: %v", err)
 	}
 }
 
@@ -292,6 +411,19 @@ func TestReadCommandResult(t *testing.T) {
 		c, p := readCommandResult(tc.code, []byte(tc.out))
 		if c != tc.completed || p != tc.partal {
 			t.Errorf("%s: completed %v partial %v", tc.name, c, p)
+		}
+	}
+}
+
+func TestDailyFieldsArePlainNumbers(t *testing.T) {
+	for _, v := range []string{"+5", "-5", "5 ", "0x", "", "100", "*/5"} {
+		if plainNumber(v) {
+			t.Errorf("%q accepted", v)
+		}
+	}
+	for _, v := range []string{"0", "05", "59"} {
+		if !plainNumber(v) {
+			t.Errorf("%q refused", v)
 		}
 	}
 }
