@@ -20,6 +20,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/envvar"
@@ -62,6 +63,8 @@ type Entry struct {
 	Last         *Observation `json:"lastObservation"`
 	Attempt      *Observation `json:"lastAttempt"`
 	DefaultLogin bool         `json:"defaultLogin,omitempty"`
+	Billing      string       `json:"billing,omitempty"`
+	KeySource    string       `json:"keySource,omitempty"`
 }
 type File struct {
 	SchemaVersion int     `json:"schemaVersion"`
@@ -91,7 +94,65 @@ func needsDefaultLoginSchema(f File) bool {
 	return false
 }
 
-func knownSchema(v int) bool { return v >= 1 && v <= DefaultLoginSchema }
+const BillingSchema = 5
+
+const (
+	KeySourceToolStore      = "tool_store"
+	KeySourceKeychainHelper = "keychain_helper"
+)
+
+func needsBillingSchema(f File) bool {
+	for _, e := range f.Entries {
+		if e.Billing != "" || e.KeySource != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func knownSchema(v int) bool { return v >= 1 && v <= BillingSchema }
+
+func validBilling(e Entry) bool {
+	switch e.Billing {
+	case "":
+		return e.KeySource == ""
+	case string(billing.Metered), string(billing.Local):
+	default:
+		return false
+	}
+	if e.Provider != "claude-code" || e.Mode != "explicit_directory" {
+		return false
+	}
+	switch e.KeySource {
+	case KeySourceToolStore, KeySourceKeychainHelper:
+		return true
+	case "":
+		return e.Billing == string(billing.Local)
+	}
+	return false
+}
+
+func (e Entry) BillingBasis() billing.Basis { return billing.Of(e.Billing) }
+
+func BillingProblem(e Entry) string {
+	switch {
+	case e.Billing != "" && e.Billing != string(billing.Metered) && e.Billing != string(billing.Local):
+		return "--billing must be subscription, metered or local"
+	case e.Billing == "" && e.KeySource != "":
+		return "--key-source applies only to a metered or local account"
+	case e.Billing == "":
+		return ""
+	case e.Provider != "claude-code" || e.Mode != "explicit_directory":
+		return "a metered or local account is a Claude Code account directory (--provider claude-code --selection explicit_directory) in this version"
+	case e.DefaultLogin:
+		return "this computer's default Claude Code login is never a metered or local account"
+	case e.KeySource != "" && e.KeySource != KeySourceToolStore && e.KeySource != KeySourceKeychainHelper:
+		return "--key-source must be tool_store or keychain_helper; a key in the environment is not supported yet"
+	case e.Billing == string(billing.Metered) && e.KeySource == "":
+		return "a metered account needs --key-source tool_store or keychain_helper: where the agent program finds the key"
+	}
+	return ""
+}
 
 func DefaultLoginEntry(f File) *Entry {
 	for i := range f.Entries {
@@ -104,6 +165,8 @@ func DefaultLoginEntry(f File) *Entry {
 
 func LowestSchema(f File) int {
 	switch {
+	case needsBillingSchema(f):
+		return BillingSchema
 	case needsDefaultLoginSchema(f):
 		return DefaultLoginSchema
 	case needsGrokHomeSchema(f):
@@ -230,6 +293,9 @@ func validEntry(e Entry) bool {
 		return false
 	}
 	if e.DefaultLogin && (e.Provider != "claude-code" || e.Mode != "explicit_directory") {
+		return false
+	}
+	if !validBilling(e) || (e.DefaultLogin && e.Billing != "") {
 		return false
 	}
 	if supported(e.Provider) {
@@ -560,7 +626,7 @@ func Load(dir string) (File, error) {
 	var f File
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
-	if d.Decode(&f) != nil || d.Decode(new(any)) != io.EOF || !knownSchema(f.SchemaVersion) || (f.SchemaVersion == 1 && needsPlanSchema(f)) || (f.SchemaVersion < GrokHomeSchema && needsGrokHomeSchema(f)) || (f.SchemaVersion < DefaultLoginSchema && needsDefaultLoginSchema(f)) || !validToken(f.Salt) || f.Entries == nil || len(f.Entries) > MaxEntries {
+	if d.Decode(&f) != nil || d.Decode(new(any)) != io.EOF || !knownSchema(f.SchemaVersion) || (f.SchemaVersion == 1 && needsPlanSchema(f)) || (f.SchemaVersion < GrokHomeSchema && needsGrokHomeSchema(f)) || (f.SchemaVersion < DefaultLoginSchema && needsDefaultLoginSchema(f)) || (f.SchemaVersion < BillingSchema && needsBillingSchema(f)) || !validToken(f.Salt) || f.Entries == nil || len(f.Entries) > MaxEntries {
 		return File{}, ErrInvalid
 	}
 	ids := map[string]bool{}
@@ -619,9 +685,11 @@ func Update(dir string, fn func(*File) error) error {
 		return err
 	}
 	switch {
+	case needsBillingSchema(f):
+		f.SchemaVersion = BillingSchema
 	case needsDefaultLoginSchema(f):
 		f.SchemaVersion = DefaultLoginSchema
-	case loadedSchema == DefaultLoginSchema:
+	case loadedSchema >= DefaultLoginSchema:
 		f.SchemaVersion = LowestSchema(f)
 	default:
 		if loadedSchema >= 2 || needsPlanSchema(f) {
@@ -691,6 +759,12 @@ func Revise(f File, old Entry, e Entry, caller string, now time.Time, env []stri
 	e = NewEntry(f, e, caller, now, env)
 	e.ID = old.ID
 	e.DefaultLogin = old.DefaultLogin && e.Provider == "claude-code" && e.Mode == "explicit_directory"
+	if e.Billing == "" && e.KeySource == "" && !e.DefaultLogin {
+		e.Billing, e.KeySource = old.Billing, old.KeySource
+		if !validBilling(e) {
+			e.Billing, e.KeySource = "", ""
+		}
+	}
 	return e
 }
 
@@ -744,6 +818,8 @@ type Card struct {
 	NeedsPerson     bool           `json:"needsPerson"`
 	Attention       string         `json:"attention,omitempty"`
 	Routes          string         `json:"routes,omitempty"`
+	Billing         string         `json:"billing"`
+	KeySource       string         `json:"keySource,omitempty"`
 	Status          Status         `json:"status"`
 	unbound         *bool
 }
@@ -785,7 +861,7 @@ func Project(f File, now time.Time) View {
 	unavailable := Evidence{Text: "Unavailable", State: "unavailable", Freshness: "unavailable"}
 	notRecorded := Evidence{Text: "Not recorded", State: "unavailable", Freshness: "unavailable", Missing: MissingNotRecorded}
 	for _, e := range f.Entries {
-		c := Card{ID: e.ID, Handle: f.Handle(e.ID), Label: e.Label, Provider: e.Provider, Selection: e.Mode, Auth: Evidence{Text: "Not checked", State: "unchecked", Freshness: "unavailable"}, Plan: unavailable, ConfiguredModel: notRecorded, ObservedModel: notRecorded, Uses: "unavailable", Identity: "selected_context_only"}
+		c := Card{ID: e.ID, Handle: f.Handle(e.ID), Label: e.Label, Provider: e.Provider, Selection: e.Mode, Billing: string(e.BillingBasis()), KeySource: e.KeySource, Auth: Evidence{Text: "Not checked", State: "unchecked", Freshness: "unavailable"}, Plan: unavailable, ConfiguredModel: notRecorded, ObservedModel: notRecorded, Uses: "unavailable", Identity: "selected_context_only"}
 		if !supported(e.Provider) && !SignInCheckedExternally(e.Provider) {
 			c.Auth.State = "unavailable"
 			c.Auth.Text = "Externally managed or unsupported"

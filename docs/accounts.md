@@ -243,6 +243,45 @@ build, clear the mark from Studio or with `looptender accounts default-login
 --clear` (person only, refused in a BB thread or supervised session), and
 answer the step again after upgrading. Clearing while switching is on leaves
 sessions on the default login without switching until it is named again.
+
+**Catalog schema 5 (unreleased): an account's billing basis.** A Claude Code
+`explicit_directory` entry may record who pays for its turns and where the
+agent program finds the key, never the key itself:
+
+    looptender accounts add --label "example-gateway" --provider claude-code \
+      --selection explicit_directory --account-dir /private/example/accounts/example-gateway \
+      --billing metered --key-source keychain_helper
+
+`--billing` is `subscription` (the default, stored as no field), `metered` or
+`local`; `--key-source` is `tool_store` (the agent program's own login store)
+or `keychain_helper` (the directory's `settings.json` runs a helper that reads
+the keychain). A metered entry needs a key source; a local one may have none.
+A key in the environment is not a key source yet. The default-login entry and
+any other provider are refused. `accounts update` keeps the basis unless
+`--billing` or `--key-source` is given, and clears it if the entry stops being
+a Claude Code account directory. A route that names the entry with `account:`
+must declare the same `billing`, or `validate` refuses it
+(`billing_mismatch`). Studio's account cards carry `billing` (always) and
+`keySource` (when set); showing them is a later Studio change. See
+[API routes](api-routes.md).
+
+What is written when: only a write that leaves some entry with `billing` or
+`keySource` set writes schema 5. Reading never rewrites the file, and any
+other write to a catalog with no such entry writes the schema it wrote before.
+Setting an entry back to subscription (`accounts update --billing
+subscription --key-source ""`) writes the lowest schema the rest of the
+catalog needs (4 with the default-login mark, 3 with a Grok Build home, 2 with
+plan evidence, otherwise 1). A build without this change refuses a schema-5
+catalog as a whole, as it refuses any schema it does not know: everything in
+that build that reads the catalog (the `accounts` commands, Studio's Accounts
+page, usage readings, subscription switching) treats it as unreadable, and
+`validate` warns that the catalog could not be read but does not stop
+supervision. To roll
+back, set every metered or local entry back to subscription with this build
+first, then install the older one; or restore a copy of `accounts.json` taken
+before the first such entry was added (anything recorded after the copy is
+lost). Do not lower `schemaVersion` by hand: a file with billing fields under
+an older number is refused by both builds.
 `looptender accounts default-login` with no flag shows which account is marked.
 "Person only" here is based on the environment: the command and the Studio
 steps are refused when `BB_THREAD_ID` or the supervised-loop variable is set,
@@ -543,7 +582,9 @@ the inherited environment, the entry is inherited, which is not an isolated
 login. A key used with no supported CLI can be an externally_managed entry with
 --provider other. In every case the key itself is never a field: looptender
 never stores or reads it, and the entry records only the label and the
-selected context.
+selected context. A Claude Code key in its own account directory can also be
+recorded as a metered account with `--billing metered --key-source`
+("Catalog schema 5" above).
 
 **Route account groups are separate labels.** A route's group (shown in the
 panel as its account group) is also free text you choose. It names the usage
@@ -1190,8 +1231,8 @@ The protocol follows [official app-server authentication documentation](https://
 The plan allowlist follows Codex CLI 0.163.0's generated `GetAccountResponse`
 `PlanType` enum, excluding `unknown`; future values stay unavailable until reviewed.
 No shared adapter/package boundary changes. Panel refresh remains snapshot-only.
-The reader accepts private catalog schemas 1 to 4 (schemas 3 and 4 are described in
-"Catalog schema 3" and "Catalog schema 4" under [Select an existing context](#select-an-existing-context)). Schema 1 remains
+The reader accepts private catalog schemas 1 to 5 (schemas 3, 4 and 5 are described in
+"Catalog schema 3", "Catalog schema 4" and "Catalog schema 5" under [Select an existing context](#select-an-existing-context)). Schema 1 remains
 unchanged for legacy-compatible writes: no-op updates, Claude-only checks and
 observations with no plan omit absent `planObservedAt` and `planReason` fields.
 Reading a catalog never upgrades or rewrites it.
