@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/claim"
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/lock"
 )
 
 func withClaimClock(t *testing.T, at time.Time) {
@@ -173,11 +175,124 @@ func TestDaemonWaitSignatureFollowsTheClaim(t *testing.T) {
 	before := waitSignature(dir)
 	now := time.Now().UTC()
 	if _, err := claim.Update(claim.Dir(dir), claim.KindSession, func(*claim.Record, bool) (claim.Change, error) {
-		return claim.Change{Next: &claim.Record{Loop: "example-loop", Since: now, Until: now.Add(time.Hour), By: claim.By{Kind: claim.ByPerson}}}, nil
+		return claim.Change{Next: &claim.Record{Loop: "example-loop", Since: now, At: now, Until: now.Add(time.Hour), By: claim.By{Kind: claim.ByPerson}}}, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if waitSignature(dir) == before {
 		t.Fatal("a claim did not change the daemon's wait signature")
+	}
+}
+
+func TestClaimSessionForBounds(t *testing.T) {
+	f := newFixture(t)
+	dir := archiveFixtureDir(t, f)
+	withClaimClock(t, time.Now().UTC())
+	asPerson(t)
+	withReplyChain(t, false)
+	for _, d := range []string{"0s", "59s", "-1h", "12h1m"} {
+		if code, out, errs := f.run("claim", "session", "--for", d); code != exitUsage || out != "" || !strings.Contains(errs, "--for must be between 1m0s and 12h0m0s") {
+			t.Fatalf("--for %s: %d %s %s", d, code, out, errs)
+		}
+	}
+	if storedClaim(t, dir) != nil {
+		t.Fatal("a refused --for stored a claim")
+	}
+	for _, d := range []string{"1m", "12h"} {
+		if code, out, errs := f.run("claim", "session", "--for", d); code != exitOK || !strings.Contains(out, "a person is in this session until") {
+			t.Fatalf("--for %s: %d %s %s", d, code, out, errs)
+		}
+	}
+	if code, _, _ := f.run("claim", "session", "--release", "--for", "1h"); code != exitUsage {
+		t.Fatal("--release with --for accepted")
+	}
+}
+
+func TestClaimSessionWaitsForARunningCheckAndSaysSo(t *testing.T) {
+	f := newFixture(t)
+	dir := archiveFixtureDir(t, f)
+	withClaimClock(t, time.Now().UTC())
+	asPerson(t)
+	withReplyChain(t, false)
+	oldWait, oldPoll := claimCheckWait, claimPoll
+	claimCheckWait, claimPoll = 300*time.Millisecond, 20*time.Millisecond
+	t.Cleanup(func() { claimCheckWait, claimPoll = oldWait, oldPoll })
+	l, err := lock.AcquireNamed(dir, lock.Tick)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ := f.run("claim", "session")
+	l.Release()
+	if code != exitOK || !strings.Contains(out, "a check of this loop is running; waiting up to 300ms") || !strings.Contains(out, "the check is still running after 300ms") {
+		t.Fatalf("held check: %s", out)
+	}
+	if !strings.Contains(out, "a BB thread shows in BB whether a turn is running; the claim does not stop a turn that is already running") {
+		t.Fatalf("turn line: %s", out)
+	}
+	code, out, _ = f.run("claim", "session")
+	if code != exitOK || strings.Contains(out, "a check of this loop is running") {
+		t.Fatalf("no check running: %s", out)
+	}
+}
+
+func TestClaimStatusOmitsTheDeviceName(t *testing.T) {
+	f := newFixture(t)
+	withClaimClock(t, time.Now().UTC())
+	asPerson(t)
+	withReplyChain(t, false)
+	if code, _, errs := f.run("claim", "session"); code != exitOK {
+		t.Fatal(errs)
+	}
+	_, js, _ := f.run("status", "--json")
+	if !strings.Contains(js, `"claims"`) || strings.Contains(js, "example-device") {
+		t.Fatalf("status json: %s", js)
+	}
+	if _, out, _ := f.run("claim", "list", "--json"); !strings.Contains(out, "example-device") {
+		t.Fatalf("claim list: %s", out)
+	}
+}
+
+func TestClaimStatusTextGivesTheFixForEachFault(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		make func(t *testing.T, dir string)
+		want string
+	}{
+		{"unreadable", func(t *testing.T, dir string) {
+			os.MkdirAll(claim.Dir(dir), 0o700)
+			os.WriteFile(filepath.Join(claim.Dir(dir), "session.json"), []byte("{"), 0o600)
+		}, decide.PersonClaimUnreadableReason},
+		{"open folder", func(t *testing.T, dir string) {
+			os.MkdirAll(claim.Dir(dir), 0o700)
+			os.Chmod(claim.Dir(dir), 0o755)
+		}, decide.PersonClaimUnsafeReason},
+		{"no end", func(t *testing.T, dir string) {
+			os.MkdirAll(claim.Dir(dir), 0o700)
+			now := time.Now().UTC().Format(time.RFC3339)
+			os.WriteFile(filepath.Join(claim.Dir(dir), "session.json"), []byte(`{"version":1,"kind":"session","loop":"example-loop","scope":"","since":"`+now+`","at":"`+now+`","by":{"kind":"person"},"generation":1}`), 0o600)
+		}, decide.PersonClaimNotInForceReason},
+	} {
+		f := newFixture(t)
+		dir := archiveFixtureDir(t, f)
+		tc.make(t, dir)
+		if _, out, _ := f.run("status"); !strings.Contains(out, "claim:     "+tc.want) {
+			t.Errorf("%s: %s", tc.name, out)
+		}
+	}
+}
+
+func TestClaimSessionSaysATurnIsAlreadyRunning(t *testing.T) {
+	f := newOpenFixture(t, "codex", nil)
+	cfg, err := config.Load(f.config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := claimTurnText(cfg); got != "no turn is running in this session now" {
+		t.Fatalf("idle: %s", got)
+	}
+	release := f.holdTurn(t)
+	defer release()
+	if got := claimTurnText(cfg); !strings.Contains(got, "a turn the loop started is still running in this session, and the claim does not stop it") {
+		t.Fatalf("running: %s", got)
 	}
 }

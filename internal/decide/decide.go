@@ -157,11 +157,31 @@ const (
 	PersonClaimNone       PersonClaim = ""
 	PersonClaimHeld       PersonClaim = "held"
 	PersonClaimUnreadable PersonClaim = "unreadable"
+	PersonClaimUnsafe     PersonClaim = "unsafe"
+	PersonClaimNotInForce PersonClaim = "not_in_force"
 )
 
 const PersonInSessionReason = "a person is in this session (looptender claim session); wakes, nudges and replies are withheld until they release it or it expires"
 
-const PersonClaimUnreadableReason = "the session's claim record could not be read; nothing sent; release it with looptender claim session --release"
+const PersonClaimUnreadableReason = "a person's claim record (claims/session.json in the loop's state directory) could not be read, so nothing is sent to the session; from a terminal, remove it with looptender claim session --release, then resume"
+
+const PersonClaimUnsafeReason = "the claims folder in the loop's state directory is a link or is open to other users, so a person's claim there cannot be trusted and nothing is sent to the session; make it a private folder of yours (chmod 700) or remove it if it is a link, then resume"
+
+const PersonClaimNotInForceReason = "a person's claim on this session is not in force as written (no end, an end more than 12 hours after it was set, or a start in the future), so nothing is sent to the session; from a terminal, release it with looptender claim session --release, then resume"
+
+func PersonClaimDecision(c PersonClaim) (Decision, bool) {
+	switch c {
+	case PersonClaimHeld:
+		return none(PersonInSessionReason), true
+	case PersonClaimUnreadable:
+		return Decision{Action: AwaitUser, Reason: PersonClaimUnreadableReason}, true
+	case PersonClaimUnsafe:
+		return Decision{Action: AwaitUser, Reason: PersonClaimUnsafeReason}, true
+	case PersonClaimNotInForce:
+		return Decision{Action: AwaitUser, Reason: PersonClaimNotInForceReason}, true
+	}
+	return Decision{}, false
+}
 
 type IdleSpacing struct {
 	First, Max    time.Duration
@@ -453,14 +473,11 @@ func decideRules(in Input) Decision {
 	if c.Completed {
 		return none("completed")
 	}
-	switch in.PersonClaim {
-	case PersonClaimHeld:
-		return none(PersonInSessionReason)
-	case PersonClaimUnreadable:
-		return none(PersonClaimUnreadableReason)
-	}
 	if in.DeadlineReached {
 		return Decision{Action: AwaitUser, Reason: "loop deadline reached; revise loop.limits.deadline before resuming"}
+	}
+	if d, ok := PersonClaimDecision(in.PersonClaim); ok {
+		return d
 	}
 	if in.SendLimitReached {
 		return Decision{Action: AwaitUser, Reason: SendLimitReason}

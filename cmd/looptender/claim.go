@@ -12,6 +12,9 @@ import (
 	"github.com/looptender/looptender/internal/claim"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/sessionopen"
 )
 
 const claimUsage = "usage: looptender claim session (-c FILE | --loop NAME) [--for DURATION]\n" +
@@ -62,7 +65,9 @@ func claimSessionCommand(e env, args []string) int {
 		e.errf("%s", claimUsage)
 		return exitUsage
 	}
-	if fs.NArg() != 0 || (*cfgPath != "" && *loopName != "") || (*directory != "" && *loopName == "") || (*release && *forFlag != 0) {
+	forSet := false
+	fs.Visit(func(f *flag.Flag) { forSet = forSet || f.Name == "for" })
+	if fs.NArg() != 0 || (*cfgPath != "" && *loopName != "") || (*directory != "" && *loopName == "") || (*release && forSet) {
 		e.errf("%s", claimUsage)
 		return exitUsage
 	}
@@ -84,7 +89,7 @@ func claimSessionCommand(e env, args []string) int {
 		return claimRelease(e, cfg, by, now)
 	}
 	d := *forFlag
-	if d == 0 {
+	if !forSet {
 		d = claim.DefaultFor
 	}
 	if d < claim.MinFor || d > claim.MaxFor {
@@ -120,7 +125,7 @@ func claimSet(e env, cfg *config.Config, d time.Duration, now time.Time) int {
 	}
 	extended := false
 	r, err := claim.Update(claim.Dir(cfg.Loop.StateDir), claim.KindSession, func(cur *claim.Record, _ bool) (claim.Change, error) {
-		next := claim.Record{Loop: cfg.Loop.Name, Since: now, Until: now.Add(d), By: claim.By{Kind: claim.ByPerson, Device: claimDevice()}}
+		next := claim.Record{Loop: cfg.Loop.Name, Since: now, At: now, Until: now.Add(d), By: claim.By{Kind: claim.ByPerson, Device: claimDevice()}}
 		if cur != nil && cur.State(now) == claim.Active {
 			next.Since, extended = cur.Since, true
 		}
@@ -135,7 +140,57 @@ func claimSet(e env, cfg *config.Config, d time.Duration, now time.Time) int {
 		verb = "extended"
 	}
 	fmt.Fprintf(e.stdout, "%s: a person is in this session until %s; wakes, nudges and replies to it are withheld until then or until `looptender claim session --release`. Stop and pause still apply.\n", verb, r.Until.Local().Format("2006-01-02 15:04 MST"))
+	claimAfterSet(e, cfg)
 	return exitOK
+}
+
+var claimCheckWait = 4 * time.Minute
+
+var claimPoll = time.Second
+
+func claimAfterSet(e env, cfg *config.Config) {
+	deadline := time.Now().Add(claimCheckWait)
+	told := false
+	for {
+		l, err := lock.AcquireNamed(cfg.Loop.StateDir, lock.Tick)
+		if err == nil {
+			l.Release()
+			break
+		}
+		if !errors.Is(err, lock.ErrHeld) {
+			fmt.Fprintln(e.stdout, "whether a check of this loop is running could not be read; a check re-reads the claim before it sends anything")
+			break
+		}
+		if !told {
+			fmt.Fprintf(e.stdout, "a check of this loop is running; waiting up to %s for it to end. It re-reads the claim before it sends anything, so it sends nothing unless it had already sent before the claim.\n", claimCheckWait)
+			told = true
+		}
+		if !time.Now().Before(deadline) {
+			fmt.Fprintf(e.stdout, "the check is still running after %s; it re-reads the claim before any send, but a send it already made is not taken back\n", claimCheckWait)
+			break
+		}
+		select {
+		case <-e.ctx.Done():
+			return
+		case <-time.After(claimPoll):
+		}
+	}
+	fmt.Fprintln(e.stdout, claimTurnText(cfg))
+}
+
+func claimTurnText(cfg *config.Config) string {
+	r, err := buildOpenReport(cfg)
+	switch {
+	case err != nil:
+		return "whether a turn is running in this session could not be read; the claim does not stop a turn that is already running"
+	case r.Adapter == "bb":
+		return "a BB thread shows in BB whether a turn is running; the claim does not stop a turn that is already running, so wait for it to end before you type"
+	case r.Turn == string(sessionopen.TurnRunning):
+		return "a turn the loop started is still running in this session, and the claim does not stop it: wait for it to end before you type, or both run on one conversation"
+	case r.Turn == string(sessionopen.TurnUnknown):
+		return "whether a turn is running in this session could not be read; the claim does not stop a turn that is already running"
+	}
+	return "no turn is running in this session now"
 }
 
 func claimRelease(e env, cfg *config.Config, by claim.By, now time.Time) int {
@@ -198,24 +253,27 @@ type claimView struct {
 	By         claim.By  `json:"by,omitzero"`
 	ReleasedAt time.Time `json:"releasedAt,omitzero"`
 	ReleasedBy *claim.By `json:"releasedBy,omitempty"`
+	At         time.Time `json:"at,omitzero"`
 	Generation int64     `json:"generation,omitempty"`
 	Text       string    `json:"text"`
 }
 
-const claimUnreadableText = "the claim record claims/session.json could not be read; nothing is sent until a person releases it with looptender claim session --release"
-
 func describeClaims(stateDir string, now time.Time) []claimView {
 	r, err := claim.Load(claim.Dir(stateDir), claim.KindSession)
 	switch {
+	case errors.Is(err, claim.ErrUnsafe):
+		return []claimView{{Kind: claim.KindSession, State: "unsafe", Text: decide.PersonClaimUnsafeReason}}
 	case err != nil:
-		return []claimView{{Kind: claim.KindSession, State: "unreadable", Text: claimUnreadableText}}
+		return []claimView{{Kind: claim.KindSession, State: "unreadable", Text: decide.PersonClaimUnreadableReason}}
 	case r == nil:
 		return nil
 	}
-	v := claimView{Kind: r.Kind, Loop: r.Loop, State: r.State(now), Since: r.Since, Until: r.Until, By: r.By, ReleasedAt: r.ReleasedAt, ReleasedBy: r.ReleasedBy, Generation: r.Generation}
+	v := claimView{Kind: r.Kind, Loop: r.Loop, State: r.State(now), Since: r.Since, At: r.At, Until: r.Until, By: r.By, ReleasedAt: r.ReleasedAt, ReleasedBy: r.ReleasedBy, Generation: r.Generation}
 	switch v.State {
 	case claim.Active:
 		v.Text = fmt.Sprintf("a person is in this session since %s until %s; wakes, nudges and replies are withheld", r.Since.Local().Format("15:04"), r.Until.Local().Format("2006-01-02 15:04 MST"))
+	case claim.NotInForce:
+		v.Text = decide.PersonClaimNotInForceReason
 	case claim.Expired:
 		v.Text = fmt.Sprintf("a person's claim on this session expired at %s; wakes go as usual", r.Until.Local().Format("2006-01-02 15:04 MST"))
 	default:
@@ -227,9 +285,16 @@ func describeClaims(stateDir string, now time.Time) []claimView {
 func statusClaims(stateDir string, now time.Time) []claimView {
 	var out []claimView
 	for _, v := range describeClaims(stateDir, now) {
-		if v.State == claim.Active || v.State == "unreadable" {
-			out = append(out, v)
+		if v.State == claim.Expired || v.State == claim.Released {
+			continue
 		}
+		v.By.Device = ""
+		if v.ReleasedBy != nil {
+			b := *v.ReleasedBy
+			b.Device = ""
+			v.ReleasedBy = &b
+		}
+		out = append(out, v)
 	}
 	return out
 }

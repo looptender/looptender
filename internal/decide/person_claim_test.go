@@ -16,7 +16,12 @@ func TestPersonClaim(t *testing.T) {
 	}{
 		{"no claim wakes an idle session", PersonClaimNone, func(i *Input) {}, Wake, IdleWakeReason},
 		{"held withholds the idle wake", PersonClaimHeld, func(i *Input) {}, None, PersonInSessionReason},
-		{"unreadable withholds the idle wake", PersonClaimUnreadable, func(i *Input) {}, None, PersonClaimUnreadableReason},
+		{"unreadable holds for a person", PersonClaimUnreadable, func(i *Input) {}, AwaitUser, PersonClaimUnreadableReason},
+		{"an unsafe folder holds for a person", PersonClaimUnsafe, func(i *Input) {}, AwaitUser, PersonClaimUnsafeReason},
+		{"a claim not in force holds for a person", PersonClaimNotInForce, func(i *Input) {}, AwaitUser, PersonClaimNotInForceReason},
+		{"unreadable holds over a running turn", PersonClaimUnreadable, func(i *Input) { i.Obs.State = Active }, AwaitUser, PersonClaimUnreadableReason},
+		{"stop wins over an unreadable claim", PersonClaimUnreadable, func(i *Input) { i.Control.Stop, i.Obs.State = true, Active }, Stop, "stop requested"},
+		{"pause wins over an unreadable claim", PersonClaimUnreadable, func(i *Input) { i.Control.Paused = true }, None, "paused"},
 		{"held withholds a reply wake", PersonClaimHeld, func(i *Input) { i.RepliesPending = 1 }, None, PersonInSessionReason},
 		{"held withholds a nudge", PersonClaimHeld, func(i *Input) {
 			i.Obs.State, i.ProgressTracked, i.UnchangedFor, i.StallAfter, i.MaxNudges = Active, true, time.Hour, time.Minute, 3
@@ -35,7 +40,7 @@ func TestPersonClaim(t *testing.T) {
 		{"disabled wins over the claim", PersonClaimHeld, func(i *Input) { i.Control.Enabled = false }, None, "disabled"},
 		{"a hold for a person wins over the claim", PersonClaimHeld, func(i *Input) { i.Control.AwaitingUser = true }, None, "awaiting user"},
 		{"completed wins over the claim", PersonClaimHeld, func(i *Input) { i.Control.Completed = true }, None, "completed"},
-		{"the claim is not a hold", PersonClaimHeld, func(i *Input) { i.DeadlineReached = true }, None, PersonInSessionReason},
+		{"a passed deadline is still held and reported", PersonClaimHeld, func(i *Input) { i.DeadlineReached = true }, AwaitUser, "loop deadline reached; revise loop.limits.deadline before resuming"},
 	} {
 		in := base()
 		in.PersonClaim = tc.claim
@@ -48,7 +53,7 @@ func TestPersonClaim(t *testing.T) {
 			continue
 		}
 		in.PersonClaim = PersonClaimNone
-		if d := Decide(in); d.Action == None || d.Action == AwaitUser && tc.name != "the claim is not a hold" {
+		if d := Decide(in); d.Action == None || d.Action == AwaitUser {
 			t.Errorf("%s: control without the claim sends nothing: %+v", tc.name, d)
 		}
 	}

@@ -20,6 +20,7 @@ const (
 	DefaultFor  = 2 * time.Hour
 	MaxFor      = 12 * time.Hour
 	MinFor      = time.Minute
+	Skew        = 5 * time.Minute
 	maxBytes    = 64 << 10
 )
 
@@ -30,9 +31,10 @@ const (
 )
 
 const (
-	Active   = "active"
-	Expired  = "expired"
-	Released = "released"
+	Active     = "active"
+	Expired    = "expired"
+	Released   = "released"
+	NotInForce = "not_in_force"
 )
 
 var (
@@ -52,7 +54,8 @@ type Record struct {
 	Loop       string    `json:"loop"`
 	Scope      string    `json:"scope"`
 	Since      time.Time `json:"since"`
-	Until      time.Time `json:"until,omitzero"`
+	At         time.Time `json:"at"`
+	Until      time.Time `json:"until"`
 	By         By        `json:"by"`
 	Generation int64     `json:"generation"`
 	ReleasedAt time.Time `json:"releasedAt,omitzero"`
@@ -61,14 +64,20 @@ type Record struct {
 
 func (r Record) valid() bool {
 	return r.Version == Version && r.Kind == KindSession && !r.Since.IsZero() && r.By.Kind == ByPerson && r.Generation > 0 &&
-		(r.Until.IsZero() || r.Until.After(r.Since)) && (r.ReleasedBy == nil) == r.ReleasedAt.IsZero()
+		(r.ReleasedBy == nil) == r.ReleasedAt.IsZero()
+}
+
+func (r Record) bounded() bool {
+	return !r.At.IsZero() && !r.Until.IsZero() && !r.At.Before(r.Since) && r.Until.After(r.At) && r.Until.Sub(r.At) <= MaxFor
 }
 
 func (r Record) State(now time.Time) string {
 	switch {
 	case !r.ReleasedAt.IsZero():
 		return Released
-	case !r.Until.IsZero() && !now.Before(r.Until):
+	case !r.bounded() || r.Since.After(now.Add(Skew)) || r.At.After(now.Add(Skew)):
+		return NotInForce
+	case !now.Before(r.Until):
 		return Expired
 	}
 	return Active
@@ -158,7 +167,7 @@ func Update(dir, kind string, fn func(cur *Record, unreadable bool) (Change, err
 	if cur != nil {
 		next.Generation = cur.Generation + 1
 	}
-	if !next.valid() {
+	if !next.valid() || (next.ReleasedAt.IsZero() && !next.bounded()) {
 		return nil, errors.New("refusing to write an invalid claim record")
 	}
 	return next, save(dir, name, *next)

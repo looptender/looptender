@@ -19,7 +19,7 @@ func writePersonClaim(t *testing.T, stateDir string, since, until time.Time) {
 		t.Fatal(err)
 	}
 	body := `{"version":1,"kind":"session","loop":"example-loop","scope":"","since":"` + since.UTC().Format(time.RFC3339) +
-		`","until":"` + until.UTC().Format(time.RFC3339) + `","by":{"kind":"person","device":"example-device"},"generation":1}` + "\n"
+		`","at":"` + since.UTC().Format(time.RFC3339) + `","until":"` + until.UTC().Format(time.RFC3339) + `","by":{"kind":"person","device":"example-device"},"generation":1}` + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "session.json"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -134,8 +134,17 @@ func TestPersonClaimUnreadableWithholds(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "session.json"), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if res := s.tick(t, t0.Add(2*time.Hour)); res.Action != "none" || res.Reason != decide.PersonClaimUnreadableReason {
+	if res := s.tick(t, t0.Add(2*time.Hour)); res.Action != "await_user" || res.Reason != decide.PersonClaimUnreadableReason {
 		t.Fatalf("unreadable: %+v", res)
+	}
+	if ctl, err := control.Load(s.w.dir); err != nil || !ctl.AwaitingUser {
+		t.Fatalf("not held for a person: %+v %v", ctl, err)
+	}
+	if got := s.w.reportTypes(); got != "wake,await_user" {
+		t.Fatalf("reports %q", got)
+	}
+	if res := s.tick(t, t0.Add(3*time.Hour)); res.Reason != "awaiting user" || s.w.reportTypes() != "wake,await_user" {
+		t.Fatalf("second check: %+v %s", res, s.w.reportTypes())
 	}
 	if n := len(s.sends()); n != 1 {
 		t.Fatalf("sends %d", n)

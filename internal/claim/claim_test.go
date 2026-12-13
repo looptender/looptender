@@ -15,19 +15,34 @@ var at = time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 
 func set(dir string, since, until time.Time) (*Record, error) {
 	return Update(dir, KindSession, func(*Record, bool) (Change, error) {
-		return Change{Next: &Record{Loop: "example-loop", Since: since, Until: until, By: By{Kind: ByPerson, Device: "example-device"}}}, nil
+		return Change{Next: &Record{Loop: "example-loop", Since: since, At: since, Until: until, By: By{Kind: ByPerson, Device: "example-device"}}}, nil
 	})
 }
 
 func TestState(t *testing.T) {
-	r := Record{Since: at, Until: at.Add(time.Hour)}
+	r := Record{Since: at, At: at, Until: at.Add(time.Hour)}
 	for _, tc := range []struct {
 		now  time.Time
 		want string
-	}{{at, Active}, {at.Add(59 * time.Minute), Active}, {at.Add(time.Hour), Expired}, {at.Add(2 * time.Hour), Expired}} {
+	}{{at, Active}, {at.Add(59 * time.Minute), Active}, {at.Add(time.Hour), Expired}, {at.Add(2 * time.Hour), Expired},
+		{at.Add(-Skew), Active}, {at.Add(-Skew - time.Second), NotInForce}} {
 		if got := r.State(tc.now); got != tc.want {
 			t.Errorf("%v: %s", tc.now, got)
 		}
+	}
+	for name, bad := range map[string]Record{
+		"no end":           {Since: at, At: at},
+		"no time set":      {Since: at, Until: at.Add(time.Hour)},
+		"set before start": {Since: at, At: at.Add(-time.Minute), Until: at.Add(time.Hour)},
+		"over 12 hours":    {Since: at, At: at, Until: at.Add(MaxFor + time.Second)},
+		"end before set":   {Since: at, At: at, Until: at},
+	} {
+		if got := bad.State(at); got != NotInForce {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+	if (Record{Since: at, At: at, Until: at.Add(MaxFor)}).State(at) != Active {
+		t.Error("exactly 12 hours")
 	}
 	r.ReleasedAt, r.ReleasedBy = at, &By{Kind: ByPerson}
 	if r.State(at) != Released {
@@ -72,8 +87,11 @@ func TestUpdateRefusesInvalidRecordsAndUnknownKinds(t *testing.T) {
 	if _, err := set(dir, at, at.Add(-time.Hour)); err == nil {
 		t.Fatal("until before since accepted")
 	}
+	if _, err := set(dir, at, at.Add(MaxFor+time.Minute)); err == nil {
+		t.Fatal("over 12 hours accepted")
+	}
 	if _, err := Update(dir, KindSession, func(*Record, bool) (Change, error) {
-		return Change{Next: &Record{Loop: "example-loop", Since: at, By: By{Kind: "lane"}}}, nil
+		return Change{Next: &Record{Loop: "example-loop", Since: at, At: at, Until: at.Add(time.Hour), By: By{Kind: "lane"}}}, nil
 	}); err == nil {
 		t.Fatal("a claim not by a person accepted")
 	}

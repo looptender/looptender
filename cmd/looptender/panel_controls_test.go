@@ -191,10 +191,12 @@ func TestDefaultPanelAndClientArchiveAndUnarchiveAfterReview(t *testing.T) {
 	if resp, gp := w.post(t, panelGroupKey, "prepare", w.form, `{"action":"archive"}`, nil); resp.StatusCode == http.StatusOK && (gp.Preview != nil || gp.Result == nil || gp.Result.Outcome != "refused") {
 		t.Fatalf("group archive not refused: %d %+v", resp.StatusCode, gp)
 	}
+	seedPersonClaim(t, e.StateDir)
 	_, archDone := w.post(t, key, "confirm", archPrep.Preview.Form, `{"action":"archive"}`, nil)
 	if archDone.Result == nil || archDone.Result.Outcome != "done" || !strings.Contains(archDone.Result.Text, "Archived") {
 		t.Fatalf("archive confirm: %+v", archDone.Result)
 	}
+	claimReleasedByArchive(t, e.StateDir)
 	if arch, err := control.LoadArchive(e.StateDir); err != nil || arch == nil {
 		t.Fatalf("expected archive record on disk: arch=%+v err=%v", arch, err)
 	}
