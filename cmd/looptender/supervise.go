@@ -1087,6 +1087,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if h := ctl.AwaitingOrigin; h != nil && ctl.AwaitingUser && ctl.Ownership != nil && h.Thread == ctl.Ownership.ThreadID && h.Generation == ctl.Ownership.Generation {
 		fmt.Fprintf(w, "hold origin: %s by %s at owner generation %d; the owning thread may clear it with looptender resume\n", strings.ReplaceAll(h.Kind, "_", " "), h.Thread, h.Generation)
 	}
+	if line := awaitHoldLine(ctl, out.Wait != nil, out.Archived != nil, cfg.Path()); line != "" {
+		fmt.Fprintln(w, line)
+	}
 	if a := out.Archived; a != nil {
 		fmt.Fprintf(w, "archived:  %s; listed apart, needs nobody, and checked by no daemon. Resume and enable are refused until `looptender unarchive -c %s`, which resumes nothing\n", archiveSince(a), shellQuote(cfg.Path()))
 	}
