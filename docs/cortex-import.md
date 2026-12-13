@@ -22,8 +22,14 @@ looptender cortex import review -c /private/example-loop/looptender.yaml
   transcript files, even if its context was compacted.
 - **The supervisor reads no transcript and no proposal.** It carries one fixed
   line in the next full wake and records that it did. It never opens the
-  staging folder; a test checks that the supervisor, wake and decision code
-  name neither the staging folder nor any transcript store.
+  staging folder. A static test checks that the supervisor, the packages it
+  uses and the commands that run it name neither the staging folder nor any
+  transcript store; on macOS a second test runs the supervisor in a sandbox
+  that kills it on any read of the staging folder or a transcript store.
+- **Nothing the agent writes is trusted.** The command computes the check
+  itself every time a person lists or reviews; it never reads a check or
+  review file from the staging folder. What reaches memory is rebuilt from
+  the parsed record, and only the exact bytes the person was shown.
 - **Nothing new leaves the machine.** The conversation's text is already at its
   provider; the proposals and the check stay in the project's memory directory.
 
@@ -76,8 +82,10 @@ A request is refused when:
 - the project already had 3 requests in the last 24 hours, counted over every
   registered loop that names the same memory directory.
 
-Saying yes stores `context-import.json` in the loop's state directory. Nothing
-is sent then: the request rides on the next full wake.
+Saying yes stores `context-import.json` in the loop's state directory, with
+the conversation the loop was on when the person asked. Nothing is sent then:
+the request rides on the next full wake. `init` applies the same pending and
+daily limits.
 
 ## What the agent gets
 
@@ -88,9 +96,21 @@ carries one line and nothing else:
 Context import: the person asked you to write proposed project memory from this conversation before continuing. Run `looptender cortex import guide` and follow it. Write only to the staging folder it names. Do not open transcript files. Then continue the task.
 ```
 
-The line is carried once. A pause or stop holds it like any other wake. If
-the wake carried it and no proposals followed, `cortex import review` lists
-the import as **import not written**; it is not repeated by itself, and the
+The line is carried at most once. The supervisor marks the request delivered
+under the loop's control lock before it sends, so a failed or repeated send
+never carries it twice; if the lock is busy the line waits for a later wake. A
+pause or stop holds it like any other wake.
+
+The request belongs to the conversation it was made in. If the loop has
+moved to another conversation by the time of the wake (a handoff, a move, a
+session reset), the line is not carried and the import is listed as **not
+sent**; the person asks again from the conversation they want. The guide
+refuses to run for a request that was not carried, so no proposal names a
+conversation that did not write it.
+
+After the line is carried the import is **writing** until the loop's
+following wake. Only if that wake comes and no proposals were finished is it
+listed as **import not written**; it is not repeated by itself, and the
 person can ask again.
 
 `looptender cortex import guide` prints the record kinds, the rules, the caps
@@ -106,21 +126,32 @@ The guide asks for:
 | Open work | `lane_obligation` | A trigger in `fireOn` |
 
 Every record's `provenance.sourceRef` is `import:<harness>:<digest>@<date>`,
-where the digest is the first 8 hex digits of a SHA-256 of the conversation's
-ID. Until the record schema gains an `import` provenance kind, provenance is
+where the digest is the first 8 hex digits of a SHA-256 of the ID of the
+conversation the line was carried to. Until the record schema gains an `import` provenance kind, provenance is
 `agent_claim`, or `recorded_person_statement` for the person's words.
+
+Each proposal file is one `cortex-record` block and nothing else: no
+heading, no notes around it. A decision that replaced an earlier one is two
+proposals: the earlier one with status `superseded`, and the later one listing
+the earlier id in `supersedes`. The two are accepted or rejected together.
 
 When done, the agent runs `looptender cortex import done` (with `--compacted`
 if its context was compacted). It writes `manifest.json` with the counts, the
-harness, the conversation digest, the time and the request, and runs the check.
+harness, the conversation digest, the time and the request, and prints the
+check. The manifest is the agent's own account and is shown as such; nothing
+is decided from it.
 
 ## The check
 
-`looptender cortex import check` (also run by `done` and before every review
-action) validates the folder with no model call and writes `check.json`. A
-proposal is rejected, with the rule that matched and never the text, when:
+`looptender cortex import check` (also run by `done`, by every listing and
+before every review action) validates the folder with no model call. It
+writes nothing to the staging folder. A proposal is rejected, with the rule
+that matched and never the text, when:
 
-- it is not exactly one valid [Cortex record](cortex-records.md);
+- it is not exactly one valid [Cortex record](cortex-records.md), or the file
+  has any text outside the record block;
+- its status is anything but `active`, or `superseded` with a successor among
+  the proposals;
 - its kind is `control_note` or `coordinator_identity`, or its provenance is
   `control_reference` or `artifact_receipt`;
 - its source is not an `import:` reference;
@@ -128,13 +159,20 @@ proposal is rejected, with the rule that matched and never the text, when:
   bytes, or the record has no date;
 - an obligation has no trigger;
 - it names a record that is neither among the proposals nor in memory;
-- the fixed scan matches: private keys, common API key and token formats,
-  `password=`-style assignments, URLs with credentials, connection strings,
-  email addresses, phone numbers, or paths under a named home directory;
+- the fixed scan matches: private keys, common API key and token formats
+  (including `sk_live_`, `glpat-` and `npm_` tokens), `password=`-style
+  assignments, URLs with credentials, connection strings, email addresses
+  (including `name at example dot com`), phone numbers, or paths under a named
+  home directory or `~/`. The scan runs on the raw bytes and again on the
+  decoded values the person will see, after JSON unescaping and Unicode
+  normalisation, so `\u002d` or full-width characters do not hide a match;
+- accepting it together with the passing proposals would leave project memory
+  failing the record check;
 - it is over the caps: 40 proposals, 2 KiB each, 64 KiB in all;
 - an earlier import's review rejected the same kind and claim.
 
-A rejected proposal stays in the folder, marked with its reasons. The check
+A rejected proposal stays in the folder, marked with its reasons. Its text is
+never printed, by the check or by review, in text or `--json`. The check
 also shows, beside each passing proposal, up to three memory files whose words
 overlap its claim by at least 30%, using the turn audit's coverage scoring.
 It does not detect contradictions: the agent lists `conflictsWith` from its
@@ -144,23 +182,40 @@ own recall, and the person catches the rest.
 
 `looptender cortex import review` lists imports and their state. From an
 ordinary terminal it then walks the newest import's proposals one at a time:
-kind, date, claim, the person's words, supersession, conflicts and overlaps,
-and asks **accept**, **edit then accept**, **reject**, or **accept all
-remaining** (offered once at least one is decided). The same steps as flags:
+the record exactly as it would be written, with its group, conflicts and
+overlaps, and asks **accept**, **edit then accept**, **reject**, or **accept
+all remaining** (offered once at least one is decided). The same steps as
+flags:
 
 ```sh
-looptender cortex import review --accept decision-release-window.md
+looptender cortex import review
+looptender cortex import review --accept decision-release-window.md --digest 0123456789abcdef
 looptender cortex import review --edit decision-release-window.md
 looptender cortex import review --reject rule-changelog.md
-looptender cortex import review --accept-remaining
+looptender cortex import review --accept-remaining --digest fedcba9876543210
 looptender cortex import review --json
 ```
 
-- Accepting re-runs the check, copies the note into the memory directory under
-  its own name (never over an existing file), and prints one proposed index
-  line for `MEMORY.md`; it does not edit the index.
-- Rejecting keeps the proposal and records the disposition in `review.json`,
-  so a later import does not propose it again unchanged.
+- Accepting is bound to what the person saw. The listing prints a digest
+  beside each proposal and beside **accept all remaining**; the accept
+  command needs it, and is refused if the proposals changed since (`changed
+  since you reviewed it`). The interactive walk binds the digest itself at
+  the moment it shows the record.
+- Accepting re-runs the check, writes the record rebuilt from its parsed
+  fields into the memory directory under its own name (never over an existing
+  file), and prints one proposed index line for `MEMORY.md`; it does not edit
+  the index. Proposals linked by `supersedes` or `conflictsWith` are accepted
+  or rejected together; accepting one alone is refused.
+- Editing opens a private copy outside the staging folder, checks the edited
+  record and accepts what was saved. A proposal in a group cannot be edited.
+- Rejecting keeps the proposal and records the disposition, so a later import
+  does not propose it again unchanged.
+- Decisions are kept in the person's own record, outside the staging folder,
+  under looptender's registry directory with mode 0600. It is not named in the
+  guide and an agent is not told about it. This is cooperative, not a
+  boundary: an agent running as the same user could write there, as it could
+  edit memory directly. A review or check file an agent writes in the staging
+  folder is ignored.
 - Every review action is a person's: it is refused from a BB thread, a
   supervised session or a process started by one, with the same cooperative
   check as the request. Listing is open to anyone. There is no auto-accept.
@@ -174,7 +229,12 @@ lessons loop treat them like any other note.
 - Only the conversation the loop wakes. A conversation that was compacted
   keeps only its summary; the manifest says so and the review shows it.
 - The scan is a fixed list of patterns. It catches common formats, not every
-  secret or personal detail; the person's review is the last check.
+  secret or personal detail. It cannot catch a password written as prose
+  ("the password is ..."), names of people, postal addresses, bare base64 or
+  hex secrets with no known prefix, or a secret split across fields; the
+  person's review is the protection there.
+- Every person-only step and the person's review record are cooperative
+  checks, not a boundary against a program running as the same user.
 - Studio's **Imported, to review** list and **Import context** action are a
   separate change.
 - The BB plugin's setup form does not pass `--context-import` yet: it runs

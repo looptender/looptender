@@ -5,10 +5,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"time"
 
 	"github.com/looptender/looptender/internal/contextimport"
-	"github.com/looptender/looptender/internal/control"
 )
 
 const (
@@ -53,17 +51,21 @@ func initAskContextImport(o *initOptions, visited map[string]bool, ask func(labe
 	return nil
 }
 
-func initRecordContextImport(e env, o initOptions, stateDir string, tell io.Writer) {
+func initRecordContextImport(e env, o initOptions, cfgPath string, tell io.Writer) {
 	if o.contextImport != initContextImportCurrent {
 		return
 	}
-	if ref, err := control.LoadMemoryDir(stateDir); err != nil || ref == nil {
+	l, code := loadImportLoop(cfgPath)
+	if l.cfg == nil || code != "" {
 		e.errf("init: warning: the context import was not requested: this loop has no project memory directory; run looptender cortex init, then looptender cortex import")
 		return
 	}
 	now := cortexImportNow().UTC()
-	rec := control.ContextImportRecord{RunID: contextimport.RunID(now), State: control.ContextImportRequested, RequestedAt: now, RequestedBy: "person", Requests: []time.Time{now}}
-	if err := control.SaveContextImport(stateDir, rec); err != nil {
+	if err := decideImportRequest(l, true, cortexImportPerson(), now); err != nil {
+		e.errf("init: warning: the context import was not requested: %v", err)
+		return
+	}
+	if _, err := recordImportRequest(l, now); err != nil {
 		e.errf("init: warning: the context import was not requested: %v; request it with looptender cortex import", err)
 		return
 	}

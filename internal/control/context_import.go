@@ -22,6 +22,9 @@ const (
 	ContextImportRequested ContextImportState = "requested"
 	ContextImportDelivered ContextImportState = "delivered"
 	ContextImportDone      ContextImportState = "done"
+	ContextImportNotSent   ContextImportState = "not_sent"
+
+	ContextImportConversationChanged = "conversation_changed"
 )
 
 type ContextImportRecord struct {
@@ -31,6 +34,11 @@ type ContextImportRecord struct {
 	RequestedAt        time.Time          `json:"requestedAt"`
 	RequestedBy        string             `json:"requestedBy"`
 	DeliveredAt        *time.Time         `json:"deliveredAt,omitempty"`
+	Target             string             `json:"target,omitempty"`
+	Conversation       string             `json:"conversation,omitempty"`
+	NotSentAt          *time.Time         `json:"notSentAt,omitempty"`
+	NotSentReason      string             `json:"notSentReason,omitempty"`
+	WokenAt            *time.Time         `json:"wokenAt,omitempty"`
 	Harness            string             `json:"harness,omitempty"`
 	ConversationDigest string             `json:"conversationDigest,omitempty"`
 	DoneAt             *time.Time         `json:"doneAt,omitempty"`
@@ -41,9 +49,15 @@ var ErrContextImportUnreadable = errors.New("context-import.json could not be re
 
 const contextImportFileLimit = 8 << 10
 
-var contextImportRunID = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z$`)
+var (
+	contextImportRunID        = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z$`)
+	contextImportConversation = regexp.MustCompile(`^[0-9a-f]{16}$`)
+)
 
 func validContextImport(r ContextImportRecord) bool {
+	if r.Conversation != "" && !contextImportConversation.MatchString(r.Conversation) {
+		return false
+	}
 	if r.Version != 1 || !contextImportRunID.MatchString(r.RunID) || r.RequestedAt.IsZero() || r.RequestedBy == "" || len(r.Requests) > 64 {
 		return false
 	}
@@ -54,6 +68,8 @@ func validContextImport(r ContextImportRecord) bool {
 		return r.DeliveredAt != nil
 	case ContextImportDone:
 		return r.DoneAt != nil
+	case ContextImportNotSent:
+		return r.NotSentAt != nil && r.NotSentReason != ""
 	}
 	return false
 }
@@ -88,19 +104,6 @@ func SaveContextImport(stateDir string, r ContextImportRecord) error {
 		return err
 	}
 	return writeAtomic(filepath.Join(stateDir, ContextImportFileName), append(b, '\n'), 0o600)
-}
-
-func MarkContextImportDelivered(stateDir, runID, harness, conversationDigest string, at time.Time) error {
-	r, err := LoadContextImport(stateDir)
-	if err != nil {
-		return err
-	}
-	if r == nil || r.RunID != runID || r.State != ContextImportRequested {
-		return nil
-	}
-	t := at.UTC()
-	r.State, r.DeliveredAt, r.Harness, r.ConversationDigest = ContextImportDelivered, &t, harness, conversationDigest
-	return SaveContextImport(stateDir, *r)
 }
 
 func ContextImportHarness(adapter string) string {

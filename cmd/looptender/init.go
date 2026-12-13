@@ -282,7 +282,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 			initRecordReviewLevel(e, o, cfg.Loop.StateDir)
 			initRecordMemoryDir(e, o, cfg.Loop.StateDir, e.stderr)
 			initRecordFeedbackRecords(e, o, cfg.Loop.StateDir, e.stderr)
-			initRecordContextImport(e, o, cfg.Loop.StateDir, e.stderr)
+			initRecordContextImport(e, o, filepath.Join(o.directory, config.FileName), e.stderr)
 		}
 		return printInitJSON(e, o, cfg, goal)
 	}
@@ -376,7 +376,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	initRecordReviewLevel(e, o, cfg.Loop.StateDir)
 	initRecordMemoryDir(e, o, cfg.Loop.StateDir, e.stdout)
 	initRecordFeedbackRecords(e, o, cfg.Loop.StateDir, e.stdout)
-	initRecordContextImport(e, o, cfg.Loop.StateDir, e.stdout)
+	initRecordContextImport(e, o, cfgPath, e.stdout)
 	if goal != nil {
 		printGoal(e, goal.Summary(), false)
 	}

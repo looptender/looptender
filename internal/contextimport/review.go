@@ -1,8 +1,11 @@
 package contextimport
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -23,14 +26,18 @@ var (
 	ErrReadOneFirst      = errors.New("accept all remaining is offered only after at least one proposal has been read and decided")
 	ErrNothingRemaining  = errors.New("no proposals remain to review")
 	ErrNoteNameCollision = errors.New("a memory note with this name already exists; rename the proposal and run import check again")
+	ErrReviewChanged     = errors.New("the proposals changed since they were shown; review them again")
+	ErrDigestRequired    = errors.New("accepting needs the digest shown with the proposal, so only what was shown is written")
+	ErrGroupSplit        = errors.New("this proposal is linked to others by supersedes or conflictsWith; they are accepted or rejected together, and one of them cannot be")
 )
 
 type Disposition struct {
-	Name   string    `json:"name"`
-	Digest string    `json:"digest,omitempty"`
-	State  string    `json:"state"`
-	At     time.Time `json:"at"`
-	Edited bool      `json:"edited,omitempty"`
+	Name    string    `json:"name"`
+	Digest  string    `json:"digest,omitempty"`
+	Content string    `json:"content,omitempty"`
+	State   string    `json:"state"`
+	At      time.Time `json:"at"`
+	Edited  bool      `json:"edited,omitempty"`
 }
 
 type ReviewFile struct {
@@ -53,8 +60,25 @@ type ReviewRequest struct {
 	Action   string
 	Name     string
 	Edited   bool
+	Want     string
 	Existing map[string]bool
 	Now      time.Time
+}
+
+func PlanDigest(ds []Disposition) string {
+	lines := make([]string, 0, len(ds))
+	for _, d := range ds {
+		lines = append(lines, d.Name+"\x00"+d.State+"\x00"+d.Content)
+	}
+	sort.Strings(lines)
+	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
+	return hex.EncodeToString(sum[:])[:16]
+}
+
+func PlanFor(check CheckResult, review ReviewFile, req ReviewRequest) ([]Disposition, error) {
+	req.Want = ""
+	ds, err := decide(check, review, req)
+	return ds, err
 }
 
 func Remaining(check CheckResult, review ReviewFile) []Finding {
@@ -68,6 +92,20 @@ func Remaining(check CheckResult, review ReviewFile) []Finding {
 }
 
 func DecideReview(check CheckResult, review ReviewFile, req ReviewRequest) ([]Disposition, error) {
+	ds, err := decide(check, review, req)
+	if err != nil {
+		return nil, err
+	}
+	if req.Action != ActionReject && req.Want == "" {
+		return nil, ErrDigestRequired
+	}
+	if req.Want != "" && req.Want != PlanDigest(ds) {
+		return nil, ErrReviewChanged
+	}
+	return ds, nil
+}
+
+func decide(check CheckResult, review ReviewFile, req ReviewRequest) ([]Disposition, error) {
 	if !req.Person {
 		return nil, ErrReviewNotPerson
 	}
@@ -86,7 +124,24 @@ func DecideReview(check CheckResult, review ReviewFile, req ReviewRequest) ([]Di
 		if req.Existing[f.Name] {
 			return Disposition{}, ErrNoteNameCollision
 		}
-		return Disposition{Name: f.Name, Digest: f.Digest, State: DispositionAccepted, At: req.Now.UTC(), Edited: req.Edited}, nil
+		return Disposition{Name: f.Name, Digest: f.Digest, Content: f.Content, State: DispositionAccepted, At: req.Now.UTC(), Edited: req.Edited && f.Name == req.Name}, nil
+	}
+	members := func(f Finding) ([]Finding, error) {
+		if len(f.Group) == 0 {
+			return []Finding{f}, nil
+		}
+		var out []Finding
+		for _, name := range f.Group {
+			m, ok := find(name)
+			if !ok {
+				return nil, ErrGroupSplit
+			}
+			if _, done := review.Of(name); done {
+				return nil, ErrGroupSplit
+			}
+			out = append(out, m)
+		}
+		return out, nil
 	}
 	switch req.Action {
 	case ActionAccept, ActionReject:
@@ -97,21 +152,42 @@ func DecideReview(check CheckResult, review ReviewFile, req ReviewRequest) ([]Di
 		if _, done := review.Of(f.Name); done {
 			return nil, ErrAlreadyDecided
 		}
-		if req.Action == ActionReject {
-			return []Disposition{{Name: f.Name, Digest: f.Digest, State: DispositionRejected, At: req.Now.UTC()}}, nil
-		}
-		d, err := accept(f)
+		group, err := members(f)
 		if err != nil {
 			return nil, err
 		}
-		return []Disposition{d}, nil
+		var out []Disposition
+		for _, m := range group {
+			if req.Action == ActionReject {
+				out = append(out, Disposition{Name: m.Name, Digest: m.Digest, Content: m.Content, State: DispositionRejected, At: req.Now.UTC()})
+				continue
+			}
+			d, err := accept(m)
+			if err != nil {
+				if len(group) > 1 {
+					return nil, ErrGroupSplit
+				}
+				return nil, err
+			}
+			out = append(out, d)
+		}
+		return out, nil
 	case ActionAcceptRemaining:
 		if len(review.Dispositions) == 0 {
 			return nil, ErrReadOneFirst
 		}
-		var out []Disposition
+		skip := map[string]bool{}
 		for _, f := range Remaining(check, review) {
 			if req.Existing[f.Name] {
+				skip[f.Name] = true
+				for _, g := range f.Group {
+					skip[g] = true
+				}
+			}
+		}
+		var out []Disposition
+		for _, f := range Remaining(check, review) {
+			if skip[f.Name] {
 				continue
 			}
 			d, _ := accept(f)
@@ -136,6 +212,8 @@ type RunState string
 
 const (
 	RunRequested  RunState = "requested"
+	RunWriting    RunState = "writing"
+	RunNotSent    RunState = "not_sent"
 	RunNotWritten RunState = "not_written"
 	RunToReview   RunState = "to_review"
 	RunReviewed   RunState = "reviewed"
@@ -143,6 +221,8 @@ const (
 
 type RunFacts struct {
 	Delivered   bool
+	NotSent     bool
+	WokenSince  bool
 	Manifest    bool
 	Check       *CheckResult
 	Review      ReviewFile
@@ -151,8 +231,12 @@ type RunFacts struct {
 
 func StateOf(f RunFacts) RunState {
 	switch {
+	case !f.Manifest && f.RequestOpen && f.NotSent:
+		return RunNotSent
 	case !f.Manifest && f.RequestOpen && !f.Delivered:
 		return RunRequested
+	case !f.Manifest && f.RequestOpen && !f.WokenSince:
+		return RunWriting
 	case !f.Manifest:
 		return RunNotWritten
 	case f.Check == nil:
@@ -164,5 +248,5 @@ func StateOf(f RunFacts) RunState {
 }
 
 func Pending(s RunState) bool {
-	return s == RunRequested || s == RunToReview
+	return s == RunRequested || s == RunWriting || s == RunToReview
 }
