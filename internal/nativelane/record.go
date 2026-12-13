@@ -68,6 +68,7 @@ const (
 	WritePending           = "pending"
 	WriteSpawnFactsMissing = "spawn_facts_unreadable"
 	WriteSpawnFactsFailed  = "spawn_facts_not_written"
+	WriteFailureNoted      = "failure_noted"
 )
 
 var WriteReasonText = map[string]string{
@@ -79,6 +80,7 @@ var WriteReasonText = map[string]string{
 	WritePending:           "not yet; the next check writes it",
 	WriteSpawnFactsMissing: "the facts recorded at spawn could not be read",
 	WriteSpawnFactsFailed:  "the facts known at spawn could not be saved",
+	WriteFailureNoted:      "a failure note is present that this build does not recognise",
 }
 
 var BuildVersion = "dev"
@@ -679,10 +681,12 @@ func RecordStatus(stateDir, id string) RecordState {
 	if !pubRegular || !localRegular {
 		return RecordState{Reason: WriteNotRegular}
 	}
-	if b, _, err := textfile.ReadRegularNoFollow(filepath.Join(dir, recordFailedName), 64); err == nil {
-		if code := strings.TrimSpace(string(b)); WriteReasonText[code] != "" {
+	if _, err := os.Lstat(filepath.Join(dir, recordFailedName)); err == nil {
+		b, _, err := textfile.ReadRegularNoFollow(filepath.Join(dir, recordFailedName), 64)
+		if code := strings.TrimSpace(string(b)); err == nil && WriteReasonText[code] != "" && code != WritePending {
 			return RecordState{Reason: code}
 		}
+		return RecordState{Reason: WriteFailureNoted}
 	}
 	if pubExists && localExists {
 		s := RecordState{Written: true}

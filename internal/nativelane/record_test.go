@@ -717,3 +717,26 @@ func TestSpawnRefusesABranchNameThatCannotBePublished(t *testing.T) {
 		}
 	}
 }
+
+func TestAnyFailureNoteMeansNotWritten(t *testing.T) {
+	for name, plant := range map[string]func(p string){
+		"unknown code": func(p string) { os.WriteFile(p, []byte("x\n"), 0o600) },
+		"pending code": func(p string) { os.WriteFile(p, []byte(WritePending+"\n"), 0o600) },
+		"too long":     func(p string) { os.WriteFile(p, bytes.Repeat([]byte("x"), 200), 0o600) },
+		"a symlink":    func(p string) { os.Symlink(filepath.Join(filepath.Dir(p), "elsewhere"), p) },
+		"a folder":     func(p string) { os.Mkdir(p, 0o700) },
+	} {
+		dir, l, sp, _ := recordFixture(t)
+		writeLanes(t, dir, l)
+		planted := sp
+		planted.BaseCommit = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+		writeSpawn(t, dir, planted)
+		plant(filepath.Join(RecordsDir(dir, "docs"), recordFailedName))
+		if s := settleOnce(t, context.Background(), dir, true); len(s.Records) != 0 {
+			t.Errorf("%s: recorded %s", name, s.Records["docs"].Publishable)
+		}
+		if st := RecordStatus(dir, "docs"); st.Written || st.Reason != WriteFailureNoted {
+			t.Errorf("%s: status %+v", name, st)
+		}
+	}
+}
