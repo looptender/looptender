@@ -230,7 +230,20 @@ field goes to the ACP coordinator as a rule 12 note first.
 ### Requests to Traceweave
 
 Its coordinator records each for the Traceweave owner, who accepts or refuses
-it; none is needed for slices 1 to 3.
+it; none is needed for slices 1 to 3. On 2026-12-13 it said what it plans,
+none of it merged or decided: R1 as a non-normative clarification (a tool
+operations record as `contentKind: other`, a second subject allowed); R4 as
+`register --key-file PATH` (mode 0600, no symlink) and `--key-stdin`; R2 as a
+versioned JSON verification result; R5 as keyless CI signing offered as a
+reusable workflow (`workflow_call`) pinned by commit SHA. A released CLI stays
+blocked on the Traceweave owner.
+
+**Pin for slice 2:** specification commit 271ba98 (`roadmap-v2`, equal to
+`main` at the time), `spec/registration-record.md` draft-5, fixtures in
+`test-vectors/registration/`, checked with `python3 -I -B tools/validate.py`.
+A better pin (an exact version string, a single-bundle check command and a
+hashed vector index) is planned in Traceweave's consumer-kit work; slice 2
+moves to it when it merges and does not wait for it.
 
 - **R1.** Confirm in the specification that a supervision record may be a
   draft-5 subject (`contentKind: other`, subject name `looptender-lane-record`),
