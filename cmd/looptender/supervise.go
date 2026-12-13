@@ -1293,6 +1293,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if line := lanesStatusLine(cfg.Loop.StateDir); line != "" {
 		fmt.Fprintln(w, line)
 	}
+	if line := messagesStatusLine(cfg.Loop.StateDir); line != "" {
+		fmt.Fprintln(w, line)
+	}
 	if d := out.DiskSpace; d.Level == "low" || d.Level == "critical" {
 		fmt.Fprintf(w, "disk:      %s\n", d.Message)
 	}
