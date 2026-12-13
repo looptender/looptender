@@ -259,7 +259,7 @@ func TestSpawnPromptText(t *testing.T) {
 	if err != nil {
 		t.Fatalf("spawn with PromptText: %v", err)
 	}
-	if lane.State != Running || startedPrompt != "Fictional inline brief.\n" {
+	if lane.State != Running || startedPrompt != "Fictional inline brief.\n"+HandoffInstructions("inline-brief") {
 		t.Fatalf("unexpected lane=%+v prompt=%q", lane, startedPrompt)
 	}
 	if _, err := Spawn(context.Background(), Request{
