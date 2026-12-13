@@ -202,6 +202,7 @@ func TestEveryUnknownIsNullWithAReason(t *testing.T) {
 			os.Symlink(filepath.Join(f.dir, "link-target"), filepath.Join(f.l.Worktree, ".git"))
 		}, head(ReasonGitLinkChanged)},
 		{"HEAD is a symlink", func(t *testing.T, f nullFixture) {
+			os.WriteFile(filepath.Join(f.dir, "elsewhere-head"), []byte("ref: refs/heads/lt/docs\n"), 0o600)
 			os.Remove(filepath.Join(f.g.gitDir, "HEAD"))
 			os.Symlink(filepath.Join(f.dir, "elsewhere-head"), filepath.Join(f.g.gitDir, "HEAD"))
 		}, head(ReasonRefUnreadable)},
@@ -508,8 +509,48 @@ func TestACheckOutOfTimeWritesNothing(t *testing.T) {
 	if st := RecordStatus(dir, "docs"); st.Written || st.Reason != WritePending {
 		t.Fatalf("status %+v", st)
 	}
+	prevBuild := recordBuild
+	recordBudget, recordBuild = 20*time.Millisecond, func() Build { time.Sleep(60 * time.Millisecond); return exampleBuild }
+	s = settleOnce(t, context.Background(), dir, true)
+	recordBudget, recordBuild = prev, prevBuild
+	if len(s.Records) != 0 {
+		t.Fatalf("a budget spent while building wrote %v", s.Records)
+	}
+	if st := RecordStatus(dir, "docs"); st.Written || st.Reason != WritePending {
+		t.Fatalf("status after a slow build %+v", st)
+	}
 	if s := settleOnce(t, context.Background(), dir, true); len(s.Records) != 1 {
 		t.Fatalf("the next check did not write: %v", s.Records)
+	}
+}
+
+func TestARunningLaneGetsNoRecord(t *testing.T) {
+	dir, l, sp, _ := recordFixture(t)
+	l.State, l.Outcome, l.SettledAt = Running, "", nil
+	writeLanes(t, dir, l)
+	writeSpawn(t, dir, sp)
+	if s := settleOnce(t, context.Background(), dir, true); len(s.Records) != 0 || s.Running != 1 {
+		t.Fatalf("summary %+v", s)
+	}
+	if st := RecordStatus(dir, "docs"); st.Written || st.Reason != WritePending {
+		t.Fatalf("status %+v", st)
+	}
+}
+
+func TestAPublishableRecordWithoutItsLocalFormIsNotWritten(t *testing.T) {
+	dir, l, sp, _ := recordFixture(t)
+	writeLanes(t, dir, l)
+	writeSpawn(t, dir, sp)
+	os.WriteFile(filepath.Join(RecordsDir(dir, "docs"), RecordName), []byte(goldenPublishable), 0o400)
+	st := RecordStatus(dir, "docs")
+	if st.Written || st.Reason != WriteLocalFailed {
+		t.Fatalf("status %+v", st)
+	}
+	if s := settleOnce(t, context.Background(), dir, true); len(s.Records) != 0 {
+		t.Fatalf("wrote %v", s.Records)
+	}
+	if got := FindByCommit(dir, File{Lanes: []Lane{l}}, exampleHead); len(got) != 0 {
+		t.Fatalf("found %+v", got)
 	}
 }
 
