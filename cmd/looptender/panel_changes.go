@@ -757,6 +757,9 @@ func applyClientArchive(ctx context.Context, directory, id, operation, origin, c
 			if state.Append(entry.StateDir, state.Event{Loop: entry.Loop, Event: "control", Action: "archive", Reason: f.Summary()}) != nil {
 				r.Issues = append(r.Issues, "run_history_unavailable")
 			}
+			if closeArchivedReplies(entry.StateDir, time.Now().UTC()) != nil {
+				r.Issues = append(r.Issues, "replies_unavailable")
+			}
 			return nil
 		}
 		arch, uerr := control.UnarchiveLoop(entry.StateDir, checkLocked)
