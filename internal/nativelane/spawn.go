@@ -23,17 +23,18 @@ var ErrWindowSpent = errors.New("native lanes: the route's usage window is spent
 var ErrDisabled = errors.New("native lanes: not enabled for this loop; a person runs `looptender lanes enable`")
 
 type Request struct {
-	StateDir   string
-	Loop       string
-	ID         string
-	Route      string
-	Agent      config.Agent
-	Repo       string
-	Base       string
-	Branch     string
-	PromptFile string
-	PromptText string
-	SpentUntil time.Time
+	StateDir     string
+	Loop         string
+	ID           string
+	Route        string
+	Agent        config.Agent
+	Repo         string
+	Base         string
+	Branch       string
+	PromptFile   string
+	PromptText   string
+	SpentUntil   time.Time
+	AllowedRepos []string
 }
 
 type Deps struct {
@@ -122,8 +123,8 @@ func SpawnedSince(f File, since time.Time) int {
 }
 
 func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
-	if !ValidID(r.ID) {
-		return Lane{}, errors.New("native lanes: --id must be 1-40 lowercase letters, digits or dashes")
+	if !ValidID(r.ID) || ReservedID(r.ID) {
+		return Lane{}, errors.New("native lanes: --id must be 1-40 lowercase letters, digits or dashes, and not requests or refused")
 	}
 	if r.Branch == "" || r.Base == "" || strings.HasPrefix(r.Branch, "-") || strings.HasPrefix(r.Base, "-") {
 		return Lane{}, errors.New("native lanes: --branch and --base are required")

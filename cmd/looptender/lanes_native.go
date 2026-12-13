@@ -138,6 +138,12 @@ func lanesEnableCommand(e env, args []string, enable bool) int {
 		e.errf("lanes enable: %v", err)
 		return exitUsage
 	}
+	if laneProvider == "codex" {
+		if err := nativelane.EnsureRequestsDir(cfg.Loop.StateDir); err != nil {
+			e.errf("lanes enable: lanes are enabled, but the lane request folder could not be created: %v", err)
+			return exitFailed
+		}
+	}
 	fmt.Fprintf(e.stdout, "lanes enabled for %s: provider %s, max-active %d, max-per-day %d\n", cfg.Loop.Name, laneProvider, *maxActive, *maxPerDay)
 	return exitOK
 }
@@ -208,6 +214,7 @@ func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen b
 	if provider == "codex" {
 		fmt.Fprintln(w, "  Started by      this loop's supervisor, when the coordinator asks; at once when you run lanes spawn")
 		fmt.Fprintf(w, "  Coordinator     also writes its lane request folder, %s, from its next new Codex session\n", nativelane.RequestsDir(cfg.Loop.StateDir))
+		fmt.Fprintf(w, "  Requests        wait through pauses and holds; refused unstarted after %s, and when the loop is stopped\n", nativelane.RequestTTL)
 	} else {
 		fmt.Fprintln(w, "  Started by      lanes spawn, when the coordinator or you run it")
 	}
@@ -274,7 +281,8 @@ func lanesSpawnCommand(e env, args []string) int {
 		spentUntil, _ = nativelane.WindowSpent(u, *route, lanesNativeDeps.Now())
 	}
 	req := nativelane.Request{
-		StateDir: cfg.Loop.StateDir, Loop: cfg.Loop.Name, ID: *id, Route: *route, Agent: agent,
+		AllowedRepos: nativelane.LoopRepos(cfg),
+		StateDir:     cfg.Loop.StateDir, Loop: cfg.Loop.Name, ID: *id, Route: *route, Agent: agent,
 		Repo: *repo, Base: *base, Branch: *branch, PromptFile: *promptFile, SpentUntil: spentUntil,
 	}
 	if lanesSpawnRequests(cfg) {
@@ -328,8 +336,8 @@ func lanesListCommand(e env, args []string, show bool) int {
 		e.errf("lanes %s: %v", name, err)
 		return exitFailed
 	}
-	pending, _ := nativelane.PendingRequests(cfg.Loop.StateDir, cfg.Loop.Name)
-	refused, _ := nativelane.Refusals(cfg.Loop.StateDir)
+	pending, bad, _ := nativelane.PendingRequests(cfg.Loop.StateDir, cfg.Loop.Name)
+	refused := nativelane.Refusals(cfg.Loop.StateDir)
 	var views []laneView
 	for _, l := range f.Lanes {
 		if show && l.ID != fs.Arg(0) {
@@ -340,7 +348,7 @@ func lanesListCommand(e env, args []string, show bool) int {
 	if show && len(views) == 0 {
 		for _, r := range pending {
 			if r.ID == fs.Arg(0) {
-				fmt.Fprintf(e.stdout, "%s\trequested\troute %s\tbranch %s\trequested %s\n", r.ID, r.Route, r.Branch, r.RequestedAt.UTC().Format(time.RFC3339))
+				fmt.Fprintf(e.stdout, "%s\trequested\troute %s\tbranch %s\trequested %s\texpires %s\n", r.ID, r.Route, r.Branch, r.RequestedAt.UTC().Format(time.RFC3339), r.ExpiresAt().UTC().Format(time.RFC3339))
 				return exitOK
 			}
 		}
@@ -356,7 +364,7 @@ func lanesListCommand(e env, args []string, show bool) int {
 	if *asJSON {
 		reqs := []map[string]any{}
 		for _, r := range pending {
-			reqs = append(reqs, map[string]any{"id": r.ID, "route": r.Route, "branch": r.Branch, "requestedAt": r.RequestedAt})
+			reqs = append(reqs, map[string]any{"id": r.ID, "route": r.Route, "branch": r.Branch, "requestedAt": r.RequestedAt, "expiresAt": r.ExpiresAt()})
 		}
 		out := map[string]any{"version": nativelane.Version, "loop": cfg.Loop.Name, "enabled": f.Enabled,
 			"maxActive": f.MaxActive, "maxPerDay": f.MaxPerDay, "laneProvider": f.Provider(), "lanes": views,
@@ -375,7 +383,10 @@ func lanesListCommand(e env, args []string, show bool) int {
 		fmt.Fprintf(e.stdout, "lanes of %s: %d running, %d finished (%d not yet announced), %d unknown, %d requested; enabled %v, provider %s\n",
 			cfg.Loop.Name, c.Running, c.Settled, c.Unannounced, c.Unknown, len(pending), f.Enabled, f.Provider())
 		for _, r := range pending {
-			fmt.Fprintf(e.stdout, "%s\trequested\troute %s\tbranch %s\trequested %s\n", r.ID, r.Route, r.Branch, r.RequestedAt.UTC().Format(time.RFC3339))
+			fmt.Fprintf(e.stdout, "%s\trequested\troute %s\tbranch %s\trequested %s\texpires %s\n", r.ID, r.Route, r.Branch, r.RequestedAt.UTC().Format(time.RFC3339), r.ExpiresAt().UTC().Format(time.RFC3339))
+		}
+		for _, b := range bad {
+			fmt.Fprintf(e.stdout, "%s\tunreadable request\t%s; refused at the next check\n", b.Name, b.Reason)
 		}
 		for _, r := range refused {
 			fmt.Fprintf(e.stdout, "%s\trefused\t%s\trefused %s\n", r.ID, r.Reason, r.RefusedAt.UTC().Format(time.RFC3339))

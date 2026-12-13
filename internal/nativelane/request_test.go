@@ -2,8 +2,11 @@ package nativelane
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,11 +17,22 @@ import (
 func codexRequest(t *testing.T, dir, id string) Request {
 	r := spawnRequest(t, dir, id)
 	r.Agent = codexRoute("workspace-write")
+	r.AllowedRepos = []string{"/example/repo"}
 	return r
 }
 
 func startDeps(f *fakeSpawn, now time.Time, admitted bool) StartDeps {
-	return StartDeps{Deps: f.deps(now), Admitted: func() bool { return admitted }, SpentUntil: func(string) time.Time { return time.Time{} }}
+	return StartDeps{Deps: f.deps(now), Admitted: func() bool { return admitted }, SpentUntil: func(string) time.Time { return time.Time{} }, AllowedRepos: []string{"/example/repo"}}
+}
+
+func enableCodex(t *testing.T, dir string, maxActive, maxPerDay int) {
+	t.Helper()
+	if err := Enable(dir, maxActive, maxPerDay, "codex"); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureRequestsDir(dir); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func codexResolver(route string) (config.Agent, bool) {
@@ -38,7 +52,7 @@ func TestRequestSpawnChecksBeforeWriting(t *testing.T) {
 	if _, err := RequestSpawn(codexRequest(t, dir, "docs"), now); err == nil || !strings.Contains(err.Error(), "lane provider") {
 		t.Fatalf("provider: %v", err)
 	}
-	Enable(dir, 2, 3, "codex")
+	enableCodex(t, dir, 2, 3)
 	bad := codexRequest(t, dir, "docs")
 	bad.Agent = codexRoute("danger-full-access")
 	if _, err := RequestSpawn(bad, now); err == nil {
@@ -75,7 +89,7 @@ func TestRequestSpawnChecksBeforeWriting(t *testing.T) {
 func TestStartRequestedStartsEachRequestAtMostOnce(t *testing.T) {
 	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 	dir := t.TempDir()
-	Enable(dir, 3, 10, "codex")
+	enableCodex(t, dir, 3, 10)
 	for _, id := range []string{"docs", "tests"} {
 		if _, err := RequestSpawn(codexRequest(t, dir, id), now); err != nil {
 			t.Fatal(err)
@@ -111,7 +125,7 @@ func TestStartRequestedStartsEachRequestAtMostOnce(t *testing.T) {
 func TestAnUnconfirmedRequestedStartIsHeld(t *testing.T) {
 	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 	dir := t.TempDir()
-	Enable(dir, 2, 10, "codex")
+	enableCodex(t, dir, 2, 10)
 	RequestSpawn(codexRequest(t, dir, "docs"), now)
 	f := &fakeSpawn{startErr: errors.New("wrapper did not confirm")}
 	res, _ := StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, true))
@@ -132,7 +146,7 @@ func TestAnUnconfirmedRequestedStartIsHeld(t *testing.T) {
 func TestARequestThatCannotStartIsRefusedAndShown(t *testing.T) {
 	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 	dir := t.TempDir()
-	Enable(dir, 2, 2, "codex")
+	enableCodex(t, dir, 2, 2)
 	r := codexRequest(t, dir, "docs")
 	r.Route = "codex-b"
 	if _, err := RequestSpawn(r, now); err != nil {
@@ -144,7 +158,7 @@ func TestARequestThatCannotStartIsRefusedAndShown(t *testing.T) {
 	if len(res) != 2 || res[0].Refused == "" || res[1].Refused == "" || len(f.started) != 0 || PendingCount(dir) != 0 {
 		t.Fatalf("results %+v", res)
 	}
-	refused, _ := Refusals(dir)
+	refused := Refusals(dir)
 	if len(refused) != 2 || !strings.Contains(refused[0].Reason+refused[1].Reason, "no longer") {
 		t.Fatalf("refusals %+v", refused)
 	}
@@ -152,7 +166,7 @@ func TestARequestThatCannotStartIsRefusedAndShown(t *testing.T) {
 		t.Fatalf("refused requests did not count toward max-per-day: %v", err)
 	}
 	pruneRefusals(dir, now.Add(8*24*time.Hour))
-	if rs, _ := Refusals(dir); len(rs) != 0 {
+	if rs := Refusals(dir); len(rs) != 0 {
 		t.Fatalf("old refusals kept: %d", len(rs))
 	}
 }
@@ -167,8 +181,113 @@ func TestPendingRequestsRefusesWhatItCannotRead(t *testing.T) {
 		dir := t.TempDir()
 		os.MkdirAll(RequestsDir(dir), 0o700)
 		os.WriteFile(requestPath(dir, "docs"), []byte(body), 0o600)
-		if _, err := PendingRequests(dir, "example-loop"); !errors.Is(err, ErrRecord) {
-			t.Errorf("%s: %v", name, err)
+		good, bad, err := PendingRequests(dir, "example-loop")
+		if err != nil || len(good) != 0 || len(bad) != 1 {
+			t.Errorf("%s: good %d bad %+v err %v", name, len(good), bad, err)
 		}
+	}
+}
+
+func TestRequestsAreBoundedAndNeverJam(t *testing.T) {
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	dir := t.TempDir()
+	enableCodex(t, dir, 10, 100)
+	other := codexRequest(t, dir, "elsewhere")
+	other.Repo = "/example/other-project"
+	if _, err := RequestSpawn(other, now); err == nil || !strings.Contains(err.Error(), "own repositories") {
+		t.Fatalf("another repository: %v", err)
+	}
+	for _, id := range []string{"requests", "refused"} {
+		if _, err := RequestSpawn(codexRequest(t, dir, id), now); err == nil {
+			t.Fatalf("reserved id %s accepted", id)
+		}
+		if _, err := Spawn(context.Background(), codexRequest(t, dir, id), (&fakeSpawn{}).deps(now)); err == nil {
+			t.Fatalf("reserved id %s spawned", id)
+		}
+	}
+
+	if _, err := RequestSpawn(codexRequest(t, dir, "stale"), now); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(requestPath(dir, "raw"), []byte(`{"version":1,"id":"raw","loop":"example-loop","route":"primary","repo":"/example/other-project","base":"origin/main","branch":"lt/raw","requestedAt":"2030-01-03T02:04:05Z","prompt":"p"}`), 0o600)
+	os.WriteFile(requestPath(dir, "broken"), []byte("not json"), 0o600)
+	os.Symlink(requestPath(dir, "stale"), requestPath(dir, "linked"))
+	if err := syscallMkfifo(requestPath(dir, "fifo")); err != nil {
+		t.Logf("FIFO case not run: %v", err)
+	}
+	if _, err := RequestSpawn(codexRequest(t, dir, "fresh"), now.Add(23*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeSpawn{}
+	done := make(chan []Started, 1)
+	go func() {
+		res, _ := StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now.Add(25*time.Hour), true))
+		done <- res
+	}()
+	var res []Started
+	select {
+	case res = <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("a racing request file blocked the check")
+	}
+	why := map[string]string{}
+	for _, r := range res {
+		why[r.ID] = r.Refused
+	}
+	if len(f.started) != 1 || why["fresh"] != "" || !strings.Contains(why["stale"], "expired") || !strings.Contains(why["raw"], "own repositories") || why["broken"] == "" || why["linked"] == "" {
+		t.Fatalf("started %d, results %+v", len(f.started), why)
+	}
+	if n := PendingCount(dir); n != 0 {
+		t.Fatalf("%d entries left in the request folder", n)
+	}
+
+	jam := t.TempDir()
+	enableCodex(t, jam, 3, 500)
+	os.MkdirAll(RefusedDir(jam), 0o700)
+	for i := 0; i < 60; i++ {
+		r := Refusal{Version: RequestVersion, ID: fmt.Sprintf("old-%d", i), Reason: "example", RefusedAt: now.Add(-8 * 24 * time.Hour)}
+		b, _ := json.Marshal(r)
+		os.WriteFile(filepath.Join(RefusedDir(jam), r.ID+".json"), b, 0o600)
+	}
+	if _, err := RequestSpawn(codexRequest(t, jam, "after-jam"), now); err != nil {
+		t.Fatalf("old refusals jammed the request path: %v", err)
+	}
+	StartRequested(context.Background(), jam, "example-loop", codexResolver, startDeps(&fakeSpawn{}, now, true))
+	if rs := Refusals(jam); len(rs) != 0 {
+		t.Fatalf("%d old refusals kept", len(rs))
+	}
+}
+
+func TestTheRequestFolderIsMadeByAPersonOrTheSupervisor(t *testing.T) {
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	dir := t.TempDir()
+	if err := Enable(dir, 2, 10, "codex"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(Dir(dir), 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(Dir(dir), 0o700) })
+	if _, err := RequestSpawn(codexRequest(t, dir, "docs"), now); !errors.Is(err, ErrNoRequestFolder) {
+		t.Fatalf("a coordinator that cannot create the folder: %v", err)
+	}
+	os.Chmod(Dir(dir), 0o700)
+	if err := EnsureRequestsDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(RequestsDir(dir)); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("request folder: %v %v", fi, err)
+	}
+	os.Chmod(Dir(dir), 0o500)
+	if _, err := RequestSpawn(codexRequest(t, dir, "docs"), now); err != nil {
+		t.Fatalf("a coordinator that can write only the request folder: %v", err)
+	}
+	os.Chmod(Dir(dir), 0o700)
+	link := t.TempDir()
+	os.Remove(RequestsDir(link))
+	os.MkdirAll(Dir(link), 0o700)
+	os.Symlink(t.TempDir(), RequestsDir(link))
+	if err := EnsureRequestsDir(link); err == nil {
+		t.Fatal("a symlinked request folder was accepted")
 	}
 }

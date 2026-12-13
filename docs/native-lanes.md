@@ -132,36 +132,54 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
 
 A Codex coordinator runs its commands inside Codex's own sandbox. A lane
 started from there would inherit that sandbox, and the coordinator cannot
-write the lanes record. So when the loop's lane provider is Codex and
+write the lanes record. So the request path follows the loop's lane
+provider, not the coordinator: when the loop's lanes run on Codex and
 `lanes spawn` runs in the loop's own session (the supervised session, or the
-loop's BB thread), it starts nothing:
+loop's BB thread), it starts nothing.
 
-- It checks everything spawn checks (enabled, lane provider, the route's
-  profile, the caps, the spent window, the brief) and writes one request to
-  `<state_dir>/native-lanes/requests/<id>.json`, with the brief in it. It
-  prints `lane <id> requested`. A pending request counts toward both caps.
-- The loop's supervisor, started by a person outside any agent sandbox,
-  takes the request at its next check: only when the loop is enabled and not
-  paused, stopped, held or past its deadline, and only when the machine's load
-  admits new work (otherwise the request waits for a later check). It checks
-  the caps again, removes the request, creates the worktree and starts the
-  lane. A request is started at most once: a lane ID already in the record is
-  never started again. A start it cannot confirm becomes an `unknown` lane,
-  held and never retried.
-- A request that cannot start (a route no longer configured, a cap, a spent
-  window, a failed `git worktree add`) is refused, not retried. `lanes list`
-  shows it with the reason for seven days, and it counts toward
-  `--max-per-day` for 24 hours.
+- **The request.** The command checks everything spawn checks (enabled, lane
+  provider, the route's profile, the caps, the spent window, the brief) and
+  that the repository is one of the loop's own (`loop.progress.repositories`,
+  or the primary route's working directory when none is listed, the rule
+  Studio's launch uses). It writes one request with the brief in it to
+  `<state_dir>/native-lanes/requests/<id>.json` and prints
+  `lane <id> requested`. A pending request counts toward both caps. Lane IDs
+  `requests` and `refused` are reserved.
+- **The request folder.** `lanes enable` creates it (mode 0700) when the lane
+  provider is Codex, and the supervisor creates it again if it is missing,
+  because a sandboxed coordinator cannot. For the coordinator to write there,
+  the supervisor adds that folder, and nothing else, to the loop's Codex
+  sessions with `--add-dir`. Enable shows the folder. Codex keeps a
+  session's folders from its first turn, so this takes effect from the
+  coordinator's next new session. Lanes are never given the request folder.
+- **When the supervisor starts it.** Only at a check that has made its
+  decision and found nothing to hold: the loop enabled, not stopped, paused,
+  held, awaiting a person or past its deadline; inside the loop's window;
+  the coordinator's own session idle or working, not in error, not waiting on
+  a person and not at a usage limit found in that same check; and the
+  decision is to do nothing, wake or nudge. The machine's load must also
+  admit new work. Otherwise the request waits for a later check. The
+  supervisor then checks the request again (repository, route, profile, caps,
+  spent window), removes it, creates the worktree and starts the lane. A
+  request is started at most once: a lane ID already in the record is never
+  started again. A start it cannot confirm becomes an `unknown` lane, held
+  and never retried.
+- **Waiting, expiry and stop.** Requests wait through pauses and holds. A
+  request not started within 24 hours is refused as expired and never
+  started. A check that finds the loop stopped refuses every pending
+  request.
+- **Refusals.** A request that cannot start (expired, another repository, a
+  route no longer configured, a cap, a spent window, a failed
+  `git worktree add`, or an unreadable request file) is refused on its own,
+  without blocking the others, and is never retried. `lanes list` shows
+  pending requests with their expiry and refusals with the reason; refusals
+  are kept for seven days, at most 50, and count toward `--max-per-day` for
+  24 hours. Request files are read without following links and without
+  blocking on special files.
 - Requested lanes count as child work, so the coordinator is not woken while
   they wait or run.
-- For the coordinator to write a request, the supervisor adds the request
-  folder, and nothing else, to the coordinator's own Codex turns with
-  `--add-dir`, while lanes are enabled with provider Codex. Enable shows the
-  folder. Codex keeps a session's folders from its first turn, so this takes
-  effect from the coordinator's next new session. Lanes are never given the
-  request folder.
-- A person at a terminal, or a Claude Code coordinator, still starts the lane
-  at once.
+- A person at a terminal starts the lane at once. A loop whose lanes run on
+  Claude Code takes the direct path, whatever its coordinator's provider.
 
 ## Watch and finish
 

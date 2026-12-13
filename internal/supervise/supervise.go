@@ -1050,6 +1050,9 @@ func (t *tick) run() error {
 	handoffAttempted := d.Action == decide.Handoff
 	res.Action, res.Reason = string(d.Action), d.Reason
 	res.ChildErrorNote = decide.ChildErrorNote(in, d) > 0
+	if !t.opts.DryRun && decide.StartRequestedLanes(d, obs, inWindow, t.now) {
+		t.startRequestedLanes(t.ctx)
+	}
 
 	var actErr error
 	if d.Action == decide.SwitchBack {
@@ -1220,6 +1223,7 @@ func (t *tick) run() error {
 }
 
 func (t *tick) stop(target string, agent config.Agent, gate decide.Control) error {
+	t.refuseRequestedLanes("the loop was stopped")
 	res := t.res
 	res.Window = "not checked"
 	t.reserve = min(t.reserve, minReportTime)

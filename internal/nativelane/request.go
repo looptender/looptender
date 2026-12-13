@@ -15,18 +15,24 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/textfile"
 )
 
 const (
-	RequestVersion   = 1
-	MaxRequests      = 50
-	requestsDirName  = "requests"
-	refusedDirName   = "refused"
-	requestSuffix    = ".json"
-	maxRequestBytes  = MaxPrompt + 16<<10
-	maxRefusalBytes  = 8 << 10
-	refusalRetention = 7 * 24 * time.Hour
+	RequestVersion  = 1
+	MaxRequests     = 50
+	MaxRefusals     = 50
+	RequestTTL      = 24 * time.Hour
+	RequestsDirName = "requests"
+	RefusedDirName  = "refused"
+	requestSuffix   = ".json"
+	maxRequestBytes = MaxPrompt + 16<<10
+	maxRefusalBytes = 8 << 10
+	maxDirEntries   = 4096
+	refusalKept     = 7 * 24 * time.Hour
 )
+
+var ErrNoRequestFolder = errors.New("native lanes: the lane request folder is missing; a person runs `looptender lanes enable`, or the loop's supervisor creates it at its next check")
 
 type SpawnRequest struct {
 	Version     int       `json:"version"`
@@ -40,6 +46,8 @@ type SpawnRequest struct {
 	Prompt      string    `json:"prompt"`
 }
 
+func (r SpawnRequest) ExpiresAt() time.Time { return r.RequestedAt.Add(RequestTTL) }
+
 type Refusal struct {
 	Version     int       `json:"version"`
 	ID          string    `json:"id"`
@@ -48,32 +56,36 @@ type Refusal struct {
 	RefusedAt   time.Time `json:"refusedAt"`
 }
 
-func RequestsDir(stateDir string) string { return filepath.Join(Dir(stateDir), requestsDirName) }
+func RequestsDir(stateDir string) string { return filepath.Join(Dir(stateDir), RequestsDirName) }
 
-func RefusedDir(stateDir string) string { return filepath.Join(Dir(stateDir), refusedDirName) }
+func RefusedDir(stateDir string) string { return filepath.Join(Dir(stateDir), RefusedDirName) }
 
 func requestPath(stateDir, id string) string {
 	return filepath.Join(RequestsDir(stateDir), id+requestSuffix)
 }
 
-func readBounded(path string, limit int64) ([]byte, error) {
-	fi, err := os.Lstat(path)
+func EnsureRequestsDir(stateDir string) error {
+	if err := os.MkdirAll(Dir(stateDir), 0o700); err != nil {
+		return err
+	}
+	p := RequestsDir(stateDir)
+	fi, err := os.Lstat(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		if err := os.Mkdir(p, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+			return err
+		}
+		fi, err = os.Lstat(p)
+	}
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if !fi.Mode().IsRegular() || fi.Size() > limit {
-		return nil, ErrRecord
+	if !fi.IsDir() {
+		return fmt.Errorf("native lanes: %s is not a directory", p)
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
+	if fi.Mode().Perm() != 0o700 {
+		return os.Chmod(p, 0o700)
 	}
-	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if err != nil || int64(len(b)) > limit {
-		return nil, ErrRecord
-	}
-	return b, nil
+	return nil
 }
 
 func decodeStrict(b []byte, v any) error {
@@ -82,81 +94,106 @@ func decodeStrict(b []byte, v any) error {
 	return dec.Decode(v)
 }
 
-func listJSON(dir string) ([]string, error) {
-	entries, err := os.ReadDir(dir)
+type entry struct {
+	id, name string
+}
+
+func listEntries(dir string) ([]entry, error) {
+	f, err := os.Open(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	var ids []string
-	for _, e := range entries {
-		id, ok := strings.CutSuffix(e.Name(), requestSuffix)
-		if !ok || !ValidID(id) {
-			continue
-		}
-		ids = append(ids, id)
-	}
-	if len(ids) > MaxRequests {
-		return nil, fmt.Errorf("native lanes: %s holds more than %d entries", filepath.Base(dir), MaxRequests)
-	}
-	return ids, nil
-}
-
-func PendingRequests(stateDir, loop string) ([]SpawnRequest, error) {
-	ids, err := listJSON(RequestsDir(stateDir))
-	if err != nil {
+	defer f.Close()
+	names, err := f.Readdirnames(maxDirEntries)
+	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
 	}
-	out := make([]SpawnRequest, 0, len(ids))
-	for _, id := range ids {
-		b, err := readBounded(requestPath(stateDir, id), maxRequestBytes)
-		if err != nil {
-			return nil, fmt.Errorf("native lanes: request %s: %w", id, err)
+	var out []entry
+	for _, n := range names {
+		if strings.HasPrefix(n, ".tmp-") {
+			continue
 		}
-		var r SpawnRequest
-		if decodeStrict(b, &r) != nil || r.Version != RequestVersion || r.ID != id || r.Loop != loop {
-			return nil, fmt.Errorf("native lanes: request %s: %w", id, ErrRecord)
-		}
-		out = append(out, r)
+		id, _ := strings.CutSuffix(n, requestSuffix)
+		out = append(out, entry{id: id, name: n})
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if !out[i].RequestedAt.Equal(out[j].RequestedAt) {
-			return out[i].RequestedAt.Before(out[j].RequestedAt)
-		}
-		return out[i].ID < out[j].ID
-	})
+	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
 	return out, nil
 }
 
+type BadRequest struct {
+	Name   string
+	Reason string
+}
+
+func PendingRequests(stateDir, loop string) ([]SpawnRequest, []BadRequest, error) {
+	entries, err := listEntries(RequestsDir(stateDir))
+	if err != nil {
+		return nil, nil, err
+	}
+	var good []SpawnRequest
+	var bad []BadRequest
+	for _, e := range entries {
+		if !strings.HasSuffix(e.name, requestSuffix) || !ValidID(e.id) || ReservedID(e.id) {
+			bad = append(bad, BadRequest{Name: e.name, Reason: "not a lane request file name"})
+			continue
+		}
+		b, _, err := textfile.ReadRegularNoFollow(filepath.Join(RequestsDir(stateDir), e.name), maxRequestBytes)
+		if errors.Is(err, textfile.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			bad = append(bad, BadRequest{Name: e.name, Reason: "unreadable: not a regular file, or too large"})
+			continue
+		}
+		var r SpawnRequest
+		if decodeStrict(b, &r) != nil || r.Version != RequestVersion || r.ID != e.id || r.Loop != loop {
+			bad = append(bad, BadRequest{Name: e.name, Reason: "not a lane request for this loop that this build can read"})
+			continue
+		}
+		good = append(good, r)
+	}
+	sort.Slice(good, func(i, j int) bool {
+		if !good[i].RequestedAt.Equal(good[j].RequestedAt) {
+			return good[i].RequestedAt.Before(good[j].RequestedAt)
+		}
+		return good[i].ID < good[j].ID
+	})
+	return good, bad, nil
+}
+
 func PendingCount(stateDir string) int {
-	ids, err := listJSON(RequestsDir(stateDir))
+	entries, err := listEntries(RequestsDir(stateDir))
 	if err != nil {
 		return MaxRequests
 	}
-	return len(ids)
+	return len(entries)
 }
 
-func Refusals(stateDir string) ([]Refusal, error) {
-	ids, err := listJSON(RefusedDir(stateDir))
+func Refusals(stateDir string) []Refusal {
+	entries, err := listEntries(RefusedDir(stateDir))
 	if err != nil {
-		return nil, err
+		return nil
 	}
-	out := make([]Refusal, 0, len(ids))
-	for _, id := range ids {
-		b, err := readBounded(filepath.Join(RefusedDir(stateDir), id+requestSuffix), maxRefusalBytes)
+	var out []Refusal
+	for _, e := range entries {
+		if !ValidID(e.id) || !strings.HasSuffix(e.name, requestSuffix) {
+			continue
+		}
+		b, _, err := textfile.ReadRegularNoFollow(filepath.Join(RefusedDir(stateDir), e.name), maxRefusalBytes)
 		if err != nil {
 			continue
 		}
 		var r Refusal
-		if decodeStrict(b, &r) != nil || r.Version != RequestVersion || r.ID != id {
+		if decodeStrict(b, &r) != nil || r.Version != RequestVersion || r.ID != e.id {
 			continue
 		}
 		out = append(out, r)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].RefusedAt.Before(out[j].RefusedAt) })
-	return out, nil
+	return out
 }
 
 func refusedSince(rs []Refusal, since time.Time) int {
@@ -170,9 +207,6 @@ func refusedSince(rs []Refusal, since time.Time) int {
 }
 
 func writeExclusive(dir, name string, b []byte) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
 	tmp, err := os.CreateTemp(dir, ".tmp-*")
 	if err != nil {
 		return err
@@ -193,14 +227,14 @@ func writeExclusive(dir, name string, b []byte) error {
 }
 
 func RequestSpawn(r Request, now time.Time) (SpawnRequest, error) {
-	if !ValidID(r.ID) {
-		return SpawnRequest{}, errors.New("native lanes: --id must be 1-40 lowercase letters, digits or dashes")
+	if !ValidID(r.ID) || ReservedID(r.ID) {
+		return SpawnRequest{}, errors.New("native lanes: --id must be 1-40 lowercase letters, digits or dashes, and not requests or refused")
 	}
 	if r.Branch == "" || r.Base == "" || strings.HasPrefix(r.Branch, "-") || strings.HasPrefix(r.Base, "-") {
 		return SpawnRequest{}, errors.New("native lanes: --branch and --base are required")
 	}
-	if !filepath.IsAbs(r.Repo) {
-		return SpawnRequest{}, errors.New("native lanes: --repo must be an absolute path")
+	if !RepoAllowed(r.AllowedRepos, r.Repo) {
+		return SpawnRequest{}, errors.New("native lanes: a lane request may name only this loop's own repositories (loop.progress.repositories, or the primary route's working directory)")
 	}
 	prompt, err := resolvePrompt(r)
 	if err != nil {
@@ -219,30 +253,31 @@ func RequestSpawn(r Request, now time.Time) (SpawnRequest, error) {
 	if !f.Enabled {
 		return SpawnRequest{}, ErrDisabled
 	}
+	if f.HasReservedLane() {
+		return SpawnRequest{}, errors.New("native lanes: this loop has a lane named requests or refused, so it cannot take lane requests")
+	}
 	if err := CheckRoute(r.Agent, f.Provider()); err != nil {
 		return SpawnRequest{}, err
 	}
-	pending, err := PendingRequests(r.StateDir, r.Loop)
-	if err != nil {
-		return SpawnRequest{}, err
+	fi, err := os.Lstat(RequestsDir(r.StateDir))
+	if err != nil || !fi.IsDir() {
+		return SpawnRequest{}, ErrNoRequestFolder
 	}
-	refused, err := Refusals(r.StateDir)
-	if err != nil {
-		return SpawnRequest{}, err
-	}
+	pending := PendingCount(r.StateDir)
+	refused := Refusals(r.StateDir)
 	dayAgo := now.Add(-24 * time.Hour)
 	switch {
-	case len(f.Lanes)+len(pending) >= MaxLanes || len(pending) >= MaxRequests:
-		return SpawnRequest{}, fmt.Errorf("native lanes: the record holds %d lanes and %d requests, its limit", len(f.Lanes), len(pending))
-	case ActiveOrUnknown(f)+len(pending) >= f.MaxActive:
-		return SpawnRequest{}, fmt.Errorf("%w: %d lane(s) running, unknown or requested, max-active %d", ErrCap, ActiveOrUnknown(f)+len(pending), f.MaxActive)
-	case SpawnedSince(f, dayAgo)+len(pending)+refusedSince(refused, dayAgo) >= f.MaxPerDay:
-		return SpawnRequest{}, fmt.Errorf("%w: max-per-day %d reached, counting requests", ErrCap, f.MaxPerDay)
+	case len(f.Lanes)+pending >= MaxLanes || pending >= MaxRequests:
+		return SpawnRequest{}, fmt.Errorf("%w: the record holds %d lanes and %d requests, its limit", ErrCap, len(f.Lanes), pending)
+	case ActiveOrUnknown(f)+pending >= f.MaxActive:
+		return SpawnRequest{}, fmt.Errorf("%w: %d lane(s) running, unknown or requested, max-active %d", ErrCap, ActiveOrUnknown(f)+pending, f.MaxActive)
+	case SpawnedSince(f, dayAgo)+pending+refusedSince(refused, dayAgo) >= f.MaxPerDay:
+		return SpawnRequest{}, fmt.Errorf("%w: max-per-day %d reached, counting requests and refused requests", ErrCap, f.MaxPerDay)
 	}
 	if _, dup := f.Find(r.ID); dup {
 		return SpawnRequest{}, fmt.Errorf("native lanes: lane %q already exists", r.ID)
 	}
-	req := SpawnRequest{Version: RequestVersion, ID: r.ID, Loop: r.Loop, Route: r.Route, Repo: r.Repo, Base: r.Base, Branch: r.Branch, RequestedAt: now.UTC(), Prompt: prompt}
+	req := SpawnRequest{Version: RequestVersion, ID: r.ID, Loop: r.Loop, Route: r.Route, Repo: filepath.Clean(r.Repo), Base: r.Base, Branch: r.Branch, RequestedAt: now.UTC(), Prompt: prompt}
 	b, err := json.Marshal(req)
 	if err != nil {
 		return SpawnRequest{}, err
@@ -265,23 +300,39 @@ type Started struct {
 
 type StartDeps struct {
 	Deps
-	Admitted   func() bool
-	SpentUntil func(route string) time.Time
+	Admitted     func() bool
+	SpentUntil   func(route string) time.Time
+	AllowedRepos []string
 }
 
 func StartRequested(ctx context.Context, stateDir, loop string, resolve Resolver, d StartDeps) ([]Started, error) {
-	pending, err := PendingRequests(stateDir, loop)
-	if err != nil || len(pending) == 0 {
+	if err := EnsureRequestsDir(stateDir); err != nil {
+		return nil, err
+	}
+	now := d.Now()
+	pending, bad, err := PendingRequests(stateDir, loop)
+	if err != nil {
 		return nil, err
 	}
 	var out []Started
+	for _, b := range bad {
+		out = append(out, refuseEntry(stateDir, b.Name, SpawnRequest{}, now, "the request file was refused: "+b.Reason))
+	}
 	for _, req := range pending {
+		switch {
+		case !now.Before(req.ExpiresAt()):
+			out = append(out, refuse(stateDir, req, now, fmt.Sprintf("expired: not started within %s of the request", RequestTTL)))
+			continue
+		case !RepoAllowed(d.AllowedRepos, req.Repo):
+			out = append(out, refuse(stateDir, req, now, "the repository is not one of this loop's own repositories"))
+			continue
+		}
 		if !d.Admitted() {
 			break
 		}
 		agent, ok := resolve(req.Route)
 		if !ok {
-			out = append(out, refuse(stateDir, req, d.Now(), fmt.Sprintf("route %s is no longer the primary or an enabled candidate of this loop", req.Route)))
+			out = append(out, refuse(stateDir, req, now, fmt.Sprintf("route %s is no longer the primary or an enabled candidate of this loop", req.Route)))
 			continue
 		}
 		path := requestPath(stateDir, req.ID)
@@ -300,34 +351,84 @@ func StartRequested(ctx context.Context, stateDir, loop string, resolve Resolver
 			_ = os.Remove(path)
 			out = append(out, Started{ID: req.ID, Lane: lane, Err: err})
 		default:
-			out = append(out, refuse(stateDir, req, d.Now(), strings.TrimPrefix(err.Error(), "native lanes: ")))
+			out = append(out, refuse(stateDir, req, now, strings.TrimPrefix(err.Error(), "native lanes: ")))
 		}
 	}
-	pruneRefusals(stateDir, d.Now())
+	pruneRefusals(stateDir, now)
+	return out, nil
+}
+
+func RefusePending(stateDir, loop string, now time.Time, reason string) ([]Started, error) {
+	pending, bad, err := PendingRequests(stateDir, loop)
+	if err != nil {
+		return nil, err
+	}
+	var out []Started
+	for _, b := range bad {
+		out = append(out, refuseEntry(stateDir, b.Name, SpawnRequest{}, now, "the request file was refused: "+b.Reason))
+	}
+	for _, req := range pending {
+		out = append(out, refuse(stateDir, req, now, reason))
+	}
+	pruneRefusals(stateDir, now)
 	return out, nil
 }
 
 func refuse(stateDir string, req SpawnRequest, now time.Time, reason string) Started {
+	return refuseEntry(stateDir, req.ID+requestSuffix, req, now, reason)
+}
+
+func refuseEntry(stateDir, name string, req SpawnRequest, now time.Time, reason string) Started {
 	if len(reason) > 1000 {
 		reason = reason[:1000]
 	}
-	r := Refusal{Version: RequestVersion, ID: req.ID, Reason: reason, RequestedAt: req.RequestedAt, RefusedAt: now.UTC()}
-	b, _ := json.Marshal(r)
-	dir := RefusedDir(stateDir)
-	_ = os.Remove(filepath.Join(dir, req.ID+requestSuffix))
-	werr := writeExclusive(dir, req.ID+requestSuffix, append(b, '\n'))
-	rerr := os.Remove(requestPath(stateDir, req.ID))
-	return Started{ID: req.ID, Refused: reason, Err: errors.Join(werr, rerr)}
+	rerr := os.Remove(filepath.Join(RequestsDir(stateDir), name))
+	if errors.Is(rerr, fs.ErrNotExist) {
+		rerr = nil
+	}
+	id := req.ID
+	if id == "" {
+		id, _ = strings.CutSuffix(name, requestSuffix)
+	}
+	if !ValidID(id) {
+		return Started{ID: name, Refused: reason, Err: rerr}
+	}
+	var werr error
+	if err := os.MkdirAll(RefusedDir(stateDir), 0o700); err != nil {
+		werr = err
+	} else {
+		r := Refusal{Version: RequestVersion, ID: id, Reason: reason, RequestedAt: req.RequestedAt, RefusedAt: now.UTC()}
+		b, _ := json.Marshal(r)
+		_ = os.Remove(filepath.Join(RefusedDir(stateDir), id+requestSuffix))
+		werr = writeExclusive(RefusedDir(stateDir), id+requestSuffix, append(b, '\n'))
+	}
+	return Started{ID: id, Refused: reason, Err: errors.Join(werr, rerr)}
 }
 
 func pruneRefusals(stateDir string, now time.Time) {
-	rs, err := Refusals(stateDir)
+	entries, err := listEntries(RefusedDir(stateDir))
 	if err != nil {
 		return
 	}
-	for _, r := range rs {
-		if now.Sub(r.RefusedAt) > refusalRetention {
-			_ = os.Remove(filepath.Join(RefusedDir(stateDir), r.ID+requestSuffix))
+	kept := Refusals(stateDir)
+	valid := map[string]bool{}
+	for _, r := range kept {
+		valid[r.ID+requestSuffix] = true
+	}
+	for _, e := range entries {
+		if !valid[e.name] {
+			_ = os.Remove(filepath.Join(RefusedDir(stateDir), e.name))
 		}
+	}
+	var fresh []Refusal
+	for _, r := range kept {
+		if now.Sub(r.RefusedAt) > refusalKept {
+			_ = os.Remove(filepath.Join(RefusedDir(stateDir), r.ID+requestSuffix))
+			continue
+		}
+		fresh = append(fresh, r)
+	}
+	for i := 0; len(fresh)-i > MaxRefusals; i++ {
+		_ = os.Remove(filepath.Join(RefusedDir(stateDir), fresh[i].ID+requestSuffix))
 	}
 }
