@@ -670,6 +670,22 @@ func (t *tick) run() error {
 		}
 		return t.record(actErr)
 	}
+	if pc := PersonClaimOf(loop.StateDir, t.now); pc != decide.PersonClaimNone {
+		if t.move != nil {
+			t.settleMove("refused", "person_claim", "a person's claim on this loop's session stood (looptender claim session), so the move to "+t.move.Route+" was dropped; ask again after it is released")
+		}
+		if pc == decide.PersonClaimHeld {
+			t.noticeLongClaim()
+		}
+		d := t.decide("person_claim", decide.Input{Control: gate, PersonClaim: pc})
+		res.Action, res.Reason = string(d.Action), d.Reason
+		res.State, res.Window = "not observed", "not checked"
+		var actErr error
+		if d.Action == decide.AwaitUser && !t.opts.DryRun {
+			actErr = t.act(nil, d)
+		}
+		return t.record(actErr)
+	}
 	if err := t.countUnrecordedSends(); err != nil {
 		res.State, res.Window, res.Reason = "not observed", "not checked", "send record unreadable; no automatic provider work"
 		return t.record(err)
@@ -1563,7 +1579,7 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 		if isNewThread(c) {
 			thread, err := t.createThread(from, fromAgent, c, brief, reason)
 			switch {
-			case errors.Is(err, state.ErrSendLimit) || errors.Is(err, state.ErrSendLedger) || errors.Is(err, state.ErrSendRecord):
+			case errors.Is(err, state.ErrSendLimit) || errors.Is(err, state.ErrSendLedger) || errors.Is(err, state.ErrSendRecord) || errors.As(err, new(personClaimError)):
 				return false, err
 			case errors.Is(err, errNewThreadUnsettled):
 				t.newThreadUnresolved = true
@@ -2391,6 +2407,10 @@ type failureReport struct {
 }
 
 func (t *tick) record(actErr error) error {
+	var claimed personClaimError
+	if errors.As(actErr, &claimed) {
+		t.res.Action, t.res.Reason, actErr = string(decide.None), claimed.reason(), nil
+	}
 	t.settleMoveAtEnd()
 	t.st.LimitResetsAt = t.limitResetsAt
 	if t.st.LastSendAttemptAt.After(t.wakeAtStart) && !t.heldNudge {
@@ -2555,6 +2575,11 @@ func (t *tick) reserveSend(action, target string, key ...string) (int64, error) 
 	}
 	if t.admission.Defer && !notSend && !t.overloadNotice {
 		return 0, fmt.Errorf("%w: %s", ErrDeferredByLoad, t.admission.Reason)
+	}
+	if !notSend && action != laneRetryAction && action != laneStopAction && action != childSuccessorAction {
+		if pc := PersonClaimOf(t.loop.StateDir, t.now); pc != decide.PersonClaimNone {
+			return 0, personClaimError{claim: pc}
+		}
 	}
 	intent := state.SendIntent{At: t.now, Action: action, Target: target}
 	if len(key) > 0 {

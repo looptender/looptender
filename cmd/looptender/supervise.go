@@ -20,6 +20,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter/bb"
 	"github.com/looptender/looptender/internal/adapter/factory"
 	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/claim"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/daemoninfo"
@@ -539,7 +540,7 @@ func pollWake(ctx context.Context, cfg *config.Config, leases ...*ownerLease) bo
 }
 
 func waitSignature(stateDir string) string {
-	return controlSignature(stateDir) + reply.Signature(stateDir)
+	return controlSignature(stateDir) + reply.Signature(stateDir) + claim.Signature(claim.Dir(stateDir))
 }
 
 func controlSignature(stateDir string) string {
@@ -583,6 +584,7 @@ func archiveSignature(stateDir string) string {
 
 type statusOut struct {
 	Replies                  *replyStatus               `json:"replies,omitempty"`
+	Claims                   []claimView                `json:"claims,omitempty"`
 	Delivery                 *deliveryView              `json:"delivery,omitempty"`
 	Assignments              control.AssignmentSummary  `json:"assignments"`
 	MigrationReview          *control.MigrationSummary  `json:"migrationReview,omitempty"`
@@ -918,6 +920,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		printPromptSend(w, out.PromptSend)
 	}
 	printReplies(w, out.Replies)
+	printClaims(w, out.Claims)
 	printWakePolicy(w, out.WakePolicy)
 	if n := out.NewThreads; !out.stateUnreadable && (n.Created > 0 || n.Pending || n.ByPersonMove > 0 || n.PersonBad) {
 		fmt.Fprintf(w, "new threads: keepgoing has used %d of at most %d BB thread creation(s) for handoffs", n.Created, n.Max)
@@ -1509,6 +1512,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.Assignments = assignmentStatus(cfg, ctl)
 	out.PromptSend = describePromptSend(st.LastPromptSend, out.Goal)
 	out.Replies = describeReplies(l.StateDir, now)
+	out.Claims = statusClaims(l.StateDir, now)
 	out.WakePolicy = describeWakePolicy(l, cfg.Path())
 	if st.GoalCopy != nil && st.GoalCopy.Valid() {
 		out.PromptSend.GoalCopy = st.GoalCopy

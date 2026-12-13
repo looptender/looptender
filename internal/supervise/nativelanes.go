@@ -32,7 +32,7 @@ func (t *tick) startRequestedLanes(ctx context.Context) {
 	}
 	results, err := nativelane.StartRequested(ctx, t.loop.StateDir, t.loop.Name, nativelane.RouteResolver(t.cfg), nativelane.StartDeps{
 		Deps:         nativelane.Deps{Now: func() time.Time { return t.now }, Git: nativelane.RunGit, Start: nativelane.StartHeadless},
-		Admitted:     func() bool { return LaneStartAdmitted() && t.controlAdmitsLanes() },
+		Admitted:     func() bool { return LaneStartAdmitted() && t.controlAdmitsLanes() && t.claimAdmitsLanes() },
 		SpentUntil:   spent,
 		AllowedRepos: nativelane.LoopRepos(t.cfg),
 	})
@@ -45,6 +45,10 @@ func (t *tick) startRequestedLanes(ctx context.Context) {
 func (t *tick) controlAdmitsLanes() bool {
 	ctl, err := control.Load(t.loop.StateDir)
 	return err == nil && decide.ControlAdmitsLanes(ctl.Gate())
+}
+
+func (t *tick) claimAdmitsLanes() bool {
+	return PersonClaimOf(t.loop.StateDir, t.now) == decide.PersonClaimNone
 }
 
 func (t *tick) refuseRequestedLanes(reason string) {
