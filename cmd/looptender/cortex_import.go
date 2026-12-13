@@ -144,9 +144,10 @@ func importRunDir(memDir, runID string) string {
 }
 
 type importProjectFacts struct {
-	pending bool
-	recent  int
-	runs    []importRunView
+	pending     bool
+	recent      int
+	runs        []importRunView
+	unrequested []string
 }
 
 type importRunView struct {
@@ -200,15 +201,16 @@ func importFacts(l importLoop, now time.Time) importProjectFacts {
 		byRun[r.RunID], loopOf[r.RunID] = r, name
 	}
 	ids := map[string]bool{}
-	for id := range byRun {
+	for _, id := range importRequestedRuns(l) {
 		ids[id] = true
 	}
 	entries, _ := os.ReadDir(importStagingRoot(l.memDir))
 	for _, de := range entries {
-		if de.IsDir() && de.Type()&fs.ModeSymlink == 0 && contextimport.ValidRunID(de.Name()) {
-			ids[de.Name()] = true
+		if contextimport.ValidRunID(de.Name()) && !ids[de.Name()] {
+			facts.unrequested = append(facts.unrequested, de.Name())
 		}
 	}
+	sort.Strings(facts.unrequested)
 	sorted := make([]string, 0, len(ids))
 	for id := range ids {
 		sorted = append(sorted, id)
@@ -314,12 +316,77 @@ func recordImportRequest(l importLoop, now time.Time) (string, error) {
 	rec.Target, rec.Conversation = importConversation(l)
 	if prev != nil {
 		rec.Requests = contextimport.TrimRequests(prev.Requests, now)
+		if ref := importDeliveredSource(prev); ref != "" {
+			if rv, ok := importRequested(l, prev.RunID); ok && rv.SourceRef == "" {
+				rv.SourceRef = ref
+				if err := writeImportReview(l, prev.RunID, rv); err != nil {
+					return "", err
+				}
+			}
+		}
 	}
 	rec.Requests = append(rec.Requests, now)
+	at := now
+	if err := writeImportReview(l, rec.RunID, contextimport.ReviewFile{Version: contextimport.Version, RequestedAt: &at, Dispositions: []contextimport.Disposition{}}); err != nil {
+		return "", err
+	}
 	if err := control.SaveContextImport(l.cfg.Loop.StateDir, rec); err != nil {
 		return "", err
 	}
 	return rec.RunID, nil
+}
+
+func importDeliveredSource(r *control.ContextImportRecord) string {
+	if r == nil || r.ConversationDigest == "" || (r.State != control.ContextImportDelivered && r.State != control.ContextImportDone) {
+		return ""
+	}
+	return importSourceRef(r)
+}
+
+func importRequested(l importLoop, run string) (contextimport.ReviewFile, bool) {
+	dir, err := importReviewDir(l)
+	if err != nil {
+		return contextimport.ReviewFile{}, false
+	}
+	if info, err := os.Lstat(filepath.Join(dir, run+".json")); err != nil || !info.Mode().IsRegular() {
+		return contextimport.ReviewFile{}, false
+	}
+	rv, err := readImportReview(l, run)
+	if err != nil || rv.RequestedAt == nil {
+		return contextimport.ReviewFile{}, false
+	}
+	return rv, true
+}
+
+func importRequestedRuns(l importLoop) []string {
+	dir, err := importReviewDir(l)
+	if err != nil {
+		return nil
+	}
+	entries, _ := os.ReadDir(dir)
+	var out []string
+	for _, de := range entries {
+		run, ok := strings.CutSuffix(de.Name(), ".json")
+		if !ok || !contextimport.ValidRunID(run) {
+			continue
+		}
+		if _, ok := importRequested(l, run); ok {
+			out = append(out, run)
+		}
+	}
+	return out
+}
+
+func importExpectedSource(l importLoop, run string, rv contextimport.ReviewFile) string {
+	if rv.SourceRef != "" {
+		return rv.SourceRef
+	}
+	for _, r := range importProjectLoops(l) {
+		if r != nil && r.RunID == run {
+			return importDeliveredSource(r)
+		}
+	}
+	return ""
 }
 
 func importConversation(l importLoop) (string, string) {
@@ -490,6 +557,10 @@ func importRejectedBefore(l importLoop, except string) map[string]bool {
 }
 
 func computeImportCheck(l importLoop, runID string, override map[string][]byte) (contextimport.CheckResult, int, error) {
+	rv, ok := importRequested(l, runID)
+	if !ok {
+		return contextimport.CheckResult{}, 0, errImportUnrequested
+	}
 	dir := importRunDir(l.memDir, runID)
 	for _, p := range []string{filepath.Join(l.memDir, ".proposals"), importStagingRoot(l.memDir), dir} {
 		if info, err := os.Lstat(p); err != nil || !info.IsDir() {
@@ -506,7 +577,7 @@ func computeImportCheck(l importLoop, runID string, override map[string][]byte) 
 		}
 	}
 	mem, ids := importMemory(l.memDir)
-	return contextimport.Check(contextimport.CheckInput{Proposals: props, Memory: mem, MemoryIDs: ids, Rejected: importRejectedBefore(l, runID)}), len(props), nil
+	return contextimport.Check(contextimport.CheckInput{Proposals: props, Memory: mem, MemoryIDs: ids, Rejected: importRejectedBefore(l, runID), SourceRef: importExpectedSource(l, runID, rv)}), len(props), nil
 }
 
 func cortexImportCheck(e env, cfgPath, run string, done, compacted, asJSON bool) int {
@@ -532,6 +603,10 @@ func cortexImportCheck(e env, cfgPath, run string, done, compacted, asJSON bool)
 		return exitUsage
 	}
 	res, n, err := computeImportCheck(l, run, nil)
+	if errors.Is(err, errImportUnrequested) {
+		e.errf("cortex import %s: %v", name, err)
+		return exitFailed
+	}
 	if err != nil {
 		e.errf("cortex import %s: the staging folder could not be read; write proposals to the folder import guide names first", name)
 		return exitFailed
@@ -587,6 +662,9 @@ func cortexImportReview(e env, cfgPath, run, accept, edit, reject, digest string
 	now := cortexImportNow().UTC()
 	if run == "" {
 		facts := importFacts(l, now)
+		for _, u := range facts.unrequested {
+			e.errf("cortex import review: ignored %s: no person requested it", u)
+		}
 		for _, v := range facts.runs {
 			if v.State == contextimport.RunToReview {
 				run = v.RunID
@@ -596,8 +674,9 @@ func cortexImportReview(e env, cfgPath, run, accept, edit, reject, digest string
 		if run == "" {
 			if asJSON {
 				return encodeImportJSON(e, struct {
-					Runs []importRunView `json:"runs"`
-				}{facts.runs})
+					Runs        []importRunView `json:"runs"`
+					Unrequested []string        `json:"unrequested,omitempty"`
+				}{facts.runs, facts.unrequested})
 			}
 			printImportRuns(e, facts.runs)
 			return exitOK
@@ -628,6 +707,10 @@ func cortexImportReview(e env, cfgPath, run, accept, edit, reject, digest string
 	}
 	if action == "" {
 		check, _, err := computeImportCheck(l, run, nil)
+		if errors.Is(err, errImportUnrequested) {
+			e.errf("cortex import review: %v", err)
+			return exitFailed
+		}
 		if err != nil {
 			e.errf("cortex import review: the staging folder could not be read")
 			return exitFailed
@@ -653,6 +736,9 @@ func editImportProposal(l importLoop, run, name string, now time.Time) (importRe
 		return importReviewOutcome{}, importReviewRefusal{contextimport.ErrReviewNotPerson}
 	}
 	check, _, err := computeImportCheck(l, run, nil)
+	if errors.Is(err, errImportUnrequested) {
+		return importReviewOutcome{}, err
+	}
 	if err != nil {
 		return importReviewOutcome{}, errImportStagingUnread
 	}
@@ -688,6 +774,9 @@ func editImportProposal(l importLoop, run, name string, now time.Time) (importRe
 	}
 	override := map[string][]byte{name: edited}
 	shown, _, err := computeImportCheck(l, run, override)
+	if errors.Is(err, errImportUnrequested) {
+		return importReviewOutcome{}, err
+	}
 	if err != nil {
 		return importReviewOutcome{}, errImportStagingUnread
 	}
@@ -738,6 +827,7 @@ func reportImportReview(e env, out importReviewOutcome, err error, asJSON bool) 
 
 var (
 	errImportStagingUnread = errors.New("the staging folder could not be read")
+	errImportUnrequested   = errors.New("no person requested this import; its folder is ignored")
 	errImportReviewUnread  = errors.New("the review record could not be read; nothing written")
 	errImportReviewWrite   = errors.New("the review record could not be written")
 	errImportEditor        = errors.New("the editor did not finish; nothing accepted")
@@ -787,12 +877,18 @@ func importFinding(check contextimport.CheckResult, name string) (contextimport.
 
 func reviewImportRun(l importLoop, run, action, target string, person bool, want string, override map[string][]byte, now time.Time) (importReviewOutcome, error) {
 	check, _, err := computeImportCheck(l, run, override)
+	if errors.Is(err, errImportUnrequested) {
+		return importReviewOutcome{}, err
+	}
 	if err != nil {
 		return importReviewOutcome{}, errImportStagingUnread
 	}
 	rv, err := readImportReview(l, run)
 	if err != nil {
 		return importReviewOutcome{}, errImportReviewUnread
+	}
+	if rv.SourceRef == "" {
+		rv.SourceRef = importExpectedSource(l, run, rv)
 	}
 	ds, err := contextimport.DecideReview(check, rv, contextimport.ReviewRequest{Person: person, Action: action, Name: target, Edited: override != nil, Want: want, Existing: importExisting(l.memDir), Now: now})
 	if err != nil {
@@ -895,6 +991,10 @@ func cortexImportInteractive(e env, l importLoop, run string) int {
 	}
 	for {
 		check, _, err := computeImportCheck(l, run, nil)
+		if errors.Is(err, errImportUnrequested) {
+			e.errf("cortex import review: %v", err)
+			return exitFailed
+		}
 		if err != nil {
 			e.errf("cortex import review: the staging folder could not be read")
 			return exitFailed

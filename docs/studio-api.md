@@ -202,6 +202,28 @@ Rules:
   the account is only assumed, or when an observed directory differs from the
   account the route names ([accounts](accounts.md#which-account-a-bb-route-is-observed-on)
   covers how directories are observed). It never names a path.
+- **Hold note.** An entry in `needsYou` for a loop held for a person may
+  carry the note stored with that hold in the loop's control record: the text
+  given to `looptender await-user --note`, never transcript or prompt text. A note only reaches
+  Studio while the loop is in `needsYou`; a paused loop is not listed there,
+  so the note given to `pause --note` does not reach Studio. It is sent only
+  with `?identifiers=1`, as `note` (whole, at most 280 characters, the same
+  clip as the panel); `noteMasked` is true when a word in it is shaped like an
+  identifier, and `maskedNote` is then the text with each such word read as
+  `[hidden]`. Default reads (remote Studio, Ask, API reads without
+  `?identifiers=1`, and their live updates) carry no note text, only
+  `noteWithheld: true` when a note exists. Nothing is decided from a note.
+  - **Local Studio shows the note as written.** It reads with identifiers, and
+    the person at their own machine must be able to read what the loop is
+    asking, so it shows `note`, not `maskedNote`.
+  - **What masking does not hide.** Masking is shape-based. It hides `thr_`,
+    `loop_`, `proj_`, `env_` and `host_` IDs, absolute and home paths, web and
+    email addresses, IPv4 addresses and long letter-and-digit codes. It does
+    not hide short secrets or passwords, digits-only codes, bare hostnames,
+    `org/repo` names, or people's and account names. Withholding, not
+    masking, is what keeps a note from remote Studio, Ask and default reads;
+    anyone who can see the local Studio screen can read it. Do not put
+    secrets in a hold note.
 - `needsYou[].actions` and `loops[].can` list the changes the loop's control
   record allows now. Whether this session may carry them out is decided at
   `prepare` (resume needs a person's session on a panel a person started).
@@ -298,7 +320,7 @@ Rules:
   empty when `level` is `ok` or `unknown`. No filesystem paths, hostnames, or
   secrets are included.
 - No paths, transcript text, prompt text, thread IDs or hold notes on default
-  reads.
+  reads; a hold note is sent only with `?identifiers=1` (above).
 - **Loop detail fields (S5).** Each loop in `loops` may also carry additive
   detail fields:
   - `limits`: configured loop bounds (`label`, `phrase`, optional `used`, `max`,
@@ -1510,8 +1532,9 @@ private tailnet with WebAuthn passkeys ([Studio from your phone](studio-remote.m
 `looptender panel --loop NAME` on `studio/?loop=KEY`); the single-use
 opening page in between is what sets the session cookie, as the security
 review requires, and it is not a redirect from the panel root.
-`looptender panel --classic` lands on the classic panel page, and
-`--account` still opens the classic page, where account sign-in lives. The
+`looptender panel --account ID` lands on `studio/accounts`, and
+`looptender panel --classic` lands on the old panel page, which stays only for
+the jobs Studio does not do yet and is retired in S8. The
 `studio` to `studio/` redirect stays only for old links.
 `looptender panel --studio-dir DIR` still serves a directory of static files
 at the same path instead of the embedded Studio, for development and

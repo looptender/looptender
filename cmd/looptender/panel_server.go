@@ -159,7 +159,7 @@ func panelPageKeyValid(key string) bool {
 
 func panelOpeningKeyValid(key string) bool {
 	if page, ok := strings.CutPrefix(key, studioOpenKey+"/"); ok {
-		return panelKeyPattern.MatchString(page)
+		return page == studioAccountsPage || panelKeyPattern.MatchString(page)
 	}
 	return key == "" || key == studioOpenKey || panelPageKeyValid(key)
 }
@@ -169,6 +169,8 @@ func panelOpeningTarget(pagePath, key string) string {
 	switch {
 	case key == studioOpenKey:
 		return pagePath + studioPagePrefix
+	case studio && page == studioAccountsPage:
+		return pagePath + studioPagePrefix + studioAccountsPage
 	case studio:
 		return pagePath + studioPagePrefix + "?loop=" + page
 	case strings.HasPrefix(key, "a"):
@@ -185,7 +187,7 @@ func (s *panelState) mint(key string, asFile bool) (address, file string, err er
 
 func (s *panelState) mintFor(key string, asFile, person bool) (address, file string, err error) {
 	if !panelOpeningKeyValid(key) {
-		return "", "", errors.New("not a panel page key")
+		return "", "", errors.New(panelEarlierRefusal)
 	}
 	code, err := panelRandom(32)
 	if err != nil {

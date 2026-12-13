@@ -83,7 +83,11 @@ A request is refused when:
   registered loop that names the same memory directory.
 
 Saying yes stores `context-import.json` in the loop's state directory, with
-the conversation the loop was on when the person asked. Nothing is sent then:
+the conversation the loop was on when the person asked, and starts the
+person's own record of that import outside the staging folder (see
+[Review](#review)). Only imports with such a record are listed, reviewed or
+counted as pending; a folder that appears in staging without one is ignored
+and reported as not requested. Nothing is sent then:
 the request rides on the next full wake. `init` applies the same pending and
 daily limits.
 
@@ -127,7 +131,9 @@ The guide asks for:
 
 Every record's `provenance.sourceRef` is `import:<harness>:<digest>@<date>`,
 where the digest is the first 8 hex digits of a SHA-256 of the ID of the
-conversation the line was carried to. Until the record schema gains an `import` provenance kind, provenance is
+conversation the line was carried to. The check accepts only that exact
+value for the import: any other source, including another conversation's
+`import:` reference, is rejected (`source_ref_mismatch`). Until the record schema gains an `import` provenance kind, provenance is
 `agent_claim`, or `recorded_person_statement` for the person's words.
 
 Each proposal file is one `cortex-record` block and nothing else: no
@@ -154,7 +160,8 @@ that matched and never the text, when:
   the proposals;
 - its kind is `control_note` or `coordinator_identity`, or its provenance is
   `control_reference` or `artifact_receipt`;
-- its source is not an `import:` reference;
+- its source is not an `import:` reference, or not the exact reference the
+  guide printed for this import;
 - a decision or a person's statement has no words, the words are over 300
   bytes, or the record has no date;
 - an obligation has no trigger;
@@ -210,8 +217,11 @@ looptender cortex import review --json
   record and accepts what was saved. A proposal in a group cannot be edited.
 - Rejecting keeps the proposal and records the disposition, so a later import
   does not propose it again unchanged.
-- Decisions are kept in the person's own record, outside the staging folder,
-  under looptender's registry directory with mode 0600. It is not named in the
+- The request and the decisions are kept in the person's own record, outside
+  the staging folder, under looptender's registry directory with mode 0600.
+  The record also keeps the import's source reference once the line was
+  carried, so a later request does not change what an earlier import accepts.
+  It is not named in the
   guide and an agent is not told about it. This is cooperative, not a
   boundary: an agent running as the same user could write there, as it could
   edit memory directly. A review or check file an agent writes in the staging

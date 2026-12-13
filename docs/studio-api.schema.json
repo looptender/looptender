@@ -259,6 +259,18 @@
         },
         "actionNote": {
           "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "noteMasked": {
+          "type": "boolean"
+        },
+        "maskedNote": {
+          "type": "string"
+        },
+        "noteWithheld": {
+          "type": "boolean"
         }
       }
     },

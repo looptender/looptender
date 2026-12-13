@@ -22,7 +22,7 @@ The goal is one place that coordinates what runs next, when and where it runs, a
 
 - **BB threads:** the fullest support; watching, limits, handoff, a coordinator's lanes and stop run live, and takeover in a new conversation is tested with stand-ins.
 - **Claude Code CLI:** headless sessions; probes and usage readings run live, the rest is tested with stand-in CLIs. Looptender lanes run here.
-- **Codex CLI:** headless sessions; probes and a usage limit observed live, the rest tested with stand-in CLIs.
+- **Codex CLI:** headless sessions; probes and a usage limit observed live, the rest tested with stand-in CLIs. Looptender lanes for a Codex coordinator, tested with stand-ins only.
 - **Grok Build (formerly Cursor) CLI:** a session watched, resumed and stopped live once on macOS; limits and fallbacks through ACP tested with stand-ins only.
 - **Antigravity CLI:** sessions, resume, stop and permission holds run live on macOS; limits and fallbacks tested with stand-ins only.
 - **sessionpipe:** observes the sessions sessionpipe reports; tested with stand-ins only.
@@ -134,8 +134,8 @@ Sign in to a supported agent CLI, or have an existing BB thread. Then, from a Gi
 looptender init
 ```
 
-1. Choose a task, an agent and operating limits. The default is one agent with no other routes.
-2. Review the plan. Setup writes a **disabled** private configuration outside your checkout and runs nothing.
+1. Answer four questions: a name for the loop, the task and how to tell it is done, which agent to keep going, and for a BB thread its ID (`bb status` in that thread shows it). One more comes only when the current directory is not a Git checkout with a commit, or when BB cannot confirm the thread; for a BB thread, setup also asks whether to bring that conversation's context into project memory (default Not now). Everything else takes a default: one agent with no other routes, your current login and model, and standard limits. `looptender init --advanced` asks every question.
+2. Review the plan and the defaults, then type the loop's name to create it. On a terminal that cannot report typed-ahead input (Windows consoles, systems other than macOS and Linux), use `looptender init --advanced` or the flags with `--non-interactive` instead; see [setup](docs/setup.md). Setup writes a **disabled** private configuration outside your checkout and runs nothing.
 3. Run the `doctor` command that setup prints, and read its warnings.
 4. Run the printed `start --foreground` command to supervise the loop, or `--background` to detach.
 
