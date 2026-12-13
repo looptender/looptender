@@ -219,8 +219,11 @@ looptender cortex import review --json
   does not propose it again unchanged.
 - The request and the decisions are kept in the person's own record, outside
   the staging folder, under looptender's registry directory with mode 0600.
-  The record also keeps the import's source reference once the line was
-  carried, so a later request does not change what an earlier import accepts.
+  After the line is carried, the import's source reference is read from the
+  loop's control record. It is saved into the person's record at the first
+  review action on that import, or when the next import is requested,
+  whichever comes first, so a later request does not change what an earlier
+  import accepts.
   It is not named in the
   guide and an agent is not told about it. This is cooperative, not a
   boundary: an agent running as the same user could write there, as it could
