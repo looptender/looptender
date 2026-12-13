@@ -1016,6 +1016,13 @@ Build stream verification remain open):
   passkey assertion bound to the action digest and target, with one
   metadata-only entry written to `remote-audit.jsonl`. `internal/decide` and
   `internal/supervise` never import `internal/worklog` or `internal/workdiff`.
+- Nothing in this build writes a lane's `events.jsonl` or delivers a recorded
+  action to the lane's session: `lanes spawn` runs Claude Code with
+  `--output-format json` and Codex with `exec --json`, and neither output is
+  copied into the event log. A lane with no `events.jsonl` therefore shows an
+  empty transcript, and `prepare` and `confirm` refuse every action for it
+  with `400` ("This lane has no recorded transcript, so nothing sent from
+  Studio would reach its session. Nothing was recorded."), writing nothing.
 
 ### Starting a lane from Work
 

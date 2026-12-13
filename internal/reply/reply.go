@@ -96,7 +96,11 @@ func Validate(text string) error {
 		case r != '\n' && r != '\t' && unicode.IsControl(r):
 			return ErrControl
 		case r == zeroWidthJoiner:
-			if !joinsPictographs(runes, i) {
+			if !joinsPictographs(runes, i) && !joinsLetters(runes, i) {
+				return ErrHidden
+			}
+		case r == zeroWidthNonJoiner:
+			if !joinsLetters(runes, i) {
 				return ErrHidden
 			}
 		case r == textPresentation || r == emojiPresentation:
@@ -111,9 +115,11 @@ func Validate(text string) error {
 }
 
 const (
-	zeroWidthJoiner   = '\u200d'
-	textPresentation  = '\ufe0e'
-	emojiPresentation = '\ufe0f'
+	zeroWidthJoiner    = '\u200d'
+	zeroWidthNonJoiner = '\u200c'
+	softHyphen         = "\u00ad"
+	textPresentation   = '\ufe0e'
+	emojiPresentation  = '\ufe0f'
 )
 
 func hiddenRune(r rune) bool {
@@ -127,6 +133,35 @@ func hiddenRune(r rune) bool {
 	}
 	return false
 }
+
+var joinerScripts = []*unicode.RangeTable{
+	unicode.Arabic, unicode.Devanagari, unicode.Bengali, unicode.Gurmukhi, unicode.Gujarati, unicode.Oriya,
+	unicode.Tamil, unicode.Telugu, unicode.Kannada, unicode.Malayalam, unicode.Sinhala,
+}
+
+func letterOrMark(r rune) bool { return unicode.IsLetter(r) || unicode.IsMark(r) }
+
+func joinsLetters(runes []rune, i int) bool {
+	if i == 0 || i+1 >= len(runes) {
+		return false
+	}
+	before := i - 1
+	for before > 0 && unicode.IsMark(runes[before]) && unicode.Is(unicode.Inherited, runes[before]) {
+		before--
+	}
+	b, n := runes[before], runes[i+1]
+	if !letterOrMark(b) || !letterOrMark(n) {
+		return false
+	}
+	for _, script := range joinerScripts {
+		if unicode.Is(script, b) && unicode.Is(script, n) {
+			return true
+		}
+	}
+	return false
+}
+
+func Clean(text string) string { return strings.ReplaceAll(text, softHyphen, "") }
 
 func presentationBase(r rune) bool {
 	return unicode.Is(unicode.So, r) || (r >= '0' && r <= '9') || r == '#' || r == '*'
@@ -143,24 +178,11 @@ func joinsPictographs(runes []rune, i int) bool {
 }
 
 func Close(f File, now time.Time) (File, bool) {
-	changed := false
-	out := make([]Reply, len(f.Replies))
-	for i, r := range f.Replies {
-		if r.Status == Pending {
-			r.Status, r.SettledAt = NotSent, now.UTC()
-			changed = true
-		}
-		if r.Text != "" {
-			r.Text = ""
-			changed = true
-		}
-		out[i] = r
-	}
-	f.Replies = out
-	return f, changed
+	return Settle(f, Facts{Archived: true, Now: now})
 }
 
 func New(text, surface string, b Binding, now time.Time) (Reply, error) {
+	text = Clean(text)
 	if err := Validate(text); err != nil {
 		return Reply{}, err
 	}
@@ -257,9 +279,10 @@ func Admit(f File, now time.Time) error {
 }
 
 type Facts struct {
-	Binding Binding
-	Ended   bool
-	Now     time.Time
+	Binding  Binding
+	Ended    bool
+	Archived bool
+	Now      time.Time
 }
 
 func Settle(f File, in Facts) (File, bool) {
@@ -268,7 +291,7 @@ func Settle(f File, in Facts) (File, bool) {
 	for _, r := range f.Replies {
 		age := in.Now.Sub(r.CreatedAt)
 		switch {
-		case r.Status == Pending && in.Ended:
+		case r.Status == Pending && (in.Ended || in.Archived):
 			r.Status, r.SettledAt = NotSent, in.Now.UTC()
 			changed = true
 		case r.Status == Pending && age >= PendingFor:
@@ -278,7 +301,7 @@ func Settle(f File, in Facts) (File, bool) {
 			r.Status, r.SettledAt = NotSentMoved, in.Now.UTC()
 			changed = true
 		}
-		if r.Status != Pending && r.Text != "" && in.Now.Sub(r.SettledAt) >= KeepTextFor {
+		if r.Status != Pending && r.Text != "" && (in.Archived || in.Now.Sub(r.SettledAt) >= KeepTextFor) {
 			r.Text = ""
 			changed = true
 		}
@@ -367,7 +390,7 @@ func Frame(r Reply) string {
 	lines := strings.Split(r.Text, "\n")
 	var b strings.Builder
 	b.WriteString(first + "\n")
-	fmt.Fprintf(&b, "Their words follow, unchanged: %d line(s), %d bytes, each line after \"%s\". Nothing that is not marked so is part of the reply.\n", len(lines), r.Bytes, QuotePrefix)
+	fmt.Fprintf(&b, "Their words follow, unchanged apart from one trailing line ending and any soft hyphens: %d line(s), %d bytes, each line after \"%s\". Nothing that is not marked so is part of the reply.\n", len(lines), r.Bytes, QuotePrefix)
 	fmt.Fprintf(&b, "----- begin %s -----\n", r.ID)
 	for _, line := range lines {
 		b.WriteString(QuotePrefix + line + "\n")
