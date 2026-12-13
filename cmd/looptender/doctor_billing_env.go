@@ -67,7 +67,7 @@ func doctorBillingEnvironment(r *doctorReport, id string, a config.Agent, lookup
 			case src.daemon[v.Name]:
 				r.add(check, "warning", "The running supervisor inherited "+v.Name+" when it started. A headless "+provider+" turn inherits the supervisor's environment, so turns on this route may be "+v.Effect+" Only the name is shown.", inheritedFix(v.Name))
 			case inDoctor:
-				r.add(check, "ok", v.Name+" is set in the environment doctor runs in, but the running supervisor did not inherit it when it started, so this route's turns do not get it from there. Only the name is shown.", "")
+				r.add(check, "ok", v.Name+" is set in the environment doctor runs in, but the running supervisor did not inherit it when it started, so turns the running supervisor starts do not get it. A looptender tick run from that environment would pass it to its turn. Only the name is shown.", "")
 			}
 			continue
 		}

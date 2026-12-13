@@ -27,6 +27,8 @@ func TestDoctorBillingPrefersTheDaemonsRecordedNames(t *testing.T) {
 	}{
 		{"shell key the daemon never saw", nil, map[string]string{"ANTHROPIC_API_KEY": billingStandIn}, recorded(), map[string]string{"agent.fallback-a.environment.anthropic_api_key": "ok"}, "did not inherit"},
 		{"daemon key absent from the shell", nil, nil, recorded("ANTHROPIC_API_KEY"), map[string]string{"agent.fallback-a.environment.anthropic_api_key": "warning"}, "running supervisor inherited ANTHROPIC_API_KEY"},
+		{"set in both the daemon and the shell", nil, map[string]string{"ANTHROPIC_API_KEY": billingStandIn}, recorded("ANTHROPIC_API_KEY"), map[string]string{"agent.fallback-a.environment.anthropic_api_key": "warning"}, "running supervisor inherited ANTHROPIC_API_KEY"},
+		{"base url fallback says why", nil, map[string]string{"ANTHROPIC_BASE_URL": "https://gateway.example.com"}, billingSourceFor(daemonStatus{State: "not_recorded"}), map[string]string{"agent.fallback-a.environment.anthropic_base_url": "ok"}, "No running supervisor answered"},
 		{"daemon base url", nil, nil, recorded("ANTHROPIC_BASE_URL"), map[string]string{"agent.fallback-a.environment.anthropic_base_url": "ok"}, "subscription is still used"},
 		{"daemon set empty, shell empty", nil, nil, recorded(), map[string]string{}, ""},
 		{"daemon codex key ignored on a claude route", nil, nil, recorded("CODEX_API_KEY"), map[string]string{}, ""},
