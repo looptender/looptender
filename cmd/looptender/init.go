@@ -17,6 +17,7 @@ import (
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/contextimport"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/loopcontext"
@@ -65,6 +66,7 @@ type initOptions struct {
 	stall, wake, backoff, interval                       time.Duration
 	nudges, reprompts, probeCap                          int
 	nonInteractive, dryRun, withGoal, allowShare         bool
+	contextImport                                        string
 	noIdleSpacing                                        bool
 	laneProgress                                         bool
 	laneExtensions                                       int
@@ -110,6 +112,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.StringVar(&o.memoryPrevious, "memory-previous", "", "optional absolute checkpoint reference")
 	fs.BoolVar(&o.noMemory, "no-memory", false, "with --succeeds, do not carry over the earlier loop's memory binding")
 	fs.StringVar(&o.task, "task", "", "task text (use --task-file to keep it out of shell history)")
+	fs.StringVar(&o.contextImport, "context-import", "", "bb: current asks the thread's next full wake to write proposed project memory for the person to review; none does not ask (a person's choice, refused from an agent session)")
 	fs.BoolVar(&o.withGoal, "with-goal", false, "record a goal referencing the private task snapshot and share its current revision in future prompts")
 	fs.StringVar(&o.taskFile, "task-file", "", "import task text once; - reads up to 1 MiB from stdin with --non-interactive")
 	fs.DurationVar(&o.noProgressTimeout, "no-progress-timeout", 0, "hold after this time without verified Git changes; zero disables")
@@ -191,6 +194,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		e.errf("init: %v", err)
 		return exitUsage
 	}
+	if o.agent == config.SessionpipeAdapter && o.contextImport == initContextImportCurrent {
+		e.errf("init: --context-import current: %v; nothing was created", contextimport.ErrNoConversation)
+		return exitUsage
+	}
 	if o.agent == config.SessionpipeAdapter {
 		return setupSessionpipe(e, o, spSession, spEventsFile, input, visited, asJSON)
 	}
@@ -203,6 +210,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 			err = snapshot.ErrCreation
 		}
 		e.errf("init: %v", err)
+		return exitUsage
+	}
+	if err := initContextImportProblem(o, visited); err != nil {
+		e.errf("init: %v; nothing was created", err)
 		return exitUsage
 	}
 	if o.nonInteractive && o.detectTakeover && o.agent == "bb" && !visited["new-thread-provider"] && len(o.fallbacks) == 0 && o.routes != config.RoutesStandard {
@@ -271,6 +282,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 			initRecordReviewLevel(e, o, cfg.Loop.StateDir)
 			initRecordMemoryDir(e, o, cfg.Loop.StateDir, e.stderr)
 			initRecordFeedbackRecords(e, o, cfg.Loop.StateDir, e.stderr)
+			initRecordContextImport(e, o, cfg.Loop.StateDir, e.stderr)
 		}
 		return printInitJSON(e, o, cfg, goal)
 	}
@@ -364,6 +376,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	initRecordReviewLevel(e, o, cfg.Loop.StateDir)
 	initRecordMemoryDir(e, o, cfg.Loop.StateDir, e.stdout)
 	initRecordFeedbackRecords(e, o, cfg.Loop.StateDir, e.stdout)
+	initRecordContextImport(e, o, cfg.Loop.StateDir, e.stdout)
 	if goal != nil {
 		printGoal(e, goal.Summary(), false)
 	}
@@ -641,7 +654,10 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 		}
 		*q.value = v
 	}
-	return str("directory", "New private setup directory (blank uses user configuration directory)", &o.directory, "")
+	if err := str("directory", "New private setup directory (blank uses user configuration directory)", &o.directory, ""); err != nil {
+		return err
+	}
+	return initAskContextImport(o, visited, ask, e.stdout)
 }
 
 func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string, error)) (map[string][]byte, *config.Config, error) {

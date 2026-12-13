@@ -1,8 +1,12 @@
 # Bringing a project in with its context (design)
 
-Status: **decided 2026-12-13, planned.** Nothing here is built. No command,
-Studio page, record kind, proposal folder or wake line in this document exists
-yet. Target: v0.6.0, with the onboarding work. The questions are in
+Status: **decided 2026-12-13; slice 1's command line is built (unreleased).**
+`cortex import` with `guide`, `check`, `done` and `review`, the staging folder
+and manifest, the fixed wake line and the setup question exist; how they work
+is in [Bringing a conversation's context into Cortex](../cortex-import.md).
+Studio's list and action, the cost estimate, the `import` provenance kind, the
+BB plugin form and the trial are not built. Target: v0.6.0, with the
+onboarding work. The questions are in
 [section 7](#7-slices-and-questions-for-the-owner).
 
 The owner, 2026-12-13: "lets imagine someone new wants to bring a project into

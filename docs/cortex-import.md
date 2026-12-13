@@ -1,0 +1,184 @@
+# Bringing a conversation's context into Cortex (unreleased)
+
+A new project's Cortex starts empty, while the decisions, rules and open work
+that matter sit in the conversation the person already has. `looptender
+cortex import` asks that conversation to write them down as proposed
+[Cortex records](cortex-records.md). The person reviews every proposal, and
+nothing reaches project memory unreviewed.
+
+This is slice 1 of the [design](design/onboarding-context-import.md): the
+current conversation only. Choosing other conversations from a list, and
+migration across providers, are later slices and are not built.
+
+```sh
+looptender cortex import -c /private/example-loop/looptender.yaml
+looptender cortex import review -c /private/example-loop/looptender.yaml
+```
+
+## Who reads what
+
+- **Nobody new reads the conversation.** The agent already in the
+  conversation writes from its own context. The request tells it not to open
+  transcript files, even if its context was compacted.
+- **The supervisor reads no transcript and no proposal.** It carries one fixed
+  line in the next full wake and records that it did. It never opens the
+  staging folder; a test checks that the supervisor, wake and decision code
+  name neither the staging folder nor any transcript store.
+- **Nothing new leaves the machine.** The conversation's text is already at its
+  provider; the proposals and the check stay in the project's memory directory.
+
+## Asking for it
+
+Ask once, from an ordinary terminal or at setup:
+
+- `looptender init` asks the question when the loop is set up on an existing BB
+  thread (`--agent bb`), the only setup with a conversation already in front of
+  the person. The default answer is **Not now** until the
+  [trial](design/onboarding-context-import.md#the-trial) meets its bar.
+  Non-interactive setup takes `--context-import current|none`.
+- `looptender cortex import` asks the same question later, for the loop named
+  by `-c`. `--yes` answers it with yes. `--json` prints the request.
+
+The question:
+
+```text
+Bring this conversation's context into project memory?
+
+  The agent in this conversation writes what a new session would need:
+  decisions you made (with your words and the date), standing rules,
+  pointers to files, and open work with what should trigger it. No
+  excerpts, secrets or personal details. You review each item before
+  any of it is saved.
+
+  Cost: about one ordinary turn of this conversation on your current
+  route. Nothing else reads this conversation.
+
+  1. Yes, this conversation
+  2. Not now (you can run it later: looptender cortex import)
+
+Choose 1-2 [2]:
+```
+
+The cost line shows no number yet: the estimate from the loop's reported
+context size is a later step.
+
+A request is refused when:
+
+- it comes from an agent: a BB thread, a supervised session, or a process with
+  either marker among its parents. This check is cooperative, like every other
+  person-only step: it reads environment markers and the process chain, and a
+  determined program could hide them;
+- the loop only observes a session (`sessionpipe`) and never wakes it;
+- the loop names no project memory directory (`looptender memory-dir set`, or
+  `cortex init` and setup);
+- an import is already pending on the project: requested but not yet carried,
+  or written and not fully reviewed;
+- the project already had 3 requests in the last 24 hours, counted over every
+  registered loop that names the same memory directory.
+
+Saying yes stores `context-import.json` in the loop's state directory. Nothing
+is sent then: the request rides on the next full wake.
+
+## What the agent gets
+
+The next full wake (not a short goal reminder and not a notice-only wake)
+carries one line and nothing else:
+
+```text
+Context import: the person asked you to write proposed project memory from this conversation before continuing. Run `looptender cortex import guide` and follow it. Write only to the staging folder it names. Do not open transcript files. Then continue the task.
+```
+
+The line is carried once. A pause or stop holds it like any other wake. If
+the wake carried it and no proposals followed, `cortex import review` lists
+the import as **import not written**; it is not repeated by itself, and the
+person can ask again.
+
+`looptender cortex import guide` prints the record kinds, the rules, the caps
+and the staging folder, `.proposals/import/<run id>/` inside the memory
+directory, which recall and the index already skip. It creates that folder.
+The guide asks for:
+
+| Proposal | Record kind | Must carry |
+| --- | --- | --- |
+| A decision the person made | `person_decision` | The person's own words in `verbatimStatement` (at most 300 bytes) and the date in `observedAt`; `supersedes` when it replaced an earlier decision |
+| A standing rule or practice, or a correction | `fact` | Who stated it, and the person's words where there are any |
+| A pointer | `work_artifact` | What it points to and why, never its contents |
+| Open work | `lane_obligation` | A trigger in `fireOn` |
+
+Every record's `provenance.sourceRef` is `import:<harness>:<digest>@<date>`,
+where the digest is the first 8 hex digits of a SHA-256 of the conversation's
+ID. Until the record schema gains an `import` provenance kind, provenance is
+`agent_claim`, or `recorded_person_statement` for the person's words.
+
+When done, the agent runs `looptender cortex import done` (with `--compacted`
+if its context was compacted). It writes `manifest.json` with the counts, the
+harness, the conversation digest, the time and the request, and runs the check.
+
+## The check
+
+`looptender cortex import check` (also run by `done` and before every review
+action) validates the folder with no model call and writes `check.json`. A
+proposal is rejected, with the rule that matched and never the text, when:
+
+- it is not exactly one valid [Cortex record](cortex-records.md);
+- its kind is `control_note` or `coordinator_identity`, or its provenance is
+  `control_reference` or `artifact_receipt`;
+- its source is not an `import:` reference;
+- a decision or a person's statement has no words, the words are over 300
+  bytes, or the record has no date;
+- an obligation has no trigger;
+- it names a record that is neither among the proposals nor in memory;
+- the fixed scan matches: private keys, common API key and token formats,
+  `password=`-style assignments, URLs with credentials, connection strings,
+  email addresses, phone numbers, or paths under a named home directory;
+- it is over the caps: 40 proposals, 2 KiB each, 64 KiB in all;
+- an earlier import's review rejected the same kind and claim.
+
+A rejected proposal stays in the folder, marked with its reasons. The check
+also shows, beside each passing proposal, up to three memory files whose words
+overlap its claim by at least 30%, using the turn audit's coverage scoring.
+It does not detect contradictions: the agent lists `conflictsWith` from its
+own recall, and the person catches the rest.
+
+## Review
+
+`looptender cortex import review` lists imports and their state. From an
+ordinary terminal it then walks the newest import's proposals one at a time:
+kind, date, claim, the person's words, supersession, conflicts and overlaps,
+and asks **accept**, **edit then accept**, **reject**, or **accept all
+remaining** (offered once at least one is decided). The same steps as flags:
+
+```sh
+looptender cortex import review --accept decision-release-window.md
+looptender cortex import review --edit decision-release-window.md
+looptender cortex import review --reject rule-changelog.md
+looptender cortex import review --accept-remaining
+looptender cortex import review --json
+```
+
+- Accepting re-runs the check, copies the note into the memory directory under
+  its own name (never over an existing file), and prints one proposed index
+  line for `MEMORY.md`; it does not edit the index.
+- Rejecting keeps the proposal and records the disposition in `review.json`,
+  so a later import does not propose it again unchanged.
+- Every review action is a person's: it is refused from a BB thread, a
+  supervised session or a process started by one, with the same cooperative
+  check as the request. Listing is open to anyone. There is no auto-accept.
+
+Accepted records are ordinary memory: `cortex recall` finds them, and the
+[index check](cortex-index.md), [duplicate finder](cortex-dedupe.md) and
+lessons loop treat them like any other note.
+
+## Limits
+
+- Only the conversation the loop wakes. A conversation that was compacted
+  keeps only its summary; the manifest says so and the review shows it.
+- The scan is a fixed list of patterns. It catches common formats, not every
+  secret or personal detail; the person's review is the last check.
+- Studio's **Imported, to review** list and **Import context** action are a
+  separate change.
+- The BB plugin's setup form does not pass `--context-import` yet: it runs
+  `init` with the thread's identity, which the person-only check refuses.
+- Whether an agent writes accurate records about its own conversation is not
+  measured; the [trial](design/onboarding-context-import.md#the-trial) is for
+  that, and the question's default stays **Not now** until it passes.
