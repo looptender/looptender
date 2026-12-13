@@ -26,6 +26,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/health"
 	"github.com/looptender/looptender/internal/incident"
+	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -663,6 +664,9 @@ func (d *dockReader) readLoop(ctx context.Context, dir string, entry registry.En
 		in.BuildChange = &bc
 	}
 	in.Move = studioLoopMoveOf(validated[entry.ID], now)
+	if f, exists, err := nativelane.Load(entry.StateDir); exists && err == nil {
+		in.NativeLanes = f.Lanes
+	}
 	if in.Client.Snapshot == nil {
 		return in
 	}

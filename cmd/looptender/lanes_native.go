@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"strings"
 	"time"
 
@@ -24,7 +23,7 @@ import (
 
 var lanesNativeDeps = nativelane.Deps{
 	Now:   time.Now,
-	Git:   runGit,
+	Git:   nativelane.RunGit,
 	Start: nativelane.StartHeadless,
 }
 
@@ -34,21 +33,6 @@ var lanesAdmitted = func() (bool, string) {
 	s, _ := admission.Load()
 	a := decide.Admit(s.DeferAt, supervise.ReadLoad(nil))
 	return !a.Defer, a.Reason
-}
-
-func runGit(ctx context.Context, dir string, args ...string) error {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		msg := strings.TrimSpace(string(out))
-		if len(msg) > 400 {
-			msg = msg[:400]
-		}
-		return fmt.Errorf("%w: %s", err, msg)
-	}
-	return nil
 }
 
 func lanesNativeFlags(name string) (*flag.FlagSet, *string) {
@@ -154,6 +138,12 @@ func lanesEnableCommand(e env, args []string, enable bool) int {
 		e.errf("lanes enable: %v", err)
 		return exitUsage
 	}
+	if laneProvider == "codex" {
+		if err := nativelane.EnsureRequestsDir(cfg.Loop.StateDir); err != nil {
+			e.errf("lanes enable: lanes are enabled, but the lane request folder could not be created: %v", err)
+			return exitFailed
+		}
+	}
 	fmt.Fprintf(e.stdout, "lanes enabled for %s: provider %s, max-active %d, max-per-day %d\n", cfg.Loop.Name, laneProvider, *maxActive, *maxPerDay)
 	return exitOK
 }
@@ -223,7 +213,13 @@ func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen b
 		fmt.Fprintln(w, "  Permissions     each route's own Claude Code settings")
 		fmt.Fprintln(w, "  A lane writes   what those settings allow; its handoff goes in its handoff folder")
 	}
-	fmt.Fprintln(w, "  Started by      lanes spawn, when the coordinator or you run it")
+	if provider == "codex" {
+		fmt.Fprintln(w, "  Started by      this loop's supervisor, when the coordinator asks; at once when you run lanes spawn")
+		fmt.Fprintf(w, "  Coordinator     also writes its lane request folder, %s, from its next new Codex session\n", nativelane.RequestsDir(cfg.Loop.StateDir))
+		fmt.Fprintf(w, "  Requests        wait through pauses and holds; refused unstarted after %s, and when the loop is stopped\n", nativelane.RequestTTL)
+	} else {
+		fmt.Fprintln(w, "  Started by      lanes spawn, when the coordinator or you run it")
+	}
 	fmt.Fprintf(w, "  Caps            %d running, %d a day\n", maxActive, maxPerDay)
 	fmt.Fprintln(w, "  Never           another provider, sandbox bypass, approval flags; a lane at a limit is held")
 }
@@ -239,6 +235,18 @@ func lanesSpawnCaller(cfg *config.Config) error {
 		return errors.New("a BB thread can spawn lanes only for the loop it is the session of")
 	}
 	return nil
+}
+
+func lanesSpawnRequests(cfg *config.Config) bool {
+	ownSession := supervisedBy(cfg.Loop.StateDir)
+	if id := os.Getenv("BB_THREAD_ID"); id != "" && id == bbThreadOf(cfg) {
+		ownSession = true
+	}
+	if !ownSession {
+		return false
+	}
+	f, _, err := nativelane.Load(cfg.Loop.StateDir)
+	return err == nil && f.Provider() == "codex"
 }
 
 func lanesSpawnCommand(e env, args []string) int {
@@ -274,10 +282,25 @@ func lanesSpawnCommand(e env, args []string) int {
 	if u, err := state.LoadUsageLimit(cfg.Loop.StateDir); err == nil {
 		spentUntil, _ = nativelane.WindowSpent(u, *route, lanesNativeDeps.Now())
 	}
-	lane, err := nativelane.Spawn(context.Background(), nativelane.Request{
-		StateDir: cfg.Loop.StateDir, Loop: cfg.Loop.Name, ID: *id, Route: *route, Agent: agent,
+	req := nativelane.Request{
+		AllowedRepos: nativelane.LoopRepos(cfg),
+		StateDir:     cfg.Loop.StateDir, Loop: cfg.Loop.Name, ID: *id, Route: *route, Agent: agent,
 		Repo: *repo, Base: *base, Branch: *branch, PromptFile: *promptFile, SpentUntil: spentUntil,
-	}, lanesNativeDeps)
+	}
+	if lanesSpawnRequests(cfg) {
+		_, err := nativelane.RequestSpawn(req, lanesNativeDeps.Now())
+		switch {
+		case errors.Is(err, nativelane.ErrCap), errors.Is(err, nativelane.ErrWindowSpent):
+			e.errf("lanes spawn deferred, nothing requested: %v", err)
+			return exitSkipped
+		case err != nil:
+			e.errf("lanes spawn: %v", err)
+			return exitFailed
+		}
+		fmt.Fprintf(e.stdout, "lane %s requested on route %s, branch %s; the loop's supervisor starts it at its next check\n", *id, *route, *branch)
+		return exitOK
+	}
+	lane, err := nativelane.Spawn(context.Background(), req, lanesNativeDeps)
 	switch {
 	case errors.Is(err, nativelane.ErrCap), errors.Is(err, nativelane.ErrWindowSpent):
 		e.errf("lanes spawn deferred, nothing started: %v", err)
@@ -287,12 +310,25 @@ func lanesSpawnCommand(e env, args []string) int {
 		return exitFailed
 	}
 	fmt.Fprintf(e.stdout, "lane %s %s on route %s, branch %s\n", lane.ID, lane.State, lane.Route, lane.Branch)
+	fmt.Fprintf(e.stdout, "see it in: %s\n", lanesStudioPlace(lanesStudioName(cfg), lane.ID))
 	return exitOK
 }
 
 type laneView struct {
 	nativelane.Lane
-	Announced bool `json:"announced"`
+	Announced bool   `json:"announced"`
+	Studio    string `json:"studio"`
+}
+
+func lanesStudioName(cfg *config.Config) string {
+	if name := strings.TrimSpace(namingForConfig(cfg).DisplayName); name != "" {
+		return name
+	}
+	return cfg.Loop.Name
+}
+
+func lanesStudioPlace(coordinator, id string) string {
+	return "Studio → Work → " + coordinator + " → " + id
 }
 
 func lanesListCommand(e env, args []string, show bool) int {
@@ -315,25 +351,49 @@ func lanesListCommand(e env, args []string, show bool) int {
 		e.errf("lanes %s: %v", name, err)
 		return exitFailed
 	}
+	pending, bad, _ := nativelane.PendingRequests(cfg.Loop.StateDir, cfg.Loop.Name)
+	refused := nativelane.Refusals(cfg.Loop.StateDir)
 	var views []laneView
+	coordinator := lanesStudioName(cfg)
 	for _, l := range f.Lanes {
 		if show && l.ID != fs.Arg(0) {
 			continue
 		}
-		views = append(views, laneView{Lane: l, Announced: l.AnnouncedAt != nil})
+		views = append(views, laneView{Lane: l, Announced: l.AnnouncedAt != nil, Studio: lanesStudioPlace(coordinator, l.ID)})
 	}
 	if show && len(views) == 0 {
+		for _, r := range pending {
+			if r.ID == fs.Arg(0) {
+				fmt.Fprintf(e.stdout, "%s\trequested\troute %s\tbranch %s\trequested %s\texpires %s\n", r.ID, r.Route, r.Branch, r.RequestedAt.UTC().Format(time.RFC3339), r.ExpiresAt().UTC().Format(time.RFC3339))
+				return exitOK
+			}
+		}
+		for _, r := range refused {
+			if r.ID == fs.Arg(0) {
+				fmt.Fprintf(e.stdout, "%s\trefused\t%s\trefused %s\n", r.ID, r.Reason, r.RefusedAt.UTC().Format(time.RFC3339))
+				return exitOK
+			}
+		}
 		e.errf("lanes show: no lane %q in %s", fs.Arg(0), cfg.Loop.Name)
 		return exitFailed
 	}
 	if *asJSON {
+		reqs := []map[string]any{}
+		for _, r := range pending {
+			reqs = append(reqs, map[string]any{"id": r.ID, "route": r.Route, "branch": r.Branch, "requestedAt": r.RequestedAt, "expiresAt": r.ExpiresAt()})
+		}
 		out := map[string]any{"version": nativelane.Version, "loop": cfg.Loop.Name, "enabled": f.Enabled,
-			"maxActive": f.MaxActive, "maxPerDay": f.MaxPerDay, "laneProvider": f.Provider(), "lanes": views}
+			"maxActive": f.MaxActive, "maxPerDay": f.MaxPerDay, "laneProvider": f.Provider(), "lanes": views,
+			"requested": reqs, "refused": refused}
 		if show {
 			out = map[string]any{"version": nativelane.Version, "loop": cfg.Loop.Name, "lane": views[0],
 				"handoff": nativelane.HandoffFor(cfg.Loop.StateDir, views[0].ID)}
+			out["record"] = lanesRecordView(cfg.Loop.StateDir, views[0].Lane)
 			if views[0].State == nativelane.NoHandoff {
 				out["handoffNotAccepted"], out["handoffRead"] = nativelane.HandoffNotAccepted(cfg.Loop.StateDir, views[0].ID)
+			}
+			if r, ok := nativelane.ResumeOf(views[0].Lane); ok {
+				out["resume"] = r
 			}
 		}
 		if json.NewEncoder(e.stdout).Encode(out) != nil {
@@ -343,8 +403,17 @@ func lanesListCommand(e env, args []string, show bool) int {
 	}
 	if !show {
 		c := f.Count()
-		fmt.Fprintf(e.stdout, "lanes of %s: %d running, %d finished (%d not yet announced), %d unknown; enabled %v\n",
-			cfg.Loop.Name, c.Running, c.Settled, c.Unannounced, c.Unknown, f.Enabled)
+		fmt.Fprintf(e.stdout, "lanes of %s: %d running, %d finished (%d not yet announced), %d unknown, %d requested; enabled %v, provider %s\n",
+			cfg.Loop.Name, c.Running, c.Settled, c.Unannounced, c.Unknown, len(pending), f.Enabled, f.Provider())
+		for _, r := range pending {
+			fmt.Fprintf(e.stdout, "%s\trequested\troute %s\tbranch %s\trequested %s\texpires %s\n", r.ID, r.Route, r.Branch, r.RequestedAt.UTC().Format(time.RFC3339), r.ExpiresAt().UTC().Format(time.RFC3339))
+		}
+		for _, b := range bad {
+			fmt.Fprintf(e.stdout, "%s\tunreadable request\t%s; refused at the next check\n", b.Name, b.Reason)
+		}
+		for _, r := range refused {
+			fmt.Fprintf(e.stdout, "%s\trefused\t%s\trefused %s\n", r.ID, r.Reason, r.RefusedAt.UTC().Format(time.RFC3339))
+		}
 	}
 	for _, v := range views {
 		state := v.State
@@ -355,15 +424,44 @@ func lanesListCommand(e env, args []string, show bool) int {
 			state += " (" + v.ErrorClass + ")"
 		}
 		fmt.Fprintf(e.stdout, "%s\t%s\troute %s\tbranch %s\tspawned %s\n", v.ID, state, v.Route, v.Branch, v.SpawnedAt.UTC().Format(time.RFC3339))
+		fmt.Fprintf(e.stdout, "  see it in: %s\n", v.Studio)
 		if show {
 			fmt.Fprintf(e.stdout, "worktree: %s\nhandoff: %s\nannounced: %v\n", v.Worktree, nativelane.HandoffFor(cfg.Loop.StateDir, v.ID), v.Announced)
+			fmt.Fprintln(e.stdout, nativelane.DescribeRecordState(nativelane.RecordStatus(cfg.Loop.StateDir, v.ID), v.Finished()))
 			if v.State == nativelane.NoHandoff {
 				problem, path := nativelane.HandoffNotAccepted(cfg.Loop.StateDir, v.ID)
 				fmt.Fprintf(e.stdout, "handoff not accepted: %s (read %s)\n", problem, path)
 			}
+			lanesWriteSession(e.stdout, v.Lane)
 		}
 	}
 	return exitOK
+}
+
+var lanesSessionHomeText = map[string]string{
+	nativelane.SessionHomeDefault:     "saved in the provider's default folder",
+	nativelane.SessionHomeRoute:       "saved in the folder the route sets",
+	nativelane.SessionHomeEnvironment: "saved in the folder set when the lane was spawned",
+}
+
+func lanesWriteSession(w io.Writer, l nativelane.Lane) {
+	where := lanesSessionHomeText[l.SessionHome]
+	switch {
+	case l.SessionID != "" && where != "":
+		fmt.Fprintf(w, "session: %s (%s)\n", l.SessionID, where)
+	case l.SessionID != "":
+		fmt.Fprintf(w, "session: %s\n", l.SessionID)
+	case l.State == nativelane.Running:
+		fmt.Fprintln(w, "session: recorded when the turn ends")
+	default:
+		fmt.Fprintln(w, "session: not recorded")
+	}
+	if r, ok := nativelane.ResumeOf(l); ok {
+		fmt.Fprintf(w, "resume: %s\n", r.Command)
+		if r.Note != "" {
+			fmt.Fprintf(w, "  %s\n", r.Note)
+		}
+	}
 }
 
 func lanesStatusLine(stateDir string) string {
@@ -375,5 +473,9 @@ func lanesStatusLine(stateDir string) string {
 		return "lanes: record unreadable"
 	}
 	c := f.Count()
-	return fmt.Sprintf("lanes: %d running, %d finished (%d not yet announced), %d unknown", c.Running, c.Settled, c.Unannounced, c.Unknown)
+	line := fmt.Sprintf("lanes: %d running, %d finished (%d not yet announced), %d unknown", c.Running, c.Settled, c.Unannounced, c.Unknown)
+	if n := nativelane.PendingCount(stateDir); n > 0 {
+		line += fmt.Sprintf(", %d requested", n)
+	}
+	return line
 }

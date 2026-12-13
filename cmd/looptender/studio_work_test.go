@@ -101,7 +101,7 @@ func TestStudioWorkListsLanesAndReadsReportsOnRequest(t *testing.T) {
 	}
 
 	reader := newStudioWorkReader(registryDir, func() time.Time { return dockNow })
-	raw, err := reader.Lane(key, "docs-page")
+	raw, err := reader.Lane(key, "docs-page", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestStudioWorkListsLanesAndReadsReportsOnRequest(t *testing.T) {
 	if err != nil || json.Unmarshal(raw, &rep) != nil || rep.Text != "Opened a fictional pull request.\n" || rep.Truncated || rep.File != "report.md" {
 		t.Errorf("report: %v %s", err, raw)
 	}
-	raw, _ = reader.Lane(key, "flaky-test")
+	raw, _ = reader.Lane(key, "flaky-test", false)
 	if err := json.Unmarshal(raw, &doc); err != nil || doc.Brief.State != "missing" || doc.Report.State != "unreadable" {
 		t.Errorf("a symlinked report is not read: %s", raw)
 	}
@@ -132,7 +132,7 @@ func TestStudioWorkListsLanesAndReadsReportsOnRequest(t *testing.T) {
 		t.Errorf("long report: truncated=%v len=%d", rep.Truncated, len(rep.Text))
 	}
 	for _, c := range []struct{ key, id string }{{key, "missing"}, {key, "../docs-page"}, {key, ".hidden"}, {"l000000000009", "docs-page"}, {"../x", "docs-page"}} {
-		if _, err := reader.Lane(c.key, c.id); err != errStudioNoLane {
+		if _, err := reader.Lane(c.key, c.id, false); err != errStudioNoLane {
 			t.Errorf("%s/%s: %v", c.key, c.id, err)
 		}
 	}

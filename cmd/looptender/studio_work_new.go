@@ -251,6 +251,10 @@ func studioWorkValidRef(ref string) bool {
 	return true
 }
 
+func studioLaneBranchOK(branch string) bool {
+	return studioWorkValidRef(branch) && nativelane.PublishableBranch(branch)
+}
+
 func studioWorkDeriveID(branch string) string {
 	var b strings.Builder
 	prevDash := false
@@ -287,36 +291,10 @@ func studioWorkRouteDigest(route string, agent config.Agent) string {
 	return studioWorkDigest(b)
 }
 
-func studioWorkParentRepos(cfg *config.Config) []string {
-	if len(cfg.Loop.Progress.Repositories) > 0 {
-		out := make([]string, 0, len(cfg.Loop.Progress.Repositories))
-		for _, r := range cfg.Loop.Progress.Repositories {
-			if filepath.IsAbs(r) {
-				out = append(out, filepath.Clean(r))
-			}
-		}
-		return out
-	}
-	if cfg.Loop.Claude != nil && filepath.IsAbs(cfg.Loop.Claude.Workdir) {
-		return []string{filepath.Clean(cfg.Loop.Claude.Workdir)}
-	}
-	if cfg.Loop.Codex != nil && filepath.IsAbs(cfg.Loop.Codex.Workdir) {
-		return []string{filepath.Clean(cfg.Loop.Codex.Workdir)}
-	}
-	return nil
-}
+func studioWorkParentRepos(cfg *config.Config) []string { return nativelane.LoopRepos(cfg) }
 
 func studioWorkRepoAllowed(cfg *config.Config, repo string) bool {
-	if !filepath.IsAbs(repo) {
-		return false
-	}
-	clean := filepath.Clean(repo)
-	for _, allowed := range studioWorkParentRepos(cfg) {
-		if clean == allowed {
-			return true
-		}
-	}
-	return false
+	return nativelane.RepoAllowed(nativelane.LoopRepos(cfg), repo)
 }
 
 func studioWorkParentHoldReason(cfg *config.Config, now time.Time) (control.File, string) {
@@ -647,8 +625,8 @@ func (c *panelChanges) prepareStudioWorkNew(session string, req studioWorkNewPre
 		return studioWorkRefused("The base ref is invalid. Nothing was started.")
 	}
 	branch := strings.TrimSpace(req.Branch)
-	if !studioWorkValidRef(branch) {
-		return studioWorkRefused("A valid new branch name is required. Nothing was started.")
+	if !studioLaneBranchOK(branch) {
+		return studioWorkRefused("A new branch name of ASCII letters, digits, '-', '_', '.' and '/' is required; it is published in the lane's record. Nothing was started.")
 	}
 	id := strings.TrimSpace(req.ID)
 	if id == "" {

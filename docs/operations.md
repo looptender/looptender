@@ -706,6 +706,34 @@ The check marks the messages carried just before the send. If that write fails i
 
 **Storage.** `messages/` under the [per-user state directory](configuration.md#per-user-directories), mode 0700: `pairs.json` (at most 256 pairs) and one `box-<key>.json` per receiving loop, where the key is derived from the loop's state directory, all mode 0600 under the `messages` lock. Read and expired messages are removed; a message expires 7 days after it was sent; nothing unread is ever dropped: while 64 carried messages wait unread, a new message to that loop is refused with that reason, and its `status` says the mailbox is at the cap. A mailbox holds at most 256 KiB: a new message is refused when it would leave less room than every message needs to change state later, and a change of state is never refused for size. A withdrawn pair's queued messages are no longer carried or readable, and expire unless the pair is allowed again. An entry that cannot be read is skipped and kept as it is, and the others are still delivered; a file that cannot be read as a whole is refused and left as it is, never rewritten. Bodies never go into reports, webhooks, Telegram, the incident history, `runs.jsonl` or `status`; a check's output carries only `loopMessages`, the count it carried. Studio shows nothing yet, and loops on other devices cannot be reached.
 
+## Looptender lane records (unreleased)
+
+A writing check writes the [record](native-lanes.md#records-unreleased) of
+each Looptender lane that has settled and has none yet: `record.json` (the
+publishable form) and `record.local.json` in `native-lanes/.records/<id>/`
+under the loop's state directory, beside `spawn.json`, which `lanes spawn`
+saves before the lane's session starts. The check runs no Git command: it
+reads the lane's `HEAD` and branch as files from the Git folders saved at
+spawn. `lanes spawn` runs one more Git command than before,
+`git config --no-includes --file <repository config> --get remote.origin.url`,
+with inherited `GIT_*` variables removed.
+
+- **Once only.** A record is linked into place and never replaced, and a file
+  or link already at that path is refused. Delete a lane's record files by
+  hand only if you mean to lose them; Looptender does not write them again.
+- **Time.** Recording has at most 10 seconds per check. Lanes it did not
+  reach are recorded by a later check.
+- **Failure.** If a record cannot be written, the check carries on: the
+  lane's state, its outcome and the coordinator's wake are unchanged.
+  `record.failed` names the reason when it could be saved, and `lanes show`
+  prints `record: not written (<reason>)`.
+- **Rolling back.** `lanes.json` is unchanged by records, so an older build
+  reads the loop as before and ignores `native-lanes/.records/`.
+- **Privacy.** The local form holds the route ID, the worktree path, any
+  branch the lane switched to, and the remote URL with credentials, query and
+  fragment removed. The publishable form holds none of these; see the field
+  list in [Looptender lanes](native-lanes.md#records-unreleased).
+
 ## Bounds on repeated work
 
 looptender repeats work by design: each ordinary check may send one message to the session. Which rule applies depends on what the adapter reports.
