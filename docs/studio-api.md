@@ -43,6 +43,8 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/schedules` | owned schedules with computed next runs, last run, caps and hold status ([below](#schedules)) |
 | `/s/<segment>/api/v2/schedules/prepare` | `POST`: prepare enabling or disabling an existing owned schedule, returns a review ([below](#schedules)) |
 | `/s/<segment>/api/v2/schedules/confirm` | `POST`: carry out a reviewed schedule enable or disable, once ([below](#schedules)) |
+| `/s/<segment>/api/v2/memory-imports/prepare` | `POST`: prepare accepting or rejecting an imported memory proposal, accepting the rest of a run, or asking a loop for a context import; returns a review ([below](#imported-memory)) |
+| `/s/<segment>/api/v2/memory-imports/confirm` | `POST`: carry out a reviewed import action, once |
 | `/s/<segment>/api/v2/settings` | `GET`: host load/disk notice summary, notification choices and configured outbound channels, and per-session identifiers metadata ([below](#settings-and-notices)) |
 | `/s/<segment>/api/v2/settings/prepare` | `POST`: prepare a local person-only notification preference change (`set_notification_kind`, `set_browser_notifications`, `set_quiet_notifications`), returns a review |
 | `/s/<segment>/api/v2/settings/confirm` | `POST`: carry out a reviewed notification preference change, once |
@@ -792,6 +794,7 @@ system, so `..` cannot name a file outside the store.
 | `/s/<segment>/api/v2/memory/decisions` | `memoryDecisions` | the most recent current decisions, newest first |
 | `/s/<segment>/api/v2/memory/record/<id>` | `memoryRecord` | one record: claim, the person's words, provenance (source, time, author, file, digest), what it supersedes, what supersedes it, and related records |
 | `/s/<segment>/api/v2/memory/shared` | `memoryShared` | the shared owner rules beside the Cortex projects folder, one entry per numbered rule, with the revision, the file's modification time and each project's latest read receipt ([below](#shared-rules)) |
+| `/s/<segment>/api/v2/memory/imports` | `memoryImports` | context imports for the project: each run's state and counts, each proposal of a run still being reviewed, and each of the project's loops with whether it can take an import request ([below](#imported-memory)) |
 
 What the store holds: each Markdown note without a `cortex-record` fence is
 one record (a note that only mentions the word stays a note), with the id of
@@ -834,6 +837,48 @@ Example `memory/index`:
   is no `POST` for them. Until the core has a person-confirmed action for a
   memory change, Studio shows them as "confirm on your device" and changes
   nothing.
+
+### Imported memory
+
+`memory/imports` reads a project's [context imports](cortex-import.md) from
+its staging folder and the loops' `context-import.json` records. It writes
+nothing. It computes the check itself on every read and never reads a check
+or review file from the staging folder; review decisions come from the
+person's own record outside it. A run's `state` is `requested`, `writing`
+(carried, the conversation has until the loop's next wake), `not_sent` (the
+loop moved to another conversation before the wake), `not_written`,
+`to_review` or `reviewed`. Items are listed only for runs in state
+`to_review`. An item's `state` is `to_review`,
+`accepted`, `rejected` or `check_rejected`; a `check_rejected` item carries
+only reason codes, never the proposal's text. `loops[].refusal` is the reason
+a loop cannot take a request now (one import already pending, the daily cap,
+no conversation).
+
+A person's local Studio session changes imports through
+`memory-imports/prepare` and `memory-imports/confirm`, like
+[schedules](#schedules):
+
+1. `POST api/v2/memory-imports/prepare` with `X-Keepgoing-Form: <Info.form>`
+   and a `memoryImportActionRequest`: `{"action": "accept"|"reject",
+   "project", "run", "name"}`, `{"action": "accept-remaining", "project",
+   "run"}` or `{"action": "request", "project", "loop"}`. Any other field, or
+   a field that does not belong to the action, is a `400`. The reply is a
+   review or a `refused` result.
+2. `POST api/v2/memory-imports/confirm` with `X-Keepgoing-Form:
+   <Preview.form>` and the same body. The single-use form is bound to the
+   session, the request and a 2-minute expiry, and to the content digest of
+   every record the review showed, which the review's lines include with the
+   record as it would be written. When any record changed, the reply is
+   `review_again` and nothing changes; accepting writes exactly the records
+   that were shown.
+
+Both refuse with `403` a read-only panel, a controls-only panel, a BB thread
+or supervised loop caller, a session that is not a person's, and a remote
+device. `POST api/v2/memory/imports` is a `405`, like the rest of
+`memory/`. Accepting writes the record rebuilt from the proposal's parsed
+fields into the memory directory and never overwrites a note; proposals
+linked by `supersedes` or `conflictsWith` are accepted or rejected together; the `MEMORY.md` index line is returned in the result's
+text, not written.
 
 ### Shared rules
 
