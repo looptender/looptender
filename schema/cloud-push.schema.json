@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/looptender/looptender/schema/cloud-push.schema.json",
+  "title": "looptender online Studio push (prototype field list)",
+  "description": "The only fields a device sends to the online Studio service. The client refuses to send, and the service refuses to accept, anything this schema does not allow. Changed only by a reviewed change to this file. See docs/cloud-protocol.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "pushedAt", "readAt", "complete", "device", "summary"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "pushedAt": { "$ref": "#/$defs/time" },
+    "readAt": { "$ref": "#/$defs/time" },
+    "complete": { "type": "boolean" },
+    "device": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deviceId", "deviceName", "build", "os"],
+      "properties": {
+        "deviceId": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", "maxLength": 36 },
+        "deviceName": { "$ref": "#/$defs/label" },
+        "build": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$", "maxLength": 64 },
+        "os": { "enum": ["darwin", "linux", "windows"] }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["loops", "working", "needsYou", "atLimit", "lanes", "inactive", "archived"],
+      "properties": {
+        "loops": { "$ref": "#/$defs/count" },
+        "working": { "$ref": "#/$defs/count" },
+        "needsYou": { "$ref": "#/$defs/count" },
+        "atLimit": { "$ref": "#/$defs/count" },
+        "lanes": { "$ref": "#/$defs/count" },
+        "inactive": { "$ref": "#/$defs/count" },
+        "archived": { "$ref": "#/$defs/count" }
+      }
+    },
+    "loops": {
+      "type": "array",
+      "maxItems": 200,
+      "items": { "$ref": "#/$defs/loop" }
+    }
+  },
+  "$defs": {
+    "time": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$",
+      "maxLength": 40
+    },
+    "count": { "type": "integer", "minimum": 0, "maximum": 100000 },
+    "label": { "type": "string", "pattern": "^[^\\p{Cc}\\p{Cf}]+$", "maxLength": 120 },
+    "loop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["loopRef", "name", "state", "needsYou", "supervisor", "lanes"],
+      "properties": {
+        "loopRef": { "type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64 },
+        "name": { "$ref": "#/$defs/label" },
+        "state": {
+          "enum": ["waiting_for_you", "unknown", "checks_failing", "not_checked_recently", "waiting_on_limit", "waiting_on_network", "waiting_on_condition", "supervising", "outside_hours", "paused", "off", "stopped", "finished", "archived", "other"]
+        },
+        "needsYou": { "type": "boolean" },
+        "supervisor": { "enum": ["answering", "not_answering", "none_recorded", "not_asked", "supervisor_gone", "other"] },
+        "hold": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": {
+            "kind": { "enum": ["waiting", "overdue", "unread", "failing", "handoff_approval", "other"] },
+            "waiting": { "enum": ["asked", "held", "limit", "checks", "unknown", "other"] },
+            "by": { "enum": ["agent", "person", "other_thread", "check", "unknown", "other"] },
+            "since": { "$ref": "#/$defs/time" }
+          }
+        },
+        "checkedAt": { "$ref": "#/$defs/time" },
+        "provider": { "enum": ["claude-code", "codex", "antigravity", "cursor", "gemini", "other"] },
+        "model": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._:-]*$", "maxLength": 80 },
+        "sends": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["used", "max"],
+          "properties": {
+            "used": { "$ref": "#/$defs/count" },
+            "max": { "$ref": "#/$defs/count" }
+          }
+        },
+        "lanes": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "$ref": "#/$defs/lane" }
+        }
+      }
+    },
+    "lane": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number", "state", "title"],
+      "properties": {
+        "number": { "type": "integer", "minimum": 0, "maximum": 100000 },
+        "state": { "enum": ["working", "waiting", "failed", "finished", "stopped", "idle", "unknown", "other"] },
+        "outcome": { "enum": ["succeeded", "failed", "stopped", "unknown", "other"] },
+        "startedAt": { "$ref": "#/$defs/time" },
+        "settledAt": { "$ref": "#/$defs/time" },
+        "harness": { "enum": ["bb", "claude-code", "codex", "antigravity", "cursor", "acp", "other"] },
+        "title": { "$ref": "#/$defs/label" }
+      }
+    }
+  }
+}
