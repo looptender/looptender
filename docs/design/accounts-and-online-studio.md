@@ -1,10 +1,10 @@
 # Looptender accounts and an online Studio
 
-Status: proposed design, for the owner's decision. Nothing here is built and
-nothing here is approved beyond starting the design. Every choice below has a
-recommendation and the alternatives; the numbered
-[questions](#10-questions-for-the-owner) at the end are what needs the owner's
-word. No price is set anywhere in this page: every price is to be decided.
+Status: decided by the owner on 2026-12-13, except one question. Questions
+1 to 5 and 7 to 10 were taken as recommended, and question 11 was answered
+"closed"; question 6, the rule against committing to repositories, is pending
+wording ([decisions](#10-decisions)). Nothing here is built. No price is set
+anywhere in this page: every price is to be decided.
 
 ## Where this comes from
 
@@ -25,11 +25,15 @@ The owner, on 2026-12-13, in order:
    protocol, the sending client and the field list stay in the public
    repository.
 
-What the coordinator suggested and the owner has not decided: the account is
-optional on the free tier and local use never needs one; an online Studio
-starts read-only; sign-in is with GitHub, not passwords of our own; memory sync
-to a private git repository the person owns can come first, with no account.
-This page argues each of those on its merits.
+8. On this design at `a72e2b63`: "Agtreee with all"; on question 11, "i
+   think the cloud will be hte paid platform so closed" and "also it becomes
+   the most vulnerable part of the whole service"; on question 6, "why do we
+   need the never commits to repositors line at all seems stupid to lock
+   ourselves in".
+
+The last two remarks are why this page has a [security
+section](#security-the-hosted-service-is-the-main-attack-surface) and why
+question 6 is still open.
 
 ## Summary
 
@@ -54,6 +58,10 @@ This page argues each of those on its merits.
 - **Memory is end-to-end encrypted when it leaves the machine**, and the first
   way it leaves is to a private git repository the person owns, with no
   account.
+- **The hosted service is closed source** and is treated as the most exposed
+  part of the whole system: nothing is deployed before an independent
+  security review, and nothing the service sends can cause an action on a
+  device ([security](#security-the-hosted-service-is-the-main-attack-surface)).
 - **Placement:** design now during 0.6; the prototype may start on approval,
   in parallel and for the owner only; repository-backed memory sync in 0.7;
   the field list, the protocol and the account boundary frozen with 0.8; a
@@ -101,7 +109,7 @@ when the preview ships (proposed text):
 > The hosted service adds what needs our infrastructure: a page we host, sync
 > we store, and sharing between people.
 
-**Recommendation: (a) four tiers as tabled, free account optional.**
+**Decided (a), as recommended: four tiers as tabled, free account optional.**
 
 - (b) No free account: online Studio only on Pro. Simpler to run, but there is
   then nothing to learn from before charging, and the owner asked for accounts
@@ -141,7 +149,7 @@ preview ships.
 
 ### Sign-in method
 
-**Recommendation: (a) GitHub sign-in**, OAuth with no scopes beyond the public
+**Decided (a), as recommended: GitHub sign-in**, OAuth with no scopes beyond the public
 profile. The service keeps the GitHub numeric user ID and login and nothing
 else from GitHub; it asks for no email or repository scope. A contact address
 is optional and typed by the person, for incident and policy notices.
@@ -201,7 +209,7 @@ anything to any device.
 
 ### Organisations (Team, after 1.0)
 
-**Recommendation: (a) organisations of our own**: a Team account owner invites
+**Decided (a), as recommended: organisations of our own**: a Team account owner invites
 members by GitHub login; roles are owner and member; leaving or removal ends
 access at once. A member's loops appear in the shared view only when that
 member shares them, loop by loop.
@@ -356,7 +364,7 @@ phone and the board were not named and stay held. A hosted page that can act
 on a machine is a phone-and-board path. Pause, stop and resume from a phone
 already exist over the tailnet; nothing in this design changes their rules.
 
-Recommendation: (a) read-only until the relay and a pinned client exist, then
+Decided (a), as recommended: read-only until the relay and a pinned client exist, then
 pause and stop, then resume with a passkey; answering stays held until the
 owner lifts it for that surface by name. Alternative: (b) pause and stop from
 the online Studio at once, through a queued instruction the device pulls on
@@ -376,10 +384,13 @@ and pushes; other devices pull, open and write the plain files into their
 local Cortex folder. The git host sees file sizes, times and which device
 pushed, never content.
 
-**This needs a rule reworded.** AGENTS.md says Looptender "never edits,
-commits to, or merges repositories". The [devices design](../devices.md#where-an-offer-is-published)
-already proposes the wording for a records repository; memory sync needs the
-same:
+**This needs a rule reworded, and the wording is pending.** AGENTS.md says
+Looptender "never edits, commits to, or merges repositories". The owner, on
+2026-12-13, questioned the rule itself: "why do we need the never commits to
+repositors line at all seems stupid to lock ourselves in". The coordinator is
+settling the AGENTS.md wording with him; this page does not edit AGENTS.md and
+step 2 below waits for that wording. The narrowest wording, from the [devices
+design](../devices.md#where-an-offer-is-published), adapted for memory:
 
 > It never edits, commits to, or merges a work repository or an agent's
 > checkout. The one kind of repository it may write to is a private records
@@ -567,10 +578,12 @@ Rules for the split:
   the other way round. The public client has no knowledge of the service
   beyond the protocol and a configurable base URL, so a person could point it
   at their own implementation.
-- `looptender-cloud` stays private while it is a prototype (owner, 2026-12-13).
-  At launch the choice is closed or source-available; [the license text
-  below](#what-the-sustainable-use-license-says-about-hosting) is what that
-  choice rests on.
+- `looptender-cloud` is **closed source**, as a prototype and at launch
+  (owner, 2026-12-13: "i think the cloud will be hte paid platform so
+  closed"). The client, the protocol and the field list stay public, so what
+  leaves a machine can always be read in source. [The license text
+  below](#what-the-sustainable-use-license-says-about-hosting) is kept as the
+  record of what the decision was weighed against.
 - **CI fits the free allowance.** `looptender-cloud` is a private repository
   in the `looptender` organisation, which has no payment method on file.
   GitHub's Actions billing page (read 2026-12-13, no date shown) gives "GitHub
@@ -655,7 +668,7 @@ business or personal purposes"; the two were not reconciled, and the terms
 read define neither word. This is the prototype of a service meant to carry
 paid tiers, so the recommendation does not rest on Hobby. Whether an
 owner-only prototype with no revenue fits that sentence is the owner's reading
-([question 3](#10-questions-for-the-owner)); a public preview could not run on
+([question 3](#10-decisions)); a public preview could not run on
 Hobby by those words.
 
 Cloudflare Workers Free, from developers.cloudflare.com (pricing page modified
@@ -762,6 +775,71 @@ else signs in:
 - **A status line** in local Studio when the service is down, so a person
   knows the online page is stale.
 
+## Security: the hosted service is the main attack surface
+
+The owner, 2026-12-13: "also it becomes the most vulnerable part of the whole
+service". It is the one part reachable from the internet by anyone, it holds
+every connected person's state in one place, and it is closed source, so
+users cannot inspect it. The design therefore rests on one property that does
+not depend on the service being honest: **the service can never cause an
+action on a device.** Everything below either protects the data the service
+holds or limits what a compromised service could do with it.
+
+### Threat model
+
+| Threat | Controls | What remains |
+| --- | --- | --- |
+| **Account takeover** (a person's GitHub account, or our sign-in flow) | GitHub OAuth with `state` and PKCE, an exact redirect URI, no scopes beyond the public profile; session cookies `__Host-`, `HttpOnly`, `Secure`, `SameSite=Strict`, 12 hours absolute and 30 minutes idle; a fresh GitHub sign-in to delete the account; the prototype's allow-list of logins; local Studio lists every enrolled device so a device the person did not add is visible | Whoever holds the GitHub account sees that account's masked state and can revoke devices or delete the account. They cannot act on any device, enroll one (enrollment needs the presence check on the device itself) or read memory content. |
+| **A stolen device token** | The token is 256 random bits in the OS keychain; the service stores only its hash. Each push is also signed by a per-device Ed25519 key created at connect and kept non-exportable where the keychain allows, so a copied token alone cannot push. The token can write only its own device's snapshot and read nothing. Revocation from the online Studio or locally; last push time and build shown per device | Malware running as the person on that device can do whatever the device can: push false state for that device. It gains nothing on other devices or accounts. |
+| **A malicious or compromised service** | It holds only the allow-listed, masked-by-default fields; memory is sealed to devices and unreadable to it; the client refuses everything in [the list below](#what-the-client-refuses-from-the-service) | It can read the state it holds, show false state in the online Studio, serve an altered online Studio page, or stop working. It cannot act on a device, widen what a device sends, or read memory. |
+| **Cross-account reads** | Every query takes the account from the session, never from a request parameter; Postgres row-level security on every table as a second layer (standard Postgres, no provider feature); a test per endpoint that another account's identifiers return the same 404 as a missing one | A bug in both layers at once. |
+| **Replay** | Every push carries a per-device sequence number and time, both inside the device signature; the service refuses a sequence not above the last and a time more than 5 minutes off; OAuth `state` and device-flow codes are single use and expire in 10 minutes | A push held back and sent within the 5 minutes, before a newer one, is refused by the sequence check once the newer one lands. |
+| **Enumeration** | Random 128-bit identifiers for accounts, devices and loops; the same response for "not found" and "not yours"; no public profile or listing pages; the sign-in allow-list answers the same way for every login; rate limits on sign-in and on the device flow | Timing differences, kept small by doing the same work on both paths. |
+| **Supply chain of the service** | Few runtime dependencies (a Postgres driver and little else), a committed lockfile, pinned versions, dependency review in CI; deploys only from the default branch through the hosting provider's integration after a reviewed merge; hardware-key 2FA on the GitHub, Cloudflare and Neon accounts; secrets only in the providers' secret stores, rotated by a runbook; no third-party scripts in the online Studio and a strict Content Security Policy | A compromised provider or a compromised maintainer account. Both are limited by the client's refusals: the worst case is the data the service holds, not the devices. |
+| **Abuse of the free tiers** | The prototype's allow-list; per-device push rate and 32 KiB payload cap; per-account device cap; sign-up rate limits; free plans that stop rather than bill, so abuse costs an outage, never money; a notice to the owner when a limit is near | A flood can take the service down until the limit resets. Accepted for the prototype; local Looptender is unaffected. |
+
+Also in scope: no payload or token is written to any log; the service's own
+secrets (database connection string, OAuth client secret, session signing key)
+each have a rotation runbook; a "revoke every device token" switch exists for
+a breach.
+
+### What the client refuses from the service
+
+The client is public, so these refusals can be read and tested by anyone.
+
+- **No inbound path.** The client only makes outbound HTTPS requests; nothing
+  on the device listens for the service.
+- **A fixed, tiny response.** A push response may carry only: accepted or not,
+  a retry-after time (clamped to between 5 minutes and 24 hours), and a
+  revoked flag. Unknown fields are ignored and noted locally; a response over
+  4 KiB, a redirect or a non-JSON body is treated as a failed push.
+- **Revocation only restricts.** The revoked flag turns sending off and deletes
+  the local token. Nothing from the service turns anything on.
+- **Nothing configurable from the service.** The base URL, the field list, the
+  masking level and the cadence floor come only from the local `cloud.json`
+  and the public schema, changed only by a person locally. The service cannot
+  widen the field list, lower the masking, raise the push rate, enable a
+  feature or download code or configuration.
+- **No path to supervision.** The client package has no code path to loops,
+  holds, routes, accounts, prompts, Cortex or the control record; it reads the
+  default snapshot and writes only its own status file. A test checks the
+  package's imports.
+- **Tested against a hostile service.** A fixture service that answers with
+  every kind of instruction, oversize bodies, redirects and malformed JSON
+  leaves the device's state unchanged apart from the last-push status and,
+  for a revocation, sending turned off.
+
+### Independent review before any deployment
+
+Nothing is deployed at a public address, with real data or for the owner
+alone, before an independent security review of the prototype: the threat
+model above, the service's code and configuration, the client's refusals, and
+the providers' account settings. Independent means a reviewer who did not
+write or brief the code. Every finding is fixed, or accepted by the owner in
+writing, before the deploy. The review is repeated before the public preview,
+and whether that one is done by an outside reviewer is the owner's decision
+(cost to be decided).
+
 ## 8. Measuring use
 
 An opt-in account lets the project count, from what the person already chose
@@ -849,49 +927,63 @@ any remote control or answer, billing and plans, account usage readings,
 history of states, Linux and Windows connect (no presence helper yet), email,
 a status page, a second region.
 
+**Before it is deployed:** the independent security review in [the
+security section](#security-the-hosted-service-is-the-main-attack-surface),
+with every finding fixed or accepted by the owner in writing. Building and
+testing against local fixtures can start at once; nothing is reachable at a
+public address, even for the owner alone, before that review.
+
 **Production would add:** everything in [production beyond the
 prototype](#production-beyond-the-prototype).
 
-## 10. Questions for the owner
+## 10. Decisions
 
-Most consequential first. Each has a recommendation.
+Asked most consequential first. The owner, 2026-12-13, on this page at
+`a72e2b63`: "Agtreee with all". Questions 1 to 5 and 7 to 10 are decided as
+recommended; question 11 is decided as closed; question 6 is pending wording.
 
-1. **May a device send loop state to our hosted service at all, under the
+
+1. **Decided, as recommended.** **May a device send loop state to our hosted service at all, under the
    AGENTS.md sentence in [section 2](#what-a-looptender-account-is)?**
    Recommended: yes, opt-in per device, person-only with the presence check,
    allow-listed fields, off by default.
-2. **Is the online Studio read-only until the relay and a pinned client
+2. **Decided, as recommended.** **Is the online Studio read-only until the relay and a pinned client
    exist?** Recommended: yes. Remote controls keep using your tailnet Studio;
    answering from any hosted page stays held until you lift it for that
    surface by name.
-3. **Does the prototype start now, in parallel, for you only, and on which
+3. **Decided, as recommended: Neon Free and Cloudflare Workers Free.**
+   **Does the prototype start now, in parallel, for you only, and on which
    host?** Recommended: yes, on Neon Free and Cloudflare Workers Free, no
    payment method, with the caps above. Vercel's terms limit Hobby to
    "personal or non-commercial use"; if you read an owner-only prototype as
    inside that, Vercel Hobby is the alternative. Waiting until after 0.6 ships
    is the other alternative.
-4. **Default masking: ordinal names ("Loop 3") with real names opt-in per
+4. **Decided, as recommended.** **Default masking: ordinal names ("Loop 3") with real names opt-in per
    device?** Recommended: yes.
-5. **Memory leaves the machine only end-to-end encrypted, and the first way is
+5. **Decided, as recommended.** **Memory leaves the machine only end-to-end encrypted, and the first way is
    a repository you own, with no account?** Recommended: yes; 0.7 tolerates a
    folder you sync yourself, and sealed sync by Looptender waits for question 6.
-6. **Reword "never commits to repositories" to allow a private records
-   repository Looptender writes only its own sealed files to?** Recommended:
-   yes, with the wording in [section 5](#bring-your-own-repository-open-no-account),
-   decided before 0.8. The alternative keeps sync on folders the person syncs.
-7. **GitHub sign-in, storing only the GitHub ID and login, contact email
+6. **Pending wording.** **Reword "never commits to repositories" to allow a
+   private records repository Looptender writes only its own sealed files
+   to?** The recommendation was yes, with the wording in [section
+   5](#bring-your-own-repository-open-no-account), before 0.8. The owner
+   questioned the rule itself ("why do we need the never commits to
+   repositors line at all seems stupid to lock ourselves in"); the coordinator
+   is settling the AGENTS.md wording with him. This page leaves AGENTS.md
+   unchanged.
+7. **Decided, as recommended.** **GitHub sign-in, storing only the GitHub ID and login, contact email
    optional?** Recommended: yes.
-8. **Public preview after v0.8.0, not with it?** Recommended: after, so it
+8. **Decided, as recommended.** **Public preview after v0.8.0, not with it?** Recommended: after, so it
    rides the frozen field list; the service is versioned apart from local
    releases.
-9. **Tiers as tabled, with the pledge sentence added to LICENSING.md when the
+9. **Decided, as recommended.** **Tiers as tabled, with the pledge sentence added to LICENSING.md when the
    preview ships?** Recommended: yes; prices to be decided later.
-10. **Team organisations of our own, invited by GitHub login, rather than
+10. **Decided, as recommended.** **Team organisations of our own, invited by GitHub login, rather than
     mirroring GitHub organisations?** Recommended: ours. Not needed before
     1.0.
-11. **At launch, is `looptender-cloud` closed or source-available?** No
-    recommendation yet: the license text above is the input, and the decision
-    is not needed until the preview.
+11. **Decided: closed.** **At launch, is `looptender-cloud` closed or
+    source-available?** Owner: "i think the cloud will be hte paid platform so
+    closed", "also it becomes the most vulnerable part of the whole service".
 
 ## Not verified
 
