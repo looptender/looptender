@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,11 +28,12 @@ const (
 )
 
 var (
-	errStudioWorkEvents      = errors.New("This lane's event log could not be read.")
-	errStudioWorkBadAction   = errors.New("Unsupported lane action.")
-	errStudioWorkNoPending   = errors.New("No matching pending request was found for this lane.")
-	errStudioWorkEmptyText   = errors.New("A reply or queued message cannot be empty.")
-	errStudioWorkReviewAgain = errors.New("This review was already used, expired, or is no longer current. Review it again.")
+	errStudioWorkEvents       = errors.New("This lane's event log could not be read.")
+	errStudioWorkBadAction    = errors.New("Unsupported lane action.")
+	errStudioWorkNoPending    = errors.New("No matching pending request was found for this lane.")
+	errStudioWorkEmptyText    = errors.New("A reply or queued message cannot be empty.")
+	errStudioWorkReviewAgain  = errors.New("This review was already used, expired, or is no longer current. Review it again.")
+	errStudioWorkNoTranscript = errors.New("This lane has no recorded transcript, so nothing sent from Studio would reach its session. Nothing was recorded.")
 )
 
 type studioLaneEventsDoc struct {
@@ -204,6 +206,11 @@ func (w *studioWorkReader) Events(key, id string, after int64, limit int) (json.
 	})
 }
 
+func studioWorkHasTranscript(store *worklog.Store) bool {
+	fi, err := os.Lstat(store.Path())
+	return err == nil && fi.Mode().IsRegular()
+}
+
 func (w *studioWorkReader) prepareAction(key, id string, req studioWorkPrepareRequest) (studioWorkPrepared, error) {
 	if !studioWorkActionValid(req.Action) {
 		return studioWorkPrepared{}, errStudioWorkBadAction
@@ -213,6 +220,9 @@ func (w *studioWorkReader) prepareAction(key, id string, req studioWorkPrepareRe
 		return studioWorkPrepared{}, err
 	}
 	store := worklog.NewStore(nativelane.LaneDir(stateDir, l.ID), w.now)
+	if !studioWorkHasTranscript(store) {
+		return studioWorkPrepared{}, errStudioWorkNoTranscript
+	}
 	now := w.now().UTC()
 	out := studioWorkPrepared{
 		stateDir: stateDir,
@@ -259,6 +269,9 @@ func (w *studioWorkReader) confirmAction(key, id string, f studioWorkForm, origi
 		return studioWorkActionResult{}, err
 	}
 	store := worklog.NewStore(nativelane.LaneDir(stateDir, l.ID), w.now)
+	if !studioWorkHasTranscript(store) {
+		return studioWorkActionResult{}, errStudioWorkNoTranscript
+	}
 	by := "local"
 	if origin == remoteOrigin {
 		by = "remote"

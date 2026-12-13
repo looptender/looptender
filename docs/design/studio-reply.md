@@ -405,17 +405,35 @@ Choices the slice made where this design left room, for review:
   for a frame line, a loop-message block header or a Looptender notice.
   Invisible characters are refused when the reply is written: Unicode Cf,
   Zl and Zp, variation selectors, U+034F, the Hangul fillers U+115F, U+1160,
-  U+3164 and U+FFA0, and U+2800. Two exceptions keep ordinary emoji: a
-  zero-width joiner between two So symbols (the one before may carry U+FE0F
-  or a skin tone), and U+FE0E or U+FE0F directly after an So symbol, a
-  digit, `#` or `*`. Tag-sequence flags (England, Scotland, Wales) are
-  refused.
+  U+3164 and U+FFA0, and U+2800. Soft hyphens (U+00AD) are dropped, not
+  refused. Exceptions keep ordinary text and emoji:
+  - a zero-width joiner between two So symbols (the one before may carry
+    U+FE0F or a skin tone);
+  - U+FE0E or U+FE0F directly after an So symbol, a digit, `#` or `*`;
+  - a zero-width joiner or non-joiner whose neighbours are both letters or
+    marks of the same script, for Arabic (Persian, Urdu, Kurdish) and the
+    Indic scripts (Devanagari, Bengali, Gurmukhi, Gujarati, Oriya, Tamil,
+    Telugu, Kannada, Malayalam, Sinhala). Inherited combining marks before
+    the joiner, such as Arabic vowel marks, are skipped when finding the
+    letter it follows.
+  Still refused: a joiner or non-joiner at either end of the text, beside a
+  space, beside another joiner, between Latin letters or between two
+  scripts; a joiner closing a word (old-style Malayalam chillu at a word's
+  end); and the flags of England, Scotland and Wales, which are built from
+  tag characters (U+E0020 to U+E007F). Tag characters can spell any hidden
+  ASCII, so they stay refused rather than being allowed for three
+  sequences.
 - **Settling runs on every check**, before any hold, pause, stop, disabled,
   completed or observed-only early return, so expiry and text removal never
   wait for the loop to be resumed. Archiving (the command, Studio, a handoff
   approval or a succession) marks waiting replies `not_sent` and removes
   every reply's text at once, because an archived loop is not checked
-  again.
+  again. If that clean-up fails, any later check, and `reply --list`,
+  repeats it. "Archived" is `control.Archived`: an archive record, readable
+  or not, on a loop that is not supervising; a lapsed or unreadable record
+  beside a supervising loop changes nothing. Storing a reply checks for an archive again inside the locked
+  update, so an archive that lands while a reply is being stored refuses
+  it.
 - **A reply taken for a wake that is then not sent** (the send reservation
   or the assignment record refused it) returns to
   waiting, so no wake is spent and nothing is left `unknown` without a send.
