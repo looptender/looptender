@@ -2200,7 +2200,8 @@
         "scope": {
           "enum": [
             "user",
-            "project"
+            "project",
+            "route"
           ]
         },
         "project": {
@@ -2208,7 +2209,7 @@
         },
         "folder": {
           "type": "string",
-          "description": "The skills folder, always sent: ~/ plus the harness folder for your own skills, or the project name plus the harness folder for a project's."
+          "description": "The skills folder, always sent: ~/ plus the harness folder for your own skills, the project name plus the harness folder for a project's, or Route <rank> · skills for a route's login folder."
         },
         "location": {
           "type": "string",
@@ -2216,7 +2217,7 @@
         },
         "path": {
           "type": "string",
-          "description": "Only with identifiers=1; the home directory is written ~."
+          "description": "Only with identifiers=1; the home directory is written ~. Never sent for a route folder."
         },
         "state": {
           "type": "string",
@@ -2242,7 +2243,7 @@
         },
         "linkTarget": {
           "type": "string",
-          "description": "Only with identifiers=1."
+          "description": "Only with identifiers=1. Never sent for a route folder."
         }
       }
     },
@@ -2260,7 +2261,8 @@
         "scope": {
           "enum": [
             "user",
-            "project"
+            "project",
+            "route"
           ]
         },
         "project": {
@@ -2268,11 +2270,11 @@
         },
         "folder": {
           "type": "string",
-          "description": "The skills folder, always sent: ~/ plus the harness folder for your own skills, or the project name plus the harness folder for a project's."
+          "description": "The skills folder, always sent: ~/ plus the harness folder for your own skills, the project name plus the harness folder for a project's, or Route <rank> · skills for a route's login folder."
         },
         "path": {
           "type": "string",
-          "description": "Only with identifiers=1."
+          "description": "Only with identifiers=1. Never sent for a route folder."
         },
         "state": {
           "type": "string"
@@ -2292,6 +2294,17 @@
         "stoppedAt": {
           "type": "string",
           "description": "For a partial read, the subfolder, relative to the folder, where reading stopped."
+        },
+        "routes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/skillRoute"
+          },
+          "description": "For a route folder, the routes that load it."
+        },
+        "defaultFolder": {
+          "type": "string",
+          "description": "For a route folder, the folder the same harness loads without a login folder, such as ~/.claude/skills."
         }
       }
     },
@@ -2350,6 +2363,19 @@
         "omitted": {
           "type": "integer",
           "minimum": 0
+        },
+        "routeFoldersOmitted": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Route folders beyond the cap of 16, not read."
+        },
+        "routeFoldersProblem": {
+          "enum": [
+            "routes_unreadable",
+            "catalog_unreadable",
+            "accounts_directory_unavailable"
+          ],
+          "description": "Route login folders could not be looked up; none were read and coverage is incomplete."
         }
       }
     },
@@ -5034,6 +5060,35 @@
         }
       },
       "additionalProperties": false
+    },
+    "skillRoute": {
+      "type": "object",
+      "description": "A route that loads a route folder's skills; never an account name, id or path.",
+      "required": [
+        "rank",
+        "providerName",
+        "model"
+      ],
+      "properties": {
+        "rank": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The route's 1-based place in the standard routes."
+        },
+        "id": {
+          "type": "string",
+          "description": "Only with identifiers=1."
+        },
+        "providerName": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        }
+      }
     }
   }
 }

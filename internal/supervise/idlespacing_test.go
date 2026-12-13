@@ -525,3 +525,60 @@ func TestIdleHoldAfterNeverHoldsWhileALaneIsInError(t *testing.T) {
 		t.Fatalf("held: %+v %v", ctl, err)
 	}
 }
+
+type exampleTurns struct {
+	id   string
+	read bool
+}
+
+func (r *exampleTurns) LastTurn() (string, bool) { return r.id, r.read }
+
+func TestIdleSpacingInputFactsFromTheRunnersLastTurn(t *testing.T) {
+	m := time.Minute
+	cases := []struct {
+		name      string
+		afterWake exampleTurns
+		later     exampleTurns
+		want      int
+		verified  bool
+	}{
+		{"the wake's own turn ended and nothing changed: unchanged, on a complete comparison", exampleTurns{"turn_b", true}, exampleTurns{"turn_b", true}, 1, true},
+		{"another turn ran after the wake's: reset", exampleTurns{"turn_b", true}, exampleTurns{"turn_c", true}, 0, true},
+		{"the wake's turn could not be read: reset", exampleTurns{"turn_b", false}, exampleTurns{"turn_b", true}, 0, true},
+		{"the wake left no record: reset", exampleTurns{"", true}, exampleTurns{"", true}, 0, true},
+		{"the record cannot be read at the later check: reset and incomplete", exampleTurns{"turn_b", true}, exampleTurns{"turn_b", false}, 0, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			loop := config.Loop{Name: "example-loop", StateDir: t.TempDir()}
+			loop.Progress.Repositories = []string{"/example/repo"}
+			loop.Progress.IdleSpacing = &config.IdleSpacing{First: config.Duration{Duration: 10 * m}, Max: config.Duration{Duration: 50 * m}, HoldAfter: 6}
+			turns := &exampleTurns{"turn_a", true}
+			tk := &tick{loop: loop, now: t0, idleTurns: turns}
+			ctl := control.File{UpdatedAt: t0.Add(-time.Hour)}
+			obs := decide.Observation{State: decide.Idle}
+			in := decide.Input{IdleSpacing: tk.idleSpacingInput(obs, ctl)}
+			if !in.IdleSpacing.Verified {
+				t.Fatal("a runner's last turn is a complete comparison")
+			}
+			*turns = c.afterWake
+			tk.recordIdleWake(in, false)
+			tk.now = t0.Add(5 * m)
+			*turns = c.later
+			got := tk.idleSpacingInput(obs, ctl)
+			if got.Unchanged != c.want || got.Verified != c.verified {
+				t.Fatalf("Unchanged %d Verified %v, want %d %v", got.Unchanged, got.Verified, c.want, c.verified)
+			}
+		})
+	}
+}
+
+func TestIdleSpacingFactsWithoutATurnFactAreIncomplete(t *testing.T) {
+	loop := config.Loop{Name: "example-loop", StateDir: t.TempDir()}
+	loop.Progress.Repositories = []string{"/example/repo"}
+	loop.Progress.IdleSpacing = &config.IdleSpacing{First: config.Duration{Duration: 10 * time.Minute}, Max: config.Duration{Duration: 50 * time.Minute}}
+	tk := &tick{loop: loop, now: t0}
+	if in := tk.idleSpacingInput(decide.Observation{State: decide.Idle}, control.File{}); in.Verified {
+		t.Fatal("no turn counts and no runner record must stay incomplete")
+	}
+}

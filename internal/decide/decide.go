@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -158,6 +159,49 @@ type TurnCounts struct {
 	Requests         int64
 	Starts           int64
 	CompletedNotices int64
+}
+
+type IdleTurns struct {
+	Now, AfterWake string
+	ReadAfterWake  bool
+	Known          bool
+}
+
+const (
+	IdleTurnsUnknown = "unknown"
+	IdleTurnsUnread  = "unread"
+)
+
+func IdleTurnFact(c *TurnCounts, last string, recorded bool) IdleTurns {
+	switch {
+	case c != nil:
+		r, s := c.Requests-c.CompletedNotices, c.Starts-c.CompletedNotices
+		return IdleTurns{Now: turnCount(r, s), AfterWake: turnCount(r+1, s+1), Known: true}
+	case recorded:
+		return IdleTurns{Now: IdleLastTurn(last, true), ReadAfterWake: true, Known: true}
+	}
+	return IdleTurns{Now: IdleTurnsUnknown, AfterWake: IdleTurnsUnknown}
+}
+
+func IdleLastTurn(id string, read bool) string {
+	switch {
+	case !read:
+		return IdleTurnsUnread
+	case id == "":
+		return "last:none"
+	}
+	return "last:" + id
+}
+
+func IdleTurnAfterWake(id string, read bool) string {
+	if id == "" {
+		return IdleTurnsUnread
+	}
+	return IdleLastTurn(id, read)
+}
+
+func turnCount(r, s int64) string {
+	return strconv.FormatInt(r, 10) + "/" + strconv.FormatInt(s, 10)
 }
 
 type IdleWait string
