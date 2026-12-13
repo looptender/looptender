@@ -189,10 +189,20 @@ read. Inside the 5-minute floor, a push reads neither the secrets nor the
 snapshot.
 
 `seal` is an HMAC over the other fields under a key derived from the device's
-loop secret. The `cloud` commands write it; `push` and `run` check it, and if
-`cloud.json` was changed any other way they turn sending off, send nothing and
-say so, and `status` names the change. A person turns sending back on with
-`looptender cloud on`, which shows the payload and asks for the check.
+loop secret. Every `cloud` command that writes `cloud.json` checks the
+existing seal first. A file whose seal does not verify counts as off with
+masking `counts`:
+
+- `push` and `run` send nothing, write it back with `enabled: false` and
+  masking `counts`, unsealed, and say so;
+- `off` and `masking` write it unsealed with `enabled: false`; `masking`
+  compares the new level with `counts`, so `masked` or `names` is sending more
+  and is refused in agents and asks a person for the check;
+- `status` shows it as off and names the change.
+
+Only `connect` and `on`, which show the payload and ask for the check, write
+a sealed file with sending on. A person turns sending back on with
+`looptender cloud on`.
 
 ## What is a real check and what is cooperative
 
@@ -208,7 +218,9 @@ say so, and `status` names the change. A person turns sending back on with
   the keychain item or `device-secret` (on macOS the item is created by
   `/usr/bin/security` and is normally readable again by the same user without
   a prompt), recompute the seal, and sign pushes itself. The seal catches an
-  edit made without the secrets, not one made with them. What still bounds
+  edit made without computing a new seal, because no `cloud` command seals a
+  file whose seal does not verify, apart from `connect` and `on` after the
+  check; it does not catch a process that computes the seal itself. What still bounds
   it: the service stores only listed fields, a device token cannot delete the
   account or other devices, and connecting a new device needs the browser
   approval. A keychain item that needs presence to read is the real fix and is
@@ -230,7 +242,7 @@ daemon or check runs them.
 | `connect --url URL --github LOGIN [--name] [--masking]` | a person (refused with `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP` set, a cooperative check) | yes, macOS only |
 | `on` | a person | yes |
 | `masking` towards sending more | a person | yes, whether or not sending is on |
-| `masking` towards sending less, `off`, `disconnect` | anyone | never |
+| `masking` towards sending less, `off`, `disconnect` | anyone; over a `cloud.json` changed outside the commands they leave sending off and the file unsealed | never |
 | `push`, `run` | a person; sends only what a person turned on, and only with a sealed `cloud.json` | no |
 
 Connect is never offered at install or `init`: a device connects only when a

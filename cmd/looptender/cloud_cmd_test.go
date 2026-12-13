@@ -300,3 +300,105 @@ func TestCloudDisconnectPointsToTheWebForDeletion(t *testing.T) {
 		t.Fatal("there is no device-side account deletion")
 	}
 }
+
+func (r *cloudRig) edit(t *testing.T, change func(map[string]any)) {
+	t.Helper()
+	p := filepath.Join(r.dir, "cloud.json")
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	change(m)
+	out, _ := json.Marshal(m)
+	if err := os.WriteFile(p, out, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (r *cloudRig) sealed(t *testing.T) bool {
+	t.Helper()
+	secrets, err := (cloud.FileStore{Path: filepath.Join(r.dir, "device-secret")}).Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r.settings(t).SealedBy(secrets.LoopSecret)
+}
+
+func TestCloudEditedSettingsAreNeverSealedAgainByMaskingOrOff(t *testing.T) {
+	for _, marker := range completionMarkers {
+		r := newCloudRig(t)
+		r.connected(t, false, cloud.MaskCounts)
+		r.edit(t, func(m map[string]any) { m["enabled"] = true; m["masking"] = "names" })
+		r.env[marker] = "fictional-value"
+		if code, _, errs := r.run(t, "masking", "names"); code != exitFailed || !strings.Contains(errs, marker) {
+			t.Fatalf("%s: masking names over an edited file must be refused: %d %q", marker, code, errs)
+		}
+		delete(r.env, marker)
+		if code, _, _ := r.run(t, "push"); code != exitFailed || r.hits.Load() != 0 || r.asked.Load() != 0 {
+			t.Fatalf("%s: the reviewer's sequence sent %d pushes", marker, r.hits.Load())
+		}
+		if _, err := os.Stat(filepath.Join(r.dir, "last-payload.json")); !os.IsNotExist(err) {
+			t.Fatalf("%s: nothing was sent, so there is no last payload: %v", marker, err)
+		}
+	}
+
+	for _, level := range []string{"masked", "counts"} {
+		r := newCloudRig(t)
+		r.connected(t, false, cloud.MaskCounts)
+		r.edit(t, func(m map[string]any) { m["enabled"] = true; m["masking"] = "masked" })
+		r.env["BB_THREAD_ID"] = "fictional-value"
+		code, _, _ := r.run(t, "masking", level)
+		s := r.settings(t)
+		if level == "masked" && (code != exitFailed || r.asked.Load() != 0) {
+			t.Fatalf("masking masked over an edited file widens from counts and is refused: %d", code)
+		}
+		if level == "counts" && (code != exitOK || s.Enabled || s.Seal != "" || r.sealed(t)) {
+			t.Fatalf("masking counts over an edited file writes it off and unsealed: %d %+v", code, s)
+		}
+		delete(r.env, "BB_THREAD_ID")
+		if _, _, _ = r.run(t, "push"); r.hits.Load() != 0 || r.settings(t).Enabled {
+			t.Fatalf("masking %s: an edited file sent %d pushes", level, r.hits.Load())
+		}
+	}
+
+	r := newCloudRig(t)
+	r.connected(t, true, cloud.MaskCounts)
+	r.edit(t, func(m map[string]any) { m["baseURL"] = "https://other.example.com"; m["masking"] = "names" })
+	r.env["BB_THREAD_ID"] = "fictional-value"
+	if code, out, _ := r.run(t, "off"); code != exitOK || !strings.Contains(out, "changed outside") {
+		t.Fatalf("off always works and names the change: %d %q", code, out)
+	}
+	if s := r.settings(t); s.Enabled || s.Masking != cloud.MaskCounts || s.Seal != "" || r.sealed(t) {
+		t.Fatalf("off over an edited file must not seal it again: %+v", s)
+	}
+	delete(r.env, "BB_THREAD_ID")
+	if code, _, _ := r.run(t, "on"); code != exitOK || r.asked.Load() != 1 || !r.sealed(t) {
+		t.Fatalf("control: only a person's on seals the file again, with the check")
+	}
+
+	r = newCloudRig(t)
+	r.connected(t, true, cloud.MaskNames)
+	r.env["BB_THREAD_ID"] = "fictional-value"
+	if code, _, _ := r.run(t, "masking", "masked"); code != exitOK || !r.sealed(t) || !r.settings(t).Enabled {
+		t.Fatalf("control: narrowing a sealed file keeps it sealed and on: %+v", r.settings(t))
+	}
+	if code, _, _ := r.run(t, "off"); code != exitOK || !r.sealed(t) || r.settings(t).Enabled {
+		t.Fatalf("control: off on a sealed file seals it off: %+v", r.settings(t))
+	}
+}
+
+func TestCloudOnDoesNotTrustAnEditedEnabledFlag(t *testing.T) {
+	r := newCloudRig(t)
+	r.connected(t, false, cloud.MaskCounts)
+	r.edit(t, func(m map[string]any) { m["enabled"] = true })
+	if code, out, _ := r.run(t, "on"); code != exitOK || strings.Contains(out, "already on") || r.asked.Load() != 1 || !r.sealed(t) {
+		t.Fatalf("on over an edited enabled flag asks and seals: %d %q asked %d", code, out, r.asked.Load())
+	}
+	if code, out, _ := r.run(t, "on"); code != exitOK || !strings.Contains(out, "already on") || r.asked.Load() != 1 {
+		t.Fatalf("control: a sealed enabled file is already on: %q", out)
+	}
+}

@@ -157,8 +157,13 @@ func (c cloudCtx) status(args []string) int {
 		_ = json.NewEncoder(c.stdout).Encode(map[string]any{"settings": s, "status": st})
 		return exitOK
 	}
+	tampered := false
+	if secrets, err := c.secrets.Load(); err == nil {
+		_, ok := s.Checked(secrets.LoopSecret)
+		tampered = !ok && (s.Enabled || s.Seal != "")
+	}
 	state := "off"
-	if s.Enabled {
+	if s.Enabled && !tampered {
 		state = "on"
 	}
 	fmt.Fprintf(c.stdout, "Online Studio sending: %s\nMasking: %s\n", state, s.Masking)
@@ -171,10 +176,8 @@ func (c cloudCtx) status(args []string) int {
 	if st.Note != "" {
 		fmt.Fprintln(c.stdout, st.Note)
 	}
-	if s.Enabled {
-		if secrets, err := c.secrets.Load(); err == nil && !s.SealedBy(secrets.LoopSecret) {
-			fmt.Fprintln(c.stdout, "cloud.json was changed outside the looptender cloud commands; the next push turns sending off.")
-		}
+	if tampered {
+		fmt.Fprintln(c.stdout, settingsChangedNote)
 	}
 	if len(st.IgnoredFields) > 0 {
 		fmt.Fprintf(c.stdout, "The service's last answer carried fields this client ignores: %v\n", st.IgnoredFields)
@@ -322,14 +325,14 @@ func (c cloudCtx) on(args []string) int {
 		c.errf("cloud on: %v", err)
 		return exitFailed
 	}
-	if s.Enabled {
-		fmt.Fprintln(c.stdout, "Sending is already on.")
-		return exitOK
-	}
 	secrets, err := c.secrets.Load()
 	if err != nil || s.DeviceID == "" || s.BaseURL == "" {
 		c.errf("cloud on: this device is not connected; use `looptender cloud connect`")
 		return exitFailed
+	}
+	if _, sealed := s.Checked(secrets.LoopSecret); sealed && s.Enabled {
+		fmt.Fprintln(c.stdout, "Sending is already on.")
+		return exitOK
 	}
 	if err := c.confirmPreview(s, s.Masking, "turn on sending this device's loop state to "+s.BaseURL); err != nil {
 		c.errf("cloud on: %v", err)
@@ -358,11 +361,34 @@ func (c cloudCtx) confirmPreview(s cloud.Settings, m cloud.Masking, action strin
 	return confirm(c.ctx, hex.EncodeToString(sum[:]), body, s.Login)
 }
 
-func (c cloudCtx) saveSettings(s cloud.Settings) error {
-	if secrets, err := c.secrets.Load(); err == nil {
-		return c.dir.SaveSealed(s, secrets.LoopSecret)
+const settingsChangedNote = "cloud.json was changed outside the looptender cloud commands, so it is treated as off with masking counts and is not sealed again; `looptender cloud on` asks before sending anything."
+
+type checkedSettings struct {
+	view   cloud.Settings
+	key    []byte
+	sealed bool
+	note   bool
+}
+
+func (c cloudCtx) loadChecked() (checkedSettings, error) {
+	s, err := c.dir.LoadSettings()
+	if err != nil {
+		return checkedSettings{}, err
 	}
-	return c.dir.SaveSettings(s)
+	var key []byte
+	if secrets, err := c.secrets.Load(); err == nil {
+		key = secrets.LoopSecret
+	}
+	view, sealed := s.Checked(key)
+	return checkedSettings{view: view, key: key, sealed: sealed, note: !sealed && key != nil && (s.Enabled || s.Seal != "")}, nil
+}
+
+func (c cloudCtx) saveChecked(cs checkedSettings) error {
+	if cs.sealed {
+		return c.dir.SaveSealed(cs.view, cs.key)
+	}
+	cs.view.Enabled = false
+	return c.dir.SaveSettings(cs.view)
 }
 
 func maskingRank(m cloud.Masking) int {
@@ -380,14 +406,17 @@ func (c cloudCtx) off(args []string) int {
 	if !c.parse(c.flags("off"), args) {
 		return exitUsage
 	}
-	s, err := c.dir.LoadSettings()
+	cs, err := c.loadChecked()
 	if err != nil {
-		s = cloud.DefaultSettings()
+		cs = checkedSettings{view: cloud.DefaultSettings()}
 	}
-	s.Enabled = false
-	if err := c.saveSettings(s); err != nil {
+	cs.view.Enabled = false
+	if err := c.saveChecked(cs); err != nil {
 		c.errf("cloud off: %v", err)
 		return exitFailed
+	}
+	if cs.note {
+		fmt.Fprintln(c.stdout, settingsChangedNote)
 	}
 	fmt.Fprintln(c.stdout, "Sending is off. Nothing more leaves this device.")
 	return exitOK
@@ -399,10 +428,14 @@ func (c cloudCtx) masking(args []string) int {
 		return exitUsage
 	}
 	m := cloud.Masking(args[0])
-	s, err := c.dir.LoadSettings()
+	cs, err := c.loadChecked()
 	if err != nil {
 		c.errf("cloud masking: %v", err)
 		return exitFailed
+	}
+	s := cs.view
+	if cs.note {
+		fmt.Fprintln(c.stdout, settingsChangedNote)
 	}
 	if maskingRank(m) > maskingRank(s.Masking) {
 		if why := cloudPersonRefusal(); why != "" {
@@ -418,8 +451,8 @@ func (c cloudCtx) masking(args []string) int {
 			return exitFailed
 		}
 	}
-	s.Masking = m
-	if err := c.saveSettings(s); err != nil {
+	cs.view.Masking = m
+	if err := c.saveChecked(cs); err != nil {
 		c.errf("cloud masking: %v", err)
 		return exitFailed
 	}

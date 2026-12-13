@@ -56,6 +56,16 @@ func (s Settings) SealedBy(loopSecret []byte) bool {
 	return hmac.Equal([]byte(s.Seal), []byte(SealFor(s, loopSecret)))
 }
 
+func (s Settings) Checked(loopSecret []byte) (Settings, bool) {
+	if s.SealedBy(loopSecret) {
+		return s, true
+	}
+	s.Enabled = false
+	s.Masking = MaskCounts
+	s.Seal = ""
+	return s, false
+}
+
 func (d Dir) SaveSealed(s Settings, loopSecret []byte) error {
 	s.Version = SettingsVersion
 	s.Seal = SealFor(s, loopSecret)

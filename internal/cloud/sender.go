@@ -104,9 +104,8 @@ func (s Sender) PushOnce(ctx context.Context) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, fmt.Errorf("sending is on but %w", err)
 	}
-	if !settings.SealedBy(secrets.LoopSecret) {
-		settings.Enabled = false
-		if err := s.Dir.SaveSealed(settings, secrets.LoopSecret); err != nil {
+	if checked, ok := settings.Checked(secrets.LoopSecret); !ok {
+		if err := s.Dir.SaveSettings(checked); err != nil {
 			return Outcome{}, errors.Join(ErrSettingsChanged, err)
 		}
 		return Outcome{Due: DueOff, Result: "off", Note: ErrSettingsChanged.Error()}, ErrSettingsChanged

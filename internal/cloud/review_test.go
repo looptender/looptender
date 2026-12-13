@@ -51,8 +51,11 @@ func TestSettingsChangedOutsideTheCommandsTurnSendingOff(t *testing.T) {
 		if !errors.Is(err, ErrSettingsChanged) || out.Due != DueOff {
 			t.Fatalf("%+v %v", out, err)
 		}
-		if s, _ := r.dir.LoadSettings(); s.Enabled || !s.SealedBy(r.keys.LoopSecret) {
-			t.Fatalf("sending must be off and the settings sealed again: %+v", s)
+		if s, _ := r.dir.LoadSettings(); s.Enabled || s.Masking != MaskCounts || s.Seal != "" || s.SealedBy(r.keys.LoopSecret) {
+			t.Fatalf("sending must be off, masking back to counts and the edited file left unsealed: %+v", s)
+		}
+		if out, err := r.sender(srv.URL).PushOnce(context.Background()); err != nil || out.Due != DueOff {
+			t.Fatalf("a second push after a changed file must stay off: %+v %v", out, err)
 		}
 	}
 	if hits.Load() != 0 {
