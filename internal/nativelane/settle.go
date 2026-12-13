@@ -2,9 +2,15 @@ package nativelane
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"regexp"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
@@ -24,6 +30,7 @@ type Turn struct {
 type Handoff struct {
 	Valid   bool
 	Outcome string
+	Problem string
 }
 
 func Classify(t Turn, h Handoff) (state, outcome, class string) {
@@ -100,23 +107,78 @@ func readTurn(ctx context.Context, stateDir string, l Lane, resolve Resolver) Tu
 func readHandoff(stateDir, id string) Handoff {
 	p := HandoffPath(stateDir, id)
 	fi, err := os.Lstat(p)
-	if err != nil || !fi.Mode().IsRegular() {
-		return Handoff{}
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return Handoff{Problem: "no handoff file was written"}
+	case err != nil:
+		return Handoff{Problem: "the handoff file could not be read"}
+	case !fi.Mode().IsRegular():
+		return Handoff{Problem: "the handoff path is not a regular file"}
 	}
 	f, err := os.Open(p)
 	if err != nil {
-		return Handoff{}
+		return Handoff{Problem: "the handoff file could not be read"}
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, control.AssignmentInputLimit+1))
 	if err != nil {
-		return Handoff{}
+		return Handoff{Problem: "the handoff file could not be read"}
 	}
 	h, err := control.ParseLaneHandoff(b, id)
 	if err != nil {
-		return Handoff{}
+		return Handoff{Problem: HandoffProblem(b, id)}
 	}
 	return Handoff{Valid: true, Outcome: h.Outcome}
+}
+
+func HandoffNotAccepted(stateDir, id string) string {
+	return readHandoff(stateDir, id).Problem
+}
+
+var safeFieldName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,39}$`)
+
+func HandoffProblem(b []byte, id string) string {
+	if len(b) > control.AssignmentInputLimit {
+		return fmt.Sprintf("the handoff file is larger than %d bytes", control.AssignmentInputLimit)
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(b, &fields) != nil {
+		return "the handoff file is not one JSON object"
+	}
+	known := map[string]bool{}
+	for _, name := range HandoffFields {
+		known[name] = true
+	}
+	var unknown []string
+	for name := range fields {
+		if known[name] {
+			continue
+		}
+		if !safeFieldName.MatchString(name) {
+			return "the handoff has a field the lane handoff schema does not define"
+		}
+		unknown = append(unknown, name)
+	}
+	if len(unknown) > 0 {
+		sort.Strings(unknown)
+		return "the handoff has fields the lane handoff schema does not define: " + strings.Join(unknown, ", ")
+	}
+	var missing []string
+	for _, name := range requiredHandoffFields {
+		if _, ok := fields[name]; !ok {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) > 0 {
+		return "the handoff is missing required fields: " + strings.Join(missing, ", ")
+	}
+	var by struct {
+		DeclaredBy string `json:"declaredBy"`
+	}
+	if json.Unmarshal(b, &by) == nil && by.DeclaredBy != id {
+		return "declaredBy is not this lane's ID"
+	}
+	return "a field has a value the lane handoff schema does not allow (types, outcome, availability, blocker or refs)"
 }
 
 type Summary struct {
