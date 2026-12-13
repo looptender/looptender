@@ -487,7 +487,7 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   `errors.wait_if_reset_within`, the new-thread cap and any unconfirmed
   new-thread attempt, `switch_at`, the reserve of the account its
   configuration names, and its controls, never from conversation text. A new
-  thread is never named `next` while the cap is spent or an attempt is
+  BB thread is never named `next` while the cap is spent or an attempt is
   unconfirmed. It is absent for archived and inactive loops and when route
   checks cannot be read), and for a person's move to
   another route ([design](design/person-move.md#in-studio)) optional `moveTo`

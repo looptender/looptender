@@ -172,15 +172,15 @@ var studioAtLimitDetail = map[string]string{
 	decide.AtLimitWhySameGroup:     "Every other route in its list is in the same group as the route it is on, so none can take over.",
 	decide.AtLimitWhyNoneReady:     "No other route passed its last check; it moves when one does.",
 	decide.AtLimitWhyTooFewReady:   "Fewer routes passed their check than the list's redundancy setting needs.",
-	decide.AtLimitWhyNewThreadCap:  "The only ready routes start a new thread, and this loop has used its new-thread cap (limits.max_new_threads), so it holds for you.",
-	decide.AtLimitWhyNewThreadOpen: "A new thread this loop asked for has not been confirmed, so it holds for you before any other move.",
+	decide.AtLimitWhyNewThreadCap:  "The only ready routes start a new BB thread, and this loop has used its new-thread cap (limits.max_new_threads), so it holds for you.",
+	decide.AtLimitWhyNewThreadOpen: "A new BB thread this loop asked for has not been confirmed, so it holds for you before any other move.",
 }
 
 const (
 	studioAtLimitResetNote  = "If the provider reports no reset time, it holds for you after one re-prompt."
 	studioAtLimitRouterNote = "Subscription switching serves this session's login folder, so the router moves it to the next Claude Code subscription with room first; this line applies when none has room."
 	studioAtLimitNextNote   = "At a limit it moves to the first route in list order that passes its check; this is the first one now."
-	studioAtLimitThreadNote = "A new thread is started at most once an hour; sooner than that, it tries the next ready route."
+	studioAtLimitThreadNote = "A new BB thread is started at most once an hour; sooner than that, it tries the next ready route."
 )
 
 func studioAtLimitOf(a *atLimitFacts, sw *studioSwitching, identifiers bool) *studioAtLimit {
@@ -207,7 +207,7 @@ func studioAtLimitOf(a *atLimitFacts, sw *studioSwitching, identifiers bool) *st
 	case decide.AtLimitHolds:
 		out.Text = "holds for you · new-thread cap used"
 		if r.Why == decide.AtLimitWhyNewThreadOpen {
-			out.Text = "holds for you · new thread unconfirmed"
+			out.Text = "holds for you · new BB thread unconfirmed"
 		}
 		detail = []string{studioAtLimitDetail[r.Why]}
 	case decide.AtLimitNext:
@@ -222,7 +222,7 @@ func studioAtLimitOf(a *atLimitFacts, sw *studioSwitching, identifiers bool) *st
 		}
 		parts := []string{head + ": " + firstNonEmptyText(out.Route, "another route")}
 		if r.NewConversation {
-			parts = append(parts, "new thread")
+			parts = append(parts, "new BB thread")
 		}
 		if r.OtherProvider {
 			parts = append(parts, "other provider")

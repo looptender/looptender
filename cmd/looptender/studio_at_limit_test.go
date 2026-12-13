@@ -38,7 +38,7 @@ func TestStudioAtLimitText(t *testing.T) {
 		detail      string
 	}{
 		{"same provider", atLimitFacts{facts: facts("own", "codex", codex)}, nil, true, "next: Codex · gpt-5.3-codex", "codex-b", "within 30m0s, it waits instead"},
-		{"other provider in a new thread", atLimitFacts{facts: facts("standard", "codex", claude)}, nil, false, "next: Claude Code · claude-opus-5-5 · new thread · other provider", "", "at most once an hour"},
+		{"other provider in a new thread", atLimitFacts{facts: facts("standard", "codex", claude)}, nil, false, "next: Claude Code · claude-opus-5-5 · new BB thread · other provider", "", "at most once an hour"},
 		{"no list", atLimitFacts{facts: facts("none", "codex")}, nil, false, "waits for reset · no other route", "", "holds for you after one re-prompt"},
 		{"router serving this session's folder", atLimitFacts{facts: facts("none", "claude-code"), claudeDir: "/example/.claude"}, pointed, false, "waits for reset · no other route", "", "router moves it"},
 		{"router on, another folder", atLimitFacts{facts: facts("none", "claude-code"), claudeDir: "/example/other"}, pointed, false, "waits for reset · no other route", "", "This loop has no other routes."},
