@@ -187,6 +187,76 @@ Looptender lane docs: settled, outcome complete. Details: looptender lanes show 
 A send the agent did not accept is tried again at later wakes, up to
 `loop.errors.max_reprompts` times.
 
+## Records (unreleased)
+
+When a check settles a lane (`settled`, `no_handoff` or `error`), Looptender
+writes one record of what the lane produced. It is unsigned: there is no key
+and no signature yet, and nothing is sent anywhere. The design, and the
+signing that may follow, are in the Traceweave lane-record design.
+
+```sh
+looptender lanes record  -c /private/example/looptender.yaml docs [--publishable] [--json]
+looptender lanes records -c /private/example/looptender.yaml --commit 2222222 [--json]
+```
+
+What a record holds, and where each fact comes from:
+
+| Field | Source |
+| --- | --- |
+| `recordVersion`, `draft` | fixed: `looptender-lane-record-draft-1`, `true` |
+| `repository.urlSha256` | SHA-256 of the lane worktree's `remote.origin.url`, with any user name or password removed |
+| `repository.url` | always `null` in this build (`not_allow_listed`); there is no allow-list yet |
+| `base.commit` | the commit the lane's branch was created from, read from the branch's reflog entry `branch: Created from <--base>` |
+| `head.commit`, `head.branch` | `git rev-parse HEAD` and `git symbolic-ref HEAD` in the lane worktree when the lane settled |
+| `pullRequest` | always `null` in this build (`no_structured_source`) |
+| `loop`, `lane` | the loop's name and the lane's ID |
+| `route.provider` | the lane's provider, recorded at spawn; `route.model` is `null` (`not_recorded_at_spawn`) |
+| `startedAt`, `settledAt` | the lanes record, RFC 3339 UTC to the second; claimed by Looptender, not proved |
+| `outcome` | `{"state":"settled","outcome":…}`, `{"state":"no_handoff"}` or `{"state":"error","errorClass":…}` |
+| `handoffSha256`, `reportSha256` | SHA-256 of the exact bytes of the handoff document and `report.md`; the files are hashed, never read for meaning |
+| `looptender` | this build's version, and its commit when the build is stamped with one and has no local changes |
+| `nullReasons` | for every `null` above, its fixed reason code |
+
+A value Looptender cannot read is `null` and named in `nullReasons`, never
+guessed. Reason codes: `worktree_missing`, `git_failed`, `detached_head`,
+`no_branch_reflog`, `base_not_in_reflog`, `no_origin_remote`,
+`no_handoff_file`, `no_report_file`, `not_regular_file`, `too_large`,
+`unreadable`, `not_recorded`, `not_recorded_at_spawn`,
+`no_structured_source`, `not_allow_listed`, `build_not_stamped`,
+`build_has_local_changes`. Digests are 64 lowercase hex digits.
+
+Two forms are written, each once:
+
+- **Publishable** (`native-lanes/<id>/record.json`): the fields above and
+  nothing else. No route ID (route IDs can name accounts), no account name,
+  no path, no remote URL, no brief, report or transcript text.
+  `--publishable --json` prints these stored bytes unchanged.
+- **Local** (`native-lanes/<id>/record.local.json`): the same members plus
+  `local`, which holds the route ID, the `--base` ref, the spawned branch,
+  the worktree path and the remote URL (user name and password removed).
+  `--json` prints these bytes. It stays on the device.
+
+Both are [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) canonical JSON,
+written through a temporary file and linked into place so an existing record
+is never replaced, and left read-only. A later check does not write them
+again, so a record says what Looptender saw when the lane settled, even if
+the branch moves afterwards. A signature in a later slice is meant to name
+the publishable file's exact bytes.
+
+A digest of a public repository URL can be matched by anyone who guesses the
+URL; it keeps the URL out of the record, it does not make it secret.
+
+`lanes records --commit` lists the lanes of the loop whose record names that
+head commit (7 to 64 hex digits, matched as a prefix), with the SHA-256 of
+each publishable record. It reads the loop's lane records; there is no index
+across loops.
+
+A record that cannot be written changes nothing else: the lane keeps its
+state and outcome, and the coordinator is woken as usual. `lanes show` then
+says `record: not written (<reason>)`, and `--json` carries
+`record.written: false` with the reason. A lane that settled before this
+build has no record and shows the same line.
+
 ## Not yet
 
 A Codex coordinator that runs inside Codex's own sandbox cannot start a lane
