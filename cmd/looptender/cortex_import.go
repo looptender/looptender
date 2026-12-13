@@ -112,9 +112,10 @@ func cortexImportCommand(e env, args []string) int {
 }
 
 type importLoop struct {
-	cfg    *config.Config
-	memDir string
-	scope  string
+	cfg      *config.Config
+	memDir   string
+	scope    string
+	registry string
 }
 
 func loadImportLoop(cfgPath string) (importLoop, string) {
@@ -158,7 +159,7 @@ func importProjectLoops(l importLoop) map[string]*control.ContextImportRecord {
 	out := map[string]*control.ContextImportRecord{}
 	own, _ := control.LoadContextImport(l.cfg.Loop.StateDir)
 	out[l.cfg.Loop.Name] = own
-	dir, err := registryDirectory("")
+	dir, err := registryDirectory(l.registry)
 	if err != nil {
 		return out
 	}
@@ -250,18 +251,7 @@ func cortexImportRequest(e env, cfgPath string, yes, asJSON bool) int {
 		return exitUsage
 	}
 	now := cortexImportNow().UTC()
-	var facts importProjectFacts
-	if code == "" {
-		facts = importFacts(l, now)
-	}
-	err := contextimport.DecideRequest(contextimport.RequestFacts{
-		Person:       cortexImportPerson(),
-		Conversation: l.cfg.Loop.Adapter != "sessionpipe",
-		MemoryDir:    code == "",
-		Pending:      facts.pending,
-		Recent:       facts.recent,
-	})
-	if err != nil {
+	if err := decideImportRequest(l, code == "", cortexImportPerson(), now); err != nil {
 		e.errf("cortex import refused, nothing requested: %v", err)
 		return exitFailed
 	}
@@ -285,11 +275,26 @@ func cortexImportRequest(e env, cfgPath string, yes, asJSON bool) int {
 	return saveImportRequest(e, l, now, asJSON)
 }
 
-func saveImportRequest(e env, l importLoop, now time.Time, asJSON bool) int {
+var errImportBusy = errors.New("the loop's control record is being changed; try again")
+
+func decideImportRequest(l importLoop, memoryDir, person bool, now time.Time) error {
+	var facts importProjectFacts
+	if memoryDir {
+		facts = importFacts(l, now)
+	}
+	return contextimport.DecideRequest(contextimport.RequestFacts{
+		Person:       person,
+		Conversation: l.cfg.Loop.Adapter != "sessionpipe",
+		MemoryDir:    memoryDir,
+		Pending:      facts.pending,
+		Recent:       facts.recent,
+	})
+}
+
+func recordImportRequest(l importLoop, now time.Time) (string, error) {
 	held, err := lock.AcquireNamed(l.cfg.Loop.StateDir, lock.Control)
 	if err != nil {
-		e.errf("cortex import: the loop's control record is being changed; nothing requested, try again")
-		return exitSkipped
+		return "", errImportBusy
 	}
 	defer held.Release()
 	prev, err := control.LoadContextImport(l.cfg.Loop.StateDir)
@@ -302,6 +307,18 @@ func saveImportRequest(e env, l importLoop, now time.Time, asJSON bool) int {
 	}
 	rec.Requests = append(rec.Requests, now)
 	if err := control.SaveContextImport(l.cfg.Loop.StateDir, rec); err != nil {
+		return "", err
+	}
+	return rec.RunID, nil
+}
+
+func saveImportRequest(e env, l importLoop, now time.Time, asJSON bool) int {
+	runID, err := recordImportRequest(l, now)
+	if errors.Is(err, errImportBusy) {
+		e.errf("cortex import: the loop's control record is being changed; nothing requested, try again")
+		return exitSkipped
+	}
+	if err != nil {
 		e.errf("cortex import: the request could not be saved: %v", err)
 		return exitFailed
 	}
@@ -309,9 +326,9 @@ func saveImportRequest(e env, l importLoop, now time.Time, asJSON bool) int {
 		return encodeImportJSON(e, struct {
 			Outcome string `json:"outcome"`
 			RunID   string `json:"runId"`
-		}{"requested", rec.RunID})
+		}{"requested", runID})
 	}
-	fmt.Fprintf(e.stdout, "Requested: the next full wake of loop %s asks its conversation to write proposals (import %s). Review them with looptender cortex import review.\n", l.cfg.Loop.Name, rec.RunID)
+	fmt.Fprintf(e.stdout, "Requested: the next full wake of loop %s asks its conversation to write proposals (import %s). Review them with looptender cortex import review.\n", l.cfg.Loop.Name, runID)
 	return exitOK
 }
 
@@ -410,7 +427,7 @@ func importRejectedBefore(memDir, except string) map[string]bool {
 	return out
 }
 
-func runImportCheck(memDir, runID string) (contextimport.CheckResult, int, error) {
+func computeImportCheck(memDir, runID string) (contextimport.CheckResult, int, error) {
 	dir := importRunDir(memDir, runID)
 	for _, p := range []string{filepath.Join(memDir, ".proposals"), importStagingRoot(memDir), dir} {
 		if info, err := os.Lstat(p); err != nil || !info.IsDir() {
@@ -422,11 +439,19 @@ func runImportCheck(memDir, runID string) (contextimport.CheckResult, int, error
 		return contextimport.CheckResult{}, 0, err
 	}
 	mem, ids := importMemory(memDir)
-	res := contextimport.Check(contextimport.CheckInput{Proposals: props, Memory: mem, MemoryIDs: ids, Rejected: importRejectedBefore(memDir, runID)})
+	return contextimport.Check(contextimport.CheckInput{Proposals: props, Memory: mem, MemoryIDs: ids, Rejected: importRejectedBefore(memDir, runID)}), len(props), nil
+}
+
+func runImportCheck(memDir, runID string) (contextimport.CheckResult, int, error) {
+	res, n, err := computeImportCheck(memDir, runID)
+	if err != nil {
+		return res, n, err
+	}
+	dir := importRunDir(memDir, runID)
 	if err := writeImportJSON(dir, "check.json", res); err != nil {
 		return res, 0, err
 	}
-	return res, len(props), nil
+	return res, n, nil
 }
 
 func cortexImportCheck(e env, cfgPath, run string, done, compacted, asJSON bool) int {
@@ -577,17 +602,42 @@ func cortexImportReview(e env, cfgPath, run, accept, edit, reject string, accept
 	return applyImportReview(e, l, run, action, target, edit != "", asJSON)
 }
 
-func applyImportReview(e env, l importLoop, run, action, target string, edited, asJSON bool) int {
+var (
+	errImportStagingUnread = errors.New("the staging folder could not be read")
+	errImportReviewUnread  = errors.New("review.json could not be read; nothing written")
+	errImportReviewWrite   = errors.New("review.json could not be written")
+)
+
+type importReviewRefusal struct{ err error }
+
+func (r importReviewRefusal) Error() string { return r.err.Error() }
+func (r importReviewRefusal) Unwrap() error { return r.err }
+
+type importNoteFailure struct {
+	name string
+	err  error
+}
+
+func (f importNoteFailure) Error() string {
+	return f.name + " could not be written into memory: " + f.err.Error()
+}
+
+type importReviewOutcome struct {
+	applied []contextimport.Disposition
+	lines   []string
+	decided int
+	failed  error
+}
+
+func reviewImportRun(l importLoop, run, action, target string, person, edited bool, now time.Time) (importReviewOutcome, error) {
 	dir := importRunDir(l.memDir, run)
 	check, _, err := runImportCheck(l.memDir, run)
 	if err != nil {
-		e.errf("cortex import review: the staging folder could not be read")
-		return exitFailed
+		return importReviewOutcome{}, errImportStagingUnread
 	}
 	rv, err := readImportReview(dir)
 	if err != nil {
-		e.errf("cortex import review: review.json could not be read; nothing written")
-		return exitFailed
+		return importReviewOutcome{}, errImportReviewUnread
 	}
 	existing := map[string]bool{}
 	if entries, err := os.ReadDir(l.memDir); err == nil {
@@ -595,29 +645,44 @@ func applyImportReview(e env, l importLoop, run, action, target string, edited, 
 			existing[de.Name()] = true
 		}
 	}
-	ds, err := contextimport.DecideReview(check, rv, contextimport.ReviewRequest{Person: cortexImportPerson(), Action: action, Name: target, Edited: edited, Existing: existing, Now: cortexImportNow()})
+	ds, err := contextimport.DecideReview(check, rv, contextimport.ReviewRequest{Person: person, Action: action, Name: target, Edited: edited, Existing: existing, Now: now})
 	if err != nil {
-		e.errf("cortex import review refused, nothing written: %v", err)
-		return exitFailed
+		return importReviewOutcome{}, importReviewRefusal{err}
 	}
-	var applied []contextimport.Disposition
-	var lines []string
+	out := importReviewOutcome{decided: len(ds)}
 	for _, d := range ds {
 		if d.State == contextimport.DispositionAccepted {
 			if err := acceptImportProposal(dir, l.memDir, d.Name); err != nil {
-				e.errf("cortex import review: %s could not be written into memory: %v", d.Name, err)
+				out.failed = importNoteFailure{d.Name, err}
 				break
 			}
-			lines = append(lines, importIndexLine(check, d.Name))
+			out.lines = append(out.lines, importIndexLine(check, d.Name))
 		}
-		applied = append(applied, d)
+		out.applied = append(out.applied, d)
 	}
-	if len(applied) > 0 {
-		if err := writeImportJSON(dir, contextimport.ReviewName, contextimport.Apply(rv, applied)); err != nil {
-			e.errf("cortex import review: review.json could not be written")
-			return exitFailed
+	if len(out.applied) > 0 {
+		if err := writeImportJSON(dir, contextimport.ReviewName, contextimport.Apply(rv, out.applied)); err != nil {
+			return out, errImportReviewWrite
 		}
 	}
+	return out, nil
+}
+
+func applyImportReview(e env, l importLoop, run, action, target string, edited, asJSON bool) int {
+	out, err := reviewImportRun(l, run, action, target, cortexImportPerson(), edited, cortexImportNow())
+	var refusal importReviewRefusal
+	switch {
+	case errors.As(err, &refusal):
+		e.errf("cortex import review refused, nothing written: %v", refusal.err)
+		return exitFailed
+	case err != nil:
+		e.errf("cortex import review: %v", err)
+		return exitFailed
+	}
+	if out.failed != nil {
+		e.errf("cortex import review: %v", out.failed)
+	}
+	applied, lines := out.applied, out.lines
 	if asJSON {
 		return encodeImportJSON(e, struct {
 			Applied    []contextimport.Disposition `json:"applied"`
@@ -633,7 +698,7 @@ func applyImportReview(e env, l importLoop, run, action, target string, edited, 
 			fmt.Fprintln(e.stdout, "  "+s)
 		}
 	}
-	if len(applied) < len(ds) {
+	if len(applied) < out.decided {
 		return exitFailed
 	}
 	return exitOK

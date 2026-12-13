@@ -169,14 +169,40 @@ Accepted records are ordinary memory: `cortex recall` finds them, and the
 [index check](cortex-index.md), [duplicate finder](cortex-dedupe.md) and
 lessons loop treat them like any other note.
 
+## In Studio
+
+A project's **Memory** view has an **Imported, to review** section. It lists
+each proposal that waits for a decision, with its kind, date, claim, the
+person's words, what it supersedes and which notes it overlaps, and the
+proposals the check rejected with their reason codes. It also says when an
+import was requested but not written yet, or when the conversation was
+compacted.
+
+In a person's local Studio session with changes on:
+
+- **Accept…** and **Reject…** each go through a review dialog and do what
+  `cortex import review --accept` and `--reject` do. A proposal the check
+  rejected has no Accept.
+- **Accept all remaining…** appears once at least one proposal in the run has
+  been decided, as on the command line.
+- **Import context from <loop>…** asks one of the project's loops for an
+  import, under the same caps. A loop that cannot take a request says why.
+
+Accepting writes the note into the memory directory; the `MEMORY.md` index
+line is shown, not written. Reading the section writes nothing: when the
+check has not been saved yet, Studio runs it in memory. Agents, BB threads,
+supervised sessions, read-only panels and remote devices are refused, as for
+other person-only Studio actions. The API is in
+[the Studio API](studio-api.md#imported-memory).
+
 ## Limits
 
 - Only the conversation the loop wakes. A conversation that was compacted
   keeps only its summary; the manifest says so and the review shows it.
 - The scan is a fixed list of patterns. It catches common formats, not every
   secret or personal detail; the person's review is the last check.
-- Studio's **Imported, to review** list and **Import context** action are a
-  separate change.
+- Studio reviews whole proposals only. Editing a proposal before accepting
+  it is the command line's `cortex import review --edit`.
 - The BB plugin's setup form does not pass `--context-import` yet: it runs
   `init` with the thread's identity, which the person-only check refuses.
 - Whether an agent writes accurate records about its own conversation is not
