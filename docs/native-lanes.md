@@ -31,6 +31,8 @@ Lanes for loop example-coordinator
   Sandbox         workspace-write, network as each route's Codex configuration sets it
   A lane writes   its worktree; its handoff folder; temporary folders (/tmp, $TMPDIR);
                   and any writable folders your own Codex configuration adds
+  Your config     not read by Looptender: its writable roots, MCP servers, trusted projects
+                  and profiles apply to every lane on that account
   Started by      lanes spawn, when the coordinator or you run it
   Caps            2 running, 12 a day
   Never           another provider, sandbox bypass, approval flags; a lane at a limit is held
@@ -72,26 +74,30 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   budget and environment are used as configured. Only its working directory
   becomes the lane's worktree.
 - A Codex lane route needs `sandbox: workspace-write`. Any other value, or
-  none (Codex's own default is read-only), is refused. So are `extra_args`
-  that would change what enable showed, in every spelling (`--flag value`,
-  `--flag=value`, joined short forms):
+  none (Codex's own default is read-only), is refused. The route's
+  `extra_args` are refused, in every spelling (`--flag value`,
+  `--flag=value`, joined short forms), when they carry:
   `--dangerously-bypass-approvals-and-sandbox`, `--dangerously-bypass-hook-trust`,
   `--approve-for-me`, `--trust`, `-s`/`--sandbox`, `--add-dir`, `-C`/`--cd`,
   `--worktree`, `-p`/`--profile`, `--remote`, `--remote-auth-token-env`,
-  `--ignore-rules`, `--ignore-user-config`, `--enable`, `--disable`, and the
-  older `--yolo`, `--full-auto` and `-a`/`--ask-for-approval`; and any
-  `-c`/`--config` setting whose key starts with `sandbox`, `approval`,
-  `approvals`, `auto_review`, `apps`, `profile`, `profiles`, `permissions`,
+  `--ignore-rules`, `--ignore-user-config`, `--enable`, `--disable`,
+  `-o`/`--output-last-message`, `--cyber-access-program`, and the older
+  `--yolo`, `--full-auto` and `-a`/`--ask-for-approval`; or a `-c`/`--config`
+  setting whose key starts with `sandbox`, `approval`, `approvals`,
+  `auto_review`, `apps`, `profile`, `profiles`, `permissions`,
   `default_permissions`, `features`, `hooks`, `notify`,
-  `allow_symlinked_codex_home` or `writable_roots`. The list was checked
-  against `codex exec --help` of Codex 0.173.0 and Codex's configuration
-  reference on 2026-12-13; a later Codex may add options it does not cover.
-  Looptender passes no approval option and never sets network access.
-- What a `workspace-write` lane can write beyond its worktree and handoff
-  folder comes from Codex and the person's own Codex configuration: by
-  default the temporary folders (`/tmp` and `$TMPDIR`), plus any writable
-  roots or profile settings in that configuration. Enable says so; it cannot
-  read that configuration.
+  `allow_symlinked_codex_home`, `writable_roots`, `projects` or
+  `mcp_servers`. This list covers the route's `extra_args` only. It was
+  checked against `codex exec --help` of Codex 0.173.0 and Codex's
+  configuration reference on 2026-12-13; a later Codex may add options it
+  does not cover. Looptender passes no approval option and never sets network
+  access.
+- The person's own Codex configuration (`config.toml` and profile files in
+  the route's `CODEX_HOME`) is the person's responsibility: Looptender does
+  not read it. Its writable roots, network setting, MCP servers (which run
+  outside the sandbox), trusted projects and profiles apply to every lane on
+  that account. By default a `workspace-write` lane can also write the
+  temporary folders (`/tmp` and `$TMPDIR`). Enable says so.
 - A Codex lane's first turn adds exactly one writable folder, its handoff
   folder, with `--add-dir`. A resumed session keeps the folders it started
   with.
