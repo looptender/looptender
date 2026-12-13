@@ -1,10 +1,31 @@
 # Answering a waiting loop from Studio (design)
 
-Status: proposed, not implemented. Nothing here changes code, configuration
-or a running loop. The owner lifted the hold on answering a waiting loop from
+Status: decided 2026-12-13, planned; not implemented. Nothing here changes
+code, configuration or a running loop. The owner lifted the hold on answering a waiting loop from
 Studio on 2026-12-13 ("lift it"). Answering from a phone or a board stays
 held, and so does answering through Sessionpipe unless the owner says
 otherwise (question 7).
+
+## Decided 2026-12-13
+
+The owner accepted every recommended answer in the
+[questions](#questions-for-the-owner) ("as you recommend"):
+
+1. **Name:** `looptender reply`, and "Reply" in Studio.
+2. **Together or instead:** the reply goes together with the standing wake
+   prompt.
+3. **Reply and resume:** combined, one review and one confirm when the loop
+   waits on its own question; replying alone never resumes.
+4. **Presence:** no Touch ID for a reply; resume's guards are unchanged.
+5. **Moved loops:** a reply not yet delivered is held, not sent, and Studio
+   offers to send it to the new conversation.
+6. **AGENTS.md:** add the sentence in [section 7](#7-agentsmd). It is
+   approved in principle; the exact wording is shown to the owner again in
+   the pull request that edits AGENTS.md, and it is not edited here.
+7. **Sessionpipe:** delivery through `sessionpipe ask` stays off.
+8. **Start:** build slice 1, the command and delivery, with an independent
+   review before merge. The live trial and any install remain the owner's
+   own steps.
 
 ## The problem
 
