@@ -136,13 +136,15 @@ func TestSigningRefusesAnUnstampedBuild(t *testing.T) {
 func TestTheKeyIsNeverPrintedOrEncoded(t *testing.T) {
 	k := exampleKey(t)
 	holder := struct{ K *Key }{k}
-	for _, s := range []string{fmt.Sprint(k), fmt.Sprintf("%v %+v %#v %s", k, holder, holder, k)} {
-		if strings.Contains(s, exampleSeedHex) || strings.Contains(s, exampleSeedHex[:16]) {
+	for _, s := range []string{fmt.Sprint(k), fmt.Sprintf("%v %+v %#v %s %#v %+v %d %x %q", k, holder, holder, k, k, *k, *k, *k, *k), fmt.Sprintf("%#v %v", []Key{*k}, map[string]Key{"k": *k})} {
+		if strings.Contains(s, exampleSeedHex) || strings.Contains(s, exampleSeedHex[:16]) || strings.Contains(s, "0x9d, 0x61") || strings.Contains(s, "priv") {
 			t.Fatalf("formatted key shows the seed: %s", s)
 		}
 	}
-	if b, err := json.Marshal(holder); err == nil {
-		t.Fatalf("a key was encoded: %s", b)
+	for _, v := range []any{holder, *k, []Key{*k}} {
+		if b, err := json.Marshal(v); err == nil {
+			t.Fatalf("a key was encoded: %s", b)
+		}
 	}
 }
 
@@ -272,5 +274,27 @@ func TestKeychainStoreKeepsNoSecretOnDisk(t *testing.T) {
 	}
 	if _, err := failing.ReadPublic(); !errors.Is(err, ErrNoKey) {
 		t.Fatal("a public key was written for a key the Keychain refused")
+	}
+}
+
+func TestCheckRefusesAStatementNamingOtherBytes(t *testing.T) {
+	k := exampleKey(t)
+	nonce := bytes.Repeat([]byte{0x5a}, 32)
+	st := statement{
+		Type:          StatementType,
+		Subject:       []subject{{Name: SubjectName, Digest: map[string]string{"sha256": sum([]byte("other bytes"))}}},
+		PredicateType: PredicateType,
+		Predicate: predicate{RegistrationVersion: RegistrationVersion, ContentKind: ContentKind, Nonce: hex.EncodeToString(nonce),
+			Possession:     []possession{{SubjectIndex: 0, Scheme: PossessionScheme, Sha256: possessionDigest(nonce, []byte(exampleRecord))}},
+			Implementation: implementation{Name: ImplementationName, Version: "x", Commit: exampleCommit}, SpecCommit: SpecCommit},
+	}
+	payload, _ := json.Marshal(st)
+	pub := k.Public()
+	b, _ := json.Marshal(Bundle{BundleVersion: BundleVersion,
+		Envelope:             Envelope{PayloadType: PayloadType, Payload: base64.StdEncoding.EncodeToString(payload), Signatures: []Signature{{KeyID: keyID(pub), Sig: base64.StdEncoding.EncodeToString(ed25519.Sign(k.priv, PAE(PayloadType, payload)))}}},
+		VerificationMaterial: Material{PublicKeys: []PublicKeyEntry{{KeyID: keyID(pub), Alg: "ed25519", PublicKeyHex: hex.EncodeToString(pub)}}},
+		TimeEvidence:         []json.RawMessage{}})
+	if _, err := Check(b, []byte(exampleRecord)); !errors.Is(err, ErrSubjectDiffers) {
+		t.Fatalf("a statement naming other bytes: %v", err)
 	}
 }

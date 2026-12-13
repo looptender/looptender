@@ -67,7 +67,10 @@ func recordFiles(t *testing.T, dir, id string) []string {
 
 func TestSigningOffLeavesRecordsExactlyAsBefore(t *testing.T) {
 	dir, _ := signedFixture(t)
-	calls := withKeyLoader(t, func(context.Context) (*recordsign.Key, error) { t.Fatal("a key was read with signing off"); return nil, nil })
+	calls := withKeyLoader(t, func(context.Context) (*recordsign.Key, error) {
+		t.Fatal("a key was read with signing off")
+		return nil, nil
+	})
 	settleOnce(t, context.Background(), dir, true)
 	if got := recordFiles(t, dir, "docs"); !reflect.DeepEqual(got, []string{RecordName, LocalRecordName, spawnFactsName}) {
 		t.Fatalf("files %v", got)
@@ -313,5 +316,23 @@ func TestTraceweaveCheckerAcceptsASettledLaneRecord(t *testing.T) {
 	t.Logf("exit %d\n%s", cmd.ProcessState.ExitCode(), out)
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestARecordThatWasAlreadyThereIsNotSigned(t *testing.T) {
+	dir, _ := signedFixture(t)
+	SetSigning(dir, true, exampleObserved)
+	withKeyStore(t)
+	prev := createRecordFile
+	t.Cleanup(func() { createRecordFile = prev })
+	createRecordFile = func(d, name string, b []byte, perm os.FileMode) error {
+		if name == RecordName {
+			return ErrRecordExists
+		}
+		return prev(d, name, b, perm)
+	}
+	settleOnce(t, context.Background(), dir, true)
+	if _, err := ReadBundle(dir, "docs"); err == nil {
+		t.Fatal("signed bytes this check did not write")
 	}
 }

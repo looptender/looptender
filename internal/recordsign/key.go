@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -54,11 +55,16 @@ func (k *Key) Public() ed25519.PublicKey {
 	return k.priv.Public().(ed25519.PublicKey)
 }
 
-func (k *Key) String() string { return "recordsign.Key(" + Fingerprint(k.Public()) + ")" }
+func (k Key) String() string {
+	if len(k.priv) != ed25519.PrivateKeySize {
+		return "recordsign.Key(none)"
+	}
+	return "recordsign.Key(" + Fingerprint(k.priv.Public().(ed25519.PublicKey)) + ")"
+}
 
-func (k *Key) GoString() string { return k.String() }
+func (k Key) Format(f fmt.State, _ rune) { io.WriteString(f, k.String()) }
 
-func (k *Key) MarshalJSON() ([]byte, error) {
+func (k Key) MarshalJSON() ([]byte, error) {
 	return nil, errors.New("recordsign: a key is never encoded")
 }
 
