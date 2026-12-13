@@ -19,6 +19,9 @@ var LaneStartAdmitted = func() bool {
 }
 
 func (t *tick) startRequestedLanes(ctx context.Context) {
+	if _, exists, err := nativelane.Load(t.loop.StateDir); err != nil || !exists {
+		return
+	}
 	spent := func(route string) time.Time {
 		u, err := state.LoadUsageLimit(t.loop.StateDir)
 		if err != nil {

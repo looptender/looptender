@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/supervise"
@@ -348,5 +349,53 @@ func TestAStopWrittenDuringTheCheckWins(t *testing.T) {
 	}
 	if x.laneStarted("docs") {
 		t.Fatal("a stop written during the check did not win")
+	}
+}
+
+func TestAFailedWakeSendStartsNoRequestedLane(t *testing.T) {
+	x := newCodexRequestFixture(t)
+	x.request("warmup")
+	x.cli("tick", "-c", x.cfg)
+	waitUntil(t, "the first lane's turn to end", func() bool {
+		st, err := runner.Dir(nativelane.TurnDir(x.stateDir, "warmup")).Status()
+		return err == nil && st.Phase == runner.Finished
+	})
+	x.request("docs")
+	held, err := lock.AcquireNamed(filepath.Join(x.stateDir, "targets", "primary"), "turn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Release()
+	code, out, errs := x.cli("tick", "-c", x.cfg)
+	if !strings.Contains(out, `"action":"wake"`) || !strings.Contains(errs+out, "turn lock is not available") {
+		t.Fatalf("the check did not try and fail to wake the coordinator: %d %s %s", code, out, errs)
+	}
+	if x.laneStarted("docs") {
+		t.Fatal("a check whose wake send failed started a requested lane")
+	}
+	if nativelane.PendingCount(x.stateDir) != 1 {
+		t.Fatal("the request did not wait")
+	}
+}
+
+func TestALoopWithoutLanesGetsNoRequestFolder(t *testing.T) {
+	f := newFixture(t)
+	fake := filepath.Join(f.dir, "fake")
+	os.Mkdir(fake, 0o700)
+	codex := filepath.Join(f.dir, "bin", "codex-lanes")
+	testexec.Script(t, codex, fmt.Sprintf(fakeLaneCodex, fake))
+	repo := filepath.Join(f.dir, "repo")
+	gitInit(t, repo)
+	cfg := filepath.Join(f.dir, "coordinator.yaml")
+	write(t, cfg, fmt.Sprintf("version: 1\nloop:\n  name: example-coordinator\n  state_dir: coordinator-state\n  prompt: Continue the fictional coordination task.\n  adapter: codex\n  codex: {workdir: %s, cli: %s, model: example-model, sandbox: workspace-write}\n", repo, codex), 0o600)
+	var out, errb bytes.Buffer
+	if code := run(context.Background(), []string{"enable", "-c", cfg}, &out, &errb); code != exitOK {
+		t.Fatalf("enable loop: %d %s", code, errb.String())
+	}
+	if code := run(context.Background(), []string{"tick", "-c", cfg}, &out, &errb); code != exitOK || !strings.Contains(out.String(), `"action":"wake"`) {
+		t.Fatalf("tick: %d %s %s", code, out.String(), errb.String())
+	}
+	if _, err := os.Lstat(nativelane.RequestsDir(filepath.Join(f.dir, "coordinator-state"))); !os.IsNotExist(err) {
+		t.Fatalf("a check of a loop without lanes made a request folder: %v", err)
 	}
 }

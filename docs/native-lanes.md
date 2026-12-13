@@ -152,8 +152,11 @@ loop's BB thread), it starts nothing.
   `lane <id> requested`. A pending request counts toward both caps. Lane IDs
   `requests` and `refused` are reserved.
 - **The request folder.** `lanes enable` creates it (mode 0700) when the lane
-  provider is Codex, and the supervisor creates it again if it is missing,
-  because a sandboxed coordinator cannot. For the coordinator to write there,
+  provider is Codex, and the supervisor creates it again if it is missing for
+  any loop that has a lanes record, because a sandboxed coordinator cannot. A
+  loop that never enabled lanes gets no folder. The supervisor starts any
+  valid request file in the folder, whoever wrote it and whatever the lane
+  provider; any process running as the same user could write one. For the coordinator to write there,
   the supervisor adds that folder, and nothing else, to the loop's Codex
   sessions with `--add-dir`. Enable shows the folder. Codex keeps a
   session's folders from its first turn, so this takes effect from the
@@ -187,8 +190,8 @@ loop's BB thread), it starts nothing.
   are kept for seven days, at most 50, and count toward `--max-per-day` for
   24 hours. Request files are read without following links and without
   blocking on special files.
-- Requested lanes count as child work, so the coordinator is not woken while
-  they wait or run.
+- Requested lanes count as child work, so the coordinator is not woken for
+  idleness while they wait or run; it is still woken when a lane finishes.
 - A person at a terminal starts the lane at once. A loop whose lanes run on
   Claude Code takes the direct path, whatever its coordinator's provider.
 
