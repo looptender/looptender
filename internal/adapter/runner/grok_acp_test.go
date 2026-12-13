@@ -19,6 +19,7 @@ import (
 const (
 	grokSession    = "01a26235-0000-7000-8000-fictional0001"
 	grokInit       = `{"jsonrpc":"2.0","id":"keepgoing-init","result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"list":{},"resume":{},"close":{}}},"authMethods":[{"id":"grok.com","name":"Example sign-in"}],"_meta":{"agentVersion":"0.0.0-fictional"}}}`
+	grokInitQuota  = `{"jsonrpc":"2.0","id":"keepgoing-init","result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"quota":{},"sessionCapabilities":{"list":{},"resume":{},"close":{}}},"authMethods":[{"id":"grok.com","name":"Example sign-in"}],"_meta":{"agentVersion":"0.0.0-fictional"}}}`
 	grokInitNoAuth = `{"jsonrpc":"2.0","id":"keepgoing-init","result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"resume":{}}},"authMethods":[]}}`
 	grokAuthNeeded = `{"jsonrpc":"2.0","id":"keepgoing-open","error":{"code":-32000,"message":"Authentication required","data":"no auth method id provided"}}`
 	grokAuthOK     = `{"jsonrpc":"2.0","id":"keepgoing-auth","result":{"_meta":{"auth_mode":"External","email":null}}}`
@@ -74,7 +75,9 @@ func TestGrokACPGateReadsOnlyA429AsALimit(t *testing.T) {
 		failed   bool
 	}{
 		{"end_turn", []string{grokInit, grokSetup, opened, grokPromptOK}, false, true, false},
-		{"429 as -32003", []string{grokInit, grokSetup, opened, grokRetry, grokLimited}, true, false, false},
+		{"429 as -32003 with quota advertised", []string{grokInitQuota, grokSetup, opened, grokRetry, grokLimited}, true, false, false},
+		{"429 as -32003 without quota advertised", []string{grokInit, grokSetup, opened, grokRetry, grokLimited}, false, false, true},
+		{"a restriction as -32003 without quota advertised", []string{grokInit, opened, `{"jsonrpc":"2.0","id":"keepgoing-prompt","error":{"code":-32003,"message":"Account suspended for policy violation"}}`}, false, false, true},
 		{"403", []string{grokInit, opened, grokHTTPError(403)}, false, false, true},
 		{"500", []string{grokInit, opened, grokHTTPError(500)}, false, false, true},
 		{"503", []string{grokInit, opened, grokHTTPError(503)}, false, false, true},
@@ -178,7 +181,7 @@ func TestGrokACPGateBoundsSetupNotifications(t *testing.T) {
 	if _, err, _ := grokExchange(t, "", GrokACPSettings{Authenticate: true}, append(frames, grokOpened(grokSession, "grok-example"), grokPromptOK)...); err == nil {
 		t.Fatal("setup notifications are bounded")
 	}
-	frames = []string{grokInit, grokOpened(grokSession, "grok-example")}
+	frames = []string{grokInitQuota, grokOpened(grokSession, "grok-example")}
 	for i := 0; i <= grokACPSetupFrameLimit; i++ {
 		frames = append(frames, grokRetry)
 	}
@@ -219,7 +222,11 @@ func grokStandIn() {
 		switch req["method"] {
 		case "initialize":
 			send(grokSetup)
-			send(grokInit)
+			if strings.HasPrefix(mode, "limited") && mode != "limited_undeclared" {
+				send(grokInitQuota)
+			} else {
+				send(grokInit)
+			}
 		case "authenticate":
 			if f := os.Getenv("KEEPGOING_GROK_AUTH_LOG"); f != "" {
 				_ = os.WriteFile(f, []byte("authenticate"), 0o600)
@@ -246,7 +253,7 @@ func grokStandIn() {
 		case "session/prompt":
 			send(grokRetry)
 			switch mode {
-			case "limited":
+			case "limited", "limited_undeclared":
 				send(grokLimited)
 			case "limited_reset":
 				send(`{"jsonrpc":"2.0","id":"keepgoing-prompt","error":{"code":-32003,"message":"Rate limited","data":{"poolId":"example-pool","meterId":"example-meter","resetsAt":"` + time.Now().Add(3*time.Hour).UTC().Format(time.RFC3339) + `"}}}`)
@@ -313,6 +320,7 @@ func TestGrokRunnerClassifiesOnlyARateLimit(t *testing.T) {
 	}{
 		{"ok", true, decide.Idle, decide.ErrNone, false},
 		{"limited", true, decide.Error, decide.ErrRateLimit, true},
+		{"limited_undeclared", true, decide.Error, decide.ErrUnknown, false},
 		{"overloaded", true, decide.Error, decide.ErrUnknown, false},
 		{"refused", true, decide.Error, decide.ErrRefused, false},
 		{"ok", false, decide.Error, decide.ErrAuth, false},

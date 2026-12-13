@@ -158,8 +158,12 @@ func TestGrokACPGateTakesAQuotaSnapshotOnlyWhenAdvertised(t *testing.T) {
 	if err == nil || got.TurnReturned {
 		t.Fatalf("not advertised: a snapshot must still fail the turn: %+v %v", got, err)
 	}
+	got, err, _ = grokExchange(t, "", GrokACPSettings{}, declared, opened, grokLimited)
+	if err != nil || !got.RateLimited {
+		t.Fatalf("advertised: Grok Build's -32003 is a limit: %+v %v", got, err)
+	}
 	got, err, _ = grokExchange(t, "", GrokACPSettings{}, grokInit, opened, grokLimited)
-	if err != nil || !got.RateLimited || got.QuotaExceeded {
-		t.Fatalf("Grok Build's -32003 is read by its own gate, unchanged: %+v %v", got, err)
+	if err == nil || got.RateLimited {
+		t.Fatalf("not advertised: Grok Build's -32003 must stay unknown: %+v %v", got, err)
 	}
 }

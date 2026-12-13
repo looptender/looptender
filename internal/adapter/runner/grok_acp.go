@@ -237,7 +237,7 @@ func (g *GrokACPGate) receivePromptError(fields map[string]json.RawMessage) erro
 		return g.fail()
 	}
 	var code int
-	if json.Unmarshal(body["code"], &code) != nil || code != grokACPRateLimitedCode {
+	if json.Unmarshal(body["code"], &code) != nil || code != grokACPRateLimitedCode || !g.inner.quota {
 		return g.fail()
 	}
 	g.out.RateLimited = true
