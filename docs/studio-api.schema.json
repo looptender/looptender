@@ -5243,6 +5243,205 @@
           "type": "string"
         }
       }
+    },
+    "memoryImportRun": {
+      "type": "object",
+      "required": [
+        "runId",
+        "state",
+        "proposals",
+        "ok",
+        "rejected",
+        "remaining"
+      ],
+      "properties": {
+        "runId": {
+          "type": "string",
+          "pattern": "^[0-9]{8}T[0-9]{6}Z$"
+        },
+        "state": {
+          "enum": [
+            "requested",
+            "writing",
+            "not_sent",
+            "not_written",
+            "to_review",
+            "reviewed"
+          ]
+        },
+        "compacted": {
+          "type": "boolean",
+          "description": "The agent said its context was compacted; older context may be missing."
+        },
+        "proposals": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ok": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rejected": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "remaining": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "memoryImportItem": {
+      "type": "object",
+      "required": [
+        "run",
+        "name",
+        "state"
+      ],
+      "properties": {
+        "run": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "description": "The proposal's file name in the run's staging folder."
+        },
+        "state": {
+          "enum": [
+            "to_review",
+            "accepted",
+            "rejected",
+            "check_rejected"
+          ]
+        },
+        "kind": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string"
+        },
+        "claim": {
+          "type": "string"
+        },
+        "words": {
+          "type": "string",
+          "description": "The person's own words, for a decision or a correction."
+        },
+        "supersedes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "conflictsWith": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "overlaps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Memory files whose words overlap the claim."
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The import check's rule names; never the matched text."
+        }
+      }
+    },
+    "memoryImportLoop": {
+      "type": "object",
+      "required": [
+        "name",
+        "canRequest"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "canRequest": {
+          "type": "boolean"
+        },
+        "refusal": {
+          "type": "string"
+        }
+      }
+    },
+    "memoryImports": {
+      "type": "object",
+      "description": "GET memory/imports: context imports for a project and the proposals waiting for a person's review. Read-only; the actions are memory-imports/prepare and confirm.",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "runs",
+        "items",
+        "loops"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "project": {
+          "type": "string"
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/memoryImportRun"
+          }
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/memoryImportItem"
+          }
+        },
+        "loops": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/memoryImportLoop"
+          }
+        }
+      }
+    },
+    "memoryImportActionRequest": {
+      "type": "object",
+      "description": "POST memory-imports/prepare and confirm: a person accepts or rejects a proposal, accepts every remaining one, or asks a loop's next full wake for an import.",
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "accept",
+            "reject",
+            "accept-remaining",
+            "request"
+          ]
+        },
+        "project": {
+          "type": "string"
+        },
+        "run": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "loop": {
+          "type": "string"
+        }
+      }
     }
   }
 }
