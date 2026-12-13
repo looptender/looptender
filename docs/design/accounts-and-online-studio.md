@@ -193,19 +193,46 @@ withdrawing never prompts.
 1. In local Studio (a person's session), Settings, **Online Studio: Connect**;
    or `looptender cloud connect` in a terminal. Refused from an agent, a BB
    thread or a supervised session (the existing markers, a cooperative check).
-2. The core starts an OAuth device flow with the hosted service and shows a
-   code and a link. The person opens the link, signs in with GitHub, checks the
-   code and names the device.
-3. Back on the machine, the core shows what will be sent (the exact payload,
-   [section 3](#3-what-leaves-the-machine)) and asks for the presence check.
-   Only after it passes does the core store the device token and turn sending
-   on.
-4. The service records the device under the account with its name, the time
-   and whether the confirmation was guarded. Where the platform has no
-   presence helper (Linux and Windows today), connecting is refused in the
-   prototype, as grants are; the unguarded-enrollment rule in
-   [devices](../devices.md#enrollment-and-revocation) is the candidate for
+2. The person names the GitHub account they will approve with. The core
+   starts an OAuth device flow with the hosted service and shows a code, a
+   match code and a link. The person opens the link, signs in with GitHub and
+   enters the code; a separate review page shows the match code, the device's
+   name, platform and age, and whether it asked from the same network, and
+   approves only on a second confirmation.
+3. Back on the machine, the core checks that the approving account is the one
+   the person named, and otherwise disconnects. It then shows what will be
+   sent (the exact payload, [section 3](#3-what-leaves-the-machine)) and the
+   account, and asks for the presence check. Only after it passes does the
+   core store the device token and turn sending on.
+4. The service records the device under the account with its name and the
+   time. Recording whether the confirmation was guarded is not built. Where
+   the platform has no presence helper (Linux and Windows today), connecting
+   is refused in the prototype, as grants are; the unguarded-enrollment rule
+   in [devices](../devices.md#enrollment-and-revocation) is the candidate for
    later.
+
+What each check is:
+
+- **Real:** the presence check (Touch ID or the password) on connect, on
+  turning sending on and on sending more; approval in a browser signed in to
+  the allow-listed GitHub account; the match code and the approving account,
+  checked before anything is stored; the service's field list, which bounds
+  what it stores whatever a device sends.
+- **Cooperative:** refusing connect, turning sending on, sending more and
+  pushing when `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or
+  `KEEPGOING_SUPERVISED_LOOP` is set. An agent can unset them.
+- **Not a guard against a process running as the person.** Such a process
+  can read the device's secrets (on macOS a keychain item the same user can
+  normally read again without a prompt) and sign pushes itself. The device's
+  settings file is sealed with a key derived from those secrets, and no
+  command seals a file whose seal does not verify, apart from connecting and
+  turning sending on after the presence check; a file changed any other way
+  counts as off with the least masking. That catches an edit made without
+  computing a new seal, not a process that computes it. What still bounds
+  such a process: the service stores only listed fields, a device token
+  cannot delete the account or another device, and a new device needs the
+  browser approval. A keychain item that needs presence to read is the real
+  fix and is not built.
 
 The device token is scoped to one device: it can write that device's state
 and read nothing. It cannot read other devices, change the account or send
@@ -287,9 +314,18 @@ repository, and changes only by a reviewed change to that schema.
   in any Team view.
 
 The hosted platform sees the connecting IP address of every request, as any
-web service does; the application does not store it, and the platform's own
-request logs are covered in the privacy policy with their retention
-([section 7](#7-operating-it)).
+web service does. The application never stores the address itself. It stores
+a keyed hash (a 128-bit HMAC under a secret of the service's own, not shared
+with any other credential) of the address's network: the IPv4 address, or the
+IPv6 `/64`. The hash is kept on each device code, to tell the approval page
+whether the browser is on the same network, and in the names of per-network
+rate-limit buckets. Device codes are deleted by the first daily retention run
+after their 10 minutes end and buckets by the first daily run once their
+window began more than a day earlier, so the hash is kept for at most about
+two days. Whoever holds the secret can recover an IPv4 address from its hash
+by trying every address. The country code the platform supplies is kept on
+device codes for as long. The platform's own request logs are covered in the
+privacy policy with their retention ([section 7](#7-operating-it)).
 
 ### Masking
 
