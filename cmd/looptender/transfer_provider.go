@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"flag"
+	"strings"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
@@ -33,8 +34,15 @@ func (o *transferProviderFlags) validate(fs *flag.FlagSet, recover bool) error {
 	if recover {
 		return errors.New("recover uses the recorded provider plan; destination flags are not accepted")
 	}
-	if !o.allow || !present["provider"] || !present["quota-group"] || !present["model"] || !present["reasoning"] {
-		return errors.New("provider change requires --allow-provider-change, --provider, --quota-group, --model and --reasoning (empty model/reasoning clears)")
+	var missing []string
+	for _, name := range []string{"allow-provider-change", "provider", "quota-group", "model", "reasoning"} {
+		if name == "allow-provider-change" && o.allow || present[name] {
+			continue
+		}
+		missing = append(missing, "--"+name)
+	}
+	if len(missing) > 0 {
+		return errors.New("provider change requires --allow-provider-change, --provider, --quota-group, --model and --reasoning (empty model/reasoning clears); missing " + strings.Join(missing, ", ") + ". Move to… in Looptender Studio starts the new thread and fills these from your choices")
 	}
 	r := o.route
 	if !transferLabel.MatchString(r.Provider) || !transferLabel.MatchString(r.Group) || (r.Model != "" && !transferLabel.MatchString(r.Model)) || (r.Reasoning != "" && !transferLabel.MatchString(r.Reasoning)) {
