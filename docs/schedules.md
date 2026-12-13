@@ -112,7 +112,10 @@ looptender cortex audit turns --since 24h --slug example-project --max-cost-usd 
   its next pass. A slot that came due meanwhile follows the missed-run policy
   when it gets there: with `coalesce` the latest due slot still runs, late;
   with `skip` a slot more than 10 minutes late is recorded `missed`. Agent
-  schedules run under any executor, as before.
+  schedules run under any executor, as before. A `schedule daemon` started in
+  such a session still holds the executor lock while it runs, so a person's
+  executor finds it busy: the command schedule is delayed until that daemon
+  stops, but the daemon cannot run it.
 - **Once a day, one per project.** The trigger is `--every 24h` or a cron
   with one minute and one hour (`30 21 * * *`). A project has at most one
   sweep schedule. The owned-schedule limits apply as for any schedule: one run

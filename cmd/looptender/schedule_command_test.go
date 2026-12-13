@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/schedule"
@@ -188,5 +190,37 @@ func TestScheduleTickInAMarkedSessionLeavesCommandJobs(t *testing.T) {
 				t.Fatalf("history %v %+v", err, hist)
 			}
 		})
+	}
+}
+
+func TestScheduleDaemonInAMarkedSessionLeavesCommandJobs(t *testing.T) {
+	for _, marked := range []bool{true, false} {
+		c := newScheduleCLI(t)
+		scheduleFakeProjects(t)
+		scheduleAsPerson(t)
+		kinds := &scheduleKindRunner{}
+		scheduleExecutor = func(string) schedule.Executor { return kinds }
+		oldEvery := scheduleDaemonEvery
+		scheduleDaemonEvery = 10 * time.Millisecond
+		s := c.addSweep(exitOK)
+		c.run(exitOK, "enable", s.ID, "--revision", s.Revision)
+		c.run(exitOK, "run-now", s.ID, "--revision", s.Revision, "--key", "example-1")
+		if marked {
+			t.Setenv(control.SupervisedLoopVar, "example-loop")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		var out, errb bytes.Buffer
+		code := scheduleCommand(env{ctx: ctx, stdout: &out, stderr: &errb}, []string{"daemon"})
+		cancel()
+		scheduleDaemonEvery = oldEvery
+		os.Unsetenv(control.SupervisedLoopVar)
+		switch {
+		case code != exitOK:
+			t.Fatalf("daemon exit %d: %s", code, errb.String())
+		case marked && (kinds.commands != 0 || !strings.Contains(out.String(), s.ID+": a command schedule; this executor runs in a BB thread or supervised session")):
+			t.Fatalf("a marked daemon ran a command job: %d\n%s", kinds.commands, out.String())
+		case !marked && kinds.commands != 1:
+			t.Fatalf("control: a person's daemon ran %d command jobs\n%s", kinds.commands, out.String())
+		}
 	}
 }
