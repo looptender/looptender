@@ -481,7 +481,7 @@ func decideRules(in Input) Decision {
 				if !o.IdleUsageLimit {
 					return d
 				}
-			} else if (in.AssignmentReady <= 0 || !idle || o.ChildrenUnverified) && !replyWaiting(in) {
+			} else if in.AssignmentReady <= 0 || !idle || o.ChildrenUnverified {
 				return none("child work running")
 			}
 		}
@@ -515,9 +515,6 @@ func decideRules(in Input) Decision {
 		if in.NetworkDown {
 			return none(NetworkDownReason)
 		}
-		if replyWaiting(in) {
-			return Decision{Action: Wake, Reason: ReplyWakeReason, ReplyWake: true}
-		}
 		if hostOverloadWake(in) && !(o.ActiveChildren == 0 && idleHold(in)) {
 			return Decision{Action: Wake, Reason: HostOverloadWakeReason, HostOverloadWake: true}
 		}
@@ -533,7 +530,7 @@ func decideRules(in Input) Decision {
 		if o.ActiveChildren == 0 && laneSettledWake(in) {
 			return Decision{Action: Wake, Reason: LaneSettledWakeReason, LaneSettledWake: true}
 		}
-		if idleSpaced(in) {
+		if idleSpaced(in) && !replyWaiting(in) {
 			return Decision{Action: None, Reason: IdleSpacedReason, IdleWait: IdleUnchanged}
 		}
 		if o.ActiveChildren == 0 && idleHold(in) {
@@ -547,6 +544,9 @@ func decideRules(in Input) Decision {
 		}
 		if in.SendsNearCap && in.IdleUnchanged && !childErrorNoticeDue(in) {
 			return Decision{Action: None, Reason: SendReserveReason, SendReserveWithheld: true}
+		}
+		if replyWaiting(in) {
+			return Decision{Action: Wake, Reason: ReplyWakeReason, ReplyWake: true}
 		}
 		return Decision{Action: Wake, Reason: IdleWakeReason, IdleWake: true}
 	case Active:
@@ -812,6 +812,23 @@ func usageWarningWake(in Input) bool {
 }
 
 const ReplyWakeReason = "a person's reply is waiting"
+
+func CarriesReplies(d Decision, o Observation) bool {
+	switch d.Action {
+	case Wake:
+		return true
+	case Reprompt:
+		if Declined(o.ErrorClass) {
+			return false
+		}
+		switch d.Reason {
+		case RefusedContinueReason, RefusalWaitReason, DeclineAcknowledgedReason, RestrictedReason:
+			return false
+		}
+		return true
+	}
+	return false
+}
 
 func replyWaiting(in Input) bool {
 	o := in.Obs

@@ -380,16 +380,49 @@ Choices the slice made where this design left room, for review:
   adapter reports whether a failed send reached the session. The reply is
   marked `unknown` before it is handed over, so a check that dies mid-send
   never sends it again.
-- **An errored target** takes waiting replies with its next re-prompt; the
-  decision rule itself wakes only an idle target.
-- **The reply wake** goes before idle spacing, the send-cap reserve, running
-  lanes and a switch-back, and after every hold, the window, a network
-  outage, queued messages and a pending interaction.
+- **Which wakes carry a reply.** Any wake looptender sends anyway (idle,
+  assignment, lane finished, host load) and a re-prompt after an ordinary
+  error. Never a nudge into a running turn, a notice-only wake, or an
+  automatic re-prompt after a refusal, a policy block or an account
+  restriction, including the one re-prompt after a person acknowledges a
+  restriction; there the reply waits for an ordinary wake or a person's own
+  resume. This is the coordinator's conservative reading of AGENTS.md
+  ("a refusal ... the loop holds for a person"), pending the owner. The rule
+  is `decide.CarriesReplies`, a pure function with table tests.
+- **What a waiting reply overrides: idle spacing only.** When the target is
+  idle and the only reason not to wake is that the last idle wake was too
+  recent, the check wakes with the reply. The idle hold, the send-cap
+  reserve, running lanes, a switch-back and a quota switch all still come
+  first; after a switch-back the reply is `not_sent_moved`. This is the
+  coordinator's default pending the owner.
+- **The frame** prefixes every line of the text with `| ` and states its
+  line and byte counts between `----- begin <id> -----` and
+  `----- end <id> -----`, so no line of a reply can close its frame or pass
+  for a frame line, a loop-message block header or a Looptender notice.
+  Invisible format characters (Unicode Cf, Zl and Zp: direction overrides,
+  zero-width characters, a byte-order mark, line and paragraph separators)
+  are refused when the reply is written.
+- **Settling runs on every check**, before any hold, pause, stop, disabled,
+  completed or observed-only early return, so expiry and text removal never
+  wait for the loop to be resumed.
+- **A reply taken for a wake that is then not sent** (the assignment check,
+  the send reservation or the assignment record refused it) returns to
+  waiting, so no wake is spent and nothing is left `unknown` without a send.
 - **`--resume`** is refused for a loop that is not awaiting a person, or is
   paused, stopped or completed, so it never lifts what a plain Studio
-  **Reply and resume…** would not.
+  **Reply and resume…** would not. The refusal is checked again inside the
+  resume's own control-lock update, so a stop or pause set a moment earlier
+  is never undone.
 - **Every mode is person-only**, `--list` and `--withdraw` included, since
   `--list --show` reads the text and a withdraw removes a person's words.
+  The check is cooperative, not proof of a person; what it does not stop is
+  listed in [operations](../operations.md#answering-a-waiting-loop). The
+  command is refused on Windows, where the process tree cannot be read.
+- **Words.** "Reply" here is a person's text to a loop; it is not the
+  loop-message kind `reply` that one loop sends another.
+- **Backups.** Studio's build replacement leaves `replies.json` out of its
+  state backup, so the text never outlives its 24-hour removal there; undo
+  restores only the binary.
 - **Refused up front:** a reply to an archived loop, a loop whose primary is
   observed only, or a completed loop without `--resume`.
 - **Daemon:** the wait between checks ends when `replies.json` changes, the

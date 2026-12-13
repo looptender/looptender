@@ -1926,6 +1926,11 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			}
 		}
 		if cmd == "resume" {
+			if guard, ok := e.ctx.Value(resumeGuardKey{}).(func(control.File) error); ok {
+				if err := guard(*f); err != nil {
+					return err
+				}
+			}
 			if err := control.CheckTransferReady(*f); err != nil {
 				return err
 			}

@@ -114,7 +114,7 @@ func TestReplyReachesHeadlessStandInsOnce(t *testing.T) {
 			if strings.Contains(sends[0], replyWords) || strings.Contains(sends[2], replyWords) {
 				t.Fatalf("reply outside its one turn: %q", sends)
 			}
-			if !strings.HasPrefix(sends[1], "A person replied to this loop from a terminal") || !strings.Contains(sends[1], "-----\n"+replyWords+"\n-----\n\nkeep going") {
+			if !strings.HasPrefix(sends[1], "A person replied to this loop from a terminal") || !strings.Contains(sends[1], "\n| "+replyWords+"\n----- end reply_") || !strings.HasSuffix(sends[1], " -----\n\nkeep going") {
 				t.Fatalf("reply turn: %q", sends[1])
 			}
 			if got := replyStatusOf(t, s.w.dir, r.ID); got.Status != reply.Sent || got.Text != "" {

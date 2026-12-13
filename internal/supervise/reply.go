@@ -5,6 +5,7 @@ import (
 
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/reply"
 )
 
@@ -47,7 +48,7 @@ func (t *tick) replyUnreadable(err error) {
 
 func (t *tick) settleReplies(target string, ended bool) int {
 	facts := reply.Facts{Binding: t.replyBinding(target), Ended: ended, Now: t.now}
-	if t.opts.DryRun || t.observedOnly() {
+	if t.opts.DryRun {
 		f, err := reply.Load(t.loop.StateDir)
 		if err != nil {
 			t.replyUnreadable(err)
@@ -74,18 +75,12 @@ func (t *tick) settleReplies(target string, ended bool) int {
 	return len(reply.Due(f, facts.Binding, t.now))
 }
 
-func (t *tick) settleEndedReplies(target string) {
-	if t.opts.DryRun {
-		return
+func (t *tick) loopEnded(gate decide.Control) bool {
+	if gate.Completed {
+		return true
 	}
-	ended := t.ctl.Completed
-	if !ended {
-		a, err := control.LoadArchive(t.loop.StateDir)
-		ended = err == nil && a != nil
-	}
-	if ended {
-		t.settleReplies(target, true)
-	}
+	a, err := control.LoadArchive(t.loop.StateDir)
+	return err == nil && a != nil
 }
 
 func (t *tick) takeReplies(target string) []reply.Reply {
@@ -142,9 +137,30 @@ func (t *tick) repliesSent(taken []reply.Reply, err error) {
 	}
 }
 
-func (t *tick) repliesDue(target string) bool {
-	f, err := reply.Load(t.loop.StateDir)
-	return err == nil && len(reply.Due(f, t.replyBinding(target), t.now)) > 0
+func (t *tick) untakeReplies() {
+	if len(t.carried) == 0 {
+		return
+	}
+	ids := reply.IDs(t.carried)
+	t.carried = nil
+	if _, err := reply.Update(t.loop.StateDir, func(f *reply.File) (bool, error) {
+		*f = reply.Unmark(*f, ids)
+		return true, nil
+	}); err != nil {
+		t.warn("a person's reply was not sent in this check but could not be returned to waiting, so it stays marked as possibly not arrived: %v", err)
+		return
+	}
+	returned := map[string]bool{}
+	for _, id := range ids {
+		returned[id] = true
+	}
+	kept := t.res.Replies[:0]
+	for _, n := range t.res.Replies {
+		if !returned[n.ID] {
+			kept = append(kept, n)
+		}
+	}
+	t.res.Replies = kept
 }
 
 func replyBytes(taken []reply.Reply) int {

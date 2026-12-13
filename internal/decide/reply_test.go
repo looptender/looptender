@@ -36,13 +36,20 @@ func TestReplyWake(t *testing.T) {
 		{"usage-limit idle wakes as an idle session would", func(i *Input) { i.Obs.IdleUsageLimit = true }, Wake, true},
 		{"observed only never sends", func(i *Input) { i.ObservedOnly = true }, None, false},
 		{"observed with wake only is not sent a reply", func(i *Input) { i.ObservedOnly, i.ObservedWake = true, true }, Wake, false},
-		{"lanes running still gets the reply", func(i *Input) { i.Obs.ActiveChildren = 2 }, Wake, true},
+		{"lanes running keep the reply waiting", func(i *Input) { i.Obs.ActiveChildren = 2 }, None, false},
 		{"lanes unverified waits", func(i *Input) { i.Obs.ActiveChildren, i.Obs.ChildrenUnverified = 1, true }, None, false},
-		{"before a switch back", func(i *Input) { i.SwitchBackReady = true }, Wake, true},
+		{"a switch back goes first", func(i *Input) { i.SwitchBackReady = true }, SwitchBack, false},
 		{"idle spacing does not hold a reply", func(i *Input) {
-			i.IdleSpacing = IdleSpacing{Max: time.Hour, Unchanged: 3, SinceIdleWake: time.Minute, HoldAfter: 3, Verified: true}
+			i.IdleSpacing = IdleSpacing{First: time.Minute, Max: time.Hour, Unchanged: 3, SinceIdleWake: time.Minute, HoldAfter: 10, Verified: true}
 		}, Wake, true},
-		{"near the send cap a reply still goes", func(i *Input) { i.SendsNearCap, i.IdleUnchanged = true, true }, Wake, true},
+		{"without a reply idle spacing holds", func(i *Input) {
+			i.RepliesPending = 0
+			i.IdleSpacing = IdleSpacing{First: time.Minute, Max: time.Hour, Unchanged: 3, SinceIdleWake: time.Minute, HoldAfter: 10, Verified: true}
+		}, None, false},
+		{"the idle hold still holds", func(i *Input) {
+			i.IdleSpacing = IdleSpacing{First: time.Minute, Max: time.Hour, Unchanged: 3, SinceIdleWake: time.Minute, HoldAfter: 3, Verified: true}
+		}, AwaitUser, false},
+		{"the near-cap reserve still withholds", func(i *Input) { i.SendsNearCap, i.IdleUnchanged = true, true }, None, false},
 		{"errored target takes it with the re-prompt", func(i *Input) { i.Obs.State = Error }, Reprompt, false},
 	} {
 		in := base()
@@ -54,6 +61,54 @@ func TestReplyWake(t *testing.T) {
 		}
 		if tc.reply && d.Reason != ReplyWakeReason {
 			t.Errorf("%s: reason %q", tc.name, d.Reason)
+		}
+	}
+}
+
+func TestCarriesReplies(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		d    Decision
+		o    Observation
+		want bool
+	}{
+		{"reply wake", Decision{Action: Wake, Reason: ReplyWakeReason, ReplyWake: true}, Observation{State: Idle}, true},
+		{"ordinary idle wake", Decision{Action: Wake, Reason: IdleWakeReason, IdleWake: true}, Observation{State: Idle}, true},
+		{"lane settled wake", Decision{Action: Wake, Reason: LaneSettledWakeReason, LaneSettledWake: true}, Observation{State: Idle}, true},
+		{"re-prompt after an ordinary error", Decision{Action: Reprompt, Reason: "transient error"}, Observation{State: Error, ErrorClass: ErrUnknown}, true},
+		{"re-prompt after a refusal", Decision{Action: Reprompt, Reason: RefusedContinueReason}, Observation{State: Error, ErrorClass: ErrRefused}, false},
+		{"re-prompt after a restriction a person resumed", Decision{Action: Reprompt, Reason: DeclineAcknowledgedReason}, Observation{State: Error, ErrorClass: ErrRestricted}, false},
+		{"refusal reason with no class", Decision{Action: Reprompt, Reason: RefusedContinueReason}, Observation{State: Error}, false},
+		{"refused class with another reason", Decision{Action: Reprompt, Reason: "other"}, Observation{State: Error, ErrorClass: ErrRefused}, false},
+		{"nudge", Decision{Action: Nudge, Reason: "stalled"}, Observation{State: Active}, false},
+		{"none", Decision{Action: None}, Observation{State: Idle}, false},
+		{"handoff", Decision{Action: Handoff}, Observation{State: Error}, false},
+		{"switch back", Decision{Action: SwitchBack}, Observation{State: Idle}, false},
+	} {
+		if got := CarriesReplies(tc.d, tc.o); got != tc.want {
+			t.Errorf("%s: %v", tc.name, got)
+		}
+	}
+}
+
+func TestRefusalDecisionsNeverCarryAReply(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mut  func(*Input)
+	}{
+		{"refused, spacing passed", func(i *Input) { i.Obs.State, i.Obs.ErrorClass, i.SinceRefusal = Error, ErrRefused, time.Hour }},
+		{"refused, still spacing", func(i *Input) { i.Obs.State, i.Obs.ErrorClass, i.RefusalStreak = Error, ErrRefused, 2 }},
+		{"restricted", func(i *Input) { i.Obs.State, i.Obs.ErrorClass = Error, ErrRestricted }},
+		{"restricted and resumed by a person", func(i *Input) {
+			i.Obs.State, i.Obs.ErrorClass, i.DeclineAcknowledged = Error, ErrRestricted, true
+		}},
+	} {
+		in := base()
+		in.RepliesPending = 1
+		tc.mut(&in)
+		d := Decide(in)
+		if d.ReplyWake || CarriesReplies(d, in.Obs) {
+			t.Errorf("%s: %+v carries a reply", tc.name, d)
 		}
 	}
 }

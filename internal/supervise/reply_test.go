@@ -80,7 +80,7 @@ func TestReplyGoesOnceWithTheStandingWake(t *testing.T) {
 	if !strings.HasPrefix(msg, "A person replied to this loop from a terminal with `looptender reply` at 2026-11-09 11:58 UTC.\n") {
 		t.Fatalf("frame: %q", msg)
 	}
-	if strings.Index(msg, replyWords) > strings.Index(msg, "Skip the second") || !strings.HasSuffix(msg, "-----\n\nkeep going") {
+	if strings.Index(msg, replyWords) > strings.Index(msg, "Skip the second") || !strings.HasSuffix(msg, "----- end "+second.ID+" -----\n\nkeep going") || !strings.Contains(msg, "\n| "+replyWords+"\n") {
 		t.Fatalf("order or standing prompt: %q", msg)
 	}
 	for _, id := range []string{first.ID, second.ID} {
@@ -234,6 +234,78 @@ func TestReplyExpiresAfterSevenDaysUnsent(t *testing.T) {
 		if strings.Contains(m, replyWords) {
 			t.Fatal("expired reply sent")
 		}
+	}
+}
+
+func TestRepliesSettleWhileTheLoopIsHeld(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		set  func(*control.File)
+	}{
+		{"held for a person", func(f *control.File) { f.AwaitingUser = true }},
+		{"paused", func(f *control.File) { f.Paused = true }},
+		{"stopped", func(f *control.File) { f.Stop = true }},
+		{"disabled", func(f *control.File) { f.Enabled = false }},
+	} {
+		w := newWorld(t, true, false)
+		p := w.primary(decide.Observation{State: decide.Idle})
+		p.sendErr = errors.New("bb thread tell: timed out")
+		unknown := queueReply(t, w.dir, replyWords, primaryBinding, t0)
+		Tick(t.Context(), w.cfg, w.opts(t0))
+		if got := replyStatusOf(t, w.dir, unknown.ID); got.Status != reply.Unknown || got.Text != replyWords {
+			t.Fatalf("%s: %+v", tc.name, got)
+		}
+		if _, err := control.Update(w.dir, tc.set); err != nil {
+			t.Fatal(err)
+		}
+		waiting := queueReply(t, w.dir, replyWords, primaryBinding, t0.Add(time.Minute))
+		Tick(t.Context(), w.cfg, w.opts(t0.Add(72*time.Hour)))
+		if got := replyStatusOf(t, w.dir, unknown.ID); got.Status != reply.Unknown || got.Text != "" {
+			t.Fatalf("%s: text kept after 72 hours: %+v", tc.name, got)
+		}
+		if got := replyStatusOf(t, w.dir, waiting.ID); got.Status != reply.Pending || got.Text != replyWords {
+			t.Fatalf("%s: %+v", tc.name, got)
+		}
+		Tick(t.Context(), w.cfg, w.opts(t0.Add(30*24*time.Hour)))
+		if got := replyStatusOf(t, w.dir, waiting.ID); got.Status != reply.Expired || got.Text != "" {
+			t.Fatalf("%s: after 30 days: %+v", tc.name, got)
+		}
+		Tick(t.Context(), w.cfg, w.opts(t0.Add(61*24*time.Hour)))
+		if f, err := reply.Load(w.dir); err != nil || len(f.Replies) != 0 {
+			t.Fatalf("%s: old entries kept: %+v %v", tc.name, f, err)
+		}
+		if len(p.sent) != 1 {
+			t.Fatalf("%s: sent %d", tc.name, len(p.sent))
+		}
+		assertNoReplyTextOutsideStore(t, w.dir, w.sessions)
+	}
+}
+
+func TestReplyDoesNotRideARepromptAfterARefusal(t *testing.T) {
+	w := newWorld(t, true, false)
+	p := w.primary(decide.Observation{State: decide.Error, ErrorClass: decide.ErrRefused})
+	r := queueReply(t, w.dir, replyWords, primaryBinding, t0)
+	for i, at := range []time.Time{t0, t0.Add(time.Hour), t0.Add(3 * time.Hour)} {
+		res := runTick(t, w, at)
+		if res.Reason == decide.ReplyWakeReason {
+			t.Fatalf("check %d: %+v", i, res)
+		}
+	}
+	if len(p.sent) == 0 {
+		t.Fatal("no re-prompt was sent, so the case was not exercised")
+	}
+	for _, m := range p.sent {
+		if strings.Contains(m, replyWords) {
+			t.Fatalf("a reply rode a re-prompt after a refusal: %q", m)
+		}
+	}
+	if got := replyStatusOf(t, w.dir, r.ID); got.Status != reply.Pending {
+		t.Fatalf("%+v", got)
+	}
+	p.obs = decide.Observation{State: decide.Idle}
+	runTick(t, w, t0.Add(4*time.Hour))
+	if got := replyStatusOf(t, w.dir, r.ID); got.Status != reply.Sent {
+		t.Fatalf("not sent with the ordinary wake after the refusal cleared: %+v sent %q", got, p.sent)
 	}
 }
 

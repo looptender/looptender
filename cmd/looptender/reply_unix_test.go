@@ -3,13 +3,18 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/reply"
 	"github.com/looptender/looptender/internal/state"
@@ -254,6 +259,84 @@ func TestReplyAndResume(t *testing.T) {
 	told := f.read("thr_primary.told")
 	if strings.Count(told, replyWords) != 1 || strings.Count(told, "Skip the second question.") != 1 || strings.Index(told, replyWords) > strings.Index(told, "Skip the second") {
 		t.Fatalf("told: %q", told)
+	}
+}
+
+func TestResumeGuardIsCheckedUnderTheControlLock(t *testing.T) {
+	f := newFixture(t)
+	dir := archiveFixtureDir(t, f)
+	if code, _, errs := f.run("enable"); code != exitOK {
+		t.Fatal(errs)
+	}
+	asPerson(t)
+	cfg, err := config.Load(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := control.Update(dir, func(c *control.File) { c.AwaitingUser, c.Stop = true, true }); err != nil {
+		t.Fatal(err)
+	}
+	var out, errb bytes.Buffer
+	e := env{ctx: context.WithValue(context.Background(), resumeGuardKey{}, func(c control.File) error {
+		if why := replyRefusal(cfg, replyLoopFacts{ctl: c}, true); why != "" {
+			return errors.New(why)
+		}
+		return nil
+	}), stdout: &out, stderr: &errb}
+	if code := controlCmd(e, cfg, "resume", ""); code == exitOK || !strings.Contains(errb.String(), "does not lift a stop") {
+		t.Fatalf("%d %s", code, errb.String())
+	}
+	if c, _ := control.Load(dir); !c.Stop || !c.AwaitingUser {
+		t.Fatalf("a stop set before the resume was undone: %+v", c.Summary())
+	}
+}
+
+func TestReplyResumeFailureSaysWhatHappenedToTheReply(t *testing.T) {
+	f := newFixture(t)
+	dir := archiveFixtureDir(t, f)
+	cfg, err := config.Load(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	queue := func(status string) string {
+		r, err := reply.New(replyWords, reply.SurfaceTerminal, reply.Binding{Target: state.Primary}, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := reply.Update(dir, func(rf *reply.File) (bool, error) {
+			rf.Replies = append(rf.Replies, r)
+			if status != reply.Pending {
+				*rf = reply.Mark(*rf, []string{r.ID}, status, time.Now())
+			}
+			return true, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return r.ID
+	}
+	for _, tc := range []struct {
+		name   string
+		held   bool
+		status string
+		says   string
+		kept   bool
+	}{
+		{"still held", true, reply.Pending, "was not kept either", false},
+		{"resumed anyway", false, reply.Pending, "stays queued", true},
+		{"already taken", true, reply.Unknown, "already been taken for sending", true},
+	} {
+		os.Remove(filepath.Join(dir, reply.FileName))
+		if _, err := control.Update(dir, func(c *control.File) { c.Enabled, c.AwaitingUser = true, tc.held }); err != nil {
+			t.Fatal(err)
+		}
+		id := queue(tc.status)
+		var out, errb bytes.Buffer
+		if code := replyResumeFailed(env{ctx: context.Background(), stdout: &out, stderr: &errb}, cfg, id); code != exitFailed || !strings.Contains(errb.String(), tc.says) {
+			t.Fatalf("%s: %d %s", tc.name, code, errb.String())
+		}
+		if kept := len(storedReplies(t, dir)) == 1; kept != tc.kept {
+			t.Fatalf("%s: kept %v", tc.name, kept)
+		}
 	}
 }
 

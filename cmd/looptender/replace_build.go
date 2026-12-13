@@ -18,6 +18,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/reply"
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -569,7 +570,7 @@ func (b *buildSession) backUp(entry registry.Entry, old []byte, now time.Time) (
 var errBuildTooLarge = errors.New("state too large")
 
 func buildSkipState(name string) bool {
-	return strings.HasSuffix(name, ".lock") || name == buildUpdateName || name == buildUpdateName+".present" || name == buildBackupsDir
+	return strings.HasSuffix(name, ".lock") || name == buildUpdateName || name == buildUpdateName+".present" || name == buildBackupsDir || name == reply.FileName
 }
 
 func buildCopyFile(src, dst string, mode os.FileMode) error {

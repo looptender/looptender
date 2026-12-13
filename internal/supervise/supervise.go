@@ -165,9 +165,10 @@ func (e progressError) Error() string { return e.text }
 func (e progressError) Unwrap() error { return e.cause }
 
 type tick struct {
-	nativeLanes nativelane.Summary
-	carried     []reply.Reply
-	messages    messageCarry
+	nativeLanes       nativelane.Summary
+	carried           []reply.Reply
+	repliesDueAtStart int
+	messages          messageCarry
 
 	admission                decide.Admission
 	overloadNotice           bool
@@ -634,6 +635,7 @@ func (t *tick) run() error {
 	t.incidentAdapter = agent.Adapter
 
 	gate := ctl.Gate()
+	t.repliesDueAtStart = t.settleReplies(target, t.loopEnded(gate))
 	if gate.Stop {
 		return t.stop(target, agent, gate)
 	}
@@ -652,9 +654,6 @@ func (t *tick) run() error {
 			res.Reason = "awaiting user"
 		default:
 			res.Reason = "completed"
-		}
-		if gate.Completed || !gate.Enabled {
-			t.settleEndedReplies(target)
 		}
 		res.State, res.Window = "not observed", "not checked"
 		return t.record(nil)
@@ -962,7 +961,7 @@ func (t *tick) run() error {
 	t.idleTurns, _ = a.(adapter.TurnRecorder)
 	in.IdleSpacing = t.idleSpacingInput(obs, ctl)
 	in.SendsNearCap, in.IdleUnchanged = t.sendWindowInput(obs, ctl, target, in.IdleSpacing)
-	in.RepliesPending = t.settleReplies(target, false)
+	in.RepliesPending = t.repliesDueAtStart
 	restricted := obs.State == decide.Error && obs.ErrorClass == decide.ErrRestricted
 	if !restricted || t.st.DeclineHeldTarget != target {
 		t.st.DeclineHeldTarget, t.st.DeclineHeldAt = "", time.Time{}
@@ -2101,13 +2100,18 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 				return nil
 			}
 		}
-		if d.ReplyWake && !t.repliesDue(t.res.Target) {
+		t.carried = nil
+		if decide.CarriesReplies(d, t.decisionInput.Obs) && !text.NoticeOnly && !t.observedOnly() {
+			t.carried = t.takeReplies(t.res.Target)
+		}
+		if d.ReplyWake && len(t.carried) == 0 {
 			t.res.Action, t.res.Reason = string(decide.None), "the reply was withdrawn or could not be read before it was sent; nothing was sent"
 			return nil
 		}
 		var assignmentAllowed bool
 		text, assignmentAllowed = t.prepareAssignment(a, d, text)
 		if !assignmentAllowed {
+			t.untakeReplies()
 			return nil
 		}
 		if !reserved {
@@ -2119,10 +2123,12 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 				action = replyAction
 			}
 			if _, err := t.reserveSend(action, t.res.Target); err != nil {
+				t.untakeReplies()
 				return err
 			}
 		}
 		if err := t.consumeAssignment(); err != nil {
+			t.untakeReplies()
 			return err
 		}
 		t.res.Recovery = ""
@@ -2130,10 +2136,6 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 			t.res.Recovery = string(decide.RecoverByPrompt)
 		}
 		text = t.carryMessages(text)
-		t.carried = nil
-		if (d.Action == decide.Wake || d.Action == decide.Reprompt) && !text.NoticeOnly && !t.observedOnly() {
-			t.carried = t.takeReplies(t.res.Target)
-		}
 		text.Text = reply.Compose(t.carried, text.Text)
 		err = t.send(a, text, mode, t.res.Target, string(d.Action))
 		t.messagesSent(err)

@@ -75,3 +75,24 @@ func TestDaemonWaitEndsWhenAReplyArrives(t *testing.T) {
 		t.Fatalf("a new reply did not bring the check forward: next=%t calls=%d", next, calls)
 	}
 }
+
+func TestReadReplyTextTrimsOneLineEnding(t *testing.T) {
+	for in, want := range map[string]string{
+		"words\n":      "words",
+		"words\r\n":    "words",
+		"two\nlines\n": "two\nlines",
+		"words\n\n":    "words\n",
+		"no line end":  "no line end",
+	} {
+		got, err := readReplyText(strings.NewReader(in))
+		if err != nil || got != want {
+			t.Errorf("%q: %q %v", in, got, err)
+		}
+	}
+}
+
+func TestBuildBackupsLeaveOutReplies(t *testing.T) {
+	if !buildSkipState(reply.FileName) || buildSkipState("control.json") {
+		t.Fatal("a person's reply text would be copied into a build backup")
+	}
+}

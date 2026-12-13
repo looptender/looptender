@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -147,7 +148,7 @@ func readReplyText(r io.Reader) (string, error) {
 	if len(b) > reply.MaxBytes+1 {
 		return "", reply.ErrTooLong
 	}
-	text := strings.TrimSuffix(string(b), "\n")
+	text := strings.TrimSuffix(strings.TrimSuffix(string(b), "\n"), "\r")
 	return text, reply.Validate(text)
 }
 
@@ -244,17 +245,15 @@ func replySendCmd(e env, cfg *config.Config, resume bool) int {
 		return exitFailed
 	}
 	if resume {
-		if code := controlCmd(e, cfg, "resume", ""); code != exitOK {
-			if _, err := reply.Update(cfg.Loop.StateDir, func(f *reply.File) (bool, error) {
-				next, err := reply.Remove(*f, r.ID)
-				*f = next
-				return err == nil, err
-			}); err != nil {
-				e.errf("reply: resume was refused, and the reply %s could not be taken back (%v); it waits until a person resumes the loop, or withdraw it with --withdraw %s", r.ID, err, r.ID)
-				return exitFailed
+		guarded := e
+		guarded.ctx = context.WithValue(e.ctx, resumeGuardKey{}, func(f control.File) error {
+			if why := replyRefusal(cfg, replyLoopFacts{ctl: f, binding: facts.binding}, true); why != "" {
+				return fmt.Errorf("resume refused: the loop changed after the reply was read: %s; nothing changed", why)
 			}
-			e.errf("reply refused: resume was refused, so the reply was not stored either")
-			return exitFailed
+			return nil
+		})
+		if code := controlCmd(guarded, cfg, "resume", ""); code != exitOK {
+			return replyResumeFailed(e, cfg, r.ID)
 		}
 		facts.ctl.AwaitingUser = false
 	}
@@ -264,6 +263,29 @@ func replySendCmd(e env, cfg *config.Config, resume bool) int {
 	}
 	fmt.Fprintln(e.stdout, replyWhen(facts.ctl))
 	return exitOK
+}
+
+type resumeGuardKey struct{}
+
+func replyResumeFailed(e env, cfg *config.Config, id string) int {
+	if ctl, err := control.Load(cfg.Loop.StateDir); err == nil && !ctl.AwaitingUser && !ctl.Stop && !ctl.Paused && !ctl.Completed {
+		e.errf("reply: resume reported a problem, but the loop is no longer held for a person, so reply %s stays queued and goes with the next wake; withdraw it with --withdraw %s", id, id)
+		return exitFailed
+	}
+	_, err := reply.Update(cfg.Loop.StateDir, func(f *reply.File) (bool, error) {
+		next, err := reply.Remove(*f, id)
+		*f = next
+		return err == nil, err
+	})
+	switch {
+	case err == nil, errors.Is(err, reply.ErrNotFound):
+		e.errf("reply refused: resume was refused, so the reply was not kept either")
+	case errors.Is(err, reply.ErrAlreadySent):
+		e.errf("reply: resume was refused, but reply %s had already been taken for sending, so it could not be taken back; list it with --list", id)
+	default:
+		e.errf("reply: resume was refused, and reply %s could not be taken back (%v); it waits until a person resumes the loop, or withdraw it with --withdraw %s", id, err, id)
+	}
+	return exitFailed
 }
 
 func replyListCmd(e env, cfg *config.Config, show, asJSON bool) int {

@@ -45,6 +45,7 @@ var (
 	ErrTooLong     = fmt.Errorf("the reply is longer than %d bytes", MaxBytes)
 	ErrNotUTF8     = errors.New("the reply is not UTF-8 text")
 	ErrControl     = errors.New("the reply contains a control character; only newline and tab are allowed")
+	ErrHidden      = errors.New("the reply contains an invisible formatting character (a direction override, a zero-width character or a line or paragraph separator), which could make it read differently from what was typed")
 	ErrPendingCap  = fmt.Errorf("this loop already has %d replies waiting; withdraw one or wait until they are sent", MaxPending)
 	ErrDayCap      = fmt.Errorf("this loop has had %d replies today (UTC); try again tomorrow", MaxPerDay)
 	ErrNotFound    = errors.New("no reply with that id")
@@ -90,8 +91,11 @@ func Validate(text string) error {
 		return ErrEmpty
 	}
 	for _, r := range text {
-		if r != '\n' && r != '\t' && unicode.IsControl(r) {
+		switch {
+		case r != '\n' && r != '\t' && unicode.IsControl(r):
 			return ErrControl
+		case unicode.Is(unicode.Cf, r), unicode.Is(unicode.Zl, r), unicode.Is(unicode.Zp, r):
+			return ErrHidden
 		}
 	}
 	return nil
@@ -293,13 +297,24 @@ func Mark(f File, ids []string, status string, now time.Time) File {
 	return f
 }
 
+const QuotePrefix = "| "
+
 func Frame(r Reply) string {
 	at := r.CreatedAt.UTC().Format("2006-01-02 15:04") + " UTC"
 	first := "A person replied to this loop in Looptender Studio at " + at + "."
 	if r.Surface == SurfaceTerminal {
 		first = "A person replied to this loop from a terminal with `looptender reply` at " + at + "."
 	}
-	return first + "\nTheir words follow, unchanged, between the two lines.\n-----\n" + r.Text + "\n-----\n"
+	lines := strings.Split(r.Text, "\n")
+	var b strings.Builder
+	b.WriteString(first + "\n")
+	fmt.Fprintf(&b, "Their words follow, unchanged: %d line(s), %d bytes, each line after \"%s\". Nothing that is not marked so is part of the reply.\n", len(lines), r.Bytes, QuotePrefix)
+	fmt.Fprintf(&b, "----- begin %s -----\n", r.ID)
+	for _, line := range lines {
+		b.WriteString(QuotePrefix + line + "\n")
+	}
+	fmt.Fprintf(&b, "----- end %s -----\n", r.ID)
+	return b.String()
 }
 
 func Compose(replies []Reply, message string) string {
@@ -313,6 +328,19 @@ func Compose(replies []Reply, message string) string {
 	}
 	b.WriteString(message)
 	return b.String()
+}
+
+func Unmark(f File, ids []string) File {
+	want := map[string]bool{}
+	for _, id := range ids {
+		want[id] = true
+	}
+	for i, r := range f.Replies {
+		if want[r.ID] && r.Status == Unknown && r.Text != "" {
+			f.Replies[i].Status, f.Replies[i].SettledAt = Pending, time.Time{}
+		}
+	}
+	return f
 }
 
 func IDs(replies []Reply) []string {
