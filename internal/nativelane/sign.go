@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -52,6 +53,14 @@ var SignReasonText = map[string]string{
 
 var hex40 = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
+var KeyOriginText = map[string]string{
+	KeyThisDevice:    "it is this device's key",
+	KeyRetiredDevice: "it is a key this device retired",
+	KeyOther:         "it is not this device's key",
+	KeyNoDevice:      "this device has no key to compare it with",
+	"":               "its key was not compared with this device's",
+}
+
 var recordKey = func(ctx context.Context) (*recordsign.Key, error) {
 	s, err := recordsign.DefaultStore()
 	if err != nil {
@@ -59,6 +68,40 @@ var recordKey = func(ctx context.Context) (*recordsign.Key, error) {
 	}
 	k, _, err := s.Load(ctx)
 	return k, err
+}
+
+const (
+	KeyThisDevice    = "this_device"
+	KeyRetiredDevice = "retired_device_key"
+	KeyOther         = "other_key"
+	KeyNoDevice      = "no_device_key"
+)
+
+var deviceKeys = func() (current string, retired []string) {
+	s, err := recordsign.DefaultStore()
+	if err != nil {
+		return "", nil
+	}
+	if p, err := s.ReadPublic(); err == nil {
+		current = p.KeySha256
+	}
+	for _, p := range s.Retired() {
+		retired = append(retired, p.KeySha256)
+	}
+	return current, retired
+}
+
+func keyOrigin(keySha256 string) string {
+	current, retired := deviceKeys()
+	switch {
+	case current != "" && current == keySha256:
+		return KeyThisDevice
+	case slices.Contains(retired, keySha256):
+		return KeyRetiredDevice
+	case current == "" && len(retired) == 0:
+		return KeyNoDevice
+	}
+	return KeyOther
 }
 
 var signRandom = func() io.Reader { return rand.Reader }
@@ -170,6 +213,7 @@ type SignState struct {
 	Reason      string `json:"reason,omitempty"`
 	KeySha256   string `json:"keySha256,omitempty"`
 	Fingerprint string `json:"key,omitempty"`
+	KeyOrigin   string `json:"keyOrigin,omitempty"`
 }
 
 func ReadBundle(stateDir, id string) ([]byte, error) {
@@ -189,7 +233,7 @@ func SignStatus(stateDir, id string) SignState {
 		if cerr != nil {
 			return SignState{Reason: SignNotMatching}
 		}
-		return SignState{Signed: true, KeySha256: c.KeySha256, Fingerprint: c.KeySha256[:32]}
+		return SignState{Signed: true, KeySha256: c.KeySha256, Fingerprint: c.KeySha256[:32], KeyOrigin: keyOrigin(c.KeySha256)}
 	case !errors.Is(err, textfile.ErrNotExist):
 		return SignState{Reason: SignNotMatching}
 	}
@@ -209,7 +253,7 @@ func SignStatus(stateDir, id string) SignState {
 func DescribeSignState(s SignState) string {
 	switch {
 	case s.Signed:
-		return "signature: key " + s.Fingerprint + " signed a statement naming this record's bytes"
+		return "signature: key " + s.Fingerprint + " signed a statement naming this record's bytes; " + KeyOriginText[s.KeyOrigin]
 	case s.Reason != "":
 		return "signature: none (" + SignReasonText[s.Reason] + ")"
 	}

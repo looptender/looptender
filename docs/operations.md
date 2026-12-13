@@ -757,12 +757,24 @@ signed and what a signature shows.
   unsigned, and bundles already written stay as they are. The key stays where
   it is: retire it with this build (`records key retire`), or delete the
   Keychain item and `records-key/` by hand.
+- **Who can read the key.** Any process running as the person's account:
+  the Keychain item trusts `/usr/bin/security`, which reads it with no
+  prompt, and on Linux the 0600 file is readable by the same account. That
+  includes BB threads and the loop's own agent, so a signature does not show
+  that Looptender rather than an agent on the account produced it. The
+  person-only check on `records key create`, `records key retire` and
+  `records signing on|off` is cooperative: an agent can get past it from a
+  detached process with the markers removed, or by writing
+  `record-signing.json`, and on Linux `device.json` and `device.key`,
+  itself. See [who can reach the key](native-lanes.md#who-can-reach-the-key).
 - **Failure.** A signature that cannot be made leaves the record unsigned,
   names the reason in `lanes show`, and changes no lane state, outcome, wake
   or decision. A missing key gives no error and no prompt.
 - **Time.** Reading the key runs `/usr/bin/security` once per check on
   macOS, at most 5 seconds, inside the record's 10-second limit, and only when
-  the check has a record to sign.
+  the check has a record to sign. A locked login Keychain may show macOS's
+  unlock dialog to a supervisor in the person's desktop session (not
+  checked).
 
 ## Bounds on repeated work
 

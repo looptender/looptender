@@ -18,12 +18,30 @@ import (
 	"github.com/looptender/looptender/internal/recordsign"
 )
 
+func withDeviceKeys(t *testing.T, s recordsign.Store) {
+	t.Helper()
+	old := deviceKeys
+	deviceKeys = func() (string, []string) {
+		var cur string
+		if p, err := s.ReadPublic(); err == nil {
+			cur = p.KeySha256
+		}
+		var ret []string
+		for _, p := range s.Retired() {
+			ret = append(ret, p.KeySha256)
+		}
+		return cur, ret
+	}
+	t.Cleanup(func() { deviceKeys = old })
+}
+
 func withKeyStore(t *testing.T) recordsign.Store {
 	t.Helper()
 	s := recordsign.Store{Dir: filepath.Join(t.TempDir(), "records-key")}
 	if _, err := s.Create(context.Background(), exampleObserved, bytes.NewReader(bytes.Repeat([]byte{9}, 32))); err != nil {
 		t.Fatal(err)
 	}
+	withDeviceKeys(t, s)
 	withKeyLoader(t, func(ctx context.Context) (*recordsign.Key, error) {
 		k, _, err := s.Load(ctx)
 		return k, err
@@ -49,6 +67,7 @@ func withStampedBuild(t *testing.T, b Build) {
 
 func signedFixture(t *testing.T) (string, Lane) {
 	t.Helper()
+	withDeviceKeys(t, recordsign.Store{Dir: filepath.Join(t.TempDir(), "no-key")})
 	dir, l, sp, _ := recordFixture(t)
 	writeLanes(t, dir, l)
 	writeSpawn(t, dir, sp)
@@ -123,7 +142,7 @@ func TestASignedRecordNamesTheBytesKeptInMemory(t *testing.T) {
 		t.Fatalf("bundle mode %v", fi.Mode())
 	}
 	st := SignStatus(dir, "docs")
-	if !st.Signed || st.Fingerprint != p.Fingerprint() {
+	if !st.Signed || st.Fingerprint != p.Fingerprint() || st.KeyOrigin != KeyThisDevice || !strings.Contains(DescribeSignState(st), "this device's key") {
 		t.Fatalf("status %+v", st)
 	}
 	var b recordsign.Bundle
@@ -280,6 +299,10 @@ func TestTheSigningSettingIsOutsideEveryLaneFolder(t *testing.T) {
 	if SigningOn(dir) {
 		t.Fatal("a setting with unknown fields counts as on")
 	}
+	os.WriteFile(SigningPath(dir), []byte(`{"format":2,"sign":true,"changedAt":"2030-01-02T03:04:05Z"}`), 0o600)
+	if SigningOn(dir) {
+		t.Fatal("a setting of another format counts as on")
+	}
 	if err := SetSigning(dir, false, exampleObserved); err != nil || SigningOn(dir) {
 		t.Fatalf("off: %v", err)
 	}
@@ -337,4 +360,39 @@ func TestARecordThatWasAlreadyThereIsNotSigned(t *testing.T) {
 	if _, err := ReadBundle(dir, "docs"); err == nil {
 		t.Fatal("signed bytes this check did not write")
 	}
+}
+
+func TestABundleIsComparedWithThisDevicesKeys(t *testing.T) {
+	dir, _ := signedFixture(t)
+	settleOnce(t, context.Background(), dir, true)
+	rec, err := ReadRecord(dir, "docs", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := recordsign.Store{Dir: filepath.Join(t.TempDir(), "other-key")}
+	other.Create(context.Background(), exampleObserved, bytes.NewReader(bytes.Repeat([]byte{3}, 32)))
+	k, otherPub, _ := other.Load(context.Background())
+	planted, _ := recordsign.Sign(k, rec, recordsign.Implementation{Version: "x", Commit: exampleTool}, bytes.NewReader(bytes.Repeat([]byte{1}, 32)))
+	d, _ := recordsDirFor(dir, "docs")
+	os.WriteFile(filepath.Join(d, BundleName), planted, 0o400)
+
+	if st := SignStatus(dir, "docs"); !st.Signed || st.KeyOrigin != KeyNoDevice || !strings.Contains(DescribeSignState(st), "no key to compare") {
+		t.Fatalf("no device key: %+v", st)
+	}
+	mine := withKeyStore(t)
+	st := SignStatus(dir, "docs")
+	if !st.Signed || st.KeyOrigin != KeyOther || st.KeySha256 != otherPub.KeySha256 || !strings.Contains(DescribeSignState(st), "not this device's key") {
+		t.Fatalf("a planted bundle signed by another key: %+v", st)
+	}
+	withDeviceKeys(t, other)
+	if st := SignStatus(dir, "docs"); st.KeyOrigin != KeyThisDevice {
+		t.Fatalf("the device's own key: %+v", st)
+	}
+	if _, err := other.Retire(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if st := SignStatus(dir, "docs"); st.KeyOrigin != KeyRetiredDevice || !strings.Contains(DescribeSignState(st), "retired") {
+		t.Fatalf("a retired device key: %+v", st)
+	}
+	_ = mine
 }

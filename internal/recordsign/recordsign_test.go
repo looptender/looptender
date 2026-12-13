@@ -100,6 +100,15 @@ func TestCheckAcceptsTheRecordAndRefusesChanges(t *testing.T) {
 	if _, err := Check(wrong, []byte(exampleRecord)); !errors.Is(err, ErrSignature) {
 		t.Fatalf("a wrong key: %v", err)
 	}
+	if _, err := Check(append(bytes.Clone(bundle), []byte(" {}")...), []byte(exampleRecord)); !errors.Is(err, ErrBundleShape) {
+		t.Fatalf("trailing data: %v", err)
+	}
+	json.Unmarshal(bundle, &b)
+	b.Envelope.Signatures[0].KeyID = "0000000000000000"
+	hint, _ := json.Marshal(b)
+	if _, err := Check(hint, []byte(exampleRecord)); !errors.Is(err, ErrBundleShape) {
+		t.Fatalf("a signature keyid naming no listed key: %v", err)
+	}
 	json.Unmarshal(bundle, &b)
 	payload, _ := base64.StdEncoding.DecodeString(b.Envelope.Payload)
 	payload[len(payload)-3] ^= 1

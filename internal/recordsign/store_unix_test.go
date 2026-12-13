@@ -72,6 +72,9 @@ func TestFileStoreKeepsTheSecretPrivate(t *testing.T) {
 	if _, _, err := s.Load(ctx); !errors.Is(err, ErrNoKey) {
 		t.Fatalf("after retire: %v", err)
 	}
+	if r := s.Retired(); len(r) != 1 || r[0].KeySha256 != p.KeySha256 {
+		t.Fatalf("retired keys: %+v", r)
+	}
 }
 
 func TestAKeyFolderOthersCanReadIsRefused(t *testing.T) {
@@ -132,6 +135,13 @@ func TestKeychainStoreKeepsNoSecretOnDisk(t *testing.T) {
 	}
 	if _, _, err := (Store{Dir: s.Dir}).Load(ctx); LoadReason(err) != ReasonKeyUnread {
 		t.Fatalf("a file store read a Keychain key: %v", err)
+	}
+	kc.findErr = nil
+	if _, err := s.Retire(ctx); err != nil || kc.deleted != 1 || kc.secret != "" {
+		t.Fatalf("retire left the Keychain item: %v, deleted %d", err, kc.deleted)
+	}
+	if _, _, err := s.Load(ctx); !errors.Is(err, ErrNoKey) {
+		t.Fatalf("after retire: %v", err)
 	}
 	failing := Store{Dir: filepath.Join(t.TempDir(), "records-key"), Keychain: &fakeKeychain{addError: errors.New("refused")}}
 	if _, err := failing.Create(ctx, time.Now(), bytes.NewReader(bytes.Repeat([]byte{9}, 32))); err == nil {

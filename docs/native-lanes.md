@@ -418,9 +418,12 @@ looptender records signing -c /private/example/looptender.yaml on
   SHA-256, which is how the key is shown everywhere. Creating or retiring the
   key, and turning signing on or off, are refused in a BB thread, in a
   supervised session, and when a process that started the command carries one
-  of those markers (the check `reply` uses; a cooperative check, not proof of
-  a person). On Windows they are refused. Create asks before writing;
-  `--yes` skips the question.
+  of those markers (the check `reply` uses). On Windows they are refused.
+  Create asks before writing; `--yes` skips the question. The check is
+  cooperative, not proof of a person: an agent that tries can get past it,
+  by starting the command from a detached process with the markers removed,
+  or by writing `native-lanes/record-signing.json` itself, and on Linux
+  `records-key/device.json` and `device.key` too.
 - **Where it is kept.** On macOS, in the login Keychain as the generic
   password item `looptender lane records`, written by `/usr/bin/security`
   with the secret on standard input, never on a command line. On Linux, in
@@ -429,7 +432,8 @@ looptender records signing -c /private/example/looptender.yaml on
   a key file others can read, or a link, is refused. Both keep
   `records-key/device.json`, the public key and which store holds the secret.
   The secret is never logged, printed, shown in status output or put in a
-  record.
+  record. Any process running as the person's account can read it; see
+  [who can reach the key](#who-can-reach-the-key).
 - **Retiring it.** `records key retire` deletes the secret and keeps the
   public key as `records-key/retired-<key>.json`; bundles it signed still
   check against it. Rotation and compromise reports wait for Traceweave's key
@@ -445,7 +449,9 @@ record, it signs the publishable bytes it just built and wrote, from memory.
 It signs nothing else: not a commit, tag, branch or release, not the handoff
 or report (the record holds only their digests), and nothing a lane supplies.
 A record that was already on disk, or that this check did not write, is not
-signed. The signed statement follows Traceweave's draft-5 registration format
+signed. If the login Keychain is locked, macOS may show its unlock dialog to
+a supervisor running in the person's desktop session; this has not been
+checked. The signed statement follows Traceweave's draft-5 registration format
 (`traceweave-registration-draft-5`), pinned to traceweave-spec commit
 `8e6c4f70576ff1cc9fa904ffd1ca899d5ac91b6e` and marked draft, as a DSSE
 envelope with one Ed25519 signature:
@@ -468,6 +474,15 @@ the record's bytes. With no time evidence it gives no time. It does not show
 who wrote the code, whether the lane's work is right, that it was pushed or
 merged, that the record's facts are true, or that a person approved anything.
 Whether to trust the key is the choice of whoever checks it.
+
+`lanes show` and `lanes record` compare the bundle's key with this device's
+`records-key/device.json` and say which it is: this device's key, a key this
+device retired, a key that is not this device's (`--json`
+`record.signature.keyOrigin`: `this_device`, `retired_device_key`,
+`other_key`), or `no_device_key` when this device has no key to compare. A
+bundle whose key is not this device's still checks against the record if it
+names the record's bytes; it was signed somewhere else, or written there by
+something other than this device's check.
 
 **Checking it.** Anyone can check a signed record offline with Traceweave's
 own standard-library checker, with no account or paid service:
@@ -502,19 +517,32 @@ that does not check against the record beside it is shown as
 `bundle_does_not_match_record`, never as signed. A check reads the key at
 most once, and only when it has a record to sign.
 
-**Who can reach the key.** The check signs, never the lane. A Codex lane in
-`workspace-write` cannot write the key folder, the setting or the records
-folder. Codex's sandbox lets a lane read files anywhere, so on Linux a Codex
-lane can read the key file. On macOS, with the route's Codex network setting
-off, a process under Codex's base sandbox rules cannot reach the Keychain;
-with network on, Codex's rules allow the Keychain service and a lane could
-read the item with `security`. This was checked with a sandbox profile copied
-from Codex 0.173.0's base rules and a throwaway keychain, not with Codex
-itself. A lane whose own permission settings let it act as the person's
-account (a Claude Code route in a permissive mode) can read the key in
-either store, as it can change `lanes.json`. A signature therefore shows that
-the key signed; it does not show that no lane on this device could have used
-the key.
+#### Who can reach the key
+
+Not only Looptender. On macOS the Keychain item trusts `/usr/bin/security`,
+so any process running as the person's account reads the secret with
+`security find-generic-password` and no prompt. That includes every BB
+thread, every supervised session and the loop's own agent, whose work the
+records describe. On Linux the same holds for the mode-0600 key file: the
+file mode keeps out other accounts, not other processes of this one.
+
+So a signature does not show that Looptender, rather than an agent or any
+other program on the same account, produced it. It shows that something with
+the key signed a statement naming the record's bytes. Anyone relying on a
+record should weigh it as a statement from the person's account on this
+device, not from Looptender alone.
+
+Sandboxes narrow this only for the sessions they hold. The check signs,
+never the lane. A Codex lane in `workspace-write` cannot write the key
+folder, the setting or the records folder, but Codex's sandbox lets a lane
+read files anywhere, so on Linux a Codex lane can read the key file. On
+macOS, with the route's Codex network setting off, a process under Codex's
+base sandbox rules cannot reach the Keychain; with network on, Codex's rules
+allow the Keychain service and a lane can read the item with `security`. This
+was checked with a sandbox profile copied from Codex 0.173.0's base rules and
+a throwaway keychain, not with Codex itself. A Claude Code route in a
+permissive mode, a BB thread, or any unsandboxed agent can read the key in
+either store.
 
 ## Not yet
 

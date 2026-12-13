@@ -95,8 +95,15 @@ func lanesWriteRecord(e env, id string, b []byte, publishable bool, sig nativela
 	}
 	w := e.stdout
 	signed := "unsigned"
-	if sig.Signed {
-		signed = "signed"
+	switch {
+	case sig.Signed && sig.KeyOrigin == nativelane.KeyThisDevice:
+		signed = "signed by this device's key"
+	case sig.Signed && sig.KeyOrigin == nativelane.KeyRetiredDevice:
+		signed = "signed by a key this device retired"
+	case sig.Signed && sig.KeyOrigin == nativelane.KeyOther:
+		signed = "signed by a key that is not this device's"
+	case sig.Signed:
+		signed = "signed; this device has no key to compare"
 	}
 	fmt.Fprintf(w, "record of lane %s, %s form (%v, draft, %s)\n", id, form, r["recordVersion"], signed)
 	reasons, _ := r["nullReasons"].(map[string]any)

@@ -108,6 +108,9 @@ func TestAPersonCreatesShowsAndRetiresTheKey(t *testing.T) {
 	if code, out, errs := signRecordsRun("key", "retire", "--yes"); code != exitOK || !strings.Contains(out, "retired key "+p.Fingerprint()) {
 		t.Fatalf("retire: %d %s %s", code, out, errs)
 	}
+	if _, err := os.Lstat(filepath.Join(s.Dir, recordsign.SecretName)); !os.IsNotExist(err) {
+		t.Fatal("retire left the secret")
+	}
 	if code, out, _ := signRecordsRun("key", "show"); code != exitOK || !strings.Contains(out, "no signing key") {
 		t.Fatalf("show after retire: %d %s", code, out)
 	}
@@ -153,6 +156,16 @@ func TestSigningIsTurnedOnOnlyByAPersonAndAnUnstampedBuildDoesNotSign(t *testing
 	}
 	if code != exitOK || json.Unmarshal([]byte(view), &v) != nil || !v.Record.Written || v.Record.Signature.Signed || v.Record.Signature.Reason != nativelane.ReasonBuildNotStamped {
 		t.Fatalf("json: %d %s", code, view)
+	}
+	for _, marker := range completionMarkers {
+		t.Setenv(marker, "")
+		if code, _, errs := signRecordsRun("signing", "-c", r.cfg, "off"); code != exitFailed || !strings.Contains(errs, "refused") {
+			t.Fatalf("signing off with %s set: %d %s", marker, code, errs)
+		}
+		if !nativelane.SigningOn(r.stateDir) {
+			t.Fatalf("signing turned off with %s set", marker)
+		}
+		asPerson(t)
 	}
 	if code, out, _ := signRecordsRun("signing", "-c", r.cfg, "off"); code != exitOK || !strings.Contains(out, ": off") {
 		t.Fatalf("off: %d %s", code, out)

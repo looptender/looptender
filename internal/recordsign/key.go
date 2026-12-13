@@ -110,7 +110,11 @@ func (s Store) Where() string {
 }
 
 func (s Store) ReadPublic() (Public, error) {
-	b, _, err := textfile.ReadRegularNoFollow(filepath.Join(s.Dir, PublicName), maxPublicBytes)
+	return s.readPublicFile(PublicName)
+}
+
+func (s Store) readPublicFile(name string) (Public, error) {
+	b, _, err := textfile.ReadRegularNoFollow(filepath.Join(s.Dir, name), maxPublicBytes)
 	if errors.Is(err, textfile.ErrNotExist) {
 		return Public{}, ErrNoKey
 	}
@@ -233,6 +237,24 @@ func (s Store) Retire(ctx context.Context) (Public, error) {
 		return p, err
 	}
 	return p, os.Rename(filepath.Join(s.Dir, PublicName), filepath.Join(s.Dir, retiredPrefix+p.Fingerprint()+".json"))
+}
+
+func (s Store) Retired() []Public {
+	entries, err := os.ReadDir(s.Dir)
+	if err != nil {
+		return nil
+	}
+	var out []Public
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.HasPrefix(name, retiredPrefix) || !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		if p, err := (Store{Dir: s.Dir}).readPublicFile(name); err == nil {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func LoadReason(err error) string {
