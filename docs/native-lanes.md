@@ -103,6 +103,11 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   with.
 - Grok Build, Antigravity and other ACP routes are refused as not supported
   yet.
+- `--branch` must be ASCII letters, digits, `-`, `_`, `.` and `/`, at most
+  100 characters, in parts that start with a letter or digit. It is
+  published in the lane's [record](#records-unreleased), so name branches
+  after the work, never an account, person or path; a pattern cannot tell a
+  token from a word.
 - The brief is copied into the lane's directory.
 - The worktree is `<state_dir>/native-lanes/<id>/worktree`, on a new branch
   made with `git worktree add -b`. Looptender never commits, pushes, merges
@@ -222,7 +227,7 @@ What a record holds, and where each fact comes from:
 | `repository.url` | always `null` in this build (`not_allow_listed`); there is no allow-list yet |
 | `base.commit` | the commit the lane's worktree was created at, saved at spawn |
 | `head.commit` | the lane's `HEAD`, read from its Git files when the record is written |
-| `head.branch`, `head.onSpawnedBranch` | the branch Looptender created at spawn, and whether `HEAD` was still on it; the branch the lane switched to, if any, is in the local form only |
+| `head.branch`, `head.onSpawnedBranch` | the `--branch` given at spawn, and whether `HEAD` was still on it; the branch the lane switched to, if any, is in the local form only |
 | `pullRequest` | always `null` in this build (`no_structured_source`) |
 | `loop`, `lane` | the loop's configured name and the lane's ID |
 | `route.provider` | the lane's provider, recorded at spawn; `route.model` is `null` (`not_recorded_at_spawn`) |
@@ -236,7 +241,7 @@ What a record holds, and where each fact comes from:
 A value Looptender cannot read is `null` and named in `nullReasons`, never
 guessed. Reason codes: `worktree_missing`, `git_link_changed`,
 `ref_unreadable`, `detached_head`, `no_origin_remote`, `remote_unparsable`,
-`local_path_remote`, `no_handoff_file`, `no_report_file`,
+`local_path_remote`, `branch_not_publishable`, `no_handoff_file`, `no_report_file`,
 `not_regular_file`, `too_large`, `unreadable`, `not_recorded`,
 `not_recorded_at_spawn`, `no_structured_source`, `not_allow_listed`,
 `build_not_stamped`, `build_has_local_changes`. Digests are 64 lowercase hex
@@ -286,7 +291,9 @@ state and outcome, and the coordinator is woken as usual. `lanes show` then
 says `record: not written (<reason>)`, and `--json` carries
 `record.written: false` with the reason. A lane spawned before this build has
 no spawn facts and gets no record (`record: none; the lane was spawned before
-lane records`).
+lane records`). If `spawn.json` cannot be written, or a file is already at
+that path, the lane gets no record and `lanes show` says the facts known at
+spawn could not be saved; an existing file is never adopted.
 
 ## Not yet
 
