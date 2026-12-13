@@ -409,6 +409,23 @@ func TestACPQuotaResetIsStrict(t *testing.T) {
 	if _, ok := acpFutureReset(time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC), time.Date(2031, 1, 1, 0, 0, 0, 0, time.UTC)); ok {
 		t.Error("a past reset was accepted")
 	}
+	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		at time.Time
+		ok bool
+	}{
+		"in five hours":         {now.Add(5 * time.Hour), true},
+		"in seven days":         {now.Add(7 * 24 * time.Hour), true},
+		"in a 31-day month":     {now.Add(31 * 24 * time.Hour), true},
+		"at the horizon":        {now.Add(acpResetHorizon), true},
+		"just past the horizon": {now.Add(acpResetHorizon + time.Second), false},
+		"in year 9999":          {time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC), false},
+		"now":                   {now, false},
+	} {
+		if at, ok := acpFutureReset(tc.at, now); ok != tc.ok || (ok && !at.Equal(tc.at)) {
+			t.Errorf("%s: %v %v", name, at, ok)
+		}
+	}
 }
 
 func TestGrokGateLatchesBeforeAuthenticateAndReleasesAfterTheOpen(t *testing.T) {
