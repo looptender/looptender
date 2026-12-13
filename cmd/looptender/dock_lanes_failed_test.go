@@ -138,7 +138,9 @@ func TestDockReadsTheLoopsLanesRecord(t *testing.T) {
 	if err := os.MkdirAll(nativelane.Dir(entry.StateDir), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(nativelane.Dir(entry.StateDir), "lanes.json"), `{"version":1,"enabled":true,"maxActive":2,"maxPerDay":4,"lanes":[{"id":"docs","loop":"example-coordinator","route":"primary","adapter":"claude","backend":"headless","repo":"/example/repo","base":"main","branch":"lt/docs","worktree":"/example/worktree","spawnedAt":"2030-01-02T03:04:05Z","state":"running"}]}`, 0o600)
+	if err := os.WriteFile(filepath.Join(nativelane.Dir(entry.StateDir), "lanes.json"), []byte(`{"version":1,"enabled":true,"maxActive":2,"maxPerDay":4,"lanes":[{"id":"docs","loop":"example-coordinator","route":"primary","adapter":"claude","backend":"headless","repo":"/example/repo","base":"main","branch":"lt/docs","worktree":"/example/worktree","spawnedAt":"2030-01-02T03:04:05Z","state":"running"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	in := r.readLoop(context.Background(), dir, entry, []registry.Entry{entry}, validated, time.Now())
 	if len(in.NativeLanes) != 1 || in.NativeLanes[0].ID != "docs" || in.NativeLanes[0].State != nativelane.Running {
 		t.Fatalf("the dock did not read lanes.json: %+v", in.NativeLanes)
