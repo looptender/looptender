@@ -8,6 +8,8 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/prompt"
+	"github.com/looptender/looptender/internal/reply"
+	"github.com/looptender/looptender/internal/state"
 )
 
 type assignmentScanAdapter struct {
@@ -113,6 +115,43 @@ func TestAssignmentAgeIncludesInitialAndOptionalObservation(t *testing.T) {
 				}
 			} else if check.assignment.disposition != "superseded_by_ordinary_wake_attempt" {
 				t.Fatal(check.assignment)
+			}
+		})
+	}
+}
+
+func TestAssignmentNoticeNeverCarriesAReply(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		d     decide.Decision
+		carry bool
+	}{
+		{"assignment notice", decide.Decision{Action: decide.Wake, IdleWake: true, AssignmentWake: true}, false},
+		{"ordinary wake with the assignment note", decide.Decision{Action: decide.Wake, IdleWake: true}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t, true, false)
+			lanes := func() *decide.DirectChildren {
+				return &decide.DirectChildren{Complete: true, States: map[string]decide.ChildState{"thr_example_docs": {Execution: "idle"}}}
+			}
+			r := &control.AssignmentRecord{Revisions: []control.AssignmentRevision{{Inventory: control.AssignmentInventory{Lanes: []control.AssignmentLane{{Thread: "thr_example_docs"}}}, Rows: []control.AssignmentRow{{Spec: control.AssignmentSpec{ID: "docs", Lane: "thr_example_docs"}}}, Wake: &control.AssignmentWake{Selections: []control.AssignmentWakeSelection{{Assignment: "docs"}}}}}}
+			check := tick{now: t0, startClock: t0, ctx: context.Background(), cfg: w.cfg, loop: w.cfg.Loop, opts: Options{Clock: func() time.Time { return t0 }}, res: &Result{Target: state.Primary}, deadline: t0.Add(reserveSend + reserveReports + 10*time.Second), reserve: reserveSend + reserveReports, assignment: &assignmentDelivery{record: r, count: 1, expiresAt: t0.Add(time.Hour)}}
+			check.decisionInput.Obs = decide.Observation{State: decide.Idle, DirectChildren: lanes()}
+			queued := queueReply(t, w.dir, replyWords, primaryBinding, t0)
+			m, allowed := check.prepareAssignment(&assignmentScanAdapter{fresh: lanes()}, tc.d, prompt.Message{Text: "keep going"})
+			if !allowed || m.NoticeOnly == tc.carry {
+				t.Fatalf("allowed %v notice-only %v", allowed, m.NoticeOnly)
+			}
+			check.carryReplies(tc.d, m)
+			if (len(check.carried) == 1) != tc.carry {
+				t.Fatalf("carried %d", len(check.carried))
+			}
+			want := reply.Pending
+			if tc.carry {
+				want = reply.Unknown
+			}
+			if got := replyStatusOf(t, w.dir, queued.ID); got.Status != want {
+				t.Fatalf("%+v", got)
 			}
 		})
 	}

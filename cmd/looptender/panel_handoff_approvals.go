@@ -755,6 +755,9 @@ func (c *panelChanges) executeHandoffArchive(ctx context.Context, dir string, re
 	if state.Append(predCfg.Loop.StateDir, state.Event{Loop: predCfg.Loop.Name, Event: "control", Action: "archive", Reason: f.Summary()}) != nil {
 		warnings = append(warnings, "run history event could not be recorded")
 	}
+	if closeArchivedReplies(predCfg.Loop.StateDir, now) != nil {
+		warnings = append(warnings, "waiting replies could not be marked not sent")
+	}
 	if rerr := resolveHandoffRequestWithRetry(dir, req.ID, review.RequestDigest, handoffStatusApproved, "", "", "", now); rerr != nil {
 		warnings = append(warnings, "approval request record could not be updated")
 	}

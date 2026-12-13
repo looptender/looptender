@@ -1,7 +1,9 @@
 # Answering a waiting loop from Studio (design)
 
-Status: decided 2026-12-13, planned; not implemented. Nothing here changes
-code, configuration or a running loop. The owner lifted the hold on answering a waiting loop from
+Status: decided 2026-12-13. Slice 1, the command and delivery, is built
+(unreleased, tested with stand-in programs only; see
+[answering a waiting loop](../operations.md#answering-a-waiting-loop) and
+[slice 1 as built](#slice-1-as-built)). Slice 2, Studio, is not built. The owner lifted the hold on answering a waiting loop from
 Studio on 2026-12-13 ("lift it"). Answering from a phone or a board stays
 held, and so does answering through Sessionpipe unless the owner says
 otherwise (question 7).
@@ -367,6 +369,79 @@ with a pending reply, is sent the reply with the standing wake.
 No Studio change, no state-format change (`replies.json` sits outside the
 adopt schema roots, as `send-window.json` does). After merge, one live trial on
 the TalkQTE headless loop, started by the owner, replaces its inbox file.
+
+#### Slice 1 as built
+
+Choices the slice made where this design left room, for review:
+
+- **Outcomes.** A send that returns is `sent`. A send the adapter refused
+  before sending (its typed "nothing was sent" error, or not supported while
+  a turn runs) is `failed`. Any other adapter error is `unknown`, because no
+  adapter reports whether a failed send reached the session. The reply is
+  marked `unknown` before it is handed over, so a check that dies mid-send
+  never sends it again.
+- **Which sends carry a reply.** The next wake or error re-prompt to the
+  loop's current conversation that carries the standing wake prompt: an
+  ordinary idle wake, a lane-finished wake with no lanes running, or a
+  re-prompt after an ordinary error. Never a nudge into a running turn, a
+  notice-only message (lane errors, usage warning, host load, a verified
+  assignment notice; replies are taken only after the assignment check has
+  settled the message), a re-prompt into a rate limit (it waits for the
+  limit to clear), or any re-prompt after a refusal, a policy block or an
+  account restriction, including the one re-prompt after a person
+  acknowledges a restriction; there the reply waits for an ordinary wake or
+  a person's own resume. This is the coordinator's conservative reading of
+  AGENTS.md, pending the owner. The rule is `decide.CarriesReplies`, a pure
+  function with table tests, plus the supervisor's notice-only check.
+- **What a waiting reply overrides: idle spacing only.** When the target is
+  idle and the only reason not to wake is that the last idle wake was too
+  recent, the check wakes with the reply. The idle hold, the send-cap
+  reserve, running lanes, a switch-back and a quota switch all still come
+  first; after a switch-back the reply is `not_sent_moved`. This is the
+  coordinator's default pending the owner.
+- **The frame** prefixes every line of the text with `| ` and states its
+  line and byte counts between `----- begin <id> -----` and
+  `----- end <id> -----`, so no line of a reply can close its frame or pass
+  for a frame line, a loop-message block header or a Looptender notice.
+  Invisible characters are refused when the reply is written: Unicode Cf,
+  Zl and Zp, variation selectors, U+034F, the Hangul fillers U+115F, U+1160,
+  U+3164 and U+FFA0, and U+2800. Two exceptions keep ordinary emoji: a
+  zero-width joiner between two So symbols (the one before may carry U+FE0F
+  or a skin tone), and U+FE0E or U+FE0F directly after an So symbol, a
+  digit, `#` or `*`. Tag-sequence flags (England, Scotland, Wales) are
+  refused.
+- **Settling runs on every check**, before any hold, pause, stop, disabled,
+  completed or observed-only early return, so expiry and text removal never
+  wait for the loop to be resumed. Archiving (the command, Studio, a handoff
+  approval or a succession) marks waiting replies `not_sent` and removes
+  every reply's text at once, because an archived loop is not checked
+  again.
+- **A reply taken for a wake that is then not sent** (the send reservation
+  or the assignment record refused it) returns to
+  waiting, so no wake is spent and nothing is left `unknown` without a send.
+- **`--resume`** is refused for a loop that is not awaiting a person, or is
+  paused, stopped or completed, so it never lifts what a plain Studio
+  **Reply and resume…** would not. The refusal is checked again inside the
+  resume's own control-lock update, so a stop or pause set a moment earlier
+  is never undone.
+- **Every mode is person-only**, `--list` and `--withdraw` included, since
+  `--list --show` reads the text and a withdraw removes a person's words.
+  The check is cooperative, not proof of a person; what it does not stop is
+  listed in [operations](../operations.md#answering-a-waiting-loop). The
+  command is refused on Windows, where the process tree cannot be read.
+- **Words.** "Reply" here is a person's text to a loop; it is not the
+  loop-message kind `reply` that one loop sends another.
+- **Backups.** Studio's build replacement leaves `replies.json` out of its
+  state backup, so the text never outlives its 24-hour removal there; undo
+  restores only the binary.
+- **Refused up front:** a reply to an archived loop, a loop whose primary is
+  observed only, or a completed loop without `--resume`.
+- **Daemon:** the wait between checks ends when `replies.json` changes, the
+  same way it ends on a control change.
+- **Provenance:** the reply ids are not added to `lastPromptSend` in
+  `state.json`: a new field there is a state-format change, which this slice
+  does not make. `runs.jsonl` records each reply's id, size, surface and
+  outcome beside the check that sent it.
 
 ### Slice 2: Studio
 

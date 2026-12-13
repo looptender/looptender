@@ -159,9 +159,14 @@ func panelPageKeyValid(key string) bool {
 
 func panelOpeningKeyValid(key string) bool {
 	if page, ok := strings.CutPrefix(key, studioOpenKey+"/"); ok {
-		return page == studioAccountsPage || panelKeyPattern.MatchString(page)
+		return page == studioAccountsPage || studioAccountPageValid(page) || panelKeyPattern.MatchString(page)
 	}
 	return key == "" || key == studioOpenKey || panelPageKeyValid(key)
+}
+
+func studioAccountPageValid(page string) bool {
+	id, ok := strings.CutPrefix(page, studioAccountsPage+"/")
+	return ok && panelAccountID.MatchString(id)
 }
 
 func panelOpeningTarget(pagePath, key string) string {
@@ -171,6 +176,8 @@ func panelOpeningTarget(pagePath, key string) string {
 		return pagePath + studioPagePrefix
 	case studio && page == studioAccountsPage:
 		return pagePath + studioPagePrefix + studioAccountsPage
+	case studio && studioAccountPageValid(page):
+		return pagePath + studioPagePrefix + studioAccountsPage + "?account=" + strings.TrimPrefix(page, studioAccountsPage+"/")
 	case studio:
 		return pagePath + studioPagePrefix + "?loop=" + page
 	case strings.HasPrefix(key, "a"):
