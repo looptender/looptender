@@ -2093,6 +2093,9 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		if !text.NoticeOnly {
 			text.Text, stepCarried = t.withModelStepNote(text.Text)
 		}
+		if !d.ChildErrorWake {
+			text = t.withContextImportLine(text, a)
+		}
 		var backlogNotice *backlogDelivery
 		if d.Action == decide.Wake && !d.AssignmentWake && !text.NoticeOnly && loop.PRBacklog != nil {
 			var allowed bool

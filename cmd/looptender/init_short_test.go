@@ -22,6 +22,7 @@ func onTerminal(t *testing.T, terminal bool) {
 
 func threadLookup(t *testing.T, provider string, err error) *[]string {
 	t.Helper()
+	importAsPerson(t, false)
 	var asked []string
 	old, oldOffer := initThreadProvider, detectNewThreadOffer
 	initThreadProvider = func(_ context.Context, _ func(string) (string, error), thread string) (string, error) {
@@ -299,4 +300,21 @@ func TestInitShortWizardRefusesATaskInTwoLines(t *testing.T) {
 		t.Fatalf("%d %s %s", code, out, errOut)
 	}
 	wroteNothing(t, f)
+}
+
+func TestInitShortWizardAsksAboutContextImportForABBThread(t *testing.T) {
+	onTerminal(t, true)
+	threadLookup(t, "codex", nil)
+	importAsPerson(t, true)
+	f := newSetupFixture(t)
+	code, out, errOut := f.typed(t, f.shortArgs(), "example-thread-loop", "Fictional task, done when checked.", "bb", "", "thr_example01", "2", "example-thread-loop")
+	if code != 0 || !strings.Contains(out, "Bring this conversation's context into project memory?") {
+		t.Fatalf("%d %s %s", code, out, errOut)
+	}
+	importAsPerson(t, false)
+	g := newSetupFixture(t)
+	code, out, errOut = g.typed(t, g.shortArgs(), "example-thread-loop", "Fictional task, done when checked.", "bb", "", "thr_example01", "example-thread-loop")
+	if code != 0 || strings.Contains(out, "Bring this conversation's context") {
+		t.Fatalf("control: an agent session was asked: %d %s %s", code, out, errOut)
+	}
 }
