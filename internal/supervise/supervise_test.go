@@ -133,6 +133,7 @@ func (w *world) opts(now time.Time) Options {
 		SessionDir:  w.sessions,
 		RegistryDir: filepath.Join(w.sessions, "registry"),
 		InboxDir:    filepath.Join(w.sessions, "inbox"),
+		MessagesDir: filepath.Join(w.sessions, "messages"),
 		Successors:  func(string, string) ChildSuccessorMaker { return noSuccessors{} },
 		NewAdapter: func(a config.Agent, stateDir, target string) (adapter.Adapter, error) {
 			f, ok := w.adapters[target]
