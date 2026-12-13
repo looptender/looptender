@@ -54,7 +54,7 @@ func TestDoctorBillingEnvironment(t *testing.T) {
 				v, ok := tc.environ[name]
 				return v, ok
 			}
-			doctorBillingEnvironment(&r, "fallback-a", tc.agent, lookup)
+			doctorBillingEnvironment(&r, "fallback-a", tc.agent, lookup, billingSourceFor(daemonStatus{State: "not_recorded"}))
 			var got []string
 			for _, c := range r.Checks {
 				got = append(got, c.ID)
@@ -113,7 +113,7 @@ func TestDoctorAndTurnAuditShareTheClaudeBillingList(t *testing.T) {
 	r := doctorReport{}
 	doctorBillingEnvironment(&r, "fallback-a", config.Agent{Adapter: "claude", Claude: &config.Claude{Workdir: "/example/work"}}, func(string) (string, bool) {
 		return billingStandIn, true
-	})
+	}, billingSourceFor(daemonStatus{State: "not_recorded"}))
 	warned := map[string]bool{}
 	for _, c := range r.Checks {
 		if c.Status == "warning" {
