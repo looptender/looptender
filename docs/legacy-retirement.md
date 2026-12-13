@@ -112,6 +112,14 @@ manager-specific retirement plan; a retired predecessor receives retirement only
   failure-evidence regressions cover timeout, output overflow and launch failure.
 - Linux and Darwin without cgo refuse native use; Windows and other platforms
   refuse the command. Cross-compilation is not native platform acceptance.
+- The published release archives, and the Homebrew formula that installs them,
+  are built without cgo, so on macOS they carry the refusing backend. v0.4.0's
+  `darwin_arm64` archive records `CGO_ENABLED=0`, and its `legacy-retire
+  prepare|execute|reconcile` exits 1 with `legacy-retire requires the reviewed
+  Darwin native backend; no action taken` before reading or writing any file.
+  Only a binary built from source on a Mac with cgo (the default with Xcode's
+  command line tools) has the native backend. See
+  [release builds without cgo](testing.md#release-builds-without-cgo).
 - No power-loss certification, forced PID reuse, arbitrary manager behavior,
   descendant termination, old loaded-daemon test, automatic recovery or safe
   replacement claim follows from these tests.

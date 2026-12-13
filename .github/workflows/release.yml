@@ -11,7 +11,7 @@ jobs:
   release:
     name: Build and publish
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -23,7 +23,7 @@ jobs:
         run: test -s "docs/releases/${GITHUB_REF_NAME}.md"
       - name: Verify embedded memory resources before builds
         run: python3 -B scripts/generate-memory-resources.py --check
-      - run: go test ./...
+      - run: go test -timeout 20m ./...
       - run: scripts/build-release.sh "$GITHUB_REF_NAME"
       - name: Verify archives and smoke-check the native package
         run: |

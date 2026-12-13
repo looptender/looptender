@@ -1,0 +1,5 @@
+{"at":"2026-12-12T12:54:04.935164Z","loop":"headless-stopped","event":"control","action":"enable","reason":"enabled"}
+{"at":"2026-12-01T09:01:00Z","loop":"headless-stopped","event":"tick","action":"wake","reason":"idle","state":"idle","target":"primary","outcome":"succeeded"}
+{"at":"2026-12-01T09:06:00Z","loop":"headless-stopped","event":"tick","action":"none","reason":"idle; previous idle wakes changed nothing looptender can see; next idle wake spaced","state":"idle","target":"primary","outcome":"succeeded"}
+{"at":"2026-12-12T12:54:05.206296Z","loop":"headless-stopped","event":"control","action":"stop","reason":"stop requested"}
+{"at":"2026-12-01T09:11:00Z","loop":"headless-stopped","event":"tick","action":"none","reason":"stop requested; session not running","state":"idle","target":"primary","outcome":"succeeded"}

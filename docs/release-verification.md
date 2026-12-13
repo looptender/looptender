@@ -15,6 +15,140 @@ Every release archive is checked for three things:
 - **Third-party notices.** `THIRD_PARTY_NOTICES` reproduces the terms of the Go runtime and standard library and of every module linked into the executable. `scripts/build-release.sh` runs `scripts/third-party-notices.sh --check` first and stops when the file does not match the modules of the six release targets, so a module added without its notice cannot be released. Pull-request CI runs the same check. After adding or updating a module, run `scripts/third-party-notices.sh`, read the result and commit it.
 - **Homebrew formula.** The tap is a separate repository. Its license field names the Sustainable Use License, and its install check confirms these files are present ([v0.2.0 evidence](#v020-release-and-package-evidence)).
 
+## v0.5.0 release preparation
+
+The pre-tag record for **v0.5.0**, **BB plugin v0.6.0** and **macOS menu app 0.3.0** (source only). The candidate is `main` at `d27d897aea59b006e466dc8e63bfdfbed535e8d2`, the merge of #1081, which passed merge-queue [Checks run 49007669847](https://github.com/looptender/looptender/actions/runs/49007669847). The tag goes on the merge commit of the tag-preparation pull request, which changes documentation only. Nothing below is a claim about the published release. All runs were on 2026-12-12 (UTC), with fictional loops and stand-in agents; no provider, BB or real configuration directory was used.
+
+**Candidate install.** The candidate was installed on the maintainer's Mac as `v0.5.0-rc.1`: `CGO_ENABLED=0`, Go 1.27.3, `vcs.modified=false`, executable SHA-256 `4f068a24f734d986b97fda33a89af239c9b0550ceb2b6ee5027d4174e7413df0`. Every loop's state directory and the accounts directory were copied first, but while supervision ran, not with it stopped as [operations](operations.md#upgrading-and-rolling-back) asks. The device was already on state format 11, so this was 11 → 11: every running daemon adopted the build in place, every `control.json` and the accounts catalog stayed byte-identical, and `validate` passed on every registered loop.
+
+**Person-only checks, reported by the owner on 2026-12-13** on the installed candidate: Studio opened from the menu app, and a loop paused and resumed in Studio. These are the owner's report, not observed by an agent. They do not say how the menu app was started or what the Overview showed. The other person-only checks in the [plan](releases/v0.5.0-plan.md#24-live-checks-only-a-person-can-do) were not reported.
+
+**State format and incident journal schema.**
+- The installed candidate's `__adopt-build --probe` reports `{"protocol":1,"stateFormat":11,"version":"v0.5.0-rc.1","configArg":true}`.
+- The archive executable below reports `stateFormat` 11 too.
+- The probe does not report the journal schema. A build of `d27d897a` appended records to the v0.4.0 fixtures' incident journals in the upgrade proof below, and each journal is at schema 15 afterwards, as before.
+
+**Upgrade proof on the candidate commit, macOS arm64.** `generate.sh` into an empty directory, from the published v0.4.0 macOS arm64 archive (checksum matched), then `upgrade-proof.sh`, run from a clean worktree at `d27d897a`. `generate.sh` also rewrites the committed fixtures; they were restored before `upgrade-proof.sh` built the new executable, which reports `vcs.modified=false`.
+- New build: `go build` of `d27d897a` with the default cgo setting, Go 1.27.3, label `main-d27d897aea59`, SHA-256 `d68da5c3…02aeec`, probe `stateFormat` 11. Old: `v0.4.0`, `97f8af7b…6660b`, probe `stateFormat` 8.
+- **67 checks passed, none failed.** The running v0.4.0 daemon recorded `adopted` to the new build and refused to move back to v0.4.0. The rest matched the [first run](#v050-candidate-upgrade-from-v040-and-rollback): holds, notes, goals and completion kept, nothing sent because of the upgrade, the accounts catalog raised to schema 3 and refused by v0.4.0 until restored, and the documented rollback working.
+
+**Upgrade proof on Linux amd64, in CI.** [Release rehearsal run 49019273131](https://github.com/looptender/looptender/actions/runs/49019273131), job [Upgrade proof from the published v0.4.0 Linux amd64 archive](https://github.com/looptender/looptender/actions/runs/49019273131/job/150776748625), on `ubuntu-24.04` with Go 1.26.11.
+- **The commit is not the candidate.** It is a throwaway branch, `cb/v050-release-rehearsal`, at `a427f237`. That commit is `d27d897a` plus one workflow file, so the Go source is identical. The branch was never a pull request and was deleted afterwards.
+- **What it changes.** The job downloads the published `keepgoing_0.4.0_linux_amd64.tar.gz` and checks it against v0.4.0's `checksums.txt`; its executable's SHA-256 is `ce7c7899…d637`. It runs Linux copies of the two scripts. The changes are the archive name and the two pinned SHA-256 values in `generate.sh`, and the accounts path in `upgrade-proof.sh`: `$HOME/.config` instead of `$HOME/Library/Application Support`.
+- **67 checks passed, none failed.** These include: the daemon adopts the installed build; the same process supervises afterwards, running the new build (`lsof`); and it refuses to move back to v0.4.0.
+- This is the first native Linux run of the daemon move. It was a CI runner, not an installed service.
+
+**Release archives, built the release's way on macOS.** In a clean worktree at `d27d897a`, `GOTOOLCHAIN=go1.26.11 scripts/build-release.sh v0.5.0`. That is the Go version `release.yml` sets, `CGO_ENABLED=0`, and all six targets. Nothing was uploaded or published.
+- **Checks before the build.** `scripts/generate-memory-resources.py --check` and `scripts/third-party-notices.sh --check` passed, both inside the script and when run on their own. This is the plan's notices check, for all six targets.
+- **The archives.** `shasum -a 256 -c checksums.txt` reported OK for all six. `tar -tzf` and `unzip -Z1` listed exactly the executable, `README.md`, `LICENSE`, `LICENSING.md`, `LICENSES/Apache-2.0.txt` and `THIRD_PARTY_NOTICES` in each. `unzip -tq` found no errors in either Windows ZIP. Archive checksums change from build to build with file times, so they are not recorded.
+- **The native macOS arm64 executable** (SHA-256 `6ea94119…cfd4cbc`) was run with `HOME` and `TMPDIR` in an empty scratch directory, which stayed empty:
+  - `version`: `v0.5.0`.
+  - `__adopt-build --probe`: `{"protocol":1,"stateFormat":11,"version":"v0.5.0","configArg":true}`.
+  - `scripts/smoke-release.py` passed all six setups.
+  - `scripts/smoke-memory-package.py --archives dist` passed 5 tests and verified all six targets, with `resourceManifestSHA256` `b57c87d5…a952`.
+  - `scripts/smoke-recovery.py` passed `bb`, `process`, `claude` and `codex`.
+- **The tag commit builds the same executable.** The tag-preparation pull request changes documentation only. A macOS arm64 executable built the release's way from its branch (`93ae0a10`, before the date is set) is byte-identical to the one above, SHA-256 `6ea94119…cfd4cbc`. The other archive files are unchanged by it; only file times differ.
+- **What the cgo-free build leaves out.**
+  - **The native process checks behind `legacy-retire`.** `internal/legacyretire/native_darwin.go` is still the only file with `import "C"`. In its place the archive builds `native_other.go`, which answers every native call with `ErrUnavailable`. `CGO_ENABLED=0 go test ./internal/legacyretire` passed on macOS with Go 1.26.11, and that runs the test asserting this.
+  - **The presence helper.** This is not a cgo matter: `build-release.sh` sets no `main.presenceHelperCDHashes`. The installed candidate's executable contains the helper's pinned CDHash and the archive's does not, so on macOS the archive's executable answers "this build does not include the presence helper" and cannot ask for a grant. The notes say both.
+
+**The release workflow's limits.** `release.yml` at `d27d897a` gives the job 20 minutes, and `go test ./...` runs with Go's default timeout of 10 minutes per package. Three rehearsals ran the job's steps on `ubuntu-24.04` without publishing, with Go 1.26.11 and no Go cache, as a tag push will have. A tag cannot read a branch's cache, and no workflow saves `setup-go`'s cache on `main`.
+- [Run 49019273131](https://github.com/looptender/looptender/actions/runs/49019273131/job/150776748783): passed in 18 min 4 s. `go test ./...` took 11 min 9 s, `cmd/looptender` 528 s, and `build-release.sh` 5 min 43 s.
+- [Run 49021916389](https://github.com/looptender/looptender/actions/runs/49021916389/job/150785318322), same source: **failed**. `cmd/looptender` reached 600 s and `go test` stopped it (`panic: test timed out after 10m0s`, while a test 2 s old was running). The package is now longer than the default timeout on some runs.
+- [Run 49023287759](https://github.com/looptender/looptender/actions/runs/49023287759/job/150789775100), with #1091's limits (`go test -timeout 20m`, job 35 minutes): passed in 22 min 18 s, with `cmd/looptender` at 625.5 s.
+- A tag pushed with `d27d897a`'s `release.yml` can fail this way. #1091 merged as `9934e9a7`, after [merge-queue Checks run 49026916062](https://github.com/looptender/looptender/actions/runs/49026916062), and the tag-preparation pull request carries it. `9934e9a7` differs from `d27d897a` only in `.github/workflows/release.yml`, so the Go source and the archive executable are unchanged.
+
+**CI on the candidate, per platform.** Merge-queue [Checks run 49007669847](https://github.com/looptender/looptender/actions/runs/49007669847) on `d27d897a`; every job passed.
+- **Linux amd64:** [Race partition 0](https://github.com/looptender/looptender/actions/runs/49007669847/job/150739036924), [Race partition 1](https://github.com/looptender/looptender/actions/runs/49007669847/job/150739036892) and [Race partition 2](https://github.com/looptender/looptender/actions/runs/49007669847/job/150739036978) run the Go suite under the race detector, including `TestScenarioUpgradeFromV040`. [Other checks (ubuntu-24.04)](https://github.com/looptender/looptender/actions/runs/49007669847/job/150739036919) runs `go vet ./...` and named checks.
+- **macOS arm64:** [Other checks (macos-26)](https://github.com/looptender/looptender/actions/runs/49007669847/job/150739036893) runs the platform packages under the race detector and the macOS-only checks.
+- **Windows amd64:** the four Windows access diagnostics jobs, [storage and controls](https://github.com/looptender/looptender/actions/runs/49007669847/job/150739036909), [tasks and setup](https://github.com/looptender/looptender/actions/runs/49007669847/job/150739036865), [adapters, accounts and runs](https://github.com/looptender/looptender/actions/runs/49007669847/job/150739036866) and [processes](https://github.com/looptender/looptender/actions/runs/49007669847/job/150739036868), run `go vet ./cmd/looptender` and named Windows tests. They do not run the whole suite, and run no daemon move or rollback.
+- **macOS amd64, Linux arm64 and Windows arm64:** no CI job. They are only cross-compiled, by `build-release.sh`.
+- The plan asks for this citation on the merge commit of the tag-preparation pull request. That commit does not exist yet; its merge-queue run is the one to cite.
+
+**Not verified here.**
+- The published archives. They are built by the tag's workflow and checked after publication.
+- The archives' executables other than macOS arm64 (Linux amd64 is smoke-checked by the rehearsal and by the release workflow).
+- A Linux or Windows install, and Windows adoption and rollback.
+- The upgrade proof with an archive's executable.
+- Every check the [plan](releases/v0.5.0-plan.md#24-live-checks-only-a-person-can-do) leaves to a person.
+
+## v0.5.0 candidate: upgrade from v0.4.0 and rollback
+
+**Fixture-level, one platform run natively.** Run on 2026-12-12 on macOS arm64 against `main` at `c75dfd06` (#1045). This is not a release record: nothing was installed on a real device, tagged or published, and no provider, BB or real configuration directory was used. Stand-in `bb`, `claude` and `codex` from the scenario suite answered every agent command, and `HOME`, the XDG directories and `TMPDIR` pointed into a scratch directory.
+
+**Builds.** Old: the published `keepgoing_0.4.0_darwin_arm64.tar.gz`, downloaded with `gh release download` into a new empty directory outside the checkout. Its SHA-256 `82b07d69…a7` matched the release's `checksums.txt` and the value recorded below, and its executable (`97f8af7b…6660b`) reported `v0.4.0` and `__adopt-build --probe` `{"protocol":1,"stateFormat":8}`. New: `go build` of `c75dfd06`, labelled `main-c75dfd062cd3` (SHA-256 `30cce1f1…`), probe `{"protocol":1,"stateFormat":11}`. The incident journal schema is 15 in both.
+
+**How to repeat it.** `internal/scenario/testdata/released/v0.4.0/generate.sh <empty-dir>` downloads and checks the archive against the pinned archive and executable SHA-256, and has v0.4.0 create the state. `upgrade-proof.sh <same-dir>` does the rest and writes `report.txt`. The committed fixtures from the first script are what `TestScenarioUpgradeFromV040` runs with no network ([testing](testing.md#scenario-suite-t2)). Pull-request CI runs it on Linux, in the Ubuntu race partition that runs the scenario package. CI's macOS jobs run only the platform packages, so on macOS it was run locally.
+
+**The accounts catalog, added after the first run.** `upgrade-proof.sh` also copies the per-user `accounts` directory with the state directories. After the upgrade, the new build lists the v0.4.0 catalog without changing its schema, then adds a Grok Build account with its own login folder, which raises the catalog to schema 3. Without the restore, v0.4.0's `accounts list` exits 1 with `catalog unavailable` and leaves the file unchanged. After the `accounts` directory is restored, `accounts list` works again. Against `main` at `0a9bae61`, 67 checks passed and none failed. In a run where the add was refused, the catalog stayed at schema 1, and the add, schema and v0.4.0 refusal checks all failed.
+
+**State made by v0.4.0.** Five loops: a BB loop held for a person after one re-prompt, with a BB fallback on another provider, probe health and a goal at revision 2; a paused BB loop; a completed BB loop whose completion names goal revision 1; a BB loop with a working session and no hold; and a headless Claude Code loop stopped by a person, with its turn files. `limits.max_sends` is set on all five. Also an accounts catalog with two entries, five registry entries and the session claims. In all, 6 sends to the stand-ins.
+
+**Upgrade: 62 checks passed, none failed.**
+- A v0.4.0 daemon was started for the working loop from an install layout: `bin/looptender` → `current/looptender`, with `current` → `builds/v0.4.0`. Its first check sent one wake. That was before any upgrade: the session had been working since the fixture's clock, 11 days earlier. The daemon was then stopped with `daemon-shutdown`, every state directory was copied, and the daemon was started again, as [upgrading and rolling back](operations.md#upgrading-and-rolling-back) says.
+- `current` moved to `builds/main`. After its next check the daemon recorded `adopted` from `v0.4.0` (`97f8af7b…`) to `main-c75dfd062cd3` (`30cce1f1…`). `lsof` showed the same process ID executing `builds/main/looptender`, and the next check ran on the new build.
+- On the new build, every loop passed `validate`, `status` and `timeline` with exit 0. `doctor` exited 0 on all five. Its warnings are all explained:
+  - `supervisor.version`: the last check used another build label, as it must right after an upgrade.
+  - `wake_policy`: prompts written at policy version 9 are sent with this build's version 14. The prompts name the old binary's own path because the fixture ran `init` with it directly; an install's link would name the same program.
+  - `heartbeat`: the fixture's checks are 11 days old.
+  - `routes.single`: the loops were set up with one route.
+  - `agent.primary.login`: unavailable, because the login check is not answered by the stand-in.
+- A check on each held loop exited 0. Each `control.json` was byte-identical (all holds and notes kept), the goal kept revisions 1 and 2, the completion still named revision 1, and the journals stayed at schema 15 with their earlier records.
+- **Nothing was sent because of the upgrade**: 7 sends before `current` moved, 7 after the adoption, the checks and every command above.
+- The new build's first writes added one state-format field (`childHashesKeyed`, in the working loop's `state.json`) and files outside the state format that v0.4.0 ignores (`bb-program.json`, `bb-concurrency.json`, `git-unread.json`, `lanes.key`, `send-window.json`, `build-adoption.json`).
+- With `current` moved back to `builds/v0.4.0` under the running new build, the daemon refused it (`the installed build is older than this loop's state format; going back needs the documented stop, restore and start`) and carried on.
+
+**Rollback.**
+- **The supported way back: restore the backup.** After `daemon-shutdown`, restoring every state directory from the copy and moving `current` back gave this: v0.4.0's `status` and `timeline` exited 0 on all five; `control.json` matched the backup; a check on each held loop exited 0 and sent nothing; and a v0.4.0 daemon started from `current` ran checks, with 0 sends.
+- **What a rollback does not undo.** Anything the new build did after the backup is lost: checks, journal records, and sends made and counted. The state-directory files the new build created outside the state format, listed above, stay in place, unread by v0.4.0. Per-user files are not all like that: see the accounts catalog below. Studio, Cortex, router-set and usage-reserve files were not exercised.
+- **v0.4.0 without the backup does not fail closed.** On the directories the new build had written, `status`, `validate`, `timeline`, `tick` and `pause` all exited 0, and its checks sent nothing in this run. Its first check of the working loop dropped `childHashesKeyed` from `state.json`, and it would drop the other fields added since format 8 the same way (listed in [operations](operations.md#upgrading-and-rolling-back)). That loses data quietly rather than refusing. It cannot be changed in a published binary, so the release notes must say it and point to the backup.
+- **The one loop v0.4.0 refuses** is one whose `control.json` holds a tagged local claim (a JSON array). Tested with a crafted claim record, not a real enrolled claim: `status`, `tick`, `pause` and `resume` each exited 1 (`control.json could not be read …`, `cannot unmarshal array …`), nothing was sent and the file was left byte for byte.
+
+**The accounts catalog does not roll back by itself.** This was run on 2026-12-12 against a build of `main` at `da168464`, before #1058, with the catalog v0.4.0 had made in the fixture work directory (schema 1, two fictional entries). An extra fictional loop named a catalog account. No real login or catalog was read.
+- **Ordinary actions on the new build kept schema 1:** `accounts list`, `accounts check`, `accounts use` and `accounts order`, and `status`, `tick` and `doctor` of the loop that names an account. `check` rewrote the file with its new observation.
+- **The Grok Build entry raised it.** `accounts add --provider cursor --selection explicit_directory` (a Grok Build login folder) raised it to schema 3. `accounts remove` of that entry left it at 3: the code keeps a catalog at 3 once it has been loaded at 3. The same entry is written by `accounts connect`, Studio's and the panel's account flows, which all save through the same update (from the code).
+- **v0.4.0 on the schema-3 catalog:**
+  - `accounts list`, `check`, `order` and `add` exited 1 (`accounts: catalog unavailable`);
+  - `init --account` and `fallbacks add --account --dry-run` exited 2 (`the accounts catalog could not be read`);
+  - `doctor` on the loop warned `accounts.catalog` ("Supervision is not affected");
+  - `validate`, `status`, `tick` and `doctor` of that loop exited 0;
+  - the catalog was left byte for byte.
+- **From v0.4.0's code, not run:** the panel's Accounts view shows the catalog as unavailable with no cards (`dock.go`), and `router run` with an accounts directory exits 1 (`router: cannot load accounts catalog`).
+- **Other files in the accounts directory.** v0.4.0 reads `logins.json`, the account order, the usage readings, `usage-refresh.json` and `usage-polling.json`; between v0.4.0 and `da168464` these have the same schema numbers and the same persisted fields. Four new quota-read reasons (`shell_route`, `partial_reading`, `account_type`, `api_key`) can be produced only by the Grok Build quota reader (`partial_reading`, `account_type`, `api_key`; `shell_route` is accepted but never written), which saves them in `grok-build-subscription-quota.json`, a file v0.4.0 does not read.
+- **Not checked:** usage polling run for hours, and router start on the new build.
+- **Restoring the copy works.** The catalog copied just before the Grok Build entry was added was put back, and v0.4.0's `accounts list` exited 0 and listed both entries.
+- **Consequence:** the backup must include the `accounts` directory, and restoring it is the way back. The [v0.5.0 notes](releases/v0.5.0.md#going-back-to-v040) say so.
+
+**Builds of `main` between v0.4.0 and now, from code.** The field list the state-format test fingerprints was computed with its own walk at v0.4.0 and at each merge that changed the format:
+
+| Commit | PR | Format | Fields |
+| --- | --- | --- | --- |
+| v0.4.0 | | 8 | 645 |
+| `322fe2a0` | #765 | 9 | 655 |
+| `5e65a629` | #788 | 10 | 658 |
+| `9ce2ec69` | #807 | 10 | 665 |
+| `d295d899` | #799 | 10 | 667 |
+| `5d54da19` | #805 | 10 | 668 |
+| `6bdef557` | #960 | 11 | 670 |
+| `4fd07668` | #957 | 11 | 679 |
+
+`main` today has the same 679.
+
+- **Every step only adds fields.** None is removed, renamed or retyped, so today's build reads a state directory from any of those builds. Adopting `main` from such a build therefore carries no more risk than adopting it from v0.4.0.
+- **What differs is the reverse case.** Format 10 meant four field sets (merges on 2026-12-06 between 05:20Z and 07:01Z). Format 11 meant two: #960, merged at 2026-12-10T07:44Z, lacked #957's `control.json` fields until 10:33Z. A running daemon adopts a build of the same format number, so installing an earlier build of the same number over a later one is not refused, and that build then drops the fields it lacks at its next write. This is not a v0.5.0 path. Recommended line for the notes: upgrades are claimed from v0.4.0 only; builds of `main` from between the releases are not tested, and installing an older one over a newer one is not refused when they share a format number.
+
+**Not tested.**
+- Windows: a daemon there keeps its build by design, and rollback on Windows was not run.
+- Linux natively: CI runs the fixture test there, but the daemon script was run on macOS only.
+- The fixture test in CI on macOS: it ran there only locally.
+- A service-managed daemon (launchd or systemd), and scheduler-run checks.
+- A live loop, a real provider or BB.
+- Upgrading from any intermediate `main` build: the analysis above is from code only.
+- v0.3.0 or earlier straight to v0.5.0.
+- A loop under a real enrolled local claim.
+- The per-user files outside state directories.
+- The candidate's own release archive: this used `go build` with the default cgo setting, while the archives are built with `CGO_ENABLED=0`.
+
 ## v0.4.0 release and package evidence
 
 [v0.4.0](https://github.com/looptender/looptender/releases/tag/v0.4.0) tags `99e098fd7b7ce1d4d253c43cc20cb676bf211e8b`, the merge of #693 (2026-12-01T05:24:43Z), and includes **BB plugin v0.5.0** and **macOS menu app 0.2.0** source. The [Build and publish job](https://github.com/looptender/looptender/actions/runs/46590221782) passed on that commit (published 2026-12-01T06:33:42Z): embedded memory resource check, `go test ./...`, six archive builds via `scripts/build-release.sh`, checksum verification, native Linux amd64 package smoke checks (`smoke-release.py`, `smoke-memory-package.py`, `smoke-recovery.py`), and publication.

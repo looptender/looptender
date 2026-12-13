@@ -613,3 +613,20 @@ func TestDoctorGrokBuildACPWithoutOptInSaysAuthenticateIsOff(t *testing.T) {
 		t.Fatalf("%+v", login)
 	}
 }
+
+func TestDoctorMissingWorkdirSaysSoAndRunsNothing(t *testing.T) {
+	for _, adapter := range []string{"claude", "codex"} {
+		f := newDoctorFixture(t)
+		delete(f.loop, "bb")
+		f.loop["adapter"] = adapter
+		f.loop[adapter] = map[string]any{"cli": f.executable, "workdir": filepath.Join(f.root, "not-created-yet")}
+		f.save(t)
+		code, r, _ := f.run(t, func(context.Context, string, []string, map[string]string, string) ([]byte, error) {
+			t.Fatal("doctor ran the CLI without a working directory")
+			return nil, nil
+		})
+		if code != 1 || doctorCheckByID(t, r, "agent.primary.workdir").Status != "error" || doctorCheckByID(t, r, "agent.primary.version").Status != "unavailable" || doctorCheckByID(t, r, "agent.primary.login").Status != "unavailable" {
+			t.Fatalf("%s: %d %+v", adapter, code, r)
+		}
+	}
+}

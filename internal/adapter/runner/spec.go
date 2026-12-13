@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"sort"
 	"time"
 
@@ -434,6 +435,18 @@ func (h *Headless) LatestTurnUsage() (adapter.TurnUsage, bool) {
 	sum := sha256.Sum256([]byte(waitKey(st.Record)))
 	u.ID = hex.EncodeToString(sum[:16])
 	return u, true
+}
+
+func (h *Headless) LastTurn() (string, bool) {
+	rec, err := h.dir.record()
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "", true
+	case err != nil || rec.StartedAt.IsZero():
+		return "", false
+	}
+	sum := sha256.Sum256([]byte(waitKey(rec)))
+	return hex.EncodeToString(sum[:12]), true
 }
 
 func (h *Headless) AdoptInteraction(ctx context.Context) error {
