@@ -200,6 +200,17 @@ Rules:
   the account is only assumed, or when an observed directory differs from the
   account the route names ([accounts](accounts.md#which-account-a-bb-route-is-observed-on)
   covers how directories are observed). It never names a path.
+- **Hold note.** A held entry in `needsYou` may carry the note left with the
+  hold: the text given to `looptender await-user --note` or `pause --note` and
+  stored in the loop's control record, never transcript or prompt text. It is
+  sent only with `?identifiers=1`, as `note` (whole, at most 280 characters,
+  the same clip as the panel); `noteMasked` is true when a word in it is shaped
+  like an identifier (a `thr_`, `loop_`, `proj_`, `env_` or `host_` ID, a path,
+  a web or email address, an IPv4 address, a long code), and `maskedNote` is
+  then the text with each such word read as `[hidden]`, so a surface can hide
+  them at once. Default reads (remote Studio, Ask, API reads without
+  `?identifiers=1`) carry no note text, only `noteWithheld: true` when a note
+  exists. Nothing is decided from a note.
 - `needsYou[].actions` and `loops[].can` list the changes the loop's control
   record allows now. Whether this session may carry them out is decided at
   `prepare` (resume needs a person's session on a panel a person started).
@@ -296,7 +307,7 @@ Rules:
   empty when `level` is `ok` or `unknown`. No filesystem paths, hostnames, or
   secrets are included.
 - No paths, transcript text, prompt text, thread IDs or hold notes on default
-  reads.
+  reads; a hold note is sent only with `?identifiers=1` (above).
 - **Loop detail fields (S5).** Each loop in `loops` may also carry additive
   detail fields:
   - `limits`: configured loop bounds (`label`, `phrase`, optional `used`, `max`,

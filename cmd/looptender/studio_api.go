@@ -77,6 +77,10 @@ type studioNeed struct {
 	RequiresPresence bool       `json:"requiresPresence,omitempty"`
 	ExpiresAt        *time.Time `json:"expiresAt,omitempty"`
 	ActionNote       string     `json:"actionNote,omitempty"`
+	Note             string     `json:"note,omitempty"`
+	NoteMasked       bool       `json:"noteMasked,omitempty"`
+	MaskedNote       string     `json:"maskedNote,omitempty"`
+	NoteWithheld     bool       `json:"noteWithheld,omitempty"`
 }
 
 type studioLane struct {
@@ -489,6 +493,17 @@ func studioCan(can []string) []string {
 	return out
 }
 
+func studioNeedNote(need *studioNeed, n dockNeed, identifiers bool) {
+	if n.Note == "" {
+		return
+	}
+	if !identifiers {
+		need.NoteWithheld = true
+		return
+	}
+	need.Note, need.NoteMasked, need.MaskedNote = n.Note, n.NoteMasked, n.MaskedNote
+}
+
 func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	out := studioSnapshot{SchemaVersion: studioSchemaVersion, ReadAt: r.ReadAt, Complete: r.Complete, Build: build,
 		NeedsYou: []studioNeed{}, Loops: []studioLoop{}}
@@ -585,7 +600,9 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 		if actions == nil {
 			actions = []string{}
 		}
-		out.NeedsYou = append(out.NeedsYou, studioNeed{Key: n.Key, Loop: n.Loop, Kind: n.Kind, Waiting: n.Waiting, By: n.By, Reason: n.Reason, Since: n.Since, Actions: actions})
+		need := studioNeed{Key: n.Key, Loop: n.Loop, Kind: n.Kind, Waiting: n.Waiting, By: n.By, Reason: n.Reason, Since: n.Since, Actions: actions}
+		studioNeedNote(&need, n, r.Identifiers)
+		out.NeedsYou = append(out.NeedsYou, need)
 	}
 	out.NeedsYou = append(out.NeedsYou, studioApprovalNeedsFromReport(r)...)
 	out.Summary.NeedsYou = len(out.NeedsYou)

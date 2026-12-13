@@ -486,7 +486,7 @@ func (s *studioAPI) settingsDoc(ctx context.Context, remoteMode, canEdit, identi
 		CanRequest:      true,
 		QueryParam:      "identifiers=1",
 		AppliesTo:       []string{studioSnapshotPath, studioEventsPath, studioSkillsPath},
-		WithheldSummary: "Lane titles, native lane route names, and skill file paths are withheld by default; secrets, tokens, webhook URLs, and transcripts are never returned.",
+		WithheldSummary: "Lane titles, native lane route names, hold notes, and skill file paths are withheld by default; secrets, tokens, webhook URLs, and transcripts are never returned.",
 	}
 	if remoteMode {
 		identifiers = studioIdentifiersSettings{
@@ -494,7 +494,7 @@ func (s *studioAPI) settingsDoc(ctx context.Context, remoteMode, canEdit, identi
 			DefaultShown:    false,
 			CanRequest:      false,
 			AppliesTo:       []string{},
-			WithheldSummary: "Identifiers (lane titles, native lane route names, and skill file paths) are always withheld on remote Studio sessions; secrets, tokens, webhook URLs, and transcripts are never returned.",
+			WithheldSummary: "Identifiers (lane titles, native lane route names, hold notes, and skill file paths) are always withheld on remote Studio sessions; secrets, tokens, webhook URLs, and transcripts are never returned.",
 		}
 	}
 
