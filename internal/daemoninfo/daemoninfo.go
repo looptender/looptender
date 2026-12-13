@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/looptender/looptender/internal/billingenv"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/snapshot"
 )
@@ -48,6 +49,11 @@ type Snapshot struct {
 	ConfigUnavailableSince *time.Time `json:"configUnavailableSince,omitempty"`
 	Adoption               string     `json:"adoption,omitempty"`
 	Owner                  *Owner     `json:"owner,omitempty"`
+	InheritedBilling       *Inherited `json:"inheritedBilling,omitempty"`
+}
+
+type Inherited struct {
+	Names []string `json:"names"`
 }
 
 type Owner struct {
@@ -90,7 +96,7 @@ func StartWithLease(stateDir, version string, dryRun bool, lease *lock.DaemonLea
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{lease: lease, listener: l, path: filepath.Join(stateDir, FileName), endpoint: endpoint{l.Addr().String(), hex.EncodeToString(key)}, done: make(chan struct{}), snapshot: Snapshot{ProcessID: os.Getpid(), InvocationID: localInvocationID(), StateID: identity, Version: version, StartedAt: time.Now().UTC(), Phase: "checking", DryRun: dryRun}}
+	s := &Server{lease: lease, listener: l, path: filepath.Join(stateDir, FileName), endpoint: endpoint{l.Addr().String(), hex.EncodeToString(key)}, done: make(chan struct{}), snapshot: Snapshot{ProcessID: os.Getpid(), InvocationID: localInvocationID(), StateID: identity, Version: version, StartedAt: time.Now().UTC(), Phase: "checking", DryRun: dryRun, InheritedBilling: &Inherited{Names: billingenv.Inherited(os.LookupEnv)}}}
 	runID := sha256.Sum256(key)
 	s.snapshot.ShutdownID = hex.EncodeToString(runID[:])
 	b, _ := json.Marshal(s.endpoint)
@@ -348,6 +354,9 @@ func Query(ctx context.Context, stateDir string) (Snapshot, error) {
 	}
 	if !ValidInvocationID(snap.InvocationID) {
 		snap.InvocationID = ""
+	}
+	if snap.InheritedBilling != nil {
+		snap.InheritedBilling.Names = billingenv.OnlyKnown(snap.InheritedBilling.Names)
 	}
 	identity, err := stateIdentity(stateDir)
 	if err != nil || snap.StateID != identity {
