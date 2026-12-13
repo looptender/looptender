@@ -145,6 +145,8 @@ type Input struct {
 
 	QuotaSwitch     QuotaSwitch
 	PersonalReserve PersonalReserve
+
+	RepliesPending int
 }
 
 type IdleSpacing struct {
@@ -306,6 +308,7 @@ type Decision struct {
 	SendReserveWithheld bool
 	QuotaSwitch         bool
 	ReserveSwitch       bool
+	ReplyWake           bool
 }
 
 const SendLimitReason = "loop send limit reached; resume from Needs you in Looptender Studio to renew the allowance, or raise loop.limits.max_sends"
@@ -383,6 +386,7 @@ func observedWake(in Input) Decision {
 	}
 	ordinary := in
 	ordinary.ObservedOnly, ordinary.ObservedWake = false, false
+	ordinary.RepliesPending = 0
 	ordinary.IdleSpacing.HoldAfter = 0
 	d := decideRules(ordinary)
 	switch {
@@ -526,7 +530,7 @@ func decideRules(in Input) Decision {
 		if o.ActiveChildren == 0 && laneSettledWake(in) {
 			return Decision{Action: Wake, Reason: LaneSettledWakeReason, LaneSettledWake: true}
 		}
-		if idleSpaced(in) {
+		if idleSpaced(in) && !replyWaiting(in) {
 			return Decision{Action: None, Reason: IdleSpacedReason, IdleWait: IdleUnchanged}
 		}
 		if o.ActiveChildren == 0 && idleHold(in) {
@@ -540,6 +544,9 @@ func decideRules(in Input) Decision {
 		}
 		if in.SendsNearCap && in.IdleUnchanged && !childErrorNoticeDue(in) {
 			return Decision{Action: None, Reason: SendReserveReason, SendReserveWithheld: true}
+		}
+		if replyWaiting(in) {
+			return Decision{Action: Wake, Reason: ReplyWakeReason, ReplyWake: true}
 		}
 		return Decision{Action: Wake, Reason: IdleWakeReason, IdleWake: true}
 	case Active:
@@ -802,6 +809,30 @@ func usageWarningWake(in Input) bool {
 		o.State == Idle && in.InWindow && !o.ChildrenUnverified &&
 		!o.RetryUnverified && !o.Retrying && o.Queued == 0 && o.Background == 0 &&
 		in.SinceWake >= in.MinWakeInterval
+}
+
+const ReplyWakeReason = "a person's reply is waiting"
+
+func CarriesReplies(d Decision, o Observation) bool {
+	switch d.Action {
+	case Wake:
+		return true
+	case Reprompt:
+		if Declined(o.ErrorClass) || o.ErrorClass == ErrRateLimit {
+			return false
+		}
+		switch d.Reason {
+		case RefusedContinueReason, RefusalWaitReason, DeclineAcknowledgedReason, RestrictedReason:
+			return false
+		}
+		return true
+	}
+	return false
+}
+
+func replyWaiting(in Input) bool {
+	o := in.Obs
+	return in.RepliesPending > 0 && !in.ObservedOnly && o.State == Idle && !o.ChildrenUnverified
 }
 
 const HostOverloadWakeReason = "host overloaded"

@@ -212,10 +212,11 @@ type panelPreview struct {
 }
 
 type panelResult struct {
-	Outcome string   `json:"outcome"`
-	Text    string   `json:"text"`
-	Retry   bool     `json:"retry,omitempty"`
-	Lines   []string `json:"lines,omitempty"`
+	Outcome string                     `json:"outcome"`
+	Text    string                     `json:"text"`
+	Retry   bool                       `json:"retry,omitempty"`
+	Lines   []string                   `json:"lines,omitempty"`
+	Choices []routerDefaultLoginChoice `json:"choices,omitempty"`
 }
 
 type panelChangeReply struct {
@@ -761,6 +762,9 @@ func applyClientArchive(ctx context.Context, directory, id, operation, origin, c
 			r.Controls = &clientControls{f.Enabled, f.Paused, f.Stop, f.AwaitingUser, f.Completed}
 			if state.Append(entry.StateDir, state.Event{Loop: entry.Loop, Event: "control", Action: "archive", Reason: f.Summary()}) != nil {
 				r.Issues = append(r.Issues, "run_history_unavailable")
+			}
+			if closeArchivedReplies(entry.StateDir, time.Now().UTC()) != nil {
+				r.Issues = append(r.Issues, "replies_unavailable")
 			}
 			return nil
 		}

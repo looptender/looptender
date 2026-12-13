@@ -31,6 +31,7 @@ import (
 	"github.com/looptender/looptender/internal/prbacklog"
 	"github.com/looptender/looptender/internal/probe"
 	"github.com/looptender/looptender/internal/prompt"
+	"github.com/looptender/looptender/internal/reply"
 	"github.com/looptender/looptender/internal/report"
 	rd "github.com/looptender/looptender/internal/rundiscovery"
 	"github.com/looptender/looptender/internal/session"
@@ -151,6 +152,7 @@ type Result struct {
 	MissingWorktrees        int              `json:"missingWorktrees,omitempty"`
 	UnreadWorktrees         []UnreadNote     `json:"unreadWorktrees,omitempty"`
 	ProgressHoldDeferred    bool             `json:"progressHoldDeferred,omitempty"`
+	Replies                 []ReplyNote      `json:"replies,omitempty"`
 	Recorded                bool             `json:"-"`
 }
 
@@ -163,8 +165,10 @@ func (e progressError) Error() string { return e.text }
 func (e progressError) Unwrap() error { return e.cause }
 
 type tick struct {
-	nativeLanes nativelane.Summary
-	messages    messageCarry
+	nativeLanes       nativelane.Summary
+	carried           []reply.Reply
+	repliesDueAtStart int
+	messages          messageCarry
 
 	admission                decide.Admission
 	overloadNotice           bool
@@ -633,6 +637,7 @@ func (t *tick) run() error {
 	t.incidentAdapter = agent.Adapter
 
 	gate := ctl.Gate()
+	t.repliesDueAtStart = t.settleReplies(target, t.loopEnded(gate))
 	if gate.Stop {
 		return t.stop(target, agent, gate)
 	}
@@ -958,6 +963,7 @@ func (t *tick) run() error {
 	t.idleTurns, _ = a.(adapter.TurnRecorder)
 	in.IdleSpacing = t.idleSpacingInput(obs, ctl)
 	in.SendsNearCap, in.IdleUnchanged = t.sendWindowInput(obs, ctl, target, in.IdleSpacing)
+	in.RepliesPending = t.repliesDueAtStart
 	restricted := obs.State == decide.Error && obs.ErrorClass == decide.ErrRestricted
 	if !restricted || t.st.DeclineHeldTarget != target {
 		t.st.DeclineHeldTarget, t.st.DeclineHeldAt = "", time.Time{}
@@ -2101,16 +2107,26 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		if !assignmentAllowed {
 			return nil
 		}
+		t.carryReplies(d, text)
+		if d.ReplyWake && len(t.carried) == 0 {
+			t.res.Action, t.res.Reason = string(decide.None), "the reply was withdrawn or could not be read before it was sent; nothing was sent"
+			return nil
+		}
 		if !reserved {
 			action := string(d.Action)
 			if d.Reason == decide.RefusedContinueReason {
 				action = refusalContinueAction
 			}
+			if d.ReplyWake {
+				action = replyAction
+			}
 			if _, err := t.reserveSend(action, t.res.Target); err != nil {
+				t.untakeReplies()
 				return err
 			}
 		}
 		if err := t.consumeAssignment(); err != nil {
+			t.untakeReplies()
 			return err
 		}
 		t.res.Recovery = ""
@@ -2118,8 +2134,10 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 			t.res.Recovery = string(decide.RecoverByPrompt)
 		}
 		text = t.carryMessages(text)
+		text.Text = reply.Compose(t.carried, text.Text)
 		err = t.send(a, text, mode, t.res.Target, string(d.Action))
 		t.messagesSent(err)
+		t.repliesSent(t.carried, err)
 		t.noteBacklog(backlogNotice, err)
 		t.reserve = reserveReports + t.reserveNetwork
 		var refused adapter.ErrNotStarted
@@ -2160,7 +2178,11 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 			}
 			return err
 		}
-		t.report(string(d.Action), fmt.Sprintf("%s: %s %s (%s)", loop.Name, d.Action, t.res.Target, d.Reason), nil)
+		if n := len(t.carried); n > 0 {
+			t.report(string(d.Action), fmt.Sprintf("%s: %s %s (%s); carried %d person's reply, %d bytes", loop.Name, d.Action, t.res.Target, d.Reason, n, replyBytes(t.carried)), map[string]any{"replies": n})
+		} else {
+			t.report(string(d.Action), fmt.Sprintf("%s: %s %s (%s)", loop.Name, d.Action, t.res.Target, d.Reason), nil)
+		}
 	case decide.AwaitUser:
 		kind := ""
 		switch d.Reason {
@@ -2483,6 +2505,12 @@ func (t *tick) record(actErr error) error {
 	if err := state.Append(t.loop.StateDir, ev); err != nil {
 		return err
 	}
+	for _, r := range t.res.Replies {
+		if err := state.Append(t.loop.StateDir, state.Event{At: t.now, Loop: t.loop.Name, Event: "reply", Target: t.res.Target, Outcome: r.Outcome,
+			Extra: map[string]any{"id": r.ID, "bytes": r.Bytes, "surface": r.Surface}}); err != nil {
+			return err
+		}
+	}
 	t.res.Outcome, t.res.Recorded = outcome, true
 	return actErr
 }
@@ -2515,7 +2543,7 @@ func contains(list []string, s string) bool {
 func (t *tick) reserveSend(action, target string, key ...string) (int64, error) {
 	max := t.loop.Limits.MaxSends
 	notSend := action == "stop" || strings.HasPrefix(action, "stop:") || strings.HasPrefix(action, "report:")
-	if notSend {
+	if notSend || action == replyAction {
 		max = 0
 	}
 	if t.admission.Defer && !notSend && !t.overloadNotice {

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Prove the held-reader regression detects the original Windows implementation."""
 import json
 import os
 from pathlib import Path
@@ -34,7 +33,9 @@ with tempfile.TemporaryDirectory(prefix="antigravity-snapshot-negative-") as dir
         cwd=root, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         timeout=120, check=False,
     )
-    print(result.stdout, end="")
+    print("Negative control output: the original implementation should fail here. Lines marked 'control>' come from that run and do not fail this job by themselves.")
+    for line in result.stdout.splitlines():
+        print("control> " + line)
     expected = "replacement while production reader is open:"
     if result.returncode == 0 or expected not in result.stdout or "[build failed]" in result.stdout:
         raise SystemExit("Original reader/writer pair did not fail at the intended replacement assertion")
