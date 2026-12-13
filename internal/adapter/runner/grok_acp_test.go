@@ -435,6 +435,9 @@ func TestACPQuotaResetIsStrict(t *testing.T) {
 	if _, ok := acpFutureReset(time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC), time.Date(2031, 1, 1, 0, 0, 0, 0, time.UTC)); ok {
 		t.Error("a past reset was accepted")
 	}
+	if acpResetHorizon != 35*24*time.Hour {
+		t.Fatalf("reset horizon %v, want 35 days", acpResetHorizon)
+	}
 	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 	for name, tc := range map[string]struct {
 		at time.Time
