@@ -21,6 +21,7 @@ var (
 	cortexSafeBeforeLock   func(i int)
 	cortexSafeAfterRead    func()
 	cortexSafeBeforeRename func(i int)
+	cortexSafeAfterRecheck func()
 	cortexSafeAfterWrite   func(i int) error
 )
 
@@ -237,7 +238,10 @@ func (h *cortexSafeHandle) removeStaleTemps() {
 	}
 	prefix := "." + h.name + ".write-"
 	for _, n := range names {
-		if strings.HasPrefix(n, prefix) && strings.HasSuffix(n, ".tmp") {
+		if !strings.HasPrefix(n, prefix) || !strings.HasSuffix(n, ".tmp") {
+			continue
+		}
+		if id := strings.TrimSuffix(strings.TrimPrefix(n, prefix), ".tmp"); len(id) == 16 && strings.Trim(id, "0123456789abcdef") == "" {
 			unix.Unlinkat(h.dir, n, 0)
 		}
 	}
@@ -288,6 +292,9 @@ func (h *cortexSafeHandle) write(data []byte) error {
 	}
 	if err := h.unchangedSinceRead(); err != nil {
 		return err
+	}
+	if cortexSafeAfterRecheck != nil {
+		cortexSafeAfterRecheck()
 	}
 	if h.creating {
 		if e := unix.Linkat(h.dir, tmp, h.dir, h.name, 0); e != nil {

@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender/internal/cortexgaps"
 	"github.com/looptender/looptender/internal/cortexjournal"
@@ -315,8 +317,24 @@ func TestCortexSafeWriteKeepsLineEndingsAndIndentation(t *testing.T) {
 	}
 }
 
+func TestCortexSafeWriteCreatesANewFileOnlyIfTheNameIsStillFree(t *testing.T) {
+	dir := cortexSafeMemory(t)
+	p := filepath.Join(dir, "example-new.md")
+	cortexSafeAfterRecheck = func() { os.WriteFile(p, []byte("Direct.\n"), 0600) }
+	t.Cleanup(func() { cortexSafeAfterRecheck = nil })
+	code, _, e := cortexSafeRun(t, "decision", "add", "--memory", dir, "--note", "example-new", "--description", "fictional", "--text", "Tool text.")
+	if code == 0 || !strings.Contains(e, "file_changed") {
+		t.Fatal(code, e)
+	}
+	if got, _ := os.ReadFile(p); string(got) != "Direct.\n" {
+		t.Fatalf("a file created after the re-check was overwritten: %q", got)
+	}
+}
+
 func TestCortexSafeWriteRemovesStaleTemporaryFiles(t *testing.T) {
 	dir := cortexSafeMemory(t)
+	odd := filepath.Join(dir, "coordinator", ".WORK.md.write-notes.tmp")
+	os.WriteFile(odd, []byte("keep"), 0600)
 	stale := filepath.Join(dir, "coordinator", ".WORK.md.write-0123456789abcdef.tmp")
 	other := filepath.Join(dir, "coordinator", ".DECISIONS.md.write-0123456789abcdef.tmp")
 	os.WriteFile(stale, []byte("half"), 0600)
@@ -329,6 +347,9 @@ func TestCortexSafeWriteRemovesStaleTemporaryFiles(t *testing.T) {
 	}
 	if _, err := os.Stat(other); err != nil {
 		t.Fatal("removed another file's temporary file without its lock")
+	}
+	if _, err := os.Stat(odd); err != nil {
+		t.Fatal("removed a file that only shares the temporary prefix")
 	}
 }
 
@@ -350,5 +371,31 @@ func TestCortexDecisionRetryAfterAPartialWriteDoesNotRepeat(t *testing.T) {
 	}
 	if code, _, e := cortexSafeRun(t, args...); code == 0 || !strings.Contains(e, "decision_exists") {
 		t.Fatal("a repeated decision was accepted", e)
+	}
+	var out, errOut bytes.Buffer
+	nextDay := func() time.Time { return cortexSafeClock().Add(24 * time.Hour) }
+	for _, n := range cortexAgentMarker {
+		os.Unsetenv(n)
+	}
+	if code := cortexCommandWithClock(env{ctx: context.Background(), stdout: &out, stderr: &errOut}, args, nextDay); code != 0 {
+		t.Fatal("the same decision on a later day was refused", errOut.String())
+	}
+	rec, _ = os.ReadFile(filepath.Join(dir, "coordinator", "DECISIONS.md"))
+	if bytes.Count(rec, []byte("Ship on the fictional date.")) != 2 {
+		t.Fatalf("%q", rec)
+	}
+}
+
+func TestCortexDecisionCitesAPullRequestWithoutALink(t *testing.T) {
+	dir := cortexSafeMemory(t)
+	text := "Merge after review, see https://github.com/example/repo/pull/1234 and #1234."
+	if code, _, e := cortexSafeRun(t, "decision", "add", "--memory", dir, "--one-off", "--text", text); code != 0 {
+		t.Fatal(e)
+	}
+	if rec, _ := os.ReadFile(filepath.Join(dir, "coordinator", "DECISIONS.md")); !bytes.Contains(rec, []byte(text+" Memory: one-off")) {
+		t.Fatalf("%q", rec)
+	}
+	if code, out, _ := cortexSafeRun(t, "check", "--memory", dir); code != 0 {
+		t.Fatal(out)
 	}
 }

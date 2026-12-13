@@ -694,8 +694,9 @@ func cortexDecisionCommand(e env, args []string, nowFn func() time.Time) int {
 			before = []byte("# Decisions\n")
 		}
 		tail := row[len("- "+stamp):]
+		day := "- " + now.Format("2006-01-02") + " "
 		for _, l := range strings.Split(string(before), "\n") {
-			if strings.HasSuffix(strings.TrimRight(l, "\r"), tail) {
+			if l = strings.TrimRight(l, "\r"); strings.HasPrefix(l, day) && strings.HasSuffix(l, tail) {
 				return nil, cortexCodeErr("decision_exists")
 			}
 		}

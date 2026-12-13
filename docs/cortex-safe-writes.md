@@ -59,8 +59,9 @@ take `--json`.
   temporary file beside the target, synced and renamed over it, so a crash
   leaves the old file or the new one; a crash never leaves an empty new note.
   An append keeps every earlier byte and the file's line endings (CRLF stays
-  CRLF). A temporary file left by a killed write is removed by the next write
-  to the same file.
+  CRLF). A temporary file left by a killed write (exactly
+  `.<name>.write-<16 hex digits>.tmp`) is removed by the next write to the
+  same file.
 - **Keeps file modes.** An existing file keeps its mode; a new file is `0600`
   and a new folder `0700`.
 - **Is journaled without text.** One line per changed file goes into
@@ -139,7 +140,8 @@ operation, writes the note that carries it:
 
 The decision text may not itself name a note: text containing `Memory:`,
 `[[` or `](` is refused with `text_names_a_note`, so the row's only note
-reference is the one the command wrote. The row goes to `--record` (default
+reference is the one the command wrote. To cite a pull request or page, write
+a bare URL or `#1234`; neither is read as a note. The row goes to `--record` (default
 `coordinator/DECISIONS.md`, created when missing) as one list item:
 
 ```text
@@ -155,8 +157,9 @@ status` then shows them as unattributed if those files were journaled before.
 
 Running the same command again is safe. If the note already ends with the
 same decision text (a retry after a partial write), it is not appended again.
-If the record already has a row with the same text and note, the command
-refuses with `decision_exists` and writes nothing. An existing note that is
+If the record already has a row from the same day (UTC) with the same text
+and note, the command refuses with `decision_exists` and writes nothing; the
+same decision recorded on a later day is a new row. An existing note that is
 empty (a 0-byte file left by an older build or another tool) is written as a
 new note, with front matter.
 
