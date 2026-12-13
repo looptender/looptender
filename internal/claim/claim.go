@@ -60,6 +60,7 @@ type Record struct {
 	Generation int64     `json:"generation"`
 	ReleasedAt time.Time `json:"releasedAt,omitzero"`
 	ReleasedBy *By       `json:"releasedBy,omitempty"`
+	LongNotice time.Time `json:"longNotice,omitzero"`
 }
 
 func (r Record) valid() bool {

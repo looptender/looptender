@@ -235,6 +235,47 @@ func TestClaimSessionWaitsForARunningCheckAndSaysSo(t *testing.T) {
 	}
 }
 
+func TestClaimSessionDoesNotTakeTheCheckLock(t *testing.T) {
+	f := newFixture(t)
+	dir := archiveFixtureDir(t, f)
+	withClaimClock(t, time.Now().UTC())
+	asPerson(t)
+	withReplyChain(t, false)
+	os.Remove(filepath.Join(dir, lock.Tick+".lock"))
+	if code, out, errs := f.run("claim", "session"); code != exitOK {
+		t.Fatalf("%s %s", out, errs)
+	}
+	if _, err := os.Stat(filepath.Join(dir, lock.Tick+".lock")); !os.IsNotExist(err) {
+		t.Fatalf("claim session took the check lock: %v", err)
+	}
+}
+
+func TestClaimExtendKeepsTheLongNotice(t *testing.T) {
+	f := newFixture(t)
+	dir := archiveFixtureDir(t, f)
+	now := time.Now().UTC().Truncate(time.Second)
+	withClaimClock(t, now)
+	asPerson(t)
+	withReplyChain(t, false)
+	if code, _, errs := f.run("claim", "session"); code != exitOK {
+		t.Fatal(errs)
+	}
+	noticed := now.Add(-time.Minute)
+	if _, err := claim.Update(claim.Dir(dir), claim.KindSession, func(cur *claim.Record, _ bool) (claim.Change, error) {
+		next := *cur
+		next.LongNotice = noticed
+		return claim.Change{Next: &next}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errs := f.run("claim", "session", "--for", "3h"); code != exitOK {
+		t.Fatal(errs)
+	}
+	if r, err := claim.Load(claim.Dir(dir), claim.KindSession); err != nil || r == nil || !r.LongNotice.Equal(noticed) {
+		t.Fatalf("extend dropped the notice: %+v %v", r, err)
+	}
+}
+
 func TestClaimStatusOmitsTheDeviceName(t *testing.T) {
 	f := newFixture(t)
 	withClaimClock(t, time.Now().UTC())

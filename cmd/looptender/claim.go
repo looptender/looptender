@@ -127,7 +127,7 @@ func claimSet(e env, cfg *config.Config, d time.Duration, now time.Time) int {
 	r, err := claim.Update(claim.Dir(cfg.Loop.StateDir), claim.KindSession, func(cur *claim.Record, _ bool) (claim.Change, error) {
 		next := claim.Record{Loop: cfg.Loop.Name, Since: now, At: now, Until: now.Add(d), By: claim.By{Kind: claim.ByPerson, Device: claimDevice()}}
 		if cur != nil && cur.State(now) == claim.Active {
-			next.Since, extended = cur.Since, true
+			next.Since, next.LongNotice, extended = cur.Since, cur.LongNotice, true
 		}
 		return claim.Change{Next: &next}, nil
 	})
@@ -152,13 +152,12 @@ func claimAfterSet(e env, cfg *config.Config) {
 	deadline := time.Now().Add(claimCheckWait)
 	told := false
 	for {
-		l, err := lock.AcquireNamed(cfg.Loop.StateDir, lock.Tick)
-		if err == nil {
-			l.Release()
+		running, err := lock.Held(cfg.Loop.StateDir, lock.Tick)
+		if err != nil {
+			fmt.Fprintln(e.stdout, "whether a check of this loop is running could not be read; a check re-reads the claim before it sends anything")
 			break
 		}
-		if !errors.Is(err, lock.ErrHeld) {
-			fmt.Fprintln(e.stdout, "whether a check of this loop is running could not be read; a check re-reads the claim before it sends anything")
+		if !running {
 			break
 		}
 		if !told {

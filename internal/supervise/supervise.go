@@ -674,6 +674,9 @@ func (t *tick) run() error {
 		if t.move != nil {
 			t.settleMove("refused", "person_claim", "a person's claim on this loop's session stood (looptender claim session), so the move to "+t.move.Route+" was dropped; ask again after it is released")
 		}
+		if pc == decide.PersonClaimHeld {
+			t.noticeLongClaim()
+		}
 		d := t.decide("person_claim", decide.Input{Control: gate, PersonClaim: pc})
 		res.Action, res.Reason = string(d.Action), d.Reason
 		res.State, res.Window = "not observed", "not checked"

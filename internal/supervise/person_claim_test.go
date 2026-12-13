@@ -189,3 +189,40 @@ func TestPersonMoveUnderAClaimNamesThePersonsClaim(t *testing.T) {
 		t.Fatalf("reports %v", got)
 	}
 }
+
+func TestAClaimExtendedPastTwelveHoursRaisesOneNotice(t *testing.T) {
+	w := newWorld(t, true, false)
+	f := &fakeAdapter{name: "primary", obs: decide.Observation{State: decide.Idle}}
+	w.adapters["primary"] = f
+	rfc := func(d time.Duration) string { return t0.Add(d).UTC().Format(time.RFC3339) }
+	writeClaimRecord(t, w.dir, claimBody(rfc(-13*time.Hour), rfc(-time.Hour), rfc(time.Hour)))
+	for i := 0; i < 2; i++ {
+		res, err := Tick(context.Background(), w.cfg, w.opts(t0.Add(time.Duration(i)*time.Minute)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Action != "none" || res.Reason != decide.PersonInSessionReason || len(f.sent) != 0 {
+			t.Fatalf("check %d: %+v", i, res)
+		}
+	}
+	if w.reportTypes() != "await_user" || !strings.Contains(w.reports[0].Text, "more than 12h0m0s through extensions") || w.reports[0].Data["personClaim"] != "long" {
+		t.Fatalf("reports=%s %+v", w.reportTypes(), w.reports)
+	}
+	r, err := claim.Load(claim.Dir(w.dir), claim.KindSession)
+	if err != nil || r == nil || !r.LongNotice.Equal(t0) || r.State(t0) != claim.Active || r.By.Kind != claim.ByPerson {
+		t.Fatalf("record %+v %v", r, err)
+	}
+}
+
+func TestAClaimUnderTwelveHoursRaisesNoNotice(t *testing.T) {
+	w := newWorld(t, true, false)
+	w.adapters["primary"] = &fakeAdapter{name: "primary", obs: decide.Observation{State: decide.Idle}}
+	rfc := func(d time.Duration) string { return t0.Add(d).UTC().Format(time.RFC3339) }
+	writeClaimRecord(t, w.dir, claimBody(rfc(-11*time.Hour), rfc(-time.Hour), rfc(time.Hour)))
+	if _, err := Tick(context.Background(), w.cfg, w.opts(t0)); err != nil {
+		t.Fatal(err)
+	}
+	if w.reportTypes() != "" {
+		t.Fatalf("reports=%s", w.reportTypes())
+	}
+}
