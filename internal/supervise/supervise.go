@@ -78,6 +78,7 @@ type Options struct {
 	CommandPrefix    string
 	RegistryDir      string
 	InboxDir         string
+	MessagesDir      string
 }
 
 type ProbeNote struct {
@@ -128,6 +129,7 @@ type Result struct {
 	ErroredChildrenPartial  bool             `json:"erroredChildrenPartial,omitempty"`
 	ChildErrorNote          bool             `json:"childErrorNote,omitempty"`
 	LanesLimited            int              `json:"lanesLimited,omitempty"`
+	LoopMessages            int              `json:"loopMessages,omitempty"`
 	ChildErrorNoticeStopped bool             `json:"childErrorNoticeStopped,omitempty"`
 	Handoff                 *HandoffNote     `json:"handoff,omitempty"`
 	OwnerMovedTo            string           `json:"ownerMovedTo,omitempty"`
@@ -165,6 +167,7 @@ func (e progressError) Unwrap() error { return e.cause }
 type tick struct {
 	nativeLanes nativelane.Summary
 	carried     []reply.Reply
+	messages    messageCarry
 
 	admission                decide.Admission
 	overloadNotice           bool
@@ -2084,6 +2087,7 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 			text = prompt.HostOverloadOnly(t.decisionInput.Obs.ActiveChildren)
 			usageCarried = false
 		}
+		t.planMessages(d)
 		var stepCarried bool
 		if !text.NoticeOnly {
 			text.Text, stepCarried = t.withModelStepNote(text.Text)
@@ -2125,12 +2129,14 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		if d.Action == decide.Reprompt {
 			t.res.Recovery = string(decide.RecoverByPrompt)
 		}
+		text = t.carryMessages(text)
 		t.carried = nil
 		if (d.Action == decide.Wake || d.Action == decide.Reprompt) && !text.NoticeOnly && !t.observedOnly() {
 			t.carried = t.takeReplies(t.res.Target)
 		}
 		text.Text = reply.Compose(t.carried, text.Text)
 		err = t.send(a, text, mode, t.res.Target, string(d.Action))
+		t.messagesSent(err)
 		t.repliesSent(t.carried, err)
 		t.noteBacklog(backlogNotice, err)
 		t.reserve = reserveReports + t.reserveNetwork
