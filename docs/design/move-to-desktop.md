@@ -410,7 +410,72 @@ another app's sidebar: no provider documents a way for an outside program to
 add to it, and doing so would mean writing into the app's own session store.
 Question 9.
 
-## 8. AGENTS.md
+## 8. Where the loop runs now
+
+Owner, 2026-12-13: "i think it should rename itself when it moves to claude
+desktop or somethign like that", then "between providers". A coordinator named
+"Example · Coordinator (headless Claude Code)" kept that name while the person
+worked in it from Claude desktop, and they could not find it.
+
+After any move (BB thread, headless, Claude desktop, the Codex app, another
+provider) every surface should say where the loop runs now. Two shapes:
+
+| | (a) Rewrite the display name on a move | (b) Keep the name, show the place as a label from state |
+| --- | --- | --- |
+| What changes | The move replaces the host part of the name: "(headless Claude Code)" becomes "(Claude desktop)". | The name stays the person's. A separate label, computed from the loop's state each time it is read, says where it runs: "BB thread · Codex", "Headless · Claude Code · default login", "Claude desktop · you, until 15:40". |
+| Goes stale | Yes. A limit handoff, a switch-back or a session opened by hand changes the place without a move; each would need its own rename, and any missed one lies. | No. It is read from the target, its route and login, and the claim at the moment it is shown. |
+| A name a person typed | Overwritten, or needs a parser to find the host part in free text. Breaks the [display-name contract](../operations.md#one-name-per-line-of-work): a pinned name is used as written. | Never touched. |
+| Where it shows | Wherever the name shows. | Studio (beside the name, and as a filter), the menu (second line), `status` (`runs on:` line, `naming.place` in JSON), and the wake line ("Automatic looptender wake for loop Example, running headless on Claude Code: …"), so the agent also knows where it is. |
+
+**Recommendation: (b).** It cannot go stale, it never overwrites what a person
+chose, and it answers the owner's problem (finding the loop) wherever the name
+is shown. The search and filter in Studio and the menu match the label as
+well as the name, so "desktop" finds the loop.
+
+### Names that already carry a host
+
+Many names end in a bracketed host or provider, because shared rule 10 names
+coordinators "<Project> · Coordinator (<provider>)". Looptender does not edit
+them silently:
+
+- Pinned and custom names are left as written.
+- When a name ends in a bracketed qualifier that names a host or provider
+  (the same recognition already used to trim
+  [inherited automatic names](../operations.md#one-name-per-line-of-work)) and
+  it disagrees with the label, Studio shows "Name says headless Claude Code;
+  runs in Claude desktop" and offers **Remove "(headless Claude Code)" from
+  the name**, a reviewed rename the person confirms. Nothing changes without
+  that click.
+- Automatic names that follow a BB title keep following it; a move away from
+  BB keeps the trimmed name, as succession already does.
+- The convention in shared rule 10 bakes the provider into every new name. A
+  separate change to that rule (owner's word, through the Looptender
+  coordinator) would drop it once the label ships. Question 10.
+
+### Titles Looptender cannot or must not change
+
+- **Claude desktop and the Codex app** title a session themselves, from its
+  content. Looptender never writes a provider's session store, so it cannot
+  rename them. What a Looptender session is titled there is not documented
+  and was not checked. Finding the session goes through Studio's **Open in
+  app**, not the app's sidebar.
+- **A BB thread's title** belongs to BB and to whoever renames it. Looptender
+  does not rename the thread it leaves (it never touches that conversation)
+  and does not rename the new one; the brief tells the new thread to name
+  itself by the project's convention, as today.
+- **Antigravity and Grok Build** apps show no CLI sessions at all.
+
+### The honest limit
+
+A session a person opens in an app by hand (copying the command, or from the
+app's own list) is invisible to Looptender: no provider tells it. Until the
+[claim](#5-a-wake-racing-a-person-in-the-same-session) exists, the label can
+only say "Headless · Claude Code · default login", never "Claude desktop".
+With the claim, **Open in app** records which app, and the label says it while
+the claim stands. A session opened by hand without a claim still shows as
+headless, and still races wakes (#1103).
+
+## 9. AGENTS.md
 
 Read against every sentence of the Engineering section:
 
@@ -439,7 +504,7 @@ Read against every sentence of the Engineering section:
 
   Question 8. The exact wording is shown again in the PR that edits AGENTS.md.
 
-## 9. Slices
+## 10. Slices
 
 ### Slice 1: "I am in this session" (#1103)
 
@@ -449,6 +514,13 @@ stand-in headless agents: a claim withholds a wake, expiry and release resume
 wakes, stop and pause still win. No state-format change (a new file beside
 `control.json`). It is first because the race is live today on any loop a
 person opens in an app.
+
+### Slice 1b: where it runs
+
+The derived place label (8) on `status`, `naming.place`, the wake line, the
+menu and Studio, with the mismatch note and the reviewed rename. Independent
+of the move; tested with fixture loops on each target kind. Can run beside
+slice 1.
 
 ### Slice 2: `route account` and the daemon's `loginEnv`
 
@@ -500,9 +572,14 @@ step, and nothing here authorizes an install.
 7. **Handoff first.** Offer "ask the loop to write its handoff first" in the
    review, off by default? Recommended: offered, on by default for
    coordinators. Default: **on**.
-8. **AGENTS.md.** Add the sentence in section 8? Recommended: add, since a
+8. **AGENTS.md.** Add the sentence in section 9? Recommended: add, since a
    check now starts a new conversation on a person's request. Default:
    **add**.
 9. **Lanes.** Studio as the place for lanes, with a per-lane Open in app link
    (settled lanes; running ones read only), and no attempt to put lanes into
    another app's sidebar? Recommended: yes. Default: **studio**.
+10. **Where it runs.** Show the running place as a label derived from state
+    on every surface, keep the person's name untouched, offer a reviewed
+    rename where a bracketed host in the name disagrees, and change shared
+    rule 10 to stop putting the provider in new names once the label ships?
+    Recommended: yes, shape (b). Default: **label**.
