@@ -38,9 +38,10 @@ type Request struct {
 }
 
 type Deps struct {
-	Now   func() time.Time
-	Git   func(ctx context.Context, dir string, args ...string) error
-	Start func(ctx context.Context, agent config.Agent, turnDir, prompt string) error
+	Now    func() time.Time
+	Git    func(ctx context.Context, dir string, args ...string) error
+	Start  func(ctx context.Context, agent config.Agent, turnDir, prompt string) error
+	Getenv func(string) string
 }
 
 func RunGit(ctx context.Context, dir string, args ...string) error {
@@ -129,6 +130,9 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 	if r.Branch == "" || r.Base == "" || strings.HasPrefix(r.Branch, "-") || strings.HasPrefix(r.Base, "-") {
 		return Lane{}, errors.New("native lanes: --branch and --base are required")
 	}
+	if !PublishableBranch(r.Branch) {
+		return Lane{}, errors.New("native lanes: --branch must be ASCII letters, digits, '-', '_', '.' and '/', at most 100 characters; it is published in the lane's record")
+	}
 	if !filepath.IsAbs(r.Repo) {
 		return Lane{}, errors.New("native lanes: --repo must be an absolute path")
 	}
@@ -149,6 +153,11 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 	now := d.Now().UTC()
 	lane := Lane{ID: r.ID, Loop: r.Loop, Route: r.Route, Adapter: r.Agent.Adapter, Backend: BackendHeadless,
 		Repo: r.Repo, Base: r.Base, Branch: r.Branch, Worktree: worktree, SpawnedAt: now, State: Unknown}
+	getenv := d.Getenv
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	lane.SessionHome = SessionHomeOf(r.Agent, getenv)
 	err = update(r.StateDir, func(f *File) (bool, error) {
 		if f.Enabled {
 			if err := CheckRoute(r.Agent, f.Provider()); err != nil {
@@ -190,6 +199,7 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 	if err != nil {
 		return Lane{}, err
 	}
+	_ = RecordSpawnFacts(ctx, r.StateDir, lane)
 	if err := d.Start(ctx, agent, TurnDir(r.StateDir, r.ID), prompt); err != nil {
 		return lane, fmt.Errorf("native lanes: lane %q recorded but its turn was not confirmed started; it is held and will not be retried: %w", r.ID, err)
 	}

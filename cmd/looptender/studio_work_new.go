@@ -251,6 +251,10 @@ func studioWorkValidRef(ref string) bool {
 	return true
 }
 
+func studioLaneBranchOK(branch string) bool {
+	return studioWorkValidRef(branch) && nativelane.PublishableBranch(branch)
+}
+
 func studioWorkDeriveID(branch string) string {
 	var b strings.Builder
 	prevDash := false
@@ -621,8 +625,8 @@ func (c *panelChanges) prepareStudioWorkNew(session string, req studioWorkNewPre
 		return studioWorkRefused("The base ref is invalid. Nothing was started.")
 	}
 	branch := strings.TrimSpace(req.Branch)
-	if !studioWorkValidRef(branch) {
-		return studioWorkRefused("A valid new branch name is required. Nothing was started.")
+	if !studioLaneBranchOK(branch) {
+		return studioWorkRefused("A new branch name of ASCII letters, digits, '-', '_', '.' and '/' is required; it is published in the lane's record. Nothing was started.")
 	}
 	id := strings.TrimSpace(req.ID)
 	if id == "" {
