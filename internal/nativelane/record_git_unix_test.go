@@ -68,6 +68,8 @@ func TestHostileRepositoryConfigRunsNothingAndReadsNothingElse(t *testing.T) {
 	}
 	t.Setenv("GIT_DIR", filepath.Join(other, ".git"))
 	t.Setenv("GIT_CONFIG_PARAMETERS", "'core.fsmonitor'='"+script+"'")
+	trace := filepath.Join(dir, "git-trace")
+	t.Setenv("GIT_TRACE", trace)
 
 	start := time.Now()
 	l := Lane{ID: "docs", Loop: "example-coordinator", Route: "primary", Adapter: "claude", Base: "main", Branch: "lt/docs", Worktree: wt,
@@ -87,6 +89,9 @@ func TestHostileRepositoryConfigRunsNothingAndReadsNothingElse(t *testing.T) {
 	sp, reason := readSpawnFacts(dir, "docs")
 	if reason != "" || sp.BaseCommit != base || sp.RemoteURL != "https://git.example.com/example/app.git" || sp.RemoteSha256 == "" {
 		t.Fatalf("spawn facts %+v %q", sp, reason)
+	}
+	if _, err := os.Stat(trace); err == nil {
+		t.Fatal("an inherited GIT_TRACE reached the spawn read")
 	}
 	if b, _ := os.ReadFile(filepath.Join(RecordsDir(dir, "docs"), spawnFactsName)); strings.Contains(string(b), "example-token") {
 		t.Fatalf("spawn facts hold a credential: %s", b)
