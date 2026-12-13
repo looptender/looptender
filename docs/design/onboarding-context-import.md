@@ -4,8 +4,9 @@ Status: **decided 2026-12-13; slice 1's command line is built (unreleased).**
 `cortex import` with `guide`, `check`, `done` and `review`, the staging folder
 and manifest, the fixed wake line and the setup question exist; how they work
 is in [Bringing a conversation's context into Cortex](../cortex-import.md).
-Studio's list and action, the cost estimate, the `import` provenance kind, the
-BB plugin form and the trial are not built. Target: v0.6.0, with the
+Studio's **Imported, to review** list and **Import context** action are built
+too. The cost estimate, the `import` provenance kind, the BB plugin form and
+the trial are not built; the trial's fixtures and scorer are ready. Target: v0.6.0, with the
 onboarding work. The questions are in
 [section 7](#7-slices-and-questions-for-the-owner).
 
