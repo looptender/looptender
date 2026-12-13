@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/config"
 )
 
 const (
@@ -21,96 +23,94 @@ const (
 	exampleTool = "3333333333333333333333333333333333333333"
 )
 
-type fakeGit struct {
-	head, branch, reflog, remote string
-	headErr, branchErr, logErr   bool
-	remoteCode                   int
+var exampleObserved = time.Date(2030, 1, 2, 4, 6, 0, 0, time.UTC)
+
+var exampleBuild = Build{Version: "0.5.0-example", Commit: exampleTool}
+
+type gitFixture struct {
+	common, gitDir string
 }
 
-func goodGit() *fakeGit {
-	return &fakeGit{head: exampleHead, branch: "lt/docs", reflog: exampleHead + "\x00commit: example change\n" + exampleBase + "\x00branch: Created from origin/main",
-		remote: "https://example-user:example-token@git.example.com/example/app.git"}
-}
-
-func (g *fakeGit) read(_ context.Context, _ string, args ...string) (string, int, error) {
-	fail := errors.New("exit status 128")
-	switch args[0] {
-	case "rev-parse":
-		if g.headErr {
-			return "", 128, fail
-		}
-		return g.head, 0, nil
-	case "symbolic-ref":
-		if g.branchErr {
-			return "", 1, errors.New("exit status 1")
-		}
-		return g.branch, 0, nil
-	case "log":
-		if g.logErr {
-			return "", 128, fail
-		}
-		return g.reflog, 0, nil
-	case "config":
-		if g.remoteCode != 0 {
-			return "", g.remoteCode, errors.New("exit status")
-		}
-		return g.remote, 0, nil
+func (g gitFixture) setHead(t *testing.T, content string) {
+	t.Helper()
+	os.Remove(filepath.Join(g.gitDir, "HEAD"))
+	if err := os.WriteFile(filepath.Join(g.gitDir, "HEAD"), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	return "", 2, errors.New("unexpected git call")
 }
 
-func recordFixture(t *testing.T) (string, Lane) {
+func (g gitFixture) setRef(t *testing.T, ref, sha string) {
+	t.Helper()
+	p := filepath.Join(g.common, filepath.FromSlash(ref))
+	os.MkdirAll(filepath.Dir(p), 0o700)
+	if err := os.WriteFile(p, []byte(sha+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func recordFixture(t *testing.T) (string, Lane, SpawnFacts, gitFixture) {
 	t.Helper()
 	dir := t.TempDir()
 	wt := filepath.Join(LaneDir(dir, "docs"), "worktree")
-	if err := os.MkdirAll(wt, 0o700); err != nil {
-		t.Fatal(err)
+	common := filepath.Join(dir, "repo", ".git")
+	g := gitFixture{common: common, gitDir: filepath.Join(common, "worktrees", "worktree")}
+	for _, d := range []string{wt, g.gitDir, OutDir(dir, "docs")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
-	os.MkdirAll(OutDir(dir, "docs"), 0o700)
+	os.WriteFile(filepath.Join(wt, ".git"), []byte("gitdir: "+g.gitDir+"\n"), 0o600)
+	os.WriteFile(filepath.Join(g.gitDir, "commondir"), []byte("../..\n"), 0o600)
+	g.setHead(t, "ref: refs/heads/lt/docs\n")
+	g.setRef(t, "refs/heads/lt/docs", exampleHead)
 	os.WriteFile(HandoffPath(dir, "docs"), []byte(`{"declaredBy":"docs"}`), 0o600)
 	os.WriteFile(filepath.Join(OutDir(dir, "docs"), ReportName), []byte("Fictional report.\n"), 0o600)
 	os.WriteFile(filepath.Join(LaneDir(dir, "docs"), PromptName), []byte("Fictional brief with a private marker: rocinante-personal\n"), 0o600)
 	settled := time.Date(2030, 1, 2, 4, 5, 6, 789, time.UTC)
-	return dir, Lane{ID: "docs", Loop: "example-coordinator", Route: "rocinante-personal", Adapter: "claude", Backend: BackendHeadless,
+	l := Lane{ID: "docs", Loop: "example-coordinator", Route: "rocinante-personal", Adapter: "claude", Backend: BackendHeadless,
 		Repo: "/private/example/app", Base: "origin/main", Branch: "lt/docs", Worktree: wt,
 		SpawnedAt: time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC), State: Settled, Outcome: "complete", SettledAt: &settled}
+	clean, digest, _ := sanitizeRemote("https://example-user:example-token@git.example.com/example/app.git?access_token=example#frag")
+	sp := SpawnFacts{Format: spawnFactsFormat, BaseCommit: exampleBase, GitDir: g.gitDir, CommonDir: common, RemoteURL: clean, RemoteSha256: digest}
+	return dir, l, sp, g
 }
 
-var exampleBuild = Build{Version: "0.5.0-example", Commit: exampleTool}
+func build(t *testing.T, dir string, l Lane, sp SpawnFacts, b Build) Records {
+	t.Helper()
+	r, err := BuildRecord(RecordInput{StateDir: dir, Lane: l, Spawn: sp, Build: b, ObservedAt: exampleObserved})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
 
-const goldenPublishable = `{"base":{"commit":"1111111111111111111111111111111111111111"},"draft":true,"handoffSha256":"773d96f1d84fc0719de8935dcbea14f3fc62e00f5807ceb730fe50ef61e56915","head":{"branch":"lt/docs","commit":"2222222222222222222222222222222222222222"},"lane":"docs","loop":"example-coordinator","looptender":{"commit":"3333333333333333333333333333333333333333","version":"0.5.0-example"},"nullReasons":{"pullRequest":"no_structured_source","repository.url":"not_allow_listed","route.model":"not_recorded_at_spawn"},"outcome":{"outcome":"complete","state":"settled"},"pullRequest":null,"recordVersion":"looptender-lane-record-draft-1","reportSha256":"f67311bb46890aceee19d8a67d5984d5b131b321e74c0fdfddbdff98bea2cffd","repository":{"url":null,"urlSha256":"1df235a9e4e33e854a92e0fa31904d13721fa1970b37a530fda8d13abfc848ab"},"route":{"model":null,"provider":"claude-code"},"settledAt":"2030-01-02T04:05:06Z","startedAt":"2030-01-02T03:04:05Z"}`
+const goldenPublishable = `{"base":{"commit":"1111111111111111111111111111111111111111"},"draft":true,"handoffSha256":"773d96f1d84fc0719de8935dcbea14f3fc62e00f5807ceb730fe50ef61e56915","head":{"branch":"lt/docs","commit":"2222222222222222222222222222222222222222","onSpawnedBranch":true},"lane":"docs","loop":"example-coordinator","looptender":{"commit":"3333333333333333333333333333333333333333","version":"0.5.0-example"},"nullReasons":{"pullRequest":"no_structured_source","repository.url":"not_allow_listed","route.model":"not_recorded_at_spawn"},"observedAt":"2030-01-02T04:06:00Z","outcome":{"outcome":"complete","state":"settled"},"pullRequest":null,"recordVersion":"looptender-lane-record-draft-1","reportSha256":"f67311bb46890aceee19d8a67d5984d5b131b321e74c0fdfddbdff98bea2cffd","repository":{"url":null,"urlSha256":"1df235a9e4e33e854a92e0fa31904d13721fa1970b37a530fda8d13abfc848ab"},"route":{"model":null,"provider":"claude-code"},"settledAt":"2030-01-02T04:05:06Z","startedAt":"2030-01-02T03:04:05Z"}`
 
-const goldenSha256 = "3d810ce26487c5002a550ba6db1444a8304837b17f0ba829cbbc677748c59644"
+const goldenSha256 = "4e81e8a27688705e1b6a2befeaed606002dd8945393341410e023482f49a4a82"
 
-func hexSum(s string) string {
-	sum := sha256.Sum256([]byte(s))
+func hexSum(b []byte) string {
+	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }
 
 func TestLaneRecordGoldenBytes(t *testing.T) {
-	dir, l := recordFixture(t)
-	r, err := BuildRecord(context.Background(), RecordInput{StateDir: dir, Lane: l, Git: goodGit().read, Build: exampleBuild})
-	if err != nil {
-		t.Fatal(err)
+	dir, l, sp, _ := recordFixture(t)
+	r := build(t, dir, l, sp, exampleBuild)
+	if string(r.Publishable) != goldenPublishable {
+		t.Fatalf("publishable bytes changed:\n got %s\nwant %s", r.Publishable, goldenPublishable)
 	}
-	want := goldenPublishable
-	if string(r.Publishable) != want {
-		t.Fatalf("publishable bytes changed:\n got %s\nwant %s", r.Publishable, want)
-	}
-	if got := hexSum(string(r.Publishable)); got != goldenSha256 {
+	if got := hexSum(r.Publishable); got != goldenSha256 {
 		t.Fatalf("digest %s", got)
 	}
-	again, _ := BuildRecord(context.Background(), RecordInput{StateDir: dir, Lane: l, Git: goodGit().read, Build: exampleBuild})
+	again := build(t, dir, l, sp, exampleBuild)
 	if !bytes.Equal(again.Publishable, r.Publishable) || !bytes.Equal(again.Local, r.Local) {
 		t.Fatal("the same lane gave different bytes")
 	}
-	wantLocal := strings.TrimSuffix(want, "}") + `,"local":{"baseRef":"origin/main","branch":"lt/docs","repositoryUrl":"https://git.example.com/example/app.git","routeId":"rocinante-personal","worktree":` + jsonString(l.Worktree) + `}}`
-	var a, b map[string]any
-	json.Unmarshal(r.Local, &a)
+	wantLocal := strings.TrimSuffix(goldenPublishable, "}") + `,"local":{"baseRef":"origin/main","observedBranch":"lt/docs","repositoryUrl":"https://git.example.com/example/app.git","routeId":"rocinante-personal","worktree":` + jsonString(l.Worktree) + `}}`
+	var b map[string]any
 	json.Unmarshal([]byte(wantLocal), &b)
-	ca, _ := Canonical(a)
 	cb, _ := Canonical(b)
-	if !bytes.Equal(r.Local, ca) || !bytes.Equal(ca, cb) {
+	if !bytes.Equal(r.Local, cb) {
 		t.Fatalf("local bytes:\n got %s\nwant %s", r.Local, cb)
 	}
 }
@@ -127,6 +127,7 @@ func TestCanonicalFollowsRFC8785(t *testing.T) {
 	}{
 		{map[string]any{"b": 1, "a": "x", "A": true}, `{"A":true,"a":"x","b":1}`},
 		{map[string]any{"\u20ac": 1, "\r": 2, "\U0001F600": 3, "\u00f6": 4, "1": 5}, "{\"\\r\":2,\"1\":5,\"\u00f6\":4,\"\u20ac\":1,\"\U0001F600\":3}"},
+		{map[string]any{"\uFB01": 1, "\U0001F600": 2}, "{\"\U0001F600\":2,\"\uFB01\":1}"},
 		{"<&>\u2028\u0001\u001f\"\\\b\f\n\r\t", "\"<&>\u2028\\u0001\\u001f\\\"\\\\\\b\\f\\n\\r\\t\""},
 		{[]any{nil, false, json.Number("42"), int64(-7)}, `[null,false,42,-7]`},
 	} {
@@ -170,69 +171,84 @@ func valueAt(r map[string]any, path string) (any, bool) {
 	return cur, true
 }
 
+type nullFixture struct {
+	dir string
+	l   *Lane
+	sp  *SpawnFacts
+	g   gitFixture
+	b   *Build
+}
+
 func TestEveryUnknownIsNullWithAReason(t *testing.T) {
+	head := func(r string) map[string]string {
+		return map[string]string{"head.commit": r, "head.onSpawnedBranch": r}
+	}
 	for _, c := range []struct {
 		name  string
-		setup func(dir string, l *Lane, g *fakeGit, b *Build)
+		setup func(t *testing.T, f nullFixture)
 		want  map[string]string
 	}{
-		{"worktree gone", func(dir string, l *Lane, g *fakeGit, b *Build) { os.RemoveAll(l.Worktree) },
-			map[string]string{"head.commit": ReasonWorktreeMissing, "head.branch": ReasonWorktreeMissing, "base.commit": ReasonWorktreeMissing, "repository.urlSha256": ReasonWorktreeMissing, "repository.url": ReasonWorktreeMissing}},
-		{"head unreadable", func(_ string, _ *Lane, g *fakeGit, _ *Build) { g.headErr = true },
-			map[string]string{"head.commit": ReasonGitFailed, "head.branch": ReasonGitFailed}},
-		{"head not a commit id", func(_ string, _ *Lane, g *fakeGit, _ *Build) { g.head = "not-a-commit" },
-			map[string]string{"head.commit": ReasonGitFailed, "head.branch": ReasonGitFailed}},
-		{"detached", func(_ string, _ *Lane, g *fakeGit, _ *Build) { g.branchErr = true },
-			map[string]string{"head.branch": ReasonDetachedHead}},
-		{"no reflog", func(_ string, _ *Lane, g *fakeGit, _ *Build) { g.logErr = true },
-			map[string]string{"base.commit": ReasonNoBranchReflog}},
-		{"reflog from another base", func(_ string, l *Lane, _ *fakeGit, _ *Build) { l.Base = "origin/release" },
-			map[string]string{"base.commit": ReasonBaseNotInReflog}},
-		{"no origin", func(_ string, _ *Lane, g *fakeGit, _ *Build) { g.remoteCode = 1 },
-			map[string]string{"repository.urlSha256": ReasonNoOriginRemote, "repository.url": ReasonNoOriginRemote}},
-		{"remote unreadable", func(_ string, _ *Lane, g *fakeGit, _ *Build) { g.remoteCode = 128 },
-			map[string]string{"repository.urlSha256": ReasonGitFailed, "repository.url": ReasonGitFailed}},
-		{"no handoff", func(dir string, _ *Lane, _ *fakeGit, _ *Build) { os.Remove(HandoffPath(dir, "docs")) },
-			map[string]string{"handoffSha256": ReasonNoHandoffFile}},
-		{"handoff is a link", func(dir string, _ *Lane, _ *fakeGit, _ *Build) {
-			os.Remove(HandoffPath(dir, "docs"))
-			os.Symlink(filepath.Join(dir, "elsewhere"), HandoffPath(dir, "docs"))
+		{"worktree gone", func(t *testing.T, f nullFixture) { os.RemoveAll(f.l.Worktree) }, head(ReasonWorktreeMissing)},
+		{"git link pointed elsewhere", func(t *testing.T, f nullFixture) {
+			os.WriteFile(filepath.Join(f.l.Worktree, ".git"), []byte("gitdir: "+filepath.Join(f.dir, "elsewhere", ".git")+"\n"), 0o600)
+		}, head(ReasonGitLinkChanged)},
+		{"git link replaced by a repository", func(t *testing.T, f nullFixture) {
+			os.Remove(filepath.Join(f.l.Worktree, ".git"))
+			os.MkdirAll(filepath.Join(f.l.Worktree, ".git"), 0o700)
+		}, head(ReasonGitLinkChanged)},
+		{"git link is a symlink", func(t *testing.T, f nullFixture) {
+			os.Remove(filepath.Join(f.l.Worktree, ".git"))
+			os.WriteFile(filepath.Join(f.dir, "link-target"), []byte("gitdir: "+f.g.gitDir+"\n"), 0o600)
+			os.Symlink(filepath.Join(f.dir, "link-target"), filepath.Join(f.l.Worktree, ".git"))
+		}, head(ReasonGitLinkChanged)},
+		{"HEAD is a symlink", func(t *testing.T, f nullFixture) {
+			os.Remove(filepath.Join(f.g.gitDir, "HEAD"))
+			os.Symlink(filepath.Join(f.dir, "elsewhere-head"), filepath.Join(f.g.gitDir, "HEAD"))
+		}, head(ReasonRefUnreadable)},
+		{"HEAD names a ref outside heads", func(t *testing.T, f nullFixture) { f.g.setHead(t, "ref: refs/remotes/origin/main\n") }, head(ReasonRefUnreadable)},
+		{"HEAD climbs out", func(t *testing.T, f nullFixture) { f.g.setHead(t, "ref: refs/heads/../../config\n") }, head(ReasonRefUnreadable)},
+		{"branch ref missing", func(t *testing.T, f nullFixture) { os.Remove(filepath.Join(f.g.common, "refs", "heads", "lt", "docs")) }, head(ReasonRefUnreadable)},
+		{"branch ref not a commit id", func(t *testing.T, f nullFixture) { f.g.setRef(t, "refs/heads/lt/docs", "ref: refs/heads/main") }, head(ReasonRefUnreadable)},
+		{"detached", func(t *testing.T, f nullFixture) { f.g.setHead(t, exampleHead+"\n") }, map[string]string{"head.onSpawnedBranch": ReasonDetachedHead}},
+		{"spawned before records", func(t *testing.T, f nullFixture) { *f.sp = SpawnFacts{} },
+			map[string]string{"head.commit": ReasonNotRecordedAtSpawn, "head.onSpawnedBranch": ReasonNotRecordedAtSpawn, "base.commit": ReasonNotRecordedAtSpawn, "repository.urlSha256": ReasonNotRecordedAtSpawn, "repository.url": ReasonNotRecordedAtSpawn}},
+		{"base unreadable at spawn", func(t *testing.T, f nullFixture) { f.sp.BaseCommit, f.sp.BaseReason = "", ReasonRefUnreadable }, map[string]string{"base.commit": ReasonRefUnreadable}},
+		{"no origin", func(t *testing.T, f nullFixture) {
+			f.sp.RemoteURL, f.sp.RemoteSha256, f.sp.RemoteReason = "", "", ReasonNoOriginRemote
+		}, map[string]string{"repository.urlSha256": ReasonNoOriginRemote, "repository.url": ReasonNoOriginRemote}},
+		{"local path remote", func(t *testing.T, f nullFixture) {
+			f.sp.RemoteURL, f.sp.RemoteSha256, f.sp.RemoteReason = "/private/example/app", "", ReasonLocalPathRemote
+		}, map[string]string{"repository.urlSha256": ReasonLocalPathRemote, "repository.url": ReasonLocalPathRemote}},
+		{"no handoff", func(t *testing.T, f nullFixture) { os.Remove(HandoffPath(f.dir, "docs")) }, map[string]string{"handoffSha256": ReasonNoHandoffFile}},
+		{"handoff is a link", func(t *testing.T, f nullFixture) {
+			os.Remove(HandoffPath(f.dir, "docs"))
+			os.Symlink(filepath.Join(f.dir, "elsewhere"), HandoffPath(f.dir, "docs"))
 		}, map[string]string{"handoffSha256": ReasonNotRegularFile}},
-		{"report too large", func(dir string, _ *Lane, _ *fakeGit, _ *Build) {
-			os.WriteFile(filepath.Join(OutDir(dir, "docs"), ReportName), bytes.Repeat([]byte("x"), 65), 0o600)
+		{"report too large", func(t *testing.T, f nullFixture) {
+			os.WriteFile(filepath.Join(OutDir(f.dir, "docs"), ReportName), bytes.Repeat([]byte("x"), 65), 0o600)
 		}, map[string]string{"reportSha256": ReasonTooLarge}},
-		{"no report", func(dir string, _ *Lane, _ *fakeGit, _ *Build) {
-			os.Remove(filepath.Join(OutDir(dir, "docs"), ReportName))
-		},
-			map[string]string{"reportSha256": ReasonNoReportFile}},
-		{"build not stamped", func(_ string, _ *Lane, _ *fakeGit, b *Build) { b.Commit, b.Reason = "", ReasonBuildNotStamped },
-			map[string]string{"looptender.commit": ReasonBuildNotStamped}},
-		{"build modified", func(_ string, _ *Lane, _ *fakeGit, b *Build) { b.Commit, b.Reason = "", ReasonBuildModified },
-			map[string]string{"looptender.commit": ReasonBuildModified}},
-		{"settle time missing", func(_ string, l *Lane, _ *fakeGit, _ *Build) { l.SettledAt = nil },
-			map[string]string{"settledAt": ReasonNotRecorded}},
-		{"error without class", func(_ string, l *Lane, _ *fakeGit, _ *Build) { l.State, l.Outcome, l.ErrorClass = Errored, "", "" },
-			map[string]string{"outcome.errorClass": ReasonNotRecorded}},
+		{"no report", func(t *testing.T, f nullFixture) { os.Remove(filepath.Join(OutDir(f.dir, "docs"), ReportName)) }, map[string]string{"reportSha256": ReasonNoReportFile}},
+		{"build not stamped", func(t *testing.T, f nullFixture) { f.b.Commit, f.b.Reason = "", ReasonBuildNotStamped }, map[string]string{"looptender.commit": ReasonBuildNotStamped}},
+		{"build modified", func(t *testing.T, f nullFixture) { f.b.Commit, f.b.Reason = "", ReasonBuildModified }, map[string]string{"looptender.commit": ReasonBuildModified}},
+		{"settle time missing", func(t *testing.T, f nullFixture) { f.l.SettledAt = nil }, map[string]string{"settledAt": ReasonNotRecorded}},
+		{"error without class", func(t *testing.T, f nullFixture) { f.l.State, f.l.Outcome, f.l.ErrorClass = Errored, "", "" }, map[string]string{"outcome.errorClass": ReasonNotRecorded}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			defer func(n int64) { maxDigestFileBytes = n }(maxDigestFileBytes)
 			maxDigestFileBytes = 64
-			dir, l := recordFixture(t)
-			g, b := goodGit(), exampleBuild
-			c.setup(dir, &l, g, &b)
-			rec, err := BuildRecord(context.Background(), RecordInput{StateDir: dir, Lane: l, Git: g.read, Build: b})
-			if err != nil {
-				t.Fatal(err)
-			}
+			dir, l, sp, g := recordFixture(t)
+			b := exampleBuild
+			c.setup(t, nullFixture{dir, &l, &sp, g, &b})
+			rec := build(t, dir, l, sp, b)
 			r, reasons := reasonsOf(t, rec.Publishable)
-			base := map[string]string{"pullRequest": ReasonNoStructuredSource, "route.model": ReasonNotRecordedAtSpawn, "repository.url": ReasonNotAllowListed}
+			want := map[string]string{"pullRequest": ReasonNoStructuredSource, "route.model": ReasonNotRecordedAtSpawn, "repository.url": ReasonNotAllowListed}
 			for k, v := range c.want {
-				base[k] = v
+				want[k] = v
 			}
-			if len(reasons) != len(base) {
-				t.Errorf("reasons %v, want %v", reasons, base)
+			if len(reasons) != len(want) {
+				t.Errorf("reasons %v, want %v", reasons, want)
 			}
-			for field, why := range base {
+			for field, why := range want {
 				if reasons[field] != why {
 					t.Errorf("%s: reason %q, want %q", field, reasons[field], why)
 				}
@@ -249,10 +265,33 @@ func TestEveryUnknownIsNullWithAReason(t *testing.T) {
 	}
 }
 
+func TestHeadIsReadFromFilesLooptenderRecorded(t *testing.T) {
+	dir, l, sp, g := recordFixture(t)
+	os.Remove(filepath.Join(g.common, "refs", "heads", "lt", "docs"))
+	os.WriteFile(filepath.Join(g.common, "packed-refs"), []byte("# pack-refs with: peeled fully-peeled sorted\n"+exampleBase+" refs/heads/main\n"+exampleHead+" refs/heads/lt/docs\n^"+exampleBase+"\n"), 0o600)
+	r, reasons := reasonsOf(t, build(t, dir, l, sp, exampleBuild).Publishable)
+	if v, _ := valueAt(r, "head.commit"); v != exampleHead || reasons["head.commit"] != "" {
+		t.Fatalf("packed ref: %v %v", v, reasons)
+	}
+	g.setHead(t, "ref: refs/heads/ghp_EXAMPLEtoken/Users/example-person\n")
+	g.setRef(t, "refs/heads/ghp_EXAMPLEtoken/Users/example-person", "4444444444444444444444444444444444444444")
+	rec := build(t, dir, l, sp, exampleBuild)
+	r, _ = reasonsOf(t, rec.Publishable)
+	if v, _ := valueAt(r, "head.onSpawnedBranch"); v != false {
+		t.Errorf("onSpawnedBranch %v", v)
+	}
+	if v, _ := valueAt(r, "head.branch"); v != "lt/docs" {
+		t.Errorf("published branch %v, want the spawned branch", v)
+	}
+	if bytes.Contains(rec.Publishable, []byte("ghp_EXAMPLEtoken")) || !bytes.Contains(rec.Local, []byte(`"observedBranch":"ghp_EXAMPLEtoken/Users/example-person"`)) {
+		t.Errorf("observed branch: publishable %s\nlocal %s", rec.Publishable, rec.Local)
+	}
+}
+
 var publishableShape = map[string][]string{
-	"":            {"base", "draft", "handoffSha256", "head", "lane", "loop", "looptender", "nullReasons", "outcome", "pullRequest", "recordVersion", "reportSha256", "repository", "route", "settledAt", "startedAt"},
+	"":            {"base", "draft", "handoffSha256", "head", "lane", "loop", "looptender", "nullReasons", "observedAt", "outcome", "pullRequest", "recordVersion", "reportSha256", "repository", "route", "settledAt", "startedAt"},
 	"base":        {"commit"},
-	"head":        {"branch", "commit"},
+	"head":        {"branch", "commit", "onSpawnedBranch"},
 	"looptender":  {"commit", "version"},
 	"repository":  {"url", "urlSha256"},
 	"route":       {"model", "provider"},
@@ -270,18 +309,15 @@ func keysOf(m map[string]any) []string {
 }
 
 func TestPublishableFormLeavesOutPrivateFacts(t *testing.T) {
-	dir, l := recordFixture(t)
-	rec, err := BuildRecord(context.Background(), RecordInput{StateDir: dir, Lane: l, Git: goodGit().read, Build: exampleBuild})
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir, l, sp, _ := recordFixture(t)
+	rec := build(t, dir, l, sp, exampleBuild)
 	pub := string(rec.Publishable)
-	for _, private := range []string{"rocinante", "example-user", "example-token", "git.example.com", "/private/example", dir, l.Worktree, "Fictional brief", "Fictional report", "declaredBy", "local", "origin/main"} {
+	for _, private := range []string{"rocinante", "example-user", "example-token", "access_token", "git.example.com", "/private/example", dir, l.Worktree, "Fictional brief", "Fictional report", "declaredBy", "local", "origin/main"} {
 		if strings.Contains(pub, private) {
 			t.Errorf("publishable form holds %q:\n%s", private, pub)
 		}
 	}
-	if strings.Contains(pub, "/") && strings.Count(pub, "/") != strings.Count(pub, "lt/docs") {
+	if strings.Count(pub, "/") != strings.Count(pub, "lt/docs") {
 		t.Errorf("publishable form holds a path:\n%s", pub)
 	}
 	var r map[string]any
@@ -301,54 +337,109 @@ func TestPublishableFormLeavesOutPrivateFacts(t *testing.T) {
 			t.Errorf("local form lacks %q", want)
 		}
 	}
-	for _, secret := range []string{"example-token", "example-user", "Fictional brief"} {
+	for _, secret := range []string{"example-token", "example-user", "access_token", "frag", "Fictional brief"} {
 		if strings.Contains(local, secret) {
 			t.Errorf("local form holds %q", secret)
 		}
 	}
 }
 
-func TestRemoteURLLosesItsUserinfo(t *testing.T) {
-	for in, want := range map[string]string{
-		"https://example-user:example-token@git.example.com/example/app.git": "https://git.example.com/example/app.git",
-		"ssh://git@git.example.com/example/app.git":                          "ssh://git.example.com/example/app.git",
-		"git@git.example.com:example/app.git":                                "git.example.com:example/app.git",
-		"/private/example/app":                                               "/private/example/app",
+func TestRemoteURLKeepsNoCredentials(t *testing.T) {
+	for in, want := range map[string][2]string{
+		"https://example-user:example-token@git.example.com/example/app.git": {"https://git.example.com/example/app.git", ""},
+		"https://git.example.com/example/app.git?access_token=example#x":     {"https://git.example.com/example/app.git", ""},
+		"ssh://git@git.example.com/example/app.git":                          {"ssh://git.example.com/example/app.git", ""},
+		"git@git.example.com:example/app.git":                                {"git.example.com:example/app.git", ""},
+		"example-user:example-token@git.example.com:example/app.git":         {"git.example.com:example/app.git", ""},
+		"https://u:p%zz@git.example.com/x.git":                               {"", ReasonRemoteUnparsable},
+		"https://u:tok@git.example.com:notaport/x":                           {"", ReasonRemoteUnparsable},
+		"https://u:tok6 @git.example.com/x":                                  {"", ReasonRemoteUnparsable},
+		"file:///private/example/app":                                        {"/private/example/app", ReasonLocalPathRemote},
+		"/private/example/app":                                               {"/private/example/app", ReasonLocalPathRemote},
+		"../example/app":                                                     {"../example/app", ReasonLocalPathRemote},
 	} {
-		if got := withoutUserinfo(in); got != want {
-			t.Errorf("%s: %s, want %s", in, got, want)
+		got, digest, reason := sanitizeRemote(in)
+		if got != want[0] || reason != want[1] || (reason == "") != (digest != "") {
+			t.Errorf("%s: %q %q %q, want %q %q", in, got, digest, reason, want[0], want[1])
+		}
+		for _, secret := range []string{"example-token", "tok", "access_token", "%zz"} {
+			if strings.Contains(got, secret) {
+				t.Errorf("%s: kept %q", in, secret)
+			}
 		}
 	}
 }
 
-func TestARecordIsWrittenOnceAndNeverRewritten(t *testing.T) {
-	dir, l := recordFixture(t)
-	first, _ := BuildRecord(context.Background(), RecordInput{StateDir: dir, Lane: l, Git: goodGit().read, Build: exampleBuild})
-	if err := WriteRecord(dir, "docs", first); err != nil {
+func writeLanes(t *testing.T, dir string, lanes ...Lane) {
+	t.Helper()
+	if err := update(dir, func(f *File) (bool, error) { f.Lanes = lanes; return true, nil }); err != nil {
 		t.Fatal(err)
 	}
-	g := goodGit()
-	g.head = "4444444444444444444444444444444444444444"
-	l.Outcome = "unfinished"
-	second, _ := BuildRecord(context.Background(), RecordInput{StateDir: dir, Lane: l, Git: g.read, Build: exampleBuild})
-	if err := WriteRecord(dir, "docs", second); !errors.Is(err, ErrRecordExists) {
-		t.Fatalf("second write: %v", err)
+}
+
+func writeSpawn(t *testing.T, dir string, sp SpawnFacts) {
+	t.Helper()
+	d, err := recordsDirFor(dir, "docs")
+	if err != nil {
+		t.Fatal(err)
 	}
-	recordSettled(context.Background(), dir, l, g.read, exampleBuild)
+	b, _ := json.Marshal(sp)
+	if err := createRecordFile(d, spawnFactsName, b, 0o400); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func noRoutes(string) (config.Agent, bool) { return config.Agent{}, false }
+
+func settleOnce(t *testing.T, ctx context.Context, dir string, write bool) Summary {
+	t.Helper()
+	s, err := Settle(ctx, dir, noRoutes, exampleObserved, write)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestRecordsAreWrittenByAWritingCheckOnlyAndNeverRewritten(t *testing.T) {
+	dir, l, sp, g := recordFixture(t)
+	writeLanes(t, dir, l)
+	writeSpawn(t, dir, sp)
+	if s := settleOnce(t, context.Background(), dir, false); len(s.Records) != 0 {
+		t.Fatalf("a dry run built records: %v", s.Records)
+	}
+	if entries, _ := os.ReadDir(RecordsDir(dir, "docs")); len(entries) != 1 {
+		t.Fatalf("a dry run wrote %d files", len(entries))
+	}
+	s := settleOnce(t, context.Background(), dir, true)
+	first, ok := s.Records["docs"]
+	if !ok {
+		t.Fatalf("no record kept in memory: %+v", s)
+	}
 	for name, want := range map[string][]byte{RecordName: first.Publishable, LocalRecordName: first.Local} {
-		p := filepath.Join(LaneDir(dir, "docs"), name)
+		p := filepath.Join(RecordsDir(dir, "docs"), name)
 		got, _ := os.ReadFile(p)
 		if !bytes.Equal(got, want) {
-			t.Errorf("%s was rewritten", name)
+			t.Errorf("%s differs from the bytes kept in memory", name)
 		}
 		if fi, _ := os.Stat(p); fi.Mode().Perm()&0o222 != 0 {
 			t.Errorf("%s is writable: %v", name, fi.Mode())
 		}
 	}
-	if s := RecordStatus(dir, "docs"); !s.Written || s.Head != exampleHead {
-		t.Errorf("status %+v", s)
+	g.setRef(t, "refs/heads/lt/docs", "4444444444444444444444444444444444444444")
+	if s := settleOnce(t, context.Background(), dir, true); len(s.Records) != 0 {
+		t.Fatalf("a later check wrote again: %v", s.Records)
 	}
-	entries, _ := os.ReadDir(LaneDir(dir, "docs"))
+	if err := WriteRecord(dir, "docs", build(t, dir, l, sp, exampleBuild)); !errors.Is(err, ErrRecordExists) {
+		t.Fatalf("second write: %v", err)
+	}
+	got, _ := os.ReadFile(filepath.Join(RecordsDir(dir, "docs"), RecordName))
+	if !bytes.Equal(got, first.Publishable) {
+		t.Error("the record was rewritten")
+	}
+	if st := RecordStatus(dir, "docs"); !st.Written || st.Head != exampleHead {
+		t.Errorf("status %+v", st)
+	}
+	entries, _ := os.ReadDir(RecordsDir(dir, "docs"))
 	for _, e := range entries {
 		if strings.Contains(e.Name(), ".tmp-") || e.Name() == recordFailedName {
 			t.Errorf("left behind %s", e.Name())
@@ -356,20 +447,86 @@ func TestARecordIsWrittenOnceAndNeverRewritten(t *testing.T) {
 	}
 }
 
+func TestRecordsLiveOutsideTheLaneFolderAndRefuseWhatIsPlanted(t *testing.T) {
+	dir, l, sp, _ := recordFixture(t)
+	writeLanes(t, dir, l)
+	writeSpawn(t, dir, sp)
+	forged := []byte(`{"head":{"commit":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}}`)
+	os.WriteFile(filepath.Join(LaneDir(dir, "docs"), RecordName), forged, 0o600)
+	os.WriteFile(filepath.Join(LaneDir(dir, "docs"), recordFailedName), []byte(WriteFailed+"\n"), 0o600)
+	settleOnce(t, context.Background(), dir, true)
+	if st := RecordStatus(dir, "docs"); !st.Written || st.Head != exampleHead {
+		t.Fatalf("a file in the lane folder counted: %+v", st)
+	}
+	if got := FindByCommit(dir, File{Lanes: []Lane{l}}, "eeeeeee"); len(got) != 0 {
+		t.Fatalf("found the forged commit: %+v", got)
+	}
+	if strings.HasPrefix(RecordsDir(dir, "docs"), LaneDir(dir, "docs")+string(filepath.Separator)) || strings.HasPrefix(l.Worktree, RecordsDir(dir, "docs")) {
+		t.Fatal("records sit inside the lane folder")
+	}
+
+	dir2, l2, sp2, _ := recordFixture(t)
+	writeLanes(t, dir2, l2)
+	writeSpawn(t, dir2, sp2)
+	os.Symlink(filepath.Join(dir2, "elsewhere.json"), filepath.Join(RecordsDir(dir2, "docs"), RecordName))
+	if s := settleOnce(t, context.Background(), dir2, true); len(s.Records) != 0 {
+		t.Fatalf("wrote through a planted symlink: %v", s.Records)
+	}
+	if st := RecordStatus(dir2, "docs"); st.Written || st.Reason != WriteNotRegular {
+		t.Fatalf("symlink status %+v", st)
+	}
+	if _, err := os.Lstat(filepath.Join(dir2, "elsewhere.json")); !os.IsNotExist(err) {
+		t.Fatalf("followed the symlink: %v", err)
+	}
+
+	dir3, l3, sp3, _ := recordFixture(t)
+	writeLanes(t, dir3, l3)
+	writeSpawn(t, dir3, sp3)
+	os.WriteFile(filepath.Join(RecordsDir(dir3, "docs"), LocalRecordName), forged, 0o600)
+	settleOnce(t, context.Background(), dir3, true)
+	if st := RecordStatus(dir3, "docs"); st.Written || st.Reason != WriteLocalFailed {
+		t.Fatalf("a planted local form was accepted: %+v", st)
+	}
+}
+
+func TestACheckOutOfTimeWritesNothing(t *testing.T) {
+	dir, l, sp, _ := recordFixture(t)
+	writeLanes(t, dir, l)
+	writeSpawn(t, dir, sp)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if s := settleOnce(t, ctx, dir, true); len(s.Records) != 0 {
+		t.Fatalf("a cancelled check wrote %v", s.Records)
+	}
+	prev := recordBudget
+	recordBudget = 0
+	s := settleOnce(t, context.Background(), dir, true)
+	recordBudget = prev
+	if len(s.Records) != 0 {
+		t.Fatalf("a spent budget wrote %v", s.Records)
+	}
+	if st := RecordStatus(dir, "docs"); st.Written || st.Reason != WritePending {
+		t.Fatalf("status %+v", st)
+	}
+	if s := settleOnce(t, context.Background(), dir, true); len(s.Records) != 1 {
+		t.Fatalf("the next check did not write: %v", s.Records)
+	}
+}
+
 func TestFindByCommit(t *testing.T) {
-	dir, l := recordFixture(t)
-	r, _ := BuildRecord(context.Background(), RecordInput{StateDir: dir, Lane: l, Git: goodGit().read, Build: exampleBuild})
-	WriteRecord(dir, "docs", r)
+	dir, l, sp, g := recordFixture(t)
+	writeLanes(t, dir, l)
+	writeSpawn(t, dir, sp)
+	settleOnce(t, context.Background(), dir, true)
 	other := l
-	other.ID, other.Worktree = "tests", filepath.Join(LaneDir(dir, "tests"), "worktree")
-	os.MkdirAll(other.Worktree, 0o700)
-	g := goodGit()
-	g.head = "abcdef0123456789abcdef0123456789abcdef01"
-	r2, _ := BuildRecord(context.Background(), RecordInput{StateDir: dir, Lane: other, Git: g.read, Build: exampleBuild})
-	WriteRecord(dir, "tests", r2)
+	other.ID = "tests"
+	g.setRef(t, "refs/heads/lt/docs", "abcdef2222222789abcdef0123456789abcdef01")
+	if err := WriteRecord(dir, "tests", build(t, dir, other, sp, exampleBuild)); err != nil {
+		t.Fatal(err)
+	}
 	f := File{Lanes: []Lane{l, other, {ID: "pending", State: Running}}}
-	sum := sha256.Sum256(r.Publishable)
-	for prefix, want := range map[string]string{exampleHead: "docs", "2222222": "docs", "ABCDEF0": "tests", "abcdef0123456789abcdef0123456789abcdef01": "tests", "1111111": ""} {
+	r, _ := ReadRecord(dir, "docs", true)
+	for prefix, want := range map[string]string{exampleHead: "docs", "2222222": "docs", "ABCDEF2": "tests", "abcdef2222222789abcdef0123456789abcdef01": "tests", "1111111": "", "2222222789": ""} {
 		got := FindByCommit(dir, f, prefix)
 		switch {
 		case want == "" && len(got) != 0:
@@ -378,7 +535,7 @@ func TestFindByCommit(t *testing.T) {
 			t.Errorf("%s: found %+v, want %s", prefix, got, want)
 		}
 	}
-	if got := FindByCommit(dir, f, "2222222"); len(got) == 1 && got[0].RecordSha256 != hex.EncodeToString(sum[:]) {
+	if got := FindByCommit(dir, f, "2222222"); len(got) == 1 && got[0].RecordSha256 != hexSum(r) {
 		t.Errorf("record digest %s", got[0].RecordSha256)
 	}
 	for _, bad := range []string{"", "222222", "zzzzzzz", strings.Repeat("a", 65)} {
@@ -389,27 +546,44 @@ func TestFindByCommit(t *testing.T) {
 }
 
 func TestAFailedRecordWriteIsReportedAndChangesNothingElse(t *testing.T) {
-	dir, l := recordFixture(t)
-	prev := createRecordFile
-	t.Cleanup(func() { createRecordFile = prev })
-	createRecordFile = func(string, string, []byte, os.FileMode) error {
-		return errors.New("no space left on the fictional device")
+	for _, c := range []struct {
+		failOn, want string
+	}{{RecordName, WriteFailed}, {LocalRecordName, WriteLocalFailed}} {
+		dir, l, sp, _ := recordFixture(t)
+		writeLanes(t, dir, l)
+		writeSpawn(t, dir, sp)
+		prev := createRecordFile
+		createRecordFile = func(d, name string, b []byte, perm os.FileMode) error {
+			if name == c.failOn {
+				return errors.New("no space left on the fictional device")
+			}
+			return prev(d, name, b, perm)
+		}
+		s := settleOnce(t, context.Background(), dir, true)
+		createRecordFile = prev
+		if len(s.Records) != 0 || len(s.Unannounced) != 1 || s.Unannounced[0].Outcome != "complete" {
+			t.Fatalf("%s: summary %+v", c.failOn, s)
+		}
+		st := RecordStatus(dir, "docs")
+		if st.Written || st.Reason != c.want {
+			t.Fatalf("%s: status %+v", c.failOn, st)
+		}
+		if got := DescribeRecordState(st, true); got != "record: not written ("+WriteReasonText[c.want]+")" {
+			t.Errorf("line %q", got)
+		}
+		if s := settleOnce(t, context.Background(), dir, true); len(s.Records) != 0 {
+			t.Errorf("%s: a failed record was retried", c.failOn)
+		}
 	}
-	if s := RecordStatus(dir, "docs"); s.Written || s.Reason != WriteNotFound {
-		t.Fatalf("before: %+v", s)
-	}
-	recordSettled(context.Background(), dir, l, goodGit().read, exampleBuild)
-	s := RecordStatus(dir, "docs")
-	if s.Written || s.Reason != WriteFailed {
-		t.Fatalf("status %+v", s)
-	}
-	if got := DescribeRecordState(s, true); got != "record: not written (the record file could not be written)" {
-		t.Errorf("line %q", got)
-	}
-	if got := DescribeRecordState(RecordState{}, false); got != "record: written when the lane settles" {
+	if got := DescribeRecordState(RecordState{Reason: WritePending}, false); got != "record: written when the lane settles" {
 		t.Errorf("running line %q", got)
 	}
-	if _, err := os.Stat(filepath.Join(LaneDir(dir, "docs"), RecordName)); !os.IsNotExist(err) {
-		t.Errorf("record exists: %v", err)
+	dir, l, _, _ := recordFixture(t)
+	writeLanes(t, dir, l)
+	if s := settleOnce(t, context.Background(), dir, true); len(s.Records) != 0 {
+		t.Fatalf("a lane spawned before records got one: %v", s.Records)
+	}
+	if st := RecordStatus(dir, "docs"); st.Reason != WriteBeforeRecords {
+		t.Fatalf("status %+v", st)
 	}
 }

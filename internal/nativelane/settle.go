@@ -190,6 +190,7 @@ type Summary struct {
 	Running        int
 	Unannounced    []Lane
 	NoticeAttempts int
+	Records        map[string]Records
 }
 
 func (s Summary) IDs() []string {
@@ -247,15 +248,11 @@ func Settle(ctx context.Context, stateDir string, resolve Resolver, now time.Tim
 			apply(&f)
 		}
 	}
-	if write && len(reads) > 0 {
-		build := recordBuild()
-		for _, l := range f.Lanes {
-			if _, ok := reads[l.ID]; ok {
-				recordSettled(ctx, stateDir, l, recordGit, build)
-			}
-		}
+	s := summarize(f)
+	if write {
+		s.Records = recordFinished(ctx, stateDir, f, now)
 	}
-	return summarize(f), nil
+	return s, nil
 }
 
 func summarize(f File) Summary {

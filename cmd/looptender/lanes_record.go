@@ -56,7 +56,6 @@ func lanesRecordCommand(e env, args []string) int {
 	}
 	if *asJSON {
 		e.stdout.Write(b)
-		fmt.Fprintln(e.stdout)
 		return exitOK
 	}
 	return lanesWriteRecord(e, l.ID, b, *publishable)
@@ -95,13 +94,15 @@ func lanesWriteRecord(e env, id string, b []byte, publishable bool) int {
 	rows := [][2]string{
 		{"repository", "sha256 " + val("repository.urlSha256") + ", url " + val("repository.url")},
 		{"base", val("base.commit")},
-		{"head", val("head.commit") + " on " + val("head.branch")},
+		{"head", val("head.commit")},
+		{"branch", val("head.branch") + ", still on it: " + val("head.onSpawnedBranch")},
 		{"pull request", val("pullRequest")},
 		{"loop", val("loop")},
 		{"lane", val("lane")},
 		{"route", val("route.provider") + ", model " + val("route.model")},
 		{"started", val("startedAt") + " (claimed by Looptender, not proved)"},
 		{"settled", val("settledAt")},
+		{"observed", val("observedAt")},
 		{"outcome", lanesRecordOutcome(r["outcome"])},
 		{"handoff", "sha256 " + val("handoffSha256")},
 		{"report", "sha256 " + val("reportSha256")},
@@ -182,8 +183,5 @@ type lanesRecordState struct {
 
 func lanesRecordView(stateDir string, l nativelane.Lane) lanesRecordState {
 	s := nativelane.RecordStatus(stateDir, l.ID)
-	if !s.Written && !l.Finished() {
-		s.Reason = ""
-	}
 	return lanesRecordState{RecordState: s, Text: nativelane.DescribeRecordState(s, l.Finished())}
 }

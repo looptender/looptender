@@ -119,15 +119,18 @@ func TestASettledLaneLeavesOneRecordFindableByCommit(t *testing.T) {
 	}
 
 	code, pub, errs := r.cli("lanes", "record", "-c", r.cfg, "docs", "--publishable", "--json")
-	stored, _ := os.ReadFile(filepath.Join(nativelane.LaneDir(r.stateDir, "docs"), nativelane.RecordName))
-	if code != exitOK || pub != string(stored)+"\n" {
+	stored, _ := os.ReadFile(filepath.Join(nativelane.RecordsDir(r.stateDir, "docs"), nativelane.RecordName))
+	if code != exitOK || pub != string(stored) {
 		t.Fatalf("publishable: %d %q %s, stored %q", code, pub, errs, stored)
 	}
 	var rec struct {
 		RecordVersion string
 		Draft         bool
 		Base          struct{ Commit string }
-		Head          struct{ Commit, Branch string }
+		Head          struct {
+			Commit, Branch  string
+			OnSpawnedBranch bool
+		}
 		Outcome       struct{ State, Outcome string }
 		HandoffSha256 string
 		ReportSha256  string
@@ -139,7 +142,7 @@ func TestASettledLaneLeavesOneRecordFindableByCommit(t *testing.T) {
 	if err := json.Unmarshal(stored, &rec); err != nil {
 		t.Fatal(err)
 	}
-	if rec.RecordVersion != nativelane.RecordVersion || !rec.Draft || rec.Head.Commit != head || rec.Head.Branch != "lt/docs" || rec.Base.Commit != base ||
+	if rec.RecordVersion != nativelane.RecordVersion || !rec.Draft || rec.Head.Commit != head || rec.Head.Branch != "lt/docs" || !rec.Head.OnSpawnedBranch || rec.Base.Commit != base ||
 		rec.Outcome.State != "settled" || rec.Outcome.Outcome != "complete" || rec.HandoffSha256 == "" || rec.ReportSha256 == "" || rec.Repository.URL != nil || rec.Repository.URLSha256 == "" {
 		t.Fatalf("record %s", stored)
 	}
@@ -150,12 +153,12 @@ func TestASettledLaneLeavesOneRecordFindableByCommit(t *testing.T) {
 	}
 
 	code, local, _ := r.cli("lanes", "record", "-c", r.cfg, "--json", "docs")
-	storedLocal, _ := os.ReadFile(filepath.Join(nativelane.LaneDir(r.stateDir, "docs"), nativelane.LocalRecordName))
-	if code != exitOK || local != string(storedLocal)+"\n" || !strings.Contains(local, `"routeId":"primary"`) || !strings.Contains(local, `"repositoryUrl":"https://git.example.com/example/app.git"`) || strings.Contains(local, "example-token") {
+	storedLocal, _ := os.ReadFile(filepath.Join(nativelane.RecordsDir(r.stateDir, "docs"), nativelane.LocalRecordName))
+	if code != exitOK || local != string(storedLocal) || !strings.Contains(local, `"routeId":"primary"`) || !strings.Contains(local, `"repositoryUrl":"https://git.example.com/example/app.git"`) || strings.Contains(local, "example-token") {
 		t.Fatalf("local: %d %s", code, local)
 	}
 	code, text, _ := r.cli("lanes", "record", "-c", r.cfg, "docs")
-	if code != exitOK || !strings.Contains(text, "head            "+head+" on lt/docs") || !strings.Contains(text, "pull request    unknown (no_structured_source)") {
+	if code != exitOK || !strings.Contains(text, "head            "+head) || !strings.Contains(text, "branch          lt/docs, still on it: true") || !strings.Contains(text, "pull request    unknown (no_structured_source)") {
 		t.Fatalf("text: %d %s", code, text)
 	}
 
@@ -176,22 +179,22 @@ func TestASettledLaneLeavesOneRecordFindableByCommit(t *testing.T) {
 	}
 
 	r.cli("tick", "-c", r.cfg)
-	again, _ := os.ReadFile(filepath.Join(nativelane.LaneDir(r.stateDir, "docs"), nativelane.RecordName))
+	again, _ := os.ReadFile(filepath.Join(nativelane.RecordsDir(r.stateDir, "docs"), nativelane.RecordName))
 	if !bytes.Equal(again, stored) {
 		t.Fatal("a later check rewrote the record")
 	}
 }
 
 func TestARecordThatCannotBeWrittenDoesNotHoldUpTheLane(t *testing.T) {
-	var laneDir string
+	var recordsDir string
 	r := runRecordLane(t, func(r recordRig) {
-		laneDir = nativelane.LaneDir(r.stateDir, "docs")
-		if err := os.Chmod(laneDir, 0o500); err != nil {
+		recordsDir = nativelane.RecordsDir(r.stateDir, "docs")
+		if err := os.Chmod(recordsDir, 0o500); err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { os.Chmod(laneDir, 0o700) })
+		t.Cleanup(func() { os.Chmod(recordsDir, 0o700) })
 	})
-	if _, err := os.Stat(filepath.Join(laneDir, nativelane.RecordName)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(recordsDir, nativelane.RecordName)); !os.IsNotExist(err) {
 		t.Fatalf("record exists: %v", err)
 	}
 	code, out, _ := r.cli("lanes", "show", "-c", r.cfg, "--json", "docs")

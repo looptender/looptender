@@ -173,6 +173,7 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 	if err != nil {
 		return Lane{}, err
 	}
+	_ = RecordSpawnFacts(ctx, r.StateDir, lane)
 	if err := d.Start(ctx, agent, TurnDir(r.StateDir, r.ID), prompt); err != nil {
 		return lane, fmt.Errorf("native lanes: lane %q recorded but its turn was not confirmed started; it is held and will not be retried: %w", r.ID, err)
 	}
