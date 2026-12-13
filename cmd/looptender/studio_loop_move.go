@@ -281,6 +281,7 @@ var studioMoveOutcomeText = map[string]string{
 	"failed":                  "The move failed; the loop's log has the error.",
 	"unreadable":              "The move request could not be read, so it was dropped.",
 	"check_stopped":           "The check stopped before it could decide, so the move was dropped.",
+	"person_claim":            "A person's claim on the loop's session stood (looptender claim session), so the move was dropped.",
 	"gate_changed":            "A later step of the check did not hand off, so the move was dropped.",
 	"stopped":                 "Stop was requested, so the move was dropped.",
 	"expired":                 "It waited more than 30 minutes, so the move was dropped.",

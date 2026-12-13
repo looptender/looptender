@@ -758,6 +758,9 @@ func (c *panelChanges) executeHandoffArchive(ctx context.Context, dir string, re
 	if closeArchivedReplies(predCfg.Loop.StateDir, now) != nil {
 		warnings = append(warnings, "waiting replies could not be marked not sent")
 	}
+	if releaseArchivedClaims(predCfg.Loop.StateDir, now) != nil {
+		warnings = append(warnings, "a person's claim on the session could not be released")
+	}
 	if rerr := resolveHandoffRequestWithRetry(dir, req.ID, review.RequestDigest, handoffStatusApproved, "", "", "", now); rerr != nil {
 		warnings = append(warnings, "approval request record could not be updated")
 	}

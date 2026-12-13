@@ -87,7 +87,7 @@ func cleanDecisions(h Decisions) Decisions {
 	h.Evaluations = evals
 	for i := range h.Evaluations {
 		e := &h.Evaluations[i]
-		e.Stage = oneOf(e.Stage, "unavailable", "normal", "deadline", "progress_limit", "send_limit", "child_input", "stop", "switch_back_failed", "handoff_failed", "handoff_deferred", "network_down",
+		e.Stage = oneOf(e.Stage, "unavailable", "normal", "deadline", "progress_limit", "send_limit", "child_input", "stop", "switch_back_failed", "handoff_failed", "handoff_deferred", "network_down", "person_claim",
 			"timing_gate", "timing_return_at_reset", "timing_step_back_early", "timing_step_down", "timing_step_up", "timing_repair")
 		e.Action = cleanAction(e.Action)
 		e.Cause = cleanCause(e.Cause)

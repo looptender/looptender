@@ -51,9 +51,11 @@ func TestDeclaredSuccessionArchivesThePredecessorAfterTheFirstCheck(t *testing.T
 	if n := namingOf(newCfg.Loop, ""); n.DisplayName != "Example line of work" || n.NameSource != state.DisplayNameInherited {
 		t.Fatalf("name: %+v", n)
 	}
+	seedPersonClaim(t, oldCfg.Loop.StateDir)
 	if r := f.tick(); r["outcome"] == "failed" {
 		t.Fatalf("tick: %v", r)
 	}
+	claimReleasedByArchive(t, oldCfg.Loop.StateDir)
 	a, _ := control.LoadArchive(oldCfg.Loop.StateDir)
 	if a == nil || a.ContinuedIn == nil || a.ContinuedIn.Loop != "example-loop" || !strings.Contains(a.Note, "continued in loop example-loop") || a.Hold != "awaiting user" {
 		t.Fatalf("archive: %+v", a)
