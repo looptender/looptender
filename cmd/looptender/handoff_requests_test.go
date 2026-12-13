@@ -438,6 +438,7 @@ func TestPanelHandoffApprovalArchiveDeadPredecessor(t *testing.T) {
 	if prep.Preview == nil {
 		t.Fatalf("expected archive preview, got %+v", prep)
 	}
+	seedPersonClaim(t, predState)
 	_, conf := postHandoffPanel(t, w, created.Request.ID, "confirm", prep.Preview.Form, `{"action":"approve"}`, nil)
 	if conf.Result == nil || conf.Result.Outcome != "done" {
 		t.Fatalf("archive confirm failed: %+v", conf)
@@ -446,6 +447,7 @@ func TestPanelHandoffApprovalArchiveDeadPredecessor(t *testing.T) {
 	if err != nil || arch == nil || arch.Note != "Replaced by successor thread" {
 		t.Fatalf("expected predecessor archived with note, got %+v (err=%v)", arch, err)
 	}
+	claimReleasedByArchive(t, predState)
 }
 
 func TestPanelHandoffApprovalRefusedInsideBBAndOnControlDrift(t *testing.T) {

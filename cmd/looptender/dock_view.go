@@ -168,6 +168,7 @@ type dockLoop struct {
 	MigrationReview   dockMigrationReview    `json:"migrationReview"`
 	Assignments       dockAssignments        `json:"assignments"`
 	Refusals          *refusalStatus         `json:"refusals,omitempty"`
+	Claims            []claimView            `json:"claims,omitempty"`
 	Provider          string                 `json:"provider,omitempty"`
 	Model             string                 `json:"model,omitempty"`
 	ReviewLevel       string                 `json:"reviewLevel,omitempty"`
@@ -1588,6 +1589,7 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 		if r := st.Refusals; r.Total > 0 || r.Question != "" {
 			l.Refusals = &r
 		}
+		l.Claims = st.Claims
 		if np.Availability == "flagged" {
 			l.PickerState += " \u00B7 no progress"
 		}
