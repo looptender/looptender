@@ -309,6 +309,30 @@ func TestReplyDoesNotRideARepromptAfterARefusal(t *testing.T) {
 	}
 }
 
+func TestArchivedLoopDropsReplyTextOnItsNextCheck(t *testing.T) {
+	w := newWorld(t, true, false)
+	p := w.primary(decide.Observation{State: decide.Idle})
+	if _, err := control.Update(w.dir, func(f *control.File) { f.Paused = true }); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := control.ArchiveLoop(w.dir, "", t0, nil); err != nil {
+		t.Fatal(err)
+	}
+	r := queueReply(t, w.dir, replyWords, primaryBinding, t0)
+	runTick(t, w, t0.Add(time.Minute))
+	if got := replyStatusOf(t, w.dir, r.ID); got.Status != reply.NotSent || got.Text != "" {
+		t.Fatalf("%+v", got)
+	}
+	if len(p.sent) != 0 {
+		t.Fatal("sent to an archived loop")
+	}
+	assertNoReplyTextOutsideStore(t, w.dir, w.sessions)
+	b, _ := os.ReadFile(filepath.Join(w.dir, reply.FileName))
+	if strings.Contains(string(b), "staging database") {
+		t.Fatal("text kept")
+	}
+}
+
 func TestDryRunReportsButDoesNotDeliverAReply(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Idle})

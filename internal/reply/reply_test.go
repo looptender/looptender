@@ -51,7 +51,24 @@ func TestValidate(t *testing.T) {
 		{"heart with emoji presentation", "thanks ❤\ufe0f", nil},
 		{"keycap", "pick 1\ufe0f\u20e3", nil},
 		{"copyright with text presentation", "©\ufe0e example", nil},
+		{"Persian: I want", "می\u200cخواهم", nil},
+		{"Persian: books", "کتاب\u200cها", nil},
+		{"Persian with a vowel mark before the non-joiner", "مى\u064e\u200cخواهم", nil},
+		{"Urdu: responsible", "ذمہ\u200cدار", nil},
+		{"Sorani Kurdish compound", "پێش\u200cمەرگە", nil},
+		{"Marathi eyelash ra", "दर्\u200dया", nil},
+		{"Hindi explicit half form", "क्\u200dष", nil},
+		{"Hindi explicit virama", "क्\u200cष", nil},
+		{"Bengali ra-phala", "র\u200d্যাব", nil},
+		{"Malayalam old chillu inside a word", "എന്\u200dറെ", nil},
 		{"joiner between letters", "a\u200db", ErrHidden},
+		{"non-joiner between Latin letters", "a\u200cb", ErrHidden},
+		{"non-joiner at the end of a Persian word", "می\u200c", ErrHidden},
+		{"non-joiner at the start", "\u200cخواهم", ErrHidden},
+		{"two non-joiners", "می\u200c\u200cخواهم", ErrHidden},
+		{"non-joiner between two scripts", "क्\u200cب", ErrHidden},
+		{"non-joiner beside a space", "می \u200cخواهم", ErrHidden},
+		{"joiner closing a Malayalam word", "അവന്\u200d ok", ErrHidden},
 		{"joiner at the end", "👨\u200d", ErrHidden},
 		{"joiner at the start", "\u200d👨", ErrHidden},
 		{"presentation selector after a letter", "a\ufe0fb", ErrHidden},
@@ -143,6 +160,12 @@ func TestSettle(t *testing.T) {
 			r.Status, r.SettledAt = Unknown, t0
 			return r
 		}, Facts{Binding: here, Now: t0.Add(KeepTextFor - time.Minute)}, Unknown, true, false, false},
+		{"archived marks waiting not sent and drops its text", func() Reply { return mk(t, "x", t0) }, Facts{Binding: here, Archived: true, Now: t0.Add(time.Minute)}, NotSent, false, false, true},
+		{"archived drops a failed reply's text at once", func() Reply {
+			r := mk(t, "x", t0)
+			r.Status, r.SettledAt = Failed, t0
+			return r
+		}, Facts{Binding: here, Archived: true, Now: t0.Add(time.Minute)}, Failed, false, false, true},
 		{"metadata dropped after thirty days", func() Reply {
 			r := mk(t, "x", t0)
 			r.Status, r.SettledAt, r.Text = Sent, t0, ""
@@ -282,6 +305,19 @@ func TestFrameCannotBeClosedOrImitatedFromInside(t *testing.T) {
 				t.Fatalf("payload escaped the frame: %q", line)
 			}
 		}
+	}
+}
+
+func TestSoftHyphensAreDropped(t *testing.T) {
+	r, err := New("co\u00adoperate with the ex\u00adample team", SurfaceTerminal, here, t0)
+	if err != nil || r.Text != "cooperate with the example team" || r.Bytes != len(r.Text) {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if _, err := New("\u00ad\u00ad", SurfaceTerminal, here, t0); !errors.Is(err, ErrEmpty) {
+		t.Fatalf("only soft hyphens: %v", err)
+	}
+	if Clean("a\u00adb") != "ab" {
+		t.Fatal("Clean kept a soft hyphen")
 	}
 }
 

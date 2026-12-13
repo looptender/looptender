@@ -367,6 +367,60 @@ func TestArchivingDropsWaitingReplyText(t *testing.T) {
 	}
 }
 
+func TestAnArchiveLandingWhileAReplyIsStoredIsRefused(t *testing.T) {
+	f := newFixture(t)
+	dir := archiveFixtureDir(t, f)
+	asPerson(t)
+	withReplyChain(t, false)
+	if _, err := control.Update(dir, func(c *control.File) { c.Paused = true }); err != nil {
+		t.Fatal(err)
+	}
+	old := replyNow
+	replyNow = func() time.Time {
+		if _, _, err := control.ArchiveLoop(dir, "", time.Now(), nil); err != nil {
+			t.Fatal(err)
+		}
+		return time.Now()
+	}
+	t.Cleanup(func() { replyNow = old })
+	if code, _, errs := f.reply(replyWords); code != exitFailed || !strings.Contains(errs, "archived while the reply was being stored") {
+		t.Fatalf("%d %s", code, errs)
+	}
+	if len(storedReplies(t, dir)) != 0 {
+		t.Fatal("stored after an archive landed")
+	}
+}
+
+func TestListingAnArchivedLoopRetriesTheTextRemoval(t *testing.T) {
+	f := newFixture(t)
+	dir := archiveFixtureDir(t, f)
+	asPerson(t)
+	withReplyChain(t, false)
+	if _, err := control.Update(dir, func(c *control.File) { c.Paused = true }); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := control.ArchiveLoop(dir, "", time.Now(), nil); err != nil {
+		t.Fatal(err)
+	}
+	r, err := reply.New(replyWords, reply.SurfaceTerminal, reply.Binding{Target: state.Primary}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reply.Update(dir, func(rf *reply.File) (bool, error) {
+		rf.Replies = append(rf.Replies, r)
+		return true, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errs := f.reply("", "--list", "--show"); code != exitOK || strings.Contains(out, "staging database") {
+		t.Fatalf("%d %s %s", code, out, errs)
+	}
+	got := storedReplies(t, dir)
+	if len(got) != 1 || got[0].Status != reply.NotSent || got[0].Text != "" {
+		t.Fatalf("%+v", got)
+	}
+}
+
 func TestReplyToAnArchivedLoopIsRefused(t *testing.T) {
 	f := newFixture(t)
 	dir := archiveFixtureDir(t, f)
