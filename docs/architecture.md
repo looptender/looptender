@@ -93,6 +93,8 @@ internal/cortexrecall       pure term selection and byte bounding of supplied me
 internal/turncheck          standing-commitment phrase and correction-cue matching, Claude Code transcript readers (tail and forward) and a memory mtime check for the opt-in `cortex check-turn`; no model calls, writes nothing
 internal/turnaudit          `cortex audit turns`: no-model turn selection, capped batches to a small model through the `claude -p` adapter, and proposal files under the memory directory's `.proposals/turn-audit/`
 internal/cortexrecords      pure optional Markdown record validation and conflict-preserving private preview; explicit command only, no IO or authority
+internal/cortexjournal      pure memory-journal entries for safe memory writes: the `by` shape, stamp line, digests and unattributed-write comparison; no IO, never note text
+internal/cortexgaps         pure structural memory check: decision-record note references, plus the index check's missing-target and unindexed-note findings; paths and links only, no IO or authority
 internal/cortexsync         pure metadata-only Cortex sync manifest builder and case-collision-aware diff (`BuildManifest`, `Diff`); no IO, no network, no credentials, no prose
 internal/state              state.json, sends.json, progress.json, runs.jsonl, the progress fingerprint, and read-only worktree listings
 internal/window             weekly time windows

@@ -658,6 +658,20 @@ automatic name; without a usable title the registered slug is shown.
 
 Identifier-shaped tokens in it are shown as `[hidden]`, as hold notes are. The JSON carries `naming` on `status` and `client status`: `displayName`, `nameSource` (`set`; `thread_title` for a title used as it was; `thread_title_trimmed` for legacy automatic provenance; `inherited` for pinned inheritance; `inherited_title` for temporary automatic inheritance; or `slug` when nothing is stored), `shortName` (the display name cut at the end to 32 characters, backing up to a separator when that loses at most 8, with "…"; absent when the display name fits), `slug`, `project` (the directory name of the first repository), `titleDiffers` (the BB thread's current title is not the display name), and, where private text is carried, `threadTitle` and `threadTitleReadAt`. Every `panel list` loop and dock loop carries the same `naming` without `slug`, which is the loop's `name` there, and without the unmasked title; it is absent when the display name is the loop's name and there is nothing more to say, so a reader shows `name`. Those responses hold up to 64 loops inside a fixed bound, so a field that repeats `name` is left out. No surface composes a name of its own. The thread's title is cached in `thread-title.json` from the `bb thread show` a check already runs; a list never asks BB, and a failed write changes nothing. Held/offline views use that last verified snapshot and its recorded read time. A BB rename made while observation is held is visible after the next permitted successful observation, not through a background title poll. The displayed suffix is saved title metadata; actual route/model fields remain separate. This source-only change does not update an installed supervisor or menu app.
 
+## Writing project memory (unreleased)
+
+A loop's agent writes to its project's Cortex memory with its own file tools,
+and that keeps working. For a write that must not be lost to another writer,
+and that should say who made it, use the [safe memory writes](cortex-safe-writes.md):
+`cortex note append` for coordinator work and decision files,
+`cortex index line add|replace` for the index, and `cortex decision add` to
+record a decision together with the note that carries it. An agent session
+names its loop (`-c` or `--loop`). `cortex check` lists decision rows naming a
+missing note, unindexed notes and broken index lines, and exits 3 when there
+are any; a scheduled sweep can run it. `cortex status` shows journaled files
+changed since by other means as unattributed. None of this is read by a check
+or a wake.
+
 ## Messages between loops (unreleased)
 
 One loop's agent can leave a short report for another loop on the same device, and receive one back, on any route whose agent can run a shell command: BB, headless Claude Code, and headless Codex where its sandbox allows the write (below). This is the first slice of the [design in pull request #1055](https://github.com/looptender/looptender/pull/1055). Nothing is configured in YAML.

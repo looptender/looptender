@@ -657,3 +657,68 @@ func ProposalJSON(f Finding) []byte {
 	}{1, "index_proposal", RuntimeAuthority, f}, "", "  ")
 	return append(b, '\n')
 }
+
+type Target struct {
+	Line int
+	Path string
+	Text string
+}
+
+func NoteResolver(files []File) func(ref string) string {
+	notes := parseNotes(files)
+	byName := map[string][]string{}
+	for i := range notes {
+		for _, k := range nameKeys(&notes[i]) {
+			byName[k] = append(byName[k], notes[i].path)
+		}
+	}
+	for _, f := range files {
+		if f.Path == IndexName {
+			continue
+		}
+		k := slug(strings.TrimSuffix(path.Base(f.Path), path.Ext(f.Path)))
+		if !containsString(byName[k], f.Path) {
+			byName[k] = append(byName[k], f.Path)
+		}
+	}
+	return func(ref string) string {
+		if c := byName[slug(ref)]; len(c) == 1 {
+			return c[0]
+		}
+		return ""
+	}
+}
+
+func IndexTargets(index []byte, files []File) []Target {
+	resolve := NoteResolver(files)
+	links, _ := parseIndex(index)
+	var out []Target
+	for _, l := range links {
+		if l.wiki {
+			p := resolve(l.target)
+			if p == "" {
+				p = slug(l.target) + ".md"
+			}
+			out = append(out, Target{Line: l.line, Path: p, Text: l.text})
+			continue
+		}
+		if rel, _, ok := localTarget(l.target); ok {
+			out = append(out, Target{Line: l.line, Path: rel, Text: l.text})
+		}
+	}
+	return out
+}
+
+func LocalTarget(target string) (string, bool) {
+	rel, _, ok := localTarget(target)
+	return rel, ok
+}
+
+func containsString(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}

@@ -26,6 +26,7 @@ The words looptender uses for its own concepts. New documentation, command outpu
 | **Wake**, **nudge**, **re-prompt** | The three messages a check sends: a wake to an idle session with work left, a nudge to a stalled one, a re-prompt after a failed turn. Nudges and re-prompts have caps; idle wakes can be spaced out. |
 | **Daemon** | The looptender process that runs a loop's checks on an interval. `start` launches one; `daemon-shutdown` or `archive` ends it, and `stop` does not. A [service](services.md) restarts it after sleep or a reboot. |
 | **Cortex** | A project's memory, decisions and standing rules, kept in one folder outside any tool. Wakes point the agent there; supervision never reads it. See [project memory](project-work.md#where-cortex-lives). |
+| **Memory journal** | `.journal/writes.jsonl` in a Cortex memory folder: one line per write made through looptender's [safe memory writes](cortex-safe-writes.md), with the file, its digests, the time and who wrote it, never the text. A change to a journaled file that the journal does not explain is an **unattributed** write. |
 | **Panel** | The working word for the place a person looks and acts: a local page looptender serves to the same machine, with a small presence item in the menu bar or tray. Referred to as "the dock" while it is being designed; the name is not settled. |
 
 ## Words to avoid
