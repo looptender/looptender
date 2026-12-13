@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -66,11 +67,11 @@ func TestUsageInUseAccountIsReadEveryFiveMinutes(t *testing.T) {
 
 func TestUsageDueAtPullsAnIdleScheduleForwardOnlyWhileHealthy(t *testing.T) {
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
-	p := accounts.UsagePoll{AttemptAt: &at, NextAt: at.Add(accountUsageDefaultCadence)}
+	p := accounts.UsagePoll{ID: "fictional-account", AttemptAt: &at, NextAt: at.Add(accountUsageDefaultCadence)}
 	if got := accountUsageDueAt(p, false); !got.Equal(p.NextAt) {
 		t.Fatalf("idle: %v", got)
 	}
-	if got := accountUsageDueAt(p, true); !got.Equal(at.Add(accountUsageInUseCadence)) {
+	if got := accountUsageDueAt(p, true); !got.Equal(at.Add(usageInUseDelay(p.ID, at))) {
 		t.Fatalf("in use: %v", got)
 	}
 	p.Failures = 1
@@ -85,11 +86,34 @@ func TestUsageDueAtPullsAnIdleScheduleForwardOnlyWhileHealthy(t *testing.T) {
 	if got := accountUsageDueAt(p, true); !got.Equal(p.NextAt) {
 		t.Fatalf("never attempted: %v", got)
 	}
-	for i := range 200 {
-		d := usageInUseDelay("fictional-account", at.Add(time.Duration(i)*time.Second))
-		if d < accountUsageInUseCadence || d > accountUsageInUseCadence+accountUsageInUseJitter {
-			t.Fatalf("in-use delay %v", d)
+}
+
+func TestUsageInUseReadsAreSpreadWithinOneMinuteAfterFiveMinutes(t *testing.T) {
+	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
+	due := func(id string, started time.Time) time.Duration {
+		p := accounts.UsagePoll{ID: id, AttemptAt: &started, NextAt: started.Add(accountUsageDefaultCadence)}
+		return accountUsageDueAt(p, true).Sub(started)
+	}
+	spread := map[time.Duration]bool{}
+	for i := range 300 {
+		started := at.Add(time.Duration(i%7) * time.Second)
+		id := "fictional-account-" + strconv.Itoa(i)
+		d := due(id, started)
+		if d < accountUsageInUseCadence {
+			t.Fatalf("%s read again %v after its last read started; want at least five minutes", id, d)
 		}
+		if d > accountUsageInUseCadence+accountUsageInUseJitter {
+			t.Fatalf("%s read again %v after its last read started; want at most six minutes", id, d)
+		}
+		if started.Equal(at) {
+			spread[d] = true
+		}
+	}
+	if len(spread) < 10 {
+		t.Fatalf("accounts read at the same instant are due at %d distinct times", len(spread))
+	}
+	if a, b := due("fictional-account-rocket", at), due("fictional-account-comet", at); a == b {
+		t.Fatalf("two accounts read at the same instant are both due %v later", a)
 	}
 }
 
