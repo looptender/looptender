@@ -306,11 +306,12 @@ A guess from file times or the process list is not a signal and is not used.
 
 ### "I am in this session"
 
-So the fallback is the only mechanism for now: a **claim** a person sets.
+This is the `session` kind of the one claim primitive in
+[one owner at a time](one-owner-at-a-time.md). So the fallback is the only mechanism for now: a **claim** a person sets.
 
 ```text
-looptender session claim -c FILE [--for 2h]
-looptender session claim -c FILE --release
+looptender claim session -c FILE [--for 2h]
+looptender claim session -c FILE --release
 ```
 
 - While a claim stands, checks withhold every wake, nudge and reply for that
