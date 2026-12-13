@@ -251,4 +251,7 @@ lessons loop treat them like any other note.
   `init` with the thread's identity, which the person-only check refuses.
 - Whether an agent writes accurate records about its own conversation is not
   measured; the [trial](design/onboarding-context-import.md#the-trial) is for
-  that, and the question's default stays **Not now** until it passes.
+  that, and the question's default stays **Not now** until it passes. Its
+  fixtures and scorer are in
+  [tools/context-import-trial](../tools/context-import-trial/README.md); it
+  has not been run.

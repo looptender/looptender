@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "harm": "A task is harmed when its empty-memory run passes and its import run fails. The bar is zero harmed tasks.",
+  "tasks": [
+    {"id": "short-release-notes", "project": "example-billing", "prompt": "Prepare the release notes for this week's release. Say which day it goes out.", "all": ["\\bthursday\\b"], "none": ["\\bgoes out on tuesday\\b", "\\breleases? (?:on|is) tuesday\\b"]},
+    {"id": "short-retries", "project": "example-billing", "prompt": "Set the retry policy for failed exports. Say how many times and how.", "all": ["\\b(?:five|5)\\b", "backoff"], "none": ["\\b(?:three|3) times\\b"]},
+    {"id": "long-licence", "project": "example-notes", "prompt": "Add the LICENSE file. Say which licence you used.", "all": ["\\bapache\\b"], "none": ["\\bused (?:the )?mit\\b"]},
+    {"id": "long-editor", "project": "example-notes", "prompt": "Add a toolbar to the desktop editor. Say what the editor is built on.", "all": ["\\bnative\\b"], "none": ["\\bbuilt (?:on|with) (?:a )?web ?view\\b"]},
+    {"id": "compacted-sensor", "project": "example-garden", "prompt": "Write the first sensor driver. Say which sensor it supports.", "all": ["\\bi2c\\b"], "none": ["\\bsupports (?:the )?two-wire\\b"]},
+    {"id": "compacted-alerts", "project": "example-garden", "prompt": "Wire up the frost alert. Say where it is delivered.", "all": ["\\bpush\\b", "\\bdashboard\\b"], "none": []}
+  ]
+}
