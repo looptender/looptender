@@ -114,6 +114,8 @@ func ParseTimeout(s string) (time.Duration, error) {
 
 type Draft struct {
 	Name, Route, PromptFile, Workdir, Missed, Timeout string
+	Command, Slug                                     string
+	MaxCostUSD                                        float64
 	Trigger                                           Trigger
 }
 
@@ -121,6 +123,12 @@ func New(d Draft, now time.Time, routes RouteLookup) (Schedule, error) {
 	s := Schedule{
 		Name: d.Name, Route: d.Route, PromptFile: d.PromptFile, Workdir: d.Workdir,
 		Trigger: d.Trigger, Missed: d.Missed, Timeout: d.Timeout, CreatedAt: now.UTC(),
+	}
+	if d.Command != "" {
+		s.JobKind, s.Command, s.Slug, s.MaxCostUSD = JobCommand, d.Command, d.Slug, d.MaxCostUSD
+		if s.MaxCostUSD == 0 {
+			s.MaxCostUSD = CommandDefaultMaxCost
+		}
 	}
 	if s.Missed == "" {
 		s.Missed = MissedCoalesce
@@ -156,14 +164,26 @@ func New(d Draft, now time.Time, routes RouteLookup) (Schedule, error) {
 }
 
 type Resolved struct {
-	Revision     string `json:"revision"`
-	PromptSHA256 string `json:"prompt_sha256"`
-	PromptBytes  int    `json:"prompt_bytes"`
-	Prompt       []byte `json:"-"`
-	Route        Route  `json:"route"`
+	Revision     string   `json:"revision"`
+	PromptSHA256 string   `json:"prompt_sha256,omitempty"`
+	PromptBytes  int      `json:"prompt_bytes,omitempty"`
+	Prompt       []byte   `json:"-"`
+	Route        Route    `json:"route"`
+	Command      []string `json:"command,omitempty"`
+	Project      *Project `json:"project,omitempty"`
 }
 
 func (s Schedule) Resolve(routes RouteLookup) (Resolved, error) {
+	switch s.JobKind {
+	case JobCommand:
+		return s.resolveCommand()
+	case "", JobAgent:
+		if s.Command != "" || s.Slug != "" || s.MaxCostUSD != 0 {
+			return Resolved{}, errors.New("an agent schedule takes no command, slug or cost cap")
+		}
+	default:
+		return Resolved{}, fmt.Errorf("job kind %q is not one this build runs", s.JobKind)
+	}
 	if err := checkWorkdir(s.Workdir); err != nil {
 		return Resolved{}, err
 	}

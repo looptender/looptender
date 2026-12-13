@@ -25,6 +25,7 @@ func TestMain(m *testing.M) {
 	adapterCheckHelper()
 	contextHereAgentHelper()
 	cortexSafeWriteHelper()
+	scheduleCommandHelper()
 	cursorJourneyHelper()
 	initCursorInvocationTrap()
 	if len(os.Args) > 1 && (os.Args[1] == "thread" || os.Args[1] == "concurrency-limit") {

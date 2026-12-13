@@ -14,6 +14,7 @@ type Job struct {
 	Route      Route
 	Workdir    string
 	Prompt     []byte
+	Command    []string
 	Timeout    time.Duration
 }
 
@@ -25,6 +26,7 @@ type Result struct {
 	Completed bool
 	Class     string
 	Declined  bool
+	Partial   bool
 }
 
 type Executor interface {
@@ -140,6 +142,8 @@ func settle(o *Occurrence, res Result, now time.Time) {
 		o.State, o.Reason = StateUnknown, ReasonStoppedByExecutor
 	case res.Declined:
 		o.State, o.Reason = StateHeld, res.Class
+	case res.Completed && res.Partial:
+		o.State, o.Reason = StateSucceeded, ReasonStoppedAtCostCap
 	case res.Completed:
 		o.State, o.Reason = StateSucceeded, ""
 	case res.ExitCode != nil && *res.ExitCode != 0:
@@ -241,5 +245,5 @@ func admit(s *Schedule, o *Occurrence, now time.Time, routes RouteLookup) *Job {
 	if o.Attempt == "" {
 		o.Attempt = o.ID + "#1"
 	}
-	return &Job{Occurrence: o.ID, Route: res.Route, Workdir: s.Workdir, Prompt: res.Prompt, Timeout: timeout}
+	return &Job{Occurrence: o.ID, Route: res.Route, Workdir: s.Workdir, Prompt: res.Prompt, Command: res.Command, Timeout: timeout}
 }

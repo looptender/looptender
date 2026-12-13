@@ -1364,7 +1364,11 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
   (`runsLast24h`, `maxPerDay`, `atDailyCap`), `target` (provider,
   providerName, model, effort, and — only when `?identifiers=1` on a local
   session — `route`, `workdir` and `promptFile` with `~` shortening), and
-  `can` (`enable`, `disable`).
+  `can` (`enable`, `disable`). A command schedule (a job that runs a fixed
+  Looptender command and starts no agent) has an empty `target` in this
+  version, and Studio does not offer `enable` for it: `prepare` refuses, and
+  a person enables it from a terminal with `looptender schedule enable`.
+  `disable` works as for any schedule.
 - **Redaction and privacy.** `GET api/v2/schedules` defaults to
   `identifiers: false`, withholding `target.route`, `target.workdir`,
   `target.promptFile`, occurrence IDs (`lastRun.id`, `active.id`,

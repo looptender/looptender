@@ -2,7 +2,8 @@
 
 Status: approved by the owner on 2026-12-07 (decisions 1-3 below). Slice 1
 (store, commands and executor) implements it in unreleased source; see
-[owned schedules](../schedules.md). Nothing is installed or enabled by it.
+[owned schedules](../schedules.md). [Command jobs](#command-jobs) are added
+in unreleased source. Nothing is installed or enabled by it.
 
 This is the concrete contract the
 [unified scheduling track](orchestration-policy.md#unified-automation-management-and-scheduling-planned)
@@ -40,6 +41,8 @@ permission, safety or budget setting of its own.
 looptender schedule add --name NAME --route ROUTE --prompt-file PATH --workdir DIR
                         (--cron "M H DOM MON DOW" --timezone Area/City | --every 6h [--anchor RFC3339])
                         [--missed coalesce|skip] [--timeout 30m] [--json]
+looptender schedule add --name NAME --command cortex-audit-turns --slug SLUG [--max-cost-usd 0.50]
+                        (--cron "M H * * *" --timezone Area/City | --every 24h) [--missed coalesce|skip] [--timeout 30m] [--json]
 looptender schedule list [--json]
 looptender schedule show ID [--json]
 looptender schedule enable ID --revision REV
@@ -202,6 +205,51 @@ For each due occurrence, in order:
 
 Each run is a new headless agent session. This is the one new kind of
 conversation this contract creates; see [decision 1](#decisions-approved-by-the-owner-2026-12-07).
+
+## Command jobs
+
+Added for slice 3 of [decisions reach Cortex](decisions-reach-cortex.md),
+whose question 4 the owner answered "command" on 2026-12-13. A command job is
+a schedule with `job_kind: command`. It runs one command from a closed list
+that Looptender defines, directly, with no shell and no agent session, and
+creates no conversation. The list has one entry, `cortex-audit-turns`.
+
+| Field | Meaning |
+| --- | --- |
+| `job_kind` | `command`. Absent or `agent` is a schedule as above. |
+| `command` | A name from the closed list. |
+| `slug` | A registered Cortex project. |
+| `max_cost_usd` | The audit's cost cap: default 0.50, above 0 and at most 5.00. |
+
+A command job has no `route`, `prompt_file` or `workdir`; a definition that
+carries them, or an agent schedule that carries a command field, does not
+resolve. Its revision covers the name, the command and its exact arguments,
+the slug, the project's memory directory resolved with symbolic links
+followed, the cost cap, the trigger, the missed-run policy and the timeout.
+An agent schedule's revision is computed exactly as before.
+
+Rules that apply only to command jobs:
+
+- The trigger fires once a day: `every 24h`, or a cron expression with one
+  minute, one hour and `* * *`. A project has at most one sweep job. The
+  timeout is at most 30 minutes.
+- `add`, `enable`, `run-now` and `reconcile` are refused for a session
+  carrying `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or
+  `KEEPGOING_SUPERVISED_LOOP`, a cooperative check. `disable` never is.
+  Studio does not offer `enable` for a command job in this slice.
+- The executor starts its own binary (`os.Executable`) with
+  `cortex audit turns --since 24h --slug SLUG --max-cost-usd N --json`, in the
+  schedule state's `run` directory, with its own environment minus BB and
+  Claude Code session variables. The timeout, process group and unknown-outcome
+  handling are those of an agent run.
+- Success is exit 0 with the audit's JSON summary. A summary reporting
+  `stoppedAtCap` is recorded `succeeded` with the reason `stopped_at_cost_cap`.
+  Anything else is `failed`; there is no `held` outcome, because the audit
+  reports no provider refusal as a structured class.
+
+Every schedule kind: `disable` also records a requested, not yet started
+occurrence `skipped` (`disabled`), so a disable wins over a pending `run-now`
+at the next pass.
 
 ## Where it lives
 

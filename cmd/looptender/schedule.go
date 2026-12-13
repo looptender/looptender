@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -12,7 +13,10 @@ import (
 	"github.com/looptender/looptender/internal/schedule"
 )
 
-const scheduleUsage = "usage: schedule add|list|show|enable|disable|run-now|history|reconcile|tick|daemon [flags]"
+const (
+	scheduleUsage    = "usage: schedule add|list|show|enable|disable|run-now|history|reconcile|tick|daemon [flags]"
+	scheduleAddUsage = "usage: schedule add --name NAME (--route ROUTE --prompt-file PATH --workdir DIR | --command cortex-audit-turns --slug SLUG [--max-cost-usd 0.50]) (--cron EXPR --timezone ZONE | --every DURATION [--anchor RFC3339]) [--missed coalesce|skip] [--timeout 30m] [--json]"
+)
 
 var (
 	scheduleNow      = func() time.Time { return time.Now().UTC() }
@@ -22,6 +26,45 @@ var (
 	}
 	scheduleDaemonEvery = time.Minute
 )
+
+const schedulePersonOnly = "a command schedule is created, enabled, run and reconciled by a person; BB threads and supervised sessions are refused. Run it from your own terminal"
+
+func init() { schedule.Projects = scheduleCortexProject }
+
+func scheduleCortexProject(slug string) (schedule.Project, error) {
+	proj, err := resolveRegisteredCortexProject("", false, slug, true)
+	if err != nil {
+		return schedule.Project{}, err
+	}
+	dir, err := filepath.EvalSymlinks(proj.MemoryDir)
+	if err != nil {
+		return schedule.Project{}, fmt.Errorf("the memory directory of Cortex project %s does not exist yet", slug)
+	}
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return schedule.Project{}, fmt.Errorf("the memory directory of Cortex project %s is not a directory", slug)
+	}
+	return schedule.Project{Slug: proj.Slug, MemoryDir: dir}, nil
+}
+
+func scheduleRefuseAgent(e env, sub string) bool {
+	if cortexAgentSession() {
+		e.errf("schedule %s: %s.", sub, schedulePersonOnly)
+		return true
+	}
+	return false
+}
+
+func scheduleCommandGuard(e env, st schedule.Store, sub, id string) (bool, int) {
+	f, err := st.Load()
+	if err != nil {
+		e.errf("schedule %s: %v", sub, err)
+		return false, exitFailed
+	}
+	if s, ok := f.Find(id); ok && s.IsCommand() && scheduleRefuseAgent(e, sub) {
+		return false, exitFailed
+	}
+	return true, exitOK
+}
 
 func scheduleCommand(e env, args []string) int {
 	if len(args) == 0 {
@@ -106,6 +149,9 @@ func scheduleAdd(e env, st schedule.Store, args []string) int {
 	fs.StringVar(&d.Route, "route", "", "")
 	fs.StringVar(&d.PromptFile, "prompt-file", "", "")
 	fs.StringVar(&d.Workdir, "workdir", "", "")
+	fs.StringVar(&d.Command, "command", "", "")
+	fs.StringVar(&d.Slug, "slug", "", "")
+	fs.Float64Var(&d.MaxCostUSD, "max-cost-usd", schedule.CommandDefaultMaxCost, "")
 	fs.StringVar(&d.Trigger.Cron, "cron", "", "")
 	fs.StringVar(&d.Trigger.Timezone, "timezone", "", "")
 	fs.StringVar(&d.Trigger.Every, "every", "", "")
@@ -114,9 +160,11 @@ func scheduleAdd(e env, st schedule.Store, args []string) int {
 	fs.StringVar(&d.Timeout, "timeout", "", "")
 	fs.BoolVar(&asJSON, "json", false, "")
 	if err := fs.Parse(args); err != nil || fs.NArg() > 0 {
-		e.errf("usage: schedule add --name NAME --route ROUTE --prompt-file PATH --workdir DIR (--cron EXPR --timezone ZONE | --every DURATION [--anchor RFC3339]) [--missed coalesce|skip] [--timeout 30m] [--json]")
+		e.errf("%s", scheduleAddUsage)
 		return exitUsage
 	}
+	costSet := false
+	fs.Visit(func(f *flag.Flag) { costSet = costSet || f.Name == "max-cost-usd" })
 	switch {
 	case d.Trigger.Cron != "" && d.Trigger.Every == "":
 		d.Trigger.Kind = schedule.KindCron
@@ -134,9 +182,32 @@ func scheduleAdd(e env, st schedule.Store, args []string) int {
 		}
 		d.Trigger.Anchor = t.UTC()
 	}
-	if d.Route == "" || d.PromptFile == "" || d.Workdir == "" {
-		e.errf("schedule add: --route, --prompt-file and --workdir are required")
+	switch {
+	case d.Command != "":
+		if d.Route != "" || d.PromptFile != "" || d.Workdir != "" {
+			e.errf("schedule add: --command takes no --route, --prompt-file or --workdir")
+			return exitUsage
+		}
+		if d.Slug == "" {
+			e.errf("schedule add: --command needs --slug, the Cortex project to sweep")
+			return exitUsage
+		}
+		if err := schedule.CheckMaxCost(d.MaxCostUSD); err != nil {
+			e.errf("schedule add: %v", err)
+			return exitUsage
+		}
+		if scheduleRefuseAgent(e, "add") {
+			return exitFailed
+		}
+	case d.Slug != "" || costSet:
+		e.errf("schedule add: --slug and --max-cost-usd belong to --command")
 		return exitUsage
+	default:
+		d.MaxCostUSD = 0
+		if d.Route == "" || d.PromptFile == "" || d.Workdir == "" {
+			e.errf("schedule add: --route, --prompt-file and --workdir are required")
+			return exitUsage
+		}
 	}
 	now := scheduleNow()
 	s, err := schedule.New(d, now, scheduleRoutes)
@@ -156,7 +227,11 @@ func scheduleAdd(e env, st schedule.Store, args []string) int {
 		}{s, fires})
 	}
 	fmt.Fprintf(e.stdout, "Added %s (%s), disabled, at revision %s.\n", s.ID, s.Name, s.Revision)
-	fmt.Fprintf(e.stdout, "Route: %s. Working directory: %s.\n", s.Route, s.Workdir)
+	if s.IsCommand() {
+		fmt.Fprintf(e.stdout, "Command: looptender %s. No agent session is started.\n", strings.Join(s.CommandLine(), " "))
+	} else {
+		fmt.Fprintf(e.stdout, "Route: %s. Working directory: %s.\n", s.Route, s.Workdir)
+	}
 	printFires(e, s, fires)
 	fmt.Fprintf(e.stdout, "Nothing runs until you enable it: looptender schedule enable %s --revision %s\n", s.ID, s.Revision)
 	return exitOK
@@ -323,10 +398,18 @@ func scheduleShow(e env, st schedule.Store, args []string) int {
 		when = "every " + tr.Every + " from " + tr.Anchor.Format(time.RFC3339)
 	}
 	fmt.Fprintf(e.stdout, "%s  %s\n", s.ID, s.Name)
-	fmt.Fprintf(e.stdout, "Route: %s\nPrompt file: %s\nWorking directory: %s\nWhen: %s\nMissed runs: %s\nTimeout: %s\n", s.Route, s.PromptFile, s.Workdir, when, s.Missed, s.Timeout)
-	if v.DefinitionError != "" {
-		fmt.Fprintf(e.stdout, "Current revision: unavailable (%s)\n", v.DefinitionError)
+	if s.IsCommand() {
+		fmt.Fprintf(e.stdout, "Command: looptender %s\nRuns no agent session; writes proposals only.\nWhen: %s\nMissed runs: %s\nTimeout: %s\n", strings.Join(s.CommandLine(), " "), when, s.Missed, s.Timeout)
 	} else {
+		fmt.Fprintf(e.stdout, "Route: %s\nPrompt file: %s\nWorking directory: %s\nWhen: %s\nMissed runs: %s\nTimeout: %s\n", s.Route, s.PromptFile, s.Workdir, when, s.Missed, s.Timeout)
+	}
+	switch {
+	case v.DefinitionError != "":
+		fmt.Fprintf(e.stdout, "Current revision: unavailable (%s)\n", v.DefinitionError)
+	case s.IsCommand():
+		fmt.Fprintf(e.stdout, "Memory directory: %s\n", v.Resolved.Project.MemoryDir)
+		fmt.Fprintf(e.stdout, "Current revision: %s (covers all of the above)\n", v.CurrentRevision)
+	default:
 		r := v.Resolved
 		account := r.Route.AccountDir
 		if account == "" {
@@ -375,6 +458,9 @@ func scheduleToggle(e env, st schedule.Store, sub string, args []string) int {
 		e.errf("schedule enable: --revision is required; see schedule show %s", id)
 		return exitUsage
 	}
+	if ok, code := scheduleCommandGuard(e, st, "enable", id); !ok {
+		return code
+	}
 	if err := st.Enable(id, *revision, scheduleNow(), scheduleRoutes); err != nil {
 		e.errf("schedule enable: %v", err)
 		return exitFailed
@@ -394,6 +480,9 @@ func scheduleRunNow(e env, st schedule.Store, args []string) int {
 	if *revision == "" {
 		e.errf("schedule run-now: --revision is required; see schedule show %s", id)
 		return exitUsage
+	}
+	if ok, code := scheduleCommandGuard(e, st, "run-now", id); !ok {
+		return code
 	}
 	occ, err := st.RunNow(id, *revision, *key, scheduleNow(), scheduleRoutes)
 	if err != nil {
@@ -465,6 +554,9 @@ func scheduleReconcile(e env, st schedule.Store, args []string) int {
 	if !ok || *occ == "" || *outcome == "" {
 		e.errf("usage: schedule reconcile ID --occurrence OCC --outcome succeeded|failed|abandoned")
 		return exitUsage
+	}
+	if ok, code := scheduleCommandGuard(e, st, "reconcile", id); !ok {
+		return code
 	}
 	if err := st.Reconcile(id, *occ, *outcome, scheduleNow()); err != nil {
 		e.errf("schedule reconcile: %v", err)

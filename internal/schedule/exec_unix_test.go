@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/testexec"
 )
 
 func fakeCLI(t *testing.T, body string) (cli, record string) {
@@ -94,5 +96,67 @@ func TestProcessExecutorEndsTheRunWhenItCannotRecordIt(t *testing.T) {
 	res := p.Run(context.Background(), claudeJob(t), func(int) error { return os.ErrPermission })
 	if !res.Stopped || time.Since(start) > 8*time.Second {
 		t.Fatalf("result %+v after %s", res, time.Since(start))
+	}
+}
+
+func commandStandIn(t *testing.T, body string) (self, record string) {
+	t.Helper()
+	dir := t.TempDir()
+	record = filepath.Join(dir, "record")
+	self = filepath.Join(dir, "example-looptender")
+	testexec.Script(t, self, "#!/bin/sh\n"+
+		"{ echo \"argv=$*\"; echo \"pwd=$(pwd -P)\"; echo \"account=$CLAUDE_CONFIG_DIR\"; echo \"thread=$BB_THREAD_ID\"; echo \"stdin=$(cat)\"; } > '"+record+"'\n"+body+"\n")
+	return self, record
+}
+
+func commandJob() Job {
+	return Job{Occurrence: "sch_00000000000b@20261208T0630Z", Timeout: time.Minute,
+		Command: []string{"cortex", "audit", "turns", "--since", "24h", "--slug", "example-project", "--max-cost-usd", "0.5", "--json"}}
+}
+
+func TestProcessExecutorRunsTheCommandDirectly(t *testing.T) {
+	self, record := commandStandIn(t, `echo '{"summary":{"stoppedAtCap":true},"findings":[]}'`)
+	t.Setenv("BB_THREAD_ID", "thr_example")
+	t.Setenv("CLAUDE_CONFIG_DIR", "/private/example/login")
+	dir := t.TempDir()
+	p := ProcessExecutor{Dir: dir, self: self, cli: map[string]string{"claude-code": "/nonexistent/example-agent"}}
+	res := p.Run(context.Background(), commandJob(), func(int) error { return nil })
+	if !res.Started || !res.Completed || !res.Partial {
+		t.Fatalf("result %+v", res)
+	}
+	raw, _ := os.ReadFile(record)
+	got := string(raw)
+	real, _ := filepath.EvalSymlinks(dir)
+	for _, want := range []string{"argv=cortex audit turns --since 24h --slug example-project --max-cost-usd 0.5 --json\n", "pwd=" + real + "\n", "account=/private/example/login\n", "stdin=\n", "thread=\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("record lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "thr_example") {
+		t.Error("the command inherited the BB thread marker")
+	}
+}
+
+func TestProcessExecutorReadsTheCommandResultOnly(t *testing.T) {
+	cases := []struct {
+		name, body string
+		timeout    time.Duration
+		check      func(Result) bool
+	}{
+		{"complete", `echo '{"summary":{"stoppedAtCap":false}}'`, time.Minute, func(r Result) bool { return r.Completed && !r.Partial }},
+		{"prose is not completion", `echo 'turn audit: all good'`, time.Minute, func(r Result) bool { return !r.Completed && r.ExitCode != nil && *r.ExitCode == 0 }},
+		{"exit code wins", `echo '{"summary":{"stoppedAtCap":false}}'; exit 1`, time.Minute, func(r Result) bool { return !r.Completed && *r.ExitCode == 1 }},
+		{"timeout", `sleep 30 & wait`, 2 * time.Second, func(r Result) bool { return r.TimedOut && !r.Completed }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			self, _ := commandStandIn(t, tc.body)
+			job := commandJob()
+			job.Timeout = tc.timeout
+			p := ProcessExecutor{Dir: t.TempDir(), self: self}
+			if res := p.Run(context.Background(), job, func(int) error { return nil }); !tc.check(res) {
+				t.Fatalf("result %+v", res)
+			}
+		})
 	}
 }
