@@ -749,6 +749,48 @@ with inherited `GIT_*` variables removed.
   fragment removed. The publishable form holds none of these; see the field
   list in [Looptender lanes](native-lanes.md#records-unreleased).
 
+### Signing lane records (unreleased)
+
+Records are signed only after a person runs `looptender records key create`
+and `looptender records signing -c FILE on` for the loop; see
+[signing a record](native-lanes.md#signing-a-record-unreleased) for what is
+signed and what a signature shows.
+
+- **On disk.** Only new files. Per device: `records-key/device.json` (the
+  public key, mode 0600, folder 0700) under the per-user configuration
+  directory, and the secret in the macOS login Keychain item
+  `looptender lane records` or, on Linux, `records-key/device.key` (mode
+  0600). Per loop: `native-lanes/record-signing.json`. Per lane, beside the
+  record: `record.bundle.json` (read-only) or `signature.failed`.
+  `lanes.json`, `record.json` and `record.local.json` are byte for byte what
+  they were without signing.
+- **Older builds.** v0.5.0 has no lane records and ignores
+  `native-lanes/.records/` and `record-signing.json`. The main build before
+  signing (`e2fb474b`) writes and shows records as before and ignores the new
+  files. Neither reads the key.
+- **Rolling back.** An older build stops signing; records it writes are
+  unsigned, and bundles already written stay as they are. The key stays where
+  it is: retire it with this build (`records key retire`), or delete the
+  Keychain item and `records-key/` by hand.
+- **Who can read the key.** Any process running as the person's account:
+  the Keychain item trusts `/usr/bin/security`, which reads it with no
+  prompt, and on Linux the 0600 file is readable by the same account. That
+  includes BB threads and the loop's own agent, so a signature does not show
+  that Looptender rather than an agent on the account produced it. The
+  person-only check on `records key create`, `records key retire` and
+  `records signing on|off` is cooperative: an agent can get past it from a
+  detached process with the markers removed, or by writing
+  `record-signing.json`, and on Linux `device.json` and `device.key`,
+  itself. See [who can reach the key](native-lanes.md#who-can-reach-the-key).
+- **Failure.** A signature that cannot be made leaves the record unsigned,
+  names the reason in `lanes show`, and changes no lane state, outcome, wake
+  or decision. A missing key gives no error and no prompt.
+- **Time.** Reading the key runs `/usr/bin/security` once per check on
+  macOS, at most 5 seconds, inside the record's 10-second limit, and only when
+  the check has a record to sign. A locked login Keychain may show macOS's
+  unlock dialog to a supervisor in the person's desktop session (not
+  checked).
+
 ## Bounds on repeated work
 
 looptender repeats work by design: each ordinary check may send one message to the session. Which rule applies depends on what the adapter reports.

@@ -299,13 +299,14 @@ A send the agent did not accept is tried again at later wakes, up to
 ## Records (unreleased)
 
 When a lane has settled (`settled`, `no_handoff` or `error`), the next
-writing check writes one record of what the lane produced. It is unsigned:
-there is no key and no signature yet, and nothing is sent anywhere. The
-design, and the signing that may follow, are in the Traceweave lane-record
-design.
+writing check writes one record of what the lane produced. A record is
+unsigned unless a person created this device's signing key and turned
+signing on for the loop ([signing](#signing-a-record-unreleased)). Nothing is
+sent anywhere. The design is in
+[lane records and Traceweave signing](design/traceweave-support.md).
 
 ```sh
-looptender lanes record  -c /private/example/looptender.yaml docs [--publishable] [--json]
+looptender lanes record  -c /private/example/looptender.yaml docs [--publishable] [--json] | --bundle
 looptender lanes records -c /private/example/looptender.yaml --commit 2222222 [--json]
 ```
 
@@ -368,8 +369,8 @@ Both are [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) canonical JSON,
 written through a temporary file and linked into place, so an existing file
 or a link at that path is refused, never replaced or followed, and left
 read-only. Once written, no check writes them again. The check that writes
-them also keeps the bytes in memory, which is what a later signing slice is
-meant to sign; it is not meant to read a record back from disk.
+them keeps the bytes in memory, and those are the bytes it signs; it never
+reads a record back from disk to sign it.
 
 The records folder is outside every folder a Codex lane may write. A lane
 whose own permission settings let it write anywhere the person's account can
@@ -399,6 +400,149 @@ lane records`). If `spawn.json` cannot be written, or a file is already at
 that path, the lane gets no record and `lanes show` says the facts known at
 spawn could not be saved; an existing file is never adopted. Any `record.failed` in the records folder, whatever it holds, means the
 record is not written.
+
+### Signing a record (unreleased)
+
+Off by default. Two steps turn it on, both a person's, from an ordinary
+terminal:
+
+```sh
+looptender records key create
+looptender records signing -c /private/example/looptender.yaml on
+```
+
+- **The key.** `records key create` makes one Ed25519 key for this device
+  from the system's random source. It is never imported, copied or derived
+  from another credential, and there is no export command: `records key show`
+  prints only the public key, its SHA-256 and the first 32 hex digits of that
+  SHA-256, which is how the key is shown everywhere. Creating or retiring the
+  key, and turning signing on or off, are refused in a BB thread, in a
+  supervised session, and when a process that started the command carries one
+  of those markers (the check `reply` uses). On Windows they are refused.
+  Create asks before writing; `--yes` skips the question. The check is
+  cooperative, not proof of a person: an agent that tries can get past it,
+  by starting the command from a detached process with the markers removed,
+  or by writing `native-lanes/record-signing.json` itself, and on Linux
+  `records-key/device.json` and `device.key` too.
+- **Where it is kept.** On macOS, in the login Keychain as the generic
+  password item `looptender lane records`, written by `/usr/bin/security`
+  with the secret on standard input, never on a command line. On Linux, in
+  `records-key/device.key` (mode 0600, folder 0700) under Looptender's
+  [per-user configuration directory](configuration.md#per-user-directories);
+  a key file others can read, or a link, is refused. Both keep
+  `records-key/device.json`, the public key and which store holds the secret.
+  The secret is never logged, printed, shown in status output or put in a
+  record. Any process running as the person's account can read it; see
+  [who can reach the key](#who-can-reach-the-key).
+- **Retiring it.** `records key retire` deletes the secret and keeps the
+  public key as `records-key/retired-<key>.json`; bundles it signed still
+  check against it. Rotation and compromise reports wait for Traceweave's key
+  events; until then a person retires the key, creates a new one, and tells
+  anyone who checks records which key to expect.
+- **Per loop.** `records signing -c FILE on|off` writes
+  `native-lanes/record-signing.json` in the loop's state directory; with no
+  `on` or `off` it shows the setting and whether this device has a key.
+  Records written before signing was on stay unsigned.
+
+**What is signed.** When signing is on and a writing check writes a lane's
+record, it signs the publishable bytes it just built and wrote, from memory.
+It signs nothing else: not a commit, tag, branch or release, not the handoff
+or report (the record holds only their digests), and nothing a lane supplies.
+A record that was already on disk, or that this check did not write, is not
+signed. If the login Keychain is locked, macOS may show its unlock dialog to
+a supervisor running in the person's desktop session; this has not been
+checked. The signed statement follows Traceweave's draft-5 registration format
+(`traceweave-registration-draft-5`), pinned to traceweave-spec commit
+`8e6c4f70576ff1cc9fa904ffd1ca899d5ac91b6e` and marked draft, as a DSSE
+envelope with one Ed25519 signature:
+
+- one subject, `looptender-lane-record`, the SHA-256 of `record.json`;
+- `contentKind` `other`, a fresh 32-byte nonce and the subject's possession
+  digest;
+- `implementation`, the name `looptender` with this build's version and
+  commit, and `specCommit`, the pinned spec commit;
+- no `claims`. Traceweave says a registering tool never fills in a claimed
+  creation time from its own clock, so `startedAt`, `settledAt` and
+  `observedAt` stay Looptender's claims inside the signed record;
+- no time evidence. No time service is contacted.
+
+The bundle is written once, read-only, to
+`native-lanes/.records/<id>/record.bundle.json`.
+
+**What a signature shows.** Only that the key shown signed a statement naming
+the record's bytes. With no time evidence it gives no time. It does not show
+who wrote the code, whether the lane's work is right, that it was pushed or
+merged, that the record's facts are true, or that a person approved anything.
+Whether to trust the key is the choice of whoever checks it.
+
+`lanes show` and `lanes record` compare the bundle's key with this device's
+`records-key/device.json` and say which it is: this device's key, a key this
+device retired, a key that is not this device's (`--json`
+`record.signature.keyOrigin`: `this_device`, `retired_device_key`,
+`other_key`), or `no_device_key` when this device has no key to compare. A
+bundle whose key is not this device's still checks against the record if it
+names the record's bytes; it was signed somewhere else, or written there by
+something other than this device's check.
+
+**Checking it.** Anyone can check a signed record offline with Traceweave's
+own standard-library checker, with no account or paid service:
+
+```sh
+looptender lanes record -c /private/example/looptender.yaml docs --publishable --json > record.json
+looptender lanes record -c /private/example/looptender.yaml docs --bundle > record.bundle.json
+python3 -I -B tools/check_registration_bundle.py --artifact 0=record.json record.bundle.json
+```
+
+The last command runs from a clone of traceweave-spec at the pinned commit.
+Run it without `--require-adapter`: Traceweave's in-toto adapter profile
+requires `claims.createdAt` (its open decision RD23), so the checker reports
+the statement as outside that profile and Looptender claims no adapter
+conformance. The checker does not judge trust in the key, time or key
+events, and says so. `--bundle` prints the stored bundle for a person to
+publish beside the record; Looptender publishes nothing.
+
+**When a record is not signed.** A signature that cannot be made changes
+nothing else: the record is written as before, the lane keeps its state and
+outcome, and the coordinator's wake is the same. With no key on the device
+nothing more is written and nothing asks for one; `lanes show` says
+`signature: none`. Otherwise `signature.failed` beside the record names the
+reason and `lanes show` prints `signature: none (<reason>)`; `--json` carries
+`record.signature`. Reasons: `key_unavailable` (the Keychain is locked or
+refused, or the key file is unreadable, readable by others or a link),
+`key_mismatch` (the secret does not match `device.json`),
+`build_not_stamped`, `build_has_local_changes`, `build_commit_not_40_hex`
+(Traceweave requires the 40-digit commit of a clean build, so a development
+build never signs), `sign_failed` and `bundle_write_failed`. A bundle on disk
+that does not check against the record beside it is shown as
+`bundle_does_not_match_record`, never as signed. A check reads the key at
+most once, and only when it has a record to sign.
+
+#### Who can reach the key
+
+Not only Looptender. On macOS the Keychain item trusts `/usr/bin/security`,
+so any process running as the person's account reads the secret with
+`security find-generic-password` and no prompt. That includes every BB
+thread, every supervised session and the loop's own agent, whose work the
+records describe. On Linux the same holds for the mode-0600 key file: the
+file mode keeps out other accounts, not other processes of this one.
+
+So a signature does not show that Looptender, rather than an agent or any
+other program on the same account, produced it. It shows that something with
+the key signed a statement naming the record's bytes. Anyone relying on a
+record should weigh it as a statement from the person's account on this
+device, not from Looptender alone.
+
+Sandboxes narrow this only for the sessions they hold. The check signs,
+never the lane. A Codex lane in `workspace-write` cannot write the key
+folder, the setting or the records folder, but Codex's sandbox lets a lane
+read files anywhere, so on Linux a Codex lane can read the key file. On
+macOS, with the route's Codex network setting off, a process under Codex's
+base sandbox rules cannot reach the Keychain; with network on, Codex's rules
+allow the Keychain service and a lane can read the item with `security`. This
+was checked with a sandbox profile copied from Codex 0.173.0's base rules and
+a throwaway keychain, not with Codex itself. A Claude Code route in a
+permissive mode, a BB thread, or any unsandboxed agent can read the key in
+either store.
 
 ## Not yet
 

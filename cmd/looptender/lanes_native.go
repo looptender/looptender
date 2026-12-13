@@ -427,7 +427,11 @@ func lanesListCommand(e env, args []string, show bool) int {
 		fmt.Fprintf(e.stdout, "  see it in: %s\n", v.Studio)
 		if show {
 			fmt.Fprintf(e.stdout, "worktree: %s\nhandoff: %s\nannounced: %v\n", v.Worktree, nativelane.HandoffFor(cfg.Loop.StateDir, v.ID), v.Announced)
-			fmt.Fprintln(e.stdout, nativelane.DescribeRecordState(nativelane.RecordStatus(cfg.Loop.StateDir, v.ID), v.Finished()))
+			rs := nativelane.RecordStatus(cfg.Loop.StateDir, v.ID)
+			fmt.Fprintln(e.stdout, nativelane.DescribeRecordState(rs, v.Finished()))
+			if rs.Written {
+				fmt.Fprintln(e.stdout, nativelane.DescribeSignState(nativelane.SignStatus(cfg.Loop.StateDir, v.ID)))
+			}
 			if v.State == nativelane.NoHandoff {
 				problem, path := nativelane.HandoffNotAccepted(cfg.Loop.StateDir, v.ID)
 				fmt.Fprintf(e.stdout, "handoff not accepted: %s (read %s)\n", problem, path)

@@ -20,6 +20,7 @@ func lanesRecordCommand(e env, args []string) int {
 	fs, path := lanesNativeFlags("record")
 	publishable := fs.Bool("publishable", false, "the form that leaves out the route ID, paths and the remote URL")
 	asJSON := fs.Bool("json", false, "the stored canonical bytes, unchanged")
+	bundle := fs.Bool("bundle", false, "the signed draft-5 bundle for the publishable form, unchanged, for a person to publish beside it")
 	cfg, code := lanesNativeParse(e, "record", fs, path, args)
 	if code >= 0 {
 		return code
@@ -31,8 +32,8 @@ func lanesRecordCommand(e env, args []string) int {
 			id = ""
 		}
 	}
-	if id == "" {
-		e.errf("usage: looptender lanes record -c CONFIG LANE [--publishable] [--json]")
+	if id == "" || (*bundle && (*publishable || *asJSON)) {
+		e.errf("usage: looptender lanes record -c CONFIG LANE [--publishable] [--json] | --bundle")
 		return exitUsage
 	}
 	f, _, err := nativelane.Load(cfg.Loop.StateDir)
@@ -44,6 +45,9 @@ func lanesRecordCommand(e env, args []string) int {
 	if !ok {
 		e.errf("lanes record: no lane %q in %s", id, cfg.Loop.Name)
 		return exitFailed
+	}
+	if *bundle {
+		return lanesWriteBundle(e, cfg.Loop.StateDir, l)
 	}
 	b, err := nativelane.ReadRecord(cfg.Loop.StateDir, l.ID, *publishable)
 	if err != nil {
@@ -58,10 +62,25 @@ func lanesRecordCommand(e env, args []string) int {
 		e.stdout.Write(b)
 		return exitOK
 	}
-	return lanesWriteRecord(e, l.ID, b, *publishable)
+	return lanesWriteRecord(e, l.ID, b, *publishable, nativelane.SignStatus(cfg.Loop.StateDir, l.ID))
 }
 
-func lanesWriteRecord(e env, id string, b []byte, publishable bool) int {
+func lanesWriteBundle(e env, stateDir string, l nativelane.Lane) int {
+	st := nativelane.SignStatus(stateDir, l.ID)
+	if !st.Signed {
+		e.errf("lanes record: lane %s has no signed bundle; %s", l.ID, nativelane.DescribeSignState(st))
+		return exitFailed
+	}
+	b, err := nativelane.ReadBundle(stateDir, l.ID)
+	if err != nil {
+		e.errf("lanes record: lane %s: the bundle file could not be read", l.ID)
+		return exitFailed
+	}
+	e.stdout.Write(b)
+	return exitOK
+}
+
+func lanesWriteRecord(e env, id string, b []byte, publishable bool, sig nativelane.SignState) int {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()
 	var r map[string]any
@@ -75,7 +94,18 @@ func lanesWriteRecord(e env, id string, b []byte, publishable bool) int {
 		form = "publishable"
 	}
 	w := e.stdout
-	fmt.Fprintf(w, "record of lane %s, %s form (%v, draft, unsigned)\n", id, form, r["recordVersion"])
+	signed := "unsigned"
+	switch {
+	case sig.Signed && sig.KeyOrigin == nativelane.KeyThisDevice:
+		signed = "signed by this device's key"
+	case sig.Signed && sig.KeyOrigin == nativelane.KeyRetiredDevice:
+		signed = "signed by a key this device retired"
+	case sig.Signed && sig.KeyOrigin == nativelane.KeyOther:
+		signed = "signed by a key that is not this device's"
+	case sig.Signed:
+		signed = "signed; this device has no key to compare"
+	}
+	fmt.Fprintf(w, "record of lane %s, %s form (%v, draft, %s)\n", id, form, r["recordVersion"], signed)
 	reasons, _ := r["nullReasons"].(map[string]any)
 	val := func(path string) string {
 		var cur any = r
@@ -119,6 +149,11 @@ func lanesWriteRecord(e env, id string, b []byte, publishable bool) int {
 		}
 	}
 	rows = append(rows, [2]string{"bytes sha256", hex.EncodeToString(sum[:])})
+	rows = append(rows, [2]string{"signature", strings.TrimPrefix(nativelane.DescribeSignState(sig), "signature: ")})
+	if sig.Signed {
+		rows = append(rows, [2]string{"", "of the publishable form; it shows nothing about who wrote the code, whether the work"},
+			[2]string{"", "is right, or when anything happened; check it with Traceweave's checker (lanes record --bundle)"})
+	}
 	for _, row := range rows {
 		fmt.Fprintf(w, "  %-15s %s\n", row[0], row[1])
 	}
@@ -176,12 +211,23 @@ func lanesRecordsCommand(e env, args []string) int {
 	return exitOK
 }
 
+type lanesSignView struct {
+	nativelane.SignState
+	Text string `json:"text"`
+}
+
 type lanesRecordState struct {
 	nativelane.RecordState
-	Text string `json:"text"`
+	Text      string         `json:"text"`
+	Signature *lanesSignView `json:"signature,omitempty"`
 }
 
 func lanesRecordView(stateDir string, l nativelane.Lane) lanesRecordState {
 	s := nativelane.RecordStatus(stateDir, l.ID)
-	return lanesRecordState{RecordState: s, Text: nativelane.DescribeRecordState(s, l.Finished())}
+	v := lanesRecordState{RecordState: s, Text: nativelane.DescribeRecordState(s, l.Finished())}
+	if s.Written {
+		g := nativelane.SignStatus(stateDir, l.ID)
+		v.Signature = &lanesSignView{SignState: g, Text: nativelane.DescribeSignState(g)}
+	}
+	return v
 }

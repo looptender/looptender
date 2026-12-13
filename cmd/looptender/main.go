@@ -88,6 +88,8 @@ Transfer planning:
   transfer supersede       Permanently hold an obsolete BB loop after a manual move
   lanes inventory          List the disk a loop's lanes use and what could be freed, read-only
   lanes cleanup            Dry-run what could be freed, or --request it for a person to approve in the panel
+  records key create|show|retire  This device's lane-record signing key; create and retire only from a person's terminal
+  records signing          Turn lane-record signing on or off for a loop (-c FILE on|off); only from a person's terminal
 
 Local client discovery:
   usage-rank               Rank explicit local usage evidence as JSON (unreleased; usage-rank --help)
@@ -326,6 +328,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return reviewLevelCommand(e, rest)
 	case "reply":
 		return replyCommand(e, rest)
+	case "records":
+		return recordsCommand(e, rest)
 	case "claim":
 		return claimCommand(e, rest)
 	case "feedback-records":

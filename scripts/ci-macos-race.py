@@ -49,6 +49,7 @@ PLATFORM_PACKAGES = (
     './internal/router/login',
     './internal/telegram',
     './internal/adapter/sessionpipe',
+    './internal/recordsign',
 )
 
 UNIX_TEST_GLOBS = {

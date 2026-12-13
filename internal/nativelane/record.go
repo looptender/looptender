@@ -619,6 +619,7 @@ func recordFinished(ctx context.Context, stateDir string, f File, now time.Time)
 	ctx, cancel := context.WithTimeout(ctx, recordBudget)
 	defer cancel()
 	var build *Build
+	var sign *signer
 	written := map[string]Records{}
 	for _, l := range f.Lanes {
 		if ctx.Err() != nil {
@@ -643,6 +644,12 @@ func recordFinished(ctx context.Context, stateDir string, f File, now time.Time)
 		switch err := WriteRecord(stateDir, l.ID, r); {
 		case err == nil:
 			written[l.ID] = r
+			if sign == nil {
+				sign = &signer{off: !SigningOn(stateDir)}
+			}
+			if !sign.off {
+				sign.sign(ctx, stateDir, l.ID, r.Publishable, *build)
+			}
 		case errors.Is(err, errLocalWrite):
 			noteRecordFailure(stateDir, l.ID, WriteLocalFailed)
 		case !errors.Is(err, ErrRecordExists):
